@@ -1,0 +1,12 @@
+.{
+    .name = .mini_nsh_zig,
+    .version = "0.1.0",
+    .fingerprint = 0x7c5435edc0ef437,
+    .minimum_zig_version = "0.17.1",
+    .paths = .{
+        "build.zig",
+        "build.zig.zon",
+        "src",
+        "vendor",
+    },
+}

@@ -1,0 +1,275 @@
+//! Zig wrapper over `vendor/taffy_ffi` (`taffy 0.16.1` C-ABI static library).
+
+const ops = @import("ops.zig");
+const mount = @import("mount.zig");
+
+pub const TaffyTreeHandle = opaque {};
+pub const TaffyNodeId = u64;
+
+const TAFFY_DIM_AUTO: u8 = 0;
+const TAFFY_DIM_LENGTH: u8 = 1;
+const TAFFY_DIM_PERCENT: u8 = 2;
+
+const TAFFY_DISPLAY_FLEX: u8 = 0;
+const TAFFY_DISPLAY_BLOCK: u8 = 1;
+const TAFFY_DISPLAY_NONE: u8 = 2;
+
+const TAFFY_FLEX_ROW: u8 = 0;
+const TAFFY_FLEX_COLUMN: u8 = 1;
+
+const TAFFY_JUSTIFY_FLEX_START: u8 = 0;
+const TAFFY_JUSTIFY_FLEX_END: u8 = 1;
+const TAFFY_JUSTIFY_CENTER: u8 = 2;
+const TAFFY_JUSTIFY_SPACE_BETWEEN: u8 = 3;
+const TAFFY_JUSTIFY_SPACE_AROUND: u8 = 4;
+const TAFFY_JUSTIFY_SPACE_EVENLY: u8 = 5;
+
+const TAFFY_ALIGN_AUTO: u8 = 0;
+const TAFFY_ALIGN_START: u8 = 1;
+const TAFFY_ALIGN_END: u8 = 2;
+const TAFFY_ALIGN_CENTER: u8 = 3;
+const TAFFY_ALIGN_STRETCH: u8 = 4;
+
+const TAFFY_WRAP_NO_WRAP: u8 = 0;
+const TAFFY_WRAP_WRAP: u8 = 1;
+
+const TAFFY_POS_RELATIVE: u8 = 0;
+const TAFFY_AVAIL_DEFINITE: u8 = 0;
+
+pub const TaffyDim = extern struct {
+    kind: u8,
+    value: f32,
+};
+
+pub const TaffyStyle = extern struct {
+    display: u8,
+    flex_direction: u8,
+    justify_content: u8,
+    align_items: u8,
+    align_self: u8,
+    flex_wrap: u8,
+    position: u8,
+    _pad: u8,
+    flex_grow: f32,
+    flex_shrink: f32,
+    flex_basis: TaffyDim,
+    width: TaffyDim,
+    height: TaffyDim,
+    min_width: TaffyDim,
+    min_height: TaffyDim,
+    max_width: TaffyDim,
+    max_height: TaffyDim,
+    padding: [4]TaffyDim,
+    margin: [4]TaffyDim,
+    border: [4]TaffyDim,
+    inset: [4]TaffyDim,
+    gap_w: TaffyDim,
+    gap_h: TaffyDim,
+};
+
+pub const TaffyLayout = extern struct {
+    x: f32,
+    y: f32,
+    width: f32,
+    height: f32,
+};
+
+pub const TaffySize = extern struct {
+    width: f32,
+    height: f32,
+};
+
+pub const TaffyMeasureFn = *const fn (
+    userdata: ?*anyopaque,
+    node_ctx: u64,
+    known_w: f32,
+    has_known_w: u8,
+    known_h: f32,
+    has_known_h: u8,
+    avail_w: f32,
+    avail_w_kind: u8,
+    avail_h: f32,
+    avail_h_kind: u8,
+) callconv(.c) TaffySize;
+
+extern fn taffy_new() ?*TaffyTreeHandle;
+extern fn taffy_free(tree: *TaffyTreeHandle) void;
+extern fn taffy_new_leaf(tree: *TaffyTreeHandle, style: *const TaffyStyle, node_ctx: u64, has_measure: u8) TaffyNodeId;
+extern fn taffy_set_style(tree: *TaffyTreeHandle, node: TaffyNodeId, style: *const TaffyStyle) void;
+extern fn taffy_set_children(tree: *TaffyTreeHandle, parent: TaffyNodeId, children: [*]const TaffyNodeId, len: usize) void;
+extern fn taffy_mark_dirty(tree: *TaffyTreeHandle, node: TaffyNodeId) void;
+extern fn taffy_remove(tree: *TaffyTreeHandle, node: TaffyNodeId) void;
+extern fn taffy_compute_layout(
+    tree: *TaffyTreeHandle,
+    root: TaffyNodeId,
+    avail_w: f32,
+    avail_h: f32,
+    measure_fn: ?TaffyMeasureFn,
+    userdata: ?*anyopaque,
+) void;
+extern fn taffy_get_layout(tree: *const TaffyTreeHandle, node: TaffyNodeId) TaffyLayout;
+
+pub const MeasureCallback = *const fn (
+    ctx: *anyopaque,
+    node_ctx: u64,
+    known_w: ?f32,
+    known_h: ?f32,
+    avail_w: ?f32,
+) mount.Size;
+
+const MeasureTrampolineCtx = struct {
+    ctx: *anyopaque,
+    cb: MeasureCallback,
+};
+
+fn measureTrampoline(
+    userdata: ?*anyopaque,
+    node_ctx: u64,
+    known_w: f32,
+    has_known_w: u8,
+    known_h: f32,
+    has_known_h: u8,
+    avail_w: f32,
+    avail_w_kind: u8,
+    avail_h: f32,
+    avail_h_kind: u8,
+) callconv(.c) TaffySize {
+    _ = avail_h;
+    _ = avail_h_kind;
+    const tctx: *MeasureTrampolineCtx = @ptrCast(@alignCast(userdata.?));
+    const kw: ?f32 = if (has_known_w != 0) known_w else null;
+    const kh: ?f32 = if (has_known_h != 0) known_h else null;
+    const aw: ?f32 = if (avail_w_kind == TAFFY_AVAIL_DEFINITE) avail_w else null;
+    const sz = tctx.cb(tctx.ctx, node_ctx, kw, kh, aw);
+    return .{ .width = sz.w, .height = sz.h };
+}
+
+pub const TaffyTree = struct {
+    handle: *TaffyTreeHandle,
+
+    pub fn init() TaffyTree {
+        return .{ .handle = taffy_new().? };
+    }
+
+    pub fn deinit(self: *TaffyTree) void {
+        taffy_free(self.handle);
+    }
+
+    pub fn newLeaf(self: *TaffyTree, style: ops.Style, node_ctx: u64, has_measure: bool) TaffyNodeId {
+        const ts = toTaffyStyle(style);
+        return taffy_new_leaf(self.handle, &ts, node_ctx, @intFromBool(has_measure));
+    }
+
+    pub fn setStyle(self: *TaffyTree, node: TaffyNodeId, style: ops.Style) void {
+        const ts = toTaffyStyle(style);
+        taffy_set_style(self.handle, node, &ts);
+    }
+
+    pub fn setChildren(self: *TaffyTree, parent: TaffyNodeId, children: []const TaffyNodeId) void {
+        taffy_set_children(self.handle, parent, children.ptr, children.len);
+    }
+
+    pub fn markDirty(self: *TaffyTree, node: TaffyNodeId) void {
+        taffy_mark_dirty(self.handle, node);
+    }
+
+    pub fn remove(self: *TaffyTree, node: TaffyNodeId) void {
+        taffy_remove(self.handle, node);
+    }
+
+    pub fn computeLayout(
+        self: *TaffyTree,
+        root: TaffyNodeId,
+        avail_w: f32,
+        avail_h: f32,
+        ctx: *anyopaque,
+        cb: MeasureCallback,
+    ) void {
+        var tctx = MeasureTrampolineCtx{ .ctx = ctx, .cb = cb };
+        taffy_compute_layout(self.handle, root, avail_w, avail_h, measureTrampoline, &tctx);
+    }
+
+    pub fn getLayout(self: *const TaffyTree, node: TaffyNodeId) mount.Rect {
+        const l = taffy_get_layout(self.handle, node);
+        return .{ .x = l.x, .y = l.y, .w = l.width, .h = l.height };
+    }
+};
+
+fn toDim(d: ops.Dim) TaffyDim {
+    return switch (d) {
+        .auto => .{ .kind = TAFFY_DIM_AUTO, .value = 0 },
+        .px => |v| .{ .kind = TAFFY_DIM_LENGTH, .value = v },
+        .percent => |v| .{ .kind = TAFFY_DIM_PERCENT, .value = v },
+    };
+}
+
+fn toEdges(e: ops.Edges) [4]TaffyDim {
+    return .{
+        .{ .kind = TAFFY_DIM_LENGTH, .value = e.top },
+        .{ .kind = TAFFY_DIM_LENGTH, .value = e.right },
+        .{ .kind = TAFFY_DIM_LENGTH, .value = e.bottom },
+        .{ .kind = TAFFY_DIM_LENGTH, .value = e.left },
+    };
+}
+
+fn toAlign(a: ops.AlignItems) u8 {
+    return switch (a) {
+        .auto => TAFFY_ALIGN_AUTO,
+        .flex_start => TAFFY_ALIGN_START,
+        .flex_end => TAFFY_ALIGN_END,
+        .center => TAFFY_ALIGN_CENTER,
+        .stretch => TAFFY_ALIGN_STRETCH,
+    };
+}
+
+fn toTaffyStyle(s: ops.Style) TaffyStyle {
+    return .{
+        .display = switch (s.display) {
+            .flex => TAFFY_DISPLAY_FLEX,
+            .block => TAFFY_DISPLAY_BLOCK,
+            .none => TAFFY_DISPLAY_NONE,
+        },
+        .flex_direction = switch (s.flex_direction) {
+            .row => TAFFY_FLEX_ROW,
+            .column => TAFFY_FLEX_COLUMN,
+        },
+        .justify_content = switch (s.justify_content) {
+            .flex_start => TAFFY_JUSTIFY_FLEX_START,
+            .flex_end => TAFFY_JUSTIFY_FLEX_END,
+            .center => TAFFY_JUSTIFY_CENTER,
+            .space_between => TAFFY_JUSTIFY_SPACE_BETWEEN,
+            .space_around => TAFFY_JUSTIFY_SPACE_AROUND,
+            .space_evenly => TAFFY_JUSTIFY_SPACE_EVENLY,
+        },
+        .align_items = toAlign(s.align_items),
+        .align_self = toAlign(s.align_self),
+        .flex_wrap = if (s.flex_wrap) TAFFY_WRAP_WRAP else TAFFY_WRAP_NO_WRAP,
+        .position = TAFFY_POS_RELATIVE,
+        ._pad = 0,
+        .flex_grow = s.flex_grow,
+        .flex_shrink = s.flex_shrink,
+        .flex_basis = .{ .kind = TAFFY_DIM_AUTO, .value = 0 },
+        .width = toDim(s.width),
+        .height = toDim(s.height),
+        .min_width = toDim(s.min_width),
+        .min_height = toDim(s.min_height),
+        .max_width = toDim(s.max_width),
+        .max_height = toDim(s.max_height),
+        .padding = toEdges(s.padding),
+        .margin = toEdges(s.margin),
+        .border = .{
+            .{ .kind = TAFFY_DIM_LENGTH, .value = s.border_width },
+            .{ .kind = TAFFY_DIM_LENGTH, .value = s.border_width },
+            .{ .kind = TAFFY_DIM_LENGTH, .value = s.border_width },
+            .{ .kind = TAFFY_DIM_LENGTH, .value = s.border_width },
+        },
+        .inset = .{
+            .{ .kind = TAFFY_DIM_AUTO, .value = 0 },
+            .{ .kind = TAFFY_DIM_AUTO, .value = 0 },
+            .{ .kind = TAFFY_DIM_AUTO, .value = 0 },
+            .{ .kind = TAFFY_DIM_AUTO, .value = 0 },
+        },
+        .gap_w = .{ .kind = TAFFY_DIM_LENGTH, .value = s.gap_w },
+        .gap_h = .{ .kind = TAFFY_DIM_LENGTH, .value = s.gap_h },
+    };
+}

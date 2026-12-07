@@ -1,0 +1,9 @@
+.zig-cache/
+zig-out/
+.cache/
+zig-pkg/
+vendor/taffy_ffi/target/
+.DS_Store
+.clangd
+__pycache__/
+*.pyc

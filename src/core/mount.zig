@@ -1,0 +1,175 @@
+//! Platform-independent mount protocol (`MountItem`, `MountBatch`, `MountSink`, `TextEngine`).
+//!
+//! Mirrors `nsh-core/src/mount.rs`:
+//! - `Core::commit()` produces a `MountBatch` containing only the minimal incremental changes.
+//! - `TextEngine` runs on the Engine thread (measurement + layout) and hands immutable `TextHandle`s
+//!   (e.g. `CTFrameRef` on Apple) to the main thread via `MountItem.text`.
+//! - `MountSink` is implemented by each platform backend (AppKit on macOS, UIKit on iOS, or Mock in tests).
+
+const std = @import("std");
+const ops = @import("ops.zig");
+
+pub const Rect = struct {
+    x: f32 = 0,
+    y: f32 = 0,
+    w: f32 = 0,
+    h: f32 = 0,
+
+    pub fn eql(a: Rect, b: Rect) bool {
+        return a.x == b.x and a.y == b.y and a.w == b.w and a.h == b.h;
+    }
+
+    pub fn sizeEql(a: Rect, b: Rect) bool {
+        return a.w == b.w and a.h == b.h;
+    }
+};
+
+pub const Size = struct {
+    w: f32 = 0,
+    h: f32 = 0,
+};
+
+pub const TextHandle = ?*anyopaque;
+
+pub const TextEngine = struct {
+    ptr: *anyopaque,
+    vtable: *const VTable,
+
+    pub const VTable = struct {
+        measure: *const fn (ptr: *anyopaque, text: []const u8, font_size: f32, bold: bool, max_width: ?f32) Size,
+        layout: *const fn (ptr: *anyopaque, text: []const u8, font_size: f32, bold: bool, color: ops.Color, width: f32, height: f32) TextHandle,
+        release: *const fn (ptr: *anyopaque, handle: TextHandle) void,
+    };
+
+    pub fn measure(self: TextEngine, text: []const u8, font_size: f32, bold: bool, max_width: ?f32) Size {
+        return self.vtable.measure(self.ptr, text, font_size, bold, max_width);
+    }
+
+    pub fn layout(self: TextEngine, text: []const u8, font_size: f32, bold: bool, color: ops.Color, width: f32, height: f32) TextHandle {
+        return self.vtable.layout(self.ptr, text, font_size, bold, color, width, height);
+    }
+
+    pub fn release(self: TextEngine, handle: TextHandle) void {
+        self.vtable.release(self.ptr, handle);
+    }
+};
+
+pub const MountItem = union(enum) {
+    create: struct { id: ops.NodeId, tag: ops.Tag },
+    insert: struct { parent: ops.NodeId, child: ops.NodeId, before: ?ops.NodeId },
+    remove: struct { id: ops.NodeId },
+    delete: struct { id: ops.NodeId },
+    frame: struct { id: ops.NodeId, rect: Rect },
+    visual_style: struct { id: ops.NodeId, style: ops.VisualStyle },
+    text: struct {
+        id: ops.NodeId,
+        content: []const u8,
+        layout: TextHandle,
+        content_rect: Rect,
+        font_size: f32,
+        bold: bool,
+        color: ops.Color,
+    },
+    events: struct {
+        id: ops.NodeId,
+        mask: ops.EventMask,
+        track_hover: bool,
+        track_active: bool,
+    },
+    input_value: struct { id: ops.NodeId, value: []const u8 },
+    input_placeholder: struct { id: ops.NodeId, text: []const u8 },
+};
+
+pub const CommitStats = struct {
+    ops_applied: usize = 0,
+    items_emitted: usize = 0,
+    layout_ran: bool = false,
+    text_measures: usize = 0,
+};
+
+pub const MountBatch = struct {
+    alloc: std.mem.Allocator,
+    items: []MountItem,
+    owned_strings: [][]u8,
+    stats: CommitStats,
+
+    pub fn deinit(self: *MountBatch, text_engine: ?TextEngine) void {
+        if (text_engine) |te| {
+            for (self.items) |item| {
+                if (item == .text and item.text.layout != null) {
+                    te.release(item.text.layout);
+                }
+            }
+        }
+        for (self.owned_strings) |s| {
+            self.alloc.free(s);
+        }
+        self.alloc.free(self.owned_strings);
+        self.alloc.free(self.items);
+    }
+};
+
+pub const MountSink = struct {
+    ptr: *anyopaque,
+    vtable: *const VTable,
+
+    pub const VTable = struct {
+        submit: *const fn (ptr: *anyopaque, batch: MountBatch) void,
+    };
+
+    pub fn submit(self: MountSink, batch: MountBatch) void {
+        self.vtable.submit(self.ptr, batch);
+    }
+};
+
+/// Deterministic headless TextEngine used in unit tests (monospace ~0.58 * font_size per char).
+pub const MockTextEngine = struct {
+    measure_calls: usize = 0,
+    layout_calls: usize = 0,
+
+    pub fn engine(self: *MockTextEngine) TextEngine {
+        return .{
+            .ptr = self,
+            .vtable = &vtable,
+        };
+    }
+
+    const vtable = TextEngine.VTable{
+        .measure = measureImpl,
+        .layout = layoutImpl,
+        .release = releaseImpl,
+    };
+
+    fn measureImpl(ptr: *anyopaque, text: []const u8, font_size: f32, bold: bool, max_width: ?f32) Size {
+        const self: *MockTextEngine = @ptrCast(@alignCast(ptr));
+        self.measure_calls += 1;
+        _ = bold;
+        const char_w = font_size * 0.58;
+        const line_h = font_size * 1.3;
+        const raw_w = @as(f32, @floatFromInt(text.len)) * char_w;
+        if (max_width) |mw| {
+            if (mw > 0 and raw_w > mw) {
+                const lines = @ceil(raw_w / mw);
+                return .{ .w = mw, .h = lines * line_h };
+            }
+        }
+        return .{ .w = raw_w, .h = line_h };
+    }
+
+    fn layoutImpl(ptr: *anyopaque, text: []const u8, font_size: f32, bold: bool, color: ops.Color, width: f32, height: f32) TextHandle {
+        const self: *MockTextEngine = @ptrCast(@alignCast(ptr));
+        self.layout_calls += 1;
+        _ = text;
+        _ = font_size;
+        _ = bold;
+        _ = color;
+        _ = width;
+        _ = height;
+        return null;
+    }
+
+    fn releaseImpl(ptr: *anyopaque, handle: TextHandle) void {
+        _ = ptr;
+        _ = handle;
+    }
+};

@@ -1,0 +1,524 @@
+//! Shadow Tree, Taffy layout synchronization, and incremental `MountBatch` commit.
+//!
+//! Mirrors `nsh-core/src/core/mod.rs`:
+//! - Dense `NodeId` indexing (`slots`).
+//! - `apply(op)` mutates the Shadow Tree and marks fine-grained dirty flags.
+//! - `setInteractionState(id, state)` updates `:hover` / `:active` natively without re-running layout.
+//! - `commit(text_engine)` runs Taffy ONLY when `layout_dirty`, diffs frames/styles/text/events,
+//!   lays out text on the Engine thread, and returns a self-contained `MountBatch`.
+
+const std = @import("std");
+const ops = @import("ops.zig");
+const mount = @import("mount.zig");
+const taffy_mod = @import("taffy.zig");
+
+const Node = struct {
+    id: ops.NodeId,
+    tag: ops.Tag,
+    taffy_id: taffy_mod.TaffyNodeId,
+    parent: ?ops.NodeId = null,
+    children: std.ArrayList(ops.NodeId) = .empty,
+
+    style: ops.Style = .{},
+    interaction: ops.InteractionState = .{},
+    text_content: []u8 = &.{},
+    input_value: []u8 = &.{},
+    input_placeholder: []u8 = &.{},
+    event_mask: ops.EventMask = .{},
+
+    // Last committed state (for incremental diffing).
+    last_frame: ?mount.Rect = null,
+    last_visual: ?ops.VisualStyle = null,
+    last_events: ?ops.EventMask = null,
+    last_track_hover: bool = false,
+    last_track_active: bool = false,
+
+    // Dirty flags.
+    children_dirty: bool = false,
+    visual_dirty: bool = true,
+    text_dirty: bool = false,
+    events_dirty: bool = false,
+    input_value_dirty: bool = false,
+    input_placeholder_dirty: bool = false,
+
+    fn deinit(self: *Node, alloc: std.mem.Allocator) void {
+        self.children.deinit(alloc);
+        if (self.text_content.len > 0) alloc.free(self.text_content);
+        if (self.input_value.len > 0) alloc.free(self.input_value);
+        if (self.input_placeholder.len > 0) alloc.free(self.input_placeholder);
+    }
+};
+
+const MeasureCtx = struct {
+    core: *Core,
+    text_engine: mount.TextEngine,
+    measure_count: usize = 0,
+};
+
+pub const Core = struct {
+    alloc: std.mem.Allocator,
+    slots: std.ArrayList(?Node) = .empty,
+    taffy: taffy_mod.TaffyTree,
+    viewport: mount.Size = .{ .w = 720, .h = 560 },
+    pending_ops: std.ArrayList(ops.Op) = .empty,
+    pending_strings: std.ArrayList([]u8) = .empty,
+    layout_dirty: bool = true,
+
+    pub fn init(alloc: std.mem.Allocator, initial_viewport: mount.Size) !Core {
+        var core = Core{
+            .alloc = alloc,
+            .taffy = taffy_mod.TaffyTree.init(),
+            .viewport = initial_viewport,
+        };
+        // Slot 0 unused; Slot 1 is ROOT_ID.
+        try core.slots.append(alloc, null);
+        const root_style = ops.Style{
+            .width = .{ .px = initial_viewport.w },
+            .height = .{ .px = initial_viewport.h },
+            .flex_direction = .column,
+        };
+        const taffy_id = core.taffy.newLeaf(root_style, ops.ROOT_ID, false);
+        try core.slots.append(alloc, .{
+            .id = ops.ROOT_ID,
+            .tag = .view,
+            .taffy_id = taffy_id,
+            .style = root_style,
+        });
+        return core;
+    }
+
+    pub fn deinit(self: *Core) void {
+        self.clearPendingOps();
+        self.pending_ops.deinit(self.alloc);
+        self.pending_strings.deinit(self.alloc);
+        for (self.slots.items) |*slot| {
+            if (slot.*) |*node| {
+                node.deinit(self.alloc);
+            }
+        }
+        self.slots.deinit(self.alloc);
+        self.taffy.deinit();
+    }
+
+    fn clearPendingOps(self: *Core) void {
+        for (self.pending_strings.items) |s| {
+            self.alloc.free(s);
+        }
+        self.pending_strings.clearRetainingCapacity();
+        self.pending_ops.clearRetainingCapacity();
+    }
+
+    pub fn pushOp(self: *Core, op: ops.Op) !void {
+        switch (op) {
+            .set_text => |st| {
+                const duped = try self.alloc.dupe(u8, st.text);
+                try self.pending_strings.append(self.alloc, duped);
+                try self.pending_ops.append(self.alloc, .{ .set_text = .{ .id = st.id, .text = duped } });
+            },
+            .set_input_value => |sv| {
+                const duped = try self.alloc.dupe(u8, sv.value);
+                try self.pending_strings.append(self.alloc, duped);
+                try self.pending_ops.append(self.alloc, .{ .set_input_value = .{ .id = sv.id, .value = duped } });
+            },
+            .set_input_placeholder => |sp| {
+                const duped = try self.alloc.dupe(u8, sp.text);
+                try self.pending_strings.append(self.alloc, duped);
+                try self.pending_ops.append(self.alloc, .{ .set_input_placeholder = .{ .id = sp.id, .text = duped } });
+            },
+            else => try self.pending_ops.append(self.alloc, op),
+        }
+    }
+
+    pub fn setViewport(self: *Core, size: mount.Size) void {
+        if (self.viewport.w == size.w and self.viewport.h == size.h) return;
+        self.viewport = size;
+        if (self.getNodeMut(ops.ROOT_ID)) |root| {
+            root.style.width = .{ .px = size.w };
+            root.style.height = .{ .px = size.h };
+            self.taffy.setStyle(root.taffy_id, root.style);
+            self.taffy.markDirty(root.taffy_id);
+        }
+        self.layout_dirty = true;
+    }
+
+    pub fn setInteractionState(self: *Core, id: ops.NodeId, hovered: ?bool, active: ?bool) void {
+        const node = self.getNodeMut(id) orelse return;
+        var changed = false;
+        if (hovered) |h| {
+            if (node.interaction.hovered != h) {
+                node.interaction.hovered = h;
+                changed = true;
+            }
+        }
+        if (active) |a| {
+            if (node.interaction.active != a) {
+                node.interaction.active = a;
+                changed = true;
+            }
+        }
+        if (changed) {
+            node.visual_dirty = true;
+        }
+    }
+
+    pub fn getNode(self: *const Core, id: ops.NodeId) ?*const Node {
+        if (id >= self.slots.items.len) return null;
+        return if (self.slots.items[id]) |*n| n else null;
+    }
+
+    fn getNodeMut(self: *Core, id: ops.NodeId) ?*Node {
+        if (id >= self.slots.items.len) return null;
+        return if (self.slots.items[id]) |*n| n else null;
+    }
+
+    fn ensureSlot(self: *Core, id: ops.NodeId) !void {
+        while (self.slots.items.len <= id) {
+            try self.slots.append(self.alloc, null);
+        }
+    }
+
+    pub fn commit(self: *Core, text_engine: mount.TextEngine) !mount.MountBatch {
+        var items: std.ArrayList(mount.MountItem) = .empty;
+        errdefer items.deinit(self.alloc);
+        var owned_strings: std.ArrayList([]u8) = .empty;
+        errdefer {
+            for (owned_strings.items) |s| self.alloc.free(s);
+            owned_strings.deinit(self.alloc);
+        }
+
+        const ops_applied = self.pending_ops.items.len;
+        for (self.pending_ops.items) |op| {
+            try self.applyOp(op, &items);
+        }
+        self.clearPendingOps();
+
+        // Sync any dirty children lists to Taffy before computing layout.
+        for (self.slots.items) |*slot| {
+            if (slot.*) |*node| {
+                if (node.children_dirty) {
+                    node.children_dirty = false;
+                    var taffy_children: std.ArrayList(taffy_mod.TaffyNodeId) = .empty;
+                    defer taffy_children.deinit(self.alloc);
+                    for (node.children.items) |cid| {
+                        if (self.getNode(cid)) |cnode| {
+                            try taffy_children.append(self.alloc, cnode.taffy_id);
+                        }
+                    }
+                    self.taffy.setChildren(node.taffy_id, taffy_children.items);
+                }
+            }
+        }
+
+        var layout_ran = false;
+        var text_measures: usize = 0;
+        if (self.layout_dirty) {
+            self.layout_dirty = false;
+            layout_ran = true;
+            if (self.getNode(ops.ROOT_ID)) |root| {
+                var mctx = MeasureCtx{
+                    .core = self,
+                    .text_engine = text_engine,
+                };
+                self.taffy.computeLayout(root.taffy_id, self.viewport.w, self.viewport.h, &mctx, measureNode);
+                text_measures = mctx.measure_count;
+            }
+        }
+
+        // Emit incremental frame / visual / text / event updates in tree order.
+        try self.emitSubtreeDiffs(ops.ROOT_ID, text_engine, &items, &owned_strings);
+
+        const items_slice = try items.toOwnedSlice(self.alloc);
+        const strings_slice = try owned_strings.toOwnedSlice(self.alloc);
+        return .{
+            .alloc = self.alloc,
+            .items = items_slice,
+            .owned_strings = strings_slice,
+            .stats = .{
+                .ops_applied = ops_applied,
+                .items_emitted = items_slice.len,
+                .layout_ran = layout_ran,
+                .text_measures = text_measures,
+            },
+        };
+    }
+
+    fn measureNode(
+        ctx_ptr: *anyopaque,
+        node_ctx: u64,
+        known_w: ?f32,
+        known_h: ?f32,
+        avail_w: ?f32,
+    ) mount.Size {
+        _ = known_h;
+        const mctx: *MeasureCtx = @ptrCast(@alignCast(ctx_ptr));
+        mctx.measure_count += 1;
+        const id: ops.NodeId = @intCast(node_ctx);
+        const node = mctx.core.getNode(id) orelse return .{};
+        if (node.tag == .text) {
+            const max_w = known_w orelse avail_w;
+            return mctx.text_engine.measure(node.text_content, node.style.font_size, node.style.font_bold, max_w);
+        }
+        if (node.tag == .input) {
+            const h = @max(node.style.font_size * 1.4 + node.style.padding.top + node.style.padding.bottom + node.style.border_width * 2.0, 34.0);
+            const w = known_w orelse avail_w orelse 180.0;
+            return .{ .w = w, .h = h };
+        }
+        return .{};
+    }
+
+    fn applyOp(self: *Core, op: ops.Op, items: *std.ArrayList(mount.MountItem)) !void {
+        switch (op) {
+            .create => |c| {
+                try self.ensureSlot(c.id);
+                if (self.slots.items[c.id] != null) return;
+                const default_style = ops.Style{};
+                const has_measure = (c.tag == .text or c.tag == .input);
+                const tid = self.taffy.newLeaf(default_style, c.id, has_measure);
+                self.slots.items[c.id] = .{
+                    .id = c.id,
+                    .tag = c.tag,
+                    .taffy_id = tid,
+                    .style = default_style,
+                    .text_dirty = (c.tag == .text),
+                };
+                try items.append(self.alloc, .{ .create = .{ .id = c.id, .tag = c.tag } });
+            },
+            .insert => |ins| {
+                const child = self.getNodeMut(ins.child) orelse return;
+                // Detach from old parent if already mounted.
+                if (child.parent) |old_pid| {
+                    if (self.getNodeMut(old_pid)) |old_p| {
+                        removeFromList(&old_p.children, ins.child);
+                        old_p.children_dirty = true;
+                    }
+                }
+                child.parent = ins.parent;
+                const parent = self.getNodeMut(ins.parent) orelse return;
+                if (ins.before) |bid| {
+                    var pos: usize = parent.children.items.len;
+                    for (parent.children.items, 0..) |existing, idx| {
+                        if (existing == bid) {
+                            pos = idx;
+                            break;
+                        }
+                    }
+                    try parent.children.insert(self.alloc, pos, ins.child);
+                } else {
+                    try parent.children.append(self.alloc, ins.child);
+                }
+                parent.children_dirty = true;
+                self.layout_dirty = true;
+                try items.append(self.alloc, .{ .insert = .{ .parent = ins.parent, .child = ins.child, .before = ins.before } });
+            },
+            .remove => |rem| {
+                const node = self.getNodeMut(rem.id) orelse return;
+                if (node.parent) |pid| {
+                    if (self.getNodeMut(pid)) |p| {
+                        removeFromList(&p.children, rem.id);
+                        p.children_dirty = true;
+                    }
+                    node.parent = null;
+                    self.layout_dirty = true;
+                    try items.append(self.alloc, .{ .remove = .{ .id = rem.id } });
+                }
+            },
+            .delete => |del| {
+                const node = self.getNodeMut(del.id) orelse return;
+                // Copy child ids before recursive delete.
+                const children_copy = try self.alloc.dupe(ops.NodeId, node.children.items);
+                defer self.alloc.free(children_copy);
+                for (children_copy) |cid| {
+                    try self.applyOp(.{ .delete = .{ .id = cid } }, items);
+                }
+                if (self.getNodeMut(del.id)) |n| {
+                    if (n.parent) |pid| {
+                        if (self.getNodeMut(pid)) |p| {
+                            removeFromList(&p.children, del.id);
+                            p.children_dirty = true;
+                        }
+                    }
+                    self.taffy.remove(n.taffy_id);
+                    n.deinit(self.alloc);
+                    self.slots.items[del.id] = null;
+                    self.layout_dirty = true;
+                    try items.append(self.alloc, .{ .delete = .{ .id = del.id } });
+                }
+            },
+            .set_style => |ss| {
+                const node = self.getNodeMut(ss.id) orelse return;
+                const old_style = node.style;
+                node.style = ss.style;
+                if (!old_style.layoutEql(ss.style)) {
+                    self.taffy.setStyle(node.taffy_id, ss.style);
+                    self.taffy.markDirty(node.taffy_id);
+                    self.layout_dirty = true;
+                }
+                if (!old_style.resolveVisual(node.interaction).eql(ss.style.resolveVisual(node.interaction))) {
+                    node.visual_dirty = true;
+                }
+                // Hover/active tracking may start or stop if hover_bg/active_bg changed.
+                if ((old_style.hover_bg != null) != (ss.style.hover_bg != null) or
+                    (old_style.active_bg != null) != (ss.style.active_bg != null))
+                {
+                    node.events_dirty = true;
+                }
+                if (node.tag == .text) {
+                    if (!old_style.text_color.eql(ss.style.text_color) or
+                        old_style.font_size != ss.style.font_size or
+                        old_style.font_bold != ss.style.font_bold)
+                    {
+                        node.text_dirty = true;
+                        if (old_style.font_size != ss.style.font_size or old_style.font_bold != ss.style.font_bold) {
+                            self.taffy.markDirty(node.taffy_id);
+                            self.layout_dirty = true;
+                        }
+                    }
+                }
+                if (node.tag == .input) {
+                    if (old_style.font_size != ss.style.font_size) {
+                        self.taffy.markDirty(node.taffy_id);
+                        self.layout_dirty = true;
+                    }
+                }
+            },
+            .set_text => |st| {
+                const node = self.getNodeMut(st.id) orelse return;
+                if (std.mem.eql(u8, node.text_content, st.text)) return;
+                if (node.text_content.len > 0) self.alloc.free(node.text_content);
+                node.text_content = try self.alloc.dupe(u8, st.text);
+                node.text_dirty = true;
+                self.taffy.markDirty(node.taffy_id);
+                self.layout_dirty = true;
+            },
+            .set_input_value => |sv| {
+                const node = self.getNodeMut(sv.id) orelse return;
+                if (std.mem.eql(u8, node.input_value, sv.value)) return;
+                if (node.input_value.len > 0) self.alloc.free(node.input_value);
+                node.input_value = try self.alloc.dupe(u8, sv.value);
+                node.input_value_dirty = true;
+            },
+            .set_input_placeholder => |sp| {
+                const node = self.getNodeMut(sp.id) orelse return;
+                if (std.mem.eql(u8, node.input_placeholder, sp.text)) return;
+                if (node.input_placeholder.len > 0) self.alloc.free(node.input_placeholder);
+                node.input_placeholder = try self.alloc.dupe(u8, sp.text);
+                node.input_placeholder_dirty = true;
+            },
+            .listen => |li| {
+                const node = self.getNodeMut(li.id) orelse return;
+                switch (li.event) {
+                    .press => node.event_mask.press = li.enabled,
+                    .input_change => node.event_mask.input_change = li.enabled,
+                }
+                node.events_dirty = true;
+            },
+        }
+    }
+
+    fn emitSubtreeDiffs(
+        self: *Core,
+        id: ops.NodeId,
+        text_engine: mount.TextEngine,
+        items: *std.ArrayList(mount.MountItem),
+        owned_strings: *std.ArrayList([]u8),
+    ) !void {
+        const node = self.getNodeMut(id) orelse return;
+        const new_frame = self.taffy.getLayout(node.taffy_id);
+        const frame_changed = if (node.last_frame) |lf| !lf.eql(new_frame) else true;
+        const size_changed = if (node.last_frame) |lf| !lf.sizeEql(new_frame) else true;
+
+        if (frame_changed) {
+            node.last_frame = new_frame;
+            try items.append(self.alloc, .{ .frame = .{ .id = id, .rect = new_frame } });
+        }
+
+        const resolved_visual = node.style.resolveVisual(node.interaction);
+        const visual_changed = node.visual_dirty or (if (node.last_visual) |lv| !lv.eql(resolved_visual) else true);
+        if (visual_changed) {
+            node.visual_dirty = false;
+            node.last_visual = resolved_visual;
+            try items.append(self.alloc, .{ .visual_style = .{ .id = id, .style = resolved_visual } });
+        }
+
+        if (node.tag == .text and (node.text_dirty or size_changed)) {
+            node.text_dirty = false;
+            const pad_l = node.style.padding.left + node.style.border_width;
+            const pad_t = node.style.padding.top + node.style.border_width;
+            const pad_r = node.style.padding.right + node.style.border_width;
+            const pad_b = node.style.padding.bottom + node.style.border_width;
+            const cw = @max(new_frame.w - pad_l - pad_r, 0);
+            const ch = @max(new_frame.h - pad_t - pad_b, 0);
+            const handle = text_engine.layout(
+                node.text_content,
+                node.style.font_size,
+                node.style.font_bold,
+                node.style.text_color,
+                cw,
+                ch,
+            );
+            const text_dup = try self.alloc.dupe(u8, node.text_content);
+            try owned_strings.append(self.alloc, text_dup);
+            try items.append(self.alloc, .{ .text = .{
+                .id = id,
+                .content = text_dup,
+                .layout = handle,
+                .content_rect = .{ .x = pad_l, .y = pad_t, .w = cw, .h = ch },
+                .font_size = node.style.font_size,
+                .bold = node.style.font_bold,
+                .color = node.style.text_color,
+            } });
+        }
+
+        if (node.tag == .input) {
+            if (node.input_value_dirty) {
+                node.input_value_dirty = false;
+                const val_dup = try self.alloc.dupe(u8, node.input_value);
+                try owned_strings.append(self.alloc, val_dup);
+                try items.append(self.alloc, .{ .input_value = .{ .id = id, .value = val_dup } });
+            }
+            if (node.input_placeholder_dirty) {
+                node.input_placeholder_dirty = false;
+                const ph_dup = try self.alloc.dupe(u8, node.input_placeholder);
+                try owned_strings.append(self.alloc, ph_dup);
+                try items.append(self.alloc, .{ .input_placeholder = .{ .id = id, .text = ph_dup } });
+            }
+        }
+
+        const track_hover = (node.style.hover_bg != null);
+        const track_active = (node.style.active_bg != null) or node.event_mask.press;
+        const events_changed = node.events_dirty or
+            (if (node.last_events) |le| !le.eql(node.event_mask) else false) or
+            node.last_track_hover != track_hover or
+            node.last_track_active != track_active;
+        if (events_changed) {
+            node.events_dirty = false;
+            node.last_events = node.event_mask;
+            node.last_track_hover = track_hover;
+            node.last_track_active = track_active;
+            try items.append(self.alloc, .{ .events = .{
+                .id = id,
+                .mask = node.event_mask,
+                .track_hover = track_hover,
+                .track_active = track_active,
+            } });
+        }
+
+        const children_len = node.children.items.len;
+        var i: usize = 0;
+        while (i < children_len) : (i += 1) {
+            const cid = self.slots.items[id].?.children.items[i];
+            try self.emitSubtreeDiffs(cid, text_engine, items, owned_strings);
+        }
+    }
+};
+
+fn removeFromList(list: *std.ArrayList(ops.NodeId), target: ops.NodeId) void {
+    var i: usize = 0;
+    while (i < list.items.len) {
+        if (list.items[i] == target) {
+            _ = list.orderedRemove(i);
+            return;
+        }
+        i += 1;
+    }
+}

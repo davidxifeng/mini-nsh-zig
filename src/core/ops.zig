@@ -1,0 +1,228 @@
+//! Core UI primitives, typed styles, interaction states, and `Op` mutations.
+//!
+//! Mirrors `nsh-core/src/ops.rs` and `nsh-core/src/style.rs` in minimal form:
+//! - Dense `NodeId` (`1` is `ROOT_ID`).
+//! - 3 foundational `Tag`s (`view`, `text`, `input`).
+//! - `Style` carries both layout properties (forwarded to Taffy) and visual properties
+//!   (diffed natively, including `:hover` and `:active` state overrides).
+//! - `Op` is the single mutation language emitted by Zig builders or QuickJS (`nsh:rt`).
+
+const std = @import("std");
+
+pub const NodeId = u32;
+pub const ROOT_ID: NodeId = 1;
+
+pub const Tag = enum(u8) {
+    view = 0,
+    text = 1,
+    input = 2,
+};
+
+pub const Color = struct {
+    r: f32 = 0,
+    g: f32 = 0,
+    b: f32 = 0,
+    a: f32 = 1,
+
+    pub const transparent: Color = .{ .r = 0, .g = 0, .b = 0, .a = 0 };
+    pub const black: Color = .{ .r = 0, .g = 0, .b = 0, .a = 1 };
+    pub const white: Color = .{ .r = 1, .g = 1, .b = 1, .a = 1 };
+
+    pub fn fromHex(hex: u24, alpha: f32) Color {
+        const r: f32 = @floatFromInt((hex >> 16) & 0xFF);
+        const g: f32 = @floatFromInt((hex >> 8) & 0xFF);
+        const b: f32 = @floatFromInt(hex & 0xFF);
+        return .{
+            .r = r / 255.0,
+            .g = g / 255.0,
+            .b = b / 255.0,
+            .a = alpha,
+        };
+    }
+
+    pub fn eql(a: Color, b: Color) bool {
+        return a.r == b.r and a.g == b.g and a.b == b.b and a.a == b.a;
+    }
+};
+
+pub const Dim = union(enum) {
+    auto,
+    px: f32,
+    percent: f32,
+
+    pub fn eql(a: Dim, b: Dim) bool {
+        return std.meta.eql(a, b);
+    }
+};
+
+pub const Edges = struct {
+    top: f32 = 0,
+    right: f32 = 0,
+    bottom: f32 = 0,
+    left: f32 = 0,
+
+    pub fn all(v: f32) Edges {
+        return .{ .top = v, .right = v, .bottom = v, .left = v };
+    }
+
+    pub fn xy(x: f32, y: f32) Edges {
+        return .{ .top = y, .right = x, .bottom = y, .left = x };
+    }
+
+    pub fn eql(a: Edges, b: Edges) bool {
+        return a.top == b.top and a.right == b.right and a.bottom == b.bottom and a.left == b.left;
+    }
+};
+
+pub const Display = enum(u8) {
+    flex = 0,
+    block = 1,
+    none = 2,
+};
+
+pub const FlexDirection = enum(u8) {
+    row = 0,
+    column = 1,
+};
+
+pub const JustifyContent = enum(u8) {
+    flex_start = 0,
+    flex_end = 1,
+    center = 2,
+    space_between = 3,
+    space_around = 4,
+    space_evenly = 5,
+};
+
+pub const AlignItems = enum(u8) {
+    auto = 0,
+    flex_start = 1,
+    flex_end = 2,
+    center = 3,
+    stretch = 4,
+};
+
+pub const Style = struct {
+    // Layout
+    display: Display = .flex,
+    flex_direction: FlexDirection = .column,
+    justify_content: JustifyContent = .flex_start,
+    align_items: AlignItems = .stretch,
+    align_self: AlignItems = .auto,
+    flex_wrap: bool = false,
+    flex_grow: f32 = 0,
+    flex_shrink: f32 = 1,
+    width: Dim = .auto,
+    height: Dim = .auto,
+    min_width: Dim = .auto,
+    min_height: Dim = .auto,
+    max_width: Dim = .auto,
+    max_height: Dim = .auto,
+    padding: Edges = .{},
+    margin: Edges = .{},
+    gap_w: f32 = 0,
+    gap_h: f32 = 0,
+
+    // Visual
+    bg: ?Color = null,
+    hover_bg: ?Color = null,
+    active_bg: ?Color = null,
+    border_color: ?Color = null,
+    border_width: f32 = 0,
+    corner_radius: f32 = 0,
+    opacity: f32 = 1,
+
+    // Text
+    text_color: Color = Color.fromHex(0x111827, 1.0),
+    font_size: f32 = 14,
+    font_bold: bool = false,
+
+    pub fn layoutEql(a: Style, b: Style) bool {
+        return a.display == b.display and
+            a.flex_direction == b.flex_direction and
+            a.justify_content == b.justify_content and
+            a.align_items == b.align_items and
+            a.align_self == b.align_self and
+            a.flex_wrap == b.flex_wrap and
+            a.flex_grow == b.flex_grow and
+            a.flex_shrink == b.flex_shrink and
+            a.width.eql(b.width) and
+            a.height.eql(b.height) and
+            a.min_width.eql(b.min_width) and
+            a.min_height.eql(b.min_height) and
+            a.max_width.eql(b.max_width) and
+            a.max_height.eql(b.max_height) and
+            a.padding.eql(b.padding) and
+            a.margin.eql(b.margin) and
+            a.gap_w == b.gap_w and
+            a.gap_h == b.gap_h and
+            a.border_width == b.border_width;
+    }
+
+    pub fn resolveVisual(self: Style, state: InteractionState) VisualStyle {
+        var resolved_bg = self.bg;
+        if (state.active) {
+            if (self.active_bg) |abg| resolved_bg = abg;
+        } else if (state.hovered) {
+            if (self.hover_bg) |hbg| resolved_bg = hbg;
+        }
+        return .{
+            .bg = resolved_bg,
+            .border_color = self.border_color,
+            .border_width = self.border_width,
+            .corner_radius = self.corner_radius,
+            .opacity = self.opacity,
+        };
+    }
+};
+
+pub const VisualStyle = struct {
+    bg: ?Color = null,
+    border_color: ?Color = null,
+    border_width: f32 = 0,
+    corner_radius: f32 = 0,
+    opacity: f32 = 1,
+
+    pub fn eql(a: VisualStyle, b: VisualStyle) bool {
+        const bg_eq = if (a.bg) |ca| (if (b.bg) |cb| ca.eql(cb) else false) else b.bg == null;
+        const bc_eq = if (a.border_color) |ca| (if (b.border_color) |cb| ca.eql(cb) else false) else b.border_color == null;
+        return bg_eq and
+            bc_eq and
+            a.border_width == b.border_width and
+            a.corner_radius == b.corner_radius and
+            a.opacity == b.opacity;
+    }
+};
+
+pub const EventKind = enum(u8) {
+    press = 0,
+    input_change = 1,
+};
+
+pub const EventMask = packed struct(u8) {
+    press: bool = false,
+    input_change: bool = false,
+    _pad: u6 = 0,
+
+    pub fn eql(a: EventMask, b: EventMask) bool {
+        return @as(u8, @bitCast(a)) == @as(u8, @bitCast(b));
+    }
+};
+
+pub const InteractionState = packed struct(u8) {
+    hovered: bool = false,
+    active: bool = false,
+    _pad: u6 = 0,
+};
+
+pub const Op = union(enum) {
+    create: struct { id: NodeId, tag: Tag },
+    insert: struct { parent: NodeId, child: NodeId, before: ?NodeId = null },
+    remove: struct { id: NodeId },
+    delete: struct { id: NodeId },
+    set_style: struct { id: NodeId, style: Style },
+    set_text: struct { id: NodeId, text: []const u8 },
+    set_input_value: struct { id: NodeId, value: []const u8 },
+    set_input_placeholder: struct { id: NodeId, text: []const u8 },
+    listen: struct { id: NodeId, event: EventKind, enabled: bool },
+};

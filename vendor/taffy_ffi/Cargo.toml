@@ -1,0 +1,12 @@
+[package]
+name = "taffy_ffi"
+version = "0.1.0"
+edition = "2024"
+
+[workspace]
+
+[lib]
+crate-type = ["staticlib"]
+
+[dependencies]
+taffy = { version = "0.16.1", default-features = false, features = ["std", "taffy_tree", "flexbox", "block_layout"] }

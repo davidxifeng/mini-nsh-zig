@@ -1,0 +1,76 @@
+#ifndef MACOS_SHIM_H
+#define MACOS_SHIM_H
+
+#include <stddef.h>
+#include <stdint.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+typedef struct NshMacSurface NshMacSurface;
+
+typedef void (*NshMacPressCb)(void* userdata, uint32_t node_id);
+typedef void (*NshMacHoverCb)(void* userdata, uint32_t node_id, uint8_t entered);
+typedef void (*NshMacActiveCb)(void* userdata, uint32_t node_id, uint8_t pressed);
+typedef void (*NshMacInputCb)(void* userdata, uint32_t node_id, const char* text, size_t len);
+typedef void (*NshMacResizeCb)(void* userdata, float width, float height);
+typedef void (*NshMacMainFn)(void* ctx);
+
+NshMacSurface* macos_surface_create(
+    const char* title,
+    float width,
+    float height,
+    void* userdata,
+    NshMacPressCb on_press,
+    NshMacHoverCb on_hover,
+    NshMacActiveCb on_active,
+    NshMacInputCb on_input,
+    NshMacResizeCb on_resize
+);
+
+void macos_surface_destroy(NshMacSurface* surface);
+
+void macos_view_create(NshMacSurface* surface, uint32_t node_id, uint8_t tag);
+void macos_view_insert(NshMacSurface* surface, uint32_t parent_id, uint32_t child_id, uint32_t before_id, uint8_t has_before);
+void macos_view_remove(NshMacSurface* surface, uint32_t node_id);
+void macos_view_delete(NshMacSurface* surface, uint32_t node_id);
+void macos_view_set_frame(NshMacSurface* surface, uint32_t node_id, float x, float y, float w, float h);
+void macos_view_set_visual(
+    NshMacSurface* surface,
+    uint32_t node_id,
+    uint8_t has_bg, float bg_r, float bg_g, float bg_b, float bg_a,
+    uint8_t has_border, float bc_r, float bc_g, float bc_b, float bc_a,
+    float border_width,
+    float corner_radius,
+    float opacity
+);
+void macos_view_set_text(
+    NshMacSurface* surface,
+    uint32_t node_id,
+    void* ct_frame_retained,
+    float content_x,
+    float content_y,
+    float content_w,
+    float content_h
+);
+void macos_view_set_events(
+    NshMacSurface* surface,
+    uint32_t node_id,
+    uint8_t listen_press,
+    uint8_t listen_input,
+    uint8_t track_hover,
+    uint8_t track_active
+);
+void macos_view_set_input_value(NshMacSurface* surface, uint32_t node_id, const char* text, size_t len);
+void macos_view_set_input_placeholder(NshMacSurface* surface, uint32_t node_id, const char* text, size_t len);
+
+void macos_dispatch_main(NshMacMainFn fn, void* ctx);
+void macos_schedule_quit_after_ms(uint32_t ms);
+void macos_run_loop(NshMacSurface* surface);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif

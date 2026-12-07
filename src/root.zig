@@ -1,0 +1,289 @@
+//! Library root for `mini_nsh_core` (platform-independent core, base components, and JS hook).
+
+pub const core = @import("core/root.zig");
+pub const base = struct {
+    pub const components = @import("base/components.zig");
+    pub const Button = components.Button;
+    pub const Switch = components.Switch;
+};
+pub const js = struct {
+    pub const runtime = @import("js/runtime.zig");
+};
+
+const std = @import("std");
+const testing = std.testing;
+
+const RecordingSink = struct {
+    batches: std.ArrayList(core.mount.MountBatch) = .empty,
+    alloc: std.mem.Allocator,
+
+    fn init(alloc: std.mem.Allocator) RecordingSink {
+        return .{ .alloc = alloc };
+    }
+
+    fn deinit(self: *RecordingSink, te: ?core.mount.TextEngine) void {
+        for (self.batches.items) |*b| {
+            b.deinit(te);
+        }
+        self.batches.deinit(self.alloc);
+    }
+
+    fn sink(self: *RecordingSink) core.mount.MountSink {
+        return .{
+            .ptr = self,
+            .vtable = &.{ .submit = submitImpl },
+        };
+    }
+
+    fn submitImpl(ptr: *anyopaque, batch: core.mount.MountBatch) void {
+        const self: *RecordingSink = @ptrCast(@alignCast(ptr));
+        self.batches.append(self.alloc, batch) catch {};
+    }
+
+    fn lastBatch(self: *const RecordingSink) *const core.mount.MountBatch {
+        return &self.batches.items[self.batches.items.len - 1];
+    }
+};
+
+test "reactive: signal equality skip, fine-grained effect, and owner disposal" {
+    const alloc = testing.allocator;
+    var g = try core.reactive.Graph.init(alloc);
+    defer g.deinit();
+
+    const sig = try g.createSignal(i32, 10);
+    const State = struct {
+        sig: core.reactive.Signal(i32),
+        runs: usize = 0,
+        last: i32 = 0,
+        cleaned: usize = 0,
+
+        fn run(ptr: *anyopaque, graph: *core.reactive.Graph) void {
+            const st: *@This() = @ptrCast(@alignCast(ptr));
+            st.runs += 1;
+            st.last = st.sig.get();
+            graph.onCleanup(ptr, cleanup) catch {};
+        }
+
+        fn cleanup(ptr: *anyopaque, _: std.mem.Allocator) void {
+            const st: *@This() = @ptrCast(@alignCast(ptr));
+            st.cleaned += 1;
+        }
+    };
+
+    var st = State{ .sig = sig };
+    const child_owner = try g.createOwner(null);
+    const prev = g.enterOwner(child_owner);
+    _ = try g.createEffect(&st, State.run, null);
+    g.leaveOwner(prev);
+
+    try testing.expectEqual(@as(usize, 1), st.runs);
+    try testing.expectEqual(@as(i32, 10), st.last);
+
+    // Equal write must NOT re-run effect.
+    sig.set(10);
+    try testing.expectEqual(@as(usize, 1), st.runs);
+
+    // Different write re-runs effect and triggers previous run's cleanup.
+    sig.set(42);
+    try testing.expectEqual(@as(usize, 2), st.runs);
+    try testing.expectEqual(@as(i32, 42), st.last);
+    try testing.expectEqual(@as(usize, 1), st.cleaned);
+
+    // Disposing owner stops future updates and runs cleanup.
+    g.disposeOwner(child_owner);
+    try testing.expectEqual(@as(usize, 2), st.cleaned);
+    sig.set(99);
+    try testing.expectEqual(@as(usize, 2), st.runs);
+}
+
+test "core + taffy: layout, incremental commit diff, and hover skips relayout" {
+    const alloc = testing.allocator;
+    var mock_te = core.mount.MockTextEngine{};
+    var rec = RecordingSink.init(alloc);
+    defer rec.deinit(mock_te.engine());
+
+    var eng = try core.engine.Engine.init(alloc, .{ .w = 400, .h = 300 }, mock_te.engine(), rec.sink());
+    defer eng.deinit();
+
+    const btn = try eng.ui.view(core.ops.ROOT_ID, .{
+        .width = .{ .px = 120 },
+        .height = .{ .px = 40 },
+        .margin = core.ops.Edges.all(16),
+        .bg = core.ops.Color.fromHex(0x2563EB, 1.0),
+        .hover_bg = core.ops.Color.fromHex(0x1D4ED8, 1.0),
+        .active_bg = core.ops.Color.fromHex(0x1E40AF, 1.0),
+    });
+    const label = try eng.ui.text(btn, "Tap me", .{
+        .font_size = 14,
+    });
+    _ = label;
+
+    const initial_stats = try eng.commitAndSubmit();
+    try testing.expect(initial_stats.layout_ran);
+    try testing.expect(initial_stats.items_emitted > 0);
+
+    const btn_node = eng.core.getNode(btn).?;
+    const frame = btn_node.last_frame.?;
+    try testing.expectEqual(@as(f32, 16), frame.x);
+    try testing.expectEqual(@as(f32, 16), frame.y);
+    try testing.expectEqual(@as(f32, 120), frame.w);
+    try testing.expectEqual(@as(f32, 40), frame.h);
+
+    // Hover state change: must emit visual_style ONLY, and must NOT run Taffy layout!
+    const hover_stats = try eng.stepEvent(.{ .hover = .{ .id = btn, .entered = true } });
+    try testing.expect(!hover_stats.layout_ran);
+    try testing.expectEqual(@as(usize, 1), hover_stats.items_emitted);
+    try testing.expect(rec.lastBatch().items[0] == .visual_style);
+    try testing.expect(rec.lastBatch().items[0].visual_style.style.bg.?.eql(core.ops.Color.fromHex(0x1D4ED8, 1.0)));
+
+    // Active state overrides hover; still no relayout.
+    const active_stats = try eng.stepEvent(.{ .active = .{ .id = btn, .pressed = true } });
+    try testing.expect(!active_stats.layout_ran);
+    try testing.expectEqual(@as(usize, 1), active_stats.items_emitted);
+    try testing.expect(rec.lastBatch().items[0].visual_style.style.bg.?.eql(core.ops.Color.fromHex(0x1E40AF, 1.0)));
+}
+
+test "ui.when: conditional branch mounts and cleanly disposes nodes & effects" {
+    const alloc = testing.allocator;
+    var mock_te = core.mount.MockTextEngine{};
+    var rec = RecordingSink.init(alloc);
+    defer rec.deinit(mock_te.engine());
+
+    var eng = try core.engine.Engine.init(alloc, .{ .w = 400, .h = 300 }, mock_te.engine(), rec.sink());
+    defer eng.deinit();
+
+    const show = try eng.graph.createSignal(bool, false);
+    const Ctx = struct { show: core.reactive.Signal(bool) };
+    try eng.ui.when(
+        core.ops.ROOT_ID,
+        Ctx,
+        .{ .show = show },
+        struct {
+            fn cond(c: *Ctx, _: *core.reactive.Graph) bool {
+                return c.show.get();
+            }
+        }.cond,
+        struct {
+            fn thenBranch(_: *Ctx, ui: *core.ui.UiContext, parent: core.ops.NodeId, before: core.ops.NodeId) !void {
+                const nid = try ui.createNode(.text, parent, before);
+                try ui.setText(nid, "Visible!");
+            }
+        }.thenBranch,
+        null,
+    );
+
+    _ = try eng.commitAndSubmit();
+    // Root has 1 child (the invisible anchor).
+    try testing.expectEqual(@as(usize, 1), eng.core.getNode(core.ops.ROOT_ID).?.children.items.len);
+
+    // Flip to true -> mounts the text node before anchor.
+    show.set(true);
+    _ = try eng.commitAndSubmit();
+    try testing.expectEqual(@as(usize, 2), eng.core.getNode(core.ops.ROOT_ID).?.children.items.len);
+
+    // Flip to false -> disposes branch owner and emits Delete!
+    show.set(false);
+    const del_stats = try eng.commitAndSubmit();
+    try testing.expectEqual(@as(usize, 1), eng.core.getNode(core.ops.ROOT_ID).?.children.items.len);
+    var saw_delete = false;
+    for (rec.lastBatch().items) |item| {
+        if (item == .delete) saw_delete = true;
+    }
+    try testing.expect(saw_delete);
+    try testing.expect(del_stats.ops_applied >= 1);
+}
+
+test "base: headless Button and controlled Switch" {
+    const alloc = testing.allocator;
+    var mock_te = core.mount.MockTextEngine{};
+    var rec = RecordingSink.init(alloc);
+    defer rec.deinit(mock_te.engine());
+
+    var eng = try core.engine.Engine.init(alloc, .{ .w = 400, .h = 300 }, mock_te.engine(), rec.sink());
+    defer eng.deinit();
+
+    const checked = try eng.graph.createSignal(bool, false);
+    const AppState = struct {
+        checked: core.reactive.Signal(bool),
+        clicks: usize = 0,
+
+        fn onBtn(ptr: *anyopaque, _: *core.ui.UiContext) void {
+            const s: *@This() = @ptrCast(@alignCast(ptr));
+            s.clicks += 1;
+        }
+        fn onSwitch(ptr: *anyopaque, next: bool) void {
+            const s: *@This() = @ptrCast(@alignCast(ptr));
+            s.checked.set(next);
+        }
+    };
+    var app = AppState{ .checked = checked };
+
+    const btn_id = try base.Button.mount(&eng.ui, core.ops.ROOT_ID, .{
+        .label = "Inc",
+        .container_style = struct {
+            fn f(_: bool) core.ops.Style {
+                return .{ .width = .{ .px = 80 }, .height = .{ .px = 36 } };
+            }
+        }.f,
+        .label_style = struct {
+            fn f(_: bool) core.ops.Style {
+                return .{ .font_size = 14 };
+            }
+        }.f,
+        .on_press_ptr = &app,
+        .on_press_fn = AppState.onBtn,
+    });
+
+    const sw_id = try base.Switch.mount(&eng.ui, core.ops.ROOT_ID, .{
+        .checked = checked,
+        .track_style = struct {
+            fn f(on: bool) core.ops.Style {
+                return .{
+                    .width = .{ .px = 44 },
+                    .height = .{ .px = 24 },
+                    .bg = if (on) core.ops.Color.fromHex(0x16A34A, 1.0) else core.ops.Color.fromHex(0xCBD5E1, 1.0),
+                };
+            }
+        }.f,
+        .thumb_style = struct {
+            fn f(on: bool) core.ops.Style {
+                return .{
+                    .width = .{ .px = 18 },
+                    .height = .{ .px = 18 },
+                    .margin = .{ .left = if (on) 22 else 2, .top = 3 },
+                };
+            }
+        }.f,
+        .on_change_ptr = &app,
+        .on_change_fn = AppState.onSwitch,
+    });
+
+    _ = try eng.commitAndSubmit();
+    _ = try eng.stepEvent(.{ .press = btn_id });
+    try testing.expectEqual(@as(usize, 1), app.clicks);
+
+    _ = try eng.stepEvent(.{ .press = sw_id });
+    try testing.expect(checked.getUntracked());
+}
+
+test "js: MockScriptRuntime drives Core via ops.Op" {
+    const alloc = testing.allocator;
+    var mock_te = core.mount.MockTextEngine{};
+    var c = try core.Core.init(alloc, .{ .w = 300, .h = 200 });
+    defer c.deinit();
+
+    var mock_js = js.runtime.MockScriptRuntime{};
+    const rt = mock_js.runtime();
+    defer rt.deinit();
+
+    try rt.evalModule(&c, "export default () => <Text>from-script</Text>");
+    var b1 = try c.commit(mock_te.engine());
+    defer b1.deinit(mock_te.engine());
+    try testing.expectEqualStrings("from-script", c.getNode(mock_js.created_node).?.text_content);
+
+    rt.dispatchEvent(&c, mock_js.created_node, .press, "");
+    var b2 = try c.commit(mock_te.engine());
+    defer b2.deinit(mock_te.engine());
+    try testing.expectEqual(@as(usize, 1), mock_js.dispatched_count);
+    try testing.expectEqualStrings("pressed-in-script", c.getNode(mock_js.created_node).?.text_content);
+}
