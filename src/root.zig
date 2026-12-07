@@ -8,6 +8,7 @@ pub const base = struct {
 };
 pub const js = struct {
     pub const runtime = @import("js/runtime.zig");
+    pub const quickjs = @import("js/quickjs.zig");
 };
 
 const std = @import("std");
@@ -286,4 +287,115 @@ test "js: MockScriptRuntime drives Core via ops.Op" {
     defer b2.deinit(mock_te.engine());
     try testing.expectEqual(@as(usize, 1), mock_js.dispatched_count);
     try testing.expectEqualStrings("pressed-in-script", c.getNode(mock_js.created_node).?.text_content);
+}
+
+test "quickjs: ES module signal + effect + zero-JSON style + onPress" {
+    const alloc = testing.allocator;
+    var mock_te = core.mount.MockTextEngine{};
+    var rec = RecordingSink.init(alloc);
+    defer rec.deinit(mock_te.engine());
+
+    var eng = try core.engine.Engine.init(alloc, .{ .w = 400, .h = 300 }, mock_te.engine(), rec.sink());
+    defer eng.deinit();
+
+    var qjs = try js.quickjs.QuickJsRuntime.init(alloc, &eng.ui);
+    defer qjs.deinit();
+
+    eng.attachScript(
+        qjs,
+        struct {
+            fn onPress(ptr: ?*anyopaque, id: core.ops.NodeId) void {
+                const r: *js.quickjs.QuickJsRuntime = @ptrCast(@alignCast(ptr.?));
+                r.dispatchPress(id);
+            }
+        }.onPress,
+        struct {
+            fn onInput(ptr: ?*anyopaque, id: core.ops.NodeId, txt: []const u8) void {
+                const r: *js.quickjs.QuickJsRuntime = @ptrCast(@alignCast(ptr.?));
+                r.dispatchInputChange(id, txt);
+            }
+        }.onInput,
+    );
+
+    const code =
+        \\import { ROOT_ID, signal, effect, createView, createText, insert, setStyle, setText, onPress } from "nsh";
+        \\const count = signal(0);
+        \\const box = createView();
+        \\insert(ROOT_ID, box);
+        \\setStyle(box, { width: 140, height: 44, margin: 12, backgroundColor: "#2563EB", hoverBg: "#1D4ED8" });
+        \\const lbl = createText("");
+        \\insert(box, lbl);
+        \\effect(() => {
+        \\  setText(lbl, "Count: " + count());
+        \\});
+        \\onPress(box, () => count.update((c) => c + 1));
+    ;
+    try qjs.evalModule("test_counter.js", code);
+
+    const s1 = try eng.commitAndSubmit();
+    try testing.expect(s1.layout_ran);
+    // Node 2 is box, Node 3 is lbl.
+    const box_node = eng.core.getNode(2).?;
+    try testing.expectEqual(@as(f32, 12), box_node.last_frame.?.x);
+    try testing.expectEqual(@as(f32, 140), box_node.last_frame.?.w);
+    try testing.expectEqualStrings("Count: 0", eng.core.getNode(3).?.text_content);
+
+    // Press box -> JS handler increments signal -> effect updates text -> minimal commit!
+    _ = try eng.stepEvent(.{ .press = 2 });
+    try testing.expectEqualStrings("Count: 1", eng.core.getNode(3).?.text_content);
+
+    // Hover box -> native hoverBg applies with ZERO layout and ZERO JS execution!
+    const hover_stats = try eng.stepEvent(.{ .hover = .{ .id = 2, .entered = true } });
+    try testing.expect(!hover_stats.layout_ran);
+    try testing.expectEqual(@as(usize, 1), hover_stats.items_emitted);
+    try testing.expect(rec.lastBatch().items[0] == .visual_style);
+    try testing.expect(rec.lastBatch().items[0].visual_style.style.bg.?.eql(core.ops.Color.fromHex(0x1D4ED8, 1.0)));
+}
+
+test "quickjs: batch coalesces multiple signal writes into single effect run" {
+    const alloc = testing.allocator;
+    var mock_te = core.mount.MockTextEngine{};
+    var rec = RecordingSink.init(alloc);
+    defer rec.deinit(mock_te.engine());
+
+    var eng = try core.engine.Engine.init(alloc, .{ .w = 300, .h = 200 }, mock_te.engine(), rec.sink());
+    defer eng.deinit();
+
+    var qjs = try js.quickjs.QuickJsRuntime.init(alloc, &eng.ui);
+    defer qjs.deinit();
+
+    eng.attachScript(
+        qjs,
+        struct {
+            fn onPress(ptr: ?*anyopaque, id: core.ops.NodeId) void {
+                const r: *js.quickjs.QuickJsRuntime = @ptrCast(@alignCast(ptr.?));
+                r.dispatchPress(id);
+            }
+        }.onPress,
+        struct {
+            fn onInput(_: ?*anyopaque, _: core.ops.NodeId, _: []const u8) void {}
+        }.onInput,
+    );
+
+    const code =
+        \\import { ROOT_ID, signal, effect, batch, createView, createText, insert, setText, onPress } from "nsh";
+        \\const a = signal(1);
+        \\const b = signal(2);
+        \\let runs = 0;
+        \\const btn = createView();
+        \\insert(ROOT_ID, btn);
+        \\const out = createText("");
+        \\insert(ROOT_ID, out);
+        \\effect(() => {
+        \\  runs += 1;
+        \\  setText(out, `${a()}+${b()}@${runs}`);
+        \\});
+        \\onPress(btn, () => batch(() => { a.set(10); b.set(20); }));
+    ;
+    try qjs.evalModule("test_batch.js", code);
+    _ = try eng.commitAndSubmit();
+    try testing.expectEqualStrings("1+2@1", eng.core.getNode(3).?.text_content);
+
+    _ = try eng.stepEvent(.{ .press = 2 });
+    try testing.expectEqualStrings("10+20@2", eng.core.getNode(3).?.text_content);
 }

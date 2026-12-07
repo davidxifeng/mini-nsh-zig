@@ -46,9 +46,17 @@ zig build test --summary all
 # Build the macOS app
 zig build
 
-# Run the interactive macOS demo
+# Run the interactive macOS demo (Zig UI)
 zig build run
 
-# Run automated smoke test (opens window, dispatches event, prints MountBatch stats, exits cleanly)
-zig build run -Dsmoke-test=true
+# Run the interactive macOS demo (QuickJS-NG ES module)
+zig build && ./zig-out/bin/mini-nsh-zig --js examples/counter.js
+
+# Run automated smoke test
+zig build smoke
+
+# Run full CI gate (fmt, ast-check, ReleaseFast build, tests, native + JS smoke tests)
+./scripts/ci.sh
 ```
+
+See [docs/ROADMAP.md](docs/ROADMAP.md) for the phased architecture & roadmap (Phase 1 QuickJS-NG -> Phase 2 JSX compiler -> Phase 3 Scroll/List/Animations -> Phase 4 iOS UIKit).

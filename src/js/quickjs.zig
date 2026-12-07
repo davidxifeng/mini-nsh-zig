@@ -1,0 +1,351 @@
+//! Zig bridge over QuickJS-NG (`src/js/qjs_shim.{h,c}`).
+//!
+//! Bridges the `"nsh"` ES module directly to `core.reactive.Graph` and `core.Core`:
+//! - JS `signal()` creates a `Signal(u64)` version counter in Zig `Graph`.
+//! - JS `effect()` registers an effect in Zig `Graph` that calls back into QuickJS.
+//! - JS UI calls (`createView`, `setStyle`, `setText`, `onPress`, ...) decode flat C structs
+//!   and push `ops.Op` directly into `Core.pushOp(...)` with ZERO JSON serialization.
+
+const std = @import("std");
+const core = @import("../core/root.zig");
+const ops = core.ops;
+const reactive = core.reactive;
+const Core = core.Core;
+const UiContext = core.ui.UiContext;
+
+const NshQjsRuntime = opaque {};
+
+const NshJsStyle = extern struct {
+    has_display: u8,
+    display: u8,
+    has_flex_direction: u8,
+    flex_direction: u8,
+    has_justify_content: u8,
+    justify_content: u8,
+    has_align_items: u8,
+    align_items: u8,
+
+    has_flex_grow: u8,
+    flex_grow: f32,
+    has_flex_shrink: u8,
+    flex_shrink: f32,
+
+    has_width: u8,
+    width_kind: u8,
+    width: f32,
+    has_height: u8,
+    height_kind: u8,
+    height: f32,
+
+    has_padding: u8,
+    pad_t: f32,
+    pad_r: f32,
+    pad_b: f32,
+    pad_l: f32,
+    has_margin: u8,
+    mar_t: f32,
+    mar_r: f32,
+    mar_b: f32,
+    mar_l: f32,
+
+    has_gap: u8,
+    gap_w: f32,
+    gap_h: f32,
+
+    has_bg: u8,
+    bg_rgba: [4]f32,
+    has_hover_bg: u8,
+    hover_bg_rgba: [4]f32,
+    has_active_bg: u8,
+    active_bg_rgba: [4]f32,
+    has_border_color: u8,
+    border_rgba: [4]f32,
+
+    has_border_width: u8,
+    border_width: f32,
+    has_corner_radius: u8,
+    corner_radius: f32,
+    has_opacity: u8,
+    opacity: f32,
+
+    has_text_color: u8,
+    text_rgba: [4]f32,
+    has_font_size: u8,
+    font_size: f32,
+    has_font_bold: u8,
+    font_bold: u8,
+};
+
+const NshJsHostCallbacks = extern struct {
+    create_node: *const fn (?*anyopaque, u8) callconv(.c) u32,
+    insert_node: *const fn (?*anyopaque, u32, u32, u32, u8) callconv(.c) void,
+    remove_node: *const fn (?*anyopaque, u32) callconv(.c) void,
+    delete_node: *const fn (?*anyopaque, u32) callconv(.c) void,
+    set_text: *const fn (?*anyopaque, u32, [*]const u8, usize) callconv(.c) void,
+    set_input_value: *const fn (?*anyopaque, u32, [*]const u8, usize) callconv(.c) void,
+    set_input_placeholder: *const fn (?*anyopaque, u32, [*]const u8, usize) callconv(.c) void,
+    set_style: *const fn (?*anyopaque, u32, *const NshJsStyle) callconv(.c) void,
+    listen: *const fn (?*anyopaque, u32, u8, u8) callconv(.c) void,
+
+    signal_create: *const fn (?*anyopaque) callconv(.c) u32,
+    signal_track: *const fn (?*anyopaque, u32) callconv(.c) void,
+    signal_notify: *const fn (?*anyopaque, u32) callconv(.c) void,
+    effect_create: *const fn (?*anyopaque, u32) callconv(.c) void,
+    batch_begin: *const fn (?*anyopaque) callconv(.c) void,
+    batch_end: *const fn (?*anyopaque) callconv(.c) void,
+};
+
+extern fn qjs_rt_create(cbs: *const NshJsHostCallbacks, userdata: ?*anyopaque, mem_limit_bytes: usize) ?*NshQjsRuntime;
+extern fn qjs_rt_destroy(rt: *NshQjsRuntime) void;
+extern fn qjs_rt_eval_module(
+    rt: *NshQjsRuntime,
+    filename: [*:0]const u8,
+    code: [*]const u8,
+    code_len: usize,
+    err_buf: [*]u8,
+    err_buf_len: usize,
+) c_int;
+extern fn qjs_rt_invoke_effect(rt: *NshQjsRuntime, handle: u32) void;
+extern fn qjs_rt_dispatch_press(rt: *NshQjsRuntime, node_id: u32) void;
+extern fn qjs_rt_dispatch_input(rt: *NshQjsRuntime, node_id: u32, text: ?[*]const u8, len: usize) void;
+
+pub const QuickJsRuntime = struct {
+    alloc: std.mem.Allocator,
+    graph: *reactive.Graph,
+    core: *Core,
+    ui: *UiContext,
+    qjs: *NshQjsRuntime,
+    signals: std.ArrayList(reactive.Signal(u64)) = .empty,
+
+    pub fn init(alloc: std.mem.Allocator, ui: *UiContext) !*QuickJsRuntime {
+        const self = try alloc.create(QuickJsRuntime);
+        errdefer alloc.destroy(self);
+        self.* = .{
+            .alloc = alloc,
+            .graph = ui.graph,
+            .core = ui.core,
+            .ui = ui,
+            .qjs = undefined,
+        };
+        const cbs = NshJsHostCallbacks{
+            .create_node = cbCreateNode,
+            .insert_node = cbInsertNode,
+            .remove_node = cbRemoveNode,
+            .delete_node = cbDeleteNode,
+            .set_text = cbSetText,
+            .set_input_value = cbSetInputValue,
+            .set_input_placeholder = cbSetInputPlaceholder,
+            .set_style = cbSetStyle,
+            .listen = cbListen,
+            .signal_create = cbSignalCreate,
+            .signal_track = cbSignalTrack,
+            .signal_notify = cbSignalNotify,
+            .effect_create = cbEffectCreate,
+            .batch_begin = cbBatchBegin,
+            .batch_end = cbBatchEnd,
+        };
+        // 32 MiB VM memory cap (matches NSH sandbox discipline).
+        self.qjs = qjs_rt_create(&cbs, self, 32 * 1024 * 1024) orelse return error.OutOfMemory;
+        return self;
+    }
+
+    pub fn deinit(self: *QuickJsRuntime) void {
+        qjs_rt_destroy(self.qjs);
+        self.signals.deinit(self.alloc);
+        self.alloc.destroy(self);
+    }
+
+    pub fn evalModule(self: *QuickJsRuntime, filename: [*:0]const u8, code: []const u8) !void {
+        var err_buf: [512]u8 = undefined;
+        const rc = qjs_rt_eval_module(self.qjs, filename, code.ptr, code.len, &err_buf, err_buf.len);
+        if (rc != 0) {
+            const msg = std.mem.sliceTo(&err_buf, 0);
+            std.debug.print("[QuickJS eval error] {s}\n", .{msg});
+            return error.JsEvalFailed;
+        }
+    }
+
+    pub fn dispatchPress(self: *QuickJsRuntime, node_id: ops.NodeId) void {
+        qjs_rt_dispatch_press(self.qjs, node_id);
+    }
+
+    pub fn dispatchInputChange(self: *QuickJsRuntime, node_id: ops.NodeId, text: []const u8) void {
+        const ptr: ?[*]const u8 = if (text.len > 0) text.ptr else null;
+        qjs_rt_dispatch_input(self.qjs, node_id, ptr, text.len);
+    }
+
+    fn fromPtr(userdata: ?*anyopaque) *QuickJsRuntime {
+        return @ptrCast(@alignCast(userdata.?));
+    }
+
+    fn cbCreateNode(userdata: ?*anyopaque, tag_raw: u8) callconv(.c) u32 {
+        const self = fromPtr(userdata);
+        const id = self.ui.next_id;
+        self.ui.next_id += 1;
+        const tag: ops.Tag = switch (tag_raw) {
+            1 => .text,
+            2 => .input,
+            else => .view,
+        };
+        self.core.pushOp(.{ .create = .{ .id = id, .tag = tag } }) catch {};
+        return id;
+    }
+
+    fn cbInsertNode(userdata: ?*anyopaque, parent: u32, child: u32, before: u32, has_before: u8) callconv(.c) void {
+        const self = fromPtr(userdata);
+        self.core.pushOp(.{ .insert = .{
+            .parent = parent,
+            .child = child,
+            .before = if (has_before != 0) before else null,
+        } }) catch {};
+    }
+
+    fn cbRemoveNode(userdata: ?*anyopaque, id: u32) callconv(.c) void {
+        const self = fromPtr(userdata);
+        self.core.pushOp(.{ .remove = .{ .id = id } }) catch {};
+    }
+
+    fn cbDeleteNode(userdata: ?*anyopaque, id: u32) callconv(.c) void {
+        const self = fromPtr(userdata);
+        self.core.pushOp(.{ .delete = .{ .id = id } }) catch {};
+    }
+
+    fn cbSetText(userdata: ?*anyopaque, id: u32, ptr: [*]const u8, len: usize) callconv(.c) void {
+        const self = fromPtr(userdata);
+        self.core.pushOp(.{ .set_text = .{ .id = id, .text = ptr[0..len] } }) catch {};
+    }
+
+    fn cbSetInputValue(userdata: ?*anyopaque, id: u32, ptr: [*]const u8, len: usize) callconv(.c) void {
+        const self = fromPtr(userdata);
+        self.core.pushOp(.{ .set_input_value = .{ .id = id, .value = ptr[0..len] } }) catch {};
+    }
+
+    fn cbSetInputPlaceholder(userdata: ?*anyopaque, id: u32, ptr: [*]const u8, len: usize) callconv(.c) void {
+        const self = fromPtr(userdata);
+        self.core.pushOp(.{ .set_input_placeholder = .{ .id = id, .text = ptr[0..len] } }) catch {};
+    }
+
+    fn toDim(kind: u8, v: f32) ops.Dim {
+        return switch (kind) {
+            1 => .{ .px = v },
+            2 => .{ .percent = v },
+            else => .auto,
+        };
+    }
+
+    fn toColor(rgba: [4]f32) ops.Color {
+        return .{ .r = rgba[0], .g = rgba[1], .b = rgba[2], .a = rgba[3] };
+    }
+
+    fn cbSetStyle(userdata: ?*anyopaque, id: u32, js_st: *const NshJsStyle) callconv(.c) void {
+        const self = fromPtr(userdata);
+        var style: ops.Style = if (self.core.getNode(id)) |n| n.style else .{};
+
+        if (js_st.has_display != 0) {
+            style.display = switch (js_st.display) {
+                1 => .block,
+                2 => .none,
+                else => .flex,
+            };
+        }
+        if (js_st.has_flex_direction != 0) {
+            style.flex_direction = if (js_st.flex_direction == 0) .row else .column;
+        }
+        if (js_st.has_justify_content != 0) {
+            style.justify_content = switch (js_st.justify_content) {
+                1 => .flex_end,
+                2 => .center,
+                3 => .space_between,
+                4 => .space_around,
+                5 => .space_evenly,
+                else => .flex_start,
+            };
+        }
+        if (js_st.has_align_items != 0) {
+            style.align_items = switch (js_st.align_items) {
+                1 => .flex_start,
+                2 => .flex_end,
+                3 => .center,
+                4 => .stretch,
+                else => .auto,
+            };
+        }
+        if (js_st.has_flex_grow != 0) style.flex_grow = js_st.flex_grow;
+        if (js_st.has_flex_shrink != 0) style.flex_shrink = js_st.flex_shrink;
+        if (js_st.has_width != 0) style.width = toDim(js_st.width_kind, js_st.width);
+        if (js_st.has_height != 0) style.height = toDim(js_st.height_kind, js_st.height);
+        if (js_st.has_padding != 0) {
+            style.padding = .{ .top = js_st.pad_t, .right = js_st.pad_r, .bottom = js_st.pad_b, .left = js_st.pad_l };
+        }
+        if (js_st.has_margin != 0) {
+            style.margin = .{ .top = js_st.mar_t, .right = js_st.mar_r, .bottom = js_st.mar_b, .left = js_st.mar_l };
+        }
+        if (js_st.has_gap != 0) {
+            style.gap_w = js_st.gap_w;
+            style.gap_h = js_st.gap_h;
+        }
+        if (js_st.has_bg != 0) style.bg = toColor(js_st.bg_rgba);
+        if (js_st.has_hover_bg != 0) style.hover_bg = toColor(js_st.hover_bg_rgba);
+        if (js_st.has_active_bg != 0) style.active_bg = toColor(js_st.active_bg_rgba);
+        if (js_st.has_border_color != 0) style.border_color = toColor(js_st.border_rgba);
+        if (js_st.has_border_width != 0) style.border_width = js_st.border_width;
+        if (js_st.has_corner_radius != 0) style.corner_radius = js_st.corner_radius;
+        if (js_st.has_opacity != 0) style.opacity = js_st.opacity;
+        if (js_st.has_text_color != 0) style.text_color = toColor(js_st.text_rgba);
+        if (js_st.has_font_size != 0) style.font_size = js_st.font_size;
+        if (js_st.has_font_bold != 0) style.font_bold = (js_st.font_bold != 0);
+
+        self.core.pushOp(.{ .set_style = .{ .id = id, .style = style } }) catch {};
+    }
+
+    fn cbListen(userdata: ?*anyopaque, id: u32, event_kind: u8, enabled: u8) callconv(.c) void {
+        const self = fromPtr(userdata);
+        const ev: ops.EventKind = if (event_kind == 1) .input_change else .press;
+        self.core.pushOp(.{ .listen = .{ .id = id, .event = ev, .enabled = enabled != 0 } }) catch {};
+    }
+
+    fn cbSignalCreate(userdata: ?*anyopaque) callconv(.c) u32 {
+        const self = fromPtr(userdata);
+        const sig = self.graph.createSignal(u64, 0) catch return 0;
+        const idx: u32 = @intCast(self.signals.items.len);
+        self.signals.append(self.alloc, sig) catch return 0;
+        return idx;
+    }
+
+    fn cbSignalTrack(userdata: ?*anyopaque, sig_id: u32) callconv(.c) void {
+        const self = fromPtr(userdata);
+        if (sig_id < self.signals.items.len) {
+            _ = self.signals.items[sig_id].get();
+        }
+    }
+
+    fn cbSignalNotify(userdata: ?*anyopaque, sig_id: u32) callconv(.c) void {
+        const self = fromPtr(userdata);
+        if (sig_id < self.signals.items.len) {
+            const cur = self.signals.items[sig_id].getUntracked();
+            self.signals.items[sig_id].set(cur + 1);
+        }
+    }
+
+    fn cbEffectCreate(userdata: ?*anyopaque, cb_handle: u32) callconv(.c) void {
+        const self = fromPtr(userdata);
+        const State = struct {
+            rt: *QuickJsRuntime,
+            handle: u32,
+            fn run(s: *@This(), _: *reactive.Graph) void {
+                qjs_rt_invoke_effect(s.rt.qjs, s.handle);
+            }
+        };
+        _ = self.ui.effect(State, .{ .rt = self, .handle = cb_handle }, State.run) catch {};
+    }
+
+    fn cbBatchBegin(userdata: ?*anyopaque) callconv(.c) void {
+        const self = fromPtr(userdata);
+        self.graph.beginBatch();
+    }
+
+    fn cbBatchEnd(userdata: ?*anyopaque) callconv(.c) void {
+        const self = fromPtr(userdata);
+        self.graph.endBatch();
+    }
+};

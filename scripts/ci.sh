@@ -28,6 +28,9 @@ echo "== test =="
 echo "== smoke =="
 "$ZIG" build smoke
 
+echo "== smoke (QuickJS) =="
+./zig-out/bin/mini-nsh-zig --js examples/counter.js --smoke-test
+
 echo "== clean tree check =="
 git diff --exit-code
 

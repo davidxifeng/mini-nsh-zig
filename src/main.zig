@@ -123,9 +123,14 @@ pub fn main(init: std.process.Init) !void {
     const args = try init.minimal.args.toSlice(init.arena.allocator());
 
     var smoke_test = false;
-    for (args[1..]) |arg| {
-        if (std.mem.eql(u8, arg, "--smoke-test")) {
+    var js_path: ?[:0]const u8 = null;
+    var i: usize = 1;
+    while (i < args.len) : (i += 1) {
+        if (std.mem.eql(u8, args[i], "--smoke-test")) {
             smoke_test = true;
+        } else if (std.mem.eql(u8, args[i], "--js") and i + 1 < args.len) {
+            i += 1;
+            js_path = args[i];
         }
     }
 
@@ -133,12 +138,50 @@ pub fn main(init: std.process.Init) !void {
     const height: f32 = 500;
 
     var apple_te = macos.AppleTextEngine{};
-    const backend = try macos.MacosBackend.init(alloc, "Mini NSH (Zig + Taffy + CoreText)", width, height, true);
+    const backend = try macos.MacosBackend.init(
+        alloc,
+        if (js_path != null) "Mini NSH (QuickJS-NG + Zig)" else "Mini NSH (Zig + Taffy + CoreText)",
+        width,
+        height,
+        true,
+    );
     defer backend.deinit();
 
     const eng = try core.engine.Engine.init(alloc, .{ .w = width, .h = height }, apple_te.engine(), backend.sink());
     defer eng.deinit();
     backend.attachEngine(eng);
+
+    if (js_path) |jsp| {
+        const js_code = try std.Io.Dir.cwd().readFileAlloc(init.io, jsp, alloc, .limited(4 * 1024 * 1024));
+        defer alloc.free(js_code);
+
+        var qjs = try mini_nsh.js.quickjs.QuickJsRuntime.init(alloc, &eng.ui);
+        defer qjs.deinit();
+
+        eng.attachScript(
+            qjs,
+            struct {
+                fn onPress(ptr: ?*anyopaque, id: ops.NodeId) void {
+                    const r: *mini_nsh.js.quickjs.QuickJsRuntime = @ptrCast(@alignCast(ptr.?));
+                    r.dispatchPress(id);
+                }
+            }.onPress,
+            struct {
+                fn onInput(ptr: ?*anyopaque, id: ops.NodeId, txt: []const u8) void {
+                    const r: *mini_nsh.js.quickjs.QuickJsRuntime = @ptrCast(@alignCast(ptr.?));
+                    r.dispatchInputChange(id, txt);
+                }
+            }.onInput,
+        );
+
+        try qjs.evalModule(jsp.ptr, js_code);
+        try eng.startThread();
+        if (smoke_test) {
+            macos.MacosBackend.scheduleQuitAfterMs(450);
+        }
+        backend.runLoop();
+        return;
+    }
 
     const count_sig = try eng.graph.createSignal(i32, 0);
     const dark_sig = try eng.graph.createSignal(bool, false);

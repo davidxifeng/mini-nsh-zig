@@ -1,0 +1,107 @@
+#ifndef NSH_QJS_SHIM_H
+#define NSH_QJS_SHIM_H
+
+#include <stddef.h>
+#include <stdint.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+typedef struct NshQjsRuntime NshQjsRuntime;
+
+typedef struct NshJsStyle {
+    uint8_t has_display;
+    uint8_t display;
+    uint8_t has_flex_direction;
+    uint8_t flex_direction;
+    uint8_t has_justify_content;
+    uint8_t justify_content;
+    uint8_t has_align_items;
+    uint8_t align_items;
+
+    uint8_t has_flex_grow;
+    float flex_grow;
+    uint8_t has_flex_shrink;
+    float flex_shrink;
+
+    uint8_t has_width;
+    uint8_t width_kind; /* 0=auto, 1=px, 2=percent */
+    float width;
+    uint8_t has_height;
+    uint8_t height_kind;
+    float height;
+
+    uint8_t has_padding;
+    float pad_t, pad_r, pad_b, pad_l;
+    uint8_t has_margin;
+    float mar_t, mar_r, mar_b, mar_l;
+
+    uint8_t has_gap;
+    float gap_w, gap_h;
+
+    uint8_t has_bg;
+    float bg_rgba[4];
+    uint8_t has_hover_bg;
+    float hover_bg_rgba[4];
+    uint8_t has_active_bg;
+    float active_bg_rgba[4];
+    uint8_t has_border_color;
+    float border_rgba[4];
+
+    uint8_t has_border_width;
+    float border_width;
+    uint8_t has_corner_radius;
+    float corner_radius;
+    uint8_t has_opacity;
+    float opacity;
+
+    uint8_t has_text_color;
+    float text_rgba[4];
+    uint8_t has_font_size;
+    float font_size;
+    uint8_t has_font_bold;
+    uint8_t font_bold;
+} NshJsStyle;
+
+typedef struct NshJsHostCallbacks {
+    uint32_t (*create_node)(void* userdata, uint8_t tag);
+    void (*insert_node)(void* userdata, uint32_t parent, uint32_t child, uint32_t before, uint8_t has_before);
+    void (*remove_node)(void* userdata, uint32_t id);
+    void (*delete_node)(void* userdata, uint32_t id);
+    void (*set_text)(void* userdata, uint32_t id, const char* ptr, size_t len);
+    void (*set_input_value)(void* userdata, uint32_t id, const char* ptr, size_t len);
+    void (*set_input_placeholder)(void* userdata, uint32_t id, const char* ptr, size_t len);
+    void (*set_style)(void* userdata, uint32_t id, const NshJsStyle* style);
+    void (*listen)(void* userdata, uint32_t id, uint8_t event_kind, uint8_t enabled);
+
+    uint32_t (*signal_create)(void* userdata);
+    void (*signal_track)(void* userdata, uint32_t sig_id);
+    void (*signal_notify)(void* userdata, uint32_t sig_id);
+    void (*effect_create)(void* userdata, uint32_t cb_handle);
+    void (*batch_begin)(void* userdata);
+    void (*batch_end)(void* userdata);
+} NshJsHostCallbacks;
+
+NshQjsRuntime* qjs_rt_create(const NshJsHostCallbacks* cbs, void* userdata, size_t mem_limit_bytes);
+void qjs_rt_destroy(NshQjsRuntime* rt);
+
+int qjs_rt_eval_module(
+    NshQjsRuntime* rt,
+    const char* filename,
+    const char* code,
+    size_t code_len,
+    char* err_buf,
+    size_t err_buf_len
+);
+
+void qjs_rt_invoke_effect(NshQjsRuntime* rt, uint32_t handle);
+void qjs_rt_dispatch_press(NshQjsRuntime* rt, uint32_t node_id);
+void qjs_rt_dispatch_input(NshQjsRuntime* rt, uint32_t node_id, const char* text, size_t len);
+void qjs_rt_drain_jobs(NshQjsRuntime* rt);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif

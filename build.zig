@@ -77,6 +77,39 @@ pub fn build(b: *std.Build) void {
         .root_module = apple_shims_mod,
     });
 
+    // Isolated QuickJS-NG C static library compiled once in ReleaseFast + stripped
+    // so Debug, ReleaseFast, and test builds share the same cached `.a`.
+    const quickjs_mod = b.createModule(.{
+        .target = target,
+        .optimize = .ReleaseFast,
+        .strip = true,
+        .link_libc = true,
+    });
+    quickjs_mod.addIncludePath(b.path("vendor/quickjs"));
+    quickjs_mod.addIncludePath(b.path("src/js"));
+    const qjs_flags: []const []const u8 = &.{
+        "-O2",
+        "-D_GNU_SOURCE",
+        "-DNDEBUG",
+        "-Wno-unused-parameter",
+        "-Wno-sign-compare",
+        "-Wno-implicit-fallthrough",
+        "-Wno-unused-function",
+    };
+    quickjs_mod.addCSourceFile(.{ .file = b.path("vendor/quickjs/quickjs.c"), .flags = qjs_flags });
+    quickjs_mod.addCSourceFile(.{ .file = b.path("vendor/quickjs/dtoa.c"), .flags = qjs_flags });
+    quickjs_mod.addCSourceFile(.{ .file = b.path("vendor/quickjs/libregexp.c"), .flags = qjs_flags });
+    quickjs_mod.addCSourceFile(.{ .file = b.path("vendor/quickjs/libunicode.c"), .flags = qjs_flags });
+    quickjs_mod.addCSourceFile(.{
+        .file = b.path("src/js/qjs_shim.c"),
+        .flags = &.{ "-O2", "-Wall", "-Wextra", "-Wno-unused-parameter" },
+    });
+    const quickjs_lib = b.addLibrary(.{
+        .name = "mini_nsh_quickjs",
+        .linkage = .static,
+        .root_module = quickjs_mod,
+    });
+
     const core_mod = b.createModule(.{
         .root_source_file = b.path("src/root.zig"),
         .target = target,
@@ -86,6 +119,7 @@ pub fn build(b: *std.Build) void {
     });
     core_mod.addIncludePath(b.path("vendor/taffy_ffi/include"));
     core_mod.addObjectFile(b.path("vendor/taffy_ffi/target/release/libtaffy_ffi.a"));
+    core_mod.linkLibrary(quickjs_lib);
 
     // Headless unit & integration tests (keeps DWARF unless `-Dtest-strip=true`).
     const test_mod = b.createModule(.{
@@ -97,6 +131,7 @@ pub fn build(b: *std.Build) void {
     });
     test_mod.addIncludePath(b.path("vendor/taffy_ffi/include"));
     test_mod.addObjectFile(b.path("vendor/taffy_ffi/target/release/libtaffy_ffi.a"));
+    test_mod.linkLibrary(quickjs_lib);
 
     const tests = b.addTest(.{
         .root_module = test_mod,

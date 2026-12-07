@@ -37,6 +37,10 @@ pub const Engine = struct {
     running: bool = false,
     thread: ?std.Thread = null,
 
+    script_ptr: ?*anyopaque = null,
+    script_press_fn: ?*const fn (?*anyopaque, ops.NodeId) void = null,
+    script_input_fn: ?*const fn (?*anyopaque, ops.NodeId, []const u8) void = null,
+
     pub fn init(
         alloc: std.mem.Allocator,
         initial_viewport: mount.Size,
@@ -79,6 +83,17 @@ pub const Engine = struct {
         self.core.deinit();
         self.graph.deinit();
         self.alloc.destroy(self);
+    }
+
+    pub fn attachScript(
+        self: *Engine,
+        ptr: *anyopaque,
+        press_fn: *const fn (?*anyopaque, ops.NodeId) void,
+        input_fn: *const fn (?*anyopaque, ops.NodeId, []const u8) void,
+    ) void {
+        self.script_ptr = ptr;
+        self.script_press_fn = press_fn;
+        self.script_input_fn = input_fn;
     }
 
     /// Commits initial mount batch synchronously (before starting thread or in tests).
@@ -170,10 +185,16 @@ pub const Engine = struct {
 
     fn handleEvent(self: *Engine, ev: UiEvent) void {
         switch (ev) {
-            .press => |id| self.ui.dispatchPress(id),
+            .press => |id| {
+                self.ui.dispatchPress(id);
+                if (self.script_press_fn) |f| f(self.script_ptr, id);
+            },
             .hover => |h| self.core.setInteractionState(h.id, h.entered, null),
             .active => |a| self.core.setInteractionState(a.id, null, a.pressed),
-            .input_change => |ic| self.ui.dispatchInputChange(ic.id, ic.text),
+            .input_change => |ic| {
+                self.ui.dispatchInputChange(ic.id, ic.text);
+                if (self.script_input_fn) |f| f(self.script_ptr, ic.id, ic.text);
+            },
             .resize => |sz| self.core.setViewport(sz),
             .shutdown => {},
         }
