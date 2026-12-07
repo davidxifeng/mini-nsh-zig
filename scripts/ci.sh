@@ -1,0 +1,34 @@
+#!/usr/bin/env bash
+# mini-nsh-zig CI gate (modeled after qwen-image-zig/scripts/ci.sh):
+# 1. zig fmt --check
+# 2. parallel zig ast-check
+# 3. ReleaseFast build (stripped by default)
+# 4. zig build test --summary all
+# 5. zig build smoke (macOS AppKit + CoreText + Taffy smoke test)
+# 6. git diff --exit-code (ensure build/tests leave no dirty tracked files)
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+ZIG="${ZIG:-zig}"
+echo "== toolchain: $($ZIG version) =="
+
+echo "== fmt =="
+"$ZIG" fmt --check build.zig
+find src -name '*.zig' -print0 | xargs -0 "$ZIG" fmt --check
+
+echo "== ast-check =="
+find src -name '*.zig' -print0 | xargs -0 -n1 -P8 "$ZIG" ast-check
+
+echo "== ReleaseFast build =="
+"$ZIG" build -Doptimize=ReleaseFast
+
+echo "== test =="
+"$ZIG" build test --summary all
+
+echo "== smoke =="
+"$ZIG" build smoke
+
+echo "== clean tree check =="
+git diff --exit-code
+
+echo "== ci OK =="

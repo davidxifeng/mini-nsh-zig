@@ -1,0 +1,20 @@
+#!/usr/bin/env sh
+# Rejects commits whose staged .zig files are not `zig fmt` clean.
+# Install once: scripts/install-hooks.sh (sets core.hooksPath=scripts/hooks).
+# Bypass for a deliberate WIP commit: git commit --no-verify.
+set -eu
+
+ZIG="${ZIG:-zig}"
+files=$(git diff --cached --name-only --diff-filter=ACM -- '*.zig' 'build.zig')
+[ -n "$files" ] || exit 0
+
+while IFS= read -r f; do
+    [ -n "$f" ] || continue
+    [ -f "$f" ] || continue
+    if ! "$ZIG" fmt --check "$f" >/dev/null 2>&1; then
+        echo "pre-commit: $f is not zig-fmt clean. Fix with: $ZIG fmt $f" >&2
+        exit 1
+    fi
+done <<EOF
+$files
+EOF
