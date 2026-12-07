@@ -99,10 +99,24 @@ declare module "nsh" {
     children?: JSX.Element;
   }
 
+  export interface ScrollProps {
+    class?: string;
+    style?: Style;
+    children?: JSX.Element | JSX.Element[] | null;
+  }
+
+  export interface EachProps<T> {
+    of: T[];
+    key?: (item: T, index: number) => string | number;
+    children: (item: T, index: number) => JSX.Element;
+  }
+
   export function View(props: ViewProps): JSX.Element;
   export function Text(props: TextProps): JSX.Element;
   export function Input(props: InputProps): JSX.Element;
+  export function Scroll(props: ScrollProps): JSX.Element;
   export function If(props: IfProps): JSX.Element;
+  export function Each<T>(props: EachProps<T>): JSX.Element;
 }
 
 declare namespace JSX {

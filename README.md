@@ -25,7 +25,8 @@ A minimal, teaching-oriented implementation of **Native Shell (NSH)** written in
 - `vendor/taffy_ffi/`: Rust `staticlib` exposing `taffy 0.16.1` (`TaffyTree`, `compute_layout_with_measure`) over C ABI.
 - `src/core/`: 100% platform-independent core:
   - `reactive.zig`: Solid-inspired `Graph`, `Signal(T)`, `createEffect`, `OwnerId` tree disposal, `batch`.
-  - `ops.zig`: `NodeId`, `Tag` (`view`, `text`, `input`), `Style`, `VisualStyle`, `InteractionState`, `Op`.
+  - `ops.zig`: `NodeId`, `Tag` (`view`, `text`, `input`, `scroll`), `Style`, `VisualStyle`, `InteractionState`, `Op`.
+  - `tailwind.zig`: Native Tailwind-subset `class="..."` parser with `hover:`/`active:`/`focus:`/`disabled:` prefixes.
   - `mount.zig`: `MountItem`, `MountBatch`, `CommitStats`, `TextEngine` & `MountSink` vtables, `MockTextEngine`.
   - `taffy.zig`: Zig wrapper over `taffy_ffi`.
   - `core.zig`: Shadow Tree, incremental diffing, native `:hover`/`:active` resolution without layout.
@@ -51,6 +52,14 @@ zig build run
 
 # Run the interactive macOS demo (TSX compiled in pure Zig -> nsh:rt -> QuickJS-NG)
 zig build && ./zig-out/bin/mini-nsh-zig --tsx examples/Counter.tsx
+./zig-out/bin/mini-nsh-zig --tsx examples/Tasks.tsx
+
+# Dev watch / hot reload
+./zig-out/bin/mini-nsh-zig --tsx examples/Tasks.tsx --watch
+
+# Precompile TSX to NSHB QuickJS bytecode and run
+./zig-out/bin/mini-nsh-zig --compile examples/Counter.tsx -o .cache/counter.nshbc
+./zig-out/bin/mini-nsh-zig --bytecode .cache/counter.nshbc
 
 # Inspect the compiled nsh:rt JS output for any .tsx file
 ./zig-out/bin/mini-nsh-zig --tsx examples/Counter.tsx --dump-js

@@ -942,3 +942,89 @@ test "tsx: class prop lowers natively with hover/disabled state prefixes" {
     try testing.expect(!hs.layout_ran);
     try testing.expect(rec.lastBatch().items[0].visual_style.style.bg.?.eql(core.ops.Color.fromHex(0x1D4ED8, 1.0)));
 }
+
+test "scroll: Taffy content_taffy_id computes unbounded content size" {
+    const alloc = testing.allocator;
+    var mock_te = core.mount.MockTextEngine{};
+    var rec = RecordingSink.init(alloc);
+    defer rec.deinit(mock_te.engine());
+
+    var eng = try core.engine.Engine.init(alloc, .{ .w = 300, .h = 150 }, mock_te.engine(), rec.sink());
+    defer eng.deinit();
+
+    // Create a scroll container with fixed viewport height 100 and tall children (total 310px)
+    try eng.core.pushOp(.{ .create = .{ .id = 2, .tag = .scroll } });
+    try eng.core.pushOp(.{ .set_style = .{ .id = 2, .style = .{ .height = .{ .px = 100 }, .gap_h = 10 } } });
+    try eng.core.pushOp(.{ .insert = .{ .parent = 1, .child = 2 } });
+
+    var id: u32 = 3;
+    while (id <= 6) : (id += 1) {
+        try eng.core.pushOp(.{ .create = .{ .id = id, .tag = .view } });
+        try eng.core.pushOp(.{ .set_style = .{ .id = id, .style = .{ .height = .{ .px = 70 } } } });
+        try eng.core.pushOp(.{ .insert = .{ .parent = 2, .child = id } });
+    }
+
+    _ = try eng.commitAndSubmit();
+
+    const scroll_node = eng.core.getNode(2).?;
+    try testing.expect(scroll_node.scroll_content_taffy_id != null);
+    try testing.expectEqual(@as(f32, 100), scroll_node.last_frame.?.h);
+    // 4 * 70 + 3 * 10 = 310px content height
+    try testing.expect(scroll_node.last_scroll_content_size != null);
+    try testing.expectEqual(@as(f32, 310), scroll_node.last_scroll_content_size.?.h);
+}
+
+test "tsx: Each keyed reconciliation reuses kept rows and disposes removed rows" {
+    const alloc = testing.allocator;
+    var mock_te = core.mount.MockTextEngine{};
+    var rec = RecordingSink.init(alloc);
+    defer rec.deinit(mock_te.engine());
+
+    var eng = try core.engine.Engine.init(alloc, .{ .w = 400, .h = 300 }, mock_te.engine(), rec.sink());
+    defer eng.deinit();
+
+    var qjs = try js.quickjs.QuickJsRuntime.init(alloc, &eng.ui);
+    defer qjs.deinit();
+
+    const tsx_src =
+        \\import { signal, mount, Scroll, View, Text, Each } from "nsh";
+        \\const items = signal([
+        \\  { id: "a", label: "Alpha" },
+        \\  { id: "b", label: "Beta" },
+        \\  { id: "c", label: "Gamma" },
+        \\]);
+        \\globalThis.__setItems = (next) => items.set(next);
+        \\function App() {
+        \\  return (
+        \\    <Scroll>
+        \\      <Each of={items()} key={(it) => it.id}>
+        \\        {(it) => <View><Text>{it.label}</Text></View>}
+        \\      </Each>
+        \\    </Scroll>
+        \\  );
+        \\}
+        \\mount(() => <App />);
+    ;
+    const js_code = try tsx.compile(alloc, tsx_src);
+    defer alloc.free(js_code);
+    try qjs.evalModule("each.tsx.js", js_code);
+
+    _ = try eng.commitAndSubmit();
+    // Scroll(2), anchor(3), rowA(4)+text(5), rowB(6)+text(7), rowC(8)+text(9)
+    const scroll_node = eng.core.getNode(2).?;
+    try testing.expectEqual(@as(usize, 4), scroll_node.children.items.len);
+    const row_a_id = scroll_node.children.items[0];
+    const row_b_id = scroll_node.children.items[1];
+    const row_c_id = scroll_node.children.items[2];
+
+    // Remove "b", reorder "c" before "a", and add "d" -> should reuse row_c_id and row_a_id, dispose row_b_id
+    try qjs.evalModule("update.js", "__setItems([{ id: 'c', label: 'Gamma' }, { id: 'a', label: 'Alpha' }, { id: 'd', label: 'Delta' }]);");
+    _ = try eng.commitAndSubmit();
+
+    try testing.expect(eng.core.getNode(row_b_id) == null);
+    const scroll_node_after = eng.core.getNode(2).?;
+    try testing.expectEqual(@as(usize, 4), scroll_node_after.children.items.len);
+    try testing.expectEqual(row_c_id, scroll_node_after.children.items[0]);
+    try testing.expectEqual(row_a_id, scroll_node_after.children.items[1]);
+    try testing.expect(scroll_node_after.children.items[2] > row_c_id);
+}

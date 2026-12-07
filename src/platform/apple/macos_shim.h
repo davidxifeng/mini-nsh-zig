@@ -70,6 +70,7 @@ void macos_view_set_input_value(NshMacSurface* surface, uint32_t node_id, const 
 void macos_view_set_input_placeholder(NshMacSurface* surface, uint32_t node_id, const char* text, size_t len);
 void macos_view_set_input_max_length(NshMacSurface* surface, uint32_t node_id, uint32_t max_length);
 void macos_view_set_input_style(NshMacSurface* surface, uint32_t node_id, float r, float g, float b, float a, float font_size);
+void macos_view_set_scroll_content_size(NshMacSurface* surface, uint32_t node_id, float width, float height);
 
 void macos_dispatch_main(NshMacMainFn fn, void* ctx);
 void macos_schedule_quit_after_ms(uint32_t ms);

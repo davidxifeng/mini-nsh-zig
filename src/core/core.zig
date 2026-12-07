@@ -17,6 +17,7 @@ const Node = struct {
     id: ops.NodeId,
     tag: ops.Tag,
     taffy_id: taffy_mod.TaffyNodeId,
+    scroll_content_taffy_id: ?taffy_mod.TaffyNodeId = null,
     parent: ?ops.NodeId = null,
     children: std.ArrayList(ops.NodeId) = .empty,
 
@@ -33,6 +34,7 @@ const Node = struct {
 
     // Last committed state (for incremental diffing).
     last_frame: ?mount.Rect = null,
+    last_scroll_content_size: ?mount.Size = null,
     last_visual: ?ops.VisualStyle = null,
     last_events: ?ops.EventMask = null,
     last_track_hover: bool = false,
@@ -270,7 +272,8 @@ pub const Core = struct {
                             try taffy_children.append(self.alloc, cnode.taffy_id);
                         }
                     }
-                    self.taffy.setChildren(node.taffy_id, taffy_children.items);
+                    const target_tid = node.scroll_content_taffy_id orelse node.taffy_id;
+                    self.taffy.setChildren(target_tid, taffy_children.items);
                 }
             }
         }
@@ -339,15 +342,33 @@ pub const Core = struct {
                 if (self.slots.items[c.id] != null) return;
                 const default_style = ops.Style{};
                 const has_measure = (c.tag == .text or c.tag == .input);
-                const tid = self.taffy.newLeaf(default_style, c.id, has_measure);
-                self.slots.items[c.id] = .{
-                    .id = c.id,
-                    .tag = c.tag,
-                    .taffy_id = tid,
-                    .style = default_style,
-                    .text_dirty = (c.tag == .text),
-                    .input_style_dirty = (c.tag == .input),
-                };
+                if (c.tag == .scroll) {
+                    const outer_tid = self.taffy.newLeafWithOverflowY(default_style, c.id, false, 2);
+                    const inner_style = ops.Style{
+                        .width = .{ .percent = 1.0 },
+                        .flex_shrink = 0,
+                        .flex_direction = .column,
+                    };
+                    const inner_tid = self.taffy.newLeaf(inner_style, c.id, false);
+                    self.taffy.setChildren(outer_tid, &.{inner_tid});
+                    self.slots.items[c.id] = .{
+                        .id = c.id,
+                        .tag = c.tag,
+                        .taffy_id = outer_tid,
+                        .scroll_content_taffy_id = inner_tid,
+                        .style = default_style,
+                    };
+                } else {
+                    const tid = self.taffy.newLeaf(default_style, c.id, has_measure);
+                    self.slots.items[c.id] = .{
+                        .id = c.id,
+                        .tag = c.tag,
+                        .taffy_id = tid,
+                        .style = default_style,
+                        .text_dirty = (c.tag == .text),
+                        .input_style_dirty = (c.tag == .input),
+                    };
+                }
                 try items.append(self.alloc, .{ .create = .{ .id = c.id, .tag = c.tag } });
             },
             .insert => |ins| {
@@ -403,6 +424,9 @@ pub const Core = struct {
                             removeFromList(&p.children, del.id);
                             p.children_dirty = true;
                         }
+                    }
+                    if (n.scroll_content_taffy_id) |ctid| {
+                        self.taffy.remove(ctid);
                     }
                     self.taffy.remove(n.taffy_id);
                     n.deinit(self.alloc);
@@ -495,6 +519,16 @@ pub const Core = struct {
         if (frame_changed) {
             node.last_frame = new_frame;
             try items.append(self.alloc, .{ .frame = .{ .id = id, .rect = new_frame } });
+        }
+
+        if (node.scroll_content_taffy_id) |ctid| {
+            const c_rect = self.taffy.getLayout(ctid);
+            const c_sz = mount.Size{ .w = c_rect.w, .h = c_rect.h };
+            const sz_changed = if (node.last_scroll_content_size) |ls| (ls.w != c_sz.w or ls.h != c_sz.h) else true;
+            if (sz_changed) {
+                node.last_scroll_content_size = c_sz;
+                try items.append(self.alloc, .{ .scroll_content_size = .{ .id = id, .size = c_sz } });
+            }
         }
 
         const resolved_visual = node.resolveVisual();
@@ -611,8 +645,43 @@ pub const Core = struct {
         }
         node.style = merged;
         if (!old_style.layoutEql(merged)) {
-            self.taffy.setStyle(node.taffy_id, merged);
-            self.taffy.markDirty(node.taffy_id);
+            if (node.scroll_content_taffy_id) |ctid| {
+                var outer = ops.Style{
+                    .display = merged.display,
+                    .align_self = merged.align_self,
+                    .flex_grow = merged.flex_grow,
+                    .flex_shrink = merged.flex_shrink,
+                    .width = merged.width,
+                    .height = merged.height,
+                    .min_width = merged.min_width,
+                    .min_height = merged.min_height,
+                    .max_width = merged.max_width,
+                    .max_height = merged.max_height,
+                    .margin = merged.margin,
+                    .border_width = merged.border_width,
+                };
+                if (outer.height == .auto and outer.flex_grow == 0) {
+                    outer.flex_shrink = 1;
+                }
+                const inner = ops.Style{
+                    .flex_direction = merged.flex_direction,
+                    .justify_content = merged.justify_content,
+                    .align_items = merged.align_items,
+                    .flex_wrap = merged.flex_wrap,
+                    .flex_shrink = 0,
+                    .width = .{ .percent = 1.0 },
+                    .padding = merged.padding,
+                    .gap_w = merged.gap_w,
+                    .gap_h = merged.gap_h,
+                };
+                self.taffy.setStyleWithOverflowY(node.taffy_id, outer, 2);
+                self.taffy.setStyle(ctid, inner);
+                self.taffy.markDirty(ctid);
+                self.taffy.markDirty(node.taffy_id);
+            } else {
+                self.taffy.setStyle(node.taffy_id, merged);
+                self.taffy.markDirty(node.taffy_id);
+            }
             self.layout_dirty = true;
         }
         node.visual_dirty = true;

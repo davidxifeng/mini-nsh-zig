@@ -49,7 +49,7 @@ pub const TaffyStyle = extern struct {
     align_self: u8,
     flex_wrap: u8,
     position: u8,
-    _pad: u8,
+    overflow_y: u8,
     flex_grow: f32,
     flex_shrink: f32,
     flex_basis: TaffyDim,
@@ -160,6 +160,18 @@ pub const TaffyTree = struct {
         return taffy_new_leaf(self.handle, &ts, node_ctx, @intFromBool(has_measure));
     }
 
+    pub fn newLeafWithOverflowY(self: *TaffyTree, style: ops.Style, node_ctx: u64, has_measure: bool, overflow_y: u8) TaffyNodeId {
+        var ts = toTaffyStyle(style);
+        ts.overflow_y = overflow_y;
+        return taffy_new_leaf(self.handle, &ts, node_ctx, @intFromBool(has_measure));
+    }
+
+    pub fn setStyleWithOverflowY(self: *TaffyTree, node: TaffyNodeId, style: ops.Style, overflow_y: u8) void {
+        var ts = toTaffyStyle(style);
+        ts.overflow_y = overflow_y;
+        taffy_set_style(self.handle, node, &ts);
+    }
+
     pub fn setStyle(self: *TaffyTree, node: TaffyNodeId, style: ops.Style) void {
         const ts = toTaffyStyle(style);
         taffy_set_style(self.handle, node, &ts);
@@ -245,7 +257,7 @@ fn toTaffyStyle(s: ops.Style) TaffyStyle {
         .align_self = toAlign(s.align_self),
         .flex_wrap = if (s.flex_wrap) TAFFY_WRAP_WRAP else TAFFY_WRAP_NO_WRAP,
         .position = TAFFY_POS_RELATIVE,
-        ._pad = 0,
+        .overflow_y = 0,
         .flex_grow = s.flex_grow,
         .flex_shrink = s.flex_shrink,
         .flex_basis = .{ .kind = TAFFY_DIM_AUTO, .value = 0 },

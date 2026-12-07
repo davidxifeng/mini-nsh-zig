@@ -4,6 +4,13 @@
 #import <CoreText/CoreText.h>
 #import <QuartzCore/QuartzCore.h>
 
+@interface NshScrollDocView : NSView
+@end
+
+@implementation NshScrollDocView
+- (BOOL)isFlipped { return YES; }
+@end
+
 @interface NshHostView : NSView <NSTextFieldDelegate>
 @property (nonatomic, assign) uint32_t nodeId;
 @property (nonatomic, assign) uint8_t tagKind;
@@ -24,6 +31,9 @@
 @property (nonatomic, strong) NSTrackingArea* trackingArea;
 @property (nonatomic, strong) NSTextField* textField;
 @property (nonatomic, assign) BOOL updatingInputFromCore;
+@property (nonatomic, strong) NSScrollView* scrollView;
+@property (nonatomic, strong) NSView* scrollDocView;
+@property (nonatomic, assign) CGSize scrollContentSize;
 @end
 
 struct NshMacSurface {
@@ -316,6 +326,19 @@ void macos_view_create(NshMacSurface* surface, uint32_t node_id, uint8_t tag) {
         tf.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
         [v addSubview:tf];
         v.textField = tf;
+    } else if (tag == 3) {
+        NSScrollView* sv = [[NSScrollView alloc] initWithFrame:NSZeroRect];
+        sv.hasVerticalScroller = YES;
+        sv.hasHorizontalScroller = NO;
+        sv.autohidesScrollers = YES;
+        sv.drawsBackground = NO;
+        sv.borderType = NSNoBorder;
+        sv.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
+        NshScrollDocView* doc = [[NshScrollDocView alloc] initWithFrame:NSZeroRect];
+        sv.documentView = doc;
+        [v addSubview:sv];
+        v.scrollView = sv;
+        v.scrollDocView = doc;
     }
 
     surface->views[@(node_id)] = v;
@@ -331,14 +354,16 @@ void macos_view_insert(NshMacSurface* surface, uint32_t parent_id, uint32_t chil
         [child removeFromSuperview];
     }
 
+    NSView* targetParent = (parent.scrollDocView != nil) ? parent.scrollDocView : parent;
+
     if (has_before != 0) {
         NshHostView* before_view = surface->views[@(before_id)];
-        if (before_view != nil && before_view.superview == parent) {
-            [parent addSubview:child positioned:NSWindowBelow relativeTo:before_view];
+        if (before_view != nil && before_view.superview == targetParent) {
+            [targetParent addSubview:child positioned:NSWindowBelow relativeTo:before_view];
             return;
         }
     }
-    [parent addSubview:child];
+    [targetParent addSubview:child];
 }
 
 void macos_view_remove(NshMacSurface* surface, uint32_t node_id) {
@@ -368,6 +393,14 @@ void macos_view_set_frame(NshMacSurface* surface, uint32_t node_id, float x, flo
         CGFloat tfH = 22.0;
         CGFloat tfY = MAX(0.0, ((CGFloat)h - tfH) * 0.5);
         v.textField.frame = NSMakeRect(padX, tfY, MAX(0.0, (CGFloat)w - padX * 2.0), tfH);
+    }
+    if (v.scrollView != nil) {
+        v.scrollView.frame = v.bounds;
+        if (v.scrollDocView != nil) {
+            CGFloat docW = MAX((CGFloat)w, v.scrollContentSize.width);
+            CGFloat docH = MAX((CGFloat)h, v.scrollContentSize.height);
+            v.scrollDocView.frame = NSMakeRect(0.0, 0.0, docW, docH);
+        }
     }
     [v setNeedsDisplay:YES];
 }
@@ -476,6 +509,16 @@ void macos_view_set_input_style(NshMacSurface* surface, uint32_t node_id, float 
     if (font_size > 0.0f) {
         v.textField.font = [NSFont systemFontOfSize:(CGFloat)font_size];
     }
+}
+
+void macos_view_set_scroll_content_size(NshMacSurface* surface, uint32_t node_id, float w, float h) {
+    if (!surface) return;
+    NshHostView* v = surface->views[@(node_id)];
+    if (!v || !v.scrollDocView) return;
+    v.scrollContentSize = NSMakeSize((CGFloat)w, (CGFloat)h);
+    CGFloat docW = MAX(v.bounds.size.width, (CGFloat)w);
+    CGFloat docH = MAX(v.bounds.size.height, (CGFloat)h);
+    v.scrollDocView.frame = NSMakeRect(0.0, 0.0, docW, docH);
 }
 
 void macos_view_set_input_value(NshMacSurface* surface, uint32_t node_id, const char* text, size_t len) {

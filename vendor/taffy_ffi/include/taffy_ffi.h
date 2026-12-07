@@ -76,7 +76,7 @@ typedef struct TaffyStyle {
     uint8_t align_self;
     uint8_t flex_wrap;
     uint8_t position;
-    uint8_t _pad;
+    uint8_t overflow_y; /* 0=Visible, 1=Hidden, 2=Scroll */
     float flex_grow;
     float flex_shrink;
     TaffyDim flex_basis;

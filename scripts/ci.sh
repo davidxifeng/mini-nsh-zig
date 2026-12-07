@@ -34,6 +34,8 @@ echo "== smoke (QuickJS) =="
 echo "== smoke (TSX) =="
 ./zig-out/bin/mini-nsh-zig --tsx examples/Counter.tsx --dump-js >/dev/null
 ./zig-out/bin/mini-nsh-zig --tsx examples/Counter.tsx --smoke-test
+./zig-out/bin/mini-nsh-zig --tsx examples/Tasks.tsx --dump-js >/dev/null
+./zig-out/bin/mini-nsh-zig --tsx examples/Tasks.tsx --smoke-test
 
 echo "== smoke (Bytecode) =="
 mkdir -p .cache

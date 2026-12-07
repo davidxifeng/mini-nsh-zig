@@ -19,15 +19,19 @@
 - **QuickJS-NG + `nsh:rt`**: Native ES modules `"nsh"` and `"nsh:rt"` (`element`, `insert`, `prop`, `bindProp`, `setText`, `bindText`, `cond` with `OwnerId` disposal, `component`, `mount`) backed directly by Zig `reactive.Graph` and `Core.pushOp` with zero JSON.
 - **Pure-Zig TSX Compiler (`src/tsx/compiler.zig`)**: Strips TS types (`interface`, `type`, parameter/return types, generic call args) and lowers JSX into fine-grained `nsh:rt` bindings (`--tsx <path>`, `--dump-js`), plus `types/nsh.d.ts` for IDE autocomplete.
 
-### Phase 2.5: Bytecode & HMR (Next)
-- QuickJS bytecode precompilation (`JS_WriteObject` / `JS_ReadObject`) and dev-mode file watching / HMR.
+### Phase 2.5: Bytecode & HMR (Implemented)
+- **QuickJS Bytecode (`NSHB`)**: `--compile <entry.tsx|js> -o <out.nshbc>` serializes compiled bytecode via `JS_WriteObject` and `--bytecode <path>` loads via `JS_ReadObject` without runtime TSX compilation.
+- **Dev Watch / Hot Reload (`--watch`)**: Polls source file mtime on the Engine thread and hot-reloads the reactive tree without restarting the AppKit window.
 
-### Phase 3: Rich Primitives & Native Animations
-- `Scroll` (`NSScrollView` / `UIScrollView`) and virtualized `List` cell recycling.
+### Phase 3A: Tailwind Utility Parser in Zig (Implemented)
+- **Native `src/core/tailwind.zig`**: Parses Tailwind-subset `class="..."` utilities (`flex-1`, `flex-row`, `items-*`, `justify-*`, `p-*`/`px-*`/`py-*`, `gap-*`, `rounded-*`, `bg-*`, `border-*`, `text-*`, `font-*`, arbitrary `[#RRGGBB]`) and state prefixes (`hover:`, `active:`, `focus:`, `disabled:`) directly into `ops.Style` + `StateStyle` in Zig Core.
+
+### Phase 3B: Native `<Scroll>` & Keyed `<Each>` Lists (Implemented)
+- **Native `<Scroll>` (`NSScrollView`)**: `Tag.scroll` with dual Taffy layout (viewport `overflow_y = Scroll` + unbounded `scroll_content_taffy_id` column) synced to `NSScrollView` + flipped `NshScrollDocView`.
+- **Keyed `<Each>` Reconciliation**: `nsh:rt` `each()` + `<Each of={...} key={...}>` reuses kept row `OwnerId` subtrees, reorders moved items, and disposes removed rows cleanly.
+
+### Phase 3C & Phase 4: Virtualized Lists, Media, Animations & iOS UIKit (Next)
+- Virtualized `List` cell recycling for 10,000+ row datasets.
 - `Image` decoding/caching and `Overlay` / `Popover` anchoring.
 - Native animation graph (`CVDisplayLink` / `CADisplayLink`) evaluated on the main thread for 1:1 pointer tracking and spring transitions.
-- Tailwind-subset utility parser lowering directly to `ops.Style`.
-
-### Phase 4: iOS UIKit Backend
-- Add `src/platform/apple/ios_shim.m` + `src/platform/apple/ios.zig` (`UIView`, `UIWindow`, `UITextField`, `UITapGestureRecognizer`).
-- Reuse 100% of `src/core/`, `src/base/`, `src/js/`, `vendor/quickjs/`, `vendor/taffy_ffi/`, and `src/platform/apple/text_coretext.m`.
+- **iOS UIKit Backend**: Add `src/platform/apple/ios_shim.m` + `src/platform/apple/ios.zig` (`UIView`, `UIWindow`, `UITextField`, `UITapGestureRecognizer`), reusing 100% of `src/core/`, `src/base/`, `src/js/`, `vendor/quickjs/`, `vendor/taffy_ffi/`, and `src/platform/apple/text_coretext.m`.

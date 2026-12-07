@@ -16,6 +16,7 @@ pub const Tag = enum(u8) {
     view = 0,
     text = 1,
     input = 2,
+    scroll = 3,
 };
 
 pub const Color = struct {

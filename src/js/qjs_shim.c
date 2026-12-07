@@ -678,6 +678,7 @@ static JSValue js_rt_element(JSContext* ctx, JSValue this_val, int argc, JSValue
         if (s) {
             if (strcmp(s, "text") == 0) tag = 1;
             else if (strcmp(s, "input") == 0) tag = 2;
+            else if (strcmp(s, "scroll") == 0) tag = 3;
             JS_FreeCString(ctx, s);
         }
     }
@@ -923,6 +924,226 @@ static JSValue js_rt_component(JSContext* ctx, JSValue this_val, int argc, JSVal
     return JS_Call(ctx, argv[0], JS_UNDEFINED, (argc >= 2) ? 1 : 0, &props);
 }
 
+static uint32_t rt_first_node_id(JSContext* ctx, JSValue val) {
+    if (JS_IsUndefined(val) || JS_IsNull(val) || JS_IsBool(val)) return 0;
+    if (JS_IsArray(val)) {
+        JSValue len_v = JS_GetPropertyStr(ctx, val, "length");
+        uint32_t len = 0;
+        JS_ToUint32(ctx, &len, len_v);
+        JS_FreeValue(ctx, len_v);
+        for (uint32_t i = 0; i < len; i++) {
+            JSValue item = JS_GetPropertyUint32(ctx, val, i);
+            uint32_t id = rt_first_node_id(ctx, item);
+            JS_FreeValue(ctx, item);
+            if (id > 0) return id;
+        }
+        return 0;
+    }
+    uint32_t id = 0;
+    if (JS_ToUint32(ctx, &id, val) == 0 && id > 0) return id;
+    return 0;
+}
+
+static JSValue js_rt_each_cb(JSContext* ctx, JSValue this_val, int argc, JSValue* argv, int magic, JSValue* func_data) {
+    NshQjsRuntime* rt = get_rt(ctx);
+    uint32_t parent = 0, anchor = 0;
+    JS_ToUint32(ctx, &parent, func_data[0]);
+    JS_ToUint32(ctx, &anchor, func_data[1]);
+    JSValue items_fn = func_data[2];
+    JSValue key_fn = func_data[3];
+    JSValue render_fn = func_data[4];
+    JSValue state_obj = func_data[5];
+
+    JSValue items_val = JS_Call(ctx, items_fn, JS_UNDEFINED, 0, NULL);
+    if (JS_IsException(items_val)) return JS_EXCEPTION;
+
+    uint32_t new_len = 0;
+    if (JS_IsArray(items_val)) {
+        JSValue len_v = JS_GetPropertyStr(ctx, items_val, "length");
+        JS_ToUint32(ctx, &new_len, len_v);
+        JS_FreeValue(ctx, len_v);
+    }
+
+    JSValue old_entries = JS_GetPropertyStr(ctx, state_obj, "entries");
+    uint32_t old_len = 0;
+    if (JS_IsArray(old_entries)) {
+        JSValue olen_v = JS_GetPropertyStr(ctx, old_entries, "length");
+        JS_ToUint32(ctx, &old_len, olen_v);
+        JS_FreeValue(ctx, olen_v);
+    }
+
+    JSValue old_map = JS_NewObject(ctx);
+    for (uint32_t j = 0; j < old_len; j++) {
+        JSValue entry = JS_GetPropertyUint32(ctx, old_entries, j);
+        JSValue kv = JS_GetPropertyStr(ctx, entry, "key");
+        const char* ks = JS_ToCString(ctx, kv);
+        if (ks) {
+            JS_SetPropertyStr(ctx, old_map, ks, JS_NewUint32(ctx, j));
+            JS_FreeCString(ctx, ks);
+        }
+        JS_FreeValue(ctx, kv);
+        JS_FreeValue(ctx, entry);
+    }
+
+    JSValue new_entries = JS_NewArray(ctx);
+    uint8_t* used = old_len > 0 ? (uint8_t*)calloc(old_len, 1) : NULL;
+    int32_t* matched_old = new_len > 0 ? (int32_t*)malloc(new_len * sizeof(int32_t)) : NULL;
+    JSValue* new_nodes = new_len > 0 ? (JSValue*)malloc(new_len * sizeof(JSValue)) : NULL;
+
+    for (uint32_t i = 0; i < new_len; i++) {
+        JSValue item = JS_GetPropertyUint32(ctx, items_val, i);
+        JSValue call_args[2] = { item, JS_NewUint32(ctx, i) };
+        JSValue key_val = JS_IsFunction(ctx, key_fn)
+            ? JS_Call(ctx, key_fn, JS_UNDEFINED, 2, call_args)
+            : JS_DupValue(ctx, call_args[1]);
+        if (JS_IsException(key_val)) {
+            JS_FreeValue(ctx, call_args[1]);
+            JS_FreeValue(ctx, item);
+            for (uint32_t k = 0; k < i; k++) JS_FreeValue(ctx, new_nodes[k]);
+            free(used);
+            free(matched_old);
+            free(new_nodes);
+            JS_FreeValue(ctx, new_entries);
+            JS_FreeValue(ctx, old_map);
+            JS_FreeValue(ctx, old_entries);
+            JS_FreeValue(ctx, items_val);
+            return JS_EXCEPTION;
+        }
+        const char* ks = JS_ToCString(ctx, key_val);
+        const char* key_cstr = ks ? ks : "";
+
+        int32_t old_idx = -1;
+        JSValue found = JS_GetPropertyStr(ctx, old_map, key_cstr);
+        if (!JS_IsUndefined(found)) {
+            uint32_t idx_u = 0;
+            if (JS_ToUint32(ctx, &idx_u, found) == 0 && idx_u < old_len && used && !used[idx_u]) {
+                old_idx = (int32_t)idx_u;
+                used[idx_u] = 1;
+                JSAtom atom = JS_NewAtom(ctx, key_cstr);
+                JS_DeleteProperty(ctx, old_map, atom, 0);
+                JS_FreeAtom(ctx, atom);
+            }
+        }
+        JS_FreeValue(ctx, found);
+
+        JSValue entry = JS_UNDEFINED;
+        if (old_idx >= 0) {
+            entry = JS_GetPropertyUint32(ctx, old_entries, (uint32_t)old_idx);
+            new_nodes[i] = JS_GetPropertyStr(ctx, entry, "node");
+            matched_old[i] = old_idx;
+        } else {
+            uint32_t new_owner = rt->cbs.owner_create(rt->userdata);
+            uint32_t prev_owner = rt->cbs.owner_enter(rt->userdata, new_owner);
+            JSValue rendered = JS_Call(ctx, render_fn, JS_UNDEFINED, 2, call_args);
+            rt->cbs.owner_leave(rt->userdata, prev_owner);
+            if (JS_IsException(rendered)) {
+                if (ks) JS_FreeCString(ctx, ks);
+                JS_FreeValue(ctx, key_val);
+                JS_FreeValue(ctx, call_args[1]);
+                JS_FreeValue(ctx, item);
+                rt->cbs.owner_dispose(rt->userdata, new_owner);
+                for (uint32_t k = 0; k < i; k++) JS_FreeValue(ctx, new_nodes[k]);
+                free(used);
+                free(matched_old);
+                free(new_nodes);
+                JS_FreeValue(ctx, new_entries);
+                JS_FreeValue(ctx, old_map);
+                JS_FreeValue(ctx, old_entries);
+                JS_FreeValue(ctx, items_val);
+                return JS_EXCEPTION;
+            }
+            entry = JS_NewObject(ctx);
+            JS_SetPropertyStr(ctx, entry, "key", JS_NewString(ctx, key_cstr));
+            JS_SetPropertyStr(ctx, entry, "owner", JS_NewUint32(ctx, new_owner));
+            JS_SetPropertyStr(ctx, entry, "node", JS_DupValue(ctx, rendered));
+            new_nodes[i] = rendered;
+            matched_old[i] = -1;
+        }
+        JS_SetPropertyUint32(ctx, new_entries, i, entry);
+
+        if (ks) JS_FreeCString(ctx, ks);
+        JS_FreeValue(ctx, key_val);
+        JS_FreeValue(ctx, call_args[1]);
+        JS_FreeValue(ctx, item);
+    }
+
+    /* Dispose removed rows first so kept siblings are clean. */
+    for (uint32_t j = 0; j < old_len; j++) {
+        if (!used[j]) {
+            JSValue entry = JS_GetPropertyUint32(ctx, old_entries, j);
+            JSValue ov = JS_GetPropertyStr(ctx, entry, "owner");
+            uint32_t owner_id = 0;
+            JS_ToUint32(ctx, &owner_id, ov);
+            JS_FreeValue(ctx, ov);
+            JS_FreeValue(ctx, entry);
+            if (owner_id != 0) {
+                rt->cbs.owner_dispose(rt->userdata, owner_id);
+            }
+        }
+    }
+
+    /* Insert newly created rows and reorder moved kept rows back-to-front relative to anchor. */
+    uint32_t next_anchor = anchor;
+    int32_t min_kept_old_idx = (int32_t)old_len;
+    for (int32_t i = (int32_t)new_len - 1; i >= 0; i--) {
+        int32_t oidx = matched_old[i];
+        if (oidx < 0) {
+            rt_insert_one(ctx, rt, parent, new_nodes[i], next_anchor, 1);
+        } else if (oidx > min_kept_old_idx) {
+            rt_insert_one(ctx, rt, parent, new_nodes[i], next_anchor, 1);
+        } else {
+            min_kept_old_idx = oidx;
+        }
+        uint32_t first_id = rt_first_node_id(ctx, new_nodes[i]);
+        if (first_id > 0) next_anchor = first_id;
+        JS_FreeValue(ctx, new_nodes[i]);
+    }
+
+    JS_SetPropertyStr(ctx, state_obj, "entries", new_entries);
+
+    free(used);
+    free(matched_old);
+    free(new_nodes);
+    JS_FreeValue(ctx, old_map);
+    JS_FreeValue(ctx, old_entries);
+    JS_FreeValue(ctx, items_val);
+    return JS_UNDEFINED;
+}
+
+static JSValue js_rt_each(JSContext* ctx, JSValue this_val, int argc, JSValue* argv) {
+    NshQjsRuntime* rt = get_rt(ctx);
+    uint32_t parent = 0;
+    if (argc < 4 || JS_ToUint32(ctx, &parent, argv[0])) return JS_EXCEPTION;
+
+    uint32_t anchor = rt->cbs.create_node(rt->userdata, 0);
+    NshJsStyle anchor_st;
+    memset(&anchor_st, 0, sizeof(anchor_st));
+    anchor_st.has_display = 1;
+    anchor_st.display = 2; /* display: none */
+    rt->cbs.set_style(rt->userdata, anchor, &anchor_st);
+    rt->cbs.insert_node(rt->userdata, parent, anchor, 0, 0);
+
+    JSValue state_obj = JS_NewObject(ctx);
+    JS_SetPropertyStr(ctx, state_obj, "entries", JS_NewArray(ctx));
+
+    JSValue data[6] = {
+        JS_NewUint32(ctx, parent),
+        JS_NewUint32(ctx, anchor),
+        argv[1],
+        argv[2],
+        argv[3],
+        state_obj,
+    };
+    JSValue cb = JS_NewCFunctionData(ctx, js_rt_each_cb, 0, 0, 6, data);
+    JS_FreeValue(ctx, data[0]);
+    JS_FreeValue(ctx, data[1]);
+    JS_FreeValue(ctx, state_obj);
+
+    JSValue res = js_nsh_effect(ctx, JS_UNDEFINED, 1, &cb);
+    JS_FreeValue(ctx, cb);
+    return res;
+}
+
 static JSValue js_nsh_mount(JSContext* ctx, JSValue this_val, int argc, JSValue* argv) {
     NshQjsRuntime* rt = get_rt(ctx);
     if (argc < 1 || !JS_IsFunction(ctx, argv[0])) return JS_ThrowTypeError(ctx, "mount(rootFn)");
@@ -937,7 +1158,7 @@ static JSValue js_nsh_placeholder_tag(JSContext* ctx, JSValue this_val, int argc
     (void)this_val;
     (void)argc;
     (void)argv;
-    return JS_ThrowTypeError(ctx, "JSX primitives (View/Text/Input/If) must be compiled from .tsx");
+    return JS_ThrowTypeError(ctx, "JSX primitives (View/Text/Input/Scroll/If/Each) must be compiled from .tsx");
 }
 
 static const JSCFunctionListEntry nsh_rt_module_funcs[] = {
@@ -948,6 +1169,7 @@ static const JSCFunctionListEntry nsh_rt_module_funcs[] = {
     JS_CFUNC_DEF("setText", 2, js_set_text),
     JS_CFUNC_DEF("bindText", 2, js_rt_bind_text),
     JS_CFUNC_DEF("cond", 4, js_rt_cond),
+    JS_CFUNC_DEF("each", 4, js_rt_each),
     JS_CFUNC_DEF("component", 2, js_rt_component),
     JS_CFUNC_DEF("mount", 1, js_nsh_mount),
 };
@@ -964,7 +1186,9 @@ static const JSCFunctionListEntry nsh_module_funcs[] = {
     JS_CFUNC_DEF("View", 1, js_nsh_placeholder_tag),
     JS_CFUNC_DEF("Text", 1, js_nsh_placeholder_tag),
     JS_CFUNC_DEF("Input", 1, js_nsh_placeholder_tag),
+    JS_CFUNC_DEF("Scroll", 1, js_nsh_placeholder_tag),
     JS_CFUNC_DEF("If", 1, js_nsh_placeholder_tag),
+    JS_CFUNC_DEF("Each", 1, js_nsh_placeholder_tag),
     JS_CFUNC_DEF("createView", 0, js_create_view),
     JS_CFUNC_DEF("createText", 1, js_create_text),
     JS_CFUNC_DEF("createInput", 1, js_create_input),

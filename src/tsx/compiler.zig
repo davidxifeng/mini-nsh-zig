@@ -425,10 +425,18 @@ const Parser = struct {
                 if (self.peek() == ':') {
                     self.pos += 1;
                     self.skipWs();
+                    var is_return_type = false;
                     while (self.pos < self.src.len) {
                         const rc = self.src[self.pos];
-                        if (rc == '{' or self.startsWith("=>")) break;
+                        if (rc == '{' or self.startsWith("=>")) {
+                            is_return_type = true;
+                            break;
+                        }
+                        if (rc == ',' or rc == ';' or rc == '}' or rc == ')' or rc == '\n') break;
                         self.pos += 1;
+                    }
+                    if (!is_return_type) {
+                        self.pos = save;
                     }
                 } else {
                     self.pos = save;
@@ -512,6 +520,11 @@ const Parser = struct {
             then_code: []u8,
             else_code: ?[]u8,
         },
+        each_node: struct {
+            of: []u8,
+            key_fn: ?[]u8,
+            render_fn: []u8,
+        },
     };
 
     fn compileJsxElement(self: *Parser, out: *std.ArrayList(u8)) CompileError!void {
@@ -573,6 +586,11 @@ const Parser = struct {
                     self.alloc.free(inf.then_code);
                     if (inf.else_code) |ec| self.alloc.free(ec);
                 },
+                .each_node => |en| {
+                    self.alloc.free(en.of);
+                    if (en.key_fn) |kf| self.alloc.free(kf);
+                    self.alloc.free(en.render_fn);
+                },
             };
             children.deinit(self.alloc);
         }
@@ -586,8 +604,15 @@ const Parser = struct {
             return error.UnexpectedEof;
         }
 
-        if (std.mem.eql(u8, tag_name, "View") or std.mem.eql(u8, tag_name, "Text") or std.mem.eql(u8, tag_name, "Input")) {
-            const prim = if (std.mem.eql(u8, tag_name, "View")) "view" else if (std.mem.eql(u8, tag_name, "Text")) "text" else "input";
+        if (std.mem.eql(u8, tag_name, "View") or std.mem.eql(u8, tag_name, "Text") or std.mem.eql(u8, tag_name, "Input") or std.mem.eql(u8, tag_name, "Scroll")) {
+            const prim = if (std.mem.eql(u8, tag_name, "View"))
+                "view"
+            else if (std.mem.eql(u8, tag_name, "Text"))
+                "text"
+            else if (std.mem.eql(u8, tag_name, "Input"))
+                "input"
+            else
+                "scroll";
             const id = self.nextTemp();
             try out.print(self.alloc, "(() => {{\n  const _el{d} = __rt.element(\"{s}\");\n", .{ id, prim });
 
@@ -622,6 +647,9 @@ const Parser = struct {
                                 try out.print(self.alloc, "  __rt.cond(_el{d}, () => ({s}), () => ({s}), null);\n", .{ id, inf.cond, inf.then_code });
                             }
                         },
+                        .each_node => |en| {
+                            try out.print(self.alloc, "  __rt.each(_el{d}, () => ({s}), {s}, {s});\n", .{ id, en.of, en.key_fn orelse "null", en.render_fn });
+                        },
                         .text => {},
                     }
                 }
@@ -645,6 +673,18 @@ const Parser = struct {
             } else {
                 try out.print(self.alloc, "  __rt.cond(_el{d}, () => ({s}), () => ({s}), null);\n", .{ id, cond_expr, then_expr });
             }
+            try out.print(self.alloc, "  return _el{d};\n}})()", .{id});
+        } else if (std.mem.eql(u8, tag_name, "Each")) {
+            const id = self.nextTemp();
+            var of_expr: []const u8 = "[]";
+            var key_expr: ?[]const u8 = null;
+            for (attrs.items) |attr| {
+                if (std.mem.eql(u8, attr.name, "of")) of_expr = attr.value_expr else if (std.mem.eql(u8, attr.name, "key")) key_expr = attr.value_expr;
+            }
+            const render_expr = try self.collapseEachRenderExpr(children.items);
+            defer self.alloc.free(render_expr);
+            try out.print(self.alloc, "(() => {{\n  const _el{d} = __rt.element(\"view\");\n", .{id});
+            try out.print(self.alloc, "  __rt.each(_el{d}, () => ({s}), {s}, {s});\n", .{ id, of_expr, key_expr orelse "null", render_expr });
             try out.print(self.alloc, "  return _el{d};\n}})()", .{id});
         } else {
             // Custom PascalCase component: `__rt.component(Tag, { ... })`
@@ -707,6 +747,8 @@ const Parser = struct {
             if (self.peek() == '<') {
                 if (self.startsWith("<If") and self.pos + 3 < self.src.len and !isIdentChar(self.src[self.pos + 3])) {
                     try self.parseIfChild(children);
+                } else if (self.startsWith("<Each") and self.pos + 5 < self.src.len and !isIdentChar(self.src[self.pos + 5])) {
+                    try self.parseEachChild(children);
                 } else {
                     var cbuf: std.ArrayList(u8) = .empty;
                     errdefer cbuf.deinit(self.alloc);
@@ -782,6 +824,11 @@ const Parser = struct {
                     self.alloc.free(inf.then_code);
                     if (inf.else_code) |ec| self.alloc.free(ec);
                 },
+                .each_node => |en| {
+                    self.alloc.free(en.of);
+                    if (en.key_fn) |kf| self.alloc.free(kf);
+                    self.alloc.free(en.render_fn);
+                },
             };
             sub_children.deinit(self.alloc);
         }
@@ -798,6 +845,114 @@ const Parser = struct {
             .cond = cond_expr orelse try self.alloc.dupe(u8, "false"),
             .then_code = then_code,
             .else_code = else_expr,
+        } });
+    }
+
+    fn collapseEachRenderExpr(self: *Parser, children: []const ChildNode) CompileError![]u8 {
+        var expr_item: ?[]const u8 = null;
+        var count: usize = 0;
+        for (children) |ch| {
+            switch (ch) {
+                .expr => |e| {
+                    if (hasCodeContent(e)) {
+                        expr_item = std.mem.trim(u8, e, " \t\r\n");
+                        count += 1;
+                    }
+                },
+                .jsx => {
+                    count += 1;
+                },
+                .text => |raw| {
+                    for (raw) |c| {
+                        if (c != ' ' and c != '\t' and c != '\r' and c != '\n') {
+                            count += 1;
+                            break;
+                        }
+                    }
+                },
+                .if_node, .each_node => count += 1,
+            }
+        }
+        if (count == 1 and expr_item != null) {
+            return self.alloc.dupe(u8, expr_item.?);
+        }
+        const inner = try self.collapseChildrenExpr(children);
+        defer self.alloc.free(inner);
+        return std.fmt.allocPrint(self.alloc, "() => ({s})", .{inner});
+    }
+
+    fn parseEachChild(self: *Parser, children: *std.ArrayList(ChildNode)) CompileError!void {
+        self.pos += 5; // skip "<Each"
+        var of_expr: ?[]u8 = null;
+        var key_expr: ?[]u8 = null;
+        errdefer {
+            if (of_expr) |o| self.alloc.free(o);
+            if (key_expr) |k| self.alloc.free(k);
+        }
+
+        while (self.pos < self.src.len) {
+            self.skipWs();
+            if (self.startsWith("/>") or self.peek() == '>') break;
+            const ns = self.pos;
+            while (self.pos < self.src.len and isIdentChar(self.src[self.pos])) : (self.pos += 1) {}
+            const aname = self.src[ns..self.pos];
+            self.skipWs();
+            if (self.peek() == '=') {
+                self.pos += 1;
+                self.skipWs();
+                if (self.peek() == '{') {
+                    self.pos += 1;
+                    var vbuf: std.ArrayList(u8) = .empty;
+                    errdefer vbuf.deinit(self.alloc);
+                    self.jsx_allowed = true;
+                    try self.compileUntil(&vbuf, '}');
+                    if (self.peek() != '}') return error.UnexpectedEof;
+                    self.pos += 1;
+                    if (std.mem.eql(u8, aname, "of")) {
+                        if (of_expr) |old| self.alloc.free(old);
+                        of_expr = try vbuf.toOwnedSlice(self.alloc);
+                    } else if (std.mem.eql(u8, aname, "key")) {
+                        if (key_expr) |old| self.alloc.free(old);
+                        key_expr = try vbuf.toOwnedSlice(self.alloc);
+                    } else {
+                        vbuf.deinit(self.alloc);
+                    }
+                } else return error.InvalidSyntax;
+            }
+        }
+
+        var sub_children: std.ArrayList(ChildNode) = .empty;
+        defer {
+            for (sub_children.items) |ch| switch (ch) {
+                .text => {},
+                .expr => |e| self.alloc.free(e),
+                .jsx => |j| self.alloc.free(j),
+                .if_node => |inf| {
+                    self.alloc.free(inf.cond);
+                    self.alloc.free(inf.then_code);
+                    if (inf.else_code) |ec| self.alloc.free(ec);
+                },
+                .each_node => |en| {
+                    self.alloc.free(en.of);
+                    if (en.key_fn) |kf| self.alloc.free(kf);
+                    self.alloc.free(en.render_fn);
+                },
+            };
+            sub_children.deinit(self.alloc);
+        }
+
+        if (self.startsWith("/>")) {
+            self.pos += 2;
+        } else if (self.peek() == '>') {
+            self.pos += 1;
+            try self.parseJsxChildren("Each", &sub_children);
+        } else return error.UnexpectedEof;
+
+        const render_fn = try self.collapseEachRenderExpr(sub_children.items);
+        try children.append(self.alloc, .{ .each_node = .{
+            .of = of_expr orelse try self.alloc.dupe(u8, "[]"),
+            .key_fn = key_expr,
+            .render_fn = render_fn,
         } });
     }
 

@@ -26,7 +26,7 @@ pub struct TaffyStyle {
     pub align_self: u8,
     pub flex_wrap: u8,
     pub position: u8,
-    pub _pad: u8,
+    pub overflow_y: u8,
     pub flex_grow: f32,
     pub flex_shrink: f32,
     pub flex_basis: TaffyDim,
@@ -160,12 +160,18 @@ fn to_style(s: &TaffyStyle) -> Style {
         _ => Position::Relative,
     };
 
+    let overflow_y = match s.overflow_y {
+        1 => Overflow::Hidden,
+        2 => Overflow::Scroll,
+        _ => Overflow::Visible,
+    };
+
     Style {
         display,
         position,
         overflow: taffy::Point {
             x: Overflow::Visible,
-            y: Overflow::Visible,
+            y: overflow_y,
         },
         flex_direction,
         justify_content,
