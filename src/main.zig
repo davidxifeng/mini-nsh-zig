@@ -155,27 +155,48 @@ pub fn main(init: std.process.Init) !void {
         const js_code = try std.Io.Dir.cwd().readFileAlloc(init.io, jsp, alloc, .limited(4 * 1024 * 1024));
         defer alloc.free(js_code);
 
-        var qjs = try mini_nsh.js.quickjs.QuickJsRuntime.init(alloc, &eng.ui);
-        defer qjs.deinit();
+        const JsLaunchCtx = struct {
+            alloc: std.mem.Allocator,
+            filename: [:0]const u8,
+            code: []const u8,
 
-        eng.attachScript(
-            qjs,
-            struct {
-                fn onPress(ptr: ?*anyopaque, id: ops.NodeId) void {
-                    const r: *mini_nsh.js.quickjs.QuickJsRuntime = @ptrCast(@alignCast(ptr.?));
-                    r.dispatchPress(id);
-                }
-            }.onPress,
-            struct {
-                fn onInput(ptr: ?*anyopaque, id: ops.NodeId, txt: []const u8) void {
-                    const r: *mini_nsh.js.quickjs.QuickJsRuntime = @ptrCast(@alignCast(ptr.?));
-                    r.dispatchInputChange(id, txt);
-                }
-            }.onInput,
-        );
+            fn onStart(ctx_ptr: *anyopaque, e: *core.engine.Engine) anyerror!?*anyopaque {
+                const c: *@This() = @ptrCast(@alignCast(ctx_ptr));
+                e.assertEngineThread();
+                const qjs = try mini_nsh.js.quickjs.QuickJsRuntime.init(c.alloc, &e.ui);
+                errdefer qjs.deinit();
+                try qjs.evalModule(c.filename.ptr, c.code);
+                return qjs;
+            }
 
-        try qjs.evalModule(jsp.ptr, js_code);
-        try eng.startThread();
+            fn onPress(sp: *anyopaque, id: ops.NodeId) void {
+                const r: *mini_nsh.js.quickjs.QuickJsRuntime = @ptrCast(@alignCast(sp));
+                r.dispatchPress(id);
+            }
+
+            fn onInput(sp: *anyopaque, id: ops.NodeId, txt: []const u8) void {
+                const r: *mini_nsh.js.quickjs.QuickJsRuntime = @ptrCast(@alignCast(sp));
+                r.dispatchInputChange(id, txt);
+            }
+
+            fn onExit(sp: *anyopaque) void {
+                const r: *mini_nsh.js.quickjs.QuickJsRuntime = @ptrCast(@alignCast(sp));
+                r.deinit();
+            }
+        };
+
+        var launch_ctx = JsLaunchCtx{
+            .alloc = alloc,
+            .filename = jsp,
+            .code = js_code,
+        };
+        try eng.startThreadWithScript(.{
+            .init_ctx = &launch_ctx,
+            .on_thread_start = JsLaunchCtx.onStart,
+            .on_press = JsLaunchCtx.onPress,
+            .on_input = JsLaunchCtx.onInput,
+            .on_thread_exit = JsLaunchCtx.onExit,
+        });
         if (smoke_test) {
             macos.MacosBackend.scheduleQuitAfterMs(450);
         }

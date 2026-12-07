@@ -141,7 +141,7 @@ pub const Core = struct {
         self.layout_dirty = true;
     }
 
-    pub fn setInteractionState(self: *Core, id: ops.NodeId, hovered: ?bool, active: ?bool) void {
+    pub fn setInteractionState(self: *Core, id: ops.NodeId, hovered: ?bool, active: ?bool, focused: ?bool) void {
         const node = self.getNodeMut(id) orelse return;
         var changed = false;
         if (hovered) |h| {
@@ -153,6 +153,12 @@ pub const Core = struct {
         if (active) |a| {
             if (node.interaction.active != a) {
                 node.interaction.active = a;
+                changed = true;
+            }
+        }
+        if (focused) |f| {
+            if (node.interaction.focused != f) {
+                node.interaction.focused = f;
                 changed = true;
             }
         }

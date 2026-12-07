@@ -17,9 +17,18 @@ pub const UiEvent = union(enum) {
     press: ops.NodeId,
     hover: struct { id: ops.NodeId, entered: bool },
     active: struct { id: ops.NodeId, pressed: bool },
+    focus: struct { id: ops.NodeId, focused: bool },
     input_change: struct { id: ops.NodeId, text: []u8 },
     resize: mount.Size,
     shutdown,
+};
+
+pub const ScriptHooks = struct {
+    init_ctx: *anyopaque,
+    on_thread_start: *const fn (init_ctx: *anyopaque, eng: *Engine) anyerror!?*anyopaque,
+    on_press: *const fn (script_ptr: *anyopaque, id: ops.NodeId) void,
+    on_input: *const fn (script_ptr: *anyopaque, id: ops.NodeId, text: []const u8) void,
+    on_thread_exit: *const fn (script_ptr: *anyopaque) void,
 };
 
 pub const Engine = struct {
@@ -36,7 +45,9 @@ pub const Engine = struct {
     queue: std.ArrayList(UiEvent) = .empty,
     running: bool = false,
     thread: ?std.Thread = null,
+    engine_thread_id: ?std.Thread.Id = null,
 
+    script_hooks: ?ScriptHooks = null,
     script_ptr: ?*anyopaque = null,
     script_press_fn: ?*const fn (?*anyopaque, ops.NodeId) void = null,
     script_input_fn: ?*const fn (?*anyopaque, ops.NodeId, []const u8) void = null,
@@ -116,6 +127,19 @@ pub const Engine = struct {
         self.thread = try std.Thread.spawn(.{}, engineThreadMain, .{self});
     }
 
+    pub fn startThreadWithScript(self: *Engine, hooks: ScriptHooks) !void {
+        if (self.thread != null) return;
+        self.script_hooks = hooks;
+        self.running = true;
+        self.thread = try std.Thread.spawn(.{}, engineThreadMain, .{self});
+    }
+
+    pub fn assertEngineThread(self: *const Engine) void {
+        if (self.engine_thread_id) |tid| {
+            std.debug.assert(tid == std.Thread.getCurrentId());
+        }
+    }
+
     pub fn stopThread(self: *Engine) void {
         if (self.thread) |t| {
             self.postEvent(.shutdown);
@@ -140,6 +164,24 @@ pub const Engine = struct {
     }
 
     fn engineThreadMain(self: *Engine) void {
+        self.engine_thread_id = std.Thread.getCurrentId();
+
+        var hook_script_ptr: ?*anyopaque = null;
+        if (self.script_hooks) |hooks| {
+            hook_script_ptr = hooks.on_thread_start(hooks.init_ctx, self) catch |err| blk: {
+                std.debug.print("[Engine] script init error: {}\n", .{err});
+                break :blk null;
+            };
+        }
+        defer {
+            if (hook_script_ptr) |sp| {
+                if (self.script_hooks) |hooks| {
+                    hooks.on_thread_exit(sp);
+                }
+            }
+            self.engine_thread_id = null;
+        }
+
         // Initial commit on engine thread so all TextEngine layouts happen off main thread.
         _ = self.commitAndSubmit() catch {};
 
@@ -160,12 +202,22 @@ pub const Engine = struct {
 
             var got_shutdown = !should_run;
             if (local_events.items.len > 0) {
+                // Coalesce burst resize events: only keep the latest resize in the batch.
+                var last_resize_idx: ?usize = null;
+                for (local_events.items, 0..) |ev, idx| {
+                    if (ev == .resize) last_resize_idx = idx;
+                }
+
                 self.graph.beginBatch();
-                for (local_events.items) |ev| {
+                for (local_events.items, 0..) |ev, idx| {
                     if (ev == .shutdown) {
                         got_shutdown = true;
+                    } else if (ev == .resize) {
+                        if (last_resize_idx == idx) {
+                            self.handleEventWithHooks(ev, hook_script_ptr);
+                        }
                     } else {
-                        self.handleEvent(ev);
+                        self.handleEventWithHooks(ev, hook_script_ptr);
                     }
                     if (ev == .input_change) {
                         self.alloc.free(ev.input_change.text);
@@ -183,20 +235,31 @@ pub const Engine = struct {
         }
     }
 
-    fn handleEvent(self: *Engine, ev: UiEvent) void {
+    fn handleEventWithHooks(self: *Engine, ev: UiEvent, hook_script_ptr: ?*anyopaque) void {
         switch (ev) {
             .press => |id| {
                 self.ui.dispatchPress(id);
                 if (self.script_press_fn) |f| f(self.script_ptr, id);
+                if (hook_script_ptr) |sp| {
+                    if (self.script_hooks) |hooks| hooks.on_press(sp, id);
+                }
             },
-            .hover => |h| self.core.setInteractionState(h.id, h.entered, null),
-            .active => |a| self.core.setInteractionState(a.id, null, a.pressed),
+            .hover => |h| self.core.setInteractionState(h.id, h.entered, null, null),
+            .active => |a| self.core.setInteractionState(a.id, null, a.pressed, null),
+            .focus => |f| self.core.setInteractionState(f.id, null, null, f.focused),
             .input_change => |ic| {
                 self.ui.dispatchInputChange(ic.id, ic.text);
                 if (self.script_input_fn) |f| f(self.script_ptr, ic.id, ic.text);
+                if (hook_script_ptr) |sp| {
+                    if (self.script_hooks) |hooks| hooks.on_input(sp, ic.id, ic.text);
+                }
             },
             .resize => |sz| self.core.setViewport(sz),
             .shutdown => {},
         }
+    }
+
+    fn handleEvent(self: *Engine, ev: UiEvent) void {
+        self.handleEventWithHooks(ev, null);
     }
 };

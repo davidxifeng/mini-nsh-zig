@@ -48,9 +48,23 @@ struct NshMacSurface {
         self.surface->on_resize(self.surface->userdata, (float)bounds.size.width, (float)bounds.size.height);
     }
 }
+static void stop_app_loop_cleanly(void) {
+    [NSApp stop:nil];
+    NSEvent* ev = [NSEvent otherEventWithType:NSEventTypeApplicationDefined
+                                      location:NSZeroPoint
+                                 modifierFlags:0
+                                     timestamp:0
+                                  windowNumber:0
+                                       context:nil
+                                       subtype:0
+                                         data1:0
+                                         data2:0];
+    [NSApp postEvent:ev atStart:YES];
+}
+
 - (BOOL)windowShouldClose:(NSWindow*)sender {
     (void)sender;
-    [NSApp terminate:nil];
+    stop_app_loop_cleanly();
     return YES;
 }
 @end
@@ -395,7 +409,17 @@ void macos_dispatch_main(NshMacMainFn fn, void* ctx) {
 
 void macos_schedule_quit_after_ms(uint32_t ms) {
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)ms * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
-        [NSApp terminate:nil];
+        [NSApp stop:nil];
+        NSEvent* ev = [NSEvent otherEventWithType:NSEventTypeApplicationDefined
+                                          location:NSZeroPoint
+                                     modifierFlags:0
+                                         timestamp:0
+                                      windowNumber:0
+                                           context:nil
+                                           subtype:0
+                                             data1:0
+                                             data2:0];
+        [NSApp postEvent:ev atStart:YES];
     });
 }
 

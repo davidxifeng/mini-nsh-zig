@@ -212,7 +212,8 @@ pub const EventMask = packed struct(u8) {
 pub const InteractionState = packed struct(u8) {
     hovered: bool = false,
     active: bool = false,
-    _pad: u6 = 0,
+    focused: bool = false,
+    _pad: u5 = 0,
 };
 
 pub const Op = union(enum) {

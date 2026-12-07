@@ -399,3 +399,117 @@ test "quickjs: batch coalesces multiple signal writes into single effect run" {
     _ = try eng.stepEvent(.{ .press = 2 });
     try testing.expectEqualStrings("10+20@2", eng.core.getNode(3).?.text_content);
 }
+
+test "engine: dedicated engine thread isolates core/quickjs and coalesces events" {
+    const alloc = testing.allocator;
+    var mock_te = core.mount.MockTextEngine{};
+
+    const ThreadedSink = struct {
+        alloc: std.mem.Allocator,
+        mu: std.c.pthread_mutex_t = std.c.PTHREAD_MUTEX_INITIALIZER,
+        cv: std.c.pthread_cond_t = std.c.PTHREAD_COND_INITIALIZER,
+        batches: std.ArrayList(core.mount.MountBatch) = .empty,
+        saw_count_3: bool = false,
+
+        fn deinit(self: *@This(), te: core.mount.TextEngine) void {
+            for (self.batches.items) |*b| b.deinit(te);
+            self.batches.deinit(self.alloc);
+        }
+
+        fn sink(self: *@This()) core.mount.MountSink {
+            return .{ .ptr = self, .vtable = &.{ .submit = submitImpl } };
+        }
+
+        fn submitImpl(ptr: *anyopaque, batch: core.mount.MountBatch) void {
+            const self: *@This() = @ptrCast(@alignCast(ptr));
+            _ = std.c.pthread_mutex_lock(&self.mu);
+            defer _ = std.c.pthread_mutex_unlock(&self.mu);
+            for (batch.items) |item| {
+                if (item == .text and std.mem.eql(u8, item.text.content, "Count: 3")) {
+                    self.saw_count_3 = true;
+                }
+            }
+            self.batches.append(self.alloc, batch) catch {};
+            _ = std.c.pthread_cond_broadcast(&self.cv);
+        }
+
+        fn waitInitialAndCount3(self: *@This()) void {
+            _ = std.c.pthread_mutex_lock(&self.mu);
+            defer _ = std.c.pthread_mutex_unlock(&self.mu);
+            while (!self.saw_count_3) {
+                _ = std.c.pthread_cond_wait(&self.cv, &self.mu);
+            }
+        }
+    };
+
+    var tsink = ThreadedSink{ .alloc = alloc };
+    defer tsink.deinit(mock_te.engine());
+
+    var eng = try core.engine.Engine.init(alloc, .{ .w = 400, .h = 300 }, mock_te.engine(), tsink.sink());
+    defer eng.deinit();
+
+    const ThreadCtx = struct {
+        alloc: std.mem.Allocator,
+        main_tid: std.Thread.Id,
+        ran_on_other_thread: bool = false,
+
+        fn onStart(ptr: *anyopaque, e: *core.engine.Engine) anyerror!?*anyopaque {
+            const c: *@This() = @ptrCast(@alignCast(ptr));
+            e.assertEngineThread();
+            c.ran_on_other_thread = (std.Thread.getCurrentId() != c.main_tid);
+            const qjs = try js.quickjs.QuickJsRuntime.init(c.alloc, &e.ui);
+            errdefer qjs.deinit();
+            try qjs.evalModule("mt.js",
+                \\import { ROOT_ID, signal, effect, createView, createText, insert, setText, onPress } from "nsh";
+                \\const count = signal(0);
+                \\const btn = createView();
+                \\insert(ROOT_ID, btn);
+                \\const txt = createText("");
+                \\insert(btn, txt);
+                \\effect(() => setText(txt, "Count: " + count()));
+                \\onPress(btn, () => count.update((n) => n + 1));
+            );
+            return qjs;
+        }
+
+        fn onPress(sp: *anyopaque, id: core.ops.NodeId) void {
+            const r: *js.quickjs.QuickJsRuntime = @ptrCast(@alignCast(sp));
+            r.dispatchPress(id);
+        }
+
+        fn onInput(_: *anyopaque, _: core.ops.NodeId, _: []const u8) void {}
+
+        fn onExit(sp: *anyopaque) void {
+            const r: *js.quickjs.QuickJsRuntime = @ptrCast(@alignCast(sp));
+            r.deinit();
+        }
+    };
+
+    var tctx = ThreadCtx{
+        .alloc = alloc,
+        .main_tid = std.Thread.getCurrentId(),
+    };
+
+    try eng.startThreadWithScript(.{
+        .init_ctx = &tctx,
+        .on_thread_start = ThreadCtx.onStart,
+        .on_press = ThreadCtx.onPress,
+        .on_input = ThreadCtx.onInput,
+        .on_thread_exit = ThreadCtx.onExit,
+    });
+
+    // Post burst of resizes + 3 presses asynchronously from main thread.
+    eng.postEvent(.{ .resize = .{ .w = 410, .h = 300 } });
+    eng.postEvent(.{ .resize = .{ .w = 420, .h = 300 } });
+    eng.postEvent(.{ .resize = .{ .w = 430, .h = 300 } });
+    eng.postEvent(.{ .press = 2 });
+    eng.postEvent(.{ .press = 2 });
+    eng.postEvent(.{ .press = 2 });
+
+    tsink.waitInitialAndCount3();
+    eng.stopThread();
+
+    try testing.expect(tctx.ran_on_other_thread);
+    try testing.expect(tsink.saw_count_3);
+    try testing.expectEqual(@as(f32, 430), eng.core.viewport.w);
+}
