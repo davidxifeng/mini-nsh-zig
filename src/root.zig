@@ -1150,3 +1150,49 @@ test "core: Image op and Tailwind transition duration emit mount items" {
     }
     try testing.expect(saw_image);
 }
+
+test "engine: unconsumed MountBatches freed cleanly on shutdown without leaking" {
+    const alloc = testing.allocator;
+    var mock_te = core.mount.MockTextEngine{};
+
+    const QueuedSink = struct {
+        alloc: std.mem.Allocator,
+        batches: std.ArrayList(core.mount.MountBatch) = .empty,
+
+        fn sink(self: *@This()) core.mount.MountSink {
+            return .{
+                .ptr = self,
+                .vtable = &.{ .submit = submit },
+            };
+        }
+
+        fn submit(ptr: *anyopaque, batch: core.mount.MountBatch) void {
+            const self: *@This() = @ptrCast(@alignCast(ptr));
+            self.batches.append(self.alloc, batch) catch {
+                var m = batch;
+                var te = core.mount.MockTextEngine{};
+                m.deinit(te.engine());
+            };
+        }
+
+        fn deinit(self: *@This(), te: core.mount.TextEngine) void {
+            for (self.batches.items) |*b| {
+                b.deinit(te);
+            }
+            self.batches.deinit(self.alloc);
+        }
+    };
+
+    var qsink = QueuedSink{ .alloc = alloc };
+    defer qsink.deinit(mock_te.engine());
+
+    var eng = try core.engine.Engine.init(alloc, .{ .w = 400, .h = 300 }, mock_te.engine(), qsink.sink());
+    defer eng.deinit();
+
+    const txt = try eng.ui.text(core.ops.ROOT_ID, "Leak regression check", .{});
+    _ = try eng.commitAndSubmit();
+    try eng.ui.setText(txt, "Updated text payload");
+    _ = try eng.commitAndSubmit();
+
+    try testing.expectEqual(@as(usize, 2), qsink.batches.items.len);
+}

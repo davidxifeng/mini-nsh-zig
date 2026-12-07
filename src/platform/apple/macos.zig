@@ -93,16 +93,15 @@ const macos_c = struct {
     extern fn macos_run_loop(surface: *NshMacSurface) void;
 };
 
-const PendingBatch = struct {
-    backend: *MacosBackend,
-    batch: mount.MountBatch,
-};
-
 pub const MacosBackend = struct {
     alloc: std.mem.Allocator,
     surface: *macos_c.NshMacSurface,
     engine_ptr: ?*Engine = null,
     log_batches: bool = false,
+    pending_mu: std.c.pthread_mutex_t = std.c.PTHREAD_MUTEX_INITIALIZER,
+    pending_batches: std.ArrayList(mount.MountBatch) = .empty,
+    drain_scheduled: bool = false,
+    closed: bool = false,
 
     pub fn init(alloc: std.mem.Allocator, title: [*:0]const u8, width: f32, height: f32, log_batches: bool) !*MacosBackend {
         const b = try alloc.create(MacosBackend);
@@ -127,7 +126,22 @@ pub const MacosBackend = struct {
         return b;
     }
 
+    pub fn beginShutdown(self: *MacosBackend) void {
+        _ = std.c.pthread_mutex_lock(&self.pending_mu);
+        self.closed = true;
+        _ = std.c.pthread_mutex_unlock(&self.pending_mu);
+    }
+
     pub fn deinit(self: *MacosBackend) void {
+        var te = AppleTextEngine{};
+        _ = std.c.pthread_mutex_lock(&self.pending_mu);
+        self.closed = true;
+        for (self.pending_batches.items) |*batch| {
+            batch.deinit(te.engine());
+        }
+        self.pending_batches.deinit(self.alloc);
+        _ = std.c.pthread_mutex_unlock(&self.pending_mu);
+
         macos_c.macos_surface_destroy(self.surface);
         self.alloc.destroy(self);
     }
@@ -145,6 +159,7 @@ pub const MacosBackend = struct {
 
     pub fn runLoop(self: *MacosBackend) void {
         macos_c.macos_run_loop(self.surface);
+        self.beginShutdown();
     }
 
     pub fn scheduleQuitAfterMs(ms: u32) void {
@@ -157,123 +172,149 @@ pub const MacosBackend = struct {
 
     fn submitImpl(ptr: *anyopaque, batch: mount.MountBatch) void {
         const self: *MacosBackend = @ptrCast(@alignCast(ptr));
-        const pending = self.alloc.create(PendingBatch) catch {
+        var te = AppleTextEngine{};
+
+        _ = std.c.pthread_mutex_lock(&self.pending_mu);
+        if (self.closed) {
+            _ = std.c.pthread_mutex_unlock(&self.pending_mu);
             var mutable = batch;
-            var te = AppleTextEngine{};
+            mutable.deinit(te.engine());
+            return;
+        }
+        self.pending_batches.append(self.alloc, batch) catch {
+            _ = std.c.pthread_mutex_unlock(&self.pending_mu);
+            var mutable = batch;
             mutable.deinit(te.engine());
             return;
         };
-        pending.* = .{ .backend = self, .batch = batch };
-        macos_c.macos_dispatch_main(applyOnMainThread, pending);
+        const should_schedule = !self.drain_scheduled;
+        if (should_schedule) {
+            self.drain_scheduled = true;
+        }
+        _ = std.c.pthread_mutex_unlock(&self.pending_mu);
+
+        if (should_schedule) {
+            macos_c.macos_dispatch_main(drainOnMainThread, self);
+        }
     }
 
-    fn applyOnMainThread(ctx: ?*anyopaque) callconv(.c) void {
-        const pending: *PendingBatch = @ptrCast(@alignCast(ctx.?));
-        const self = pending.backend;
-        var batch = pending.batch;
-        self.alloc.destroy(pending);
+    fn drainOnMainThread(ctx: ?*anyopaque) callconv(.c) void {
+        const self: *MacosBackend = @ptrCast(@alignCast(ctx.?));
 
-        if (self.log_batches) {
-            std.debug.print(
-                "[MountBatch] ops={d} items={d} layout_ran={} text_measures={d}\n",
-                .{ batch.stats.ops_applied, batch.stats.items_emitted, batch.stats.layout_ran, batch.stats.text_measures },
-            );
+        _ = std.c.pthread_mutex_lock(&self.pending_mu);
+        self.drain_scheduled = false;
+        if (self.closed) {
+            _ = std.c.pthread_mutex_unlock(&self.pending_mu);
+            return;
         }
+        var local = self.pending_batches;
+        self.pending_batches = .empty;
+        _ = std.c.pthread_mutex_unlock(&self.pending_mu);
+        defer local.deinit(self.alloc);
 
-        for (batch.items) |*item| {
-            switch (item.*) {
-                .create => |c| macos_c.macos_view_create(self.surface, c.id, @backingInt(c.tag)),
-                .insert => |ins| macos_c.macos_view_insert(
-                    self.surface,
-                    ins.parent,
-                    ins.child,
-                    ins.before orelse 0,
-                    @intFromBool(ins.before != null),
-                ),
-                .remove => |rem| macos_c.macos_view_remove(self.surface, rem.id),
-                .delete => |del| macos_c.macos_view_delete(self.surface, del.id),
-                .frame => |f| macos_c.macos_view_set_frame(self.surface, f.id, f.rect.x, f.rect.y, f.rect.w, f.rect.h, f.transition_ms),
-                .visual_style => |vs| {
-                    const bg = vs.style.bg orelse ops.Color.transparent;
-                    const bc = vs.style.border_color orelse ops.Color.transparent;
-                    macos_c.macos_view_set_visual(
-                        self.surface,
-                        vs.id,
-                        @intFromBool(vs.style.bg != null),
-                        bg.r,
-                        bg.g,
-                        bg.b,
-                        bg.a,
-                        @intFromBool(vs.style.border_color != null),
-                        bc.r,
-                        bc.g,
-                        bc.b,
-                        bc.a,
-                        vs.style.border_width,
-                        vs.style.corner_radius,
-                        vs.style.opacity,
-                        vs.style.transition_ms,
-                    );
-                },
-                .text => |*t| {
-                    // Transfer retained CTFrameRef ownership to NshHostView.
-                    const frame_ptr = t.layout;
-                    t.layout = null;
-                    macos_c.macos_view_set_text(
-                        self.surface,
-                        t.id,
-                        frame_ptr,
-                        t.content_rect.x,
-                        t.content_rect.y,
-                        t.content_rect.w,
-                        t.content_rect.h,
-                    );
-                },
-                .events => |ev| macos_c.macos_view_set_events(
-                    self.surface,
-                    ev.id,
-                    @intFromBool(ev.mask.press),
-                    @intFromBool(ev.mask.input_change),
-                    @intFromBool(ev.mask.scroll),
-                    @intFromBool(ev.track_hover),
-                    @intFromBool(ev.track_active),
-                    @intFromBool(ev.track_focus),
-                    @intFromBool(ev.disabled),
-                ),
-                .image => |im| {
-                    const p: ?[*]const u8 = if (im.src.len > 0) im.src.ptr else null;
-                    macos_c.macos_view_set_image(self.surface, im.id, p, im.src.len, @backingInt(im.fit));
-                },
-                .input_value => |iv| {
-                    const p: ?[*]const u8 = if (iv.value.len > 0) iv.value.ptr else null;
-                    macos_c.macos_view_set_input_value(self.surface, iv.id, p, iv.value.len);
-                },
-                .input_placeholder => |ip| {
-                    const p: ?[*]const u8 = if (ip.text.len > 0) ip.text.ptr else null;
-                    macos_c.macos_view_set_input_placeholder(self.surface, ip.id, p, ip.text.len);
-                },
-                .input_max_length => |ml| macos_c.macos_view_set_input_max_length(self.surface, ml.id, ml.max_length),
-                .input_style => |is| macos_c.macos_view_set_input_style(
-                    self.surface,
-                    is.id,
-                    is.text_color.r,
-                    is.text_color.g,
-                    is.text_color.b,
-                    is.text_color.a,
-                    is.font_size,
-                ),
-                .scroll_content_size => |scs| macos_c.macos_view_set_scroll_content_size(
-                    self.surface,
-                    scs.id,
-                    scs.size.w,
-                    scs.size.h,
-                ),
-            }
-        }
-
-        // Release any remaining unconsumed text handles & owned strings.
         var te = AppleTextEngine{};
-        batch.deinit(te.engine());
+        for (local.items) |*batch| {
+            if (self.log_batches) {
+                std.debug.print(
+                    "[MountBatch] ops={d} items={d} layout_ran={} text_measures={d}\n",
+                    .{ batch.stats.ops_applied, batch.stats.items_emitted, batch.stats.layout_ran, batch.stats.text_measures },
+                );
+            }
+
+            for (batch.items) |*item| {
+                switch (item.*) {
+                    .create => |c| macos_c.macos_view_create(self.surface, c.id, @backingInt(c.tag)),
+                    .insert => |ins| macos_c.macos_view_insert(
+                        self.surface,
+                        ins.parent,
+                        ins.child,
+                        ins.before orelse 0,
+                        @intFromBool(ins.before != null),
+                    ),
+                    .remove => |rem| macos_c.macos_view_remove(self.surface, rem.id),
+                    .delete => |del| macos_c.macos_view_delete(self.surface, del.id),
+                    .frame => |f| macos_c.macos_view_set_frame(self.surface, f.id, f.rect.x, f.rect.y, f.rect.w, f.rect.h, f.transition_ms),
+                    .visual_style => |vs| {
+                        const bg = vs.style.bg orelse ops.Color.transparent;
+                        const bc = vs.style.border_color orelse ops.Color.transparent;
+                        macos_c.macos_view_set_visual(
+                            self.surface,
+                            vs.id,
+                            @intFromBool(vs.style.bg != null),
+                            bg.r,
+                            bg.g,
+                            bg.b,
+                            bg.a,
+                            @intFromBool(vs.style.border_color != null),
+                            bc.r,
+                            bc.g,
+                            bc.b,
+                            bc.a,
+                            vs.style.border_width,
+                            vs.style.corner_radius,
+                            vs.style.opacity,
+                            vs.style.transition_ms,
+                        );
+                    },
+                    .text => |*t| {
+                        // Transfer retained CTFrameRef ownership to NshHostView.
+                        const frame_ptr = t.layout;
+                        t.layout = null;
+                        macos_c.macos_view_set_text(
+                            self.surface,
+                            t.id,
+                            frame_ptr,
+                            t.content_rect.x,
+                            t.content_rect.y,
+                            t.content_rect.w,
+                            t.content_rect.h,
+                        );
+                    },
+                    .events => |ev| macos_c.macos_view_set_events(
+                        self.surface,
+                        ev.id,
+                        @intFromBool(ev.mask.press),
+                        @intFromBool(ev.mask.input_change),
+                        @intFromBool(ev.mask.scroll),
+                        @intFromBool(ev.track_hover),
+                        @intFromBool(ev.track_active),
+                        @intFromBool(ev.track_focus),
+                        @intFromBool(ev.disabled),
+                    ),
+                    .image => |im| {
+                        const p: ?[*]const u8 = if (im.src.len > 0) im.src.ptr else null;
+                        macos_c.macos_view_set_image(self.surface, im.id, p, im.src.len, @backingInt(im.fit));
+                    },
+                    .input_value => |iv| {
+                        const p: ?[*]const u8 = if (iv.value.len > 0) iv.value.ptr else null;
+                        macos_c.macos_view_set_input_value(self.surface, iv.id, p, iv.value.len);
+                    },
+                    .input_placeholder => |ip| {
+                        const p: ?[*]const u8 = if (ip.text.len > 0) ip.text.ptr else null;
+                        macos_c.macos_view_set_input_placeholder(self.surface, ip.id, p, ip.text.len);
+                    },
+                    .input_max_length => |ml| macos_c.macos_view_set_input_max_length(self.surface, ml.id, ml.max_length),
+                    .input_style => |is| macos_c.macos_view_set_input_style(
+                        self.surface,
+                        is.id,
+                        is.text_color.r,
+                        is.text_color.g,
+                        is.text_color.b,
+                        is.text_color.a,
+                        is.font_size,
+                    ),
+                    .scroll_content_size => |scs| macos_c.macos_view_set_scroll_content_size(
+                        self.surface,
+                        scs.id,
+                        scs.size.w,
+                        scs.size.h,
+                    ),
+                }
+            }
+
+            // Release any remaining unconsumed text handles & owned strings.
+            batch.deinit(te.engine());
+        }
     }
 
     fn onPressCb(userdata: ?*anyopaque, node_id: u32) callconv(.c) void {

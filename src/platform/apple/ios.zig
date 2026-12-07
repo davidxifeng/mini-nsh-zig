@@ -85,11 +85,6 @@ const ios_c = struct {
     extern fn ios_dispatch_main(fn_ptr: NshIosMainFn, ctx: ?*anyopaque) void;
 };
 
-const PendingBatch = struct {
-    backend: *IosBackend,
-    batch: mount.MountBatch,
-};
-
 pub const ReadyFn = *const fn (backend: *IosBackend, width: f32, height: f32) void;
 
 pub const IosBackend = struct {
@@ -97,6 +92,10 @@ pub const IosBackend = struct {
     surface: ?*ios_c.NshIosSurface = null,
     engine_ptr: ?*Engine = null,
     on_ready: ReadyFn,
+    pending_mu: std.c.pthread_mutex_t = std.c.PTHREAD_MUTEX_INITIALIZER,
+    pending_batches: std.ArrayList(mount.MountBatch) = .empty,
+    drain_scheduled: bool = false,
+    closed: bool = false,
 
     pub fn runApp(alloc: std.mem.Allocator, on_ready: ReadyFn) !void {
         const b = try alloc.create(IosBackend);
@@ -120,6 +119,18 @@ pub const IosBackend = struct {
         );
     }
 
+    pub fn deinit(self: *IosBackend) void {
+        var te = AppleTextEngine{};
+        _ = std.c.pthread_mutex_lock(&self.pending_mu);
+        self.closed = true;
+        for (self.pending_batches.items) |*batch| {
+            batch.deinit(te.engine());
+        }
+        self.pending_batches.deinit(self.alloc);
+        _ = std.c.pthread_mutex_unlock(&self.pending_mu);
+        self.alloc.destroy(self);
+    }
+
     pub fn attachEngine(self: *IosBackend, eng: *Engine) void {
         self.engine_ptr = eng;
     }
@@ -133,119 +144,146 @@ pub const IosBackend = struct {
 
     fn submitImpl(ptr: *anyopaque, batch: mount.MountBatch) void {
         const self: *IosBackend = @ptrCast(@alignCast(ptr));
-        const pending = self.alloc.create(PendingBatch) catch {
+        var te = AppleTextEngine{};
+
+        _ = std.c.pthread_mutex_lock(&self.pending_mu);
+        if (self.closed) {
+            _ = std.c.pthread_mutex_unlock(&self.pending_mu);
             var mutable = batch;
-            var te = AppleTextEngine{};
+            mutable.deinit(te.engine());
+            return;
+        }
+        self.pending_batches.append(self.alloc, batch) catch {
+            _ = std.c.pthread_mutex_unlock(&self.pending_mu);
+            var mutable = batch;
             mutable.deinit(te.engine());
             return;
         };
-        pending.* = .{ .backend = self, .batch = batch };
-        ios_c.ios_dispatch_main(applyOnMainThread, pending);
+        const should_schedule = !self.drain_scheduled;
+        if (should_schedule) {
+            self.drain_scheduled = true;
+        }
+        _ = std.c.pthread_mutex_unlock(&self.pending_mu);
+
+        if (should_schedule) {
+            ios_c.ios_dispatch_main(drainOnMainThread, self);
+        }
     }
 
-    fn applyOnMainThread(ctx: ?*anyopaque) callconv(.c) void {
-        const pending: *PendingBatch = @ptrCast(@alignCast(ctx.?));
-        const self = pending.backend;
-        var batch = pending.batch;
-        self.alloc.destroy(pending);
+    fn drainOnMainThread(ctx: ?*anyopaque) callconv(.c) void {
+        const self: *IosBackend = @ptrCast(@alignCast(ctx.?));
 
+        _ = std.c.pthread_mutex_lock(&self.pending_mu);
+        self.drain_scheduled = false;
+        if (self.closed) {
+            _ = std.c.pthread_mutex_unlock(&self.pending_mu);
+            return;
+        }
+        var local = self.pending_batches;
+        self.pending_batches = .empty;
+        _ = std.c.pthread_mutex_unlock(&self.pending_mu);
+        defer local.deinit(self.alloc);
+
+        var te = AppleTextEngine{};
         const surface = self.surface orelse {
-            var te = AppleTextEngine{};
-            batch.deinit(te.engine());
+            for (local.items) |*batch| {
+                batch.deinit(te.engine());
+            }
             return;
         };
 
-        for (batch.items) |*item| {
-            switch (item.*) {
-                .create => |c| ios_c.ios_view_create(surface, c.id, @backingInt(c.tag)),
-                .insert => |ins| ios_c.ios_view_insert(
-                    surface,
-                    ins.parent,
-                    ins.child,
-                    ins.before orelse 0,
-                    @intFromBool(ins.before != null),
-                ),
-                .remove => |rem| ios_c.ios_view_remove(surface, rem.id),
-                .delete => |del| ios_c.ios_view_delete(surface, del.id),
-                .frame => |f| ios_c.ios_view_set_frame(surface, f.id, f.rect.x, f.rect.y, f.rect.w, f.rect.h, f.transition_ms),
-                .visual_style => |vs| {
-                    const bg = vs.style.bg orelse ops.Color.transparent;
-                    const bc = vs.style.border_color orelse ops.Color.transparent;
-                    ios_c.ios_view_set_visual(
+        for (local.items) |*batch| {
+            for (batch.items) |*item| {
+                switch (item.*) {
+                    .create => |c| ios_c.ios_view_create(surface, c.id, @backingInt(c.tag)),
+                    .insert => |ins| ios_c.ios_view_insert(
                         surface,
-                        vs.id,
-                        @intFromBool(vs.style.bg != null),
-                        bg.r,
-                        bg.g,
-                        bg.b,
-                        bg.a,
-                        @intFromBool(vs.style.border_color != null),
-                        bc.r,
-                        bc.g,
-                        bc.b,
-                        bc.a,
-                        vs.style.border_width,
-                        vs.style.corner_radius,
-                        vs.style.opacity,
-                        vs.style.transition_ms,
-                    );
-                },
-                .text => |*t| {
-                    const frame_ptr = t.layout;
-                    t.layout = null;
-                    ios_c.ios_view_set_text(
+                        ins.parent,
+                        ins.child,
+                        ins.before orelse 0,
+                        @intFromBool(ins.before != null),
+                    ),
+                    .remove => |rem| ios_c.ios_view_remove(surface, rem.id),
+                    .delete => |del| ios_c.ios_view_delete(surface, del.id),
+                    .frame => |f| ios_c.ios_view_set_frame(surface, f.id, f.rect.x, f.rect.y, f.rect.w, f.rect.h, f.transition_ms),
+                    .visual_style => |vs| {
+                        const bg = vs.style.bg orelse ops.Color.transparent;
+                        const bc = vs.style.border_color orelse ops.Color.transparent;
+                        ios_c.ios_view_set_visual(
+                            surface,
+                            vs.id,
+                            @intFromBool(vs.style.bg != null),
+                            bg.r,
+                            bg.g,
+                            bg.b,
+                            bg.a,
+                            @intFromBool(vs.style.border_color != null),
+                            bc.r,
+                            bc.g,
+                            bc.b,
+                            bc.a,
+                            vs.style.border_width,
+                            vs.style.corner_radius,
+                            vs.style.opacity,
+                            vs.style.transition_ms,
+                        );
+                    },
+                    .text => |*t| {
+                        const frame_ptr = t.layout;
+                        t.layout = null;
+                        ios_c.ios_view_set_text(
+                            surface,
+                            t.id,
+                            frame_ptr,
+                            t.content_rect.x,
+                            t.content_rect.y,
+                            t.content_rect.w,
+                            t.content_rect.h,
+                        );
+                    },
+                    .events => |ev| ios_c.ios_view_set_events(
                         surface,
-                        t.id,
-                        frame_ptr,
-                        t.content_rect.x,
-                        t.content_rect.y,
-                        t.content_rect.w,
-                        t.content_rect.h,
-                    );
-                },
-                .events => |ev| ios_c.ios_view_set_events(
-                    surface,
-                    ev.id,
-                    @intFromBool(ev.mask.press),
-                    @intFromBool(ev.mask.input_change),
-                    @intFromBool(ev.mask.scroll),
-                    @intFromBool(ev.track_active),
-                    @intFromBool(ev.track_focus),
-                    @intFromBool(ev.disabled),
-                ),
-                .image => |im| {
-                    const p: ?[*]const u8 = if (im.src.len > 0) im.src.ptr else null;
-                    ios_c.ios_view_set_image(surface, im.id, p, im.src.len, @backingInt(im.fit));
-                },
-                .input_value => |iv| {
-                    const p: ?[*]const u8 = if (iv.value.len > 0) iv.value.ptr else null;
-                    ios_c.ios_view_set_input_value(surface, iv.id, p, iv.value.len);
-                },
-                .input_placeholder => |ip| {
-                    const p: ?[*]const u8 = if (ip.text.len > 0) ip.text.ptr else null;
-                    ios_c.ios_view_set_input_placeholder(surface, ip.id, p, ip.text.len);
-                },
-                .input_max_length => |ml| ios_c.ios_view_set_input_max_length(surface, ml.id, ml.max_length),
-                .input_style => |is| ios_c.ios_view_set_input_style(
-                    surface,
-                    is.id,
-                    is.text_color.r,
-                    is.text_color.g,
-                    is.text_color.b,
-                    is.text_color.a,
-                    is.font_size,
-                ),
-                .scroll_content_size => |scs| ios_c.ios_view_set_scroll_content_size(
-                    surface,
-                    scs.id,
-                    scs.size.w,
-                    scs.size.h,
-                ),
+                        ev.id,
+                        @intFromBool(ev.mask.press),
+                        @intFromBool(ev.mask.input_change),
+                        @intFromBool(ev.mask.scroll),
+                        @intFromBool(ev.track_active),
+                        @intFromBool(ev.track_focus),
+                        @intFromBool(ev.disabled),
+                    ),
+                    .image => |im| {
+                        const p: ?[*]const u8 = if (im.src.len > 0) im.src.ptr else null;
+                        ios_c.ios_view_set_image(surface, im.id, p, im.src.len, @backingInt(im.fit));
+                    },
+                    .input_value => |iv| {
+                        const p: ?[*]const u8 = if (iv.value.len > 0) iv.value.ptr else null;
+                        ios_c.ios_view_set_input_value(surface, iv.id, p, iv.value.len);
+                    },
+                    .input_placeholder => |ip| {
+                        const p: ?[*]const u8 = if (ip.text.len > 0) ip.text.ptr else null;
+                        ios_c.ios_view_set_input_placeholder(surface, ip.id, p, ip.text.len);
+                    },
+                    .input_max_length => |ml| ios_c.ios_view_set_input_max_length(surface, ml.id, ml.max_length),
+                    .input_style => |is| ios_c.ios_view_set_input_style(
+                        surface,
+                        is.id,
+                        is.text_color.r,
+                        is.text_color.g,
+                        is.text_color.b,
+                        is.text_color.a,
+                        is.font_size,
+                    ),
+                    .scroll_content_size => |scs| ios_c.ios_view_set_scroll_content_size(
+                        surface,
+                        scs.id,
+                        scs.size.w,
+                        scs.size.h,
+                    ),
+                }
             }
-        }
 
-        var te = AppleTextEngine{};
-        batch.deinit(te.engine());
+            batch.deinit(te.engine());
+        }
     }
 
     fn onReadyCb(userdata: ?*anyopaque, surface: *ios_c.NshIosSurface, w: f32, h: f32) callconv(.c) void {
