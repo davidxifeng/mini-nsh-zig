@@ -17,7 +17,10 @@
 @property (nonatomic, assign) BOOL listenInput;
 @property (nonatomic, assign) BOOL trackHover;
 @property (nonatomic, assign) BOOL trackActive;
+@property (nonatomic, assign) BOOL trackFocus;
+@property (nonatomic, assign) BOOL disabled;
 @property (nonatomic, assign) BOOL isPressed;
+@property (nonatomic, assign) uint32_t maxLength;
 @property (nonatomic, strong) NSTrackingArea* trackingArea;
 @property (nonatomic, strong) NSTextField* textField;
 @property (nonatomic, assign) BOOL updatingInputFromCore;
@@ -31,6 +34,7 @@ struct NshMacSurface {
     NshMacPressCb on_press;
     NshMacHoverCb on_hover;
     NshMacActiveCb on_active;
+    NshMacFocusCb on_focus;
     NshMacInputCb on_input;
     NshMacResizeCb on_resize;
 };
@@ -88,7 +92,7 @@ static void stop_app_loop_cleanly(void) {
         [self removeTrackingArea:self.trackingArea];
         self.trackingArea = nil;
     }
-    if (self.trackHover) {
+    if (self.trackHover && !self.disabled) {
         NSTrackingAreaOptions opts = NSTrackingMouseEnteredAndExited | NSTrackingActiveInKeyWindow | NSTrackingInVisibleRect;
         self.trackingArea = [[NSTrackingArea alloc] initWithRect:self.bounds options:opts owner:self userInfo:nil];
         [self addTrackingArea:self.trackingArea];
@@ -114,6 +118,7 @@ static void stop_app_loop_cleanly(void) {
 
 - (void)mouseEntered:(NSEvent*)event {
     (void)event;
+    if (self.disabled) return;
     if (self.trackHover && self.surfacePtr && self.surfacePtr->on_hover) {
         self.surfacePtr->on_hover(self.surfacePtr->userdata, self.nodeId, 1);
     }
@@ -121,12 +126,14 @@ static void stop_app_loop_cleanly(void) {
 
 - (void)mouseExited:(NSEvent*)event {
     (void)event;
+    if (self.disabled) return;
     if (self.trackHover && self.surfacePtr && self.surfacePtr->on_hover) {
         self.surfacePtr->on_hover(self.surfacePtr->userdata, self.nodeId, 0);
     }
 }
 
 - (void)mouseDown:(NSEvent*)event {
+    if (self.disabled) return;
     if (!self.listenPress && !self.trackActive) {
         [super mouseDown:event];
         return;
@@ -138,6 +145,10 @@ static void stop_app_loop_cleanly(void) {
 }
 
 - (void)mouseUp:(NSEvent*)event {
+    if (self.disabled) {
+        self.isPressed = NO;
+        return;
+    }
     if (!self.listenPress && !self.trackActive) {
         [super mouseUp:event];
         return;
@@ -155,11 +166,32 @@ static void stop_app_loop_cleanly(void) {
     }
 }
 
+- (void)controlTextDidBeginEditing:(NSNotification*)obj {
+    (void)obj;
+    if (self.trackFocus && self.surfacePtr && self.surfacePtr->on_focus) {
+        self.surfacePtr->on_focus(self.surfacePtr->userdata, self.nodeId, 1);
+    }
+}
+
+- (void)controlTextDidEndEditing:(NSNotification*)obj {
+    (void)obj;
+    if (self.trackFocus && self.surfacePtr && self.surfacePtr->on_focus) {
+        self.surfacePtr->on_focus(self.surfacePtr->userdata, self.nodeId, 0);
+    }
+}
+
 - (void)controlTextDidChange:(NSNotification*)obj {
     (void)obj;
-    if (self.updatingInputFromCore || !self.listenInput || !self.textField) return;
-    if (self.surfacePtr && self.surfacePtr->on_input) {
-        NSString* str = self.textField.stringValue ?: @"";
+    if (self.updatingInputFromCore || !self.textField) return;
+    NSString* str = self.textField.stringValue ?: @"";
+    /* Pre-mounted maxLength decision: clamp synchronously on main thread, never wait for JS. */
+    if (self.maxLength > 0 && str.length > self.maxLength) {
+        str = [str substringToIndex:self.maxLength];
+        self.updatingInputFromCore = YES;
+        self.textField.stringValue = str;
+        self.updatingInputFromCore = NO;
+    }
+    if (self.listenInput && self.surfacePtr && self.surfacePtr->on_input) {
         const char* utf8 = str.UTF8String;
         self.surfacePtr->on_input(self.surfacePtr->userdata, self.nodeId, utf8, utf8 ? strlen(utf8) : 0);
     }
@@ -177,6 +209,7 @@ NshMacSurface* macos_surface_create(
     NshMacPressCb on_press,
     NshMacHoverCb on_hover,
     NshMacActiveCb on_active,
+    NshMacFocusCb on_focus,
     NshMacInputCb on_input,
     NshMacResizeCb on_resize
 ) {
@@ -188,6 +221,7 @@ NshMacSurface* macos_surface_create(
     s->on_press = on_press;
     s->on_hover = on_hover;
     s->on_active = on_active;
+    s->on_focus = on_focus;
     s->on_input = on_input;
     s->on_resize = on_resize;
     s->views = [[NSMutableDictionary alloc] init];
@@ -371,7 +405,9 @@ void macos_view_set_events(
     uint8_t listen_press,
     uint8_t listen_input,
     uint8_t track_hover,
-    uint8_t track_active
+    uint8_t track_active,
+    uint8_t track_focus,
+    uint8_t disabled
 ) {
     if (!surface) return;
     NshHostView* v = surface->views[@(node_id)];
@@ -380,7 +416,19 @@ void macos_view_set_events(
     v.listenInput = (listen_input != 0);
     v.trackHover = (track_hover != 0);
     v.trackActive = (track_active != 0);
+    v.trackFocus = (track_focus != 0);
+    v.disabled = (disabled != 0);
+    if (v.textField != nil) {
+        v.textField.enabled = (disabled == 0);
+    }
     [v updateTrackingAreas];
+}
+
+void macos_view_set_input_max_length(NshMacSurface* surface, uint32_t node_id, uint32_t max_length) {
+    if (!surface) return;
+    NshHostView* v = surface->views[@(node_id)];
+    if (!v) return;
+    v.maxLength = max_length;
 }
 
 void macos_view_set_input_value(NshMacSurface* surface, uint32_t node_id, const char* text, size_t len) {

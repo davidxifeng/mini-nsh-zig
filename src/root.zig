@@ -513,3 +513,74 @@ test "engine: dedicated engine thread isolates core/quickjs and coalesces events
     try testing.expect(tsink.saw_count_3);
     try testing.expectEqual(@as(f32, 430), eng.core.viewport.w);
 }
+
+test "state styles: hover/focus/active/disabled precedence with zero relayout" {
+    const alloc = testing.allocator;
+    var mock_te = core.mount.MockTextEngine{};
+    var rec = RecordingSink.init(alloc);
+    defer rec.deinit(mock_te.engine());
+
+    var eng = try core.engine.Engine.init(alloc, .{ .w = 400, .h = 300 }, mock_te.engine(), rec.sink());
+    defer eng.deinit();
+
+    const box = try eng.ui.view(core.ops.ROOT_ID, .{
+        .width = .{ .px = 160 },
+        .height = .{ .px = 40 },
+        .bg = core.ops.Color.fromHex(0xFFFFFF, 1.0),
+        .border_width = 1,
+        .border_color = core.ops.Color.fromHex(0xCBD5E1, 1.0),
+        .hover_style = .{
+            .bg = core.ops.Color.fromHex(0xF1F5F9, 1.0),
+            .border_color = core.ops.Color.fromHex(0x94A3B8, 1.0),
+        },
+        .focus_style = .{
+            .border_color = core.ops.Color.fromHex(0x2563EB, 1.0),
+            .opacity = 0.95,
+        },
+        .active_style = .{
+            .bg = core.ops.Color.fromHex(0xDBEAFE, 1.0),
+        },
+        .disabled_style = .{
+            .bg = core.ops.Color.fromHex(0xE2E8F0, 1.0),
+            .opacity = 0.45,
+        },
+    });
+    _ = try eng.commitAndSubmit();
+
+    // Hover: no relayout, 1 visual_style item.
+    const s_hover = try eng.stepEvent(.{ .hover = .{ .id = box, .entered = true } });
+    try testing.expect(!s_hover.layout_ran);
+    try testing.expectEqual(@as(usize, 1), s_hover.items_emitted);
+    try testing.expect(rec.lastBatch().items[0].visual_style.style.bg.?.eql(core.ops.Color.fromHex(0xF1F5F9, 1.0)));
+    try testing.expect(rec.lastBatch().items[0].visual_style.style.border_color.?.eql(core.ops.Color.fromHex(0x94A3B8, 1.0)));
+
+    // Focus overrides borderColor & opacity while keeping hover bg; still no relayout.
+    const s_focus = try eng.stepEvent(.{ .focus = .{ .id = box, .focused = true } });
+    try testing.expect(!s_focus.layout_ran);
+    try testing.expect(rec.lastBatch().items[0].visual_style.style.border_color.?.eql(core.ops.Color.fromHex(0x2563EB, 1.0)));
+    try testing.expectEqual(@as(f32, 0.95), rec.lastBatch().items[0].visual_style.style.opacity);
+
+    // Active overrides hover & focus bg; still no relayout.
+    const s_active = try eng.stepEvent(.{ .active = .{ .id = box, .pressed = true } });
+    try testing.expect(!s_active.layout_ran);
+    try testing.expect(rec.lastBatch().items[0].visual_style.style.bg.?.eql(core.ops.Color.fromHex(0xDBEAFE, 1.0)));
+
+    // Disabled overrides all interaction states and updates MountItem.events.disabled; still no relayout.
+    try eng.core.pushOp(.{ .set_disabled = .{ .id = box, .disabled = true } });
+    const s_dis = try eng.commitAndSubmit();
+    try testing.expect(!s_dis.layout_ran);
+    var saw_dis_visual = false;
+    var saw_dis_events = false;
+    for (rec.lastBatch().items) |item| {
+        if (item == .visual_style and item.visual_style.id == box) {
+            try testing.expect(item.visual_style.style.bg.?.eql(core.ops.Color.fromHex(0xE2E8F0, 1.0)));
+            try testing.expectEqual(@as(f32, 0.45), item.visual_style.style.opacity);
+            saw_dis_visual = true;
+        }
+        if (item == .events and item.events.id == box) {
+            try testing.expect(item.events.disabled);
+            saw_dis_events = true;
+        }
+    }
+    try testing.expect(saw_dis_visual and saw_dis_events);
+}

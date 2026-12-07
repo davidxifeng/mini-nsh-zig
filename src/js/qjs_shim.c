@@ -283,6 +283,25 @@ static int read_dim_prop(JSContext* ctx, JSValue obj, const char* name, uint8_t*
     return 0;
 }
 
+static void parse_state_style_obj(JSContext* ctx, JSValue obj, NshJsStateStyle* st) {
+    memset(st, 0, sizeof(*st));
+    if (!JS_IsObject(obj)) return;
+    st->present = 1;
+    {
+        JSValue v = JS_GetPropertyStr(ctx, obj, "backgroundColor");
+        if (parse_color(ctx, v, st->bg_rgba)) st->has_bg = 1;
+        JS_FreeValue(ctx, v);
+    }
+    {
+        JSValue v = JS_GetPropertyStr(ctx, obj, "borderColor");
+        if (parse_color(ctx, v, st->border_rgba)) st->has_border_color = 1;
+        JS_FreeValue(ctx, v);
+    }
+    if (read_f32_prop(ctx, obj, "borderWidth", &st->border_width)) st->has_border_width = 1;
+    if (read_f32_prop(ctx, obj, "borderRadius", &st->corner_radius)) st->has_corner_radius = 1;
+    if (read_f32_prop(ctx, obj, "opacity", &st->opacity)) st->has_opacity = 1;
+}
+
 static void parse_style_obj(JSContext* ctx, JSValue obj, NshJsStyle* st) {
     memset(st, 0, sizeof(*st));
     if (!JS_IsObject(obj)) return;
@@ -431,6 +450,26 @@ static void parse_style_obj(JSContext* ctx, JSValue obj, NshJsStyle* st) {
         }
         JS_FreeValue(ctx, v);
     }
+    {
+        JSValue v = JS_GetPropertyStr(ctx, obj, "hoverStyle");
+        parse_state_style_obj(ctx, v, &st->hover_style);
+        JS_FreeValue(ctx, v);
+    }
+    {
+        JSValue v = JS_GetPropertyStr(ctx, obj, "activeStyle");
+        parse_state_style_obj(ctx, v, &st->active_style);
+        JS_FreeValue(ctx, v);
+    }
+    {
+        JSValue v = JS_GetPropertyStr(ctx, obj, "focusStyle");
+        parse_state_style_obj(ctx, v, &st->focus_style);
+        JS_FreeValue(ctx, v);
+    }
+    {
+        JSValue v = JS_GetPropertyStr(ctx, obj, "disabledStyle");
+        parse_state_style_obj(ctx, v, &st->disabled_style);
+        JS_FreeValue(ctx, v);
+    }
 }
 
 /* ---- Native UI Ops Exposed to JS ("nsh" ES module) ---- */
@@ -544,6 +583,24 @@ static JSValue js_set_style(JSContext* ctx, JSValue this_val, int argc, JSValue*
     return JS_UNDEFINED;
 }
 
+static JSValue js_set_disabled(JSContext* ctx, JSValue this_val, int argc, JSValue* argv) {
+    NshQjsRuntime* rt = get_rt(ctx);
+    uint32_t id = 0;
+    if (argc < 2 || JS_ToUint32(ctx, &id, argv[0])) return JS_EXCEPTION;
+    int dis = JS_ToBool(ctx, argv[1]);
+    if (dis < 0) return JS_EXCEPTION;
+    rt->cbs.set_disabled(rt->userdata, id, dis ? 1 : 0);
+    return JS_UNDEFINED;
+}
+
+static JSValue js_set_input_max_length(JSContext* ctx, JSValue this_val, int argc, JSValue* argv) {
+    NshQjsRuntime* rt = get_rt(ctx);
+    uint32_t id = 0, ml = 0;
+    if (argc < 2 || JS_ToUint32(ctx, &id, argv[0]) || JS_ToUint32(ctx, &ml, argv[1])) return JS_EXCEPTION;
+    rt->cbs.set_input_max_length(rt->userdata, id, ml);
+    return JS_UNDEFINED;
+}
+
 static void register_handler(NshQjsRuntime* rt, uint32_t id, uint8_t kind, JSValue fn) {
     for (size_t i = 0; i < rt->handlers_len; i++) {
         if (rt->handlers[i].node_id == id && rt->handlers[i].event_kind == kind) {
@@ -611,6 +668,8 @@ static const JSCFunctionListEntry nsh_module_funcs[] = {
     JS_CFUNC_DEF("setText", 2, js_set_text),
     JS_CFUNC_DEF("setInputValue", 2, js_set_input_value),
     JS_CFUNC_DEF("setInputPlaceholder", 2, js_set_input_placeholder),
+    JS_CFUNC_DEF("setInputMaxLength", 2, js_set_input_max_length),
+    JS_CFUNC_DEF("setDisabled", 2, js_set_disabled),
     JS_CFUNC_DEF("setStyle", 2, js_set_style),
     JS_CFUNC_DEF("onPress", 2, js_on_press),
     JS_CFUNC_DEF("onInputChange", 2, js_on_input_change),

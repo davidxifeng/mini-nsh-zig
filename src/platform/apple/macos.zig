@@ -44,6 +44,7 @@ const macos_c = struct {
     const NshMacPressCb = *const fn (?*anyopaque, u32) callconv(.c) void;
     const NshMacHoverCb = *const fn (?*anyopaque, u32, u8) callconv(.c) void;
     const NshMacActiveCb = *const fn (?*anyopaque, u32, u8) callconv(.c) void;
+    const NshMacFocusCb = *const fn (?*anyopaque, u32, u8) callconv(.c) void;
     const NshMacInputCb = *const fn (?*anyopaque, u32, ?[*]const u8, usize) callconv(.c) void;
     const NshMacResizeCb = *const fn (?*anyopaque, f32, f32) callconv(.c) void;
     const NshMacMainFn = *const fn (?*anyopaque) callconv(.c) void;
@@ -56,6 +57,7 @@ const macos_c = struct {
         on_press: NshMacPressCb,
         on_hover: NshMacHoverCb,
         on_active: NshMacActiveCb,
+        on_focus: NshMacFocusCb,
         on_input: NshMacInputCb,
         on_resize: NshMacResizeCb,
     ) ?*NshMacSurface;
@@ -98,9 +100,12 @@ const macos_c = struct {
         listen_input: u8,
         track_hover: u8,
         track_active: u8,
+        track_focus: u8,
+        disabled: u8,
     ) void;
     extern fn macos_view_set_input_value(surface: *NshMacSurface, node_id: u32, text: ?[*]const u8, len: usize) void;
     extern fn macos_view_set_input_placeholder(surface: *NshMacSurface, node_id: u32, text: ?[*]const u8, len: usize) void;
+    extern fn macos_view_set_input_max_length(surface: *NshMacSurface, node_id: u32, max_length: u32) void;
     extern fn macos_dispatch_main(fn_ptr: NshMacMainFn, ctx: ?*anyopaque) void;
     extern fn macos_schedule_quit_after_ms(ms: u32) void;
     extern fn macos_run_loop(surface: *NshMacSurface) void;
@@ -180,6 +185,7 @@ pub const MacosBackend = struct {
             onPressCb,
             onHoverCb,
             onActiveCb,
+            onFocusCb,
             onInputCb,
             onResizeCb,
         ).?;
@@ -290,6 +296,8 @@ pub const MacosBackend = struct {
                     @intFromBool(ev.mask.input_change),
                     @intFromBool(ev.track_hover),
                     @intFromBool(ev.track_active),
+                    @intFromBool(ev.track_focus),
+                    @intFromBool(ev.disabled),
                 ),
                 .input_value => |iv| {
                     const p: ?[*]const u8 = if (iv.value.len > 0) iv.value.ptr else null;
@@ -299,6 +307,7 @@ pub const MacosBackend = struct {
                     const p: ?[*]const u8 = if (ip.text.len > 0) ip.text.ptr else null;
                     macos_c.macos_view_set_input_placeholder(self.surface, ip.id, p, ip.text.len);
                 },
+                .input_max_length => |ml| macos_c.macos_view_set_input_max_length(self.surface, ml.id, ml.max_length),
             }
         }
 
@@ -320,6 +329,11 @@ pub const MacosBackend = struct {
     fn onActiveCb(userdata: ?*anyopaque, node_id: u32, pressed: u8) callconv(.c) void {
         const self: *MacosBackend = @ptrCast(@alignCast(userdata.?));
         if (self.engine_ptr) |eng| eng.postEvent(.{ .active = .{ .id = node_id, .pressed = pressed != 0 } });
+    }
+
+    fn onFocusCb(userdata: ?*anyopaque, node_id: u32, focused: u8) callconv(.c) void {
+        const self: *MacosBackend = @ptrCast(@alignCast(userdata.?));
+        if (self.engine_ptr) |eng| eng.postEvent(.{ .focus = .{ .id = node_id, .focused = focused != 0 } });
     }
 
     fn onInputCb(userdata: ?*anyopaque, node_id: u32, text: ?[*]const u8, len: usize) callconv(.c) void {

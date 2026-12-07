@@ -15,6 +15,20 @@ const UiContext = core.ui.UiContext;
 
 const NshQjsRuntime = opaque {};
 
+const NshJsStateStyle = extern struct {
+    present: u8,
+    has_bg: u8,
+    bg_rgba: [4]f32,
+    has_border_color: u8,
+    border_rgba: [4]f32,
+    has_border_width: u8,
+    border_width: f32,
+    has_corner_radius: u8,
+    corner_radius: f32,
+    has_opacity: u8,
+    opacity: f32,
+};
+
 const NshJsStyle = extern struct {
     has_display: u8,
     display: u8,
@@ -74,6 +88,11 @@ const NshJsStyle = extern struct {
     font_size: f32,
     has_font_bold: u8,
     font_bold: u8,
+
+    hover_style: NshJsStateStyle,
+    active_style: NshJsStateStyle,
+    focus_style: NshJsStateStyle,
+    disabled_style: NshJsStateStyle,
 };
 
 const NshJsHostCallbacks = extern struct {
@@ -85,6 +104,9 @@ const NshJsHostCallbacks = extern struct {
     set_input_value: *const fn (?*anyopaque, u32, [*]const u8, usize) callconv(.c) void,
     set_input_placeholder: *const fn (?*anyopaque, u32, [*]const u8, usize) callconv(.c) void,
     set_style: *const fn (?*anyopaque, u32, *const NshJsStyle) callconv(.c) void,
+    set_state_style: *const fn (?*anyopaque, u32, u8, *const NshJsStateStyle) callconv(.c) void,
+    set_disabled: *const fn (?*anyopaque, u32, u8) callconv(.c) void,
+    set_input_max_length: *const fn (?*anyopaque, u32, u32) callconv(.c) void,
     listen: *const fn (?*anyopaque, u32, u8, u8) callconv(.c) void,
 
     signal_create: *const fn (?*anyopaque) callconv(.c) u32,
@@ -136,6 +158,9 @@ pub const QuickJsRuntime = struct {
             .set_input_value = cbSetInputValue,
             .set_input_placeholder = cbSetInputPlaceholder,
             .set_style = cbSetStyle,
+            .set_state_style = cbSetStateStyle,
+            .set_disabled = cbSetDisabled,
+            .set_input_max_length = cbSetInputMaxLength,
             .listen = cbListen,
             .signal_create = cbSignalCreate,
             .signal_track = cbSignalTrack,
@@ -237,6 +262,17 @@ pub const QuickJsRuntime = struct {
         return .{ .r = rgba[0], .g = rgba[1], .b = rgba[2], .a = rgba[3] };
     }
 
+    fn toStateStyle(js_ss: NshJsStateStyle) ?ops.StateStyle {
+        if (js_ss.present == 0) return null;
+        return .{
+            .bg = if (js_ss.has_bg != 0) toColor(js_ss.bg_rgba) else null,
+            .border_color = if (js_ss.has_border_color != 0) toColor(js_ss.border_rgba) else null,
+            .border_width = if (js_ss.has_border_width != 0) js_ss.border_width else null,
+            .corner_radius = if (js_ss.has_corner_radius != 0) js_ss.corner_radius else null,
+            .opacity = if (js_ss.has_opacity != 0) js_ss.opacity else null,
+        };
+    }
+
     fn cbSetStyle(userdata: ?*anyopaque, id: u32, js_st: *const NshJsStyle) callconv(.c) void {
         const self = fromPtr(userdata);
         var style: ops.Style = if (self.core.getNode(id)) |n| n.style else .{};
@@ -294,8 +330,36 @@ pub const QuickJsRuntime = struct {
         if (js_st.has_text_color != 0) style.text_color = toColor(js_st.text_rgba);
         if (js_st.has_font_size != 0) style.font_size = js_st.font_size;
         if (js_st.has_font_bold != 0) style.font_bold = (js_st.font_bold != 0);
+        if (toStateStyle(js_st.hover_style)) |hs| style.hover_style = hs;
+        if (toStateStyle(js_st.active_style)) |as| style.active_style = as;
+        if (toStateStyle(js_st.focus_style)) |fs| style.focus_style = fs;
+        if (toStateStyle(js_st.disabled_style)) |ds| style.disabled_style = ds;
 
         self.core.pushOp(.{ .set_style = .{ .id = id, .style = style } }) catch {};
+    }
+
+    fn cbSetStateStyle(userdata: ?*anyopaque, id: u32, slot: u8, js_ss: *const NshJsStateStyle) callconv(.c) void {
+        const self = fromPtr(userdata);
+        var style: ops.Style = if (self.core.getNode(id)) |n| n.style else .{};
+        const ss = toStateStyle(js_ss.*);
+        switch (slot) {
+            0 => style.hover_style = ss,
+            1 => style.active_style = ss,
+            2 => style.focus_style = ss,
+            3 => style.disabled_style = ss,
+            else => {},
+        }
+        self.core.pushOp(.{ .set_style = .{ .id = id, .style = style } }) catch {};
+    }
+
+    fn cbSetDisabled(userdata: ?*anyopaque, id: u32, dis: u8) callconv(.c) void {
+        const self = fromPtr(userdata);
+        self.core.pushOp(.{ .set_disabled = .{ .id = id, .disabled = dis != 0 } }) catch {};
+    }
+
+    fn cbSetInputMaxLength(userdata: ?*anyopaque, id: u32, ml: u32) callconv(.c) void {
+        const self = fromPtr(userdata);
+        self.core.pushOp(.{ .set_input_max_length = .{ .id = id, .max_length = ml } }) catch {};
     }
 
     fn cbListen(userdata: ?*anyopaque, id: u32, event_kind: u8, enabled: u8) callconv(.c) void {

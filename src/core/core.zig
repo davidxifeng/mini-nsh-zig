@@ -24,6 +24,7 @@ const Node = struct {
     text_content: []u8 = &.{},
     input_value: []u8 = &.{},
     input_placeholder: []u8 = &.{},
+    input_max_length: u32 = 0,
     event_mask: ops.EventMask = .{},
 
     // Last committed state (for incremental diffing).
@@ -32,6 +33,8 @@ const Node = struct {
     last_events: ?ops.EventMask = null,
     last_track_hover: bool = false,
     last_track_active: bool = false,
+    last_track_focus: bool = false,
+    last_disabled: bool = false,
 
     // Dirty flags.
     children_dirty: bool = false,
@@ -40,6 +43,7 @@ const Node = struct {
     events_dirty: bool = false,
     input_value_dirty: bool = false,
     input_placeholder_dirty: bool = false,
+    input_max_length_dirty: bool = false,
 
     fn deinit(self: *Node, alloc: std.mem.Allocator) void {
         self.children.deinit(alloc);
@@ -362,9 +366,10 @@ pub const Core = struct {
                 if (!old_style.resolveVisual(node.interaction).eql(ss.style.resolveVisual(node.interaction))) {
                     node.visual_dirty = true;
                 }
-                // Hover/active tracking may start or stop if hover_bg/active_bg changed.
-                if ((old_style.hover_bg != null) != (ss.style.hover_bg != null) or
-                    (old_style.active_bg != null) != (ss.style.active_bg != null))
+                // Hover/active/focus tracking may start or stop if state styles changed.
+                if ((old_style.hover_bg != null or old_style.hover_style != null) != (ss.style.hover_bg != null or ss.style.hover_style != null) or
+                    (old_style.active_bg != null or old_style.active_style != null) != (ss.style.active_bg != null or ss.style.active_style != null) or
+                    (old_style.focus_style != null) != (ss.style.focus_style != null))
                 {
                     node.events_dirty = true;
                 }
@@ -409,6 +414,21 @@ pub const Core = struct {
                 if (node.input_placeholder.len > 0) self.alloc.free(node.input_placeholder);
                 node.input_placeholder = try self.alloc.dupe(u8, sp.text);
                 node.input_placeholder_dirty = true;
+            },
+            .set_input_max_length => |ml| {
+                const node = self.getNodeMut(ml.id) orelse return;
+                if (node.input_max_length != ml.max_length) {
+                    node.input_max_length = ml.max_length;
+                    node.input_max_length_dirty = true;
+                }
+            },
+            .set_disabled => |sd| {
+                const node = self.getNodeMut(sd.id) orelse return;
+                if (node.interaction.disabled != sd.disabled) {
+                    node.interaction.disabled = sd.disabled;
+                    node.visual_dirty = true;
+                    node.events_dirty = true;
+                }
             },
             .listen => |li| {
                 const node = self.getNodeMut(li.id) orelse return;
@@ -488,24 +508,36 @@ pub const Core = struct {
                 try owned_strings.append(self.alloc, ph_dup);
                 try items.append(self.alloc, .{ .input_placeholder = .{ .id = id, .text = ph_dup } });
             }
+            if (node.input_max_length_dirty) {
+                node.input_max_length_dirty = false;
+                try items.append(self.alloc, .{ .input_max_length = .{ .id = id, .max_length = node.input_max_length } });
+            }
         }
 
-        const track_hover = (node.style.hover_bg != null);
-        const track_active = (node.style.active_bg != null) or node.event_mask.press;
+        const track_hover = (node.style.hover_bg != null or node.style.hover_style != null);
+        const track_active = (node.style.active_bg != null or node.style.active_style != null) or node.event_mask.press;
+        const track_focus = (node.style.focus_style != null) or (node.tag == .input);
+        const disabled = node.interaction.disabled;
         const events_changed = node.events_dirty or
             (if (node.last_events) |le| !le.eql(node.event_mask) else false) or
             node.last_track_hover != track_hover or
-            node.last_track_active != track_active;
+            node.last_track_active != track_active or
+            node.last_track_focus != track_focus or
+            node.last_disabled != disabled;
         if (events_changed) {
             node.events_dirty = false;
             node.last_events = node.event_mask;
             node.last_track_hover = track_hover;
             node.last_track_active = track_active;
+            node.last_track_focus = track_focus;
+            node.last_disabled = disabled;
             try items.append(self.alloc, .{ .events = .{
                 .id = id,
                 .mask = node.event_mask,
                 .track_hover = track_hover,
                 .track_active = track_active,
+                .track_focus = track_focus,
+                .disabled = disabled,
             } });
         }
 

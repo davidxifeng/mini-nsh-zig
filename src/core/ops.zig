@@ -102,6 +102,27 @@ pub const AlignItems = enum(u8) {
     stretch = 4,
 };
 
+pub const StateStyle = struct {
+    bg: ?Color = null,
+    border_color: ?Color = null,
+    border_width: ?f32 = null,
+    corner_radius: ?f32 = null,
+    opacity: ?f32 = null,
+
+    pub fn applyTo(self: StateStyle, base: *VisualStyle) void {
+        if (self.bg) |v| base.bg = v;
+        if (self.border_color) |v| base.border_color = v;
+        if (self.border_width) |v| base.border_width = v;
+        if (self.corner_radius) |v| base.corner_radius = v;
+        if (self.opacity) |v| base.opacity = v;
+    }
+
+    pub fn isEmpty(self: StateStyle) bool {
+        return self.bg == null and self.border_color == null and
+            self.border_width == null and self.corner_radius == null and self.opacity == null;
+    }
+};
+
 pub const Style = struct {
     // Layout
     display: Display = .flex,
@@ -127,6 +148,10 @@ pub const Style = struct {
     bg: ?Color = null,
     hover_bg: ?Color = null,
     active_bg: ?Color = null,
+    hover_style: ?StateStyle = null,
+    active_style: ?StateStyle = null,
+    focus_style: ?StateStyle = null,
+    disabled_style: ?StateStyle = null,
     border_color: ?Color = null,
     border_width: f32 = 0,
     corner_radius: f32 = 0,
@@ -160,19 +185,28 @@ pub const Style = struct {
     }
 
     pub fn resolveVisual(self: Style, state: InteractionState) VisualStyle {
-        var resolved_bg = self.bg;
-        if (state.active) {
-            if (self.active_bg) |abg| resolved_bg = abg;
-        } else if (state.hovered) {
-            if (self.hover_bg) |hbg| resolved_bg = hbg;
-        }
-        return .{
-            .bg = resolved_bg,
+        var out = VisualStyle{
+            .bg = self.bg,
             .border_color = self.border_color,
             .border_width = self.border_width,
             .corner_radius = self.corner_radius,
             .opacity = self.opacity,
         };
+        if (state.hovered) {
+            if (self.hover_bg) |v| out.bg = v;
+            if (self.hover_style) |ss| ss.applyTo(&out);
+        }
+        if (state.focused) {
+            if (self.focus_style) |ss| ss.applyTo(&out);
+        }
+        if (state.active) {
+            if (self.active_bg) |v| out.bg = v;
+            if (self.active_style) |ss| ss.applyTo(&out);
+        }
+        if (state.disabled) {
+            if (self.disabled_style) |ss| ss.applyTo(&out);
+        }
+        return out;
     }
 };
 
@@ -213,7 +247,8 @@ pub const InteractionState = packed struct(u8) {
     hovered: bool = false,
     active: bool = false,
     focused: bool = false,
-    _pad: u5 = 0,
+    disabled: bool = false,
+    _pad: u4 = 0,
 };
 
 pub const Op = union(enum) {
@@ -225,5 +260,7 @@ pub const Op = union(enum) {
     set_text: struct { id: NodeId, text: []const u8 },
     set_input_value: struct { id: NodeId, value: []const u8 },
     set_input_placeholder: struct { id: NodeId, text: []const u8 },
+    set_input_max_length: struct { id: NodeId, max_length: u32 },
+    set_disabled: struct { id: NodeId, disabled: bool },
     listen: struct { id: NodeId, event: EventKind, enabled: bool },
 };

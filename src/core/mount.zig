@@ -75,9 +75,12 @@ pub const MountItem = union(enum) {
         mask: ops.EventMask,
         track_hover: bool,
         track_active: bool,
+        track_focus: bool,
+        disabled: bool,
     },
     input_value: struct { id: ops.NodeId, value: []const u8 },
     input_placeholder: struct { id: ops.NodeId, text: []const u8 },
+    input_max_length: struct { id: ops.NodeId, max_length: u32 },
 };
 
 pub const CommitStats = struct {

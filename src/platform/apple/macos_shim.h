@@ -13,6 +13,7 @@ typedef struct NshMacSurface NshMacSurface;
 typedef void (*NshMacPressCb)(void* userdata, uint32_t node_id);
 typedef void (*NshMacHoverCb)(void* userdata, uint32_t node_id, uint8_t entered);
 typedef void (*NshMacActiveCb)(void* userdata, uint32_t node_id, uint8_t pressed);
+typedef void (*NshMacFocusCb)(void* userdata, uint32_t node_id, uint8_t focused);
 typedef void (*NshMacInputCb)(void* userdata, uint32_t node_id, const char* text, size_t len);
 typedef void (*NshMacResizeCb)(void* userdata, float width, float height);
 typedef void (*NshMacMainFn)(void* ctx);
@@ -25,6 +26,7 @@ NshMacSurface* macos_surface_create(
     NshMacPressCb on_press,
     NshMacHoverCb on_hover,
     NshMacActiveCb on_active,
+    NshMacFocusCb on_focus,
     NshMacInputCb on_input,
     NshMacResizeCb on_resize
 );
@@ -60,10 +62,13 @@ void macos_view_set_events(
     uint8_t listen_press,
     uint8_t listen_input,
     uint8_t track_hover,
-    uint8_t track_active
+    uint8_t track_active,
+    uint8_t track_focus,
+    uint8_t disabled
 );
 void macos_view_set_input_value(NshMacSurface* surface, uint32_t node_id, const char* text, size_t len);
 void macos_view_set_input_placeholder(NshMacSurface* surface, uint32_t node_id, const char* text, size_t len);
+void macos_view_set_input_max_length(NshMacSurface* surface, uint32_t node_id, uint32_t max_length);
 
 void macos_dispatch_main(NshMacMainFn fn, void* ctx);
 void macos_schedule_quit_after_ms(uint32_t ms);

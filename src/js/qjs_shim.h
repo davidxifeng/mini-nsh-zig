@@ -10,6 +10,20 @@ extern "C" {
 
 typedef struct NshQjsRuntime NshQjsRuntime;
 
+typedef struct NshJsStateStyle {
+    uint8_t present;
+    uint8_t has_bg;
+    float bg_rgba[4];
+    uint8_t has_border_color;
+    float border_rgba[4];
+    uint8_t has_border_width;
+    float border_width;
+    uint8_t has_corner_radius;
+    float corner_radius;
+    uint8_t has_opacity;
+    float opacity;
+} NshJsStateStyle;
+
 typedef struct NshJsStyle {
     uint8_t has_display;
     uint8_t display;
@@ -62,6 +76,11 @@ typedef struct NshJsStyle {
     float font_size;
     uint8_t has_font_bold;
     uint8_t font_bold;
+
+    NshJsStateStyle hover_style;
+    NshJsStateStyle active_style;
+    NshJsStateStyle focus_style;
+    NshJsStateStyle disabled_style;
 } NshJsStyle;
 
 typedef struct NshJsHostCallbacks {
@@ -73,6 +92,9 @@ typedef struct NshJsHostCallbacks {
     void (*set_input_value)(void* userdata, uint32_t id, const char* ptr, size_t len);
     void (*set_input_placeholder)(void* userdata, uint32_t id, const char* ptr, size_t len);
     void (*set_style)(void* userdata, uint32_t id, const NshJsStyle* style);
+    void (*set_state_style)(void* userdata, uint32_t id, uint8_t state_slot, const NshJsStateStyle* state_style);
+    void (*set_disabled)(void* userdata, uint32_t id, uint8_t disabled);
+    void (*set_input_max_length)(void* userdata, uint32_t id, uint32_t max_length);
     void (*listen)(void* userdata, uint32_t id, uint8_t event_kind, uint8_t enabled);
 
     uint32_t (*signal_create)(void* userdata);
