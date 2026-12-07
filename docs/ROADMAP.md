@@ -30,8 +30,12 @@
 - **Native `<Scroll>` (`NSScrollView`)**: `Tag.scroll` with dual Taffy layout (viewport `overflow_y = Scroll` + unbounded `scroll_content_taffy_id` column) synced to `NSScrollView` + flipped `NshScrollDocView`.
 - **Keyed `<Each>` Reconciliation**: `nsh:rt` `each()` + `<Each of={...} key={...}>` reuses kept row `OwnerId` subtrees, reorders moved items, and disposes removed rows cleanly.
 
-### Phase 3C & Phase 4: Virtualized Lists, Media, Animations & iOS UIKit (Next)
-- Virtualized `List` cell recycling for 10,000+ row datasets.
-- `Image` decoding/caching and `Overlay` / `Popover` anchoring.
-- Native animation graph (`CVDisplayLink` / `CADisplayLink`) evaluated on the main thread for 1:1 pointer tracking and spring transitions.
-- **iOS UIKit Backend**: Add `src/platform/apple/ios_shim.m` + `src/platform/apple/ios.zig` (`UIView`, `UIWindow`, `UITextField`, `UITapGestureRecognizer`), reusing 100% of `src/core/`, `src/base/`, `src/js/`, `vendor/quickjs/`, `vendor/taffy_ffi/`, and `src/platform/apple/text_coretext.m`.
+### Phase 3C: Virtualized `<List>`, `<Image>`, `<Overlay>` & Native Animations (Implemented)
+- **Virtualized `<List>`**: O(viewport) windowing in `nsh:rt` `list()` with `top_spacer`/`bottom_spacer`, `overscan`, coalesced `.scroll` events on the Engine thread, and `OwnerId` row recycling for 10,000+ rows.
+- **`<Image>` (`NSImage` / `UIImageView` + `NSCache`)**: Supports `sf:` SF Symbols and local file paths with `contain`/`cover`/`fill` scaling.
+- **`<Overlay>`**: Out-of-flow viewport-sized modal/popover layer mounted on `root_view` with elevated `zPosition`.
+- **Main-Thread Native Animations (`CVDisplayLink` / `CADisplayLink`)**: Smooth `transition` / `duration-*` interpolation for frames, backgrounds, borders, corner radius, and opacity on the platform main thread.
+
+### Phase 4: iOS UIKit Backend (Implemented)
+- **`src/platform/apple/ios_shim.m` + `ios.zig` + `ios_main.zig`**: Full UIKit backend (`UIView`, `UIWindow`, `UITextField`, `UIScrollView`, `UIImageView`, `CADisplayLink`, touch events) + `zig build ios-sim` (`aarch64-apple-ios-sim`).
+- Reuses 100% of `src/core/`, `src/base/`, `src/js/`, `src/tsx/`, `vendor/quickjs/`, `vendor/taffy_ffi/`, `text_coretext.m`, and shared `apple_text.zig`.

@@ -11,33 +11,7 @@ const ops = core.ops;
 const mount = core.mount;
 const Engine = core.engine.Engine;
 
-const apple_text = struct {
-    const AppleTextSize = extern struct {
-        width: f32,
-        height: f32,
-    };
-    extern fn apple_text_measure(
-        text_ptr: ?[*]const u8,
-        text_len: usize,
-        font_size: f32,
-        bold: u8,
-        max_width: f32,
-        has_max_width: u8,
-    ) AppleTextSize;
-    extern fn apple_text_layout(
-        text_ptr: ?[*]const u8,
-        text_len: usize,
-        font_size: f32,
-        bold: u8,
-        r: f32,
-        g: f32,
-        b: f32,
-        a: f32,
-        width: f32,
-        height: f32,
-    ) ?*anyopaque;
-    extern fn apple_text_release(frame_ref: ?*anyopaque) void;
-};
+pub const AppleTextEngine = @import("apple_text.zig").AppleTextEngine;
 
 const macos_c = struct {
     const NshMacSurface = opaque {};
@@ -117,54 +91,6 @@ const macos_c = struct {
     extern fn macos_schedule_quit_after_ms(ms: u32) void;
     extern fn macos_schedule_screenshot_and_quit(surface: *NshMacSurface, path: [*:0]const u8, delay_ms: u32) void;
     extern fn macos_run_loop(surface: *NshMacSurface) void;
-};
-
-pub const AppleTextEngine = struct {
-    pub fn engine(self: *AppleTextEngine) mount.TextEngine {
-        return .{
-            .ptr = self,
-            .vtable = &vtable,
-        };
-    }
-
-    const vtable = mount.TextEngine.VTable{
-        .measure = measureImpl,
-        .layout = layoutImpl,
-        .release = releaseImpl,
-    };
-
-    fn measureImpl(_: *anyopaque, text: []const u8, font_size: f32, bold: bool, max_width: ?f32) mount.Size {
-        const ptr: ?[*]const u8 = if (text.len > 0) text.ptr else null;
-        const sz = apple_text.apple_text_measure(
-            ptr,
-            text.len,
-            font_size,
-            @intFromBool(bold),
-            max_width orelse 0,
-            @intFromBool(max_width != null),
-        );
-        return .{ .w = sz.width, .h = sz.height };
-    }
-
-    fn layoutImpl(_: *anyopaque, text: []const u8, font_size: f32, bold: bool, color: ops.Color, width: f32, height: f32) mount.TextHandle {
-        const ptr: ?[*]const u8 = if (text.len > 0) text.ptr else null;
-        return apple_text.apple_text_layout(
-            ptr,
-            text.len,
-            font_size,
-            @intFromBool(bold),
-            color.r,
-            color.g,
-            color.b,
-            color.a,
-            width,
-            height,
-        );
-    }
-
-    fn releaseImpl(_: *anyopaque, handle: mount.TextHandle) void {
-        apple_text.apple_text_release(handle);
-    }
 };
 
 const PendingBatch = struct {

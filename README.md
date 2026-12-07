@@ -25,7 +25,7 @@ A minimal, teaching-oriented implementation of **Native Shell (NSH)** written in
 - `vendor/taffy_ffi/`: Rust `staticlib` exposing `taffy 0.16.1` (`TaffyTree`, `compute_layout_with_measure`) over C ABI.
 - `src/core/`: 100% platform-independent core:
   - `reactive.zig`: Solid-inspired `Graph`, `Signal(T)`, `createEffect`, `OwnerId` tree disposal, `batch`.
-  - `ops.zig`: `NodeId`, `Tag` (`view`, `text`, `input`, `scroll`), `Style`, `VisualStyle`, `InteractionState`, `Op`.
+  - `ops.zig`: `NodeId`, `Tag` (`view`, `text`, `input`, `scroll`, `image`, `overlay`), `Style`, `VisualStyle`, `InteractionState`, `Op`.
   - `tailwind.zig`: Native Tailwind-subset `class="..."` parser with `hover:`/`active:`/`focus:`/`disabled:` prefixes.
   - `mount.zig`: `MountItem`, `MountBatch`, `CommitStats`, `TextEngine` & `MountSink` vtables, `MockTextEngine`.
   - `taffy.zig`: Zig wrapper over `taffy_ffi`.
@@ -35,8 +35,9 @@ A minimal, teaching-oriented implementation of **Native Shell (NSH)** written in
 - `src/base/components.zig`: Unstyled headless components (`Button`, controlled `Switch`).
 - `src/js/runtime.zig`: `ScriptRuntime` vtable boundary for wiring QuickJS (`nsh:rt` pushing `ops.Op` directly without JSON).
 - `src/platform/apple/`:
-  - `text_coretext.m` / `apple_text.h`: Shared macOS & iOS CoreText measurement and `CTFrameRef` layout.
-  - `macos_shim.m` / `macos_shim.h` / `macos.zig`: AppKit `NSView`/`CALayer`/`NSTextField` backend. (Future iOS support only needs `ios_shim.m` + `ios.zig` reusing `src/core/`, `src/base/`, `src/js/`, and `text_coretext.m`.)
+  - `text_coretext.m` / `apple_text.h` / `apple_text.zig`: Shared macOS & iOS CoreText measurement and `CTFrameRef` layout.
+  - `macos_shim.m` / `macos_shim.h` / `macos.zig`: AppKit `NSView`/`CALayer`/`NSTextField`/`NSScrollView`/`CVDisplayLink` backend.
+  - `ios_shim.m` / `ios_shim.h` / `ios.zig` / `ios_main.zig`: UIKit `UIView`/`UIWindow`/`UITextField`/`UIScrollView`/`UIImageView`/`CADisplayLink` backend (`zig build ios-sim`).
 
 ## Build, Test, and Run
 
@@ -53,9 +54,17 @@ zig build run
 # Run the interactive macOS demo (TSX compiled in pure Zig -> nsh:rt -> QuickJS-NG)
 zig build && ./zig-out/bin/mini-nsh-zig --tsx examples/Counter.tsx
 ./zig-out/bin/mini-nsh-zig --tsx examples/Tasks.tsx
+./zig-out/bin/mini-nsh-zig --tsx examples/Showcase.tsx
+
+# Build the iOS Simulator (aarch64-apple-ios-sim) UIKit binary
+zig build ios-sim
 
 # Dev watch / hot reload
-./zig-out/bin/mini-nsh-zig --tsx examples/Tasks.tsx --watch
+./zig-out/bin/mini-nsh-zig --tsx examples/Tasks.tsx
+./zig-out/bin/mini-nsh-zig --tsx examples/Showcase.tsx
+
+# Build the iOS Simulator (aarch64-apple-ios-sim) UIKit binary
+zig build ios-sim --watch
 
 # Precompile TSX to NSHB QuickJS bytecode and run
 ./zig-out/bin/mini-nsh-zig --compile examples/Counter.tsx -o .cache/counter.nshbc

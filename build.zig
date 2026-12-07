@@ -45,6 +45,11 @@ pub fn build(b: *std.Build) void {
         "smoke-test",
         "Run demo in automated smoke-test mode",
     ) orelse false;
+    const ios_sdk_opt = b.option(
+        []const u8,
+        "ios-sdk",
+        "Path to iPhoneSimulator SDK (auto-detected via xcrun if omitted)",
+    );
 
     const cargo_taffy = b.addSystemCommand(&.{
         "cargo",
@@ -186,4 +191,143 @@ pub fn build(b: *std.Build) void {
     });
     const fmt_step = b.step("fmt-check", "Check Zig formatting across build.zig and src/");
     fmt_step.dependOn(&fmt_check.step);
+
+    // Optional iOS Simulator (aarch64-apple-ios-sim) UIKit target: `zig build ios-sim`
+    const ios_sim_step = b.step("ios-sim", "Build iOS Simulator (aarch64-apple-ios-sim) UIKit binary");
+    const detected_ios_sdk: ?[]const u8 = ios_sdk_opt orelse blk: {
+        var exit_code: u8 = 0;
+        const raw = b.runAllowFail(&.{ "xcrun", "--sdk", "iphonesimulator", "--show-sdk-path" }, &exit_code, .ignore) catch break :blk null;
+        if (exit_code != 0) break :blk null;
+        const trimmed = std.mem.trim(u8, raw, " \t\r\n");
+        break :blk if (trimmed.len > 0) trimmed else null;
+    };
+
+    if (detected_ios_sdk) |sdk| {
+        const ios_sim_target = b.resolveTargetQuery(.{
+            .cpu_arch = .aarch64,
+            .os_tag = .ios,
+            .abi = .simulator,
+            .os_version_min = .{ .semver = .{ .major = 16, .minor = 0, .patch = 0 } },
+        });
+        const sdk_frameworks: std.Build.LazyPath = .{ .cwd_relative = b.fmt("{s}/System/Library/Frameworks", .{sdk}) };
+        const sdk_subframeworks: std.Build.LazyPath = .{ .cwd_relative = b.fmt("{s}/System/Library/SubFrameworks", .{sdk}) };
+        const sdk_includes: std.Build.LazyPath = .{ .cwd_relative = b.fmt("{s}/usr/include", .{sdk}) };
+        const sdk_libs: std.Build.LazyPath = .{ .cwd_relative = b.fmt("{s}/usr/lib", .{sdk}) };
+
+        const cargo_taffy_ios = b.addSystemCommand(&.{
+            "cargo",
+            "build",
+            "--release",
+            "--offline",
+            "--target",
+            "aarch64-apple-ios-sim",
+            "--manifest-path",
+            "vendor/taffy_ffi/Cargo.toml",
+        });
+
+        const ios_shims_mod = b.createModule(.{
+            .target = ios_sim_target,
+            .optimize = .ReleaseFast,
+            .strip = true,
+            .link_libc = true,
+        });
+        ios_shims_mod.addIncludePath(b.path("src/platform/apple"));
+        ios_shims_mod.addSystemFrameworkPath(sdk_frameworks);
+        ios_shims_mod.addSystemFrameworkPath(sdk_subframeworks);
+        ios_shims_mod.addSystemIncludePath(sdk_includes);
+        ios_shims_mod.addCSourceFile(.{
+            .file = b.path("src/platform/apple/text_coretext.m"),
+            .flags = &.{ "-O2", "-Wall", "-Wextra", "-fobjc-arc", "-isysroot", sdk },
+        });
+        ios_shims_mod.addCSourceFile(.{
+            .file = b.path("src/platform/apple/ios_shim.m"),
+            .flags = &.{ "-O2", "-Wall", "-Wextra", "-fobjc-arc", "-isysroot", sdk },
+        });
+        const ios_shims_lib = b.addLibrary(.{
+            .name = "mini_nsh_ios_shims",
+            .linkage = .static,
+            .root_module = ios_shims_mod,
+        });
+
+        const ios_qjs_mod = b.createModule(.{
+            .target = ios_sim_target,
+            .optimize = .ReleaseFast,
+            .strip = true,
+            .link_libc = true,
+        });
+        ios_qjs_mod.addIncludePath(b.path("vendor/quickjs"));
+        ios_qjs_mod.addIncludePath(b.path("src/js"));
+        ios_qjs_mod.addSystemIncludePath(sdk_includes);
+        const ios_qjs_flags: []const []const u8 = &.{
+            "-O2",
+            "-D_GNU_SOURCE",
+            "-DNDEBUG",
+            "-Wno-unused-parameter",
+            "-Wno-sign-compare",
+            "-Wno-implicit-fallthrough",
+            "-Wno-unused-function",
+            "-isysroot",
+            sdk,
+        };
+        ios_qjs_mod.addCSourceFile(.{ .file = b.path("vendor/quickjs/quickjs.c"), .flags = ios_qjs_flags });
+        ios_qjs_mod.addCSourceFile(.{ .file = b.path("vendor/quickjs/dtoa.c"), .flags = ios_qjs_flags });
+        ios_qjs_mod.addCSourceFile(.{ .file = b.path("vendor/quickjs/libregexp.c"), .flags = ios_qjs_flags });
+        ios_qjs_mod.addCSourceFile(.{ .file = b.path("vendor/quickjs/libunicode.c"), .flags = ios_qjs_flags });
+        ios_qjs_mod.addCSourceFile(.{
+            .file = b.path("src/js/qjs_shim.c"),
+            .flags = &.{ "-O2", "-Wall", "-Wextra", "-Wno-unused-parameter", "-isysroot", sdk },
+        });
+        const ios_qjs_lib = b.addLibrary(.{
+            .name = "mini_nsh_quickjs_ios",
+            .linkage = .static,
+            .root_module = ios_qjs_mod,
+        });
+
+        const ios_core_mod = b.createModule(.{
+            .root_source_file = b.path("src/root.zig"),
+            .target = ios_sim_target,
+            .optimize = optimize,
+            .strip = strip_opt,
+            .link_libc = true,
+        });
+        ios_core_mod.addIncludePath(b.path("vendor/taffy_ffi/include"));
+        ios_core_mod.addObjectFile(b.path("vendor/taffy_ffi/target/aarch64-apple-ios-sim/release/libtaffy_ffi.a"));
+        ios_core_mod.linkLibrary(ios_qjs_lib);
+
+        const ios_exe_mod = b.createModule(.{
+            .root_source_file = b.path("src/ios_main.zig"),
+            .target = ios_sim_target,
+            .optimize = optimize,
+            .strip = strip_opt,
+            .link_libc = true,
+        });
+        ios_exe_mod.addImport("mini_nsh", ios_core_mod);
+        ios_exe_mod.addAnonymousImport("showcase_tsx", .{
+            .root_source_file = b.path("examples/Showcase.tsx"),
+        });
+        ios_exe_mod.addSystemFrameworkPath(sdk_frameworks);
+        ios_exe_mod.addSystemFrameworkPath(sdk_subframeworks);
+        ios_exe_mod.addSystemIncludePath(sdk_includes);
+        ios_exe_mod.addLibraryPath(sdk_libs);
+        ios_exe_mod.linkLibrary(ios_shims_lib);
+        ios_exe_mod.linkFramework("Foundation", .{});
+        ios_exe_mod.linkFramework("UIKit", .{});
+        ios_exe_mod.linkFramework("QuartzCore", .{});
+        ios_exe_mod.linkFramework("CoreGraphics", .{});
+        ios_exe_mod.linkFramework("CoreText", .{});
+        ios_exe_mod.linkSystemLibrary("objc", .{});
+
+        const ios_exe = b.addExecutable(.{
+            .name = "mini-nsh-ios-sim",
+            .root_module = ios_exe_mod,
+        });
+        if (!skip_cargo) {
+            ios_exe.step.dependOn(&cargo_taffy_ios.step);
+        }
+        const install_ios = b.addInstallArtifact(ios_exe, .{});
+        ios_sim_step.dependOn(&install_ios.step);
+    } else {
+        const fail_ios = b.addFail("iPhoneSimulator SDK not found; install Xcode or pass -Dios-sdk=<path>");
+        ios_sim_step.dependOn(&fail_ios.step);
+    }
 }

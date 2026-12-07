@@ -36,11 +36,18 @@ echo "== smoke (TSX) =="
 ./zig-out/bin/mini-nsh-zig --tsx examples/Counter.tsx --smoke-test
 ./zig-out/bin/mini-nsh-zig --tsx examples/Tasks.tsx --dump-js >/dev/null
 ./zig-out/bin/mini-nsh-zig --tsx examples/Tasks.tsx --smoke-test
+./zig-out/bin/mini-nsh-zig --tsx examples/Showcase.tsx --dump-js >/dev/null
+./zig-out/bin/mini-nsh-zig --tsx examples/Showcase.tsx --smoke-test
 
 echo "== smoke (Bytecode) =="
 mkdir -p .cache
 ./zig-out/bin/mini-nsh-zig --compile examples/Counter.tsx -o .cache/counter.nshbc
 ./zig-out/bin/mini-nsh-zig --bytecode .cache/counter.nshbc --smoke-test
+
+if xcrun --sdk iphonesimulator --show-sdk-path >/dev/null 2>&1; then
+  echo "== iOS Simulator UIKit build =="
+  "$ZIG" build ios-sim
+fi
 
 echo "== clean tree check =="
 git diff --exit-code
