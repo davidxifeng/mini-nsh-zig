@@ -35,6 +35,11 @@ echo "== smoke (TSX) =="
 ./zig-out/bin/mini-nsh-zig --tsx examples/Counter.tsx --dump-js >/dev/null
 ./zig-out/bin/mini-nsh-zig --tsx examples/Counter.tsx --smoke-test
 
+echo "== smoke (Bytecode) =="
+mkdir -p .cache
+./zig-out/bin/mini-nsh-zig --compile examples/Counter.tsx -o .cache/counter.nshbc
+./zig-out/bin/mini-nsh-zig --bytecode .cache/counter.nshbc --smoke-test
+
 echo "== clean tree check =="
 git diff --exit-code
 

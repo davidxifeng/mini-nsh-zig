@@ -20,6 +20,7 @@ pub const UiEvent = union(enum) {
     focus: struct { id: ops.NodeId, focused: bool },
     input_change: struct { id: ops.NodeId, text: []u8 },
     resize: mount.Size,
+    reload_script: []u8,
     shutdown,
 };
 
@@ -29,6 +30,7 @@ pub const ScriptHooks = struct {
     on_press: *const fn (script_ptr: *anyopaque, id: ops.NodeId) void,
     on_input: *const fn (script_ptr: *anyopaque, id: ops.NodeId, text: []const u8) void,
     on_thread_exit: *const fn (script_ptr: *anyopaque) void,
+    on_reload: ?*const fn (init_ctx: *anyopaque, eng: *Engine, new_code: []const u8) anyerror!?*anyopaque = null,
 };
 
 pub const Engine = struct {
@@ -83,8 +85,10 @@ pub const Engine = struct {
         self.stopThread();
         _ = std.c.pthread_mutex_lock(&self.mu);
         for (self.queue.items) |ev| {
-            if (ev == .input_change) {
-                self.alloc.free(ev.input_change.text);
+            switch (ev) {
+                .input_change => |ic| self.alloc.free(ic.text),
+                .reload_script => |code| self.alloc.free(code),
+                else => {},
             }
         }
         self.queue.deinit(self.alloc);
@@ -163,6 +167,11 @@ pub const Engine = struct {
         self.postEvent(.{ .input_change = .{ .id = id, .text = duped } });
     }
 
+    pub fn postReloadScriptCopy(self: *Engine, code: []const u8) void {
+        const duped = self.alloc.dupe(u8, code) catch return;
+        self.postEvent(.{ .reload_script = duped });
+    }
+
     fn engineThreadMain(self: *Engine) void {
         self.engine_thread_id = std.Thread.getCurrentId();
 
@@ -212,6 +221,27 @@ pub const Engine = struct {
                 for (local_events.items, 0..) |ev, idx| {
                     if (ev == .shutdown) {
                         got_shutdown = true;
+                    } else if (ev == .reload_script) {
+                        if (self.script_hooks) |hooks| {
+                            if (hooks.on_reload) |reload_fn| {
+                                if (hook_script_ptr) |sp| {
+                                    hooks.on_thread_exit(sp);
+                                    hook_script_ptr = null;
+                                }
+                                self.graph.resetRoot() catch {};
+                                self.ui.press_handlers.clearRetainingCapacity();
+                                self.ui.input_handlers.clearRetainingCapacity();
+                                var it = self.ui.owner_nodes.valueIterator();
+                                while (it.next()) |list| list.deinit(self.alloc);
+                                self.ui.owner_nodes.clearRetainingCapacity();
+                                self.core.clearRootChildren() catch {};
+                                hook_script_ptr = reload_fn(hooks.init_ctx, self, ev.reload_script) catch |err| blk: {
+                                    std.debug.print("[Engine] hot reload error: {}\n", .{err});
+                                    break :blk null;
+                                };
+                            }
+                        }
+                        self.alloc.free(ev.reload_script);
                     } else if (ev == .resize) {
                         if (last_resize_idx == idx) {
                             self.handleEventWithHooks(ev, hook_script_ptr);
@@ -255,7 +285,7 @@ pub const Engine = struct {
                 }
             },
             .resize => |sz| self.core.setViewport(sz),
-            .shutdown => {},
+            .reload_script, .shutdown => {},
         }
     }
 

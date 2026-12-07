@@ -122,6 +122,25 @@ int qjs_rt_eval_module(
     size_t err_buf_len
 );
 
+int qjs_rt_compile_module_bytecode(
+    NshQjsRuntime* rt,
+    const char* filename,
+    const char* code,
+    size_t code_len,
+    uint8_t** out_buf,
+    size_t* out_len,
+    char* err_buf,
+    size_t err_buf_len
+);
+void qjs_rt_free_bytecode(uint8_t* buf);
+int qjs_rt_eval_bytecode(
+    NshQjsRuntime* rt,
+    const uint8_t* bytes,
+    size_t len,
+    char* err_buf,
+    size_t err_buf_len
+);
+
 void qjs_rt_invoke_effect(NshQjsRuntime* rt, uint32_t handle);
 void qjs_rt_release_effect(NshQjsRuntime* rt, uint32_t handle);
 void qjs_rt_remove_handlers(NshQjsRuntime* rt, uint32_t node_id);

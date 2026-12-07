@@ -172,6 +172,22 @@ pub const Core = struct {
         self.layout_dirty = true;
     }
 
+    pub fn clearRootChildren(self: *Core) !void {
+        const root = self.getNodeMut(ops.ROOT_ID) orelse return;
+        const children_copy = try self.alloc.dupe(ops.NodeId, root.children.items);
+        defer self.alloc.free(children_copy);
+        for (children_copy) |cid| {
+            try self.pushOp(.{ .delete = .{ .id = cid } });
+        }
+        root.state_overrides = .{ null, null, null, null };
+        const default_root_style = ops.Style{
+            .width = .{ .px = self.viewport.w },
+            .height = .{ .px = self.viewport.h },
+            .flex_direction = .column,
+        };
+        try self.pushOp(.{ .set_style = .{ .id = ops.ROOT_ID, .style = default_root_style } });
+    }
+
     pub fn setInteractionState(self: *Core, id: ops.NodeId, hovered: ?bool, active: ?bool, focused: ?bool) void {
         const node = self.getNodeMut(id) orelse return;
         var changed = false;

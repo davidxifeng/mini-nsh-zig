@@ -1048,6 +1048,92 @@ int qjs_rt_eval_module(
     return 0;
 }
 
+static const uint8_t NSHB_MAGIC[4] = { 'N', 'S', 'H', 'B' };
+static const uint32_t NSHB_VERSION = 1;
+
+int qjs_rt_compile_module_bytecode(
+    NshQjsRuntime* rt,
+    const char* filename,
+    const char* code,
+    size_t code_len,
+    uint8_t** out_buf,
+    size_t* out_len,
+    char* err_buf,
+    size_t err_buf_len
+) {
+    JSValue val = JS_Eval(rt->ctx, code, code_len, filename, JS_EVAL_TYPE_MODULE | JS_EVAL_FLAG_COMPILE_ONLY);
+    if (JS_IsException(val)) {
+        write_err(rt->ctx, err_buf, err_buf_len);
+        return -1;
+    }
+    size_t bc_len = 0;
+    uint8_t* bc_buf = JS_WriteObject(rt->ctx, &bc_len, val, JS_WRITE_OBJ_BYTECODE);
+    JS_FreeValue(rt->ctx, val);
+    if (!bc_buf) {
+        write_err(rt->ctx, err_buf, err_buf_len);
+        return -1;
+    }
+
+    uint8_t* pkg = (uint8_t*)malloc(8 + bc_len);
+    if (!pkg) {
+        js_free(rt->ctx, bc_buf);
+        snprintf(err_buf, err_buf_len, "Out of memory");
+        return -1;
+    }
+    memcpy(pkg, NSHB_MAGIC, 4);
+    memcpy(pkg + 4, &NSHB_VERSION, 4);
+    memcpy(pkg + 8, bc_buf, bc_len);
+    js_free(rt->ctx, bc_buf);
+
+    *out_buf = pkg;
+    *out_len = 8 + bc_len;
+    return 0;
+}
+
+void qjs_rt_free_bytecode(uint8_t* buf) {
+    free(buf);
+}
+
+int qjs_rt_eval_bytecode(
+    NshQjsRuntime* rt,
+    const uint8_t* bytes,
+    size_t len,
+    char* err_buf,
+    size_t err_buf_len
+) {
+    if (!bytes || len <= 8 || memcmp(bytes, NSHB_MAGIC, 4) != 0) {
+        snprintf(err_buf, err_buf_len, "Invalid NSHB bytecode header");
+        return -1;
+    }
+    uint32_t ver = 0;
+    memcpy(&ver, bytes + 4, 4);
+    if (ver != NSHB_VERSION) {
+        snprintf(err_buf, err_buf_len, "Unsupported NSHB bytecode version %u", ver);
+        return -1;
+    }
+
+    JSValue obj = JS_ReadObject(rt->ctx, bytes + 8, len - 8, JS_READ_OBJ_BYTECODE);
+    if (JS_IsException(obj)) {
+        write_err(rt->ctx, err_buf, err_buf_len);
+        return -1;
+    }
+    if (JS_VALUE_GET_TAG(obj) == JS_TAG_MODULE) {
+        if (JS_ResolveModule(rt->ctx, obj) < 0) {
+            JS_FreeValue(rt->ctx, obj);
+            write_err(rt->ctx, err_buf, err_buf_len);
+            return -1;
+        }
+    }
+    JSValue res = JS_EvalFunction(rt->ctx, obj);
+    if (JS_IsException(res)) {
+        write_err(rt->ctx, err_buf, err_buf_len);
+        return -1;
+    }
+    JS_FreeValue(rt->ctx, res);
+    qjs_rt_drain_jobs(rt);
+    return 0;
+}
+
 void qjs_rt_invoke_effect(NshQjsRuntime* rt, uint32_t handle) {
     if (!rt || handle >= rt->effects_len || JS_IsUndefined(rt->effects[handle])) return;
     JSValue res = JS_Call(rt->ctx, rt->effects[handle], JS_UNDEFINED, 0, NULL);

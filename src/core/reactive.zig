@@ -149,6 +149,34 @@ pub const Graph = struct {
         self.pending_effects.deinit(self.alloc);
     }
 
+    pub fn resetRoot(self: *Graph) !void {
+        if (self.owners.items.len > 0 and self.owners.items[0].alive) {
+            self.disposeOwner(0);
+        }
+        for (self.signals.items) |*s| {
+            if (s.alive) s.deinit_fn(s.value_ptr, self.alloc);
+            s.subscribers.deinit(self.alloc);
+        }
+        self.signals.clearRetainingCapacity();
+        for (self.effects.items) |*e| {
+            e.deps.deinit(self.alloc);
+            e.cleanups.deinit(self.alloc);
+        }
+        self.effects.clearRetainingCapacity();
+        for (self.owners.items) |*o| {
+            o.children.deinit(self.alloc);
+            o.effects.deinit(self.alloc);
+            o.signals.deinit(self.alloc);
+            o.cleanups.deinit(self.alloc);
+        }
+        self.owners.clearRetainingCapacity();
+        self.pending_effects.clearRetainingCapacity();
+        self.current_owner = 0;
+        self.current_effect = null;
+        self.batch_depth = 0;
+        try self.owners.append(self.alloc, .{});
+    }
+
     pub fn rootOwner(self: *const Graph) OwnerId {
         _ = self;
         return 0;

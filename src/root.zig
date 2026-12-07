@@ -729,3 +729,156 @@ test "tsx: full end-to-end TSX Counter + If + Input + state styles in QuickJS + 
     try testing.expect(!f_stats.layout_ran);
     try testing.expect(rec.lastBatch().items[0].visual_style.style.border_color.?.eql(core.ops.Color.fromHex(0x2563EB, 1.0)));
 }
+
+test "quickjs: bytecode compile + eval roundtrip" {
+    const alloc = testing.allocator;
+    var mock_te = core.mount.MockTextEngine{};
+    var rec = RecordingSink.init(alloc);
+    defer rec.deinit(mock_te.engine());
+
+    const src =
+        \\import { ROOT_ID, signal, effect, createView, createText, insert, setText, onPress } from "nsh";
+        \\const n = signal(7);
+        \\const v = createView();
+        \\insert(ROOT_ID, v);
+        \\const t = createText("");
+        \\insert(v, t);
+        \\effect(() => setText(t, "Val=" + n()));
+        \\onPress(v, () => n.update((x) => x + 1));
+    ;
+
+    // 1. Compile to NSHB bytecode in a temporary VM.
+    var bc: []u8 = undefined;
+    {
+        var eng_c = try core.engine.Engine.init(alloc, .{ .w = 200, .h = 100 }, mock_te.engine(), rec.sink());
+        defer eng_c.deinit();
+        var qjs_c = try js.quickjs.QuickJsRuntime.init(alloc, &eng_c.ui);
+        defer qjs_c.deinit();
+        bc = try qjs_c.compileModuleBytecode("bc_test.js", src);
+    }
+    defer alloc.free(bc);
+    try testing.expect(bc.len > 8);
+    try testing.expectEqualStrings("NSHB", bc[0..4]);
+
+    // 2. Evaluate bytecode in a brand new VM & Engine.
+    var eng = try core.engine.Engine.init(alloc, .{ .w = 200, .h = 100 }, mock_te.engine(), rec.sink());
+    defer eng.deinit();
+    var qjs = try js.quickjs.QuickJsRuntime.init(alloc, &eng.ui);
+    defer qjs.deinit();
+    eng.attachScript(
+        qjs,
+        struct {
+            fn onPress(ptr: ?*anyopaque, id: core.ops.NodeId) void {
+                const r: *js.quickjs.QuickJsRuntime = @ptrCast(@alignCast(ptr.?));
+                r.dispatchPress(id);
+            }
+        }.onPress,
+        struct {
+            fn onInput(_: ?*anyopaque, _: core.ops.NodeId, _: []const u8) void {}
+        }.onInput,
+    );
+
+    try qjs.evalBytecode(bc);
+    _ = try eng.commitAndSubmit();
+    try testing.expectEqualStrings("Val=7", eng.core.getNode(3).?.text_content);
+
+    _ = try eng.stepEvent(.{ .press = 2 });
+    try testing.expectEqualStrings("Val=8", eng.core.getNode(3).?.text_content);
+}
+
+test "engine: hot reload replaces script and mounted subtree cleanly" {
+    const alloc = testing.allocator;
+    var mock_te = core.mount.MockTextEngine{};
+
+    const ReloadSink = struct {
+        alloc: std.mem.Allocator,
+        mu: std.c.pthread_mutex_t = std.c.PTHREAD_MUTEX_INITIALIZER,
+        cv: std.c.pthread_cond_t = std.c.PTHREAD_COND_INITIALIZER,
+        batches: std.ArrayList(core.mount.MountBatch) = .empty,
+        saw_v2: bool = false,
+
+        fn deinit(self: *@This(), te: core.mount.TextEngine) void {
+            for (self.batches.items) |*b| b.deinit(te);
+            self.batches.deinit(self.alloc);
+        }
+        fn sink(self: *@This()) core.mount.MountSink {
+            return .{ .ptr = self, .vtable = &.{ .submit = submitImpl } };
+        }
+        fn submitImpl(ptr: *anyopaque, batch: core.mount.MountBatch) void {
+            const self: *@This() = @ptrCast(@alignCast(ptr));
+            _ = std.c.pthread_mutex_lock(&self.mu);
+            defer _ = std.c.pthread_mutex_unlock(&self.mu);
+            for (batch.items) |item| {
+                if (item == .text and std.mem.eql(u8, item.text.content, "v2")) {
+                    self.saw_v2 = true;
+                }
+            }
+            self.batches.append(self.alloc, batch) catch {};
+            _ = std.c.pthread_cond_broadcast(&self.cv);
+        }
+        fn waitV2(self: *@This()) void {
+            _ = std.c.pthread_mutex_lock(&self.mu);
+            defer _ = std.c.pthread_mutex_unlock(&self.mu);
+            while (!self.saw_v2) {
+                _ = std.c.pthread_cond_wait(&self.cv, &self.mu);
+            }
+        }
+    };
+
+    var rsink = ReloadSink{ .alloc = alloc };
+    defer rsink.deinit(mock_te.engine());
+
+    var eng = try core.engine.Engine.init(alloc, .{ .w = 300, .h = 200 }, mock_te.engine(), rsink.sink());
+    defer eng.deinit();
+
+    const Ctx = struct {
+        alloc: std.mem.Allocator,
+        fn onStart(ptr: *anyopaque, e: *core.engine.Engine) anyerror!?*anyopaque {
+            const c: *@This() = @ptrCast(@alignCast(ptr));
+            const qjs = try js.quickjs.QuickJsRuntime.init(c.alloc, &e.ui);
+            errdefer qjs.deinit();
+            try qjs.evalModule("v1.js",
+                \\import { ROOT_ID, createText, insert } from "nsh";
+                \\const t = createText("v1");
+                \\insert(ROOT_ID, t);
+            );
+            return qjs;
+        }
+        fn onReload(ptr: *anyopaque, e: *core.engine.Engine, code: []const u8) anyerror!?*anyopaque {
+            const c: *@This() = @ptrCast(@alignCast(ptr));
+            const qjs = try js.quickjs.QuickJsRuntime.init(c.alloc, &e.ui);
+            errdefer qjs.deinit();
+            try qjs.evalModule("v2.js", code);
+            return qjs;
+        }
+        fn onPress(sp: *anyopaque, id: core.ops.NodeId) void {
+            const r: *js.quickjs.QuickJsRuntime = @ptrCast(@alignCast(sp));
+            r.dispatchPress(id);
+        }
+        fn onInput(_: *anyopaque, _: core.ops.NodeId, _: []const u8) void {}
+        fn onExit(sp: *anyopaque) void {
+            const r: *js.quickjs.QuickJsRuntime = @ptrCast(@alignCast(sp));
+            r.deinit();
+        }
+    };
+
+    var ctx = Ctx{ .alloc = alloc };
+    try eng.startThreadWithScript(.{
+        .init_ctx = &ctx,
+        .on_thread_start = Ctx.onStart,
+        .on_press = Ctx.onPress,
+        .on_input = Ctx.onInput,
+        .on_thread_exit = Ctx.onExit,
+        .on_reload = Ctx.onReload,
+    });
+
+    eng.postReloadScriptCopy(
+        \\import { ROOT_ID, createText, insert } from "nsh";
+        \\const t = createText("v2");
+        \\insert(ROOT_ID, t);
+    );
+    rsink.waitV2();
+    eng.stopThread();
+
+    try testing.expect(rsink.saw_v2);
+}

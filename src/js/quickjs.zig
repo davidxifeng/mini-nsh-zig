@@ -132,6 +132,24 @@ extern fn qjs_rt_eval_module(
     err_buf: [*]u8,
     err_buf_len: usize,
 ) c_int;
+extern fn qjs_rt_compile_module_bytecode(
+    rt: *NshQjsRuntime,
+    filename: [*:0]const u8,
+    code: [*]const u8,
+    code_len: usize,
+    out_buf: *?[*]u8,
+    out_len: *usize,
+    err_buf: [*]u8,
+    err_buf_len: usize,
+) c_int;
+extern fn qjs_rt_free_bytecode(buf: ?[*]u8) void;
+extern fn qjs_rt_eval_bytecode(
+    rt: *NshQjsRuntime,
+    bytes: [*]const u8,
+    len: usize,
+    err_buf: [*]u8,
+    err_buf_len: usize,
+) c_int;
 extern fn qjs_rt_invoke_effect(rt: *NshQjsRuntime, handle: u32) void;
 extern fn qjs_rt_release_effect(rt: *NshQjsRuntime, handle: u32) void;
 extern fn qjs_rt_remove_handlers(rt: *NshQjsRuntime, node_id: u32) void;
@@ -198,6 +216,30 @@ pub const QuickJsRuntime = struct {
         if (rc != 0) {
             const msg = std.mem.sliceTo(&err_buf, 0);
             std.debug.print("[QuickJS eval error] {s}\n", .{msg});
+            return error.JsEvalFailed;
+        }
+    }
+
+    pub fn compileModuleBytecode(self: *QuickJsRuntime, filename: [*:0]const u8, code: []const u8) ![]u8 {
+        var err_buf: [512]u8 = undefined;
+        var out_ptr: ?[*]u8 = null;
+        var out_len: usize = 0;
+        const rc = qjs_rt_compile_module_bytecode(self.qjs, filename, code.ptr, code.len, &out_ptr, &out_len, &err_buf, err_buf.len);
+        if (rc != 0 or out_ptr == null) {
+            const msg = std.mem.sliceTo(&err_buf, 0);
+            std.debug.print("[QuickJS compile error] {s}\n", .{msg});
+            return error.JsCompileFailed;
+        }
+        defer qjs_rt_free_bytecode(out_ptr);
+        return self.alloc.dupe(u8, out_ptr.?[0..out_len]);
+    }
+
+    pub fn evalBytecode(self: *QuickJsRuntime, bytes: []const u8) !void {
+        var err_buf: [512]u8 = undefined;
+        const rc = qjs_rt_eval_bytecode(self.qjs, bytes.ptr, bytes.len, &err_buf, err_buf.len);
+        if (rc != 0) {
+            const msg = std.mem.sliceTo(&err_buf, 0);
+            std.debug.print("[QuickJS bytecode error] {s}\n", .{msg});
             return error.JsEvalFailed;
         }
     }
