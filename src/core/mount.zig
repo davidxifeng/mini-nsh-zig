@@ -84,13 +84,16 @@ pub const MountItem = union(enum) {
     input_max_length: struct { id: ops.NodeId, max_length: u32 },
     input_style: struct { id: ops.NodeId, text_color: ops.Color, font_size: f32 },
     scroll_content_size: struct { id: ops.NodeId, size: Size },
+    hidden: struct { id: ops.NodeId, hidden: bool },
 };
 
 pub const CommitStats = struct {
     ops_applied: usize = 0,
     items_emitted: usize = 0,
     layout_ran: bool = false,
+    list_cell_layouts: usize = 0,
     text_measures: usize = 0,
+    text_measure_cache_hits: usize = 0,
 };
 
 pub const MountBatch = struct {

@@ -114,6 +114,8 @@ const NshJsHostCallbacks = extern struct {
     set_disabled: *const fn (?*anyopaque, u32, u8) callconv(.c) void,
     set_input_max_length: *const fn (?*anyopaque, u32, u32) callconv(.c) void,
     listen: *const fn (?*anyopaque, u32, u8, u8) callconv(.c) void,
+    set_list_config: *const fn (?*anyopaque, u32, u32, f32, u32) callconv(.c) void,
+    set_list_cell: *const fn (?*anyopaque, u32, u32, u32) callconv(.c) void,
 
     signal_create: *const fn (?*anyopaque) callconv(.c) u32,
     signal_track: *const fn (?*anyopaque, u32) callconv(.c) void,
@@ -156,12 +158,19 @@ extern fn qjs_rt_eval_bytecode(
     err_buf: [*]u8,
     err_buf_len: usize,
 ) c_int;
+const NshJsListBind = extern struct {
+    list_id: u32,
+    slot_id: u32,
+    index: u32,
+};
+
 extern fn qjs_rt_invoke_effect(rt: *NshQjsRuntime, handle: u32) void;
 extern fn qjs_rt_release_effect(rt: *NshQjsRuntime, handle: u32) void;
 extern fn qjs_rt_remove_handlers(rt: *NshQjsRuntime, node_id: u32) void;
 extern fn qjs_rt_dispatch_press(rt: *NshQjsRuntime, node_id: u32) void;
 extern fn qjs_rt_dispatch_input(rt: *NshQjsRuntime, node_id: u32, text: ?[*]const u8, len: usize) void;
 extern fn qjs_rt_dispatch_scroll(rt: *NshQjsRuntime, node_id: u32, offset_y: f32, viewport_h: f32) void;
+extern fn qjs_rt_bind_list_cells(rt: *NshQjsRuntime, binds: [*]const NshJsListBind, count: usize) void;
 
 pub const QuickJsRuntime = struct {
     alloc: std.mem.Allocator,
@@ -196,6 +205,8 @@ pub const QuickJsRuntime = struct {
             .set_disabled = cbSetDisabled,
             .set_input_max_length = cbSetInputMaxLength,
             .listen = cbListen,
+            .set_list_config = cbSetListConfig,
+            .set_list_cell = cbSetListCell,
             .signal_create = cbSignalCreate,
             .signal_track = cbSignalTrack,
             .signal_notify = cbSignalNotify,
@@ -266,6 +277,29 @@ pub const QuickJsRuntime = struct {
         qjs_rt_dispatch_scroll(self.qjs, node_id, offset_y, viewport_h);
     }
 
+    pub fn bindListCells(self: *QuickJsRuntime, binds: []const core.list.CellBind) void {
+        if (binds.len == 0) return;
+        var stack_buf: [64]NshJsListBind = undefined;
+        var heap_buf: ?[]NshJsListBind = null;
+        defer if (heap_buf) |hb| self.alloc.free(hb);
+
+        const slice: []NshJsListBind = if (binds.len <= stack_buf.len)
+            stack_buf[0..binds.len]
+        else blk: {
+            const hb = self.alloc.alloc(NshJsListBind, binds.len) catch return;
+            heap_buf = hb;
+            break :blk hb;
+        };
+        for (binds, 0..) |b, i| {
+            slice[i] = .{
+                .list_id = b.list_id,
+                .slot_id = b.slot_id,
+                .index = b.index,
+            };
+        }
+        qjs_rt_bind_list_cells(self.qjs, slice.ptr, slice.len);
+    }
+
     fn fromPtr(userdata: ?*anyopaque) *QuickJsRuntime {
         return @ptrCast(@alignCast(userdata.?));
     }
@@ -280,6 +314,7 @@ pub const QuickJsRuntime = struct {
             3 => .scroll,
             4 => .image,
             5 => .overlay,
+            6 => .list,
             else => .view,
         };
         self.core.pushOp(.{ .create = .{ .id = id, .tag = tag } }) catch {};
@@ -467,6 +502,25 @@ pub const QuickJsRuntime = struct {
             else => .press,
         };
         self.core.pushOp(.{ .listen = .{ .id = id, .event = ev, .enabled = enabled != 0 } }) catch {};
+    }
+
+    fn cbSetListConfig(userdata: ?*anyopaque, list_id: u32, item_count: u32, item_height: f32, overscan: u32) callconv(.c) void {
+        const self = fromPtr(userdata);
+        self.core.pushOp(.{ .set_list_config = .{
+            .id = list_id,
+            .item_count = item_count,
+            .item_height = item_height,
+            .overscan = overscan,
+        } }) catch {};
+    }
+
+    fn cbSetListCell(userdata: ?*anyopaque, list_id: u32, slot_id: u32, cell_node_id: u32) callconv(.c) void {
+        const self = fromPtr(userdata);
+        self.core.pushOp(.{ .set_list_cell = .{
+            .list_id = list_id,
+            .slot_id = slot_id,
+            .cell_node_id = cell_node_id,
+        } }) catch {};
     }
 
     fn cbSignalCreate(userdata: ?*anyopaque) callconv(.c) u32 {

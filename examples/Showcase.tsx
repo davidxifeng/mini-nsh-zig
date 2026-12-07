@@ -81,18 +81,18 @@ function ShowcaseApp() {
             }}
             hoverStyle={{ borderColor: "#3B82F6" }}
             onPress={() => {
-              selected.set(item);
+              selected.set(item());
               modalOpen.set(true);
             }}
           >
             <View class="flex-row items-center gap-3 flex-1">
-              <Image class="w-5 h-5" src={item.icon} fit="contain" />
+              <Image class="w-5 h-5" src={item().icon} fit="contain" />
               <View class="gap-1 flex-1">
                 <Text class="text-sm font-semibold" style={{ color: textPrimary() }}>
-                  {item.title}
+                  {item().title}
                 </Text>
                 <Text class="text-xs" style={{ color: textMuted() }}>
-                  {item.subtitle}
+                  {item().subtitle}
                 </Text>
               </View>
             </View>

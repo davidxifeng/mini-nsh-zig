@@ -82,6 +82,7 @@ const ios_c = struct {
     extern fn ios_view_set_input_max_length(surface: *NshIosSurface, node_id: u32, max_length: u32) void;
     extern fn ios_view_set_input_style(surface: *NshIosSurface, node_id: u32, r: f32, g: f32, b: f32, a: f32, font_size: f32) void;
     extern fn ios_view_set_scroll_content_size(surface: *NshIosSurface, node_id: u32, width: f32, height: f32) void;
+    extern fn ios_view_set_hidden(surface: *NshIosSurface, node_id: u32, hidden: u8) void;
     extern fn ios_dispatch_main(fn_ptr: NshIosMainFn, ctx: ?*anyopaque) void;
 };
 
@@ -279,6 +280,7 @@ pub const IosBackend = struct {
                         scs.size.w,
                         scs.size.h,
                     ),
+                    .hidden => |h| ios_c.ios_view_set_hidden(surface, h.id, @intFromBool(h.hidden)),
                 }
             }
 

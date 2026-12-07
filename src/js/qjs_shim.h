@@ -102,6 +102,8 @@ typedef struct NshJsHostCallbacks {
     void (*set_disabled)(void* userdata, uint32_t id, uint8_t disabled);
     void (*set_input_max_length)(void* userdata, uint32_t id, uint32_t max_length);
     void (*listen)(void* userdata, uint32_t id, uint8_t event_kind, uint8_t enabled);
+    void (*set_list_config)(void* userdata, uint32_t list_id, uint32_t item_count, float item_height, uint32_t overscan);
+    void (*set_list_cell)(void* userdata, uint32_t list_id, uint32_t slot_id, uint32_t cell_node_id);
 
     uint32_t (*signal_create)(void* userdata);
     void (*signal_track)(void* userdata, uint32_t sig_id);
@@ -147,12 +149,19 @@ int qjs_rt_eval_bytecode(
     size_t err_buf_len
 );
 
+typedef struct NshJsListBind {
+    uint32_t list_id;
+    uint32_t slot_id;
+    uint32_t index;
+} NshJsListBind;
+
 void qjs_rt_invoke_effect(NshQjsRuntime* rt, uint32_t handle);
 void qjs_rt_release_effect(NshQjsRuntime* rt, uint32_t handle);
 void qjs_rt_remove_handlers(NshQjsRuntime* rt, uint32_t node_id);
 void qjs_rt_dispatch_press(NshQjsRuntime* rt, uint32_t node_id);
 void qjs_rt_dispatch_input(NshQjsRuntime* rt, uint32_t node_id, const char* text, size_t len);
 void qjs_rt_dispatch_scroll(NshQjsRuntime* rt, uint32_t node_id, float offset_y, float viewport_h);
+void qjs_rt_bind_list_cells(NshQjsRuntime* rt, const NshJsListBind* binds, size_t count);
 void qjs_rt_drain_jobs(NshQjsRuntime* rt);
 
 #ifdef __cplusplus

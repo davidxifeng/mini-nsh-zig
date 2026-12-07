@@ -19,6 +19,7 @@ pub const Tag = enum(u8) {
     scroll = 3,
     image = 4,
     overlay = 5,
+    list = 6,
 };
 
 pub const ImageFit = enum(u8) {
@@ -287,4 +288,6 @@ pub const Op = union(enum) {
     set_input_max_length: struct { id: NodeId, max_length: u32 },
     set_disabled: struct { id: NodeId, disabled: bool },
     listen: struct { id: NodeId, event: EventKind, enabled: bool },
+    set_list_config: struct { id: NodeId, item_count: u32, item_height: f32, overscan: u32 },
+    set_list_cell: struct { list_id: NodeId, slot_id: u32, cell_node_id: NodeId },
 };

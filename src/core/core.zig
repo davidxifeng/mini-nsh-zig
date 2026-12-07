@@ -12,12 +12,15 @@ const ops = @import("ops.zig");
 const tailwind = @import("tailwind.zig");
 const mount = @import("mount.zig");
 const taffy_mod = @import("taffy.zig");
+const list_mod = @import("list.zig");
 
 const Node = struct {
     id: ops.NodeId,
     tag: ops.Tag,
     taffy_id: taffy_mod.TaffyNodeId,
     scroll_content_taffy_id: ?taffy_mod.TaffyNodeId = null,
+    list_state: ?list_mod.ListState = null,
+    is_list_cell: bool = false,
     parent: ?ops.NodeId = null,
     children: std.ArrayList(ops.NodeId) = .empty,
 
@@ -88,6 +91,7 @@ const Node = struct {
 
     fn deinit(self: *Node, alloc: std.mem.Allocator) void {
         self.children.deinit(alloc);
+        if (self.list_state) |*ls| ls.deinit(alloc);
         if (self.text_content.len > 0) alloc.free(self.text_content);
         if (self.image_src.len > 0) alloc.free(self.image_src);
         if (self.input_value.len > 0) alloc.free(self.input_value);
@@ -99,7 +103,10 @@ const MeasureCtx = struct {
     core: *Core,
     text_engine: mount.TextEngine,
     measure_count: usize = 0,
+    cache_hits: usize = 0,
 };
+
+pub const BindListFn = *const fn (ctx: ?*anyopaque, binds: []const list_mod.CellBind) void;
 
 pub const Core = struct {
     alloc: std.mem.Allocator,
@@ -108,7 +115,10 @@ pub const Core = struct {
     viewport: mount.Size = .{ .w = 720, .h = 560 },
     pending_ops: std.ArrayList(ops.Op) = .empty,
     pending_strings: std.ArrayList([]u8) = .empty,
+    pending_list_binds: std.ArrayList(list_mod.CellBind) = .empty,
+    text_measure_cache: std.AutoHashMapUnmanaged(u128, mount.Size) = .empty,
     layout_dirty: bool = true,
+    list_cells_dirty: bool = false,
 
     pub fn init(alloc: std.mem.Allocator, initial_viewport: mount.Size) !Core {
         var core = Core{
@@ -137,6 +147,8 @@ pub const Core = struct {
         self.clearPendingOps();
         self.pending_ops.deinit(self.alloc);
         self.pending_strings.deinit(self.alloc);
+        self.pending_list_binds.deinit(self.alloc);
+        self.text_measure_cache.deinit(self.alloc);
         for (self.slots.items) |*slot| {
             if (slot.*) |*node| {
                 node.deinit(self.alloc);
@@ -258,26 +270,52 @@ pub const Core = struct {
         }
     }
 
-    pub fn commit(self: *Core, text_engine: mount.TextEngine) !mount.MountBatch {
-        var items: std.ArrayList(mount.MountItem) = .empty;
-        errdefer items.deinit(self.alloc);
-        var owned_strings: std.ArrayList([]u8) = .empty;
-        errdefer {
-            for (owned_strings.items) |s| self.alloc.free(s);
-            owned_strings.deinit(self.alloc);
+    pub fn onScroll(self: *Core, id: ops.NodeId, offset_y: f32, viewport_h: f32) void {
+        const node = self.getNodeMut(id) orelse return;
+        if (node.tag == .list) {
+            if (node.list_state) |*ls| {
+                ls.scroll_offset_y = @max(offset_y, 0.0);
+                if (viewport_h > 0.0) {
+                    ls.viewport_h = viewport_h;
+                }
+                self.list_cells_dirty = true;
+            }
         }
+    }
 
-        const ops_applied = self.pending_ops.items.len;
-        for (self.pending_ops.items) |op| {
-            try self.applyOp(op, &items);
+    fn markLayoutDirtyForNode(self: *Core, id: ops.NodeId) void {
+        var cur_id: ?ops.NodeId = id;
+        while (cur_id) |nid| {
+            if (nid == ops.ROOT_ID) {
+                self.layout_dirty = true;
+                return;
+            }
+            const node = self.getNode(nid) orelse return;
+            if (node.tag == .list) {
+                self.list_cells_dirty = true;
+                return;
+            }
+            if (node.is_list_cell) {
+                if (node.parent) |pid| {
+                    if (self.getNodeMut(pid)) |pnode| {
+                        if (pnode.list_state) |*ls| {
+                            _ = ls.markCellDirtyByNode(nid);
+                            self.list_cells_dirty = true;
+                            return;
+                        }
+                    }
+                }
+            }
+            cur_id = node.parent;
         }
-        self.clearPendingOps();
+    }
 
-        // Sync any dirty children lists to Taffy before computing layout.
+    fn syncChildrenToTaffy(self: *Core) !void {
         for (self.slots.items) |*slot| {
             if (slot.*) |*node| {
                 if (node.children_dirty) {
                     node.children_dirty = false;
+                    if (node.tag == .list) continue;
                     var taffy_children: std.ArrayList(taffy_mod.TaffyNodeId) = .empty;
                     defer taffy_children.deinit(self.alloc);
                     for (node.children.items) |cid| {
@@ -291,17 +329,43 @@ pub const Core = struct {
                 }
             }
         }
+    }
+
+    pub fn commit(self: *Core, text_engine: mount.TextEngine) !mount.MountBatch {
+        return self.commitWithBinder(text_engine, null, null);
+    }
+
+    pub fn commitWithBinder(
+        self: *Core,
+        text_engine: mount.TextEngine,
+        bind_ctx: ?*anyopaque,
+        bind_fn: ?BindListFn,
+    ) !mount.MountBatch {
+        var items: std.ArrayList(mount.MountItem) = .empty;
+        errdefer items.deinit(self.alloc);
+        var owned_strings: std.ArrayList([]u8) = .empty;
+        errdefer {
+            for (owned_strings.items) |s| self.alloc.free(s);
+            owned_strings.deinit(self.alloc);
+        }
+
+        var ops_applied = self.pending_ops.items.len;
+        for (self.pending_ops.items) |op| {
+            try self.applyOp(op, &items);
+        }
+        self.clearPendingOps();
+        try self.syncChildrenToTaffy();
+
+        var mctx = MeasureCtx{
+            .core = self,
+            .text_engine = text_engine,
+        };
 
         var layout_ran = false;
-        var text_measures: usize = 0;
         if (self.layout_dirty) {
             self.layout_dirty = false;
             layout_ran = true;
             if (self.getNode(ops.ROOT_ID)) |root| {
-                var mctx = MeasureCtx{
-                    .core = self,
-                    .text_engine = text_engine,
-                };
                 self.taffy.computeLayout(root.taffy_id, self.viewport.w, self.viewport.h, &mctx, measureNode);
                 for (self.slots.items) |*slot| {
                     if (slot.*) |*onode| {
@@ -314,12 +378,96 @@ pub const Core = struct {
                         }
                     }
                 }
-                text_measures = mctx.measure_count;
+            }
+
+            // Update list viewports from their laid-out outer frame.
+            for (self.slots.items) |*slot| {
+                if (slot.*) |*lnode| {
+                    if (lnode.tag == .list) {
+                        if (lnode.list_state) |*ls| {
+                            const f = self.taffy.getLayout(lnode.taffy_id);
+                            const pad_l = lnode.style.padding.left + lnode.style.border_width;
+                            const pad_r = lnode.style.padding.right + lnode.style.border_width;
+                            const pad_t = lnode.style.padding.top + lnode.style.border_width;
+                            const pad_b = lnode.style.padding.bottom + lnode.style.border_width;
+                            const avail_w = @max(f.w - pad_l - pad_r, 0.0);
+                            const avail_h = @max(f.h - pad_t - pad_b, 0.0);
+                            if (ls.viewport_w != avail_w) {
+                                ls.markAllActiveDirty();
+                            }
+                            ls.viewport_w = avail_w;
+                            if (avail_h > 0.0) {
+                                ls.viewport_h = avail_h;
+                            }
+                            self.list_cells_dirty = true;
+                        }
+                    }
+                }
+            }
+        }
+
+        // Bind-and-recycle rounds merged into this single MountBatch (matches real nsh).
+        var round: usize = 0;
+        while (round < 4) : (round += 1) {
+            self.pending_list_binds.clearRetainingCapacity();
+            for (self.slots.items) |*slot| {
+                if (slot.*) |*lnode| {
+                    if (lnode.tag == .list) {
+                        if (lnode.list_state) |*ls| {
+                            if (try ls.updateWindow(self.alloc, lnode.id, &self.pending_list_binds)) {
+                                self.list_cells_dirty = true;
+                            }
+                        }
+                    }
+                }
+            }
+            if (self.pending_list_binds.items.len > 0) {
+                if (bind_fn) |bf| {
+                    bf(bind_ctx, self.pending_list_binds.items);
+                    self.pending_list_binds.clearRetainingCapacity();
+                    ops_applied += self.pending_ops.items.len;
+                    for (self.pending_ops.items) |op| {
+                        try self.applyOp(op, &items);
+                    }
+                    self.clearPendingOps();
+                    try self.syncChildrenToTaffy();
+                    continue;
+                }
+            }
+            self.pending_list_binds.clearRetainingCapacity();
+            break;
+        }
+
+        var list_cell_layouts: usize = 0;
+        if (self.list_cells_dirty) {
+            self.list_cells_dirty = false;
+            for (self.slots.items) |*slot| {
+                if (slot.*) |*lnode| {
+                    if (lnode.tag == .list) {
+                        if (lnode.list_state) |*ls| {
+                            const avail_w = ls.viewport_w;
+                            for (ls.cells.items) |*cell| {
+                                if (cell.bound_index != null and cell.node_id != 0 and cell.dirty) {
+                                    cell.dirty = false;
+                                    if (self.getNodeMut(cell.node_id)) |cnode| {
+                                        if (cnode.style.width == .auto) {
+                                            cnode.style.width = .{ .px = avail_w };
+                                            self.taffy.setStyle(cnode.taffy_id, cnode.style);
+                                        }
+                                        self.taffy.markDirty(cnode.taffy_id);
+                                        self.taffy.computeLayout(cnode.taffy_id, avail_w, ls.item_height, &mctx, measureNode);
+                                        list_cell_layouts += 1;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
 
         // Emit incremental frame / visual / text / event updates in tree order.
-        try self.emitSubtreeDiffs(ops.ROOT_ID, text_engine, &items, &owned_strings);
+        try self.emitSubtreeDiffs(ops.ROOT_ID, text_engine, &items, &owned_strings, null, false);
 
         const items_slice = try items.toOwnedSlice(self.alloc);
         const strings_slice = try owned_strings.toOwnedSlice(self.alloc);
@@ -331,9 +479,35 @@ pub const Core = struct {
                 .ops_applied = ops_applied,
                 .items_emitted = items_slice.len,
                 .layout_ran = layout_ran,
-                .text_measures = text_measures,
+                .list_cell_layouts = list_cell_layouts,
+                .text_measures = mctx.measure_count,
+                .text_measure_cache_hits = mctx.cache_hits,
             },
         };
+    }
+
+    fn textMeasureCacheKey(text: []const u8, font_size: f32, font_bold: bool, max_w: ?f32) u128 {
+        const fs_bits: u32 = @bitCast(font_size);
+        const has_mw: u8 = @intFromBool(max_w != null);
+        const q_mw_bits: u32 = if (max_w) |mw| @bitCast(@as(f32, @floor(mw * 4.0) * 0.25)) else 0;
+        const bold_byte: u8 = @intFromBool(font_bold);
+        const len_u64: u64 = @intCast(text.len);
+
+        var h0 = std.hash.Wyhash.init(0);
+        h0.update(text);
+        h0.update(std.mem.asBytes(&fs_bits));
+        h0.update(&.{ bold_byte, has_mw });
+        h0.update(std.mem.asBytes(&q_mw_bits));
+        h0.update(std.mem.asBytes(&len_u64));
+
+        var h1 = std.hash.Wyhash.init(0x9e3779b97f4a7c15);
+        h1.update(std.mem.asBytes(&len_u64));
+        h1.update(std.mem.asBytes(&q_mw_bits));
+        h1.update(&.{ has_mw, bold_byte });
+        h1.update(std.mem.asBytes(&fs_bits));
+        h1.update(text);
+
+        return (@as(u128, h1.final()) << 64) | @as(u128, h0.final());
     }
 
     fn measureNode(
@@ -345,14 +519,25 @@ pub const Core = struct {
     ) mount.Size {
         _ = known_h;
         const mctx: *MeasureCtx = @ptrCast(@alignCast(ctx_ptr));
-        mctx.measure_count += 1;
         const id: ops.NodeId = @intCast(node_ctx);
         const node = mctx.core.getNode(id) orelse return .{};
         if (node.tag == .text) {
             const max_w = known_w orelse avail_w;
-            return mctx.text_engine.measure(node.text_content, node.style.font_size, node.style.font_bold, max_w);
+            const key = textMeasureCacheKey(node.text_content, node.style.font_size, node.style.font_bold, max_w);
+            if (mctx.core.text_measure_cache.get(key)) |cached| {
+                mctx.cache_hits += 1;
+                return cached;
+            }
+            mctx.measure_count += 1;
+            const sz = mctx.text_engine.measure(node.text_content, node.style.font_size, node.style.font_bold, max_w);
+            if (mctx.core.text_measure_cache.count() >= 4096) {
+                mctx.core.text_measure_cache.clearRetainingCapacity();
+            }
+            mctx.core.text_measure_cache.put(mctx.core.alloc, key, sz) catch {};
+            return sz;
         }
         if (node.tag == .input) {
+            mctx.measure_count += 1;
             const h = @max(node.style.font_size * 1.4 + node.style.padding.top + node.style.padding.bottom + node.style.border_width * 2.0, 34.0);
             const w = known_w orelse avail_w orelse 180.0;
             return .{ .w = w, .h = h };
@@ -381,6 +566,15 @@ pub const Core = struct {
                         .tag = c.tag,
                         .taffy_id = outer_tid,
                         .scroll_content_taffy_id = inner_tid,
+                        .style = default_style,
+                    };
+                } else if (c.tag == .list) {
+                    const outer_tid = self.taffy.newLeafWithOverflowY(default_style, c.id, false, 2);
+                    self.slots.items[c.id] = .{
+                        .id = c.id,
+                        .tag = c.tag,
+                        .taffy_id = outer_tid,
+                        .list_state = .{},
                         .style = default_style,
                     };
                 } else {
@@ -420,7 +614,7 @@ pub const Core = struct {
                     try parent.children.append(self.alloc, ins.child);
                 }
                 parent.children_dirty = true;
-                self.layout_dirty = true;
+                self.markLayoutDirtyForNode(ins.parent);
                 try items.append(self.alloc, .{ .insert = .{ .parent = ins.parent, .child = ins.child, .before = ins.before } });
             },
             .remove => |rem| {
@@ -431,7 +625,7 @@ pub const Core = struct {
                         p.children_dirty = true;
                     }
                     node.parent = null;
-                    self.layout_dirty = true;
+                    self.markLayoutDirtyForNode(pid);
                     try items.append(self.alloc, .{ .remove = .{ .id = rem.id } });
                 }
             },
@@ -444,7 +638,8 @@ pub const Core = struct {
                     try self.applyOp(.{ .delete = .{ .id = cid } }, items);
                 }
                 if (self.getNodeMut(del.id)) |n| {
-                    if (n.parent) |pid| {
+                    const parent_id_opt = n.parent;
+                    if (parent_id_opt) |pid| {
                         if (self.getNodeMut(pid)) |p| {
                             removeFromList(&p.children, del.id);
                             p.children_dirty = true;
@@ -456,7 +651,11 @@ pub const Core = struct {
                     self.taffy.remove(n.taffy_id);
                     n.deinit(self.alloc);
                     self.slots.items[del.id] = null;
-                    self.layout_dirty = true;
+                    if (parent_id_opt) |pid| {
+                        self.markLayoutDirtyForNode(pid);
+                    } else {
+                        self.layout_dirty = true;
+                    }
                     try items.append(self.alloc, .{ .delete = .{ .id = del.id } });
                 }
             },
@@ -483,7 +682,7 @@ pub const Core = struct {
                 node.text_content = try self.alloc.dupe(u8, st.text);
                 node.text_dirty = true;
                 self.taffy.markDirty(node.taffy_id);
-                self.layout_dirty = true;
+                self.markLayoutDirtyForNode(st.id);
             },
             .set_image => |si| {
                 const node = self.getNodeMut(si.id) orelse return;
@@ -543,8 +742,29 @@ pub const Core = struct {
                 }
                 node.events_dirty = true;
             },
+            .set_list_config => |lc| {
+                const node = self.getNodeMut(lc.id) orelse return;
+                if (node.list_state) |*ls| {
+                    ls.item_count = lc.item_count;
+                    if (lc.item_height > 0.0) ls.item_height = lc.item_height;
+                    ls.overscan = lc.overscan;
+                    self.list_cells_dirty = true;
+                }
+            },
+            .set_list_cell => |sc| {
+                if (self.getNodeMut(sc.cell_node_id)) |cnode| {
+                    cnode.is_list_cell = true;
+                }
+                const lnode = self.getNodeMut(sc.list_id) orelse return;
+                if (lnode.list_state) |*ls| {
+                    ls.attachCellNode(sc.slot_id, sc.cell_node_id);
+                    self.list_cells_dirty = true;
+                }
+            },
         }
     }
+
+    const OriginOverride = struct { x: f32, y: f32 };
 
     fn emitSubtreeDiffs(
         self: *Core,
@@ -552,15 +772,25 @@ pub const Core = struct {
         text_engine: mount.TextEngine,
         items: *std.ArrayList(mount.MountItem),
         owned_strings: *std.ArrayList([]u8),
+        origin_override: ?OriginOverride,
+        force_no_transition: bool,
     ) !void {
         const node = self.getNodeMut(id) orelse return;
-        const new_frame = self.taffy.getLayout(node.taffy_id);
+        var new_frame = self.taffy.getLayout(node.taffy_id);
+        if (origin_override) |ov| {
+            new_frame.x = ov.x;
+            new_frame.y = ov.y;
+        }
         const frame_changed = if (node.last_frame) |lf| !lf.eql(new_frame) else true;
         const size_changed = if (node.last_frame) |lf| !lf.sizeEql(new_frame) else true;
 
         if (frame_changed) {
             node.last_frame = new_frame;
-            try items.append(self.alloc, .{ .frame = .{ .id = id, .rect = new_frame, .transition_ms = node.style.transition_ms } });
+            try items.append(self.alloc, .{ .frame = .{
+                .id = id,
+                .rect = new_frame,
+                .transition_ms = if (force_no_transition) 0 else node.style.transition_ms,
+            } });
         }
 
         if (node.scroll_content_taffy_id) |ctid| {
@@ -678,11 +908,50 @@ pub const Core = struct {
             } });
         }
 
+        if (node.tag == .list) {
+            if (node.list_state) |*ls| {
+                const pad_l = node.style.padding.left + node.style.border_width;
+                const pad_t = node.style.padding.top + node.style.border_width;
+                const pad_b = node.style.padding.bottom + node.style.border_width;
+                const c_sz = mount.Size{ .w = ls.viewport_w, .h = ls.contentHeight(pad_t, pad_b) };
+                const sz_changed = if (node.last_scroll_content_size) |lcs| (lcs.w != c_sz.w or lcs.h != c_sz.h) else true;
+                if (sz_changed) {
+                    node.last_scroll_content_size = c_sz;
+                    try items.append(self.alloc, .{ .scroll_content_size = .{ .id = id, .size = c_sz } });
+                }
+                const cells_len = ls.cells.items.len;
+                var ci: usize = 0;
+                while (ci < cells_len) : (ci += 1) {
+                    const cell = &self.slots.items[id].?.list_state.?.cells.items[ci];
+                    if (cell.node_id == 0) continue;
+                    if (cell.last_hidden_emitted == null or cell.last_hidden_emitted.? != cell.hidden) {
+                        cell.last_hidden_emitted = cell.hidden;
+                        try items.append(self.alloc, .{ .hidden = .{ .id = cell.node_id, .hidden = cell.hidden } });
+                    }
+                    if (cell.hidden) continue;
+                    if (cell.bound_index) |bidx| {
+                        const placed_y = pad_t + @as(f32, @floatFromInt(bidx)) * ls.item_height;
+                        const no_trans = cell.just_repositioned;
+                        cell.just_repositioned = false;
+                        try self.emitSubtreeDiffs(
+                            cell.node_id,
+                            text_engine,
+                            items,
+                            owned_strings,
+                            .{ .x = pad_l, .y = placed_y },
+                            no_trans,
+                        );
+                    }
+                }
+            }
+            return;
+        }
+
         const children_len = node.children.items.len;
         var i: usize = 0;
         while (i < children_len) : (i += 1) {
             const cid = self.slots.items[id].?.children.items[i];
-            try self.emitSubtreeDiffs(cid, text_engine, items, owned_strings);
+            try self.emitSubtreeDiffs(cid, text_engine, items, owned_strings, null, false);
         }
     }
     fn applyEffectiveStyle(self: *Core, id: ops.NodeId) !void {
@@ -735,7 +1004,7 @@ pub const Core = struct {
                 self.taffy.setStyle(node.taffy_id, merged);
                 self.taffy.markDirty(node.taffy_id);
             }
-            self.layout_dirty = true;
+            self.markLayoutDirtyForNode(id);
         }
         node.visual_dirty = true;
         node.events_dirty = true;
@@ -747,7 +1016,7 @@ pub const Core = struct {
                 node.text_dirty = true;
                 if (old_style.font_size != merged.font_size or old_style.font_bold != merged.font_bold) {
                     self.taffy.markDirty(node.taffy_id);
-                    self.layout_dirty = true;
+                    self.markLayoutDirtyForNode(id);
                 }
             }
         }
@@ -757,7 +1026,7 @@ pub const Core = struct {
             }
             if (old_style.font_size != merged.font_size) {
                 self.taffy.markDirty(node.taffy_id);
-                self.layout_dirty = true;
+                self.markLayoutDirtyForNode(id);
             }
         }
     }

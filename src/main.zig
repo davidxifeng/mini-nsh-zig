@@ -127,6 +127,7 @@ pub fn main(init: std.process.Init) !void {
     var watch_mode = false;
     var screenshot_path: ?[:0]const u8 = null;
     var js_path: ?[:0]const u8 = null;
+    var bench_path: ?[:0]const u8 = null;
     var compile_in: ?[:0]const u8 = null;
     var compile_out: ?[:0]const u8 = null;
     var bytecode_path: ?[:0]const u8 = null;
@@ -159,7 +160,148 @@ pub fn main(init: std.process.Init) !void {
             i += 1;
             js_path = args[i];
             is_tsx = true;
+        } else if (std.mem.eql(u8, args[i], "--bench") and i + 1 < args.len) {
+            i += 1;
+            bench_path = args[i];
         }
+    }
+
+    if (bench_path) |bp| {
+        const raw_code = try std.Io.Dir.cwd().readFileAlloc(init.io, bp, alloc, .limited(4 * 1024 * 1024));
+        defer alloc.free(raw_code);
+
+        const nowNs = struct {
+            fn get() u64 {
+                var ts: std.c.timespec = undefined;
+                _ = std.c.clock_gettime(std.c.CLOCK.MONOTONIC, &ts);
+                return @as(u64, @intCast(ts.sec)) * 1_000_000_000 + @as(u64, @intCast(ts.nsec));
+            }
+        }.get;
+
+        const t_compile_0 = nowNs();
+        const compiled = if (std.mem.endsWith(u8, bp, ".tsx")) try mini_nsh.tsx.compile(alloc, raw_code) else null;
+        const t_compile_1 = nowNs();
+        defer if (compiled) |c| alloc.free(c);
+        const exec_code = compiled orelse raw_code;
+
+        var apple_te = macos.AppleTextEngine{};
+        const noop_sink = struct {
+            fn submit(_: *anyopaque, b: core.mount.MountBatch) void {
+                var mb = b;
+                var ate = macos.AppleTextEngine{};
+                mb.deinit(ate.engine());
+            }
+        };
+        var dummy: u8 = 0;
+        const sink = core.mount.MountSink{ .ptr = &dummy, .vtable = &.{ .submit = noop_sink.submit } };
+        const eng = try core.engine.Engine.init(alloc, .{ .w = 560, .h = 520 }, apple_te.engine(), sink);
+        defer eng.deinit();
+
+        const qjs = try mini_nsh.js.quickjs.QuickJsRuntime.init(alloc, &eng.ui);
+        defer qjs.deinit();
+        eng.attachScript(qjs, struct {
+            fn onPress(ptr: ?*anyopaque, id: ops.NodeId) void {
+                const r: *mini_nsh.js.quickjs.QuickJsRuntime = @ptrCast(@alignCast(ptr.?));
+                r.dispatchPress(id);
+            }
+            fn onInput(ptr: ?*anyopaque, id: ops.NodeId, txt: []const u8) void {
+                const r: *mini_nsh.js.quickjs.QuickJsRuntime = @ptrCast(@alignCast(ptr.?));
+                r.dispatchInputChange(id, txt);
+            }
+        }.onPress, struct {
+            fn onInput(ptr: ?*anyopaque, id: ops.NodeId, txt: []const u8) void {
+                const r: *mini_nsh.js.quickjs.QuickJsRuntime = @ptrCast(@alignCast(ptr.?));
+                r.dispatchInputChange(id, txt);
+            }
+        }.onInput);
+        eng.script_scroll_fn = struct {
+            fn onScroll(ptr: ?*anyopaque, id: ops.NodeId, oy: f32, vh: f32) void {
+                const r: *mini_nsh.js.quickjs.QuickJsRuntime = @ptrCast(@alignCast(ptr.?));
+                r.dispatchScroll(id, oy, vh);
+            }
+        }.onScroll;
+        eng.script_bind_list_fn = struct {
+            fn onBind(ptr: ?*anyopaque, binds: []const core.list.CellBind) void {
+                const r: *mini_nsh.js.quickjs.QuickJsRuntime = @ptrCast(@alignCast(ptr.?));
+                r.bindListCells(binds);
+            }
+        }.onBind;
+
+        const t_mount_0 = nowNs();
+        try qjs.evalModule(bp.ptr, exec_code);
+        const init_stats = try eng.commitAndSubmit();
+        const t_mount_1 = nowNs();
+
+        const nodes_after_mount = eng.ui.next_id;
+        std.debug.print(
+            "[bench] {s}\n  tsx_compile_us={d}\n  initial_mount_us={d} ops={d} items={d} outer_layout={} cell_layouts={d} text_measures={d} cache_hits={d} nodes={d}\n",
+            .{
+                bp,
+                (t_compile_1 - t_compile_0) / 1000,
+                (t_mount_1 - t_mount_0) / 1000,
+                init_stats.ops_applied,
+                init_stats.items_emitted,
+                init_stats.layout_ran,
+                init_stats.list_cell_layouts,
+                init_stats.text_measures,
+                init_stats.text_measure_cache_hits,
+                nodes_after_mount,
+            },
+        );
+
+        var list_id: ?ops.NodeId = null;
+        var list_vh: f32 = 400.0;
+        for (eng.core.slots.items) |slot| {
+            if (slot) |n| {
+                if (n.tag == .list) {
+                    list_id = n.id;
+                    if (n.last_frame) |lf| list_vh = lf.h;
+                    break;
+                }
+            }
+        }
+
+        if (list_id) |lid| {
+            const frames: usize = 100;
+            var frame_us: [frames]u64 = undefined;
+            var total_outer_layout: usize = 0;
+            var total_cell_layouts: usize = 0;
+            var total_measures: usize = 0;
+            var total_hits: usize = 0;
+            var total_items: usize = 0;
+
+            var f_idx: usize = 0;
+            while (f_idx < frames) : (f_idx += 1) {
+                const offset_y: f32 = @floatFromInt((f_idx + 1) * 50);
+                const tf0 = nowNs();
+                const st = try eng.stepEvent(.{ .scroll = .{ .id = lid, .offset_y = offset_y, .viewport_h = list_vh } });
+                const tf1 = nowNs();
+                frame_us[f_idx] = (tf1 - tf0) / 1000;
+                if (st.layout_ran) total_outer_layout += 1;
+                total_cell_layouts += st.list_cell_layouts;
+                total_measures += st.text_measures;
+                total_hits += st.text_measure_cache_hits;
+                total_items += st.items_emitted;
+            }
+            std.mem.sort(u64, &frame_us, {}, std.sort.asc(u64));
+            const nodes_after_scroll = eng.ui.next_id;
+            std.debug.print(
+                "  scroll_100_frames: min={d}us median={d}us p95={d}us max={d}us | outer_layouts={d} cell_layouts={d} text_measures={d} cache_hits={d} items={d} new_nodes={d}\n",
+                .{
+                    frame_us[0],
+                    frame_us[frames / 2],
+                    frame_us[(frames * 95) / 100],
+                    frame_us[frames - 1],
+                    total_outer_layout,
+                    total_cell_layouts,
+                    total_measures,
+                    total_hits,
+                    total_items,
+                    nodes_after_scroll - nodes_after_mount,
+                },
+            );
+        }
+        return;
     }
 
     if (compile_in) |cin| {
@@ -229,6 +371,10 @@ pub fn main(init: std.process.Init) !void {
                 const r: *mini_nsh.js.quickjs.QuickJsRuntime = @ptrCast(@alignCast(sp));
                 r.dispatchScroll(id, oy, vh);
             }
+            fn onBindListCells(sp: *anyopaque, binds: []const core.list.CellBind) void {
+                const r: *mini_nsh.js.quickjs.QuickJsRuntime = @ptrCast(@alignCast(sp));
+                r.bindListCells(binds);
+            }
             fn onExit(sp: *anyopaque) void {
                 const r: *mini_nsh.js.quickjs.QuickJsRuntime = @ptrCast(@alignCast(sp));
                 r.deinit();
@@ -241,6 +387,7 @@ pub fn main(init: std.process.Init) !void {
             .on_press = BcCtx.onPress,
             .on_input = BcCtx.onInput,
             .on_scroll = BcCtx.onScroll,
+            .on_bind_list_cells = BcCtx.onBindListCells,
             .on_thread_exit = BcCtx.onExit,
         });
         if (screenshot_path) |sp| {
@@ -320,6 +467,11 @@ pub fn main(init: std.process.Init) !void {
                 r.dispatchScroll(id, oy, vh);
             }
 
+            fn onBindListCells(sp: *anyopaque, binds: []const core.list.CellBind) void {
+                const r: *mini_nsh.js.quickjs.QuickJsRuntime = @ptrCast(@alignCast(sp));
+                r.bindListCells(binds);
+            }
+
             fn onExit(sp: *anyopaque) void {
                 const r: *mini_nsh.js.quickjs.QuickJsRuntime = @ptrCast(@alignCast(sp));
                 r.deinit();
@@ -337,6 +489,7 @@ pub fn main(init: std.process.Init) !void {
             .on_press = JsLaunchCtx.onPress,
             .on_input = JsLaunchCtx.onInput,
             .on_scroll = JsLaunchCtx.onScroll,
+            .on_bind_list_cells = JsLaunchCtx.onBindListCells,
             .on_thread_exit = JsLaunchCtx.onExit,
             .on_reload = JsLaunchCtx.onReload,
         });

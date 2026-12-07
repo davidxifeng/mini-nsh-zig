@@ -701,7 +701,7 @@ const Parser = struct {
             var of_expr: []const u8 = "[]";
             var item_h_expr: []const u8 = "48";
             var overscan_expr: []const u8 = "3";
-            try out.print(self.alloc, "(() => {{\n  const _el{d} = __rt.element(\"scroll\");\n", .{id});
+            try out.print(self.alloc, "(() => {{\n  const _el{d} = __rt.element(\"list\");\n", .{id});
             for (attrs.items) |attr| {
                 if (std.mem.eql(u8, attr.name, "of")) {
                     of_expr = attr.value_expr;

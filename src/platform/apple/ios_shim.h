@@ -72,6 +72,7 @@ void ios_view_set_input_placeholder(NshIosSurface* surface, uint32_t node_id, co
 void ios_view_set_input_max_length(NshIosSurface* surface, uint32_t node_id, uint32_t max_length);
 void ios_view_set_input_style(NshIosSurface* surface, uint32_t node_id, float r, float g, float b, float a, float font_size);
 void ios_view_set_scroll_content_size(NshIosSurface* surface, uint32_t node_id, float width, float height);
+void ios_view_set_hidden(NshIosSurface* surface, uint32_t node_id, uint8_t hidden);
 
 void ios_dispatch_main(NshIosMainFn fn, void* ctx);
 

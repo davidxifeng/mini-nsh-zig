@@ -428,7 +428,7 @@ void ios_view_create(NshIosSurface* surface, uint32_t node_id, uint8_t tag) {
         [tf addTarget:v action:@selector(onTextFieldChanged:) forControlEvents:UIControlEventEditingChanged];
         [v addSubview:tf];
         v.textField = tf;
-    } else if (tag == 3) {
+    } else if (tag == 3 || tag == 6) {
         UIScrollView* sv = [[UIScrollView alloc] initWithFrame:CGRectZero];
         sv.delegate = v;
         sv.showsVerticalScrollIndicator = YES;
@@ -684,6 +684,13 @@ void ios_view_set_scroll_content_size(NshIosSurface* surface, uint32_t node_id, 
     NshIosHostView* v = surface->views[@(node_id)];
     if (!v || !v.scrollView) return;
     v.scrollView.contentSize = CGSizeMake(MAX(v.bounds.size.width, (CGFloat)width), MAX(v.bounds.size.height, (CGFloat)height));
+}
+
+void ios_view_set_hidden(NshIosSurface* surface, uint32_t node_id, uint8_t hidden) {
+    if (!surface || node_id == 1) return;
+    NshIosHostView* v = surface->views[@(node_id)];
+    if (!v) return;
+    v.hidden = (hidden != 0);
 }
 
 void ios_dispatch_main(NshIosMainFn fn, void* ctx) {

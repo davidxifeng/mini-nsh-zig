@@ -9,9 +9,26 @@
 
 typedef struct {
     uint32_t node_id;
-    uint8_t event_kind; /* 0 = press, 1 = input_change */
+    uint8_t event_kind; /* 0 = press, 1 = input_change, 2 = scroll */
     JSValue fn;
 } NshHandlerEntry;
+
+typedef struct {
+    uint8_t created;
+    uint32_t owner_id;
+    uint32_t cell_node_id;
+    JSValue index_sig_val;
+    JSValue last_item;
+} NshListSlot;
+
+typedef struct {
+    uint32_t list_id;
+    JSValue items_fn;
+    JSValue render_fn;
+    NshListSlot* slots;
+    size_t slots_len;
+    size_t slots_cap;
+} NshListState;
 
 struct NshQjsRuntime {
     JSRuntime* js_rt;
@@ -28,6 +45,10 @@ struct NshQjsRuntime {
     NshHandlerEntry* handlers;
     size_t handlers_len;
     size_t handlers_cap;
+
+    NshListState* lists;
+    size_t lists_len;
+    size_t lists_cap;
 };
 
 typedef struct {
@@ -696,6 +717,7 @@ static JSValue js_rt_element(JSContext* ctx, JSValue this_val, int argc, JSValue
             else if (strcmp(s, "scroll") == 0) tag = 3;
             else if (strcmp(s, "image") == 0) tag = 4;
             else if (strcmp(s, "overlay") == 0) tag = 5;
+            else if (strcmp(s, "list") == 0) tag = 6;
             JS_FreeCString(ctx, s);
         }
     }
@@ -1182,95 +1204,67 @@ static JSValue js_rt_each(JSContext* ctx, JSValue this_val, int argc, JSValue* a
     return res;
 }
 
-static void list_compute_window(
-    double offset_y,
-    double viewport_h,
-    double item_h,
-    int32_t overscan,
-    uint32_t total,
-    uint32_t* out_start,
-    uint32_t* out_end
-) {
-    if (total == 0 || item_h <= 0.0) {
-        *out_start = 0;
-        *out_end = 0;
-        return;
+static NshListState* find_list_state(NshQjsRuntime* rt, uint32_t list_id) {
+    for (size_t i = 0; i < rt->lists_len; i++) {
+        if (rt->lists[i].list_id == list_id) return &rt->lists[i];
     }
-    int32_t raw_start = (int32_t)floor(offset_y / item_h) - overscan;
-    int32_t raw_end = (int32_t)ceil((offset_y + viewport_h) / item_h) + overscan;
-    if (raw_start < 0) raw_start = 0;
-    if (raw_end < 0) raw_end = 0;
-    if ((uint32_t)raw_start > total) raw_start = (int32_t)total;
-    if ((uint32_t)raw_end > total) raw_end = (int32_t)total;
-    if (raw_end < raw_start) raw_end = raw_start;
-    *out_start = (uint32_t)raw_start;
-    *out_end = (uint32_t)raw_end;
+    return NULL;
 }
 
-static void set_spacer_height(NshQjsRuntime* rt, uint32_t id, float h) {
-    NshJsStyle st;
-    memset(&st, 0, sizeof(st));
-    st.has_height = 1;
-    st.height_kind = 1;
-    st.height = h;
-    st.has_flex_shrink = 1;
-    st.flex_shrink = 0.0f;
-    rt->cbs.set_style(rt->userdata, id, &st);
+static void free_list_state_fields(JSContext* ctx, NshListState* ls) {
+    JS_FreeValue(ctx, ls->items_fn);
+    JS_FreeValue(ctx, ls->render_fn);
+    for (size_t j = 0; j < ls->slots_len; j++) {
+        if (ls->slots[j].created) {
+            JS_FreeValue(ctx, ls->slots[j].index_sig_val);
+            JS_FreeValue(ctx, ls->slots[j].last_item);
+        }
+    }
+    free(ls->slots);
+    ls->slots = NULL;
+    ls->slots_len = 0;
+    ls->slots_cap = 0;
 }
 
-static JSValue js_rt_list_on_scroll(JSContext* ctx, JSValue this_val, int argc, JSValue* argv, int magic, JSValue* func_data) {
+static JSValue js_rt_list_config_effect(JSContext* ctx, JSValue this_val, int argc, JSValue* argv, int magic, JSValue* func_data) {
+    (void)this_val; (void)argc; (void)argv; (void)magic;
     NshQjsRuntime* rt = get_rt(ctx);
-    double offset_y = 0.0;
-    double viewport_h = 480.0;
-    if (argc > 0) JS_ToFloat64(ctx, &offset_y, argv[0]);
-    if (argc > 1) JS_ToFloat64(ctx, &viewport_h, argv[1]);
-
-    JSValue state_obj = func_data[0];
+    uint32_t list_id = 0;
     double item_h = 48.0;
-    int32_t overscan = 3;
-    uint32_t sig_id = 0;
-    JS_ToFloat64(ctx, &item_h, func_data[1]);
-    JS_ToInt32(ctx, &overscan, func_data[2]);
-    JS_ToUint32(ctx, &sig_id, func_data[3]);
+    int32_t overscan = 4;
+    JS_ToUint32(ctx, &list_id, func_data[0]);
+    JSValue items_fn = func_data[1];
+    JS_ToFloat64(ctx, &item_h, func_data[2]);
+    JS_ToInt32(ctx, &overscan, func_data[3]);
 
-    JS_SetPropertyStr(ctx, state_obj, "offsetY", JS_NewFloat64(ctx, offset_y));
-    JS_SetPropertyStr(ctx, state_obj, "viewportH", JS_NewFloat64(ctx, viewport_h));
-
-    uint32_t total = 0, old_start = 0, old_end = 0;
-    JSValue tv = JS_GetPropertyStr(ctx, state_obj, "lastTotal");
-    JS_ToUint32(ctx, &total, tv);
-    JS_FreeValue(ctx, tv);
-    JSValue sv = JS_GetPropertyStr(ctx, state_obj, "start");
-    JS_ToUint32(ctx, &old_start, sv);
-    JS_FreeValue(ctx, sv);
-    JSValue ev = JS_GetPropertyStr(ctx, state_obj, "end");
-    JS_ToUint32(ctx, &old_end, ev);
-    JS_FreeValue(ctx, ev);
-
-    uint32_t new_start = 0, new_end = 0;
-    list_compute_window(offset_y, viewport_h, item_h, overscan, total, &new_start, &new_end);
-    if (new_start != old_start || new_end != old_end) {
-        rt->cbs.signal_notify(rt->userdata, sig_id);
+    JSValue items_val = JS_Call(ctx, items_fn, JS_UNDEFINED, 0, NULL);
+    if (JS_IsException(items_val)) return JS_EXCEPTION;
+    uint32_t total = 0;
+    if (JS_IsArray(items_val)) {
+        JSValue lv = JS_GetPropertyStr(ctx, items_val, "length");
+        JS_ToUint32(ctx, &total, lv);
+        JS_FreeValue(ctx, lv);
     }
+    JS_FreeValue(ctx, items_val);
+
+    rt->cbs.set_list_config(rt->userdata, list_id, total, (float)item_h, overscan < 0 ? 0u : (uint32_t)overscan);
     return JS_UNDEFINED;
 }
 
-static JSValue js_rt_list_cb(JSContext* ctx, JSValue this_val, int argc, JSValue* argv, int magic, JSValue* func_data) {
+static JSValue js_rt_list_item_getter(JSContext* ctx, JSValue this_val, int argc, JSValue* argv, int magic, JSValue* func_data) {
+    (void)this_val; (void)argc; (void)argv; (void)magic;
     NshQjsRuntime* rt = get_rt(ctx);
-    uint32_t scroll_id = 0, top_spacer = 0, bottom_spacer = 0, sig_id = 0;
-    double item_h = 48.0;
-    int32_t overscan = 3;
-    JS_ToUint32(ctx, &scroll_id, func_data[0]);
-    JS_ToUint32(ctx, &top_spacer, func_data[1]);
-    JS_ToUint32(ctx, &bottom_spacer, func_data[2]);
-    JSValue items_fn = func_data[3];
-    JS_ToFloat64(ctx, &item_h, func_data[4]);
-    JS_ToInt32(ctx, &overscan, func_data[5]);
-    JSValue render_fn = func_data[6];
-    JSValue state_obj = func_data[7];
-    JS_ToUint32(ctx, &sig_id, func_data[8]);
+    JSValue items_fn = func_data[0];
+    JSValue index_sig = func_data[1];
+    uint32_t list_id = 0, slot_id = 0;
+    JS_ToUint32(ctx, &list_id, func_data[2]);
+    JS_ToUint32(ctx, &slot_id, func_data[3]);
 
-    rt->cbs.signal_track(rt->userdata, sig_id);
+    JSValue idx_val = JS_Call(ctx, index_sig, JS_UNDEFINED, 0, NULL);
+    if (JS_IsException(idx_val)) return JS_EXCEPTION;
+    uint32_t idx = 0;
+    JS_ToUint32(ctx, &idx, idx_val);
+    JS_FreeValue(ctx, idx_val);
 
     JSValue items_val = JS_Call(ctx, items_fn, JS_UNDEFINED, 0, NULL);
     if (JS_IsException(items_val)) return JS_EXCEPTION;
@@ -1282,116 +1276,31 @@ static JSValue js_rt_list_cb(JSContext* ctx, JSValue this_val, int argc, JSValue
         JS_FreeValue(ctx, lv);
     }
 
-    double offset_y = 0.0, viewport_h = 480.0;
-    JSValue oyv = JS_GetPropertyStr(ctx, state_obj, "offsetY");
-    JS_ToFloat64(ctx, &offset_y, oyv);
-    JS_FreeValue(ctx, oyv);
-    JSValue vhv = JS_GetPropertyStr(ctx, state_obj, "viewportH");
-    JS_ToFloat64(ctx, &viewport_h, vhv);
-    JS_FreeValue(ctx, vhv);
-
-    uint32_t start = 0, end = 0;
-    list_compute_window(offset_y, viewport_h, item_h, overscan, total, &start, &end);
-
-    JS_SetPropertyStr(ctx, state_obj, "lastTotal", JS_NewUint32(ctx, total));
-    JS_SetPropertyStr(ctx, state_obj, "start", JS_NewUint32(ctx, start));
-    JS_SetPropertyStr(ctx, state_obj, "end", JS_NewUint32(ctx, end));
-
-    set_spacer_height(rt, top_spacer, (float)((double)start * item_h));
-    set_spacer_height(rt, bottom_spacer, (float)((double)(total - end) * item_h));
-
-    JSValue rows = JS_GetPropertyStr(ctx, state_obj, "rows");
-    JSPropertyEnum* ptab = NULL;
-    uint32_t plen = 0;
-    if (JS_GetOwnPropertyNames(ctx, &ptab, &plen, rows, JS_GPN_STRING_MASK | JS_GPN_ENUM_ONLY) == 0) {
-        for (uint32_t k = 0; k < plen; k++) {
-            const char* ks = JS_AtomToCString(ctx, ptab[k].atom);
-            if (ks) {
-                uint32_t idx = (uint32_t)strtoul(ks, NULL, 10);
-                int keep = (idx >= start && idx < end);
-                JSValue entry = JS_GetProperty(ctx, rows, ptab[k].atom);
-                if (keep) {
-                    JSValue old_item = JS_GetPropertyStr(ctx, entry, "item");
-                    JSValue new_item = JS_GetPropertyUint32(ctx, items_val, idx);
-                    if (!JS_IsStrictEqual(ctx, old_item, new_item)) {
-                        keep = 0;
-                    }
-                    JS_FreeValue(ctx, old_item);
-                    JS_FreeValue(ctx, new_item);
-                }
-                if (!keep) {
-                    JSValue ov = JS_GetPropertyStr(ctx, entry, "owner");
-                    uint32_t oid = 0;
-                    JS_ToUint32(ctx, &oid, ov);
-                    JS_FreeValue(ctx, ov);
-                    if (oid != 0) rt->cbs.owner_dispose(rt->userdata, oid);
-                    JS_DeleteProperty(ctx, rows, ptab[k].atom, 0);
-                }
-                JS_FreeValue(ctx, entry);
-                JS_FreeCString(ctx, ks);
-            }
-            JS_FreeAtom(ctx, ptab[k].atom);
-        }
-        js_free(ctx, ptab);
-    }
-
-    /* Render missing rows in [start, end) back-to-front so siblings stay ordered before bottom_spacer. */
-    uint32_t next_anchor = bottom_spacer;
-    for (int64_t i = (int64_t)end - 1; i >= (int64_t)start; i--) {
-        uint32_t idx = (uint32_t)i;
-        char keybuf[24];
-        snprintf(keybuf, sizeof(keybuf), "%u", idx);
-        JSValue existing = JS_GetPropertyStr(ctx, rows, keybuf);
-        if (!JS_IsUndefined(existing)) {
-            JSValue nval = JS_GetPropertyStr(ctx, existing, "node");
-            uint32_t fid = rt_first_node_id(ctx, nval);
-            if (fid > 0) next_anchor = fid;
-            JS_FreeValue(ctx, nval);
-            JS_FreeValue(ctx, existing);
-            continue;
-        }
-        JS_FreeValue(ctx, existing);
-
+    NshListState* ls = find_list_state(rt, list_id);
+    if (idx < total) {
         JSValue item = JS_GetPropertyUint32(ctx, items_val, idx);
-        JSValue call_args[2] = { item, JS_NewUint32(ctx, idx) };
-        uint32_t new_owner = rt->cbs.owner_create(rt->userdata);
-        uint32_t prev_owner = rt->cbs.owner_enter(rt->userdata, new_owner);
-        JSValue rendered = JS_Call(ctx, render_fn, JS_UNDEFINED, 2, call_args);
-        rt->cbs.owner_leave(rt->userdata, prev_owner);
-
-        if (JS_IsException(rendered)) {
-            JS_FreeValue(ctx, call_args[1]);
-            JS_FreeValue(ctx, item);
-            rt->cbs.owner_dispose(rt->userdata, new_owner);
-            JS_FreeValue(ctx, rows);
-            JS_FreeValue(ctx, items_val);
-            return JS_EXCEPTION;
+        JS_FreeValue(ctx, items_val);
+        if (ls && slot_id < ls->slots_len && ls->slots[slot_id].created) {
+            JS_FreeValue(ctx, ls->slots[slot_id].last_item);
+            ls->slots[slot_id].last_item = JS_DupValue(ctx, item);
         }
-
-        rt_insert_one(ctx, rt, scroll_id, rendered, next_anchor, 1);
-        uint32_t fid = rt_first_node_id(ctx, rendered);
-        if (fid > 0) next_anchor = fid;
-
-        JSValue entry = JS_NewObject(ctx);
-        JS_SetPropertyStr(ctx, entry, "owner", JS_NewUint32(ctx, new_owner));
-        JS_SetPropertyStr(ctx, entry, "node", rendered);
-        JS_SetPropertyStr(ctx, entry, "item", item);
-        JS_SetPropertyStr(ctx, rows, keybuf, entry);
-        JS_FreeValue(ctx, call_args[1]);
+        return item;
     }
-
-    JS_FreeValue(ctx, rows);
     JS_FreeValue(ctx, items_val);
+    if (ls && slot_id < ls->slots_len && ls->slots[slot_id].created) {
+        return JS_DupValue(ctx, ls->slots[slot_id].last_item);
+    }
     return JS_UNDEFINED;
 }
 
 static JSValue js_rt_list(JSContext* ctx, JSValue this_val, int argc, JSValue* argv) {
+    (void)this_val;
     NshQjsRuntime* rt = get_rt(ctx);
-    uint32_t scroll_id = 0;
-    if (argc < 5 || JS_ToUint32(ctx, &scroll_id, argv[0])) return JS_EXCEPTION;
+    uint32_t list_id = 0;
+    if (argc < 5 || JS_ToUint32(ctx, &list_id, argv[0])) return JS_EXCEPTION;
 
     double item_h = 48.0;
-    int32_t overscan = 3;
+    int32_t overscan = 4;
     JS_ToFloat64(ctx, &item_h, argv[2]);
     if (item_h <= 0.0) item_h = 48.0;
     if (!JS_IsUndefined(argv[3]) && !JS_IsNull(argv[3])) {
@@ -1399,60 +1308,110 @@ static JSValue js_rt_list(JSContext* ctx, JSValue this_val, int argc, JSValue* a
         if (overscan < 0) overscan = 0;
     }
 
-    uint32_t top_spacer = rt->cbs.create_node(rt->userdata, 0);
-    uint32_t bottom_spacer = rt->cbs.create_node(rt->userdata, 0);
-    set_spacer_height(rt, top_spacer, 0.0f);
-    set_spacer_height(rt, bottom_spacer, 0.0f);
-    rt->cbs.insert_node(rt->userdata, scroll_id, top_spacer, 0, 0);
-    rt->cbs.insert_node(rt->userdata, scroll_id, bottom_spacer, 0, 0);
+    if (rt->lists_len == rt->lists_cap) {
+        size_t new_cap = rt->lists_cap ? rt->lists_cap * 2 : 4;
+        rt->lists = (NshListState*)realloc(rt->lists, new_cap * sizeof(NshListState));
+        rt->lists_cap = new_cap;
+    }
+    NshListState* ls = &rt->lists[rt->lists_len++];
+    memset(ls, 0, sizeof(*ls));
+    ls->list_id = list_id;
+    ls->items_fn = JS_DupValue(ctx, argv[1]);
+    ls->render_fn = JS_DupValue(ctx, argv[4]);
 
-    uint32_t sig_id = rt->cbs.signal_create(rt->userdata);
-
-    JSValue state_obj = JS_NewObject(ctx);
-    JS_SetPropertyStr(ctx, state_obj, "offsetY", JS_NewFloat64(ctx, 0.0));
-    JS_SetPropertyStr(ctx, state_obj, "viewportH", JS_NewFloat64(ctx, 480.0));
-    JS_SetPropertyStr(ctx, state_obj, "lastTotal", JS_NewUint32(ctx, 0));
-    JS_SetPropertyStr(ctx, state_obj, "start", JS_NewUint32(ctx, 0));
-    JS_SetPropertyStr(ctx, state_obj, "end", JS_NewUint32(ctx, 0));
-    JS_SetPropertyStr(ctx, state_obj, "rows", JS_NewObject(ctx));
-
-    JSValue scroll_data[4] = {
-        state_obj,
-        JS_NewFloat64(ctx, item_h),
-        JS_NewInt32(ctx, overscan),
-        JS_NewUint32(ctx, sig_id),
-    };
-    JSValue scroll_cb = JS_NewCFunctionData(ctx, js_rt_list_on_scroll, 2, 0, 4, scroll_data);
-    register_handler(rt, scroll_id, 2, scroll_cb);
-    rt->cbs.listen(rt->userdata, scroll_id, 2, 1);
-    JS_FreeValue(ctx, scroll_cb);
-    JS_FreeValue(ctx, scroll_data[1]);
-    JS_FreeValue(ctx, scroll_data[2]);
-    JS_FreeValue(ctx, scroll_data[3]);
-
-    JSValue eff_data[9] = {
-        JS_NewUint32(ctx, scroll_id),
-        JS_NewUint32(ctx, top_spacer),
-        JS_NewUint32(ctx, bottom_spacer),
+    JSValue eff_data[4] = {
+        JS_NewUint32(ctx, list_id),
         argv[1],
         JS_NewFloat64(ctx, item_h),
         JS_NewInt32(ctx, overscan),
-        argv[4],
-        state_obj,
-        JS_NewUint32(ctx, sig_id),
     };
-    JSValue eff_cb = JS_NewCFunctionData(ctx, js_rt_list_cb, 0, 0, 9, eff_data);
+    JSValue eff_cb = JS_NewCFunctionData(ctx, js_rt_list_config_effect, 0, 0, 4, eff_data);
     JS_FreeValue(ctx, eff_data[0]);
-    JS_FreeValue(ctx, eff_data[1]);
     JS_FreeValue(ctx, eff_data[2]);
-    JS_FreeValue(ctx, eff_data[4]);
-    JS_FreeValue(ctx, eff_data[5]);
-    JS_FreeValue(ctx, state_obj);
-    JS_FreeValue(ctx, eff_data[8]);
+    JS_FreeValue(ctx, eff_data[3]);
 
     JSValue res = js_nsh_effect(ctx, JS_UNDEFINED, 1, &eff_cb);
     JS_FreeValue(ctx, eff_cb);
     return res;
+}
+
+void qjs_rt_bind_list_cells(NshQjsRuntime* rt, const NshJsListBind* binds, size_t count) {
+    if (!rt || !binds || count == 0) return;
+    JSContext* ctx = rt->ctx;
+    for (size_t i = 0; i < count; i++) {
+        uint32_t list_id = binds[i].list_id;
+        uint32_t slot_id = binds[i].slot_id;
+        uint32_t index = binds[i].index;
+
+        NshListState* ls = find_list_state(rt, list_id);
+        if (!ls) continue;
+
+        if (slot_id >= ls->slots_cap) {
+            size_t new_cap = ls->slots_cap ? ls->slots_cap * 2 : 16;
+            while (new_cap <= slot_id) new_cap *= 2;
+            ls->slots = (NshListSlot*)realloc(ls->slots, new_cap * sizeof(NshListSlot));
+            memset(ls->slots + ls->slots_cap, 0, (new_cap - ls->slots_cap) * sizeof(NshListSlot));
+            ls->slots_cap = new_cap;
+        }
+        if (slot_id >= ls->slots_len) {
+            ls->slots_len = (size_t)slot_id + 1;
+        }
+        NshListSlot* slot = &ls->slots[slot_id];
+        if (!slot->created) {
+            uint32_t owner_id = rt->cbs.owner_create(rt->userdata);
+            uint32_t prev_owner = rt->cbs.owner_enter(rt->userdata, owner_id);
+
+            uint32_t cell_id = rt->cbs.create_node(rt->userdata, 0);
+            rt->cbs.set_list_cell(rt->userdata, list_id, slot_id, cell_id);
+            rt->cbs.insert_node(rt->userdata, list_id, cell_id, 0, 0);
+
+            JSValue init_idx = JS_NewUint32(ctx, index);
+            JSValue index_sig = js_nsh_signal(ctx, JS_UNDEFINED, 1, &init_idx);
+            JS_FreeValue(ctx, init_idx);
+
+            slot->created = 1;
+            slot->owner_id = owner_id;
+            slot->cell_node_id = cell_id;
+            slot->index_sig_val = JS_DupValue(ctx, index_sig);
+            slot->last_item = JS_UNDEFINED;
+
+            JSValue getter_data[4] = {
+                ls->items_fn,
+                index_sig,
+                JS_NewUint32(ctx, list_id),
+                JS_NewUint32(ctx, slot_id),
+            };
+            JSValue item_getter = JS_NewCFunctionData(ctx, js_rt_list_item_getter, 0, 0, 4, getter_data);
+            JS_FreeValue(ctx, getter_data[2]);
+            JS_FreeValue(ctx, getter_data[3]);
+
+            JSValue render_args[2] = { item_getter, index_sig };
+            JSValue rendered = JS_Call(ctx, ls->render_fn, JS_UNDEFINED, 2, render_args);
+            if (JS_IsException(rendered)) {
+                char buf[512];
+                write_err(ctx, buf, sizeof(buf));
+                fprintf(stderr, "[QuickJS list cell error] %s\n", buf);
+            } else {
+                rt_insert_one(ctx, rt, cell_id, rendered, 0, 0);
+                JS_FreeValue(ctx, rendered);
+            }
+            JS_FreeValue(ctx, item_getter);
+            JS_FreeValue(ctx, index_sig);
+            rt->cbs.owner_leave(rt->userdata, prev_owner);
+        } else {
+            NshSignalData* sdata = (NshSignalData*)JS_GetOpaque(slot->index_sig_val, rt->signal_class_id);
+            if (sdata) {
+                uint32_t cur_idx = 0;
+                int has_cur = (JS_ToUint32(ctx, &cur_idx, sdata->value) == 0);
+                if (!has_cur || cur_idx != index) {
+                    JS_FreeValue(ctx, sdata->value);
+                    sdata->value = JS_NewUint32(ctx, index);
+                    rt->cbs.signal_notify(rt->userdata, sdata->sig_id);
+                }
+            }
+        }
+    }
+    qjs_rt_drain_jobs(rt);
 }
 
 static JSValue js_nsh_mount(JSContext* ctx, JSValue this_val, int argc, JSValue* argv) {
@@ -1578,6 +1537,10 @@ NshQjsRuntime* qjs_rt_create(const NshJsHostCallbacks* cbs, void* userdata, size
 
 void qjs_rt_destroy(NshQjsRuntime* rt) {
     if (!rt) return;
+    for (size_t i = 0; i < rt->lists_len; i++) {
+        free_list_state_fields(rt->ctx, &rt->lists[i]);
+    }
+    free(rt->lists);
     for (size_t i = 0; i < rt->effects_len; i++) {
         JS_FreeValue(rt->ctx, rt->effects[i]);
     }
@@ -1735,6 +1698,15 @@ void qjs_rt_remove_handlers(NshQjsRuntime* rt, uint32_t node_id) {
             rt->handlers[i] = rt->handlers[--rt->handlers_len];
         } else {
             i++;
+        }
+    }
+    size_t li = 0;
+    while (li < rt->lists_len) {
+        if (rt->lists[li].list_id == node_id) {
+            free_list_state_fields(rt->ctx, &rt->lists[li]);
+            rt->lists[li] = rt->lists[--rt->lists_len];
+        } else {
+            li++;
         }
     }
 }

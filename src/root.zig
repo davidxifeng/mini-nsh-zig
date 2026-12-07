@@ -1061,6 +1061,12 @@ test "tsx: virtualized List mounts O(viewport) nodes for 10000 items and recycle
             r.dispatchScroll(id, oy, vh);
         }
     }.onScroll;
+    eng.script_bind_list_fn = struct {
+        fn onBind(ptr: ?*anyopaque, binds: []const core.list.CellBind) void {
+            const r: *js.quickjs.QuickJsRuntime = @ptrCast(@alignCast(ptr.?));
+            r.bindListCells(binds);
+        }
+    }.onBind;
 
     const tsx_src =
         \\import { mount, List, View, Text } from "nsh";
@@ -1068,7 +1074,7 @@ test "tsx: virtualized List mounts O(viewport) nodes for 10000 items and recycle
         \\function App() {
         \\  return (
         \\    <List class="flex-1" of={rows} itemHeight={50} overscan={2}>
-        \\      {(r) => <View class="h-12"><Text>{r.title}</Text></View>}
+        \\      {(r) => <View class="h-12"><Text>{r().title}</Text></View>}
         \\    </List>
         \\  );
         \\}
@@ -1078,20 +1084,112 @@ test "tsx: virtualized List mounts O(viewport) nodes for 10000 items and recycle
     defer alloc.free(js_code);
     try qjs.evalModule("list.tsx.js", js_code);
 
-    _ = try eng.commitAndSubmit();
+    const init_stats = try eng.commitAndSubmit();
+    try testing.expect(init_stats.layout_ran);
     const list_node = eng.core.getNode(2).?;
-    // top_spacer + bottom_spacer + O(viewport) visible rows (initial viewportH=480 -> ~12 rows), far less than 10000
-    try testing.expect(list_node.children.items.len > 4);
-    try testing.expect(list_node.children.items.len < 30);
-    const top_spacer_id = list_node.children.items[0];
-    const first_row_id = list_node.children.items[1];
-    try testing.expectEqual(@as(f32, 0), eng.core.getNode(top_spacer_id).?.last_frame.?.h);
+    try testing.expectEqual(core.ops.Tag.list, list_node.tag);
+    // Viewport 250 / 50 = 5 rows + 2 overscan = 7 cells (far less than 10000, and NO spacers).
+    const ls = list_node.list_state.?;
+    try testing.expectEqual(@as(usize, 7), ls.cells.items.len);
+    const first_cell_id = ls.cells.items[0].node_id;
+    try testing.expect(first_cell_id > 0);
+    const nodes_after_init = eng.ui.next_id;
 
-    // Scroll down to offsetY=5000 (row 100) with viewportH=200
-    _ = try eng.stepEvent(.{ .scroll = .{ .id = 2, .offset_y = 5000, .viewport_h = 200 } });
-    // Old row 0 should be disposed, top_spacer height should be (100 - 2) * 50 = 4900
-    try testing.expect(eng.core.getNode(first_row_id) == null);
-    try testing.expectEqual(@as(f32, 4900), eng.core.getNode(top_spacer_id).?.last_frame.?.h);
+    // Scroll down to offsetY=5000 (row 100) with viewportH=200 -> window [98, 106) = 8 cells.
+    // All 7 initial cells are recycled (only 1 new cell = 3 nodes added for top overscan).
+    const scroll_stats = try eng.stepEvent(.{ .scroll = .{ .id = 2, .offset_y = 5000, .viewport_h = 200 } });
+    try testing.expect(!scroll_stats.layout_ran);
+    try testing.expect(scroll_stats.list_cell_layouts > 0);
+    try testing.expect(eng.core.getNode(first_cell_id) != null);
+    try testing.expectEqual(nodes_after_init + 3, eng.ui.next_id);
+
+    // Subsequent scroll at steady-state pool size creates strictly ZERO new nodes.
+    const nodes_steady = eng.ui.next_id;
+    const scroll_stats_2 = try eng.stepEvent(.{ .scroll = .{ .id = 2, .offset_y = 6000, .viewport_h = 200 } });
+    try testing.expect(!scroll_stats_2.layout_ran);
+    try testing.expectEqual(nodes_steady, eng.ui.next_id);
+
+    // Recycled cell frame must have transition_ms == 0 and y >= 5900
+    var saw_recycled_frame = false;
+    for (rec.lastBatch().items) |item| {
+        if (item == .frame and item.frame.id == first_cell_id) {
+            saw_recycled_frame = true;
+            try testing.expectEqual(@as(u16, 0), item.frame.transition_ms);
+            try testing.expect(item.frame.rect.y >= 5900);
+        }
+    }
+    try testing.expect(saw_recycled_frame);
+}
+
+test "core: TextMeasureCache eliminates redundant text_engine.measure calls" {
+    const alloc = testing.allocator;
+    var mock_te = core.mount.MockTextEngine{};
+    var rec = RecordingSink.init(alloc);
+    defer rec.deinit(mock_te.engine());
+
+    var eng = try core.engine.Engine.init(alloc, .{ .w = 400, .h = 300 }, mock_te.engine(), rec.sink());
+    defer eng.deinit();
+
+    // Create 10 identical text nodes; only the first should miss TextMeasureCache.
+    var i: usize = 0;
+    while (i < 10) : (i += 1) {
+        _ = try eng.ui.text(core.ops.ROOT_ID, "Repeated label", .{ .font_size = 14 });
+    }
+    const stats = try eng.commitAndSubmit();
+    try testing.expect(stats.text_measure_cache_hits >= 9);
+    try testing.expect(stats.text_measures < 10);
+}
+
+test "core: List shrinks cleanly, hides spare cells, and leaks zero memory" {
+    const alloc = testing.allocator;
+    var mock_te = core.mount.MockTextEngine{};
+    var rec = RecordingSink.init(alloc);
+    defer rec.deinit(mock_te.engine());
+
+    var eng = try core.engine.Engine.init(alloc, .{ .w = 400, .h = 250 }, mock_te.engine(), rec.sink());
+    defer eng.deinit();
+
+    var qjs = try js.quickjs.QuickJsRuntime.init(alloc, &eng.ui);
+    defer qjs.deinit();
+    eng.attachScript(qjs, struct {
+        fn onPress(_: ?*anyopaque, _: core.ops.NodeId) void {}
+        fn onInput(_: ?*anyopaque, _: core.ops.NodeId, _: []const u8) void {}
+    }.onPress, struct {
+        fn onInput(_: ?*anyopaque, _: core.ops.NodeId, _: []const u8) void {}
+    }.onInput);
+    eng.script_bind_list_fn = struct {
+        fn onBind(ptr: ?*anyopaque, binds: []const core.list.CellBind) void {
+            const r: *js.quickjs.QuickJsRuntime = @ptrCast(@alignCast(ptr.?));
+            r.bindListCells(binds);
+        }
+    }.onBind;
+
+    const tsx_src =
+        \\import { signal, mount, List, View, Text } from "nsh";
+        \\const items = signal(Array.from({ length: 100 }, (_, i) => ({ title: `Item ${i}` })));
+        \\globalThis.__shrink = () => items.set([{ title: "Only 0" }, { title: "Only 1" }]);
+        \\function App() {
+        \\  return (
+        \\    <List class="flex-1" of={items()} itemHeight={50} overscan={2}>
+        \\      {(r) => <View class="h-12"><Text>{r().title}</Text></View>}
+        \\    </List>
+        \\  );
+        \\}
+        \\mount(() => <App />);
+    ;
+    const js_code = try tsx.compile(alloc, tsx_src);
+    defer alloc.free(js_code);
+    try qjs.evalModule("shrink.tsx.js", js_code);
+    _ = try eng.commitAndSubmit();
+
+    try qjs.evalModule("do_shrink.js", "globalThis.__shrink();");
+    _ = try eng.commitAndSubmit();
+
+    var hidden_count: usize = 0;
+    for (rec.lastBatch().items) |item| {
+        if (item == .hidden and item.hidden.hidden) hidden_count += 1;
+    }
+    try testing.expect(hidden_count >= 5);
 }
 
 test "core: Overlay lays out to full viewport without affecting parent flow" {

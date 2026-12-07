@@ -11,6 +11,7 @@ const reactive = @import("reactive.zig");
 const ops = @import("ops.zig");
 const mount = @import("mount.zig");
 const Core = @import("core.zig").Core;
+const list_mod = @import("list.zig");
 const UiContext = @import("ui.zig").UiContext;
 
 pub const UiEvent = union(enum) {
@@ -31,6 +32,7 @@ pub const ScriptHooks = struct {
     on_press: *const fn (script_ptr: *anyopaque, id: ops.NodeId) void,
     on_input: *const fn (script_ptr: *anyopaque, id: ops.NodeId, text: []const u8) void,
     on_scroll: ?*const fn (script_ptr: *anyopaque, id: ops.NodeId, offset_y: f32, viewport_h: f32) void = null,
+    on_bind_list_cells: ?*const fn (script_ptr: *anyopaque, binds: []const list_mod.CellBind) void = null,
     on_thread_exit: *const fn (script_ptr: *anyopaque) void,
     on_reload: ?*const fn (init_ctx: *anyopaque, eng: *Engine, new_code: []const u8) anyerror!?*anyopaque = null,
 };
@@ -56,6 +58,7 @@ pub const Engine = struct {
     script_press_fn: ?*const fn (?*anyopaque, ops.NodeId) void = null,
     script_input_fn: ?*const fn (?*anyopaque, ops.NodeId, []const u8) void = null,
     script_scroll_fn: ?*const fn (?*anyopaque, ops.NodeId, f32, f32) void = null,
+    script_bind_list_fn: ?*const fn (?*anyopaque, []const list_mod.CellBind) void = null,
 
     pub fn init(
         alloc: std.mem.Allocator,
@@ -116,7 +119,39 @@ pub const Engine = struct {
 
     /// Commits initial mount batch synchronously (before starting thread or in tests).
     pub fn commitAndSubmit(self: *Engine) !mount.CommitStats {
-        const batch = try self.core.commit(self.text_engine);
+        return self.commitAndSubmitWithHooks(null);
+    }
+
+    fn commitAndSubmitWithHooks(self: *Engine, hook_script_ptr: ?*anyopaque) !mount.CommitStats {
+        const BindAdapter = struct {
+            eng: *Engine,
+            hook_sp: ?*anyopaque,
+
+            fn call(ctx_ptr: ?*anyopaque, binds: []const list_mod.CellBind) void {
+                const a: *@This() = @ptrCast(@alignCast(ctx_ptr.?));
+                a.eng.graph.beginBatch();
+                defer a.eng.graph.endBatch();
+                if (a.hook_sp) |sp| {
+                    if (a.eng.script_hooks) |hooks| {
+                        if (hooks.on_bind_list_cells) |bf| {
+                            bf(sp, binds);
+                            return;
+                        }
+                    }
+                }
+                if (a.eng.script_bind_list_fn) |bf| {
+                    bf(a.eng.script_ptr, binds);
+                }
+            }
+        };
+        var adapter = BindAdapter{ .eng = self, .hook_sp = hook_script_ptr };
+        const has_binder = (hook_script_ptr != null and self.script_hooks != null and self.script_hooks.?.on_bind_list_cells != null) or
+            (self.script_bind_list_fn != null);
+        const batch = try self.core.commitWithBinder(
+            self.text_engine,
+            if (has_binder) &adapter else null,
+            if (has_binder) BindAdapter.call else null,
+        );
         const stats = batch.stats;
         self.sink.submit(batch);
         return stats;
@@ -195,7 +230,7 @@ pub const Engine = struct {
         }
 
         // Initial commit on engine thread so all TextEngine layouts happen off main thread.
-        _ = self.commitAndSubmit() catch {};
+        _ = self.commitAndSubmitWithHooks(hook_script_ptr) catch {};
 
         var local_events: std.ArrayList(UiEvent) = .empty;
         defer local_events.deinit(self.alloc);
@@ -273,7 +308,7 @@ pub const Engine = struct {
                 local_events.clearRetainingCapacity();
 
                 if (!got_shutdown) {
-                    _ = self.commitAndSubmit() catch {};
+                    _ = self.commitAndSubmitWithHooks(hook_script_ptr) catch {};
                 }
             }
 
@@ -301,6 +336,7 @@ pub const Engine = struct {
                 }
             },
             .scroll => |sc| {
+                self.core.onScroll(sc.id, sc.offset_y, sc.viewport_h);
                 if (self.script_scroll_fn) |f| f(self.script_ptr, sc.id, sc.offset_y, sc.viewport_h);
                 if (hook_script_ptr) |sp| {
                     if (self.script_hooks) |hooks| {

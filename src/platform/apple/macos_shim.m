@@ -5,11 +5,17 @@
 #import <CoreVideo/CoreVideo.h>
 #import <QuartzCore/QuartzCore.h>
 
-@interface NshScrollDocView : NSView
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+
+@class NshHostView;
+
+@interface NshContentLayerDelegate : NSObject <CALayerDelegate>
+@property (nonatomic, weak) NshHostView* hostView;
 @end
 
-@implementation NshScrollDocView
-- (BOOL)isFlipped { return YES; }
+@interface NshScrollContainerView : NSView
+@property (nonatomic, weak) NshHostView* scrollOwner;
 @end
 
 @interface NshHostView : NSView <NSTextFieldDelegate>
@@ -20,6 +26,10 @@
 
 @property (nonatomic, assign) CTFrameRef ctFrame;
 @property (nonatomic, assign) CGRect contentRect;
+@property (nonatomic, strong) CALayer* contentLayer;
+@property (nonatomic, strong) NshContentLayerDelegate* contentLayerDelegate;
+@property (nonatomic, strong) CALayer* imageLayer;
+@property (nonatomic, strong) NshContentLayerDelegate* imageLayerDelegate;
 
 @property (nonatomic, assign) BOOL listenPress;
 @property (nonatomic, assign) BOOL listenInput;
@@ -33,9 +43,15 @@
 @property (nonatomic, strong) NSTrackingArea* trackingArea;
 @property (nonatomic, strong) NSTextField* textField;
 @property (nonatomic, assign) BOOL updatingInputFromCore;
-@property (nonatomic, strong) NSScrollView* scrollView;
-@property (nonatomic, strong) NSView* scrollDocView;
+@property (nonatomic, strong) NshScrollContainerView* scrollContainer;
+@property (nonatomic, strong) CALayer* scrollbarLayer;
 @property (nonatomic, assign) CGSize scrollContentSize;
+@property (nonatomic, assign) CGFloat scrollOffsetY;
+@property (nonatomic, assign) BOOL scrollBoundsCommitted;
+@property (nonatomic, assign) BOOL scrollDirtyReport;
+@property (nonatomic, assign) CFTimeInterval lastScrollEventTime;
+@property (nonatomic, assign) CGFloat lastReportedOffsetY;
+@property (nonatomic, assign) CGFloat lastReportedViewportH;
 @property (nonatomic, strong) NSImage* imageObj;
 @property (nonatomic, assign) uint8_t imageFit;
 
@@ -71,6 +87,7 @@ struct NshMacSurface {
     NSMutableDictionary<NSNumber*, NshHostView*>* views;
     NSCache<NSString*, NSImage*>* imageCache;
     NSMutableSet<NshHostView*>* animatingViews;
+    NSMutableSet<NshHostView*>* activeScrollViews;
     CVDisplayLinkRef displayLink;
     BOOL displayLinkRunning;
     void* userdata;
@@ -117,15 +134,79 @@ static void stop_app_loop_cleanly(void) {
 }
 @end
 
+@implementation NshContentLayerDelegate
+- (id<CAAction>)actionForLayer:(CALayer*)layer forKey:(NSString*)event {
+    (void)layer;
+    (void)event;
+    return (id)[NSNull null];
+}
+
+- (void)drawLayer:(CALayer*)layer inContext:(CGContextRef)ctx {
+    NshHostView* v = self.hostView;
+    if (!v || v.ctFrame == NULL || !ctx) return;
+
+    CGContextSaveGState(ctx);
+    CGContextSetTextMatrix(ctx, CGAffineTransformIdentity);
+    if (layer.contentsAreFlipped) {
+        CGContextTranslateCTM(ctx, 0.0, layer.bounds.size.height);
+        CGContextScaleCTM(ctx, 1.0, -1.0);
+    }
+    CTFrameDraw(v.ctFrame, ctx);
+    CGContextRestoreGState(ctx);
+}
+@end
+
+@implementation NshScrollContainerView
+- (BOOL)isFlipped { return YES; }
+- (BOOL)wantsUpdateLayer { return YES; }
+
+- (NSView*)hitTest:(NSPoint)point {
+    if (self.isHidden || !NSPointInRect(point, self.frame)) return nil;
+    CGFloat offsetY = self.scrollOwner ? self.scrollOwner.scrollOffsetY : self.bounds.origin.y;
+    NSPoint local = NSMakePoint(
+        point.x - self.frame.origin.x + self.bounds.origin.x,
+        point.y - self.frame.origin.y + offsetY
+    );
+    NSArray<NSView*>* subs = self.subviews;
+    for (NSInteger i = (NSInteger)subs.count - 1; i >= 0; i--) {
+        NSView* sub = subs[(NSUInteger)i];
+        if (sub.isHidden) continue;
+        NSView* hit = [sub hitTest:local];
+        if (hit != nil) return hit;
+    }
+    return self;
+}
+@end
+
+static void ensure_display_link_running(NshMacSurface* surface);
+static void apply_scroll_offset_fast(NshMacSurface* surface, NshHostView* v, CGFloat nextY);
+
 @implementation NshHostView
 
 - (BOOL)isFlipped {
     return YES;
 }
 
+- (BOOL)wantsUpdateLayer {
+    return YES;
+}
+
 - (void)dealloc {
-    if (_scrollView != nil) {
-        [[NSNotificationCenter defaultCenter] removeObserver:self name:NSViewBoundsDidChangeNotification object:_scrollView.contentView];
+    if (_contentLayer != nil) {
+        _contentLayer.delegate = nil;
+        [_contentLayer removeFromSuperlayer];
+        _contentLayer = nil;
+    }
+    _contentLayerDelegate = nil;
+    if (_imageLayer != nil) {
+        _imageLayer.delegate = nil;
+        [_imageLayer removeFromSuperlayer];
+        _imageLayer = nil;
+    }
+    _imageLayerDelegate = nil;
+    if (_scrollbarLayer != nil) {
+        [_scrollbarLayer removeFromSuperlayer];
+        _scrollbarLayer = nil;
     }
     if (_ctFrame != NULL) {
         CFRelease(_ctFrame);
@@ -133,11 +214,19 @@ static void stop_app_loop_cleanly(void) {
     }
 }
 
-- (void)onScrollBoundsChanged:(NSNotification*)notification {
-    (void)notification;
-    if (!_listenScroll || !_scrollView || !_surfacePtr || !_surfacePtr->on_scroll) return;
-    NSRect vis = _scrollView.contentView.bounds;
-    _surfacePtr->on_scroll(_surfacePtr->userdata, _nodeId, (float)vis.origin.y, (float)vis.size.height);
+- (void)scrollWheel:(NSEvent*)event {
+    if (self.scrollContainer == nil) {
+        [super scrollWheel:event];
+        return;
+    }
+    CGFloat dy = event.hasPreciseScrollingDeltas ? event.scrollingDeltaY : (event.scrollingDeltaY * 18.0);
+    CGFloat maxScroll = MAX(0.0, self.scrollContentSize.height - self.bounds.size.height);
+    if (maxScroll <= 0.0) {
+        [super scrollWheel:event];
+        return;
+    }
+    CGFloat nextY = MIN(maxScroll, MAX(0.0, self.scrollOffsetY - dy));
+    apply_scroll_offset_fast(self.surfacePtr, self, nextY);
 }
 
 - (void)resetCursorRects {
@@ -158,36 +247,6 @@ static void stop_app_loop_cleanly(void) {
         self.trackingArea = [[NSTrackingArea alloc] initWithRect:self.bounds options:opts owner:self userInfo:nil];
         [self addTrackingArea:self.trackingArea];
     }
-}
-
-- (void)drawRect:(NSRect)dirtyRect {
-    [super drawRect:dirtyRect];
-    if (self.imageObj != nil && self.bounds.size.width > 0 && self.bounds.size.height > 0) {
-        NSRect dst = self.bounds;
-        NSSize imgSz = self.imageObj.size;
-        if (self.imageFit != 2 && imgSz.width > 0 && imgSz.height > 0) {
-            CGFloat sx = dst.size.width / imgSz.width;
-            CGFloat sy = dst.size.height / imgSz.height;
-            CGFloat scale = (self.imageFit == 1) ? MAX(sx, sy) : MIN(sx, sy);
-            CGFloat dw = imgSz.width * scale;
-            CGFloat dh = imgSz.height * scale;
-            dst = NSMakeRect((dst.size.width - dw) * 0.5, (dst.size.height - dh) * 0.5, dw, dh);
-        }
-        [self.imageObj drawInRect:dst fromRect:NSZeroRect operation:NSCompositingOperationSourceOver fraction:1.0 respectFlipped:YES hints:nil];
-    }
-    if (self.ctFrame == NULL) return;
-
-    CGContextRef ctx = [[NSGraphicsContext currentContext] CGContext];
-    if (!ctx) return;
-
-    /* Flip Quartz CTM locally because NshHostView is flipped (top-left origin)
-     * while CoreText CTFrameDraw draws in bottom-left Quartz coordinates. */
-    CGContextSaveGState(ctx);
-    CGContextSetTextMatrix(ctx, CGAffineTransformIdentity);
-    CGContextTranslateCTM(ctx, self.contentRect.origin.x, self.contentRect.origin.y + self.contentRect.size.height);
-    CGContextScaleCTM(ctx, 1.0, -1.0);
-    CTFrameDraw(self.ctFrame, ctx);
-    CGContextRestoreGState(ctx);
 }
 
 - (void)mouseEntered:(NSEvent*)event {
@@ -329,6 +388,7 @@ NshMacSurface* macos_surface_create(
     s->views = [[NSMutableDictionary alloc] init];
     s->imageCache = [[NSCache alloc] init];
     s->animatingViews = [[NSMutableSet alloc] init];
+    s->activeScrollViews = [[NSMutableSet alloc] init];
 
     NSRect frame = NSMakeRect(0, 0, (CGFloat)width, (CGFloat)height);
     NSWindowStyleMask style = NSWindowStyleMaskTitled | NSWindowStyleMaskClosable |
@@ -370,6 +430,8 @@ void macos_surface_destroy(NshMacSurface* surface) {
     }
     [surface->animatingViews removeAllObjects];
     surface->animatingViews = nil;
+    [surface->activeScrollViews removeAllObjects];
+    surface->activeScrollViews = nil;
     surface->imageCache = nil;
     [surface->views removeAllObjects];
     surface->views = nil;
@@ -396,24 +458,29 @@ void macos_view_create(NshMacSurface* surface, uint32_t node_id, uint8_t tag) {
         tf.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
         [v addSubview:tf];
         v.textField = tf;
-    } else if (tag == 3) {
-        NSScrollView* sv = [[NSScrollView alloc] initWithFrame:NSZeroRect];
-        sv.hasVerticalScroller = YES;
-        sv.hasHorizontalScroller = NO;
-        sv.autohidesScrollers = YES;
-        sv.drawsBackground = NO;
-        sv.borderType = NSNoBorder;
-        sv.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
-        NshScrollDocView* doc = [[NshScrollDocView alloc] initWithFrame:NSZeroRect];
-        sv.documentView = doc;
-        sv.contentView.postsBoundsChangedNotifications = YES;
-        [[NSNotificationCenter defaultCenter] addObserver:v
-                                                 selector:@selector(onScrollBoundsChanged:)
-                                                     name:NSViewBoundsDidChangeNotification
-                                                   object:sv.contentView];
-        [v addSubview:sv];
-        v.scrollView = sv;
-        v.scrollDocView = doc;
+    } else if (tag == 3 || tag == 6) {
+        v.layer.masksToBounds = YES;
+        NshScrollContainerView* container = [[NshScrollContainerView alloc] initWithFrame:NSZeroRect];
+        container.wantsLayer = YES;
+        container.scrollOwner = v;
+        container.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
+        [v addSubview:container];
+        v.scrollContainer = container;
+        v.scrollBoundsCommitted = YES;
+
+        CALayer* sb = [CALayer layer];
+        sb.zPosition = 500.0;
+        sb.cornerRadius = 3.0;
+        sb.opacity = 0.0f;
+        sb.backgroundColor = [NSColor colorWithWhite:0.5 alpha:0.45].CGColor;
+        sb.actions = @{
+            @"position": [NSNull null],
+            @"bounds": [NSNull null],
+            @"opacity": [NSNull null],
+            @"backgroundColor": [NSNull null]
+        };
+        [v.layer addSublayer:sb];
+        v.scrollbarLayer = sb;
     } else if (tag == 4) {
         v.imageFit = 0;
     } else if (tag == 5) {
@@ -435,7 +502,7 @@ void macos_view_insert(NshMacSurface* surface, uint32_t parent_id, uint32_t chil
 
     NSView* targetParent = (child.tagKind == 5)
         ? (NSView*)surface->root_view
-        : ((parent.scrollDocView != nil) ? parent.scrollDocView : (NSView*)parent);
+        : ((parent.scrollContainer != nil) ? (NSView*)parent.scrollContainer : (NSView*)parent);
 
     if (has_before != 0) {
         NshHostView* before_view = surface->views[@(before_id)];
@@ -460,9 +527,74 @@ void macos_view_delete(NshMacSurface* surface, uint32_t node_id) {
     NshHostView* v = surface->views[@(node_id)];
     if (v) {
         [surface->animatingViews removeObject:v];
+        [surface->activeScrollViews removeObject:v];
+        if (v.contentLayer != nil) {
+            v.contentLayer.delegate = nil;
+            [v.contentLayer removeFromSuperlayer];
+            v.contentLayer = nil;
+        }
+        v.contentLayerDelegate = nil;
+        if (v.imageLayer != nil) {
+            v.imageLayer.delegate = nil;
+            [v.imageLayer removeFromSuperlayer];
+            v.imageLayer = nil;
+        }
+        v.imageLayerDelegate = nil;
         [v removeFromSuperview];
         [surface->views removeObjectForKey:@(node_id)];
     }
+}
+
+static void update_scrollbar_geometry(NshHostView* v, BOOL show_now) {
+    if (!v.scrollbarLayer) return;
+    CGFloat viewW = v.bounds.size.width;
+    CGFloat viewH = v.bounds.size.height;
+    CGFloat contentH = MAX(viewH, v.scrollContentSize.height);
+    CGFloat maxScroll = MAX(0.0, contentH - viewH);
+    if (maxScroll <= 0.5 || viewW < 12.0 || viewH < 12.0) {
+        v.scrollbarLayer.opacity = 0.0f;
+        return;
+    }
+    CGFloat trackH = MAX(12.0, viewH - 8.0);
+    CGFloat thumbH = MAX(24.0, (viewH / contentH) * trackH);
+    CGFloat ratio = MIN(1.0, MAX(0.0, v.scrollOffsetY / maxScroll));
+    CGFloat thumbY = 4.0 + ratio * (trackH - thumbH);
+    v.scrollbarLayer.frame = CGRectMake(viewW - 9.0, thumbY, 5.0, thumbH);
+    if (show_now) {
+        v.scrollbarLayer.opacity = 1.0f;
+    }
+}
+
+static void apply_scroll_offset_fast(NshMacSurface* surface, NshHostView* v, CGFloat nextY) {
+    if (!v || !v.scrollContainer) return;
+    CGFloat maxScroll = MAX(0.0, v.scrollContentSize.height - v.bounds.size.height);
+    CGFloat clamped = MIN(maxScroll, MAX(0.0, nextY));
+    v.scrollOffsetY = clamped;
+    v.lastScrollEventTime = CACurrentMediaTime();
+
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
+    CGFloat deltaY = clamped - v.scrollContainer.bounds.origin.y;
+    v.scrollContainer.layer.sublayerTransform = CATransform3DMakeTranslation(0.0, -deltaY, 0.0);
+    update_scrollbar_geometry(v, YES);
+    [CATransaction commit];
+
+    v.scrollBoundsCommitted = NO;
+    v.scrollDirtyReport = YES;
+    if (surface) {
+        [surface->activeScrollViews addObject:v];
+        ensure_display_link_running(surface);
+    }
+}
+
+static void commit_scroll_bounds(NshHostView* v) {
+    if (!v || !v.scrollContainer || v.scrollBoundsCommitted) return;
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
+    v.scrollContainer.layer.sublayerTransform = CATransform3DIdentity;
+    [v.scrollContainer setBoundsOrigin:NSMakePoint(0.0, v.scrollOffsetY)];
+    [CATransaction commit];
+    v.scrollBoundsCommitted = YES;
 }
 
 static void apply_frame_immediate(NshHostView* v, NSRect rect) {
@@ -475,15 +607,34 @@ static void apply_frame_immediate(NshHostView* v, NSRect rect) {
         CGFloat tfY = MAX(0.0, (h - tfH) * 0.5);
         v.textField.frame = NSMakeRect(padX, tfY, MAX(0.0, w - padX * 2.0), tfH);
     }
-    if (v.scrollView != nil) {
-        v.scrollView.frame = v.bounds;
-        if (v.scrollDocView != nil) {
-            CGFloat docW = MAX(w, v.scrollContentSize.width);
-            CGFloat docH = MAX(h, v.scrollContentSize.height);
-            v.scrollDocView.frame = NSMakeRect(0.0, 0.0, docW, docH);
-        }
+    if (v.imageLayer != nil) {
+        [CATransaction begin];
+        [CATransaction setDisableActions:YES];
+        v.imageLayer.frame = v.bounds;
+        [CATransaction commit];
     }
-    [v setNeedsDisplay:YES];
+    if (v.scrollContainer != nil) {
+        v.scrollContainer.frame = v.bounds;
+        CGFloat maxScroll = MAX(0.0, v.scrollContentSize.height - h);
+        if (v.scrollOffsetY > maxScroll) {
+            v.scrollOffsetY = maxScroll;
+            v.scrollDirtyReport = YES;
+            if (v.surfacePtr) {
+                [v.surfacePtr->activeScrollViews addObject:v];
+                ensure_display_link_running(v.surfacePtr);
+            }
+        }
+        [CATransaction begin];
+        [CATransaction setDisableActions:YES];
+        if (v.scrollBoundsCommitted) {
+            [v.scrollContainer setBoundsOrigin:NSMakePoint(0.0, v.scrollOffsetY)];
+        } else {
+            CGFloat deltaY = v.scrollOffsetY - v.scrollContainer.bounds.origin.y;
+            v.scrollContainer.layer.sublayerTransform = CATransform3DMakeTranslation(0.0, -deltaY, 0.0);
+        }
+        update_scrollbar_geometry(v, NO);
+        [CATransaction commit];
+    }
 }
 
 static void apply_visual_immediate(
@@ -519,7 +670,7 @@ static void apply_visual_immediate(
         v.layer.borderWidth = 0.0;
     }
     v.layer.cornerRadius = (CGFloat)corner_radius;
-    v.layer.masksToBounds = (corner_radius > 0.0f);
+    v.layer.masksToBounds = (corner_radius > 0.0f || v.scrollContainer != nil);
     v.layer.opacity = opacity;
     [CATransaction commit];
 }
@@ -586,7 +737,40 @@ static void step_surface_animations(NshMacSurface* surface) {
             [surface->animatingViews removeObject:v];
         }
     }
-    if (surface->animatingViews.count == 0 && surface->displayLink != NULL && surface->displayLinkRunning) {
+
+    NSMutableArray<NshHostView*>* idleScrolls = nil;
+    for (NshHostView* v in [surface->activeScrollViews copy]) {
+        if (v.scrollDirtyReport && (v.listenScroll || v.tagKind == 6) && surface->on_scroll) {
+            v.scrollDirtyReport = NO;
+            if (fabs(v.scrollOffsetY - v.lastReportedOffsetY) >= 0.5 ||
+                fabs(v.bounds.size.height - v.lastReportedViewportH) >= 0.5) {
+                v.lastReportedOffsetY = v.scrollOffsetY;
+                v.lastReportedViewportH = v.bounds.size.height;
+                surface->on_scroll(surface->userdata, v.nodeId, (float)v.scrollOffsetY, (float)v.bounds.size.height);
+            }
+        }
+        if (!v.scrollBoundsCommitted && (now - v.lastScrollEventTime) >= 0.12) {
+            commit_scroll_bounds(v);
+        }
+        if ((now - v.lastScrollEventTime) >= 0.65) {
+            [CATransaction begin];
+            [CATransaction setDisableActions:YES];
+            if (v.scrollbarLayer) v.scrollbarLayer.opacity = 0.0f;
+            [CATransaction commit];
+            if (!idleScrolls) idleScrolls = [NSMutableArray array];
+            [idleScrolls addObject:v];
+        }
+    }
+    if (idleScrolls) {
+        for (NshHostView* v in idleScrolls) {
+            [surface->activeScrollViews removeObject:v];
+        }
+    }
+
+    if (surface->animatingViews.count == 0 &&
+        surface->activeScrollViews.count == 0 &&
+        surface->displayLink != NULL &&
+        surface->displayLinkRunning) {
         surface->displayLinkRunning = NO;
         CVDisplayLinkStop(surface->displayLink);
     }
@@ -609,8 +793,8 @@ static CVReturn macos_display_link_cb(
     return kCVReturnSuccess;
 }
 
-static void ensure_display_link_running(NshMacSurface* surface, NshHostView* v) {
-    [surface->animatingViews addObject:v];
+static void ensure_display_link_running(NshMacSurface* surface) {
+    if (!surface) return;
     if (surface->displayLink == NULL) {
         CVDisplayLinkCreateWithActiveCGDisplays(&surface->displayLink);
         if (surface->displayLink != NULL) {
@@ -634,7 +818,8 @@ void macos_view_set_frame(NshMacSurface* surface, uint32_t node_id, float x, flo
         v.animFrameStart = CACurrentMediaTime();
         v.animFrameDur = (double)transition_ms / 1000.0;
         v.animFrameActive = YES;
-        ensure_display_link_running(surface, v);
+        [surface->animatingViews addObject:v];
+        ensure_display_link_running(surface);
         return;
     }
     v.hasInitialFrame = YES;
@@ -677,7 +862,8 @@ void macos_view_set_visual(
         v.animVisualStart = CACurrentMediaTime();
         v.animVisualDur = (double)transition_ms / 1000.0;
         v.animVisualActive = YES;
-        ensure_display_link_running(surface, v);
+        [surface->animatingViews addObject:v];
+        ensure_display_link_running(surface);
         return;
     }
 
@@ -724,7 +910,34 @@ void macos_view_set_image(NshMacSurface* surface, uint32_t node_id, const char* 
     }
     v.imageObj = img;
     v.imageFit = fit;
-    [v setNeedsDisplay:YES];
+
+    if (v.layer != nil) {
+        if (v.imageLayer == nil) {
+            NshContentLayerDelegate* del = [[NshContentLayerDelegate alloc] init];
+            del.hostView = v;
+            CALayer* il = [CALayer layer];
+            il.delegate = del;
+            il.zPosition = 0.25;
+            il.masksToBounds = YES;
+            [v.layer addSublayer:il];
+            v.imageLayerDelegate = del;
+            v.imageLayer = il;
+        }
+        CGFloat scale = v.window ? v.window.backingScaleFactor : ([NSScreen mainScreen] ? [NSScreen mainScreen].backingScaleFactor : 2.0);
+        [CATransaction begin];
+        [CATransaction setDisableActions:YES];
+        v.imageLayer.frame = v.bounds;
+        v.imageLayer.contentsScale = scale;
+        v.imageLayer.contents = img ? [img layerContentsForContentsScale:scale] : nil;
+        if (fit == 1) {
+            v.imageLayer.contentsGravity = kCAGravityResizeAspectFill;
+        } else if (fit == 2) {
+            v.imageLayer.contentsGravity = kCAGravityResize;
+        } else {
+            v.imageLayer.contentsGravity = kCAGravityResizeAspect;
+        }
+        [CATransaction commit];
+    }
 }
 
 void macos_view_set_text(
@@ -751,7 +964,33 @@ void macos_view_set_text(
     }
     v.ctFrame = (CTFrameRef)ct_frame_retained;
     v.contentRect = CGRectMake(content_x, content_y, content_w, content_h);
-    [v setNeedsDisplay:YES];
+
+    if (v.layer != nil) {
+        if (v.contentLayer == nil && v.ctFrame != NULL) {
+            NshContentLayerDelegate* del = [[NshContentLayerDelegate alloc] init];
+            del.hostView = v;
+            CALayer* cl = [CALayer layer];
+            cl.delegate = del;
+            cl.zPosition = 0.5;
+            [v.layer addSublayer:cl];
+            v.contentLayerDelegate = del;
+            v.contentLayer = cl;
+        }
+        if (v.contentLayer != nil) {
+            CGFloat scale = v.window ? v.window.backingScaleFactor : ([NSScreen mainScreen] ? [NSScreen mainScreen].backingScaleFactor : 2.0);
+            [CATransaction begin];
+            [CATransaction setDisableActions:YES];
+            v.contentLayer.contentsScale = scale;
+            v.contentLayer.frame = v.contentRect;
+            if (v.ctFrame == NULL) {
+                v.contentLayer.contents = nil;
+            }
+            [CATransaction commit];
+            if (v.ctFrame != NULL) {
+                [v.contentLayer setNeedsDisplay];
+            }
+        }
+    }
 }
 
 void macos_view_set_events(
@@ -804,11 +1043,32 @@ void macos_view_set_input_style(NshMacSurface* surface, uint32_t node_id, float 
 void macos_view_set_scroll_content_size(NshMacSurface* surface, uint32_t node_id, float w, float h) {
     if (!surface) return;
     NshHostView* v = surface->views[@(node_id)];
-    if (!v || !v.scrollDocView) return;
+    if (!v || !v.scrollContainer) return;
     v.scrollContentSize = NSMakeSize((CGFloat)w, (CGFloat)h);
-    CGFloat docW = MAX(v.bounds.size.width, (CGFloat)w);
-    CGFloat docH = MAX(v.bounds.size.height, (CGFloat)h);
-    v.scrollDocView.frame = NSMakeRect(0.0, 0.0, docW, docH);
+    CGFloat maxScroll = MAX(0.0, (CGFloat)h - v.bounds.size.height);
+    if (v.scrollOffsetY > maxScroll) {
+        v.scrollOffsetY = maxScroll;
+        v.scrollDirtyReport = YES;
+        [surface->activeScrollViews addObject:v];
+        ensure_display_link_running(surface);
+    }
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
+    if (v.scrollBoundsCommitted) {
+        [v.scrollContainer setBoundsOrigin:NSMakePoint(0.0, v.scrollOffsetY)];
+    } else {
+        CGFloat deltaY = v.scrollOffsetY - v.scrollContainer.bounds.origin.y;
+        v.scrollContainer.layer.sublayerTransform = CATransform3DMakeTranslation(0.0, -deltaY, 0.0);
+    }
+    update_scrollbar_geometry(v, NO);
+    [CATransaction commit];
+}
+
+void macos_view_set_hidden(NshMacSurface* surface, uint32_t node_id, uint8_t hidden) {
+    if (!surface || node_id == 1) return;
+    NshHostView* v = surface->views[@(node_id)];
+    if (!v) return;
+    v.hidden = (hidden != 0);
 }
 
 void macos_view_set_input_value(NshMacSurface* surface, uint32_t node_id, const char* text, size_t len) {
@@ -845,6 +1105,9 @@ void macos_schedule_screenshot_and_quit(NshMacSurface* surface, const char* path
     if (!surface || !path) return;
     NSString* outPath = [NSString stringWithUTF8String:path];
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)delay_ms * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
+        for (NSNumber* key in surface->views) {
+            commit_scroll_bounds(surface->views[key]);
+        }
         NshHostView* root = surface->root_view;
         [root displayIfNeeded];
         NSBitmapImageRep* rep = [root bitmapImageRepForCachingDisplayInRect:root.bounds];

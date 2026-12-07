@@ -87,6 +87,7 @@ const macos_c = struct {
     extern fn macos_view_set_input_max_length(surface: *NshMacSurface, node_id: u32, max_length: u32) void;
     extern fn macos_view_set_input_style(surface: *NshMacSurface, node_id: u32, r: f32, g: f32, b: f32, a: f32, font_size: f32) void;
     extern fn macos_view_set_scroll_content_size(surface: *NshMacSurface, node_id: u32, width: f32, height: f32) void;
+    extern fn macos_view_set_hidden(surface: *NshMacSurface, node_id: u32, hidden: u8) void;
     extern fn macos_dispatch_main(fn_ptr: NshMacMainFn, ctx: ?*anyopaque) void;
     extern fn macos_schedule_quit_after_ms(ms: u32) void;
     extern fn macos_schedule_screenshot_and_quit(surface: *NshMacSurface, path: [*:0]const u8, delay_ms: u32) void;
@@ -216,8 +217,14 @@ pub const MacosBackend = struct {
         for (local.items) |*batch| {
             if (self.log_batches) {
                 std.debug.print(
-                    "[MountBatch] ops={d} items={d} layout_ran={} text_measures={d}\n",
-                    .{ batch.stats.ops_applied, batch.stats.items_emitted, batch.stats.layout_ran, batch.stats.text_measures },
+                    "[MountBatch] ops={d} items={d} layout_ran={} text_measures={d} cache_hits={d}\n",
+                    .{
+                        batch.stats.ops_applied,
+                        batch.stats.items_emitted,
+                        batch.stats.layout_ran,
+                        batch.stats.text_measures,
+                        batch.stats.text_measure_cache_hits,
+                    },
                 );
             }
 
@@ -309,6 +316,7 @@ pub const MacosBackend = struct {
                         scs.size.w,
                         scs.size.h,
                     ),
+                    .hidden => |h| macos_c.macos_view_set_hidden(self.surface, h.id, @intFromBool(h.hidden)),
                 }
             }
 

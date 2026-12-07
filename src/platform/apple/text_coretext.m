@@ -2,8 +2,65 @@
 #import <CoreFoundation/CoreFoundation.h>
 #import <CoreGraphics/CoreGraphics.h>
 #import <CoreText/CoreText.h>
-#import <Foundation/Foundation.h>
+#import <dispatch/dispatch.h>
 #include <math.h>
+#include <pthread.h>
+#include <string.h>
+
+#define FONT_CACHE_CAP 64
+
+typedef struct {
+    uint32_t size_bits;
+    uint8_t bold;
+    uint8_t used;
+    CTFontRef font;
+} FontCacheEntry;
+
+static pthread_mutex_t g_font_cache_mu = PTHREAD_MUTEX_INITIALIZER;
+static FontCacheEntry g_font_cache[FONT_CACHE_CAP];
+static size_t g_font_cache_next = 0;
+
+static CTFontRef get_cached_font(float font_size, uint8_t bold) {
+    uint32_t size_bits = 0;
+    memcpy(&size_bits, &font_size, sizeof(size_bits));
+    uint8_t b = (bold != 0) ? 1 : 0;
+
+    pthread_mutex_lock(&g_font_cache_mu);
+    for (size_t i = 0; i < FONT_CACHE_CAP; i++) {
+        if (g_font_cache[i].used && g_font_cache[i].size_bits == size_bits && g_font_cache[i].bold == b) {
+            CTFontRef hit = g_font_cache[i].font;
+            pthread_mutex_unlock(&g_font_cache_mu);
+            return hit;
+        }
+    }
+    CTFontRef created = CTFontCreateUIFontForLanguage(
+        b ? kCTFontUIFontEmphasizedSystem : kCTFontUIFontSystem,
+        (CGFloat)font_size,
+        NULL
+    );
+    if (created != NULL) {
+        size_t slot = g_font_cache_next;
+        g_font_cache_next = (g_font_cache_next + 1) % FONT_CACHE_CAP;
+        if (g_font_cache[slot].used && g_font_cache[slot].font != NULL) {
+            CFRelease(g_font_cache[slot].font);
+        }
+        g_font_cache[slot].size_bits = size_bits;
+        g_font_cache[slot].bold = b;
+        g_font_cache[slot].used = 1;
+        g_font_cache[slot].font = created;
+    }
+    pthread_mutex_unlock(&g_font_cache_mu);
+    return created;
+}
+
+static CGColorSpaceRef get_srgb_colorspace(void) {
+    static CGColorSpaceRef s_cs = NULL;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        s_cs = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+    });
+    return s_cs;
+}
 
 static CFAttributedStringRef create_attr_string(
     const char* text_ptr,
@@ -12,19 +69,25 @@ static CFAttributedStringRef create_attr_string(
     uint8_t bold,
     CGColorRef color_ref
 ) {
-    NSString* str = @"";
+    CFStringRef cf_str = NULL;
+    BOOL release_str = NO;
     if (text_ptr != NULL && text_len > 0) {
-        str = [[NSString alloc] initWithBytes:text_ptr length:text_len encoding:NSUTF8StringEncoding];
-        if (!str) {
-            str = @"";
+        cf_str = CFStringCreateWithBytes(
+            kCFAllocatorDefault,
+            (const UInt8*)text_ptr,
+            (CFIndex)text_len,
+            kCFStringEncodingUTF8,
+            false
+        );
+        if (cf_str != NULL) {
+            release_str = YES;
         }
     }
+    if (cf_str == NULL) {
+        cf_str = CFSTR("");
+    }
 
-    CTFontRef font = CTFontCreateUIFontForLanguage(
-        bold ? kCTFontUIFontEmphasizedSystem : kCTFontUIFontSystem,
-        (CGFloat)font_size,
-        NULL
-    );
+    CTFontRef font = get_cached_font(font_size, bold);
 
     CFMutableDictionaryRef attrs = CFDictionaryCreateMutable(
         kCFAllocatorDefault,
@@ -32,19 +95,23 @@ static CFAttributedStringRef create_attr_string(
         &kCFTypeDictionaryKeyCallBacks,
         &kCFTypeDictionaryValueCallBacks
     );
-    CFDictionarySetValue(attrs, kCTFontAttributeName, font);
+    if (font != NULL) {
+        CFDictionarySetValue(attrs, kCTFontAttributeName, font);
+    }
     if (color_ref != NULL) {
         CFDictionarySetValue(attrs, kCTForegroundColorAttributeName, color_ref);
     }
 
     CFAttributedStringRef attr_str = CFAttributedStringCreate(
         kCFAllocatorDefault,
-        (__bridge CFStringRef)str,
+        cf_str,
         attrs
     );
 
     CFRelease(attrs);
-    CFRelease(font);
+    if (release_str) {
+        CFRelease(cf_str);
+    }
     return attr_str;
 }
 
@@ -97,10 +164,9 @@ void* apple_text_layout(
         return NULL;
     }
 
-    CGColorSpaceRef cs = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+    CGColorSpaceRef cs = get_srgb_colorspace();
     CGFloat comps[4] = { (CGFloat)r, (CGFloat)g, (CGFloat)b, (CGFloat)a };
     CGColorRef color = CGColorCreate(cs, comps);
-    CGColorSpaceRelease(cs);
 
     CFAttributedStringRef attr_str = create_attr_string(text_ptr, text_len, font_size, bold, color);
     CTFramesetterRef framesetter = CTFramesetterCreateWithAttributedString(attr_str);

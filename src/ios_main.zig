@@ -52,6 +52,11 @@ fn onIosReady(backend: *ios.IosBackend, width: f32, height: f32) void {
             r.dispatchScroll(id, oy, vh);
         }
 
+        fn onBindListCells(sp: *anyopaque, binds: []const core.list.CellBind) void {
+            const r: *mini_nsh.js.quickjs.QuickJsRuntime = @ptrCast(@alignCast(sp));
+            r.bindListCells(binds);
+        }
+
         fn onExit(sp: *anyopaque) void {
             const r: *mini_nsh.js.quickjs.QuickJsRuntime = @ptrCast(@alignCast(sp));
             r.deinit();
@@ -66,6 +71,7 @@ fn onIosReady(backend: *ios.IosBackend, width: f32, height: f32) void {
         .on_press = IosJsCtx.onPress,
         .on_input = IosJsCtx.onInput,
         .on_scroll = IosJsCtx.onScroll,
+        .on_bind_list_cells = IosJsCtx.onBindListCells,
         .on_thread_exit = IosJsCtx.onExit,
     }) catch return;
 }
