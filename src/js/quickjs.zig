@@ -104,6 +104,7 @@ const NshJsHostCallbacks = extern struct {
     set_input_value: *const fn (?*anyopaque, u32, [*]const u8, usize) callconv(.c) void,
     set_input_placeholder: *const fn (?*anyopaque, u32, [*]const u8, usize) callconv(.c) void,
     set_style: *const fn (?*anyopaque, u32, *const NshJsStyle) callconv(.c) void,
+    set_class: *const fn (?*anyopaque, u32, [*]const u8, usize) callconv(.c) void,
     set_state_style: *const fn (?*anyopaque, u32, u8, *const NshJsStateStyle) callconv(.c) void,
     set_disabled: *const fn (?*anyopaque, u32, u8) callconv(.c) void,
     set_input_max_length: *const fn (?*anyopaque, u32, u32) callconv(.c) void,
@@ -183,6 +184,7 @@ pub const QuickJsRuntime = struct {
             .set_input_value = cbSetInputValue,
             .set_input_placeholder = cbSetInputPlaceholder,
             .set_style = cbSetStyle,
+            .set_class = cbSetClass,
             .set_state_style = cbSetStateStyle,
             .set_disabled = cbSetDisabled,
             .set_input_max_length = cbSetInputMaxLength,
@@ -398,6 +400,11 @@ pub const QuickJsRuntime = struct {
         if (toStateStyle(js_st.disabled_style)) |ds| style.disabled_style = ds;
 
         self.core.pushOp(.{ .set_style = .{ .id = id, .style = style } }) catch {};
+    }
+
+    fn cbSetClass(userdata: ?*anyopaque, id: u32, ptr: [*]const u8, len: usize) callconv(.c) void {
+        const self = fromPtr(userdata);
+        self.core.pushOp(.{ .set_class = .{ .id = id, .class_name = ptr[0..len] } }) catch {};
     }
 
     fn cbSetStateStyle(userdata: ?*anyopaque, id: u32, slot: u8, js_ss: *const NshJsStateStyle) callconv(.c) void {

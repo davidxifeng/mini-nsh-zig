@@ -264,6 +264,7 @@ pub const Op = union(enum) {
     remove: struct { id: NodeId },
     delete: struct { id: NodeId },
     set_style: struct { id: NodeId, style: Style },
+    set_class: struct { id: NodeId, class_name: []const u8 },
     set_state_style: struct { id: NodeId, slot: StateSlot, state_style: ?StateStyle },
     set_text: struct { id: NodeId, text: []const u8 },
     set_input_value: struct { id: NodeId, value: []const u8 },

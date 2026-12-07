@@ -64,6 +64,7 @@ declare module "nsh" {
   export function mount(root: () => JSX.Element): void;
 
   export interface ViewProps {
+    class?: string;
     style?: Style;
     hoverStyle?: StateStyle;
     activeStyle?: StateStyle;
@@ -75,11 +76,13 @@ declare module "nsh" {
   }
 
   export interface TextProps {
+    class?: string;
     style?: Style;
     children?: string | number | Array<string | number>;
   }
 
   export interface InputProps {
+    class?: string;
     style?: Style;
     focusStyle?: StateStyle;
     disabledStyle?: StateStyle;

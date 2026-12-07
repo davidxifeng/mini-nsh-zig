@@ -583,6 +583,19 @@ static JSValue js_set_style(JSContext* ctx, JSValue this_val, int argc, JSValue*
     return JS_UNDEFINED;
 }
 
+static JSValue js_set_class(JSContext* ctx, JSValue this_val, int argc, JSValue* argv) {
+    NshQjsRuntime* rt = get_rt(ctx);
+    uint32_t id = 0;
+    if (argc < 2 || JS_ToUint32(ctx, &id, argv[0])) return JS_EXCEPTION;
+    size_t len = 0;
+    const char* s = JS_ToCStringLen(ctx, &len, argv[1]);
+    if (s) {
+        rt->cbs.set_class(rt->userdata, id, s, len);
+        JS_FreeCString(ctx, s);
+    }
+    return JS_UNDEFINED;
+}
+
 static JSValue js_set_disabled(JSContext* ctx, JSValue this_val, int argc, JSValue* argv) {
     NshQjsRuntime* rt = get_rt(ctx);
     uint32_t id = 0;
@@ -709,6 +722,15 @@ static void apply_rt_prop(JSContext* ctx, NshQjsRuntime* rt, uint32_t id, const 
         NshJsStyle st;
         parse_style_obj(ctx, val, &st);
         rt->cbs.set_style(rt->userdata, id, &st);
+    } else if (strcmp(name, "class") == 0 || strcmp(name, "className") == 0) {
+        size_t len = 0;
+        const char* s = JS_ToCStringLen(ctx, &len, val);
+        if (s) {
+            rt->cbs.set_class(rt->userdata, id, s, len);
+            JS_FreeCString(ctx, s);
+        } else {
+            rt->cbs.set_class(rt->userdata, id, "", 0);
+        }
     } else if (strcmp(name, "hoverStyle") == 0) {
         NshJsStateStyle ss;
         parse_state_style_obj(ctx, val, &ss);
@@ -955,6 +977,7 @@ static const JSCFunctionListEntry nsh_module_funcs[] = {
     JS_CFUNC_DEF("setInputMaxLength", 2, js_set_input_max_length),
     JS_CFUNC_DEF("setDisabled", 2, js_set_disabled),
     JS_CFUNC_DEF("setStyle", 2, js_set_style),
+    JS_CFUNC_DEF("setClass", 2, js_set_class),
     JS_CFUNC_DEF("onPress", 2, js_on_press),
     JS_CFUNC_DEF("onInputChange", 2, js_on_input_change),
     JS_PROP_INT32_DEF("ROOT_ID", 1, JS_PROP_CONFIGURABLE),

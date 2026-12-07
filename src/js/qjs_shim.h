@@ -92,6 +92,7 @@ typedef struct NshJsHostCallbacks {
     void (*set_input_value)(void* userdata, uint32_t id, const char* ptr, size_t len);
     void (*set_input_placeholder)(void* userdata, uint32_t id, const char* ptr, size_t len);
     void (*set_style)(void* userdata, uint32_t id, const NshJsStyle* style);
+    void (*set_class)(void* userdata, uint32_t id, const char* ptr, size_t len);
     void (*set_state_style)(void* userdata, uint32_t id, uint8_t state_slot, const NshJsStateStyle* state_style);
     void (*set_disabled)(void* userdata, uint32_t id, uint8_t disabled);
     void (*set_input_max_length)(void* userdata, uint32_t id, uint32_t max_length);

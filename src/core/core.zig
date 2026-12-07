@@ -9,6 +9,7 @@
 
 const std = @import("std");
 const ops = @import("ops.zig");
+const tailwind = @import("tailwind.zig");
 const mount = @import("mount.zig");
 const taffy_mod = @import("taffy.zig");
 
@@ -20,6 +21,8 @@ const Node = struct {
     children: std.ArrayList(ops.NodeId) = .empty,
 
     style: ops.Style = .{},
+    class_parsed: ?tailwind.ParsedClasses = null,
+    inline_style: ?ops.Style = null,
     state_overrides: [4]?ops.StateStyle = .{ null, null, null, null },
     interaction: ops.InteractionState = .{},
     text_content: []u8 = &.{},
@@ -55,18 +58,23 @@ const Node = struct {
             .corner_radius = self.style.corner_radius,
             .opacity = self.style.opacity,
         };
+        const c_states: [4]?ops.StateStyle = if (self.class_parsed) |cp| cp.states else .{ null, null, null, null };
         if (self.interaction.hovered) {
+            if (c_states[0]) |cs| cs.applyTo(&out);
             if (self.style.hover_bg) |v| out.bg = v;
             if (self.state_overrides[0] orelse self.style.hover_style) |ss| ss.applyTo(&out);
         }
         if (self.interaction.focused) {
+            if (c_states[2]) |cs| cs.applyTo(&out);
             if (self.state_overrides[2] orelse self.style.focus_style) |ss| ss.applyTo(&out);
         }
         if (self.interaction.active) {
+            if (c_states[1]) |cs| cs.applyTo(&out);
             if (self.style.active_bg) |v| out.bg = v;
             if (self.state_overrides[1] orelse self.style.active_style) |ss| ss.applyTo(&out);
         }
         if (self.interaction.disabled) {
+            if (c_states[3]) |cs| cs.applyTo(&out);
             if (self.state_overrides[3] orelse self.style.disabled_style) |ss| ss.applyTo(&out);
         }
         return out;
@@ -145,6 +153,11 @@ pub const Core = struct {
                 const duped = try self.alloc.dupe(u8, st.text);
                 try self.pending_strings.append(self.alloc, duped);
                 try self.pending_ops.append(self.alloc, .{ .set_text = .{ .id = st.id, .text = duped } });
+            },
+            .set_class => |sc| {
+                const duped = try self.alloc.dupe(u8, sc.class_name);
+                try self.pending_strings.append(self.alloc, duped);
+                try self.pending_ops.append(self.alloc, .{ .set_class = .{ .id = sc.id, .class_name = duped } });
             },
             .set_input_value => |sv| {
                 const duped = try self.alloc.dupe(u8, sv.value);
@@ -400,47 +413,13 @@ pub const Core = struct {
             },
             .set_style => |ss| {
                 const node = self.getNodeMut(ss.id) orelse return;
-                const old_style = node.style;
-                var new_style = ss.style;
-                if (ss.id == ops.ROOT_ID) {
-                    if (new_style.width == .auto) new_style.width = .{ .px = self.viewport.w };
-                    if (new_style.height == .auto) new_style.height = .{ .px = self.viewport.h };
-                }
-                node.style = new_style;
-                if (!old_style.layoutEql(new_style)) {
-                    self.taffy.setStyle(node.taffy_id, new_style);
-                    self.taffy.markDirty(node.taffy_id);
-                    self.layout_dirty = true;
-                }
-                node.visual_dirty = true;
-                // Hover/active/focus tracking may start or stop if state styles changed.
-                if ((old_style.hover_bg != null or old_style.hover_style != null) != (new_style.hover_bg != null or new_style.hover_style != null) or
-                    (old_style.active_bg != null or old_style.active_style != null) != (new_style.active_bg != null or new_style.active_style != null) or
-                    (old_style.focus_style != null) != (new_style.focus_style != null))
-                {
-                    node.events_dirty = true;
-                }
-                if (node.tag == .text) {
-                    if (!old_style.text_color.eql(new_style.text_color) or
-                        old_style.font_size != new_style.font_size or
-                        old_style.font_bold != new_style.font_bold)
-                    {
-                        node.text_dirty = true;
-                        if (old_style.font_size != new_style.font_size or old_style.font_bold != new_style.font_bold) {
-                            self.taffy.markDirty(node.taffy_id);
-                            self.layout_dirty = true;
-                        }
-                    }
-                }
-                if (node.tag == .input) {
-                    if (!old_style.text_color.eql(new_style.text_color) or old_style.font_size != new_style.font_size) {
-                        node.input_style_dirty = true;
-                    }
-                    if (old_style.font_size != new_style.font_size) {
-                        self.taffy.markDirty(node.taffy_id);
-                        self.layout_dirty = true;
-                    }
-                }
+                node.inline_style = ss.style;
+                try self.applyEffectiveStyle(ss.id);
+            },
+            .set_class => |sc| {
+                const node = self.getNodeMut(sc.id) orelse return;
+                node.class_parsed = tailwind.parse(sc.class_name);
+                try self.applyEffectiveStyle(sc.id);
             },
             .set_state_style => |st_op| {
                 const node = self.getNodeMut(st_op.id) orelse return;
@@ -584,9 +563,10 @@ pub const Core = struct {
             }
         }
 
-        const track_hover = (node.style.hover_bg != null or node.style.hover_style != null or node.state_overrides[0] != null);
-        const track_active = (node.style.active_bg != null or node.style.active_style != null or node.state_overrides[1] != null) or node.event_mask.press;
-        const track_focus = (node.style.focus_style != null or node.state_overrides[2] != null) or (node.tag == .input);
+        const c_states: [4]?ops.StateStyle = if (node.class_parsed) |cp| cp.states else .{ null, null, null, null };
+        const track_hover = (node.style.hover_bg != null or node.style.hover_style != null or node.state_overrides[0] != null or c_states[0] != null);
+        const track_active = (node.style.active_bg != null or node.style.active_style != null or node.state_overrides[1] != null or c_states[1] != null) or node.event_mask.press;
+        const track_focus = (node.style.focus_style != null or node.state_overrides[2] != null or c_states[2] != null) or (node.tag == .input);
         const disabled = node.interaction.disabled;
         const events_changed = node.events_dirty or
             (if (node.last_events) |le| !le.eql(node.event_mask) else false) or
@@ -618,7 +598,86 @@ pub const Core = struct {
             try self.emitSubtreeDiffs(cid, text_engine, items, owned_strings);
         }
     }
+    fn applyEffectiveStyle(self: *Core, id: ops.NodeId) !void {
+        const node = self.getNodeMut(id) orelse return;
+        const old_style = node.style;
+        var merged = if (node.class_parsed) |cp| cp.style else ops.Style{};
+        if (node.inline_style) |inl| {
+            merged = mergeInlineStyle(merged, inl);
+        }
+        if (id == ops.ROOT_ID) {
+            if (merged.width == .auto) merged.width = .{ .px = self.viewport.w };
+            if (merged.height == .auto) merged.height = .{ .px = self.viewport.h };
+        }
+        node.style = merged;
+        if (!old_style.layoutEql(merged)) {
+            self.taffy.setStyle(node.taffy_id, merged);
+            self.taffy.markDirty(node.taffy_id);
+            self.layout_dirty = true;
+        }
+        node.visual_dirty = true;
+        node.events_dirty = true;
+        if (node.tag == .text) {
+            if (!old_style.text_color.eql(merged.text_color) or
+                old_style.font_size != merged.font_size or
+                old_style.font_bold != merged.font_bold)
+            {
+                node.text_dirty = true;
+                if (old_style.font_size != merged.font_size or old_style.font_bold != merged.font_bold) {
+                    self.taffy.markDirty(node.taffy_id);
+                    self.layout_dirty = true;
+                }
+            }
+        }
+        if (node.tag == .input) {
+            if (!old_style.text_color.eql(merged.text_color) or old_style.font_size != merged.font_size) {
+                node.input_style_dirty = true;
+            }
+            if (old_style.font_size != merged.font_size) {
+                self.taffy.markDirty(node.taffy_id);
+                self.layout_dirty = true;
+            }
+        }
+    }
 };
+
+fn mergeInlineStyle(base: ops.Style, inl: ops.Style) ops.Style {
+    var out = base;
+    const def = ops.Style{};
+    if (inl.display != def.display) out.display = inl.display;
+    if (inl.flex_direction != def.flex_direction) out.flex_direction = inl.flex_direction;
+    if (inl.justify_content != def.justify_content) out.justify_content = inl.justify_content;
+    if (inl.align_items != def.align_items) out.align_items = inl.align_items;
+    if (inl.align_self != def.align_self) out.align_self = inl.align_self;
+    if (inl.flex_wrap != def.flex_wrap) out.flex_wrap = inl.flex_wrap;
+    if (inl.flex_grow != def.flex_grow) out.flex_grow = inl.flex_grow;
+    if (inl.flex_shrink != def.flex_shrink) out.flex_shrink = inl.flex_shrink;
+    if (!inl.width.eql(def.width)) out.width = inl.width;
+    if (!inl.height.eql(def.height)) out.height = inl.height;
+    if (!inl.min_width.eql(def.min_width)) out.min_width = inl.min_width;
+    if (!inl.min_height.eql(def.min_height)) out.min_height = inl.min_height;
+    if (!inl.max_width.eql(def.max_width)) out.max_width = inl.max_width;
+    if (!inl.max_height.eql(def.max_height)) out.max_height = inl.max_height;
+    if (!inl.padding.eql(def.padding)) out.padding = inl.padding;
+    if (!inl.margin.eql(def.margin)) out.margin = inl.margin;
+    if (inl.gap_w != def.gap_w) out.gap_w = inl.gap_w;
+    if (inl.gap_h != def.gap_h) out.gap_h = inl.gap_h;
+    if (inl.bg) |v| out.bg = v;
+    if (inl.hover_bg) |v| out.hover_bg = v;
+    if (inl.active_bg) |v| out.active_bg = v;
+    if (inl.hover_style) |v| out.hover_style = v;
+    if (inl.active_style) |v| out.active_style = v;
+    if (inl.focus_style) |v| out.focus_style = v;
+    if (inl.disabled_style) |v| out.disabled_style = v;
+    if (inl.border_color) |v| out.border_color = v;
+    if (inl.border_width != def.border_width) out.border_width = inl.border_width;
+    if (inl.corner_radius != def.corner_radius) out.corner_radius = inl.corner_radius;
+    if (inl.opacity != def.opacity) out.opacity = inl.opacity;
+    if (!inl.text_color.eql(def.text_color)) out.text_color = inl.text_color;
+    if (inl.font_size != def.font_size) out.font_size = inl.font_size;
+    if (inl.font_bold != def.font_bold) out.font_bold = inl.font_bold;
+    return out;
+}
 
 fn removeFromList(list: *std.ArrayList(ops.NodeId), target: ops.NodeId) void {
     var i: usize = 0;

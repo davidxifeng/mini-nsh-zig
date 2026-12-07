@@ -1,0 +1,443 @@
+//! Native Zig Tailwind-subset utility parser (`class="..."`).
+//!
+//! Zero heap allocations on the hot path: parses space-separated utility tokens directly
+//! into `ops.Style` + `ops.StateStyle` (`hover:`, `active:`, `focus:`, `disabled:`).
+
+const std = @import("std");
+const ops = @import("ops.zig");
+
+pub const ParsedClasses = struct {
+    style: ops.Style = .{},
+    states: [4]?ops.StateStyle = .{ null, null, null, null },
+
+    // Track which style groups were explicitly set by `class` so inline `style`
+    // overrides cleanly without clobbering.
+    has_display: bool = false,
+    has_flex_direction: bool = false,
+    has_justify: bool = false,
+    has_align: bool = false,
+    has_flex_wrap: bool = false,
+    has_flex_grow: bool = false,
+    has_flex_shrink: bool = false,
+    has_width: bool = false,
+    has_height: bool = false,
+    has_min_width: bool = false,
+    has_min_height: bool = false,
+    has_pad_t: bool = false,
+    has_pad_r: bool = false,
+    has_pad_b: bool = false,
+    has_pad_l: bool = false,
+    has_mar_t: bool = false,
+    has_mar_r: bool = false,
+    has_mar_b: bool = false,
+    has_mar_l: bool = false,
+    has_gap_w: bool = false,
+    has_gap_h: bool = false,
+    has_bg: bool = false,
+    has_border_color: bool = false,
+    has_border_width: bool = false,
+    has_corner_radius: bool = false,
+    has_opacity: bool = false,
+    has_text_color: bool = false,
+    has_font_size: bool = false,
+    has_font_bold: bool = false,
+};
+
+pub fn parse(class_str: []const u8) ParsedClasses {
+    var out = ParsedClasses{};
+    var it = std.mem.tokenizeAny(u8, class_str, " \t\r\n");
+    while (it.next()) |tok| {
+        if (std.mem.startsWith(u8, tok, "hover:")) {
+            applyStateToken(&out.states[0], tok["hover:".len..]);
+        } else if (std.mem.startsWith(u8, tok, "active:")) {
+            applyStateToken(&out.states[1], tok["active:".len..]);
+        } else if (std.mem.startsWith(u8, tok, "focus:")) {
+            applyStateToken(&out.states[2], tok["focus:".len..]);
+        } else if (std.mem.startsWith(u8, tok, "disabled:")) {
+            applyStateToken(&out.states[3], tok["disabled:".len..]);
+        } else {
+            applyBaseToken(&out, tok);
+        }
+    }
+    return out;
+}
+
+fn applyStateToken(slot: *?ops.StateStyle, tok: []const u8) void {
+    var ss = slot.* orelse ops.StateStyle{};
+    var matched = true;
+    if (std.mem.startsWith(u8, tok, "bg-")) {
+        if (parseColor(tok[3..])) |c| ss.bg = c else matched = false;
+    } else if (std.mem.startsWith(u8, tok, "border-")) {
+        const rest = tok[7..];
+        if (std.mem.eql(u8, rest, "0")) ss.border_width = 0 else if (std.mem.eql(u8, rest, "2")) ss.border_width = 2 else if (std.mem.eql(u8, rest, "4")) ss.border_width = 4 else if (parseColor(rest)) |c| ss.border_color = c else matched = false;
+    } else if (std.mem.eql(u8, tok, "border")) {
+        ss.border_width = 1;
+    } else if (parseRadius(tok)) |r| {
+        ss.corner_radius = r;
+    } else if (parseOpacity(tok)) |op| {
+        ss.opacity = op;
+    } else {
+        matched = false;
+    }
+    if (matched) slot.* = ss;
+}
+
+fn applyBaseToken(out: *ParsedClasses, tok: []const u8) void {
+    // Display & Flex
+    if (std.mem.eql(u8, tok, "flex")) {
+        out.style.display = .flex;
+        out.has_display = true;
+    } else if (std.mem.eql(u8, tok, "block")) {
+        out.style.display = .block;
+        out.has_display = true;
+    } else if (std.mem.eql(u8, tok, "hidden")) {
+        out.style.display = .none;
+        out.has_display = true;
+    } else if (std.mem.eql(u8, tok, "flex-row")) {
+        out.style.flex_direction = .row;
+        out.has_flex_direction = true;
+    } else if (std.mem.eql(u8, tok, "flex-col")) {
+        out.style.flex_direction = .column;
+        out.has_flex_direction = true;
+    } else if (std.mem.eql(u8, tok, "flex-wrap")) {
+        out.style.flex_wrap = true;
+        out.has_flex_wrap = true;
+    } else if (std.mem.eql(u8, tok, "flex-1")) {
+        out.style.flex_grow = 1;
+        out.style.flex_shrink = 1;
+        out.has_flex_grow = true;
+        out.has_flex_shrink = true;
+    } else if (std.mem.eql(u8, tok, "shrink-0")) {
+        out.style.flex_shrink = 0;
+        out.has_flex_shrink = true;
+    } else if (std.mem.eql(u8, tok, "grow")) {
+        out.style.flex_grow = 1;
+        out.has_flex_grow = true;
+    } else if (std.mem.eql(u8, tok, "items-start")) {
+        out.style.align_items = .flex_start;
+        out.has_align = true;
+    } else if (std.mem.eql(u8, tok, "items-center")) {
+        out.style.align_items = .center;
+        out.has_align = true;
+    } else if (std.mem.eql(u8, tok, "items-end")) {
+        out.style.align_items = .flex_end;
+        out.has_align = true;
+    } else if (std.mem.eql(u8, tok, "items-stretch")) {
+        out.style.align_items = .stretch;
+        out.has_align = true;
+    } else if (std.mem.eql(u8, tok, "justify-start")) {
+        out.style.justify_content = .flex_start;
+        out.has_justify = true;
+    } else if (std.mem.eql(u8, tok, "justify-center")) {
+        out.style.justify_content = .center;
+        out.has_justify = true;
+    } else if (std.mem.eql(u8, tok, "justify-end")) {
+        out.style.justify_content = .flex_end;
+        out.has_justify = true;
+    } else if (std.mem.eql(u8, tok, "justify-between")) {
+        out.style.justify_content = .space_between;
+        out.has_justify = true;
+    } else if (std.mem.eql(u8, tok, "justify-around")) {
+        out.style.justify_content = .space_around;
+        out.has_justify = true;
+    } else if (std.mem.eql(u8, tok, "justify-evenly")) {
+        out.style.justify_content = .space_evenly;
+        out.has_justify = true;
+    }
+    // Padding
+    else if (std.mem.startsWith(u8, tok, "p-")) {
+        if (parseSpace(tok[2..])) |v| {
+            out.style.padding = ops.Edges.all(v);
+            out.has_pad_t = true;
+            out.has_pad_r = true;
+            out.has_pad_b = true;
+            out.has_pad_l = true;
+        }
+    } else if (std.mem.startsWith(u8, tok, "px-")) {
+        if (parseSpace(tok[3..])) |v| {
+            out.style.padding.left = v;
+            out.style.padding.right = v;
+            out.has_pad_l = true;
+            out.has_pad_r = true;
+        }
+    } else if (std.mem.startsWith(u8, tok, "py-")) {
+        if (parseSpace(tok[3..])) |v| {
+            out.style.padding.top = v;
+            out.style.padding.bottom = v;
+            out.has_pad_t = true;
+            out.has_pad_b = true;
+        }
+    } else if (std.mem.startsWith(u8, tok, "pt-")) {
+        if (parseSpace(tok[3..])) |v| {
+            out.style.padding.top = v;
+            out.has_pad_t = true;
+        }
+    } else if (std.mem.startsWith(u8, tok, "pr-")) {
+        if (parseSpace(tok[3..])) |v| {
+            out.style.padding.right = v;
+            out.has_pad_r = true;
+        }
+    } else if (std.mem.startsWith(u8, tok, "pb-")) {
+        if (parseSpace(tok[3..])) |v| {
+            out.style.padding.bottom = v;
+            out.has_pad_b = true;
+        }
+    } else if (std.mem.startsWith(u8, tok, "pl-")) {
+        if (parseSpace(tok[3..])) |v| {
+            out.style.padding.left = v;
+            out.has_pad_l = true;
+        }
+    }
+    // Margin
+    else if (std.mem.startsWith(u8, tok, "m-")) {
+        if (parseSpace(tok[2..])) |v| {
+            out.style.margin = ops.Edges.all(v);
+            out.has_mar_t = true;
+            out.has_mar_r = true;
+            out.has_mar_b = true;
+            out.has_mar_l = true;
+        }
+    } else if (std.mem.startsWith(u8, tok, "mx-")) {
+        if (parseSpace(tok[3..])) |v| {
+            out.style.margin.left = v;
+            out.style.margin.right = v;
+            out.has_mar_l = true;
+            out.has_mar_r = true;
+        }
+    } else if (std.mem.startsWith(u8, tok, "my-")) {
+        if (parseSpace(tok[3..])) |v| {
+            out.style.margin.top = v;
+            out.style.margin.bottom = v;
+            out.has_mar_t = true;
+            out.has_mar_b = true;
+        }
+    } else if (std.mem.startsWith(u8, tok, "mt-")) {
+        if (parseSpace(tok[3..])) |v| {
+            out.style.margin.top = v;
+            out.has_mar_t = true;
+        }
+    } else if (std.mem.startsWith(u8, tok, "mr-")) {
+        if (parseSpace(tok[3..])) |v| {
+            out.style.margin.right = v;
+            out.has_mar_r = true;
+        }
+    } else if (std.mem.startsWith(u8, tok, "mb-")) {
+        if (parseSpace(tok[3..])) |v| {
+            out.style.margin.bottom = v;
+            out.has_mar_b = true;
+        }
+    } else if (std.mem.startsWith(u8, tok, "ml-")) {
+        if (parseSpace(tok[3..])) |v| {
+            out.style.margin.left = v;
+            out.has_mar_l = true;
+        }
+    }
+    // Gap
+    else if (std.mem.startsWith(u8, tok, "gap-x-")) {
+        if (parseSpace(tok[6..])) |v| {
+            out.style.gap_w = v;
+            out.has_gap_w = true;
+        }
+    } else if (std.mem.startsWith(u8, tok, "gap-y-")) {
+        if (parseSpace(tok[6..])) |v| {
+            out.style.gap_h = v;
+            out.has_gap_h = true;
+        }
+    } else if (std.mem.startsWith(u8, tok, "gap-")) {
+        if (parseSpace(tok[4..])) |v| {
+            out.style.gap_w = v;
+            out.style.gap_h = v;
+            out.has_gap_w = true;
+            out.has_gap_h = true;
+        }
+    }
+    // Sizing
+    else if (std.mem.eql(u8, tok, "w-full")) {
+        out.style.width = .{ .percent = 1.0 };
+        out.has_width = true;
+    } else if (std.mem.eql(u8, tok, "h-full")) {
+        out.style.height = .{ .percent = 1.0 };
+        out.has_height = true;
+    } else if (std.mem.startsWith(u8, tok, "w-")) {
+        if (parseSpace(tok[2..])) |v| {
+            out.style.width = .{ .px = v };
+            out.has_width = true;
+        }
+    } else if (std.mem.startsWith(u8, tok, "h-")) {
+        if (parseSpace(tok[2..])) |v| {
+            out.style.height = .{ .px = v };
+            out.has_height = true;
+        }
+    } else if (std.mem.startsWith(u8, tok, "min-w-")) {
+        if (parseSpace(tok[6..])) |v| {
+            out.style.min_width = .{ .px = v };
+            out.has_min_width = true;
+        }
+    } else if (std.mem.startsWith(u8, tok, "min-h-")) {
+        if (parseSpace(tok[6..])) |v| {
+            out.style.min_height = .{ .px = v };
+            out.has_min_height = true;
+        }
+    }
+    // Radius & Border & Opacity
+    else if (parseRadius(tok)) |r| {
+        out.style.corner_radius = r;
+        out.has_corner_radius = true;
+    } else if (std.mem.eql(u8, tok, "border")) {
+        out.style.border_width = 1;
+        out.has_border_width = true;
+    } else if (std.mem.startsWith(u8, tok, "border-")) {
+        const rest = tok[7..];
+        if (std.mem.eql(u8, rest, "0")) {
+            out.style.border_width = 0;
+            out.has_border_width = true;
+        } else if (std.mem.eql(u8, rest, "2")) {
+            out.style.border_width = 2;
+            out.has_border_width = true;
+        } else if (std.mem.eql(u8, rest, "4")) {
+            out.style.border_width = 4;
+            out.has_border_width = true;
+        } else if (parseColor(rest)) |c| {
+            out.style.border_color = c;
+            out.has_border_color = true;
+        }
+    } else if (parseOpacity(tok)) |op| {
+        out.style.opacity = op;
+        out.has_opacity = true;
+    }
+    // Typography
+    else if (std.mem.eql(u8, tok, "text-xs")) {
+        out.style.font_size = 12;
+        out.has_font_size = true;
+    } else if (std.mem.eql(u8, tok, "text-sm")) {
+        out.style.font_size = 13;
+        out.has_font_size = true;
+    } else if (std.mem.eql(u8, tok, "text-base")) {
+        out.style.font_size = 14;
+        out.has_font_size = true;
+    } else if (std.mem.eql(u8, tok, "text-lg")) {
+        out.style.font_size = 16;
+        out.has_font_size = true;
+    } else if (std.mem.eql(u8, tok, "text-xl")) {
+        out.style.font_size = 18;
+        out.has_font_size = true;
+    } else if (std.mem.eql(u8, tok, "text-2xl")) {
+        out.style.font_size = 20;
+        out.has_font_size = true;
+    } else if (std.mem.eql(u8, tok, "font-bold") or std.mem.eql(u8, tok, "font-semibold")) {
+        out.style.font_bold = true;
+        out.has_font_bold = true;
+    } else if (std.mem.eql(u8, tok, "font-normal") or std.mem.eql(u8, tok, "font-medium")) {
+        out.style.font_bold = false;
+        out.has_font_bold = true;
+    }
+    // Colors
+    else if (std.mem.startsWith(u8, tok, "bg-")) {
+        if (parseColor(tok[3..])) |c| {
+            out.style.bg = c;
+            out.has_bg = true;
+        }
+    } else if (std.mem.startsWith(u8, tok, "text-")) {
+        if (parseColor(tok[5..])) |c| {
+            out.style.text_color = c;
+            out.has_text_color = true;
+        }
+    }
+}
+
+fn parseRadius(tok: []const u8) ?f32 {
+    if (std.mem.eql(u8, tok, "rounded-none")) return 0;
+    if (std.mem.eql(u8, tok, "rounded-sm")) return 4;
+    if (std.mem.eql(u8, tok, "rounded")) return 6;
+    if (std.mem.eql(u8, tok, "rounded-md")) return 8;
+    if (std.mem.eql(u8, tok, "rounded-lg")) return 10;
+    if (std.mem.eql(u8, tok, "rounded-xl")) return 12;
+    if (std.mem.eql(u8, tok, "rounded-2xl")) return 16;
+    if (std.mem.eql(u8, tok, "rounded-full")) return 9999;
+    return null;
+}
+
+fn parseOpacity(tok: []const u8) ?f32 {
+    if (!std.mem.startsWith(u8, tok, "opacity-")) return null;
+    const n = std.fmt.parseFloat(f32, tok[8..]) catch return null;
+    return std.math.clamp(n / 100.0, 0.0, 1.0);
+}
+
+fn parseSpace(s: []const u8) ?f32 {
+    if (std.mem.startsWith(u8, s, "[") and std.mem.endsWith(u8, s, "px]")) {
+        return std.fmt.parseFloat(f32, s[1 .. s.len - 3]) catch null;
+    }
+    if (std.mem.eql(u8, s, "px")) return 1;
+    const n = std.fmt.parseFloat(f32, s) catch return null;
+    return n * 4.0;
+}
+
+fn parseColor(s: []const u8) ?ops.Color {
+    if (std.mem.startsWith(u8, s, "[#") and std.mem.endsWith(u8, s, "]")) {
+        const hex = s[2 .. s.len - 1];
+        if (hex.len == 6) {
+            const v = std.fmt.parseInt(u24, hex, 16) catch return null;
+            return ops.Color.fromHex(v, 1.0);
+        }
+        if (hex.len == 8) {
+            const rgb = std.fmt.parseInt(u24, hex[0..6], 16) catch return null;
+            const a_u8 = std.fmt.parseInt(u8, hex[6..8], 16) catch return null;
+            return ops.Color.fromHex(rgb, @as(f32, @floatFromInt(a_u8)) / 255.0);
+        }
+        return null;
+    }
+    if (std.mem.eql(u8, s, "white")) return ops.Color.white;
+    if (std.mem.eql(u8, s, "black")) return ops.Color.black;
+    if (std.mem.eql(u8, s, "transparent")) return ops.Color.transparent;
+
+    const palette = [_]struct { name: []const u8, hex: u24 }{
+        .{ .name = "slate-50", .hex = 0xF8FAFC },
+        .{ .name = "slate-100", .hex = 0xF1F5F9 },
+        .{ .name = "slate-200", .hex = 0xE2E8F0 },
+        .{ .name = "slate-300", .hex = 0xCBD5E1 },
+        .{ .name = "slate-400", .hex = 0x94A3B8 },
+        .{ .name = "slate-500", .hex = 0x64748B },
+        .{ .name = "slate-600", .hex = 0x475569 },
+        .{ .name = "slate-700", .hex = 0x334155 },
+        .{ .name = "slate-800", .hex = 0x1E293B },
+        .{ .name = "slate-900", .hex = 0x0F172A },
+        .{ .name = "slate-950", .hex = 0x020617 },
+        .{ .name = "gray-50", .hex = 0xF9FAFB },
+        .{ .name = "gray-100", .hex = 0xF3F4F6 },
+        .{ .name = "gray-200", .hex = 0xE5E7EB },
+        .{ .name = "gray-300", .hex = 0xD1D5DB },
+        .{ .name = "gray-400", .hex = 0x9CA3AF },
+        .{ .name = "gray-500", .hex = 0x6B7280 },
+        .{ .name = "gray-600", .hex = 0x4B5563 },
+        .{ .name = "gray-700", .hex = 0x374151 },
+        .{ .name = "gray-800", .hex = 0x1F2937 },
+        .{ .name = "gray-900", .hex = 0x111827 },
+        .{ .name = "gray-950", .hex = 0x0B1120 },
+        .{ .name = "blue-50", .hex = 0xEFF6FF },
+        .{ .name = "blue-100", .hex = 0xDBEAFE },
+        .{ .name = "blue-500", .hex = 0x3B82F6 },
+        .{ .name = "blue-600", .hex = 0x2563EB },
+        .{ .name = "blue-700", .hex = 0x1D4ED8 },
+        .{ .name = "blue-800", .hex = 0x1E40AF },
+        .{ .name = "emerald-50", .hex = 0xECFDF5 },
+        .{ .name = "emerald-300", .hex = 0x6EE7B7 },
+        .{ .name = "emerald-500", .hex = 0x10B981 },
+        .{ .name = "emerald-600", .hex = 0x059669 },
+        .{ .name = "emerald-800", .hex = 0x065F46 },
+        .{ .name = "emerald-900", .hex = 0x064E3B },
+        .{ .name = "red-50", .hex = 0xFEF2F2 },
+        .{ .name = "red-100", .hex = 0xFEE2E2 },
+        .{ .name = "red-500", .hex = 0xEF4444 },
+        .{ .name = "red-600", .hex = 0xDC2626 },
+        .{ .name = "red-700", .hex = 0xB91C1C },
+        .{ .name = "amber-50", .hex = 0xFFFBEB },
+        .{ .name = "amber-500", .hex = 0xF59E0B },
+        .{ .name = "amber-600", .hex = 0xD97706 },
+    };
+    for (palette) |entry| {
+        if (std.mem.eql(u8, s, entry.name)) {
+            return ops.Color.fromHex(entry.hex, 1.0);
+        }
+    }
+    return null;
+}

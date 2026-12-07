@@ -882,3 +882,63 @@ test "engine: hot reload replaces script and mounted subtree cleanly" {
 
     try testing.expect(rsink.saw_v2);
 }
+
+test "tailwind: parses layout, spacing, colors, arbitrary hex, and state prefixes" {
+    const p = core.tailwind.parse("flex-row items-center justify-between px-4 py-2 gap-3 rounded-lg bg-blue-600 hover:bg-blue-700 disabled:opacity-40 text-white text-sm font-bold border border-[#1E40AF]");
+    try testing.expectEqual(core.ops.FlexDirection.row, p.style.flex_direction);
+    try testing.expectEqual(core.ops.AlignItems.center, p.style.align_items);
+    try testing.expectEqual(core.ops.JustifyContent.space_between, p.style.justify_content);
+    try testing.expectEqual(@as(f32, 16), p.style.padding.left);
+    try testing.expectEqual(@as(f32, 8), p.style.padding.top);
+    try testing.expectEqual(@as(f32, 12), p.style.gap_w);
+    try testing.expectEqual(@as(f32, 10), p.style.corner_radius);
+    try testing.expect(p.style.bg.?.eql(core.ops.Color.fromHex(0x2563EB, 1.0)));
+    try testing.expect(p.style.text_color.eql(core.ops.Color.white));
+    try testing.expectEqual(@as(f32, 13), p.style.font_size);
+    try testing.expect(p.style.font_bold);
+    try testing.expectEqual(@as(f32, 1), p.style.border_width);
+    try testing.expect(p.style.border_color.?.eql(core.ops.Color.fromHex(0x1E40AF, 1.0)));
+
+    try testing.expect(p.states[0].?.bg.?.eql(core.ops.Color.fromHex(0x1D4ED8, 1.0)));
+    try testing.expectEqual(@as(f32, 0.4), p.states[3].?.opacity.?);
+}
+
+test "tsx: class prop lowers natively with hover/disabled state prefixes" {
+    const alloc = testing.allocator;
+    var mock_te = core.mount.MockTextEngine{};
+    var rec = RecordingSink.init(alloc);
+    defer rec.deinit(mock_te.engine());
+
+    var eng = try core.engine.Engine.init(alloc, .{ .w = 400, .h = 300 }, mock_te.engine(), rec.sink());
+    defer eng.deinit();
+
+    var qjs = try js.quickjs.QuickJsRuntime.init(alloc, &eng.ui);
+    defer qjs.deinit();
+
+    const tsx_src =
+        \\import { mount, View, Text } from "nsh";
+        \\function App() {
+        \\  return (
+        \\    <View class="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-700" style={{ opacity: 0.9 }}>
+        \\      <Text class="text-white font-bold">TW</Text>
+        \\    </View>
+        \\  );
+        \\}
+        \\mount(() => <App />);
+    ;
+    const js_code = try tsx.compile(alloc, tsx_src);
+    defer alloc.free(js_code);
+    try qjs.evalModule("tw.tsx.js", js_code);
+
+    _ = try eng.commitAndSubmit();
+    const box = eng.core.getNode(2).?;
+    try testing.expectEqual(@as(f32, 16), box.style.padding.left);
+    try testing.expectEqual(@as(f32, 10), box.last_visual.?.corner_radius);
+    try testing.expectEqual(@as(f32, 0.9), box.last_visual.?.opacity);
+    try testing.expect(box.last_visual.?.bg.?.eql(core.ops.Color.fromHex(0x2563EB, 1.0)));
+
+    // Hover state from Tailwind `hover:bg-blue-700` applies with ZERO relayout.
+    const hs = try eng.stepEvent(.{ .hover = .{ .id = 2, .entered = true } });
+    try testing.expect(!hs.layout_ran);
+    try testing.expect(rec.lastBatch().items[0].visual_style.style.bg.?.eql(core.ops.Color.fromHex(0x1D4ED8, 1.0)));
+}
