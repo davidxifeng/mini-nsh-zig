@@ -49,8 +49,14 @@ zig build
 # Run the interactive macOS demo (Zig UI)
 zig build run
 
+# Run the interactive macOS demo (TSX compiled in pure Zig -> nsh:rt -> QuickJS-NG)
+zig build && ./zig-out/bin/mini-nsh-zig --tsx examples/Counter.tsx
+
+# Inspect the compiled nsh:rt JS output for any .tsx file
+./zig-out/bin/mini-nsh-zig --tsx examples/Counter.tsx --dump-js
+
 # Run the interactive macOS demo (QuickJS-NG ES module)
-zig build && ./zig-out/bin/mini-nsh-zig --js examples/counter.js
+./zig-out/bin/mini-nsh-zig --js examples/counter.js
 
 # Run automated smoke test
 zig build smoke

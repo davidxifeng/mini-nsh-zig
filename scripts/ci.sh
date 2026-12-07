@@ -31,6 +31,10 @@ echo "== smoke =="
 echo "== smoke (QuickJS) =="
 ./zig-out/bin/mini-nsh-zig --js examples/counter.js --smoke-test
 
+echo "== smoke (TSX) =="
+./zig-out/bin/mini-nsh-zig --tsx examples/Counter.tsx --dump-js >/dev/null
+./zig-out/bin/mini-nsh-zig --tsx examples/Counter.tsx --smoke-test
+
 echo "== clean tree check =="
 git diff --exit-code
 

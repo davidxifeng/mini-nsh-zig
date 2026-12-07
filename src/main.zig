@@ -123,37 +123,55 @@ pub fn main(init: std.process.Init) !void {
     const args = try init.minimal.args.toSlice(init.arena.allocator());
 
     var smoke_test = false;
+    var dump_js = false;
     var js_path: ?[:0]const u8 = null;
+    var is_tsx = false;
     var i: usize = 1;
     while (i < args.len) : (i += 1) {
         if (std.mem.eql(u8, args[i], "--smoke-test")) {
             smoke_test = true;
+        } else if (std.mem.eql(u8, args[i], "--dump-js")) {
+            dump_js = true;
         } else if (std.mem.eql(u8, args[i], "--js") and i + 1 < args.len) {
             i += 1;
             js_path = args[i];
+            is_tsx = false;
+        } else if (std.mem.eql(u8, args[i], "--tsx") and i + 1 < args.len) {
+            i += 1;
+            js_path = args[i];
+            is_tsx = true;
         }
     }
 
-    const width: f32 = 560;
-    const height: f32 = 500;
-
-    var apple_te = macos.AppleTextEngine{};
-    const backend = try macos.MacosBackend.init(
-        alloc,
-        if (js_path != null) "Mini NSH (QuickJS-NG + Zig)" else "Mini NSH (Zig + Taffy + CoreText)",
-        width,
-        height,
-        true,
-    );
-    defer backend.deinit();
-
-    const eng = try core.engine.Engine.init(alloc, .{ .w = width, .h = height }, apple_te.engine(), backend.sink());
-    defer eng.deinit();
-    backend.attachEngine(eng);
-
     if (js_path) |jsp| {
-        const js_code = try std.Io.Dir.cwd().readFileAlloc(init.io, jsp, alloc, .limited(4 * 1024 * 1024));
-        defer alloc.free(js_code);
+        const raw_code = try std.Io.Dir.cwd().readFileAlloc(init.io, jsp, alloc, .limited(4 * 1024 * 1024));
+        defer alloc.free(raw_code);
+
+        const compiled_code = if (is_tsx) try mini_nsh.tsx.compile(alloc, raw_code) else null;
+        defer if (compiled_code) |cc| alloc.free(cc);
+        const exec_code = compiled_code orelse raw_code;
+
+        if (dump_js) {
+            std.debug.print("{s}\n", .{exec_code});
+            return;
+        }
+
+        const width: f32 = 560;
+        const height: f32 = 520;
+
+        var apple_te = macos.AppleTextEngine{};
+        const backend = try macos.MacosBackend.init(
+            alloc,
+            if (is_tsx) "Mini NSH (TSX + QuickJS-NG + Zig)" else "Mini NSH (QuickJS-NG + Zig)",
+            width,
+            height,
+            true,
+        );
+        defer backend.deinit();
+
+        const eng = try core.engine.Engine.init(alloc, .{ .w = width, .h = height }, apple_te.engine(), backend.sink());
+        defer eng.deinit();
+        backend.attachEngine(eng);
 
         const JsLaunchCtx = struct {
             alloc: std.mem.Allocator,
@@ -188,7 +206,7 @@ pub fn main(init: std.process.Init) !void {
         var launch_ctx = JsLaunchCtx{
             .alloc = alloc,
             .filename = jsp,
-            .code = js_code,
+            .code = exec_code,
         };
         try eng.startThreadWithScript(.{
             .init_ctx = &launch_ctx,
@@ -203,6 +221,23 @@ pub fn main(init: std.process.Init) !void {
         backend.runLoop();
         return;
     }
+
+    const width: f32 = 560;
+    const height: f32 = 500;
+
+    var apple_te = macos.AppleTextEngine{};
+    const backend = try macos.MacosBackend.init(
+        alloc,
+        "Mini NSH (Zig + Taffy + CoreText)",
+        width,
+        height,
+        true,
+    );
+    defer backend.deinit();
+
+    const eng = try core.engine.Engine.init(alloc, .{ .w = width, .h = height }, apple_te.engine(), backend.sink());
+    defer eng.deinit();
+    backend.attachEngine(eng);
 
     const count_sig = try eng.graph.createSignal(i32, 0);
     const dark_sig = try eng.graph.createSignal(bool, false);

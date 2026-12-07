@@ -13,17 +13,14 @@
 
 ## Phased Plan
 
-### Phase 1: QuickJS-NG Integration (Current)
-- Vendor **QuickJS-NG** (`vendor/quickjs/`, pure MIT C99/C11) compiled once as an isolated `.ReleaseFast` stripped static library (`mini_nsh_quickjs`).
-- Expose native ES module `"nsh"` via `src/js/qjs_shim.{h,c}` and `src/js/quickjs.zig`:
-  - `signal` / `effect` / `batch` backed directly by Zig `core.reactive.Graph`.
-  - `createView`, `createText`, `createInput`, `insert`, `remove`, `deleteNode`, `setText`, `setStyle`, `onPress`, `onInputChange` pushing `ops.Op` directly into `Core`.
-  - Flat `NshJsStyle` C struct (hex color parsing in C, zero JSON).
-- Support `--js <path>` in `mini-nsh-zig` (e.g. `examples/counter.js`) with headless unit tests and macOS smoke test coverage.
+### Phase 1 & Phase 2: QuickJS-NG + Native State Styles + Pure-Zig TSX Compiler (Implemented)
+- **True Engine-Thread Isolation**: `QuickJsRuntime` is created, evaluated, dispatched, and destroyed strictly inside the Engine thread (`Engine.startThreadWithScript`), with burst `.resize` coalescing and pre-mounted main-thread sync decisions (`disabled`, `maxLength`).
+- **Native State Styles**: `hoverStyle`, `activeStyle`, `focusStyle`, and `disabledStyle` resolve natively in `Core` (`base < hover < focus < active < disabled`) with zero JS round-trips and zero Taffy relayout (`layout_ran == false`).
+- **QuickJS-NG + `nsh:rt`**: Native ES modules `"nsh"` and `"nsh:rt"` (`element`, `insert`, `prop`, `bindProp`, `setText`, `bindText`, `cond` with `OwnerId` disposal, `component`, `mount`) backed directly by Zig `reactive.Graph` and `Core.pushOp` with zero JSON.
+- **Pure-Zig TSX Compiler (`src/tsx/compiler.zig`)**: Strips TS types (`interface`, `type`, parameter/return types, generic call args) and lowers JSX into fine-grained `nsh:rt` bindings (`--tsx <path>`, `--dump-js`), plus `types/nsh.d.ts` for IDE autocomplete.
 
-### Phase 2: Minimal JSX/TS Compiler & `nsh:rt`
-- Add a lightweight JSX lowering pass (or offline build step) compiling `<View>`, `<Text>`, `<If>` into `nsh:rt` calls (`element`, `text`, `insert`, `bindProp`, `cond`).
-- Support QuickJS bytecode precompilation (`JS_WriteObject` / `JS_ReadObject`) and dev-mode file watching / HMR.
+### Phase 2.5: Bytecode & HMR (Next)
+- QuickJS bytecode precompilation (`JS_WriteObject` / `JS_ReadObject`) and dev-mode file watching / HMR.
 
 ### Phase 3: Rich Primitives & Native Animations
 - `Scroll` (`NSScrollView` / `UIScrollView`) and virtualized `List` cell recycling.

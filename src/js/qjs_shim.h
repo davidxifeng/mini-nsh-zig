@@ -103,6 +103,11 @@ typedef struct NshJsHostCallbacks {
     void (*effect_create)(void* userdata, uint32_t cb_handle);
     void (*batch_begin)(void* userdata);
     void (*batch_end)(void* userdata);
+
+    uint32_t (*owner_create)(void* userdata);
+    uint32_t (*owner_enter)(void* userdata, uint32_t oid);
+    void (*owner_leave)(void* userdata, uint32_t prev_oid);
+    void (*owner_dispose)(void* userdata, uint32_t oid);
 } NshJsHostCallbacks;
 
 NshQjsRuntime* qjs_rt_create(const NshJsHostCallbacks* cbs, void* userdata, size_t mem_limit_bytes);
@@ -118,6 +123,8 @@ int qjs_rt_eval_module(
 );
 
 void qjs_rt_invoke_effect(NshQjsRuntime* rt, uint32_t handle);
+void qjs_rt_release_effect(NshQjsRuntime* rt, uint32_t handle);
+void qjs_rt_remove_handlers(NshQjsRuntime* rt, uint32_t node_id);
 void qjs_rt_dispatch_press(NshQjsRuntime* rt, uint32_t node_id);
 void qjs_rt_dispatch_input(NshQjsRuntime* rt, uint32_t node_id, const char* text, size_t len);
 void qjs_rt_drain_jobs(NshQjsRuntime* rt);

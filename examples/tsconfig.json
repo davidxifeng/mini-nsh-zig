@@ -1,0 +1,15 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "jsx": "preserve",
+    "strict": true,
+    "noEmit": true,
+    "baseUrl": "..",
+    "paths": {
+      "nsh": ["types/nsh.d.ts"]
+    }
+  },
+  "include": ["./**/*.tsx", "../types/nsh.d.ts"]
+}

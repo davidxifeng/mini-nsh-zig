@@ -159,6 +159,9 @@ pub const UiContext = struct {
             }
             fn deinit(p: *anyopaque, a: std.mem.Allocator) void {
                 const typed: *@This() = @ptrCast(@alignCast(p));
+                if (@hasDecl(State, "deinit")) {
+                    typed.state.deinit();
+                }
                 a.destroy(typed);
             }
         };

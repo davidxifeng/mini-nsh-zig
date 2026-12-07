@@ -115,6 +115,11 @@ const NshJsHostCallbacks = extern struct {
     effect_create: *const fn (?*anyopaque, u32) callconv(.c) void,
     batch_begin: *const fn (?*anyopaque) callconv(.c) void,
     batch_end: *const fn (?*anyopaque) callconv(.c) void,
+
+    owner_create: *const fn (?*anyopaque) callconv(.c) u32,
+    owner_enter: *const fn (?*anyopaque, u32) callconv(.c) u32,
+    owner_leave: *const fn (?*anyopaque, u32) callconv(.c) void,
+    owner_dispose: *const fn (?*anyopaque, u32) callconv(.c) void,
 };
 
 extern fn qjs_rt_create(cbs: *const NshJsHostCallbacks, userdata: ?*anyopaque, mem_limit_bytes: usize) ?*NshQjsRuntime;
@@ -128,6 +133,8 @@ extern fn qjs_rt_eval_module(
     err_buf_len: usize,
 ) c_int;
 extern fn qjs_rt_invoke_effect(rt: *NshQjsRuntime, handle: u32) void;
+extern fn qjs_rt_release_effect(rt: *NshQjsRuntime, handle: u32) void;
+extern fn qjs_rt_remove_handlers(rt: *NshQjsRuntime, node_id: u32) void;
 extern fn qjs_rt_dispatch_press(rt: *NshQjsRuntime, node_id: u32) void;
 extern fn qjs_rt_dispatch_input(rt: *NshQjsRuntime, node_id: u32, text: ?[*]const u8, len: usize) void;
 
@@ -168,6 +175,10 @@ pub const QuickJsRuntime = struct {
             .effect_create = cbEffectCreate,
             .batch_begin = cbBatchBegin,
             .batch_end = cbBatchEnd,
+            .owner_create = cbOwnerCreate,
+            .owner_enter = cbOwnerEnter,
+            .owner_leave = cbOwnerLeave,
+            .owner_dispose = cbOwnerDispose,
         };
         // 32 MiB VM memory cap (matches NSH sandbox discipline).
         self.qjs = qjs_rt_create(&cbs, self, 32 * 1024 * 1024) orelse return error.OutOfMemory;
@@ -175,6 +186,7 @@ pub const QuickJsRuntime = struct {
     }
 
     pub fn deinit(self: *QuickJsRuntime) void {
+        self.graph.disposeOwner(0);
         qjs_rt_destroy(self.qjs);
         self.signals.deinit(self.alloc);
         self.alloc.destroy(self);
@@ -213,6 +225,14 @@ pub const QuickJsRuntime = struct {
             else => .view,
         };
         self.core.pushOp(.{ .create = .{ .id = id, .tag = tag } }) catch {};
+        const owner = self.graph.current_owner;
+        if (owner != 0) {
+            const gop = self.ui.owner_nodes.getOrPut(self.alloc, owner) catch return id;
+            if (!gop.found_existing) {
+                gop.value_ptr.* = .empty;
+            }
+            gop.value_ptr.append(self.alloc, id) catch {};
+        }
         return id;
     }
 
@@ -399,6 +419,9 @@ pub const QuickJsRuntime = struct {
             fn run(s: *@This(), _: *reactive.Graph) void {
                 qjs_rt_invoke_effect(s.rt.qjs, s.handle);
             }
+            pub fn deinit(s: *@This()) void {
+                qjs_rt_release_effect(s.rt.qjs, s.handle);
+            }
         };
         _ = self.ui.effect(State, .{ .rt = self, .handle = cb_handle }, State.run) catch {};
     }
@@ -411,5 +434,33 @@ pub const QuickJsRuntime = struct {
     fn cbBatchEnd(userdata: ?*anyopaque) callconv(.c) void {
         const self = fromPtr(userdata);
         self.graph.endBatch();
+    }
+
+    fn cbOwnerCreate(userdata: ?*anyopaque) callconv(.c) u32 {
+        const self = fromPtr(userdata);
+        return self.graph.createOwner(null) catch 0;
+    }
+
+    fn cbOwnerEnter(userdata: ?*anyopaque, oid: u32) callconv(.c) u32 {
+        const self = fromPtr(userdata);
+        return self.graph.enterOwner(oid);
+    }
+
+    fn cbOwnerLeave(userdata: ?*anyopaque, prev_oid: u32) callconv(.c) void {
+        const self = fromPtr(userdata);
+        self.graph.leaveOwner(prev_oid);
+    }
+
+    fn cbOwnerDispose(userdata: ?*anyopaque, oid: u32) callconv(.c) void {
+        const self = fromPtr(userdata);
+        if (self.ui.owner_nodes.fetchRemove(oid)) |kv| {
+            var list = kv.value;
+            for (list.items) |nid| {
+                qjs_rt_remove_handlers(self.qjs, nid);
+                self.core.pushOp(.{ .delete = .{ .id = nid } }) catch {};
+            }
+            list.deinit(self.alloc);
+        }
+        self.graph.disposeOwner(oid);
     }
 };

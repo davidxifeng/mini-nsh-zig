@@ -655,10 +655,294 @@ static JSValue js_console_log(JSContext* ctx, JSValue this_val, int argc, JSValu
     return JS_UNDEFINED;
 }
 
+/* ---- "nsh:rt" Compiled-JSX Renderer Module ---- */
+
+static JSValue js_rt_element(JSContext* ctx, JSValue this_val, int argc, JSValue* argv) {
+    NshQjsRuntime* rt = get_rt(ctx);
+    uint8_t tag = 0;
+    if (argc > 0 && JS_IsString(argv[0])) {
+        const char* s = JS_ToCString(ctx, argv[0]);
+        if (s) {
+            if (strcmp(s, "text") == 0) tag = 1;
+            else if (strcmp(s, "input") == 0) tag = 2;
+            JS_FreeCString(ctx, s);
+        }
+    }
+    return JS_NewUint32(ctx, rt->cbs.create_node(rt->userdata, tag));
+}
+
+static void rt_insert_one(JSContext* ctx, NshQjsRuntime* rt, uint32_t parent, JSValue child, uint32_t before, uint8_t has_before) {
+    if (JS_IsUndefined(child) || JS_IsNull(child) || JS_IsBool(child)) return;
+    if (JS_IsArray(child)) {
+        JSValue len_v = JS_GetPropertyStr(ctx, child, "length");
+        uint32_t len = 0;
+        JS_ToUint32(ctx, &len, len_v);
+        JS_FreeValue(ctx, len_v);
+        for (uint32_t i = 0; i < len; i++) {
+            JSValue item = JS_GetPropertyUint32(ctx, child, i);
+            rt_insert_one(ctx, rt, parent, item, before, has_before);
+            JS_FreeValue(ctx, item);
+        }
+        return;
+    }
+    uint32_t cid = 0;
+    if (JS_ToUint32(ctx, &cid, child) == 0 && cid > 0) {
+        rt->cbs.insert_node(rt->userdata, parent, cid, before, has_before);
+    }
+}
+
+static JSValue js_rt_insert(JSContext* ctx, JSValue this_val, int argc, JSValue* argv) {
+    NshQjsRuntime* rt = get_rt(ctx);
+    uint32_t parent = 0, before = 0;
+    uint8_t has_before = 0;
+    if (argc < 2 || JS_ToUint32(ctx, &parent, argv[0])) return JS_EXCEPTION;
+    if (argc >= 3 && !JS_IsUndefined(argv[2]) && !JS_IsNull(argv[2])) {
+        if (JS_ToUint32(ctx, &before, argv[2])) return JS_EXCEPTION;
+        has_before = 1;
+    }
+    rt_insert_one(ctx, rt, parent, argv[1], before, has_before);
+    return JS_UNDEFINED;
+}
+
+static void apply_rt_prop(JSContext* ctx, NshQjsRuntime* rt, uint32_t id, const char* name, JSValue val) {
+    if (strcmp(name, "style") == 0) {
+        NshJsStyle st;
+        parse_style_obj(ctx, val, &st);
+        rt->cbs.set_style(rt->userdata, id, &st);
+    } else if (strcmp(name, "hoverStyle") == 0) {
+        NshJsStateStyle ss;
+        parse_state_style_obj(ctx, val, &ss);
+        rt->cbs.set_state_style(rt->userdata, id, 0, &ss);
+    } else if (strcmp(name, "activeStyle") == 0) {
+        NshJsStateStyle ss;
+        parse_state_style_obj(ctx, val, &ss);
+        rt->cbs.set_state_style(rt->userdata, id, 1, &ss);
+    } else if (strcmp(name, "focusStyle") == 0) {
+        NshJsStateStyle ss;
+        parse_state_style_obj(ctx, val, &ss);
+        rt->cbs.set_state_style(rt->userdata, id, 2, &ss);
+    } else if (strcmp(name, "disabledStyle") == 0) {
+        NshJsStateStyle ss;
+        parse_state_style_obj(ctx, val, &ss);
+        rt->cbs.set_state_style(rt->userdata, id, 3, &ss);
+    } else if (strcmp(name, "disabled") == 0) {
+        int b = JS_ToBool(ctx, val);
+        rt->cbs.set_disabled(rt->userdata, id, b > 0 ? 1 : 0);
+    } else if (strcmp(name, "maxLength") == 0) {
+        uint32_t ml = 0;
+        if (JS_ToUint32(ctx, &ml, val) == 0) {
+            rt->cbs.set_input_max_length(rt->userdata, id, ml);
+        }
+    } else if (strcmp(name, "value") == 0) {
+        size_t len = 0;
+        const char* s = JS_ToCStringLen(ctx, &len, val);
+        if (s) {
+            rt->cbs.set_input_value(rt->userdata, id, s, len);
+            JS_FreeCString(ctx, s);
+        }
+    } else if (strcmp(name, "placeholder") == 0) {
+        size_t len = 0;
+        const char* s = JS_ToCStringLen(ctx, &len, val);
+        if (s) {
+            rt->cbs.set_input_placeholder(rt->userdata, id, s, len);
+            JS_FreeCString(ctx, s);
+        }
+    } else if (strcmp(name, "onPress") == 0 && JS_IsFunction(ctx, val)) {
+        register_handler(rt, id, 0, val);
+        rt->cbs.listen(rt->userdata, id, 0, 1);
+    } else if ((strcmp(name, "onChange") == 0 || strcmp(name, "onInputChange") == 0) && JS_IsFunction(ctx, val)) {
+        register_handler(rt, id, 1, val);
+        rt->cbs.listen(rt->userdata, id, 1, 1);
+    }
+}
+
+static JSValue js_rt_prop(JSContext* ctx, JSValue this_val, int argc, JSValue* argv) {
+    NshQjsRuntime* rt = get_rt(ctx);
+    uint32_t id = 0;
+    if (argc < 3 || JS_ToUint32(ctx, &id, argv[0])) return JS_EXCEPTION;
+    const char* name = JS_ToCString(ctx, argv[1]);
+    if (!name) return JS_EXCEPTION;
+    apply_rt_prop(ctx, rt, id, name, argv[2]);
+    JS_FreeCString(ctx, name);
+    return JS_UNDEFINED;
+}
+
+static JSValue js_rt_bind_prop_cb(JSContext* ctx, JSValue this_val, int argc, JSValue* argv, int magic, JSValue* func_data) {
+    NshQjsRuntime* rt = get_rt(ctx);
+    uint32_t id = 0;
+    JS_ToUint32(ctx, &id, func_data[0]);
+    const char* name = JS_ToCString(ctx, func_data[1]);
+    JSValue val = JS_Call(ctx, func_data[2], JS_UNDEFINED, 0, NULL);
+    if (!JS_IsException(val) && name) {
+        apply_rt_prop(ctx, rt, id, name, val);
+    }
+    JS_FreeValue(ctx, val);
+    if (name) JS_FreeCString(ctx, name);
+    return JS_UNDEFINED;
+}
+
+static JSValue js_rt_bind_prop(JSContext* ctx, JSValue this_val, int argc, JSValue* argv) {
+    if (argc < 3 || !JS_IsFunction(ctx, argv[2])) return JS_ThrowTypeError(ctx, "bindProp(id, name, fn)");
+    JSValue data[3] = { argv[0], argv[1], argv[2] };
+    JSValue cb = JS_NewCFunctionData(ctx, js_rt_bind_prop_cb, 0, 0, 3, data);
+    JSValue res = js_nsh_effect(ctx, JS_UNDEFINED, 1, &cb);
+    JS_FreeValue(ctx, cb);
+    return res;
+}
+
+static JSValue js_rt_bind_text_cb(JSContext* ctx, JSValue this_val, int argc, JSValue* argv, int magic, JSValue* func_data) {
+    NshQjsRuntime* rt = get_rt(ctx);
+    uint32_t id = 0;
+    JS_ToUint32(ctx, &id, func_data[0]);
+    JSValue val = JS_Call(ctx, func_data[1], JS_UNDEFINED, 0, NULL);
+    if (!JS_IsException(val)) {
+        size_t len = 0;
+        const char* s = JS_ToCStringLen(ctx, &len, val);
+        if (s) {
+            rt->cbs.set_text(rt->userdata, id, s, len);
+            JS_FreeCString(ctx, s);
+        }
+    }
+    JS_FreeValue(ctx, val);
+    return JS_UNDEFINED;
+}
+
+static JSValue js_rt_bind_text(JSContext* ctx, JSValue this_val, int argc, JSValue* argv) {
+    if (argc < 2 || !JS_IsFunction(ctx, argv[1])) return JS_ThrowTypeError(ctx, "bindText(id, fn)");
+    JSValue data[2] = { argv[0], argv[1] };
+    JSValue cb = JS_NewCFunctionData(ctx, js_rt_bind_text_cb, 0, 0, 2, data);
+    JSValue res = js_nsh_effect(ctx, JS_UNDEFINED, 1, &cb);
+    JS_FreeValue(ctx, cb);
+    return res;
+}
+
+static JSValue js_rt_cond_cb(JSContext* ctx, JSValue this_val, int argc, JSValue* argv, int magic, JSValue* func_data) {
+    NshQjsRuntime* rt = get_rt(ctx);
+    uint32_t parent = 0, anchor = 0;
+    JS_ToUint32(ctx, &parent, func_data[0]);
+    JS_ToUint32(ctx, &anchor, func_data[1]);
+
+    JSValue cond_val = JS_Call(ctx, func_data[2], JS_UNDEFINED, 0, NULL);
+    if (JS_IsException(cond_val)) return JS_EXCEPTION;
+    int show = JS_ToBool(ctx, cond_val) > 0 ? 1 : 0;
+    JS_FreeValue(ctx, cond_val);
+
+    JSValue state_obj = func_data[5];
+    int32_t last = -1;
+    uint32_t branch_owner = 0;
+    JSValue lv = JS_GetPropertyStr(ctx, state_obj, "last");
+    JS_ToInt32(ctx, &last, lv);
+    JS_FreeValue(ctx, lv);
+    if (last == show) return JS_UNDEFINED;
+
+    JSValue ov = JS_GetPropertyStr(ctx, state_obj, "owner");
+    JS_ToUint32(ctx, &branch_owner, ov);
+    JS_FreeValue(ctx, ov);
+    if (branch_owner != 0) {
+        rt->cbs.owner_dispose(rt->userdata, branch_owner);
+    }
+
+    uint32_t new_owner = rt->cbs.owner_create(rt->userdata);
+    JS_SetPropertyStr(ctx, state_obj, "last", JS_NewInt32(ctx, show));
+    JS_SetPropertyStr(ctx, state_obj, "owner", JS_NewUint32(ctx, new_owner));
+
+    uint32_t prev_owner = rt->cbs.owner_enter(rt->userdata, new_owner);
+    JSValue branch_fn = show ? func_data[3] : func_data[4];
+    if (JS_IsFunction(ctx, branch_fn)) {
+        JSValue res = JS_Call(ctx, branch_fn, JS_UNDEFINED, 0, NULL);
+        if (!JS_IsException(res)) {
+            rt_insert_one(ctx, rt, parent, res, anchor, 1);
+        }
+        JS_FreeValue(ctx, res);
+    }
+    rt->cbs.owner_leave(rt->userdata, prev_owner);
+    return JS_UNDEFINED;
+}
+
+static JSValue js_rt_cond(JSContext* ctx, JSValue this_val, int argc, JSValue* argv) {
+    NshQjsRuntime* rt = get_rt(ctx);
+    uint32_t parent = 0;
+    if (argc < 3 || JS_ToUint32(ctx, &parent, argv[0])) return JS_EXCEPTION;
+
+    /* Create an invisible anchor view so branch insertions preserve exact sibling order. */
+    uint32_t anchor = rt->cbs.create_node(rt->userdata, 0);
+    NshJsStyle anchor_st;
+    memset(&anchor_st, 0, sizeof(anchor_st));
+    anchor_st.has_display = 1;
+    anchor_st.display = 2; /* display: none */
+    rt->cbs.set_style(rt->userdata, anchor, &anchor_st);
+    rt->cbs.insert_node(rt->userdata, parent, anchor, 0, 0);
+
+    JSValue state_obj = JS_NewObject(ctx);
+    JS_SetPropertyStr(ctx, state_obj, "last", JS_NewInt32(ctx, -1));
+    JS_SetPropertyStr(ctx, state_obj, "owner", JS_NewUint32(ctx, 0));
+
+    JSValue data[6] = {
+        JS_NewUint32(ctx, parent),
+        JS_NewUint32(ctx, anchor),
+        argv[1],
+        argv[2],
+        (argc >= 4) ? argv[3] : JS_NULL,
+        state_obj,
+    };
+    JSValue cb = JS_NewCFunctionData(ctx, js_rt_cond_cb, 0, 0, 6, data);
+    JS_FreeValue(ctx, data[0]);
+    JS_FreeValue(ctx, data[1]);
+    JS_FreeValue(ctx, state_obj);
+
+    JSValue res = js_nsh_effect(ctx, JS_UNDEFINED, 1, &cb);
+    JS_FreeValue(ctx, cb);
+    return res;
+}
+
+static JSValue js_rt_component(JSContext* ctx, JSValue this_val, int argc, JSValue* argv) {
+    if (argc < 1 || !JS_IsFunction(ctx, argv[0])) return JS_ThrowTypeError(ctx, "component(fn, props)");
+    JSValue props = (argc >= 2) ? argv[1] : JS_UNDEFINED;
+    return JS_Call(ctx, argv[0], JS_UNDEFINED, (argc >= 2) ? 1 : 0, &props);
+}
+
+static JSValue js_nsh_mount(JSContext* ctx, JSValue this_val, int argc, JSValue* argv) {
+    NshQjsRuntime* rt = get_rt(ctx);
+    if (argc < 1 || !JS_IsFunction(ctx, argv[0])) return JS_ThrowTypeError(ctx, "mount(rootFn)");
+    JSValue root_el = JS_Call(ctx, argv[0], JS_UNDEFINED, 0, NULL);
+    if (JS_IsException(root_el)) return JS_EXCEPTION;
+    rt_insert_one(ctx, rt, 1, root_el, 0, 0);
+    JS_FreeValue(ctx, root_el);
+    return JS_UNDEFINED;
+}
+
+static JSValue js_nsh_placeholder_tag(JSContext* ctx, JSValue this_val, int argc, JSValue* argv) {
+    (void)this_val;
+    (void)argc;
+    (void)argv;
+    return JS_ThrowTypeError(ctx, "JSX primitives (View/Text/Input/If) must be compiled from .tsx");
+}
+
+static const JSCFunctionListEntry nsh_rt_module_funcs[] = {
+    JS_CFUNC_DEF("element", 1, js_rt_element),
+    JS_CFUNC_DEF("insert", 3, js_rt_insert),
+    JS_CFUNC_DEF("prop", 3, js_rt_prop),
+    JS_CFUNC_DEF("bindProp", 3, js_rt_bind_prop),
+    JS_CFUNC_DEF("setText", 2, js_set_text),
+    JS_CFUNC_DEF("bindText", 2, js_rt_bind_text),
+    JS_CFUNC_DEF("cond", 4, js_rt_cond),
+    JS_CFUNC_DEF("component", 2, js_rt_component),
+    JS_CFUNC_DEF("mount", 1, js_nsh_mount),
+};
+
+static int nsh_rt_module_init(JSContext* ctx, JSModuleDef* m) {
+    return JS_SetModuleExportList(ctx, m, nsh_rt_module_funcs, sizeof(nsh_rt_module_funcs) / sizeof(nsh_rt_module_funcs[0]));
+}
+
 static const JSCFunctionListEntry nsh_module_funcs[] = {
     JS_CFUNC_DEF("signal", 1, js_nsh_signal),
     JS_CFUNC_DEF("effect", 1, js_nsh_effect),
     JS_CFUNC_DEF("batch", 1, js_nsh_batch),
+    JS_CFUNC_DEF("mount", 1, js_nsh_mount),
+    JS_CFUNC_DEF("View", 1, js_nsh_placeholder_tag),
+    JS_CFUNC_DEF("Text", 1, js_nsh_placeholder_tag),
+    JS_CFUNC_DEF("Input", 1, js_nsh_placeholder_tag),
+    JS_CFUNC_DEF("If", 1, js_nsh_placeholder_tag),
     JS_CFUNC_DEF("createView", 0, js_create_view),
     JS_CFUNC_DEF("createText", 1, js_create_text),
     JS_CFUNC_DEF("createInput", 1, js_create_input),
@@ -688,7 +972,13 @@ static JSModuleDef* nsh_module_loader(JSContext* ctx, const char* module_name, v
         JS_AddModuleExportList(ctx, m, nsh_module_funcs, sizeof(nsh_module_funcs) / sizeof(nsh_module_funcs[0]));
         return m;
     }
-    JS_ThrowReferenceError(ctx, "Unsupported module '%s' (mini-nsh-zig exposes 'nsh')", module_name);
+    if (strcmp(module_name, "nsh:rt") == 0) {
+        JSModuleDef* m = JS_NewCModule(ctx, "nsh:rt", nsh_rt_module_init);
+        if (!m) return NULL;
+        JS_AddModuleExportList(ctx, m, nsh_rt_module_funcs, sizeof(nsh_rt_module_funcs) / sizeof(nsh_rt_module_funcs[0]));
+        return m;
+    }
+    JS_ThrowReferenceError(ctx, "Unsupported module '%s' (mini-nsh-zig exposes 'nsh' and 'nsh:rt')", module_name);
     return NULL;
 }
 
@@ -759,7 +1049,7 @@ int qjs_rt_eval_module(
 }
 
 void qjs_rt_invoke_effect(NshQjsRuntime* rt, uint32_t handle) {
-    if (!rt || handle >= rt->effects_len) return;
+    if (!rt || handle >= rt->effects_len || JS_IsUndefined(rt->effects[handle])) return;
     JSValue res = JS_Call(rt->ctx, rt->effects[handle], JS_UNDEFINED, 0, NULL);
     if (JS_IsException(res)) {
         char buf[512];
@@ -767,6 +1057,27 @@ void qjs_rt_invoke_effect(NshQjsRuntime* rt, uint32_t handle) {
         fprintf(stderr, "[QuickJS effect error] %s\n", buf);
     } else {
         JS_FreeValue(rt->ctx, res);
+    }
+}
+
+void qjs_rt_release_effect(NshQjsRuntime* rt, uint32_t handle) {
+    if (!rt || handle >= rt->effects_len) return;
+    if (!JS_IsUndefined(rt->effects[handle])) {
+        JS_FreeValue(rt->ctx, rt->effects[handle]);
+        rt->effects[handle] = JS_UNDEFINED;
+    }
+}
+
+void qjs_rt_remove_handlers(NshQjsRuntime* rt, uint32_t node_id) {
+    if (!rt) return;
+    size_t i = 0;
+    while (i < rt->handlers_len) {
+        if (rt->handlers[i].node_id == node_id) {
+            JS_FreeValue(rt->ctx, rt->handlers[i].fn);
+            rt->handlers[i] = rt->handlers[--rt->handlers_len];
+        } else {
+            i++;
+        }
     }
 }
 

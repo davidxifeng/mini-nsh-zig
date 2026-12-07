@@ -10,6 +10,7 @@ pub const js = struct {
     pub const runtime = @import("js/runtime.zig");
     pub const quickjs = @import("js/quickjs.zig");
 };
+pub const tsx = @import("tsx/compiler.zig");
 
 const std = @import("std");
 const testing = std.testing;
@@ -583,4 +584,133 @@ test "state styles: hover/focus/active/disabled precedence with zero relayout" {
         }
     }
     try testing.expect(saw_dis_visual and saw_dis_events);
+}
+
+test "tsx: strips interfaces/types and compiles JSX to nsh:rt" {
+    const alloc = testing.allocator;
+    const src =
+        \\import { signal, View, Text } from "nsh";
+        \\interface Props { title: string; }
+        \\type Count = number;
+        \\function Banner(props: Props) {
+        \\  const count = signal<Count>(0);
+        \\  return (
+        \\    <View style={{ padding: 12 }}>
+        \\      <Text>{props.title}: {count()}</Text>
+        \\    </View>
+        \\  );
+        \\}
+    ;
+    const js_out = try tsx.compile(alloc, src);
+    defer alloc.free(js_out);
+
+    try testing.expect(std.mem.indexOf(u8, js_out, "import * as __rt from \"nsh:rt\";") != null);
+    try testing.expect(std.mem.indexOf(u8, js_out, "interface Props") == null);
+    try testing.expect(std.mem.indexOf(u8, js_out, "type Count") == null);
+    try testing.expect(std.mem.indexOf(u8, js_out, "__rt.element(\"view\")") != null);
+    try testing.expect(std.mem.indexOf(u8, js_out, "__rt.bindText(") != null);
+}
+
+test "tsx: full end-to-end TSX Counter + If + Input + state styles in QuickJS + Taffy" {
+    const alloc = testing.allocator;
+    var mock_te = core.mount.MockTextEngine{};
+    var rec = RecordingSink.init(alloc);
+    defer rec.deinit(mock_te.engine());
+
+    var eng = try core.engine.Engine.init(alloc, .{ .w = 480, .h = 400 }, mock_te.engine(), rec.sink());
+    defer eng.deinit();
+
+    var qjs = try js.quickjs.QuickJsRuntime.init(alloc, &eng.ui);
+    defer qjs.deinit();
+
+    eng.attachScript(
+        qjs,
+        struct {
+            fn onPress(ptr: ?*anyopaque, id: core.ops.NodeId) void {
+                const r: *js.quickjs.QuickJsRuntime = @ptrCast(@alignCast(ptr.?));
+                r.dispatchPress(id);
+            }
+        }.onPress,
+        struct {
+            fn onInput(ptr: ?*anyopaque, id: core.ops.NodeId, txt: []const u8) void {
+                const r: *js.quickjs.QuickJsRuntime = @ptrCast(@alignCast(ptr.?));
+                r.dispatchInputChange(id, txt);
+            }
+        }.onInput,
+    );
+
+    const tsx_src =
+        \\import { mount, signal, View, Text, Input, If } from "nsh";
+        \\function App() {
+        \\  const count = signal<number>(0);
+        \\  const name = signal<string>("Ada");
+        \\  return (
+        \\    <View style={{ flexDirection: "column", padding: 16, gap: 8 }}>
+        \\      <Text>Count: {count()}</Text>
+        \\      <View
+        \\        style={{ width: 80, height: 32, backgroundColor: "#2563EB" }}
+        \\        hoverStyle={{ backgroundColor: "#1D4ED8" }}
+        \\        onPress={() => count.update((c: number) => c + 1)}
+        \\      >
+        \\        <Text>Inc</Text>
+        \\      </View>
+        \\      <View
+        \\        style={{ width: 80, height: 32 }}
+        \\        onPress={() => count.update((c: number) => c - 1)}
+        \\      >
+        \\        <Text>Dec</Text>
+        \\      </View>
+        \\      <If when={count() >= 3}>
+        \\        <View style={{ padding: 8 }}>
+        \\          <Text>Milestone!</Text>
+        \\        </View>
+        \\      </If>
+        \\      <Input
+        \\        style={{ height: 36 }}
+        \\        focusStyle={{ borderColor: "#2563EB", borderWidth: 2 }}
+        \\        maxLength={10}
+        \\        value={name()}
+        \\        onChange={(v: string) => name.set(v)}
+        \\      />
+        \\    </View>
+        \\  );
+        \\}
+        \\mount(() => <App />);
+    ;
+
+    const js_code = try tsx.compile(alloc, tsx_src);
+    defer alloc.free(js_code);
+    try qjs.evalModule("App.tsx.js", js_code);
+
+    _ = try eng.commitAndSubmit();
+    // Node 2=root View, 3=Count Text, 4=Inc View, 5=Inc Text, 6=Dec View, 7=Dec Text, 8=If anchor, 9=Input
+    try testing.expectEqualStrings("Count: 0", eng.core.getNode(3).?.text_content);
+    try testing.expectEqual(@as(u32, 10), eng.core.getNode(9).?.input_max_length);
+    const initial_children = eng.core.getNode(2).?.children.items.len;
+
+    // Press Inc 3 times -> Count: 3 and <If> branch mounts!
+    _ = try eng.stepEvent(.{ .press = 4 });
+    _ = try eng.stepEvent(.{ .press = 4 });
+    _ = try eng.stepEvent(.{ .press = 4 });
+    try testing.expectEqualStrings("Count: 3", eng.core.getNode(3).?.text_content);
+    try testing.expectEqual(initial_children + 1, eng.core.getNode(2).?.children.items.len);
+
+    // Press Dec -> Count: 2 and <If> branch unmounts cleanly (Delete emitted, owner disposed).
+    _ = try eng.stepEvent(.{ .press = 6 });
+    try testing.expectEqualStrings("Count: 2", eng.core.getNode(3).?.text_content);
+    try testing.expectEqual(initial_children, eng.core.getNode(2).?.children.items.len);
+    var saw_delete = false;
+    for (rec.lastBatch().items) |item| {
+        if (item == .delete) saw_delete = true;
+    }
+    try testing.expect(saw_delete);
+
+    // Hover Inc View & Focus Input -> native state styles with ZERO relayout!
+    const h_stats = try eng.stepEvent(.{ .hover = .{ .id = 4, .entered = true } });
+    try testing.expect(!h_stats.layout_ran);
+    try testing.expect(rec.lastBatch().items[0].visual_style.style.bg.?.eql(core.ops.Color.fromHex(0x1D4ED8, 1.0)));
+
+    const f_stats = try eng.stepEvent(.{ .focus = .{ .id = 9, .focused = true } });
+    try testing.expect(!f_stats.layout_ran);
+    try testing.expect(rec.lastBatch().items[0].visual_style.style.border_color.?.eql(core.ops.Color.fromHex(0x2563EB, 1.0)));
 }

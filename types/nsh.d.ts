@@ -1,0 +1,110 @@
+declare module "nsh" {
+  export type Dim = number | "auto" | `${number}%`;
+  export type Color = string | number;
+
+  export interface StateStyle {
+    backgroundColor?: Color;
+    borderColor?: Color;
+    borderWidth?: number;
+    borderRadius?: number;
+    opacity?: number;
+  }
+
+  export interface Style {
+    display?: "flex" | "block" | "none";
+    flexDirection?: "row" | "column";
+    justifyContent?: "flex-start" | "flex-end" | "center" | "space-between" | "space-around" | "space-evenly";
+    alignItems?: "auto" | "flex-start" | "flex-end" | "center" | "stretch";
+    flexGrow?: number;
+    flexShrink?: number;
+    width?: Dim;
+    height?: Dim;
+    padding?: number;
+    paddingHorizontal?: number;
+    paddingVertical?: number;
+    paddingTop?: number;
+    paddingRight?: number;
+    paddingBottom?: number;
+    paddingLeft?: number;
+    margin?: number;
+    marginTop?: number;
+    marginRight?: number;
+    marginBottom?: number;
+    marginLeft?: number;
+    gap?: number;
+    rowGap?: number;
+    columnGap?: number;
+    backgroundColor?: Color;
+    borderColor?: Color;
+    borderWidth?: number;
+    borderRadius?: number;
+    opacity?: number;
+    color?: Color;
+    fontSize?: number;
+    fontWeight?: "normal" | "bold" | "600" | "700";
+    hoverBg?: Color;
+    activeBg?: Color;
+    hoverStyle?: StateStyle;
+    activeStyle?: StateStyle;
+    focusStyle?: StateStyle;
+    disabledStyle?: StateStyle;
+  }
+
+  export interface Signal<T> {
+    (): T;
+    get(): T;
+    peek(): T;
+    set(next: T): void;
+    update(fn: (prev: T) => T): void;
+  }
+
+  export function signal<T>(initial: T): Signal<T>;
+  export function effect(fn: () => void): void;
+  export function batch(fn: () => void): void;
+  export function mount(root: () => JSX.Element): void;
+
+  export interface ViewProps {
+    style?: Style;
+    hoverStyle?: StateStyle;
+    activeStyle?: StateStyle;
+    focusStyle?: StateStyle;
+    disabledStyle?: StateStyle;
+    disabled?: boolean;
+    onPress?: () => void;
+    children?: JSX.Element | JSX.Element[] | null;
+  }
+
+  export interface TextProps {
+    style?: Style;
+    children?: string | number | Array<string | number>;
+  }
+
+  export interface InputProps {
+    style?: Style;
+    focusStyle?: StateStyle;
+    disabledStyle?: StateStyle;
+    disabled?: boolean;
+    value?: string;
+    placeholder?: string;
+    maxLength?: number;
+    onChange?: (value: string) => void;
+  }
+
+  export interface IfProps {
+    when: boolean;
+    else?: JSX.Element;
+    children?: JSX.Element;
+  }
+
+  export function View(props: ViewProps): JSX.Element;
+  export function Text(props: TextProps): JSX.Element;
+  export function Input(props: InputProps): JSX.Element;
+  export function If(props: IfProps): JSX.Element;
+}
+
+declare namespace JSX {
+  type Element = number | null | undefined | Element[];
+  interface ElementChildrenAttribute {
+    children: {};
+  }
+}
