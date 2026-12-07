@@ -20,6 +20,7 @@ const Node = struct {
     children: std.ArrayList(ops.NodeId) = .empty,
 
     style: ops.Style = .{},
+    state_overrides: [4]?ops.StateStyle = .{ null, null, null, null },
     interaction: ops.InteractionState = .{},
     text_content: []u8 = &.{},
     input_value: []u8 = &.{},
@@ -44,6 +45,32 @@ const Node = struct {
     input_value_dirty: bool = false,
     input_placeholder_dirty: bool = false,
     input_max_length_dirty: bool = false,
+    input_style_dirty: bool = false,
+
+    fn resolveVisual(self: *const Node) ops.VisualStyle {
+        var out = ops.VisualStyle{
+            .bg = self.style.bg,
+            .border_color = self.style.border_color,
+            .border_width = self.style.border_width,
+            .corner_radius = self.style.corner_radius,
+            .opacity = self.style.opacity,
+        };
+        if (self.interaction.hovered) {
+            if (self.style.hover_bg) |v| out.bg = v;
+            if (self.state_overrides[0] orelse self.style.hover_style) |ss| ss.applyTo(&out);
+        }
+        if (self.interaction.focused) {
+            if (self.state_overrides[2] orelse self.style.focus_style) |ss| ss.applyTo(&out);
+        }
+        if (self.interaction.active) {
+            if (self.style.active_bg) |v| out.bg = v;
+            if (self.state_overrides[1] orelse self.style.active_style) |ss| ss.applyTo(&out);
+        }
+        if (self.interaction.disabled) {
+            if (self.state_overrides[3] orelse self.style.disabled_style) |ss| ss.applyTo(&out);
+        }
+        return out;
+    }
 
     fn deinit(self: *Node, alloc: std.mem.Allocator) void {
         self.children.deinit(alloc);
@@ -290,6 +317,7 @@ pub const Core = struct {
                     .taffy_id = tid,
                     .style = default_style,
                     .text_dirty = (c.tag == .text),
+                    .input_style_dirty = (c.tag == .input),
                 };
                 try items.append(self.alloc, .{ .create = .{ .id = c.id, .tag = c.tag } });
             },
@@ -357,40 +385,52 @@ pub const Core = struct {
             .set_style => |ss| {
                 const node = self.getNodeMut(ss.id) orelse return;
                 const old_style = node.style;
-                node.style = ss.style;
-                if (!old_style.layoutEql(ss.style)) {
-                    self.taffy.setStyle(node.taffy_id, ss.style);
+                var new_style = ss.style;
+                if (ss.id == ops.ROOT_ID) {
+                    if (new_style.width == .auto) new_style.width = .{ .px = self.viewport.w };
+                    if (new_style.height == .auto) new_style.height = .{ .px = self.viewport.h };
+                }
+                node.style = new_style;
+                if (!old_style.layoutEql(new_style)) {
+                    self.taffy.setStyle(node.taffy_id, new_style);
                     self.taffy.markDirty(node.taffy_id);
                     self.layout_dirty = true;
                 }
-                if (!old_style.resolveVisual(node.interaction).eql(ss.style.resolveVisual(node.interaction))) {
-                    node.visual_dirty = true;
-                }
+                node.visual_dirty = true;
                 // Hover/active/focus tracking may start or stop if state styles changed.
-                if ((old_style.hover_bg != null or old_style.hover_style != null) != (ss.style.hover_bg != null or ss.style.hover_style != null) or
-                    (old_style.active_bg != null or old_style.active_style != null) != (ss.style.active_bg != null or ss.style.active_style != null) or
-                    (old_style.focus_style != null) != (ss.style.focus_style != null))
+                if ((old_style.hover_bg != null or old_style.hover_style != null) != (new_style.hover_bg != null or new_style.hover_style != null) or
+                    (old_style.active_bg != null or old_style.active_style != null) != (new_style.active_bg != null or new_style.active_style != null) or
+                    (old_style.focus_style != null) != (new_style.focus_style != null))
                 {
                     node.events_dirty = true;
                 }
                 if (node.tag == .text) {
-                    if (!old_style.text_color.eql(ss.style.text_color) or
-                        old_style.font_size != ss.style.font_size or
-                        old_style.font_bold != ss.style.font_bold)
+                    if (!old_style.text_color.eql(new_style.text_color) or
+                        old_style.font_size != new_style.font_size or
+                        old_style.font_bold != new_style.font_bold)
                     {
                         node.text_dirty = true;
-                        if (old_style.font_size != ss.style.font_size or old_style.font_bold != ss.style.font_bold) {
+                        if (old_style.font_size != new_style.font_size or old_style.font_bold != new_style.font_bold) {
                             self.taffy.markDirty(node.taffy_id);
                             self.layout_dirty = true;
                         }
                     }
                 }
                 if (node.tag == .input) {
-                    if (old_style.font_size != ss.style.font_size) {
+                    if (!old_style.text_color.eql(new_style.text_color) or old_style.font_size != new_style.font_size) {
+                        node.input_style_dirty = true;
+                    }
+                    if (old_style.font_size != new_style.font_size) {
                         self.taffy.markDirty(node.taffy_id);
                         self.layout_dirty = true;
                     }
                 }
+            },
+            .set_state_style => |st_op| {
+                const node = self.getNodeMut(st_op.id) orelse return;
+                node.state_overrides[@backingInt(st_op.slot)] = st_op.state_style;
+                node.visual_dirty = true;
+                node.events_dirty = true;
             },
             .set_text => |st| {
                 const node = self.getNodeMut(st.id) orelse return;
@@ -426,6 +466,10 @@ pub const Core = struct {
                 const node = self.getNodeMut(sd.id) orelse return;
                 if (node.interaction.disabled != sd.disabled) {
                     node.interaction.disabled = sd.disabled;
+                    if (sd.disabled) {
+                        node.interaction.hovered = false;
+                        node.interaction.active = false;
+                    }
                     node.visual_dirty = true;
                     node.events_dirty = true;
                 }
@@ -458,12 +502,14 @@ pub const Core = struct {
             try items.append(self.alloc, .{ .frame = .{ .id = id, .rect = new_frame } });
         }
 
-        const resolved_visual = node.style.resolveVisual(node.interaction);
+        const resolved_visual = node.resolveVisual();
         const visual_changed = node.visual_dirty or (if (node.last_visual) |lv| !lv.eql(resolved_visual) else true);
         if (visual_changed) {
             node.visual_dirty = false;
-            node.last_visual = resolved_visual;
-            try items.append(self.alloc, .{ .visual_style = .{ .id = id, .style = resolved_visual } });
+            if (node.last_visual == null or !node.last_visual.?.eql(resolved_visual)) {
+                node.last_visual = resolved_visual;
+                try items.append(self.alloc, .{ .visual_style = .{ .id = id, .style = resolved_visual } });
+            }
         }
 
         if (node.tag == .text and (node.text_dirty or size_changed)) {
@@ -512,11 +558,19 @@ pub const Core = struct {
                 node.input_max_length_dirty = false;
                 try items.append(self.alloc, .{ .input_max_length = .{ .id = id, .max_length = node.input_max_length } });
             }
+            if (node.input_style_dirty) {
+                node.input_style_dirty = false;
+                try items.append(self.alloc, .{ .input_style = .{
+                    .id = id,
+                    .text_color = node.style.text_color,
+                    .font_size = node.style.font_size,
+                } });
+            }
         }
 
-        const track_hover = (node.style.hover_bg != null or node.style.hover_style != null);
-        const track_active = (node.style.active_bg != null or node.style.active_style != null) or node.event_mask.press;
-        const track_focus = (node.style.focus_style != null) or (node.tag == .input);
+        const track_hover = (node.style.hover_bg != null or node.style.hover_style != null or node.state_overrides[0] != null);
+        const track_active = (node.style.active_bg != null or node.style.active_style != null or node.state_overrides[1] != null) or node.event_mask.press;
+        const track_focus = (node.style.focus_style != null or node.state_overrides[2] != null) or (node.tag == .input);
         const disabled = node.interaction.disabled;
         const events_changed = node.events_dirty or
             (if (node.last_events) |le| !le.eql(node.event_mask) else false) or

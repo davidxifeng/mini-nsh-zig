@@ -189,5 +189,6 @@ effect(() => {
     borderWidth: 1,
     borderColor: theme().border,
     backgroundColor: theme().inputBg,
+    color: theme().text,
   });
 });

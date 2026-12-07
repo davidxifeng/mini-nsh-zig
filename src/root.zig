@@ -646,10 +646,14 @@ test "tsx: full end-to-end TSX Counter + If + Input + state styles in QuickJS + 
         \\  const name = signal<string>("Ada");
         \\  return (
         \\    <View style={{ flexDirection: "column", padding: 16, gap: 8 }}>
-        \\      <Text>Count: {count()}</Text>
+        \\      {/* Multi-line text must preserve the space before {count()} */}
+        \\      <Text>
+        \\        Count: {count()}
+        \\      </Text>
         \\      <View
-        \\        style={{ width: 80, height: 32, backgroundColor: "#2563EB" }}
+        \\        style={{ width: 80, height: 32, paddingHorizontal: 14, borderRadius: 8, backgroundColor: "#2563EB" }}
         \\        hoverStyle={{ backgroundColor: "#1D4ED8" }}
+        \\        activeStyle={{ backgroundColor: "#1E40AF" }}
         \\        onPress={() => count.update((c: number) => c + 1)}
         \\      >
         \\        <Text>Inc</Text>
@@ -685,6 +689,11 @@ test "tsx: full end-to-end TSX Counter + If + Input + state styles in QuickJS + 
     _ = try eng.commitAndSubmit();
     // Node 2=root View, 3=Count Text, 4=Inc View, 5=Inc Text, 6=Dec View, 7=Dec Text, 8=If anchor, 9=Input
     try testing.expectEqualStrings("Count: 0", eng.core.getNode(3).?.text_content);
+    // Base style of Inc View must NOT be clobbered by hoverStyle / activeStyle!
+    const inc_node = eng.core.getNode(4).?;
+    try testing.expect(inc_node.last_visual.?.bg.?.eql(core.ops.Color.fromHex(0x2563EB, 1.0)));
+    try testing.expectEqual(@as(f32, 8), inc_node.last_visual.?.corner_radius);
+    try testing.expectEqual(@as(f32, 14), inc_node.style.padding.left);
     try testing.expectEqual(@as(u32, 10), eng.core.getNode(9).?.input_max_length);
     const initial_children = eng.core.getNode(2).?.children.items.len;
 
@@ -705,10 +714,16 @@ test "tsx: full end-to-end TSX Counter + If + Input + state styles in QuickJS + 
     }
     try testing.expect(saw_delete);
 
-    // Hover Inc View & Focus Input -> native state styles with ZERO relayout!
+    // Hover Inc View & Focus Input -> native state styles with ZERO relayout, base corner_radius preserved!
     const h_stats = try eng.stepEvent(.{ .hover = .{ .id = 4, .entered = true } });
     try testing.expect(!h_stats.layout_ran);
     try testing.expect(rec.lastBatch().items[0].visual_style.style.bg.?.eql(core.ops.Color.fromHex(0x1D4ED8, 1.0)));
+    try testing.expectEqual(@as(f32, 8), rec.lastBatch().items[0].visual_style.style.corner_radius);
+
+    // Unhover -> restores base #2563EB.
+    const uh_stats = try eng.stepEvent(.{ .hover = .{ .id = 4, .entered = false } });
+    try testing.expect(!uh_stats.layout_ran);
+    try testing.expect(rec.lastBatch().items[0].visual_style.style.bg.?.eql(core.ops.Color.fromHex(0x2563EB, 1.0)));
 
     const f_stats = try eng.stepEvent(.{ .focus = .{ .id = 9, .focused = true } });
     try testing.expect(!f_stats.layout_ran);

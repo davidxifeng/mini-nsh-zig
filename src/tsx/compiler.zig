@@ -610,8 +610,8 @@ const Parser = struct {
                     switch (ch) {
                         .jsx => |j| try out.print(self.alloc, "  __rt.insert(_el{d}, {s});\n", .{ id, j }),
                         .expr => |e| {
-                            const trimmed = std.mem.trim(u8, e, " \t\r\n");
-                            if (trimmed.len > 0) {
+                            if (hasCodeContent(e)) {
+                                const trimmed = std.mem.trim(u8, e, " \t\r\n");
                                 try out.print(self.alloc, "  __rt.insert(_el{d}, {s});\n", .{ id, trimmed });
                             }
                         },
@@ -821,8 +821,8 @@ const Parser = struct {
                     }
                 },
                 .expr => |e| {
-                    const trimmed = std.mem.trim(u8, e, " \t\r\n");
-                    if (trimmed.len > 0) {
+                    if (hasCodeContent(e)) {
+                        const trimmed = std.mem.trim(u8, e, " \t\r\n");
                         has_expr = true;
                         var wrapped: std.ArrayList(u8) = .empty;
                         try wrapped.print(self.alloc, "({s})", .{trimmed});
@@ -888,45 +888,89 @@ fn isReactiveExpr(expr: []const u8) bool {
     return false;
 }
 
+fn hasCodeContent(s: []const u8) bool {
+    var i: usize = 0;
+    while (i < s.len) {
+        const c = s[i];
+        if (c == ' ' or c == '\t' or c == '\r' or c == '\n') {
+            i += 1;
+        } else if (i + 1 < s.len and s[i] == '/' and s[i + 1] == '*') {
+            i += 2;
+            while (i + 1 < s.len and !(s[i] == '*' and s[i + 1] == '/')) : (i += 1) {}
+            if (i + 1 < s.len) i += 2;
+        } else if (i + 1 < s.len and s[i] == '/' and s[i + 1] == '/') {
+            while (i < s.len and s[i] != '\n') : (i += 1) {}
+        } else {
+            return true;
+        }
+    }
+    return false;
+}
+
+fn appendDecodedEntities(alloc: std.mem.Allocator, buf: *std.ArrayList(u8), s: []const u8) !void {
+    var idx: usize = 0;
+    while (idx < s.len) {
+        if (std.mem.startsWith(u8, s[idx..], "&gt;")) {
+            try buf.append(alloc, '>');
+            idx += 4;
+        } else if (std.mem.startsWith(u8, s[idx..], "&lt;")) {
+            try buf.append(alloc, '<');
+            idx += 4;
+        } else if (std.mem.startsWith(u8, s[idx..], "&amp;")) {
+            try buf.append(alloc, '&');
+            idx += 5;
+        } else if (std.mem.startsWith(u8, s[idx..], "&quot;")) {
+            try buf.append(alloc, '"');
+            idx += 6;
+        } else {
+            try buf.append(alloc, s[idx]);
+            idx += 1;
+        }
+    }
+}
+
 fn normalizeJsxText(alloc: std.mem.Allocator, raw: []const u8) ![]u8 {
-    // Collapse newlines & surrounding indentation (Babel JSX text normalization).
     var buf: std.ArrayList(u8) = .empty;
     errdefer buf.deinit(alloc);
 
+    if (std.mem.indexOfScalar(u8, raw, '\n') == null) {
+        try appendDecodedEntities(alloc, &buf, raw);
+        return buf.toOwnedSlice(alloc);
+    }
+
+    // Babel/React multi-line JSX text normalization:
+    // - Line 0: keep leading space (follows inline `{expr}`), trim trailing space.
+    // - Middle lines: trim both sides.
+    // - Last line: trim leading indentation, keep trailing space (precedes inline `{expr}`)
+    //   unless the whole last line is whitespace (closing-tag indentation).
+    var lines: std.ArrayList([]const u8) = .empty;
+    defer lines.deinit(alloc);
     var it = std.mem.splitScalar(u8, raw, '\n');
-    var first_line = true;
-    var last_had_content = false;
     while (it.next()) |line| {
-        const has_nl = std.mem.indexOfScalar(u8, raw, '\n') != null;
-        const trimmed = if (has_nl) std.mem.trim(u8, line, " \t\r") else line;
-        if (has_nl and trimmed.len == 0) {
-            first_line = false;
-            continue;
+        try lines.append(alloc, line);
+    }
+
+    var emitted_any = false;
+    for (lines.items, 0..) |line, idx| {
+        const is_first = (idx == 0);
+        const is_last = (idx + 1 == lines.items.len);
+
+        var cleaned = line;
+        if (!is_first) {
+            cleaned = std.mem.trimStart(u8, cleaned, " \t\r");
         }
-        if (!first_line and last_had_content and buf.items.len > 0) {
+        if (!is_last) {
+            cleaned = std.mem.trimEnd(u8, cleaned, " \t\r");
+        } else if (std.mem.trim(u8, cleaned, " \t\r").len == 0) {
+            cleaned = "";
+        }
+
+        if (cleaned.len == 0) continue;
+        if (emitted_any) {
             try buf.append(alloc, ' ');
         }
-        var idx: usize = 0;
-        while (idx < trimmed.len) {
-            if (std.mem.startsWith(u8, trimmed[idx..], "&gt;")) {
-                try buf.append(alloc, '>');
-                idx += 4;
-            } else if (std.mem.startsWith(u8, trimmed[idx..], "&lt;")) {
-                try buf.append(alloc, '<');
-                idx += 4;
-            } else if (std.mem.startsWith(u8, trimmed[idx..], "&amp;")) {
-                try buf.append(alloc, '&');
-                idx += 5;
-            } else if (std.mem.startsWith(u8, trimmed[idx..], "&quot;")) {
-                try buf.append(alloc, '"');
-                idx += 6;
-            } else {
-                try buf.append(alloc, trimmed[idx]);
-                idx += 1;
-            }
-        }
-        first_line = false;
-        last_had_content = true;
+        try appendDecodedEntities(alloc, &buf, cleaned);
+        emitted_any = true;
     }
     return buf.toOwnedSlice(alloc);
 }

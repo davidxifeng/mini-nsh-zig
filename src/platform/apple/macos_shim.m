@@ -86,6 +86,13 @@ static void stop_app_loop_cleanly(void) {
     }
 }
 
+- (void)resetCursorRects {
+    [super resetCursorRects];
+    if (self.listenPress && !self.disabled) {
+        [self addCursorRect:self.bounds cursor:[NSCursor pointingHandCursor]];
+    }
+}
+
 - (void)updateTrackingAreas {
     [super updateTrackingAreas];
     if (self.trackingArea != nil) {
@@ -201,6 +208,31 @@ static void stop_app_loop_cleanly(void) {
 
 static NshWindowDelegate* g_win_delegate = nil;
 
+static void install_standard_menus(void) {
+    if ([NSApp mainMenu] != nil) return;
+    NSMenu* menubar = [[NSMenu alloc] init];
+
+    NSMenuItem* appItem = [[NSMenuItem alloc] init];
+    [menubar addItem:appItem];
+    NSMenu* appMenu = [[NSMenu alloc] init];
+    [appMenu addItemWithTitle:@"Quit Mini NSH" action:@selector(terminate:) keyEquivalent:@"q"];
+    appItem.submenu = appMenu;
+
+    NSMenuItem* editItem = [[NSMenuItem alloc] init];
+    [menubar addItem:editItem];
+    NSMenu* editMenu = [[NSMenu alloc] initWithTitle:@"Edit"];
+    [editMenu addItemWithTitle:@"Undo" action:@selector(undo:) keyEquivalent:@"z"];
+    [editMenu addItemWithTitle:@"Redo" action:@selector(redo:) keyEquivalent:@"Z"];
+    [editMenu addItem:[NSMenuItem separatorItem]];
+    [editMenu addItemWithTitle:@"Cut" action:@selector(cut:) keyEquivalent:@"x"];
+    [editMenu addItemWithTitle:@"Copy" action:@selector(copy:) keyEquivalent:@"c"];
+    [editMenu addItemWithTitle:@"Paste" action:@selector(paste:) keyEquivalent:@"v"];
+    [editMenu addItemWithTitle:@"Select All" action:@selector(selectAll:) keyEquivalent:@"a"];
+    editItem.submenu = editMenu;
+
+    [NSApp setMainMenu:menubar];
+}
+
 NshMacSurface* macos_surface_create(
     const char* title,
     float width,
@@ -215,6 +247,7 @@ NshMacSurface* macos_surface_create(
 ) {
     [NSApplication sharedApplication];
     [NSApp setActivationPolicy:NSApplicationActivationPolicyRegular];
+    install_standard_menus();
 
     NshMacSurface* s = (NshMacSurface*)calloc(1, sizeof(NshMacSurface));
     s->userdata = userdata;
@@ -234,6 +267,7 @@ NshMacSurface* macos_surface_create(
                                                      backing:NSBackingStoreBuffered
                                                        defer:NO];
     window.title = title ? [NSString stringWithUTF8String:title] : @"Mini NSH (Zig)";
+    [window setMinSize:NSMakeSize(420, 420)];
     [window center];
 
     NshHostView* root = [[NshHostView alloc] initWithFrame:NSMakeRect(0, 0, width, height)];
@@ -325,7 +359,7 @@ void macos_view_delete(NshMacSurface* surface, uint32_t node_id) {
 }
 
 void macos_view_set_frame(NshMacSurface* surface, uint32_t node_id, float x, float y, float w, float h) {
-    if (!surface) return;
+    if (!surface || node_id == 1) return;
     NshHostView* v = surface->views[@(node_id)];
     if (!v) return;
     v.frame = NSMakeRect((CGFloat)x, (CGFloat)y, (CGFloat)w, (CGFloat)h);
@@ -422,6 +456,9 @@ void macos_view_set_events(
         v.textField.enabled = (disabled == 0);
     }
     [v updateTrackingAreas];
+    if (v.window) {
+        [v.window invalidateCursorRectsForView:v];
+    }
 }
 
 void macos_view_set_input_max_length(NshMacSurface* surface, uint32_t node_id, uint32_t max_length) {
@@ -429,6 +466,16 @@ void macos_view_set_input_max_length(NshMacSurface* surface, uint32_t node_id, u
     NshHostView* v = surface->views[@(node_id)];
     if (!v) return;
     v.maxLength = max_length;
+}
+
+void macos_view_set_input_style(NshMacSurface* surface, uint32_t node_id, float r, float g, float b, float a, float font_size) {
+    if (!surface) return;
+    NshHostView* v = surface->views[@(node_id)];
+    if (!v || !v.textField) return;
+    v.textField.textColor = [NSColor colorWithSRGBRed:r green:g blue:b alpha:a];
+    if (font_size > 0.0f) {
+        v.textField.font = [NSFont systemFontOfSize:(CGFloat)font_size];
+    }
 }
 
 void macos_view_set_input_value(NshMacSurface* surface, uint32_t node_id, const char* text, size_t len) {
@@ -457,17 +504,23 @@ void macos_dispatch_main(NshMacMainFn fn, void* ctx) {
 
 void macos_schedule_quit_after_ms(uint32_t ms) {
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)ms * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
-        [NSApp stop:nil];
-        NSEvent* ev = [NSEvent otherEventWithType:NSEventTypeApplicationDefined
-                                          location:NSZeroPoint
-                                     modifierFlags:0
-                                         timestamp:0
-                                      windowNumber:0
-                                           context:nil
-                                           subtype:0
-                                             data1:0
-                                             data2:0];
-        [NSApp postEvent:ev atStart:YES];
+        stop_app_loop_cleanly();
+    });
+}
+
+void macos_schedule_screenshot_and_quit(NshMacSurface* surface, const char* path, uint32_t delay_ms) {
+    if (!surface || !path) return;
+    NSString* outPath = [NSString stringWithUTF8String:path];
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)delay_ms * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
+        NshHostView* root = surface->root_view;
+        [root displayIfNeeded];
+        NSBitmapImageRep* rep = [root bitmapImageRepForCachingDisplayInRect:root.bounds];
+        if (rep) {
+            [root cacheDisplayInRect:root.bounds toBitmapImageRep:rep];
+            NSData* png = [rep representationUsingType:NSBitmapImageFileTypePNG properties:@{}];
+            [png writeToFile:outPath atomically:YES];
+        }
+        stop_app_loop_cleanly();
     });
 }
 

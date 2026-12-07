@@ -102,6 +102,13 @@ pub const AlignItems = enum(u8) {
     stretch = 4,
 };
 
+pub const StateSlot = enum(u8) {
+    hover = 0,
+    active = 1,
+    focus = 2,
+    disabled = 3,
+};
+
 pub const StateStyle = struct {
     bg: ?Color = null,
     border_color: ?Color = null,
@@ -257,6 +264,7 @@ pub const Op = union(enum) {
     remove: struct { id: NodeId },
     delete: struct { id: NodeId },
     set_style: struct { id: NodeId, style: Style },
+    set_state_style: struct { id: NodeId, slot: StateSlot, state_style: ?StateStyle },
     set_text: struct { id: NodeId, text: []const u8 },
     set_input_value: struct { id: NodeId, value: []const u8 },
     set_input_placeholder: struct { id: NodeId, text: []const u8 },

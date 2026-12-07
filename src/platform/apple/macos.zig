@@ -106,8 +106,10 @@ const macos_c = struct {
     extern fn macos_view_set_input_value(surface: *NshMacSurface, node_id: u32, text: ?[*]const u8, len: usize) void;
     extern fn macos_view_set_input_placeholder(surface: *NshMacSurface, node_id: u32, text: ?[*]const u8, len: usize) void;
     extern fn macos_view_set_input_max_length(surface: *NshMacSurface, node_id: u32, max_length: u32) void;
+    extern fn macos_view_set_input_style(surface: *NshMacSurface, node_id: u32, r: f32, g: f32, b: f32, a: f32, font_size: f32) void;
     extern fn macos_dispatch_main(fn_ptr: NshMacMainFn, ctx: ?*anyopaque) void;
     extern fn macos_schedule_quit_after_ms(ms: u32) void;
+    extern fn macos_schedule_screenshot_and_quit(surface: *NshMacSurface, path: [*:0]const u8, delay_ms: u32) void;
     extern fn macos_run_loop(surface: *NshMacSurface) void;
 };
 
@@ -216,6 +218,10 @@ pub const MacosBackend = struct {
         macos_c.macos_schedule_quit_after_ms(ms);
     }
 
+    pub fn scheduleScreenshotAndQuit(self: *MacosBackend, path: [*:0]const u8, delay_ms: u32) void {
+        macos_c.macos_schedule_screenshot_and_quit(self.surface, path, delay_ms);
+    }
+
     fn submitImpl(ptr: *anyopaque, batch: mount.MountBatch) void {
         const self: *MacosBackend = @ptrCast(@alignCast(ptr));
         const pending = self.alloc.create(PendingBatch) catch {
@@ -308,6 +314,15 @@ pub const MacosBackend = struct {
                     macos_c.macos_view_set_input_placeholder(self.surface, ip.id, p, ip.text.len);
                 },
                 .input_max_length => |ml| macos_c.macos_view_set_input_max_length(self.surface, ml.id, ml.max_length),
+                .input_style => |is| macos_c.macos_view_set_input_style(
+                    self.surface,
+                    is.id,
+                    is.text_color.r,
+                    is.text_color.g,
+                    is.text_color.b,
+                    is.text_color.a,
+                    is.font_size,
+                ),
             }
         }
 

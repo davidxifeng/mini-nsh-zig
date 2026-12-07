@@ -360,16 +360,17 @@ pub const QuickJsRuntime = struct {
 
     fn cbSetStateStyle(userdata: ?*anyopaque, id: u32, slot: u8, js_ss: *const NshJsStateStyle) callconv(.c) void {
         const self = fromPtr(userdata);
-        var style: ops.Style = if (self.core.getNode(id)) |n| n.style else .{};
-        const ss = toStateStyle(js_ss.*);
-        switch (slot) {
-            0 => style.hover_style = ss,
-            1 => style.active_style = ss,
-            2 => style.focus_style = ss,
-            3 => style.disabled_style = ss,
-            else => {},
-        }
-        self.core.pushOp(.{ .set_style = .{ .id = id, .style = style } }) catch {};
+        const st_slot: ops.StateSlot = switch (slot) {
+            0 => .hover,
+            1 => .active,
+            2 => .focus,
+            else => .disabled,
+        };
+        self.core.pushOp(.{ .set_state_style = .{
+            .id = id,
+            .slot = st_slot,
+            .state_style = toStateStyle(js_ss.*),
+        } }) catch {};
     }
 
     fn cbSetDisabled(userdata: ?*anyopaque, id: u32, dis: u8) callconv(.c) void {

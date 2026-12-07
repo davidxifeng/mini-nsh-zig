@@ -124,6 +124,7 @@ pub fn main(init: std.process.Init) !void {
 
     var smoke_test = false;
     var dump_js = false;
+    var screenshot_path: ?[:0]const u8 = null;
     var js_path: ?[:0]const u8 = null;
     var is_tsx = false;
     var i: usize = 1;
@@ -132,6 +133,9 @@ pub fn main(init: std.process.Init) !void {
             smoke_test = true;
         } else if (std.mem.eql(u8, args[i], "--dump-js")) {
             dump_js = true;
+        } else if (std.mem.eql(u8, args[i], "--screenshot") and i + 1 < args.len) {
+            i += 1;
+            screenshot_path = args[i];
         } else if (std.mem.eql(u8, args[i], "--js") and i + 1 < args.len) {
             i += 1;
             js_path = args[i];
@@ -215,7 +219,9 @@ pub fn main(init: std.process.Init) !void {
             .on_input = JsLaunchCtx.onInput,
             .on_thread_exit = JsLaunchCtx.onExit,
         });
-        if (smoke_test) {
+        if (screenshot_path) |sp| {
+            backend.scheduleScreenshotAndQuit(sp.ptr, 450);
+        } else if (smoke_test) {
             macos.MacosBackend.scheduleQuitAfterMs(450);
         }
         backend.runLoop();
@@ -517,6 +523,7 @@ pub fn main(init: std.process.Init) !void {
                 .border_width = 1,
                 .border_color = t.card_border,
                 .bg = t.input_bg,
+                .text_color = t.text,
             }) catch {};
         }
     };
@@ -533,7 +540,9 @@ pub fn main(init: std.process.Init) !void {
     // Start dedicated Engine thread (initial commit runs there and dispatches 1 MountBatch to main queue).
     try eng.startThread();
 
-    if (smoke_test) {
+    if (screenshot_path) |sp| {
+        backend.scheduleScreenshotAndQuit(sp.ptr, 450);
+    } else if (smoke_test) {
         eng.postEvent(.{ .press = inc_btn_id });
         macos.MacosBackend.scheduleQuitAfterMs(450);
     }
