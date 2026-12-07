@@ -22,6 +22,8 @@ typedef struct NshJsStateStyle {
     float corner_radius;
     uint8_t has_opacity;
     float opacity;
+    uint8_t has_transition_ms;
+    uint16_t transition_ms;
 } NshJsStateStyle;
 
 typedef struct NshJsStyle {
@@ -69,6 +71,8 @@ typedef struct NshJsStyle {
     float corner_radius;
     uint8_t has_opacity;
     float opacity;
+    uint8_t has_transition_ms;
+    uint16_t transition_ms;
 
     uint8_t has_text_color;
     float text_rgba[4];
@@ -89,6 +93,7 @@ typedef struct NshJsHostCallbacks {
     void (*remove_node)(void* userdata, uint32_t id);
     void (*delete_node)(void* userdata, uint32_t id);
     void (*set_text)(void* userdata, uint32_t id, const char* ptr, size_t len);
+    void (*set_image)(void* userdata, uint32_t id, const char* src_ptr, size_t src_len, uint8_t fit);
     void (*set_input_value)(void* userdata, uint32_t id, const char* ptr, size_t len);
     void (*set_input_placeholder)(void* userdata, uint32_t id, const char* ptr, size_t len);
     void (*set_style)(void* userdata, uint32_t id, const NshJsStyle* style);
@@ -147,6 +152,7 @@ void qjs_rt_release_effect(NshQjsRuntime* rt, uint32_t handle);
 void qjs_rt_remove_handlers(NshQjsRuntime* rt, uint32_t node_id);
 void qjs_rt_dispatch_press(NshQjsRuntime* rt, uint32_t node_id);
 void qjs_rt_dispatch_input(NshQjsRuntime* rt, uint32_t node_id, const char* text, size_t len);
+void qjs_rt_dispatch_scroll(NshQjsRuntime* rt, uint32_t node_id, float offset_y, float viewport_h);
 void qjs_rt_drain_jobs(NshQjsRuntime* rt);
 
 #ifdef __cplusplus

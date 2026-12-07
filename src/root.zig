@@ -1028,3 +1028,125 @@ test "tsx: Each keyed reconciliation reuses kept rows and disposes removed rows"
     try testing.expectEqual(row_a_id, scroll_node_after.children.items[1]);
     try testing.expect(scroll_node_after.children.items[2] > row_c_id);
 }
+
+test "tsx: virtualized List mounts O(viewport) nodes for 10000 items and recycles on scroll" {
+    const alloc = testing.allocator;
+    var mock_te = core.mount.MockTextEngine{};
+    var rec = RecordingSink.init(alloc);
+    defer rec.deinit(mock_te.engine());
+
+    var eng = try core.engine.Engine.init(alloc, .{ .w = 400, .h = 250 }, mock_te.engine(), rec.sink());
+    defer eng.deinit();
+
+    var qjs = try js.quickjs.QuickJsRuntime.init(alloc, &eng.ui);
+    defer qjs.deinit();
+    eng.attachScript(qjs, struct {
+        fn onPress(ptr: ?*anyopaque, id: core.ops.NodeId) void {
+            const r: *js.quickjs.QuickJsRuntime = @ptrCast(@alignCast(ptr.?));
+            r.dispatchPress(id);
+        }
+        fn onInput(ptr: ?*anyopaque, id: core.ops.NodeId, txt: []const u8) void {
+            const r: *js.quickjs.QuickJsRuntime = @ptrCast(@alignCast(ptr.?));
+            r.dispatchInputChange(id, txt);
+        }
+    }.onPress, struct {
+        fn onInput(ptr: ?*anyopaque, id: core.ops.NodeId, txt: []const u8) void {
+            const r: *js.quickjs.QuickJsRuntime = @ptrCast(@alignCast(ptr.?));
+            r.dispatchInputChange(id, txt);
+        }
+    }.onInput);
+    eng.script_scroll_fn = struct {
+        fn onScroll(ptr: ?*anyopaque, id: core.ops.NodeId, oy: f32, vh: f32) void {
+            const r: *js.quickjs.QuickJsRuntime = @ptrCast(@alignCast(ptr.?));
+            r.dispatchScroll(id, oy, vh);
+        }
+    }.onScroll;
+
+    const tsx_src =
+        \\import { mount, List, View, Text } from "nsh";
+        \\const rows = Array.from({ length: 10000 }, (_, i) => ({ id: i, title: `Row ${i}` }));
+        \\function App() {
+        \\  return (
+        \\    <List class="flex-1" of={rows} itemHeight={50} overscan={2}>
+        \\      {(r) => <View class="h-12"><Text>{r.title}</Text></View>}
+        \\    </List>
+        \\  );
+        \\}
+        \\mount(() => <App />);
+    ;
+    const js_code = try tsx.compile(alloc, tsx_src);
+    defer alloc.free(js_code);
+    try qjs.evalModule("list.tsx.js", js_code);
+
+    _ = try eng.commitAndSubmit();
+    const list_node = eng.core.getNode(2).?;
+    // top_spacer + bottom_spacer + O(viewport) visible rows (initial viewportH=480 -> ~12 rows), far less than 10000
+    try testing.expect(list_node.children.items.len > 4);
+    try testing.expect(list_node.children.items.len < 30);
+    const top_spacer_id = list_node.children.items[0];
+    const first_row_id = list_node.children.items[1];
+    try testing.expectEqual(@as(f32, 0), eng.core.getNode(top_spacer_id).?.last_frame.?.h);
+
+    // Scroll down to offsetY=5000 (row 100) with viewportH=200
+    _ = try eng.stepEvent(.{ .scroll = .{ .id = 2, .offset_y = 5000, .viewport_h = 200 } });
+    // Old row 0 should be disposed, top_spacer height should be (100 - 2) * 50 = 4900
+    try testing.expect(eng.core.getNode(first_row_id) == null);
+    try testing.expectEqual(@as(f32, 4900), eng.core.getNode(top_spacer_id).?.last_frame.?.h);
+}
+
+test "core: Overlay lays out to full viewport without affecting parent flow" {
+    const alloc = testing.allocator;
+    var mock_te = core.mount.MockTextEngine{};
+    var rec = RecordingSink.init(alloc);
+    defer rec.deinit(mock_te.engine());
+
+    var eng = try core.engine.Engine.init(alloc, .{ .w = 500, .h = 400 }, mock_te.engine(), rec.sink());
+    defer eng.deinit();
+
+    try eng.core.pushOp(.{ .create = .{ .id = 2, .tag = .view } });
+    try eng.core.pushOp(.{ .set_style = .{ .id = 2, .style = .{ .height = .{ .px = 60 } } } });
+    try eng.core.pushOp(.{ .insert = .{ .parent = 1, .child = 2 } });
+
+    try eng.core.pushOp(.{ .create = .{ .id = 3, .tag = .overlay } });
+    try eng.core.pushOp(.{ .set_style = .{ .id = 3, .style = .{ .width = .{ .percent = 1.0 }, .height = .{ .percent = 1.0 } } } });
+    try eng.core.pushOp(.{ .insert = .{ .parent = 1, .child = 3 } });
+
+    try eng.core.pushOp(.{ .create = .{ .id = 4, .tag = .view } });
+    try eng.core.pushOp(.{ .set_style = .{ .id = 4, .style = .{ .height = .{ .px = 40 } } } });
+    try eng.core.pushOp(.{ .insert = .{ .parent = 1, .child = 4 } });
+
+    _ = try eng.commitAndSubmit();
+
+    // Sibling 4 should start right at y=60 (overlay 3 takes zero flow space), while overlay 3 is 500x400.
+    try testing.expectEqual(@as(f32, 60), eng.core.getNode(4).?.last_frame.?.y);
+    try testing.expectEqual(@as(f32, 500), eng.core.getNode(3).?.last_frame.?.w);
+    try testing.expectEqual(@as(f32, 400), eng.core.getNode(3).?.last_frame.?.h);
+}
+
+test "core: Image op and Tailwind transition duration emit mount items" {
+    const alloc = testing.allocator;
+    var mock_te = core.mount.MockTextEngine{};
+    var rec = RecordingSink.init(alloc);
+    defer rec.deinit(mock_te.engine());
+
+    var eng = try core.engine.Engine.init(alloc, .{ .w = 400, .h = 300 }, mock_te.engine(), rec.sink());
+    defer eng.deinit();
+
+    try eng.core.pushOp(.{ .create = .{ .id = 2, .tag = .image } });
+    try eng.core.pushOp(.{ .set_class = .{ .id = 2, .class_name = "w-8 h-8 transition duration-200" } });
+    try eng.core.pushOp(.{ .set_image = .{ .id = 2, .src = "sf:sparkles", .fit = .cover } });
+    try eng.core.pushOp(.{ .insert = .{ .parent = 1, .child = 2 } });
+
+    _ = try eng.commitAndSubmit();
+
+    try testing.expectEqual(@as(u16, 200), eng.core.getNode(2).?.style.transition_ms);
+    var saw_image = false;
+    for (rec.lastBatch().items) |item| {
+        if (item == .image) {
+            saw_image = true;
+            try testing.expectEqualStrings("sf:sparkles", item.image.src);
+            try testing.expectEqual(core.ops.ImageFit.cover, item.image.fit);
+        }
+    }
+    try testing.expect(saw_image);
+}

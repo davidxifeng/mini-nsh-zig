@@ -225,6 +225,10 @@ pub fn main(init: std.process.Init) !void {
                 const r: *mini_nsh.js.quickjs.QuickJsRuntime = @ptrCast(@alignCast(sp));
                 r.dispatchInputChange(id, txt);
             }
+            fn onScroll(sp: *anyopaque, id: ops.NodeId, oy: f32, vh: f32) void {
+                const r: *mini_nsh.js.quickjs.QuickJsRuntime = @ptrCast(@alignCast(sp));
+                r.dispatchScroll(id, oy, vh);
+            }
             fn onExit(sp: *anyopaque) void {
                 const r: *mini_nsh.js.quickjs.QuickJsRuntime = @ptrCast(@alignCast(sp));
                 r.deinit();
@@ -236,6 +240,7 @@ pub fn main(init: std.process.Init) !void {
             .on_thread_start = BcCtx.onStart,
             .on_press = BcCtx.onPress,
             .on_input = BcCtx.onInput,
+            .on_scroll = BcCtx.onScroll,
             .on_thread_exit = BcCtx.onExit,
         });
         if (screenshot_path) |sp| {
@@ -310,6 +315,11 @@ pub fn main(init: std.process.Init) !void {
                 r.dispatchInputChange(id, txt);
             }
 
+            fn onScroll(sp: *anyopaque, id: ops.NodeId, oy: f32, vh: f32) void {
+                const r: *mini_nsh.js.quickjs.QuickJsRuntime = @ptrCast(@alignCast(sp));
+                r.dispatchScroll(id, oy, vh);
+            }
+
             fn onExit(sp: *anyopaque) void {
                 const r: *mini_nsh.js.quickjs.QuickJsRuntime = @ptrCast(@alignCast(sp));
                 r.deinit();
@@ -326,6 +336,7 @@ pub fn main(init: std.process.Init) !void {
             .on_thread_start = JsLaunchCtx.onStart,
             .on_press = JsLaunchCtx.onPress,
             .on_input = JsLaunchCtx.onInput,
+            .on_scroll = JsLaunchCtx.onScroll,
             .on_thread_exit = JsLaunchCtx.onExit,
             .on_reload = JsLaunchCtx.onReload,
         });

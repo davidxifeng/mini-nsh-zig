@@ -19,6 +19,7 @@ pub const UiEvent = union(enum) {
     active: struct { id: ops.NodeId, pressed: bool },
     focus: struct { id: ops.NodeId, focused: bool },
     input_change: struct { id: ops.NodeId, text: []u8 },
+    scroll: struct { id: ops.NodeId, offset_y: f32, viewport_h: f32 },
     resize: mount.Size,
     reload_script: []u8,
     shutdown,
@@ -29,6 +30,7 @@ pub const ScriptHooks = struct {
     on_thread_start: *const fn (init_ctx: *anyopaque, eng: *Engine) anyerror!?*anyopaque,
     on_press: *const fn (script_ptr: *anyopaque, id: ops.NodeId) void,
     on_input: *const fn (script_ptr: *anyopaque, id: ops.NodeId, text: []const u8) void,
+    on_scroll: ?*const fn (script_ptr: *anyopaque, id: ops.NodeId, offset_y: f32, viewport_h: f32) void = null,
     on_thread_exit: *const fn (script_ptr: *anyopaque) void,
     on_reload: ?*const fn (init_ctx: *anyopaque, eng: *Engine, new_code: []const u8) anyerror!?*anyopaque = null,
 };
@@ -53,6 +55,7 @@ pub const Engine = struct {
     script_ptr: ?*anyopaque = null,
     script_press_fn: ?*const fn (?*anyopaque, ops.NodeId) void = null,
     script_input_fn: ?*const fn (?*anyopaque, ops.NodeId, []const u8) void = null,
+    script_scroll_fn: ?*const fn (?*anyopaque, ops.NodeId, f32, f32) void = null,
 
     pub fn init(
         alloc: std.mem.Allocator,
@@ -246,6 +249,19 @@ pub const Engine = struct {
                         if (last_resize_idx == idx) {
                             self.handleEventWithHooks(ev, hook_script_ptr);
                         }
+                    } else if (ev == .scroll) {
+                        // Coalesce burst scroll events per scroll node: keep only the latest offset.
+                        var is_last_scroll = true;
+                        var j: usize = idx + 1;
+                        while (j < local_events.items.len) : (j += 1) {
+                            if (local_events.items[j] == .scroll and local_events.items[j].scroll.id == ev.scroll.id) {
+                                is_last_scroll = false;
+                                break;
+                            }
+                        }
+                        if (is_last_scroll) {
+                            self.handleEventWithHooks(ev, hook_script_ptr);
+                        }
                     } else {
                         self.handleEventWithHooks(ev, hook_script_ptr);
                     }
@@ -282,6 +298,14 @@ pub const Engine = struct {
                 if (self.script_input_fn) |f| f(self.script_ptr, ic.id, ic.text);
                 if (hook_script_ptr) |sp| {
                     if (self.script_hooks) |hooks| hooks.on_input(sp, ic.id, ic.text);
+                }
+            },
+            .scroll => |sc| {
+                if (self.script_scroll_fn) |f| f(self.script_ptr, sc.id, sc.offset_y, sc.viewport_h);
+                if (hook_script_ptr) |sp| {
+                    if (self.script_hooks) |hooks| {
+                        if (hooks.on_scroll) |sf| sf(sp, sc.id, sc.offset_y, sc.viewport_h);
+                    }
                 }
             },
             .resize => |sz| self.core.setViewport(sz),

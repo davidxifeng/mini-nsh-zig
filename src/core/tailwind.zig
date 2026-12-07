@@ -342,6 +342,16 @@ fn applyBaseToken(out: *ParsedClasses, tok: []const u8) void {
             out.style.text_color = c;
             out.has_text_color = true;
         }
+    } else if (std.mem.eql(u8, tok, "transition")) {
+        out.style.transition_ms = 180;
+    } else if (std.mem.eql(u8, tok, "duration-150")) {
+        out.style.transition_ms = 150;
+    } else if (std.mem.eql(u8, tok, "duration-200")) {
+        out.style.transition_ms = 200;
+    } else if (std.mem.eql(u8, tok, "duration-300")) {
+        out.style.transition_ms = 300;
+    } else if (std.mem.eql(u8, tok, "duration-500")) {
+        out.style.transition_ms = 500;
     }
 }
 

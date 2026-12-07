@@ -15,6 +15,7 @@ typedef void (*NshMacHoverCb)(void* userdata, uint32_t node_id, uint8_t entered)
 typedef void (*NshMacActiveCb)(void* userdata, uint32_t node_id, uint8_t pressed);
 typedef void (*NshMacFocusCb)(void* userdata, uint32_t node_id, uint8_t focused);
 typedef void (*NshMacInputCb)(void* userdata, uint32_t node_id, const char* text, size_t len);
+typedef void (*NshMacScrollCb)(void* userdata, uint32_t node_id, float offset_y, float viewport_h);
 typedef void (*NshMacResizeCb)(void* userdata, float width, float height);
 typedef void (*NshMacMainFn)(void* ctx);
 
@@ -28,6 +29,7 @@ NshMacSurface* macos_surface_create(
     NshMacActiveCb on_active,
     NshMacFocusCb on_focus,
     NshMacInputCb on_input,
+    NshMacScrollCb on_scroll,
     NshMacResizeCb on_resize
 );
 
@@ -37,7 +39,7 @@ void macos_view_create(NshMacSurface* surface, uint32_t node_id, uint8_t tag);
 void macos_view_insert(NshMacSurface* surface, uint32_t parent_id, uint32_t child_id, uint32_t before_id, uint8_t has_before);
 void macos_view_remove(NshMacSurface* surface, uint32_t node_id);
 void macos_view_delete(NshMacSurface* surface, uint32_t node_id);
-void macos_view_set_frame(NshMacSurface* surface, uint32_t node_id, float x, float y, float w, float h);
+void macos_view_set_frame(NshMacSurface* surface, uint32_t node_id, float x, float y, float w, float h, uint16_t transition_ms);
 void macos_view_set_visual(
     NshMacSurface* surface,
     uint32_t node_id,
@@ -45,8 +47,10 @@ void macos_view_set_visual(
     uint8_t has_border, float bc_r, float bc_g, float bc_b, float bc_a,
     float border_width,
     float corner_radius,
-    float opacity
+    float opacity,
+    uint16_t transition_ms
 );
+void macos_view_set_image(NshMacSurface* surface, uint32_t node_id, const char* src, size_t len, uint8_t fit);
 void macos_view_set_text(
     NshMacSurface* surface,
     uint32_t node_id,
@@ -61,6 +65,7 @@ void macos_view_set_events(
     uint32_t node_id,
     uint8_t listen_press,
     uint8_t listen_input,
+    uint8_t listen_scroll,
     uint8_t track_hover,
     uint8_t track_active,
     uint8_t track_focus,

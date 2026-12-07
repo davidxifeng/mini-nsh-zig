@@ -311,9 +311,22 @@ pub unsafe extern "C" fn taffy_compute_layout(
     let _ = handle.tree.compute_layout_with_measure(
         to_node_id(root),
         avail,
-        |inputs, _node_id, node_context, _style| {
+        |inputs, _node_id, node_context, style| {
             let Some(Some(ctx)) = node_context else {
-                return LayoutOutput::from_outer_size(Size::ZERO);
+                use taffy::MaybeResolve;
+                let w = inputs.known_dimensions.width.unwrap_or_else(|| {
+                    match inputs.available_space.width {
+                        AvailableSpace::Definite(aw) => style.size.width.maybe_resolve(aw, |_, _| 0.0).unwrap_or(0.0),
+                        _ => 0.0,
+                    }
+                });
+                let h = inputs.known_dimensions.height.unwrap_or_else(|| {
+                    match inputs.available_space.height {
+                        AvailableSpace::Definite(ah) => style.size.height.maybe_resolve(ah, |_, _| 0.0).unwrap_or(0.0),
+                        _ => 0.0,
+                    }
+                });
+                return LayoutOutput::from_outer_size(Size { width: w, height: h });
             };
             let Some(cb) = measure_fn else {
                 return LayoutOutput::from_outer_size(Size::ZERO);

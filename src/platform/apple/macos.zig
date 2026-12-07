@@ -46,6 +46,7 @@ const macos_c = struct {
     const NshMacActiveCb = *const fn (?*anyopaque, u32, u8) callconv(.c) void;
     const NshMacFocusCb = *const fn (?*anyopaque, u32, u8) callconv(.c) void;
     const NshMacInputCb = *const fn (?*anyopaque, u32, ?[*]const u8, usize) callconv(.c) void;
+    const NshMacScrollCb = *const fn (?*anyopaque, u32, f32, f32) callconv(.c) void;
     const NshMacResizeCb = *const fn (?*anyopaque, f32, f32) callconv(.c) void;
     const NshMacMainFn = *const fn (?*anyopaque) callconv(.c) void;
 
@@ -59,6 +60,7 @@ const macos_c = struct {
         on_active: NshMacActiveCb,
         on_focus: NshMacFocusCb,
         on_input: NshMacInputCb,
+        on_scroll: NshMacScrollCb,
         on_resize: NshMacResizeCb,
     ) ?*NshMacSurface;
     extern fn macos_surface_destroy(surface: *NshMacSurface) void;
@@ -66,7 +68,7 @@ const macos_c = struct {
     extern fn macos_view_insert(surface: *NshMacSurface, parent_id: u32, child_id: u32, before_id: u32, has_before: u8) void;
     extern fn macos_view_remove(surface: *NshMacSurface, node_id: u32) void;
     extern fn macos_view_delete(surface: *NshMacSurface, node_id: u32) void;
-    extern fn macos_view_set_frame(surface: *NshMacSurface, node_id: u32, x: f32, y: f32, w: f32, h: f32) void;
+    extern fn macos_view_set_frame(surface: *NshMacSurface, node_id: u32, x: f32, y: f32, w: f32, h: f32, transition_ms: u16) void;
     extern fn macos_view_set_visual(
         surface: *NshMacSurface,
         node_id: u32,
@@ -83,7 +85,9 @@ const macos_c = struct {
         border_width: f32,
         corner_radius: f32,
         opacity: f32,
+        transition_ms: u16,
     ) void;
+    extern fn macos_view_set_image(surface: *NshMacSurface, node_id: u32, src: ?[*]const u8, len: usize, fit: u8) void;
     extern fn macos_view_set_text(
         surface: *NshMacSurface,
         node_id: u32,
@@ -98,6 +102,7 @@ const macos_c = struct {
         node_id: u32,
         listen_press: u8,
         listen_input: u8,
+        listen_scroll: u8,
         track_hover: u8,
         track_active: u8,
         track_focus: u8,
@@ -190,6 +195,7 @@ pub const MacosBackend = struct {
             onActiveCb,
             onFocusCb,
             onInputCb,
+            onScrollCb,
             onResizeCb,
         ).?;
         return b;
@@ -260,7 +266,7 @@ pub const MacosBackend = struct {
                 ),
                 .remove => |rem| macos_c.macos_view_remove(self.surface, rem.id),
                 .delete => |del| macos_c.macos_view_delete(self.surface, del.id),
-                .frame => |f| macos_c.macos_view_set_frame(self.surface, f.id, f.rect.x, f.rect.y, f.rect.w, f.rect.h),
+                .frame => |f| macos_c.macos_view_set_frame(self.surface, f.id, f.rect.x, f.rect.y, f.rect.w, f.rect.h, f.transition_ms),
                 .visual_style => |vs| {
                     const bg = vs.style.bg orelse ops.Color.transparent;
                     const bc = vs.style.border_color orelse ops.Color.transparent;
@@ -280,6 +286,7 @@ pub const MacosBackend = struct {
                         vs.style.border_width,
                         vs.style.corner_radius,
                         vs.style.opacity,
+                        vs.style.transition_ms,
                     );
                 },
                 .text => |*t| {
@@ -301,11 +308,16 @@ pub const MacosBackend = struct {
                     ev.id,
                     @intFromBool(ev.mask.press),
                     @intFromBool(ev.mask.input_change),
+                    @intFromBool(ev.mask.scroll),
                     @intFromBool(ev.track_hover),
                     @intFromBool(ev.track_active),
                     @intFromBool(ev.track_focus),
                     @intFromBool(ev.disabled),
                 ),
+                .image => |im| {
+                    const p: ?[*]const u8 = if (im.src.len > 0) im.src.ptr else null;
+                    macos_c.macos_view_set_image(self.surface, im.id, p, im.src.len, @backingInt(im.fit));
+                },
                 .input_value => |iv| {
                     const p: ?[*]const u8 = if (iv.value.len > 0) iv.value.ptr else null;
                     macos_c.macos_view_set_input_value(self.surface, iv.id, p, iv.value.len);
@@ -364,6 +376,11 @@ pub const MacosBackend = struct {
             const slice: []const u8 = if (text != null and len > 0) text.?[0..len] else "";
             eng.postInputChangeCopy(node_id, slice);
         }
+    }
+
+    fn onScrollCb(userdata: ?*anyopaque, node_id: u32, offset_y: f32, viewport_h: f32) callconv(.c) void {
+        const self: *MacosBackend = @ptrCast(@alignCast(userdata.?));
+        if (self.engine_ptr) |eng| eng.postEvent(.{ .scroll = .{ .id = node_id, .offset_y = offset_y, .viewport_h = viewport_h } });
     }
 
     fn onResizeCb(userdata: ?*anyopaque, w: f32, h: f32) callconv(.c) void {

@@ -27,6 +27,8 @@ const NshJsStateStyle = extern struct {
     corner_radius: f32,
     has_opacity: u8,
     opacity: f32,
+    has_transition_ms: u8,
+    transition_ms: u16,
 };
 
 const NshJsStyle = extern struct {
@@ -81,6 +83,8 @@ const NshJsStyle = extern struct {
     corner_radius: f32,
     has_opacity: u8,
     opacity: f32,
+    has_transition_ms: u8,
+    transition_ms: u16,
 
     has_text_color: u8,
     text_rgba: [4]f32,
@@ -101,6 +105,7 @@ const NshJsHostCallbacks = extern struct {
     remove_node: *const fn (?*anyopaque, u32) callconv(.c) void,
     delete_node: *const fn (?*anyopaque, u32) callconv(.c) void,
     set_text: *const fn (?*anyopaque, u32, [*]const u8, usize) callconv(.c) void,
+    set_image: *const fn (?*anyopaque, u32, ?[*]const u8, usize, u8) callconv(.c) void,
     set_input_value: *const fn (?*anyopaque, u32, [*]const u8, usize) callconv(.c) void,
     set_input_placeholder: *const fn (?*anyopaque, u32, [*]const u8, usize) callconv(.c) void,
     set_style: *const fn (?*anyopaque, u32, *const NshJsStyle) callconv(.c) void,
@@ -156,6 +161,7 @@ extern fn qjs_rt_release_effect(rt: *NshQjsRuntime, handle: u32) void;
 extern fn qjs_rt_remove_handlers(rt: *NshQjsRuntime, node_id: u32) void;
 extern fn qjs_rt_dispatch_press(rt: *NshQjsRuntime, node_id: u32) void;
 extern fn qjs_rt_dispatch_input(rt: *NshQjsRuntime, node_id: u32, text: ?[*]const u8, len: usize) void;
+extern fn qjs_rt_dispatch_scroll(rt: *NshQjsRuntime, node_id: u32, offset_y: f32, viewport_h: f32) void;
 
 pub const QuickJsRuntime = struct {
     alloc: std.mem.Allocator,
@@ -181,6 +187,7 @@ pub const QuickJsRuntime = struct {
             .remove_node = cbRemoveNode,
             .delete_node = cbDeleteNode,
             .set_text = cbSetText,
+            .set_image = cbSetImage,
             .set_input_value = cbSetInputValue,
             .set_input_placeholder = cbSetInputPlaceholder,
             .set_style = cbSetStyle,
@@ -255,6 +262,10 @@ pub const QuickJsRuntime = struct {
         qjs_rt_dispatch_input(self.qjs, node_id, ptr, text.len);
     }
 
+    pub fn dispatchScroll(self: *QuickJsRuntime, node_id: ops.NodeId, offset_y: f32, viewport_h: f32) void {
+        qjs_rt_dispatch_scroll(self.qjs, node_id, offset_y, viewport_h);
+    }
+
     fn fromPtr(userdata: ?*anyopaque) *QuickJsRuntime {
         return @ptrCast(@alignCast(userdata.?));
     }
@@ -266,6 +277,9 @@ pub const QuickJsRuntime = struct {
         const tag: ops.Tag = switch (tag_raw) {
             1 => .text,
             2 => .input,
+            3 => .scroll,
+            4 => .image,
+            5 => .overlay,
             else => .view,
         };
         self.core.pushOp(.{ .create = .{ .id = id, .tag = tag } }) catch {};
@@ -302,6 +316,18 @@ pub const QuickJsRuntime = struct {
     fn cbSetText(userdata: ?*anyopaque, id: u32, ptr: [*]const u8, len: usize) callconv(.c) void {
         const self = fromPtr(userdata);
         self.core.pushOp(.{ .set_text = .{ .id = id, .text = ptr[0..len] } }) catch {};
+    }
+
+    fn cbSetImage(userdata: ?*anyopaque, id: u32, src_ptr: ?[*]const u8, src_len: usize, fit_raw: u8) callconv(.c) void {
+        const self = fromPtr(userdata);
+        const src: ?[]const u8 = if (src_ptr) |p| p[0..src_len] else null;
+        const fit: ?ops.ImageFit = switch (fit_raw) {
+            0 => .contain,
+            1 => .cover,
+            2 => .fill,
+            else => null,
+        };
+        self.core.pushOp(.{ .set_image = .{ .id = id, .src = src, .fit = fit } }) catch {};
     }
 
     fn cbSetInputValue(userdata: ?*anyopaque, id: u32, ptr: [*]const u8, len: usize) callconv(.c) void {
@@ -391,6 +417,7 @@ pub const QuickJsRuntime = struct {
         if (js_st.has_border_width != 0) style.border_width = js_st.border_width;
         if (js_st.has_corner_radius != 0) style.corner_radius = js_st.corner_radius;
         if (js_st.has_opacity != 0) style.opacity = js_st.opacity;
+        if (js_st.has_transition_ms != 0) style.transition_ms = js_st.transition_ms;
         if (js_st.has_text_color != 0) style.text_color = toColor(js_st.text_rgba);
         if (js_st.has_font_size != 0) style.font_size = js_st.font_size;
         if (js_st.has_font_bold != 0) style.font_bold = (js_st.font_bold != 0);
@@ -434,7 +461,11 @@ pub const QuickJsRuntime = struct {
 
     fn cbListen(userdata: ?*anyopaque, id: u32, event_kind: u8, enabled: u8) callconv(.c) void {
         const self = fromPtr(userdata);
-        const ev: ops.EventKind = if (event_kind == 1) .input_change else .press;
+        const ev: ops.EventKind = switch (event_kind) {
+            1 => .input_change,
+            2 => .scroll,
+            else => .press,
+        };
         self.core.pushOp(.{ .listen = .{ .id = id, .event = ev, .enabled = enabled != 0 } }) catch {};
     }
 

@@ -2,6 +2,7 @@
 #import "apple_text.h"
 #import <AppKit/AppKit.h>
 #import <CoreText/CoreText.h>
+#import <CoreVideo/CoreVideo.h>
 #import <QuartzCore/QuartzCore.h>
 
 @interface NshScrollDocView : NSView
@@ -22,6 +23,7 @@
 
 @property (nonatomic, assign) BOOL listenPress;
 @property (nonatomic, assign) BOOL listenInput;
+@property (nonatomic, assign) BOOL listenScroll;
 @property (nonatomic, assign) BOOL trackHover;
 @property (nonatomic, assign) BOOL trackActive;
 @property (nonatomic, assign) BOOL trackFocus;
@@ -34,18 +36,50 @@
 @property (nonatomic, strong) NSScrollView* scrollView;
 @property (nonatomic, strong) NSView* scrollDocView;
 @property (nonatomic, assign) CGSize scrollContentSize;
+@property (nonatomic, strong) NSImage* imageObj;
+@property (nonatomic, assign) uint8_t imageFit;
+
+@property (nonatomic, assign) BOOL hasInitialFrame;
+@property (nonatomic, assign) BOOL animFrameActive;
+@property (nonatomic, assign) CFTimeInterval animFrameStart;
+@property (nonatomic, assign) CFTimeInterval animFrameDur;
+@property (nonatomic, assign) NSRect fromFrame;
+@property (nonatomic, assign) NSRect toFrame;
+
+@property (nonatomic, assign) BOOL hasInitialVisual;
+@property (nonatomic, assign) BOOL animVisualActive;
+@property (nonatomic, assign) CFTimeInterval animVisualStart;
+@property (nonatomic, assign) CFTimeInterval animVisualDur;
+@property (nonatomic, assign) BOOL hasCurBg;
+@property (nonatomic, assign) BOOL hasCurBc;
+@property (nonatomic, assign) BOOL toHasBg;
+@property (nonatomic, assign) BOOL toHasBc;
+@property (nonatomic, assign) float curBgR, curBgG, curBgB, curBgA;
+@property (nonatomic, assign) float fromBgR, fromBgG, fromBgB, fromBgA;
+@property (nonatomic, assign) float toBgR, toBgG, toBgB, toBgA;
+@property (nonatomic, assign) float curBcR, curBcG, curBcB, curBcA;
+@property (nonatomic, assign) float fromBcR, fromBcG, fromBcB, fromBcA;
+@property (nonatomic, assign) float toBcR, toBcG, toBcB, toBcA;
+@property (nonatomic, assign) float curBW, fromBW, toBW;
+@property (nonatomic, assign) float curCR, fromCR, toCR;
+@property (nonatomic, assign) float curOp, fromOp, toOp;
 @end
 
 struct NshMacSurface {
     NSWindow* window;
     NshHostView* root_view;
     NSMutableDictionary<NSNumber*, NshHostView*>* views;
+    NSCache<NSString*, NSImage*>* imageCache;
+    NSMutableSet<NshHostView*>* animatingViews;
+    CVDisplayLinkRef displayLink;
+    BOOL displayLinkRunning;
     void* userdata;
     NshMacPressCb on_press;
     NshMacHoverCb on_hover;
     NshMacActiveCb on_active;
     NshMacFocusCb on_focus;
     NshMacInputCb on_input;
+    NshMacScrollCb on_scroll;
     NshMacResizeCb on_resize;
 };
 
@@ -90,10 +124,20 @@ static void stop_app_loop_cleanly(void) {
 }
 
 - (void)dealloc {
+    if (_scrollView != nil) {
+        [[NSNotificationCenter defaultCenter] removeObserver:self name:NSViewBoundsDidChangeNotification object:_scrollView.contentView];
+    }
     if (_ctFrame != NULL) {
         CFRelease(_ctFrame);
         _ctFrame = NULL;
     }
+}
+
+- (void)onScrollBoundsChanged:(NSNotification*)notification {
+    (void)notification;
+    if (!_listenScroll || !_scrollView || !_surfacePtr || !_surfacePtr->on_scroll) return;
+    NSRect vis = _scrollView.contentView.bounds;
+    _surfacePtr->on_scroll(_surfacePtr->userdata, _nodeId, (float)vis.origin.y, (float)vis.size.height);
 }
 
 - (void)resetCursorRects {
@@ -118,6 +162,19 @@ static void stop_app_loop_cleanly(void) {
 
 - (void)drawRect:(NSRect)dirtyRect {
     [super drawRect:dirtyRect];
+    if (self.imageObj != nil && self.bounds.size.width > 0 && self.bounds.size.height > 0) {
+        NSRect dst = self.bounds;
+        NSSize imgSz = self.imageObj.size;
+        if (self.imageFit != 2 && imgSz.width > 0 && imgSz.height > 0) {
+            CGFloat sx = dst.size.width / imgSz.width;
+            CGFloat sy = dst.size.height / imgSz.height;
+            CGFloat scale = (self.imageFit == 1) ? MAX(sx, sy) : MIN(sx, sy);
+            CGFloat dw = imgSz.width * scale;
+            CGFloat dh = imgSz.height * scale;
+            dst = NSMakeRect((dst.size.width - dw) * 0.5, (dst.size.height - dh) * 0.5, dw, dh);
+        }
+        [self.imageObj drawInRect:dst fromRect:NSZeroRect operation:NSCompositingOperationSourceOver fraction:1.0 respectFlipped:YES hints:nil];
+    }
     if (self.ctFrame == NULL) return;
 
     CGContextRef ctx = [[NSGraphicsContext currentContext] CGContext];
@@ -253,6 +310,7 @@ NshMacSurface* macos_surface_create(
     NshMacActiveCb on_active,
     NshMacFocusCb on_focus,
     NshMacInputCb on_input,
+    NshMacScrollCb on_scroll,
     NshMacResizeCb on_resize
 ) {
     [NSApplication sharedApplication];
@@ -266,8 +324,11 @@ NshMacSurface* macos_surface_create(
     s->on_active = on_active;
     s->on_focus = on_focus;
     s->on_input = on_input;
+    s->on_scroll = on_scroll;
     s->on_resize = on_resize;
     s->views = [[NSMutableDictionary alloc] init];
+    s->imageCache = [[NSCache alloc] init];
+    s->animatingViews = [[NSMutableSet alloc] init];
 
     NSRect frame = NSMakeRect(0, 0, (CGFloat)width, (CGFloat)height);
     NSWindowStyleMask style = NSWindowStyleMaskTitled | NSWindowStyleMaskClosable |
@@ -301,6 +362,15 @@ NshMacSurface* macos_surface_create(
 
 void macos_surface_destroy(NshMacSurface* surface) {
     if (!surface) return;
+    surface->displayLinkRunning = NO;
+    if (surface->displayLink != NULL) {
+        CVDisplayLinkStop(surface->displayLink);
+        CVDisplayLinkRelease(surface->displayLink);
+        surface->displayLink = NULL;
+    }
+    [surface->animatingViews removeAllObjects];
+    surface->animatingViews = nil;
+    surface->imageCache = nil;
     [surface->views removeAllObjects];
     surface->views = nil;
     surface->root_view = nil;
@@ -336,9 +406,18 @@ void macos_view_create(NshMacSurface* surface, uint32_t node_id, uint8_t tag) {
         sv.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
         NshScrollDocView* doc = [[NshScrollDocView alloc] initWithFrame:NSZeroRect];
         sv.documentView = doc;
+        sv.contentView.postsBoundsChangedNotifications = YES;
+        [[NSNotificationCenter defaultCenter] addObserver:v
+                                                 selector:@selector(onScrollBoundsChanged:)
+                                                     name:NSViewBoundsDidChangeNotification
+                                                   object:sv.contentView];
         [v addSubview:sv];
         v.scrollView = sv;
         v.scrollDocView = doc;
+    } else if (tag == 4) {
+        v.imageFit = 0;
+    } else if (tag == 5) {
+        v.layer.zPosition = 1000.0;
     }
 
     surface->views[@(node_id)] = v;
@@ -354,7 +433,9 @@ void macos_view_insert(NshMacSurface* surface, uint32_t parent_id, uint32_t chil
         [child removeFromSuperview];
     }
 
-    NSView* targetParent = (parent.scrollDocView != nil) ? parent.scrollDocView : parent;
+    NSView* targetParent = (child.tagKind == 5)
+        ? (NSView*)surface->root_view
+        : ((parent.scrollDocView != nil) ? parent.scrollDocView : (NSView*)parent);
 
     if (has_before != 0) {
         NshHostView* before_view = surface->views[@(before_id)];
@@ -378,46 +459,50 @@ void macos_view_delete(NshMacSurface* surface, uint32_t node_id) {
     if (!surface || node_id == 1) return;
     NshHostView* v = surface->views[@(node_id)];
     if (v) {
+        [surface->animatingViews removeObject:v];
         [v removeFromSuperview];
         [surface->views removeObjectForKey:@(node_id)];
     }
 }
 
-void macos_view_set_frame(NshMacSurface* surface, uint32_t node_id, float x, float y, float w, float h) {
-    if (!surface || node_id == 1) return;
-    NshHostView* v = surface->views[@(node_id)];
-    if (!v) return;
-    v.frame = NSMakeRect((CGFloat)x, (CGFloat)y, (CGFloat)w, (CGFloat)h);
+static void apply_frame_immediate(NshHostView* v, NSRect rect) {
+    v.frame = rect;
+    CGFloat w = rect.size.width;
+    CGFloat h = rect.size.height;
     if (v.textField != nil) {
         CGFloat padX = 10.0;
         CGFloat tfH = 22.0;
-        CGFloat tfY = MAX(0.0, ((CGFloat)h - tfH) * 0.5);
-        v.textField.frame = NSMakeRect(padX, tfY, MAX(0.0, (CGFloat)w - padX * 2.0), tfH);
+        CGFloat tfY = MAX(0.0, (h - tfH) * 0.5);
+        v.textField.frame = NSMakeRect(padX, tfY, MAX(0.0, w - padX * 2.0), tfH);
     }
     if (v.scrollView != nil) {
         v.scrollView.frame = v.bounds;
         if (v.scrollDocView != nil) {
-            CGFloat docW = MAX((CGFloat)w, v.scrollContentSize.width);
-            CGFloat docH = MAX((CGFloat)h, v.scrollContentSize.height);
+            CGFloat docW = MAX(w, v.scrollContentSize.width);
+            CGFloat docH = MAX(h, v.scrollContentSize.height);
             v.scrollDocView.frame = NSMakeRect(0.0, 0.0, docW, docH);
         }
     }
     [v setNeedsDisplay:YES];
 }
 
-void macos_view_set_visual(
-    NshMacSurface* surface,
-    uint32_t node_id,
-    uint8_t has_bg, float bg_r, float bg_g, float bg_b, float bg_a,
-    uint8_t has_border, float bc_r, float bc_g, float bc_b, float bc_a,
+static void apply_visual_immediate(
+    NshHostView* v,
+    BOOL has_bg, float bg_r, float bg_g, float bg_b, float bg_a,
+    BOOL has_border, float bc_r, float bc_g, float bc_b, float bc_a,
     float border_width,
     float corner_radius,
     float opacity
 ) {
-    if (!surface) return;
-    NshHostView* v = surface->views[@(node_id)];
-    if (!v || !v.layer) return;
+    v.hasCurBg = has_bg;
+    v.curBgR = bg_r; v.curBgG = bg_g; v.curBgB = bg_b; v.curBgA = bg_a;
+    v.hasCurBc = has_border;
+    v.curBcR = bc_r; v.curBcG = bc_g; v.curBcB = bc_b; v.curBcA = bc_a;
+    v.curBW = border_width;
+    v.curCR = corner_radius;
+    v.curOp = opacity;
 
+    if (!v.layer) return;
     [CATransaction begin];
     [CATransaction setDisableActions:YES];
     if (has_bg) {
@@ -437,6 +522,209 @@ void macos_view_set_visual(
     v.layer.masksToBounds = (corner_radius > 0.0f);
     v.layer.opacity = opacity;
     [CATransaction commit];
+}
+
+static float lerpf(float a, float b, float t) {
+    return a + (b - a) * t;
+}
+
+static void step_surface_animations(NshMacSurface* surface) {
+    if (!surface || !surface->displayLinkRunning) return;
+    CFTimeInterval now = CACurrentMediaTime();
+    NSMutableArray<NshHostView*>* finished = nil;
+
+    for (NshHostView* v in [surface->animatingViews copy]) {
+        if (v.animFrameActive) {
+            double raw = (now - v.animFrameStart) / MAX(0.001, v.animFrameDur);
+            double t = raw >= 1.0 ? 1.0 : (1.0 - pow(1.0 - raw, 3.0));
+            NSRect r = NSMakeRect(
+                lerpf((float)v.fromFrame.origin.x, (float)v.toFrame.origin.x, (float)t),
+                lerpf((float)v.fromFrame.origin.y, (float)v.toFrame.origin.y, (float)t),
+                lerpf((float)v.fromFrame.size.width, (float)v.toFrame.size.width, (float)t),
+                lerpf((float)v.fromFrame.size.height, (float)v.toFrame.size.height, (float)t)
+            );
+            apply_frame_immediate(v, r);
+            if (raw >= 1.0) v.animFrameActive = NO;
+        }
+        if (v.animVisualActive) {
+            double raw = (now - v.animVisualStart) / MAX(0.001, v.animVisualDur);
+            float t = (float)(raw >= 1.0 ? 1.0 : (1.0 - pow(1.0 - raw, 3.0)));
+            apply_visual_immediate(
+                v,
+                v.toHasBg || v.hasCurBg,
+                lerpf(v.fromBgR, v.toBgR, t),
+                lerpf(v.fromBgG, v.toBgG, t),
+                lerpf(v.fromBgB, v.toBgB, t),
+                lerpf(v.fromBgA, v.toBgA, t),
+                v.toHasBc || v.hasCurBc,
+                lerpf(v.fromBcR, v.toBcR, t),
+                lerpf(v.fromBcG, v.toBcG, t),
+                lerpf(v.fromBcB, v.toBcB, t),
+                lerpf(v.fromBcA, v.toBcA, t),
+                lerpf(v.fromBW, v.toBW, t),
+                lerpf(v.fromCR, v.toCR, t),
+                lerpf(v.fromOp, v.toOp, t)
+            );
+            if (raw >= 1.0) {
+                v.animVisualActive = NO;
+                apply_visual_immediate(
+                    v,
+                    v.toHasBg, v.toBgR, v.toBgG, v.toBgB, v.toBgA,
+                    v.toHasBc, v.toBcR, v.toBcG, v.toBcB, v.toBcA,
+                    v.toBW, v.toCR, v.toOp
+                );
+            }
+        }
+        if (!v.animFrameActive && !v.animVisualActive) {
+            if (!finished) finished = [NSMutableArray array];
+            [finished addObject:v];
+        }
+    }
+
+    if (finished) {
+        for (NshHostView* v in finished) {
+            [surface->animatingViews removeObject:v];
+        }
+    }
+    if (surface->animatingViews.count == 0 && surface->displayLink != NULL && surface->displayLinkRunning) {
+        surface->displayLinkRunning = NO;
+        CVDisplayLinkStop(surface->displayLink);
+    }
+}
+
+static CVReturn macos_display_link_cb(
+    CVDisplayLinkRef displayLink,
+    const CVTimeStamp* inNow,
+    const CVTimeStamp* inOutputTime,
+    CVOptionFlags flagsIn,
+    CVOptionFlags* flagsOut,
+    void* displayLinkContext
+) {
+    (void)displayLink; (void)inNow; (void)inOutputTime; (void)flagsIn; (void)flagsOut;
+    NshMacSurface* s = (NshMacSurface*)displayLinkContext;
+    if (!s || !s->displayLinkRunning) return kCVReturnSuccess;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        step_surface_animations(s);
+    });
+    return kCVReturnSuccess;
+}
+
+static void ensure_display_link_running(NshMacSurface* surface, NshHostView* v) {
+    [surface->animatingViews addObject:v];
+    if (surface->displayLink == NULL) {
+        CVDisplayLinkCreateWithActiveCGDisplays(&surface->displayLink);
+        if (surface->displayLink != NULL) {
+            CVDisplayLinkSetOutputCallback(surface->displayLink, macos_display_link_cb, surface);
+        }
+    }
+    if (surface->displayLink != NULL && !surface->displayLinkRunning) {
+        surface->displayLinkRunning = YES;
+        CVDisplayLinkStart(surface->displayLink);
+    }
+}
+
+void macos_view_set_frame(NshMacSurface* surface, uint32_t node_id, float x, float y, float w, float h, uint16_t transition_ms) {
+    if (!surface || node_id == 1) return;
+    NshHostView* v = surface->views[@(node_id)];
+    if (!v) return;
+    NSRect target = NSMakeRect((CGFloat)x, (CGFloat)y, (CGFloat)w, (CGFloat)h);
+    if (transition_ms > 0 && v.hasInitialFrame) {
+        v.fromFrame = v.frame;
+        v.toFrame = target;
+        v.animFrameStart = CACurrentMediaTime();
+        v.animFrameDur = (double)transition_ms / 1000.0;
+        v.animFrameActive = YES;
+        ensure_display_link_running(surface, v);
+        return;
+    }
+    v.hasInitialFrame = YES;
+    v.animFrameActive = NO;
+    apply_frame_immediate(v, target);
+}
+
+void macos_view_set_visual(
+    NshMacSurface* surface,
+    uint32_t node_id,
+    uint8_t has_bg, float bg_r, float bg_g, float bg_b, float bg_a,
+    uint8_t has_border, float bc_r, float bc_g, float bc_b, float bc_a,
+    float border_width,
+    float corner_radius,
+    float opacity,
+    uint16_t transition_ms
+) {
+    if (!surface) return;
+    NshHostView* v = surface->views[@(node_id)];
+    if (!v || !v.layer) return;
+
+    if (transition_ms > 0 && v.hasInitialVisual) {
+        v.fromBgR = v.hasCurBg ? v.curBgR : bg_r;
+        v.fromBgG = v.hasCurBg ? v.curBgG : bg_g;
+        v.fromBgB = v.hasCurBg ? v.curBgB : bg_b;
+        v.fromBgA = v.hasCurBg ? v.curBgA : 0.0f;
+        v.toHasBg = (has_bg != 0);
+        v.toBgR = bg_r; v.toBgG = bg_g; v.toBgB = bg_b; v.toBgA = has_bg ? bg_a : 0.0f;
+
+        v.fromBcR = v.hasCurBc ? v.curBcR : bc_r;
+        v.fromBcG = v.hasCurBc ? v.curBcG : bc_g;
+        v.fromBcB = v.hasCurBc ? v.curBcB : bc_b;
+        v.fromBcA = v.hasCurBc ? v.curBcA : 0.0f;
+        v.toHasBc = (has_border != 0);
+        v.toBcR = bc_r; v.toBcG = bc_g; v.toBcB = bc_b; v.toBcA = has_border ? bc_a : 0.0f;
+
+        v.fromBW = v.curBW; v.toBW = border_width;
+        v.fromCR = v.curCR; v.toCR = corner_radius;
+        v.fromOp = v.curOp; v.toOp = opacity;
+        v.animVisualStart = CACurrentMediaTime();
+        v.animVisualDur = (double)transition_ms / 1000.0;
+        v.animVisualActive = YES;
+        ensure_display_link_running(surface, v);
+        return;
+    }
+
+    v.hasInitialVisual = YES;
+    v.animVisualActive = NO;
+    apply_visual_immediate(
+        v,
+        has_bg != 0, bg_r, bg_g, bg_b, bg_a,
+        has_border != 0, bc_r, bc_g, bc_b, bc_a,
+        border_width, corner_radius, opacity
+    );
+}
+
+void macos_view_set_image(NshMacSurface* surface, uint32_t node_id, const char* src, size_t len, uint8_t fit) {
+    if (!surface) return;
+    NshHostView* v = surface->views[@(node_id)];
+    if (!v || v.tagKind != 4) return;
+
+    NSString* key = (src && len > 0) ? [[NSString alloc] initWithBytes:src length:len encoding:NSUTF8StringEncoding] : @"";
+    NSImage* img = nil;
+    if (key.length > 0) {
+        img = [surface->imageCache objectForKey:key];
+        if (!img) {
+            if ([key hasPrefix:@"sf:"]) {
+                NSString* sym = [key substringFromIndex:3];
+                if (@available(macOS 11.0, *)) {
+                    img = [NSImage imageWithSystemSymbolName:sym accessibilityDescription:nil];
+                    if (img) {
+                        NSImageSymbolConfiguration* cfg = [NSImageSymbolConfiguration configurationWithPointSize:16.0 weight:NSFontWeightSemibold];
+                        if (@available(macOS 12.0, *)) {
+                            NSImageSymbolConfiguration* colorCfg = [NSImageSymbolConfiguration configurationWithHierarchicalColor:[NSColor colorWithSRGBRed:0.145 green:0.388 blue:0.922 alpha:1.0]];
+                            cfg = [cfg configurationByApplyingConfiguration:colorCfg];
+                        }
+                        img = [img imageWithSymbolConfiguration:cfg] ?: img;
+                    }
+                }
+            } else {
+                img = [[NSImage alloc] initWithContentsOfFile:key];
+            }
+            if (img) {
+                [surface->imageCache setObject:img forKey:key];
+            }
+        }
+    }
+    v.imageObj = img;
+    v.imageFit = fit;
+    [v setNeedsDisplay:YES];
 }
 
 void macos_view_set_text(
@@ -471,6 +759,7 @@ void macos_view_set_events(
     uint32_t node_id,
     uint8_t listen_press,
     uint8_t listen_input,
+    uint8_t listen_scroll,
     uint8_t track_hover,
     uint8_t track_active,
     uint8_t track_focus,
@@ -481,6 +770,7 @@ void macos_view_set_events(
     if (!v) return;
     v.listenPress = (listen_press != 0);
     v.listenInput = (listen_input != 0);
+    v.listenScroll = (listen_scroll != 0);
     v.trackHover = (track_hover != 0);
     v.trackActive = (track_active != 0);
     v.trackFocus = (track_focus != 0);

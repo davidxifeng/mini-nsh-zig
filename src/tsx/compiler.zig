@@ -381,7 +381,7 @@ const Parser = struct {
                     self.pos += 1;
                     self.skipWs();
                     self.skipTypeExpr();
-                } else if (self.peek() == ':' and (std.mem.eql(u8, ident, "const") == false and std.mem.eql(u8, ident, "let") == false)) {
+                } else if (brace_depth == 0 and self.peek() == ':' and (std.mem.eql(u8, ident, "const") == false and std.mem.eql(u8, ident, "let") == false)) {
                     // Check if previous token was const/let/var? If we are in `const x: Type = ...`,
                     // look back in `out`? Simpler: check if `:` is followed by a type then `=`!
                     if (self.looksLikeVarTypeAnnotation()) {
@@ -604,15 +604,25 @@ const Parser = struct {
             return error.UnexpectedEof;
         }
 
-        if (std.mem.eql(u8, tag_name, "View") or std.mem.eql(u8, tag_name, "Text") or std.mem.eql(u8, tag_name, "Input") or std.mem.eql(u8, tag_name, "Scroll")) {
+        if (std.mem.eql(u8, tag_name, "View") or
+            std.mem.eql(u8, tag_name, "Text") or
+            std.mem.eql(u8, tag_name, "Input") or
+            std.mem.eql(u8, tag_name, "Scroll") or
+            std.mem.eql(u8, tag_name, "Image") or
+            std.mem.eql(u8, tag_name, "Overlay"))
+        {
             const prim = if (std.mem.eql(u8, tag_name, "View"))
                 "view"
             else if (std.mem.eql(u8, tag_name, "Text"))
                 "text"
             else if (std.mem.eql(u8, tag_name, "Input"))
                 "input"
+            else if (std.mem.eql(u8, tag_name, "Scroll"))
+                "scroll"
+            else if (std.mem.eql(u8, tag_name, "Image"))
+                "image"
             else
-                "scroll";
+                "overlay";
             const id = self.nextTemp();
             try out.print(self.alloc, "(() => {{\n  const _el{d} = __rt.element(\"{s}\");\n", .{ id, prim });
 
@@ -685,6 +695,33 @@ const Parser = struct {
             defer self.alloc.free(render_expr);
             try out.print(self.alloc, "(() => {{\n  const _el{d} = __rt.element(\"view\");\n", .{id});
             try out.print(self.alloc, "  __rt.each(_el{d}, () => ({s}), {s}, {s});\n", .{ id, of_expr, key_expr orelse "null", render_expr });
+            try out.print(self.alloc, "  return _el{d};\n}})()", .{id});
+        } else if (std.mem.eql(u8, tag_name, "List")) {
+            const id = self.nextTemp();
+            var of_expr: []const u8 = "[]";
+            var item_h_expr: []const u8 = "48";
+            var overscan_expr: []const u8 = "3";
+            try out.print(self.alloc, "(() => {{\n  const _el{d} = __rt.element(\"scroll\");\n", .{id});
+            for (attrs.items) |attr| {
+                if (std.mem.eql(u8, attr.name, "of")) {
+                    of_expr = attr.value_expr;
+                } else if (std.mem.eql(u8, attr.name, "itemHeight")) {
+                    item_h_expr = attr.value_expr;
+                } else if (std.mem.eql(u8, attr.name, "overscan")) {
+                    overscan_expr = attr.value_expr;
+                } else if (isEventAttr(attr.name) or attr.is_string) {
+                    try out.print(self.alloc, "  __rt.prop(_el{d}, \"{s}\", {s});\n", .{ id, attr.name, attr.value_expr });
+                } else if (isZeroArgArrow(attr.value_expr)) {
+                    try out.print(self.alloc, "  __rt.bindProp(_el{d}, \"{s}\", {s});\n", .{ id, attr.name, attr.value_expr });
+                } else if (isReactiveExpr(attr.value_expr)) {
+                    try out.print(self.alloc, "  __rt.bindProp(_el{d}, \"{s}\", () => ({s}));\n", .{ id, attr.name, attr.value_expr });
+                } else {
+                    try out.print(self.alloc, "  __rt.prop(_el{d}, \"{s}\", {s});\n", .{ id, attr.name, attr.value_expr });
+                }
+            }
+            const render_expr = try self.collapseEachRenderExpr(children.items);
+            defer self.alloc.free(render_expr);
+            try out.print(self.alloc, "  __rt.list(_el{d}, () => ({s}), {s}, {s}, {s});\n", .{ id, of_expr, item_h_expr, overscan_expr, render_expr });
             try out.print(self.alloc, "  return _el{d};\n}})()", .{id});
         } else {
             // Custom PascalCase component: `__rt.component(Tag, { ... })`

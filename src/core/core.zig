@@ -27,6 +27,8 @@ const Node = struct {
     state_overrides: [4]?ops.StateStyle = .{ null, null, null, null },
     interaction: ops.InteractionState = .{},
     text_content: []u8 = &.{},
+    image_src: []u8 = &.{},
+    image_fit: ops.ImageFit = .contain,
     input_value: []u8 = &.{},
     input_placeholder: []u8 = &.{},
     input_max_length: u32 = 0,
@@ -46,6 +48,7 @@ const Node = struct {
     children_dirty: bool = false,
     visual_dirty: bool = true,
     text_dirty: bool = false,
+    image_dirty: bool = false,
     events_dirty: bool = false,
     input_value_dirty: bool = false,
     input_placeholder_dirty: bool = false,
@@ -59,6 +62,7 @@ const Node = struct {
             .border_width = self.style.border_width,
             .corner_radius = self.style.corner_radius,
             .opacity = self.style.opacity,
+            .transition_ms = self.style.transition_ms,
         };
         const c_states: [4]?ops.StateStyle = if (self.class_parsed) |cp| cp.states else .{ null, null, null, null };
         if (self.interaction.hovered) {
@@ -85,6 +89,7 @@ const Node = struct {
     fn deinit(self: *Node, alloc: std.mem.Allocator) void {
         self.children.deinit(alloc);
         if (self.text_content.len > 0) alloc.free(self.text_content);
+        if (self.image_src.len > 0) alloc.free(self.image_src);
         if (self.input_value.len > 0) alloc.free(self.input_value);
         if (self.input_placeholder.len > 0) alloc.free(self.input_placeholder);
     }
@@ -155,6 +160,14 @@ pub const Core = struct {
                 const duped = try self.alloc.dupe(u8, st.text);
                 try self.pending_strings.append(self.alloc, duped);
                 try self.pending_ops.append(self.alloc, .{ .set_text = .{ .id = st.id, .text = duped } });
+            },
+            .set_image => |si| {
+                const duped: ?[]const u8 = if (si.src) |s| blk: {
+                    const d = try self.alloc.dupe(u8, s);
+                    try self.pending_strings.append(self.alloc, d);
+                    break :blk d;
+                } else null;
+                try self.pending_ops.append(self.alloc, .{ .set_image = .{ .id = si.id, .src = duped, .fit = si.fit } });
             },
             .set_class => |sc| {
                 const duped = try self.alloc.dupe(u8, sc.class_name);
@@ -269,6 +282,7 @@ pub const Core = struct {
                     defer taffy_children.deinit(self.alloc);
                     for (node.children.items) |cid| {
                         if (self.getNode(cid)) |cnode| {
+                            if (cnode.tag == .overlay) continue;
                             try taffy_children.append(self.alloc, cnode.taffy_id);
                         }
                     }
@@ -289,6 +303,17 @@ pub const Core = struct {
                     .text_engine = text_engine,
                 };
                 self.taffy.computeLayout(root.taffy_id, self.viewport.w, self.viewport.h, &mctx, measureNode);
+                for (self.slots.items) |*slot| {
+                    if (slot.*) |*onode| {
+                        if (onode.tag == .overlay and onode.parent != null) {
+                            var ost = onode.style;
+                            if (ost.width == .auto or ost.width == .percent) ost.width = .{ .px = self.viewport.w };
+                            if (ost.height == .auto or ost.height == .percent) ost.height = .{ .px = self.viewport.h };
+                            self.taffy.setStyle(onode.taffy_id, ost);
+                            self.taffy.computeLayout(onode.taffy_id, self.viewport.w, self.viewport.h, &mctx, measureNode);
+                        }
+                    }
+                }
                 text_measures = mctx.measure_count;
             }
         }
@@ -460,6 +485,22 @@ pub const Core = struct {
                 self.taffy.markDirty(node.taffy_id);
                 self.layout_dirty = true;
             },
+            .set_image => |si| {
+                const node = self.getNodeMut(si.id) orelse return;
+                if (si.src) |src| {
+                    if (!std.mem.eql(u8, node.image_src, src)) {
+                        if (node.image_src.len > 0) self.alloc.free(node.image_src);
+                        node.image_src = try self.alloc.dupe(u8, src);
+                        node.image_dirty = true;
+                    }
+                }
+                if (si.fit) |fit| {
+                    if (node.image_fit != fit) {
+                        node.image_fit = fit;
+                        node.image_dirty = true;
+                    }
+                }
+            },
             .set_input_value => |sv| {
                 const node = self.getNodeMut(sv.id) orelse return;
                 if (std.mem.eql(u8, node.input_value, sv.value)) return;
@@ -498,6 +539,7 @@ pub const Core = struct {
                 switch (li.event) {
                     .press => node.event_mask.press = li.enabled,
                     .input_change => node.event_mask.input_change = li.enabled,
+                    .scroll => node.event_mask.scroll = li.enabled,
                 }
                 node.events_dirty = true;
             },
@@ -518,7 +560,7 @@ pub const Core = struct {
 
         if (frame_changed) {
             node.last_frame = new_frame;
-            try items.append(self.alloc, .{ .frame = .{ .id = id, .rect = new_frame } });
+            try items.append(self.alloc, .{ .frame = .{ .id = id, .rect = new_frame, .transition_ms = node.style.transition_ms } });
         }
 
         if (node.scroll_content_taffy_id) |ctid| {
@@ -567,6 +609,17 @@ pub const Core = struct {
                 .font_size = node.style.font_size,
                 .bold = node.style.font_bold,
                 .color = node.style.text_color,
+            } });
+        }
+
+        if (node.tag == .image and node.image_dirty) {
+            node.image_dirty = false;
+            const src_dup = try self.alloc.dupe(u8, node.image_src);
+            try owned_strings.append(self.alloc, src_dup);
+            try items.append(self.alloc, .{ .image = .{
+                .id = id,
+                .src = src_dup,
+                .fit = node.image_fit,
             } });
         }
 
@@ -742,6 +795,7 @@ fn mergeInlineStyle(base: ops.Style, inl: ops.Style) ops.Style {
     if (inl.border_width != def.border_width) out.border_width = inl.border_width;
     if (inl.corner_radius != def.corner_radius) out.corner_radius = inl.corner_radius;
     if (inl.opacity != def.opacity) out.opacity = inl.opacity;
+    if (inl.transition_ms != def.transition_ms) out.transition_ms = inl.transition_ms;
     if (!inl.text_color.eql(def.text_color)) out.text_color = inl.text_color;
     if (inl.font_size != def.font_size) out.font_size = inl.font_size;
     if (inl.font_bold != def.font_bold) out.font_bold = inl.font_bold;

@@ -8,6 +8,7 @@ declare module "nsh" {
     borderWidth?: number;
     borderRadius?: number;
     opacity?: number;
+    transitionMs?: number;
   }
 
   export interface Style {
@@ -39,6 +40,7 @@ declare module "nsh" {
     borderWidth?: number;
     borderRadius?: number;
     opacity?: number;
+    transitionMs?: number;
     color?: Color;
     fontSize?: number;
     fontWeight?: "normal" | "bold" | "600" | "700";
@@ -102,6 +104,20 @@ declare module "nsh" {
   export interface ScrollProps {
     class?: string;
     style?: Style;
+    onScroll?: (offsetY: number, viewportHeight: number) => void;
+    children?: JSX.Element | JSX.Element[] | null;
+  }
+
+  export interface ImageProps {
+    class?: string;
+    style?: Style;
+    src: string;
+    fit?: "contain" | "cover" | "fill";
+  }
+
+  export interface OverlayProps {
+    class?: string;
+    style?: Style;
     children?: JSX.Element | JSX.Element[] | null;
   }
 
@@ -111,12 +127,24 @@ declare module "nsh" {
     children: (item: T, index: number) => JSX.Element;
   }
 
+  export interface ListProps<T> {
+    class?: string;
+    style?: Style;
+    of: T[];
+    itemHeight: number;
+    overscan?: number;
+    children: (item: T, index: number) => JSX.Element;
+  }
+
   export function View(props: ViewProps): JSX.Element;
   export function Text(props: TextProps): JSX.Element;
   export function Input(props: InputProps): JSX.Element;
   export function Scroll(props: ScrollProps): JSX.Element;
+  export function Image(props: ImageProps): JSX.Element;
+  export function Overlay(props: OverlayProps): JSX.Element;
   export function If(props: IfProps): JSX.Element;
   export function Each<T>(props: EachProps<T>): JSX.Element;
+  export function List<T>(props: ListProps<T>): JSX.Element;
 }
 
 declare namespace JSX {

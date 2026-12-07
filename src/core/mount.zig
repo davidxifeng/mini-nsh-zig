@@ -59,7 +59,7 @@ pub const MountItem = union(enum) {
     insert: struct { parent: ops.NodeId, child: ops.NodeId, before: ?ops.NodeId },
     remove: struct { id: ops.NodeId },
     delete: struct { id: ops.NodeId },
-    frame: struct { id: ops.NodeId, rect: Rect },
+    frame: struct { id: ops.NodeId, rect: Rect, transition_ms: u16 = 0 },
     visual_style: struct { id: ops.NodeId, style: ops.VisualStyle },
     text: struct {
         id: ops.NodeId,
@@ -78,6 +78,7 @@ pub const MountItem = union(enum) {
         track_focus: bool,
         disabled: bool,
     },
+    image: struct { id: ops.NodeId, src: []const u8, fit: ops.ImageFit },
     input_value: struct { id: ops.NodeId, value: []const u8 },
     input_placeholder: struct { id: ops.NodeId, text: []const u8 },
     input_max_length: struct { id: ops.NodeId, max_length: u32 },

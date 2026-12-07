@@ -17,6 +17,14 @@ pub const Tag = enum(u8) {
     text = 1,
     input = 2,
     scroll = 3,
+    image = 4,
+    overlay = 5,
+};
+
+pub const ImageFit = enum(u8) {
+    contain = 0,
+    cover = 1,
+    fill = 2,
 };
 
 pub const Color = struct {
@@ -164,6 +172,7 @@ pub const Style = struct {
     border_width: f32 = 0,
     corner_radius: f32 = 0,
     opacity: f32 = 1,
+    transition_ms: u16 = 0,
 
     // Text
     text_color: Color = Color.fromHex(0x111827, 1.0),
@@ -224,6 +233,7 @@ pub const VisualStyle = struct {
     border_width: f32 = 0,
     corner_radius: f32 = 0,
     opacity: f32 = 1,
+    transition_ms: u16 = 0,
 
     pub fn eql(a: VisualStyle, b: VisualStyle) bool {
         const bg_eq = if (a.bg) |ca| (if (b.bg) |cb| ca.eql(cb) else false) else b.bg == null;
@@ -232,19 +242,22 @@ pub const VisualStyle = struct {
             bc_eq and
             a.border_width == b.border_width and
             a.corner_radius == b.corner_radius and
-            a.opacity == b.opacity;
+            a.opacity == b.opacity and
+            a.transition_ms == b.transition_ms;
     }
 };
 
 pub const EventKind = enum(u8) {
     press = 0,
     input_change = 1,
+    scroll = 2,
 };
 
 pub const EventMask = packed struct(u8) {
     press: bool = false,
     input_change: bool = false,
-    _pad: u6 = 0,
+    scroll: bool = false,
+    _pad: u5 = 0,
 
     pub fn eql(a: EventMask, b: EventMask) bool {
         return @as(u8, @bitCast(a)) == @as(u8, @bitCast(b));
@@ -268,6 +281,7 @@ pub const Op = union(enum) {
     set_class: struct { id: NodeId, class_name: []const u8 },
     set_state_style: struct { id: NodeId, slot: StateSlot, state_style: ?StateStyle },
     set_text: struct { id: NodeId, text: []const u8 },
+    set_image: struct { id: NodeId, src: ?[]const u8 = null, fit: ?ImageFit = null },
     set_input_value: struct { id: NodeId, value: []const u8 },
     set_input_placeholder: struct { id: NodeId, text: []const u8 },
     set_input_max_length: struct { id: NodeId, max_length: u32 },
