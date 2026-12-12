@@ -60,6 +60,6 @@ with tempfile.TemporaryDirectory() as tmp:
     run("--compile", args.mymd / "App.tsx", "-o", directory / "mymd.nshbc")
     probe(directory, "Vault", "--expect-text", "StoatMD")
     probe(directory, "Search", "--expect-text", "loading", "--await-native", "3000",
-          "--expect-text", "saved", "--advance-ms", "150", "--press-id", "query",
+          "--expect-text", "saved", "--advance-ms", "150", "--fill-id", "query さくら", "--expect-input", "query さくら",
           "--advance-ms", "199", "--expect-text", "true::", "--advance-ms", "1",
           "--await-native", "3000", "--expect-text", "false:one.md:")

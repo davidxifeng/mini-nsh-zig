@@ -32,7 +32,7 @@ python3 scripts/native_apps.py "$plugin"
 zig-out/bin/mini-nsh-zig --native "$plugin" --check-imports ../mymd/App.tsx
 ```
 
-The initial check with the native plugin found 29 uses of 17 missing exports in 83 source, resource and built-in JS modules. The runtime gaps were `Clipboard`, `keymap` and `openUrl` in `nsh`, `Menu` in `nsh/desktop` and 13 controls in `nsh/base`. The command returns a failure until all named imports resolve. The two native probes also run this check before their runtime assertions.
+The initial check with the native plugin found 29 uses of 17 missing exports in 83 source, resource and built-in JS modules. The runtime gaps were `Clipboard`, `keymap` and `openUrl` in `nsh`, `Menu` in `nsh/desktop` and 13 controls in `nsh/base`. The single-line Input implementation reduced this to 25 uses of 16 missing exports. The search probe now fills an actual `nsh/base` input to drive mymd’s debounced search. The command returns a failure until all named imports resolve. The two native probes also run this check before their runtime assertions.
 
 ## Next acceptance checks
 

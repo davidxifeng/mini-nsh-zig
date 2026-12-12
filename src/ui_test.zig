@@ -11,6 +11,11 @@ pub const Step = union(enum) {
     press_id: []const u8,
     expect_window_title: []const u8,
     resize: []const u8,
+    fill_id: []const u8,
+    focus_id: []const u8,
+    blur_id: []const u8,
+    submit_id: []const u8,
+    expect_input: []const u8,
     host_event: []const u8,
     await_native: []const u8,
     advance_ms: []const u8,
@@ -24,6 +29,11 @@ pub const Step = union(enum) {
     pub fn option(arg: []const u8) ?std.meta.Tag(Step) {
         if (std.mem.eql(u8, arg, "--expect-window-title")) return .expect_window_title;
         if (std.mem.eql(u8, arg, "--resize")) return .resize;
+        if (std.mem.eql(u8, arg, "--fill-id")) return .fill_id;
+        if (std.mem.eql(u8, arg, "--focus-id")) return .focus_id;
+        if (std.mem.eql(u8, arg, "--blur-id")) return .blur_id;
+        if (std.mem.eql(u8, arg, "--submit-id")) return .submit_id;
+        if (std.mem.eql(u8, arg, "--expect-input")) return .expect_input;
         if (std.mem.eql(u8, arg, "--host-event")) return .host_event;
         if (std.mem.eql(u8, arg, "--await-native")) return .await_native;
         if (std.mem.eql(u8, arg, "--advance-ms")) return .advance_ms;
@@ -107,6 +117,11 @@ pub const Plan = struct {
                 const h = try std.fmt.parseInt(u16, label[sep + 1 ..], 10);
                 if (w == 0 or h == 0) return error.InvalidViewport;
                 _ = try eng.stepEvent(.{ .resize = .{ .w = @floatFromInt(w), .h = @floatFromInt(h) } });
+                if (runtime) |rt| try rt.checkCallbacks();
+                continue;
+            }
+            if (step == .fill_id or step == .focus_id or step == .blur_id or step == .submit_id or step == .expect_input) {
+                try inputStep(eng, step, label);
                 if (runtime) |rt| try rt.checkCallbacks();
                 continue;
             }
@@ -225,6 +240,60 @@ pub const Plan = struct {
         return initial;
     }
 };
+
+// Model editing on the engine thread. Never ask AppKit for a first responder.
+fn inputStep(eng: *core.engine.Engine, step: Step, label: []const u8) !void {
+    const text_arg = step == .fill_id or step == .expect_input;
+    const sep = if (text_arg) std.mem.indexOfScalar(u8, label, ' ') orelse label.len else label.len;
+    const id = try find(&eng.core, label[0..sep], false, true) orelse return error.TestTargetMissing;
+    const node = eng.core.getNode(id) orelse return error.TestTargetMissing;
+    if (node.tag != .input) return error.ExpectedInput;
+    const value = if (sep == label.len) "" else label[sep + 1 ..];
+    if (step == .expect_input) {
+        if (!std.mem.eql(u8, value, node.input_value)) {
+            std.debug.print("[test] input '{s}' expected '{s}', got '{s}'\n", .{ label[0..sep], value, node.input_value });
+            return error.InputMismatch;
+        }
+        return;
+    }
+    var ancestor = node;
+    while (true) {
+        if (ancestor.interaction.disabled) return error.TestTargetMissing;
+        ancestor = eng.core.getNode(ancestor.parent orelse break) orelse break;
+    }
+    if (step == .fill_id) {
+        var text = value;
+        if (node.input_max_length != 0) {
+            var left = node.input_max_length;
+            var it = (try std.unicode.Utf8View.init(value)).iterator();
+            var end: usize = 0;
+            while (it.nextCodepointSlice()) |cp| {
+                const units: u32 = if (cp.len == 4) 2 else 1;
+                if (units > left) break;
+                left -= units;
+                end += cp.len;
+            }
+            text = value[0..end];
+        }
+        try eng.core.pushOp(.{ .set_input_value = .{ .id = id, .value = text } });
+        _ = try eng.stepEvent(.{ .input_change = .{ .id = id, .text = text } });
+    } else if (step == .submit_id) {
+        const blur = !node.event_mask.keep_focus and node.interaction.focused;
+        _ = try eng.stepEvent(.{ .input_change = .{ .id = id, .text = node.input_value, .submit = true } });
+        if (blur) _ = try eng.stepEvent(.{ .focus = .{ .id = id, .focused = false } });
+    } else {
+        if (step == .focus_id) {
+            for (eng.core.slots.items) |slot| {
+                const prev = slot orelse continue;
+                if (prev.tag == .input and prev.interaction.focused and prev.id != id) {
+                    _ = try eng.stepEvent(.{ .focus = .{ .id = prev.id, .focused = false } });
+                    break;
+                }
+            }
+        }
+        _ = try eng.stepEvent(.{ .focus = .{ .id = id, .focused = step == .focus_id } });
+    }
+}
 
 fn find(tree: *const core.Core, label: []const u8, press: bool, by_id: bool) !?ops.NodeId {
     var match: ?ops.NodeId = null;

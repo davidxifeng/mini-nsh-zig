@@ -114,6 +114,10 @@ test "$(grep -c 'trigger=scroll .*outer_layout=false' .cache/list-trace.log)" -e
 echo "== offscreen AppKit =="
 "$ZIG" build smoke
 
+echo "== offscreen input, including autoFocus =="
+"$app" --smoke-test --tsx tests/compat/Input.tsx --focus-id query --fill-id 'query abc' \
+  --expect-input 'query ABC' --submit-id query --expect-text 'find ABC' --blur-id query --expect-text idle
+
 echo "== offscreen desktop scene =="
 "$app" --smoke-test --tsx tests/compat/DesktopWindow.tsx --viewport 800x600 \
   --expect-text 'main 800x600 48' --expect-window-title Studio --press-id rename --expect-window-title Project

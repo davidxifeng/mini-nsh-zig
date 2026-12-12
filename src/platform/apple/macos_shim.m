@@ -33,6 +33,9 @@
 
 @property (nonatomic, assign) BOOL listenPress;
 @property (nonatomic, assign) BOOL listenInput;
+@property (nonatomic, assign) BOOL listenSubmit;
+@property (nonatomic, assign) BOOL keepFocus;
+@property (nonatomic, assign) BOOL autoFocus;
 @property (nonatomic, assign) BOOL listenScroll;
 @property (nonatomic, assign) BOOL trackHover;
 @property (nonatomic, assign) BOOL trackActive;
@@ -332,20 +335,33 @@ static void apply_scroll_offset_fast(NshMacSurface* surface, NshHostView* v, CGF
     }
 }
 
+- (BOOL)control:(NSControl*)control textView:(NSTextView*)editor doCommandBySelector:(SEL)command {
+    if (command != @selector(insertNewline:) || editor.hasMarkedText || self.disabled) return NO;
+    if (self.listenSubmit && self.surfacePtr && self.surfacePtr->on_input) {
+        NSString *value = editor.string ?: @"";
+        self.surfacePtr->on_input(self.surfacePtr->userdata, self.nodeId, value.UTF8String,
+                                  [value lengthOfBytesUsingEncoding:NSUTF8StringEncoding], 1);
+    }
+    if (!self.keepFocus && self.listenSubmit) [control.window makeFirstResponder:nil];
+    return self.keepFocus || self.listenSubmit;
+}
+
 - (void)controlTextDidChange:(NSNotification*)obj {
     (void)obj;
     if (self.updatingInputFromCore || !self.textField) return;
     NSString* str = self.textField.stringValue ?: @"";
     /* Pre-mounted maxLength decision: clamp synchronously on main thread, never wait for JS. */
     if (self.maxLength > 0 && str.length > self.maxLength) {
-        str = [str substringToIndex:self.maxLength];
+        NSUInteger limit = self.maxLength;
+        if (CFStringIsSurrogateHighCharacter([str characterAtIndex:limit - 1])) --limit;
+        str = [str substringToIndex:limit];
         self.updatingInputFromCore = YES;
         self.textField.stringValue = str;
         self.updatingInputFromCore = NO;
     }
     if (self.listenInput && self.surfacePtr && self.surfacePtr->on_input) {
         const char* utf8 = str.UTF8String;
-        self.surfacePtr->on_input(self.surfacePtr->userdata, self.nodeId, utf8, utf8 ? strlen(utf8) : 0);
+        self.surfacePtr->on_input(self.surfacePtr->userdata, self.nodeId, utf8, [str lengthOfBytesUsingEncoding:NSUTF8StringEncoding], 0);
     }
 }
 
@@ -1093,6 +1109,9 @@ void macos_view_set_events(
     uint32_t node_id,
     uint8_t listen_press,
     uint8_t listen_input,
+    uint8_t submit,
+    uint8_t keep_focus,
+    uint8_t auto_focus,
     uint8_t listen_scroll,
     uint8_t track_hover,
     uint8_t track_active,
@@ -1104,6 +1123,19 @@ void macos_view_set_events(
     if (!v) return;
     v.listenPress = (listen_press != 0);
     v.listenInput = (listen_input != 0);
+    v.listenSubmit = submit != 0;
+    v.keepFocus = keep_focus != 0;
+    if (!surface->offscreen && auto_focus && !v.autoFocus && v.textField) {
+        // DOM insertion and layout finish later in this mount transaction.
+        // Only change first responder inside an already active key window.
+        __weak NSTextField *field = v.textField;
+        dispatch_async(dispatch_get_main_queue(), ^{
+            NSTextField *input = field;
+            if (input.enabled && input.window.isKeyWindow && !input.isHiddenOrHasHiddenAncestor)
+                [input.window makeFirstResponder:input];
+        });
+    }
+    v.autoFocus = auto_focus != 0;
     v.listenScroll = (listen_scroll != 0);
     v.trackHover = (track_hover != 0);
     v.trackActive = (track_active != 0);

@@ -124,6 +124,7 @@ pub const Core = struct {
     titlebar_inset: f32 = 0,
     size_signal: ?@import("reactive.zig").Signal(u64) = null,
     assets: ?*@import("assets.zig").Store = null,
+    input_action: ?struct { ptr: *anyopaque, run: *const fn (*anyopaque, ops.NodeId, ops.InputAction, []const u8) void } = null,
     native_wake: ?struct { ptr: *anyopaque, send: *const fn (*anyopaque, u64) void } = null,
     native_poll: ?struct { ptr: *anyopaque, run: *const fn (*anyopaque, u64) void } = null,
     tasks: @import("tasks.zig").Scheduler = .{},
@@ -965,6 +966,9 @@ pub const Core = struct {
                     .press => node.event_mask.press = li.enabled,
                     .input_change => node.event_mask.input_change = li.enabled,
                     .scroll => node.event_mask.scroll = li.enabled,
+                    .submit => node.event_mask.submit = li.enabled,
+                    .keep_focus => node.event_mask.keep_focus = li.enabled,
+                    .auto_focus => node.event_mask.auto_focus = li.enabled,
                 }
                 node.events_dirty = true;
             },

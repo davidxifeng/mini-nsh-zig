@@ -244,6 +244,7 @@ extern fn qjs_run_cleanup(callback: *anyopaque) void;
 extern fn qjs_rt_release_effect(rt: *NshQjsRuntime, handle: u32) void;
 extern fn qjs_rt_remove_handlers(rt: *NshQjsRuntime, node_id: u32) void;
 extern fn qjs_rt_dispatch_press(rt: *NshQjsRuntime, node_id: u32) void;
+extern fn qjs_rt_input_action(rt: *NshQjsRuntime, node_id: u32, kind: u8, text: [*]const u8, len: usize) void;
 extern fn qjs_rt_dispatch_input(rt: *NshQjsRuntime, node_id: u32, text: ?[*]const u8, len: usize) void;
 extern fn qjs_rt_dispatch_scroll(rt: *NshQjsRuntime, node_id: u32, offset_y: f32, viewport_h: f32) void;
 extern fn qjs_rt_bind_list_cells(rt: *NshQjsRuntime, binds: [*]const NshJsListBind, count: usize) void;
@@ -338,6 +339,7 @@ pub const QuickJsRuntime = struct {
         self.qjs = qjs_rt_create(&cbs, self, 32 * 1024 * 1024) orelse return error.OutOfMemory;
         errdefer qjs_rt_destroy(self.qjs);
         if (self.core.tasks.virtual_ns != null) try self.evalModule("nsh:test-clock", @embedFile("virtual_time.js"));
+        self.core.input_action = .{ .ptr = self, .run = inputAction };
         self.core.native_poll = .{ .ptr = self, .run = pollNative };
         self.core.list_edge = .{ .ptr = self, .queue = queueEdge };
         return self;
@@ -352,6 +354,7 @@ pub const QuickJsRuntime = struct {
         if (self.core.list_edge) |hook| {
             if (hook.ptr == @as(*anyopaque, @ptrCast(self))) self.core.list_edge = null;
         }
+        self.core.input_action = null;
         self.core.native_poll = null;
         var tasks = self.native_tasks.valueIterator();
         while (tasks.next()) |task| qjs_native_drop(task.*);
@@ -420,6 +423,10 @@ pub const QuickJsRuntime = struct {
 
     pub fn dispatchPress(self: *QuickJsRuntime, node_id: ops.NodeId) void {
         qjs_rt_dispatch_press(self.qjs, node_id);
+    }
+
+    fn inputAction(ptr: *anyopaque, id: u32, kind: ops.InputAction, text: []const u8) void {
+        qjs_rt_input_action(fromPtr(ptr).qjs, id, @backingInt(kind), text.ptr, text.len);
     }
 
     pub fn dispatchInputChange(self: *QuickJsRuntime, node_id: ops.NodeId, text: []const u8) void {
@@ -828,6 +835,9 @@ pub const QuickJsRuntime = struct {
         const ev: ops.EventKind = switch (event_kind) {
             1 => .input_change,
             2 => .scroll,
+            3 => .submit,
+            4 => .keep_focus,
+            5 => .auto_focus,
             else => .press,
         };
         self.core.pushOp(.{ .listen = .{ .id = id, .event = ev, .enabled = enabled != 0 } }) catch {};

@@ -174,7 +174,9 @@ Use `--resize 900x600` to change the logical viewport in a headless test and `--
 
 ## Behavioral controls
 
-`nsh/base` currently includes `Button`, controlled `Switch` and `Progress`. See the [interaction fixture](tests/compat/Base.tsx). Style each part from the app. `Switch` emits `{ checked }` and the application owns the new state. `Progress` clamps its determinate percentage to 0–100. `Button` accepts literal labels, selected styles and nested components. Disabled controls suppress presses. Keyboard traversal, accessibility semantics and press down/up callbacks are still pending.
+`nsh/base` includes a single-line `Input`. It emits `onChange({value})`, `onSubmit({text})`, `onFocus()` and `onBlur()`. Use `submitBehavior="submit"` to keep focus on Return. The original `nsh.Input` still supplies a string to its change callback. See the [input fixture](tests/compat/Input.tsx).
+
+The other controls are `Button`, controlled `Switch` and `Progress`. See the [interaction fixture](tests/compat/Base.tsx). Style each part from the app. `Switch` emits `{ checked }` and the application owns the new state. `Progress` clamps its determinate percentage to 0–100. `Button` accepts literal labels, selected styles and nested components. Disabled controls suppress presses. Keyboard traversal, accessibility semantics and press down/up callbacks are still pending.
 
 ## Project themes
 
@@ -198,6 +200,7 @@ zig build run -- --headless --tsx examples/Counter.tsx --expect-text "Count: 0" 
 - `--headless` mounts and steps the core synchronously with CoreText and no AppKit window. `--press` and `--expect-text` imply test mode and run in order. Text matches the mounted tree exactly. Press dispatches directly to the closest enabled handler. Missing or ambiguous targets and uncaught callback errors (including unhandled promise rejections at the end of the job queue) fail the command. These checks do not simulate pointer hit testing or keyboard focus.
 - Headless and offscreen scripts start with `performance.now()` at zero. `Date.now()` and the no-argument Date constructor use the same clock with a fixed UTC origin of January 1, 2024. Interactive launches keep the native wall clock. `--advance-ms 200` visits all deadlines through 200 ms from the current time, including promise jobs. `--advance-ms 0` runs pending zero-delay timers. No wall-clock sleep or OS input is needed.
 - `--next-frame` advances the script clock by 1/60 second, delivers animation frame callbacks and enables paced overscan from startup and advances one simulated frame at this step. Without it, synchronous tests and benchmarks populate the full buffer immediately. `--expect-offset "feed 120"` checks the vertical scroll offset in points.
+- `--focus-id query --fill-id "query text" --submit-id query --expect-input "query text" --blur-id query` sends app events to single-line inputs by test ID. These steps do not target the OS keyboard or change the active window. Both headless and offscreen modes suppress native autoFocus.
 - `--await-native 3000` waits up to three seconds for native tasks and their promise continuations. It sleeps until a worker wakes the engine, leaves virtual time unchanged and fails on timeout. Use `--advance-ms` separately for JavaScript timers.
 - `--scroll-id "variable 45"` sends a vertical scroll to a mounted List or Scroll using an absolute offset in points. The test runner clamps it to the content extent. A frame selector can walk up from text, e.g. `--expect-frame 'parent:parent:text:"V0" 0 0 560 20'`.
 - `--press-id start` selects a host element with `testID="start"`. `--expect-absent First` checks that no visible mounted text matches. Both imply test mode. Selector data stays in the test process and adds no native mount items.

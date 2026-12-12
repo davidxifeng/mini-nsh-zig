@@ -26,7 +26,7 @@ pub const UiEvent = union(enum) {
     hover: struct { id: ops.NodeId, entered: bool },
     active: struct { id: ops.NodeId, pressed: bool },
     focus: struct { id: ops.NodeId, focused: bool },
-    input_change: struct { id: ops.NodeId, text: []u8 },
+    input_change: struct { id: ops.NodeId, text: []const u8, submit: bool = false },
     scroll: struct { id: ops.NodeId, offset_y: f32, viewport_h: f32 },
     resize: mount.Size,
     reload_script: struct { code: []u8, sources: Sources = .{} },
@@ -476,8 +476,17 @@ pub const Engine = struct {
             },
             .hover => |h| self.core.setInteractionState(h.id, h.entered, null, null),
             .active => |a| self.core.setInteractionState(a.id, null, a.pressed, null),
-            .focus => |f| self.core.setInteractionState(f.id, null, null, f.focused),
+            .focus => |f| {
+                const node = self.core.getNode(f.id) orelse return;
+                if (node.interaction.focused == f.focused) return;
+                self.core.setInteractionState(f.id, null, null, f.focused);
+                if (self.core.input_action) |hook| hook.run(hook.ptr, f.id, if (f.focused) .focus else .blur, "");
+            },
             .input_change => |ic| {
+                if (ic.submit) {
+                    if (self.core.input_action) |hook| hook.run(hook.ptr, ic.id, .submit, ic.text);
+                    return;
+                }
                 self.ui.dispatchInputChange(ic.id, ic.text);
                 if (self.script_input_fn) |f| f(self.script_ptr, ic.id, ic.text);
                 if (hook_script_ptr) |sp| {

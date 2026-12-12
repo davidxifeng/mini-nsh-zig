@@ -302,6 +302,16 @@ declare module "*?url" { const asset: string; export default asset; }
 
 declare module "nsh/base" {
   import type { JSX, Style, ViewProps } from "nsh";
+  export interface InputProps extends Omit<import("nsh").InputProps, "onChange" | "onInputChange"> {
+    defaultValue?: string;
+    autoFocus?: boolean;
+    submitBehavior?: "submit" | "blurAndSubmit";
+    onChange?: (event: { value: string }) => void;
+    onSubmit?: (event: { text: string }) => void;
+    onFocus?: () => void;
+    onBlur?: () => void;
+  }
+  export function Input(props: InputProps): JSX.Element;
   interface ControlProps extends Omit<ViewProps, "children"> {
     children?: JSX.Element | string | readonly (JSX.Element | string)[];
     accessibilityLabel?: string;

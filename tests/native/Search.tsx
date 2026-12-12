@@ -1,4 +1,5 @@
 import { mount, signal, Text, View } from "nsh";
+import { Input } from "nsh/base";
 import { Vault } from "stoatmd/native";
 import { librarySearch } from "./librarySearch";
 import { root } from "./fixture";
@@ -9,7 +10,8 @@ vault.create("two.md", "not a match");
 const loaded = signal("loading");
 const query = signal("old");
 const search = librarySearch(() => vault, query, () => 0);
-mount(() => <View testID="query" onPress={() => query.set("さくら")}>
+mount(() => <View>
+  <Input testID="query" value={query()} onChange={({value}) => query.set(value)} />
   <Text>{loaded()}</Text>
   <Text>{String(search.pending())}:{search.matches().join(",")}:{search.error()}</Text>
 </View>);

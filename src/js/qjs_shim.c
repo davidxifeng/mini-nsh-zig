@@ -15,7 +15,7 @@
 
 typedef struct {
     uint32_t node_id;
-    uint8_t event_kind; /* 0 = press, 1 = input_change, 2 = scroll */
+    uint8_t event_kind; /* press, input_change, scroll, submit, focus, blur */
     JSValue fn;
 } NshHandlerEntry;
 
@@ -1140,6 +1140,19 @@ static void apply_rt_prop(JSContext* ctx, NshQjsRuntime* rt, uint32_t id, const 
     } else if (strcmp(name, "disabled") == 0) {
         int b = JS_ToBool(ctx, val);
         rt->cbs.set_disabled(rt->userdata, id, b > 0 ? 1 : 0);
+    } else if (strcmp(name, "autoFocus") == 0) {
+        rt->cbs.listen(rt->userdata, id, 5, JS_ToBool(ctx, val) > 0);
+    } else if (strcmp(name, "submitBehavior") == 0) {
+        const char *behavior = JS_IsString(val) ? JS_ToCString(ctx, val) : NULL;
+        rt->cbs.listen(rt->userdata, id, 4, behavior && !strcmp(behavior, "submit"));
+        if (behavior) JS_FreeCString(ctx, behavior);
+    } else if (strcmp(name, "onSubmit") == 0 && JS_IsFunction(ctx, val)) {
+        register_handler(rt, id, 3, val);
+        rt->cbs.listen(rt->userdata, id, 3, 1);
+    } else if (strcmp(name, "onFocus") == 0 && JS_IsFunction(ctx, val)) {
+        register_handler(rt, id, 4, val);
+    } else if (strcmp(name, "onBlur") == 0 && JS_IsFunction(ctx, val)) {
+        register_handler(rt, id, 5, val);
     } else if (strcmp(name, "maxLength") == 0) {
         uint32_t ml = 0;
         if (JS_ToUint32(ctx, &ml, val) == 0) {
@@ -2483,12 +2496,14 @@ void qjs_rt_dispatch_press(NshQjsRuntime* rt, uint32_t node_id) {
     }
 }
 
-void qjs_rt_dispatch_input(NshQjsRuntime* rt, uint32_t node_id, const char* text, size_t len) {
+void qjs_rt_input_action(NshQjsRuntime* rt, uint32_t node_id, uint8_t kind, const char* text, size_t len) {
     if (!rt) return;
     for (size_t i = 0; i < rt->handlers_len; i++) {
-        if (rt->handlers[i].node_id == node_id && rt->handlers[i].event_kind == 1) {
-            JSValue arg = JS_NewStringLen(rt->ctx, text ? text : "", len);
-            JSValue res = invoke_callback(rt->ctx, rt->handlers[i].fn, 1, &arg);
+        if (rt->handlers[i].node_id == node_id && rt->handlers[i].event_kind == kind) {
+            bool has_text = kind == 1 || kind == 3;
+            JSValue arg = has_text ? JS_NewStringLen(rt->ctx, text ? text : "", len) : JS_UNDEFINED;
+            JSValue res = JS_IsException(arg) ? JS_EXCEPTION :
+                invoke_callback(rt->ctx, rt->handlers[i].fn, has_text ? 1 : 0, &arg);
             JS_FreeValue(rt->ctx, arg);
             if (JS_IsException(res)) {
                 report_callback_error(rt->ctx, "input");
@@ -2499,6 +2514,10 @@ void qjs_rt_dispatch_input(NshQjsRuntime* rt, uint32_t node_id, const char* text
             return;
         }
     }
+}
+
+void qjs_rt_dispatch_input(NshQjsRuntime* rt, uint32_t node_id, const char* text, size_t len) {
+    qjs_rt_input_action(rt, node_id, 1, text, len);
 }
 
 void qjs_rt_dispatch_scroll(NshQjsRuntime* rt, uint32_t node_id, float offset_y, float viewport_h) {

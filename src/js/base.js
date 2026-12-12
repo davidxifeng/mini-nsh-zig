@@ -2,13 +2,29 @@
 // Bind only host properties a control actually uses. Never spread children
 // into the view or read their getters twice.
 import { createView, createText } from "nsh";
-import { bindProp, prop, insert } from "nsh:rt";
+import { bindProp, element, prop, insert } from "nsh:rt";
 
 function forward(node, props, key) {
   const d = Object.getOwnPropertyDescriptor(props, key);
   if (!d) return;
   if (d.get && key !== "ref") bindProp(node, key, () => props[key]);
   else prop(node, key, props[key]);
+}
+
+// Keep the legacy core Input string callback intact. nsh/base uses NSH's
+// event objects. Forward only supplied properties, without a wrapping view.
+export function Input(props) {
+  const node = element("input");
+  for (const key of ["testID", "ref", "disabled", "style", "placeholder", "maxLength",
+                     "hoverStyle", "activeStyle", "focusStyle", "disabledStyle",
+                     "submitBehavior", "autoFocus", "onFocus", "onBlur"])
+    forward(node, props, key);
+  forward(node, props, "class" in props ? "class" : "className");
+  if ("value" in props) forward(node, props, "value");
+  else if (props.defaultValue != null) prop(node, "value", props.defaultValue);
+  if ("onChange" in props) prop(node, "onChange", value => props.onChange?.({value}));
+  if ("onSubmit" in props) prop(node, "onSubmit", text => props.onSubmit?.({text}));
+  return node;
 }
 
 function root(props, classes, style) {

@@ -42,6 +42,11 @@ grep -q '3 binding errors' "$tmp/imports.err"
 
 run_case tests/compat/Exports.tsx --expect-text 'Exports checked' \
   --press 'Exports checked' --expect-text 'Native handler checked'
+run_case tests/compat/Input.tsx --expect-input 'query start' --expect-input 'rename draft' \
+  --focus-id query --expect-text searching --fill-id 'query a🌸bc' --expect-input 'query A🌸B' \
+  --submit-id query --expect-text 'find A🌸B' --expect-text searching --blur-id query --expect-text idle \
+  --focus-id rename --fill-id 'rename new note' --submit-id rename --expect-text 'rename new note' --expect-text lost \
+  --fill-id 'legacy plain' --expect-text 'legacy plain' --fill-id 'query' --expect-input 'query'
 run_case tests/compat/Host/App.tsx --host-params '{"title":"launch"}' --expect-text checked \
   --expect-text launch --host-event 'title "changed"' --expect-text changed \
   --host-event 'open {"name":"日記"}' --expect-text changed --press-id listen \

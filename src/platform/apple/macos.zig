@@ -19,7 +19,7 @@ const macos_c = struct {
     const NshMacHoverCb = *const fn (?*anyopaque, u32, u8) callconv(.c) void;
     const NshMacActiveCb = *const fn (?*anyopaque, u32, u8) callconv(.c) void;
     const NshMacFocusCb = *const fn (?*anyopaque, u32, u8) callconv(.c) void;
-    const NshMacInputCb = *const fn (?*anyopaque, u32, ?[*]const u8, usize) callconv(.c) void;
+    const NshMacInputCb = *const fn (?*anyopaque, u32, ?[*]const u8, usize, u8) callconv(.c) void;
     const NshMacScrollCb = *const fn (?*anyopaque, u32, f32, f32) callconv(.c) void;
     const NshMacResizeCb = *const fn (?*anyopaque, f32, f32) callconv(.c) void;
     const NshMacMainFn = *const fn (?*anyopaque) callconv(.c) void;
@@ -78,6 +78,9 @@ const macos_c = struct {
         node_id: u32,
         listen_press: u8,
         listen_input: u8,
+        submit: u8,
+        keep_focus: u8,
+        auto_focus: u8,
         listen_scroll: u8,
         track_hover: u8,
         track_active: u8,
@@ -316,6 +319,9 @@ pub const MacosBackend = struct {
                         ev.id,
                         @intFromBool(ev.mask.press),
                         @intFromBool(ev.mask.input_change),
+                        @intFromBool(ev.mask.submit),
+                        @intFromBool(ev.mask.keep_focus),
+                        @intFromBool(ev.mask.auto_focus),
                         @intFromBool(ev.mask.scroll),
                         @intFromBool(ev.track_hover),
                         @intFromBool(ev.track_active),
@@ -399,11 +405,11 @@ pub const MacosBackend = struct {
         if (self.engine_ptr) |eng| eng.postSurfaceEvent(self.generation, .{ .focus = .{ .id = node_id, .focused = focused != 0 } });
     }
 
-    fn onInputCb(userdata: ?*anyopaque, node_id: u32, text: ?[*]const u8, len: usize) callconv(.c) void {
+    fn onInputCb(userdata: ?*anyopaque, node_id: u32, text: ?[*]const u8, len: usize, submit: u8) callconv(.c) void {
         const self: *MacosBackend = @ptrCast(@alignCast(userdata.?));
         if (self.engine_ptr) |eng| {
             const slice: []const u8 = if (text != null and len > 0) text.?[0..len] else "";
-            eng.postSurfaceEvent(self.generation, .{ .input_change = .{ .id = node_id, .text = eng.alloc.dupe(u8, slice) catch return } });
+            eng.postSurfaceEvent(self.generation, .{ .input_change = .{ .id = node_id, .submit = submit != 0, .text = eng.alloc.dupe(u8, slice) catch return } });
         }
     }
 
