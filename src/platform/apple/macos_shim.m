@@ -10,7 +10,7 @@
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wdeprecated-declarations"
 
-@class NshHostView, NshRichView, NshEditor;
+@class NshOutlineLayer, NshHostView, NshRichView, NshEditor;
 @interface NshSlider : NSObject {
 @public
     NshSliderSpec spec;
@@ -67,6 +67,7 @@
 @property (nonatomic, assign) BOOL disabled;
 @property (nonatomic, assign) uint8_t choice, windowDrag, axRole;
 @property (nonatomic) NshAccessibility access;
+@property (nonatomic,strong) NshOutlineLayer *outlineLayer;
 @property (nonatomic,copy) NSString *axText;
 @property (nonatomic) CGFloat dragStripHeight;
 @property (nonatomic,strong) NshWindowPress *windowPress;
@@ -1178,9 +1179,12 @@ static CGFloat cornerRadiusForSize(CGFloat radius, NSSize size) {
     return MAX(0, MIN(radius, MIN(size.width, size.height) * 0.5));
 }
 
+#include "outline.inc"
+
 static void apply_frame_immediate(NshHostView* v, NSRect rect) {
     v.frame = rect;
     if (v.curCR > 0) v.layer.cornerRadius = cornerRadiusForSize(v.curCR, rect.size);
+    if (v.outlineLayer) outline_geometry(v);
     CGFloat w = rect.size.width;
     CGFloat h = rect.size.height;
     if (v.editor) {
@@ -1259,8 +1263,11 @@ static void apply_visual_immediate(
     } else {
         v.layer.borderWidth = 0.0;
     }
-    v.layer.cornerRadius = cornerRadiusForSize(corner_radius, v.bounds.size);
-    v.layer.masksToBounds = ((corner_radius > 0.0f && !v.sliderRail) || v.scrollContainer != nil);
+    CGFloat radius = cornerRadiusForSize(corner_radius, v.bounds.size);
+    BOOL changed = v.layer.cornerRadius != radius;
+    v.layer.cornerRadius = radius;
+    if (changed && v.outlineLayer) outline_geometry(v);
+    outline_clip(v);
     v.layer.opacity = opacity;
     [CATransaction commit];
 }
@@ -1485,6 +1492,7 @@ void macos_view_set_visual(
     float corner_radius,
     float opacity,
     uint8_t pointer_events,
+    const NshOutline *outline,
     uint16_t transition_ms
 ) {
     if (!surface) return;
@@ -1492,6 +1500,7 @@ void macos_view_set_visual(
     if (!v || !v.layer) return;
 
     v.pointerEvents = pointer_events;
+    if (outline->width > 0 || v.outlineLayer) set_outline(v,outline);
     if (!surface->offscreen && !(surface->accessibility & 1) && transition_ms > 0 && v.hasInitialVisual) {
         v.fromBgR = v.hasCurBg ? v.curBgR : bg_r;
         v.fromBgG = v.hasCurBg ? v.curBgG : bg_g;

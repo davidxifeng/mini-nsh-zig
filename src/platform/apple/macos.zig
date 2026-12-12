@@ -81,6 +81,7 @@ const macos_c = struct {
         corner_radius: f32,
         opacity: f32,
         pointer_events: u8,
+        outline: *const ops.Outline,
         transition_ms: u16,
     ) void;
     extern fn macos_surface_scale(surface: *NshMacSurface) f32;
@@ -276,7 +277,7 @@ pub const MacosBackend = struct {
     }
 
     pub fn testLayer(self: *MacosBackend, id: u32, field: []const u8) !f64 {
-        for ([_][]const u8{ "opacity", "x", "y", "scaleX", "scaleY", "width", "height", "exits" }, 0..) |name, i| {
+        for ([_][]const u8{ "opacity", "x", "y", "scaleX", "scaleY", "width", "height", "exits", "outlineWidth", "outlineX", "outlineSize", "outlineRed", "outlineDash", "clipped" }, 0..) |name, i| {
             if (std.mem.eql(u8, name, field)) return macos_c.macos_animation_read(self.surface, id, @intCast(i));
         }
         return error.InvalidLayerField;
@@ -521,6 +522,7 @@ pub const MacosBackend = struct {
                             vs.style.corner_radius,
                             vs.style.opacity,
                             @backingInt(vs.style.pointer_events),
+                            &vs.style.outline,
                             vs.style.transition_ms,
                         );
                     },

@@ -86,6 +86,7 @@ const Node = struct {
             .bg = self.style.bg,
             .border_color = self.style.border_color,
             .border_width = self.style.border_width,
+            .outline = self.style.outline,
             .corner_radius = self.style.corner_radius,
             .opacity = self.style.opacity,
             .pointer_events = self.style.pointer_events,
@@ -2034,6 +2035,7 @@ fn mergeInlineStyle(base: ops.Style, inl: ops.Style) ops.Style {
     if (inl.active_style) |v| out.active_style = v;
     if (inl.focus_style) |v| out.focus_style = v;
     if (inl.disabled_style) |v| out.disabled_style = v;
+    out.outline.merge(inl.outline);
     if (inl.border_color) |v| out.border_color = v;
     if (inl.border_width != def.border_width) out.border_width = inl.border_width;
     if (inl.corner_radius != def.corner_radius) out.corner_radius = inl.corner_radius;

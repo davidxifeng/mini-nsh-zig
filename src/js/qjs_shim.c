@@ -611,6 +611,37 @@ static int read_dim_prop(JSContext* ctx, JSValue obj, const char* name, uint8_t*
     return 0;
 }
 
+static void parse_outline(JSContext *ctx, JSValue obj, NshOutline *out) {
+    float value;
+    if (read_f32_prop(ctx,obj,"outlineWidth",&value) && isfinite(value)) {
+        out->width = fmaxf(0,value);
+        out->mask |= NshOutlineWidth;
+    }
+    if (read_f32_prop(ctx,obj,"outlineOffset",&value) && isfinite(value)) {
+        out->offset = value;
+        out->mask |= NshOutlineOffset;
+    }
+    float rgba[4];
+    JSValue color = JS_GetPropertyStr(ctx, obj, "outlineColor");
+    if (parse_color(ctx, color, rgba)) {
+        for (int i=0; i<4; ++i) out->rgba[i] = (uint8_t)roundf(fminf(1,fmaxf(0,rgba[i])) * 255);
+        out->mask |= NshOutlineColor;
+    }
+    JS_FreeValue(ctx, color);
+    JSValue style = JS_GetPropertyStr(ctx, obj, "outlineStyle");
+    if (JS_IsString(style)) {
+        const char *name = JS_ToCString(ctx,style);
+        const char *const names[] = {"solid","dashed","dotted","none"};
+        for (int i=0; name && i<4; ++i) if (!strcmp(name,names[i])) {
+            out->style = i;
+            out->mask |= NshOutlineStyle;
+            break;
+        }
+        JS_FreeCString(ctx,name);
+    }
+    JS_FreeValue(ctx,style);
+}
+
 static void parse_state_style_obj(JSContext* ctx, JSValue obj, NshJsStateStyle* st) {
     memset(st, 0, sizeof(*st));
     if (!JS_IsObject(obj)) return;
@@ -625,6 +656,7 @@ static void parse_state_style_obj(JSContext* ctx, JSValue obj, NshJsStateStyle* 
         if (parse_color(ctx, v, st->border_rgba)) st->has_border_color = 1;
         JS_FreeValue(ctx, v);
     }
+    parse_outline(ctx,obj,&st->outline);
     if (read_f32_prop(ctx, obj, "borderWidth", &st->border_width)) st->has_border_width = 1;
     if (read_f32_prop(ctx, obj, "borderRadius", &st->corner_radius)) st->has_corner_radius = 1;
     if (read_f32_prop(ctx, obj, "opacity", &st->opacity)) st->has_opacity = 1;
@@ -857,6 +889,7 @@ static void parse_style_obj(JSContext* ctx, JSValue obj, NshJsStyle* st) {
         if (parse_color(ctx, v, st->border_rgba)) st->has_border_color = 1;
         JS_FreeValue(ctx, v);
     }
+    parse_outline(ctx,obj,&st->outline);
     if (read_f32_prop(ctx, obj, "borderWidth", &st->border_width)) st->has_border_width = 1;
     if (read_f32_prop(ctx, obj, "borderRadius", &st->corner_radius)) st->has_corner_radius = 1;
     if (read_f32_prop(ctx, obj, "opacity", &st->opacity)) st->has_opacity = 1;

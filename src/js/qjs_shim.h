@@ -4,6 +4,7 @@
 #include <stddef.h>
 #include <stdbool.h>
 #include "../core/paragraph.h"
+#include "../core/outline.h"
 #include <stdint.h>
 
 #ifdef __cplusplus
@@ -43,6 +44,7 @@ typedef struct NshJsStateStyle {
     float border_rgba[4];
     uint8_t has_border_width;
     float border_width;
+    NshOutline outline;
     uint8_t has_corner_radius;
     float corner_radius;
     uint8_t has_opacity;
@@ -95,6 +97,7 @@ typedef struct NshJsStyle {
 
     uint8_t has_border_width;
     float border_width;
+    NshOutline outline;
     uint8_t has_corner_radius;
     float corner_radius;
     uint8_t has_opacity;

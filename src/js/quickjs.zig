@@ -373,6 +373,7 @@ const NshJsStateStyle = extern struct {
     border_rgba: [4]f32,
     has_border_width: u8,
     border_width: f32,
+    outline: ops.Outline,
     has_corner_radius: u8,
     corner_radius: f32,
     has_opacity: u8,
@@ -429,6 +430,7 @@ const NshJsStyle = extern struct {
 
     has_border_width: u8,
     border_width: f32,
+    outline: ops.Outline,
     has_corner_radius: u8,
     corner_radius: f32,
     has_opacity: u8,
@@ -1237,6 +1239,7 @@ pub const QuickJsRuntime = struct {
         return .{
             .bg = if (js_ss.has_bg != 0) toColor(js_ss.bg_rgba) else null,
             .border_color = if (js_ss.has_border_color != 0) toColor(js_ss.border_rgba) else null,
+            .outline = js_ss.outline,
             .border_width = if (js_ss.has_border_width != 0) js_ss.border_width else null,
             .corner_radius = if (js_ss.has_corner_radius != 0) js_ss.corner_radius else null,
             .opacity = if (js_ss.has_opacity != 0) js_ss.opacity else null,
@@ -1330,6 +1333,7 @@ pub const QuickJsRuntime = struct {
         if (js_st.has_hover_bg != 0) style.hover_bg = toColor(js_st.hover_bg_rgba);
         if (js_st.has_active_bg != 0) style.active_bg = toColor(js_st.active_bg_rgba);
         if (js_st.has_border_color != 0) style.border_color = toColor(js_st.border_rgba);
+        style.outline.merge(js_st.outline);
         if (js_st.has_border_width != 0) style.border_width = js_st.border_width;
         if (js_st.has_corner_radius != 0) style.corner_radius = js_st.corner_radius;
         if (js_st.has_opacity != 0) style.opacity = js_st.opacity;

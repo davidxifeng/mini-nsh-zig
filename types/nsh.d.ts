@@ -416,6 +416,10 @@ declare module "nsh" {
     backgroundColor?: Color;
     borderColor?: Color;
     borderWidth?: number;
+    outlineWidth?: number;
+    outlineOffset?: number;
+    outlineColor?: Color;
+    outlineStyle?: "solid" | "dashed" | "dotted" | "none";
     borderRadius?: number;
     opacity?: number;
     transitionMs?: number;
@@ -464,6 +468,10 @@ declare module "nsh" {
     backgroundColor?: Color;
     borderColor?: Color;
     borderWidth?: number;
+    outlineWidth?: number;
+    outlineOffset?: number;
+    outlineColor?: Color;
+    outlineStyle?: "solid" | "dashed" | "dotted" | "none";
     borderRadius?: number;
     opacity?: number | AnimatedNode;
     translate?: [number | AnimatedNode, number | AnimatedNode];

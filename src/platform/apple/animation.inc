@@ -46,6 +46,19 @@ double macos_animation_read(NshMacSurface *surface, uint32_t id, uint8_t field) 
         case 5: return layer.bounds.size.width;
         case 6: return layer.bounds.size.height;
         case 7: return surface->exits.count;
+        case 8: return surface->views[@(id)].outlineLayer.lineWidth;
+        case 9: case 10: {
+            CGPathRef path = surface->views[@(id)].outlineLayer.path;
+            if (!path) return NAN;
+            CGRect rect = CGPathGetBoundingBox(path);
+            return field == 9 ? rect.origin.x : rect.size.width;
+        }
+        case 11: {
+            CGColorRef color = surface->views[@(id)].outlineLayer.strokeColor;
+            return color ? CGColorGetComponents(color)[0] : NAN;
+        }
+        case 12: return surface->views[@(id)].outlineLayer.lineDashPattern.firstObject.doubleValue;
+        case 13: return layer.masksToBounds;
         default: return NAN;
     }
 }

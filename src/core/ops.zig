@@ -160,23 +160,50 @@ pub const StateSlot = enum(u8) {
     disabled = 3,
 };
 
+// Compact because the same declaration lives in each optional state style.
+// No effect on the Taffy box. See outline.h for the shared C representation.
+pub const Outline = extern struct {
+    width: f32 = 0,
+    offset: f32 = 0,
+    rgba: [4]u8 = .{ 0, 0, 0, 255 },
+    mask: u8 = 0,
+    style: enum(u8) { solid, dashed, dotted, none } = .solid,
+
+    pub fn merge(self: *Outline, decl: Outline) void {
+        if (decl.mask == 0) return;
+        if (decl.mask & 1 != 0) self.width = decl.width;
+        if (decl.mask & 2 != 0) self.offset = decl.offset;
+        if (decl.mask & 4 != 0) self.rgba = decl.rgba;
+        if (decl.mask & 8 != 0) self.style = decl.style;
+        self.mask |= decl.mask;
+    }
+
+    pub fn setColor(self: *Outline, c: Color) void {
+        for (&self.rgba, [_]f32{ c.r, c.g, c.b, c.a }) |*dst, channel|
+            dst.* = @intFromFloat(@round(@max(0, @min(1, channel)) * 255));
+        self.mask |= 4;
+    }
+};
+
 pub const StateStyle = struct {
     bg: ?Color = null,
     border_color: ?Color = null,
     border_width: ?f32 = null,
+    outline: Outline = .{},
     corner_radius: ?f32 = null,
     opacity: ?f32 = null,
 
     pub fn applyTo(self: StateStyle, base: *VisualStyle) void {
         if (self.bg) |v| base.bg = v;
         if (self.border_color) |v| base.border_color = v;
+        base.outline.merge(self.outline);
         if (self.border_width) |v| base.border_width = v;
         if (self.corner_radius) |v| base.corner_radius = v;
         if (self.opacity) |v| base.opacity = v;
     }
 
     pub fn isEmpty(self: StateStyle) bool {
-        return self.bg == null and self.border_color == null and
+        return self.outline.mask == 0 and self.bg == null and self.border_color == null and
             self.border_width == null and self.corner_radius == null and self.opacity == null;
     }
 };
@@ -251,6 +278,7 @@ pub const Style = struct {
     disabled_style: ?StateStyle = null,
     border_color: ?Color = null,
     border_width: f32 = 0,
+    outline: Outline = .{},
     corner_radius: f32 = 0,
     opacity: f32 = 1,
     transition_ms: u16 = 0,
@@ -298,6 +326,7 @@ pub const Style = struct {
             .bg = self.bg,
             .border_color = self.border_color,
             .border_width = self.border_width,
+            .outline = self.outline,
             .corner_radius = self.corner_radius,
             .opacity = self.opacity,
             .pointer_events = self.pointer_events,
@@ -325,6 +354,7 @@ pub const VisualStyle = struct {
     bg: ?Color = null,
     border_color: ?Color = null,
     border_width: f32 = 0,
+    outline: Outline = .{},
     corner_radius: f32 = 0,
     opacity: f32 = 1,
     transition_ms: u16 = 0,
@@ -333,7 +363,7 @@ pub const VisualStyle = struct {
         const bg_eq = if (a.bg) |ca| (if (b.bg) |cb| ca.eql(cb) else false) else b.bg == null;
         const bc_eq = if (a.border_color) |ca| (if (b.border_color) |cb| ca.eql(cb) else false) else b.border_color == null;
         return bg_eq and
-            bc_eq and
+            bc_eq and std.meta.eql(a.outline, b.outline) and
             a.border_width == b.border_width and
             a.corner_radius == b.corner_radius and
             a.pointer_events == b.pointer_events and

@@ -79,8 +79,47 @@ pub fn parseWithTheme(class_str: []const u8, theme: *const Theme) ParsedClasses 
     return out;
 }
 
+fn outlineToken(resolver: Resolver, out: *ops.Outline, tok: []const u8) bool {
+    if (std.mem.eql(u8, tok, "outline")) {
+        out.width = 1;
+        out.mask |= 1;
+        return true;
+    }
+    const negative = std.mem.startsWith(u8, tok, "-outline-offset-");
+    const value = std.mem.cutPrefix(u8, if (negative) tok[1..] else tok, "outline-") orelse return false;
+    if (std.meta.stringToEnum(@TypeOf(out.style), value)) |style| {
+        out.style = style;
+        out.mask |= 8;
+        return true;
+    }
+    const offset = std.mem.cutPrefix(u8, value, "offset-");
+    var raw = offset orelse value;
+    if (raw.len > 2 and raw[0] == '[' and raw[raw.len - 1] == ']') {
+        raw = raw[1 .. raw.len - 1];
+        if (std.mem.endsWith(u8, raw, "px")) raw = raw[0 .. raw.len - 2];
+    }
+    if (std.fmt.parseFloat(f32, raw)) |n| {
+        if (!std.math.isFinite(n)) return false;
+        if (offset != null) {
+            out.offset = if (negative) -n else n;
+            out.mask |= 2;
+        } else {
+            out.width = @max(0, n);
+            out.mask |= 1;
+        }
+    } else |_| {
+        if (offset != null) return false;
+        out.setColor(resolver.color(value) orelse return false);
+    }
+    return true;
+}
+
 fn applyStateToken(resolver: Resolver, slot: *?ops.StateStyle, tok: []const u8) void {
     var ss = slot.* orelse ops.StateStyle{};
+    if (outlineToken(resolver, &ss.outline, tok)) {
+        slot.* = ss;
+        return;
+    }
     var matched = true;
     if (std.mem.startsWith(u8, tok, "bg-")) {
         if (resolver.color(tok[3..])) |c| ss.bg = c else matched = false;
@@ -100,6 +139,7 @@ fn applyStateToken(resolver: Resolver, slot: *?ops.StateStyle, tok: []const u8) 
 }
 
 fn applyBaseToken(resolver: Resolver, out: *ParsedClasses, tok: []const u8) void {
+    if (outlineToken(resolver, &out.style.outline, tok)) return;
     // Display & Flex
     if (std.mem.eql(u8, tok, "flex")) {
         out.style.display = .flex;

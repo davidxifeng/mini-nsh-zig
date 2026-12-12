@@ -4,6 +4,7 @@
 #include <stddef.h>
 #include <stdbool.h>
 #include "../../core/touch.h"
+#include "../../core/outline.h"
 #include "../../core/accessibility.h"
 #include <stdint.h>
 
@@ -66,6 +67,7 @@ void macos_view_set_visual(
     float corner_radius,
     float opacity,
     uint8_t pointer_events,
+    const NshOutline *outline,
     uint16_t transition_ms
 );
 float macos_surface_scale(NshMacSurface* surface);
