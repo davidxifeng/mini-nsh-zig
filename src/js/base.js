@@ -37,11 +37,12 @@ export function Input(props) {
   return node;
 }
 
-function root(props, classes, style) {
+function root(props, classes, style, state) {
   const node = createView();
   if ("tooltip" in props) __tooltip(node,() => props.tooltip,props);
   for (const key of ["testID", "desktop", "selectable", "role","accessible","focusable","onFocus","onBlur","accessibilityState","accessibilityElementsHidden","accessibilityDescription","accessibilityDescribedBy","accessibilityLabel", "onMouseEnter","onMouseMove","onMouseLeave","onMouseUp","onContextMenu", "onFileDragEnter", "onFileDragLeave", "onFileDrop", "disabled", "hoverStyle", "activeStyle", "focusStyle", "disabledStyle", "ref"])
-    forward(node, props, key);
+    if (!state || key !== "accessibilityState") forward(node, props, key);
+  if (state) bindProp(node, "accessibilityState", state);
   if (classes) bindProp(node, "class", classes);
   else forwardClasses(node, props);
   if (style) bindProp(node, "style", style);
@@ -94,9 +95,14 @@ function part(parent, classes, style) {
 
 export function Switch(props) {
   const checked = () => !props.disabled && !!props.checked;
-  const classes = key => () => project(props[key], "checked:", checked());
+  const classes = key => () => project(project(key === "class" ? __nsh_classes(props) : props[key],
+    "checked:", checked()), "disabled:", !!props.disabled);
+  // A disabled switch still reports its value, even when checked styles
+  // give way to disabled styles.
   const node = root(props, classes("class"), "checkedStyle" in props ?
-    () => checked() ? {...props.style, ...props.checkedStyle} : props.style : null);
+    () => checked() ? {...props.style, ...props.checkedStyle} : props.style : null,
+    () => ({...props.accessibilityState, checked: !!props.checked}));
+  if (!("role" in props)) prop(node, "role", "switch");
   prop(node, "onPress", () => {
     if (!props.disabled) props.onChange?.({checked: !props.checked});
   });

@@ -26,7 +26,7 @@ static NSString *ax_role(uint8_t role) {
         case NshAxImage: return NSAccessibilityImageRole;
         case NshAxText: return NSAccessibilityStaticTextRole;
         case NshAxLink: return NSAccessibilityLinkRole;
-        case NshAxCheckbox: return NSAccessibilityCheckBoxRole;
+        case NshAxCheckbox: case NshAxSwitch: return NSAccessibilityCheckBoxRole;
         case NshAxGroup: return NSAccessibilityGroupRole;
         default: return nil;
     }
@@ -35,7 +35,7 @@ static NSString *ax_role(uint8_t role) {
 static BOOL ax_folds(NshHostView *host) {
     if (host.tagKind == 1) return NO;
     switch (host.axRole) {
-        case NshAxButton: case NshAxLink: case NshAxTab: case NshAxRadio: case NshAxCheckbox: return YES;
+        case NshAxButton: case NshAxLink: case NshAxTab: case NshAxRadio: case NshAxCheckbox: case NshAxSwitch: return YES;
         default: return host.access.accessible == 1;
     }
 }
@@ -65,7 +65,7 @@ static void ax_collect_text(NSView *view,NSMutableArray *result) {
         if ([child isKindOfClass:NshHostView.class]) {
             NshHostView *host = (NshHostView *)child;
             if (host.listenPress || host.textField || host.editor || host.choice || host.slider ||
-                host.axRole == NshAxButton || host.axRole == NshAxCheckbox || host.axRole == NshAxRadio ||
+                host.axRole == NshAxButton || host.axRole == NshAxCheckbox || host.axRole == NshAxSwitch || host.axRole == NshAxRadio ||
                 host.axRole == NshAxTab || host.axRole == NshAxLink) continue;
             if (host.axText.length) { [result addObject:host.axText]; continue; }
         }
@@ -104,14 +104,15 @@ static void apply_access(NshHostView *v,NshAccessibility access) {
     if (v.axRole != role || old.hidden != access.hidden) {
         v.axRole = role;
         v.accessibilityRole = ax_role(role);
-        v.accessibilitySubrole = role == NshAxTab ? NSAccessibilityTabButtonSubrole : nil;
+        v.accessibilitySubrole = role == NshAxTab ? NSAccessibilityTabButtonSubrole :
+            role == NshAxSwitch ? NSAccessibilitySwitchSubrole : nil;
         v.accessibilityElement = role != NshAxAuto && !access.hidden;
     }
     v.accessibilityEnabled = enabled;
     v.accessibilitySelected = (access.state & NshAxSelected) != 0;
     v.accessibilityExpanded = (access.state & NshAxExpanded) != 0;
     if (role == NshAxTab) v.accessibilityValue = @(v.isAccessibilitySelected);
-    else if (role == NshAxCheckbox || role == NshAxRadio)
+    else if (role == NshAxCheckbox || role == NshAxSwitch || role == NshAxRadio)
         v.accessibilityValue = access.state & NshAxMixed ? @2 : @((access.state & NshAxChecked) != 0);
     else if (old.role != access.role) v.accessibilityValue = nil;
 }

@@ -15,4 +15,7 @@ mount(() => <View>
   <Button testID="locked" disabled={!checked()} onPress={() => hits.set(100)}>
     <Text>Hits {hits()}</Text>
   </Button>
+  <Switch testID="frozen" checked disabled={!checked()} accessibilityLabel="Alerts"
+    accessibilityState={{expanded:checked()}} classList={{"w-12":true}}
+    thumb={<View testID="mark" />} thumbClass="size-3 checked:size-4 disabled:size-2"/>
 </View>);

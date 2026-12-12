@@ -635,7 +635,7 @@ declare module "nsh" {
   export type InputChangeHandler = (value: string) => void;
   export type ScrollHandler = (offsetY: number, viewportHeight: number) => void;
 
-  export type AccessibilityRole = "button" | "header" | "tab" | "image" | "text" | "link" | "checkbox" | "radio" | "group";
+  export type AccessibilityRole = "button" | "header" | "tab" | "image" | "text" | "link" | "checkbox" | "radio" | "group" | "switch";
   export interface AccessibilityState {
     selected?: boolean;
     expanded?: boolean;

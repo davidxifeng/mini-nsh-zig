@@ -5,7 +5,7 @@
 // A role change and a state change are independent reactive updates.
 enum {
     NshAxAuto, NshAxButton, NshAxHeader, NshAxTab, NshAxImage,
-    NshAxText, NshAxLink, NshAxCheckbox, NshAxRadio, NshAxGroup,
+    NshAxText, NshAxLink, NshAxCheckbox, NshAxRadio, NshAxGroup, NshAxSwitch,
 };
 enum {
     NshAxSelected = 1, NshAxExpanded = 2, NshAxDisabled = 4,

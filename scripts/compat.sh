@@ -902,9 +902,13 @@ run_case tests/compat/Templates.tsx --expect-text 'Static & shared' --expect-tex
   --press-id inside --expect-text 'Changes 1' --press-id toggle --expect-absent 'Static & shared' \
   --expect-absent Nested --press-id toggle --press-id inside --expect-text 'Changes 2'
 run_case tests/compat/Base.tsx --expect-frame 'bar 0 0 200 8' --expect-text Off --expect-text 'Save & close' \
-  --expect-frame 'hit 0 45 560 24' --expect-frame 'parent:dot 2 2 16 16' --press-id hit --expect-text 'Hits 1' \
+  --expect-accessibility 'power {"role":"AXCheckBox","subrole":"AXSwitch","label":"Off","value":0,"focusable":true}' \
+  --expect-accessibility 'frozen {"label":"Alerts","enabled":false,"focusable":false,"value":1,"expanded":false}' \
+  --expect-frame 'parent:mark 0 0 8 8' --expect-frame 'hit 0 45 560 24' --expect-frame 'parent:dot 2 2 16 16' --press-id hit --expect-text 'Hits 1' \
   --press-id power --expect-text On --expect-frame 'hit 0 45 560 32' --expect-frame 'parent:dot 18 2 16 16' --press-id locked \
-  --expect-text 'Hits 100' --press-id power --expect-text Off
+  --expect-text 'Hits 100' --expect-accessibility 'power {"label":"On","value":1}' \
+  --expect-accessibility 'frozen {"enabled":true,"value":1,"expanded":true}' --expect-frame 'parent:mark 0 0 16 16' \
+  --focus-id power --key space --expect-text Off --key enter --expect-text On --press-id power --expect-text Off
 if "$app" --headless --tsx tests/compat/Base.tsx --press-id locked 2>/dev/null; then
   echo "Disabled base button accepted a press" >&2
   exit 1

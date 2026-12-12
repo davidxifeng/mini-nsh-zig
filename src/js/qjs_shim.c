@@ -1535,7 +1535,7 @@ static void apply_rt_prop(JSContext* ctx, NshQjsRuntime* rt, uint32_t id, const 
     } else if (!strcmp(name, "__focus") && JS_ToBool(ctx, val)) {
         nsh_request_focus(rt->userdata, id);
     } else if (!strcmp(name,"role")) {
-        static const char *const roles[] = {NULL,"button","header","tab","image","text","link","checkbox","radio","group"};
+        static const char *const roles[] = {NULL,"button","header","tab","image","text","link","checkbox","radio","group","switch"};
         const char *role = JS_IsString(val) ? JS_ToCString(ctx,val) : NULL;
         uint8_t code = NshAxAuto;
         if (role) for (uint8_t i=1; i<sizeof(roles)/sizeof(roles[0]); ++i) {
