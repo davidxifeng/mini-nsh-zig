@@ -1838,9 +1838,11 @@ declare module "nsh/desktop" {
     defaultPosition?: DisplayBounds["origin"] | "center" | "parentCenter";
     restoreBounds?: boolean;
   }
+  export type CloseReason = "closeButton" | "shortcut" | "menu" | "taskbar" | "system";
+  export type WindowCloseCause = "closePress" | "escape" | "blur" | "parentClose" | "close";
   export interface WindowEvents {
     close: void;
-    closePress: {reason: string};
+    closePress: {reason: CloseReason};
     focusChange: {focused: boolean};
     boundsChange: {bounds: DisplayBounds};
     displayChange: {display: Display | null};
@@ -1869,7 +1871,7 @@ declare module "nsh/desktop" {
   export interface WindowProps extends WindowOptions {
     open?: boolean;
     defaultOpen?: boolean;
-    onOpenChange?: (event: {open: boolean; reason: string}) => void;
+    onOpenChange?: (event: {open: boolean; reason: WindowCloseCause}) => void;
     onClosePress?: (event: WindowEvents["closePress"]) => void;
     onFocusChange?: (event: WindowEvents["focusChange"]) => void;
     onModeChange?: (event: WindowEvents["modeChange"]) => void;

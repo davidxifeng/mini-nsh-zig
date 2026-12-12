@@ -546,6 +546,18 @@ run_case tests/compat/Tray/App.tsx \
   --desktop-event '{"event":"trayClick"}' --desktop-event '{"event":"trayMenu","path":["Nested","Check"],"checked":false}' \
   --press Remove --expect-desktop '{"tray":false}' --choose-menu '{"path":["File","Star"],"icon":true}' \
   --expect-text "app click1 run1 check1 click2 check2 star"
+run_case tests/compat/ClosePress.tsx --expect-desktop '{"windows":1,"hidden":false}' \
+  --desktop-event '{"window":"tools","event":"closePress","reason":"shortcut"}' \
+  --expect-text 'ready tools-shortcut' --expect-desktop '{"windows":1}' \
+  --desktop-event '{"window":"tools","event":"closePress"}' \
+  --expect-text 'ready tools-shortcut tools-closeButton closePress' --expect-desktop '{"windows":0}' \
+  --press 'Open panel' --expect-desktop '{"windows":1}' --desktop-event '{"event":"closePress","reason":"menu"}' \
+  --expect-text-contains 'menu-shown' --expect-desktop '{"hidden":false,"windows":1}' \
+  --desktop-event '{"event":"closePress","reason":"shortcut"}' --expect-text-contains 'menu-shown shortcut-shown parentClose last' \
+  --expect-desktop '{"hidden":true,"quit":false,"windows":0}' --press Restore \
+  --desktop-event '{"event":"closePress"}' --expect-text-contains 'last closeButton-shown' \
+  --expect-desktop '{"hidden":false}' --press Force --expect-desktop '{"hidden":true,"quit":false}' \
+  --expect-text-contains 'last closeButton-shown last'
 run_case tests/compat/Application.tsx \
   --expect-desktop '{"quitMode":"explicit","hidden":false,"quit":false}' \
   --desktop-event '{"event":"lastWindowClosed"}' --expect-desktop '{"hidden":true,"quit":false}' \

@@ -136,7 +136,8 @@ static NSDictionary<NSString *, Class> *componentClasses;
 @end
 
 @class NshGpuDriver, NshWindowDelegate, NshShell, NshMenus;
-static void shell_close_window(NshShell *shell);
+static void shell_press_close(NshShell *shell, NSString *reason);
+static NSString *window_close_reason(NSWindow *window);
 static void ensure_display_link_running(NshMacSurface* surface);
 void macos_gpu_revisit(NshMacSurface* surface);
 struct NshMacSurface {
@@ -368,7 +369,7 @@ static void stop_app_loop_cleanly(void) {
         return NO;
     }
     if (self.surface && self.surface->shell) {
-        shell_close_window(self.surface->shell);
+        shell_press_close(self.surface->shell,window_close_reason(sender));
         return NO;
     }
     stop_app_loop_cleanly();

@@ -65,6 +65,14 @@ static NSString *sceneMode(NSWindow *w) {
     return w.zoomed ? @"maximized" : @"normal";
 }
 
+static NSString *window_close_reason(NSWindow *window) {
+    NSEvent *event = NSApp.currentEvent;
+    if (event.type == NSEventTypeKeyDown) return @"shortcut";
+    if (event.type == NSEventTypeLeftMouseDown || event.type == NSEventTypeLeftMouseUp)
+        return event.window == window ? @"closeButton" : @"menu";
+    return @"system";
+}
+
 @implementation NshScene
 - (void)report {
     if (_detached || !_shell || !_window) return;
@@ -92,8 +100,13 @@ static NSString *sceneMode(NSWindow *w) {
 - (void)dismiss:(NSString *)reason {
     if (!_detached) [_shell emit:@{@"event":@"window", @"root":_root, @"action":@"dismiss", @"reason":reason}];
 }
+- (void)pressClose:(NSString *)reason {
+    if (_detached) return;
+    [_shell emit:@{@"event":@"window", @"root":_root, @"action":@"closePress", @"reason":reason,
+                   @"close":@(![_attrs[@"closeOnPress"] isEqual:@NO])}];
+}
 - (BOOL)windowShouldClose:(NSWindow *)sender {
-    [_shell emit:@{@"event":@"window", @"root":_root, @"action":@"closePress", @"reason":@"closeButton"}];
+    [self pressClose:window_close_reason(sender)];
     return NO;
 }
 - (void)windowDidBecomeKey:(NSNotification *)note {
@@ -253,6 +266,7 @@ static void scene_command(NshShell *shell, NshMacSurface *surface, NSDictionary 
             shell.primary.shell = shell;
             shell.primary.window = surface->window;
             shell.primary.root = root;
+            shell.primary.attrs = [NSMutableDictionary new];
             shell.primary.shown = !shell.hidden;
             if (!shell.offscreen) {
                 for (NSString *name in @[NSWindowDidMoveNotification,NSWindowDidResizeNotification,

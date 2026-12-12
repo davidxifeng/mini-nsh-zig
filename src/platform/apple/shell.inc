@@ -10,7 +10,8 @@
 @property(nonatomic,copy) NSString *mode;
 @property(nonatomic) BOOL offscreen, closed, quitting, finished, hidden, mainClosed;
 - (void)lastClosed;
-@property(nonatomic) NSUInteger sent;
+@property(nonatomic) NSUInteger sent, closeSerial, pendingClose;
+@property(nonatomic) BOOL closeAfterPress;
 @property(nonatomic,strong) NSMutableDictionary<NSNumber *,NshScene *> *scenes;
 @property(nonatomic,strong) NshScene *primary;
 @property(nonatomic,strong) NshTray *tray;
@@ -24,12 +25,40 @@
 
 static void shell_close_window(NshShell *shell) {
     if (shell.mainClosed || shell.quitting) return;
+    shell.pendingClose = 0;
     shell.mainClosed = YES;
     shell.hidden = YES;
     if (!shell.offscreen) [shell.window orderOut:nil];
     shell.primary.shown = NO;
     [shell.primary report];
     if (!shell.scenes.count) [shell lastClosed];
+}
+
+static void shell_finish_close(NshShell *shell, NSUInteger serial) {
+    if (!serial || shell.pendingClose != serial || shell.closed) return;
+    shell.pendingClose = 0;
+    if (shell.closeAfterPress) shell_close_window(shell);
+}
+
+static void shell_press_close(NshShell *shell, NSString *reason) {
+    if (shell.pendingClose || shell.mainClosed || shell.quitting || shell.closed) return;
+    NshScene *primary = shell.primary;
+    if (!primary) { shell_close_window(shell); return; }
+    // Capture the policy at the press. A handler can change it for the next
+    // press, or explicitly close a guarded window after asynchronous work.
+    NSUInteger serial = shell.closeSerial + 1;
+    shell.closeSerial = shell.pendingClose = serial;
+    shell.closeAfterPress = ![primary.attrs[@"closeOnPress"] isEqual:@NO];
+    [primary report];
+    [shell emit:@{@"event":@"window", @"root":@1, @"action":@"closePress",
+                  @"serial":@(serial), @"close":@(shell.closeAfterPress), @"reason":reason}];
+    if (!shell.offscreen && shell.closeAfterPress) {
+        // Match NSH's grace period if the VM stops responding.
+        __weak NshShell *weak = shell;
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW,250*NSEC_PER_MSEC),dispatch_get_main_queue(),^{
+            shell_finish_close(weak,serial);
+        });
+    }
 }
 
 @implementation NshShell
@@ -91,6 +120,7 @@ static void shell_close_window(NshShell *shell) {
         _mode = [cmd[@"mode"] copy];
     } else if ([op isEqual:@"quit"]) [self quit];
     else if ([op isEqual:@"finishQuit"]) [self finish];
+    else if ([op isEqual:@"finishClose"]) shell_finish_close(self,[cmd[@"serial"] unsignedIntegerValue]);
     else if ([op isEqual:@"close"]) shell_close_window(self);
     else if ([op isEqual:@"hide"]) {
         _hidden = YES;
@@ -194,6 +224,9 @@ uint8_t macos_shell_test(void **owner, NshMacSurface *s, const NshMacRequest *ct
     NSDictionary *test = alert_json(bytes,len);
     if (!test.count) return 0;
     NSUInteger before = shell.sent;
+    NSString *reason = test[@"reason"] ?: @"closeButton";
+    if ([test[@"event"] isEqual:@"closePress"] &&
+        ![@[@"closeButton",@"shortcut",@"menu",@"system"] containsObject:reason]) return 0;
     if (test[@"window"]) {
         NshScene *found = nil;
         for (NshScene *scene in shell.scenes.allValues) if ([scene.key isEqual:test[@"window"]]) found = scene;
@@ -203,7 +236,7 @@ uint8_t macos_shell_test(void **owner, NshMacSurface *s, const NshMacRequest *ct
             !(w.styleMask & NSWindowStyleMaskNonactivatingPanel) || NSApp.active || NSApp.keyWindow ||
             !w.contentView.subviews.count || w.contentView.window != w) return 0;
         if (emit) {
-            if ([test[@"event"] isEqual:@"closePress"]) [found windowShouldClose:w];
+            if ([test[@"event"] isEqual:@"closePress"]) [found pressClose:reason];
             else if ([test[@"event"] isEqual:@"escape"] && [found.attrs[@"closeOnEscape"] boolValue]) [found dismiss:@"escape"];
             else if ([test[@"event"] isEqual:@"blur"] && [found.attrs[@"closeOnBlur"] boolValue]) [found dismiss:@"blur"];
             else return 0;
@@ -236,6 +269,7 @@ uint8_t macos_shell_test(void **owner, NshMacSurface *s, const NshMacRequest *ct
         else if ([name isEqual:@"trayMenu"] && shell.tray.menu) {
             if (!test_menu_item(shell.tray.menu,test,true)) return 0;
         } else if ([name isEqual:@"reopen"]) [shell applicationShouldHandleReopen:nil hasVisibleWindows:!shell.hidden];
+        else if ([name isEqual:@"closePress"]) shell_press_close(shell,reason);
         else if ([name isEqual:@"lastWindowClosed"]) shell_close_window(shell);
         else if ([name isEqual:@"quitRequest"]) [shell applicationShouldTerminate:nil];
         else if ([name isEqual:@"openFiles"] && [test[@"paths"] isKindOfClass:NSArray.class])

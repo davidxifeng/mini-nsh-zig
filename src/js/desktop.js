@@ -27,6 +27,10 @@ function apply(patch, initial) {
       dimension(size?.width, 0), dimension(size?.height, 0),
       dimension(next.minSize?.width, 0), dimension(next.minSize?.height, 0),
       height, next.activate !== false, next.restoreBounds ? id : "");
+  if (next.closeOnPress !== attributes.closeOnPress) {
+    shell("window",{root:1,action:"set",attrs:{closeOnPress:next.closeOnPress !== false}});
+    observingMain = true;
+  }
   attributes = next;
   if (height !== bar.peek().height)
     bar.set({height, left: hidden ? untracked(titleBarInset) : 0, right: 0});
@@ -60,7 +64,7 @@ const main = Object.freeze({
   center() { shell("center"); },
   focus() { shell("focus"); },
   close() {
-    for (const w of [...byID.values()]) if (w.handle.parent === main) closeWindow(w,"parent");
+    closeChildren(main);
     shell("close");
   },
 });
@@ -160,13 +164,17 @@ function notifyState(w,prev,next) {
   if (prev.mode !== next.mode || prev.minimized !== next.minimized) emit(w,"modeChange",{mode:next.mode,minimized:next.minimized});
   if (prev.display?.id !== next.display?.id) emit(w,"displayChange",{display:next.display});
 }
+function closeChildren(parent) {
+  for (const child of [...byID.values()])
+    if (child.handle.parent === parent) closeWindow(child,"parentClose");
+}
 function closeWindow(w, reason = "close") {
   if (w.closed) return;
   if (!w.dispose) { w.deferredClose = reason; return; }
   w.closed = true;
   byRoot.delete(w.root);
   byID.delete(w.handle.id);
-  for (const child of [...byID.values()]) if (child.handle.parent === w.handle) closeWindow(child,"parent");
+  closeChildren(w.handle);
   shell("window",{root:w.root,action:"close"});
   w.dispose();
   w.state.set(null);
@@ -212,6 +220,7 @@ function openWindow(render, options) {
     throw Object.assign(Error("Window access denied"),{code:"ERR_ACCESS_DENIED",permission:"windows",resource:key});
   const parentID = typeof options.parent === "string" ? options.parent : options.parent?.id;
   const parent = byID.get(parentID);
+  if (parentID === id) observeMain();
   if (parentID && parentID !== id && !parent) throw TypeError("Unknown parent window");
   const initial = size(options.defaultSize,{width:640,height:480});
   const position = options.defaultPosition;
@@ -240,7 +249,7 @@ function openWindow(render, options) {
     },() => w.size(),initial.width,initial.height);
   } catch (err) {
     w.closed = true;
-    for (const child of [...byID.values()]) if (child.handle.parent === handle) closeWindow(child,"parent");
+    closeChildren(handle);
     byID.delete(key);
     byRoot.delete(w.root);
     throw err;
@@ -250,6 +259,15 @@ function openWindow(render, options) {
   return handle;
 }
 function windowMessage(msg) {
+  if (msg.root === 1 && msg.action === "closePress") {
+    try {
+      emit(mainEvents,"closePress",{reason:msg.reason});
+    } finally {
+      try { if (msg.close) closeChildren(main); }
+      finally { shell("finishClose",{serial:msg.serial}); }
+    }
+    return;
+  }
   if (msg.root === 1 && msg.action === "state") {
     const next = snapshot(msg.bounds,msg.visible,msg.focused,msg.contentBounds);
     next.display = untracked(displays).find(d => d.id === msg.display) ?? next.display;
@@ -270,9 +288,16 @@ function windowMessage(msg) {
     update(w,next);
     w.reported.set(true);
   } else if (msg.action === "closePress") {
-    emit(w,"closePress",{reason:msg.reason});
-    if (w.attrs.closeOnPress !== false) closeWindow(w,"closePress");
+    try { emit(w,"closePress",{reason:msg.reason}); }
+    finally { if (msg.close) closeWindow(w,"closePress"); }
   } else if (msg.action === "dismiss") closeWindow(w,msg.reason);
+}
+
+function bindWindowEvents(handle, props) {
+  for (const name of ["ClosePress","FocusChange","ModeChange","BoundsChange","DisplayChange"]) {
+    const prop = "on"+name;
+    if (prop in props) handle.on(name[0].toLowerCase()+name.slice(1), event => props[prop]?.(event));
+  }
 }
 
 export function Window(props) {
@@ -296,13 +321,7 @@ export function Window(props) {
       entry.onClosed = reason => {
         if (ref) { ref = null; props.onOpenChange?.({open:false,reason}); }
       };
-      for (const name of ["ClosePress","FocusChange","ModeChange","BoundsChange","DisplayChange"]) {
-        const fn = props["on"+name];
-        if (fn) {
-          const event = name[0].toLowerCase()+name.slice(1);
-          entry.listeners.set(event,new Set([fn]));
-        }
-      }
+      bindWindowEvents(ref, props);
       if (typeof props.ref === "function") props.ref(ref);
     });
     cleanup(() => { if (ref) { const old = ref; ref = null; old.close(); } });
@@ -314,6 +333,7 @@ export function Window(props) {
   let first = true;
   effect(() => {
     const patch = {title: props.title, titleBar: props.titleBar, minSize: props.minSize};
+    if ("closeOnPress" in props) patch.closeOnPress = props.closeOnPress;
     if (first) {
       patch.defaultSize = props.defaultSize;
       patch.activate = props.activate;
@@ -322,6 +342,7 @@ export function Window(props) {
     apply(patch, first);
     first = false;
   });
+  bindWindowEvents(main, props);
   if (typeof props.ref === "function") props.ref(main);
   return withPrimaryWindow(() => {
     const children = props.children;
