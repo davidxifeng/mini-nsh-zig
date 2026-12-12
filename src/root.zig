@@ -7,6 +7,7 @@ pub const base = struct {
     pub const Switch = components.Switch;
 };
 pub const js = struct {
+    pub const api = @import("js/api.zig");
     pub const project = @import("js/project.zig");
     pub const runtime = @import("js/runtime.zig");
     pub const quickjs = @import("js/quickjs.zig");

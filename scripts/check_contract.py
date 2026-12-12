@@ -47,3 +47,37 @@ exit 2
     assert check(root, env=dict(os.environ, NSH_TSC=str(fake)), ok=False) == [first, second]
     fake.write_text("#!/bin/sh\necho failed >&2\nexit 1\n")
     assert check(root, "--tsc", fake, ok=False)[0]["code"] == "tsc"
+
+# A new standalone app has neither repository declarations nor node_modules.
+with tempfile.TemporaryDirectory() as tmp:
+    root = Path(tmp)
+    (root / "App.tsx").write_text("""
+import { Text, View, mount } from "nsh";
+import type { JSX } from "nsh/jsx-runtime";
+const page: JSX.Element = <View><Text>hello</Text></View>;
+console.log(page);
+mount(() => page);
+// @ts-expect-error no browser DOM in a native project
+document.title = "native";
+// @ts-expect-error JSX tag properties are checked against the native component
+const wrong = <View onChange={() => {}} />;
+""")
+    (root / "Types.test.tsx").write_bytes(Path("tests/compat/Types.test.tsx").read_bytes())
+    check(root)
+    config = root / "tsconfig.json"
+    base = root / ".nsh/tsconfig.json"
+    module = root / ".nsh/types/nsh/index.d.ts"
+    assert json.loads(config.read_text())["extends"] == "./.nsh/tsconfig.json"
+    assert json.loads(base.read_text())["compilerOptions"]["jsxImportSource"] == "nsh"
+    declared = Path("types/nsh.d.ts").read_bytes()
+    assert module.read_bytes() == declared
+    files = [config, base, *module.parent.glob("*.d.ts")]
+    times = [f.stat().st_mtime_ns for f in files]
+    subprocess.run([app, "types"], cwd=root, check=True,
+                   env=dict(os.environ, NSH_TSC="/missing"))
+    assert times == [f.stat().st_mtime_ns for f in files]
+    custom = "// user's settings\n" + config.read_text()
+    config.write_text(custom)
+    module.write_text("stale")
+    check(root)
+    assert config.read_text() == custom and module.read_bytes() == declared

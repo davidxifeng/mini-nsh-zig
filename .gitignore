@@ -7,3 +7,4 @@ vendor/taffy_ffi/target/
 .clangd
 __pycache__/
 *.pyc
+.nsh/

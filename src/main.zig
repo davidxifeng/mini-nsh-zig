@@ -130,6 +130,16 @@ pub fn main(init: std.process.Init) !void {
         return;
     }
 
+    if (args.len > 1 and std.mem.eql(u8, args[1], "types")) {
+        if (args.len > 3 or (args.len == 3 and std.mem.startsWith(u8, args[2], "-"))) {
+            std.debug.print("mini-nsh-zig types [directory]\n", .{});
+            if (args.len == 3 and std.mem.eql(u8, args[2], "--help")) return;
+            return error.InvalidArguments;
+        }
+        try @import("cli/project_types.zig").generate(init.io, if (args.len == 3) args[2] else ".");
+        return;
+    }
+
     var plan = ui_test.Plan{};
     defer plan.steps.deinit(alloc);
     var recorder = core.trace.Recorder{};

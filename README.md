@@ -42,6 +42,21 @@ Other examples include [Tasks](examples/Tasks.tsx) for keyed rows and input, [Sh
 - `split(props, ["label"])` partitions enumerable own properties while keeping getters. Component and ordinary host spreads merge left to right. Only a spread needs property enumeration. Host bindings subscribe to individual getters. Read children explicitly with `{props.children}` when forwarding host props. Spread expressions are evaluated at construction, so use getters for changing values. Pass the special `If`, `Each` and `List` attributes explicitly.
 - The compiler handles a TypeScript subset. It does not perform type checking, full lexical name resolution or arbitrary TypeScript transformations. Use PascalCase tags, import aliases before use, and avoid shadowing host names.
 
+## Project types
+
+Run `mini-nsh-zig types <directory>` in a new or existing TypeScript app to prepare editor support offline. `check` performs this step automatically. Both commands default to the current directory. Source loading, hot reload and headless runs never write these files or start a type checker.
+
+- `.nsh/types/nsh/` contains the public module, JSX runtime types and native globals. Ref callbacks and signals receive an object with a read-only node ID on mount and null on cleanup.
+- `.nsh/tsconfig.json` maps the modules, selects strict JSX inference and excludes ambient DOM and Node libraries. Add `.nsh/` to the app's ignore file. Generated files are replaced atomically only when their contents change.
+- A missing `tsconfig.json` is created with the settings below. An existing file stays untouched. To opt into the native defaults, merge the `extends` setting into that file and check for local overrides such as `paths` or `files`.
+
+```json
+{
+  "extends": "./.nsh/tsconfig.json",
+  "include": ["**/*.ts", "**/*.tsx"]
+}
+```
+
 ## Public types
 
 The [Zig API table](src/js/api.zig) feeds the QuickJS module registration on both Apple targets, host tag lowering, and [generated TypeScript declarations](types/nsh.d.ts). The [type template](src/js/types.d.ts.in) defines the shared interfaces. The generated registration contains plain C entries and requires no runtime reflection.

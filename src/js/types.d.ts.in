@@ -56,7 +56,7 @@ declare module "nsh" {
     (): T;
     get(): T;
     peek(): T;
-    set(next: T): void;
+    set: (next: T) => void;
     update(fn: (prev: T) => T): void;
   }
 
@@ -69,47 +69,67 @@ declare module "nsh" {
   export interface NodeRef {
     readonly id: NodeId;
   }
-  export type Ref = Signal<NodeRef | null> | ((node: NodeRef | null) => void);
+  // All native refs currently expose identity. No platform pointers cross the VM.
+  export interface ViewRef extends NodeRef {}
+  export interface TextRef extends ViewRef {}
+  export interface InputRef extends ViewRef {}
+  export interface ScrollRef extends ViewRef {}
+  export interface ImageRef extends ViewRef {}
+  export interface OverlayRef extends ViewRef {}
+  export interface ListRef extends ScrollRef {}
+
+  /** Called with null on unmount. Signals are callable, but the VM handles them separately. */
+  export type RefCallback<R extends NodeRef = NodeRef> =
+    ((node: R | null) => void) & { readonly set?: never };
+  export type Ref<R extends NodeRef = NodeRef> = Signal<R | null> | RefCallback<R>;
   export type Component<P = {}> = (props: P) => JSX.Element;
+  export type ComponentProps<C> = C extends Component<infer P> ? P : never;
   export type ViewStyle = Style;
   export type TextStyle = Style;
+  export type InputStyle = Style;
+  export type PressHandler = () => void;
+  export type InputChangeHandler = (value: string) => void;
+  export type ScrollHandler = (offsetY: number, viewportHeight: number) => void;
 
-  export interface CommonProps {
+  export interface CommonProps<S extends Style = ViewStyle, R extends NodeRef = ViewRef> {
     /** Stable selector for headless UI tests. */
     testID?: string;
-    ref?: Ref;
+    ref?: Ref<R>;
     class?: string;
     className?: string;
-    style?: Style;
+    style?: S;
     hoverStyle?: StateStyle;
     activeStyle?: StateStyle;
     focusStyle?: StateStyle;
     disabledStyle?: StateStyle;
     disabled?: boolean;
-    onPress?: () => void;
+    onPress?: PressHandler;
   }
 
   export interface ViewProps extends CommonProps {
     children?: JSX.Element;
   }
-  export interface TextProps extends CommonProps {
+  export interface TextProps extends CommonProps<TextStyle, TextRef> {
     children?: string | number | readonly (string | number)[];
   }
-  export interface InputProps extends CommonProps {
+  export interface InputProps extends CommonProps<InputStyle, InputRef> {
     value?: string;
     placeholder?: string;
     maxLength?: number;
-    onChange?: (value: string) => void;
-    onInputChange?: (value: string) => void;
+    onChange?: InputChangeHandler;
+    onInputChange?: InputChangeHandler;
   }
-  export interface ScrollProps extends ViewProps {
-    onScroll?: (offsetY: number, viewportHeight: number) => void;
+  export interface ScrollProps extends CommonProps<ViewStyle, ScrollRef> {
+    children?: JSX.Element;
+    onScroll?: ScrollHandler;
   }
-  export interface ImageProps extends CommonProps {
+  export interface ImageProps extends CommonProps<ViewStyle, ImageRef> {
     src: string;
     fit?: "contain" | "cover" | "fill";
   }
-  export interface OverlayProps extends ViewProps {}
+  export interface OverlayProps extends CommonProps<ViewStyle, OverlayRef> {
+    children?: JSX.Element;
+  }
   export interface IfProps {
     when: boolean;
     else?: JSX.Element;
@@ -120,11 +140,11 @@ declare module "nsh" {
     key?: (item: T, index: number) => string | number;
     children: (item: T, index: number) => JSX.Element;
   }
-  export interface ListProps<T> extends CommonProps {
+  export interface ListProps<T> extends CommonProps<ViewStyle, ListRef> {
     of: readonly T[];
     itemHeight: number;
     overscan?: number;
-    onScroll?: (offsetY: number, viewportHeight: number) => void;
+    onScroll?: ScrollHandler;
     /** Accessors follow the current item when a native row is recycled. */
     children: (item: Accessor<T>, index: Accessor<number>) => JSX.Element;
   }

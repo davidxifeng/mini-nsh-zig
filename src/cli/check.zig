@@ -125,6 +125,7 @@ fn execute(init: std.process.Init, report: *Report, path: Str, override: ?Str, e
     const a = report.arena;
     const root = try std.Io.Dir.cwd().realPathFileAlloc(init.io, path, a);
     report.root = root;
+    try @import("project_types.zig").generate(init.io, root);
     const tsc = try typescript.resolve(init, override);
     var argv: std.ArrayList(Str) = .empty;
     try argv.appendSlice(a, &.{ tsc, "-p", "." });

@@ -1,0 +1,73 @@
+//! Materialize editor inputs from the same compiled table as QuickJS.
+//! The app owns tsconfig.json. Only files below .nsh are replaceable.
+const std = @import("std");
+const declarations = @import("mini_nsh").js.api.declarations;
+const Dir = std.Io.Dir;
+
+const base =
+    \\{
+    \\  "compilerOptions": {
+    \\    "target": "ES2022",
+    \\    "lib": ["ES2022"],
+    \\    "types": [],
+    \\    "module": "ESNext",
+    \\    "moduleResolution": "Bundler",
+    \\    "jsx": "react-jsx",
+    \\    "jsxImportSource": "nsh",
+    \\    "strict": true,
+    \\    "noEmit": true,
+    \\    "paths": {
+    \\      "nsh": ["./types/nsh/index.d.ts"],
+    \\      "nsh/jsx-runtime": ["./types/nsh/jsx-runtime.d.ts"]
+    \\    }
+    \\  },
+    \\  "files": ["./types/nsh/index.d.ts", "./types/nsh/globals.d.ts"]
+    \\}
+    \\
+;
+const app =
+    \\{
+    \\  "extends": "./.nsh/tsconfig.json",
+    \\  "include": ["**/*.ts", "**/*.tsx"]
+    \\}
+    \\
+;
+
+fn subdir(io: std.Io, parent: Dir, name: []const u8) !Dir {
+    parent.createDir(io, name, .default_dir) catch |err| if (err != error.PathAlreadyExists) return err;
+    return parent.openDir(io, name, .{ .follow_symlinks = false });
+}
+
+fn update(io: std.Io, dir: Dir, name: []const u8, comptime data: []const u8) !void {
+    var buf: [data.len + 1]u8 = undefined;
+    if (dir.readFile(io, name, &buf)) |old| {
+        if (std.mem.eql(u8, old, data)) return;
+    } else |err| if (err != error.FileNotFound) return err;
+    var file = try dir.createFileAtomic(io, name, .{ .replace = true });
+    defer file.deinit(io);
+    try file.file.writeStreamingAll(io, data);
+    try file.replace(io);
+}
+
+pub fn generate(io: std.Io, path: []const u8) !void {
+    const root = try Dir.cwd().openDir(io, path, .{});
+    defer root.close(io);
+    const nsh = try subdir(io, root, ".nsh");
+    defer nsh.close(io);
+    const types = try subdir(io, nsh, "types");
+    defer types.close(io);
+    const module = try subdir(io, types, "nsh");
+    defer module.close(io);
+    try update(io, module, "index.d.ts", declarations);
+    try update(io, module, "jsx-runtime.d.ts", "export type { JSX } from \"nsh\";\n");
+    try update(io, module, "globals.d.ts", "declare const console: { log(...values: unknown[]): void };\n");
+    try update(io, nsh, "tsconfig.json", base);
+
+    root.access(io, "tsconfig.json", .{}) catch |err| {
+        if (err != error.FileNotFound) return err;
+        var file = try root.createFileAtomic(io, "tsconfig.json", .{});
+        defer file.deinit(io);
+        try file.file.writeStreamingAll(io, app);
+        file.link(io) catch |e| if (e != error.PathAlreadyExists) return e;
+    };
+}

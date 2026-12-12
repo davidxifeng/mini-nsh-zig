@@ -21,6 +21,8 @@ run_case tests/compat/Exports.tsx --expect-text 'Exports checked' \
   --press 'Exports checked' --expect-text 'Native handler checked'
 run_case tests/compat/Syntax.tsx --expect-text '(draft)' --expect-text ready --press Update \
   --expect-text updated --expect-text 'Count 2' --expect-absent ready
+run_case tests/compat/Refs.tsx --expect-text Ready --press-id verify --expect-text Attached \
+  --press-id verify --expect-text Released
 run_case tests/compat/Reactive.tsx \
   --expect-text 'Total 5 snapshot 5 runs 1' --expect-text 'Mode outside' --expect-text 'Mode inside' \
   --press-id second --expect-text 'Total 6 snapshot 5 runs 2' --expect-text 'Second 4' \

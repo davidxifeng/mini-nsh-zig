@@ -56,3 +56,49 @@ setStyle(view, { width: "100%" });
 onInputChange(view, text => text.toUpperCase());
 // @ts-expect-error event payloads are strings
 onInputChange(view, (n: number) => {});
+
+import {
+  Scroll, type ComponentProps, type InputRef, type Ref, type ScrollHandler,
+} from "nsh";
+
+const inputRef = signal<InputRef | null>(null);
+const field: ComponentProps<typeof Input> = {
+  ref: inputRef,
+  onChange: text => text.toUpperCase(),
+  maxLength: 50,
+};
+const scroll: ScrollHandler = (offset, height) => (offset + height).toFixed();
+const form = (
+  <Scroll onScroll={scroll} ref={node => node?.id.toFixed()}>
+    <Input {...field} />
+    <Input ref={node => {
+      // @ts-expect-error refs clear with null when the owner unmounts
+      node.id;
+      if (node) {
+        // @ts-expect-error node identity is read-only
+        node.id = 3;
+      }
+    }} />
+  </Scroll>
+);
+// @ts-expect-error a callable number signal cannot be used as a node callback
+const badSignalRef = <Input ref={count} />;
+// @ts-expect-error a ref signal must accept null during cleanup
+const noCleanup: Ref = signal<NodeRef>({ id: 4 });
+// @ts-expect-error scroll sends two numbers
+const badScroll = <Scroll onScroll={(y: string) => y} />;
+// @ts-expect-error press sends no event object
+const badPress = <View onPress={(e: { x: number }) => e} />;
+// @ts-expect-error Input takes no children
+const badChild = <Input><Text>invalid</Text></Input>;
+// @ts-expect-error no image fit beyond the native enum
+const badFit = <Image src="image" fit="stretch" />;
+
+function Label<T>(props: { item: T; render: (item: T) => string }) {
+  return <Text>{props.render(props.item)}</Text>;
+}
+const inferred = <Label item={rows[0]} render={row => row.title} />;
+// @ts-expect-error generic render receives the inferred item
+const invalidLabel = <Label item={rows[0]} render={row => row.missing} />;
+// @ts-expect-error the key must be a string or number
+const invalidKey = <Each of={rows} key={row => row}>{row => <Text>{row.title}</Text>}</Each>;
