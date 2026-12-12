@@ -25,16 +25,52 @@ static JSValue js_animation_sample(JSContext *ctx, JSValue self, int argc, JSVal
     return result;
 }
 
-static const char *animation_exports[] = {"Easing"};
+extern bool nsh_animate(void *, const char *, size_t);
+static JSValue js_animate(JSContext *ctx, JSValue self, int argc, JSValue *argv) {
+    NshQjsRuntime *rt = get_rt(ctx);
+    uint32_t token = 0;
+    if (argc < 1 || (argc > 1 && JS_ToUint32(ctx, &token, argv[1]))) return JS_EXCEPTION;
+    size_t len;
+    const char *json = JS_ToCStringLen(ctx, &len, argv[0]);
+    if (!json) return JS_EXCEPTION;
+    bool ok = nsh_animate(rt->userdata, json, len);
+    JS_FreeCString(ctx, json);
+    if (!ok) return JS_ThrowTypeError(ctx, "invalid animation command");
+    if (argc > 2 && token) bind_indexed(ctx, &rt->animation_replies, token, argv[2]);
+    return JS_UNDEFINED;
+}
+
+void qjs_rt_animation_reply(NshQjsRuntime *rt, uint32_t token, double value, bool finished) {
+    if (JS_IsUndefined(rt->animation_replies)) return;
+    JSContext *ctx = rt->ctx;
+    JSValue fn = JS_GetPropertyUint32(ctx, rt->animation_replies, token);
+    if (JS_IsFunction(ctx, fn)) {
+        remove_indexed(ctx, rt->animation_replies, token);
+        JSValue args[] = {JS_NewFloat64(ctx, value), JS_NewBool(ctx, finished)};
+        JSValue result = invoke_callback(ctx, fn, 2, args);
+        if (JS_IsException(result)) report_callback_error(ctx, "animation");
+        JS_FreeValue(ctx, result);
+        JS_FreeValue(ctx, args[0]);
+        qjs_rt_drain_jobs(rt);
+    }
+    JS_FreeValue(ctx, fn);
+}
+
+static const char *animation_exports[] = {"Easing", "Animated", "AnimatedNode", "AnimatedValue", "createAnimatedValue"};
 
 static int init_animation(JSContext *ctx, JSModuleDef *m) {
     size_t len;
     const char *src = nsh_animation_source(&len);
     JSValue init = JS_Eval(ctx, src, len, "nsh:animated", JS_EVAL_TYPE_GLOBAL);
     if (JS_IsException(init)) return -1;
-    JSValue sample = JS_NewCFunction(ctx, js_animation_sample, "sample", 3);
-    JSValue api = JS_IsException(sample) ? JS_EXCEPTION : JS_Call(ctx, init, JS_UNDEFINED, 1, &sample);
-    JS_FreeValue(ctx, sample);
+    JSValue args[] = { JS_NewCFunction(ctx, js_animation_sample, "sample", 3),
+                       JS_NewCFunction(ctx, js_animate, "animate", 3),
+                       JS_NewCFunction(ctx, js_nsh_cleanup, "cleanup", 1),
+                       JS_NewCFunction(ctx, js_reduce_motion, "reduceMotion", 0) };
+    bool valid = true;
+    for (int i = 0; i < 4; i++) valid &= !JS_IsException(args[i]);
+    JSValue api = valid ? JS_Call(ctx, init, JS_UNDEFINED, 4, args) : JS_EXCEPTION;
+    for (int i = 0; i < 4; i++) JS_FreeValue(ctx, args[i]);
     JS_FreeValue(ctx, init);
     if (JS_IsException(api)) return -1;
     int status = 0;

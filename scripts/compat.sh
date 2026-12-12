@@ -43,6 +43,13 @@ grep -q '3 binding errors' "$tmp/imports.err"
 run_case tests/compat/Exports.tsx --expect-text 'Exports checked' \
   --press 'Exports checked' --expect-text 'Native handler checked'
 run_case tests/compat/Fetch/App.tsx --expect-text "asset fetch passed"
+run_case tests/compat/Animated.tsx \
+  --advance-ms 75 --press-id read --expect-text "20.00/0.00" \
+  --press-id stop --expect-text "Stopped 20" --expect-text "callback false then false" \
+  --press-id reset --press-id read --expect-text "10.00/0.00" \
+  --press-id offset --press-id read --expect-text "16.00/0.00" --press-id loop \
+  --advance-ms 250 --press-id read --expect-text "20.00/70.00" \
+  --advance-ms 150 --press-id read --expect-text "10.00/0.00" --expect-text "done true"
 run_case tests/compat/Easing.tsx --expect-text "Easing passed"
 run_case tests/compat/Boundary.tsx \
   --expect-text "initial fallback" --expect-text "inner attempt 1" --press-id binding --expect-text "outer caught Error: binding" \

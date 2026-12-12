@@ -51,6 +51,66 @@ declare module "nsh" {
     sample(easing: Easing, count: number): number[];
   }
   export const Easing: EasingModule;
+  export interface TimingConfig { duration?: number; delay?: number; easing?: Easing; frameRate?: number }
+  export interface SpringConfig { toValue: number; stiffness?: number; damping?: number; mass?: number; velocity?: number; frameRate?: number }
+  export interface DecayConfig { velocity?: number; deceleration?: number; clamp?: [number, number]; bounce?: number; frameRate?: number }
+  export interface Keyframe { value: number | string; offset?: number; easing?: Easing }
+  export type KeyframeValue = number | string | Keyframe;
+  export type PlaybackDirection = "normal" | "reverse" | "alternate" | "alternate-reverse";
+  export interface KeyframeTiming extends TimingConfig { iterations?: number | "infinite"; direction?: PlaybackDirection }
+  export interface KeyframesConfig extends KeyframeTiming { keyframes: KeyframeValue[] }
+  export type Extrapolation = "extend" | "clamp" | "identity";
+  export interface CompositeAnimation {
+    start(callback?: (result: { finished: boolean }) => void): Promise<{ finished: boolean }>;
+    stop(): void;
+    reset(): void;
+  }
+  export class AnimatedNode {
+    constructor(inputs?: AnimatedNode[]);
+    interpolate(config: {inputRange: number[]; outputRange: number[] | string[]; easing?: Easing;
+      extrapolate?: Extrapolation; extrapolateLeft?: Extrapolation; extrapolateRight?: Extrapolation}): AnimatedNode;
+    diffClamp(min: number | AnimatedNode, max: number | AnimatedNode, options?: {snap?: boolean}): AnimatedNode;
+    add(n: AnimatedNode | number): AnimatedNode;
+    sub(n: AnimatedNode | number): AnimatedNode;
+    mul(n: AnimatedNode | number): AnimatedNode;
+    div(n: AnimatedNode | number): AnimatedNode;
+    mod(n: AnimatedNode | number): AnimatedNode;
+  }
+  export class AnimatedValue extends AnimatedNode {
+    constructor(value: number);
+    set(value: number): void;
+    stop(): Promise<{value: number}>;
+    getValue(): Promise<number>;
+    setOffset(offset: number): void;
+    flattenOffset(): void;
+    extractOffset(): void;
+    timing(to: number, config?: TimingConfig): Promise<{finished: boolean}>;
+    spring(to: number, config?: Omit<SpringConfig, "toValue">): Promise<{finished: boolean}>;
+    decay(config?: DecayConfig): Promise<{finished: boolean}>;
+    keyframes(frames: KeyframeValue[], options?: KeyframeTiming): Promise<{finished: boolean}>;
+  }
+  export function createAnimatedValue(value?: number): AnimatedValue;
+  export interface AnimatedModule {
+    timing(v: AnimatedValue, config: TimingConfig & {toValue: number}): CompositeAnimation;
+    spring(v: AnimatedValue, config: SpringConfig): CompositeAnimation;
+    decay(v: AnimatedValue, config?: DecayConfig): CompositeAnimation;
+    sequence(list: CompositeAnimation[]): CompositeAnimation;
+    parallel(list: CompositeAnimation[], config?: {stopTogether?: boolean}): CompositeAnimation;
+    stagger(ms: number, list: CompositeAnimation[], config?: {from?: "first" | "last" | "center" | number}): CompositeAnimation;
+    delay(ms: number): CompositeAnimation;
+    loop(animation: CompositeAnimation, config?: {iterations?: number; resetBeforeIteration?: boolean}): CompositeAnimation;
+    keyframes(v: AnimatedValue, config: KeyframesConfig): CompositeAnimation;
+    add(a: AnimatedNode, b: AnimatedNode | number): AnimatedNode;
+    subtract(a: AnimatedNode, b: AnimatedNode | number): AnimatedNode;
+    multiply(a: AnimatedNode, b: AnimatedNode | number): AnimatedNode;
+    divide(a: AnimatedNode, b: AnimatedNode | number): AnimatedNode;
+    modulo(a: AnimatedNode, b: AnimatedNode | number): AnimatedNode;
+    diffClamp(a: AnimatedNode, min: number | AnimatedNode, max: number | AnimatedNode, options?: {snap?: boolean}): AnimatedNode;
+    sampleSpring(config: SpringConfig & {from?: number}, fps?: number): number[];
+    sampleDecay(config: DecayConfig & {from?: number}, fps?: number): number[];
+  }
+  export const Animated: AnimatedModule;
+
   export type ColorScheme = "light" | "dark";
   export interface Theme {
     cssVars: { theme?: Record<string, string>; light?: Record<string, string>; dark?: Record<string, string> };

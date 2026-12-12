@@ -11,6 +11,7 @@ const Sources = @import("diagnostic.zig").Sources;
 const reactive = @import("reactive.zig");
 const ops = @import("ops.zig");
 const mount = @import("mount.zig");
+const animation = @import("animation.zig");
 const Touch = @import("touch.zig").Event;
 const Core = @import("core.zig").Core;
 const list_mod = @import("list.zig");
@@ -23,6 +24,7 @@ extern "c" fn pthread_cond_timedwait_relative_np(*std.c.pthread_cond_t, *std.c.p
 pub const UiEvent = union(enum) {
     timer,
     native_ready: u64,
+    animation_reply: animation.Reply,
     desktop_reply: @import("desktop.zig").Reply,
     displays: []const u8,
     accessibility: u8,
@@ -58,6 +60,8 @@ pub const ScriptHooks = struct {
 const Queued = struct { event: UiEvent, generation: ?u64, timestamp: u64 = 0 };
 
 pub const Engine = struct {
+    // The interactive timeline lives on the UI thread. Only virtual time is stepped here.
+    test_timeline: animation.Timeline = .{},
     generation: u64 = 0,
     driver: ?*Engine = null,
     trace: ?*@import("trace.zig").Recorder = null,
@@ -121,6 +125,7 @@ pub const Engine = struct {
         self.touch_history.deinit(self.alloc);
         _ = std.c.pthread_mutex_unlock(&self.mu);
 
+        self.test_timeline.deinit(self.alloc);
         self.sources.deinit(self.alloc);
         self.ui.deinit();
         self.core.deinit();
@@ -156,12 +161,18 @@ pub const Engine = struct {
     // Reuse a stable layout for consecutive reads. Bound self-triggering jobs.
     fn deliverMeasurements(self: *Engine, script: ?*anyopaque) !void {
         var rounds: usize = 0;
-        while (self.core.after_layout) |hook| {
+        while (self.core.after_layout != null or self.test_timeline.replies.items.len != 0) {
             if (rounds == 1024) return error.MeasurementLoop;
             rounds += 1;
-            self.core.after_layout = null;
-            hook.run(hook.ptr);
-            if (self.core.pending_ops.items.len != 0 or self.core.theme_dirty or self.core.window_dirty or self.core.keys.dirty or self.core.commands.items.len > 0 or self.core.tasks.wantsFrame()) {
+            if (self.core.after_layout) |hook| {
+                self.core.after_layout = null;
+                hook.run(hook.ptr);
+            }
+            if (self.test_timeline.replies.items.len != 0) {
+                for (self.test_timeline.replies.items) |reply| self.handleEvent(.{ .animation_reply = reply });
+                self.test_timeline.replies.clearRetainingCapacity();
+            }
+            if (self.core.animations.items.len != 0 or self.core.pending_ops.items.len != 0 or self.core.theme_dirty or self.core.window_dirty or self.core.keys.dirty or self.core.commands.items.len > 0 or self.core.tasks.wantsFrame()) {
                 if (self.trace) |trace| trace.begin("measure", 0);
                 self.publish(try self.prepare(script));
             }
@@ -213,6 +224,15 @@ pub const Engine = struct {
             batch.window = try self.core.window.clone(self.alloc);
             self.core.window_dirty = false;
             self.core.window.size = null;
+        }
+        if (self.core.tasks.virtual_ns) |now| {
+            if (self.core.animations.items.len != 0) {
+                try self.test_timeline.apply(self.alloc, self.core.animations.items, now);
+                for (self.core.animations.items) |packet| packet.deinit();
+                self.core.animations.clearRetainingCapacity();
+            } else if (self.test_timeline.active()) self.test_timeline.tick(now);
+        } else if (self.core.animations.items.len != 0) {
+            batch.animations = try self.core.animations.toOwnedSlice(self.alloc);
         }
         if (self.core.commands.items.len > 0)
             batch.commands = try self.core.commands.toOwnedSlice(self.alloc);
@@ -500,6 +520,7 @@ pub const Engine = struct {
 
     fn handleEventWithHooks(self: *Engine, ev: UiEvent, hook_script_ptr: ?*anyopaque, timestamp: u64) void {
         switch (ev) {
+            .animation_reply => |reply| if (self.core.animation_reply) |hook| hook.run(hook.ptr, reply),
             .desktop_reply => |reply| if (self.core.desktop_reply) |hook| hook.run(hook.ptr, reply),
             .displays => |json| self.core.setDisplays(json) catch {},
             .accessibility => |flags| self.core.setAccessibility(flags),

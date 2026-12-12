@@ -129,6 +129,7 @@ struct NshMacSurface {
     NSMutableSet<NshHostView*>* activeScrollViews;
     CVDisplayLinkRef displayLink;
     BOOL displayLinkRunning;
+    BOOL playing;
     void* userdata;
     id keyMonitor;
     uint8_t accessibility;
@@ -1066,6 +1067,14 @@ static float lerpf(float a, float b, float t) {
     return a + (b - a) * t;
 }
 
+extern bool nsh_macos_tick(void *userdata);
+
+void macos_start_animation(NshMacSurface *surface) {
+    if (!surface || surface->offscreen) return;
+    surface->playing = YES;
+    ensure_display_link_running(surface);
+}
+
 static void step_surface_animations(NshMacSurface* surface, CFTimeInterval tick) {
     if (!surface || !surface->displayLinkRunning) return;
     CFTimeInterval now = CACurrentMediaTime();
@@ -1166,6 +1175,7 @@ static void step_surface_animations(NshMacSurface* surface, CFTimeInterval tick)
         }
     }
 
+    if (surface->playing) surface->playing = nsh_macos_tick(surface->userdata);
     BOOL gpuPending = surface->gpuViews.count && gpu_tick(surface);
     if (surface->on_frame) {
         NshMacMainFn frame = surface->on_frame;
@@ -1175,7 +1185,7 @@ static void step_surface_animations(NshMacSurface* surface, CFTimeInterval tick)
         // restarting CoreVideo between consecutive overscan batches.
         return;
     }
-    if (!gpuPending && surface->animatingViews.count == 0 &&
+    if (!surface->playing && !gpuPending && surface->animatingViews.count == 0 &&
         surface->activeScrollViews.count == 0 && surface->tracePending == 0 &&
         surface->displayLink != NULL &&
         surface->displayLinkRunning) {

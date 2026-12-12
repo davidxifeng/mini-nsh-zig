@@ -264,6 +264,10 @@ pub const Plan = struct {
             if (step == .advance_ms) {
                 const ms = try std.fmt.parseInt(u32, label, 10);
                 try advance(eng, runtime, @as(u64, ms) * std.time.ns_per_ms);
+                if (eng.test_timeline.active()) {
+                    _ = try eng.commitAndSubmit();
+                    if (runtime) |rt| try rt.checkCallbacks();
+                }
                 continue;
             }
             if (step == .next_frame) {

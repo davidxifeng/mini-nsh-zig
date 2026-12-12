@@ -13,6 +13,7 @@ const ops = @import("ops.zig");
 const tailwind = @import("tailwind.zig");
 const mount = @import("mount.zig");
 const taffy_mod = @import("taffy.zig");
+const animation = @import("animation.zig");
 const Touch = @import("touch.zig").Event;
 const slider = @import("slider.zig");
 const list_mod = @import("list.zig");
@@ -140,6 +141,8 @@ pub const Core = struct {
     window_dirty: bool = false,
     window_declared: bool = false,
     keys: @import("keymap.zig").Table = .{},
+    animations: std.ArrayList(animation.Packet) = .empty,
+    animation_reply: ?struct { ptr: *anyopaque, run: *const fn (*anyopaque, animation.Reply) void } = null,
     commands: std.ArrayList(@import("desktop.zig").Request) = .empty,
     desktop_reply: ?struct { ptr: *anyopaque, run: *const fn (*anyopaque, @import("desktop.zig").Reply) void } = null,
     key_command: ?struct { ptr: *anyopaque, run: *const fn (*anyopaque, u32) void } = null,
@@ -276,6 +279,8 @@ pub const Core = struct {
         var names = self.themed.valueIterator();
         while (names.next()) |name| self.alloc.free(name.*);
         self.themed.deinit(self.alloc);
+        for (self.animations.items) |packet| packet.deinit();
+        self.animations.deinit(self.alloc);
         for (self.commands.items) |req| req.deinit(self.alloc);
         self.commands.deinit(self.alloc);
         self.keys.entries.deinit(self.alloc);

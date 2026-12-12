@@ -368,6 +368,7 @@ extern fn qjs_run_cleanup(callback: *anyopaque) void;
 extern fn qjs_rt_release_effect(rt: *NshQjsRuntime, handle: u32) void;
 extern fn qjs_rt_remove_handlers(rt: *NshQjsRuntime, node_id: u32) void;
 extern fn qjs_rt_dispatch_press(rt: *NshQjsRuntime, node_id: u32) void;
+extern fn qjs_rt_animation_reply(rt: *NshQjsRuntime, token: u32, value: f64, finished: bool) void;
 extern fn qjs_rt_shader_ready(rt: *NshQjsRuntime, id: u32, token: u32) void;
 extern fn qjs_rt_touch(rt: *NshQjsRuntime, event: *const core.touch.Event, history: [*]const core.touch.Event, count: usize, path: [*]const u32, len: usize) void;
 extern fn qjs_rt_slider(rt: *NshQjsRuntime, id: u32, value: *const core.slider.Spec, changed: bool, ended: bool) void;
@@ -478,6 +479,7 @@ pub const QuickJsRuntime = struct {
         if (self.core.tasks.virtual_ns != null) try self.evalModule("nsh:test-clock", @embedFile("virtual_time.js"));
         self.core.desktop_reply = .{ .ptr = self, .run = desktopReply };
         self.core.key_command = .{ .ptr = self, .run = keyCommand };
+        self.core.animation_reply = .{ .ptr = self, .run = animationReply };
         self.core.shader_ready = .{ .ptr = self, .run = shaderReady };
         self.core.touch_action = .{ .ptr = self, .run = touchAction };
         self.core.slider_action = .{ .ptr = self, .run = sliderAction };
@@ -503,6 +505,7 @@ pub const QuickJsRuntime = struct {
         self.core.desktop_reply = null;
         self.desktop.deinit(self.alloc);
         self.core.key_command = null;
+        self.core.animation_reply = null;
         self.core.shader_ready = null;
         self.core.touch_action = null;
         self.touch_path.deinit(self.alloc);
@@ -618,6 +621,20 @@ pub const QuickJsRuntime = struct {
         const entry = store.files.get(key) orelse return null;
         size.* = entry.bytes.len;
         return entry.bytes.ptr;
+    }
+
+    export fn nsh_animate(userdata: ?*anyopaque, json: [*]const u8, len: usize) bool {
+        const self = fromPtr(userdata);
+        const packet = core.animation.Packet.parse(self.alloc, json[0..len]) catch return false;
+        self.core.animations.append(self.alloc, packet) catch {
+            packet.deinit();
+            return false;
+        };
+        return true;
+    }
+
+    fn animationReply(ptr: *anyopaque, reply: core.animation.Reply) void {
+        qjs_rt_animation_reply(fromPtr(ptr).qjs, reply.token, reply.value, reply.finished);
     }
 
     fn shaderReady(ptr: *anyopaque, id: u32, token: u32) void {

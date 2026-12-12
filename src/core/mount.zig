@@ -125,6 +125,7 @@ pub const Window = struct {
 };
 
 pub const MountBatch = struct {
+    animations: []@import("animation.zig").Packet = &.{},
     commands: []const @import("desktop.zig").Request = &.{},
     sliders: []@import("slider.zig").Update = &.{},
     keys: ?[]@import("keymap.zig").Binding = null,
@@ -169,6 +170,8 @@ pub const MountBatch = struct {
         for (self.owned_strings) |s| {
             self.alloc.free(s);
         }
+        for (self.animations) |packet| packet.deinit();
+        self.alloc.free(self.animations);
         for (self.commands) |req| req.deinit(self.alloc);
         self.alloc.free(self.commands);
         self.alloc.free(self.sliders);

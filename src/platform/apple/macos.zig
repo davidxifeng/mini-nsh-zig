@@ -48,6 +48,7 @@ const macos_c = struct {
     extern fn macos_view_insert(surface: *NshMacSurface, parent_id: u32, child_id: u32, before_id: u32, has_before: u8) void;
     extern fn macos_view_remove(surface: *NshMacSurface, node_id: u32) void;
     extern fn macos_gpu_set(surface: *NshMacSurface, node_id: u32, kind: u8, token: u32, data: [*]const u8, len: usize) void;
+    extern fn macos_start_animation(surface: *NshMacSurface) void;
     extern fn macos_gpu_revisit(surface: *NshMacSurface) void;
     extern fn macos_view_delete(surface: *NshMacSurface, node_id: u32) void;
     extern fn macos_set_slider(surface: *NshMacSurface, id: u32, spec: *const core.slider.Spec) void;
@@ -133,6 +134,7 @@ pub const MacosBackend = struct {
     offscreen: bool,
     desktop: @import("desktop.zig").Service,
     generation: u64 = 0,
+    timeline: core.animation.Timeline = .{},
     test_cancel: ?core.touch.Event = null,
     test_ready: bool = false,
     test_wait_shader: bool = false,
@@ -189,6 +191,7 @@ pub const MacosBackend = struct {
         _ = std.c.pthread_mutex_unlock(&self.pending_mu);
 
         macos_c.macos_surface_destroy(self.surface);
+        self.timeline.deinit(self.alloc);
         self.desktop.deinit();
         self.alloc.free(self.keys);
         self.alloc.destroy(self);
@@ -216,6 +219,21 @@ pub const MacosBackend = struct {
 
     pub fn titleMatches(self: *MacosBackend, title: []const u8) bool {
         return macos_c.macos_title_matches(self.surface, title.ptr, title.len) != 0;
+    }
+
+    fn animationReplies(self: *MacosBackend) void {
+        if (self.engine_ptr) |eng| {
+            for (self.timeline.replies.items) |reply|
+                eng.postSurfaceEvent(self.generation, .{ .animation_reply = reply });
+        }
+        self.timeline.replies.clearRetainingCapacity();
+    }
+
+    export fn nsh_macos_tick(userdata: ?*anyopaque) bool {
+        const self: *MacosBackend = @ptrCast(@alignCast(userdata.?));
+        self.timeline.tick(core.trace.now());
+        self.animationReplies();
+        return self.timeline.active();
     }
 
     export fn nsh_macos_shader_ready(userdata: ?*anyopaque, id: u32, token: u32) void {
@@ -434,7 +452,14 @@ pub const MacosBackend = struct {
                 batch.keys = null;
                 macos_c.macos_set_key_handler(self.surface, if (self.keys.len > 0) onKey else null);
             }
+            if (self.generation != batch.generation) self.timeline.deinit(self.alloc);
             self.generation = batch.generation;
+            if (batch.animations.len != 0) {
+                self.timeline.apply(self.alloc, batch.animations, core.trace.now()) catch |err|
+                    std.debug.print("[animation] {s}\n", .{@errorName(err)});
+                self.animationReplies();
+                if (self.timeline.active()) macos_c.macos_start_animation(self.surface);
+            }
             if (self.engine_ptr) |eng| self.desktop.apply(eng, batch);
             if (batch.trace.id != 0) batch.trace.mounted(mount_start, self.offscreen);
             if ((batch.wants_frame or batch.stats.deferred_rows > 0) and !self.offscreen) macos_c.macos_request_frame(self.surface, onFrameCb);

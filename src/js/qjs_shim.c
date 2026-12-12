@@ -74,7 +74,7 @@ struct NshQjsRuntime {
     JSValue codecs;
     JSValue picker;
     JSValue keymap, gpu;
-    JSValue layout_handlers, ready_handlers;
+    JSValue layout_handlers, ready_handlers, animation_replies;
     JSValue touch_dispatch, touch_handlers[4];
     uint32_t next_context;
     int callback_failed;
@@ -2145,9 +2145,9 @@ static JSValue js_configure_window(JSContext* ctx, JSValue self, int argc, JSVal
 #include "qjs_files.inc"
 #include "qjs_codecs.inc"
 #include "qjs_gpu.inc"
-#include "qjs_animation.inc"
 #include "qjs_keymap.inc"
 #include "qjs_environment.inc"
+#include "qjs_animation.inc"
 #include "qjs_desktop.inc"
 #include "qjs_picker.inc"
 #include "qjs_crypto.inc"
@@ -2341,7 +2341,7 @@ NshQjsRuntime* qjs_rt_create(const NshJsHostCallbacks* cbs, void* userdata, size
     rt->codecs = JS_UNDEFINED;
     rt->picker = JS_UNDEFINED;
     for (int i = 0; i < 4; i++) rt->touch_handlers[i] = JS_UNDEFINED;
-    rt->touch_dispatch = rt->ready_handlers = rt->layout_handlers = rt->keymap = rt->gpu = JS_UNDEFINED;
+    rt->animation_replies = rt->touch_dispatch = rt->ready_handlers = rt->layout_handlers = rt->keymap = rt->gpu = JS_UNDEFINED;
     rt->cbs = *cbs;
     rt->userdata = userdata;
 
@@ -2415,6 +2415,7 @@ void qjs_rt_destroy(NshQjsRuntime* rt) {
     JS_FreeValue(rt->ctx, rt->picker);
     for (int i = 0; i < 4; i++) JS_FreeValue(rt->ctx, rt->touch_handlers[i]);
     JS_FreeValue(rt->ctx, rt->touch_dispatch);
+    JS_FreeValue(rt->ctx, rt->animation_replies);
     JS_FreeValue(rt->ctx, rt->ready_handlers);
     JS_FreeValue(rt->ctx, rt->layout_handlers);
     JS_FreeValue(rt->ctx, rt->gpu);
