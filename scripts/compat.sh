@@ -62,6 +62,10 @@ run_case tests/compat/EditorSearch/App.tsx --viewport 360x260 --expect-text '3/n
   --editor 'code {"select":[0,2]}' --press-id copy --await-native 2500 \
   --editor 'code {"select":[3,5]}' --press-id paste --await-native 2500 \
   --editor 'code {"expect":"🍎 🍎 fé fête\nQ 12 and 34"}'
+run_case tests/compat/DynamicChild.tsx --press-id split --press-id tick --expect-text 'split/1/1' --expect-text 'disposed/' \
+  --press-id switch --expect-no-id split --expect-text 'edit/0/1' --expect-text active --expect-text 'disposed/split' \
+  --press-id switch --expect-no-id edit --expect-absent active --expect-text 'disposed/splitedit' \
+  --press-id switch --expect-text 'split/0/1' --expect-text tail
 run_case tests/compat/RichSession.tsx --expect-text "rich 12"
 run_case tests/compat/EditorLines.tsx --viewport 340x300 \
   --editor 'lines {"lines":[1,2,3,4,5,6],"guides":[0,1,1,2,0,0],"activeLines":[1]}' \

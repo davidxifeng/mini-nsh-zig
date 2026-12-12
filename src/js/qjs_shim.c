@@ -1729,7 +1729,31 @@ static JSValue js_rt_cond_cb(JSContext* ctx, JSValue this_val, int argc, JSValue
     return JS_UNDEFINED;
 }
 
-static JSValue js_rt_cond(JSContext* ctx, JSValue this_val, int argc, JSValue* argv) {
+// A child expression may return a fresh subtree on every write. Its
+// factory runs tracked, with nested components and bindings establishing
+// their own tracking scopes. Reclaim the previous branch before rebuilding.
+static JSValue js_rt_child_cb(JSContext* ctx, JSValue self, int argc, JSValue* argv, int magic, JSValue* data) {
+    NshQjsRuntime* rt = get_rt(ctx);
+    uint32_t parent = 0, anchor = 0, owner = 0;
+    JS_ToUint32(ctx, &parent, data[0]);
+    JS_ToUint32(ctx, &anchor, data[1]);
+    JSValue old = JS_GetPropertyStr(ctx, data[5], "owner");
+    JS_ToUint32(ctx, &owner, old);
+    JS_FreeValue(ctx, old);
+    if (owner) rt->cbs.owner_dispose(rt->userdata, owner);
+    owner = rt->cbs.owner_create(rt->userdata);
+    JS_SetPropertyStr(ctx, data[5], "owner", JS_NewUint32(ctx, owner));
+    if (!owner) return JS_ThrowOutOfMemory(ctx);
+    uint32_t prev = rt->cbs.owner_enter(rt->userdata, owner);
+    JSValue child = JS_Call(ctx, data[2], JS_UNDEFINED, 0, NULL);
+    if (!JS_IsException(child)) rt_insert_one(ctx, rt, parent, child, anchor, anchor != 0);
+    rt->cbs.owner_leave(rt->userdata, prev);
+    if (JS_IsException(child)) return child;
+    JS_FreeValue(ctx, child);
+    return JS_UNDEFINED;
+}
+
+static JSValue js_rt_region(JSContext* ctx, int argc, JSValue* argv, int dynamic) {
     NshQjsRuntime* rt = get_rt(ctx);
     uint32_t parent = 0;
     if (argc < 3 || JS_ToUint32(ctx, &parent, argv[0])) return JS_EXCEPTION;
@@ -1737,7 +1761,7 @@ static JSValue js_rt_cond(JSContext* ctx, JSValue this_val, int argc, JSValue* a
     // Floating portals append on demand. No placeholder view, layout
     // node or child owner is needed for each dormant tooltip in a list.
     uint32_t anchor = 0;
-    if (argc < 5 || !JS_ToBool(ctx, argv[4])) {
+    if (dynamic ? !JS_ToBool(ctx, argv[2]) : (argc < 5 || !JS_ToBool(ctx, argv[4]))) {
         anchor = rt->cbs.create_node(rt->userdata, 0);
         NshJsStyle anchor_st;
         memset(&anchor_st, 0, sizeof(anchor_st));
@@ -1759,7 +1783,7 @@ static JSValue js_rt_cond(JSContext* ctx, JSValue this_val, int argc, JSValue* a
         (argc >= 4) ? argv[3] : JS_NULL,
         state_obj,
     };
-    JSValue cb = JS_NewCFunctionData(ctx, js_rt_cond_cb, 0, 0, 6, data);
+    JSValue cb = JS_NewCFunctionData(ctx, dynamic ? js_rt_child_cb : js_rt_cond_cb, 0, 0, 6, data);
     JS_FreeValue(ctx, data[0]);
     JS_FreeValue(ctx, data[1]);
     JS_FreeValue(ctx, state_obj);
@@ -1767,6 +1791,16 @@ static JSValue js_rt_cond(JSContext* ctx, JSValue this_val, int argc, JSValue* a
     JSValue res = js_nsh_effect(ctx, JS_UNDEFINED, 1, &cb);
     JS_FreeValue(ctx, cb);
     return res;
+}
+
+static JSValue js_rt_cond(JSContext* ctx, JSValue self, int argc, JSValue* argv) {
+    return js_rt_region(ctx, argc, argv, 0);
+}
+
+static JSValue js_rt_child(JSContext* ctx, JSValue self, int argc, JSValue* argv) {
+    if (argc < 2 || !JS_IsFunction(ctx, argv[1])) return JS_ThrowTypeError(ctx, "child(parent, factory)");
+    JSValue args[] = {argv[0], argv[1], argc >= 3 ? argv[2] : JS_FALSE};
+    return js_rt_region(ctx, 3, args, 1);
 }
 
 #include "qjs_boundary.inc"
@@ -2379,6 +2413,7 @@ static const JSCFunctionListEntry nsh_rt_module_funcs[] = {
     JS_CFUNC_DEF("bindProp", 3, js_rt_bind_prop),
     JS_CFUNC_DEF("setText", 2, js_set_text),
     JS_CFUNC_DEF("bindText", 2, js_rt_bind_text),
+    JS_CFUNC_DEF("child", 3, js_rt_child),
     JS_CFUNC_DEF("cond", 4, js_rt_cond),
     JS_CFUNC_DEF("each", 4, js_rt_each),
     JS_CFUNC_DEF("list", 5, js_rt_list),

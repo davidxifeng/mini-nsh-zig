@@ -1391,7 +1391,13 @@ const Parser = struct {
                         .expr => |e| {
                             if (hasCodeContent(e)) {
                                 const trimmed = std.mem.trim(u8, e, " \t\r\n");
-                                try out.print(self.alloc, "  __rt.insert(_el{d}, {s});\n", .{ id, trimmed });
+                                if (isZeroArgArrow(trimmed) or isReactiveExpr(trimmed)) {
+                                    try out.print(self.alloc, "  __rt.child(_el{d}, ", .{id});
+                                    if (isZeroArgArrow(trimmed)) {
+                                        try out.appendSlice(self.alloc, trimmed);
+                                    } else try out.print(self.alloc, "() => ({s})", .{trimmed});
+                                    try out.appendSlice(self.alloc, if (children.items.len == 1) ", true);\n" else ");\n");
+                                } else try out.print(self.alloc, "  __rt.insert(_el{d}, {s});\n", .{ id, trimmed });
                             }
                         },
                         .region => unreachable,
