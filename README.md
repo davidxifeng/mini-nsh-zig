@@ -49,6 +49,22 @@ Main thread     AppKit views, layers and input → events to the engine
 - [Project compiler](src/js/project.zig) resolves source files and packages bytecode. [TSX lowering](src/tsx/compiler.zig) and [QuickJS bindings](src/js/quickjs.zig) implement the app-facing language and runtime.
 - [Apple backends](src/platform/apple/) connect AppKit and UIKit through Objective-C shims. macOS renders text and images in layers and moves scroll content with a layer transform. Both use CoreText. Taffy is linked through a [Rust C ABI](vendor/taffy_ffi/).
 
+## Reactive values
+
+```tsx
+import { signal, computed, effect, cleanup, untracked } from "nsh";
+
+const count = signal(1);
+const doubled = computed(() => count() * 2);
+effect(() => {
+  const value = doubled();
+  console.log(value, untracked(() => count()));
+  cleanup(() => console.log("Leaving", value));
+});
+```
+
+Computed values are read-only accessors. The calculation receives the previous result and uses strict equality to suppress redundant notifications. A read inside `batch` sees pending changes. `untracked` reads without subscribing. `cleanup` (also `onCleanup`) runs in reverse registration order before an effect repeats or its owner is disposed.
+
 ## UI tests without taking focus
 
 ```sh

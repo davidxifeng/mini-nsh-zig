@@ -171,19 +171,99 @@ static JSValue js_nsh_signal(JSContext* ctx, JSValue this_val, int argc, JSValue
     return obj;
 }
 
-static JSValue js_nsh_effect(JSContext* ctx, JSValue this_val, int argc, JSValue* argv) {
+static JSValue register_effect(JSContext* ctx, JSValue fn, uint32_t output) {
     NshQjsRuntime* rt = get_rt(ctx);
-    if (argc < 1 || !JS_IsFunction(ctx, argv[0])) {
-        return JS_ThrowTypeError(ctx, "effect expects a function");
-    }
     if (rt->effects_len == rt->effects_cap) {
         size_t new_cap = rt->effects_cap ? rt->effects_cap * 2 : 16;
-        rt->effects = (JSValue*)realloc(rt->effects, new_cap * sizeof(JSValue));
+        JSValue* next = realloc(rt->effects, new_cap * sizeof(JSValue));
+        if (!next) return JS_ThrowOutOfMemory(ctx);
+        rt->effects = next;
         rt->effects_cap = new_cap;
     }
     uint32_t handle = (uint32_t)rt->effects_len;
-    rt->effects[rt->effects_len++] = JS_DupValue(ctx, argv[0]);
-    rt->cbs.effect_create(rt->userdata, handle);
+    rt->effects[rt->effects_len++] = JS_DupValue(ctx, fn);
+    if (rt->cbs.effect_create(rt->userdata, handle, output)) {
+        qjs_rt_release_effect(rt, handle);
+        return JS_ThrowOutOfMemory(ctx);
+    }
+    return JS_UNDEFINED;
+}
+
+static JSValue js_nsh_effect(JSContext* ctx, JSValue this_val, int argc, JSValue* argv) {
+    if (!argc || !JS_IsFunction(ctx, argv[0])) return JS_ThrowTypeError(ctx, "effect expects a function");
+    return register_effect(ctx, argv[0], UINT32_MAX);
+}
+
+static JSValue compute_value(JSContext* ctx, JSValue self, int argc, JSValue* argv, int magic, JSValue* data) {
+    JSValue prev = js_signal_peek(ctx, data[1], 0, NULL);
+    JSValue next = JS_Call(ctx, data[0], JS_UNDEFINED, 1, &prev);
+    JS_FreeValue(ctx, prev);
+    if (JS_IsException(next)) return next;
+    JSValue result = js_signal_set(ctx, data[1], 1, &next);
+    JS_FreeValue(ctx, next);
+    return result;
+}
+
+static JSValue read_computed(JSContext* ctx, JSValue self, int argc, JSValue* argv, int magic, JSValue* data) {
+    return js_signal_get(ctx, data[0], 0, NULL);
+}
+
+static JSValue js_nsh_computed(JSContext* ctx, JSValue self, int argc, JSValue* argv) {
+    if (!argc || !JS_IsFunction(ctx, argv[0])) return JS_ThrowTypeError(ctx, "computed expects a function");
+    JSValue output = js_nsh_signal(ctx, JS_UNDEFINED, 0, NULL);
+    if (JS_IsException(output)) return output;
+    NshSignalData* sig = JS_GetOpaque(output, get_rt(ctx)->signal_class_id);
+    JSValue data[] = { argv[0], output };
+    JSValue update = JS_NewCFunctionData(ctx, compute_value, 0, 0, 2, data);
+    JSValue result = JS_EXCEPTION;
+    if (!JS_IsException(update) && !JS_IsException(register_effect(ctx, update, sig->sig_id))) {
+        result = JS_NewCFunctionData(ctx, read_computed, 0, 0, 1, &output);
+    }
+    JS_FreeValue(ctx, update);
+    JS_FreeValue(ctx, output);
+    return result;
+}
+
+static JSValue js_nsh_untracked(JSContext* ctx, JSValue self, int argc, JSValue* argv) {
+    if (!argc || !JS_IsFunction(ctx, argv[0])) return JS_ThrowTypeError(ctx, "untracked expects a function");
+    NshQjsRuntime* rt = get_rt(ctx);
+    uint8_t previous = rt->cbs.set_tracking(rt->userdata, 0);
+    JSValue result = JS_Call(ctx, argv[0], JS_UNDEFINED, 0, NULL);
+    rt->cbs.set_tracking(rt->userdata, previous);
+    return result;
+}
+
+typedef struct {
+    JSContext* ctx;
+    JSValue fn;
+} NshCleanup;
+
+void qjs_run_cleanup(void* callback) {
+    NshCleanup* cleanup = callback;
+    JSContext* ctx = cleanup->ctx;
+    JSValue result = JS_Call(ctx, cleanup->fn, JS_UNDEFINED, 0, NULL);
+    if (JS_IsException(result)) {
+        char buf[512];
+        write_err(ctx, buf, sizeof(buf));
+        fprintf(stderr, "[QuickJS cleanup error] %s\n", buf);
+    }
+    JS_FreeValue(ctx, result);
+    JS_FreeValue(ctx, cleanup->fn);
+    js_free(ctx, cleanup);
+}
+
+static JSValue js_nsh_cleanup(JSContext* ctx, JSValue self, int argc, JSValue* argv) {
+    if (!argc || !JS_IsFunction(ctx, argv[0])) return JS_ThrowTypeError(ctx, "cleanup expects a function");
+    NshQjsRuntime* rt = get_rt(ctx);
+    NshCleanup* cleanup = js_malloc(ctx, sizeof(*cleanup));
+    if (!cleanup) return JS_EXCEPTION;
+    cleanup->ctx = ctx;
+    cleanup->fn = JS_DupValue(ctx, argv[0]);
+    if (rt->cbs.on_cleanup(rt->userdata, cleanup)) {
+        JS_FreeValue(ctx, cleanup->fn);
+        js_free(ctx, cleanup);
+        return JS_ThrowOutOfMemory(ctx);
+    }
     return JS_UNDEFINED;
 }
 
@@ -1452,6 +1532,10 @@ static int nsh_rt_module_init(JSContext* ctx, JSModuleDef* m) {
 static const JSCFunctionListEntry nsh_module_funcs[] = {
     JS_CFUNC_DEF("signal", 1, js_nsh_signal),
     JS_CFUNC_DEF("effect", 1, js_nsh_effect),
+    JS_CFUNC_DEF("computed", 1, js_nsh_computed),
+    JS_CFUNC_DEF("cleanup", 1, js_nsh_cleanup),
+    JS_CFUNC_DEF("onCleanup", 1, js_nsh_cleanup),
+    JS_CFUNC_DEF("untracked", 1, js_nsh_untracked),
     JS_CFUNC_DEF("batch", 1, js_nsh_batch),
     JS_CFUNC_DEF("mount", 1, js_nsh_mount),
     JS_CFUNC_DEF("View", 1, js_nsh_placeholder_tag),

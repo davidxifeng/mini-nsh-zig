@@ -120,7 +120,9 @@ typedef struct NshJsHostCallbacks {
     uint32_t (*signal_create)(void* userdata);
     void (*signal_track)(void* userdata, uint32_t sig_id);
     void (*signal_notify)(void* userdata, uint32_t sig_id);
-    void (*effect_create)(void* userdata, uint32_t cb_handle);
+    int (*effect_create)(void* userdata, uint32_t cb_handle, uint32_t output);
+    uint8_t (*set_tracking)(void* userdata, uint8_t enabled);
+    int (*on_cleanup)(void* userdata, void* callback);
     void (*batch_begin)(void* userdata);
     void (*batch_end)(void* userdata);
 
@@ -168,6 +170,7 @@ typedef struct NshJsListBind {
 } NshJsListBind;
 
 void qjs_rt_invoke_effect(NshQjsRuntime* rt, uint32_t handle);
+void qjs_run_cleanup(void* callback);
 void qjs_rt_release_effect(NshQjsRuntime* rt, uint32_t handle);
 void qjs_rt_remove_handlers(NshQjsRuntime* rt, uint32_t node_id);
 void qjs_rt_dispatch_press(NshQjsRuntime* rt, uint32_t node_id);

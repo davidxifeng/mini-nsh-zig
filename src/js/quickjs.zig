@@ -121,7 +121,9 @@ const NshJsHostCallbacks = extern struct {
     signal_create: *const fn (?*anyopaque) callconv(.c) u32,
     signal_track: *const fn (?*anyopaque, u32) callconv(.c) void,
     signal_notify: *const fn (?*anyopaque, u32) callconv(.c) void,
-    effect_create: *const fn (?*anyopaque, u32) callconv(.c) void,
+    effect_create: *const fn (?*anyopaque, u32, u32) callconv(.c) c_int,
+    set_tracking: *const fn (?*anyopaque, u8) callconv(.c) u8,
+    on_cleanup: *const fn (?*anyopaque, *anyopaque) callconv(.c) c_int,
     batch_begin: *const fn (?*anyopaque) callconv(.c) void,
     batch_end: *const fn (?*anyopaque) callconv(.c) void,
 
@@ -166,6 +168,7 @@ const NshJsListBind = extern struct {
 };
 
 extern fn qjs_rt_invoke_effect(rt: *NshQjsRuntime, handle: u32) void;
+extern fn qjs_run_cleanup(callback: *anyopaque) void;
 extern fn qjs_rt_release_effect(rt: *NshQjsRuntime, handle: u32) void;
 extern fn qjs_rt_remove_handlers(rt: *NshQjsRuntime, node_id: u32) void;
 extern fn qjs_rt_dispatch_press(rt: *NshQjsRuntime, node_id: u32) void;
@@ -212,6 +215,8 @@ pub const QuickJsRuntime = struct {
             .signal_track = cbSignalTrack,
             .signal_notify = cbSignalNotify,
             .effect_create = cbEffectCreate,
+            .set_tracking = cbSetTracking,
+            .on_cleanup = cbOnCleanup,
             .batch_begin = cbBatchBegin,
             .batch_end = cbBatchEnd,
             .owner_create = cbOwnerCreate,
@@ -535,20 +540,34 @@ pub const QuickJsRuntime = struct {
 
     fn cbSignalTrack(userdata: ?*anyopaque, sig_id: u32) callconv(.c) void {
         const self = fromPtr(userdata);
-        if (sig_id < self.signals.items.len) {
+        if (sig_id < self.signals.items.len and self.signals.items[sig_id].alive()) {
             _ = self.signals.items[sig_id].get();
         }
     }
 
     fn cbSignalNotify(userdata: ?*anyopaque, sig_id: u32) callconv(.c) void {
         const self = fromPtr(userdata);
-        if (sig_id < self.signals.items.len) {
+        if (sig_id < self.signals.items.len and self.signals.items[sig_id].alive()) {
             const cur = self.signals.items[sig_id].getUntracked();
             self.signals.items[sig_id].set(cur + 1);
         }
     }
 
-    fn cbEffectCreate(userdata: ?*anyopaque, cb_handle: u32) callconv(.c) void {
+    fn cbSetTracking(userdata: ?*anyopaque, enabled: u8) callconv(.c) u8 {
+        return @intFromBool(fromPtr(userdata).graph.setTracking(enabled != 0));
+    }
+
+    fn cbOnCleanup(userdata: ?*anyopaque, callback: *anyopaque) callconv(.c) c_int {
+        const Cleanup = struct {
+            fn run(ptr: *anyopaque, _: std.mem.Allocator) void {
+                qjs_run_cleanup(ptr);
+            }
+        };
+        fromPtr(userdata).graph.onCleanup(callback, Cleanup.run) catch return -1;
+        return 0;
+    }
+
+    fn cbEffectCreate(userdata: ?*anyopaque, cb_handle: u32, output: u32) callconv(.c) c_int {
         const self = fromPtr(userdata);
         const State = struct {
             rt: *QuickJsRuntime,
@@ -560,7 +579,9 @@ pub const QuickJsRuntime = struct {
                 qjs_rt_release_effect(s.rt.qjs, s.handle);
             }
         };
-        _ = self.ui.effect(State, .{ .rt = self, .handle = cb_handle }, State.run) catch {};
+        const eid = self.ui.effect(State, .{ .rt = self, .handle = cb_handle }, State.run) catch return -1;
+        if (output < self.signals.items.len) self.graph.linkComputed(self.signals.items[output].id, eid);
+        return 0;
     }
 
     fn cbBatchBegin(userdata: ?*anyopaque) callconv(.c) void {

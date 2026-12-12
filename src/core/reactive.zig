@@ -26,6 +26,7 @@ const SignalSlot = struct {
     alive: bool = true,
     value_ptr: *anyopaque,
     deinit_fn: *const fn (ptr: *anyopaque, alloc: std.mem.Allocator) void,
+    producer: ?EffectId = null,
     subscribers: std.ArrayList(EffectId) = .empty,
 };
 
@@ -38,6 +39,9 @@ const EffectSlot = struct {
     deps: std.ArrayList(SignalId) = .empty,
     cleanups: std.ArrayList(CleanupFn) = .empty,
     scheduled: bool = false,
+    computed: bool = false,
+    checking: bool = false,
+    checked_at: u64 = 0,
 };
 
 const OwnerSlot = struct {
@@ -55,6 +59,10 @@ pub fn Signal(comptime T: type) type {
         graph: *Graph,
 
         const Self = @This();
+
+        pub fn alive(self: Self) bool {
+            return self.graph.signals.items[self.id].alive;
+        }
 
         pub fn get(self: Self) T {
             self.graph.track(self.id);
@@ -111,6 +119,10 @@ pub const Graph = struct {
     current_owner: OwnerId = 0,
     current_effect: ?EffectId = null,
     batch_depth: u32 = 0,
+    tracking: bool = true,
+    flushing: bool = false,
+    revision: u64 = 1,
+    pending_computeds: std.ArrayList(EffectId) = .empty,
     pending_effects: std.ArrayList(EffectId) = .empty,
 
     pub fn init(alloc: std.mem.Allocator) !Graph {
@@ -146,6 +158,7 @@ pub const Graph = struct {
             o.cleanups.deinit(self.alloc);
         }
         self.owners.deinit(self.alloc);
+        self.pending_computeds.deinit(self.alloc);
         self.pending_effects.deinit(self.alloc);
     }
 
@@ -170,6 +183,7 @@ pub const Graph = struct {
             o.cleanups.deinit(self.alloc);
         }
         self.owners.clearRetainingCapacity();
+        self.pending_computeds.clearRetainingCapacity();
         self.pending_effects.clearRetainingCapacity();
         self.current_owner = 0;
         self.current_effect = null;
@@ -205,7 +219,7 @@ pub const Graph = struct {
     pub fn onCleanup(self: *Graph, ptr: *anyopaque, call: *const fn (*anyopaque, std.mem.Allocator) void) !void {
         const item = CleanupFn{ .ptr = ptr, .call = call };
         if (self.current_effect) |eid| {
-            if (self.effects.items[eid].alive) {
+            if (self.effects.items[eid].alive and self.effects.items[eid].owner == self.current_owner) {
                 try self.effects.items[eid].cleanups.append(self.alloc, item);
                 return;
             }
@@ -221,6 +235,9 @@ pub const Graph = struct {
         if (id >= self.owners.items.len) return;
         if (!self.owners.items[id].alive) return;
         self.owners.items[id].alive = false;
+        // Cleanup writes must not rerun effects on a partially disposed subtree.
+        self.beginBatch();
+        defer self.endBatch();
 
         // Dispose children first (LIFO).
         const children = self.owners.items[id].children.items;
@@ -241,7 +258,7 @@ pub const Graph = struct {
         var ki = cleanups.len;
         while (ki > 0) {
             ki -= 1;
-            cleanups[ki].call(cleanups[ki].ptr, self.alloc);
+            self.runCleanup(cleanups[ki]);
         }
         self.owners.items[id].cleanups.clearRetainingCapacity();
 
@@ -259,10 +276,10 @@ pub const Graph = struct {
 
     fn disposeEffect(self: *Graph, eid: EffectId) void {
         if (eid >= self.effects.items.len) return;
-        const eff = &self.effects.items[eid];
+        const eff = self.effects.items[eid];
         if (!eff.alive) return;
-        eff.alive = false;
-        eff.scheduled = false;
+        self.effects.items[eid].alive = false;
+        self.effects.items[eid].scheduled = false;
 
         self.clearEffectDeps(eid);
         self.runEffectCleanups(eid);
@@ -339,7 +356,24 @@ pub const Graph = struct {
         }
     }
 
+    /// Link a derived signal to its producing effect. Readers inside a batch
+    /// can now pull pending dependencies before the ordinary effects flush.
+    pub fn linkComputed(self: *Graph, sid: SignalId, eid: EffectId) void {
+        self.effects.items[eid].computed = true;
+        self.signals.items[sid].producer = eid;
+    }
+
+    pub fn setTracking(self: *Graph, enabled: bool) bool {
+        const prev = self.tracking;
+        self.tracking = enabled;
+        return prev;
+    }
+
     fn track(self: *Graph, sid: SignalId) void {
+        if (self.pending_computeds.items.len != 0) {
+            if (self.signals.items[sid].producer) |producer| self.refresh(producer);
+        }
+        if (!self.tracking) return;
         const eid = self.current_effect orelse return;
         const eff = &self.effects.items[eid];
         if (!eff.alive) return;
@@ -357,11 +391,13 @@ pub const Graph = struct {
         const sig = &self.signals.items[sid];
         if (!sig.alive) return;
 
+        self.revision +%= 1;
         for (sig.subscribers.items) |eid| {
             const eff = &self.effects.items[eid];
             if (eff.alive and !eff.scheduled) {
+                const queue = if (eff.computed) &self.pending_computeds else &self.pending_effects;
+                queue.append(self.alloc, eid) catch continue;
                 eff.scheduled = true;
-                self.pending_effects.append(self.alloc, eid) catch {};
             }
         }
         if (self.batch_depth == 0) {
@@ -369,11 +405,41 @@ pub const Graph = struct {
         }
     }
 
+    fn refresh(self: *Graph, eid: EffectId) void {
+        const effect = self.effects.items[eid];
+        if (!effect.alive or effect.checking or effect.checked_at == self.revision) return;
+        self.effects.items[eid].checking = true;
+        defer {
+            self.effects.items[eid].checking = false;
+            if (!self.effects.items[eid].scheduled) self.effects.items[eid].checked_at = self.revision;
+        }
+        // Refresh the previous dependencies first. Computing a changed value
+        // schedules its readers, including this effect if it needs to rerun.
+        for (self.effects.items[eid].deps.items) |dep| {
+            if (self.signals.items[dep].producer) |producer| self.refresh(producer);
+        }
+        if (self.effects.items[eid].scheduled) {
+            self.effects.items[eid].scheduled = false;
+            self.runEffect(eid);
+        }
+    }
+
     fn flush(self: *Graph) void {
+        if (self.flushing) return;
+        self.flushing = true;
+        defer self.flushing = false;
         var idx: usize = 0;
-        while (idx < self.pending_effects.items.len) : (idx += 1) {
+        while (true) {
+            var i: usize = 0;
+            while (i < self.pending_computeds.items.len) : (i += 1) {
+                const eid = self.pending_computeds.items[i];
+                if (self.effects.items[eid].scheduled) self.refresh(eid);
+            }
+            self.pending_computeds.clearRetainingCapacity();
+            if (idx >= self.pending_effects.items.len) break;
             const eid = self.pending_effects.items[idx];
-            if (eid < self.effects.items.len and self.effects.items[eid].alive) {
+            idx += 1;
+            if (self.effects.items[eid].alive) {
                 self.effects.items[eid].scheduled = false;
                 self.runEffect(eid);
             }
@@ -388,6 +454,8 @@ pub const Graph = struct {
         self.clearEffectDeps(eid);
         self.runEffectCleanups(eid);
 
+        const tracked = self.setTracking(true);
+        defer _ = self.setTracking(tracked);
         const prev_effect = self.current_effect;
         const prev_owner = self.current_owner;
         self.current_effect = eid;
@@ -419,12 +487,18 @@ pub const Graph = struct {
         eff.deps.clearRetainingCapacity();
     }
 
+    fn runCleanup(self: *Graph, item: CleanupFn) void {
+        const tracked = self.setTracking(false);
+        defer _ = self.setTracking(tracked);
+        item.call(item.ptr, self.alloc);
+    }
+
     fn runEffectCleanups(self: *Graph, eid: EffectId) void {
         const cleanups = self.effects.items[eid].cleanups.items;
         var i = cleanups.len;
         while (i > 0) {
             i -= 1;
-            cleanups[i].call(cleanups[i].ptr, self.alloc);
+            self.runCleanup(cleanups[i]);
         }
         self.effects.items[eid].cleanups.clearRetainingCapacity();
     }

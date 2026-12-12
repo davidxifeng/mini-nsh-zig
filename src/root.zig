@@ -1398,3 +1398,74 @@ test "project: reject imports outside the entry tree and unsupported packages" {
     try tmp.dir.writeFile(io, .{ .sub_path = "App.js", .data = "import 'unknown';" });
     try testing.expectError(error.UnsupportedModule, js.project.compile(alloc, io, entry, false, null));
 }
+
+test "reactive: computed stabilizes before consumers and reads pending values in a batch" {
+    const alloc = testing.allocator;
+    var te = core.mount.MockTextEngine{};
+    var rec = RecordingSink.init(alloc);
+    defer rec.deinit(te.engine());
+    const eng = try core.engine.Engine.init(alloc, .{ .w = 200, .h = 80 }, te.engine(), rec.sink());
+    defer eng.deinit();
+    const rt = try js.quickjs.QuickJsRuntime.init(alloc, &eng.ui);
+    defer rt.deinit();
+    try rt.evalModule("computed.js",
+        \\import { signal, computed, effect, batch, untracked, insert, createText, setText, ROOT_ID } from 'nsh';
+        \\const n = signal(1), unrelated = signal(0);
+        \\const prevs = [], seen = [], parityLog = [];
+        \\const double = computed(prev => { prevs.push(String(prev)); return n() * 2; });
+        \\const sum = computed(() => double() + n());
+        \\const parity = computed(() => n() % 2);
+        \\effect(() => parityLog.push(parity()));
+        \\effect(() => {
+        \\  untracked(() => unrelated());
+        \\  seen.push(n() + "/" + sum());
+        \\});
+        \\unrelated.set(55);
+        \\batch(() => { n.set(2); n.set(3); });
+        \\const inside = batch(() => { n.set(4); return sum(); });
+        \\n.set(4);
+        \\const t = createText("");
+        \\insert(ROOT_ID, t);
+        \\setText(t, [prevs, seen, parityLog, inside, typeof double.set].join("|"));
+    );
+    _ = try eng.commitAndSubmit();
+    try testing.expectEqualStrings("undefined,2,6|1/3,3/9,4/12|1,0|12|undefined", eng.core.getNode(2).?.text_content);
+}
+
+test "reactive: cleanup follows effects and conditional owners and ignores incidental reads" {
+    const alloc = testing.allocator;
+    var te = core.mount.MockTextEngine{};
+    var rec = RecordingSink.init(alloc);
+    defer rec.deinit(te.engine());
+    const eng = try core.engine.Engine.init(alloc, .{ .w = 200, .h = 80 }, te.engine(), rec.sink());
+    defer eng.deinit();
+    const rt = try js.quickjs.QuickJsRuntime.init(alloc, &eng.ui);
+    defer rt.deinit();
+    const code = try tsx.compile(alloc,
+        \\import { signal, effect, cleanup, onCleanup, Text, View, If, mount } from "nsh";
+        \\const n = signal(0), show = signal(true), other = signal(0), log = [];
+        \\function Child() {
+        \\  cleanup(() => log.push("unmount"));
+        \\  effect(() => {
+        \\    const value = n();
+        \\    log.push("run" + value);
+        \\    onCleanup(() => { other(); log.push("first" + value); });
+        \\    cleanup(() => log.push("last" + value));
+        \\  });
+        \\  return <Text>child</Text>;
+        \\}
+        \\mount(() => <View><If when={show()}><Child /></If><Text>{log.join(",")}</Text></View>);
+        \\n.set(1);
+        \\other.set(1);
+        \\show.set(false);
+        \\n.set(2);
+        \\other.set(2);
+        \\import { createText, insert, ROOT_ID } from "nsh";
+        \\insert(ROOT_ID, createText(log.join(",")));
+    );
+    defer alloc.free(code);
+    try rt.evalModule("cleanup.js", code);
+    _ = try eng.commitAndSubmit();
+    const last = eng.ui.next_id - 1;
+    try testing.expectEqualStrings("run0,last0,first0,run1,last1,first1,unmount", eng.core.getNode(last).?.text_content);
+}

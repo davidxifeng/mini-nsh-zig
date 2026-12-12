@@ -1,4 +1,4 @@
-import { signal, mount, View, Text, Input, Scroll, If, Each } from "nsh";
+import { signal, computed, mount, View, Text, Input, Scroll, If, Each } from "nsh";
 import type { Signal } from "nsh";
 
 interface Task {
@@ -43,7 +43,7 @@ function TasksApp() {
     tasks.update((list) => list.filter((t) => t.id !== id));
   }
 
-  const remaining = () => tasks().filter((t) => !t.done()).length;
+  const remaining = computed(() => tasks().filter((t) => !t.done()).length);
 
   return (
     <View

@@ -62,7 +62,12 @@ declare module "nsh" {
 
   export function signal<T>(initial: T): Signal<T>;
   export function effect(fn: () => void): void;
-  export function batch(fn: () => void): void;
+  export type Accessor<T> = () => T;
+  export function computed<T>(fn: (previous: T | undefined) => T): Accessor<T>;
+  export function cleanup(fn: () => void): void;
+  export { cleanup as onCleanup };
+  export function untracked<T>(fn: () => T): T;
+  export function batch<T>(fn: () => T): T;
   export function mount(root: () => JSX.Element): void;
 
   export interface ViewProps {

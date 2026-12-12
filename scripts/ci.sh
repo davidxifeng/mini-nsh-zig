@@ -29,6 +29,8 @@ echo "== headless UI =="
 app=./zig-out/bin/mini-nsh-zig
 "$app" --headless --tsx examples/Counter.tsx --expect-text "Count: 0" \
   --press "Increment (+1)" --expect-text "Count: 1" --press Reset --expect-text "Count: 0"
+"$app" --headless --tsx examples/Tasks.tsx --expect-text "3 remaining · 6 total" \
+  --press "Implement native scroll container" --expect-text "2 remaining · 6 total"
 if "$app" --headless --tsx examples/Counter.tsx --press "Decrement (-1)" 2>/dev/null; then
   echo "A disabled button accepted a press" >&2
   exit 1
