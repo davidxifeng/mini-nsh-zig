@@ -4,7 +4,7 @@ A Zig-first UI framework inspired by [Native Shell](https://github.com/longbridg
 
 ## Run on macOS
 
-Use Zig 0.17.1, Rust with Cargo and the macOS SDK. QuickJS-NG is vendored. The build runs Cargo offline for the Taffy 0.16.1 static library, so populate Cargo's cache once on a new machine.
+Use Zig 0.17.1, Rust with Cargo and the macOS SDK. QuickJS-NG is vendored. The build runs Cargo offline for a static library containing Taffy 0.16.1 and, on macOS, markdown-rs 1.0.0, so populate Cargo's cache once on a new machine.
 
 ```sh
 cargo fetch --manifest-path vendor/taffy_ffi/Cargo.toml
@@ -238,6 +238,25 @@ python3 scripts/graphics.py --sakura ../sakura --gpu "$livliv"
 
 The probe checks both frame paths, paused updates, handle release, resizing, layer order, uniform updates and the actual Studio application. Omit `--studio` for just the adapter and isolated component tests. No camera or microphone is needed.
 
+## Markdown on macOS
+
+Use `TextView` from `nsh/base` with either `markdown` or a `document`. `TextView.parse(source)` returns the public block and inline model. `TextView.plainText(document)` extracts searchable text. For a long article, parse once and pass the blocks to a variable-height `List` so only visible rows and overscan need native layout.
+
+```tsx
+import { List, mount } from "nsh";
+import { TextView } from "nsh/base";
+
+const article = TextView.parse("# Notes\n\nA **formatted** paragraph.");
+mount(() => <List each={article.blocks} estimatedItemSize={40} style={{height:360}}>
+  {block => <TextView document={{blocks:[block()]}} selectable links="report"
+    onLinkPress={event => console.log(event.url)} />}
+</List>);
+```
+
+Each selectable block uses a read-only AppKit text view. To render an entire document through a list, append the children of each `document.footnotes` entry to its rows. Standalone images accept packaged `asset:/` URLs and base64 image data. Other images show their alt text. Resolve vault images in application code before supplying the document.
+
+Use `options={{streaming:true}}` for growing Markdown. The renderer retains settled blocks across appends, checks for dependencies such as later link definitions, and falls back to a full read on incompatible edits. The `markdown_bytes` trace counter includes all parser calls per commit, including fallbacks. See [macOS compatibility](docs/MACOS_PARITY.md) for coverage and limitations.
+
 ## Virtualized lists
 
 Use `each={rows}` or `of={rows}` with an array or an indexed object exposing `length` and `at(index)`. The render callback receives item and index accessors. Read them inside reactive bindings so recycled cells follow their new contents. Supply `itemHeight` for fixed rows. Otherwise `estimatedItemSize` defaults to 48 points and Core updates offsets with measured heights. `overscan` counts rows on each side of the viewport.
@@ -341,6 +360,7 @@ zig build run -- --headless --tsx examples/Counter.tsx --expect-text "Count: 0" 
 - `--advance-ms 100` also samples native animations. `--expect-animated "card translateY 12"` checks an expression on the test timeline. `--expect-layer "card opacity 0.5"` selects the hidden AppKit panel and reads the mounted layer. See [animated styles](tests/compat/AnimatedStyle.tsx) and [motion presets](tests/compat/Motion.tsx).
 - `--next-frame` enables paced overscan from startup. Each step advances the script clock by 1/60 second and delivers animation frame callbacks. With an offscreen backend it also ticks GPU views and waits for first visible frames. GPU rendering uses the device clock. Without it, synchronous tests and benchmarks populate the full buffer immediately. `--expect-offset "feed 120"` checks the vertical scroll offset in points.
 - `--key mod+f` and `--repeat-key mod+f` resolve a shortcut against the current app focus. They never inject keys into macOS. [Keymap tests](tests/compat/Keymap.tsx) cover precedence, editing exceptions, auto-repeat, owner cleanup and explicit unbinding. Import `keymap` from `nsh` or `nsh/keymap`. The callback and record overloads of `bind` and macOS `label` are implemented. Named actions and context predicates are pending. Interactive macOS windows match a mounted binding table locally before AppKit dispatch. Marked text stays with the input method. An offscreen `--smoke-test` also checks the mounted table with locally constructed NSEvents without installing a monitor or posting system events.
+- `--select-text "article 1 🍎 Open here bold"` selects and checks text in the first native text view under `testID="article"` using a UTF-16 offset. It verifies the first responder stays unchanged and leaves the clipboard alone. Use `--click "70 14"` to exercise a link through native glyph hit testing.
 - `--focus-id a --key right` exercises group navigation in the engine. Offscreen tests also check the mounted AppKit target. `--expect-label "a Option a"` verifies the explicit accessibility label, and `--expect-frame "indicator:track 4 2 40 28"` checks the selected indicator's frame within the tab list.
 - `--focus-id query --fill-id "query text" --submit-id query --expect-input "query text" --blur-id query` sends app events to single-line inputs by test ID. These steps do not target the OS keyboard or change the active window. Both headless and offscreen modes suppress native autoFocus.
 - `--await-native 3000` waits up to three seconds for native tasks and their promise continuations. It sleeps until a worker wakes the engine, leaves virtual time unchanged and fails on timeout. Use `--advance-ms` separately for JavaScript timers.

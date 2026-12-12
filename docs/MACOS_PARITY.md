@@ -63,6 +63,17 @@ The [compatibility suite](../scripts/compat.sh) runs NSH's 12-step motion and 27
 - [Compatibility tests](../scripts/compat.sh) replay the nsh menu shortcut fixture with each loader. The AppKit test backend uses detached menus and a button. It synthesizes desktop events and keeps shortcut registration private. A Zig test injects late selections from an obsolete menu and another engine generation.
 - Live checks remain for OS shortcut conflicts and layout changes, status item placement, native menu tracking and responder validation, Dock reopen, startup file events and termination. The current implementation covers one application window. Restart, launch at login and second-instance handling are pending.
 
+## Markdown documents and selection
+
+The macOS build shares markdown-rs with NSH. Zig reads borrowed syntax nodes and builds QuickJS values directly. The TSX compiler stays in Zig. TextKit uses a detached layout manager for measurement and read-only text views for selection. Plain unstyled, non-selectable text uses the CoreText path.
+
+- The source and detached archive probes run 18 original mymd tests covering article structure, front matter, heading anchors, alerts, footnotes, image paths and statistics. The fixture redirects only the test runner import.
+- A 2,000-paragraph preview uses mymd's model and fixed 52-point fixture rows. Scrolling 1,000 rows and back binds three rows in each direction with no outer layout, new nodes or Markdown parsing. The probe selects a Unicode range and checks link targets after reuse.
+- Sakura's original MarkdownView receives a growing reply and a completed code block. The synthetic 103-block stream reads 2,941 bytes initially and 17 on a four-character append. A later link definition triggers a full read to update the earlier reference. CI checks these byte counts and native text updates, independent of machine speed.
+- The offscreen panel verifies selection and links with UTF-16 offsets. A detached mymd image probe also checks rendered pixels. Markdown alone grants no file access or remote image downloads.
+
+Selection currently stays within a block. Task markers are read-only. Tables use tabs, math displays TeX and raw HTML remains literal. Streaming repairs common unfinished emphasis runs. Full syntax repair, highlighting, header styling, remote images, MDX, plugins and selection across blocks remain open. The full editor and settings workflows still require separate work.
+
 ## Entry compilation and runtime imports
 
 After [building the native adapters](../README.md#native-macos-extensions), pass their paths explicitly. The options apply only to the full entry checks. Add `--imports` to require every runtime export, which currently fails.
@@ -74,11 +85,11 @@ python3 scripts/macos_apps.py --entries --native "$plugin" --native "$bridge" \
 
 | Entry | Modules | Missing module/export pairs | Affected imports |
 | --- | ---: | ---: | ---: |
-| Sakura | 168 | 6 | 7 |
+| Sakura | 168 | 5 | 6 |
 | LivLiv Studio | 53 | 0 | 0 |
-| mymd | 83 | 2 | 4 |
+| mymd | 83 | 1 | 1 |
 
-The three entry graphs have 11 unresolved import sites in these checkouts. LivLiv links. Sakura and mymd both need `Editor` and `TextView` from `nsh/base`. Sakura also needs `Select`, `Command`, `AudioPlayer` and `Sound`. Entry compilation checks graph loading and code generation. Running the entire application requires the remaining bindings and their behavior. Named import checks cannot detect missing methods such as `Window.open`.
+The three entry graphs have 7 unresolved import sites in these checkouts. LivLiv links. Sakura and mymd both need `Editor` from `nsh/base`. Sakura also needs `Select`, `Command`, `AudioPlayer` and `Sound`. Entry compilation checks graph loading and code generation. Running the entire application requires the remaining bindings and their behavior. Named import checks cannot detect missing methods such as `Window.open`.
 
 Sakura links `ErrorBoundary`, animation and Canvas. The original 13-step nsh case and repeated retries with nested owners check error recovery. The original mymd segmented control runs in isolation from source and a detached archive.
 

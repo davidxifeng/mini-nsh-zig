@@ -87,7 +87,10 @@ Build a full-featured, Zig-first UI framework inspired by [Native Shell](https:/
 - [x] Build native application menus, context menus and responder actions. Test shortcuts, reactive updates and right-click selection on recycled mymd rows.
 - [x] Exercise macOS application events, tray controls and global shortcut registration through Sakura’s desktop service with an isolated offscreen registry.
 - [ ] Verify interactive Dock, tray, system shortcut conflicts, window close policies and live focus restoration. Add secondary windows, keyboard submenus in `nsh/base` and sheet detents.
-- [ ] Add TextView and Editor for mymd and Sakura, then verify selection, composition and clipboard workflows.
+- [x] Parse Markdown into shared TextView documents and render selectable blocks, links, local images and code actions on macOS. Check the original mymd models and Sakura MarkdownView.
+- [x] Reuse stable paragraphs across streaming updates. Trace parsed bytes and verify scrolling through 2,000 blocks without further parsing.
+- [ ] Extend TextView to cross-block selection, full HTML, math typesetting, table grids and Markdown extensions.
+- [ ] Add Editor for mymd and Sakura and verify selection, IME composition, search and clipboard workflows.
 - [ ] Complete the control behaviors, navigation, forms, dialogs, popovers and tabs.
 - Provide host services for network requests, storage and extensions. Define per-surface capabilities, resource limits and signed distribution before loading remotely supplied code.
 - Ship a macOS app bundle and an embeddable AppKit view with independent surface lifetimes.
