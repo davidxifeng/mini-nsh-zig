@@ -68,6 +68,8 @@ with tempfile.TemporaryDirectory() as tmp:
     manifest.write_text('{"capabilities":{"clipboard":false}}')
     run("--compile", ops, "-o", denied)
     run(*flags, "--tsx", ops, "--host-params", '{"denied":true}', "--await-native", "5000", "--expect-text", "denied")
+    run(*flags, "--tsx", ops, "--host-params", '{"writes":true,"denied":true}',
+        "--await-text", "3000 Failed Failed denied")
     manifest.write_text('{"capabilities":{"clipboard":true,"windows":{"kinds":["panel"]}}}')
     run("--compile", ops, "-o", allowed)
     run("--compile", dialogs, "-o", dialog_archive)
@@ -77,6 +79,12 @@ with tempfile.TemporaryDirectory() as tmp:
             "--await-native", "5000", "--expect-text", "callbacks passed")
         module_source = ops if mode == "--tsx" else allowed
         run(*flags, mode, module_source, "--await-native", "5000", "--expect-text", "module ops passed")
+        for params, expected in [
+            ({"writes": True}, "Written Written two"),
+            ({"writes": True, "quota": True}, "Written Failed one"),
+        ]:
+            run(*flags, mode, module_source, "--host-params", json.dumps(params),
+                "--await-text", "3000 " + expected)
         run(*flags, mode, module_source, "--host-params", '{"deferred":true}',
             "--await-text", "3000 deferred Ok(true) Ok(true)")
         run(*flags, mode, module_source, "--app-window", window, "--host-params", '{"threaded":true}',
@@ -105,5 +113,7 @@ with tempfile.TemporaryDirectory() as tmp:
             "--await-alert", "id:side 1000 side")
         if mode == "--tsx":
             shutil.rmtree(project)
+    run(*flags, "--bytecode", denied, "--host-params", '{"writes":true,"denied":true}',
+        "--await-text", "3000 Failed Failed denied")
     run(*flags, "--bytecode", denied, "--host-params", '{"denied":true}',
         "--await-native", "5000", "--expect-text", "denied")

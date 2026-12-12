@@ -6,6 +6,21 @@ function check(ok: boolean, message: string) {
   if (!ok) throw new Error(message);
 }
 
+async function writes() {
+  // Leave one out of 256 pending slots. The second native write fails
+  // immediately, before the first write has received its AppKit result.
+  if (host.params.quota) {
+    for (let i = 0; i < 255; ++i) void Clipboard.writeText("fill");
+  }
+  let receive!: (value: string) => void;
+  const results = new Promise<string>(resolve => { receive = resolve; });
+  const sent = await Calls.writes(receive).then(() => true, () => false);
+  check(sent === !(host.params.quota || host.params.denied), "write status");
+  const pair = await results;
+  const value = host.params.denied ? "denied" : await Clipboard.readText();
+  insert(1, createText(pair + " " + value));
+}
+
 async function run() {
   let threw = false;
   try { Calls.mark("bad" as unknown as number); } catch { threw = true; }
@@ -55,6 +70,8 @@ if (host.params.child || host.params.threaded) {
     void threaded(!!host.params.child, () => window.close());
     return null;
   });
+} else if (host.params.writes) {
+  void writes();
 } else if (host.params.deferred) {
   Calls.deferred(result => insert(1, createText(result)));
 } else if (host.params.denied) {

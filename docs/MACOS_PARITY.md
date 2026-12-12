@@ -16,6 +16,8 @@ The [ModuleCx fixture](../tests/native/callbacks/ModuleOps.ts) exercises the v5 
 
 ABI v6 routes desktop replies to the module context that submitted them. Only the engine retains the context pointer. The [dialog probe](../tests/native/callbacks/Dialogs.tsx) opens a nonactivating panel and interleaves two native prompts, two action sheets and a JS dialog. Closing the panel answers both active and queued native requests with index -1. VM teardown drops unanswered requests without entering user code. Programmatic dismissal matches both the module context and its dialog token before sending the globally unique request ID to AppKit. The probe retracts an active and a queued sheet twice each while a second window keeps its own prompt.
 
+On macOS the dispatcher waits for pasteboard acknowledgements. Text and HTML writes return `Written` or `Failed` in order. The quota fixture fills 255 of 256 desktop request slots, queues the first native write and rejects the second before the first reply arrives. It checks both results and the private pasteboard contents.
+
 Each dispatcher has a single background subscription. NSH wakes the VM when spawned work is ready. The earliest outstanding NSH timer arms a Tokio sleep. Idle subscriptions neither poll each frame nor hold up `--await-native`. The fixture awaits two AppKit main-thread results across a timer and posts the answer to JS in both engine threads.
 
 The same probe checks the v4 macOS adapter with real files. The NSH core checks both the app's declared roots and the host's directory grants. A narrow model folder allows a Unicode filename but excludes its sibling, an outside path declared by the app alone and a symlink to that outside path. With either set of grants empty, all four checks fail closed. Both source and archived projects exercise this path.
@@ -353,7 +355,7 @@ The trace matches the initial commit to offscreen mount 1. Asynchronous work suc
 
 ## Next acceptance checks
 
-1. **Native modules and application services.** Forward ModuleCx environment changes and clipboard write results.
+1. **Native modules and application services.** Forward ModuleCx environment changes.
 2. **Project capabilities.** Extend the existing filesystem tests to cover cancellation and reload. Connect the remaining ambient services used by Sakura. Verify frame restoration and focus when reloading visible windows.
 3. **Desktop workflows.** Complete the base controls and text editing, focus, keyboard shortcuts, selection, IME and accessibility. Verify the settings window, menus and independent surface lifetimes. Keep automated checks offscreen.
 4. **GPU and media.** Verify model-specific cheek deformation, animated colors, playback and live pet gestures. Compare cold mount, scrolling, memory and frame timing with Native Shell on the same Mac.

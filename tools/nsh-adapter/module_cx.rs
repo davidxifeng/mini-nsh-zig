@@ -7,6 +7,7 @@ mod dialog;
 use nsh_core::{ApproxTextEngine, Command, Core, MountItem, Op, main_thread::MainThreadTask};
 use std::{
     cell::RefCell,
+    collections::VecDeque,
     pin::Pin,
     task::{Context, Waker},
 };
@@ -22,7 +23,7 @@ pub struct Driver {
 impl Driver {
     pub fn poll(&mut self, host: &Call, wake: &Waker) -> Result<(), Thrown> {
         let context = unsafe { &*host.context };
-        let mut slot = context.ops.0.borrow_mut();
+        let mut slot = context.ops.engine.borrow_mut();
         let core = slot.as_mut().unwrap();
         if !self.connected {
             let notify = wake.clone();
@@ -48,12 +49,71 @@ impl Driver {
         } else {
             self.timer = None;
         }
-        Ops::publish(core, host)
+        context.ops.publish(core, host)
     }
 }
 
 #[derive(Default)]
-pub struct Ops(RefCell<Option<Box<Core<ApproxTextEngine>>>>);
+pub struct Ops {
+    engine: RefCell<Option<Box<Core<ApproxTextEngine>>>>,
+    writes: RefCell<Writes>,
+}
+
+// NSH consumes write answers in submission order. In particular a quota
+// failure can arrive before an earlier asynchronous pasteboard reply.
+#[derive(Default)]
+struct Writes {
+    first: u32,
+    pending: VecDeque<Option<bool>>,
+}
+
+impl Writes {
+    fn submit(
+        &mut self,
+        core: &mut Core<ApproxTextEngine>,
+        send: impl FnOnce(u32) -> bool,
+    ) -> bool {
+        let token = self.first.wrapping_add(self.pending.len() as u32);
+        self.pending.push_back(None);
+        if send(token) {
+            return true;
+        }
+        self.finish(core, token, false);
+        false
+    }
+
+    fn finish(&mut self, core: &mut Core<ApproxTextEngine>, token: u32, written: bool) {
+        use nsh_core::{EventKind, EventPayload, PayloadValue, ROOT_ID};
+        let Some(slot) = self
+            .pending
+            .get_mut(token.wrapping_sub(self.first) as usize)
+        else {
+            return;
+        };
+        *slot = Some(written);
+        while let Some(Some(ok)) = self.pending.front().copied() {
+            self.pending.pop_front();
+            self.first = self.first.wrapping_add(1);
+            let result = EventPayload::Map(vec![("written", PayloadValue::Bool(ok))]);
+            core.component_event(ROOT_ID, EventKind::ClipboardWrite, &result);
+        }
+    }
+}
+
+extern "C" fn written(
+    context: *const ModuleContext,
+    token: u32,
+    status: i32,
+    _: *const u8,
+    _: usize,
+) {
+    let _ = catch_unwind(AssertUnwindSafe(|| {
+        let ops = &unsafe { &*context }.ops;
+        if let Some(core) = ops.engine.borrow_mut().as_mut() {
+            ops.writes.borrow_mut().finish(core, token, status > 0);
+        }
+    }));
+}
 
 extern "C" fn finish(ptr: Ptr, run: bool) {
     let _ = catch_unwind(AssertUnwindSafe(|| {
@@ -66,11 +126,12 @@ extern "C" fn finish(ptr: Ptr, run: bool) {
 
 impl Ops {
     pub fn run(&self, host: &Call, op: OpCall) -> JsResult {
-        let mut slot = self.0.borrow_mut();
+        let mut slot = self.engine.borrow_mut();
         if slot.is_none() {
             let mut engine = Box::new(Core::new(ApproxTextEngine, Default::default()));
             let mut env = nsh_core::element::Environment::default();
             env.os = nsh_core::platform::Os::MacOs;
+            env.clipboard_write_result = true;
             engine.set_environment(env);
             engine.set_access(host.system().access);
             engine.set_task_runtime(tokio::runtime::Handle::current());
@@ -92,7 +153,7 @@ impl Ops {
         .map_err(|e| Thrown::Error(format!("module op: {e:?}")))?;
         let mut events = Vec::new();
         core.take_events(&mut events);
-        Self::publish(core, host)?;
+        self.publish(core, host)?;
         for event in events {
             if let JsEvent::Reply { call: 1, result } = event {
                 return result;
@@ -101,7 +162,7 @@ impl Ops {
         Err(Thrown::Error("missing native module reply".into()))
     }
 
-    fn publish(core: &mut Core<ApproxTextEngine>, host: &Call) -> Result<(), Thrown> {
+    fn publish(&self, core: &mut Core<ApproxTextEngine>, host: &Call) -> Result<(), Thrown> {
         let tasks = core.take_main_thread_tasks();
         let mut failure = None;
         if let Some(batch) = core.commit() {
@@ -125,14 +186,23 @@ impl Ops {
                     }
                     continue;
                 }
-                if failure.is_some() {
-                    continue;
-                }
                 let accepted = match command {
-                    Command::SetClipboard(text) => host.action(0, &text, ""),
+                    Command::SetClipboard(text) => self.writes.borrow_mut().submit(core, |token| {
+                        failure.is_none() && host.request(0, &text, "", token, written)
+                    }),
                     Command::SetClipboardItem(item) => {
-                        host.action(1, &item.text, item.html.as_deref().unwrap_or(""))
+                        self.writes.borrow_mut().submit(core, |token| {
+                            failure.is_none()
+                                && host.request(
+                                    1,
+                                    &item.text,
+                                    item.html.as_deref().unwrap_or(""),
+                                    token,
+                                    written,
+                                )
+                        })
                     }
+                    _ if failure.is_some() => continue,
                     Command::SetClipboardImage(uri) => host.action(2, &uri, ""),
                     Command::Blur => host.action(3, "", ""),
                     Command::Announce(text) => host.action(4, &text, ""),
@@ -142,7 +212,7 @@ impl Ops {
                     }
                 };
                 if !accepted {
-                    failure = Some("ModuleCx command denied or unavailable");
+                    failure.get_or_insert("ModuleCx command denied or unavailable");
                 }
             }
         }

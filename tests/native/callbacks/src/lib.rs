@@ -110,6 +110,18 @@ impl Calls {
         Ok(())
     }
 
+    pub fn writes(callback: Callback<String>, cx: &mut ModuleCx) -> Result<(), String> {
+        let plain = cx.set_clipboard("one");
+        let mut item = nsh_core::element::ClipboardItem::default();
+        item.text = "two".into();
+        item.html = Some("<b>two</b>".into());
+        let rich = cx.set_clipboard_item(item);
+        spawn(async move {
+            callback.post(format!("{:?} {:?}", plain.await, rich.await));
+        });
+        Ok(())
+    }
+
     pub fn abort_actions(cx: &mut ModuleCx) -> u32 {
         Self::stage(9, cx);
         panic!("abort module actions");

@@ -64,7 +64,7 @@ extern "C" fn answer(
             .unwrap_or(-1);
         let text = result["value"].as_str();
         let context = unsafe { &*context };
-        if let Some(core) = context.ops.0.borrow_mut().as_mut() {
+        if let Some(core) = context.ops.engine.borrow_mut().as_mut() {
             deliver(core, id, index, text);
         }
     }));
