@@ -111,6 +111,28 @@ declare module "nsh" {
     sampleDecay(config: DecayConfig & {from?: number}, fps?: number): number[];
   }
   export const Animated: AnimatedModule;
+  export type MotionName = "fadeIn" | "fadeInUp" | "fadeInDown" | "fadeInLeft" | "fadeInRight" | "zoomIn" | "popIn" | "bounceIn" | "slideInUp" | "slideInDown" | "flipInX" | "flipInY" | "fadeOut" | "fadeOutUp" | "fadeOutDown" | "fadeOutLeft" | "fadeOutRight" | "zoomOut" | "popOut" | "slideOutDown" | "slideOutUp" | "shake" | "headShake" | "wiggle" | "swing" | "pulse" | "heartbeat" | "rubberBand" | "jello" | "tada" | "jump" | "flash" | "spin" | "float" | "breathe" | "sway" | "bob" | "glow";
+  export type MotionChannel = "opacity" | "translateX" | "translateY" | "rotate" | "rotateX" | "rotateY" | "scale" | "scaleX" | "scaleY";
+  export type MotionFrame = Partial<Record<MotionChannel, number | string>> & {offset?: number; easing?: Easing};
+  export type MotionSpring = Pick<SpringConfig, "stiffness" | "damping" | "mass">;
+  export interface MotionPlayOptions extends KeyframeTiming { spring?: MotionSpring; ignoreReduceMotion?: boolean }
+  export interface MotionSpec extends MotionPlayOptions {
+    keyframes: Partial<Record<MotionChannel, KeyframeValue[]>> | MotionFrame[];
+  }
+  export interface MotionPreset extends MotionSpec { kind: "enter" | "exit" | "attention" | "loop" }
+  export interface MotionOptions extends MotionPlayOptions { initial?: Partial<Record<MotionChannel, number>>; enter?: MotionName | MotionSpec }
+  export type MotionTransform = [{translateX: AnimatedValue}, {translateY: AnimatedValue}, {rotate: AnimatedValue},
+    {rotateX: AnimatedValue}, {rotateY: AnimatedValue}, {scaleX: AnimatedNode}, {scaleY: AnimatedNode}];
+  export interface Motion extends Readonly<Record<MotionChannel, AnimatedValue>> {
+    readonly style: { opacity: AnimatedValue; transform: MotionTransform };
+    readonly transform: MotionTransform;
+    play(spec: MotionName | MotionSpec, options?: MotionPlayOptions): Promise<{finished:boolean}>;
+    animation(spec: MotionName | MotionSpec, options?: MotionPlayOptions): CompositeAnimation;
+    stop(): void;
+    reset(): void;
+  }
+  export function createMotion(options?: MotionOptions): Motion;
+  export const motions: Record<MotionName, MotionPreset>;
 
   export type ColorScheme = "light" | "dark";
   export interface Theme {

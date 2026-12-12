@@ -5,16 +5,16 @@ import * as NSH from "nsh";
 const functions = {
   reduceMotion: 0, screenReaderEnabled: 0, openUrl: 1, nativeModule: 1, token: 1, colorScheme: 0, setTheme: 1, setColorScheme: 1,
   windowSize: 0, locale: 0, signal: 1, computed: 1, effect: 1, context: 1, batch: 1, untracked: 1,
-  AnimatedNode: 1, AnimatedValue: 1, createAnimatedValue: 1, ErrorBoundary: 1, cleanup: 1, onCleanup: 1, split: 2, mount: 1,
+  createMotion: 1, AnimatedNode: 1, AnimatedValue: 1, createAnimatedValue: 1, ErrorBoundary: 1, cleanup: 1, onCleanup: 1, split: 2, mount: 1,
   Shader: 1, gpuView: 2, shadersAvailable: 0,
   View: 1, Text: 1, Input: 1, Scroll: 1, Image: 1, Overlay: 1, If: 1, Each: 1, List: 1,
   createView: 0, createText: 1, createInput: 1, insert: 3, remove: 1, deleteNode: 1,
   setText: 2, setStyle: 2, setClass: 2, setDisabled: 2, setInputValue: 2,
   setInputPlaceholder: 2, setInputMaxLength: 2, onPress: 2, onInputChange: 2,
-} satisfies Record<Exclude<keyof typeof NSH, "ROOT_ID" | "Easing" | "Animated" | "Storage" | "host" | "keymap" | "Picker" | "Clipboard" | "platform">, number>;
+} satisfies Record<Exclude<keyof typeof NSH, "ROOT_ID" | "Easing" | "Animated" | "motions" | "Storage" | "host" | "keymap" | "Picker" | "Clipboard" | "platform">, number>;
 
 const names = Object.keys(NSH);
-if (NSH.ROOT_ID !== 1 || names.length !== Object.keys(functions).length + 9 || NSH.Easing.sample.length !== 2 || NSH.Picker.pickFiles.length !== 1 || NSH.platform.select.length !== 1 || NSH.Clipboard.readText.length !== 0 || NSH.keymap.bind.length !== 3 || NSH.host.on.length !== 2 || NSH.Storage.setItem.length !== 2) {
+if (NSH.ROOT_ID !== 1 || names.length !== Object.keys(functions).length + 10 || NSH.Easing.sample.length !== 2 || NSH.Picker.pickFiles.length !== 1 || NSH.platform.select.length !== 1 || NSH.Clipboard.readText.length !== 0 || NSH.keymap.bind.length !== 3 || NSH.host.on.length !== 2 || NSH.Storage.setItem.length !== 2) {
   throw Error("Unexpected public namespace " + names);
 }
 for (const name of Object.keys(functions)) {

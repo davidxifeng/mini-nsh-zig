@@ -175,6 +175,112 @@
     divide:(a,b) => a.div(b), modulo:(a,b) => a.mod(b),
     diffClamp:(a,min,max,options) => a.diffClamp(min,max,options)
   };
+  // Public preset data is materialized only when a caller uses that motion.
+  const motions = {};
+  function preset(name, kind, duration, easing, tracks, alternate = false) {
+    Object.defineProperty(motions, name, {enumerable:true, configurable:true, get() {
+      const keyframes = {};
+      for (const [key, points] of Object.entries(tracks)) {
+        const values = [];
+        for (let i=0; i<points.length; i+=2) values.push({offset:points[i],value:points[i+1]});
+        keyframes[key] = values;
+      }
+      const value = {kind, duration, easing, keyframes, iterations:kind === "loop" ? "infinite" : 1,
+        direction:alternate ? "alternate" : "normal"};
+      Object.defineProperty(motions, name, {value, enumerable:true});
+      return value;
+    }});
+  }
+  const expo = [0.16,1,0.3,1], quart = [0.5,0,0.75,0], sine = [0.37,0,0.63,1];
+  const show = [0,0,1,1], hide = [0,1,1,0];
+  preset("fadeIn","enter",300,"easeOut",{opacity:show});
+  preset("fadeOut","exit",250,"easeIn",{opacity:hide});
+  for (const [edge,key,value] of [["Up","translateY",-24],["Down","translateY",24],["Left","translateX",-24],["Right","translateX",24]]) {
+    preset("fadeIn"+edge,"enter",450,expo,{opacity:show,[key]:[0,key === "translateY" ? -value : value,1,0]});
+    preset("fadeOut"+edge,"exit",300,quart,{opacity:hide,[key]:[0,0,1,value]});
+  }
+  for (const axis of ["X","Y"]) preset("flipIn"+axis,"enter",600,"easeOut",{
+    opacity:[0,0,.6,1,1,1],["rotate"+axis]:[0,90,.4,-20,.6,10,.8,-5,1,0]});
+  for (const [edge,n] of [["Up",-64],["Down",64]]) {
+    preset("slideIn"+edge,"enter",400,expo,{translateY:[0,-n,1,0]});
+    preset("slideOut"+edge,"exit",300,quart,{translateY:[0,0,1,n]});
+  }
+  preset("zoomIn","enter",350,expo,{opacity:show,scale:[0,.9,1,1]});
+  preset("zoomOut","exit",250,quart,{opacity:hide,scale:[0,1,1,.9]});
+  preset("popIn","enter",450,[.34,1.56,.64,1],{opacity:[0,0,.4,1,1,1],scale:[0,.5,1,1]});
+  preset("popOut","exit",300,"easeIn",{opacity:[0,1,.3,1,1,0],scale:[0,1,.3,1.08,1,.5]});
+  preset("bounceIn","enter",650,[.215,.61,.355,1],{opacity:[0,0,.6,1,1,1],scale:[0,.3,.2,1.1,.4,.9,.6,1.03,.8,.97,1,1]});
+  const attention = (name,ms,tracks) => preset(name,"attention",ms,"easeInOut",tracks);
+  attention("shake",500,{translateX:[0,0,.1,-8,.3,8,.5,-8,.7,8,.9,-4,1,0]});
+  attention("headShake",800,{translateX:[0,0,.065,-6,.185,5,.315,-3,.435,2,.5,0,1,0],rotateY:[0,0,.065,-9,.185,7,.315,-5,.435,3,.5,0,1,0]});
+  attention("wiggle",600,{rotate:[0,0,.15,-6,.3,6,.45,-4,.6,4,.75,-2,1,0]});
+  attention("swing",900,{rotate:[0,0,.2,15,.4,-10,.6,5,.8,-5,1,0]});
+  attention("pulse",500,{scale:[0,1,.5,1.06,1,1]});
+  attention("heartbeat",900,{scale:[0,1,.14,1.25,.28,1,.42,1.25,.7,1,1,1]});
+  attention("rubberBand",800,{scaleX:[0,1,.3,1.25,.4,.75,.5,1.15,.65,.95,.75,1.05,1,1],
+    scaleY:[0,1,.3,.75,.4,1.25,.5,.85,.65,1.05,.75,.95,1,1]});
+  attention("jello",800,{scaleX:[0,1,.2,1.12,.4,.92,.6,1.05,.8,.98,1,1],scaleY:[0,1,.2,.88,.4,1.08,.6,.95,.8,1.02,1,1]});
+  attention("tada",900,{scale:[0,1,.1,.9,.2,.9,.3,1.1,.9,1.1,1,1],
+    rotate:[0,0,.1,-3,.2,-3,.3,3,.4,-3,.5,3,.6,-3,.7,3,.8,-3,.9,3,1,0]});
+  attention("jump",700,{translateY:[0,0,.4,-18,.55,-18,.8,0,1,0],scaleY:[0,1,.15,.9,.4,1.05,.8,.92,1,1]});
+  preset("flash","attention",800,"linear",{opacity:[0,1,.25,0,.5,1,.75,0,1,1]});
+  preset("spin","loop",1000,"linear",{rotate:[0,0,1,360]});
+  preset("float","loop",1500,sine,{translateY:[0,0,1,-8]},true);
+  preset("breathe","loop",1800,sine,{scale:[0,1,1,1.05],opacity:[0,1,1,.8]},true);
+  preset("sway","loop",1600,sine,{rotate:[0,-4,1,4]},true);
+  preset("bob","loop",1000,"linear",{translateY:[0,0,.5,-12,1,0]});
+  preset("glow","loop",2000,[.4,0,.6,1],{opacity:[0,1,.5,.5,1,1]});
+
+  const rest = {opacity:1,translateX:0,translateY:0,rotate:0,rotateX:0,rotateY:0,scale:1,scaleX:1,scaleY:1};
+  function resolve(spec,options) {
+    const config = typeof spec === "string" ? motions[spec] : spec;
+    if (!config?.keyframes) throw TypeError("invalid motion");
+    let tracks = config.keyframes;
+    if (Array.isArray(tracks)) {
+      const byName = {};
+      for (const frame of tracks) for (const key of Object.keys(rest)) {
+        if (frame[key] !== undefined) (byName[key] ??= []).push({value:frame[key],offset:frame.offset,easing:frame.easing});
+      }
+      tracks = byName;
+    }
+    return {...config,...options,keyframes:tracks};
+  }
+  function endpoint(c, list, end) {
+    let reverse = c.direction === "reverse" || c.direction === "alternate-reverse";
+    if (end && c.direction?.startsWith("alternate") && typeof c.iterations === "number" && c.iterations % 2 === 0) reverse = !reverse;
+    const key = list[reverse !== end ? list.length-1 : 0];
+    return numeric(key.value ?? key);
+  }
+  function createMotion(options) {
+    const start = options?.enter ? resolve(options.enter, options) : undefined;
+    const m = {};
+    for (const key of Object.keys(rest)) {
+      const list = start?.keyframes[key];
+      m[key] = createAnimatedValue(list?.length ? endpoint(start,list,false) : options?.initial?.[key] ?? rest[key]);
+    }
+    m.transform = [{translateX:m.translateX},{translateY:m.translateY},{rotate:m.rotate},{rotateX:m.rotateX},
+      {rotateY:m.rotateY},{scaleX:m.scale.mul(m.scaleX)},{scaleY:m.scale.mul(m.scaleY)}];
+    m.style = {opacity:m.opacity,transform:m.transform};
+    m.animation = (spec,overrides) => {
+      const config = resolve(spec,overrides);
+      const reduced = !config.ignoreReduceMotion && reduceMotion();
+      const parts = [];
+      for (const [name,list] of Object.entries(config.keyframes)) {
+        if (!Object.hasOwn(rest,name) || !list.length) continue;
+        const toValue = endpoint(config,list,true);
+        if (reduced) parts.push(Animated.timing(m[name],{toValue,duration:0}));
+        else if (config.spring) parts.push(Animated.spring(m[name],{...config.spring,toValue,delay:config.delay}));
+        else parts.push(Animated.keyframes(m[name],{...config,keyframes:list}));
+      }
+      return Animated.parallel(parts);
+    };
+    m.play = (spec,overrides) => m.animation(spec,overrides).start();
+    m.stop = () => { for (const key of Object.keys(rest)) send({op:"stop",node:m[key]._expr.node}); };
+    m.reset = () => { for (const key of Object.keys(rest)) m[key].set(rest[key]); };
+    if (start) m.play(start);
+    return m;
+  }
+
   const names = new Set(["translateX","translateY","rotate","rotateX","rotateY","scale","scaleX","scaleY","perspective"]);
   function bindStyle(node, style, bound) {
     const channels = [];
@@ -190,5 +296,5 @@
     if (bound || channels.length) send({op:"bind",node,channels});
     return channels.length > 0;
   }
-  return {Easing, Animated, AnimatedNode, AnimatedValue, createAnimatedValue, bindStyle};
+  return {Easing, Animated, AnimatedNode, AnimatedValue, createAnimatedValue, bindStyle, motions, createMotion};
 })

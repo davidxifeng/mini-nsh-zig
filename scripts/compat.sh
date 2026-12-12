@@ -43,6 +43,11 @@ grep -q '3 binding errors' "$tmp/imports.err"
 run_case tests/compat/Exports.tsx --expect-text 'Exports checked' \
   --press 'Exports checked' --expect-text 'Native handler checked'
 run_case tests/compat/Fetch/App.tsx --expect-text "asset fetch passed"
+run_case tests/compat/Motion.tsx --expect-layer "card opacity 0" --advance-ms 50 --expect-layer "card y 24" \
+  --advance-ms 100 --expect-layer "card opacity 0.5" --expect-layer "card y 12" --advance-ms 100 --expect-layer "card opacity 1" \
+  --press-id turn --advance-ms 50 --expect-animated "card rotate 90" --expect-layer "card scaleX 0" \
+  --reduce-motion on --press-id hide --expect-text Finished --expect-layer "card opacity 0" --expect-animated "card translateY 24" \
+  --press-id reset --expect-layer "card opacity 1" --expect-layer "card y 0" --expect-layer "card scaleX 1"
 run_case tests/compat/AnimatedStyle.tsx \
   --expect-layer "moving opacity 0" --expect-layer "moving x 3" --press-id go --advance-ms 100 \
   --expect-animated "moving transform.0 53" --expect-layer "moving opacity 0.5" --expect-layer "moving x 53" \
@@ -291,6 +296,7 @@ run_reference() {
         read -r id x y extra <<< "${line#scroll id:}"
         [[ $x == 0 && -n $y && -z $extra ]] || exit 1
         steps+=(--scroll-id "$id $y") ;;
+      'animated id:'*) steps+=(--expect-animated "${line#animated id:}") ;;
       'frame parent:'*) steps+=(--expect-frame "${line#frame }") ;;
       'frame id:'*)
         local frame=${line#frame id:}
@@ -318,6 +324,7 @@ if [[ -n "${NSH_ROOT:-}" ]]; then
   run_reference context App 10
   run_reference core-ref App 6
   run_reference core-error-boundary App 13
+  run_reference core-motion App 12
   run_reference core-list-anchor App 9
   run_reference core-list-position App 6
   run_reference core-list-initial-end App 7

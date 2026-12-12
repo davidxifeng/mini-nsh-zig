@@ -86,7 +86,7 @@ static void bind_animated_style(NshQjsRuntime *rt, uint32_t id, JSValue style) {
     JS_FreeValue(ctx, res);
 }
 
-static const char *animation_exports[] = {"Easing", "Animated", "AnimatedNode", "AnimatedValue", "createAnimatedValue"};
+static const char *animation_exports[] = {"Easing", "Animated", "AnimatedNode", "AnimatedValue", "createAnimatedValue", "createMotion", "motions"};
 
 static int init_animation(JSContext *ctx, JSModuleDef *m) {
     size_t len;
