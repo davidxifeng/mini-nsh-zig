@@ -9,8 +9,10 @@ import subprocess
 import sys
 import tempfile
 
+from sakura_http import exercise_chat, local_gateway
 
-def launch(source, home, *steps):
+
+def relocate(source, home):
     # The process receives no source directory, native flags or library hints.
     # Running the Mach-O directly also avoids Launch Services and activation.
     bundle = home / "Moved アプリ.app"
@@ -20,14 +22,17 @@ def launch(source, home, *steps):
     info = plistlib.loads((contents / "Info.plist").read_bytes())
     assert info["CFBundleExecutable"] == "mini-nsh-app"
     data = home / "data"
-    data.mkdir(exist_ok=True)
     env = dict(os.environ, HOME=str(home))
     env.pop("NSH_ZIG_LIB", None)
     command = [contents / "MacOS/mini-nsh-app", "--headless", "--smoke-test",
                "--home-dir", home, "--data-dir", data, "--viewport", "1180x760"]
     print(f"== {info['CFBundleName']} from relocated bundle ==", flush=True)
-    for sequence in steps:
-        subprocess.run([*command, *sequence], env=env, cwd=home, check=True, timeout=90)
+
+    def run(*steps):
+        data.mkdir(exist_ok=True)
+        subprocess.run([*command, *steps], env=env, cwd=home, check=True, timeout=90)
+
+    return run
 
 
 def fixture():
@@ -46,7 +51,8 @@ def fixture():
         duplicate = subprocess.run(command, capture_output=True, text=True, timeout=30)
         assert duplicate.returncode and "new .app path" in duplicate.stderr
         shutil.rmtree(source)
-        launch(output, root, ["--expect-text", "Count: 0", "--press", "Increment (+1)", "--expect-text", "Count: 1"])
+        run = relocate(output, root)
+        run("--expect-text", "Count: 0", "--press", "Increment (+1)", "--expect-text", "Count: 1")
 
 
 def main():
@@ -57,30 +63,51 @@ def main():
         fixture()
         return
     with tempfile.TemporaryDirectory() as tmp:
-        launch(args.apps / "Sakura.app", Path(tmp).resolve(),
-               ["--await-native", "5000", "--expect-window-title", "Sakura", "--expect-id", "chat-input",
-                "--fill-id", "chat-input Hello 桜", "--press-id", "open-settings", "--advance-ms", "350",
-                "--expect-dialog", '{"role":"dialog"}', "--press", "Cancel", "--advance-ms", "350",
-                "--expect-dialog", '{"role":"none"}', "--expect-input", "chat-input Hello 桜"])
+        run = relocate(args.apps / "Sakura.app", Path(tmp).resolve())
+        run("--await-native", "5000", "--expect-window-title", "Sakura", "--expect-id", "chat-input",
+            "--fill-id", "chat-input Hello 桜", "--press-id", "open-settings", "--advance-ms", "350",
+            "--expect-dialog", '{"role":"dialog"}', "--press", "Cancel", "--advance-ms", "350",
+            "--expect-dialog", '{"role":"none"}', "--expect-input", "chat-input Hello 桜")
+    with tempfile.TemporaryDirectory() as tmp, local_gateway() as gateway:
+        home = Path(tmp).resolve()
+        run = relocate(args.apps / "Sakura.app", home)
+        exercise_chat(gateway, home / "data", run, run)
     with tempfile.TemporaryDirectory() as tmp:
-        launch(args.apps / "LivLiv Studio.app", Path(tmp).resolve(),
-               ["--await-native", "20000", "--expect-text", "Kujira · 1024×1536 · 42 layers · 2 soft parts",
-                "--next-frame", "--press-id", "pet", "--expect-frame", "pet-root 0 0 340 460",
-                "--next-frame", "--press-id", "pet", "--expect-desktop", '{"windows":0}'])
+        run = relocate(args.apps / "LivLiv Studio.app", Path(tmp).resolve())
+        run("--await-native", "20000", "--expect-text", "Kujira · 1024×1536 · 42 layers · 2 soft parts",
+            "--next-frame", "--press-id", "pet", "--expect-frame", "pet-root 0 0 340 460",
+            "--next-frame", "--press-id", "pet", "--expect-desktop", '{"windows":0}',
+            "--press-id", "mode-scene", "--await-native", "30000", "--next-frame", "--advance-ms", "250",
+            "--expect-absent", "waiting for GPU frame…", "--expect-text", "-28°", "--expect-text", "16°",
+            "--touch", "start 300 300", "--touch", "move 340 320", "--touch", "end 340 320", "--next-frame",
+            "--expect-text", "-46°", "--expect-text", "22°")
     with tempfile.TemporaryDirectory() as tmp:
         home = Path(tmp).resolve()
         vault, data = home / "vault", home / "data"
         vault.mkdir()
         data.mkdir()
-        (vault / "note.md").write_text("# Local\n")
+        note = vault / "note.md"
+        note.write_text("# Local\n")
+        (vault / "other.md").write_text("# Other\n")
         prefs = data / "storage.json"
         prefs.write_text(json.dumps({"vault.root": str(vault), "prefs.locale": "en", "prefs.uiFontSize": "14"}))
-        ready = ["--await-native", "5000", "--expect-window-title", "StoatMD — vault", "--expect-text", "note",
-                 "--choose-menu", '{"path":["StoatMD","Settings…"]}', "--switch-engine", "child",
-                 "--await-native", "5000", "--expect-id", "settings-window", "--press-id", "settings-tab-font"]
-        launch(args.apps / "StoatMD.app", home,
-               [*ready, "--press-id", "ui-font-size-inc", "--switch-engine", "main", "--advance-ms", "55"],
-               [*ready, "--expect-text", "15"])
+        ready = ["--await-native", "5000", "--expect-window-title", "StoatMD — vault", "--expect-text", "note"]
+        settings = ["--choose-menu", '{"path":["StoatMD","Settings…"]}', "--switch-engine", "child",
+                    "--await-native", "5000", "--expect-id", "settings-window", "--press-id", "settings-tab-font"]
+        run = relocate(args.apps / "StoatMD.app", home)
+        run(*ready, "--press-id", "sidebar-row-note.md", "--await-native", "5000",
+            "--editor", r'document-editor {"expect":"# Local\n","select":[8,8]}',
+            "--editor", r'document-editor {"insert":"桜 🍎 sample","expect":"# Local\n桜 🍎 sample"}',
+            "--advance-ms", "700", "--await-native", "5000", "--press-id", "mode-split",
+            "--advance-ms", "300", "--expect-text", "桜 🍎 sample",
+            "--fill-id", "sidebar-search sample", "--advance-ms", "210", "--await-native", "5000",
+            "--expect-absent", "other", "--expect-text", "note", "--press-id", "sidebar-search-clear",
+            "--advance-ms", "210", "--await-native", "5000", "--expect-text", "other",
+            *settings, "--press-id", "ui-font-size-inc", "--switch-engine", "main", "--advance-ms", "55")
+        assert note.read_text() == "# Local\n桜 🍎 sample"
+        (vault / "newest.md").write_text("# Newest\n")
+        run(*ready, "--expect-text", "newest", "--editor", r'document-editor {"expect":"# Local\n桜 🍎 sample"}',
+            *settings, "--expect-text", "15")
         assert json.loads(prefs.read_text())["prefs.uiFontSize"] == "15"
 
 

@@ -1,5 +1,7 @@
 """Drive Sakura's actual direct-mode workspace against an isolated HTTP/SSE gateway."""
 import argparse
+from contextlib import contextmanager
+from functools import partial
 from email.parser import BytesParser
 from email.policy import default
 import shutil
@@ -11,24 +13,6 @@ import sqlite3
 import subprocess
 import tempfile
 import threading
-
-repo = Path(__file__).resolve().parents[1]
-parser = argparse.ArgumentParser()
-parser.add_argument("plugins", type=Path, nargs=3)
-parser.add_argument("library", type=Path)
-parser.add_argument("--sakura", type=Path, default=repo.parent / "sakura")
-parser.add_argument("--livliv", type=Path, default=repo.parent / "livliv-nsh")
-parser.add_argument("--bin", type=Path, default=repo / "zig-out/bin/mini-nsh-zig")
-args = parser.parse_args()
-app = [args.bin.resolve()]
-for plugin in args.plugins:
-    app.extend(["--native", plugin.resolve(strict=True)])
-app.extend(["--dependency-root", args.livliv / "ext/livliv-nsh-native"])
-
-
-def run(*options):
-    subprocess.run([*app, *options], timeout=30, check=True,
-                   env={**os.environ, "NSH_ZIG_LIB": str(args.library.resolve(strict=True))})
 
 
 class Kikyo(BaseHTTPRequestHandler):
@@ -92,7 +76,7 @@ class Kikyo(BaseHTTPRequestHandler):
                 self.server.stopped.set()
 
 
-def upload(root, server):
+def upload(root, server, args, run):
     project = root / "upload"
     project.mkdir()
     for name in ("kikyo.ts", "kikyoFiles.ts"):
@@ -128,54 +112,86 @@ uploadFileToKikyo(base,file,"桜.bin","application/octet-stream","audio").then(r
             shutil.rmtree(project)
 
 
-def exercise(root, server):
+@contextmanager
+def local_gateway():
+    with ThreadingHTTPServer(("127.0.0.1", 0), Kikyo) as server:
+        worker = threading.Thread(target=server.serve_forever, daemon=True)
+        worker.start()
+        try:
+            yield server
+        finally:
+            server.shutdown()
+            worker.join()
+
+
+def exercise_chat(server, data, start, restart):
     port = str(server.server_port)
-    entry = args.sakura / "App.tsx"
-    archive = root / "workspace.nshbc"
-    run("--compile", entry, "-o", archive)
-    for mode, source in [("--tsx", entry), ("--bytecode", archive)]:
-        server.paths, server.chats, server.stopped = [], [], threading.Event()
-        data = root / mode[2:]
-        data.mkdir()
-        settings = {"baseUrl": "http://127.0.0.1:" + port, "runtimeMode": "direct",
-                    "voiceAutoRead": False, "avatarEnabled": False, "trayEnabled": False}
-        (data / "storage.json").write_text(json.dumps({"sakura.settings.v1": json.dumps(settings)}))
-        flags = ["--headless", "--smoke-test", "--home-dir", root, "--data-dir", data, "--plugin-dir", root,
-                 "--test-http-port", port, "--viewport", "1180x780"]
-        print(f"== Sakura direct chat {mode} ==", flush=True)
-        try:
-            run(*flags, mode, source, "--await-native", "5000", "--expect-window-title", "Sakura",
-                "--expect-text", "local-test", "--fill-id", "chat-input Hello",
-                "--press-id", "send-button", "--await-native", "5000", "--advance-ms", "150",
-                "--expect-text", "桜の返信", "--fill-id", "chat-input Second",
-                "--press-id", "send-button", "--await-text", "5000 Partial reply",
-                "--press-id", "stop-button", "--await-native", "5000", "--advance-ms", "200",
-                "--expect-text", "Stopped", "--expect-text", "Partial reply")
-        finally:
-            print("Gateway requests", server.paths, flush=True)
-        assert server.stopped.wait(2)
-        first, second = server.chats
-        assert first["model"] == "local-test" and first["stream"] is True
-        assert first["messages"][-1]["content"] == "Hello"
-        assert [m["content"] for m in second["messages"][-3:]] == ["Hello", "桜の返信", "Second"]
-        db = sqlite3.connect((data / "sakura.sqlite").as_uri() + "?mode=ro", uri=True)
-        try:
-            chats = [json.loads(row[0]) for row in db.execute("SELECT payload_json FROM conversation_payloads")]
-        finally:
-            db.close()
-        messages = next(chat["messages"] for chat in chats if len(chat["messages"]) == 4)
-        assert messages[1]["status"] == "done" and messages[1]["content"] == "桜の返信"
-        assert messages[1]["metrics"]["completionTokens"] == 5 and messages[1]["metrics"]["route"] == "local-gateway"
-        assert messages[3]["status"] == "stopped" and messages[3]["content"] == "Partial reply"
-        run(*flags, "--bytecode", archive, "--await-native", "5000",
-            "--expect-text", "桜の返信", "--expect-text", "Partial reply", "--expect-text", "Stopped")
-        assert len(server.chats) == 2
-
-
-with tempfile.TemporaryDirectory() as folder, ThreadingHTTPServer(("127.0.0.1", 0), Kikyo) as gateway:
-    threading.Thread(target=gateway.serve_forever, daemon=True).start()
+    server.paths, server.chats, server.stopped = [], [], threading.Event()
+    data.mkdir()
+    settings = {"baseUrl": "http://127.0.0.1:" + port, "runtimeMode": "direct",
+                "voiceAutoRead": False, "avatarEnabled": False, "trayEnabled": False}
+    (data / "storage.json").write_text(json.dumps({"sakura.settings.v1": json.dumps(settings)}))
+    flags = ["--test-http-port", port]
     try:
-        upload(Path(folder).resolve(), gateway)
-        exercise(Path(folder).resolve(), gateway)
+        start(*flags, "--await-native", "5000", "--expect-window-title", "Sakura",
+              "--expect-text", "local-test", "--fill-id", "chat-input Hello",
+              "--press-id", "send-button", "--await-native", "5000", "--advance-ms", "150",
+              "--expect-text", "桜の返信", "--fill-id", "chat-input Second",
+              "--press-id", "send-button", "--await-text", "5000 Partial reply",
+              "--press-id", "stop-button", "--await-native", "5000", "--advance-ms", "200",
+              "--expect-text", "Stopped", "--expect-text", "Partial reply")
     finally:
-        gateway.shutdown()
+        print("Gateway requests", server.paths, flush=True)
+    assert server.stopped.wait(2)
+    first, second = server.chats
+    assert first["model"] == "local-test" and first["stream"] is True
+    assert first["messages"][-1]["content"] == "Hello"
+    assert [m["content"] for m in second["messages"][-3:]] == ["Hello", "桜の返信", "Second"]
+    db = sqlite3.connect((data / "sakura.sqlite").as_uri() + "?mode=ro", uri=True)
+    try:
+        chats = [json.loads(row[0]) for row in db.execute("SELECT payload_json FROM conversation_payloads")]
+    finally:
+        db.close()
+    messages = next(chat["messages"] for chat in chats if len(chat["messages"]) == 4)
+    assert messages[1]["status"] == "done" and messages[1]["content"] == "桜の返信"
+    assert messages[1]["metrics"]["completionTokens"] == 5 and messages[1]["metrics"]["route"] == "local-gateway"
+    assert messages[3]["status"] == "stopped" and messages[3]["content"] == "Partial reply"
+    restart(*flags, "--await-native", "5000",
+            "--expect-text", "桜の返信", "--expect-text", "Partial reply", "--expect-text", "Stopped")
+    assert len(server.chats) == 2
+
+
+def main():
+    repo = Path(__file__).resolve().parents[1]
+    parser = argparse.ArgumentParser()
+    parser.add_argument("plugins", type=Path, nargs=3)
+    parser.add_argument("library", type=Path)
+    parser.add_argument("--sakura", type=Path, default=repo.parent / "sakura")
+    parser.add_argument("--livliv", type=Path, default=repo.parent / "livliv-nsh")
+    parser.add_argument("--bin", type=Path, default=repo / "zig-out/bin/mini-nsh-zig")
+    args = parser.parse_args()
+    app = [args.bin.resolve()]
+    for plugin in args.plugins:
+        app.extend(["--native", plugin.resolve(strict=True)])
+    app.extend(["--dependency-root", args.livliv / "ext/livliv-nsh-native"])
+
+    def run(*options):
+        subprocess.run([*app, *options], timeout=30, check=True,
+                       env={**os.environ, "NSH_ZIG_LIB": str(args.library.resolve(strict=True))})
+
+    with tempfile.TemporaryDirectory() as folder, local_gateway() as gateway:
+        root = Path(folder).resolve()
+        upload(root, gateway, args, run)
+        entry = args.sakura / "App.tsx"
+        archive = root / "workspace.nshbc"
+        run("--compile", entry, "-o", archive)
+        for mode, source in [("--tsx", entry), ("--bytecode", archive)]:
+            print(f"== Sakura direct chat {mode} ==", flush=True)
+            data = root / mode[2:]
+            launch = partial(run, "--headless", "--smoke-test", "--home-dir", root, "--data-dir", data,
+                             "--plugin-dir", root, "--viewport", "1180x780")
+            exercise_chat(gateway, data, partial(launch, mode, source), partial(launch, "--bytecode", archive))
+
+
+if __name__ == "__main__":
+    main()
