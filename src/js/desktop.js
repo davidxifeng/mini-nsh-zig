@@ -1,7 +1,7 @@
 // Compiled into the project graph only when an app imports nsh/desktop.
 // The main window exists implicitly for mount(() => <View .../>).
 import { computed, effect, signal, untracked } from "nsh";
-import { menuStroke, publishMenu, displaySnapshot, configureWindow, titleBarInset } from "nsh:rt";
+import { registerShortcut, menuStroke, publishMenu, displaySnapshot, configureWindow, titleBarInset } from "nsh:rt";
 
 export const isAvailable = true;
 // Share the same display objects until the platform reports a change.
@@ -80,6 +80,14 @@ function shell(op, options) {
 function dispatchShell(json) {
   const message = JSON.parse(json);
   const name = message.event;
+  if (name === "shortcut") {
+    const entry = globalKeys.get(message.stroke);
+    if (entry && entry.version === message.version) {
+      const fn = entry.fn;
+      fn();
+    }
+    return;
+  }
   if (name === "tray") {
     if (tray && tray.version === message.version) {
       const fn = tray.actions[message.tag];
@@ -244,5 +252,29 @@ export const Tray = Object.freeze({
     shell("tray",{rows,version,title,left:options.titlePlacement === "left",
       clicks:!!actions[0],icon:imageURL(options.icon),tooltip:options.tooltip});
     tray = {version,actions};
+  }
+});
+
+const globalKeys = new Map();
+let nextKey = 0;
+export const GlobalShortcut = Object.freeze({
+  register(key,fn) {
+    if (typeof fn !== "function") throw TypeError("GlobalShortcut.register requires a function");
+    const stroke = menuStroke(key) & 65535;
+    const version = ++nextKey;
+    globalKeys.set(stroke,{version,fn});
+    return registerShortcut(JSON.stringify({stroke,version}),dispatchShell).then(Boolean,() => false).then(ok => {
+      if (globalKeys.get(stroke)?.version !== version) return false;
+      if (!ok) globalKeys.delete(stroke);
+      return ok;
+    });
+  },
+  unregister(key) {
+    const stroke = menuStroke(key) & 65535;
+    if (globalKeys.delete(stroke)) shell("unregister",{stroke});
+  },
+  unregisterAll() {
+    globalKeys.clear();
+    shell("unregister");
   }
 });

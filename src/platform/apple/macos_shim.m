@@ -1357,6 +1357,7 @@ static NSImage *data_image(NSString *key) {
 
 #include "menu.inc"
 #include "tray.inc"
+#include "hotkeys.inc"
 #include "shell.inc"
 #include "slider.inc"
 

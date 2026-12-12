@@ -71,6 +71,13 @@ run_case tests/compat/Resizable.tsx --viewport 801x360 \
   --touch "move 420 80" --touch "end 420 80" --expect-text "420 changes 1 editor 360/239" \
   --adjust "label:Adjust sidebar width decrement" --adjust "label:Adjust sidebar width 410" \
   --press-id lock --adjust "label:Adjust sidebar width increment" --expect-text "410 changes 2 editor 360/239"
+run_case tests/compat/GlobalShortcut.tsx --await-native 500 --expect-text "app +a +b -unsupported" \
+  --expect-desktop '{"shortcuts":2}' --desktop-event '{"event":"shortcut","key":"mod+shift+k"}' \
+  --desktop-event '{"event":"shortcut","key":"alt+f10"}' --expect-text "app +a +b -unsupported a b" \
+  --press Replace --await-native 500 --expect-desktop '{"shortcuts":2}' \
+  --desktop-event '{"event":"shortcut","key":"mod+shift+k"}' --expect-text "app +a +b -unsupported a b +c c" \
+  --press Remove --desktop-event '{"event":"shortcut","key":"mod+shift+k","absent":true}' --expect-desktop '{"shortcuts":1}' \
+  --press Clear --expect-desktop '{"shortcuts":0}' --desktop-event '{"event":"shortcut","key":"alt+f10","absent":true}'
 run_case tests/compat/Tray/App.tsx \
   --expect-desktop '{"tray":true,"title":"🌸1","tooltip":"Demo 1","template":true,"left":true,"path":["Run"],"icon":true}' \
   --expect-desktop '{"tray":true,"path":["Nested","Stop"],"disabled":true}' \

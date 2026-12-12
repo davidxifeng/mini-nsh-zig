@@ -892,6 +892,12 @@ declare module "nsh/desktop" {
     perform(role: MenuRole): void;
     setMenuBar(mode: "shown" | "autoHide"): void;
   };
+  export interface GlobalShortcutModule {
+    register(shortcut:string, onPress:() => void): Promise<boolean>;
+    unregister(shortcut:string): void;
+    unregisterAll(): void;
+  }
+  export const GlobalShortcut: GlobalShortcutModule;
   export interface TrayClickEvent { bounds: DisplayBounds | null }
   export interface TrayTitleRun { text: string; color?: string }
   export interface TrayOptions {

@@ -10,6 +10,7 @@
 @property(nonatomic) BOOL offscreen, closed, quitting, finished, hidden;
 @property(nonatomic) NSUInteger sent;
 @property(nonatomic,strong) NshTray *tray;
+@property(nonatomic,strong) NshHotkeys *keys;
 - (void)emit:(NSDictionary *)message;
 - (void)quit;
 - (void)command:(NSDictionary *)command;
@@ -97,7 +98,9 @@ void macos_shell_command(void **owner, NshMacSurface *s, const uint8_t *bytes, s
     NshShell *shell = (__bridge NshShell *)*owner;
     if (!shell) {
         shell = [NshShell new];
-        shell.context = *ctx;
+        NshMacRequest events = *ctx;
+        events.id = 0;
+        shell.context = events;
         shell.answer = answer;
         shell.window = s->window;
         shell.offscreen = s->offscreen;
@@ -111,7 +114,20 @@ void macos_shell_command(void **owner, NshMacSurface *s, const uint8_t *bytes, s
         *owner = (__bridge_retained void *)shell;
     }
     NSDictionary *cmd = alert_json(bytes,len);
-    if ([cmd[@"op"] isEqual:@"tray"]) {
+    if (ctx->id) {
+        if (!shell.keys) {
+            shell.keys = [NshHotkeys new];
+            shell.keys.offscreen = shell.offscreen;
+            __weak NshShell *weak = shell;
+            shell.keys.emit = ^(NSDictionary *message) { [weak emit:message]; };
+        }
+        BOOL ok = [cmd[@"stroke"] isKindOfClass:NSNumber.class] &&
+            [shell.keys registerStroke:[cmd[@"stroke"] unsignedShortValue] version:cmd[@"version"]];
+        answer(ctx,ok ? 1 : 0,NULL,0);
+    } else if ([cmd[@"op"] isEqual:@"unregister"]) {
+        if ([cmd[@"stroke"] isKindOfClass:NSNumber.class]) [shell.keys remove:[cmd[@"stroke"] unsignedShortValue]];
+        else [shell.keys clear];
+    } else if ([cmd[@"op"] isEqual:@"tray"]) {
         if ([cmd[@"remove"] isEqual:@YES]) {
             [shell.tray remove];
             shell.tray = nil;
@@ -130,6 +146,7 @@ void macos_shell_command(void **owner, NshMacSurface *s, const uint8_t *bytes, s
 void macos_shell_close(void *owner) {
     NshShell *shell = (__bridge_transfer NshShell *)owner;
     shell.closed = YES;
+    [shell.keys clear];
     [shell.tray remove];
     if (!shell.offscreen && NSApp.delegate == shell) NSApp.delegate = shell.originalDelegate;
 }
@@ -145,11 +162,20 @@ uint8_t macos_shell_test(void *owner, const uint8_t *bytes, size_t len, bool emi
         return [shell.tray check:test] ? 1 : 0;
     }
     if (!emit) {
-        NSDictionary *state = @{@"quitMode":shell.mode,@"hidden":@(shell.hidden),@"quit":@(shell.finished)};
+        NSDictionary *state = @{@"quitMode":shell.mode,@"hidden":@(shell.hidden),@"quit":@(shell.finished),@"shortcuts":@(shell.keys.byStroke.count)};
         for (NSString *key in test) if (![state[key] isEqual:test[key]]) return 0;
     } else {
         NSString *name = test[@"event"];
-        if ([name isEqual:@"trayClick"] && shell.tray.clicks) [shell.tray click:nil];
+        if ([name isEqual:@"shortcut"]) {
+            extern uint32_t nsh_menu_stroke(const char *,size_t);
+            NSString *key = test[@"key"];
+            if (![key isKindOfClass:NSString.class] || shell.keys.handler) return 0;
+            uint16_t stroke = (uint16_t)nsh_menu_stroke(key.UTF8String,[key lengthOfBytesUsingEncoding:NSUTF8StringEncoding]);
+            if (!stroke) return 0;
+            NshShortcut *entry = shell.keys.byStroke[@(stroke)];
+            if ([test[@"absent"] isEqual:@YES]) return entry ? 0 : 1;
+            if (![shell.keys fire:entry]) return 0;
+        } else if ([name isEqual:@"trayClick"] && shell.tray.clicks) [shell.tray click:nil];
         else if ([name isEqual:@"trayMenu"] && shell.tray.menu) {
             if (!test_menu_item(shell.tray.menu,test,true)) return 0;
         } else if ([name isEqual:@"reopen"]) [shell applicationShouldHandleReopen:nil hasVisibleWindows:!shell.hidden];

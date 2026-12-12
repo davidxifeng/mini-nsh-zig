@@ -1,6 +1,6 @@
 // Operation numbers match core/desktop.zig. All JS references stay on the
 // engine thread, including while waiting for AppKit to answer.
-enum { CLIP_TEXT, CLIP_ITEM, CLIP_READ, CLIP_HAS, CLIP_FILES, OPEN_URL, CLIP_WRITE_IMAGE, CLIP_HAS_IMAGE, CLIP_IMAGE, PICK_FILES, PICK_IMAGES, SHOW_ALERT };
+enum { CLIP_TEXT, CLIP_ITEM, CLIP_READ, CLIP_HAS, CLIP_FILES, OPEN_URL, CLIP_WRITE_IMAGE, CLIP_HAS_IMAGE, CLIP_IMAGE, PICK_FILES, PICK_IMAGES, SHOW_ALERT, REGISTER_SHORTCUT = 16 };
 static JSValue picker_result(JSContext *ctx, void *pick);
 typedef struct {
     JSContext *ctx;
@@ -51,7 +51,7 @@ void qjs_desktop_finish(DesktopPromise *p, int status, const char *data, size_t 
             case PICK_FILES: case PICK_IMAGES: value = picker_result(ctx, pick); break;
             case CLIP_TEXT: case CLIP_ITEM: value = JS_NewString(ctx, status ? "written" : "failed"); break;
             case CLIP_READ: value = JS_NewStringLen(ctx, data, len); break;
-            case CLIP_HAS: case CLIP_HAS_IMAGE: value = JS_NewBool(ctx, status); break;
+            case REGISTER_SHORTCUT: case CLIP_HAS: case CLIP_HAS_IMAGE: value = JS_NewBool(ctx, status); break;
             case SHOW_ALERT: case CLIP_FILES: {
                 char *json = js_strndup(ctx, data, len);
                 value = json ? JS_ParseJSON(ctx, json, len, p->op == SHOW_ALERT ? "<alert>" : "<clipboard>") : JS_EXCEPTION;
@@ -84,6 +84,11 @@ void qjs_desktop_finish(DesktopPromise *p, int status, const char *data, size_t 
 }
 
 static JSValue desktop_call(JSContext *ctx, JSValue self, int argc, JSValue *argv, int op) {
+    if (op == REGISTER_SHORTCUT && argc > 1 && JS_IsFunction(ctx, argv[1])) {
+        NshQjsRuntime *rt = get_rt(ctx);
+        JS_FreeValue(ctx,rt->shell_handler);
+        rt->shell_handler = JS_DupValue(ctx,argv[1]);
+    }
     DesktopPromise *p = js_mallocz(ctx, sizeof(*p));
     if (!p) return JS_EXCEPTION;
     p->ctx = ctx;

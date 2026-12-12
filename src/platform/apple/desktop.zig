@@ -133,8 +133,10 @@ pub const Service = struct {
         }
         for (batch.commands) |cmd| {
             var ctx = Context{ .engine = engine, .generation = batch.generation, .id = cmd.id };
-            if (cmd.op == .shell) {
-                if (self.surface) |surface| macos_shell_command(&self.shell, surface, cmd.value.ptr, cmd.value.len, &ctx, Context.reply, batch);
+            if (cmd.op == .shell or cmd.op == .register_shortcut) {
+                if (self.surface) |surface| {
+                    macos_shell_command(&self.shell, surface, cmd.value.ptr, cmd.value.len, &ctx, Context.reply, batch);
+                } else if (cmd.op == .register_shortcut) Context.reply(&ctx, 0, null, 0);
                 continue;
             }
             if (cmd.op == .app_menu or cmd.op == .popup_menu or cmd.op == .menu_role) {

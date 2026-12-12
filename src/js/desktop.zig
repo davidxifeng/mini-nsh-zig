@@ -30,7 +30,7 @@ pub const Pending = struct {
         const scheme = if (op == .open_url) try system.urlScheme(value) else null;
         if (rt.core.assets) |assets| if (assets.desktop) |rules| {
             const allowed = switch (op) {
-                .alert => true,
+                .alert, .register_shortcut => true,
                 .pick_files, .pick_images => rules.value.picker,
                 .open_url => rules.value.allows(scheme.?),
                 else => rules.value.clipboard,

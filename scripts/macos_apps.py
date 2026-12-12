@@ -354,6 +354,38 @@ mount(() => <View>
 </View>);
 """, ["--expect-text", "Save", "--press-id", "save", "--expect-text", "Saved", "--expect-absent", "Save"],
           lambda root: copy(root, "sakura", "nsh.json", "theme.json", "src/ui/Button.tsx", "src/ui/Icon.tsx", "src/ui/Progress.tsx"))
+    probe(directory, "sakura-desktop", """
+import { mount, signal, Text, View } from "nsh";
+import { Application } from "nsh/desktop";
+import { setupDesktopShell, updateDesktopShortcut, setTrayEnabled, teardownDesktopShell, focusMainWindow } from "./src/services/desktopWindows";
+const log = signal("app");
+const note = name => log.update(s => s+" "+name);
+const callbacks = {
+  onOpenMain() { focusMainWindow(); note("main"); },
+  onCaptureAndAsk() { note("capture"); }, onQuickAsk() { note("quick"); },
+  onTogglePet() { note("pet"); }, onNewChat() { note("chat"); }, onQuit() { Application.quit(); }
+};
+Application.on("quit",() => { teardownDesktopShell(); note("quit"); });
+setupDesktopShell({trayEnabled:true,shortcut:"mod+shift+k",callbacks});
+mount(() => <View>
+  <Text>{log()}</Text>
+  <Text onPress={() => updateDesktopShortcut("mod+alt+space",() => note("new"))}>Rebind</Text>
+  <Text onPress={() => setTrayEnabled(false,callbacks)}>Hide tray</Text>
+  <Text onPress={() => setTrayEnabled(true,callbacks)}>Restore tray</Text>
+</View>);
+""", ["--await-native", "500", "--expect-desktop", '{"tray":true,"title":"Sakura","tooltip":"Sakura AI Assistant","template":true}',
+      "--expect-desktop", '{"shortcuts":1,"quitMode":"explicit"}', "--desktop-event", '{"event":"trayClick"}',
+      "--desktop-event", '{"event":"trayMenu","path":["Toggle Desktop Pet"]}',
+      "--desktop-event", '{"event":"shortcut","key":"mod+shift+k"}', "--expect-text", "app quick pet quick",
+      "--desktop-event", '{"event":"lastWindowClosed"}', "--expect-desktop", '{"hidden":true,"quit":false}',
+      "--desktop-event", '{"event":"reopen"}', "--expect-desktop", '{"hidden":false}', "--expect-text", "app quick pet quick main",
+      "--press", "Rebind", "--await-native", "500", "--desktop-event", '{"event":"shortcut","key":"mod+shift+k","absent":true}',
+      "--desktop-event", '{"event":"shortcut","key":"mod+alt+space"}', "--expect-text", "app quick pet quick main new",
+      "--press", "Hide tray", "--expect-desktop", '{"tray":false}', "--expect-desktop", '{"quitMode":"platform"}',
+      "--press", "Restore tray", "--desktop-event", '{"event":"trayMenu","path":["Quit Sakura"]}',
+      "--expect-text", "app quick pet quick main new quit", "--expect-desktop", '{"quit":true,"shortcuts":0}',
+      "--expect-desktop", '{"tray":false}'],
+          lambda root: copy(root, "sakura", "nsh.json", "theme.json", "src/services/desktopWindows.ts"))
     probe(directory, "sakura-sheet", """
 import { mount, signal, Text, View } from "nsh";
 import { Sheet } from "./src/ui/Sheet";
