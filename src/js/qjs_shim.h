@@ -134,7 +134,8 @@ typedef struct NshJsHostCallbacks {
     void (*set_disabled)(void* userdata, uint32_t id, uint8_t disabled);
     void (*set_input_max_length)(void* userdata, uint32_t id, uint32_t max_length);
     void (*listen)(void* userdata, uint32_t id, uint8_t event_kind, uint8_t enabled);
-    void (*set_list_config)(void* userdata, uint32_t list_id, uint32_t item_count, float item_height, uint32_t overscan, uint8_t variable, uint8_t initial_end, uint32_t initial_index, uint32_t prepend, float start_threshold, float end_threshold);
+    void (*set_list_config)(void* userdata, uint32_t list_id, uint32_t item_count, float item_height, uint32_t overscan, uint8_t height_mode, /* fixed=0, measured=1, fixed with separator=2 */ uint8_t initial_end, uint32_t initial_index, uint32_t prepend, float start_threshold, float end_threshold);
+    void (*set_list_extra)(void* userdata, uint32_t list_id, uint8_t role, uint32_t node_id);
     void (*set_list_cell)(void* userdata, uint32_t list_id, uint32_t slot_id, uint32_t cell_node_id);
 
     uint32_t (*signal_create)(void* userdata);

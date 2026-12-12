@@ -18,7 +18,19 @@ The shared-signal test registers 1,024 effects on one signal and checks all 21,5
 - [Window and height index](../src/core/list.zig) follows the pool and sparse row-delta approach in NSH's `crates/nsh-core/src/core/list.rs`. A stationary window needs no reconciliation. On movement, returning rows claim their previous slots before spare slots are assigned to new rows. Fixed rows use arithmetic. Variable rows use a sparse Fenwick tree, with logarithmic offset lookup and updates. Unknown rows contribute their estimated size.
 - [Runtime bindings](../src/js/qjs_shim.c) share one computed source and create a per-cell computed accessor on first read. A replacement source can re-read the bound items. Strict equality suppresses subsequent binding updates when the item is unchanged. [ListUpdates](../tests/compat/ListUpdates.tsx) checks three indexed reads for three rows in a 100,000-item source, one binding update after a one-row change and cleanup on disposal.
 - [Reactive edges](../src/core/reactive.zig) store reciprocal indices as in NSH's `reactive.rs`. Removing an edge by swapping the last entry into its place repairs one reverse index. Each edge now carries two 32-bit indices on each side.
-- [Position tests](../tests/compat/ListPosition.tsx) cover fixed and measured heights, index and end positioning, user scroll, resize and shrink. The upstream `core-list-position` and `core-list-initial-end` scripts add empty, short and oversized rows. The fixtures use absolute vertical offsets. Horizontal lists, prepend anchoring, and paced overscan remain open.
+- [Position tests](../tests/compat/ListPosition.tsx) cover fixed and measured heights, index and end positioning, user scroll, resize and shrink. The upstream `core-list-position` and `core-list-initial-end` scripts add empty, short and oversized rows. The fixtures use absolute vertical offsets. Horizontal lists remain open.
+
+## Prepending and prefetching
+
+The upstream `core-list-anchor` case checks that a plain list at offset zero shows a prepend immediately. A list with top pagination keeps the previous first row in place. For a reader partway through a row, Core carries the row index and the offset inside it through measurement. Array prepends check the previous sequence, which can take linear time. Indexed sources can supply a splice tuple to avoid reading every item.
+
+Interactive Apple backends request one display callback at a time. A jump binds visible rows first. Smaller scrolls may also bind up to two rows ahead. Background filling shares a four-row budget across lists per frame, prioritizing the scroll direction. Explicit initial positions and anchor corrections settle with the full buffer. The trace field `deferred_rows` reports the remaining work. The [paced fixture](../tests/compat/ListPaced.tsx) has three visible rows and six spare rows per side. Its first commit binds three rows and defers six. Jumping to offset 800 binds three and defers twelve. The next simulated frame binds four and leaves eight.
+
+```sh
+./zig-out/bin/mini-nsh-zig --headless --trace --tsx tests/compat/ListPaced.tsx --next-frame --scroll-id "feed 800" --next-frame
+```
+
+The paired benchmark below keeps immediate overscan for consistent workloads across revisions. It does not exercise display scheduling.
 
 ## Reproduce
 

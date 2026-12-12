@@ -33,7 +33,8 @@ typedef struct {
     JSValue previous, key, load[2];
     float threshold[2];
     JSValue items_fn;
-    JSValue render_fn;
+    JSValue render_fn, separator;
+    float fixed_height;
     NshListSlot* slots;
     size_t slots_len;
     size_t slots_cap;
@@ -1673,6 +1674,7 @@ static void free_list_state_fields(JSContext* ctx, NshListState* ls) {
     for (int i = 0; i < 2; i++) JS_FreeValue(ctx, ls->load[i]);
     JS_FreeValue(ctx, ls->items_fn);
     JS_FreeValue(ctx, ls->render_fn);
+    JS_FreeValue(ctx, ls->separator);
     for (size_t j = 0; j < ls->slots_len; j++) {
         if (ls->slots[j].created) {
             JS_FreeValue(ctx, ls->slots[j].index_sig_val);
@@ -1794,7 +1796,7 @@ static JSValue js_rt_list_config_effect(JSContext* ctx, JSValue self, int argc, 
     if (ls && (!ls->configured || ls->count != total)) {
         ls->count = total;
         ls->configured = true;
-        rt->cbs.set_list_config(rt->userdata, id, total, (float)height, (uint32_t)overscan, ls->variable,
+        rt->cbs.set_list_config(rt->userdata, id, total, (float)height, (uint32_t)overscan, ls->fixed_height > 0 ? 2 : ls->variable,
                                  ls->initial_end, ls->initial_index, prepend, ls->threshold[0], ls->threshold[1]);
         ls->initial_end = false;
         ls->initial_index = UINT32_MAX;
@@ -1855,6 +1857,53 @@ static JSValue js_rt_list_item_getter(JSContext* ctx, JSValue self, int argc, JS
     return JS_Call(ctx, slot->item_memo, JS_UNDEFINED, 0, NULL);
 }
 
+// Both conditions share the list's source memo. A parked cell never
+// requests an item to decide whether its separator belongs at this index.
+static JSValue list_slot_visible(JSContext* ctx, JSValue self, int argc, JSValue* argv, int magic, JSValue* data) {
+    uint32_t count, index;
+    JSValue source = JS_Call(ctx, data[0], JS_UNDEFINED, 0, NULL);
+    if (JS_IsException(source)) return JS_EXCEPTION;
+    int status = list_length(ctx, source, &count);
+    JS_FreeValue(ctx, source);
+    if (status < 0) return JS_EXCEPTION;
+    if (JS_IsUndefined(data[1])) return JS_NewBool(ctx, count == 0);
+    JSValue value = JS_Call(ctx, data[1], JS_UNDEFINED, 0, NULL);
+    if (JS_IsException(value)) return JS_EXCEPTION;
+    status = JS_ToUint32(ctx, &index, value);
+    JS_FreeValue(ctx, value);
+    if (status < 0) return JS_EXCEPTION;
+    return JS_NewBool(ctx, count && index < count - 1);
+}
+
+static JSValue list_conditional(JSContext* ctx, uint32_t parent, JSValue source, JSValue index, JSValue factory) {
+    JSValue data[] = { source, index };
+    JSValue when = JS_NewCFunctionData(ctx, list_slot_visible, 0, 0, 2, data);
+    if (JS_IsException(when)) return JS_EXCEPTION;
+    JSValue args[] = { JS_NewUint32(ctx, parent), when, factory };
+    JSValue res = js_rt_cond(ctx, JS_UNDEFINED, 3, args);
+    JS_FreeValue(ctx, args[0]);
+    JS_FreeValue(ctx, when);
+    return res;
+}
+
+static JSValue js_rt_list_slot(JSContext* ctx, JSValue self, int argc, JSValue* argv) {
+    NshQjsRuntime* rt = get_rt(ctx);
+    uint32_t id, role;
+    if (argc < 3 || JS_ToUint32(ctx, &id, argv[0]) || JS_ToUint32(ctx, &role, argv[1]) || role > 2)
+        return JS_ThrowTypeError(ctx, "listSlot(list, role, factory)");
+    NshListState* ls = find_list_state(rt, id);
+    if (!ls) return JS_UNDEFINED;
+    uint32_t wrapper = rt->cbs.create_node(rt->userdata, 0);
+    rt->cbs.set_list_extra(rt->userdata, id, role, wrapper);
+    rt->cbs.insert_node(rt->userdata, id, wrapper, 0, 0);
+    if (role == 2) return list_conditional(ctx, wrapper, ls->items_fn, JS_UNDEFINED, argv[2]);
+    JSValue el = JS_Call(ctx, argv[2], JS_UNDEFINED, 0, NULL);
+    if (JS_IsException(el)) return JS_EXCEPTION;
+    rt_insert_one(ctx, rt, wrapper, el, 0, 0);
+    JS_FreeValue(ctx, el);
+    return JS_UNDEFINED;
+}
+
 static JSValue js_rt_list(JSContext* ctx, JSValue this_val, int argc, JSValue* argv) {
     (void)this_val;
     NshQjsRuntime* rt = get_rt(ctx);
@@ -1886,6 +1935,10 @@ static JSValue js_rt_list(JSContext* ctx, JSValue this_val, int argc, JSValue* a
     memset(ls, 0, sizeof(*ls));
     ls->list_id = list_id;
     ls->variable = argc > 5 && JS_ToBool(ctx, argv[5]);
+    ls->separator = argc > 13 && JS_IsFunction(ctx, argv[13]) ? capture_scope(ctx, argv[13]) : JS_UNDEFINED;
+    if (!JS_IsUndefined(ls->separator)) {
+        if (!ls->variable) ls->fixed_height = (float)item_h;
+    }
     ls->initial_end = argc > 6 && JS_ToBool(ctx, argv[6]);
     ls->initial_index = UINT32_MAX;
     if (argc > 7 && JS_IsNumber(argv[7])) {
@@ -1971,12 +2024,26 @@ void qjs_rt_bind_list_cells(NshQjsRuntime* rt, const NshJsListBind* binds, size_
             JSValue getter_data[] = { JS_NewUint32(ctx, list_id), JS_NewUint32(ctx, slot_id) };
             JSValue item_getter = JS_NewCFunctionData(ctx, js_rt_list_item_getter, 0, 0, 2, getter_data);
             JSValue render_args[2] = { item_getter, index_sig };
+            uint32_t body = cell_id;
+            if (ls->fixed_height > 0) {
+                body = rt->cbs.create_node(rt->userdata, 0);
+                NshJsStyle style = { .has_height = 1, .height_kind = 1, .height = ls->fixed_height };
+                rt->cbs.set_style(rt->userdata, body, &style);
+                rt->cbs.insert_node(rt->userdata, cell_id, body, 0, 0);
+            }
             JSValue rendered = JS_Call(ctx, ls->render_fn, JS_UNDEFINED, 2, render_args);
             if (JS_IsException(rendered)) {
                 report_callback_error(ctx, "list cell");
             } else {
-                rt_insert_one(ctx, rt, cell_id, rendered, 0, 0);
+                rt_insert_one(ctx, rt, body, rendered, 0, 0);
                 JS_FreeValue(ctx, rendered);
+                // Rendering can register nested lists and relocate rt->lists.
+                ls = find_list_state(rt, list_id);
+                if (ls && !JS_IsUndefined(ls->separator)) {
+                    JSValue res = list_conditional(ctx, cell_id, ls->items_fn, index_sig, ls->separator);
+                    if (JS_IsException(res)) report_callback_error(ctx, "list separator");
+                    JS_FreeValue(ctx, res);
+                }
             }
             JS_FreeValue(ctx, item_getter);
             JS_FreeValue(ctx, index_sig);
@@ -2026,6 +2093,7 @@ static const JSCFunctionListEntry nsh_rt_module_funcs[] = {
     JS_CFUNC_DEF("cond", 4, js_rt_cond),
     JS_CFUNC_DEF("each", 4, js_rt_each),
     JS_CFUNC_DEF("list", 5, js_rt_list),
+    JS_CFUNC_DEF("listSlot", 3, js_rt_list_slot),
     JS_CFUNC_DEF("merge", 2, js_rt_merge),
     JS_CFUNC_DEF("spread", 2, js_rt_spread),
     JS_CFUNC_DEF("component", 2, js_rt_component),

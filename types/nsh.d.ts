@@ -150,9 +150,14 @@ declare module "nsh" {
     children: (item: T, index: number) => JSX.Element;
   }
   export type ListSource<T> = readonly T[] | { readonly length: number; at(index: number): T; spliceFrom?(previous: ListSource<T>): readonly [number, number, number] | undefined };
+  export type ListSlot = (() => JSX.Element) | JSX.Element;
   export type ListProps<T, Source extends ListSource<T> = ListSource<T>> = CommonProps<ViewStyle, ListRef> & (
     { of: Source; each?: never } | { each: Source; of?: never }
   ) & {
+    header?: ListSlot;
+    footer?: ListSlot;
+    empty?: ListSlot;
+    separator?: ListSlot;
     itemHeight?: number;
     estimatedItemSize?: number;
     initialScrollAtEnd?: boolean;

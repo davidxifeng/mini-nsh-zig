@@ -143,6 +143,7 @@ const NshJsHostCallbacks = extern struct {
     set_input_max_length: *const fn (?*anyopaque, u32, u32) callconv(.c) void,
     listen: *const fn (?*anyopaque, u32, u8, u8) callconv(.c) void,
     set_list_config: *const fn (?*anyopaque, u32, u32, f32, u32, u8, u8, u32, u32, f32, f32) callconv(.c) void,
+    set_list_extra: *const fn (?*anyopaque, u32, u8, u32) callconv(.c) void,
     set_list_cell: *const fn (?*anyopaque, u32, u32, u32) callconv(.c) void,
 
     signal_create: *const fn (?*anyopaque) callconv(.c) u32,
@@ -252,6 +253,7 @@ pub const QuickJsRuntime = struct {
             .set_input_max_length = cbSetInputMaxLength,
             .listen = cbListen,
             .set_list_config = cbSetListConfig,
+            .set_list_extra = cbSetListExtra,
             .set_list_cell = cbSetListCell,
             .signal_create = cbSignalCreate,
             .signal_track = cbSignalTrack,
@@ -697,20 +699,25 @@ pub const QuickJsRuntime = struct {
         self.core.pushOp(.{ .listen = .{ .id = id, .event = ev, .enabled = enabled != 0 } }) catch {};
     }
 
-    fn cbSetListConfig(userdata: ?*anyopaque, list_id: u32, item_count: u32, item_height: f32, overscan: u32, variable: u8, initial_end: u8, initial_index: u32, prepend: u32, start: f32, end: f32) callconv(.c) void {
+    fn cbSetListConfig(userdata: ?*anyopaque, list_id: u32, item_count: u32, item_height: f32, overscan: u32, height_mode: u8, initial_end: u8, initial_index: u32, prepend: u32, start: f32, end: f32) callconv(.c) void {
         const self = fromPtr(userdata);
         self.core.pushOp(.{ .set_list_config = .{
             .id = list_id,
             .item_count = item_count,
             .item_height = item_height,
             .overscan = overscan,
-            .variable = variable != 0,
+            .variable = height_mode == 1,
+            .fixed_separator = height_mode == 2,
             .prepend = prepend,
             .start_threshold = if (start < 0) null else start,
             .end_threshold = if (end < 0) null else end,
             .initial_end = initial_end != 0,
             .initial_index = if (initial_index == std.math.maxInt(u32)) null else initial_index,
         } }) catch {};
+    }
+
+    fn cbSetListExtra(userdata: ?*anyopaque, list_id: u32, role: u8, node_id: u32) callconv(.c) void {
+        fromPtr(userdata).core.pushOp(.{ .set_list_extra = .{ .list_id = list_id, .role = role, .node_id = node_id } }) catch {};
     }
 
     fn cbSetListCell(userdata: ?*anyopaque, list_id: u32, slot_id: u32, cell_node_id: u32) callconv(.c) void {

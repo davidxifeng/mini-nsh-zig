@@ -54,7 +54,8 @@ Build a full-featured, Zig-first UI framework inspired by [Native Shell](https:/
 - [ ] Measure display costs and track memory during repeated window creation, scrolling and reload.
 - [x] Recycle visible cells in linear time, skip layout for position-only changes and memoize individual row accessors. Measure scroll work and shared-signal dispatch in [paired benchmarks](LIST_PERFORMANCE.md).
 - [x] Support variable heights, indexed sources, initial index and end positioning, and post-layout scroll measurements on vertical lists.
-- [ ] Add prepend anchoring, paced overscan, keyboard scrolling, image decoding and caching, richer text and interruptible motion.
+- [x] Anchor prepends, deliver edge callbacks, support header/footer/empty/separator slots and pace overscan using the Apple display links.
+- [ ] Add keyboard scrolling, image decoding and caching, richer text and interruptible motion.
 
 **Exit check** — Trace the same workloads before and after each change. Verify steady scrolling keeps the cell pool bounded, color changes avoid outer layout and repeated reloads release resources. Measure actual display frames on macOS.
 

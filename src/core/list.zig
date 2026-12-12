@@ -37,6 +37,11 @@ pub const ListCell = struct {
 
 pub const ListState = struct {
     const Window = struct { start: u32 = 0, end: u32 = 0 };
+    // Stable wrappers are laid out independently of the recycled cell pool.
+    pub const Extra = enum(u8) { header, footer, empty };
+    pub const Accessory = struct { node: ?ops.NodeId = null, height: f32 = 0 };
+    extras: std.EnumArray(Extra, Accessory) = .initFill(.{}),
+    extras_dirty: bool = false,
     window: Window = .{},
     paced: bool = false,
     forward: bool = true,
@@ -45,6 +50,8 @@ pub const ListState = struct {
     occupied: std.ArrayList(bool) = .empty,
     item_count: u32 = 0,
     variable: bool = false,
+    fixed_separator: bool = false,
+    separator_height: f32 = 0,
     initial: ?union(enum) { end, index: u32, anchor: struct { index: u32, offset: f32 } } = null,
     start_threshold: ?f32 = null,
     end_threshold: ?f32 = null,
@@ -69,6 +76,9 @@ pub const ListState = struct {
     // An unmeasured million-row list allocates no index storage.
     pub fn rowTop(self: *const ListState, index: u32) f64 {
         var total = @as(f64, @floatFromInt(index)) * self.item_height;
+        if (self.fixed_separator) {
+            return total + @as(f64, @floatFromInt(@min(index, self.item_count -| 1))) * self.separator_height;
+        }
         if (!self.variable or self.deltas.count() == 0) return total;
         var i = index;
         while (i != 0) : (i &= i - 1) total += self.deltas.get(i) orelse 0;
@@ -76,6 +86,12 @@ pub const ListState = struct {
     }
 
     pub fn setMeasured(self: *ListState, alloc: std.mem.Allocator, index: u32, height: f32) !void {
+        // One uniform divider per gap, including gaps outside the measured
+        // window. Appending a row adds a gap after the previous last row.
+        if (self.fixed_separator and index + 1 < self.item_count and std.math.isFinite(height)) {
+            self.separator_height = @max(0, height - self.item_height);
+            return;
+        }
         if (!self.variable or index >= self.item_count or !std.math.isFinite(height) or height <= 0) return;
         const delta = height - (self.rowTop(index + 1) - self.rowTop(index));
         if (delta == 0) return;
@@ -91,7 +107,9 @@ pub const ListState = struct {
     fn boundary(self: *const ListState, y: f64, strict: bool) u32 {
         if (self.item_count == 0 or y <= 0) return 0;
         if (self.deltas.count() == 0) {
-            const n = if (strict) @ceil(y / self.item_height) - 1 else @floor(y / self.item_height);
+            const stride: f64 = @as(f64, self.item_height) + self.separator_height;
+            if (self.fixed_separator and (if (strict) y > self.rowTop(self.item_count) else y >= self.rowTop(self.item_count))) return self.item_count;
+            const n = if (strict) @ceil(y / stride) - 1 else @floor(y / stride);
             return @intFromFloat(@min(@as(f64, @floatFromInt(self.item_count)), n));
         }
         var i: u32 = 0;
@@ -144,6 +162,18 @@ pub const ListState = struct {
         self.window = .{};
     }
 
+    pub fn itemTop(self: *const ListState, index: u32) f64 {
+        return self.extras.get(.header).height + self.rowTop(index);
+    }
+
+    pub fn footerTop(self: *const ListState) f64 {
+        return self.itemTop(self.item_count) + if (self.item_count == 0) self.extras.get(.empty).height else @as(f32, 0);
+    }
+
+    fn totalHeight(self: *const ListState) f64 {
+        return self.footerTop() + self.extras.get(.footer).height;
+    }
+
     pub fn loadEdges(self: *ListState) u8 {
         if (self.item_count == 0 or self.viewport_h <= 0) return 0;
         var flags: u8 = 0;
@@ -156,7 +186,7 @@ pub const ListState = struct {
             }
         }
         if (self.end_threshold) |threshold| {
-            if (self.loaded_end != self.item_count and self.scroll_offset_y + self.viewport_h * (1 + threshold) >= self.rowTop(self.item_count)) {
+            if (self.loaded_end != self.item_count and self.scroll_offset_y + self.viewport_h * (1 + threshold) >= self.totalHeight()) {
                 self.loaded_end = self.item_count;
                 flags |= 2;
             }
@@ -168,26 +198,27 @@ pub const ListState = struct {
     // nonempty layout only clamp to the new content extent (e.g. shrink).
     pub fn settleOffset(self: *ListState) void {
         if (self.viewport_h <= 0) return;
-        const limit = @max(0, self.rowTop(self.item_count) - self.viewport_h);
+        const limit = @max(0, self.totalHeight() - self.viewport_h);
         const target: f64 = if (self.initial) |start| switch (start) {
             .end => limit,
-            .anchor => |a| self.rowTop(@min(a.index, self.item_count)) + a.offset,
-            .index => |i| self.rowTop(@min(i, self.item_count)),
+            .anchor => |a| self.itemTop(@min(a.index, self.item_count)) + a.offset,
+            .index => |i| self.itemTop(@min(i, self.item_count)),
         } else self.scroll_offset_y;
         self.scroll_offset_y = @floatCast(@min(limit, @max(0, target)));
     }
 
     pub fn position(self: *const ListState) ?struct { index: u32, offset: f32 } {
         if (self.item_count == 0 or self.viewport_h <= 0) return null;
-        const index = @min(self.item_count - 1, self.boundary(self.scroll_offset_y, false));
-        return .{ .index = index, .offset = @floatCast(self.scroll_offset_y - self.rowTop(index)) };
+        const index = @min(self.item_count - 1, self.boundary(self.scroll_offset_y - self.extras.get(.header).height, false));
+        return .{ .index = index, .offset = @floatCast(self.scroll_offset_y - self.itemTop(index)) };
     }
 
     fn visibleWindow(self: *const ListState) Window {
         if (self.item_count == 0 or self.item_height <= 0.0 or self.viewport_h <= 0.0) {
             return .{ .start = 0, .end = 0 };
         }
-        const offset: f64 = @max(0, self.scroll_offset_y);
+        const offset: f64 = @max(0, self.scroll_offset_y) - self.extras.get(.header).height;
+        if (offset + self.viewport_h <= 0) return .{};
         const first = self.boundary(offset, false);
         const end = self.boundary(offset + self.viewport_h, true) +| 1;
         return .{ .start = first, .end = @min(self.item_count, end) };
@@ -279,10 +310,11 @@ pub const ListState = struct {
     }
 
     pub fn markAllDirty(self: *ListState) void {
+        self.extras_dirty = true;
         for (self.cells.items) |*cell| cell.dirty = true;
     }
 
     pub fn contentHeight(self: *const ListState, pad_t: f32, pad_b: f32) f32 {
-        return pad_t + pad_b + @as(f32, @floatCast(self.rowTop(self.item_count)));
+        return pad_t + pad_b + @as(f32, @floatCast(self.totalHeight()));
     }
 };

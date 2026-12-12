@@ -1335,9 +1335,17 @@ const Parser = struct {
             var end_threshold: []const u8 = "1";
             var initial_end: []const u8 = "false";
             var initial_index: []const u8 = "undefined";
+            const roles = [_][]const u8{ "header", "footer", "empty", "separator" };
+            var slots: [roles.len]?[]const u8 = @splat(null);
             var overscan_expr: []const u8 = "3";
             try out.print(self.alloc, "(() => {{\n  const _el{d} = __rt.element(\"list\");\n", .{id});
-            for (attrs.items) |attr| {
+            list_attrs: for (attrs.items) |attr| {
+                for (roles, 0..) |name, role| {
+                    if (std.mem.eql(u8, attr.name, name)) {
+                        slots[role] = attr.value_expr;
+                        continue :list_attrs;
+                    }
+                }
                 if (std.mem.eql(u8, attr.name, "of") or std.mem.eql(u8, attr.name, "each")) {
                     of_expr = attr.value_expr;
                 } else if (std.mem.eql(u8, attr.name, "itemHeight")) {
@@ -1366,7 +1374,19 @@ const Parser = struct {
             }
             const render_expr = try self.collapseEachRenderExpr(children.items);
             defer self.alloc.free(render_expr);
-            try out.print(self.alloc, "  __rt.list(_el{d}, () => ({s}), {s}, {s}, {s}, {}, {s}, {s}, {s}, {s}, {s}, {s}, {s});\n", .{ id, of_expr, item_h_expr orelse estimate, overscan_expr, render_expr, item_h_expr == null, initial_end, initial_index, key, start_load, start_threshold, end_load, end_threshold });
+            try out.print(self.alloc, "  __rt.list(_el{d}, () => ({s}), {s}, {s}, {s}, {}, {s}, {s}, {s}, {s}, {s}, {s}, {s}", .{ id, of_expr, item_h_expr orelse estimate, overscan_expr, render_expr, item_h_expr == null, initial_end, initial_index, key, start_load, start_threshold, end_load, end_threshold });
+            if (slots[3]) |expr| {
+                try out.appendSlice(self.alloc, ", ");
+                try self.emitListFactory(out, expr);
+            }
+            try out.appendSlice(self.alloc, ");\n");
+            for (slots[0..3], 0..) |value, role| {
+                if (value) |expr| {
+                    try out.print(self.alloc, "  __rt.listSlot(_el{d}, {d}, ", .{ id, role });
+                    try self.emitListFactory(out, expr);
+                    try out.appendSlice(self.alloc, ");\n");
+                }
+            }
             try out.print(self.alloc, "  return _el{d};\n}})()", .{id});
         } else {
             try out.print(self.alloc, "__rt.component({s}, ", .{spelling});
@@ -1378,6 +1398,12 @@ const Parser = struct {
 
     // Keep plain signals and callbacks intact. Capture the base and key of a
     // field once, including when a component forwards the resulting ref.
+    fn emitListFactory(self: *Parser, out: *std.ArrayList(u8), expr: []const u8) !void {
+        // Defer JSX until this slot has its own owner. A separator factory
+        // must produce a fresh node for every pooled cell.
+        try out.print(self.alloc, "() => (s => typeof s === 'function' ? s() : s)({s})", .{expr});
+    }
+
     fn lowerRef(self: *Parser, buf: *std.ArrayList(u8), expr: []const u8) CompileError!void {
         var p = Parser{ .alloc = self.alloc, .src = std.mem.trim(u8, expr, " \r\n\t") };
         if (!isIdentStart(p.peek() orelse 0)) return;

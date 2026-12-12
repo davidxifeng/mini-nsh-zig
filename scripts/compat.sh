@@ -29,6 +29,12 @@ run_case tests/compat/RuntimeTypes.tsx --expect-text Increment --expect-text rea
 run_case tests/compat/Templates.tsx --expect-text 'Static & shared' --expect-text Nested \
   --press-id inside --expect-text 'Changes 1' --press-id toggle --expect-absent 'Static & shared' \
   --expect-absent Nested --press-id toggle --press-id inside --expect-text 'Changes 2'
+run_case tests/compat/ListSlots.tsx --expect-text Header --expect-text Empty --expect-text Footer \
+  --expect-frame 'parent:tail 0 45 200 30' --press-id fill --expect-absent Empty --expect-text Line \
+  --expect-frame 'parent:tail 0 150 200 30' --scroll-id 'feed 80' --press-id read --expect-text '1/15' \
+  --press-id more --expect-frame 'parent:tail 0 195 200 30' --press-id one --expect-absent Line \
+  --expect-frame 'parent:tail 0 60 200 30' --press-id clear --expect-text Empty --press-id grow \
+  --expect-frame 'parent:tail 0 55 200 30'
 run_case tests/compat/ListPaced.tsx --expect-text 'Row 2' --expect-absent 'Row 3' \
   --next-frame --expect-text 'Row 6' --expect-absent 'Row 7' \
   --scroll-id 'feed 800' --expect-text 'Row 22' --expect-absent 'Row 23' \

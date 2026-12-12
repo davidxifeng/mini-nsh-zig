@@ -21,6 +21,7 @@ const Node = struct {
     taffy_id: taffy_mod.TaffyNodeId,
     scroll_content_taffy_id: ?taffy_mod.TaffyNodeId = null,
     list_state: ?list_mod.ListState = null,
+    list_extra: bool = false,
     list_slot: ?u32 = null,
     parent: ?ops.NodeId = null,
     children: std.ArrayList(ops.NodeId) = .empty,
@@ -351,6 +352,12 @@ pub const Core = struct {
                 self.list_cells_dirty = true;
                 return;
             }
+            if (node.list_extra) {
+                const p = self.getNodeMut(node.parent orelse return) orelse return;
+                if (p.list_state) |*ls| ls.extras_dirty = true;
+                self.list_cells_dirty = true;
+                return;
+            }
             if (node.list_slot) |slot| {
                 if (node.parent) |pid| {
                     if (self.getNodeMut(pid)) |pnode| {
@@ -482,6 +489,17 @@ pub const Core = struct {
                 if (slot.*) |*lnode| {
                     if (lnode.tag == .list) {
                         if (lnode.list_state) |*ls| {
+                            if (ls.extras_dirty) {
+                                ls.extras_dirty = false;
+                                for (&ls.extras.values) |*extra| {
+                                    const wrapper = self.getNodeMut(extra.node orelse continue) orelse continue;
+                                    var style = wrapper.style;
+                                    style.width = .{ .px = ls.viewport_w };
+                                    self.taffy.setStyle(wrapper.taffy_id, style);
+                                    self.taffy.computeLayout(wrapper.taffy_id, ls.viewport_w, ls.viewport_h, &mctx, measureNode);
+                                    extra.height = self.taffy.getLayout(wrapper.taffy_id).h;
+                                }
+                            }
                             ls.settleOffset();
                             const first = self.pending_list_binds.items.len;
                             ls.paced = self.paced_lists;
@@ -531,7 +549,7 @@ pub const Core = struct {
                                         }
                                         self.taffy.markDirty(cnode.taffy_id);
                                         self.taffy.computeLayout(cnode.taffy_id, avail_w, ls.item_height, &mctx, measureNode);
-                                        if (ls.variable) {
+                                        if (ls.variable or ls.fixed_separator) {
                                             const height = self.taffy.getLayout(cnode.taffy_id).h;
                                             try ls.setMeasured(self.alloc, cell.bound_index.?, height);
                                         }
@@ -898,12 +916,24 @@ pub const Core = struct {
                     }
                     if (lc.initial_end) ls.initial = .end else if (lc.initial_index) |i| ls.initial = .{ .index = i };
                     ls.variable = lc.variable;
+                    ls.fixed_separator = lc.fixed_separator;
                     ls.item_count = lc.item_count;
                     if (lc.item_height > 0.0 and lc.item_height != ls.item_height) {
                         ls.item_height = lc.item_height;
                         ls.markAllDirty();
                     }
                     ls.overscan = lc.overscan;
+                    self.list_cells_dirty = true;
+                }
+            },
+            .set_list_extra => |ex| {
+                const lnode = self.getNodeMut(ex.list_id) orelse return;
+                const wrapper = self.getNodeMut(ex.node_id) orelse return;
+                if (lnode.list_state) |*ls| {
+                    const role = std.enums.fromInt(list_mod.ListState.Extra, ex.role) orelse return;
+                    wrapper.list_extra = true;
+                    ls.extras.getPtr(role).node = ex.node_id;
+                    ls.extras_dirty = true;
                     self.list_cells_dirty = true;
                 }
             },
@@ -1087,6 +1117,16 @@ pub const Core = struct {
                     const flags = ls.loadEdges();
                     if (flags != 0) try hook.queue(hook.ptr, id, flags);
                 }
+                inline for ([_]list_mod.ListState.Extra{ .header, .empty, .footer }) |role| {
+                    if (ls.extras.get(role).node) |wrapper| {
+                        const y: f64 = switch (role) {
+                            .header => 0,
+                            .empty => ls.itemTop(0),
+                            .footer => ls.footerTop(),
+                        };
+                        try self.emitSubtreeDiffs(wrapper, text_engine, items, owned_strings, .{ .x = pad_l, .y = pad_t + @as(f32, @floatCast(y)) }, false);
+                    }
+                }
                 const cells_len = ls.cells.items.len;
                 var ci: usize = 0;
                 while (ci < cells_len) : (ci += 1) {
@@ -1098,7 +1138,7 @@ pub const Core = struct {
                     }
                     if (cell.hidden) continue;
                     if (cell.bound_index) |bidx| {
-                        const placed_y = pad_t + @as(f32, @floatCast(ls.rowTop(bidx)));
+                        const placed_y = pad_t + @as(f32, @floatCast(ls.itemTop(bidx)));
                         const no_trans = cell.just_repositioned;
                         cell.just_repositioned = false;
                         try self.emitSubtreeDiffs(
