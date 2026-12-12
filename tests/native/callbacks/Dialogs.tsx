@@ -13,7 +13,7 @@ Menu.setApplicationMenu([{label:"Probe", submenu:[
 Tray.set({title:[{text:"Probe"}], menu:[{role:"paste"}]});
 async function configure(mode: string, tag: string) {
   await Calls.configure(mode, tag);
-  settings.set(tag ? await Calls.settings() : locale() === systemLocale ? "reset" : "reset " + locale());
+  settings.set(tag ? await Calls.settings() : "reset");
 }
 
 const log = signal("ready");
@@ -55,6 +55,7 @@ function Page() {
       <Text testID="reset" onPress={() => { void configure("system", ""); }}>Reset</Text>
       <Text>{colorScheme() + " " + locale()}</Text>
       <Text>{"settings " + settings()}</Text>
+      <Text>{locale() === systemLocale ? "initial locale" : "new locale"}</Text>
       <Text>{log()}</Text>
     </If>
   </View>;
