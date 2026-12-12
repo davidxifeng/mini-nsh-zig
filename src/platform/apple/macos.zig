@@ -714,6 +714,18 @@ pub const MacosBackend = struct {
         return (@as(u64, match.id) << 1) | @as(u64, @intFromBool(match.consume));
     }
 
+    extern fn macos_picker_release(data: *anyopaque) void;
+
+    export fn nsh_macos_paste(userdata: ?*anyopaque, id: u32, packet: *anyopaque) void {
+        const self: *MacosBackend = @ptrCast(@alignCast(userdata.?));
+        const eng = self.engine_ptr orelse return macos_picker_release(packet);
+        if (self.offscreen) self.test_surface_events = true;
+        eng.postSurfaceEvent(self.generation, .{ .input_paste = .{
+            .id = id,
+            .packet = .{ .data = packet, .release = macos_picker_release },
+        } });
+    }
+
     export fn nsh_macos_touch(userdata: ?*anyopaque, event: *const core.touch.Event) void {
         const self: *MacosBackend = @ptrCast(@alignCast(userdata.?));
         if (self.offscreen) {

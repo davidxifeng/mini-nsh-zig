@@ -58,6 +58,7 @@
 @property (nonatomic, weak) NshHostView *dragTarget;
 @property (nonatomic, strong) NSDictionary *dragOffer;
 @property (nonatomic, assign) uint8_t inputFlags;
+@property (nonatomic, strong) NSNumber *pasteMaxSize;
 @property (nonatomic, assign) BOOL listenInput;
 @property (nonatomic, assign) BOOL listenSubmit;
 @property (nonatomic, assign) BOOL keepFocus;
@@ -194,6 +195,7 @@ static NshHostView *key_root(NshMacSurface *surface, NSWindow *window) {
 #include "rich_text.inc"
 static BOOL test_input(NshHostView *host, NSDictionary *cmd);
 static void commit_input_composition(NshHostView *host);
+static void insert_input_text(NshHostView *host, NSString *text);
 #include "editor.inc"
 #include "touch.inc"
 #include "file_drop.inc"
@@ -378,6 +380,7 @@ extern uint32_t nsh_choice_key(const NshChoiceLinks *, uint32_t, uint8_t, uint8_
 extern void nsh_macos_splitter(void *, uint32_t, uint8_t);
 
 static NSDictionary *alert_json(const uint8_t *bytes, size_t len);
+#include "paste.inc"
 #include "input_field.inc"
 #include "accessibility.inc"
 

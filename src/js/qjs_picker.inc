@@ -84,3 +84,32 @@ static const JSCFunctionListEntry picker_funcs[] = {
     JS_CFUNC_MAGIC_DEF("pickFiles", 1, js_pick, 0),
     JS_CFUNC_MAGIC_DEF("pickImages", 1, js_pick, 1),
 };
+
+// The packet owns JSON metadata followed by immutable NSData images.
+// Keep the Picker reader's slice semantics and avoid a base64 round trip.
+static JSValue paste_files(JSContext *ctx, JSValue event, CFArrayRef packet) {
+    JSValue files = JS_GetPropertyStr(ctx,event,"files");
+    if (JS_IsException(files)) { JS_FreeValue(ctx,event); return files; }
+    JSValue make = js_codec(ctx, JS_UNDEFINED, 5);
+    if (JS_IsException(make)) goto fail;
+    for (CFIndex i = 1; i < CFArrayGetCount(packet); i++) {
+        CFDataRef data = CFArrayGetValueAtIndex(packet,i);
+        JSValue meta = JS_GetPropertyUint32(ctx,files,i-1);
+        if (JS_IsException(meta)) goto fail;
+        JSValue args[] = {JS_GetPropertyStr(ctx,meta,"name"), JS_GetPropertyStr(ctx,meta,"type"),
+                          JS_NewInt64(ctx,CFDataGetLength(data)), JS_UNDEFINED, picked_reader(ctx,data)};
+        JS_FreeValue(ctx,meta);
+        JSValue file = JS_IsException(args[0]) || JS_IsException(args[1]) || JS_IsException(args[4])
+            ? JS_EXCEPTION : JS_Call(ctx,make,JS_UNDEFINED,5,args);
+        for (int j=0; j<5; ++j) JS_FreeValue(ctx,args[j]);
+        if (JS_IsException(file) || JS_SetPropertyUint32(ctx,files,i-1,file) < 0) goto fail;
+    }
+    JS_FreeValue(ctx,make);
+    JS_FreeValue(ctx,files);
+    return event;
+fail:
+    JS_FreeValue(ctx,make);
+    JS_FreeValue(ctx,files);
+    JS_FreeValue(ctx,event);
+    return JS_EXCEPTION;
+}

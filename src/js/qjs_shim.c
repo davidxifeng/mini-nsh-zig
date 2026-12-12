@@ -1332,6 +1332,7 @@ static JSValue js_resize_panels(JSContext *ctx, JSValue self, int argc, JSValue 
     return JS_UNDEFINED;
 }
 extern void nsh_accessibility_label(void *, uint32_t, const char *, size_t, uint8_t);
+extern bool nsh_editor_update(void *, uint32_t, bool, const char *, size_t);
 extern void nsh_request_focus(void *, uint32_t);
 #include "../core/accessibility.h"
 extern void nsh_set_accessibility(void *,uint32_t,uint8_t,uint8_t);
@@ -1479,6 +1480,18 @@ static void apply_rt_prop(JSContext* ctx, NshQjsRuntime* rt, uint32_t id, const 
         const char *behavior = JS_IsString(val) ? JS_ToCString(ctx, val) : NULL;
         rt->cbs.listen(rt->userdata, id, 4, behavior && !strcmp(behavior, "submit"));
         if (behavior) JS_FreeCString(ctx, behavior);
+    } else if (!strcmp(name, "onPaste")) {
+        rt->cbs.listen(rt->userdata, id, 14, bind_indexed(ctx, &rt->input_events[NshPaste - NshFileEnter], id, val));
+    } else if (!strcmp(name, "pasteBehavior")) {
+        const char *behavior = JS_IsString(val) ? JS_ToCString(ctx, val) : NULL;
+        rt->cbs.listen(rt->userdata, id, 15, behavior && !strcmp(behavior, "report"));
+        if (behavior) JS_FreeCString(ctx, behavior);
+    } else if (!strcmp(name, "pasteMaxSize")) {
+        double n = -1;
+        if (JS_IsNumber(val) && JS_ToFloat64(ctx, &n, val)) return;
+        char json[64];
+        int len = snprintf(json,sizeof(json),"{\"pasteMaxSize\":%.0f}", n >= 0 && n <= 9007199254740991.0 ? floor(n) : -1);
+        nsh_editor_update(rt->userdata, id, false, json, len);
     } else if (!strcmp(name, "onCompositionChange")) {
         rt->cbs.listen(rt->userdata, id, 12, bind_indexed(ctx, &rt->input_events[NshComposition - NshFileEnter], id, val));
     } else if (!strcmp(name, "readonly")) {
@@ -1623,7 +1636,6 @@ static JSValue clear_node_ref(JSContext* ctx, JSValue self, int argc, JSValue* a
     return js_signal_set(ctx, data[0], 1, &empty);
 }
 
-extern bool nsh_editor_update(void *, uint32_t, bool, const char *, size_t);
 static JSValue js_input_ref(JSContext* ctx, JSValue self, int argc, JSValue* argv, int magic, JSValue* data) {
     NshQjsRuntime* rt = get_rt(ctx);
     uint32_t id;
@@ -1636,6 +1648,25 @@ static JSValue js_input_ref(JSContext* ctx, JSValue self, int argc, JSValue* arg
         const char cmd[] = "{\"commitComposition\":true}";
         if (!nsh_editor_update(rt->userdata,id,false,cmd,sizeof(cmd)-1)) return JS_ThrowOutOfMemory(ctx);
         return JS_UNDEFINED;
+    }
+    if (magic == 3) {
+        if (!argc || !JS_IsString(argv[0])) return JS_ThrowTypeError(ctx,"insertText(text)");
+        JSValue spec = JS_NewObject(ctx);
+        if (JS_IsException(spec)) return spec;
+        if (JS_SetPropertyStr(ctx,spec,"insertText",JS_DupValue(ctx,argv[0])) < 0) {
+            JS_FreeValue(ctx,spec);
+            return JS_EXCEPTION;
+        }
+        JSValue json = JS_JSONStringify(ctx,spec,JS_UNDEFINED,JS_UNDEFINED);
+        JS_FreeValue(ctx,spec);
+        if (JS_IsException(json)) return json;
+        size_t len;
+        const char *s = JS_ToCStringLen(ctx,&len,json);
+        JS_FreeValue(ctx,json);
+        if (!s) return JS_EXCEPTION;
+        bool ok = nsh_editor_update(rt->userdata,id,false,s,len);
+        JS_FreeCString(ctx,s);
+        return ok ? JS_UNDEFINED : JS_ThrowOutOfMemory(ctx);
     }
     int32_t a,b;
     if (!argc) return JS_ThrowTypeError(ctx,"setSelection(start, end?)");
@@ -1670,9 +1701,9 @@ static JSValue set_node_ref(JSContext* ctx, uint32_t id, JSValue target, bool li
         return JS_EXCEPTION;
     }
     if (input) {
-        const char *methods[] = {"focus","setSelection","commitComposition"};
-        for (int i = 0; i < 3; ++i) {
-            JSValue fn = JS_NewCFunctionData(ctx, js_input_ref, i == 1, i, 1, &key);
+        const char *methods[] = {"focus","setSelection","commitComposition","insertText"};
+        for (int i = 0; i < 4; ++i) {
+            JSValue fn = JS_NewCFunctionData(ctx, js_input_ref, i == 1 || i == 3, i, 1, &key);
             if (JS_IsException(fn) || JS_DefinePropertyValueStr(ctx, node, methods[i], fn, 0) < 0) {
                 JS_FreeValue(ctx, node);
                 return JS_EXCEPTION;
@@ -3211,27 +3242,38 @@ void qjs_rt_dispatch_press(NshQjsRuntime* rt, uint32_t node_id) {
     }
 }
 
+static void dispatch_input_event(NshQjsRuntime *rt, uint32_t node_id, uint8_t kind,
+                                 const char *text, size_t len, CFArrayRef packet) {
+    JSContext *ctx = rt->ctx;
+    JSValue table = rt->input_events[kind - NshFileEnter];
+    if (JS_IsUndefined(table)) return;
+    JSValue fn = JS_GetPropertyUint32(ctx, table, node_id);
+    if (JS_IsUndefined(fn)) return;
+    JSValue arg = JS_UNDEFINED;
+    if (len) {
+        char *z = js_strndup(ctx, text, len);
+        arg = z ? JS_ParseJSON(ctx, z, len, "<input event>") : JS_EXCEPTION;
+        js_free(ctx, z);
+    }
+    if (packet && CFArrayGetCount(packet) > 1 && !JS_IsException(arg)) arg = paste_files(ctx,arg,packet);
+    JSValue result = JS_IsException(arg) || JS_IsException(fn) ? JS_EXCEPTION :
+        invoke_callback(ctx, fn, len ? 1 : 0, &arg);
+    JS_FreeValue(ctx, fn);
+    JS_FreeValue(ctx, arg);
+    if (JS_IsException(result)) report_callback_error(ctx, "input event");
+    else JS_FreeValue(ctx, result);
+    qjs_rt_drain_jobs(rt);
+}
+
+void qjs_rt_paste(NshQjsRuntime *rt, uint32_t id, void *packet) {
+    CFDataRef meta = CFArrayGetValueAtIndex(packet,0);
+    dispatch_input_event(rt,id,NshPaste,(const char *)CFDataGetBytePtr(meta),CFDataGetLength(meta),packet);
+}
+
 void qjs_rt_input_action(NshQjsRuntime* rt, uint32_t node_id, uint8_t kind, const char* text, size_t len) {
     if (!rt) return;
     if (kind >= NshFileEnter && kind < NshInputEventEnd) {
-        JSContext *ctx = rt->ctx;
-        JSValue table = rt->input_events[kind - NshFileEnter];
-        if (JS_IsUndefined(table)) return;
-        JSValue fn = JS_GetPropertyUint32(ctx, table, node_id);
-        if (JS_IsUndefined(fn)) return;
-        JSValue arg = JS_UNDEFINED;
-        if (len) {
-            char *z = js_strndup(ctx, text, len);
-            arg = z ? JS_ParseJSON(ctx, z, len, "<input event>") : JS_EXCEPTION;
-            js_free(ctx, z);
-        }
-        JSValue result = JS_IsException(arg) || JS_IsException(fn) ? JS_EXCEPTION :
-            invoke_callback(ctx, fn, len ? 1 : 0, &arg);
-        JS_FreeValue(ctx, fn);
-        JS_FreeValue(ctx, arg);
-        if (JS_IsException(result)) report_callback_error(ctx, "input event");
-        else JS_FreeValue(ctx, result);
-        qjs_rt_drain_jobs(rt);
+        dispatch_input_event(rt,node_id,kind,text,len,NULL);
         return;
     }
     for (size_t i = 0; i < rt->handlers_len; i++) {

@@ -1,5 +1,6 @@
 """Run Sakura's two original conversation stores against fresh temporary data."""
 import argparse
+import base64
 import hashlib
 import json
 import os
@@ -80,6 +81,8 @@ with tempfile.TemporaryDirectory() as temp:
         document.write_text("private test document")
         dropped = root / "drop 桜.txt"
         dropped.write_text("dropped through the composer")
+        tiff = (repo / "tests/compat/Picker/samples/image.tif").read_bytes()
+        image = {"type": "public.tiff", "data": base64.b64encode(tiff).decode("ascii")}
         for mode, source in [("--tsx", entry), ("--bytecode", packed)]:
             data = root / mode[2:]
             shutil.copytree(root / "sqlite", data)
@@ -116,12 +119,16 @@ with tempfile.TemporaryDirectory() as temp:
                 "--press-id", "pick-files", "--await-native", "5000", "--expect-text", document.name,
                 "--file-drag", "chat-input " + json.dumps({"phase":"drop","items":[{"file":dropped.as_uri()}]}),
                 "--await-native", "5000", "--expect-text", dropped.name, "--expect-input", "chat-input Hello 桜",
+                "--editor", "chat-input " + json.dumps({"paste": {"items": [image]}}),
+                "--await-native", "5000", "--expect-input", "chat-input Hello 桜",
                 "--press-id", "open-settings", "--advance-ms", "350", "--expect-text", "Settings",
                 "--expect-dialog", '{"role":"dialog"}', "--fill-id", "settings-temperature 3", "--press", "Save",
                 "--expect-text", "Enter a number between 0 and 2.", "--press", "Cancel",
                 "--advance-ms", "350", "--expect-dialog", '{"role":"none"}', "--expect-input", "chat-input Hello 桜")
             # Sakura stages picked files, while Finder drops keep their original localPath.
-            assert [p.read_bytes() for p in (data / "attachments").iterdir()] == [document.read_bytes()]
+            attachments = [p.read_bytes() for p in (data / "attachments").iterdir()]
+            assert len(attachments) == 2 and document.read_bytes() in attachments
+            assert any(b.startswith(b"\x89PNG\r\n\x1a\n") for b in attachments)
             assert dropped.read_text() == "dropped through the composer"
 
         # Exercise the original voice diagnostics component and store with

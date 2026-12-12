@@ -604,6 +604,11 @@ run_case tests/compat/Boundary.tsx \
   --press-id press --expect-text "outer caught Error: listener" --press-id retry-body --expect-text "outer caught body" \
   --expect-text "cleaned 3" --press-id retry --expect-text "inner attempt 4" --press-id effect --expect-text "outer caught 0" \
   --press-id retry --press-id escalate --press-id press --expect-text "outer caught Error: inner fallback" --expect-text "cleaned 5"
+run_case tests/compat/InputPaste.tsx --editor 'paste {"paste":{"text":"桜","html":"<b>桜</b>","items":[{"type":"public.png","data":"AACA/w=="},{"type":"public.jpeg","data":"AQIDBAU="},{"file":"file:///tmp/A%20B.png","type":"public.png","data":"AQI="}]}}' \
+  --expect-text 'Log PC' --expect-input 'paste 草稿桜' --expect-text '桜|<b>桜</b>|file:///tmp/A%20B.png|1|image.png|image/png|4|1|image.jpg|image/jpeg|5' \
+  --press-id read --expect-text '0,0,128,255/0,128' --press-id report \
+  --editor 'paste {"paste":{"text":"hold","items":[{"type":"public.png","data":"AQI="}]}}' \
+  --expect-text 'Log PCP' --expect-input 'paste 草稿桜' --expect-text 'hold|||0||||1|image.png|image/png|2'
 run_case tests/compat/InputComposition.tsx --editor 'ime {"mark":"t"}' --expect-text 'Trace +t' \
   --editor 'ime {"mark":"teng"}' --editor 'ime {"return":true}' --expect-text 'Trace +t+teng' \
   --press-id rewrite --editor 'ime {"marked":"teng"}' --editor 'ime {"insert":"腾"}' \
@@ -1174,6 +1179,13 @@ if [[ -n "${NSH_ROOT:-}" ]]; then
     --fill-id 'label:Commands zz' --expect-text 'Lit: none' --expect-text 'NoCommands' --key escape --expect-text 'Lit: new'
   run_case "$tmp/command-parts.tsx" --viewport 390x920 --expect-style "label:Alpha backgroundColor #440000ff" \
     --expect-style 'parent:text:"First" backgroundColor #550000ff' --expect-text PartSuffix --expect-absent HiddenSuffix
+  cat "$NSH_ROOT/tests/compat/cases/events/events-input.tsx" > "$tmp/events-input.tsx"
+  printf '\nimport {mount} from "nsh"; mount(App);\n' >> "$tmp/events-input.tsx"
+  run_case "$tmp/events-input.tsx" --viewport 480x900 --expect-text 'Pasted: none' \
+    --editor 'paste {"paste":{"text":"hello"}}' --expect-text 'Pasted: hello html 0 files 0 uris 0' \
+    --expect-text 'Too large: no files' --expect-text 'Inserted: none' \
+    --editor 'paste {"paste":{"text":"insert:hi"}}' --expect-text 'Pasted: insert:hi html 0 files 0 uris 0' \
+    --expect-text 'Inserted: hi' --editor 'paste {"expect":"hi"}'
   cat "$NSH_ROOT/tests/compat/cases/events/events-composition.tsx" > "$tmp/events-composition.tsx"
   printf '\nimport {mount} from "nsh"; mount(App);\n' >> "$tmp/events-composition.tsx"
   run_case "$tmp/events-composition.tsx" --editor 'compose {"mark":"t"}' --expect-text 'Composition: composing [t]' \

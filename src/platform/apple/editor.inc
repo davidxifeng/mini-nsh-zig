@@ -934,6 +934,10 @@ void macos_editor_update(NshMacSurface *s, uint32_t id, bool value, const char *
         NshHostView *host = s->views[@(id)];
         if (!value && host) {
             NSDictionary *spec = [NSJSONSerialization JSONObjectWithData:[NSData dataWithBytes:bytes length:len] options:0 error:nil];
+            if (host.textField && [spec isKindOfClass:NSDictionary.class]) {
+                if ([spec[@"pasteMaxSize"] isKindOfClass:NSNumber.class]) host.pasteMaxSize = spec[@"pasteMaxSize"];
+                if ([spec[@"insertText"] isKindOfClass:NSString.class]) insert_input_text(host,spec[@"insertText"]);
+            }
             if (host.textField && [spec isKindOfClass:NSDictionary.class] && [spec[@"commitComposition"] boolValue])
                 commit_input_composition(host);
             if (host.textField && !s->offscreen && [spec isKindOfClass:NSDictionary.class] &&

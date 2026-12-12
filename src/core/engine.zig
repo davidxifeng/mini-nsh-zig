@@ -41,6 +41,7 @@ pub const UiEvent = union(enum) {
     hover: struct { id: ops.NodeId, entered: bool },
     active: struct { id: ops.NodeId, pressed: bool },
     focus: struct { id: ops.NodeId, focused: bool },
+    input_paste: struct { id: ops.NodeId, packet: @import("desktop.zig").Pick },
     input_change: struct { id: ops.NodeId, text: []const u8, action: ?ops.InputAction = null },
     scroll: struct { id: ops.NodeId, offset_y: f32, viewport_h: f32 },
     resize: mount.Size,
@@ -332,6 +333,7 @@ pub const Engine = struct {
                 self.alloc.free(reply.value);
             },
             .build_error => |text| self.alloc.free(text),
+            .input_paste => |paste| paste.packet.release(paste.packet.data),
             .input_change => |ic| self.alloc.free(ic.text),
             .checked_reload => |request| request.complete(),
             .reload_script => |payload| {
@@ -698,6 +700,9 @@ pub const Engine = struct {
                 if (node.interaction.focused == f.focused) return;
                 self.core.setInteractionState(f.id, null, null, f.focused);
                 if (self.core.input_action) |hook| hook.run(hook.ptr, f.id, if (f.focused) .focus else .blur, "");
+            },
+            .input_paste => |paste| {
+                if (self.core.input_paste) |hook| hook.run(hook.ptr, paste.id, paste.packet.data);
             },
             .input_change => |ic| {
                 if (ic.action) |action| {

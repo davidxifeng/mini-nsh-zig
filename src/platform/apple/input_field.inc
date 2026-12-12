@@ -64,6 +64,27 @@
     [self finishMark];
 }
 
+- (BOOL)validateUserInterfaceItem:(id<NSValidatedUserInterfaceItem>)item {
+    if (item.action == @selector(paste:) && (self.host.inputFlags & NshObservePaste) && self.editable) {
+        NshMacSurface *s = self.host.surfacePtr;
+        return s && !s->offscreen && NSPasteboard.generalPasteboard.types.count != 0;
+    }
+    return [super validateUserInterfaceItem:item];
+}
+- (void)paste:(id)sender {
+    NshHostView *host = self.host;
+    NshMacSurface *s = host.surfacePtr;
+    if (!s || s->offscreen || !self.editable || host.disabled) return;
+    if (!(host.inputFlags & (NshObservePaste | NshReportPaste))) {
+        [super paste:sender];
+        return;
+    }
+    if (!(host.inputFlags & NshObservePaste)) return;
+    NSPasteboard *board = NSPasteboard.generalPasteboard;
+    paste_into(host,self,[board stringForType:NSPasteboardTypeString],
+               [board stringForType:NSPasteboardTypeHTML],board.pasteboardItems);
+}
+
 - (NSDragOperation)draggingEntered:(id<NSDraggingInfo>)sender {
     NSDragOperation op = update_drop(self,sender,YES);
     self.routingDrop = op != NSDragOperationNone;
@@ -118,6 +139,12 @@ static NshFieldEditor *field_editor(NshHostView *v) {
     return [editor isKindOfClass:NshFieldEditor.class] ? (NshFieldEditor *)editor : nil;
 }
 
+static void insert_input_text(NshHostView *host, NSString *text) {
+    NshFieldEditor *editor = field_editor(host);
+    if (!editor || host.disabled || (host.inputFlags & NshReadOnly)) return;
+    [editor insertText:text replacementRange:NSMakeRange(NSNotFound,0)];
+}
+
 static void commit_input_composition(NshHostView *host) {
     NshFieldEditor *editor = field_editor(host);
     if (editor.hasMarkedText) [editor unmarkText];
@@ -139,7 +166,9 @@ static BOOL test_input(NshHostView *host, NSDictionary *cmd) {
     NSRange automatic = NSMakeRange(NSNotFound,0);
     for (NSString *key in cmd) {
         id value = cmd[key];
-        if ([key isEqual:@"mark"] && [value isKindOfClass:NSString.class])
+        if ([key isEqual:@"paste"]) {
+            if (!test_paste(host,v,value)) return NO;
+        } else if ([key isEqual:@"mark"] && [value isKindOfClass:NSString.class])
             [v setMarkedText:value selectedRange:NSMakeRange([value length],0) replacementRange:automatic];
         else if ([key isEqual:@"insert"] && [value isKindOfClass:NSString.class])
             [v insertText:value replacementRange:automatic];

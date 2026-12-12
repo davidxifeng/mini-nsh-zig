@@ -552,6 +552,7 @@ declare module "nsh" {
     focus(): void;
     setSelection(start:number,end?:number): void;
     commitComposition(): void;
+    insertText(text: string): void;
   }
   export interface ScrollEvent {
     offset: {x:number;y:number};
@@ -698,7 +699,18 @@ declare module "nsh" {
   export interface TextProps extends CommonProps<TextStyle, TextRef> {
     children?: TextChild | readonly TextChild[];
   }
+  export interface UnreadFile { name: string; type: string; size: number }
+  export interface PasteEvent {
+    text: string;
+    html: string;
+    files: File[];
+    tooLarge: UnreadFile[];
+    uris: string[];
+  }
   export interface InputProps extends CommonProps<InputStyle, InputRef> {
+    onPaste?: (event: PasteEvent) => void;
+    pasteBehavior?: "insert" | "report";
+    pasteMaxSize?: number;
     value?: string;
     placeholder?: string;
     maxLength?: number;

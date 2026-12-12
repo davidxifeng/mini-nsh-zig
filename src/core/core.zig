@@ -206,6 +206,7 @@ pub const Core = struct {
     splitter_action: ?struct { ptr: *anyopaque, run: *const fn (*anyopaque, resizable.Event) void } = null,
     slider_updates: std.ArrayList(slider.Update) = .empty,
     slider_action: ?struct { ptr: *anyopaque, run: *const fn (*anyopaque, ops.NodeId, slider.Spec, slider.Result) void } = null,
+    input_paste: ?struct { ptr: *anyopaque, run: *const fn (*anyopaque, ops.NodeId, *anyopaque) void } = null,
     input_action: ?struct { ptr: *anyopaque, run: *const fn (*anyopaque, ops.NodeId, ops.InputAction, []const u8) void } = null,
     native_wake: ?struct { ptr: *anyopaque, send: *const fn (*anyopaque, u64) void } = null,
     native_poll: ?struct { ptr: *anyopaque, run: *const fn (*anyopaque, u64) void } = null,
@@ -1469,6 +1470,8 @@ pub const Core = struct {
                     .file_drop => node.event_mask.file_drop = li.enabled,
                     .composition => node.event_mask.input.composition = li.enabled,
                     .read_only => node.event_mask.input.read_only = li.enabled,
+                    .paste => node.event_mask.input.paste = li.enabled,
+                    .report_paste => node.event_mask.input.report_paste = li.enabled,
                     .layout => node.event_mask.layout = li.enabled,
                 }
                 node.events_dirty = true;

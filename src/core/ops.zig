@@ -387,6 +387,8 @@ pub const EventKind = enum(u8) {
     file_drop = 11,
     composition = 12,
     read_only = 13,
+    paste = 14,
+    report_paste = 15,
 };
 
 pub const ImageLoad = struct {
@@ -402,7 +404,9 @@ pub const InputAction = enum(u8) { submit = 3, focus = 4, blur = 5, press_outsid
 pub const InputFlags = packed struct(u8) {
     composition: bool = false,
     read_only: bool = false,
-    reserved: u6 = 0,
+    paste: bool = false,
+    report_paste: bool = false,
+    reserved: u4 = 0,
 };
 
 pub const EventMask = packed struct(u32) {
