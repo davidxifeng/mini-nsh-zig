@@ -1,0 +1,32 @@
+--- a/src/ui/MacShell.tsx
++++ b/src/ui/MacShell.tsx
+@@ -1,7 +1,7 @@
+ import { uiTextSize, uiLineHeight } from "./typography";
+ import { Clipboard, Text, View, batch, cleanup, computed, effect, keymap, openUrl, signal } from "nsh";
+ import { AlertDialog, Button, Dialog, Input, ResizablePanel, ResizablePanelGroup } from "nsh/base";
+-import { Menu, currentWindow } from "nsh/desktop";
++import { Application, Menu, currentWindow } from "nsh/desktop";
+ import { StoatMeta, Vault, VaultDialog, type VaultEntryDto } from "stoatmd/native";
+ import { readerWidth, restoreReaderWidth } from "./readerWidth";
+ import { ArticleInspector, type InspectorTab } from "./ArticleInspector";
+@@ -669,6 +669,20 @@
+       conflictOpen.set(false);
+     }
+   };
++
++  // 退出前等当前写入结束，再保存计时器尚未提交的文字。保存失败或又有新编辑时保留窗口。
++  let quitPending = false;
++  const saveAndQuit = async () => {
++    if (quitPending || conflictOpen()) return;
++    quitPending = true;
++    try {
++      await flushSave();
++      if (!saving && !opened()?.dirty && !conflictOpen()) Application.quit();
++    } finally {
++      quitPending = false;
++    }
++  };
++  cleanup(Application.on("quitRequest", () => { void saveAndQuit(); }));
+
+   const onDraftChange = (value: string) => {
+     liveText = value;

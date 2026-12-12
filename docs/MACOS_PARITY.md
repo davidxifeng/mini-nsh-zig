@@ -379,10 +379,16 @@ The note-switch check starts an autosave and types another edit while the JS sav
 
 The [notebook probe](../scripts/native_apps.py) limits file size to 4096 bytes in a single offscreen child. Appending a UTF-8 draft to a 4095-byte note forces the native Vault staging write to fail with EFBIG. The draft stays in the editor, the original file is intact and the failed temporary file is removed. A separate restart check supplies a simulated truncated staging file and re-enters the draft. The app must read the original note, save the edit and leave that unrelated file alone. This checks safe retry and preservation of the last saved version. It does not recover unsaved text across process termination.
 
+## mymd quit requests
+
+Run `python3 scripts/quit_save.py "$plugin"` with the mymd adapter. The current checkout accepts a quit request 200 ms after typing, before the 700 ms autosave fires. The headless probe ends the session at that point and the saved note lacks the final characters. The process never touches an existing vault.
+
+Add `--with-fix` to test the [proposed quit handler](patches/mymd-quit-save.patch) in a temporary project. The handler uses the application's own save and conflict logic. It requests termination only when no write is pending and the note is clean. Both loaders check early quit, the last edit during an autosave, and a write error that must keep the draft open. This only covers application quit requests. Closing a window independently, forced termination and power loss are separate cases. The original checkout and bundles remain unchanged.
+
 ## Next acceptance checks
 
 1. **Native modules and application services.** Check live delivery of appearance and locale changes on an interactive Mac. The offscreen appearance and callback probes inject the same engine events and check that resetting overrides recovers the latest system preferences.
 2. **Project capabilities.** Extend the existing filesystem tests to cover cancellation and reload. Connect the remaining ambient services used by Sakura. Verify frame restoration and focus when reloading visible windows.
 3. **Desktop workflows.** Complete the base controls and text editing, focus, keyboard shortcuts, selection, IME and accessibility. Verify the settings window, menus and independent surface lifetimes. Keep automated checks offscreen.
 4. **GPU and media.** Isolate model-specific cheek deformation and verify live pet gestures. Compare cold mount, scrolling, memory and frame timing with Native Shell on the same Mac.
-5. **Application acceptance.** Retest the original Sakura controller when its selection race is fixed. Check mymd quitting while a save is in flight.
+5. **Application acceptance.** Retest the original Sakura controller when its selection race is fixed. Retest the unmodified mymd quit path after its save handler changes. Check closing the primary window with a pending draft.
