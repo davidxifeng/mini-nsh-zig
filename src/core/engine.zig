@@ -231,6 +231,11 @@ pub const Engine = struct {
                 for (self.core.animations.items) |packet| packet.deinit();
                 self.core.animations.clearRetainingCapacity();
             } else if (self.test_timeline.active()) self.test_timeline.tick(now);
+            if (self.test_timeline.bindings.count() != 0) {
+                for (batch.items) |item| if (item == .delete) {
+                    self.test_timeline.remove(item.delete.id);
+                };
+            }
         } else if (self.core.animations.items.len != 0) {
             batch.animations = try self.core.animations.toOwnedSlice(self.alloc);
         }

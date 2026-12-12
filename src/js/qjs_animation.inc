@@ -56,6 +56,36 @@ void qjs_rt_animation_reply(NshQjsRuntime *rt, uint32_t token, double value, boo
     JS_FreeValue(ctx, fn);
 }
 
+static void bind_animated_style(NshQjsRuntime *rt, uint32_t id, JSValue style) {
+    JSContext *ctx = rt->ctx;
+    bool bound = false;
+    if (!JS_IsUndefined(rt->animated_views)) {
+        JSValue old = JS_GetPropertyUint32(ctx, rt->animated_views, id);
+        bound = JS_IsBool(old);
+        JS_FreeValue(ctx, old);
+    }
+    if (!bound) {
+        if (!JS_IsObject(style)) return;
+        const char *keys[] = {"opacity", "transform", "translate"};
+        bool found = false;
+        for (int i=0; i<3 && !found; i++) {
+            JSValue v = JS_GetPropertyStr(ctx, style, keys[i]);
+            if (JS_IsException(v)) { report_callback_error(ctx, "animation style"); return; }
+            found = JS_IsObject(v);
+            JS_FreeValue(ctx, v);
+        }
+        if (!found) return;
+    }
+    JSValue args[] = {JS_NewUint32(ctx, id), style, JS_NewBool(ctx, bound)};
+    JSValue res = JS_Call(ctx, rt->animate_style, JS_UNDEFINED, 3, args);
+    if (JS_IsException(res)) report_callback_error(ctx, "animation style");
+    else if (JS_ToBool(ctx, res)) {
+        if (JS_IsUndefined(rt->animated_views)) rt->animated_views = JS_NewObjectProto(ctx, JS_NULL);
+        JS_SetPropertyUint32(ctx, rt->animated_views, id, JS_TRUE);
+    } else if (bound) remove_indexed(ctx, rt->animated_views, id);
+    JS_FreeValue(ctx, res);
+}
+
 static const char *animation_exports[] = {"Easing", "Animated", "AnimatedNode", "AnimatedValue", "createAnimatedValue"};
 
 static int init_animation(JSContext *ctx, JSModuleDef *m) {
@@ -73,6 +103,7 @@ static int init_animation(JSContext *ctx, JSModuleDef *m) {
     for (int i = 0; i < 4; i++) JS_FreeValue(ctx, args[i]);
     JS_FreeValue(ctx, init);
     if (JS_IsException(api)) return -1;
+    get_rt(ctx)->animate_style = JS_GetPropertyStr(ctx, api, "bindStyle");
     int status = 0;
     for (size_t i = 0; i < sizeof(animation_exports)/sizeof(*animation_exports); i++) {
         const char *name = animation_exports[i];

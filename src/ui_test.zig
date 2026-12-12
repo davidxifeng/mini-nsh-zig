@@ -31,6 +31,8 @@ pub const Step = union(enum) {
     expect_text: []const u8,
     expect_offset: []const u8,
     touch: []const u8,
+    expect_animated: []const u8,
+    expect_layer: []const u8,
     expect_hit: []const u8,
     expect_frame: []const u8,
     expect_absent: []const u8,
@@ -58,6 +60,8 @@ pub const Step = union(enum) {
         if (std.mem.eql(u8, arg, "--press-id")) return .press_id;
         if (std.mem.eql(u8, arg, "--expect-offset")) return .expect_offset;
         if (std.mem.eql(u8, arg, "--touch")) return .touch;
+        if (std.mem.eql(u8, arg, "--expect-animated")) return .expect_animated;
+        if (std.mem.eql(u8, arg, "--expect-layer")) return .expect_layer;
         if (std.mem.eql(u8, arg, "--expect-hit")) return .expect_hit;
         if (std.mem.eql(u8, arg, "--expect-frame")) return .expect_frame;
         if (std.mem.eql(u8, arg, "--expect-text")) return .expect_text;
@@ -79,7 +83,7 @@ pub const Plan = struct {
     pub fn backend(self: Plan, alloc: std.mem.Allocator, title: [*:0]const u8, width: f32, height: f32) !?*macos.MacosBackend {
         if (self.enabled() and self.screenshot == null and !self.smoke) {
             for (self.steps.items) |step| {
-                if (step == .expect_hit or step == .touch) break;
+                if (step == .expect_hit or step == .touch or step == .expect_layer) break;
             } else return null;
         }
         return try macos.MacosBackend.init(alloc, title, width, height, self.enabled());
@@ -333,6 +337,22 @@ pub const Plan = struct {
                 const touch = try surface.testTouch(phase, x, y, mods, eng.core.tasks.now());
                 _ = try eng.stepEvent(.{ .touch = touch });
                 if (runtime) |rt| try rt.checkCallbacks();
+                continue;
+            }
+            if (step == .expect_animated or step == .expect_layer) {
+                var args = std.mem.tokenizeScalar(u8, label, ' ');
+                const id = try find(&eng.core, args.next() orelse return error.InvalidAnimationCheck, false, true) orelse return error.TestTargetMissing;
+                const key = args.next() orelse return error.InvalidAnimationCheck;
+                const expected = try std.fmt.parseFloat(f64, args.next() orelse return error.InvalidAnimationCheck);
+                if (args.next() != null or !std.math.isFinite(expected)) return error.InvalidAnimationCheck;
+                const actual = if (step == .expect_layer)
+                    try (native orelse return error.OffscreenRequired).testLayer(id, key)
+                else
+                    eng.test_timeline.sample(id, key) orelse return error.MissingAnimationBinding;
+                if (!std.math.isFinite(actual) or @abs(actual - expected) > 0.001) {
+                    std.debug.print("[test] {s} expected {s}, got {d}\n", .{ @tagName(step), label, actual });
+                    return error.AnimationMismatch;
+                }
                 continue;
             }
             if (step == .expect_hit) {

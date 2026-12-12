@@ -172,7 +172,9 @@ declare module "nsh" {
     borderColor?: Color;
     borderWidth?: number;
     borderRadius?: number;
-    opacity?: number;
+    opacity?: number | AnimatedNode;
+    translate?: [number | AnimatedNode, number | AnimatedNode];
+    transform?: Partial<Record<"translateX" | "translateY" | "scale" | "scaleX" | "scaleY" | "perspective" | "rotate" | "rotateX" | "rotateY", number | string | AnimatedNode>>[];
     transitionMs?: number;
     tintColor?: Color;
     objectFit?: "contain" | "cover" | "fill";

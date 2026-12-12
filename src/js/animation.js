@@ -38,9 +38,9 @@
   }
   const numeric = n => {
     if (typeof n === "string") {
-      if (n.endsWith("deg")) return parseFloat(n) * Math.PI / 180;
-      if (n.endsWith("turn")) return parseFloat(n) * Math.PI * 2;
-      if (n.endsWith("rad")) return parseFloat(n);
+      if (n.endsWith("deg")) return parseFloat(n);
+      if (n.endsWith("turn")) return parseFloat(n) * 360;
+      if (n.endsWith("rad")) return parseFloat(n) * 180 / Math.PI;
     }
     return Number(n);
   };
@@ -175,5 +175,20 @@
     divide:(a,b) => a.div(b), modulo:(a,b) => a.mod(b),
     diffClamp:(a,min,max,options) => a.diffClamp(min,max,options)
   };
-  return {Easing, Animated, AnimatedNode, AnimatedValue, createAnimatedValue};
+  const names = new Set(["translateX","translateY","rotate","rotateX","rotateY","scale","scaleX","scaleY","perspective"]);
+  function bindStyle(node, style, bound) {
+    const channels = [];
+    if (style?.opacity instanceof AnimatedNode) channels.push({kind:"opacity",expr:expr(style.opacity)});
+    if (Array.isArray(style?.translate)) {
+      channels.push({kind:"translateX",expr:expr(style.translate[0])}, {kind:"translateY",expr:expr(style.translate[1])});
+    }
+    if (Array.isArray(style?.transform)) {
+      for (const part of style.transform) {
+        for (const kind of Object.keys(part)) if (names.has(kind)) channels.push({kind,expr:expr(part[kind])});
+      }
+    }
+    if (bound || channels.length) send({op:"bind",node,channels});
+    return channels.length > 0;
+  }
+  return {Easing, Animated, AnimatedNode, AnimatedValue, createAnimatedValue, bindStyle};
 })

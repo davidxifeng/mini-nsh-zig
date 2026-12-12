@@ -43,6 +43,12 @@ grep -q '3 binding errors' "$tmp/imports.err"
 run_case tests/compat/Exports.tsx --expect-text 'Exports checked' \
   --press 'Exports checked' --expect-text 'Native handler checked'
 run_case tests/compat/Fetch/App.tsx --expect-text "asset fetch passed"
+run_case tests/compat/AnimatedStyle.tsx \
+  --expect-layer "moving opacity 0" --expect-layer "moving x 3" --press-id go --advance-ms 100 \
+  --expect-animated "moving transform.0 53" --expect-layer "moving opacity 0.5" --expect-layer "moving x 53" \
+  --expect-layer "moving y -5" --expect-layer "scaled scaleX 1.5" --expect-frame "moving 0 0 80 20" \
+  --advance-ms 100 --expect-layer "moving opacity 1" --expect-layer "scaled scaleY 3" --press-id switch \
+  --expect-layer "moving x 0" --expect-layer "moving opacity 0.8" --press-id switch --expect-layer "moving x 103"
 run_case tests/compat/Animated.tsx \
   --advance-ms 75 --press-id read --expect-text "20.00/0.00" \
   --press-id stop --expect-text "Stopped 20" --expect-text "callback false then false" \

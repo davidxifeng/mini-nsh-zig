@@ -1067,6 +1067,7 @@ static float lerpf(float a, float b, float t) {
     return a + (b - a) * t;
 }
 
+#include "animation.inc"
 extern bool nsh_macos_tick(void *userdata);
 
 void macos_start_animation(NshMacSurface *surface) {

@@ -128,9 +128,90 @@ const Plan = struct {
     }
 };
 
+// The expression tree is built once per binding. Its leaves look up native
+// value IDs, so changes do not wake a JS effect or invalidate flex layout.
+pub const Expr = struct {
+    const Extrapolate = enum { extend, clamp, identity };
+    kind: enum { leaf, add, sub, mul, div, mod, interpolate, diffClamp } = .leaf,
+    node: u32 = 0,
+    value: f64 = 0,
+    inputs: []Expr = &.{},
+    range: []const f64 = &.{},
+    output: []const f64 = &.{},
+    left: Extrapolate = .extend,
+    right: Extrapolate = .extend,
+    easing: curve.Easing = .{ .kind = .linear },
+    snap: bool = false,
+    previous: ?f64 = null,
+
+    pub fn read(e: *Expr, t: *const Timeline) f64 {
+        if (e.kind == .leaf) {
+            if (e.node != 0) if (t.values.get(e.node)) |v| return v.read();
+            return e.value;
+        }
+        if (e.inputs.len == 0) return 0;
+        const x = e.inputs[0].read(t);
+        if (e.kind == .interpolate) {
+            if (e.range.len != e.output.len or e.range.len < 2) return x;
+            const last = e.range.len - 1;
+            if (x < e.range[0] and e.left != .extend) return if (e.left == .identity) x else e.output[0];
+            if (x > e.range[last] and e.right != .extend) return if (e.right == .identity) x else e.output[last];
+            var i: usize = 1;
+            while (i < last and x > e.range[i]) i += 1;
+            const gap = e.range[i] - e.range[i - 1];
+            if (gap == 0) return e.output[i];
+            const f = e.easing.at((x - e.range[i - 1]) / gap);
+            return e.output[i - 1] + (e.output[i] - e.output[i - 1]) * f;
+        }
+        if (e.inputs.len < 2) return x;
+        const y = e.inputs[1].read(t);
+        return switch (e.kind) {
+            .add => x + y,
+            .sub => x - y,
+            .mul => x * y,
+            .div => if (y == 0) 0 else x / y,
+            .mod => if (y == 0) 0 else @mod(x, @abs(y)),
+            .diffClamp => blk: {
+                if (e.inputs.len < 3) return 0;
+                const high = @max(y, e.inputs[2].read(t));
+                e.value = std.math.clamp(if (e.previous) |prev| e.value + (x - prev) else x, y, high);
+                e.previous = x;
+                break :blk e.value;
+            },
+            else => unreachable,
+        };
+    }
+};
+
+pub const Channel = struct {
+    kind: enum(u8) { opacity, translateX, translateY, rotate, rotateX, rotateY, scale, scaleX, scaleY, perspective },
+    expr: Expr,
+};
+
+// Shared with the AppKit layer adapter.
+pub const Sample = extern struct { value: f64, kind: u8 };
+const Binding = struct {
+    packet: std.json.Parsed(Command),
+    samples: []Sample,
+    dirty: bool = true,
+
+    pub fn refresh(b: *Binding, t: *const Timeline) bool {
+        var changed = b.dirty;
+        for (b.packet.value.channels, b.samples) |*channel, *out| {
+            const raw = channel.expr.read(t);
+            const value = if (std.math.isFinite(raw)) raw else 0;
+            if (b.dirty or out.value != value) changed = true;
+            out.* = .{ .kind = @backingInt(channel.kind), .value = value };
+        }
+        b.dirty = false;
+        return changed;
+    }
+};
+
 pub const Reply = struct { token: u32, value: f64, finished: bool };
 pub const Command = struct {
-    op: enum { create, set, offset, extract, flatten, drop, start, stop, cancel, read, restore },
+    op: enum { create, set, offset, extract, flatten, drop, start, stop, cancel, read, restore, bind },
+    channels: []Channel = &.{},
     node: u32 = 0,
     value: f64 = 0,
     token: u32 = 0,
@@ -150,6 +231,7 @@ pub const Packet = struct {
 
 pub const Timeline = struct {
     values: std.AutoHashMapUnmanaged(u32, Value) = .empty,
+    bindings: std.AutoHashMapUnmanaged(u32, Binding) = .empty,
     running: std.ArrayList(std.json.Parsed(Command)) = .empty,
     replies: std.ArrayList(Reply) = .empty,
     last: ?u64 = null,
@@ -157,9 +239,29 @@ pub const Timeline = struct {
     pub fn deinit(self: *Timeline, alloc: Allocator) void {
         for (self.running.items) |entry| entry.deinit();
         self.running.deinit(alloc);
+        var bindings = self.bindings.valueIterator();
+        while (bindings.next()) |b| b.packet.deinit();
+        self.bindings.deinit(alloc);
         self.replies.deinit(alloc);
         self.values.deinit(alloc);
         self.* = .{};
+    }
+
+    pub fn remove(self: *Timeline, id: u32) void {
+        if (self.bindings.fetchRemove(id)) |b| b.value.packet.deinit();
+    }
+
+    pub fn sample(self: *Timeline, id: u32, field: []const u8) ?f64 {
+        const b = self.bindings.getPtr(id) orelse return null;
+        const transform = std.mem.startsWith(u8, field, "transform.");
+        var index = if (transform) std.fmt.parseInt(usize, field[10..], 10) catch return null else 0;
+        for (b.packet.value.channels) |*c| {
+            if (transform and c.kind != .opacity) {
+                if (index == 0) return c.expr.read(self);
+                index -= 1;
+            } else if (std.mem.eql(u8, field, @tagName(c.kind))) return c.expr.read(self);
+        }
+        return null;
     }
 
     pub fn active(self: *const Timeline) bool {
@@ -205,6 +307,13 @@ pub const Timeline = struct {
         for (packets) |*packet| {
             const cmd = &packet.data.?.value;
             switch (cmd.op) {
+                .bind => {
+                    const output = try packet.data.?.arena.allocator().alloc(Sample, cmd.channels.len);
+                    const entry = try self.bindings.getOrPut(alloc, cmd.node);
+                    if (entry.found_existing) entry.value_ptr.packet.deinit();
+                    entry.value_ptr.* = .{ .packet = packet.data.?, .samples = output };
+                    packet.data = null;
+                },
                 .start => {
                     const plan = if (cmd.plan) |*p| p else return error.InvalidAnimation;
                     self.replace(plan, cmd.token);

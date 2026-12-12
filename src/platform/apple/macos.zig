@@ -48,6 +48,8 @@ const macos_c = struct {
     extern fn macos_view_insert(surface: *NshMacSurface, parent_id: u32, child_id: u32, before_id: u32, has_before: u8) void;
     extern fn macos_view_remove(surface: *NshMacSurface, node_id: u32) void;
     extern fn macos_gpu_set(surface: *NshMacSurface, node_id: u32, kind: u8, token: u32, data: [*]const u8, len: usize) void;
+    extern fn macos_animation_apply(surface: *NshMacSurface, id: u32, samples: [*]const core.animation.Sample, len: usize) void;
+    extern fn macos_animation_read(surface: *NshMacSurface, id: u32, field: u8) f64;
     extern fn macos_start_animation(surface: *NshMacSurface) void;
     extern fn macos_gpu_revisit(surface: *NshMacSurface) void;
     extern fn macos_view_delete(surface: *NshMacSurface, node_id: u32) void;
@@ -221,6 +223,36 @@ pub const MacosBackend = struct {
         return macos_c.macos_title_matches(self.surface, title.ptr, title.len) != 0;
     }
 
+    pub fn testLayer(self: *MacosBackend, id: u32, field: []const u8) !f64 {
+        for ([_][]const u8{ "opacity", "x", "y", "scaleX", "scaleY" }, 0..) |name, i| {
+            if (std.mem.eql(u8, name, field)) return macos_c.macos_animation_read(self.surface, id, @intCast(i));
+        }
+        return error.InvalidLayerField;
+    }
+
+    fn drawAnimations(self: *MacosBackend, timeline: *core.animation.Timeline, batch: ?*const mount.MountBatch) void {
+        if (timeline.bindings.count() == 0) return;
+        if (batch) |updates| {
+            for (updates.items) |item| {
+                const id = switch (item) {
+                    .delete => |d| {
+                        timeline.remove(d.id);
+                        continue;
+                    },
+                    .frame => |f| f.id,
+                    .visual_style => |s| s.id,
+                    else => continue,
+                };
+                if (timeline.bindings.getPtr(id)) |binding| binding.dirty = true;
+            }
+        }
+        var bindings = timeline.bindings.iterator();
+        while (bindings.next()) |entry| {
+            const b = entry.value_ptr;
+            if (b.refresh(timeline)) macos_c.macos_animation_apply(self.surface, entry.key_ptr.*, b.samples.ptr, b.samples.len);
+        }
+    }
+
     fn animationReplies(self: *MacosBackend) void {
         if (self.engine_ptr) |eng| {
             for (self.timeline.replies.items) |reply|
@@ -232,6 +264,7 @@ pub const MacosBackend = struct {
     export fn nsh_macos_tick(userdata: ?*anyopaque) bool {
         const self: *MacosBackend = @ptrCast(@alignCast(userdata.?));
         self.timeline.tick(core.trace.now());
+        self.drawAnimations(&self.timeline, null);
         self.animationReplies();
         return self.timeline.active();
     }
@@ -460,7 +493,10 @@ pub const MacosBackend = struct {
                 self.animationReplies();
                 if (self.timeline.active()) macos_c.macos_start_animation(self.surface);
             }
-            if (self.engine_ptr) |eng| self.desktop.apply(eng, batch);
+            if (self.engine_ptr) |eng| {
+                self.drawAnimations(if (self.offscreen) &eng.test_timeline else &self.timeline, batch);
+                self.desktop.apply(eng, batch);
+            }
             if (batch.trace.id != 0) batch.trace.mounted(mount_start, self.offscreen);
             if ((batch.wants_frame or batch.stats.deferred_rows > 0) and !self.offscreen) macos_c.macos_request_frame(self.surface, onFrameCb);
             batch.deinit(te.engine());

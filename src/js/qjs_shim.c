@@ -74,7 +74,7 @@ struct NshQjsRuntime {
     JSValue codecs;
     JSValue picker;
     JSValue keymap, gpu;
-    JSValue layout_handlers, ready_handlers, animation_replies;
+    JSValue layout_handlers, ready_handlers, animation_replies, animate_style, animated_views;
     JSValue touch_dispatch, touch_handlers[4];
     uint32_t next_context;
     int callback_failed;
@@ -988,12 +988,15 @@ static JSValue js_set_input_placeholder(JSContext* ctx, JSValue this_val, int ar
     return JS_UNDEFINED;
 }
 
+static void bind_animated_style(NshQjsRuntime *, uint32_t, JSValue);
+
 static JSValue js_set_style(JSContext* ctx, JSValue this_val, int argc, JSValue* argv) {
     NshQjsRuntime* rt = get_rt(ctx);
     uint32_t id = 0;
     if (argc < 2 || JS_ToUint32(ctx, &id, argv[0])) return JS_EXCEPTION;
     NshJsStyle st;
     parse_style_obj(ctx, argv[1], &st);
+    bind_animated_style(rt, id, argv[1]);
     rt->cbs.set_style(rt->userdata, id, &st);
     return JS_UNDEFINED;
 }
@@ -1189,6 +1192,7 @@ static void apply_rt_prop(JSContext* ctx, NshQjsRuntime* rt, uint32_t id, const 
     } else if (strcmp(name, "style") == 0) {
         NshJsStyle st;
         parse_style_obj(ctx, val, &st);
+        bind_animated_style(rt, id, val);
         rt->cbs.set_style(rt->userdata, id, &st);
     } else if (!strcmp(name, "accessibilityLabel")) {
         size_t len = 0;
@@ -2341,7 +2345,7 @@ NshQjsRuntime* qjs_rt_create(const NshJsHostCallbacks* cbs, void* userdata, size
     rt->codecs = JS_UNDEFINED;
     rt->picker = JS_UNDEFINED;
     for (int i = 0; i < 4; i++) rt->touch_handlers[i] = JS_UNDEFINED;
-    rt->animation_replies = rt->touch_dispatch = rt->ready_handlers = rt->layout_handlers = rt->keymap = rt->gpu = JS_UNDEFINED;
+    rt->animate_style = rt->animated_views = rt->animation_replies = rt->touch_dispatch = rt->ready_handlers = rt->layout_handlers = rt->keymap = rt->gpu = JS_UNDEFINED;
     rt->cbs = *cbs;
     rt->userdata = userdata;
 
@@ -2415,6 +2419,8 @@ void qjs_rt_destroy(NshQjsRuntime* rt) {
     JS_FreeValue(rt->ctx, rt->picker);
     for (int i = 0; i < 4; i++) JS_FreeValue(rt->ctx, rt->touch_handlers[i]);
     JS_FreeValue(rt->ctx, rt->touch_dispatch);
+    JS_FreeValue(rt->ctx, rt->animate_style);
+    JS_FreeValue(rt->ctx, rt->animated_views);
     JS_FreeValue(rt->ctx, rt->animation_replies);
     JS_FreeValue(rt->ctx, rt->ready_handlers);
     JS_FreeValue(rt->ctx, rt->layout_handlers);
@@ -2593,6 +2599,7 @@ void qjs_rt_remove_handlers(NshQjsRuntime* rt, uint32_t node_id) {
     if (!rt) return;
     size_t i = 0;
     for (int i = 0; i < 4; i++) remove_indexed(rt->ctx, rt->touch_handlers[i], node_id);
+    remove_indexed(rt->ctx, rt->animated_views, node_id);
     remove_indexed(rt->ctx, rt->ready_handlers, node_id);
     remove_indexed(rt->ctx, rt->layout_handlers, node_id);
     while (i < rt->handlers_len) {
