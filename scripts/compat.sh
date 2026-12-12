@@ -927,7 +927,8 @@ run_editor_reference() {
     --expect-label 'tasks-task-0 TaskDone' --expect-label 'tasks-task-9 TaskOpen' \
     --expect-absent ✓ --press-id cycle --expect-text ✓ --press-id cycle --expect-text ✓ \
     --press-id tasks-task-0 --expect-absent ✓ --press-id tasks-task-9 --expect-text ✓ \
-    --editor 'tasks {"key":"undo"}' --expect-absent ✓ --editor 'tasks {"key":"undo"}' --expect-text ✓
+    --editor 'tasks {"key":"undo"}' --expect-absent ✓ --editor 'tasks {"key":"undo"}' --expect-text ✓ \
+    --focus-id tasks-task-0 --key space --expect-absent ✓ --key enter --expect-text ✓
   local steps=()
   local props="$tmp/base-editor-props.tsx"
   sed 's/<Editor defaultValue={"first/<Editor testID="numbers" defaultValue={"first/' "$cases/base-editor-props.tsx" > "$props"

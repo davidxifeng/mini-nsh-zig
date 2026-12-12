@@ -41,7 +41,7 @@ The [application probes](../scripts/macos_apps.py) copy source modules into temp
 | LivLiv Studio | original SliderRow and SegmentedControl, SVG icon pixels in two appearances, packaged voice assets, StageDirector timed reactions and Unicode subtitles | `livliv-nsh-native` in `src/avatar/state.ts` |
 | mymd | Preference writes and reads through the original prefs.ts, debounced library search with a test vault, sidebar, SVG tint and raster logo, light and dark palette | `stoatmd/native` in `src/ui/appLogo.ts` |
 
-The first source scan covers 153 Sakura, 26 LivLiv and 43 mymd modules. It includes App.tsx and non-test TS/TSX under src, excluding declarations. All 222 outputs parsed. The check does not link imports or verify types. The separate `--entries` check passes with the four native adapters and the sibling package root. The separate checks below measure linking and execution.
+The first source scan covers 153 Sakura, 26 LivLiv and 45 mymd modules. It includes App.tsx and non-test TS/TSX under src, excluding declarations. All 224 outputs parsed. The check does not link imports or verify types. The separate `--entries` check passes with the four native adapters and the sibling package root. The separate checks below measure linking and execution.
 
 ## LivLiv Studio on Metal
 
@@ -202,7 +202,7 @@ python3 scripts/macos_apps.py --entries --imports --native "$plugin" --native "$
 | --- | ---: | ---: | ---: |
 | Sakura | 168 | 0 | 0 |
 | LivLiv Studio | 53 | 0 | 0 |
-| mymd | 83 | 0 | 0 |
+| mymd | 85 | 0 | 0 |
 
 All three applications pass the named import check with the adapters loaded. Entry compilation checks graph loading and code generation. Named import checks cannot detect missing methods such as `Window.open`.
 

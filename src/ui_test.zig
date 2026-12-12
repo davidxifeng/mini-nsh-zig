@@ -341,7 +341,8 @@ pub const Plan = struct {
                         focus.covered = true;
                         break;
                     };
-                    if (node.choice.isMember() and (node.links.axes != 0 or node.links.entry != 0)) choice = node.id;
+                    if ((node.choice.isMember() or node.choice.isCheckbox()) and !node.interaction.disabled and
+                        (node.links.axes != 0 or node.links.entry != 0)) choice = node.id;
                     focus.editing = node.tag == .input or node.tag == .editor;
                     if (node.slider_state != null) slider_id = node.id;
                     focus.control = !focus.editing and (node.event_mask.press or slider_id != 0);

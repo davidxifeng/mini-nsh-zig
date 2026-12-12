@@ -404,8 +404,12 @@ pub const Choice = enum(u8) {
     pub fn isOption(self: Choice) bool {
         return self == .option or self == .option_selected or self == .option_checked;
     }
+    pub fn isCheckbox(self: Choice) bool {
+        return self == .checkbox or self == .checked_checkbox;
+    }
+
     pub fn focusable(self: Choice) bool {
-        return self == .combo or self == .combo_open or self == .command;
+        return self == .combo or self == .combo_open or self == .command or self.isCheckbox();
     }
 
     pub fn isMenuItem(self: Choice) bool {
