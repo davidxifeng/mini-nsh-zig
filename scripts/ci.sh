@@ -97,6 +97,14 @@ grep -q 'trigger=initial .*binds=3 .*deferred_rows=6' .cache/list-pace.log
 grep -q 'trigger=scroll .*outer_layout=false binds=3 .*deferred_rows=12' .cache/list-pace.log
 grep -q 'trigger=frame .*outer_layout=false binds=4 .*deferred_rows=8' .cache/list-pace.log
 
+echo "== distant jump and repeated request =="
+"$app" --headless --trace --tsx tests/compat/ListScroll.tsx --viewport 300x400 \
+  --press-id center --expect-text '99997/15' --press-id center 2>.cache/list-jump.log
+# Only the six intersecting rows change. Text printed by the measurement
+# callback can have its own layout pass, separate from the jump itself.
+grep -q 'trigger=press .*creates=0 deletes=0 .*outer_layout=false binds=6 cell_layouts=6 ' .cache/list-jump.log
+grep -q 'trigger=press .*items=0 .*outer_layout=false binds=0 cell_layouts=0 ' .cache/list-jump.log
+
 echo "== list recycling and shared subscriptions =="
 python3 scripts/tsx/lists.py
 
