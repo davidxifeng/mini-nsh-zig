@@ -254,6 +254,7 @@ pub const Plan = struct {
             if (step == .next_frame) {
                 if (runtime != null) try advance(eng, runtime, std.time.ns_per_s / 60);
                 _ = try eng.stepEvent(.frame);
+                if (native) |surface| try surface.testGpuFrame();
                 if (runtime) |rt| try rt.checkCallbacks();
                 continue;
             }

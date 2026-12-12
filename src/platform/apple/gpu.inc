@@ -34,10 +34,10 @@ static void gpu_remove(NshMacSurface *s, uint32_t node) {
     if (!driver) return;
     driver->api->remove(driver->context, node);
     [s->gpuViews removeObjectForKey:@(node)];
-    if (!s->gpuViews.count) {
-        s->gpuViews = nil;
-        s->gpuDrivers = nil;
-    }
+    if (s->traceId) fprintf(stderr, "[trace] gpu_remove=%u remaining=%zu\n", node, (size_t)s->gpuViews.count);
+    // Leave the surface's device and pipelines warm across mode switches.
+    // The removed renderer and its model references retire on its worker.
+    if (!s->gpuViews.count) s->gpuViews = nil;
 }
 
 void macos_gpu_set(NshMacSurface *s, uint32_t node, uint8_t kind, const char *data, size_t len) {
@@ -48,7 +48,8 @@ void macos_gpu_set(NshMacSurface *s, uint32_t node, uint8_t kind, const char *da
     if (!v) return;
     NshGpuDriver *driver = s->gpuViews[key];
     if (driver) {
-        driver->api->set(driver->context, node, kind, data, len);
+        if (driver->api->set(driver->context, node, kind, data, len) && s->offscreen)
+            v.imageLayer.contents = nil;
         return;
     }
     if (kind == 2) return;
@@ -78,7 +79,8 @@ static void gpu_present(void *ptr, uint32_t node, const void *io, const uint8_t 
                         uint32_t width, uint32_t height, uint32_t stride) {
     NshMacSurface *s = ptr;
     CALayer *layer = s->views[@(node)].imageLayer;
-    if (s->traceId && !layer.contents) fprintf(stderr, "[trace] gpu_first_frame=%u width=%u height=%u\n",node,width,height);
+    if (s->traceId && !layer.contents && (io || pixels))
+        fprintf(stderr, "[trace] gpu_first_frame=%u width=%u height=%u\n", node, width, height);
     if (!pixels) {
         layer.contents = (__bridge id)io;
         return;
@@ -125,11 +127,16 @@ static BOOL gpu_tick(NshMacSurface *s) {
 
 // Only headless snapshots wait. Animated views may never go idle, so
 // finish as soon as each visible layer has produced its first frame.
-static BOOL gpu_snapshot(NshMacSurface *s) {
+bool macos_gpu_snapshot(NshMacSurface *s) {
+    if (!s || !s->offscreen) return false;
+    if (!s->gpuViews.count) return true;
+    for (NshHostView *view in s->views.allValues) commit_scroll_bounds(view);
+    [s->root_view layoutSubtreeIfNeeded];
     CFTimeInterval deadline = CACurrentMediaTime() + 10;
     for (NSNumber *key in s->gpuViews) {
         NshHostView *v = s->views[key];
-        if (s->traceId) fprintf(stderr, "[trace] gpu_snapshot=%u size=%.0fx%.0f visible=%d\n",v.nodeId, NSWidth(v.bounds), NSHeight(v.bounds),gpu_visible(s, v));
+        if (s->traceId) fprintf(stderr, "[trace] gpu_snapshot=%u size=%.0fx%.0f visible=%d\n",
+                                v.nodeId, NSWidth(v.bounds), NSHeight(v.bounds), gpu_visible(s, v));
     }
     while (gpu_tick(s)) {
         BOOL ready = YES;

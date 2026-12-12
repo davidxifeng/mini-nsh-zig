@@ -748,6 +748,7 @@ uint8_t macos_observe_accessibility(NshMacSurface* surface, NshMacAccessibilityC
     return surface->accessibility;
 }
 
+static void commit_scroll_bounds(NshHostView *v);
 #include "gpu.inc"
 
 void macos_surface_destroy(NshMacSurface* surface) {
@@ -1701,13 +1702,13 @@ void macos_show_error(NshMacSurface* surface, const char* title, const uint8_t* 
 uint8_t macos_finish_test(NshMacSurface* surface, const char* screenshot_path) {
     if (!surface || !surface->offscreen || (surface->views.count <= 1 && !surface->errorOverlay)) return 0;
     @autoreleasepool {
+        if (!macos_gpu_snapshot(surface)) return 0;
         if (screenshot_path) {
             const BOOL trace = surface->traceId != 0;
             CFTimeInterval start = trace ? CACurrentMediaTime() : 0;
             for (NshHostView* view in surface->views.allValues) commit_scroll_bounds(view);
             NshHostView* root = surface->root_view;
             [root layoutSubtreeIfNeeded];
-            if (surface->gpuViews.count && !gpu_snapshot(surface)) return 0;
             [CATransaction flush];
             [root displayIfNeeded];
             CFTimeInterval displayed = trace ? CACurrentMediaTime() : 0;

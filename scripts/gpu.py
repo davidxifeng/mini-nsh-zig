@@ -1,6 +1,7 @@
 """Exercise macOS GPU delivery with a trusted LivLiv adapter, entirely offscreen."""
 import argparse
 from pathlib import Path
+import re
 import subprocess
 import tempfile
 
@@ -10,6 +11,8 @@ repo = Path(__file__).resolve().parents[1]
 parser = argparse.ArgumentParser()
 parser.add_argument("plugin", type=Path)
 parser.add_argument("--bin", type=Path, default=repo / "zig-out/bin/mini-nsh-zig")
+parser.add_argument("--studio", type=Path, help="also check the real LivLiv Studio project")
+parser.add_argument("--output", type=Path, help="retain Studio screenshots here")
 args = parser.parse_args()
 plugin = args.plugin.resolve(strict=True)
 app = [args.bin.resolve(), "--native", plugin]
@@ -42,3 +45,63 @@ with tempfile.TemporaryDirectory() as temp:
             for y in (10, 70):
                 r, g, b = image.getpixel((50 * scale, y * scale))
                 assert (r > 200 if red else r < 140) and abs(g - y * 255 / 80) < 45 and b > 215, (r, g, b)
+
+
+def check_stage(path, action):
+    # Sample only the stage, excluding the entire inspector and its badges.
+    with Image.open(path) as png:
+        scale = png.width / 1180
+        assert png.height == round(760 * scale)
+        box = tuple(round(x * scale) for x in (30, 110, 760, 660))
+        stage = png.crop(box).convert("RGB").resize((256, 192))
+        pixels = [stage.getpixel((x, y)) for y in range(stage.height) for x in range(stage.width)]
+    cool = sum(b > 150 and b - r > 35 for r, g, b in pixels)
+    warm = sum(r - b > 35 for r, g, b in pixels)
+    dark = sum(max(p) < 100 for p in pixels)
+    pink = sum(r > 220 and r - g > 20 and b - g > 4 and g > 120 for r, g, b in pixels)
+    visible = {
+        "puppet": cool > 1500 and dark > 1000 and pink < 20,
+        "effect-sakura": cool > 1500 and dark > 1000 and pink > 40,
+        "mode-vrm": dark > 5000 and warm > 500,
+        "mode-pet": warm > 1500 and dark > 1000,
+        "mode-scene": cool > 5000 and warm > 5000,
+        "mode-nedo": cool > 8000,
+    }
+    assert visible[action], (action, cool, warm, dark, pink)
+
+
+def studio(root):
+    entry = args.studio.resolve() / "App.tsx"
+    output = args.output or root
+    output.mkdir(exist_ok=True, parents=True)
+    archive = root / "studio.nshbc"
+    run("--check-imports", entry)
+    run("--compile", entry, "-o", archive)
+    loaded = "Kujira · 1024×1536 · 42 layers · 2 soft parts"
+    for action in ("puppet", "effect-sakura", "mode-vrm", "mode-pet", "mode-scene", "mode-nedo"):
+        mode = ["--tsx", entry] if action == "puppet" else ["--bytecode", archive]
+        shot = output / (action + ".png")
+        steps = ["--await-native", "20000", "--expect-text", loaded, "--next-frame",
+                 "--advance-ms", "250", "--expect-absent", "waiting for GPU frame…"]
+        if action != "puppet":
+            steps.extend(["--press-id", action, "--await-native", "30000", "--next-frame", "--advance-ms", "250"])
+        data = root / ("data-" + action)
+        data.mkdir()
+        result = subprocess.run([*app, "--headless", *mode, "--trace", "--data-dir", data,
+                                 "--viewport", "1180x760", *steps, "--screenshot", shot],
+                                timeout=65, stderr=subprocess.PIPE, text=True)
+        log = result.stderr
+        if result.returncode:
+            raise RuntimeError(f"{action} failed\n{log}")
+        assert "[offscreen]" in log and "[shader]" not in log, log
+        frames = re.findall(r"gpu_first_frame=(\d+) width=[1-9]\d* height=[1-9]\d*", log)
+        if action.startswith("mode-"):
+            assert frames and f"gpu_remove={frames[0]} " in log, log
+        assert len(set(frames)) >= (1 if action == "puppet" else 2), log
+        check_stage(shot, action)
+        print("LivLiv Studio", action, "passed", flush=True)
+
+
+if args.studio:
+    with tempfile.TemporaryDirectory() as directory:
+        studio(Path(directory))
