@@ -1,4 +1,5 @@
 // Generated with zig build types from src/js/api.zig and src/js/types.d.ts.in.
+declare function If<T>(props: import("nsh").IfProps<T>): import("nsh").JSX.Element;
 declare function setTimeout(handler: (...args: any[]) => void, timeout?: number, ...args: any[]): number;
 declare function setInterval(handler: (...args: any[]) => void, timeout?: number, ...args: any[]): number;
 declare function clearTimeout(id: number | undefined): void;
@@ -157,10 +158,10 @@ declare module "nsh" {
   export interface OverlayProps extends CommonProps<ViewStyle, OverlayRef> {
     children?: JSX.Element;
   }
-  export interface IfProps {
-    when: boolean;
+  export interface IfProps<T = unknown> {
+    when: T;
     else?: JSX.Element;
-    children?: JSX.Element;
+    children?: JSX.Element | ((value: Accessor<NonNullable<T>>) => JSX.Element);
   }
   export interface EachProps<T> {
     of: readonly T[];
@@ -218,7 +219,7 @@ declare module "nsh" {
   export function Scroll(props: ScrollProps): JSX.Element;
   export function Image(props: ImageProps): JSX.Element;
   export function Overlay(props: OverlayProps): JSX.Element;
-  export function If(props: IfProps): JSX.Element;
+  export function If<T>(props: IfProps<T>): JSX.Element;
   export function Each<T>(props: EachProps<T>): JSX.Element;
   export function List<T>(props: ListProps<T>): JSX.Element;
   export function createView(): NodeId;

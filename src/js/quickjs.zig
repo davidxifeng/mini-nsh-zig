@@ -811,9 +811,9 @@ pub const QuickJsRuntime = struct {
 
     fn cbSignalCreate(userdata: ?*anyopaque) callconv(.c) u32 {
         const self = fromPtr(userdata);
-        const sig = self.graph.createSignal(u64, 0) catch return 0;
+        const sig = self.graph.createSignal(u64, 0) catch return std.math.maxInt(u32);
         const idx: u32 = @intCast(self.signals.items.len);
-        self.signals.append(self.alloc, sig) catch return 0;
+        self.signals.append(self.alloc, sig) catch return std.math.maxInt(u32);
         return idx;
     }
 

@@ -68,6 +68,9 @@ struct NshQjsRuntime {
     uint32_t next_context;
     int callback_failed;
 
+    // Non-owning handles. IDs only increase during a VM's lifetime.
+    JSValue* signal_objects;
+    size_t signal_capacity;
     JSValue* effects;
     size_t effects_len;
     size_t effects_cap;
@@ -229,6 +232,7 @@ static JSValue js_nsh_context(JSContext* ctx, JSValue self, int argc, JSValue* a
 static void signal_finalizer(JSRuntime* rt, JSValue val) {
     NshSignalData* data = (NshSignalData*)JS_GetOpaque(val, JS_GetClassID(val));
     if (data) {
+        data->owner_rt->signal_objects[data->sig_id] = JS_UNDEFINED;
         JS_FreeValueRT(rt, data->value);
         js_free_rt(rt, data);
     }
@@ -299,6 +303,39 @@ static JSValue js_signal_update(JSContext* ctx, JSValue this_val, int argc, JSVa
     return JS_UNDEFINED;
 }
 
+// As in nsh, reading a setter binds it to its own signal. A handler kept
+// after teardown does not keep the signal or its last value alive.
+static JSValue bound_signal_write(JSContext* ctx, JSValue self, int argc, JSValue* argv, int update, JSValue* data) {
+    NshQjsRuntime* rt = get_rt(ctx);
+    uint32_t id;
+    if (JS_ToUint32(ctx, &id, data[0])) return JS_EXCEPTION;
+    JSValue signal = JS_DupValue(ctx, rt->signal_objects[id]);
+    if (JS_IsUndefined(signal)) return JS_UNDEFINED;
+    JSValue result = update ? js_signal_update(ctx, signal, argc, argv) : js_signal_set(ctx, signal, argc, argv);
+    JS_FreeValue(ctx, signal);
+    return result;
+}
+
+static JSValue bind_signal_write(JSContext* ctx, JSValue self, int update) {
+    NshQjsRuntime* rt = get_rt(ctx);
+    NshSignalData* signal = JS_GetOpaque2(ctx, self, rt->signal_class_id);
+    if (!signal) return JS_EXCEPTION;
+    const char* name = update ? "update" : "set";
+    JSValue id = JS_NewUint32(ctx, signal->sig_id);
+    JSValue fn = JS_NewCFunctionData2(ctx, bound_signal_write, name, 1, update, 1, &id);
+    JS_FreeValue(ctx, id);
+    if (JS_IsException(fn)) return JS_EXCEPTION;
+    JS_DefinePropertyValueStr(ctx, self, name, JS_DupValue(ctx, fn), JS_PROP_CONFIGURABLE);
+    return fn;
+}
+
+static const JSCFunctionListEntry signal_methods[] = {
+    JS_CFUNC_DEF("get", 0, js_signal_get),
+    JS_CFUNC_DEF("peek", 0, js_signal_peek),
+    JS_CGETSET_MAGIC_DEF("set", bind_signal_write, NULL, 0),
+    JS_CGETSET_MAGIC_DEF("update", bind_signal_write, NULL, 1),
+};
+
 // Resolve lazily per VM. Foundation locale identifiers use underscores
 // and can carry calendar or currency preferences after the tag.
 static JSValue js_nsh_locale(JSContext* ctx, JSValue self, int argc, JSValue* argv) {
@@ -333,15 +370,28 @@ static JSValue js_nsh_signal(JSContext* ctx, JSValue this_val, int argc, JSValue
         return JS_EXCEPTION;
     }
     data->sig_id = rt->cbs.signal_create(rt->userdata);
+    if (data->sig_id == UINT32_MAX) {
+        js_free(ctx, data);
+        JS_FreeValue(ctx, obj);
+        return JS_ThrowOutOfMemory(ctx);
+    }
+    if (data->sig_id >= rt->signal_capacity) {
+        size_t cap = ((size_t)data->sig_id + 16) * 2;
+        JSValue* next = realloc(rt->signal_objects, cap * sizeof(*next));
+        if (!next) {
+            js_free(ctx, data);
+            JS_FreeValue(ctx, obj);
+            return JS_ThrowOutOfMemory(ctx);
+        }
+        rt->signal_objects = next;
+        rt->signal_capacity = cap;
+    }
+    rt->signal_objects[data->sig_id] = obj;
     data->empty_undefined = argc == 0 || JS_IsUndefined(argv[0]);
     data->value = JS_DupValue(ctx, argc > 0 ? argv[0] : JS_UNDEFINED);
     data->owner_rt = rt;
     JS_SetOpaque(obj, data);
 
-    JS_SetPropertyStr(ctx, obj, "get", JS_NewCFunction(ctx, js_signal_get, "get", 0));
-    JS_SetPropertyStr(ctx, obj, "peek", JS_NewCFunction(ctx, js_signal_peek, "peek", 0));
-    JS_SetPropertyStr(ctx, obj, "set", JS_NewCFunction(ctx, js_signal_set, "set", 1));
-    JS_SetPropertyStr(ctx, obj, "update", JS_NewCFunction(ctx, js_signal_update, "update", 1));
     return obj;
 }
 
@@ -1384,7 +1434,6 @@ static JSValue js_rt_cond_cb(JSContext* ctx, JSValue this_val, int argc, JSValue
     JSValue cond_val = JS_Call(ctx, func_data[2], JS_UNDEFINED, 0, NULL);
     if (JS_IsException(cond_val)) return JS_EXCEPTION;
     int show = JS_ToBool(ctx, cond_val) > 0 ? 1 : 0;
-    JS_FreeValue(ctx, cond_val);
 
     JSValue state_obj = func_data[5];
     int32_t last = -1;
@@ -1392,7 +1441,18 @@ static JSValue js_rt_cond_cb(JSContext* ctx, JSValue this_val, int argc, JSValue
     JSValue lv = JS_GetPropertyStr(ctx, state_obj, "last");
     JS_ToInt32(ctx, &last, lv);
     JS_FreeValue(ctx, lv);
-    if (last == show) return JS_UNDEFINED;
+    if (last == show) {
+        // A truthy-to-truthy change keeps the branch owner and only updates
+        // consumers of the child accessor.
+        if (show) {
+            JSValue access = JS_GetPropertyStr(ctx, state_obj, "access");
+            if (!JS_IsUndefined(access)) js_signal_set(ctx, access, 1, &cond_val);
+            JS_FreeValue(ctx, access);
+        }
+        JS_FreeValue(ctx, cond_val);
+        return JS_UNDEFINED;
+    }
+    if (!show) JS_SetPropertyStr(ctx, state_obj, "access", JS_UNDEFINED);
 
     JSValue ov = JS_GetPropertyStr(ctx, state_obj, "owner");
     JS_ToUint32(ctx, &branch_owner, ov);
@@ -1408,14 +1468,28 @@ static JSValue js_rt_cond_cb(JSContext* ctx, JSValue this_val, int argc, JSValue
     uint32_t prev_owner = rt->cbs.owner_enter(rt->userdata, new_owner);
     JSValue branch_fn = show ? func_data[3] : func_data[4];
     if (JS_IsFunction(ctx, branch_fn)) {
+        uint8_t tracking = rt->cbs.set_tracking(rt->userdata, 0);
         JSValue res = JS_Call(ctx, branch_fn, JS_UNDEFINED, 0, NULL);
+        if (show && JS_IsFunction(ctx, res)) {
+            JSValue child = res;
+            JSValue access = js_nsh_signal(ctx, JS_UNDEFINED, 1, &cond_val);
+            if (!JS_IsException(access)) {
+                JS_SetPropertyStr(ctx, state_obj, "access", JS_DupValue(ctx, access));
+                res = JS_Call(ctx, child, JS_UNDEFINED, 1, &access);
+                JS_FreeValue(ctx, access);
+            } else res = JS_EXCEPTION;
+            JS_FreeValue(ctx, child);
+        }
+        rt->cbs.set_tracking(rt->userdata, tracking);
         if (JS_IsException(res)) {
+            JS_FreeValue(ctx, cond_val);
             rt->cbs.owner_leave(rt->userdata, prev_owner);
             return res;
         }
         rt_insert_one(ctx, rt, parent, res, anchor, 1);
         JS_FreeValue(ctx, res);
     }
+    JS_FreeValue(ctx, cond_val);
     rt->cbs.owner_leave(rt->userdata, prev_owner);
     return JS_UNDEFINED;
 }
@@ -2331,6 +2405,9 @@ NshQjsRuntime* qjs_rt_create(const NshJsHostCallbacks* cbs, void* userdata, size
     rt->ctx = JS_NewContext(rt->js_rt);
     if (!rt->ctx) { JS_FreeRuntime(rt->js_rt); free(rt); return NULL; }
     JS_SetContextOpaque(rt->ctx, rt);
+    JSValue proto = JS_NewObject(rt->ctx);
+    JS_SetPropertyFunctionList(rt->ctx, proto, signal_methods, sizeof(signal_methods) / sizeof(signal_methods[0]));
+    JS_SetClassProto(rt->ctx, rt->signal_class_id, proto);
     JS_SetHostPromiseRejectionTracker(rt->js_rt, track_rejection, rt);
 
     JSValue global = JS_GetGlobalObject(rt->ctx);
@@ -2370,6 +2447,7 @@ void qjs_rt_destroy(NshQjsRuntime* rt) {
     JS_RunGC(rt->js_rt);
     JS_FreeContext(rt->ctx);
     JS_FreeRuntime(rt->js_rt);
+    free(rt->signal_objects);
     free(rt);
 }
 

@@ -41,7 +41,7 @@ pub const functions = [_]Function{
     tag("Scroll", "scroll", false),
     tag("Image", "image", false),
     tag("Overlay", "overlay", false),
-    tag("If", null, false),
+    tag("If", null, true),
     tag("Each", null, true),
     tag("List", null, true),
     entry("createView", 0, "js_create_view", "(): NodeId"),
