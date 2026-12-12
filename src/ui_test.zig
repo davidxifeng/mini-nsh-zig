@@ -51,6 +51,7 @@ pub const Step = union(enum) {
     expect_layer: []const u8,
     expect_hit: []const u8,
     click: []const u8,
+    click_id: []const u8,
     expect_style: []const u8,
     expect_frame: []const u8,
     expect_absent: []const u8,
@@ -96,6 +97,7 @@ pub const Step = union(enum) {
         if (std.mem.eql(u8, arg, "--touch")) return .touch;
         if (std.mem.eql(u8, arg, "--expect-animated")) return .expect_animated;
         if (std.mem.eql(u8, arg, "--expect-layer")) return .expect_layer;
+        if (std.mem.eql(u8, arg, "--click-id")) return .click_id;
         if (std.mem.eql(u8, arg, "--click")) return .click;
         if (std.mem.eql(u8, arg, "--expect-hit")) return .expect_hit;
         if (std.mem.eql(u8, arg, "--expect-style")) return .expect_style;
@@ -122,7 +124,7 @@ pub const Plan = struct {
     pub fn backend(self: Plan, alloc: std.mem.Allocator, title: [*:0]const u8, width: f32, height: f32) !?*macos.MacosBackend {
         if (self.enabled() and self.screenshot == null and !self.smoke) {
             for (self.steps.items) |step| {
-                if (step == .editor or step == .select_text or step == .expect_desktop or step == .desktop_event or step == .expect_menu or step == .choose_menu or step == .hover or step == .click or step == .expect_hit or step == .touch or step == .adjust or step == .answer_alert or step == .expect_tab or step == .expect_dialog or step == .expect_layer) break;
+                if (step == .editor or step == .select_text or step == .expect_desktop or step == .desktop_event or step == .expect_menu or step == .choose_menu or step == .hover or step == .click or step == .click_id or step == .expect_hit or step == .touch or step == .adjust or step == .answer_alert or step == .expect_tab or step == .expect_dialog or step == .expect_layer) break;
             } else return null;
         }
         return try macos.MacosBackend.init(alloc, title, width, height, self.enabled());
@@ -175,6 +177,7 @@ pub const Plan = struct {
         for (self.steps.items) |step| {
             if (step == .next_frame) eng.core.paced_lists = true;
         }
+        var touch_root: ops.NodeId = ops.ROOT_ID;
         var anchor: [2]f32 = .{ 0, 0 };
         var last: ?[2]f32 = null;
         const initial = try eng.commitAndSubmit();
@@ -193,7 +196,7 @@ pub const Plan = struct {
                 inline else => |s| s,
             };
             var root: ops.NodeId = ops.ROOT_ID;
-            if ((step == .key or step == .repeat_key or step == .expect_tab or step == .expect_dialog) and
+            if ((step == .key or step == .repeat_key or step == .expect_tab or step == .expect_dialog or step == .click or step == .expect_hit) and
                 std.mem.startsWith(u8, label, "id:"))
             {
                 const selector, const action = std.mem.cut(u8, label[3..], " ") orelse return error.InvalidSelector;
@@ -558,11 +561,15 @@ pub const Plan = struct {
                         const node = try find(&eng.core, selector, false, true) orelse return error.TestTargetMissing;
                         var rect: [6]f32 = undefined;
                         if (!eng.core.measureFrame(node, &rect)) return error.MissingFrame;
+                        root = eng.core.windowRoot(eng.core.getNode(node).?);
                         origin = .{ rect[4], rect[5] };
                         arg = args.next();
                     };
                 }
-                if (phase == .start) anchor = origin;
+                if (phase == .start) {
+                    anchor = origin;
+                    touch_root = root;
+                } else if (phase != .context) root = touch_root;
                 const point: [2]f32 = if (arg) |sx| .{
                     origin[0] + try std.fmt.parseFloat(f32, sx),
                     origin[1] + try std.fmt.parseFloat(f32, args.next() orelse return error.InvalidTouch),
@@ -580,7 +587,7 @@ pub const Plan = struct {
                 }
                 if (!std.math.isFinite(x) or !std.math.isFinite(y)) return error.InvalidTouch;
                 const surface = native orelse return error.OffscreenRequired;
-                const touch = try surface.testTouch(phase, x, y, mods, eng.core.tasks.now());
+                const touch = try surface.testTouch(root, phase, x, y, mods, eng.core.tasks.now());
                 _ = try eng.stepEvent(.{ .touch = touch });
                 if (runtime) |rt| try rt.checkCallbacks();
                 continue;
@@ -601,16 +608,34 @@ pub const Plan = struct {
                 }
                 continue;
             }
-            if (step == .expect_hit or step == .click) {
+            if (step == .expect_hit or step == .click or step == .click_id) {
+                const surface = native orelse return error.OffscreenRequired;
                 var args = std.mem.tokenizeScalar(u8, label, ' ');
-                const id = if (step == .click) "" else args.next() orelse return error.InvalidHit;
-                const x = try std.fmt.parseFloat(f32, args.next() orelse return error.InvalidHit);
-                const y = try std.fmt.parseFloat(f32, args.next() orelse return error.InvalidHit);
-                if (args.next() != null or !std.math.isFinite(x) or !std.math.isFinite(y)) return error.InvalidHit;
-                if (step == .click) {
+                const id = if (step == .expect_hit) args.next() orelse return error.InvalidHit else label;
+                var expected_press: ?ops.NodeId = null;
+                var x: f32 = undefined;
+                var y: f32 = undefined;
+                if (step == .click_id) {
+                    const target = try find(&eng.core, id, true, true) orelse return error.TestTargetMissing;
+                    root = eng.core.windowRoot(eng.core.getNode(target).?);
+                    var frame: [6]f32 = undefined;
+                    if (!eng.core.measureFrame(target, &frame)) return error.MissingFrame;
+                    x = frame[4] + frame[2] / 2;
+                    y = frame[5] + frame[3] / 2;
+                    expected_press = target;
+                } else {
+                    x = try std.fmt.parseFloat(f32, args.next() orelse return error.InvalidHit);
+                    y = try std.fmt.parseFloat(f32, args.next() orelse return error.InvalidHit);
+                    if (args.next() != null or !std.math.isFinite(x) or !std.math.isFinite(y)) return error.InvalidHit;
+                }
+                if (step != .expect_hit) {
                     var outside: u32 = 0;
                     var link: u32 = 0;
-                    const target = (native orelse return error.OffscreenRequired).testClick(x, y, &outside, &link);
+                    const target = surface.testClick(root, x, y, &outside, &link);
+                    if (expected_press) |wanted| if (target != wanted) {
+                        std.debug.print("[test] click '{s}' at {d},{d} expected {d}, hit {d}\n", .{ label, x, y, wanted, target });
+                        return error.HitMismatch;
+                    };
                     if (outside != 0) _ = try eng.stepEvent(.{ .press_outside = outside });
                     if (target != 0 and eng.core.getNode(target) != null) {
                         if (link != 0) {
@@ -624,7 +649,7 @@ pub const Plan = struct {
                     continue;
                 }
                 const expected = try find(&eng.core, id, false, true) orelse return error.TestTargetMissing;
-                const actual = (native orelse return error.OffscreenRequired).testHit(x, y);
+                const actual = surface.testHit(root, x, y);
                 if (actual != expected) {
                     std.debug.print("[test] expected hit {s} ({d}), got node {d}\n", .{ label, expected, actual });
                     return error.HitMismatch;

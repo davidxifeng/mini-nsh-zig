@@ -243,7 +243,7 @@ static uint8_t accessibilityFlags(void) {
 
 @implementation NshWindowDelegate
 - (void)windowDidBecomeKey:(NSNotification *)note { if (self.surface) modal_focus(self.surface->root_view, NO, YES); }
-- (void)windowDidResignKey:(NSNotification *)note { cancel_touch(self.surface, nil); }
+- (void)windowDidResignKey:(NSNotification *)note { if (self.surface) cancel_touch(self.surface, self.surface->root_view); }
 - (void)displaysChanged:(NSNotification*)notification {
     dispatch_async(dispatch_get_main_queue(), ^{ reportDisplays(self.surface, NO); });
 }
@@ -2016,9 +2016,9 @@ void macos_show_error(NshMacSurface* surface, const char* title, const uint8_t* 
     surface->errorOverlay = overlay;
 }
 
-uint32_t macos_test_hit(NshMacSurface *surface, float x, float y) {
-    if (!surface || !surface->offscreen) return 0;
-    return host_at(surface, NSMakePoint(x, y)).nodeId;
+uint32_t macos_test_hit(NshMacSurface *surface, uint32_t id, float x, float y) {
+    NshHostView *root = test_root(surface,id);
+    return root ? host_at_root(surface, root, NSMakePoint(x, y)).nodeId : 0;
 }
 
 uint8_t macos_finish_test(NshMacSurface* surface, const char* screenshot_path) {

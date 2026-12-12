@@ -95,7 +95,7 @@ with tempfile.TemporaryDirectory() as temp:
                 "--expect-desktop", '{"window":"quick-ask","title":"Sakura Quick Ask","width":640,"height":420}',
                 "--expect-text", "Sakura Quick Ask", "--fill-id", 'label:"Quick Ask prompt" 一時メモ 桜',
                 "--expect-input", 'label:"Quick Ask prompt" 一時メモ 桜',
-                "--press-id", "label:Close Quick Ask", "--expect-desktop", '{"windows":1}',
+                "--click-id", "label:Close Quick Ask", "--expect-desktop", '{"windows":1}',
                 "--expect-desktop", '{"window":"pet","title":"Sakura Companion"}',
                 "--desktop-event", '{"event":"trayMenu","path":["Toggle Desktop Pet"]}',
                 "--expect-desktop", '{"windows":0}',

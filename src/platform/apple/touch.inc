@@ -20,8 +20,13 @@ static NshHostView *host_at_root(NshMacSurface *s, NshHostView *root, NSPoint pa
     return (NshHostView *)hit;
 }
 
-static NshHostView *host_at(NshMacSurface *s, NSPoint page) {
-    return host_at_root(s, s->root_view, page);
+// Resolve the mounted, nonactivating panel without ordering it or
+// consulting NSApp.keyWindow. Never fall back to another window.
+static NshHostView *test_root(NshMacSurface *s, uint32_t id) {
+    if (!s || !s->offscreen) return nil;
+    NshHostView *root = s->views[@(id)];
+    NSWindow *window = root.window;
+    return window && window.contentView == root && !window.visible && !window.keyWindow ? root : nil;
 }
 
 // A secondary click targets one listener, with coordinates relative to
@@ -67,6 +72,7 @@ static BOOL sample_touch(NshMacSurface *s, NshHostView *root, NshTouchEvent *e) 
         e->mods = s->touch.mods;
     }
     NshHostView *hit = s->views[@(e->target)];
+    if (hit.window != root.window) return NO;
     NSPoint local = [hit convertPoint:page fromView:root];
     e->local_x = local.x;
     e->local_y = local.y;
@@ -94,16 +100,16 @@ static void cancel_touch(NshMacSurface *s, NshHostView *subtree) {
     }
 }
 
-uint8_t macos_test_touch(NshMacSurface *surface, NshTouchEvent *event) {
-    return surface && surface->offscreen &&
-        (event->phase == NshContextMenu ? sample_context(surface,surface->root_view,event) : sample_touch(surface,surface->root_view,event));
+uint8_t macos_test_touch(NshMacSurface *surface, uint32_t id, NshTouchEvent *event) {
+    NshHostView *root = test_root(surface,id);
+    return root && (event->phase == NshContextMenu ? sample_context(surface,root,event) : sample_touch(surface,root,event));
 }
 
 // A desktop popup has no transparent click catcher. Inspect the same
 // hit target that AppKit will dispatch to and let a primary click pass.
-static uint32_t outside_popup(NshMacSurface *s, NshHostView *hit) {
+static uint32_t outside_popup(NshMacSurface *s, NshHostView *content, NshHostView *hit) {
     if (!s->popupCount || s->errorOverlay || !hit) return 0;
-    NSView *root = s->root_view.activeDialog ?: s->root_view;
+    NSView *root = content.activeDialog ?: content;
     for (NSView *v in root.subviews.reverseObjectEnumerator) {
         if (![v isKindOfClass:NshHostView.class]) continue;
         NshHostView *popup = (NshHostView *)v;
@@ -115,16 +121,17 @@ static uint32_t outside_popup(NshMacSurface *s, NshHostView *hit) {
 }
 extern void nsh_macos_outside(void *,uint32_t);
 
-uint32_t macos_test_click(NshMacSurface *s,float x,float y,uint32_t *outside,uint32_t *link) {
-    if (!s || !s->offscreen) return 0;
-    NshHostView *hit = host_at(s, NSMakePoint(x,y));
-    *outside = outside_popup(s,hit);
+uint32_t macos_test_click(NshMacSurface *s,uint32_t id,float x,float y,uint32_t *outside,uint32_t *link) {
+    NshHostView *root = test_root(s,id);
+    if (!root) return 0;
+    NshHostView *hit = host_at_root(s, root, NSMakePoint(x,y));
+    *outside = outside_popup(s,root,hit);
     for (NSView *view = hit; view; view = view.superview) {
         if (![view isKindOfClass:NshHostView.class]) continue;
         NshHostView *v = (NshHostView *)view;
         if (v.disabled) return 0;
         if (v.richView) {
-            *link = [v.richView linkAt:[v.richView convertPoint:NSMakePoint(x,y) fromView:s->root_view]];
+            *link = [v.richView linkAt:[v.richView convertPoint:NSMakePoint(x,y) fromView:root]];
             if (*link) return v.nodeId;
         }
         if (v.listenPress) return v.nodeId;
@@ -134,6 +141,14 @@ uint32_t macos_test_click(NshMacSurface *s,float x,float y,uint32_t *outside,uin
 }
 
 static BOOL route_pointer(NshMacSurface *s, NshHostView *root, NSEvent *event) {
+    if (s && s->popupCount && (event.type == NSEventTypeLeftMouseDown || event.type == NSEventTypeRightMouseDown)) {
+        NSPoint point = [root convertPoint:event.locationInWindow fromView:nil];
+        uint32_t outside = outside_popup(s, root, host_at_root(s,root,point));
+        if (outside) {
+            nsh_macos_outside(s->userdata,outside);
+            if (event.type == NSEventTypeRightMouseDown) return YES;
+        }
+    }
     if (s && (event.type == NSEventTypeRightMouseDown ||
         (event.type == NSEventTypeLeftMouseDown && (event.modifierFlags & NSEventModifierFlagControl)))) {
         NSPoint page = [root convertPoint:event.locationInWindow fromView:nil];
@@ -161,7 +176,7 @@ static BOOL route_pointer(NshMacSurface *s, NshHostView *root, NSEvent *event) {
                 break;
             }
             case NSEventTypeKeyDown:
-                if (event.keyCode == 53) cancel_touch(s, nil);
+                if (event.keyCode == 53) cancel_touch(s, root);
                 break;
             default: break;
         }
@@ -178,14 +193,6 @@ static BOOL route_pointer(NshMacSurface *s, NshHostView *root, NSEvent *event) {
 }
 - (void)sendEvent:(NSEvent *)event {
     NshMacSurface *s = ((NshWindowDelegate *)self.delegate).surface;
-    if (s && s->popupCount && (event.type == NSEventTypeLeftMouseDown || event.type == NSEventTypeRightMouseDown)) {
-        NSPoint point = [s->root_view convertPoint:event.locationInWindow fromView:nil];
-        uint32_t outside = outside_popup(s, host_at(s,point));
-        if (outside) {
-            nsh_macos_outside(s->userdata,outside);
-            if (event.type == NSEventTypeRightMouseDown) return;
-        }
-    }
     if (s && route_pointer(s, s->root_view, event)) return;
     [super sendEvent:event];
 }

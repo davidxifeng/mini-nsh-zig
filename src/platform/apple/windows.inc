@@ -90,6 +90,8 @@ static NSString *sceneMode(NSWindow *w) {
     if ([_window.contentView isKindOfClass:NshHostView.class]) modal_focus((NshHostView *)_window.contentView, NO, YES);
 }
 - (void)windowDidResignKey:(NSNotification *)note {
+    NshHostView *root = (NshHostView *)_window.contentView;
+    if ([root isKindOfClass:NshHostView.class]) cancel_touch(root.surfacePtr, root);
     [self schedule];
     if (_shown && [_attrs[@"closeOnBlur"] boolValue]) [self dismiss:@"blur"];
 }

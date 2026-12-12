@@ -85,7 +85,7 @@ typedef struct {
 void macos_view_set_label(NshMacSurface*, uint32_t node_id, const char* label, size_t len);
 uint8_t macos_test_label(NshMacSurface*, uint32_t node_id, const char* label, size_t len);
 uint32_t macos_test_choice(NshMacSurface*, uint32_t node_id, uint8_t key);
-uint8_t macos_test_touch(NshMacSurface *surface, NshTouchEvent *event);
+uint8_t macos_test_touch(NshMacSurface *surface, uint32_t id, NshTouchEvent *event);
 void macos_view_set_events(
     NshMacSurface* surface,
     uint32_t node_id,

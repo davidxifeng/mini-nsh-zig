@@ -94,9 +94,9 @@ const macos_c = struct {
         content_w: f32,
         content_h: f32,
     ) void;
-    extern fn macos_test_touch(surface: *NshMacSurface, event: *core.touch.Event) u8;
-    extern fn macos_test_click(surface: *NshMacSurface, x: f32, y: f32, outside: *u32, link: *u32) u32;
-    extern fn macos_test_hit(surface: *NshMacSurface, x: f32, y: f32) u32;
+    extern fn macos_test_touch(surface: *NshMacSurface, root: u32, event: *core.touch.Event) u8;
+    extern fn macos_test_click(surface: *NshMacSurface, root: u32, x: f32, y: f32, outside: *u32, link: *u32) u32;
+    extern fn macos_test_hit(surface: *NshMacSurface, root: u32, x: f32, y: f32) u32;
     extern fn macos_test_covered(surface: *NshMacSurface, node: u32) u8;
     extern fn macos_test_modal_stop(surface: *NshMacSurface, root: u32, from: u32, reverse: u8, initial: u8) u32;
     extern fn macos_test_dialog(surface: *NshMacSurface, root: u32, json: [*]const u8, len: usize) u8;
@@ -656,14 +656,14 @@ pub const MacosBackend = struct {
         macos_c.macos_view_set_scroll_offset(self.surface, id, offset);
     }
 
-    pub fn testTouch(self: *MacosBackend, phase: core.touch.Phase, x: f32, y: f32, mods: u8, now: u64) !core.touch.Event {
+    pub fn testTouch(self: *MacosBackend, root: u32, phase: core.touch.Phase, x: f32, y: f32, mods: u8, now: u64) !core.touch.Event {
         var event = std.mem.zeroes(core.touch.Event);
         event.phase = phase;
         event.page_x = x;
         event.page_y = y;
         event.mods = mods;
         event.timestamp = @as(f64, @floatFromInt(now)) / std.time.ns_per_ms;
-        if (macos_c.macos_test_touch(self.surface, &event) == 0) return error.TouchNotCaptured;
+        if (macos_c.macos_test_touch(self.surface, root, &event) == 0) return error.TouchNotCaptured;
         return event;
     }
 
@@ -672,8 +672,8 @@ pub const MacosBackend = struct {
         if (self.engine_ptr) |eng| eng.postSurfaceEvent(self.generation, .{ .press_outside = id });
     }
 
-    pub fn testClick(self: *MacosBackend, x: f32, y: f32, outside: *u32, link: *u32) u32 {
-        return macos_c.macos_test_click(self.surface, x, y, outside, link);
+    pub fn testClick(self: *MacosBackend, root: u32, x: f32, y: f32, outside: *u32, link: *u32) u32 {
+        return macos_c.macos_test_click(self.surface, root, x, y, outside, link);
     }
 
     export fn nsh_macos_splitter(userdata: ?*anyopaque, id: u32, action: u8) void {
@@ -730,8 +730,8 @@ pub const MacosBackend = struct {
         return macos_c.macos_test_select_text(self.surface, id, offset, text.ptr, text.len);
     }
 
-    pub fn testHit(self: *MacosBackend, x: f32, y: f32) u32 {
-        return macos_c.macos_test_hit(self.surface, x, y);
+    pub fn testHit(self: *MacosBackend, root: u32, x: f32, y: f32) u32 {
+        return macos_c.macos_test_hit(self.surface, root, x, y);
     }
 
     pub fn focusCovered(self: *MacosBackend, node: u32) bool {

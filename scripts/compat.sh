@@ -492,6 +492,15 @@ run_case tests/compat/Slider.tsx --expect-frame 'end:seek 34 -4 12 12' --expect-
 run_case tests/compat/Displays.tsx --expect-text offline --display 1440x900 --expect-text "corner 1216,716" \
   --resize 800x600 --display 1440x900 --expect-text "Changes 2" --display 1280x720 --expect-text "corner 1056,536" \
   --display none --expect-text offline --expect-text "Changes 4"
+run_case tests/compat/Windows/Pointer.tsx --click-id launch --expect-desktop '{"window":"panel","title":"Tools"}' \
+  --click "30 30" --click "id:panel 30 30" --expect-id panel-popup --expect-id main-popup \
+  --expect-hit "id:panel panel-item 35 80" --click-id panel-item --expect-text "panel selected" \
+  --click "id:panel 30 160" --expect-text "panel pressed" --expect-no-id panel-popup --expect-id main-popup \
+  --click-id main-item --expect-text "main selected" --click-id main-target --expect-no-id main-popup \
+  --touch "start id:panel-target 10 5" --expect-text "panel start 10/5" \
+  --touch "move 28 60" --expect-text "panel move 28/60" --touch end --expect-text "panel end" \
+  --touch "context id:panel-target 10 5" --expect-text "panel context 30/145"
+
 run_case tests/compat/Windows/Dialogs.tsx --press "Open side" --expect-desktop '{"window":"side"}' \
   --expect-dialog '{"role":"none"}' --expect-dialog 'id:side {"role":"dialog","label":"Side"}' \
   --expect-tab "id:side none initial side-field" --expect-tab "id:side side-field previous more" \

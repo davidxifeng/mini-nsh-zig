@@ -78,6 +78,8 @@ Four [upstream window cases](../scripts/compat.sh) exercise shared signals, curr
 
 [Window shortcuts](../tests/compat/Windows/Keys.tsx) use one immutable binding snapshot with a root ID on each local binding. The monitor resolves the originating window before matching keys. [Dialog focus](../tests/compat/Windows/Dialogs.tsx) checks simultaneous dialogs, nested focus scopes, covered bindings, tab order and window-local dismissal. Prefix `--key`, `--repeat-key`, `--expect-dialog` or `--expect-tab` arguments with `id:side ` to select the window containing test ID `side`. The tests never request key status or move the AppKit first responder.
 
+[Pointer routing](../tests/compat/Windows/Pointer.tsx) checks two simultaneous popovers and verifies that pressing outside closes only the popover in the receiving window. `--click "id:panel 30 160"` and `--expect-hit "id:panel panel-item 35 80"` use window coordinates. A touch starting on a test ID keeps its window through drag and release. `--click-id "label:Close Quick Ask"` measures the center of Sakura’s real control and requires AppKit to hit the expected press target before delivering the action.
+
 These checks do not exercise live focus changes, modal sheets, cross-display positioning, saved frame restoration, full-screen transitions or pointer pass-through to other apps. The original mymd settings panel uses its own Rust AppKit implementation.
 
 ## Markdown documents and selection
