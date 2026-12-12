@@ -41,6 +41,7 @@ const char *qjs_register_plugin(MiniLoad load) {
             return "invalid export";
         for (size_t j = 0; j < e->count; ++j) {
             const MiniMember *m = &e->members[j];
+            if (m->async && (!p->poll || !p->drop_task)) return "missing async task support";
             if (!m->name || m->kind > 6 || m->arity > 255) return "invalid member";
         }
     }
@@ -199,19 +200,69 @@ static const MiniApi native_api = {
     JS_FreeValue, native_make, native_set, native_instance, native_wrap, native_fail,
 };
 
+typedef struct {
+    MiniSet *set;
+    void *state;
+    JSValue settle[2];
+} NativeTask;
+
+void qjs_native_drop(void *ptr) {
+    NativeTask *t = ptr;
+    JSContext *ctx = t->set->ctx;
+    if (t->state) t->set->plugin->drop_task(t->state);
+    JS_FreeValue(ctx, t->settle[0]);
+    JS_FreeValue(ctx, t->settle[1]);
+    js_free(ctx, t);
+}
+
+static void native_settle(JSContext *ctx, NativeTask *t, JSValue value) {
+    bool reject = JS_IsException(value);
+    if (reject) value = JS_GetException(ctx);
+    JSValue result = JS_Call(ctx, t->settle[reject], JS_UNDEFINED, 1, &value);
+    JS_FreeValue(ctx, value);
+    if (JS_IsException(result)) report_callback_error(ctx, "native");
+    JS_FreeValue(ctx, result);
+}
+
+bool qjs_native_poll(void *ptr, uint64_t id) {
+    NativeTask *t = ptr;
+    JSContext *ctx = t->set->ctx;
+    NshQjsRuntime *rt = get_rt(ctx);
+    MiniCall call = {&native_api, ctx, t->set, JS_UNDEFINED, NULL, 0};
+    JSValue value = JS_UNDEFINED;
+    if (!t->set->plugin->poll(&call, t->state, rt->cbs.native_wake, rt->userdata, id, &value)) return false;
+    native_settle(ctx, t, value);
+    qjs_rt_drain_jobs(rt);
+    return true;
+}
+
 static JSValue native_invoke(JSContext *ctx, JSValue self, int argc, JSValue *argv, int index, void *opaque) {
     MiniType *type = opaque;
     if (index < 0) return JS_ThrowTypeError(ctx, "%s has no public constructor", type->desc->name);
     const MiniMember *member = &type->desc->members[index];
+    const MiniPlugin *plugin = type->set->plugin;
     MiniCall call = {&native_api, ctx, type->set, self, argv, (size_t)argc};
-    void *task = NULL;
-    JSValue result = type->set->plugin->invoke(&call, member->data, &task);
-    if (task) {
-        type->set->plugin->drop_task(task);
-        JS_FreeValue(ctx, result);
-        return JS_ThrowInternalError(ctx, "async native calls unavailable");
+    if (!member->async) {
+        void *unused = NULL;
+        return plugin->invoke(&call, member->data, &unused);
     }
-    return result;
+
+    NativeTask *task = js_mallocz(ctx, sizeof(*task));
+    if (!task) return JS_EXCEPTION;
+    task->set = type->set;
+    JSValue promise = JS_NewPromiseCapability(ctx, task->settle);
+    if (JS_IsException(promise)) { js_free(ctx, task); return promise; }
+    JSValue value = plugin->invoke(&call, member->data, &task->state);
+    if (task->state && !JS_IsException(value)) {
+        JS_FreeValue(ctx, value);
+        NshQjsRuntime *rt = get_rt(ctx);
+        if (rt->cbs.native_start(rt->userdata, task)) return promise;
+        value = JS_ThrowInternalError(ctx, "failed to schedule native task");
+    }
+    // Argument conversion errors obey the same promise contract.
+    native_settle(ctx, task, value);
+    qjs_native_drop(task);
+    return promise;
 }
 
 static JSValue native_build_type(JSContext *ctx, MiniType *type) {

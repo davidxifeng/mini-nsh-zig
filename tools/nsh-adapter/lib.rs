@@ -8,6 +8,7 @@ use std::{
     sync::OnceLock,
 };
 mod host;
+mod tasks;
 use host::Call;
 
 type Ptr = *mut c_void;
@@ -138,8 +139,8 @@ fn describe() -> Plugin {
         exports: exports.leak().as_ptr(),
         invoke,
         drop_instance,
-        poll: None,
-        drop_task: None,
+        poll: Some(tasks::poll),
+        drop_task: Some(tasks::drop_task),
     }
 }
 
@@ -161,9 +162,13 @@ fn guarded(host: &Call, call: impl FnOnce() -> Result<JsRaw, Thrown>) -> JsRaw {
     }
 }
 
-unsafe extern "C" fn invoke(host: &Call, target: &Target, _task: &mut Ptr) -> JsRaw {
+unsafe extern "C" fn invoke(host: &Call, target: &Target, task: &mut Ptr) -> JsRaw {
     guarded(host, || match target {
         Target::Call(MemberCall::Sync(f)) => f(host),
+        Target::Call(MemberCall::Async(f) | MemberCall::Start(f)) => {
+            *task = Box::into_raw(Box::new(tasks::Task::new(f(host)?))).cast();
+            Ok(host.undefined())
+        }
         Target::Constant(value) => Ok(match value {
             ConstantValue::Undefined => host.undefined(),
             ConstantValue::Bool(b) => host.new_bool(*b),
@@ -178,7 +183,7 @@ unsafe extern "C" fn invoke(host: &Call, target: &Target, _task: &mut Ptr) -> Js
             Ok(host.undefined())
         }
         _ => Err(Thrown::Error(
-            "native call requires asynchronous host support".into(),
+            "native call requires a module context".into(),
         )),
     })
 }

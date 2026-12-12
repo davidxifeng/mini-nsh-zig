@@ -139,6 +139,8 @@ const TemplateNode = extern struct {
 };
 
 extern fn qjs_task_run(task: *anyopaque, frame_ms: f64) void;
+extern fn qjs_native_poll(task: *anyopaque, id: u64) bool;
+extern fn qjs_native_drop(task: *anyopaque) void;
 extern fn qjs_task_release(task: *anyopaque) void;
 
 const NshJsHostCallbacks = extern struct {
@@ -147,6 +149,8 @@ const NshJsHostCallbacks = extern struct {
     viewport: *const fn (?*anyopaque, [*]f32) callconv(.c) void,
     configure_window: *const fn (?*anyopaque, ?[*]const u8, usize, [*]const u8, usize, [*]const f32, u8) callconv(.c) c_int,
     clock_ms: *const fn (?*anyopaque) callconv(.c) f64,
+    native_start: *const fn (?*anyopaque, *anyopaque) callconv(.c) u64,
+    native_wake: *const fn (?*anyopaque, u64) callconv(.c) void,
     prepare_template: *const fn (?*anyopaque, [*]const TemplateNode, u32) callconv(.c) ?*ops.Template,
     release_template: *const fn (*ops.Template) callconv(.c) void,
     request_layout: *const fn (?*anyopaque) callconv(.c) void,
@@ -249,6 +253,7 @@ pub const QuickJsRuntime = struct {
     sources: ?*const core.diagnostic.Sources = null,
     theme_version: reactive.Signal(u64),
     scheme_version: reactive.Signal(u64),
+    native_tasks: std.AutoHashMapUnmanaged(u64, *anyopaque) = .empty,
     signals: std.ArrayList(reactive.Signal(u64)) = .empty,
 
     pub fn init(alloc: std.mem.Allocator, ui: *UiContext) !*QuickJsRuntime {
@@ -269,6 +274,8 @@ pub const QuickJsRuntime = struct {
             .viewport = cbViewport,
             .configure_window = cbConfigureWindow,
             .clock_ms = cbClock,
+            .native_start = cbNativeStart,
+            .native_wake = cbNativeWake,
             .prepare_template = cbPrepareTemplate,
             .release_template = cbReleaseTemplate,
             .request_layout = cbRequestLayout,
@@ -317,6 +324,7 @@ pub const QuickJsRuntime = struct {
         self.qjs = qjs_rt_create(&cbs, self, 32 * 1024 * 1024) orelse return error.OutOfMemory;
         errdefer qjs_rt_destroy(self.qjs);
         if (self.core.tasks.virtual_ns != null) try self.evalModule("nsh:test-clock", @embedFile("virtual_time.js"));
+        self.core.native_poll = .{ .ptr = self, .run = pollNative };
         self.core.list_edge = .{ .ptr = self, .queue = queueEdge };
         return self;
     }
@@ -330,6 +338,10 @@ pub const QuickJsRuntime = struct {
         if (self.core.list_edge) |hook| {
             if (hook.ptr == @as(*anyopaque, @ptrCast(self))) self.core.list_edge = null;
         }
+        self.core.native_poll = null;
+        var tasks = self.native_tasks.valueIterator();
+        while (tasks.next()) |task| qjs_native_drop(task.*);
+        self.native_tasks.deinit(self.alloc);
         self.core.tasks.deinit(self.alloc);
         self.edges.deinit(self.alloc);
         qjs_rt_destroy(self.qjs);
@@ -857,6 +869,33 @@ pub const QuickJsRuntime = struct {
         tree.window_dirty = true;
         if (next.size) |size| tree.setViewport(size);
         return 0;
+    }
+
+    // Failed staged reloads can reuse a generation, so IDs never restart per VM.
+    var next_task = std.atomic.Value(u64).init(1);
+
+    fn cbNativeStart(userdata: ?*anyopaque, task: *anyopaque) callconv(.c) u64 {
+        const self = fromPtr(userdata);
+        const wake = self.core.native_wake orelse return 0;
+        const id = next_task.fetchAdd(1, .monotonic);
+        self.native_tasks.put(self.alloc, id, task) catch return 0;
+        wake.send(wake.ptr, id);
+        return id;
+    }
+
+    fn cbNativeWake(userdata: ?*anyopaque, id: u64) callconv(.c) void {
+        const wake = fromPtr(userdata).core.native_wake orelse return;
+        wake.send(wake.ptr, id);
+    }
+
+    fn pollNative(ptr: *anyopaque, id: u64) void {
+        const self = fromPtr(ptr);
+        // Resolving a promise can enqueue more tasks and resize the map.
+        const task = self.native_tasks.get(id) orelse return;
+        if (qjs_native_poll(task, id)) {
+            _ = self.native_tasks.remove(id);
+            qjs_native_drop(task);
+        }
     }
 
     fn cbClock(userdata: ?*anyopaque) callconv(.c) f64 {

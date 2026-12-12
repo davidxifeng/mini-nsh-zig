@@ -1,0 +1,132 @@
+//! The app's future can hold Rc and must stay on the engine thread. Only
+//! its Waker crosses threads. NSH blocking() work runs on the Tokio pool.
+use super::*;
+use std::{
+    sync::{Arc, Mutex},
+    task::{Context, Poll, Wake, Waker},
+};
+
+struct Destination {
+    send: WakeFn,
+    userdata: usize,
+    id: u64,
+    queued: bool,
+}
+
+#[derive(Default)]
+struct Notify(Mutex<Option<Destination>>);
+
+impl Wake for Notify {
+    fn wake(self: Arc<Self>) {
+        self.wake_by_ref();
+    }
+
+    fn wake_by_ref(self: &Arc<Self>) {
+        let mut slot = self.0.lock().unwrap();
+        if let Some(dest) = slot.as_mut() {
+            if !dest.queued {
+                dest.queued = true;
+                // The callback only enqueues an ID. Drop synchronizes on
+                // this lock before the host can release its userdata.
+                (dest.send)(dest.userdata as Ptr, dest.id);
+            }
+        }
+    }
+}
+
+pub struct Task {
+    start: Option<TaskStart>,
+    future: Option<ModuleFuture>,
+    notify: Arc<Notify>,
+}
+
+impl Task {
+    pub fn new(start: TaskStart) -> Self {
+        Task {
+            start: Some(start),
+            future: None,
+            notify: Arc::default(),
+        }
+    }
+}
+
+impl Drop for Task {
+    fn drop(&mut self) {
+        self.notify.0.lock().unwrap().take();
+    }
+}
+
+pub extern "C" fn poll(
+    host: &Call,
+    ptr: Ptr,
+    send: WakeFn,
+    userdata: Ptr,
+    id: u64,
+    result: &mut JsRaw,
+) -> i32 {
+    static RUNTIME: OnceLock<tokio::runtime::Runtime> = OnceLock::new();
+    let mut done = true;
+    *result = guarded(host, || {
+        let runtime = RUNTIME.get_or_init(|| {
+            tokio::runtime::Builder::new_multi_thread()
+                .worker_threads(1)
+                .enable_time()
+                .build()
+                .expect("native task runtime")
+        });
+        let _enter = runtime.enter();
+        let task = unsafe { &mut *ptr.cast::<Task>() };
+        *task.notify.0.lock().unwrap() = Some(Destination {
+            send,
+            userdata: userdata as usize,
+            id,
+            queued: false,
+        });
+        let waker = Waker::from(task.notify.clone());
+        let mut cx = Context::from_waker(&waker);
+        if let Some(start) = task.start.take() {
+            task.future = Some(start());
+        }
+        match task.future.as_mut().unwrap().as_mut().poll(&mut cx) {
+            Poll::Ready(value) => Ok(value?.to_js_value(host)?.into_raw()),
+            Poll::Pending => {
+                done = false;
+                Ok(host.undefined())
+            }
+        }
+    });
+    i32::from(done)
+}
+
+pub extern "C" fn drop_task(ptr: Ptr) {
+    let _ = catch_unwind(|| drop(unsafe { Box::from_raw(ptr.cast::<Task>()) }));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    #[test]
+    fn wake_once_and_disconnect_surviving_workers() {
+        static COUNT: AtomicU64 = AtomicU64::new(0);
+        extern "C" fn send(_: Ptr, id: u64) {
+            COUNT.fetch_add(id, Ordering::SeqCst);
+        }
+        let task = Task::new(Box::new(|| unreachable!()));
+        *task.notify.0.lock().unwrap() = Some(Destination {
+            send,
+            userdata: 0,
+            id: 1,
+            queued: false,
+        });
+        let waker = Waker::from(task.notify.clone());
+        waker.wake_by_ref();
+        waker.wake_by_ref();
+        assert_eq!(COUNT.load(Ordering::SeqCst), 1);
+        task.notify.0.lock().unwrap().as_mut().unwrap().queued = false;
+        drop(task);
+        std::thread::spawn(move || waker.wake()).join().unwrap();
+        assert_eq!(COUNT.load(Ordering::SeqCst), 1);
+    }
+}

@@ -11,6 +11,7 @@ pub const Step = union(enum) {
     press_id: []const u8,
     expect_window_title: []const u8,
     resize: []const u8,
+    await_native: []const u8,
     advance_ms: []const u8,
     next_frame: []const u8,
     scroll_id: []const u8,
@@ -22,6 +23,7 @@ pub const Step = union(enum) {
     pub fn option(arg: []const u8) ?std.meta.Tag(Step) {
         if (std.mem.eql(u8, arg, "--expect-window-title")) return .expect_window_title;
         if (std.mem.eql(u8, arg, "--resize")) return .resize;
+        if (std.mem.eql(u8, arg, "--await-native")) return .await_native;
         if (std.mem.eql(u8, arg, "--advance-ms")) return .advance_ms;
         if (std.mem.eql(u8, arg, "--press")) return .press;
         if (std.mem.eql(u8, arg, "--scroll-id")) return .scroll_id;
@@ -104,6 +106,16 @@ pub const Plan = struct {
                 if (w == 0 or h == 0) return error.InvalidViewport;
                 _ = try eng.stepEvent(.{ .resize = .{ .w = @floatFromInt(w), .h = @floatFromInt(h) } });
                 if (runtime) |rt| try rt.checkCallbacks();
+                continue;
+            }
+            if (step == .await_native) {
+                const rt = runtime orelse return error.NativeRuntimeRequired;
+                const ms = try std.fmt.parseInt(u32, label, 10);
+                const end = core.trace.now() + @as(u64, ms) * std.time.ns_per_ms;
+                while (rt.native_tasks.count() != 0) {
+                    try eng.stepPending(end);
+                    try rt.checkCallbacks();
+                }
                 continue;
             }
             if (step == .advance_ms) {

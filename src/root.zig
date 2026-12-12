@@ -2050,6 +2050,37 @@ test "reactive: swapped dependencies survive fan-out, nested ownership and dynam
     try testing.expectEqual(512 + 4 * 256, state.calls);
 }
 
+test "engine: native wakes reach the driver, stale generations and timeouts cannot advance JS time" {
+    const Probe = struct {
+        received: u64 = 0,
+        fn poll(ptr: *anyopaque, id: u64) void {
+            const self: *@This() = @ptrCast(@alignCast(ptr));
+            self.received += id;
+        }
+    };
+    var mock = core.mount.MockTextEngine{};
+    var sink = RecordingSink.init(testing.allocator);
+    defer sink.deinit(mock.engine());
+    const driver = try core.engine.Engine.init(testing.allocator, .{ .w = 10, .h = 10 }, mock.engine(), sink.sink());
+    defer driver.deinit();
+    var probe = Probe{};
+    driver.core.tasks.virtual_ns = 123;
+    driver.generation = 2;
+    driver.core.native_poll = .{ .ptr = &probe, .run = Probe.poll };
+    const old = try core.engine.Engine.init(testing.allocator, driver.core.viewport, mock.engine(), sink.sink());
+    old.driver = driver;
+    old.generation = 1;
+    const previous = old.core.native_wake.?;
+    previous.send(previous.ptr, 60);
+    old.deinit();
+    const current = driver.core.native_wake.?;
+    current.send(current.ptr, 7);
+    try driver.stepPending(core.trace.now() + std.time.ns_per_s);
+    try testing.expectEqual(7, probe.received);
+    try testing.expectError(error.NativeTaskTimeout, driver.stepPending(core.trace.now() + std.time.ns_per_ms));
+    try testing.expectEqual(123, driver.core.tasks.virtual_ns.?);
+}
+
 test "engine: timeout wakes idle thread and releases outstanding tasks on shutdown" {
     const Harness = struct {
         fired: std.atomic.Value(bool) = .init(false),

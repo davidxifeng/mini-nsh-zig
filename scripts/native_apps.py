@@ -23,18 +23,32 @@ def probe(directory, case, *steps):
     root = directory / case
     root.mkdir()
     vault = root / "vault"
-    entry = root / "App.ts"
+    entry = root / "App.tsx"
+    if case == "Search":
+        shutil.copyfile(args.mymd / "src/ui/librarySearch.ts", root / "librarySearch.ts")
     archive = root / "app.nshbc"
-    shutil.copyfile(repo / "tests/native" / (case + ".ts"), entry)
+    shutil.copyfile(repo / "tests/native" / (case + (".tsx" if case == "Search" else ".ts")), entry)
     (root / "fixture.ts").write_text("export const root = " + json.dumps(str(vault)) + ";")
     run("--compile", entry, "-o", archive)
     assert not vault.exists()
+    if case == "Search":
+        # Pending work has not been polled. A zero deadline must abort
+        # deterministically and release the promise handles on VM shutdown.
+        vault.mkdir()
+        result = subprocess.run([*app, "--headless", "--bytecode", archive, "--await-native", "0"],
+                                timeout=10, capture_output=True)
+        assert result.returncode == 1 and b"NativeTaskTimeout" in result.stderr, result.stderr
+        assert b"leak" not in result.stderr.lower(), result.stderr
+        shutil.rmtree(vault)
     for mode, source in [("--tsx", entry), ("--bytecode", archive)]:
         vault.mkdir()
         run("--headless", mode, source, *steps)
         if case == "Vault":
             assert (vault / "日記.md").read_text() == "edited"
             assert (vault / "preview.png").read_bytes() == bytes([0, 128, 255])
+        if case == "Search":
+            assert (vault / "one.md").read_text() == "さくら"
+        (root / "librarySearch.ts").unlink(missing_ok=True)
         shutil.rmtree(vault)
         entry.unlink(missing_ok=True)
         (root / "fixture.ts").unlink(missing_ok=True)
@@ -44,3 +58,7 @@ with tempfile.TemporaryDirectory() as tmp:
     directory = Path(tmp).resolve()
     run("--compile", args.mymd / "App.tsx", "-o", directory / "mymd.nshbc")
     probe(directory, "Vault", "--expect-text", "StoatMD")
+    probe(directory, "Search", "--expect-text", "loading", "--await-native", "3000",
+          "--expect-text", "saved", "--advance-ms", "150", "--press-id", "query",
+          "--advance-ms", "199", "--expect-text", "true::", "--advance-ms", "1",
+          "--await-native", "3000", "--expect-text", "false:one.md:")

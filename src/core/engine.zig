@@ -21,6 +21,7 @@ extern "c" fn pthread_cond_timedwait_relative_np(*std.c.pthread_cond_t, *std.c.p
 
 pub const UiEvent = union(enum) {
     timer,
+    native_ready: u64,
     press: ops.NodeId,
     hover: struct { id: ops.NodeId, entered: bool },
     active: struct { id: ops.NodeId, pressed: bool },
@@ -50,6 +51,7 @@ const Queued = struct { event: UiEvent, generation: ?u64, timestamp: u64 = 0 };
 
 pub const Engine = struct {
     generation: u64 = 0,
+    driver: ?*Engine = null,
     trace: ?*@import("trace.zig").Recorder = null,
     alloc: std.mem.Allocator,
     graph: reactive.Graph,
@@ -97,6 +99,7 @@ pub const Engine = struct {
             .text_engine = text_engine,
             .sink = sink,
         };
+        eng.core.native_wake = .{ .ptr = eng, .send = wakeNative };
         eng.ui = UiContext.init(alloc, &eng.graph, &eng.core);
         return eng;
     }
@@ -251,6 +254,37 @@ pub const Engine = struct {
         }
     }
 
+    // A staged VM has its own graph, but the driver owns the queue.
+    // The plugin disconnects its wakers before the engine can be freed.
+    fn wakeNative(ptr: *anyopaque, id: u64) void {
+        const self: *Engine = @ptrCast(@alignCast(ptr));
+        (self.driver orelse self).postSurfaceEvent(self.generation, .{ .native_ready = id });
+    }
+
+    /// Headless only. Sleep on the same condition as the interactive driver.
+    /// Real I/O deadlines are independent of the virtual JS clock.
+    pub fn stepPending(self: *Engine, deadline: u64) !void {
+        var events: std.ArrayList(Queued) = .empty;
+        {
+            _ = std.c.pthread_mutex_lock(&self.mu);
+            defer _ = std.c.pthread_mutex_unlock(&self.mu);
+            while (true) {
+                const delay = deadline -| @import("trace.zig").now();
+                if (delay == 0) return error.NativeTaskTimeout;
+                if (self.queue.items.len != 0) break;
+                const relative = std.c.timespec{
+                    .sec = @intCast(delay / std.time.ns_per_s),
+                    .nsec = @intCast(delay % std.time.ns_per_s),
+                };
+                _ = pthread_cond_timedwait_relative_np(&self.cv, &self.mu, &relative);
+            }
+            std.mem.swap(std.ArrayList(Queued), &self.queue, &events);
+        }
+        defer events.deinit(self.alloc);
+        defer for (events.items) |q| self.freeEvent(q.event);
+        try self.dispatch(events.items, null);
+    }
+
     pub fn postEvent(self: *Engine, ev: UiEvent) void {
         self.postSurfaceEvent(null, ev);
     }
@@ -299,6 +333,7 @@ pub const Engine = struct {
             next.core.paced_lists = driver.core.paced_lists;
             next.core.titlebar_inset = driver.core.titlebar_inset;
             next.core.fixed_viewport = code != null or driver.core.fixed_viewport;
+            next.driver = driver;
             next.trace = driver.trace;
             if (next.trace) |trace| trace.begin(if (code == null) "initial" else "reload", 0);
             next.script_hooks = hooks;
@@ -384,7 +419,7 @@ pub const Engine = struct {
                 const ev = &q.event;
                 if (ev.* != .reload_script and ev.* != .build_error and ev.* != .shutdown) continue;
                 if (!stopping) {
-                    live.engine.dispatch(events.items[start..i], live.script);
+                    live.engine.dispatch(events.items[start..i], live.script) catch |err| live.engine.failure(.runtime, err);
                     switch (ev.*) {
                         .shutdown => stopping = true,
                         .build_error => |msg| self.sink.report(.compile, msg),
@@ -397,14 +432,14 @@ pub const Engine = struct {
                 }
                 start = i + 1;
             }
-            if (!stopping) live.engine.dispatch(events.items[start..], live.script);
+            if (!stopping) live.engine.dispatch(events.items[start..], live.script) catch |err| live.engine.failure(.runtime, err);
             for (events.items) |q| self.freeEvent(q.event);
             events.clearRetainingCapacity();
             if (stopping) break;
         }
     }
 
-    fn dispatch(self: *Engine, events: []const Queued, script: ?*anyopaque) void {
+    fn dispatch(self: *Engine, events: []const Queued, script: ?*anyopaque) !void {
         if (events.len == 0) return;
         if (self.trace) |trace| trace.begin(if (events.len == 1) @tagName(events[0].event) else "batch", events.len);
         var last_resize: ?usize = null;
@@ -426,11 +461,12 @@ pub const Engine = struct {
             dirty = true;
         }
         self.graph.endBatch();
-        if (dirty) _ = self.commitAndSubmitWithHooks(script) catch |err| self.failure(.runtime, err);
+        if (dirty) _ = try self.commitAndSubmitWithHooks(script);
     }
 
     fn handleEventWithHooks(self: *Engine, ev: UiEvent, hook_script_ptr: ?*anyopaque, timestamp: u64) void {
         switch (ev) {
+            .native_ready => |id| if (self.core.native_poll) |hook| hook.run(hook.ptr, id),
             .press => |id| {
                 self.ui.dispatchPress(id);
                 if (self.script_press_fn) |f| f(self.script_ptr, id);
