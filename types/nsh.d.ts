@@ -672,7 +672,7 @@ declare module "nsh" {
     scales?: number[];
   }
   export interface ImageProps extends CommonProps<ViewStyle, ImageRef> {
-    src?: string | ImageAsset;
+    src: string | ImageAsset | undefined;
     onLoadStart?: () => void;
     onLoad?: (event:{size:{width:number;height:number}}) => void;
     onError?: (event:{message:string;code?:string}) => void;
