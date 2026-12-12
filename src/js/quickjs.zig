@@ -1152,6 +1152,7 @@ pub const QuickJsRuntime = struct {
             5 => .auto_focus,
             6 => .layout,
             7 => .touch,
+            8 => .hint,
             else => .press,
         };
         self.core.pushOp(.{ .listen = .{ .id = id, .event = ev, .enabled = enabled != 0 } }) catch {};

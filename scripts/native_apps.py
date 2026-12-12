@@ -84,6 +84,8 @@ with tempfile.TemporaryDirectory() as tmp:
     entry.write_text("""
 import { mount, signal, Text, View } from "nsh";
 import { Sidebar } from "./src/ui/Sidebar";
+import { localePref } from "./src/ui/i18n";
+localePref.set("en");
 const action = signal("initial");
 mount(() => <View style={{width:320,height:520}}>
   <Text>{action()}</Text>
@@ -93,7 +95,9 @@ mount(() => <View style={{width:320,height:520}}>
     onNewNote={() => {}} onOpenVault={() => action.set("choose")} vaultRoot="/temporary/Example"/>
 </View>);
 """)
-    steps = ["--viewport", "800x600", "--expect-text", "initial", "--press-id", "sidebar-vault-menu",
+    steps = ["--viewport", "800x600", "--expect-text", "initial", "--hover", "sidebar-new enter",
+             "--advance-ms", "500", "--expect-text", "New note", "--hover", "sidebar-new leave",
+             "--expect-absent", "New note", "--press-id", "sidebar-vault-menu",
              "--expect-text", "/temporary/Example", "--key", "end", "--key", "enter",
              "--expect-text", "choose", "--expect-absent", "/temporary/Example",
              "--press-id", "sidebar-vault-menu", "--press-id", "sidebar-vault-root",

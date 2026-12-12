@@ -314,6 +314,7 @@ declare module "nsh" {
   export interface CommonProps<S extends Style = ViewStyle, R extends NodeRef = ViewRef> extends TouchProps {
     /** Stable selector for headless UI tests. */
     testID?: string;
+    tooltip?: JSX.Element;
     accessibilityLabel?: string;
     ref?: Ref<R>;
     class?: string;
@@ -663,6 +664,21 @@ declare module "nsh/base" {
     popupStyle?: Style;
     children?: JSX.Element;
   }
+  export interface TooltipProps extends Pick<PopupProps,"open" | "defaultOpen" | "onOpen" | "onClose" | "onOpenChange" | "children"> {
+    placement?: Placement;
+    align?: Align;
+    offset?: number;
+    margin?: number;
+    delay?: number;
+    disabled?: boolean;
+    class?: string;
+    style?: Style;
+    startingClass?: string;
+    startingStyle?: Style;
+    endingClass?: string;
+    endingStyle?: Style;
+  }
+  export function Tooltip(props: TooltipProps): JSX.Element;
   export interface PopoverProps extends PopupProps {
     popupStartingClass?: string;
     popupStartingStyle?: Style;

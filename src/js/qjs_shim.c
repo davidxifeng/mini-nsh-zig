@@ -1206,6 +1206,9 @@ static void apply_rt_prop(JSContext* ctx, NshQjsRuntime* rt, uint32_t id, const 
     if (!strcmp(name, "__sliderPart") && JS_IsNumber(val)) {
         uint32_t role;
         if (!JS_ToUint32(ctx, &role, val)) nsh_slider_part(rt->userdata, id, role);
+    } else if (!strcmp(name, "__hint") && JS_IsFunction(ctx,val)) {
+        register_handler(rt,id,9,val);
+        rt->cbs.listen(rt->userdata,id,8,1);
     } else if (!strcmp(name, "__menuHover") && JS_IsFunction(ctx,val)) {
         register_handler(rt,id,8,val);
     } else if (!strcmp(name, "__outside") && JS_IsFunction(ctx,val)) {
@@ -1653,8 +1656,13 @@ static JSValue js_rt_cond_cb(JSContext* ctx, JSValue this_val, int argc, JSValue
         rt->cbs.owner_dispose(rt->userdata, branch_owner);
     }
 
-    uint32_t new_owner = rt->cbs.owner_create(rt->userdata);
     JS_SetPropertyStr(ctx, state_obj, "last", JS_NewInt32(ctx, show));
+    if (!anchor && !show) {
+        JS_SetPropertyStr(ctx, state_obj, "owner", JS_NewUint32(ctx, 0));
+        JS_FreeValue(ctx, cond_val);
+        return JS_UNDEFINED;
+    }
+    uint32_t new_owner = rt->cbs.owner_create(rt->userdata);
     JS_SetPropertyStr(ctx, state_obj, "owner", JS_NewUint32(ctx, new_owner));
 
     uint32_t prev_owner = rt->cbs.owner_enter(rt->userdata, new_owner);
@@ -1678,7 +1686,7 @@ static JSValue js_rt_cond_cb(JSContext* ctx, JSValue this_val, int argc, JSValue
             rt->cbs.owner_leave(rt->userdata, prev_owner);
             return res;
         }
-        rt_insert_one(ctx, rt, parent, res, anchor, 1);
+        rt_insert_one(ctx, rt, parent, res, anchor, anchor != 0);
         JS_FreeValue(ctx, res);
     }
     JS_FreeValue(ctx, cond_val);
@@ -1691,14 +1699,18 @@ static JSValue js_rt_cond(JSContext* ctx, JSValue this_val, int argc, JSValue* a
     uint32_t parent = 0;
     if (argc < 3 || JS_ToUint32(ctx, &parent, argv[0])) return JS_EXCEPTION;
 
-    /* Create an invisible anchor view so branch insertions preserve exact sibling order. */
-    uint32_t anchor = rt->cbs.create_node(rt->userdata, 0);
-    NshJsStyle anchor_st;
-    memset(&anchor_st, 0, sizeof(anchor_st));
-    anchor_st.has_display = 1;
-    anchor_st.display = 2; /* display: none */
-    rt->cbs.set_style(rt->userdata, anchor, &anchor_st);
-    rt->cbs.insert_node(rt->userdata, parent, anchor, 0, 0);
+    // Floating portals append on demand. No placeholder view, layout
+    // node or child owner is needed for each dormant tooltip in a list.
+    uint32_t anchor = 0;
+    if (argc < 5 || !JS_ToBool(ctx, argv[4])) {
+        anchor = rt->cbs.create_node(rt->userdata, 0);
+        NshJsStyle anchor_st;
+        memset(&anchor_st, 0, sizeof(anchor_st));
+        anchor_st.has_display = 1;
+        anchor_st.display = 2; /* display: none */
+        rt->cbs.set_style(rt->userdata, anchor, &anchor_st);
+        rt->cbs.insert_node(rt->userdata, parent, anchor, 0, 0);
+    }
 
     JSValue state_obj = JS_NewObject(ctx);
     JS_SetPropertyStr(ctx, state_obj, "last", JS_NewInt32(ctx, -1));
@@ -2727,7 +2739,7 @@ void qjs_rt_input_action(NshQjsRuntime* rt, uint32_t node_id, uint8_t kind, cons
     if (!rt) return;
     for (size_t i = 0; i < rt->handlers_len; i++) {
         if (rt->handlers[i].node_id == node_id && rt->handlers[i].event_kind == kind) {
-            bool has_text = kind == 1 || kind == 3;
+            bool has_text = kind == 1 || kind == 3 || kind == 9;
             JSValue arg = has_text ? JS_NewStringLen(rt->ctx, text ? text : "", len) : JS_UNDEFINED;
             JSValue res = JS_IsException(arg) ? JS_EXCEPTION :
                 invoke_callback(rt->ctx, rt->handlers[i].fn, has_text ? 1 : 0, &arg);

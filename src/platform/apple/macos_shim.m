@@ -1616,6 +1616,14 @@ void macos_splitter(NshMacSurface *s, uint32_t node, bool vertical, double min, 
 
 // Direct AX calls exercise the mounted control without moving the mouse,
 // opening VoiceOver, selecting a window or posting system events.
+void macos_test_hover(NshMacSurface *s, uint32_t node, uint8_t entered) {
+    if (!s || !s->offscreen) return;
+    NshHostView *v = s->views[@(node)];
+    if (!v.window || v.isHiddenOrHasHiddenAncestor) return;
+    if (entered) [v mouseEntered:nil];
+    else [v mouseExited:nil];
+}
+
 double macos_test_splitter(NshMacSurface *s, uint32_t node, uint8_t action) {
     if (!s || !s->offscreen) return NAN;
     NshHostView *v = s->views[@(node)];

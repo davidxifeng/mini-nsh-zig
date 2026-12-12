@@ -354,6 +354,25 @@ mount(() => <View>
 </View>);
 """, ["--expect-text", "Save", "--press-id", "save", "--expect-text", "Saved", "--expect-absent", "Save"],
           lambda root: copy(root, "sakura", "nsh.json", "theme.json", "src/ui/Button.tsx", "src/ui/Icon.tsx", "src/ui/Progress.tsx"))
+    probe(directory, "sakura-sheet", """
+import { mount, signal, Text, View } from "nsh";
+import { Sheet } from "./src/ui/Sheet";
+import { IconButton } from "./src/ui/IconButton";
+const shown = signal(false);
+mount(() => <View style={{width:700,height:420}}>
+  <IconButton accessibilityLabel="Details" testID="tip" tooltip="Show details" icon="x" onPress={() => shown.set(true)}/>
+  <Sheet title="History" description="Recent activity" open={shown()} onOpenChange={shown.set} footer={<Text>Done</Text>}>
+    <Text>Previous message</Text>
+  </Sheet>
+</View>);
+""", ["--viewport", "700x420", "--expect-label", "tip Details", "--hover", "tip enter",
+      "--advance-ms", "499", "--expect-absent", "Show details", "--advance-ms", "151", "--expect-text", "Show details",
+      "--press-id", "tip", "--advance-ms", "300", "--expect-absent", "Show details",
+      "--expect-dialog", '{"role":"dialog","label":"History"}', "--expect-text", "Recent activity",
+      "--expect-text", "Previous message", "--expect-text", "Done", "--key", "escape", "--advance-ms", "210",
+      "--expect-dialog", '{"role":"none"}', "--expect-absent", "Done"],
+          lambda root: copy(root, "sakura", "nsh.json", "theme.json", "src/ui/Sheet.tsx", "src/ui/Icon.tsx",
+                            "src/ui/IconButton.tsx", "src/ui/motion.ts"))
     probe(directory, "sakura-menu", """
 import { mount, signal, Text, View } from "nsh";
 import { Menu, MenuActionItem, MenuDivider, MenuIconTrigger } from "./src/ui/Menu";

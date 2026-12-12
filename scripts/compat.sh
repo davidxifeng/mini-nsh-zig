@@ -71,6 +71,17 @@ run_case tests/compat/Resizable.tsx --viewport 801x360 \
   --touch "move 420 80" --touch "end 420 80" --expect-text "420 changes 1 editor 360/239" \
   --adjust "label:Adjust sidebar width decrement" --adjust "label:Adjust sidebar width 410" \
   --press-id lock --adjust "label:Adjust sidebar width increment" --expect-text "410 changes 2 editor 360/239"
+run_case tests/compat/Tooltip.tsx --viewport 400x400 \
+  --hover "a enter" --advance-ms 499 --expect-absent First --advance-ms 1 --expect-text First \
+  --expect-frame "bubble 0 0 80 24" --expect-text "Historyhover+" --hover "a leave" --expect-absent First \
+  --advance-ms 299 --hover "b enter" --expect-text Second --hover "b leave" --expect-absent Second \
+  --advance-ms 301 --hover "b enter" --advance-ms 100 --hover "b leave" --advance-ms 500 --expect-absent Second \
+  --hover "b enter" --advance-ms 500 --expect-text Second --hover "b leave" --expect-absent Second \
+  --hover "a enter" --expect-text First --press-id a --expect-absent First --expect-text "Historyhover+hover-hover+hover-!" \
+  --focus-id c --expect-absent Third --hover "c enter" --expect-text Third --press-id disable --expect-absent Third \
+  --hover "d enter" --advance-ms 1000 --expect-absent Manual --press-id pin --expect-text Manual \
+  --hover "d leave" --expect-text Manual --press-id pin --expect-absent Manual \
+  --hover "pending enter" --press-id remove --advance-ms 500 --expect-absent Pending --expect-text "Historyhover+hover-hover+hover-!"
 run_case tests/compat/Menu.tsx --viewport 500x380 --press-id tools --expect-text "Check false" \
   --expect-frame "divider 0 43 180 1" --expect-style 'parent:text:"Mark" backgroundColor #aaaaaaff' \
   --key down --key space --expect-text "Check true" --expect-style "check backgroundColor #ffaaccff" \

@@ -545,6 +545,9 @@ pub const Engine = struct {
                 if (self.core.input_action) |hook| hook.run(hook.ptr, id, .press_outside, "");
             },
             .press => |id| {
+                if (self.core.getNode(id)) |node| {
+                    if (node.hint) if (self.core.input_action) |hook| hook.run(hook.ptr, id, .hint, "press");
+                }
                 self.ui.dispatchPress(id);
                 if (self.script_press_fn) |f| f(self.script_ptr, id);
                 if (hook_script_ptr) |sp| {
@@ -553,6 +556,9 @@ pub const Engine = struct {
             },
             .hover => |h| {
                 self.core.setInteractionState(h.id, h.entered, null, null);
+                if (self.core.getNode(h.id)) |node| {
+                    if (node.hint) if (self.core.input_action) |hook| hook.run(hook.ptr, h.id, .hint, if (h.entered) "enter" else "leave");
+                }
                 if (h.entered) {
                     const node = self.core.getNode(h.id) orelse return;
                     if (node.choice.isMenuItem()) if (self.core.input_action) |hook| hook.run(hook.ptr, h.id, .menu_hover, "");

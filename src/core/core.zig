@@ -52,6 +52,7 @@ const Node = struct {
     input_placeholder: []u8 = &.{},
     input_max_length: u32 = 0,
     event_mask: ops.EventMask = .{},
+    hint: bool = false,
 
     // Last committed state (for incremental diffing).
     scroll_y: f32 = 0,
@@ -1206,6 +1207,7 @@ pub const Core = struct {
                     .keep_focus => node.event_mask.keep_focus = li.enabled,
                     .auto_focus => node.event_mask.auto_focus = li.enabled,
                     .touch => node.event_mask.touch = li.enabled,
+                    .hint => node.hint = li.enabled,
                     .layout => node.event_mask.layout = li.enabled,
                 }
                 node.events_dirty = true;
@@ -1552,7 +1554,7 @@ pub const Core = struct {
         }
 
         const c_states: [4]?ops.StateStyle = if (node.class_parsed) |cp| cp.states else .{ null, null, null, null };
-        const track_hover = node.choice.isMenuItem() or (node.style.hover_bg != null or node.style.hover_style != null or node.state_overrides[0] != null or c_states[0] != null);
+        const track_hover = node.hint or node.choice.isMenuItem() or (node.style.hover_bg != null or node.style.hover_style != null or node.state_overrides[0] != null or c_states[0] != null);
         const track_active = (node.style.active_bg != null or node.style.active_style != null or node.state_overrides[1] != null or c_states[1] != null) or node.event_mask.press;
         const track_focus = (node.style.focus_style != null or node.state_overrides[2] != null or c_states[2] != null) or (node.tag == .input);
         const disabled = node.interaction.disabled;

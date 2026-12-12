@@ -48,6 +48,7 @@ pub fn compileLocated(alloc: std.mem.Allocator, src: []const u8, offset: *usize,
     var out: std.ArrayList(u8) = .empty;
     errdefer out.deinit(alloc);
     try out.appendSlice(alloc, "import * as __rt from \"nsh:rt\";\n");
+    if (p.has_tooltips) try out.appendSlice(alloc, "import { __tooltip as __nsh_tooltip } from \"nsh/base\";\n");
     if (p.has_refs) {
         try out.appendSlice(alloc,
             \\function __nsh_ref(get,put){let current;return n=>{if(n!=null||get()===current)put(current=n??undefined)}}
@@ -130,6 +131,7 @@ const Parser = struct {
     temp_id: u32 = 0,
     templates: std.array_hash_map.String(void) = .empty,
     has_refs: bool = false,
+    has_tooltips: bool = false,
     templates_enabled: ?bool = null,
     tags: std.StringHashMapUnmanaged([]const u8) = .empty,
     nesting: std.ArrayList(u8) = .empty,
@@ -1520,7 +1522,10 @@ const Parser = struct {
     }
 
     fn emitHostProp(self: *Parser, out: *std.ArrayList(u8), id: u32, attr: Attr) CompileError!void {
-        if (isEventAttr(attr.name) or attr.is_string or std.mem.eql(u8, attr.name, "ref")) {
+        if (std.mem.eql(u8, attr.name, "tooltip")) {
+            self.has_tooltips = true;
+            try out.print(self.alloc, "  __nsh_tooltip(_el{d}, () => ({s}));\n", .{ id, attr.value_expr });
+        } else if (isEventAttr(attr.name) or attr.is_string or std.mem.eql(u8, attr.name, "ref")) {
             try out.print(self.alloc, "  __rt.prop(_el{d}, \"{s}\", {s});\n", .{ id, attr.name, attr.value_expr });
         } else if (isZeroArgArrow(attr.value_expr)) {
             try out.print(self.alloc, "  __rt.bindProp(_el{d}, \"{s}\", {s});\n", .{ id, attr.name, attr.value_expr });

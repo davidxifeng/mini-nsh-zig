@@ -1,7 +1,7 @@
 // Behavior lives here. Applications supply labels, colors and dimensions.
 // Bind only host properties a control actually uses. Never spread children
 // into the view or read their getters twice.
-import { createView, createText, effect, context, signal, cleanup, batch, keymap, createAnimatedValue, reduceMotion } from "nsh";
+import { ROOT_ID, createView, createText, effect, context, signal, cleanup, batch, keymap, createAnimatedValue, reduceMotion } from "nsh";
 import { bindProp, element, prop, insert, slider, each, cond, popup, popupInfo, menuMove, resizePanels, splitter, showAlert } from "nsh:rt";
 
 function forward(node, props, key) {
@@ -15,6 +15,7 @@ function forward(node, props, key) {
 // event objects. Forward only supplied properties, without a wrapping view.
 export function Input(props) {
   const node = element("input");
+  if ("tooltip" in props) __tooltip(node,() => props.tooltip,props);
   for (const key of ["testID", "accessibilityLabel", "ref", "disabled", "style", "placeholder", "maxLength",
                      "hoverStyle", "activeStyle", "focusStyle", "disabledStyle",
                      "submitBehavior", "autoFocus", "onFocus", "onBlur"])
@@ -29,6 +30,7 @@ export function Input(props) {
 
 function root(props, classes, style) {
   const node = createView();
+  if ("tooltip" in props) __tooltip(node,() => props.tooltip,props);
   for (const key of ["testID", "accessibilityLabel", "disabled", "hoverStyle", "activeStyle", "focusStyle", "disabledStyle", "ref"])
     forward(node, props, key);
   if (classes) bindProp(node, "class", classes);
@@ -696,6 +698,68 @@ function popupAppearance(box,props,state,mounted) {
 
 const sides = ["top","bottom","left","right"];
 const alignments = ["start","center","end"];
+
+// macOS uses pointer hints only. Do not take keyboard focus or intercept
+// Escape intended for a containing menu or dialog.
+const hintProps = Symbol();
+let hintGraceUntil = -Infinity;
+export function Tooltip(props) { return {[hintProps]:props}; }
+
+export function __tooltip(host,read,control) {
+  let initial = read();
+  if (initial == null || initial === false) return;
+  const props = initial[hintProps] ?? {
+    get children() {
+      const value = initial;
+      initial = null;
+      return value ?? read();
+    }
+  };
+  const state = popupState(props), mounted = signal(false);
+  const enabled = () => !control?.disabled && !props.disabled;
+  const open = () => enabled() && state.open();
+  let timer, instant = false, byHover = false;
+  function cancel() { clearTimeout(timer); timer = undefined; }
+  cleanup(cancel);
+  prop(host,"__hint",action => {
+    cancel();
+    if (action !== "enter") {
+      if (action === "leave" && byHover && open()) hintGraceUntil = performance.now() + 300;
+      byHover = false;
+      state.request(false,"hover");
+      return;
+    }
+    const delay = props.delay ?? 500;
+    if (!enabled() || delay === Infinity || state.open()) return;
+    instant = performance.now() < hintGraceUntil;
+    const show = () => {
+      timer = undefined;
+      if (enabled() && props.delay !== Infinity) {
+        byHover = true;
+        state.request(true,"hover");
+      }
+    };
+    if (instant || !(delay > 0)) show();
+    else timer = setTimeout(show,delay);
+  });
+  cond(ROOT_ID,() => open() || mounted(),() => {
+    const box = element("popup");
+    popupAppearance(box,{
+      get popupClass() { return props.class; },
+      get popupStyle() { return {...props.style,pointerEvents:"none"}; },
+      popupStartingClass: instant ? undefined : props.startingClass,
+      popupStartingStyle: instant ? undefined : props.startingStyle,
+      popupEndingClass: props.endingClass,
+      popupEndingStyle: props.endingStyle
+    },{open},mounted);
+    effect(() => popup(box,host,host,sides.indexOf(props.placement ?? "top"),
+      alignments.indexOf(props.align ?? "center"),props.offset ?? 4,props.margin ?? 4));
+    content(box,props.children);
+    props.onOpen?.();
+    cleanup(() => props.onClose?.());
+    return box;
+  },null,true);
+}
 
 // The trigger stays in normal flow. Only the positioned branch is
 // recreated when opened. Geometry follows the anchor in Core.

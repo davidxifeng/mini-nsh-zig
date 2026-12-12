@@ -58,6 +58,7 @@ const macos_c = struct {
     extern fn macos_gpu_revisit(surface: *NshMacSurface) void;
     extern fn macos_view_delete(surface: *NshMacSurface, node_id: u32) void;
     extern fn macos_splitter(surface: *NshMacSurface, id: u32, vertical: bool, min: f64, max: f64, value: f64) void;
+    extern fn macos_test_hover(surface: *NshMacSurface, id: u32, entered: u8) void;
     extern fn macos_test_splitter(surface: *NshMacSurface, id: u32, action: u8) f64;
     extern fn macos_set_slider(surface: *NshMacSurface, id: u32, spec: *const core.slider.Spec) void;
     extern fn macos_test_slide(surface: *NshMacSurface, id: u32, input: *const core.slider.Input, fractions: *[2]f64) u8;
@@ -147,6 +148,7 @@ pub const MacosBackend = struct {
     desktop: @import("desktop.zig").Service,
     generation: u64 = 0,
     timeline: core.animation.Timeline = .{},
+    test_hover: ?u32 = null,
     test_splitter: ?core.resizable.Event = null,
     test_cancel: ?core.touch.Event = null,
     test_ready: bool = false,
@@ -588,7 +590,9 @@ pub const MacosBackend = struct {
 
     fn onHoverCb(userdata: ?*anyopaque, node_id: u32, entered: u8) callconv(.c) void {
         const self: *MacosBackend = @ptrCast(@alignCast(userdata.?));
-        if (self.engine_ptr) |eng| eng.postSurfaceEvent(self.generation, .{ .hover = .{ .id = node_id, .entered = entered != 0 } });
+        if (self.offscreen) {
+            self.test_hover = node_id;
+        } else if (self.engine_ptr) |eng| eng.postSurfaceEvent(self.generation, .{ .hover = .{ .id = node_id, .entered = entered != 0 } });
     }
 
     fn onActiveCb(userdata: ?*anyopaque, node_id: u32, pressed: u8) callconv(.c) void {
@@ -656,6 +660,12 @@ pub const MacosBackend = struct {
         if (self.offscreen) {
             self.test_splitter = event;
         } else if (self.engine_ptr) |eng| eng.postSurfaceEvent(self.generation, .{ .splitter = event });
+    }
+
+    pub fn testHover(self: *MacosBackend, id: u32, entered: bool) !void {
+        self.test_hover = null;
+        macos_c.macos_test_hover(self.surface, id, @intFromBool(entered));
+        if (self.test_hover != id) return error.ExpectedHoverTracking;
     }
 
     pub fn testSplitter(self: *MacosBackend, id: u32, action: ?core.resizable.Action) !f64 {
