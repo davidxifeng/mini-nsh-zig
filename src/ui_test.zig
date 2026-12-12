@@ -9,12 +9,14 @@ const macos = @import("platform/apple/macos.zig");
 pub const Step = union(enum) {
     press: []const u8,
     press_id: []const u8,
+    scroll_id: []const u8,
     expect_text: []const u8,
     expect_frame: []const u8,
     expect_absent: []const u8,
 
     pub fn option(arg: []const u8) ?std.meta.Tag(Step) {
         if (std.mem.eql(u8, arg, "--press")) return .press;
+        if (std.mem.eql(u8, arg, "--scroll-id")) return .scroll_id;
         if (std.mem.eql(u8, arg, "--press-id")) return .press_id;
         if (std.mem.eql(u8, arg, "--expect-frame")) return .expect_frame;
         if (std.mem.eql(u8, arg, "--expect-text")) return .expect_text;
@@ -61,6 +63,21 @@ pub const Plan = struct {
             const label = switch (step) {
                 inline else => |s| s,
             };
+            if (step == .scroll_id) {
+                var args = std.mem.tokenizeScalar(u8, label, ' ');
+                const id = args.next() orelse return error.InvalidScroll;
+                const offset = try std.fmt.parseFloat(f32, args.next() orelse return error.InvalidScroll);
+                if (args.next() != null or !std.math.isFinite(offset) or offset < 0) return error.InvalidScroll;
+                const target = try find(&eng.core, id, false, true) orelse return error.TestTargetMissing;
+                const node = eng.core.getNode(target).?;
+                if (node.tag != .list and node.tag != .scroll) return error.NotScrollable;
+                const frame = node.last_frame orelse return error.MissingFrame;
+                const content = node.last_scroll_content_size orelse return error.MissingFrame;
+                const y = @min(offset, @max(0, content.h - frame.h));
+                _ = try eng.stepEvent(.{ .scroll = .{ .id = target, .offset_y = y, .viewport_h = frame.h } });
+                if (runtime) |rt| try rt.checkCallbacks();
+                continue;
+            }
             if (step == .expect_frame) {
                 var args = std.mem.tokenizeScalar(u8, label, ' ');
                 const id = args.next() orelse return error.InvalidFrame;

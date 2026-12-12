@@ -116,6 +116,7 @@ typedef struct NshJsHostCallbacks {
     void* (*prepare_template)(void*, const TemplateNode*, uint32_t);
     void (*release_template)(void*);
     void (*request_layout)(void*);
+    uint8_t (*scroll_position)(void*, uint32_t, uint32_t*, float*);
     uint8_t (*measure)(void*, uint32_t, float*);
     uint32_t (*create_template)(void*, void*);
     uint32_t (*create_node)(void* userdata, uint8_t tag);
@@ -133,7 +134,7 @@ typedef struct NshJsHostCallbacks {
     void (*set_disabled)(void* userdata, uint32_t id, uint8_t disabled);
     void (*set_input_max_length)(void* userdata, uint32_t id, uint32_t max_length);
     void (*listen)(void* userdata, uint32_t id, uint8_t event_kind, uint8_t enabled);
-    void (*set_list_config)(void* userdata, uint32_t list_id, uint32_t item_count, float item_height, uint32_t overscan);
+    void (*set_list_config)(void* userdata, uint32_t list_id, uint32_t item_count, float item_height, uint32_t overscan, uint8_t variable);
     void (*set_list_cell)(void* userdata, uint32_t list_id, uint32_t slot_id, uint32_t cell_node_id);
 
     uint32_t (*signal_create)(void* userdata);

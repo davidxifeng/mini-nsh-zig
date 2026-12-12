@@ -440,6 +440,7 @@ pub const Core = struct {
                             const avail_h = @max(f.h - pad_t - pad_b, 0.0);
                             if (ls.viewport_w != avail_w) {
                                 ls.markAllDirty();
+                                ls.deltas.clearRetainingCapacity();
                             }
                             ls.viewport_w = avail_w;
                             ls.viewport_h = avail_h;
@@ -453,14 +454,19 @@ pub const Core = struct {
         if (self.timing) |t| t.layout = t.lap();
         // Bind-and-recycle rounds merged into this single MountBatch (matches real nsh).
         var round: usize = 0;
-        while (self.list_cells_dirty and round < 4) : (round += 1) {
+        var list_cell_layouts: usize = 0;
+        while (self.list_cells_dirty) : (round += 1) {
+            if (round == 128) return error.ListLayoutDidNotConverge;
+            self.list_cells_dirty = false;
             self.pending_list_binds.clearRetainingCapacity();
             for (self.slots.items) |*slot| {
                 if (slot.*) |*lnode| {
                     if (lnode.tag == .list) {
                         if (lnode.list_state) |*ls| {
-                            if (try ls.updateWindow(self.alloc, lnode.id, &self.pending_list_binds)) {
-                                self.list_cells_dirty = true;
+                            const first = self.pending_list_binds.items.len;
+                            _ = try ls.updateWindow(self.alloc, lnode.id, &self.pending_list_binds);
+                            if (ls.variable) {
+                                for (self.pending_list_binds.items[first..]) |bind| ls.cells.items[bind.slot_id].dirty = true;
                             }
                         }
                     }
@@ -479,16 +485,10 @@ pub const Core = struct {
                     }
                     self.clearPendingOps();
                     try self.syncChildrenToTaffy();
-                    continue;
                 }
             }
             self.pending_list_binds.clearRetainingCapacity();
-            break;
-        }
-
-        if (self.timing) |t| t.lists = t.lap();
-        var list_cell_layouts: usize = 0;
-        if (self.list_cells_dirty) {
+            if (self.timing) |t| t.lists += t.lap();
             self.list_cells_dirty = false;
             for (self.slots.items) |*slot| {
                 if (slot.*) |*lnode| {
@@ -506,17 +506,23 @@ pub const Core = struct {
                                         }
                                         self.taffy.markDirty(cnode.taffy_id);
                                         self.taffy.computeLayout(cnode.taffy_id, avail_w, ls.item_height, &mctx, measureNode);
+                                        if (ls.variable) {
+                                            const height = self.taffy.getLayout(cnode.taffy_id).h;
+                                            try ls.setMeasured(self.alloc, cell.bound_index.?, height);
+                                        }
                                         list_cell_layouts += 1;
                                     }
                                 }
                             }
+                            // Measured heights may expose another row in this batch.
+                            if (ls.windowChanged()) self.list_cells_dirty = true;
                         }
                     }
                 }
             }
+            if (self.timing) |t| t.cells += t.lap();
         }
 
-        if (self.timing) |t| t.cells = t.lap();
         // Emit incremental frame / visual / text / event updates in tree order.
         try self.emitSubtreeDiffs(ops.ROOT_ID, text_engine, &items, &owned_strings, null, false);
 
@@ -852,6 +858,11 @@ pub const Core = struct {
             .set_list_config => |lc| {
                 const node = self.getNodeMut(lc.id) orelse return;
                 if (node.list_state) |*ls| {
+                    if (ls.item_count != lc.item_count or ls.variable != lc.variable or ls.item_height != lc.item_height) {
+                        ls.deltas.clearRetainingCapacity();
+                        if (lc.variable) ls.markAllDirty();
+                    }
+                    ls.variable = lc.variable;
                     ls.item_count = lc.item_count;
                     if (lc.item_height > 0.0 and lc.item_height != ls.item_height) {
                         ls.item_height = lc.item_height;
@@ -1042,7 +1053,7 @@ pub const Core = struct {
                     }
                     if (cell.hidden) continue;
                     if (cell.bound_index) |bidx| {
-                        const placed_y = pad_t + @as(f32, @floatFromInt(bidx)) * ls.item_height;
+                        const placed_y = pad_t + @as(f32, @floatCast(ls.rowTop(bidx)));
                         const no_trans = cell.just_repositioned;
                         cell.just_repositioned = false;
                         try self.emitSubtreeDiffs(

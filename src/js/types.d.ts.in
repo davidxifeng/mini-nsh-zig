@@ -82,7 +82,9 @@ declare module "nsh" {
   export interface ScrollRef extends ViewRef {}
   export interface ImageRef extends ViewRef {}
   export interface OverlayRef extends ViewRef {}
-  export interface ListRef extends ScrollRef {}
+  export interface ListRef extends ScrollRef {
+    measureScrollPosition(): Promise<{ index: number; offset: number } | null>;
+  }
 
   /** Called with null on unmount. Signals are callable, but the VM handles them separately. */
   export type RefCallback<R extends NodeRef = NodeRef> =
@@ -150,7 +152,8 @@ declare module "nsh" {
   export type ListProps<T, Source extends ListSource<T> = ListSource<T>> = CommonProps<ViewStyle, ListRef> & (
     { of: Source; each?: never } | { each: Source; of?: never }
   ) & {
-    itemHeight: number;
+    itemHeight?: number;
+    estimatedItemSize?: number;
     overscan?: number;
     onScroll?: ScrollHandler;
     /** Accessors follow the current item when a native row is recycled. */

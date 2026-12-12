@@ -1981,3 +1981,23 @@ test "list window preserves exact spares, handles jumps and parks a zero viewpor
     try testing.expect(try ls.updateWindow(alloc, 2, &binds));
     for (ls.cells.items) |cell| try testing.expect(cell.hidden and cell.bound_index == null);
 }
+
+test "variable list indexes measured heights sparsely with half-open boundaries" {
+    const alloc = testing.allocator;
+    var ls = core.list.ListState{ .variable = true, .item_count = 1_000_000, .item_height = 50, .viewport_h = 100, .overscan = 0 };
+    defer ls.deinit(alloc);
+    try testing.expectEqual(0, ls.deltas.count());
+    try testing.expectEqual(2, ls.computeWindow().end);
+    try ls.setMeasured(alloc, 0, 40);
+    try ls.setMeasured(alloc, 1, 60);
+    try ls.setMeasured(alloc, 2, 80);
+    try testing.expectEqual(2, ls.computeWindow().end);
+    ls.scroll_offset_y = 130;
+    try testing.expectEqual(2, ls.position().?.index);
+    try testing.expectEqual(30, ls.position().?.offset);
+    try testing.expectEqual(4, ls.computeWindow().end);
+    try ls.setMeasured(alloc, 1, 90);
+    try testing.expectEqual(0, ls.position().?.offset);
+    try testing.expectEqual(50_000_060, ls.rowTop(ls.item_count));
+    try testing.expect(ls.deltas.count() < 64);
+}

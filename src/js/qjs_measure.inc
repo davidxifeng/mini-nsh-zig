@@ -12,6 +12,7 @@ static JSValue js_measure(JSContext* ctx, JSValue self, int argc, JSValue* argv,
     }
     JS_FreeValue(ctx, pair[1]);
     JS_ToUint32(ctx, &req->id, data[0]);
+    req->position = magic == 1;
     req->resolve = pair[0];
     req->next = NULL;
     if (rt->last_measure) rt->last_measure->next = req;
@@ -55,6 +56,21 @@ static JSValue read_measurement(NshQjsRuntime* rt, uint32_t id) {
     return result;
 }
 
+static JSValue read_scroll_position(NshQjsRuntime* rt, uint32_t id) {
+    uint32_t index;
+    float offset;
+    if (!rt->cbs.scroll_position(rt->userdata, id, &index, &offset)) return JS_NULL;
+    JSContext* ctx = rt->ctx;
+    JSValue result = JS_NewObject(ctx);
+    if (JS_IsException(result)) return result;
+    if (JS_SetPropertyStr(ctx, result, "index", JS_NewUint32(ctx, index)) < 0 ||
+        JS_SetPropertyStr(ctx, result, "offset", JS_NewFloat64(ctx, offset)) < 0) {
+        JS_FreeValue(ctx, result);
+        return JS_EXCEPTION;
+    }
+    return result;
+}
+
 static void finish_measurements(NshQjsRuntime* rt, bool deliver) {
     JSContext* ctx = rt->ctx;
     MeasureRequest* req = rt->measures;
@@ -62,7 +78,7 @@ static void finish_measurements(NshQjsRuntime* rt, bool deliver) {
     while (req) {
         MeasureRequest* next = req->next;
         if (deliver) {
-            JSValue value = read_measurement(rt, req->id);
+            JSValue value = req->position ? read_scroll_position(rt, req->id) : read_measurement(rt, req->id);
             JSValue result = JS_IsException(value) ? JS_EXCEPTION :
                 JS_Call(ctx, req->resolve, JS_UNDEFINED, 1, &value);
             if (JS_IsException(result)) report_callback_error(ctx, "measure");

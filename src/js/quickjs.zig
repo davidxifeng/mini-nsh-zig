@@ -124,6 +124,7 @@ const NshJsHostCallbacks = extern struct {
     prepare_template: *const fn (?*anyopaque, [*]const TemplateNode, u32) callconv(.c) ?*ops.Template,
     release_template: *const fn (*ops.Template) callconv(.c) void,
     request_layout: *const fn (?*anyopaque) callconv(.c) void,
+    scroll_position: *const fn (?*anyopaque, u32, *u32, *f32) callconv(.c) u8,
     measure: *const fn (?*anyopaque, u32, *[6]f32) callconv(.c) u8,
     create_template: *const fn (?*anyopaque, *ops.Template) callconv(.c) u32,
     create_node: *const fn (?*anyopaque, u8) callconv(.c) u32,
@@ -141,7 +142,7 @@ const NshJsHostCallbacks = extern struct {
     set_disabled: *const fn (?*anyopaque, u32, u8) callconv(.c) void,
     set_input_max_length: *const fn (?*anyopaque, u32, u32) callconv(.c) void,
     listen: *const fn (?*anyopaque, u32, u8, u8) callconv(.c) void,
-    set_list_config: *const fn (?*anyopaque, u32, u32, f32, u32) callconv(.c) void,
+    set_list_config: *const fn (?*anyopaque, u32, u32, f32, u32, u8) callconv(.c) void,
     set_list_cell: *const fn (?*anyopaque, u32, u32, u32) callconv(.c) void,
 
     signal_create: *const fn (?*anyopaque) callconv(.c) u32,
@@ -230,6 +231,7 @@ pub const QuickJsRuntime = struct {
             .prepare_template = cbPrepareTemplate,
             .release_template = cbReleaseTemplate,
             .request_layout = cbRequestLayout,
+            .scroll_position = cbScrollPosition,
             .measure = cbMeasure,
             .create_template = cbCreateTemplate,
             .create_node = cbCreateNode,
@@ -379,6 +381,21 @@ pub const QuickJsRuntime = struct {
 
     fn afterLayout(ptr: *anyopaque) void {
         qjs_rt_after_layout(fromPtr(ptr).qjs);
+    }
+
+    fn cbScrollPosition(userdata: ?*anyopaque, id: u32, index: *u32, offset: *f32) callconv(.c) u8 {
+        const tree = fromPtr(userdata).core;
+        const node = tree.getNode(id) orelse return 0;
+        const ls = if (node.list_state) |*state| state else return 0;
+        var current = node;
+        while (current.id != ops.ROOT_ID) {
+            if (current.style.display == .none) return 0;
+            current = tree.getNode(current.parent orelse return 0) orelse return 0;
+        }
+        const pos = ls.position() orelse return 0;
+        index.* = pos.index;
+        offset.* = pos.offset;
+        return 1;
     }
 
     fn cbMeasure(userdata: ?*anyopaque, id: u32, result: *[6]f32) callconv(.c) u8 {
@@ -664,13 +681,14 @@ pub const QuickJsRuntime = struct {
         self.core.pushOp(.{ .listen = .{ .id = id, .event = ev, .enabled = enabled != 0 } }) catch {};
     }
 
-    fn cbSetListConfig(userdata: ?*anyopaque, list_id: u32, item_count: u32, item_height: f32, overscan: u32) callconv(.c) void {
+    fn cbSetListConfig(userdata: ?*anyopaque, list_id: u32, item_count: u32, item_height: f32, overscan: u32, variable: u8) callconv(.c) void {
         const self = fromPtr(userdata);
         self.core.pushOp(.{ .set_list_config = .{
             .id = list_id,
             .item_count = item_count,
             .item_height = item_height,
             .overscan = overscan,
+            .variable = variable != 0,
         } }) catch {};
     }
 

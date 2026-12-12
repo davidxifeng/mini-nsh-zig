@@ -58,6 +58,10 @@ run_reference() {
       'tap id:'*) steps+=(--press-id "${line#tap id:}") ;;
       'expect '*) steps+=(--expect-text "${line#expect }") ;;
       'absent '*) steps+=(--expect-absent "${line#absent }") ;;
+      'scroll id:'*)
+        read -r id x y extra <<< "${line#scroll id:}"
+        [[ $x == 0 && -n $y && -z $extra ]] || exit 1
+        steps+=(--scroll-id "$id $y") ;;
       'frame id:'*)
         local frame=${line#frame id:}
         # Four rows at CoreText's integral line height place the box 1pt below
@@ -83,4 +87,5 @@ if [[ -n "${NSH_ROOT:-}" ]]; then
   run_reference core-templates CoreTemplates 8
   run_reference context App 10
   run_reference core-ref App 6
+  run_reference core-list-position App 6
 fi

@@ -1326,7 +1326,8 @@ const Parser = struct {
         } else if (std.mem.eql(u8, tag_name, "List")) {
             const id = self.nextTemp();
             var of_expr: []const u8 = "[]";
-            var item_h_expr: []const u8 = "48";
+            var item_h_expr: ?[]const u8 = null;
+            var estimate: []const u8 = "48";
             var overscan_expr: []const u8 = "3";
             try out.print(self.alloc, "(() => {{\n  const _el{d} = __rt.element(\"list\");\n", .{id});
             for (attrs.items) |attr| {
@@ -1334,13 +1335,17 @@ const Parser = struct {
                     of_expr = attr.value_expr;
                 } else if (std.mem.eql(u8, attr.name, "itemHeight")) {
                     item_h_expr = attr.value_expr;
+                } else if (std.mem.eql(u8, attr.name, "estimatedItemSize")) {
+                    estimate = attr.value_expr;
                 } else if (std.mem.eql(u8, attr.name, "overscan")) {
                     overscan_expr = attr.value_expr;
+                } else if (std.mem.eql(u8, attr.name, "ref")) {
+                    try out.print(self.alloc, "  __rt.prop(_el{d}, \"ref\", {s}, true);\n", .{ id, attr.value_expr });
                 } else try self.emitHostProp(out, id, attr);
             }
             const render_expr = try self.collapseEachRenderExpr(children.items);
             defer self.alloc.free(render_expr);
-            try out.print(self.alloc, "  __rt.list(_el{d}, () => ({s}), {s}, {s}, {s});\n", .{ id, of_expr, item_h_expr, overscan_expr, render_expr });
+            try out.print(self.alloc, "  __rt.list(_el{d}, () => ({s}), {s}, {s}, {s}, {});\n", .{ id, of_expr, item_h_expr orelse estimate, overscan_expr, render_expr, item_h_expr == null });
             try out.print(self.alloc, "  return _el{d};\n}})()", .{id});
         } else {
             try out.print(self.alloc, "__rt.component({s}, ", .{spelling});

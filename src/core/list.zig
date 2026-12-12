@@ -40,6 +40,8 @@ pub const ListState = struct {
     window: Window = .{},
     occupied: std.ArrayList(bool) = .empty,
     item_count: u32 = 0,
+    variable: bool = false,
+    deltas: std.AutoHashMapUnmanaged(u32, f64) = .empty,
     item_height: f32 = 48.0,
     overscan: u32 = 4,
     scroll_offset_y: f32 = 0.0,
@@ -48,18 +50,68 @@ pub const ListState = struct {
     cells: std.ArrayList(ListCell) = .empty,
 
     pub fn deinit(self: *ListState, alloc: std.mem.Allocator) void {
+        self.deltas.deinit(alloc);
         self.occupied.deinit(alloc);
         self.cells.deinit(alloc);
+    }
+
+    // Sparse Fenwick tree of measured height minus estimated height.
+    // An unmeasured million-row list allocates no index storage.
+    pub fn rowTop(self: *const ListState, index: u32) f64 {
+        var total = @as(f64, @floatFromInt(index)) * self.item_height;
+        if (!self.variable or self.deltas.count() == 0) return total;
+        var i = index;
+        while (i != 0) : (i &= i - 1) total += self.deltas.get(i) orelse 0;
+        return total;
+    }
+
+    pub fn setMeasured(self: *ListState, alloc: std.mem.Allocator, index: u32, height: f32) !void {
+        if (!self.variable or index >= self.item_count or !std.math.isFinite(height) or height <= 0) return;
+        const delta = height - (self.rowTop(index + 1) - self.rowTop(index));
+        if (delta == 0) return;
+        var i = index + 1;
+        while (i != 0 and i <= self.item_count) : (i +%= i & (0 -% i)) {
+            const entry = try self.deltas.getOrPut(alloc, i);
+            if (!entry.found_existing) entry.value_ptr.* = 0;
+            entry.value_ptr.* += delta;
+        }
+    }
+
+    // Count complete rows at y, or strictly before y at a half-open end.
+    fn boundary(self: *const ListState, y: f64, strict: bool) u32 {
+        if (self.item_count == 0 or y <= 0) return 0;
+        if (self.deltas.count() == 0) {
+            const n = if (strict) @ceil(y / self.item_height) - 1 else @floor(y / self.item_height);
+            return @intFromFloat(@min(@as(f64, @floatFromInt(self.item_count)), n));
+        }
+        var i: u32 = 0;
+        var sum: f64 = 0;
+        var bit: u32 = @as(u32, 1) << @intCast(31 - @clz(self.item_count));
+        while (bit != 0) : (bit >>= 1) {
+            const next = i | bit;
+            if (next > self.item_count) continue;
+            const candidate = sum + @as(f64, @floatFromInt(bit)) * self.item_height + (self.deltas.get(next) orelse 0);
+            if (candidate < y or (!strict and candidate == y)) {
+                i = next;
+                sum = candidate;
+            }
+        }
+        return i;
+    }
+
+    pub fn position(self: *const ListState) ?struct { index: u32, offset: f32 } {
+        if (self.item_count == 0 or self.viewport_h <= 0) return null;
+        const index = @min(self.item_count - 1, self.boundary(self.scroll_offset_y, false));
+        return .{ .index = index, .offset = @floatCast(self.scroll_offset_y - self.rowTop(index)) };
     }
 
     pub fn computeWindow(self: *const ListState) Window {
         if (self.item_count == 0 or self.item_height <= 0.0 or self.viewport_h <= 0.0) {
             return .{ .start = 0, .end = 0 };
         }
-        const limit: f64 = @floatFromInt(self.item_count);
         const offset: f64 = @max(0, self.scroll_offset_y);
-        const first: u32 = @intFromFloat(@min(limit, @floor(offset / self.item_height)));
-        const end: u32 = @intFromFloat(@min(limit, @ceil((offset + self.viewport_h) / self.item_height)));
+        const first = self.boundary(offset, false);
+        const end = self.boundary(offset + self.viewport_h, true) +| 1;
         return .{ .start = first -| self.overscan, .end = @min(self.item_count, end +| self.overscan) };
     }
 
@@ -126,6 +178,6 @@ pub const ListState = struct {
     }
 
     pub fn contentHeight(self: *const ListState, pad_t: f32, pad_b: f32) f32 {
-        return pad_t + pad_b + @as(f32, @floatFromInt(self.item_count)) * self.item_height;
+        return pad_t + pad_b + @as(f32, @floatCast(self.rowTop(self.item_count)));
     }
 };

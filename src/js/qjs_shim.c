@@ -28,7 +28,7 @@ typedef struct {
 typedef struct {
     uint32_t list_id;
     uint32_t count;
-    bool configured;
+    bool configured, variable;
     JSValue items_fn;
     JSValue render_fn;
     NshListSlot* slots;
@@ -43,6 +43,7 @@ typedef struct Rejection {
 
 typedef struct MeasureRequest {
     JSValue resolve;
+    bool position;
     uint32_t id;
     struct MeasureRequest* next;
 } MeasureRequest;
@@ -1116,7 +1117,7 @@ static JSValue clear_node_ref(JSContext* ctx, JSValue self, int argc, JSValue* a
     return js_signal_set(ctx, data[0], 1, &empty);
 }
 
-static JSValue set_node_ref(JSContext* ctx, uint32_t id, JSValue target) {
+static JSValue set_node_ref(JSContext* ctx, uint32_t id, JSValue target, bool list) {
     if (JS_IsUndefined(target) || JS_IsNull(target)) return JS_UNDEFINED;
     NshQjsRuntime* rt = get_rt(ctx);
     NshSignalData* signal = JS_GetOpaque(target, rt->signal_class_id);
@@ -1132,6 +1133,13 @@ static JSValue set_node_ref(JSContext* ctx, uint32_t id, JSValue target) {
     if (JS_IsException(measure) || JS_DefinePropertyValueStr(ctx, node, "measure", measure, 0) < 0) {
         JS_FreeValue(ctx, node);
         return JS_EXCEPTION;
+    }
+    if (list) {
+        JSValue position = JS_NewCFunctionData(ctx, js_measure, 0, 1, 1, &key);
+        if (JS_IsException(position) || JS_DefinePropertyValueStr(ctx, node, "measureScrollPosition", position, 0) < 0) {
+            JS_FreeValue(ctx, node);
+            return JS_EXCEPTION;
+        }
     }
     JSValue data[] = { target, node };
     JSValue clear = JS_NewCFunctionData(ctx, clear_node_ref, 0, 0, 2, data);
@@ -1154,7 +1162,7 @@ static JSValue js_rt_prop(JSContext* ctx, JSValue this_val, int argc, JSValue* a
     if (!name) return JS_EXCEPTION;
     if (!strcmp(name, "ref")) {
         JS_FreeCString(ctx, name);
-        return set_node_ref(ctx, id, argv[2]);
+        return set_node_ref(ctx, id, argv[2], argc > 3 && JS_ToBool(ctx, argv[3]));
     }
     apply_rt_prop(ctx, rt, id, name, argv[2]);
     JS_FreeCString(ctx, name);
@@ -1701,7 +1709,7 @@ static JSValue js_rt_list_config_effect(JSContext* ctx, JSValue self, int argc, 
     if (ls && (!ls->configured || ls->count != total)) {
         ls->count = total;
         ls->configured = true;
-        rt->cbs.set_list_config(rt->userdata, id, total, (float)height, (uint32_t)overscan);
+        rt->cbs.set_list_config(rt->userdata, id, total, (float)height, (uint32_t)overscan, ls->variable);
     }
     return JS_UNDEFINED;
 }
@@ -1768,7 +1776,7 @@ static JSValue js_rt_list(JSContext* ctx, JSValue this_val, int argc, JSValue* a
     double item_h = 48.0;
     int32_t overscan = 4;
     JS_ToFloat64(ctx, &item_h, argv[2]);
-    if (item_h <= 0.0) item_h = 48.0;
+    if (!isfinite(item_h) || item_h < 0.01 || item_h > 1e9) item_h = 48.0;
     if (!JS_IsUndefined(argv[3]) && !JS_IsNull(argv[3])) {
         JS_ToInt32(ctx, &overscan, argv[3]);
         if (overscan < 0) overscan = 0;
@@ -1789,6 +1797,7 @@ static JSValue js_rt_list(JSContext* ctx, JSValue this_val, int argc, JSValue* a
     NshListState* ls = &rt->lists[rt->lists_len++];
     memset(ls, 0, sizeof(*ls));
     ls->list_id = list_id;
+    ls->variable = argc > 5 && JS_ToBool(ctx, argv[5]);
     ls->items_fn = source;
     ls->render_fn = capture_scope(ctx, argv[4]);
 
