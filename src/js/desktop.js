@@ -38,6 +38,11 @@ const main = Object.freeze({
   parent: null,
   titleBar: () => bar(),
   set(patch) { apply(patch, false); },
+  show() { shell("show"); },
+  hide() { shell("hide"); },
+  center() { shell("center"); },
+  focus() { shell("focus"); },
+  close() { shell("close"); },
 });
 
 export function titleBar() { return bar(); }
@@ -65,6 +70,44 @@ export function Window(props) {
   return typeof children === "function" ? children() : children;
 }
 Window.get = key => key === id ? main : null;
+
+// The application owns one listener set, independent of the currently
+// mounted window. Snapshot the listeners so a callback can unsubscribe.
+const events = new Map();
+function shell(op, options) {
+  publishMenu(JSON.stringify({op,...options}),dispatchShell,3);
+}
+function dispatchShell(json) {
+  const message = JSON.parse(json);
+  const name = message.event;
+  try {
+    for (const fn of [...(events.get(name) ?? [])]) {
+      if (name === "openFiles") fn({paths:message.paths});
+      else fn();
+    }
+  } finally {
+    if (name === "quit") shell("finishQuit");
+  }
+}
+export const Application = Object.freeze({
+  on(name,fn) {
+    if (!["reopen","lastWindowClosed","quitRequest","quit","openFiles"].includes(name) || typeof fn !== "function")
+      throw TypeError("invalid application listener");
+    if (!events.has(name)) events.set(name,new Set());
+    const set = events.get(name);
+    const listener = (...args) => fn(...args);
+    if (!set.size) shell("listen",{name,enabled:true});
+    set.add(listener);
+    return () => {
+      if (set.delete(listener) && !set.size) shell("listen",{name,enabled:false});
+    };
+  },
+  setQuitMode(mode) {
+    if (!["platform","lastWindowClosed","explicit"].includes(mode)) throw TypeError("invalid application quit mode");
+    shell("quitMode",{mode});
+  },
+  quit() { shell("quit"); }
+});
 
 // Decode once per publication. AppKit receives compact key equivalents
 // and numeric tags. Closures and their captured state stay on the VM thread.

@@ -312,12 +312,26 @@ pub const Engine = struct {
     /// Headless only. Sleep on the same condition as the interactive driver.
     /// Real I/O deadlines are independent of the virtual JS clock.
     pub fn stepPending(self: *Engine, deadline: u64) !void {
+        _ = try self.drainPending(deadline);
+    }
+
+    /// Desktop events can synchronously enqueue another reply during
+    /// commit. Run those turns without sleeping or advancing virtual time.
+    pub fn stepReady(self: *Engine) !bool {
+        return self.drainPending(null);
+    }
+
+    fn drainPending(self: *Engine, deadline: ?u64) !bool {
         var events: std.ArrayList(Queued) = .empty;
         {
             _ = std.c.pthread_mutex_lock(&self.mu);
             defer _ = std.c.pthread_mutex_unlock(&self.mu);
             while (true) {
-                const delay = deadline -| @import("trace.zig").now();
+                if (deadline == null) {
+                    if (self.queue.items.len == 0) return false;
+                    break;
+                }
+                const delay = deadline.? -| @import("trace.zig").now();
                 if (delay == 0) return error.NativeTaskTimeout;
                 if (self.queue.items.len != 0) break;
                 const relative = std.c.timespec{
@@ -331,6 +345,7 @@ pub const Engine = struct {
         defer events.deinit(self.alloc);
         defer for (events.items) |q| self.freeEvent(q.event);
         try self.dispatch(events.items, null);
+        return true;
     }
 
     pub fn postEvent(self: *Engine, ev: UiEvent) void {

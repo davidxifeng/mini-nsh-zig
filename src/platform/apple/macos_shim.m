@@ -109,7 +109,8 @@
 @property (nonatomic, assign) float curOp, fromOp, toOp;
 @end
 
-@class NshGpuDriver, NshWindowDelegate;
+@class NshGpuDriver, NshWindowDelegate, NshShell;
+static void shell_close_window(NshShell *shell);
 static void ensure_display_link_running(NshMacSurface* surface);
 void macos_gpu_revisit(NshMacSurface* surface);
 struct NshMacSurface {
@@ -125,6 +126,7 @@ struct NshMacSurface {
     NshTouchEvent touch;
     NSWindow* window;
     NshHostView* root_view;
+    __weak NshShell *shell;
     __weak NSView* errorOverlay;
     __weak NshHostView *dialog;
     NSMutableDictionary<NSNumber*, NshHostView*>* views;
@@ -278,6 +280,10 @@ static void stop_app_loop_cleanly(void) {
 
 - (BOOL)windowShouldClose:(NSWindow*)sender {
     (void)sender;
+    if (self.surface && self.surface->shell) {
+        shell_close_window(self.surface->shell);
+        return NO;
+    }
     stop_app_loop_cleanly();
     return YES;
 }
@@ -1333,6 +1339,7 @@ static void ensure_display_link_running(NshMacSurface* surface) {
 #include "picker.inc"
 #include "alert.inc"
 #include "menu.inc"
+#include "shell.inc"
 #include "slider.inc"
 
 void macos_view_set_frame(NshMacSurface* surface, uint32_t node_id, float x, float y, float w, float h, uint16_t transition_ms) {

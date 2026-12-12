@@ -71,6 +71,17 @@ run_case tests/compat/Resizable.tsx --viewport 801x360 \
   --touch "move 420 80" --touch "end 420 80" --expect-text "420 changes 1 editor 360/239" \
   --adjust "label:Adjust sidebar width decrement" --adjust "label:Adjust sidebar width 410" \
   --press-id lock --adjust "label:Adjust sidebar width increment" --expect-text "410 changes 2 editor 360/239"
+run_case tests/compat/Application.tsx \
+  --expect-desktop '{"quitMode":"explicit","hidden":false,"quit":false}' \
+  --desktop-event '{"event":"lastWindowClosed"}' --expect-desktop '{"hidden":true,"quit":false}' \
+  --desktop-event '{"event":"reopen"}' --expect-desktop '{"hidden":false}' --expect-text "app closed reopen" \
+  --desktop-event '{"event":"openFiles","paths":["日本語.md","two.md"]}' --expect-text "app closed reopen 日本語.md|two.md" \
+  --press Hide --expect-desktop '{"hidden":true}' --press Show --expect-desktop '{"hidden":false}' \
+  --desktop-event '{"event":"quitRequest"}' --expect-desktop '{"quit":false}' --press Unsubscribe \
+  --desktop-event '{"event":"lastWindowClosed"}' --desktop-event '{"event":"reopen"}' \
+  --expect-desktop '{"quitMode":"platform","hidden":false}' --expect-text "app closed reopen 日本語.md|two.md ask closed" \
+  --desktop-event '{"event":"quitRequest"}' --expect-desktop '{"quit":true}' \
+  --expect-text "app closed reopen 日本語.md|two.md ask closed quit"
 run_case tests/compat/ContextMenu.tsx --viewport 400x400 \
   --touch "context 230 200" --expect-text "start outer" \
   --touch "start id:inner 3 5" --touch "context id:inner 17 15 ctrl shift" \

@@ -1,5 +1,8 @@
 const core = @import("mini_nsh").core;
 
+extern fn macos_shell_command(session: *?*anyopaque, surface: *anyopaque, data: [*]const u8, len: usize, ctx: *const Context, answer: Answer) void;
+extern fn macos_shell_close(session: *anyopaque) void;
+extern fn macos_shell_test(session: *anyopaque, data: [*]const u8, len: usize, emit: bool) u8;
 extern fn macos_set_menu(session: *?*anyopaque, surface: *anyopaque, kind: u8, data: [*]const u8, len: usize, ctx: *const Context) void;
 extern fn macos_menus_close(session: *anyopaque) void;
 extern fn macos_menu_key(session: *anyopaque, key: u8, mods: u8, editing: bool) bool;
@@ -55,10 +58,21 @@ pub const Service = struct {
     picker: ?*anyopaque = null,
     alerts: ?*anyopaque = null,
     menus: ?*anyopaque = null,
+    shell: ?*anyopaque = null,
     generation: u64 = 0,
     samples: []const [*:0]const u8 = &.{},
     item: ?*anyopaque = null,
     queue: ?*anyopaque = null,
+
+    pub fn testDesktop(self: *Service, json: []const u8, emit: bool) !bool {
+        if (!self.private) return error.OffscreenRequired;
+        const session = self.shell orelse return error.NoDesktopSession;
+        return switch (macos_shell_test(session, json.ptr, json.len, emit)) {
+            1 => false,
+            2 => true,
+            else => error.DesktopMismatch,
+        };
+    }
 
     pub fn menuKey(self: *Service, stroke: core.keymap.Stroke, editing: bool) bool {
         return self.private and macos_menu_key(self.menus orelse return false, stroke.key, stroke.mods, editing);
@@ -81,6 +95,8 @@ pub const Service = struct {
     }
 
     fn closePresentation(self: *Service) void {
+        if (self.shell) |session| macos_shell_close(session);
+        self.shell = null;
         if (self.menus) |session| macos_menus_close(session);
         self.menus = null;
         if (self.alerts) |session| macos_alert_close(session);
@@ -109,6 +125,10 @@ pub const Service = struct {
         }
         for (batch.commands) |cmd| {
             var ctx = Context{ .engine = engine, .generation = batch.generation, .id = cmd.id };
+            if (cmd.op == .shell) {
+                if (self.surface) |surface| macos_shell_command(&self.shell, surface, cmd.value.ptr, cmd.value.len, &ctx, Context.reply);
+                continue;
+            }
             if (cmd.op == .app_menu or cmd.op == .popup_menu or cmd.op == .menu_role) {
                 if (self.surface) |surface| {
                     const kind: u8 = if (cmd.op == .app_menu) 0 else if (cmd.op == .popup_menu) 1 else 2;

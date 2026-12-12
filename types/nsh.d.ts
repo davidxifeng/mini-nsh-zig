@@ -862,6 +862,14 @@ declare module "nsh/base" {
 declare module "nsh/desktop" {
   import type { JSX, Size } from "nsh";
   export const isAvailable: boolean;
+  export type QuitMode = "platform" | "lastWindowClosed" | "explicit";
+  export interface ApplicationModule {
+    on(event: "reopen" | "lastWindowClosed" | "quitRequest" | "quit", listener: () => void): () => void;
+    on(event: "openFiles", listener: (files: {paths: string[]}) => void): () => void;
+    setQuitMode(mode: QuitMode): void;
+    quit(): void;
+  }
+  export const Application: ApplicationModule;
   export type MenuRole = "about" | "hide" | "hideOthers" | "showAll" | "quit" | "undo" | "redo" |
     "cut" | "copy" | "paste" | "selectAll" | "minimize" | "zoom" | "toggleFullScreen" | "close";
   export type MenuItem = {type:"separator"} | {
@@ -907,6 +915,11 @@ declare module "nsh/desktop" {
     readonly parent: WindowRef | null;
     titleBar(): TitleBarArea;
     set(patch: WindowAttributes): void;
+    show(): void;
+    hide(): void;
+    center(): void;
+    focus(): void;
+    close(): void;
   }
   export interface WindowProps extends WindowAttributes {
     id: string;

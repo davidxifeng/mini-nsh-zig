@@ -149,8 +149,9 @@ static JSValue js_publish_menu(JSContext *ctx, JSValue self, int argc, JSValue *
     NshQjsRuntime *rt = get_rt(ctx);
     if (argc < 2) return JS_ThrowTypeError(ctx, "expected menu and callback");
     uint32_t kind = 0;
-    if (argc > 2 && (JS_ToUint32(ctx, &kind, argv[2]) || kind > 2)) return JS_ThrowTypeError(ctx, "invalid menu operation");
-    JSValue fn = JS_IsFunction(ctx, argv[1]) ? capture_scope(ctx, argv[1]) : JS_UNDEFINED;
+    if (argc > 2 && (JS_ToUint32(ctx, &kind, argv[2]) || kind > 3)) return JS_ThrowTypeError(ctx, "invalid menu operation");
+    JSValue fn = kind == 3 ? JS_DupValue(ctx,argv[1]) :
+        JS_IsFunction(ctx, argv[1]) ? capture_scope(ctx, argv[1]) : JS_UNDEFINED;
     if (JS_IsException(fn)) return fn;
     if (!JS_IsUndefined(argv[0])) {
         size_t len;
@@ -162,11 +163,21 @@ static JSValue js_publish_menu(JSContext *ctx, JSValue self, int argc, JSValue *
     }
     if (kind == 2) JS_FreeValue(ctx, fn);
     else {
-        JSValue *slot = kind ? &rt->popup_handler : &rt->menu_handler;
+        JSValue *slot = kind == 3 ? &rt->shell_handler : kind ? &rt->popup_handler : &rt->menu_handler;
         JS_FreeValue(ctx, *slot);
         *slot = fn;
     }
     return JS_UNDEFINED;
+}
+
+void qjs_rt_shell(NshQjsRuntime *rt, const char *data, size_t len) {
+    JSContext *ctx = rt->ctx;
+    if (!JS_IsFunction(ctx,rt->shell_handler)) return;
+    JSValue arg = JS_NewStringLen(ctx,data,len);
+    JSValue result = JS_IsException(arg) ? JS_EXCEPTION : invoke_callback(ctx,rt->shell_handler,1,&arg);
+    if (JS_IsException(result)) report_callback_error(ctx,"desktop event");
+    JS_FreeValue(ctx,result);
+    JS_FreeValue(ctx,arg);
 }
 
 void qjs_rt_menu(NshQjsRuntime *rt, bool popup, uint32_t tag) {

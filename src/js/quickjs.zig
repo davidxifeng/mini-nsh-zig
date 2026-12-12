@@ -334,6 +334,7 @@ const LayoutEvent = extern struct { id: u32, frame: [4]f32 };
 extern fn qjs_rt_after_layout(rt: *NshQjsRuntime, events: [*]const LayoutEvent, count: usize) void;
 extern fn qjs_rt_create(cbs: *const NshJsHostCallbacks, userdata: ?*anyopaque, mem_limit_bytes: usize) ?*NshQjsRuntime;
 extern fn qjs_rt_take_callback_failure(rt: *NshQjsRuntime) c_int;
+extern fn qjs_rt_shell(rt: *NshQjsRuntime, data: [*]const u8, len: usize) void;
 extern fn qjs_rt_menu(rt: *NshQjsRuntime, popup: bool, tag: u32) void;
 extern fn qjs_rt_drain_jobs(rt: *NshQjsRuntime) void;
 extern fn qjs_rt_destroy(rt: *NshQjsRuntime) void;
@@ -1233,7 +1234,9 @@ pub const QuickJsRuntime = struct {
 
     fn desktopReply(ptr: *anyopaque, reply: core.desktop.Reply) void {
         const self = fromPtr(ptr);
-        if (reply.menu) |tag| {
+        if (reply.id == 0) {
+            if (reply.status > 0) qjs_rt_shell(self.qjs, reply.value.ptr, reply.value.len);
+        } else if (reply.menu) |tag| {
             const popup = reply.id == self.popup_id;
             if (!popup and reply.id != self.menu_id) return;
             if (popup) self.popup_id = 0;
@@ -1268,16 +1271,17 @@ pub const QuickJsRuntime = struct {
         const tree = self.core;
         if (len > 16 * 1024 * 1024) return false;
         const bytes = tree.alloc.dupe(u8, data[0..len]) catch return false;
-        const id = next_task.fetchAdd(1, .monotonic);
+        const id = if (kind == 3) 0 else next_task.fetchAdd(1, .monotonic);
         const op: core.desktop.Op = switch (kind) {
             0 => .app_menu,
             1 => .popup_menu,
-            else => .menu_role,
+            2 => .menu_role,
+            else => .shell,
         };
         const cmd = core.desktop.Request{ .op = op, .id = id, .value = bytes, .extra = "" };
         // A responder action is an ordering barrier. Coalesce consecutive
         // updates to one menu without moving them across another command.
-        if (op != .menu_role and tree.commands.items.len != 0 and tree.commands.items[tree.commands.items.len - 1].op == op) {
+        if ((op == .app_menu or op == .popup_menu) and tree.commands.items.len != 0 and tree.commands.items[tree.commands.items.len - 1].op == op) {
             const old = tree.commands.pop().?;
             old.deinit(tree.alloc);
         }

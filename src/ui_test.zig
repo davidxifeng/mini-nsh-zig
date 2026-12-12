@@ -7,6 +7,8 @@ const ops = core.ops;
 const macos = @import("platform/apple/macos.zig");
 
 pub const Step = union(enum) {
+    expect_desktop: []const u8,
+    desktop_event: []const u8,
     expect_menu: []const u8,
     choose_menu: []const u8,
     answer_alert: []const u8,
@@ -61,6 +63,8 @@ pub const Step = union(enum) {
         if (std.mem.eql(u8, arg, "--hover")) return .hover;
         if (std.mem.eql(u8, arg, "--expect-tab")) return .expect_tab;
         if (std.mem.eql(u8, arg, "--expect-dialog")) return .expect_dialog;
+        if (std.mem.eql(u8, arg, "--expect-desktop")) return .expect_desktop;
+        if (std.mem.eql(u8, arg, "--desktop-event")) return .desktop_event;
         if (std.mem.eql(u8, arg, "--expect-menu")) return .expect_menu;
         if (std.mem.eql(u8, arg, "--choose-menu")) return .choose_menu;
         if (std.mem.eql(u8, arg, "--answer-alert")) return .answer_alert;
@@ -101,7 +105,7 @@ pub const Plan = struct {
     pub fn backend(self: Plan, alloc: std.mem.Allocator, title: [*:0]const u8, width: f32, height: f32) !?*macos.MacosBackend {
         if (self.enabled() and self.screenshot == null and !self.smoke) {
             for (self.steps.items) |step| {
-                if (step == .expect_menu or step == .choose_menu or step == .hover or step == .click or step == .expect_hit or step == .touch or step == .adjust or step == .answer_alert or step == .expect_tab or step == .expect_dialog or step == .expect_layer) break;
+                if (step == .expect_desktop or step == .desktop_event or step == .expect_menu or step == .choose_menu or step == .hover or step == .click or step == .expect_hit or step == .touch or step == .adjust or step == .answer_alert or step == .expect_tab or step == .expect_dialog or step == .expect_layer) break;
             } else return null;
         }
         return try macos.MacosBackend.init(alloc, title, width, height, self.enabled());
@@ -199,6 +203,18 @@ pub const Plan = struct {
             if (step == .expect_dialog) {
                 const surface = native orelse return error.OffscreenRequired;
                 if (!surface.dialogMatches(label)) return error.DialogMismatch;
+                continue;
+            }
+            if (step == .expect_desktop or step == .desktop_event) {
+                const surface = native orelse return error.OffscreenRequired;
+                if (step == .desktop_event) _ = try surface.desktop.testDesktop(label, true);
+                var turns: usize = 0;
+                while (try eng.stepReady()) {
+                    if (runtime) |rt| try rt.checkCallbacks();
+                    turns += 1;
+                    if (turns > 1024) return error.DesktopEventLoop;
+                }
+                if (step == .expect_desktop) _ = try surface.desktop.testDesktop(label, false);
                 continue;
             }
             if (step == .expect_menu or step == .choose_menu) {
