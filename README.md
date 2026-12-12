@@ -49,8 +49,14 @@ The [Zig API table](src/js/api.zig) feeds the QuickJS module registration on bot
 ```sh
 zig build types
 zig build check-types
-tsc -p tests/compat
+zig build
+./zig-out/bin/mini-nsh-zig check examples
+./zig-out/bin/mini-nsh-zig check tests/compat --format json -- --skipLibCheck false
 ```
+
+`check [directory]` runs `tsc -p . --noEmit` in the project, independently of QuickJS, UI startup and hot reload. The macOS CLI downloads TypeScript 7.0.2 for arm64 or x64 on first use via system curl, verifies the pinned SHA-512 before extraction and caches it under `~/Library/Caches/mini-nsh-zig` (override with `MINI_NSH_CACHE`). For an offline compiler use `--tsc /path/to/tsc` or `NSH_TSC`. Arguments following `--` go to tsc.
+
+`--format json` writes one version 1 report to stdout with `ok`, error and warning counts, the project root and diagnostics. Positions are one-based and paths are relative to that root. A failed check exits nonzero. CI runs both projects and verifies the failure cases with `python3 scripts/check_contract.py`.
 
 Regenerate after changing the table or template. `zig build test` verifies the checked-in file byte for byte. The strict TypeScript tests include expected failures for invalid props, callback argument types and list item accessors.
 

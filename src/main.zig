@@ -124,6 +124,12 @@ pub fn main(init: std.process.Init) !void {
     const alloc = init.gpa;
     const args = try init.minimal.args.toSlice(init.arena.allocator());
 
+    if (args.len > 1 and std.mem.eql(u8, args[1], "check")) {
+        const status = try @import("cli/check.zig").run(init, args[2..]);
+        if (status != 0) std.process.exit(status);
+        return;
+    }
+
     var plan = ui_test.Plan{};
     defer plan.steps.deinit(alloc);
     var recorder = core.trace.Recorder{};
