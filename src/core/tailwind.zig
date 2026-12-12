@@ -263,7 +263,7 @@ fn applyBaseToken(resolver: Resolver, out: *ParsedClasses, tok: []const u8) void
     }
     // Padding
     else if (std.mem.startsWith(u8, tok, "p-")) {
-        if (parseSpace(tok[2..])) |v| {
+        if (parseEdgeSpace(tok[2..])) |v| {
             out.style.padding = ops.Edges.all(v);
             out.has_pad_t = true;
             out.has_pad_r = true;
@@ -271,36 +271,36 @@ fn applyBaseToken(resolver: Resolver, out: *ParsedClasses, tok: []const u8) void
             out.has_pad_l = true;
         }
     } else if (std.mem.startsWith(u8, tok, "px-")) {
-        if (parseSpace(tok[3..])) |v| {
+        if (parseEdgeSpace(tok[3..])) |v| {
             out.style.padding.left = v;
             out.style.padding.right = v;
             out.has_pad_l = true;
             out.has_pad_r = true;
         }
     } else if (std.mem.startsWith(u8, tok, "py-")) {
-        if (parseSpace(tok[3..])) |v| {
+        if (parseEdgeSpace(tok[3..])) |v| {
             out.style.padding.top = v;
             out.style.padding.bottom = v;
             out.has_pad_t = true;
             out.has_pad_b = true;
         }
     } else if (std.mem.startsWith(u8, tok, "pt-")) {
-        if (parseSpace(tok[3..])) |v| {
+        if (parseEdgeSpace(tok[3..])) |v| {
             out.style.padding.top = v;
             out.has_pad_t = true;
         }
     } else if (std.mem.startsWith(u8, tok, "pr-")) {
-        if (parseSpace(tok[3..])) |v| {
+        if (parseEdgeSpace(tok[3..])) |v| {
             out.style.padding.right = v;
             out.has_pad_r = true;
         }
     } else if (std.mem.startsWith(u8, tok, "pb-")) {
-        if (parseSpace(tok[3..])) |v| {
+        if (parseEdgeSpace(tok[3..])) |v| {
             out.style.padding.bottom = v;
             out.has_pad_b = true;
         }
     } else if (std.mem.startsWith(u8, tok, "pl-")) {
-        if (parseSpace(tok[3..])) |v| {
+        if (parseEdgeSpace(tok[3..])) |v| {
             out.style.padding.left = v;
             out.has_pad_l = true;
         }
@@ -323,7 +323,7 @@ fn applyBaseToken(resolver: Resolver, out: *ParsedClasses, tok: []const u8) void
         };
         const raw = tok[if (tok[1] == '-') @as(usize, 2) else 3..];
         const auto = std.mem.eql(u8, raw, "auto");
-        const value = if (auto) 0 else parseSpace(raw) orelse return;
+        const value = if (auto) 0 else parseEdgeSpace(raw) orelse return;
         inline for (ops.Style.edges, 0..) |edge, i| {
             if (mask & (1 << i) != 0) {
                 @field(out.style.margin, edge) = value;
@@ -620,7 +620,18 @@ fn parseSize(s: []const u8) ?ops.Dim {
     return if (std.math.isFinite(px) and px >= 0) .{ .px = px } else null;
 }
 
+fn parseEdgeSpace(s: []const u8) ?f32 {
+    if (s.len > 2 and s[0] == '[' and s[s.len - 1] == ']')
+        return @import("css_space.zig").parse(s[1 .. s.len - 1], true);
+    return parseSpace(s);
+}
+
 fn parseSpace(s: []const u8) ?f32 {
+    const value = rawSpace(s) orelse return null;
+    return if (std.math.isFinite(value)) value else null;
+}
+
+fn rawSpace(s: []const u8) ?f32 {
     if (std.mem.startsWith(u8, s, "[") and std.mem.endsWith(u8, s, "px]")) {
         return std.fmt.parseFloat(f32, s[1 .. s.len - 3]) catch null;
     }

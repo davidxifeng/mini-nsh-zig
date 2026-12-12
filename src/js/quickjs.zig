@@ -213,6 +213,11 @@ export fn nsh_parse_shadows(src: [*]const u8, len: usize, out: [*]core.shadow.La
     return core.shadow.parse(src[0..len], out[0..cap]) orelse 0;
 }
 
+export fn nsh_parse_spacing(src: [*]const u8, len: usize, out: *f32) bool {
+    out.* = core.css_space.parse(src[0..len], false) orelse return false;
+    return true;
+}
+
 export fn nsh_parse_color(src: [*]const u8, len: usize, out: *[4]f32) bool {
     const rgba = core.css_color.parse(src[0..len]) orelse return false;
     const c = ops.Color.fromHex(@intCast(rgba >> 8), @as(f32, @floatFromInt(rgba & 255)) / 255);

@@ -806,6 +806,10 @@ if "$app" --headless --tsx tests/compat/Choices.tsx --press-id radio-blocked 2>/
   echo "Disabled radio accepted a press" >&2
   exit 1
 fi
+run_case tests/compat/EnvironmentSpacing.tsx --smoke-test \
+  --expect-frame 'inline 16 20 176 10' --expect-frame 'utility 4 8 196 10' \
+  --expect-frame 'bad 5 5 190 10' --expect-frame 'dynamic 2 68 30 10' \
+  --press-id change --expect-frame 'dynamic 12 68 30 10'
 run_case tests/compat/Environment.tsx --expect-frame 'tile 0 0 16 16' --expect-text 'moving 1 quiet 1' \
   --reduce-motion on --expect-text 'still 2 quiet 1' --expect-frame 'tile 0 0 32 16' \
   --screen-reader on --reduce-motion on --expect-text 'still 2 reader 2' \

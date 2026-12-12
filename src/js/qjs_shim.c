@@ -560,14 +560,24 @@ static int parse_color(JSContext* ctx, JSValue v, float out_rgba[4]) {
     return 0;
 }
 
+extern bool nsh_parse_spacing(const char *, size_t, float *);
+
 static int read_f32_prop(JSContext* ctx, JSValue obj, const char* name, float* out) {
     JSValue v = JS_GetPropertyStr(ctx, obj, name);
     if (JS_IsUndefined(v) || JS_IsNull(v)) {
         JS_FreeValue(ctx, v);
         return 0;
     }
+    if (JS_IsString(v) && !strncmp(name, "padding", 7)) {
+        size_t len;
+        const char *s = JS_ToCStringLen(ctx, &len, v);
+        bool valid = s && nsh_parse_spacing(s, len, out);
+        if (s) JS_FreeCString(ctx, s);
+        JS_FreeValue(ctx, v);
+        return valid;
+    }
     double d = 0;
-    int ok = (JS_ToFloat64(ctx, &d, v) == 0);
+    int ok = JS_ToFloat64(ctx, &d, v) == 0 && isfinite((float)d);
     JS_FreeValue(ctx, v);
     if (ok) *out = (float)d;
     return ok;
@@ -581,7 +591,7 @@ static int read_dim_prop(JSContext* ctx, JSValue obj, const char* name, uint8_t*
     }
     if (JS_IsNumber(v)) {
         double d = 0;
-        int ok = (JS_ToFloat64(ctx, &d, v) == 0);
+        int ok = JS_ToFloat64(ctx, &d, v) == 0 && isfinite((float)d);
         JS_FreeValue(ctx, v);
         if (ok) {
             *kind = 1;
@@ -600,8 +610,15 @@ static int read_dim_prop(JSContext* ctx, JSValue obj, const char* name, uint8_t*
                 *val = 0;
                 ok = 1;
             } else if (len > 1 && s[len - 1] == '%') {
-                *kind = 2;
-                *val = (float)atof(s) / 100.0f;
+                char *end;
+                float value = strtof(s, &end);
+                if (end == s + len - 1 && isfinite(value)) {
+                    *kind = 2;
+                    *val = value / 100.0f;
+                    ok = 1;
+                }
+            } else if (!strncmp(name, "margin", 6) && nsh_parse_spacing(s, len, val)) {
+                *kind = 1;
                 ok = 1;
             }
             JS_FreeCString(ctx, s);

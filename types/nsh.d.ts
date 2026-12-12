@@ -408,6 +408,7 @@ declare module "nsh" {
     primary: string;
     radius: number;
   }
+  export type EnvValue = `env(${string})` | `calc(${string})`;
   export type Dim = number | "auto" | `${number}%`;
   export type Color = string | number;
 
@@ -472,20 +473,20 @@ declare module "nsh" {
     minHeight?: Dim;
     maxWidth?: Dim;
     maxHeight?: Dim;
-    padding?: number;
-    paddingHorizontal?: number;
-    paddingVertical?: number;
-    paddingTop?: number;
-    paddingRight?: number;
-    paddingBottom?: number;
-    paddingLeft?: number;
-    margin?: Dim;
-    marginHorizontal?: Dim;
-    marginVertical?: Dim;
-    marginTop?: Dim;
-    marginRight?: Dim;
-    marginBottom?: Dim;
-    marginLeft?: Dim;
+    padding?: number | EnvValue;
+    paddingHorizontal?: number | EnvValue;
+    paddingVertical?: number | EnvValue;
+    paddingTop?: number | EnvValue;
+    paddingRight?: number | EnvValue;
+    paddingBottom?: number | EnvValue;
+    paddingLeft?: number | EnvValue;
+    margin?: Dim | EnvValue;
+    marginHorizontal?: Dim | EnvValue;
+    marginVertical?: Dim | EnvValue;
+    marginTop?: Dim | EnvValue;
+    marginRight?: Dim | EnvValue;
+    marginBottom?: Dim | EnvValue;
+    marginLeft?: Dim | EnvValue;
     gap?: number;
     rowGap?: number;
     columnGap?: number;

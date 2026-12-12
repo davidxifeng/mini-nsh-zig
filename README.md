@@ -176,6 +176,10 @@ Declare `capabilities.fs.read` and `capabilities.fs.write` separately in `nsh.js
 
 The limits follow NSH at 8 MiB per write, 64 MiB per read and in flight, 1,024 outstanding calls and 10,000 names per directory. The JS heap limit may constrain large results further. Failures reject with a code and path. Run the headless [compatibility suite](scripts/compat.sh) for permission, binary, link and shutdown tests.
 
+## Environment spacing on macOS
+
+Padding and margin accept `env(safe-area-inset-top)` and the other three edges, `env(keyboard-inset-height)`, and addition with a length such as `calc(env(safe-area-inset-top) + 20px)`. These desktop insets are zero, matching NSH on macOS. An unknown variable can specify a fallback such as `env(custom-inset, 1rem)`. Utility classes accept forms like `pt-[calc(env(safe-area-inset-top)+8px)]`. Invalid numeric values and non-finite dimensions are ignored.
+
 ## Platform and accessibility
 
 Import `platform` from `nsh` or `nsh/device`. On macOS, `platform.select(spec)` tries `macos`, `desktop`, `native`, then `default`. Only `undefined` continues the search. The platform version is a major.minor string.

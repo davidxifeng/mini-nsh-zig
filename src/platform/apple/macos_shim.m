@@ -1323,6 +1323,10 @@ static CGFloat cornerRadiusForSize(CGFloat radius, NSSize size) {
 #include "backdrop.inc"
 
 static void apply_frame_immediate(NshHostView* v, NSRect rect) {
+    // Invalid geometry raises a fatal AppKit exception, including on
+    // intermediate animation frames. Keep the last valid frame instead.
+    if (!isfinite(rect.origin.x) || !isfinite(rect.origin.y) ||
+        !isfinite(rect.size.width) || !isfinite(rect.size.height)) return;
     v.frame = rect;
     if (v.component) v.component.control.frame = v.bounds;
     if (v.paint.radius > 0) v.layer.cornerRadius = cornerRadiusForSize(v.paint.radius, rect.size);
@@ -1617,6 +1621,7 @@ void macos_view_set_frame(NshMacSurface* surface, uint32_t node_id, float x, flo
     if (!v) return;
     NshSlider *owner = v.sliderPart;
     if (owner && owner->drag.active) return;
+    if (!isfinite(x) || !isfinite(y) || !isfinite(w) || !isfinite(h)) return;
     if (surface->selection) selection_changed(surface,v);
     NSRect target = NSMakeRect((CGFloat)x, (CGFloat)y, (CGFloat)w, (CGFloat)h);
     if (!surface->offscreen && !(surface->accessibility & 1) && transition_ms > 0 && v.hasInitialFrame) {
