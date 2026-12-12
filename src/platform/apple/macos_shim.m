@@ -1338,7 +1338,25 @@ static void ensure_display_link_running(NshMacSurface* surface) {
 
 #include "picker.inc"
 #include "alert.inc"
+static NSImage *data_image(NSString *key) {
+    NSRange comma = [key rangeOfString:@","];
+    if (comma.location != NSNotFound) {
+        NSString* type = [[key substringToIndex:comma.location] lowercaseString];
+        NSString* payload = [key substringFromIndex:NSMaxRange(comma)];
+        NSData* data = nil;
+        if ([type hasSuffix:@";base64"]) {
+            data = [[NSData alloc] initWithBase64EncodedString:payload options:0];
+        } else if ([[[type componentsSeparatedByString:@";"] firstObject] isEqualToString:@"data:image/svg+xml"]) {
+            // encodeURIComponent(svg) keeps '+' literal. Decode once on a cache miss.
+            data = [[payload stringByRemovingPercentEncoding] dataUsingEncoding:NSUTF8StringEncoding];
+        }
+        if (data) return [[NSImage alloc] initWithData:data];
+    }
+    return nil;
+}
+
 #include "menu.inc"
+#include "tray.inc"
 #include "shell.inc"
 #include "slider.inc"
 
@@ -1436,19 +1454,7 @@ void macos_view_set_image(NshMacSurface* surface, uint32_t node_id, const char* 
             if (bytes) {
                 img = [[NSImage alloc] initWithData:[NSData dataWithBytes:bytes length:count]];
             } else if ([key hasPrefix:@"data:image/"]) {
-                NSRange comma = [key rangeOfString:@","];
-                if (comma.location != NSNotFound) {
-                    NSString* type = [[key substringToIndex:comma.location] lowercaseString];
-                    NSString* payload = [key substringFromIndex:NSMaxRange(comma)];
-                    NSData* data = nil;
-                    if ([type hasSuffix:@";base64"]) {
-                        data = [[NSData alloc] initWithBase64EncodedString:payload options:0];
-                    } else if ([[[type componentsSeparatedByString:@";"] firstObject] isEqualToString:@"data:image/svg+xml"]) {
-                        // encodeURIComponent(svg) keeps '+' literal. Decode once on a cache miss.
-                        data = [[payload stringByRemovingPercentEncoding] dataUsingEncoding:NSUTF8StringEncoding];
-                    }
-                    if (data) img = [[NSImage alloc] initWithData:data];
-                }
+                img = data_image(key);
             } else if ([key hasPrefix:@"sf:"]) {
                 NSString* sym = [key substringFromIndex:3];
                 if (@available(macOS 11.0, *)) {

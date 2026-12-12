@@ -80,6 +80,16 @@ function shell(op, options) {
 function dispatchShell(json) {
   const message = JSON.parse(json);
   const name = message.event;
+  if (name === "tray") {
+    if (tray && tray.version === message.version) {
+      const fn = tray.actions[message.tag];
+      if (fn) {
+        if (message.tag === 0) fn({bounds:message.bounds});
+        else fn();
+      }
+    }
+    return;
+  }
   try {
     for (const fn of [...(events.get(name) ?? [])]) {
       if (name === "openFiles") fn({paths:message.paths});
@@ -116,6 +126,12 @@ const shortcuts = {
   undo:"mod+z", redo:"mod+shift+z", cut:"mod+x", copy:"mod+c", paste:"mod+v",
   selectAll:"mod+a", minimize:"mod+m", zoom:null, toggleFullScreen:"mod+ctrl+f", close:"mod+w"
 };
+function imageURL(icon) {
+  if (icon == null) return undefined;
+  const url = typeof icon === "string" ? icon : icon.url;
+  if (typeof url !== "string") throw TypeError("expected an image URL or asset");
+  return url;
+}
 function decodeMenu(items) {
   const actions = [null];
   let remaining = 65536;
@@ -133,7 +149,7 @@ function decodeMenu(items) {
       const {label,role,submenu,symbol} = item;
       const disabled = blocked || !!item.disabled;
       if (label != null && typeof label !== "string") throw TypeError("invalid menu label");
-      const row = {label,disabled,symbol:typeof symbol === "string" ? symbol : undefined};
+      const row = {label,disabled,icon:imageURL(item.icon),symbol:typeof symbol === "string" ? symbol : undefined};
       if (submenu != null) {
         if (label == null) throw TypeError("a submenu needs a label");
         row.children = walk(submenu,depth+1,disabled);
@@ -206,4 +222,27 @@ export const Menu = Object.freeze({
   setApplicationMenu, popup, perform,
   // AppKit manages the system menu bar's visibility on macOS.
   setMenuBar() {}
+});
+
+let tray, nextTray = 0;
+export const Tray = Object.freeze({
+  set(options) {
+    if (options == null) {
+      shell("tray",{remove:true});
+      tray = undefined;
+      return;
+    }
+    if (typeof options !== "object") throw TypeError("expected tray options");
+    const {rows,actions} = decodeMenu(options.menu ?? []);
+    const title = (options.title ?? []).map(({text,color}) => {
+      if (typeof text !== "string" || (color != null && typeof color !== "string")) throw TypeError("invalid tray title");
+      return {text,color};
+    });
+    const version = ++nextTray;
+    const click = options.onClick;
+    actions[0] = typeof click === "function" ? click : null;
+    shell("tray",{rows,version,title,left:options.titlePlacement === "left",
+      clicks:!!actions[0],icon:imageURL(options.icon),tooltip:options.tooltip});
+    tray = {version,actions};
+  }
 });

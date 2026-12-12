@@ -1,9 +1,17 @@
 const core = @import("mini_nsh").core;
 
-extern fn macos_shell_command(session: *?*anyopaque, surface: *anyopaque, data: [*]const u8, len: usize, ctx: *const Context, answer: Answer) void;
+// Used only synchronously while decoding menus in the current mount.
+export fn nsh_desktop_image(batch: *const core.mount.MountBatch, url: [*]const u8, len: usize, size: *usize) ?[*]const u8 {
+    const store = batch.assets orelse return null;
+    const icon = store.image(url[0..len], 2) orelse return null;
+    size.* = icon.bytes.len;
+    return icon.bytes.ptr;
+}
+
+extern fn macos_shell_command(session: *?*anyopaque, surface: *anyopaque, data: [*]const u8, len: usize, ctx: *const Context, answer: Answer, batch: *const core.mount.MountBatch) void;
 extern fn macos_shell_close(session: *anyopaque) void;
 extern fn macos_shell_test(session: *anyopaque, data: [*]const u8, len: usize, emit: bool) u8;
-extern fn macos_set_menu(session: *?*anyopaque, surface: *anyopaque, kind: u8, data: [*]const u8, len: usize, ctx: *const Context) void;
+extern fn macos_set_menu(session: *?*anyopaque, surface: *anyopaque, kind: u8, data: [*]const u8, len: usize, ctx: *const Context, batch: *const core.mount.MountBatch) void;
 extern fn macos_menus_close(session: *anyopaque) void;
 extern fn macos_menu_key(session: *anyopaque, key: u8, mods: u8, editing: bool) bool;
 extern fn macos_test_menu(session: *anyopaque, data: [*]const u8, len: usize, choose: bool) bool;
@@ -126,13 +134,13 @@ pub const Service = struct {
         for (batch.commands) |cmd| {
             var ctx = Context{ .engine = engine, .generation = batch.generation, .id = cmd.id };
             if (cmd.op == .shell) {
-                if (self.surface) |surface| macos_shell_command(&self.shell, surface, cmd.value.ptr, cmd.value.len, &ctx, Context.reply);
+                if (self.surface) |surface| macos_shell_command(&self.shell, surface, cmd.value.ptr, cmd.value.len, &ctx, Context.reply, batch);
                 continue;
             }
             if (cmd.op == .app_menu or cmd.op == .popup_menu or cmd.op == .menu_role) {
                 if (self.surface) |surface| {
                     const kind: u8 = if (cmd.op == .app_menu) 0 else if (cmd.op == .popup_menu) 1 else 2;
-                    macos_set_menu(&self.menus, surface, kind, cmd.value.ptr, cmd.value.len, &ctx);
+                    macos_set_menu(&self.menus, surface, kind, cmd.value.ptr, cmd.value.len, &ctx, batch);
                 } else if (cmd.op == .popup_menu) nsh_menu_chosen(&ctx, 0);
                 continue;
             }

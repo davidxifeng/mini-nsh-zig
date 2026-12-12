@@ -71,6 +71,15 @@ run_case tests/compat/Resizable.tsx --viewport 801x360 \
   --touch "move 420 80" --touch "end 420 80" --expect-text "420 changes 1 editor 360/239" \
   --adjust "label:Adjust sidebar width decrement" --adjust "label:Adjust sidebar width 410" \
   --press-id lock --adjust "label:Adjust sidebar width increment" --expect-text "410 changes 2 editor 360/239"
+run_case tests/compat/Tray/App.tsx \
+  --expect-desktop '{"tray":true,"title":"🌸1","tooltip":"Demo 1","template":true,"left":true,"path":["Run"],"icon":true}' \
+  --expect-desktop '{"tray":true,"path":["Nested","Stop"],"disabled":true}' \
+  --desktop-event '{"event":"trayClick"}' --desktop-event '{"event":"trayMenu","path":["Run"]}' \
+  --desktop-event '{"event":"trayMenu","path":["Nested","Check"],"checked":true}' --expect-text "app click1 run1 check1" \
+  --press Update --expect-desktop '{"tray":true,"title":"🌸2","template":true,"left":false}' \
+  --desktop-event '{"event":"trayClick"}' --desktop-event '{"event":"trayMenu","path":["Nested","Check"],"checked":false}' \
+  --press Remove --expect-desktop '{"tray":false}' --choose-menu '{"path":["File","Star"],"icon":true}' \
+  --expect-text "app click1 run1 check1 click2 check2 star"
 run_case tests/compat/Application.tsx \
   --expect-desktop '{"quitMode":"explicit","hidden":false,"quit":false}' \
   --desktop-event '{"event":"lastWindowClosed"}' --expect-desktop '{"hidden":true,"quit":false}' \

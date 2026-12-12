@@ -881,6 +881,7 @@ declare module "nsh/desktop" {
     checked?: boolean;
     disabled?: boolean;
     symbol?: string;
+    icon?: import("nsh").ImageAsset | string;
     inline?: boolean;
     submenu?: readonly (MenuItem | null | undefined | false)[];
     onSelect?: () => void;
@@ -891,6 +892,18 @@ declare module "nsh/desktop" {
     perform(role: MenuRole): void;
     setMenuBar(mode: "shown" | "autoHide"): void;
   };
+  export interface TrayClickEvent { bounds: DisplayBounds | null }
+  export interface TrayTitleRun { text: string; color?: string }
+  export interface TrayOptions {
+    icon?: import("nsh").ImageAsset | string;
+    tooltip?: string;
+    title?: readonly TrayTitleRun[];
+    titlePlacement?: "right" | "left";
+    menu?: readonly (MenuItem | null | undefined | false)[];
+    onClick?: (event: TrayClickEvent) => void;
+  }
+  export interface TrayModule { set(options: TrayOptions | null): void }
+  export const Tray: TrayModule;
   export interface DisplayBounds { origin: { x: number; y: number }; size: Size }
   export interface Display {
     id: string;

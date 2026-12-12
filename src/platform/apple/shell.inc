@@ -9,6 +9,7 @@
 @property(nonatomic,copy) NSString *mode;
 @property(nonatomic) BOOL offscreen, closed, quitting, finished, hidden;
 @property(nonatomic) NSUInteger sent;
+@property(nonatomic,strong) NshTray *tray;
 - (void)emit:(NSDictionary *)message;
 - (void)quit;
 - (void)command:(NSDictionary *)command;
@@ -92,7 +93,7 @@ static void shell_close_window(NshShell *shell) {
 @end
 
 void macos_shell_command(void **owner, NshMacSurface *s, const uint8_t *bytes, size_t len,
-                         const NshMacRequest *ctx, NshMacAnswer answer) {
+                         const NshMacRequest *ctx, NshMacAnswer answer, const void *batch) {
     NshShell *shell = (__bridge NshShell *)*owner;
     if (!shell) {
         shell = [NshShell new];
@@ -109,12 +110,27 @@ void macos_shell_command(void **owner, NshMacSurface *s, const uint8_t *bytes, s
         s->shell = shell;
         *owner = (__bridge_retained void *)shell;
     }
-    [shell command:alert_json(bytes,len)];
+    NSDictionary *cmd = alert_json(bytes,len);
+    if ([cmd[@"op"] isEqual:@"tray"]) {
+        if ([cmd[@"remove"] isEqual:@YES]) {
+            [shell.tray remove];
+            shell.tray = nil;
+            return;
+        }
+        if (!shell.tray) {
+            shell.tray = [NshTray new];
+            shell.tray.offscreen = s->offscreen;
+            __weak NshShell *weak = shell;
+            shell.tray.emit = ^(NSDictionary *message) { [weak emit:message]; };
+        }
+        [shell.tray configure:cmd batch:batch];
+    } else [shell command:cmd];
 }
 
 void macos_shell_close(void *owner) {
     NshShell *shell = (__bridge_transfer NshShell *)owner;
     shell.closed = YES;
+    [shell.tray remove];
     if (!shell.offscreen && NSApp.delegate == shell) NSApp.delegate = shell.originalDelegate;
 }
 
@@ -124,12 +140,19 @@ uint8_t macos_shell_test(void *owner, const uint8_t *bytes, size_t len, bool emi
     NSDictionary *test = alert_json(bytes,len);
     if (!test.count) return 0;
     NSUInteger before = shell.sent;
+    if (!emit && test[@"tray"]) {
+        if ([test[@"tray"] isEqual:@NO]) return shell.tray ? 0 : 1;
+        return [shell.tray check:test] ? 1 : 0;
+    }
     if (!emit) {
         NSDictionary *state = @{@"quitMode":shell.mode,@"hidden":@(shell.hidden),@"quit":@(shell.finished)};
         for (NSString *key in test) if (![state[key] isEqual:test[key]]) return 0;
     } else {
         NSString *name = test[@"event"];
-        if ([name isEqual:@"reopen"]) [shell applicationShouldHandleReopen:nil hasVisibleWindows:!shell.hidden];
+        if ([name isEqual:@"trayClick"] && shell.tray.clicks) [shell.tray click:nil];
+        else if ([name isEqual:@"trayMenu"] && shell.tray.menu) {
+            if (!test_menu_item(shell.tray.menu,test,true)) return 0;
+        } else if ([name isEqual:@"reopen"]) [shell applicationShouldHandleReopen:nil hasVisibleWindows:!shell.hidden];
         else if ([name isEqual:@"lastWindowClosed"]) shell_close_window(shell);
         else if ([name isEqual:@"quitRequest"]) [shell applicationShouldTerminate:nil];
         else if ([name isEqual:@"openFiles"] && [test[@"paths"] isKindOfClass:NSArray.class])

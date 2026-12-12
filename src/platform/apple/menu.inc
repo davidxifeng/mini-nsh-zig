@@ -7,6 +7,7 @@ extern void nsh_menu_chosen(const NshMacRequest *ctx, uint32_t tag);
 @property(nonatomic, weak) NSWindow *window;
 @property(nonatomic) BOOL live, popup;
 @property(nonatomic) uint32_t selection;
+@property(nonatomic,copy) void (^selectedAction)(uint32_t);
 @end
 
 @implementation NshMenuTarget
@@ -20,7 +21,8 @@ extern void nsh_menu_chosen(const NshMacRequest *ctx, uint32_t tag);
 }
 - (void)choose:(NSMenuItem *)item {
     if (!_live || item.tag <= 0) return;
-    if (_popup) _selection = (uint32_t)item.tag;
+    if (_selectedAction) _selectedAction((uint32_t)item.tag);
+    else if (_popup) _selection = (uint32_t)item.tag;
     else nsh_menu_chosen(&_request, (uint32_t)item.tag);
 }
 @end
@@ -80,7 +82,25 @@ static NSEventModifierFlags menu_modifiers(uint8_t mods) {
         ((mods & 4) ? NSEventModifierFlagShift : 0) | ((mods & 8) ? NSEventModifierFlagCommand : 0);
 }
 
-static NSMenu *build_menu(NSArray *rows, NSString *title, NshMenuTarget *target, BOOL offscreen, int depth) {
+extern const uint8_t *nsh_desktop_image(const void *batch, const char *url, size_t len, size_t *size);
+
+// Only data URIs or assets from the immutable project store are read here.
+static NSImage *menu_image(NSString *url, const void *batch) {
+    if (![url isKindOfClass:NSString.class] || !url.length) return nil;
+    NSImage *image = nil;
+    BOOL svg = [url hasPrefix:@"data:image/svg+xml"] || [url.pathExtension.lowercaseString isEqual:@"svg"];
+    if ([url hasPrefix:@"data:image/"]) image = data_image(url);
+    else {
+        size_t size = 0;
+        const uint8_t *data = nsh_desktop_image(batch,url.UTF8String,[url lengthOfBytesUsingEncoding:NSUTF8StringEncoding],&size);
+        if (data && size) image = [[NSImage alloc] initWithData:[NSData dataWithBytes:data length:size]];
+    }
+    image.size = NSMakeSize(16,16);
+    image.template = svg;
+    return image;
+}
+
+static NSMenu *build_menu(NSArray *rows, NSString *title, NshMenuTarget *target, BOOL offscreen, int depth, const void *batch) {
     if (depth > 64 || ![rows isKindOfClass:NSArray.class]) return nil;
     NSMenu *menu = [[NSMenu alloc] initWithTitle:title];
     menu.autoenablesItems = !offscreen;
@@ -108,9 +128,10 @@ static NSMenu *build_menu(NSArray *rows, NSString *title, NshMenuTarget *target,
         if (row[@"symbol"]) {
             if (@available(macOS 11.0, *)) item.image = [NSImage imageWithSystemSymbolName:row[@"symbol"] accessibilityDescription:nil];
         }
+        if (!item.image && row[@"icon"]) item.image = menu_image(row[@"icon"],batch);
         [menu addItem:item];
         if (row[@"children"]) {
-            NSMenu *sub = build_menu(row[@"children"], label, target, offscreen, depth+1);
+            NSMenu *sub = build_menu(row[@"children"], label, target, offscreen, depth+1, batch);
             if (!sub) return nil;
             item.submenu = sub;
         }
@@ -143,11 +164,11 @@ static void end_popup(NshMenus *session, BOOL notify) {
     } else if (!session.offscreen) [menu cancelTracking];
 }
 
-static void present_popup(NshMenus *session, NshMacSurface *s, NSDictionary *options, NshMenuTarget *target) {
+static void present_popup(NshMenus *session, NshMacSurface *s, NSDictionary *options, NshMenuTarget *target, const void *batch) {
     end_popup(session, NO);
     target.popup = YES;
     session.popupTarget = target;
-    NSMenu *menu = build_menu(options[@"rows"], @"", target, s->offscreen, 0);
+    NSMenu *menu = build_menu(options[@"rows"], @"", target, s->offscreen, 0, batch);
     NSDictionary *point = options[@"point"];
     if (!menu || !menu.numberOfItems || (point && (![point isKindOfClass:NSDictionary.class] ||
         ![point[@"x"] isKindOfClass:NSNumber.class] || ![point[@"y"] isKindOfClass:NSNumber.class]))) {
@@ -175,7 +196,7 @@ void macos_menus_close(void *owner) {
     restore_menu(session);
 }
 
-void macos_set_menu(void **owner, NshMacSurface *s, uint8_t kind, const uint8_t *bytes, size_t len, const NshMacRequest *ctx) {
+void macos_set_menu(void **owner, NshMacSurface *s, uint8_t kind, const uint8_t *bytes, size_t len, const NshMacRequest *ctx, const void *batch) {
     NshMenus *session = (__bridge NshMenus *)*owner;
     if (!session) {
         session = [NshMenus new];
@@ -196,10 +217,10 @@ void macos_set_menu(void **owner, NshMacSurface *s, uint8_t kind, const uint8_t 
     target.live = YES;
     target.window = s->window;
     if (kind == 1) {
-        present_popup(session,s,[rows isKindOfClass:NSDictionary.class] ? rows : nil,target);
+        present_popup(session,s,[rows isKindOfClass:NSDictionary.class] ? rows : nil,target,batch);
         return;
     }
-    NSMenu *bar = build_menu(rows, @"", target, s->offscreen, 0);
+    NSMenu *bar = build_menu(rows, @"", target, s->offscreen, 0, batch);
     if (!bar) return;
     if (!s->offscreen && !session.bar) {
         session.original = NSApp.mainMenu;
@@ -253,20 +274,7 @@ bool macos_menu_key(void *owner, uint8_t key, uint8_t mods, bool editing) {
     return session.offscreen && test_menu_key(session.bar,menu_equivalent(key),menu_modifiers(mods),editing);
 }
 
-bool macos_test_menu(void *owner, const uint8_t *bytes, size_t len, bool choose) {
-    NshMenus *session = (__bridge NshMenus *)owner;
-    if (!session.offscreen) return false;
-    NSDictionary *test = alert_json(bytes,len);
-    if (test[@"performed"]) return !choose && session.performed && session.performed == menu_role(test[@"performed"]);
-    BOOL popup = [test[@"popup"] isEqual:@YES];
-    NSMenu *menu = popup ? session.popup : session.bar;
-    if (popup && [test[@"dismiss"] isEqual:@YES] && menu && choose) {
-        end_popup(session,YES);
-        return true;
-    }
-    if (popup && test[@"x"] && [test[@"x"] doubleValue] != session.location.x) return false;
-    if (popup && test[@"y"] && [test[@"y"] doubleValue] != session.location.y) return false;
-    if ([test[@"absent"] isEqual:@YES]) return !choose && !menu;
+static bool test_menu_item(NSMenu *menu, NSDictionary *test, bool choose) {
     NSArray *path = test[@"path"];
     if (![path isKindOfClass:NSArray.class] || !path.count) return false;
     NSMenuItem *item = nil;
@@ -284,8 +292,25 @@ bool macos_test_menu(void *owner, const uint8_t *bytes, size_t len, bool choose)
     if (test[@"role"] && (!menu_role(test[@"role"]) || menu_role(test[@"role"]) != item.action || item.target)) return false;
     if (test[@"key"] && ![test[@"key"] isEqual:item.keyEquivalent]) return false;
     if (test[@"mods"] && [test[@"mods"] intValue] != modifier_bits(item.keyEquivalentModifierMask)) return false;
-    if (!choose) return true;
-    if (!test_menu_choose(item)) return false;
-    if (popup) end_popup(session,YES);
+    if (test[@"icon"] && [test[@"icon"] boolValue] != (item.image != nil)) return false;
+    return !choose || test_menu_choose(item);
+}
+
+bool macos_test_menu(void *owner, const uint8_t *bytes, size_t len, bool choose) {
+    NshMenus *session = (__bridge NshMenus *)owner;
+    if (!session.offscreen) return false;
+    NSDictionary *test = alert_json(bytes,len);
+    if (test[@"performed"]) return !choose && session.performed && session.performed == menu_role(test[@"performed"]);
+    BOOL popup = [test[@"popup"] isEqual:@YES];
+    NSMenu *menu = popup ? session.popup : session.bar;
+    if (popup && [test[@"dismiss"] isEqual:@YES] && menu && choose) {
+        end_popup(session,YES);
+        return true;
+    }
+    if (popup && test[@"x"] && [test[@"x"] doubleValue] != session.location.x) return false;
+    if (popup && test[@"y"] && [test[@"y"] doubleValue] != session.location.y) return false;
+    if ([test[@"absent"] isEqual:@YES]) return !choose && !menu;
+    if (!test_menu_item(menu,test,choose)) return false;
+    if (popup && choose) end_popup(session,YES);
     return true;
 }
