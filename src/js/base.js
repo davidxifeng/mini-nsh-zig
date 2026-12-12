@@ -1,8 +1,8 @@
 // Behavior lives here. Applications supply labels, colors and dimensions.
 // Bind only host properties a control actually uses. Never spread children
 // into the view or read their getters twice.
-import { createView, createText, effect } from "nsh";
-import { bindProp, element, prop, insert, slider } from "nsh:rt";
+import { createView, createText, effect, context, signal, cleanup } from "nsh";
+import { bindProp, element, prop, insert, slider, each, resizePanels } from "nsh:rt";
 
 function forward(node, props, key) {
   const d = Object.getOwnPropertyDescriptor(props, key);
@@ -188,5 +188,192 @@ export function Slider(props) {
     });
   }
   content(node, props.children);
+  return node;
+}
+
+// Registration follows the group's lazy children. Nested groups shadow
+// this context and keep independent layout measurements and drag buffers.
+const panels = context(null);
+
+export function ResizablePanel(props) {
+  const group = panels();
+  if (!group) throw TypeError("ResizablePanel requires a ResizablePanelGroup");
+  const style = signal({minWidth:0,minHeight:0});
+  const node = root(props, null, () => ({...props.style,...style()}));
+  const entry = {props, style, frame:signal(null)};
+  prop(node, "onLayout", e => {
+    entry.frame.set(e.bounds);
+    props.onLayout?.(e);
+  });
+  group.add(entry);
+  cleanup(() => group.remove(entry));
+  content(node, props.children);
+  return node;
+}
+
+function panelGroup(props) {
+  const members = signal([]), visible = signal([]), bounds = signal(null);
+  const vertical = () => props.axis === "vertical";
+  const extent = () => vertical() ? bounds()?.height : bounds()?.width;
+  let drag;
+
+  // Tailwind and inline styles of the contents stay separate from flex
+  // constraints. Keep one originally unsized panel flexible after a drag.
+  function layout(items, length) {
+    let total = 0, allSized = true;
+    for (const p of items) {
+      total += p.min;
+      if ((p.held ?? p.size) == null) allSized = false;
+    }
+    const room = length == null ? Infinity : Math.max(0, length - (items.length-1));
+    const ratio = total > room ? room/total : 1;
+    const column = vertical();
+    for (const p of items) {
+      p.limit = p.min*ratio;
+      const wanted = p.held ?? p.size;
+      const fixed = p.fixed && wanted != null;
+      const basis = wanted == null ? 0 : Math.max(p.limit, Math.min(p.max,wanted));
+      const grow = fixed ? 0 : wanted == null ? 1 : allSized ? basis : 0;
+      const max = Number.isFinite(p.max) ? p.max : "auto";
+      const previous = p.last;
+      if (previous && previous.column === column && previous.fixed === fixed && previous.basis === basis &&
+          previous.grow === grow && previous.max === max && previous.limit === p.limit) continue;
+      p.last = {column,fixed,basis,grow,max,limit:p.limit};
+      const next = {flexBasis:basis, flexGrow:grow, flexShrink:fixed ? 0 : 1,
+        minWidth:column ? 0 : p.limit, minHeight:column ? p.limit : 0,
+        maxWidth:column ? "auto" : max, maxHeight:column ? max : "auto"};
+      p.style.set(next);
+    }
+  }
+  function sync() {
+    const items = [];
+    for (const entry of members()) {
+      const p = entry.props;
+      if (p.visible === false) {
+        entry.last = null;
+        entry.style.set({display:"none"});
+        continue;
+      }
+      const size = Number.isFinite(p.size) ? p.size : undefined;
+      if (entry.size !== size) entry.held = undefined;
+      entry.size = size;
+      entry.fixed = !!p.fixed;
+      entry.max = Number.isFinite(p.maxSize) ? Math.max(0,p.maxSize) : Infinity;
+      entry.min = Math.min(entry.max,Number.isFinite(p.minSize) ? Math.max(0,p.minSize) : 100);
+      items.push(entry);
+    }
+    if (drag && (drag.column !== vertical() || props.disabled || items.length !== drag.items.length || items.some((p,i) => p !== drag.items[i]))) {
+      drag.state.set("idle");
+      drag = undefined;
+    }
+    visible.set(items);
+    layout(items, extent());
+  }
+  function begin(index, state, position) {
+    const items = visible();
+    if (drag || props.disabled || index+1 >= items.length) return;
+    const sizes = new Float64Array(items.length*5);
+    let flexible = null, count = 0;
+    for (let i=0; i<items.length; i++) {
+      const p = items[i], frame = p.frame();
+      if (!frame) return;
+      if ((p.held ?? p.size) == null) { flexible = p; count++; }
+      sizes[5*i] = sizes[5*i+4] = vertical() ? frame.size.height : frame.size.width;
+      sizes[5*i+1] = p.limit;
+      sizes[5*i+2] = p.max;
+      sizes[5*i+3] = p.fixed && (p.held ?? p.size) != null ? 1 : 0;
+    }
+    drag = {items, sizes, state, index, position, column:vertical(), flexible:count===1 ? flexible : null,
+      held:items.map(p => p.held), offset:0};
+    state.set("pressed");
+  }
+  function move(position) {
+    if (!drag) return;
+    const d = drag, delta = position - d.position;
+    if (d.offset === delta) return;
+    d.offset = delta;
+    d.state.set("dragging");
+    resizePanels(d.sizes.buffer, d.index, delta);
+    let changed = false;
+    for (let i=0; i<d.items.length; i++) {
+      const p = d.items[i], size = d.sizes[5*i+4];
+      if (p === d.flexible) continue;
+      const held = size === d.sizes[5*i] ? d.held[i] : size;
+      if (held !== p.held) { p.held = held; changed = true; }
+    }
+    if (changed) layout(d.items, extent());
+  }
+  function end() {
+    if (!drag) return;
+    const d = drag;
+    drag = undefined;
+    d.state.set("idle");
+    const sizes = d.items.map((p,i) => d.sizes[5*i+4]);
+    let changed = false;
+    for (let i=0; i<sizes.length; i++) {
+      if (sizes[i] !== d.sizes[5*i]) {
+        changed = true;
+        d.items[i].props.onResize?.({size:sizes[i]});
+      }
+    }
+    if (changed) props.onResize?.({sizes});
+  }
+  function handle(index) {
+    const band = createView(), line = createView(), state = signal("idle");
+    const position = e => vertical() ? e.pageY : e.pageX;
+    bindProp(band, "style", () => {
+      const list = visible(), before = list[index]?.frame(), after = list[index+1]?.frame();
+      if (!before || !after) return {display:"none"};
+      const along = vertical() ? "y" : "x";
+      const edge = before.origin[along] + (vertical() ? before.size.height : before.size.width);
+      const start = (edge+after.origin[along])/2 - 4.5;
+      return {position:"absolute",pointerEvents:"box-only",alignItems:"center",justifyContent:"center",
+        ...(vertical() ? {left:0,right:0,top:start,height:9} : {top:0,bottom:0,left:start,width:9})};
+    });
+    bindProp(band,"accessibilityLabel",() => props.handleAccessibilityLabel);
+    bindProp(band,"disabled",() => !!props.disabled);
+    prop(band,"onTouchStart",e => { if (!props.disabled) { e.stopPropagation(); begin(index,state,position(e)); } });
+    prop(band,"onTouchMove",e => { if (drag?.state === state) { e.stopPropagation(); move(position(e)); } });
+    const finish = e => { if (drag?.state === state) { e.stopPropagation(); end(); } };
+    prop(band,"onTouchEnd",finish);
+    prop(band,"onTouchCancel",finish);
+    bindProp(line,"class",() => (vertical() ? "h-px w-full " : "w-px h-full ") + (props.handleClass ?? ""));
+    bindProp(line,"style",() => ({alignItems:"center",justifyContent:"center",flexShrink:0,...props.handleStyle}));
+    if ("handleThumbStyle" in props || "handleThumbClass" in props) {
+      const thumb = createView();
+      bindProp(thumb,"class",() => props.handleThumbClass ?? "");
+      bindProp(thumb,"style",() => ({flexShrink:0,...props.handleThumbStyle,
+        ...(vertical() ? {transform:[{rotate:"90deg"}]} : {})}));
+      insert(line,thumb);
+    }
+    if ("renderHandle" in props) {
+      each(line, () => [state()], v => v, current =>
+        props.renderHandle?.({index,axis:vertical() ? "vertical" : "horizontal",state:current}));
+    }
+    insert(band,line);
+    return band;
+  }
+  return {
+    add: p => members.update(items => items.concat(p)),
+    remove: p => members.update(items => items.filter(entry => entry !== p)),
+    mount(node) {
+      prop(node,"onLayout",e => {
+        const size = e.bounds.size, next = vertical() ? size.height : size.width;
+        if (next !== extent()) end();
+        bounds.set(size);
+        props.onLayout?.(e);
+      });
+      effect(sync);
+      each(node, () => visible().slice(1).map((_,i) => i), i => vertical() ? -i-1 : i, handle);
+    }
+  };
+}
+
+export function ResizablePanelGroup(props) {
+  const group = panelGroup(props);
+  const node = root(props,null,() => ({width:"100%",height:"100%",gap:1,
+    flexDirection:props.axis === "vertical" ? "column" : "row",...props.style}));
+  content(node, panels.Provider({value:group,get children() { return props.children; }}));
+  group.mount(node);
   return node;
 }

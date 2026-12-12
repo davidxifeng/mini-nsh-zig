@@ -43,6 +43,10 @@ export fn nsh_sample(userdata: ?*anyopaque, bytes: [*]const u8, len: usize, from
     return @intCast(n);
 }
 
+export fn nsh_resize_panels(data: [*]core.resizable.Panel, count: usize, index: u32, delta: f64) void {
+    core.resizable.resize(data[0..count], index, delta);
+}
+
 export fn nsh_touch_source(len: *usize) [*:0]const u8 {
     const source = @embedFile("touch.js");
     len.* = source.len;

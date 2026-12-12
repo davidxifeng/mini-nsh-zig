@@ -1,6 +1,7 @@
 pub const animation = @import("animation.zig");
 pub const curve = @import("curve.zig");
 pub const touch = @import("touch.zig");
+pub const resizable = @import("resizable.zig");
 pub const slider = @import("slider.zig");
 pub const desktop = @import("desktop.zig");
 pub const keymap = @import("keymap.zig");

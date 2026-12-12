@@ -1180,6 +1180,22 @@ static bool bind_indexed(JSContext *ctx, JSValue *table, uint32_t id, JSValue va
 }
 
 #include "qjs_slider.inc"
+
+// Buffer layout matches resizable.Panel, owned by JS for the gesture.
+extern void nsh_resize_panels(double *, size_t, uint32_t, double);
+static JSValue js_resize_panels(JSContext *ctx, JSValue self, int argc, JSValue *argv) {
+    uint32_t index;
+    double delta;
+    if (argc != 3) return JS_ThrowTypeError(ctx, "expected panel sizes, index and offset");
+    if (JS_ToUint32(ctx, &index, argv[1]) || JS_ToFloat64(ctx, &delta, argv[2])) return JS_EXCEPTION;
+    size_t len;
+    uint8_t *data = JS_GetArrayBuffer(ctx, &len, argv[0]);
+    if (!data) return JS_EXCEPTION;
+    if (len % (5 * sizeof(double)) || (uintptr_t)data % _Alignof(double))
+        return JS_ThrowTypeError(ctx, "invalid panel buffer");
+    nsh_resize_panels((double *)data, len / (5 * sizeof(double)), index, delta);
+    return JS_UNDEFINED;
+}
 extern void nsh_accessibility_label(void *, uint32_t, const char *, size_t);
 extern void nsh_choice(void *, uint32_t, int);
 #include "qjs_touch.inc"
@@ -2179,6 +2195,7 @@ static const JSCFunctionListEntry nsh_rt_module_funcs[] = {
     JS_CFUNC_DEF("systemInfo", 1, js_system_info),
     JS_CFUNC_DEF("configureWindow", 8, js_configure_window),
     JS_CFUNC_DEF("slider", 7, js_slider),
+    JS_CFUNC_DEF("resizePanels", 3, js_resize_panels),
     JS_CFUNC_DEF("displaySnapshot", 0, js_display_snapshot),
     JS_CFUNC_DEF("titleBarInset", 0, js_title_bar_inset),
     JS_CFUNC_DEF("template", 1, js_rt_template),

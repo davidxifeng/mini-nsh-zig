@@ -43,6 +43,17 @@ grep -q '3 binding errors' "$tmp/imports.err"
 run_case tests/compat/Exports.tsx --expect-text 'Exports checked' \
   --press 'Exports checked' --expect-text 'Native handler checked'
 run_case tests/compat/Fetch/App.tsx --expect-text "asset fetch passed"
+run_case tests/compat/Resizable.tsx --viewport 801x360 \
+  --expect-frame "nav 0 0 200 309" --expect-frame "workspace 201 0 600 309" \
+  --expect-frame "edit 0 0 300 309" --expect-frame "preview 301 0 299 309" \
+  --touch "start 501 80" --touch "move 561 80" --expect-frame "edit 0 0 360 309" \
+  --expect-text "200 changes 0 editor none" --touch "end 561 80" --expect-text "200 changes 0 editor 360/239" \
+  --press-id hide --expect-frame "workspace 0 0 801 309" --expect-absent Navigator \
+  --press-id hide --expect-frame "edit 0 0 360 309" \
+  --touch "start 200 80" --touch "move 480 80" --touch "move 500 80" --expect-frame "workspace 421 0 380 309" \
+  --touch "end 500 80" --expect-text "420 changes 1 editor 360/239" \
+  --touch "start 420 80" --touch "move 140 80" --expect-frame "nav 0 0 180 309" \
+  --touch "move 420 80" --touch "end 420 80" --expect-text "420 changes 1 editor 360/239"
 run_case tests/compat/SizeLimits.tsx --viewport 800x400 \
   --expect-frame "min 0 0 160 40" --expect-frame "max 0 40 200 60" \
   --expect-frame "percent 0 100 624 32" --expect-frame "named 0 132 448 32" \

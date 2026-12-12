@@ -645,6 +645,32 @@ declare module "nsh/base" {
   export function Tab(props: TabProps): JSX.Element;
   export function RadioGroup(props: RadioGroupProps): JSX.Element;
   export function Radio(props: RadioProps): JSX.Element;
+  export type ResizeHandleState = "idle" | "hovered" | "pressed" | "dragging";
+  export interface ResizeHandleContext {
+    index: number;
+    axis: "horizontal" | "vertical";
+    state: ResizeHandleState;
+  }
+  export interface ResizablePanelGroupProps extends ControlProps {
+    axis?: "horizontal" | "vertical";
+    handleClass?: string;
+    handleStyle?: Style;
+    handleThumbClass?: string;
+    handleThumbStyle?: Style;
+    handleAccessibilityLabel?: string;
+    renderHandle?: (handle: ResizeHandleContext) => JSX.Element;
+    onResize?: (event: {sizes: number[]}) => void;
+  }
+  export interface ResizablePanelProps extends ControlProps {
+    size?: number;
+    minSize?: number;
+    maxSize?: number;
+    fixed?: boolean;
+    visible?: boolean;
+    onResize?: (event: {size: number}) => void;
+  }
+  export function ResizablePanelGroup(props: ResizablePanelGroupProps): JSX.Element;
+  export function ResizablePanel(props: ResizablePanelProps): JSX.Element;
   export type SliderValue = number | [number, number];
   export type SliderScale = "linear" | "logarithmic";
   export interface SliderProps extends Omit<ControlProps, "onPress"> {
