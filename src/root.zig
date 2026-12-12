@@ -1853,6 +1853,20 @@ test "tsx: direct host attributes bypass spread helpers" {
     try testing.expectError(error.InvalidSyntax, tsx.compile(testing.allocator, "const x = <View {...} />;"));
 }
 
+test "tsx: later variable declarations erase annotations at the right nesting depth" {
+    const code = try tsx.compile(testing.allocator,
+        \\let first!: A, second!: Map<string, B>, third: C;
+        \\const handler = () => { let x: T, y!: T; return { let: 1, other: x }; }, last: boolean = false;
+        \\for (let i: number = 0, j: number = 2; i < j; i++) use(i, j);
+        \\const obj = { a: 1, b: flag ? c : d }, [n,m]: [number,number] = get();
+    );
+    defer testing.allocator.free(code);
+    for ([_][]const u8{ "first, second, third;", "let x, y;", "{ let: 1, other: x }", "last", "i < j", "b: flag ? c : d", "[n,m]" }) |part|
+        try testing.expect(std.mem.indexOf(u8, code, part) != null);
+    try testing.expect(std.mem.indexOfScalar(u8, code, '!') == null);
+    try testing.expect(std.mem.count(u8, code, ":") == 6); // nsh:rt, four properties and the ternary
+}
+
 test "tsx: assertions erase only in value and declaration positions" {
     const code = try tsx.compile(testing.allocator,
         \\let a!: { value: string };

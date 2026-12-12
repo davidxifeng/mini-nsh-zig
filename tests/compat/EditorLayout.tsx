@@ -3,7 +3,7 @@ import { Editor, type EditorRef } from "nsh/base";
 
 const lines = Array.from({length:30}, () => "a").join("\n");
 const result = signal(""), metrics = signal("");
-let code!: EditorRef; let hidden!: EditorRef; let wrapped!: EditorRef;
+let code!: EditorRef, hidden!: EditorRef, wrapped!: EditorRef;
 mount(() => <View>
   <Editor testID="code" ref={r => {if (r) code = r;}} style={{width:200,height:60}}
     defaultValue={lines} lineHeight={20} softWrap

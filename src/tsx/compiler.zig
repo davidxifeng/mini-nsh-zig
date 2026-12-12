@@ -136,7 +136,7 @@ const Parser = struct {
     has_tooltips: bool = false,
     templates_enabled: ?bool = null,
     tags: std.StringHashMapUnmanaged([]const u8) = .empty,
-    nesting: std.ArrayList(u8) = .empty,
+    nesting: std.ArrayList(struct { kind: u8, declaring: bool = false }) = .empty,
     mapping: bool = false,
     jsx_allowed: bool = true,
 
@@ -823,6 +823,7 @@ const Parser = struct {
         // the same stack. Reuse storage across the whole source module.
         const base = self.nesting.items.len;
         defer self.nesting.shrinkRetainingCapacity(base);
+        var top_declaration = false;
         var variable = false;
         var previous: u8 = 0;
         var can_assert = false;
@@ -858,7 +859,13 @@ const Parser = struct {
                 return;
             }
 
-            const scope = if (self.nesting.items.len > base) self.nesting.getLastOrNull() else null;
+            // A comma starts another declaration only in the scope of the
+            // original let/const/var. Nested object keys stay JavaScript.
+            const stack = self.nesting.items;
+            const scope: ?u8 = if (stack.len > base) stack[stack.len - 1].kind else null;
+            const declaring = if (scope != null) &stack[stack.len - 1].declaring else &top_declaration;
+            if (c == ';') declaring.* = false;
+            if (c == ',' and declaring.*) variable = true;
             const in_class = scope == 'C' or scope == 'D';
             if (self.nesting.items.len == base and (self.looksLikeTypeDecl("declare") or self.looksLikeTypeDecl("export") or self.looksLikeTypeDecl("function")) and try self.skipDeclaration()) {
                 self.jsx_allowed = true;
@@ -970,7 +977,13 @@ const Parser = struct {
                     }
                     self.pos = save;
                 }
-                variable = std.mem.eql(u8, ident, "const") or std.mem.eql(u8, ident, "let") or std.mem.eql(u8, ident, "var");
+                if (prev != '.' and (std.mem.eql(u8, ident, "const") or std.mem.eql(u8, ident, "let") or std.mem.eql(u8, ident, "var"))) {
+                    var look = self.*;
+                    try look.skipWsAndComments(null);
+                    const next = look.peek() orelse 0;
+                    variable = isIdentStart(next) or next == '[' or next == '{';
+                    if (variable) declaring.* = true;
+                }
                 if (prev != '.' and std.mem.eql(u8, ident, "class")) {
                     const save = self.pos;
                     try self.skipWsAndComments(null);
@@ -1022,7 +1035,7 @@ const Parser = struct {
             }
 
             if (c == '(') {
-                try self.nesting.append(self.alloc, if (condition) 'S' else next_paren);
+                try self.nesting.append(self.alloc, .{ .kind = if (condition) 'S' else next_paren });
                 next_paren = '(';
                 try out.append(self.alloc, c);
                 self.pos += 1;
@@ -1034,12 +1047,12 @@ const Parser = struct {
                 const statement = scope == 'S';
                 try out.append(self.alloc, c);
                 self.pos += 1;
-                if (scope == 'P' and props.items.len > 0 and self.nesting.getLastOrNull() == 'C') {
+                if (scope == 'P' and props.items.len > 0 and self.nesting.items.len > base and self.nesting.items[self.nesting.items.len - 1].kind == 'C') {
                     try self.skipWsAndComments(out);
                     if (self.peek() != '{') return error.InvalidSyntax;
                     self.pos += 1;
                     try out.append(self.alloc, '{');
-                    try self.nesting.append(self.alloc, '{');
+                    try self.nesting.append(self.alloc, .{ .kind = '{' });
                     try self.assignProperties(out, &props);
                     previous = '{';
                     self.jsx_allowed = true;
@@ -1068,7 +1081,7 @@ const Parser = struct {
                 // property renames and default expressions remain JS.
                 const pattern = binding or ((scope == '(' or scope == 'P') and (prev == '(' or prev == ','));
                 const kind: u8 = if (c == '{' and class_header) (if (derived) 'D' else 'C') else if (pattern) 'p' else c;
-                try self.nesting.append(self.alloc, kind);
+                try self.nesting.append(self.alloc, .{ .kind = kind });
                 if (c == '{') {
                     derived = false;
                     class_header = false;
