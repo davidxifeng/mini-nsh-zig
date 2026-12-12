@@ -48,7 +48,10 @@ Build a full-featured, Zig-first UI framework inspired by [Native Shell](https:/
 - [x] Link the trusted native adapters, sibling extension paths and LivLiv GPU views. Verify all five renderers and the stage particle shader in the original Studio entry.
 - [x] Deliver layout and captured mouse events to the stage. Verify drags and cancellation in the original Studio entry, including Pet and Scene camera angles.
 - [x] Notify `Shader.onReady` on the first rendered frame for each source.
-- [ ] Implement shader diagnostics, custom GPU renderer events, animated bindings and media playback.
+- [x] Drive opacity, transforms and layout from the native animation timeline. Replay the NSH motion and animation cases with virtual time.
+- [x] Bind animated scalar uniforms and recorded Canvas arguments. Verify both rendering paths of Sakura’s original voice and ASIST orbs.
+- [ ] Extend Canvas coverage to text, images, reusable paths and hit testing. Complete color animation and measure interactive frame pacing.
+- [ ] Implement shader diagnostics, custom GPU renderer events and media playback.
 - [ ] Resolve remaining named exports and run full entry workflows for Sakura and mymd.
 - [x] Bundle named assets alongside code and load JSON modules, image metadata and media URLs.
 - [ ] Provide project commands for creation, development, tracing, testing and release builds.

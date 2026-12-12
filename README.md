@@ -201,17 +201,39 @@ python3 scripts/extensions.py "$bridge" "$sakura" "$livliv" ../sakura/native-zig
 python3 scripts/conversations.py "$bridge" ../sakura/native-zig/zig-out/lib/libsakura_native.dylib
 ```
 
+## Native animation and Canvas on macOS
+
+Use `AnimatedValue` or `createAnimatedValue` for a scalar, then pass it or a derived expression directly to a style, drawing command or numeric shader uniform. The Zig timeline advances timing, spring, decay and keyframe drivers. Sequence, delay, parallel, stagger and loop groups share that clock. A group interrupted with `stopTogether: false` waits for its remaining branches before reporting `finished: false`. The [parallel example](tests/compat/Parallel.tsx) exercises replacement and cancellation.
+
+```tsx
+import { AnimatedValue, Canvas, Easing, mount } from "nsh";
+
+mount(() => {
+  const x = new AnimatedValue(0);
+  void x.timing(100, {duration: 400, easing: Easing.linear});
+  return <Canvas style={{width: 120, height: 20}} draw={cx => {
+    cx.fillStyle = "#d94b76";
+    cx.fillRect(x, 0, 20, 20);
+  }}/>;
+});
+```
+
+On macOS a display link updates layer opacity and ordered transforms without invoking JS or recomputing flex layout for each frame. `createMotion` combines channels and `motions` supplies 38 presets. Use `LayoutAnimation.configureNext` for the next layout commit or `ref.animateLayout()` to target one view. Interrupted updates start from the current displayed frame. Layout queries see the committed destination. [Layout tests](tests/compat/LayoutAnimation.tsx) check insertion, deletion, interruption, reduced motion and callbacks. Numeric interpolation and angle outputs are supported. Animated colors, general string interpolation, frame rate preferences and full diffClamp snapping remain open.
+
+`Canvas.draw` runs after size measurement and again on size changes or changes to signals read by the drawing. QuickJS records a native command list. Quartz replays the drawing with the latest numeric animation arguments. Static canvases leave the timeline once installed. Paths, rectangles, clipping, transforms, solid paints, alpha and linear and radial gradients cover the [tested subset](tests/compat/Canvas.tsx). Text, images, Path2D, hit testing and offscreen canvas objects are pending.
+
 ## GPU rendering on macOS
 
 The optional `mini_nsh_gpu_v1` provider ships inside the native adapter. The build script enables it for crates with a direct `nsh-gpu` dependency. Use `--gpu` to include it in another compatible adapter or `--no-gpu` to omit it. The Zig compiler and engine need no Rust shader dependency. The adapter uses the compatible NSH renderer from `nsh-engine` with its JS features disabled. Its registry, model handles and wgpu objects stay inside the same dylib.
 
-`gpuView(name, {props})` produces a component for a registered renderer. Named props go to the renderer as JSON, with unchanged props skipped. `Shader` draws a WGSL fill with a `shade(uv: vec2f) -> vec4f` function, numeric, color or array uniforms, and optional `paused`. Source changes compile on a worker. `onReady()` fires once when the current source delivers its first frame. The engine ignores late notifications after source changes or reloads. Uniform updates leave the source intact. Check `shadersAvailable()` for a linked provider and a system Metal device. With no provider or matching renderer, the view still hosts its children. Shader effects that sample content, renderer events and native animated bindings remain pending.
+`gpuView(name, {props})` produces a component for a registered renderer. Named props go to the renderer as JSON, with unchanged props skipped. `Shader` draws a WGSL fill with a `shade(uv: vec2f) -> vec4f` function, numeric, color or array uniforms, and optional `paused`. Source changes compile on a worker. `onReady()` fires once when the current source delivers its first frame. The engine ignores late notifications after source changes or reloads. Uniform updates leave the source intact. Check `shadersAvailable()` for a linked provider and a system Metal device. With no provider or matching renderer, the view still hosts its children. Top-level numeric uniforms accept animated expressions. The adapter maps names to NSH shader slots once and receives packed float samples on changes. Rebuild existing GPU adapters for this operation. Shader effects that sample content, animated colors and renderer events remain pending.
 
 AppKit drives visible layers with the display link, uses shared IOSurface frames where available and keeps the device warm across mode switches. Snapshot tests use RGBA readback. To run the [GPU probe](scripts/gpu.py), use a Mac with Metal, Clang and Python with Pillow. These commands run with no active window.
 
 ```sh
 livliv=$(python3 scripts/build_native.py ../livliv-nsh/ext/livliv-nsh-native)
 python3 scripts/gpu.py "$livliv" --studio ../livliv-nsh --output .cache/studio
+python3 scripts/graphics.py --sakura ../sakura --gpu "$livliv"
 ```
 
 The probe checks both frame paths, paused updates, handle release, resizing, layer order, uniform updates and the actual Studio application. Omit `--studio` for just the adapter and isolated component tests. No camera or microphone is needed.
@@ -277,6 +299,7 @@ zig build run -- --headless --tsx examples/Counter.tsx --expect-text "Count: 0" 
 - The engine merges consecutive mouse moves for the same pointer within each queue drain. The latest point drives the callback. Earlier samples remain in `event.coalesced` in time order. Other input and reloads end the group.
 - [Layout tests](tests/compat/Layout.tsx) check that `onLayout` receives committed bounds when attached and after frame changes, including a follow-up measurement from the callback.
 - Headless and offscreen scripts start with `performance.now()` at zero. `Date.now()` and the no-argument Date constructor use the same clock with a fixed UTC origin of January 1, 2024. Interactive launches keep the native wall clock. `--advance-ms 200` visits all deadlines through 200 ms from the current time, including promise jobs. `--advance-ms 0` runs pending zero-delay timers. No wall-clock sleep or OS input is needed.
+- `--advance-ms 100` also samples native animations. `--expect-animated "card translateY 12"` checks an expression on the test timeline. `--expect-layer "card opacity 0.5"` selects the hidden AppKit panel and reads the mounted layer. See [animated styles](tests/compat/AnimatedStyle.tsx) and [motion presets](tests/compat/Motion.tsx).
 - `--next-frame` enables paced overscan from startup. Each step advances the script clock by 1/60 second and delivers animation frame callbacks. With an offscreen backend it also ticks GPU views and waits for first visible frames. GPU rendering uses the device clock. Without it, synchronous tests and benchmarks populate the full buffer immediately. `--expect-offset "feed 120"` checks the vertical scroll offset in points.
 - `--key mod+f` and `--repeat-key mod+f` resolve a shortcut against the current app focus. They never inject keys into macOS. [Keymap tests](tests/compat/Keymap.tsx) cover precedence, editing exceptions, auto-repeat, owner cleanup and explicit unbinding. Import `keymap` from `nsh` or `nsh/keymap`. The callback and record overloads of `bind` and macOS `label` are implemented. Named actions and context predicates are pending. Interactive macOS windows match a mounted binding table locally before AppKit dispatch. Marked text stays with the input method. An offscreen `--smoke-test` also checks the mounted table with locally constructed NSEvents without installing a monitor or posting system events.
 - `--focus-id a --key right` exercises group navigation in the engine. Offscreen tests also check the mounted AppKit target. `--expect-label "a Option a"` verifies the explicit accessibility label, and `--expect-frame "indicator:track 4 2 40 28"` checks the selected indicator's frame within the tab list.

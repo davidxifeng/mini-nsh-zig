@@ -19,6 +19,7 @@ Run from the repository root with the macOS toolchain described in the [README](
 ```sh
 NSH_ROOT=../native-shell scripts/ci.sh
 python3 scripts/macos_apps.py --syntax
+python3 scripts/graphics.py --sakura ../sakura
 ```
 
 The [application probes](../scripts/macos_apps.py) copy source modules into temporary projects, run assertions, build bytecode, remove the staged sources and repeat the assertions. Screenshot checks use a hidden nonactivating panel. The probes never start the three full applications or invoke their external services. Use `--apps /path/to/apps` for a different checkout directory.
@@ -39,6 +40,12 @@ The same probe cancels a short drag and completes a second drag on each of the f
 
 The [shader readiness test](../tests/native/ShaderReady.tsx) verifies the initial frame, paused uniform updates, source replacement and self-removal from the callback. The isolated tests check the actual IOSurface and readback paths, CPU-visible pixels, binding changes and branch disposal through `Player.stats`. The app snapshots use a hidden 1180 × 760 point window. Measured on the test Mac at 2×, the 762 × 604 point puppet and particle layers each delivered 1524 × 1208 pixels. These runs do not measure sustained interactive frame rates. Camera, microphone, live pointer gestures, audio playback and the separate desktop pet window remain unverified.
 
+## Animation and drawing
+
+The [graphics probe](../scripts/graphics.py) checks Canvas pixels in sRGB and the number of JS draws after animation, signal changes and resizing. It stages the original Sakura VoiceOrb, AsistHoloOrb, WaveformView and BreathingCaret with the project manifest and theme. It checks the two orbs, playback progress and the caret at 500 ms. Passing `--gpu "$livliv"` also runs both original WGSL programs on Metal. The bytecode runs use a detached archive. No live audio input is needed.
+
+The [compatibility suite](../scripts/compat.sh) runs NSH's 12-step motion and 27-step animation cases through both loaders. The animation fixture adjusts the y coordinates of two views by three points because fourteen preceding rows use a 17-point line height here. Their sizes and spacing remain exact. Local cases verify interruption, independent parallel branches, reduced motion, retained exit layers and completion callbacks. Offscreen timing uses the test clock. Sustained display performance still needs measurement.
+
 ## Entry compilation and runtime imports
 
 After [building the native adapters](../README.md#native-macos-extensions), pass their paths explicitly. The options apply only to the full entry checks. Add `--imports` to require every runtime export, which currently fails.
@@ -50,11 +57,11 @@ python3 scripts/macos_apps.py --entries --native "$plugin" --native "$bridge" \
 
 | Entry | Modules | Missing module/export pairs | Affected imports |
 | --- | ---: | ---: | ---: |
-| Sakura | 168 | 25 | 42 |
+| Sakura | 168 | 18 | 20 |
 | LivLiv Studio | 53 | 0 | 0 |
 | mymd | 83 | 11 | 15 |
 
-These counts describe the sibling checkouts at the time of this probe. The import check reports each affected file and binding. The three graphs have 57 unresolved import sites. Sakura now links `ErrorBoundary`. Its behavior is checked against the original 13-step nsh case and repeated retries with nested owners. LivLiv links. Sakura still needs animation, audio, desktop and base component APIs. The mymd gaps include text editing, menus, dialogs and resizable panels. Its original segmented control runs in isolation from source and a detached archive.
+These counts describe the sibling checkouts at the time of this probe. The import check reports each affected file and binding. The three graphs have 35 unresolved import sites. Sakura now links `ErrorBoundary`. Its behavior is checked against the original 13-step nsh case and repeated retries with nested owners. LivLiv links. Sakura links its animation and Canvas imports. The remaining gaps include audio, desktop and base component APIs. The mymd gaps include text editing, menus, dialogs and resizable panels. Its original segmented control runs in isolation from source and a detached archive.
 
 The [compatibility suite](../scripts/compat.sh) covers local key bindings, clipboard and link permissions, platform selection, reactive accessibility settings, controlled tabs, radio groups, sliders, picker permissions and display changes. The [offscreen checks](../scripts/ci.sh) exercise AppKit's mounted keyboard targets and labels. Clipboard and URL tests stay isolated. Interactive open panels, live VoiceOver announcements, the system key-view loop, spring timing and interactions with other applications still need interactive validation.
 
