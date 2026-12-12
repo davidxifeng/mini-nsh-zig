@@ -6,11 +6,19 @@ import { Calls } from "callback-probe";
 const log = signal("ready");
 function ask(id: string) {
   const record = (name: string, result: string) => log.update(s => s + " " + name + "=" + result);
-  Calls.ask(id, false, result => record(id, result));
-  Calls.ask(id + "Sheet", true, result => record(id + "Sheet", result));
+  Calls.ask(id, false, false, result => record(id, result));
+  Calls.ask(id + "Sheet", true, false, result => record(id + "Sheet", result));
   if (id === "main") {
     void AlertDialog.show({title:"JS", actions:[{id:"ok", label:"OK"}]})
       .then(result => record("JS", String(result.action)));
+  }
+}
+
+const dismissed = signal("");
+function retract() {
+  for (const title of ["active", "keep", "queued", "last"]) {
+    Calls.ask(title, true, title === "active" || title === "queued", result =>
+      dismissed.update(s => s + title + "=" + result + " "));
   }
 }
 
@@ -21,6 +29,8 @@ function Page() {
     <If when={id === "main"}>
       <Text testID="open" onPress={() => Window.open(Page,{id:"side",kind:"panel",activate:false})}>Panel</Text>
       <Text testID="close" onPress={() => Window.get("side")?.close()}>Close</Text>
+      <Text testID="retract" onPress={retract}>Retract</Text>
+      <Text>{dismissed() + "end"}</Text>
       <Text>{log()}</Text>
     </If>
   </View>;

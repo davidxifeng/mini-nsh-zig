@@ -40,6 +40,10 @@ pub fn show(host: &Call, request: AlertDialogRequest) -> bool {
     host.request(5, &options.to_string(), "", request.id, answer)
 }
 
+pub fn close(host: &Call, id: u32) -> bool {
+    host.request(6, "", "", id, answer)
+}
+
 extern "C" fn answer(
     context: *const ModuleContext,
     id: u32,

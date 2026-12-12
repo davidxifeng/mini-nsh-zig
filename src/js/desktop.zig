@@ -13,7 +13,7 @@ pub const Recipient = union(enum) {
     js: *anyopaque,
     native: struct { context: *anyopaque, token: u32, answer: Answer },
 };
-const Task = struct { recipient: Recipient, bytes: usize, image_read: bool };
+const Task = struct { recipient: Recipient, bytes: usize, op: system.Op };
 
 extern fn qjs_desktop_finish(handle: *anyopaque, status: i32, value: ?[*]const u8, len: usize, width: u32, height: u32, pick: ?*anyopaque) void;
 
@@ -28,10 +28,27 @@ pub const Pending = struct {
         self.tasks.deinit(a);
     }
 
+    // NSH has already delivered a dismissed answer. Forget the recipient
+    // before AppKit ends the sheet so a racing user reply becomes a no-op.
+    pub fn closeAlert(self: *Pending, rt: *Runtime, context: *anyopaque, token: u32) !void {
+        var it = self.tasks.iterator();
+        while (it.next()) |entry| {
+            const task = entry.value_ptr.*;
+            if (task.op != .alert or task.recipient != .native) continue;
+            const dest = task.recipient.native;
+            if (dest.context != context or dest.token != token) continue;
+            const id = entry.key_ptr.*;
+            try rt.core.commands.append(rt.core.alloc, .{ .id = id, .op = .close_alert, .value = "", .extra = "" });
+            self.bytes -= task.bytes;
+            _ = self.tasks.remove(id);
+            return;
+        }
+    }
+
     pub fn resolve(self: *Pending, reply: system.Reply) void {
         const task = (self.tasks.fetchRemove(reply.id) orelse return).value;
         self.bytes -= task.bytes;
-        if (task.image_read) self.image_reads -= 1;
+        if (task.op == .read_image) self.image_reads -= 1;
         switch (task.recipient) {
             .discard => {},
             .js => |handle| qjs_desktop_finish(handle, reply.status, reply.value.ptr, reply.value.len, reply.width, reply.height, if (reply.pick) |p| p.data else null),
@@ -75,7 +92,7 @@ pub const Pending = struct {
         errdefer a.free(second);
         try self.tasks.ensureUnusedCapacity(rt.alloc, 1);
         try rt.core.commands.append(rt.core.alloc, .{ .id = id, .op = op, .value = first, .extra = second });
-        self.tasks.putAssumeCapacity(id, .{ .recipient = recipient, .bytes = bytes, .image_read = op == .read_image });
+        self.tasks.putAssumeCapacity(id, .{ .recipient = recipient, .bytes = bytes, .op = op });
         if (op == .read_image) self.image_reads += 1;
         self.bytes += bytes;
     }

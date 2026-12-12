@@ -119,6 +119,12 @@ impl Ops {
                     }
                     continue;
                 }
+                if let Command::CloseDialog(id) = command {
+                    if !dialog::close(host, id) {
+                        failure.get_or_insert("cannot dismiss module dialog");
+                    }
+                    continue;
+                }
                 if failure.is_some() {
                     continue;
                 }

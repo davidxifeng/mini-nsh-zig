@@ -42,7 +42,7 @@
         static const uint8_t cancelled[] = "{\"action\":null,\"value\":null}";
         for (NshAlertRequest *request in _queue) {
             NshMacRequest context = request.context;
-            request.reply(&context,1,cancelled,sizeof(cancelled)-1);
+            if (request.reply) request.reply(&context,1,cancelled,sizeof(cancelled)-1);
         }
     }
     [_queue removeAllObjects];
@@ -69,7 +69,7 @@
     _order = nil;
     _alert = nil;
     NshMacRequest context = request.context;
-    request.reply(&context, data ? 1 : -1, data.bytes, data.length);
+    if (request.reply) request.reply(&context, data ? 1 : -1, data.bytes, data.length);
     if (_queue.count) {
         if (_offscreen) [self present];
         else dispatch_async(dispatch_get_main_queue(), ^{ [self present]; });
@@ -182,6 +182,28 @@ void macos_alert(void **owner, NshMacSurface *s, const uint8_t *bytes, size_t le
     request.reply = reply;
     [session.queue addObject:request];
     [session present];
+}
+
+// The engine has already answered this request. A displayed sheet leaves
+// the queue through its normal completion handler, exactly once.
+void macos_alert_dismiss(void *ptr, uint64_t requestId) {
+    NSDictionary *sessions = (__bridge NSDictionary *)ptr;
+    for (NshAlerts *session in sessions.allValues) {
+        for (NSUInteger i = 0; i < session.queue.count; ++i) {
+            NshAlertRequest *request = session.queue[i];
+            if (request.context.id != requestId) continue;
+            request.reply = NULL;
+            if (i || !session.alert) {
+                [session.queue removeObjectAtIndex:i];
+            } else if (session.offscreen) {
+                [session finish:-1];
+            } else {
+                NSWindow *sheet = session.alert.window;
+                [sheet.sheetParent endSheet:sheet returnCode:NSModalResponseAbort];
+            }
+            return;
+        }
+    }
 }
 
 void macos_alert_close(void *ptr) {

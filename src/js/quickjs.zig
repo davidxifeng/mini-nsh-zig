@@ -76,6 +76,11 @@ export fn nsh_native_action(userdata: ?*anyopaque, raw: u32, data: [*]const u8, 
 }
 
 export fn nsh_native_request(userdata: ?*anyopaque, raw: u32, data: [*]const u8, len: usize, extra: [*]const u8, extra_len: usize, context: *anyopaque, token: u32, answer: @import("desktop.zig").Answer) bool {
+    if (raw == 6) {
+        const rt = QuickJsRuntime.fromPtr(userdata);
+        rt.desktop.closeAlert(rt, context, token) catch return false;
+        return true;
+    }
     return nativeCommand(userdata, raw, data[0..len], extra[0..extra_len], .{ .native = .{ .context = context, .token = token, .answer = answer } });
 }
 

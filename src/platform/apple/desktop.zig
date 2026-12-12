@@ -21,6 +21,7 @@ export fn nsh_menu_chosen(ctx: *const Context, tag: u32) void {
 }
 
 extern fn macos_alert(session: *?*anyopaque, surface: *anyopaque, data: [*]const u8, len: usize, ctx: *const Context, callback: Answer) void;
+extern fn macos_alert_dismiss(session: *anyopaque, id: u64) void;
 extern fn macos_alert_close(session: *anyopaque) void;
 extern fn macos_alert_pending(session: *anyopaque, root: u32, title: [*]const u8, len: usize) bool;
 extern fn macos_alert_test(session: *anyopaque, root: u32, data: [*]const u8, len: usize) u8;
@@ -157,6 +158,10 @@ pub const Service = struct {
                     const kind: u8 = if (cmd.op == .app_menu) 0 else if (cmd.op == .popup_menu) 1 else 2;
                     macos_set_menu(&self.menus, surface, kind, cmd.value.ptr, cmd.value.len, &ctx, batch);
                 } else if (cmd.op == .popup_menu) nsh_menu_chosen(&ctx, 0);
+                continue;
+            }
+            if (cmd.op == .close_alert) {
+                if (self.alerts) |session| macos_alert_dismiss(session, cmd.id);
                 continue;
             }
             if (cmd.op == .alert) {

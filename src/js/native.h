@@ -68,7 +68,7 @@ typedef struct {
     bool (*main_task)(JSContext*, void*, void (*finish)(void*, bool));
     // Native module actions use the same desktop permissions as JS.
     bool (*action)(JSContext*, uint32_t, const uint8_t*, size_t, const uint8_t*, size_t);
-    // Same operation codes as action, with 5 for an alert.
+    // Same operation codes as action, with 5 for an alert and 6 to cancel it by token.
     bool (*request)(MiniSet*, uint32_t, const uint8_t*, size_t, const uint8_t*, size_t, uint32_t, MiniAnswer);
 } MiniApi;
 

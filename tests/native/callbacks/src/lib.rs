@@ -50,7 +50,13 @@ impl Calls {
         unsafe { pthread_main_np() == 0 }
     }
 
-    pub fn ask(title: String, sheet: bool, callback: Callback<String>, cx: &mut ModuleCx) {
+    pub fn ask(
+        title: String,
+        sheet: bool,
+        dismiss: bool,
+        callback: Callback<String>,
+        cx: &mut ModuleCx,
+    ) {
         use nsh_core::{AlertDialogRequest, DialogButton, DialogButtonStyle, DialogInput};
         let answer = cx.dialog(AlertDialogRequest {
             id: 0,
@@ -71,6 +77,11 @@ impl Calls {
             input: (!sheet).then(|| DialogInput::new("").required(true).placeholder("Name")),
         });
         spawn(async move {
+            if dismiss {
+                let closer = answer.closer();
+                closer.close();
+                closer.close();
+            }
             let result = answer.await;
             callback.post(format!(
                 "{}/{}",

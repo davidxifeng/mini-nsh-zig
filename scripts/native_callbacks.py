@@ -96,7 +96,13 @@ with tempfile.TemporaryDirectory() as tmp:
             "--await-text", "2000 ready main=1/桜 side=0/ mainSheet=1/- JS=ok sideSheet=0/-",
             "--click-id", "side-ask", "--click-id", "close",
             "--await-text", "2000 ready main=1/桜 side=0/ mainSheet=1/- JS=ok sideSheet=0/- side=-1/- sideSheet=-1/-",
-            "--click-id", "open", "--click-id", "side-ask", "--await-alert", "id:side 1000 side")
+            "--click-id", "open", "--click-id", "side-ask", "--await-alert", "id:side 1000 side",
+            "--click-id", "retract", "--await-alert", "1000 keep",
+            "--await-text", "2000 active=-1/- queued=-1/- end",
+            "--answer-alert", '{"title":"keep","action":"1"}',
+            "--await-alert", "1000 last", "--answer-alert", '{"title":"last","key":"escape"}',
+            "--await-text", "2000 active=-1/- queued=-1/- keep=1/- last=0/- end",
+            "--await-alert", "id:side 1000 side")
         if mode == "--tsx":
             shutil.rmtree(project)
     run(*flags, "--bytecode", denied, "--host-params", '{"denied":true}',
