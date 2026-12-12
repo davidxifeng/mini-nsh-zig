@@ -1201,7 +1201,7 @@ static JSValue js_resize_panels(JSContext *ctx, JSValue self, int argc, JSValue 
     nsh_resize_panels((double *)data, len / (5 * sizeof(double)), index, delta);
     return JS_UNDEFINED;
 }
-extern void nsh_accessibility_label(void *, uint32_t, const char *, size_t, bool);
+extern void nsh_accessibility_label(void *, uint32_t, const char *, size_t, uint8_t);
 extern void nsh_request_focus(void *, uint32_t);
 extern void nsh_choice(void *, uint32_t, int);
 #include "qjs_touch.inc"
@@ -1231,10 +1231,10 @@ static void apply_rt_prop(JSContext* ctx, NshQjsRuntime* rt, uint32_t id, const 
         parse_style_obj(ctx, val, &st);
         bind_animated_style(rt, id, val);
         rt->cbs.set_style(rt->userdata, id, &st);
-    } else if (!strcmp(name, "accessibilityLabel") || !strcmp(name, "accessibilityDescription")) {
+    } else if (!strcmp(name, "accessibilityLabel") || !strcmp(name, "accessibilityDescription") || !strcmp(name, "__choiceValue")) {
         size_t len = 0;
         const char *s = JS_IsString(val) ? JS_ToCStringLen(ctx, &len, val) : NULL;
-        nsh_accessibility_label(rt->userdata, id, s ? s : "", len, !strcmp(name, "accessibilityDescription"));
+        nsh_accessibility_label(rt->userdata, id, s ? s : "", len, !strcmp(name, "__choiceValue") ? 2 : !strcmp(name, "accessibilityDescription"));
         if (s) JS_FreeCString(ctx, s);
     } else if (rt->cbs.set_test_id && !strcmp(name, "testID")) {
         size_t len = 0;
@@ -1364,7 +1364,7 @@ static JSValue js_menu_move(JSContext *ctx, JSValue self, int argc, JSValue *arg
     return JS_NewUint32(ctx,nsh_menu_move(get_rt(ctx)->userdata,args[0],args[1],args[2],args[3]));
 }
 
-extern void nsh_popup(void *, uint32_t, uint32_t, uint32_t, uint8_t, uint8_t, float, float);
+extern void nsh_popup(void *, uint32_t, uint32_t, uint32_t, uint8_t, uint8_t, float, float, bool);
 extern uint8_t nsh_popup_info(void *, uint32_t, float *);
 static JSValue js_popup(JSContext *ctx, JSValue self, int argc, JSValue *argv) {
     uint32_t id, trigger, anchor, side, align;
@@ -1374,7 +1374,7 @@ static JSValue js_popup(JSContext *ctx, JSValue self, int argc, JSValue *argv) {
         JS_ToUint32(ctx,&anchor,argv[2]) || JS_ToUint32(ctx,&side,argv[3]) ||
         JS_ToUint32(ctx,&align,argv[4]) || JS_ToFloat64(ctx,&gap,argv[5]) ||
         JS_ToFloat64(ctx,&margin,argv[6])) return JS_EXCEPTION;
-    nsh_popup(get_rt(ctx)->userdata,id,trigger,anchor,side,align,gap,margin);
+    nsh_popup(get_rt(ctx)->userdata,id,trigger,anchor,side,align,gap,margin,argc > 7 && JS_ToBool(ctx,argv[7]));
     return JS_UNDEFINED;
 }
 

@@ -537,7 +537,7 @@ extern void nsh_macos_splitter(void *, uint32_t, uint8_t);
         [super mouseDown:event];
         return;
     }
-    if (self.acceptsFirstResponder && self.surfacePtr && !self.surfacePtr->offscreen)
+    if (self.acceptsFirstResponder && self.choice != 19 && self.choice != 20 && self.surfacePtr && !self.surfacePtr->offscreen)
         [self.window makeFirstResponder:self];
     self.isPressed = YES;
     if (self.trackActive && self.surfacePtr && self.surfacePtr->on_active) {
@@ -1787,6 +1787,10 @@ void macos_view_set_input_style(NshMacSurface* surface, uint32_t node_id, float 
     if (font_size > 0.0f) {
         v.textField.font = [NSFont systemFontOfSize:(CGFloat)font_size];
     }
+}
+
+void macos_choice_value(NshMacSurface *surface, uint32_t node_id, const char *text, size_t len) {
+    surface->views[@(node_id)].accessibilityValue = len ? [[NSString alloc] initWithBytes:text length:len encoding:NSUTF8StringEncoding] : nil;
 }
 
 void macos_request_focus(NshMacSurface *surface, uint32_t node_id) {

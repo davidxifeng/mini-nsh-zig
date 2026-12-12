@@ -15,12 +15,14 @@ pub const Config = struct {
     alignment: Align = .center,
     gap: f32 = 0,
     margin: f32 = 0,
+    cover: bool = false,
 };
 pub const Placement = struct { x: f32, y: f32, side: Side, available: Size };
 pub const State = struct {
     config: Config,
     position: ?Placement = null,
     hidden: bool = false,
+    cover_center: ?f32 = null,
 };
 
 pub fn place(config: Config, anchor: Rect, size: Size, viewport: Size, rtl: bool) Placement {

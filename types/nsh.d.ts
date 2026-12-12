@@ -886,6 +886,32 @@ declare module "nsh/base" {
     empty?: JSX.Element;
     onQueryChange?: (e: {query: string}) => void;
   }
+  export interface SelectItem {
+    value: string;
+    title: string;
+    disabled?: boolean;
+    group?: string;
+  }
+  export interface SelectEntry extends SelectItem { index: number; disabled: boolean }
+  export interface SelectGroup { title: string }
+  export interface SelectProps extends OptionParts, MenuProps {
+    items?: readonly SelectItem[];
+    value?: string | null;
+    defaultValue?: string;
+    disabled?: boolean;
+    accessibilityLabel?: string;
+    cover?: boolean;
+    cleanable?: boolean;
+    clearButton?: JSX.Element;
+    clearButtonClass?: string;
+    clearButtonStyle?: Style;
+    clearButtonAccessibilityLabel?: string;
+    searchPlaceholder?: string;
+    renderItem?: (entry: SelectEntry) => JSX.Element;
+    renderGroup?: (group: SelectGroup) => JSX.Element;
+    onChange?: (e: {value: string | null}) => void;
+  }
+  export function Select(props: SelectProps): JSX.Element;
   export interface CommandItem {
     id: string;
     label: string;

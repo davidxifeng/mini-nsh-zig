@@ -504,6 +504,13 @@ run_case tests/compat/ListAnchor.tsx --expect-text '0 starts 0 ends' --scroll-id
   --scroll-id 'messages 30' --scroll-id 'messages 10' --expect-text '1 starts 0 ends' \
   --scroll-id 'messages 500' --scroll-id 'messages 500' --expect-text '1 starts 1 ends' \
   --scroll-id 'messages 0' --expect-text '2 starts 1 ends'
+run_case tests/compat/Select.tsx --viewport 380x500 --expect-label "picker Choose" --expect-text "b/0" \
+  --focus-id picker --key down --expect-text "true triggerPress" --expect-text Apple \
+  --expect-style "label:Berry backgroundColor #ff0000ff" --expect-style "label:Locked backgroundColor #888888ff" \
+  --click "30 156" --expect-text "b/0" --expect-absent Apple --key down --key up --key enter --expect-text "a/1" --expect-text 'false select' \
+  --key c --expect-text 'c/2' --advance-ms 1000 --key space --key down --key down --key enter --expect-text 'b/3' \
+  --press-id picker --key tab --expect-absent Apple --expect-text 'false focus' \
+  --blur-id picker --press-id picker --click '350 450' --expect-absent Apple --expect-text 'false pressOutside'
 run_case tests/compat/Command.tsx --viewport 360x480 --expect-text 'lit 0' --focus-id search --key down \
   --expect-text 'lit 2' --key enter --expect-text 'chosen 2' --press-id jump --expect-text 'lit 8000' \
   --expect-text 'Item 8000' --press-id inspect --expect-text '10000/true' --fill-id 'search tokyo' \
@@ -636,10 +643,21 @@ run_editor_reference() {
 
 if [[ -n "${NSH_ROOT:-}" ]]; then
   run_editor_reference
-  for fixture in command command-parts; do
+  for fixture in command command-parts select; do
     cat "$NSH_ROOT/tests/compat/cases/base/base-$fixture.tsx" > "$tmp/$fixture.tsx"
     printf '\nimport {mount} from "nsh"; mount(App);\n' >> "$tmp/$fixture.tsx"
   done
+  run_case "$tmp/select.tsx" --viewport 390x920 --expect-text OpenAtStart --key escape --expect-absent OpenAtStart \
+    --press-id fruit --expect-text 'Open: true triggerPress' --expect-text '[Fruits]' --expect-text 'Life: open' \
+    --press-id label:Cherry --expect-text 'Changed: cherry 1' --expect-text 'Open: false select' \
+    --expect-text 'Life: closed' --expect-text 'Fruit: Cherry' --press-id fruit --key enter \
+    --expect-text 'Changed: cherry 1' --expect-absent Cherry --press ShowFruit --key escape --expect-text 'Heard: cancel' \
+    --press-id pinned --press-id label:Carrot --expect-text 'Asked: carrot' --press-id own --press-id label:Apple \
+    --press-id label:ClearOwn --expect-text 'Own: null' --press-id find --fill-id 'find-search AN' \
+    --expect-text Banana --expect-absent Apple --fill-id 'find-search zzz' --expect-text 'Nothing found' \
+    --key escape --expect-absent 'Nothing found' --press-id ask --fill-id 'label:AskField rr' \
+    --expect-text 'Che_rr_y' --key escape --expect-text 'Query: none' --press-id preset --expect-text Carrot \
+    --expect-absent Apple --key escape
   run_case "$tmp/command.tsx" --viewport 390x920 --expect-text "Lit: new" --expect-text "New File +key" \
     --expect-text "Remote Two" --expect-text "Server A" --expect-text "Gamma" \
     --press "Profile" --expect-text 'Chosen: profile' --focus-id label:Commands --key down \

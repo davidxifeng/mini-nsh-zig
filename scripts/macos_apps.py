@@ -505,6 +505,21 @@ mount(() => <View style={{width:700,height:420}}>
       "--expect-dialog", '{"role":"none"}', "--expect-absent", "Done"],
           lambda root: copy(root, "sakura", "nsh.json", "theme.json", "src/ui/Sheet.tsx", "src/ui/Icon.tsx",
                             "src/ui/IconButton.tsx", "src/ui/motion.ts"))
+    probe(directory, "sakura-select", """
+import { mount, signal, Text, View } from "nsh";
+import { Select } from "./src/ui/Select";
+const model = signal<string | null>("fast");
+mount(() => <View style={{width:360}}>
+  <Select value={model()} items={[{value:"fast",title:"Fast"},{value:"locked",title:"Beta",disabled:true},
+    {value:"hd",title:"Studio HD"}]} onChange={model.set} testID="model" accessibilityLabel="Model"/>
+  <Text>Model {model()}</Text>
+</View>);
+""", ["--viewport", "420x360", "--expect-label", "model Model", "--expect-text", "Model fast",
+      "--press-id", "model", "--advance-ms", "250", "--expect-text", "Studio HD", "--key", "down", "--key", "enter",
+      "--advance-ms", "250", "--expect-text", "Model hd", "--expect-absent", "Beta",
+      "--press-id", "model", "--advance-ms", "250", "--press", "Fast", "--advance-ms", "250",
+      "--expect-text", "Model fast", "--expect-absent", "Studio HD"],
+          lambda root: copy(root, "sakura", "nsh.json", "theme.json", "src/ui/Select.tsx", "src/ui/Icon.tsx", "src/ui/motion.ts"))
     probe(directory, "sakura-command", """
 import { mount, signal, Text, View } from "nsh";
 import { CommandPalette } from "./src/ui/CommandPalette";

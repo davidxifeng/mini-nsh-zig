@@ -773,17 +773,21 @@ function anchored(props,menu) {
     prop(trigger,"onPress",() => state.request(!state.open(),"triggerPress"));
     insert(owner,trigger);
   }
+  return mountAnchored(owner,trigger,props,state,menu);
+}
+
+function mountAnchored(owner,trigger,props,state,menu,select) {
   const mounted = signal(false);
   cond(owner, () => state.open() || mounted(), () => {
     const box = element("popup");
     insert(owner,box);
-    if (!menu) forward(box,props,"testID");
+    if (!menu && !select) forward(box,props,"testID");
     popupAppearance(box,props,state,mounted);
     dismissOnEscape(state);
     prop(box,"__outside",() => state.cancel("pressOutside","closeOnPressOutside"));
     effect(() => popup(box,trigger ?? 0,props.anchor?.id ?? trigger ?? 0,
-      sides.indexOf(props.placement ?? "bottom"),alignments.indexOf(props.align ?? (menu ? "start" : "center")),
-      props.offset ?? 0,props.margin ?? 0));
+      sides.indexOf(props.placement ?? "bottom"),alignments.indexOf(props.align ?? (menu || select ? "start" : "center")),
+      props.offset ?? 0,props.margin ?? 0,!!select && props.cover !== false && select.value() != null));
     let opened = false;
     if ("onOpen" in props || "onClose" in props || "onPosition" in props) {
       prop(box,"onLayout",({bounds}) => {
@@ -795,7 +799,8 @@ function anchored(props,menu) {
       });
       cleanup(() => { if (opened) props.onClose?.(); });
     }
-    if (menu) menuContent(box,props,state);
+    if (select) optionPanel(box,props,select);
+    else if (menu) menuContent(box,props,state);
     else content(box,props.children);
   });
   return owner;

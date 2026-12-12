@@ -366,7 +366,7 @@ pub const Core = struct {
                     self.alloc.free(copy);
                     return err;
                 };
-                try self.pending_ops.append(self.alloc, .{ .set_label = .{ .id = st.id, .text = copy, .description = st.description } });
+                try self.pending_ops.append(self.alloc, .{ .set_label = .{ .id = st.id, .text = copy, .description = st.description, .value = st.value } });
             },
             .set_text => |st| {
                 const duped = try self.alloc.dupe(u8, st.text);
@@ -776,7 +776,16 @@ pub const Core = struct {
             }
             if (hidden) continue;
             const rect = self.taffy.getLayout(node.taffy_id);
-            const result = popup.place(entry.config, .{ .x = frame[4], .y = frame[5], .w = frame[2], .h = frame[3] }, .{ .w = rect.w, .h = rect.h }, self.viewport, false);
+            var result = popup.place(entry.config, .{ .x = frame[4], .y = frame[5], .w = frame[2], .h = frame[3] }, .{ .w = rect.w, .h = rect.h }, self.viewport, false);
+            if (entry.config.cover) {
+                // Keep the opening alignment stable as the user scrolls or
+                // filters the menu. The selected row is a mounted child.
+                if (entry.cover_center == null) entry.cover_center = self.selectedCenter(node);
+                if (entry.cover_center) |center| {
+                    const edge = @max(0, entry.config.margin);
+                    result.y = @max(edge, @min(frame[5] + frame[3] / 2 - center, self.viewport.h - rect.h - edge));
+                }
+            }
             const changed = entry.position == null or !std.meta.eql(result, entry.position.?);
             if (unchanged and !changed) continue;
             entry.position = result;
@@ -1204,6 +1213,15 @@ pub const Core = struct {
             },
             .set_label => |op_label| {
                 const node = self.getNodeMut(op_label.id) orelse return;
+                if (op_label.value) {
+                    const value = try self.alloc.dupe(u8, op_label.text);
+                    owned_strings.append(self.alloc, value) catch |err| {
+                        self.alloc.free(value);
+                        return err;
+                    };
+                    try items.append(self.alloc, .{ .choice_value = .{ .id = op_label.id, .text = value } });
+                    return;
+                }
                 if (op_label.description) {
                     const next = try self.alloc.dupe(u8, op_label.text);
                     if (node.pending_description) |old| self.alloc.free(old);
@@ -1436,6 +1454,19 @@ pub const Core = struct {
             if (target != 0) self.setInteractionState(target, null, null, true);
         }
         return target;
+    }
+
+    fn selectedCenter(self: *const Core, parent: *const Node) ?f32 {
+        for (parent.children.items) |id| {
+            const child = self.getNode(id) orelse continue;
+            if (child.style.display == .none or child.tag.isOverlay()) continue;
+            const frame = self.taffy.getLayout(child.taffy_id);
+            if (child.choice == .option_selected) return frame.y + frame.h / 2;
+            if (!child.choice.isOption()) {
+                if (self.selectedCenter(child)) |offset| return frame.y + offset - child.scroll_y;
+            }
+        }
+        return null;
     }
 
     // Use this commit's layout, including wrappers. A nested tab list

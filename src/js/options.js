@@ -41,13 +41,14 @@ function optionResults(index, readQuery, separators) {
   });
 }
 
-function typeahead(read, choose) {
+function typeahead(read, choose, space) {
   let prefix = "", timer;
   cleanup(() => clearTimeout(timer));
   const letters = {};
-  for (const c of "abcdefghijklmnopqrstuvwxyz0123456789") letters[c] = () => {
+  for (const c of "abcdefghijklmnopqrstuvwxyz0123456789 ") letters[c === " " ? "space" : c] = () => {
+    if (c === " " && !prefix) return space();
     clearTimeout(timer);
-    timer = setTimeout(() => {prefix = "";}, 700);
+    timer = setTimeout(() => {prefix = "";}, 1000);
     const {items,current} = read();
     const start = items.findIndex(row => row.id === current);
     const next = prefix + c;
@@ -58,7 +59,8 @@ function typeahead(read, choose) {
       if (!items[i].entry.disabled && items[i].folded.startsWith(prefix)) return choose(items[i]);
     }
   };
-  keymap.bind(letters,{when:"notEditing"});
+  for (const c of "abcdefghijklmnopqrstuvwxyz") letters["shift+"+c] = letters[c];
+  keymap.bind(letters,{when:"notEditing",overFocused:true});
 }
 
 function optionPanel(parent, props, select) {
@@ -129,6 +131,10 @@ function optionPanel(parent, props, select) {
       {...options,repeat:true});
     keymap.bind({home:()=>move(-Infinity),end:()=>move(Infinity)},{when:"notEditing"});
     keymap.bind("enter",()=>choose(active),options);
+    if (select) {
+      const tab = ()=>select.dismiss();
+      keymap.bind({tab,"shift+tab":tab},{when:"always",passThrough:true});
+    }
     // Leave an unhandled Escape to a dialog surrounding the command.
     if (command) cond(parent,()=>!!(props.onCancel || (searchable() && query())),()=>{
       keymap.bind("escape",() => {
@@ -137,8 +143,7 @@ function optionPanel(parent, props, select) {
       },options);
     },null,true);
     if (!searchable()) {
-      keymap.bind("space",()=>choose(active),options);
-      typeahead(()=>({items:results().enabled,current:active}),row => highlight(row.id));
+      typeahead(()=>({items:results().enabled,current:active}),row=>highlight(row.id),()=>choose(active));
     }
   }
 
@@ -254,6 +259,7 @@ function optionPanel(parent, props, select) {
       if (next == null && (command || state.query || (first && select?.direction))) {
         next = state.enabled[first && select?.direction < 0 ? state.enabled.length-1 : 0]?.id ?? null;
       }
+      if (first && select) select.direction = 0;
       if (reset) scroll?.scrollTo({y:0});
       highlight(next);
     });
@@ -283,4 +289,68 @@ export function Command(props) {
     });
   }
   return node;
+}
+
+export function Select(props) {
+  const index = computed(()=>optionIndex(props.items,false));
+  const own = signal(props.defaultValue ?? null);
+  const value = () => props.value === undefined ? own() : props.value;
+  const current = computed(()=>index().find(item=>item.id === value()));
+  const width = signal(0), focused = signal(false);
+  const panel = Object.create(props,{
+    popupStyle:{get:()=>({minWidth:width(),...props.popupStyle})},
+    open:{get:()=>props.disabled ? false : props.open}
+  });
+  const state = popupState(panel);
+  const open = () => !props.disabled && state.open();
+  const owner = createView();
+  for (const key of ["class","className","style","ref"]) forward(owner,props,key);
+  const trigger = props.trigger ?? createView();
+  if (!("trigger" in props)) {
+    const label = createText("");
+    bindText(label,()=>current()?.title ?? props.placeholder ?? "");
+    insert(trigger,label);
+  }
+  function change(next) {
+    if (props.disabled || value() === next) return;
+    if (props.value === undefined) own.set(next);
+    props.onChange?.({value:next});
+  }
+  const select = {
+    index,value,open,direction:0,dismiss:()=>state.request(false,"focus"),
+    choose(id) {
+      if (open()) batch(()=>{change(id); state.request(false,"select");});
+    }
+  };
+  function toggle(direction) {
+    if (props.disabled) return;
+    select.direction = direction;
+    state.request(!open(),"triggerPress");
+  }
+  forward(trigger,props,"testID");
+  forward(trigger,props,"disabled");
+  forward(trigger,props,"accessibilityLabel");
+  bindProp(trigger,"__choice",()=>open() ? 20 : 19);
+  bindProp(trigger,"__choiceValue",()=>current()?.title ?? "");
+  prop(trigger,"onLayout",e=>width.set(e.bounds.size.width));
+  prop(trigger,"onFocus",()=>focused.set(true));
+  prop(trigger,"onBlur",()=>focused.set(false));
+  prop(trigger,"onPress",()=>toggle(0));
+  insert(owner,trigger);
+  cond(owner,()=>focused() && !props.disabled && !open(),()=>{
+    const first = ()=>toggle(1);
+    keymap.bind({down:first,up:()=>toggle(-1),enter:first},{overFocused:true});
+    typeahead(()=>({items:index(),current:value()}),row=>change(row.id),first);
+  },null,true);
+  if ("cleanable" in props) cond(owner,()=>props.cleanable && value()!=null,()=>{
+    const clear = createView();
+    bindProp(clear,"class",()=>props.clearButtonClass);
+    bindProp(clear,"style",()=>props.clearButtonStyle);
+    bindProp(clear,"accessibilityLabel",()=>props.clearButtonAccessibilityLabel ?? "Clear");
+    forward(clear,props,"disabled");
+    prop(clear,"onPress",()=>change(null));
+    content(clear,props.clearButton ?? "×");
+    return clear;
+  });
+  return mountAnchored(owner,trigger,panel,{...state,open},false,select);
 }

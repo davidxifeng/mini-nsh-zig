@@ -483,7 +483,7 @@ pub const Op = union(enum) {
     splitter: @import("resizable.zig").Handle,
     slider: @import("slider.zig").Update,
     slider_part: struct { id: NodeId, role: @import("slider.zig").Role },
-    set_label: struct { id: NodeId, text: []const u8, description: bool = false },
+    set_label: struct { id: NodeId, text: []const u8, description: bool = false, value: bool = false },
     request_focus: NodeId,
     set_choice: struct { id: NodeId, role: Choice },
     create_template: struct { id: NodeId, template: *Template },
