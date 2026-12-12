@@ -1787,3 +1787,20 @@ test "tsx: direct host attributes bypass spread helpers" {
     try testing.expect(std.mem.indexOf(u8, code, "__rt.bindProp") != null);
     try testing.expectError(error.InvalidSyntax, tsx.compile(testing.allocator, "const x = <View {...} />;"));
 }
+
+test "tsx: assertions erase only in value and declaration positions" {
+    const code = try tsx.compile(testing.allocator,
+        \\let a!: { value: string };
+        \\class Holder { field!: string; }
+        \\const f = (flag: boolean) => flag ? a!.value! : get()![0]!;
+        \\const x = f!(!!a) !== "!" && a != null;
+        \\const literal = /wow![!]/;
+        \\if (flag) !run();
+        \\function negate() { return !true; }
+        \\x /* comment */
+        \\!next();
+    );
+    defer testing.allocator.free(code);
+    for ([_][]const u8{ "let a;", "field;", "flag ? a.value : get()[0];", "f(!!a) !== \"!\" && a != null", "/wow![!]/", "if (flag) !run()", "return !true", "\n!next()" }) |part|
+        try testing.expect(std.mem.indexOf(u8, code, part) != null);
+}

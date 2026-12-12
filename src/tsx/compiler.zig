@@ -505,6 +505,26 @@ const Parser = struct {
         return false;
     }
 
+    // A regexp body can contain arbitrary bangs, JSX delimiters and braces.
+    // Only try to read one where a new expression can start.
+    fn regexEnd(self: *const Parser) ?usize {
+        var i = self.pos + 1;
+        var in_class = false;
+        while (i < self.src.len) : (i += 1) switch (self.src[i]) {
+            '\\' => i += 1,
+            '\n', '\r' => return null,
+            '[' => in_class = true,
+            ']' => in_class = false,
+            '/' => if (!in_class) {
+                i += 1;
+                while (i < self.src.len and isIdentChar(self.src[i])) : (i += 1) {}
+                return i;
+            },
+            else => {},
+        };
+        return null;
+    }
+
     fn compileProgram(self: *Parser, out: *std.ArrayList(u8)) CompileError!void {
         try self.compileUntil(out, 0);
     }
@@ -516,16 +536,31 @@ const Parser = struct {
         defer self.nesting.shrinkRetainingCapacity(base);
         var variable = false;
         var previous: u8 = 0;
+        var can_assert = false;
+        var class_header = false;
+        var control = false;
 
         while (self.pos < self.src.len) {
+            const gap = self.pos;
             try self.skipWsAndComments(out);
             if (self.pos >= self.src.len) break;
 
             const c = self.src[self.pos];
+            // Postfix ! has a no-line-terminator restriction. Keep prefix
+            // negation and the != / !== operators intact, including in JSX.
+            if (c == '!' and can_assert and self.peekAt(1) != '=' and
+                std.mem.indexOfAny(u8, self.src[gap..self.pos], "\r\n") == null)
+            {
+                self.pos += 1;
+                continue;
+            }
+            can_assert = false;
             const prev = previous;
             previous = c;
             const binding = variable;
             variable = false;
+            const condition = control;
+            control = false;
             if (stop_char != 0 and c == stop_char and self.nesting.items.len == base) {
                 return;
             }
@@ -540,11 +575,22 @@ const Parser = struct {
 
             if (c == '"' or c == '\'') {
                 try self.copyStringLiteral(out);
+                can_assert = true;
                 continue;
             }
             if (c == '`') {
                 try self.copyTemplateLiteral(out);
+                can_assert = true;
                 continue;
+            }
+            if (c == '/' and self.jsx_allowed) {
+                if (self.regexEnd()) |end| {
+                    try out.appendSlice(self.alloc, self.src[self.pos..end]);
+                    self.pos = end;
+                    self.jsx_allowed = false;
+                    can_assert = true;
+                    continue;
+                }
             }
 
             if (c == '<' and self.jsx_allowed) {
@@ -561,6 +607,7 @@ const Parser = struct {
                 if (generic and self.tryStripCallTypeArgs()) continue;
                 if (fragment or (name.len > 0 and (isUpper(name[0]) or member))) {
                     _ = try self.compileJsxElement(out, null);
+                    can_assert = true;
                     self.jsx_allowed = false;
                     continue;
                 }
@@ -581,14 +628,28 @@ const Parser = struct {
                     self.pos = save;
                 }
                 variable = std.mem.eql(u8, ident, "const") or std.mem.eql(u8, ident, "let") or std.mem.eql(u8, ident, "var");
+                if (prev != '.' and std.mem.eql(u8, ident, "class")) {
+                    const save = self.pos;
+                    try self.skipWsAndComments(null);
+                    class_header = self.peek() == '{' or isIdentStart(self.peek() orelse 0);
+                    self.pos = save;
+                }
+                control = prev != '.' and (std.mem.eql(u8, ident, "if") or
+                    std.mem.eql(u8, ident, "while") or std.mem.eql(u8, ident, "for"));
                 try out.appendSlice(self.alloc, ident);
                 _ = self.tryStripCallTypeArgs();
                 // Only bindings can have type annotations. Object properties
                 // and ternary alternatives must keep their colons.
-                if (binding or (self.nesting.items.len > base and self.nesting.getLastOrNull() == '(' and (prev == '(' or prev == ','))) {
+                const scope = if (self.nesting.items.len > base) self.nesting.getLastOrNull() else null;
+                const parameter = scope == '(' and (prev == '(' or prev == ',');
+                const field = scope == 'C' and (prev == '{' or prev == ';');
+                if (binding or parameter or field) {
                     const save = self.pos;
                     self.skipWs();
-                    if (self.peek() == '?' and self.peekAt(1) == ':') self.pos += 1;
+                    if ((binding or field) and self.peek() == '!' and self.peekAt(1) != '=') {
+                        self.pos += 1;
+                        self.skipWs();
+                    } else if (self.peek() == '?' and self.peekAt(1) == ':') self.pos += 1;
                     if (self.peek() == ':') {
                         self.pos += 1;
                         self.skipWs();
@@ -596,28 +657,37 @@ const Parser = struct {
                     } else self.pos = save;
                 }
 
-                if (std.mem.eql(u8, ident, "return") or
+                if (prev != '.' and (std.mem.eql(u8, ident, "return") or
+                    std.mem.eql(u8, ident, "throw") or
+                    std.mem.eql(u8, ident, "typeof") or
+                    std.mem.eql(u8, ident, "void") or
+                    std.mem.eql(u8, ident, "delete") or
+                    std.mem.eql(u8, ident, "await") or
+                    std.mem.eql(u8, ident, "yield") or
+                    std.mem.eql(u8, ident, "in") or
+                    std.mem.eql(u8, ident, "instanceof") or
                     std.mem.eql(u8, ident, "else") or
                     std.mem.eql(u8, ident, "case") or
                     std.mem.eql(u8, ident, "export") or
-                    std.mem.eql(u8, ident, "default"))
+                    std.mem.eql(u8, ident, "default")))
                 {
                     self.jsx_allowed = true;
                 } else {
                     self.jsx_allowed = false;
+                    can_assert = true;
                 }
                 continue;
             }
 
             if (c == '(') {
-                try self.nesting.append(self.alloc, '(');
+                try self.nesting.append(self.alloc, if (condition) 'S' else '(');
                 try out.append(self.alloc, c);
                 self.pos += 1;
                 self.jsx_allowed = true;
                 continue;
             }
             if (c == ')') {
-                if (self.nesting.items.len > base) _ = self.nesting.pop();
+                const statement = self.nesting.items.len > base and self.nesting.pop().? == 'S';
                 try out.append(self.alloc, c);
                 self.pos += 1;
                 // Strip function return type `): ReturnType {` or `): ReturnType =>`
@@ -629,11 +699,13 @@ const Parser = struct {
                     self.skipTypeExpr(.result);
                     if (self.peek() != '{' and !self.startsWith("=>")) self.pos = save;
                 } else self.pos = save;
-                self.jsx_allowed = false;
+                self.jsx_allowed = statement;
+                can_assert = !statement;
                 continue;
             }
             if (c == '{') {
-                try self.nesting.append(self.alloc, '{');
+                try self.nesting.append(self.alloc, if (class_header) 'C' else '{');
+                class_header = false;
                 try out.append(self.alloc, c);
                 self.pos += 1;
                 self.jsx_allowed = true;
@@ -658,6 +730,7 @@ const Parser = struct {
                 try out.append(self.alloc, c);
                 self.pos += 1;
                 self.jsx_allowed = false;
+                can_assert = true;
                 continue;
             }
 
@@ -670,6 +743,7 @@ const Parser = struct {
 
             try out.append(self.alloc, c);
             self.pos += 1;
+            can_assert = std.ascii.isDigit(c);
             self.jsx_allowed = switch (c) {
                 '=', ',', '?', ':', ';', '&', '|', '!', '+' => true,
                 else => false,
