@@ -613,13 +613,15 @@ mount(() => <View>
       "--expect-desktop", '{"shortcuts":1,"quitMode":"explicit"}', "--desktop-event", '{"event":"trayClick"}',
       "--desktop-event", '{"event":"trayMenu","path":["Toggle Desktop Pet"]}',
       "--desktop-event", '{"event":"shortcut","key":"mod+shift+k"}', "--expect-text", "app quick pet quick",
-      "--desktop-event", '{"event":"lastWindowClosed"}', "--expect-desktop", '{"hidden":true,"quit":false}',
+      "--desktop-event", '{"event":"closePress","reason":"closeButton"}', "--expect-desktop", '{"hidden":true,"quit":false,"shortcuts":1}',
       "--desktop-event", '{"event":"reopen"}', "--expect-desktop", '{"hidden":false}', "--expect-text", "app quick pet quick main",
       "--press", "Rebind", "--await-native", "500", "--desktop-event", '{"event":"shortcut","key":"mod+shift+k","absent":true}',
       "--desktop-event", '{"event":"shortcut","key":"mod+alt+space"}', "--expect-text", "app quick pet quick main new",
       "--press", "Hide tray", "--expect-desktop", '{"tray":false}', "--expect-desktop", '{"quitMode":"platform"}',
+      "--desktop-event", '{"event":"closePress","reason":"shortcut"}', "--expect-desktop", '{"hidden":true,"quit":false}',
+      "--desktop-event", '{"event":"reopen"}', "--expect-desktop", '{"hidden":false}', "--expect-text", "app quick pet quick main new main",
       "--press", "Restore tray", "--desktop-event", '{"event":"trayMenu","path":["Quit Sakura"]}',
-      "--expect-text", "app quick pet quick main new quit", "--expect-desktop", '{"quit":true,"shortcuts":0}',
+      "--expect-text", "app quick pet quick main new main quit", "--expect-desktop", '{"quit":true,"shortcuts":0}',
       "--expect-desktop", '{"tray":false}'],
           lambda root: copy(root, "sakura", "nsh.json", "theme.json", "src/services/desktopWindows.ts"))
     probe(directory, "sakura-sheet", """
