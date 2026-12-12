@@ -958,6 +958,12 @@ declare module "nsh/base" {
   export type EditorCommand = "fold" | "unfold" | "foldAll" | "unfoldAll" | "foldSelection" | "foldRecursive" | "unfoldRecursive" |
     "copy" | "cut" | "paste" | "findNext" | "findPrevious" | "selectAll" | "undo" | "redo" | "findWithSelection" |
     "showCompletions" | "transformToUppercase" | "transformToLowercase";
+  export interface EditorHoverEvent {
+    position: EditorPosition; offset: number; range: EditorRange;
+    pagePosition: {x:number;y:number}; pageBounds: EditorBounds["pageBounds"];
+    modifiers: import("nsh").Modifiers; diagnostics: EditorDiagnostic[];
+  }
+  export interface EditorTextPressEvent extends Omit<EditorHoverEvent,"pageBounds" | "diagnostics"> { clicks: number }
   export interface EditorBounds {
     bounds: import("nsh").Measurement["bounds"];
     pageBounds: import("nsh").Measurement["bounds"];
@@ -1018,6 +1024,9 @@ declare module "nsh/base" {
     fontFamily?: string;
     fontSize?: number;
     lineHeight?: number;
+    onHover?: (event: EditorHoverEvent) => void;
+    onHoverEnd?: () => void;
+    onTextPress?: (event: EditorTextPressEvent) => void;
     onScroll?: (event: EditorScrollEvent) => void;
     minRows?: number;
     maxRows?: number;

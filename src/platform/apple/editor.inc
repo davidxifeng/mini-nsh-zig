@@ -15,6 +15,13 @@ extern bool nsh_lines_edit(NshLines *,NSUInteger,NSUInteger,const unichar *,NSUI
 @property(nonatomic) BOOL numbers, guides, highlightRow;
 @property(nonatomic) NSUInteger tabSize;
 @property(nonatomic,copy) NSDictionary *parts;
+@property(nonatomic,strong) NSTrackingArea *tracker;
+@property(nonatomic,strong) NSTimer *hoverTimer;
+@property(nonatomic) NSRange hoverWord;
+@property(nonatomic) NSPoint hoverPoint;
+@property(nonatomic) NSEventModifierFlags hoverFlags;
+@property(nonatomic) BOOL wantsHover, wantsPress;
+- (void)endHover;
 @property(nonatomic) BOOL folding;
 @property(nonatomic,copy) NSIndexSet *foldStarts,*foldHeaders,*hiddenRows;
 - (BOOL)hiddenAt:(NSUInteger)at;
@@ -130,6 +137,7 @@ static NSRange editor_range(NSArray *pair, NSUInteger length) {
 #include "editor_annotations.inc"
 #include "editor_lines.inc"
 #include "editor_folds.inc"
+#include "editor_pointer.inc"
 - (BOOL)syntaxSuspended { return self.composing || self.transactions || self.hasMarkedText; }
 - (void)configureSyntax:(NSDictionary *)spec {
     BOOL dark = [spec[@"dark"] boolValue];
@@ -162,7 +170,7 @@ static NSRange editor_range(NSArray *pair, NSUInteger length) {
     self.ghost = nil;
 }
 - (void)viewWillMoveToWindow:(NSWindow *)window {
-    if (!window) [self clearSuggestions];
+    if (!window) { [self clearSuggestions]; [self endHover]; }
     [super viewWillMoveToWindow:window];
 }
 - (void)positionSuggestions {
@@ -237,6 +245,7 @@ static NSRange editor_range(NSArray *pair, NSUInteger length) {
 - (void)textStorage:(NSTextStorage *)storage didProcessEditing:(NSTextStorageEditActions)mask
               range:(NSRange)range changeInLength:(NSInteger)delta {
     if (!(mask & NSTextStorageEditedCharacters)) return;
+    [self endHover];
     [self indexRange:range removed:range.length-delta];
     [self.syntax edit:range delta:delta];
     if (self.applying) return;
@@ -372,6 +381,7 @@ static NSRange editor_range(NSArray *pair, NSUInteger length) {
     self.textContainer.containerSize = NSMakeSize(self.wrapLines ? MAX(1,area.width-2*self.textContainerInset.width) : CGFLOAT_MAX,CGFLOAT_MAX);
 }
 - (void)scrolled:(NSNotification *)note {
+    [self endHover];
     [self.gutter setNeedsDisplay:YES];
     if (!self.needsMetrics && !self.applying) {
         [self positionSuggestions];
@@ -508,6 +518,7 @@ static NSRange editor_range(NSArray *pair, NSUInteger length) {
     [self reportMetrics];
 }
 - (void)configure:(NSDictionary *)spec {
+    [self configurePointer:spec];
     self.observeMetrics = [spec[@"metrics"] boolValue];
     self.readOnly = [spec[@"readOnly"] boolValue];
     self.editable = !self.readOnly && !self.host.disabled;
@@ -637,8 +648,16 @@ static NSRange editor_range(NSArray *pair, NSUInteger length) {
 }
 @end
 
+// AppKit can restore the system scroller preference during a run-loop
+// turn. NSH draws scrollbars over the text and never reserves a column.
+@interface NshEditorScroll : NSScrollView
+@end
+@implementation NshEditorScroll
+- (void)setScrollerStyle:(NSScrollerStyle)style { [super setScrollerStyle:NSScrollerStyleOverlay]; }
+@end
+
 static void create_editor(NshHostView *host) {
-    NSScrollView *scroll = [[NSScrollView alloc] initWithFrame:NSMakeRect(0,0,1,1)];
+    NSScrollView *scroll = [[NshEditorScroll alloc] initWithFrame:NSMakeRect(0,0,1,1)];
     scroll.drawsBackground = NO;
     scroll.borderType = NSNoBorder;
     scroll.automaticallyAdjustsContentInsets = NO;
@@ -783,6 +802,10 @@ bool macos_test_editor(NshMacSurface *s, uint32_t node_id, const char *bytes, si
             if (editor_range(arg,NSUIntegerMax-1).location == NSNotFound) return false;
         } else if ([key isEqual:@"span"]) {
             if (![arg isKindOfClass:NSDictionary.class]) return false;
+        } else if ([key isEqual:@"hover"] || [key isEqual:@"pressAt"]) {
+            if (editor_range(arg,NSUIntegerMax-1).location == NSNotFound) return false;
+        } else if ([key isEqual:@"platform"] || [key isEqual:@"leave"]) {
+            if (![arg isKindOfClass:NSNumber.class]) return false;
         } else if ([key isEqual:@"lines"] || [key isEqual:@"guides"] || [key isEqual:@"activeLines"] || [key isEqual:@"rows"] || [key isEqual:@"labels"] || [key isEqual:@"diagnostics"] || [key isEqual:@"messages"]) {
             if (![arg isKindOfClass:NSArray.class]) return false;
         } else if ([key isEqual:@"gutterY"] || [key isEqual:@"holdSyntax"] || [key isEqual:@"parsed"] || [key isEqual:@"active"] || [key isEqual:@"choose"]) {
@@ -813,6 +836,26 @@ bool macos_test_editor(NshMacSurface *s, uint32_t node_id, const char *bytes, si
     if (cmd[@"span"] && !editor_check_span(v,cmd[@"span"])) return false;
     if (cmd[@"choose"] && ![v.suggestions chooseRow:[cmd[@"choose"] integerValue]]) return false;
     if (cmd[@"key"] && ![v completionKey:cmd[@"key"]]) return false;
+    if (cmd[@"leave"]) [v endHover];
+    NSArray *pointer = cmd[@"hover"] ?: cmd[@"pressAt"];
+    if (pointer) {
+        NSPoint p = NSMakePoint(v.textContainerOrigin.x+[pointer[0] doubleValue],v.textContainerOrigin.y+[pointer[1] doubleValue]);
+        NSEventModifierFlags flags = [cmd[@"platform"] boolValue] ? NSEventModifierFlagCommand : 0;
+        if (cmd[@"hover"]) {
+            if (!v.wantsHover) return false;
+            [v pointerMoved:p flags:flags];
+            NSDate *deadline = [NSDate dateWithTimeIntervalSinceNow:.5];
+            while (v.hoverTimer && deadline.timeIntervalSinceNow > 0)
+                [NSRunLoop.currentRunLoop runMode:NSDefaultRunLoopMode beforeDate:deadline];
+            if (v.hoverTimer) return false;
+        } else {
+            NSDictionary *hit = [v hitText:p flags:flags];
+            if (!v.wantsPress || !hit) return false;
+            [v endHover];
+            v.selectedRange = NSMakeRange([hit[@"offset"] unsignedIntegerValue],0);
+            [v send:@{@"press":hit,@"clicks":@1}];
+        }
+    }
     if (cmd[@"gutterY"] && ![v clickGutter:NSMakePoint(v.gutter.bounds.size.width-8,[cmd[@"gutterY"] doubleValue])]) return false;
     if (cmd[@"lines"] || cmd[@"guides"] || cmd[@"activeLines"]) {
         NSMutableArray *lines = [NSMutableArray array], *guides = [NSMutableArray array], *activeRows = [NSMutableArray array];

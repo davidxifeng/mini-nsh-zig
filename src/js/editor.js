@@ -238,6 +238,11 @@ export function Editor(props) {
     const next = after ?? selection.map(([a,b]) => [moved(a),moved(b)]);
     const previous = buffer.value;
     if (scope) scope = scope.map(([a,b]) => [edits.some(e => e[0] === a) ? a : moved(a), moved(b)]);
+    for (const d of diagnostics) {
+      const empty = d.start === d.end;
+      d.start = moved(d.start);
+      d.end = empty ? d.start : Math.max(d.start,moved(d.end));
+    }
     const carry = folds.beforeEdit(edits);
     buffer.patch(edits);
     const changed = previous !== buffer.value;
@@ -267,6 +272,10 @@ export function Editor(props) {
     completion?.close();
     const carry = folds.beforeEdit([[0,buffer.value.length,next]]);
     buffer.reset(next);
+    for (const d of diagnostics) {
+      d.start = buffer.offset(d.item.range.start);
+      d.end = buffer.offset(d.item.range.end);
+    }
     send(next);
     carry?.();
     if (query) refreshSearch();
@@ -299,6 +308,21 @@ export function Editor(props) {
       }
     }
   }
+  let diagnostics = [];
+  function pointer(hit,clicks) {
+    const {offset,word,modifiers,pagePosition,pageBounds,after} = hit;
+    const event = {offset,position:buffer.position(offset),modifiers,pagePosition,
+      range:{start:buffer.position(word[0]),end:buffer.position(word[1])}};
+    if (clicks) { props.onTextPress?.({...event,clicks}); return; }
+    if (!props.onHover) return;
+    const marks = [];
+    for (const {start,end,item} of diagnostics) {
+      const eol = start === buffer.value.length || buffer.value[start] === "\n";
+      if (start === end ? start === (eol ? after : offset) : start <= offset && offset < end)
+        marks.push({...item,range:{start:buffer.position(start),end:buffer.position(end)}});
+    }
+    props.onHover({...event,pageBounds,diagnostics:marks});
+  }
   function receive(raw) {
     if (disposed) return;
     const event = JSON.parse(raw);
@@ -311,6 +335,8 @@ export function Editor(props) {
       if (props.minRows || props.maxRows) natural.set(rowsHeight);
       props.onScroll?.({offset:{x,y},size:{width:w,height:h},contentSize:{width:cw,height:ch}});
     } else if (event.command) run(event.command);
+    else if (event.hover || event.press) pointer(event.hover ?? event.press,event.clicks);
+    else if (event.leave) props.onHoverEnd?.();
     else if (event.toggleFold != null) folds.toggle(event.toggleFold);
     else if (event.key) completion?.key(event);
     else if (event.edit) edit([event.edit],event.selection,true);
@@ -338,6 +364,7 @@ export function Editor(props) {
     const lang = (props.language ?? "").toLowerCase().split(".").pop();
     const tab = props.tabSize ?? (/^(js|jsx|javascript|ts|tsx|typescript|html|css|scss|json|yaml|yml|vue|svelte|ruby|rb)$/.test(lang) ? 2 : 4);
     const config = {
+      hover:!!(props.onHover || props.onHoverEnd),press:!!props.onTextPress,
       folding:props.folding !== false,
       numbers:props.lineNumbers !== false, guides:props.indentGuides !== false, highlightRow:props.activeLine !== false, parts, tab,
       metrics:!!(props.minRows || props.maxRows || props.onScroll),
@@ -376,11 +403,14 @@ export function Editor(props) {
       }
       annotations.push(run);
     }
+    diagnostics = [];
     for (const d of props.diagnostics ?? []) {
+      const [start,end] = offsets(d.range);
+      diagnostics.push({start,end,item:d});
       const tags = d.tags ?? [];
       const unnecessary = tags.includes("unnecessary"), deprecated = tags.includes("deprecated");
       const style = unnecessary ? props.styles?.unnecessaryText : deprecated ? props.styles?.deprecatedText : null;
-      annotations.push({range:offsets(d.range),severity:d.severity ?? "error",unnecessary,deprecated,
+      annotations.push({range:[start,end],severity:d.severity ?? "error",unnecessary,deprecated,
         message:[d.source,d.code,d.message].filter(Boolean).join(" · "),style:style ?? {}});
     }
     send({annotations});

@@ -80,6 +80,15 @@ run_case tests/compat/EditorFolds.tsx --viewport 340x260 \
   --press-id normalize --expect-text 'folds 1-5 2-5' --press-id clear \
   --editor 'code {"select":[0,15]}' --press-id selection --expect-text 'folds 0-2' \
   --press-id disable --press-id all --expect-text 'folds -'
+run_case tests/compat/EditorHover.tsx --viewport 340x200 \
+  --editor 'code {"hover":[1,6]}' --expect-text '1:0/0/5/true/false/first0/second0' \
+  --editor 'code {"hover":[10,6]}' --expect-text '1:0/0/5/true/false/first0/second0' \
+  --editor 'code {"hover":[10,6],"platform":true}' --expect-text '2:1/0/5/true/true/first0/second0' \
+  --editor 'code {"hover":[200,6]}' --expect-text '2:ended' \
+  --editor 'code {"hover":[72,6]}' --expect-text '3:8/6/9/true/false/end9' \
+  --editor 'code {"pressAt":[18,6],"platform":true}' --expect-text '3:press/2/1/true' \
+  --editor 'code {"select":[0,0],"insert":"! "}' --editor 'code {"hover":[18,6]}' \
+  --expect-text '4:2/2/7/true/false/first2/second2' --editor 'code {"leave":true}' --expect-text '4:ended'
 run_case tests/compat/EditorLayout.tsx --viewport 360x360 --expect-text '0/60/600' \
   --press-id end --editor 'code {"lines":[28,29,30]}' --expect-text '0/540/599/27/29' --expect-text '540/60/600' \
   --press-id jump --expect-text '20/20/true/20' --editor 'code {"selection":[20,20]}' \
@@ -808,7 +817,8 @@ run_reference() {
 run_editor_reference() {
   local cases="$NSH_ROOT/tests/compat/cases/base" file="$tmp/base-editor.tsx"
   local steps=()
-  cat "$cases/base-editor.tsx" > "$file"
+  # Name otherwise anonymous editors only in the temporary headless fixture.
+  sed 's/defaultValue="unused = legacy();"/testID="tagged" defaultValue="unused = legacy();"/' "$cases/base-editor.tsx" > "$file"
   printf '\nimport {mount} from "nsh"; mount(BaseEditor);\n' >> "$file"
   while IFS= read -r line; do
     case "$line" in
@@ -821,6 +831,10 @@ run_editor_reference() {
     p && /^# The second editor/ {exit} p' "$cases/script.txt")
   (( ${#steps[@]} >= 68 )) || exit 1
   run_case "$file" --viewport 450x2000 --editor 'label:Code {"expect":"let x = 1;"}' \
+    --editor 'label:Code {"hover":[1,5]}' --expect-text "Hover: 0:0 0-3 0" \
+    --editor 'label:Code {"leave":true}' --expect-text "Hover: ended" \
+    --editor 'tagged {"hover":[1,5]}' \
+    --expect-text "Tagged: never read unnecessary https://eslint.org/docs/latest/rules/no-unused-vars declared here file:///lib.ts 2" \
     --expect-text "Value: none" "${steps[@]}" --editor 'label:Code {"expect":"LET y = 1; // ok"}' \
     --press-id fold-level --expect-text "Folded: 1-2" --editor 'outline {"lines":[1,2,4,5,6]}' \
     --press-id fold-recursive --expect-text "Folded: 0-2 1-2" --editor 'outline {"lines":[1,4,5,6]}' \
