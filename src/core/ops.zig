@@ -371,7 +371,15 @@ pub const ChoiceLinks = extern struct {
     }
 };
 
+pub const GpuUpdate = struct {
+    pub const Kind = enum(u8) { renderer, shader, props };
+    id: NodeId,
+    kind: Kind,
+    data: []const u8,
+};
+
 pub const Op = union(enum) {
+    gpu: GpuUpdate,
     slider: @import("slider.zig").Update,
     slider_part: struct { id: NodeId, role: @import("slider.zig").Role },
     set_label: struct { id: NodeId, text: []const u8 },

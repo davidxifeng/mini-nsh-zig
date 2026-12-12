@@ -73,7 +73,7 @@ struct NshQjsRuntime {
     JSValue locale;
     JSValue codecs;
     JSValue picker;
-    JSValue keymap;
+    JSValue keymap, gpu;
     uint32_t next_context;
     int callback_failed;
 
@@ -2070,6 +2070,7 @@ static JSValue js_configure_window(JSContext* ctx, JSValue self, int argc, JSVal
 
 #include "qjs_files.inc"
 #include "qjs_codecs.inc"
+#include "qjs_gpu.inc"
 #include "qjs_keymap.inc"
 #include "qjs_environment.inc"
 #include "qjs_desktop.inc"
@@ -2261,7 +2262,7 @@ NshQjsRuntime* qjs_rt_create(const NshJsHostCallbacks* cbs, void* userdata, size
     rt->locale = JS_UNDEFINED;
     rt->codecs = JS_UNDEFINED;
     rt->picker = JS_UNDEFINED;
-    rt->keymap = JS_UNDEFINED;
+    rt->keymap = rt->gpu = JS_UNDEFINED;
     rt->cbs = *cbs;
     rt->userdata = userdata;
 
@@ -2333,6 +2334,7 @@ void qjs_rt_destroy(NshQjsRuntime* rt) {
     JS_FreeValue(rt->ctx, rt->locale);
     JS_FreeValue(rt->ctx, rt->codecs);
     JS_FreeValue(rt->ctx, rt->picker);
+    JS_FreeValue(rt->ctx, rt->gpu);
     JS_FreeValue(rt->ctx, rt->keymap);
     for (MiniSet *set = rt->native_sets; set; set = set->next) {
         JS_FreeValue(rt->ctx, set->values);

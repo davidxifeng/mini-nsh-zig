@@ -47,6 +47,8 @@ const macos_c = struct {
     extern fn macos_view_create(surface: *NshMacSurface, node_id: u32, tag: u8) void;
     extern fn macos_view_insert(surface: *NshMacSurface, parent_id: u32, child_id: u32, before_id: u32, has_before: u8) void;
     extern fn macos_view_remove(surface: *NshMacSurface, node_id: u32) void;
+    extern fn macos_gpu_set(surface: *NshMacSurface, node_id: u32, kind: u8, data: [*]const u8, len: usize) void;
+    extern fn macos_gpu_revisit(surface: *NshMacSurface) void;
     extern fn macos_view_delete(surface: *NshMacSurface, node_id: u32) void;
     extern fn macos_set_slider(surface: *NshMacSurface, id: u32, spec: *const core.slider.Spec) void;
     extern fn macos_test_slide(surface: *NshMacSurface, id: u32, input: *const core.slider.Input, fractions: *[2]f64) u8;
@@ -296,6 +298,7 @@ pub const MacosBackend = struct {
                         @intFromBool(ins.before != null),
                     ),
                     .remove => |rem| macos_c.macos_view_remove(self.surface, rem.id),
+                    .gpu => |g| macos_c.macos_gpu_set(self.surface, g.id, @backingInt(g.kind), g.data.ptr, g.data.len),
                     .delete => |del| macos_c.macos_view_delete(self.surface, del.id),
                     .frame => |f| macos_c.macos_view_set_frame(self.surface, f.id, f.rect.x, f.rect.y, f.rect.w, f.rect.h, f.transition_ms),
                     .visual_style => |vs| {
@@ -388,6 +391,7 @@ pub const MacosBackend = struct {
                 }
             }
 
+            if (batch.items.len != 0) macos_c.macos_gpu_revisit(self.surface);
             for (batch.sliders) |*update| macos_c.macos_set_slider(self.surface, update.id, &update.spec);
 
             // Release any remaining unconsumed text handles & owned strings.

@@ -317,6 +317,14 @@ pub const Core = struct {
                 t.template.refs += 1;
                 self.has_templates = true;
             },
+            .gpu => |update| {
+                const copy = try self.alloc.dupe(u8, update.data);
+                self.pending_strings.append(self.alloc, copy) catch |err| {
+                    self.alloc.free(copy);
+                    return err;
+                };
+                try self.pending_ops.append(self.alloc, .{ .gpu = .{ .id = update.id, .kind = update.kind, .data = copy } });
+            },
             .set_label => |st| {
                 const copy = try self.alloc.dupe(u8, st.text);
                 self.pending_strings.append(self.alloc, copy) catch |err| {
@@ -539,7 +547,7 @@ pub const Core = struct {
         try self.refreshTheme();
         var ops_applied = self.pending_ops.items.len;
         for (self.pending_ops.items) |op| {
-            try self.applyOp(op, &items);
+            try self.applyOp(op, &items, &owned_strings);
         }
         self.clearPendingOps();
         try self.syncChildrenToTaffy();
@@ -642,7 +650,7 @@ pub const Core = struct {
                     try self.refreshTheme();
                     ops_applied += self.pending_ops.items.len;
                     for (self.pending_ops.items) |op| {
-                        try self.applyOp(op, &items);
+                        try self.applyOp(op, &items, &owned_strings);
                     }
                     self.clearPendingOps();
                     try self.syncChildrenToTaffy();
@@ -830,8 +838,19 @@ pub const Core = struct {
         }
     }
 
-    fn applyOp(self: *Core, op: ops.Op, items: *std.ArrayList(mount.MountItem)) !void {
+    fn applyOp(self: *Core, op: ops.Op, items: *std.ArrayList(mount.MountItem), owned_strings: *std.ArrayList([]u8)) !void {
         switch (op) {
+            .gpu => |update| {
+                if (self.getNode(update.id) == null) return;
+                // Keep changes ordered with create/delete, including a staged
+                // reload that reuses the same node IDs. No layout invalidation.
+                const copy = try self.alloc.dupe(u8, update.data);
+                owned_strings.append(self.alloc, copy) catch |err| {
+                    self.alloc.free(copy);
+                    return err;
+                };
+                try items.append(self.alloc, .{ .gpu = .{ .id = update.id, .kind = update.kind, .data = copy } });
+            },
             .create_template => |t| try self.createTemplate(t.id, t.template.nodes, items),
             .create => |c| {
                 try self.ensureSlot(c.id);
@@ -926,7 +945,7 @@ pub const Core = struct {
                 const children_copy = try self.alloc.dupe(ops.NodeId, node.children.items);
                 defer self.alloc.free(children_copy);
                 for (children_copy) |cid| {
-                    try self.applyOp(.{ .delete = .{ .id = cid } }, items);
+                    try self.applyOp(.{ .delete = .{ .id = cid } }, items, owned_strings);
                 }
                 if (self.getNodeMut(del.id)) |n| {
                     const parent_id_opt = n.parent;

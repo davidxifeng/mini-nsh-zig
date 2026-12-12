@@ -1,0 +1,53 @@
+// Lazily installed. Keep WGSL separate from uniform changes so a slider
+// update never resends or recompiles the source.
+(function (create, spread, insert, effect, update) {
+  function host(props, keys) {
+    const node = create();
+    const descriptors = Object.getOwnPropertyDescriptors(props);
+    for (const key of keys) delete descriptors[key];
+    spread(node, Object.create(null, descriptors));
+    return node;
+  }
+
+  function bind(node, read) {
+    let previous;
+    effect(() => {
+      const next = JSON.stringify(read());
+      if (next !== previous) update(node, 2, next);
+      previous = next;
+    });
+  }
+
+  function Shader(props) {
+    const node = host(props, ["source", "uniforms", "paused"]);
+    let source;
+    effect(() => {
+      const next = props.source;
+      if (typeof next !== "string") throw TypeError("Shader requires WGSL source");
+      if (source !== next) update(node, 1, next);
+      source = next;
+    });
+    bind(node, () => ({uniforms: props.uniforms, paused: props.paused}));
+    insert(node, props.children);
+    return node;
+  }
+
+  function gpuView(name, spec) {
+    if (typeof name !== "string" || !name || !Array.isArray(spec?.props)
+        || spec.props.some(k => typeof k !== "string"))
+      throw TypeError("gpuView requires a renderer name and a props array");
+    const keys = [...new Set(spec.props)];
+    return props => {
+      const node = host(props, keys);
+      update(node, 0, name);
+      bind(node, () => {
+        const values = Object.create(null);
+        for (const key of keys) values[key] = props[key];
+        return values;
+      });
+      insert(node, props.children);
+      return node;
+    };
+  }
+  return {Shader, gpuView};
+})

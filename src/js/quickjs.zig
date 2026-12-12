@@ -23,6 +23,12 @@ extern fn qjs_storage_string(out: *anyopaque, index: c_int, bytes: [*]const u8, 
 extern fn qjs_system_dark() bool;
 const NshQjsRuntime = opaque {};
 
+export fn nsh_gpu_source(len: *usize) [*:0]const u8 {
+    const source = @embedFile("gpu.js");
+    len.* = source.len;
+    return source.ptr;
+}
+
 export fn nsh_codec_source(len: *usize) [*:0]const u8 {
     const source = @embedFile("standard/codecs.js");
     len.* = source.len;
@@ -88,6 +94,14 @@ export fn nsh_keys_remove(userdata: ?*anyopaque, id: u32) void {
     QuickJsRuntime.fromPtr(userdata).core.keys.remove(id);
 }
 
+const mac_gpu = @import("builtin").os.tag == .macos and !@import("builtin").is_test;
+extern fn macos_gpu_register(api: *const anyopaque) void;
+extern fn macos_gpu_available() bool;
+
+export fn nsh_shaders_available() bool {
+    return mac_gpu and macos_gpu_available();
+}
+
 const PluginLoader = *const fn () callconv(.c) ?*const anyopaque;
 extern fn qjs_register_plugin(load: PluginLoader) ?[*:0]const u8;
 
@@ -101,6 +115,11 @@ pub fn registerNative(path: [:0]const u8) !void {
     if (qjs_register_plugin(load)) |reason| {
         std.debug.print("[native] {s}: {s}\n", .{ path, reason });
         return error.InvalidNativeModule;
+    }
+    if (mac_gpu) {
+        if (lib.lookup(PluginLoader, "mini_nsh_gpu_v1")) |provider| {
+            if (provider()) |api| macos_gpu_register(api);
+        }
     }
 }
 
@@ -523,6 +542,12 @@ pub const QuickJsRuntime = struct {
 
     fn sliderAction(ptr: *anyopaque, id: u32, spec: core.slider.Spec, result: core.slider.Result) void {
         qjs_rt_slider(fromPtr(ptr).qjs, id, &spec, result.changed, result.ended);
+    }
+
+    export fn nsh_gpu_update(userdata: ?*anyopaque, id: u32, kind: u8, data: [*]const u8, len: usize) bool {
+        const tag = std.enums.fromInt(ops.GpuUpdate.Kind, kind) orelse return false;
+        fromPtr(userdata).core.pushOp(.{ .gpu = .{ .id = id, .kind = tag, .data = data[0..len] } }) catch return false;
+        return true;
     }
 
     export fn nsh_slider(userdata: ?*anyopaque, id: u32, spec: *const core.slider.Spec) void {

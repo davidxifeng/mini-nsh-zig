@@ -149,6 +149,16 @@ declare module "nsh" {
   export interface ViewProps extends CommonProps {
     children?: JSX.Element;
   }
+  export type ShaderUniform = number | string | readonly ShaderUniform[];
+  export interface ShaderProps extends ViewProps {
+    source: string;
+    uniforms?: Readonly<Record<string, ShaderUniform>>;
+    paused?: boolean;
+  }
+  export interface NativeComponentSpec<P> {
+    props: readonly (keyof P & string)[];
+  }
+  export type GpuViewProps<P> = ViewProps & P;
   export interface TextProps extends CommonProps<TextStyle, TextRef> {
     children?: string | number | readonly (string | number)[];
   }
@@ -315,6 +325,9 @@ declare module "nsh" {
   export function untracked<T>(fn: () => T): T;
   export function batch<T>(fn: () => T): T;
   export function mount(root: () => JSX.Element): void;
+  export function Shader(props: ShaderProps): JSX.Element;
+  export function gpuView<P extends object = {}>(name: string, spec: NativeComponentSpec<P>): Component<GpuViewProps<P>>;
+  export function shadersAvailable(): boolean;
   export function View(props: ViewProps): JSX.Element;
   export function Text(props: TextProps): JSX.Element;
   export function Input(props: InputProps): JSX.Element;

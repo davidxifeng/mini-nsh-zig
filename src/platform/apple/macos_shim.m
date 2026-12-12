@@ -1,6 +1,8 @@
 #import "macos_shim.h"
 #import "apple_text.h"
 #import <AppKit/AppKit.h>
+#import <Metal/Metal.h>
+#import "gpu.h"
 #import <CoreText/CoreText.h>
 #import <CoreVideo/CoreVideo.h>
 #import <QuartzCore/QuartzCore.h>
@@ -99,7 +101,9 @@
 @property (nonatomic, assign) float curOp, fromOp, toOp;
 @end
 
-@class NshWindowDelegate;
+@class NshGpuDriver, NshWindowDelegate;
+static void ensure_display_link_running(NshMacSurface* surface);
+void macos_gpu_revisit(NshMacSurface* surface);
 struct NshMacSurface {
     NshWindowDelegate* delegate;
     uint64_t traceId;
@@ -114,6 +118,8 @@ struct NshMacSurface {
     __weak NSView* errorOverlay;
     NSMutableDictionary<NSNumber*, NshHostView*>* views;
     NSCache<NSString*, NSImage*>* imageCache;
+    NSMutableDictionary<NSValue*, NshGpuDriver*> *gpuDrivers;
+    NSMutableDictionary<NSNumber*, NshGpuDriver*> *gpuViews;
     NSMutableSet<NshHostView*>* animatingViews;
     NSMutableSet<NshHostView*>* activeScrollViews;
     CVDisplayLinkRef displayLink;
@@ -222,6 +228,8 @@ static uint8_t accessibilityFlags(void) {
     else [super observeValueForKeyPath:path ofObject:object change:change context:context];
 }
 
+- (void)windowDidChangeOcclusionState:(NSNotification*)note { macos_gpu_revisit(self.surface); }
+- (void)windowDidChangeBackingProperties:(NSNotification*)note { macos_gpu_revisit(self.surface); }
 - (void)windowDidResize:(NSNotification*)notification {
     (void)notification;
     if (!self.surface) return;
@@ -739,6 +747,8 @@ uint8_t macos_observe_accessibility(NshMacSurface* surface, NshMacAccessibilityC
     return surface->accessibility;
 }
 
+#include "gpu.inc"
+
 void macos_surface_destroy(NshMacSurface* surface) {
     if (!surface) return;
     if (surface->on_displays) {
@@ -769,6 +779,8 @@ void macos_surface_destroy(NshMacSurface* surface) {
     surface->animatingViews = nil;
     [surface->activeScrollViews removeAllObjects];
     surface->activeScrollViews = nil;
+    surface->gpuViews = nil;
+    surface->gpuDrivers = nil;
     surface->imageCache = nil;
     [surface->views removeAllObjects];
     surface->views = nil;
@@ -865,6 +877,7 @@ void macos_view_remove(NshMacSurface* surface, uint32_t node_id) {
 
 void macos_view_delete(NshMacSurface* surface, uint32_t node_id) {
     if (!surface || node_id == 1) return;
+    if (surface->gpuViews) gpu_remove(surface, node_id);
     NshHostView* v = surface->views[@(node_id)];
     if (v) {
         [surface->animatingViews removeObject:v];
@@ -1128,6 +1141,7 @@ static void step_surface_animations(NshMacSurface* surface, CFTimeInterval tick)
         }
     }
 
+    BOOL gpuPending = surface->gpuViews.count && gpu_tick(surface);
     if (surface->on_frame) {
         NshMacMainFn frame = surface->on_frame;
         surface->on_frame = NULL;
@@ -1136,7 +1150,7 @@ static void step_surface_animations(NshMacSurface* surface, CFTimeInterval tick)
         // restarting CoreVideo between consecutive overscan batches.
         return;
     }
-    if (surface->animatingViews.count == 0 &&
+    if (!gpuPending && surface->animatingViews.count == 0 &&
         surface->activeScrollViews.count == 0 && surface->tracePending == 0 &&
         surface->displayLink != NULL &&
         surface->displayLinkRunning) {
@@ -1692,6 +1706,7 @@ uint8_t macos_finish_test(NshMacSurface* surface, const char* screenshot_path) {
             for (NshHostView* view in surface->views.allValues) commit_scroll_bounds(view);
             NshHostView* root = surface->root_view;
             [root layoutSubtreeIfNeeded];
+            if (surface->gpuViews.count && !gpu_snapshot(surface)) return 0;
             [CATransaction flush];
             [root displayIfNeeded];
             CFTimeInterval displayed = trace ? CACurrentMediaTime() : 0;

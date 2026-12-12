@@ -1,0 +1,141 @@
+// Provider tables are immutable once the first VM starts. Device and
+// renderer state are private to each surface and allocated on first use.
+static NSMutableArray<NSValue *> *gpuApis;
+
+void macos_gpu_register(const NshGpuApi *api) {
+    if (!gpuApis) gpuApis = [NSMutableArray array];
+    [gpuApis addObject:[NSValue valueWithPointer:api]];
+}
+
+bool macos_gpu_available(void) {
+    if (!gpuApis.count) return false;
+    static dispatch_once_t once;
+    static bool available;
+    dispatch_once(&once, ^{ available = MTLCreateSystemDefaultDevice() != nil; });
+    return available;
+}
+
+@interface NshGpuDriver : NSObject {
+@public
+    const NshGpuApi *api;
+    void *context;
+}
+@end
+@implementation NshGpuDriver
+- (void)dealloc { if (context) api->close(context); }
+@end
+
+void macos_gpu_revisit(NshMacSurface *s) {
+    if (s && s->gpuViews.count) ensure_display_link_running(s);
+}
+
+static void gpu_remove(NshMacSurface *s, uint32_t node) {
+    NshGpuDriver *driver = s->gpuViews[@(node)];
+    if (!driver) return;
+    driver->api->remove(driver->context, node);
+    [s->gpuViews removeObjectForKey:@(node)];
+    if (!s->gpuViews.count) {
+        s->gpuViews = nil;
+        s->gpuDrivers = nil;
+    }
+}
+
+void macos_gpu_set(NshMacSurface *s, uint32_t node, uint8_t kind, const char *data, size_t len) {
+    if (!macos_gpu_available()) return;
+    NSNumber *key = @(node);
+    NshHostView *v = s->views[key];
+    if (!v) return;
+    NshGpuDriver *driver = s->gpuViews[key];
+    if (driver) {
+        driver->api->set(driver->context, node, kind, data, len);
+        return;
+    }
+    if (kind == 2) return;
+    for (NSValue *value in gpuApis) {
+        driver = s->gpuDrivers[value];
+        if (!driver) {
+            driver = [NshGpuDriver new];
+            driver->api = value.pointerValue;
+            driver->context = driver->api->open(s->offscreen);
+            if (!driver->context) continue;
+        }
+        if (!driver->api->set(driver->context, node, kind, data, len)) continue;
+        if (!s->gpuDrivers) s->gpuDrivers = [NSMutableDictionary dictionary];
+        if (!s->gpuViews) s->gpuViews = [NSMutableDictionary dictionary];
+        s->gpuDrivers[value] = driver;
+        s->gpuViews[key] = driver;
+        CALayer *layer = [CALayer layer];
+        layer.zPosition = -0.5;
+        layer.frame = v.bounds;
+        [v.layer insertSublayer:layer atIndex:0];
+        v.imageLayer = layer;
+        return;
+    }
+}
+
+static void gpu_present(void *ptr, uint32_t node, const void *io, const uint8_t *pixels,
+                        uint32_t width, uint32_t height, uint32_t stride) {
+    NshMacSurface *s = ptr;
+    CALayer *layer = s->views[@(node)].imageLayer;
+    if (!pixels) {
+        layer.contents = (__bridge id)io;
+        return;
+    }
+    // Snapshot or device without shareable textures. Copy padded rows
+    // before returning the borrowed mapping to the renderer.
+    CFDataRef bytes = CFDataCreate(NULL, pixels, (CFIndex)stride * height);
+    CGDataProviderRef provider = CGDataProviderCreateWithCFData(bytes);
+    CGColorSpaceRef space = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+    CGImageRef image = CGImageCreate(width, height, 8, 32, stride, space,
+        kCGImageAlphaPremultipliedLast | kCGBitmapByteOrder32Big, provider, NULL, false, kCGRenderingIntentDefault);
+    layer.contents = (__bridge id)image;
+    CGImageRelease(image);
+    CGColorSpaceRelease(space);
+    CGDataProviderRelease(provider);
+    CFRelease(bytes);
+}
+
+static BOOL gpu_visible(NshMacSurface *s, NshHostView *v) {
+    return v.window && !v.isHiddenOrHasHiddenAncestor && !NSIsEmptyRect(v.visibleRect) &&
+        (s->offscreen || (s->window.occlusionState & NSWindowOcclusionStateVisible));
+}
+
+static BOOL gpu_tick(NshMacSurface *s) {
+    BOOL pending = NO;
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
+    for (NSNumber *key in s->gpuViews) {
+        NshHostView *v = s->views[key];
+        NshGpuDriver *driver = s->gpuViews[key];
+        CGFloat scale = s->window.backingScaleFactor;
+        if (v.imageLayer.contentsScale != scale) v.imageLayer.contentsScale = scale;
+        driver->api->resize(driver->context, v.nodeId, NSWidth(v.bounds), NSHeight(v.bounds),
+                            scale, !gpu_visible(s, v));
+    }
+    for (NSValue *key in s->gpuDrivers) {
+        NshGpuDriver *driver = s->gpuDrivers[key];
+        pending |= driver->api->tick(driver->context, s, gpu_present);
+    }
+    [CATransaction commit];
+    return pending;
+}
+
+// Only headless snapshots wait. Animated views may never go idle, so
+// finish as soon as each visible layer has produced its first frame.
+static BOOL gpu_snapshot(NshMacSurface *s) {
+    CFTimeInterval deadline = CACurrentMediaTime() + 10;
+    while (gpu_tick(s)) {
+        BOOL ready = YES;
+        for (NSNumber *key in s->gpuViews) {
+            NshHostView *v = s->views[key];
+            if (gpu_visible(s, v) && !v.imageLayer.contents) { ready = NO; break; }
+        }
+        if (ready) break;
+        if (CACurrentMediaTime() >= deadline) {
+            fprintf(stderr, "[gpu] snapshot timed out waiting for visible layers\n");
+            return NO;
+        }
+        [NSThread sleepForTimeInterval:0.002];
+    }
+    return YES;
+}
