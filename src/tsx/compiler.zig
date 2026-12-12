@@ -30,6 +30,7 @@ pub fn compileLocated(alloc: std.mem.Allocator, src: []const u8, offset: *usize,
         .src = src,
         .mapping = anchors != null and std.mem.indexOfScalar(u8, src, 0) == null,
     };
+    defer p.tags.deinit(alloc);
     var body: std.ArrayList(u8) = .empty;
     errdefer body.deinit(alloc);
 
@@ -111,6 +112,7 @@ const Parser = struct {
     src: []const u8,
     pos: usize = 0,
     temp_id: u32 = 0,
+    tags: std.StringHashMapUnmanaged([]const u8) = .empty,
     mapping: bool = false,
     jsx_allowed: bool = true,
 
@@ -309,6 +311,10 @@ const Parser = struct {
             return true;
         }
         if (self.startsWith("import type ")) {
+            self.pos += "import type ".len;
+            self.skipWs();
+            if (self.peek() == '{') self.skipBalanced('{', '}');
+            self.skipWs();
             while (self.pos < self.src.len and self.src[self.pos] != ';' and self.src[self.pos] != '\n') : (self.pos += 1) {}
             if (self.pos < self.src.len) self.pos += 1;
             return true;
@@ -316,88 +322,179 @@ const Parser = struct {
         return false;
     }
 
-    /// Skips a TypeScript type expression until `,`, `)`, `=`, `{`, `;`, or newline.
-    fn skipTypeExpr(self: *Parser) void {
-        var angle: usize = 0;
-        var paren: usize = 0;
-        var brace: usize = 0;
-        var bracket: usize = 0;
-        while (self.pos < self.src.len) {
-            const c = self.src[self.pos];
-            if (c == '"' or c == '\'' or c == '`') {
-                const q = c;
+    fn word(self: *Parser) []const u8 {
+        const start = self.pos;
+        while (self.peek()) |c| {
+            if (!isIdentChar(c)) break;
+            self.pos += 1;
+        }
+        return self.src[start..self.pos];
+    }
+
+    // Keep the value import in the module graph, elide inline type specifiers,
+    // and remember which local names stand for nsh host elements.
+    fn namedBindings(self: *Parser, out: *std.ArrayList(u8)) CompileError!bool {
+        const importing = self.looksLikeTypeDecl("import") or self.startsWith("import{");
+        if (!importing and !self.looksLikeTypeDecl("export") and !self.startsWith("export{")) return false;
+        const start = self.pos;
+        self.pos += 6;
+        try self.skipWsAndComments(null);
+        const star = importing and self.peek() == '*';
+        if (!star and self.peek() != '{') {
+            self.pos = start;
+            return false;
+        }
+        const Binding = struct { name: []const u8, local: []const u8 };
+        var bindings: std.ArrayList(Binding) = .empty;
+        defer bindings.deinit(self.alloc);
+        var elided = false;
+        if (!star) self.pos += 1;
+        while (true) {
+            try self.skipWsAndComments(null);
+            if (!star and self.peek() == '}') {
                 self.pos += 1;
-                while (self.pos < self.src.len) {
-                    if (self.src[self.pos] == '\\') {
-                        self.pos += 2;
-                    } else if (self.src[self.pos] == q) {
-                        self.pos += 1;
-                        break;
-                    } else {
-                        self.pos += 1;
-                    }
-                }
-                continue;
+                break;
             }
-            if (c == '<') angle += 1 else if (c == '>') {
-                if (self.pos > 0 and self.src[self.pos - 1] == '=') {
-                    // `=>` inside function type, ignore
-                } else if (angle > 0) {
-                    angle -= 1;
-                }
-            } else if (c == '(') paren += 1 else if (c == ')') {
-                if (paren == 0 and angle == 0 and brace == 0 and bracket == 0) return;
-                if (paren > 0) paren -= 1;
-            } else if (c == '{') {
-                if (paren == 0 and angle == 0 and brace == 0 and bracket == 0) {
-                    // Could be `{ a: string }` object type OR function body `{`!
-                    // Distinguish: if preceded by `)` or `=>`? Wait: in `(x): RetType {`, `{` is body;
-                    // in `x: { a: number }`, `{` is part of the type!
-                    // We handle function return types explicitly before `{`, so here `{` starts an object type.
-                    brace += 1;
-                } else {
-                    brace += 1;
-                }
-            } else if (c == '}') {
-                if (brace > 0) brace -= 1 else return;
-            } else if (c == '[') bracket += 1 else if (c == ']') {
-                if (bracket > 0) bracket -= 1 else return;
-            } else if (angle == 0 and paren == 0 and brace == 0 and bracket == 0) {
-                if (c == ',' or c == '=' or c == ';') {
-                    // Check `=>` vs `=`
-                    if (c == '=' and self.peekAt(1) == '>') {
-                        // Part of `(a: number) => void` OR arrow body `=> {`!
-                        // Let caller decide via stop_at_arrow.
+            var name = if (star) blk: {
+                self.pos += 1;
+                break :blk self.src[self.pos - 1 .. self.pos];
+            } else self.word();
+            if (name.len == 0) return error.InvalidSyntax;
+            try self.skipWsAndComments(null);
+            const type_only = std.mem.eql(u8, name, "type") and self.peek() != null and isIdentStart(self.peek().?) and !self.looksLikeTypeDecl("as");
+            if (type_only) {
+                elided = true;
+                name = self.word();
+                try self.skipWsAndComments(null);
+            }
+            var local = name;
+            if (self.looksLikeTypeDecl("as")) {
+                self.pos += 2;
+                try self.skipWsAndComments(null);
+                local = self.word();
+                if (local.len == 0) return error.InvalidSyntax;
+                try self.skipWsAndComments(null);
+            }
+            if (!type_only) try bindings.append(self.alloc, .{ .name = name, .local = local });
+            if (star) break;
+            if (self.peek() == ',') self.pos += 1 else if (self.peek() != '}') return error.InvalidSyntax;
+        }
+        const end = self.pos;
+        try self.skipWsAndComments(null);
+        const from = self.startsWith("from") and (self.peekAt(4) == null or !isIdentChar(self.peekAt(4).?));
+        if (importing and !from) return error.InvalidSyntax;
+        if (from) {
+            self.pos += 4;
+            try self.skipWsAndComments(null);
+        }
+        const native = importing and (self.startsWith("\"nsh\"") or self.startsWith("'nsh'"));
+        if (elided and bindings.items.len == 0) {
+            if (from) {
+                const quote = self.peek() orelse return error.UnexpectedEof;
+                if (quote != '\'' and quote != '"') return error.InvalidSyntax;
+                self.pos += 1;
+                while (self.peek()) |ch| {
+                    self.pos += 1;
+                    if (ch == quote) break;
+                    if (ch == '\\' and self.peek() != null) self.pos += 1;
+                } else return error.UnexpectedEof;
+            } else self.pos = end;
+            self.jsx_allowed = true;
+            return true;
+        }
+        self.pos = end;
+        try out.appendSlice(self.alloc, self.src[start .. start + 6]);
+        try out.appendSlice(self.alloc, if (star) " " else " { ");
+        for (bindings.items, 0..) |b, i| {
+            if (i != 0) try out.appendSlice(self.alloc, ", ");
+            try out.appendSlice(self.alloc, b.name);
+            if (!std.mem.eql(u8, b.name, b.local)) try out.print(self.alloc, " as {s}", .{b.local});
+            if (importing and isUpper(b.local[0])) try self.tags.put(self.alloc, b.local, if (native) b.name else "");
+        }
+        try out.appendSlice(self.alloc, if (star) " " else " }");
+        self.jsx_allowed = false;
+        return true;
+    }
+
+    fn tagBinding(self: *const Parser, name: []const u8) []const u8 {
+        if (std.mem.indexOfScalar(u8, name, '.')) |dot| {
+            const ns = self.tags.get(name[0..dot]) orelse return name;
+            return if (std.mem.eql(u8, ns, "*")) name[dot + 1 ..] else name;
+        }
+        return self.tags.get(name) orelse name;
+    }
+
+    const TypeContext = enum { annotation, result, assertion };
+    // Skip balanced type constructs without consuming the next JS operator,
+    // arrow body, JSX delimiter or automatic semicolon.
+    fn skipTypeExpr(self: *Parser, context: TypeContext) void {
+        const start = self.pos;
+        while (self.peek()) |c| {
+            switch (c) {
+                ' ', '\t', '\r' => self.pos += 1,
+                '\n' => {
+                    const save = self.pos;
+                    self.skipWs();
+                    if (self.peek() != '|' and self.peek() != '&') {
+                        self.pos = save;
                         return;
                     }
-                    return;
-                }
+                },
+                '{' => {
+                    if (context == .result and self.pos != start) return;
+                    self.skipBalanced('{', '}');
+                },
+                '[' => self.skipBalanced('[', ']'),
+                '(' => self.skipBalanced('(', ')'),
+                '<' => if (!self.skipTypeArgs()) return,
+                '"', '\'', '`' => {
+                    self.pos += 1;
+                    while (self.peek()) |ch| {
+                        self.pos += 1;
+                        if (ch == c) break;
+                        if (ch == '\\' and self.peek() != null) self.pos += 1;
+                    }
+                },
+                '=' => {
+                    if (context != .annotation or self.peekAt(1) != '>') return;
+                    self.pos += 2;
+                },
+                '&', '|' => {
+                    if (self.peekAt(1) == c) return;
+                    self.pos += 1;
+                },
+                '.' => self.pos += 1,
+                else => {
+                    if (!isIdentChar(c)) return;
+                    _ = self.word();
+                },
             }
-            self.pos += 1;
         }
     }
 
-    fn tryStripCallTypeArgs(self: *Parser) bool {
+    fn skipTypeArgs(self: *Parser) bool {
         if (self.peek() != '<') return false;
         var i = self.pos + 1;
         var depth: usize = 1;
         while (i < self.src.len) : (i += 1) {
             const c = self.src[i];
-            if (c == '<') depth += 1 else if (c == '>') {
+            if (c == '<') depth += 1 else if (c == '>' and self.src[i - 1] != '=') {
                 depth -= 1;
                 if (depth == 0) {
-                    var j = i + 1;
-                    while (j < self.src.len and (self.src[j] == ' ' or self.src[j] == '\t')) : (j += 1) {}
-                    if (j < self.src.len and self.src[j] == '(') {
-                        self.pos = i + 1;
-                        return true;
-                    }
-                    return false;
+                    self.pos = i + 1;
+                    return true;
                 }
-            } else if (c == ';' or c == '\n') {
-                return false;
-            }
+            } else if (c == ';' or c == '/') return false;
         }
+        return false;
+    }
+
+    fn tryStripCallTypeArgs(self: *Parser) bool {
+        const start = self.pos;
+        if (!self.skipTypeArgs()) return false;
+        self.skipWs();
+        if (self.peek() == '(') return true;
+        self.pos = start;
         return false;
     }
 
@@ -406,22 +503,26 @@ const Parser = struct {
     }
 
     fn compileUntil(self: *Parser, out: *std.ArrayList(u8), stop_char: u8) CompileError!void {
-        var brace_depth: usize = 0;
-        var paren_depth: usize = 0;
-        var bracket_depth: usize = 0;
-        var function_pending = false;
-        var params: ?struct { brace: usize, paren: usize } = null;
+        var nesting: std.ArrayList(u8) = .empty;
+        defer nesting.deinit(self.alloc);
+        var variable = false;
+        var previous: u8 = 0;
 
         while (self.pos < self.src.len) {
             try self.skipWsAndComments(out);
             if (self.pos >= self.src.len) break;
 
             const c = self.src[self.pos];
-            if (stop_char != 0 and c == stop_char and brace_depth == 0 and paren_depth == 0 and bracket_depth == 0) {
+            const prev = previous;
+            previous = c;
+            const binding = variable;
+            variable = false;
+            if (stop_char != 0 and c == stop_char and nesting.items.len == 0) {
                 return;
             }
 
-            if (brace_depth == 0 and paren_depth == 0 and bracket_depth == 0) {
+            if (nesting.items.len == 0) {
+                if (try self.namedBindings(out)) continue;
                 if (self.skipInterfaceOrTypeDecl()) {
                     self.jsx_allowed = true;
                     continue;
@@ -439,6 +540,14 @@ const Parser = struct {
 
             if (c == '<' and self.jsx_allowed) {
                 if (self.peekAt(1)) |next_c| {
+                    if (isIdentStart(next_c)) {
+                        const start = self.pos;
+                        if (self.tryStripCallTypeArgs()) {
+                            const params = self.src[start..self.pos];
+                            if (std.mem.indexOfScalar(u8, params, ',') != null or std.mem.indexOf(u8, params, " extends ") != null) continue;
+                            self.pos = start;
+                        }
+                    }
                     if (isUpper(next_c)) {
                         try self.compileJsxElement(out);
                         self.jsx_allowed = false;
@@ -452,38 +561,29 @@ const Parser = struct {
                 const start = self.pos;
                 while (self.pos < self.src.len and isIdentChar(self.src[self.pos])) : (self.pos += 1) {}
                 const ident = self.src[start..self.pos];
-                if (std.mem.eql(u8, ident, "function")) function_pending = true;
+                if (prev != '.' and (!self.jsx_allowed or prev == '}') and (std.mem.eql(u8, ident, "as") or std.mem.eql(u8, ident, "satisfies"))) {
+                    const save = self.pos;
+                    self.skipWs();
+                    if (self.peek() != null and (isIdentStart(self.peek().?) or self.peek() == '{' or self.peek() == '[')) {
+                        self.skipTypeExpr(.assertion);
+                        continue;
+                    }
+                    self.pos = save;
+                }
+                variable = std.mem.eql(u8, ident, "const") or std.mem.eql(u8, ident, "let") or std.mem.eql(u8, ident, "var");
                 try out.appendSlice(self.alloc, ident);
-
-                // Strip `signal<number>(0)` call type arguments.
                 _ = self.tryStripCallTypeArgs();
-
-                // Strip `const x: Type = ...` or param `x?: Type`.
-                const save_pos = self.pos;
-                self.skipWs();
-                if (self.peek() == '?' and self.peekAt(1) == ':') {
-                    self.pos += 2;
+                // Only bindings can have type annotations. Object properties
+                // and ternary alternatives must keep their colons.
+                if (binding or (nesting.getLastOrNull() == '(' and (prev == '(' or prev == ','))) {
+                    const save = self.pos;
                     self.skipWs();
-                    self.skipTypeExpr();
-                } else if (self.peek() == ':' and ((brace_depth == 0 and paren_depth > 0) or
-                    (params != null and params.?.brace == brace_depth and params.?.paren == paren_depth)))
-                {
-                    // Inside function parameter list `(props: { ... })`
-                    self.pos += 1;
-                    self.skipWs();
-                    self.skipTypeExpr();
-                } else if (brace_depth == 0 and self.peek() == ':' and (std.mem.eql(u8, ident, "const") == false and std.mem.eql(u8, ident, "let") == false)) {
-                    // Check if previous token was const/let/var? If we are in `const x: Type = ...`,
-                    // look back in `out`? Simpler: check if `:` is followed by a type then `=`!
-                    if (self.looksLikeVarTypeAnnotation()) {
+                    if (self.peek() == '?' and self.peekAt(1) == ':') self.pos += 1;
+                    if (self.peek() == ':') {
                         self.pos += 1;
                         self.skipWs();
-                        self.skipTypeExpr();
-                    } else {
-                        self.pos = save_pos;
-                    }
-                } else {
-                    self.pos = save_pos;
+                        self.skipTypeExpr(.annotation);
+                    } else self.pos = save;
                 }
 
                 if (std.mem.eql(u8, ident, "return") or
@@ -500,19 +600,14 @@ const Parser = struct {
             }
 
             if (c == '(') {
-                paren_depth += 1;
-                if (function_pending) {
-                    params = .{ .brace = brace_depth, .paren = paren_depth };
-                    function_pending = false;
-                }
+                try nesting.append(self.alloc, '(');
                 try out.append(self.alloc, c);
                 self.pos += 1;
                 self.jsx_allowed = true;
                 continue;
             }
             if (c == ')') {
-                if (params != null and params.?.paren == paren_depth) params = null;
-                if (paren_depth > 0) paren_depth -= 1;
+                _ = nesting.pop();
                 try out.append(self.alloc, c);
                 self.pos += 1;
                 // Strip function return type `): ReturnType {` or `): ReturnType =>`
@@ -521,48 +616,35 @@ const Parser = struct {
                 if (self.peek() == ':') {
                     self.pos += 1;
                     self.skipWs();
-                    var is_return_type = false;
-                    while (self.pos < self.src.len) {
-                        const rc = self.src[self.pos];
-                        if (rc == '{' or self.startsWith("=>")) {
-                            is_return_type = true;
-                            break;
-                        }
-                        if (rc == ',' or rc == ';' or rc == '}' or rc == ')' or rc == '\n') break;
-                        self.pos += 1;
-                    }
-                    if (!is_return_type) {
-                        self.pos = save;
-                    }
-                } else {
-                    self.pos = save;
-                }
+                    self.skipTypeExpr(.result);
+                    if (self.peek() != '{' and !self.startsWith("=>")) self.pos = save;
+                } else self.pos = save;
                 self.jsx_allowed = false;
                 continue;
             }
             if (c == '{') {
-                brace_depth += 1;
+                try nesting.append(self.alloc, '{');
                 try out.append(self.alloc, c);
                 self.pos += 1;
                 self.jsx_allowed = true;
                 continue;
             }
             if (c == '}') {
-                if (brace_depth > 0) brace_depth -= 1;
+                _ = nesting.pop();
                 try out.append(self.alloc, c);
                 self.pos += 1;
                 self.jsx_allowed = true;
                 continue;
             }
             if (c == '[') {
-                bracket_depth += 1;
+                try nesting.append(self.alloc, '[');
                 try out.append(self.alloc, c);
                 self.pos += 1;
                 self.jsx_allowed = true;
                 continue;
             }
             if (c == ']') {
-                if (bracket_depth > 0) bracket_depth -= 1;
+                _ = nesting.pop();
                 try out.append(self.alloc, c);
                 self.pos += 1;
                 self.jsx_allowed = false;
@@ -583,22 +665,6 @@ const Parser = struct {
                 else => false,
             };
         }
-    }
-
-    fn looksLikeVarTypeAnnotation(self: *const Parser) bool {
-        if (self.peek() != ':') return false;
-        var i = self.pos + 1;
-        var angle: usize = 0;
-        var paren: usize = 0;
-        var brace: usize = 0;
-        while (i < self.src.len) : (i += 1) {
-            const c = self.src[i];
-            if (c == '<') angle += 1 else if (c == '>' and angle > 0) angle -= 1 else if (c == '(') paren += 1 else if (c == ')' and paren > 0) paren -= 1 else if (c == '{') brace += 1 else if (c == '}' and brace > 0) brace -= 1 else if (angle == 0 and paren == 0 and brace == 0) {
-                if (c == '=' and (i + 1 >= self.src.len or self.src[i + 1] != '>')) return true;
-                if (c == ';' or c == '\n' or c == ',') return false;
-            }
-        }
-        return false;
     }
 
     const Attr = struct {
@@ -639,7 +705,9 @@ const Parser = struct {
         if (self.peek() != '<') return error.InvalidSyntax;
         self.pos += 1;
 
-        const tag_name = try self.parseTagName();
+        const spelling = try self.parseTagName();
+        const tag_name = self.tagBinding(spelling);
+        if (self.peek() == '<' and !self.skipTypeArgs()) return error.InvalidSyntax;
 
         var attrs: std.ArrayList(Attr) = .empty;
         defer {
@@ -704,7 +772,7 @@ const Parser = struct {
             self.pos += 2;
         } else if (self.peek() == '>') {
             self.pos += 1;
-            try self.parseJsxChildren(tag_name, &children);
+            try self.parseJsxChildren(spelling, &children);
         } else {
             return error.UnexpectedEof;
         }
@@ -830,7 +898,7 @@ const Parser = struct {
             try out.print(self.alloc, "  return _el{d};\n}})()", .{id});
         } else {
             // Custom PascalCase component: `__rt.component(Tag, { ... })`
-            try out.print(self.alloc, "__rt.component({s}, {{ ", .{tag_name});
+            try out.print(self.alloc, "__rt.component({s}, {{ ", .{spelling});
             var first = true;
             for (attrs.items) |attr| {
                 if (!first) try out.appendSlice(self.alloc, ", ");
@@ -847,7 +915,7 @@ const Parser = struct {
                 defer self.alloc.free(ch_expr);
                 if (!first) try out.appendSlice(self.alloc, ", ");
                 // Construct descendants only after the provider installs its scope.
-                if (std.mem.endsWith(u8, tag_name, ".Provider")) {
+                if (std.mem.endsWith(u8, spelling, ".Provider")) {
                     try out.print(self.alloc, "get children() {{ return ({s}); }}", .{ch_expr});
                 } else {
                     try out.print(self.alloc, "children: {s}", .{ch_expr});

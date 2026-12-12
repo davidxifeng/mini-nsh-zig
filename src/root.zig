@@ -1648,3 +1648,25 @@ test "archive compiler reconstructs TSX locations on QuickJS syntax errors" {
     try testing.expectError(error.JsCompileFailed, js.project.build(alloc, io, entry, true, null, null, &report));
     try testing.expect(std.mem.indexOf(u8, report.text(), "App.tsx:2:15") != null);
 }
+
+test "tsx: type erasure respects ternaries, object fields, aliases and nested typed callbacks" {
+    const src =
+        \\import { type Model } from "./no-runtime";
+        \\import { type Style, View as Box } from "nsh";
+        \\import * as UI from "nsh";
+        \\export { Box as Panel, type Model };
+        \\const f = <T,>(x: T): T => x;
+        \\const chosen = f({ x: 1, y: 2 } as const);
+        \\function App() {
+        \\  const format: (n: number) => string = (n: number) => n ? "yes" : "no";
+        \\  const style = { width: 40 } satisfies Style;
+        \\  return <Box style={style}><UI.Text>{format(chosen.y)}</UI.Text></Box>;
+        \\}
+    ;
+    const code = try tsx.compile(testing.allocator, src);
+    defer testing.allocator.free(code);
+    for ([_][]const u8{ "Model", "./no-runtime", "type Style", "as const", "satisfies", ": number", "<T," }) |removed|
+        try testing.expect(std.mem.indexOf(u8, code, removed) == null);
+    for ([_][]const u8{ "View as Box", "* as UI from", "Box as Panel", "x: 1, y: 2", "n ? \"yes\" : \"no\"", "__rt.element(\"view\")", "__rt.element(\"text\")" }) |kept|
+        try testing.expect(std.mem.indexOf(u8, code, kept) != null);
+}
