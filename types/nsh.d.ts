@@ -1,4 +1,9 @@
 // Generated with zig build types from src/js/api.zig and src/js/types.d.ts.in.
+declare function Each<T>(props: {
+  of: readonly T[] | null | undefined;
+  key?: "index" | ((item: T, index: number) => unknown);
+  children: (item: () => T, index: () => number) => import("nsh").JSX.Element;
+}): import("nsh").JSX.Element;
 declare function If<T>(props: import("nsh").IfProps<T>): import("nsh").JSX.Element;
 declare function setTimeout(handler: (...args: any[]) => void, timeout?: number, ...args: any[]): number;
 declare function setInterval(handler: (...args: any[]) => void, timeout?: number, ...args: any[]): number;

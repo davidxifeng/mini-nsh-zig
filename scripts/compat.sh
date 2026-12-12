@@ -29,6 +29,12 @@ run_case tests/compat/RuntimeTypes.tsx --expect-text Increment --expect-text rea
 run_case tests/compat/Templates.tsx --expect-text 'Static & shared' --expect-text Nested \
   --press-id inside --expect-text 'Changes 1' --press-id toggle --expect-absent 'Static & shared' \
   --expect-absent Nested --press-id toggle --press-id inside --expect-text 'Changes 2'
+run_case tests/compat/Each.tsx --expect-text 'Row 1 A 0' --press-id swap \
+  --expect-text 'Row 2 Bee 0' --expect-text 'Row 1 Ay 1' --expect-text 'Slot 1 Bee 0' --expect-text 'Removed 0' \
+  --expect-frame 'parent:text:"Row 2 Bee 0" 0 0 560 20' --expect-frame 'parent:text:"Row 1 Ay 1" 0 20 560 20' \
+  --expect-text 'Key 6 0' --expect-text 'Key 5 1' --expect-text 'Key 4 2' --expect-text 'Key 2 3' \
+  --expect-text 'Key 1 4' --expect-text 'Key 3 5' --press-id drop --expect-absent 'Row 2 Bee 0' \
+  --expect-text 'Row 1 Ay 0' --expect-text 'Slot 1 Ay 0' --expect-text 'Removed 1'
 run_case tests/compat/Branch.tsx --expect-text 'Instance 1 A' --press-id replace --expect-text 'Instance 1 B' \
   --expect-text 'Removed 0' --press-id clear --expect-text Empty --expect-text 'Removed 1' \
   --press-id replace --expect-text 'Instance 2 B' --expect-absent Empty

@@ -438,7 +438,7 @@ const Parser = struct {
             if (importing and (star or isUpper(b.local[0]))) {
                 // Most imports use the canonical name, which already resolves
                 // without a lookup entry. Retain aliases and external shadows.
-                if (!native or !std.mem.eql(u8, b.name, b.local))
+                if (!native or std.mem.eql(u8, b.name, "Each") or !std.mem.eql(u8, b.name, b.local))
                     try self.tags.put(self.alloc, b.local, if (native) b.name else "");
             }
         }
@@ -1320,7 +1320,10 @@ const Parser = struct {
             const render_expr = try self.collapseEachRenderExpr(children.items);
             defer self.alloc.free(render_expr);
             if (parent == null) try out.print(self.alloc, "(() => {{\n  const _el{d} = __rt.element(\"view\");\n", .{id});
-            try out.print(self.alloc, "  __rt.each(_el{d}, () => ({s}), {s}, {s});\n", .{ id, of_expr, key_expr orelse "null", render_expr });
+            // NSH's global Each supplies row accessors. Preserve the original
+            // explicitly imported mini-nsh API for existing applications.
+            const accessors = std.mem.eql(u8, spelling, "Each") and !self.tags.contains(spelling);
+            try out.print(self.alloc, "  __rt.each(_el{d}, () => ({s}), {s}, {s}, {});\n", .{ id, of_expr, key_expr orelse "null", render_expr, accessors });
             if (parent != null) return .statement;
             try out.print(self.alloc, "  return _el{d};\n}})()", .{id});
         } else if (std.mem.eql(u8, tag_name, "List")) {
