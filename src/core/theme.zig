@@ -106,17 +106,7 @@ fn resolve(raw: std.StringHashMapUnmanaged([]const u8), key: []const u8, dark: b
             return .{ .font = std.mem.trim(u8, first, " \t\"'") };
         }
         if (value.len == 0) return null;
-        if (value[0] == '#') {
-            var color: u32 = 0;
-            const short = value.len == 4 or value.len == 5;
-            if (!short and value.len != 7 and value.len != 9) return null;
-            for (value[1..]) |c| {
-                const n: u32 = std.fmt.charToDigit(c, 16) catch return null;
-                color = if (short) (color << 8) | (n * 17) else (color << 4) | n;
-            }
-            return .{ .color = if (value.len == 4 or value.len == 7) (color << 8) | 255 else color };
-        }
-        if (eq(u8, value, "transparent")) return .{ .color = 0 };
+        if (@import("css_color.zig").parse(value)) |color| return .{ .color = color };
         const rem = std.mem.endsWith(u8, value, "rem");
         const end = if (rem) value.len - 3 else if (std.mem.endsWith(u8, value, "px")) value.len - 2 else value.len;
         const points = (std.fmt.parseFloat(f32, value[0..end]) catch return null) * @as(f32, if (rem) 16 else 1);

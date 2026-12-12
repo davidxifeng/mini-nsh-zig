@@ -1,4 +1,5 @@
 pub const animation = @import("animation.zig");
+pub const css_color = @import("css_color.zig");
 pub const curve = @import("curve.zig");
 pub const touch = @import("touch.zig");
 pub const resizable = @import("resizable.zig");

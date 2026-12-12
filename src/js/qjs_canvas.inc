@@ -1,5 +1,19 @@
 #include "../core/canvas.h"
 
+static JSValue js_canvas_color(JSContext *ctx, JSValue self, int argc, JSValue *argv) {
+    float rgba[4];
+    if (!argc || !parse_color(ctx, argv[0], rgba)) return JS_UNDEFINED;
+    JSValue result = JS_NewArray(ctx);
+    if (JS_IsException(result)) return result;
+    for (int i = 0; i < 4; ++i) {
+        if (JS_SetPropertyUint32(ctx, result, i, JS_NewFloat64(ctx, rgba[i])) < 0) {
+            JS_FreeValue(ctx, result);
+            return JS_EXCEPTION;
+        }
+    }
+    return result;
+}
+
 typedef struct CanvasRecorder {
     JSValue methods, inputs;
     NshCanvasOp *ops;

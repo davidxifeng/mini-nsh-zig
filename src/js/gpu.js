@@ -1,6 +1,6 @@
 // Lazily installed. Keep WGSL separate from uniform changes so a slider
 // update never resends or recompiles the source.
-canvas => (function (create, spread, insert, effect, update, bindUniforms, signal, draw) {
+canvas => (function (create, spread, insert, effect, update, bindUniforms, signal, draw, color) {
   function host(props, keys) {
     const node = create();
     const descriptors = Object.getOwnPropertyDescriptors(props);
@@ -61,5 +61,5 @@ canvas => (function (create, spread, insert, effect, update, bindUniforms, signa
       return node;
     };
   }
-  return {Canvas: canvas(host,spread,insert,effect,signal,draw), Shader, gpuView};
+  return {Canvas: canvas(host,spread,insert,effect,signal,draw,color), Shader, gpuView};
 })

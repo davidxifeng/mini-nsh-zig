@@ -525,12 +525,7 @@ static JSValue js_nsh_batch(JSContext* ctx, JSValue this_val, int argc, JSValue*
 
 /* ---- Style Parsing (Zero-JSON C decoding directly from JSObject) ---- */
 
-static int hex_nibble(char c) {
-    if (c >= '0' && c <= '9') return c - '0';
-    if (c >= 'a' && c <= 'f') return 10 + (c - 'a');
-    if (c >= 'A' && c <= 'F') return 10 + (c - 'A');
-    return -1;
-}
+extern bool nsh_parse_color(const char *, size_t, float *);
 
 static int parse_color(JSContext* ctx, JSValue v, float out_rgba[4]) {
     if (JS_IsNumber(v)) {
@@ -546,31 +541,7 @@ static int parse_color(JSContext* ctx, JSValue v, float out_rgba[4]) {
         size_t len = 0;
         const char* s = JS_ToCStringLen(ctx, &len, v);
         if (!s) return 0;
-        int ok = 0;
-        if (len == 7 && s[0] == '#') {
-            int r1 = hex_nibble(s[1]), r2 = hex_nibble(s[2]);
-            int g1 = hex_nibble(s[3]), g2 = hex_nibble(s[4]);
-            int b1 = hex_nibble(s[5]), b2 = hex_nibble(s[6]);
-            if (r1 >= 0 && r2 >= 0 && g1 >= 0 && g2 >= 0 && b1 >= 0 && b2 >= 0) {
-                out_rgba[0] = (float)((r1 << 4) | r2) / 255.0f;
-                out_rgba[1] = (float)((g1 << 4) | g2) / 255.0f;
-                out_rgba[2] = (float)((b1 << 4) | b2) / 255.0f;
-                out_rgba[3] = 1.0f;
-                ok = 1;
-            }
-        } else if (len == 9 && s[0] == '#') {
-            int r1 = hex_nibble(s[1]), r2 = hex_nibble(s[2]);
-            int g1 = hex_nibble(s[3]), g2 = hex_nibble(s[4]);
-            int b1 = hex_nibble(s[5]), b2 = hex_nibble(s[6]);
-            int a1 = hex_nibble(s[7]), a2 = hex_nibble(s[8]);
-            if (r1 >= 0 && r2 >= 0 && g1 >= 0 && g2 >= 0 && b1 >= 0 && b2 >= 0 && a1 >= 0 && a2 >= 0) {
-                out_rgba[0] = (float)((r1 << 4) | r2) / 255.0f;
-                out_rgba[1] = (float)((g1 << 4) | g2) / 255.0f;
-                out_rgba[2] = (float)((b1 << 4) | b2) / 255.0f;
-                out_rgba[3] = (float)((a1 << 4) | a2) / 255.0f;
-                ok = 1;
-            }
-        }
+        bool ok = nsh_parse_color(s, len, out_rgba);
         JS_FreeCString(ctx, s);
         return ok;
     }

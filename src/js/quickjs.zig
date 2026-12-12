@@ -43,6 +43,13 @@ export fn nsh_sample(userdata: ?*anyopaque, bytes: [*]const u8, len: usize, from
     return @intCast(n);
 }
 
+export fn nsh_parse_color(src: [*]const u8, len: usize, out: *[4]f32) bool {
+    const rgba = core.css_color.parse(src[0..len]) orelse return false;
+    const c = ops.Color.fromHex(@intCast(rgba >> 8), @as(f32, @floatFromInt(rgba & 255)) / 255);
+    out.* = .{ c.r, c.g, c.b, c.a };
+    return true;
+}
+
 export fn nsh_resize_panels(data: [*]core.resizable.Panel, count: usize, index: u32, delta: f64) void {
     core.resizable.resize(data[0..count], index, delta);
 }

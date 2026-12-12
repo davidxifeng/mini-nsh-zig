@@ -488,18 +488,9 @@ fn parseSpace(s: []const u8) ?f32 {
 }
 
 fn parseColor(s: []const u8) ?ops.Color {
-    if (std.mem.startsWith(u8, s, "[#") and std.mem.endsWith(u8, s, "]")) {
-        const hex = s[2 .. s.len - 1];
-        if (hex.len == 6) {
-            const v = std.fmt.parseInt(u24, hex, 16) catch return null;
-            return ops.Color.fromHex(v, 1.0);
-        }
-        if (hex.len == 8) {
-            const rgb = std.fmt.parseInt(u24, hex[0..6], 16) catch return null;
-            const a_u8 = std.fmt.parseInt(u8, hex[6..8], 16) catch return null;
-            return ops.Color.fromHex(rgb, @as(f32, @floatFromInt(a_u8)) / 255.0);
-        }
-        return null;
+    if (s.len >= 2 and s[0] == '[' and s[s.len - 1] == ']') {
+        const rgba = @import("css_color.zig").parse(s[1 .. s.len - 1]) orelse return null;
+        return ops.Color.fromHex(@intCast(rgba >> 8), @as(f32, @floatFromInt(rgba & 255)) / 255);
     }
     if (std.mem.eql(u8, s, "white")) return ops.Color.white;
     if (std.mem.eql(u8, s, "black")) return ops.Color.black;

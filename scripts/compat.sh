@@ -71,6 +71,10 @@ run_case tests/compat/Resizable.tsx --viewport 801x360 \
   --touch "move 420 80" --touch "end 420 80" --expect-text "420 changes 1 editor 360/239" \
   --adjust "label:Adjust sidebar width decrement" --adjust "label:Adjust sidebar width 410" \
   --press-id lock --adjust "label:Adjust sidebar width increment" --expect-text "410 changes 2 editor 360/239"
+run_case tests/compat/Colors.tsx \
+  --expect-style "shade backgroundColor #2c2a2647" --expect-style "tint backgroundColor #00ffff40" \
+  --expect-style "short backgroundColor #aabbccff" --expect-style "rgb backgroundColor #ff000080" \
+  --press-id shade --expect-style "shade backgroundColor #ff000088"
 run_case tests/compat/Margins.tsx --viewport 800x600 \
   --expect-frame "sakura 200 60 400 80" --expect-frame "mymd 190 50 420 100" \
   --expect-frame "side 16 0 80 40" --expect-frame "end 640 40 80 40" \
