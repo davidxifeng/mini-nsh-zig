@@ -80,7 +80,7 @@ struct NshQjsRuntime {
     JSValue storage_api;
     JSValue channel;
     JSValue locale;
-    char locale_tag[256];
+    char locale_tag[256], locale_override[16];
     JSValue codecs;
     JSValue picker;
     struct CanvasRecorder *recording;
@@ -369,7 +369,13 @@ static const JSCFunctionListEntry signal_methods[] = {
 // Resolve lazily per VM. Foundation locale identifiers use underscores
 // and can carry calendar or currency preferences after the tag.
 extern void nsh_locale_dependency(void *, const char *);
+static void normalize_locale(char *tag) {
+    tag[strcspn(tag, "@.")] = 0;
+    for (char *p = tag; *p; p++) if (*p == '_') *p = '-';
+}
+
 static const char *current_locale(NshQjsRuntime *rt) {
+    if (rt->locale_override[0]) return rt->locale_override;
     if (!rt->locale_tag[0]) {
         char *tag = rt->locale_tag;
 #ifdef __APPLE__
@@ -380,11 +386,37 @@ static const char *current_locale(NshQjsRuntime *rt) {
             CFRelease(locale);
         }
 #endif
-        tag[strcspn(tag, "@.")] = 0;
-        for (char* p = tag; *p; p++) if (*p == '_') *p = '-';
+        normalize_locale(tag);
         if (!tag[0]) strcpy(tag, "und");
     }
     return rt->locale_tag;
+}
+
+// Keep following system changes under an explicit module override. Clearing
+// the override must immediately reveal the latest system tag.
+static void update_locale(NshQjsRuntime *rt, const char *tag, size_t len, bool system) {
+    if (len >= (system ? sizeof(rt->locale_tag) : sizeof(rt->locale_override))) return;
+    char *slot = system ? rt->locale_tag : rt->locale_override;
+    if (strlen(slot) == len && !memcmp(slot,tag,len)) return;
+    const bool first = !rt->locale_tag[0] && !rt->locale_override[0];
+    char before[sizeof(rt->locale_tag)];
+    strcpy(before, current_locale(rt));
+    memcpy(slot,tag,len);
+    slot[len] = 0;
+    const char *after = current_locale(rt);
+    if (!first && !strcmp(before,after)) return;
+    JS_FreeValue(rt->ctx, rt->locale);
+    rt->locale = JS_UNDEFINED;
+    nsh_locale_dependency(rt->userdata, after);
+}
+
+void qjs_system_locale(NshQjsRuntime *rt, const char *tag, size_t len) {
+    if (!len || len >= sizeof(rt->locale_tag)) return;
+    char language[sizeof(rt->locale_tag)];
+    memcpy(language,tag,len);
+    language[len] = 0;
+    normalize_locale(language);
+    if (language[0]) update_locale(rt,language,strlen(language),true);
 }
 
 static JSValue js_nsh_locale(JSContext* ctx, JSValue self, int argc, JSValue* argv) {

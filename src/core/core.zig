@@ -231,6 +231,7 @@ pub const Core = struct {
     storage_wake: ?@import("storage_change.zig").Sink = null,
     storage_change: ?@import("storage_change.zig").Sink = null,
     host_delivery: ?struct { ptr: *anyopaque, run: *const fn (*anyopaque, @import("host.zig").Delivery) void } = null,
+    preferences: ?struct { ptr: *anyopaque, run: *const fn (*anyopaque, ?bool, ?[]const u8) void } = null,
     desktop_reply: ?struct { ptr: *anyopaque, run: *const fn (*anyopaque, @import("desktop.zig").Reply) void } = null,
     key_command: ?struct { ptr: *anyopaque, run: *const fn (*anyopaque, u32) void } = null,
     fixed_viewport: bool = false,

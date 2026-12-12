@@ -183,6 +183,7 @@ struct NshMacSurface {
     id keyMonitor;
     uint8_t accessibility;
     NshMacDisplaysCb on_displays;
+    NshMacPreferencesCb on_preferences;
     NshMacAccessibilityCb on_accessibility;
     NshMacKeyCb on_key;
     NshMacPressCb on_press;
@@ -282,7 +283,7 @@ void macos_observe_displays(NshMacSurface *surface, NshMacDisplaysCb handler) {
     reportDisplays(surface, YES);
 }
 
-static char voiceOverContext;
+static char voiceOverContext, appearanceContext;
 static uint8_t accessibilityFlags(void) {
     NSWorkspace *workspace = NSWorkspace.sharedWorkspace;
     return (workspace.accessibilityDisplayShouldReduceMotion ? 1 : 0) |
@@ -299,6 +300,14 @@ static uint8_t accessibilityFlags(void) {
 - (void)displaysChanged:(NSNotification*)notification {
     dispatch_async(dispatch_get_main_queue(), ^{ reportDisplays(self.surface, NO); });
 }
+- (void)localeChanged:(NSNotification*)notification {
+    dispatch_async(dispatch_get_main_queue(), ^{
+        NshMacSurface *surface = self.surface;
+        if (!surface || !surface->on_preferences) return;
+        const char *identifier = NSLocale.currentLocale.localeIdentifier.UTF8String;
+        if (identifier) surface->on_preferences(surface->userdata, 0, identifier, strlen(identifier));
+    });
+}
 - (void)accessibilityChanged:(NSNotification*)notification {
     // KVO can arrive on another thread. Only look up the surface on main.
     dispatch_async(dispatch_get_main_queue(), ^{
@@ -312,7 +321,17 @@ static uint8_t accessibilityFlags(void) {
 }
 - (void)observeValueForKeyPath:(NSString*)path ofObject:(id)object
                        change:(NSDictionary*)change context:(void*)context {
-    if (context == &voiceOverContext) [self accessibilityChanged:nil];
+    if (context == &appearanceContext) {
+        // Observe the application's inherited appearance, not a window whose
+        // explicit override may hide system changes.
+        dispatch_async(dispatch_get_main_queue(), ^{
+            NshMacSurface *surface = self.surface;
+            if (!surface || !surface->on_preferences) return;
+            NSString *name = [NSApp.effectiveAppearance bestMatchFromAppearancesWithNames:
+                @[NSAppearanceNameAqua, NSAppearanceNameDarkAqua]];
+            surface->on_preferences(surface->userdata, [name isEqual:NSAppearanceNameDarkAqua], NULL, 0);
+        });
+    } else if (context == &voiceOverContext) [self accessibilityChanged:nil];
     else [super observeValueForKeyPath:path ofObject:object change:change context:context];
 }
 
@@ -925,6 +944,14 @@ uint64_t macos_test_key(NshMacSurface *s, uint32_t root_id, uint8_t key, uint8_t
     return event ? matchKey(s, root, event, editing, control, covered) : UINT64_MAX;
 }
 
+void macos_observe_preferences(NshMacSurface *surface, NshMacPreferencesCb handler) {
+    if (surface->offscreen || surface->on_preferences) return;
+    surface->on_preferences = handler;
+    [NSApp addObserver:surface->delegate forKeyPath:@"effectiveAppearance" options:0 context:&appearanceContext];
+    [NSNotificationCenter.defaultCenter addObserver:surface->delegate selector:@selector(localeChanged:)
+        name:NSCurrentLocaleDidChangeNotification object:nil];
+}
+
 uint8_t macos_observe_accessibility(NshMacSurface* surface, NshMacAccessibilityCb handler) {
     NSWorkspace *workspace = NSWorkspace.sharedWorkspace;
     if (!surface->on_accessibility) {
@@ -951,6 +978,11 @@ void macos_surface_destroy(NshMacSurface* surface) {
         [NSNotificationCenter.defaultCenter removeObserver:surface->delegate
             name:NSApplicationDidChangeScreenParametersNotification object:nil];
         surface->on_displays = NULL;
+    }
+    if (surface->on_preferences) {
+        [NSNotificationCenter.defaultCenter removeObserver:surface->delegate name:NSCurrentLocaleDidChangeNotification object:nil];
+        [NSApp removeObserver:surface->delegate forKeyPath:@"effectiveAppearance" context:&appearanceContext];
+        surface->on_preferences = NULL;
     }
     if (surface->on_accessibility) {
         NSWorkspace *workspace = NSWorkspace.sharedWorkspace;

@@ -18,6 +18,8 @@ pub const Step = union(enum) {
     adjust: []const u8,
     slide: []const u8,
     key: []const u8,
+    system_scheme: []const u8,
+    system_locale: []const u8,
     reduce_motion: []const u8,
     screen_reader: []const u8,
     display: []const u8,
@@ -99,6 +101,8 @@ pub const Step = union(enum) {
         if (std.mem.eql(u8, arg, "--adjust")) return .adjust;
         if (std.mem.eql(u8, arg, "--slide")) return .slide;
         if (std.mem.eql(u8, arg, "--key")) return .key;
+        if (std.mem.eql(u8, arg, "--system-scheme")) return .system_scheme;
+        if (std.mem.eql(u8, arg, "--system-locale")) return .system_locale;
         if (std.mem.eql(u8, arg, "--reduce-motion")) return .reduce_motion;
         if (std.mem.eql(u8, arg, "--display")) return .display;
         if (std.mem.eql(u8, arg, "--screen-reader")) return .screen_reader;
@@ -236,6 +240,17 @@ pub const Plan = struct {
                 const id = try find(&eng.core, selector, false, true) orelse return error.TestTargetMissing;
                 root = eng.core.windowRoot(eng.core.getNode(id).?);
                 label = action;
+            }
+            if (step == .system_scheme or step == .system_locale) {
+                if (step == .system_scheme) {
+                    const dark = if (std.mem.eql(u8, label, "dark")) true else if (std.mem.eql(u8, label, "light")) false else return error.InvalidSystemScheme;
+                    _ = try eng.stepEvent(.{ .system_scheme = dark });
+                } else {
+                    if (label.len == 0 or label.len >= 256 or !std.ascii.isAlphabetic(label[0])) return error.InvalidSystemLocale;
+                    _ = try eng.stepEvent(.{ .system_locale = label });
+                }
+                if (runtime) |rt| try rt.checkCallbacks();
+                continue;
             }
             if (step == .reduce_motion or step == .screen_reader) {
                 const bit: u8 = if (step == .reduce_motion) 1 else 2;

@@ -379,7 +379,7 @@ The [notebook probe](../scripts/native_apps.py) limits file size to 4096 bytes i
 
 ## Next acceptance checks
 
-1. **Native modules and application services.** Handle live system preference changes when the app follows the system.
+1. **Native modules and application services.** Check live delivery of appearance and locale changes on an interactive Mac. The offscreen appearance and callback probes inject the same engine events and check that resetting overrides recovers the latest system preferences.
 2. **Project capabilities.** Extend the existing filesystem tests to cover cancellation and reload. Connect the remaining ambient services used by Sakura. Verify frame restoration and focus when reloading visible windows.
 3. **Desktop workflows.** Complete the base controls and text editing, focus, keyboard shortcuts, selection, IME and accessibility. Verify the settings window, menus and independent surface lifetimes. Keep automated checks offscreen.
 4. **GPU and media.** Isolate model-specific cheek deformation and verify live pet gestures. Compare cold mount, scrolling, memory and frame timing with Native Shell on the same Mac.

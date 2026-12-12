@@ -116,6 +116,7 @@ const macos_c = struct {
         on_resize: NshMacResizeCb,
     ) ?*NshMacSurface;
     extern fn macos_observe_displays(surface: *NshMacSurface, handler: *const fn (?*anyopaque, [*]const u8, usize, u8) callconv(.c) void) void;
+    extern fn macos_observe_preferences(surface: *NshMacSurface, handler: *const fn (?*anyopaque, u8, ?[*]const u8, usize) callconv(.c) void) void;
     extern fn macos_observe_accessibility(surface: *NshMacSurface, handler: *const fn (?*anyopaque, u8) callconv(.c) void) u8;
     extern fn macos_surface_destroy(surface: *NshMacSurface) void;
     extern fn macos_view_create(surface: *NshMacSurface, node_id: u32, tag: u8) void;
@@ -350,7 +351,10 @@ pub const MacosBackend = struct {
         eng.core.titlebar_inset = macos_c.macos_titlebar_inset(self.surface);
         self.engine_ptr = eng;
         macos_c.macos_observe_displays(self.surface, onDisplays);
-        if (!self.offscreen) eng.core.setAccessibility(macos_c.macos_observe_accessibility(self.surface, onAccessibility));
+        if (!self.offscreen) {
+            macos_c.macos_observe_preferences(self.surface, onPreferences);
+            eng.core.setAccessibility(macos_c.macos_observe_accessibility(self.surface, onAccessibility));
+        }
     }
 
     pub fn sink(self: *MacosBackend) mount.MountSink {
@@ -932,6 +936,14 @@ pub const MacosBackend = struct {
         } else {
             engine.postEvent(.{ .displays = engine.alloc.dupe(u8, ptr[0..len]) catch return });
         }
+    }
+
+    fn onPreferences(userdata: ?*anyopaque, dark: u8, tag: ?[*]const u8, len: usize) callconv(.c) void {
+        const self: *MacosBackend = @ptrCast(@alignCast(userdata.?));
+        const engine = self.engine_ptr orelse return;
+        if (tag) |ptr| {
+            engine.postEvent(.{ .system_locale = engine.alloc.dupe(u8, ptr[0..len]) catch return });
+        } else engine.postEvent(.{ .system_scheme = dark != 0 });
     }
 
     fn onAccessibility(userdata: ?*anyopaque, flags: u8) callconv(.c) void {

@@ -129,7 +129,12 @@ with tempfile.TemporaryDirectory() as tmp:
             "--expect-menu", '{"path":["Edit","Copy"],"role":"copy"}',
             "--choose-menu", '{"path":["Probe","Choose"]}', "--expect-text", "settings chosen",
             "--click-id", "reset",
-            "--await-text", "2000 settings reset", "--expect-desktop", '{"appearance":"system"}')
+            "--await-text", "2000 settings reset", "--expect-desktop", '{"appearance":"system"}',
+            "--click-id", "dark", "--await-text", "2000 settings true zh-Hans-CN",
+            "--system-scheme", "light", "--system-locale", "fr_FR", "--expect-text", "dark zh-Hans-CN",
+            "--expect-menu", '{"path":["编辑","撤销"],"role":"undo"}',
+            "--click-id", "reset", "--await-text", "2000 settings reset fr-FR", "--expect-text", "light fr-FR",
+            "--expect-menu", '{"path":["Édition","Copier"],"role":"copy"}')
         if mode == "--tsx":
             shutil.rmtree(project)
     run(*flags, "--bytecode", denied, "--host-params", '{"writes":true,"denied":true}',

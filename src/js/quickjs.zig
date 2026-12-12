@@ -25,6 +25,7 @@ extern fn qjs_host_response(out: *anyopaque, json: [*]const u8, len: usize) bool
 extern fn qjs_storage_change(rt: *NshQjsRuntime, through: u32, key: ?[*]const u8, kl: usize, value: ?[*]const u8, vl: usize) void;
 extern fn qjs_storage_string(out: *anyopaque, index: c_int, bytes: [*]const u8, len: usize) bool;
 extern fn qjs_system_dark() bool;
+extern fn qjs_system_locale(rt: *NshQjsRuntime, tag: [*]const u8, len: usize) void;
 const NshQjsRuntime = opaque {};
 extern fn qjs_native_bind(rt: *NshQjsRuntime, module: [*:0]const u8, name: [*:0]const u8, adapter: *NativeAdapter) bool;
 
@@ -843,6 +844,7 @@ pub const QuickJsRuntime = struct {
         if (self.core.tasks.virtual_ns != null) try self.evalModule("nsh:test-clock", @embedFile("virtual_time.js"));
         self.core.storage_change = .{ .ptr = self, .send = storageChanged };
         self.core.host_delivery = .{ .ptr = self, .run = hostDelivery };
+        self.core.preferences = .{ .ptr = self, .run = preferencesChanged };
         self.core.desktop_reply = .{ .ptr = self, .run = desktopReply };
         self.core.key_command = .{ .ptr = self, .run = keyCommand };
         self.core.animation_reply = .{ .ptr = self, .run = animationReply };
@@ -883,6 +885,7 @@ pub const QuickJsRuntime = struct {
             call.finish(null, null);
         }
         self.host_calls.deinit(self.alloc);
+        self.core.preferences = null;
         self.core.desktop_reply = null;
         self.desktop.deinit(self.alloc);
         self.core.key_command = null;
@@ -1561,6 +1564,15 @@ pub const QuickJsRuntime = struct {
         } else _ = version.get();
     }
 
+    fn preferencesChanged(ptr: *anyopaque, dark: ?bool, tag: ?[]const u8) void {
+        const self = fromPtr(ptr);
+        if (dark) |value| {
+            self.system_dark = value;
+            if (self.core.scheme == .system) _ = cbScheme(ptr, 2);
+        }
+        if (tag) |locale| qjs_system_locale(self.qjs, locale.ptr, locale.len);
+    }
+
     fn cbScheme(userdata: ?*anyopaque, mode: i32) callconv(.c) bool {
         const self = fromPtr(userdata);
         const theme = &self.core.theme;
@@ -1572,7 +1584,6 @@ pub const QuickJsRuntime = struct {
                 1 => .dark,
                 else => .system,
             };
-            if (mode == 2) self.system_dark = qjs_system_dark();
             const dark = if (mode == 2) self.system_dark else mode == 1;
             if (dark != theme.dark) {
                 theme.dark = dark;

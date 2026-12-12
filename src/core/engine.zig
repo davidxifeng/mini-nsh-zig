@@ -28,6 +28,8 @@ pub const UiEvent = union(enum) {
     storage_change: @import("storage_change.zig"),
     host_delivery: @import("host.zig").Delivery,
     desktop_reply: @import("desktop.zig").Reply,
+    system_scheme: bool,
+    system_locale: []const u8,
     displays: []const u8,
     accessibility: u8,
     image_load: ops.ImageLoad,
@@ -401,7 +403,7 @@ pub const Engine = struct {
     fn freeEvent(self: *Engine, ev: UiEvent) void {
         switch (ev) {
             .component_event => |event| self.alloc.free(event.json),
-            .displays => |json| self.alloc.free(json),
+            .displays, .system_locale => |bytes| self.alloc.free(bytes),
             .storage_change => |change| change.deinit(self.alloc),
             .host_delivery => |message| message.deinit(self.alloc),
             .desktop_reply => |reply| {
@@ -733,6 +735,8 @@ pub const Engine = struct {
             .desktop_reply => |reply| if (self.core.desktop_reply) |hook| hook.run(hook.ptr, reply),
             .displays => |json| self.core.setDisplays(json) catch {},
             .accessibility => |flags| self.core.setAccessibility(flags),
+            .system_scheme => |dark| if (self.core.preferences) |hook| hook.run(hook.ptr, dark, null),
+            .system_locale => |tag| if (self.core.preferences) |hook| hook.run(hook.ptr, null, tag),
             .image_load => |event| {
                 const node = self.core.getNode(event.id) orelse return;
                 if (node.image_revision != event.revision or !node.event_mask.image_load) return;

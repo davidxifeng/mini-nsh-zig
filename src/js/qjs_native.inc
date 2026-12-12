@@ -247,12 +247,7 @@ static void native_environment(JSContext *ctx, uint32_t changes, MiniEnvironment
         rt->cbs.scheme(rt->userdata, env->appearance);
     if (changes & 2) {
         env->locale[sizeof(env->locale)-1] = 0;
-        if (strcmp(rt->locale_tag, env->locale)) {
-            strcpy(rt->locale_tag, env->locale);
-            JS_FreeValue(ctx, rt->locale);
-            rt->locale = JS_UNDEFINED;
-            nsh_locale_dependency(rt->userdata, current_locale(rt));
-        }
+        update_locale(rt,env->locale,strlen(env->locale),false);
     }
     env->appearance = nsh_native_scheme(rt->userdata, &env->system_dark);
     const char *tag = current_locale(rt);

@@ -958,9 +958,16 @@ run_case tests/compat/Displays.tsx --expect-text offline --display 1440x900 --ex
   --display none --expect-text offline --expect-text "Changes 4"
 run_case tests/compat/Windows/Appearance.tsx --click-id open --expect-text "main dark" \
   --expect-desktop '{"appearance":"dark"}' --expect-desktop '{"window":"side","appearance":"dark"}' \
+  --system-scheme light --expect-text "main dark" --expect-text "changes 1" \
   --click-id light --expect-text "main light" --expect-desktop '{"appearance":"light"}' \
-  --expect-desktop '{"window":"side","appearance":"light"}' --click-id system \
-  --expect-desktop '{"appearance":"system"}' --expect-desktop '{"window":"side","appearance":"system"}'
+  --expect-desktop '{"window":"side","appearance":"light"}' --system-scheme dark --expect-text "changes 2" \
+  --click-id system --expect-text "main dark" --expect-text "panel dark" --expect-text "changes 3" \
+  --expect-style 'tile backgroundColor #0a0a0aff' --system-scheme dark --expect-text "changes 3" \
+  --system-scheme light --expect-text "panel light" --expect-text "changes 4" --expect-style 'tile backgroundColor #ffffffff' \
+  --expect-desktop '{"appearance":"system"}' --expect-desktop '{"window":"side","appearance":"system"}' \
+  --system-locale 'ja_JP@calendar=japanese' --expect-text ja-JP \
+  --expect-menu '{"standard":true,"path":["編集","コピー"],"role":"copy"}' \
+  --system-locale zh_HK --expect-text zh-HK --expect-menu '{"standard":true,"path":["視窗","關閉"],"role":"close"}'
 
 # A pending prompt or menu in another panel must not satisfy a main-window assertion.
 if "$app" --headless --tsx tests/compat/Windows/Alerts.tsx --click-id open --click-id side-ask \

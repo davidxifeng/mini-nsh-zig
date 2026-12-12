@@ -13,7 +13,7 @@ Menu.setApplicationMenu([{label:"Probe", submenu:[
 Tray.set({title:[{text:"Probe"}], menu:[{role:"paste"}]});
 async function configure(mode: string, tag: string) {
   await Calls.configure(mode, tag);
-  settings.set(tag ? await Calls.settings() : locale() === systemLocale ? "reset" : "wrong");
+  settings.set(tag ? await Calls.settings() : locale() === systemLocale ? "reset" : "reset " + locale());
 }
 
 const log = signal("ready");
