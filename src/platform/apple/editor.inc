@@ -190,6 +190,16 @@ static NSRange editor_range(NSArray *pair, NSUInteger length) {
         self.typingAttributes = self.baseAttributes;
         [self setNeedsDisplay:YES];
     }
+    if (cmd[@"matches"]) {
+        NSLayoutManager *layout = self.layoutManager;
+        [layout removeTemporaryAttribute:NSBackgroundColorAttributeName forCharacterRange:NSMakeRange(0,self.string.length)];
+        for (NSArray *match in cmd[@"matches"]) {
+            NSRange range = editor_range(match,self.string.length);
+            if (range.location != NSNotFound && range.length)
+                [layout addTemporaryAttribute:NSBackgroundColorAttributeName
+                     value:[NSColor.systemYellowColor colorWithAlphaComponent:0.46] forCharacterRange:range];
+        }
+    }
     if (cmd[@"selection"]) {
         NSMutableArray *ranges = [NSMutableArray array];
         for (NSArray *pair in cmd[@"selection"]) {
@@ -274,6 +284,11 @@ bool macos_test_editor(NshMacSurface *s, uint32_t id, const char *bytes, size_t 
     if (cmd[@"expect"] && ![cmd[@"expect"] isEqual:v.string]) {
         fprintf(stderr,"[test] native text is %s\n",v.string.UTF8String);
         return false;
+    }
+    if (cmd[@"match"]) {
+        NSUInteger at = [cmd[@"match"] unsignedIntegerValue];
+        if (at >= v.string.length || ![v.layoutManager temporaryAttribute:NSBackgroundColorAttributeName
+                       atCharacterIndex:at effectiveRange:NULL]) return false;
     }
     if (cmd[@"marked"] && v.hasMarkedText != [cmd[@"marked"] boolValue]) return false;
     if (cmd[@"selection"] && !NSEqualRanges(v.selectedRange,editor_range(cmd[@"selection"],v.string.length))) return false;

@@ -2248,28 +2248,13 @@ static JSValue js_system_info(JSContext *ctx, JSValue self, int argc, JSValue *a
     return value ? JS_NewString(ctx, value) : JS_NULL;
 }
 
-extern bool nsh_editor_update(void *, uint32_t, bool, const char *, size_t);
-static JSValue js_editor_update(JSContext *ctx, JSValue self, int argc, JSValue *argv) {
-    uint32_t id;
-    if (argc < 2) return JS_ThrowTypeError(ctx, "missing editor update");
-    if (JS_ToUint32(ctx, &id, argv[0])) return JS_EXCEPTION;
-    bool value = JS_IsString(argv[1]);
-    JSValue json = value ? JS_UNDEFINED : JS_JSONStringify(ctx, argv[1], JS_UNDEFINED, JS_UNDEFINED);
-    if (JS_IsException(json)) return JS_EXCEPTION;
-    size_t len;
-    const char *s = JS_ToCStringLen(ctx, &len, value ? argv[1] : json);
-    JS_FreeValue(ctx,json);
-    if (!s) return JS_EXCEPTION;
-    bool ok = nsh_editor_update(get_rt(ctx)->userdata,id,value,s,len);
-    JS_FreeCString(ctx,s);
-    return ok ? JS_UNDEFINED : JS_ThrowOutOfMemory(ctx);
-}
-
+#include "qjs_editor.inc"
 #include "qjs_markdown.inc"
 
 static const JSCFunctionListEntry nsh_rt_module_funcs[] = {
     JS_CFUNC_DEF("parseMarkdown", 2, js_parse_markdown),
     JS_CFUNC_DEF("documentSize", 1, js_document_size),
+    JS_CFUNC_DEF("editorSearch", 3, js_editor_search),
     JS_CFUNC_DEF("editorUpdate", 2, js_editor_update),
     JS_CFUNC_DEF("richText", 3, js_rich_text),
     JS_CFUNC_DEF("sha256", 0, js_sha256),

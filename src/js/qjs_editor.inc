@@ -1,0 +1,72 @@
+#ifdef __APPLE__
+#include <TargetConditionals.h>
+#endif
+#if TARGET_OS_OSX
+typedef struct {
+    JSContext *ctx;
+    JSValue list;
+    uint32_t count;
+    bool expand;
+} SearchSink;
+
+typedef bool (*SearchReport)(SearchSink *, uint32_t, uint32_t, const char *, size_t);
+extern bool nsh_editor_matches(SearchSink *, SearchReport, const char *, size_t, const char *, size_t,
+                               uint32_t, const char *, size_t);
+
+static bool editor_match(SearchSink *s, uint32_t start, uint32_t end, const char *text, size_t len) {
+    JSContext *ctx = s->ctx;
+    if (start == UINT32_MAX) {
+        JSValue msg = JS_NewStringLen(ctx, text, len);
+        return !JS_IsException(msg) && JS_DefinePropertyValueStr(ctx,s->list,"error",msg,JS_PROP_C_W_E) >= 0;
+    }
+    JSValue pair = JS_NewArray(ctx);
+    if (JS_IsException(pair)) return false;
+    if (JS_DefinePropertyValueUint32(ctx, s->list,s->count++,pair,JS_PROP_C_W_E) < 0) return false;
+    if (JS_DefinePropertyValueUint32(ctx,pair,0,JS_NewUint32(ctx,start),JS_PROP_C_W_E) < 0 ||
+        JS_DefinePropertyValueUint32(ctx,pair,1,JS_NewUint32(ctx,end),JS_PROP_C_W_E) < 0) return false;
+    if (!s->expand) return true;
+    JSValue value = JS_NewStringLen(ctx,text,len);
+    return !JS_IsException(value) && JS_DefinePropertyValueUint32(ctx,pair,2,value,JS_PROP_C_W_E) >= 0;
+}
+#endif
+
+static JSValue js_editor_search(JSContext *ctx, JSValue self, int argc, JSValue *argv) {
+#if TARGET_OS_OSX
+    uint32_t flags;
+    if (argc < 3) return JS_ThrowTypeError(ctx, "missing editor search arguments");
+    if (JS_ToUint32(ctx, &flags, argv[2])) return JS_EXCEPTION;
+    size_t n = 0, qn = 0, rn = 0;
+    SearchSink sink = {ctx,JS_NewArray(ctx),0,argc > 3 && JS_IsString(argv[3])};
+    if (JS_IsException(sink.list)) return sink.list;
+    const char *text = JS_ToCStringLen(ctx,&n,argv[0]);
+    const char *query = text ? JS_ToCStringLen(ctx,&qn,argv[1]) : NULL;
+    const char *replace = query && sink.expand ? JS_ToCStringLen(ctx,&rn,argv[3]) : NULL;
+    bool ok = query && (!sink.expand || replace) &&
+        nsh_editor_matches(&sink,editor_match,text,n,query,qn,flags,replace,rn);
+    JS_FreeCString(ctx,replace);
+    JS_FreeCString(ctx,query);
+    JS_FreeCString(ctx,text);
+    if (ok) return sink.list;
+    JS_FreeValue(ctx,sink.list);
+    return JS_HasException(ctx) ? JS_EXCEPTION : JS_ThrowInternalError(ctx,"editor search failed");
+#else
+    return JS_ThrowInternalError(ctx,"editor search requires macOS");
+#endif
+}
+
+extern bool nsh_editor_update(void *, uint32_t, bool, const char *, size_t);
+static JSValue js_editor_update(JSContext *ctx, JSValue self, int argc, JSValue *argv) {
+    uint32_t id;
+    if (argc < 2) return JS_ThrowTypeError(ctx, "missing editor update");
+    if (JS_ToUint32(ctx, &id, argv[0])) return JS_EXCEPTION;
+    bool value = JS_IsString(argv[1]);
+    JSValue json = value ? JS_UNDEFINED : JS_JSONStringify(ctx, argv[1], JS_UNDEFINED, JS_UNDEFINED);
+    if (JS_IsException(json)) return JS_EXCEPTION;
+    size_t len;
+    const char *s = JS_ToCStringLen(ctx, &len, value ? argv[1] : json);
+    JS_FreeValue(ctx,json);
+    if (!s) return JS_EXCEPTION;
+    bool ok = nsh_editor_update(get_rt(ctx)->userdata,id,value,s,len);
+    JS_FreeCString(ctx,s);
+    return ok ? JS_UNDEFINED : JS_ThrowOutOfMemory(ctx);
+}

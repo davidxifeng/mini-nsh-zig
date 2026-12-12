@@ -568,12 +568,18 @@ declare module "nsh/base" {
   export interface EditorRange { start: EditorPosition; end: EditorPosition }
   export interface EditorSelection { anchor: EditorPosition; head: EditorPosition }
   export interface EditorEdit { range: EditorRange; text: string }
-  export type EditorCommand = "selectAll" | "undo" | "redo" | "findWithSelection" |
+  export interface EditorSearch {
+    query: string; caseSensitive?: boolean; wholeWord?: boolean; regex?: boolean; inSelection?: boolean;
+  }
+  export interface EditorSearchResult { count: number; current: number | null; error?: string }
+  export type EditorCommand = "copy" | "cut" | "paste" | "findNext" | "findPrevious" | "selectAll" | "undo" | "redo" | "findWithSelection" |
     "transformToUppercase" | "transformToLowercase";
   export interface EditorRef extends NodeRef {
     value(): Promise<string>;
     setValue(value: string): void;
     edit(edits: EditorEdit[]): void;
+    replace(text: string): void;
+    replaceAll(text: string): Promise<{count:number}>;
     insert(text: string): void;
     selections(): Promise<EditorSelection[]>;
     setSelections(selections: EditorSelection[]): void;
@@ -600,6 +606,8 @@ declare module "nsh/base" {
     maxRows?: number;
     onChange?: (e: {value: string}) => void;
     onSelectionChange?: (e: {selections: EditorSelection[]}) => void;
+    search?: EditorSearch | null;
+    onSearchChange?: (e: {result: EditorSearchResult}) => void;
     onFindWithSelection?: (e: {query: string}) => void;
     onFocus?: () => void;
     onBlur?: () => void;

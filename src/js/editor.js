@@ -1,7 +1,7 @@
 // AppKit owns marked text, line wrapping and painting. This mirror gives refs
 // synchronous edit ordering even when a mount is still waiting for the main
 // thread. Positions, edits and selections use UTF-16 throughout.
-import { editorUpdate } from "nsh:rt";
+import { editorUpdate, editorSearch } from "nsh:rt";
 
 function editorText(value) {
   return String(value ?? "").replace(/\r\n?/g,"\n");
@@ -72,7 +72,110 @@ export function Editor(props) {
   const style = () => props.style ?? {};
   const pad = axis => Math.max(0, style()["padding"+axis] ?? style().padding ?? 4);
 
+  let query = "", flags = 0, scope, matches = [], lastSearch;
+  function lowerBound(at) {
+    let lo = 0, hi = matches.length;
+    while (lo < hi) {
+      const mid = (lo+hi) >>> 1;
+      if (matches[mid][0] < at) lo = mid+1;
+      else hi = mid;
+    }
+    return lo;
+  }
+  function currentMatch() {
+    const a = Math.min(...primary()), b = Math.max(...primary()), i = lowerBound(a);
+    return i < matches.length && matches[i][0] === a && matches[i][1] === b ? i : null;
+  }
+  function reportSearch() {
+    if (!("search" in props)) return;
+    const result = {count:matches.length,current:currentMatch()};
+    if (matches.error) result.error = matches.error;
+    if (lastSearch && result.count === lastSearch.count && result.current === lastSearch.current &&
+        result.error === lastSearch.error) return;
+    lastSearch = result;
+    props.onSearchChange?.({result});
+  }
+  function scan(replacement) {
+    if (!query) return [];
+    const found = editorSearch(buffer.value,query,flags,replacement);
+    return scope && !found.error ? found.filter(([a,b]) => scope.some(([l,r]) => a >= l && b <= r)) : found;
+  }
+  function refreshSearch(previous,changes) {
+    if (!query && !matches.length && !matches.error) { reportSearch(); return; }
+    // For literal single-line queries, rescan only touched lines. A truncated
+    // result, scope or multiline pattern needs the full document.
+    if (changes?.length === 1 && !scope && !(flags&1) && !query.includes("\n") &&
+        matches.length < 10000 && !matches.error) {
+      const [a,b] = changes[0];
+      const shift = buffer.value.length-previous.length;
+      const start = a ? previous.lastIndexOf("\n",a-1)+1 : 0;
+      const nl = previous.indexOf("\n",b);
+      const end = nl === -1 ? previous.length : nl;
+      const fresh = editorSearch(buffer.value.slice(start,end+shift),query,flags);
+      const left = lowerBound(start), right = lowerBound(end+1);
+      const before = matches.slice(0,left);
+      const after = matches.slice(right);
+      if (shift) for (const pair of after) { pair[0]+=shift; pair[1]+=shift; }
+      matches = before.concat(fresh.map(([x,y]) => [x+start,y+start]),after).slice(0,10000);
+    } else matches = scan();
+    send({matches});
+    reportSearch();
+  }
+  function search(spec) {
+    const next = editorText(spec?.query);
+    const options = (spec?.regex ? 1 : 0) | (spec?.caseSensitive ? 2 : 0) | (spec?.wholeWord ? 4 : 0);
+    if (lastSearch && next === query && options === flags && !!scope === !!spec?.inSelection) return;
+    if (spec?.inSelection) {
+      if (!scope) scope = selection.map(([a,b]) => {
+        if (a !== b) return [Math.min(a,b),Math.max(a,b)];
+        const nl = buffer.value.indexOf("\n",a);
+        return [a ? buffer.value.lastIndexOf("\n",a-1)+1 : 0,nl < 0 ? buffer.value.length : nl];
+      });
+    } else scope = undefined;
+    query = next;
+    flags = options;
+    refreshSearch();
+  }
+  function find(forward,from) {
+    if (!matches.length) return;
+    const i = currentMatch();
+    let target = lowerBound(from ?? Math.min(...primary()));
+    if (!forward) --target;
+    else if (from == null && i != null) ++target;
+    const [a,b] = matches[(target+matches.length)%matches.length];
+    select([[a,b]]);
+  }
+  function replaceMatches(value,all) {
+    if (!writable() || !matches.length) return 0;
+    const i = currentMatch();
+    if (!all && i == null) { find(true); return 0; }
+    const text = editorText(value);
+    const found = flags&1 ? scan(text) : matches;
+    const changes = (all ? found : [found[i]]).map(([a,b,t]) => [a,b,t ?? text]);
+    const end = changes[0][0]+changes[0][2].length;
+    edit(changes);
+    if (!all) find(true,end);
+    return changes.length;
+  }
+  async function clipboardAction(command) {
+    if (command !== "copy" && !writable()) return;
+    const before = buffer.value, ranges = selection;
+    const valid = () => writable() && before === buffer.value && selection === ranges;
+    try {
+      if (command === "paste") {
+        const text = await Clipboard.readText();
+        if (text && valid()) insertText(text);
+      } else {
+        const text = ranges.map(([a,b]) => before.slice(Math.min(a,b), Math.max(a,b))).join("\n");
+        if (text && await Clipboard.writeText(text) === "written" && command === "cut" && valid()) insertText("");
+      }
+    } catch {
+      // Denied or unavailable clipboard access must leave the document intact.
+    }
+  }
+
   function publishSelection() {
+    reportSearch();
     props.onSelectionChange?.({selections:positions()});
   }
   function select(next, native = false) {
@@ -112,6 +215,7 @@ export function Editor(props) {
     }
     const next = after ?? selection.map(([a,b]) => [moved(a),moved(b)]);
     const previous = buffer.value;
+    if (scope) scope = scope.map(([a,b]) => [edits.some(e => e[0] === a) ? a : moved(a), moved(b)]);
     buffer.patch(edits);
     const changed = previous !== buffer.value;
     if (record && changed) {
@@ -121,7 +225,10 @@ export function Editor(props) {
     }
     selection = next;
     if (!native) send({patch:edits.slice().reverse(),selection});
-    if (changed) props.onChange?.({value:buffer.value});
+    if (changed) {
+      props.onChange?.({value:buffer.value});
+      if (query) refreshSearch(previous,edits);
+    }
     publishSelection();
   }
   function insertText(value) {
@@ -134,11 +241,14 @@ export function Editor(props) {
     undo.length = redo.length = 0;
     buffer.reset(next);
     send(next);
+    if (query) refreshSearch();
     select(selection);
   }
   function run(command) {
     if (disposed) return;
     switch (command) {
+      case "copy": case "cut": case "paste": void clipboardAction(command); break;
+      case "findNext": case "findPrevious": find(command === "findNext"); break;
       case "selectAll": select([[0,buffer.value.length]]); break;
       case "findWithSelection": props.onFindWithSelection?.({query:selected()}); break;
       case "undo": case "redo": {
@@ -187,10 +297,13 @@ export function Editor(props) {
   buffer.reset(editorText(props.value ?? props.defaultValue));
   send(buffer.value);
   if ("value" in props) effect(() => setValue(props.value));
+  if ("search" in props) effect(() => search(props.search));
   if (props.autoFocus) send({focus:true});
   cleanup(() => { disposed = true; undo.length = redo.length = 0; });
 
   const methods = {
+    replace:value => { replaceMatches(value,false); },
+    replaceAll:async value => ({count:replaceMatches(value,true)}),
     value:async () => buffer.value, setValue, insert:insertText, run,
     edit:edits => edit(edits.map(e => [buffer.offset(e.range.start),buffer.offset(e.range.end),editorText(e.text)])),
     selectedText:async () => selected(), selections:async () => positions(),

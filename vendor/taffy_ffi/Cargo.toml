@@ -14,3 +14,4 @@ taffy = { version = "0.16.1", default-features = false, features = ["std", "taff
 # Keep one Rust archive (one copy of std) for the macOS host.
 [target.'cfg(target_os = "macos")'.dependencies]
 markdown = "=1.0.0"
+regex = "=1.13.2"

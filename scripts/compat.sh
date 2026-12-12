@@ -40,6 +40,20 @@ grep -q "missing export 'unknown' from 'one.js'" "$tmp/imports.err"
 grep -q "missing export 'missing' from 'nsh'" "$tmp/imports.err"
 grep -q '3 binding errors' "$tmp/imports.err"
 
+run_case tests/compat/EditorSearch/App.tsx --viewport 360x260 --expect-text '3/null' \
+  --editor 'code {"match":3}' --press-id next --expect-text '3/0' --editor 'code {"selection":[3,5]}' \
+  --press-id ask --expect-text 'query FÉ' --press-id prev --expect-text '3/2' \
+  --press-id one --editor 'code {"expect":"🍎 FÉ fé fête\nQ 12 and 34","selection":[3,5]}' \
+  --expect-text '2/0' --press-id digits --expect-text '2/null' --press-id all \
+  --expect-text 'replaced 2' --editor 'code {"expect":"🍎 FÉ fé fête\nQ 2-1 and 4-3"}' \
+  --press-id undo --editor 'code {"expect":"🍎 FÉ fé fête\nQ 12 and 34"}' \
+  --press-id bad --expect-text invalid --editor 'code {"select":[0,8]}' --press-id scope --expect-text '1/null' \
+  --press-id next --editor 'code {"selection":[6,8]}' --press-id cut --await-native 2500 \
+  --editor 'code {"expect":"🍎 FÉ  fête\nQ 12 and 34"}' --expect-text '0/null' \
+  --press-id paste --await-native 2500 --editor 'code {"expect":"🍎 FÉ fé fête\nQ 12 and 34"}' \
+  --editor 'code {"select":[0,2]}' --press-id copy --await-native 2500 \
+  --editor 'code {"select":[3,5]}' --press-id paste --await-native 2500 \
+  --editor 'code {"expect":"🍎 🍎 fé fête\nQ 12 and 34"}'
 run_case tests/compat/Editor.tsx --viewport 360x300 --expect-label "ed Body" \
   --editor 'ed {"expect":"A🍎\n行","select":[1,3]}' --expect-text 'pos 0:3' \
   --press-id check --expect-text '🍎/1/0/4/false/false' \
@@ -573,7 +587,29 @@ run_reference() {
   run_case "$file" --viewport 390x844 "${steps[@]}"
 }
 
+# Replay the contiguous ref/edit/search portion of NSH's original editor case.
+# TextKit owns the text, so verify it through the native test surface too.
+run_editor_reference() {
+  local cases="$NSH_ROOT/tests/compat/cases/base" file="$tmp/base-editor.tsx"
+  local steps=()
+  cat "$cases/base-editor.tsx" > "$file"
+  printf '\nimport {mount} from "nsh"; mount(BaseEditor);\n' >> "$file"
+  while IFS= read -r line; do
+    case "$line" in
+      'tap id:'*) steps+=(--press-id "${line#tap id:}") ;;
+      'expect '*) steps+=(--expect-text "${line#expect }") ;;
+      '# '*|'') ;;
+      *) echo "Unknown editor reference step $line" >&2; exit 1 ;;
+    esac
+  done < <(awk '/^# base-editor$/ { ed=1 } ed && /^tap id:to-end$/ { p=1 }
+    p && /^tap id:geometry$/ {exit} p' "$cases/script.txt")
+  (( ${#steps[@]} >= 48 )) || exit 1
+  run_case "$file" --viewport 450x2000 --editor 'label:Code {"expect":"let x = 1;"}' \
+    --expect-text "Value: none" "${steps[@]}" --editor 'label:Code {"expect":"let y = 1; // ok"}'
+}
+
 if [[ -n "${NSH_ROOT:-}" ]]; then
+  run_editor_reference
   run_case "$NSH_ROOT/crates/nsh-testing/tests/testing/menus/App.tsx" \
     --expect-menu '{"path":["File","Save"],"disabled":true}' --key mod+s --expect-text "Chosen: nothing" \
     --focus-id field --fill-id 'field a' --key mod+e --expect-text "Chosen: nothing" \
