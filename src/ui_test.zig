@@ -40,6 +40,7 @@ pub const Step = union(enum) {
     expect_id: []const u8,
     expect_no_id: []const u8,
     await_text: []const u8,
+    await_alert: []const u8,
     await_native: []const u8,
     advance_ms: []const u8,
     next_frame: []const u8,
@@ -72,6 +73,7 @@ pub const Step = union(enum) {
         if (std.mem.eql(u8, arg, "--expect-id")) return .expect_id;
         if (std.mem.eql(u8, arg, "--expect-no-id")) return .expect_no_id;
         if (std.mem.eql(u8, arg, "--host-event")) return .host_event;
+        if (std.mem.eql(u8, arg, "--await-alert")) return .await_alert;
         if (std.mem.eql(u8, arg, "--await-text")) return .await_text;
         if (std.mem.eql(u8, arg, "--await-native")) return .await_native;
         if (std.mem.eql(u8, arg, "--advance-ms")) return .advance_ms;
@@ -124,7 +126,7 @@ pub const Plan = struct {
     pub fn backend(self: Plan, alloc: std.mem.Allocator, title: [*:0]const u8, width: f32, height: f32) !?*macos.MacosBackend {
         if (self.enabled() and self.screenshot == null and !self.smoke) {
             for (self.steps.items) |step| {
-                if (step == .editor or step == .select_text or step == .expect_desktop or step == .desktop_event or step == .expect_menu or step == .choose_menu or step == .hover or step == .click or step == .click_id or step == .expect_hit or step == .touch or step == .adjust or step == .answer_alert or step == .expect_tab or step == .expect_dialog or step == .expect_layer) break;
+                if (step == .editor or step == .select_text or step == .expect_desktop or step == .desktop_event or step == .expect_menu or step == .choose_menu or step == .hover or step == .click or step == .click_id or step == .expect_hit or step == .touch or step == .adjust or step == .answer_alert or step == .await_alert or step == .expect_tab or step == .expect_dialog or step == .expect_layer) break;
             } else return null;
         }
         return try macos.MacosBackend.init(alloc, title, width, height, self.enabled());
@@ -196,7 +198,7 @@ pub const Plan = struct {
                 inline else => |s| s,
             };
             var root: ops.NodeId = ops.ROOT_ID;
-            if ((step == .key or step == .repeat_key or step == .expect_tab or step == .expect_dialog or step == .click or step == .expect_hit or step == .expect_menu or step == .choose_menu or step == .answer_alert) and
+            if ((step == .key or step == .repeat_key or step == .expect_tab or step == .expect_dialog or step == .click or step == .expect_hit or step == .expect_menu or step == .choose_menu or step == .answer_alert or step == .await_alert) and
                 std.mem.startsWith(u8, label, "id:"))
             {
                 const selector, const action = std.mem.cut(u8, label[3..], " ") orelse return error.InvalidSelector;
@@ -451,8 +453,8 @@ pub const Plan = struct {
                 try rt.checkCallbacks();
                 continue;
             }
-            if (step == .await_text) {
-                // A response may stay open until the next UI action. Wake on
+            if (step == .await_text or step == .await_alert) {
+                // Streams and alerts can stay open until the next UI action. Wake on
                 // native events and tick the virtual JS timers in 16 ms steps.
                 const sep = std.mem.indexOfScalar(u8, label, ' ') orelse return error.InvalidTextWait;
                 const ms = try std.fmt.parseInt(u32, label[0..sep], 10);
@@ -461,10 +463,14 @@ pub const Plan = struct {
                 const start = core.trace.now();
                 const end = start + @as(u64, ms) * std.time.ns_per_ms;
                 var frame = start + tick;
-                while (try find(&eng.core, text, false, false) == null) {
+                while (true) {
+                    if (step == .await_alert) {
+                        const surface = native orelse return error.OffscreenRequired;
+                        if (surface.desktop.hasAlert(root, text)) break;
+                    } else if (try find(&eng.core, text, false, false) != null) break;
                     if (core.trace.now() >= end) {
                         std.debug.print("[test] timeout waiting for '{s}'\n", .{text});
-                        return error.TextTimeout;
+                        return if (step == .await_alert) error.AlertTimeout else error.TextTimeout;
                     }
                     eng.stepPending(@min(end, frame)) catch |err| switch (err) {
                         error.NativeTaskTimeout => {},

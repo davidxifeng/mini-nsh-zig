@@ -493,6 +493,7 @@ run_case tests/compat/Displays.tsx --expect-text offline --display 1440x900 --ex
   --resize 800x600 --display 1440x900 --expect-text "Changes 2" --display 1280x720 --expect-text "corner 1056,536" \
   --display none --expect-text offline --expect-text "Changes 4"
 run_case tests/compat/Windows/Alerts.tsx --click-id open --click-id side-ask --click-id main-ask \
+  --await-alert 'id:side 500 side1' --await-alert '500 main1' \
   --answer-alert '{"title":"main1","key":"return"}' --expect-text 'ready main1=ok' \
   --answer-alert 'id:side {"title":"side1","key":"escape"}' --answer-alert 'id:side {"title":"side2","key":"return"}' \
   --answer-alert '{"title":"main2","key":"escape"}' --expect-text 'ready main1=ok side1=back side2=ok main2=back' \

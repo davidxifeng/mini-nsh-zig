@@ -189,6 +189,13 @@ void macos_alert_close(void *ptr) {
     for (NshAlerts *session in sessions.allValues) [session stop:NO];
 }
 
+bool macos_alert_pending(void *ptr, uint32_t root, const uint8_t *bytes, size_t len) {
+    NSMutableDictionary *sessions = (__bridge NSMutableDictionary *)ptr;
+    NshAlerts *session = sessions[@(root)];
+    if (!session.offscreen || !session.alert) return false;
+    return [session.alert.messageText isEqualToString:[[NSString alloc] initWithBytes:bytes length:len encoding:NSUTF8StringEncoding]];
+}
+
 uint8_t macos_alert_test(void *ptr, uint32_t root, const uint8_t *bytes, size_t len) {
     NSMutableDictionary *sessions = (__bridge NSMutableDictionary *)ptr;
     NshAlerts *session = sessions[@(root)];

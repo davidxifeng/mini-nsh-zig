@@ -22,6 +22,7 @@ export fn nsh_menu_chosen(ctx: *const Context, tag: u32) void {
 
 extern fn macos_alert(session: *?*anyopaque, surface: *anyopaque, data: [*]const u8, len: usize, ctx: *const Context, callback: Answer) void;
 extern fn macos_alert_close(session: *anyopaque) void;
+extern fn macos_alert_pending(session: *anyopaque, root: u32, title: [*]const u8, len: usize) bool;
 extern fn macos_alert_test(session: *anyopaque, root: u32, data: [*]const u8, len: usize) u8;
 extern fn macos_pick(session: *?*anyopaque, surface: ?*anyopaque, private: bool, images: bool, options: [*]const u8, len: usize, paths: [*]const [*:0]const u8, count: usize, ctx: *const Context) void;
 extern fn macos_picker_cancel(session: *anyopaque) void;
@@ -90,6 +91,10 @@ pub const Service = struct {
         if (!self.private) return error.OffscreenRequired;
         const session = self.menus orelse return error.NoMenu;
         if (!macos_test_menu(session, root, json.ptr, json.len, choose)) return error.MenuMismatch;
+    }
+
+    pub fn hasAlert(self: *Service, root: u32, title: []const u8) bool {
+        return self.private and macos_alert_pending(self.alerts orelse return false, root, title.ptr, title.len);
     }
 
     pub fn answerAlert(self: *Service, root: u32, json: []const u8) !bool {
