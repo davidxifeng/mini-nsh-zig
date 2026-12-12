@@ -321,6 +321,8 @@ Medians from five processes per app on Apple M3, macOS 27.0.1, ReleaseFast runti
 | LivLiv Studio | 2.80 | 10.56 | 11.46 | 9.18 | 178.00 |
 | StoatMD | 0.37 | 5.89 | 2.26 | 11.42 | 87.08 |
 
+For untraced startup comparisons, use `python3 scripts/bench_bundles.py zig-out/apps --compare path/to/before path/to/after --runs 11`. Both CLI builds must support `--await-first-mount` and load the same NSHB and extension ABI. Each trial alternates which build runs first and checks the initial batch size. The measured interval starts before spawning the engine thread and ends with the first nonempty offscreen mount. It includes scheduling and overlap between the engine and AppKit. The main thread polls the hidden surface without dispatching OS input.
+
 The trace matches the initial commit to offscreen mount 1. Asynchronous work such as loading the model can continue after that mount. The OS can reuse filesystem caches between runs. Use these phase timings for diagnosis only. They exclude visible presentation and include trace overhead.
 
 ## Next acceptance checks

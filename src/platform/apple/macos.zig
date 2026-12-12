@@ -249,6 +249,7 @@ pub const MacosBackend = struct {
     offscreen: bool,
     threaded_test: bool = false,
     test_failure: bool = false,
+    first_mount: ?struct { end: u64, items: usize } = null,
     after_mount: ?Hook = null,
     child_close: ?Hook = null,
     desktop: @import("desktop.zig").Service,
@@ -525,6 +526,28 @@ pub const MacosBackend = struct {
         if (ready) drainOnMainThread(self);
     }
 
+    /// Exercise the actual engine thread with offscreen AppKit and no OS
+    /// event loop. Track the first nonempty mount before later batches drain.
+    pub fn waitForMount(self: *MacosBackend, start: u64, ms: u32) !void {
+        if (!self.offscreen or !self.threaded_test) return error.OffscreenRequired;
+        const end = start + @as(u64, ms) * std.time.ns_per_ms;
+        while (core.trace.now() < end) {
+            self.pumpTest();
+            if (self.test_failure) return error.JsCallbackFailed;
+            if (self.first_mount) |first| {
+                if (first.end > end) break;
+                try self.finishTest(null);
+                std.debug.print("[offscreen] threaded_first_mount_us={d} initial_items={d}\n", .{
+                    (first.end -| start) / 1000, first.items,
+                });
+                return;
+            }
+            var delay = std.c.timespec{ .sec = 0, .nsec = 250 * std.time.ns_per_us };
+            _ = std.c.nanosleep(&delay, null);
+        }
+        return error.FirstMountTimeout;
+    }
+
     fn drainOnMainThread(ctx: ?*anyopaque) callconv(.c) void {
         const self: *MacosBackend = @ptrCast(@alignCast(ctx.?));
 
@@ -757,6 +780,8 @@ pub const MacosBackend = struct {
             const desktop_start = if (trace_draw) core.trace.now() else 0;
             if (self.engine_ptr) |eng| self.desktop.apply(eng, batch);
             const finish = if (trace_draw) core.trace.now() else 0;
+            if (self.threaded_test and self.first_mount == null and batch.items.len != 0)
+                self.first_mount = .{ .end = if (trace_draw) finish else core.trace.now(), .items = batch.items.len };
             if (batch.trace.id != 0) batch.trace.mounted(mount_start, self.offscreen);
             if (trace_draw) work.report(batch.trace.id, desktop_start, finish);
             if ((batch.wants_frame or batch.stats.deferred_rows > 0) and !self.offscreen) macos_c.macos_request_frame(self.surface, onFrameCb);

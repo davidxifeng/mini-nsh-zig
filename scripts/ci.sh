@@ -203,6 +203,14 @@ grep -Eq 'snapshot=2 backend=offscreen display_us=[0-9]+ bitmap_us=[0-9]+ png_us
 if grep -Eq 'display_tick=|ca_complete=' .cache/native-trace.log; then exit 1; fi
 test -s "$shot"
 
+echo "== threaded macOS startup without activation =="
+"$app" --headless --trace --tsx tests/compat/InputArea.tsx --await-first-mount 5000 2>.cache/first-mount.log
+grep -Eq 'threaded_first_mount_us=[1-9][0-9]* initial_items=[1-9]' .cache/first-mount.log
+grep -q 'mount=1 backend=offscreen' .cache/first-mount.log
+if grep -Eq 'display_tick=|ca_complete=' .cache/first-mount.log; then exit 1; fi
+if "$app" --headless --tsx examples/Counter.tsx --await-first-mount 5000 --press Invalid 2>.cache/first-conflict.log; then exit 1; fi
+grep -q 'ConflictingTestOptions' .cache/first-conflict.log
+
 echo "== smoke (Bytecode) =="
 mkdir -p .cache
 ./zig-out/bin/mini-nsh-zig --compile examples/Counter.tsx -o .cache/counter.nshbc

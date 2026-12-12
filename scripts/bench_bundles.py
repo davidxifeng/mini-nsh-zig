@@ -16,8 +16,8 @@ CHECKS = {
 }
 
 
-def measure(apps, name):
-    executable = apps / (name + ".app") / "Contents/MacOS/mini-nsh-app"
+def measure(apps, name, binary=None):
+    contents = apps / (name + ".app") / "Contents"
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp).resolve()
         env = dict(os.environ, HOME=str(root))
@@ -29,11 +29,28 @@ def measure(apps, name):
             vault.mkdir()
             (vault / "note.md").write_text("# Local\n")
             (data / "storage.json").write_text(json.dumps({"vault.root": str(vault), "prefs.locale": "en"}))
-        command = ["/usr/bin/time", "-l", executable, "--headless", "--smoke-test", "--trace",
-                   "--home-dir", root, "--data-dir", data, "--viewport", "1180x760",
-                   "--await-native", "20000", *CHECKS[name], "--next-frame"]
+        command = ["/usr/bin/time", "-l", binary or contents / "MacOS/mini-nsh-app", "--headless",
+                   "--home-dir", root, "--data-dir", data, "--viewport", "1180x760"]
+        if binary:
+            # Keep the original archive and adapter binaries constant while
+            # comparing two CLI runtimes without altering the signed bundles.
+            config = json.loads((contents / "Resources/Runtime.json").read_text())
+            for i in range(config["adapters"]):
+                command.extend(["--native", contents / f"Frameworks/adapter-{i}.dylib"])
+            if config["bridge"]:
+                env["NSH_ZIG_LIB"] = str(contents / "Frameworks/bridge.dylib")
+            if config["window"]:
+                command.extend(["--app-window", json.dumps(config["window"])])
+            command.extend(["--bytecode", contents / "Resources/App.nshbc", "--await-first-mount", "20000"])
+        else:
+            command.extend(["--smoke-test", "--trace", "--await-native", "20000", *CHECKS[name], "--next-frame"])
         result = subprocess.run(command, cwd=root, env=env, capture_output=True, text=True, timeout=60)
     log = result.stderr
+    if binary:
+        first = re.search(r"\[offscreen\] threaded_first_mount_us=(\d+) initial_items=(\d+)", log)
+        if result.returncode or not first or int(first[2]) == 0:
+            raise RuntimeError(f"{name} failed in {binary}\n{log}")
+        return int(first[1]) / 1000, int(first[2])
     read = re.search(r"\[trace\] build=read duration_us=(\d+)", log)
     commit = re.search(r"\[trace\] commit=1 .*trigger=initial .*dispatch_us=(\d+) commit_us=(\d+)", log)
     mount = re.search(r"\[trace\] mount=1 backend=offscreen .*mount_us=(\d+)", log)
@@ -48,10 +65,28 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("apps", type=Path)
     parser.add_argument("--runs", type=int, default=5)
+    parser.add_argument("--compare", type=Path, nargs=2, metavar=("BEFORE", "AFTER"),
+                        help="compare untraced engine startup through first offscreen mount using two CLI builds")
     args = parser.parse_args()
     if args.runs < 1:
         parser.error("--runs must be positive")
     apps = args.apps.resolve(strict=True)
+    if args.compare:
+        builds = [p.resolve(strict=True) for p in args.compare]
+        print("Threaded startup medians in ms", flush=True)
+        for name in CHECKS:
+            times = [[], []]
+            counts = set()
+            for trial in range(args.runs):
+                for index in (trial % 2, 1 - trial % 2):
+                    ms, count = measure(apps, name, builds[index])
+                    times[index].append(ms)
+                    counts.add(count)
+            if len(counts) != 1:
+                raise RuntimeError(f"Inconsistent initial mount for {name}: {counts}")
+            before, after = map(statistics.median, times)
+            print(f"{name:16s} {before:8.2f} -> {after:8.2f}  ({counts.pop()} items)", flush=True)
+        return
     samples = {name: [] for name in CHECKS}
     for _ in range(args.runs):
         for name in CHECKS:
