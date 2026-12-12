@@ -122,6 +122,8 @@ struct NshMacSurface {
     CFTimeInterval traceMounted;
     unsigned tracePending;
     BOOL offscreen;
+    NshMacMainFn childClose;
+    BOOL childVisible;
     BOOL presented;
     BOOL activate;
     CGFloat barHeight;
@@ -292,6 +294,12 @@ static void stop_app_loop_cleanly(void) {
 
 - (BOOL)windowShouldClose:(NSWindow*)sender {
     (void)sender;
+    if (self.surface && self.surface->childClose) {
+        self.surface->childVisible = NO;
+        [sender orderOut:nil];
+        self.surface->childClose(self.surface->userdata);
+        return NO;
+    }
     if (self.surface && self.surface->shell) {
         shell_close_window(self.surface->shell);
         return NO;
@@ -652,6 +660,7 @@ NshMacSurface* macos_surface_create(
     float width,
     float height,
     uint8_t offscreen,
+    NshMacMainFn child_close,
     void* userdata,
     NshMacPressCb on_press,
     NshMacHoverCb on_hover,
@@ -669,12 +678,13 @@ NshMacSurface* macos_surface_create(
         }
     } else {
         [NSApp setActivationPolicy:NSApplicationActivationPolicyRegular];
-        install_standard_menus();
+        if (!child_close) install_standard_menus();
     }
 
     NshMacSurface* s = (NshMacSurface*)calloc(1, sizeof(NshMacSurface));
     if (!s) return NULL;
     s->offscreen = offscreen;
+    s->childClose = child_close;
     s->activate = YES;
     s->userdata = userdata;
     s->on_press = on_press;
@@ -860,6 +870,7 @@ void macos_surface_destroy(NshMacSurface* surface) {
     for (NshHostView *view in surface->views.allValues) view.editor.host = nil;
     surface->delegate.surface = NULL;
     surface->window.delegate = nil;
+    if (surface->childClose && !surface->offscreen) [surface->window orderOut:nil];
     surface->delegate = nil;
     [surface->animatingViews removeAllObjects];
     surface->animatingViews = nil;
@@ -2102,9 +2113,31 @@ void macos_configure_window(NshMacSurface* surface, const char* title, size_t le
     }
 }
 
+// Independent engines keep their own content and key bindings but use the
+// primary application's menu, activation policy and termination delegate.
+void macos_child_visibility(NshMacSurface *s, uint8_t visible, const char *title, uint64_t project) {
+    if (!s || !s->childClose) return;
+    s->childVisible = visible;
+    if (visible) s->window.title = [NSString stringWithUTF8String:title] ?: @"";
+    if (s->offscreen) return;
+    if (!visible) { [s->window orderOut:nil]; return; }
+    if (!s->presented) {
+        s->projectID = project;
+        return;
+    }
+    if (s->window.miniaturized) [s->window deminiaturize:nil];
+    [s->window makeKeyAndOrderFront:nil];
+}
+
 void macos_show_initial_window(NshMacSurface* surface) {
     if (!surface || surface->offscreen || surface->presented) return;
     surface->presented = YES;
+    if (surface->childClose) {
+        if (!surface->window.frameAutosaveName.length)
+            [surface->window setFrameAutosaveName:[NSString stringWithFormat:@"mini-nsh.%llx.secondary", (unsigned long long)surface->projectID]];
+        if (surface->childVisible) [surface->window makeKeyAndOrderFront:nil];
+        return;
+    }
     if (surface->activate) {
         [surface->window makeKeyAndOrderFront:nil];
         [NSApp activateIgnoringOtherApps:YES];

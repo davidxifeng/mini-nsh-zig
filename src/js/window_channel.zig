@@ -1,5 +1,5 @@
 //! One main engine serves requests from a retained secondary engine.
-//! Methods run on the embedding thread. Replies and events always cross
+//! Each VM may run on a different thread. Replies and events always cross
 //! the engine queue, so application code cannot re-enter the other VM.
 const std = @import("std");
 const host = @import("../core/host.zig");
@@ -15,6 +15,8 @@ alloc: Allocator,
 name: Bytes,
 main_adapter: qjs.NativeAdapter = undefined,
 child_adapter: qjs.NativeAdapter = undefined,
+mu: std.c.pthread_mutex_t = std.c.PTHREAD_MUTEX_INITIALIZER,
+visibility_dirty: std.atomic.Value(bool) = .init(false),
 port: ?Engine.HostPort = null,
 open: bool = false,
 state: ?Bytes = null,
@@ -37,6 +39,7 @@ pub fn bind(self: *Channel, role: Role, rt: *qjs.QuickJsRuntime, module: [:0]con
     const adapter = if (role == .main) &self.main_adapter else &self.child_adapter;
     adapter.* = .{ .ptr = self, .invoke = if (role == .main) invoke else childInvoke };
     try rt.bindNative(module, name, adapter);
+    if (role == .child) rt.channel.async_handler = .{ .ptr = self, .send = send, .cancel = cancel };
 }
 
 fn childInvoke(ptr: *anyopaque, arena: Allocator, name: Bytes, raw: Bytes) !?Bytes {
@@ -44,13 +47,63 @@ fn childInvoke(ptr: *anyopaque, arena: Allocator, name: Bytes, raw: Bytes) !?Byt
     return invoke(ptr, arena, name, raw);
 }
 
-pub fn attach(self: *Channel, engine: *Engine, rt: *qjs.QuickJsRuntime) void {
+fn lock(self: *Channel) void {
+    _ = std.c.pthread_mutex_lock(&self.mu);
+}
+
+fn unlock(self: *Channel) void {
+    _ = std.c.pthread_mutex_unlock(&self.mu);
+}
+
+/// Capture the initial parameters and subscribe to later state changes
+/// atomically. Events arriving during child startup wait in its own queue.
+pub fn connect(self: *Channel, engine: *Engine, flag: Bytes) ![:0]u8 {
+    const key = try std.json.Stringify.valueAlloc(self.alloc, flag, .{});
+    defer self.alloc.free(key);
+    self.lock();
+    defer self.unlock();
+    if (self.port != null) return error.WindowAlreadyConnected;
+    if (!self.open) return error.ChildWindowNotOpen;
+    const params = try std.fmt.allocPrintSentinel(self.alloc, "{{{s}:true,\"state\":{s}}}", .{ key, self.state.? }, 0);
     self.port = engine.hostPort();
-    rt.channel.async_handler = .{ .ptr = self, .send = send, .cancel = cancel };
+    return params;
+}
+
+pub fn disconnect(self: *Channel) void {
+    self.lock();
+    defer self.unlock();
+    self.port = null;
+}
+
+pub const Presentation = struct { visible: bool, title: [:0]const u8 };
+
+/// Called by the AppKit thread after a mount. No locking for ordinary frames.
+pub fn takePresentation(self: *Channel) !?Presentation {
+    if (!self.visibility_dirty.load(.acquire)) return null;
+    self.lock();
+    defer self.unlock();
+    const title = try self.alloc.dupeSentinel(u8, self.title orelse "", 0);
+    self.visibility_dirty.store(false, .release);
+    return .{ .visible = self.open, .title = title };
+}
+
+pub fn close(self: *Channel) !void {
+    self.lock();
+    defer self.unlock();
+    try self.closeLocked();
+}
+
+fn closeLocked(self: *Channel) !void {
+    if (!self.open) return;
+    self.open = false;
+    self.visibility_dirty.store(true, .release);
+    try self.notify("visibility", "false");
 }
 
 fn send(ptr: *anyopaque, req: host.Request) !?Bytes {
     const self: *Channel = @ptrCast(@alignCast(ptr));
+    self.lock();
+    defer self.unlock();
     if (!std.mem.eql(u8, req.name, self.name)) return error.UnknownWindowHandler;
     const ticket = req.id orelse return error.CallRequired;
     if (self.pending.count() >= host.max_pending) return error.WindowQueueFull;
@@ -67,6 +120,8 @@ fn send(ptr: *anyopaque, req: host.Request) !?Bytes {
 
 fn cancel(ptr: *anyopaque, ticket: u64) void {
     const self: *Channel = @ptrCast(@alignCast(ptr));
+    self.lock();
+    defer self.unlock();
     var it = self.pending.iterator();
     while (it.next()) |pair| {
         if (pair.value_ptr.* != ticket) continue;
@@ -92,11 +147,12 @@ fn notify(self: *Channel, name: Bytes, json: Bytes) !void {
 
 fn invoke(ptr: *anyopaque, arena: Allocator, name: Bytes, raw: Bytes) !?Bytes {
     const self: *Channel = @ptrCast(@alignCast(ptr));
+    self.lock();
+    defer self.unlock();
     const eq = std.mem.eql;
     if (eq(u8, name, "isOpen")) return if (self.open) "true" else "false";
     if (eq(u8, name, "close")) {
-        self.open = false;
-        try self.notify("visibility", "false");
+        try self.closeLocked();
         return null;
     }
     if (eq(u8, name, "takeRequests")) {
@@ -132,6 +188,7 @@ fn invoke(ptr: *anyopaque, arena: Allocator, name: Bytes, raw: Bytes) !?Bytes {
     self.state = data;
     if (opening) {
         self.open = true;
+        self.visibility_dirty.store(true, .release);
         try self.notify("open", data);
         try self.notify("visibility", "true");
     } else try self.notify("state", data);

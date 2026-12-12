@@ -146,6 +146,22 @@ def external_change(root, mode, source):
     assert (vault / "keep.md").read_text() == "草稿 # Incoming\n"
 
 
+def threaded_settings(root):
+    """The live engine loop with two hidden AppKit surfaces and no OS input."""
+    entry = repo / "tests/native/window/App.tsx"
+    root.mkdir()
+    archive = root / "window.nshbc"
+    run("--compile", entry, "-o", archive)
+    window = dict(module="stoatmd/native", name="SettingsWindow", channel="settings", flag="settingsWindow")
+    for mode, source in (("--tsx", entry), ("--bytecode", archive)):
+        data = root / mode[2:]
+        data.mkdir()
+        run("--headless", mode, source, "--data-dir", data, "--home-dir", root,
+            "--app-window", json.dumps(window), "--host-params", '{"pairedSmoke":true}',
+            "--await-child-close", "5000")
+        assert json.loads((data / "storage.json").read_text()) == {"key": "桜"}
+
+
 def paired_settings(root, mode, source, packed):
     """Use both original App.tsx entry points with live requests and isolated storage."""
     print(f"== mymd paired engines {mode} ==", flush=True)
@@ -231,6 +247,7 @@ def full_notebook(directory):
 
 with tempfile.TemporaryDirectory() as tmp:
     directory = Path(tmp).resolve()
+    threaded_settings(directory / "threaded")
     full_notebook(directory)
     probe(directory, "Vault", "--expect-text", "StoatMD")
     probe(directory, "Search", "--expect-text", "loading", "--await-native", "3000",

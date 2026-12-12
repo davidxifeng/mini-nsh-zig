@@ -1,0 +1,102 @@
+//! Common runtime setup for the interactive main and secondary engines.
+const std = @import("std");
+const mini = @import("mini_nsh");
+const core = mini.core;
+const Channel = mini.js.WindowChannel;
+const Runtime = mini.js.quickjs.QuickJsRuntime;
+const Launch = @This();
+
+pub const Options = struct {
+    module: []const u8,
+    name: []const u8,
+    channel: []const u8,
+    flag: []const u8,
+    width: u16 = 820,
+    height: u16 = 640,
+};
+
+pub fn bind(channel: *Channel, role: Channel.Role, rt: *Runtime, options: Options, arena: std.mem.Allocator) !void {
+    if (!mini.core.host.validName(options.channel) or options.width == 0 or options.height == 0 or
+        std.mem.eql(u8, options.flag, "state") or options.flag.len == 0 or
+        std.mem.indexOfScalar(u8, options.module, 0) != null or std.mem.indexOfScalar(u8, options.name, 0) != null)
+        return error.InvalidWindowOptions;
+    try channel.bind(role, rt, try arena.dupeSentinel(u8, options.module, 0), try arena.dupeSentinel(u8, options.name, 0));
+}
+
+dirs: mini.js.quickjs.Directories,
+host_params: [:0]const u8,
+storage: *mini.js.quickjs.Storage,
+alloc: std.mem.Allocator,
+code: ?[]const u8,
+isolated: bool = false,
+window: ?struct { channel: *Channel, options: Options, role: Channel.Role } = null,
+
+fn onStart(ctx_ptr: *anyopaque, e: *core.engine.Engine) anyerror!?*anyopaque {
+    const c: *@This() = @ptrCast(@alignCast(ctx_ptr));
+    return onReload(ctx_ptr, e, c.code orelse return null);
+}
+
+fn onReload(ctx_ptr: *anyopaque, e: *core.engine.Engine, new_code: []const u8) anyerror!?*anyopaque {
+    const c: *@This() = @ptrCast(@alignCast(ctx_ptr));
+    e.assertEngineThread();
+    const qjs = try Runtime.init(c.alloc, &e.ui);
+    errdefer qjs.deinit();
+    qjs.isolated = c.isolated;
+    qjs.dirs = c.dirs;
+    qjs.channel.params = c.host_params;
+    qjs.storage = c.storage;
+    qjs.sink = e.sink;
+    qjs.reloading = e.generation != 0;
+    qjs.sources = &e.sources;
+    if (c.window) |w| {
+        var temp = std.heap.ArenaAllocator.init(c.alloc);
+        defer temp.deinit();
+        try bind(w.channel, w.role, qjs, w.options, temp.allocator());
+    }
+    try qjs.evalBytecode(new_code);
+    return qjs;
+}
+
+fn onPress(sp: *anyopaque, id: core.ops.NodeId) void {
+    const r: *Runtime = @ptrCast(@alignCast(sp));
+    r.dispatchPress(id);
+}
+
+fn onInput(sp: *anyopaque, id: core.ops.NodeId, txt: []const u8) void {
+    const r: *Runtime = @ptrCast(@alignCast(sp));
+    r.dispatchInputChange(id, txt);
+}
+
+fn onScroll(sp: *anyopaque, id: core.ops.NodeId, oy: f32, vh: f32) void {
+    const r: *Runtime = @ptrCast(@alignCast(sp));
+    r.dispatchScroll(id, oy, vh);
+}
+
+fn onBindListCells(sp: *anyopaque, binds: []const core.list.CellBind) void {
+    const r: *Runtime = @ptrCast(@alignCast(sp));
+    r.bindListCells(binds);
+}
+
+fn check(sp: *anyopaque) anyerror!void {
+    const r: *Runtime = @ptrCast(@alignCast(sp));
+    try r.checkCallbacks();
+}
+
+fn onExit(sp: *anyopaque) void {
+    const r: *Runtime = @ptrCast(@alignCast(sp));
+    r.deinit();
+}
+
+pub fn hooks(self: *Launch) core.engine.ScriptHooks {
+    return .{
+        .init_ctx = self,
+        .on_thread_start = onStart,
+        .on_press = onPress,
+        .on_input = onInput,
+        .on_scroll = onScroll,
+        .on_bind_list_cells = onBindListCells,
+        .on_thread_exit = onExit,
+        .on_reload = onReload,
+        .check_callbacks = check,
+    };
+}

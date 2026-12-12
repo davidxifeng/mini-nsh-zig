@@ -32,6 +32,7 @@ const macos_c = struct {
         width: f32,
         height: f32,
         offscreen: u8,
+        child_close: ?NshMacMainFn,
         userdata: ?*anyopaque,
         on_press: NshMacPressCb,
         on_hover: NshMacHoverCb,
@@ -144,6 +145,7 @@ const macos_c = struct {
     extern fn macos_finish_test(surface: *NshMacSurface, screenshot_path: ?[*:0]const u8) u8;
     extern fn macos_titlebar_inset(surface: *NshMacSurface) f32;
     extern fn macos_title_matches(surface: *NshMacSurface, title: [*]const u8, len: usize) u8;
+    extern fn macos_child_visibility(surface: *NshMacSurface, visible: u8, title: [*:0]const u8, project: u64) void;
     extern fn macos_show_initial_window(surface: *NshMacSurface) void;
     extern fn macos_configure_window(surface: *NshMacSurface, title: ?[*]const u8, len: usize, w: f32, h: f32, min_w: f32, min_h: f32, bar_height: f32, activate: u8, project: u64, restore: [*]const u8, restore_len: usize) void;
     extern fn macos_run_loop(surface: *NshMacSurface) void;
@@ -154,6 +156,10 @@ pub const MacosBackend = struct {
     surface: *macos_c.NshMacSurface,
     engine_ptr: ?*Engine = null,
     offscreen: bool,
+    threaded_test: bool = false,
+    test_failure: bool = false,
+    after_mount: ?Hook = null,
+    child_close: ?Hook = null,
     desktop: @import("desktop.zig").Service,
     generation: u64 = 0,
     timeline: core.animation.Timeline = .{},
@@ -171,13 +177,29 @@ pub const MacosBackend = struct {
     drain_scheduled: bool = false,
     closed: bool = false,
 
+    pub const Hook = struct { ptr: *anyopaque, run: *const fn (*anyopaque) void };
+
     pub fn init(alloc: std.mem.Allocator, title: [*:0]const u8, width: f32, height: f32, offscreen: bool) !*MacosBackend {
+        return create(alloc, title, width, height, offscreen, null);
+    }
+
+    fn onChildClose(ctx: ?*anyopaque) callconv(.c) void {
+        const self: *MacosBackend = @ptrCast(@alignCast(ctx.?));
+        if (self.child_close) |hook| hook.run(hook.ptr);
+    }
+
+    pub fn setChildVisibility(self: *MacosBackend, visible: bool, title: [:0]const u8) void {
+        macos_c.macos_child_visibility(self.surface, @intFromBool(visible), title.ptr, self.project_id);
+    }
+
+    pub fn create(alloc: std.mem.Allocator, title: [*:0]const u8, width: f32, height: f32, offscreen: bool, close: ?Hook) !*MacosBackend {
         const b = try alloc.create(MacosBackend);
         errdefer alloc.destroy(b);
         b.* = .{
             .alloc = alloc,
             .surface = undefined,
             .offscreen = offscreen,
+            .child_close = close,
             .desktop = .{ .private = offscreen },
         };
         b.surface = macos_c.macos_surface_create(
@@ -185,6 +207,7 @@ pub const MacosBackend = struct {
             width,
             height,
             @intFromBool(offscreen),
+            if (close != null) onChildClose else null,
             b,
             onPressCb,
             onHoverCb,
@@ -391,10 +414,20 @@ pub const MacosBackend = struct {
         }
         _ = std.c.pthread_mutex_unlock(&self.pending_mu);
 
-        if (should_schedule) {
+        if (should_schedule and !self.threaded_test) {
             // The synchronous test stepper is already on the AppKit main thread.
             if (self.offscreen) drainOnMainThread(self) else macos_c.macos_dispatch_main(drainOnMainThread, self);
         }
+    }
+
+    // Threaded smoke tests have no NSApplication run loop. Drain their
+    // batches explicitly on the main thread without processing OS input.
+    pub fn pumpTest(self: *MacosBackend) void {
+        std.debug.assert(self.offscreen and self.threaded_test);
+        _ = std.c.pthread_mutex_lock(&self.pending_mu);
+        const ready = self.drain_scheduled;
+        _ = std.c.pthread_mutex_unlock(&self.pending_mu);
+        if (ready) drainOnMainThread(self);
     }
 
     fn drainOnMainThread(ctx: ?*anyopaque) callconv(.c) void {
@@ -587,6 +620,7 @@ pub const MacosBackend = struct {
         }
         if (pending_error) |e| {
             defer self.alloc.free(e.text);
+            if (self.threaded_test and e.stage != .clear) self.test_failure = true;
             const title: [*:0]const u8 = switch (e.stage) {
                 .clear => "",
                 .compile => "Build failed",
@@ -596,6 +630,7 @@ pub const MacosBackend = struct {
             };
             macos_c.macos_show_error(self.surface, title, e.text.ptr, e.text.len);
         }
+        if (self.after_mount) |hook| hook.run(hook.ptr);
         // The first published scene controls activation. Tests never present.
         if (!self.offscreen) macos_c.macos_show_initial_window(self.surface);
     }

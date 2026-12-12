@@ -124,7 +124,7 @@ void macos_shell_command(void **owner, NshMacSurface *s, const uint8_t *bytes, s
         shell.mode = @"lastWindowClosed";
         shell.listeners = [NSMutableSet set];
         shell.scenes = [NSMutableDictionary new];
-        if (!s->offscreen) {
+        if (!s->offscreen && !s->childClose) {
             shell.originalDelegate = NSApp.delegate;
             NSApp.delegate = shell;
         }
@@ -142,6 +142,8 @@ void macos_shell_command(void **owner, NshMacSurface *s, const uint8_t *bytes, s
         BOOL ok = [cmd[@"stroke"] isKindOfClass:NSNumber.class] &&
             [shell.keys registerStroke:[cmd[@"stroke"] unsignedShortValue] version:cmd[@"version"]];
         answer(ctx,ok ? 1 : 0,NULL,0);
+    } else if (s->childClose && [cmd[@"op"] isEqual:@"close"]) {
+        s->childClose(s->userdata);
     } else if ([cmd[@"op"] isEqual:@"window"]) {
         scene_command(shell,s,cmd);
     } else if ([cmd[@"op"] isEqual:@"unregister"]) {

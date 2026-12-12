@@ -142,7 +142,9 @@ pub fn main(init: std.process.Init) !void {
 
     var samples: std.ArrayList([*:0]const u8) = .empty;
     const test_window = @import("test_window.zig");
-    var window_options: ?test_window.Options = null;
+    const js_launch = @import("js_launch.zig");
+    var window_options: ?js_launch.Options = null;
+    var child_timeout: ?u32 = null;
     var plan = ui_test.Plan{};
     var explicit_viewport = false;
     var viewport_w: f32 = 560;
@@ -216,10 +218,15 @@ pub fn main(init: std.process.Init) !void {
                 dirs.home = z;
                 dirs.home_files = true;
             } else if (plugin) dirs.plugin = z else dirs.data = z;
-        } else if (std.mem.eql(u8, args[i], "--host-window") and i + 1 < args.len) {
+        } else if (std.mem.eql(u8, args[i], "--await-child-close") and i + 1 < args.len) {
             i += 1;
             plan.smoke = true;
-            window_options = try std.json.parseFromSliceLeaky(test_window.Options, init.arena.allocator(), args[i], .{});
+            child_timeout = try std.fmt.parseInt(u32, args[i], 10);
+        } else if ((std.mem.eql(u8, args[i], "--host-window") or std.mem.eql(u8, args[i], "--app-window")) and i + 1 < args.len) {
+            if (window_options != null) return error.DuplicateWindowOptions;
+            if (std.mem.eql(u8, args[i], "--host-window")) plan.smoke = true;
+            i += 1;
+            window_options = try std.json.parseFromSliceLeaky(js_launch.Options, init.arena.allocator(), args[i], .{});
         } else if (std.mem.eql(u8, args[i], "--host-handlers") and i + 1 < args.len) {
             i += 1;
             plan.headless = true;
@@ -274,9 +281,15 @@ pub fn main(init: std.process.Init) !void {
             return error.InvalidArguments;
         }
     }
+    if (child_timeout != null and (window_options == null or plan.steps.items.len != 0 or plan.host != null or plan.screenshot != null or plan.test_audio or plan.test_http_port != 0))
+        return error.ConflictingTestOptions;
     if (window_options == null) {
         for (plan.steps.items) |step| if (step == .switch_engine) return error.HostWindowRequired;
-    } else if (js_path == null and bytecode_path == null) return error.NativeRuntimeRequired;
+    } else {
+        if (js_path == null and bytecode_path == null) return error.NativeRuntimeRequired;
+        if (watch_mode) return error.WindowReloadUnsupported;
+        if (plan.enabled()) plan.smoke = true;
+    }
     if (plan.enabled() and (watch_mode or bench_path != null or compile_in != null or dump_js))
         return error.ConflictingTestOptions;
 
@@ -479,7 +492,7 @@ pub fn main(init: std.process.Init) !void {
                 return err;
             }
         }
-        if (plan.enabled()) {
+        if (plan.enabled() and child_timeout == null) {
             eng.core.test_ids = .empty;
             eng.core.tasks.virtual_ns = 0;
             eng.core.test_audio = plan.test_audio;
@@ -495,7 +508,7 @@ pub fn main(init: std.process.Init) !void {
             runtime.storage = &storage;
             runtime.sources = &eng.sources;
             runtime.sink = sink;
-            if (window_options) |opt| try test_window.bind(&channel, .main, runtime, opt, arena);
+            if (window_options) |opt| try js_launch.bind(&channel, .main, runtime, opt, arena);
             if (trace) |t| t.begin("initial", 0);
             runtime.evalBytecode(bytes) catch |err| {
                 if (backend) |b| try b.finishTest(plan.screenshot);
@@ -505,82 +518,28 @@ pub fn main(init: std.process.Init) !void {
             return plan.run(eng, backend, runtime);
         }
 
-        const JsLaunchCtx = struct {
-            dirs: mini_nsh.js.quickjs.Directories,
-            host_params: [:0]const u8,
-            storage: *mini_nsh.js.quickjs.Storage,
-            alloc: std.mem.Allocator,
-            code: ?[]const u8,
-
-            fn onStart(ctx_ptr: *anyopaque, e: *core.engine.Engine) anyerror!?*anyopaque {
-                const c: *@This() = @ptrCast(@alignCast(ctx_ptr));
-                return onReload(ctx_ptr, e, c.code orelse return null);
-            }
-
-            fn onReload(ctx_ptr: *anyopaque, e: *core.engine.Engine, new_code: []const u8) anyerror!?*anyopaque {
-                const c: *@This() = @ptrCast(@alignCast(ctx_ptr));
-                e.assertEngineThread();
-                const qjs = try mini_nsh.js.quickjs.QuickJsRuntime.init(c.alloc, &e.ui);
-                errdefer qjs.deinit();
-                qjs.dirs = c.dirs;
-                qjs.channel.params = c.host_params;
-                qjs.storage = c.storage;
-                qjs.sink = e.sink;
-                qjs.reloading = e.generation != 0;
-                qjs.sources = &e.sources;
-                try qjs.evalBytecode(new_code);
-                return qjs;
-            }
-
-            fn onPress(sp: *anyopaque, id: ops.NodeId) void {
-                const r: *mini_nsh.js.quickjs.QuickJsRuntime = @ptrCast(@alignCast(sp));
-                r.dispatchPress(id);
-            }
-
-            fn onInput(sp: *anyopaque, id: ops.NodeId, txt: []const u8) void {
-                const r: *mini_nsh.js.quickjs.QuickJsRuntime = @ptrCast(@alignCast(sp));
-                r.dispatchInputChange(id, txt);
-            }
-
-            fn onScroll(sp: *anyopaque, id: ops.NodeId, oy: f32, vh: f32) void {
-                const r: *mini_nsh.js.quickjs.QuickJsRuntime = @ptrCast(@alignCast(sp));
-                r.dispatchScroll(id, oy, vh);
-            }
-
-            fn onBindListCells(sp: *anyopaque, binds: []const core.list.CellBind) void {
-                const r: *mini_nsh.js.quickjs.QuickJsRuntime = @ptrCast(@alignCast(sp));
-                r.bindListCells(binds);
-            }
-
-            fn check(sp: *anyopaque) anyerror!void {
-                const r: *mini_nsh.js.quickjs.QuickJsRuntime = @ptrCast(@alignCast(sp));
-                try r.checkCallbacks();
-            }
-
-            fn onExit(sp: *anyopaque) void {
-                const r: *mini_nsh.js.quickjs.QuickJsRuntime = @ptrCast(@alignCast(sp));
-                r.deinit();
-            }
-        };
-
-        var launch_ctx = JsLaunchCtx{
+        var launch_ctx = js_launch{
+            .isolated = plan.enabled(),
             .dirs = dirs,
             .host_params = host_params,
             .storage = &storage,
             .alloc = alloc,
             .code = if (failure == null) bytes else null,
         };
-        try eng.startThreadWithScript(.{
-            .init_ctx = &launch_ctx,
-            .on_thread_start = JsLaunchCtx.onStart,
-            .on_press = JsLaunchCtx.onPress,
-            .on_input = JsLaunchCtx.onInput,
-            .on_scroll = JsLaunchCtx.onScroll,
-            .on_bind_list_cells = JsLaunchCtx.onBindListCells,
-            .on_thread_exit = JsLaunchCtx.onExit,
-            .on_reload = JsLaunchCtx.onReload,
-            .check_callbacks = JsLaunchCtx.check,
-        });
+        var channel = mini_nsh.js.WindowChannel{ .alloc = alloc, .name = if (window_options) |opt| opt.channel else "" };
+        defer channel.deinit();
+        var pair: ?@import("app_window.zig") = null;
+        if (window_options) |opt| {
+            pair = .{ .main = backend.?, .channel = &channel, .options = opt, .launch = launch_ctx };
+            pair.?.install(&launch_ctx);
+        }
+        defer if (pair) |*windows| windows.deinit();
+        try eng.startThreadWithScript(launch_ctx.hooks());
+        defer {
+            backend.?.beginShutdown();
+            eng.stopThread();
+        }
+        if (child_timeout) |ms| return pair.?.waitForClose(ms);
 
         var watch_stop = std.atomic.Value(bool).init(false);
         var watch_thread: ?std.Thread = null;

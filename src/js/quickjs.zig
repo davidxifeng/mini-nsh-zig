@@ -153,7 +153,7 @@ const no_http = NetworkRules{};
 export fn nsh_http_setup(userdata: ?*anyopaque, id: *u64, test_port: *i32) ?*const NetworkRules {
     const rt = QuickJsRuntime.fromPtr(userdata);
     id.* = QuickJsRuntime.next_task.fetchAdd(1, .monotonic);
-    test_port.* = if (rt.core.tasks.virtual_ns != null) rt.core.test_http_port else -1;
+    test_port.* = if (rt.isolated or rt.core.tasks.virtual_ns != null) rt.core.test_http_port else -1;
     if (rt.core.native_wake == null or rt.sink == null) return &no_http;
     const store = rt.core.assets orelse return null;
     if (store.desktop == null and store.network_config == null) return null;
@@ -223,7 +223,7 @@ export fn nsh_audio_mode(userdata: ?*anyopaque) i32 {
     if (rt.core.assets) |store| {
         if (store.desktop != null and !store.audio) return -1;
     }
-    if (rt.core.tasks.virtual_ns != null) return if (rt.core.test_audio) 2 else 0;
+    if (rt.isolated or rt.core.tasks.virtual_ns != null) return if (rt.core.test_audio) 2 else 0;
     return if (rt.sink != null) 1 else 0;
 }
 
@@ -529,6 +529,8 @@ pub const QuickJsRuntime = struct {
     popup_id: u64 = 0,
     desktop: @import("desktop.zig").Pending = .{},
     dirs: Directories = .{},
+    // Threaded offscreen runs use real timers but isolate network and audio.
+    isolated: bool = false,
     channel: core.host.Channel = .{},
     host_calls: std.AutoHashMapUnmanaged(u64, *HostCall) = .empty,
     storage: ?*Storage = null,

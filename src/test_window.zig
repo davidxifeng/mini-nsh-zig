@@ -9,19 +9,14 @@ const Runtime = mini.js.quickjs.QuickJsRuntime;
 const Channel = mini.js.WindowChannel;
 const Surface = macos.MacosBackend;
 
-pub const Options = struct {
-    module: []const u8,
-    name: []const u8,
-    channel: []const u8,
-    flag: []const u8,
-    width: u16 = 820,
-    height: u16 = 640,
-};
+const Options = @import("js_launch.zig").Options;
+const bind = @import("js_launch.zig").bind;
 
 const Instance = struct {
     engine: *Engine,
     surface: *Surface,
     runtime: *Runtime,
+    params: ?[:0]u8 = null,
 
     fn start(main: Instance, channel: *Channel, options: Options, archive: []const u8, arena: std.mem.Allocator) !Instance {
         if (!channel.open) return error.ChildWindowNotOpen;
@@ -47,31 +42,24 @@ const Instance = struct {
         rt.storage = main.runtime.storage;
         rt.sources = main.runtime.sources;
         rt.sink = surface.sink();
-        const key = try std.json.Stringify.valueAlloc(arena, options.flag, .{});
-        rt.channel.params = try std.fmt.allocPrintSentinel(arena, "{{{s}:true,\"state\":{s}}}", .{ key, channel.state.? }, 0);
+        const params = try channel.connect(engine, options.flag);
+        errdefer alloc.free(params);
+        errdefer channel.disconnect();
+        rt.channel.params = params;
         try bind(channel, .child, rt, options, arena);
-        channel.attach(engine, rt);
-        errdefer channel.port = null;
         try rt.evalBytecode(archive);
-        return .{ .engine = engine, .surface = surface, .runtime = rt };
+        return .{ .engine = engine, .surface = surface, .runtime = rt, .params = params };
     }
 
     fn destroy(self: Instance, channel: *Channel) void {
-        channel.port = null;
+        channel.disconnect();
         self.surface.desktop.drain();
         self.runtime.deinit();
+        if (self.params) |params| self.engine.alloc.free(params);
         self.engine.deinit();
         self.surface.deinit();
     }
 };
-
-pub fn bind(channel: *Channel, role: Channel.Role, rt: *Runtime, options: Options, arena: std.mem.Allocator) !void {
-    if (!mini.core.host.validName(options.channel) or options.width == 0 or options.height == 0 or
-        std.mem.eql(u8, options.flag, "state") or options.flag.len == 0 or
-        std.mem.indexOfScalar(u8, options.module, 0) != null or std.mem.indexOfScalar(u8, options.name, 0) != null)
-        return error.InvalidWindowOptions;
-    try channel.bind(role, rt, try arena.dupeSentinel(u8, options.module, 0), try arena.dupeSentinel(u8, options.name, 0));
-}
 
 pub fn run(plan: ui.Plan, engine: *Engine, surface: *Surface, runtime: *Runtime, channel: *Channel, options: Options, archive: []const u8, arena: std.mem.Allocator) !void {
     const main = Instance{ .engine = engine, .surface = surface, .runtime = runtime };

@@ -127,9 +127,20 @@ Use `zig-out/bin/mini-nsh-zig --check-imports path/to/App.tsx` with the same `--
 
 ## macOS host messages
 
+To run mymd interactively with its original main and settings entry points, use the path printed by `scripts/build_native.py` for the trusted extension.
+
+```sh
+zig-out/bin/mini-nsh-zig --native "$MYMD_PLUGIN" --tsx ../mymd/App.tsx \
+  --app-window '{"module":"stoatmd/native","name":"SettingsWindow","channel":"settings","flag":"settingsWindow"}'
+```
+
+The application creates the second AppKit window and engine thread on first open. Both engines share the archive and application storage. The main window owns the app menu and termination policy. Closing the settings window hides it and keeps its state for the next open. This mode supports one independent child and currently requires a restart to change code. It rejects `--watch`.
+
 For two offscreen instances of an application, load its trusted plugin with `--native` and pass `--host-window '{"module":"stoatmd/native","name":"SettingsWindow","channel":"settings","flag":"settingsWindow"}'`. The named synchronous namespace must exist. The runner binds it before application evaluation and fails if the binding is unavailable. The main engine provides `open(title, stateJSON)`, `publish(stateJSON)`, `takeRequests()`, `reply(id, json, error)`, `isOpen()` and `close()`. The child can check visibility and close. Both surfaces stay hidden with activation prohibited.
 
 Use `--switch-engine child` after opening the window to start a second VM from the same archive. It receives the flag and state in `host.params` and can call the configured channel. Each switch drains queued replies and events. Virtual time advances only in the selected VM. For mymd use `--switch-engine main --advance-ms 55 --await-native 5000 --switch-engine child --await-native 5000` to run its request handler and observe the result. Closing retains the child VM until the test ends. Optional numeric `width` and `height` default to 820 and 640. See [the paired settings test](scripts/native_apps.py).
+
+For a self-driving test, combine `--app-window` with `--await-child-close 5000`. This enables offscreen mode, starts both engine threads with real timers and waits up to five seconds for the child to open and close. The main thread drains mount batches without running the application event loop. Network and audio remain isolated. See the [threaded window fixture](tests/native/window/App.tsx).
 
 Use `--host-params '{"title":"launch"}'` to pass a JSON object to `host.params`. Each VM receives its own object. The headless step `--host-event 'open {"name":"日記"}'` delivers data to `host.on("open", listener)`. An event sent before registration waits in a queue of up to 256 events. Listeners stop on unsubscribe or owner cleanup. See the [host fixture](tests/compat/Host/App.tsx).
 

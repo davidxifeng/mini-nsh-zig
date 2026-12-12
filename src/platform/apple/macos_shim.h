@@ -26,6 +26,7 @@ NshMacSurface* macos_surface_create(
     float width,
     float height,
     uint8_t offscreen,
+    NshMacMainFn child_close,
     void* userdata,
     NshMacPressCb on_press,
     NshMacHoverCb on_hover,
@@ -122,6 +123,7 @@ void macos_show_error(NshMacSurface* surface, const char* title, const uint8_t* 
 uint8_t macos_finish_test(NshMacSurface* surface, const char* screenshot_path);
 float macos_titlebar_inset(NshMacSurface* surface);
 uint8_t macos_title_matches(NshMacSurface* surface, const char* title, size_t len);
+void macos_child_visibility(NshMacSurface*, uint8_t visible, const char* title, uint64_t project);
 void macos_show_initial_window(NshMacSurface* surface);
 void macos_configure_window(NshMacSurface* surface, const char* title, size_t len,
     float w, float h, float minW, float minH, float barHeight, uint8_t activate,
