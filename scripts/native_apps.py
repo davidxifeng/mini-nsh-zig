@@ -59,9 +59,54 @@ def probe(directory, case, *steps):
         (root / "fixture.ts").unlink(missing_ok=True)
 
 
+def full_notebook(directory):
+    """Run the original app, including its menu, timers and native Rust Vault."""
+    entry = args.mymd / "App.tsx"
+    packed = directory / "mymd.nshbc"
+    run("--compile", entry, "-o", packed)
+    for mode, source in (("--tsx", entry), ("--bytecode", packed)):
+        print(f"== mymd notebook {mode} ==", flush=True)
+        root = directory / mode[2:]
+        vault = root / "vault"
+        data = root / "data"
+        vault.mkdir(parents=True)
+        data.mkdir()
+        note = vault / "note.md"
+        other = vault / "other.md"
+        note.write_text("# TestTitle\n")
+        other.write_text("# OtherDoc\n")
+        prefs = data / "storage.json"
+        prefs.write_text(json.dumps({"vault.root": str(vault), "prefs.locale": "en"}))
+        flags = ["--headless", "--home-dir", root, "--data-dir", data, "--viewport", "1120x760"]
+        ready = ["--await-native", "5000", "--expect-window-title", "StoatMD — vault"]
+        persisted = r'document-editor {"expect":"# TestTitle\n桜 🍎 sample"}'
+        run(*flags, mode, source, *ready, "--expect-text", "note",
+            "--press-id", "sidebar-row-note.md", "--await-native", "4000",
+            "--editor", r'document-editor {"expect":"# TestTitle\n","select":[12,12]}',
+            "--editor", r'document-editor {"insert":"桜 🍎 sample","expect":"# TestTitle\n桜 🍎 sample"}',
+            "--advance-ms", "700", "--await-native", "5000",
+            "--press-id", "mode-split", "--advance-ms", "300", "--expect-text", "桜 🍎 sample",
+            "--fill-id", "sidebar-search sample", "--advance-ms", "210", "--await-native", "5000",
+            "--expect-absent", "other", "--expect-text", "note", "--press-id", "sidebar-search-clear",
+            "--advance-ms", "210", "--await-native", "3000", "--expect-text", "other",
+            "--press-id", "sidebar-row-other.md", "--await-native", "5000",
+            "--editor", r'document-editor {"expect":"# OtherDoc\n"}',
+            "--touch", "context id:sidebar-row-other.md 40 10",
+            "--choose-menu", '{"popup":true,"path":["Rename…"]}', "--advance-ms", "300",
+            "--expect-input", "rename-input other", "--fill-id", "rename-input renamed",
+            "--press-id", "rename-confirm", "--advance-ms", "250", "--expect-text", "renamed",
+            "--press-id", "sidebar-row-note.md", "--await-native", "3000", "--editor", persisted)
+        assert note.read_text() == "# TestTitle\n桜 🍎 sample"
+        assert not other.exists() and (vault / "renamed.md").read_text() == "# OtherDoc\n"
+        assert json.loads(prefs.read_text())["vault.lastNote:" + str(vault)] == "note.md"
+        # Make the newest note differ from the remembered selection.
+        (vault / "newest.md").write_text("# This should not be selected\n")
+        run(*flags, "--bytecode", packed, *ready, "--expect-text", "newest", "--editor", persisted)
+
+
 with tempfile.TemporaryDirectory() as tmp:
     directory = Path(tmp).resolve()
-    run("--compile", args.mymd / "App.tsx", "-o", directory / "mymd.nshbc")
+    full_notebook(directory)
     probe(directory, "Vault", "--expect-text", "StoatMD")
     probe(directory, "Search", "--expect-text", "loading", "--await-native", "3000",
           "--expect-text", "saved", "--advance-ms", "150", "--fill-id", "query さくら", "--expect-input", "query さくら",
