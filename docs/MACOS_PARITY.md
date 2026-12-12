@@ -206,7 +206,18 @@ python3 scripts/macos_apps.py --entries --imports --native "$plugin" --native "$
 | LivLiv Studio | 53 | 0 | 0 |
 | mymd | 85 | 0 | 0 |
 
-All three applications pass the named import check with the adapters loaded. Entry compilation checks graph loading and code generation. Named import checks cannot detect missing methods such as `Window.open`.
+All three applications pass the named import check with the adapters loaded. Entry compilation checks graph loading and code generation. Named import checks cannot detect missing methods such as `process.spawn`.
+
+### Type compatibility
+
+Run [app_types.py](../scripts/app_types.py) with the same four adapter paths for strict TypeScript diagnostics. The script stages App.tsx, non-test TS/TSX sources, imported JSON and generated declarations in temporary directories. For Sakura and LivLiv it includes the original LivLiv stage and views package using its declared exports. It uses the Zig CLI's TypeScript configuration, leaves application checkouts untouched and exits with status 1 on type errors.
+
+```sh
+python3 scripts/app_types.py "$plugin" "$bridge" "$sakura" "$livliv"
+python3 scripts/app_types.py "$plugin" "$bridge" "$sakura" "$livliv" --project livliv-nsh --details
+```
+
+The December 13 snapshot reports 220 errors for Sakura, 14 for LivLiv and 109 for mymd. Counts include repeated uses of the same API and can change as the checkouts evolve. LivLiv exposes gaps around desktop drag regions, accessibility props and nullable text. Sakura also uses child processes and scroll content classes. The mymd diagnostics include text truncation, state styles and per-edge borders. Keep this check separate from the runtime probe until the projects type-check cleanly.
 
 Sakura links `ErrorBoundary`, animation and Canvas. The original 13-step nsh case and repeated retries with nested owners check error recovery. The original mymd segmented control runs in isolation from source and a detached archive.
 
