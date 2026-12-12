@@ -39,3 +39,31 @@ with tempfile.TemporaryDirectory() as temp:
         run("--headless", mode, source, "--data-dir", data, "--host-params", json.dumps(params),
             "--await-native", "3000", "--expect-text", "extensions passed")
         entry.unlink(missing_ok=True)
+
+# Use the application's own staging service with no network or system picker.
+with tempfile.TemporaryDirectory() as temp:
+    root = Path(temp).resolve()
+    project = root / "source"
+    project.mkdir()
+    entry = project / "App.ts"
+    archive = root / "attachments.nshbc"
+    shutil.copyfile(repo / "tests/native/Attachments.ts", entry)
+    for module in ("attachments", "kikyoFiles", "kikyo", "nativeMacos"):
+        shutil.copy(repo.parent / "sakura/src/services" / (module + ".ts"), project)
+    grants = dict(picker=True, fs=dict(read=["${dataDir}"], write=["${dataDir}"]))
+    (project / "nsh.json").write_text(json.dumps(dict(capabilities=grants)))
+    samples = repo / "tests/compat/Picker/samples"
+    run("--check-imports", entry)
+    run("--compile", entry, "-o", archive)
+    for mode, source in [("--tsx", entry), ("--bytecode", archive)]:
+        data = root / mode
+        data.mkdir()
+        run("--headless", mode, source, "--data-dir", data, "--pick-file", samples / "資料.txt",
+            "--pick-file", samples / "image.tif", "--await-native", "5000", "--expect-text", "attachments passed")
+        staged = list((data / "attachments").iterdir())
+        assert len(staged) == 2
+        by_type = {path.suffix: path.read_bytes() for path in staged}
+        assert by_type[".txt"] == (samples / "資料.txt").read_bytes()
+        assert by_type[".jpg"].startswith(b"\xff\xd8") and by_type[".jpg"].endswith(b"\xff\xd9")
+        if mode == "--tsx":
+            shutil.rmtree(project)
