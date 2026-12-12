@@ -43,6 +43,7 @@ pub const UiEvent = union(enum) {
     input_change: struct { id: ops.NodeId, text: []const u8, submit: bool = false },
     scroll: struct { id: ops.NodeId, offset_y: f32, viewport_h: f32 },
     resize: mount.Size,
+    checked_reload: *CheckedReload,
     reload_script: struct { code: []u8, sources: Sources = .{} },
     build_error: []u8,
     frame,
@@ -61,12 +62,39 @@ pub const ScriptHooks = struct {
     on_reload: ?*const fn (init_ctx: *anyopaque, eng: *Engine, new_code: []const u8) anyerror!?*anyopaque = null,
 };
 
+/// Last fallible step before replacing a session. A coordinator can require
+/// another engine to accept the same archive before this session publishes.
+pub const BeforePublish = struct {
+    ptr: *anyopaque,
+    run: *const fn (*anyopaque) anyerror!void,
+};
+
+const CheckedReload = struct {
+    code: []const u8,
+    hooks: ScriptHooks,
+    ready: ?BeforePublish,
+    result: anyerror!void = error.ReloadCancelled,
+    mu: std.c.pthread_mutex_t = std.c.PTHREAD_MUTEX_INITIALIZER,
+    cv: std.c.pthread_cond_t = std.c.PTHREAD_COND_INITIALIZER,
+    done: bool = false,
+
+    fn complete(self: *CheckedReload) void {
+        _ = std.c.pthread_mutex_lock(&self.mu);
+        self.done = true;
+        _ = std.c.pthread_cond_signal(&self.cv);
+        _ = std.c.pthread_mutex_unlock(&self.mu);
+    }
+};
+
 const Queued = struct { event: UiEvent, generation: ?u64, timestamp: u64 = 0 };
 
 pub const Engine = struct {
     // The interactive timeline lives on the UI thread. Only virtual time is stepped here.
     test_timeline: animation.Timeline = .{},
     generation: u64 = 0,
+    // Never reuse the epoch of a rejected VM. It may already have queued
+    // storage changes or host events on the driver during initialization.
+    next_generation: u64 = 1,
     driver: ?*Engine = null,
     trace: ?*@import("trace.zig").Recorder = null,
     alloc: std.mem.Allocator,
@@ -83,6 +111,7 @@ pub const Engine = struct {
     queue: std.ArrayList(Queued) = .empty,
     touch_history: std.ArrayList(Touch) = .empty,
     running: bool = false,
+    accepting_reloads: bool = false,
     thread: ?std.Thread = null,
     engine_thread_id: ?std.Thread.Id = null,
 
@@ -270,6 +299,8 @@ pub const Engine = struct {
         if (self.thread != null) return;
         self.script_hooks = hooks;
         self.running = true;
+        self.accepting_reloads = hooks.on_reload != null;
+        errdefer self.accepting_reloads = false;
         self.thread = try std.Thread.spawn(.{}, engineThreadMain, .{self});
     }
 
@@ -281,6 +312,9 @@ pub const Engine = struct {
 
     pub fn stopThread(self: *Engine) void {
         if (self.thread) |t| {
+            _ = std.c.pthread_mutex_lock(&self.mu);
+            self.accepting_reloads = false;
+            _ = std.c.pthread_mutex_unlock(&self.mu);
             self.postEvent(.shutdown);
             t.join();
             self.thread = null;
@@ -298,6 +332,7 @@ pub const Engine = struct {
             },
             .build_error => |text| self.alloc.free(text),
             .input_change => |ic| self.alloc.free(ic.text),
+            .checked_reload => |request| request.complete(),
             .reload_script => |payload| {
                 self.alloc.free(payload.code);
                 var sources = payload.sources;
@@ -415,6 +450,27 @@ pub const Engine = struct {
         self.postEvent(.{ .reload_script = .{ .code = duped } });
     }
 
+    /// For a watcher or a different engine thread only. The archive is
+    /// borrowed until return. On success the new hooks own the live session
+    /// and their context must remain valid until replacement or shutdown.
+    pub fn reloadAndWait(self: *Engine, code: []const u8, hooks: ScriptHooks, ready: ?BeforePublish) !void {
+        if (hooks.on_reload == null) return error.MissingReloadHook;
+        var request = CheckedReload{ .code = code, .hooks = hooks, .ready = ready };
+        defer _ = std.c.pthread_cond_destroy(&request.cv);
+        defer _ = std.c.pthread_mutex_destroy(&request.mu);
+        {
+            _ = std.c.pthread_mutex_lock(&self.mu);
+            defer _ = std.c.pthread_mutex_unlock(&self.mu);
+            if (!self.accepting_reloads) return error.EngineNotRunning;
+            try self.queue.append(self.alloc, .{ .event = .{ .checked_reload = &request }, .generation = null });
+            _ = std.c.pthread_cond_signal(&self.cv);
+        }
+        _ = std.c.pthread_mutex_lock(&request.mu);
+        defer _ = std.c.pthread_mutex_unlock(&request.mu);
+        while (!request.done) _ = std.c.pthread_cond_wait(&request.cv, &request.mu);
+        return request.result;
+    }
+
     const Session = struct {
         engine: *Engine,
         script: ?*anyopaque = null,
@@ -426,8 +482,8 @@ pub const Engine = struct {
 
         // A VM, its signals and its UiContext contain pointers into their engine.
         // Stage a whole session at a stable address and publish just one batch.
-        fn replace(self: *Session, driver: *Engine, code: ?[]const u8, sources: *Sources) !void {
-            const hooks = driver.script_hooks.?;
+        fn replace(self: *Session, driver: *Engine, code: ?[]const u8, sources: *Sources, request: ?*CheckedReload) !void {
+            const hooks = if (request) |r| r.hooks else driver.script_hooks.?;
             const next = try Engine.init(driver.alloc, self.engine.core.viewport, driver.text_engine, driver.sink);
             errdefer next.deinit();
             next.core.paced_lists = driver.core.paced_lists;
@@ -440,7 +496,10 @@ pub const Engine = struct {
             if (next.trace) |trace| trace.begin(if (code == null) "initial" else "reload", 0);
             next.script_hooks = hooks;
             next.engine_thread_id = driver.engine_thread_id;
-            next.generation = self.engine.generation + @as(u64, @intFromBool(code != null));
+            if (code != null) {
+                next.generation = driver.next_generation;
+                driver.next_generation += 1;
+            }
             std.mem.swap(Sources, &next.sources, sources);
             const script = if (code) |bytes| try hooks.on_reload.?(hooks.init_ctx, next, bytes) else try hooks.on_thread_start(hooks.init_ctx, next);
             errdefer if (script) |sp| hooks.on_thread_exit(sp);
@@ -452,7 +511,11 @@ pub const Engine = struct {
                 if (next.core.getNode(ops.ROOT_ID).?.children.items.len == 0) return error.EmptyMount;
                 try batch.replaceTree(self.engine.core.slots.items);
             }
+            if (request) |r| {
+                if (r.ready) |ready| try ready.run(ready.ptr);
+            }
             self.close(driver);
+            driver.script_hooks = hooks;
             self.* = .{ .engine = next, .script = script };
             next.publish(batch);
             if (code != null) driver.sink.report(.clear, "");
@@ -475,7 +538,7 @@ pub const Engine = struct {
             self.engine_thread_id = null;
         }
         if (self.script_hooks != null and self.script_hooks.?.on_reload != null) {
-            live.replace(self, null, &self.sources) catch |err| self.failure(.load, err);
+            live.replace(self, null, &self.sources, null) catch |err| self.failure(.load, err);
         } else {
             if (self.script_hooks) |hooks| {
                 live.script = hooks.on_thread_start(hooks.init_ctx, self) catch |err| {
@@ -519,15 +582,20 @@ pub const Engine = struct {
             var start: usize = 0;
             for (events.items, 0..) |*q, i| {
                 const ev = &q.event;
-                if (ev.* != .reload_script and ev.* != .build_error and ev.* != .shutdown) continue;
+                if (ev.* != .reload_script and ev.* != .checked_reload and ev.* != .build_error and ev.* != .shutdown) continue;
                 if (!stopping) {
                     live.engine.dispatch(events.items[start..i], live.script) catch |err| live.engine.failure(.runtime, err);
                     switch (ev.*) {
                         .shutdown => stopping = true,
                         .build_error => |msg| self.sink.report(.compile, msg),
+                        .checked_reload => |request| {
+                            var sources = Sources{};
+                            request.result = live.replace(self, request.code, &sources, request);
+                            if (request.result) |_| {} else |err| self.failure(.reload, err);
+                        },
                         .reload_script => |*payload| {
                             if (self.script_hooks != null and self.script_hooks.?.on_reload != null)
-                                live.replace(self, payload.code, &payload.sources) catch |err| self.failure(.reload, err);
+                                live.replace(self, payload.code, &payload.sources, null) catch |err| self.failure(.reload, err);
                         },
                         else => unreachable,
                     }
@@ -651,7 +719,7 @@ pub const Engine = struct {
                 self.core.advanceFrame();
             },
             .resize => |sz| self.core.setViewport(sz),
-            .reload_script, .build_error, .shutdown => {},
+            .reload_script, .checked_reload, .build_error, .shutdown => {},
         }
     }
 

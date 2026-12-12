@@ -854,14 +854,17 @@ test "engine: a failed reload preserves state and a successful one replaces the 
     };
 
     var ctx = Ctx{ .alloc = alloc };
-    try eng.startThreadWithScript(.{
+    const hooks = core.engine.ScriptHooks{
         .init_ctx = &ctx,
         .on_thread_start = Ctx.onStart,
         .on_press = Ctx.onPress,
         .on_input = Ctx.onInput,
         .on_thread_exit = Ctx.onExit,
         .on_reload = Ctx.onReload,
-    });
+    };
+    try testing.expectError(error.EngineNotRunning, eng.reloadAndWait("", hooks, null));
+    try eng.startThreadWithScript(hooks);
+    defer eng.stopThread();
 
     eng.postSurfaceEvent(0, .{ .press = 2 });
     eng.postReloadScriptCopy(
@@ -872,7 +875,22 @@ test "engine: a failed reload preserves state and a successful one replaces the 
         \\throw new Error("do not publish");
     );
     eng.postSurfaceEvent(0, .{ .press = 2 });
-    eng.postReloadScriptCopy(
+    const Gate = struct {
+        checked: usize = 0,
+        fn verify(ptr: *anyopaque) !void {
+            const self: *@This() = @ptrCast(@alignCast(ptr));
+            self.checked += 1;
+            if (self.checked == 1) return error.ChildFailed;
+        }
+    };
+    var gate = Gate{};
+    const ready = core.engine.BeforePublish{ .ptr = &gate, .run = Gate.verify };
+    try testing.expectError(error.ChildFailed, eng.reloadAndWait(
+        \\import { ROOT_ID, createText, insert } from "nsh";
+        \\insert(ROOT_ID, createText("rejected by peer"));
+    , hooks, ready));
+    eng.postSurfaceEvent(0, .{ .press = 2 });
+    try eng.reloadAndWait(
         \\import { ROOT_ID, createText, insert, onPress, setText } from "nsh";
         \\import { showAlert } from "nsh:rt";
         \\showAlert(JSON.stringify({title:"new",actions:[{id:"ok",label:"OK",role:"default"}],sheet:false,cancelable:false}));
@@ -880,27 +898,31 @@ test "engine: a failed reload preserves state and a successful one replaces the 
         \\insert(ROOT_ID, t);
         \\let n = 0;
         \\onPress(t, () => setText(t, "new=" + ++n));
-    );
+    , hooks, ready);
+    try testing.expectEqual(2, gate.checked);
     eng.postSurfaceEvent(0, .{ .press = 2 });
-    eng.postSurfaceEvent(1, .{ .press = 2 });
+    eng.postSurfaceEvent(1, .{ .press = 2 }); // failed candidate
+    eng.postSurfaceEvent(2, .{ .press = 2 });
+    eng.postSurfaceEvent(3, .{ .press = 2 });
     eng.stopThread();
+    try testing.expectError(error.EngineNotRunning, eng.reloadAndWait("", hooks, null));
 
     var seen: usize = 0;
     var alerts: u64 = 0;
-    const expected = [_][]const u8{ "v1", "n=1", "n=2", "v2", "new=1" };
+    const expected = [_][]const u8{ "v1", "n=1", "n=2", "n=3", "v2", "new=1" };
     for (rsink.batches.items) |batch| {
         // Outstanding promises belong to their VM. The failed candidate
         // must not publish its alert or steal the live generation's reply.
         for (batch.commands) |command| {
             try testing.expect(command.op == .alert);
-            try testing.expectEqual(alerts, batch.generation);
+            try testing.expectEqual(alerts * 3, batch.generation);
             try testing.expect(std.mem.indexOf(u8, command.value, if (alerts == 0) "\"old\"" else "\"new\"") != null);
             alerts += 1;
         }
         for (batch.items) |item| if (item == .text) {
             try testing.expect(seen < expected.len);
             try testing.expectEqualStrings(expected[seen], item.text.content);
-            if (seen == 3) try testing.expect(batch.items[0] == .delete);
+            if (seen == 4) try testing.expect(batch.items[0] == .delete);
             seen += 1;
         };
     }
