@@ -69,6 +69,7 @@ const macos_c = struct {
         border_width: f32,
         corner_radius: f32,
         opacity: f32,
+        pointer_events: u8,
         transition_ms: u16,
     ) void;
     extern fn macos_surface_scale(surface: *NshMacSurface) f32;
@@ -82,6 +83,7 @@ const macos_c = struct {
         content_w: f32,
         content_h: f32,
     ) void;
+    extern fn macos_test_hit(surface: *NshMacSurface, x: f32, y: f32) u32;
     extern fn macos_test_label(surface: *NshMacSurface, id: u32, label: [*]const u8, len: usize) u8;
     extern fn macos_view_set_label(surface: *NshMacSurface, id: u32, label: [*]const u8, len: usize) void;
     extern fn macos_test_choice(surface: *NshMacSurface, id: u32, key: u8) u32;
@@ -325,6 +327,7 @@ pub const MacosBackend = struct {
                             vs.style.border_width,
                             vs.style.corner_radius,
                             vs.style.opacity,
+                            @backingInt(vs.style.pointer_events),
                             vs.style.transition_ms,
                         );
                     },
@@ -491,6 +494,10 @@ pub const MacosBackend = struct {
 
     export fn nsh_choice_key(links: *const ops.ChoiceLinks, id: u32, key: u8, rtl: u8) u32 {
         return links.target(id, key, rtl != 0);
+    }
+
+    pub fn testHit(self: *MacosBackend, x: f32, y: f32) u32 {
+        return macos_c.macos_test_hit(self.surface, x, y);
     }
 
     pub fn labelMatches(self: *MacosBackend, id: u32, text: []const u8) bool {

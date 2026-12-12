@@ -723,6 +723,18 @@ static void parse_style_obj(JSContext* ctx, JSValue obj, NshJsStyle* st) {
     if (st->has_flex_grow && flex > 0) st->basis_kind = 2; // zero px
     uint8_t kind;
     if (read_dim_prop(ctx, obj, "flexBasis", &kind, &st->basis)) st->basis_kind = kind + 1;
+    JSValue pointer = JS_GetPropertyStr(ctx, obj, "pointerEvents");
+    if (JS_IsString(pointer)) {
+        const char *value = JS_ToCString(ctx, pointer);
+        if (value) {
+            if (!strcmp(value, "auto")) st->pointer_events = 1;
+            else if (!strcmp(value, "none")) st->pointer_events = 2;
+            else if (!strcmp(value, "box-none")) st->pointer_events = 3;
+            else if (!strcmp(value, "box-only")) st->pointer_events = 4;
+            JS_FreeCString(ctx, value);
+        }
+    }
+    JS_FreeValue(ctx, pointer);
     JSValue position = JS_GetPropertyStr(ctx, obj, "position");
     if (JS_IsString(position)) {
         const char *value = JS_ToCString(ctx, position);

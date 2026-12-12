@@ -65,6 +65,7 @@ typedef struct NshJsStyle {
     uint8_t has_flex_shrink;
     float flex_shrink;
 
+    uint8_t pointer_events;
     uint8_t position;
     uint8_t basis_kind;
     float basis;

@@ -61,6 +61,7 @@ void macos_view_set_visual(
     float border_width,
     float corner_radius,
     float opacity,
+    uint8_t pointer_events,
     uint16_t transition_ms
 );
 float macos_surface_scale(NshMacSurface* surface);

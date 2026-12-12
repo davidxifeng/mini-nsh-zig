@@ -64,6 +64,7 @@ declare module "nsh" {
     flexDirection?: "row" | "column";
     justifyContent?: "flex-start" | "flex-end" | "center" | "space-between" | "space-around" | "space-evenly";
     alignItems?: "auto" | "flex-start" | "flex-end" | "center" | "stretch";
+    pointerEvents?: "auto" | "none" | "box-only" | "box-none";
     position?: "absolute" | "relative";
     inset?: Dim;
     top?: Dim;

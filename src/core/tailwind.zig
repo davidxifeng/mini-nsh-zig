@@ -274,6 +274,10 @@ fn applyBaseToken(resolver: Resolver, out: *ParsedClasses, tok: []const u8) void
         }
     } else if (std.mem.eql(u8, tok, "absolute") or std.mem.eql(u8, tok, "relative")) {
         out.style.absolute = tok[0] == 'a';
+    } else if (std.mem.eql(u8, tok, "pointer-events-none")) {
+        out.style.pointer_events = .none;
+    } else if (std.mem.eql(u8, tok, "pointer-events-auto")) {
+        out.style.pointer_events = .auto;
     } else if (applyInset(&out.style, tok)) {
         return;
     }

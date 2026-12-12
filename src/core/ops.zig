@@ -141,7 +141,10 @@ pub const StateStyle = struct {
     }
 };
 
+pub const PointerEvents = enum(u8) { inherit, auto, none, box_none, box_only };
+
 pub const Style = struct {
+    pointer_events: PointerEvents = .inherit,
     // Layout
     absolute: ?bool = null,
     // Clockwise from top. Distinguish an unspecified edge from explicit auto.
@@ -218,6 +221,7 @@ pub const Style = struct {
             .border_width = self.border_width,
             .corner_radius = self.corner_radius,
             .opacity = self.opacity,
+            .pointer_events = self.pointer_events,
         };
         if (state.hovered) {
             if (self.hover_bg) |v| out.bg = v;
@@ -238,6 +242,7 @@ pub const Style = struct {
 };
 
 pub const VisualStyle = struct {
+    pointer_events: PointerEvents = .inherit,
     bg: ?Color = null,
     border_color: ?Color = null,
     border_width: f32 = 0,
@@ -252,6 +257,7 @@ pub const VisualStyle = struct {
             bc_eq and
             a.border_width == b.border_width and
             a.corner_radius == b.corner_radius and
+            a.pointer_events == b.pointer_events and
             a.opacity == b.opacity and
             a.transition_ms == b.transition_ms;
     }

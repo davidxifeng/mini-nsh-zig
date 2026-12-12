@@ -47,6 +47,9 @@ run_case tests/compat/Regions.tsx --expect-frame "a 24 0 16 16" --expect-frame "
   --press-id host --expect-frame "cover 0 0 192 80" --expect-frame "b 24 0 16 16" \
   --expect-frame "c 48 0 16 16" --expect-frame "last 96 0 16 16" \
   --press-id host --expect-frame "a 24 0 16 16" --expect-frame "last 72 0 16 16"
+run_case tests/compat/Pointer.tsx --expect-hit "stage 90 30" --expect-hit "badge 10 15" \
+  --expect-hit "corner 190 10" --expect-hit "stage 160 30" --expect-hit "group 190 110" \
+  --press-id stage --expect-hit "overlay 90 30" --press-id stage --expect-hit "stage 90 30"
 run_case tests/compat/Position.tsx --expect-frame "particles 0 0 200 120" --expect-frame "flow 0 0 200 100" \
   --expect-frame "footer 0 100 200 20" --expect-frame "badge 176 12 16 16" --expect-frame "cover 50 4 146 112" \
   --expect-frame "subtitle 8 100 184 16" --press-id stage --expect-frame "particles 0 0 240 120" \

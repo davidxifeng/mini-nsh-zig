@@ -33,6 +33,7 @@
 @interface NshHostView : NSView <NSTextFieldDelegate>
 @property (nonatomic, assign) uint32_t nodeId;
 @property (nonatomic, assign) uint8_t tagKind;
+@property (nonatomic, assign) uint8_t pointerEvents;
 @property (nonatomic, weak) NshHostView* rootSurface;
 @property (nonatomic, assign) NshMacSurface* surfacePtr;
 
@@ -448,9 +449,22 @@ extern uint32_t nsh_choice_key(const NshChoiceLinks *, uint32_t, uint8_t, uint8_
 }
 
 - (NSView*)hitTest:(NSPoint)point {
-    if (self.slider && !self.isHidden && NSPointInRect(point, self.frame)) return self;
     NSView *hit = [super hitTest:point];
-    return self.tagKind == 7 && hit == self ? nil : hit;
+    if (!hit) return nil;
+    // Only a candidate checks inheritance. A child with explicit auto can
+    // opt back in through a none parent. A box-only parent always wins.
+    if (self.pointerEvents == 4) return self;
+    BOOL own = hit == self || hit == self.textField || hit == self.scrollContainer;
+    if (own && (self.tagKind == 7 || self.pointerEvents == 3)) return nil;
+    if (own || self.slider) {
+        for (NSView *v = self; v; v = v.superview) {
+            if (![v isKindOfClass:NshHostView.class]) continue;
+            uint8_t mode = ((NshHostView *)v).pointerEvents;
+            if (mode == 2) return nil;
+            if (mode == 1) break;
+        }
+    }
+    return self.slider ? self : hit;
 }
 - (void)mouseDragged:(NSEvent*)event {
     if (self.slider) [self.slider pointer:event phase:3];
@@ -1225,12 +1239,14 @@ void macos_view_set_visual(
     float border_width,
     float corner_radius,
     float opacity,
+    uint8_t pointer_events,
     uint16_t transition_ms
 ) {
     if (!surface) return;
     NshHostView* v = surface->views[@(node_id)];
     if (!v || !v.layer) return;
 
+    v.pointerEvents = pointer_events;
     if (!surface->offscreen && !(surface->accessibility & 1) && transition_ms > 0 && v.hasInitialVisual) {
         v.fromBgR = v.hasCurBg ? v.curBgR : bg_r;
         v.fromBgG = v.hasCurBg ? v.curBgG : bg_g;
@@ -1697,6 +1713,15 @@ void macos_show_error(NshMacSurface* surface, const char* title, const uint8_t* 
         title:[NSString stringWithUTF8String:title] detail:detail ?: @"Unable to decode exception"];
     [root addSubview:overlay];
     surface->errorOverlay = overlay;
+}
+
+uint32_t macos_test_hit(NshMacSurface *surface, float x, float y) {
+    if (!surface || !surface->offscreen) return 0;
+    NshHostView *root = surface->root_view;
+    NSPoint point = [root convertPoint:NSMakePoint(x, y) toView:root.superview];
+    NSView *hit = [root hitTest:point];
+    while (hit && ![hit isKindOfClass:NshHostView.class]) hit = hit.superview;
+    return ((NshHostView *)hit).nodeId;
 }
 
 uint8_t macos_finish_test(NshMacSurface* surface, const char* screenshot_path) {

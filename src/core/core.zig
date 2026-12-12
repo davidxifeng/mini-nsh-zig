@@ -78,6 +78,7 @@ const Node = struct {
             .border_width = self.style.border_width,
             .corner_radius = self.style.corner_radius,
             .opacity = self.style.opacity,
+            .pointer_events = self.style.pointer_events,
             .transition_ms = self.style.transition_ms,
         };
         const c_states: [4]?ops.StateStyle = if (self.class_parsed) |cp| cp.states else .{ null, null, null, null };
@@ -1625,6 +1626,7 @@ pub const Core = struct {
 fn mergeInlineStyle(base: ops.Style, inl: ops.Style) ops.Style {
     var out = base;
     const def = ops.Style{};
+    if (inl.pointer_events != .inherit) out.pointer_events = inl.pointer_events;
     if (inl.absolute) |value| out.absolute = value;
     if (inl.flex_basis) |dim| out.flex_basis = dim;
     for (inl.inset, 0..) |edge, i| if (edge) |dim| {

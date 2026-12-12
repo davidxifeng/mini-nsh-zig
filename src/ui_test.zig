@@ -30,6 +30,7 @@ pub const Step = union(enum) {
     scroll_id: []const u8,
     expect_text: []const u8,
     expect_offset: []const u8,
+    expect_hit: []const u8,
     expect_frame: []const u8,
     expect_absent: []const u8,
 
@@ -55,6 +56,7 @@ pub const Step = union(enum) {
         if (std.mem.eql(u8, arg, "--scroll-id")) return .scroll_id;
         if (std.mem.eql(u8, arg, "--press-id")) return .press_id;
         if (std.mem.eql(u8, arg, "--expect-offset")) return .expect_offset;
+        if (std.mem.eql(u8, arg, "--expect-hit")) return .expect_hit;
         if (std.mem.eql(u8, arg, "--expect-frame")) return .expect_frame;
         if (std.mem.eql(u8, arg, "--expect-text")) return .expect_text;
         if (std.mem.eql(u8, arg, "--expect-absent")) return .expect_absent;
@@ -73,7 +75,11 @@ pub const Plan = struct {
     }
 
     pub fn backend(self: Plan, alloc: std.mem.Allocator, title: [*:0]const u8, width: f32, height: f32) !?*macos.MacosBackend {
-        if (self.enabled() and self.screenshot == null and !self.smoke) return null;
+        if (self.enabled() and self.screenshot == null and !self.smoke) {
+            for (self.steps.items) |step| {
+                if (step == .expect_hit) break;
+            } else return null;
+        }
         return try macos.MacosBackend.init(alloc, title, width, height, self.enabled());
     }
 
@@ -292,6 +298,20 @@ pub const Plan = struct {
                         std.debug.print("[test] expected offset {s}, got {d}\n", .{ label, node.scroll_y });
                         return error.OffsetMismatch;
                     }
+                }
+                continue;
+            }
+            if (step == .expect_hit) {
+                var args = std.mem.tokenizeScalar(u8, label, ' ');
+                const id = args.next() orelse return error.InvalidHit;
+                const x = try std.fmt.parseFloat(f32, args.next() orelse return error.InvalidHit);
+                const y = try std.fmt.parseFloat(f32, args.next() orelse return error.InvalidHit);
+                if (args.next() != null or !std.math.isFinite(x) or !std.math.isFinite(y)) return error.InvalidHit;
+                const expected = try find(&eng.core, id, false, true) orelse return error.TestTargetMissing;
+                const actual = (native orelse return error.OffscreenRequired).testHit(x, y);
+                if (actual != expected) {
+                    std.debug.print("[test] expected hit {s} ({d}), got node {d}\n", .{ label, expected, actual });
+                    return error.HitMismatch;
                 }
                 continue;
             }

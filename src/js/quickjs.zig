@@ -154,6 +154,7 @@ const NshJsStyle = extern struct {
     has_flex_shrink: u8,
     flex_shrink: f32,
 
+    pointer_events: u8,
     position: u8,
     basis_kind: u8,
     basis: f32,
@@ -865,6 +866,7 @@ pub const QuickJsRuntime = struct {
         }
         if (js_st.has_flex_grow != 0) style.flex_grow = js_st.flex_grow;
         if (js_st.has_flex_shrink != 0) style.flex_shrink = js_st.flex_shrink;
+        style.pointer_events = std.enums.fromInt(ops.PointerEvents, js_st.pointer_events) orelse .inherit;
         if (js_st.position != 0) style.absolute = js_st.position == 2;
         if (js_st.basis_kind != 0) style.flex_basis = toDim(js_st.basis_kind - 1, js_st.basis);
         for (js_st.inset_kind, 0..) |kind, i| if (kind != 0) {
