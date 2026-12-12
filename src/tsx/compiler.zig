@@ -567,6 +567,97 @@ const Parser = struct {
         return null;
     }
 
+    fn takeKeyword(self: *Parser, keyword: []const u8) bool {
+        if (!self.startsWith(keyword) or isIdentChar(self.peekAt(keyword.len) orelse 0)) return false;
+        self.pos += keyword.len;
+        self.skipWsAndComments(null) catch unreachable;
+        return true;
+    }
+
+    // Probe with a cursor copy. A typed function followed by a body is an
+    // implementation, even if its opening brace is on the next line.
+    fn skipSignature(self: *Parser) bool {
+        _ = self.skipTypeArgs();
+        self.skipWs();
+        if (self.peek() != '(') return false;
+        self.skipBalanced('(', ')');
+        self.skipWsAndComments(null) catch unreachable;
+        if (self.peek() == ':') {
+            self.pos += 1;
+            self.skipWs();
+            self.skipTypeExpr(.result);
+        }
+        const end = self.pos;
+        self.skipWsAndComments(null) catch unreachable;
+        if (self.peek() == ';') {
+            self.pos += 1;
+            return true;
+        }
+        if (self.peek() == '{' or std.mem.indexOfScalar(u8, self.src[end..self.pos], '\n') == null) return false;
+        self.pos = end;
+        return true;
+    }
+
+    fn skipDeclaration(self: *Parser) CompileError!bool {
+        var p = self.*;
+        _ = p.takeKeyword("export");
+        if (p.takeKeyword("declare")) {
+            if (p.skipInterfaceOrTypeDecl()) {
+                self.pos = p.pos;
+                return true;
+            }
+            _ = p.takeKeyword("abstract");
+            const block = p.takeKeyword("namespace") or p.takeKeyword("module") or p.takeKeyword("class") or
+                p.takeKeyword("enum") or p.takeKeyword("global");
+            if (!block and !(p.takeKeyword("const") or p.takeKeyword("let") or p.takeKeyword("var") or p.takeKeyword("function"))) return false;
+            while (p.peek()) |c| {
+                switch (c) {
+                    '{' => {
+                        p.skipBalanced('{', '}');
+                        if (block) break;
+                    },
+                    '(', '[' => p.skipBalanced(c, if (c == '(') ')' else ']'),
+                    '"', '\'', '`' => p.skipQuoted(),
+                    ';' => {
+                        p.pos += 1;
+                        break;
+                    },
+                    '\n', '}' => if (!block) break else {
+                        p.pos += 1;
+                    },
+                    '/' => if (p.startsWith("/*") or p.startsWith("//")) {
+                        if (!block and p.startsWith("//")) break;
+                        try p.skipWsAndComments(null);
+                    } else {
+                        p.pos += 1;
+                    },
+                    else => p.pos += 1,
+                }
+            }
+        } else {
+            _ = p.takeKeyword("default");
+            if (!p.takeKeyword("function") or p.word().len == 0) return false;
+            try p.skipWsAndComments(null);
+            if (!p.skipSignature()) return false;
+        }
+        self.pos = p.pos;
+        return true;
+    }
+
+    fn modifier(self: *Parser) bool {
+        var p = self.*;
+        if (!(p.takeKeyword("public") or p.takeKeyword("protected") or p.takeKeyword("private") or
+            p.takeKeyword("readonly") or p.takeKeyword("override"))) return false;
+        if (!isIdentStart(p.peek() orelse 0)) return false;
+        self.pos = p.pos;
+        return true;
+    }
+
+    fn assignProperties(self: *Parser, out: *std.ArrayList(u8), props: *std.ArrayList([]const u8)) CompileError!void {
+        for (props.items) |name| try out.print(self.alloc, "this.{s}={s};", .{ name, name });
+        props.clearRetainingCapacity();
+    }
+
     fn compileProgram(self: *Parser, out: *std.ArrayList(u8)) CompileError!void {
         try self.compileUntil(out, 0);
     }
@@ -581,6 +672,10 @@ const Parser = struct {
         var can_assert = false;
         var class_header = false;
         var control = false;
+        var derived = false;
+        var next_paren: u8 = '(';
+        var props: std.ArrayList([]const u8) = .empty;
+        defer props.deinit(self.alloc);
 
         while (self.pos < self.src.len) {
             const gap = self.pos;
@@ -605,6 +700,13 @@ const Parser = struct {
             control = false;
             if (stop_char != 0 and c == stop_char and self.nesting.items.len == base) {
                 return;
+            }
+
+            const scope = if (self.nesting.items.len > base) self.nesting.getLastOrNull() else null;
+            const in_class = scope == 'C' or scope == 'D';
+            if (self.nesting.items.len == base and (self.looksLikeTypeDecl("declare") or self.looksLikeTypeDecl("export") or self.looksLikeTypeDecl("function")) and try self.skipDeclaration()) {
+                self.jsx_allowed = true;
+                continue;
             }
 
             if (self.nesting.items.len == base and (c == 'i' or c == 'e' or c == 't')) {
@@ -638,7 +740,7 @@ const Parser = struct {
             // A rest binding shares the parameter annotation path. Preserve
             // the ellipsis for JS calls and all ordinary object/array spreads.
             if (c == '.' and (prev == '(' or prev == ',') and self.startsWith("...") and
-                self.nesting.items.len > base and self.nesting.getLastOrNull() == '(')
+                (scope == '(' or scope == 'P'))
             {
                 try out.appendSlice(self.alloc, "...");
                 self.pos += 3;
@@ -670,9 +772,31 @@ const Parser = struct {
 
             if (isIdentStart(c) or c == ';') try self.mark(out);
             if (isIdentStart(c)) {
-                const start = self.pos;
-                while (self.pos < self.src.len and isIdentChar(self.src[self.pos])) : (self.pos += 1) {}
-                const ident = self.src[start..self.pos];
+                const parameter = (scope == '(' or scope == 'P') and (prev == '(' or prev == ',');
+                var property = false;
+                if (in_class or (scope == 'P' and parameter)) {
+                    while (self.modifier()) property = true;
+                }
+                const ident = self.word();
+                if (scope == 'P' and property) try props.append(self.alloc, ident);
+                if (in_class) {
+                    var probe = self.*;
+                    try probe.skipWsAndComments(null);
+                    if (probe.peek() == '(' or probe.peek() == '<') {
+                        if (probe.skipSignature()) {
+                            self.pos = probe.pos;
+                            previous = ';';
+                            continue;
+                        }
+                        if (std.mem.eql(u8, ident, "constructor")) next_paren = 'P';
+                    }
+                }
+                if (props.items.len > 0 and prev != '.' and std.mem.eql(u8, ident, "super")) {
+                    var probe = self.*;
+                    try probe.skipWsAndComments(null);
+                    if (probe.peek() == '(') next_paren = 'B';
+                }
+                if (class_header and std.mem.eql(u8, ident, "extends")) derived = true;
                 if (prev != '.' and (!self.jsx_allowed or prev == '}') and (std.mem.eql(u8, ident, "as") or std.mem.eql(u8, ident, "satisfies"))) {
                     const save = self.pos;
                     self.skipWs();
@@ -692,12 +816,12 @@ const Parser = struct {
                 control = prev != '.' and (std.mem.eql(u8, ident, "if") or
                     std.mem.eql(u8, ident, "while") or std.mem.eql(u8, ident, "for"));
                 try out.appendSlice(self.alloc, ident);
-                _ = self.tryStripCallTypeArgs();
+                if (class_header) {
+                    _ = self.skipTypeArgs();
+                } else _ = self.tryStripCallTypeArgs();
                 // Only bindings can have type annotations. Object properties
                 // and ternary alternatives must keep their colons.
-                const scope = if (self.nesting.items.len > base) self.nesting.getLastOrNull() else null;
-                const parameter = scope == '(' and (prev == '(' or prev == ',');
-                const field = scope == 'C' and (prev == '{' or prev == ';');
+                const field = in_class and (prev == '{' or prev == ';' or prev == '}');
                 if (binding or parameter or field) {
                     const save = self.pos;
                     self.skipWs();
@@ -735,16 +859,33 @@ const Parser = struct {
             }
 
             if (c == '(') {
-                try self.nesting.append(self.alloc, if (condition) 'S' else '(');
+                try self.nesting.append(self.alloc, if (condition) 'S' else next_paren);
+                next_paren = '(';
                 try out.append(self.alloc, c);
                 self.pos += 1;
                 self.jsx_allowed = true;
                 continue;
             }
             if (c == ')') {
-                const statement = self.nesting.items.len > base and self.nesting.pop().? == 'S';
+                if (scope != null) _ = self.nesting.pop();
+                const statement = scope == 'S';
                 try out.append(self.alloc, c);
                 self.pos += 1;
+                if (scope == 'P' and props.items.len > 0 and self.nesting.getLastOrNull() == 'C') {
+                    try self.skipWsAndComments(out);
+                    if (self.peek() != '{') return error.InvalidSyntax;
+                    self.pos += 1;
+                    try out.append(self.alloc, '{');
+                    try self.nesting.append(self.alloc, '{');
+                    try self.assignProperties(out, &props);
+                    previous = '{';
+                    self.jsx_allowed = true;
+                    continue;
+                }
+                if (scope == 'B') {
+                    try out.append(self.alloc, ';');
+                    try self.assignProperties(out, &props);
+                }
                 // Strip function return type `): ReturnType {` or `): ReturnType =>`
                 const save = self.pos;
                 self.skipWs();
@@ -752,6 +893,7 @@ const Parser = struct {
                     self.pos += 1;
                     self.skipWs();
                     self.skipTypeExpr(.result);
+                    try self.skipWsAndComments(null);
                     if (self.peek() != '{' and !self.startsWith("=>")) self.pos = save;
                 } else self.pos = save;
                 self.jsx_allowed = statement;
@@ -759,7 +901,8 @@ const Parser = struct {
                 continue;
             }
             if (c == '{') {
-                try self.nesting.append(self.alloc, if (class_header) 'C' else '{');
+                try self.nesting.append(self.alloc, if (class_header) (if (derived) @as(u8, 'D') else 'C') else '{');
+                derived = false;
                 class_header = false;
                 try out.append(self.alloc, c);
                 self.pos += 1;
