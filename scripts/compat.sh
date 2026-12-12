@@ -191,18 +191,25 @@ run_case tests/compat/ClassList.tsx --viewport 360x320 \
   --expect-style 'trigger backgroundColor #ffffffff' \
   --expect-style 'field opacity 1' --expect-style 'toggle backgroundColor #00000000' --press-id toggle \
   --expect-style 'toggled opacity 0.5'
-run_case tests/compat/DescribedBy.tsx --viewport 360x320   --expect-accessibility 'field {"description":"Enter amount EUR","label":"Amount"}'   --expect-accessibility 'advance {"description":"Enter amount EUR"}' --press-id advance   --expect-accessibility 'field {"description":"Use a decimal USD"}' --press-id advance   --expect-accessibility 'field {"description":"Updated","label":"Amount"}'   --expect-accessibility 'advance {"description":""}' --press-id advance   --expect-accessibility 'field {"description":"Range 0–2"}' --press-id advance   --expect-accessibility 'field {"description":"Updated"}'
+run_case tests/compat/DescribedBy.tsx --viewport 360x320 \
+  --expect-accessibility 'field {"description":"Enter amount EUR","label":"Amount"}' \
+  --expect-accessibility 'advance {"description":"Enter amount EUR"}' --press-id advance \
+  --expect-accessibility 'field {"description":"Use a decimal USD. Tap"}' --press-id advance \
+  --expect-accessibility 'field {"description":"Updated! Tap","label":"Amount"}' \
+  --expect-accessibility 'advance {"description":""}' --press-id advance \
+  --expect-accessibility 'field {"description":"Range 0–2. Tap"}' --press-id advance \
+  --expect-accessibility 'field {"description":"Updated! Tap"}'
 run_case tests/compat/Accessibility.tsx --viewport 360x320 \
   --expect-accessibility 'heading {"role":"AXHeading","label":"Closed","element":true}' \
   --expect-accessibility 'icon {"hidden":true}' --expect-accessibility 'hint {"hidden":false}' \
-  --expect-accessibility 'trigger {"role":"AXButton","selected":false,"expanded":false,"description":"Choose a model","label":"Show"}' \
+  --expect-accessibility 'trigger {"role":"AXButton","selected":false,"expanded":false,"description":"Choose a model. Open panel","label":"Show"}' \
   --expect-accessibility 'tab {"role":"AXRadioButton","subrole":"AXTabButton","label":"Mode","value":false}' \
-  --expect-accessibility 'field {"role":"AXTextField","invalid":true,"label":"Name"}' \
+  --expect-accessibility 'field {"role":"AXTextField","invalid":true,"label":"Name","description":"Enter text"}' \
   --expect-accessibility 'box {"role":"AXCheckBox","value":2}' --press-id trigger \
   --expect-accessibility 'heading {"label":"Open"}' --expect-accessibility 'hint {"hidden":true}' \
-  --expect-accessibility 'trigger {"selected":true,"expanded":true,"label":"Hide"}' \
+  --expect-accessibility 'trigger {"selected":true,"expanded":true,"label":"Hide","description":"确定关闭吗？关闭面板"}' \
   --expect-accessibility 'tab {"selected":true,"value":true}' --expect-accessibility 'box {"value":true}' \
-  --expect-accessibility 'row {"role":"AXButton","enabled":false}' --expect-accessibility 'field {"invalid":false}' \
+  --expect-accessibility 'row {"role":"AXButton","enabled":false,"description":"Ready… Continue"}' --expect-accessibility 'field {"invalid":false,"description":""}' \
   --press-id trigger --expect-accessibility 'hint {"hidden":false}' --expect-accessibility 'row {"enabled":true}'
 run_case tests/compat/Windows/Drag.tsx --viewport 320x260 \
   --expect-drag "no 30 20" --expect-drag "no 110 20" --expect-drag "yes 210 20" --expect-drag "no 210 60" \

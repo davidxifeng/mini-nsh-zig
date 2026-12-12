@@ -397,7 +397,7 @@ export function Editor(props) {
     else if (event.selection) select(event.selection,true);
   }
 
-  for (const k of ["testID","role","accessibilityState","accessibilityElementsHidden","accessibilityDescription","accessibilityDescribedBy","accessibilityLabel","disabled","onFocus","onBlur","onLayout","focusStyle","onMouseEnter","onMouseMove","onMouseLeave","onMouseUp","onContextMenu"])
+  for (const k of ["testID","role","accessibilityState","accessibilityElementsHidden","accessibilityDescription","accessibilityHint","accessibilityDescribedBy","accessibilityLabel","disabled","onFocus","onBlur","onLayout","focusStyle","onMouseEnter","onMouseMove","onMouseLeave","onMouseUp","onContextMenu"])
     forward(node,props,k);
   forwardClasses(node, props);
   prop(node,"onInputChange",receive);

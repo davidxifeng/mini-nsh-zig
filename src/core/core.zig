@@ -199,11 +199,14 @@ pub const Core = struct {
     // Keep fallback and resolved help only on controls that use descriptions.
     const Description = struct {
         target: ops.NodeId = 0,
+        dirty: bool = false,
         own: []u8 = &.{},
+        hint: []u8 = &.{},
         resolved: []u8 = &.{},
 
         fn deinit(self: Description, alloc: std.mem.Allocator) void {
             alloc.free(self.own);
+            alloc.free(self.hint);
             alloc.free(self.resolved);
         }
     };
@@ -458,7 +461,7 @@ pub const Core = struct {
                     self.alloc.free(copy);
                     return err;
                 };
-                try self.pending_ops.append(self.alloc, .{ .set_label = .{ .id = st.id, .text = copy, .description = st.description, .value = st.value } });
+                try self.pending_ops.append(self.alloc, .{ .set_label = .{ .id = st.id, .text = copy, .kind = st.kind } });
             },
             .set_style => |st| {
                 var copy = st;
@@ -1232,6 +1235,7 @@ pub const Core = struct {
         const entry = try self.descriptions.getOrPut(self.alloc, id);
         if (!entry.found_existing) entry.value_ptr.* = .{};
         self.descriptions_dirty = true;
+        entry.value_ptr.dirty = true;
         return entry.value_ptr;
     }
 
@@ -1248,10 +1252,23 @@ pub const Core = struct {
         }
     }
 
+    // Native Shell joins the description and activation hint in AXHelp.
+    fn helpSeparator(text: []const u8) []const u8 {
+        const ends = std.mem.endsWith;
+        if (ends(u8, text, "。") or ends(u8, text, "！") or ends(u8, text, "？")) return "";
+        if (ends(u8, text, "…")) return " ";
+        return switch (text[text.len - 1]) {
+            '.', '!', '?' => " ",
+            else => ". ",
+        };
+    }
+
     fn syncDescriptions(self: *Core) !void {
         var scratch: std.ArrayList(u8) = .empty;
         defer scratch.deinit(self.alloc);
         for (self.descriptions.keys(), self.descriptions.values()) |id, *desc| {
+            // Only references can change when unrelated text or the tree changes.
+            if (desc.target == 0 and !desc.dirty) continue;
             const node = self.getNodeMut(id) orelse continue;
             scratch.clearRetainingCapacity();
             if (self.getNode(desc.target)) |target| {
@@ -1262,11 +1279,23 @@ pub const Core = struct {
                     try self.appendDescription(target, false, target.access.hidden != 0, &scratch);
             }
             const text = std.mem.trimEnd(u8, scratch.items, &std.ascii.whitespace);
-            const next = if (text.len > 0) text else desc.own;
-            if (std.mem.eql(u8, desc.resolved, next)) continue;
+            const body = if (text.len > 0) text else desc.own;
+            const next = if (desc.hint.len == 0) body else if (body.len == 0) desc.hint else combined: {
+                const separator = helpSeparator(body);
+                scratch.items.len = text.len;
+                if (text.len == 0) try scratch.appendSlice(self.alloc, desc.own);
+                try scratch.appendSlice(self.alloc, separator);
+                try scratch.appendSlice(self.alloc, desc.hint);
+                break :combined scratch.items;
+            };
+            if (std.mem.eql(u8, desc.resolved, next)) {
+                desc.dirty = false;
+                continue;
+            }
             const copy = try self.alloc.dupe(u8, next);
             self.alloc.free(desc.resolved);
             desc.resolved = copy;
+            desc.dirty = false;
             node.description_dirty = true;
             node.events_dirty = true;
         }
@@ -1604,7 +1633,7 @@ pub const Core = struct {
             },
             .set_label => |op_label| {
                 const node = self.getNodeMut(op_label.id) orelse return;
-                if (op_label.value) {
+                if (op_label.kind == .choice_value) {
                     const value = try self.alloc.dupe(u8, op_label.text);
                     owned_strings.append(self.alloc, value) catch |err| {
                         self.alloc.free(value);
@@ -1613,11 +1642,13 @@ pub const Core = struct {
                     try items.append(self.alloc, .{ .choice_value = .{ .id = op_label.id, .text = value } });
                     return;
                 }
-                if (op_label.description) {
+                if (op_label.kind == .description or op_label.kind == .hint) {
                     const desc = try self.descriptionFor(op_label.id);
+                    const field = if (op_label.kind == .hint) &desc.hint else &desc.own;
+                    if (std.mem.eql(u8, field.*, op_label.text)) return;
                     const next = try self.alloc.dupe(u8, op_label.text);
-                    self.alloc.free(desc.own);
-                    desc.own = next;
+                    self.alloc.free(field.*);
+                    field.* = next;
                     return;
                 }
                 if (std.mem.eql(u8, node.label, op_label.text)) return;

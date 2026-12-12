@@ -7,7 +7,8 @@ const step = signal(0);
 mount(() => <View>
   <Input testID="field" accessibilityLabel="Amount" keyboardType="decimal-pad"
     multiline={step() < 2} style={{height:52}}
-    accessibilityDescription={step() ? "Updated" : "Default"}
+    accessibilityDescription={step() ? "Updated!" : "Default"}
+    accessibilityHint={step() ? "Tap" : undefined}
     accessibilityDescribedBy={step() === 3 ? alternate() : step() >= 4 ? null : line()}/>
   <Button testID="advance" onPress={() => step.set(step()+1)}
     accessibilityDescribedBy={line()}>Next</Button>

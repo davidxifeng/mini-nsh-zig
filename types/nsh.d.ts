@@ -657,6 +657,7 @@ declare module "nsh" {
     testID?: string;
     tooltip?: JSX.Element | string;
     accessibilityLabel?: string;
+    accessibilityHint?: string | null;
     accessibilityDescription?: string;
     accessibilityDescribedBy?: ViewRef | null;
     accessible?: boolean;
@@ -1460,7 +1461,6 @@ declare module "nsh/base" {
   export function Input(props: InputProps): JSX.Element;
   interface ControlProps extends Omit<ViewProps, "children"> {
     children?: JSX.Element | string | readonly (JSX.Element | string)[];
-    accessibilityHint?: string;
   }
   export interface ButtonProps extends ControlProps {
     selected?: boolean;
@@ -1667,6 +1667,7 @@ declare module "nsh/base" {
     style?: Style;
     role?: "dialog" | "alertdialog";
     accessibilityLabel?: string;
+    accessibilityHint?: string | null;
     accessibilityDescription?: string;
     animation?: "slide" | "fade" | "none";
     backdropStyle?: Style;

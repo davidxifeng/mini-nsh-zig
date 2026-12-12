@@ -1641,7 +1641,7 @@ pub const QuickJsRuntime = struct {
     }
 
     export fn nsh_accessibility_label(userdata: ?*anyopaque, id: u32, value: [*]const u8, len: usize, kind: u8) void {
-        fromPtr(userdata).core.pushOp(.{ .set_label = .{ .id = id, .text = value[0..len], .description = kind == 1, .value = kind == 2 } }) catch {};
+        fromPtr(userdata).core.pushOp(.{ .set_label = .{ .id = id, .text = value[0..len], .kind = std.enums.fromInt(ops.LabelKind, kind) orelse return } }) catch {};
     }
 
     export fn nsh_request_focus(userdata: ?*anyopaque, id: u32) void {

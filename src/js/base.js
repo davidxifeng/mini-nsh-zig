@@ -21,7 +21,7 @@ function forwardClasses(node, props) {
 export function Input(props) {
   const node = element("input");
   if ("tooltip" in props) __tooltip(node,() => props.tooltip,props);
-  for (const key of ["testID", "role","accessibilityState","accessibilityElementsHidden","accessibilityDescription","accessibilityDescribedBy","accessibilityLabel", "onMouseEnter","onMouseMove","onMouseLeave","onMouseUp","onContextMenu", "onFileDragEnter", "onFileDragLeave", "onFileDrop", "disabled", "style", "placeholder", "maxLength",
+  for (const key of ["testID", "role","accessibilityState","accessibilityElementsHidden","accessibilityDescription","accessibilityHint","accessibilityDescribedBy","accessibilityLabel", "onMouseEnter","onMouseMove","onMouseLeave","onMouseUp","onContextMenu", "onFileDragEnter", "onFileDragLeave", "onFileDrop", "disabled", "style", "placeholder", "maxLength",
                      "hoverStyle", "activeStyle", "focusStyle", "disabledStyle",
                      "submitBehavior", "readonly", "autoCorrect", "multiline", "onContentSizeChange", "onCompositionChange", "onPaste", "pasteBehavior", "pasteMaxSize", "autoFocus", "onFocus", "onBlur"])
     forward(node, props, key);
@@ -40,7 +40,7 @@ export function Input(props) {
 function root(props, classes, style, state) {
   const node = createView();
   if ("tooltip" in props) __tooltip(node,() => props.tooltip,props);
-  for (const key of ["testID", "desktop", "selectable", "role","accessible","focusable","onFocus","onBlur","accessibilityState","accessibilityElementsHidden","accessibilityDescription","accessibilityDescribedBy","accessibilityLabel", "onMouseEnter","onMouseMove","onMouseLeave","onMouseUp","onContextMenu", "onFileDragEnter", "onFileDragLeave", "onFileDrop", "disabled", "hoverStyle", "activeStyle", "focusStyle", "disabledStyle", "ref"])
+  for (const key of ["testID", "desktop", "selectable", "role","accessible","focusable","onFocus","onBlur","accessibilityState","accessibilityElementsHidden","accessibilityDescription","accessibilityHint","accessibilityDescribedBy","accessibilityLabel", "onMouseEnter","onMouseMove","onMouseLeave","onMouseUp","onContextMenu", "onFileDragEnter", "onFileDragLeave", "onFileDrop", "disabled", "hoverStyle", "activeStyle", "focusStyle", "disabledStyle", "ref"])
     if (!state || key !== "accessibilityState") forward(node, props, key);
   if (state) bindProp(node, "accessibilityState", state);
   if (classes) bindProp(node, "class", classes);
@@ -430,6 +430,7 @@ export function Dialog(props) {
     prop(layer, "autoFocus", props.autoFocus !== false);
     forward(layer, props, "accessibilityLabel");
     forward(layer, props, "accessibilityDescription");
+    forward(layer, props, "accessibilityHint");
     forward(layer, props, "accessibilityDescribedBy");
     const attempt = (reason, flag) => batch(() => {
       props.onCancel?.();
@@ -868,7 +869,6 @@ export function MenuItem(props) {
     if (props.checked != null || props.role === "menuitemcheckbox") return props.checked ? 15 : 14;
     return 13;
   });
-  forward(node,props,"accessibilityDescription");
   const select = () => {
     if (props.disabled || (menu && !menu.state.open())) return;
     batch(() => {
