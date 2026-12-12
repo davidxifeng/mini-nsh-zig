@@ -1,9 +1,11 @@
 """Headless integration with an explicitly built, trusted NSH 0.9 mymd plugin."""
 import argparse
+import errno
 import json
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 import tempfile
 import time
 
@@ -140,6 +142,45 @@ def failed_save(root, mode, source):
     assert note.read_text() == "# Local\n草稿 桜"
     assert not list(vault.glob(".stoatmd-write-*"))
     run(*flags, *ready, "--editor", saved)
+
+
+def interrupted_save(root, mode, source):
+    """Fail a native staging write inside a UTF-8 code point, then reopen."""
+    print(f"== mymd interrupted write {mode} ==", flush=True)
+    vault = root / "vault"
+    data = root / "data"
+    vault.mkdir(parents=True)
+    data.mkdir()
+    (data / "storage.json").write_text(json.dumps({"vault.root": str(vault), "prefs.locale": "en"}))
+    note = vault / "note.md"
+    original = "# Local\n" + "z" * 4087
+    draft = original + "草稿 桜"
+    note.write_text(original)
+    startup = ["--headless", "--home-dir", root, "--data-dir", data, "--viewport", "1120x760",
+               mode, source, "--await-native", "5000", "--expect-window-title", "StoatMD — vault",
+               "--expect-text", "note", "--editor", "document-editor " + json.dumps({"expect": original})]
+    save = ["--editor", 'document-editor {"select":[4095,4095],"insert":"草稿 桜"}',
+            "--advance-ms", "700", "--await-native", "5000"]
+    check = ["--editor", "document-editor " + json.dumps({"expect": draft})]
+    # Only the child gets a file size limit. Return EFBIG to the real Vault
+    # after 4096 bytes instead of terminating the process with SIGXFSZ.
+    limited = """import os, resource, signal, sys
+signal.signal(signal.SIGXFSZ, signal.SIG_IGN)
+resource.setrlimit(resource.RLIMIT_FSIZE, (4096, 4096))
+os.execv(sys.argv[1], sys.argv[1:])
+"""
+    subprocess.run([sys.executable, "-c", limited, *app, *startup, *save, "--expect-absent", "Saved",
+                    "--expect-id", "workspace-status", "--expect-text-contains", f"os error {errno.EFBIG}",
+                    *check], timeout=30, check=True)
+    assert note.read_text() == original and not list(vault.glob(".stoatmd-write-*"))
+    # A hard stop can leave an incomplete hidden sibling. Simulate that disk
+    # state separately. Neither opening nor saving should consume that file.
+    orphan = vault / ".stoatmd-write-AB1234"
+    partial = draft.encode()[:4096]
+    orphan.write_bytes(partial)
+    run(*startup, "--expect-absent", orphan.name, *save, "--expect-text", "Saved", *check)
+    assert note.read_text() == draft and orphan.read_bytes() == partial
+    assert list(vault.glob(".stoatmd-write-*")) == [orphan]
 
 
 def external_change(root, mode, source):
@@ -316,6 +357,7 @@ def full_notebook(directory):
     for mode, source in (("--tsx", entry), ("--bytecode", packed)):
         paired_settings(directory / ("pair-" + mode[2:]), mode, source, packed)
         failed_save(directory / ("retry-" + mode[2:]), mode, source)
+        interrupted_save(directory / ("interrupted-" + mode[2:]), mode, source)
         external_change(directory / ("watch-" + mode[2:]), mode, source)
         settings_window(directory / ("settings-" + mode[2:]), mode, source)
         print(f"== mymd notebook {mode} ==", flush=True)
