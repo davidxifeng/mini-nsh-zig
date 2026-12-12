@@ -52,7 +52,8 @@ Build a full-featured, Zig-first UI framework inspired by [Native Shell](https:/
 - [x] Bind animated scalar uniforms and recorded Canvas arguments. Verify both rendering paths of Sakura’s original voice and ASIST orbs.
 - [ ] Extend Canvas coverage to text, images, reusable paths and hit testing. Complete color animation and measure interactive frame pacing.
 - [ ] Implement shader diagnostics, custom GPU renderer events and media playback.
-- [ ] Resolve remaining named exports and run full entry workflows for Sakura and mymd.
+- [x] Resolve named exports for all three applications. Run the original Sakura chat workspace and mymd notebook from source and bytecode using private data directories.
+- [ ] Add capability-checked HTTP and streaming responses. Verify Sakura model discovery, conversation streaming, cancellation and restart against a local test gateway.
 - [x] Bundle named assets alongside code and load JSON modules, image metadata and media URLs.
 - [ ] Provide project commands for creation, development, tracing, testing and release builds.
 
@@ -82,6 +83,8 @@ Build a full-featured, Zig-first UI framework inspired by [Native Shell](https:/
 - [x] Expose Button, controlled Switch and Progress through `nsh/base`. Verify presses, disabled state and thumb position.
 - [x] Support nested resizable panels with Zig sizing, drag constraints and AppKit adjustable handles. Replay the reference panel case.
 - [x] Mount desktop Dialog layers and queue AlertDialog requests. Exercise the Sakura wrappers without presenting an interactive window.
+- [x] Implement Command and Select with keyboard navigation, filtering and virtualized options. Exercise Sakura's command palette and picker.
+- [x] Decode local audio and run Sakura’s original VoxLoom transport with a silent clock. Keep device playback and remote streaming as separate acceptance checks.
 - [x] Implement edge sheets, anchored popovers, menus and pointer tooltips. Verify interrupted motion and modal Tab targets with hidden AppKit views.
 - [x] Replay Sakura’s Sheet, IconButton, Popover and Menu and mymd’s Sidebar from source and detached bytecode.
 - [x] Build native application menus, context menus and responder actions. Test shortcuts, reactive updates and right-click selection on recycled mymd rows.

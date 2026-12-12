@@ -10,14 +10,20 @@ The same extension probe also runs Sakura’s original attachment service. It st
 
 The [conversation probe](../scripts/conversations.py) stages Sakura's original conversationStore.ts, sqliteConversationStore.ts and sqlite.ts. Each repository writes two identical attachments to a temporary data directory. A fresh process reads the saved chat from detached bytecode after the sources have been removed. The probe verifies deduplication by SHA-256, recovered attachment bytes, normalization of interrupted messages and FTS5 lookup. An independent SQLite read verifies the stored payload so a silent fallback to JSON fails the test.
 
-The table below describes what happens without any registered libraries.
+## Full application workflows
+
+- [mymd](../scripts/native_apps.py) loads a private vault through the original App.tsx. Each 35-step run edits Unicode text in TextKit, waits for autosave, checks the split Markdown preview, searches the vault and renames another note through the context menu. The test reads the files and preferences from disk and adds a newer note before restarting from bytecode to check selection recovery.
+- [Sakura](../scripts/conversations.py) accepts `--desktop "$sakura" "$livliv"` with the native adapters. Its original entry restores a seeded SQLite conversation and finds an FTS5 result. The 35-step run creates a draft, collapses the sidebar, opens chat search, changes appearance, attaches a document and checks validation inside the settings dialog. The test verifies the copied attachment. The model gateway stays offline.
+- Both workflows run from source and bytecode with hidden AppKit views. [LivLiv Studio](#livliv-studio-on-metal) has separate GPU checks. These workflows still leave live input, secondary windows, network services and distribution unverified.
+
+The import table below describes the result without registered libraries.
 
 ## Reproduce the checks
 
 Run from the repository root with the macOS toolchain described in the [README](../README.md). The project probes also use Python with Pillow. The optional syntax check uses Node as a JavaScript parser. The application compiler is Zig.
 
 ```sh
-NSH_ROOT=../native-shell scripts/ci.sh
+NSH_ROOT=../native-shell mise exec -- scripts/ci.sh
 python3 scripts/macos_apps.py --syntax
 python3 scripts/graphics.py --sakura ../sakura
 ```
@@ -84,22 +90,28 @@ The macOS Editor uses NSTextView. Committed changes cross the bridge as UTF-16 r
 
 The native editor still needs live input method verification, Sakura completions, diagnostics and decorations. Large edits can copy the JS string and update subsequent line offsets. Full-document search has a 10,000-match limit. List jumps currently apply immediately and support vertical offsets only.
 
+## Command, Select and audio
+
+The [application probes](../scripts/macos_apps.py) exercise the original Sakura CommandPalette and Select. The [10,000-item test](../tests/compat/Command.tsx) counts rendered items across distant jumps and filter changes. Native Shell's Command, Command parts, Select and mod-audio cases run with `NSH_ROOT`.
+
+Sakura’s VoxLoom transport switches between two temporary recordings, seeks, changes rate and plays to the end. A 35,200,044-byte WAV tests loading outside the 32 MiB JS heap. The silent test clock drives progress. Real device playback, output changes and remote streams still need verification.
+
 ## Entry compilation and runtime imports
 
-After [building the native adapters](../README.md#native-macos-extensions), pass their paths explicitly. The options apply only to the full entry checks. Add `--imports` to require every runtime export, which currently fails.
+After [building the native adapters](../README.md#native-macos-extensions), pass their paths explicitly. The options apply only to the full entry checks. Add `--imports` to require every named runtime binding.
 
 ```sh
-python3 scripts/macos_apps.py --entries --native "$plugin" --native "$bridge" \
+python3 scripts/macos_apps.py --entries --imports --native "$plugin" --native "$bridge" \
   --native "$sakura" --native "$livliv" --dependency-root ../livliv-nsh/ext/livliv-nsh-native
 ```
 
 | Entry | Modules | Missing module/export pairs | Affected imports |
 | --- | ---: | ---: | ---: |
-| Sakura | 168 | 4 | 5 |
+| Sakura | 168 | 0 | 0 |
 | LivLiv Studio | 53 | 0 | 0 |
 | mymd | 83 | 0 | 0 |
 
-LivLiv and mymd pass the named import check. All five unresolved import sites are in Sakura, which needs `Select`, `Command`, `AudioPlayer` and `Sound`. Entry compilation checks graph loading and code generation. Running the entire application requires the remaining bindings and their behavior. Named import checks cannot detect missing methods such as `Window.open`.
+All three applications pass the named import check with the adapters loaded. Entry compilation checks graph loading and code generation. Named import checks cannot detect missing methods such as `Window.open`.
 
 Sakura links `ErrorBoundary`, animation and Canvas. The original 13-step nsh case and repeated retries with nested owners check error recovery. The original mymd segmented control runs in isolation from source and a detached archive.
 
@@ -111,7 +123,7 @@ python3 scripts/native_apps.py "$plugin"
 zig-out/bin/mini-nsh-zig --native "$plugin" --check-imports ../mymd/App.tsx
 ```
 
-The search probe fills a real `nsh/base` input to drive debounced search. The import check returns a failure until all named imports resolve.
+The search probe fills a real `nsh/base` input to drive debounced search. The import check also runs independently of application startup.
 
 Sakura imports LivLiv's stage and views from a sibling checkout. Use the libraries built in the [extension probe](../README.md#native-macos-extensions) and grant the exact package root. The import check walks the graph without launching the application.
 

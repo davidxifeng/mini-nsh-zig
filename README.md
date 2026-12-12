@@ -4,12 +4,12 @@ A Zig-first UI framework inspired by [Native Shell](https://github.com/longbridg
 
 ## Run on macOS
 
-Use Zig 0.17.1, Rust with Cargo and the macOS SDK. QuickJS-NG is vendored. The build runs Cargo offline for a static library containing Taffy 0.16.1 and, on macOS, markdown-rs 1.0.0 and regex 1.13.2, so populate Cargo's cache once on a new machine.
+The examples use `mise exec --` so local Zig cache routing also applies to child processes. Use Zig 0.17.1, Rust with Cargo and the macOS SDK. QuickJS-NG is vendored. The build runs Cargo offline for a static library containing Taffy 0.16.1 and, on macOS, markdown-rs 1.0.0 and regex 1.13.2, so populate Cargo's cache once on a new machine.
 
 ```sh
 cargo fetch --manifest-path vendor/taffy_ffi/Cargo.toml
-zig build
-zig build run
+mise exec -- zig build
+mise exec -- zig build run
 ./zig-out/bin/mini-nsh-zig --tsx examples/Counter.tsx --watch
 ```
 
@@ -70,9 +70,9 @@ Run `mini-nsh-zig types <directory>` in a new or existing TypeScript app to prep
 The [Zig API table](src/js/api.zig) feeds the QuickJS module registration on both Apple targets, host tag lowering, and [generated TypeScript declarations](types/nsh.d.ts). The [type template](src/js/types.d.ts.in) defines the shared interfaces. The generated registration contains plain C entries and requires no runtime reflection.
 
 ```sh
-zig build types
-zig build check-types
-zig build
+mise exec -- zig build types
+mise exec -- zig build check-types
+mise exec -- zig build
 ./zig-out/bin/mini-nsh-zig check examples
 ./zig-out/bin/mini-nsh-zig check tests/compat --format json -- --skipLibCheck false
 ```
@@ -81,7 +81,7 @@ zig build
 
 `--format json` writes one version 1 report to stdout with `ok`, error and warning counts, the project root and diagnostics. Positions are one-based and paths are relative to that root. A failed check exits nonzero. CI runs both projects and verifies the failure cases with `python3 scripts/check_contract.py`. Run `MINI_NSH_TEST_INSTALL=1 python3 scripts/check_contract.py` to also exercise concurrent downloads into an empty project-local cache and a subsequent offline check.
 
-Regenerate after changing the table or template. `zig build test` verifies the checked-in file byte for byte. The strict TypeScript tests include expected failures for invalid props, callback argument types and list item accessors.
+Regenerate after changing the table or template. `mise exec -- zig build test` verifies the checked-in file byte for byte. The strict TypeScript tests include expected failures for invalid props, callback argument types and list item accessors.
 
 ## Runtime
 
@@ -189,7 +189,7 @@ zig-out/bin/mini-nsh-zig --native "$plugin" --compile ../mymd/App.tsx -o .cache/
 
 Pass the same `--native <path>` when loading the archive or source. Repeat for distinct specifiers. Building or loading extensions executes native code with host privileges. Only use trusted crates. Archives contain no plugin path or executable library. The host keeps loaded images mapped for the life of the process. Each VM owns its own instances and shares module identity between static imports and `nativeModule(name)`.
 
-The [integration test](scripts/native_apps.py) checks both probes against the generated native declarations with `skipLibCheck` disabled, compiles the full mymd entry and runs isolated vault operations in a temporary directory with no window. See [macOS parity](docs/MACOS_PARITY.md) for the scope of these checks.
+The [integration test](scripts/native_apps.py) checks both probes against the generated native declarations with `skipLibCheck` disabled, runs the full mymd entry offscreen, edits a temporary notebook, and verifies restoration in a fresh process. See [macOS parity](docs/MACOS_PARITY.md) for the scope of these checks.
 
 To check the Sakura and LivLiv adapters together, supply a trusted, previously built Sakura Zig library. The build script uses the application's locked nsh-core version when available. The host accepts ABI v1 and v2 adapters. Rebuild for per-VM runtime context and the host data directory on injected System arguments.
 
@@ -198,8 +198,18 @@ bridge=$(python3 scripts/build_native.py ../sakura/ext/nsh-zig)
 sakura=$(python3 scripts/build_native.py ../sakura/ext/sakura-native)
 livliv=$(python3 scripts/build_native.py ../livliv-nsh/ext/livliv-nsh-native)
 python3 scripts/extensions.py "$bridge" "$sakura" "$livliv" ../sakura/native-zig/zig-out/lib/libsakura_native.dylib
-python3 scripts/conversations.py "$bridge" ../sakura/native-zig/zig-out/lib/libsakura_native.dylib
+python3 scripts/conversations.py "$bridge" ../sakura/native-zig/zig-out/lib/libsakura_native.dylib --desktop "$sakura" "$livliv"
 ```
+
+## Audio on macOS
+
+Import `Sound` and `AudioPlayer` from `nsh`. Projects declaring capabilities must grant `"audio": true`. Both APIs accept packaged `asset:/` URLs, audio data URIs and local `file:` URLs. File URLs also require an `fs.read` grant. HTTP streaming remains pending.
+
+Use `await Sound.load(bytes)` for a short effect supplied as a Uint8Array. Equal bytes share decoded PCM. A sound can last up to five seconds and contain up to 8 MiB of encoded data. Each runtime allows 64 distinct sounds, 16 MiB of decoded samples and 32 simultaneous voices. Call `play({volume:0.5, rate:1.2})` for each trigger and `stop()` to silence the sound.
+
+Create `new AudioPlayer(url, {loop:true})` for longer recordings. Loading starts at `preload()` or `play()`. Local files pass through the file worker with a 64 MiB read limit and stay outside the JS heap. The macOS player holds the encoded recording in memory. Use `on("progress", fn)`, `seek(seconds)`, `pause()` and `dispose()`. The creating owner also disposes its audio on unmount.
+
+[Audio tests](tests/compat/Audio/App.tsx) use `--test-audio`, which implies headless mode. It decodes audio and measures duration without opening an output device. Use `--advance-ms 250` to advance playback. Ordinary headless and offscreen tests report audio unavailable.
 
 ## Native animation and Canvas on macOS
 
@@ -307,6 +317,8 @@ The following APIs are in `nsh/desktop`. [Application](tests/compat/Application.
 
 ## Behavioral controls
 
+[Command](tests/compat/Command.tsx) and [Select](tests/compat/Select.tsx) from `nsh/base` share grouping, filtering and keyboard navigation. The option list switches to recycled rows above 48 results. Command indexes labels and keywords and can highlight a distant match by ID. Select supports controlled values, filtering, clearing and a popup aligned to the trigger.
+
 [ResizablePanelGroup](tests/compat/Resizable.tsx) accepts `axis="horizontal"` or `"vertical"`. Set `size`, `minSize`, `maxSize`, `visible` and `fixed` on its `ResizablePanel` children. Sizes are in points. Dragging computes from the original sizes in a reusable buffer. A changed size is reported at the end of the gesture through panel `onResize({size})` and group `onResize({sizes})`. Give handles a `handleAccessibilityLabel` for native adjustments.
 
 [Dialog](tests/compat/Dialog.tsx) from `nsh/base` opens by default. Set `open` and update it from `onOpenChange({open, reason})`. The popup accepts `style` and `class`. Add `backdropStyle` or `backdropClass` for a pressable backdrop. Escape and backdrop presses call `onCancel` even when `closeOnEscape` or `closeOnBackdropPress` prevents dismissal. After dismissal, toggle `open` from false to true to show it again. The native layer uses the viewport even inside a scrolled parent.
@@ -348,7 +360,7 @@ Use `bg-panel`, `text-foreground`, `border-primary/50` and `rounded-(--radius)` 
 ## UI tests without taking focus
 
 ```sh
-zig build run -- --headless --tsx examples/Counter.tsx --expect-text "Count: 0" --press "Increment (+1)" --expect-text "Count: 1"
+mise exec -- zig build run -- --headless --tsx examples/Counter.tsx --expect-text "Count: 0" --press "Increment (+1)" --expect-text "Count: 1"
 ./zig-out/bin/mini-nsh-zig --tsx examples/Showcase.tsx --press "Open Overlay" --screenshot zig-out/overlay.png
 ```
 
@@ -399,7 +411,7 @@ Add `--trace` to a run for per-commit timings and work counts on stderr. Use a t
 ## Compatibility tests
 
 ```sh
-zig build -Doptimize=ReleaseFast
+mise exec -- zig build -Doptimize=ReleaseFast
 ./scripts/compat.sh
 NSH_ROOT=../native-shell ./scripts/compat.sh
 ```
@@ -409,16 +421,16 @@ NSH_ROOT=../native-shell ./scripts/compat.sh
 ## Verification
 
 ```sh
-zig build test --summary all
-zig build smoke
+mise exec -- zig build test --summary all
+mise exec -- zig build smoke
 tsc -p examples
 ./zig-out/bin/mini-nsh-zig --bench examples/Showcase.tsx
-./scripts/ci.sh
+mise exec -- scripts/ci.sh
 ```
 
 TypeScript is optional for native builds. The benchmark reports project compilation (including input, lowering and serialization), initial evaluation and commit, and 100 simulated scroll steps when a list is present. It discards mount batches before drawing, so timings exclude display work.
 
-With Xcode and the Rust simulator target installed, `zig build ios-sim` builds an arm64 UIKit executable embedding Showcase. This checks compilation only. The simulator host has no project picker or app packaging yet.
+With Xcode and the Rust simulator target installed, `mise exec -- zig build ios-sim` builds an arm64 UIKit executable embedding Showcase. This checks compilation only. The simulator host has no project picker or app packaging yet.
 
 ## TSX compiler comparison
 
