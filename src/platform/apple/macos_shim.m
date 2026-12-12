@@ -33,6 +33,7 @@
 @interface NshHostView : NSView <NSTextFieldDelegate>
 @property (nonatomic, assign) uint32_t nodeId;
 @property (nonatomic, assign) uint8_t tagKind;
+@property (nonatomic, weak) NSView *returnFocus;
 @property (nonatomic, assign) uint8_t pointerEvents;
 @property (nonatomic, weak) NshHostView* rootSurface;
 @property (nonatomic, assign) NshMacSurface* surfacePtr;
@@ -122,6 +123,7 @@ struct NshMacSurface {
     NSWindow* window;
     NshHostView* root_view;
     __weak NSView* errorOverlay;
+    __weak NshHostView *dialog;
     NSMutableDictionary<NSNumber*, NshHostView*>* views;
     NSCache<NSString*, NSImage*>* imageCache;
     NSMutableDictionary<NSValue*, NshGpuDriver*> *gpuDrivers;
@@ -151,6 +153,12 @@ struct NshMacSurface {
 @interface NshWindowDelegate : NSObject <NSWindowDelegate>
 @property (nonatomic, assign) NshMacSurface* surface;
 @end
+
+static BOOL is_dialog(NSView *view) {
+    if (![view isKindOfClass:NshHostView.class]) return NO;
+    uint8_t tag = ((NshHostView *)view).tagKind;
+    return tag == 8 || tag == 9;
+}
 
 #include "touch.inc"
 
@@ -836,6 +844,11 @@ void macos_view_create(NshMacSurface* surface, uint32_t node_id, uint8_t tag) {
     v.tagKind = tag;
     v.surfacePtr = surface;
 
+    if (is_dialog(v)) {
+        v.accessibilityElement = YES;
+        v.accessibilityRole = NSAccessibilityGroupRole;
+        v.accessibilitySubrole = tag == 9 ? @"AXSystemDialog" : NSAccessibilityDialogSubrole;
+    }
     if (tag == 2) {
         NSTextField* tf = [[NSTextField alloc] initWithFrame:NSZeroRect];
         tf.bordered = NO;
@@ -888,10 +901,30 @@ void macos_view_insert(NshMacSurface* surface, uint32_t parent_id, uint32_t chil
         [child removeFromSuperview];
     }
 
-    NSView* targetParent = (child.tagKind == 5)
+    if (is_dialog(child)) {
+        if (!surface->offscreen) {
+            NSResponder *old = surface->window.firstResponder;
+            if ([old isKindOfClass:NSTextView.class] && [(NSTextView *)old isFieldEditor])
+                old = (NSResponder *)[(NSTextView *)old delegate];
+            if ([old isKindOfClass:NSView.class]) child.returnFocus = (NSView *)old;
+            [surface->window makeFirstResponder:nil];
+        }
+        surface->dialog = child;
+    }
+    NSView* targetParent = (child.tagKind == 5 || is_dialog(child))
         ? (NSView*)surface->root_view
         : ((parent.scrollContainer != nil) ? (NSView*)parent.scrollContainer : (NSView*)parent);
 
+    // Subtrees can finish mounting after their window-level children.
+    // Always keep page content below the first modal.
+    if (targetParent == surface->root_view && surface->dialog && !is_dialog(child)) {
+        for (NSView *view in targetParent.subviews) {
+            if (is_dialog(view)) {
+                [targetParent addSubview:child positioned:NSWindowBelow relativeTo:view];
+                return;
+            }
+        }
+    }
     if (has_before != 0) {
         NshHostView* before_view = surface->views[@(before_id)];
         if (before_view != nil && before_view.superview == targetParent) {
@@ -905,12 +938,23 @@ void macos_view_insert(NshMacSurface* surface, uint32_t parent_id, uint32_t chil
         [targetParent addSubview:child];
 }
 
+static void detach_view(NshMacSurface *surface, NshHostView *v) {
+    [v removeFromSuperview];
+    if (surface->dialog != v) return;
+    surface->dialog = nil;
+    for (NSView *layer in surface->root_view.subviews.reverseObjectEnumerator) {
+        if (is_dialog(layer)) { surface->dialog = (NshHostView *)layer; break; }
+    }
+    if (!surface->offscreen && v.returnFocus.window == surface->window)
+        [surface->window makeFirstResponder:v.returnFocus];
+}
+
 void macos_view_remove(NshMacSurface* surface, uint32_t node_id) {
     if (!surface) return;
     NshHostView* v = surface->views[@(node_id)];
     if (v) {
         cancel_touch(surface, v);
-        [v removeFromSuperview];
+        detach_view(surface, v);
     }
 }
 
@@ -935,7 +979,7 @@ void macos_view_delete(NshMacSurface* surface, uint32_t node_id) {
             v.imageLayer = nil;
         }
         v.imageLayerDelegate = nil;
-        [v removeFromSuperview];
+        detach_view(surface, v);
         [surface->views removeObjectForKey:@(node_id)];
     }
 }

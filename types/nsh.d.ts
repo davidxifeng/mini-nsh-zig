@@ -648,6 +648,28 @@ declare module "nsh/base" {
   export function Tab(props: TabProps): JSX.Element;
   export function RadioGroup(props: RadioGroupProps): JSX.Element;
   export function Radio(props: RadioProps): JSX.Element;
+  export type DialogChangeReason = "cancel" | "backdropPress" | "swipe";
+  export interface DialogProps {
+    testID?: string;
+    open?: boolean;
+    class?: string;
+    style?: Style;
+    role?: "dialog" | "alertdialog";
+    accessibilityLabel?: string;
+    accessibilityDescription?: string;
+    animation?: "slide" | "fade" | "none";
+    backdropStyle?: Style;
+    backdropClass?: string;
+    backdropTestID?: string;
+    closeOnEscape?: boolean;
+    closeOnBackdropPress?: boolean;
+    onOpen?: () => void;
+    onClose?: () => void;
+    onCancel?: () => void;
+    onOpenChange?: (event: { open: boolean; reason: DialogChangeReason }) => void;
+    children?: JSX.Element;
+  }
+  export function Dialog(props: DialogProps): JSX.Element;
   export type AlertDialogRole = "default" | "cancel" | "destructive";
   export type AlertDialogPresentation = "alert" | "actionSheet";
   export interface AlertDialogAction {

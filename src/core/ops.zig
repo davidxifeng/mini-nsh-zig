@@ -21,6 +21,12 @@ pub const Tag = enum(u8) {
     overlay = 5,
     list = 6,
     region = 7, // standalone If/Each ownership boundary, transparent to layout
+    dialog = 8,
+    alert_dialog = 9,
+
+    pub fn isOverlay(self: Tag) bool {
+        return self == .overlay or self == .dialog or self == .alert_dialog;
+    }
 };
 
 pub const ImageFit = enum(u8) {

@@ -78,6 +78,17 @@ uint8_t macos_test_touch(NshMacSurface *surface, NshTouchEvent *event) {
 @end
 
 @implementation NshWindow
+- (BOOL)makeFirstResponder:(NSResponder *)responder {
+    NshMacSurface *surface = ((NshWindowDelegate *)self.delegate).surface;
+    NshHostView *dialog = surface ? surface->dialog : nil;
+    if (dialog && [responder isKindOfClass:NSView.class]) {
+        NSView *view = (NSView *)responder;
+        if ([view isKindOfClass:NSTextView.class] && [(NSTextView *)view isFieldEditor])
+            view = (NSView *)[(NSTextView *)view delegate];
+        if ([view isKindOfClass:NSView.class] && ![view isDescendantOf:dialog]) return NO;
+    }
+    return [super makeFirstResponder:responder];
+}
 - (void)sendEvent:(NSEvent *)event {
     NshMacSurface *s = ((NshWindowDelegate *)self.delegate).surface;
     if (s && (s->touchListeners || s->touch.target)) {

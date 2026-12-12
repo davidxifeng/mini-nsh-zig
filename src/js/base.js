@@ -1,8 +1,8 @@
 // Behavior lives here. Applications supply labels, colors and dimensions.
 // Bind only host properties a control actually uses. Never spread children
 // into the view or read their getters twice.
-import { createView, createText, effect, context, signal, cleanup } from "nsh";
-import { bindProp, element, prop, insert, slider, each, resizePanels, splitter, showAlert } from "nsh:rt";
+import { createView, createText, effect, context, signal, cleanup, batch, keymap, createAnimatedValue, reduceMotion } from "nsh";
+import { bindProp, element, prop, insert, slider, each, cond, resizePanels, splitter, showAlert } from "nsh:rt";
 
 function forward(node, props, key) {
   const d = Object.getOwnPropertyDescriptor(props, key);
@@ -395,6 +395,64 @@ export function ResizablePanelGroup(props) {
 
 // Copy the platform request before crossing threads. Resolve with the
 // application id even when AppKit reorders buttons by role.
+// The region owns the dialog, while the native layer belongs to the
+// window. Closing disposes the entire branch, including its key binding.
+export function Dialog(props) {
+  const owner = element("region");
+  const dismissed = signal(false);
+  cond(owner, () => {
+    if (props.open !== false) return !dismissed();
+    dismissed.set(false);
+    return false;
+  }, () => {
+    const layer = element(props.role === "alertdialog" ? "alertdialog" : "dialog");
+    // Mount before evaluating children. A child may itself open a
+    // modal and must be above us in both the key stack and AppKit.
+    insert(owner, layer);
+    forward(layer, props, "accessibilityLabel");
+    const attempt = (reason, flag) => batch(() => {
+      props.onCancel?.();
+      if (props[flag] === false || dismissed()) return;
+      props.onOpenChange?.({open:false, reason});
+      dismissed.set(true);
+    });
+    keymap.bind("escape", () => attempt("cancel", "closeOnEscape"), {when:"always",overFocused:true});
+    if ("backdropClass" in props || "backdropStyle" in props) {
+      const shade = createView();
+      if ("backdropTestID" in props) prop(shade, "testID", props.backdropTestID);
+      if ("backdropClass" in props) bindProp(shade, "class", () => props.backdropClass);
+      bindProp(shade, "style", () => ({position:"absolute",inset:0,...props.backdropStyle}));
+      prop(shade, "onPress", () => attempt("backdropPress", "closeOnBackdropPress"));
+      insert(layer, shade);
+    }
+    const popup = root(props);
+    content(popup, props.children);
+    insert(layer, popup);
+
+    let live = true;
+    cleanup(() => {
+      live = false;
+      props.onClose?.();
+    });
+    const animation = props.animation ?? "slide";
+    if (animation !== "none" && !reduceMotion()) {
+      const slide = animation === "slide";
+      const value = createAnimatedValue(slide ? 24 : 0);
+      prop(layer, "style", slide ? {transform:[{translateY:value}]} : {opacity:value});
+      value.timing(slide ? 0 : 1, {duration:180, easing:"easeOut"})
+        .then(result => { if (live && result.finished) props.onOpen?.(); });
+    } else if ("onOpen" in props) {
+      let opened = false;
+      prop(layer, "onLayout", () => {
+        if (!live || opened) return;
+        opened = true;
+        props.onOpen?.();
+      });
+    }
+  });
+  return owner;
+}
+
 export const AlertDialog = {
   async show(options) {
     const {title, description, actions, presentation = "alert", input} = options;

@@ -354,6 +354,23 @@ mount(() => <View>
 </View>);
 """, ["--expect-text", "Save", "--press-id", "save", "--expect-text", "Saved", "--expect-absent", "Save"],
           lambda root: copy(root, "sakura", "nsh.json", "theme.json", "src/ui/Button.tsx", "src/ui/Icon.tsx", "src/ui/Progress.tsx"))
+    probe(directory, "sakura-dialog", """
+import { mount, signal, Text, View } from "nsh";
+import { Dialog } from "./src/ui/Dialog";
+const shown = signal(false);
+mount(() => <View>
+  <Text testID="open" onPress={() => shown.set(true)}>Show</Text>
+  <Dialog open={shown()} onOpenChange={shown.set} title="Rename conversation" description="New title"
+      footer={<Text testID="save" onPress={() => shown.set(false)}>Save</Text>}>
+    <Text>Conversation</Text>
+  </Dialog>
+</View>);
+""", ["--viewport", "800x600", "--expect-absent", "Rename conversation",
+      "--press-id", "open", "--advance-ms", "300", "--expect-text", "Rename conversation",
+      "--expect-text", "New title", "--expect-text", "Conversation", "--expect-text", "Save",
+      "--key", "escape", "--expect-absent", "Rename conversation", "--expect-absent", "Save",
+      "--press-id", "open", "--advance-ms", "300", "--press-id", "save", "--expect-absent", "Conversation"],
+          lambda root: copy(root, "sakura", "nsh.json", "theme.json", "src/ui/Dialog.tsx"))
     probe(directory, "sakura-confirm", """
 import { mount, signal, Text, View } from "nsh";
 import { confirmDestructive } from "./src/ui/alert";

@@ -71,6 +71,19 @@ run_case tests/compat/Resizable.tsx --viewport 801x360 \
   --touch "move 420 80" --touch "end 420 80" --expect-text "420 changes 1 editor 360/239" \
   --adjust "label:Adjust sidebar width decrement" --adjust "label:Adjust sidebar width 410" \
   --press-id lock --adjust "label:Adjust sidebar width increment" --expect-text "410 changes 2 editor 360/239"
+run_case tests/compat/NestedDialog.tsx --expect-hit "second 10 10" \
+  --key escape --expect-absent Two --expect-hit "first 10 10" --expect-text One \
+  --key escape --expect-absent One --key escape --expect-text "Page 1"
+run_case tests/compat/Dialog.tsx --viewport 600x400 \
+  --expect-absent "Rename draft" --expect-hit "page 15 15" --press-id page --expect-text "Ready open" \
+  --expect-label "popup Rename" --expect-frame "popup 90 150 420 100" --expect-frame "shade 0 0 600 400" \
+  --expect-hit "shade 15 15" --expect-hit "popup 100 244" \
+  --key escape --press-id shade --expect-text "Ready open attempt attempt" \
+  --press-id unlock --press-id next --advance-ms 300 --expect-hit "shade2 15 15" --expect-text "Confirm?" \
+  --key escape --expect-absent "Confirm?" --expect-hit "shade 15 15" --key escape \
+  --expect-absent "Rename draft" --expect-hit "page 15 15" --expect-text "Ready open attempt attempt attempt cancel close" \
+  --press-id page --expect-absent "Rename draft" --press-id hide --press-id page --expect-text "Rename draft" \
+  --press-id shade --expect-absent "Rename draft" --expect-text "Ready open attempt attempt attempt cancel close open attempt backdropPress close"
 run_case tests/compat/Colors.tsx \
   --expect-style "shade backgroundColor #2c2a2647" --expect-style "tint backgroundColor #00ffff40" \
   --expect-style "short backgroundColor #aabbccff" --expect-style "rgb backgroundColor #ff000080" \
@@ -367,6 +380,7 @@ run_reference() {
         local event=${line#event }
         steps+=(--adjust "${event% onAccessibilityAction*} ${event##*=}") ;;
       'touch '*) steps+=(--touch "${line#touch }") ;;
+      'style id:'*) steps+=(--expect-style "${line#style id:}") ;;
       'frame label:'*) steps+=(--expect-frame "${line#frame }") ;;
       'frame id:aside 0 0 0 0') steps+=(--expect-frame "hidden:aside 0 0 0 0") ;;
       'style parent:parent:parent:text:"Grip '*)
@@ -410,6 +424,7 @@ if [[ -n "${NSH_ROOT:-}" ]]; then
   run_reference core-list-anchor App 9
   run_reference core-list-position App 6
   run_reference core-list-initial-end App 7
+  run_reference base-dialog-backdrop App 9 "$NSH_ROOT/tests/compat/cases/base"
   run_reference base-alert-dialog App 15 "$NSH_ROOT/tests/compat/cases/base"
   run_reference base-resizable App 66 "$NSH_ROOT/tests/compat/cases/base"
 fi

@@ -522,7 +522,7 @@ pub const Core = struct {
             if (child.tag == .region) {
                 child.children_dirty = false;
                 try self.layoutChildren(child, out);
-            } else if (child.tag != .overlay and child.choice != .indicator and child.slider_part == .none) {
+            } else if (!child.tag.isOverlay() and child.choice != .indicator and child.slider_part == .none) {
                 try out.append(self.alloc, child.taffy_id);
             }
         }
@@ -592,7 +592,7 @@ pub const Core = struct {
                 self.taffy.computeLayout(root.taffy_id, self.viewport.w, self.viewport.h, &mctx, measureNode);
                 for (self.slots.items) |*slot| {
                     if (slot.*) |*onode| {
-                        if (onode.tag == .overlay and onode.parent != null) {
+                        if (onode.tag.isOverlay() and onode.parent != null) {
                             var ost = onode.style;
                             if (ost.width == .auto or ost.width == .percent) ost.width = .{ .px = self.viewport.w };
                             if (ost.height == .auto or ost.height == .percent) ost.height = .{ .px = self.viewport.h };
@@ -781,7 +781,9 @@ pub const Core = struct {
         result.* = .{ f.x, f.y, f.w, f.h, f.x, f.y };
         while (true) {
             if (node.style.display == .none) return false;
-            if (node.id == ops.ROOT_ID) return true;
+            // Portals are native children of the window. Their logical
+            // owners may be scrolled or offset from the window origin.
+            if (node.id == ops.ROOT_ID or node.tag.isOverlay()) return true;
             const child = node.id;
             node = tree.getNode(node.parent orelse return false) orelse return false;
             if (node.list_state) |list| {

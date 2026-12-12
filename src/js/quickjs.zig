@@ -843,6 +843,8 @@ pub const QuickJsRuntime = struct {
             5 => .overlay,
             6 => .list,
             7 => .region,
+            8 => .dialog,
+            9 => .alert_dialog,
             else => .view,
         };
         self.core.pushOp(.{ .create = .{ .id = id, .tag = tag } }) catch {};
