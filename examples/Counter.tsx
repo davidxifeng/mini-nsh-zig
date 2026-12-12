@@ -1,5 +1,5 @@
 import { batch, Input, If, mount, signal, Text, View } from "nsh";
-import { DARK, LIGHT } from "./counter/theme";
+import { DARK, LIGHT, CurrentTheme } from "./counter/theme";
 import { Heading } from "./counter/Heading";
 
 function App() {
@@ -25,7 +25,9 @@ function App() {
           alignItems: "center",
         }}
       >
-        <Heading theme={theme()} />
+        <CurrentTheme.Provider value={theme()}>
+          <Heading />
+        </CurrentTheme.Provider>
 
         <View
           style={{

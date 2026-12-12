@@ -546,14 +546,22 @@ const Parser = struct {
         },
     };
 
+    fn parseTagName(self: *Parser) CompileError![]const u8 {
+        const start = self.pos;
+        while (true) {
+            if (self.peek() == null or !isIdentStart(self.peek().?)) return error.InvalidSyntax;
+            while (self.pos < self.src.len and isIdentChar(self.src[self.pos])) : (self.pos += 1) {}
+            if (self.peek() != '.') break;
+            self.pos += 1;
+        }
+        return self.src[start..self.pos];
+    }
+
     fn compileJsxElement(self: *Parser, out: *std.ArrayList(u8)) CompileError!void {
         if (self.peek() != '<') return error.InvalidSyntax;
         self.pos += 1;
 
-        const tag_start = self.pos;
-        while (self.pos < self.src.len and isIdentChar(self.src[self.pos])) : (self.pos += 1) {}
-        const tag_name = self.src[tag_start..self.pos];
-        if (tag_name.len == 0) return error.InvalidSyntax;
+        const tag_name = try self.parseTagName();
 
         var attrs: std.ArrayList(Attr) = .empty;
         defer {
@@ -760,7 +768,12 @@ const Parser = struct {
                 const ch_expr = try self.collapseChildrenExpr(children.items);
                 defer self.alloc.free(ch_expr);
                 if (!first) try out.appendSlice(self.alloc, ", ");
-                try out.print(self.alloc, "children: {s}", .{ch_expr});
+                // Construct descendants only after the provider installs its scope.
+                if (std.mem.endsWith(u8, tag_name, ".Provider")) {
+                    try out.print(self.alloc, "get children() {{ return ({s}); }}", .{ch_expr});
+                } else {
+                    try out.print(self.alloc, "children: {s}", .{ch_expr});
+                }
             }
             try out.appendSlice(self.alloc, " })");
         }
@@ -796,9 +809,7 @@ const Parser = struct {
         while (self.pos < self.src.len) {
             if (self.startsWith("</")) {
                 self.pos += 2;
-                const end_start = self.pos;
-                while (self.pos < self.src.len and isIdentChar(self.src[self.pos])) : (self.pos += 1) {}
-                const close_name = self.src[end_start..self.pos];
+                const close_name = try self.parseTagName();
                 if (!std.mem.eql(u8, close_name, tag_name)) return error.MismatchedClosingTag;
                 self.skipWs();
                 if (self.peek() != '>') return error.InvalidSyntax;

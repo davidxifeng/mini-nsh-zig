@@ -63,6 +63,10 @@ declare module "nsh" {
   export function signal<T>(initial: T): Signal<T>;
   export function effect(fn: () => void): void;
   export type Accessor<T> = () => T;
+  export interface Context<T> extends Accessor<T> {
+    Provider(props: { value: T; children?: JSX.Element }): JSX.Element;
+  }
+  export function context<T>(defaultValue: T): Context<T>;
   export function computed<T>(fn: (previous: T | undefined) => T): Accessor<T>;
   export function cleanup(fn: () => void): void;
   export { cleanup as onCleanup };

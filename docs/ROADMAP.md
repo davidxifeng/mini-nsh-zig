@@ -39,7 +39,8 @@ Build a full-featured, Zig-first UI framework inspired by [Native Shell](https:/
 ## Phase 6 · Runtime and rendering quality
 
 - [x] Add computed values, untracked reads and cleanup hooks for effects and owners.
-- [ ] Add context, refs, timers and cancellable tasks. Test teardown across reloads and independent engine instances.
+- [x] Provide reactive context to descendants, including event handlers and deferred list rendering.
+- [ ] Add refs, timers and cancellable tasks. Test teardown across reloads and independent engine instances.
 - Trace script, layout, text, mount and display costs. Track memory during repeated window creation, scrolling and reload.
 - Add variable row sizes, scroll anchoring, keyboard scrolling, image decoding and caching, richer text and interruptible motion.
 

@@ -37,6 +37,9 @@ struct NshQjsRuntime {
     void* userdata;
 
     JSClassID signal_class_id;
+    // Borrowed from a provider or captured callback during its synchronous call.
+    JSValue scope;
+    uint32_t next_context;
 
     JSValue* effects;
     size_t effects_len;
@@ -72,6 +75,97 @@ static void write_err(JSContext* ctx, char* err_buf, size_t err_buf_len) {
 
 static NshQjsRuntime* get_rt(JSContext* ctx) {
     return (NshQjsRuntime*)JS_GetContextOpaque(ctx);
+}
+
+// Context chains live in the VM. Each provider shadows a single key and
+// inherits other keys through its prototype. Deferred bindings and handlers
+// capture the scope in which they were registered, including list renderers.
+static JSValue call_scoped(JSContext* ctx, JSValue self, int argc, JSValue* argv, int magic, JSValue* data) {
+    NshQjsRuntime* rt = get_rt(ctx);
+    JSValue outer = rt->scope;
+    rt->scope = data[0];
+    JSValue result = JS_Call(ctx, data[1], self, argc, argv);
+    rt->scope = outer;
+    return result;
+}
+
+static JSValue capture_scope(JSContext* ctx, JSValue fn) {
+    NshQjsRuntime* rt = get_rt(ctx);
+    if (JS_IsNull(rt->scope)) return JS_DupValue(ctx, fn);
+    JSValue data[] = { rt->scope, fn };
+    return JS_NewCFunctionData(ctx, call_scoped, 0, 0, 2, data);
+}
+
+// A root callback may be triggered by an event inside a provider.
+static JSValue invoke_callback(JSContext* ctx, JSValue fn, int argc, JSValue* argv) {
+    NshQjsRuntime* rt = get_rt(ctx);
+    JSValue outer = rt->scope;
+    rt->scope = JS_NULL;
+    JSValue held = JS_DupValue(ctx, fn);
+    JSValue result = JS_Call(ctx, held, JS_UNDEFINED, argc, argv);
+    JS_FreeValue(ctx, held);
+    rt->scope = outer;
+    return result;
+}
+
+static JSValue read_context(JSContext* ctx, JSValue self, int argc, JSValue* argv, int magic, JSValue* data) {
+    NshQjsRuntime* rt = get_rt(ctx);
+    if (JS_IsNull(rt->scope)) return JS_DupValue(ctx, data[1]);
+    uint32_t key;
+    if (JS_ToUint32(ctx, &key, data[0])) return JS_EXCEPTION;
+    JSValue binding = JS_GetPropertyUint32(ctx, rt->scope, key);
+    if (JS_IsException(binding)) return binding;
+    if (JS_IsUndefined(binding)) return JS_DupValue(ctx, data[1]);
+    // Resolve the value getter in its parent scope so it can read the same
+    // context from an outer provider without recursing into itself.
+    JSValue outer = rt->scope;
+    rt->scope = JS_GetPropertyUint32(ctx, binding, 0);
+    JSValue props = JS_GetPropertyUint32(ctx, binding, 1);
+    JSValue value = JS_GetPropertyStr(ctx, props, "value");
+    JS_FreeValue(ctx, props);
+    JS_FreeValue(ctx, rt->scope);
+    rt->scope = outer;
+    JS_FreeValue(ctx, binding);
+    return value;
+}
+
+static JSValue provide_context(JSContext* ctx, JSValue self, int argc, JSValue* argv, int magic, JSValue* data) {
+    if (!argc || !JS_IsObject(argv[0])) return JS_ThrowTypeError(ctx, "Provider expects props");
+    NshQjsRuntime* rt = get_rt(ctx);
+    uint32_t key;
+    if (JS_ToUint32(ctx, &key, data[0])) return JS_EXCEPTION;
+    JSValue scope = JS_NewObjectProto(ctx, rt->scope);
+    if (JS_IsException(scope)) return scope;
+    JSValue binding = JS_NewArray(ctx);
+    if (JS_IsException(binding) ||
+        JS_SetPropertyUint32(ctx, binding, 0, JS_DupValue(ctx, rt->scope)) < 0 ||
+        JS_SetPropertyUint32(ctx, binding, 1, JS_DupValue(ctx, argv[0])) < 0) {
+        JS_FreeValue(ctx, binding);
+        JS_FreeValue(ctx, scope);
+        return JS_EXCEPTION;
+    }
+    if (JS_SetPropertyUint32(ctx, scope, key, binding) < 0) {
+        JS_FreeValue(ctx, scope);
+        return JS_EXCEPTION;
+    }
+    JSValue outer = rt->scope;
+    rt->scope = scope;
+    JSValue child = JS_GetPropertyStr(ctx, argv[0], "children");
+    rt->scope = outer;
+    JS_FreeValue(ctx, scope);
+    return child;
+}
+
+static JSValue js_nsh_context(JSContext* ctx, JSValue self, int argc, JSValue* argv) {
+    JSValue data[] = { JS_NewUint32(ctx, get_rt(ctx)->next_context++), argc ? argv[0] : JS_UNDEFINED };
+    JSValue read = JS_NewCFunctionData(ctx, read_context, 0, 0, 2, data);
+    if (JS_IsException(read)) return read;
+    JSValue provider = JS_NewCFunctionData(ctx, provide_context, 1, 0, 1, data);
+    if (JS_IsException(provider) || JS_SetPropertyStr(ctx, read, "Provider", provider) < 0) {
+        JS_FreeValue(ctx, read);
+        return JS_EXCEPTION;
+    }
+    return read;
 }
 
 /* ---- Signal Class (callable: s(), s.get(), s.peek(), s.set(v), s.update(fn)) ---- */
@@ -181,7 +275,9 @@ static JSValue register_effect(JSContext* ctx, JSValue fn, uint32_t output) {
         rt->effects_cap = new_cap;
     }
     uint32_t handle = (uint32_t)rt->effects_len;
-    rt->effects[rt->effects_len++] = JS_DupValue(ctx, fn);
+    JSValue saved = capture_scope(ctx, fn);
+    if (JS_IsException(saved)) return saved;
+    rt->effects[rt->effects_len++] = saved;
     if (rt->cbs.effect_create(rt->userdata, handle, output)) {
         qjs_rt_release_effect(rt, handle);
         return JS_ThrowOutOfMemory(ctx);
@@ -241,7 +337,7 @@ typedef struct {
 void qjs_run_cleanup(void* callback) {
     NshCleanup* cleanup = callback;
     JSContext* ctx = cleanup->ctx;
-    JSValue result = JS_Call(ctx, cleanup->fn, JS_UNDEFINED, 0, NULL);
+    JSValue result = invoke_callback(ctx, cleanup->fn, 0, NULL);
     if (JS_IsException(result)) {
         char buf[512];
         write_err(ctx, buf, sizeof(buf));
@@ -258,7 +354,11 @@ static JSValue js_nsh_cleanup(JSContext* ctx, JSValue self, int argc, JSValue* a
     NshCleanup* cleanup = js_malloc(ctx, sizeof(*cleanup));
     if (!cleanup) return JS_EXCEPTION;
     cleanup->ctx = ctx;
-    cleanup->fn = JS_DupValue(ctx, argv[0]);
+    cleanup->fn = capture_scope(ctx, argv[0]);
+    if (JS_IsException(cleanup->fn)) {
+        js_free(ctx, cleanup);
+        return JS_EXCEPTION;
+    }
     if (rt->cbs.on_cleanup(rt->userdata, cleanup)) {
         JS_FreeValue(ctx, cleanup->fn);
         js_free(ctx, cleanup);
@@ -734,7 +834,7 @@ static void register_handler(NshQjsRuntime* rt, uint32_t id, uint8_t kind, JSVal
     for (size_t i = 0; i < rt->handlers_len; i++) {
         if (rt->handlers[i].node_id == id && rt->handlers[i].event_kind == kind) {
             JS_FreeValue(rt->ctx, rt->handlers[i].fn);
-            rt->handlers[i].fn = JS_DupValue(rt->ctx, fn);
+            rt->handlers[i].fn = capture_scope(rt->ctx, fn);
             return;
         }
     }
@@ -746,7 +846,7 @@ static void register_handler(NshQjsRuntime* rt, uint32_t id, uint8_t kind, JSVal
     rt->handlers[rt->handlers_len++] = (NshHandlerEntry){
         .node_id = id,
         .event_kind = kind,
-        .fn = JS_DupValue(rt->ctx, fn),
+        .fn = capture_scope(rt->ctx, fn),
     };
 }
 
@@ -1396,8 +1496,8 @@ static JSValue js_rt_list(JSContext* ctx, JSValue this_val, int argc, JSValue* a
     NshListState* ls = &rt->lists[rt->lists_len++];
     memset(ls, 0, sizeof(*ls));
     ls->list_id = list_id;
-    ls->items_fn = JS_DupValue(ctx, argv[1]);
-    ls->render_fn = JS_DupValue(ctx, argv[4]);
+    ls->items_fn = capture_scope(ctx, argv[1]);
+    ls->render_fn = capture_scope(ctx, argv[4]);
 
     JSValue eff_data[4] = {
         JS_NewUint32(ctx, list_id),
@@ -1533,6 +1633,7 @@ static const JSCFunctionListEntry nsh_module_funcs[] = {
     JS_CFUNC_DEF("signal", 1, js_nsh_signal),
     JS_CFUNC_DEF("effect", 1, js_nsh_effect),
     JS_CFUNC_DEF("computed", 1, js_nsh_computed),
+    JS_CFUNC_DEF("context", 1, js_nsh_context),
     JS_CFUNC_DEF("cleanup", 1, js_nsh_cleanup),
     JS_CFUNC_DEF("onCleanup", 1, js_nsh_cleanup),
     JS_CFUNC_DEF("untracked", 1, js_nsh_untracked),
@@ -1648,6 +1749,7 @@ int qjs_compile_project(NshModules* modules, const char* entry, char* err, size_
 
 NshQjsRuntime* qjs_rt_create(const NshJsHostCallbacks* cbs, void* userdata, size_t mem_limit_bytes) {
     NshQjsRuntime* rt = (NshQjsRuntime*)calloc(1, sizeof(NshQjsRuntime));
+    rt->scope = JS_NULL;
     rt->cbs = *cbs;
     rt->userdata = userdata;
 
@@ -1832,7 +1934,7 @@ int qjs_rt_eval_bytecode(
 
 void qjs_rt_invoke_effect(NshQjsRuntime* rt, uint32_t handle) {
     if (!rt || handle >= rt->effects_len || JS_IsUndefined(rt->effects[handle])) return;
-    JSValue res = JS_Call(rt->ctx, rt->effects[handle], JS_UNDEFINED, 0, NULL);
+    JSValue res = invoke_callback(rt->ctx, rt->effects[handle], 0, NULL);
     if (JS_IsException(res)) {
         char buf[512];
         write_err(rt->ctx, buf, sizeof(buf));
@@ -1876,7 +1978,7 @@ void qjs_rt_dispatch_press(NshQjsRuntime* rt, uint32_t node_id) {
     if (!rt) return;
     for (size_t i = 0; i < rt->handlers_len; i++) {
         if (rt->handlers[i].node_id == node_id && rt->handlers[i].event_kind == 0) {
-            JSValue res = JS_Call(rt->ctx, rt->handlers[i].fn, JS_UNDEFINED, 0, NULL);
+            JSValue res = invoke_callback(rt->ctx, rt->handlers[i].fn, 0, NULL);
             if (JS_IsException(res)) {
                 char buf[512];
                 write_err(rt->ctx, buf, sizeof(buf));
@@ -1895,7 +1997,7 @@ void qjs_rt_dispatch_input(NshQjsRuntime* rt, uint32_t node_id, const char* text
     for (size_t i = 0; i < rt->handlers_len; i++) {
         if (rt->handlers[i].node_id == node_id && rt->handlers[i].event_kind == 1) {
             JSValue arg = JS_NewStringLen(rt->ctx, text ? text : "", len);
-            JSValue res = JS_Call(rt->ctx, rt->handlers[i].fn, JS_UNDEFINED, 1, &arg);
+            JSValue res = invoke_callback(rt->ctx, rt->handlers[i].fn, 1, &arg);
             JS_FreeValue(rt->ctx, arg);
             if (JS_IsException(res)) {
                 char buf[512];
@@ -1915,7 +2017,7 @@ void qjs_rt_dispatch_scroll(NshQjsRuntime* rt, uint32_t node_id, float offset_y,
     for (size_t i = 0; i < rt->handlers_len; i++) {
         if (rt->handlers[i].node_id == node_id && rt->handlers[i].event_kind == 2) {
             JSValue args[2] = { JS_NewFloat64(rt->ctx, offset_y), JS_NewFloat64(rt->ctx, viewport_h) };
-            JSValue res = JS_Call(rt->ctx, rt->handlers[i].fn, JS_UNDEFINED, 2, args);
+            JSValue res = invoke_callback(rt->ctx, rt->handlers[i].fn, 2, args);
             JS_FreeValue(rt->ctx, args[0]);
             JS_FreeValue(rt->ctx, args[1]);
             if (JS_IsException(res)) {

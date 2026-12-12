@@ -1,3 +1,5 @@
+import { context } from "nsh";
+
 export interface Theme {
   bg: string;
   cardBg: string;
@@ -51,3 +53,5 @@ export const DARK: Theme = {
   bannerBorder: "#10B981",
   bannerText: "#D1FAE5",
 };
+
+export const CurrentTheme = context<Theme>(LIGHT);

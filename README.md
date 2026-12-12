@@ -65,6 +65,8 @@ effect(() => {
 
 Computed values are read-only accessors. The calculation receives the previous result and uses strict equality to suppress redundant notifications. A read inside `batch` sees pending changes. `untracked` reads without subscribing. `cleanup` (also `onCleanup`) runs in reverse registration order before an effect repeats or its owner is disposed.
 
+Use `const Theme = context(defaultTheme)` and `<Theme.Provider value={theme()}><Heading /></Theme.Provider>` to share a value. Descendants call `Theme()` to read the nearest value. The [Counter heading](examples/counter/Heading.tsx) follows theme changes across module boundaries.
+
 ## UI tests without taking focus
 
 ```sh

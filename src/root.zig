@@ -1469,3 +1469,45 @@ test "reactive: cleanup follows effects and conditional owners and ignores incid
     const last = eng.ui.next_id - 1;
     try testing.expectEqualStrings("run0,last0,first0,run1,last1,first1,unmount", eng.core.getNode(last).?.text_content);
 }
+
+test "tsx: context providers shadow, restore and retain scopes for events and effects" {
+    const alloc = testing.allocator;
+    var te = core.mount.MockTextEngine{};
+    var rec = RecordingSink.init(alloc);
+    defer rec.deinit(te.engine());
+    const eng = try core.engine.Engine.init(alloc, .{ .w = 240, .h = 320 }, te.engine(), rec.sink());
+    defer eng.deinit();
+    const rt = try js.quickjs.QuickJsRuntime.init(alloc, &eng.ui);
+    defer rt.deinit();
+    const code = try tsx.compile(alloc,
+        \\import { context, signal, mount, Text, View } from "nsh";
+        \\const Theme = context("default"), Size = context(12), name = signal("light"), hit = signal("");
+        \\function Label() { return <Text>{Theme()}-{Size()}</Text>; }
+        \\mount(() => (
+        \\  <View>
+        \\    <Theme.Provider value={name()}>
+        \\      <Size.Provider value={18}>
+        \\        <Theme.Provider value={Theme() + "-inner"}>
+        \\          <View onPress={() => { hit.set(Theme()); name.set("dark"); }}><Label /></View>
+        \\        </Theme.Provider>
+        \\        <Label />
+        \\      </Size.Provider>
+        \\    </Theme.Provider>
+        \\    <Label />
+        \\    <Text>{hit()}</Text>
+        \\  </View>
+        \\));
+    );
+    defer alloc.free(code);
+    try rt.evalModule("contexts.js", code);
+    _ = try eng.commitAndSubmit();
+    try testing.expectEqualStrings("light-inner-18", eng.core.getNode(4).?.text_content);
+    try testing.expectEqualStrings("light-18", eng.core.getNode(5).?.text_content);
+    try testing.expectEqualStrings("default-12", eng.core.getNode(6).?.text_content);
+    rt.dispatchPress(3);
+    _ = try eng.commitAndSubmit();
+    try testing.expectEqualStrings("dark-inner-18", eng.core.getNode(4).?.text_content);
+    try testing.expectEqualStrings("dark-18", eng.core.getNode(5).?.text_content);
+    try testing.expectEqualStrings("default-12", eng.core.getNode(6).?.text_content);
+    try testing.expectEqualStrings("light-inner", eng.core.getNode(7).?.text_content);
+}
