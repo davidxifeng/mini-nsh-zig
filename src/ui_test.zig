@@ -137,7 +137,7 @@ pub const Plan = struct {
                 const rt = runtime orelse return error.NativeRuntimeRequired;
                 const ms = try std.fmt.parseInt(u32, label, 10);
                 const end = core.trace.now() + @as(u64, ms) * std.time.ns_per_ms;
-                while (rt.native_tasks.count() != 0) {
+                while (rt.hasPendingNative()) {
                     try eng.stepPending(end);
                     try rt.checkCallbacks();
                 }

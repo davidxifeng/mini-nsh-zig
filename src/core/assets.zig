@@ -14,6 +14,7 @@ pub const Store = struct {
     alloc: Allocator,
     backing: []u8,
     aliases: std.StringHashMapUnmanaged([]const u8) = .empty,
+    file_rules: ?std.json.Parsed(@import("file_access.zig").Rules) = null,
     home_dir: bool = false,
     host_rules: ?[]const u8 = null,
     theme: ?[]const u8 = null,
@@ -25,6 +26,7 @@ pub const Store = struct {
         errdefer alloc.destroy(store);
         store.* = .{ .alloc = alloc, .backing = try alloc.dupe(u8, bytes) };
         errdefer alloc.free(store.backing);
+        errdefer if (store.file_rules) |rules| rules.deinit();
         errdefer store.files.deinit(alloc);
         errdefer store.aliases.deinit(alloc);
         var rest: []const u8 = store.backing;
@@ -44,6 +46,13 @@ pub const Store = struct {
                     std.mem.indexOfScalar(u8, key, 0) != null or std.mem.indexOfScalar(u8, target, 0) != null)
                     return error.InvalidArchive;
                 try store.aliases.put(alloc, key, target);
+                rest = rest[n + len ..];
+                continue;
+            }
+            if (std.mem.eql(u8, name, "nsh:fs")) {
+                if (store.file_rules != null or len > 1024 * 1024) return error.InvalidArchive;
+                store.file_rules = try std.json.parseFromSlice(@import("file_access.zig").Rules, alloc, rest[n..][0..len], .{});
+                try store.file_rules.?.value.validate();
                 rest = rest[n + len ..];
                 continue;
             }
@@ -104,6 +113,7 @@ pub const Store = struct {
 
     pub fn release(self: *Store) void {
         if (self.refs.fetchSub(1, .acq_rel) != 1) return;
+        if (self.file_rules) |rules| rules.deinit();
         self.files.deinit(self.alloc);
         self.aliases.deinit(self.alloc);
         self.alloc.free(self.backing);

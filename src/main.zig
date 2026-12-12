@@ -187,13 +187,17 @@ pub fn main(init: std.process.Init) !void {
             });
         } else if (std.mem.eql(u8, args[i], "--dump-js")) {
             dump_js = true;
-        } else if ((std.mem.eql(u8, args[i], "--data-dir") or std.mem.eql(u8, args[i], "--home-dir")) and i + 1 < args.len) {
+        } else if ((std.mem.eql(u8, args[i], "--data-dir") or std.mem.eql(u8, args[i], "--home-dir") or std.mem.eql(u8, args[i], "--plugin-dir")) and i + 1 < args.len) {
             const home = std.mem.eql(u8, args[i], "--home-dir");
+            const plugin = std.mem.eql(u8, args[i], "--plugin-dir");
             i += 1;
             if (!std.fs.path.isAbsolute(args[i])) return error.AbsoluteDirectoryRequired;
             const dir = try std.fs.path.resolveAllocPosix(init.arena.allocator(), &.{args[i]});
             const z = try init.arena.allocator().dupeSentinel(u8, dir, 0);
-            if (home) dirs.home = z else dirs.data = z;
+            if (home) {
+                dirs.home = z;
+                dirs.home_files = true;
+            } else if (plugin) dirs.plugin = z else dirs.data = z;
         } else if (std.mem.eql(u8, args[i], "--host-params") and i + 1 < args.len) {
             i += 1;
             const params = try std.json.parseFromSliceLeaky(std.json.Value, init.arena.allocator(), args[i], .{});
@@ -409,6 +413,7 @@ pub fn main(init: std.process.Init) !void {
                 dirs.cache = try std.fmt.allocPrintSentinel(arena, "{s}/Library/Caches/mini-nsh-zig/{x}", .{ home, project_id }, 0);
             }
         }
+        dirs.io = init.io;
         if (plan.enabled() and dirs.data != null) dirs.cwd = dirs.data.?;
         var storage = mini_nsh.js.quickjs.Storage{ .alloc = alloc };
         defer storage.deinit();

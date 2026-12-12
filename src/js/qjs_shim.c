@@ -2048,6 +2048,8 @@ static JSValue js_configure_window(JSContext* ctx, JSValue self, int argc, JSVal
     return JS_UNDEFINED;
 }
 
+#include "qjs_files.inc"
+
 static JSValue js_system_info(JSContext *ctx, JSValue self, int argc, JSValue *argv) {
     NshQjsRuntime *rt = get_rt(ctx);
     uint32_t which;
@@ -2057,6 +2059,7 @@ static JSValue js_system_info(JSContext *ctx, JSValue self, int argc, JSValue *a
 }
 
 static const JSCFunctionListEntry nsh_rt_module_funcs[] = {
+    JS_CFUNC_DEF("fileOp", 4, js_file_op),
     JS_CFUNC_DEF("systemInfo", 1, js_system_info),
     JS_CFUNC_DEF("configureWindow", 8, js_configure_window),
     JS_CFUNC_DEF("titleBarInset", 0, js_title_bar_inset),

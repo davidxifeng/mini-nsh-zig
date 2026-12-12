@@ -47,6 +47,37 @@ run_case tests/compat/Input.tsx --expect-input 'query start' --expect-input 'ren
   --submit-id query --expect-text 'find A🌸B' --expect-text searching --blur-id query --expect-text idle \
   --focus-id rename --fill-id 'rename new note' --submit-id rename --expect-text 'rename new note' --expect-text lost \
   --fill-id 'legacy plain' --expect-text 'legacy plain' --fill-id 'query' --expect-input 'query'
+echo "== file permissions and off-thread I/O =="
+data="$PWD/$tmp/files"
+run_case tests/compat/Files/App.tsx --data-dir "$data" --expect-text loading --await-native 5000 --expect-text done
+mkdir -p "$data/outside"
+printf 'secret' >"$data/outside/secret"
+ln -s ../outside "$data/notes/escape"
+ln "$data/outside/secret" "$data/notes/hardlink"
+touch "$data/notes/source"
+"$app" --compile tests/compat/Files/Links.tsx -o "$tmp/links.nshbc"
+for args in "--tsx tests/compat/Files/Links.tsx" "--bytecode $tmp/links.nshbc"; do
+  ln -s ../outside/secret "$data/notes/file"
+  "$app" --headless --data-dir "$data" $args --await-native 5000 --expect-text confined
+  test "$(cat "$data/outside/secret")" = secret
+  test -f "$data/notes/source"
+  test ! -e "$data/outside/new"
+  test ! -e "$data/outside/dir"
+done
+# Closing a VM with pending file reads must disconnect its worker before
+# freeing the callbacks, even if some completion events are already queued.
+mkdir -p "$tmp/close"
+cp tests/compat/Files/nsh.json "$tmp/close/"
+cat >"$tmp/close/App.js" <<'JS'
+import fs from "fs/promises";
+import { insert, createText } from "nsh";
+for (let i = 0; i < 200; i++) fs.readFile("source");
+insert(1, createText("closing"));
+JS
+"$app" --headless --data-dir "$data" --js "$tmp/close/App.js" --expect-text closing
+if "$app" --headless --data-dir "$data" --js "$tmp/close/App.js" --await-native 0 2>"$tmp/files.err"; then exit 1; fi
+grep -q NativeTaskTimeout "$tmp/files.err"
+if grep -qiE 'leak|panic' "$tmp/files.err"; then cat "$tmp/files.err"; exit 1; fi
 run_case tests/compat/Directories/App.tsx --data-dir /test/data --home-dir /test/home \
   --expect-text '/test/home/Documents/さくら.md:macos'
 run_case tests/compat/NoHome.tsx --home-dir /test/home --expect-text isolated

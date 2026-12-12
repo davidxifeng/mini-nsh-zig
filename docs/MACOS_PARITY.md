@@ -18,7 +18,7 @@ The [application probes](../scripts/macos_apps.py) copy source modules into temp
 
 | Project | Verified in isolation | First unresolved import in App.tsx graph |
 | --- | --- | --- |
-| Sakura | ASIST Pop theme and reset, Button label after press, Progress construction | `fs/promises` in `src/services/avatar.ts` |
+| Sakura | ASIST Pop theme, controls and original duplex logger with isolated file roots and virtual time | `livliv-nsh-native` in `src/services/avatar.ts` |
 | LivLiv Studio | SVG icon pixels in two appearances, packaged voice assets, StageDirector timed reactions and Unicode subtitles | `livliv-nsh-native` in `src/avatar/state.ts` |
 | mymd | Preference writes and reads through the original prefs.ts, debounced library search with a test vault, SVG tint and raster logo, light and dark palette | `stoatmd/native` in `src/ui/appLogo.ts` |
 

@@ -1,0 +1,8 @@
+{
+  "capabilities": {
+    "fs": {
+      "read": ["${dataDir}/notes", "${dataDir}/public"],
+      "write": ["${dataDir}/notes", "${dataDir}/out"]
+    }
+  }
+}

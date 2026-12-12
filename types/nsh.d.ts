@@ -407,3 +407,43 @@ declare module "process" {
   const process: { platform: string; arch: string; dataDir: string | null; cacheDir: string | null };
   export default process;
 }
+
+declare module "fs/promises" {
+  export class Stats {
+    private constructor();
+    readonly size: number;
+    readonly mode: number;
+    readonly mtimeMs: number;
+    readonly atimeMs: number;
+    readonly birthtimeMs: number;
+    readonly mtime: Date;
+    readonly atime: Date;
+    readonly birthtime: Date;
+    isFile(): boolean;
+    isDirectory(): boolean;
+    isSymbolicLink(): boolean;
+  }
+  export class Dirent {
+    private constructor();
+    readonly name: string;
+    isDirectory(): boolean;
+  }
+  export function readFile(path: string): Promise<Uint8Array>;
+  export function readFile(path: string, encoding: "utf8" | "utf-8" | {encoding: "utf8" | "utf-8"}): Promise<string>;
+  export function writeFile(path: string, data: string | Uint8Array): Promise<void>;
+  export function exists(path: string): Promise<boolean>;
+  export function mkdir(path: string, options?: {recursive?: boolean; mode?: number}): Promise<void>;
+  export function readdir(path: string, options: {withFileTypes: true}): Promise<Dirent[]>;
+  export function readdir(path: string, options?: {withFileTypes?: false}): Promise<string[]>;
+  export function stat(path: string): Promise<Stats>;
+  export function lstat(path: string): Promise<Stats>;
+  export function readlink(path: string): Promise<string>;
+  export function unlink(path: string): Promise<void>;
+  export function rmdir(path: string): Promise<void>;
+  export function rename(from: string, to: string): Promise<void>;
+  const fs: { readFile: typeof readFile; writeFile: typeof writeFile; exists: typeof exists;
+    mkdir: typeof mkdir; readdir: typeof readdir; stat: typeof stat; lstat: typeof lstat;
+    readlink: typeof readlink; unlink: typeof unlink; rmdir: typeof rmdir; rename: typeof rename;
+    Stats: typeof Stats; Dirent: typeof Dirent };
+  export default fs;
+}

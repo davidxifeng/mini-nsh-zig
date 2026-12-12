@@ -136,6 +136,14 @@ The built-in `path` module implements POSIX path manipulation. `os.platform()` a
 
 Interactive sessions default to per-entry data and cache directories. Headless runs have no data or home directory by default. Use absolute paths with `--data-dir` and `--home-dir` for isolated tests. The former also locates Storage unless `--storage-dir` overrides it. `os.homedir()` requires `capabilities.homeDir` in nsh.json. Returning a path confers no file access.
 
+## Asynchronous files
+
+Import `fs` from `fs/promises`. The runtime supports UTF-8 and binary reads, writes, directory creation and listing, metadata, existence checks, rename, readlink and removal. See [Files](tests/compat/Files/App.tsx). An engine starts one serial worker on demand. File promises settle on the engine thread, and `--await-native` also waits for them. Engine shutdown cancels queued work and joins any active operation.
+
+Declare `capabilities.fs.read` and `capabilities.fs.write` separately in `nsh.json`. Each takes a list of roots such as `"${dataDir}/notes"`. The host supplies the data and cache roots. Pass `--plugin-dir` or `--home-dir` with an absolute directory to enable corresponding file roots. Only paths inside both a declared root and a supplied root are permitted. The worker walks directories with descriptors. This version rejects traversal through symbolic links, including links inside the root, and rejects writes through hard links. `lstat`, `readlink` and `unlink` can address a link itself.
+
+The limits follow NSH at 8 MiB per write, 64 MiB per read and in flight, 1,024 outstanding calls and 10,000 names per directory. The JS heap limit may constrain large results further. Failures reject with a code and path. Run the headless [compatibility suite](scripts/compat.sh) for permission, binary, link and shutdown tests.
+
 ## Application storage
 
 `Storage` from `nsh` offers `getItem`, `setItem`, `removeItem`, `keys` and `clear` as promises. Reads observe preceding writes immediately. Keys are sorted by UTF-8 byte order. The 5 MiB limit counts both keys and values. A rejected replacement keeps the previous value. The writer coalesces changes and replaces `storage.json` atomically. A resolved write means accepted in memory. Background disk errors are logged.

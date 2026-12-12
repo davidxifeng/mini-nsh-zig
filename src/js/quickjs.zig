@@ -7,6 +7,7 @@
 //!   and push `ops.Op` directly into `Core.pushOp(...)` with ZERO JSON serialization.
 
 const std = @import("std");
+const files = @import("files.zig");
 const project = @import("project.zig");
 const core = @import("../core/root.zig");
 const ops = core.ops;
@@ -14,12 +15,7 @@ const reactive = core.reactive;
 const Core = core.Core;
 const UiContext = core.ui.UiContext;
 
-pub const Directories = struct {
-    data: ?[:0]const u8 = null,
-    home: ?[:0]const u8 = null,
-    cache: ?[:0]const u8 = null,
-    cwd: [:0]const u8 = "/",
-};
+pub const Directories = @import("../core/file_access.zig").Directories;
 pub const Storage = @import("storage.zig");
 extern fn qjs_host_deliver(rt: *NshQjsRuntime, event: [*]const u8, len: usize, json: [*]const u8, size: usize) bool;
 extern fn qjs_host_response(out: *anyopaque, json: [*]const u8, len: usize) bool;
@@ -158,6 +154,7 @@ const NshJsHostCallbacks = extern struct {
     cancel: *const fn (?*anyopaque, u32, u8) callconv(.c) void,
     viewport: *const fn (?*anyopaque, [*]f32) callconv(.c) void,
     configure_window: *const fn (?*anyopaque, ?[*]const u8, usize, [*]const u8, usize, [*]const f32, u8) callconv(.c) c_int,
+    file_start: *const fn (?*anyopaque, *const files.Request) callconv(.c) ?[*:0]const u8,
     system_info: *const fn (?*anyopaque, u32) callconv(.c) ?[*:0]const u8,
     host_script: [*:0]const u8,
     host_send: *const fn (?*anyopaque, c_int, [*]const u8, usize, [*]const u8, usize, *anyopaque) callconv(.c) c_int,
@@ -213,6 +210,7 @@ extern fn qjs_rt_list_edge(rt: *NshQjsRuntime, id: u32, flags: u8) void;
 extern fn qjs_rt_after_layout(rt: *NshQjsRuntime) void;
 extern fn qjs_rt_create(cbs: *const NshJsHostCallbacks, userdata: ?*anyopaque, mem_limit_bytes: usize) ?*NshQjsRuntime;
 extern fn qjs_rt_take_callback_failure(rt: *NshQjsRuntime) c_int;
+extern fn qjs_rt_drain_jobs(rt: *NshQjsRuntime) void;
 extern fn qjs_rt_destroy(rt: *NshQjsRuntime) void;
 extern fn qjs_rt_eval_module(
     rt: *NshQjsRuntime,
@@ -268,6 +266,7 @@ pub const QuickJsRuntime = struct {
     sources: ?*const core.diagnostic.Sources = null,
     theme_version: reactive.Signal(u64),
     scheme_version: reactive.Signal(u64),
+    file_service: files.Service = .{},
     dirs: Directories = .{},
     channel: core.host.Channel = .{},
     storage: ?*Storage = null,
@@ -293,6 +292,7 @@ pub const QuickJsRuntime = struct {
             .cancel = cbCancel,
             .viewport = cbViewport,
             .configure_window = cbConfigureWindow,
+            .file_start = cbFileStart,
             .system_info = cbSystemInfo,
             .host_script = @embedFile("host.js"),
             .host_send = cbHost,
@@ -365,6 +365,7 @@ pub const QuickJsRuntime = struct {
         }
         self.core.input_action = null;
         self.core.native_poll = null;
+        self.file_service.shutdown(self.alloc);
         var tasks = self.native_tasks.valueIterator();
         while (tasks.next()) |task| qjs_native_drop(task.*);
         self.native_tasks.deinit(self.alloc);
@@ -908,6 +909,23 @@ pub const QuickJsRuntime = struct {
     // Failed staged reloads can reuse a generation, so IDs never restart per VM.
     var next_task = std.atomic.Value(u64).init(1);
 
+    pub fn hasPendingNative(self: *QuickJsRuntime) bool {
+        return self.native_tasks.count() != 0 or self.file_service.pending.count() != 0;
+    }
+
+    fn cbFileStart(userdata: ?*anyopaque, req: *const files.Request) callconv(.c) ?[*:0]const u8 {
+        const self = fromPtr(userdata);
+        self.file_service.submit(self, next_task.fetchAdd(1, .monotonic), req) catch |err| return switch (err) {
+            error.AccessDenied => "ERR_ACCESS_DENIED",
+            error.Quota => "ERR_NSH_QUOTA_EXCEEDED",
+            error.TooLarge => "ERR_OUT_OF_RANGE",
+            error.InvalidPath => "ERR_INVALID_ARG_VALUE",
+            error.Unavailable => "ERR_FEATURE_UNAVAILABLE_ON_PLATFORM",
+            else => "ENOMEM",
+        };
+        return null;
+    }
+
     fn cbNativeStart(userdata: ?*anyopaque, task: *anyopaque) callconv(.c) u64 {
         const self = fromPtr(userdata);
         const wake = self.core.native_wake orelse return 0;
@@ -924,6 +942,10 @@ pub const QuickJsRuntime = struct {
 
     fn pollNative(ptr: *anyopaque, id: u64) void {
         const self = fromPtr(ptr);
+        if (self.file_service.poll(id)) {
+            qjs_rt_drain_jobs(self.qjs);
+            return;
+        }
         // Resolving a promise can enqueue more tasks and resize the map.
         const task = self.native_tasks.get(id) orelse return;
         if (qjs_native_poll(task, id)) {

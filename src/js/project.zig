@@ -115,12 +115,18 @@ const Graph = struct {
         };
         const Manifest = struct {
             theme: ?[]const u8 = null,
-            capabilities: ?struct { homeDir: bool = false, host: ?std.json.Value = null } = null,
+            capabilities: ?struct { fs: ?@import("../core/file_access.zig").Rules = null, homeDir: bool = false, host: ?std.json.Value = null } = null,
             appearance: ?theme.Scheme = null,
             dependencies: ?std.json.Value = null,
         };
         const config = try std.json.parseFromSliceLeaky(Manifest, self.arena, raw, .{ .ignore_unknown_fields = true });
         self.dependencies = config.dependencies;
+        if (config.capabilities) |caps| if (caps.fs) |rules| {
+            try rules.validate();
+            const bytes = try std.json.Stringify.valueAlloc(self.arena, rules, .{});
+            try self.files.put(self.arena, "nsh:fs", bytes);
+            self.asset_bytes += 8 + "nsh:fs".len + bytes.len;
+        };
         if (config.capabilities) |caps| if (caps.homeDir) {
             try self.files.put(self.arena, "nsh:homeDir", "1");
             self.asset_bytes += 8 + "nsh:homeDir".len + 1;
@@ -240,9 +246,9 @@ const Graph = struct {
 
     fn lookup(self: *Graph, base: []const u8, request: []const u8) ![:0]const u8 {
         inline for (.{
-            .{ "nsh/desktop", "desktop" },      .{ "nsh/base", "base" },
-            .{ "path", "standard/path" },       .{ "os", "standard/os" },
-            .{ "process", "standard/process" },
+            .{ "nsh/desktop", "desktop" },     .{ "nsh/base", "base" },
+            .{ "fs/promises", "standard/fs" }, .{ "path", "standard/path" },
+            .{ "os", "standard/os" },          .{ "process", "standard/process" },
         }) |spec| {
             const name = spec[0];
             const module = spec[1];

@@ -11,6 +11,15 @@ extern "C" {
 
 typedef struct NshQjsRuntime NshQjsRuntime;
 
+typedef struct {
+    void *task;
+    const char *path;
+    size_t path_len;
+    const uint8_t *data;
+    size_t len;
+    uint32_t op, flags;
+} NshFileRequest;
+
 // Host owns module paths, source buffers and serialized bytecode for the call.
 // save selects compilation, issue selects import checking without serialization.
 // Both null means loading an existing archive.
@@ -126,6 +135,7 @@ typedef struct NshJsHostCallbacks {
     void (*cancel)(void*, uint32_t, uint8_t);
     void (*viewport)(void*, float* values);
     int (*configure_window)(void*, const char*, size_t, const char*, size_t, const float*, uint8_t);
+    const char *(*file_start)(void*, const NshFileRequest*);
     const char *(*system_info)(void*, uint32_t);
     const char *host_script;
     int (*host_send)(void*, int, const char*, size_t, const char*, size_t, void*);

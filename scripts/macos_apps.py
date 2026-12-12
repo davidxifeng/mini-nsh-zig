@@ -183,6 +183,30 @@ def entries(directory):
 
 with tempfile.TemporaryDirectory() as tmp:
     directory = Path(tmp).resolve()
+    # The original duplex logger should flush only after its 250 ms debounce.
+    # Its advertised home and data roots both point inside the temporary tree.
+    logger = directory / "logger"
+    logger.mkdir()
+    copy(logger, "sakura", "src/services/duplexDebugLog.ts", "nsh.json", "theme.json")
+    entry = logger / "App.tsx"
+    entry.write_text("""
+import { Text, mount } from "nsh";
+import { logDuplexDebug, getDuplexDebugLogPath } from "./src/services/duplexDebugLog";
+logDuplexDebug("TEST", "さくら", { count: 3 });
+mount(() => <Text>{getDuplexDebugLogPath() ? "scheduled" : "memory"}</Text>);
+""")
+    run("--headless", "--tsx", entry, "--expect-text", "memory", "--advance-ms", "250", "--await-native", "5000")
+    archive = directory / "logger.nshbc"
+    run("--compile", entry, "-o", archive)
+    for option, source in [("--tsx", entry), ("--bytecode", archive)]:
+        home = directory / option[2:]
+        home.mkdir()
+        run("--headless", option, source, "--data-dir", home / "data", "--home-dir", home,
+            "--expect-text", "scheduled", "--advance-ms", "250", "--await-native", "5000")
+        assert "[TEST] さくら count=3" in (home / "Library/Logs/sakura-duplex.log").read_text()
+        if source == entry:
+            shutil.rmtree(logger)
+    print("Sakura duplex log source and archive OK", flush=True)
     probe(directory, "preferences", """
 import { host, mount, signal, Text, Storage } from "nsh";
 import { saveTheme, loadSavedTheme, saveRoot, clearRoot, loadSavedRoot } from "./src/ui/prefs";
