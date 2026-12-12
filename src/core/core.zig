@@ -1292,12 +1292,13 @@ pub const Core = struct {
         };
     }
 
-    fn collectMembers(self: *Core, node: *const Node, tabs: bool, enabled: bool, selected: *?ops.NodeId) !void {
+    fn collectMembers(self: *Core, node: *const Node, group: ops.Choice, enabled: bool, selected: *?ops.NodeId) !void {
         for (node.children.items) |id| {
             const child = self.getNodeMut(id) orelse continue;
-            if (child.choice.isGroup() and child.choice.isTabs() == tabs) continue;
+            if (child.choice.isGroup() or child.tag.isOverlay()) continue;
             const active = enabled and child.style.display != .none and !child.interaction.disabled;
-            if (child.choice.isMember() and (child.choice == .tab or child.choice == .selected_tab) == tabs) {
+            const matches = if (group == .menu) child.choice.isMenuItem() else child.choice.isMember() and (child.choice == .tab or child.choice == .selected_tab) == group.isTabs();
+            if (matches) {
                 child.choice_seen = true;
                 if (!active) {
                     child.setLinks(.{});
@@ -1305,7 +1306,7 @@ pub const Core = struct {
                 }
                 if (selected.* == null and (child.choice == .selected_tab or child.choice == .checked_radio)) selected.* = id;
                 try self.members.append(self.alloc, id);
-            } else try self.collectMembers(child, tabs, active, selected);
+            } else try self.collectMembers(child, group, active, selected);
         }
     }
 
@@ -1313,22 +1314,52 @@ pub const Core = struct {
         self.members.clearRetainingCapacity();
         var selected: ?ops.NodeId = null;
         const tabs = group.choice.isTabs();
-        try self.collectMembers(group, tabs, !group.interaction.disabled, &selected);
+        const menu = group.choice == .menu;
+        try self.collectMembers(group, group.choice, !group.interaction.disabled, &selected);
         const ids = self.members.items;
+        if (menu) {
+            const g = self.getNodeMut(group.id).?;
+            g.setLinks(if (ids.len == 0) .{} else .{ .first = ids[0], .last = ids[ids.len - 1] });
+        }
         for (ids, 0..) |id, i| {
             self.getNodeMut(id).?.setLinks(.{
                 .previous = ids[if (i == 0) ids.len - 1 else i - 1],
                 .next = ids[if (i + 1 == ids.len) 0 else i + 1],
-                .first = if (tabs) ids[0] else 0,
-                .last = if (tabs) ids[ids.len - 1] else 0,
+                .first = if (menu or tabs) ids[0] else 0,
+                .last = if (menu or tabs) ids[ids.len - 1] else 0,
                 .axes = switch (group.choice) {
+                    .menu => 0,
                     .tabs_horizontal, .radios_horizontal => 1,
                     .tabs_vertical, .radios_vertical => 2,
                     else => 3,
                 },
-                .entry = @intFromBool(id == (selected orelse ids[0])),
+                .entry = @intFromBool(!menu and id == (selected orelse ids[0])),
             });
         }
+    }
+
+    // Menu navigation follows the committed order. Moving the highlight
+    // dirties only the old and new visuals, with no flex work.
+    pub fn menuMove(self: *Core, group: ops.NodeId, current: ops.NodeId, action: u32, hover: ops.NodeId) ops.NodeId {
+        const menu = self.getNode(group) orelse return 0;
+        if (menu.choice != .menu) return 0;
+        const first = menu.links.first;
+        const last = menu.links.last;
+        const old = self.getNode(current);
+        const valid = first != 0 and old != null and old.?.links.first == first;
+        const target: ops.NodeId = switch (action) {
+            1 => if (valid) old.?.links.next else first,
+            2 => if (valid) old.?.links.previous else last,
+            3 => first,
+            4 => last,
+            5 => if (self.getNode(hover)) |v| (if (first != 0 and v.links.first == first) hover else 0) else 0,
+            else => if (valid) current else 0,
+        };
+        if (target != current) {
+            if (current != 0) self.setInteractionState(current, null, null, false);
+            if (target != 0) self.setInteractionState(target, null, null, true);
+        }
+        return target;
     }
 
     // Use this commit's layout, including wrappers. A nested tab list
@@ -1521,7 +1552,7 @@ pub const Core = struct {
         }
 
         const c_states: [4]?ops.StateStyle = if (node.class_parsed) |cp| cp.states else .{ null, null, null, null };
-        const track_hover = (node.style.hover_bg != null or node.style.hover_style != null or node.state_overrides[0] != null or c_states[0] != null);
+        const track_hover = node.choice.isMenuItem() or (node.style.hover_bg != null or node.style.hover_style != null or node.state_overrides[0] != null or c_states[0] != null);
         const track_active = (node.style.active_bg != null or node.style.active_style != null or node.state_overrides[1] != null or c_states[1] != null) or node.event_mask.press;
         const track_focus = (node.style.focus_style != null or node.state_overrides[2] != null or c_states[2] != null) or (node.tag == .input);
         const disabled = node.interaction.disabled;

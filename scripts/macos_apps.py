@@ -354,6 +354,25 @@ mount(() => <View>
 </View>);
 """, ["--expect-text", "Save", "--press-id", "save", "--expect-text", "Saved", "--expect-absent", "Save"],
           lambda root: copy(root, "sakura", "nsh.json", "theme.json", "src/ui/Button.tsx", "src/ui/Icon.tsx", "src/ui/Progress.tsx"))
+    probe(directory, "sakura-menu", """
+import { mount, signal, Text, View } from "nsh";
+import { Menu, MenuActionItem, MenuDivider, MenuIconTrigger } from "./src/ui/Menu";
+const action = signal("initial");
+mount(() => <View style={{width:400,height:300}}>
+  <Menu align="start" trigger={<MenuIconTrigger testID="open" accessibilityLabel="Actions"/>}>
+    <MenuActionItem label="Copy" icon="x" onSelect={() => action.set("copy")}/>
+    <MenuDivider/>
+    <MenuActionItem label="Disabled" disabled onSelect={() => action.set("unexpected")}/>
+    <MenuActionItem label="Remove" destructive onSelect={() => action.set("remove")}/>
+  </Menu>
+  <Text>Choice {action()}</Text>
+</View>);
+""", ["--viewport", "400x300", "--expect-label", "open Actions", "--click", "10 10",
+      "--advance-ms", "150", "--expect-text", "Copy", "--key", "down", "--key", "down", "--key", "enter",
+      "--expect-text", "Choice remove", "--advance-ms", "150", "--expect-absent", "Remove",
+      "--press-id", "open", "--advance-ms", "150", "--press", "Copy", "--expect-text", "Choice copy",
+      "--advance-ms", "150", "--expect-absent", "Copy"],
+          lambda root: copy(root, "sakura", "nsh.json", "theme.json", "src/ui/Menu.tsx", "src/ui/Icon.tsx", "src/ui/motion.ts"))
     probe(directory, "sakura-popover", """
 import { mount, Text, View } from "nsh";
 import { Popover } from "./src/ui/Popover";

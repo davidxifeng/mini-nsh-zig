@@ -2,7 +2,7 @@
 // Bind only host properties a control actually uses. Never spread children
 // into the view or read their getters twice.
 import { createView, createText, effect, context, signal, cleanup, batch, keymap, createAnimatedValue, reduceMotion } from "nsh";
-import { bindProp, element, prop, insert, slider, each, cond, popup, popupInfo, resizePanels, splitter, showAlert } from "nsh:rt";
+import { bindProp, element, prop, insert, slider, each, cond, popup, popupInfo, menuMove, resizePanels, splitter, showAlert } from "nsh:rt";
 
 function forward(node, props, key) {
   const d = Object.getOwnPropertyDescriptor(props, key);
@@ -648,6 +648,7 @@ function popupTransition(props) {
       for (const key of Object.keys(part)) if (typeof part[key] === "number") result[key] = part[key];
     return result;
   }
+  if (!props.popupStartingClass && !props.popupStartingStyle && !props.popupEndingClass && !props.popupEndingStyle) return;
   const start = look(props.popupStartingClass,props.popupStartingStyle);
   const end = look(props.popupEndingClass,props.popupEndingStyle);
   const keys = Object.keys({...start,...end});
@@ -698,8 +699,10 @@ const alignments = ["start","center","end"];
 
 // The trigger stays in normal flow. Only the positioned branch is
 // recreated when opened. Geometry follows the anchor in Core.
-export function Popover(props) {
-  const owner = element("region");
+export function Popover(props) { return anchored(props,false); }
+export function Menu(props) { return anchored(props,true); }
+function anchored(props,menu) {
+  const owner = menu ? root(props) : element("region");
   const state = popupState(props);
   const trigger = props.trigger;
   if (trigger) {
@@ -710,12 +713,12 @@ export function Popover(props) {
   cond(owner, () => state.open() || mounted(), () => {
     const box = element("popup");
     insert(owner,box);
-    forward(box,props,"testID");
+    if (!menu) forward(box,props,"testID");
     popupAppearance(box,props,state,mounted);
     dismissOnEscape(state);
     prop(box,"__outside",() => state.cancel("pressOutside","closeOnPressOutside"));
     effect(() => popup(box,trigger ?? 0,props.anchor?.id ?? trigger ?? 0,
-      sides.indexOf(props.placement ?? "bottom"),alignments.indexOf(props.align ?? "center"),
+      sides.indexOf(props.placement ?? "bottom"),alignments.indexOf(props.align ?? (menu ? "start" : "center")),
       props.offset ?? 0,props.margin ?? 0));
     let opened = false;
     if ("onOpen" in props || "onClose" in props || "onPosition" in props) {
@@ -728,7 +731,70 @@ export function Popover(props) {
       });
       cleanup(() => { if (opened) props.onClose?.(); });
     }
-    content(box,props.children);
+    if (menu) menuContent(box,props,state);
+    else content(box,props.children);
   });
   return owner;
+}
+
+// Roles 12..18 match ops.Choice. Core maintains links in display order
+// through keyed moves and disabled-state changes.
+const menus = context(null);
+function menuContent(box,props,state) {
+  prop(box,"__choice",12);
+  let active = 0;
+  const actions = new Map();
+  function move(command,id) {
+    if (state.open()) active = menuMove(box,active,command,id ?? 0);
+  }
+  function choose() {
+    move(0);
+    if (active && state.open()) actions.get(active)?.();
+  }
+  const options = {when:"always",overFocused:true};
+  keymap.bind({down:()=>move(1),up:()=>move(2),home:()=>move(3),end:()=>move(4)}, {...options,repeat:true});
+  keymap.bind({enter:choose,space:choose},options);
+  const value = {state,actions,hover:id=>move(5,id)};
+  content(box,menus.Provider({value,get children() { return props.children; }}));
+}
+
+export function MenuItem(props) {
+  const menu = menus();
+  const classes = value => project(project(project(value,"data-destructive:",props.destructive),
+    "checked:",props.checked),"disabled:",props.disabled);
+  const node = root(props, () => classes(props.class ?? props.className),
+    "checkedStyle" in props ? () => props.checked ? {...props.style,...props.checkedStyle} : props.style : null);
+  bindProp(node,"__choice",() => {
+    if (props.role === "menuitemradio") return props.checked ? 17 : 16;
+    if (props.checked != null || props.role === "menuitemcheckbox") return props.checked ? 15 : 14;
+    return 13;
+  });
+  forward(node,props,"accessibilityDescription");
+  const select = () => {
+    if (props.disabled || (menu && !menu.state.open())) return;
+    batch(() => {
+      props.onSelect?.();
+      if (props.closeOnSelect !== false) menu?.state.request(false,"select");
+    });
+  };
+  prop(node,"onPress",select);
+  if (menu) {
+    menu.actions.set(node,select);
+    cleanup(() => menu.actions.delete(node));
+    prop(node,"__menuHover",() => menu.hover(node));
+  }
+  const indicator = props.indicator;
+  if (indicator != null && indicator !== false) {
+    const mark = part(node,()=>classes(props.indicatorClass),()=>props.indicatorStyle);
+    content(mark,indicator);
+  }
+  content(node,props.children);
+  return node;
+}
+
+export function MenuSeparator(props) {
+  const node = root(props);
+  prop(node,"__choice",18);
+  content(node,props.children);
+  return node;
 }

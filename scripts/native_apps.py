@@ -67,3 +67,41 @@ with tempfile.TemporaryDirectory() as tmp:
           "--expect-text", "saved", "--advance-ms", "150", "--fill-id", "query さくら", "--expect-input", "query さくら",
           "--advance-ms", "199", "--expect-text", "true::", "--advance-ms", "1",
           "--await-native", "3000", "--expect-text", "false:one.md:")
+
+    # Load the actual sidebar and its vault selector, without opening
+    # a real Vault or relying on the user's preferences.
+    sidebar = directory / "sidebar"
+    ui = sidebar / "src/ui"
+    ui.mkdir(parents=True)
+    for name in ("Sidebar.tsx", "Icon.tsx", "theme.ts", "i18n.ts", "prefs.ts", "typography.ts",
+                 "chrome.ts", "vaultModel.ts", "readerWidth.ts"):
+        shutil.copyfile(args.mymd / "src/ui" / name, ui / name)
+    for path in ("locales", "assets/icons"):
+        shutil.copytree(args.mymd / path, sidebar / path)
+    for path in ("nsh.json", "theme.json"):
+        shutil.copyfile(args.mymd / path, sidebar / path)
+    entry = sidebar / "App.tsx"
+    entry.write_text("""
+import { mount, signal, Text, View } from "nsh";
+import { Sidebar } from "./src/ui/Sidebar";
+const action = signal("initial");
+mount(() => <View style={{width:320,height:520}}>
+  <Text>{action()}</Text>
+  <Sidebar folders={[]} notes={[]} selectedNoteId="" folderId="" collapsed={[]}
+    query="" onQuery={() => {}} onSelectNote={() => {}}
+    onSelectFolder={id => action.set("root/" + id)} onToggleFolder={() => {}}
+    onNewNote={() => {}} onOpenVault={() => action.set("choose")} vaultRoot="/temporary/Example"/>
+</View>);
+""")
+    steps = ["--viewport", "800x600", "--expect-text", "initial", "--press-id", "sidebar-vault-menu",
+             "--expect-text", "/temporary/Example", "--key", "end", "--key", "enter",
+             "--expect-text", "choose", "--expect-absent", "/temporary/Example",
+             "--press-id", "sidebar-vault-menu", "--press-id", "sidebar-vault-root",
+             "--expect-text", "root/", "--expect-absent", "/temporary/Example",
+             "--press-id", "sidebar-vault-menu", "--click", "700 550", "--expect-absent", "/temporary/Example"]
+    packed = directory / "sidebar.nshbc"
+    run("--check-imports", entry)
+    run("--headless", "--tsx", entry, *steps)
+    run("--compile", entry, "-o", packed)
+    shutil.rmtree(sidebar)
+    run("--headless", "--bytecode", packed, *steps)

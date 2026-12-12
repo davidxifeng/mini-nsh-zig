@@ -551,7 +551,13 @@ pub const Engine = struct {
                     if (self.script_hooks) |hooks| hooks.on_press(sp, id);
                 }
             },
-            .hover => |h| self.core.setInteractionState(h.id, h.entered, null, null),
+            .hover => |h| {
+                self.core.setInteractionState(h.id, h.entered, null, null);
+                if (h.entered) {
+                    const node = self.core.getNode(h.id) orelse return;
+                    if (node.choice.isMenuItem()) if (self.core.input_action) |hook| hook.run(hook.ptr, h.id, .menu_hover, "");
+                }
+            },
             .active => |a| self.core.setInteractionState(a.id, null, a.pressed, null),
             .focus => |f| {
                 const node = self.core.getNode(f.id) orelse return;

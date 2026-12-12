@@ -71,6 +71,16 @@ run_case tests/compat/Resizable.tsx --viewport 801x360 \
   --touch "move 420 80" --touch "end 420 80" --expect-text "420 changes 1 editor 360/239" \
   --adjust "label:Adjust sidebar width decrement" --adjust "label:Adjust sidebar width 410" \
   --press-id lock --adjust "label:Adjust sidebar width increment" --expect-text "410 changes 2 editor 360/239"
+run_case tests/compat/Menu.tsx --viewport 500x380 --press-id tools --expect-text "Check false" \
+  --expect-frame "divider 0 43 180 1" --expect-style 'parent:text:"Mark" backgroundColor #aaaaaaff' \
+  --key down --key space --expect-text "Check true" --expect-style "check backgroundColor #ffaaccff" \
+  --expect-style 'parent:text:"Mark" backgroundColor #ffffffff' --key down --expect-style "red backgroundColor #ff0000ff" \
+  --key end --key enter --expect-text "start triggerPress blue" --expect-text Locked \
+  --key home --key up --expect-style "blue backgroundColor #ff0000ff" \
+  --press-id reorder --key down --expect-style "red backgroundColor #ff0000ff" \
+  --key enter --expect-absent Locked --expect-text "start triggerPress blue red select" \
+  --press-id unlock --press-id tools --key down --key down --key enter \
+  --expect-text "start triggerPress blue red select triggerPress disabled select"
 run_case tests/compat/PopupMotion.tsx --viewport 400x300 --click "20 15" --expect-text "open 0" \
   --expect-animated "panel opacity 0" --expect-layer "panel scaleX 0.95" --expect-animated "panel translateY -4" \
   --advance-ms 150 --expect-layer "panel scaleX 1" --expect-layer "panel opacity 1" --expect-hit "panel 120 80" \

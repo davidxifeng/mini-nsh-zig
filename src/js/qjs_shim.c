@@ -1206,6 +1206,8 @@ static void apply_rt_prop(JSContext* ctx, NshQjsRuntime* rt, uint32_t id, const 
     if (!strcmp(name, "__sliderPart") && JS_IsNumber(val)) {
         uint32_t role;
         if (!JS_ToUint32(ctx, &role, val)) nsh_slider_part(rt->userdata, id, role);
+    } else if (!strcmp(name, "__menuHover") && JS_IsFunction(ctx,val)) {
+        register_handler(rt,id,8,val);
     } else if (!strcmp(name, "__outside") && JS_IsFunction(ctx,val)) {
         register_handler(rt,id,7,val);
     } else if (!strcmp(name, "__onSplitter")) {
@@ -1334,6 +1336,13 @@ static void apply_rt_prop(JSContext* ctx, NshQjsRuntime* rt, uint32_t id, const 
 }
 
 #include "qjs_measure.inc"
+
+extern uint32_t nsh_menu_move(void *, uint32_t, uint32_t, uint32_t, uint32_t);
+static JSValue js_menu_move(JSContext *ctx, JSValue self, int argc, JSValue *argv) {
+    uint32_t args[4] = {0};
+    for (int i=0; i<argc && i<4; ++i) if (JS_ToUint32(ctx,&args[i],argv[i])) return JS_EXCEPTION;
+    return JS_NewUint32(ctx,nsh_menu_move(get_rt(ctx)->userdata,args[0],args[1],args[2],args[3]));
+}
 
 extern void nsh_popup(void *, uint32_t, uint32_t, uint32_t, uint8_t, uint8_t, float, float);
 extern uint8_t nsh_popup_info(void *, uint32_t, float *);
@@ -2233,6 +2242,7 @@ static const JSCFunctionListEntry nsh_rt_module_funcs[] = {
     JS_CFUNC_DEF("configureWindow", 8, js_configure_window),
     JS_CFUNC_DEF("slider", 7, js_slider),
     JS_CFUNC_MAGIC_DEF("showAlert", 1, desktop_call, SHOW_ALERT),
+    JS_CFUNC_DEF("menuMove", 4, js_menu_move),
     JS_CFUNC_DEF("popup", 7, js_popup),
     JS_CFUNC_DEF("popupInfo", 1, js_popup_info),
     JS_CFUNC_DEF("splitter", 5, js_splitter),
@@ -2723,7 +2733,7 @@ void qjs_rt_input_action(NshQjsRuntime* rt, uint32_t node_id, uint8_t kind, cons
                 invoke_callback(rt->ctx, rt->handlers[i].fn, has_text ? 1 : 0, &arg);
             JS_FreeValue(rt->ctx, arg);
             if (JS_IsException(res)) {
-                report_callback_error(rt->ctx, kind == 7 ? "press outside" : "input");
+                report_callback_error(rt->ctx, kind == 7 ? "press outside" : kind == 8 ? "menu hover" : "input");
             } else {
                 JS_FreeValue(rt->ctx, res);
             }

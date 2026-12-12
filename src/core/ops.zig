@@ -291,7 +291,7 @@ pub const EventKind = enum(u8) {
     touch = 7,
 };
 
-pub const InputAction = enum(u8) { submit = 3, focus = 4, blur = 5, press_outside = 7 };
+pub const InputAction = enum(u8) { submit = 3, focus = 4, blur = 5, press_outside = 7, menu_hover = 8 };
 
 pub const EventMask = packed struct(u8) {
     press: bool = false,
@@ -365,13 +365,27 @@ pub const Choice = enum(u8) {
     radios_vertical,
     radio,
     checked_radio,
+    menu,
+    menu_item,
+    menu_checkbox,
+    menu_checked,
+    menu_radio,
+    menu_selected,
+    menu_separator,
+
+    pub fn isMenuItem(self: Choice) bool {
+        return switch (self) {
+            .menu_item, .menu_checkbox, .menu_checked, .menu_radio, .menu_selected => true,
+            else => false,
+        };
+    }
 
     pub fn isMember(self: Choice) bool {
         return self == .tab or self == .selected_tab or self == .radio or self == .checked_radio;
     }
 
     pub fn isGroup(self: Choice) bool {
-        return self.isTabs() or self == .radio_group or self == .radios_horizontal or self == .radios_vertical;
+        return self == .menu or self.isTabs() or self == .radio_group or self == .radios_horizontal or self == .radios_vertical;
     }
 
     pub fn isTabs(self: Choice) bool {

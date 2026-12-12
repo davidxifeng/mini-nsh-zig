@@ -629,6 +629,27 @@ declare module "nsh/base" {
     onPosition?: (event: {placement: Placement; bounds: import("nsh").Measurement["bounds"]; available: import("nsh").Size}) => void;
   }
   export function Popover(props: PopoverProps): JSX.Element;
+  export interface MenuProps extends PopoverProps {
+    class?: string;
+    style?: Style;
+    backdropClass?: string;
+    backdropStyle?: Style;
+  }
+  export interface MenuItemProps extends Omit<ControlProps,"onPress"> {
+    onSelect?: () => void;
+    closeOnSelect?: boolean;
+    checked?: boolean;
+    destructive?: boolean;
+    accessibilityDescription?: string;
+    role?: "menuitem" | "menuitemcheckbox" | "menuitemradio";
+    checkedStyle?: Style;
+    indicator?: JSX.Element;
+    indicatorClass?: string;
+    indicatorStyle?: Style;
+  }
+  export function Menu(props: MenuProps): JSX.Element;
+  export function MenuItem(props: MenuItemProps): JSX.Element;
+  export function MenuSeparator(props: ViewProps): JSX.Element;
   export interface SheetProps extends PopupProps {
     autoFocus?: boolean;
     testID?: string;

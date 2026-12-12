@@ -395,7 +395,8 @@ extern void nsh_macos_splitter(void *, uint32_t, uint8_t);
     [super keyDown:event];
 }
 - (BOOL)accessibilityPerformPress {
-    if (self.isSliderThumb || !self.acceptsFirstResponder || !self.surfacePtr || self.surfacePtr->offscreen || !self.surfacePtr->on_press) return NO;
+    BOOL menuItem = self.choice >= 13 && self.choice <= 17 && !self.disabled;
+    if (self.isSliderThumb || (!menuItem && !self.acceptsFirstResponder) || !self.surfacePtr || self.surfacePtr->offscreen || !self.surfacePtr->on_press) return NO;
     self.surfacePtr->on_press(self.surfacePtr->userdata, self.nodeId);
     return YES;
 }
@@ -1673,7 +1674,15 @@ void macos_view_set_events(
     v.trackFocus = (track_focus != 0);
     v.disabled = (disabled != 0);
     if (v.splitterAxis) v.accessibilityEnabled = !v.disabled;
-    if (choice || v.choice) {
+    if (choice >= 12 && choice <= 18) {
+        v.links = *links;
+        v.choice = choice;
+        v.accessibilityElement = YES;
+        v.accessibilityRole = choice == 12 ? NSAccessibilityMenuRole :
+            choice == 18 ? NSAccessibilitySplitterRole : NSAccessibilityMenuItemRole;
+        v.accessibilityEnabled = !disabled && choice != 18;
+        v.accessibilityValue = choice >= 14 && choice <= 17 ? @(choice == 15 || choice == 17) : nil;
+    } else if (choice || v.choice) {
         // Roles mirror ops.Choice. AppKit represents tabs as radio buttons in a tab group.
         const BOOL member = choice == 4 || choice == 5 || choice == 10 || choice == 11;
         v.links = *links;

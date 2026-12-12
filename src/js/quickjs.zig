@@ -620,6 +620,10 @@ pub const QuickJsRuntime = struct {
         qjs_rt_splitter(fromPtr(ptr).qjs, event.id, @backingInt(event.action));
     }
 
+    export fn nsh_menu_move(userdata: ?*anyopaque, group: u32, current: u32, action: u32, hover: u32) u32 {
+        return fromPtr(userdata).core.menuMove(group, current, action, hover);
+    }
+
     export fn nsh_popup(userdata: ?*anyopaque, id: u32, trigger: u32, anchor: u32, side: u8, alignment: u8, offset: f32, margin: f32) void {
         const cfg: core.popup.Config = .{
             .id = id,
