@@ -107,6 +107,7 @@ const macos_c = struct {
         node_id: u32,
         listen_press: u8,
         listen_touch: u8,
+        listen_context: u8,
         listen_input: u8,
         submit: u8,
         keep_focus: u8,
@@ -496,6 +497,7 @@ pub const MacosBackend = struct {
                             ev.id,
                             @intFromBool(ev.mask.press),
                             @intFromBool(ev.mask.touch),
+                            @intFromBool(ev.mask.context_menu),
                             @intFromBool(ev.mask.input_change),
                             @intFromBool(ev.mask.submit),
                             @intFromBool(ev.mask.keep_focus),
@@ -632,6 +634,11 @@ pub const MacosBackend = struct {
             std.debug.assert(event.phase == .cancel);
             self.test_cancel = event.*;
         } else if (self.engine_ptr) |eng| eng.postSurfaceEvent(self.generation, .{ .touch = event.* });
+    }
+
+    pub fn testScroll(self: *MacosBackend, id: u32, offset: f32) void {
+        std.debug.assert(self.offscreen);
+        macos_c.macos_view_set_scroll_offset(self.surface, id, offset);
     }
 
     pub fn testTouch(self: *MacosBackend, phase: core.touch.Phase, x: f32, y: f32, mods: u8, now: u64) !core.touch.Event {

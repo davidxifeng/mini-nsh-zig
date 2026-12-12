@@ -1,5 +1,5 @@
 // AppKit posts value copies. Only the engine resolves node IDs and JS listeners.
-pub const Phase = enum(u8) { start, move, end, cancel };
+pub const Phase = enum(u8) { start, move, end, cancel, context };
 
 // Shared with touch.h.
 pub const Event = extern struct {

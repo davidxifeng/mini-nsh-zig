@@ -16,7 +16,7 @@ function forward(node, props, key) {
 export function Input(props) {
   const node = element("input");
   if ("tooltip" in props) __tooltip(node,() => props.tooltip,props);
-  for (const key of ["testID", "accessibilityLabel", "ref", "disabled", "style", "placeholder", "maxLength",
+  for (const key of ["testID", "accessibilityLabel", "onContextMenu", "ref", "disabled", "style", "placeholder", "maxLength",
                      "hoverStyle", "activeStyle", "focusStyle", "disabledStyle",
                      "submitBehavior", "autoFocus", "onFocus", "onBlur"])
     forward(node, props, key);
@@ -31,7 +31,7 @@ export function Input(props) {
 function root(props, classes, style) {
   const node = createView();
   if ("tooltip" in props) __tooltip(node,() => props.tooltip,props);
-  for (const key of ["testID", "accessibilityLabel", "disabled", "hoverStyle", "activeStyle", "focusStyle", "disabledStyle", "ref"])
+  for (const key of ["testID", "accessibilityLabel", "onContextMenu", "disabled", "hoverStyle", "activeStyle", "focusStyle", "disabledStyle", "ref"])
     forward(node, props, key);
   if (classes) bindProp(node, "class", classes);
   else forward(node, props, "class" in props ? "class" : "className");

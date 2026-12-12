@@ -386,12 +386,20 @@ pub const Plan = struct {
                 const id = args.next() orelse return error.InvalidScroll;
                 const offset = try std.fmt.parseFloat(f32, args.next() orelse return error.InvalidScroll);
                 if (args.next() != null or !std.math.isFinite(offset) or offset < 0) return error.InvalidScroll;
-                const target = try find(&eng.core, id, false, true) orelse return error.TestTargetMissing;
-                const node = eng.core.getNode(target).?;
-                if (node.tag != .list and node.tag != .scroll) return error.NotScrollable;
+                const ancestor = std.mem.startsWith(u8, id, "ancestor:");
+                const origin = try find(&eng.core, if (ancestor) id[9..] else id, false, true) orelse return error.TestTargetMissing;
+                var node = eng.core.getNode(origin).?;
+                while (node.tag != .list and node.tag != .scroll) {
+                    if (!ancestor) return error.NotScrollable;
+                    node = eng.core.getNode(node.parent orelse return error.NotScrollable) orelse return error.NotScrollable;
+                }
+                const target = node.id;
                 const frame = node.last_frame orelse return error.MissingFrame;
                 const content = node.last_scroll_content_size orelse return error.MissingFrame;
                 const y = @min(offset, @max(0, content.h - frame.h));
+                // A real scroll is already applied by AppKit before its
+                // event reaches the engine. Keep subsequent hit tests aligned.
+                if (native) |surface| surface.testScroll(target, y);
                 _ = try eng.stepEvent(.{ .scroll = .{ .id = target, .offset_y = y, .viewport_h = frame.h } });
                 if (runtime) |rt| try rt.checkCallbacks();
                 continue;
@@ -422,25 +430,28 @@ pub const Plan = struct {
                 var args = std.mem.tokenizeScalar(u8, label, ' ');
                 const phase = std.meta.stringToEnum(core.touch.Phase, args.next() orelse return error.InvalidTouch) orelse return error.InvalidTouch;
                 var arg = args.next();
-                if (phase == .start) {
-                    anchor = .{ 0, 0 };
-                    if (arg) |target| if (std.mem.startsWith(u8, target, "label:")) {
-                        const node = try find(&eng.core, target, false, true) orelse return error.TestTargetMissing;
+                var origin = anchor;
+                if (phase == .start or phase == .context) {
+                    origin = .{ 0, 0 };
+                    if (arg) |target| if (std.mem.startsWith(u8, target, "label:") or std.mem.startsWith(u8, target, "id:")) {
+                        const selector = if (std.mem.startsWith(u8, target, "id:")) target[3..] else target;
+                        const node = try find(&eng.core, selector, false, true) orelse return error.TestTargetMissing;
                         var rect: [6]f32 = undefined;
                         if (!eng.core.measureFrame(node, &rect)) return error.MissingFrame;
-                        anchor = .{ rect[4], rect[5] };
+                        origin = .{ rect[4], rect[5] };
                         arg = args.next();
                     };
                 }
+                if (phase == .start) anchor = origin;
                 const point: [2]f32 = if (arg) |sx| .{
-                    anchor[0] + try std.fmt.parseFloat(f32, sx),
-                    anchor[1] + try std.fmt.parseFloat(f32, args.next() orelse return error.InvalidTouch),
+                    origin[0] + try std.fmt.parseFloat(f32, sx),
+                    origin[1] + try std.fmt.parseFloat(f32, args.next() orelse return error.InvalidTouch),
                 } else if (phase == .end or phase == .cancel) last orelse return error.InvalidTouch else return error.InvalidTouch;
                 const x, const y = point;
-                last = if (phase == .end or phase == .cancel) null else point;
+                if (phase != .context) last = if (phase == .end or phase == .cancel) null else point;
                 var mods: u8 = 0;
                 while (args.next()) |key| {
-                    if (phase != .start) return error.InvalidTouch;
+                    if (phase != .start and phase != .context) return error.InvalidTouch;
                     const flags = std.StaticStringMap(u8).initComptime(.{
                         .{ "ctrl", core.keymap.ctrl },   .{ "alt", core.keymap.alt },
                         .{ "shift", core.keymap.shift }, .{ "cmd", core.keymap.cmd },

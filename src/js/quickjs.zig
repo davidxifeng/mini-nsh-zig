@@ -601,6 +601,14 @@ pub const QuickJsRuntime = struct {
 
     fn touchAction(ptr: *anyopaque, event: core.touch.Event, history: []const core.touch.Event) void {
         const self = fromPtr(ptr);
+        // The platform found the nearest listener and converted the
+        // coordinates. A secondary click cannot redirect a captured drag.
+        if (event.phase == .context) {
+            const node = self.core.getNode(event.target) orelse return;
+            if (node.event_mask.context_menu and !node.interaction.disabled)
+                qjs_rt_touch(self.qjs, &event, history.ptr, 0, &.{event.target}, 1);
+            return;
+        }
         // Capture only interested ancestors on down. Moving outside the view,
         // or attaching a new listener midway, must not redirect this drag.
         const path = &self.touch_path;
@@ -1156,6 +1164,7 @@ pub const QuickJsRuntime = struct {
             6 => .layout,
             7 => .touch,
             8 => .hint,
+            9 => .context_menu,
             else => .press,
         };
         self.core.pushOp(.{ .listen = .{ .id = id, .event = ev, .enabled = enabled != 0 } }) catch {};

@@ -290,11 +290,12 @@ pub const EventKind = enum(u8) {
     layout = 6,
     touch = 7,
     hint = 8,
+    context_menu = 9,
 };
 
 pub const InputAction = enum(u8) { submit = 3, focus = 4, blur = 5, press_outside = 7, menu_hover = 8, hint = 9 };
 
-pub const EventMask = packed struct(u8) {
+pub const EventMask = packed struct(u16) {
     press: bool = false,
     input_change: bool = false,
     scroll: bool = false,
@@ -303,9 +304,12 @@ pub const EventMask = packed struct(u8) {
     auto_focus: bool = false,
     layout: bool = false,
     touch: bool = false,
+    hint: bool = false,
+    context_menu: bool = false,
+    reserved: u6 = 0,
 
     pub fn eql(a: EventMask, b: EventMask) bool {
-        return @as(u8, @bitCast(a)) == @as(u8, @bitCast(b));
+        return @as(u16, @bitCast(a)) == @as(u16, @bitCast(b));
     }
 };
 

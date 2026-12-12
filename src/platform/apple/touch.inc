@@ -21,6 +21,27 @@ static NshHostView *host_at(NshMacSurface *s, NSPoint page) {
     return (NshHostView *)hit;
 }
 
+// A secondary click targets one listener, with coordinates relative to
+// that listener. Preserve native field editing menus inside a parent row.
+static BOOL sample_context(NshMacSurface *s, NshTouchEvent *e) {
+    if (s->errorOverlay) return NO;
+    NSPoint page = NSMakePoint(e->page_x,e->page_y);
+    for (NSView *view = host_at(s,page); view; view = view.superview) {
+        if (![view isKindOfClass:NshHostView.class]) continue;
+        NshHostView *v = (NshHostView *)view;
+        if (v.disabled) return NO;
+        if (v.listenContext) {
+            e->target = v.nodeId;
+            NSPoint local = [v convertPoint:page fromView:s->root_view];
+            e->local_x = local.x;
+            e->local_y = local.y;
+            return YES;
+        }
+        if (v.textField) return NO;
+    }
+    return NO;
+}
+
 static BOOL sample_touch(NshMacSurface *s, NshTouchEvent *e) {
     NSPoint page = NSMakePoint(e->page_x, e->page_y);
     if (e->phase == NshTouchStart) {
@@ -71,7 +92,8 @@ static void cancel_touch(NshMacSurface *s, NshHostView *subtree) {
 }
 
 uint8_t macos_test_touch(NshMacSurface *surface, NshTouchEvent *event) {
-    return surface && surface->offscreen && sample_touch(surface, event);
+    return surface && surface->offscreen &&
+        (event->phase == NshContextMenu ? sample_context(surface,event) : sample_touch(surface,event));
 }
 
 // A desktop popup has no transparent click catcher. Inspect the same
@@ -127,6 +149,16 @@ uint32_t macos_test_click(NshMacSurface *s,float x,float y,uint32_t *outside) {
         if (outside) {
             nsh_macos_outside(s->userdata,outside);
             if (event.type == NSEventTypeRightMouseDown) return;
+        }
+    }
+    if (s && (event.type == NSEventTypeRightMouseDown ||
+        (event.type == NSEventTypeLeftMouseDown && (event.modifierFlags & NSEventModifierFlagControl)))) {
+        NSPoint page = [s->root_view convertPoint:event.locationInWindow fromView:nil];
+        NshTouchEvent e = { .phase = NshContextMenu, .timestamp = event.timestamp * 1000,
+            .page_x = page.x, .page_y = page.y, .mods = modifier_bits(event.modifierFlags) };
+        if (sample_context(s,&e)) {
+            nsh_macos_touch(s->userdata,&e);
+            return;
         }
     }
     if (s && (s->touchListeners || s->touch.target)) {

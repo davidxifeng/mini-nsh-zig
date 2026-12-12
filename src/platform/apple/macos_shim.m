@@ -48,7 +48,7 @@
 @property (nonatomic, strong) NshContentLayerDelegate* imageLayerDelegate;
 
 @property (nonatomic, assign) BOOL listenPress;
-@property (nonatomic, assign) BOOL listenTouch;
+@property (nonatomic, assign) BOOL listenTouch, listenContext;
 @property (nonatomic, assign) uint8_t splitterAxis;
 @property (nonatomic, assign) BOOL listenInput;
 @property (nonatomic, assign) BOOL listenSubmit;
@@ -1642,6 +1642,7 @@ void macos_view_set_events(
     uint32_t node_id,
     uint8_t listen_press,
     uint8_t listen_touch,
+    uint8_t listen_context,
     uint8_t listen_input,
     uint8_t submit,
     uint8_t keep_focus,
@@ -1658,6 +1659,7 @@ void macos_view_set_events(
     NshHostView* v = surface->views[@(node_id)];
     if (!v) return;
     v.listenPress = (listen_press != 0);
+    v.listenContext = listen_context != 0;
     if (v.listenTouch != (listen_touch != 0)) {
         v.listenTouch = listen_touch != 0;
         if (v.listenTouch) surface->touchListeners++;

@@ -1,7 +1,7 @@
 #pragma once
 #include <stdint.h>
 
-enum { NshTouchStart, NshTouchMove, NshTouchEnd, NshTouchCancel };
+enum { NshTouchStart, NshTouchMove, NshTouchEnd, NshTouchCancel, NshContextMenu, NshPointerPhaseCount };
 typedef struct {
     double timestamp;
     uint32_t target, identifier;

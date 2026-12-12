@@ -101,7 +101,10 @@ effect(() => Menu.setApplicationMenu(appMenu({
 })));
 mount(() => <View style={{width:320,height:520}}>
   <Text>{action()}</Text>
-  <Sidebar folders={[]} notes={[]} selectedNoteId="" folderId="" collapsed={[]}
+  <Sidebar folders={[]} notes={Array.from({length:200},(_,i) => ({
+      id:i+".md", path:i+".md", title:"Fixture "+i, mtimeMs:0
+    }))} selectedNoteId="" folderId="" collapsed={[]}
+    onNoteMenu={(id,at) => Menu.popup([{label:"Open "+id,onSelect:() => action.set("opened/"+id)}],at)}
     query="" onQuery={() => {}} onSelectNote={() => {}}
     onSelectFolder={id => action.set("root/" + id)} onToggleFolder={() => {}}
     onNewNote={() => {}} onOpenVault={() => action.set("choose")} vaultRoot="/temporary/Example"/>
@@ -115,6 +118,13 @@ mount(() => <View style={{width:320,height:520}}>
              "--expect-menu", '{"path":["View","Contents Panel"],"disabled":true}',
              "--key", "mod+alt+0", "--key", "mod+f", "--expect-text", "initial",
              "--key", "mod+,", "--expect-text", "settings", "--key", "mod+n", "--expect-text", "created",
+             "--touch", "context id:sidebar-row-2.md 40 10",
+             "--choose-menu", '{"popup":true,"path":["Open 2.md"]}', "--expect-text", "opened/2.md",
+             "--scroll-id", "ancestor:sidebar-row-2.md 99999", "--expect-absent", "Fixture 2",
+             "--touch", "context id:sidebar-row-198.md 40 10",
+             "--choose-menu", '{"popup":true,"path":["Open 198.md"]}', "--expect-text", "opened/198.md",
+             "--scroll-id", "ancestor:sidebar-row-198.md 0", "--touch", "context id:sidebar-row-2.md 40 10",
+             "--choose-menu", '{"popup":true,"path":["Open 2.md"]}', "--expect-text", "opened/2.md",
              "--hover", "sidebar-new enter",
              "--advance-ms", "500", "--expect-text", "New note", "--hover", "sidebar-new leave",
              "--expect-absent", "New note", "--press-id", "sidebar-vault-menu",

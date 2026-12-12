@@ -270,7 +270,14 @@ declare module "nsh" {
     nativeEvent: GestureResponderEvent; modifiers: Modifiers;
     stopPropagation(): void;
   }
+  export interface ContextMenuEvent {
+    position: {x:number; y:number};
+    pagePosition: {x:number; y:number};
+    pointerType: PointerType | null;
+    modifiers: Modifiers;
+  }
   export interface TouchProps {
+    onContextMenu?: (event: ContextMenuEvent) => void;
     onTouchStart?: (event: GestureResponderEvent) => void;
     onTouchMove?: (event: GestureResponderEvent) => void;
     onTouchEnd?: (event: GestureResponderEvent) => void;

@@ -71,6 +71,12 @@ run_case tests/compat/Resizable.tsx --viewport 801x360 \
   --touch "move 420 80" --touch "end 420 80" --expect-text "420 changes 1 editor 360/239" \
   --adjust "label:Adjust sidebar width decrement" --adjust "label:Adjust sidebar width 410" \
   --press-id lock --adjust "label:Adjust sidebar width increment" --expect-text "410 changes 2 editor 360/239"
+run_case tests/compat/ContextMenu.tsx --viewport 400x400 \
+  --touch "context 230 200" --expect-text "start outer" \
+  --touch "start id:inner 3 5" --touch "context id:inner 17 15 ctrl shift" \
+  --expect-text "start outer down 17/15" --expect-menu '{"popup":true,"path":["Pick"],"x":47,"y":45}' \
+  --choose-menu '{"popup":true,"path":["Pick"]}' --touch end --expect-text "start outer down 17/15 chosen up" \
+  --press-id inner --expect-text "start outer down 17/15 chosen up press"
 run_case tests/compat/DesktopPopup.tsx \
   --press First --expect-menu '{"popup":true,"path":["Open 1"],"x":20,"y":45}' \
   --expect-menu '{"popup":true,"path":["Folder","Locked"],"disabled":true}' --expect-text start \

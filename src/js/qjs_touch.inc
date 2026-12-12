@@ -1,14 +1,19 @@
 #include "../core/touch.h"
 
 extern const char *nsh_touch_source(size_t *);
-static const char *touch_names[] = {"onTouchStart", "onTouchMove", "onTouchEnd", "onTouchCancel"};
+static const char *touch_names[] = {"onTouchStart", "onTouchMove", "onTouchEnd", "onTouchCancel", "onContextMenu"};
 
 static void bind_touch(NshQjsRuntime *rt, uint32_t id, const char *name, JSValue val) {
     JSContext *ctx = rt->ctx;
-    for (int phase = 0; phase < 4; phase++) {
+    if (!strcmp(name, touch_names[NshContextMenu])) {
+        bool enabled = bind_indexed(ctx, &rt->touch_handlers[NshContextMenu], id, val);
+        rt->cbs.listen(rt->userdata, id, 9, enabled);
+        return;
+    }
+    for (int phase = 0; phase < NshContextMenu; phase++) {
         if (strcmp(name, touch_names[phase])) continue;
         bool enabled = bind_indexed(ctx, &rt->touch_handlers[phase], id, val);
-        for (int i = 0; !enabled && i < 4; i++) {
+        for (int i = 0; !enabled && i < NshContextMenu; i++) {
             if (i == phase || JS_IsUndefined(rt->touch_handlers[i])) continue;
             JSValue other = JS_GetPropertyUint32(ctx, rt->touch_handlers[i], id);
             enabled = JS_IsFunction(ctx, other);
@@ -66,7 +71,7 @@ void qjs_rt_touch(NshQjsRuntime *rt, const NshTouchEvent *e, const NshTouchEvent
         JSValue fn = JS_GetPropertyUint32(ctx, handlers, path[i]);
         if (JS_IsUndefined(fn)) continue;
         if (JS_IsUndefined(event)) {
-            JSValue samples = touch_history(ctx, history, count);
+            JSValue samples = e->phase == NshContextMenu ? JS_NULL : touch_history(ctx, history, count);
             JSValue args[] = { JS_NewUint32(ctx, e->identifier), JS_NewUint32(ctx, e->target),
                 JS_NewFloat64(ctx, e->page_x), JS_NewFloat64(ctx, e->page_y),
                 JS_NewFloat64(ctx, e->local_x), JS_NewFloat64(ctx, e->local_y),

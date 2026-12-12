@@ -1,4 +1,5 @@
 #include "qjs_shim.h"
+#include "../core/touch.h"
 #include "quickjs.h"
 #include "native.h"
 
@@ -76,7 +77,7 @@ struct NshQjsRuntime {
     struct CanvasRecorder *recording;
     JSValue keymap, gpu;
     JSValue splitter_handlers, layout_handlers, ready_handlers, animation_replies, animate_style, animate_uniforms, animate_layout, animated_views;
-    JSValue touch_dispatch, touch_handlers[4];
+    JSValue touch_dispatch, touch_handlers[NshPointerPhaseCount];
     uint32_t next_context;
     int callback_failed;
 
@@ -1322,7 +1323,7 @@ static void apply_rt_prop(JSContext* ctx, NshQjsRuntime* rt, uint32_t id, const 
             JS_FreeCString(ctx, s);
         }
         rt->cbs.set_image(rt->userdata, id, NULL, 0, fit, 0, 0);
-    } else if (!strncmp(name, "onTouch", 7)) {
+    } else if (!strncmp(name, "onTouch", 7) || !strcmp(name,"onContextMenu")) {
         bind_touch(rt, id, name, val);
     } else if (!strcmp(name, "onLayout")) {
         rt->cbs.listen(rt->userdata, id, 6, bind_indexed(ctx, &rt->layout_handlers, id, val));
@@ -2434,7 +2435,7 @@ NshQjsRuntime* qjs_rt_create(const NshJsHostCallbacks* cbs, void* userdata, size
     rt->locale = JS_UNDEFINED;
     rt->codecs = JS_UNDEFINED;
     rt->picker = JS_UNDEFINED;
-    for (int i = 0; i < 4; i++) rt->touch_handlers[i] = JS_UNDEFINED;
+    for (int i = 0; i < NshPointerPhaseCount; i++) rt->touch_handlers[i] = JS_UNDEFINED;
     rt->popup_handler = rt->menu_handler = rt->splitter_handlers = rt->animate_uniforms = rt->animate_layout = rt->animate_style = rt->animated_views = rt->animation_replies = rt->touch_dispatch = rt->ready_handlers = rt->layout_handlers = rt->keymap = rt->gpu = JS_UNDEFINED;
     rt->cbs = *cbs;
     rt->userdata = userdata;
@@ -2507,7 +2508,7 @@ void qjs_rt_destroy(NshQjsRuntime* rt) {
     JS_FreeValue(rt->ctx, rt->locale);
     JS_FreeValue(rt->ctx, rt->codecs);
     JS_FreeValue(rt->ctx, rt->picker);
-    for (int i = 0; i < 4; i++) JS_FreeValue(rt->ctx, rt->touch_handlers[i]);
+    for (int i = 0; i < NshPointerPhaseCount; i++) JS_FreeValue(rt->ctx, rt->touch_handlers[i]);
     JS_FreeValue(rt->ctx, rt->touch_dispatch);
     JS_FreeValue(rt->ctx, rt->animate_layout);
     JS_FreeValue(rt->ctx, rt->animate_style);
@@ -2693,7 +2694,7 @@ void qjs_rt_release_effect(NshQjsRuntime* rt, uint32_t handle) {
 void qjs_rt_remove_handlers(NshQjsRuntime* rt, uint32_t node_id) {
     if (!rt) return;
     size_t i = 0;
-    for (int i = 0; i < 4; i++) remove_indexed(rt->ctx, rt->touch_handlers[i], node_id);
+    for (int i = 0; i < NshPointerPhaseCount; i++) remove_indexed(rt->ctx, rt->touch_handlers[i], node_id);
     remove_indexed(rt->ctx, rt->animated_views, node_id);
     remove_indexed(rt->ctx, rt->splitter_handlers, node_id);
     remove_indexed(rt->ctx, rt->ready_handlers, node_id);
