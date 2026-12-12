@@ -301,13 +301,14 @@ python3 scripts/package_macos.py ../sakura/App.tsx -o "$apps/Sakura.app" \
 python3 scripts/package_macos.py ../livliv-nsh/App.tsx -o "$apps/LivLiv Studio.app" --native "$livliv"
 python3 scripts/package_macos.py ../mymd/App.tsx -o "$apps/StoatMD.app" --native "$plugin" \
   --app-window '{"module":"stoatmd/native","name":"SettingsWindow","channel":"settings","flag":"settingsWindow"}'
-python3 scripts/test_bundles.py "$apps"
+python3 scripts/test_bundles.py "$apps" --avatar-model ../livliv-nsh/assets/p01.livliv
 ```
 
-The [bundle probe](../scripts/test_bundles.py) moves copies to Unicode paths, checks the signatures again and starts the executables directly with `--headless --smoke-test`. It uses temporary homes and data directories. The application checks use temporary homes and data directories.
+The [bundle probe](../scripts/test_bundles.py) moves copies to Unicode paths, checks the signatures again and starts the executables directly with `--headless --smoke-test`. Each test uses a temporary home and data directory.
 
 - Sakura retains a draft across settings. A separate run streams replies from a loopback server, interrupts an unfinished reply, checks SQLite and restores both replies after restart.
-- LivLiv loads the model, opens and closes the pet panel, switches to the 3D scene and checks camera angles after a drag.
+- With `--avatar-model`, Sakura loads a private copy of the Kujira model from a Unicode path through the v4 adapter. It changes the portrait framing, checks distinct GPU frames for the sidebar and a 280×380 desktop pet, closes the pet and verifies that the sidebar renderer remains. Restarting must restore the selected crop.
+- LivLiv loads the model, pauses playback, changes the gaze direction, returns to automatic gaze, resumes playback, triggers a blink, opens and closes the pet panel, switches to the 3D scene and checks camera angles after a drag.
 - StoatMD edits a Markdown note, verifies split preview and vault search, then changes the font size in the settings engine. The probe checks the file on disk and creates a newer note before restarting to verify that the previous selection, content and font size survive.
 
 The stand-alone CI fixture removes its staged source tree before testing and verifies that an existing destination is refused. Finder launch, microphone access and distribution signing are outside these checks.
@@ -336,4 +337,4 @@ The trace matches the initial commit to offscreen mount 1. Asynchronous work suc
 2. **Project capabilities.** Extend the existing filesystem tests to cover cancellation and reload. Connect the remaining ambient services used by Sakura. Verify frame restoration and focus when reloading visible windows.
 3. **Desktop workflows.** Complete the base controls and text editing, focus, keyboard shortcuts, selection, IME and accessibility. Verify the settings window, menus and independent surface lifetimes. Keep automated checks offscreen.
 4. **GPU and media.** Verify model-specific cheek deformation, GPU callbacks, playback and live pet gestures. Compare cold mount, scrolling, memory and frame timing with Native Shell on the same Mac.
-5. **Application acceptance.** Exercise Sakura's avatar view and LivLiv's live model controls in relocated bundles. Verify recovery from failed edits and interrupted saves in mymd.
+5. **Application acceptance.** Verify Sakura’s VRM pose and camera controls with local fixtures. Check visible model changes during LivLiv playback and recovery from an interrupted write in mymd.

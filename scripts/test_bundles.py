@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import plistlib
+import re
 import shutil
 import subprocess
 import sys
@@ -30,9 +31,42 @@ def relocate(source, home):
 
     def run(*steps):
         data.mkdir(exist_ok=True)
-        subprocess.run([*command, *steps], env=env, cwd=home, check=True, timeout=90)
+        result = subprocess.run([*command, *steps], env=env, cwd=home, timeout=90,
+                                stderr=subprocess.PIPE if "--trace" in steps else None, text=True)
+        if result.returncode and result.stderr:
+            print(result.stderr, file=sys.stderr)
+        result.check_returncode()
+        return result.stderr
 
     return run
+
+
+def exercise_avatar(run, home, source):
+    # Model selection belongs to the user. Exercise loadFile under the granted
+    # test home, without a source checkout or a dependency search path at runtime.
+    model = home / "桜 01.livliv"
+    shutil.copyfile(source, model)
+    (home / "data").mkdir()
+    settings = {"avatarEnabled": True, "avatarModelPath": str(model), "avatarChatDockEnabled": True,
+                "avatarChatDockPortrait": True}
+    prefs = home / "data/storage.json"
+    prefs.write_text(json.dumps({"sakura.settings.v1": json.dumps(settings)}))
+    ready = ["--await-native", "20000", "--expect-id", "sidebar-avatar-dock", "--next-frame",
+             "--advance-ms", "350", "--await-native", "20000", "--expect-text", "Kujira"]
+    log = run("--trace", *ready, "--expect-accessibility", 'avatar-dock-portrait-toggle {"selected":true}',
+              "--press-id", "avatar-dock-portrait-toggle", "--next-frame",
+              "--expect-accessibility", 'avatar-dock-portrait-toggle {"selected":false}',
+              "--press-id", "avatar-dock-pet", "--next-frame", "--expect-frame", "pet-root 0 0 280 380",
+              "--press-id", "avatar-dock-pet", "--next-frame", "--expect-desktop", '{"windows":0}')
+    pet = re.search(r"gpu_snapshot=(\d+) size=280x380 visible=1", log)
+    frames = set(re.findall(r"gpu_first_frame=(\d+) width=[1-9]\d* height=[1-9]\d*", log))
+    assert pet and pet[1] in frames and len(frames) == 2, log
+    _, removed, after = log.partition(f"gpu_remove={pet[1]} remaining=1")
+    dock = (frames - {pet[1]}).pop()
+    assert removed and f"gpu_snapshot={dock} " in after and "[shader]" not in log, log
+    assert json.loads(json.loads(prefs.read_text())["sakura.settings.v1"])["avatarChatDockPortrait"] is False
+    print("Sakura avatar and pet GPU frames passed", flush=True)
+    run(*ready, "--expect-accessibility", 'avatar-dock-portrait-toggle {"selected":false}')
 
 
 def fixture():
@@ -58,7 +92,10 @@ def fixture():
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("apps", type=Path, nargs="?", help="directory of trusted mini-nsh development builds")
+    parser.add_argument("--avatar-model", type=Path, help="LivLiv Studio's p01.livliv for Sakura's avatar dock")
     args = parser.parse_args()
+    if args.avatar_model and not args.apps:
+        parser.error("--avatar-model requires the applications directory")
     if args.apps is None:
         fixture()
         return
@@ -68,6 +105,10 @@ def main():
             "--fill-id", "chat-input Hello 桜", "--press-id", "open-settings", "--advance-ms", "350",
             "--expect-dialog", '{"role":"dialog"}', "--press", "Cancel", "--advance-ms", "350",
             "--expect-dialog", '{"role":"none"}', "--expect-input", "chat-input Hello 桜")
+    if args.avatar_model:
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp).resolve()
+            exercise_avatar(relocate(args.apps / "Sakura.app", home), home, args.avatar_model)
     with tempfile.TemporaryDirectory() as tmp, local_gateway() as gateway:
         home = Path(tmp).resolve()
         run = relocate(args.apps / "Sakura.app", home)
@@ -75,7 +116,11 @@ def main():
     with tempfile.TemporaryDirectory() as tmp:
         run = relocate(args.apps / "LivLiv Studio.app", Path(tmp).resolve())
         run("--await-native", "20000", "--expect-text", "Kujira · 1024×1536 · 42 layers · 2 soft parts",
-            "--next-frame", "--press-id", "pet", "--expect-frame", "pet-root 0 0 340 460",
+            "--next-frame", "--expect-text", "Pause", "--press-id", "play", "--expect-text", "Play",
+            "--press-id", "gaze-left", "--next-frame", "--expect-accessibility", 'gaze-left {"selected":true}',
+            "--expect-accessibility", 'gaze-auto {"selected":false}', "--press-id", "gaze-auto",
+            "--expect-accessibility", 'gaze-auto {"selected":true}', "--press-id", "play", "--expect-text", "Pause",
+            "--press-id", "blink", "--next-frame", "--press-id", "pet", "--expect-frame", "pet-root 0 0 340 460",
             "--next-frame", "--press-id", "pet", "--expect-desktop", '{"windows":0}',
             "--press-id", "mode-scene", "--await-native", "30000", "--next-frame", "--advance-ms", "250",
             "--expect-absent", "waiting for GPU frame…", "--expect-text", "-28°", "--expect-text", "16°",
