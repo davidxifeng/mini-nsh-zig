@@ -406,6 +406,66 @@ import logo from "./assets/app-logos/thread.png";
 mount(() => <TextView markdown={"![Thread](" + logo.url + ")"} styles={{image:{width:64}}}/>);
 """, ["--viewport", "120x100", "--expect-frame", "label:Thread 0 0 64 64"],
           lambda root: copy(root, "mymd", "assets/app-logos/thread.png"), markdown_pixels)
+    # Check the public editor types independently of the rest of Sakura's imports.
+    script_types = directory / "script-types"
+    copy(script_types, "sakura", "src/ui/ScriptEditor.tsx")
+    run("check", script_types)
+    probe(directory, "sakura-script-editor", r"""
+import { mount, signal, Text, View } from "nsh";
+import { ScriptEditor, type EditorRef } from "./src/ui/ScriptEditor";
+import { getInlineCompletionItems } from "./src/services/voxloom/irodoriTags";
+const script = signal("🍎\n"), enabled = signal(true), mode = signal(""), selected = signal("");
+let editor!: EditorRef;
+mount(() => <View>
+  <ScriptEditor value={script()} testID="script" onChange={s => script.set(s)} editorRef={r => editor = r}
+    supportsScopedTags={enabled()} supportsEventTags={enabled()} completionItems={[]}
+    onSelectionTextChange={s => selected.set(s.text)}
+    onQueryCompletions={q => {
+      mode.set(q.mode + "/" + q.query);
+      return getInlineCompletionItems(q.query,q.mode,enabled(),enabled());
+    }}/>
+  <Text>mode {mode()}</Text>
+  <Text>selection {selected()}</Text>
+  <View testID="switch" onPress={() => enabled.set(!enabled())}/>
+  <View testID="undo" onPress={() => editor.run("undo")}/>
+</View>);
+""", [
+      '--viewport', '410x360',
+      '--editor', 'script {"select":[3,3]}',
+      '--editor', 'script {"insert":"/"}',
+      '--expect-text', 'mode slash/',
+      '--editor', 'script {"insert":"breath"}',
+      '--expect-text', 'mode slash/breath',
+      '--editor', 'script {"key":"tab"}',
+      '--editor', 'script {"expect":"🍎\\n[breath]"}',
+      '--editor', 'script {"insert":"<"}',
+      '--editor', 'script {"insert":"wh"}',
+      '--expect-text', 'mode scoped/wh',
+      '--editor', 'script {"rows":["<whisper>…</whisper>"],"key":"enter"}',
+      '--editor', 'script {"expect":"🍎\\n[breath]<whisper></whisper>","select":[20,20]}',
+      '--editor', 'script {"insert":"你好"}',
+      '--editor', 'script {"select":[0,0]}',
+      '--editor', 'script {"labels":["[breath]","耳语","·"],"diagnostics":[]}',
+      '--press-id', 'switch',
+      '--editor', 'script {"labels":[],"diagnostics":["warning","warning"],"messages":["VoxLoom · 当前引擎不支持 [breath] 气口标签，提交时将被直接念出","VoxLoom · 当前引擎不支持 <whisper> 作用域标签，提交时可能被直接念出"]}',
+      '--press-id', 'switch',
+      '--editor', 'script {"labels":["[breath]","耳语","·"],"diagnostics":[]}',
+      '--editor', 'script {"select":[20,22]}',
+      '--expect-text', 'selection 你好',
+      '--editor', 'script {"labels":["[breath]"]}',
+      '--editor', 'script {"select":[32,32]}',
+      '--editor', 'script {"insert":"["}',
+      '--editor', 'script {"insert":"breath"}',
+      '--expect-text', 'mode bracket/breath',
+      '--editor', 'script {"insert":","}',
+      '--editor', 'script {"insert":"pause"}',
+      '--expect-text', 'mode comma/pause',
+      '--editor', 'script {"key":"tab"}',
+      '--editor', 'script {"expect":"🍎\\n[breath]<whisper>你好</whisper>[breath,pause]"}',
+      '--press-id', 'undo',
+      '--editor', 'script {"expect":"🍎\\n[breath]<whisper>你好</whisper>[breath,pause"}'],
+          lambda root: copy(root, "sakura", "src/ui/ScriptEditor.tsx", "src/services/voxloom/irodoriTags.ts",
+                            "src/services/voxloom/engineCatalog.ts", "src/data/irodoriTagsData.ts", "nsh.json", "theme.json"))
     probe(directory, "sakura-markdown", r"""
 import { mount, signal, View } from "nsh";
 import { MarkdownView } from "./src/ui/MarkdownView";

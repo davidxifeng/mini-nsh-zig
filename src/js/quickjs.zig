@@ -56,6 +56,29 @@ export fn nsh_scroll_to(userdata: ?*anyopaque, id: u32, by_index: bool, index: u
     return true;
 }
 
+// Share the host's utility parser and theme dependencies with TextKit.
+// Only fields used for inline text / badges cross this boundary.
+export fn nsh_editor_style(userdata: ?*anyopaque, bytes: [*]const u8, len: usize, colors: *[2]u32, metrics: *[4]f32) u8 {
+    const rt = QuickJsRuntime.fromPtr(userdata);
+    const parsed = core.tailwind.parseWithTheme(bytes[0..len], &rt.core.theme);
+    if (parsed.uses_theme) {
+        _ = rt.theme_version.get();
+        _ = rt.scheme_version.get();
+    }
+    const style = parsed.style;
+    var mask: u8 = 0;
+    const values = [_]?ops.Color{ if (parsed.has_text_color) style.text_color else null, style.bg };
+    for (values, 0..) |value, i| {
+        const c = value orelse continue;
+        var rgba: u32 = 0;
+        for ([_]f32{ c.r, c.g, c.b, c.a }) |v| rgba = (rgba << 8) | @as(u32, @intFromFloat(@round(std.math.clamp(v, 0, 1) * 255)));
+        colors[i] = rgba;
+        mask |= @as(u8, 1) << @intCast(i);
+    }
+    metrics.* = .{ style.padding.left, style.padding.top, style.corner_radius, @floatFromInt(@intFromBool(style.font_bold)) };
+    return mask;
+}
+
 export fn nsh_editor_available(userdata: ?*anyopaque) bool {
     const sink = QuickJsRuntime.fromPtr(userdata).sink orelse return false;
     return sink.vtable.native_editor;

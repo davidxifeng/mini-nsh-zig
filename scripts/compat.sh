@@ -80,6 +80,14 @@ run_case tests/compat/EditorCompletion.tsx --viewport 360x300 \
   --editor 'code {"mark":"ni","marked":true}' --editor 'code {"rows":[]}' --editor 'code {"insert":"你","marked":false}' \
   --press-id invoke --expect-text '6|20|1|19|你|invoked|-' --editor 'code {"select":[0,0]}' \
   --press-id invoke --editor 'code {"rows":["other","print","println"],"key":"escape"}' --editor 'code {"rows":[]}'
+run_case tests/compat/EditorAnnotations.tsx --viewport 340x160 \
+  --editor 'ed {"labels":["耳语","·","[breath]"],"match":9,"diagnostics":[]}' \
+  --editor 'ed {"select":[3,3]}' --editor 'ed {"labels":["·","[breath]"]}' \
+  --editor 'ed {"select":[3,19]}' --editor 'ed {"labels":["[breath]"],"expect":"🍎 <tag>Hello</tag> [breath]!"}' \
+  --editor 'ed {"select":[0,0]}' --press-id toggle --editor 'ed {"labels":[],"match":9,"diagnostics":["warning","error","hint"]}' \
+  --press-id toggle --editor 'ed {"labels":["耳语","·","[breath]"],"diagnostics":[]}' \
+  --editor 'ed {"select":[8,13]}' --editor 'ed {"insert":"world"}' --press-id undo \
+  --editor 'ed {"expect":"🍎 <tag>Hello</tag> [breath]!","selection":[8,13],"match":9}'
 run_case tests/compat/Editor.tsx --viewport 360x300 --expect-label "ed Body" \
   --editor 'ed {"expect":"A🍎\n行","select":[1,3]}' --expect-text 'pos 0:3' \
   --press-id check --expect-text '🍎/1/0/4/false/false' \

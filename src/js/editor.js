@@ -1,7 +1,8 @@
 // AppKit owns marked text, line wrapping and painting. This mirror gives refs
 // synchronous edit ordering even when a mount is still waiting for the main
 // thread. Positions, edits and selections use UTF-16 throughout.
-import { editorUpdate, editorSearch } from "nsh:rt";
+import { computed as editorComputed } from "nsh";
+import { editorUpdate, editorSearch, editorStyle } from "nsh:rt";
 
 function editorText(value) {
   return String(value ?? "").replace(/\r\n?/g,"\n");
@@ -79,8 +80,10 @@ export function Editor(props) {
   const lineHeight = () => props.lineHeight || (props.fontSize ? Math.ceil(props.fontSize*1.5) : 20);
   const completion = "completion" in props ? editorCompletion(props,buffer,send,writable,() => selection,edit) : null;
   const natural = signal(0);
+  const baseStyle = "class" in props || "className" in props ?
+    editorComputed(() => editorStyle(props.class ?? props.className)) : () => undefined;
   const style = () => props.style ?? {};
-  const pad = axis => Math.max(0, style()["padding"+axis] ?? style().padding ?? 0);
+  const pad = axis => Math.max(0, style()["padding"+axis] ?? style().padding ?? baseStyle()?.["padding"+axis] ?? 0);
 
   let query = "", flags = 0, scope, matches = [], lastSearch;
   function lowerBound(at) {
@@ -317,7 +320,7 @@ export function Editor(props) {
       metrics:!!(props.minRows || props.maxRows || props.onScroll),
       size: props.fontSize || 14, lineHeight:lineHeight(), family:props.fontFamily || "",
       readOnly:!!props.readOnly, placeholder:props.placeholder || "", wrap:!!props.softWrap,
-      padX:pad("Horizontal"), padY:pad("Vertical"), color:style().color ?? props.styles?.content?.color
+      padX:pad("Horizontal"), padY:pad("Vertical"), color:style().color ?? props.styles?.content?.color ?? baseStyle()?.color
     };
     send({config});
   });
@@ -325,6 +328,35 @@ export function Editor(props) {
   send(buffer.value);
   if ("value" in props) effect(() => setValue(props.value));
   if ("search" in props) effect(() => search(props.search));
+  if ("diagnostics" in props || "decorations" in props) effect(() => {
+    const classes = new Map();
+    function resolve(name,style) {
+      if (!name) return style ?? {};
+      if (!classes.has(name)) classes.set(name,editorStyle(name));
+      return style ? {...classes.get(name),...style} : classes.get(name);
+    }
+    const offsets = r => [buffer.offset(r.start),buffer.offset(r.end)];
+    const annotations = [];
+    for (const d of props.decorations ?? []) {
+      const style = resolve(d.class,d.style);
+      const run = {range:offsets(d.range),style};
+      if (d.fontFamily) run.family = d.fontFamily;
+      if (d.fontSize) run.size = d.fontSize;
+      if (d.label) {
+        run.label = d.label;
+        run.box = resolve(d.labelClass,d.labelStyle);
+      }
+      annotations.push(run);
+    }
+    for (const d of props.diagnostics ?? []) {
+      const tags = d.tags ?? [];
+      const unnecessary = tags.includes("unnecessary"), deprecated = tags.includes("deprecated");
+      const style = unnecessary ? props.styles?.unnecessaryText : deprecated ? props.styles?.deprecatedText : null;
+      annotations.push({range:offsets(d.range),severity:d.severity ?? "error",unnecessary,deprecated,
+        message:[d.source,d.code,d.message].filter(Boolean).join(" · "),style:style ?? {}});
+    }
+    send({annotations});
+  });
   if (props.autoFocus) send({focus:true});
   cleanup(() => {
     disposed = true;

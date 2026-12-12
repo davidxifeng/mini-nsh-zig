@@ -1,7 +1,7 @@
 // A single TextKit store per editor. Ordinary typing sends a UTF-16 range
 // and its replacement. Marked text stays local to AppKit until committed.
 @class NshCompletionList;
-@interface NshEditor : NSTextView <NSTextViewDelegate,NSTextStorageDelegate>
+@interface NshEditor : NSTextView <NSTextViewDelegate,NSTextStorageDelegate,NSLayoutManagerDelegate>
 @property(nonatomic,weak) NshHostView *host;
 @property(nonatomic,copy) NSString *placeholder;
 @property(nonatomic,copy) NSDictionary *baseAttributes;
@@ -16,6 +16,8 @@
 @property(nonatomic,strong) NSMutableArray *queries;
 @property(nonatomic,strong) NshCompletionList *suggestions;
 @property(nonatomic,copy) NSString *ghost;
+@property(nonatomic,copy) NSArray *annotations, *revealedSelections;
+@property(nonatomic) BOOL editingLabels;
 - (NSRect)caretRect:(NSUInteger)index;
 - (void)invalidateEditor;
 - (void)finishLayout;
@@ -93,6 +95,7 @@ static NSRange editor_range(NSArray *pair, NSUInteger length) {
 @end
 
 @implementation NshEditor
+#include "editor_annotations.inc"
 - (void)clearSuggestions {
     [self.suggestions removeFromSuperview];
     self.suggestions = nil;
@@ -189,6 +192,7 @@ static NSRange editor_range(NSArray *pair, NSUInteger length) {
     if (self.changes != 1 || NSMaxRange(range) > length) range = NSMakeRange(0,length);
     NSUInteger end = self.oldLength - (length - NSMaxRange(range));
     self.changes = 0;
+    [self revealLabels];
     [self invalidateEditor];
     self.reportedSelection = [self selectionOffsets];
     [self send:@{@"edit":@[@(range.location),@(end),[self.string substringWithRange:range]],
@@ -200,6 +204,7 @@ static NSRange editor_range(NSArray *pair, NSUInteger length) {
     if (self.applying || self.composing || self.transactions || self.changes || self.hasMarkedText) return;
     NSArray *ranges = [self selectionOffsets];
     if ([ranges isEqual:self.reportedSelection]) return;
+    [self revealLabels];
     self.reportedSelection = ranges;
     [self send:@{@"selection":ranges}];
 }
@@ -236,12 +241,16 @@ static NSRange editor_range(NSArray *pair, NSUInteger length) {
 }
 - (BOOL)becomeFirstResponder {
     if (![super becomeFirstResponder]) return NO;
+    self.editingLabels = YES;
+    [self revealLabels];
     NshMacSurface *s = self.host.surfacePtr;
     if (s && s->on_focus) s->on_focus(s->userdata,self.host.nodeId,1);
     return YES;
 }
 - (BOOL)resignFirstResponder {
     if (![super resignFirstResponder]) return NO;
+    self.editingLabels = NO;
+    [self revealLabels];
     [self clearSuggestions];
     [self send:@{@"key":@"escape"}];
     NshMacSurface *s = self.host.surfacePtr;
@@ -258,6 +267,7 @@ static NSRange editor_range(NSArray *pair, NSUInteger length) {
 }
 - (void)drawRect:(NSRect)dirty {
     [super drawRect:dirty];
+    [self drawBadges:dirty];
     if (self.ghost.length && !self.hasMarkedText) {
         NSMutableDictionary *attrs = [self.baseAttributes mutableCopy];
         attrs[NSForegroundColorAttributeName] = NSColor.placeholderTextColor;
@@ -426,16 +436,7 @@ static NSRange editor_range(NSArray *pair, NSUInteger length) {
     para.minimumLineHeight = MAX(1,MIN(2048,[spec[@"lineHeight"] doubleValue]));
     para.lineBreakMode = NSLineBreakByWordWrapping;
     self.textContainerInset = NSMakeSize([spec[@"padX"] doubleValue],[spec[@"padY"] doubleValue]);
-    NSColor *ink = NSColor.textColor;
-    NSString *hex = spec[@"color"];
-    if ([hex isKindOfClass:NSString.class] && [hex hasPrefix:@"#"] && (hex.length==7 || hex.length==9)) {
-        unsigned int rgba = 0;
-        if ([[NSScanner scannerWithString:[hex substringFromIndex:1]] scanHexInt:&rgba]) {
-            if (hex.length==7) rgba = (rgba << 8) | 255;
-            ink = [NSColor colorWithSRGBRed:(rgba>>24)/255.0 green:((rgba>>16)&255)/255.0
-                                     blue:((rgba>>8)&255)/255.0 alpha:(rgba&255)/255.0];
-        }
-    }
+    NSColor *ink = editor_color(spec[@"color"]) ?: NSColor.textColor;
     self.baseAttributes = @{NSFontAttributeName:font,NSForegroundColorAttributeName:ink,NSParagraphStyleAttributeName:para};
     self.font = font;
     self.textColor = ink;
@@ -443,6 +444,7 @@ static NSRange editor_range(NSArray *pair, NSUInteger length) {
     self.defaultParagraphStyle = para;
     self.typingAttributes = self.baseAttributes;
     if (!self.hasMarkedText) [self.textStorage setAttributes:self.baseAttributes range:NSMakeRange(0,self.string.length)];
+    if (self.annotations.count && !self.hasMarkedText) [self applyAnnotations:self.annotations];
     [self layoutEditor];
     [self setNeedsDisplay:YES];
 }
@@ -465,6 +467,7 @@ static NSRange editor_range(NSArray *pair, NSUInteger length) {
         return;
     }
     if (self.hasMarkedText) return;
+    if (cmd[@"annotations"]) [self applyAnnotations:cmd[@"annotations"]];
     if (cmd[@"menu"]) {
         if ([cmd[@"menu"] isKindOfClass:NSDictionary.class]) {
             if (!self.suggestions) self.suggestions = [NshCompletionList new];
@@ -512,6 +515,7 @@ static NSRange editor_range(NSArray *pair, NSUInteger length) {
         }
         if (ranges.count) {
             self.selectedRanges = ranges;
+            [self revealLabels];
             self.reportedSelection = [self selectionOffsets];
             if (self.window) [self scrollRangeToVisible:[ranges.lastObject rangeValue]];
         }
@@ -567,6 +571,7 @@ void macos_editor_update(NshMacSurface *s, uint32_t id, bool value, const char *
             // NSTextStorage moves a caret to the end of inserted text.
             // Match the initial JS selection before publishing the ref.
             editor.selectedRange = NSMakeRange(0,0);
+            if (editor.annotations.count) [editor applyAnnotations:editor.annotations];
             editor.reportedSelection = [editor selectionOffsets];
             [editor setNeedsDisplay:YES];
         }
@@ -597,7 +602,7 @@ bool macos_test_editor(NshMacSurface *s, uint32_t node_id, const char *bytes, si
         id arg = cmd[key];
         if ([key isEqual:@"select"] || [key isEqual:@"selection"]) {
             if (editor_range(arg,NSUIntegerMax-1).location == NSNotFound) return false;
-        } else if ([key isEqual:@"rows"]) {
+        } else if ([key isEqual:@"rows"] || [key isEqual:@"labels"] || [key isEqual:@"diagnostics"] || [key isEqual:@"messages"]) {
             if (![arg isKindOfClass:NSArray.class]) return false;
         } else if ([key isEqual:@"active"] || [key isEqual:@"choose"]) {
             if (![arg isKindOfClass:NSNumber.class]) return false;
@@ -612,7 +617,9 @@ bool macos_test_editor(NshMacSurface *s, uint32_t node_id, const char *bytes, si
     if (cmd[@"select"]) {
         NSRange range = editor_range(cmd[@"select"],v.string.length);
         if (range.location == NSNotFound) return false;
+        v.editingLabels = YES;
         v.selectedRange = range;
+        [v revealLabels];
     }
     if (cmd[@"choose"] && ![v.suggestions chooseRow:[cmd[@"choose"] integerValue]]) return false;
     if (cmd[@"key"] && ![v completionKey:cmd[@"key"]]) return false;
@@ -636,6 +643,28 @@ bool macos_test_editor(NshMacSurface *s, uint32_t node_id, const char *bytes, si
     if (cmd[@"expect"] && ![cmd[@"expect"] isEqual:v.string]) {
         fprintf(stderr,"[test] native text is %s\n",v.string.UTF8String);
         return false;
+    }
+    for (NSString *key in @[@"labels",@"diagnostics",@"messages"]) {
+        if (!cmd[key]) continue;
+        BOOL labels = [key isEqual:@"labels"];
+        NSMutableArray *found = [NSMutableArray array];
+        [v.textStorage enumerateAttribute:labels ? @"NshBadge" : @"NshDiagnostic" inRange:NSMakeRange(0,v.string.length)
+            options:0 usingBlock:^(id obj,NSRange r,BOOL *stop) {
+            if (!obj) return;
+            NSUInteger glyph = [v.layoutManager glyphIndexForCharacterAtIndex:r.location];
+            if (!labels) {
+                if (![v.textStorage attribute:NSUnderlineStyleAttributeName atIndex:r.location effectiveRange:NULL]) return;
+                id value = [key isEqual:@"diagnostics"] ? obj[@"severity"] :
+                    [v.textStorage attribute:NSToolTipAttributeName atIndex:r.location effectiveRange:NULL];
+                if (value) [found addObject:value];
+            }
+            else if ([v.layoutManager propertyForGlyphAtIndex:glyph] & NSGlyphPropertyControlCharacter)
+                [found addObject:[obj[@"text"] string]];
+        }];
+        if (![found isEqual:cmd[key]]) {
+            fprintf(stderr,"[test] %s %s\n",key.UTF8String,found.description.UTF8String);
+            return false;
+        }
     }
     if (cmd[@"match"]) {
         NSUInteger at = [cmd[@"match"] unsignedIntegerValue];

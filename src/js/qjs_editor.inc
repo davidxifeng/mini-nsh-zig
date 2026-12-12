@@ -71,3 +71,26 @@ static JSValue js_editor_update(JSContext *ctx, JSValue self, int argc, JSValue 
     JS_FreeCString(ctx,s);
     return ok ? JS_NewBool(ctx,nsh_editor_available(get_rt(ctx)->userdata)) : JS_ThrowOutOfMemory(ctx);
 }
+
+extern uint8_t nsh_editor_style(void *, const char *, size_t, uint32_t *, float *);
+static JSValue js_editor_style(JSContext *ctx, JSValue self, int argc, JSValue *argv) {
+    if (!argc || !JS_IsString(argv[0])) return JS_UNDEFINED;
+    size_t len;
+    const char *text = JS_ToCStringLen(ctx,&len,argv[0]);
+    if (!text) return JS_EXCEPTION;
+    uint32_t colors[2];
+    float metrics[4];
+    uint8_t mask = nsh_editor_style(get_rt(ctx)->userdata,text,len,colors,metrics);
+    JS_FreeCString(ctx,text);
+    JSValue obj = JS_NewObject(ctx);
+    for (int i = 0; i < 2; ++i) {
+        if (!(mask & (1 << i))) continue;
+        char hex[10];
+        snprintf(hex,sizeof(hex),"#%08x",colors[i]);
+        JS_SetPropertyStr(ctx,obj,i ? "backgroundColor" : "color",JS_NewString(ctx,hex));
+    }
+    const char *names[] = {"paddingHorizontal","paddingVertical","borderRadius","bold"};
+    for (int i = 0; i < 4; ++i)
+        if (metrics[i]) JS_SetPropertyStr(ctx,obj,names[i],JS_NewFloat64(ctx,metrics[i]));
+    return obj;
+}

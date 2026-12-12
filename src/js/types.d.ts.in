@@ -871,6 +871,20 @@ declare module "nsh/base" {
   export interface EditorRange { start: EditorPosition; end: EditorPosition }
   export interface EditorSelection { anchor: EditorPosition; head: EditorPosition }
   export interface EditorEdit { range: EditorRange; text: string }
+  export type EditorDiagnosticSeverity = "error" | "warning" | "info" | "hint";
+  export type EditorDiagnosticTag = "unnecessary" | "deprecated";
+  export interface EditorDiagnosticCodeDescription { href: string }
+  export interface EditorLocation { uri: string; range: EditorRange }
+  export interface EditorDiagnosticRelatedInformation { location: EditorLocation; message: string }
+  export interface EditorDiagnostic {
+    range: EditorRange; message: string; severity?: EditorDiagnosticSeverity; source?: string;
+    code?: string; codeDescription?: EditorDiagnosticCodeDescription; tags?: EditorDiagnosticTag[];
+    relatedInformation?: EditorDiagnosticRelatedInformation[];
+  }
+  export interface EditorDecoration {
+    range: EditorRange; class?: string; style?: import("nsh").Style; fontFamily?: string; fontSize?: number;
+    label?: string; labelClass?: string; labelStyle?: import("nsh").Style;
+  }
   export type EditorCompletionKind = "text" | "method" | "function" | "constructor" | "field" | "variable" |
     "class" | "interface" | "module" | "property" | "unit" | "value" | "enum" | "keyword" | "snippet" |
     "color" | "file" | "reference" | "folder" | "enumMember" | "constant" | "struct" | "event" | "operator" | "typeParameter";
@@ -926,7 +940,10 @@ declare module "nsh/base" {
     focus(): void;
   }
   export interface EditorProps extends Omit<ViewProps, "children" | "ref"> {
-    ref?: import("nsh").Ref<EditorRef>;
+    /** NSH contextually types the mount callback with EditorRef. At teardown this runtime
+     * also calls it with null. Guard the argument before dereferencing it. */
+    ref?: EditorRef | import("nsh").Signal<EditorRef | null> | import("nsh").Signal<EditorRef | undefined> |
+      (((ref: EditorRef) => void) & { readonly set?: never });
     value?: string;
     defaultValue?: string;
     placeholder?: string;
@@ -941,6 +958,17 @@ declare module "nsh/base" {
     maxRows?: number;
     onChange?: (e: {value: string}) => void;
     onSelectionChange?: (e: {selections: EditorSelection[]}) => void;
+    language?: "plaintext";
+    highlighting?: false;
+    lineNumbers?: false;
+    folding?: false;
+    indentGuides?: false;
+    activeLine?: false;
+    autoClose?: false;
+    scrollBeyondLastLine?: false;
+    decorations?: EditorDecoration[];
+    diagnostics?: EditorDiagnostic[];
+    styles?: Partial<Record<"content" | "unnecessaryText" | "deprecatedText", import("nsh").Style>>;
     completion?: boolean;
     completionTriggerCharacters?: string[];
     inlineCompletionDelay?: number;
