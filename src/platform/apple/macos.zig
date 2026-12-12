@@ -48,6 +48,9 @@ const macos_c = struct {
     extern fn macos_view_insert(surface: *NshMacSurface, parent_id: u32, child_id: u32, before_id: u32, has_before: u8) void;
     extern fn macos_view_remove(surface: *NshMacSurface, node_id: u32) void;
     extern fn macos_gpu_set(surface: *NshMacSurface, node_id: u32, kind: u8, token: u32, data: [*]const u8, len: usize) void;
+    extern fn macos_capture_exit(surface: *NshMacSurface, id: u32) void;
+    extern fn macos_clear_exits(surface: *NshMacSurface) void;
+    extern fn macos_appearance(surface: *NshMacSurface, id: u32, leaving: bool, scale: bool, amount: f64, done: bool) void;
     extern fn macos_animation_apply(surface: *NshMacSurface, id: u32, samples: [*]const core.animation.Sample, len: usize) void;
     extern fn macos_animation_read(surface: *NshMacSurface, id: u32, field: u8) f64;
     extern fn macos_start_animation(surface: *NshMacSurface) void;
@@ -224,7 +227,7 @@ pub const MacosBackend = struct {
     }
 
     pub fn testLayer(self: *MacosBackend, id: u32, field: []const u8) !f64 {
-        for ([_][]const u8{ "opacity", "x", "y", "scaleX", "scaleY" }, 0..) |name, i| {
+        for ([_][]const u8{ "opacity", "x", "y", "scaleX", "scaleY", "width", "height", "exits" }, 0..) |name, i| {
             if (std.mem.eql(u8, name, field)) return macos_c.macos_animation_read(self.surface, id, @intCast(i));
         }
         return error.InvalidLayerField;
@@ -253,6 +256,18 @@ pub const MacosBackend = struct {
         }
     }
 
+    fn drawLayout(self: *MacosBackend, timeline: *core.animation.Timeline) void {
+        for (timeline.layouts.tracks.values()) |track| {
+            if (track.kind == .update) {
+                const r = track.frame();
+                macos_c.macos_view_set_frame(self.surface, track.node, r.x, r.y, r.w, r.h, 0);
+            } else {
+                const leaving = track.kind == .delete;
+                macos_c.macos_appearance(self.surface, track.node, leaving, track.phase.scale, if (leaving) 1 - track.progress else track.progress, track.done);
+            }
+        }
+    }
+
     fn animationReplies(self: *MacosBackend) void {
         if (self.engine_ptr) |eng| {
             for (self.timeline.replies.items) |reply|
@@ -265,6 +280,7 @@ pub const MacosBackend = struct {
         const self: *MacosBackend = @ptrCast(@alignCast(userdata.?));
         self.timeline.tick(core.trace.now());
         self.drawAnimations(&self.timeline, null);
+        self.drawLayout(&self.timeline);
         self.animationReplies();
         return self.timeline.active();
     }
@@ -364,6 +380,28 @@ pub const MacosBackend = struct {
             if (batch.window) |config| {
                 const size = config.size orelse mount.Size{ .w = 0, .h = 0 };
                 macos_c.macos_configure_window(self.surface, if (config.title) |title| title.ptr else null, if (config.title) |title| title.len else 0, size.w, size.h, config.min_size.w, config.min_size.h, config.bar_height, @intFromBool(config.activate), self.project_id, config.restore_id.ptr, config.restore_id.len);
+            }
+            if (self.generation != batch.generation) {
+                self.timeline.deinit(self.alloc);
+                macos_c.macos_clear_exits(self.surface);
+            }
+            const timeline = if (self.offscreen and self.engine_ptr != null) &self.engine_ptr.?.test_timeline else &self.timeline;
+            if (!self.offscreen and (batch.animations.len != 0 or timeline.layouts.tracks.count() != 0)) {
+                timeline.applyMount(self.alloc, batch.animations, core.trace.now(), batch.items, batch.reduce_motion) catch |err|
+                    std.debug.print("[animation] {s}\n", .{@errorName(err)});
+            }
+            // Deletes are emitted children first. Snapshot the outermost
+            // disappearing view before any of its descendants are detached.
+            if (timeline.layouts.tracks.count() != 0) {
+                var i = batch.items.len;
+                while (i > 0) {
+                    i -= 1;
+                    if (batch.items[i] != .delete) continue;
+                    const id = batch.items[i].delete.id;
+                    if (timeline.layouts.tracks.get(id)) |track| {
+                        if (track.kind == .delete) macos_c.macos_capture_exit(self.surface, id);
+                    }
+                }
             }
             for (batch.items) |*item| {
                 switch (item.*) {
@@ -485,18 +523,14 @@ pub const MacosBackend = struct {
                 batch.keys = null;
                 macos_c.macos_set_key_handler(self.surface, if (self.keys.len > 0) onKey else null);
             }
-            if (self.generation != batch.generation) self.timeline.deinit(self.alloc);
             self.generation = batch.generation;
-            if (batch.animations.len != 0) {
-                self.timeline.apply(self.alloc, batch.animations, core.trace.now()) catch |err|
-                    std.debug.print("[animation] {s}\n", .{@errorName(err)});
+            self.drawAnimations(timeline, batch);
+            self.drawLayout(timeline);
+            if (!self.offscreen) {
                 self.animationReplies();
                 if (self.timeline.active()) macos_c.macos_start_animation(self.surface);
             }
-            if (self.engine_ptr) |eng| {
-                self.drawAnimations(if (self.offscreen) &eng.test_timeline else &self.timeline, batch);
-                self.desktop.apply(eng, batch);
-            }
+            if (self.engine_ptr) |eng| self.desktop.apply(eng, batch);
             if (batch.trace.id != 0) batch.trace.mounted(mount_start, self.offscreen);
             if ((batch.wants_frame or batch.stats.deferred_rows > 0) and !self.offscreen) macos_c.macos_request_frame(self.surface, onFrameCb);
             batch.deinit(te.engine());

@@ -133,6 +133,27 @@ declare module "nsh" {
   }
   export function createMotion(options?: MotionOptions): Motion;
   export const motions: Record<MotionName, MotionPreset>;
+  export type LayoutAnimationType = "easeInEaseOut" | "easeIn" | "easeOut" | "linear" | "keyboard" | "spring" | "bezier";
+  export type LayoutAnimationProperty = "opacity" | "scaleXY" | "scale";
+  export type LayoutAnimationTypes = { readonly [T in LayoutAnimationType]: T };
+  export type LayoutAnimationProperties = { readonly [P in "opacity" | "scaleXY"]: P };
+  export interface LayoutAnimationAnimation extends MotionSpring {
+    type?: LayoutAnimationType; property?: LayoutAnimationProperty; duration?: number; delay?: number;
+    springDamping?: number; bezier?: [number,number,number,number];
+  }
+  export interface LayoutAnimationConfig {
+    duration: number; create?: LayoutAnimationAnimation; update?: LayoutAnimationAnimation; delete?: LayoutAnimationAnimation;
+  }
+  export interface LayoutAnimationPresets { linear: LayoutAnimationConfig; easeInEaseOut: LayoutAnimationConfig; spring: LayoutAnimationConfig }
+  export interface LayoutAnimationModule {
+    Types: LayoutAnimationTypes; Properties: LayoutAnimationProperties; Presets: LayoutAnimationPresets;
+    configureNext(config: LayoutAnimationConfig, onEnd?: () => void): void;
+    create(duration: number, type?: LayoutAnimationType, property?: LayoutAnimationProperty): LayoutAnimationConfig;
+    linear(onEnd?: () => void): void;
+    easeInEaseOut(onEnd?: () => void): void;
+    spring(onEnd?: () => void): void;
+  }
+  export const LayoutAnimation: LayoutAnimationModule;
 
   export type ColorScheme = "light" | "dark";
   export interface Theme {
@@ -257,6 +278,7 @@ declare module "nsh" {
   export interface NodeRef {
     readonly id: NodeId;
     measure(): Promise<Measurement | null>;
+    animateLayout(config?: LayoutAnimationAnimation): void;
   }
   // Platform pointers stay outside the VM.
   export interface ViewRef extends NodeRef {}

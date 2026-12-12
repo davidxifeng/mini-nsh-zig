@@ -43,6 +43,53 @@ double macos_animation_read(NshMacSurface *surface, uint32_t id, uint8_t field) 
         case 2: return layer.transform.m42;
         case 3: return layer.transform.m11;
         case 4: return layer.transform.m22;
+        case 5: return layer.bounds.size.width;
+        case 6: return layer.bounds.size.height;
+        case 7: return surface->exits.count;
         default: return NAN;
     }
+}
+
+// The old JS owner and native view disappear immediately. A non-interactive
+// bitmap layer can continue fading without holding controls or responders.
+void macos_capture_exit(NshMacSurface *s, uint32_t id) {
+    NshHostView *v = s->views[@(id)];
+    if (!v.window || v.isHiddenOrHasHiddenAncestor || NSIsEmptyRect(v.visibleRect)) return;
+    for (NSView *p = v.superview; p; p = p.superview) {
+        if ([p isKindOfClass:NshHostView.class] && s->exits[@(((NshHostView *)p).nodeId)]) return;
+    }
+    NSBitmapImageRep *rep = [v bitmapImageRepForCachingDisplayInRect:v.bounds];
+    if (!rep) return;
+    [v cacheDisplayInRect:v.bounds toBitmapImageRep:rep];
+    CALayer *ghost = [CALayer layer];
+    ghost.frame = [v convertRect:v.bounds toView:s->root_view];
+    ghost.contents = (__bridge NSObject *)rep.CGImage;
+    ghost.zPosition = 1;
+    [s->root_view.layer addSublayer:ghost];
+    if (!s->exits) s->exits = [NSMutableDictionary dictionary];
+    s->exits[@(id)] = ghost;
+}
+
+void macos_clear_exits(NshMacSurface *s) {
+    for (CALayer *layer in s->exits.allValues) [layer removeFromSuperlayer];
+    s->exits = nil;
+}
+
+void macos_appearance(NshMacSurface *s, uint32_t id, bool leaving, bool scale, double amount, bool done) {
+    CALayer *layer = leaving ? s->exits[@(id)] : s->views[@(id)].layer;
+    if (!layer) return;
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
+    if (done && leaving) {
+        [layer removeFromSuperlayer];
+        [s->exits removeObjectForKey:@(id)];
+    } else if (scale) {
+        CGFloat x = (0.5 - layer.anchorPoint.x) * layer.bounds.size.width;
+        CGFloat y = (0.5 - layer.anchorPoint.y) * layer.bounds.size.height;
+        CATransform3D m = CATransform3DMakeTranslation(x, y, 0);
+        layer.transform = CATransform3DTranslate(CATransform3DScale(m, amount, amount, 1), -x, -y, 0);
+    } else {
+        layer.opacity = MIN(1, MAX(0, amount)) * (leaving ? 1 : s->views[@(id)].curOp);
+    }
+    [CATransaction commit];
 }

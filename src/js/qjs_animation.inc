@@ -86,7 +86,7 @@ static void bind_animated_style(NshQjsRuntime *rt, uint32_t id, JSValue style) {
     JS_FreeValue(ctx, res);
 }
 
-static const char *animation_exports[] = {"Easing", "Animated", "AnimatedNode", "AnimatedValue", "createAnimatedValue", "createMotion", "motions"};
+static const char *animation_exports[] = {"Easing", "Animated", "AnimatedNode", "AnimatedValue", "createAnimatedValue", "createMotion", "motions", "LayoutAnimation"};
 
 static int init_animation(JSContext *ctx, JSModuleDef *m) {
     size_t len;
@@ -103,6 +103,7 @@ static int init_animation(JSContext *ctx, JSModuleDef *m) {
     for (int i = 0; i < 4; i++) JS_FreeValue(ctx, args[i]);
     JS_FreeValue(ctx, init);
     if (JS_IsException(api)) return -1;
+    get_rt(ctx)->animate_layout = JS_GetPropertyStr(ctx, api, "animateLayout");
     get_rt(ctx)->animate_style = JS_GetPropertyStr(ctx, api, "bindStyle");
     int status = 0;
     for (size_t i = 0; i < sizeof(animation_exports)/sizeof(*animation_exports); i++) {

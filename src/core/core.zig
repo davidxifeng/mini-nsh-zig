@@ -1343,10 +1343,12 @@ pub const Core = struct {
         if (frame_changed) {
             const follow = node.choice == .indicator and new_frame.w > 0 and new_frame.h > 0 and
                 node.last_frame != null and node.last_frame.?.w > 0 and node.last_frame.?.h > 0;
+            const previous = node.last_frame;
             node.last_frame = new_frame;
             try items.append(self.alloc, .{ .frame = .{
                 .id = id,
                 .rect = new_frame,
+                .previous = previous,
                 .transition_ms = if (force_no_transition or self.theme.reduce_motion or node.slider_part != .none) 0 else if (follow) 280 else node.style.transition_ms,
             } });
         }

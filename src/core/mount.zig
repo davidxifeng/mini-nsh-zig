@@ -60,7 +60,7 @@ pub const MountItem = union(enum) {
     insert: struct { parent: ops.NodeId, child: ops.NodeId, before: ?ops.NodeId },
     remove: struct { id: ops.NodeId },
     delete: struct { id: ops.NodeId },
-    frame: struct { id: ops.NodeId, rect: Rect, transition_ms: u16 = 0 },
+    frame: struct { id: ops.NodeId, rect: Rect, previous: ?Rect = null, transition_ms: u16 = 0 },
     visual_style: struct { id: ops.NodeId, style: ops.VisualStyle },
     text: struct {
         id: ops.NodeId,
@@ -131,6 +131,7 @@ pub const MountBatch = struct {
     keys: ?[]@import("keymap.zig").Binding = null,
     window: ?Window = null,
     wants_frame: bool = false,
+    reduce_motion: bool = false,
     assets: ?*@import("assets.zig").Store = null,
     generation: u64 = 0,
     trace: @import("trace.zig").Stamp = .{},

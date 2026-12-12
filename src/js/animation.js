@@ -281,6 +281,49 @@
     return m;
   }
 
+  function create(duration, type = "easeInEaseOut", property = "opacity") {
+    return {duration, create:{type,property}, update:{type}, delete:{type,property}};
+  }
+  const Presets = {easeInEaseOut:create(300), linear:create(500,"linear"),
+    spring:{...create(700,"linear"),update:{type:"spring",springDamping:0.4}}};
+  function phase(part, duration) {
+    if (!part) return undefined;
+    duration = Math.max(0, part.duration ?? duration ?? 300);
+    const result = {delay:Math.max(0,part.delay ?? 0),scale:part.property === "scaleXY" || part.property === "scale"};
+    if (part.type === "spring") {
+      let {stiffness,damping,mass} = part;
+      if (stiffness == null && damping == null && mass == null) {
+        const ratio = Math.min(1,Math.max(.01,part.springDamping ?? .7));
+        const omega = 6908 / (Math.max(1,duration) * ratio);
+        stiffness = omega*omega;
+        damping = 2*ratio*omega;
+        mass = 1;
+        result.fitted = true;
+      }
+      result.driver = {kind:"spring",to:1,stiffness,damping,mass,duration};
+    } else {
+      const curve = part.type === "bezier" ? part.bezier :
+        ["easeIn","easeOut","linear"].includes(part.type) ? part.type : "easeInOut";
+      result.driver = {to:1,duration,easing:easing(curve)};
+    }
+    return result;
+  }
+  function configure(config, onEnd, node) {
+    const token = typeof onEnd === "function" ? nextRequest++ : 0;
+    const layout = {};
+    for (const key of ["create","update","delete"]) layout[key] = phase(config[key],config.duration);
+    submit(JSON.stringify({op:"layout",node,token,layout}),token,token ? () => onEnd() : undefined);
+  }
+  const LayoutAnimation = {
+    create, Presets, Properties:{opacity:"opacity",scaleXY:"scaleXY"},
+    Types:Object.fromEntries(["easeInEaseOut","easeIn","easeOut","linear","spring","keyboard","bezier"].map(k => [k,k])),
+    configureNext(config,onEnd) { configure(config,onEnd,0); },
+    linear: fn => configure(Presets.linear,fn,0),
+    easeInEaseOut: fn => configure(Presets.easeInEaseOut,fn,0),
+    spring: fn => configure(Presets.spring,fn,0)
+  };
+  function animateLayout(options) { configure({update:options ?? {}},undefined,this.id); }
+
   const names = new Set(["translateX","translateY","rotate","rotateX","rotateY","scale","scaleX","scaleY","perspective"]);
   function bindStyle(node, style, bound) {
     const channels = [];
@@ -296,5 +339,5 @@
     if (bound || channels.length) send({op:"bind",node,channels});
     return channels.length > 0;
   }
-  return {Easing, Animated, AnimatedNode, AnimatedValue, createAnimatedValue, bindStyle, motions, createMotion};
+  return {Easing, Animated, AnimatedNode, AnimatedValue, createAnimatedValue, bindStyle, motions, createMotion, LayoutAnimation, animateLayout};
 })

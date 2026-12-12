@@ -225,9 +225,10 @@ pub const Engine = struct {
             self.core.window_dirty = false;
             self.core.window.size = null;
         }
+        batch.reduce_motion = self.core.theme.reduce_motion;
         if (self.core.tasks.virtual_ns) |now| {
-            if (self.core.animations.items.len != 0) {
-                try self.test_timeline.apply(self.alloc, self.core.animations.items, now);
+            if (self.core.animations.items.len != 0 or self.test_timeline.layouts.tracks.count() != 0) {
+                try self.test_timeline.applyMount(self.alloc, self.core.animations.items, now, batch.items, batch.reduce_motion);
                 for (self.core.animations.items) |packet| packet.deinit();
                 self.core.animations.clearRetainingCapacity();
             } else if (self.test_timeline.active()) self.test_timeline.tick(now);

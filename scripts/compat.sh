@@ -43,6 +43,14 @@ grep -q '3 binding errors' "$tmp/imports.err"
 run_case tests/compat/Exports.tsx --expect-text 'Exports checked' \
   --press 'Exports checked' --expect-text 'Native handler checked'
 run_case tests/compat/Fetch/App.tsx --expect-text "asset fetch passed"
+run_case tests/compat/LayoutAnimation.tsx \
+  --press-id grow --expect-text "Layout 140 ends 0" --expect-frame "box 0 0 140 40" --expect-layer "box width 40" \
+  --advance-ms 100 --expect-layer "box width 90" --press-id shrink --expect-layer "box width 90" \
+  --advance-ms 50 --expect-layer "box width 65" --advance-ms 50 --expect-layer "box width 40" \
+  --press-id toggle --expect-layer "new opacity 0" --advance-ms 100 --expect-layer "new opacity 0.5" \
+  --advance-ms 100 --expect-text "Layout 40 ends 2" --expect-layer "new opacity 1" \
+  --press-id toggle --expect-absent New --expect-layer "box exits 1" --advance-ms 200 --expect-layer "box exits 0" \
+  --reduce-motion on --press-id grow --expect-layer "box width 140" --expect-text "Layout 140 ends 4"
 run_case tests/compat/Motion.tsx --expect-layer "card opacity 0" --advance-ms 50 --expect-layer "card y 24" \
   --advance-ms 100 --expect-layer "card opacity 0.5" --expect-layer "card y 12" --advance-ms 100 --expect-layer "card opacity 1" \
   --press-id turn --advance-ms 50 --expect-animated "card rotate 90" --expect-layer "card scaleX 0" \
@@ -306,6 +314,12 @@ run_reference() {
           read -r id x y w h <<< "$frame"
           frame="$id $x $y~1 $w $h"
         fi
+        # Fourteen text rows at 17pt put both views 3pt below the
+        # reference positions (64 + 14 * 17 = 302). Keep the gap exact.
+        if [[ $name == core-animated && ( $frame == "faded "* || $frame == "box "* ) ]]; then
+          read -r id x y w h <<< "$frame"
+          frame="$id $x $((y + 3)) $w $h"
+        fi
         steps+=(--expect-frame "$frame") ;;
       *) echo "Unknown reference step $line" >&2; exit 1 ;;
     esac
@@ -325,6 +339,7 @@ if [[ -n "${NSH_ROOT:-}" ]]; then
   run_reference core-ref App 6
   run_reference core-error-boundary App 13
   run_reference core-motion App 12
+  run_reference core-animated App 27
   run_reference core-list-anchor App 9
   run_reference core-list-position App 6
   run_reference core-list-initial-end App 7

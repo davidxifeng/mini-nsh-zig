@@ -74,7 +74,7 @@ struct NshQjsRuntime {
     JSValue codecs;
     JSValue picker;
     JSValue keymap, gpu;
-    JSValue layout_handlers, ready_handlers, animation_replies, animate_style, animated_views;
+    JSValue layout_handlers, ready_handlers, animation_replies, animate_style, animate_layout, animated_views;
     JSValue touch_dispatch, touch_handlers[4];
     uint32_t next_context;
     int callback_failed;
@@ -1332,6 +1332,10 @@ static JSValue set_node_ref(JSContext* ctx, uint32_t id, JSValue target, bool li
         return JS_EXCEPTION;
     }
     JSValue key = JS_NewUint32(ctx, id);
+    if (JS_DefinePropertyValueStr(ctx, node, "animateLayout", JS_DupValue(ctx, rt->animate_layout), 0) < 0) {
+        JS_FreeValue(ctx, node);
+        return JS_EXCEPTION;
+    }
     JSValue measure = JS_NewCFunctionData(ctx, js_measure, 0, 0, 1, &key);
     if (JS_IsException(measure) || JS_DefinePropertyValueStr(ctx, node, "measure", measure, 0) < 0) {
         JS_FreeValue(ctx, node);
@@ -2345,7 +2349,7 @@ NshQjsRuntime* qjs_rt_create(const NshJsHostCallbacks* cbs, void* userdata, size
     rt->codecs = JS_UNDEFINED;
     rt->picker = JS_UNDEFINED;
     for (int i = 0; i < 4; i++) rt->touch_handlers[i] = JS_UNDEFINED;
-    rt->animate_style = rt->animated_views = rt->animation_replies = rt->touch_dispatch = rt->ready_handlers = rt->layout_handlers = rt->keymap = rt->gpu = JS_UNDEFINED;
+    rt->animate_layout = rt->animate_style = rt->animated_views = rt->animation_replies = rt->touch_dispatch = rt->ready_handlers = rt->layout_handlers = rt->keymap = rt->gpu = JS_UNDEFINED;
     rt->cbs = *cbs;
     rt->userdata = userdata;
 
@@ -2419,6 +2423,7 @@ void qjs_rt_destroy(NshQjsRuntime* rt) {
     JS_FreeValue(rt->ctx, rt->picker);
     for (int i = 0; i < 4; i++) JS_FreeValue(rt->ctx, rt->touch_handlers[i]);
     JS_FreeValue(rt->ctx, rt->touch_dispatch);
+    JS_FreeValue(rt->ctx, rt->animate_layout);
     JS_FreeValue(rt->ctx, rt->animate_style);
     JS_FreeValue(rt->ctx, rt->animated_views);
     JS_FreeValue(rt->ctx, rt->animation_replies);

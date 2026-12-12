@@ -1,6 +1,7 @@
 // One timeline per surface. Commands are decoded once on the script thread.
 // Playback reads only native state. The test runner supplies a virtual clock.
 const std = @import("std");
+const layout_animation = @import("layout_animation.zig");
 const curve = @import("curve.zig");
 const Allocator = std.mem.Allocator;
 const State = curve.State;
@@ -210,7 +211,8 @@ const Binding = struct {
 
 pub const Reply = struct { token: u32, value: f64, finished: bool };
 pub const Command = struct {
-    op: enum { create, set, offset, extract, flatten, drop, start, stop, cancel, read, restore, bind },
+    op: enum { create, set, offset, extract, flatten, drop, start, stop, cancel, read, restore, bind, layout },
+    layout: ?layout_animation.Config = null,
     channels: []Channel = &.{},
     node: u32 = 0,
     value: f64 = 0,
@@ -230,6 +232,7 @@ pub const Packet = struct {
 };
 
 pub const Timeline = struct {
+    layouts: layout_animation.Player = .{},
     values: std.AutoHashMapUnmanaged(u32, Value) = .empty,
     bindings: std.AutoHashMapUnmanaged(u32, Binding) = .empty,
     running: std.ArrayList(std.json.Parsed(Command)) = .empty,
@@ -243,6 +246,7 @@ pub const Timeline = struct {
         while (bindings.next()) |b| b.packet.deinit();
         self.bindings.deinit(alloc);
         self.replies.deinit(alloc);
+        self.layouts.deinit(alloc);
         self.values.deinit(alloc);
         self.* = .{};
     }
@@ -265,7 +269,7 @@ pub const Timeline = struct {
     }
 
     pub fn active(self: *const Timeline) bool {
-        return self.running.items.len != 0;
+        return self.running.items.len != 0 or self.layouts.playing;
     }
 
     fn finish(self: *Timeline, i: usize, finished: bool) void {
@@ -294,6 +298,8 @@ pub const Timeline = struct {
     pub fn tick(self: *Timeline, now: u64) void {
         const dt = @as(f64, @floatFromInt(now -| (self.last orelse now))) / std.time.ns_per_ms;
         self.last = now;
+        self.layouts.tick(now);
+        self.layouts.deliver(&self.replies);
         var i: usize = 0;
         while (i < self.running.items.len) {
             if (self.running.items[i].value.plan.?.advance(self, dt) != null) self.finish(i, true) else i += 1;
@@ -301,12 +307,19 @@ pub const Timeline = struct {
     }
 
     pub fn apply(self: *Timeline, alloc: Allocator, packets: []Packet, now: u64) !void {
+        return self.applyMount(alloc, packets, now, &.{}, false);
+    }
+
+    pub fn applyMount(self: *Timeline, alloc: Allocator, packets: []Packet, now: u64, items: []const @import("mount.zig").MountItem, reduced: bool) !void {
         // Reserve for every possible completion before touching the graph.
-        try self.replies.ensureUnusedCapacity(alloc, self.running.items.len + packets.len);
+        try self.replies.ensureUnusedCapacity(alloc, self.running.items.len + self.layouts.waiting.items.len + packets.len);
         self.tick(now);
+        try self.layouts.mountChanges(alloc, packets, items, now, reduced);
+        self.layouts.deliver(&self.replies);
         for (packets) |*packet| {
             const cmd = &packet.data.?.value;
             switch (cmd.op) {
+                .layout => {},
                 .bind => {
                     const output = try packet.data.?.arena.allocator().alloc(Sample, cmd.channels.len);
                     const entry = try self.bindings.getOrPut(alloc, cmd.node);
