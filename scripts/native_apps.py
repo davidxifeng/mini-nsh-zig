@@ -5,6 +5,7 @@ from pathlib import Path
 import shutil
 import subprocess
 import tempfile
+import time
 
 repo = Path(__file__).resolve().parents[1]
 parser = argparse.ArgumentParser()
@@ -92,12 +93,66 @@ def settings_window(root, mode, source):
     assert json.loads(prefs.read_text()) == {}
 
 
+def external_change(root, mode, source):
+    """Let the original mymd watcher and conflict handler observe another writer."""
+    print(f"== mymd external changes {mode} ==", flush=True)
+    vault = root / "vault"
+    data = root / "data"
+    vault.mkdir(parents=True)
+    data.mkdir()
+    prefs = data / "storage.json"
+    prefs.write_text(json.dumps({"vault.root": str(vault), "prefs.locale": "en"}))
+    note = vault / "external.md"
+    note.write_text("# Original\n")
+    flags = ["--headless", "--home-dir", root, "--data-dir", data, "--viewport", "1120x760"]
+    steps = ["--await-native", "5000", "--expect-window-title", "StoatMD — vault",
+             "--expect-text", "external", "--editor", r'document-editor {"expect":"# Original\n"}',
+             "--await-text", "10000 Reloaded from disk", "--await-native", "5000",
+             "--editor", r'document-editor {"expect":"# Changed 桜\n"}']
+    for action, expected, status in (("reload", "# Disk\n", "Reloaded from disk"),
+                                     ("keep", "草稿 # Incoming\n", "Saved")):
+        steps.extend(["--await-text", "5000 " + action, "--press-id", f"sidebar-row-{action}.md",
+                      "--await-native", "5000", "--editor", r'document-editor {"expect":"# Incoming\n","select":[0,0]}',
+                      "--editor", r'document-editor {"insert":"草稿 ","expect":"草稿 # Incoming\n"}',
+                      "--await-alert", "5000 File changed on disk",
+                      "--answer-alert", json.dumps({"title": "File changed on disk", "action": action}),
+                      "--await-text", "5000 " + status, "--await-native", "5000",
+                      "--editor", "document-editor " + json.dumps({"expect": expected})])
+
+    with subprocess.Popen([*app, *flags, mode, source, *steps]) as proc:
+        # openNote saves this only after reading the file and capturing its mtime.
+        def selected(name):
+            end = time.monotonic() + 12
+            while json.loads(prefs.read_text()).get("vault.lastNote:" + str(vault)) != name:
+                if proc.poll() is not None or time.monotonic() >= end:
+                    raise RuntimeError(f"mymd did not select {name}")
+                time.sleep(0.01)
+
+        try:
+            selected(note.name)
+            note.write_text("# Changed 桜\n")
+            for name in ("reload.md", "keep.md"):
+                (vault / name).write_text("# Incoming\n")
+            for name in ("reload.md", "keep.md"):
+                selected(name)
+                (vault / name).write_text("# Disk\n")
+            if proc.wait(timeout=15):
+                raise RuntimeError("mymd external edit check failed")
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+    assert note.read_text() == "# Changed 桜\n"
+    assert (vault / "reload.md").read_text() == "# Disk\n"
+    assert (vault / "keep.md").read_text() == "草稿 # Incoming\n"
+
+
 def full_notebook(directory):
     """Run the original app, including its menu, timers and native Rust Vault."""
     entry = args.mymd / "App.tsx"
     packed = directory / "mymd.nshbc"
     run("--compile", entry, "-o", packed)
     for mode, source in (("--tsx", entry), ("--bytecode", packed)):
+        external_change(directory / ("watch-" + mode[2:]), mode, source)
         settings_window(directory / ("settings-" + mode[2:]), mode, source)
         print(f"== mymd notebook {mode} ==", flush=True)
         root = directory / mode[2:]
