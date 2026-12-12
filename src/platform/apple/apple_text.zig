@@ -33,8 +33,8 @@ const apple_text = struct {
         width: f32,
         height: f32,
     ) ?*anyopaque;
-    extern fn macos_rich_measure([*]const u8, usize, [*]const ops.TextRun, usize, f32, bool, f32) AppleTextSize;
-    extern fn macos_rich_layout([*]const u8, usize, [*]const ops.TextRun, usize, f32, bool, f32, f32, f32, f32) ?*anyopaque;
+    extern fn macos_rich_measure([*]const u8, usize, [*]const ops.TextRun, usize, f32, bool, f32, *const ops.Paragraph) AppleTextSize;
+    extern fn macos_rich_layout([*]const u8, usize, [*]const ops.TextRun, usize, f32, bool, f32, f32, f32, f32, *const ops.Paragraph) ?*anyopaque;
     extern fn apple_lines_measure([*]const u8, usize, f32, u8, f32, *const ops.Paragraph) AppleTextSize;
     extern fn apple_lines_layout([*]const u8, usize, f32, u8, *const [4]f32, f32, f32, *const ops.Paragraph) ?*anyopaque;
     extern fn apple_text_release(frame_ref: ?*anyopaque) void;
@@ -57,7 +57,7 @@ pub const AppleTextEngine = struct {
     fn measureImpl(_: *anyopaque, text: []const u8, runs: []const ops.TextRun, font_size: f32, bold: bool, paragraph: ops.Paragraph, max_width: ?f32) mount.Size {
         const ptr: ?[*]const u8 = if (text.len > 0) text.ptr else null;
         if (@import("builtin").os.tag == .macos and runs.len != 0) {
-            const rich = apple_text.macos_rich_measure(text.ptr, text.len, runs.ptr, runs.len, font_size, bold, max_width orelse 0);
+            const rich = apple_text.macos_rich_measure(text.ptr, text.len, runs.ptr, runs.len, font_size, bold, max_width orelse 0, &paragraph);
             return .{ .w = rich.width, .h = rich.height };
         }
         if (@import("builtin").os.tag == .macos and paragraph.hasLayout()) {
@@ -78,7 +78,7 @@ pub const AppleTextEngine = struct {
     fn layoutImpl(_: *anyopaque, text: []const u8, runs: []const ops.TextRun, font_size: f32, bold: bool, paragraph: ops.Paragraph, color: ops.Color, width: f32, height: f32) mount.TextHandle {
         const ptr: ?[*]const u8 = if (text.len > 0) text.ptr else null;
         if (@import("builtin").os.tag == .macos and runs.len != 0)
-            return apple_text.macos_rich_layout(text.ptr, text.len, runs.ptr, runs.len, font_size, bold, color.r, color.g, color.b, color.a);
+            return apple_text.macos_rich_layout(text.ptr, text.len, runs.ptr, runs.len, font_size, bold, color.r, color.g, color.b, color.a, &paragraph);
         if (@import("builtin").os.tag == .macos and paragraph.hasLayout())
             return apple_text.apple_lines_layout(text.ptr, text.len, font_size, @intFromBool(bold), &.{ color.r, color.g, color.b, color.a }, width, height, &paragraph);
         return apple_text.apple_text_layout(

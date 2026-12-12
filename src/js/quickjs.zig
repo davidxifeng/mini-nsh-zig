@@ -449,6 +449,8 @@ const NshJsStyle = extern struct {
     font_size: f32,
     has_font_bold: u8,
     font_bold: u8,
+    italic: u8,
+    decoration: u8,
     paragraph_mask: u8,
     paragraph: ops.Paragraph,
 
@@ -1167,6 +1169,7 @@ pub const QuickJsRuntime = struct {
             9 => .alert_dialog,
             10 => .popup,
             11 => .editor,
+            12 => .span,
             else => .view,
         };
         self.core.pushOp(.{ .create = .{ .id = id, .tag = tag } }) catch {};
@@ -1363,6 +1366,9 @@ pub const QuickJsRuntime = struct {
         if (js_st.has_transition_ms != 0) style.transition_ms = js_st.transition_ms;
         if (js_st.has_tint != 0) style.tint_color = toColor(js_st.tint_rgba);
         if (js_st.object_fit != 0) style.object_fit = @fromBackingInt(@intCast(js_st.object_fit - 1));
+        style.text_mask = .{ .color = js_st.has_text_color != 0, .size = js_st.has_font_size != 0, .weight = js_st.has_font_bold != 0 };
+        if (js_st.italic != 0) style.italic = js_st.italic == 2;
+        if (js_st.decoration != 0) style.decoration = @fromBackingInt(@intCast(js_st.decoration - 1));
         if (js_st.has_text_color != 0) style.text_color = toColor(js_st.text_rgba);
         if (js_st.has_font_size != 0) style.font_size = js_st.font_size;
         if (js_st.paragraph_mask != 0) {

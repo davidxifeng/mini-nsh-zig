@@ -25,6 +25,7 @@ pub const Tag = enum(u8) {
     alert_dialog = 9,
     popup = 10,
     editor = 11,
+    span = 12, // Logical range inside a Text, without a platform view or Taffy box.
 
     pub fn isOverlay(self: Tag) bool {
         return self == .overlay or self == .dialog or self == .alert_dialog or self == .popup;
@@ -303,6 +304,15 @@ pub const Style = struct {
     text_color: Color = Color.fromHex(0x111827, 1.0),
     font_size: f32 = 14,
     font_bold: bool = false,
+    // Explicit defaults such as normal weight must override a bold parent.
+    text_mask: packed struct(u8) {
+        color: bool = false,
+        size: bool = false,
+        weight: bool = false,
+        rest: u5 = 0,
+    } = .{},
+    italic: ?bool = null,
+    decoration: ?enum { none, underline, strike } = null,
     paragraph: Paragraph = .{},
     paragraph_mask: u8 = 0,
     tracking_em: bool = false,

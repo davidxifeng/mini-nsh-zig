@@ -697,7 +697,7 @@ declare module "nsh" {
   }
   export type GpuViewProps<P> = ViewProps & P;
   type TextValue = string | number | null | undefined;
-  type TextChild = TextValue | (() => TextValue);
+  type TextChild = TextValue | JSX.Element | (() => TextValue);
   export interface TextProps extends CommonProps<TextStyle, TextRef> {
     children?: TextChild | readonly TextChild[];
   }

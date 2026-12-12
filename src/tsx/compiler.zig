@@ -50,6 +50,7 @@ pub fn compileLocated(alloc: std.mem.Allocator, src: []const u8, offset: *usize,
     try out.appendSlice(alloc, "import * as __rt from \"nsh:rt\";\n");
     if (p.has_tooltips) try out.appendSlice(alloc, "import { __tooltip as __nsh_tooltip } from \"nsh/base\";\n");
     if (p.has_class_lists) try out.appendSlice(alloc, @embedFile("../js/classes.js"));
+    if (p.inline_expressions != 0) try out.appendSlice(alloc, @embedFile("inline_text.js"));
     if (p.has_viewability) try out.appendSlice(alloc, @embedFile("viewability.js"));
     if (p.has_refs) {
         try out.appendSlice(alloc,
@@ -136,6 +137,8 @@ const Parser = struct {
     has_refs: bool = false,
     has_tooltips: bool = false,
     has_class_lists: bool = false,
+    text_expr: bool = false,
+    inline_expressions: u32 = 0,
     templates_enabled: ?bool = null,
     tags: std.StringHashMapUnmanaged([]const u8) = .empty,
     nesting: std.ArrayList(struct { kind: u8, declaring: bool = false }) = .empty,
@@ -954,7 +957,14 @@ const Parser = struct {
                 self.pos = start;
                 if (generic and self.tryStripCallTypeArgs()) continue;
                 if (fragment or (name.len > 0 and (isUpper(name[0]) or member))) {
-                    _ = try self.compileJsxElement(out, null, false);
+                    const span = self.text_expr and std.mem.eql(u8, self.tagBinding(name), "Text");
+                    if (span) {
+                        self.inline_expressions += 1;
+                        // Distinguish a node from a numeric child of a ternary.
+                        try out.appendSlice(self.alloc, "({span:");
+                    }
+                    _ = try self.compileJsxElement(out, null, false, span);
+                    if (span) try out.appendSlice(self.alloc, "})");
                     can_assert = true;
                     self.jsx_allowed = false;
                     continue;
@@ -1164,13 +1174,14 @@ const Parser = struct {
         source: usize,
         bare: ?[]const u8,
     };
-    const Lowered = union(enum) { jsx, region, statement, tree: Tree };
+    const Lowered = union(enum) { span, jsx, region, statement, tree: Tree };
 
     const ChildNode = union(enum) {
         tree: Tree,
         text: []const u8,
         expr: []u8,
         jsx: []u8,
+        span: []u8,
         region: []u8,
         statement: []u8,
 
@@ -1178,7 +1189,7 @@ const Parser = struct {
             for (children.items) |ch| switch (ch) {
                 .text => {},
                 .tree => |tree| alloc.free(tree.desc),
-                .jsx, .region, .expr, .statement => |code| alloc.free(code),
+                .span, .jsx, .region, .expr, .statement => |code| alloc.free(code),
             };
             children.deinit(alloc);
         }
@@ -1260,7 +1271,10 @@ const Parser = struct {
 
     // Direct If/Each children write a statement against the existing host.
     // In value positions every tag produces an expression.
-    fn compileJsxElement(self: *Parser, out: *std.ArrayList(u8), parent: ?u32, child_value: bool) CompileError!Lowered {
+    fn compileJsxElement(self: *Parser, out: *std.ArrayList(u8), parent: ?u32, child_value: bool, in_text: bool) CompileError!Lowered {
+        const prev_text = self.text_expr;
+        self.text_expr = false;
+        defer self.text_expr = prev_text;
         const source = self.pos;
         const start = out.items.len;
         try self.mark(out);
@@ -1271,7 +1285,7 @@ const Parser = struct {
         defer ChildNode.release(&children, self.alloc);
         if (self.peek() == '>') {
             self.pos += 1;
-            try self.parseJsxChildren("", &children, null);
+            try self.parseJsxChildren("", &children, null, false);
             try self.emitValues(children.items, out, true, false);
             return .jsx;
         }
@@ -1343,7 +1357,9 @@ const Parser = struct {
             }
         }
 
-        const host = @import("../js/api.zig").hostTag(tag_name);
+        const is_text = std.mem.eql(u8, tag_name, "Text");
+        const span = in_text and is_text;
+        const host: ?[]const u8 = if (span) "span" else @import("../js/api.zig").hostTag(tag_name);
         const host_id = if (host != null) self.nextTemp() else null;
         // Only a styled Scroll needs an extra view. Reserve the children’s
         // target before parsing so If/Each anchors mount inside it as well.
@@ -1356,7 +1372,7 @@ const Parser = struct {
             self.pos += 2;
         } else if (self.peek() == '>') {
             self.pos += 1;
-            try self.parseJsxChildren(spelling, &children, target_id);
+            try self.parseJsxChildren(spelling, &children, target_id, is_text);
         } else {
             return error.UnexpectedEof;
         }
@@ -1408,7 +1424,7 @@ const Parser = struct {
             }
 
             if (std.mem.eql(u8, tag_name, "Text")) {
-                try self.emitTextChildren(id, children.items, out);
+                try self.emitParagraph(id, children.items, out);
             } else {
                 for (children.items) |ch| {
                     switch (ch) {
@@ -1430,7 +1446,7 @@ const Parser = struct {
                                 } else try out.print(self.alloc, "  __rt.insert(_el{d}, {s});\n", .{ target_id.?, trimmed });
                             }
                         },
-                        .region => unreachable,
+                        .span, .region => unreachable,
                         .statement => |code| try out.appendSlice(self.alloc, code),
                         .text => {},
                     }
@@ -1557,7 +1573,7 @@ const Parser = struct {
             try self.emitProps(out, attrs.items, children.items, has_spread, false);
             try out.append(self.alloc, ')');
         }
-        return .jsx;
+        return if (span) .span else .jsx;
     }
 
     // Keep plain signals and callbacks intact. Capture the base and key of a
@@ -1736,7 +1752,7 @@ const Parser = struct {
         if (array) try out.append(self.alloc, ']');
     }
 
-    fn parseJsxChildren(self: *Parser, tag_name: []const u8, children: *std.ArrayList(ChildNode), parent: ?u32) CompileError!void {
+    fn parseJsxChildren(self: *Parser, tag_name: []const u8, children: *std.ArrayList(ChildNode), parent: ?u32, in_text: bool) CompileError!void {
         while (self.pos < self.src.len) {
             if (self.startsWith("</")) {
                 self.pos += 2;
@@ -1754,13 +1770,14 @@ const Parser = struct {
                 if (self.startsWith("<>")) {
                     // Flatten directly nested fragments at compile time.
                     self.pos += 2;
-                    try self.parseJsxChildren("", children, parent);
+                    try self.parseJsxChildren("", children, parent, in_text);
                 } else {
                     var cbuf: std.ArrayList(u8) = .empty;
                     defer cbuf.deinit(self.alloc);
                     try children.ensureUnusedCapacity(self.alloc, 1);
-                    const child = try self.compileJsxElement(&cbuf, parent, true);
+                    const child = try self.compileJsxElement(&cbuf, parent, true, in_text);
                     children.appendAssumeCapacity(switch (child) {
+                        .span => .{ .span = try cbuf.toOwnedSlice(self.alloc) },
                         .tree => |tree| .{ .tree = tree },
                         .region => .{ .region = try cbuf.toOwnedSlice(self.alloc) },
                         .statement => .{ .statement = try cbuf.toOwnedSlice(self.alloc) },
@@ -1774,10 +1791,19 @@ const Parser = struct {
                 var ebuf: std.ArrayList(u8) = .empty;
                 errdefer ebuf.deinit(self.alloc);
                 self.jsx_allowed = true;
+                const before = self.inline_expressions;
+                const prev_text = self.text_expr;
+                self.text_expr = in_text;
+                defer self.text_expr = prev_text;
                 try self.compileUntil(&ebuf, '}');
                 if (self.peek() != '}') return error.UnexpectedEof;
                 self.pos += 1;
-                try children.append(self.alloc, .{ .expr = try ebuf.toOwnedSlice(self.alloc) });
+                try children.ensureUnusedCapacity(self.alloc, 1);
+                if (in_text and before != self.inline_expressions) {
+                    const expr = try std.fmt.allocPrint(self.alloc, "__nsh_inline(() => ({s}))", .{ebuf.items});
+                    ebuf.deinit(self.alloc);
+                    children.appendAssumeCapacity(.{ .span = expr });
+                } else children.appendAssumeCapacity(.{ .expr = try ebuf.toOwnedSlice(self.alloc) });
                 continue;
             }
             const txt_start = self.pos;
@@ -1809,7 +1835,7 @@ const Parser = struct {
                         }
                     }
                 },
-                .tree, .statement => unreachable,
+                .span, .tree, .statement => unreachable,
             }
         }
         if (count == 1 and expr_item != null) {
@@ -1818,6 +1844,31 @@ const Parser = struct {
         const inner = try self.collapseChildrenExpr(children);
         defer self.alloc.free(inner);
         return std.fmt.allocPrint(self.alloc, "() => ({s})", .{inner});
+    }
+
+    // Adjacent raw values share a binding. A plain Text keeps its original
+    // single setText/bindText path, including the static template fast path.
+    fn emitParagraph(self: *Parser, id: u32, children: []const ChildNode, out: *std.ArrayList(u8)) CompileError!void {
+        var start: usize = 0;
+        for (children, 0..) |child, i| {
+            if (child != .span) continue;
+            try self.emitRawSpan(id, children[start..i], out);
+            try out.print(self.alloc, "  __rt.insert(_el{d}, {s});\n", .{ id, child.span });
+            start = i + 1;
+        }
+        if (start == 0) return self.emitTextChildren(id, children, out);
+        try self.emitRawSpan(id, children[start..], out);
+    }
+
+    fn emitRawSpan(self: *Parser, parent: u32, children: []const ChildNode, out: *std.ArrayList(u8)) CompileError!void {
+        if (children.len == 0) return;
+        const start = out.items.len;
+        const id = self.nextTemp();
+        try out.print(self.alloc, "  const _el{d} = __rt.element(\"span\");\n", .{id});
+        const before = out.items.len;
+        try self.emitTextChildren(id, children, out);
+        if (before == out.items.len) return out.shrinkRetainingCapacity(start);
+        try out.print(self.alloc, "  __rt.insert(_el{d}, _el{d});\n", .{ parent, id });
     }
 
     fn emitTextChildren(self: *Parser, id: u32, children: []const ChildNode, out: *std.ArrayList(u8)) CompileError!void {

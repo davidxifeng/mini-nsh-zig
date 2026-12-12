@@ -905,6 +905,10 @@ static void parse_style_obj(JSContext* ctx, JSValue obj, NshJsStyle* st) {
         if (parse_color(ctx, v, st->text_rgba)) st->has_text_color = 1;
         JS_FreeValue(ctx, v);
     }
+    static const char *const font_styles[] = {"normal","italic",NULL};
+    static const char *const decorations[] = {"none","underline","line-through",NULL};
+    if (style_enum(ctx,obj,"fontStyle",font_styles,&option)) st->italic = option + 1;
+    if (style_enum(ctx,obj,"textDecorationLine",decorations,&option)) st->decoration = option + 1;
     parse_paragraph(ctx, obj, st);
     if (read_f32_prop(ctx, obj, "fontSize", &st->font_size)) st->has_font_size = 1;
     {
@@ -1156,6 +1160,7 @@ static JSValue js_rt_element(JSContext* ctx, JSValue this_val, int argc, JSValue
             if (strcmp(s, "text") == 0) tag = 1;
             else if (strcmp(s, "input") == 0) tag = 2;
             else if (strcmp(s, "editor") == 0) tag = 11;
+            else if (strcmp(s, "span") == 0) tag = 12;
             else if (strcmp(s, "scroll") == 0) tag = 3;
             else if (strcmp(s, "image") == 0) tag = 4;
             else if (strcmp(s, "overlay") == 0) tag = 5;

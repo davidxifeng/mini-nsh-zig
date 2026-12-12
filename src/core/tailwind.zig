@@ -76,6 +76,7 @@ pub fn parseWithTheme(class_str: []const u8, theme: *const Theme) ParsedClasses 
             applyBaseToken(resolver, &out, tok);
         }
     }
+    out.style.text_mask = .{ .color = out.has_text_color, .size = out.has_font_size, .weight = out.has_font_bold };
     return out;
 }
 
@@ -387,6 +388,14 @@ fn applyBaseToken(resolver: Resolver, out: *ParsedClasses, tok: []const u8) void
         out.style.paragraph.overflow = .clip;
     } else if (std.mem.eql(u8, tok, "text-ellipsis")) {
         out.style.paragraph.overflow = .ellipsis;
+    } else if (std.mem.eql(u8, tok, "italic") or std.mem.eql(u8, tok, "not-italic")) {
+        out.style.italic = tok[0] == 'i';
+    } else if (std.mem.eql(u8, tok, "underline")) {
+        out.style.decoration = .underline;
+    } else if (std.mem.eql(u8, tok, "line-through")) {
+        out.style.decoration = .strike;
+    } else if (std.mem.eql(u8, tok, "no-underline")) {
+        out.style.decoration = .none;
     } else if (std.mem.eql(u8, tok, "font-mono")) {
         out.style.paragraph.mono = 1;
     } else if (std.mem.cutPrefix(u8, tok, "leading-")) |v| {

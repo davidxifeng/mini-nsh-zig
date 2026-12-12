@@ -81,6 +81,17 @@ run_case tests/compat/AccessibleGroups.tsx --viewport 340x260 \
   --press-id disable --expect-accessibility 'orb {"focusable":false}' \
   --expect-accessibility 'details {"element":false}' --press-id disable \
   --expect-accessibility 'details {"element":true,"children":1}' --expect-accessibility 'orb {"focusable":true}'
+run_case tests/compat/NestedText.tsx --viewport 320x200 \
+  --expect-text '声🌸桜音' --expect-text '0 （読む）!' \
+  --editor 'caption {"expect":"声🌸桜音","span":{"at":2,"color":"#ff0000","fontSize":18,"alignment":"center"}}' \
+  --editor 'caption {"span":{"at":3,"color":"#00ff00"}}' \
+  --editor 'conditional {"expect":"声🌸桜音","span":{"at":3,"bold":false}}' \
+  --editor 'note {"span":{"at":3,"fontSize":14,"letterSpacing":1,"bold":false,"italic":true,"color":"#00ff00"}}' \
+  --editor 'note {"span":{"at":6,"fontSize":18,"bold":true}}' --press-id next \
+  --editor 'caption {"span":{"at":3,"color":"#ff0000"}}' --editor 'caption {"span":{"at":4,"color":"#00ff00"}}' \
+  --editor 'conditional {"span":{"at":3,"bold":true}}' --press-id next \
+  --editor 'conditional {"expect":"声🌸桜音","span":{"at":4,"bold":true}}' --press-id next \
+  --editor 'conditional {"expect":"声🌸桜音","span":{"at":4,"bold":false}}'
 run_case tests/compat/Overflow.tsx --viewport 240x240 \
   --expect-layer 'box clipped 1' --expect-frame 'child 0 0 120 40' --expect-layer 'rounded clipped 0' \
   --expect-layer 'static clipped 1' --expect-layer 'utility clipped 1' --expect-layer 'viewport clipped 1' \

@@ -1025,6 +1025,14 @@ static BOOL editor_check_span(NSTextView<NshSyntaxClient> *v, NSDictionary *spec
         if ([key isEqual:@"token"]) {
             NSUInteger kind = [attrs[@"NshSyntax"] unsignedIntegerValue];
             if (kind >= syntax_names().count || ![syntax_names()[kind] isEqual:expected]) return NO;
+        } else if ([key isEqual:@"fontSize"]) {
+            if (![expected isKindOfClass:NSNumber.class] ||
+                fabs([attrs[NSFontAttributeName] pointSize] - [expected doubleValue]) > 0.001) return NO;
+        } else if ([key isEqual:@"alignment"]) {
+            NSTextAlignment alignment = [attrs[NSParagraphStyleAttributeName] alignment];
+            NSString *name = alignment == NSTextAlignmentCenter ? @"center" : alignment == NSTextAlignmentRight ?
+                @"right" : alignment == NSTextAlignmentLeft ? @"left" : alignment == NSTextAlignmentJustified ? @"justify" : @"auto";
+            if (![expected isEqual:name]) return NO;
         } else if ([key isEqual:@"letterSpacing"]) {
             if (![expected isKindOfClass:NSNumber.class] ||
                 fabs([attrs[NSKernAttributeName] doubleValue] - [expected doubleValue]) > 0.0001) return NO;

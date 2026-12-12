@@ -1,0 +1,141 @@
+//! Flatten only dirty Text roots. Spans retain their bindings and test IDs,
+//! while layout and AppKit see one UTF-8 paragraph with UTF-16 run ends.
+const std = @import("std");
+const ops = @import("ops.zig");
+const Run = ops.TextRun;
+const Allocator = std.mem.Allocator;
+
+// Keep in sync with text_run.h.
+const bold = 1;
+const italic = 2;
+const strike = 4;
+const mono = 8;
+const underline = 16;
+const foreground = 64;
+const background = 128;
+const resolved = 256;
+
+const Format = struct {
+    color: ops.Color,
+    bg: ?ops.Color = null,
+    opacity: f32 = 1,
+    size: f32,
+    flags: u32,
+    tracking: f32,
+    height: f32,
+
+    fn cascade(self: Format, s: *const ops.Style) Format {
+        var f = self;
+        if (s.text_mask.color) f.color = s.text_color;
+        if (s.text_mask.size) f.size = s.font_size;
+        if (s.text_mask.weight) f.set(bold, s.font_bold);
+        if (s.italic) |v| f.set(italic, v);
+        if (s.decoration) |v| {
+            f.set(underline, v == .underline);
+            f.set(strike, v == .strike);
+        }
+        if (s.bg) |v| f.bg = v;
+        f.opacity *= std.math.clamp(s.opacity, 0, 1);
+        if (s.paragraph.mono != 0 or s.paragraph_mask & 64 != 0) f.set(mono, s.paragraph.mono != 0);
+        if (s.paragraph.line_height != 0 or s.paragraph_mask & 2 != 0) f.height = s.paragraph.line_height;
+        if (s.paragraph.tracking != 0 or s.paragraph_mask & 4 != 0) {
+            f.tracking = s.paragraph.tracking;
+            if (s.tracking_em and s.font_size > 0) f.tracking *= f.size / s.font_size;
+        }
+        return f;
+    }
+
+    fn set(self: *Format, flag: u32, enabled: bool) void {
+        if (enabled) self.flags |= flag else self.flags &= ~flag;
+    }
+
+    fn run(self: Format, end: u32) Run {
+        const c = self.color;
+        const b = self.bg orelse ops.Color.transparent;
+        return .{ .end = end, .link = 0, .size = self.size, .tracking = self.tracking, .line_height = self.height, .flags = self.flags | resolved | foreground | @as(u32, if (self.bg != null) background else 0), .color = .{ c.r, c.g, c.b, c.a * self.opacity }, .background = .{ b.r, b.g, b.b, b.a * self.opacity } };
+    }
+};
+
+// A playback boundary can move every frame, leaving every glyph in place.
+// Compare metric ranges without treating a new color boundary as a reflow.
+fn sameMetrics(old: []const Run, next: []const Run) bool {
+    var i: usize = 0;
+    var j: usize = 0;
+    while (i < old.len and j < next.len) {
+        const a = old[i];
+        const b = next[j];
+        if (a.size != b.size or a.tracking != b.tracking or a.line_height != b.line_height or
+            (a.flags ^ b.flags) & (bold | italic | mono) != 0) return false;
+        if (a.end <= b.end) i += 1;
+        if (b.end <= a.end) j += 1;
+    }
+    return i == old.len and j == next.len;
+}
+
+pub const Builder = struct {
+    bytes: std.ArrayList(u8) = .empty,
+    runs: std.ArrayList(Run) = .empty,
+
+    pub fn deinit(self: *Builder, alloc: Allocator) void {
+        self.bytes.deinit(alloc);
+        self.runs.deinit(alloc);
+    }
+
+    fn append(self: *Builder, tree: anytype, node: anytype, format: Format) !void {
+        for (node.children.items) |id| {
+            const span = tree.getNode(id) orelse continue;
+            if (span.tag != .span or span.style.display == .none) continue;
+            const f = format.cascade(&span.style);
+            if (span.children.items.len != 0) {
+                try self.append(tree, span, f);
+                continue;
+            }
+            const text = span.text_content;
+            if (text.len == 0) continue;
+            try self.bytes.appendSlice(tree.alloc, text);
+            const offset = if (self.runs.getLastOrNull()) |last| last.end else 0;
+            const length = try std.unicode.calcUtf16LeLen(text);
+            if (length > std.math.maxInt(u32) - offset) return error.TextTooLong;
+            const run = f.run(offset + @as(u32, @intCast(length)));
+            if (self.runs.items.len != 0) {
+                const last = &self.runs.items[self.runs.items.len - 1];
+                if (std.mem.eql(u8, std.mem.asBytes(last)[4..], std.mem.asBytes(&run)[4..])) {
+                    last.end = run.end;
+                    continue;
+                }
+            }
+            try self.runs.append(tree.alloc, run);
+        }
+    }
+
+    pub fn update(self: *Builder, tree: anytype, node: anytype) !bool {
+        self.bytes.clearRetainingCapacity();
+        self.runs.clearRetainingCapacity();
+        const style = &node.style;
+        var base = Format{ .color = style.text_color, .size = style.font_size, .flags = 0, .tracking = style.paragraph.tracking, .height = style.paragraph.line_height };
+        base.set(bold, style.font_bold);
+        base.set(italic, style.italic orelse false);
+        base.set(mono, style.paragraph.mono != 0);
+        base.set(underline, style.decoration == .underline);
+        base.set(strike, style.decoration == .strike);
+        try self.append(tree, node, base);
+        const changed = !std.mem.eql(u8, node.text_content, self.bytes.items);
+        const runs = self.runs.items;
+        if (!changed and std.mem.eql(u8, std.mem.sliceAsBytes(node.text_runs), std.mem.sliceAsBytes(runs))) return false;
+        const layout = changed or !sameMetrics(node.text_runs, runs);
+        if (changed) {
+            const copy = try tree.alloc.dupe(u8, self.bytes.items);
+            tree.alloc.free(node.text_content);
+            node.text_content = copy;
+        }
+        if (runs.len == node.text_runs.len) {
+            @memcpy(node.text_runs, runs);
+        } else {
+            const copy = try tree.alloc.dupe(Run, runs);
+            tree.alloc.free(node.text_runs);
+            node.text_runs = copy;
+        }
+        node.text_dirty = true;
+        return layout;
+    }
+};

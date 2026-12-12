@@ -527,6 +527,48 @@ test "engine: dedicated engine thread isolates core/quickjs and coalesces events
     try testing.expectEqual(@as(f32, 430), eng.core.viewport.w);
 }
 
+test "nested Text moves playback boundaries without child views, measuring or flex layout" {
+    const alloc = testing.allocator;
+    var te = core.mount.MockTextEngine{};
+    var rec = RecordingSink.init(alloc);
+    defer rec.deinit(te.engine());
+    var eng = try core.engine.Engine.init(alloc, .{ .w = 320, .h = 200 }, te.engine(), rec.sink());
+    defer eng.deinit();
+    var qjs = try js.quickjs.QuickJsRuntime.init(alloc, &eng.ui);
+    defer qjs.deinit();
+    const code = try tsx.compile(alloc,
+        \\import { mount, Text, View, signal } from "nsh";
+        \\const i = signal(2);
+        \\const message = "🌸かき";
+        \\mount(() => <View onPress={() => i.set(i() + 1)}>
+        \\  <Text><Text>{message.slice(0,i())}</Text><Text class="opacity-50">{message.slice(i())}</Text></Text>
+        \\</View>);
+    );
+    defer alloc.free(code);
+    try qjs.evalModule("lyrics.js", code);
+    _ = try eng.commitAndSubmit();
+    const line = eng.core.getNode(3).?;
+    try testing.expectEqualStrings("🌸かき", line.text_content);
+    try testing.expectEqual(2, line.text_runs.len);
+    try testing.expectEqual(2, line.text_runs[0].end);
+    try testing.expectEqual(4, line.text_runs[1].end);
+    try testing.expectEqual(@as(f32, 0.5), line.text_runs[1].color[3]);
+    for (rec.lastBatch().items) |item| switch (item) {
+        .create => |c| try testing.expect(c.tag != .span),
+        .insert => |i| try testing.expect(i.parent != 3),
+        else => {},
+    };
+    for (3..5) |end| {
+        qjs.dispatchPress(2);
+        const stats = try eng.commitAndSubmit();
+        try testing.expectEqual(0, stats.text_measures);
+        try testing.expect(!stats.layout_ran);
+        try testing.expectEqual(1, stats.items_emitted);
+        try testing.expectEqual(3, rec.lastBatch().items[0].text.id);
+        try testing.expectEqual(end, eng.core.getNode(3).?.text_runs[0].end);
+    }
+}
+
 test "described-by publishes only changed help and ignores detached regions" {
     const alloc = testing.allocator;
     var te = core.mount.MockTextEngine{};

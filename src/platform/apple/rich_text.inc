@@ -7,7 +7,7 @@ static NSColor *run_color(const float *rgba) {
 }
 
 static NSAttributedString *rich_string(const char *bytes, size_t len, const NshTextRun *runs,
-                                       size_t count, float size, bool bold, NSColor *color) {
+                                       size_t count, float size, bool bold, NSColor *color, const NshParagraph *paragraph) {
     NSString *text = [[NSString alloc] initWithBytes:bytes length:len encoding:NSUTF8StringEncoding] ?: @"";
     NSMutableAttributedString *str = [[NSMutableAttributedString alloc] initWithString:text];
     NSUInteger start = 0;
@@ -17,7 +17,7 @@ static NSAttributedString *rich_string(const char *bytes, size_t len, const NshT
         if (end <= start) continue;
         uint32_t flags = run->flags;
         CGFloat pt = run->size > 0 ? run->size : size;
-        CGFloat weight = (bold || (flags & NSH_BOLD)) ? NSFontWeightBold : NSFontWeightRegular;
+        CGFloat weight = ((bold && !(flags & NSH_RESOLVED)) || (flags & NSH_BOLD)) ? NSFontWeightBold : NSFontWeightRegular;
         NSFont *font = flags & NSH_MONO ? [NSFont monospacedSystemFontOfSize:pt weight:weight]
                                         : [NSFont systemFontOfSize:pt weight:weight];
         if (flags & NSH_ITALIC) {
@@ -35,9 +35,15 @@ static NSAttributedString *rich_string(const char *bytes, size_t len, const NshT
             if (flags & NSH_SELECTABLE) attrs[@"nsh.selectable"] = @YES;
         }
         if (run->tracking != 0) attrs[NSKernAttributeName] = @(run->tracking);
-        if (run->line_height > 0) {
+        if (run->line_height > 0 || paragraph->horizontal) {
             NSMutableParagraphStyle *para = [[NSMutableParagraphStyle alloc] init];
             para.minimumLineHeight = run->line_height;
+            switch (paragraph->horizontal) {
+                case NSH_CENTER: para.alignment = NSTextAlignmentCenter; break;
+                case NSH_LEFT: case NSH_START: para.alignment = NSTextAlignmentLeft; break;
+                case NSH_RIGHT: case NSH_END: para.alignment = NSTextAlignmentRight; break;
+                case NSH_JUSTIFY: para.alignment = NSTextAlignmentJustified; break;
+            }
             attrs[NSParagraphStyleAttributeName] = para;
         }
         [str setAttributes:attrs range:NSMakeRange(start,end-start)];
@@ -47,9 +53,9 @@ static NSAttributedString *rich_string(const char *bytes, size_t len, const NshT
 }
 
 AppleTextSize macos_rich_measure(const char *bytes, size_t len, const NshTextRun *runs, size_t count,
-                                 float size, bool bold, float width) {
+                                 float size, bool bold, float width, const NshParagraph *paragraph) {
     @autoreleasepool {
-        NSAttributedString *s = rich_string(bytes,len,runs,count,size,bold,nil);
+        NSAttributedString *s = rich_string(bytes,len,runs,count,size,bold,nil,paragraph);
         NSTextStorage *storage = [[NSTextStorage alloc] initWithAttributedString:s];
         NSLayoutManager *manager = [[NSLayoutManager alloc] init];
         manager.backgroundLayoutEnabled = NO;
@@ -65,10 +71,10 @@ AppleTextSize macos_rich_measure(const char *bytes, size_t len, const NshTextRun
 }
 
 void *macos_rich_layout(const char *bytes, size_t len, const NshTextRun *runs, size_t count,
-                        float size, bool bold, float r, float g, float b, float a) {
+                        float size, bool bold, float r, float g, float b, float a, const NshParagraph *paragraph) {
     @autoreleasepool {
         const float rgba[] = {r,g,b,a};
-        NSAttributedString *s = rich_string(bytes,len,runs,count,size,bold,run_color(rgba));
+        NSAttributedString *s = rich_string(bytes,len,runs,count,size,bold,run_color(rgba),paragraph);
         return (void *)CFBridgingRetain(s);
     }
 }

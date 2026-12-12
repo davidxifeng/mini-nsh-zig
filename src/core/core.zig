@@ -47,7 +47,7 @@ const Node = struct {
     label_dirty: bool = false,
     description_dirty: bool = false,
     text_content: []u8 = &.{},
-    text_runs: []const ops.TextRun = &.{},
+    text_runs: []ops.TextRun = &.{},
     image_src: []u8 = &.{},
     image_size: mount.Size = .{ .w = 0, .h = 0 },
     image_fit: ops.ImageFit = .contain,
@@ -693,12 +693,30 @@ pub const Core = struct {
         }
     }
 
+    // A span has no Taffy box. Coalesce all changes into the paragraph's
+    // existing dirty bit, including changes made during a List rebind.
+    fn dirtyParagraph(self: *Core, id: ops.NodeId) void {
+        var node = self.getNodeMut(id) orelse return;
+        while (node.tag == .span) node = self.getNodeMut(node.parent orelse return) orelse return;
+        if (node.tag == .text) node.children_dirty = true;
+    }
+
     fn syncChildrenToTaffy(self: *Core) !void {
+        var paragraph = @import("inline_text.zig").Builder{};
+        defer paragraph.deinit(self.alloc);
         var children: std.ArrayList(taffy_mod.TaffyNodeId) = .empty;
         defer children.deinit(self.alloc);
         for (self.slots.items) |*slot| {
             var node = if (slot.*) |*n| n else continue;
             if (!node.children_dirty) continue;
+            if (node.tag == .span or node.tag == .text) {
+                if (node.tag == .text and try paragraph.update(self, node)) {
+                    self.taffy.markDirty(node.taffy_id);
+                    self.markLayoutDirtyForNode(node.id);
+                }
+                node.children_dirty = false;
+                continue;
+            }
             while (node.tag == .region) {
                 node.children_dirty = false;
                 node = self.getNodeMut(node.parent orelse break) orelse break;
@@ -1155,7 +1173,7 @@ pub const Core = struct {
         if (!in_text and (labelled or node.tag == .text) and out.items.len != 0 and !std.ascii.isWhitespace(out.items[out.items.len - 1]))
             try out.append(self.alloc, ' ');
         if (labelled) return out.appendSlice(self.alloc, node.label);
-        if (node.tag == .text) try out.appendSlice(self.alloc, node.text_content);
+        if ((node.tag == .text or node.tag == .span) and node.children.items.len == 0) try out.appendSlice(self.alloc, node.text_content);
         for (node.children.items) |id| {
             const child = self.getNode(id) orelse continue;
             try self.appendDescription(child, in_text or node.tag == .text, include_hidden, out);
@@ -1222,6 +1240,10 @@ pub const Core = struct {
             .create => |c| {
                 try self.ensureSlot(c.id);
                 if (self.slots.items[c.id] != null) return;
+                if (c.tag == .span) {
+                    self.slots.items[c.id] = .{ .id = c.id, .tag = .span, .taffy_id = 0 };
+                    return;
+                }
                 const default_style = ops.Style{};
                 const has_measure = (c.tag == .text or c.tag == .input);
                 if (c.tag == .scroll) {
@@ -1268,15 +1290,17 @@ pub const Core = struct {
             .insert => |ins| {
                 self.choices_dirty = true;
                 const child = self.getNodeMut(ins.child) orelse return;
+                const parent = self.getNodeMut(ins.parent) orelse return;
+                if ((child.tag == .span) != (parent.tag == .text or parent.tag == .span)) return;
                 // Detach from old parent if already mounted.
                 if (child.parent) |old_pid| {
                     if (self.getNodeMut(old_pid)) |old_p| {
                         removeFromList(&old_p.children, ins.child);
                         old_p.children_dirty = true;
+                        if (child.tag == .span) self.dirtyParagraph(old_pid);
                     }
                 }
                 child.parent = ins.parent;
-                const parent = self.getNodeMut(ins.parent) orelse return;
                 if (ins.before) |bid| {
                     var pos: usize = parent.children.items.len;
                     for (parent.children.items, 0..) |existing, idx| {
@@ -1289,6 +1313,7 @@ pub const Core = struct {
                 } else {
                     try parent.children.append(self.alloc, ins.child);
                 }
+                if (child.tag == .span) return self.dirtyParagraph(ins.parent);
                 parent.children_dirty = true;
                 self.markLayoutDirtyForNode(ins.parent);
                 try items.append(self.alloc, .{ .insert = .{ .parent = ins.parent, .child = ins.child, .before = ins.before } });
@@ -1302,6 +1327,7 @@ pub const Core = struct {
                         p.children_dirty = true;
                     }
                     node.parent = null;
+                    if (node.tag == .span) return self.dirtyParagraph(pid);
                     self.markLayoutDirtyForNode(pid);
                     try items.append(self.alloc, .{ .remove = .{ .id = rem.id } });
                 }
@@ -1329,6 +1355,12 @@ pub const Core = struct {
                     }
                     if (n.scroll_content_taffy_id) |ctid| {
                         self.taffy.remove(ctid);
+                    }
+                    if (n.tag == .span) {
+                        n.deinit(self.alloc);
+                        self.slots.items[del.id] = null;
+                        if (parent_id_opt) |pid| self.dirtyParagraph(pid);
+                        return;
                     }
                     self.taffy.remove(n.taffy_id);
                     if (n.tag == .list) self.list_cells_dirty = true;
@@ -1376,6 +1408,7 @@ pub const Core = struct {
                 }
                 self.alloc.free(node.text_runs);
                 node.text_runs = runs;
+                if (node.tag == .span) return self.dirtyParagraph(st.id);
                 node.text_dirty = true;
                 self.taffy.markDirty(node.taffy_id);
                 self.markLayoutDirtyForNode(st.id);
@@ -2101,6 +2134,7 @@ pub const Core = struct {
             return;
         }
 
+        if (node.tag == .text) return;
         const children_len = node.children.items.len;
         var i: usize = 0;
         while (i < children_len) : (i += 1) {
@@ -2133,6 +2167,8 @@ pub const Core = struct {
             }
         }
         node.style = merged;
+        if (node.tag == .span) return self.dirtyParagraph(id);
+        if (node.tag == .text and node.children.items.len != 0) node.children_dirty = true;
         if (!old_style.layoutEql(merged)) {
             if (node.scroll_content_taffy_id) |ctid| {
                 var outer = ops.Style{
@@ -2258,9 +2294,12 @@ fn mergeInlineStyle(base: ops.Style, inl: ops.Style) ops.Style {
     if (inl.transition_ms != def.transition_ms) out.transition_ms = inl.transition_ms;
     out.tint_color = inl.tint_color;
     out.object_fit = inl.object_fit;
-    if (!inl.text_color.eql(def.text_color)) out.text_color = inl.text_color;
-    if (inl.font_size != def.font_size) out.font_size = inl.font_size;
-    if (inl.font_bold != def.font_bold) out.font_bold = inl.font_bold;
+    if (inl.text_mask.color or !inl.text_color.eql(def.text_color)) out.text_color = inl.text_color;
+    if (inl.text_mask.size or inl.font_size != def.font_size) out.font_size = inl.font_size;
+    if (inl.text_mask.weight or inl.font_bold != def.font_bold) out.font_bold = inl.font_bold;
+    out.text_mask = @bitCast(@as(u8, @bitCast(inl.text_mask)) | @as(u8, @bitCast(base.text_mask)));
+    if (inl.italic) |v| out.italic = v;
+    if (inl.decoration) |v| out.decoration = v;
     out.paragraph.overlay(inl.paragraph, inl.paragraph_mask);
     if (inl.paragraph_mask & 4 != 0 or inl.paragraph.tracking != 0) out.tracking_em = inl.tracking_em;
     return out;
