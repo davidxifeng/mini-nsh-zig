@@ -48,6 +48,41 @@ pub const Theme = struct {
         return self.palettes[@intFromBool(self.dark)].get(name) orelse fallback(name, self.dark);
     }
 
+    /// Match token()'s JS representation, including a missing scheme.
+    /// All temporary allocations belong to the CLI's generation arena.
+    pub fn declarations(self: *const Theme, arena: Allocator) ![]const u8 {
+        var names: std.StringHashMapUnmanaged(void) = .empty;
+        for (defaults.keys()) |name| try names.put(arena, name, {});
+        try names.put(arena, "radius", {});
+        for (&self.palettes) |*palette| {
+            var it = palette.keyIterator();
+            while (it.next()) |name| try names.put(arena, name.*, {});
+        }
+        const sorted = try arena.alloc([]const u8, names.count());
+        var it = names.keyIterator();
+        for (sorted) |*slot| slot.* = it.next().?.*;
+        std.mem.sort([]const u8, sorted, {}, struct {
+            fn less(_: void, a: []const u8, b: []const u8) bool {
+                return std.mem.lessThan(u8, a, b);
+            }
+        }.less);
+        var out: std.ArrayList(u8) = .empty;
+        try out.appendSlice(arena, "import \"nsh\";\n\ndeclare module \"nsh\" {\n  interface Tokens {\n");
+        for (sorted) |name| {
+            const light = self.palettes[0].get(name) orelse fallback(name, false);
+            const dark = self.palettes[1].get(name) orelse fallback(name, true);
+            const kind: []const u8 = switch (light orelse dark.?) {
+                .color, .font => "string",
+                .number => "number",
+            };
+            try out.print(arena, "    {f}: {s}{s};\n", .{
+                std.json.fmt(name, .{}), kind, if (light == null or dark == null) " | undefined" else "",
+            });
+        }
+        try out.appendSlice(arena, "  }\n}\n");
+        return out.items;
+    }
+
     pub fn install(self: *Theme, alloc: Allocator, json: ?[]const u8, bad: *[]const u8) !void {
         var next = Theme{ .dark = self.dark, .reduce_motion = self.reduce_motion };
         errdefer next.deinit();

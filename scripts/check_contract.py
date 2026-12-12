@@ -84,6 +84,44 @@ const wrong = <View onChange={() => {}} />;
     check(root)
     assert config.read_text() == custom and module.read_bytes() == declared
 
+# The project manifest selects the palette used for type checking.
+with tempfile.TemporaryDirectory() as tmp:
+    root = Path(tmp)
+    manifest = root / "nsh.json"
+    manifest.write_text('{"theme":"assets/custom.json"}')
+    theme = root / "assets/custom.json"
+    theme.parent.mkdir()
+    palette = {"theme": {"gap": "1rem", "font-ui": "System", "link": "var(--accent)", 'a"b': "#fff"},
+               "light": {"hint": "#f00"}, "dark": {"accent": "#ccc"}}
+    theme.write_text(json.dumps({"cssVars": palette}))
+    (root / "App.tsx").write_text("""
+import { token } from "nsh";
+const space: number = token("gap");
+const color: string = token("link");
+const face: string = token("font-ui");
+const builtin: string = token("muted-foreground");
+const quoted: string = token('a"b');
+const hint: string | undefined = token("hint");
+// @ts-expect-error only available in light mode
+const both: string = token("hint");
+// @ts-expect-error no token with this name
+token("misspelled");
+// @ts-expect-error rem lengths are points
+const invalid: string = token("gap");
+""")
+    check(root)
+    generated = root / ".nsh/types/nsh/tokens.d.ts"
+    original = generated.read_bytes()
+    palette["theme"]["gap"] = "var(--gap)"
+    theme.write_text(json.dumps({"cssVars": palette}))
+    assert check(root, ok=False)[0]["code"] == "nsh-error"
+    assert generated.read_bytes() == original
+    manifest.unlink()
+    (root / "App.tsx").write_text('import { token } from "nsh"; token("gap");')
+    assert check(root, ok=False)[0]["code"] == "TS2345"
+    assert '"gap"' not in generated.read_text()
+
+
 # Explicit opt-in because this test downloads two fresh platform packages.
 if os.environ.get("MINI_NSH_TEST_INSTALL") == "1":
     with tempfile.TemporaryDirectory() as tmp:

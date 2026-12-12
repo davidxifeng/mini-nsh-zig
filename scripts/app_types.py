@@ -38,8 +38,16 @@ def stage(name, root):
     shutil.copyfile(app / "App.tsx", root / "App.tsx")
     for folder in ("src", "locales"):
         sources(app / folder, root / folder)
-    if (app / "theme.json").exists():
-        shutil.copyfile(app / "theme.json", root / "theme.json")
+    manifest = app / "nsh.json"
+    if manifest.exists():
+        shutil.copyfile(manifest, root / manifest.name)
+        theme = json.loads(manifest.read_text()).get("theme")
+        if theme:
+            dest = root / theme
+            if not dest.resolve().is_relative_to(root.resolve()) or not (app / theme).resolve().is_relative_to(app.resolve()):
+                raise ValueError(f"External theme {theme}")
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(app / theme, dest)
     adapters = [args.mymd] if name == "mymd" else [args.bridge, args.sakura, args.livliv]
     for adapter in adapters:
         shutil.copy(adapter.with_suffix(".d.ts"), root)

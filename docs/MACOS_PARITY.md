@@ -234,14 +234,14 @@ Headless runs additionally require a repeatable `--test-process NAME` argument p
 
 ### Type compatibility
 
-Run [app_types.py](../scripts/app_types.py) with the same four adapter paths for strict TypeScript diagnostics. The script stages App.tsx, non-test TS/TSX sources, imported JSON and generated declarations in temporary directories. For Sakura and LivLiv it includes the original LivLiv stage and views package using its declared exports. It uses the Zig CLI's TypeScript configuration, leaves application checkouts untouched and exits with status 1 on type errors.
+Run [app_types.py](../scripts/app_types.py) with the same four adapter paths for strict TypeScript diagnostics. The script stages App.tsx, non-test TS/TSX sources, imported JSON, the manifest, its theme and generated declarations in temporary directories. For Sakura and LivLiv it includes the original LivLiv stage and views package using its declared exports. It uses the Zig CLI's TypeScript configuration, leaves application checkouts untouched and exits with status 1 on type errors.
 
 ```sh
 python3 scripts/app_types.py "$plugin" "$bridge" "$sakura" "$livliv"
 python3 scripts/app_types.py "$plugin" "$bridge" "$sakura" "$livliv" --project livliv-nsh --details
 ```
 
-The December 13 snapshot reports 71 errors for Sakura, 0 for LivLiv and 40 for mymd. Counts include repeated uses of the same API and can change as the checkouts evolve. The LivLiv snapshot now passes after implementing desktop drag regions, accessibility props and nullable text. The [Studio probe](../scripts/gpu.py) checks the original title bar and observes the Desktop Pet button changing its name and selected state when the panel opens. Sakura now uses reactive `classList` on sidebar and menu triggers. Remaining diagnostics include selection and zoom limits. The mymd diagnostics include shadows, transitions and per-edge borders. Keep this check separate from the runtime probe until the projects type-check cleanly.
+The December 13 snapshot reports 40 errors for Sakura, 0 for LivLiv and 40 for mymd. Counts include repeated uses of the same API and can change as the checkouts evolve. The LivLiv snapshot now passes after implementing desktop drag regions, accessibility props and nullable text. The [Studio probe](../scripts/gpu.py) checks the original title bar and observes the Desktop Pet button changing its name and selected state when the panel opens. Sakura now uses reactive `classList` on sidebar and menu triggers. Remaining diagnostics include selection and zoom limits. The mymd diagnostics include shadows, transitions and per-edge borders. Keep this check separate from the runtime probe until the projects type-check cleanly.
 
 Sakura links `ErrorBoundary`, animation and Canvas. The original 13-step nsh case and repeated retries with nested owners check error recovery. The original mymd segmented control runs in isolation from source and a detached archive.
 

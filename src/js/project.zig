@@ -458,6 +458,34 @@ pub const Options = struct {
     }
 };
 
+/// Type generation only needs the palette. Reuse the bundler's bounded,
+/// project-relative reads without linking dependencies or executing the app.
+pub fn tokenDeclarations(arena: Allocator, io: std.Io, dir: []const u8) ![]const u8 {
+    var report = diag.Report{};
+    var graph = Graph{ .arena = arena, .source = .{
+        .io = io,
+        .root = try cwd().realPathFileAlloc(io, dir, arena),
+        .dependency_roots = &.{},
+        .watch = null,
+        .alloc = arena,
+        .report = &report,
+        .sources = null,
+    } };
+    var palette = theme.Theme{};
+    defer palette.deinit();
+    const raw = graph.readResource("nsh.json", 1024 * 1024) catch |err| switch (err) {
+        error.FileNotFound => return palette.declarations(arena),
+        else => return err,
+    };
+    const config = try std.json.parseFromSliceLeaky(struct { theme: ?[]const u8 = null }, arena, raw, .{ .ignore_unknown_fields = true });
+    if (config.theme) |file| {
+        const bytes = try graph.readResource(file, 1024 * 1024);
+        var bad: []const u8 = "";
+        try palette.install(arena, bytes, &bad);
+    }
+    return palette.declarations(arena);
+}
+
 fn buildImpl(opts: Options, alloc: Allocator, io: std.Io, entry: []const u8, lower: bool, watch: ?*Watch, sources: ?*diag.Sources, report: *diag.Report, check: bool) ![]u8 {
     var arena = std.heap.ArenaAllocator.init(alloc);
     defer arena.deinit();

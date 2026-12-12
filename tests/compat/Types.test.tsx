@@ -5,6 +5,11 @@ import {
   type Accessor, type Component, type JSX, type NodeRef, type ViewProps,
 } from "nsh";
 
+// The aggregate fixture project includes the separate Theme app.
+declare module "nsh" {
+  interface Tokens { title: string }
+}
+
 const stopStorage: () => void = Storage.on("change", ({ key, value }) => {
   const changed: string | null = key;
   const next: string | null = value;

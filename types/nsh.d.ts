@@ -403,7 +403,6 @@ declare module "nsh" {
     cssVars: { theme?: Record<string, string>; light?: Record<string, string>; dark?: Record<string, string> };
   }
   export interface Tokens {
-    [name: string]: string | number | undefined;
     foreground: string;
     background: string;
     primary: string;

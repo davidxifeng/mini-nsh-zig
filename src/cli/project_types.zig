@@ -22,7 +22,7 @@ const base =
     \\      "nsh/jsx-runtime": ["./types/nsh/jsx-runtime.d.ts"]
     \\    }
     \\  },
-    \\  "files": ["./types/nsh/index.d.ts", "./types/nsh/globals.d.ts"]
+    \\  "files": ["./types/nsh/index.d.ts", "./types/nsh/globals.d.ts", "./types/nsh/tokens.d.ts"]
     \\}
     \\
 ;
@@ -39,9 +39,10 @@ fn subdir(io: std.Io, parent: Dir, name: []const u8) !Dir {
     return parent.openDir(io, name, .{ .follow_symlinks = false });
 }
 
-fn update(io: std.Io, dir: Dir, name: []const u8, comptime data: []const u8) !void {
-    var buf: [data.len + 1]u8 = undefined;
-    if (dir.readFile(io, name, &buf)) |old| {
+fn update(io: std.Io, dir: Dir, name: []const u8, data: []const u8) !void {
+    const buf = try std.heap.page_allocator.alloc(u8, data.len + 1);
+    defer std.heap.page_allocator.free(buf);
+    if (dir.readFile(io, name, buf)) |old| {
         if (std.mem.eql(u8, old, data)) return;
     } else |err| if (err != error.FileNotFound) return err;
     var file = try dir.createFileAtomic(io, name, .{ .replace = true });
@@ -51,6 +52,9 @@ fn update(io: std.Io, dir: Dir, name: []const u8, comptime data: []const u8) !vo
 }
 
 pub fn generate(io: std.Io, path: []const u8) !void {
+    var arena = std.heap.ArenaAllocator.init(std.heap.page_allocator);
+    defer arena.deinit();
+    const tokens = try @import("mini_nsh").js.project.tokenDeclarations(arena.allocator(), io, path);
     const root = try Dir.cwd().openDir(io, path, .{});
     defer root.close(io);
     const nsh = try subdir(io, root, ".nsh");
@@ -60,6 +64,7 @@ pub fn generate(io: std.Io, path: []const u8) !void {
     const module = try subdir(io, types, "nsh");
     defer module.close(io);
     try update(io, module, "index.d.ts", declarations);
+    try update(io, module, "tokens.d.ts", tokens);
     try update(io, module, "jsx-runtime.d.ts", "export type { JSX } from \"nsh\";\n");
     try update(io, module, "globals.d.ts", "type BlobPart = NshBlobPart;\n");
     try update(io, nsh, "tsconfig.json", base);
