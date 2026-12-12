@@ -4,6 +4,7 @@ Use --entries for an additional strict check of the real App.tsx graphs.
 Only the isolated fixtures run, never application startup or external services.
 """
 import argparse
+import json
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 import shutil
@@ -18,8 +19,13 @@ parser = argparse.ArgumentParser()
 parser.add_argument("--apps", type=Path, default=repo.parent)
 parser.add_argument("--syntax", action="store_true", help="check emitted JS of each application source with Node")
 parser.add_argument("--entries", action="store_true")
+parser.add_argument("--imports", action="store_true", help="require all named imports to link")
+parser.add_argument("--native", type=Path, action="append", default=[], help="trusted entry plugin, repeatable")
+parser.add_argument("--dependency-root", type=Path, action="append", default=[], help="entry package grant, repeatable")
 parser.add_argument("--bin", type=Path, default=repo / "zig-out/bin/mini-nsh-zig")
 args = parser.parse_args()
+if (args.native or args.dependency_root) and not (args.entries or args.imports):
+    parser.error("entry dependencies require --entries or --imports")
 apps = args.apps.resolve()
 app = args.bin.resolve()
 
@@ -53,11 +59,22 @@ def probe(directory, name, source, steps, setup, verify=None):
     if data[:5] == b"NSHB\x03":
         offset = 12 + struct.unpack_from("<I", data, 8)[0]
         seen = set()
+        manifest = root / "nsh.json"
+        caps = json.loads(manifest.read_text()).get("capabilities", {}) if manifest.exists() else {}
+        permissions = {}
+        if "fs" in caps:
+            permissions["nsh:fs"] = {"read": [], "write": [], **caps["fs"]}
+        if caps.get("homeDir"):
+            permissions["nsh:homeDir"] = 1
         while offset < len(data):
             n, size = struct.unpack_from("<II", data, offset)
             offset += 8
             url = data[offset:offset+n].decode()
             offset += n
+            if url in permissions:
+                assert json.loads(data[offset:offset+size]) == permissions.pop(url), url
+                offset += size
+                continue
             if url == "nsh:host":
                 assert data[offset:offset+size] == b"settings"
                 offset += size
@@ -73,6 +90,7 @@ def probe(directory, name, source, steps, setup, verify=None):
             assert path.is_relative_to(root) and path.read_bytes() == data[offset:offset+size], url
             offset += size
         expected = {"asset:/" + str(p.relative_to(root)) for p in (root / "assets").rglob("*") if p.is_file()}
+        assert not permissions, permissions
         assert seen == expected, seen ^ expected
         print(f"checked {len(seen)} bundled assets", flush=True)
     shutil.rmtree(root)
@@ -171,14 +189,24 @@ def syntax():
 
 def entries(directory):
     failed = []
+    command = [app]
+    for plugin in args.native:
+        command.extend(["--native", plugin.resolve(strict=True)])
+    for root in args.dependency_root:
+        command.extend(["--dependency-root", root.resolve(strict=True)])
     for name in ("sakura", "livliv-nsh", "mymd"):
-        result = subprocess.run([app, "--compile", apps / name / "App.tsx", "-o", directory / (name + ".nshbc")],
-                                capture_output=True, text=True, timeout=120)
-        print(name, result.returncode, *result.stderr.splitlines()[:2])
-        if result.returncode:
-            failed.append(name)
+        entry = apps / name / "App.tsx"
+        checks = []
+        if args.entries:
+            checks.append(["--compile", entry, "-o", directory / (name + ".nshbc")])
+        if args.imports:
+            checks.append(["--check-imports", entry])
+        for options in checks:
+            result = subprocess.run([*command, *options], timeout=120)
+            if result.returncode:
+                failed.append(f"{name} {options[0]}")
     if failed:
-        raise SystemExit("entry compilation incomplete: " + ", ".join(failed))
+        raise SystemExit("entry checks incomplete: " + ", ".join(failed))
 
 
 with tempfile.TemporaryDirectory() as tmp:
@@ -318,5 +346,5 @@ mount(() => <View>
           lambda root: copy(root, "livliv-nsh", "ext/livliv-nsh-native/tsx/stage/director.ts"))
     if args.syntax:
         syntax()
-    if args.entries:
+    if args.entries or args.imports:
         entries(directory)

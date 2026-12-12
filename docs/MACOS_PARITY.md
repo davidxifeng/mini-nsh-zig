@@ -17,7 +17,6 @@ Run from the repository root with the macOS toolchain described in the [README](
 ```sh
 NSH_ROOT=../native-shell scripts/ci.sh
 python3 scripts/macos_apps.py --syntax
-python3 scripts/macos_apps.py --entries
 ```
 
 The [application probes](../scripts/macos_apps.py) copy source modules into temporary projects, run assertions, build bytecode, remove the staged sources and repeat the assertions. Screenshot checks use a hidden nonactivating panel. The probes never start the three full applications or invoke their external services. Use `--apps /path/to/apps` for a different checkout directory.
@@ -28,9 +27,24 @@ The [application probes](../scripts/macos_apps.py) copy source modules into temp
 | LivLiv Studio | SVG icon pixels in two appearances, packaged voice assets, StageDirector timed reactions and Unicode subtitles | `livliv-nsh-native` in `src/avatar/state.ts` |
 | mymd | Preference writes and reads through the original prefs.ts, debounced library search with a test vault, SVG tint and raster logo, light and dark palette | `stoatmd/native` in `src/ui/appLogo.ts` |
 
-The first source scan covers 153 Sakura, 26 LivLiv and 43 mymd modules. It includes App.tsx and non-test TS/TSX under src, excluding declarations. All 222 outputs parsed. The check does not link imports or verify types. The separate `--entries` command requires every entry graph to compile and currently fails. Even a successful package still needs export linking and runtime tests. LivLiv's `stage` and `views` are examples of this boundary. The archive includes both modules and their dependencies, while GPU rendering remains pending.
+The first source scan covers 153 Sakura, 26 LivLiv and 43 mymd modules. It includes App.tsx and non-test TS/TSX under src, excluding declarations. All 222 outputs parsed. The check does not link imports or verify types. The separate `--entries` check passes with the four native adapters and the sibling package root. Even a successful package still needs export linking and runtime tests. LivLiv's `stage` and `views` are examples of this boundary. The archive includes both modules and their dependencies, while GPU rendering remains pending.
 
-## Static runtime imports
+## Entry compilation and runtime imports
+
+After [building the native adapters](../README.md#native-macos-extensions), pass their paths explicitly. The options apply only to the full entry checks. Add `--imports` to require every runtime export, which currently fails.
+
+```sh
+python3 scripts/macos_apps.py --entries --native "$plugin" --native "$bridge" \
+  --native "$sakura" --native "$livliv" --dependency-root ../livliv-nsh/ext/livliv-nsh-native
+```
+
+| Entry | Modules | Missing module/export pairs | Affected imports |
+| --- | ---: | ---: | ---: |
+| Sakura | 168 | 38 | 83 |
+| LivLiv Studio | 53 | 8 | 9 |
+| mymd | 83 | 16 | 25 |
+
+These counts describe the sibling checkouts at the time of this probe. The import check reports each affected file and binding. Multiple apps reference the same exports, including keymap, Picker, Clipboard, Shader, gpuView, Tabs and Slider.
 
 ```sh
 plugin=$(python3 scripts/build_native.py ../mymd)
