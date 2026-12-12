@@ -17,7 +17,9 @@ def relocate(source, home):
     # The process receives no source directory, native flags or library hints.
     # Running the Mach-O directly also avoids Launch Services and activation.
     bundle = home / "Moved アプリ.app"
-    shutil.copytree(source, bundle)
+    # APFS clones keep the relocation independent without duplicating
+    # large signed adapters. macOS cp falls back to copying across volumes.
+    subprocess.run(["/bin/cp", "-cR", source.resolve(strict=True), bundle], check=True)
     subprocess.run(["/usr/bin/codesign", "--verify", "--deep", "--strict", bundle], check=True)
     contents = bundle / "Contents"
     info = plistlib.loads((contents / "Info.plist").read_bytes())
