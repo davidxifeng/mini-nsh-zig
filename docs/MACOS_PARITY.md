@@ -120,7 +120,9 @@ The macOS Editor uses NSTextView. Committed changes cross the bridge as UTF-16 r
 
 The same probe runs mymd’s original Markdown decorations and document palette against a native editor. It inspects foreground and background colors and font traits at UTF-16 offsets before and after edits and a switch to monochrome. Numeric font weights map to regular or bold at 600.
 
-The editor still needs live input method verification, syntax highlighting, gutter marks, line decorations and interactive diagnostic hover cards. TextKit stores diagnostic messages as tooltips. The Editor ref callback uses NSH’s mount-time type and also receives null during teardown for mymd’s detach handlers. Large edits can copy the JS string and update subsequent line offsets. Full-document search has a 10,000-match limit. List jumps currently apply immediately and support vertical offsets only.
+The [syntax fixture](../tests/compat/EditorSyntax.tsx) covers incremental highlighting, multiline comments, marked text, undo, search, palette changes, provider overrides and language fallback. The Zig parser cache uses syntect and two-face through the existing macOS Rust archive. Each foreground editor dispatches at most one background slice at a time. Results from before an edit are discarded and the changed range is replayed. The hidden test panel waits for the same workers. Distant jumps still parse from the nearest checkpoint, without NSH’s speculative pass at the destination.
+
+The editor still needs live input method verification, gutter marks, line decorations and interactive diagnostic hover cards. TextKit stores diagnostic messages as tooltips. The Editor ref callback uses NSH’s mount-time type and also receives null during teardown for mymd’s detach handlers. Large edits can copy the JS string and update subsequent line offsets. Full-document search has a 10,000-match limit. List jumps currently apply immediately and support vertical offsets only.
 
 ### Completion timing
 

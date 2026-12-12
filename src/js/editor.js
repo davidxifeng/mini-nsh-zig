@@ -1,7 +1,7 @@
 // AppKit owns marked text, line wrapping and painting. This mirror gives refs
 // synchronous edit ordering even when a mount is still waiting for the main
 // thread. Positions, edits and selections use UTF-16 throughout.
-import { computed as editorComputed } from "nsh";
+import { computed as editorComputed, colorScheme } from "nsh";
 import { editorUpdate, editorSearch, editorStyle } from "nsh:rt";
 
 function editorText(value) {
@@ -328,6 +328,9 @@ export function Editor(props) {
   send(buffer.value);
   if ("value" in props) effect(() => setValue(props.value));
   if ("search" in props) effect(() => search(props.search));
+  if ("language" in props || "decorations" in props) effect(() => {
+    send({syntax:{language:props.highlighting === false ? "" : props.language ?? "", dark:colorScheme() === "dark"}});
+  });
   if ("diagnostics" in props || "decorations" in props) effect(() => {
     const classes = new Map();
     function resolve(name,style) {
@@ -340,6 +343,7 @@ export function Editor(props) {
     for (const d of props.decorations ?? []) {
       const style = resolve(d.class,d.style);
       const run = {range:offsets(d.range),style};
+      if (d.token) run.token = d.token;
       if (d.fontFamily) run.family = d.fontFamily;
       if (d.fontSize) run.size = d.fontSize;
       if (d.label) {

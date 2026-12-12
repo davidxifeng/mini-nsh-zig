@@ -1,6 +1,6 @@
 // A single TextKit store per editor. Ordinary typing sends a UTF-16 range
 // and its replacement. Marked text stays local to AppKit until committed.
-@class NshCompletionList;
+@class NshCompletionList, NshSyntaxSession;
 @interface NshEditor : NSTextView <NSTextViewDelegate,NSTextStorageDelegate,NSLayoutManagerDelegate>
 @property(nonatomic,weak) NshHostView *host;
 @property(nonatomic,copy) NSString *placeholder;
@@ -17,7 +17,9 @@
 @property(nonatomic,strong) NshCompletionList *suggestions;
 @property(nonatomic,copy) NSString *ghost;
 @property(nonatomic,copy) NSArray *annotations, *revealedSelections;
-@property(nonatomic) BOOL editingLabels;
+@property(nonatomic) BOOL editingLabels, hasBadges, syntaxDark;
+@property(nonatomic,copy) NSString *syntaxLanguage;
+@property(nonatomic,strong) NshSyntaxSession *syntax;
 - (NSRect)caretRect:(NSUInteger)index;
 - (void)invalidateEditor;
 - (void)finishLayout;
@@ -94,8 +96,45 @@ static NSRange editor_range(NSArray *pair, NSUInteger length) {
 }
 @end
 
+#include "editor_syntax.inc"
+
 @implementation NshEditor
 #include "editor_annotations.inc"
+- (void)configureSyntax:(NSDictionary *)spec {
+    BOOL dark = [spec[@"dark"] boolValue];
+    NSString *language = spec[@"language"];
+    if (![language isKindOfClass:NSString.class]) language = @"";
+    if (![language isEqual:self.syntaxLanguage]) {
+        self.syntaxLanguage = language;
+        self.syntax = language.length ? [[NshSyntaxSession alloc] initWithLanguage:language] : nil;
+        [self.layoutManager removeTemporaryAttribute:@"NshSyntax" forCharacterRange:NSMakeRange(0,self.string.length)];
+        self.layoutManager.delegate = self.syntax || self.hasBadges ? self : nil;
+        if (self.syntax) [self invalidateEditor];
+    }
+    if (dark != self.syntaxDark) {
+        self.syntaxDark = dark;
+        if (self.annotations.count) [self applyAnnotations:self.annotations];
+    }
+    [self setNeedsDisplay:YES];
+}
+// Resolve the palette at paint time. A theme change needs no reparse.
+// Keep the app's explicit decorations, search matches and IME marks.
+- (NSDictionary *)layoutManager:(NSLayoutManager *)manager shouldUseTemporaryAttributes:(NSDictionary *)attrs
+             forDrawingToScreen:(BOOL)screen atCharacterIndex:(NSUInteger)at effectiveRange:(NSRangePointer)range {
+    NSUInteger kind = [attrs[@"NshSyntax"] unsignedIntegerValue];
+    if (!kind || at >= self.string.length) return attrs;
+    NSRange span;
+    NSDictionary *base = [self.textStorage attributesAtIndex:at effectiveRange:&span];
+    if (range) *range = NSIntersectionRange(*range,span);
+    if (base[@"NshInk"] || base[@"NshBadge"]) return attrs;
+    NSMutableDictionary *result = [attrs mutableCopy];
+    NSColor *ink = syntax_color(kind,self.syntaxDark);
+    if (ink) result[NSForegroundColorAttributeName] = ink;
+    if (kind == 1 || kind == 10) result[NSObliquenessAttributeName] = @0.2;
+    if (kind == 9) result[NSStrokeWidthAttributeName] = @(-3);
+    return result;
+}
+
 - (void)clearSuggestions {
     [self.suggestions removeFromSuperview];
     self.suggestions = nil;
@@ -177,10 +216,19 @@ static NSRange editor_range(NSArray *pair, NSUInteger length) {
 }
 - (void)textStorage:(NSTextStorage *)storage didProcessEditing:(NSTextStorageEditActions)mask
               range:(NSRange)range changeInLength:(NSInteger)delta {
-    if (self.applying || !(mask & NSTextStorageEditedCharacters)) return;
+    if (!(mask & NSTextStorageEditedCharacters)) return;
+    [self.syntax edit:range delta:delta];
+    if (self.applying) return;
     if (self.changes++ == 0) {
         self.changed = range;
         self.oldLength = storage.length - delta;
+    } else {
+        // Compose overlapping or disjoint replacements in post-edit
+        // coordinates. Only the gap between touched spans travels with them.
+        NSUInteger start = MIN(self.changed.location,range.location);
+        NSInteger previousEnd = (NSInteger)NSMaxRange(self.changed)+delta;
+        NSUInteger end = MAX((NSInteger)NSMaxRange(range),previousEnd);
+        self.changed = NSMakeRange(start,end-start);
     }
 }
 - (void)flushEdit {
@@ -189,7 +237,7 @@ static NSRange editor_range(NSArray *pair, NSUInteger length) {
     NSRange range = self.changed;
     // A compound replacement or an IME may touch several disjoint ranges.
     // Send one consistent state and one undo transaction for the whole edit.
-    if (self.changes != 1 || NSMaxRange(range) > length) range = NSMakeRange(0,length);
+    if (NSMaxRange(range) > length) range = NSMakeRange(0,length);
     NSUInteger end = self.oldLength - (length - NSMaxRange(range));
     self.changes = 0;
     [self revealLabels];
@@ -300,6 +348,7 @@ static NSRange editor_range(NSArray *pair, NSUInteger length) {
 - (void)scrolled:(NSNotification *)note {
     if (!self.needsMetrics && !self.applying) {
         [self positionSuggestions];
+        [self.syntax update:self];
         [self reportMetrics];
     }
 }
@@ -419,6 +468,7 @@ static NSRange editor_range(NSArray *pair, NSUInteger length) {
     }
     [self.queries removeAllObjects];
     self.needsMetrics = NO;
+    [self.syntax update:self];
     [self positionSuggestions];
     [self reportMetrics];
 }
@@ -450,6 +500,7 @@ static NSRange editor_range(NSArray *pair, NSUInteger length) {
 }
 - (void)apply:(NSDictionary *)cmd {
     if (cmd[@"config"]) [self configure:cmd[@"config"]];
+    if (cmd[@"syntax"]) [self configureSyntax:cmd[@"syntax"]];
     if (cmd[@"focus"] && !self.host.surfacePtr->offscreen) {
         __weak NshEditor *weak = self;
         dispatch_async(dispatch_get_main_queue(), ^{
@@ -595,12 +646,18 @@ static BOOL editor_check_span(NshEditor *v, NSDictionary *spec) {
     if (![spec[@"at"] isKindOfClass:NSNumber.class] || spec.count < 2) return NO;
     NSUInteger at = [spec[@"at"] unsignedIntegerValue];
     if (at >= v.string.length) return NO;
-    NSDictionary *attrs = [v.textStorage attributesAtIndex:at effectiveRange:NULL];
+    NSMutableDictionary *attrs = [[v.textStorage attributesAtIndex:at effectiveRange:NULL] mutableCopy];
+    NSDictionary *temp = [v.layoutManager temporaryAttributesAtCharacterIndex:at effectiveRange:NULL];
+    [attrs addEntriesFromDictionary:[v layoutManager:v.layoutManager shouldUseTemporaryAttributes:temp
+                                forDrawingToScreen:YES atCharacterIndex:at effectiveRange:NULL]];
     NSFontTraitMask traits = [NSFontManager.sharedFontManager traitsOfFont:attrs[NSFontAttributeName]];
     for (NSString *key in spec) {
         id expected = spec[key];
         if ([key isEqual:@"at"]) continue;
-        if ([key isEqual:@"bold"] || [key isEqual:@"italic"]) {
+        if ([key isEqual:@"token"]) {
+            NSUInteger kind = [attrs[@"NshSyntax"] unsignedIntegerValue];
+            if (kind >= syntax_names().count || ![syntax_names()[kind] isEqual:expected]) return NO;
+        } else if ([key isEqual:@"bold"] || [key isEqual:@"italic"]) {
             BOOL bold = (traits & NSBoldFontMask) != 0;
             BOOL italic = (traits & NSItalicFontMask) != 0 || [attrs[NSObliquenessAttributeName] doubleValue] > 0;
             if (![expected isEqual:@([key isEqual:@"bold"] ? bold : italic)]) return NO;
@@ -627,7 +684,7 @@ bool macos_test_editor(NshMacSurface *s, uint32_t node_id, const char *bytes, si
             if (![arg isKindOfClass:NSDictionary.class]) return false;
         } else if ([key isEqual:@"rows"] || [key isEqual:@"labels"] || [key isEqual:@"diagnostics"] || [key isEqual:@"messages"]) {
             if (![arg isKindOfClass:NSArray.class]) return false;
-        } else if ([key isEqual:@"active"] || [key isEqual:@"choose"]) {
+        } else if ([key isEqual:@"parsed"] || [key isEqual:@"active"] || [key isEqual:@"choose"]) {
             if (![arg isKindOfClass:NSNumber.class]) return false;
         } else if ([key isEqual:@"key"] || [key isEqual:@"ghost"] || [key isEqual:@"mark"] || [key isEqual:@"insert"] || [key isEqual:@"expect"]) {
             if (![arg isKindOfClass:NSString.class]) return false;
@@ -643,6 +700,10 @@ bool macos_test_editor(NshMacSurface *s, uint32_t node_id, const char *bytes, si
         v.editingLabels = YES;
         v.selectedRange = range;
         [v revealLabels];
+    }
+    if (cmd[@"parsed"] && ![cmd[@"parsed"] isEqual:@(v.syntax.parsed)]) {
+        fprintf(stderr,"[test] parsed %lu lines\n",(unsigned long)v.syntax.parsed);
+        return false;
     }
     if (cmd[@"span"] && !editor_check_span(v,cmd[@"span"])) return false;
     if (cmd[@"choose"] && ![v.suggestions chooseRow:[cmd[@"choose"] integerValue]]) return false;

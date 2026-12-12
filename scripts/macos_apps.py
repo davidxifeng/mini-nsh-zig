@@ -416,17 +416,18 @@ const mode = signal("color");
 const text = signal("🍎 **bold** *em* `code` [link](x)\n~~~\n**raw**\n~~~");
 mount(() => <View>
   <Editor testID="md" style={{height:180,color:palette.ink}} value={text()} onChange={e => text.set(e.value)}
+    language="markdown" highlighting={mode() === "color"}
     decorations={markdownDecorations(text(),palette,mode())}/>
   <View testID="mono" onPress={() => mode.set("monochrome")}/>
 </View>);
 """, ["--viewport", "420x240",
-      "--editor", 'md {"span":{"at":3,"color":"#878A8E","bold":false}}',
+      "--editor", 'md {"parsed":4,"span":{"at":3,"color":"#878A8E","bold":false}}',
       "--editor", 'md {"span":{"at":5,"bold":true}}',
       "--editor", 'md {"span":{"at":13,"italic":true}}',
       "--editor", 'md {"span":{"at":18,"backgroundColor":"#F1F3F5"}}',
       "--editor", 'md {"span":{"at":25,"color":"#0969DA"}}',
       "--editor", 'md {"span":{"at":40,"bold":false}}',
-      "--press-id", "mono", "--editor", 'md {"span":{"at":25,"color":"#1F2328"}}',
+      "--press-id", "mono", "--editor", 'md {"parsed":0,"span":{"at":25,"color":"#1F2328","token":""}}',
       "--editor", 'md {"select":[3,5]}', "--editor", 'md {"insert":" "}',
       "--editor", 'md {"span":{"at":4,"bold":false}}', "--editor", 'md {"span":{"at":12,"italic":true}}'],
           lambda root: copy(root, "mymd", "src/ui/markdownDecorations.ts", "src/ui/documentAppearance.ts",

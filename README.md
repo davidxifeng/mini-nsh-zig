@@ -309,6 +309,8 @@ The probe checks both frame paths, paused updates, handle release, resizing, lay
 
 Use `Editor` from `nsh/base` with `defaultValue` or a controlled `value` and `onChange`. [Editor.tsx](tests/compat/Editor.tsx) shows range edits, undo, selection and read-only changes. Positions use zero-based lines and UTF-16 columns. Native edits send changed ranges to the JS mirror. The public change callback receives the full current value.
 
+[EditorSyntax.tsx](tests/compat/EditorSyntax.tsx) sets `language` to a grammar name, extension or file name. Use `highlighting={false}` for plain text or a hidden measurement editor. A decoration can supply a `token` such as `"title"` or `"keyword"` independently of the built-in parser. Explicit colors take precedence.
+
 [EditorCompletion.tsx](tests/compat/EditorCompletion.tsx) shows how to answer a request with `presentCompletions(id, items, incomplete)`. Set `incomplete` when the provider needs another query as the user types. Tab accepts an inline suggestion. [EditorAnnotations.tsx](tests/compat/EditorAnnotations.tsx) uses decorations and diagnostics. Replacing labels keep the original text for selection, search, undo and copying. Moving the caret into a label reveals its source.
 
 [EditorLayout.tsx](tests/compat/EditorLayout.tsx) uses a visible editor and a one-point hidden probe. The native backend answers `scrollOffset()`, `caretBounds()`, `visibleRange()` and `rangeBounds()` after applying queued layout and scroll changes. Use `minRows` and `maxRows` to grow with the text. [EditorSearch](tests/compat/EditorSearch/App.tsx) covers whole words, regular expressions, capture replacements and clipboard commands. Searches currently collect at most 10,000 hits per document.

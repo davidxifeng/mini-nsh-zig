@@ -37,6 +37,7 @@ static NSColor *editor_color(id hex) {
         NSMutableDictionary *attrs = [@{@"NshAnnotated":@YES} mutableCopy];
         NSDictionary *style = run[@"style"];
         NSColor *fg = editor_color(style[@"color"]), *bg = editor_color(style[@"backgroundColor"]);
+        if (!fg && run[@"token"]) fg = syntax_color([syntax_names() indexOfObject:run[@"token"]],self.syntaxDark);
         if (fg) attrs[NSForegroundColorAttributeName] = fg;
         if (bg) attrs[NSBackgroundColorAttributeName] = bg;
         if (severity) {
@@ -50,6 +51,7 @@ static NSColor *editor_color(id hex) {
             if ([run[@"deprecated"] boolValue]) attrs[NSStrikethroughStyleAttributeName] = @(NSUnderlineStyleSingle);
             if (!fg && [run[@"unnecessary"] boolValue]) attrs[NSForegroundColorAttributeName] = NSColor.secondaryLabelColor;
         }
+        if (attrs[NSForegroundColorAttributeName]) attrs[@"NshInk"] = @YES;
         NSFont *base = self.baseAttributes[NSFontAttributeName];
         BOOL bold = [style[@"bold"] boolValue] || [style[@"fontWeight"] integerValue] >= 600 ||
             [style[@"fontWeight"] isEqual:@"bold"];
@@ -85,7 +87,8 @@ static NSColor *editor_color(id hex) {
         [store addAttributes:attrs range:r];
     }
     self.revealedSelections = badges && self.editingLabels ? self.selectedRanges : nil;
-    self.layoutManager.delegate = badges ? self : nil;
+    self.hasBadges = badges;
+    self.layoutManager.delegate = badges || self.syntax ? self : nil;
     [store endEditing];
     self.typingAttributes = self.baseAttributes;
     [self invalidateEditor];
@@ -100,7 +103,7 @@ static NSColor *editor_color(id hex) {
     return YES;
 }
 - (void)revealLabels {
-    if (!self.layoutManager.delegate) return;
+    if (!self.hasBadges) return;
     NSArray *old = self.revealedSelections;
     self.revealedSelections = self.editingLabels ? self.selectedRanges : nil;
     if ([old isEqual:self.revealedSelections]) return;
@@ -127,6 +130,7 @@ static NSColor *editor_color(id hex) {
 - (NSUInteger)layoutManager:(NSLayoutManager *)manager shouldGenerateGlyphs:(const CGGlyph *)glyphs
                  properties:(const NSGlyphProperty *)props characterIndexes:(const NSUInteger *)indexes
                        font:(NSFont *)font forGlyphRange:(NSRange)glyphRange {
+    if (!self.hasBadges) return 0;
     NSGlyphProperty *modified = NULL;
     NSRange span = NSMakeRange(0,0);
     BOOL replace = NO;
@@ -152,6 +156,7 @@ static NSColor *editor_color(id hex) {
 }
 - (NSControlCharacterAction)layoutManager:(NSLayoutManager *)manager shouldUseAction:(NSControlCharacterAction)action
                forControlCharacterAtIndex:(NSUInteger)at {
+    if (!self.hasBadges) return action;
     NSRange span;
     id badge = [self.textStorage attribute:@"NshBadge" atIndex:at longestEffectiveRange:&span inRange:NSMakeRange(0,self.string.length)];
     return badge && [self showBadge:span] ? NSControlCharacterActionWhitespace : action;
@@ -164,7 +169,7 @@ static NSColor *editor_color(id hex) {
 }
 - (void)drawBadges:(NSRect)dirty {
     NSLayoutManager *manager = self.layoutManager;
-    if (!manager.delegate) return;
+    if (!self.hasBadges) return;
     NSPoint origin = self.textContainerOrigin;
     NSRange glyphs = [manager glyphRangeForBoundingRect:NSOffsetRect(dirty,-origin.x,-origin.y) inTextContainer:self.textContainer];
     NSRange visible = [manager characterRangeForGlyphRange:glyphs actualGlyphRange:NULL];

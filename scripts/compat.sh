@@ -99,6 +99,23 @@ run_case tests/compat/EditorMany.tsx --viewport 240x134 \
   --press-id shorten --editor 'code {"rows":["item17420","item17421","item17422","item17423","item17424","item01742","item10742","item11742","item12742","item13742"],"key":"tab"}' \
   --editor 'code {"expect":"/item17424/item17420"}' --editor 'code {"insert":"."}' --editor 'code {"insert":"耳"}' \
   --editor 'code {"rows":["耳语","🍎耳语"],"key":"down"}' --editor 'code {"key":"tab"}' --editor 'code {"expect":"/item17424/item17420.🍎耳语"}'
+run_case tests/compat/EditorSyntax.tsx --viewport 360x200 \
+  --editor 'code {"parsed":3,"span":{"at":0,"token":"keyword","color":"#8250df"}}' \
+  --editor 'code {"span":{"at":12,"token":"string","color":"#116329"}}' \
+  --editor 'code {"match":19,"span":{"at":19,"token":"comment","italic":true}}' \
+  --editor 'probe {"parsed":0,"span":{"at":0,"token":""}}' \
+  --editor 'code {"select":[29,30],"insert":"42"}' --editor 'code {"parsed":4,"span":{"at":30,"token":"number"}}' \
+  --editor 'code {"span":{"at":33,"token":"keyword"}}' \
+  --editor 'code {"select":[21,21],"mark":"ni","marked":true}' --editor 'code {"parsed":4}' \
+  --editor 'code {"insert":"/*","marked":false}' --editor 'code {"parsed":6,"span":{"at":35,"token":"comment"}}' \
+  --press-id undo --editor 'code {"parsed":8,"span":{"at":33,"token":"keyword"}}' \
+  --press-id custom --editor 'code {"span":{"at":1,"color":"#990044"}}' \
+  --editor 'code {"span":{"at":4,"color":"#8250df"}}' --editor 'code {"span":{"at":6,"color":"#0550ae"}}' \
+  --press-id dark --editor 'code {"parsed":8,"span":{"at":4,"color":"#c4a7ff"}}' --editor 'code {"span":{"at":6,"color":"#82b8ff"}}' \
+  --press-id toggle --editor 'code {"parsed":0,"span":{"at":4,"color":"#101010","token":""}}' \
+  --editor 'code {"span":{"at":6,"color":"#82b8ff"}}' --press-id custom --press-id toggle \
+  --editor 'code {"parsed":3,"span":{"at":0,"color":"#c4a7ff"}}' --press-id unknown \
+  --editor 'code {"parsed":0,"match":19,"span":{"at":0,"color":"#101010","token":""}}'
 run_case tests/compat/Editor.tsx --viewport 360x300 --expect-label "ed Body" \
   --editor 'ed {"expect":"A🍎\n行","select":[1,3]}' --expect-text 'pos 0:3' \
   --press-id check --expect-text '🍎/1/0/4/false/false' \

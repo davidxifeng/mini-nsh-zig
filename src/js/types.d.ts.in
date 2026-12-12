@@ -881,7 +881,9 @@ declare module "nsh/base" {
     code?: string; codeDescription?: EditorDiagnosticCodeDescription; tags?: EditorDiagnosticTag[];
     relatedInformation?: EditorDiagnosticRelatedInformation[];
   }
+  export type EditorToken = "comment" | "keyword" | "string" | "number" | "title" | "attr" | "built" | "deletion";
   export interface EditorDecoration {
+    token?: EditorToken;
     range: EditorRange; class?: string; style?: import("nsh").TextStyle; fontFamily?: string; fontSize?: number;
     label?: string; labelClass?: string; labelStyle?: import("nsh").Style;
   }
@@ -958,8 +960,8 @@ declare module "nsh/base" {
     maxRows?: number;
     onChange?: (e: {value: string}) => void;
     onSelectionChange?: (e: {selections: EditorSelection[]}) => void;
-    language?: "plaintext";
-    highlighting?: false;
+    language?: string | null;
+    highlighting?: boolean;
     lineNumbers?: false;
     folding?: false;
     indentGuides?: false;
