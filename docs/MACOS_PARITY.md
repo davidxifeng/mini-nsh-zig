@@ -1,3 +1,12 @@
+The three graphs have 27 unresolved import sites in these checkouts. LivLiv links. Sakura and mymd both need `Editor`, `TextView`, `Popover`, `Menu`, `MenuItem` and `MenuSeparator` from `nsh/base` and `Menu` from `nsh/desktop`. Sakura also needs `Sheet`, `Select`, `Tooltip`, `Command`, `Application`, `GlobalShortcut`, `Tray`, `AudioPlayer` and `Sound`. A successful entry compile checks graph loading and code generation. Running the whole application also requires these bindings and their behavior.
+
+### Panels and dialogs
+
+- The [nested panel fixture](../tests/compat/Resizable.tsx) models the mymd sidebar, editor and preview. It checks dragging, hiding and restoring a panel, constraints, disabled handles, native adjustment and end-of-gesture callbacks. It runs independently of mymd’s full entry. The 66-step NSH `base-resizable` replay accounts for a shallower handle subtree and checks a hidden panel with the hidden selector.
+- The original Sakura `src/ui/Dialog.tsx` opens twice, dismisses by Escape and closes through its footer. The probe checks the AppKit group role, title and help text. The original `src/ui/alert.ts` returns both confirmation outcomes. The probes use disposable projects and detached archives.
+- The NSH `base-dialog-backdrop` and `base-alert-dialog` replays cover the backdrop and argument validation. Local fixtures add guarded and nested dismissal, shortcut cleanup, queued responses, input validation, Unicode and destructive button behavior. AppKit creates the controls offscreen. No test presents an alert, activates the window or sends keystrokes to other apps.
+- Remaining checks include live input focus and restoration, VoiceOver and sheet presentation. Custom dialogs enter with fade or slide and unmount immediately on close. Native confirmation sheets require a parent window. Use a cancel action to support Escape on macOS. The mobile dismissal options have no effect here.
+
 # macOS application compatibility
 
 The acceptance targets are the sibling checkouts of Sakura, LivLiv Studio and mymd. The goal is to develop, run, debug and package the actual applications with mini-nsh-zig on macOS. The Web and iOS backends are deferred.
@@ -57,9 +66,9 @@ python3 scripts/macos_apps.py --entries --native "$plugin" --native "$bridge" \
 
 | Entry | Modules | Missing module/export pairs | Affected imports |
 | --- | ---: | ---: | ---: |
-| Sakura | 168 | 18 | 20 |
+| Sakura | 168 | 16 | 18 |
 | LivLiv Studio | 53 | 0 | 0 |
-| mymd | 83 | 11 | 15 |
+| mymd | 83 | 7 | 9 |
 
 These counts describe the sibling checkouts at the time of this probe. The import check reports each affected file and binding. The three graphs have 35 unresolved import sites. Sakura now links `ErrorBoundary`. Its behavior is checked against the original 13-step nsh case and repeated retries with nested owners. LivLiv links. Sakura links its animation and Canvas imports. The remaining gaps include audio, desktop and base component APIs. The mymd gaps include text editing, menus, dialogs and resizable panels. Its original segmented control runs in isolation from source and a detached archive.
 
