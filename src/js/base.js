@@ -393,8 +393,6 @@ export function ResizablePanelGroup(props) {
   return node;
 }
 
-// Copy the platform request before crossing threads. Resolve with the
-// application id even when AppKit reorders buttons by role.
 // The region owns the dialog, while the native layer belongs to the
 // window. Closing disposes the entire branch, including its key binding.
 export function Dialog(props) {
@@ -454,6 +452,8 @@ export function Dialog(props) {
   return owner;
 }
 
+// Copy the platform request before crossing threads. Resolve with the
+// application id even when AppKit reorders buttons by role.
 export const AlertDialog = {
   async show(options) {
     const {title, description, actions, presentation = "alert", input} = options;
@@ -481,3 +481,149 @@ export const AlertDialog = {
     }));
   }
 };
+
+// A controlled popup only requests a change. Its owner can decline it.
+// Keep the branch (and child state) until the current exit finishes.
+function popupState(props) {
+  const own = signal(!!props.defaultOpen);
+  const open = () => props.open ?? own();
+  function request(next, reason) {
+    if (open() === next) return;
+    batch(() => {
+      props.onOpenChange?.({open:next,reason});
+      if (props.open == null) own.set(next);
+    });
+  }
+  function cancel(reason, permission) {
+    if (!open()) return;
+    batch(() => {
+      props.onCancel?.();
+      if (props[permission] !== false) request(false, reason);
+    });
+  }
+  return {open, request, cancel};
+}
+
+function dismissOnEscape(state) {
+  keymap.bind("escape", () => state.cancel("cancel","closeOnEscape"), {when:"always",overFocused:true});
+}
+
+export function Sheet(props) {
+  const owner = element("region");
+  const state = popupState(props);
+  const mounted = signal(false);
+  cond(owner, () => state.open() || mounted(), () => {
+    mounted.set(true);
+    const layer = element("dialog");
+    insert(owner, layer);
+    forward(layer, props, "accessibilityLabel");
+    dismissOnEscape(state);
+
+    const shade = createView(), panel = createView();
+    const side = () => props.side ?? "bottom";
+    const ready = signal(false);
+    const progress = createAnimatedValue(0), distance = createAnimatedValue(0);
+    const swipe = "closeOnSwipe" in props;
+    const drag = swipe ? createAnimatedValue(0) : null;
+    const panelHeight = swipe ? createAnimatedValue(1) : null;
+    const fade = swipe ? progress.sub(drag.div(panelHeight)).interpolate({
+      inputRange:[0,1],outputRange:[0,1],extrapolate:"clamp"
+    }) : progress;
+    const away = progress.mul(-1).add(1).mul(distance);
+    let generation = 0, opened = false, settled = false, height = 1, gesture;
+
+    function complete(token, entering) {
+      if (token !== generation) return;
+      if (!entering) { mounted.set(false); return; }
+      settled = true;
+      if (!opened) {
+        opened = true;
+        props.onOpen?.();
+      }
+    }
+    cleanup(() => {
+      ++generation;
+      if (opened) props.onClose?.();
+    });
+
+    if ("backdropTestID" in props) bindProp(shade,"testID",() => props.backdropTestID);
+    if ("backdropClass" in props) bindProp(shade, "class", () => props.backdropClass);
+    bindProp(shade, "style", () => {
+      const style = props.backdropStyle;
+      return {position:"absolute",inset:0,...style,opacity:fade.mul(style?.opacity ?? 1)};
+    });
+    prop(shade, "onPress", () => state.cancel("backdropPress","closeOnBackdropPress"));
+    insert(layer, shade);
+
+    forward(panel, props, "testID");
+    if ("popupClass" in props) bindProp(panel, "class", () => props.popupClass);
+    bindProp(panel, "style", () => {
+      const edge = side();
+      const vertical = edge === "top" || edge === "bottom";
+      const pin = vertical ? {left:0,right:0} : {top:0,bottom:0};
+      const offset = edge === "top" || edge === "left" ? away.mul(-1) : away;
+      const transform = vertical ? [{translateY:swipe ? offset.add(drag) : offset}] : [{translateX:offset}];
+      return {position:"absolute",...pin,[edge]:0,...props.popupStyle,transform};
+    });
+    prop(panel, "onLayout", e => {
+      const size = e.bounds.size;
+      height = Math.max(1,size.height);
+      panelHeight?.set(height);
+      distance.set(side() === "left" || side() === "right" ? size.width : height);
+      ready.set(true);
+    });
+
+    if (swipe) {
+      prop(panel,"onTouchStart",e => {
+        if (settled && side() === "bottom" && props.closeOnSwipe)
+          gesture = {start:e.pageY,y:e.pageY,time:e.timestamp,dy:0,velocity:0};
+      });
+      prop(panel,"onTouchMove",e => {
+        if (!gesture) return;
+        const dt = e.timestamp - gesture.time;
+        gesture.velocity = dt > 0 ? (e.pageY-gesture.y)*1000/dt : 0;
+        gesture.y = e.pageY;
+        gesture.time = e.timestamp;
+        gesture.dy = Math.min(height, Math.max(0,e.pageY-gesture.start));
+        drag.set(gesture.dy);
+      });
+      const end = cancelled => {
+        if (!gesture) return;
+        const {dy,velocity} = gesture;
+        gesture = undefined;
+        if (!cancelled && side() === "bottom" && props.closeOnSwipe && dy > 0 && (dy >= height*0.3 || velocity >= 800))
+          state.cancel("swipe","closeOnSwipe");
+        if (state.open()) drag.timing(0,{duration:reduceMotion() ? 0 : 280,easing:"easeOut"});
+      };
+      prop(panel,"onTouchEnd",() => end(false));
+      prop(panel,"onTouchCancel",() => end(true));
+    }
+    content(panel, props.children);
+    if ("footer" in props) {
+      const footer = props.footer;
+      if (footer != null && footer !== false) {
+        const node = part(panel, () => props.footerClass, () => ({marginTop:"auto",flexShrink:0,...props.footerStyle}));
+        content(node, footer);
+      }
+    }
+    insert(layer, panel);
+
+    effect(() => {
+      const entering = state.open();
+      const token = ++generation;
+      if (!ready() && entering) return;
+      settled = false;
+      gesture = undefined;
+      if (reduceMotion()) {
+        drag?.set(0);
+        progress.set(entering ? 1 : 0);
+        complete(token,entering);
+      } else {
+        const options = entering ? {duration:280,easing:"easeOut"} : {duration:200,easing:"easeIn"};
+        if (swipe) drag.timing(0,options);
+        progress.timing(entering ? 1 : 0,options).then(() => complete(token,entering));
+      }
+    });
+  });
+  return owner;
+}

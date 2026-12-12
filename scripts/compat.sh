@@ -71,6 +71,25 @@ run_case tests/compat/Resizable.tsx --viewport 801x360 \
   --touch "move 420 80" --touch "end 420 80" --expect-text "420 changes 1 editor 360/239" \
   --adjust "label:Adjust sidebar width decrement" --adjust "label:Adjust sidebar width 410" \
   --press-id lock --adjust "label:Adjust sidebar width increment" --expect-text "410 changes 2 editor 360/239"
+run_case tests/compat/Sheet.tsx --viewport 600x400 \
+  --advance-ms 280 --press-id guard --expect-text Guarded --key escape --advance-ms 200 --expect-absent Guarded \
+  --expect-absent Footer --press-id open --expect-dialog '{"role":"dialog","label":"Settings"}' \
+  --expect-frame "panel 360 0 240 400" --expect-animated "panel translateX 240" \
+  --advance-ms 280 --expect-layer "panel x 0" --expect-text "entered none 0" \
+  --expect-layer "shade opacity 0.75" --expect-style "panel backgroundColor #abcdefff" \
+  --expect-hit "shade 20 30" --expect-frame "foot 0 0 240 30" --expect-hit "foot 580 397" \
+  --key escape --expect-text "entered none 1" --press-id shade --expect-text "entered backdropPress 2" \
+  --press-id count --press-id hide --advance-ms 80 --expect-text "Count 1" \
+  --press-id open --advance-ms 300 --expect-text "Count 1" --expect-layer "panel x 0" \
+  --press-id allow --press-id shade --advance-ms 199 --expect-text Footer \
+  --advance-ms 1 --expect-absent Footer --expect-text "closed backdropPress 3" \
+  --press-id top --press-id open --expect-animated "panel translateY -150" \
+  --advance-ms 300 --expect-frame "panel 0 0 600 150" --expect-text "Count 0" \
+  --key escape --advance-ms 200 --expect-text "closed cancel 4" --reduce-motion on \
+  --press-id left --press-id open --expect-frame "panel 0 0 240 400" \
+  --resize 700x500 --expect-frame "panel 0 0 240 500" --press-id bottom --expect-frame "panel 0 350 700 150" \
+  --touch "start 200 360" --touch "move 200 435" --expect-layer "shade opacity 0.375" --touch "cancel" --expect-text Footer \
+  --touch "start 200 360" --touch "move 200 442" --touch "end" --expect-absent Footer --expect-text "closed swipe 5"
 run_case tests/compat/NestedDialog.tsx --expect-hit "second 10 10" \
   --key escape --expect-absent Two --expect-hit "first 10 10" --expect-text One \
   --key escape --expect-absent One --key escape --expect-text "Page 1"

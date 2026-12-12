@@ -598,6 +598,35 @@ declare module "nsh/base" {
   export function Tab(props: TabProps): JSX.Element;
   export function RadioGroup(props: RadioGroupProps): JSX.Element;
   export function Radio(props: RadioProps): JSX.Element;
+  export type Placement = "top" | "right" | "bottom" | "left";
+  export type Align = "start" | "center" | "end";
+  export type OpenChangeReason = "triggerPress" | "pressOutside" | "backdropPress" | "swipe" | "cancel" | "select" | "hover" | "focus" | "longPress" | "contextMenu" | "inputChange";
+  interface PopupProps {
+    open?: boolean;
+    defaultOpen?: boolean;
+    closeOnEscape?: boolean;
+    onOpenChange?: (event: {open: boolean; reason: OpenChangeReason}) => void;
+    onOpen?: () => void;
+    onClose?: () => void;
+    onCancel?: () => void;
+    popupClass?: string;
+    popupStyle?: Style;
+    children?: JSX.Element;
+  }
+  export interface SheetProps extends PopupProps {
+    testID?: string;
+    side?: Placement;
+    accessibilityLabel?: string;
+    backdropTestID?: string;
+    backdropClass?: string;
+    backdropStyle?: Style;
+    closeOnBackdropPress?: boolean;
+    closeOnSwipe?: boolean;
+    footer?: JSX.Element;
+    footerClass?: string;
+    footerStyle?: Style;
+  }
+  export function Sheet(props: SheetProps): JSX.Element;
   export type DialogChangeReason = "cancel" | "backdropPress" | "swipe";
   export interface DialogProps {
     testID?: string;
