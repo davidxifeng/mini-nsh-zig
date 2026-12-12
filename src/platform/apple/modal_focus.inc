@@ -62,7 +62,7 @@ static void modal_focus(NshHostView *root, BOOL reverse, BOOL initial) {
     if (initial && [view isDescendantOf:dialog]) return;
     while (view && ![view isKindOfClass:NshHostView.class]) view = view.superview;
     NshHostView *target = modal_stop(dialog,(NshHostView *)view,reverse);
-    if (target) [window makeFirstResponder:target.textField ? (NSView *)target.textField : target];
+    if (target) [window makeFirstResponder:(NSView *)target.inputArea ?: (NSView *)target.textField ?: target];
 }
 
 uint8_t macos_test_covered(NshMacSurface *s, uint32_t node) {

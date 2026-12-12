@@ -25,6 +25,14 @@ The [conversation probe](../scripts/conversations.py) stages Sakura's original c
 
 The import table below describes the result without registered libraries.
 
+## macOS inputs and file transfers
+
+The [drop test](../tests/compat/FileDrop.tsx) sends local file URLs and web links through AppKit hit testing, including a nested input. The [paste test](../tests/compat/InputPaste.tsx) verifies report-only mode, HTML, file URLs, size limits, and independent File byte slices. Pasted images keep their native data alive until the JavaScript file is released. The platform can supply encoded data before reporting its size. This implementation checks the limit before conversion and delivery. Promised files and browser drags offering only raw image bytes remain open.
+
+The [composition test](../tests/compat/InputComposition.tsx) drives marked text through the field editor. [Multiline inputs](../tests/compat/InputArea.tsx) use a scrollable NSTextView. Its layout manager supplies content size after wrapping. The [writing probe](../scripts/writing.py) also checks Japanese composition in mymd’s original YAML input with automatic corrections disabled. The Apple keyboard hints for capitalization and Return labels do not change the macOS hardware keyboard.
+
+The tests use an unordered nonactivating panel, detached pasteboard items and synthetic input. System IME candidate windows, interactive Finder drags and user-initiated paste through the system menu still need live verification.
+
 ## Reproduce the checks
 
 Run from the repository root with the macOS toolchain described in the [README](../README.md). The project probes also use Python with Pillow. The optional syntax check uses Node as a JavaScript parser. The application compiler is Zig.
@@ -233,7 +241,7 @@ python3 scripts/app_types.py "$plugin" "$bridge" "$sakura" "$livliv"
 python3 scripts/app_types.py "$plugin" "$bridge" "$sakura" "$livliv" --project livliv-nsh --details
 ```
 
-The December 13 snapshot reports 87 errors for Sakura, 0 for LivLiv and 44 for mymd. Counts include repeated uses of the same API and can change as the checkouts evolve. The LivLiv snapshot now passes after implementing desktop drag regions, accessibility props and nullable text. The [Studio probe](../scripts/gpu.py) checks the original title bar and observes the Desktop Pet button changing its name and selected state when the panel opens. Sakura diagnostics include file drag handlers, selection and zoom limits. The mymd diagnostics include shadows, transitions and per-edge borders. Keep this check separate from the runtime probe until the projects type-check cleanly.
+The December 13 snapshot reports 75 errors for Sakura, 0 for LivLiv and 40 for mymd. Counts include repeated uses of the same API and can change as the checkouts evolve. The LivLiv snapshot now passes after implementing desktop drag regions, accessibility props and nullable text. The [Studio probe](../scripts/gpu.py) checks the original title bar and observes the Desktop Pet button changing its name and selected state when the panel opens. Sakura diagnostics include accessibility descriptions by reference, selection and zoom limits. The mymd diagnostics include shadows, transitions and per-edge borders. Keep this check separate from the runtime probe until the projects type-check cleanly.
 
 Sakura links `ErrorBoundary`, animation and Canvas. The original 13-step nsh case and repeated retries with nested owners check error recovery. The original mymd segmented control runs in isolation from source and a detached archive.
 

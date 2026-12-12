@@ -140,7 +140,7 @@ const macos_c = struct {
     extern fn macos_view_set_input_value(surface: *NshMacSurface, node_id: u32, text: ?[*]const u8, len: usize) void;
     extern fn macos_view_set_input_placeholder(surface: *NshMacSurface, node_id: u32, text: ?[*]const u8, len: usize) void;
     extern fn macos_view_set_input_max_length(surface: *NshMacSurface, node_id: u32, max_length: u32) void;
-    extern fn macos_view_set_input_style(surface: *NshMacSurface, node_id: u32, r: f32, g: f32, b: f32, a: f32, font_size: f32) void;
+    extern fn macos_view_set_input_style(surface: *NshMacSurface, node_id: u32, r: f32, g: f32, b: f32, a: f32, font_size: f32, bold: bool, mono: bool, top: f32, right: f32, bottom: f32, left: f32) void;
     extern fn macos_choice_value(surface: *NshMacSurface, id: u32, text: [*]const u8, len: usize) void;
     extern fn macos_request_focus(surface: *NshMacSurface, node_id: u32) void;
     extern fn macos_view_set_scroll_offset(surface: *NshMacSurface, node_id: u32, y: f32) void;
@@ -618,6 +618,12 @@ pub const MacosBackend = struct {
                         is.text_color.b,
                         is.text_color.a,
                         is.font_size,
+                        is.bold,
+                        is.mono,
+                        is.padding.top + is.border,
+                        is.padding.right + is.border,
+                        is.padding.bottom + is.border,
+                        is.padding.left + is.border,
                     ),
                     .scroll_offset => |offset| macos_c.macos_view_set_scroll_offset(self.surface, offset.id, offset.y),
                     .scroll_content_size => |scs| macos_c.macos_view_set_scroll_content_size(

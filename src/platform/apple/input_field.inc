@@ -1,5 +1,6 @@
 // AppKit gives the deepest registered view first refusal. A field editor
 // handles text drags, but Finder URLs over a composer belong to its host.
+static void report_input_size(NshHostView *host);
 @interface NshFieldEditor : NSTextView
 @property(nonatomic, weak) NshHostView *host;
 @property(nonatomic) BOOL routingDrop;
@@ -9,6 +10,25 @@
 @end
 
 @implementation NshFieldEditor
+- (BOOL)becomeFirstResponder {
+    if (![super becomeFirstResponder]) return NO;
+    if (self.host.inputArea == self) [self.host controlTextDidBeginEditing:nil];
+    return YES;
+}
+- (BOOL)resignFirstResponder {
+    if (![super resignFirstResponder]) return NO;
+    if (self.host.inputArea == self) [self.host controlTextDidEndEditing:nil];
+    return YES;
+}
+- (void)drawRect:(NSRect)dirty {
+    [super drawRect:dirty];
+    if (self.host.inputArea != self || self.string.length) return;
+    NSString *placeholder = self.host.textField.placeholderString;
+    if (placeholder.length) [placeholder drawInRect:self.bounds withAttributes:@{
+        NSFontAttributeName:self.font ?: [NSFont systemFontOfSize:14],
+        NSForegroundColorAttributeName:NSColor.placeholderTextColor}];
+}
+
 // NSTextView may unmark from inside insertText: or setMarkedText:. Publish
 // one transition for the outer edit, after the native selection has settled.
 - (void)finishMark {
@@ -20,6 +40,7 @@
         if (_markStart == range.location && [_lastMark isEqual:marked]) return;
         self.markStart = range.location;
         self.lastMark = marked;
+        report_input_size(v);
         if (v.inputFlags & NshObserveComposition)
             send_input_event(v,NshComposition,@{@"composing":@YES,@"text":marked,@"start":@(range.location)});
         return;
@@ -115,8 +136,20 @@
 }
 @end
 
+static void apply_corrections(NshHostView *host, NSTextView *editor) {
+    if (!editor) return;
+    BOOL correct = !(host.inputFlags & NshNoCorrect);
+    editor.continuousSpellCheckingEnabled = correct;
+    editor.automaticSpellingCorrectionEnabled = correct;
+    editor.automaticQuoteSubstitutionEnabled = correct && NSSpellChecker.isAutomaticQuoteSubstitutionEnabled;
+    editor.automaticDashSubstitutionEnabled = correct && NSSpellChecker.isAutomaticDashSubstitutionEnabled;
+    editor.automaticTextReplacementEnabled = correct && NSSpellChecker.isAutomaticTextReplacementEnabled;
+}
+
 @interface NshInputCell : NSTextFieldCell
 @property(nonatomic, strong) NshFieldEditor *editor;
+@property(nonatomic) NSEdgeInsets padding;
+@property(nonatomic) NSSize reportedSize;
 @end
 
 @implementation NshInputCell
@@ -128,11 +161,13 @@
         _editor.richText = NO;
     }
     _editor.host = (NshHostView *)view.superview;
+    apply_corrections(_editor.host,_editor);
     return _editor;
 }
 @end
 
 static NshFieldEditor *field_editor(NshHostView *v) {
+    if (v.inputArea) return (NshFieldEditor *)v.inputArea;
     if (v.surfacePtr && v.surfacePtr->offscreen)
         return [(NshInputCell *)v.textField.cell editor];
     NSTextView *editor = (NSTextView *)v.textField.currentEditor;
@@ -166,15 +201,21 @@ static BOOL test_input(NshHostView *host, NSDictionary *cmd) {
     NSRange automatic = NSMakeRange(NSNotFound,0);
     for (NSString *key in cmd) {
         id value = cmd[key];
-        if ([key isEqual:@"paste"]) {
+        if ([key isEqual:@"multiline"]) {
+            if (![value isEqual:@(v == host.inputArea)]) return NO;
+        } else if ([key isEqual:@"autoCorrect"]) {
+            if (![value isEqual:@(v.automaticSpellingCorrectionEnabled)]) return NO;
+        } else if ([key isEqual:@"paste"]) {
             if (!test_paste(host,v,value)) return NO;
         } else if ([key isEqual:@"mark"] && [value isKindOfClass:NSString.class])
             [v setMarkedText:value selectedRange:NSMakeRange([value length],0) replacementRange:automatic];
         else if ([key isEqual:@"insert"] && [value isKindOfClass:NSString.class])
             [v insertText:value replacementRange:automatic];
         else if ([key isEqual:@"unmark"] && [value isEqual:@YES]) [v unmarkText];
-        else if ([key isEqual:@"return"] && [value isEqual:@YES])
-            [host control:field textView:v doCommandBySelector:@selector(insertNewline:)];
+        else if ([key isEqual:@"return"] && ([value isEqual:@YES] || [value isEqual:@"shift"] || [value isEqual:@"option"])) {
+            if ((![value isEqual:@YES] || ![host control:field textView:v doCommandBySelector:@selector(insertNewline:)]) && host.inputArea && !v.hasMarkedText)
+                [v insertText:@"\n" replacementRange:automatic];
+        }
         else if ([key isEqual:@"expect"]) {
             if (![v.string isEqual:value]) return NO;
         } else if ([key isEqual:@"marked"]) {
@@ -182,4 +223,108 @@ static BOOL test_input(NshHostView *host, NSDictionary *cmd) {
         } else return NO;
     }
     return YES;
+}
+
+// Only inputs with a size observer pay for explicit text measurement.
+// Coalesce changes to font, value, mode and width within the mount batch.
+static void queue_input_layout(NshHostView *v) {
+    NshMacSurface *s = v.surfacePtr;
+    if (!s || !(v.inputFlags & NshObserveSize)) return;
+    if (!s->dirtyInputs) s->dirtyInputs = [NSMutableSet set];
+    [s->dirtyInputs addObject:v];
+}
+
+static void report_input_size(NshHostView *v) {
+    if (!(v.inputFlags & NshObserveSize)) return;
+    NshInputCell *cell = (NshInputCell *)v.textField.cell;
+    NSTextView *area = v.inputArea;
+    NSSize size;
+    if (area) {
+        NSTextContainer *container = area.textContainer;
+        NSLayoutManager *manager = area.layoutManager;
+        [manager ensureLayoutForTextContainer:container];
+        NSRect used = [manager usedRectForTextContainer:container];
+        CGFloat bottom = MAX(NSMaxY(used), NSMaxY(manager.extraLineFragmentRect));
+        size = NSMakeSize(ceil(NSWidth(used)), ceil(MAX(bottom,[manager defaultLineHeightForFont:area.font])));
+    } else {
+        NSString *text = field_editor(v).string ?: v.textField.stringValue;
+        NSSize line = [text sizeWithAttributes:@{NSFontAttributeName:v.textField.font}];
+        size = NSMakeSize(ceil(line.width),ceil(MAX(line.height,v.textField.font.ascender-v.textField.font.descender)));
+    }
+    if (NSEqualSizes(cell.reportedSize,size)) return;
+    cell.reportedSize = size;
+    send_input_event(v,NshContentSize,@{@"size":@{@"width":@(size.width),@"height":@(size.height)}});
+}
+
+static void flush_input_layouts(NshMacSurface *s) {
+    NSSet *pending = s->dirtyInputs;
+    s->dirtyInputs = nil;
+    for (NshHostView *host in pending) report_input_size(host);
+}
+
+static void layout_input(NshHostView *v) {
+    NshInputCell *cell = (NshInputCell *)v.textField.cell;
+    NSEdgeInsets pad = cell.padding;
+    CGFloat w = MAX(0,NSWidth(v.bounds)-pad.left-pad.right);
+    CGFloat h = MAX(0,NSHeight(v.bounds)-pad.top-pad.bottom);
+    NSTextView *area = v.inputArea;
+    if (area) {
+        NSScrollView *scroll = area.enclosingScrollView;
+        scroll.frame = NSMakeRect(pad.left,pad.top,w,h);
+        area.minSize = NSMakeSize(0,h);
+        [area setFrameSize:NSMakeSize(MAX(1,w),MAX(h,NSHeight(area.frame)))];
+        area.textContainer.containerSize = NSMakeSize(MAX(1,w),CGFLOAT_MAX);
+        area.textContainer.widthTracksTextView = YES;
+    } else {
+        CGFloat fieldHeight = MAX(22,v.textField.font.pointSize+6);
+        v.textField.frame = NSMakeRect(pad.left,pad.top+MAX(0,(h-fieldHeight)*0.5),w,fieldHeight);
+    }
+    queue_input_layout(v);
+}
+
+static void configure_input_area(NshHostView *v) {
+    NSTextField *field = v.textField;
+    BOOL multi = v.inputFlags & NshMultiline;
+    if (multi && !v.inputArea) {
+        NSScrollView *scroll = [[NshEditorScroll alloc] initWithFrame:v.bounds];
+        scroll.drawsBackground = NO;
+        scroll.borderType = NSNoBorder;
+        scroll.automaticallyAdjustsContentInsets = NO;
+        scroll.hasVerticalScroller = YES;
+        scroll.autohidesScrollers = YES;
+        scroll.scrollerStyle = NSScrollerStyleOverlay;
+        NshFieldEditor *area = [[NshFieldEditor alloc] initWithFrame:scroll.bounds];
+        area.host = v;
+        area.richText = NO;
+        area.importsGraphics = NO;
+        area.drawsBackground = NO;
+        area.allowsUndo = YES;
+        area.verticallyResizable = YES;
+        area.horizontallyResizable = NO;
+        area.maxSize = NSMakeSize(CGFLOAT_MAX,CGFLOAT_MAX);
+        area.autoresizingMask = NSViewWidthSizable;
+        area.textContainer.lineFragmentPadding = 0;
+        area.textContainerInset = NSZeroSize;
+        area.font = field.font;
+        area.textColor = field.textColor;
+        area.string = field.stringValue;
+        area.selectedRange = NSMakeRange(area.string.length,0);
+        area.accessibilityLabel = field.accessibilityLabel;
+        area.delegate = v;
+        field.hidden = YES;
+        scroll.documentView = area;
+        v.inputArea = area;
+        [v addSubview:scroll];
+    } else if (!multi && v.inputArea) {
+        field.stringValue = v.inputArea.string;
+        v.inputArea.delegate = nil;
+        [v.inputArea.enclosingScrollView removeFromSuperview];
+        v.inputArea = nil;
+        field.hidden = NO;
+    }
+    apply_corrections(v,field_editor(v));
+    v.inputArea.editable = field.enabled && field.editable;
+    v.inputArea.selectable = field.enabled;
+    if (!(v.inputFlags & NshObserveSize)) ((NshInputCell *)field.cell).reportedSize = NSZeroSize;
+    layout_input(v);
 }

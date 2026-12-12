@@ -1472,6 +1472,10 @@ pub const Core = struct {
                     .read_only => node.event_mask.input.read_only = li.enabled,
                     .paste => node.event_mask.input.paste = li.enabled,
                     .report_paste => node.event_mask.input.report_paste = li.enabled,
+                    .multiline => node.event_mask.input.multiline = li.enabled,
+                    .input_size => node.event_mask.input.size = li.enabled,
+                    .no_correct => node.event_mask.input.no_correct = li.enabled,
+                    .blur_submit => node.event_mask.input.blur_submit = li.enabled,
                     .layout => node.event_mask.layout = li.enabled,
                 }
                 node.events_dirty = true;
@@ -1908,6 +1912,10 @@ pub const Core = struct {
                     .id = id,
                     .text_color = node.style.text_color,
                     .font_size = node.style.font_size,
+                    .bold = node.style.font_bold,
+                    .mono = node.style.paragraph.mono != 0,
+                    .padding = node.style.padding,
+                    .border = node.style.border_width,
                 } });
             }
         }
@@ -2112,7 +2120,10 @@ pub const Core = struct {
             }
         }
         if (node.tag == .input) {
-            if (!old_style.text_color.eql(merged.text_color) or old_style.font_size != merged.font_size) {
+            if (!old_style.text_color.eql(merged.text_color) or old_style.font_size != merged.font_size or
+                old_style.font_bold != merged.font_bold or old_style.paragraph.mono != merged.paragraph.mono or
+                !std.meta.eql(old_style.padding, merged.padding) or old_style.border_width != merged.border_width)
+            {
                 node.input_style_dirty = true;
             }
             if (old_style.font_size != merged.font_size) {

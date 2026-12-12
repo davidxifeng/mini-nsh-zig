@@ -18,12 +18,15 @@ export function Input(props) {
   if ("tooltip" in props) __tooltip(node,() => props.tooltip,props);
   for (const key of ["testID", "role","accessibilityState","accessibilityElementsHidden","accessibilityDescription","accessibilityLabel", "onContextMenu", "onFileDragEnter", "onFileDragLeave", "onFileDrop", "disabled", "style", "placeholder", "maxLength",
                      "hoverStyle", "activeStyle", "focusStyle", "disabledStyle",
-                     "submitBehavior", "readonly", "onCompositionChange", "onPaste", "pasteBehavior", "pasteMaxSize", "autoFocus", "onFocus", "onBlur"])
+                     "submitBehavior", "readonly", "autoCorrect", "multiline", "onContentSizeChange", "onCompositionChange", "onPaste", "pasteBehavior", "pasteMaxSize", "autoFocus", "onFocus", "onBlur"])
     forward(node, props, key);
   forward(node, props, "class" in props ? "class" : "className");
   if ("value" in props) forward(node, props, "value");
   else if (props.defaultValue != null) prop(node, "value", props.defaultValue);
-  if ("ref" in props) prop(node,"ref",props.ref,2);
+  if ("ref" in props) {
+    const ref = props.ref;
+    prop(node,"ref",typeof ref === "function" && !ref.set ? value => { if (value) ref(value); } : ref,2);
+  }
   if ("onChange" in props) prop(node, "onChange", value => props.onChange?.({value}));
   if ("onSubmit" in props) prop(node, "onSubmit", text => props.onSubmit?.({text}));
   return node;

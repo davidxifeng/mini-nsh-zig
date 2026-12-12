@@ -99,6 +99,9 @@ mount(() => <Text>{passed} passed</Text>);
         note = header + "\n\n# Title"
         changed = note.replace("元数据", "New")
         edit = ("--press-id", "writing-yaml", "--expect-input", "writing-part-input " + header,
+                "--editor", 'writing-part-input {"multiline":true,"autoCorrect":false}',
+                "--editor", 'writing-part-input {"mark":"かな"}', "--editor", 'writing-part-input {"insert":"仮名"}',
+                "--expect-input", "writing-part-input " + header + "仮名",
                 "--fill-id", "writing-part-input " + header.replace("元数据", "New"), "--expect-text", changed)
         writing(note, "--expect-no-id", "writing-fallback", "--expect-no-id", "document-editor",
                 "--editor", r'writing-editor {"expect":"\ufffc\nTitle"}', "--expect-text", note,

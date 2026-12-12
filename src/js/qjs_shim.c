@@ -1479,7 +1479,14 @@ static void apply_rt_prop(JSContext* ctx, NshQjsRuntime* rt, uint32_t id, const 
     } else if (strcmp(name, "submitBehavior") == 0) {
         const char *behavior = JS_IsString(val) ? JS_ToCString(ctx, val) : NULL;
         rt->cbs.listen(rt->userdata, id, 4, behavior && !strcmp(behavior, "submit"));
+        rt->cbs.listen(rt->userdata, id, 19, behavior && !strcmp(behavior, "blurAndSubmit"));
         if (behavior) JS_FreeCString(ctx, behavior);
+    } else if (!strcmp(name, "autoCorrect")) {
+        rt->cbs.listen(rt->userdata, id, 18, JS_IsBool(val) && !JS_ToBool(ctx,val));
+    } else if (!strcmp(name, "multiline")) {
+        rt->cbs.listen(rt->userdata, id, 16, JS_ToBool(ctx,val) > 0);
+    } else if (!strcmp(name, "onContentSizeChange")) {
+        rt->cbs.listen(rt->userdata, id, 17, bind_indexed(ctx, &rt->input_events[NshContentSize - NshFileEnter], id, val));
     } else if (!strcmp(name, "onPaste")) {
         rt->cbs.listen(rt->userdata, id, 14, bind_indexed(ctx, &rt->input_events[NshPaste - NshFileEnter], id, val));
     } else if (!strcmp(name, "pasteBehavior")) {

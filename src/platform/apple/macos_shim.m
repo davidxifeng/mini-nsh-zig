@@ -31,7 +31,7 @@
 @end
 
 @class NshWindowPress;
-@interface NshHostView : NSView <NSTextFieldDelegate>
+@interface NshHostView : NSView <NSTextFieldDelegate, NSTextViewDelegate>
 @property (nonatomic, assign) uint32_t nodeId;
 @property (nonatomic, assign) uint8_t tagKind;
 @property (nonatomic, weak) NSView *returnFocus;
@@ -84,6 +84,7 @@
 @property (nonatomic, assign) uint32_t maxLength;
 @property (nonatomic, strong) NSTrackingArea* trackingArea;
 @property (nonatomic, strong) NSTextField* textField;
+@property (nonatomic, strong) NSTextView *inputArea;
 @property (nonatomic, assign) BOOL updatingInputFromCore;
 @property (nonatomic, strong) NshScrollContainerView* scrollContainer;
 @property (nonatomic, strong) CALayer* scrollbarLayer;
@@ -155,6 +156,7 @@ struct NshMacSurface {
     NSMutableSet<NshHostView*>* animatingViews;
     NSMutableSet<NshHostView*>* activeScrollViews;
     NSMutableSet<NshEditor*> *dirtyEditors;
+    NSMutableSet<NshHostView*> *dirtyInputs;
     NSMutableSet<NshRichView*> *dirtyCode;
     CVDisplayLinkRef displayLink;
     BOOL displayLinkRunning;
@@ -193,6 +195,7 @@ static NshHostView *key_root(NshMacSurface *surface, NSWindow *window) {
 #include "modal_focus.inc"
 #include "editor_syntax.inc"
 #include "rich_text.inc"
+static void flush_input_layouts(NshMacSurface *s);
 static BOOL test_input(NshHostView *host, NSDictionary *cmd);
 static void commit_input_composition(NshHostView *host);
 static void insert_input_text(NshHostView *host, NSString *text);
@@ -567,7 +570,7 @@ static NSDictionary *alert_json(const uint8_t *bytes, size_t len);
     // Only a candidate checks inheritance. A child with explicit auto can
     // opt back in through a none parent. A box-only parent always wins.
     if (self.pointerEvents == 4) return self;
-    BOOL own = hit == self || (self.editor && [hit isDescendantOf:self.editor.enclosingScrollView]) || hit == self.textField || hit == self.richView || hit == self.scrollContainer;
+    BOOL own = hit == self || (self.editor && [hit isDescendantOf:self.editor.enclosingScrollView]) || (self.inputArea && [hit isDescendantOf:self.inputArea.enclosingScrollView]) || hit == self.textField || hit == self.richView || hit == self.scrollContainer;
     if (own && (self.tagKind == 7 || self.pointerEvents == 3)) return nil;
     if (own || self.slider) {
         for (NSView *v = self; v; v = v.superview) {
@@ -625,6 +628,12 @@ static NSDictionary *alert_json(const uint8_t *bytes, size_t len);
     }
 }
 
+- (void)textDidChange:(NSNotification *)note {
+    if (note.object == self.inputArea) [self controlTextDidChange:note];
+}
+- (BOOL)textView:(NSTextView *)editor doCommandBySelector:(SEL)command {
+    return [self control:self.textField textView:editor doCommandBySelector:command];
+}
 - (void)controlTextDidBeginEditing:(NSNotification*)obj {
     (void)obj;
     if (self.trackFocus && self.surfacePtr && self.surfacePtr->on_focus) {
@@ -641,6 +650,8 @@ static NSDictionary *alert_json(const uint8_t *bytes, size_t len);
 
 - (BOOL)control:(NSControl*)control textView:(NSTextView*)editor doCommandBySelector:(SEL)command {
     if (command != @selector(insertNewline:) || editor.hasMarkedText || self.disabled) return NO;
+    if (editor == self.inputArea && ((!self.keepFocus && !(self.inputFlags & NshBlurSubmit)) ||
+        (self.surfacePtr && !self.surfacePtr->offscreen && (NSApp.currentEvent.modifierFlags & (NSEventModifierFlagShift | NSEventModifierFlagOption))))) return NO;
     if (self.listenSubmit && self.surfacePtr && self.surfacePtr->on_input) {
         NSString *value = editor.string ?: @"";
         self.surfacePtr->on_input(self.surfacePtr->userdata, self.nodeId, value.UTF8String,
@@ -662,9 +673,11 @@ static NSDictionary *alert_json(const uint8_t *bytes, size_t len);
         if (CFStringIsSurrogateHighCharacter([str characterAtIndex:limit - 1])) --limit;
         str = [str substringToIndex:limit];
         self.updatingInputFromCore = YES;
+        if (editor) editor.string = str;
         self.textField.stringValue = str;
         self.updatingInputFromCore = NO;
     }
+    report_input_size(self);
     if (self.listenInput && self.surfacePtr && self.surfacePtr->on_input) {
         const char* utf8 = str.UTF8String;
         self.surfacePtr->on_input(self.surfacePtr->userdata, self.nodeId, utf8, [str lengthOfBytesUsingEncoding:NSUTF8StringEncoding], 0);
@@ -934,6 +947,7 @@ void macos_surface_destroy(NshMacSurface* surface) {
     [surface->activeScrollViews removeAllObjects];
     surface->activeScrollViews = nil;
     surface->dirtyEditors = nil;
+    surface->dirtyInputs = nil;
     surface->dirtyCode = nil;
     surface->gpuViews = nil;
     surface->gpuDrivers = nil;
@@ -1116,6 +1130,8 @@ void macos_view_delete(NshMacSurface* surface, uint32_t node_id) {
     NshHostView* v = surface->views[@(node_id)];
     if (v) {
         cancel_touch(surface, v);
+        [surface->dirtyInputs removeObject:v];
+        v.inputArea.delegate = nil;
         v.editor.host = nil;
         v.richView.host = nil;
         if (v.tagKind == 10) surface->popupCount--;
@@ -1209,10 +1225,7 @@ static void apply_frame_immediate(NshHostView* v, NSRect rect) {
         [v.editor layoutEditor];
     }
     if (v.textField != nil) {
-        CGFloat padX = 10.0;
-        CGFloat tfH = 22.0;
-        CGFloat tfY = MAX(0.0, (h - tfH) * 0.5);
-        v.textField.frame = NSMakeRect(padX, tfY, MAX(0.0, w - padX * 2.0), tfH);
+        layout_input(v);
     }
     if (v.imageLayer != nil) {
         [CATransaction begin];
@@ -1724,13 +1737,14 @@ void macos_view_set_label(NshMacSurface *surface, uint32_t node_id, const char *
     NshHostView *v = surface->views[@(node_id)];
     NSString *name = len ? [[NSString alloc] initWithBytes:label length:len encoding:NSUTF8StringEncoding] : nil;
     if (v.editor) v.editor.accessibilityLabel = name;
+    if (v.inputArea) v.inputArea.accessibilityLabel = name;
     if (v.textField) v.textField.accessibilityLabel = name;
     else v.accessibilityLabel = name;
 }
 
 void macos_view_set_description(NshMacSurface *surface, uint32_t node_id, const char *text, size_t len) {
     NshHostView *v = surface->views[@(node_id)];
-    NSView *element = v.textField ?: (NSView *)v.editor ?: v;
+    NSView *element = (NSView *)v.inputArea ?: v.textField ?: (NSView *)v.editor ?: v;
     element.accessibilityHelp = len ? [[NSString alloc] initWithBytes:text length:len encoding:NSUTF8StringEncoding] : nil;
 }
 
@@ -1847,10 +1861,11 @@ void macos_view_set_events(
     if (!surface->offscreen && auto_focus && !v.autoFocus && v.textField) {
         // DOM insertion and layout finish later in this mount transaction.
         // Only change first responder inside an already active key window.
-        __weak NSTextField *field = v.textField;
+        __weak NshHostView *target = v;
         dispatch_async(dispatch_get_main_queue(), ^{
-            NSTextField *input = field;
-            if (input.enabled && input.window.isKeyWindow && !input.isHiddenOrHasHiddenAncestor)
+            NshHostView *host = target;
+            NSView *input = (NSView *)host.inputArea ?: host.textField;
+            if (host.textField.enabled && input.window.isKeyWindow && !input.isHiddenOrHasHiddenAncestor)
                 [input.window makeFirstResponder:input];
         });
     }
@@ -1909,6 +1924,7 @@ void macos_view_set_events(
         v.textField.enabled = (disabled == 0);
         v.textField.editable = !(input_flags & NshReadOnly);
         v.textField.selectable = YES;
+        configure_input_area(v);
     }
     BOOL mayLoseFocus = v.access.focusable != access->focusable || v.access.state != access->state;
     apply_access(v,*access);
@@ -1927,14 +1943,20 @@ void macos_view_set_input_max_length(NshMacSurface* surface, uint32_t node_id, u
     v.maxLength = max_length;
 }
 
-void macos_view_set_input_style(NshMacSurface* surface, uint32_t node_id, float r, float g, float b, float a, float font_size) {
+void macos_view_set_input_style(NshMacSurface* surface, uint32_t node_id, float r, float g, float b, float a, float font_size, bool bold, bool mono, float top, float right, float bottom, float left) {
     if (!surface) return;
     NshHostView* v = surface->views[@(node_id)];
     if (!v || !v.textField) return;
     v.textField.textColor = [NSColor colorWithSRGBRed:r green:g blue:b alpha:a];
     if (font_size > 0.0f) {
-        v.textField.font = [NSFont systemFontOfSize:(CGFloat)font_size];
+        CGFloat weight = bold ? NSFontWeightBold : NSFontWeightRegular;
+        v.textField.font = mono ? [NSFont monospacedSystemFontOfSize:font_size weight:weight] :
+            [NSFont systemFontOfSize:font_size weight:weight];
     }
+    ((NshInputCell *)v.textField.cell).padding = NSEdgeInsetsMake(top,left,bottom,right);
+    v.inputArea.font = v.textField.font;
+    v.inputArea.textColor = v.textField.textColor;
+    layout_input(v);
 }
 
 void macos_choice_value(NshMacSurface *surface, uint32_t node_id, const char *text, size_t len) {
@@ -1947,7 +1969,7 @@ void macos_request_focus(NshMacSurface *surface, uint32_t node_id) {
     dispatch_async(dispatch_get_main_queue(), ^{
         NshHostView *v = target;
         if (v && v.window.isKeyWindow && !v.disabled && v.access.focusable != 2 && !v.isHiddenOrHasHiddenAncestor)
-            [v.window makeFirstResponder:v.textField ?: (NSView *)v];
+            [v.window makeFirstResponder:(NSView *)v.inputArea ?: v.textField ?: (NSView *)v];
     });
 }
 
@@ -2008,7 +2030,12 @@ void macos_view_set_input_value(NshMacSurface* surface, uint32_t node_id, const 
         editor.pendingValue = s;
         return;
     }
-    if (editor && ![editor.string isEqualToString:s]) editor.string = s;
+    if (editor && ![editor.string isEqualToString:s]) {
+        v.updatingInputFromCore = YES;
+        editor.string = s;
+        v.updatingInputFromCore = NO;
+    }
+    queue_input_layout(v);
     if (![v.textField.stringValue isEqualToString:s]) {
         v.updatingInputFromCore = YES;
         v.textField.stringValue = s ?: @"";
@@ -2022,6 +2049,7 @@ void macos_view_set_input_placeholder(NshMacSurface* surface, uint32_t node_id, 
     if (!v || !v.textField) return;
     NSString* s = (text && len > 0) ? [[NSString alloc] initWithBytes:text length:len encoding:NSUTF8StringEncoding] : @"";
     v.textField.placeholderString = s ?: @"";
+    v.inputArea.needsDisplay = YES;
 }
 
 void macos_trace_begin(NshMacSurface* surface, uint64_t id) {

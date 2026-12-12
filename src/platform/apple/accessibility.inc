@@ -79,7 +79,7 @@ static void apply_access(NshHostView *v,NshAccessibility access) {
     if (old.hidden != access.hidden) v.accessibilityHidden = access.hidden;
     // Existing composite controls supply their own roles and values.
     if (v.choice || v.slider || v.isSliderThumb || v.splitterAxis || is_dialog(v)) return;
-    NSView *element = v.textField ?: (NSView *)v.editor ?: v;
+    NSView *element = (NSView *)v.inputArea ?: v.textField ?: (NSView *)v.editor ?: v;
     const BOOL enabled = !v.disabled && !(access.state & NshAxDisabled);
     if (element != v) {
         if (v.textField) {
@@ -122,7 +122,7 @@ bool macos_test_accessibility(NshMacSurface *s,uint32_t id,const uint8_t *bytes,
     if (!v || !v.window || v.window.visible || v.window.keyWindow) return false;
     NSDictionary *expected = alert_json(bytes,len);
     if (!expected.count) return false;
-    NSView *element = v.textField ?: (NSView *)v.editor ?: v;
+    NSView *element = (NSView *)v.inputArea ?: v.textField ?: (NSView *)v.editor ?: v;
     BOOL hidden = NO;
     for (NSView *p = element; p; p = p.superview) if (p.isAccessibilityHidden) { hidden = YES; break; }
     NSArray *children = expected[@"children"] ? element.accessibilityChildren : nil;

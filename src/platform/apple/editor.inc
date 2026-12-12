@@ -947,7 +947,8 @@ void macos_editor_update(NshMacSurface *s, uint32_t id, bool value, const char *
                 NSArray *pair = spec[@"inputSelection"];
                 dispatch_async(dispatch_get_main_queue(), ^{
                     NSTextField *field = target;
-                    NSTextView *editor = (NSTextView *)field.currentEditor;
+                    NshHostView *owner = (NshHostView *)field.superview;
+                    NSTextView *editor = owner.inputArea ?: (NSTextView *)field.currentEditor;
                     if (!field.window.isKeyWindow || !field.enabled || !editor || editor.hasMarkedText) return;
                     NSString *text = editor.string;
                     NSUInteger ends[2];
@@ -997,6 +998,7 @@ void macos_editor_update(NshMacSurface *s, uint32_t id, bool value, const char *
 // Run after layout and generation changes. Selection and scroll queries in
 // this batch now see the mounted width, including wrapped, hidden editors.
 void macos_editor_flush(NshMacSurface *s) {
+    flush_input_layouts(s);
     if (s->dirtyCode.count) {
         NSSet *code = s->dirtyCode;
         s->dirtyCode = nil;

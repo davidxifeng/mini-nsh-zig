@@ -585,7 +585,7 @@ declare module "nsh" {
     textOverflow?: "ellipsis" | "clip" | "ellipsis-start" | "ellipsis-middle";
     textDecorationLine?: "none" | "underline" | "line-through";
   };
-  export type InputStyle = Style;
+  export type InputStyle = Style & {fontFamily?: string};
   export type PressHandler = () => void;
   export type InputChangeHandler = (value: string) => void;
   export type ScrollHandler = (offsetY: number, viewportHeight: number) => void;
@@ -707,6 +707,12 @@ declare module "nsh" {
     uris: string[];
   }
   export interface InputProps extends CommonProps<InputStyle, InputRef> {
+    multiline?: boolean;
+    autoCorrect?: boolean;
+    /** Keyboard hints for platforms with a configurable software keyboard. */
+    autoCapitalize?: "none" | "sentences" | "words" | "characters";
+    returnKeyType?: "default" | "done" | "go" | "next" | "search" | "send";
+    onContentSizeChange?: (event: {size: Size}) => void;
     onPaste?: (event: PasteEvent) => void;
     pasteBehavior?: "insert" | "report";
     pasteMaxSize?: number;
@@ -1324,10 +1330,12 @@ declare module "nsh/base" {
     function plainText(document: TextViewDocument): string;
   }
 
-  export interface InputProps extends Omit<import("nsh").InputProps, "onChange" | "onInputChange"> {
+  export interface InputProps extends Omit<import("nsh").InputProps, "onChange" | "onInputChange" | "ref"> {
+    ref?: import("nsh").InputRef | import("nsh").Signal<import("nsh").InputRef | null> | import("nsh").Signal<import("nsh").InputRef | undefined> |
+      (((input: import("nsh").InputRef) => void) & { readonly set?: never });
     defaultValue?: string;
     autoFocus?: boolean;
-    submitBehavior?: "submit" | "blurAndSubmit";
+    submitBehavior?: "submit" | "blurAndSubmit" | "newline";
     onChange?: (event: { value: string }) => void;
     onSubmit?: (event: { text: string }) => void;
     onFocus?: () => void;

@@ -604,6 +604,14 @@ run_case tests/compat/Boundary.tsx \
   --press-id press --expect-text "outer caught Error: listener" --press-id retry-body --expect-text "outer caught body" \
   --expect-text "cleaned 3" --press-id retry --expect-text "inner attempt 4" --press-id effect --expect-text "outer caught 0" \
   --press-id retry --press-id escalate --press-id press --expect-text "outer caught Error: inner fallback" --expect-text "cleaned 5"
+run_case tests/compat/InputArea.tsx --editor 'notes {"multiline":true,"autoCorrect":false}' \
+  --expect-text "single lines 1 sends 0" --editor 'notes {"insert":"A sentence that wraps in this box."}' \
+  --expect-text "wrapped lines 1 sends 0" --press-id wide --expect-text "single lines 1 sends 0" \
+  --editor 'notes {"return":true}' --expect-text "wrapped lines 2 sends 0" --press-id send \
+  --editor 'notes {"return":true}' --expect-text "wrapped lines 2 sends 1" \
+  --editor 'notes {"return":"shift"}' --editor 'notes {"return":"option"}' --expect-text "wrapped lines 4 sends 1" \
+  --editor 'notes {"mark":"han"}' --editor 'notes {"insert":"漢"}' \
+  --editor 'notes {"expect":"A sentence that wraps in this box.\n\n\n漢"}'
 run_case tests/compat/InputPaste.tsx --editor 'paste {"paste":{"text":"桜","html":"<b>桜</b>","items":[{"type":"public.png","data":"AACA/w=="},{"type":"public.jpeg","data":"AQIDBAU="},{"file":"file:///tmp/A%20B.png","type":"public.png","data":"AQI="}]}}' \
   --expect-text 'Log PC' --expect-input 'paste 草稿桜' --expect-text '桜|<b>桜</b>|file:///tmp/A%20B.png|1|image.png|image/png|4|1|image.jpg|image/jpeg|5' \
   --press-id read --expect-text '0,0,128,255/0,128' --press-id report \
@@ -1185,7 +1193,9 @@ if [[ -n "${NSH_ROOT:-}" ]]; then
     --editor 'paste {"paste":{"text":"hello"}}' --expect-text 'Pasted: hello html 0 files 0 uris 0' \
     --expect-text 'Too large: no files' --expect-text 'Inserted: none' \
     --editor 'paste {"paste":{"text":"insert:hi"}}' --expect-text 'Pasted: insert:hi html 0 files 0 uris 0' \
-    --expect-text 'Inserted: hi' --editor 'paste {"expect":"hi"}'
+    --expect-text 'Inserted: hi' --editor 'paste {"expect":"hi"}' \
+    --expect-text 'Size: height,width numbers as tall' --editor 'notes {"insert":"The quick brown fox jumps over the lazy dog"}' \
+    --expect-text 'Size: height,width numbers taller'
   cat "$NSH_ROOT/tests/compat/cases/events/events-composition.tsx" > "$tmp/events-composition.tsx"
   printf '\nimport {mount} from "nsh"; mount(App);\n' >> "$tmp/events-composition.tsx"
   run_case "$tmp/events-composition.tsx" --editor 'compose {"mark":"t"}' --expect-text 'Composition: composing [t]' \

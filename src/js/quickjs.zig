@@ -1497,6 +1497,10 @@ pub const QuickJsRuntime = struct {
             13 => .read_only,
             14 => .paste,
             15 => .report_paste,
+            16 => .multiline,
+            17 => .input_size,
+            18 => .no_correct,
+            19 => .blur_submit,
             else => .press,
         };
         self.core.pushOp(.{ .listen = .{ .id = id, .event = ev, .enabled = enabled != 0 } }) catch {};
