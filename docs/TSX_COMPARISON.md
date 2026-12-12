@@ -48,15 +48,15 @@ Both archives passed the headless final-row assertion. Both runs recorded 4,002 
 
 In a second paired run against `2c69708`, CreateTemplate and root insertion reduced the operation count from 4,002 to 2. The tree still produced 6,006 mount items, 1,003 nodes and 1,000 text measurements. Batching alone showed no clear latency improvement. After adding a CoreText single-line path for short printable ASCII runs that fit, the paired median fell from 22.270 ms to 19.801 ms (11.1%). Archive size stayed at 36,030 B. Wrapped, Unicode and trailing-space runs use the full framesetter. CI compares measurement results with the framesetter across 2,990 combinations. These timings apply to this text-heavy fixture and exclude native view presentation.
 
-## Syntax coverage
+## Syntax coverage after declaration lowering
 
 The controller parses each emitted module again with Oxc in plain ES module mode. A pass requires successful lowering and syntactically valid JavaScript. An unresolved module, a missing native API or incorrect runtime behavior can still pass. The [headless compatibility suite](../scripts/compat.sh) tests runtime behavior separately.
 
 | Valid inputs | Zig | NSH |
 | --- | ---: | ---: |
-| Local examples and runtime fixtures | 10/10 | 10/10 |
+| Local examples and runtime fixtures | 12/12 | 11/12 |
 | All top-level TSX files in NSH tests/compat/cases/core | 32/32 | 32/32 |
-| Deliberately targeted syntax probes | 11/16 | 16/16 |
+| Deliberately targeted syntax probes | 16/16 | 16/16 |
 | Synthetic static tree | 1/1 | 1/1 |
 
 The previous Zig baseline passed 24/32 upstream modules and 7/16 syntax probes. The following formerly failing modules now emit valid JS.
@@ -68,7 +68,7 @@ The previous Zig baseline passed 24/32 upstream modules and 7/16 syntax probes. 
 | Typed rest parameter `...args: unknown[]` | core-error-boundary |
 | Object type arguments on a generic call | core-gpu-view |
 
-Both paths handled generic arrows, mapped type aliases, `satisfies`, fragments, template interpolations, the regex probe and type-only imports. Other Zig gaps were enums, namespaces, constructor parameter properties, ambient declarations and function overloads. Probe selection favors known edge cases. The ratio is specific to this corpus.
+Both paths handled generic arrows, mapped type aliases, `satisfies`, fragments, template interpolations, the regex probe and type-only imports. The next Zig pass covers the five remaining probes for enums, namespaces, constructor parameter properties, ambient declarations and function overloads. The new Declarations and RuntimeTypes fixtures exercise their runtime behavior via source and NSHB. The reference rejected the namespace's mutable `export let` in RuntimeTypes. Zig uses a live accessor for this case. This pass covers simple named namespace declarations, identifier enum members and ordinary constructors with a direct super call. It does not establish general TypeScript compatibility. Probe selection favors known edge cases. The ratio is specific to this corpus.
 
 Two malformed inputs tested error handling. Both compilers rejected a mismatched closing tag. NSH rejected a missing initializer during parsing. Zig emitted invalid JS, caught by the independent parser here and by QuickJS in the app.
 

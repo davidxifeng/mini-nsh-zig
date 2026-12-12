@@ -658,11 +658,93 @@ const Parser = struct {
         props.clearRetainingCapacity();
     }
 
+    // A const per member lets later initializers use unqualified earlier
+    // members. Evaluate each expression once, including computed numbers.
+    fn enumBody(self: *Parser, out: *std.ArrayList(u8), name: []const u8) CompileError!void {
+        var previous: ?[]const u8 = null;
+        while (true) {
+            try self.skipWsAndComments(null);
+            if (self.peek() == '}') return;
+            try self.mark(out);
+            const quote = self.peek() == '"' or self.peek() == '\'';
+            if (quote) self.pos += 1;
+            if (!isIdentStart(self.peek() orelse 0)) return error.InvalidSyntax;
+            const key = self.word();
+            if (quote) {
+                if (self.peek() != self.src[self.pos - key.len - 1]) return error.InvalidSyntax;
+                self.pos += 1;
+            }
+            try self.skipWsAndComments(null);
+            try out.print(self.alloc, "const {s}=", .{key});
+            if (self.peek() == '=') {
+                self.pos += 1;
+                self.jsx_allowed = true;
+                try self.compileUntil(out, ',');
+            } else if (previous) |last| {
+                try out.print(self.alloc, "{s}+1", .{last});
+            } else try out.append(self.alloc, '0');
+            try out.print(self.alloc, ";{s}.{s}={s};if(typeof {s}==='number'){s}[{s}]='{s}';", .{ name, key, key, key, name, key, key });
+            previous = key;
+            if (self.peek() == ',') self.pos += 1 else if (self.peek() != '}') return error.InvalidSyntax;
+        }
+    }
+
+    // Namespace exports stay live across mutations and closure calls. Only
+    // define accessors for value declarations, never for erased signatures.
+    fn expose(self: *Parser, out: *std.ArrayList(u8), ns: []const u8, key: []const u8, mutable: bool) !void {
+        try out.print(self.alloc, "Object.defineProperty({s},'{s}',{{configurable:true,enumerable:true,get:()=>{s}", .{ ns, key, key });
+        if (mutable) try out.print(self.alloc, ",set:__v=>{s}=__v", .{key});
+        try out.appendSlice(self.alloc, "});");
+    }
+
+    fn valueDeclaration(self: *Parser, out: *std.ArrayList(u8), ns: ?[]const u8, exported_names: *std.StringHashMapUnmanaged(void)) CompileError!bool {
+        var p = self.*;
+        const exported = p.takeKeyword("export");
+        const start = p.pos;
+        const is_const = p.takeKeyword("const");
+        const is_enum = p.takeKeyword("enum");
+        const namespace = !is_const and !is_enum and p.takeKeyword("namespace");
+        if (!namespace and !is_enum) {
+            if (!exported or ns == null) return false;
+            const mutable = p.takeKeyword("let") or p.takeKeyword("var");
+            _ = p.takeKeyword("async");
+            if (!(mutable or is_const or p.takeKeyword("function") or p.takeKeyword("class"))) return error.InvalidSyntax;
+            const key = p.word();
+            if (key.len == 0) return error.InvalidSyntax;
+            try self.expose(out, ns.?, key, mutable);
+            self.pos = start;
+            return true;
+        }
+        const name = p.word();
+        if (name.len == 0) return false;
+        try p.skipWsAndComments(null);
+        if (p.peek() != '{') return error.InvalidSyntax;
+        try self.mark(out);
+        if (exported and !(try exported_names.getOrPut(self.alloc, name)).found_existing) {
+            if (ns) |parent| try self.expose(out, parent, name, false) else try out.appendSlice(self.alloc, "export ");
+        }
+        try out.print(self.alloc, "var {s};(function({s}){{", .{ name, name });
+        self.pos = p.pos + 1;
+        self.jsx_allowed = true;
+        if (is_enum) try self.enumBody(out, name) else try self.compileBlock(out, '}', name);
+        if (self.peek() != '}') return error.UnexpectedEof;
+        self.pos += 1;
+        try out.print(self.alloc, "}})({s}||({s}={{}}));", .{ name, name });
+        self.jsx_allowed = true;
+        return true;
+    }
+
     fn compileProgram(self: *Parser, out: *std.ArrayList(u8)) CompileError!void {
         try self.compileUntil(out, 0);
     }
 
     fn compileUntil(self: *Parser, out: *std.ArrayList(u8), stop_char: u8) CompileError!void {
+        return self.compileBlock(out, stop_char, null);
+    }
+
+    fn compileBlock(self: *Parser, out: *std.ArrayList(u8), stop_char: u8, ns: ?[]const u8) CompileError!void {
+        var exported_names: std.StringHashMapUnmanaged(void) = .empty;
+        defer exported_names.deinit(self.alloc);
         // Recursion into templates and JSX expressions borrows a suffix of
         // the same stack. Reuse storage across the whole source module.
         const base = self.nesting.items.len;
@@ -698,7 +780,7 @@ const Parser = struct {
             variable = false;
             const condition = control;
             control = false;
-            if (stop_char != 0 and c == stop_char and self.nesting.items.len == base) {
+            if (stop_char != 0 and (c == stop_char or (stop_char == ',' and c == '}')) and self.nesting.items.len == base) {
                 return;
             }
 
@@ -716,6 +798,10 @@ const Parser = struct {
                     continue;
                 }
             }
+
+            if (self.nesting.items.len == base and (c == 'e' or c == 'n' or c == 'c') and
+                (self.looksLikeTypeDecl("enum") or self.looksLikeTypeDecl("namespace") or self.looksLikeTypeDecl("export") or self.startsWith("const enum")) and
+                try self.valueDeclaration(out, ns, &exported_names)) continue;
 
             if (c == '"' or c == '\'') {
                 try self.copyStringLiteral(out);
