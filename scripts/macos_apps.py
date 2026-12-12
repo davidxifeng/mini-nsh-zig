@@ -256,6 +256,9 @@ mount(() => <View>
   <View testID="react" onPress={() => director.popReaction({label:"Hello", durationMs:250})}>
     <Text>{director.effect()} {director.effectIntensity()} {director.reactions().length}</Text>
   </View>
+  <View testID="subtitle" onPress={() => director.showSubtitle("🌸Zig", {durationMs:900, holdMs:150})}>
+    <Text>Line {director.subtitleText()} {director.subtitleProgressPct()}</Text>
+  </View>
   <Each of={director.reactions()} key={r => r.id}>
     {r => <Text>{r().label} {r().anchor}</Text>}
   </Each>
@@ -263,7 +266,12 @@ mount(() => <View>
 """, ["--expect-text", "snow 1.5 0", "--press-id", "react", "--expect-text", "Hello top-left",
       "--advance-ms", "150", "--press-id", "react", "--expect-text", "snow 1.5 2",
       "--advance-ms", "100", "--expect-absent", "Hello top-left", "--expect-text", "Hello top-right",
-      "--advance-ms", "150", "--expect-text", "snow 1.5 0"],
+      "--advance-ms", "150", "--expect-text", "snow 1.5 0",
+      "--press-id", "subtitle", "--expect-text", "Line 🌸 4",
+      "--advance-ms", "450", "--expect-text", "Line 🌸Zi 50",
+      "--advance-ms", "450", "--expect-text", "Line 🌸Zig 100",
+      "--advance-ms", "149", "--expect-text", "Line 🌸Zig 100",
+      "--advance-ms", "1", "--expect-text", "Line  0"],
           lambda root: copy(root, "livliv-nsh", "ext/livliv-nsh-native/tsx/stage/director.ts"))
     if args.syntax:
         syntax()

@@ -301,6 +301,8 @@ pub const QuickJsRuntime = struct {
         self.core.theme.dark = qjs_system_dark();
         self.core.tasks.origin = self.core.tasks.now();
         self.qjs = qjs_rt_create(&cbs, self, 32 * 1024 * 1024) orelse return error.OutOfMemory;
+        errdefer qjs_rt_destroy(self.qjs);
+        if (self.core.tasks.virtual_ns != null) try self.evalModule("nsh:test-clock", @embedFile("virtual_time.js"));
         self.core.list_edge = .{ .ptr = self, .queue = queueEdge };
         return self;
     }

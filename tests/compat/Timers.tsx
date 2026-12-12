@@ -1,5 +1,9 @@
 import { View, Text, signal, mount, cleanup, effect } from "nsh";
 
+const origin = Date.now();
+if (origin !== performance.timeOrigin || origin !== +new Date() || new Date(123).getTime() !== 123 ||
+    !(new Date() instanceof Date) || new Date().constructor !== Date || Date.parse("1970-01-01T00:00:00Z") !== 0 ||
+    Date() !== new Date(origin).toString()) throw Error("inconsistent virtual clock");
 const log = signal("");
 const query = signal("old");
 const record = (s: string) => log.set(log() + s);
@@ -8,6 +12,7 @@ clearTimeout(setTimeout(fail, 7));
 clearInterval(setInterval(fail, 1));
 setTimeout(fail, Number.MAX_VALUE);
 const same = setTimeout((a, b) => {
+  if (Date.now() - origin !== 5 || +new Date() !== origin + 5) throw Error("clock did not advance");
   record(a + b);
   queueMicrotask(() => record("m"));
 }, 5, "A", "B");
