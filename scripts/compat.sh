@@ -43,6 +43,7 @@ grep -q '3 binding errors' "$tmp/imports.err"
 run_case tests/compat/Exports.tsx --expect-text 'Exports checked' \
   --press 'Exports checked' --expect-text 'Native handler checked'
 run_case tests/compat/Fetch/App.tsx --expect-text "asset fetch passed"
+run_case tests/compat/Easing.tsx --expect-text "Easing passed"
 run_case tests/compat/Boundary.tsx \
   --expect-text "initial fallback" --expect-text "inner attempt 1" --press-id binding --expect-text "outer caught Error: binding" \
   --expect-absent "inner attempt 1" --expect-text "cleaned 1" --press-id retry --expect-text "inner attempt 2" \

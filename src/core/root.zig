@@ -1,3 +1,4 @@
+pub const curve = @import("curve.zig");
 pub const touch = @import("touch.zig");
 pub const slider = @import("slider.zig");
 pub const desktop = @import("desktop.zig");

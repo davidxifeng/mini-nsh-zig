@@ -2145,6 +2145,7 @@ static JSValue js_configure_window(JSContext* ctx, JSValue self, int argc, JSVal
 #include "qjs_files.inc"
 #include "qjs_codecs.inc"
 #include "qjs_gpu.inc"
+#include "qjs_animation.inc"
 #include "qjs_keymap.inc"
 #include "qjs_environment.inc"
 #include "qjs_desktop.inc"
@@ -2199,6 +2200,7 @@ static const JSCFunctionListEntry nsh_module_funcs[] = {
 };
 
 static int nsh_module_init(JSContext* ctx, JSModuleDef* m) {
+    if (init_animation(ctx, m) < 0) return -1;
     return JS_SetModuleExportList(ctx, m, nsh_module_funcs, sizeof(nsh_module_funcs) / sizeof(nsh_module_funcs[0]));
 }
 
@@ -2240,6 +2242,8 @@ static JSModuleDef* nsh_module_loader(JSContext* ctx, const char* module_name, v
     if (strcmp(module_name, "nsh") == 0) {
         JSModuleDef* m = JS_NewCModule(ctx, "nsh", nsh_module_init);
         if (!m) return NULL;
+        for (size_t i = 0; i < sizeof(animation_exports)/sizeof(*animation_exports); i++)
+            JS_AddModuleExport(ctx, m, animation_exports[i]);
         JS_AddModuleExportList(ctx, m, nsh_module_funcs, sizeof(nsh_module_funcs) / sizeof(nsh_module_funcs[0]));
         return m;
     }

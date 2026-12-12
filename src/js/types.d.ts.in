@@ -36,6 +36,21 @@ interface Performance { now(): number; readonly timeOrigin: number }
 declare var performance: Performance;
 
 declare module "nsh" {
+  export type EasingCurveName = "quad" | "cubic" | "poly" | "sin" | "circle" | "exp" | "elastic" | "back" | "bounce";
+  export type StepPosition = "jump-start" | "jump-end" | "jump-none" | "jump-both" | "start" | "end";
+  export interface EasingCurve { curve: EasingCurveName; param?: number; mode: "in" | "out" | "inOut" }
+  export interface EasingSteps { steps: number; position?: StepPosition }
+  export type Easing = "linear" | "ease" | "easeIn" | "easeOut" | "easeInOut" | [number, number, number, number] | EasingCurve | EasingSteps;
+  export interface EasingModule {
+    linear: Easing; ease: Easing;
+    quad: EasingCurve; cubic: EasingCurve; sin: EasingCurve; circle: EasingCurve; exp: EasingCurve; bounce: EasingCurve;
+    poly(n?: number): EasingCurve; elastic(bounciness?: number): EasingCurve; back(s?: number): EasingCurve;
+    bezier(x1: number, y1: number, x2: number, y2: number): Easing;
+    steps(count: number, position?: StepPosition): EasingSteps;
+    in(e: Easing): Easing; out(e: Easing): Easing; inOut(e: Easing): Easing;
+    sample(easing: Easing, count: number): number[];
+  }
+  export const Easing: EasingModule;
   export type ColorScheme = "light" | "dark";
   export interface Theme {
     cssVars: { theme?: Record<string, string>; light?: Record<string, string>; dark?: Record<string, string> };

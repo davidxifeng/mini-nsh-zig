@@ -23,6 +23,26 @@ extern fn qjs_storage_string(out: *anyopaque, index: c_int, bytes: [*]const u8, 
 extern fn qjs_system_dark() bool;
 const NshQjsRuntime = opaque {};
 
+export fn nsh_animation_source(len: *usize) [*:0]const u8 {
+    const source = @embedFile("animation.js");
+    len.* = source.len;
+    return source.ptr;
+}
+
+export fn nsh_sample(userdata: ?*anyopaque, bytes: [*]const u8, len: usize, from: f64, rate: f64, out: [*]f64) c_int {
+    const rt = QuickJsRuntime.fromPtr(userdata);
+    var arena = std.heap.ArenaAllocator.init(rt.alloc);
+    defer arena.deinit();
+    const d = std.json.parseFromSliceLeaky(core.curve.Driver, arena.allocator(), bytes[0..len], .{}) catch return -1;
+    if (!std.math.isFinite(rate) or !std.math.isFinite(from)) return -1;
+    if (d.kind != .timing) return @intCast(core.curve.sample(d, from, rate, out[0..core.curve.max_samples]));
+    const n: usize = @intFromFloat(std.math.clamp(rate, 0, core.curve.max_samples));
+    for (0..n) |i| {
+        out[i] = if (n == 1) d.easing.at(0) else d.easing.at(@as(f64, @floatFromInt(i)) / (rate - 1));
+    }
+    return @intCast(n);
+}
+
 export fn nsh_touch_source(len: *usize) [*:0]const u8 {
     const source = @embedFile("touch.js");
     len.* = source.len;
