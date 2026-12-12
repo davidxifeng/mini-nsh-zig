@@ -70,6 +70,7 @@ struct NshQjsRuntime {
     JSValue scope;
     JSValue channel;
     JSValue locale;
+    JSValue codecs;
     uint32_t next_context;
     int callback_failed;
 
@@ -2049,6 +2050,7 @@ static JSValue js_configure_window(JSContext* ctx, JSValue self, int argc, JSVal
 }
 
 #include "qjs_files.inc"
+#include "qjs_codecs.inc"
 
 static JSValue js_system_info(JSContext *ctx, JSValue self, int argc, JSValue *argv) {
     NshQjsRuntime *rt = get_rt(ctx);
@@ -2229,6 +2231,7 @@ NshQjsRuntime* qjs_rt_create(const NshJsHostCallbacks* cbs, void* userdata, size
     rt->scope = JS_NULL;
     rt->channel = JS_UNDEFINED;
     rt->locale = JS_UNDEFINED;
+    rt->codecs = JS_UNDEFINED;
     rt->cbs = *cbs;
     rt->userdata = userdata;
 
@@ -2265,6 +2268,7 @@ NshQjsRuntime* qjs_rt_create(const NshJsHostCallbacks* cbs, void* userdata, size
     JS_SetHostPromiseRejectionTracker(rt->js_rt, track_rejection, rt);
 
     JSValue global = JS_GetGlobalObject(rt->ctx);
+    JS_SetPropertyFunctionList(rt->ctx, global, codec_globals, sizeof(codec_globals) / sizeof(codec_globals[0]));
     JS_SetPropertyFunctionList(rt->ctx, global, task_functions, sizeof(task_functions) / sizeof(task_functions[0]));
     JSValue original = JS_GetPropertyStr(rt->ctx, global, "performance");
     JSValue perf = JS_NewObject(rt->ctx);
@@ -2297,6 +2301,7 @@ void qjs_rt_destroy(NshQjsRuntime* rt) {
     finish_measurements(rt, false);
     JS_FreeValue(rt->ctx, rt->channel);
     JS_FreeValue(rt->ctx, rt->locale);
+    JS_FreeValue(rt->ctx, rt->codecs);
     for (MiniSet *set = rt->native_sets; set; set = set->next) {
         JS_FreeValue(rt->ctx, set->values);
         for (size_t i = 0; i < set->plugin->count; i++) JS_FreeValue(rt->ctx, set->types[i].proto);

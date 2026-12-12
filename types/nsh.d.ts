@@ -447,3 +447,41 @@ declare module "fs/promises" {
     Stats: typeof Stats; Dirent: typeof Dirent };
   export default fs;
 }
+
+interface Buffer extends Uint8Array<ArrayBuffer> {
+  toString(encoding?: string, start?: number, end?: number): string;
+  subarray(start?: number, end?: number): Buffer;
+  slice(start?: number, end?: number): Buffer;
+}
+interface BufferConstructor {
+  new(size: number): Buffer;
+  from(input: string, encoding?: string): Buffer;
+  from(input: ArrayLike<number>): Buffer;
+  from(input: ArrayBufferLike, offset?: number, length?: number): Buffer;
+  isBuffer(value: unknown): value is Buffer;
+  alloc(size: number, fill?: number): Buffer;
+  byteLength(input: string | ArrayBufferLike | ArrayBufferView, encoding?: string): number;
+}
+declare const Buffer: BufferConstructor;
+declare module "buffer" {
+  export type Buffer = InstanceType<BufferConstructor>;
+  export const Buffer: BufferConstructor;
+  const buffer: { Buffer: BufferConstructor };
+  export default buffer;
+}
+interface TextEncoder {
+  readonly encoding: string;
+  encode(input?: string): Uint8Array<ArrayBuffer>;
+}
+declare var TextEncoder: { prototype: TextEncoder; new(): TextEncoder };
+interface TextDecoderOptions { fatal?: boolean; ignoreBOM?: boolean }
+interface TextDecoder {
+  readonly encoding: string;
+  readonly fatal: boolean;
+  readonly ignoreBOM: boolean;
+  decode(input?: ArrayBufferLike | ArrayBufferView, options?: { stream?: boolean }): string;
+}
+declare var TextDecoder: {
+  prototype: TextDecoder;
+  new(label?: string, options?: TextDecoderOptions): TextDecoder;
+};

@@ -138,6 +138,8 @@ Interactive sessions default to per-entry data and cache directories. Headless r
 
 ## Asynchronous files
 
+The [byte conversion probe](tests/compat/Buffer.tsx) covers the global and imported `Buffer`, UTF-8, hex, Base64, Base64URL, shared ArrayBuffer slices and copied typed arrays. `TextEncoder` and `TextDecoder` support UTF-8, including streamed decoding. The VM creates these classes on first access and uses QuickJS's native Base64 and hex operations. Invalid input follows QuickJS's stricter decoding rules.
+
 Import `fs` from `fs/promises`. The runtime supports UTF-8 and binary reads, writes, directory creation and listing, metadata, existence checks, rename, readlink and removal. See [Files](tests/compat/Files/App.tsx). An engine starts one serial worker on demand. File promises settle on the engine thread, and `--await-native` also waits for them. Engine shutdown cancels queued work and joins any active operation.
 
 Declare `capabilities.fs.read` and `capabilities.fs.write` separately in `nsh.json`. Each takes a list of roots such as `"${dataDir}/notes"`. The host supplies the data and cache roots. Pass `--plugin-dir` or `--home-dir` with an absolute directory to enable corresponding file roots. Only paths inside both a declared root and a supplied root are permitted. The worker walks directories with descriptors. This version rejects traversal through symbolic links, including links inside the root, and rejects writes through hard links. `lstat`, `readlink` and `unlink` can address a link itself.

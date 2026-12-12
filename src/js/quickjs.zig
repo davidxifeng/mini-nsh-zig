@@ -22,6 +22,17 @@ extern fn qjs_host_response(out: *anyopaque, json: [*]const u8, len: usize) bool
 extern fn qjs_storage_string(out: *anyopaque, index: c_int, bytes: [*]const u8, len: usize) bool;
 extern fn qjs_system_dark() bool;
 const NshQjsRuntime = opaque {};
+
+export fn nsh_codec_source(len: *usize) [*:0]const u8 {
+    const source = @embedFile("standard/codecs.js");
+    len.* = source.len;
+    return source.ptr;
+}
+
+export fn nsh_valid_utf8(data: [*]const u8, len: usize) bool {
+    return std.unicode.utf8ValidateSlice(data[0..len]);
+}
+
 const PluginLoader = *const fn () callconv(.c) ?*const anyopaque;
 extern fn qjs_register_plugin(load: PluginLoader) ?[*:0]const u8;
 

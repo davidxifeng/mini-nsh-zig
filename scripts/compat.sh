@@ -47,6 +47,7 @@ run_case tests/compat/Input.tsx --expect-input 'query start' --expect-input 'ren
   --submit-id query --expect-text 'find A🌸B' --expect-text searching --blur-id query --expect-text idle \
   --focus-id rename --fill-id 'rename new note' --submit-id rename --expect-text 'rename new note' --expect-text lost \
   --fill-id 'legacy plain' --expect-text 'legacy plain' --fill-id 'query' --expect-input 'query'
+run_case tests/compat/Buffer.tsx --expect-text "bytes passed"
 echo "== file permissions and off-thread I/O =="
 data="$PWD/$tmp/files"
 run_case tests/compat/Files/App.tsx --data-dir "$data" --expect-text loading --await-native 5000 --expect-text done

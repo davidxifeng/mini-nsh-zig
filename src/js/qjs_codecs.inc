@@ -1,0 +1,49 @@
+extern const char *nsh_codec_source(size_t *);
+extern bool nsh_valid_utf8(const uint8_t *, size_t);
+
+static JSValue js_encode_utf8(JSContext *ctx, JSValue self, int argc, JSValue *argv) {
+    size_t len;
+    const char *str = JS_ToCStringLen(ctx, &len, argv[0]);
+    if (!str) return JS_EXCEPTION;
+    JSValue result = JS_NewUint8ArrayCopy(ctx, (const uint8_t *)str, len);
+    JS_FreeCString(ctx, str);
+    return result;
+}
+
+static JSValue js_decode_utf8(JSContext *ctx, JSValue self, int argc, JSValue *argv) {
+    size_t len;
+    uint8_t *bytes = JS_GetUint8Array(ctx, &len, argv[0]);
+    if (!bytes) return JS_EXCEPTION;
+    if (JS_ToBool(ctx, argv[1]) && !nsh_valid_utf8(bytes, len))
+        return JS_ThrowTypeError(ctx, "invalid UTF-8");
+    return JS_NewStringLen(ctx, (const char *)bytes, len);
+}
+
+// Avoid loading codecs in projects that never use them. Keep the constructors
+// VM-local, outside the bytecode archive and shared with the buffer module.
+static JSValue js_codec(JSContext *ctx, JSValue self, int index) {
+    static const char *const names[] = {"Buffer", "TextEncoder", "TextDecoder"};
+    NshQjsRuntime *rt = get_rt(ctx);
+    if (JS_IsUndefined(rt->codecs)) {
+        size_t len;
+        const char *source = nsh_codec_source(&len);
+        JSValue init = JS_Eval(ctx, source, len, "nsh:codecs", JS_EVAL_TYPE_GLOBAL);
+        if (JS_IsException(init)) return JS_EXCEPTION;
+        JSValue args[] = {JS_NewCFunction(ctx, js_encode_utf8, "encode", 1),
+                          JS_NewCFunction(ctx, js_decode_utf8, "decode", 2)};
+        JSValue value = JS_IsException(args[0]) || JS_IsException(args[1]) ? JS_EXCEPTION :
+                        JS_Call(ctx, init, JS_UNDEFINED, 2, args);
+        JS_FreeValue(ctx, args[0]);
+        JS_FreeValue(ctx, args[1]);
+        JS_FreeValue(ctx, init);
+        if (JS_IsException(value)) return value;
+        rt->codecs = value;
+    }
+    return JS_GetPropertyStr(ctx, rt->codecs, names[index]);
+}
+
+static const JSCFunctionListEntry codec_globals[] = {
+    JS_CGETSET_MAGIC_DEF("Buffer", js_codec, NULL, 0),
+    JS_CGETSET_MAGIC_DEF("TextEncoder", js_codec, NULL, 1),
+    JS_CGETSET_MAGIC_DEF("TextDecoder", js_codec, NULL, 2),
+};
