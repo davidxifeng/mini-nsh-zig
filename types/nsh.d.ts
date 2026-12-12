@@ -1052,7 +1052,8 @@ declare module "nsh/base" {
     indentGuides?: boolean;
     activeLine?: boolean;
     autoClose?: false;
-    scrollBeyondLastLine?: false;
+    scrollBeyondLastLine?: boolean | number;
+    cursorSurroundingLines?: number | null;
     decorations?: EditorDecoration[];
     diagnostics?: EditorDiagnostic[];
     styles?: EditorStyles;

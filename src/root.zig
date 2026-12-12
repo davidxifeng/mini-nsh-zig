@@ -22,6 +22,7 @@ comptime {
     if (@import("builtin").os.tag == .macos) {
         _ = @import("core/syntax.zig");
         _ = @import("core/editor_lines.zig");
+        _ = @import("core/editor_scroll.zig");
     }
 }
 

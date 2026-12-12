@@ -416,6 +416,11 @@ export function Editor(props) {
     send({config});
     folds.configure(config.folding,Math.max(1,Math.min(256,Math.trunc(tab))));
   });
+  effect(() => {
+    const beyond = props.minRows != null || props.maxRows != null ? false : props.scrollBeyondLastLine;
+    const rows = n => Number.isInteger(n) && n >= 0 ? Math.min(0xffffffff,n) : -1;
+    send({pastEnd:beyond === false ? 0 : rows(beyond),surrounding:rows(props.cursorSurroundingLines)});
+  });
   send(buffer.value);
   if ("value" in props) effect(() => setValue(props.value));
   if ("foldRanges" in props) effect(() => folds.provide(props.foldRanges));

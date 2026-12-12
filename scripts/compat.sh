@@ -112,6 +112,17 @@ run_case tests/compat/EditorMetrics.tsx --viewport 380x580 \
   --press-id resize --press-id reset --press-id measure --expect-text 'match 7' \
   --editor 'code {"select":[0,2],"mark":"漢","marked":true}' --editor 'code {"insert":"fn","marked":false}' \
   --press-id measure --expect-text 'match 7'
+run_case tests/compat/EditorScroll.tsx --viewport 350x300 --editor 'code {"lines":[1,2,3,4,5]}' \
+  --expect-text 'scroll 0/480' --press-id inspect --expect-text '0/0/0/4/4/0' \
+  --press-id partial --press-id inspect --expect-text '0/15/0/5/4/0' \
+  --press-id bottom --expect-text 'scroll 380/480' --press-id inspect --expect-text '0/380/19/19/5/340' \
+  --press-id custom --expect-text 'scroll 340/440' --press-id none --expect-text 'scroll 300/400' \
+  --press-id screen --press-id last --expect-text 'scroll 340/480' \
+  --press-id down --expect-text 'scroll 180/480' --press-id edge --press-id reverse --expect-text 'scroll 40/480' \
+  --press-id down --expect-text 'scroll 120/480' --press-id far --press-id reverse --expect-text 'scroll 0/480' \
+  --press-id down --expect-text 'scroll 160/480' --press-id center --expect-text 'scroll 120/480' \
+  --press-id fold --press-id center --press-id inspect --expect-text '0/40/6/10/5/340' \
+  --press-id tail --press-id bottom --expect-text 'scroll 140/240' --press-id inspect --expect-text '0/140/3/3/1/340'
 run_case tests/compat/EditorLayout.tsx --viewport 360x360 --expect-text '0/60/600' \
   --press-id end --editor 'code {"lines":[28,29,30]}' --expect-text '0/540/599/27/29' --expect-text '540/60/600' \
   --press-id jump --expect-text '20/20/true/20' --editor 'code {"selection":[20,20]}' \

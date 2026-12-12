@@ -6,7 +6,7 @@ const result = signal(""), metrics = signal("");
 let code!: EditorRef, hidden!: EditorRef, wrapped!: EditorRef;
 mount(() => <View>
   <Editor testID="code" ref={r => {if (r) code = r;}} style={{width:200,height:60}}
-    defaultValue={lines} lineHeight={20} softWrap
+    defaultValue={lines} lineHeight={20} softWrap scrollBeyondLastLine={false}
     onScroll={e => metrics.set([e.offset.y,e.size.height,e.contentSize.height].join("/"))}/>
   <Editor ref={r => {if (r) hidden = r;}} style={{width:200,height:1,opacity:0}}
     readOnly value={lines} lineHeight={20} softWrap/>

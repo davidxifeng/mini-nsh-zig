@@ -109,7 +109,9 @@ Build a full-featured, Zig-first UI framework inspired by [Native Shell](https:/
 - [x] Share syntax highlighting between Editor and TextView. Check incremental parsing, long jumps, deferred delivery, syntax colors and selection during code streaming.
 - [x] Index visible editor lines, draw indentation guides, fold nested ranges and expose diagnostic hover, definition and code action requests on macOS.
 - [x] Measure layout and peak memory for an offscreen editor with 10,241 lines, including repeated folding and long jumps.
-- [ ] Validate live input methods, reduce whole-document layout work and exercise both applications’ full editor workflows.
+- [x] Batch compatible editor rows in Zig, reuse folded glyphs and compare native range geometry through mixed-width edits and undo.
+- [x] Support scrolling past the last line and configurable caret margins. Verify mymd scroll sync with the app's end-of-document limits.
+- [ ] Validate live input methods, reduce initial layout work on styled Markdown and exercise both applications’ full editor workflows.
 - [ ] Complete the control behaviors, navigation, forms, dialogs, popovers and tabs.
 - Provide host services for network requests, storage and extensions. Define per-surface capabilities, resource limits and signed distribution before loading remotely supplied code.
 - Ship a macOS app bundle and an embeddable AppKit view with independent surface lifetimes.

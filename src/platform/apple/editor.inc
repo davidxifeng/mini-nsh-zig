@@ -1,6 +1,10 @@
 // A single TextKit store per editor. Ordinary typing sends a UTF-16 range
 // and its replacement. Marked text stays local to AppKit until committed.
 @class NshCompletionList, NshSyntaxSession, NshGutter;
+typedef struct { double scroll, viewport, at, size; } NshEditorAxis;
+extern double nsh_editor_past_end(int64_t,double,double);
+extern double nsh_editor_reveal_y(NshEditorAxis,double,int64_t,bool);
+extern double nsh_editor_reveal_x(NshEditorAxis,double);
 typedef struct NshLines NshLines;
 extern NshLines *nsh_lines_create(void);
 extern void nsh_lines_free(NshLines *);
@@ -36,6 +40,7 @@ extern bool nsh_lines_edit(NshLines *,NSUInteger,NSUInteger,const unichar *,NSUI
 @property(nonatomic) NSUInteger transactions, changes, oldLength;
 @property(nonatomic) NSRange changed;
 @property(nonatomic) BOOL needsMetrics, observeMetrics;
+@property(nonatomic) int64_t pastEnd, surrounding;
 @property(nonatomic) NSRect lastViewport;
 @property(nonatomic) NSSize lastContent;
 @property(nonatomic) CGFloat naturalHeight, lastNatural;
@@ -288,6 +293,8 @@ static NSRange editor_range(NSArray *pair, NSUInteger length) {
     [self revealLabels];
     [self invalidateEditor];
     self.reportedSelection = [self selectionOffsets];
+    if (self.window.firstResponder == self && self.reportedSelection.count)
+        [self apply:@{@"reveal":self.reportedSelection.lastObject[1]}];
     [self send:@{@"edit":@[@(range.location),@(end),[self.string substringWithRange:range]],
                  @"selection":self.reportedSelection}];
     [self setNeedsDisplay:YES];
@@ -301,6 +308,8 @@ static NSRange editor_range(NSArray *pair, NSUInteger length) {
     if ([ranges isEqual:self.reportedSelection]) return;
     [self revealLabels];
     self.reportedSelection = ranges;
+    if (self.window.firstResponder == self && !NSEvent.pressedMouseButtons && ranges.count)
+        [self apply:@{@"reveal":ranges.lastObject[1]}];
     [self send:@{@"selection":ranges}];
 }
 - (void)setMarkedText:(id)value selectedRange:(NSRange)selected replacementRange:(NSRange)range {
@@ -448,6 +457,18 @@ static NSRange editor_range(NSArray *pair, NSUInteger length) {
     return @{@"bounds":@{@"origin":@{@"x":@(p.x),@"y":@(p.y)},@"size":size},
              @"pageBounds":@{@"origin":@{@"x":@(page.x),@"y":@(page.y)},@"size":size}};
 }
+// A numeric scrollBeyondLastLine can move the viewport entirely beyond
+// the source. NSH still returns the final displayed row in that case.
+- (NSArray *)lastVisibleRow {
+    NSUInteger end = self.string.length;
+    if ([self hiddenAt:end]) end = nsh_lines_start(self.lines,[self.foldHeaders indexLessThanIndex:nsh_lines_count(self.lines)-1]+1)-1;
+    else if (!end || [self.string hasSuffix:@"\n"]) return @[@(end),@(end)];
+    NSLayoutManager *manager = self.layoutManager;
+    NSUInteger glyph = [manager glyphIndexForCharacterAtIndex:MIN(end,self.string.length-1)];
+    NSRange row;
+    [manager lineFragmentRectForGlyphAtIndex:glyph effectiveRange:&row];
+    return @[@([manager characterIndexForGlyphAtIndex:row.location]),@(end)];
+}
 - (id)geometry:(NSDictionary *)cmd {
     NSString *key = cmd[@"read"];
     NSClipView *clip = self.enclosingScrollView.contentView;
@@ -457,13 +478,21 @@ static NSRange editor_range(NSArray *pair, NSUInteger length) {
     if ([key isEqual:@"visible"]) {
         NSRect visible = NSOffsetRect(clip.bounds,-self.textContainerOrigin.x,-self.textContainerOrigin.y);
         NSRange glyphs = [manager glyphRangeForBoundingRect:visible inTextContainer:self.textContainer];
-        if (!glyphs.length) return @[@(self.string.length),@(self.string.length)];
-        NSUInteger first = glyphs.location, last = NSMaxRange(glyphs)-1;
-        NSRange head,tail;
-        [manager lineFragmentRectForGlyphAtIndex:first effectiveRange:&head];
-        [manager lineFragmentRectForGlyphAtIndex:last effectiveRange:&tail];
-        NSRange range = [manager characterRangeForGlyphRange:NSUnionRange(head,tail) actualGlyphRange:NULL];
-        return @[@(range.location),@(NSMaxRange(range))];
+        if (!glyphs.length) return [self lastVisibleRow];
+        __block NSUInteger start = NSNotFound, end = 0;
+        [manager enumerateLineFragmentsForGlyphRange:glyphs
+            usingBlock:^(NSRect line,NSRect used,NSTextContainer *container,NSRange row,BOOL *stop) {
+                if (!row.length || !NSIntersectsRect(line,visible)) return;
+                if (start == NSNotFound) start = row.location;
+                end = NSMaxRange(row);
+            }];
+        if (start == NSNotFound) return [self lastVisibleRow];
+        NSRange range = [manager characterRangeForGlyphRange:NSMakeRange(start,end-start) actualGlyphRange:NULL];
+        NSUInteger last = NSMaxRange(range);
+        if (NSIntersectsRect(manager.extraLineFragmentRect,visible) && ![self hiddenAt:self.string.length])
+            last = self.string.length;
+        else if (last > range.location && [self.string characterAtIndex:last-1] == '\n') last--;
+        return @[@(range.location),@(last)];
     }
     NSRange r = editor_range(cmd[@"range"],self.string.length);
     if (r.location == NSNotFound) return @[];
@@ -503,11 +532,16 @@ static NSRange editor_range(NSArray *pair, NSUInteger length) {
         NSLayoutManager *manager = self.layoutManager;
         [manager ensureLayoutForTextContainer:self.textContainer];
         NSRect used = [manager usedRectForTextContainer:self.textContainer];
-        CGFloat extra = [self hiddenAt:self.string.length] ? 0 : NSMaxY(manager.extraLineFragmentRect);
-        self.naturalHeight = ceil(MAX(NSMaxY(used),extra));
+        if ([self hiddenAt:self.string.length]) {
+            // usedRect includes TextKit's extra caret row even when the
+            // final newline is inside a fold. Stop at the header instead.
+            NSUInteger end = nsh_lines_start(self.lines,[self.foldHeaders indexLessThanIndex:nsh_lines_count(self.lines)-1]+1)-1;
+            self.naturalHeight = ceil(NSMaxY([self caretRect:end])-self.textContainerOrigin.y);
+        } else self.naturalHeight = ceil(MAX(NSMaxY(used),NSMaxY(manager.extraLineFragmentRect)));
         NSSize area = clip.bounds.size;
         CGFloat width = self.wrapLines ? area.width : MAX(area.width,ceil(NSMaxX(used))+2*self.textContainerInset.width);
-        [self setFrameSize:NSMakeSize(width,MAX(area.height,self.naturalHeight+2*self.textContainerInset.height))];
+        CGFloat beyond = nsh_editor_past_end(self.pastEnd,area.height,self.defaultParagraphStyle.minimumLineHeight);
+        [self setFrameSize:NSMakeSize(width,MAX(area.height,self.naturalHeight+2*self.textContainerInset.height+beyond))];
         if (!NSEqualPoints(self.frame.origin,NSZeroPoint)) [self setFrameOrigin:NSZeroPoint];
     }
     // Insets or a resize can leave a short document at a negative origin.
@@ -529,11 +563,11 @@ static NSRange editor_range(NSArray *pair, NSUInteger length) {
             p.y = [cmd[@"scroll"][1] doubleValue];
         } else {
             NSRect caret = [self caretRect:MIN(self.string.length,[cmd[@"reveal"] unsignedIntegerValue])];
-            if ([cmd[@"center"] boolValue]) p.y = NSMidY(caret)-clip.bounds.size.height/2;
-            else if (NSMinY(caret)<p.y) p.y = NSMinY(caret);
-            else if (NSMaxY(caret)>NSMaxY(clip.bounds)) p.y = NSMaxY(caret)-clip.bounds.size.height;
-            if (caret.origin.x < p.x) p.x = caret.origin.x;
-            else if (caret.origin.x > NSMaxX(clip.bounds)) p.x = caret.origin.x-clip.bounds.size.width;
+            CGFloat line = self.defaultParagraphStyle.minimumLineHeight;
+            NshEditorAxis y = {p.y,clip.bounds.size.height,NSMinY(caret),caret.size.height};
+            NshEditorAxis x = {p.x,clip.bounds.size.width,NSMinX(caret),0};
+            p.y = nsh_editor_reveal_y(y,line,self.surrounding,[cmd[@"center"] boolValue]);
+            p.x = self.wrapLines ? 0 : nsh_editor_reveal_x(x,line);
         }
         p.x = MAX(0,MIN(p.x,self.frame.size.width-clip.bounds.size.width));
         p.y = MAX(0,MIN(p.y,self.frame.size.height-clip.bounds.size.height));
@@ -597,6 +631,12 @@ static NSRange editor_range(NSArray *pair, NSUInteger length) {
     [self setNeedsDisplay:YES];
 }
 - (void)apply:(NSDictionary *)cmd {
+    if (cmd[@"pastEnd"]) {
+        int64_t beyond = [cmd[@"pastEnd"] longLongValue];
+        if (beyond != self.pastEnd) [self invalidateEditor];
+        self.pastEnd = beyond;
+        self.surrounding = [cmd[@"surrounding"] longLongValue];
+    }
     if (cmd[@"link"]) [self presentLink:cmd[@"link"]];
     if (cmd[@"config"]) [self configure:cmd[@"config"]];
     if (cmd[@"foldStarts"]) {
@@ -677,7 +717,10 @@ static NSRange editor_range(NSArray *pair, NSUInteger length) {
             self.selectedRanges = ranges;
             [self revealLabels];
             self.reportedSelection = [self selectionOffsets];
-            if (self.window) [self scrollRangeToVisible:[ranges.lastObject rangeValue]];
+            // NSTextView normalizes a reversed range. Reveal the original
+            // primary head after this batch's size and fold changes settle.
+            NSArray *primary = [cmd[@"selection"] lastObject];
+            if (self.window && primary.count == 2) [self apply:@{@"reveal":primary[1]}];
         }
     }
 }
