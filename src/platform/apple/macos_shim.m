@@ -796,6 +796,7 @@ void macos_set_key_handler(NshMacSurface *surface, NshMacKeyCb handler) {
         BOOL control = [responder isKindOfClass:NSButton.class] ||
             ([responder isKindOfClass:NshHostView.class] && (((NshHostView *)responder).listenPress || ((NshHostView *)responder).isSliderThumb));
         BOOL covered = root.activeDialog && !modal_allows(window, responder);
+        if (!covered && [responder isKindOfClass:NshEditor.class] && [(NshEditor *)responder completionEvent:event]) return nil;
         if (matchKey(s, root, event, editing && !covered, control && !covered, covered) & 1) return nil;
         if (root.activeDialog && event.keyCode == 48 &&
             !(event.modifierFlags & (NSEventModifierFlagCommand | NSEventModifierFlagControl | NSEventModifierFlagOption))) {

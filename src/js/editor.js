@@ -21,7 +21,7 @@ function editorBuffer() {
   function clamp(at) {
     at = Math.max(0, Math.min(value.length, Math.trunc(at) || 0));
     const c = value.charCodeAt(at);
-    return c >= 0xdc00 && c <= 0xdfff ? at-1 : at;
+    return at && c >= 0xdc00 && c <= 0xdfff ? at-1 : at;
   }
   function position(at) {
     at = clamp(at);
@@ -77,6 +77,7 @@ export function Editor(props) {
   const selected = () => buffer.value.slice(Math.min(...primary()),Math.max(...primary()));
   const positions = () => selection.map(([a,h]) => ({anchor:buffer.position(a),head:buffer.position(h)}));
   const lineHeight = () => props.lineHeight || (props.fontSize ? Math.ceil(props.fontSize*1.5) : 20);
+  const completion = "completion" in props ? editorCompletion(props,buffer,send,writable,() => selection,edit) : null;
   const natural = signal(0);
   const style = () => props.style ?? {};
   const pad = axis => Math.max(0, style()["padding"+axis] ?? style().padding ?? 0);
@@ -194,7 +195,10 @@ export function Editor(props) {
       ranges.some(([a,b],i) => selection[i][0] !== a || selection[i][1] !== b);
     selection = ranges;
     if (!native) send({selection});
-    if (changed) publishSelection();
+    if (changed) {
+      completion?.update();
+      publishSelection();
+    }
   }
 
   // Input ranges refer to the same pre-edit document. Ignore overlaps,
@@ -239,6 +243,7 @@ export function Editor(props) {
       if (query) refreshSearch(previous,edits);
     }
     publishSelection();
+    if (changed && selection === next) completion?.update(edits,native && edits[0][2].length > 0);
   }
   function insertText(value) {
     const text = editorText(value);
@@ -248,6 +253,7 @@ export function Editor(props) {
     const next = editorText(value);
     if (disposed || next === buffer.value) return;
     undo.length = redo.length = 0;
+    completion?.close();
     buffer.reset(next);
     send(next);
     if (query) refreshSearch();
@@ -256,6 +262,7 @@ export function Editor(props) {
   function run(command) {
     if (disposed) return;
     switch (command) {
+      case "showCompletions": completion?.methods.showCompletions(); break;
       case "copy": case "cut": case "paste": void clipboardAction(command); break;
       case "findNext": case "findPrevious": find(command === "findNext"); break;
       case "selectAll": select([[0,buffer.value.length]]); break;
@@ -289,6 +296,7 @@ export function Editor(props) {
       if (props.minRows || props.maxRows) natural.set(rowsHeight);
       props.onScroll?.({offset:{x,y},size:{width:w,height:h},contentSize:{width:cw,height:ch}});
     } else if (event.command) run(event.command);
+    else if (event.key) completion?.key(event);
     else if (event.edit) edit([event.edit],event.selection,true);
     else if (event.selection) select(event.selection,true);
   }
@@ -304,6 +312,7 @@ export function Editor(props) {
     return {backgroundColor:props.styles?.content?.backgroundColor,...(rows ? {height} : style().height == null ? {flex:1} : {}),...style()};
   });
   effect(() => {
+    if (completion && (!props.completion || props.readOnly || props.disabled)) completion.close();
     const config = {
       metrics:!!(props.minRows || props.maxRows || props.onScroll),
       size: props.fontSize || 14, lineHeight:lineHeight(), family:props.fontFamily || "",
@@ -319,12 +328,17 @@ export function Editor(props) {
   if (props.autoFocus) send({focus:true});
   cleanup(() => {
     disposed = true;
+    completion?.close();
     undo.length = redo.length = 0;
     for (const {resolve,fallback} of pending.values()) resolve(fallback);
     pending.clear();
   });
 
   const methods = {
+    ...(completion?.methods ?? {
+      showCompletions() {}, hideCompletions() {}, presentCompletions() {},
+      hideInlineCompletion() {}, presentInlineCompletion() {}
+    }),
     replace:value => { replaceMatches(value,false); },
     replaceAll:async value => ({count:replaceMatches(value,true)}),
     value:async () => buffer.value, setValue, insert:insertText, run,

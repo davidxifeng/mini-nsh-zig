@@ -921,18 +921,36 @@ declare module "nsh/base" {
   export interface EditorRange { start: EditorPosition; end: EditorPosition }
   export interface EditorSelection { anchor: EditorPosition; head: EditorPosition }
   export interface EditorEdit { range: EditorRange; text: string }
+  export type EditorCompletionKind = "text" | "method" | "function" | "constructor" | "field" | "variable" |
+    "class" | "interface" | "module" | "property" | "unit" | "value" | "enum" | "keyword" | "snippet" |
+    "color" | "file" | "reference" | "folder" | "enumMember" | "constant" | "struct" | "event" | "operator" | "typeParameter";
+  export interface EditorCompletionItem {
+    label: string; kind?: EditorCompletionKind; detail?: string; documentation?: string;
+    insertText?: string; filterText?: string; sortText?: string; range?: EditorRange;
+  }
+  export interface EditorInlineCompletionRequest { id: number; offset: number; position: EditorPosition }
+  export type EditorCompletionTrigger = "typing" | "character" | "invoked";
+  export interface EditorCompletionRequest extends EditorInlineCompletionRequest {
+    query: string; queryStart: number; trigger: EditorCompletionTrigger; character?: string;
+  }
+  export interface EditorCompletionAcceptEvent { item: EditorCompletionItem }
   export interface EditorSearch {
     query: string; caseSensitive?: boolean; wholeWord?: boolean; regex?: boolean; inSelection?: boolean;
   }
   export interface EditorSearchResult { count: number; current: number | null; error?: string }
   export type EditorCommand = "copy" | "cut" | "paste" | "findNext" | "findPrevious" | "selectAll" | "undo" | "redo" | "findWithSelection" |
-    "transformToUppercase" | "transformToLowercase";
+    "showCompletions" | "transformToUppercase" | "transformToLowercase";
   export interface EditorBounds {
     bounds: import("nsh").Measurement["bounds"];
     pageBounds: import("nsh").Measurement["bounds"];
   }
   export type EditorScrollEvent = import("nsh").ScrollEvent;
   export interface EditorRef extends NodeRef {
+    showCompletions(): void;
+    presentCompletions(id: number, items: EditorCompletionItem[], incomplete?: boolean): void;
+    hideCompletions(): void;
+    presentInlineCompletion(id: number, text: string): void;
+    hideInlineCompletion(): void;
     setScrollOffset(offset: {x:number;y:number}): void;
     scrollOffset(): Promise<{x:number;y:number}>;
     scrollToLine(line: number): void;
@@ -973,6 +991,12 @@ declare module "nsh/base" {
     maxRows?: number;
     onChange?: (e: {value: string}) => void;
     onSelectionChange?: (e: {selections: EditorSelection[]}) => void;
+    completion?: boolean;
+    completionTriggerCharacters?: string[];
+    inlineCompletionDelay?: number;
+    onCompletionRequest?: (e: EditorCompletionRequest) => void;
+    onCompletionAccept?: (e: EditorCompletionAcceptEvent) => void;
+    onInlineCompletionRequest?: (e: EditorInlineCompletionRequest) => void;
     search?: EditorSearch | null;
     onSearchChange?: (e: {result: EditorSearchResult}) => void;
     onFindWithSelection?: (e: {query: string}) => void;

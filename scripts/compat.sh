@@ -66,6 +66,20 @@ run_case tests/compat/EditorLayout.tsx --viewport 360x360 --expect-text '0/60/60
   --press-id end --expect-text '0/540/599/27/29' --expect-text '540/60/600' \
   --press-id jump --expect-text '20/20/true/20' --editor 'code {"selection":[20,20]}' \
   --expect-frame 'grow 0 121 200 20' --editor 'grow {"insert":"a\nb\nc\nd"}' --expect-frame 'grow 0 121 200 60'
+run_case tests/compat/EditorCompletion.tsx --viewport 360x300 \
+  --editor 'code {"select":[3,3]}' --editor 'code {"insert":"p"}' --editor 'code {"rows":["other","print","println"]}' \
+  --editor 'code {"insert":"rn"}' --expect-text '1|4|1|3|p|typing|-' --editor 'code {"rows":["print","println"],"active":0}' \
+  --editor 'code {"key":"up"}' --editor 'code {"active":1,"key":"enter"}' --expect-text 'accepted println' \
+  --editor 'code {"expect":"🍎\nprintln","rows":[]}' --press-id undo --editor 'code {"expect":"🍎\nprn"}' \
+  --editor 'code {"select":[3,6]}' --editor 'code {"insert":"/"}' --expect-text '2|4|1|4||character|/' \
+  --editor 'code {"insert":"b"}' --expect-text '3|5|1|4|b|character|-' --press-id stale \
+  --editor 'code {"rows":["breath"],"key":"tab"}' --editor 'code {"expect":"🍎\n[breath]","selection":[11,11]}' \
+  --editor 'code {"insert":"("}' --advance-ms 49 --editor 'code {"ghost":""}' --advance-ms 1 \
+  --editor 'code {"ghost":"value","key":"tab"}' --editor 'code {"expect":"🍎\n[breath](value","ghost":""}' \
+  --editor 'code {"insert":"::"}' --expect-text '4|19|1|19||character|::' --editor 'code {"rows":["breath"]}' \
+  --editor 'code {"mark":"ni","marked":true}' --editor 'code {"rows":[]}' --editor 'code {"insert":"你","marked":false}' \
+  --press-id invoke --expect-text '6|20|1|19|你|invoked|-' --editor 'code {"select":[0,0]}' \
+  --press-id invoke --editor 'code {"rows":["other","print","println"],"key":"escape"}' --editor 'code {"rows":[]}'
 run_case tests/compat/Editor.tsx --viewport 360x300 --expect-label "ed Body" \
   --editor 'ed {"expect":"A🍎\n行","select":[1,3]}' --expect-text 'pos 0:3' \
   --press-id check --expect-text '🍎/1/0/4/false/false' \
@@ -726,7 +740,15 @@ run_editor_reference() {
   run_case "$file" --viewport 450x2000 --editor 'label:Code {"expect":"let x = 1;"}' \
     --expect-text "Value: none" "${steps[@]}" --editor 'label:Code {"expect":"LET y = 1; // ok"}' \
     --expect-frame "grow 0 0 300 40" --press-id grow-more --expect-frame "grow 0 0 300 60" \
-    --expect-text "Scroll: 0 0 390x600 390x100" --press-id scroll-to --expect-text "Scroll: 0 470 390x600 390x100"
+    --expect-text "Scroll: 0 0 390x600 390x100" --press-id scroll-to --expect-text "Scroll: 0 470 390x600 390x100" \
+    --editor 'label:Complete {"insert":"p"}' --editor 'label:Complete {"insert":"r"}' \
+    --expect-text "Requested: 1 p typing" --editor 'label:Complete {"rows":["print","println","private"]}' \
+    --editor 'label:Complete {"insert":"in"}' --editor 'label:Complete {"rows":["print","println"],"choose":1}' \
+    --expect-text "Completed: println" --expect-text "Accepted: println" --editor 'label:Complete {"insert":"."}' \
+    --expect-text "Requested: 2 - character" --editor 'label:Complete {"choose":2}' \
+    --expect-text "Completed: println.private" --expect-text "Accepted: private" \
+    --editor 'label:Complete {"insert":"("}' --advance-ms 50 --expect-text "Inlined: 1" \
+    --editor 'label:Complete {"ghost":"value","key":"tab"}' --editor 'label:Complete {"expect":"println.private(value"}'
 }
 
 if [[ -n "${NSH_ROOT:-}" ]]; then

@@ -1,5 +1,6 @@
 // A single TextKit store per editor. Ordinary typing sends a UTF-16 range
 // and its replacement. Marked text stays local to AppKit until committed.
+@class NshCompletionList;
 @interface NshEditor : NSTextView <NSTextViewDelegate,NSTextStorageDelegate>
 @property(nonatomic,weak) NshHostView *host;
 @property(nonatomic,copy) NSString *placeholder;
@@ -13,6 +14,9 @@
 @property(nonatomic) NSSize lastContent;
 @property(nonatomic) CGFloat naturalHeight, lastNatural;
 @property(nonatomic,strong) NSMutableArray *queries;
+@property(nonatomic,strong) NshCompletionList *suggestions;
+@property(nonatomic,copy) NSString *ghost;
+- (NSRect)caretRect:(NSUInteger)index;
 - (void)invalidateEditor;
 - (void)finishLayout;
 - (void)send:(NSDictionary *)event;
@@ -29,7 +33,130 @@ static NSRange editor_range(NSArray *pair, NSUInteger length) {
     return NSMakeRange(MIN(a,b),MAX(a,b)-MIN(a,b));
 }
 
+// Draw rows in the existing surface. No child panel, event tracking loop,
+// or responder change (including while accepting by mouse).
+@interface NshCompletionList : NSView
+@property(nonatomic,weak) NshEditor *editor;
+@property(nonatomic,copy) NSDictionary *model;
+@property(nonatomic) CGFloat rowHeight;
+@end
+
+@implementation NshCompletionList
+- (BOOL)isFlipped { return YES; }
+- (BOOL)chooseRow:(NSInteger)row {
+    if (row < 0 || row >= (NSInteger)[self.model[@"rows"] count] || self.hidden || !self.superview) return NO;
+    [self.editor send:@{@"key":@"click",@"revision":self.model[@"revision"],@"index":@(row)}];
+    return YES;
+}
+- (void)mouseDown:(NSEvent *)event {
+    [self chooseRow:floor(([self convertPoint:event.locationInWindow fromView:nil].y-3)/self.rowHeight)];
+}
+- (void)scrollWheel:(NSEvent *)event {
+    if (event.scrollingDeltaY) [self.editor send:@{@"key":event.scrollingDeltaY > 0 ? @"up" : @"down"}];
+}
+- (void)drawRect:(NSRect)dirty {
+    NSBezierPath *path = [NSBezierPath bezierPathWithRoundedRect:NSInsetRect(self.bounds,.5,.5) xRadius:6 yRadius:6];
+    [NSColor.controlBackgroundColor setFill];
+    [path fill];
+    [NSColor.separatorColor setStroke];
+    [path stroke];
+    NSMutableParagraphStyle *style = [NSMutableParagraphStyle new];
+    style.lineBreakMode = NSLineBreakByTruncatingTail;
+    NSArray *rows = self.model[@"rows"];
+    CGFloat w = self.bounds.size.width, y = 3, h = self.rowHeight;
+    for (NSUInteger i = 0; i < rows.count; i++, y+=h) {
+        NSArray *row = rows[i];
+        BOOL active = i == [self.model[@"index"] unsignedIntegerValue];
+        if (active) {
+            [NSColor.selectedContentBackgroundColor setFill];
+            [[NSBezierPath bezierPathWithRoundedRect:NSMakeRect(3,y,w-6,h) xRadius:4 yRadius:4] fill];
+        }
+        NSDictionary *attrs = @{NSFontAttributeName:[NSFont systemFontOfSize:13],
+            NSForegroundColorAttributeName:active ? NSColor.alternateSelectedControlTextColor : NSColor.labelColor,
+            NSParagraphStyleAttributeName:style};
+        NSDictionary *muted = @{NSFontAttributeName:[NSFont systemFontOfSize:11],
+            NSForegroundColorAttributeName:active ? NSColor.alternateSelectedControlTextColor : NSColor.secondaryLabelColor,
+            NSParagraphStyleAttributeName:style};
+        CGFloat x = 10, detail = [row[2] length] ? MIN(w/3,ceil([row[2] sizeWithAttributes:muted].width)+6) : 0;
+        if ([row[1] length] && w >= 200) {
+            [row[1] drawInRect:NSMakeRect(x,y+4,60,h-4) withAttributes:muted];
+            x += 64;
+        }
+        [row[0] drawInRect:NSMakeRect(x,y+3,MAX(0,w-x-detail-10),h-3) withAttributes:attrs];
+        if (detail) [row[2] drawInRect:NSMakeRect(w-detail-6,y+4,detail,h-4) withAttributes:muted];
+    }
+    if ([self.model[@"documentation"] length])
+        [self.model[@"documentation"] drawInRect:NSMakeRect(10,y+4,w-20,h-4)
+            withAttributes:@{NSFontAttributeName:[NSFont systemFontOfSize:11],NSParagraphStyleAttributeName:style,
+                             NSForegroundColorAttributeName:NSColor.secondaryLabelColor}];
+}
+@end
+
 @implementation NshEditor
+- (void)clearSuggestions {
+    [self.suggestions removeFromSuperview];
+    self.suggestions = nil;
+    if (self.ghost.length) [self setNeedsDisplay:YES];
+    self.ghost = nil;
+}
+- (void)viewWillMoveToWindow:(NSWindow *)window {
+    if (!window) [self clearSuggestions];
+    [super viewWillMoveToWindow:window];
+}
+- (void)positionSuggestions {
+    NshCompletionList *list = self.suggestions;
+    NSView *root = self.window.contentView;
+    if (!list || !root || !self.host) return;
+    NSRect local = [self caretRect:MIN(self.selectedRange.location,self.string.length)];
+    NSRect caret = [self convertRect:local toView:root];
+    CGFloat below = NSMaxY(root.bounds)-NSMaxY(caret)-4, above = NSMinY(caret)-4;
+    CGFloat width = MIN(348,root.bounds.size.width-8);
+    CGFloat height = 6+list.rowHeight*([list.model[@"rows"] count]+([list.model[@"documentation"] length] ? 1 : 0));
+    list.hidden = self.isHiddenOrHasHiddenAncestor || !NSIntersectsRect(NSInsetRect(local,-1,0),self.visibleRect)
+        || width < 40 || MAX(above,below) < list.rowHeight;
+    if (list.hidden) return;
+    BOOL down = height <= below || below >= above;
+    CGFloat room = down ? below : above;
+    CGFloat visible = MIN(room,height);
+    CGFloat y = down ? NSMaxY(caret)+2 : NSMinY(caret)-visible-2;
+    CGFloat offset = 0;
+    // In small windows keep the selected row visible even when the list is clipped.
+    if (height > room) {
+        CGFloat active = 3+[list.model[@"index"] unsignedIntegerValue]*list.rowHeight;
+        offset = MIN(height-room,MAX(0,active+list.rowHeight-room));
+    }
+    list.frame = NSMakeRect(MAX(4,MIN(caret.origin.x,root.bounds.size.width-width-4)),y,width,visible);
+    list.clipsToBounds = YES;
+    [list setBoundsOrigin:NSMakePoint(0,offset)];
+    if (list.superview != root) [root addSubview:list];
+    [list setNeedsDisplay:YES];
+}
+- (BOOL)completionKey:(NSString *)key {
+    if (self.hasMarkedText || !self.editable) return NO;
+    if (self.suggestions && !self.suggestions.hidden) {
+        if (![@[@"up",@"down",@"pageUp",@"pageDown",@"enter",@"tab",@"escape"] containsObject:key]) return NO;
+    } else if (!self.ghost.length || (![key isEqual:@"tab"] && ![key isEqual:@"escape"])) return NO;
+    [self send:@{@"key":key}];
+    return YES;
+}
+- (BOOL)completionEvent:(NSEvent *)event {
+    if ((!self.suggestions && !self.ghost.length) || event.modifierFlags &
+        (NSEventModifierFlagShift|NSEventModifierFlagCommand|NSEventModifierFlagControl|NSEventModifierFlagOption)) return NO;
+    switch (event.keyCode) {
+        case 125: return [self completionKey:@"down"];
+        case 126: return [self completionKey:@"up"];
+        case 116: return [self completionKey:@"pageUp"];
+        case 121: return [self completionKey:@"pageDown"];
+        case 36: case 76: return [self completionKey:@"enter"];
+        case 48: return [self completionKey:@"tab"];
+        case 53: return [self completionKey:@"escape"];
+        default: return NO;
+    }
+}
+- (void)keyDown:(NSEvent *)event {
+    if (![self completionEvent:event]) [super keyDown:event];
+}
+
 - (void)send:(NSDictionary *)event {
     NshHostView *host = self.host;
     NshMacSurface *s = host.surfacePtr;
@@ -78,6 +205,10 @@ static NSRange editor_range(NSArray *pair, NSUInteger length) {
 }
 - (void)setMarkedText:(id)value selectedRange:(NSRange)selected replacementRange:(NSRange)range {
     if (!self.editable) return;
+    if (!self.composing) {
+        [self clearSuggestions];
+        [self send:@{@"key":@"escape"}];
+    }
     self.composing = YES;
     self.transactions++;
     [super setMarkedText:value selectedRange:selected replacementRange:range];
@@ -111,6 +242,8 @@ static NSRange editor_range(NSArray *pair, NSUInteger length) {
 }
 - (BOOL)resignFirstResponder {
     if (![super resignFirstResponder]) return NO;
+    [self clearSuggestions];
+    [self send:@{@"key":@"escape"}];
     NshMacSurface *s = self.host.surfacePtr;
     if (s && s->on_focus) s->on_focus(s->userdata,self.host.nodeId,0);
     return YES;
@@ -125,7 +258,11 @@ static NSRange editor_range(NSArray *pair, NSUInteger length) {
 }
 - (void)drawRect:(NSRect)dirty {
     [super drawRect:dirty];
-    if (!self.string.length && self.placeholder.length) {
+    if (self.ghost.length && !self.hasMarkedText) {
+        NSMutableDictionary *attrs = [self.baseAttributes mutableCopy];
+        attrs[NSForegroundColorAttributeName] = NSColor.placeholderTextColor;
+        [self.ghost drawAtPoint:[self caretRect:MIN(self.selectedRange.location,self.string.length)].origin withAttributes:attrs];
+    } else if (!self.string.length && self.placeholder.length) {
         NSMutableDictionary *attrs = [self.baseAttributes mutableCopy];
         attrs[NSForegroundColorAttributeName] = NSColor.placeholderTextColor;
         [self.placeholder drawAtPoint:self.textContainerOrigin withAttributes:attrs];
@@ -151,7 +288,10 @@ static NSRange editor_range(NSArray *pair, NSUInteger length) {
     self.textContainer.containerSize = NSMakeSize(self.wrapLines ? MAX(1,area.width-2*self.textContainerInset.width) : CGFLOAT_MAX,CGFLOAT_MAX);
 }
 - (void)scrolled:(NSNotification *)note {
-    if (!self.needsMetrics && !self.applying) [self reportMetrics];
+    if (!self.needsMetrics && !self.applying) {
+        [self positionSuggestions];
+        [self reportMetrics];
+    }
 }
 - (void)reportMetrics {
     if (!self.observeMetrics) return;
@@ -269,6 +409,7 @@ static NSRange editor_range(NSArray *pair, NSUInteger length) {
     }
     [self.queries removeAllObjects];
     self.needsMetrics = NO;
+    [self positionSuggestions];
     [self reportMetrics];
 }
 - (void)configure:(NSDictionary *)spec {
@@ -324,6 +465,22 @@ static NSRange editor_range(NSArray *pair, NSUInteger length) {
         return;
     }
     if (self.hasMarkedText) return;
+    if (cmd[@"menu"]) {
+        if ([cmd[@"menu"] isKindOfClass:NSDictionary.class]) {
+            if (!self.suggestions) self.suggestions = [NshCompletionList new];
+            self.suggestions.editor = self;
+            self.suggestions.model = cmd[@"menu"];
+            self.suggestions.rowHeight = 22;
+            [self positionSuggestions];
+        } else {
+            [self.suggestions removeFromSuperview];
+            self.suggestions = nil;
+        }
+    }
+    if (cmd[@"ghost"]) {
+        self.ghost = cmd[@"ghost"];
+        [self setNeedsDisplay:YES];
+    }
     if (cmd[@"patch"]) {
         [self invalidateEditor];
         [self.textStorage beginEditing];
@@ -440,7 +597,11 @@ bool macos_test_editor(NshMacSurface *s, uint32_t node_id, const char *bytes, si
         id arg = cmd[key];
         if ([key isEqual:@"select"] || [key isEqual:@"selection"]) {
             if (editor_range(arg,NSUIntegerMax-1).location == NSNotFound) return false;
-        } else if ([key isEqual:@"mark"] || [key isEqual:@"insert"] || [key isEqual:@"expect"]) {
+        } else if ([key isEqual:@"rows"]) {
+            if (![arg isKindOfClass:NSArray.class]) return false;
+        } else if ([key isEqual:@"active"] || [key isEqual:@"choose"]) {
+            if (![arg isKindOfClass:NSNumber.class]) return false;
+        } else if ([key isEqual:@"key"] || [key isEqual:@"ghost"] || [key isEqual:@"mark"] || [key isEqual:@"insert"] || [key isEqual:@"expect"]) {
             if (![arg isKindOfClass:NSString.class]) return false;
         } else if ([key isEqual:@"match"] || [key isEqual:@"marked"] || [key isEqual:@"unmark"]) {
             if (![arg isKindOfClass:NSNumber.class]) return false;
@@ -453,6 +614,19 @@ bool macos_test_editor(NshMacSurface *s, uint32_t node_id, const char *bytes, si
         if (range.location == NSNotFound) return false;
         v.selectedRange = range;
     }
+    if (cmd[@"choose"] && ![v.suggestions chooseRow:[cmd[@"choose"] integerValue]]) return false;
+    if (cmd[@"key"] && ![v completionKey:cmd[@"key"]]) return false;
+    if (cmd[@"rows"]) {
+        NSMutableArray *labels = [NSMutableArray array];
+        if (v.suggestions.superview && !v.suggestions.hidden)
+            for (NSArray *row in v.suggestions.model[@"rows"]) [labels addObject:row[0]];
+        if (![labels isEqual:cmd[@"rows"]]) {
+            fprintf(stderr,"[test] completion rows %s\n",labels.description.UTF8String);
+            return false;
+        }
+    }
+    if (cmd[@"active"] && ![v.suggestions.model[@"index"] isEqual:cmd[@"active"]]) return false;
+    if (cmd[@"ghost"] && ![cmd[@"ghost"] isEqual:v.ghost ?: @""]) return false;
     if (cmd[@"mark"]) {
         NSString *str = cmd[@"mark"];
         [v setMarkedText:str selectedRange:NSMakeRange(str.length,0) replacementRange:automatic];
