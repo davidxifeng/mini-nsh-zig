@@ -219,11 +219,10 @@ export fn nsh_keys_label(text: [*]const u8, len: usize, buf: *[24]u8) usize {
     return stroke.label(buf).len;
 }
 
-export fn nsh_keys_add(userdata: ?*anyopaque, text: [*]const u8, len: usize, flags: u8, window: bool) i64 {
+export fn nsh_keys_add(userdata: ?*anyopaque, text: [*]const u8, len: usize, flags: u8, root: u32) i64 {
     const tree = QuickJsRuntime.fromPtr(userdata).core;
-    if (window and !tree.window_declared) return -2;
     const stroke = core.keymap.Stroke.parse(text[0..len]) catch return 0;
-    return tree.keys.add(tree.alloc, stroke, flags) catch |err| switch (err) {
+    return tree.keys.add(tree.alloc, stroke, flags, root) catch |err| switch (err) {
         error.ReservedShortcut => return 0,
         else => return -1,
     };
@@ -1375,7 +1374,6 @@ pub const QuickJsRuntime = struct {
         const next = config.clone(tree.alloc) catch return -1;
         tree.window.deinit(tree.alloc);
         tree.window = next;
-        tree.window_declared = true;
         tree.window_dirty = true;
         if (next.size) |size| tree.setViewport(size);
         return 0;

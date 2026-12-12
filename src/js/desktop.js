@@ -1,7 +1,7 @@
 // Compiled into the project graph only when an app imports nsh/desktop.
 // The main window exists implicitly for mount(() => <View .../>).
 import { cleanup, computed, context, effect, signal, untracked } from "nsh";
-import { registerShortcut, menuStroke, publishMenu, displaySnapshot, configureWindow, titleBarInset, mountWindow, resizeWindow, windowAllowed, hasWindowOwner, renderingWindow, primarySize } from "nsh:rt";
+import { registerShortcut, menuStroke, publishMenu, displaySnapshot, configureWindow, titleBarInset, withPrimaryWindow, mountWindow, resizeWindow, windowAllowed, hasWindowOwner, renderingWindow, primarySize } from "nsh:rt";
 
 export const isAvailable = true;
 // Share the same display objects until the platform reports a change.
@@ -323,8 +323,10 @@ export function Window(props) {
     first = false;
   });
   if (typeof props.ref === "function") props.ref(main);
-  const children = props.children;
-  return typeof children === "function" ? children() : children;
+  return withPrimaryWindow(() => {
+    const children = props.children;
+    return typeof children === "function" ? children() : children;
+  });
 }
 Window.get = key => { revision(); return key === id ? main : byID.get(key)?.handle ?? null; };
 Window.open = openWindow;

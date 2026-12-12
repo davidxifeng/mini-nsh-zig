@@ -1,6 +1,6 @@
 extern const char *nsh_keys_source(size_t *);
 extern size_t nsh_keys_label(const char *, size_t, char *);
-extern int64_t nsh_keys_add(void *, const char *, size_t, uint8_t, bool);
+extern int64_t nsh_keys_add(void *, const char *, size_t, uint8_t, uint32_t);
 extern void nsh_keys_remove(void *, uint32_t);
 
 static JSValue js_key_label(JSContext *ctx, JSValue self, int argc, JSValue *argv) {
@@ -17,16 +17,23 @@ static JSValue js_key_label(JSContext *ctx, JSValue self, int argc, JSValue *arg
 }
 
 static JSValue js_key_add(JSContext *ctx, JSValue self, int argc, JSValue *argv) {
-    uint32_t flags;
-    if (JS_ToUint32(ctx, &flags, argv[1])) return JS_EXCEPTION;
+    NshQjsRuntime *rt = get_rt(ctx);
+    uint32_t flags, scope, root = 0;
+    if (JS_ToUint32(ctx, &flags, argv[1]) || JS_ToUint32(ctx, &scope, argv[2])) return JS_EXCEPTION;
+    if (scope && !JS_IsNull(rt->scope)) {
+        JSValue id = JS_GetPropertyStr(ctx, rt->scope, "windowRoot");
+        if (JS_IsException(id)) return id;
+        if (JS_IsNumber(id)) JS_ToUint32(ctx, &root, id);
+        JS_FreeValue(ctx, id);
+    }
+    if (scope == 2 && !root) return JS_ThrowTypeError(ctx, "scope window requires a Window");
     size_t len;
     const char *text = JS_ToCStringLen(ctx, &len, argv[0]);
     if (!text) return JS_EXCEPTION;
-    int64_t id = nsh_keys_add(get_rt(ctx)->userdata, text, len, flags, JS_ToBool(ctx, argv[2]));
+    int64_t id = nsh_keys_add(rt->userdata, text, len, flags, root);
     JSValue out;
     if (id > 0) out = JS_NewUint32(ctx, id);
     else if (id == -1) out = JS_ThrowOutOfMemory(ctx);
-    else if (id == -2) out = JS_ThrowTypeError(ctx, "scope window requires a Window");
     else out = JS_ThrowTypeError(ctx, "keymap.bind: invalid or reserved shortcut '%s'", text);
     JS_FreeCString(ctx, text);
     return out;

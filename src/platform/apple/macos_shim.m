@@ -749,12 +749,17 @@ static uint8_t shortcutKey(NSEvent *event) {
     return ch >= 33 && ch <= 126 ? (uint8_t)ch : us;
 }
 
-static uint64_t matchKey(NshMacSurface *surface, NSEvent *event, BOOL editing, BOOL control) {
+static NshHostView *key_root(NshMacSurface *surface, NSWindow *window) {
+    NshHostView *root = (NshHostView *)window.contentView;
+    return [root isKindOfClass:NshHostView.class] && root.surfacePtr == surface ? root : nil;
+}
+
+static uint64_t matchKey(NshMacSurface *surface, NshHostView *root, NSEvent *event, BOOL editing, BOOL control) {
     if (!surface->on_key) return 0;
     uint8_t key = shortcutKey(event);
     if (!key) return 0;
     uint8_t mods = modifier_bits(event.modifierFlags);
-    return surface->on_key(surface->userdata, key, mods, editing, control, event.isARepeat);
+    return surface->on_key(surface->userdata, root.nodeId, key, mods, editing, control, event.isARepeat);
 }
 
 void macos_set_key_handler(NshMacSurface *surface, NshMacKeyCb handler) {
@@ -767,12 +772,15 @@ void macos_set_key_handler(NshMacSurface *surface, NshMacKeyCb handler) {
     __weak NshWindowDelegate *owner = surface->delegate;
     surface->keyMonitor = [NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskKeyDown handler:^NSEvent *(NSEvent *event) {
         NshMacSurface *s = owner.surface;
-        if (!s || event.window != s->window || !s->window.isKeyWindow || s->window.attachedSheet ||
-            s->errorOverlay || (NSApp.modalWindow && NSApp.modalWindow != s->window)) return event;
-        NSResponder *responder = s->window.firstResponder;
+        NSWindow *window = event.window;
+        if (!s || !window.isKeyWindow || window.attachedSheet || s->errorOverlay ||
+            (NSApp.modalWindow && NSApp.modalWindow != window)) return event;
+        NshHostView *root = key_root(s, window);
+        if (!root) return event;
+        NSResponder *responder = window.firstResponder;
         if ([responder conformsToProtocol:@protocol(NSTextInputClient)] &&
             [(id<NSTextInputClient>)responder hasMarkedText]) return event;
-        if (s->dialog && event.keyCode == 48 &&
+        if (root == s->root_view && s->dialog && event.keyCode == 48 &&
             !(event.modifierFlags & (NSEventModifierFlagCommand | NSEventModifierFlagControl | NSEventModifierFlagOption))) {
             modal_focus(s, (event.modifierFlags & NSEventModifierFlagShift) != 0, NO);
             return nil;
@@ -780,14 +788,17 @@ void macos_set_key_handler(NshMacSurface *surface, NshMacKeyCb handler) {
         BOOL editing = [responder isKindOfClass:NSTextView.class] || [responder isKindOfClass:NSTextField.class];
         BOOL control = [responder isKindOfClass:NSButton.class] ||
             ([responder isKindOfClass:NshHostView.class] && (((NshHostView *)responder).listenPress || ((NshHostView *)responder).isSliderThumb));
-        return (matchKey(s, event, editing, control) & 1) ? nil : event;
+        return (matchKey(s, root, event, editing, control) & 1) ? nil : event;
     }];
 }
 
 // Exercise NSEvent conversion and mounted bindings inside the hidden panel.
 // Never post the event to AppKit, change first responder or install a monitor.
-uint64_t macos_test_key(NshMacSurface *s, uint8_t key, uint8_t mods, uint8_t editing, uint8_t control, uint8_t repeat) {
+uint64_t macos_test_key(NshMacSurface *s, uint32_t root_id, uint8_t key, uint8_t mods, uint8_t editing, uint8_t control, uint8_t repeat) {
     if (!s->offscreen || s->keyMonitor) return UINT64_MAX;
+    NSWindow *window = s->views[@(root_id)].window;
+    NshHostView *root = key_root(s, window);
+    if (!root || root.nodeId != root_id || window.isKeyWindow || window.isVisible) return UINT64_MAX;
     uint16_t code = UINT16_MAX;
     if (key >= 128 && key < 128 + sizeof(namedCodes)/sizeof(*namedCodes)) code = namedCodes[key - 128];
     else if (key > 160 && key <= 160 + sizeof(functionCodes)/sizeof(*functionCodes)) code = functionCodes[key - 161];
@@ -799,9 +810,9 @@ uint64_t macos_test_key(NshMacSurface *s, uint8_t key, uint8_t mods, uint8_t edi
         ((mods & 8) ? NSEventModifierFlagCommand : 0);
     NSString *text = key < 128 ? [NSString stringWithFormat:@"%c", key] : @"";
     NSEvent *event = [NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint
-        modifierFlags:flags timestamp:0 windowNumber:s->window.windowNumber context:nil characters:text
+        modifierFlags:flags timestamp:0 windowNumber:window.windowNumber context:nil characters:text
         charactersIgnoringModifiers:text isARepeat:repeat keyCode:code];
-    return event ? matchKey(s, event, editing, control) : UINT64_MAX;
+    return event ? matchKey(s, root, event, editing, control) : UINT64_MAX;
 }
 
 uint8_t macos_observe_accessibility(NshMacSurface* surface, NshMacAccessibilityCb handler) {

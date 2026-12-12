@@ -41,6 +41,24 @@ static JSValue js_resize_window(JSContext *ctx, JSValue self, int argc, JSValue 
     return JS_UNDEFINED;
 }
 
+// Keep window identity on the captured context chain. Effects and handlers
+// see the same root when they register bindings long after initial render.
+static JSValue js_primary_window(JSContext *ctx, JSValue self, int argc, JSValue *argv) {
+    NshQjsRuntime *rt = get_rt(ctx);
+    JSValue outer = rt->scope;
+    JSValue scope = JS_NewObjectProto(ctx, outer);
+    if (JS_IsException(scope)) return scope;
+    if (JS_SetPropertyStr(ctx, scope, "windowRoot", JS_NewUint32(ctx, 1)) < 0) {
+        JS_FreeValue(ctx, scope);
+        return JS_EXCEPTION;
+    }
+    rt->scope = scope;
+    JSValue result = JS_Call(ctx, argv[0], JS_UNDEFINED, 0, NULL);
+    rt->scope = outer;
+    JS_FreeValue(ctx, scope);
+    return result;
+}
+
 static JSValue js_mount_window(JSContext *ctx, JSValue self, int argc, JSValue *argv) {
     NshQjsRuntime *rt = get_rt(ctx);
     double w, h;
@@ -60,7 +78,8 @@ static JSValue js_mount_window(JSContext *ctx, JSValue self, int argc, JSValue *
     rt->cbs.owner_enter(rt->userdata, owner);
     uint32_t id = rt->cbs.create_node(rt->userdata, 0);
     JSValue result = JS_EXCEPTION;
-    if (id && nsh_window_surface(rt->userdata, id, w, h, 1)) {
+    if (id && JS_SetPropertyStr(ctx, scope, "windowRoot", JS_NewUint32(ctx, id)) >= 0 &&
+        nsh_window_surface(rt->userdata, id, w, h, 1)) {
         JSValue outer = rt->scope;
         rt->scope = scope;
         JSValue args[] = {JS_NewUint32(ctx, id), JS_NewUint32(ctx, owner)};

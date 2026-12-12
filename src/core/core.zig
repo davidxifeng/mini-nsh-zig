@@ -149,7 +149,6 @@ pub const Core = struct {
     // no parent, so neither a resize nor an insertion changes main flex flow.
     surfaces: std.array_hash_map.Auto(ops.NodeId, struct { size: mount.Size, visible: bool = true }) = .empty,
     window_dirty: bool = false,
-    window_declared: bool = false,
     keys: @import("keymap.zig").Table = .{},
     animations: std.ArrayList(animation.Packet) = .empty,
     animation_reply: ?struct { ptr: *anyopaque, run: *const fn (*anyopaque, animation.Reply) void } = null,
@@ -449,11 +448,16 @@ pub const Core = struct {
         return if (self.surfaces.get(id)) |s| s.visible else false;
     }
 
-    fn viewportOf(self: *const Core, node: *const Node) mount.Size {
-        if (self.surfaces.count() == 0) return self.viewport;
+    pub fn windowRoot(self: *const Core, node: *const Node) ops.NodeId {
+        if (self.surfaces.count() == 0) return ops.ROOT_ID;
         var current = node;
         while (current.parent) |parent| current = self.getNode(parent) orelse break;
-        return if (self.surfaces.get(current.id)) |s| s.size else self.viewport;
+        return current.id;
+    }
+
+    fn viewportOf(self: *const Core, node: *const Node) mount.Size {
+        if (self.surfaces.count() == 0) return self.viewport;
+        return if (self.surfaces.get(self.windowRoot(node))) |s| s.size else self.viewport;
     }
 
     pub fn clearRootChildren(self: *Core) !void {
@@ -846,9 +850,7 @@ pub const Core = struct {
             if (item.* != .insert) continue;
             const child = self.getNode(item.insert.child) orelse continue;
             if (!child.tag.isOverlay()) continue;
-            var current = child;
-            while (current.parent) |parent| current = self.getNode(parent) orelse break;
-            item.insert.portal_root = current.id;
+            item.insert.portal_root = self.windowRoot(child);
         };
         self.choices_dirty = false;
         if (self.timing) |t| t.diff = t.lap();

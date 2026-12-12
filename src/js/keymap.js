@@ -30,7 +30,7 @@
       for (const [keystroke, fn] of pairs) {
         if (typeof fn !== "function") throw TypeError("expected a shortcut handler for " + keystroke);
         const handler = capture(fn);
-        const id = add(keystroke, flags, scope === "window");
+        const id = add(keystroke, flags, scope === "app" ? 0 : scope === "window" ? 2 : 1);
         ids.push(id);
         handlers.set(id, {keystroke, handler});
       }

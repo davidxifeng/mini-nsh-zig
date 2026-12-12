@@ -94,6 +94,8 @@ pub const Stroke = packed struct(u16) {
 };
 
 pub const Binding = struct {
+    // Zero is app-wide. The main window has its own nonzero root too.
+    root: u32,
     id: u32,
     stroke: Stroke,
     in_text: bool,
@@ -105,6 +107,8 @@ pub const Binding = struct {
 };
 
 pub const Focus = struct {
+    root: u32 = 1,
+    covered: bool = false,
     editing: bool = false,
     composing: bool = false,
     control: bool = false,
@@ -116,15 +120,26 @@ pub const Match = struct { id: u32 = 0, consume: bool = false };
 pub fn find(bindings: []const Binding, stroke: Stroke, focus: Focus, repeated: bool) Match {
     if (focus.composing) return .{};
     const pressing = focus.control and !focus.editing and (stroke.key == ' ' or stroke.key == named_base) and stroke.mods & (ctrl | cmd | alt) == 0;
+    var fallback: ?Binding = null;
     var i = bindings.len;
     while (i > 0) {
         i -= 1;
         const b = bindings[i];
         if (b.stroke != stroke or (focus.editing and !b.in_text)) continue;
-        if (pressing and !b.for_focus and !b.over_focused and !(b.pointer and focus.pointer)) continue;
-        return .{ .id = if (repeated and !b.repeat) 0 else b.id, .consume = !b.pass };
+        if (b.root != 0 and b.root != focus.root) continue;
+        if (b.for_focus and focus.covered) continue;
+        if (pressing and !b.over_focused and !(b.pointer and focus.pointer)) {
+            if (b.for_focus and fallback == null) {
+                fallback = b;
+                if (!focus.pointer) break;
+            }
+            continue;
+        }
+        fallback = b;
+        break;
     }
-    return .{};
+    const b = fallback orelse return .{};
+    return .{ .id = if (repeated and !b.repeat) 0 else b.id, .consume = !b.pass };
 }
 
 pub const Table = struct {
@@ -132,10 +147,11 @@ pub const Table = struct {
     last_id: u32 = 0,
     dirty: bool = false,
 
-    pub fn add(self: *Table, a: std.mem.Allocator, stroke: Stroke, flags: u8) !u32 {
+    pub fn add(self: *Table, a: std.mem.Allocator, stroke: Stroke, flags: u8, root: u32) !u32 {
         if (stroke.reserved()) return error.ReservedShortcut;
         const id = std.math.add(u32, self.last_id, 1) catch return error.TooManyBindings;
         try self.entries.append(a, .{
+            .root = root,
             .id = id,
             .stroke = stroke,
             .in_text = if (flags & 3 == 0) !stroke.editsText() else flags & 1 != 0,
@@ -172,17 +188,34 @@ test "macOS shortcuts preserve editing, focus, composition and held keys" {
     try t.expectEqualStrings("F24", (try Stroke.parse("F24")).label(&buf));
     try t.expectError(error.DuplicateModifier, Stroke.parse("mod+cmd+c"));
     try t.expectError(error.InvalidKey, Stroke.parse("shift+?"));
-    try t.expectError(error.ReservedShortcut, table.add(t.allocator, try Stroke.parse("cmd+q"), 0));
-    const first = try table.add(t.allocator, copy, 0);
+    try t.expectError(error.ReservedShortcut, table.add(t.allocator, try Stroke.parse("cmd+q"), 0, 0));
+    const first = try table.add(t.allocator, copy, 0, 0);
     try t.expectEqual(Match{}, find(table.entries.items, copy, .{ .editing = true }, false));
     try t.expectEqual(Match{ .consume = true }, find(table.entries.items, copy, .{}, true));
-    const last = try table.add(t.allocator, copy, 1 | 4 | 8);
+    const last = try table.add(t.allocator, copy, 1 | 4 | 8, 0);
     try t.expectEqual(Match{ .id = last }, find(table.entries.items, copy, .{ .editing = true }, true));
     try t.expectEqual(Match{}, find(table.entries.items, copy, .{ .composing = true }, false));
     table.remove(last);
     try t.expectEqual(Match{ .id = first, .consume = true }, find(table.entries.items, copy, .{}, false));
     const space = try Stroke.parse("space");
-    _ = try table.add(t.allocator, space, 64);
+    _ = try table.add(t.allocator, space, 64, 0);
     try t.expect(!find(table.entries.items, space, .{ .control = true }, false).consume);
     try t.expect(find(table.entries.items, space, .{ .control = true, .pointer = true }, false).consume);
+}
+
+test "window scope, covered controls, and pointer overrides use the mounted table" {
+    const t = std.testing;
+    var table: Table = .{};
+    defer table.entries.deinit(t.allocator);
+    const key = try Stroke.parse("enter");
+    const app = try table.add(t.allocator, key, 0, 0);
+    const main = try table.add(t.allocator, key, 0, 1);
+    const override = try table.add(t.allocator, key, 64, 7);
+    const focused = try table.add(t.allocator, key, 16, 7);
+    const bindings = table.entries.items;
+    try t.expectEqual(main, find(bindings, key, .{}, false).id);
+    try t.expectEqual(app, find(bindings, key, .{ .root = 8 }, false).id);
+    try t.expectEqual(focused, find(bindings, key, .{ .root = 7, .control = true }, false).id);
+    try t.expectEqual(override, find(bindings, key, .{ .root = 7, .control = true, .pointer = true }, false).id);
+    try t.expectEqual(override, find(bindings, key, .{ .root = 7, .covered = true }, false).id);
 }

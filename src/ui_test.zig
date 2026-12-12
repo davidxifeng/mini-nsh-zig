@@ -313,13 +313,20 @@ pub const Plan = struct {
                 continue;
             }
             if (step == .key or step == .repeat_key) {
-                const stroke = try core.keymap.Stroke.parse(label);
+                var key = label;
                 var focus = core.keymap.Focus{};
+                if (std.mem.startsWith(u8, label, "id:")) {
+                    const selector, const chord = std.mem.cut(u8, label[3..], " ") orelse return error.InvalidKeystroke;
+                    const id = try find(&eng.core, selector, false, true) orelse return error.TestTargetMissing;
+                    focus.root = eng.core.windowRoot(eng.core.getNode(id).?);
+                    key = chord;
+                }
+                const stroke = try core.keymap.Stroke.parse(key);
                 var slider_id: ops.NodeId = 0;
                 var choice: ops.NodeId = 0;
                 for (eng.core.slots.items) |slot| {
                     const node = slot orelse continue;
-                    if (!node.interaction.focused) continue;
+                    if (!node.interaction.focused or eng.core.windowRoot(&node) != focus.root) continue;
                     if (node.choice.isMember() and (node.links.axes != 0 or node.links.entry != 0)) choice = node.id;
                     focus.editing = node.tag == .input or node.tag == .editor;
                     if (node.slider_state != null) slider_id = node.id;
@@ -784,7 +791,7 @@ fn inputStep(eng: *core.engine.Engine, step: Step, label: []const u8) !void {
         if (step == .focus_id) {
             for (eng.core.slots.items) |slot| {
                 const prev = slot orelse continue;
-                if (prev.interaction.focused and prev.id != id) {
+                if (prev.interaction.focused and prev.id != id and eng.core.windowRoot(&prev) == eng.core.windowRoot(node)) {
                     _ = try eng.stepEvent(.{ .focus = .{ .id = prev.id, .focused = false } });
                     break;
                 }

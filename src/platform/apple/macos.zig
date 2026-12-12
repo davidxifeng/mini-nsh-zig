@@ -15,9 +15,9 @@ pub const AppleTextEngine = @import("apple_text.zig").AppleTextEngine;
 
 const macos_c = struct {
     const NshMacSurface = opaque {};
-    const NshMacKeyCb = *const fn (?*anyopaque, u8, u8, u8, u8, u8) callconv(.c) u64;
+    const NshMacKeyCb = *const fn (?*anyopaque, u32, u8, u8, u8, u8, u8) callconv(.c) u64;
     extern fn macos_set_key_handler(surface: *NshMacSurface, handler: ?NshMacKeyCb) void;
-    extern fn macos_test_key(surface: *NshMacSurface, key: u8, mods: u8, editing: u8, control: u8, repeat: u8) u64;
+    extern fn macos_test_key(surface: *NshMacSurface, root: u32, key: u8, mods: u8, editing: u8, control: u8, repeat: u8) u64;
     const NshMacPressCb = *const fn (?*anyopaque, u32) callconv(.c) void;
     const NshMacHoverCb = *const fn (?*anyopaque, u32, u8) callconv(.c) void;
     const NshMacActiveCb = *const fn (?*anyopaque, u32, u8) callconv(.c) void;
@@ -632,9 +632,9 @@ pub const MacosBackend = struct {
         if (self.engine_ptr) |engine| engine.postEvent(.{ .accessibility = flags });
     }
 
-    fn onKey(userdata: ?*anyopaque, key: u8, mods: u8, editing: u8, control: u8, repeat: u8) callconv(.c) u64 {
+    fn onKey(userdata: ?*anyopaque, root: u32, key: u8, mods: u8, editing: u8, control: u8, repeat: u8) callconv(.c) u64 {
         const self: *MacosBackend = @ptrCast(@alignCast(userdata.?));
-        const match = core.keymap.find(self.keys, .{ .key = key, .mods = mods }, .{ .editing = editing != 0, .control = control != 0 }, repeat != 0);
+        const match = core.keymap.find(self.keys, .{ .key = key, .mods = mods }, .{ .root = root, .editing = editing != 0, .control = control != 0 }, repeat != 0);
         if (!self.offscreen and match.id != 0) {
             if (self.engine_ptr) |engine| engine.postSurfaceEvent(self.generation, .{ .key_command = match.id });
         }
@@ -750,7 +750,7 @@ pub const MacosBackend = struct {
     }
 
     pub fn testKey(self: *MacosBackend, stroke: core.keymap.Stroke, focus: core.keymap.Focus, repeat: bool, expected: core.keymap.Match) !void {
-        const result = macos_c.macos_test_key(self.surface, stroke.key, stroke.mods, @intFromBool(focus.editing), @intFromBool(focus.control), @intFromBool(repeat));
+        const result = macos_c.macos_test_key(self.surface, focus.root, stroke.key, stroke.mods, @intFromBool(focus.editing), @intFromBool(focus.control), @intFromBool(repeat));
         if (result >> 1 != expected.id or (result & 1 != 0) != expected.consume) return error.NativeKeyMismatch;
     }
 

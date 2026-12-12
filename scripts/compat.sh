@@ -492,6 +492,19 @@ run_case tests/compat/Slider.tsx --expect-frame 'end:seek 34 -4 12 12' --expect-
 run_case tests/compat/Displays.tsx --expect-text offline --display 1440x900 --expect-text "corner 1216,716" \
   --resize 800x600 --display 1440x900 --expect-text "Changes 2" --display 1280x720 --expect-text "corner 1056,536" \
   --display none --expect-text offline --expect-text "Changes 4"
+run_case tests/compat/Windows/Keys.tsx --key mod+j --expect-text "app shared" \
+  --press "Open panel" --expect-desktop '{"window":"keys","shown":true}' \
+  --key mod+k --expect-text "main command" --key 'id:panel mod+k' --expect-text "panel command" \
+  --key mod+j --expect-text "panel shared" --key 'id:panel 1' --expect-text "panel digit" \
+  --focus-id secondary-field --key 1 --expect-text "main digit" --key 'id:panel 1' --expect-text "main digit" \
+  --focus-id main-field --key 'id:panel mod+k' --expect-text "panel command" --key 1 --expect-text "panel command" \
+  --key 'id:panel 1' --expect-text "panel command" --blur-id secondary-field --key 'id:panel 1' --expect-text "panel digit" \
+  --press "Toggle override" --repeat-key 'id:panel mod+k' --expect-text "panel override" \
+  --key mod+k --expect-text "main command" --press "Toggle override" --key 'id:panel mod+k' --expect-text "panel command" \
+  --press "Close panel" --expect-desktop '{"windows":0}' --key mod+j --expect-text "app shared" \
+  --press "Open panel" --key 'id:panel mod+k' --expect-text "panel command" \
+  --key mod+k --expect-text "main command"
+
 run_case tests/compat/Windows/App.tsx --viewport 800x600 --press Open \
   --expect-desktop '{"window":"pop","title":"Sample","width":300,"height":180}' \
   --expect-text "Main shown" --expect-text "Shown inactive" --expect-window-title Main --expect-text "pop 300x180 0" --expect-frame "panel-body 0 0 300 180" \
