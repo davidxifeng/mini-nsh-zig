@@ -113,6 +113,9 @@ pub const Core = struct {
     timing: ?*trace.Phases = null,
     alloc: std.mem.Allocator,
     slots: std.ArrayList(?Node) = .empty,
+    // Allocated only by the synchronous test runner. No per-node or native
+    // mount storage for selectors in interactive apps.
+    test_ids: ?std.AutoHashMapUnmanaged(ops.NodeId, []u8) = null,
     taffy: taffy_mod.TaffyTree,
     viewport: mount.Size = .{ .w = 720, .h = 560 },
     pending_ops: std.ArrayList(ops.Op) = .empty,
@@ -145,7 +148,24 @@ pub const Core = struct {
         return core;
     }
 
+    pub fn setTestId(self: *Core, id: ops.NodeId, value: []const u8) !void {
+        if (self.test_ids) |*ids| {
+            if (value.len == 0) {
+                if (ids.fetchRemove(id)) |old| self.alloc.free(old.value);
+                return;
+            }
+            const next = try self.alloc.dupe(u8, value);
+            errdefer self.alloc.free(next);
+            if (try ids.fetchPut(self.alloc, id, next)) |old| self.alloc.free(old.value);
+        }
+    }
+
     pub fn deinit(self: *Core) void {
+        if (self.test_ids) |*ids| {
+            var it = ids.valueIterator();
+            while (it.next()) |value| self.alloc.free(value.*);
+            ids.deinit(self.alloc);
+        }
         self.clearPendingOps();
         self.pending_ops.deinit(self.alloc);
         self.pending_strings.deinit(self.alloc);
@@ -643,6 +663,7 @@ pub const Core = struct {
             },
             .delete => |del| {
                 const node = self.getNodeMut(del.id) orelse return;
+                if (self.test_ids != null) try self.setTestId(del.id, "");
                 // Copy child ids before recursive delete.
                 const children_copy = try self.alloc.dupe(ops.NodeId, node.children.items);
                 defer self.alloc.free(children_copy);

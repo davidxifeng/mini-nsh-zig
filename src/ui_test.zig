@@ -8,7 +8,17 @@ const macos = @import("platform/apple/macos.zig");
 
 pub const Step = union(enum) {
     press: []const u8,
+    press_id: []const u8,
     expect_text: []const u8,
+    expect_absent: []const u8,
+
+    pub fn option(arg: []const u8) ?std.meta.Tag(Step) {
+        if (std.mem.eql(u8, arg, "--press")) return .press;
+        if (std.mem.eql(u8, arg, "--press-id")) return .press_id;
+        if (std.mem.eql(u8, arg, "--expect-text")) return .expect_text;
+        if (std.mem.eql(u8, arg, "--expect-absent")) return .expect_absent;
+        return null;
+    }
 };
 
 pub const Plan = struct {
@@ -46,26 +56,40 @@ pub const Plan = struct {
         if (runtime) |rt| try rt.checkCallbacks();
         if (eng.core.getNode(ops.ROOT_ID).?.children.items.len == 0) return error.EmptyMount;
         for (self.steps.items) |step| {
-            switch (step) {
-                .press => |label| {
-                    const target = try find(&eng.core, label, true);
-                    _ = try eng.stepEvent(.{ .press = target });
-                    if (runtime) |rt| try rt.checkCallbacks();
-                },
-                .expect_text => |label| _ = try find(&eng.core, label, false),
+            const label = switch (step) {
+                inline else => |s| s,
+            };
+            const match = try find(&eng.core, label, step == .press or step == .press_id, step == .press_id);
+            if (step == .expect_absent) {
+                if (match != null) {
+                    std.debug.print("[test] unexpected mounted text '{s}'\n", .{label});
+                    return error.TestTargetPresent;
+                }
+                continue;
+            }
+            const target = match orelse {
+                std.debug.print("[test] {s} target missing or disabled: '{s}'\n", .{ @tagName(step), label });
+                return error.TestTargetMissing;
+            };
+            if (step != .expect_text) {
+                _ = try eng.stepEvent(.{ .press = target });
+                if (runtime) |rt| try rt.checkCallbacks();
             }
         }
         return initial;
     }
 };
 
-fn find(tree: *const core.Core, label: []const u8, press: bool) !ops.NodeId {
+fn find(tree: *const core.Core, label: []const u8, press: bool, by_id: bool) !?ops.NodeId {
     var match: ?ops.NodeId = null;
-    outer: for (tree.slots.items) |slot| {
-        const text = slot orelse continue;
-        if (text.tag != .text or !std.mem.eql(u8, label, text.text_content)) continue;
-        var node = tree.getNode(text.id).?;
-        var target: ?ops.NodeId = if (press) null else text.id;
+    outer: for (tree.slots.items) |*slot| {
+        const candidate = if (slot.*) |*n| n else continue;
+        if (by_id) {
+            const ids = if (tree.test_ids) |*ids| ids else continue;
+            if (!std.mem.eql(u8, label, ids.get(candidate.id) orelse continue)) continue;
+        } else if (candidate.tag != .text or !std.mem.eql(u8, label, candidate.text_content)) continue;
+        var node = tree.getNode(candidate.id).?;
+        var target: ?ops.NodeId = if (press) null else candidate.id;
         while (true) {
             if (node.style.display == .none) continue :outer;
             if (press and node.interaction.disabled) continue :outer;
@@ -88,9 +112,7 @@ fn find(tree: *const core.Core, label: []const u8, press: bool) !ops.NodeId {
             match = id;
         }
     }
-    if (match) |id| return id;
-    std.debug.print("[test] missing {s} '{s}'\n", .{ if (press) "enabled press target" else "mounted text", label });
-    return error.TestTargetMissing;
+    return match;
 }
 
 pub fn discardSink(te: *macos.AppleTextEngine) core.mount.MountSink {

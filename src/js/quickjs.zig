@@ -105,6 +105,7 @@ const NshJsHostCallbacks = extern struct {
     insert_node: *const fn (?*anyopaque, u32, u32, u32, u8) callconv(.c) void,
     remove_node: *const fn (?*anyopaque, u32) callconv(.c) void,
     delete_node: *const fn (?*anyopaque, u32) callconv(.c) void,
+    set_test_id: ?*const fn (?*anyopaque, u32, [*]const u8, usize) callconv(.c) void,
     set_text: *const fn (?*anyopaque, u32, [*]const u8, usize) callconv(.c) void,
     set_image: *const fn (?*anyopaque, u32, ?[*]const u8, usize, u8) callconv(.c) void,
     set_input_value: *const fn (?*anyopaque, u32, [*]const u8, usize) callconv(.c) void,
@@ -204,6 +205,7 @@ pub const QuickJsRuntime = struct {
             .insert_node = cbInsertNode,
             .remove_node = cbRemoveNode,
             .delete_node = cbDeleteNode,
+            .set_test_id = if (ui.core.test_ids != null) cbSetTestId else null,
             .set_text = cbSetText,
             .set_image = cbSetImage,
             .set_input_value = cbSetInputValue,
@@ -378,6 +380,10 @@ pub const QuickJsRuntime = struct {
     fn cbDeleteNode(userdata: ?*anyopaque, id: u32) callconv(.c) void {
         const self = fromPtr(userdata);
         self.core.pushOp(.{ .delete = .{ .id = id } }) catch {};
+    }
+
+    fn cbSetTestId(userdata: ?*anyopaque, id: u32, ptr: [*]const u8, len: usize) callconv(.c) void {
+        fromPtr(userdata).core.setTestId(id, ptr[0..len]) catch {};
     }
 
     fn cbSetText(userdata: ?*anyopaque, id: u32, ptr: [*]const u8, len: usize) callconv(.c) void {

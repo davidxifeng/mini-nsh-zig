@@ -973,6 +973,11 @@ static void apply_rt_prop(JSContext* ctx, NshQjsRuntime* rt, uint32_t id, const 
         NshJsStyle st;
         parse_style_obj(ctx, val, &st);
         rt->cbs.set_style(rt->userdata, id, &st);
+    } else if (rt->cbs.set_test_id && !strcmp(name, "testID")) {
+        size_t len = 0;
+        const char* text = JS_IsString(val) ? JS_ToCStringLen(ctx, &len, val) : NULL;
+        rt->cbs.set_test_id(rt->userdata, id, text ? text : "", len);
+        if (text) JS_FreeCString(ctx, text);
     } else if (strcmp(name, "class") == 0 || strcmp(name, "className") == 0) {
         size_t len = 0;
         const char* s = JS_ToCStringLen(ctx, &len, val);

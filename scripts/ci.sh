@@ -45,6 +45,23 @@ if "$app" --headless --tsx examples/Counter.tsx --press "Decrement (-1)" 2>/dev/
 fi
 
 mkdir -p .cache
+"$app" --headless --tsx tests/compat/Selectors.tsx --press-id branch --expect-absent First \
+  --expect-text Second --press-id reset --expect-text First --expect-absent Second
+reject_selector() {
+  local expected="$1"
+  shift
+  if "$app" --headless --tsx tests/compat/Selectors.tsx "$@" 2>.cache/selector.log; then
+    echo "Unexpected selector success $*" >&2
+    exit 1
+  fi
+  grep -q "$expected" .cache/selector.log
+}
+reject_selector AmbiguousPress --press-id same
+reject_selector TestTargetPresent --expect-absent First
+reject_selector TestTargetMissing --press-id disabled
+reject_selector TestTargetMissing --press-id start --press-id branch
+reject_selector TestTargetMissing --press-id start --press-id start
+
 if "$app" --headless --tsx tests/ThrowOnPress.tsx --press Try 2>.cache/throw-on-press.log; then
   echo "An exception in a press handler passed the UI test" >&2
   exit 1

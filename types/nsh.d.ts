@@ -76,6 +76,8 @@ declare module "nsh" {
   export type TextStyle = Style;
 
   export interface CommonProps {
+    /** Stable selector for headless UI tests. */
+    testID?: string;
     ref?: Ref;
     class?: string;
     className?: string;

@@ -144,11 +144,12 @@ pub fn main(init: std.process.Init) !void {
             trace = &recorder;
         } else if (std.mem.eql(u8, args[i], "--headless")) {
             plan.headless = true;
-        } else if (std.mem.eql(u8, args[i], "--press") or std.mem.eql(u8, args[i], "--expect-text")) {
+        } else if (ui_test.Step.option(args[i])) |tag| {
             if (i + 1 >= args.len) return error.MissingTestArgument;
-            const press = std.mem.eql(u8, args[i], "--press");
             i += 1;
-            try plan.steps.append(alloc, if (press) .{ .press = args[i] } else .{ .expect_text = args[i] });
+            try plan.steps.append(alloc, switch (tag) {
+                inline else => |t| @unionInit(ui_test.Step, @tagName(t), args[i]),
+            });
         } else if (std.mem.eql(u8, args[i], "--dump-js")) {
             dump_js = true;
         } else if (std.mem.eql(u8, args[i], "--watch")) {
@@ -352,6 +353,7 @@ pub fn main(init: std.process.Init) !void {
             }
         }
         if (plan.enabled()) {
+            eng.core.test_ids = .empty;
             const runtime = try mini_nsh.js.quickjs.QuickJsRuntime.init(alloc, &eng.ui);
             defer runtime.deinit();
             ui_test.attach(eng, runtime);

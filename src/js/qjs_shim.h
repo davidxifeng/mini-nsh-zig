@@ -104,6 +104,7 @@ typedef struct NshJsHostCallbacks {
     void (*insert_node)(void* userdata, uint32_t parent, uint32_t child, uint32_t before, uint8_t has_before);
     void (*remove_node)(void* userdata, uint32_t id);
     void (*delete_node)(void* userdata, uint32_t id);
+    void (*set_test_id)(void* userdata, uint32_t id, const char* ptr, size_t len);
     void (*set_text)(void* userdata, uint32_t id, const char* ptr, size_t len);
     void (*set_image)(void* userdata, uint32_t id, const char* src_ptr, size_t src_len, uint8_t fit);
     void (*set_input_value)(void* userdata, uint32_t id, const char* ptr, size_t len);
