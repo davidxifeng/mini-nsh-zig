@@ -32,6 +32,10 @@ Interactive Apple backends request one display callback at a time. A jump binds 
 
 The paired benchmark below keeps immediate overscan for consistent workloads across revisions. It does not exercise display scheduling.
 
+## Follow-up measurements
+
+A second paired ReleaseFast run compared `075c709` with the list changes through `ed950f2` and native tracing disabled. The static pool median and p95 stayed at 22 µs and 25 µs. Showcase went from 58.5 to 58 µs median and 84 to 84.5 µs p95. Both workloads retained their layout, mount item and allocation counts. This run gives no evidence of a meaningful change in steady scroll latency. The simulated frame test above measures distribution of work across frames separately.
+
 ## Reproduce
 
 Save a ReleaseFast CLI from the baseline checkout, then run these commands in the current checkout. Without the optional path the script checks the current CLI only. Assertions use work counts and observable output. Timing numbers are informational.

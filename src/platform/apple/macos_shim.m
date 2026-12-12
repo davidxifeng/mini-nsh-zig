@@ -81,7 +81,12 @@
 @property (nonatomic, assign) float curOp, fromOp, toOp;
 @end
 
+@class NshWindowDelegate;
 struct NshMacSurface {
+    NshWindowDelegate* delegate;
+    uint64_t traceId;
+    CFTimeInterval traceMounted;
+    unsigned tracePending;
     BOOL offscreen;
     NSWindow* window;
     NshHostView* root_view;
@@ -335,7 +340,6 @@ static void apply_scroll_offset_fast(NshMacSurface* surface, NshHostView* v, CGF
 
 @end
 
-static NshWindowDelegate* g_win_delegate = nil;
 
 static void install_standard_menus(void) {
     if ([NSApp mainMenu] != nil) return;
@@ -419,9 +423,9 @@ NshMacSurface* macos_surface_create(
         window.title = title ? [NSString stringWithUTF8String:title] : @"Mini NSH (Zig)";
         [window setMinSize:NSMakeSize(420, 420)];
         [window center];
-        g_win_delegate = [[NshWindowDelegate alloc] init];
-        g_win_delegate.surface = s;
-        window.delegate = g_win_delegate;
+        s->delegate = [[NshWindowDelegate alloc] init];
+        s->delegate.surface = s;
+        window.delegate = s->delegate;
     }
 
     NshHostView* root = [[NshHostView alloc] initWithFrame:NSMakeRect(0, 0, width, height)];
@@ -447,6 +451,11 @@ void macos_surface_destroy(NshMacSurface* surface) {
         CVDisplayLinkRelease(surface->displayLink);
         surface->displayLink = NULL;
     }
+    // Already queued display blocks retain the delegate. Invalidate their
+    // main-thread lookup before releasing the C surface.
+    surface->delegate.surface = NULL;
+    surface->window.delegate = nil;
+    surface->delegate = nil;
     [surface->animatingViews removeAllObjects];
     surface->animatingViews = nil;
     [surface->activeScrollViews removeAllObjects];
@@ -702,9 +711,16 @@ static float lerpf(float a, float b, float t) {
     return a + (b - a) * t;
 }
 
-static void step_surface_animations(NshMacSurface* surface) {
+static void step_surface_animations(NshMacSurface* surface, CFTimeInterval tick) {
     if (!surface || !surface->displayLinkRunning) return;
     CFTimeInterval now = CACurrentMediaTime();
+    // A tick queued before the last mount cannot describe that mount.
+    if (surface->tracePending && tick >= surface->traceMounted) {
+        fprintf(stderr, "[trace] display_tick=%llu mounts=%u since_mount_us=%.0f main_queue_us=%.0f\n",
+                (unsigned long long)surface->traceId, surface->tracePending,
+                (tick - surface->traceMounted) * 1e6, (now - tick) * 1e6);
+        surface->tracePending = 0;
+    }
     NSMutableArray<NshHostView*>* finished = nil;
 
     for (NshHostView* v in [surface->animatingViews copy]) {
@@ -794,9 +810,12 @@ static void step_surface_animations(NshMacSurface* surface) {
         NshMacMainFn frame = surface->on_frame;
         surface->on_frame = NULL;
         frame(surface->userdata);
+        // Allow the engine to request another frame without stopping and
+        // restarting CoreVideo between consecutive overscan batches.
+        return;
     }
     if (surface->animatingViews.count == 0 &&
-        surface->activeScrollViews.count == 0 &&
+        surface->activeScrollViews.count == 0 && surface->tracePending == 0 &&
         surface->displayLink != NULL &&
         surface->displayLinkRunning) {
         surface->displayLinkRunning = NO;
@@ -813,10 +832,10 @@ static CVReturn macos_display_link_cb(
     void* displayLinkContext
 ) {
     (void)displayLink; (void)inNow; (void)inOutputTime; (void)flagsIn; (void)flagsOut;
-    NshMacSurface* s = (NshMacSurface*)displayLinkContext;
-    if (!s || !s->displayLinkRunning) return kCVReturnSuccess;
+    NshWindowDelegate* delegate = (__bridge NshWindowDelegate*)displayLinkContext;
+    CFTimeInterval tick = CACurrentMediaTime();
     dispatch_async(dispatch_get_main_queue(), ^{
-        step_surface_animations(s);
+        step_surface_animations(delegate.surface, tick);
     });
     return kCVReturnSuccess;
 }
@@ -826,7 +845,7 @@ static void ensure_display_link_running(NshMacSurface* surface) {
     if (surface->displayLink == NULL) {
         CVDisplayLinkCreateWithActiveCGDisplays(&surface->displayLink);
         if (surface->displayLink != NULL) {
-            CVDisplayLinkSetOutputCallback(surface->displayLink, macos_display_link_cb, surface);
+            CVDisplayLinkSetOutputCallback(surface->displayLink, macos_display_link_cb, (__bridge void*)surface->delegate);
         }
     }
     if (surface->displayLink != NULL && !surface->displayLinkRunning) {
@@ -1129,6 +1148,26 @@ void macos_view_set_input_placeholder(NshMacSurface* surface, uint32_t node_id, 
     v.textField.placeholderString = s ?: @"";
 }
 
+void macos_trace_begin(NshMacSurface* surface, uint64_t id) {
+    surface->traceId = id;
+    if (surface->offscreen) return;
+    CFTimeInterval start = CACurrentMediaTime();
+    [CATransaction begin];
+    // The asynchronous completion must not retain or read a C surface.
+    [CATransaction setCompletionBlock:^{
+        fprintf(stderr, "[trace] ca_complete=%llu since_begin_us=%.0f\n",
+                (unsigned long long)id, (CACurrentMediaTime() - start) * 1e6);
+    }];
+}
+
+void macos_trace_end(NshMacSurface* surface) {
+    if (surface->offscreen) return;
+    [CATransaction commit];
+    surface->traceMounted = CACurrentMediaTime();
+    surface->tracePending++;
+    ensure_display_link_running(surface);
+}
+
 void macos_request_frame(NshMacSurface* surface, NshMacMainFn callback) {
     surface->on_frame = callback;
     ensure_display_link_running(surface);
@@ -1236,15 +1275,24 @@ uint8_t macos_finish_test(NshMacSurface* surface, const char* screenshot_path) {
     if (!surface || !surface->offscreen || (surface->views.count <= 1 && !surface->errorOverlay)) return 0;
     @autoreleasepool {
         if (screenshot_path) {
+            const BOOL trace = surface->traceId != 0;
+            CFTimeInterval start = trace ? CACurrentMediaTime() : 0;
             for (NshHostView* view in surface->views.allValues) commit_scroll_bounds(view);
             NshHostView* root = surface->root_view;
             [root layoutSubtreeIfNeeded];
             [CATransaction flush];
             [root displayIfNeeded];
+            CFTimeInterval displayed = trace ? CACurrentMediaTime() : 0;
             NSBitmapImageRep* rep = [root bitmapImageRepForCachingDisplayInRect:root.bounds];
             if (!rep) return 0;
             [root cacheDisplayInRect:root.bounds toBitmapImageRep:rep];
+            CFTimeInterval cached = trace ? CACurrentMediaTime() : 0;
             NSData* png = [rep representationUsingType:NSBitmapImageFileTypePNG properties:@{}];
+            if (trace) {
+                fprintf(stderr, "[trace] snapshot=%llu backend=offscreen display_us=%.0f bitmap_us=%.0f png_us=%.0f\n",
+                        (unsigned long long)surface->traceId, (displayed - start) * 1e6,
+                        (cached - displayed) * 1e6, (CACurrentMediaTime() - cached) * 1e6);
+            }
             NSString* path = [NSString stringWithUTF8String:screenshot_path];
             if (!path || ![png writeToFile:path atomically:YES]) return 0;
         }

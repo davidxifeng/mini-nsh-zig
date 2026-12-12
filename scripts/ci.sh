@@ -128,6 +128,8 @@ shot=$(mktemp .cache/showcase.XXXXXX)
 trap 'rm -f "$shot"' EXIT
 "$app" --trace --tsx examples/Showcase.tsx --press "Open Overlay" --expect-text "Close Overlay" --screenshot "$shot" 2>.cache/native-trace.log
 grep -q 'mount=2 backend=offscreen queue_us=.* mount_us=' .cache/native-trace.log
+grep -Eq 'snapshot=2 backend=offscreen display_us=[0-9]+ bitmap_us=[0-9]+ png_us=[0-9]+' .cache/native-trace.log
+if grep -Eq 'display_tick=|ca_complete=' .cache/native-trace.log; then exit 1; fi
 test -s "$shot"
 
 echo "== smoke (Bytecode) =="

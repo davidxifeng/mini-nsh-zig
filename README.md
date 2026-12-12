@@ -152,7 +152,8 @@ Add `--trace` to a run for per-commit timings and work counts on stderr. Use a t
 
 - `build` covers source compilation or bytecode reading. `dispatch_us` covers evaluation on startup and reload, or event handling and reactive work on later turns.
 - `commit_us` includes applying operations, outer layout, list updates, cell layout and diff emission. Binding time is part of list updates, measurement time falls inside layout, and text preparation falls inside diff emission. The three nested timings should not be added to the total.
-- Match `commit` and `mount` by ID. macOS reports queue delay and AppKit work. Headless core runs have no native mount. `frames` counts geometry updates. Measuring display refresh and presentation requires separate instrumentation.
+- Match `commit` and `mount` by ID. macOS reports queue delay and AppKit work. Headless core runs have no native mount. `frames` counts geometry updates. For each nonempty interactive mount, `ca_complete` reports elapsed time from the beginning of the AppKit transaction to its completion handler. `display_tick` identifies the latest mount before a display-link callback, counts coalesced mounts and separates time to the tick from main queue delay. These timestamps cannot confirm physical pixel presentation.
+- Offscreen screenshots report `snapshot` with the last nonempty mount ID. `display_us` covers scroll bounds, layout, transaction flush and display. `bitmap_us` covers allocating and caching the bitmap. `png_us` covers encoding and excludes the file write. Offscreen tests do not start a display link.
 - Use an untraced ReleaseFast benchmark for comparisons. Timing and printing every step adds overhead. With tracing disabled, the engine skips phase clocks, item counting and trace output.
 
 ## Compatibility tests

@@ -80,6 +80,8 @@ void macos_view_set_scroll_offset(NshMacSurface* surface, uint32_t node_id, floa
 void macos_view_set_scroll_content_size(NshMacSurface* surface, uint32_t node_id, float width, float height);
 void macos_view_set_hidden(NshMacSurface* surface, uint32_t node_id, uint8_t hidden);
 
+void macos_trace_begin(NshMacSurface* surface, uint64_t id);
+void macos_trace_end(NshMacSurface* surface);
 void macos_request_frame(NshMacSurface* surface, NshMacMainFn callback);
 void macos_dispatch_main(NshMacMainFn fn, void* ctx);
 void macos_show_error(NshMacSurface* surface, const char* title, const uint8_t* text, size_t len);

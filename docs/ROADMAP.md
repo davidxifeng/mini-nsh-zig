@@ -51,7 +51,8 @@ Build a full-featured, Zig-first UI framework inspired by [Native Shell](https:/
 - [x] Provide node identity through callback and signal refs and release refs on unmount.
 - [ ] Add timers and cancellable tasks. Test teardown across reloads and independent engine instances.
 - [x] Trace evaluation, dispatch, layout, list binding, text, mount operations and AppKit queue latency per commit.
-- [ ] Measure display costs and track memory during repeated window creation, scrolling and reload.
+- [x] Correlate AppKit mounts with Core Animation completion and display-link ticks. Time offscreen display, bitmap caching and PNG encoding separately.
+- [ ] Validate presentation on hardware and track memory during repeated window creation, scrolling and reload.
 - [x] Recycle visible cells in linear time, skip layout for position-only changes and memoize individual row accessors. Measure scroll work and shared-signal dispatch in [paired benchmarks](LIST_PERFORMANCE.md).
 - [x] Support variable heights, indexed sources, initial index and end positioning, and post-layout scroll measurements on vertical lists.
 - [x] Anchor prepends, deliver edge callbacks, support header/footer/empty/separator slots and pace overscan using the Apple display links.

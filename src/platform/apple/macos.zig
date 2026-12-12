@@ -90,6 +90,8 @@ const macos_c = struct {
     extern fn macos_view_set_scroll_offset(surface: *NshMacSurface, node_id: u32, y: f32) void;
     extern fn macos_view_set_scroll_content_size(surface: *NshMacSurface, node_id: u32, width: f32, height: f32) void;
     extern fn macos_view_set_hidden(surface: *NshMacSurface, node_id: u32, hidden: u8) void;
+    extern fn macos_trace_begin(surface: *NshMacSurface, id: u64) void;
+    extern fn macos_trace_end(surface: *NshMacSurface) void;
     extern fn macos_request_frame(surface: *NshMacSurface, callback: NshMacMainFn) void;
     extern fn macos_dispatch_main(fn_ptr: NshMacMainFn, ctx: ?*anyopaque) void;
     extern fn macos_show_error(surface: *NshMacSurface, title: [*:0]const u8, text: [*]const u8, len: usize) void;
@@ -243,6 +245,8 @@ pub const MacosBackend = struct {
         var te = AppleTextEngine{};
         for (local.items) |*batch| {
             const mount_start = if (batch.trace.id != 0) core.trace.now() else 0;
+            const trace_draw = batch.trace.id != 0 and batch.items.len != 0;
+            if (trace_draw) macos_c.macos_trace_begin(self.surface, batch.trace.id);
             for (batch.items) |*item| {
                 switch (item.*) {
                     .create => |c| macos_c.macos_view_create(self.surface, c.id, @backingInt(c.tag)),
@@ -337,6 +341,7 @@ pub const MacosBackend = struct {
             }
 
             // Release any remaining unconsumed text handles & owned strings.
+            if (trace_draw) macos_c.macos_trace_end(self.surface);
             self.generation = batch.generation;
             if (batch.trace.id != 0) batch.trace.mounted(mount_start, self.offscreen);
             if (batch.stats.deferred_rows > 0 and !self.offscreen) macos_c.macos_request_frame(self.surface, onFrameCb);
