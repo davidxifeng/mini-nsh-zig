@@ -102,6 +102,7 @@ const macos_c = struct {
         content_h: f32,
     ) void;
     extern fn macos_test_file_drag(surface: *NshMacSurface, id: u32, json: [*]const u8, len: usize) bool;
+    extern fn macos_test_mouse(surface: *NshMacSurface, root: u32, event: core.touch.Event, pending: bool) bool;
     extern fn macos_test_touch(surface: *NshMacSurface, root: u32, event: *core.touch.Event) u8;
     extern fn macos_test_click(surface: *NshMacSurface, root: u32, x: f32, y: f32, outside: *u32, link: *u32) u32;
     extern fn macos_test_accessibility(surface: *NshMacSurface, id: u32, json: [*]const u8, len: usize) bool;
@@ -121,6 +122,7 @@ const macos_c = struct {
         listen_press: u8,
         listen_touch: u8,
         listen_context: u8,
+        mouse: u8,
         file_drop: u8,
         input_flags: u8,
         listen_input: u8,
@@ -561,6 +563,7 @@ pub const MacosBackend = struct {
                             @intFromBool(ev.mask.press),
                             @intFromBool(ev.mask.touch),
                             @intFromBool(ev.mask.context_menu),
+                            @bitCast(ev.mask.mouse),
                             @intFromBool(ev.mask.file_drop),
                             @bitCast(ev.mask.input),
                             @intFromBool(ev.mask.input_change),
@@ -740,7 +743,10 @@ pub const MacosBackend = struct {
 
     export fn nsh_macos_touch(userdata: ?*anyopaque, event: *const core.touch.Event) void {
         const self: *MacosBackend = @ptrCast(@alignCast(userdata.?));
-        if (self.offscreen) {
+        if (self.offscreen and @backingInt(event.phase) >= @backingInt(core.touch.Phase.mouse_enter)) {
+            self.test_surface_events = true;
+            if (self.engine_ptr) |eng| eng.postSurfaceEvent(self.generation, .{ .touch = event.* });
+        } else if (self.offscreen) {
             // Removal during a synchronous mount must not reenter the VM.
             std.debug.assert(event.phase == .cancel);
             self.test_cancel = event.*;
@@ -754,6 +760,11 @@ pub const MacosBackend = struct {
 
     pub fn testFileDrag(self: *MacosBackend, id: u32, json: []const u8) bool {
         return macos_c.macos_test_file_drag(self.surface, id, json.ptr, json.len);
+    }
+
+    pub fn testMouse(self: *MacosBackend, root: u32, event: core.touch.Event, pending: bool) !void {
+        std.debug.assert(self.offscreen);
+        if (!macos_c.macos_test_mouse(self.surface, root, event, pending)) return error.InvalidMouseTarget;
     }
 
     pub fn testTouch(self: *MacosBackend, root: u32, phase: core.touch.Phase, x: f32, y: f32, mods: u8, now: u64) !core.touch.Event {

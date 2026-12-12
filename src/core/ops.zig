@@ -426,6 +426,10 @@ pub const EventKind = enum(u8) {
     input_size = 17,
     no_correct = 18,
     blur_submit = 19,
+    mouse_enter = 20,
+    mouse_move = 21,
+    mouse_leave = 22,
+    mouse_up = 23,
 };
 
 pub const ImageLoad = struct {
@@ -464,7 +468,14 @@ pub const EventMask = packed struct(u32) {
     window_drag: enum(u2) { inherit, prevent, allow } = .inherit,
     file_drop: bool = false,
     input: InputFlags = .{},
-    reserved: u10 = 0,
+    mouse: packed struct(u8) {
+        enter: bool = false,
+        move: bool = false,
+        leave: bool = false,
+        up: bool = false,
+        reserved: u4 = 0,
+    } = .{},
+    reserved: u2 = 0,
 
     pub fn eql(a: EventMask, b: EventMask) bool {
         return @as(u32, @bitCast(a)) == @as(u32, @bitCast(b));

@@ -530,7 +530,20 @@ declare module "nsh" {
     pointerType: PointerType | null;
     modifiers: Modifiers;
   }
+  export type MouseButton = "left" | "right" | "middle" | "back" | "forward";
+  export interface MouseEvent extends ContextMenuEvent {
+    pointerType: PointerType;
+    pressedButton: MouseButton | null;
+    button: MouseButton | null;
+    pressure: number;
+    tiltX: number;
+    tiltY: number;
+  }
   export interface TouchProps {
+    onMouseEnter?: (event: MouseEvent) => void;
+    onMouseMove?: (event: MouseEvent) => void;
+    onMouseLeave?: (event: MouseEvent) => void;
+    onMouseUp?: (event: MouseEvent) => void;
     onContextMenu?: (event: ContextMenuEvent) => void;
     onTouchStart?: (event: GestureResponderEvent) => void;
     onTouchMove?: (event: GestureResponderEvent) => void;

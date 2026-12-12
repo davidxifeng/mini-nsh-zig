@@ -861,9 +861,17 @@ pub const QuickJsRuntime = struct {
         const self = fromPtr(ptr);
         // The platform found the nearest listener and converted the
         // coordinates. A secondary click cannot redirect a captured drag.
-        if (event.phase == .context) {
+        if (@backingInt(event.phase) >= @backingInt(core.touch.Phase.context)) {
             const node = self.core.getNode(event.target) orelse return;
-            if (node.event_mask.context_menu and !node.interaction.disabled)
+            const listens = switch (event.phase) {
+                .context => node.event_mask.context_menu,
+                .mouse_enter => node.event_mask.mouse.enter,
+                .mouse_move => node.event_mask.mouse.move,
+                .mouse_leave => node.event_mask.mouse.leave,
+                .mouse_up => node.event_mask.mouse.up,
+                else => unreachable,
+            };
+            if (listens and !node.interaction.disabled)
                 qjs_rt_touch(self.qjs, &event, history.ptr, 0, &.{event.target}, 1);
             return;
         }
@@ -1521,6 +1529,10 @@ pub const QuickJsRuntime = struct {
             17 => .input_size,
             18 => .no_correct,
             19 => .blur_submit,
+            20 => .mouse_enter,
+            21 => .mouse_move,
+            22 => .mouse_leave,
+            23 => .mouse_up,
             else => .press,
         };
         self.core.pushOp(.{ .listen = .{ .id = id, .event = ev, .enabled = enabled != 0 } }) catch {};

@@ -284,6 +284,9 @@ def full_notebook(directory):
         ready = ["--await-native", "5000", "--expect-window-title", "StoatMD — vault"]
         persisted = r'document-editor {"expect":"# TestTitle\n桜 🍎 sample"}'
         run(*flags, mode, source, *ready, "--expect-text", "note",
+            "--expect-layer", "toolbar-sidebar opacity 0.45",
+            "--mouse", "move id:toolbar-heading 10 8", "--expect-layer", "toolbar-sidebar opacity 1",
+            "--mouse", "move id:window-bar 300 120", "--expect-layer", "toolbar-sidebar opacity 0.45",
             "--press-id", "sidebar-row-note.md", "--await-native", "4000",
             "--editor", r'document-editor {"expect":"# TestTitle\n","select":[12,12]}',
             "--editor", r'document-editor {"insert":"桜 🍎 sample","expect":"# TestTitle\n桜 🍎 sample"}',

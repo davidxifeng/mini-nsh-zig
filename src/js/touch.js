@@ -1,6 +1,12 @@
-((identifier, target, pageX, pageY, locationX, locationY, timestamp, lifted, mods, coalesced) => {
+((identifier, target, pageX, pageY, locationX, locationY, timestamp, lifted, mods, coalesced, pressed, released) => {
   const modifiers = {control: !!(mods & 1), alt: !!(mods & 2), shift: !!(mods & 4),
     platform: !!(mods & 8), altGraph: false};
+  if (pressed !== undefined) {
+    const button = i => i === 1 ? "left" : i === 2 ? "right" : i === 3 ? "middle" : i === 4 ? "back" : i === 5 ? "forward" : null;
+    return {position:{x:locationX,y:locationY}, pagePosition:{x:pageX,y:pageY}, modifiers,
+      pointerType:"mouse", pressure:pressed ? 0.5 : 0, tiltX:0, tiltY:0,
+      pressedButton:button(pressed), button:button(released)};
+  }
   if (coalesced === null) return {
     position: {x:locationX,y:locationY}, pagePosition: {x:pageX,y:pageY}, pointerType:"mouse", modifiers
   };

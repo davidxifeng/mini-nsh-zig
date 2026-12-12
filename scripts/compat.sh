@@ -678,6 +678,13 @@ run_case tests/compat/FileDrop.tsx --file-drag 'field {"phase":"move","items":[{
   --press-id toggle --file-drag 'field {"phase":"move","items":[{"url":"mailto:skip@example.org"}]}' \
   --expect-text 'Events B21bAaB21Db' --file-drag 'field {"phase":"move","items":[{"url":"https://example.org"}]}' \
   --file-drag 'field {"phase":"leave"}' --expect-text 'Events B21bAaB21DbAa' --expect-input 'field unchanged'
+run_case tests/compat/Mouse.tsx --viewport 360x280 \
+  --mouse 'move id:inner 1 2 pending' --mouse 'move id:inner 2 4 pending' --expect-text 'outer in|in|' \
+  --mouse 'move id:inner 4 8' --expect-text 'outer in|in|move 4,8 22,26 null 0|outer 12|' \
+  --touch 'start id:inner 4 8' --mouse 'move id:inner 5 6 left pending' --mouse 'up id:inner 5 6 left' \
+  --touch end --expect-text 'outer in|in|move 4,8 22,26 null 0|outer 12|start|move 5,6 23,24 left 0.5|outer 13|up|up left null|end|' \
+  --mouse 'move id:inner 8 48' --mouse 'exit 10 160' \
+  --expect-text 'outer in|in|move 4,8 22,26 null 0|outer 12|start|move 5,6 23,24 left 0.5|outer 13|up|up left null|end|out 48|outer 16|outer out|'
 run_case tests/compat/Touch.tsx --expect-hit "child 40 30" \
   --touch "start 40 30 shift alt cmd" --expect-text "aS" --advance-ms 16 \
   --touch "move 220 140" --expect-text "aSm200,130@16" --touch "end 220 140" --expect-text "aSm200,130@16eE" \
@@ -1252,6 +1259,11 @@ if [[ -n "${NSH_ROOT:-}" ]]; then
   cat "$NSH_ROOT/tests/compat/cases/events/events-pointer.tsx" > "$tmp/events-pointer.tsx"
   printf '\nimport {mount} from "nsh"; mount(App);\n' >> "$tmp/events-pointer.tsx"
   run_case "$tmp/events-pointer.tsx" --viewport 480x820 \
+    --mouse 'pick id:hover 0 3' --expect-text 'Hover: in 0,3' \
+    --mouse 'move id:hover 5 7 shift cmd' --expect-text 'Hover: move 5,7 page 25,128 meta shift' \
+    --mouse 'move id:hover 6 1 alt ctrl' --expect-text 'Hover: move 6,1 page 26,122 alt ctrl' \
+    --mouse 'move id:hover 5.5 7.25 left' --expect-text 'Hover: move 5.5,7.25 page 25.5,128.25 left down' \
+    --mouse 'move id:hover -2 0' --expect-text 'Hover: move 5.5,7.25 page 25.5,128.25 left down out -2,0' \
     --file-drag 'drop {"phase":"move","items":[{"file":"file:///tmp/a.txt"},{"file":"file:///tmp/b%20c.png"}]}' \
     --expect-text "Drop: enter 2: file:///tmp/a.txt file:///tmp/b%20c.png [text/plain image/png]" \
     --file-drag 'drop {"phase":"leave"}' \

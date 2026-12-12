@@ -48,6 +48,7 @@ pub const Step = union(enum) {
     scroll_id: []const u8,
     expect_text: []const u8,
     expect_offset: []const u8,
+    mouse: []const u8,
     touch: []const u8,
     expect_animated: []const u8,
     expect_layer: []const u8,
@@ -101,6 +102,7 @@ pub const Step = union(enum) {
         if (std.mem.eql(u8, arg, "--scroll-id")) return .scroll_id;
         if (std.mem.eql(u8, arg, "--press-id")) return .press_id;
         if (std.mem.eql(u8, arg, "--expect-offset")) return .expect_offset;
+        if (std.mem.eql(u8, arg, "--mouse")) return .mouse;
         if (std.mem.eql(u8, arg, "--touch")) return .touch;
         if (std.mem.eql(u8, arg, "--expect-animated")) return .expect_animated;
         if (std.mem.eql(u8, arg, "--expect-layer")) return .expect_layer;
@@ -135,7 +137,7 @@ pub const Plan = struct {
     pub fn backend(self: Plan, alloc: std.mem.Allocator, title: [*:0]const u8, width: f32, height: f32) !?*macos.MacosBackend {
         if (self.enabled() and self.screenshot == null and !self.smoke) {
             for (self.steps.items) |step| {
-                if (step == .file_drag or step == .expect_accessibility or step == .editor or step == .select_text or step == .expect_desktop or step == .desktop_event or step == .expect_menu or step == .choose_menu or step == .hover or step == .click or step == .click_id or step == .expect_drag or step == .expect_hit or step == .touch or step == .adjust or step == .answer_alert or step == .await_alert or step == .expect_tab or step == .expect_dialog or step == .expect_layer) break;
+                if (step == .file_drag or step == .expect_accessibility or step == .editor or step == .select_text or step == .expect_desktop or step == .desktop_event or step == .expect_menu or step == .choose_menu or step == .hover or step == .click or step == .click_id or step == .expect_drag or step == .expect_hit or step == .mouse or step == .touch or step == .adjust or step == .answer_alert or step == .await_alert or step == .expect_tab or step == .expect_dialog or step == .expect_layer) break;
             } else return null;
         }
         return try macos.MacosBackend.init(alloc, title, width, height, self.enabled());
@@ -580,12 +582,18 @@ pub const Plan = struct {
                 }
                 continue;
             }
-            if (step == .touch) {
+            if (step == .touch or step == .mouse) {
                 var args = std.mem.tokenizeScalar(u8, label, ' ');
-                const phase = std.meta.stringToEnum(core.touch.Phase, args.next() orelse return error.InvalidTouch) orelse return error.InvalidTouch;
+                const kind = args.next() orelse return error.InvalidTouch;
+                const mouse = step == .mouse;
+                const phase = if (mouse) std.StaticStringMap(core.touch.Phase).initComptime(.{
+                    .{ "move", core.touch.Phase.mouse_move }, .{ "exit", core.touch.Phase.mouse_leave },
+                    .{ "up", core.touch.Phase.mouse_up },     .{ "pick", core.touch.Phase.mouse_enter },
+                }).get(kind) orelse return error.InvalidMouse else std.meta.stringToEnum(core.touch.Phase, kind) orelse return error.InvalidTouch;
+                if (!mouse and @backingInt(phase) > @backingInt(core.touch.Phase.context)) return error.InvalidTouch;
                 var arg = args.next();
                 var origin = anchor;
-                if (phase == .start or phase == .context) {
+                if (mouse or phase == .start or phase == .context) {
                     origin = .{ 0, 0 };
                     if (arg) |target| if (std.mem.startsWith(u8, target, "label:") or std.mem.startsWith(u8, target, "id:")) {
                         const selector = if (std.mem.startsWith(u8, target, "id:")) target[3..] else target;
@@ -600,16 +608,27 @@ pub const Plan = struct {
                 if (phase == .start) {
                     anchor = origin;
                     touch_root = root;
-                } else if (phase != .context) root = touch_root;
+                } else if (!mouse and phase != .context) root = touch_root;
                 const point: [2]f32 = if (arg) |sx| .{
                     origin[0] + try std.fmt.parseFloat(f32, sx),
                     origin[1] + try std.fmt.parseFloat(f32, args.next() orelse return error.InvalidTouch),
                 } else if (phase == .end or phase == .cancel) last orelse return error.InvalidTouch else return error.InvalidTouch;
                 const x, const y = point;
-                if (phase != .context) last = if (phase == .end or phase == .cancel) null else point;
+                if (!mouse and phase != .context) last = if (phase == .end or phase == .cancel) null else point;
                 var mods: u8 = 0;
+                var button: u8 = 0;
+                var pending = false;
                 while (args.next()) |key| {
-                    if (phase != .start and phase != .context) return error.InvalidTouch;
+                    if (mouse) {
+                        if (std.mem.eql(u8, key, "pending")) {
+                            pending = true;
+                            continue;
+                        }
+                        if (std.StaticStringMap(u8).initComptime(.{ .{ "left", 1 }, .{ "right", 2 }, .{ "middle", 3 }, .{ "back", 4 }, .{ "forward", 5 } }).get(key)) |b| {
+                            button = b;
+                            continue;
+                        }
+                    } else if (phase != .start and phase != .context) return error.InvalidTouch;
                     const flags = std.StaticStringMap(u8).initComptime(.{
                         .{ "ctrl", core.keymap.ctrl },   .{ "alt", core.keymap.alt },
                         .{ "shift", core.keymap.shift }, .{ "cmd", core.keymap.cmd },
@@ -618,6 +637,17 @@ pub const Plan = struct {
                 }
                 if (!std.math.isFinite(x) or !std.math.isFinite(y)) return error.InvalidTouch;
                 const surface = native orelse return error.OffscreenRequired;
+                if (mouse) {
+                    var event = std.mem.zeroes(core.touch.Event);
+                    event.phase = phase;
+                    event.page_x = x;
+                    event.page_y = y;
+                    event.mods = mods;
+                    if (phase == .mouse_up) event.button = button else event.pressed_button = button;
+                    try surface.testMouse(root, event, pending);
+                    try drainSurfaceEvents(eng, surface, runtime);
+                    continue;
+                }
                 const touch = try surface.testTouch(root, phase, x, y, mods, eng.core.tasks.now());
                 _ = try eng.stepEvent(.{ .touch = touch });
                 if (runtime) |rt| try rt.checkCallbacks();

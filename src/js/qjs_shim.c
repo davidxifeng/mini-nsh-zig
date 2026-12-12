@@ -1560,7 +1560,7 @@ static void apply_rt_prop(JSContext* ctx, NshQjsRuntime* rt, uint32_t id, const 
             JS_FreeCString(ctx, s);
         }
         rt->cbs.set_image(rt->userdata, id, NULL, 0, fit, 0, 0);
-    } else if (!strncmp(name, "onTouch", 7) || !strcmp(name,"onContextMenu")) {
+    } else if (!strncmp(name, "onTouch", 7) || !strncmp(name,"onMouse",7) || !strcmp(name,"onContextMenu")) {
         bind_touch(rt, id, name, val);
     } else if (!strcmp(name,"onLoadStart") || !strcmp(name,"onLoad") || !strcmp(name,"onError") || !strcmp(name,"onLoadEnd")) {
         int slot = !strcmp(name,"onLoadStart") ? 0 : !strcmp(name,"onLoad") ? 1 : !strcmp(name,"onError") ? 2 : 3;

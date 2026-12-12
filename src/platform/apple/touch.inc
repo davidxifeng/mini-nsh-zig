@@ -35,6 +35,8 @@ static void remember_pointer(NshMacSurface *s, NshHostView *root, NSPoint page) 
     s->lastPointer = page;
 }
 
+#include "mouse.inc"
+
 // A secondary click targets one listener, with coordinates relative to
 // that listener. Preserve native field editing menus inside a parent row.
 static BOOL sample_context(NshMacSurface *s, NshHostView *root, NshTouchEvent *e) {
@@ -249,6 +251,8 @@ static BOOL route_window_drag(NshMacSurface *s, NshHostView *root, NSEvent *even
 }
 
 static BOOL route_pointer(NshMacSurface *s, NshHostView *root, NSEvent *event) {
+    if (s && s->mouseListeners && event.type != NSEventTypeMouseEntered && event.type != NSEventTypeMouseExited)
+        route_mouse(s,root,event);
     BOOL down = event.type == NSEventTypeLeftMouseDown || event.type == NSEventTypeRightMouseDown;
     if (s && (down || event.type == NSEventTypeLeftMouseUp || event.type == NSEventTypeLeftMouseDragged))
         remember_pointer(s,root,[root convertPoint:event.locationInWindow fromView:nil]);

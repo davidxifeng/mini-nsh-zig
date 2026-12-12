@@ -10,7 +10,7 @@
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wdeprecated-declarations"
 
-@class NshSelection, NshOutlineLayer, NshHostView, NshRichView, NshEditor;
+@class NshMouseTracker, NshSelection, NshOutlineLayer, NshHostView, NshRichView, NshEditor;
 @interface NshSlider : NSObject {
 @public
     NshSliderSpec spec;
@@ -53,6 +53,7 @@
 @property (nonatomic, strong) NshContentLayerDelegate* imageLayerDelegate;
 
 @property (nonatomic, assign) BOOL listenPress;
+@property (nonatomic, assign) uint8_t listenMouse;
 @property (nonatomic, assign) BOOL listenTouch, listenContext;
 @property (nonatomic, assign) uint8_t splitterAxis;
 @property (nonatomic, assign) BOOL listenDrop;
@@ -141,7 +142,8 @@ struct NshMacSurface {
     BOOL presented;
     BOOL activate;
     CGFloat barHeight;
-    uint32_t touchListeners, popupCount;
+    uint32_t touchListeners, mouseListeners, popupCount;
+    NshMouseTracker *mouse;
     NshTouchEvent touch;
     NSWindow* window;
     NshSelection *selection;
@@ -273,7 +275,11 @@ static uint8_t accessibilityFlags(void) {
 
 @implementation NshWindowDelegate
 - (void)windowDidBecomeKey:(NSNotification *)note { if (self.surface) modal_focus(self.surface->root_view, NO, YES); }
-- (void)windowDidResignKey:(NSNotification *)note { if (self.surface) cancel_touch(self.surface, self.surface->root_view); }
+- (void)windowDidResignKey:(NSNotification *)note {
+    if (!self.surface) return;
+    leave_mouse(self.surface, self.surface->root_view);
+    cancel_touch(self.surface, self.surface->root_view);
+}
 - (void)displaysChanged:(NSNotification*)notification {
     dispatch_async(dispatch_get_main_queue(), ^{ reportDisplays(self.surface, NO); });
 }
@@ -537,13 +543,19 @@ static NSDictionary *alert_json(const uint8_t *bytes, size_t len);
     }
 }
 
+- (void)viewDidMoveToWindow {
+    [super viewDidMoveToWindow];
+    if (self.listenMouse && self.window && self.surfacePtr && !self.surfacePtr->offscreen)
+        self.window.acceptsMouseMovedEvents = YES;
+}
+
 - (void)updateTrackingAreas {
     [super updateTrackingAreas];
     if (self.trackingArea != nil) {
         [self removeTrackingArea:self.trackingArea];
         self.trackingArea = nil;
     }
-    if ((self.trackHover || self.splitterAxis) && !self.disabled) {
+    if ((self.trackHover || self.splitterAxis || self.listenMouse) && !self.disabled) {
         NSTrackingAreaOptions opts = NSTrackingMouseEnteredAndExited | NSTrackingActiveInKeyWindow | NSTrackingInVisibleRect;
         self.trackingArea = [[NSTrackingArea alloc] initWithRect:self.bounds options:opts owner:self userInfo:nil];
         [self addTrackingArea:self.trackingArea];
@@ -551,7 +563,8 @@ static NSDictionary *alert_json(const uint8_t *bytes, size_t len);
 }
 
 - (void)mouseEntered:(NSEvent*)event {
-    (void)event;
+    if (event && self.listenMouse && self.window)
+        route_mouse(self.surfacePtr,(NshHostView *)self.window.contentView,event);
     if (self.disabled) return;
     if (self.splitterAxis) [self splitterAction:2];
     if (self.trackHover && self.surfacePtr && self.surfacePtr->on_hover) {
@@ -560,7 +573,8 @@ static NSDictionary *alert_json(const uint8_t *bytes, size_t len);
 }
 
 - (void)mouseExited:(NSEvent*)event {
-    (void)event;
+    if (event && self.listenMouse && self.window)
+        route_mouse(self.surfacePtr,(NshHostView *)self.window.contentView,event);
     if (self.disabled) return;
     if (self.splitterAxis) [self splitterAction:3];
     if (self.trackHover && self.surfacePtr && self.surfacePtr->on_hover) {
@@ -917,6 +931,7 @@ uint8_t macos_observe_accessibility(NshMacSurface* surface, NshMacAccessibilityC
 
 void macos_surface_destroy(NshMacSurface* surface) {
     if (!surface) return;
+    surface->mouse = nil;
     [surface->selection clear];
     surface->selection = nil;
     if (surface->on_displays) {
@@ -1146,6 +1161,10 @@ void macos_view_delete(NshMacSurface* surface, uint32_t node_id) {
         v.richView.host = nil;
         if (v.tagKind == 10) surface->popupCount--;
         if (v.listenTouch) surface->touchListeners--;
+        if (v.listenMouse) {
+            [surface->mouse.path removeObjectIdenticalTo:v];
+            if (!--surface->mouseListeners) surface->mouse = nil;
+        }
         [surface->animatingViews removeObject:v];
         [surface->activeScrollViews removeObject:v];
         if (v.contentLayer != nil) {
@@ -1426,6 +1445,9 @@ static void step_surface_animations(NshMacSurface* surface, CFTimeInterval tick)
         }
     }
 
+    // Allow the next move to share this link during continuous motion.
+    BOOL moved = surface->mouse.pending;
+    if (moved) flush_mouse(surface);
     if (surface->playing) surface->playing = nsh_macos_tick(surface->userdata);
     BOOL gpuPending = surface->gpuViews.count && gpu_tick(surface);
     if (surface->on_frame) {
@@ -1436,7 +1458,7 @@ static void step_surface_animations(NshMacSurface* surface, CFTimeInterval tick)
         // restarting CoreVideo between consecutive overscan batches.
         return;
     }
-    if (!surface->playing && !gpuPending && surface->animatingViews.count == 0 &&
+    if (!moved && !surface->playing && !gpuPending && surface->animatingViews.count == 0 &&
         surface->activeScrollViews.count == 0 && surface->tracePending == 0 &&
         surface->displayLink != NULL &&
         surface->displayLinkRunning) {
@@ -1845,6 +1867,7 @@ void macos_view_set_events(
     uint8_t listen_press,
     uint8_t listen_touch,
     uint8_t listen_context,
+    uint8_t listen_mouse,
     uint8_t file_drop,
     uint8_t input_flags,
     uint8_t listen_input,
@@ -1867,6 +1890,15 @@ void macos_view_set_events(
     v.windowDrag = window_drag;
     v.listenPress = (listen_press != 0);
     v.listenContext = listen_context != 0;
+    if (v.listenMouse != listen_mouse) {
+        if (!v.listenMouse) surface->mouseListeners++;
+        if (!listen_mouse) {
+            [surface->mouse.path removeObjectIdenticalTo:v];
+            if (!--surface->mouseListeners) surface->mouse = nil;
+        }
+        v.listenMouse = listen_mouse;
+        if (listen_mouse && !surface->offscreen) v.window.acceptsMouseMovedEvents = YES;
+    }
     if (v.listenDrop != !!file_drop) {
         v.listenDrop = !!file_drop;
         if (file_drop) [v registerForDraggedTypes:@[NSPasteboardTypeFileURL, NSPasteboardTypeURL]];

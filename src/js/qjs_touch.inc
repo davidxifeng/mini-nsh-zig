@@ -1,10 +1,17 @@
 #include "../core/touch.h"
 
 extern const char *nsh_touch_source(size_t *);
-static const char *touch_names[] = {"onTouchStart", "onTouchMove", "onTouchEnd", "onTouchCancel", "onContextMenu"};
+static const char *touch_names[] = {"onTouchStart", "onTouchMove", "onTouchEnd", "onTouchCancel", "onContextMenu",
+    "onMouseEnter", "onMouseMove", "onMouseLeave", "onMouseUp"};
 
 static void bind_touch(NshQjsRuntime *rt, uint32_t id, const char *name, JSValue val) {
     JSContext *ctx = rt->ctx;
+    for (int phase = NshMouseEnter; phase < NshPointerPhaseCount; phase++) {
+        if (strcmp(name,touch_names[phase])) continue;
+        bool enabled = bind_indexed(ctx, &rt->touch_handlers[phase], id, val);
+        rt->cbs.listen(rt->userdata,id,20 + phase - NshMouseEnter,enabled);
+        return;
+    }
     if (!strcmp(name, touch_names[NshContextMenu])) {
         bool enabled = bind_indexed(ctx, &rt->touch_handlers[NshContextMenu], id, val);
         rt->cbs.listen(rt->userdata, id, 9, enabled);
@@ -71,14 +78,15 @@ void qjs_rt_touch(NshQjsRuntime *rt, const NshTouchEvent *e, const NshTouchEvent
         JSValue fn = JS_GetPropertyUint32(ctx, handlers, path[i]);
         if (JS_IsUndefined(fn)) continue;
         if (JS_IsUndefined(event)) {
-            JSValue samples = e->phase == NshContextMenu ? JS_NULL : touch_history(ctx, history, count);
+            JSValue samples = e->phase >= NshContextMenu ? JS_NULL : touch_history(ctx, history, count);
             JSValue args[] = { JS_NewUint32(ctx, e->identifier), JS_NewUint32(ctx, e->target),
                 JS_NewFloat64(ctx, e->page_x), JS_NewFloat64(ctx, e->page_y),
                 JS_NewFloat64(ctx, e->local_x), JS_NewFloat64(ctx, e->local_y),
                 JS_NewFloat64(ctx, e->timestamp), JS_NewBool(ctx, e->phase >= NshTouchEnd),
-                JS_NewInt32(ctx, e->mods), samples };
+                JS_NewInt32(ctx, e->mods), samples,
+                JS_NewInt32(ctx, e->pressed_button), JS_NewInt32(ctx, e->button) };
             event = JS_IsException(samples) ? JS_EXCEPTION :
-                JS_Call(ctx, rt->touch_dispatch, JS_UNDEFINED, 10, args);
+                JS_Call(ctx, rt->touch_dispatch, JS_UNDEFINED, e->phase >= NshMouseEnter ? 12 : 10, args);
             JS_FreeValue(ctx, samples);
             if (JS_IsException(event)) {
                 report_callback_error(ctx, "touch");
