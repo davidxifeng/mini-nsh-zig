@@ -443,3 +443,15 @@ declare var TextDecoder: {
   prototype: TextDecoder;
   new(label?: string, options?: TextDecoderOptions): TextDecoder;
 };
+
+declare module "crypto" {
+  export interface Hash {
+    update(data: string | ArrayBufferView, encoding?: string): this;
+    digest(): Buffer;
+    digest(encoding: string): string;
+  }
+  export function createHash(algorithm: string): Hash;
+  export function randomUUID(): string;
+  const crypto: { createHash: typeof createHash; randomUUID: typeof randomUUID };
+  export default crypto;
+}
