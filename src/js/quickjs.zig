@@ -995,7 +995,7 @@ pub const QuickJsRuntime = struct {
         const self = fromPtr(userdata);
         const op: core.desktop.Op = @fromBackingInt(@intCast(raw));
         self.desktop.start(self, next_task.fetchAdd(1, .monotonic), handle, op, value[0..len], html[0..hlen]) catch |err| return switch (err) {
-            error.InvalidUrl => "ERR_INVALID_ARG_VALUE",
+            error.InvalidUrl, error.InvalidImage => "ERR_INVALID_ARG_VALUE",
             error.AccessDenied => "ERR_ACCESS_DENIED",
             error.Quota => "ERR_NSH_QUOTA_EXCEEDED",
             error.Unavailable => "ERR_FEATURE_UNAVAILABLE_ON_PLATFORM",

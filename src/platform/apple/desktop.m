@@ -1,5 +1,6 @@
 #import "macos_shim.h"
 #import <AppKit/AppKit.h>
+#import <ImageIO/ImageIO.h>
 
 // A test holds one private item. No system pasteboard access, URL dispatch,
 // window creation or application activation occurs in this mode.
@@ -18,16 +19,93 @@ static BOOL putItem(void **test, NSPasteboardItem *item) {
     return [board writeObjects:@[item]];
 }
 
-static void answerBytes(void *context, NshMacAnswer answer, NSData *data) {
+// Prefer the original bytes. Only the TIFF representation needs conversion
+// on read, and many macOS paste targets ask for TIFF on demand.
+static NSString *const formats[] = {@"public.png", @"public.jpeg", @"com.compuserve.gif",
+                                    @"org.webmproject.webp", @"com.microsoft.bmp", @"public.tiff"};
+static NSString *const mimes[] = {@"image/png", @"image/jpeg", @"image/gif",
+                                  @"image/webp", @"image/bmp", @"image/tiff"};
+static const size_t imageLimit = 48 * 1024 * 1024;
+
+static NSData *convertImage(CGImageSourceRef source, CFStringRef type) {
+    CGImageRef pixels = CGImageSourceCreateImageAtIndex(source, 0, NULL);
+    if (!pixels) return nil;
+    NSMutableData *out = [NSMutableData data];
+    CGImageDestinationRef dest = CGImageDestinationCreateWithData((__bridge CFMutableDataRef)out, type, 1, NULL);
+    if (dest) CGImageDestinationAddImage(dest, pixels, NULL);
+    BOOL ok = dest && CGImageDestinationFinalize(dest);
+    if (dest) CFRelease(dest);
+    CGImageRelease(pixels);
+    return ok ? out : nil;
+}
+
+static BOOL dimensions(CGImageSourceRef source, NshMacRequest *ctx) {
+    if (!source || CGImageSourceGetCount(source) == 0) return NO;
+    NSDictionary *props = CFBridgingRelease(CGImageSourceCopyPropertiesAtIndex(source, 0, NULL));
+    ctx->width = [props[(__bridge id)kCGImagePropertyPixelWidth] unsignedIntValue];
+    ctx->height = [props[(__bridge id)kCGImagePropertyPixelHeight] unsignedIntValue];
+    return ctx->width && ctx->height;
+}
+
+@interface NshTiffProvider : NSObject <NSPasteboardItemDataProvider>
+@property (nonatomic, strong) NSData *data;
+@end
+
+@implementation NshTiffProvider
+- (void)pasteboard:(NSPasteboard *)board item:(NSPasteboardItem *)item provideDataForType:(NSPasteboardType)type {
+    CGImageSourceRef src = CGImageSourceCreateWithData((__bridge CFDataRef)self.data, NULL);
+    NshMacRequest ctx = {0};
+    if (dimensions(src, &ctx) && (uint64_t)ctx.width * ctx.height <= 32000000) {
+        NSData *tiff = convertImage(src, CFSTR("public.tiff"));
+        if (tiff) [item setData:tiff forType:type];
+    }
+    if (src) CFRelease(src);
+}
+@end
+
+static void readImage(NSData *data, int index, NshMacRequest req, NshMacAnswer answer) {
+    if (!data || !data.length) { answer(&req, 0, NULL, 0); return; }
+    if (data.length > imageLimit) { answer(&req, -2, NULL, 0); return; }
+    CGImageSourceRef src = CGImageSourceCreateWithData((__bridge CFDataRef)data, NULL);
+    if (!dimensions(src, &req)) {
+        if (src) CFRelease(src);
+        answer(&req, 0, NULL, 0);
+        return;
+    }
+    if (index == 5) {
+        if ((uint64_t)req.width * req.height > 32000000) {
+            CFRelease(src);
+            answer(&req, -2, NULL, 0);
+            return;
+        }
+        data = convertImage(src, CFSTR("public.png"));
+        index = 0;
+    }
+    CFRelease(src);
+    if (!data) { answer(&req, 0, NULL, 0); return; }
+    if (data.length > imageLimit) { answer(&req, -2, NULL, 0); return; }
+    NSString *header = [NSString stringWithFormat:@"data:%@;base64,", mimes[index]];
+    NSMutableData *uri = [[header dataUsingEncoding:NSUTF8StringEncoding] mutableCopy];
+    [uri appendData:[data base64EncodedDataWithOptions:0]];
+    answer(&req, 1, uri.bytes, uri.length);
+}
+
+void macos_finish_image_reads(void *queue) {
+    if (!queue) return;
+    dispatch_queue_t reads = (__bridge_transfer dispatch_queue_t)queue;
+    dispatch_sync(reads, ^{});
+}
+
+static void answerBytes(const NshMacRequest *context, NshMacAnswer answer, NSData *data) {
     if (!data) answer(context, -1, NULL, 0);
     else if (data.length > 48 * 1024 * 1024) answer(context, -2, NULL, 0);
     else answer(context, 1, data.bytes, data.length);
 }
 
-// Answers synchronously on the UI thread. The callback copies any payload
-// into the engine queue before returning. No reference to the VM crosses over.
-void macos_desktop_command(void **test, uint8_t op, const uint8_t *data, size_t len,
-                           const uint8_t *html, size_t hlen, void *context, NshMacAnswer answer) {
+// Pasteboard access stays on the main thread. Image processing copies the
+// request by value and posts directly to the engine queue on completion.
+void macos_desktop_command(void **test, void **queue, uint8_t op, const uint8_t *data, size_t len,
+                           const uint8_t *html, size_t hlen, const NshMacRequest *context, NshMacAnswer answer) {
     @autoreleasepool {
         NSPasteboardItem *local = test ? (__bridge NSPasteboardItem *)*test : nil;
         switch (op) {
@@ -68,6 +146,36 @@ void macos_desktop_command(void **test, uint8_t op, const uint8_t *data, size_t 
                 NSURL *url = text ? [NSURL URLWithString:text] : nil;
                 BOOL valid = url.scheme.length > 1 && !url.isFileURL;
                 answer(context, !test && valid && [NSWorkspace.sharedWorkspace openURL:url], NULL, 0);
+                return;
+            }
+            case 6: { // writeImage. The engine has already decoded the base64 payload.
+                NSString *mime = [[NSString alloc] initWithBytes:html length:hlen encoding:NSASCIIStringEncoding];
+                int index = 0;
+                while (index < 6 && ![mime isEqualToString:mimes[index]]) index++;
+                if (index == 6 || !len) { answer(context, 0, NULL, 0); return; }
+                NSData *image = [NSData dataWithBytes:data length:len];
+                NSPasteboardItem *item = [NSPasteboardItem new];
+                BOOL ok = [item setData:image forType:formats[index]];
+                if (ok && index != 5 && !test) {
+                    NshTiffProvider *provider = [NshTiffProvider new];
+                    provider.data = image;
+                    [item setDataProvider:provider forTypes:@[NSPasteboardTypeTIFF]];
+                }
+                answer(context, ok && putItem(test, item), NULL, 0);
+                return;
+            }
+            case 7: case 8: { // hasImage, readImage
+                NSArray *types = test ? local.types : NSPasteboard.generalPasteboard.types;
+                int index = 0;
+                while (index < 6 && ![types containsObject:formats[index]]) index++;
+                if (op == 7 || index == 6) { answer(context, index < 6, NULL, 0); return; }
+                NSData *image = test ? [local dataForType:formats[index]] :
+                    [NSPasteboard.generalPasteboard dataForType:formats[index]];
+                if (!*queue) *queue = (__bridge_retained void *)dispatch_queue_create("mini-nsh.clipboard", DISPATCH_QUEUE_SERIAL);
+                NshMacRequest request = *context;
+                dispatch_async((__bridge dispatch_queue_t)*queue, ^{
+                    @autoreleasepool { readImage(image, index, request, answer); }
+                });
                 return;
             }
             default: answer(context, -1, NULL, 0);

@@ -1,6 +1,6 @@
 // Operation numbers match core/desktop.zig. All JS references stay on the
 // engine thread, including while waiting for AppKit to answer.
-enum { CLIP_TEXT, CLIP_ITEM, CLIP_READ, CLIP_HAS, CLIP_FILES, OPEN_URL };
+enum { CLIP_TEXT, CLIP_ITEM, CLIP_READ, CLIP_HAS, CLIP_FILES, OPEN_URL, CLIP_WRITE_IMAGE, CLIP_HAS_IMAGE, CLIP_IMAGE };
 typedef struct {
     JSContext *ctx;
     JSValue settle[2];
@@ -41,7 +41,7 @@ static void desktop_drop(DesktopPromise *p) {
     js_free(p->ctx, p);
 }
 
-void qjs_desktop_finish(DesktopPromise *p, int status, const char *data, size_t len) {
+void qjs_desktop_finish(DesktopPromise *p, int status, const char *data, size_t len, uint32_t width, uint32_t height) {
     JSContext *ctx = p->ctx;
     if (data) {
         JSValue value = JS_UNDEFINED;
@@ -49,11 +49,26 @@ void qjs_desktop_finish(DesktopPromise *p, int status, const char *data, size_t 
         else switch (p->op) {
             case CLIP_TEXT: case CLIP_ITEM: value = JS_NewString(ctx, status ? "written" : "failed"); break;
             case CLIP_READ: value = JS_NewStringLen(ctx, data, len); break;
-            case CLIP_HAS: value = JS_NewBool(ctx, status); break;
+            case CLIP_HAS: case CLIP_HAS_IMAGE: value = JS_NewBool(ctx, status); break;
             case CLIP_FILES: {
                 char *json = js_strndup(ctx, data, len);
                 value = json ? JS_ParseJSON(ctx, json, len, "<clipboard>") : JS_EXCEPTION;
                 js_free(ctx, json);
+                break;
+            }
+            case CLIP_WRITE_IMAGE: break;
+            case CLIP_IMAGE: {
+                if (!status) { value = JS_NULL; break; }
+                JSValue url = JS_NewStringLen(ctx, data, len);
+                if (JS_IsException(url)) { value = JS_EXCEPTION; break; }
+                JSValue size = JS_NewObject(ctx);
+                if (JS_IsException(size)) { JS_FreeValue(ctx, url); value = JS_EXCEPTION; break; }
+                JS_DefinePropertyValueStr(ctx, size, "width", JS_NewUint32(ctx, width), JS_PROP_C_W_E);
+                JS_DefinePropertyValueStr(ctx, size, "height", JS_NewUint32(ctx, height), JS_PROP_C_W_E);
+                value = JS_NewObject(ctx);
+                if (JS_IsException(value)) { JS_FreeValue(ctx, size); JS_FreeValue(ctx, url); break; }
+                JS_DefinePropertyValueStr(ctx, value, "size", size, JS_PROP_C_W_E);
+                JS_DefinePropertyValueStr(ctx, value, "url", url, JS_PROP_C_W_E);
                 break;
             }
             case OPEN_URL:
@@ -77,11 +92,11 @@ static JSValue desktop_call(JSContext *ctx, JSValue self, int argc, JSValue *arg
     if (op == CLIP_ITEM && argc && JS_IsObject(argv[0])) {
         value = JS_GetPropertyStr(ctx, argv[0], "text");
         if (!JS_IsException(value)) html = JS_GetPropertyStr(ctx, argv[0], "html");
-    } else if ((op == CLIP_TEXT || op == OPEN_URL) && argc) value = JS_DupValue(ctx, argv[0]);
+    } else if ((op == CLIP_TEXT || op == CLIP_WRITE_IMAGE || op == OPEN_URL) && argc) value = JS_DupValue(ctx, argv[0]);
     size_t len = 0, hlen = 0;
     const char *str = NULL, *fragment = NULL;
     const char *code = "ERR_INVALID_ARG_VALUE";
-    if ((op == CLIP_TEXT || op == CLIP_ITEM || op == OPEN_URL) && !JS_IsString(value)) goto done;
+    if ((op == CLIP_TEXT || op == CLIP_ITEM || op == CLIP_WRITE_IMAGE || op == OPEN_URL) && !JS_IsString(value)) goto done;
     if (!JS_IsNull(html) && !JS_IsUndefined(html) && !JS_IsString(html)) goto done;
     if (JS_IsString(value) && !(str = JS_ToCStringLen(ctx, &len, value))) goto done;
     if (JS_IsString(html) && !(fragment = JS_ToCStringLen(ctx, &hlen, html))) goto done;
@@ -108,5 +123,8 @@ static const JSCFunctionListEntry clipboard_funcs[] = {
     JS_CFUNC_MAGIC_DEF("write", 1, desktop_call, CLIP_ITEM),
     JS_CFUNC_MAGIC_DEF("readText", 0, desktop_call, CLIP_READ),
     JS_CFUNC_MAGIC_DEF("hasText", 0, desktop_call, CLIP_HAS),
+    JS_CFUNC_MAGIC_DEF("writeImage", 1, desktop_call, CLIP_WRITE_IMAGE),
+    JS_CFUNC_MAGIC_DEF("hasImage", 0, desktop_call, CLIP_HAS_IMAGE),
+    JS_CFUNC_MAGIC_DEF("readImage", 0, desktop_call, CLIP_IMAGE),
     JS_CFUNC_MAGIC_DEF("readFiles", 0, desktop_call, CLIP_FILES),
 };

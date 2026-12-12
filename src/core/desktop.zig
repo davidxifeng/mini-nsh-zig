@@ -3,21 +3,23 @@
 const std = @import("std");
 const Bytes = []const u8;
 
-pub const Op = enum(u8) { write_text, write_item, read_text, has_text, read_files, open_url };
+pub const Op = enum(u8) { write_text, write_item, read_text, has_text, read_files, open_url, write_image, has_image, read_image };
 pub const Request = struct {
     id: u64,
     op: Op,
     value: Bytes,
-    html: Bytes,
+    extra: Bytes, // HTML fragment or the MIME type of an image
 
     pub fn deinit(self: Request, alloc: std.mem.Allocator) void {
         alloc.free(self.value);
-        alloc.free(self.html);
+        alloc.free(self.extra);
     }
 };
 pub const Reply = struct {
     id: u64,
     status: i32,
+    width: u32 = 0,
+    height: u32 = 0,
     value: Bytes,
 };
 

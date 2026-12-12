@@ -432,6 +432,8 @@ pub fn main(init: std.process.Init) !void {
         const eng = try core.engine.Engine.init(alloc, .{ .w = width, .h = height }, apple_te.engine(), sink);
         defer eng.deinit();
         eng.trace = trace;
+        // No image answer may outlive the driver's event queue.
+        defer if (backend) |b| b.desktop.drain() else headless.desktop.drain();
         headless.eng = eng;
         eng.core.fixed_viewport = explicit_viewport;
         eng.sources = sources;

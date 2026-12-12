@@ -99,9 +99,15 @@ void macos_show_initial_window(NshMacSurface* surface);
 void macos_configure_window(NshMacSurface* surface, const char* title, size_t len,
     float w, float h, float minW, float minH, float barHeight, uint8_t activate,
     uint64_t project, const char* restore, size_t restoreLen);
-typedef void (*NshMacAnswer)(void *context, int32_t status, const uint8_t *data, size_t len);
-void macos_desktop_command(void **test, uint8_t op, const uint8_t *data, size_t len,
-                           const uint8_t *html, size_t hlen, void *context, NshMacAnswer answer);
+typedef struct {
+    void *engine;
+    uint64_t generation, id;
+    uint32_t width, height;
+} NshMacRequest;
+void macos_finish_image_reads(void *queue);
+typedef void (*NshMacAnswer)(const NshMacRequest *context, int32_t status, const uint8_t *data, size_t len);
+void macos_desktop_command(void **test, void **queue, uint8_t op, const uint8_t *data, size_t len,
+                           const uint8_t *html, size_t hlen, const NshMacRequest *context, NshMacAnswer answer);
 void macos_private_clipboard_release(void *item);
 void macos_run_loop(NshMacSurface* surface);
 

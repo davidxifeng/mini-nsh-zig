@@ -150,7 +150,7 @@ The limits follow NSH at 8 MiB per write, 64 MiB per read and in flight, 1,024 o
 
 ## Clipboard and external links
 
-Import `Clipboard` and `openUrl` from `nsh`, or use `nsh/clipboard` and `nsh/device`. Clipboard supports text, text with an HTML fragment, text presence and local file URL reads. External links resolve to `{ opened: boolean }`. Interactive windows send commands with the next committed mount and route replies back to the requesting engine generation.
+Import `Clipboard` and `openUrl` from `nsh`, or use `nsh/clipboard` and `nsh/device`. Clipboard supports text, text with an HTML fragment, images, presence checks and local file URL reads. Image reads snapshot the pasteboard on the main thread and return a data URI with pixel dimensions. A serial worker converts TIFF to PNG and encodes the URI. The runtime limits concurrent image reads to four per VM and encoded image input to 48 MiB. The JS heap can impose a smaller limit. External links resolve to `{ opened: boolean }`. Interactive windows send commands with the next committed mount and route replies back to the requesting engine generation.
 
 Following NSH, a standalone app without a capabilities section can access both services. Once an app declares capabilities, it must grant each service, for example `{"capabilities":{"clipboard":true,"openUrl":{"schemes":["https","mailto"]}}}`. A boolean grant of `true` permits all external schemes except the refused set. Malformed, relative, local file and script URLs are rejected. In all [test modes](tests/compat/DesktopServices/App.tsx) clipboard writes stay in a private in-memory item and opening a permitted URL reports `opened: false`. Use `--await-native 2500` to wait for the replies.
 

@@ -242,6 +242,7 @@ declare module "nsh" {
   }
   export const keymap: Keymap;
   export interface OpenUrlResult { opened: boolean }
+  export interface ClipboardImage { url: string; size: Size }
   export interface ClipboardItem { text: string; html?: string }
   export type ClipboardWrite = "written" | "failed" | "requested";
   export const Clipboard: {
@@ -249,6 +250,9 @@ declare module "nsh" {
     write(item: ClipboardItem): Promise<ClipboardWrite>;
     readText(): Promise<string>;
     hasText(): Promise<boolean>;
+    writeImage(src: string): Promise<void>;
+    hasImage(): Promise<boolean>;
+    readImage(): Promise<ClipboardImage | null>;
     readFiles(): Promise<string[]>;
   };
   export const Storage: {
@@ -434,7 +438,7 @@ declare module "process" {
 }
 
 declare module "nsh/clipboard" {
-  export { Clipboard, ClipboardItem, ClipboardWrite } from "nsh";
+  export { Clipboard, ClipboardItem, ClipboardImage, ClipboardWrite } from "nsh";
 }
 declare module "nsh/device" { export { openUrl, OpenUrlResult } from "nsh"; }
 declare module "nsh/keymap" {

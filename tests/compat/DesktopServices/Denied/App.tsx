@@ -7,6 +7,8 @@ async function denied(task: Promise<unknown>, permission: string) {
 }
 Promise.all([
   denied(Clipboard.readText(), "clipboard"), denied(Clipboard.writeText("blocked"), "clipboard"),
+  denied(Clipboard.writeImage("not an image"), "clipboard"),
+  denied(Clipboard.hasImage(), "clipboard"), denied(Clipboard.readImage(), "clipboard"),
   denied(Clipboard.hasText(), "clipboard"), denied(Clipboard.readFiles(), "clipboard"),
   denied(openUrl("https://example.invalid"), "openUrl"),
 ]).then(() => insert(1, createText("permissions passed")));
