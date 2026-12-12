@@ -54,7 +54,14 @@ The [compatibility suite](../scripts/compat.sh) runs NSH's 12-step motion and 27
 - [Sheet](../tests/compat/Sheet.tsx) exercises all four edges, swipe cancellation and reopening during exit. [ModalFocus](../tests/compat/ModalFocus.tsx) checks the next native focus target within the top modal, including hidden and disabled controls. The test does not change the system first responder.
 - [Popover](../tests/compat/Popover.tsx) checks placement, scroll, resize, outside clicks and nesting inside a dialog. [PopupMotion](../tests/compat/PopupMotion.tsx) checks interrupted transitions. A Zig regression test verifies that scrolling an anchor alone moves the popup with one frame update and no layout pass.
 - [Menu](../tests/compat/Menu.tsx) checks selection and keyboard order after keyed reordering. [Tooltip](../tests/compat/Tooltip.tsx) checks the delay, grace period, controlled display, dismissal and timer cleanup. The application probes replay Sakura’s original popover, menu, sheet and icon button. The mymd probe mounts the original sidebar with a temporary example path and exercises the vault menu, keyboard selection and new-note tooltip. Both probes run from source and a detached archive.
-- Open work includes live input focus restoration and VoiceOver, sheet detents, submenu navigation, typeahead and native application menus. Custom dialogs still unmount immediately on close. Native confirmation sheets require a parent window.
+- Open work includes live input focus restoration and VoiceOver, sheet detents, submenu navigation and typeahead in `nsh/base`. Custom dialogs still unmount immediately on close. Native confirmation sheets require a parent window.
+
+## macOS menu bar, tray and application lifecycle
+
+- [The native application probe](../scripts/native_apps.py) loads mymd’s original `appMenu.ts` and `Sidebar.tsx`. It checks changing modes, disabled actions and keyboard shortcuts. A 200-note fixture scrolls from row 2 to row 198 and back. A secondary click on each recycled row passes the current note ID and page position to a fixture handler that opens an AppKit menu. These 45 steps run from source and detached bytecode without opening a user vault.
+- [The desktop service probe](../scripts/macos_apps.py) loads Sakura’s original `desktopWindows.ts`. It exercises its actual SVG and title, tray menu, shortcut replacement, reopening, quit mode and cleanup in 25 steps. Quick Ask and pet actions use test callbacks. Opening and rendering those secondary windows remains pending.
+- [Compatibility tests](../scripts/compat.sh) replay the nsh menu shortcut fixture with each loader. The AppKit test backend uses detached menus and a button. It synthesizes desktop events and keeps shortcut registration private. A Zig test injects late selections from an obsolete menu and another engine generation.
+- Live checks remain for OS shortcut conflicts and layout changes, status item placement, native menu tracking and responder validation, Dock reopen, startup file events and termination. The current implementation covers one application window. Restart, launch at login and second-instance handling are pending.
 
 ## Entry compilation and runtime imports
 
@@ -67,11 +74,11 @@ python3 scripts/macos_apps.py --entries --native "$plugin" --native "$bridge" \
 
 | Entry | Modules | Missing module/export pairs | Affected imports |
 | --- | ---: | ---: | ---: |
-| Sakura | 168 | 10 | 12 |
+| Sakura | 168 | 6 | 7 |
 | LivLiv Studio | 53 | 0 | 0 |
-| mymd | 83 | 3 | 5 |
+| mymd | 83 | 2 | 4 |
 
-The three entry graphs have 17 unresolved import sites in these checkouts. LivLiv links. Sakura and mymd both need `Editor` and `TextView` from `nsh/base` and `Menu` from `nsh/desktop`. Sakura also needs `Select`, `Command`, `Application`, `GlobalShortcut`, `Tray`, `AudioPlayer` and `Sound`. Entry compilation checks graph loading and code generation. Running the entire application requires the remaining bindings and their behavior.
+The three entry graphs have 11 unresolved import sites in these checkouts. LivLiv links. Sakura and mymd both need `Editor` and `TextView` from `nsh/base`. Sakura also needs `Select`, `Command`, `AudioPlayer` and `Sound`. Entry compilation checks graph loading and code generation. Running the entire application requires the remaining bindings and their behavior. Named import checks cannot detect missing methods such as `Window.open`.
 
 Sakura links `ErrorBoundary`, animation and Canvas. The original 13-step nsh case and repeated retries with nested owners check error recovery. The original mymd segmented control runs in isolation from source and a detached archive.
 

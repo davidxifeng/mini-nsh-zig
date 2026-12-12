@@ -262,6 +262,20 @@ Use `--resize 900x600` to change the logical viewport in a headless test and `--
 
 `Image` accepts imported images, project asset URLs, base64 image data URLs, UTF-8 SVG data URLs (including percent encoding), file paths and SF Symbols. Imported images have intrinsic dimensions and preserve aspect ratio when given only a point width or height. AppKit selects an available scale and uses the source alpha as a mask for `tintColor`. `objectFit` accepts `contain`, `cover` and `fill`.
 
+## macOS application services
+
+The following APIs are in `nsh/desktop`. [Application](tests/compat/Application.tsx) delivers `reopen`, `openFiles`, `lastWindowClosed`, `quitRequest` and `quit`. `Application.on` returns an unsubscribe function. Use `setQuitMode("explicit")` to keep an app running when its window closes and `Application.quit()` to finish. An explicit `"platform"` mode also keeps the app running on macOS. The current single window can be shown, hidden, centered, focused or closed through `currentWindow()`.
+
+[Menu.setApplicationMenu](tests/compat/DesktopMenu.tsx) accepts a tree of items. Use `submenu`, `checked`, `disabled`, `shortcut` and `onSelect`. Standard roles such as `copy` use the AppKit responder chain. Pass `null` to restore the original menu. [Menu.popup](tests/compat/DesktopPopup.tsx) returns a promise that resolves on dismissal or selection. Attach it to a row as follows.
+
+```tsx
+<View onContextMenu={e => Menu.popup([{label: "Open", onSelect: openNote}], e.pagePosition)}>
+  <Text>Notes</Text>
+</View>
+```
+
+[Tray.set](tests/compat/Tray/App.tsx) supports a project image or image data URI, an attributed title, tooltip, primary click handler and menu. Use `Tray.set(null)` to remove it. [GlobalShortcut.register](tests/compat/GlobalShortcut.tsx) resolves to a boolean. Check it before presenting the shortcut as active. Use `unregister` or `unregisterAll` to give back shortcuts. The desktop session releases these resources on reload and shutdown.
+
 ## Behavioral controls
 
 [ResizablePanelGroup](tests/compat/Resizable.tsx) accepts `axis="horizontal"` or `"vertical"`. Set `size`, `minSize`, `maxSize`, `visible` and `fixed` on its `ResizablePanel` children. Sizes are in points. Dragging computes from the original sizes in a reusable buffer. A changed size is reported at the end of the gesture through panel `onResize({size})` and group `onResize({sizes})`. Give handles a `handleAccessibilityLabel` for native adjustments.
@@ -272,7 +286,7 @@ Use `--resize 900x600` to change the logical viewport in a headless test and `--
 
 [Popover](tests/compat/Popover.tsx) positions content against a `trigger` or an explicit `anchor` ref. Use `placement`, `align`, `offset` and `margin` to adjust it. Zig computes the available space, flips sides when needed and follows the anchor during scrolling. [Transition tests](tests/compat/PopupMotion.tsx) demonstrate `popupStartingStyle` and `popupEndingStyle`.
 
-[Menu](tests/compat/Menu.tsx) uses the same positioning. Add `MenuItem` with `onSelect`, `checked` or `disabled`, and group actions with `MenuSeparator`. Set `closeOnSelect={false}` to keep it open. The arrow keys, Home and End move between available items. Press Enter or Space to select. These components are in `nsh/base`. The native application menu in `nsh/desktop` remains pending.
+[Menu](tests/compat/Menu.tsx) uses the same positioning. Add `MenuItem` with `onSelect`, `checked` or `disabled`, and group actions with `MenuSeparator`. Set `closeOnSelect={false}` to keep it open. The arrow keys, Home and End move between available items. Press Enter or Space to select. These components are in `nsh/base`. Use `nsh/desktop` for the macOS menu bar and native context menus.
 
 [Tooltip](tests/compat/Tooltip.tsx) accepts a plain element or a configured hint through the trigger’s `tooltip` prop, for example `<Button tooltip={<Tooltip delay={250}>Save changes</Tooltip>}>Save</Button>`. On macOS the pointer waits 500 ms by default. Hovering another trigger within 300 ms of leaving a shown hint skips the wait. Use `delay={Infinity}` and `open` to control display manually.
 
@@ -314,6 +328,9 @@ zig build run -- --headless --tsx examples/Counter.tsx --expect-text "Count: 0" 
 - `--adjust "label:Adjust sidebar width increment"` invokes an AppKit accessibility action. Use `decrement` for the opposite direction or a number to check the current value. `--touch "start label:Adjust sidebar width 4 50"` starts a relative drag.
 - `--click "20 15"` checks the AppKit hit target, dispatches an outside press when appropriate and activates the target’s press handler. `--hover "tip enter"` and `--hover "tip leave"` call the hidden view’s tracking callbacks without moving the system pointer.
 - `--expect-tab "none initial first"` checks the initial target of a modal. Use `--expect-tab "first next last"` or `--expect-tab "last previous first"` to check traversal without activating the window or changing the first responder.
+- `--expect-menu '{"path":["File","New"],"key":"n","mods":8}'` checks a detached AppKit menu item. Use `--choose-menu` with the same path to invoke a custom action. Native responder actions stay disabled in the test driver. Add `"popup":true` for a context menu.
+- `--touch "context id:note 40 10 shift"` dispatches a secondary click relative to the mounted view. `--scroll-id "ancestor:note 800"` scrolls its nearest scrollable container. Both use the hidden panel when testing native hit targets.
+- `--expect-desktop '{"shortcuts":1,"quitMode":"explicit"}'` and `--desktop-event '{"event":"reopen"}'` exercise the isolated desktop session. Tests use a detached tray button and a private shortcut registry. They never install the app menu, add an icon to the system bar or register a system-wide key.
 - `--expect-dialog '{"role":"dialog","label":"Rename","description":"Locked"}'` checks the topmost native modal. Use role `alertdialog` or `none` for an urgent dialog or an empty stack.
 - `--answer-alert '{"title":"Rename","action":"save","value":"Draft"}'` answers the oldest native request without presenting a sheet. Replace the action with `"key":"escape"` or `"key":"return"` to exercise button shortcuts. Add `"expectDisabled":true` to verify an unavailable action while keeping the prompt pending.
 - `--expect-style "shade backgroundColor #2c2a2647"` checks the committed RGBA color. The same command accepts `opacity` with a numeric value.
