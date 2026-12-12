@@ -55,6 +55,33 @@ export fn nsh_sha256_final(ptr: [*]u8, result: *[32]u8) void {
     shaState(ptr).final(result);
 }
 
+extern fn qjs_rt_key(rt: *NshQjsRuntime, id: u32) void;
+
+export fn nsh_keys_source(len: *usize) [*:0]const u8 {
+    const source = @embedFile("keymap.js");
+    len.* = source.len;
+    return source.ptr;
+}
+
+export fn nsh_keys_label(text: [*]const u8, len: usize, buf: *[24]u8) usize {
+    const stroke = core.keymap.Stroke.parse(text[0..len]) catch return 0;
+    return stroke.label(buf).len;
+}
+
+export fn nsh_keys_add(userdata: ?*anyopaque, text: [*]const u8, len: usize, flags: u8, window: bool) i64 {
+    const tree = QuickJsRuntime.fromPtr(userdata).core;
+    if (window and !tree.window_declared) return -2;
+    const stroke = core.keymap.Stroke.parse(text[0..len]) catch return 0;
+    return tree.keys.add(tree.alloc, stroke, flags) catch |err| switch (err) {
+        error.ReservedShortcut => return 0,
+        else => return -1,
+    };
+}
+
+export fn nsh_keys_remove(userdata: ?*anyopaque, id: u32) void {
+    QuickJsRuntime.fromPtr(userdata).core.keys.remove(id);
+}
+
 const PluginLoader = *const fn () callconv(.c) ?*const anyopaque;
 extern fn qjs_register_plugin(load: PluginLoader) ?[*:0]const u8;
 
@@ -382,6 +409,7 @@ pub const QuickJsRuntime = struct {
         self.qjs = qjs_rt_create(&cbs, self, 32 * 1024 * 1024) orelse return error.OutOfMemory;
         errdefer qjs_rt_destroy(self.qjs);
         if (self.core.tasks.virtual_ns != null) try self.evalModule("nsh:test-clock", @embedFile("virtual_time.js"));
+        self.core.key_command = .{ .ptr = self, .run = keyCommand };
         self.core.input_action = .{ .ptr = self, .run = inputAction };
         self.core.native_poll = .{ .ptr = self, .run = pollNative };
         self.core.list_edge = .{ .ptr = self, .queue = queueEdge };
@@ -397,6 +425,7 @@ pub const QuickJsRuntime = struct {
         if (self.core.list_edge) |hook| {
             if (hook.ptr == @as(*anyopaque, @ptrCast(self))) self.core.list_edge = null;
         }
+        self.core.key_command = null;
         self.core.input_action = null;
         self.core.native_poll = null;
         self.file_service.shutdown(self.alloc);
@@ -467,6 +496,10 @@ pub const QuickJsRuntime = struct {
 
     pub fn dispatchPress(self: *QuickJsRuntime, node_id: ops.NodeId) void {
         qjs_rt_dispatch_press(self.qjs, node_id);
+    }
+
+    fn keyCommand(ptr: *anyopaque, id: u32) void {
+        qjs_rt_key(fromPtr(ptr).qjs, id);
     }
 
     fn inputAction(ptr: *anyopaque, id: u32, kind: ops.InputAction, text: []const u8) void {
@@ -935,6 +968,7 @@ pub const QuickJsRuntime = struct {
         const next = config.clone(tree.alloc) catch return -1;
         tree.window.deinit(tree.alloc);
         tree.window = next;
+        tree.window_declared = true;
         tree.window_dirty = true;
         if (next.size) |size| tree.setViewport(size);
         return 0;

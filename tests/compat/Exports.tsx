@@ -10,10 +10,10 @@ const functions = {
   createView: 0, createText: 1, createInput: 1, insert: 3, remove: 1, deleteNode: 1,
   setText: 2, setStyle: 2, setClass: 2, setDisabled: 2, setInputValue: 2,
   setInputPlaceholder: 2, setInputMaxLength: 2, onPress: 2, onInputChange: 2,
-} satisfies Record<Exclude<keyof typeof NSH, "ROOT_ID" | "Storage" | "host">, number>;
+} satisfies Record<Exclude<keyof typeof NSH, "ROOT_ID" | "Storage" | "host" | "keymap">, number>;
 
 const names = Object.keys(NSH);
-if (NSH.ROOT_ID !== 1 || names.length !== Object.keys(functions).length + 3 || NSH.host.on.length !== 2 || NSH.Storage.setItem.length !== 2) {
+if (NSH.ROOT_ID !== 1 || names.length !== Object.keys(functions).length + 4 || NSH.keymap.bind.length !== 3 || NSH.host.on.length !== 2 || NSH.Storage.setItem.length !== 2) {
   throw Error("Unexpected public namespace " + names);
 }
 for (const name of Object.keys(functions)) {

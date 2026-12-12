@@ -7,6 +7,8 @@ const ops = core.ops;
 const macos = @import("platform/apple/macos.zig");
 
 pub const Step = union(enum) {
+    key: []const u8,
+    repeat_key: []const u8,
     press: []const u8,
     press_id: []const u8,
     expect_window_title: []const u8,
@@ -37,6 +39,8 @@ pub const Step = union(enum) {
         if (std.mem.eql(u8, arg, "--host-event")) return .host_event;
         if (std.mem.eql(u8, arg, "--await-native")) return .await_native;
         if (std.mem.eql(u8, arg, "--advance-ms")) return .advance_ms;
+        if (std.mem.eql(u8, arg, "--key")) return .key;
+        if (std.mem.eql(u8, arg, "--repeat-key")) return .repeat_key;
         if (std.mem.eql(u8, arg, "--press")) return .press;
         if (std.mem.eql(u8, arg, "--scroll-id")) return .scroll_id;
         if (std.mem.eql(u8, arg, "--press-id")) return .press_id;
@@ -106,6 +110,21 @@ pub const Plan = struct {
             const label = switch (step) {
                 inline else => |s| s,
             };
+            if (step == .key or step == .repeat_key) {
+                const stroke = try core.keymap.Stroke.parse(label);
+                var focus = core.keymap.Focus{};
+                for (eng.core.slots.items) |slot| {
+                    const node = slot orelse continue;
+                    if (!node.interaction.focused) continue;
+                    focus.editing = node.tag == .input;
+                    focus.control = !focus.editing and node.event_mask.press;
+                    break;
+                }
+                const binding = core.keymap.find(eng.core.keys.entries.items, stroke, focus, step == .repeat_key);
+                if (binding.id != 0) _ = try eng.stepEvent(.{ .key_command = binding.id });
+                if (runtime) |rt| try rt.checkCallbacks();
+                continue;
+            }
             if (step == .expect_window_title) {
                 if (native) |surface| if (!surface.titleMatches(label)) return error.NativeWindowTitleMismatch;
                 if (!std.mem.eql(u8, label, eng.core.window.title orelse return error.NoWindowTitle)) return error.WindowTitleMismatch;

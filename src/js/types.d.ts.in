@@ -226,6 +226,20 @@ declare module "nsh" {
     post(name: string, data?: unknown): void;
   }
   export const host: Host;
+  export interface KeyBindingOptions {
+    when?: "always" | "notEditing";
+    scope?: "window" | "app";
+    repeat?: boolean;
+    passThrough?: boolean;
+    forFocus?: boolean;
+    overFocused?: boolean | "pointer";
+  }
+  export interface Keymap {
+    bind(keystroke: string, handler: (e: { keystroke: string }) => void, options?: KeyBindingOptions): () => void;
+    bind(bindings: Record<string, (e: { keystroke: string }) => void>, options?: KeyBindingOptions): () => void;
+    label(keystroke: string): string;
+  }
+  export const keymap: Keymap;
   export const Storage: {
     getItem(key: string): Promise<string | null>;
     setItem(key: string, value: string): Promise<void>;
@@ -366,6 +380,9 @@ declare module "process" {
   export default process;
 }
 
+declare module "nsh/keymap" {
+  export { keymap, Keymap, KeyBindingOptions } from "nsh";
+}
 declare module "fs/promises" {
   export class Stats {
     private constructor();

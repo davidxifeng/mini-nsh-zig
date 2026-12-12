@@ -120,6 +120,9 @@ pub const Core = struct {
     themed: std.AutoHashMapUnmanaged(ops.NodeId, []u8) = .empty,
     window: mount.Window = .{},
     window_dirty: bool = false,
+    window_declared: bool = false,
+    keys: @import("keymap.zig").Table = .{},
+    key_command: ?struct { ptr: *anyopaque, run: *const fn (*anyopaque, u32) void } = null,
     fixed_viewport: bool = false,
     titlebar_inset: f32 = 0,
     size_signal: ?@import("reactive.zig").Signal(u64) = null,
@@ -215,6 +218,7 @@ pub const Core = struct {
         var names = self.themed.valueIterator();
         while (names.next()) |name| self.alloc.free(name.*);
         self.themed.deinit(self.alloc);
+        self.keys.entries.deinit(self.alloc);
         self.window.deinit(self.alloc);
         self.tasks.deinit(self.alloc);
         if (self.assets) |store| store.release();

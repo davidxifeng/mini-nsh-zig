@@ -121,6 +121,7 @@ pub const Window = struct {
 };
 
 pub const MountBatch = struct {
+    keys: ?[]@import("keymap.zig").Binding = null,
     window: ?Window = null,
     wants_frame: bool = false,
     assets: ?*@import("assets.zig").Store = null,
@@ -162,6 +163,7 @@ pub const MountBatch = struct {
         for (self.owned_strings) |s| {
             self.alloc.free(s);
         }
+        if (self.keys) |keys| self.alloc.free(keys);
         if (self.window) |window| window.deinit(self.alloc);
         if (self.assets) |store| store.release();
         self.alloc.free(self.owned_strings);

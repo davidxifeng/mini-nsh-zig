@@ -1,3 +1,4 @@
+pub const keymap = @import("keymap.zig");
 pub const host = @import("host.zig");
 pub const reactive = @import("reactive.zig");
 pub const ops = @import("ops.zig");

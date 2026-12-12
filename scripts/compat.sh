@@ -42,6 +42,14 @@ grep -q '3 binding errors' "$tmp/imports.err"
 
 run_case tests/compat/Exports.tsx --expect-text 'Exports checked' \
   --press 'Exports checked' --expect-text 'Native handler checked'
+run_case tests/compat/Keymap.tsx --key mod+b --key mod+x --expect-text idle \
+  --key 1 --repeat-key 1 --expect-text 1 --key alt+down --repeat-key alt+down --expect-text 3 \
+  --key cmd+shift+d --expect-text Mod+Shift+D --key mod+c --expect-text copy \
+  --focus-id q --key 1 --key escape --expect-text 3 --expect-text copy \
+  --key cmd+f --key mod+shift+d --expect-text find --key mod+c --expect-text override \
+  --key return --expect-text next --key shift+enter --expect-text previous \
+  --key esc --key enter --key mod+c --expect-text closed \
+  --blur-id q --key esc --expect-text fallback
 run_case tests/compat/Input.tsx --expect-input 'query start' --expect-input 'rename draft' \
   --focus-id query --expect-text searching --fill-id 'query a🌸bc' --expect-input 'query A🌸B' \
   --submit-id query --expect-text 'find A🌸B' --expect-text searching --blur-id query --expect-text idle \
