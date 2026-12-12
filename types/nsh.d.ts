@@ -973,6 +973,7 @@ declare module "nsh/base" {
     node?: {
       group?: string; inline?: boolean; atom?: boolean; content?: string;
       attrs?: Record<string,{default?:unknown}>; renderText?: string; toDOM?: unknown[];
+      parseDOM?: {tag:string; getAttrs?:Record<string,string>}[];
     };
     addNodeView?: () => (props:RichNodeViewProps) => JSX.Element;
   }
@@ -998,14 +999,14 @@ declare module "nsh/base" {
     transformPasted(fn:(slice:RichSliceJSON) => RichSliceJSON): this;
     filterTransaction(filter: (tr: RichTransaction) => boolean): this;
   }
-  export function markdown(options?: {paste?: boolean}): RichEditorPlugin;
+  export function markdown(options?: {paste?: boolean;copyAsMarkdown?: boolean}): RichEditorPlugin;
   export function link(options?: {autolink?: boolean}): RichEditorPlugin;
   export function history(options?: {depth?: number}): RichEditorPlugin;
   export interface RichEditorOptions {
     plugins?: RichEditorPlugin[]; extensions?: RichExtension[];
     editable?: boolean;
     doc?: RichNodeJSON;
-    content?: string | RichNodeJSON | RichNodeJSON[]; format?: "markdown" | "text" | "json";
+    content?: string | RichNodeJSON | RichNodeJSON[]; format?: "markdown" | "text" | "json" | "html";
   }
   export interface RichCommand { readonly type: string }
   export function chain(commands:RichCommand[]): RichCommand;
@@ -1013,7 +1014,7 @@ declare module "nsh/base" {
   export function setNodeAttribute(pos:number,name:string,value:unknown): RichCommand;
   export function setTextSelection(anchor:number,head?:number): RichCommand;
   export function insertText(text:string): RichCommand;
-  export function insertContent(content:string | RichNodeJSON | RichNodeJSON[],format?:"markdown"|"text"|"json"): RichCommand;
+  export function insertContent(content:string | RichNodeJSON | RichNodeJSON[],format?:"markdown"|"text"|"json"|"html"): RichCommand;
   export function toggleMark(name:string,attrs?:Record<string,unknown>): RichCommand;
   export function setMark(name:string,attrs?:Record<string,unknown>): RichCommand;
   export function unsetMark(name:string): RichCommand;
@@ -1031,7 +1032,10 @@ declare module "nsh/base" {
     findParentNode(name:string,pos?:number): {pos:number;start:number;depth:number;node:RichNodeJSON} | null;
     dispatch(tr:RichTransactionJSON): void;
     pasteText(text:string): boolean;
-    insertContent(content:string | RichNodeJSON | RichNodeJSON[],format?:"markdown"|"text"|"json"): boolean;
+    pasteHTML(html:string): boolean;
+    getText(): string;
+    getHTML(): string;
+    insertContent(content:string | RichNodeJSON | RichNodeJSON[],format?:"markdown"|"text"|"json"|"html"): boolean;
     readonly selection: RichSelection;
     readonly state: {doc:RichNodeJSON;selection:RichSelection};
     readonly revision: number;
@@ -1042,7 +1046,7 @@ declare module "nsh/base" {
     can(command: RichCommand): boolean;
     isActive(name:string,attrs?:Record<string,unknown>): boolean;
     posAtCoords(point:{x:number;y:number}): number | null;
-    textBetween(from:number,to:number,separator?:string): string;
+    textBetween(from?:number,to?:number,separator?:string): string;
     on(event:"transaction"|"change"|"selectionChange"|"revision",fn:(event:RichChange) => void): () => void;
     setDecorations(key:string,decorations:{from:number;to:number;kind:"inline";attrs:{class?:string}}[]): void;
     focus(): void;

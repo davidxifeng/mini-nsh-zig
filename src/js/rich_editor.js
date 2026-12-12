@@ -66,10 +66,11 @@ function richBlocks(blocks,align) {
   }
   return out.length ? out : [{type:"paragraph"}];
 }
-function richDocument(content,format,align) {
+function richDocument(content,format,align,types) {
   let blocks;
   if (typeof content === "string") {
-    if (format === "markdown") blocks = richBlocks(TextView.parse(content,{math:false,alerts:false}).blocks,align);
+    if (format === "html") blocks = richFromHTML(content,types);
+    else if (format === "markdown") blocks = richBlocks(TextView.parse(content,{math:false,alerts:false}).blocks,align);
     else if (!format || format === "text") blocks = editorText(content).split("\n").map(s =>
       richContainer("paragraph",s ? [richTextNode(s)] : []));
     else throw Error("Unsupported rich document format "+format);
@@ -237,7 +238,7 @@ export class RichEditorSession {
       if (e.node && !e.node.content) this.atomTypes.set(e.name,e.node);
     }
     this.snapshot = options.doc != null;
-    this._doc = richDocument(options.doc ?? options.content,options.format,starter?.textAlign !== false || this.extensions.some(e => e.name === "textAlign"));
+    this._doc = richDocument(options.doc ?? options.content,options.format,starter?.textAlign !== false || this.extensions.some(e => e.name === "textAlign"),this.atomTypes);
     this.prepareNodes(this._doc);
     this.composing = false;
     this.isEditable = options.editable !== false;
@@ -294,18 +295,29 @@ export class RichEditorSession {
     }
     if (parts.length && !this.run(chain(parts))) throw Error("Cannot apply rich transaction");
   }
+  pasteHTML(html) {
+    if (!this.isEditable || this.disposed || !html) return false;
+    const content = richFromHTML(html,this.atomTypes);
+    if (!content.length) return false;
+    const plain = richPlain(content,this.atomTypes);
+    return this.acceptPaste(content,plain,html);
+  }
   pasteText(text) {
     if (!this.isEditable || this.disposed || !text) return false;
-    if (this.plugins.some(p => p.paste || p.transform)) {
-      let slice = {content:richDocument(text).content,openStart:1,openEnd:1};
-      for (const p of this.plugins) if (p.transform) slice = p.transform(slice);
-      for (const p of this.plugins) if (p.paste?.(slice,{text,html:""})) return true;
-      if (this.plugins.some(p => p.transform)) return this.run({...insertContent(slice.content),origin:"paste"});
-    }
-    return this.run({...insertText(text),origin:"paste"});
+    if (!this.plugins.some(p => p.paste || p.transform)) return this.run({...insertText(text),origin:"paste"});
+    return this.acceptPaste(richDocument(text).content,text,"");
+  }
+  acceptPaste(content,text,html) {
+    let slice = {content,openStart:1,openEnd:1};
+    for (const p of this.plugins) if (p.transform) slice = p.transform(slice);
+    for (const p of this.plugins) if (p.paste?.(slice,{text,html})) return true;
+    if (!html && !this.plugins.some(p => p.transform)) return this.run({...insertText(text),origin:"paste"});
+    return !!slice.content?.length && this.run({...insertContent(slice.content),origin:"paste"});
   }
   // Explicit document input follows nsh's JSON snapshot contract. Model
   // consumers can patch a draft without writing through to the undo stack.
+  getHTML() { return richHTML(this._doc.content,this.atomTypes); }
+  getText() { return this.index.atoms.size ? richPlain(this._doc.content,this.atomTypes) : this.index.text; }
   getJSON() { return JSON.parse(JSON.stringify(this._doc)); }
   get doc() { return this.snapshot ? this.getJSON() : this._doc; }
   get undoDepth() { return this.past.length; }
@@ -343,11 +355,19 @@ export class RichEditorSession {
     this.decorations.set(key,ranges);
     this.emit("decorations");
   }
-  textBetween(from,to,separator="\n") {
+  textBetween(from=0,to=this.index.size,separator="\n") {
     const parts = [];
     for (const row of this.index.rows) {
       if (row.from >= to) break;
-      if (row.to > from) parts.push(row.text.slice(Math.max(0,from-row.from),to-row.from));
+      if (row.to <= from) continue;
+      const start = Math.max(0,from-row.from);
+      let text = row.text.slice(start,to-row.from);
+      if (this.index.atoms.size) text = text.replace(/\ufffc/g,(raw,i) => {
+        const entry = this.index.atoms.get(row.offset+start+i);
+        if (!entry) return raw;
+        return richAtomText(this.atomTypes,entry.node);
+      });
+      parts.push(text);
     }
     return parts.join(separator);
   }
@@ -396,7 +416,7 @@ export class RichEditorSession {
       if (!Number.isInteger(from) || !Number.isInteger(to) || from < 0 || to < from || to > size) return false;
       if (typeof cmd.content === "string" && cmd.format === "json") cmd = {...cmd,content:JSON.parse(cmd.content)};
       const tree = Array.isArray(cmd.content) && !cmd.content.length ?
-        {type:"doc",content:[]} : richDocument(cmd.content,cmd.format);
+        {type:"doc",content:[]} : richDocument(cmd.content,cmd.format,false,this.atomTypes);
       this.prepareNodes(tree);
       const nodes = tree.content;
       const inline = n => n.type === "text" || n.type === "hardBreak" || n.type === "image" ||
