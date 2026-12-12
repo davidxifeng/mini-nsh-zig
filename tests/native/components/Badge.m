@@ -65,6 +65,43 @@ static NSUInteger mounts, unmounts;
 }
 @end
 
+// The upstream embedded example has no test ID on the badge. Exercise its
+// actual target/action path without posting mouse events or ordering a window.
+@interface EmbeddedBadge : NSButton <MiniNshComponent>
+@property(nonatomic) id<MiniNshComponentContext> context;
+@property(nonatomic) BOOL tapped;
+@end
+
+@implementation EmbeddedBadge
+- (instancetype)initWithNshContext:(id<MiniNshComponentContext>)context {
+    if ((self = [super initWithFrame:NSZeroRect])) {
+        _context = context;
+        self.target = self;
+        self.action = @selector(tap:);
+    }
+    return self;
+}
+- (void)tap:(id)sender {
+    if (!_context.offscreen || self.window.visible || self.window.keyWindow || NSApp.active) abort();
+    [_context emit:@"tap" data:@{@"count": @1}];
+}
+- (void)setNshProp:(NSString *)name value:(id)value {
+    if ([name isEqualToString:@"text"]) {
+        self.title = value ?: @"";
+        [_context setContentSize:self.fittingSize];
+        if (!_tapped) {
+            _tapped = YES;
+            [self sendAction:self.action to:self.target];
+        }
+    }
+    fprintf(stderr, "[embedded] %s=%s\n", name.UTF8String, [value UTF8String]);
+}
+- (void)nshCommand:(NSString *)name args:(id)args {
+    if ([name isEqualToString:@"pulse"] && args == NSNull.null)
+        fprintf(stderr, "[embedded] pulse\n");
+}
+@end
+
 NSDictionary<NSString *, Class> *mini_nsh_components_v1(void) {
-    return @{@"app.badge": ProbeBadge.class, @"nsh/reserved": ProbeBadge.class};
+    return @{@"embed.badge": EmbeddedBadge.class, @"app.badge": ProbeBadge.class, @"nsh/reserved": ProbeBadge.class};
 }

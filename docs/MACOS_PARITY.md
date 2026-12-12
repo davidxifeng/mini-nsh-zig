@@ -24,6 +24,8 @@ The [component probe](../scripts/components.py) builds a trusted NSView extensio
 
 With `NSH_ROOT` set, the compatibility suite runs the original `queries/NativeComponent.tsx` through both loaders. The headless driver checks the toggle name and exact props, sends a change, and verifies that removing the title drops that key. The local fixture covers commands, numeric animation samples, absent nodes, ordinary views and components without listeners.
 
+The same probe loads the unmodified upstream `examples/embedded/App.tsx` with a real NSButton registered under `embed.badge`. Its target sends a tap without synthesizing OS input. Both loaders check the callback, the `pulse` command, updated text and color, host messages and the greeting's 20-point offset from CSS environment lengths.
+
 ## Full application workflows
 
 - [mymd](../scripts/native_apps.py) loads a private vault through the original App.tsx. Each 64-step run checks the two-stop window gradient, the sidebar footer's top border, the three shadow layers around the clipped workspace, toolbar opacity on mouse entry and exit, edits Unicode text in TextKit, waits for autosave, checks the split Markdown preview, searches the vault and renames another note through the context menu. A name collision must preserve the proposed name and allow a second attempt in the same dialog. The test reads the files and preferences from disk and adds a newer note before restarting from bytecode to check selection recovery.

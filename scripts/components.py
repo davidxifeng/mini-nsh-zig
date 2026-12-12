@@ -1,5 +1,6 @@
 """Exercise a real AppKit component without a visible window or OS input."""
 import json
+import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -72,5 +73,27 @@ with tempfile.TemporaryDirectory() as temp:
     subprocess.run([app, "--headless", "--bytecode", archive, *queries], check=True, timeout=30)
     subprocess.run([*command, "--bytecode", archive, *queries], check=True, timeout=30)
     subprocess.run([*command, "--bytecode", archive, *steps], check=True, timeout=30)
+    if os.environ.get("NSH_ROOT"):
+        entry = Path(os.environ["NSH_ROOT"]).resolve() / "examples/embedded/App.tsx"
+        upstream = root / "Embedded.nshbc"
+        subprocess.run([app, "--compile", entry, "-o", upstream], check=True, timeout=30)
+        for mode, source in [("--tsx", entry), ("--bytecode", upstream)]:
+            result = subprocess.run([
+                *command, mode, source, "--host-params", '{"user":"Ada"}',
+                "--host-handlers", '{"time":{"time":"09:30"}}',
+                "--expect-text", "Hello, Ada", "--expect-frame", 'text:"Hello, Ada" 20 20 520 26~3',
+                "--expect-text", "JS saw 1 taps",
+                "--expect-host-posts", '[{"name":"tapped","data":{"count":1}}]',
+                "--expect-text", "No message from the host yet",
+                "--host-event", 'message {"text":"Your order filled"}', "--expect-text", "Your order filled",
+                "--press", "Ask the host for the time", "--expect-text", "The host says it is 09:30",
+                "--expect-host-calls", '[{"name":"time","data":null}]',
+            ], capture_output=True, text=True, timeout=30)
+            messages = [s for s in result.stderr.splitlines() if s.startswith("[embedded]")]
+            expected = ["[embedded] " + s for s in ("text=Tap the native badge", "color=#8250df",
+                                                    "pulse", "text=Tapped 1×", "color=#0969da")]
+            if result.returncode or sorted(messages) != sorted(expected):
+                raise RuntimeError(result.stderr)
+            print("Upstream embedded badge and host channel passed", mode)
     plugin.unlink()
     relocate(bundle, root)(*steps)
