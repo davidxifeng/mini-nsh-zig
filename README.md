@@ -13,7 +13,7 @@ zig build run
 ./zig-out/bin/mini-nsh-zig --tsx examples/Counter.tsx --watch
 ```
 
-[Counter](examples/Counter.tsx) imports a [heading component](examples/counter/Heading.tsx) and [theme](examples/counter/theme.ts). Edit the heading while the app runs. The watcher rebuilds the project, then replaces the reactive tree in the same window. Local state resets on reload. A compile error leaves the previous UI running.
+[Counter](examples/Counter.tsx) imports a [heading component](examples/counter/Heading.tsx) and [theme](examples/counter/theme.ts). Edit the heading while the app runs. The watcher rebuilds the project, then replaces the reactive tree in the same window. Local state resets on successful reload. Failed updates keep the previous UI and its live state.
 
 Other examples include [Tasks](examples/Tasks.tsx) for keyed rows and input, [Showcase](examples/Showcase.tsx) for a 10,000-row list, images and overlays, and [counter.js](examples/counter.js) for direct JS bindings.
 
@@ -31,7 +31,9 @@ Other examples include [Tasks](examples/Tasks.tsx) for keyed rows and input, [Sh
 - Import the native API from `nsh`. The compiler generates calls to `nsh:rt`. Static relative imports and re-exports stay inside the entry file's directory tree. Resolution tries `.tsx`, `.ts`, `.js` and then the corresponding directory index files. Explicit extensions work too.
 - The Zig compiler strips a subset of TypeScript and lowers JSX. Use `import type` for type-only dependencies. Type checking is separate. Package resolution from npm, dynamic code splitting and full TypeScript syntax are outside the current implementation.
 - `--dump-js` prints the lowered entry module. `--compile` includes the reachable static code graph. Single-file builds use NSHB v1 and multi-file builds use v2. Assets remain external. Only load trusted bytecode built with a compatible QuickJS version.
-- `--watch` rebuilds on changes to the entry or imported source files. A module link or execution error can still interrupt the app after compilation.
+- `--watch` rebuilds on changes to the entry or imported source files. A replacement VM must link, evaluate and prepare its first nonempty mount batch before the engine retires the previous VM. Failed builds and reloads can be retried by saving a watched source file.
+- Source runs retain per-build source snapshots. QuickJS stacks are mapped to TSX token locations with a code excerpt when available. Generated wrappers can have approximate positions. Release NSHB files retain QuickJS locations without bundling source text or mappings.
+- The macOS error overlay shows build, load and callback failures. Copy the report or dismiss it to resume interaction. A successful reload clears the overlay. Callback errors leave the VM running and any changes made before the throw remain in effect.
 
 ## Runtime
 
@@ -76,8 +78,8 @@ zig build run -- --headless --tsx examples/Counter.tsx --expect-text "Count: 0" 
 ./zig-out/bin/mini-nsh-zig --tsx examples/Showcase.tsx --press "Open Overlay" --screenshot zig-out/overlay.png
 ```
 
-- `--headless` mounts and steps the core synchronously with CoreText and no AppKit window. `--press` and `--expect-text` imply test mode and run in order. Text matches the mounted tree exactly. Press dispatches directly to the closest enabled handler. Missing or ambiguous targets and uncaught synchronous callback errors fail the command. These checks do not simulate pointer hit testing or keyboard focus.
-- `--screenshot` and `--smoke-test` select offscreen AppKit rendering even with `--headless`. A hidden nonactivating panel provides backing scale. The process forbids activation, applies transitions immediately and exits after the last step. No test sends system input or enters the interactive app loop.
+- `--headless` mounts and steps the core synchronously with CoreText and no AppKit window. `--press` and `--expect-text` imply test mode and run in order. Text matches the mounted tree exactly. Press dispatches directly to the closest enabled handler. Missing or ambiguous targets and uncaught callback errors (including unhandled promise rejections at the end of the job queue) fail the command. These checks do not simulate pointer hit testing or keyboard focus.
+- `--screenshot` and `--smoke-test` select offscreen AppKit rendering even with `--headless`. A hidden nonactivating panel provides backing scale. The process forbids activation, applies transitions immediately and exits after the last step. A build, load or press failure can produce an overlay screenshot while returning a failing exit code. No test sends system input or enters the interactive app loop.
 - Interactive runs and `--watch` use a regular window. Test modes reject `--watch`.
 
 ## Verification

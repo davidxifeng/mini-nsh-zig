@@ -30,7 +30,13 @@ typedef struct {
     size_t slots_cap;
 } NshListState;
 
+typedef struct Rejection {
+    JSValue promise;
+    struct Rejection* next;
+} Rejection;
+
 struct NshQjsRuntime {
+    Rejection* rejections;
     JSRuntime* js_rt;
     JSContext* ctx;
     NshJsHostCallbacks cbs;
@@ -86,8 +92,10 @@ static void write_err(JSContext* ctx, char* err_buf, size_t err_buf_len) {
     if (JS_HasException(ctx)) JS_FreeValue(ctx, JS_GetException(ctx));
 }
 
-int qjs_rt_callback_failed(NshQjsRuntime* rt) {
-    return rt->callback_failed;
+int qjs_rt_take_callback_failure(NshQjsRuntime* rt) {
+    int failed = rt->callback_failed;
+    rt->callback_failed = 0;
+    return failed;
 }
 
 static void report_callback_error(JSContext* ctx, const char* kind) {
@@ -1809,13 +1817,55 @@ int qjs_compile_project(NshModules* modules, const char* entry, char* err, size_
     return rc;
 }
 
+// Handlers can be attached later in this microtask turn. Keep the rejected
+// promise alive until the job queue drains, and remove handled entries.
+static void track_rejection(JSContext* ctx, JSValueConst promise, JSValueConst reason,
+                            bool handled, void* opaque) {
+    NshQjsRuntime* rt = opaque;
+    if (!handled) {
+        Rejection* item = malloc(sizeof(*item));
+        if (!item) {
+            rt->callback_failed = 1;
+            return;
+        }
+        item->promise = JS_DupValue(ctx, promise);
+        item->next = rt->rejections;
+        rt->rejections = item;
+        return;
+    }
+    for (Rejection** link = &rt->rejections; *link; link = &(*link)->next) {
+        Rejection* item = *link;
+        if (JS_IsStrictEqual(ctx, item->promise, promise)) {
+            *link = item->next;
+            JS_FreeValue(ctx, item->promise);
+            free(item);
+            break;
+        }
+    }
+}
+
+static void finish_rejections(NshQjsRuntime* rt, bool report) {
+    while (rt->rejections) {
+        Rejection* item = rt->rejections;
+        rt->rejections = item->next;
+        if (report) {
+            JS_Throw(rt->ctx, JS_PromiseResult(rt->ctx, item->promise));
+            report_callback_error(rt->ctx, "unhandled promise");
+        }
+        JS_FreeValue(rt->ctx, item->promise);
+        free(item);
+    }
+}
+
 NshQjsRuntime* qjs_rt_create(const NshJsHostCallbacks* cbs, void* userdata, size_t mem_limit_bytes) {
     NshQjsRuntime* rt = (NshQjsRuntime*)calloc(1, sizeof(NshQjsRuntime));
+    if (!rt) return NULL;
     rt->scope = JS_NULL;
     rt->cbs = *cbs;
     rt->userdata = userdata;
 
     rt->js_rt = JS_NewRuntime();
+    if (!rt->js_rt) { free(rt); return NULL; }
     if (mem_limit_bytes > 0) {
         JS_SetMemoryLimit(rt->js_rt, mem_limit_bytes);
     }
@@ -1831,7 +1881,9 @@ NshQjsRuntime* qjs_rt_create(const NshJsHostCallbacks* cbs, void* userdata, size
     JS_NewClass(rt->js_rt, rt->signal_class_id, &sig_def);
 
     rt->ctx = JS_NewContext(rt->js_rt);
+    if (!rt->ctx) { JS_FreeRuntime(rt->js_rt); free(rt); return NULL; }
     JS_SetContextOpaque(rt->ctx, rt);
+    JS_SetHostPromiseRejectionTracker(rt->js_rt, track_rejection, rt);
 
     JSValue global = JS_GetGlobalObject(rt->ctx);
     JSValue console = JS_NewObject(rt->ctx);
@@ -1856,10 +1908,29 @@ void qjs_rt_destroy(NshQjsRuntime* rt) {
         JS_FreeValue(rt->ctx, rt->handlers[i].fn);
     }
     free(rt->handlers);
+    JS_SetHostPromiseRejectionTracker(rt->js_rt, NULL, NULL);
+    finish_rejections(rt, false);
     JS_RunGC(rt->js_rt);
     JS_FreeContext(rt->ctx);
     JS_FreeRuntime(rt->js_rt);
     free(rt);
+}
+
+static int finish_module(NshQjsRuntime* rt, JSValue res, char* err_buf, size_t err_buf_len) {
+    if (JS_IsException(res)) {
+        write_err(rt->ctx, err_buf, err_buf_len);
+        return -1;
+    }
+    if (JS_IsPromise(res)) JS_PromiseMarkAsHandled(rt->ctx, res);
+    qjs_rt_drain_jobs(rt);
+    if (JS_PromiseState(rt->ctx, res) == JS_PROMISE_REJECTED) {
+        JS_Throw(rt->ctx, JS_PromiseResult(rt->ctx, res));
+        JS_FreeValue(rt->ctx, res);
+        write_err(rt->ctx, err_buf, err_buf_len);
+        return -1;
+    }
+    JS_FreeValue(rt->ctx, res);
+    return 0;
 }
 
 int qjs_rt_eval_module(
@@ -1876,13 +1947,7 @@ int qjs_rt_eval_module(
     nul_code[code_len] = '\0';
     JSValue val = JS_Eval(rt->ctx, nul_code, code_len, filename, JS_EVAL_TYPE_MODULE);
     free(nul_code);
-    if (JS_IsException(val)) {
-        write_err(rt->ctx, err_buf, err_buf_len);
-        return -1;
-    }
-    JS_FreeValue(rt->ctx, val);
-    qjs_rt_drain_jobs(rt);
-    return 0;
+    return finish_module(rt, val, err_buf, err_buf_len);
 }
 
 static const uint8_t NSHB_MAGIC[4] = { 'N', 'S', 'H', 'B' };
@@ -1949,19 +2014,7 @@ static int eval_object(NshQjsRuntime* rt, JSValue obj, char* err_buf, size_t err
         }
     }
     JSValue res = JS_EvalFunction(rt->ctx, obj);
-    if (JS_IsException(res)) {
-        write_err(rt->ctx, err_buf, err_buf_len);
-        return -1;
-    }
-    qjs_rt_drain_jobs(rt);
-    if (JS_PromiseState(rt->ctx, res) == JS_PROMISE_REJECTED) {
-        JS_Throw(rt->ctx, JS_PromiseResult(rt->ctx, res));
-        JS_FreeValue(rt->ctx, res);
-        write_err(rt->ctx, err_buf, err_buf_len);
-        return -1;
-    }
-    JS_FreeValue(rt->ctx, res);
-    return 0;
+    return finish_module(rt, res, err_buf, err_buf_len);
 }
 
 int qjs_rt_eval_project(NshQjsRuntime* rt, NshModules* modules, const char* entry, char* err, size_t cap) {
@@ -2095,4 +2148,5 @@ void qjs_rt_drain_jobs(NshQjsRuntime* rt) {
         status = JS_ExecutePendingJob(rt->js_rt, &pctx);
     } while (status > 0);
     if (status < 0 && pctx) report_callback_error(pctx, "job");
+    finish_rejections(rt, true);
 }

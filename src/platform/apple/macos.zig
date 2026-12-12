@@ -100,6 +100,7 @@ pub const MacosBackend = struct {
     surface: *macos_c.NshMacSurface,
     engine_ptr: ?*Engine = null,
     offscreen: bool,
+    generation: u64 = 0,
     pending_mu: std.c.pthread_mutex_t = std.c.PTHREAD_MUTEX_INITIALIZER,
     pending_error: ?struct { stage: mount.ErrorStage, text: []u8 } = null,
     pending_batches: std.ArrayList(mount.MountBatch) = .empty,
@@ -344,6 +345,7 @@ pub const MacosBackend = struct {
             }
 
             // Release any remaining unconsumed text handles & owned strings.
+            self.generation = batch.generation;
             batch.deinit(te.engine());
         }
         if (pending_error) |e| {
@@ -361,35 +363,35 @@ pub const MacosBackend = struct {
 
     fn onPressCb(userdata: ?*anyopaque, node_id: u32) callconv(.c) void {
         const self: *MacosBackend = @ptrCast(@alignCast(userdata.?));
-        if (self.engine_ptr) |eng| eng.postEvent(.{ .press = node_id });
+        if (self.engine_ptr) |eng| eng.postSurfaceEvent(self.generation, .{ .press = node_id });
     }
 
     fn onHoverCb(userdata: ?*anyopaque, node_id: u32, entered: u8) callconv(.c) void {
         const self: *MacosBackend = @ptrCast(@alignCast(userdata.?));
-        if (self.engine_ptr) |eng| eng.postEvent(.{ .hover = .{ .id = node_id, .entered = entered != 0 } });
+        if (self.engine_ptr) |eng| eng.postSurfaceEvent(self.generation, .{ .hover = .{ .id = node_id, .entered = entered != 0 } });
     }
 
     fn onActiveCb(userdata: ?*anyopaque, node_id: u32, pressed: u8) callconv(.c) void {
         const self: *MacosBackend = @ptrCast(@alignCast(userdata.?));
-        if (self.engine_ptr) |eng| eng.postEvent(.{ .active = .{ .id = node_id, .pressed = pressed != 0 } });
+        if (self.engine_ptr) |eng| eng.postSurfaceEvent(self.generation, .{ .active = .{ .id = node_id, .pressed = pressed != 0 } });
     }
 
     fn onFocusCb(userdata: ?*anyopaque, node_id: u32, focused: u8) callconv(.c) void {
         const self: *MacosBackend = @ptrCast(@alignCast(userdata.?));
-        if (self.engine_ptr) |eng| eng.postEvent(.{ .focus = .{ .id = node_id, .focused = focused != 0 } });
+        if (self.engine_ptr) |eng| eng.postSurfaceEvent(self.generation, .{ .focus = .{ .id = node_id, .focused = focused != 0 } });
     }
 
     fn onInputCb(userdata: ?*anyopaque, node_id: u32, text: ?[*]const u8, len: usize) callconv(.c) void {
         const self: *MacosBackend = @ptrCast(@alignCast(userdata.?));
         if (self.engine_ptr) |eng| {
             const slice: []const u8 = if (text != null and len > 0) text.?[0..len] else "";
-            eng.postInputChangeCopy(node_id, slice);
+            eng.postSurfaceEvent(self.generation, .{ .input_change = .{ .id = node_id, .text = eng.alloc.dupe(u8, slice) catch return } });
         }
     }
 
     fn onScrollCb(userdata: ?*anyopaque, node_id: u32, offset_y: f32, viewport_h: f32) callconv(.c) void {
         const self: *MacosBackend = @ptrCast(@alignCast(userdata.?));
-        if (self.engine_ptr) |eng| eng.postEvent(.{ .scroll = .{ .id = node_id, .offset_y = offset_y, .viewport_h = viewport_h } });
+        if (self.engine_ptr) |eng| eng.postSurfaceEvent(self.generation, .{ .scroll = .{ .id = node_id, .offset_y = offset_y, .viewport_h = viewport_h } });
     }
 
     fn onResizeCb(userdata: ?*anyopaque, w: f32, h: f32) callconv(.c) void {

@@ -135,7 +135,7 @@ const NshJsHostCallbacks = extern struct {
 };
 
 extern fn qjs_rt_create(cbs: *const NshJsHostCallbacks, userdata: ?*anyopaque, mem_limit_bytes: usize) ?*NshQjsRuntime;
-extern fn qjs_rt_callback_failed(rt: *NshQjsRuntime) c_int;
+extern fn qjs_rt_take_callback_failure(rt: *NshQjsRuntime) c_int;
 extern fn qjs_rt_destroy(rt: *NshQjsRuntime) void;
 extern fn qjs_rt_eval_module(
     rt: *NshQjsRuntime,
@@ -184,6 +184,7 @@ pub const QuickJsRuntime = struct {
     core: *Core,
     ui: *UiContext,
     qjs: *NshQjsRuntime,
+    reloading: bool = false,
     sink: ?core.mount.MountSink = null,
     sources: ?*const core.diagnostic.Sources = null,
     signals: std.ArrayList(reactive.Signal(u64)) = .empty,
@@ -246,7 +247,7 @@ pub const QuickJsRuntime = struct {
         const rc = qjs_rt_eval_module(self.qjs, filename, code.ptr, code.len, &err_buf, err_buf.len);
         if (rc != 0) {
             const msg = std.mem.sliceTo(&err_buf, 0);
-            std.debug.print("[QuickJS eval error] {s}\n", .{msg});
+            self.report("load", msg);
             return error.JsEvalFailed;
         }
     }
@@ -274,7 +275,7 @@ pub const QuickJsRuntime = struct {
         const loading = std.mem.eql(u8, kind, "load");
         if (!loading) detail.append("{s} callback\n", .{kind});
         detail.exception(msg, self.sources);
-        if (self.sink) |sink| sink.report(if (loading) .load else .runtime, detail.text());
+        if (self.sink) |sink| sink.report(if (loading and self.reloading) .reload else if (loading) .load else .runtime, detail.text());
         std.debug.print("[QuickJS {s} error] {s}\n", .{ kind, detail.text() });
     }
 
@@ -292,7 +293,7 @@ pub const QuickJsRuntime = struct {
     }
 
     pub fn checkCallbacks(self: *QuickJsRuntime) !void {
-        if (qjs_rt_callback_failed(self.qjs) != 0) return error.JsCallbackFailed;
+        if (qjs_rt_take_callback_failure(self.qjs) != 0) return error.JsCallbackFailed;
     }
 
     pub fn dispatchPress(self: *QuickJsRuntime, node_id: ops.NodeId) void {

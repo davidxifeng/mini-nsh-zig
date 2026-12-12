@@ -30,7 +30,7 @@ Build a full-featured, Zig-first UI framework inspired by [Native Shell](https:/
 - [x] Watch transitive dependencies. Keep the mounted app on compilation failure and retry on a relevant edit.
 - [x] Exercise reactive component props across files and align List accessor types with the runtime.
 - [x] Run headless UI assertions and offscreen AppKit screenshots without activating the application.
-- [ ] Add source locations, a development error overlay and recovery from link and runtime failures.
+- [x] Add source locations, a development error overlay and recovery from link and runtime failures.
 - [ ] Expand the supported TSX grammar, generate declarations from shared specs and test public API behavior against reference examples.
 - [ ] Provide project commands for creation, development, tracing, testing and release builds. Bundle named assets alongside code.
 

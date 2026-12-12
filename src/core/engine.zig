@@ -24,6 +24,7 @@ pub const UiEvent = union(enum) {
     scroll: struct { id: ops.NodeId, offset_y: f32, viewport_h: f32 },
     resize: mount.Size,
     reload_script: struct { code: []u8, sources: Sources = .{} },
+    build_error: []u8,
     shutdown,
 };
 
@@ -35,10 +36,14 @@ pub const ScriptHooks = struct {
     on_scroll: ?*const fn (script_ptr: *anyopaque, id: ops.NodeId, offset_y: f32, viewport_h: f32) void = null,
     on_bind_list_cells: ?*const fn (script_ptr: *anyopaque, binds: []const list_mod.CellBind) void = null,
     on_thread_exit: *const fn (script_ptr: *anyopaque) void,
+    check_callbacks: ?*const fn (*anyopaque) anyerror!void = null,
     on_reload: ?*const fn (init_ctx: *anyopaque, eng: *Engine, new_code: []const u8) anyerror!?*anyopaque = null,
 };
 
+const Queued = struct { event: UiEvent, generation: ?u64 };
+
 pub const Engine = struct {
+    generation: u64 = 0,
     alloc: std.mem.Allocator,
     graph: reactive.Graph,
     sources: Sources = .{},
@@ -50,7 +55,7 @@ pub const Engine = struct {
     // Event queue for dedicated Engine thread.
     mu: std.c.pthread_mutex_t = std.c.PTHREAD_MUTEX_INITIALIZER,
     cv: std.c.pthread_cond_t = std.c.PTHREAD_COND_INITIALIZER,
-    queue: std.ArrayList(UiEvent) = .empty,
+    queue: std.ArrayList(Queued) = .empty,
     running: bool = false,
     thread: ?std.Thread = null,
     engine_thread_id: ?std.Thread.Id = null,
@@ -92,7 +97,7 @@ pub const Engine = struct {
     pub fn deinit(self: *Engine) void {
         self.stopThread();
         _ = std.c.pthread_mutex_lock(&self.mu);
-        for (self.queue.items) |ev| self.freeEvent(ev);
+        for (self.queue.items) |q| self.freeEvent(q.event);
         self.queue.deinit(self.alloc);
         _ = std.c.pthread_mutex_unlock(&self.mu);
 
@@ -120,6 +125,13 @@ pub const Engine = struct {
     }
 
     fn commitAndSubmitWithHooks(self: *Engine, hook_script_ptr: ?*anyopaque) !mount.CommitStats {
+        const batch = try self.prepare(hook_script_ptr);
+        const stats = batch.stats;
+        self.sink.submit(batch);
+        return stats;
+    }
+
+    fn prepare(self: *Engine, hook_script_ptr: ?*anyopaque) !mount.MountBatch {
         const BindAdapter = struct {
             eng: *Engine,
             hook_sp: ?*anyopaque,
@@ -144,14 +156,13 @@ pub const Engine = struct {
         var adapter = BindAdapter{ .eng = self, .hook_sp = hook_script_ptr };
         const has_binder = (hook_script_ptr != null and self.script_hooks != null and self.script_hooks.?.on_bind_list_cells != null) or
             (self.script_bind_list_fn != null);
-        const batch = try self.core.commitWithBinder(
+        var batch = try self.core.commitWithBinder(
             self.text_engine,
             if (has_binder) &adapter else null,
             if (has_binder) BindAdapter.call else null,
         );
-        const stats = batch.stats;
-        self.sink.submit(batch);
-        return stats;
+        batch.generation = self.generation;
+        return batch;
     }
 
     /// Synchronous single-event step (used in headless tests).
@@ -189,6 +200,7 @@ pub const Engine = struct {
 
     fn freeEvent(self: *Engine, ev: UiEvent) void {
         switch (ev) {
+            .build_error => |text| self.alloc.free(text),
             .input_change => |ic| self.alloc.free(ic.text),
             .reload_script => |payload| {
                 self.alloc.free(payload.code);
@@ -200,9 +212,15 @@ pub const Engine = struct {
     }
 
     pub fn postEvent(self: *Engine, ev: UiEvent) void {
+        self.postSurfaceEvent(null, ev);
+    }
+
+    /// Dense node IDs are reused by a new VM. Native events carry the generation
+    /// actually displayed when the user interacted, including during a reload.
+    pub fn postSurfaceEvent(self: *Engine, generation: ?u64, ev: UiEvent) void {
         _ = std.c.pthread_mutex_lock(&self.mu);
         defer _ = std.c.pthread_mutex_unlock(&self.mu);
-        self.queue.append(self.alloc, ev) catch {
+        self.queue.append(self.alloc, .{ .event = ev, .generation = generation }) catch {
             self.freeEvent(ev);
             return;
         };
@@ -219,112 +237,125 @@ pub const Engine = struct {
         self.postEvent(.{ .reload_script = .{ .code = duped } });
     }
 
+    const Session = struct {
+        engine: *Engine,
+        script: ?*anyopaque = null,
+
+        fn close(self: Session, driver: *Engine) void {
+            if (self.script) |sp| self.engine.script_hooks.?.on_thread_exit(sp);
+            if (self.engine != driver) self.engine.deinit();
+        }
+
+        // A VM, its signals and its UiContext contain pointers into their engine.
+        // Stage a whole session at a stable address and publish just one batch.
+        fn replace(self: *Session, driver: *Engine, code: ?[]const u8, sources: *Sources) !void {
+            const hooks = driver.script_hooks.?;
+            const next = try Engine.init(driver.alloc, self.engine.core.viewport, driver.text_engine, driver.sink);
+            errdefer next.deinit();
+            next.script_hooks = hooks;
+            next.engine_thread_id = driver.engine_thread_id;
+            next.generation = self.engine.generation + @as(u64, @intFromBool(code != null));
+            std.mem.swap(Sources, &next.sources, sources);
+            const script = if (code) |bytes| try hooks.on_reload.?(hooks.init_ctx, next, bytes) else try hooks.on_thread_start(hooks.init_ctx, next);
+            errdefer if (script) |sp| hooks.on_thread_exit(sp);
+            if (script) |sp| if (hooks.check_callbacks) |check| try check(sp);
+            var batch = try next.prepare(script);
+            errdefer batch.deinit(next.text_engine);
+            if (script) |sp| if (hooks.check_callbacks) |check| try check(sp);
+            if (code != null) {
+                if (next.core.getNode(ops.ROOT_ID).?.children.items.len == 0) return error.EmptyMount;
+                try batch.replaceTree(self.engine.core.slots.items);
+            }
+            self.close(driver);
+            self.* = .{ .engine = next, .script = script };
+            driver.sink.submit(batch);
+            if (code != null) driver.sink.report(.clear, "");
+        }
+    };
+
+    fn failure(self: *Engine, stage: mount.ErrorStage, err: anyerror) void {
+        std.debug.print("[Engine] {s} error: {s}\n", .{ @tagName(stage), @errorName(err) });
+        // QuickJS already reported the symbolicated exception.
+        if (err != error.JsEvalFailed and err != error.JsCallbackFailed and err != error.InvalidArchive)
+            self.sink.report(stage, @errorName(err));
+    }
+
     fn engineThreadMain(self: *Engine) void {
         self.engine_thread_id = std.Thread.getCurrentId();
-
-        var hook_script_ptr: ?*anyopaque = null;
-        if (self.script_hooks) |hooks| {
-            hook_script_ptr = hooks.on_thread_start(hooks.init_ctx, self) catch |err| blk: {
-                std.debug.print("[Engine] script init error: {}\n", .{err});
-                break :blk null;
-            };
-        }
+        var live = Session{ .engine = self };
         defer {
-            if (hook_script_ptr) |sp| {
-                if (self.script_hooks) |hooks| {
-                    hooks.on_thread_exit(sp);
-                }
-            }
+            live.close(self);
             self.engine_thread_id = null;
         }
+        if (self.script_hooks != null and self.script_hooks.?.on_reload != null) {
+            live.replace(self, null, &self.sources) catch |err| self.failure(.load, err);
+        } else {
+            if (self.script_hooks) |hooks| {
+                live.script = hooks.on_thread_start(hooks.init_ctx, self) catch |err| {
+                    self.failure(.load, err);
+                    return;
+                };
+            }
+            _ = self.commitAndSubmitWithHooks(live.script) catch |err| self.failure(.load, err);
+        }
 
-        // Initial commit on engine thread so all TextEngine layouts happen off main thread.
-        _ = self.commitAndSubmitWithHooks(hook_script_ptr) catch {};
-
-        var local_events: std.ArrayList(UiEvent) = .empty;
-        defer local_events.deinit(self.alloc);
-
+        var events: std.ArrayList(Queued) = .empty;
+        defer events.deinit(self.alloc);
         while (true) {
             _ = std.c.pthread_mutex_lock(&self.mu);
-            while (self.queue.items.len == 0 and self.running) {
-                _ = std.c.pthread_cond_wait(&self.cv, &self.mu);
-            }
-            // Transfer ownership of queued payloads in one step. The next producer
-            // reuses the empty buffer from the previous engine turn.
-            std.mem.swap(std.ArrayList(UiEvent), &self.queue, &local_events);
-            const should_run = self.running;
+            while (self.queue.items.len == 0 and self.running) _ = std.c.pthread_cond_wait(&self.cv, &self.mu);
+            std.mem.swap(std.ArrayList(Queued), &self.queue, &events);
+            var stopping = !self.running;
             _ = std.c.pthread_mutex_unlock(&self.mu);
 
-            var got_shutdown = !should_run;
-            if (local_events.items.len > 0) {
-                // Coalesce burst resize events: only keep the latest resize in the batch.
-                var last_resize_idx: ?usize = null;
-                for (local_events.items, 0..) |ev, idx| {
-                    if (ev == .resize) last_resize_idx = idx;
-                }
-
-                self.graph.beginBatch();
-                for (local_events.items, 0..) |ev, idx| {
-                    if (ev == .shutdown) {
-                        got_shutdown = true;
-                    } else if (ev == .reload_script) {
-                        if (self.script_hooks) |hooks| {
-                            if (hooks.on_reload) |reload_fn| {
-                                if (hook_script_ptr) |sp| {
-                                    hooks.on_thread_exit(sp);
-                                    hook_script_ptr = null;
-                                }
-                                self.graph.resetRoot() catch {};
-                                self.ui.press_handlers.clearRetainingCapacity();
-                                self.ui.input_handlers.clearRetainingCapacity();
-                                var it = self.ui.owner_nodes.valueIterator();
-                                while (it.next()) |list| list.deinit(self.alloc);
-                                self.ui.owner_nodes.clearRetainingCapacity();
-                                self.core.clearRootChildren() catch {};
-                                self.sources.deinit(self.alloc);
-                                self.sources = ev.reload_script.sources;
-                                self.sink.report(.clear, "");
-                                hook_script_ptr = reload_fn(hooks.init_ctx, self, ev.reload_script.code) catch |err| blk: {
-                                    std.debug.print("[Engine] hot reload error: {}\n", .{err});
-                                    break :blk null;
-                                };
-                            }
-                        }
-                        if (self.script_hooks != null and self.script_hooks.?.on_reload != null) self.alloc.free(ev.reload_script.code) else self.freeEvent(ev);
-                    } else if (ev == .resize) {
-                        if (last_resize_idx == idx) {
-                            self.handleEventWithHooks(ev, hook_script_ptr);
-                        }
-                    } else if (ev == .scroll) {
-                        // Coalesce burst scroll events per scroll node: keep only the latest offset.
-                        var is_last_scroll = true;
-                        var j: usize = idx + 1;
-                        while (j < local_events.items.len) : (j += 1) {
-                            if (local_events.items[j] == .scroll and local_events.items[j].scroll.id == ev.scroll.id) {
-                                is_last_scroll = false;
-                                break;
-                            }
-                        }
-                        if (is_last_scroll) {
-                            self.handleEventWithHooks(ev, hook_script_ptr);
-                        }
-                    } else {
-                        self.handleEventWithHooks(ev, hook_script_ptr);
-                    }
-                    if (ev == .input_change) {
-                        self.alloc.free(ev.input_change.text);
+            // Build results form boundaries between coalesced event groups.
+            var start: usize = 0;
+            for (events.items, 0..) |*q, i| {
+                const ev = &q.event;
+                if (ev.* != .reload_script and ev.* != .build_error and ev.* != .shutdown) continue;
+                if (!stopping) {
+                    live.engine.dispatch(events.items[start..i], live.script);
+                    switch (ev.*) {
+                        .shutdown => stopping = true,
+                        .build_error => |msg| self.sink.report(.compile, msg),
+                        .reload_script => |*payload| {
+                            if (self.script_hooks != null and self.script_hooks.?.on_reload != null)
+                                live.replace(self, payload.code, &payload.sources) catch |err| self.failure(.reload, err);
+                        },
+                        else => unreachable,
                     }
                 }
-                self.graph.endBatch();
-                local_events.clearRetainingCapacity();
-
-                if (!got_shutdown) {
-                    _ = self.commitAndSubmitWithHooks(hook_script_ptr) catch {};
-                }
+                start = i + 1;
             }
-
-            if (got_shutdown) break;
+            if (!stopping) live.engine.dispatch(events.items[start..], live.script);
+            for (events.items) |q| self.freeEvent(q.event);
+            events.clearRetainingCapacity();
+            if (stopping) break;
         }
+    }
+
+    fn dispatch(self: *Engine, events: []const Queued, script: ?*anyopaque) void {
+        if (events.len == 0) return;
+        var last_resize: ?usize = null;
+        for (events, 0..) |q, i| {
+            if (q.event == .resize) last_resize = i;
+        }
+        self.graph.beginBatch();
+        var dirty = false;
+        outer: for (events, 0..) |q, i| {
+            if (q.generation) |gen| if (gen != self.generation) continue;
+            switch (q.event) {
+                .resize => if (i != last_resize.?) continue,
+                .scroll => |sc| for (events[i + 1 ..]) |later| {
+                    if (later.generation == q.generation and later.event == .scroll and later.event.scroll.id == sc.id) continue :outer;
+                },
+                else => {},
+            }
+            self.handleEventWithHooks(q.event, script);
+            dirty = true;
+        }
+        self.graph.endBatch();
+        if (dirty) _ = self.commitAndSubmitWithHooks(script) catch |err| self.failure(.runtime, err);
     }
 
     fn handleEventWithHooks(self: *Engine, ev: UiEvent, hook_script_ptr: ?*anyopaque) void {
@@ -356,7 +387,7 @@ pub const Engine = struct {
                 }
             },
             .resize => |sz| self.core.setViewport(sz),
-            .reload_script, .shutdown => {},
+            .reload_script, .build_error, .shutdown => {},
         }
     }
 

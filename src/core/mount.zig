@@ -97,10 +97,31 @@ pub const CommitStats = struct {
 };
 
 pub const MountBatch = struct {
+    generation: u64 = 0,
     alloc: std.mem.Allocator,
     items: []MountItem,
     owned_strings: [][]u8,
     stats: CommitStats,
+
+    pub fn replaceTree(self: *MountBatch, slots: anytype) !void {
+        var count: usize = 0;
+        for (slots[2..]) |slot| {
+            if (slot != null) count += 1;
+        }
+        if (count == 0) return;
+        const combined = try self.alloc.alloc(MountItem, count + self.items.len);
+        var index = count;
+        for (slots[2..]) |slot| {
+            if (slot) |node| {
+                index -= 1;
+                combined[index] = .{ .delete = .{ .id = node.id } };
+            }
+        }
+        @memcpy(combined[count..], self.items);
+        self.alloc.free(self.items);
+        self.items = combined;
+        self.stats.items_emitted = combined.len;
+    }
 
     pub fn deinit(self: *MountBatch, text_engine: ?TextEngine) void {
         if (text_engine) |te| {

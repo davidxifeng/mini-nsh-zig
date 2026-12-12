@@ -134,7 +134,7 @@ typedef struct NshJsHostCallbacks {
 } NshJsHostCallbacks;
 
 NshQjsRuntime* qjs_rt_create(const NshJsHostCallbacks* cbs, void* userdata, size_t mem_limit_bytes);
-int qjs_rt_callback_failed(NshQjsRuntime* rt);
+int qjs_rt_take_callback_failure(NshQjsRuntime* rt);
 void qjs_rt_destroy(NshQjsRuntime* rt);
 
 int qjs_rt_eval_module(

@@ -787,16 +787,13 @@ test "quickjs: bytecode compile + eval roundtrip" {
     try testing.expectEqualStrings("Val=8", eng.core.getNode(3).?.text_content);
 }
 
-test "engine: hot reload replaces script and mounted subtree cleanly" {
+test "engine: a failed reload preserves state and a successful one replaces the tree atomically" {
     const alloc = testing.allocator;
     var mock_te = core.mount.MockTextEngine{};
 
     const ReloadSink = struct {
         alloc: std.mem.Allocator,
-        mu: std.c.pthread_mutex_t = std.c.PTHREAD_MUTEX_INITIALIZER,
-        cv: std.c.pthread_cond_t = std.c.PTHREAD_COND_INITIALIZER,
         batches: std.ArrayList(core.mount.MountBatch) = .empty,
-        saw_v2: bool = false,
 
         fn deinit(self: *@This(), te: core.mount.TextEngine) void {
             for (self.batches.items) |*b| b.deinit(te);
@@ -807,22 +804,7 @@ test "engine: hot reload replaces script and mounted subtree cleanly" {
         }
         fn submitImpl(ptr: *anyopaque, batch: core.mount.MountBatch) void {
             const self: *@This() = @ptrCast(@alignCast(ptr));
-            _ = std.c.pthread_mutex_lock(&self.mu);
-            defer _ = std.c.pthread_mutex_unlock(&self.mu);
-            for (batch.items) |item| {
-                if (item == .text and std.mem.eql(u8, item.text.content, "v2")) {
-                    self.saw_v2 = true;
-                }
-            }
-            self.batches.append(self.alloc, batch) catch {};
-            _ = std.c.pthread_cond_broadcast(&self.cv);
-        }
-        fn waitV2(self: *@This()) void {
-            _ = std.c.pthread_mutex_lock(&self.mu);
-            defer _ = std.c.pthread_mutex_unlock(&self.mu);
-            while (!self.saw_v2) {
-                _ = std.c.pthread_cond_wait(&self.cv, &self.mu);
-            }
+            self.batches.append(self.alloc, batch) catch unreachable;
         }
     };
 
@@ -839,9 +821,11 @@ test "engine: hot reload replaces script and mounted subtree cleanly" {
             const qjs = try js.quickjs.QuickJsRuntime.init(c.alloc, &e.ui);
             errdefer qjs.deinit();
             try qjs.evalModule("v1.js",
-                \\import { ROOT_ID, createText, insert } from "nsh";
+                \\import { ROOT_ID, createText, insert, onPress, setText } from "nsh";
                 \\const t = createText("v1");
                 \\insert(ROOT_ID, t);
+                \\let n = 0;
+                \\onPress(t, () => setText(t, "n=" + ++n));
             );
             return qjs;
         }
@@ -873,15 +857,66 @@ test "engine: hot reload replaces script and mounted subtree cleanly" {
         .on_reload = Ctx.onReload,
     });
 
+    eng.postSurfaceEvent(0, .{ .press = 2 });
     eng.postReloadScriptCopy(
         \\import { ROOT_ID, createText, insert } from "nsh";
+        \\insert(ROOT_ID, createText("partial"));
+        \\throw new Error("do not publish");
+    );
+    eng.postSurfaceEvent(0, .{ .press = 2 });
+    eng.postReloadScriptCopy(
+        \\import { ROOT_ID, createText, insert, onPress, setText } from "nsh";
         \\const t = createText("v2");
         \\insert(ROOT_ID, t);
+        \\let n = 0;
+        \\onPress(t, () => setText(t, "new=" + ++n));
     );
-    rsink.waitV2();
+    eng.postSurfaceEvent(0, .{ .press = 2 });
+    eng.postSurfaceEvent(1, .{ .press = 2 });
     eng.stopThread();
 
-    try testing.expect(rsink.saw_v2);
+    var seen: usize = 0;
+    const expected = [_][]const u8{ "v1", "n=1", "n=2", "v2", "new=1" };
+    for (rsink.batches.items) |batch| {
+        for (batch.items) |item| if (item == .text) {
+            try testing.expect(seen < expected.len);
+            try testing.expectEqualStrings(expected[seen], item.text.content);
+            if (seen == 3) try testing.expect(batch.items[0] == .delete);
+            seen += 1;
+        };
+    }
+    try testing.expectEqual(expected.len, seen);
+}
+
+test "QuickJS: exceptions are consumed at the turn boundary and later presses still work" {
+    const alloc = testing.allocator;
+    var te = core.mount.MockTextEngine{};
+    var rec = RecordingSink.init(alloc);
+    defer rec.deinit(te.engine());
+    const eng = try core.engine.Engine.init(alloc, .{ .w = 200, .h = 100 }, te.engine(), rec.sink());
+    defer eng.deinit();
+    const rt = try js.quickjs.QuickJsRuntime.init(alloc, &eng.ui);
+    defer rt.deinit();
+    try rt.evalModule("recover.js",
+        \\import { ROOT_ID, createText, insert, onPress, setText } from "nsh";
+        \\const t=createText("Ready");
+        \\insert(ROOT_ID,t);
+        \\let n=0;
+        \\onPress(t, () => {
+        \\  if (++n===1) throw new Error("sync");
+        \\  if (n===2) return Promise.resolve().then(() => { throw new Error("async"); });
+        \\  Promise.reject(new Error("caught")).catch(() => setText(t, "Recovered"));
+        \\});
+    );
+    _ = try eng.commitAndSubmit();
+    for (0..2) |_| {
+        rt.dispatchPress(2);
+        try testing.expectError(error.JsCallbackFailed, rt.checkCallbacks());
+    }
+    rt.dispatchPress(2);
+    try rt.checkCallbacks();
+    _ = try eng.commitAndSubmit();
+    try testing.expectEqualStrings("Recovered", eng.core.getNode(2).?.text_content);
 }
 
 test "tailwind: parses layout, spacing, colors, arbitrary hex, and state prefixes" {

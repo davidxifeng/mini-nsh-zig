@@ -207,6 +207,7 @@ pub fn main(init: std.process.Init) !void {
         try qjs.evalBytecode(compiled);
         const init_stats = try eng.commitAndSubmit();
         const t_mount_1 = nowNs();
+        try qjs.checkCallbacks();
 
         const nodes_after_mount = eng.ui.next_id;
         std.debug.print(
@@ -252,6 +253,7 @@ pub fn main(init: std.process.Init) !void {
                 const tf0 = nowNs();
                 const st = try eng.stepEvent(.{ .scroll = .{ .id = lid, .offset_y = offset_y, .viewport_h = list_vh } });
                 const tf1 = nowNs();
+                try qjs.checkCallbacks();
                 frame_us[f_idx] = (tf1 - tf0) / 1000;
                 if (st.layout_ran) total_outer_layout += 1;
                 total_cell_layouts += st.list_cell_layouts;
@@ -367,6 +369,7 @@ pub fn main(init: std.process.Init) !void {
                 const qjs = try mini_nsh.js.quickjs.QuickJsRuntime.init(c.alloc, &e.ui);
                 errdefer qjs.deinit();
                 qjs.sink = e.sink;
+                qjs.reloading = e.generation != 0;
                 qjs.sources = &e.sources;
                 try qjs.evalBytecode(new_code);
                 return qjs;
@@ -392,6 +395,11 @@ pub fn main(init: std.process.Init) !void {
                 r.bindListCells(binds);
             }
 
+            fn check(sp: *anyopaque) anyerror!void {
+                const r: *mini_nsh.js.quickjs.QuickJsRuntime = @ptrCast(@alignCast(sp));
+                try r.checkCallbacks();
+            }
+
             fn onExit(sp: *anyopaque) void {
                 const r: *mini_nsh.js.quickjs.QuickJsRuntime = @ptrCast(@alignCast(sp));
                 r.deinit();
@@ -411,6 +419,7 @@ pub fn main(init: std.process.Init) !void {
             .on_bind_list_cells = JsLaunchCtx.onBindListCells,
             .on_thread_exit = JsLaunchCtx.onExit,
             .on_reload = JsLaunchCtx.onReload,
+            .check_callbacks = JsLaunchCtx.check,
         });
 
         var watch_stop = std.atomic.Value(bool).init(false);
@@ -755,7 +764,7 @@ fn watchProject(watch: *project.Watch, io: std.Io, entry: []const u8, lower: boo
         var report = core.diagnostic.Report{};
         const next = project.build(watch.alloc, io, entry, lower, watch, &sources, &report) catch |err| {
             sources.deinit(watch.alloc);
-            eng.sink.report(.compile, report.text());
+            eng.postEvent(.{ .build_error = watch.alloc.dupe(u8, report.text()) catch continue });
             std.debug.print("[watch] {s}: {}. Keeping the current UI.\n", .{ entry, err });
             continue;
         };
