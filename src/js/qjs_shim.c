@@ -83,6 +83,7 @@ struct NshQjsRuntime {
     struct CanvasRecorder *recording;
     JSValue keymap, gpu;
     JSValue splitter_handlers, scroll_handlers, legacy_scroll_handlers, layout_handlers, ready_handlers, animation_replies, animate_style, animate_uniforms, animate_layout, animated_views;
+    JSValue image_handlers[4];
     JSValue touch_dispatch, touch_handlers[NshPointerPhaseCount];
     uint32_t render_depth;
     uint32_t next_context;
@@ -1167,6 +1168,40 @@ static bool bind_indexed(JSContext *ctx, JSValue *table, uint32_t id, JSValue va
     return true;
 }
 
+// The engine has already discarded completions for removed nodes or
+// superseded sources. Read handlers at delivery time, including onLoadEnd.
+void qjs_rt_image_load(NshQjsRuntime *rt, uint32_t id, uint8_t phase, double w, double h) {
+    JSContext *ctx = rt->ctx;
+    const int slots[] = {phase < 2 ? phase : 2, 3};
+    const int count = phase == 0 ? 1 : 2;
+    for (int i = 0; i < count; ++i) {
+        const int slot = slots[i];
+        if (JS_IsUndefined(rt->image_handlers[slot])) continue;
+        JSValue fn = JS_GetPropertyUint32(ctx, rt->image_handlers[slot], id);
+        if (JS_IsFunction(ctx, fn)) {
+            JSValue arg = JS_UNDEFINED;
+            if (slot == 1) {
+                arg = JS_NewObject(ctx);
+                JSValue size = JS_NewObject(ctx);
+                JS_SetPropertyStr(ctx, size, "width", JS_NewFloat64(ctx,w));
+                JS_SetPropertyStr(ctx, size, "height", JS_NewFloat64(ctx,h));
+                JS_SetPropertyStr(ctx, arg, "size", size);
+            } else if (slot == 2) {
+                arg = JS_NewObject(ctx);
+                JS_SetPropertyStr(ctx, arg, "message", JS_NewString(ctx, phase == 3 ?
+                    "Remote image access denied" : "Could not load image"));
+                if (phase == 3) JS_SetPropertyStr(ctx, arg, "code", JS_NewString(ctx,"ERR_ACCESS_DENIED"));
+            }
+            JSValue result = invoke_callback(ctx, fn, JS_IsUndefined(arg) ? 0 : 1, &arg);
+            JS_FreeValue(ctx,arg);
+            if (JS_IsException(result)) report_callback_error(ctx,"image");
+            JS_FreeValue(ctx,result);
+        }
+        JS_FreeValue(ctx,fn);
+    }
+    qjs_rt_drain_jobs(rt);
+}
+
 #include "qjs_slider.inc"
 
 extern void nsh_splitter(void *, uint32_t, bool, double, double, double);
@@ -1338,6 +1373,10 @@ static void apply_rt_prop(JSContext* ctx, NshQjsRuntime* rt, uint32_t id, const 
         rt->cbs.set_image(rt->userdata, id, NULL, 0, fit, 0, 0);
     } else if (!strncmp(name, "onTouch", 7) || !strcmp(name,"onContextMenu")) {
         bind_touch(rt, id, name, val);
+    } else if (!strcmp(name,"onLoadStart") || !strcmp(name,"onLoad") || !strcmp(name,"onError") || !strcmp(name,"onLoadEnd")) {
+        int slot = !strcmp(name,"onLoadStart") ? 0 : !strcmp(name,"onLoad") ? 1 : !strcmp(name,"onError") ? 2 : 3;
+        if (bind_indexed(ctx, &rt->image_handlers[slot], id, val))
+            rt->cbs.listen(rt->userdata, id, 10, 1);
     } else if (!strcmp(name, "onLayout")) {
         rt->cbs.listen(rt->userdata, id, 6, bind_indexed(ctx, &rt->layout_handlers, id, val));
     } else if (strcmp(name, "onPress") == 0 && JS_IsFunction(ctx, val)) {
@@ -2614,6 +2653,7 @@ NshQjsRuntime* qjs_rt_create(const NshJsHostCallbacks* cbs, void* userdata, size
     rt->http_api = rt->http_handler = JS_UNDEFINED;
     rt->codecs = JS_UNDEFINED;
     rt->picker = JS_UNDEFINED;
+    for (int i = 0; i < 4; i++) rt->image_handlers[i] = JS_UNDEFINED;
     for (int i = 0; i < NshPointerPhaseCount; i++) rt->touch_handlers[i] = JS_UNDEFINED;
     rt->shell_handler = rt->popup_handler = rt->menu_handler = rt->splitter_handlers = rt->scroll_handlers = rt->legacy_scroll_handlers = rt->animate_uniforms = rt->animate_layout = rt->animate_style = rt->animated_views = rt->animation_replies = rt->touch_dispatch = rt->ready_handlers = rt->layout_handlers = rt->keymap = rt->gpu = JS_UNDEFINED;
     rt->cbs = *cbs;
@@ -2706,6 +2746,7 @@ void qjs_rt_destroy(NshQjsRuntime* rt) {
     JS_FreeValue(rt->ctx, rt->popup_handler);
     JS_FreeValue(rt->ctx, rt->menu_handler);
     JS_FreeValue(rt->ctx, rt->splitter_handlers);
+    for (int i = 0; i < 4; i++) JS_FreeValue(rt->ctx, rt->image_handlers[i]);
     JS_FreeValue(rt->ctx, rt->ready_handlers);
     JS_FreeValue(rt->ctx, rt->scroll_handlers);
     JS_FreeValue(rt->ctx, rt->legacy_scroll_handlers);
@@ -2887,6 +2928,7 @@ void qjs_rt_remove_handlers(NshQjsRuntime* rt, uint32_t node_id) {
     for (int i = 0; i < NshPointerPhaseCount; i++) remove_indexed(rt->ctx, rt->touch_handlers[i], node_id);
     remove_indexed(rt->ctx, rt->animated_views, node_id);
     remove_indexed(rt->ctx, rt->splitter_handlers, node_id);
+    for (int i = 0; i < 4; i++) remove_indexed(rt->ctx, rt->image_handlers[i], node_id);
     remove_indexed(rt->ctx, rt->ready_handlers, node_id);
     remove_indexed(rt->ctx, rt->scroll_handlers, node_id);
     remove_indexed(rt->ctx, rt->legacy_scroll_handlers, node_id);

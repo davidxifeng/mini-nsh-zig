@@ -166,12 +166,12 @@ pub const Plan = struct {
         tasks.virtual_ns = end;
     }
 
-    fn drainEdits(eng: *core.engine.Engine, surface: *macos.MacosBackend, runtime: ?*mini.js.quickjs.QuickJsRuntime) !void {
+    fn drainSurfaceEvents(eng: *core.engine.Engine, surface: *macos.MacosBackend, runtime: ?*mini.js.quickjs.QuickJsRuntime) !void {
         var rounds: usize = 0;
-        while (surface.test_editor_events) {
-            if (rounds >= 100) return error.EditorEventLoop;
+        while (surface.test_surface_events) {
+            if (rounds >= 100) return error.SurfaceEventLoop;
             rounds += 1;
-            surface.test_editor_events = false;
+            surface.test_surface_events = false;
             _ = try eng.stepReady();
             if (runtime) |rt| try rt.checkCallbacks();
         }
@@ -189,7 +189,7 @@ pub const Plan = struct {
         if (runtime) |rt| try rt.checkCallbacks();
 
         for (steps) |step| {
-            if (native) |surface| try drainEdits(eng, surface, runtime);
+            if (native) |surface| try drainSurfaceEvents(eng, surface, runtime);
             if (native) |surface| if (surface.test_cancel) |cancel| {
                 surface.test_cancel = null;
                 var event = cancel;
@@ -381,7 +381,7 @@ pub const Plan = struct {
                     std.debug.print("[test] editor '{s}' failed {s}\n", .{ name, action });
                     return error.EditorMismatch;
                 }
-                try drainEdits(eng, surface, runtime);
+                try drainSurfaceEvents(eng, surface, runtime);
                 continue;
             }
             if (step == .select_text) {
@@ -774,7 +774,7 @@ pub const Plan = struct {
             }
         }
         if (eng.core.getNode(ops.ROOT_ID).?.children.items.len == 0) return error.EmptyMount;
-        if (native) |surface| try drainEdits(eng, surface, runtime);
+        if (native) |surface| try drainSurfaceEvents(eng, surface, runtime);
         return initial;
     }
 };

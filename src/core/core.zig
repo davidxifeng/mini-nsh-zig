@@ -72,6 +72,8 @@ const Node = struct {
     visual_dirty: bool = true,
     text_dirty: bool = false,
     image_dirty: bool = false,
+    image_revision: u32 = 0,
+    image_pending: bool = false,
     events_dirty: bool = false,
     input_value_dirty: bool = false,
     input_placeholder_dirty: bool = false,
@@ -180,6 +182,7 @@ pub const Core = struct {
     native_poll: ?struct { ptr: *anyopaque, run: *const fn (*anyopaque, u64) void } = null,
     tasks: @import("tasks.zig").Scheduler = .{},
     timing: ?*trace.Phases = null,
+    image_load: ?struct { ptr: *anyopaque, run: *const fn (*anyopaque, ops.ImageLoad) void } = null,
     shader_ready: ?struct { ptr: *anyopaque, run: *const fn (*anyopaque, ops.NodeId, u32) void } = null,
     touch_action: ?struct { ptr: *anyopaque, run: *const fn (*anyopaque, Touch, []const Touch) void } = null,
     layout_event: ?struct { ptr: *anyopaque, queue: *const fn (*anyopaque, u32, mount.Rect) anyerror!void } = null,
@@ -1221,6 +1224,9 @@ pub const Core = struct {
                     if (!std.mem.eql(u8, node.image_src, src)) {
                         if (node.image_src.len > 0) self.alloc.free(node.image_src);
                         node.image_src = try self.alloc.dupe(u8, src);
+                        node.image_revision +%= 1;
+                        if (node.image_revision == 0) node.image_revision = 1;
+                        node.image_pending = src.len != 0;
                         node.image_dirty = true;
                     }
                 }
@@ -1349,6 +1355,7 @@ pub const Core = struct {
                     .touch => node.event_mask.touch = li.enabled,
                     .hint => node.event_mask.hint = li.enabled,
                     .context_menu => node.event_mask.context_menu = li.enabled,
+                    .image_load => node.event_mask.image_load = li.enabled,
                     .layout => node.event_mask.layout = li.enabled,
                 }
                 node.events_dirty = true;
@@ -1708,9 +1715,11 @@ pub const Core = struct {
             try items.append(self.alloc, .{ .image = .{
                 .id = id,
                 .src = src_dup,
+                .request = if (node.image_pending and node.event_mask.image_load) node.image_revision else 0,
                 .fit = node.style.object_fit orelse node.image_fit,
                 .tint = node.style.tint_color,
             } });
+            node.image_pending = false;
         }
 
         if (node.tag == .input) {

@@ -1508,7 +1508,7 @@ float macos_surface_scale(NshMacSurface* surface) {
     return (float)(surface->window.backingScaleFactor ?: 1.0);
 }
 
-void macos_view_set_image(NshMacSurface* surface, uint32_t node_id, const char* src, size_t len, uint8_t fit, const uint8_t* bytes, size_t count, uint64_t hash, const float* tint) {
+void macos_view_set_image(NshMacSurface* surface, uint32_t node_id, const char* src, size_t len, uint8_t fit, const uint8_t* bytes, size_t count, uint64_t hash, const float* tint, double* pixels) {
     if (!surface) return;
     NshHostView* v = surface->views[@(node_id)];
     if (!v || v.tagKind != 4) return;
@@ -1538,13 +1538,25 @@ void macos_view_set_image(NshMacSurface* surface, uint32_t node_id, const char* 
                         img = [img imageWithSymbolConfiguration:cfg] ?: img;
                     }
                 }
-            } else if (![key hasPrefix:@"asset:/"]) {
+            } else if (![key hasPrefix:@"asset:/"] && ![key hasPrefix:@"https://"] && ![key hasPrefix:@"http://"]) {
                 img = [[NSImage alloc] initWithContentsOfFile:key];
             }
             if (img) {
                 NSUInteger cost = (NSUInteger)(MAX(1, img.size.width) * MAX(1, img.size.height) * 4);
                 [surface->imageCache setObject:img forKey:key cost:cost];
             }
+        }
+    }
+    if (pixels && img) {
+        // Raster dimensions describe the variant actually loaded. Keep SVG
+        // and system vector symbols in points, independent of display scale.
+        pixels[0] = img.size.width;
+        pixels[1] = img.size.height;
+        for (NSImageRep *rep in img.representations) {
+            if (![rep isKindOfClass:NSBitmapImageRep.class]) continue;
+            pixels[0] = rep.pixelsWide;
+            pixels[1] = rep.pixelsHigh;
+            break;
         }
     }
     v.imageObj = img;

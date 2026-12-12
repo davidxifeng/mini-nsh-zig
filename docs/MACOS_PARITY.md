@@ -106,6 +106,8 @@ The macOS build shares markdown-rs with NSH. Zig reads borrowed syntax nodes and
 - The [code block fixture](../tests/compat/CodeSyntax.tsx) shares the Editor grammar and palette, tests explicit inline tokens, changes languages and checks selection when a block grows or is replaced. The real Sakura MarkdownView code stream reuses the completed line, reparses the partial line and adds a comment. Highlighting is cached per mounted block. Recycling a block for new content can require a new parse.
 - The offscreen panel verifies selection and links with UTF-16 offsets. A detached mymd image probe also checks rendered pixels. Markdown alone grants no file access or remote image downloads.
 
+The [image loading fixture](../tests/compat/ImageLoad.tsx) verifies source dimensions, failure callbacks, remote URL denial, cached reloads and fitting changes. Only observed image requests enqueue results, tagged by surface and source revision. Local decoding still runs on the macOS UI thread.
+
 Selection currently stays within a block. Task markers are read-only. Tables use tabs, math displays TeX and raw HTML remains literal. Streaming repairs common unfinished emphasis runs. Full syntax repair, header styling, remote images, MDX, plugins and selection across blocks remain open. The full editor and settings workflows still require separate work.
 
 ### Writing sessions

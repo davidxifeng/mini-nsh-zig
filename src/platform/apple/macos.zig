@@ -84,7 +84,7 @@ const macos_c = struct {
         transition_ms: u16,
     ) void;
     extern fn macos_surface_scale(surface: *NshMacSurface) f32;
-    extern fn macos_view_set_image(surface: *NshMacSurface, node_id: u32, src: ?[*]const u8, len: usize, fit: u8, bytes: ?[*]const u8, count: usize, hash: u64, tint: ?*const [4]f32) void;
+    extern fn macos_view_set_image(surface: *NshMacSurface, node_id: u32, src: ?[*]const u8, len: usize, fit: u8, bytes: ?[*]const u8, count: usize, hash: u64, tint: ?*const [4]f32, pixels: ?*[2]f64) void;
     extern fn macos_view_set_text(
         surface: *NshMacSurface,
         node_id: u32,
@@ -166,7 +166,7 @@ pub const MacosBackend = struct {
     test_hover: ?u32 = null,
     test_splitter: ?core.resizable.Event = null,
     test_cancel: ?core.touch.Event = null,
-    test_editor_events: bool = false,
+    test_surface_events: bool = false,
     test_ready: bool = false,
     test_wait_shader: bool = false,
     keys: []core.keymap.Binding = &.{},
@@ -559,7 +559,27 @@ pub const MacosBackend = struct {
                         const p: ?[*]const u8 = if (im.src.len > 0) im.src.ptr else null;
                         const asset = if (batch.assets) |store| store.image(im.src, macos_c.macos_surface_scale(self.surface)) else null;
                         const tint: ?[4]f32 = if (im.tint) |t| .{ t.r, t.g, t.b, t.a } else null;
-                        macos_c.macos_view_set_image(self.surface, im.id, p, im.src.len, @backingInt(im.fit), if (asset) |a| a.bytes.ptr else null, if (asset) |a| a.bytes.len else 0, if (asset) |a| a.hash else 0, if (tint) |*rgba| rgba else null);
+                        var pixels = [2]f64{ 0, 0 };
+                        const observe = im.request != 0 and self.engine_ptr != null;
+                        if (observe) {
+                            if (self.offscreen) self.test_surface_events = true;
+                            self.engine_ptr.?.postSurfaceEvent(self.generation, .{ .image_load = .{
+                                .id = im.id,
+                                .revision = im.request,
+                                .phase = .start,
+                            } });
+                        }
+                        macos_c.macos_view_set_image(self.surface, im.id, p, im.src.len, @backingInt(im.fit), if (asset) |a| a.bytes.ptr else null, if (asset) |a| a.bytes.len else 0, if (asset) |a| a.hash else 0, if (tint) |*rgba| rgba else null, if (observe) &pixels else null);
+                        if (observe) {
+                            const remote = std.mem.startsWith(u8, im.src, "https://") or std.mem.startsWith(u8, im.src, "http://");
+                            self.engine_ptr.?.postSurfaceEvent(self.generation, .{ .image_load = .{
+                                .id = im.id,
+                                .revision = im.request,
+                                .phase = if (pixels[0] > 0 and pixels[1] > 0) .loaded else if (remote) .denied else .failed,
+                                .width = pixels[0],
+                                .height = pixels[1],
+                            } });
+                        }
                     },
                     .choice_value => |v| macos_c.macos_choice_value(self.surface, v.id, v.text.ptr, v.text.len),
                     .request_focus => |id| macos_c.macos_request_focus(self.surface, id),
@@ -803,7 +823,7 @@ pub const MacosBackend = struct {
         const self: *MacosBackend = @ptrCast(@alignCast(userdata.?));
         if (self.engine_ptr) |eng| {
             const slice: []const u8 = if (text != null and len > 0) text.?[0..len] else "";
-            if (self.offscreen) self.test_editor_events = true;
+            if (self.offscreen) self.test_surface_events = true;
             eng.postSurfaceEvent(self.generation, .{ .input_change = .{ .id = node_id, .submit = submit != 0, .text = eng.alloc.dupe(u8, slice) catch return } });
         }
     }

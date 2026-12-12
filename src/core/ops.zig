@@ -303,6 +303,15 @@ pub const EventKind = enum(u8) {
     touch = 7,
     hint = 8,
     context_menu = 9,
+    image_load = 10,
+};
+
+pub const ImageLoad = struct {
+    id: NodeId,
+    revision: u32,
+    phase: enum(u8) { start, loaded, failed, denied },
+    width: f64 = 0,
+    height: f64 = 0,
 };
 
 pub const InputAction = enum(u8) { submit = 3, focus = 4, blur = 5, press_outside = 7, menu_hover = 8, hint = 9 };
@@ -318,7 +327,8 @@ pub const EventMask = packed struct(u16) {
     touch: bool = false,
     hint: bool = false,
     context_menu: bool = false,
-    reserved: u6 = 0,
+    image_load: bool = false,
+    reserved: u5 = 0,
 
     pub fn eql(a: EventMask, b: EventMask) bool {
         return @as(u16, @bitCast(a)) == @as(u16, @bitCast(b));

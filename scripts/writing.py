@@ -123,3 +123,6 @@ mount(() => <Text>{passed} passed</Text>);
                 "--editor", 'writing-editor {"insert":"x"}', "--expect-no-id", "writing-image",
                 "--editor", 'writing-editor {"key":"undo"}', "--expect-label", "writing-image cover",
                 "--press-id", "mode-edit", "--editor", "document-editor " + json.dumps(dict(expect=photo)))
+        writing("![broken](data:image/png;base64,AA==)",
+                "--editor", r'writing-editor {"expect":"\ufffc"}',
+                "--expect-no-id", "writing-image", "--expect-text", "broken")

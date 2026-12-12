@@ -267,6 +267,10 @@ run_case tests/compat/Editor.tsx --viewport 360x300 --expect-label "ed Body" \
   --press-id lock --press-id insert --editor 'ed {"insert":"Q","expect":"A你好\n行🍏Z"}' \
   --press-id external --editor 'ed {"expect":"new\nbody"}' --expect-text 'edits 7' \
   --press-id close --press-id check --expect-text released
+run_case tests/compat/ImageLoad.tsx --viewport 300x260 --expect-text '[48x24]' --press-id fit \
+  --press-id broken --expect-text '[48x24][error]' --press-id clear --press-id denied \
+  --expect-text '[48x24][error][ERR_ACCESS_DENIED]' --press-id reload \
+  --expect-text '[48x24][error][ERR_ACCESS_DENIED][48x24]' --screenshot "$tmp/image.png"
 run_case tests/compat/MarkdownImages.tsx --viewport 240x160 --expect-frame "label:cover 0 0 48 24" \
   --expect-text unresolved --expect-text invalid --click "18 10" --expect-text "image cover" \
   --click "18 10" --expect-text "link #target"

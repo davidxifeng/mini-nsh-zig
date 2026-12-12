@@ -68,7 +68,7 @@ void macos_view_set_visual(
     uint16_t transition_ms
 );
 float macos_surface_scale(NshMacSurface* surface);
-void macos_view_set_image(NshMacSurface* surface, uint32_t node_id, const char* src, size_t len, uint8_t fit, const uint8_t* bytes, size_t count, uint64_t hash, const float* tint);
+void macos_view_set_image(NshMacSurface* surface, uint32_t node_id, const char* src, size_t len, uint8_t fit, const uint8_t* bytes, size_t count, uint64_t hash, const float* tint, double* pixels);
 void macos_view_set_text(
     NshMacSurface* surface,
     uint32_t node_id,
