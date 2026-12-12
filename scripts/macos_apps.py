@@ -354,6 +354,19 @@ mount(() => <View>
 </View>);
 """, ["--expect-text", "Save", "--press-id", "save", "--expect-text", "Saved", "--expect-absent", "Save"],
           lambda root: copy(root, "sakura", "nsh.json", "theme.json", "src/ui/Button.tsx", "src/ui/Icon.tsx", "src/ui/Progress.tsx"))
+    probe(directory, "sakura-popover", """
+import { mount, Text, View } from "nsh";
+import { Popover } from "./src/ui/Popover";
+mount(() => <View style={{width:400,height:300}}>
+  <Popover placement="bottom" align="start" trigger={<View testID="tools" style={{width:120,height:30}}/>}>
+    <Text>Voice tools</Text>
+  </Popover>
+</View>);
+""", ["--viewport", "400x300", "--expect-absent", "Voice tools", "--click", "25 15",
+      "--advance-ms", "150", "--expect-text", "Voice tools", "--click", "350 250",
+      "--advance-ms", "149", "--expect-text", "Voice tools", "--advance-ms", "1", "--expect-absent", "Voice tools",
+      "--click", "25 15", "--key", "escape", "--advance-ms", "150", "--expect-absent", "Voice tools"],
+          lambda root: copy(root, "sakura", "nsh.json", "theme.json", "src/ui/Popover.tsx", "src/ui/motion.ts"))
     probe(directory, "sakura-dialog", """
 import { mount, signal, Text, View } from "nsh";
 import { Dialog } from "./src/ui/Dialog";

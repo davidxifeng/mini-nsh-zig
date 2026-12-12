@@ -664,6 +664,10 @@ declare module "nsh/base" {
     children?: JSX.Element;
   }
   export interface PopoverProps extends PopupProps {
+    popupStartingClass?: string;
+    popupStartingStyle?: Style;
+    popupEndingClass?: string;
+    popupEndingStyle?: Style;
     trigger?: JSX.Element;
     anchor?: import("nsh").ViewRef | null;
     placement?: Placement;

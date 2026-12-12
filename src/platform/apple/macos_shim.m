@@ -488,6 +488,7 @@ extern void nsh_macos_splitter(void *, uint32_t, uint8_t);
 }
 
 - (NSView*)hitTest:(NSPoint)point {
+    if (self.tagKind == 10 && self.pointerEvents == 2) return nil;
     NSView *hit = [super hitTest:point];
     if (!hit) return nil;
     // Only a candidate checks inheritance. A child with explicit auto can

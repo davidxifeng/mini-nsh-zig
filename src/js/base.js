@@ -630,6 +630,69 @@ export function Sheet(props) {
   return owner;
 }
 
+// Decode the two transient states once at mount. One native value drives
+// every channel. Returning to zero interrupts an exit without a remount.
+function popupTransition(props) {
+  function look(classes, style) {
+    const result = {};
+    for (const token of (classes ?? "").split(/\s+/)) {
+      const match = /^(-?)(opacity|scale|translate-x|translate-y)-(\d+(?:\.\d+)?)$/.exec(token);
+      if (!match) continue;
+      const amount = Number(match[3]) * (match[1] ? -1 : 1);
+      if (match[2] === "opacity" || match[2] === "scale") result[match[2]] = amount/100;
+      else result[match[2] === "translate-x" ? "translateX" : "translateY"] = amount*4;
+    }
+    if (typeof style?.opacity === "number") result.opacity = style.opacity;
+    if (style?.translate) [result.translateX,result.translateY] = style.translate;
+    for (const part of style?.transform ?? [])
+      for (const key of Object.keys(part)) if (typeof part[key] === "number") result[key] = part[key];
+    return result;
+  }
+  const start = look(props.popupStartingClass,props.popupStartingStyle);
+  const end = look(props.popupEndingClass,props.popupEndingStyle);
+  const keys = Object.keys({...start,...end});
+  if (!keys.length || reduceMotion()) return;
+  const classes = props.popupClass ?? "";
+  const time = /(?:^|\s)duration-(\d+)(?:\s|$)/.exec(classes);
+  const duration = props.popupStyle?.transitionMs ?? (time ? Number(time[1]) : /\btransition\b/.test(classes) ? 180 : 0);
+  if (!(duration > 0)) return;
+  const entering = Object.keys(start).length > 0;
+  const leaving = Object.keys(end).length > 0;
+  const value = createAnimatedValue(entering ? -1 : 0);
+  const style = {}, transform = [];
+  const base = look(null,props.popupStyle);
+  for (const key of keys) {
+    const rest = base[key] ?? (key === "opacity" || key.startsWith("scale") ? 1 : 0);
+    const channel = value.interpolate({inputRange:[-1,0,1],outputRange:[start[key] ?? rest,rest,end[key] ?? rest]});
+    if (key === "opacity") style.opacity = channel;
+    else transform.push({[key]:channel});
+  }
+  if (transform.length) style.transform = transform;
+  return {value,style,duration,entering,leaving};
+}
+
+function popupAppearance(box,props,state,mounted) {
+  if ("popupClass" in props) bindProp(box,"class",() => props.popupClass);
+  const motion = popupTransition(props);
+  if (!motion) {
+    if ("popupStyle" in props) bindProp(box,"style",() => props.popupStyle);
+    return;
+  }
+  mounted.set(true);
+  let generation = 0;
+  cleanup(() => { ++generation; });
+  bindProp(box,"style",() => ({
+    ...props.popupStyle,...motion.style,...(state.open() ? {} : {pointerEvents:"none"})
+  }));
+  effect(() => {
+    const token = ++generation, open = state.open();
+    if (!open && (!motion.leaving || reduceMotion())) { mounted.set(false); return; }
+    if (open && !motion.entering && token === 1) return;
+    motion.value.timing(open ? 0 : 1,{duration:motion.duration,easing:open ? "easeOut" : "easeIn"})
+      .then(() => { if (!open && token === generation) mounted.set(false); });
+  });
+}
+
 const sides = ["top","bottom","left","right"];
 const alignments = ["start","center","end"];
 
@@ -643,12 +706,12 @@ export function Popover(props) {
     prop(trigger,"onPress",() => state.request(!state.open(),"triggerPress"));
     insert(owner,trigger);
   }
-  cond(owner, state.open, () => {
+  const mounted = signal(false);
+  cond(owner, () => state.open() || mounted(), () => {
     const box = element("popup");
     insert(owner,box);
     forward(box,props,"testID");
-    if ("popupClass" in props) bindProp(box,"class",() => props.popupClass);
-    if ("popupStyle" in props) bindProp(box,"style",() => props.popupStyle);
+    popupAppearance(box,props,state,mounted);
     dismissOnEscape(state);
     prop(box,"__outside",() => state.cancel("pressOutside","closeOnPressOutside"));
     effect(() => popup(box,trigger ?? 0,props.anchor?.id ?? trigger ?? 0,

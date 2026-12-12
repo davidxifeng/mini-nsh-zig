@@ -71,6 +71,13 @@ run_case tests/compat/Resizable.tsx --viewport 801x360 \
   --touch "move 420 80" --touch "end 420 80" --expect-text "420 changes 1 editor 360/239" \
   --adjust "label:Adjust sidebar width decrement" --adjust "label:Adjust sidebar width 410" \
   --press-id lock --adjust "label:Adjust sidebar width increment" --expect-text "410 changes 2 editor 360/239"
+run_case tests/compat/PopupMotion.tsx --viewport 400x300 --click "20 15" --expect-text "open 0" \
+  --expect-animated "panel opacity 0" --expect-layer "panel scaleX 0.95" --expect-animated "panel translateY -4" \
+  --advance-ms 150 --expect-layer "panel scaleX 1" --expect-layer "panel opacity 1" --expect-hit "panel 120 80" \
+  --key escape --expect-text Body --advance-ms 50 --expect-hit "under 120 80" --click "120 80" \
+  --click "20 15" --advance-ms 150 --expect-layer "panel opacity 1" --expect-text "open 1" \
+  --key escape --advance-ms 149 --expect-text Body --advance-ms 1 --expect-absent Body --expect-text "openclose 1" \
+  --reduce-motion on --press-id trigger --expect-text Body --key escape --expect-absent Body --expect-text "opencloseopenclose 1"
 run_case tests/compat/Popover.tsx --viewport 390x500 \
   --expect-absent Body --click "30 75" --expect-text "true triggerPress" \
   --expect-text "events open" --expect-text "bottom 280 96 330 374" \
