@@ -95,6 +95,18 @@ def pixels(archive):
             assert len(logo.getcolors(1000000)) > 40, "missing raster logo"
 
 
+def icon_pixels(archive):
+    shot = archive.with_suffix(".png")
+    for dark in (False, True):
+        steps = ["--press-id", "dark"] if dark else []
+        run("--headless", "--bytecode", archive, "--viewport", "260x180", *steps, "--screenshot", shot)
+        with Image.open(shot) as png:
+            side = 15 * (png.width // 260)
+            icon = png.convert("RGB").crop((0, 0, side, side))
+            low, high = icon.getextrema()[0]
+            assert (high > 200 if dark else low < 65), (dark, low, high)
+
+
 def entries(directory):
     failed = []
     for name in ("sakura", "livliv-nsh", "mymd"):
@@ -159,11 +171,11 @@ mount(() => <View>
 import { mount, setColorScheme, token, View, Text } from "nsh";
 import { Icon } from "./src/ui/Icon";
 setColorScheme("light");
-mount(() => <View onPress={() => setColorScheme("dark")} testID="dark">
+mount(() => <View style={{backgroundColor:"#808080"}} onPress={() => setColorScheme("dark")} testID="dark">
   <Icon name="play"/>
   <Text>{token("foreground")}</Text>
 </View>);
 """, ["--expect-text", "#16181fff", "--press-id", "dark", "--expect-text", "#eef1f8ff"],
-          lambda root: copy(root, "livliv-nsh", "nsh.json", "theme.json", "src/ui/Icon.tsx"))
+          lambda root: copy(root, "livliv-nsh", "nsh.json", "theme.json", "src/ui/Icon.tsx"), icon_pixels)
     if args.entries:
         entries(directory)
