@@ -488,6 +488,22 @@ run_case tests/compat/Slider.tsx --expect-frame 'end:seek 34 -4 12 12' --expect-
 run_case tests/compat/Displays.tsx --expect-text offline --display 1440x900 --expect-text "corner 1216,716" \
   --resize 800x600 --display 1440x900 --expect-text "Changes 2" --display 1280x720 --expect-text "corner 1056,536" \
   --display none --expect-text offline --expect-text "Changes 4"
+run_case tests/compat/Windows/App.tsx --viewport 800x600 --press Open \
+  --expect-desktop '{"window":"pop","title":"Sample","width":300,"height":180}' \
+  --expect-text "Main shown" --expect-text "Shown inactive" --expect-window-title Main --expect-text "pop 300x180 0" --expect-frame "panel-body 0 0 300 180" \
+  --fill-id 'label:"Panel field" 桜 A' --expect-input 'label:"Panel field" 桜 A' \
+  --press Increment --expect-text "main 800x600 1" --expect-text "pop 300x180 1" \
+  --press Resize --expect-desktop '{"window":"pop","title":"Updated","width":360,"height":220,"pointerEvents":"auto"}' \
+  --expect-text "pop 360x220 1" --expect-frame "body 0 0 800 600" \
+  --press Hide --expect-desktop '{"window":"pop","shown":false}' --expect-absent Increment \
+  --press Show --expect-desktop '{"window":"pop","shown":true}' --expect-text Increment \
+  --press "Child window" --expect-desktop '{"windows":2}' --expect-text Child \
+  --desktop-event '{"window":"pop","event":"escape"}' --expect-desktop '{"windows":0}' \
+  --expect-absent Child --expect-text "1/1/1" --press Recover --expect-desktop '{"windows":1}' \
+  --desktop-event '{"window":"pop","event":"blur"}' --expect-text "1/2/2" \
+  --press Open --desktop-event '{"window":"pop","event":"closePress"}' --expect-text "1/3/3" \
+  --press Open --expect-desktop '{"windows":1}' --expect-text "2/3/3"
+
 run_case tests/compat/DesktopWindow.tsx --expect-window-title Studio --expect-text 'main 1180x760 48' \
   --resize 900x600 --expect-text 'main 900x600 48' --press-id rename --expect-window-title Project \
   --press-id system --expect-text 'main 900x600 0' --expect-window-title Editor

@@ -117,6 +117,7 @@ static void ensure_display_link_running(NshMacSurface* surface);
 void macos_gpu_revisit(NshMacSurface* surface);
 struct NshMacSurface {
     NshWindowDelegate* delegate;
+    uint64_t projectID;
     uint64_t traceId;
     CFTimeInterval traceMounted;
     unsigned tracePending;
@@ -874,7 +875,7 @@ void macos_view_create(NshMacSurface* surface, uint32_t node_id, uint8_t tag) {
     if (tag == 10) {
         surface->popupCount++;
         v.layer.zPosition = 1500;
-        if (!surface->offscreen) v.returnFocus = responder_view(surface->window);
+
     }
     if (is_dialog(v)) {
         v.layer.zPosition = 2000;
@@ -926,7 +927,7 @@ void macos_view_create(NshMacSurface* surface, uint32_t node_id, uint8_t tag) {
     surface->views[@(node_id)] = v;
 }
 
-void macos_view_insert(NshMacSurface* surface, uint32_t parent_id, uint32_t child_id, uint32_t before_id, uint8_t has_before) {
+void macos_view_insert(NshMacSurface* surface, uint32_t parent_id, uint32_t child_id, uint32_t before_id, uint8_t has_before, uint32_t portal_root) {
     if (!surface) return;
     NshHostView* parent = surface->views[@(parent_id)];
     NshHostView* child = surface->views[@(child_id)];
@@ -936,7 +937,8 @@ void macos_view_insert(NshMacSurface* surface, uint32_t parent_id, uint32_t chil
         [child removeFromSuperview];
     }
 
-    if (is_dialog(child)) {
+    NshHostView *root = portal_root == 1 ? surface->root_view : surface->views[@(portal_root)];
+    if (is_dialog(child) && root == surface->root_view) {
         if (!surface->offscreen) {
             child.returnFocus = responder_view(surface->window);
             child.needsModalFocus = YES;
@@ -947,12 +949,13 @@ void macos_view_insert(NshMacSurface* surface, uint32_t parent_id, uint32_t chil
         surface->dialog = child;
     }
     NSView* targetParent = (child.tagKind == 5 || is_dialog(child))
-        ? (NSView*)surface->root_view
+        ? (NSView*)root
         : ((parent.scrollContainer != nil) ? (NSView*)parent.scrollContainer : (NSView*)parent);
 
     if (child.tagKind == 10) {
         child.popupOwner = parent;
-        targetParent = surface->dialog ?: surface->root_view;
+        if (!surface->offscreen && root.window) child.returnFocus = responder_view(root.window);
+        targetParent = root == surface->root_view ? (surface->dialog ?: root) : root;
         // A scroll without an app listener may have moved entirely on
         // the UI thread before the trigger opened this popup.
         if (!surface->offscreen && surface->on_scroll) {
@@ -991,11 +994,12 @@ void macos_view_insert(NshMacSurface* surface, uint32_t parent_id, uint32_t chil
 }
 
 static void detach_view(NshMacSurface *surface, NshHostView *v) {
-    BOOL restore = v.tagKind == 10 && !surface->offscreen && surface->window.isKeyWindow &&
-                   [responder_view(surface->window) isDescendantOf:v];
+    NSWindow *window = v.window;
+    BOOL restore = v.tagKind == 10 && !surface->offscreen && window.isKeyWindow &&
+                   [responder_view(window) isDescendantOf:v];
     [v removeFromSuperview];
-    if (restore && v.returnFocus.window == surface->window)
-        [surface->window makeFirstResponder:v.returnFocus];
+    if (restore && v.returnFocus.window == window)
+        [window makeFirstResponder:v.returnFocus];
     if (surface->dialog != v) return;
     surface->dialog = nil;
     for (NSView *layer in surface->root_view.subviews.reverseObjectEnumerator) {
@@ -2024,6 +2028,11 @@ uint8_t macos_finish_test(NshMacSurface* surface, const char* screenshot_path) {
             NSString* path = [NSString stringWithUTF8String:screenshot_path];
             if (!path || ![png writeToFile:path atomically:YES]) return 0;
         }
+        for (NshScene *scene in surface->shell.scenes.allValues) {
+            NSWindow *panel = scene.window;
+            if (panel.visible || panel.mainWindow || panel.keyWindow || !panel.ignoresMouseEvents ||
+                !(panel.styleMask & NSWindowStyleMaskNonactivatingPanel)) return 0;
+        }
         return NSApp.activationPolicy == NSApplicationActivationPolicyProhibited &&
                !NSApp.active && !NSApp.keyWindow && !surface->window.visible &&
                !surface->window.keyWindow && !surface->window.mainWindow;
@@ -2043,6 +2052,7 @@ uint8_t macos_title_matches(NshMacSurface* surface, const char* title, size_t le
 void macos_configure_window(NshMacSurface* surface, const char* title, size_t len,
     float w, float h, float minW, float minH, float barHeight, uint8_t activate,
     uint64_t project, const char* restore, size_t restoreLen) {
+    surface->projectID = project;
     NSWindow* window = surface->window;
     if (title) window.title = [[NSString alloc] initWithBytes:title length:len encoding:NSUTF8StringEncoding] ?: @"";
     if (!surface->offscreen) {

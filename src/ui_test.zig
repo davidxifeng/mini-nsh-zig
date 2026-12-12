@@ -706,8 +706,17 @@ pub const Plan = struct {
 // Model editing on the engine thread. Never ask AppKit for a first responder.
 fn inputStep(eng: *core.engine.Engine, step: Step, label: []const u8) !void {
     const text_arg = step == .fill_id or step == .expect_input;
-    const sep = if (text_arg) std.mem.indexOfScalar(u8, label, ' ') orelse label.len else label.len;
-    const id = try findTarget(&eng.core, label[0..sep], false, true, true) orelse return error.TestTargetMissing;
+    // A quoted accessibility label may contain spaces, independently of
+    // the edit text that follows. Leave single-word selectors unchanged.
+    const quoted = text_arg and std.mem.startsWith(u8, label, "label:\"");
+    const sep = if (quoted) blk: {
+        const end = std.mem.indexOfScalarPos(u8, label, 7, '"') orelse return error.InvalidSelector;
+        if (end + 1 < label.len and label[end + 1] != ' ') return error.InvalidSelector;
+        break :blk end + 1;
+    } else if (text_arg) std.mem.indexOfScalar(u8, label, ' ') orelse label.len else label.len;
+    const selector = if (quoted) try std.mem.concat(eng.alloc, u8, &.{ "label:", label[7 .. sep - 1] }) else label[0..sep];
+    defer if (quoted) eng.alloc.free(selector);
+    const id = try findTarget(&eng.core, selector, false, true, true) orelse return error.TestTargetMissing;
     const node = eng.core.getNode(id) orelse return error.TestTargetMissing;
     if (node.tag != .input and !((step == .focus_id or step == .blur_id) and (node.tag == .editor or node.choice.focusable() or node.choice.isMember() or node.slider_state != null))) return error.ExpectedInput;
     const value = if (sep == label.len) "" else label[sep + 1 ..];

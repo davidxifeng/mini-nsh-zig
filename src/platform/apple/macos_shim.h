@@ -46,7 +46,7 @@ uint8_t macos_observe_accessibility(NshMacSurface* surface, NshMacAccessibilityC
 void macos_surface_destroy(NshMacSurface* surface);
 
 void macos_view_create(NshMacSurface* surface, uint32_t node_id, uint8_t tag);
-void macos_view_insert(NshMacSurface* surface, uint32_t parent_id, uint32_t child_id, uint32_t before_id, uint8_t has_before);
+void macos_view_insert(NshMacSurface* surface, uint32_t parent_id, uint32_t child_id, uint32_t before_id, uint8_t has_before, uint32_t portal_root);
 void macos_view_remove(NshMacSurface* surface, uint32_t node_id);
 void macos_view_delete(NshMacSurface* surface, uint32_t node_id);
 typedef struct { double min, max, step, start, end; uint32_t flags; } NshSliderSpec;

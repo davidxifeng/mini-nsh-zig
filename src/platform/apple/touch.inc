@@ -11,28 +11,31 @@ static uint8_t modifier_bits(NSEventModifierFlags flags) {
 
 static void commit_scroll_bounds(NshHostView *v);
 
-static NshHostView *host_at(NshMacSurface *s, NSPoint page) {
+static NshHostView *host_at_root(NshMacSurface *s, NshHostView *root, NSPoint page) {
     // A scroll in flight uses a layer transform. Bring hit testing up to
     // date at pointer down, without walking the entire mounted tree.
     for (NshHostView *scroll in s->activeScrollViews) commit_scroll_bounds(scroll);
-    NshHostView *root = s->root_view;
     NSView *hit = [root hitTest:[root convertPoint:page toView:root.superview]];
     while (hit && ![hit isKindOfClass:NshHostView.class]) hit = hit.superview;
     return (NshHostView *)hit;
 }
 
+static NshHostView *host_at(NshMacSurface *s, NSPoint page) {
+    return host_at_root(s, s->root_view, page);
+}
+
 // A secondary click targets one listener, with coordinates relative to
 // that listener. Preserve native field editing menus inside a parent row.
-static BOOL sample_context(NshMacSurface *s, NshTouchEvent *e) {
+static BOOL sample_context(NshMacSurface *s, NshHostView *root, NshTouchEvent *e) {
     if (s->errorOverlay) return NO;
     NSPoint page = NSMakePoint(e->page_x,e->page_y);
-    for (NSView *view = host_at(s,page); view; view = view.superview) {
+    for (NSView *view = host_at_root(s,root,page); view; view = view.superview) {
         if (![view isKindOfClass:NshHostView.class]) continue;
         NshHostView *v = (NshHostView *)view;
         if (v.disabled) return NO;
         if (v.listenContext) {
             e->target = v.nodeId;
-            NSPoint local = [v convertPoint:page fromView:s->root_view];
+            NSPoint local = [v convertPoint:page fromView:root];
             e->local_x = local.x;
             e->local_y = local.y;
             return YES;
@@ -42,11 +45,11 @@ static BOOL sample_context(NshMacSurface *s, NshTouchEvent *e) {
     return NO;
 }
 
-static BOOL sample_touch(NshMacSurface *s, NshTouchEvent *e) {
+static BOOL sample_touch(NshMacSurface *s, NshHostView *root, NshTouchEvent *e) {
     NSPoint page = NSMakePoint(e->page_x, e->page_y);
     if (e->phase == NshTouchStart) {
         if (s->touch.target || !s->touchListeners || s->errorOverlay) return NO;
-        NshHostView *hit = host_at(s, page);
+        NshHostView *hit = host_at_root(s,root, page);
         BOOL listens = NO;
         for (NSView *v = hit; v; v = v.superview) {
             if ([v isKindOfClass:NshHostView.class] && ((NshHostView *)v).listenTouch) {
@@ -64,7 +67,7 @@ static BOOL sample_touch(NshMacSurface *s, NshTouchEvent *e) {
         e->mods = s->touch.mods;
     }
     NshHostView *hit = s->views[@(e->target)];
-    NSPoint local = [hit convertPoint:page fromView:s->root_view];
+    NSPoint local = [hit convertPoint:page fromView:root];
     e->local_x = local.x;
     e->local_y = local.y;
     s->touch = *e;
@@ -93,7 +96,7 @@ static void cancel_touch(NshMacSurface *s, NshHostView *subtree) {
 
 uint8_t macos_test_touch(NshMacSurface *surface, NshTouchEvent *event) {
     return surface && surface->offscreen &&
-        (event->phase == NshContextMenu ? sample_context(surface,event) : sample_touch(surface,event));
+        (event->phase == NshContextMenu ? sample_context(surface,surface->root_view,event) : sample_touch(surface,surface->root_view,event));
 }
 
 // A desktop popup has no transparent click catcher. Inspect the same
@@ -130,6 +133,42 @@ uint32_t macos_test_click(NshMacSurface *s,float x,float y,uint32_t *outside,uin
     return 0;
 }
 
+static BOOL route_pointer(NshMacSurface *s, NshHostView *root, NSEvent *event) {
+    if (s && (event.type == NSEventTypeRightMouseDown ||
+        (event.type == NSEventTypeLeftMouseDown && (event.modifierFlags & NSEventModifierFlagControl)))) {
+        NSPoint page = [root convertPoint:event.locationInWindow fromView:nil];
+        NshTouchEvent e = { .phase = NshContextMenu, .timestamp = event.timestamp * 1000,
+            .page_x = page.x, .page_y = page.y, .mods = modifier_bits(event.modifierFlags) };
+        if (sample_context(s,root,&e)) {
+            nsh_macos_touch(s->userdata,&e);
+            return YES;
+        }
+    }
+    if (s && (s->touchListeners || s->touch.target)) {
+        switch (event.type) {
+            case NSEventTypeLeftMouseDown:
+            case NSEventTypeLeftMouseDragged:
+            case NSEventTypeLeftMouseUp: {
+                if (event.type == NSEventTypeLeftMouseDown) cancel_touch(s, nil);
+                NSPoint page = [root convertPoint:event.locationInWindow fromView:nil];
+                NshTouchEvent e = {
+                    .phase = event.type == NSEventTypeLeftMouseDown ? NshTouchStart :
+                             event.type == NSEventTypeLeftMouseUp ? NshTouchEnd : NshTouchMove,
+                    .page_x = page.x, .page_y = page.y, .timestamp = event.timestamp * 1000,
+                    .mods = modifier_bits(event.modifierFlags),
+                };
+                if (sample_touch(s, root, &e)) nsh_macos_touch(s->userdata, &e);
+                break;
+            }
+            case NSEventTypeKeyDown:
+                if (event.keyCode == 53) cancel_touch(s, nil);
+                break;
+            default: break;
+        }
+    }
+    return NO;
+}
+
 @interface NshWindow : NSWindow
 @end
 
@@ -155,38 +194,7 @@ uint32_t macos_test_click(NshMacSurface *s,float x,float y,uint32_t *outside,uin
             if (event.type == NSEventTypeRightMouseDown) return;
         }
     }
-    if (s && (event.type == NSEventTypeRightMouseDown ||
-        (event.type == NSEventTypeLeftMouseDown && (event.modifierFlags & NSEventModifierFlagControl)))) {
-        NSPoint page = [s->root_view convertPoint:event.locationInWindow fromView:nil];
-        NshTouchEvent e = { .phase = NshContextMenu, .timestamp = event.timestamp * 1000,
-            .page_x = page.x, .page_y = page.y, .mods = modifier_bits(event.modifierFlags) };
-        if (sample_context(s,&e)) {
-            nsh_macos_touch(s->userdata,&e);
-            return;
-        }
-    }
-    if (s && (s->touchListeners || s->touch.target)) {
-        switch (event.type) {
-            case NSEventTypeLeftMouseDown:
-            case NSEventTypeLeftMouseDragged:
-            case NSEventTypeLeftMouseUp: {
-                if (event.type == NSEventTypeLeftMouseDown) cancel_touch(s, nil);
-                NSPoint page = [s->root_view convertPoint:event.locationInWindow fromView:nil];
-                NshTouchEvent e = {
-                    .phase = event.type == NSEventTypeLeftMouseDown ? NshTouchStart :
-                             event.type == NSEventTypeLeftMouseUp ? NshTouchEnd : NshTouchMove,
-                    .page_x = page.x, .page_y = page.y, .timestamp = event.timestamp * 1000,
-                    .mods = modifier_bits(event.modifierFlags),
-                };
-                if (sample_touch(s, &e)) nsh_macos_touch(s->userdata, &e);
-                break;
-            }
-            case NSEventTypeKeyDown:
-                if (event.keyCode == 53) cancel_touch(s, nil);
-                break;
-            default: break;
-        }
-    }
+    if (s && route_pointer(s, s->root_view, event)) return;
     [super sendEvent:event];
 }
 @end

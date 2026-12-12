@@ -115,7 +115,7 @@ static void gpu_present(void *ptr, uint32_t node, const void *io, const uint8_t 
 static BOOL gpu_visible(NshMacSurface *s, NshHostView *v) {
     return v.window && !v.isHiddenOrHasHiddenAncestor && !NSIsEmptyRect(v.bounds) &&
         !NSIsEmptyRect(NSIntersectionRect(v.visibleRect, v.bounds)) &&
-        (s->offscreen || (s->window.occlusionState & NSWindowOcclusionStateVisible));
+        (s->offscreen || (v.window.occlusionState & NSWindowOcclusionStateVisible));
 }
 
 static BOOL gpu_tick(NshMacSurface *s) {
@@ -125,7 +125,7 @@ static BOOL gpu_tick(NshMacSurface *s) {
     for (NSNumber *key in s->gpuViews) {
         NshHostView *v = s->views[key];
         NshGpuDriver *driver = s->gpuViews[key];
-        CGFloat scale = s->window.backingScaleFactor;
+        CGFloat scale = v.window.backingScaleFactor ?: s->window.backingScaleFactor;
         if (v.imageLayer.contentsScale != scale) v.imageLayer.contentsScale = scale;
         driver->api->resize(driver->context, v.nodeId, NSWidth(v.bounds), NSHeight(v.bounds),
                             scale, !gpu_visible(s, v));

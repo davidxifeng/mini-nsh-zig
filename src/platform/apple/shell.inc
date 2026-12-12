@@ -1,5 +1,6 @@
 // A session belongs to one published engine generation. In tests it uses
 // detached controls and has no application delegate or global resources.
+@class NshScene;
 @interface NshShell : NSObject <NSApplicationDelegate>
 @property(nonatomic) NshMacRequest context;
 @property(nonatomic) NshMacAnswer answer;
@@ -7,8 +8,11 @@
 @property(nonatomic,weak) id<NSApplicationDelegate> originalDelegate;
 @property(nonatomic,strong) NSMutableSet<NSString *> *listeners;
 @property(nonatomic,copy) NSString *mode;
-@property(nonatomic) BOOL offscreen, closed, quitting, finished, hidden;
+@property(nonatomic) BOOL offscreen, closed, quitting, finished, hidden, mainClosed;
+- (void)lastClosed;
 @property(nonatomic) NSUInteger sent;
+@property(nonatomic,strong) NSMutableDictionary<NSNumber *,NshScene *> *scenes;
+@property(nonatomic,strong) NshScene *primary;
 @property(nonatomic,strong) NshTray *tray;
 @property(nonatomic,strong) NshHotkeys *keys;
 - (void)emit:(NSDictionary *)message;
@@ -16,15 +20,23 @@
 - (void)command:(NSDictionary *)command;
 @end
 
+#include "windows.inc"
+
 static void shell_close_window(NshShell *shell) {
-    if (shell.hidden || shell.quitting) return;
+    if (shell.mainClosed || shell.quitting) return;
+    shell.mainClosed = YES;
     shell.hidden = YES;
     if (!shell.offscreen) [shell.window orderOut:nil];
-    if ([shell.listeners containsObject:@"lastWindowClosed"]) [shell emit:@{@"event":@"lastWindowClosed"}];
-    if ([shell.mode isEqual:@"lastWindowClosed"]) [shell quit];
+    shell.primary.shown = NO;
+    [shell.primary report];
+    if (!shell.scenes.count) [shell lastClosed];
 }
 
 @implementation NshShell
+- (void)lastClosed {
+    if ([_listeners containsObject:@"lastWindowClosed"]) [self emit:@{@"event":@"lastWindowClosed"}];
+    if ([_mode isEqual:@"lastWindowClosed"]) [self quit];
+}
 - (void)emit:(NSDictionary *)message {
     if (_closed) return;
     NSData *data = [NSJSONSerialization dataWithJSONObject:message options:0 error:nil];
@@ -83,9 +95,14 @@ static void shell_close_window(NshShell *shell) {
     else if ([op isEqual:@"hide"]) {
         _hidden = YES;
         if (!_offscreen) [_window orderOut:nil];
+        _primary.shown = NO;
+        [_primary report];
     } else if ([op isEqual:@"show"] || [op isEqual:@"focus"]) {
         _hidden = NO;
-        if (_offscreen) return;
+        _mainClosed = NO;
+        _primary.shown = YES;
+        if (_offscreen) { [_primary report]; return; }
+        [_primary schedule];
         if (_window.miniaturized) [_window deminiaturize:nil];
         if ([op isEqual:@"focus"]) [_window makeKeyAndOrderFront:nil];
         else [_window orderFront:nil];
@@ -106,6 +123,7 @@ void macos_shell_command(void **owner, NshMacSurface *s, const uint8_t *bytes, s
         shell.offscreen = s->offscreen;
         shell.mode = @"lastWindowClosed";
         shell.listeners = [NSMutableSet set];
+        shell.scenes = [NSMutableDictionary new];
         if (!s->offscreen) {
             shell.originalDelegate = NSApp.delegate;
             NSApp.delegate = shell;
@@ -124,6 +142,8 @@ void macos_shell_command(void **owner, NshMacSurface *s, const uint8_t *bytes, s
         BOOL ok = [cmd[@"stroke"] isKindOfClass:NSNumber.class] &&
             [shell.keys registerStroke:[cmd[@"stroke"] unsignedShortValue] version:cmd[@"version"]];
         answer(ctx,ok ? 1 : 0,NULL,0);
+    } else if ([cmd[@"op"] isEqual:@"window"]) {
+        scene_command(shell,s,cmd);
     } else if ([cmd[@"op"] isEqual:@"unregister"]) {
         if ([cmd[@"stroke"] isKindOfClass:NSNumber.class]) [shell.keys remove:[cmd[@"stroke"] unsignedShortValue]];
         else [shell.keys clear];
@@ -146,6 +166,9 @@ void macos_shell_command(void **owner, NshMacSurface *s, const uint8_t *bytes, s
 void macos_shell_close(void *owner) {
     NshShell *shell = (__bridge_transfer NshShell *)owner;
     shell.closed = YES;
+    [shell.primary dispose];
+    for (NshScene *scene in shell.scenes.allValues) [scene dispose];
+    [shell.scenes removeAllObjects];
     [shell.keys clear];
     [shell.tray remove];
     if (!shell.offscreen && NSApp.delegate == shell) NSApp.delegate = shell.originalDelegate;
@@ -157,12 +180,32 @@ uint8_t macos_shell_test(void *owner, const uint8_t *bytes, size_t len, bool emi
     NSDictionary *test = alert_json(bytes,len);
     if (!test.count) return 0;
     NSUInteger before = shell.sent;
+    if (test[@"window"]) {
+        NshScene *found = nil;
+        for (NshScene *scene in shell.scenes.allValues) if ([scene.key isEqual:test[@"window"]]) found = scene;
+        if (!found) return !emit && [test[@"absent"] isEqual:@YES];
+        NSWindow *w = found.window;
+        if (w.visible || w.keyWindow || w.mainWindow || !w.ignoresMouseEvents ||
+            !(w.styleMask & NSWindowStyleMaskNonactivatingPanel) || NSApp.active || NSApp.keyWindow ||
+            !w.contentView.subviews.count || w.contentView.window != w) return 0;
+        if (emit) {
+            if ([test[@"event"] isEqual:@"closePress"]) [found windowShouldClose:w];
+            else if ([test[@"event"] isEqual:@"escape"] && [found.attrs[@"closeOnEscape"] boolValue]) [found dismiss:@"escape"];
+            else if ([test[@"event"] isEqual:@"blur"] && [found.attrs[@"closeOnBlur"] boolValue]) [found dismiss:@"blur"];
+            else return 0;
+            return 2;
+        }
+        NSDictionary *state = @{@"window":found.key, @"title":w.title, @"width":@(NSWidth(w.contentView.bounds)),
+             @"height":@(NSHeight(w.contentView.bounds)), @"shown":@(found.shown), @"pointerEvents":found.attrs[@"pointerEvents"] ?: @"auto"};
+        for (NSString *key in test) if (![state[key] isEqual:test[key]]) return 0;
+        return 1;
+    }
     if (!emit && test[@"tray"]) {
         if ([test[@"tray"] isEqual:@NO]) return shell.tray ? 0 : 1;
         return [shell.tray check:test] ? 1 : 0;
     }
     if (!emit) {
-        NSDictionary *state = @{@"quitMode":shell.mode,@"hidden":@(shell.hidden),@"quit":@(shell.finished),@"shortcuts":@(shell.keys.byStroke.count)};
+        NSDictionary *state = @{@"quitMode":shell.mode,@"hidden":@(shell.hidden),@"quit":@(shell.finished),@"shortcuts":@(shell.keys.byStroke.count),@"windows":@(shell.scenes.count)};
         for (NSString *key in test) if (![state[key] isEqual:test[key]]) return 0;
     } else {
         NSString *name = test[@"event"];

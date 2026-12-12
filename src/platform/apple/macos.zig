@@ -45,7 +45,7 @@ const macos_c = struct {
     extern fn macos_observe_accessibility(surface: *NshMacSurface, handler: *const fn (?*anyopaque, u8) callconv(.c) void) u8;
     extern fn macos_surface_destroy(surface: *NshMacSurface) void;
     extern fn macos_view_create(surface: *NshMacSurface, node_id: u32, tag: u8) void;
-    extern fn macos_view_insert(surface: *NshMacSurface, parent_id: u32, child_id: u32, before_id: u32, has_before: u8) void;
+    extern fn macos_view_insert(surface: *NshMacSurface, parent_id: u32, child_id: u32, before_id: u32, has_before: u8, portal_root: u32) void;
     extern fn macos_view_remove(surface: *NshMacSurface, node_id: u32) void;
     extern fn macos_canvas(surface: *NshMacSurface, id: u32, replace: bool, data: [*]const u8, size: usize, samples: [*]const f32, len: usize) void;
     extern fn macos_gpu_set(surface: *NshMacSurface, node_id: u32, kind: u8, token: u32, data: [*]const u8, len: usize) void;
@@ -452,6 +452,7 @@ pub const MacosBackend = struct {
                         ins.child,
                         ins.before orelse 0,
                         @intFromBool(ins.before != null),
+                        ins.portal_root,
                     ),
                     .remove => |rem| macos_c.macos_view_remove(self.surface, rem.id),
                     .gpu => |g| {

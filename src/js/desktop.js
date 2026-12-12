@@ -32,7 +32,12 @@ function apply(patch, initial) {
     bar.set({height, left: hidden ? untracked(titleBarInset) : 0, right: 0});
 }
 
-const mainVisible = signal(true);
+let observingMain = false;
+function observeMain() {
+  if (observingMain) return;
+  observingMain = true;
+  shell("window",{root:1,action:"observe"});
+}
 const mainState = signal(null);
 const mainEvents = {listeners:new Map()};
 const main = Object.freeze({
@@ -40,9 +45,9 @@ const main = Object.freeze({
   main: true,
   parent: null,
   titleBar: () => bar(),
-  state: () => mainState(),
-  ...requests((action,data) => shell("window",{root:1,action,...data})) ,
-  on: (name,fn) => listen(mainEvents,name,fn),
+  state() { observeMain(); return mainState(); },
+  ...requests((action,data) => shell("window",{root:1,action,...data})),
+  on(name,fn) { observeMain(); return listen(mainEvents,name,fn); },
   setBounds(patch) {
     const bounds = mainState.peek()?.bounds ?? {size:primarySize(),origin:{x:0,y:0}};
     shell("window",{root:1,action:"bounds",bounds:{
@@ -50,11 +55,14 @@ const main = Object.freeze({
     },animated:!!patch.animated});
   },
   set(patch) { apply(patch, false); },
-  show() { mainVisible.set(true); shell("show"); },
-  hide() { mainVisible.set(false); shell("hide"); },
+  show() { shell("show"); },
+  hide() { shell("hide"); },
   center() { shell("center"); },
-  focus() { mainVisible.set(true); shell("focus"); },
-  close() { mainVisible.set(false); shell("close"); },
+  focus() { shell("focus"); },
+  close() {
+    for (const w of [...byID.values()]) if (w.handle.parent === main) closeWindow(w,"parent");
+    shell("close");
+  },
 });
 
 const scope = context(main);
@@ -135,14 +143,18 @@ function update(w, next) {
   if (w.closed) return;
   const prev = w.state.peek();
   const bounds = next.bounds, content = next.contentBounds;
-  const moved = prev.bounds.origin.x !== bounds.origin.x || prev.bounds.origin.y !== bounds.origin.y;
-  const resized = prev.bounds.size.width !== bounds.size.width || prev.bounds.size.height !== bounds.size.height;
   const old = prev.contentBounds.size;
   if (old.width !== content.size.width || old.height !== content.size.height || prev.visible !== next.visible) {
     resizeWindow(w.root,content.size.width,content.size.height,next.visible);
     if (old.width !== content.size.width || old.height !== content.size.height) w.size.set(content.size);
   }
   w.state.set(next);
+  if (w.reported.peek()) notifyState(w,prev,next);
+}
+function notifyState(w,prev,next) {
+  const bounds = next.bounds;
+  const moved = prev.bounds.origin.x !== bounds.origin.x || prev.bounds.origin.y !== bounds.origin.y;
+  const resized = prev.bounds.size.width !== bounds.size.width || prev.bounds.size.height !== bounds.size.height;
   if (moved || resized) emit(w,"boundsChange",{bounds});
   if (prev.focused !== next.focused) emit(w,"focusChange",{focused:next.focused});
   if (prev.mode !== next.mode || prev.minimized !== next.minimized) emit(w,"modeChange",{mode:next.mode,minimized:next.minimized});
@@ -227,6 +239,8 @@ function openWindow(render, options) {
       return scope.Provider({value:handle,get children() { return render(); }});
     },() => w.size(),initial.width,initial.height);
   } catch (err) {
+    w.closed = true;
+    for (const child of [...byID.values()]) if (child.handle.parent === handle) closeWindow(child,"parent");
     byID.delete(key);
     byRoot.delete(w.root);
     throw err;
@@ -238,9 +252,12 @@ function openWindow(render, options) {
 function windowMessage(msg) {
   if (msg.root === 1 && msg.action === "state") {
     const next = snapshot(msg.bounds,msg.visible,msg.focused,msg.contentBounds);
+    next.display = untracked(displays).find(d => d.id === msg.display) ?? next.display;
     next.mode = next.placement.mode = msg.mode;
     next.minimized = msg.minimized;
+    const prev = mainState.peek();
     mainState.set(next);
+    if (prev) notifyState(mainEvents,prev,next);
     return;
   }
   const w = byRoot.get(msg.root);
@@ -281,7 +298,10 @@ export function Window(props) {
       };
       for (const name of ["ClosePress","FocusChange","ModeChange","BoundsChange","DisplayChange"]) {
         const fn = props["on"+name];
-        if (fn) ref.on(name[0].toLowerCase()+name.slice(1),fn);
+        if (fn) {
+          const event = name[0].toLowerCase()+name.slice(1);
+          entry.listeners.set(event,new Set([fn]));
+        }
       }
       if (typeof props.ref === "function") props.ref(ref);
     });

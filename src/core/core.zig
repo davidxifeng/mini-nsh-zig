@@ -840,6 +840,16 @@ pub const Core = struct {
             try self.emitSubtreeDiffs(id, text_engine, &items, &owned_strings, .{ .x = result.x, .y = result.y, .notify = changed }, true);
         }
 
+        // Portal inserts may precede insertion of their own logical parents.
+        // Resolve their window only once the application tree is complete.
+        if (self.surfaces.count() != 0) for (items.items) |*item| {
+            if (item.* != .insert) continue;
+            const child = self.getNode(item.insert.child) orelse continue;
+            if (!child.tag.isOverlay()) continue;
+            var current = child;
+            while (current.parent) |parent| current = self.getNode(parent) orelse break;
+            item.insert.portal_root = current.id;
+        };
         self.choices_dirty = false;
         if (self.timing) |t| t.diff = t.lap();
         const splitters = try self.splitter_updates.toOwnedSlice(self.alloc);
