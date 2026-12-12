@@ -1,4 +1,4 @@
-"""Run mymd's writing model against its actual Markdown split and write methods."""
+"""Run mymd's writing model against its actual Markdown prepare and write methods."""
 import argparse
 import json
 from pathlib import Path
@@ -95,10 +95,42 @@ mount(() => <Text>{passed} passed</Text>);
                 "--expect-text", "1 of 3", "--submit-id", "document-find-input", "--expect-text", "2 of 3",
                 "--press-id", "switch-document", "--expect-text", "1 of 1", "--press-id", "document-find-close",
                 "--expect-no-id", "document-find", "--editor", 'writing-editor {"expect":"hi in another file"}')
-        unsupported = "---\ntitle: 元数据\n---\n\n# Title"
-        writing(unsupported, "--expect-id", "writing-fallback", "--expect-no-id", "writing-editor",
-                "--editor", "document-editor " + json.dumps(dict(expect=unsupported)),
+        header = "---\ntitle: 元数据\n---"
+        note = header + "\n\n# Title"
+        changed = note.replace("元数据", "New")
+        edit = ("--press-id", "writing-yaml", "--expect-input", "writing-part-input " + header,
+                "--fill-id", "writing-part-input " + header.replace("元数据", "New"), "--expect-text", changed)
+        writing(note, "--expect-no-id", "writing-fallback", "--expect-no-id", "document-editor",
+                "--editor", r'writing-editor {"expect":"\ufffc\nTitle"}', "--expect-text", note,
+                *edit, "--press-id", "writing-cancel", "--expect-text", note,
+                *edit, "--press-id", "writing-apply", "--expect-text", changed,
+                "--editor", 'writing-editor {"key":"undo"}', "--expect-text", note,
+                "--editor", 'writing-editor {"key":"redo"}', "--expect-text", changed,
                 "--press-id", "switch-document", "--expect-id", "writing-editor")
+        def type_chars(text):
+            return (v for c in text for v in ("--editor", "writing-editor " + json.dumps(dict(insert=c))))
+
+        writing("", *type_chars("正文 $x^2$"), "--expect-id", "writing-formula",
+                "--editor", 'writing-editor {"key":"enter"}',
+                *type_chars("$$a+b$$"), "--expect-id", "writing-math",
+                *type_chars("<!-- 记录 -->"), "--expect-id", "writing-comment",
+                *type_chars("结尾"), "--expect-text", "正文 $x^2$\n\n$$a+b$$\n\n<!-- 记录 -->\n\n结尾")
+        paste = "---\ntitle: 夜晚\n---\n\n# 夜晚\n\n文字 $t$。[^1]\n\n[^1]: 注"
+        writing("", "--editor", "writing-editor " + json.dumps(dict(pasteText=paste)),
+                "--expect-id", "writing-yaml", "--expect-id", "writing-footnoteRef", "--expect-text", paste,
+                "--editor", 'writing-editor {"key":"undo"}', "--editor", 'writing-editor {"expect":""}',
+                "--editor", 'writing-editor {"key":"redo"}', "--expect-text", paste)
+        mixed = "正文[^x]、$x^2$ 和 [甲][a]。\n\n[^x]: 解释\n\n[a]: ./a.md\n"
+        expected = mixed
+        parts = []
+        for kind, before, after in (("footnoteRef", "解释", "详细说明"), ("formula", "x^2", "x^3"),
+                                    ("linkRef", "./a.md", "./b.md")):
+            expected = expected.replace(before, after)
+            parts.extend(("--press-id", "writing-" + kind, "--expect-input", "writing-part-input " + before,
+                          "--fill-id", "writing-part-input " + after, "--press-id", "writing-apply",
+                          "--expect-text", expected))
+        writing(mixed, "--expect-text", mixed, *parts, "--press-id", "mode-edit",
+                "--editor", "document-editor " + json.dumps(dict(expect=expected)))
         writing("", "--editor", 'writing-editor {"insert":"正文"}', "--editor", 'writing-editor {"select":[0,2]}',
                 "--expect-id", "writing-bold", "--press-id", "writing-bold", "--expect-text", "**正文**",
                 "--editor", 'writing-editor {"span":{"at":0,"bold":true},"key":"undo"}', "--expect-text", "正文",

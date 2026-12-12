@@ -184,7 +184,7 @@ export function Editor(props) {
     try {
       if (command === "paste") {
         const text = await Clipboard.readText();
-        if (text && valid()) insertText(text);
+        if (text && valid()) adapter ? adapter.paste(text) : insertText(text);
       } else {
         const text = ranges.map(([a,b]) => before.slice(Math.min(a,b), Math.max(a,b))).join("\n");
         if (text && await Clipboard.writeText(text) === "written" && command === "cut" && valid()) insertText("");
@@ -215,7 +215,7 @@ export function Editor(props) {
 
   // Input ranges refer to the same pre-edit document. Ignore overlaps,
   // compute the inverse in the new coordinate space, then patch back to front.
-  function edit(input, after, native = false, record = true) {
+  function edit(input, after, native = false, record = true, pasting = false) {
     if (!writable() || !input.length) return;
     const edits = [], inverse = [];
     let end = -1, change = 0;
@@ -259,7 +259,7 @@ export function Editor(props) {
     if (!native) send({patch:edits.slice().reverse(),selection});
     carry?.();
     if (changed) {
-      adapter?.edited(edits);
+      adapter?.edited(edits,pasting);
       props.onChange?.({value:buffer.value});
       if (query) refreshSearch(previous,edits);
     }
@@ -392,7 +392,8 @@ export function Editor(props) {
     else if (event.lineNumber != null) props.onLineNumberPress?.({line:event.lineNumber});
     else if (event.toggleFold != null) folds.toggle(event.toggleFold);
     else if (event.key) completion?.key(event);
-    else if (event.edit) edit([event.edit],event.selection,true);
+    else if (event.composing != null) adapter?.composing(event.composing);
+    else if (event.edit) edit([event.edit],event.selection,true,true,event.pasting);
     else if (event.selection) select(event.selection,true);
   }
 

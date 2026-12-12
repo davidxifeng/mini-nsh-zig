@@ -81,9 +81,15 @@ function richDocument(content,format,align) {
 }
 const richTextBlock = n => n.type === "paragraph" || n.type === "heading" || n.type === "codeBlock";
 const richLength = node => node.type === "text" ? node.text.length : 1;
+function richNodeSize(node,types) {
+  if (node.type === "text") return node.text.length;
+  if (types.has(node.type) || node.type === "hardBreak" || node.type === "horizontalRule") return 1;
+  return 2+(node.content ?? []).reduce((sum,n) => sum+richNodeSize(n,types),0);
+}
 // Track stable atom identities across persistent document versions. Positions
 // and native offsets can both change without replacing the mounted view.
 function richIndex(doc,session) {
+  const containers = new Map();
   const rows = [], atoms = new Map(), byKey = new Map(), byPos = new Map();
   function atom(node,parent,index,pos,offset) {
     let key = session.keys.get(node);
@@ -98,6 +104,8 @@ function richIndex(doc,session) {
   }
   let pos = 0, offset = 0;
   function visit(node,parent,index,list,ordinal) {
+    if (richTextBlock(node) || node.content)
+      containers.set(node,{parent,pos,depth:(containers.get(parent)?.depth ?? 0)+1});
     if (session.atomTypes.has(node.type)) {
       atom(node,parent,index,pos,offset);
       rows.push({node,parent,index,from:pos,to:pos+1,offset,text:"\ufffc",atom:true});
@@ -119,9 +127,11 @@ function richIndex(doc,session) {
       node.content.forEach((child,i) => visit(child,node,i,parent,index));
       ++pos;
     } else ++pos;
+    const entry = containers.get(node);
+    if (entry) entry.end = pos-1;
   }
   doc.content.forEach((child,i) => visit(child,doc,i));
-  return {rows,atoms,byKey,byPos,size:pos,hasLists:rows.some(r => r.parent.type === "taskItem" || r.parent.type === "listItem"),text:rows.map(r => r.text).join("\n")};
+  return {rows,containers,atoms,byKey,byPos,size:pos,hasLists:rows.some(r => r.parent.type === "taskItem" || r.parent.type === "listItem"),text:rows.map(r => r.text).join("\n")};
 }
 function richRow(rows,pos,key="from") {
   let lo = 0, hi = rows.length;
@@ -173,12 +183,15 @@ export const setNodeSelection = pos => ({type:"nodeSelection",pos});
 export const RichImage = {extend:spec => ({name:"image",...spec})};
 export class RichEditorPlugin {
   constructor(key) { this.key = key; }
+  handlePaste(fn) { this.paste = fn; return this; }
+  transformPasted(fn) { this.transform = fn; return this; }
   filterTransaction(fn) { this.filter = fn; return this; }
 }
 export const markdown = options => Object.assign(new RichEditorPlugin("markdown"),{options});
 export const link = options => Object.assign(new RichEditorPlugin("link"),{options});
 export const history = options => Object.assign(new RichEditorPlugin("history"),{options});
 export const setTextSelection = (anchor,head=anchor) => ({type:"selection",anchor,head});
+export const insertContent = (content,format) => ({type:"insertContent",content,format});
 export const insertText = text => ({type:"insertText",text});
 export const toggleMark = (name,attrs) => ({type:"toggleMark",name,attrs});
 export const setMark = (name,attrs) => ({type:"setMark",name,attrs});
@@ -225,6 +238,19 @@ export class RichEditorSession {
     }
     this.snapshot = options.doc != null;
     this._doc = richDocument(options.doc ?? options.content,options.format,starter?.textAlign !== false || this.extensions.some(e => e.name === "textAlign"));
+    this.prepareNodes(this._doc);
+    this.composing = false;
+    this.isEditable = options.editable !== false;
+    this.index = richIndex(this._doc,this);
+    this.selection = richSelection(this.index.rows[0]?.from ?? 0);
+    this.depth = this.plugins.find(p => p.key === "history")?.options?.depth ?? 100;
+    this.past = [];
+    this.future = [];
+    this.listeners = new Map();
+    this.decorations = new Map();
+    this.revision = 0;
+  }
+  prepareNodes(doc) {
     if (this.atomTypes.size > 1) {
       const defaults = node => {
         const schema = this.atomTypes.get(node.type);
@@ -239,16 +265,44 @@ export class RichEditorSession {
         }
         node.content?.forEach(defaults);
       };
-      defaults(this._doc);
+      defaults(doc);
     }
-    this.index = richIndex(this._doc,this);
-    this.selection = richSelection(this.index.rows[0]?.from ?? 0);
-    this.depth = this.plugins.find(p => p.key === "history")?.options?.depth ?? 100;
-    this.past = [];
-    this.future = [];
-    this.listeners = new Map();
-    this.decorations = new Map();
-    this.revision = 0;
+  }
+  findParentNode(name,pos=this.selection.from) {
+    const {rows,size,containers} = this.index;
+    if (!Number.isInteger(pos) || pos < 0 || pos > size) throw RangeError("findParentNode: invalid position");
+    const row = richRow(rows,pos);
+    let node = row?.atom ? row.parent : row?.node;
+    while (containers.has(node)) {
+      const entry = containers.get(node);
+      if (entry.pos < pos && pos <= entry.end && node.type === name)
+        return {pos:entry.pos,start:entry.pos+1,depth:entry.depth,node:JSON.parse(JSON.stringify(node))};
+      node = entry.parent;
+    }
+    return null;
+  }
+  insertContent(content,format) { return this.run(insertContent(content,format)); }
+  dispatch(tr) {
+    const parts = (tr.steps ?? []).map(step => {
+      if (step.stepType !== "replace" || step.slice?.openStart || step.slice?.openEnd)
+        throw Error("Unsupported rich transaction step "+step.stepType);
+      return {type:"replace",range:step,content:step.slice?.content ?? []};
+    });
+    if (tr.selection) {
+      const s = tr.selection;
+      parts.push(s.type === "node" ? setNodeSelection(s.anchor) : setTextSelection(s.anchor,s.head));
+    }
+    if (parts.length && !this.run(chain(parts))) throw Error("Cannot apply rich transaction");
+  }
+  pasteText(text) {
+    if (!this.isEditable || this.disposed || !text) return false;
+    if (this.plugins.some(p => p.paste || p.transform)) {
+      let slice = {content:richDocument(text).content,openStart:1,openEnd:1};
+      for (const p of this.plugins) if (p.transform) slice = p.transform(slice);
+      for (const p of this.plugins) if (p.paste?.(slice,{text,html:""})) return true;
+      if (this.plugins.some(p => p.transform)) return this.run({...insertContent(slice.content),origin:"paste"});
+    }
+    return this.run({...insertText(text),origin:"paste"});
   }
   // Explicit document input follows nsh's JSON snapshot contract. Model
   // consumers can patch a draft without writing through to the undo stack.
@@ -321,7 +375,7 @@ export class RichEditorSession {
     const {type,name,attrs} = cmd, {rows,size} = this.index;
     const {from,to,empty} = cmd.range ?? this.selection;
     let doc = this._doc, selection = this.selection, stored;
-    let pop, push;
+    let pop, push, prepared;
     if (type === "chain") {
       // Stage edits on the same persistent tree. Only the resulting
       // transaction reaches filters, listeners and the real undo stack.
@@ -332,9 +386,66 @@ export class RichEditorSession {
         if (!draft.run(part)) return false;
       }
       this.lastKey = draft.lastKey;
+      prepared = draft.index;
       doc = draft._doc;
       selection = draft.selection;
       stored = draft.storedMarks;
+    } else if (type === "insertContent" || type === "replace") {
+      if (typeof cmd.content === "string" && !cmd.format)
+        return this.applyCommand({...insertText(cmd.content),origin:cmd.origin},commit);
+      if (!Number.isInteger(from) || !Number.isInteger(to) || from < 0 || to < from || to > size) return false;
+      if (typeof cmd.content === "string" && cmd.format === "json") cmd = {...cmd,content:JSON.parse(cmd.content)};
+      const tree = Array.isArray(cmd.content) && !cmd.content.length ?
+        {type:"doc",content:[]} : richDocument(cmd.content,cmd.format);
+      this.prepareNodes(tree);
+      const nodes = tree.content;
+      const inline = n => n.type === "text" || n.type === "hardBreak" || n.type === "image" ||
+        this.atomTypes.get(n.type)?.inline;
+      const changes = new Map();
+      const row = richRow(rows,from);
+      if (row && !row.atom && from >= row.from && to <= row.to) {
+        const left = richSlice(row,row.from,from), right = richSlice(row,to,row.to);
+        if (nodes.every(inline)) {
+          for (const n of nodes) richAppend(left,n);
+          for (const n of right) richAppend(left,n);
+          changes.set(row.node,{...row.node,content:left});
+          selection = richSelection(from+nodes.reduce((sum,n) => sum+richLength(n),0));
+        } else if (type === "insertContent" && !nodes.some(inline)) {
+          const blocks = nodes.slice();
+          if (blocks[0].type === "paragraph")
+            blocks[0] = {...row.node,content:left.concat(blocks[0].content ?? [])};
+          else if (left.length) blocks.unshift({...row.node,content:left});
+          let at = row.from-1;
+          for (const block of blocks) at += richNodeSize(block,this.atomTypes);
+          if (richTextBlock(blocks.at(-1))) {
+            const last = blocks.at(-1);
+            last.content = (last.content ?? []).concat(right);
+            --at;
+          } else if (right.length) {
+            blocks.push({...row.node,content:right});
+            ++at;
+          }
+          changes.set(row.node,blocks);
+          selection = richSelection(at);
+        } else return false;
+      } else {
+        // Closed block slices replace complete siblings, never half a node.
+        if (nodes.some(inline)) return false;
+        let at = 0, index = 0;
+        const advance = limit => {
+          while (at < limit && index < doc.content.length)
+            at += richNodeSize(doc.content[index++],this.atomTypes);
+          return at === limit;
+        };
+        if (!advance(from)) return false;
+        const first = index;
+        if (!advance(to)) return false;
+        const next = doc.content.slice();
+        next.splice(first,index-first,...nodes);
+        changes.set(doc,{...doc,content:next.length ? next : [{type:"paragraph"}]});
+        selection = richSelection(from+nodes.reduce((sum,n) => sum+richNodeSize(n,this.atomTypes),0));
+      }
+      doc = richRewrite(doc,changes);
     } else if (type === "nodeSelection") {
       if (!this.index.byPos.has(cmd.pos)) return false;
       selection = {...richSelection(cmd.pos,cmd.pos+1),type:"node",kind:"node"};
@@ -449,7 +560,7 @@ export class RichEditorSession {
     const changed = doc !== this._doc;
     const moved = selection.kind !== this.selection.kind || selection.anchor !== this.selection.anchor || selection.head !== this.selection.head;
     if (!changed && !moved && !stored && !this.storedMarks) return true;
-    const tr = {doc,selection,docChanged:changed};
+    const tr = {doc,selection,docChanged:changed,origin:cmd.origin ?? (cmd.typing ? "user" : type === "undo" || type === "redo" ? type : "api")};
     if (this.plugins.some(p => p.filter?.(tr) === false)) return false;
     if (changed) {
       const before = {doc:this._doc,selection:this.selection};
@@ -460,7 +571,7 @@ export class RichEditorSession {
         this.future.length = 0;
       }
       this._doc = doc;
-      this.index = richIndex(doc,this);
+      this.index = prepared ?? richIndex(doc,this);
     }
     this.selection = selection;
     this.storedMarks = stored;
@@ -607,6 +718,9 @@ export class RichNodeViewProps {
 const richHost = Symbol("richHost");
 export function RichEditor(props) {
   const session = props.editor ?? createRichEditor(props);
+  const previousEditable = session.isEditable;
+  effect(() => { session.isEditable = previousEditable && props.editable !== false && !props.disabled; });
+  cleanup(() => { session.isEditable = previousEditable; session.composing = false; });
   const revision = signal(0), menu = signal(null);
   const contentStyle = () => props.styles?.content ?? {};
   const parent = createView(), markers = signal([]), hasLists = signal(session.index.hasLists);
@@ -688,10 +802,19 @@ export function RichEditor(props) {
     history(cmd) {
       if (props.editable !== false) session.run(cmd === "undo" ? undo() : redo());
     },
-    edited(changes) {
+    composing(value) { session.composing = value; },
+    paste(text) { return session.pasteText(text); },
+    edited(changes,pasting) {
       if (applying) return;
       const [a,b,text] = changes[0];
       const range = richSelection(richPos(session.index,a),richPos(session.index,b));
+      if (pasting && changes.length === 1) {
+        if (session.selection.from !== range.from || session.selection.to !== range.to)
+          session.run(setTextSelection(range.from,range.to));
+        session.pasteText(text);
+        if (host.buffer.value !== session.index.text) sync({docChanged:true});
+        return;
+      }
       if (changes.length !== 1 || !session.run({...insertText(text),range,typing:true}))
         sync({docChanged:true});
     },
@@ -712,7 +835,7 @@ export function RichEditor(props) {
     get accessibilityLabel() {return props.accessibilityLabel;},
     autoFocus:props.autoFocus && props.editable !== false,
     onLayout:e => props.onLayout?.(e),
-    get readOnly() {return props.editable === false;},
+    get readOnly() {return !previousEditable || props.editable === false;},
     get disabled() {return props.disabled;},
     defaultValue:session.index.text, lineNumbers:false, indentGuides:false, activeLine:false, folding:false,
     autoIndent:false, autoClose:false, softWrap:true, scrollBeyondLastLine:false,
@@ -740,7 +863,7 @@ export function RichEditor(props) {
   if (viewSizes) each(parent,views,item => item.key.id,current => {
     const {key,type} = current(), box = createView();
     const {extension,render} = factories.get(type);
-    const view = new RichNodeViewProps(session,extension,key,() => props.editable !== false && !props.disabled);
+    const view = new RichNodeViewProps(session,extension,key,() => session.isEditable);
     mounted.set(key,view);
     cleanup(() => { mounted.delete(key); view.key = null; });
     bindProp(box,"style",() => ({position:"absolute",left:current().x,top:current().y}));

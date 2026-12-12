@@ -929,10 +929,17 @@ declare module "nsh/base" {
   };
   export function command(name:string,args?:Record<string,unknown>): RichCommand;
   export interface RichTransaction { doc: RichNodeJSON; selection: RichSelection; docChanged: boolean }
-  export interface RichChange extends RichTransaction { revision: number }
+  export interface RichChange extends RichTransaction { revision: number; origin: string }
+  export interface RichSliceJSON { content?: RichNodeJSON[]; openStart?: number; openEnd?: number }
+  export interface RichTransactionJSON {
+    steps?: {stepType:"replace";from:number;to:number;slice?:RichSliceJSON}[];
+    selection?: {type:"text"|"node";anchor:number;head?:number};
+  }
   export class RichEditorPlugin {
     constructor(key: string);
     readonly key: string;
+    handlePaste(fn:(slice:RichSliceJSON,clipboard:{text:string;html:string}) => boolean): this;
+    transformPasted(fn:(slice:RichSliceJSON) => RichSliceJSON): this;
     filterTransaction(filter: (tr: RichTransaction) => boolean): this;
   }
   export function markdown(options?: {paste?: boolean}): RichEditorPlugin;
@@ -940,6 +947,7 @@ declare module "nsh/base" {
   export function history(options?: {depth?: number}): RichEditorPlugin;
   export interface RichEditorOptions {
     plugins?: RichEditorPlugin[]; extensions?: RichExtension[];
+    editable?: boolean;
     doc?: RichNodeJSON;
     content?: string | RichNodeJSON | RichNodeJSON[]; format?: "markdown" | "text" | "json";
   }
@@ -949,6 +957,7 @@ declare module "nsh/base" {
   export function setNodeAttribute(pos:number,name:string,value:unknown): RichCommand;
   export function setTextSelection(anchor:number,head?:number): RichCommand;
   export function insertText(text:string): RichCommand;
+  export function insertContent(content:string | RichNodeJSON | RichNodeJSON[],format?:"markdown"|"text"|"json"): RichCommand;
   export function toggleMark(name:string,attrs?:Record<string,unknown>): RichCommand;
   export function setMark(name:string,attrs?:Record<string,unknown>): RichCommand;
   export function unsetMark(name:string): RichCommand;
@@ -961,6 +970,12 @@ declare module "nsh/base" {
     constructor(options?:RichEditorOptions);
     readonly doc: RichNodeJSON;
     getJSON(): RichNodeJSON;
+    readonly composing: boolean;
+    readonly isEditable: boolean;
+    findParentNode(name:string,pos?:number): {pos:number;start:number;depth:number;node:RichNodeJSON} | null;
+    dispatch(tr:RichTransactionJSON): void;
+    pasteText(text:string): boolean;
+    insertContent(content:string | RichNodeJSON | RichNodeJSON[],format?:"markdown"|"text"|"json"): boolean;
     readonly selection: RichSelection;
     readonly state: {doc:RichNodeJSON;selection:RichSelection};
     readonly revision: number;

@@ -375,7 +375,7 @@ static NSRange editor_range(NSArray *pair, NSUInteger length) {
     if (self.window.firstResponder == self && self.reportedSelection.count)
         [self apply:@{@"reveal":self.reportedSelection.lastObject[1]}];
     [self send:@{@"edit":@[@(range.location),@(end),[self.string substringWithRange:range]],
-                 @"selection":self.reportedSelection}];
+                 @"pasting":@(self.pasting),@"selection":self.reportedSelection}];
     [self setNeedsDisplay:YES];
 }
 - (void)textDidChange:(NSNotification *)note { [self flushEdit]; }
@@ -399,6 +399,7 @@ static NSRange editor_range(NSArray *pair, NSUInteger length) {
     if (!self.editable) return;
     if (!self.composing) {
         [self clearSuggestions];
+        if (self.richGeometry) [self send:@{@"composing":@YES}];
         [self send:@{@"key":@"escape"}];
     }
     self.caretRanges = nil;
@@ -408,12 +409,14 @@ static NSRange editor_range(NSArray *pair, NSUInteger length) {
     [super setMarkedText:value selectedRange:selected replacementRange:range];
     self.transactions--;
     self.composing = self.hasMarkedText;
+    if (self.richGeometry && !self.composing) [self send:@{@"composing":@NO}];
     [self flushEdit];
 }
 - (void)unmarkText {
     self.transactions++;
     [super unmarkText];
     self.transactions--;
+    if (self.richGeometry && self.composing) [self send:@{@"composing":@NO}];
     self.composing = NO;
     [self flushEdit];
 }
@@ -430,6 +433,7 @@ static NSRange editor_range(NSArray *pair, NSUInteger length) {
     self.transactions++;
     [super insertText:str replacementRange:range];
     self.transactions--;
+    if (self.richGeometry && self.composing && !self.hasMarkedText) [self send:@{@"composing":@NO}];
     self.composing = self.hasMarkedText;
     [self flushEdit];
 }

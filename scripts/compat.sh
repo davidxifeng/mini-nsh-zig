@@ -98,6 +98,12 @@ run_case tests/compat/RichEditor.tsx --viewport 420x320 \
   --editor 'rich {"span":{"at":4,"bold":false},"key":"redo"}' \
   --editor 'rich {"span":{"at":4,"bold":true},"insert":"forbidden"}' \
   --editor 'rich {"expect":"🍎文\n正文","selection":[4,6]}' --editor 'rich {"select":[3,3]}' --expect-no-id bold
+run_case tests/compat/RichInput.tsx --viewport 400x360 --editor 'rich {"mark":"中$","marked":true}' \
+  --press-id read --expect-text 'true/true/0/0' --expect-absent Money --editor 'rich {"unmark":true}' \
+  --expect-text Money --editor 'rich {"expect":"中\ufffc"}' --press-id read --expect-text 'false/true/0/2' \
+  --editor 'rich {"pasteText":"[link]"}' --expect-text Link --press-id read --expect-text 'false/true/1/3' \
+  --editor 'rich {"key":"undo"}' --expect-absent Link --editor 'rich {"pasteText":"plain"}' \
+  --editor 'rich {"expect":"中\ufffcplain"}' --press-id lock --press-id paste --press-id read --expect-text 'false/false/2/3'
 run_case tests/compat/RichNodeView.tsx --viewport 400x360 --editor 'rich {"expect":"😀\n\ufffc\n"}' \
   --expect-text '1/A/0' --press-id read --expect-text '4/0' --press-id edit --press-id read --expect-text '5/1' \
   --press-id card --expect-text '1/B/2' --press-id direct --expect-text '1/C/2' --press-id undo --expect-text '1/B/2' \
