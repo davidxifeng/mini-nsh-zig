@@ -77,6 +77,8 @@ def probe(directory, name, source, steps, setup, verify=None):
                                              picker=caps.get("picker", False), schemes=schemes)
         if "fs" in caps:
             permissions["nsh:fs"] = {"read": [], "write": [], **caps["fs"]}
+        if "process" in caps:
+            permissions["nsh:process"] = {"execute": [], "env": [], "exit": False, **caps["process"]}
         if "network" in caps:
             permissions["nsh:network"] = caps["network"]
         if caps.get("audio"):
