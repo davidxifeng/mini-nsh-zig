@@ -348,7 +348,7 @@ extern fn qjs_run_cleanup(callback: *anyopaque) void;
 extern fn qjs_rt_release_effect(rt: *NshQjsRuntime, handle: u32) void;
 extern fn qjs_rt_remove_handlers(rt: *NshQjsRuntime, node_id: u32) void;
 extern fn qjs_rt_dispatch_press(rt: *NshQjsRuntime, node_id: u32) void;
-extern fn qjs_rt_touch(rt: *NshQjsRuntime, event: *const core.touch.Event, path: [*]const u32, len: usize) void;
+extern fn qjs_rt_touch(rt: *NshQjsRuntime, event: *const core.touch.Event, history: [*]const core.touch.Event, count: usize, path: [*]const u32, len: usize) void;
 extern fn qjs_rt_slider(rt: *NshQjsRuntime, id: u32, value: *const core.slider.Spec, changed: bool, ended: bool) void;
 extern fn qjs_rt_input_action(rt: *NshQjsRuntime, node_id: u32, kind: u8, text: [*]const u8, len: usize) void;
 extern fn qjs_rt_dispatch_input(rt: *NshQjsRuntime, node_id: u32, text: ?[*]const u8, len: usize) void;
@@ -562,7 +562,7 @@ pub const QuickJsRuntime = struct {
         qjs_rt_key(fromPtr(ptr).qjs, id);
     }
 
-    fn touchAction(ptr: *anyopaque, event: core.touch.Event) void {
+    fn touchAction(ptr: *anyopaque, event: core.touch.Event, history: []const core.touch.Event) void {
         const self = fromPtr(ptr);
         // Capture only interested ancestors on down. Moving outside the view,
         // or attaching a new listener midway, must not redirect this drag.
@@ -578,7 +578,7 @@ pub const QuickJsRuntime = struct {
                 id = node.parent orelse break;
             }
         }
-        if (path.items.len != 0) qjs_rt_touch(self.qjs, &event, path.items.ptr, path.items.len);
+        if (path.items.len != 0) qjs_rt_touch(self.qjs, &event, history.ptr, history.len, path.items.ptr, path.items.len);
         if (event.phase == .end or event.phase == .cancel) path.clearRetainingCapacity();
     }
 

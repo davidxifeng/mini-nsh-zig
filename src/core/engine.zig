@@ -11,6 +11,7 @@ const Sources = @import("diagnostic.zig").Sources;
 const reactive = @import("reactive.zig");
 const ops = @import("ops.zig");
 const mount = @import("mount.zig");
+const Touch = @import("touch.zig").Event;
 const Core = @import("core.zig").Core;
 const list_mod = @import("list.zig");
 const UiContext = @import("ui.zig").UiContext;
@@ -25,7 +26,7 @@ pub const UiEvent = union(enum) {
     desktop_reply: @import("desktop.zig").Reply,
     displays: []const u8,
     accessibility: u8,
-    touch: @import("touch.zig").Event,
+    touch: Touch,
     slider: @import("slider.zig").Event,
     key_command: u32,
     press: ops.NodeId,
@@ -71,6 +72,7 @@ pub const Engine = struct {
     mu: std.c.pthread_mutex_t = std.c.PTHREAD_MUTEX_INITIALIZER,
     cv: std.c.pthread_cond_t = std.c.PTHREAD_COND_INITIALIZER,
     queue: std.ArrayList(Queued) = .empty,
+    touch_history: std.ArrayList(Touch) = .empty,
     running: bool = false,
     thread: ?std.Thread = null,
     engine_thread_id: ?std.Thread.Id = null,
@@ -115,6 +117,7 @@ pub const Engine = struct {
         _ = std.c.pthread_mutex_lock(&self.mu);
         for (self.queue.items) |q| self.freeEvent(q.event);
         self.queue.deinit(self.alloc);
+        self.touch_history.deinit(self.alloc);
         _ = std.c.pthread_mutex_unlock(&self.mu);
 
         self.sources.deinit(self.alloc);
@@ -470,6 +473,18 @@ pub const Engine = struct {
             if (q.generation) |gen| if (gen != self.generation) continue;
             switch (q.event) {
                 .resize => if (i != last_resize.?) continue,
+                // Merge only adjacent moves. Down, up, cancellation, other
+                // input and reloads are ordering boundaries. Under allocation
+                // pressure, flush a shorter group without dropping samples.
+                .touch => |move| if (move.phase == .move and i + 1 < events.len) {
+                    const next = events[i + 1];
+                    if (next.generation == q.generation and next.event == .touch and
+                        next.event.touch.phase == .move and next.event.touch.identifier == move.identifier and
+                        next.event.touch.target == move.target)
+                    {
+                        if (self.touch_history.append(self.alloc, move)) |_| continue else |_| {}
+                    }
+                },
                 .scroll => |sc| for (events[i + 1 ..]) |later| {
                     if (later.generation == q.generation and later.event == .scroll and later.event.scroll.id == sc.id) continue :outer;
                 },
@@ -487,7 +502,10 @@ pub const Engine = struct {
             .desktop_reply => |reply| if (self.core.desktop_reply) |hook| hook.run(hook.ptr, reply),
             .displays => |json| self.core.setDisplays(json) catch {},
             .accessibility => |flags| self.core.setAccessibility(flags),
-            .touch => |event| if (self.core.touch_action) |hook| hook.run(hook.ptr, event),
+            .touch => |event| {
+                if (self.core.touch_action) |hook| hook.run(hook.ptr, event, self.touch_history.items);
+                self.touch_history.clearRetainingCapacity();
+            },
             .slider => |event| self.core.sliderInput(event),
             .key_command => |id| if (self.core.key_command) |hook| hook.run(hook.ptr, id),
             .native_ready => |id| if (self.core.native_poll) |hook| hook.run(hook.ptr, id),

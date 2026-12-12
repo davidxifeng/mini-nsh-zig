@@ -19,7 +19,35 @@ static void bind_touch(NshQjsRuntime *rt, uint32_t id, const char *name, JSValue
     }
 }
 
-void qjs_rt_touch(NshQjsRuntime *rt, const NshTouchEvent *e, const uint32_t *path, size_t len) {
+// Only build historical samples when a listener is actually going to run.
+static JSValue touch_history(JSContext *ctx, const NshTouchEvent *history, size_t count) {
+    JSValue list = JS_NewArray(ctx);
+    if (JS_IsException(list)) return JS_EXCEPTION;
+    for (size_t i = 0; i < count; i++) {
+        const NshTouchEvent *p = history + i;
+        JSValue obj = JS_NewObject(ctx);
+        if (JS_IsException(obj)) goto fail;
+        if (JS_SetPropertyStr(ctx, obj, "timestamp", JS_NewFloat64(ctx, p->timestamp)) < 0 ||
+            JS_SetPropertyStr(ctx, obj, "pageX", JS_NewFloat64(ctx, p->page_x)) < 0 ||
+            JS_SetPropertyStr(ctx, obj, "pageY", JS_NewFloat64(ctx, p->page_y)) < 0 ||
+            JS_SetPropertyStr(ctx, obj, "locationX", JS_NewFloat64(ctx, p->local_x)) < 0 ||
+            JS_SetPropertyStr(ctx, obj, "locationY", JS_NewFloat64(ctx, p->local_y)) < 0 ||
+            JS_SetPropertyStr(ctx, obj, "pressure", JS_NewFloat64(ctx, 0.5)) < 0 ||
+            JS_SetPropertyStr(ctx, obj, "tiltX", JS_NewInt32(ctx, 0)) < 0 ||
+            JS_SetPropertyStr(ctx, obj, "tiltY", JS_NewInt32(ctx, 0)) < 0) {
+            JS_FreeValue(ctx, obj);
+            goto fail;
+        }
+        if (JS_SetPropertyUint32(ctx, list, i, obj) < 0) goto fail;
+    }
+    return list;
+fail:
+    JS_FreeValue(ctx, list);
+    return JS_EXCEPTION;
+}
+
+void qjs_rt_touch(NshQjsRuntime *rt, const NshTouchEvent *e, const NshTouchEvent *history,
+                  size_t count, const uint32_t *path, size_t len) {
     JSContext *ctx = rt->ctx;
     JSValue handlers = rt->touch_handlers[e->phase];
     if (JS_IsUndefined(handlers)) return;
@@ -38,12 +66,15 @@ void qjs_rt_touch(NshQjsRuntime *rt, const NshTouchEvent *e, const uint32_t *pat
         JSValue fn = JS_GetPropertyUint32(ctx, handlers, path[i]);
         if (JS_IsUndefined(fn)) continue;
         if (JS_IsUndefined(event)) {
+            JSValue samples = touch_history(ctx, history, count);
             JSValue args[] = { JS_NewUint32(ctx, e->identifier), JS_NewUint32(ctx, e->target),
                 JS_NewFloat64(ctx, e->page_x), JS_NewFloat64(ctx, e->page_y),
                 JS_NewFloat64(ctx, e->local_x), JS_NewFloat64(ctx, e->local_y),
                 JS_NewFloat64(ctx, e->timestamp), JS_NewBool(ctx, e->phase >= NshTouchEnd),
-                JS_NewInt32(ctx, e->mods) };
-            event = JS_Call(ctx, rt->touch_dispatch, JS_UNDEFINED, 9, args);
+                JS_NewInt32(ctx, e->mods), samples };
+            event = JS_IsException(samples) ? JS_EXCEPTION :
+                JS_Call(ctx, rt->touch_dispatch, JS_UNDEFINED, 10, args);
+            JS_FreeValue(ctx, samples);
             if (JS_IsException(event)) {
                 report_callback_error(ctx, "touch");
                 JS_FreeValue(ctx, fn);

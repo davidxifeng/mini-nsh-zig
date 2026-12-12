@@ -2444,3 +2444,48 @@ test "external TSX exports require an exact grant and stay isolated in source an
     _ = try eng.commitAndSubmit();
     try testing.expectEqualStrings("sibling asset:/nsh-dep:0/ui/clip.bin", eng.core.getNode(2).?.text_content);
 }
+
+test "engine: adjacent moves cross into JS once and retain all samples before release" {
+    var mock = core.mount.MockTextEngine{};
+    var sink = RecordingSink.init(testing.allocator);
+    defer sink.deinit(mock.engine());
+    const eng = try core.engine.Engine.init(testing.allocator, .{ .w = 400, .h = 300 }, mock.engine(), sink.sink());
+    defer eng.deinit();
+    const qjs = try js.quickjs.QuickJsRuntime.init(testing.allocator, &eng.ui);
+    defer qjs.deinit();
+    try qjs.evalModule("moves.js",
+        \\import { ROOT_ID, createView, createText, insert, setText } from "nsh";
+        \\import { prop } from "nsh:rt";
+        \\const box = createView(), label = createText("");
+        \\insert(ROOT_ID, box); insert(box, label);
+        \\let log = "";
+        \\prop(box, "onTouchMove", e => {
+        \\  log += e.timestamp + "/" + e.coalesced.length + " ";
+        \\  if (e.changedTouches[0].coalesced !== e.coalesced) throw Error("sample mismatch");
+        \\  for (let i = 0; i < e.coalesced.length; i++) {
+        \\    const p = e.coalesced[i], t = e.timestamp - e.coalesced.length + i;
+        \\    if (p.timestamp !== t || p.pageX !== t + 20 || p.locationY !== t + 1 ||
+        \\        p.pressure !== 0.5 || p.tiltX !== 0) throw Error("sample order or data");
+        \\  }
+        \\});
+        \\prop(box, "onTouchEnd", e => setText(label, log + "up/" + e.coalesced.length));
+    );
+    _ = try eng.commitAndSubmit();
+    var event = std.mem.zeroes(core.touch.Event);
+    event.target = 2;
+    eng.postSurfaceEvent(0, .{ .touch = event });
+    event.phase = .move;
+    for (1..244) |i| {
+        if (i == 241) eng.postSurfaceEvent(0, .{ .frame = {} });
+        if (i == 243) eng.postSurfaceEvent(9, .{ .touch = event });
+        event.timestamp = @floatFromInt(i);
+        event.page_x = @floatFromInt(i + 20);
+        event.local_y = @floatFromInt(i + 1);
+        eng.postSurfaceEvent(0, .{ .touch = event });
+    }
+    event.phase = .end;
+    eng.postSurfaceEvent(0, .{ .touch = event });
+    try eng.stepPending(core.trace.now() + std.time.ns_per_s);
+    try qjs.checkCallbacks();
+    try testing.expectEqualStrings("240/239 242/1 243/0 up/0", eng.core.getNode(3).?.text_content);
+}

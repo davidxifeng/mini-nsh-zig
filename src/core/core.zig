@@ -13,6 +13,7 @@ const ops = @import("ops.zig");
 const tailwind = @import("tailwind.zig");
 const mount = @import("mount.zig");
 const taffy_mod = @import("taffy.zig");
+const Touch = @import("touch.zig").Event;
 const slider = @import("slider.zig");
 const list_mod = @import("list.zig");
 
@@ -160,7 +161,7 @@ pub const Core = struct {
     native_poll: ?struct { ptr: *anyopaque, run: *const fn (*anyopaque, u64) void } = null,
     tasks: @import("tasks.zig").Scheduler = .{},
     timing: ?*trace.Phases = null,
-    touch_action: ?struct { ptr: *anyopaque, run: *const fn (*anyopaque, @import("touch.zig").Event) void } = null,
+    touch_action: ?struct { ptr: *anyopaque, run: *const fn (*anyopaque, Touch, []const Touch) void } = null,
     layout_event: ?struct { ptr: *anyopaque, queue: *const fn (*anyopaque, u32, mount.Rect) anyerror!void } = null,
     list_edge: ?struct { ptr: *anyopaque, queue: *const fn (*anyopaque, u32, u8) anyerror!void } = null,
     after_layout: ?struct { ptr: *anyopaque, run: *const fn (*anyopaque) void } = null,
