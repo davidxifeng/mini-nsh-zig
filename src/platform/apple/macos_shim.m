@@ -785,13 +785,21 @@ void macos_set_key_handler(NshMacSurface *surface, NshMacKeyCb handler) {
     }
     if (!handler || surface->offscreen || surface->keyMonitor) return;
     __weak NshWindowDelegate *owner = surface->delegate;
-    surface->keyMonitor = [NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskKeyDown handler:^NSEvent *(NSEvent *event) {
+    surface->keyMonitor = [NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskKeyDown|NSEventMaskFlagsChanged handler:^NSEvent *(NSEvent *event) {
         NshMacSurface *s = owner.surface;
         NSWindow *window = event.window;
         if (!s || !window.isKeyWindow || window.attachedSheet || s->errorOverlay ||
             (NSApp.modalWindow && NSApp.modalWindow != window)) return event;
         NshHostView *root = key_root(s, window);
         if (!root) return event;
+        if (event.type == NSEventTypeFlagsChanged) {
+            // Command can be pressed or released over a stationary word.
+            NSPoint p = window.mouseLocationOutsideOfEventStream;
+            NSView *hit = [window.contentView hitTest:[window.contentView.superview convertPoint:p fromView:nil]];
+            if ([hit isKindOfClass:NshEditor.class] && (!root.activeDialog || modal_allows(window,hit)))
+                [(NshEditor *)hit pointerMoved:[hit convertPoint:p fromView:nil] flags:event.modifierFlags];
+            return event;
+        }
         NSResponder *responder = window.firstResponder;
         if ([responder conformsToProtocol:@protocol(NSTextInputClient)] &&
             [(id<NSTextInputClient>)responder hasMarkedText]) return event;

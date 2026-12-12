@@ -20,7 +20,8 @@ extern bool nsh_lines_edit(NshLines *,NSUInteger,NSUInteger,const unichar *,NSUI
 @property(nonatomic) NSRange hoverWord;
 @property(nonatomic) NSPoint hoverPoint;
 @property(nonatomic) NSEventModifierFlags hoverFlags;
-@property(nonatomic) BOOL wantsHover, wantsPress;
+@property(nonatomic) BOOL wantsHover, wantsPress, wantsDefinitions, wantsActions;
+@property(nonatomic) NSRange definitionWord, definitionLink;
 - (void)endHover;
 @property(nonatomic) BOOL folding;
 @property(nonatomic,copy) NSIndexSet *foldStarts,*foldHeaders,*hiddenRows;
@@ -224,6 +225,10 @@ static NSRange editor_range(NSArray *pair, NSUInteger length) {
     }
 }
 - (void)keyDown:(NSEvent *)event {
+    if (self.wantsDefinitions && event.keyCode == 111 && !self.hasMarkedText) {
+        [self send:@{@"command":@"goToDefinition"}];
+        return;
+    }
     if (![self completionEvent:event]) [super keyDown:event];
 }
 
@@ -338,6 +343,11 @@ static NSRange editor_range(NSArray *pair, NSUInteger length) {
     return YES;
 }
 - (BOOL)performKeyEquivalent:(NSEvent *)event {
+    if (self.wantsActions && self.window.firstResponder == self && !self.hasMarkedText &&
+        (event.modifierFlags & NSEventModifierFlagCommand) && [event.charactersIgnoringModifiers isEqual:@"."]) {
+        [self send:@{@"command":@"showCodeActions"}];
+        return YES;
+    }
     if (self.window.firstResponder == self && (event.modifierFlags & NSEventModifierFlagCommand) &&
         [event.charactersIgnoringModifiers.lowercaseString isEqualToString:@"z"] && !self.hasMarkedText) {
         [self send:@{@"command":event.modifierFlags & NSEventModifierFlagShift ? @"redo" : @"undo"}];
@@ -347,6 +357,7 @@ static NSRange editor_range(NSArray *pair, NSUInteger length) {
 }
 - (void)drawRect:(NSRect)dirty {
     [self drawRowBackgrounds:dirty];
+    [self drawDefinition];
     [super drawRect:dirty];
     [self drawBadges:dirty];
     [self drawFoldPlaceholders:dirty];
@@ -563,6 +574,7 @@ static NSRange editor_range(NSArray *pair, NSUInteger length) {
     [self setNeedsDisplay:YES];
 }
 - (void)apply:(NSDictionary *)cmd {
+    if (cmd[@"link"]) [self presentLink:cmd[@"link"]];
     if (cmd[@"config"]) [self configure:cmd[@"config"]];
     if (cmd[@"foldStarts"]) {
         NSMutableIndexSet *starts = nil;
@@ -806,7 +818,7 @@ bool macos_test_editor(NshMacSurface *s, uint32_t node_id, const char *bytes, si
             if (editor_range(arg,NSUIntegerMax-1).location == NSNotFound) return false;
         } else if ([key isEqual:@"platform"] || [key isEqual:@"leave"]) {
             if (![arg isKindOfClass:NSNumber.class]) return false;
-        } else if ([key isEqual:@"lines"] || [key isEqual:@"guides"] || [key isEqual:@"activeLines"] || [key isEqual:@"rows"] || [key isEqual:@"labels"] || [key isEqual:@"diagnostics"] || [key isEqual:@"messages"]) {
+        } else if ([key isEqual:@"link"] || [key isEqual:@"lines"] || [key isEqual:@"guides"] || [key isEqual:@"activeLines"] || [key isEqual:@"rows"] || [key isEqual:@"labels"] || [key isEqual:@"diagnostics"] || [key isEqual:@"messages"]) {
             if (![arg isKindOfClass:NSArray.class]) return false;
         } else if ([key isEqual:@"gutterY"] || [key isEqual:@"holdSyntax"] || [key isEqual:@"parsed"] || [key isEqual:@"active"] || [key isEqual:@"choose"]) {
             if (![arg isKindOfClass:NSNumber.class]) return false;
@@ -836,13 +848,19 @@ bool macos_test_editor(NshMacSurface *s, uint32_t node_id, const char *bytes, si
     if (cmd[@"span"] && !editor_check_span(v,cmd[@"span"])) return false;
     if (cmd[@"choose"] && ![v.suggestions chooseRow:[cmd[@"choose"] integerValue]]) return false;
     if (cmd[@"key"] && ![v completionKey:cmd[@"key"]]) return false;
+    if (cmd[@"link"]) {
+        NSRange link = v.definitionLink;
+        if (![cmd[@"link"] isEqual:link.length ? @[@(link.location),@(NSMaxRange(link))] : @[]]) return false;
+        if (link.length && ![v.layoutManager temporaryAttribute:NSUnderlineStyleAttributeName
+                atCharacterIndex:link.location effectiveRange:NULL]) return false;
+    }
     if (cmd[@"leave"]) [v endHover];
     NSArray *pointer = cmd[@"hover"] ?: cmd[@"pressAt"];
     if (pointer) {
         NSPoint p = NSMakePoint(v.textContainerOrigin.x+[pointer[0] doubleValue],v.textContainerOrigin.y+[pointer[1] doubleValue]);
         NSEventModifierFlags flags = [cmd[@"platform"] boolValue] ? NSEventModifierFlagCommand : 0;
         if (cmd[@"hover"]) {
-            if (!v.wantsHover) return false;
+            if (!v.wantsHover && !v.wantsDefinitions) return false;
             [v pointerMoved:p flags:flags];
             NSDate *deadline = [NSDate dateWithTimeIntervalSinceNow:.5];
             while (v.hoverTimer && deadline.timeIntervalSinceNow > 0)
@@ -851,8 +869,9 @@ bool macos_test_editor(NshMacSurface *s, uint32_t node_id, const char *bytes, si
         } else {
             NSDictionary *hit = [v hitText:p flags:flags];
             if (!v.wantsPress || !hit) return false;
+            BOOL keep = [v keepCaret:hit clicks:1];
             [v endHover];
-            v.selectedRange = NSMakeRange([hit[@"offset"] unsignedIntegerValue],0);
+            if (!keep) v.selectedRange = NSMakeRange([hit[@"offset"] unsignedIntegerValue],0);
             [v send:@{@"press":hit,@"clicks":@1}];
         }
     }

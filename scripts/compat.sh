@@ -89,6 +89,15 @@ run_case tests/compat/EditorHover.tsx --viewport 340x200 \
   --editor 'code {"pressAt":[18,6],"platform":true}' --expect-text '3:press/2/1/true' \
   --editor 'code {"select":[0,0],"insert":"! "}' --editor 'code {"hover":[18,6]}' \
   --expect-text '4:2/2/7/true/false/first2/second2' --editor 'code {"leave":true}' --expect-text '4:ended'
+run_case tests/compat/EditorNavigation.tsx --viewport 340x180 \
+  --editor 'nav {"hover":[1,6],"platform":true}' --expect-text '1/hover/0/0/3' \
+  --editor 'nav {"hover":[36,6],"platform":true}' --expect-text '2/hover/4/4/7' \
+  --press-id first --editor 'nav {"link":[]}' --press-id last --editor 'nav {"link":[4,7]}' \
+  --editor 'nav {"pressAt":[36,6],"platform":true}' --expect-text '3/press/4/4/7' \
+  --editor 'nav {"selection":[0,0],"link":[]}' --editor 'nav {"select":[3,3]}' --press-id jump --expect-text '4/key/3/0/3' \
+  --editor 'nav {"hover":[1,6],"platform":true}' --editor 'nav {"leave":true}' --press-id last --editor 'nav {"link":[]}' \
+  --editor 'nav {"hover":[1,6],"platform":true}' --press-id last --editor 'nav {"link":[0,3],"insert":"!"}' \
+  --press-id last --editor 'nav {"link":[]}'
 run_case tests/compat/EditorLayout.tsx --viewport 360x360 --expect-text '0/60/600' \
   --press-id end --editor 'code {"lines":[28,29,30]}' --expect-text '0/540/599/27/29' --expect-text '540/60/600' \
   --press-id jump --expect-text '20/20/true/20' --editor 'code {"selection":[20,20]}' \
@@ -818,7 +827,8 @@ run_editor_reference() {
   local cases="$NSH_ROOT/tests/compat/cases/base" file="$tmp/base-editor.tsx"
   local steps=()
   # Name otherwise anonymous editors only in the temporary headless fixture.
-  sed 's/defaultValue="unused = legacy();"/testID="tagged" defaultValue="unused = legacy();"/' "$cases/base-editor.tsx" > "$file"
+  sed -e 's/defaultValue="unused = legacy();"/testID="tagged" defaultValue="unused = legacy();"/' \
+    -e 's/defaultValue="goto target();"/testID="nav" defaultValue="goto target();"/' "$cases/base-editor.tsx" > "$file"
   printf '\nimport {mount} from "nsh"; mount(BaseEditor);\n' >> "$file"
   while IFS= read -r line; do
     case "$line" in
@@ -835,6 +845,12 @@ run_editor_reference() {
     --editor 'label:Code {"leave":true}' --expect-text "Hover: ended" \
     --editor 'tagged {"hover":[1,5]}' \
     --expect-text "Tagged: never read unnecessary https://eslint.org/docs/latest/rules/no-unused-vars declared here file:///lib.ts 2" \
+    --editor 'nav {"hover":[1,5]}' --expect-text "Defined: none" \
+    --editor 'nav {"hover":[1,5],"platform":true}' --expect-text "Defined: 1 hover 0 0-4" \
+    --editor 'nav {"link":[0,4],"hover":[2,6],"platform":true}' --expect-text "Defined: 1 hover 0 0-4" \
+    --press-id hide-link --editor 'nav {"link":[],"hover":[2,6],"platform":true}' --expect-text "Defined: 2 hover 0 0-4" \
+    --press-id go-to-definition --expect-text "Defined: 3 key 7 5-11" \
+    --press-id code-actions --expect-text "Acted: 5-11 5 placed" \
     --expect-text "Value: none" "${steps[@]}" --editor 'label:Code {"expect":"LET y = 1; // ok"}' \
     --press-id fold-level --expect-text "Folded: 1-2" --editor 'outline {"lines":[1,2,4,5,6]}' \
     --press-id fold-recursive --expect-text "Folded: 0-2 1-2" --editor 'outline {"lines":[1,4,5,6]}' \

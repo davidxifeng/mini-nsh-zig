@@ -114,3 +114,22 @@ const invalidLabel = <Label item={rows[0]} render={row => row.missing} />;
 const invalidKey = <Each of={rows} key={row => row}>{row => <Text>{row.title}</Text>}</Each>;
 
 const inspectScroll = <Scroll onScroll={e => e.contentSize.height - e.offset.y} />;
+
+import type { EditorRef, EditorProps } from "nsh/base";
+declare const codeEditor: EditorRef;
+const editorHooks: EditorProps = {
+  foldRanges: [{ startLine: 0, endLine: 5 }],
+  onFoldChange: e => codeEditor.setFolds(e.folds),
+  onDefinitionRequest: e => codeEditor.presentDefinitionLink(e.id, e.range),
+  onHover: e => {
+    const command: boolean = e.modifiers.platform;
+    const page: string | undefined = e.diagnostics[0]?.codeDescription?.href;
+  },
+  onCodeActionRequest: e => {
+    const x: number | undefined = e.bounds?.pageBounds.origin.x;
+  },
+};
+// @ts-expect-error folds use line indices
+codeEditor.foldRange({ start: 0, end: 5 });
+// @ts-expect-error provider responses must identify the request
+codeEditor.presentDefinitionLink("hover", { start: {line:0,column:0}, end: {line:0,column:3} });

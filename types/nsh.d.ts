@@ -955,9 +955,15 @@ declare module "nsh/base" {
     query: string; caseSensitive?: boolean; wholeWord?: boolean; regex?: boolean; inSelection?: boolean;
   }
   export interface EditorSearchResult { count: number; current: number | null; error?: string }
-  export type EditorCommand = "fold" | "unfold" | "foldAll" | "unfoldAll" | "foldSelection" | "foldRecursive" | "unfoldRecursive" |
+  export type EditorCommand = "goToDefinition" | "showCodeActions" |
+    "fold" | "unfold" | "foldAll" | "unfoldAll" | "foldSelection" | "foldRecursive" | "unfoldRecursive" |
     "copy" | "cut" | "paste" | "findNext" | "findPrevious" | "selectAll" | "undo" | "redo" | "findWithSelection" |
     "showCompletions" | "transformToUppercase" | "transformToLowercase";
+  export type EditorDefinitionTrigger = "hover" | "press" | "key";
+  export interface EditorDefinitionRequest {
+    id: number; trigger: EditorDefinitionTrigger; position: EditorPosition; offset: number; range: EditorRange;
+  }
+  export interface EditorCodeActionRequest { range: EditorRange; position: EditorPosition; bounds?: EditorBounds | null }
   export interface EditorHoverEvent {
     position: EditorPosition; offset: number; range: EditorRange;
     pagePosition: {x:number;y:number}; pageBounds: EditorBounds["pageBounds"];
@@ -970,6 +976,8 @@ declare module "nsh/base" {
   }
   export type EditorScrollEvent = import("nsh").ScrollEvent;
   export interface EditorRef extends NodeRef {
+    presentDefinitionLink(id: number, range: EditorRange): void;
+    hideDefinitionLink(): void;
     fold(line: number): void;
     unfold(line: number): void;
     foldRecursive(line: number): void;
@@ -1008,7 +1016,7 @@ declare module "nsh/base" {
     focus(): void;
   }
   export type EditorStyles = Partial<Record<"content" | "unnecessaryText" | "deprecatedText" | "gutter" |
-    "foldMarker" | "foldPlaceholder" | "lineNumber" | "activeLineNumber" | "activeLine" | "indentGuide", import("nsh").TextStyle>>;
+    "definitionLink" | "foldMarker" | "foldPlaceholder" | "lineNumber" | "activeLineNumber" | "activeLine" | "indentGuide", import("nsh").TextStyle>>;
   export type EditorClasses = Partial<Record<keyof EditorStyles,string>>;
   export interface EditorProps extends Omit<ViewProps, "children" | "ref"> {
     /** NSH contextually types the mount callback with EditorRef. At teardown this runtime
@@ -1024,6 +1032,8 @@ declare module "nsh/base" {
     fontFamily?: string;
     fontSize?: number;
     lineHeight?: number;
+    onDefinitionRequest?: (event: EditorDefinitionRequest) => void;
+    onCodeActionRequest?: (event: EditorCodeActionRequest) => void;
     onHover?: (event: EditorHoverEvent) => void;
     onHoverEnd?: () => void;
     onTextPress?: (event: EditorTextPressEvent) => void;

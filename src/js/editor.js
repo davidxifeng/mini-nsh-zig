@@ -237,6 +237,7 @@ export function Editor(props) {
     }
     const next = after ?? selection.map(([a,b]) => [moved(a),moved(b)]);
     const previous = buffer.value;
+    if (pendingLink) hideDefinitionLink();
     if (scope) scope = scope.map(([a,b]) => [edits.some(e => e[0] === a) ? a : moved(a), moved(b)]);
     for (const d of diagnostics) {
       const empty = d.start === d.end;
@@ -268,6 +269,7 @@ export function Editor(props) {
   function setValue(value) {
     const next = editorText(value);
     if (disposed || next === buffer.value) return;
+    if (pendingLink) hideDefinitionLink();
     undo.length = redo.length = 0;
     completion?.close();
     const carry = folds.beforeEdit([[0,buffer.value.length,next]]);
@@ -281,9 +283,40 @@ export function Editor(props) {
     if (query) refreshSearch();
     select(selection);
   }
+  let definitionId = 0, pendingLink = 0;
+  function requestDefinition(trigger,offset,[a,b]) {
+    if (!props.onDefinitionRequest) return;
+    if (pendingLink && trigger !== "hover") hideDefinitionLink();
+    const id = ++definitionId;
+    pendingLink = trigger === "hover" ? id : 0;
+    props.onDefinitionRequest({id,trigger,offset,position:buffer.position(offset),
+      range:{start:buffer.position(a),end:buffer.position(b)}});
+  }
+  function hideDefinitionLink() {
+    pendingLink = 0;
+    send({link:null});
+  }
+  function definitionAtCaret() {
+    const offset = primary()[1], text = buffer.value;
+    const symbol = i => i >= 0 && i < text.length && /[\p{L}\p{N}_]/u.test(String.fromCodePoint(text.codePointAt(i)));
+    let a = offset, b = offset;
+    while (a && symbol(buffer.clamp(a-1))) a = buffer.clamp(a-1);
+    while (symbol(b)) b += text.codePointAt(b) > 65535 ? 2 : 1;
+    requestDefinition("key",offset,[a,b]);
+  }
+  async function codeActions() {
+    if (!props.onCodeActionRequest) return;
+    const [a,h] = primary();
+    const range = {start:buffer.position(Math.min(a,h)),end:buffer.position(Math.max(a,h))};
+    const position = buffer.position(h);
+    const bounds = await measureEditor("caret",{at:h},null);
+    if (!disposed) props.onCodeActionRequest?.({range,position,bounds});
+  }
   function run(command) {
     if (disposed) return;
     switch (command) {
+      case "goToDefinition": definitionAtCaret(); break;
+      case "showCodeActions": void codeActions(); break;
       case "fold": case "unfold": case "foldAll": case "unfoldAll":
       case "foldRecursive": case "unfoldRecursive": case "foldSelection": folds.run(command); break;
       case "showCompletions": completion?.methods.showCompletions(); break;
@@ -313,7 +346,12 @@ export function Editor(props) {
     const {offset,word,modifiers,pagePosition,pageBounds,after} = hit;
     const event = {offset,position:buffer.position(offset),modifiers,pagePosition,
       range:{start:buffer.position(word[0]),end:buffer.position(word[1])}};
-    if (clicks) { props.onTextPress?.({...event,clicks}); return; }
+    if (clicks) {
+      props.onTextPress?.({...event,clicks});
+      if (clicks === 1 && modifiers.platform && !modifiers.alt && /[\p{L}\p{N}_]/u.test(buffer.value.slice(...word)))
+        requestDefinition("press",offset,word);
+      return;
+    }
     if (!props.onHover) return;
     const marks = [];
     for (const {start,end,item} of diagnostics) {
@@ -335,6 +373,8 @@ export function Editor(props) {
       if (props.minRows || props.maxRows) natural.set(rowsHeight);
       props.onScroll?.({offset:{x,y},size:{width:w,height:h},contentSize:{width:cw,height:ch}});
     } else if (event.command) run(event.command);
+    else if (event.definition) requestDefinition("hover",event.definition.offset,event.definition.word);
+    else if (event.cancelDefinition) pendingLink = 0;
     else if (event.hover || event.press) pointer(event.hover ?? event.press,event.clicks);
     else if (event.leave) props.onHoverEnd?.();
     else if (event.toggleFold != null) folds.toggle(event.toggleFold);
@@ -357,7 +397,7 @@ export function Editor(props) {
   effect(() => {
     if (completion && (!props.completion || props.readOnly || props.disabled)) completion.close();
     const parts = {};
-    for (const k of ["gutter","lineNumber","activeLineNumber","activeLine","indentGuide","foldMarker","foldPlaceholder"]) {
+    for (const k of ["gutter","lineNumber","activeLineNumber","activeLine","indentGuide","foldMarker","foldPlaceholder","definitionLink"]) {
       const name = props.classes?.[k], style = props.styles?.[k];
       if (name || style) parts[k] = {...(name ? editorStyle(name) : null),...style};
     }
@@ -365,6 +405,7 @@ export function Editor(props) {
     const tab = props.tabSize ?? (/^(js|jsx|javascript|ts|tsx|typescript|html|css|scss|json|yaml|yml|vue|svelte|ruby|rb)$/.test(lang) ? 2 : 4);
     const config = {
       hover:!!(props.onHover || props.onHoverEnd),press:!!props.onTextPress,
+      definitions:!!props.onDefinitionRequest,actions:!!props.onCodeActionRequest,
       folding:props.folding !== false,
       numbers:props.lineNumbers !== false, guides:props.indentGuides !== false, highlightRow:props.activeLine !== false, parts, tab,
       metrics:!!(props.minRows || props.maxRows || props.onScroll),
@@ -426,6 +467,12 @@ export function Editor(props) {
 
   const methods = {
     ...folds.methods,
+    hideDefinitionLink,
+    presentDefinitionLink(id,range) {
+      if (!pendingLink || id !== pendingLink) return;
+      const a = buffer.offset(range.start), b = buffer.offset(range.end);
+      if (a !== b) send({link:[Math.min(a,b),Math.max(a,b)]});
+    },
     ...(completion?.methods ?? {
       showCompletions() {}, hideCompletions() {}, presentCompletions() {},
       hideInlineCompletion() {}, presentInlineCompletion() {}

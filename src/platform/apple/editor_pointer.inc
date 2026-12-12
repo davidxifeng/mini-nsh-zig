@@ -1,14 +1,18 @@
 // Only install a tracker for an editor with pointer callbacks. Hit testing
 // is in the document, while popups anchor in the surface's root view.
 - (void)configurePointer:(NSDictionary *)spec {
-    self.wantsPress = [spec[@"press"] boolValue];
+    self.wantsActions = [spec[@"actions"] boolValue];
+    self.wantsDefinitions = [spec[@"definitions"] boolValue];
+    if (!self.wantsDefinitions) [self clearDefinition];
+    self.wantsPress = [spec[@"press"] boolValue] || self.wantsDefinitions;
     self.wantsHover = [spec[@"hover"] boolValue];
-    if (self.wantsHover && !self.tracker) {
+    BOOL track = self.wantsHover || self.wantsDefinitions;
+    if (track && !self.tracker) {
         self.tracker = [[NSTrackingArea alloc] initWithRect:NSZeroRect
             options:NSTrackingMouseMoved|NSTrackingMouseEnteredAndExited|NSTrackingInVisibleRect|NSTrackingActiveInKeyWindow
             owner:self userInfo:nil];
         [self addTrackingArea:self.tracker];
-    } else if (!self.wantsHover && self.tracker) {
+    } else if (!track && self.tracker) {
         [self removeTrackingArea:self.tracker];
         self.tracker = nil;
         [self endHover];
@@ -68,7 +72,59 @@ static int editor_char_kind(NSString *text,NSRange r) {
         @"modifiers":@{@"shift":@((BOOL)((flags & NSEventModifierFlagShift)!=0)),@"platform":@((BOOL)((flags & NSEventModifierFlagCommand)!=0)),
             @"control":@((BOOL)((flags & NSEventModifierFlagControl)!=0)),@"alt":@((BOOL)((flags & NSEventModifierFlagOption)!=0)),@"altGraph":@NO}};
 }
+- (void)presentLink:(id)pair {
+    NSLayoutManager *lm = self.layoutManager;
+    NSRange old = self.definitionLink;
+    if (old.length) {
+        NSRange range = NSIntersectionRange(old,NSMakeRange(0,self.string.length));
+        if (range.length) [lm removeTemporaryAttribute:NSUnderlineStyleAttributeName forCharacterRange:range];
+    }
+    NSRange link = editor_range(pair,self.string.length);
+    if (!link.length) {
+        self.definitionWord = self.definitionLink = NSMakeRange(0,0);
+    } else if (self.definitionWord.length) {
+        self.definitionLink = link;
+        [lm addTemporaryAttribute:NSUnderlineStyleAttributeName value:@(NSUnderlineStyleSingle) forCharacterRange:link];
+    }
+    [self setNeedsDisplay:YES];
+}
+- (void)drawDefinition {
+    if (!self.definitionLink.length || NSMaxRange(self.definitionLink) > self.string.length) return;
+    NSColor *color = editor_color(self.parts[@"definitionLink"][@"backgroundColor"]);
+    if (!color) return;
+    [color setFill];
+    NSRange glyphs = [self.layoutManager glyphRangeForCharacterRange:self.definitionLink actualCharacterRange:NULL];
+    [self.layoutManager enumerateEnclosingRectsForGlyphRange:glyphs withinSelectedGlyphRange:NSMakeRange(NSNotFound,0)
+        inTextContainer:self.textContainer usingBlock:^(NSRect rect,BOOL *stop) {
+            NSRectFillUsingOperation(NSOffsetRect(rect,self.textContainerOrigin.x,self.textContainerOrigin.y),NSCompositingOperationSourceOver);
+        }];
+}
+- (void)clearDefinition {
+    if (!self.definitionWord.length) return;
+    [self presentLink:nil];
+    [self send:@{@"cancelDefinition":@YES}];
+}
+- (void)checkDefinition:(NSPoint)p flags:(NSEventModifierFlags)flags {
+    if (!(flags & NSEventModifierFlagCommand) || (flags & NSEventModifierFlagOption)) {
+        [self clearDefinition];
+        return;
+    }
+    NSUInteger at = [self characterUnder:p];
+    if (NSLocationInRange(at,self.definitionLink.length ? self.definitionLink : self.definitionWord)) return;
+    [self clearDefinition];
+    if (at == NSNotFound) return;
+    NSRange cluster = [self.string rangeOfComposedCharacterSequenceAtIndex:at];
+    if (editor_char_kind(self.string,cluster) != 1) return;
+    NSRange word = [self wordAt:cluster];
+    self.definitionWord = word;
+    [self send:@{@"definition":@{@"offset":@(cluster.location),@"word":@[@(word.location),@(NSMaxRange(word))]}}];
+}
+- (BOOL)keepCaret:(NSDictionary *)hit clicks:(NSUInteger)count {
+    return count == 1 && [hit[@"modifiers"][@"platform"] boolValue] && ![hit[@"modifiers"][@"alt"] boolValue] &&
+        NSLocationInRange([hit[@"offset"] unsignedIntegerValue],self.definitionLink);
+}
 - (void)endHover {
+    [self clearDefinition];
     [self.hoverTimer invalidate];
     self.hoverTimer = nil;
     if (self.hoverWord.length) [self send:@{@"leave":@YES}];
@@ -82,6 +138,7 @@ static int editor_char_kind(NSString *text,NSRange r) {
     [self send:@{@"hover":hit}];
 }
 - (void)pointerMoved:(NSPoint)p flags:(NSEventModifierFlags)flags {
+    if (self.wantsDefinitions) [self checkDefinition:p flags:flags];
     if (!self.wantsHover) return;
     BOOL same = self.hoverFlags == flags;
     self.hoverPoint = p;
@@ -107,9 +164,10 @@ static int editor_char_kind(NSString *text,NSRange r) {
     if (event.trackingArea == self.tracker) [self endHover];
 }
 - (void)mouseDown:(NSEvent *)event {
-    [self endHover];
     NSDictionary *hit = self.wantsPress ? [self hitText:[self convertPoint:event.locationInWindow fromView:nil]
         flags:event.modifierFlags] : nil;
-    [super mouseDown:event];
+    BOOL keep = [self keepCaret:hit clicks:event.clickCount];
+    [self endHover];
+    if (!keep) [super mouseDown:event];
     if (hit) [self send:@{@"press":hit,@"clicks":@(event.clickCount)}];
 }
