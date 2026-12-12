@@ -127,6 +127,24 @@ The [syntax fixture](../tests/compat/EditorSyntax.tsx) covers incremental highli
 
 The editor still needs live input method verification, gutter decoration marks and overview ruler lanes. TextKit stores diagnostic messages as tooltips. Applications provide language services and render their own hover cards and code action menus. The Editor ref callback uses NSH’s mount-time type and also receives null during teardown for mymd’s detach handlers. Large edits can copy the JS string and update subsequent line offsets. Full-document search has a 10,000-match limit. List jumps currently apply immediately and support vertical offsets only.
 
+### Editor layout and fold timing
+
+Run `python3 scripts/bench_editor.py --baseline /path/to/previous/mini-nsh-zig` after `mise exec -- zig build -Doptimize=ReleaseFast`. The [fixture](../tests/compat/EditorLarge.tsx) has 10,241 logical lines, 4,096 nested ranges and no syntax highlighter. Each process folds twice, expands and jumps to the end. The probe checks visible rows, the last brace’s vertical position and the final selection. The suite also edits the unfolded document and checks that the next fold finds the new block.
+
+On this Apple Silicon Mac the median of seven alternating runs after warm-up gave the following results. The baseline is `0594e56`. Dispatch measures the press handler through its first asynchronous read. Mount measures the corresponding native update. Peak memory covers the entire process.
+
+| Measurement | Baseline | Cached candidates |
+| --- | ---: | ---: |
+| Initial mount | 104.754 ms | 104.237 ms |
+| Fold all dispatch | 10.250 ms | 6.334 ms |
+| Fold all mount | 77.261 ms | 78.481 ms |
+| Repeat dispatch | 12.754 ms | 0.023 ms |
+| Expand mount | 104.557 ms | 104.433 ms |
+| End jump mount | 0.196 ms | 0.199 ms |
+| Peak RSS | 65.484 MiB | 64.578 MiB |
+
+The cache avoids repeating the indentation scan and range merge. TextKit still lays out the whole document on initial load, folding and expansion. These measurements are local observations and carry no frame-rate guarantee.
+
 ### Completion timing
 
 On this Apple Silicon checkout, seven alternating ReleaseFast runs per version compared the filter in `3c51024` with incremental filtering. Run `EditorMany.tsx` with `--headless --trace --viewport 240x134` and one `--editor 'code {"insert":"…"}'` per character in `/it17424`. The median sum of `dispatch_us` for the seven letters and digits was 146.7 ms before and 44.6 ms after. The initial slash took 16.2 ms and 7.9 ms respectively. This measures input dispatch only. The synthetic provider returns its entire list, whereas Sakura searches the catalog before returning suggestions.

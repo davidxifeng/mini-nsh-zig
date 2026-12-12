@@ -1,7 +1,13 @@
 // Match nsh's fold_set ordering. Only outermost folds affect layout. A
 // nested fold survives opening its parent. All line coordinates are 0-based.
 function editorFolds(props,buffer,send,selections,select) {
-  let folded = [], provided, enabled, tab;
+  let folded = [], outer = [], provided, enabled, tab, cached;
+  // Only whole-file commands populate this cache. Reuse the immutable
+  // normalized array itself as an identity check on repeated foldAll.
+  function allRanges() {
+    if (provided) return provided;
+    return cached ??= candidates();
+  }
   const snapshot = () => folded.map(r => ({...r}));
   function normalize(input) {
     const sorted = input.map(({startLine,endLine}) => ({
@@ -19,21 +25,29 @@ function editorFolds(props,buffer,send,selections,select) {
   }
   function hide(r,line) { return r.startLine < line && line <= r.endLine; }
   function within(r,outer) { return r.startLine >= outer.startLine && r.endLine <= outer.endLine; }
+  // The visible fold headers are disjoint. Most caret moves need only
+  // one binary search and never touch the list of nested ranges.
+  function hiding(line) {
+    let lo = 0, hi = outer.length;
+    while (lo < hi) {
+      const mid = (lo+hi) >>> 1;
+      if (outer[mid].endLine < line) lo = mid+1;
+      else hi = mid;
+    }
+    return lo < outer.length && outer[lo].startLine < line ? outer[lo] : null;
+  }
   function sync(next,move=false) {
+    if (next === folded) return;
     if (next.length === folded.length && next.every((r,i) =>
         r.startLine === folded[i].startLine && r.endLine === folded[i].endLine)) return;
     folded = next;
-    const outer = [];
+    outer = [];
     for (const r of next) if (!outer.length || r.startLine > outer.at(-1).endLine) outer.push(r);
     send({folds:outer.map(r => [r.startLine,r.endLine])});
     if (move && outer.length) {
       let changed = false;
       const adjusted = selections().map(([a,h]) => {
-        const hidden = at => {
-          const line = buffer.row(at);
-          return outer.find(r => hide(r,line));
-        };
-        const r = hidden(h) || hidden(a);
+        const r = hiding(buffer.row(h)) || hiding(buffer.row(a));
         if (!r) return [a,h];
         changed = true;
         const end = buffer.lines[r.startLine+1]-1;
@@ -47,11 +61,13 @@ function editorFolds(props,buffer,send,selections,select) {
     send({foldStarts:provided ? provided.map(r => r.startLine) : null});
   }
   function configure(on,size) {
+    if (!on || tab !== size) cached = undefined;
     enabled = on;
     tab = size;
     if (!on) sync([]);
   }
   function provide(ranges) {
+    cached = undefined;
     const custom = provided !== undefined;
     provided = ranges == null ? undefined : normalize(ranges);
     if (custom || provided) markers();
@@ -124,7 +140,7 @@ function editorFolds(props,buffer,send,selections,select) {
     // sorted streams together instead of comparing disjoint blocks.
     const open = [], allowed = [];
     let i = 0;
-    for (const a of ranges.sort((x,y) => x.startLine-y.startLine)) {
+    for (const a of ranges.slice().sort((x,y) => x.startLine-y.startLine)) {
       while (i < folded.length && folded[i].startLine < a.startLine) {
         const b = folded[i++];
         while (open.length && open.at(-1) < b.startLine) open.pop();
@@ -142,7 +158,7 @@ function editorFolds(props,buffer,send,selections,select) {
   function reveal(offsets) {
     if (!folded.length) return;
     const lines = offsets.map(buffer.row);
-    sync(folded.filter(r => !lines.some(line => hide(r,line))));
+    if (lines.some(hiding)) sync(folded.filter(r => !lines.some(line => hide(r,line))));
   }
   function action(line,close,recursive=false) {
     if (!enabled || !Number.isInteger(line) || line < 0 || line >= buffer.lines.length) return;
@@ -158,8 +174,12 @@ function editorFolds(props,buffer,send,selections,select) {
   }
   function run(cmd) {
     if (!enabled) return;
-    if (cmd === "foldAll") add(candidates());
-    else if (cmd === "unfoldAll") sync([]);
+    if (cmd === "foldAll") {
+      const all = allRanges();
+      if (folded === all) return;
+      if (!folded.length) sync(all,true);
+      else add(all);
+    } else if (cmd === "unfoldAll") sync([]);
     else if (cmd === "foldSelection") add(selections().map(([a,b]) => {
       const end = Math.max(a,b), last = buffer.row(end);
       return {startLine:buffer.row(Math.min(a,b)),endLine:last-Number(buffer.lines[last] === end)};
@@ -169,6 +189,7 @@ function editorFolds(props,buffer,send,selections,select) {
   // Carry provider ranges through patches until their next refresh. An edit
   // touching a collapsed block opens it. Later blocks move with their text.
   function beforeEdit(edits) {
+    cached = undefined;
     if (!folded.length && !provided?.length) return;
     let next = folded;
     for (let i = edits.length-1; i >= 0; --i) {
@@ -193,7 +214,7 @@ function editorFolds(props,buffer,send,selections,select) {
     foldLevel:level => {
       if (!enabled || level < 1) return;
       const stack = [];
-      add(candidates().filter(r => {
+      add(allRanges().filter(r => {
         while (stack.length && stack.at(-1) < r.startLine) stack.pop();
         stack.push(r.endLine);
         return stack.length === level;
