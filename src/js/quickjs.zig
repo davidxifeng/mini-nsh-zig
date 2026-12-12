@@ -23,6 +23,11 @@ extern fn qjs_storage_string(out: *anyopaque, index: c_int, bytes: [*]const u8, 
 extern fn qjs_system_dark() bool;
 const NshQjsRuntime = opaque {};
 
+export fn nsh_observe_list(userdata: ?*anyopaque, id: u32, item: f32, area: f32) bool {
+    QuickJsRuntime.fromPtr(userdata).core.pushOp(.{ .observe_list = .{ .id = id, .item = item, .area = area } }) catch return false;
+    return true;
+}
+
 export fn nsh_scroll_to(userdata: ?*anyopaque, id: u32, by_index: bool, index: u32, position: f32, offset: f32) bool {
     const target: ops.ScrollTarget = if (by_index)
         .{ .aligned = .{ .index = index, .position = std.math.clamp(position, 0, 1), .offset = offset } }
@@ -378,7 +383,7 @@ const NshJsHostCallbacks = extern struct {
     owner_dispose: *const fn (?*anyopaque, u32) callconv(.c) void,
 };
 
-extern fn qjs_rt_list_edge(rt: *NshQjsRuntime, id: u32, flags: u8) void;
+extern fn qjs_rt_list_edge(rt: *NshQjsRuntime, id: u32, flags: u8, start: u32, end: u32) void;
 const LayoutEvent = extern struct { id: u32, frame: [4]f32 };
 extern fn qjs_rt_after_layout(rt: *NshQjsRuntime, events: [*]const LayoutEvent, count: usize) void;
 extern fn qjs_rt_create(cbs: *const NshJsHostCallbacks, userdata: ?*anyopaque, mem_limit_bytes: usize) ?*NshQjsRuntime;
@@ -851,7 +856,12 @@ pub const QuickJsRuntime = struct {
             self.dispatchScroll(id, node.scroll_y, (node.last_frame orelse continue).h);
         }
         self.scrolls.clearRetainingCapacity();
-        for (self.edges.items) |edge| qjs_rt_list_edge(self.qjs, edge.id, edge.flags);
+        for (self.edges.items) |edge| {
+            const node = self.core.getNode(edge.id) orelse continue;
+            const list = if (node.list_state) |*ls| ls else continue;
+            const range: core.list.ListState.Window = if (list.viewability) |v| v.last else .{};
+            qjs_rt_list_edge(self.qjs, edge.id, edge.flags, range.start, range.end);
+        }
         self.edges.clearRetainingCapacity();
         qjs_rt_after_layout(self.qjs, self.layouts.items.ptr, self.layouts.items.len);
         self.layouts.clearRetainingCapacity();

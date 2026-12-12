@@ -440,6 +440,12 @@ declare module "nsh" {
     children: (item: T, index: number) => JSX.Element;
   }
   export type ListSource<T> = readonly T[] | { readonly length: number; at(index: number): T; spliceFrom?(previous: ListSource<T>): readonly [number, number, number] | undefined };
+  export interface ViewToken<T> {
+    index: number;
+    item: T;
+    key: string | number;
+    isViewable: boolean;
+  }
   export type ListSlot = (() => JSX.Element) | JSX.Element;
   export type ListProps<T, Source extends ListSource<T> = ListSource<T>, Handler = ScrollListener | ScrollHandler> = CommonProps<ViewStyle, ListRef> & (
     { of: Source; each?: never } | { each: Source; of?: never }
@@ -453,6 +459,8 @@ declare module "nsh" {
     initialScrollAtEnd?: boolean;
     initialScrollIndex?: number;
     keyExtractor?: (item: T, index: number) => string | number;
+    viewabilityConfig?: {itemVisibleThreshold?: number; viewAreaCoverageThreshold?: number; minimumViewTime?: number};
+    onViewableItemsChange?: (info: {viewableItems: ViewToken<T>[]; changed: ViewToken<T>[]}) => void;
     onLoadMoreAtStart?: () => void;
     onLoadMore?: () => void;
     loadMoreAtStartThreshold?: number;

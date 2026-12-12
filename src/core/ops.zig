@@ -484,6 +484,7 @@ pub const Op = union(enum) {
     set_input_max_length: struct { id: NodeId, max_length: u32 },
     set_disabled: struct { id: NodeId, disabled: bool },
     listen: struct { id: NodeId, event: EventKind, enabled: bool },
+    observe_list: struct { id: NodeId, item: f32, area: f32 },
     set_list_config: struct { id: NodeId, item_count: u32, item_height: f32, overscan: u32, variable: bool = false, fixed_separator: bool = false, initial_end: bool = false, initial_index: ?u32 = null, prepend: u32 = 0, start_threshold: ?f32 = null, end_threshold: ?f32 = null },
     set_list_extra: struct { list_id: NodeId, role: u8, node_id: NodeId },
     set_list_cell: struct { list_id: NodeId, slot_id: u32, cell_node_id: NodeId },

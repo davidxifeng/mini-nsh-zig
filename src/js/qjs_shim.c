@@ -37,7 +37,7 @@ typedef struct {
     JSValue previous, key, load[2];
     float threshold[2];
     JSValue items_fn;
-    JSValue render_fn, separator;
+    JSValue render_fn, separator, viewable;
     float fixed_height;
     NshListSlot* slots;
     size_t slots_len;
@@ -1808,6 +1808,7 @@ static void free_list_state_fields(JSContext* ctx, NshListState* ls) {
     JS_FreeValue(ctx, ls->items_fn);
     JS_FreeValue(ctx, ls->render_fn);
     JS_FreeValue(ctx, ls->separator);
+    JS_FreeValue(ctx, ls->viewable);
     for (size_t j = 0; j < ls->slots_len; j++) {
         if (ls->slots[j].created) {
             JS_FreeValue(ctx, ls->slots[j].index_sig_val);
@@ -1888,7 +1889,37 @@ static int list_prepend(JSContext* ctx, JSValue previous, JSValue source, JSValu
     return 0;
 }
 
-void qjs_rt_list_edge(NshQjsRuntime* rt, uint32_t id, uint8_t flags) {
+extern bool nsh_observe_list(void*, uint32_t, float, float);
+static JSValue js_observe_list(JSContext *ctx, JSValue self, int argc, JSValue *argv) {
+    NshQjsRuntime *rt = get_rt(ctx);
+    uint32_t id;
+    if (argc < 3 || JS_ToUint32(ctx, &id, argv[0])) return JS_EXCEPTION;
+    double item = 0, area = -1;
+    if (JS_IsObject(argv[1]) &&
+        (!scroll_number(ctx, argv[1], "itemVisibleThreshold", &item, false) ||
+         !scroll_number(ctx, argv[1], "viewAreaCoverageThreshold", &area, false))) return JS_EXCEPTION;
+    NshListState *ls = find_list_state(rt, id);
+    if (!ls) return JS_UNDEFINED;
+    JS_FreeValue(ctx, ls->viewable);
+    ls->viewable = capture_scope(ctx, argv[2]);
+    if (JS_IsException(ls->viewable)) return JS_EXCEPTION;
+    if (!nsh_observe_list(rt->userdata, id, item, area)) return JS_ThrowOutOfMemory(ctx);
+    return JS_UNDEFINED;
+}
+
+void qjs_rt_list_edge(NshQjsRuntime* rt, uint32_t id, uint8_t flags, uint32_t start, uint32_t end) {
+    if (flags & 4) {
+        NshListState *ls = find_list_state(rt, id);
+        if (ls && JS_IsFunction(rt->ctx, ls->viewable)) {
+            JSContext *ctx = rt->ctx;
+            JSValue args[] = {JS_NewUint32(ctx,start), JS_NewUint32(ctx,end),
+                              JS_DupValue(ctx,ls->items_fn), JS_DupValue(ctx,ls->key)};
+            JSValue result = invoke_callback(ctx, ls->viewable, 4, args);
+            if (JS_IsException(result)) report_callback_error(ctx, "viewability");
+            JS_FreeValue(ctx,result);
+            for (int i = 0; i < 4; ++i) JS_FreeValue(ctx,args[i]);
+        }
+    }
     for (int i = 0; i < 2; i++) {
         if (!(flags & (1 << i))) continue;
         NshListState* ls = find_list_state(rt, id);
@@ -2068,6 +2099,7 @@ static JSValue js_rt_list(JSContext* ctx, JSValue this_val, int argc, JSValue* a
     memset(ls, 0, sizeof(*ls));
     ls->list_id = list_id;
     ls->variable = argc > 5 && JS_ToBool(ctx, argv[5]);
+    ls->viewable = JS_UNDEFINED;
     ls->separator = argc > 13 && JS_IsFunction(ctx, argv[13]) ? capture_scope(ctx, argv[13]) : JS_UNDEFINED;
     if (!JS_IsUndefined(ls->separator)) {
         if (!ls->variable) ls->fixed_height = (float)item_h;
@@ -2307,6 +2339,7 @@ static const JSCFunctionListEntry nsh_rt_module_funcs[] = {
     JS_CFUNC_DEF("cond", 4, js_rt_cond),
     JS_CFUNC_DEF("each", 4, js_rt_each),
     JS_CFUNC_DEF("list", 5, js_rt_list),
+    JS_CFUNC_DEF("observeList", 3, js_observe_list),
     JS_CFUNC_DEF("listSlot", 3, js_rt_list_slot),
     JS_CFUNC_DEF("merge", 2, js_rt_merge),
     JS_CFUNC_DEF("spread", 2, js_rt_spread),

@@ -36,13 +36,14 @@ pub const ListCell = struct {
 };
 
 pub const ListState = struct {
-    const Window = struct { start: u32 = 0, end: u32 = 0 };
+    pub const Window = struct { start: u32 = 0, end: u32 = 0 };
     // Stable wrappers are laid out independently of the recycled cell pool.
     pub const Extra = enum(u8) { header, footer, empty };
     pub const Accessory = struct { node: ?ops.NodeId = null, height: f32 = 0 };
     extras: std.EnumArray(Extra, Accessory) = .initFill(.{}),
     extras_dirty: bool = false,
     window: Window = .{},
+    viewability: ?struct { item: f32, area: f32, last: Window = .{} } = null,
     paced: bool = false,
     forward: bool = true,
     step: f32 = 0,
@@ -191,6 +192,13 @@ pub const ListState = struct {
                 flags |= 2;
             }
         }
+        if (self.viewability) |*rule| {
+            const next = self.viewable();
+            if (!std.meta.eql(next, rule.last)) {
+                rule.last = next;
+                flags |= 4;
+            }
+        }
         return flags;
     }
 
@@ -230,6 +238,33 @@ pub const ListState = struct {
         const first = self.boundary(offset, false);
         const end = self.boundary(offset + self.viewport_h, true) +| 1;
         return .{ .start = first, .end = @min(self.item_count, end) };
+    }
+
+    // Only the two boundary rows can be partially visible. Use the same
+    // prefix sums as virtualization, excluding overscan and parked cells.
+    fn qualifies(self: *const ListState, index: u32) bool {
+        const rule = self.viewability.?;
+        const start = self.itemTop(index);
+        const stop = if (self.fixed_separator) start + self.item_height else self.itemTop(index + 1);
+        const top: f64 = self.scroll_offset_y;
+        const bottom = top + self.viewport_h;
+        const px = @min(stop, bottom) - @max(start, top);
+        if (px <= 0) return false;
+        if (start >= top and stop <= bottom) return true;
+        if (rule.area >= 0) return px / self.viewport_h >= rule.area;
+        return px / (stop - start) >= rule.item;
+    }
+
+    fn viewable(self: *const ListState) Window {
+        var visible = self.visibleWindow();
+        if (visible.start < visible.end and !self.qualifies(visible.start)) visible.start += 1;
+        if (visible.start < visible.end and !self.qualifies(visible.end - 1)) visible.end -= 1;
+        return if (visible.start < visible.end) visible else .{};
+    }
+
+    pub fn viewabilityChanged(self: *const ListState) bool {
+        const config = self.viewability orelse return false;
+        return !std.meta.eql(config.last, self.viewable());
     }
 
     fn padded(self: *const ListState, visible: Window) Window {

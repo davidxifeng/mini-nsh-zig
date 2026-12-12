@@ -502,7 +502,12 @@ pub const Core = struct {
                 if (viewport_h > 0.0) {
                     ls.viewport_h = viewport_h;
                 }
-                if (ls.windowChanged() or ls.deferredRows() != 0 or ls.start_threshold != null or ls.end_threshold != null) self.list_cells_dirty = true;
+                if (ls.windowChanged() or ls.deferredRows() != 0 or ls.start_threshold != null or ls.end_threshold != null) {
+                    self.list_cells_dirty = true;
+                } else if (ls.viewabilityChanged()) {
+                    // A threshold may be crossed inside an unchanged pool.
+                    self.interaction_dirty = true;
+                }
             }
         }
     }
@@ -1270,6 +1275,10 @@ pub const Core = struct {
                 } else if (node.tag == .scroll and cmd.target == .pixel) {
                     node.pending_y = cmd.target.pixel;
                 }
+            },
+            .observe_list => |cmd| {
+                const node = self.getNodeMut(cmd.id) orelse return;
+                if (node.list_state) |*ls| ls.viewability = .{ .item = cmd.item, .area = cmd.area };
             },
             .set_list_config => |lc| {
                 const node = self.getNodeMut(lc.id) orelse return;

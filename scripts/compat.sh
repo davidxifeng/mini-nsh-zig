@@ -504,6 +504,12 @@ run_case tests/compat/ListAnchor.tsx --expect-text '0 starts 0 ends' --scroll-id
   --scroll-id 'messages 30' --scroll-id 'messages 10' --expect-text '1 starts 0 ends' \
   --scroll-id 'messages 500' --scroll-id 'messages 500' --expect-text '1 starts 1 ends' \
   --scroll-id 'messages 0' --expect-text '2 starts 1 ends'
+run_case tests/compat/ListVisibility.tsx --expect-text '1/r0,r1/+r0,+r1' \
+  --scroll-id 'view 10' --expect-text '2/r0,r1,r2/+r2' --scroll-id 'view 11' --expect-text '3/r1,r2/-r0' \
+  --scroll-id 'view 18' --expect-text '3/r1,r2/-r0' --advance-ms 40 --scroll-id 'delay 15' \
+  --advance-ms 49 --expect-text waiting --advance-ms 1 --expect-text 'key1/key2' \
+  --scroll-id 'delay 75' --press-id remove --advance-ms 100 --expect-text 'key1/key2' \
+  --scroll-id 'view 1000000' --expect-text '4/r25000,r25001/+r25000,+r25001,-r1,-r2'
 run_case tests/compat/ListScroll.tsx --viewport 300x400 --expect-text '1/1/200/100/20000000' \
   --press-id center --expect-text '2/1999955/200/100/20000000' --expect-text '99997/15' --expect-text 'row 100000' \
   --expect-offset 'variable 100' --press-id center --expect-text '2/1999955/200/100/20000000' \
@@ -622,6 +628,11 @@ run_editor_reference() {
 
 if [[ -n "${NSH_ROOT:-}" ]]; then
   run_editor_reference
+  cat "$NSH_ROOT/tests/compat/cases/props/props-list-events.tsx" > "$tmp/list-events.tsx"
+  printf '\nimport {mount} from "nsh"; mount(App);\n' >> "$tmp/list-events.tsx"
+  run_case "$tmp/list-events.tsx" --viewport 420x640 --expect-text "Ends: 0" \
+    --expect-offset 'jump 200' --expect-text "Keys: k5,k6,k7" \
+    --scroll-id 'jump 40' --expect-text "Keys: k1,k2,k3"
   run_case "$NSH_ROOT/crates/nsh-testing/tests/testing/menus/App.tsx" \
     --expect-menu '{"path":["File","Save"],"disabled":true}' --key mod+s --expect-text "Chosen: nothing" \
     --focus-id field --fill-id 'field a' --key mod+e --expect-text "Chosen: nothing" \

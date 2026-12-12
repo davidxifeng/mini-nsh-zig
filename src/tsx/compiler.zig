@@ -49,6 +49,7 @@ pub fn compileLocated(alloc: std.mem.Allocator, src: []const u8, offset: *usize,
     errdefer out.deinit(alloc);
     try out.appendSlice(alloc, "import * as __rt from \"nsh:rt\";\n");
     if (p.has_tooltips) try out.appendSlice(alloc, "import { __tooltip as __nsh_tooltip } from \"nsh/base\";\n");
+    if (p.has_viewability) try out.appendSlice(alloc, @embedFile("viewability.js"));
     if (p.has_refs) {
         try out.appendSlice(alloc,
             \\function __nsh_ref(get,put){let current;return n=>{if(n!=null||get()===current)put(current=n??undefined)}}
@@ -130,6 +131,7 @@ const Parser = struct {
     pos: usize = 0,
     temp_id: u32 = 0,
     templates: std.array_hash_map.String(void) = .empty,
+    has_viewability: bool = false,
     has_refs: bool = false,
     has_tooltips: bool = false,
     templates_enabled: ?bool = null,
@@ -1408,6 +1410,8 @@ const Parser = struct {
             var item_h_expr: ?[]const u8 = null;
             var estimate: []const u8 = "48";
             var key: []const u8 = "undefined";
+            var on_visible: ?[]const u8 = null;
+            var visibility: []const u8 = "undefined";
             var start_load: []const u8 = "undefined";
             var end_load: []const u8 = "undefined";
             var start_threshold: []const u8 = "1";
@@ -1437,6 +1441,10 @@ const Parser = struct {
                     initial_end = attr.value_expr;
                 } else if (std.mem.eql(u8, attr.name, "keyExtractor")) {
                     key = attr.value_expr;
+                } else if (std.mem.eql(u8, attr.name, "onViewableItemsChange")) {
+                    on_visible = attr.value_expr;
+                } else if (std.mem.eql(u8, attr.name, "viewabilityConfig")) {
+                    visibility = attr.value_expr;
                 } else if (std.mem.eql(u8, attr.name, "onLoadMoreAtStart")) {
                     start_load = attr.value_expr;
                 } else if (std.mem.eql(u8, attr.name, "onLoadMore")) {
@@ -1459,6 +1467,10 @@ const Parser = struct {
                 try self.emitListFactory(out, expr);
             }
             try out.appendSlice(self.alloc, ");\n");
+            if (on_visible) |handler| {
+                self.has_viewability = true;
+                try out.print(self.alloc, "  __nsh_viewable(_el{d}, {s}, {s});\n", .{ id, handler, visibility });
+            }
             for (slots[0..3], 0..) |value, role| {
                 if (value) |expr| {
                     try out.print(self.alloc, "  __rt.listSlot(_el{d}, {d}, ", .{ id, role });
