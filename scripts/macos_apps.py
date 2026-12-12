@@ -67,7 +67,14 @@ def probe(directory, name, source, steps, setup, verify=None):
         if "capabilities" in config:
             links = caps.get("openUrl") or {}
             schemes = ["*"] if links is True else links.get("schemes", [])
-            permissions["nsh:desktop"] = dict(clipboard=caps.get("clipboard", False), picker=caps.get("picker", False), schemes=schemes)
+            grant = caps.get("windows", False)
+            windows = None
+            if grant is not False:
+                windows = dict(kinds=[], levels=[], max=None, overlay=False)
+                if grant is not True:
+                    windows.update(grant)
+            permissions["nsh:desktop"] = dict(windows=windows, clipboard=caps.get("clipboard", False),
+                                             picker=caps.get("picker", False), schemes=schemes)
         if "fs" in caps:
             permissions["nsh:fs"] = {"read": [], "write": [], **caps["fs"]}
         if "network" in caps:
