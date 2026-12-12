@@ -6,6 +6,8 @@ With [the native adapter](../README.md#native-macos-extensions) loaded, mymd’s
 
 The [combined extension probe](../scripts/extensions.py) type-checks all three generated declaration files together, switches the LivLiv NeDO mesh preset, queries idle recording state, loads Sakura’s Zig library, checks the data directory and echoes a binary slice asynchronously. It runs from source and detached bytecode. It opens no recording device or GPU surface. Each adapter has a VM-local reactive runtime. Explicit System arguments get the host data directory. NSH's separate ambient data_dir() helper still has no public setter on that runtime.
 
+The same extension probe also runs Sakura’s original attachment service. It stages a picked Unicode text file and a JPEG converted from TIFF, verifies the bytes on disk, and checks that an oversized document only produces metadata. The test uses synthetic selections, private data directories and no network.
+
 The [conversation probe](../scripts/conversations.py) stages Sakura's original conversationStore.ts, sqliteConversationStore.ts and sqlite.ts. Each repository writes two identical attachments to a temporary data directory. A fresh process reads the saved chat from detached bytecode after the sources have been removed. The probe verifies deduplication by SHA-256, recovered attachment bytes, normalization of interrupted messages and FTS5 lookup. An independent SQLite read verifies the stored payload so a silent fallback to JSON fails the test.
 
 The table below describes what happens without any registered libraries.
@@ -23,8 +25,8 @@ The [application probes](../scripts/macos_apps.py) copy source modules into temp
 
 | Project | Verified in isolation | First unresolved import in App.tsx graph |
 | --- | --- | --- |
-| Sakura | ASIST Pop theme, original SegmentedControl with label checks, Button, Progress and duplex logger with isolated file roots and virtual time | `livliv-nsh-native` in `src/services/avatar.ts` |
-| LivLiv Studio | SVG icon pixels in two appearances, packaged voice assets, StageDirector timed reactions and Unicode subtitles | `livliv-nsh-native` in `src/avatar/state.ts` |
+| Sakura | ASIST Pop theme, original SegmentedControl with label checks, Slider with pixel checks, Button, Progress and duplex logger with isolated file roots and virtual time | `livliv-nsh-native` in `src/services/avatar.ts` |
+| LivLiv Studio | original SliderRow and SegmentedControl, SVG icon pixels in two appearances, packaged voice assets, StageDirector timed reactions and Unicode subtitles | `livliv-nsh-native` in `src/avatar/state.ts` |
 | mymd | Preference writes and reads through the original prefs.ts, debounced library search with a test vault, SVG tint and raster logo, light and dark palette | `stoatmd/native` in `src/ui/appLogo.ts` |
 
 The first source scan covers 153 Sakura, 26 LivLiv and 43 mymd modules. It includes App.tsx and non-test TS/TSX under src, excluding declarations. All 222 outputs parsed. The check does not link imports or verify types. The separate `--entries` check passes with the four native adapters and the sibling package root. Even a successful package still needs export linking and runtime tests. LivLiv's `stage` and `views` are examples of this boundary. The archive includes both modules and their dependencies, while GPU rendering remains pending.
@@ -40,13 +42,13 @@ python3 scripts/macos_apps.py --entries --native "$plugin" --native "$bridge" \
 
 | Entry | Modules | Missing module/export pairs | Affected imports |
 | --- | ---: | ---: | ---: |
-| Sakura | 168 | 32 | 61 |
-| LivLiv Studio | 53 | 5 | 6 |
+| Sakura | 168 | 29 | 51 |
+| LivLiv Studio | 53 | 2 | 2 |
 | mymd | 83 | 11 | 15 |
 
-These counts describe the sibling checkouts at the time of this probe. The import check reports each affected file and binding. The three graphs now have 82 unresolved import sites, down from 117. LivLiv still needs `Picker`, `Shader`, `gpuView`, `Slider` and `displays`, all shared with Sakura. Sakura also needs animation, audio and desktop APIs. Its original segmented control runs in isolation from source and a detached archive.
+These counts describe the sibling checkouts at the time of this probe. The import check reports each affected file and binding. The three graphs now have 68 unresolved import sites, down from 82 in the preceding check. LivLiv still needs `Shader` and `gpuView`, both shared with Sakura. Sakura also needs animation, audio and desktop APIs. Its original segmented control runs in isolation from source and a detached archive.
 
-The [compatibility suite](../scripts/compat.sh) covers local key bindings, clipboard and link permissions, platform selection, reactive accessibility settings, controlled tabs and radio groups. The [offscreen checks](../scripts/ci.sh) exercise AppKit's mounted keyboard targets and labels. Clipboard and URL tests stay isolated. Live VoiceOver announcements, the system key-view loop, spring timing and interactions with other applications still need interactive validation.
+The [compatibility suite](../scripts/compat.sh) covers local key bindings, clipboard and link permissions, platform selection, reactive accessibility settings, controlled tabs, radio groups, sliders, picker permissions and display changes. The [offscreen checks](../scripts/ci.sh) exercise AppKit's mounted keyboard targets and labels. Clipboard and URL tests stay isolated. Interactive open panels, live VoiceOver announcements, the system key-view loop, spring timing and interactions with other applications still need interactive validation.
 
 ```sh
 plugin=$(python3 scripts/build_native.py ../mymd)

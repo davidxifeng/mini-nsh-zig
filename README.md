@@ -154,6 +154,16 @@ Import `platform` from `nsh` or `nsh/device`. On macOS, `platform.select(spec)` 
 
 `reduceMotion()` and `screenReaderEnabled()` from `nsh` or `nsh/accessibility` track separate signals. Interactive windows observe macOS accessibility settings. Reduced motion disables frame and visual transitions. Use `motion-safe:` and `motion-reduce:` on utility classes. Headless and offscreen tests start with both flags off. [Environment tests](tests/compat/Environment.tsx) simulate changes with `--reduce-motion on` and `--screen-reader on` without changing system preferences.
 
+## Picking files and images
+
+Import `Picker` from `nsh` or `nsh/picker`. An app with a capabilities section must grant `"picker": true`. In interactive macOS sessions the panel returns only the selected files. Cancellation gives an empty array. Reading files and preparing images run on a serial worker. The VM receives the name and contents without a path grant.
+
+- `Picker.pickFiles({multiple: true, limit: 6, maxSize: 4194304})` returns up to six files. The maximum per pick is 100. Files above the smaller of `maxSize` and 512 MiB have `status: "tooLarge"` and `file: null`. Filter groups contribute their extensions to one list in the macOS dialog.
+- `Picker.pickImages({maxDimension: 1280, quality: 0.88})` returns a file and the displayed pixel size for each image. ImageIO applies orientation when resizing. Scaled PNGs remain PNG. The default compatible format converts TIFF and HEIC to JPEG. Use `format: "current"` to keep the format when no resize or re-encoding is requested.
+- `File` and `Blob` support `slice()`, `bytes()`, `arrayBuffer()` and `text()`. A picked file keeps its native contents until read. A slice shares that backing and copies only its requested bytes into a new buffer. Streams, object URLs and multipart upload support remain pending.
+
+Headless and offscreen runs never show a panel. With no samples they simulate cancellation. Repeat `--pick-file <path>` to supply explicit local test files in order. This option enables test mode. See the [picker fixture](tests/compat/Picker/App.tsx) and the [Sakura attachment probe](tests/native/Attachments.ts).
+
 ## Clipboard and external links
 
 Import `Clipboard` and `openUrl` from `nsh`, or use `nsh/clipboard` and `nsh/device`. Clipboard supports text, text with an HTML fragment, images, presence checks and local file URL reads. Image reads snapshot the pasteboard on the main thread and return a data URI with pixel dimensions. A serial worker converts TIFF to PNG and encodes the URI. The runtime limits concurrent image reads to four per VM and encoded image input to 48 MiB. The JS heap can impose a smaller limit. External links resolve to `{ opened: boolean }`. Interactive windows send commands with the next committed mount and route replies back to the requesting engine generation.
@@ -202,6 +212,8 @@ Use `header`, `footer`, `empty` and `separator` with JSX or a zero-argument fact
 
 ## Main window on macOS
 
+`displays()` from `nsh/desktop` returns a reactive snapshot with stable display IDs, full and visible bounds, scale, refresh rate and cutouts. The primary display starts at the upper left and coordinates increase downwards in points. Interactive windows observe display changes. Offscreen tests read the initial real screens and headless runs start with an empty array. Use `--display 1440x900` or `--display none` to change the simulated screens independently of `--resize`.
+
 Use `Window` from `nsh/desktop` around the root view or pass a component function as its child. The [window fixture](tests/compat/DesktopWindow.tsx) sets the initial size, minimum size, hidden title bar and launch activation. A plain root uses the implicit window. Read `windowSize()` from `nsh` for reactive content dimensions and `titleBar()` for the space to reserve. `currentWindow().set({ title })` updates AppKit. A window with `restoreBounds` saves its frame under the project path and window ID. This first implementation has one window per engine. Additional windows, focus state and window lifecycle callbacks are pending.
 
 Use `--resize 900x600` to change the logical viewport in a headless test and `--expect-window-title "Editor"` to assert the requested title. Offscreen runs also check the actual NSPanel title. An explicit `--viewport` overrides the scene's default size. Test surfaces stay hidden even if the scene requests activation.
@@ -213,6 +225,10 @@ Use `--resize 900x600` to change the logical viewport in a headless test and `--
 `Image` accepts imported images, project asset URLs, base64 image data URLs, UTF-8 SVG data URLs (including percent encoding), file paths and SF Symbols. Imported images have intrinsic dimensions and preserve aspect ratio when given only a point width or height. AppKit selects an available scale and uses the source alpha as a mask for `tintColor`. `objectFit` accepts `contain`, `cover` and `fill`.
 
 ## Behavioral controls
+
+[Slider](tests/compat/Slider.tsx) from `nsh/base` takes a number or a pair of numbers. Use `value` for app-owned state or `defaultValue` for internal state. The range defaults to 0–100 and `step` to 1. A zero step permits continuous dragging. Horizontal and vertical controls support linear and logarithmic scales. Style the track, indicator, range and thumbs with the corresponding class and style props. AppKit paints a drag using the same Zig calculation as the engine before JS handles `onChange`. A completed drag reports `onChangeEnd`. Custom thumb renderers, RTL layout and dragging style variants still need work.
+
+`--slide "gain track 0.25 move 0.75 release"` drives a slider by test ID, with positions measured from its minimum. Use `start` or `end` instead of `track` to grab a thumb at a particular offset. `--focus-id gain --key right` steps the end thumb. `--slide "gain key_start left"` steps the start thumb. Frame selectors include `fill:gain`, `start:gain` and `end:gain`.
 
 [Tabs and radio groups](tests/compat/Choices.tsx) from `nsh/base` use controlled values. `Tab` calls `onPress`, and an unchecked `Radio` calls `onChange({checked: true})`. The app passes the new `selected` or `checked` state back. `Tabs.orientation` and `RadioGroup.axis` restrict arrow navigation to horizontal or vertical. Otherwise both pairs of arrows wrap through enabled items. Tabs also support Home and End. Supply `indicatorClass` or `indicatorStyle` on `Tabs` for a highlight that follows the selected tab using the current layout. The indicator supports axis insets, margins and cross-axis size. General absolute positioning remains incomplete.
 
