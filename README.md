@@ -120,6 +120,10 @@ Native elements also accept `ref`. Pass a callback or a signal such as `const fi
 
 Use `await node.measure()` to get parent-relative `bounds.origin`, `bounds.size` and root-relative `pagePosition` after layout. A detached node returns `null`. [Measure](tests/compat/Measure.tsx) checks initial layout, a synchronous resize and removal. Page position accounts for vertical scroll offsets reported to the engine. Platform methods such as focus and selection are still pending.
 
+## Check runtime imports
+
+Use `zig-out/bin/mini-nsh-zig --check-imports path/to/App.tsx` with the same `--native` arguments as a normal build. This loads trusted extension descriptors, lowers TSX and walks static imports. It skips app evaluation, bytecode serialization and window creation. After module discovery succeeds, it reports missing, ambiguous and circular named bindings across the graph, including re-exports. An unresolved module stops discovery. Namespace property lookups, dynamic imports and app behavior still require runtime tests. The [QuickJS wrapper](src/js/quickjs_engine.c) uses the vendored version's internal resolver to keep these checks consistent with runtime linking.
+
 ## macOS host messages
 
 Use `--host-params '{"title":"launch"}'` to pass a JSON object to `host.params`. Each VM receives its own object. The headless step `--host-event 'open {"name":"日記"}'` delivers data to `host.on("open", listener)`. An event sent before registration waits in a queue of up to 256 events. Listeners stop on unsubscribe or owner cleanup. See the [host fixture](tests/compat/Host/App.tsx).

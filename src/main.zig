@@ -153,6 +153,7 @@ pub fn main(init: std.process.Init) !void {
     var storage_dir: ?[]const u8 = null;
     var js_path: ?[:0]const u8 = null;
     var bench_path: ?[:0]const u8 = null;
+    var imports_path: ?[:0]const u8 = null;
     var compile_in: ?[:0]const u8 = null;
     var compile_out: ?[:0]const u8 = null;
     var bytecode_path: ?[:0]const u8 = null;
@@ -202,6 +203,9 @@ pub fn main(init: std.process.Init) !void {
         } else if (std.mem.eql(u8, args[i], "--screenshot") and i + 1 < args.len) {
             i += 1;
             plan.screenshot = args[i];
+        } else if (std.mem.eql(u8, args[i], "--check-imports") and i + 1 < args.len) {
+            i += 1;
+            imports_path = args[i];
         } else if (std.mem.eql(u8, args[i], "--compile") and i + 1 < args.len) {
             i += 1;
             compile_in = args[i];
@@ -230,6 +234,10 @@ pub fn main(init: std.process.Init) !void {
     if (plan.enabled() and (watch_mode or bench_path != null or compile_in != null or dump_js))
         return error.ConflictingTestOptions;
 
+    if (imports_path) |entry| {
+        if (compile_in != null or watch_mode or bench_path != null or js_path != null or bytecode_path != null or plan.enabled()) return error.ConflictingTestOptions;
+        return project.checkImports(alloc, init.io, entry);
+    }
     if (bench_path) |bp| {
         const nowNs = core.trace.now;
         const t_compile_0 = nowNs();

@@ -20,6 +20,7 @@ const Hooks = extern struct {
     resolve: *const fn (*Graph, [*:0]const u8, [*:0]const u8) callconv(.c) ?[*:0]const u8 = Graph.resolve,
     load: *const fn (*Graph, [*:0]const u8, *usize) callconv(.c) ?[*]const u8 = Graph.load,
     save: ?*const fn (*Graph, [*:0]const u8, [*]const u8, usize) callconv(.c) c_int = null,
+    issue: ?*const fn (*Graph, [*:0]const u8, [*:0]const u8, [*:0]const u8, [*:0]const u8) callconv(.c) void = null,
 };
 extern fn qjs_compile_project(hooks: *const Hooks, entry: [*:0]const u8, err: [*]u8, cap: usize) c_int;
 extern fn qjs_rt_eval_project(rt: *anyopaque, hooks: *const Hooks, entry: [*:0]const u8, err: [*]u8, cap: usize) c_int;
@@ -82,6 +83,7 @@ const Graph = struct {
     archive: ?*const Store = null,
     modules: std.StringArrayHashMapUnmanaged(Module) = .empty,
     failure: ?anyerror = null,
+    issue_count: usize = 0,
     byte_count: usize = 0,
     asset_bytes: usize = 0,
     files: std.StringArrayHashMapUnmanaged([]const u8) = .empty,
@@ -320,6 +322,11 @@ const Graph = struct {
         return data.ptr;
     }
 
+    fn issue(self: *Graph, from: [*:0]const u8, module: [*:0]const u8, binding: [*:0]const u8, kind: [*:0]const u8) callconv(.c) void {
+        self.issue_count += 1;
+        std.debug.print("[imports] {s}: {s} export '{s}' from '{s}'\n", .{ from, kind, binding, module });
+    }
+
     fn save(self: *Graph, name: [*:0]const u8, bytes: [*]const u8, size: usize) callconv(.c) c_int {
         const m = self.modules.getPtr(std.mem.span(name)) orelse return -1;
         self.byte_count += size + 8 + m.name.len;
@@ -343,14 +350,22 @@ pub fn compile(alloc: Allocator, io: std.Io, entry: []const u8, lower: bool, wat
 }
 
 pub fn build(alloc: Allocator, io: std.Io, entry: []const u8, lower: bool, watch: ?*Watch, sources: ?*diag.Sources, report: *diag.Report) ![]u8 {
-    return buildImpl(alloc, io, entry, lower, watch, sources, report) catch |err| {
+    return buildImpl(alloc, io, entry, lower, watch, sources, report, false) catch |err| {
         if (report.len == 0) report.append("{s}: {s}", .{ entry, @errorName(err) });
         std.debug.print("[compile] {s}\n", .{report.text()});
         return err;
     };
 }
 
-fn buildImpl(alloc: Allocator, io: std.Io, entry: []const u8, lower: bool, watch: ?*Watch, sources: ?*diag.Sources, report: *diag.Report) ![]u8 {
+pub fn checkImports(alloc: Allocator, io: std.Io, entry: []const u8) !void {
+    var report = diag.Report{};
+    _ = buildImpl(alloc, io, entry, !std.mem.endsWith(u8, entry, ".js"), null, null, &report, true) catch |err| {
+        if (report.len > 0) std.debug.print("[imports] {s}\n", .{report.text()});
+        return err;
+    };
+}
+
+fn buildImpl(alloc: Allocator, io: std.Io, entry: []const u8, lower: bool, watch: ?*Watch, sources: ?*diag.Sources, report: *diag.Report, check: bool) ![]u8 {
     var arena = std.heap.ArenaAllocator.init(alloc);
     defer arena.deinit();
     const a = arena.allocator();
@@ -365,11 +380,16 @@ fn buildImpl(alloc: Allocator, io: std.Io, entry: []const u8, lower: bool, watch
         return err;
     };
     const key = try graph.addFile(path.basename(entry), lower);
-    const hooks = Hooks{ .ctx = &graph, .save = Graph.save };
+    const hooks = if (check) Hooks{ .ctx = &graph, .issue = Graph.issue } else Hooks{ .ctx = &graph, .save = Graph.save };
     var err: [4096]u8 = @splat(0);
     if (qjs_compile_project(&hooks, key.ptr, &err, err.len) != 0) {
         graph.explain(std.mem.sliceTo(&err, 0));
         return graph.failure orelse error.JsCompileFailed;
+    }
+    if (check) {
+        std.debug.print("[imports] {s}: {d} modules, {d} binding errors\n", .{ entry, graph.modules.count(), graph.issue_count });
+        if (graph.issue_count > 0) return error.InvalidImports;
+        return &.{};
     }
     const modules = graph.modules.values();
     if (modules.len == 1 and graph.files.count() == 0) return std.mem.concat(alloc, u8, &.{ "NSHB\x01\x00\x00\x00", modules[0].bytes });

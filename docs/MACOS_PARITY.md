@@ -24,6 +24,16 @@ The [application probes](../scripts/macos_apps.py) copy source modules into temp
 
 The first source scan covers 153 Sakura, 26 LivLiv and 43 mymd modules. It includes App.tsx and non-test TS/TSX under src, excluding declarations. All 222 outputs parsed. The check does not link imports or verify types. The separate `--entries` command requires every entry graph to compile and currently fails. Even a successful package still needs export linking and runtime tests. LivLiv's `stage` and `views` are examples of this boundary. The archive includes both modules and their dependencies, while GPU rendering remains pending.
 
+## Static runtime imports
+
+```sh
+plugin=$(python3 scripts/build_native.py ../mymd)
+python3 scripts/native_apps.py "$plugin"
+zig-out/bin/mini-nsh-zig --native "$plugin" --check-imports ../mymd/App.tsx
+```
+
+The initial check with the native plugin found 29 uses of 17 missing exports in 83 source, resource and built-in JS modules. The runtime gaps were `Clipboard`, `keymap` and `openUrl` in `nsh`, `Menu` in `nsh/desktop` and 13 controls in `nsh/base`. The command returns a failure until all named imports resolve. The two native probes also run this check before their runtime assertions.
+
 ## Next acceptance checks
 
 1. **Native modules and application services.** Verify watch notifications from mymd's real vault. Exercise a real extension during live reload. Add native callback handles, asynchronous host replies and native view registration. Support extension TSX paths outside the entry tree through explicit dependency roots.

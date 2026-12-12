@@ -118,7 +118,7 @@ pub fn build(b: *std.Build) void {
         "-Wno-implicit-fallthrough",
         "-Wno-unused-function",
     };
-    quickjs_mod.addCSourceFile(.{ .file = b.path("vendor/quickjs/quickjs.c"), .flags = qjs_flags });
+    quickjs_mod.addCSourceFile(.{ .file = b.path("src/js/quickjs_engine.c"), .flags = qjs_flags });
     quickjs_mod.addCSourceFile(.{ .file = b.path("vendor/quickjs/dtoa.c"), .flags = qjs_flags });
     quickjs_mod.addCSourceFile(.{ .file = b.path("vendor/quickjs/libregexp.c"), .flags = qjs_flags });
     quickjs_mod.addCSourceFile(.{ .file = b.path("vendor/quickjs/libunicode.c"), .flags = qjs_flags });
@@ -290,7 +290,7 @@ pub fn build(b: *std.Build) void {
             "-isysroot",
             sdk,
         };
-        ios_qjs_mod.addCSourceFile(.{ .file = b.path("vendor/quickjs/quickjs.c"), .flags = ios_qjs_flags });
+        ios_qjs_mod.addCSourceFile(.{ .file = b.path("src/js/quickjs_engine.c"), .flags = ios_qjs_flags });
         ios_qjs_mod.addCSourceFile(.{ .file = b.path("vendor/quickjs/dtoa.c"), .flags = ios_qjs_flags });
         ios_qjs_mod.addCSourceFile(.{ .file = b.path("vendor/quickjs/libregexp.c"), .flags = ios_qjs_flags });
         ios_qjs_mod.addCSourceFile(.{ .file = b.path("vendor/quickjs/libunicode.c"), .flags = ios_qjs_flags });

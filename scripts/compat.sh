@@ -17,6 +17,29 @@ run_case() {
   "$app" --headless --bytecode "$tmp/app.nshbc" "$@"
 }
 
+echo "== static imports, no evaluation =="
+mkdir "$tmp/imports"
+cat >"$tmp/imports/App.js" <<'JS'
+import * as all from "./index.js";
+import { good as ok } from "./index.js";
+import { signal } from "nsh";
+throw Error("unexpected evaluation");
+JS
+echo 'export const good = 1, ambiguous = 2;' >"$tmp/imports/one.js"
+echo 'export const ambiguous = 3;' >"$tmp/imports/two.js"
+echo 'export * from "./one.js"; export * from "./two.js";' >"$tmp/imports/index.js"
+"$app" --check-imports "$tmp/imports/App.js"
+cat >>"$tmp/imports/App.js" <<'JS'
+import { ambiguous } from "./index.js";
+export { unknown as alias } from "./one.js";
+import { missing } from "nsh";
+JS
+if "$app" --check-imports "$tmp/imports/App.js" 2>"$tmp/imports.err"; then exit 1; fi
+grep -q "ambiguous export 'ambiguous' from 'index.js'" "$tmp/imports.err"
+grep -q "missing export 'unknown' from 'one.js'" "$tmp/imports.err"
+grep -q "missing export 'missing' from 'nsh'" "$tmp/imports.err"
+grep -q '3 binding errors' "$tmp/imports.err"
+
 run_case tests/compat/Exports.tsx --expect-text 'Exports checked' \
   --press 'Exports checked' --expect-text 'Native handler checked'
 run_case tests/compat/Host/App.tsx --host-params '{"title":"launch"}' --expect-text checked \

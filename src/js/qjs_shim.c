@@ -2087,10 +2087,10 @@ static JSValue project_module(JSContext* ctx, NshModules* modules, const char* n
     size_t len = 0;
     const uint8_t* data = modules->load(modules->userdata, name, &len);
     if (!data) return JS_ThrowReferenceError(ctx, "Cannot load '%s'", name);
-    if (!modules->save) return JS_ReadObject(ctx, data, len, JS_READ_OBJ_BYTECODE);
+    if (!modules->save && !modules->issue) return JS_ReadObject(ctx, data, len, JS_READ_OBJ_BYTECODE);
 
     JSValue obj = JS_Eval(ctx, (const char*)data, len, name, JS_EVAL_TYPE_MODULE | JS_EVAL_FLAG_COMPILE_ONLY);
-    if (JS_IsException(obj)) return obj;
+    if (JS_IsException(obj) || modules->issue) return obj;
     size_t size;
     uint8_t* bytes = JS_WriteObject(ctx, &size, obj, JS_WRITE_OBJ_BYTECODE);
     if (!bytes) {
@@ -2137,6 +2137,8 @@ static JSModuleDef* nsh_module_loader(JSContext* ctx, const char* module_name, v
     return NULL;
 }
 
+int mini_check_bindings(JSContext *ctx, NshModules *hooks);
+
 int qjs_compile_project(NshModules* modules, const char* entry, char* err, size_t cap) {
     JSRuntime* vm = JS_NewRuntime();
     if (!vm) return -1;
@@ -2146,7 +2148,8 @@ int qjs_compile_project(NshModules* modules, const char* entry, char* err, size_
     int rc = -1;
     if (ctx) {
         JSValue obj = project_module(ctx, modules, entry);
-        if (JS_IsException(obj)) write_err(ctx, err, cap);
+        if (JS_IsException(obj) || (modules->issue && mini_check_bindings(ctx, modules) < 0))
+            write_err(ctx, err, cap);
         else rc = 0;
         JS_FreeValue(ctx, obj);
         JS_FreeContext(ctx);

@@ -29,6 +29,7 @@ def probe(directory, case, *steps):
     archive = root / "app.nshbc"
     shutil.copyfile(repo / "tests/native" / (case + (".tsx" if case == "Search" else ".ts")), entry)
     (root / "fixture.ts").write_text("export const root = " + json.dumps(str(vault)) + ";")
+    run("--check-imports", entry)
     run("--compile", entry, "-o", archive)
     assert not vault.exists()
     if case == "Search":
