@@ -1,5 +1,14 @@
 const core = @import("mini_nsh").core;
 
+extern fn macos_set_menu(session: *?*anyopaque, surface: *anyopaque, data: [*]const u8, len: usize, ctx: *const Context) void;
+extern fn macos_menus_close(session: *anyopaque) void;
+extern fn macos_menu_key(session: *anyopaque, key: u8, mods: u8, editing: bool) bool;
+extern fn macos_test_menu(session: *anyopaque, data: [*]const u8, len: usize, choose: bool) bool;
+
+export fn nsh_menu_chosen(ctx: *const Context, tag: u32) void {
+    ctx.engine.postSurfaceEvent(ctx.generation, .{ .desktop_reply = .{ .id = ctx.id, .menu = tag, .status = 1, .value = "" } });
+}
+
 extern fn macos_alert(session: *?*anyopaque, surface: *anyopaque, data: [*]const u8, len: usize, ctx: *const Context, callback: Answer) void;
 extern fn macos_alert_close(session: *anyopaque) void;
 extern fn macos_alert_test(session: *anyopaque, data: [*]const u8, len: usize) u8;
@@ -45,10 +54,21 @@ pub const Service = struct {
     surface: ?*anyopaque = null,
     picker: ?*anyopaque = null,
     alerts: ?*anyopaque = null,
+    menus: ?*anyopaque = null,
     generation: u64 = 0,
     samples: []const [*:0]const u8 = &.{},
     item: ?*anyopaque = null,
     queue: ?*anyopaque = null,
+
+    pub fn menuKey(self: *Service, stroke: core.keymap.Stroke, editing: bool) bool {
+        return self.private and macos_menu_key(self.menus orelse return false, stroke.key, stroke.mods, editing);
+    }
+
+    pub fn testMenu(self: *Service, json: []const u8, choose: bool) !void {
+        if (!self.private) return error.OffscreenRequired;
+        const session = self.menus orelse return error.NoMenu;
+        if (!macos_test_menu(session, json.ptr, json.len, choose)) return error.MenuMismatch;
+    }
 
     pub fn answerAlert(self: *Service, json: []const u8) !bool {
         if (!self.private) return error.OffscreenRequired;
@@ -60,13 +80,15 @@ pub const Service = struct {
         };
     }
 
-    fn closeAlerts(self: *Service) void {
+    fn closePresentation(self: *Service) void {
+        if (self.menus) |session| macos_menus_close(session);
+        self.menus = null;
         if (self.alerts) |session| macos_alert_close(session);
         self.alerts = null;
     }
 
     pub fn drain(self: *Service) void {
-        self.closeAlerts();
+        self.closePresentation();
         if (self.picker) |picker| macos_picker_close(picker);
         self.picker = null;
         macos_finish_image_reads(self.queue);
@@ -82,11 +104,15 @@ pub const Service = struct {
     pub fn apply(self: *Service, engine: *core.engine.Engine, batch: *const core.mount.MountBatch) void {
         if (self.generation != batch.generation) {
             self.generation = batch.generation;
-            self.closeAlerts();
+            self.closePresentation();
             if (self.picker) |picker| macos_picker_cancel(picker);
         }
         for (batch.commands) |cmd| {
             var ctx = Context{ .engine = engine, .generation = batch.generation, .id = cmd.id };
+            if (cmd.op == .app_menu) {
+                if (self.surface) |surface| macos_set_menu(&self.menus, surface, cmd.value.ptr, cmd.value.len, &ctx);
+                continue;
+            }
             if (cmd.op == .alert) {
                 // A windowless engine has no user to answer. Keep the
                 // promise pending until runtime teardown as in NSH.

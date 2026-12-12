@@ -7,6 +7,8 @@ const ops = core.ops;
 const macos = @import("platform/apple/macos.zig");
 
 pub const Step = union(enum) {
+    expect_menu: []const u8,
+    choose_menu: []const u8,
     answer_alert: []const u8,
     expect_dialog: []const u8,
     hover: []const u8,
@@ -59,6 +61,8 @@ pub const Step = union(enum) {
         if (std.mem.eql(u8, arg, "--hover")) return .hover;
         if (std.mem.eql(u8, arg, "--expect-tab")) return .expect_tab;
         if (std.mem.eql(u8, arg, "--expect-dialog")) return .expect_dialog;
+        if (std.mem.eql(u8, arg, "--expect-menu")) return .expect_menu;
+        if (std.mem.eql(u8, arg, "--choose-menu")) return .choose_menu;
         if (std.mem.eql(u8, arg, "--answer-alert")) return .answer_alert;
         if (std.mem.eql(u8, arg, "--adjust")) return .adjust;
         if (std.mem.eql(u8, arg, "--slide")) return .slide;
@@ -97,7 +101,7 @@ pub const Plan = struct {
     pub fn backend(self: Plan, alloc: std.mem.Allocator, title: [*:0]const u8, width: f32, height: f32) !?*macos.MacosBackend {
         if (self.enabled() and self.screenshot == null and !self.smoke) {
             for (self.steps.items) |step| {
-                if (step == .hover or step == .click or step == .expect_hit or step == .touch or step == .adjust or step == .answer_alert or step == .expect_tab or step == .expect_dialog or step == .expect_layer) break;
+                if (step == .expect_menu or step == .choose_menu or step == .hover or step == .click or step == .expect_hit or step == .touch or step == .adjust or step == .answer_alert or step == .expect_tab or step == .expect_dialog or step == .expect_layer) break;
             } else return null;
         }
         return try macos.MacosBackend.init(alloc, title, width, height, self.enabled());
@@ -197,6 +201,15 @@ pub const Plan = struct {
                 if (!surface.dialogMatches(label)) return error.DialogMismatch;
                 continue;
             }
+            if (step == .expect_menu or step == .choose_menu) {
+                const surface = native orelse return error.OffscreenRequired;
+                try surface.desktop.testMenu(label, step == .choose_menu);
+                if (step == .choose_menu) {
+                    try eng.stepPending(core.trace.now() + std.time.ns_per_s);
+                    if (runtime) |rt| try rt.checkCallbacks();
+                }
+                continue;
+            }
             if (step == .answer_alert) {
                 const surface = native orelse return error.OffscreenRequired;
                 if (try surface.desktop.answerAlert(label)) {
@@ -270,6 +283,11 @@ pub const Plan = struct {
                 }
                 const binding = core.keymap.find(eng.core.keys.entries.items, stroke, focus, step == .repeat_key);
                 if (native) |surface| try surface.testKey(stroke, focus, step == .repeat_key, binding);
+                if (native) |surface| if (!binding.consume and surface.desktop.menuKey(stroke, focus.editing)) {
+                    try eng.stepPending(core.trace.now() + std.time.ns_per_s);
+                    if (runtime) |rt| try rt.checkCallbacks();
+                    if (binding.id == 0) continue;
+                };
                 const target = if (choice != 0 and !binding.consume and stroke.mods == 0)
                     eng.core.getNode(choice).?.links.target(choice, stroke.key, false)
                 else

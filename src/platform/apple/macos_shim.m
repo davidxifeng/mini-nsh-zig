@@ -1332,6 +1332,7 @@ static void ensure_display_link_running(NshMacSurface* surface) {
 
 #include "picker.inc"
 #include "alert.inc"
+#include "menu.inc"
 #include "slider.inc"
 
 void macos_view_set_frame(NshMacSurface* surface, uint32_t node_id, float x, float y, float w, float h, uint16_t transition_ms) {

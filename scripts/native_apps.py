@@ -74,7 +74,7 @@ with tempfile.TemporaryDirectory() as tmp:
     ui = sidebar / "src/ui"
     ui.mkdir(parents=True)
     for name in ("Sidebar.tsx", "Icon.tsx", "theme.ts", "i18n.ts", "prefs.ts", "typography.ts",
-                 "chrome.ts", "vaultModel.ts", "readerWidth.ts"):
+                 "chrome.ts", "vaultModel.ts", "readerWidth.ts", "appMenu.ts", "documentAppearance.ts"):
         shutil.copyfile(args.mymd / "src/ui" / name, ui / name)
     for path in ("locales", "assets/icons"):
         shutil.copytree(args.mymd / path, sidebar / path)
@@ -82,11 +82,23 @@ with tempfile.TemporaryDirectory() as tmp:
         shutil.copyfile(args.mymd / path, sidebar / path)
     entry = sidebar / "App.tsx"
     entry.write_text("""
-import { mount, signal, Text, View } from "nsh";
+import { effect, mount, signal, Text, View } from "nsh";
+import { Menu } from "nsh/desktop";
+import { appMenu } from "./src/ui/appMenu";
 import { Sidebar } from "./src/ui/Sidebar";
 import { localePref } from "./src/ui/i18n";
 localePref.set("en");
 const action = signal("initial");
+const mode = signal("split"), tree = signal(true);
+effect(() => Menu.setApplicationMenu(appMenu({
+  mode:mode(), sidebarVisible:tree(), inspectorOpen:false, noteOpen:false,
+  theme:"paper", readerWidth:"full", renderMode:"color", searchEnabled:false,
+  findKeys:{open:"mod+f",next:"mod+g",previous:"mod+shift+g"}
+}, {
+  openSettings:() => action.set("settings"), checkUpdates:() => {}, openFolder:() => {},
+  newNote:() => action.set("created"), toggleSidebar:() => tree.set(!tree()),
+  toggleInspector:() => action.set("unexpected"), setMode:mode.set, find:() => action.set("unexpected")
+})));
 mount(() => <View style={{width:320,height:520}}>
   <Text>{action()}</Text>
   <Sidebar folders={[]} notes={[]} selectedNoteId="" folderId="" collapsed={[]}
@@ -95,7 +107,15 @@ mount(() => <View style={{width:320,height:520}}>
     onNewNote={() => {}} onOpenVault={() => action.set("choose")} vaultRoot="/temporary/Example"/>
 </View>);
 """)
-    steps = ["--viewport", "800x600", "--expect-text", "initial", "--hover", "sidebar-new enter",
+    steps = ["--viewport", "800x600", "--expect-text", "initial",
+             "--expect-menu", '{"path":["View","Split"],"checked":true}',
+             "--key", "mod+3", "--expect-menu", '{"path":["View","Reading"],"checked":true}',
+             "--expect-menu", '{"path":["View","Split"],"checked":false}',
+             "--choose-menu", '{"path":["View","File Tree"]}', "--expect-menu", '{"path":["View","File Tree"],"checked":false}',
+             "--expect-menu", '{"path":["View","Contents Panel"],"disabled":true}',
+             "--key", "mod+alt+0", "--key", "mod+f", "--expect-text", "initial",
+             "--key", "mod+,", "--expect-text", "settings", "--key", "mod+n", "--expect-text", "created",
+             "--hover", "sidebar-new enter",
              "--advance-ms", "500", "--expect-text", "New note", "--hover", "sidebar-new leave",
              "--expect-absent", "New note", "--press-id", "sidebar-vault-menu",
              "--expect-text", "/temporary/Example", "--key", "end", "--key", "enter",

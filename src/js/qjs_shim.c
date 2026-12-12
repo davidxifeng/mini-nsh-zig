@@ -68,7 +68,7 @@ struct NshQjsRuntime {
     JSClassID signal_class_id;
     JSClassID template_class_id;
     // Borrowed from a provider or captured callback during its synchronous call.
-    JSValue scope;
+    JSValue scope, menu_handler;
     JSValue channel;
     JSValue locale;
     JSValue codecs;
@@ -2251,6 +2251,8 @@ static const JSCFunctionListEntry nsh_rt_module_funcs[] = {
     JS_CFUNC_DEF("randomUUID", 0, js_random_uuid),
     JS_CFUNC_DEF("fileOp", 4, js_file_op),
     JS_CFUNC_DEF("systemInfo", 1, js_system_info),
+    JS_CFUNC_DEF("publishMenu", 2, js_publish_menu),
+    JS_CFUNC_DEF("menuStroke", 1, js_menu_stroke),
     JS_CFUNC_DEF("configureWindow", 8, js_configure_window),
     JS_CFUNC_DEF("slider", 7, js_slider),
     JS_CFUNC_MAGIC_DEF("showAlert", 1, desktop_call, SHOW_ALERT),
@@ -2433,7 +2435,7 @@ NshQjsRuntime* qjs_rt_create(const NshJsHostCallbacks* cbs, void* userdata, size
     rt->codecs = JS_UNDEFINED;
     rt->picker = JS_UNDEFINED;
     for (int i = 0; i < 4; i++) rt->touch_handlers[i] = JS_UNDEFINED;
-    rt->splitter_handlers = rt->animate_uniforms = rt->animate_layout = rt->animate_style = rt->animated_views = rt->animation_replies = rt->touch_dispatch = rt->ready_handlers = rt->layout_handlers = rt->keymap = rt->gpu = JS_UNDEFINED;
+    rt->menu_handler = rt->splitter_handlers = rt->animate_uniforms = rt->animate_layout = rt->animate_style = rt->animated_views = rt->animation_replies = rt->touch_dispatch = rt->ready_handlers = rt->layout_handlers = rt->keymap = rt->gpu = JS_UNDEFINED;
     rt->cbs = *cbs;
     rt->userdata = userdata;
 
@@ -2512,6 +2514,7 @@ void qjs_rt_destroy(NshQjsRuntime* rt) {
     JS_FreeValue(rt->ctx, rt->animate_uniforms);
     JS_FreeValue(rt->ctx, rt->animated_views);
     JS_FreeValue(rt->ctx, rt->animation_replies);
+    JS_FreeValue(rt->ctx, rt->menu_handler);
     JS_FreeValue(rt->ctx, rt->splitter_handlers);
     JS_FreeValue(rt->ctx, rt->ready_handlers);
     JS_FreeValue(rt->ctx, rt->layout_handlers);

@@ -1,7 +1,7 @@
 // Compiled into the project graph only when an app imports nsh/desktop.
 // The main window exists implicitly for mount(() => <View .../>).
 import { computed, effect, signal, untracked } from "nsh";
-import { displaySnapshot, configureWindow, titleBarInset } from "nsh:rt";
+import { menuStroke, publishMenu, displaySnapshot, configureWindow, titleBarInset } from "nsh:rt";
 
 export const isAvailable = true;
 // Share the same display objects until the platform reports a change.
@@ -65,3 +65,76 @@ export function Window(props) {
   return typeof children === "function" ? children() : children;
 }
 Window.get = key => key === id ? main : null;
+
+// Decode once per publication. AppKit receives compact key equivalents
+// and numeric tags. Closures and their captured state stay on the VM thread.
+const shortcuts = {
+  about:null, hide:"mod+h", hideOthers:"mod+alt+h", showAll:null, quit:"mod+q",
+  undo:"mod+z", redo:"mod+shift+z", cut:"mod+x", copy:"mod+c", paste:"mod+v",
+  selectAll:"mod+a", minimize:"mod+m", zoom:null, toggleFullScreen:"mod+ctrl+f", close:"mod+w"
+};
+function decodeMenu(items) {
+  const actions = [null];
+  let remaining = 65536;
+  function walk(list,depth,blocked) {
+    if (!Array.isArray(list)) throw TypeError("a menu is an array of items");
+    if (depth > 64 || (remaining -= list.length) < 0) throw RangeError("menu too large or nested too deeply");
+    const rows = [];
+    function separate() {
+      if (rows.length && !rows[rows.length-1].separator) rows.push({separator:true});
+    }
+    for (const item of list) {
+      if (!item) continue;
+      if (typeof item !== "object") throw TypeError("a menu item is an object");
+      if (item.type === "separator") { separate(); continue; }
+      const {label,role,submenu,symbol} = item;
+      const disabled = blocked || !!item.disabled;
+      if (label != null && typeof label !== "string") throw TypeError("invalid menu label");
+      const row = {label,disabled,symbol:typeof symbol === "string" ? symbol : undefined};
+      if (submenu != null) {
+        if (label == null) throw TypeError("a submenu needs a label");
+        row.children = walk(submenu,depth+1,disabled);
+        if (item.inline) {
+          separate();
+          for (const child of row.children) rows.push(child);
+          separate();
+          continue;
+        }
+      } else {
+        if (role != null && (typeof role !== "string" || !Object.hasOwn(shortcuts,role)))
+          throw TypeError("unknown menu role " + role);
+        if (role == null && label == null) throw TypeError("a menu item needs a label or role");
+        const when = item.when ?? "always";
+        if (!["auto","always","notEditing"].includes(when)) throw TypeError("invalid menu shortcut condition");
+        const shortcut = item.shortcut ?? (role && shortcuts[role]);
+        if (shortcut != null) {
+          const bits = menuStroke(shortcut);
+          row.stroke = bits & 65535;
+          row.skipEditing = when === "notEditing" || (when === "auto" && !!(bits & 65536));
+        }
+        row.role = role ?? undefined;
+        row.checked = !!item.checked;
+        const fn = item.onSelect;
+        if (!role && !disabled && typeof fn === "function") row.tag = actions.push(fn)-1;
+      }
+      rows.push(row);
+    }
+    if (rows[rows.length-1]?.separator) rows.pop();
+    return rows;
+  }
+  return {rows:walk(items,0,false),actions};
+}
+
+let installed;
+function setApplicationMenu(items) {
+  const decoded = items == null ? null : decodeMenu(items);
+  const snapshot = JSON.stringify(decoded?.rows ?? null);
+  // Re-running an effect may only change the selected action's closure.
+  publishMenu(snapshot === installed ? undefined : snapshot, decoded && (tag => {
+    const fn = decoded.actions[tag];
+    if (fn) fn();
+  }));
+  installed = snapshot;
+}
+
+export const Menu = Object.freeze({setApplicationMenu});

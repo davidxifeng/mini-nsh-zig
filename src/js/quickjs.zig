@@ -334,6 +334,7 @@ const LayoutEvent = extern struct { id: u32, frame: [4]f32 };
 extern fn qjs_rt_after_layout(rt: *NshQjsRuntime, events: [*]const LayoutEvent, count: usize) void;
 extern fn qjs_rt_create(cbs: *const NshJsHostCallbacks, userdata: ?*anyopaque, mem_limit_bytes: usize) ?*NshQjsRuntime;
 extern fn qjs_rt_take_callback_failure(rt: *NshQjsRuntime) c_int;
+extern fn qjs_rt_menu(rt: *NshQjsRuntime, tag: u32) void;
 extern fn qjs_rt_drain_jobs(rt: *NshQjsRuntime) void;
 extern fn qjs_rt_destroy(rt: *NshQjsRuntime) void;
 extern fn qjs_rt_eval_module(
@@ -398,6 +399,7 @@ pub const QuickJsRuntime = struct {
     theme_version: reactive.Signal(u64),
     scheme_version: reactive.Signal(u64),
     file_service: files.Service = .{},
+    menu_id: u64 = 0,
     desktop: @import("desktop.zig").Pending = .{},
     dirs: Directories = .{},
     channel: core.host.Channel = .{},
@@ -1221,7 +1223,10 @@ pub const QuickJsRuntime = struct {
 
     fn desktopReply(ptr: *anyopaque, reply: core.desktop.Reply) void {
         const self = fromPtr(ptr);
-        self.desktop.resolve(reply);
+        if (reply.menu) |tag| {
+            if (reply.id != self.menu_id) return;
+            qjs_rt_menu(self.qjs, tag);
+        } else self.desktop.resolve(reply);
         qjs_rt_drain_jobs(self.qjs);
     }
 
@@ -1236,6 +1241,37 @@ pub const QuickJsRuntime = struct {
     export fn nsh_accessibility(userdata: ?*anyopaque, reader: u8) bool {
         const tree = fromPtr(userdata).core;
         return if (reader != 0) tree.reader_signal.?.get() else tree.motion_signal.?.get();
+    }
+
+    export fn nsh_menu_stroke(text: [*]const u8, len: usize) u32 {
+        const stroke = core.keymap.Stroke.parse(text[0..len]) catch return 0;
+        const editing: u32 = @intFromBool(stroke.editsText());
+        return @as(u16, @bitCast(stroke)) | (editing << 16);
+    }
+
+    // A bar lives across many selections. Keep only its latest callback
+    // and one immutable description per commit, outside the promise queue.
+    export fn nsh_menu_publish(userdata: ?*anyopaque, data: [*]const u8, len: usize) bool {
+        const self = fromPtr(userdata);
+        const tree = self.core;
+        if (len > 16 * 1024 * 1024) return false;
+        const bytes = tree.alloc.dupe(u8, data[0..len]) catch return false;
+        const id = next_task.fetchAdd(1, .monotonic);
+        const cmd = core.desktop.Request{ .op = .app_menu, .id = id, .value = bytes, .extra = "" };
+        for (tree.commands.items) |*pending| {
+            if (pending.op == .app_menu) {
+                pending.deinit(tree.alloc);
+                pending.* = cmd;
+                self.menu_id = id;
+                return true;
+            }
+        }
+        tree.commands.append(tree.alloc, cmd) catch {
+            cmd.deinit(tree.alloc);
+            return false;
+        };
+        self.menu_id = id;
+        return true;
     }
 
     export fn nsh_desktop_start(userdata: ?*anyopaque, handle: *anyopaque, raw: c_int, value: [*]const u8, len: usize, html: [*]const u8, hlen: usize) ?[*:0]const u8 {

@@ -71,6 +71,22 @@ run_case tests/compat/Resizable.tsx --viewport 801x360 \
   --touch "move 420 80" --touch "end 420 80" --expect-text "420 changes 1 editor 360/239" \
   --adjust "label:Adjust sidebar width decrement" --adjust "label:Adjust sidebar width 410" \
   --press-id lock --adjust "label:Adjust sidebar width increment" --expect-text "410 changes 2 editor 360/239"
+run_case tests/compat/DesktopMenu.tsx \
+  --expect-menu '{"path":["Demo","Quit"],"role":"quit","key":"q","mods":8}' \
+  --expect-menu '{"path":["Demo","Hide others"],"role":"hideOthers","key":"h","mods":10}' \
+  --expect-menu '{"path":["Edit","Copy"],"role":"copy","key":"c","mods":8}' \
+  --expect-menu '{"path":["Edit","Redo"],"role":"redo","key":"z","mods":12}' \
+  --expect-menu '{"path":["File",1],"separator":true}' --expect-menu '{"path":["File",4],"separator":true}' \
+  --expect-menu '{"path":["File","Never"],"disabled":true}' --key mod+l --key mod+f --expect-text log \
+  --expect-menu '{"path":["File","Visible"],"checked":false}' --key mod+shift+v \
+  --expect-menu '{"path":["File","Visible"],"checked":true}' --choose-menu '{"path":["File","Visible"]}' \
+  --expect-menu '{"path":["File","Visible"],"checked":false}' --key mod+n --expect-text "log v1" \
+  --press-id swap --choose-menu '{"path":["File","New"]}' --expect-text "log v1 v2" \
+  --press-id invalid --key mod+n --expect-text "log v1 v2 7 v2" \
+  --focus-id edit --key backspace --expect-text "log v1 v2 7 v2" --blur-id edit --key backspace \
+  --choose-menu '{"path":["File","Nested","Format"]}' --press-id toggle --expect-menu '{"absent":true}' \
+  --key mod+n --expect-text "log v1 v2 7 v2 back format" --press-id toggle --key mod+n \
+  --expect-text "log v1 v2 7 v2 back format v2"
 run_case tests/compat/Tooltip.tsx --viewport 400x400 \
   --hover "a enter" --advance-ms 499 --expect-absent First --advance-ms 1 --expect-text First \
   --expect-frame "bubble 0 0 80 24" --expect-text "Historyhover+" --hover "a leave" --expect-absent First \
@@ -486,6 +502,10 @@ run_reference() {
 }
 
 if [[ -n "${NSH_ROOT:-}" ]]; then
+  run_case "$NSH_ROOT/crates/nsh-testing/tests/testing/menus/App.tsx" \
+    --expect-menu '{"path":["File","Save"],"disabled":true}' --key mod+s --expect-text "Chosen: nothing" \
+    --focus-id field --fill-id 'field a' --key mod+e --expect-text "Chosen: nothing" \
+    --key mod+n --expect-text "Chosen: New" --blur-id field --key mod+e --expect-text "Chosen: Find"
   core="$NSH_ROOT/tests/compat/cases/core"
   run_reference core-reactive App 23
   run_reference core-templates CoreTemplates 8

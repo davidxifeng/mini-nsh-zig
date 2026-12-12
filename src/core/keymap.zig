@@ -67,7 +67,7 @@ pub const Stroke = packed struct(u16) {
         };
     }
 
-    fn editsText(s: Stroke) bool {
+    pub fn editsText(s: Stroke) bool {
         if (s.key > function_base) return false;
         return s.key >= named_base or s.mods & (cmd | ctrl) == 0 or std.mem.indexOfScalar(u8, "acvxyz", s.key) != null;
     }

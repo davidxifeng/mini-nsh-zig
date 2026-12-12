@@ -805,6 +805,24 @@ declare module "nsh/base" {
 declare module "nsh/desktop" {
   import type { JSX, Size } from "nsh";
   export const isAvailable: boolean;
+  export type MenuRole = "about" | "hide" | "hideOthers" | "showAll" | "quit" | "undo" | "redo" |
+    "cut" | "copy" | "paste" | "selectAll" | "minimize" | "zoom" | "toggleFullScreen" | "close";
+  export interface MenuItem {
+    type?: "separator";
+    label?: string;
+    role?: MenuRole;
+    shortcut?: string;
+    when?: "always" | "auto" | "notEditing";
+    checked?: boolean;
+    disabled?: boolean;
+    symbol?: string;
+    inline?: boolean;
+    submenu?: readonly MenuItem[];
+    onSelect?: () => void;
+  }
+  export const Menu: {
+    setApplicationMenu(items: readonly MenuItem[] | null): void;
+  };
   export interface DisplayBounds { origin: { x: number; y: number }; size: Size }
   export interface Display {
     id: string;
