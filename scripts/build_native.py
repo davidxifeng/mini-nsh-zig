@@ -19,6 +19,8 @@ parser.add_argument("crate", type=Path)
 parser.add_argument("--release", action="store_true")
 parser.add_argument("--offline", action="store_true")
 parser.add_argument("--features", default="")
+parser.add_argument("--gpu", action=argparse.BooleanOptionalAction, default=None,
+                    help="include the macOS GPU provider (default for crates using nsh-gpu)")
 args = parser.parse_args()
 crate = args.crate.resolve()
 manifest = tomllib.loads((crate / "Cargo.toml").read_text())
@@ -39,6 +41,8 @@ if not requirement.lstrip("=^~").startswith(("0.8", "0.9")):
 cache = repo / ".cache/native" / package
 cache.mkdir(parents=True, exist_ok=True)
 features = [name for name in args.features.split(",") if name]
+gpu = "nsh-gpu" in manifest["dependencies"] if args.gpu is None else args.gpu
+gpu_dep = f'nsh-engine = {{version = {json.dumps(requirement)}, default-features = false, features = ["shader"], optional = true}}' if gpu else ""
 source = repo / "tools/nsh-adapter/lib.rs"
 (cache / "Cargo.toml").write_text(f"""
 [workspace]
@@ -53,7 +57,12 @@ name = {json.dumps("mini_" + package.replace("-", "_"))}
 path = {json.dumps(str(source))}
 crate-type = ["cdylib"]
 
+[features]
+default = {json.dumps(["gpu"] if gpu else [])}
+gpu = {json.dumps(["dep:nsh-engine"] if gpu else [])}
+
 [dependencies]
+{gpu_dep}
 app = {{package = {json.dumps(package)}, path = {json.dumps(str(crate))}, features = {json.dumps(features)}}}
 nsh-core = {{version = {json.dumps(requirement)}, features = ["declarations"]}}
 serde_json = "1"

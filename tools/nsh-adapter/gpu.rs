@@ -1,0 +1,289 @@
+//! Keep renderer factories, the app's handle registry and wgpu in one image.
+//! No Rust object, allocator or trait crosses the optional gpu.h ABI.
+use super::{Ptr, Registry};
+use nsh_core::{
+    Color,
+    geometry::{Points, Size},
+    shader::{Shader, ShaderLayer, UniformValue},
+};
+use nsh_engine::{
+    gpu::GpuViews,
+    shader::{Frame, PixelFormat, Renderer, ShaderView},
+};
+use serde_json::{Map, Value};
+use std::{
+    collections::HashMap,
+    ptr::null,
+    sync::{Arc, OnceLock, Weak, mpsc},
+    time::Instant,
+};
+
+type Present = extern "C" fn(Ptr, u32, *const (), *const u8, u32, u32, u32);
+#[repr(C)]
+pub struct Api {
+    open: extern "C" fn(bool) -> *mut Surface,
+    close: unsafe extern "C" fn(*mut Surface),
+    set: unsafe extern "C" fn(&mut Surface, u32, u8, *const u8, usize) -> bool,
+    resize: extern "C" fn(&mut Surface, u32, f32, f32, f32, bool),
+    tick: extern "C" fn(&mut Surface, Ptr, Present) -> bool,
+    remove: extern "C" fn(&mut Surface, u32),
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn mini_nsh_gpu_v1() -> &'static Api {
+    &Api {
+        open,
+        close,
+        set,
+        resize,
+        tick,
+        remove,
+    }
+}
+
+type Props = Map<String, Value>;
+type Program = OnceLock<Option<Shader>>;
+type Job = (String, Weak<Program>);
+
+struct Surface {
+    registry: Registry,
+    readback: bool,
+    views: GpuViews,
+    props: HashMap<u32, Props>,
+    shaders: HashMap<u32, Fill>,
+    device: Arc<OnceLock<Option<Renderer>>>,
+    compiler: Option<mpsc::Sender<Job>>,
+}
+
+#[derive(Default)]
+struct Fill {
+    view: ShaderView,
+    program: Arc<Program>,
+    props: Props,
+    hidden: bool,
+    dirty: bool,
+}
+
+extern "C" fn open(readback: bool) -> *mut Surface {
+    Box::into_raw(Box::new(Surface {
+        registry: app::__nsh_native_module(),
+        readback,
+        views: GpuViews::new(PixelFormat::Rgba),
+        props: HashMap::new(),
+        shaders: HashMap::new(),
+        device: Arc::default(),
+        compiler: None,
+    }))
+}
+
+unsafe extern "C" fn close(ptr: *mut Surface) {
+    unsafe { drop(Box::from_raw(ptr)) }
+}
+
+fn uniform(value: &Value) -> Option<UniformValue> {
+    match value {
+        Value::Number(n) => Some(UniformValue::Number(n.as_f64()? as f32)),
+        Value::String(s) => Color::parse(s).map(UniformValue::Color),
+        Value::Array(a) => a
+            .iter()
+            .map(uniform)
+            .collect::<Option<_>>()
+            .map(UniformValue::List),
+        _ => None,
+    }
+}
+
+impl Fill {
+    fn bind(&mut self, shader: Shader) {
+        let values: Vec<_> = self
+            .props
+            .get("uniforms")
+            .and_then(Value::as_object)
+            .into_iter()
+            .flatten()
+            .filter_map(|(k, v)| Some((Arc::from(k.as_str()), uniform(v)?)))
+            .collect();
+        let paused = self
+            .props
+            .get("paused")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+        let mut warnings = Vec::new();
+        let layer = ShaderLayer::new(shader, &values, &mut warnings).with_paused(paused);
+        for msg in warnings {
+            eprintln!("[shader] {msg}");
+        }
+        self.view.set_layer(Some(Arc::new(layer)));
+        self.dirty = false;
+    }
+}
+
+impl Surface {
+    fn compile(&mut self, id: u32, source: &str) -> bool {
+        // One serial queue per surface. Superseded or deleted jobs expire
+        // without touching the replacement view, even across ID reuse.
+        if self.compiler.is_none() {
+            let device = self.device.clone();
+            Renderer::open(PixelFormat::Rgba, move |r| {
+                let _ = device.set(r);
+            });
+            let (tx, rx) = mpsc::channel::<Job>();
+            if std::thread::Builder::new()
+                .name("mini-wgsl".into())
+                .spawn(move || {
+                    for (source, dest) in rx {
+                        if let Some(dest) = dest.upgrade() {
+                            let program = Shader::compile(&source)
+                                .map_err(|err| {
+                                    eprintln!(
+                                        "[shader] {}:{} {}",
+                                        err.line, err.column, err.message
+                                    )
+                                })
+                                .ok();
+                            let _ = dest.set(program);
+                        }
+                    }
+                })
+                .is_err()
+            {
+                return false;
+            }
+            self.compiler = Some(tx);
+        }
+        let fill = self.shaders.entry(id).or_default();
+        fill.program = Arc::default();
+        fill.dirty = true;
+        fill.view.show_on_surfaces(!self.readback);
+        self.compiler
+            .as_ref()
+            .unwrap()
+            .send((source.to_owned(), Arc::downgrade(&fill.program)))
+            .is_ok()
+    }
+}
+
+unsafe extern "C" fn set(s: &mut Surface, id: u32, kind: u8, bytes: *const u8, len: usize) -> bool {
+    let Ok(text) = std::str::from_utf8(unsafe { std::slice::from_raw_parts(bytes, len) }) else {
+        return false;
+    };
+    match kind {
+        0 => {
+            let Some(src) = s.registry.registered_gpu_renderer(text) else {
+                return false;
+            };
+            s.views.set(id, Some(src.clone()));
+            s.views.show_on_surfaces(id, !s.readback);
+            s.props.insert(id, Props::new());
+        }
+        1 => return s.compile(id, text),
+        2 => {
+            let Ok(props) = serde_json::from_str::<Props>(text) else {
+                return false;
+            };
+            if let Some(fill) = s.shaders.get_mut(&id) {
+                fill.props = props;
+                fill.dirty = true;
+            } else if let Some(old) = s.props.get_mut(&id) {
+                let mut diff = Vec::new();
+                for (name, value) in &props {
+                    if old.get(name) != Some(value) {
+                        diff.push((Arc::from(name.as_str()), Some(value.clone())));
+                    }
+                }
+                for name in old.keys() {
+                    if !props.contains_key(name) {
+                        diff.push((Arc::from(name.as_str()), None));
+                    }
+                }
+                s.views.set_props(id, &diff);
+                *old = props;
+            } else {
+                return false;
+            }
+        }
+        _ => return false,
+    }
+    true
+}
+
+extern "C" fn resize(s: &mut Surface, id: u32, w: f32, h: f32, scale: f32, hidden: bool) {
+    let size = Size {
+        width: Points(w),
+        height: Points(h),
+    };
+    if let Some(fill) = s.shaders.get_mut(&id) {
+        fill.hidden = hidden;
+        fill.view.set_size(size, scale);
+    } else {
+        s.views.set_size(id, size, scale);
+        s.views.set_hidden(id, hidden);
+    }
+}
+
+extern "C" fn tick(s: &mut Surface, ctx: Ptr, present: Present) -> bool {
+    let pixels = |id, f: &Frame| {
+        present(
+            ctx,
+            id,
+            null(),
+            if f.pixels.is_empty() {
+                null()
+            } else {
+                f.pixels.as_ptr()
+            },
+            f.width,
+            f.height,
+            f.stride,
+        );
+    };
+    let mut changed = Vec::new();
+    s.views.tick(|id| changed.push(id));
+    for id in changed {
+        if s.views
+            .with_surface(id, |io| {
+                present(ctx, id, std::ptr::from_ref(io).cast(), null(), 0, 0, 0)
+            })
+            .is_none()
+        {
+            s.views.with_frame(id, |f| pixels(id, f));
+        }
+    }
+    let _ = s.views.take_events();
+    let mut more = s.views.wants_frame();
+    let now = Instant::now();
+    for (&id, fill) in &mut s.shaders {
+        if fill.hidden {
+            continue;
+        }
+        let (Some(program), Some(device)) = (fill.program.get(), s.device.get()) else {
+            more = true;
+            continue;
+        };
+        let (Some(shader), Some(device)) = (program, device) else {
+            if fill.dirty {
+                present(ctx, id, null(), null(), 0, 0, 0);
+                fill.dirty = false;
+            }
+            continue;
+        };
+        if fill.dirty {
+            fill.bind(shader.clone());
+        }
+        if fill.view.wants_frame() && fill.view.render(device, now) {
+            if let Some(io) = fill.view.surface() {
+                present(ctx, id, std::ptr::from_ref(io).cast(), null(), 0, 0, 0);
+            } else {
+                pixels(id, fill.view.frame());
+            }
+        }
+        more |= fill.view.wants_frame();
+    }
+    more
+}
+
+extern "C" fn remove(s: &mut Surface, id: u32) {
+    s.views.remove(id);
+    s.props.remove(&id);
+    s.shaders.remove(&id);
+}

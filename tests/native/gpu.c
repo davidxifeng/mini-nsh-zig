@@ -1,0 +1,67 @@
+// clang tests/native/gpu.c -o .cache/test-gpu && .cache/test-gpu "$livliv"
+#include "../../src/platform/apple/gpu.h"
+#include <assert.h>
+#include <dlfcn.h>
+#include <stdio.h>
+#include <string.h>
+#include <unistd.h>
+
+static bool readback;
+static uint32_t frames, width;
+static uint8_t red;
+static void present(void *ctx, uint32_t id, const void *io, const uint8_t *pixels,
+                    uint32_t w, uint32_t h, uint32_t stride) {
+    assert(id == 1 || id == 2);
+    if (readback) {
+        assert(!io && pixels && w == width && h == 24 && stride >= w * 4);
+        if (id == 1) {
+            assert(pixels[0] == red && pixels[1] == 0 && pixels[2] == 255 && pixels[3] == 255);
+        }
+    } else assert(io && !pixels);
+    frames |= 1u << id;
+}
+static void wait_frame(const NshGpuApi *api, void *s, uint32_t mask) {
+    frames = 0;
+    for (int i = 0; i < 5000; i++) {
+        bool pending = api->tick(s, NULL, present);
+        if (!pending && frames == mask) return;
+        usleep(2000);
+    }
+    fprintf(stderr, "GPU timed out, received %u, expected %u\n", frames, mask);
+    assert(false);
+}
+#define SET(id, kind, text) api->set(s, id, kind, text, strlen(text))
+int main(int argc, char **argv) {
+    assert(argc == 2);
+    void *lib = dlopen(argv[1], RTLD_LOCAL | RTLD_NOW);
+    assert(lib);
+    const NshGpuApi *(*load)(void) = dlsym(lib, "mini_nsh_gpu_v1");
+    assert(load);
+    const NshGpuApi *api = load();
+    for (int mode = 0; mode < 2; mode++) {
+        readback = mode == 0;
+        void *s = api->open(readback);
+        assert(!SET(2, 0, "unknown"));
+        assert(SET(1, 1, "struct Uniforms {r:f32,} fn shade(uv:vec2f)->vec4f{return vec4f(uniforms.r,0.,1.,1.);}"));
+        assert(SET(1, 2, "{\"uniforms\":{\"r\":1}}"));
+        assert(SET(2, 0, "livliv-nsh-native/puppet"));
+        assert(SET(2, 2, "{\"revision\":1}"));
+        width = 32;
+        red = 255;
+        for (int id = 1; id <= 2; ++id) api->resize(s, id, 16, 12, 2, true);
+        assert(!api->tick(s, NULL, present));
+        for (int id = 1; id <= 2; ++id) api->resize(s, id, 16, 12, 2, false);
+        wait_frame(api, s, 6);
+        api->remove(s, 2);
+        assert(!SET(2, 2, "{}"));
+        assert(SET(1, 2, "{\"uniforms\":{\"r\":0}}"));
+        width = 40;
+        red = 0;
+        api->resize(s, 1, 20, 12, 2, false);
+        wait_frame(api, s, 2);
+        api->remove(s, 1);
+        assert(!api->tick(s, NULL, present));
+        api->close(s);
+    }
+    puts("GPU adapter passed");
+}

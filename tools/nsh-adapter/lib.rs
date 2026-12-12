@@ -7,6 +7,8 @@ use std::{
     rc::Rc,
     sync::OnceLock,
 };
+#[cfg(feature = "gpu")]
+mod gpu;
 mod host;
 mod tasks;
 use host::Call;
