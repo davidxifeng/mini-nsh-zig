@@ -410,6 +410,7 @@ export function Dialog(props) {
     // modal and must be above us in both the key stack and AppKit.
     insert(owner, layer);
     forward(layer, props, "accessibilityLabel");
+    forward(layer, props, "accessibilityDescription");
     const attempt = (reason, flag) => batch(() => {
       props.onCancel?.();
       if (props[flag] === false || dismissed()) return;

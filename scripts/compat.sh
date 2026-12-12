@@ -76,12 +76,14 @@ run_case tests/compat/NestedDialog.tsx --expect-hit "second 10 10" \
   --key escape --expect-absent One --key escape --expect-text "Page 1"
 run_case tests/compat/Dialog.tsx --viewport 600x400 \
   --expect-absent "Rename draft" --expect-hit "page 15 15" --press-id page --expect-text "Ready open" \
+  --expect-dialog '{"role":"dialog","label":"Rename","description":"Locked"}' \
   --expect-label "popup Rename" --expect-frame "popup 90 150 420 100" --expect-frame "shade 0 0 600 400" \
   --expect-hit "shade 15 15" --expect-hit "popup 100 244" \
   --key escape --press-id shade --expect-text "Ready open attempt attempt" \
-  --press-id unlock --press-id next --advance-ms 300 --expect-hit "shade2 15 15" --expect-text "Confirm?" \
-  --key escape --expect-absent "Confirm?" --expect-hit "shade 15 15" --key escape \
-  --expect-absent "Rename draft" --expect-hit "page 15 15" --expect-text "Ready open attempt attempt attempt cancel close" \
+  --press-id unlock --expect-dialog '{"role":"dialog","description":""}' \
+  --press-id next --expect-dialog '{"role":"alertdialog"}' --advance-ms 300 --expect-hit "shade2 15 15" --expect-text "Confirm?" \
+  --key escape --expect-absent "Confirm?" --expect-dialog '{"role":"dialog","label":"Rename"}' --expect-hit "shade 15 15" --key escape \
+  --expect-absent "Rename draft" --expect-dialog '{"role":"none"}' --expect-hit "page 15 15" --expect-text "Ready open attempt attempt attempt cancel close" \
   --press-id page --expect-absent "Rename draft" --press-id hide --press-id page --expect-text "Rename draft" \
   --press-id shade --expect-absent "Rename draft" --expect-text "Ready open attempt attempt attempt cancel close open attempt backdropPress close"
 run_case tests/compat/Colors.tsx \

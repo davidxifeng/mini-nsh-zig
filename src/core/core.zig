@@ -42,6 +42,7 @@ const Node = struct {
     interaction: ops.InteractionState = .{},
     label: []u8 = &.{},
     label_dirty: bool = false,
+    pending_description: ?[]u8 = null,
     text_content: []u8 = &.{},
     image_src: []u8 = &.{},
     image_size: mount.Size = .{ .w = 0, .h = 0 },
@@ -117,6 +118,7 @@ const Node = struct {
         self.children.deinit(alloc);
         if (self.list_state) |*ls| ls.deinit(alloc);
         alloc.free(self.label);
+        if (self.pending_description) |s| alloc.free(s);
         if (self.text_content.len > 0) alloc.free(self.text_content);
         if (self.image_src.len > 0) alloc.free(self.image_src);
         if (self.input_value.len > 0) alloc.free(self.input_value);
@@ -345,7 +347,7 @@ pub const Core = struct {
                     self.alloc.free(copy);
                     return err;
                 };
-                try self.pending_ops.append(self.alloc, .{ .set_label = .{ .id = st.id, .text = copy } });
+                try self.pending_ops.append(self.alloc, .{ .set_label = .{ .id = st.id, .text = copy, .description = st.description } });
             },
             .set_text => |st| {
                 const duped = try self.alloc.dupe(u8, st.text);
@@ -1111,6 +1113,13 @@ pub const Core = struct {
             },
             .set_label => |op_label| {
                 const node = self.getNodeMut(op_label.id) orelse return;
+                if (op_label.description) {
+                    const next = try self.alloc.dupe(u8, op_label.text);
+                    if (node.pending_description) |old| self.alloc.free(old);
+                    node.pending_description = next;
+                    node.events_dirty = true;
+                    return;
+                }
                 if (std.mem.eql(u8, node.label, op_label.text)) return;
                 const copy = try self.alloc.dupe(u8, op_label.text);
                 self.alloc.free(node.label);
@@ -1497,6 +1506,13 @@ pub const Core = struct {
                 node.label_dirty = false;
                 break :label bytes;
             } else null;
+            // The description only travels to the platform, unlike the
+            // label also used by Core selectors. Transfer it once.
+            const description = node.pending_description;
+            if (description) |bytes| {
+                try owned_strings.append(self.alloc, bytes);
+                node.pending_description = null;
+            }
             try items.append(self.alloc, .{ .events = .{
                 .id = id,
                 .mask = node.event_mask,
@@ -1505,6 +1521,7 @@ pub const Core = struct {
                 .track_focus = track_focus,
                 .disabled = disabled,
                 .label = label,
+                .description = description,
                 .choice = node.choice,
                 .links = node.links,
             } });

@@ -1523,6 +1523,25 @@ void macos_view_set_label(NshMacSurface *surface, uint32_t node_id, const char *
     else v.accessibilityLabel = name;
 }
 
+void macos_view_set_description(NshMacSurface *surface, uint32_t node_id, const char *text, size_t len) {
+    NshHostView *v = surface->views[@(node_id)];
+    v.accessibilityHelp = len ? [[NSString alloc] initWithBytes:text length:len encoding:NSUTF8StringEncoding] : nil;
+}
+
+uint8_t macos_test_dialog(NshMacSurface *surface, const uint8_t *bytes, size_t len) {
+    if (!surface || !surface->offscreen) return 0;
+    NshHostView *v = surface->dialog;
+    NSDictionary *expected = alert_json(bytes, len);
+    if (!expected) return 0;
+    if ([expected[@"role"] isEqual:@"none"]) return !v;
+    if (!v.isAccessibilityElement || ![v.accessibilityRole isEqual:NSAccessibilityGroupRole]) return 0;
+    NSString *role = [v.accessibilitySubrole isEqual:@"AXSystemDialog"] ? @"alertdialog" :
+                     [v.accessibilitySubrole isEqual:NSAccessibilityDialogSubrole] ? @"dialog" : nil;
+    return [role isEqual:expected[@"role"]] &&
+           (!expected[@"label"] || [(v.accessibilityLabel ?: @"") isEqual:expected[@"label"]]) &&
+           (!expected[@"description"] || [(v.accessibilityHelp ?: @"") isEqual:expected[@"description"]]);
+}
+
 uint8_t macos_test_label(NshMacSurface *surface, uint32_t node_id, const char *label, size_t len) {
     if (!surface || !surface->offscreen) return 0;
     NshHostView *v = surface->views[@(node_id)];

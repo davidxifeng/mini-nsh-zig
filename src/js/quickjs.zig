@@ -1098,8 +1098,8 @@ pub const QuickJsRuntime = struct {
         } }) catch {};
     }
 
-    export fn nsh_accessibility_label(userdata: ?*anyopaque, id: u32, value: [*]const u8, len: usize) void {
-        fromPtr(userdata).core.pushOp(.{ .set_label = .{ .id = id, .text = value[0..len] } }) catch {};
+    export fn nsh_accessibility_label(userdata: ?*anyopaque, id: u32, value: [*]const u8, len: usize, description: bool) void {
+        fromPtr(userdata).core.pushOp(.{ .set_label = .{ .id = id, .text = value[0..len], .description = description } }) catch {};
     }
 
     export fn nsh_choice(userdata: ?*anyopaque, id: u32, value: c_int) void {

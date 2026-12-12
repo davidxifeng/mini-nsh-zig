@@ -94,6 +94,8 @@ const macos_c = struct {
     ) void;
     extern fn macos_test_touch(surface: *NshMacSurface, event: *core.touch.Event) u8;
     extern fn macos_test_hit(surface: *NshMacSurface, x: f32, y: f32) u32;
+    extern fn macos_test_dialog(surface: *NshMacSurface, json: [*]const u8, len: usize) u8;
+    extern fn macos_view_set_description(surface: *NshMacSurface, id: u32, text: [*]const u8, len: usize) void;
     extern fn macos_test_label(surface: *NshMacSurface, id: u32, label: [*]const u8, len: usize) u8;
     extern fn macos_view_set_label(surface: *NshMacSurface, id: u32, label: [*]const u8, len: usize) void;
     extern fn macos_test_choice(surface: *NshMacSurface, id: u32, key: u8) u32;
@@ -483,6 +485,7 @@ pub const MacosBackend = struct {
                         );
                     },
                     .events => |ev| {
+                        if (ev.description) |text| macos_c.macos_view_set_description(self.surface, ev.id, text.ptr, text.len);
                         if (ev.label) |label| macos_c.macos_view_set_label(self.surface, ev.id, label.ptr, label.len);
                         macos_c.macos_view_set_events(
                             self.surface,
@@ -678,6 +681,10 @@ pub const MacosBackend = struct {
 
     pub fn testHit(self: *MacosBackend, x: f32, y: f32) u32 {
         return macos_c.macos_test_hit(self.surface, x, y);
+    }
+
+    pub fn dialogMatches(self: *MacosBackend, json: []const u8) bool {
+        return macos_c.macos_test_dialog(self.surface, json.ptr, json.len) != 0;
     }
 
     pub fn labelMatches(self: *MacosBackend, id: u32, text: []const u8) bool {

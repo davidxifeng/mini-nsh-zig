@@ -367,6 +367,7 @@ mount(() => <View>
 </View>);
 """, ["--viewport", "800x600", "--expect-absent", "Rename conversation",
       "--press-id", "open", "--advance-ms", "300", "--expect-text", "Rename conversation",
+      "--expect-dialog", '{"role":"dialog","label":"Rename conversation","description":"New title"}',
       "--expect-text", "New title", "--expect-text", "Conversation", "--expect-text", "Save",
       "--key", "escape", "--expect-absent", "Rename conversation", "--expect-absent", "Save",
       "--press-id", "open", "--advance-ms", "300", "--press-id", "save", "--expect-absent", "Conversation"],

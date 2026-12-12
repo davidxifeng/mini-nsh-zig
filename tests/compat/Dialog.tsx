@@ -8,6 +8,7 @@ mount(() => <View style={{width:600,height:400}}>
   <Text>{log()}</Text>
   <View style={{margin:30,width:150,height:30}}>
     <Dialog open={open()} animation="none" testID="popup" accessibilityLabel="Rename"
+      accessibilityDescription={locked() ? "Locked" : undefined}
       backdropTestID="shade" backdropStyle={{backgroundColor:"rgba(44,42,38,0.28)"}}
       style={{width:420,height:100,margin:"auto",alignSelf:"center"}}
       closeOnBackdropPress={!locked()} closeOnEscape={!locked()}
