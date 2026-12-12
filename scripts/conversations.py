@@ -70,7 +70,7 @@ with tempfile.TemporaryDirectory() as temp:
 
     if args.desktop:
         # Run the real application against a fresh copy of the native store
-        # each time. Asset-only fetch keeps the model gateway offline.
+        # each time. Headless tests keep the gateway offline by default.
         entry = args.sakura / "App.tsx"
         packed = root / "sakura.nshbc"
         flags = ["--native", args.desktop[0], "--native", args.desktop[1],

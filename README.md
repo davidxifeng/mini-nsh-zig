@@ -32,7 +32,7 @@ Other examples include [Tasks](examples/Tasks.tsx) for keyed rows and input, [Sh
 - The Zig compiler strips a subset of TypeScript and lowers JSX. Use `import type` for type-only dependencies. Type checking is separate. Package resolution from npm, dynamic code splitting and full TypeScript syntax are outside the current implementation.
 - `--dump-js` prints the lowered entry module. `--compile` includes the reachable static code graph. Code-only builds use NSHB v1 for single files and v2 for multiple files. NSHB v3 adds named binary resources in a separate section. The code limit is 16 MiB and a complete archive can occupy up to 512 MiB. Only load trusted bytecode built with a compatible QuickJS version.
 - A local dependency in `nsh.json` may declare `"path": "ext/kit"` and publish TSX modules through its own `"exports": {"kit/views": "tsx/views.tsx"}`. Only referenced exports are bundled. Importing the same file by a relative path shares its state. For a sibling package, pass its exact directory with `--dependency-root ../livliv-nsh/ext/livliv-nsh-native`. Repeat for each external package. Relative imports and symlinks stay inside each granted directory. Only build-time source access is granted. Archives replay with no source directories, while trusted native modules still require `--native`.
-- Import JSON by default export. Image imports carry `url`, point `size` and optional `scales`. Audio and video imports and explicit `?url` imports return project-relative `asset:/` URLs. Bytecode archives include the imported bytes once per URL, separate from the JS heap. Use `await fetch(url)` for GET or HEAD on these bundled URLs. Metadata and Blob slices stay lazy. Reading an ArrayBuffer copies only the requested range. Missing or unsafe paths reject. HTTP and filesystem URLs are unsupported here.
+- Import JSON by default export. Image imports carry `url`, point `size` and optional `scales`. Audio and video imports and explicit `?url` imports return project-relative `asset:/` URLs. Bytecode archives include the imported bytes once per URL, separate from the JS heap. Use `await fetch(url)` for GET or HEAD on these bundled URLs. Metadata and Blob slices stay lazy. Reading an ArrayBuffer copies only the requested range. Missing or unsafe paths reject. Use the HTTP grants below for remote content and `fs/promises` for local files.
 - `--watch` rebuilds on changes to the entry, imported source files or bundled assets. A replacement VM must link, evaluate and prepare its first nonempty mount batch before the engine retires the previous VM. Failed builds and reloads can be retried by saving a watched source file.
 - Source runs retain per-build source snapshots. QuickJS stacks are mapped to TSX token locations with a code excerpt when available. Generated wrappers can have approximate positions. Release NSHB files retain QuickJS locations without bundling source text or mappings.
 - [ErrorBoundary](tests/compat/Boundary.tsx) replaces a failed subtree when component construction, an effect, a binding or an event handler throws. Pass an element or `fallback={(error, reset) => ...}`. Calling `reset()` creates fresh children. A failure in the fallback goes to the next outer boundary. Unhandled promise rejections remain global.
@@ -155,6 +155,21 @@ Import `platform` from `nsh` or `nsh/device`. On macOS, `platform.select(spec)` 
 
 `reduceMotion()` and `screenReaderEnabled()` from `nsh` or `nsh/accessibility` track separate signals. Interactive windows observe macOS accessibility settings. Reduced motion disables frame and visual transitions. Use `motion-safe:` and `motion-reduce:` on utility classes. Headless and offscreen tests start with both flags off. [Environment tests](tests/compat/Environment.tsx) simulate changes with `--reduce-motion on` and `--screen-reader on` without changing system preferences.
 
+## HTTP and streaming on macOS
+
+Use `fetch` with `AbortController`, `Headers`, `Request` and `Response`. Read a streamed response with `response.body.getReader()` and pass `{stream:true}` to `TextDecoder.decode` across chunk boundaries. Use `FormData` with a File or Blob for multipart uploads. Requests use an ephemeral URLSession. This implementation buffers uploads in memory. A slow response consumer pauses the task at 1 MiB of unread data and resumes it below 512 KiB. When a response is cloned, the faster reader can continue and the slower branch can accumulate data.
+
+An interactive app without a capabilities section inherits NSH's unrestricted HTTP access. Declaring capabilities requires an explicit network grant. A host entry grants all HTTP and HTTPS requests to that host. A scoped rule can restrict method, scheme, port, exact paths and path prefixes. Each redirect is checked again. For example, to allow only the local model gateway endpoints used by a chat app, use this in `nsh.json`.
+
+```json
+{"capabilities":{"network":{"http":[
+  {"host":"127.0.0.1","port":18080,"scheme":"http","methods":"GET","paths":["/health","/v1/models/capabilities"]},
+  {"host":"127.0.0.1","port":18080,"scheme":"http","methods":"POST","paths":["/v1/chat/completions"]}
+]}}}
+```
+
+A refused fetch rejects with a TypeError carrying `code` equal to `ERR_ACCESS_DENIED`, `permission` equal to `network` and the URL in `resource`. Run `python3 scripts/http_checks.py` to check grants, redirect handling, cancellation, cloning and byte delivery across UTF-8 boundaries.
+
 ## Picking files and images
 
 Import `Picker` from `nsh` or `nsh/picker`. An app with a capabilities section must grant `"picker": true`. In interactive macOS sessions the panel returns only the selected files. Cancellation gives an empty array. Reading files and preparing images run on a serial worker. The VM receives the name and contents without a path grant.
@@ -199,6 +214,7 @@ sakura=$(python3 scripts/build_native.py ../sakura/ext/sakura-native)
 livliv=$(python3 scripts/build_native.py ../livliv-nsh/ext/livliv-nsh-native)
 python3 scripts/extensions.py "$bridge" "$sakura" "$livliv" ../sakura/native-zig/zig-out/lib/libsakura_native.dylib
 python3 scripts/conversations.py "$bridge" ../sakura/native-zig/zig-out/lib/libsakura_native.dylib --desktop "$sakura" "$livliv"
+python3 scripts/sakura_http.py "$bridge" "$sakura" "$livliv" ../sakura/native-zig/zig-out/lib/libsakura_native.dylib
 ```
 
 ## Audio on macOS
@@ -386,6 +402,8 @@ mise exec -- zig build run -- --headless --tsx examples/Counter.tsx --expect-tex
 - `--select-text "article 1 🍎 Open here bold"` selects and checks text in the first native text view under `testID="article"` using a UTF-16 offset. It verifies the first responder stays unchanged and leaves the clipboard alone. Use `--click "70 14"` to exercise a link through native glyph hit testing.
 - `--focus-id a --key right` exercises group navigation in the engine. Offscreen tests also check the mounted AppKit target. `--expect-label "a Option a"` verifies the explicit accessibility label, and `--expect-frame "indicator:track 4 2 40 28"` checks the selected indicator's frame within the tab list.
 - `--focus-id query --fill-id "query text" --submit-id query --expect-input "query text" --blur-id query` sends app events to single-line inputs by test ID. These steps do not target the OS keyboard or change the active window. Both headless and offscreen modes suppress native autoFocus.
+- Test-mode HTTP is offline by default. `--test-http-port 12345` selects headless mode and permits HTTP only at `127.0.0.1:12345`, still subject to the project grants. This restriction covers the built-in fetch transport. Native extensions remain trusted code.
+- `--await-text "5000 Partial reply"` waits up to five seconds for mounted text while a response is still open. It services native events and advances virtual timers in 16 ms steps as real time passes, so a batched UI update can appear before the test presses Stop.
 - `--await-native 3000` waits up to three seconds for native tasks and their promise continuations. It sleeps until a worker wakes the engine, leaves virtual time unchanged and fails on timeout. Use `--advance-ms` separately for JavaScript timers.
 - `--scroll-id "variable 45"` sends a vertical scroll to a mounted List or Scroll using an absolute offset in points. The test runner clamps it to the content extent. A frame selector can walk up from text, e.g. `--expect-frame 'parent:parent:text:"V0" 0 0 560 20'`.
 - `--press-id start` selects a host element with `testID="start"`. `--expect-absent First` checks that no visible mounted text matches. Both imply test mode. Selector data stays in the test process and adds no native mount items.

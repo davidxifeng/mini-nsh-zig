@@ -14,7 +14,8 @@ The [conversation probe](../scripts/conversations.py) stages Sakura's original c
 
 - [mymd](../scripts/native_apps.py) loads a private vault through the original App.tsx. Each 35-step run edits Unicode text in TextKit, waits for autosave, checks the split Markdown preview, searches the vault and renames another note through the context menu. The test reads the files and preferences from disk and adds a newer note before restarting from bytecode to check selection recovery.
 - [Sakura](../scripts/conversations.py) accepts `--desktop "$sakura" "$livliv"` with the native adapters. Its original entry restores a seeded SQLite conversation and finds an FTS5 result. The 35-step run creates a draft, collapses the sidebar, opens chat search, changes appearance, attaches a document and checks validation inside the settings dialog. The test verifies the copied attachment. The model gateway stays offline.
-- Both workflows run from source and bytecode with hidden AppKit views. [LivLiv Studio](#livliv-studio-on-metal) has separate GPU checks. These workflows still leave live input, secondary windows, network services and distribution unverified.
+- [Sakura direct mode](../scripts/sakura_http.py) starts an ephemeral loopback server and runs the original workspace. The server advertises a single test model, streams the first answer and keeps the second stream open. The test waits for partial text before pressing Stop, verifies disconnection, checks SQLite message states and usage and restarts the archive. The same server independently parses the application’s multipart upload, including the Unicode file name and binary content.
+- Both workflows run from source and bytecode with hidden AppKit views. [LivLiv Studio](#livliv-studio-on-metal) has separate GPU checks. These workflows still leave live input, secondary windows, real model inference and distribution unverified.
 
 The import table below describes the result without registered libraries.
 
@@ -89,6 +90,10 @@ The macOS Editor uses NSTextView. Committed changes cross the bridge as UTF-16 r
 - A million-row [indexed list](../tests/compat/ListScroll.tsx) verifies a centered jump, same-turn measurement and event coalescing. A separate fixture checks visibility thresholds, cancellation and delayed reports. The original NSH props-list-events fixture checks initial keys and jumps.
 
 The native editor still needs live input method verification, Sakura completions, diagnostics and decorations. Large edits can copy the JS string and update subsequent line offsets. Full-document search has a 10,000-match limit. List jumps currently apply immediately and support vertical offsets only.
+
+## Networking
+
+The [HTTP tests](../scripts/http_checks.py) check that the server sees no forbidden requests, including denied redirects. One stream splits a UTF-8 character across writes and holds the second part until the first has reached JS. Another stays open until the client aborts. The original NSH URL, Blob and Fetch fixtures add 163 checks per loading path. URL normalization uses Foundation on macOS. Full browser stream semantics, streaming uploads, WebSockets, persistent cookie handling, a live HTTPS endpoint and remote media playback remain outside these checks.
 
 ## Command, Select and audio
 
