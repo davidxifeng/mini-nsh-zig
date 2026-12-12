@@ -70,6 +70,8 @@ def probe(directory, name, source, steps, setup, verify=None):
             permissions["nsh:desktop"] = dict(clipboard=caps.get("clipboard", False), picker=caps.get("picker", False), schemes=schemes)
         if "fs" in caps:
             permissions["nsh:fs"] = {"read": [], "write": [], **caps["fs"]}
+        if "network" in caps:
+            permissions["nsh:network"] = caps["network"]
         if caps.get("audio"):
             permissions["nsh:audio"] = 1
         if caps.get("homeDir"):
