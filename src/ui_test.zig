@@ -7,6 +7,7 @@ const ops = core.ops;
 const macos = @import("platform/apple/macos.zig");
 
 pub const Step = union(enum) {
+    slide: []const u8,
     key: []const u8,
     reduce_motion: []const u8,
     screen_reader: []const u8,
@@ -44,6 +45,7 @@ pub const Step = union(enum) {
         if (std.mem.eql(u8, arg, "--host-event")) return .host_event;
         if (std.mem.eql(u8, arg, "--await-native")) return .await_native;
         if (std.mem.eql(u8, arg, "--advance-ms")) return .advance_ms;
+        if (std.mem.eql(u8, arg, "--slide")) return .slide;
         if (std.mem.eql(u8, arg, "--key")) return .key;
         if (std.mem.eql(u8, arg, "--reduce-motion")) return .reduce_motion;
         if (std.mem.eql(u8, arg, "--display")) return .display;
@@ -125,16 +127,40 @@ pub const Plan = struct {
                 if (runtime) |rt| try rt.checkCallbacks();
                 continue;
             }
+            if (step == .slide) {
+                var args = std.mem.tokenizeScalar(u8, label, ' ');
+                const id = try find(&eng.core, args.next() orelse return error.InvalidSlide, false, true) orelse return error.TestTargetMissing;
+                if (eng.core.getNode(id).?.slider_state == null) return error.ExpectedSlider;
+                var count: usize = 0;
+                while (args.next()) |phase| {
+                    var input = core.slider.Input{ .phase = std.meta.stringToEnum(core.slider.Phase, phase) orelse return error.InvalidSlide };
+                    switch (input.phase) {
+                        .key_start, .key_end => input.key = (try core.keymap.Stroke.parse(args.next() orelse return error.InvalidSlide)).key,
+                        .release => {},
+                        else => {
+                            input.position = try std.fmt.parseFloat(f64, args.next() orelse return error.InvalidSlide);
+                            if (!std.math.isFinite(input.position)) return error.InvalidSlide;
+                        },
+                    }
+                    _ = try eng.stepEvent(.{ .slider = .{ .id = id, .input = input } });
+                    if (runtime) |rt| try rt.checkCallbacks();
+                    count += 1;
+                }
+                if (count == 0) return error.InvalidSlide;
+                continue;
+            }
             if (step == .key or step == .repeat_key) {
                 const stroke = try core.keymap.Stroke.parse(label);
                 var focus = core.keymap.Focus{};
+                var slider_id: ops.NodeId = 0;
                 var choice: ops.NodeId = 0;
                 for (eng.core.slots.items) |slot| {
                     const node = slot orelse continue;
                     if (!node.interaction.focused) continue;
                     if (node.choice.isMember() and (node.links.axes != 0 or node.links.entry != 0)) choice = node.id;
                     focus.editing = node.tag == .input;
-                    focus.control = !focus.editing and node.event_mask.press;
+                    if (node.slider_state != null) slider_id = node.id;
+                    focus.control = !focus.editing and (node.event_mask.press or slider_id != 0);
                     break;
                 }
                 const binding = core.keymap.find(eng.core.keys.entries.items, stroke, focus, step == .repeat_key);
@@ -145,6 +171,8 @@ pub const Plan = struct {
                     0;
                 if (native) |surface| if (choice != 0 and !binding.consume and stroke.mods == 0) try surface.testChoice(choice, stroke.key, target);
                 if (binding.id != 0) _ = try eng.stepEvent(.{ .key_command = binding.id });
+                if (slider_id != 0 and !binding.consume and stroke.mods == 0)
+                    _ = try eng.stepEvent(.{ .slider = .{ .id = slider_id, .input = .{ .phase = .key_end, .key = stroke.key } } });
                 if (target != 0 and eng.core.getNode(target) != null) {
                     if (target != choice) {
                         _ = try eng.stepEvent(.{ .focus = .{ .id = choice, .focused = false } });
@@ -269,6 +297,15 @@ pub const Plan = struct {
                     selector = selector["parent:".len..];
                     parents += 1;
                 }
+                var part: core.slider.Role = .none;
+                for ([_]core.slider.Role{ .fill, .start, .end }) |role| {
+                    const prefix = @tagName(role);
+                    if (selector.len > prefix.len and selector[prefix.len] == ':' and std.mem.startsWith(u8, selector, prefix)) {
+                        part = role;
+                        selector = selector[prefix.len + 1 ..];
+                        break;
+                    }
+                }
                 const indicator = std.mem.startsWith(u8, selector, "indicator:");
                 if (indicator) selector = selector["indicator:".len..];
                 const by_text = std.mem.startsWith(u8, selector, "text:\"");
@@ -276,6 +313,20 @@ pub const Plan = struct {
                 const sep = std.mem.indexOfScalar(u8, selector, if (by_text) '"' else ' ') orelse return error.InvalidFrame;
                 var node = try find(&eng.core, selector[0..sep], false, !by_text) orelse return error.TestTargetMissing;
                 while (parents > 0) : (parents -= 1) node = eng.core.getNode(node).?.parent orelse return error.TestTargetMissing;
+                if (part != .none) {
+                    if (eng.core.getNode(node).?.slider_state == null) return error.ExpectedSlider;
+                    for (0..2) |_| {
+                        const children = eng.core.getNode(node).?.children.items;
+                        if (children.len == 0) return error.TestTargetMissing;
+                        node = children[0];
+                    }
+                    for (eng.core.getNode(node).?.children.items) |child| {
+                        if (eng.core.getNode(child).?.slider_part == part) {
+                            node = child;
+                            break;
+                        }
+                    } else return error.TestTargetMissing;
+                }
                 if (indicator) {
                     for (eng.core.getNode(node).?.children.items) |child| {
                         if (eng.core.getNode(child).?.choice == .indicator) {
@@ -328,7 +379,7 @@ fn inputStep(eng: *core.engine.Engine, step: Step, label: []const u8) !void {
     const sep = if (text_arg) std.mem.indexOfScalar(u8, label, ' ') orelse label.len else label.len;
     const id = try find(&eng.core, label[0..sep], false, true) orelse return error.TestTargetMissing;
     const node = eng.core.getNode(id) orelse return error.TestTargetMissing;
-    if (node.tag != .input and !((step == .focus_id or step == .blur_id) and node.choice.isMember())) return error.ExpectedInput;
+    if (node.tag != .input and !((step == .focus_id or step == .blur_id) and (node.choice.isMember() or node.slider_state != null))) return error.ExpectedInput;
     const value = if (sep == label.len) "" else label[sep + 1 ..];
     if (step == .expect_input) {
         if (!std.mem.eql(u8, value, node.input_value)) {

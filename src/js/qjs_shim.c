@@ -15,7 +15,7 @@
 
 typedef struct {
     uint32_t node_id;
-    uint8_t event_kind; /* press, input_change, scroll, submit, focus, blur */
+    uint8_t event_kind; /* press, input_change, scroll, submit, focus, blur, slider */
     JSValue fn;
 } NshHandlerEntry;
 
@@ -1105,10 +1105,16 @@ static JSValue js_rt_insert(JSContext* ctx, JSValue this_val, int argc, JSValue*
     return JS_UNDEFINED;
 }
 
+#include "qjs_slider.inc"
 extern void nsh_accessibility_label(void *, uint32_t, const char *, size_t);
 extern void nsh_choice(void *, uint32_t, int);
 static void apply_rt_prop(JSContext* ctx, NshQjsRuntime* rt, uint32_t id, const char* name, JSValue val) {
-    if (!strcmp(name, "__choice") && JS_IsNumber(val)) {
+    if (!strcmp(name, "__sliderPart") && JS_IsNumber(val)) {
+        uint32_t role;
+        if (!JS_ToUint32(ctx, &role, val)) nsh_slider_part(rt->userdata, id, role);
+    } else if (!strcmp(name, "__onSlider") && JS_IsFunction(ctx, val)) {
+        register_handler(rt, id, 6, val);
+    } else if (!strcmp(name, "__choice") && JS_IsNumber(val)) {
         int32_t role;
         if (!JS_ToInt32(ctx, &role, val)) nsh_choice(rt->userdata, id, role);
     } else if (strcmp(name, "style") == 0) {
@@ -2082,6 +2088,7 @@ static const JSCFunctionListEntry nsh_rt_module_funcs[] = {
     JS_CFUNC_DEF("fileOp", 4, js_file_op),
     JS_CFUNC_DEF("systemInfo", 1, js_system_info),
     JS_CFUNC_DEF("configureWindow", 8, js_configure_window),
+    JS_CFUNC_DEF("slider", 7, js_slider),
     JS_CFUNC_DEF("displaySnapshot", 0, js_display_snapshot),
     JS_CFUNC_DEF("titleBarInset", 0, js_title_bar_inset),
     JS_CFUNC_DEF("template", 1, js_rt_template),

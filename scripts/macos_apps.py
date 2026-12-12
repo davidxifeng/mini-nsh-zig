@@ -289,6 +289,31 @@ mount(() => <View testID="dark" onPress={() => setColorScheme("dark")}>
 </View>);
 """, ["--expect-text", "light #1a1a1aff 8", "--press-id", "dark", "--expect-text", "dark #e5e9f0ff 8"],
           lambda root: copy(root, "mymd", "nsh.json", "theme.json"))
+    probe(directory, "sakura-slider", """
+import { mount, signal, Text, View } from "nsh";
+import { Slider } from "./src/ui/Slider";
+const value = signal(3), saved = signal(0);
+mount(() => <View style={{width:200}}>
+  <Slider value={value()} min={1} max={11} step={0.5} onChange={v => value.set(v)} onChangeEnd={v => saved.set(v)}
+    testID="gain" accessibilityLabel="Gain"/>
+  <Text>Gain {value()} saved {saved()}</Text>
+</View>);
+""", ["--expect-label", "gain Gain", "--slide", "gain track 0.75", "--expect-text", "Gain 8.5 saved 0",
+      "--slide", "gain release", "--expect-text", "Gain 8.5 saved 8.5", "--expect-frame", "end:gain 143 -4 14 14"],
+          lambda root: copy(root, "sakura", "nsh.json", "theme.json", "src/ui/Slider.tsx"))
+    probe(directory, "livliv-controls", """
+import { mount, signal, Text, View } from "nsh";
+import { SliderRow, SegmentedControl } from "./src/ui/Controls";
+const gain = signal(0.2), mode = signal("a");
+const options = [{value:"a", label:"A", testID:"a"}, {value:"b", label:"B", testID:"b"}];
+mount(() => <View>
+  <SliderRow label="Gain" min={0} max={1} value={gain()} testID="row" onChange={v => gain.set(v)}/>
+  <SegmentedControl options={options} value={mode()} onChange={v => mode.set(v)}/>
+  <Text>Mode {mode()}</Text>
+</View>);
+""", ["--expect-text", "0.20", "--focus-id", "row", "--key", "right", "--expect-text", "0.21",
+      "--slide", "row track 0.62 release", "--expect-text", "0.62", "--press-id", "b", "--expect-text", "Mode b"],
+          lambda root: copy(root, "livliv-nsh", "nsh.json", "theme.json", "src/ui/Controls.tsx", "src/ui/Icon.tsx"))
     probe(directory, "sakura-segments", """
 import { mount, signal, Text, View } from "nsh";
 import { SegmentedControl } from "./src/ui/SegmentedControl";

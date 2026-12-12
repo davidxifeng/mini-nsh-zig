@@ -372,6 +372,8 @@ pub const ChoiceLinks = extern struct {
 };
 
 pub const Op = union(enum) {
+    slider: @import("slider.zig").Update,
+    slider_part: struct { id: NodeId, role: @import("slider.zig").Role },
     set_label: struct { id: NodeId, text: []const u8 },
     set_choice: struct { id: NodeId, role: Choice },
     create_template: struct { id: NodeId, template: *Template },

@@ -103,6 +103,11 @@ python3 scripts/tsx/lists.py
 echo "== static template operation count =="
 python3 scripts/tsx/templates.py
 
+echo "== slider geometry without flex layout =="
+"$app" --headless --tsx tests/compat/Slider.tsx --trace --slide "fixed track 0.4 move 0.6 move 0.601" 2>.cache/slider-trace.log
+test "$(grep -c 'trigger=slider .*creates=0 .*frames=2 texts=0 outer_layout=false' .cache/slider-trace.log)" -eq 2
+grep -q 'trigger=slider .*items=0 .*outer_layout=false' .cache/slider-trace.log
+
 echo "== performance trace =="
 "$app" --headless --trace --tsx examples/Counter.tsx --press "Increment (+1)" --expect-text "Count: 1" 2>.cache/trace.log
 grep -q 'commit=1 .*trigger=initial .*layout_us=' .cache/trace.log

@@ -1,8 +1,8 @@
 // Behavior lives here. Applications supply labels, colors and dimensions.
 // Bind only host properties a control actually uses. Never spread children
 // into the view or read their getters twice.
-import { createView, createText } from "nsh";
-import { bindProp, element, prop, insert } from "nsh:rt";
+import { createView, createText, effect } from "nsh";
+import { bindProp, element, prop, insert, slider } from "nsh:rt";
 
 function forward(node, props, key) {
   const d = Object.getOwnPropertyDescriptor(props, key);
@@ -147,3 +147,46 @@ export function Tabs(props) { return group(props, true); }
 export function Tab(props) { return option(props, true); }
 export function RadioGroup(props) { return group(props, false); }
 export function Radio(props) { return option(props, false); }
+
+export function Slider(props) {
+  const node = root(props);
+  const make = (parent, name, role) => {
+    const child = createView();
+    if (role) prop(child, "__sliderPart", role);
+    forward(child, props, "disabled");
+    const classes = name + "Class", style = name + "Style";
+    if (classes in props) bindProp(child, "class", () => props[classes]);
+    if (style in props) bindProp(child, "style", () => props[style]);
+    insert(parent, child);
+    return child;
+  };
+  const track = make(node, "track");
+  const rail = make(track, "indicator");
+  make(rail, "range", 1);
+  const start = make(rail, "thumb", 2);
+  const end = make(rail, "thumb", 3);
+  if ("accessibilityLabel" in props || "startAccessibilityLabel" in props) {
+    bindProp(start, "accessibilityLabel", () => props.startAccessibilityLabel ?? props.accessibilityLabel);
+    forward(end, props, "accessibilityLabel");
+  }
+  const initial = props.defaultValue ?? 0;
+  const axis = props.axis === "vertical" ? 2 : 0;
+  effect(() => {
+    const supplied = props.value;
+    const value = supplied ?? initial;
+    const pair = Array.isArray(value);
+    if (pair ? value.length !== 2 || typeof value[0] !== "number" || typeof value[1] !== "number"
+             : typeof value !== "number") throw TypeError("Slider expects a number or [start, end]");
+    slider(node, props.min ?? 0, props.max ?? 100, props.step ?? 1,
+      pair ? value[0] : 0, pair ? value[1] : value,
+      axis | (pair ? 1 : 0) | (props.scale === "logarithmic" ? 4 : 0) | (supplied == null ? 0 : 8));
+  });
+  if ("onChange" in props || "onChangeEnd" in props) {
+    prop(node, "__onSlider", (end, start, changed, ended) => {
+      if (changed) props.onChange?.({value: start === undefined ? end : [start, end]});
+      if (ended) props.onChangeEnd?.({value: start === undefined ? end : [start, end]});
+    });
+  }
+  content(node, props.children);
+  return node;
+}

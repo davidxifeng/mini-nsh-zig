@@ -310,6 +310,7 @@ extern fn qjs_run_cleanup(callback: *anyopaque) void;
 extern fn qjs_rt_release_effect(rt: *NshQjsRuntime, handle: u32) void;
 extern fn qjs_rt_remove_handlers(rt: *NshQjsRuntime, node_id: u32) void;
 extern fn qjs_rt_dispatch_press(rt: *NshQjsRuntime, node_id: u32) void;
+extern fn qjs_rt_slider(rt: *NshQjsRuntime, id: u32, value: *const core.slider.Spec, changed: bool, ended: bool) void;
 extern fn qjs_rt_input_action(rt: *NshQjsRuntime, node_id: u32, kind: u8, text: [*]const u8, len: usize) void;
 extern fn qjs_rt_dispatch_input(rt: *NshQjsRuntime, node_id: u32, text: ?[*]const u8, len: usize) void;
 extern fn qjs_rt_dispatch_scroll(rt: *NshQjsRuntime, node_id: u32, offset_y: f32, viewport_h: f32) void;
@@ -415,6 +416,7 @@ pub const QuickJsRuntime = struct {
         if (self.core.tasks.virtual_ns != null) try self.evalModule("nsh:test-clock", @embedFile("virtual_time.js"));
         self.core.desktop_reply = .{ .ptr = self, .run = desktopReply };
         self.core.key_command = .{ .ptr = self, .run = keyCommand };
+        self.core.slider_action = .{ .ptr = self, .run = sliderAction };
         self.core.input_action = .{ .ptr = self, .run = inputAction };
         self.core.native_poll = .{ .ptr = self, .run = pollNative };
         self.core.list_edge = .{ .ptr = self, .queue = queueEdge };
@@ -436,6 +438,7 @@ pub const QuickJsRuntime = struct {
         self.core.desktop_reply = null;
         self.desktop.deinit(self.alloc);
         self.core.key_command = null;
+        self.core.slider_action = null;
         self.core.input_action = null;
         self.core.native_poll = null;
         self.file_service.shutdown(self.alloc);
@@ -510,6 +513,19 @@ pub const QuickJsRuntime = struct {
 
     fn keyCommand(ptr: *anyopaque, id: u32) void {
         qjs_rt_key(fromPtr(ptr).qjs, id);
+    }
+
+    fn sliderAction(ptr: *anyopaque, id: u32, spec: core.slider.Spec, result: core.slider.Result) void {
+        qjs_rt_slider(fromPtr(ptr).qjs, id, &spec, result.changed, result.ended);
+    }
+
+    export fn nsh_slider(userdata: ?*anyopaque, id: u32, spec: *const core.slider.Spec) void {
+        fromPtr(userdata).core.pushOp(.{ .slider = .{ .id = id, .spec = spec.* } }) catch {};
+    }
+
+    export fn nsh_slider_part(userdata: ?*anyopaque, id: u32, value: u32) void {
+        const role = std.enums.fromInt(core.slider.Role, value) orelse return;
+        fromPtr(userdata).core.pushOp(.{ .slider_part = .{ .id = id, .role = role } }) catch {};
     }
 
     fn inputAction(ptr: *anyopaque, id: u32, kind: ops.InputAction, text: []const u8) void {

@@ -163,6 +163,15 @@ run_case tests/compat/Each.tsx --expect-text 'Row 1 A 0' --press-id swap \
 run_case tests/compat/Branch.tsx --expect-text 'Instance 1 A' --press-id replace --expect-text 'Instance 1 B' \
   --expect-text 'Removed 0' --press-id clear --expect-text Empty --expect-text 'Removed 1' \
   --press-id replace --expect-text 'Instance 2 B' --expect-absent Empty
+run_case tests/compat/Slider.tsx --expect-frame 'end:seek 34 -4 12 12' --expect-label 'seek Seek' \
+  --slide 'seek track 0.3 move 0.5 move 0.51 release' --expect-text 'Seek 50 changes 2' --expect-text 'End 50 count 1' \
+  --focus-id seek --key right --expect-text 'Seek 55 changes 3' --expect-text 'End 55 count 2' \
+  --slide 'pair end 0.52 move 0.42 release' --expect-text 'End 40,50 count 3' --expect-frame 'fill:pair 80 0 20 4' \
+  --slide 'pair key_start end' --expect-text 'End 50,50 count 4' --slide 'pair key_end right' --expect-text 'End 50,51 count 5' \
+  --slide 'disabled track 0.25 release' --expect-text 'End 50,51 count 5' \
+  --slide 'fixed track 0.4' --expect-frame 'fill:fixed 0 0 80 4' --slide 'fixed release' --expect-text 'End 40 count 6' \
+  --expect-frame 'fill:fixed 0 0 60 4' --expect-frame 'fill:volume 0 64 4 32' \
+  --slide 'volume track 0.6666666667 release' --expect-text 'End 100 count 7' --expect-frame 'fill:volume 0 32 4 64'
 run_case tests/compat/Displays.tsx --expect-text offline --display 1440x900 --expect-text "corner 1216,716" \
   --resize 800x600 --display 1440x900 --expect-text "Changes 2" --display 1280x720 --expect-text "corner 1056,536" \
   --display none --expect-text offline --expect-text "Changes 4"

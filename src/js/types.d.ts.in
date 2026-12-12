@@ -347,6 +347,29 @@ declare module "nsh/base" {
   export function Tab(props: TabProps): JSX.Element;
   export function RadioGroup(props: RadioGroupProps): JSX.Element;
   export function Radio(props: RadioProps): JSX.Element;
+  export type SliderValue = number | [number, number];
+  export type SliderScale = "linear" | "logarithmic";
+  export interface SliderProps extends Omit<ControlProps, "onPress"> {
+    value?: SliderValue;
+    defaultValue?: SliderValue;
+    min?: number;
+    max?: number;
+    step?: number;
+    scale?: SliderScale;
+    axis?: "horizontal" | "vertical";
+    startAccessibilityLabel?: string;
+    trackClass?: string;
+    trackStyle?: Style;
+    indicatorClass?: string;
+    indicatorStyle?: Style;
+    rangeClass?: string;
+    rangeStyle?: Style;
+    thumbClass?: string;
+    thumbStyle?: Style;
+    onChange?: (event: { value: SliderValue }) => void;
+    onChangeEnd?: (event: { value: SliderValue }) => void;
+  }
+  export function Slider(props: SliderProps): JSX.Element;
   export interface SwitchProps extends ControlProps {
     checked?: boolean;
     checkedStyle?: Style;

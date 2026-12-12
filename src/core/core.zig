@@ -13,6 +13,7 @@ const ops = @import("ops.zig");
 const tailwind = @import("tailwind.zig");
 const mount = @import("mount.zig");
 const taffy_mod = @import("taffy.zig");
+const slider = @import("slider.zig");
 const list_mod = @import("list.zig");
 
 const Node = struct {
@@ -30,6 +31,8 @@ const Node = struct {
     class_parsed: ?tailwind.ParsedClasses = null,
     inline_style: ?ops.Style = null,
     state_overrides: [4]?ops.StateStyle = .{ null, null, null, null },
+    slider_state: ?*slider.State = null,
+    slider_part: slider.Role = .none,
     choice: ops.Choice = .none,
     choice_seen: bool = false,
     links: ops.ChoiceLinks = .{},
@@ -106,6 +109,7 @@ const Node = struct {
     }
 
     fn deinit(self: *Node, alloc: std.mem.Allocator) void {
+        if (self.slider_state) |state| alloc.destroy(state);
         self.children.deinit(alloc);
         if (self.list_state) |*ls| ls.deinit(alloc);
         alloc.free(self.label);
@@ -148,6 +152,8 @@ pub const Core = struct {
     members: std.ArrayList(ops.NodeId) = .empty,
     size_signal: ?@import("reactive.zig").Signal(u64) = null,
     assets: ?*@import("assets.zig").Store = null,
+    slider_updates: std.ArrayList(slider.Update) = .empty,
+    slider_action: ?struct { ptr: *anyopaque, run: *const fn (*anyopaque, ops.NodeId, slider.Spec, slider.Result) void } = null,
     input_action: ?struct { ptr: *anyopaque, run: *const fn (*anyopaque, ops.NodeId, ops.InputAction, []const u8) void } = null,
     native_wake: ?struct { ptr: *anyopaque, send: *const fn (*anyopaque, u64) void } = null,
     native_poll: ?struct { ptr: *anyopaque, run: *const fn (*anyopaque, u64) void } = null,
@@ -259,6 +265,7 @@ pub const Core = struct {
 
     pub fn deinit(self: *Core) void {
         self.alloc.free(self.displays);
+        self.slider_updates.deinit(self.alloc);
         self.members.deinit(self.alloc);
         self.theme.deinit();
         var names = self.themed.valueIterator();
@@ -494,7 +501,7 @@ pub const Core = struct {
                     defer taffy_children.deinit(self.alloc);
                     for (node.children.items) |cid| {
                         if (self.getNode(cid)) |cnode| {
-                            if (cnode.tag == .overlay or cnode.choice == .indicator) continue;
+                            if (cnode.tag == .overlay or cnode.choice == .indicator or cnode.slider_part != .none) continue;
                             try taffy_children.append(self.alloc, cnode.taffy_id);
                         }
                     }
@@ -685,11 +692,14 @@ pub const Core = struct {
 
         self.choices_dirty = false;
         if (self.timing) |t| t.diff = t.lap();
+        const slider_updates = try self.slider_updates.toOwnedSlice(self.alloc);
+        errdefer self.alloc.free(slider_updates);
         const items_slice = try items.toOwnedSlice(self.alloc);
         const strings_slice = try owned_strings.toOwnedSlice(self.alloc);
         return .{
             .alloc = self.alloc,
             .items = items_slice,
+            .sliders = slider_updates,
             .assets = if (self.assets) |store| store.retain() else null,
             .owned_strings = strings_slice,
             .stats = .{
@@ -1012,6 +1022,24 @@ pub const Core = struct {
                     node.input_max_length_dirty = true;
                 }
             },
+            .slider => |update| {
+                const node = self.getNodeMut(update.id) orelse return;
+                if (node.slider_state) |state| {
+                    state.configure(update.spec);
+                } else {
+                    const state = try self.alloc.create(slider.State);
+                    state.* = slider.State.init(update.spec);
+                    node.slider_state = state;
+                }
+            },
+            .slider_part => |part| {
+                const node = self.getNodeMut(part.id) orelse return;
+                node.slider_part = part.role;
+                if (node.parent) |pid| {
+                    if (self.getNodeMut(pid)) |parent| parent.children_dirty = true;
+                    self.markLayoutDirtyForNode(pid);
+                }
+            },
             .set_label => |op_label| {
                 const node = self.getNodeMut(op_label.id) orelse return;
                 if (std.mem.eql(u8, node.label, op_label.text)) return;
@@ -1038,6 +1066,11 @@ pub const Core = struct {
                 const node = self.getNodeMut(sd.id) orelse return;
                 if (node.interaction.disabled != sd.disabled) {
                     node.interaction.disabled = sd.disabled;
+                    if (sd.disabled) if (node.slider_state) |state| {
+                        state.drag = .{};
+                        state.shown = state.base;
+                        state.dirty = true;
+                    };
                     self.choices_dirty = true;
                     if (sd.disabled) {
                         node.interaction.hovered = false;
@@ -1105,6 +1138,40 @@ pub const Core = struct {
                 }
             },
         }
+    }
+
+    pub fn sliderInput(self: *Core, event: slider.Event) void {
+        const node = self.getNode(event.id) orelse return;
+        const state = node.slider_state orelse return;
+        if (node.interaction.disabled) return;
+        const request = state.apply(event.input);
+        if (state.dirty) self.interaction_dirty = true;
+        if (request) |r| if (self.slider_action) |hook| hook.run(hook.ptr, event.id, r.value, r.result);
+    }
+
+    fn sliderFrame(self: *const Core, node: *const Node) mount.Rect {
+        const rail = self.getNode(node.parent orelse return .{}) orelse return .{};
+        const track = self.getNode(rail.parent orelse return .{}) orelse return .{};
+        const root = self.getNode(track.parent orelse return .{}) orelse return .{};
+        const spec = (root.slider_state orelse return .{}).shown;
+        const bounds = rail.last_frame orelse return .{};
+        const upright = spec.flags & slider.vertical != 0;
+        const start: f32 = @floatCast(spec.fraction(spec.start));
+        const end: f32 = @floatCast(spec.fraction(spec.end));
+        if (node.slider_part == .fill) return if (upright)
+            .{ .y = (1 - end) * bounds.h, .w = bounds.w, .h = (end - start) * bounds.h }
+        else
+            .{ .x = start * bounds.w, .w = (end - start) * bounds.w, .h = bounds.h };
+        if (node.slider_part == .start and spec.flags & slider.range == 0) return .{};
+        const f = if (node.slider_part == .start) start else end;
+        const w = if (node.style.width == .px) node.style.width.px else 0;
+        const h = if (node.style.height == .px) node.style.height.px else 0;
+        return .{
+            .x = (if (upright) @as(f32, 0.5) else f) * bounds.w - w / 2,
+            .y = (if (upright) 1 - f else @as(f32, 0.5)) * bounds.h - h / 2,
+            .w = w,
+            .h = h,
+        };
     }
 
     fn collectMembers(self: *Core, node: *const Node, tabs: bool, enabled: bool, selected: *?ops.NodeId) !void {
@@ -1201,7 +1268,11 @@ pub const Core = struct {
             if (node.choice.isMember() and !node.choice_seen) node.setLinks(.{ .entry = @intFromBool(!node.interaction.disabled) });
             node.choice_seen = false;
         }
-        var new_frame = if (node.choice == .indicator) self.indicatorFrame(node) else self.taffy.getLayout(node.taffy_id);
+        if (node.slider_state) |state| if (state.dirty) {
+            try self.slider_updates.append(self.alloc, .{ .id = id, .spec = state.shown });
+            state.dirty = false;
+        };
+        var new_frame = if (node.slider_part != .none) self.sliderFrame(node) else if (node.choice == .indicator) self.indicatorFrame(node) else self.taffy.getLayout(node.taffy_id);
         if (origin_override) |ov| {
             new_frame.x = ov.x;
             new_frame.y = ov.y;
@@ -1220,7 +1291,7 @@ pub const Core = struct {
             try items.append(self.alloc, .{ .frame = .{
                 .id = id,
                 .rect = new_frame,
-                .transition_ms = if (force_no_transition or self.theme.reduce_motion) 0 else if (follow) 280 else node.style.transition_ms,
+                .transition_ms = if (force_no_transition or self.theme.reduce_motion or node.slider_part != .none) 0 else if (follow) 280 else node.style.transition_ms,
             } });
         }
 
