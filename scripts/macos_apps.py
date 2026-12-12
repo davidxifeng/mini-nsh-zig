@@ -332,6 +332,18 @@ mount(() => <View testID="dark" onPress={() => setColorScheme("dark")}>
 </View>);
 """, ["--expect-text", "light #1a1a1aff 8", "--press-id", "dark", "--expect-text", "dark #e5e9f0ff 8"],
           lambda root: copy(root, "mymd", "nsh.json", "theme.json"))
+    probe(directory, "sakura-markdown", r"""
+import { mount, signal, View } from "nsh";
+import { MarkdownView } from "./src/ui/MarkdownView";
+const done = signal(false);
+mount(() => <View testID="finish" onPress={() => done.set(true)}>
+  <MarkdownView streaming={!done()} markdown={"# Sakura\n\n返答 **" + (done() ? "完了**\n\n~~~zig\nconst a = 1;\n~~~" : "途中**")}/>
+</View>);
+""", ["--viewport", "360x280", "--expect-text", "Sakura", "--expect-text", "返答 途中",
+      "--advance-ms", "140", "--press-id", "finish", "--expect-text", "返答 完了",
+      "--expect-text", "const a = 1;", "--expect-text", "copy", "--advance-ms", "820"],
+          lambda root: copy(root, "sakura", "src/ui/MarkdownView.tsx", "src/ui/Primitives.tsx",
+                            "src/ui/motion.ts", "nsh.json", "theme.json"))
     probe(directory, "sakura-slider", """
 import { mount, signal, Text, View } from "nsh";
 import { Slider } from "./src/ui/Slider";

@@ -112,7 +112,7 @@ static uint32_t outside_popup(NshMacSurface *s, NshHostView *hit) {
 }
 extern void nsh_macos_outside(void *,uint32_t);
 
-uint32_t macos_test_click(NshMacSurface *s,float x,float y,uint32_t *outside) {
+uint32_t macos_test_click(NshMacSurface *s,float x,float y,uint32_t *outside,uint32_t *link) {
     if (!s || !s->offscreen) return 0;
     NshHostView *hit = host_at(s, NSMakePoint(x,y));
     *outside = outside_popup(s,hit);
@@ -120,6 +120,10 @@ uint32_t macos_test_click(NshMacSurface *s,float x,float y,uint32_t *outside) {
         if (![view isKindOfClass:NshHostView.class]) continue;
         NshHostView *v = (NshHostView *)view;
         if (v.disabled) return 0;
+        if (v.richView) {
+            *link = [v.richView linkAt:[v.richView convertPoint:NSMakePoint(x,y) fromView:s->root_view]];
+            if (*link) return v.nodeId;
+        }
         if (v.listenPress) return v.nodeId;
         if (v.textField || v.slider || v.trackActive) break;
     }

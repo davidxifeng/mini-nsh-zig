@@ -45,6 +45,7 @@ const Node = struct {
     label_dirty: bool = false,
     pending_description: ?[]u8 = null,
     text_content: []u8 = &.{},
+    text_runs: []const ops.TextRun = &.{},
     image_src: []u8 = &.{},
     image_size: mount.Size = .{ .w = 0, .h = 0 },
     image_fit: ops.ImageFit = .contain,
@@ -120,6 +121,7 @@ const Node = struct {
         if (self.list_state) |*ls| ls.deinit(alloc);
         alloc.free(self.label);
         if (self.pending_description) |s| alloc.free(s);
+        alloc.free(self.text_runs);
         if (self.text_content.len > 0) alloc.free(self.text_content);
         if (self.image_src.len > 0) alloc.free(self.image_src);
         if (self.input_value.len > 0) alloc.free(self.input_value);
@@ -185,7 +187,7 @@ pub const Core = struct {
     taffy: taffy_mod.TaffyTree,
     viewport: mount.Size = .{ .w = 720, .h = 560 },
     pending_ops: std.ArrayList(ops.Op) = .empty,
-    has_templates: bool = false,
+    has_owned_ops: bool = false,
     pending_strings: std.ArrayList([]u8) = .empty,
     pending_list_binds: std.ArrayList(list_mod.CellBind) = .empty,
     text_measure_cache: std.AutoHashMapUnmanaged(u128, mount.Size) = .empty,
@@ -321,11 +323,13 @@ pub const Core = struct {
             self.alloc.free(s);
         }
         self.pending_strings.clearRetainingCapacity();
-        if (self.has_templates) {
-            for (self.pending_ops.items) |*op| if (op.* == .create_template) {
-                op.create_template.template.release();
+        if (self.has_owned_ops) {
+            for (self.pending_ops.items) |op| switch (op) {
+                .create_template => |t| t.template.release(),
+                .set_text => |st| self.alloc.free(st.runs),
+                else => {},
             };
-            self.has_templates = false;
+            self.has_owned_ops = false;
         }
         self.pending_ops.clearRetainingCapacity();
     }
@@ -335,7 +339,7 @@ pub const Core = struct {
             .create_template => |t| {
                 try self.pending_ops.append(self.alloc, op);
                 t.template.refs += 1;
-                self.has_templates = true;
+                self.has_owned_ops = true;
             },
             .gpu => |update| {
                 const copy = try self.alloc.dupe(u8, update.data);
@@ -355,8 +359,14 @@ pub const Core = struct {
             },
             .set_text => |st| {
                 const duped = try self.alloc.dupe(u8, st.text);
-                try self.pending_strings.append(self.alloc, duped);
-                try self.pending_ops.append(self.alloc, .{ .set_text = .{ .id = st.id, .text = duped } });
+                self.pending_strings.append(self.alloc, duped) catch |err| {
+                    self.alloc.free(duped);
+                    return err;
+                };
+                const runs = try self.alloc.dupe(ops.TextRun, st.runs);
+                errdefer self.alloc.free(runs);
+                try self.pending_ops.append(self.alloc, .{ .set_text = .{ .id = st.id, .text = duped, .runs = runs } });
+                if (runs.len > 0) self.has_owned_ops = true;
             },
             .set_image => |si| {
                 const duped: ?[]const u8 = if (si.src) |s| blk: {
@@ -784,7 +794,7 @@ pub const Core = struct {
         };
     }
 
-    fn textMeasureCacheKey(text: []const u8, font_size: f32, font_bold: bool, max_w: ?f32) u128 {
+    fn textMeasureCacheKey(text: []const u8, runs: []const ops.TextRun, font_size: f32, font_bold: bool, max_w: ?f32) u128 {
         const fs_bits: u32 = @bitCast(font_size);
         const has_mw: u8 = @intFromBool(max_w != null);
         const q_mw_bits: u32 = if (max_w) |mw| @bitCast(@as(f32, @floor(mw * 4.0) * 0.25)) else 0;
@@ -793,6 +803,13 @@ pub const Core = struct {
 
         var h0 = std.hash.Wyhash.init(0);
         h0.update(text);
+        // Tokens, selection and paint do not affect line breaking.
+        for (runs) |run| {
+            h0.update(std.mem.asBytes(&run.end));
+            h0.update(&.{@truncate(run.flags & 11)});
+            h0.update(std.mem.asBytes(&run.size));
+            h0.update(std.mem.asBytes(&run.line_height));
+        }
         h0.update(std.mem.asBytes(&fs_bits));
         h0.update(&.{ bold_byte, has_mw });
         h0.update(std.mem.asBytes(&q_mw_bits));
@@ -841,14 +858,14 @@ pub const Core = struct {
         const node = mctx.core.getNode(id) orelse return .{};
         if (node.tag == .text) {
             const max_w = known_w orelse avail_w;
-            const key = textMeasureCacheKey(node.text_content, node.style.font_size, node.style.font_bold, max_w);
+            const key = textMeasureCacheKey(node.text_content, node.text_runs, node.style.font_size, node.style.font_bold, max_w);
             if (mctx.core.text_measure_cache.get(key)) |cached| {
                 mctx.cache_hits += 1;
                 return cached;
             }
             mctx.measure_count += 1;
             const measure_start = if (mctx.core.timing != null) trace.now() else 0;
-            const sz = mctx.text_engine.measure(node.text_content, node.style.font_size, node.style.font_bold, max_w);
+            const sz = mctx.text_engine.measure(node.text_content, node.text_runs, node.style.font_size, node.style.font_bold, max_w);
             if (mctx.core.timing) |t| t.measure += trace.now() -| measure_start;
             if (mctx.core.text_measure_cache.count() >= 4096) {
                 mctx.core.text_measure_cache.clearRetainingCapacity();
@@ -1074,9 +1091,17 @@ pub const Core = struct {
             },
             .set_text => |st| {
                 const node = self.getNodeMut(st.id) orelse return;
-                if (std.mem.eql(u8, node.text_content, st.text)) return;
-                if (node.text_content.len > 0) self.alloc.free(node.text_content);
-                node.text_content = try self.alloc.dupe(u8, st.text);
+                const changed = !std.mem.eql(u8, node.text_content, st.text);
+                if (!changed and std.mem.eql(u8, std.mem.sliceAsBytes(node.text_runs), std.mem.sliceAsBytes(st.runs))) return;
+                const runs = try self.alloc.dupe(ops.TextRun, st.runs);
+                errdefer self.alloc.free(runs);
+                if (changed) {
+                    const content = try self.alloc.dupe(u8, st.text);
+                    self.alloc.free(node.text_content);
+                    node.text_content = content;
+                }
+                self.alloc.free(node.text_runs);
+                node.text_runs = runs;
                 node.text_dirty = true;
                 self.taffy.markDirty(node.taffy_id);
                 self.markLayoutDirtyForNode(st.id);
@@ -1494,6 +1519,7 @@ pub const Core = struct {
             const text_start = if (self.timing != null) trace.now() else 0;
             const handle = text_engine.layout(
                 node.text_content,
+                node.text_runs,
                 node.style.font_size,
                 node.style.font_bold,
                 node.style.text_color,
@@ -1507,6 +1533,7 @@ pub const Core = struct {
                 .id = id,
                 .content = text_dup,
                 .layout = handle,
+                .rich = node.text_runs.len > 0,
                 .content_rect = .{ .x = pad_l, .y = pad_t, .w = cw, .h = ch },
                 .font_size = node.style.font_size,
                 .bold = node.style.font_bold,

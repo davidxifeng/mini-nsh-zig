@@ -658,15 +658,32 @@ declare module "nsh/base" {
     | ({type: "custom"} & TextViewCustomNode);
   export interface MarkdownOptions {
     math?: boolean; alerts?: boolean; links?: boolean; images?: boolean;
-    frontmatter?: boolean; preserveLineBreaks?: boolean;
+    frontmatter?: boolean; preserveLineBreaks?: boolean; streaming?: boolean;
   }
+  export interface TextViewStyle extends Omit<Style,"fontWeight"> {
+    fontWeight?: Style["fontWeight"] | number;
+    fontFamily?: string;
+    lineHeight?: number;
+    textDecorationLine?: "none" | "underline" | "line-through";
+    borderTopColor?: Style["color"];
+  }
+  export interface TextViewCodeAction { id: string; label?: string }
+  export interface TextViewCodeActionEvent { id: string; code: TextViewCodeBlock }
+  export interface TextViewLinkPressEvent { url: string; modifiers: import("nsh").Modifiers }
   export type TextViewStyles = Partial<Record<TextViewBlock["type"] | TextViewInline["type"] |
-    "root" | "heading1" | "heading2" | "heading3" | "heading4" | "heading5" | "heading6", Style>>;
+    "root" | "heading1" | "heading2" | "heading3" | "heading4" | "heading5" | "heading6" |
+    "alert" | "codeBlockCode" | "listMarker" | "tableCell" | "tableHeaderCell", TextViewStyle>>;
   export interface TextViewProps extends Omit<ViewProps, "children"> {
     document?: TextViewDocument;
     markdown?: string;
     options?: MarkdownOptions;
     styles?: TextViewStyles;
+    selectable?: boolean;
+    links?: "open" | "report";
+    onLinkPress?: (event: TextViewLinkPressEvent) => void;
+    codeBlockActions?: readonly TextViewCodeAction[];
+    onCodeBlockAction?: (event: TextViewCodeActionEvent) => void;
+    streamingCaret?: JSX.Element;
     classes?: Partial<Record<keyof TextViewStyles,string>>;
   }
   export function TextView(props: TextViewProps): JSX.Element;

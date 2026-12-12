@@ -2,6 +2,7 @@
 #define MACOS_SHIM_H
 
 #include <stddef.h>
+#include <stdbool.h>
 #include "../../core/touch.h"
 #include <stdint.h>
 
@@ -71,6 +72,7 @@ void macos_view_set_text(
     NshMacSurface* surface,
     uint32_t node_id,
     void* ct_frame_retained,
+    bool rich,
     float content_x,
     float content_y,
     float content_w,

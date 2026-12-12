@@ -1,0 +1,166 @@
+#include "../../core/text_run.h"
+
+// TextKit measurement uses a detached, thread-confined layout manager. Only the
+// immutable attributed string crosses from Engine to AppKit, never a text view.
+static NSColor *run_color(const float *rgba) {
+    return [NSColor colorWithSRGBRed:rgba[0] green:rgba[1] blue:rgba[2] alpha:rgba[3]];
+}
+
+static NSAttributedString *rich_string(const char *bytes, size_t len, const NshTextRun *runs,
+                                       size_t count, float size, bool bold, NSColor *color) {
+    NSString *text = [[NSString alloc] initWithBytes:bytes length:len encoding:NSUTF8StringEncoding] ?: @"";
+    NSMutableAttributedString *str = [[NSMutableAttributedString alloc] initWithString:text];
+    NSUInteger start = 0;
+    for (size_t i = 0; i < count && start < text.length; ++i) {
+        const NshTextRun *run = runs + i;
+        NSUInteger end = MIN(run->end, text.length);
+        if (end <= start) continue;
+        uint32_t flags = run->flags;
+        CGFloat pt = run->size > 0 ? run->size : size;
+        CGFloat weight = (bold || (flags & NSH_BOLD)) ? NSFontWeightBold : NSFontWeightRegular;
+        NSFont *font = flags & NSH_MONO ? [NSFont monospacedSystemFontOfSize:pt weight:weight]
+                                        : [NSFont systemFontOfSize:pt weight:weight];
+        if (flags & NSH_ITALIC) {
+            NSFontDescriptor *italic = [font.fontDescriptor fontDescriptorWithSymbolicTraits:
+                font.fontDescriptor.symbolicTraits | NSFontDescriptorTraitItalic];
+            if (italic) font = [NSFont fontWithDescriptor:italic size:pt] ?: font;
+        }
+        NSMutableDictionary *attrs = [@{NSFontAttributeName:font} mutableCopy];
+        if (color) {
+            attrs[NSForegroundColorAttributeName] = flags & NSH_COLOR ? run_color(run->color) : color;
+            if (flags & NSH_BACKGROUND) attrs[NSBackgroundColorAttributeName] = run_color(run->background);
+            if (flags & NSH_STRIKE) attrs[NSStrikethroughStyleAttributeName] = @(NSUnderlineStyleSingle);
+            if (flags & NSH_UNDERLINE) attrs[NSUnderlineStyleAttributeName] = @(NSUnderlineStyleSingle);
+            if (run->link) attrs[NSLinkAttributeName] = @(run->link);
+            if (flags & NSH_SELECTABLE) attrs[@"nsh.selectable"] = @YES;
+        }
+        if (run->line_height > 0) {
+            NSMutableParagraphStyle *para = [[NSMutableParagraphStyle alloc] init];
+            para.minimumLineHeight = run->line_height;
+            attrs[NSParagraphStyleAttributeName] = para;
+        }
+        [str setAttributes:attrs range:NSMakeRange(start,end-start)];
+        start = end;
+    }
+    return [str copy];
+}
+
+AppleTextSize macos_rich_measure(const char *bytes, size_t len, const NshTextRun *runs, size_t count,
+                                 float size, bool bold, float width) {
+    @autoreleasepool {
+        NSAttributedString *s = rich_string(bytes,len,runs,count,size,bold,nil);
+        NSTextStorage *storage = [[NSTextStorage alloc] initWithAttributedString:s];
+        NSLayoutManager *manager = [[NSLayoutManager alloc] init];
+        manager.backgroundLayoutEnabled = NO;
+        [storage addLayoutManager:manager];
+        NSTextContainer *container = [[NSTextContainer alloc] initWithSize:
+            NSMakeSize(width > 0 ? width : CGFLOAT_MAX, CGFLOAT_MAX)];
+        container.lineFragmentPadding = 0;
+        [manager addTextContainer:container];
+        [manager ensureLayoutForTextContainer:container];
+        NSRect rect = [manager usedRectForTextContainer:container];
+        return (AppleTextSize){ceil(rect.size.width),ceil(rect.size.height)};
+    }
+}
+
+void *macos_rich_layout(const char *bytes, size_t len, const NshTextRun *runs, size_t count,
+                        float size, bool bold, float r, float g, float b, float a) {
+    @autoreleasepool {
+        const float rgba[] = {r,g,b,a};
+        NSAttributedString *s = rich_string(bytes,len,runs,count,size,bold,run_color(rgba));
+        return (void *)CFBridgingRetain(s);
+    }
+}
+
+@interface NshRichView : NSTextView <NSTextViewDelegate>
+@property(nonatomic,weak) NshHostView *host;
+- (uint32_t)linkAt:(NSPoint)point;
+@end
+
+@implementation NshRichView
+- (uint32_t)linkAt:(NSPoint)point {
+    NSLayoutManager *manager = self.layoutManager;
+    NSTextContainer *container = self.textContainer;
+    point.x -= self.textContainerOrigin.x;
+    point.y -= self.textContainerOrigin.y;
+    NSUInteger glyph = [manager glyphIndexForPoint:point inTextContainer:container];
+    if (glyph >= manager.numberOfGlyphs) return 0;
+    NSRect box = [manager boundingRectForGlyphRange:NSMakeRange(glyph,1) inTextContainer:container];
+    if (!NSPointInRect(point,box)) return 0;
+    NSUInteger index = [manager characterIndexForGlyphAtIndex:glyph];
+    if (index >= self.string.length) return 0;
+    return [[self.textStorage attribute:NSLinkAttributeName atIndex:index effectiveRange:NULL] unsignedIntValue];
+}
+- (NSView *)hitTest:(NSPoint)point {
+    if (!self.selectable && ![self linkAt:[self convertPoint:point fromView:self.superview]]) return nil;
+    return [super hitTest:point];
+}
+- (void)reportLink:(uint32_t)token {
+    NshHostView *host = self.host;
+    NshMacSurface *s = host.surfacePtr;
+    if (!token || !s || !s->on_input || host.disabled || !host.listenInput) return;
+    NSEventModifierFlags flags = NSApp.currentEvent.modifierFlags;
+    uint32_t mods = ((flags & NSEventModifierFlagControl) ? 1 : 0) |
+        ((flags & NSEventModifierFlagOption) ? 2 : 0) | ((flags & NSEventModifierFlagShift) ? 4 : 0) |
+        ((flags & NSEventModifierFlagCommand) ? 8 : 0);
+    NSString *value = @(token | (mods << 28)).stringValue;
+    s->on_input(s->userdata,host.nodeId,value.UTF8String,value.length,0);
+}
+- (BOOL)textView:(NSTextView *)view clickedOnLink:(id)link atIndex:(NSUInteger)index {
+    [self reportLink:[link unsignedIntValue]];
+    return YES;
+}
+- (void)mouseDown:(NSEvent *)event {
+    if (self.selectable) [super mouseDown:event];
+    else [self reportLink:[self linkAt:[self convertPoint:event.locationInWindow fromView:nil]]];
+}
+@end
+
+static void set_rich_text(NshHostView *host, NSAttributedString *str, NSRect rect) {
+    NshRichView *view = host.richView;
+    if (!view) {
+        view = [[NshRichView alloc] initWithFrame:rect];
+        view.host = host;
+        view.delegate = view;
+        view.drawsBackground = NO;
+        view.editable = NO;
+        view.allowsUndo = NO;
+        view.verticallyResizable = NO;
+        view.horizontallyResizable = NO;
+        view.textContainerInset = NSZeroSize;
+        view.textContainer.lineFragmentPadding = 0;
+        view.linkTextAttributes = @{};
+        [host addSubview:view];
+        host.richView = view;
+    }
+    view.frame = rect;
+    view.textContainer.containerSize = NSMakeSize(rect.size.width,CGFLOAT_MAX);
+    view.selectable = str.length && [str attribute:@"nsh.selectable" atIndex:0 effectiveRange:NULL] != nil;
+    NSRange old = view.selectedRange;
+    BOOL keep = old.length && NSMaxRange(old) <= str.length && NSMaxRange(old) <= view.string.length &&
+        [[view.string substringWithRange:old] isEqualToString:[str.string substringWithRange:old]];
+    [view.textStorage setAttributedString:str];
+    view.selectedRange = keep ? old : NSMakeRange(0,0);
+}
+
+// Offscreen only. Select a real text range without sending mouse events,
+// touching the pasteboard or asking the panel for first responder.
+static NSTextView *first_text_view(NSView *root) {
+    if ([root isKindOfClass:NSTextView.class]) return (NSTextView *)root;
+    for (NSView *child in root.subviews) {
+        NSTextView *text = first_text_view(child);
+        if (text) return text;
+    }
+    return nil;
+}
+bool macos_test_select_text(NshMacSurface *s, uint32_t id, uint32_t offset, const char *bytes, size_t len) {
+    if (!s || !s->offscreen) return false;
+    NSTextView *view = first_text_view(s->views[@(id)]);
+    NSString *expected = [[NSString alloc] initWithBytes:bytes length:len encoding:NSUTF8StringEncoding];
+    NSRange range = NSMakeRange(offset,expected.length);
+    if (!view.selectable || !expected.length || NSMaxRange(range) > view.string.length) return false;
+    NSResponder *before = s->window.firstResponder;
+    view.selectedRange = range;
+    return s->window.firstResponder == before && NSEqualRanges(view.selectedRange,range) &&
+        [[view.string substringWithRange:view.selectedRange] isEqualToString:expected];
+}

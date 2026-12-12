@@ -33,6 +33,8 @@ const apple_text = struct {
         width: f32,
         height: f32,
     ) ?*anyopaque;
+    extern fn macos_rich_measure([*]const u8, usize, [*]const ops.TextRun, usize, f32, bool, f32) AppleTextSize;
+    extern fn macos_rich_layout([*]const u8, usize, [*]const ops.TextRun, usize, f32, bool, f32, f32, f32, f32) ?*anyopaque;
     extern fn apple_text_release(frame_ref: ?*anyopaque) void;
 };
 
@@ -50,8 +52,12 @@ pub const AppleTextEngine = struct {
         .release = releaseImpl,
     };
 
-    fn measureImpl(_: *anyopaque, text: []const u8, font_size: f32, bold: bool, max_width: ?f32) mount.Size {
+    fn measureImpl(_: *anyopaque, text: []const u8, runs: []const ops.TextRun, font_size: f32, bold: bool, max_width: ?f32) mount.Size {
         const ptr: ?[*]const u8 = if (text.len > 0) text.ptr else null;
+        if (@import("builtin").os.tag == .macos and runs.len != 0) {
+            const rich = apple_text.macos_rich_measure(text.ptr, text.len, runs.ptr, runs.len, font_size, bold, max_width orelse 0);
+            return .{ .w = rich.width, .h = rich.height };
+        }
         const sz = apple_text.apple_text_measure(
             ptr,
             text.len,
@@ -63,8 +69,10 @@ pub const AppleTextEngine = struct {
         return .{ .w = sz.width, .h = sz.height };
     }
 
-    fn layoutImpl(_: *anyopaque, text: []const u8, font_size: f32, bold: bool, color: ops.Color, width: f32, height: f32) mount.TextHandle {
+    fn layoutImpl(_: *anyopaque, text: []const u8, runs: []const ops.TextRun, font_size: f32, bold: bool, color: ops.Color, width: f32, height: f32) mount.TextHandle {
         const ptr: ?[*]const u8 = if (text.len > 0) text.ptr else null;
+        if (@import("builtin").os.tag == .macos and runs.len != 0)
+            return apple_text.macos_rich_layout(text.ptr, text.len, runs.ptr, runs.len, font_size, bold, color.r, color.g, color.b, color.a);
         return apple_text.apple_text_layout(
             ptr,
             text.len,

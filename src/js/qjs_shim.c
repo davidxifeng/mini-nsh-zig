@@ -2251,6 +2251,7 @@ static JSValue js_system_info(JSContext *ctx, JSValue self, int argc, JSValue *a
 
 static const JSCFunctionListEntry nsh_rt_module_funcs[] = {
     JS_CFUNC_DEF("parseMarkdown", 2, js_parse_markdown),
+    JS_CFUNC_DEF("richText", 3, js_rich_text),
     JS_CFUNC_DEF("sha256", 0, js_sha256),
     JS_CFUNC_DEF("randomUUID", 0, js_random_uuid),
     JS_CFUNC_DEF("fileOp", 4, js_file_op),

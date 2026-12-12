@@ -23,6 +23,15 @@ extern fn qjs_storage_string(out: *anyopaque, index: c_int, bytes: [*]const u8, 
 extern fn qjs_system_dark() bool;
 const NshQjsRuntime = opaque {};
 
+export fn nsh_rich_text(userdata: ?*anyopaque, id: u32, ptr: [*]const u8, len: usize, runs: [*]const ops.TextRun, count: usize) bool {
+    QuickJsRuntime.fromPtr(userdata).core.pushOp(.{ .set_text = .{
+        .id = id,
+        .text = ptr[0..len],
+        .runs = runs[0..count],
+    } }) catch return false;
+    return true;
+}
+
 export fn nsh_markdown(userdata: ?*anyopaque, builder: *anyopaque, text: [*]const u8, len: usize, flags: u32) bool {
     if (@import("builtin").os.tag != .macos) return false;
     var arena = std.heap.ArenaAllocator.init(QuickJsRuntime.fromPtr(userdata).alloc);

@@ -40,6 +40,8 @@ grep -q "missing export 'unknown' from 'one.js'" "$tmp/imports.err"
 grep -q "missing export 'missing' from 'nsh'" "$tmp/imports.err"
 grep -q '3 binding errors' "$tmp/imports.err"
 
+run_case tests/compat/RichText.tsx --viewport 360x240 --select-text "article 1 🍎 Open here bold" --click "70 14" --expect-text "#one false" \
+  --press-id change --click "70 14" --expect-text "#two false" --press Execute --expect-text 'run const y = 2;'
 run_case tests/compat/TextView.tsx --expect-text "Hello Zig" --expect-text "Second block" \
   --expect-text Next --press-id next --expect-text Updated
 run_case tests/compat/Exports.tsx --expect-text 'Exports checked' \

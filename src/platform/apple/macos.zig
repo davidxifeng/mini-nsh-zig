@@ -87,18 +87,20 @@ const macos_c = struct {
     extern fn macos_view_set_text(
         surface: *NshMacSurface,
         node_id: u32,
-        ct_frame_retained: ?*anyopaque,
+        layout: ?*anyopaque,
+        rich: bool,
         content_x: f32,
         content_y: f32,
         content_w: f32,
         content_h: f32,
     ) void;
     extern fn macos_test_touch(surface: *NshMacSurface, event: *core.touch.Event) u8;
-    extern fn macos_test_click(surface: *NshMacSurface, x: f32, y: f32, outside: *u32) u32;
+    extern fn macos_test_click(surface: *NshMacSurface, x: f32, y: f32, outside: *u32, link: *u32) u32;
     extern fn macos_test_hit(surface: *NshMacSurface, x: f32, y: f32) u32;
     extern fn macos_test_modal_stop(surface: *NshMacSurface, from: u32, reverse: u8, initial: u8) u32;
     extern fn macos_test_dialog(surface: *NshMacSurface, json: [*]const u8, len: usize) u8;
     extern fn macos_view_set_description(surface: *NshMacSurface, id: u32, text: [*]const u8, len: usize) void;
+    extern fn macos_test_select_text(surface: *NshMacSurface, id: u32, offset: u32, text: [*]const u8, len: usize) bool;
     extern fn macos_test_label(surface: *NshMacSurface, id: u32, label: [*]const u8, len: usize) u8;
     extern fn macos_view_set_label(surface: *NshMacSurface, id: u32, label: [*]const u8, len: usize) void;
     extern fn macos_test_choice(surface: *NshMacSurface, id: u32, key: u8) u32;
@@ -476,13 +478,14 @@ pub const MacosBackend = struct {
                         );
                     },
                     .text => |*t| {
-                        // Transfer retained CTFrameRef ownership to NshHostView.
+                        // Transfer the retained CTFrame or attributed string to NshHostView.
                         const frame_ptr = t.layout;
                         t.layout = null;
                         macos_c.macos_view_set_text(
                             self.surface,
                             t.id,
                             frame_ptr,
+                            t.rich,
                             t.content_rect.x,
                             t.content_rect.y,
                             t.content_rect.w,
@@ -657,8 +660,8 @@ pub const MacosBackend = struct {
         if (self.engine_ptr) |eng| eng.postSurfaceEvent(self.generation, .{ .press_outside = id });
     }
 
-    pub fn testClick(self: *MacosBackend, x: f32, y: f32, outside: *u32) u32 {
-        return macos_c.macos_test_click(self.surface, x, y, outside);
+    pub fn testClick(self: *MacosBackend, x: f32, y: f32, outside: *u32, link: *u32) u32 {
+        return macos_c.macos_test_click(self.surface, x, y, outside, link);
     }
 
     export fn nsh_macos_splitter(userdata: ?*anyopaque, id: u32, action: u8) void {
@@ -705,6 +708,10 @@ pub const MacosBackend = struct {
 
     export fn nsh_choice_key(links: *const ops.ChoiceLinks, id: u32, key: u8, rtl: u8) u32 {
         return links.target(id, key, rtl != 0);
+    }
+
+    pub fn selectText(self: *MacosBackend, id: u32, offset: u32, text: []const u8) bool {
+        return macos_c.macos_test_select_text(self.surface, id, offset, text.ptr, text.len);
     }
 
     pub fn testHit(self: *MacosBackend, x: f32, y: f32) u32 {

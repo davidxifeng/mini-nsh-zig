@@ -2656,3 +2656,34 @@ test "popup anchors resolve after flex layout and track scrolling without anothe
     _ = try eng.commitAndSubmit();
     try testing.expectEqual(0, tree.popups.count());
 }
+
+test "TextView measurement keys track font runs but ignore selection, ink and link tokens" {
+    const alloc = testing.allocator;
+    var text = core.mount.MockTextEngine{};
+    var rec = RecordingSink.init(alloc);
+    defer rec.deinit(text.engine());
+    var eng = try core.engine.Engine.init(alloc, .{ .w = 320, .h = 200 }, text.engine(), rec.sink());
+    defer eng.deinit();
+    const id = try eng.ui.text(core.ops.ROOT_ID, "A🍎", .{});
+    _ = try eng.commitAndSubmit();
+    var run = std.mem.zeroes(core.ops.TextRun);
+    run.end = 3;
+    run.size = 18;
+    const op = core.ops.Op{ .set_text = .{ .id = id, .text = "A🍎", .runs = (&run)[0..1] } };
+    try eng.core.pushOp(op);
+    run.size = 32;
+    try testing.expect((try eng.commitAndSubmit()).text_measures > 0);
+    try testing.expectEqual(@as(f32, 18), eng.core.getNode(id).?.text_runs[0].size);
+    try eng.core.pushOp(op);
+    try testing.expect((try eng.commitAndSubmit()).text_measures > 0);
+    run.flags = 32 | 64;
+    run.link = 1000;
+    run.color = .{ 1, 0, 0, 1 };
+    try eng.core.pushOp(op);
+    const painted = try eng.commitAndSubmit();
+    try testing.expectEqual(@as(usize, 0), painted.text_measures);
+    try testing.expect(painted.text_measure_cache_hits > 0);
+    try eng.core.pushOp(.{ .set_text = .{ .id = id, .text = "A🍎" } });
+    try testing.expectEqual(@as(usize, 0), (try eng.commitAndSubmit()).text_measures);
+    try testing.expectEqual(@as(usize, 0), eng.core.getNode(id).?.text_runs.len);
+}

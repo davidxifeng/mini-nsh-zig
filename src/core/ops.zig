@@ -36,6 +36,17 @@ pub const ImageFit = enum(u8) {
     fill = 2,
 };
 
+/// Contiguous UTF-16 ranges. See text_run.h. No pointers or padding.
+pub const TextRun = extern struct {
+    end: u32,
+    flags: u32,
+    link: u32,
+    size: f32,
+    line_height: f32,
+    color: [4]f32,
+    background: [4]f32,
+};
+
 pub const Color = struct {
     r: f32 = 0,
     g: f32 = 0,
@@ -447,7 +458,7 @@ pub const Op = union(enum) {
     set_style: struct { id: NodeId, style: Style },
     set_class: struct { id: NodeId, class_name: []const u8 },
     set_state_style: struct { id: NodeId, slot: StateSlot, state_style: ?StateStyle },
-    set_text: struct { id: NodeId, text: []const u8 },
+    set_text: struct { id: NodeId, text: []const u8, runs: []const TextRun = &.{} },
     set_image: struct { id: NodeId, src: ?[]const u8 = null, fit: ?ImageFit = null, width: f32 = 0, height: f32 = 0 },
     set_input_value: struct { id: NodeId, value: []const u8 },
     set_input_placeholder: struct { id: NodeId, text: []const u8 },

@@ -10,7 +10,7 @@
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wdeprecated-declarations"
 
-@class NshHostView;
+@class NshHostView, NshRichView;
 @interface NshSlider : NSObject {
 @public
     NshSliderSpec spec;
@@ -40,6 +40,7 @@
 @property (nonatomic, assign) NshMacSurface* surfacePtr;
 
 @property (nonatomic, assign) CTFrameRef ctFrame;
+@property (nonatomic, strong) NshRichView *richView;
 @property (nonatomic, assign) CGRect contentRect;
 @property (nonatomic, strong) CALayer* contentLayer;
 @property (nonatomic, strong) NshContentLayerDelegate* contentLayerDelegate;
@@ -166,6 +167,7 @@ static BOOL is_dialog(NSView *view) {
 }
 
 #include "modal_focus.inc"
+#include "rich_text.inc"
 #include "touch.inc"
 
 // NSH measures from the upper left of the primary display in points.
@@ -501,7 +503,7 @@ extern void nsh_macos_splitter(void *, uint32_t, uint8_t);
     // Only a candidate checks inheritance. A child with explicit auto can
     // opt back in through a none parent. A box-only parent always wins.
     if (self.pointerEvents == 4) return self;
-    BOOL own = hit == self || hit == self.textField || hit == self.scrollContainer;
+    BOOL own = hit == self || hit == self.textField || hit == self.richView || hit == self.scrollContainer;
     if (own && (self.tagKind == 7 || self.pointerEvents == 3)) return nil;
     if (own || self.slider) {
         for (NSView *v = self; v; v = v.superview) {
@@ -1524,6 +1526,7 @@ void macos_view_set_text(
     NshMacSurface* surface,
     uint32_t node_id,
     void* ct_frame_retained,
+    bool rich,
     float content_x,
     float content_y,
     float content_w,
@@ -1542,8 +1545,15 @@ void macos_view_set_text(
         CFRelease(v.ctFrame);
         v.ctFrame = NULL;
     }
-    v.ctFrame = (CTFrameRef)ct_frame_retained;
     v.contentRect = CGRectMake(content_x, content_y, content_w, content_h);
+    if (rich) {
+        v.contentLayer.contents = nil;
+        set_rich_text(v, CFBridgingRelease(ct_frame_retained), v.contentRect);
+        return;
+    }
+    [v.richView removeFromSuperview];
+    v.richView = nil;
+    v.ctFrame = (CTFrameRef)ct_frame_retained;
 
     if (v.layer != nil) {
         if (v.contentLayer == nil && v.ctFrame != NULL) {

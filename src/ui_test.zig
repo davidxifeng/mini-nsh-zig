@@ -24,6 +24,7 @@ pub const Step = union(enum) {
     repeat_key: []const u8,
     press: []const u8,
     press_id: []const u8,
+    select_text: []const u8,
     expect_label: []const u8,
     expect_window_title: []const u8,
     resize: []const u8,
@@ -49,6 +50,7 @@ pub const Step = union(enum) {
     expect_absent: []const u8,
 
     pub fn option(arg: []const u8) ?std.meta.Tag(Step) {
+        if (std.mem.eql(u8, arg, "--select-text")) return .select_text;
         if (std.mem.eql(u8, arg, "--expect-label")) return .expect_label;
         if (std.mem.eql(u8, arg, "--expect-window-title")) return .expect_window_title;
         if (std.mem.eql(u8, arg, "--resize")) return .resize;
@@ -105,7 +107,7 @@ pub const Plan = struct {
     pub fn backend(self: Plan, alloc: std.mem.Allocator, title: [*:0]const u8, width: f32, height: f32) !?*macos.MacosBackend {
         if (self.enabled() and self.screenshot == null and !self.smoke) {
             for (self.steps.items) |step| {
-                if (step == .expect_desktop or step == .desktop_event or step == .expect_menu or step == .choose_menu or step == .hover or step == .click or step == .expect_hit or step == .touch or step == .adjust or step == .answer_alert or step == .expect_tab or step == .expect_dialog or step == .expect_layer) break;
+                if (step == .select_text or step == .expect_desktop or step == .desktop_event or step == .expect_menu or step == .choose_menu or step == .hover or step == .click or step == .expect_hit or step == .touch or step == .adjust or step == .answer_alert or step == .expect_tab or step == .expect_dialog or step == .expect_layer) break;
             } else return null;
         }
         return try macos.MacosBackend.init(alloc, title, width, height, self.enabled());
@@ -322,6 +324,17 @@ pub const Plan = struct {
                 if (runtime) |rt| try rt.checkCallbacks();
                 continue;
             }
+            if (step == .select_text) {
+                var fields = std.mem.splitScalar(u8, label, ' ');
+                const name = fields.next() orelse return error.InvalidSelection;
+                const offset = try std.fmt.parseInt(u32, fields.next() orelse return error.InvalidSelection, 10);
+                const expected = fields.rest();
+                if (expected.len == 0) return error.InvalidSelection;
+                const id = try find(&eng.core, name, false, true) orelse return error.TestTargetMissing;
+                const surface = native orelse return error.OffscreenRequired;
+                if (!surface.selectText(id, offset, expected)) return error.NativeSelectionMismatch;
+                continue;
+            }
             if (step == .expect_label) {
                 const sep = std.mem.indexOfScalar(u8, label, ' ') orelse return error.InvalidLabel;
                 const id = try find(&eng.core, label[0..sep], false, true) orelse return error.TestTargetMissing;
@@ -505,9 +518,16 @@ pub const Plan = struct {
                 if (args.next() != null or !std.math.isFinite(x) or !std.math.isFinite(y)) return error.InvalidHit;
                 if (step == .click) {
                     var outside: u32 = 0;
-                    const target = (native orelse return error.OffscreenRequired).testClick(x, y, &outside);
+                    var link: u32 = 0;
+                    const target = (native orelse return error.OffscreenRequired).testClick(x, y, &outside, &link);
                     if (outside != 0) _ = try eng.stepEvent(.{ .press_outside = outside });
-                    if (target != 0 and eng.core.getNode(target) != null) _ = try eng.stepEvent(.{ .press = target });
+                    if (target != 0 and eng.core.getNode(target) != null) {
+                        if (link != 0) {
+                            var buf: [12]u8 = undefined;
+                            const token = try std.fmt.bufPrint(&buf, "{d}", .{link});
+                            _ = try eng.stepEvent(.{ .input_change = .{ .id = target, .text = token } });
+                        } else _ = try eng.stepEvent(.{ .press = target });
+                    }
                     if (target == 0 and outside == 0) return error.TestTargetMissing;
                     if (runtime) |rt| try rt.checkCallbacks();
                     continue;

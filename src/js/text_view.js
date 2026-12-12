@@ -1,6 +1,7 @@
 // Embedded with base.js. A List row can supply its existing document slice,
 // sharing the parse with navigation, search and statistics.
-import { parseMarkdown, bindText } from "nsh:rt";
+import { Clipboard, openUrl } from "nsh";
+import { parseMarkdown, bindText, richText, setText } from "nsh:rt";
 
 function inlineText(content) {
   let result = "";
@@ -31,21 +32,170 @@ function documentBlocks(doc) {
   return doc.footnotes?.length ? doc.blocks.concat(...doc.footnotes.map(f => f.children)) : doc.blocks;
 }
 
+// One native text node per block. Formatting, links and selection use ranges in
+// the same backing string, so wrapping never splits a paragraph into flex items.
+function formatText(block, styles, selectable, register) {
+  let text = "";
+  const runs = [];
+  const base = styles.root ?? {};
+  function append(value, style, flags, link) {
+    if (!value) return;
+    text += value;
+    if (style.fontWeight === "bold" || +style.fontWeight >= 600) flags |= 1;
+    if (style.textDecorationLine === "underline") flags |= 16;
+    if (style.textDecorationLine === "line-through") flags |= 4;
+    if (style.fontFamily?.includes("Mono")) flags |= 8;
+    runs.push(text.length, flags | (selectable ? 32 : 0), link, style.fontSize ?? 0,
+      style.lineHeight ?? 0, style.color, style.backgroundColor);
+  }
+  function inline(nodes, style, flags = 0, link = 0) {
+    for (const node of nodes ?? []) {
+      let bits = flags, token = link, local;
+      switch (node.type) {
+        case "strong": bits |= 1; break;
+        case "emphasis": bits |= 2; break;
+        case "strikethrough": bits |= 4; break;
+        case "code": case "keyboard": bits |= 8; local = {backgroundColor:"#80808020"}; break;
+        case "underline": bits |= 16; break;
+        case "link": case "footnoteReference":
+          token = register(node.url ?? "#footnote-" + node.label);
+          local = {color:"#1466ca", textDecorationLine:"underline", ...styles.link};
+          break;
+        case "highlight": local = {backgroundColor:node.color ?? "#f9d85d"}; break;
+        case "textStyle": local = {color:node.color}; break;
+      }
+      const override = styles[node.type];
+      const next = local || override ? {...style,...local,...override} : style;
+      if (node.content) inline(node.content,next,bits,token);
+      else append(node.type === "break" ? "\n" : node.type === "footnoteReference"
+        ? "[" + node.index + "]" : node.alt ?? node.code ?? node.tex ?? node.text, next, bits, token);
+    }
+  }
+  function draw(b, parent) {
+    const kind = b.alert ? "alert" : b.type;
+    const style = {...parent, ...styles[kind]};
+    if (b.type === "heading") {
+      Object.assign(style, {fontSize:[0,28,24,21,18,16,14][b.level],fontWeight:"bold"},
+                    styles.heading, styles["heading"+b.level]);
+    }
+    const newline = () => append("\n",style,0,0);
+    switch (b.type) {
+      case "list":
+        b.items.forEach((item,i) => {
+          if (i) newline();
+          const marker = item.checked != null ? (item.checked ? "☑ " : "☐ ") :
+            b.ordered ? (i+(b.start ?? 1)) + ". " : "• ";
+          append(marker,{...style,...styles.listMarker},0,0);
+          item.children.forEach((child,j) => { if (j) newline(); draw(child,style); });
+        });
+        break;
+      case "table":
+        [b.head,...(b.rows ?? [])].forEach((row,i) => {
+          if (i && (i > 1 || b.head.length)) newline();
+          row.forEach((cell,j) => {
+            if (j) append("\t",style,0,0);
+            inline(cell.content,{...style,...(i ? styles.tableCell : styles.tableHeaderCell)},i ? 0 : 1);
+          });
+        });
+        break;
+      case "codeBlock": {
+        const code = {...style,...styles.codeBlockCode};
+        if (b.content && inlineText(b.content) === b.code) inline(b.content,code,8);
+        else append(b.code,code,8,0);
+        break;
+      }
+      case "details": inline(b.summary,style,1); if (b.children.length) newline();
+      case "blockquote":
+        b.children.forEach((child,i) => { if (i) newline(); draw(child,style); });
+        break;
+      default:
+        if (b.content) inline(b.content,style);
+        else append(blockText(b),style,0,0);
+    }
+  }
+  draw(block,base);
+  return {text,runs};
+}
+
+function textBlock(props, current) {
+  const type = current().type;
+  if (type === "rule") {
+    const rule = createView();
+    bindProp(rule,"style",() => ({height:1,backgroundColor:props.styles?.rule?.borderTopColor ?? "#80808060",...props.styles?.rule}));
+    return rule;
+  }
+  const node = createText();
+  const wrap = type === "codeBlock" || type === "blockquote";
+  const outer = wrap ? createView() : node;
+  const part = () => current().alert ? "alert" : type;
+  bindProp(outer,"class",() => props.classes?.[part()] ?? "");
+  bindProp(outer,"style",() => ({
+    ...(type === "codeBlock" ? {padding:10,backgroundColor:"#80808014",borderRadius:6} :
+        type === "blockquote" ? {paddingLeft:12,backgroundColor:"#8080800c"} : {}),
+    ...props.styles?.[part()]
+  }));
+  if (wrap) insert(outer,node);
+
+  let links, serial = 0, listening = false;
+  function press(value) {
+    const url = links?.get(Number(value) & 0xfffffff);
+    if (!url) return;
+    const mods = Number(value) >>> 28;
+    props.onLinkPress?.({url,modifiers:{control:!!(mods&1),alt:!!(mods&2),shift:!!(mods&4),platform:!!(mods&8),altGraph:false}});
+    if (props.links === "open" && /^[a-z][a-z0-9+.-]*:/i.test(url)) openUrl(url);
+  }
+  effect(() => {
+    const b = current();
+    let next;
+    const formatted = formatText(b, props.styles ?? {}, props.selectable, url => {
+      if (!next) next = new Map();
+      serial = serial % 0xfffffff + 1;
+      next.set(serial,url);
+      return serial;
+    });
+    links = next;
+    if (links && !listening) { prop(node,"onInputChange",press); listening = true; }
+    const {runs,text} = formatted;
+    if (!runs.length || (runs.length === 7 && !runs[1] && !runs[2] && !runs[3] &&
+        !runs[4] && runs[5] == null && runs[6] == null)) setText(node,text);
+    else richText(node,text,runs);
+  });
+  if (type === "codeBlock" && "codeBlockActions" in props) {
+    each(outer, () => props.codeBlockActions ?? [], action => action.id, action => {
+      const button = createView(), label = createText();
+      const done = signal(false);
+      let timer, disposed = false;
+      cleanup(() => { disposed = true; clearTimeout(timer); });
+      bindProp(button, "accessibilityLabel", () => action().label ?? action().id);
+      prop(button, "style", {alignSelf:"flex-end", padding:4});
+      prop(button, "onPress", () => {
+        const {type,...code} = current();
+        const id = action().id;
+        if (id === "copy") {
+          Clipboard.writeText(code.code).then(status => {
+            if (disposed || status !== "written") return;
+            done.set(true);
+            clearTimeout(timer);
+            timer = setTimeout(() => done.set(false),1600);
+          });
+        }
+        props.onCodeBlockAction?.({id,code});
+      });
+      bindText(label, () => done() ? "✓" : action().label ?? action().id);
+      insert(button,label);
+      return button;
+    }, true);
+  }
+  return outer;
+}
+
 export function TextView(props) {
   const view = root(props, () => [props.class ?? props.className, props.classes?.root].join(" "),
-    () => ({gap: 8, ...props.styles?.root, ...props.style}));
+    () => ({gap:8, ...props.styles?.root, ...props.style}));
   each(view, () => documentBlocks(props.document ?? TextView.parse(props.markdown ?? "", props.options)),
-    "index", block => {
-      const text = createText();
-      bindText(text, () => blockText(block()));
-      bindProp(text, "class", () => props.classes?.[block().type] ?? "");
-      bindProp(text, "style", () => {
-        const b = block(), styles = props.styles;
-        return b.type === "heading" ? {fontSize: [0,28,24,21,18,16,14][b.level],fontWeight:"bold",
-          ...styles?.heading, ...styles?.["heading"+b.level]} : styles?.[b.type] ?? {};
-      });
-      return text;
-    }, true);
+    (b,i) => i + ":" + b.type, block => textBlock(props,block), true);
+  if ("streamingCaret" in props)
+    cond(view, () => !!props.options?.streaming, () => props.streamingCaret);
   return view;
 }
 
