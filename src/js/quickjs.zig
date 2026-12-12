@@ -123,6 +123,8 @@ const TemplateNode = extern struct {
 const NshJsHostCallbacks = extern struct {
     prepare_template: *const fn (?*anyopaque, [*]const TemplateNode, u32) callconv(.c) ?*ops.Template,
     release_template: *const fn (*ops.Template) callconv(.c) void,
+    request_layout: *const fn (?*anyopaque) callconv(.c) void,
+    measure: *const fn (?*anyopaque, u32, *[6]f32) callconv(.c) u8,
     create_template: *const fn (?*anyopaque, *ops.Template) callconv(.c) u32,
     create_node: *const fn (?*anyopaque, u8) callconv(.c) u32,
     insert_node: *const fn (?*anyopaque, u32, u32, u32, u8) callconv(.c) void,
@@ -158,6 +160,7 @@ const NshJsHostCallbacks = extern struct {
     owner_dispose: *const fn (?*anyopaque, u32) callconv(.c) void,
 };
 
+extern fn qjs_rt_after_layout(rt: *NshQjsRuntime) void;
 extern fn qjs_rt_create(cbs: *const NshJsHostCallbacks, userdata: ?*anyopaque, mem_limit_bytes: usize) ?*NshQjsRuntime;
 extern fn qjs_rt_take_callback_failure(rt: *NshQjsRuntime) c_int;
 extern fn qjs_rt_destroy(rt: *NshQjsRuntime) void;
@@ -226,6 +229,8 @@ pub const QuickJsRuntime = struct {
         const cbs = NshJsHostCallbacks{
             .prepare_template = cbPrepareTemplate,
             .release_template = cbReleaseTemplate,
+            .request_layout = cbRequestLayout,
+            .measure = cbMeasure,
             .create_template = cbCreateTemplate,
             .create_node = cbCreateNode,
             .insert_node = cbInsertNode,
@@ -265,6 +270,9 @@ pub const QuickJsRuntime = struct {
 
     pub fn deinit(self: *QuickJsRuntime) void {
         self.graph.disposeOwner(0);
+        if (self.core.after_layout) |hook| {
+            if (hook.ptr == @as(*anyopaque, @ptrCast(self))) self.core.after_layout = null;
+        }
         qjs_rt_destroy(self.qjs);
         self.signals.deinit(self.alloc);
         self.alloc.destroy(self);
@@ -362,6 +370,34 @@ pub const QuickJsRuntime = struct {
 
     fn fromPtr(userdata: ?*anyopaque) *QuickJsRuntime {
         return @ptrCast(@alignCast(userdata.?));
+    }
+
+    fn cbRequestLayout(userdata: ?*anyopaque) callconv(.c) void {
+        const self = fromPtr(userdata);
+        self.core.after_layout = .{ .ptr = self, .run = afterLayout };
+    }
+
+    fn afterLayout(ptr: *anyopaque) void {
+        qjs_rt_after_layout(fromPtr(ptr).qjs);
+    }
+
+    fn cbMeasure(userdata: ?*anyopaque, id: u32, result: *[6]f32) callconv(.c) u8 {
+        const tree = fromPtr(userdata).core;
+        var node = tree.getNode(id) orelse return 0;
+        const f = node.last_frame orelse return 0;
+        result.* = .{ f.x, f.y, f.w, f.h, f.x, f.y };
+        while (true) {
+            if (node.style.display == .none) return 0;
+            if (node.id == ops.ROOT_ID) return 1;
+            const child = node.id;
+            node = tree.getNode(node.parent orelse return 0) orelse return 0;
+            if (node.list_state) |list| {
+                for (list.cells.items) |cell| if (cell.node_id == child and cell.hidden) return 0;
+            }
+            const parent = node.last_frame orelse return 0;
+            result[4] += parent.x;
+            result[5] += parent.y - node.scroll_y;
+        }
     }
 
     fn cbPrepareTemplate(userdata: ?*anyopaque, nodes: [*]const TemplateNode, count: u32) callconv(.c) ?*ops.Template {

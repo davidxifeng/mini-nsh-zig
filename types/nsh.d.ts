@@ -68,10 +68,15 @@ declare module "nsh" {
   }
 
   export type NodeId = number;
+  export interface Measurement {
+    bounds: { origin: { x: number; y: number }; size: { width: number; height: number } };
+    pagePosition: { x: number; y: number };
+  }
   export interface NodeRef {
     readonly id: NodeId;
+    measure(): Promise<Measurement | null>;
   }
-  // All native refs currently expose identity. No platform pointers cross the VM.
+  // Platform pointers stay outside the VM.
   export interface ViewRef extends NodeRef {}
   export interface TextRef extends ViewRef {}
   export interface InputRef extends ViewRef {}

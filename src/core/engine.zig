@@ -129,7 +129,24 @@ pub const Engine = struct {
         const batch = try self.prepare(hook_script_ptr);
         const stats = batch.stats;
         self.publish(batch);
+        try self.deliverMeasurements(hook_script_ptr);
         return stats;
+    }
+
+    // Promise continuations may mutate layout or request another measurement.
+    // Reuse a stable layout for consecutive reads. Bound self-triggering jobs.
+    fn deliverMeasurements(self: *Engine, script: ?*anyopaque) !void {
+        var rounds: usize = 0;
+        while (self.core.after_layout) |hook| {
+            if (rounds == 1024) return error.MeasurementLoop;
+            rounds += 1;
+            self.core.after_layout = null;
+            hook.run(hook.ptr);
+            if (self.core.pending_ops.items.len != 0) {
+                if (self.trace) |trace| trace.begin("measure", 0);
+                self.publish(try self.prepare(script));
+            }
+        }
     }
 
     fn publish(self: *Engine, prepared: mount.MountBatch) void {
@@ -282,6 +299,7 @@ pub const Engine = struct {
             self.* = .{ .engine = next, .script = script };
             next.publish(batch);
             if (code != null) driver.sink.report(.clear, "");
+            next.deliverMeasurements(script) catch |err| next.failure(.runtime, err);
         }
     };
 

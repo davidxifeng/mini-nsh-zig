@@ -39,7 +39,14 @@ typedef struct Rejection {
     struct Rejection* next;
 } Rejection;
 
+typedef struct MeasureRequest {
+    JSValue resolve;
+    uint32_t id;
+    struct MeasureRequest* next;
+} MeasureRequest;
+
 struct NshQjsRuntime {
+    MeasureRequest *measures, *last_measure;
     Rejection* rejections;
     JSRuntime* js_rt;
     JSContext* ctx;
@@ -1092,6 +1099,8 @@ static void apply_rt_prop(JSContext* ctx, NshQjsRuntime* rt, uint32_t id, const 
     }
 }
 
+#include "qjs_measure.inc"
+
 // Refs expose stable node identity without passing platform pointers into JS.
 // Cleanup runs before the VM is released. A reused signal belongs to the
 // most recent mount, so an older node must not clear its replacement.
@@ -1111,6 +1120,12 @@ static JSValue set_node_ref(JSContext* ctx, uint32_t id, JSValue target) {
     JSValue node = JS_NewObject(ctx);
     if (JS_IsException(node)) return node;
     if (JS_DefinePropertyValueStr(ctx, node, "id", JS_NewUint32(ctx, id), JS_PROP_ENUMERABLE) < 0) {
+        JS_FreeValue(ctx, node);
+        return JS_EXCEPTION;
+    }
+    JSValue key = JS_NewUint32(ctx, id);
+    JSValue measure = JS_NewCFunctionData(ctx, js_measure, 0, 0, 1, &key);
+    if (JS_IsException(measure) || JS_DefinePropertyValueStr(ctx, node, "measure", measure, 0) < 0) {
         JS_FreeValue(ctx, node);
         return JS_EXCEPTION;
     }
@@ -2062,6 +2077,7 @@ void qjs_rt_destroy(NshQjsRuntime* rt) {
         JS_FreeValue(rt->ctx, rt->handlers[i].fn);
     }
     free(rt->handlers);
+    finish_measurements(rt, false);
     JS_FreeValue(rt->ctx, rt->locale);
     JS_SetHostPromiseRejectionTracker(rt->js_rt, NULL, NULL);
     finish_rejections(rt, false);

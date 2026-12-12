@@ -29,6 +29,8 @@ run_case tests/compat/RuntimeTypes.tsx --expect-text Increment --expect-text rea
 run_case tests/compat/Templates.tsx --expect-text 'Static & shared' --expect-text Nested \
   --press-id inside --expect-text 'Changes 1' --press-id toggle --expect-absent 'Static & shared' \
   --expect-absent Nested --press-id toggle --press-id inside --expect-text 'Changes 2'
+run_case tests/compat/Measure.tsx --expect-text 5/5/80/20/15/15 --press-id update \
+  --expect-text 5/5/100/20/15/15 --press-id update --expect-text removed
 run_case tests/compat/Refs.tsx --expect-text Ready --press-id verify --expect-text Attached \
   --press-id verify --expect-text Released
 run_case tests/compat/Reactive.tsx \

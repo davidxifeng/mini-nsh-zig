@@ -39,6 +39,7 @@ const Node = struct {
     event_mask: ops.EventMask = .{},
 
     // Last committed state (for incremental diffing).
+    scroll_y: f32 = 0,
     last_frame: ?mount.Rect = null,
     last_scroll_content_size: ?mount.Size = null,
     last_visual: ?ops.VisualStyle = null,
@@ -111,6 +112,7 @@ pub const BindListFn = *const fn (ctx: ?*anyopaque, binds: []const list_mod.Cell
 
 pub const Core = struct {
     timing: ?*trace.Phases = null,
+    after_layout: ?struct { ptr: *anyopaque, run: *const fn (*anyopaque) void } = null,
     alloc: std.mem.Allocator,
     slots: std.ArrayList(?Node) = .empty,
     // Allocated only by the synchronous test runner. No per-node or native
@@ -306,6 +308,7 @@ pub const Core = struct {
 
     pub fn onScroll(self: *Core, id: ops.NodeId, offset_y: f32, viewport_h: f32) void {
         const node = self.getNodeMut(id) orelse return;
+        node.scroll_y = offset_y;
         if (node.tag == .list) {
             if (node.list_state) |*ls| {
                 ls.scroll_offset_y = @max(offset_y, 0.0);

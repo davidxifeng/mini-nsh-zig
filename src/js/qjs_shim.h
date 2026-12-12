@@ -115,6 +115,8 @@ typedef struct {
 typedef struct NshJsHostCallbacks {
     void* (*prepare_template)(void*, const TemplateNode*, uint32_t);
     void (*release_template)(void*);
+    void (*request_layout)(void*);
+    uint8_t (*measure)(void*, uint32_t, float*);
     uint32_t (*create_template)(void*, void*);
     uint32_t (*create_node)(void* userdata, uint8_t tag);
     void (*insert_node)(void* userdata, uint32_t parent, uint32_t child, uint32_t before, uint8_t has_before);
@@ -196,6 +198,7 @@ void qjs_rt_dispatch_press(NshQjsRuntime* rt, uint32_t node_id);
 void qjs_rt_dispatch_input(NshQjsRuntime* rt, uint32_t node_id, const char* text, size_t len);
 void qjs_rt_dispatch_scroll(NshQjsRuntime* rt, uint32_t node_id, float offset_y, float viewport_h);
 void qjs_rt_bind_list_cells(NshQjsRuntime* rt, const NshJsListBind* binds, size_t count);
+void qjs_rt_after_layout(NshQjsRuntime* rt);
 void qjs_rt_drain_jobs(NshQjsRuntime* rt);
 
 #ifdef __cplusplus
