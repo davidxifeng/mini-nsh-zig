@@ -1,0 +1,73 @@
+#ifndef MINI_NSH_NATIVE_H
+#define MINI_NSH_NATIVE_H
+// In-process ABI for explicitly trusted extensions. A call and its arguments
+// are borrowed for that call only. All JS operations run on the engine thread.
+// No Rust layouts or VM symbols cross the dynamic library boundary.
+#include <stdint.h>
+#include <stddef.h>
+#include "quickjs.h"
+typedef struct MiniPlugin MiniPlugin;
+typedef struct MiniSet MiniSet;
+
+typedef struct {
+    const char *name;
+    uint32_t kind; // 0 method, 1 static, 2 getter, 3 setter, 4 constructor, 5 module getter, 6 constant
+    uint32_t arity;
+    uint32_t async;
+    const void *data;
+} MiniMember;
+
+typedef struct {
+    const char *name;
+    uint32_t kind; // 0 module, 1 class, 2 flat module, 3 flat + default
+    size_t count;
+    const MiniMember *members;
+} MiniExport;
+
+// Kinds 0..8 match undefined, null, bool, number, string, array, function,
+// object, other. 9 marks an exception. make also accepts 10 bytes, 11 Date,
+// 12 parsed JSON. set, array and wrap consume the supplied values.
+typedef struct {
+    uint32_t (*kind)(JSContext*, JSValue);
+    double (*number)(JSContext*, JSValue);
+    const char* (*string)(JSContext*, size_t*, JSValue);
+    void (*free_string)(JSContext*, const char*);
+    const uint8_t* (*bytes)(JSContext*, size_t*, JSValue);
+    int64_t (*len)(JSContext*, JSValue);
+    JSValue (*index)(JSContext*, JSValue, uint32_t);
+    JSValue (*field)(JSContext*, JSValue, const char*, size_t);
+    JSValue (*keys)(JSContext*, JSValue);
+    JSValue (*stringify)(JSContext*, JSValue);
+    void (*free)(JSContext*, JSValue);
+    JSValue (*make)(JSContext*, uint32_t, double, const void*, size_t);
+    int (*set)(JSContext*, JSValue, const char*, size_t, JSValue);
+    void* (*instance)(MiniSet*, JSValue);
+    JSValue (*wrap)(MiniSet*, const char*, size_t, void*);
+    JSValue (*fail)(JSContext*, uint32_t, const char*, size_t);
+} MiniApi;
+
+typedef struct {
+    const MiniApi *api;
+    JSContext *ctx;
+    MiniSet *set;
+    JSValue self;
+    const JSValue *args;
+    size_t argc;
+} MiniCall;
+
+typedef void (*MiniWake)(void*, uint64_t);
+struct MiniPlugin {
+    uint32_t abi;
+    const char *specifier;
+    const char *declarations;
+    size_t count;
+    const MiniExport *exports;
+    JSValue (*invoke)(const MiniCall*, const void*, void**);
+    void (*drop_instance)(void*);
+    // A pending call owns a task until drop_task. On returning from drop_task
+    // the plugin may never call the supplied wake callback again.
+    int (*poll)(const MiniCall*, void*, MiniWake, void*, uint64_t, JSValue*);
+    void (*drop_task)(void*);
+};
+typedef const MiniPlugin* (*MiniLoad)(void);
+#endif

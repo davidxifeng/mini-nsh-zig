@@ -1,5 +1,6 @@
 #include "qjs_shim.h"
 #include "quickjs.h"
+#include "native.h"
 
 #ifdef __APPLE__
 #include <CoreFoundation/CFPreferences.h>
@@ -61,6 +62,8 @@ struct NshQjsRuntime {
     NshJsHostCallbacks cbs;
     void* userdata;
 
+    MiniSet *native_sets;
+    JSClassID native_class_id;
     JSClassID signal_class_id;
     JSClassID template_class_id;
     // Borrowed from a provider or captured callback during its synchronous call.
@@ -2056,6 +2059,8 @@ static int nsh_rt_module_init(JSContext* ctx, JSModuleDef* m) {
     return JS_SetModuleExportList(ctx, m, nsh_rt_module_funcs, sizeof(nsh_rt_module_funcs) / sizeof(nsh_rt_module_funcs[0]));
 }
 
+#include "qjs_native.inc"
+
 static const JSCFunctionListEntry nsh_module_funcs[] = {
 #include "nsh_exports.inc"
 };
@@ -2065,7 +2070,7 @@ static int nsh_module_init(JSContext* ctx, JSModuleDef* m) {
 }
 
 static char* project_normalize(JSContext* ctx, const char* base, const char* request, void* opaque) {
-    if (!strcmp(request, "nsh") || !strcmp(request, "nsh:rt")) return js_strdup(ctx, request);
+    if (!strcmp(request, "nsh") || !strcmp(request, "nsh:rt") || native_lookup(request)) return js_strdup(ctx, request);
     NshModules* modules = opaque;
     const char* name = modules->resolve(modules->userdata, base, request);
     if (name) return js_strdup(ctx, name);
@@ -2109,6 +2114,12 @@ static JSModuleDef* nsh_module_loader(JSContext* ctx, const char* module_name, v
         JSModuleDef* m = JS_NewCModule(ctx, "nsh:rt", nsh_rt_module_init);
         if (!m) return NULL;
         JS_AddModuleExportList(ctx, m, nsh_rt_module_funcs, sizeof(nsh_rt_module_funcs) / sizeof(nsh_rt_module_funcs[0]));
+        return m;
+    }
+    const MiniPlugin *plugin = native_lookup(module_name);
+    if (plugin) {
+        JSModuleDef *m = JS_NewCModule(ctx, module_name, native_init);
+        if (!m || native_link(ctx, m, plugin, JS_UNDEFINED) < 0) return NULL;
         return m;
     }
     if (opaque) {
@@ -2253,11 +2264,20 @@ void qjs_rt_destroy(NshQjsRuntime* rt) {
     free(rt->handlers);
     finish_measurements(rt, false);
     JS_FreeValue(rt->ctx, rt->locale);
+    for (MiniSet *set = rt->native_sets; set; set = set->next) {
+        JS_FreeValue(rt->ctx, set->values);
+        for (size_t i = 0; i < set->plugin->count; i++) JS_FreeValue(rt->ctx, set->types[i].proto);
+    }
     JS_SetHostPromiseRejectionTracker(rt->js_rt, NULL, NULL);
     finish_rejections(rt, false);
     JS_RunGC(rt->js_rt);
     JS_FreeContext(rt->ctx);
     JS_FreeRuntime(rt->js_rt);
+    while (rt->native_sets) {
+        MiniSet *next = rt->native_sets->next;
+        free(rt->native_sets);
+        rt->native_sets = next;
+    }
     free(rt->signal_objects);
     free(rt);
 }

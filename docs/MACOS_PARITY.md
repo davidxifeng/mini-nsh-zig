@@ -2,6 +2,8 @@
 
 The acceptance targets are the sibling checkouts of Sakura, LivLiv Studio and mymd. The goal is to develop, run, debug and package the actual applications with mini-nsh-zig on macOS. The Web and iOS backends are deferred.
 
+With [the native adapter](../README.md#native-macos-extensions) loaded, mymd’s full entry compiles. The headless probe runs its original Rust Vault against a temporary directory from source and a detached archive. Coverage includes type declarations, class identity, text and binary I/O, stale writes, errors and disposal. Async tasks, callbacks and native views remain pending. The table below describes what happens without any registered libraries.
+
 ## Reproduce the checks
 
 Run from the repository root with the macOS toolchain described in the [README](../README.md). The project probes also use Python with Pillow. The optional syntax check uses Node as a JavaScript parser. The application compiler is Zig.

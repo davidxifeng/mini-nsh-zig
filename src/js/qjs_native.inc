@@ -1,0 +1,360 @@
+// The CLI registers trusted libraries before starting any engine. Descriptors
+// are immutable and shared. Prototypes, JS references and instances are local
+// to a single VM and never survive its teardown.
+_Static_assert(sizeof(JSValue) == 16, "the native bridge requires 64-bit QuickJS");
+typedef struct {
+    MiniSet *set;
+    const MiniExport *desc;
+    JSValue proto;
+} MiniType;
+struct MiniSet {
+    JSContext *ctx;
+    const MiniPlugin *plugin;
+    MiniSet *next;
+    JSValue values;
+    MiniType types[];
+};
+typedef struct {
+    const MiniPlugin *plugin;
+    void *instance;
+} MiniObject;
+
+static const MiniPlugin **plugins;
+static size_t plugin_count;
+
+static const MiniPlugin *native_lookup(const char *name) {
+    for (size_t i = 0; i < plugin_count; i++)
+        if (!strcmp(plugins[i]->specifier, name)) return plugins[i];
+    return NULL;
+}
+
+const char *qjs_register_plugin(MiniLoad load) {
+    const MiniPlugin *p = load();
+    if (!p || p->abi != 1 || !p->specifier || !*p->specifier || !p->invoke || !p->drop_instance ||
+        !p->exports || p->count > 65535) return "invalid native ABI";
+    if (native_lookup(p->specifier) || !strcmp(p->specifier, "nsh") || !strncmp(p->specifier, "nsh:", 4) ||
+        !strcmp(p->specifier, "nsh/base") || !strcmp(p->specifier, "nsh/desktop") || *p->specifier == '.')
+        return "duplicate or reserved module";
+    for (size_t i = 0; i < p->count; ++i) {
+        const MiniExport *e = &p->exports[i];
+        if (!e->name || e->kind > 3 || e->count > 65535 || (e->count && !e->members))
+            return "invalid export";
+        for (size_t j = 0; j < e->count; ++j) {
+            const MiniMember *m = &e->members[j];
+            if (!m->name || m->kind > 6 || m->arity > 255) return "invalid member";
+        }
+    }
+    const MiniPlugin **next = realloc(plugins, (plugin_count + 1) * sizeof(*next));
+    if (!next) return "registration allocation failed";
+    plugins = next;
+    plugins[plugin_count++] = p;
+    return NULL;
+}
+
+static uint32_t native_kind(JSContext *ctx, JSValue v) {
+    if (JS_IsUndefined(v)) return 0;
+    if (JS_IsNull(v)) return 1;
+    if (JS_IsBool(v)) return 2;
+    if (JS_IsNumber(v)) return 3;
+    if (JS_IsString(v)) return 4;
+    if (JS_IsArray(v)) return 5;
+    if (JS_IsFunction(ctx, v)) return 6;
+    if (JS_IsObject(v)) return 7;
+    return JS_IsException(v) ? 9 : 8;
+}
+
+static double native_number(JSContext *ctx, JSValue v) {
+    double n;
+    if (!JS_IsNumber(v) && !JS_IsBool(v) && !JS_IsDate(v)) return NAN;
+    return JS_ToFloat64(ctx, &n, v) ? NAN : n;
+}
+
+static const char *native_string(JSContext *ctx, size_t *len, JSValue v) {
+    return JS_ToCStringLen(ctx, len, v);
+}
+
+static const uint8_t *native_bytes(JSContext *ctx, size_t *len, JSValue v) {
+    if (JS_GetTypedArrayType(v) != JS_TYPED_ARRAY_UINT8) return NULL;
+    return JS_GetUint8Array(ctx, len, v);
+}
+
+static int64_t native_len(JSContext *ctx, JSValue v) {
+    if (!JS_IsArray(v)) return -1;
+    int64_t n;
+    return JS_GetLength(ctx, v, &n) ? -2 : n;
+}
+
+static JSValue native_field(JSContext *ctx, JSValue obj, const char *key, size_t len) {
+    JSAtom atom = JS_NewAtomLen(ctx, key, len);
+    if (atom == JS_ATOM_NULL) return JS_EXCEPTION;
+    JSValue result = JS_GetProperty(ctx, obj, atom);
+    JS_FreeAtom(ctx, atom);
+    return result;
+}
+
+static JSValue native_keys(JSContext *ctx, JSValue obj) {
+    JSPropertyEnum *names;
+    uint32_t count;
+    if (!JS_IsObject(obj)) return JS_NewArray(ctx);
+    if (JS_GetOwnPropertyNames(ctx, &names, &count, obj, JS_GPN_STRING_MASK | JS_GPN_ENUM_ONLY) < 0)
+        return JS_EXCEPTION;
+    JSValue out = JS_NewArray(ctx);
+    for (uint32_t i = 0; !JS_IsException(out) && i < count; i++) {
+        JSValue key = JS_AtomToValue(ctx, names[i].atom);
+        if (JS_IsException(key) || JS_SetPropertyUint32(ctx, out, i, key) < 0) {
+            JS_FreeValue(ctx, out);
+            out = JS_EXCEPTION;
+        }
+    }
+    JS_FreePropertyEnum(ctx, names, count);
+    return out;
+}
+
+static JSValue native_stringify(JSContext *ctx, JSValue obj) {
+    return JS_JSONStringify(ctx, obj, JS_UNDEFINED, JS_UNDEFINED);
+}
+
+static JSValue native_make(JSContext *ctx, uint32_t kind, double n, const void *ptr, size_t len) {
+    switch (kind) {
+        case 0: return JS_UNDEFINED;
+        case 1: return JS_NULL;
+        case 2: return JS_NewBool(ctx, n != 0);
+        case 3: return JS_NewFloat64(ctx, n);
+        case 4: return JS_NewStringLen(ctx, ptr, len);
+        case 5: {
+            JSValue out = JS_NewArray(ctx);
+            const JSValue *values = ptr;
+            for (size_t i = 0; i < len; ++i) {
+                if (JS_IsException(out)) JS_FreeValue(ctx, values[i]);
+                else if (JS_SetPropertyUint32(ctx, out, i, values[i]) < 0) {
+                    JS_FreeValue(ctx, out);
+                    out = JS_EXCEPTION;
+                }
+            }
+            return out;
+        }
+        case 7: return JS_NewObject(ctx);
+        case 10: return JS_NewUint8ArrayCopy(ctx, ptr, len);
+        case 11: return JS_NewDate(ctx, n);
+        case 12: {
+            char *str = js_strndup(ctx, ptr, len);
+            if (!str) return JS_EXCEPTION;
+            JSValue result = JS_ParseJSON(ctx, str, len, "<native>");
+            js_free(ctx, str);
+            return result;
+        }
+        default: return JS_ThrowTypeError(ctx, "invalid native value");
+    }
+}
+
+static int native_set(JSContext *ctx, JSValue obj, const char *key, size_t len, JSValue value) {
+    JSAtom atom = JS_NewAtomLen(ctx, key, len);
+    if (atom == JS_ATOM_NULL) { JS_FreeValue(ctx, value); return -1; }
+    int rc = JS_DefinePropertyValue(ctx, obj, atom, value, JS_PROP_C_W_E | JS_PROP_THROW);
+    JS_FreeAtom(ctx, atom);
+    return rc;
+}
+
+static void native_finalizer(JSRuntime *vm, JSValue value) {
+    MiniObject *object = JS_GetOpaque(value, JS_GetClassID(value));
+    if (object) {
+        object->plugin->drop_instance(object->instance);
+        js_free_rt(vm, object);
+    }
+}
+
+static void *native_instance(MiniSet *set, JSValue value) {
+    MiniObject *object = JS_GetOpaque(value, get_rt(set->ctx)->native_class_id);
+    return object && object->plugin == set->plugin ? object->instance : NULL;
+}
+
+static JSValue native_wrap(MiniSet *set, const char *name, size_t len, void *instance) {
+    JSContext *ctx = set->ctx;
+    for (size_t i = 0; i < set->plugin->count; ++i) {
+        MiniType *type = &set->types[i];
+        if (type->desc->kind != 1 || strlen(type->desc->name) != len || memcmp(type->desc->name, name, len)) continue;
+        JSValue obj = JS_NewObjectProtoClass(ctx, type->proto, get_rt(ctx)->native_class_id);
+        if (JS_IsException(obj)) break;
+        MiniObject *handle = js_malloc(ctx, sizeof(*handle));
+        if (!handle) { JS_FreeValue(ctx, obj); break; }
+        *handle = (MiniObject){set->plugin, instance};
+        JS_SetOpaque(obj, handle);
+        return obj;
+    }
+    set->plugin->drop_instance(instance);
+    return JS_HasException(ctx) ? JS_EXCEPTION : JS_ThrowTypeError(ctx, "unregistered native class");
+}
+
+static JSValue native_fail(JSContext *ctx, uint32_t kind, const char *s, size_t len) {
+    if (JS_HasException(ctx)) return JS_EXCEPTION;
+    int n = (int)(len > 4096 ? 4096 : len);
+    if (kind == 1) return JS_ThrowTypeError(ctx, "%.*s", n, s);
+    if (kind == 2) return JS_ThrowRangeError(ctx, "%.*s", n, s);
+    return JS_ThrowPlainError(ctx, "%.*s", n, s);
+}
+
+static const MiniApi native_api = {
+    native_kind, native_number, native_string, JS_FreeCString, native_bytes,
+    native_len, JS_GetPropertyUint32, native_field, native_keys, native_stringify,
+    JS_FreeValue, native_make, native_set, native_instance, native_wrap, native_fail,
+};
+
+static JSValue native_invoke(JSContext *ctx, JSValue self, int argc, JSValue *argv, int index, void *opaque) {
+    MiniType *type = opaque;
+    if (index < 0) return JS_ThrowTypeError(ctx, "%s has no public constructor", type->desc->name);
+    const MiniMember *member = &type->desc->members[index];
+    MiniCall call = {&native_api, ctx, type->set, self, argv, (size_t)argc};
+    void *task = NULL;
+    JSValue result = type->set->plugin->invoke(&call, member->data, &task);
+    if (task) {
+        type->set->plugin->drop_task(task);
+        JS_FreeValue(ctx, result);
+        return JS_ThrowInternalError(ctx, "async native calls unavailable");
+    }
+    return result;
+}
+
+static JSValue native_build_type(JSContext *ctx, MiniType *type) {
+    const MiniExport *desc = type->desc;
+    JSValue out;
+    if (desc->kind == 1) {
+        int ctor = -1;
+        for (size_t i = 0; i < desc->count; i++)
+            if (desc->members[i].kind == 4) ctor = (int)i;
+        out = JS_NewCClosure(ctx, native_invoke, desc->name, NULL, ctor < 0 ? 0 : desc->members[ctor].arity, ctor, type);
+        if (JS_IsException(out)) return out;
+        JS_SetConstructorBit(ctx, out, true);
+        if (JS_SetConstructor(ctx, out, type->proto) < 0) goto error;
+    } else out = JS_NewObject(ctx);
+    if (JS_IsException(out)) return out;
+    for (size_t i = 0; i < desc->count; i++) {
+        const MiniMember *m = &desc->members[i];
+        if (m->kind == 4) continue;
+        JSValue target = m->kind == 0 || m->kind == 2 || m->kind == 3 ? type->proto : out;
+        JSValue value = m->kind == 6 ? native_invoke(ctx, out, 0, NULL, i, type)
+            : JS_NewCClosure(ctx, native_invoke, m->name, NULL, m->arity, i, type);
+        if (JS_IsException(value)) goto error;
+        if (m->kind == 0 && !strcmp(m->name, "dispose")) {
+            JSValue global = JS_GetGlobalObject(ctx);
+            JSValue symbol = JS_GetPropertyStr(ctx, global, "Symbol");
+            JS_FreeValue(ctx, global);
+            JSValue key = JS_IsException(symbol) ? JS_EXCEPTION : JS_GetPropertyStr(ctx, symbol, "dispose");
+            JS_FreeValue(ctx, symbol);
+            JSAtom atom = JS_IsSymbol(key) ? JS_ValueToAtom(ctx, key) : JS_ATOM_NULL;
+            JS_FreeValue(ctx, key);
+            if (!atom || JS_DefinePropertyValue(ctx, target, atom, JS_DupValue(ctx, value), JS_PROP_CONFIGURABLE) < 0) {
+                JS_FreeAtom(ctx, atom);
+                JS_FreeValue(ctx, value);
+                if (!JS_HasException(ctx)) JS_ThrowTypeError(ctx, "missing Symbol.dispose");
+                goto error;
+            }
+            JS_FreeAtom(ctx, atom);
+        }
+        int status;
+        if (m->kind == 2 || m->kind == 3 || m->kind == 5) {
+            JSAtom key = JS_NewAtom(ctx, m->name);
+            if (!key) { JS_FreeValue(ctx, value); goto error; }
+            int flags = JS_PROP_CONFIGURABLE | JS_PROP_ENUMERABLE | (m->kind == 3 ? JS_PROP_HAS_SET : JS_PROP_HAS_GET);
+            status = JS_DefineProperty(ctx, target, key, JS_UNDEFINED,
+                m->kind == 3 ? JS_UNDEFINED : value, m->kind == 3 ? value : JS_UNDEFINED, flags);
+            JS_FreeAtom(ctx, key);
+            JS_FreeValue(ctx, value);
+        } else status = JS_DefinePropertyValueStr(ctx, target, m->name, value, JS_PROP_C_W_E);
+        if (status < 0) goto error;
+    }
+    return out;
+error:
+    JS_FreeValue(ctx, out);
+    return JS_EXCEPTION;
+}
+
+static JSValue native_values(JSContext *ctx, const MiniPlugin *p) {
+    NshQjsRuntime *rt = get_rt(ctx);
+    for (MiniSet *s = rt->native_sets; s; s = s->next)
+        if (p == s->plugin) return JS_DupValue(ctx, s->values);
+    if (!rt->native_class_id) {
+        JS_NewClassID(rt->js_rt, &rt->native_class_id);
+        JSClassDef def = {.class_name = "NativeInstance", .finalizer = native_finalizer};
+        if (JS_NewClass(rt->js_rt, rt->native_class_id, &def) < 0) return JS_ThrowOutOfMemory(ctx);
+    }
+    MiniSet *s = calloc(1, sizeof(*s) + sizeof(MiniType) * p->count);
+    if (!s) return JS_ThrowOutOfMemory(ctx);
+    s->plugin = p;
+    s->ctx = ctx;
+    s->values = JS_NewObjectProto(ctx, JS_NULL);
+    if (JS_IsException(s->values)) goto fail;
+    for (size_t i = 0; i < p->count; ++i) {
+        s->types[i] = (MiniType){s, &p->exports[i], p->exports[i].kind == 1 ? JS_NewObject(ctx) : JS_UNDEFINED};
+        if (JS_IsException(s->types[i].proto)) goto fail;
+    }
+    for (size_t i = 0; i < p->count; ++i) {
+        const MiniExport *e = &p->exports[i];
+        JSValue value = native_build_type(ctx, &s->types[i]);
+        if (JS_IsException(value)) goto fail;
+        if (e->kind >= 2) {
+            for (size_t j = 0; j < e->count; ++j) {
+                const char *name = e->members[j].name;
+                JSValue item = JS_GetPropertyStr(ctx, value, name);
+                if (JS_IsException(item) || JS_DefinePropertyValueStr(ctx, s->values, name, item, JS_PROP_ENUMERABLE) < 0) {
+                    JS_FreeValue(ctx, value);
+                    goto fail;
+                }
+            }
+            if (e->kind == 2) { JS_FreeValue(ctx, value); continue; }
+        }
+        if (JS_DefinePropertyValueStr(ctx, s->values, e->kind == 3 ? "default" : e->name, value, JS_PROP_ENUMERABLE) < 0) goto fail;
+    }
+    s->next = rt->native_sets;
+    rt->native_sets = s;
+    return JS_DupValue(ctx, s->values);
+fail:
+    JS_FreeValue(ctx, s->values);
+    for (size_t i = 0; i < p->count; i++) JS_FreeValue(ctx, s->types[i].proto);
+    free(s);
+    return JS_EXCEPTION;
+}
+
+static JSValue js_nsh_native_module(JSContext *ctx, JSValue self, int argc, JSValue *argv) {
+    if (!argc || !JS_IsString(argv[0])) return JS_ThrowTypeError(ctx, "expected native module specifier");
+    size_t len;
+    const char *name = JS_ToCStringLen(ctx, &len, argv[0]);
+    if (!name) return JS_EXCEPTION;
+    const MiniPlugin *p = strlen(name) == len ? native_lookup(name) : NULL;
+    if (!p) JS_ThrowReferenceError(ctx, "unregistered native module '%s'", name);
+    JS_FreeCString(ctx, name);
+    return p ? native_values(ctx, p) : JS_EXCEPTION;
+}
+
+static int native_export(JSContext *ctx, JSModuleDef *m, JSValue values, const char *key) {
+    if (JS_IsUndefined(values)) return JS_AddModuleExport(ctx, m, key);
+    JSValue v = JS_GetPropertyStr(ctx, values, key);
+    return JS_IsException(v) ? -1 : JS_SetModuleExport(ctx, m, key, v);
+}
+
+static int native_link(JSContext *ctx, JSModuleDef *m, const MiniPlugin *p, JSValue values) {
+    for (size_t i = 0; i < p->count; ++i) {
+        const MiniExport *e = &p->exports[i];
+        if (e->kind >= 2) {
+            for (size_t j = 0; j < e->count; ++j)
+                if (native_export(ctx, m, values, e->members[j].name) < 0) return -1;
+            if (e->kind == 2) continue;
+        }
+        if (native_export(ctx, m, values, e->kind == 3 ? "default" : e->name) < 0) return -1;
+    }
+    return 0;
+}
+
+static int native_init(JSContext *ctx, JSModuleDef *m) {
+    JSAtom atom = JS_GetModuleName(ctx, m);
+    const char *name = JS_AtomToCString(ctx, atom);
+    JS_FreeAtom(ctx, atom);
+    if (!name) return -1;
+    const MiniPlugin *p = native_lookup(name);
+    JS_FreeCString(ctx, name);
+    if (!p) return -1;
+    JSValue values = native_values(ctx, p);
+    if (JS_IsException(values)) return -1;
+    int rc = native_link(ctx, m, p, values);
+    JS_FreeValue(ctx, values);
+    return rc;
+}

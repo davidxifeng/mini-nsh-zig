@@ -120,6 +120,20 @@ Native elements also accept `ref`. Pass a callback or a signal such as `const fi
 
 Use `await node.measure()` to get parent-relative `bounds.origin`, `bounds.size` and root-relative `pagePosition` after layout. A detached node returns `null`. [Measure](tests/compat/Measure.tsx) checks initial layout, a synchronous resize and removal. Page position accounts for vertical scroll offsets reported to the engine. Platform methods such as focus and selection are still pending.
 
+## Native macOS extensions
+
+Build a trusted NSH 0.9 application crate exporting `__nsh_native_module` with Python 3.11+ and Cargo. This optional adapter lets existing Rust code run alongside the Zig compiler and engine. It writes a dylib and a matching ambient TypeScript declaration under `.cache/native/<package>/`. Use `--offline` with a populated Cargo cache.
+
+```sh
+plugin=$(python3 scripts/build_native.py ../mymd)
+python3 scripts/native_apps.py "$plugin"
+zig-out/bin/mini-nsh-zig --native "$plugin" --compile ../mymd/App.tsx -o .cache/mymd.nshbc
+```
+
+Pass the same `--native <path>` when loading the archive or source. Repeat for distinct specifiers. Building or loading extensions executes native code with host privileges. Only use trusted crates. Archives contain no plugin path or executable library. The host keeps loaded images mapped for the life of the process. Each VM owns its own instances and shares module identity between static imports and `nativeModule(name)`.
+
+The [integration test](scripts/native_apps.py) compiles the full mymd entry and runs isolated vault operations in a temporary directory with no window. See [macOS parity](docs/MACOS_PARITY.md) for the scope of these checks.
+
 ## Virtualized lists
 
 Use `each={rows}` or `of={rows}` with an array or an indexed object exposing `length` and `at(index)`. The render callback receives item and index accessors. Read them inside reactive bindings so recycled cells follow their new contents. Supply `itemHeight` for fixed rows. Otherwise `estimatedItemSize` defaults to 48 points and Core updates offsets with measured heights. `overscan` counts rows on each side of the viewport.

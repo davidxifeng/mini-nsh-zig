@@ -183,6 +183,9 @@ pub fn main(init: std.process.Init) !void {
             });
         } else if (std.mem.eql(u8, args[i], "--dump-js")) {
             dump_js = true;
+        } else if (std.mem.eql(u8, args[i], "--native") and i + 1 < args.len) {
+            i += 1;
+            try mini_nsh.js.quickjs.registerNative(args[i]);
         } else if (std.mem.eql(u8, args[i], "--watch")) {
             watch_mode = true;
         } else if (std.mem.eql(u8, args[i], "--screenshot") and i + 1 < args.len) {

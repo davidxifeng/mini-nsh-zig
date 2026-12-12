@@ -218,6 +218,7 @@ declare module "nsh" {
   // Prefer array element inference over Array.at's out-of-range undefined.
   export function List<T>(props: ListProps<T, readonly T[]>): JSX.Element;
   export function split<T extends object, K extends readonly (keyof T)[]>(props: T, keys: K): [Pick<T, K[number]>, Omit<T, K[number]>];
+  export function nativeModule<T extends object = Record<string, unknown>>(specifier: string): T;
   export function windowSize(): Size;
   export function colorScheme(): ColorScheme;
   export function setColorScheme(scheme: ColorScheme | "system"): void;
