@@ -2489,3 +2489,48 @@ test "engine: adjacent moves cross into JS once and retain all samples before re
     try qjs.checkCallbacks();
     try testing.expectEqualStrings("240/239 242/1 243/0 up/0", eng.core.getNode(3).?.text_content);
 }
+
+test "quickjs: an error boundary releases nested owners and their event handlers on retry" {
+    var mock = core.mount.MockTextEngine{};
+    var sink = RecordingSink.init(testing.allocator);
+    defer sink.deinit(mock.engine());
+    const eng = try core.engine.Engine.init(testing.allocator, .{ .w = 400, .h = 300 }, mock.engine(), sink.sink());
+    defer eng.deinit();
+    const qjs = try js.quickjs.QuickJsRuntime.init(testing.allocator, &eng.ui);
+    defer qjs.deinit();
+    try qjs.evalModule("boundary.js",
+        \\import { ErrorBoundary, mount } from "nsh";
+        \\import { element, component, prop, cond } from "nsh:rt";
+        \\globalThis.ids = [];
+        \\globalThis.calls = 0;
+        \\mount(() => component(ErrorBoundary, {
+        \\  get children() {
+        \\    const root = element("region");
+        \\    cond(root, () => true, () => {
+        \\      const button = element("view");
+        \\      ids.push(button);
+        \\      prop(button, "onPress", () => { calls++; throw Error("failed"); });
+        \\      return button;
+        \\    });
+        \\    return root;
+        \\  },
+        \\  fallback(error, reset) { globalThis.retry = reset; return null; }
+        \\}));
+    );
+    _ = try eng.commitAndSubmit();
+    for (0..5) |_| {
+        const id = for (eng.core.slots.items) |slot| {
+            const node = slot orelse continue;
+            if (node.event_mask.press) break node.id;
+        } else return error.MissingButton;
+        try testing.expectEqual(2, eng.ui.owner_nodes.count());
+        qjs.dispatchPress(id);
+        _ = try eng.commitAndSubmit();
+        try testing.expectEqual(0, eng.ui.owner_nodes.count());
+        try testing.expect(eng.core.getNode(id) == null);
+        qjs.dispatchPress(id);
+        try qjs.evalModule("retry.js", "if (calls !== ids.length) throw Error('stale listener'); retry();");
+        _ = try eng.commitAndSubmit();
+        try qjs.checkCallbacks();
+    }
+}

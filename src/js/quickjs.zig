@@ -1366,8 +1366,10 @@ pub const QuickJsRuntime = struct {
         self.graph.leaveOwner(prev_oid);
     }
 
-    fn cbOwnerDispose(userdata: ?*anyopaque, oid: u32) callconv(.c) void {
-        const self = fromPtr(userdata);
+    // Core deletes the view subtree recursively. Its JS handlers and detached
+    // nodes under nested conditions also belong to the discarded branch.
+    fn releaseBranchNodes(self: *QuickJsRuntime, oid: u32) void {
+        if (oid >= self.graph.owners.items.len or !self.graph.owners.items[oid].alive) return;
         if (self.ui.owner_nodes.fetchRemove(oid)) |kv| {
             var list = kv.value;
             for (list.items) |nid| {
@@ -1376,6 +1378,17 @@ pub const QuickJsRuntime = struct {
             }
             list.deinit(self.alloc);
         }
+        // Removing a list can already have disposed some child owners.
+        var i = self.graph.owners.items[oid].children.items.len;
+        while (i != 0) {
+            i -= 1;
+            self.releaseBranchNodes(self.graph.owners.items[oid].children.items[i]);
+        }
+    }
+
+    fn cbOwnerDispose(userdata: ?*anyopaque, oid: u32) callconv(.c) void {
+        const self = fromPtr(userdata);
+        self.releaseBranchNodes(oid);
         self.graph.disposeOwner(oid);
     }
 };

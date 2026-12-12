@@ -50,11 +50,11 @@ python3 scripts/macos_apps.py --entries --native "$plugin" --native "$bridge" \
 
 | Entry | Modules | Missing module/export pairs | Affected imports |
 | --- | ---: | ---: | ---: |
-| Sakura | 168 | 26 | 43 |
+| Sakura | 168 | 25 | 42 |
 | LivLiv Studio | 53 | 0 | 0 |
 | mymd | 83 | 11 | 15 |
 
-These counts describe the sibling checkouts at the time of this probe. The import check reports each affected file and binding. The three graphs now have 58 unresolved import sites, down from 68 in the preceding check. LivLiv links. Sakura still needs animation, audio, desktop and base component APIs. The mymd gaps include text editing, menus, dialogs and resizable panels. Its original segmented control runs in isolation from source and a detached archive.
+These counts describe the sibling checkouts at the time of this probe. The import check reports each affected file and binding. The three graphs have 57 unresolved import sites. Sakura now links `ErrorBoundary`. Its behavior is checked against the original 13-step nsh case and repeated retries with nested owners. LivLiv links. Sakura still needs animation, audio, desktop and base component APIs. The mymd gaps include text editing, menus, dialogs and resizable panels. Its original segmented control runs in isolation from source and a detached archive.
 
 The [compatibility suite](../scripts/compat.sh) covers local key bindings, clipboard and link permissions, platform selection, reactive accessibility settings, controlled tabs, radio groups, sliders, picker permissions and display changes. The [offscreen checks](../scripts/ci.sh) exercise AppKit's mounted keyboard targets and labels. Clipboard and URL tests stay isolated. Interactive open panels, live VoiceOver announcements, the system key-view loop, spring timing and interactions with other applications still need interactive validation.
 

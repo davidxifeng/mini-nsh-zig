@@ -43,6 +43,12 @@ grep -q '3 binding errors' "$tmp/imports.err"
 run_case tests/compat/Exports.tsx --expect-text 'Exports checked' \
   --press 'Exports checked' --expect-text 'Native handler checked'
 run_case tests/compat/Fetch/App.tsx --expect-text "asset fetch passed"
+run_case tests/compat/Boundary.tsx \
+  --expect-text "initial fallback" --expect-text "inner attempt 1" --press-id binding --expect-text "outer caught Error: binding" \
+  --expect-absent "inner attempt 1" --expect-text "cleaned 1" --press-id retry --expect-text "inner attempt 2" \
+  --press-id press --expect-text "outer caught Error: listener" --press-id retry-body --expect-text "outer caught body" \
+  --expect-text "cleaned 3" --press-id retry --expect-text "inner attempt 4" --press-id effect --expect-text "outer caught 0" \
+  --press-id retry --press-id escalate --press-id press --expect-text "outer caught Error: inner fallback" --expect-text "cleaned 5"
 run_case tests/compat/Touch.tsx --expect-hit "child 40 30" \
   --touch "start 40 30 shift alt cmd" --expect-text "aS" --advance-ms 16 \
   --touch "move 220 140" --expect-text "aSm200,130@16" --touch "end 220 140" --expect-text "aSm200,130@16eE" \
@@ -283,7 +289,7 @@ run_reference() {
         steps+=(--expect-frame "$frame") ;;
       *) echo "Unknown reference step $line" >&2; exit 1 ;;
     esac
-  done < <(awk -v name="$name" '$0=="# "name { active=1; next } /^# (core-|context$)/ { active=0 } active' "$core/script.txt")
+  done < <(awk -v name="$name" '$0=="# "name { active=1; next } /^# (core-|web-|context$)/ { active=0 } active' "$core/script.txt")
   if (( ${#steps[@]} < count * 2 )); then
     echo "Incomplete $name case in $core/script.txt" >&2
     exit 1
@@ -297,6 +303,7 @@ if [[ -n "${NSH_ROOT:-}" ]]; then
   run_reference core-templates CoreTemplates 8
   run_reference context App 10
   run_reference core-ref App 6
+  run_reference core-error-boundary App 13
   run_reference core-list-anchor App 9
   run_reference core-list-position App 6
   run_reference core-list-initial-end App 7

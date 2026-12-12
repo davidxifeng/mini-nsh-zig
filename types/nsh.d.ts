@@ -373,6 +373,7 @@ declare module "nsh" {
   export function signal<T>(initial: T): Signal<T>;
   export function effect(fn: () => void): void;
   export function computed<T>(fn: (previous: T | undefined) => T): Accessor<T>;
+  export function ErrorBoundary(props: { fallback: JSX.Element | ((error: unknown, reset: () => void) => JSX.Element); children?: JSX.Element }): JSX.Element;
   export function context<T>(defaultValue: T): Context<T>;
   export function cleanup(fn: () => void): void;
   export function onCleanup(fn: () => void): void;

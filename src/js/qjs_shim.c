@@ -145,6 +145,8 @@ static NshQjsRuntime* get_rt(JSContext* ctx) {
     return (NshQjsRuntime*)JS_GetContextOpaque(ctx);
 }
 
+static JSValue catch_boundary(JSContext *ctx, JSValue scope);
+
 // Context chains live in the VM. Each provider shadows a single key and
 // inherits other keys through its prototype. Deferred bindings and handlers
 // capture the scope in which they were registered, including list renderers.
@@ -154,6 +156,7 @@ static JSValue call_scoped(JSContext* ctx, JSValue self, int argc, JSValue* argv
     rt->scope = data[0];
     JSValue result = JS_Call(ctx, data[1], self, argc, argv);
     rt->scope = outer;
+    if (JS_IsException(result)) return catch_boundary(ctx, data[0]);
     return result;
 }
 
@@ -1644,6 +1647,8 @@ static JSValue js_rt_cond(JSContext* ctx, JSValue this_val, int argc, JSValue* a
     JS_FreeValue(ctx, cb);
     return res;
 }
+
+#include "qjs_boundary.inc"
 
 static JSValue js_rt_component(JSContext* ctx, JSValue this_val, int argc, JSValue* argv) {
     if (argc < 1 || !JS_IsFunction(ctx, argv[0])) return JS_ThrowTypeError(ctx, "component(fn, props)");

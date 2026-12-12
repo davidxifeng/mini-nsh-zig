@@ -37,6 +37,7 @@ pub const functions = [_]Function{
     entry("signal", 1, "js_nsh_signal", "<T>(initial: T): Signal<T>"),
     entry("effect", 1, "js_nsh_effect", "(fn: () => void): void"),
     entry("computed", 1, "js_nsh_computed", "<T>(fn: (previous: T | undefined) => T): Accessor<T>"),
+    entry("ErrorBoundary", 1, "js_error_boundary", "(props: { fallback: JSX.Element | ((error: unknown, reset: () => void) => JSX.Element); children?: JSX.Element }): JSX.Element"),
     entry("context", 1, "js_nsh_context", "<T>(defaultValue: T): Context<T>"),
     entry("cleanup", 1, "js_nsh_cleanup", "(fn: () => void): void"),
     entry("onCleanup", 1, "js_nsh_cleanup", "(fn: () => void): void"),
