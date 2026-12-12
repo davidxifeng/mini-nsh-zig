@@ -146,8 +146,10 @@ declare module "nsh" {
     key?: (item: T, index: number) => string | number;
     children: (item: T, index: number) => JSX.Element;
   }
-  export interface ListProps<T> extends CommonProps<ViewStyle, ListRef> {
-    of: readonly T[];
+  export type ListSource<T> = readonly T[] | { readonly length: number; at(index: number): T };
+  export type ListProps<T, Source extends ListSource<T> = ListSource<T>> = CommonProps<ViewStyle, ListRef> & (
+    { of: Source; each?: never } | { each: Source; of?: never }
+  ) & {
     itemHeight: number;
     overscan?: number;
     onScroll?: ScrollHandler;
@@ -162,6 +164,8 @@ declare module "nsh" {
   }
 
   export function signal<T = unknown>(): Signal<T | undefined>;
+  // Prefer array element inference over Array.at's out-of-range undefined.
+  export function List<T>(props: ListProps<T, readonly T[]>): JSX.Element;
   // @exports
 }
 

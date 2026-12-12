@@ -22,11 +22,13 @@ typedef struct {
     uint32_t owner_id;
     uint32_t cell_node_id;
     JSValue index_sig_val;
-    JSValue last_item;
+    JSValue item_memo;
 } NshListSlot;
 
 typedef struct {
     uint32_t list_id;
+    uint32_t count;
+    bool configured;
     JSValue items_fn;
     JSValue render_fn;
     NshListSlot* slots;
@@ -1660,7 +1662,7 @@ static void free_list_state_fields(JSContext* ctx, NshListState* ls) {
     for (size_t j = 0; j < ls->slots_len; j++) {
         if (ls->slots[j].created) {
             JS_FreeValue(ctx, ls->slots[j].index_sig_val);
-            JS_FreeValue(ctx, ls->slots[j].last_item);
+            JS_FreeValue(ctx, ls->slots[j].item_memo);
         }
     }
     free(ls->slots);
@@ -1669,71 +1671,92 @@ static void free_list_state_fields(JSContext* ctx, NshListState* ls) {
     ls->slots_cap = 0;
 }
 
-static JSValue js_rt_list_config_effect(JSContext* ctx, JSValue this_val, int argc, JSValue* argv, int magic, JSValue* func_data) {
-    (void)this_val; (void)argc; (void)argv; (void)magic;
-    NshQjsRuntime* rt = get_rt(ctx);
-    uint32_t list_id = 0;
-    double item_h = 48.0;
-    int32_t overscan = 4;
-    JS_ToUint32(ctx, &list_id, func_data[0]);
-    JSValue items_fn = func_data[1];
-    JS_ToFloat64(ctx, &item_h, func_data[2]);
-    JS_ToInt32(ctx, &overscan, func_data[3]);
-
-    JSValue items_val = JS_Call(ctx, items_fn, JS_UNDEFINED, 0, NULL);
-    if (JS_IsException(items_val)) return JS_EXCEPTION;
-    uint32_t total = 0;
-    if (JS_IsArray(items_val)) {
-        JSValue lv = JS_GetPropertyStr(ctx, items_val, "length");
-        JS_ToUint32(ctx, &total, lv);
-        JS_FreeValue(ctx, lv);
+static int list_length(JSContext* ctx, JSValue source, uint32_t* total) {
+    *total = 0;
+    if (JS_IsUndefined(source) || JS_IsNull(source)) return 0;
+    int64_t len;
+    if (JS_GetLength(ctx, source, &len) < 0) return -1;
+    if (len < 0 || len > UINT32_MAX) {
+        JS_ThrowRangeError(ctx, "invalid List source length");
+        return -1;
     }
-    JS_FreeValue(ctx, items_val);
+    *total = (uint32_t)len;
+    return 0;
+}
 
-    rt->cbs.set_list_config(rt->userdata, list_id, total, (float)item_h, overscan < 0 ? 0u : (uint32_t)overscan);
+static JSValue js_rt_list_config_effect(JSContext* ctx, JSValue self, int argc, JSValue* argv, int magic, JSValue* data) {
+    NshQjsRuntime* rt = get_rt(ctx);
+    uint32_t id, total;
+    double height;
+    int32_t overscan;
+    JS_ToUint32(ctx, &id, data[0]);
+    JS_ToFloat64(ctx, &height, data[2]);
+    JS_ToInt32(ctx, &overscan, data[3]);
+    JSValue source = JS_Call(ctx, data[1], JS_UNDEFINED, 0, NULL);
+    if (JS_IsException(source)) return JS_EXCEPTION;
+    int status = list_length(ctx, source, &total);
+    JS_FreeValue(ctx, source);
+    if (status < 0) return JS_EXCEPTION;
+    NshListState* ls = find_list_state(rt, id);
+    if (ls && (!ls->configured || ls->count != total)) {
+        ls->count = total;
+        ls->configured = true;
+        rt->cbs.set_list_config(rt->userdata, id, total, (float)height, (uint32_t)overscan);
+    }
     return JS_UNDEFINED;
 }
 
-static JSValue js_rt_list_item_getter(JSContext* ctx, JSValue this_val, int argc, JSValue* argv, int magic, JSValue* func_data) {
-    (void)this_val; (void)argc; (void)argv; (void)magic;
-    NshQjsRuntime* rt = get_rt(ctx);
-    JSValue items_fn = func_data[0];
-    JSValue index_sig = func_data[1];
-    uint32_t list_id = 0, slot_id = 0;
-    JS_ToUint32(ctx, &list_id, func_data[2]);
-    JS_ToUint32(ctx, &slot_id, func_data[3]);
-
-    JSValue idx_val = JS_Call(ctx, index_sig, JS_UNDEFINED, 0, NULL);
-    if (JS_IsException(idx_val)) return JS_EXCEPTION;
-    uint32_t idx = 0;
-    JS_ToUint32(ctx, &idx, idx_val);
-    JS_FreeValue(ctx, idx_val);
-
-    JSValue items_val = JS_Call(ctx, items_fn, JS_UNDEFINED, 0, NULL);
-    if (JS_IsException(items_val)) return JS_EXCEPTION;
-
-    uint32_t total = 0;
-    if (JS_IsArray(items_val)) {
-        JSValue lv = JS_GetPropertyStr(ctx, items_val, "length");
-        JS_ToUint32(ctx, &total, lv);
-        JS_FreeValue(ctx, lv);
-    }
-
-    NshListState* ls = find_list_state(rt, list_id);
-    if (idx < total) {
-        JSValue item = JS_GetPropertyUint32(ctx, items_val, idx);
-        JS_FreeValue(ctx, items_val);
-        if (ls && slot_id < ls->slots_len && ls->slots[slot_id].created) {
-            JS_FreeValue(ctx, ls->slots[slot_id].last_item);
-            ls->slots[slot_id].last_item = JS_DupValue(ctx, item);
+// Like nsh's item_run, keep the previous value while a slot is parked
+// beyond the new end. An indexed source only materializes requested rows.
+static JSValue compute_list_item(JSContext* ctx, JSValue self, int argc, JSValue* argv, int magic, JSValue* data) {
+    JSValue index = JS_Call(ctx, data[1], JS_UNDEFINED, 0, NULL);
+    if (JS_IsException(index)) return JS_EXCEPTION;
+    uint32_t i, count;
+    JS_ToUint32(ctx, &i, index);
+    JSValue source = JS_Call(ctx, data[0], JS_UNDEFINED, 0, NULL);
+    JSValue result = JS_EXCEPTION;
+    if (!JS_IsException(source) && list_length(ctx, source, &count) == 0) {
+        if (i >= count) result = argc ? JS_DupValue(ctx, argv[0]) : JS_UNDEFINED;
+        else if (JS_IsArray(source)) result = JS_GetPropertyUint32(ctx, source, i);
+        else {
+            JSValue at = JS_GetPropertyStr(ctx, source, "at");
+            if (!JS_IsException(at)) result = JS_Call(ctx, at, source, 1, &index);
+            JS_FreeValue(ctx, at);
         }
-        return item;
     }
-    JS_FreeValue(ctx, items_val);
-    if (ls && slot_id < ls->slots_len && ls->slots[slot_id].created) {
-        return JS_DupValue(ctx, ls->slots[slot_id].last_item);
+    JS_FreeValue(ctx, index);
+    JS_FreeValue(ctx, source);
+    return result;
+}
+
+// Only rows that read item() subscribe. The memo is owned by the cell,
+// even if a nested binding or a later event performs the first read.
+static JSValue js_rt_list_item_getter(JSContext* ctx, JSValue self, int argc, JSValue* argv, int magic, JSValue* data) {
+    NshQjsRuntime* rt = get_rt(ctx);
+    uint32_t id, slot_id;
+    JS_ToUint32(ctx, &id, data[0]);
+    JS_ToUint32(ctx, &slot_id, data[1]);
+    NshListState* ls = find_list_state(rt, id);
+    if (!ls || slot_id >= ls->slots_len) return JS_UNDEFINED;
+    NshListSlot* slot = &ls->slots[slot_id];
+    if (JS_IsUndefined(slot->item_memo)) {
+        JSValue args[] = { ls->items_fn, slot->index_sig_val };
+        JSValue fn = JS_NewCFunctionData(ctx, compute_list_item, 0, 0, 2, args);
+        if (JS_IsException(fn)) return JS_EXCEPTION;
+        uint32_t prev = rt->cbs.owner_enter(rt->userdata, slot->owner_id);
+        JSValue memo = js_nsh_computed(ctx, JS_UNDEFINED, 1, &fn);
+        rt->cbs.owner_leave(rt->userdata, prev);
+        JS_FreeValue(ctx, fn);
+        if (JS_IsException(memo)) return memo;
+        ls = find_list_state(rt, id);
+        if (!ls || slot_id >= ls->slots_len) {
+            JS_FreeValue(ctx, memo);
+            return JS_UNDEFINED;
+        }
+        slot = &ls->slots[slot_id];
+        slot->item_memo = memo;
     }
-    return JS_UNDEFINED;
+    return JS_Call(ctx, slot->item_memo, JS_UNDEFINED, 0, NULL);
 }
 
 static JSValue js_rt_list(JSContext* ctx, JSValue this_val, int argc, JSValue* argv) {
@@ -1751,20 +1774,27 @@ static JSValue js_rt_list(JSContext* ctx, JSValue this_val, int argc, JSValue* a
         if (overscan < 0) overscan = 0;
     }
 
+    JSValue source = js_nsh_computed(ctx, JS_UNDEFINED, 1, &argv[1]);
+    if (JS_IsException(source)) return source;
     if (rt->lists_len == rt->lists_cap) {
         size_t new_cap = rt->lists_cap ? rt->lists_cap * 2 : 4;
-        rt->lists = (NshListState*)realloc(rt->lists, new_cap * sizeof(NshListState));
+        NshListState* next = realloc(rt->lists, new_cap * sizeof(NshListState));
+        if (!next) {
+            JS_FreeValue(ctx, source);
+            return JS_ThrowOutOfMemory(ctx);
+        }
+        rt->lists = next;
         rt->lists_cap = new_cap;
     }
     NshListState* ls = &rt->lists[rt->lists_len++];
     memset(ls, 0, sizeof(*ls));
     ls->list_id = list_id;
-    ls->items_fn = capture_scope(ctx, argv[1]);
+    ls->items_fn = source;
     ls->render_fn = capture_scope(ctx, argv[4]);
 
     JSValue eff_data[4] = {
         JS_NewUint32(ctx, list_id),
-        argv[1],
+        source,
         JS_NewFloat64(ctx, item_h),
         JS_NewInt32(ctx, overscan),
     };
@@ -1792,7 +1822,13 @@ void qjs_rt_bind_list_cells(NshQjsRuntime* rt, const NshJsListBind* binds, size_
         if (slot_id >= ls->slots_cap) {
             size_t new_cap = ls->slots_cap ? ls->slots_cap * 2 : 16;
             while (new_cap <= slot_id) new_cap *= 2;
-            ls->slots = (NshListSlot*)realloc(ls->slots, new_cap * sizeof(NshListSlot));
+            NshListSlot* next = realloc(ls->slots, new_cap * sizeof(NshListSlot));
+            if (!next) {
+                JS_ThrowOutOfMemory(ctx);
+                report_callback_error(ctx, "list pool");
+                break;
+            }
+            ls->slots = next;
             memset(ls->slots + ls->slots_cap, 0, (new_cap - ls->slots_cap) * sizeof(NshListSlot));
             ls->slots_cap = new_cap;
         }
@@ -1816,18 +1852,10 @@ void qjs_rt_bind_list_cells(NshQjsRuntime* rt, const NshJsListBind* binds, size_
             slot->owner_id = owner_id;
             slot->cell_node_id = cell_id;
             slot->index_sig_val = JS_DupValue(ctx, index_sig);
-            slot->last_item = JS_UNDEFINED;
+            slot->item_memo = JS_UNDEFINED;
 
-            JSValue getter_data[4] = {
-                ls->items_fn,
-                index_sig,
-                JS_NewUint32(ctx, list_id),
-                JS_NewUint32(ctx, slot_id),
-            };
-            JSValue item_getter = JS_NewCFunctionData(ctx, js_rt_list_item_getter, 0, 0, 4, getter_data);
-            JS_FreeValue(ctx, getter_data[2]);
-            JS_FreeValue(ctx, getter_data[3]);
-
+            JSValue getter_data[] = { JS_NewUint32(ctx, list_id), JS_NewUint32(ctx, slot_id) };
+            JSValue item_getter = JS_NewCFunctionData(ctx, js_rt_list_item_getter, 0, 0, 2, getter_data);
             JSValue render_args[2] = { item_getter, index_sig };
             JSValue rendered = JS_Call(ctx, ls->render_fn, JS_UNDEFINED, 2, render_args);
             if (JS_IsException(rendered)) {
@@ -2252,8 +2280,14 @@ void qjs_rt_remove_handlers(NshQjsRuntime* rt, uint32_t node_id) {
     size_t li = 0;
     while (li < rt->lists_len) {
         if (rt->lists[li].list_id == node_id) {
-            free_list_state_fields(rt->ctx, &rt->lists[li]);
+            // Detach before cleanup. Disposing a row may remove nested lists.
+            NshListState removed = rt->lists[li];
             rt->lists[li] = rt->lists[--rt->lists_len];
+            for (size_t j = 0; j < removed.slots_len; j++) {
+                if (removed.slots[j].created) rt->cbs.owner_dispose(rt->userdata, removed.slots[j].owner_id);
+            }
+            free_list_state_fields(rt->ctx, &removed);
+            return;
         } else {
             li++;
         }

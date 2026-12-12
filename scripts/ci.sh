@@ -86,6 +86,10 @@ grep -q "MismatchedClosingTag at Broken.tsx:2:31" .cache/syntax.log
 
 ./scripts/compat.sh
 
+echo "== single-row update =="
+"$app" --headless --tsx tests/compat/ListUpdates.tsx --trace --press-id edit 2>.cache/list-update.log
+grep -q 'trigger=press .*ops=1 .*creates=0 .*texts=1 outer_layout=false binds=0 cell_layouts=1 ' .cache/list-update.log
+
 echo "== static template operation count =="
 python3 scripts/tsx/templates.py
 

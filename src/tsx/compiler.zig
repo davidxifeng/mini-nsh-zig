@@ -1330,7 +1330,7 @@ const Parser = struct {
             var overscan_expr: []const u8 = "3";
             try out.print(self.alloc, "(() => {{\n  const _el{d} = __rt.element(\"list\");\n", .{id});
             for (attrs.items) |attr| {
-                if (std.mem.eql(u8, attr.name, "of")) {
+                if (std.mem.eql(u8, attr.name, "of") or std.mem.eql(u8, attr.name, "each")) {
                     of_expr = attr.value_expr;
                 } else if (std.mem.eql(u8, attr.name, "itemHeight")) {
                     item_h_expr = attr.value_expr;
