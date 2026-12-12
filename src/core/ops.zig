@@ -176,6 +176,8 @@ pub const Style = struct {
     transition_ms: u16 = 0,
 
     // Text
+    tint_color: ?Color = null,
+    object_fit: ?ImageFit = null,
     text_color: Color = Color.fromHex(0x111827, 1.0),
     font_size: f32 = 14,
     font_bold: bool = false,
@@ -317,7 +319,7 @@ pub const Op = union(enum) {
     set_class: struct { id: NodeId, class_name: []const u8 },
     set_state_style: struct { id: NodeId, slot: StateSlot, state_style: ?StateStyle },
     set_text: struct { id: NodeId, text: []const u8 },
-    set_image: struct { id: NodeId, src: ?[]const u8 = null, fit: ?ImageFit = null },
+    set_image: struct { id: NodeId, src: ?[]const u8 = null, fit: ?ImageFit = null, width: f32 = 0, height: f32 = 0 },
     set_input_value: struct { id: NodeId, value: []const u8 },
     set_input_placeholder: struct { id: NodeId, text: []const u8 },
     set_input_max_length: struct { id: NodeId, max_length: u32 },

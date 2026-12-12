@@ -404,6 +404,8 @@ NshMacSurface* macos_surface_create(
     s->on_resize = on_resize;
     s->views = [[NSMutableDictionary alloc] init];
     s->imageCache = [[NSCache alloc] init];
+    s->imageCache.countLimit = 512;
+    s->imageCache.totalCostLimit = 96 * 1024 * 1024;
     s->animatingViews = [[NSMutableSet alloc] init];
     s->activeScrollViews = [[NSMutableSet alloc] init];
 
@@ -643,6 +645,7 @@ static void apply_frame_immediate(NshHostView* v, NSRect rect) {
         [CATransaction begin];
         [CATransaction setDisableActions:YES];
         v.imageLayer.frame = v.bounds;
+        v.imageLayer.mask.frame = v.imageLayer.bounds;
         [CATransaction commit];
     }
     if (v.scrollContainer != nil) {
@@ -924,7 +927,11 @@ void macos_view_set_visual(
     );
 }
 
-void macos_view_set_image(NshMacSurface* surface, uint32_t node_id, const char* src, size_t len, uint8_t fit) {
+float macos_surface_scale(NshMacSurface* surface) {
+    return (float)(surface->window.backingScaleFactor ?: 1.0);
+}
+
+void macos_view_set_image(NshMacSurface* surface, uint32_t node_id, const char* src, size_t len, uint8_t fit, const uint8_t* bytes, size_t count, uint64_t hash, const float* tint) {
     if (!surface) return;
     NshHostView* v = surface->views[@(node_id)];
     if (!v || v.tagKind != 4) return;
@@ -932,9 +939,20 @@ void macos_view_set_image(NshMacSurface* surface, uint32_t node_id, const char* 
     NSString* key = (src && len > 0) ? [[NSString alloc] initWithBytes:src length:len encoding:NSUTF8StringEncoding] : @"";
     NSImage* img = nil;
     if (key.length > 0) {
+        // Include the content identity so a watched file can be replaced
+        // under the same URL without showing an old bitmap.
+        if (bytes) key = [key stringByAppendingFormat:@"#%llx", (unsigned long long)hash];
         img = [surface->imageCache objectForKey:key];
         if (!img) {
-            if ([key hasPrefix:@"sf:"]) {
+            if (bytes) {
+                img = [[NSImage alloc] initWithData:[NSData dataWithBytes:bytes length:count]];
+            } else if ([key hasPrefix:@"data:image/"]) {
+                NSRange comma = [key rangeOfString:@";base64,"];
+                if (comma.location != NSNotFound) {
+                    NSData* data = [[NSData alloc] initWithBase64EncodedString:[key substringFromIndex:NSMaxRange(comma)] options:0];
+                    if (data) img = [[NSImage alloc] initWithData:data];
+                }
+            } else if ([key hasPrefix:@"sf:"]) {
                 NSString* sym = [key substringFromIndex:3];
                 if (@available(macOS 11.0, *)) {
                     img = [NSImage imageWithSystemSymbolName:sym accessibilityDescription:nil];
@@ -947,11 +965,12 @@ void macos_view_set_image(NshMacSurface* surface, uint32_t node_id, const char* 
                         img = [img imageWithSymbolConfiguration:cfg] ?: img;
                     }
                 }
-            } else {
+            } else if (![key hasPrefix:@"asset:/"]) {
                 img = [[NSImage alloc] initWithContentsOfFile:key];
             }
             if (img) {
-                [surface->imageCache setObject:img forKey:key];
+                NSUInteger cost = (NSUInteger)(MAX(1, img.size.width) * MAX(1, img.size.height) * 4);
+                [surface->imageCache setObject:img forKey:key cost:cost];
             }
         }
     }
@@ -975,14 +994,23 @@ void macos_view_set_image(NshMacSurface* surface, uint32_t node_id, const char* 
         [CATransaction setDisableActions:YES];
         v.imageLayer.frame = v.bounds;
         v.imageLayer.contentsScale = scale;
-        v.imageLayer.contents = img ? [img layerContentsForContentsScale:scale] : nil;
-        if (fit == 1) {
-            v.imageLayer.contentsGravity = kCAGravityResizeAspectFill;
-        } else if (fit == 2) {
-            v.imageLayer.contentsGravity = kCAGravityResize;
+        CALayer* target = v.imageLayer;
+        if (img && tint) {
+            // Keep one source image across theme changes and tint only
+            // its alpha mask, including SVG icons and transparent PNGs.
+            v.imageLayer.contents = nil;
+            if (!v.imageLayer.mask) v.imageLayer.mask = [CALayer layer];
+            target = v.imageLayer.mask;
+            target.frame = v.imageLayer.bounds;
+            target.contentsScale = scale;
+            v.imageLayer.backgroundColor = [NSColor colorWithSRGBRed:tint[0] green:tint[1] blue:tint[2] alpha:tint[3]].CGColor;
         } else {
-            v.imageLayer.contentsGravity = kCAGravityResizeAspect;
+            v.imageLayer.mask = nil;
+            v.imageLayer.backgroundColor = nil;
         }
+        target.contents = img ? [img layerContentsForContentsScale:scale] : nil;
+        target.contentsGravity = fit == 1 ? kCAGravityResizeAspectFill :
+                                 fit == 2 ? kCAGravityResize : kCAGravityResizeAspect;
         [CATransaction commit];
     }
 }

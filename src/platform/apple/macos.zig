@@ -62,7 +62,8 @@ const macos_c = struct {
         opacity: f32,
         transition_ms: u16,
     ) void;
-    extern fn macos_view_set_image(surface: *NshMacSurface, node_id: u32, src: ?[*]const u8, len: usize, fit: u8) void;
+    extern fn macos_surface_scale(surface: *NshMacSurface) f32;
+    extern fn macos_view_set_image(surface: *NshMacSurface, node_id: u32, src: ?[*]const u8, len: usize, fit: u8, bytes: ?[*]const u8, count: usize, hash: u64, tint: ?*const [4]f32) void;
     extern fn macos_view_set_text(
         surface: *NshMacSurface,
         node_id: u32,
@@ -309,7 +310,9 @@ pub const MacosBackend = struct {
                     ),
                     .image => |im| {
                         const p: ?[*]const u8 = if (im.src.len > 0) im.src.ptr else null;
-                        macos_c.macos_view_set_image(self.surface, im.id, p, im.src.len, @backingInt(im.fit));
+                        const asset = if (batch.assets) |store| store.image(im.src, macos_c.macos_surface_scale(self.surface)) else null;
+                        const tint: ?[4]f32 = if (im.tint) |t| .{ t.r, t.g, t.b, t.a } else null;
+                        macos_c.macos_view_set_image(self.surface, im.id, p, im.src.len, @backingInt(im.fit), if (asset) |a| a.bytes.ptr else null, if (asset) |a| a.bytes.len else 0, if (asset) |a| a.hash else 0, if (tint) |*rgba| rgba else null);
                     },
                     .input_value => |iv| {
                         const p: ?[*]const u8 = if (iv.value.len > 0) iv.value.ptr else null;

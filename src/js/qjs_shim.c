@@ -733,6 +733,22 @@ static void parse_style_obj(JSContext* ctx, JSValue obj, NshJsStyle* st) {
     }
 
     {
+        JSValue v = JS_GetPropertyStr(ctx, obj, "tintColor");
+        if (parse_color(ctx, v, st->tint_rgba)) st->has_tint = 1;
+        JS_FreeValue(ctx, v);
+        v = JS_GetPropertyStr(ctx, obj, "objectFit");
+        if (JS_IsString(v)) {
+            const char* fit = JS_ToCString(ctx, v);
+            if (fit) {
+                if (!strcmp(fit, "contain")) st->object_fit = 1;
+                else if (!strcmp(fit, "cover")) st->object_fit = 2;
+                else if (!strcmp(fit, "fill")) st->object_fit = 3;
+                JS_FreeCString(ctx, fit);
+            }
+        }
+        JS_FreeValue(ctx, v);
+    }
+    {
         JSValue v = JS_GetPropertyStr(ctx, obj, "color");
         if (parse_color(ctx, v, st->text_rgba)) st->has_text_color = 1;
         JS_FreeValue(ctx, v);
@@ -1082,13 +1098,22 @@ static void apply_rt_prop(JSContext* ctx, NshQjsRuntime* rt, uint32_t id, const 
         }
     } else if (strcmp(name, "src") == 0) {
         size_t len = 0;
-        const char* s = JS_ToCStringLen(ctx, &len, val);
-        if (s) {
-            rt->cbs.set_image(rt->userdata, id, s, len, 255);
-            JS_FreeCString(ctx, s);
-        } else {
-            rt->cbs.set_image(rt->userdata, id, "", 0, 255);
+        float width = 0, height = 0;
+        JSValue url = JS_UNDEFINED;
+        if (JS_IsObject(val)) {
+            url = JS_GetPropertyStr(ctx, val, "url");
+            JSValue size = JS_GetPropertyStr(ctx, val, "size");
+            if (JS_IsObject(size)) {
+                read_f32_prop(ctx, size, "width", &width);
+                read_f32_prop(ctx, size, "height", &height);
+            }
+            JS_FreeValue(ctx, size);
+            val = url;
         }
+        const char* s = JS_IsString(val) ? JS_ToCStringLen(ctx, &len, val) : NULL;
+        rt->cbs.set_image(rt->userdata, id, s ? s : "", s ? len : 0, 255, width, height);
+        if (s) JS_FreeCString(ctx, s);
+        JS_FreeValue(ctx, url);
     } else if (strcmp(name, "fit") == 0) {
         uint8_t fit = 0;
         const char* s = JS_ToCString(ctx, val);
@@ -1097,7 +1122,7 @@ static void apply_rt_prop(JSContext* ctx, NshQjsRuntime* rt, uint32_t id, const 
             else if (strcmp(s, "fill") == 0) fit = 2;
             JS_FreeCString(ctx, s);
         }
-        rt->cbs.set_image(rt->userdata, id, NULL, 0, fit);
+        rt->cbs.set_image(rt->userdata, id, NULL, 0, fit, 0, 0);
     } else if (strcmp(name, "onPress") == 0 && JS_IsFunction(ctx, val)) {
         register_handler(rt, id, 0, val);
         rt->cbs.listen(rt->userdata, id, 0, 1);

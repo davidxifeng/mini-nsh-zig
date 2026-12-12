@@ -127,6 +127,12 @@ Use `header`, `footer`, `empty` and `separator` with JSX or a zero-argument fact
 
 `onLoadMoreAtStart` and `onLoadMore` run after layout. Their thresholds (`loadMoreAtStartThreshold` and `loadMoreThreshold`) use viewport heights and default to one. The start callback waits for user scrolling. When prepending, supply stable `keyExtractor` keys for recreated objects. Indexed sources can report a pure prepend as `spliceFrom(previous) => [0, 0, addedCount]`. See [ListAnchor](tests/compat/ListAnchor.tsx).
 
+## macOS application checks
+
+[The application probes](scripts/macos_apps.py) use sibling checkouts of `sakura`, `livliv-nsh` and `mymd`. Run `python3 scripts/macos_apps.py` with Pillow installed. The probes stage copies in a temporary directory, replay a debounced search with virtual time, compare bundled assets to disk, remove the copies and test the archive alone. Offscreen checks read the rendered logo and tint change from the screenshot. Pass `--entries` to additionally require successful compilation of all three real entry points. That stricter check is still in progress.
+
+`Image` accepts imported images, project asset URLs, base64 image data URLs, file paths and SF Symbols. Imported images have intrinsic dimensions and preserve aspect ratio when given only a point width or height. AppKit selects an available scale and uses the source alpha as a mask for `tintColor`. `objectFit` accepts `contain`, `cover` and `fill`.
+
 ## Timers and animation frames
 
 `setTimeout` and `setInterval` retain their callback arguments until execution or cancellation. The engine sleeps until the earliest deadline or the next input. A late interval skips missed repeats. Use `cleanup(() => clearInterval(id))` to stop work when an effect reruns or a component unmounts. A VM releases remaining callbacks on teardown. `requestAnimationFrame` uses the macOS display link. Callbacks for one frame receive the same monotonic timestamp and can cancel other callbacks.

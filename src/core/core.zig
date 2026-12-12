@@ -33,6 +33,7 @@ const Node = struct {
     interaction: ops.InteractionState = .{},
     text_content: []u8 = &.{},
     image_src: []u8 = &.{},
+    image_size: mount.Size = .{ .w = 0, .h = 0 },
     image_fit: ops.ImageFit = .contain,
     input_value: []u8 = &.{},
     input_placeholder: []u8 = &.{},
@@ -226,7 +227,9 @@ pub const Core = struct {
                     try self.pending_strings.append(self.alloc, d);
                     break :blk d;
                 } else null;
-                try self.pending_ops.append(self.alloc, .{ .set_image = .{ .id = si.id, .src = duped, .fit = si.fit } });
+                var image = si;
+                image.src = duped;
+                try self.pending_ops.append(self.alloc, .{ .set_image = image });
             },
             .set_class => |sc| {
                 const duped = try self.alloc.dupe(u8, sc.class_name);
@@ -852,6 +855,12 @@ pub const Core = struct {
             .set_image => |si| {
                 const node = self.getNodeMut(si.id) orelse return;
                 if (si.src) |src| {
+                    const w = if (std.math.isFinite(si.width)) @max(0, si.width) else 0;
+                    const h = if (std.math.isFinite(si.height)) @max(0, si.height) else 0;
+                    if (w != node.image_size.w or h != node.image_size.h) {
+                        node.image_size = .{ .w = w, .h = h };
+                        try self.applyEffectiveStyle(si.id);
+                    }
                     if (!std.mem.eql(u8, node.image_src, src)) {
                         if (node.image_src.len > 0) self.alloc.free(node.image_src);
                         node.image_src = try self.alloc.dupe(u8, src);
@@ -1042,7 +1051,8 @@ pub const Core = struct {
             try items.append(self.alloc, .{ .image = .{
                 .id = id,
                 .src = src_dup,
-                .fit = node.image_fit,
+                .fit = node.style.object_fit orelse node.image_fit,
+                .tint = node.style.tint_color,
             } });
         }
 
@@ -1180,6 +1190,14 @@ pub const Core = struct {
             if (merged.width == .auto) merged.width = .{ .px = self.viewport.w };
             if (merged.height == .auto) merged.height = .{ .px = self.viewport.h };
         }
+        if (node.tag == .image) {
+            if (!std.meta.eql(merged.tint_color, old_style.tint_color) or merged.object_fit != old_style.object_fit) node.image_dirty = true;
+            const size = node.image_size;
+            if (size.w > 0 and size.h > 0) {
+                if (merged.width == .auto) merged.width = .{ .px = if (merged.height == .px) merged.height.px * size.w / size.h else size.w };
+                if (merged.height == .auto) merged.height = .{ .px = if (merged.width == .px) merged.width.px * size.h / size.w else size.h };
+            }
+        }
         node.style = merged;
         if (!old_style.layoutEql(merged)) {
             if (node.scroll_content_taffy_id) |ctid| {
@@ -1281,6 +1299,8 @@ fn mergeInlineStyle(base: ops.Style, inl: ops.Style) ops.Style {
     if (inl.corner_radius != def.corner_radius) out.corner_radius = inl.corner_radius;
     if (inl.opacity != def.opacity) out.opacity = inl.opacity;
     if (inl.transition_ms != def.transition_ms) out.transition_ms = inl.transition_ms;
+    out.tint_color = inl.tint_color;
+    out.object_fit = inl.object_fit;
     if (!inl.text_color.eql(def.text_color)) out.text_color = inl.text_color;
     if (inl.font_size != def.font_size) out.font_size = inl.font_size;
     if (inl.font_bold != def.font_bold) out.font_bold = inl.font_bold;

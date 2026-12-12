@@ -43,6 +43,20 @@ pub const Store = struct {
         return store;
     }
 
+    pub fn image(self: *const Store, url: []const u8, scale: f32) ?Asset {
+        var best = self.files.get(url) orelse return null;
+        const ext = std.fs.path.extension(url);
+        if (scale <= 1 or std.ascii.eqlIgnoreCase(ext, ".svg")) return best;
+        const stem = url[0 .. url.len - ext.len];
+        var buf: [std.fs.max_path_bytes + 32]u8 = undefined;
+        for ([_]f32{ 1.5, 2, 3, 4 }) |ratio| {
+            const variant = std.fmt.bufPrint(&buf, "{s}@{d}x{s}", .{ stem, ratio, ext }) catch break;
+            best = self.files.get(variant) orelse continue;
+            if (ratio >= scale) break;
+        }
+        return best;
+    }
+
     pub fn retain(self: *Store) *Store {
         _ = self.refs.fetchAdd(1, .monotonic);
         return self;

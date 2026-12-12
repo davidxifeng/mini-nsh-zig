@@ -78,7 +78,7 @@ pub const MountItem = union(enum) {
         track_focus: bool,
         disabled: bool,
     },
-    image: struct { id: ops.NodeId, src: []const u8, fit: ops.ImageFit },
+    image: struct { id: ops.NodeId, src: []const u8, fit: ops.ImageFit, tint: ?ops.Color = null },
     input_value: struct { id: ops.NodeId, value: []const u8 },
     input_placeholder: struct { id: ops.NodeId, text: []const u8 },
     input_max_length: struct { id: ops.NodeId, max_length: u32 },

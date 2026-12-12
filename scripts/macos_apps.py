@@ -1,0 +1,135 @@
+"""Read-only probes against the three macOS applications in sibling checkouts.
+
+Use --entries for an additional strict check of the real App.tsx graphs.
+Only the isolated fixtures run, never application startup or external services.
+"""
+import argparse
+from pathlib import Path
+import shutil
+import struct
+import subprocess
+import tempfile
+
+from PIL import Image
+
+repo = Path(__file__).resolve().parents[1]
+parser = argparse.ArgumentParser()
+parser.add_argument("--apps", type=Path, default=repo.parent)
+parser.add_argument("--entries", action="store_true")
+parser.add_argument("--bin", type=Path, default=repo / "zig-out/bin/mini-nsh-zig")
+args = parser.parse_args()
+apps = args.apps.resolve()
+app = args.bin.resolve()
+
+
+def run(*argv):
+    subprocess.run([app, *argv], check=True, timeout=45)
+
+
+def copy(root, project, *patterns):
+    base = apps / project
+    for pattern in patterns:
+        matches = list(base.glob(pattern))
+        assert matches, (project, pattern)
+        for src in matches:
+            out = root / src.relative_to(base)
+            out.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(src, out)
+
+
+def probe(directory, name, source, steps, setup, verify=None):
+    root = directory / name
+    root.mkdir()
+    setup(root)
+    entry = root / "App.tsx"
+    entry.write_text(source)
+    archive = directory / f"{name}.nshbc"
+    print(f"== {name} ==", flush=True)
+    run("--headless", "--tsx", entry, *steps)
+    run("--compile", entry, "-o", archive)
+    data = archive.read_bytes()
+    if data[:5] == b"NSHB\x03":
+        offset = 12 + struct.unpack_from("<I", data, 8)[0]
+        seen = set()
+        while offset < len(data):
+            n, size = struct.unpack_from("<II", data, offset)
+            offset += 8
+            url = data[offset:offset+n].decode()
+            assert url.startswith("asset:/") and url not in seen
+            seen.add(url)
+            offset += n
+            path = (root / url[7:]).resolve()
+            assert path.is_relative_to(root) and path.read_bytes() == data[offset:offset+size], url
+            offset += size
+        expected = {"asset:/" + str(p.relative_to(root)) for p in (root / "assets").rglob("*") if p.is_file()}
+        assert seen == expected, seen ^ expected
+        print(f"checked {len(seen)} bundled assets", flush=True)
+    shutil.rmtree(root)
+    run("--headless", "--bytecode", archive, *steps)
+    if verify:
+        verify(archive)
+
+
+def resources(root):
+    copy(root, "sakura", "theme.json")
+    copy(root, "mymd", "src/ui/Icon.tsx", "assets/icons/*.svg", "assets/app-logos/thread.png")
+    copy(root, "livliv-nsh", "src/kujiraPerformances.ts", "assets/voices/kujira_*.wav")
+
+
+def pixels(archive):
+    shot = archive.with_suffix(".png")
+    for toggle in (False, True):
+        steps = ["--press-id", "toggle"] if toggle else []
+        run("--headless", "--bytecode", archive, "--viewport", "260x180", *steps, "--screenshot", shot)
+        with Image.open(shot) as png:
+            image = png.convert("RGB")
+            scale = image.width // 260
+            r, g, b = image.getpixel((24 * scale, 24 * scale))
+            assert (b > 180 and r < 90) if toggle else (r > 180 and b < 90), (r, g, b)
+            logo = image.crop((0, 48 * scale, 64 * scale, 112 * scale))
+            assert len(logo.getcolors(1000000)) > 40, "missing raster logo"
+
+
+def entries(directory):
+    failed = []
+    for name in ("sakura", "livliv-nsh", "mymd"):
+        result = subprocess.run([app, "--compile", apps / name / "App.tsx", "-o", directory / (name + ".nshbc")],
+                                capture_output=True, text=True, timeout=120)
+        print(name, result.returncode, *result.stderr.splitlines()[:2])
+        if result.returncode:
+            failed.append(name)
+    if failed:
+        raise SystemExit("entry compilation incomplete: " + ", ".join(failed))
+
+
+with tempfile.TemporaryDirectory() as tmp:
+    directory = Path(tmp).resolve()
+    probe(directory, "search", """
+import { mount, signal, Text, View } from "nsh";
+import { librarySearch } from "./src/ui/librarySearch";
+const query = signal("old"), calls = signal(0);
+const vault = { async searchContent(q:string) { calls.set(calls()+1); return [q]; } };
+const state = librarySearch(() => vault, query, () => 0);
+mount(() => <View onPress={() => query.set("final")} testID="update">
+  <Text>{calls()}:{String(state.pending())}:{state.matches().join(",")}</Text>
+</View>);
+""", ["--expect-text", "0:true:", "--advance-ms", "150", "--press-id", "update",
+      "--advance-ms", "199", "--expect-text", "0:true:", "--advance-ms", "1", "--expect-text", "1:false:final"],
+          lambda root: copy(root, "mymd", "src/ui/librarySearch.ts"))
+    probe(directory, "resources", """
+import { mount, signal, View, Text, Image } from "nsh";
+import { Icon } from "./src/ui/Icon";
+import { KUJIRA_VOICES } from "./src/kujiraPerformances";
+import theme from "./theme.json";
+import logo from "./assets/app-logos/thread.png";
+const blue = signal(false);
+mount(() => <View testID="toggle" onPress={() => blue.set(true)} style={{backgroundColor:"#ffffff",width:260,height:180}}>
+  <Icon name="star" size={48} color={blue() ? "#1629de" : "#e01b24"} />
+  <Image src={logo} testID="logo" style={{width:64}}/>
+  <Text>{KUJIRA_VOICES[0].url}</Text>
+  <Text>{theme.cssVars.theme.radius} {logo.size.width}</Text>
+</View>);
+""", ["--viewport", "260x180", "--expect-frame", "logo 0 48 64 64",
+      "--expect-text", "asset:/assets/voices/kujira_greeting.wav", "--expect-text", "8px 1024"], resources, pixels)
+    if args.entries:
+        entries(directory)

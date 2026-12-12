@@ -53,6 +53,8 @@ declare module "nsh" {
     borderRadius?: number;
     opacity?: number;
     transitionMs?: number;
+    tintColor?: Color;
+    objectFit?: "contain" | "cover" | "fill";
     color?: Color;
     fontSize?: number;
     fontWeight?: "normal" | "bold" | "600" | "700";

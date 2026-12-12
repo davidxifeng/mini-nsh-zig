@@ -87,6 +87,9 @@ const NshJsStyle = extern struct {
     has_transition_ms: u8,
     transition_ms: u16,
 
+    has_tint: u8,
+    tint_rgba: [4]f32,
+    object_fit: u8,
     has_text_color: u8,
     text_rgba: [4]f32,
     has_font_size: u8,
@@ -139,7 +142,7 @@ const NshJsHostCallbacks = extern struct {
     delete_node: *const fn (?*anyopaque, u32) callconv(.c) void,
     set_test_id: ?*const fn (?*anyopaque, u32, [*]const u8, usize) callconv(.c) void,
     set_text: *const fn (?*anyopaque, u32, [*]const u8, usize) callconv(.c) void,
-    set_image: *const fn (?*anyopaque, u32, ?[*]const u8, usize, u8) callconv(.c) void,
+    set_image: *const fn (?*anyopaque, u32, ?[*]const u8, usize, u8, f32, f32) callconv(.c) void,
     set_input_value: *const fn (?*anyopaque, u32, [*]const u8, usize) callconv(.c) void,
     set_input_placeholder: *const fn (?*anyopaque, u32, [*]const u8, usize) callconv(.c) void,
     set_style: *const fn (?*anyopaque, u32, *const NshJsStyle) callconv(.c) void,
@@ -554,7 +557,7 @@ pub const QuickJsRuntime = struct {
         self.core.pushOp(.{ .set_text = .{ .id = id, .text = ptr[0..len] } }) catch {};
     }
 
-    fn cbSetImage(userdata: ?*anyopaque, id: u32, src_ptr: ?[*]const u8, src_len: usize, fit_raw: u8) callconv(.c) void {
+    fn cbSetImage(userdata: ?*anyopaque, id: u32, src_ptr: ?[*]const u8, src_len: usize, fit_raw: u8, width: f32, height: f32) callconv(.c) void {
         const self = fromPtr(userdata);
         const src: ?[]const u8 = if (src_ptr) |p| p[0..src_len] else null;
         const fit: ?ops.ImageFit = switch (fit_raw) {
@@ -563,7 +566,7 @@ pub const QuickJsRuntime = struct {
             2 => .fill,
             else => null,
         };
-        self.core.pushOp(.{ .set_image = .{ .id = id, .src = src, .fit = fit } }) catch {};
+        self.core.pushOp(.{ .set_image = .{ .id = id, .src = src, .fit = fit, .width = width, .height = height } }) catch {};
     }
 
     fn cbSetInputValue(userdata: ?*anyopaque, id: u32, ptr: [*]const u8, len: usize) callconv(.c) void {
@@ -659,6 +662,8 @@ pub const QuickJsRuntime = struct {
         if (js_st.has_corner_radius != 0) style.corner_radius = js_st.corner_radius;
         if (js_st.has_opacity != 0) style.opacity = js_st.opacity;
         if (js_st.has_transition_ms != 0) style.transition_ms = js_st.transition_ms;
+        if (js_st.has_tint != 0) style.tint_color = toColor(js_st.tint_rgba);
+        if (js_st.object_fit != 0) style.object_fit = @fromBackingInt(@intCast(js_st.object_fit - 1));
         if (js_st.has_text_color != 0) style.text_color = toColor(js_st.text_rgba);
         if (js_st.has_font_size != 0) style.font_size = js_st.font_size;
         if (js_st.has_font_bold != 0) style.font_bold = (js_st.font_bold != 0);
