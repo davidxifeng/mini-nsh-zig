@@ -27,6 +27,11 @@ with tempfile.TemporaryDirectory() as temp:
     probe = root / "adapter"
     subprocess.run(["clang", repo / "tests/native/gpu.c", "-o", probe], check=True)
     subprocess.run([probe, plugin], timeout=35, check=True)
+    # The real player reports dimensions and bound renderers. Switching
+    # handles and replacing the branch must retire the previous binding.
+    lifetime = repo / "tests/native/GpuLifetime.tsx"
+    run("--smoke-test", "--tsx", lifetime, *(["--next-frame", "--press-id", "check"] * 4),
+        "--expect-text", "Step 4")
     source = repo / "tests/native/Shader.tsx"
     archive = root / "shader.nshbc"
     shot = root / "shader.png"

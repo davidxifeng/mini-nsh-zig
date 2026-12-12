@@ -987,6 +987,10 @@ static void apply_frame_immediate(NshHostView* v, NSRect rect) {
     if (v.imageLayer != nil) {
         [CATransaction begin];
         [CATransaction setDisableActions:YES];
+        // A paused renderer still owes a new frame at the new resolution.
+        // Keep the old layer visible during interactive resize only.
+        if (v.tagKind != 4 && v.surfacePtr && v.surfacePtr->offscreen &&
+            !NSEqualSizes(v.imageLayer.bounds.size, v.bounds.size)) v.imageLayer.contents = nil;
         v.imageLayer.frame = v.bounds;
         v.imageLayer.mask.frame = v.imageLayer.bounds;
         [CATransaction commit];
