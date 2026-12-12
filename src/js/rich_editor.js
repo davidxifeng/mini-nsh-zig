@@ -531,8 +531,14 @@ export class RichEditorSession {
             a === b && a.node.type !== "codeBlock") {
           const block = blocks[0], tail = block.content?.at(-1);
           if (tail?.type === "text" && !tail.marks?.length) {
-            const title = block.type === "paragraph" && block.content.length === 1 && /^(#{1,6}) /.exec(tail.text);
-            if (title) {
+            const atStart = block.type === "paragraph" && block.content.length === 1;
+            const title = atStart && /^(#{1,6}) /.exec(tail.text);
+            const fence = atStart && /^\x60{3}([\w+#.-]*)\s$/.exec(tail.text);
+            if (fence) {
+              blocks[0] = richContainer("codeBlock",[],fence[1] ? {language:fence[1]} : null);
+              cursor -= tail.text.length;
+              stored = [];
+            } else if (title) {
               const level = title[1].length, rest = tail.text.slice(level+1);
               blocks[0] = richContainer("heading",rest ? [richTextNode(rest)] : [],{level});
               cursor -= level+1;

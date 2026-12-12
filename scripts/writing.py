@@ -120,6 +120,26 @@ mount(() => <Text>{passed} passed</Text>);
                 "--expect-id", "writing-yaml", "--expect-id", "writing-footnoteRef", "--expect-text", paste,
                 "--editor", 'writing-editor {"key":"undo"}', "--editor", 'writing-editor {"expect":""}',
                 "--editor", 'writing-editor {"key":"redo"}', "--expect-text", paste)
+        writing("", *type_chars("前后"), "--editor", 'writing-editor {"select":[1,1]}',
+                "--editor", 'writing-editor {"pasteText":"$x$"}', "--expect-id", "writing-formula",
+                "--expect-text", "前$x$后", "--editor", 'writing-editor {"select":[3,3]}',
+                "--editor", 'writing-editor {"key":"enter"}', *type_chars("``` "),
+                "--editor", 'writing-editor {"pasteText":"$y$"}',
+                "--editor", r'writing-editor {"expect":"前\ufffc后\n$y$"}',
+                "--expect-text", "前$x$后\n\n```\n$y$\n```")
+        math = "开头\n\n$$\nx^2\n$$\n\n结尾"
+        draft = math.replace("x^2", "y^3")
+        preview = ("--press-id", "writing-math", "--focus-id", "writing-part-input", "--expect-input", "writing-part-input x^2",
+                   "--fill-id", "writing-part-input y^3", "--expect-id", "writing-equation", "--expect-text", draft)
+        writing(math, *preview, "--key", "escape", "--expect-no-id", "writing-part-input", "--expect-text", math,
+                *preview, "--key", "mod+enter", "--expect-no-id", "writing-part-input", "--expect-text", draft,
+                "--editor", 'writing-editor {"key":"undo"}', "--expect-text", math)
+        html = "# 标题\n\n<div>原文</div>\n\n**正文**"
+        writing(html, "--press-id", "writing-html", "--expect-input", "writing-part-input <div>原文</div>",
+                "--fill-id", "writing-part-input <div>新内容</div>", "--press-id", "mode-edit",
+                "--editor", "document-editor " + json.dumps(dict(expect=html.replace("原文", "新内容"))),
+                "--press-id", "mode-write", "--press-id", "writing-html",
+                "--expect-input", "writing-part-input <div>新内容</div>")
         mixed = "正文[^x]、$x^2$ 和 [甲][a]。\n\n[^x]: 解释\n\n[a]: ./a.md\n"
         expected = mixed
         parts = []
