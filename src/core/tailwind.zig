@@ -150,6 +150,10 @@ fn applyBaseToken(resolver: Resolver, out: *ParsedClasses, tok: []const u8) void
     } else if (std.mem.eql(u8, tok, "hidden")) {
         out.style.display = .none;
         out.has_display = true;
+    } else if (std.mem.eql(u8, tok, "overflow-hidden") or std.mem.eql(u8, tok, "overflow-clip")) {
+        out.style.overflow = .hidden;
+    } else if (std.mem.eql(u8, tok, "overflow-visible")) {
+        out.style.overflow = .visible;
     } else if (std.mem.eql(u8, tok, "flex-row")) {
         out.style.flex_direction = .row;
         out.has_flex_direction = true;

@@ -175,6 +175,7 @@ fn to_style(s: &TaffyStyle) -> Style {
     let overflow_y = match s.overflow_y {
         1 => Overflow::Hidden,
         2 => Overflow::Scroll,
+        3 => Overflow::Clip,
         _ => Overflow::Visible,
     };
 
@@ -182,7 +183,7 @@ fn to_style(s: &TaffyStyle) -> Style {
         display,
         position,
         overflow: taffy::Point {
-            x: Overflow::Visible,
+            x: if s.overflow_y == 3 { Overflow::Clip } else { Overflow::Visible },
             y: overflow_y,
         },
         flex_direction,

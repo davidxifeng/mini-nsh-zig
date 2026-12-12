@@ -67,6 +67,7 @@ void macos_view_set_visual(
     float corner_radius,
     float opacity,
     uint8_t pointer_events,
+    uint8_t overflow,
     const NshOutline *outline,
     uint16_t transition_ms
 );

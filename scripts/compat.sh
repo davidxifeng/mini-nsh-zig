@@ -81,6 +81,11 @@ run_case tests/compat/AccessibleGroups.tsx --viewport 340x260 \
   --press-id disable --expect-accessibility 'orb {"focusable":false}' \
   --expect-accessibility 'details {"element":false}' --press-id disable \
   --expect-accessibility 'details {"element":true,"children":1}' --expect-accessibility 'orb {"focusable":true}'
+run_case tests/compat/Overflow.tsx --viewport 240x240 \
+  --expect-layer 'box clipped 1' --expect-frame 'child 0 0 120 40' --expect-layer 'rounded clipped 0' \
+  --expect-layer 'static clipped 1' --expect-layer 'utility clipped 1' --expect-layer 'viewport clipped 1' \
+  --press-id toggle --expect-layer 'box clipped 0' --expect-layer 'utility clipped 0' \
+  --expect-frame 'child 0 0 120 40' --press-id toggle --expect-layer 'box clipped 1' --expect-layer 'utility clipped 1'
 run_case tests/compat/FlexLines.tsx --viewport 320x240 \
   --expect-frame 'first 0 0 48 20' --expect-frame 'second 52 0 48 20' --expect-frame 'third 0 24 48 20' \
   --expect-frame 'short 100 15 20 10' --expect-frame 'tall 80 0 20 25' --expect-frame 'top 60 0 20 10' \

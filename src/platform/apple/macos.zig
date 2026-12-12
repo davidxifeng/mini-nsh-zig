@@ -81,6 +81,7 @@ const macos_c = struct {
         corner_radius: f32,
         opacity: f32,
         pointer_events: u8,
+        overflow: u8,
         outline: *const ops.Outline,
         transition_ms: u16,
     ) void;
@@ -525,6 +526,7 @@ pub const MacosBackend = struct {
                             vs.style.corner_radius,
                             vs.style.opacity,
                             @backingInt(vs.style.pointer_events),
+                            @backingInt(vs.style.overflow),
                             &vs.style.outline,
                             vs.style.transition_ms,
                         );

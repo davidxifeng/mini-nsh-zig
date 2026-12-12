@@ -216,6 +216,7 @@ pub const StateStyle = struct {
     }
 };
 
+pub const Overflow = enum(u8) { unspecified, visible, hidden };
 pub const PointerEvents = enum(u8) { inherit, auto, none, box_none, box_only };
 
 /// Matches paragraph.h. Positioning changes only invalidate painting.
@@ -246,6 +247,7 @@ pub const Paragraph = extern struct {
 
 pub const Style = struct {
     pointer_events: PointerEvents = .inherit,
+    overflow: Overflow = .unspecified,
     // Layout
     absolute: ?bool = null,
     // Clockwise from top. Distinguish an unspecified edge from explicit auto.
@@ -310,7 +312,7 @@ pub const Style = struct {
     pub const size_fields = .{ "width", "height", "min_width", "min_height", "max_width", "max_height" };
 
     pub fn layoutEql(a: Style, b: Style) bool {
-        return a.display == b.display and
+        return a.display == b.display and (a.overflow == .hidden) == (b.overflow == .hidden) and
             a.absolute == b.absolute and std.meta.eql(a.inset, b.inset) and
             std.meta.eql(a.flex_basis, b.flex_basis) and
             a.flex_direction == b.flex_direction and
@@ -342,6 +344,7 @@ pub const Style = struct {
             .corner_radius = self.corner_radius,
             .opacity = self.opacity,
             .pointer_events = self.pointer_events,
+            .overflow = self.overflow,
         };
         if (state.hovered) {
             if (self.hover_bg) |v| out.bg = v;
@@ -363,6 +366,7 @@ pub const Style = struct {
 
 pub const VisualStyle = struct {
     pointer_events: PointerEvents = .inherit,
+    overflow: Overflow = .unspecified,
     bg: ?Color = null,
     border_color: ?Color = null,
     border_width: f32 = 0,
@@ -378,7 +382,7 @@ pub const VisualStyle = struct {
             bc_eq and std.meta.eql(a.outline, b.outline) and
             a.border_width == b.border_width and
             a.corner_radius == b.corner_radius and
-            a.pointer_events == b.pointer_events and
+            a.pointer_events == b.pointer_events and a.overflow == b.overflow and
             a.opacity == b.opacity and
             a.transition_ms == b.transition_ms;
     }

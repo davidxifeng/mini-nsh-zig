@@ -740,11 +740,13 @@ static void parse_style_obj(JSContext* ctx, JSValue obj, NshJsStyle* st) {
         JS_FreeValue(ctx, v);
     }
     static const char *const directions[] = {"row","column","row-reverse","column-reverse",NULL};
+    static const char *const clipping[] = {"visible","hidden",NULL};
     static const char *const wraps[] = {"nowrap","wrap","wrap-reverse",NULL};
     static const char *const alignments[] = {"auto","flex-start","flex-end","center","stretch","baseline",
                                              "start","end","self-start","self-end","normal",NULL};
     uint8_t option;
     if (style_enum(ctx,obj,"flexDirection",directions,&st->flex_direction)) st->has_flex_direction = 1;
+    if (style_enum(ctx,obj,"overflow",clipping,&option)) st->overflow = option + 1;
     if (style_enum(ctx,obj,"flexWrap",wraps,&option)) st->flex_wrap = option + 1;
     if (style_enum(ctx,obj,"alignItems",alignments,&st->align_items)) st->has_align_items = 1;
     if (style_enum(ctx,obj,"alignSelf",alignments,&option)) st->align_self = option + 1;

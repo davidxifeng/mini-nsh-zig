@@ -36,7 +36,7 @@
 @property (nonatomic, assign) uint8_t tagKind;
 @property (nonatomic, weak) NSView *returnFocus;
 @property (nonatomic, weak) NshHostView *popupOwner;
-@property (nonatomic, assign) uint8_t pointerEvents;
+@property (nonatomic, assign) uint8_t pointerEvents, overflowMode;
 @property (nonatomic, weak) NshHostView *activeDialog; // only set on a window root
 @property (nonatomic, assign) NshMacSurface* surfacePtr;
 
@@ -1523,6 +1523,7 @@ void macos_view_set_visual(
     float corner_radius,
     float opacity,
     uint8_t pointer_events,
+    uint8_t overflow,
     const NshOutline *outline,
     uint16_t transition_ms
 ) {
@@ -1531,6 +1532,10 @@ void macos_view_set_visual(
     if (!v || !v.layer) return;
 
     v.pointerEvents = pointer_events;
+    if (v.overflowMode != overflow) {
+        v.overflowMode = overflow;
+        outline_clip(v);
+    }
     if (outline->width > 0 || v.outlineLayer) set_outline(v,outline);
     if (!surface->offscreen && !(surface->accessibility & 1) && transition_ms > 0 && v.hasInitialVisual) {
         v.fromBgR = v.hasCurBg ? v.curBgR : bg_r;

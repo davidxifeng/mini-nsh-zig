@@ -426,6 +426,7 @@ declare module "nsh" {
   export interface Style {
     display?: "flex" | "block" | "none";
     flexDirection?: "row" | "column" | "row-reverse" | "column-reverse";
+    overflow?: "visible" | "hidden";
     flexWrap?: "nowrap" | "wrap" | "wrap-reverse";
     justifyContent?: "flex-start" | "flex-end" | "center" | "space-between" | "space-around" | "space-evenly";
     alignSelf?: "auto" | "flex-start" | "flex-end" | "center" | "stretch" | "baseline" | "start" | "end" | "self-start" | "self-end" | "normal";
