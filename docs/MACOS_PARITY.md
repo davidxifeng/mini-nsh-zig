@@ -355,6 +355,10 @@ On this Apple M3, 11 alternating untraced ReleaseFast runs per build compared `e
 
 The trace matches the initial commit to offscreen mount 1. Asynchronous work such as loading the model can continue after that mount. The OS can reuse filesystem caches between runs. Use these phase timings for diagnosis only. They exclude visible presentation and include trace overhead.
 
+## GPU frame comparisons
+
+The [GPU checks](../scripts/gpu.py) read five frames from one paused shader in the same VM. They verify the starting color twice, the animated midpoint, a blue replacement and the final color after rebinding. A paused shader can collect the previous readback while submitting a new one. In offscreen mode the adapter waits for the last outstanding readback before displaying a changed slot. Time-driven shaders and visible windows continue presenting frames as they arrive. A second fixture changes only the left half of an image and checks the area and location of the difference.
+
 ## Overlapping Sakura avatar selections
 
 Run `python3 scripts/avatar_selection.py "$livliv" "$sakura" "$bridge"` with the three trusted adapters for livliv-nsh-native, sakura-native and nsh-zig. The [probe](../tests/native/AvatarSelection.tsx) copies the real store, services and two model files into a temporary project. It checks the controller, store, selected path, revision and a nonempty GPU frame after selecting VRM while LivLiv loads and then reversing the order. It also retries a failed replacement and unloads during a pending read.

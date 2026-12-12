@@ -701,12 +701,17 @@ pub const Plan = struct {
                 var args = std.mem.tokenizeScalar(u8, label, ' ');
                 const selector = args.next() orelse return error.InvalidGpuSample;
                 const name = args.next() orelse return error.InvalidGpuSample;
-                const live = if (args.next()) |mode| std.mem.eql(u8, mode, "live") or return error.InvalidGpuSample else false;
+                var frames: u8 = 0;
+                if (args.next()) |mode| {
+                    if (!std.mem.eql(u8, mode, "live")) return error.InvalidGpuSample;
+                    frames = if (args.next()) |n| std.fmt.parseInt(u8, n, 10) catch return error.InvalidGpuSample else 2;
+                    if (frames < 2 or frames > 60) return error.InvalidGpuSample;
+                }
                 if (args.next() != null or name.len > 64) return error.InvalidGpuSample;
                 for (name) |c| if (!std.ascii.isAlphanumeric(c) and c != '-' and c != '_') return error.InvalidGpuSample;
                 const id = try find(&eng.core, selector, false, true) orelse return error.TestTargetMissing;
                 try surface.testGpuFrame();
-                try surface.sampleGpu(id, name, live);
+                try surface.sampleGpu(id, name, frames);
                 continue;
             }
             if (step == .expect_animated or step == .expect_layer) {

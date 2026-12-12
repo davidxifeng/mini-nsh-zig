@@ -395,6 +395,9 @@ extern "C" fn tick_with_events(
             }
             continue;
         };
+        // Source or props changes already clear the host image in set().
+        // Samples only need a clear when a slot actually schedules a draw.
+        let sampled = !fill.dirty && fill.samples_dirty;
         if fill.dirty {
             fill.bind(shader.clone());
         }
@@ -407,14 +410,27 @@ extern "C" fn tick_with_events(
             }
             fill.samples_dirty = false;
         }
-        if fill.view.wants_frame() && fill.view.render(device, now) {
+        if !fill.view.wants_frame() {
+            continue;
+        }
+        let produced = fill.view.render(device, now);
+        let pending = fill.view.wants_frame();
+        // render() may collect the previous readback while submitting the
+        // changed uniforms. Paused layers have a finite queue. In tests
+        // invalidate their old image and only expose the final result.
+        // A no-op slot write above leaves the existing image intact.
+        if s.readback && pending && !fill.view.animates() {
+            if sampled {
+                present(ctx, id, null(), null(), 0, 0, 0);
+            }
+        } else if produced {
             if let Some(io) = fill.view.surface() {
                 present(ctx, id, std::ptr::from_ref(io).cast(), null(), 0, 0, 0);
             } else {
                 pixels(id, fill.view.frame());
             }
         }
-        more |= fill.view.wants_frame();
+        more |= pending;
     }
     more
 }

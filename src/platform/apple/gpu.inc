@@ -27,6 +27,10 @@ bool macos_gpu_available(void) {
     const NshGpuApi *api;
     NshGpuTickEvents tickEvents;
     void *context;
+    // One bounded comparison grid, allocated by explicit offscreen samples only.
+    NSMutableData *sampleGrid;
+    uint32_t sampleNode;
+    size_t sampleWidth, sampleHeight;
 }
 @end
 @implementation NshGpuDriver
@@ -40,6 +44,7 @@ void macos_gpu_revisit(NshMacSurface *s) {
 static void gpu_remove(NshMacSurface *s, uint32_t node) {
     NshGpuDriver *driver = s->gpuViews[@(node)];
     if (!driver) return;
+    if (driver->sampleNode == node) driver->sampleGrid = nil;
     driver->api->remove(driver->context, node);
     [s->gpuViews removeObjectForKey:@(node)];
     if (s->traceId) fprintf(stderr, "[trace] gpu_remove=%u remaining=%zu\n", node, (size_t)s->gpuViews.count);
@@ -201,7 +206,7 @@ bool macos_gpu_snapshot(NshMacSurface *s) {
 
 // Test-only measurements of the renderer's own RGBA image, before AppKit
 // composition. A live sample skips a frame that may already be in flight.
-uint8_t macos_gpu_sample(NshMacSurface *s, uint32_t parent, bool live, uint64_t result[4]) {
+uint8_t macos_gpu_sample(NshMacSurface *s, uint32_t parent, uint8_t frames, uint64_t result[10]) {
     if (!s || !s->offscreen) return 0;
     NshHostView *root = s->views[@(parent)], *target = nil;
     if (!root) return 0;
@@ -212,9 +217,9 @@ uint8_t macos_gpu_sample(NshMacSurface *s, uint32_t parent, bool live, uint64_t 
         target = view;
     }
     if (!target) return 0;
-    if (live) {
+    if (frames) {
         const CFTimeInterval deadline = CACurrentMediaTime() + 3;
-        for (int i = 0; i < 2; ++i) {
+        for (int i = 0; i < frames; ++i) {
             id previous = target.imageLayer.contents;
             do {
                 gpu_tick(s);
@@ -230,14 +235,51 @@ uint8_t macos_gpu_sample(NshMacSurface *s, uint32_t parent, bool live, uint64_t 
     CFDataRef data = CGDataProviderCopyData(CGImageGetDataProvider(image));
     if (!data) return 0;
     const uint8_t *bytes = CFDataGetBytePtr(data);
-    uint64_t samples = 0, visible = 0, totalX = 0, totalY = 0;
+    // Preserve the four-pixel coverage grid. Compare at most 256 x 256
+    // premultiplied RGBA samples, ignoring row padding and very small noise.
+    NshGpuDriver *driver = s->gpuViews[@(target.nodeId)];
+    const size_t stepX = 4 * MAX(1, (width + 1023) / 1024);
+    const size_t stepY = 4 * MAX(1, (height + 1023) / 1024);
+    const BOOL compare = driver->sampleGrid && driver->sampleNode == target.nodeId &&
+        driver->sampleWidth == width && driver->sampleHeight == height;
+    if (!compare) {
+        const size_t count = ((width + stepX - 1) / stepX) * ((height + stepY - 1) / stepY);
+        driver->sampleGrid = [NSMutableData dataWithLength:count * 4];
+        driver->sampleNode = target.nodeId;
+        driver->sampleWidth = width;
+        driver->sampleHeight = height;
+    }
+    uint8_t *previous = driver->sampleGrid.mutableBytes;
+    uint64_t samples = 0, visible = 0, totalX = 0, totalY = 0, rgb[3] = {0};
+    uint64_t compared = 0, changed = 0, changeX = 0, changeY = 0;
     for (size_t y = 0; y < height; y += 4) {
+        const uint8_t *row = bytes + y * stride;
         for (size_t x = 0; x < width; x += 4) {
+            const uint8_t *pixel = row + x * 4;
             ++samples;
-            if (bytes[y * stride + x * 4 + 3] < 128) continue;
+            if (pixel[3] < 128) continue;
             ++visible;
             totalX += x;
             totalY += y;
+            for (int c = 0; c < 3; ++c) rgb[c] += pixel[c];
+        }
+    }
+    for (size_t y = 0; y < height; y += stepY) {
+        const uint8_t *row = bytes + y * stride;
+        for (size_t x = 0; x < width; x += stepX) {
+            const uint8_t *pixel = row + x * 4;
+            if (compare) {
+                ++compared;
+                for (int c = 0; c < 4; ++c) {
+                    if (abs(pixel[c] - previous[c]) <= 8) continue;
+                    ++changed;
+                    changeX += x;
+                    changeY += y;
+                    break;
+                }
+            }
+            memcpy(previous, pixel, 4);
+            previous += 4;
         }
     }
     CFRelease(data);
@@ -246,5 +288,9 @@ uint8_t macos_gpu_sample(NshMacSurface *s, uint32_t parent, bool live, uint64_t 
     result[1] = visible * 10000 / samples;
     result[2] = visible ? totalX * 10000 / (visible * width) : 0;
     result[3] = visible ? totalY * 10000 / (visible * height) : 0;
+    for (int c = 0; c < 3; ++c) result[4 + c] = visible ? rgb[c] / visible : 0;
+    result[7] = compared ? changed * 10000 / compared : UINT64_MAX;
+    result[8] = changed ? changeX * 10000 / (changed * width) : 0;
+    result[9] = changed ? changeY * 10000 / (changed * height) : 0;
     return 1;
 }

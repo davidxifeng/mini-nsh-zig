@@ -34,7 +34,8 @@ with tempfile.TemporaryDirectory() as temp:
         "--expect-text", "Step 4")
     # The sample counts the renderer's alpha, independent of AppKit's background.
     sample = [*app, "--headless", "--tsx", repo / "tests/native/GpuSample.tsx"]
-    check = subprocess.run([*sample, "--sample-gpu", "left a", "--sample-gpu", "right b"],
+    check = subprocess.run([*sample, "--sample-gpu", "left a", "--press-id", "paint",
+                            "--sample-gpu", "left painted", "--sample-gpu", "right b"],
                            text=True, stderr=subprocess.PIPE, timeout=35)
     assert check.returncode == 0, check.stderr
     pairs = re.findall(r"sample=([ab]) node=\d+ coverage=(\d+) center_x=(\d+) center_y=(\d+)", check.stderr)
@@ -42,8 +43,12 @@ with tempfile.TemporaryDirectory() as temp:
     for key, area, x, y in pairs:
         assert abs(int(area) - 5000) <= 350 and abs(int(y) - 5000) <= 400, pairs
         assert abs(int(x) - (2500 if key == "a" else 7500)) <= 400, pairs
-    for target, error in (("pair", "AmbiguousGpuTarget"), ("empty", "MissingGpuFrame")):
-        failed = subprocess.run([*sample, "--sample-gpu", target + " sample"],
+    diff = re.search(r"sample=painted .*rgb=255,0,0 changed=(\d+) change_x=(\d+) change_y=(\d+)", check.stderr)
+    assert diff and all(abs(int(n) - want) < 400 for n, want in zip(diff.groups(), (5000, 2500, 5000))), check.stderr
+    assert re.search(r"sample=b .*changed=-1 ", check.stderr), check.stderr
+    for target, error in (("pair sample", "AmbiguousGpuTarget"), ("empty sample", "MissingGpuFrame"),
+                          ("left invalid live 1", "InvalidGpuSample"), ("left invalid live 61", "InvalidGpuSample")):
+        failed = subprocess.run([*sample, "--sample-gpu", target],
                                 text=True, stderr=subprocess.PIPE, timeout=35)
         assert failed.returncode and error in failed.stderr, failed.stderr
     ready = repo / "tests/native/ShaderReady.tsx"
@@ -60,6 +65,20 @@ with tempfile.TemporaryDirectory() as temp:
     animated_bc = root / "animated.nshbc"
     run("--compile", animated, "-o", animated_bc)
     for mode, entry in [("--tsx", animated), ("--bytecode", animated_bc)]:
+        # Keep one shader alive across the entire sequence. A fresh VM for
+        # each color cannot detect a sample that returned the preceding frame.
+        sequence = subprocess.run([*app, "--headless", mode, entry, "--viewport", "80x80",
+                                   "--sample-gpu", "sample start", "--sample-gpu", "sample still",
+                                   "--advance-ms", "100", "--sample-gpu", "sample middle",
+                                   "--press-id", "sample", "--sample-gpu", "sample blue",
+                                   "--press-id", "sample", "--advance-ms", "100", "--sample-gpu", "sample end"],
+                                  timeout=35, text=True, stderr=subprocess.PIPE)
+        rows = re.findall(r"sample=(\w+) node=(\d+) .*rgb=(\d+),(\d+),(\d+) changed=(-?\d+)", sequence.stderr)
+        assert sequence.returncode == 0 and len(rows) == 5 and len({r[1] for r in rows}) == 1, sequence.stderr
+        for row, rgb, change in zip(rows, [(32,32,64), (32,32,64), (128,32,64), (0,0,255), (223,32,64)],
+                                    [-1, 0, 10000, 10000, 10000]):
+            assert all(abs(int(n) - want) <= 1 for n, want in zip(row[2:5], rgb)), rows
+            assert int(row[5]) == change, rows
         for ms, presses, expected in [(0, 0, (32, 32, 64)), (100, 0, (128, 32, 64)),
                                       (200, 1, (0, 0, 255)), (200, 2, (223, 32, 64))]:
             shot = root / "animated.png"

@@ -1,14 +1,15 @@
-import { mount, Shader, View } from "nsh";
+import { mount, Shader, signal, View } from "nsh";
 
-const left = "fn shade(uv:vec2f) -> vec4f { return vec4f(0., 0., 0., select(0., 1., uv.x < 0.5)); }";
+const red = signal(0);
+const left = "struct Uniforms { r:f32, } fn shade(uv:vec2f) -> vec4f { let a = select(0., 1., uv.x < 0.5); return vec4f(uniforms.r * a, 0., 0., a); }";
 const right = left.replace("<", ">");
 mount(() => (
   <View testID="pair">
     <View testID="left">
-      <Shader paused source={left} style={{ width: 128, height: 64 }} />
+      <Shader testID="paint" onPress={() => red.set(1)} paused source={left} uniforms={{r:red()}} style={{ width: 128, height: 64 }} />
     </View>
     <View testID="right">
-      <Shader paused source={right} style={{ width: 128, height: 64 }} />
+      <Shader paused source={right} uniforms={{r:0}} style={{ width: 128, height: 64 }} />
     </View>
     <View testID="empty" />
   </View>

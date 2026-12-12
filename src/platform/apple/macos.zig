@@ -235,7 +235,7 @@ const macos_c = struct {
     extern fn macos_request_frame(surface: *NshMacSurface, callback: NshMacMainFn) void;
     extern fn macos_dispatch_main(fn_ptr: NshMacMainFn, ctx: ?*anyopaque) void;
     extern fn macos_show_error(surface: *NshMacSurface, title: [*:0]const u8, text: [*]const u8, len: usize) void;
-    extern fn macos_gpu_sample(surface: *NshMacSurface, id: u32, live: bool, result: *[4]u64) u8;
+    extern fn macos_gpu_sample(surface: *NshMacSurface, id: u32, frames: u8, result: *[10]u64) u8;
     extern fn macos_gpu_snapshot(surface: *NshMacSurface) bool;
     extern fn macos_finish_test(surface: *NshMacSurface, screenshot_path: ?[*:0]const u8) u8;
     extern fn macos_titlebar_inset(surface: *NshMacSurface) f32;
@@ -504,16 +504,19 @@ pub const MacosBackend = struct {
         }
     }
 
-    pub fn sampleGpu(self: *MacosBackend, id: u32, name: []const u8, live: bool) !void {
-        var values: [4]u64 = undefined;
-        switch (macos_c.macos_gpu_sample(self.surface, id, live, &values)) {
+    pub fn sampleGpu(self: *MacosBackend, id: u32, name: []const u8, frames: u8) !void {
+        var values: [10]u64 = undefined;
+        switch (macos_c.macos_gpu_sample(self.surface, id, frames, &values)) {
             1 => {},
             2 => return error.AmbiguousGpuTarget,
             3 => return error.GpuFrameTimeout,
             else => return error.MissingGpuFrame,
         }
         try self.drainGpuEvents();
-        std.debug.print("[gpu] sample={s} node={d} coverage={d} center_x={d} center_y={d}\n", .{ name, values[0], values[1], values[2], values[3] });
+        const changed: i64 = @bitCast(values[7]);
+        std.debug.print("[gpu] sample={s} node={d} coverage={d} center_x={d} center_y={d} rgb={d},{d},{d} changed={d} change_x={d} change_y={d}\n", .{
+            name, values[0], values[1], values[2], values[3], values[4], values[5], values[6], changed, values[8], values[9],
+        });
     }
 
     pub fn finishTest(self: *MacosBackend, path: ?[:0]const u8) !void {
