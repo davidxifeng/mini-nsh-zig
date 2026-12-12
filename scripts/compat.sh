@@ -69,7 +69,7 @@ run_case tests/compat/Outlines.tsx --viewport 240x200 \
   --expect-frame 'toggle 0 36 80 32' --expect-layer 'toggle outlineWidth 2' --expect-layer 'toggle outlineX 1' \
   --expect-layer 'toggle outlineRed 1' --hover 'toggle enter' --expect-layer 'toggle outlineWidth 4' \
   --expect-layer 'toggle outlineDash 12' --hover 'toggle leave' --expect-layer 'toggle outlineWidth 2' \
-  --press-id toggle --expect-layer 'toggle outlineWidth 0' --expect-layer 'field outlineX -3' \
+  --focus-id toggle --key space --expect-layer 'toggle outlineWidth 0' --focus-id field --expect-layer 'field outlineX -3' \
   --expect-layer 'field outlineSize 146' --expect-layer 'field clipped 0' --blur-id field \
   --expect-layer 'field outlineWidth 0' --expect-layer 'field clipped 1' --expect-frame 'field 0 0 140 36'
 run_case tests/compat/AccessibleGroups.tsx --viewport 340x260 \

@@ -348,7 +348,7 @@ pub const Plan = struct {
                     };
                     if ((node.choice.isMember() or node.choice.isCheckbox()) and !node.interaction.disabled and
                         (node.links.axes != 0 or node.links.entry != 0)) choice = node.id;
-                    if (node.access.canFocus() and node.choice == .none and node.event_mask.press and
+                    if (node.access.canFocus(node.event_mask.press) and node.choice == .none and node.event_mask.press and
                         !node.interaction.disabled and node.slider_state == null) choice = node.id;
                     focus.editing = node.tag == .input or node.tag == .editor;
                     if (node.slider_state != null) slider_id = node.id;
@@ -820,7 +820,7 @@ fn inputStep(eng: *core.engine.Engine, step: Step, label: []const u8) !void {
     defer if (quoted) eng.alloc.free(selector);
     const id = try findTarget(&eng.core, selector, false, true, true) orelse return error.TestTargetMissing;
     const node = eng.core.getNode(id) orelse return error.TestTargetMissing;
-    if (node.tag != .input and !((step == .focus_id or step == .blur_id) and (node.tag == .editor or node.choice.focusable() or node.choice.isMember() or node.access.canFocus() or node.slider_state != null))) return error.ExpectedInput;
+    if (node.tag != .input and !((step == .focus_id or step == .blur_id) and (node.tag == .editor or node.choice.focusable() or node.choice.isMember() or node.access.canFocus(node.event_mask.press) or node.slider_state != null))) return error.ExpectedInput;
     const value = if (sep == label.len) "" else label[sep + 1 ..];
     if (step == .expect_input) {
         if (!std.mem.eql(u8, value, node.input_value)) {
@@ -880,7 +880,7 @@ fn findTarget(tree: *const core.Core, label: []const u8, press: bool, by_id: boo
         const candidate = if (slot.*) |*n| n else continue;
         if (by_label) {
             // An input may share the accessible name of its listbox.
-            if (input and candidate.tag != .input and candidate.tag != .editor and !candidate.choice.focusable() and !candidate.choice.isMember() and !candidate.access.canFocus() and candidate.slider_state == null) continue;
+            if (input and candidate.tag != .input and candidate.tag != .editor and !candidate.choice.focusable() and !candidate.choice.isMember() and !candidate.access.canFocus(candidate.event_mask.press) and candidate.slider_state == null) continue;
             if (label.len == 6 or !std.mem.eql(u8, label[6..], candidate.label)) continue;
         } else if (by_id) {
             const ids = if (tree.test_ids) |*ids| ids else continue;

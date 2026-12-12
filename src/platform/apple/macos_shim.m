@@ -408,11 +408,12 @@ static NSDictionary *alert_json(const uint8_t *bytes, size_t len);
 }
 - (BOOL)acceptsFirstResponder {
     if (self.disabled || self.access.focusable == 2 || (self.access.state & NshAxDisabled)) return NO;
-    return self.access.focusable == 1 || self.links.entry || self.links.axes || self.isSliderThumb || modal_button(self);
+    return self.access.focusable == 1 || self.links.entry || self.links.axes || self.isSliderThumb ||
+        (self.listenPress && !self.choice && !self.textField && !self.editor && !self.slider);
 }
 - (BOOL)canBecomeKeyView {
-    return self.acceptsFirstResponder && (self.access.focusable == 1 || self.links.entry ||
-            self.isSliderThumb || modal_button(self)) && [super canBecomeKeyView];
+    return self.acceptsFirstResponder && (!self.choice || self.access.focusable == 1 ||
+            self.links.entry || self.isSliderThumb) && [super canBecomeKeyView];
 }
 - (BOOL)becomeFirstResponder {
     if (![super becomeFirstResponder]) return NO;
@@ -574,12 +575,16 @@ static NSDictionary *alert_json(const uint8_t *bytes, size_t len);
 - (void)mouseDown:(NSEvent*)event {
     if (self.disabled) return;
     if (self.slider) { [self.slider pointer:event phase:0]; return; }
+    // Tab visits ordinary buttons, but pointer activation must leave an
+    // editor's first responder alone. Dialogs retain their own focus loop.
+    if (self.surfacePtr && !self.surfacePtr->offscreen && self.window.isKeyWindow &&
+        self.acceptsFirstResponder && self.choice != 19 && self.choice != 20 &&
+        (self.choice || self.isSliderThumb || modal_button(self) || (!self.listenPress && self.access.focusable == 1)))
+        [self.window makeFirstResponder:self];
     if (!self.listenPress && !self.trackActive) {
         [super mouseDown:event];
         return;
     }
-    if (self.acceptsFirstResponder && self.choice != 19 && self.choice != 20 && self.surfacePtr && !self.surfacePtr->offscreen)
-        [self.window makeFirstResponder:self];
     self.isPressed = YES;
     if (self.trackActive && self.surfacePtr && self.surfacePtr->on_active) {
         self.surfacePtr->on_active(self.surfacePtr->userdata, self.nodeId, 1);
@@ -1882,9 +1887,9 @@ void macos_view_set_events(
     if (v.textField != nil) {
         v.textField.enabled = (disabled == 0);
     }
-    BOOL optedIn = v.access.focusable == 1;
+    BOOL mayLoseFocus = v.access.focusable != access->focusable || v.access.state != access->state;
     apply_access(v,*access);
-    if (!surface->offscreen && optedIn && !v.acceptsFirstResponder &&
+    if (!surface->offscreen && mayLoseFocus && !v.acceptsFirstResponder &&
         v.window.isKeyWindow && v.window.firstResponder == v) [v.window makeFirstResponder:nil];
     [v updateTrackingAreas];
     if (v.window) {
