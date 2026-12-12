@@ -415,6 +415,8 @@ export function Editor(props) {
     const config = {
       hover:!!(props.onHover || props.onHoverEnd),press:!!props.onTextPress,
       definitions:!!props.onDefinitionRequest,actions:!!props.onCodeActionRequest,
+      pairs:language.rule !== "diff" && props.autoClose !== false,
+      closerIndent:language.rule !== "diff" && editing.autoIndent,quotes:language.quotes,word:language.word,
       folding:props.folding !== false,
       numbers:props.lineNumbers !== false, guides:props.indentGuides !== false, highlightRow:props.activeLine !== false, parts, tab,
       metrics:!!(props.minRows || props.maxRows || props.onScroll),

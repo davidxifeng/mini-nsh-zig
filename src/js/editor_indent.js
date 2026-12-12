@@ -26,11 +26,22 @@ editorLanguage("clojure clj cljs cljc edn",2,";");
 editorLanguage("haskell hs ocaml ml mli",2,"--");
 editorLanguage("sql",4,"--");
 editorLanguage("diff udiff patch rej",4,"","diff");
-function editorLanguageFor(language) {
-  const file = (language ?? "").trim().toLowerCase().split(/[\\/]/).pop();
-  return editorLanguages.get(file) ?? editorLanguages.get(file.split(".").pop()) ?? {tab:4,comment:"",rule:"plain"};
+function editorLanguageFor(input) {
+  const file = (input ?? "").trim().toLowerCase().split(/[\\/]/).pop();
+  const ext = file.split(".").pop();
+  const language = editorLanguages.get(file) ?? editorLanguages.get(ext);
+  if (!language) return {tab:4,comment:"",rule:"plain",quotes:0};
+  // Quote bits are double, single, backtick. Plain text only pairs brackets.
+  const script = /^(js|javascript|node|mjs|cjs|ts|typescript|mts|cts|jsx|tsx|javascriptreact|typescriptreact|php|phtml)$/.test(ext);
+  const quotes = language.rule === "markdown" ? 5 :
+    /^(rs|rust|zig|json|jsonc|json5|jsonl|geojson|webmanifest|babelrc|eslintrc|prettierrc|graphql|gql|haskell|hs|ocaml|ml|mli|clojure|clj|cljs|cljc|edn|nix|tf|terraform|tfvars)$/.test(ext) ? 1 :
+    script || language.rule === "shell" || /^(go|golang|vue|svelte|sql)$/.test(ext) ? 7 : 3;
+  const word = script ? "$" : /^(ruby|elixir|rb|ex|exs)$/.test(ext) ? "?!" :
+    /^(css|html|vue|svelte)$/.test(ext) ? "-" : "";
+  return {...language,quotes,word};
 }
-function editorCode(raw,{comment,rule}) {
+function editorCode(raw,language) {
+  const {comment,rule} = language;
   if (comment) {
     let quote = "";
     for (let i=0; i<raw.length; i++) {
@@ -41,7 +52,7 @@ function editorCode(raw,{comment,rule}) {
       } else if (raw.startsWith(comment,i)) {
         raw = raw.slice(0,i);
         break;
-      } else if (c === "'" || c === '"' || c === "\x60") quote = c;
+      } else if (c === '"' || (c === "'" && (language.quotes & 2)) || (c === "\x60" && (language.quotes & 4))) quote = c;
     }
   }
   let code = raw.trim();

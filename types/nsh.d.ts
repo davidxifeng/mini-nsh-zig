@@ -1055,7 +1055,7 @@ declare module "nsh/base" {
     onFoldChange?: (event: {folds: EditorFoldRange[]}) => void;
     indentGuides?: boolean;
     activeLine?: boolean;
-    autoClose?: false;
+    autoClose?: boolean;
     scrollBeyondLastLine?: boolean | number;
     cursorSurroundingLines?: number | null;
     decorations?: EditorDecoration[];

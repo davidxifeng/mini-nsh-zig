@@ -67,7 +67,7 @@
     NSRect rect = NSOffsetRect(area,-origin.x,-origin.y);
     NSRange glyphs = [lm glyphRangeForBoundingRect:rect inTextContainer:self.textContainer];
     NSMutableIndexSet *active = [NSMutableIndexSet indexSet];
-    for (NSValue *value in self.selectedRanges)
+    for (NSValue *value in self.editorRanges)
         [active addIndex:nsh_lines_row(self.lines,NSMaxRange(value.rangeValue))];
     if (glyphs.length) [lm enumerateLineFragmentsForGlyphRange:glyphs
         usingBlock:^(NSRect line,NSRect used,NSTextContainer *container,NSRange range,BOOL *stop) {

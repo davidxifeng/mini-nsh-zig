@@ -18,6 +18,9 @@ extern bool nsh_lines_edit(NshLines *,NSUInteger,NSUInteger,const unichar *,NSUI
 @property(nonatomic,strong) NshGutter *gutter;
 @property(nonatomic) BOOL numbers, guides, highlightRow;
 @property(nonatomic) NSUInteger tabSize;
+@property(nonatomic) BOOL pairs, closerIndent, pasting;
+@property(nonatomic) uint8_t quotes;
+@property(nonatomic,copy) NSCharacterSet *wordExtras;
 @property(nonatomic,copy) NSDictionary *parts;
 @property(nonatomic,strong) NSTrackingArea *tracker;
 @property(nonatomic,strong) NSTimer *hoverTimer;
@@ -35,7 +38,9 @@ extern bool nsh_lines_edit(NshLines *,NSUInteger,NSUInteger,const unichar *,NSUI
 - (void)paintGutter;
 @property(nonatomic,copy) NSString *placeholder;
 @property(nonatomic,copy) NSDictionary *baseAttributes;
-@property(nonatomic,copy) NSArray *reportedSelection;
+@property(nonatomic,copy) NSArray *reportedSelection, *caretRanges;
+- (NSArray *)editorRanges;
+- (void)publishNativeSelection;
 @property(nonatomic) BOOL applying, composing, restoreCompositionFont, readOnly, wrapLines;
 @property(nonatomic) NSUInteger transactions, changes, oldLength;
 @property(nonatomic) NSRange changed;
@@ -150,6 +155,7 @@ static NSRange editor_range(NSArray *pair, NSUInteger length) {
 #include "editor_lines.inc"
 #include "editor_folds.inc"
 #include "editor_pointer.inc"
+#include "editor_pairs.inc"
 - (BOOL)syntaxSuspended { return self.composing || self.transactions || self.hasMarkedText; }
 - (void)configureSyntax:(NSDictionary *)spec {
     BOOL dark = [spec[@"dark"] boolValue];
@@ -248,6 +254,10 @@ static NSRange editor_range(NSArray *pair, NSUInteger length) {
 - (BOOL)editingKey:(NSString *)key {
     if (!self.editable || self.composing || self.hasMarkedText) return NO;
     if ([self completionKey:key]) return YES;
+    if ([key isEqual:@"backspace"]) {
+        [self deleteBackward:nil];
+        return YES;
+    }
     NSString *command = nil;
     if ([key isEqual:@"enter"]) command = @"newline";
     else if ([key isEqual:@"tab"]) command = @"indent";
@@ -296,7 +306,7 @@ static NSRange editor_range(NSArray *pair, NSUInteger length) {
 }
 - (NSArray *)selectionOffsets {
     NSMutableArray *ranges = [NSMutableArray array];
-    for (NSValue *v in self.selectedRanges) {
+    for (NSValue *v in self.editorRanges) {
         NSRange r = v.rangeValue;
         if (r.location != NSNotFound) [ranges addObject:@[@(r.location),@(NSMaxRange(r))]];
     }
@@ -306,6 +316,9 @@ static NSRange editor_range(NSArray *pair, NSUInteger length) {
               range:(NSRange)range changeInLength:(NSInteger)delta {
     if (!(mask & NSTextStorageEditedCharacters)) return;
     [self endHover];
+    // Coordinate arrays from the previous document are stale until
+    // this transaction installs its post-edit selections.
+    self.caretRanges = nil;
     [self recordAnnotationChange:range delta:delta];
     [self indexRange:range removed:range.length-delta];
     [self.syntax edit:range delta:delta];
@@ -353,6 +366,10 @@ static NSRange editor_range(NSArray *pair, NSUInteger length) {
     [self.gutter setNeedsDisplay:YES];
     if (self.highlightRow) [self setNeedsDisplay:YES];
     if (self.applying || self.composing || self.transactions || self.changes || self.hasMarkedText) return;
+    self.caretRanges = nil;
+    [self publishNativeSelection];
+}
+- (void)publishNativeSelection {
     NSArray *ranges = [self selectionOffsets];
     if ([ranges isEqual:self.reportedSelection]) return;
     [self revealLabels];
@@ -367,6 +384,7 @@ static NSRange editor_range(NSArray *pair, NSUInteger length) {
         [self clearSuggestions];
         [self send:@{@"key":@"escape"}];
     }
+    self.caretRanges = nil;
     self.restoreCompositionFont = YES;
     self.composing = YES;
     self.transactions++;
@@ -384,10 +402,15 @@ static NSRange editor_range(NSArray *pair, NSUInteger length) {
 }
 - (void)insertText:(id)value replacementRange:(NSRange)range {
     if (!self.editable) return;
-    self.transactions++;
     NSString *str = [value isKindOfClass:NSAttributedString.class] ? [value string] : value;
     if ([str containsString:@"\r"]) str = [[str stringByReplacingOccurrencesOfString:@"\r\n" withString:@"\n"]
                                              stringByReplacingOccurrencesOfString:@"\r" withString:@"\n"];
+    if (!self.composing && !self.hasMarkedText && range.location == NSNotFound) {
+        BOOL pair = !self.pasting && str.length == 1 && [@"()[]{}'\"`" containsString:str];
+        if ((pair || self.caretRanges) && [self editTyping:str literal:!pair]) return;
+    }
+    self.caretRanges = nil;
+    self.transactions++;
     [super insertText:str replacementRange:range];
     self.transactions--;
     self.composing = self.hasMarkedText;
@@ -441,6 +464,16 @@ static NSRange editor_range(NSArray *pair, NSUInteger length) {
     [self drawDefinition];
     [super drawRect:dirty];
     [self drawBadges:dirty];
+    if (self.caretRanges && self.window.firstResponder == self) {
+        [self.insertionPointColor setFill];
+        for (NSValue *v in self.caretRanges) {
+            NSRange r = v.rangeValue;
+            if (r.length || NSEqualRanges(r,self.selectedRange) || r.location > self.string.length) continue;
+            NSRect caret = [self caretRect:r.location];
+            caret.size.width = 1;
+            if (NSIntersectsRect(dirty,caret)) NSRectFill(caret);
+        }
+    }
     [self drawFoldPlaceholders:dirty];
     if (self.ghost.length && !self.hasMarkedText) {
         NSMutableDictionary *attrs = [self.baseAttributes mutableCopy];
@@ -655,6 +688,10 @@ static NSRange editor_range(NSArray *pair, NSUInteger length) {
     NSMutableParagraphStyle *para = [[NSMutableParagraphStyle alloc] init];
     para.minimumLineHeight = MAX(1,MIN(2048,[spec[@"lineHeight"] doubleValue]));
     para.lineBreakMode = NSLineBreakByWordWrapping;
+    self.pairs = [spec[@"pairs"] boolValue];
+    self.closerIndent = [spec[@"closerIndent"] boolValue];
+    self.quotes = [spec[@"quotes"] unsignedCharValue];
+    self.wordExtras = [spec[@"word"] length] ? [NSCharacterSet characterSetWithCharactersInString:spec[@"word"]] : nil;
     self.tabSize = MAX(1,MIN(256,[spec[@"tab"] integerValue]));
     para.tabStops = @[];
     para.defaultTabInterval = [@" " sizeWithAttributes:@{NSFontAttributeName:font}].width*self.tabSize;
@@ -790,7 +827,7 @@ static NSRange editor_range(NSArray *pair, NSUInteger length) {
             if (range.location != NSNotFound) [ranges addObject:[NSValue valueWithRange:range]];
         }
         if (ranges.count) {
-            self.selectedRanges = ranges;
+            [self setEditorRanges:ranges];
             [self revealLabels];
             self.reportedSelection = [self selectionOffsets];
             // NSTextView normalizes a reversed range. Reveal the original
@@ -874,6 +911,7 @@ void macos_editor_update(NshMacSurface *s, uint32_t id, bool value, const char *
             editor.typingAttributes = editor.baseAttributes;
             // NSTextStorage moves a caret to the end of inserted text.
             // Match the initial JS selection before publishing the ref.
+            editor.caretRanges = nil;
             editor.selectedRange = NSMakeRange(0,0);
             if (editor.annotations.count) [editor applyAnnotations:editor.annotations];
             editor.reportedSelection = [editor selectionOffsets];
@@ -968,7 +1006,7 @@ bool macos_test_editor(NshMacSurface *s, uint32_t node_id, const char *bytes, si
             if (![arg isKindOfClass:NSArray.class]) return false;
         } else if ([key isEqual:@"refreshedRuns"] || [key isEqual:@"batchRows"] || [key isEqual:@"simpleRows"] || [key isEqual:@"gutterY"] || [key isEqual:@"numberY"] || [key isEqual:@"holdSyntax"] || [key isEqual:@"parsed"] || [key isEqual:@"active"] || [key isEqual:@"choose"]) {
             if (![arg isKindOfClass:NSNumber.class]) return false;
-        } else if ([key isEqual:@"key"] || [key isEqual:@"ghost"] || [key isEqual:@"mark"] || [key isEqual:@"insert"] || [key isEqual:@"expect"]) {
+        } else if ([key isEqual:@"key"] || [key isEqual:@"ghost"] || [key isEqual:@"mark"] || [key isEqual:@"insert"] || [key isEqual:@"pasteText"] || [key isEqual:@"expect"]) {
             if (![arg isKindOfClass:NSString.class]) return false;
         } else if ([key isEqual:@"match"] || [key isEqual:@"marked"] || [key isEqual:@"unmark"]) {
             if (![arg isKindOfClass:NSNumber.class]) return false;
@@ -984,6 +1022,7 @@ bool macos_test_editor(NshMacSurface *s, uint32_t node_id, const char *bytes, si
         NSRange range = editor_range(cmd[@"select"],v.string.length);
         if (range.location == NSNotFound) return false;
         v.editingLabels = YES;
+        v.caretRanges = nil;
         v.selectedRange = range;
         [v revealLabels];
     }
@@ -1063,6 +1102,11 @@ bool macos_test_editor(NshMacSurface *s, uint32_t node_id, const char *bytes, si
     if (cmd[@"mark"]) {
         NSString *str = cmd[@"mark"];
         [v setMarkedText:str selectedRange:NSMakeRange(str.length,0) replacementRange:automatic];
+    }
+    if (cmd[@"pasteText"]) {
+        v.pasting = YES;
+        [v insertText:cmd[@"pasteText"] replacementRange:automatic];
+        v.pasting = NO;
     }
     if (cmd[@"insert"]) [v insertText:cmd[@"insert"] replacementRange:automatic];
     if ([cmd[@"unmark"] boolValue]) [v unmarkText];

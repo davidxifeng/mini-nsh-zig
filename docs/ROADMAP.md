@@ -114,6 +114,7 @@ Build a full-featured, Zig-first UI framework inspired by [Native Shell](https:/
 - [x] Retain unchanged decoration runs through deferred Markdown refreshes and benchmark changes with mymd’s original provider.
 - [x] Preserve TextKit layout across mymd render-mode and theme changes, and verify style removal and selection.
 - [x] Share selection-aware indentation and newline commands between the macOS keyboard and Editor refs. Exercise line-number presses and replay upstream Editor props.
+- [x] Pair brackets and language-specific quotes during typing. Preserve multiple carets through paired deletion, type-over and ordinary edits.
 - [ ] Validate live input methods, reduce initial layout work on styled Markdown and exercise both applications’ full editor workflows.
 - [ ] Complete the control behaviors, navigation, forms, dialogs, popovers and tabs.
 - Provide host services for network requests, storage and extensions. Define per-surface capabilities, resource limits and signed distribution before loading remotely supplied code.

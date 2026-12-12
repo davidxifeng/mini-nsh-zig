@@ -136,11 +136,33 @@ run_case tests/compat/EditorCompletion.tsx --viewport 360x300 \
   --editor 'code {"insert":"b"}' --expect-text '3|5|1|4|b|character|-' --press-id stale \
   --editor 'code {"rows":["breath"],"key":"tab"}' --editor 'code {"expect":"🍎\n[breath]","selection":[11,11]}' \
   --editor 'code {"insert":"("}' --advance-ms 49 --editor 'code {"ghost":""}' --advance-ms 1 \
-  --editor 'code {"ghost":"value","key":"tab"}' --editor 'code {"expect":"🍎\n[breath](value","ghost":""}' \
+  --editor 'code {"ghost":"value","key":"tab"}' --editor 'code {"expect":"🍎\n[breath](value)","ghost":""}' \
   --editor 'code {"insert":"::"}' --expect-text '4|19|1|19||character|::' --editor 'code {"rows":["breath"]}' \
   --editor 'code {"mark":"ni","marked":true}' --editor 'code {"rows":[]}' --editor 'code {"insert":"你","marked":false}' \
   --press-id invoke --expect-text '6|20|1|19|你|invoked|-' --editor 'code {"select":[0,0]}' \
   --press-id invoke --editor 'code {"rows":["other","print","println"],"key":"escape"}' --editor 'code {"rows":[]}'
+run_case tests/compat/EditorPairs.tsx --viewport 400x240 \
+  --editor 'pairs {"insert":"(","expect":"()","selection":[1,1]}' --editor 'pairs {"insert":")","selection":[2,2]}' \
+  --editor 'pairs {"insert":"{"}' --editor 'pairs {"key":"backspace","expect":"()"}' \
+  --press-id undo --editor 'pairs {"expect":"(){}","selection":[3,3]}' \
+  --editor 'pairs {"key":"enter"}' --editor 'pairs {"expect":"(){\n    \n}","selection":[8,8]}' \
+  --editor 'pairs {"key":"backspace","expect":"(){\n\n}"}' --press-id reset \
+  --editor 'pairs {"pasteText":"(","expect":"("}' --editor 'pairs {"mark":"x","marked":true}' \
+  --editor 'pairs {"insert":"[","expect":"([","marked":false}' \
+  --press-id reset --editor 'pairs {"insert":"word"}' --editor 'pairs {"select":[0,0],"insert":"(","expect":"(word"}' \
+  --editor 'pairs {"select":[5,5],"insert":"\"","expect":"(word\""}' \
+  --editor 'pairs {"insert":" "}' --editor 'pairs {"insert":"\"","expect":"(word\" \"\"","selection":[8,8]}' \
+  --editor 'pairs {"insert":"\"","selection":[9,9]}' --press-id select \
+  --editor 'pairs {"insert":"[","expect":"[one]\n[日本🍎]"}' --press-id undo --editor 'pairs {"expect":"one\n日本🍎"}' \
+  --editor 'pairs {"select":[8,8],"key":"backspace","expect":"one\n日本"}' \
+  --press-id cursors --editor 'pairs {"insert":"{","expect":"a{}\nb{}"}' \
+  --editor 'pairs {"key":"backspace","expect":"a\nb"}' --press-id undo --editor 'pairs {"expect":"a{}\nb{}"}' \
+  --editor 'pairs {"insert":"桜","expect":"a{桜}\nb{桜}"}' --editor 'pairs {"insert":"}","expect":"a{桜}\nb{桜}"}' \
+  --editor 'pairs {"insert":"!","expect":"a{桜}!\nb{桜}!"}' \
+  --press-id nested --editor 'pairs {"select":[28,28],"insert":"}","expect":"fn f() {\n    if x {\n    }"}' \
+  --press-id reset --editor 'pairs {"insert":"      "}' --editor 'pairs {"insert":")","expect":"    )"}' \
+  --press-id reset --press-id md --editor 'pairs {"insert":"\u0027","expect":"\u0027"}' \
+  --editor 'pairs {"insert":"\u0060","expect":"\u0027\u0060\u0060"}' --press-id disable --editor 'pairs {"insert":"[","expect":"\u0027\u0060[\u0060"}'
 run_case tests/compat/EditorIndent.tsx --viewport 360x220 \
   --editor 'code {"select":[3,3],"key":"enter"}' --editor 'code {"expect":"  {\n    \n  }","selection":[8,8]}' \
   --press-id undo --editor 'code {"expect":"  {}","selection":[3,3]}' \
@@ -930,7 +952,7 @@ run_editor_reference() {
     --expect-text "Requested: 2 - character" --editor 'label:Complete {"choose":2}' \
     --expect-text "Completed: println.private" --expect-text "Accepted: private" \
     --editor 'label:Complete {"insert":"("}' --advance-ms 50 --expect-text "Inlined: 1" \
-    --editor 'label:Complete {"ghost":"value","key":"tab"}' --editor 'label:Complete {"expect":"println.private(value"}'
+    --editor 'label:Complete {"ghost":"value","key":"tab"}' --editor 'label:Complete {"expect":"println.private(value)"}'
 }
 
 if [[ -n "${NSH_ROOT:-}" ]]; then

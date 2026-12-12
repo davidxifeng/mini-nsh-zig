@@ -214,7 +214,7 @@ static BOOL editor_same_mark(NSDictionary *a,NSDictionary *b) {
         if (reusable && styles.count < 128) styles[style] = attrs;
         [store addAttributes:attrs range:r];
     }
-    self.revealedSelections = badges && self.editingLabels ? self.selectedRanges : nil;
+    self.revealedSelections = badges && self.editingLabels ? self.editorRanges : nil;
     self.hasBadges = badges;
     [self updatePaintDelegate];
     [store endEditing];
@@ -233,7 +233,7 @@ static BOOL editor_same_mark(NSDictionary *a,NSDictionary *b) {
 - (void)revealLabels {
     if (!self.hasBadges) return;
     NSArray *old = self.revealedSelections;
-    self.revealedSelections = self.editingLabels ? self.selectedRanges : nil;
+    self.revealedSelections = self.editingLabels ? self.editorRanges : nil;
     if ([old isEqual:self.revealedSelections]) return;
     // Visit only spans touched by the old or new selection.
     for (NSArray *ranges in @[old ?: @[],self.revealedSelections ?: @[]]) {
