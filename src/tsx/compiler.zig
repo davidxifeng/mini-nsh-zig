@@ -904,6 +904,28 @@ const Parser = struct {
                 }
             }
 
+            // TypeScript's leading receiver has no runtime parameter. Leave
+            // the opening paren as the previous token for a typed rest or
+            // destructured first argument. Ordinary calls like f(this, x)
+            // have no colon and pass through untouched.
+            if (scope == '(' and prev == '(' and c == 't' and self.startsWith("this")) {
+                var probe = self.*;
+                probe.pos += 4;
+                try probe.skipWsAndComments(null);
+                if (probe.peek() == ':') {
+                    probe.pos += 1;
+                    try probe.skipWsAndComments(null);
+                    probe.skipTypeExpr(.annotation);
+                    try probe.skipWsAndComments(null);
+                    if (probe.peek() == ',' or probe.peek() == ')') {
+                        if (probe.peek() == ',') probe.pos += 1;
+                        self.pos = probe.pos;
+                        previous = '(';
+                        continue;
+                    }
+                }
+            }
+
             // A rest binding shares the parameter annotation path. Preserve
             // the ellipsis for JS calls and all ordinary object/array spreads.
             if (c == '.' and (prev == '(' or prev == ',') and self.startsWith("...") and

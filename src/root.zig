@@ -1884,6 +1884,17 @@ test "tsx: assertions erase only in value and declaration positions" {
         try testing.expect(std.mem.indexOf(u8, code, part) != null);
 }
 
+test "tsx: erase the TypeScript receiver without erasing runtime this" {
+    const code = try tsx.compile(testing.allocator,
+        \\function f(this: Map<string, number>,...xs: number[]) { return call(this, xs); }
+        \\const g = function(this: unknown) { return this; };
+        \\class A { run(this /* self */: A,{id}: Item) { return this.next(id); } }
+    );
+    defer testing.allocator.free(code);
+    for ([_][]const u8{ "f(...xs)", "call(this, xs)", "function() { return this;", "run({id})", "this.next(id)" }) |part|
+        try testing.expect(std.mem.indexOf(u8, code, part) != null);
+}
+
 test "tsx: nested type arguments and rest annotations preserve spreads and comparisons" {
     const code = try tsx.compile(testing.allocator,
         \\const f = <T extends { a: string; b: number },>(...args: T[]) => args;
