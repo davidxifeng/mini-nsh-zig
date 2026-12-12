@@ -129,6 +129,8 @@ extern fn qjs_task_release(task: *anyopaque) void;
 const NshJsHostCallbacks = extern struct {
     schedule: *const fn (?*anyopaque, u8, f64, *anyopaque) callconv(.c) u32,
     cancel: *const fn (?*anyopaque, u32, u8) callconv(.c) void,
+    viewport: *const fn (?*anyopaque, [*]f32) callconv(.c) void,
+    configure_window: *const fn (?*anyopaque, ?[*]const u8, usize, [*]const u8, usize, [*]const f32, u8) callconv(.c) c_int,
     clock_ms: *const fn (?*anyopaque) callconv(.c) f64,
     prepare_template: *const fn (?*anyopaque, [*]const TemplateNode, u32) callconv(.c) ?*ops.Template,
     release_template: *const fn (*ops.Template) callconv(.c) void,
@@ -242,6 +244,8 @@ pub const QuickJsRuntime = struct {
         const cbs = NshJsHostCallbacks{
             .schedule = cbSchedule,
             .cancel = cbCancel,
+            .viewport = cbViewport,
+            .configure_window = cbConfigureWindow,
             .clock_ms = cbClock,
             .prepare_template = cbPrepareTemplate,
             .release_template = cbReleaseTemplate,
@@ -282,6 +286,7 @@ pub const QuickJsRuntime = struct {
             .owner_dispose = cbOwnerDispose,
         };
         // 32 MiB VM memory cap (matches NSH sandbox discipline).
+        self.core.size_signal = try self.graph.createSignal(u64, 0);
         self.core.tasks.origin = self.core.tasks.now();
         self.qjs = qjs_rt_create(&cbs, self, 32 * 1024 * 1024) orelse return error.OutOfMemory;
         self.core.list_edge = .{ .ptr = self, .queue = queueEdge };
@@ -289,6 +294,7 @@ pub const QuickJsRuntime = struct {
     }
 
     pub fn deinit(self: *QuickJsRuntime) void {
+        self.core.size_signal = null;
         self.graph.disposeOwner(0);
         if (self.core.after_layout) |hook| {
             if (hook.ptr == @as(*anyopaque, @ptrCast(self))) self.core.after_layout = null;
@@ -734,6 +740,38 @@ pub const QuickJsRuntime = struct {
 
     fn cbCancel(userdata: ?*anyopaque, id: u32, frame: u8) callconv(.c) void {
         fromPtr(userdata).core.tasks.cancel(id, frame != 0);
+    }
+
+    fn cbViewport(userdata: ?*anyopaque, values: [*]f32) callconv(.c) void {
+        const tree = fromPtr(userdata).core;
+        if (tree.size_signal) |sig| _ = sig.get();
+        values[0] = tree.viewport.w;
+        values[1] = tree.viewport.h;
+        values[2] = tree.titlebar_inset;
+    }
+
+    fn cbConfigureWindow(userdata: ?*anyopaque, title: ?[*]const u8, len: usize, restore_id: [*]const u8, id_len: usize, dims: [*]const f32, activate: u8) callconv(.c) c_int {
+        const tree = fromPtr(userdata).core;
+        var config = core.mount.Window{
+            .title = if (title) |s| s[0..len] else null,
+            .restore_id = restore_id[0..id_len],
+            .min_size = .{ .w = dims[2], .h = dims[3] },
+            .bar_height = dims[4],
+            .activate = activate != 0,
+            .size = tree.window.size,
+        };
+        if (!tree.fixed_viewport and (dims[0] > 0 or dims[1] > 0)) {
+            config.size = .{
+                .w = @max(dims[2], if (dims[0] > 0) dims[0] else tree.viewport.w),
+                .h = @max(dims[3], if (dims[1] > 0) dims[1] else tree.viewport.h),
+            };
+        }
+        const next = config.clone(tree.alloc) catch return -1;
+        tree.window.deinit(tree.alloc);
+        tree.window = next;
+        tree.window_dirty = true;
+        if (next.size) |size| tree.setViewport(size);
+        return 0;
     }
 
     fn cbClock(userdata: ?*anyopaque) callconv(.c) f64 {

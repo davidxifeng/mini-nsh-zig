@@ -98,7 +98,30 @@ pub const CommitStats = struct {
     text_measure_cache_hits: usize = 0,
 };
 
+pub const Window = struct {
+    title: ?[]const u8 = null,
+    restore_id: []const u8 = "",
+    size: ?Size = null,
+    min_size: Size = .{ .w = 0, .h = 0 },
+    bar_height: f32 = 0,
+    activate: bool = true,
+
+    pub fn clone(self: Window, alloc: std.mem.Allocator) !Window {
+        var owned = self;
+        owned.restore_id = try alloc.dupe(u8, self.restore_id);
+        errdefer alloc.free(owned.restore_id);
+        if (self.title) |title| owned.title = try alloc.dupe(u8, title);
+        return owned;
+    }
+
+    pub fn deinit(self: Window, alloc: std.mem.Allocator) void {
+        if (self.title) |title| alloc.free(title);
+        alloc.free(self.restore_id);
+    }
+};
+
 pub const MountBatch = struct {
+    window: ?Window = null,
     wants_frame: bool = false,
     assets: ?*@import("assets.zig").Store = null,
     generation: u64 = 0,
@@ -139,6 +162,7 @@ pub const MountBatch = struct {
         for (self.owned_strings) |s| {
             self.alloc.free(s);
         }
+        if (self.window) |window| window.deinit(self.alloc);
         if (self.assets) |store| store.release();
         self.alloc.free(self.owned_strings);
         self.alloc.free(self.items);

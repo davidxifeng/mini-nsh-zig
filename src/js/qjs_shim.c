@@ -2108,7 +2108,47 @@ static JSValue js_nsh_placeholder_tag(JSContext* ctx, JSValue this_val, int argc
     return JS_ThrowTypeError(ctx, "JSX primitives (View/Text/Input/Scroll/Image/Overlay/If/Each/List) must be compiled from .tsx");
 }
 
+static JSValue js_window_size(JSContext* ctx, JSValue self, int argc, JSValue* argv) {
+    NshQjsRuntime* rt = get_rt(ctx);
+    float data[3];
+    rt->cbs.viewport(rt->userdata, data);
+    JSValue size = JS_NewObject(ctx);
+    JS_SetPropertyStr(ctx, size, "width", JS_NewFloat64(ctx, data[0]));
+    JS_SetPropertyStr(ctx, size, "height", JS_NewFloat64(ctx, data[1]));
+    return size;
+}
+
+static JSValue js_title_bar_inset(JSContext* ctx, JSValue self, int argc, JSValue* argv) {
+    NshQjsRuntime* rt = get_rt(ctx);
+    float data[3];
+    rt->cbs.viewport(rt->userdata, data);
+    return JS_NewFloat64(ctx, data[2]);
+}
+
+static JSValue js_configure_window(JSContext* ctx, JSValue self, int argc, JSValue* argv) {
+    NshQjsRuntime* rt = get_rt(ctx);
+    if (argc != 8 || !JS_IsString(argv[7])) return JS_ThrowTypeError(ctx, "invalid window configuration");
+    float dimensions[5];
+    for (int i = 0; i < 5; ++i) {
+        double x;
+        if (JS_ToFloat64(ctx, &x, argv[1+i])) return JS_EXCEPTION;
+        if (!isfinite(x) || x < 0 || x > 65535) return JS_ThrowRangeError(ctx, "invalid window dimension");
+        dimensions[i] = (float)x;
+    }
+    size_t len = 0, id_len = 0;
+    const char* title = JS_IsNull(argv[0]) ? NULL : JS_ToCStringLen(ctx, &len, argv[0]);
+    if (!title && !JS_IsNull(argv[0])) return JS_EXCEPTION;
+    const char* key = JS_ToCStringLen(ctx, &id_len, argv[7]);
+    int rc = key ? rt->cbs.configure_window(rt->userdata, title, len, key, id_len, dimensions, JS_ToBool(ctx, argv[6])) : -1;
+    if (key) JS_FreeCString(ctx, key);
+    if (title) JS_FreeCString(ctx, title);
+    if (rc < 0) return JS_ThrowOutOfMemory(ctx);
+    return JS_UNDEFINED;
+}
+
 static const JSCFunctionListEntry nsh_rt_module_funcs[] = {
+    JS_CFUNC_DEF("configureWindow", 8, js_configure_window),
+    JS_CFUNC_DEF("titleBarInset", 0, js_title_bar_inset),
     JS_CFUNC_DEF("template", 1, js_rt_template),
     JS_CFUNC_DEF("clone", 1, js_rt_clone),
     JS_CFUNC_DEF("element", 1, js_rt_element),

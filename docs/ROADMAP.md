@@ -39,6 +39,7 @@ Build a full-featured, Zig-first UI framework inspired by [Native Shell](https:/
 - [x] Batch static clones through CreateTemplate and check first-mount structure, timing and CoreText metrics.
 - [x] Lower the five remaining syntax probes and enforce all 16 syntax probes in the optional comparison.
 - [x] Replay the NSH context, template and ref scripts headlessly with frame checks and post-layout measurement.
+- [x] Route a main desktop window through the mount batch. Support title, default and minimum size, hidden title bars, activation and reactive content size.
 - [ ] Extend lexical binding resolution, control-flow props and compatibility coverage to more NSH examples.
 - [x] Bundle named assets alongside code and load JSON modules, image metadata and media URLs.
 - [ ] Provide project commands for creation, development, tracing, testing and release builds.

@@ -141,6 +141,7 @@ pub fn main(init: std.process.Init) !void {
     }
 
     var plan = ui_test.Plan{};
+    var explicit_viewport = false;
     var viewport_w: f32 = 560;
     var viewport_h: f32 = 520;
     defer plan.steps.deinit(alloc);
@@ -169,6 +170,7 @@ pub fn main(init: std.process.Init) !void {
             if (i + 1 >= args.len) return error.MissingTestArgument;
             i += 1;
             const sep = std.mem.indexOfScalar(u8, args[i], 'x') orelse return error.InvalidViewport;
+            explicit_viewport = true;
             viewport_w = @floatFromInt(try std.fmt.parseInt(u16, args[i][0..sep], 10));
             viewport_h = @floatFromInt(try std.fmt.parseInt(u16, args[i][sep + 1 ..], 10));
             if (viewport_w == 0 or viewport_h == 0) return error.InvalidViewport;
@@ -370,9 +372,14 @@ pub fn main(init: std.process.Init) !void {
         const eng = try core.engine.Engine.init(alloc, .{ .w = width, .h = height }, apple_te.engine(), sink);
         defer eng.deinit();
         eng.trace = trace;
+        eng.core.fixed_viewport = explicit_viewport;
         eng.sources = sources;
         sources = .{};
-        if (backend) |b| b.attachEngine(eng);
+        if (backend) |b| {
+            const source_path = std.Io.Dir.cwd().realPathFileAlloc(init.io, jsp, init.arena.allocator()) catch jsp;
+            b.project_id = std.hash.Wyhash.hash(0, source_path);
+            b.attachEngine(eng);
+        }
 
         if (failure) |err| {
             sink.report(.compile, report.text());

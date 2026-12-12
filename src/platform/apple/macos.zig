@@ -97,6 +97,10 @@ const macos_c = struct {
     extern fn macos_dispatch_main(fn_ptr: NshMacMainFn, ctx: ?*anyopaque) void;
     extern fn macos_show_error(surface: *NshMacSurface, title: [*:0]const u8, text: [*]const u8, len: usize) void;
     extern fn macos_finish_test(surface: *NshMacSurface, screenshot_path: ?[*:0]const u8) u8;
+    extern fn macos_titlebar_inset(surface: *NshMacSurface) f32;
+    extern fn macos_title_matches(surface: *NshMacSurface, title: [*]const u8, len: usize) u8;
+    extern fn macos_show_initial_window(surface: *NshMacSurface) void;
+    extern fn macos_configure_window(surface: *NshMacSurface, title: ?[*]const u8, len: usize, w: f32, h: f32, min_w: f32, min_h: f32, bar_height: f32, activate: u8, project: u64, restore: [*]const u8, restore_len: usize) void;
     extern fn macos_run_loop(surface: *NshMacSurface) void;
 };
 
@@ -106,6 +110,7 @@ pub const MacosBackend = struct {
     engine_ptr: ?*Engine = null,
     offscreen: bool,
     generation: u64 = 0,
+    project_id: u64 = 0,
     pending_mu: std.c.pthread_mutex_t = std.c.PTHREAD_MUTEX_INITIALIZER,
     pending_error: ?struct { stage: mount.ErrorStage, text: []u8 } = null,
     pending_batches: std.ArrayList(mount.MountBatch) = .empty,
@@ -160,6 +165,7 @@ pub const MacosBackend = struct {
 
     pub fn attachEngine(self: *MacosBackend, eng: *Engine) void {
         eng.core.paced_lists = !self.offscreen;
+        eng.core.titlebar_inset = macos_c.macos_titlebar_inset(self.surface);
         self.engine_ptr = eng;
     }
 
@@ -173,6 +179,10 @@ pub const MacosBackend = struct {
     pub fn runLoop(self: *MacosBackend) void {
         macos_c.macos_run_loop(self.surface);
         self.beginShutdown();
+    }
+
+    pub fn titleMatches(self: *MacosBackend, title: []const u8) bool {
+        return macos_c.macos_title_matches(self.surface, title.ptr, title.len) != 0;
     }
 
     pub fn finishTest(self: *MacosBackend, path: ?[:0]const u8) !void {
@@ -246,8 +256,12 @@ pub const MacosBackend = struct {
         var te = AppleTextEngine{};
         for (local.items) |*batch| {
             const mount_start = if (batch.trace.id != 0) core.trace.now() else 0;
-            const trace_draw = batch.trace.id != 0 and batch.items.len != 0;
+            const trace_draw = batch.trace.id != 0 and (batch.items.len != 0 or batch.window != null);
             if (trace_draw) macos_c.macos_trace_begin(self.surface, batch.trace.id);
+            if (batch.window) |config| {
+                const size = config.size orelse mount.Size{ .w = 0, .h = 0 };
+                macos_c.macos_configure_window(self.surface, if (config.title) |title| title.ptr else null, if (config.title) |title| title.len else 0, size.w, size.h, config.min_size.w, config.min_size.h, config.bar_height, @intFromBool(config.activate), self.project_id, config.restore_id.ptr, config.restore_id.len);
+            }
             for (batch.items) |*item| {
                 switch (item.*) {
                     .create => |c| macos_c.macos_view_create(self.surface, c.id, @backingInt(c.tag)),
@@ -361,6 +375,8 @@ pub const MacosBackend = struct {
             };
             macos_c.macos_show_error(self.surface, title, e.text.ptr, e.text.len);
         }
+        // The first published scene controls activation. Tests never present.
+        if (!self.offscreen) macos_c.macos_show_initial_window(self.surface);
     }
 
     fn onPressCb(userdata: ?*anyopaque, node_id: u32) callconv(.c) void {

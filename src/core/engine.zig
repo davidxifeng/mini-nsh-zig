@@ -148,7 +148,7 @@ pub const Engine = struct {
             rounds += 1;
             self.core.after_layout = null;
             hook.run(hook.ptr);
-            if (self.core.pending_ops.items.len != 0) {
+            if (self.core.pending_ops.items.len != 0 or self.core.window_dirty or self.core.tasks.wantsFrame()) {
                 if (self.trace) |trace| trace.begin("measure", 0);
                 self.publish(try self.prepare(script));
             }
@@ -193,6 +193,12 @@ pub const Engine = struct {
             if (has_binder) &adapter else null,
             if (has_binder) BindAdapter.call else null,
         );
+        errdefer batch.deinit(self.text_engine);
+        if (self.core.window_dirty) {
+            batch.window = try self.core.window.clone(self.alloc);
+            self.core.window_dirty = false;
+            self.core.window.size = null;
+        }
         batch.generation = self.generation;
         batch.wants_frame = self.core.tasks.wantsFrame();
         return batch;
@@ -291,6 +297,8 @@ pub const Engine = struct {
             const next = try Engine.init(driver.alloc, self.engine.core.viewport, driver.text_engine, driver.sink);
             errdefer next.deinit();
             next.core.paced_lists = driver.core.paced_lists;
+            next.core.titlebar_inset = driver.core.titlebar_inset;
+            next.core.fixed_viewport = code != null or driver.core.fixed_viewport;
             next.trace = driver.trace;
             if (next.trace) |trace| trace.begin(if (code == null) "initial" else "reload", 0);
             next.script_hooks = hooks;

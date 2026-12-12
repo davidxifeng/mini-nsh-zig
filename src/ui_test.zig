@@ -9,6 +9,8 @@ const macos = @import("platform/apple/macos.zig");
 pub const Step = union(enum) {
     press: []const u8,
     press_id: []const u8,
+    expect_window_title: []const u8,
+    resize: []const u8,
     advance_ms: []const u8,
     next_frame: []const u8,
     scroll_id: []const u8,
@@ -18,6 +20,8 @@ pub const Step = union(enum) {
     expect_absent: []const u8,
 
     pub fn option(arg: []const u8) ?std.meta.Tag(Step) {
+        if (std.mem.eql(u8, arg, "--expect-window-title")) return .expect_window_title;
+        if (std.mem.eql(u8, arg, "--resize")) return .resize;
         if (std.mem.eql(u8, arg, "--advance-ms")) return .advance_ms;
         if (std.mem.eql(u8, arg, "--press")) return .press;
         if (std.mem.eql(u8, arg, "--scroll-id")) return .scroll_id;
@@ -46,7 +50,7 @@ pub const Plan = struct {
     }
 
     pub fn run(self: Plan, eng: *core.engine.Engine, native: ?*macos.MacosBackend, runtime: ?*mini.js.quickjs.QuickJsRuntime) !void {
-        const initial = self.execute(eng, runtime) catch |err| {
+        const initial = self.execute(eng, native, runtime) catch |err| {
             if (native) |b| if (err == error.JsCallbackFailed) try b.finishTest(self.screenshot);
             return err;
         };
@@ -77,7 +81,7 @@ pub const Plan = struct {
         tasks.virtual_ns = end;
     }
 
-    fn execute(self: Plan, eng: *core.engine.Engine, runtime: ?*mini.js.quickjs.QuickJsRuntime) !core.mount.CommitStats {
+    fn execute(self: Plan, eng: *core.engine.Engine, native: ?*macos.MacosBackend, runtime: ?*mini.js.quickjs.QuickJsRuntime) !core.mount.CommitStats {
         for (self.steps.items) |step| {
             if (step == .next_frame) eng.core.paced_lists = true;
         }
@@ -88,6 +92,20 @@ pub const Plan = struct {
             const label = switch (step) {
                 inline else => |s| s,
             };
+            if (step == .expect_window_title) {
+                if (native) |surface| if (!surface.titleMatches(label)) return error.NativeWindowTitleMismatch;
+                if (!std.mem.eql(u8, label, eng.core.window.title orelse return error.NoWindowTitle)) return error.WindowTitleMismatch;
+                continue;
+            }
+            if (step == .resize) {
+                const sep = std.mem.indexOfScalar(u8, label, 'x') orelse return error.InvalidViewport;
+                const w = try std.fmt.parseInt(u16, label[0..sep], 10);
+                const h = try std.fmt.parseInt(u16, label[sep + 1 ..], 10);
+                if (w == 0 or h == 0) return error.InvalidViewport;
+                _ = try eng.stepEvent(.{ .resize = .{ .w = @floatFromInt(w), .h = @floatFromInt(h) } });
+                if (runtime) |rt| try rt.checkCallbacks();
+                continue;
+            }
             if (step == .advance_ms) {
                 const ms = try std.fmt.parseInt(u32, label, 10);
                 try advance(eng, runtime, @as(u64, ms) * std.time.ns_per_ms);

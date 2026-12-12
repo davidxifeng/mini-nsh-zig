@@ -114,6 +114,10 @@ test "$(grep -c 'trigger=scroll .*outer_layout=false' .cache/list-trace.log)" -e
 echo "== offscreen AppKit =="
 "$ZIG" build smoke
 
+echo "== offscreen desktop scene =="
+"$app" --smoke-test --tsx tests/compat/DesktopWindow.tsx --viewport 800x600 \
+  --expect-text 'main 800x600 48' --expect-window-title Studio --press-id rename --expect-window-title Project
+
 echo "== smoke (QuickJS) =="
 ./zig-out/bin/mini-nsh-zig --js examples/counter.js --smoke-test
 

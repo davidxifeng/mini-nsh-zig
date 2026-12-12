@@ -88,6 +88,9 @@ struct NshMacSurface {
     CFTimeInterval traceMounted;
     unsigned tracePending;
     BOOL offscreen;
+    BOOL presented;
+    BOOL activate;
+    CGFloat barHeight;
     NSWindow* window;
     NshHostView* root_view;
     __weak NSView* errorOverlay;
@@ -276,6 +279,14 @@ static void apply_scroll_offset_fast(NshMacSurface* surface, NshHostView* v, CGF
 - (void)mouseDown:(NSEvent*)event {
     if (self.disabled) return;
     if (!self.listenPress && !self.trackActive) {
+        if (self.surfacePtr && self.nodeId == 1 && self.surfacePtr->barHeight > 0) {
+            NSPoint p = [self convertPoint:event.locationInWindow fromView:nil];
+            if (p.y < self.surfacePtr->barHeight) {
+                if (event.clickCount == 2) [self.window zoom:nil];
+                else [self.window performWindowDragWithEvent:event];
+                return;
+            }
+        }
         [super mouseDown:event];
         return;
     }
@@ -394,6 +405,7 @@ NshMacSurface* macos_surface_create(
     NshMacSurface* s = (NshMacSurface*)calloc(1, sizeof(NshMacSurface));
     if (!s) return NULL;
     s->offscreen = offscreen;
+    s->activate = YES;
     s->userdata = userdata;
     s->on_press = on_press;
     s->on_hover = on_hover;
@@ -1330,9 +1342,55 @@ uint8_t macos_finish_test(NshMacSurface* surface, const char* screenshot_path) {
     }
 }
 
+float macos_titlebar_inset(NshMacSurface* surface) {
+    NSButton* button = [surface->window standardWindowButton:NSWindowZoomButton];
+    return button ? NSMaxX([button convertRect:button.bounds toView:nil]) : 0;
+}
+
+uint8_t macos_title_matches(NshMacSurface* surface, const char* title, size_t len) {
+    NSString* expected = [[NSString alloc] initWithBytes:title length:len encoding:NSUTF8StringEncoding];
+    return [surface->window.title isEqualToString:expected];
+}
+
+void macos_configure_window(NshMacSurface* surface, const char* title, size_t len,
+    float w, float h, float minW, float minH, float barHeight, uint8_t activate,
+    uint64_t project, const char* restore, size_t restoreLen) {
+    NSWindow* window = surface->window;
+    if (title) window.title = [[NSString alloc] initWithBytes:title length:len encoding:NSUTF8StringEncoding] ?: @"";
+    if (!surface->offscreen) {
+        surface->activate = activate;
+        const BOOL hidden = barHeight > 0;
+        if (hidden != (surface->barHeight > 0)) {
+            if (hidden) window.styleMask |= NSWindowStyleMaskFullSizeContentView;
+            else window.styleMask &= ~NSWindowStyleMaskFullSizeContentView;
+            window.titleVisibility = hidden ? NSWindowTitleHidden : NSWindowTitleVisible;
+            window.titlebarAppearsTransparent = hidden;
+        }
+        surface->barHeight = barHeight;
+        if (minW > 0 || minH > 0) window.contentMinSize = NSMakeSize(minW, minH);
+    }
+    if (w > 0 && h > 0) {
+        [window setContentSize:NSMakeSize(w,h)];
+        if (!surface->offscreen && !surface->presented) [window center];
+    }
+    if (restoreLen && !surface->offscreen && !surface->presented) {
+        NSString* name = [[NSString alloc] initWithBytes:restore length:restoreLen encoding:NSUTF8StringEncoding];
+        [window setFrameAutosaveName:[NSString stringWithFormat:@"mini-nsh.%llx.%@", (unsigned long long)project, name]];
+    }
+}
+
+void macos_show_initial_window(NshMacSurface* surface) {
+    if (!surface || surface->offscreen || surface->presented) return;
+    surface->presented = YES;
+    if (surface->activate) {
+        [surface->window makeKeyAndOrderFront:nil];
+        [NSApp activateIgnoringOtherApps:YES];
+    } else {
+        [surface->window orderFront:nil];
+    }
+}
+
 void macos_run_loop(NshMacSurface* surface) {
     if (!surface || surface->offscreen) return;
-    [surface->window makeKeyAndOrderFront:nil];
-    [NSApp activateIgnoringOtherApps:YES];
     [NSApp run];
 }

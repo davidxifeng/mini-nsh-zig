@@ -121,6 +121,8 @@ void qjs_task_release(void* task);
 typedef struct NshJsHostCallbacks {
     uint32_t (*schedule)(void*, uint8_t, double, void*);
     void (*cancel)(void*, uint32_t, uint8_t);
+    void (*viewport)(void*, float* values);
+    int (*configure_window)(void*, const char*, size_t, const char*, size_t, const float*, uint8_t);
     double (*clock_ms)(void*);
     void* (*prepare_template)(void*, const TemplateNode*, uint32_t);
     void (*release_template)(void*);

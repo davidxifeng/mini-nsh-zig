@@ -87,6 +87,12 @@ void macos_request_frame(NshMacSurface* surface, NshMacMainFn callback);
 void macos_dispatch_main(NshMacMainFn fn, void* ctx);
 void macos_show_error(NshMacSurface* surface, const char* title, const uint8_t* text, size_t len);
 uint8_t macos_finish_test(NshMacSurface* surface, const char* screenshot_path);
+float macos_titlebar_inset(NshMacSurface* surface);
+uint8_t macos_title_matches(NshMacSurface* surface, const char* title, size_t len);
+void macos_show_initial_window(NshMacSurface* surface);
+void macos_configure_window(NshMacSurface* surface, const char* title, size_t len,
+    float w, float h, float minW, float minH, float barHeight, uint8_t activate,
+    uint64_t project, const char* restore, size_t restoreLen);
 void macos_run_loop(NshMacSurface* surface);
 
 #ifdef __cplusplus

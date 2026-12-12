@@ -127,6 +127,12 @@ Use `header`, `footer`, `empty` and `separator` with JSX or a zero-argument fact
 
 `onLoadMoreAtStart` and `onLoadMore` run after layout. Their thresholds (`loadMoreAtStartThreshold` and `loadMoreThreshold`) use viewport heights and default to one. The start callback waits for user scrolling. When prepending, supply stable `keyExtractor` keys for recreated objects. Indexed sources can report a pure prepend as `spliceFrom(previous) => [0, 0, addedCount]`. See [ListAnchor](tests/compat/ListAnchor.tsx).
 
+## Main window on macOS
+
+Use `Window` from `nsh/desktop` around the root view or pass a component function as its child. The [window fixture](tests/compat/DesktopWindow.tsx) sets the initial size, minimum size, hidden title bar and launch activation. A plain root uses the implicit window. Read `windowSize()` from `nsh` for reactive content dimensions and `titleBar()` for the space to reserve. `currentWindow().set({ title })` updates AppKit. A window with `restoreBounds` saves its frame under the project path and window ID. This first implementation has one window per engine. Additional windows, focus state and window lifecycle callbacks are pending.
+
+Use `--resize 900x600` to change the logical viewport in a headless test and `--expect-window-title "Editor"` to assert the requested title. Offscreen runs also check the actual NSPanel title. An explicit `--viewport` overrides the scene's default size. Test surfaces stay hidden even if the scene requests activation.
+
 ## macOS application checks
 
 [The application probes](scripts/macos_apps.py) use sibling checkouts of `sakura`, `livliv-nsh` and `mymd`. Run `python3 scripts/macos_apps.py` with Pillow installed. The probes stage copies in a temporary directory, replay a debounced search with virtual time, compare bundled assets to disk, remove the copies and test the archive alone. Offscreen checks read the rendered logo and tint change from the screenshot. Pass `--entries` to additionally require successful compilation of all three real entry points. That stricter check is still in progress.

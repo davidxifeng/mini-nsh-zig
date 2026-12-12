@@ -79,6 +79,7 @@ declare module "nsh" {
   }
 
   export type NodeId = number;
+  export interface Size { width: number; height: number }
   export interface Measurement {
     bounds: { origin: { x: number; y: number }; size: { width: number; height: number } };
     pagePosition: { x: number; y: number };
@@ -222,3 +223,34 @@ declare module "*.mov" { const asset: string; export default asset; }
 declare module "*.m4v" { const asset: string; export default asset; }
 declare module "*.webm" { const asset: string; export default asset; }
 declare module "*?url" { const asset: string; export default asset; }
+
+declare module "nsh/desktop" {
+  import type { JSX, Size } from "nsh";
+  export const isAvailable: boolean;
+  export interface TitleBarArea { height: number; left: number; right: number }
+  export interface WindowAttributes {
+    title?: string;
+    minSize?: Size;
+    titleBar?: { style: "system" | "hidden"; height?: number };
+  }
+  export interface WindowRef {
+    readonly id: string;
+    readonly main: boolean;
+    readonly parent: WindowRef | null;
+    titleBar(): TitleBarArea;
+    set(patch: WindowAttributes): void;
+  }
+  export interface WindowProps extends WindowAttributes {
+    id: string;
+    defaultSize?: Size;
+    activate?: boolean;
+    restoreBounds?: boolean;
+    ref?: (win: WindowRef) => void;
+    children?: JSX.Element | (() => JSX.Element);
+  }
+  export function Window(props: WindowProps): JSX.Element;
+  export namespace Window { function get(id: string): WindowRef | null; }
+  export function currentWindow(): WindowRef;
+  export function windows(): WindowRef[];
+  export function titleBar(): TitleBarArea;
+}

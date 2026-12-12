@@ -29,6 +29,9 @@ run_case tests/compat/RuntimeTypes.tsx --expect-text Increment --expect-text rea
 run_case tests/compat/Templates.tsx --expect-text 'Static & shared' --expect-text Nested \
   --press-id inside --expect-text 'Changes 1' --press-id toggle --expect-absent 'Static & shared' \
   --expect-absent Nested --press-id toggle --press-id inside --expect-text 'Changes 2'
+run_case tests/compat/DesktopWindow.tsx --expect-window-title Studio --expect-text 'main 1180x760 48' \
+  --resize 900x600 --expect-text 'main 900x600 48' --press-id rename --expect-window-title Project \
+  --press-id system --expect-text 'main 900x600 0' --expect-window-title Editor
 run_case tests/compat/Timers.tsx --advance-ms 5 --expect-text 'Log ABmC' --press-id edit \
   --advance-ms 15 --expect-text 'Log ABmCii' --advance-ms 5 --expect-text 'Log ABmCiinew' \
   --next-frame --expect-text 'Log ABmCiinew1' --next-frame --expect-text 'Log ABmCiinew12'

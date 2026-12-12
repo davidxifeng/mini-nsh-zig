@@ -114,6 +114,11 @@ const MeasureCtx = struct {
 pub const BindListFn = *const fn (ctx: ?*anyopaque, binds: []const list_mod.CellBind) void;
 
 pub const Core = struct {
+    window: mount.Window = .{},
+    window_dirty: bool = false,
+    fixed_viewport: bool = false,
+    titlebar_inset: f32 = 0,
+    size_signal: ?@import("reactive.zig").Signal(u64) = null,
     assets: ?*@import("assets.zig").Store = null,
     tasks: @import("tasks.zig").Scheduler = .{},
     timing: ?*trace.Phases = null,
@@ -174,6 +179,7 @@ pub const Core = struct {
     }
 
     pub fn deinit(self: *Core) void {
+        self.window.deinit(self.alloc);
         self.tasks.deinit(self.alloc);
         if (self.assets) |store| store.release();
         if (self.test_ids) |*ids| {
@@ -253,6 +259,7 @@ pub const Core = struct {
     pub fn setViewport(self: *Core, size: mount.Size) void {
         if (self.viewport.w == size.w and self.viewport.h == size.h) return;
         self.viewport = size;
+        if (self.size_signal) |sig| sig.set(sig.getUntracked() +% 1);
         if (self.getNodeMut(ops.ROOT_ID)) |root| {
             root.style.width = .{ .px = size.w };
             root.style.height = .{ .px = size.h };
