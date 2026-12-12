@@ -34,6 +34,8 @@ Build a full-featured, Zig-first UI framework inspired by [Native Shell](https:/
 - [x] Support TSX fragments, typed and aliased imports, generic components, common annotations and assertions, and getter-preserving prop forwarding.
 - [x] Generate declarations and native registration from the Zig API table. Check the public module and replay the NSH core-reactive case on source and bytecode.
 - [x] Run standalone native TypeScript checks, emit JSON diagnostics and generate project editor settings and declarations. Validate ref cleanup, event types and generic component inference.
+- [x] Handle non-null and definite assignment assertions, nested generic arguments and typed rest bindings. Check emitted JavaScript for all 32 NSH core modules.
+- [x] Deduplicate static View/Text subtrees and measure generated code, bytecode and mounted behavior against a pre-template build.
 - [ ] Extend lexical binding resolution, control-flow props and compatibility coverage to more NSH examples.
 - [ ] Provide project commands for creation, development, tracing, testing and release builds. Bundle named assets alongside code.
 

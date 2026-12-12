@@ -48,7 +48,13 @@ pub fn main(init: std.process.Init) !void {
     if (!try compile(src, reference, init.io)) std.process.exit(2);
     if (count == 0) return;
     const samples = try a.alloc(u64, count);
-    for (0..25) |_| if (!try compile(src, reference, null)) return error.WarmupFailed;
+    // A fixed iteration count can leave small modules with less than a
+    // millisecond of warmup, especially just after a toolchain build.
+    const warmup = now();
+    var calls: usize = 0;
+    while (calls < 25 or now() - warmup < 50 * std.time.ns_per_ms) : (calls += 1) {
+        if (!try compile(src, reference, null)) return error.WarmupFailed;
+    }
     for (samples) |*ns| {
         const start = now();
         if (!try compile(src, reference, null)) return error.CompileFailed;

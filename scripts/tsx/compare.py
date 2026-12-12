@@ -78,7 +78,8 @@ def cases():
     for file in ("examples/Counter.tsx", "examples/Tasks.tsx", "examples/Showcase.tsx",
                  "tests/compat/Syntax.tsx", "tests/compat/Reactive.tsx",
                  "tests/compat/Refs.tsx", "tests/compat/Exports.tsx",
-                 "tests/compat/Assertions.tsx", "tests/compat/Generics.tsx"):
+                 "tests/compat/Assertions.tsx", "tests/compat/Generics.tsx",
+                 "tests/compat/Templates.tsx"):
         yield "local", Path(file), True
     core = nsh / "tests/compat/cases/core"
     assert (core / "core-reactive.tsx").exists()
