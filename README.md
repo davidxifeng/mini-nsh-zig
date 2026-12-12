@@ -4,7 +4,7 @@ A Zig-first UI framework inspired by [Native Shell](https://github.com/longbridg
 
 ## Run on macOS
 
-Use Zig 0.17.1, Rust with Cargo and the macOS SDK. QuickJS-NG is vendored. The build runs Cargo offline for a static library containing Taffy 0.16.1 and, on macOS, markdown-rs 1.0.0, so populate Cargo's cache once on a new machine.
+Use Zig 0.17.1, Rust with Cargo and the macOS SDK. QuickJS-NG is vendored. The build runs Cargo offline for a static library containing Taffy 0.16.1 and, on macOS, markdown-rs 1.0.0 and regex 1.13.2, so populate Cargo's cache once on a new machine.
 
 ```sh
 cargo fetch --manifest-path vendor/taffy_ffi/Cargo.toml
@@ -238,6 +238,12 @@ python3 scripts/graphics.py --sakura ../sakura --gpu "$livliv"
 
 The probe checks both frame paths, paused updates, handle release, resizing, layer order, uniform updates and the actual Studio application. Omit `--studio` for just the adapter and isolated component tests. No camera or microphone is needed.
 
+## Multiline editing on macOS
+
+Use `Editor` from `nsh/base` with `defaultValue` or a controlled `value` and `onChange`. [Editor.tsx](tests/compat/Editor.tsx) shows range edits, undo, selection and read-only changes. Positions use zero-based lines and UTF-16 columns. Native edits send changed ranges to the JS mirror. The public change callback receives the full current value.
+
+[EditorLayout.tsx](tests/compat/EditorLayout.tsx) uses a visible editor and a one-point hidden probe. The native backend answers `scrollOffset()`, `caretBounds()`, `visibleRange()` and `rangeBounds()` after applying queued layout and scroll changes. Use `minRows` and `maxRows` to grow with the text. [EditorSearch](tests/compat/EditorSearch/App.tsx) covers whole words, regular expressions, capture replacements and clipboard commands. Searches currently collect at most 10,000 hits per document.
+
 ## Markdown on macOS
 
 Use `TextView` from `nsh/base` with either `markdown` or a `document`. `TextView.parse(source)` returns the public block and inline model. `TextView.plainText(document)` extracts searchable text. For a long article, parse once and pass the blocks to a variable-height `List` so only visible rows and overscan need native layout.
@@ -262,6 +268,10 @@ Use `options={{streaming:true}}` for growing Markdown. The renderer retains sett
 Use `each={rows}` or `of={rows}` with an array or an indexed object exposing `length` and `at(index)`. The render callback receives item and index accessors. Read them inside reactive bindings so recycled cells follow their new contents. Supply `itemHeight` for fixed rows. Otherwise `estimatedItemSize` defaults to 48 points and Core updates offsets with measured heights. `overscan` counts rows on each side of the viewport.
 
 `initialScrollAtEnd` takes precedence over `initialScrollIndex`. Short content stays at the top. After layout, `await list.measureScrollPosition()` returns the first row's zero-based index and the offset into that row, or `null` for an empty list. See [the position fixture](tests/compat/ListPosition.tsx) and [performance measurements](docs/LIST_PERFORMANCE.md).
+
+Both `ScrollRef` and `ListRef` accept `scrollTo({y})`. Lists also support `scrollToOffset({offset})`, `scrollToEnd()` and `scrollToIndex({index, viewPosition, viewOffset})`. Use `viewPosition: 0.5` to center a row. Restore a measured reading position with `viewOffset: -position.offset`. Jumps currently apply immediately on the vertical axis. `onScroll` receives `{offset, size, contentSize}`. A handler declaring two parameters retains the older numeric offset and viewport-height signature.
+
+[Viewability](tests/compat/ListVisibility.tsx) reports `viewableItems` and `changed` only when the visible range changes. Overscan rows are excluded. Set `itemVisibleThreshold` or `viewAreaCoverageThreshold` as a fraction and `minimumViewTime` in milliseconds in `viewabilityConfig`.
 
 Use `header`, `footer`, `empty` and `separator` with JSX or a zero-argument factory. The header and footer scroll with the rows. The empty branch mounts only when the source has no items. A separator belongs between rows and contributes to scroll height. Use a uniform separator with `itemHeight`. See [ListSlots](tests/compat/ListSlots.tsx).
 
@@ -343,6 +353,7 @@ zig build run -- --headless --tsx examples/Counter.tsx --expect-text "Count: 0" 
 ```
 
 - `--headless` mounts and steps the core synchronously with CoreText and no AppKit window. `--press` and `--expect-text` imply test mode and run in order. Text matches the mounted tree exactly. Press dispatches directly to the closest enabled handler. Missing or ambiguous targets and uncaught callback errors (including unhandled promise rejections at the end of the job queue) fail the command. These checks do not simulate pointer hit testing or keyboard focus.
+- `--editor 'ed {"select":[1,3],"insert":"你好","selection":[3,3]}'` exercises the offscreen TextKit view without moving first responder. Ranges are UTF-16 start and end offsets. Use `mark`, `marked`, `unmark` and `expect` for composition and text assertions. Tests never open a system input method.
 - `--expect-hit "stage 90 30"` verifies the native view under a point in root coordinates against its `testID`. This selects the offscreen backend even without a screenshot. The [pointer fixture](tests/compat/Pointer.tsx) checks inherited `none`, child opt-in with `auto`, `box-only` and `box-none` without injecting a mouse event.
 - `--adjust "label:Adjust sidebar width increment"` invokes an AppKit accessibility action. Use `decrement` for the opposite direction or a number to check the current value. `--touch "start label:Adjust sidebar width 4 50"` starts a relative drag.
 - `--click "20 15"` checks the AppKit hit target, dispatches an outside press when appropriate and activates the target’s press handler. `--hover "tip enter"` and `--hover "tip leave"` call the hidden view’s tracking callbacks without moving the system pointer.

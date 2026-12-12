@@ -90,7 +90,9 @@ Build a full-featured, Zig-first UI framework inspired by [Native Shell](https:/
 - [x] Parse Markdown into shared TextView documents and render selectable blocks, links, local images and code actions on macOS. Check the original mymd models and Sakura MarkdownView.
 - [x] Reuse stable paragraphs across streaming updates. Trace parsed bytes and verify scrolling through 2,000 blocks without further parsing.
 - [ ] Extend TextView to cross-block selection, full HTML, math typesetting, table grids and Markdown extensions.
-- [ ] Add Editor for mymd and Sakura and verify selection, IME composition, search and clipboard workflows.
+- [x] Mount native multiline Editor and verify UTF-16 edits, selection, marked text, undo, search, clipboard and geometry offscreen.
+- [x] Support List jumps and visible-item reports. Run mymd’s scrollSync with two editors and a virtualized preview from source and detached bytecode.
+- [ ] Complete Sakura script completions, decorations, diagnostics, live input method validation and large-document scaling. Exercise both applications’ full editor workflows.
 - [ ] Complete the control behaviors, navigation, forms, dialogs, popovers and tabs.
 - Provide host services for network requests, storage and extensions. Define per-surface capabilities, resource limits and signed distribution before loading remotely supplied code.
 - Ship a macOS app bundle and an embeddable AppKit view with independent surface lifetimes.

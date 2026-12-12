@@ -74,6 +74,16 @@ The macOS build shares markdown-rs with NSH. Zig reads borrowed syntax nodes and
 
 Selection currently stays within a block. Task markers are read-only. Tables use tabs, math displays TeX and raw HTML remains literal. Streaming repairs common unfinished emphasis runs. Full syntax repair, highlighting, header styling, remote images, MDX, plugins and selection across blocks remain open. The full editor and settings workflows still require separate work.
 
+## Multiline editing and synchronized scrolling
+
+The macOS Editor uses NSTextView. Committed changes cross the bridge as UTF-16 range edits. The JS side mirrors the text, maintains a line index and records inverse edits. Search uses the same Rust regex dialect as NSH. TextKit resolves geometry after mount. Tests drive marked text on a hidden view without a key window, first responder changes or the system clipboard.
+
+- The [compatibility suite](../scripts/compat.sh) replays the original NSH base-editor selection, geometry, search, replacement, sizing and scrolling steps. The project fixtures also check undo, read-only state, composition and Unicode offsets.
+- The [native probe](../scripts/native_apps.py) runs the unmodified mymd scrollSync.ts with the original typography module and a synthetic document. Its one-point editor measures a 720-point document. Scrolling the preview to 600 moves the visible editor to 300. Jumping to source line 10 moves the editor to 220 and the preview to 440. The probe checks both source and a detached archive.
+- A million-row [indexed list](../tests/compat/ListScroll.tsx) verifies a centered jump, same-turn measurement and event coalescing. A separate fixture checks visibility thresholds, cancellation and delayed reports. The original NSH props-list-events fixture checks initial keys and jumps.
+
+The native editor still needs live input method verification, Sakura completions, diagnostics and decorations. Large edits can copy the JS string and update subsequent line offsets. Full-document search has a 10,000-match limit. List jumps currently apply immediately and support vertical offsets only.
+
 ## Entry compilation and runtime imports
 
 After [building the native adapters](../README.md#native-macos-extensions), pass their paths explicitly. The options apply only to the full entry checks. Add `--imports` to require every runtime export, which currently fails.
@@ -85,11 +95,11 @@ python3 scripts/macos_apps.py --entries --native "$plugin" --native "$bridge" \
 
 | Entry | Modules | Missing module/export pairs | Affected imports |
 | --- | ---: | ---: | ---: |
-| Sakura | 168 | 5 | 6 |
+| Sakura | 168 | 4 | 5 |
 | LivLiv Studio | 53 | 0 | 0 |
-| mymd | 83 | 1 | 1 |
+| mymd | 83 | 0 | 0 |
 
-The three entry graphs have 7 unresolved import sites in these checkouts. LivLiv links. Sakura and mymd both need `Editor` from `nsh/base`. Sakura also needs `Select`, `Command`, `AudioPlayer` and `Sound`. Entry compilation checks graph loading and code generation. Running the entire application requires the remaining bindings and their behavior. Named import checks cannot detect missing methods such as `Window.open`.
+LivLiv and mymd pass the named import check. All five unresolved import sites are in Sakura, which needs `Select`, `Command`, `AudioPlayer` and `Sound`. Entry compilation checks graph loading and code generation. Running the entire application requires the remaining bindings and their behavior. Named import checks cannot detect missing methods such as `Window.open`.
 
 Sakura links `ErrorBoundary`, animation and Canvas. The original 13-step nsh case and repeated retries with nested owners check error recovery. The original mymd segmented control runs in isolation from source and a detached archive.
 
