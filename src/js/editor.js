@@ -87,8 +87,8 @@ export function Editor(props) {
   const lineHeight = () => props.lineHeight || (props.fontSize ? Math.ceil(props.fontSize*1.5) : 20);
   const completion = "completion" in props ? editorCompletion(props,buffer,send,writable,() => selection,edit) : null;
   const natural = signal(0);
-  const baseStyle = "class" in props || "className" in props ?
-    editorComputed(() => editorStyle(props.class ?? props.className)) : () => undefined;
+  const baseStyle = "class" in props || "className" in props || "classList" in props ?
+    editorComputed(() => editorStyle(__nsh_classes(props))) : () => undefined;
   const style = () => props.style ?? {};
   const pad = axis => Math.max(0, style()["padding"+axis] ?? style().padding ?? baseStyle()?.["padding"+axis] ?? 0);
 
@@ -399,7 +399,7 @@ export function Editor(props) {
 
   for (const k of ["testID","role","accessibilityState","accessibilityElementsHidden","accessibilityDescription","accessibilityDescribedBy","accessibilityLabel","disabled","onFocus","onBlur","onLayout","focusStyle","onContextMenu"])
     forward(node,props,k);
-  forward(node,props,"class" in props ? "class" : "className");
+  forwardClasses(node, props);
   prop(node,"onInputChange",receive);
   bindProp(node,"style",() => {
     const rows = props.minRows || props.maxRows;

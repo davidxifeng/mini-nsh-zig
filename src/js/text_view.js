@@ -312,7 +312,7 @@ function blockReader(props) {
 }
 
 export function TextView(props) {
-  const view = root(props, () => [props.class ?? props.className, props.classes?.root].join(" "),
+  const view = root(props, () => [__nsh_classes(props), props.classes?.root].join(" "),
     () => ({gap:8, ...props.styles?.root, ...props.style}));
   each(view, blockReader(props),
     (b,i) => i + ":" + b.type + (b.link ? ":link" : ""), block => textBlock(props,block), true);

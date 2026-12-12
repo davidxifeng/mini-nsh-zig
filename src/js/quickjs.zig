@@ -158,7 +158,7 @@ export fn nsh_touch_source(len: *usize) [*:0]const u8 {
 }
 
 export fn nsh_gpu_source(len: *usize) [*:0]const u8 {
-    const source = "(" ++ @embedFile("gpu.js") ++ ")(" ++ @embedFile("canvas.js") ++ ")";
+    const source = "(() => {" ++ @embedFile("classes.js") ++ "return (" ++ @embedFile("gpu.js") ++ ")(" ++ @embedFile("canvas.js") ++ ")})()";
     len.* = source.len;
     return source.ptr;
 }

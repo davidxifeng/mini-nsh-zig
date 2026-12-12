@@ -304,7 +304,8 @@ export function Select(props) {
   const state = popupState(panel);
   const open = () => !props.disabled && state.open();
   const owner = createView();
-  for (const key of ["class","className","style","ref"]) forward(owner,props,key);
+  forwardClasses(owner,props);
+  for (const key of ["style","ref"]) forward(owner,props,key);
   const trigger = props.trigger ?? createView();
   if (!("trigger" in props)) {
     const label = createText("");

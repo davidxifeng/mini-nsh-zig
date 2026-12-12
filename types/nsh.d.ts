@@ -625,6 +625,7 @@ declare module "nsh" {
     ref?: Ref<R>;
     class?: string;
     className?: string;
+    classList?: Record<string, boolean | null | undefined>;
     style?: S;
     hoverStyle?: StateStyle;
     activeStyle?: StateStyle;

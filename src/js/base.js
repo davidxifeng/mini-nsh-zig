@@ -11,6 +11,11 @@ function forward(node, props, key) {
   else prop(node, key, props[key]);
 }
 
+function forwardClasses(node, props) {
+  if ("classList" in props) bindProp(node,"class",() => __nsh_classes(props));
+  else forward(node, props, "class" in props ? "class" : "className");
+}
+
 // Keep the legacy core Input string callback intact. nsh/base uses NSH's
 // event objects. Forward only supplied properties, without a wrapping view.
 export function Input(props) {
@@ -20,7 +25,7 @@ export function Input(props) {
                      "hoverStyle", "activeStyle", "focusStyle", "disabledStyle",
                      "submitBehavior", "readonly", "autoCorrect", "multiline", "onContentSizeChange", "onCompositionChange", "onPaste", "pasteBehavior", "pasteMaxSize", "autoFocus", "onFocus", "onBlur"])
     forward(node, props, key);
-  forward(node, props, "class" in props ? "class" : "className");
+  forwardClasses(node, props);
   if ("value" in props) forward(node, props, "value");
   else if (props.defaultValue != null) prop(node, "value", props.defaultValue);
   if ("ref" in props) {
@@ -38,7 +43,7 @@ function root(props, classes, style) {
   for (const key of ["testID", "desktop", "role","accessible","focusable","onFocus","onBlur","accessibilityState","accessibilityElementsHidden","accessibilityDescription","accessibilityDescribedBy","accessibilityLabel", "onContextMenu", "onFileDragEnter", "onFileDragLeave", "onFileDrop", "disabled", "hoverStyle", "activeStyle", "focusStyle", "disabledStyle", "ref"])
     forward(node, props, key);
   if (classes) bindProp(node, "class", classes);
-  else forward(node, props, "class" in props ? "class" : "className");
+  else forwardClasses(node, props);
   if (style) bindProp(node, "style", style);
   else forward(node, props, "style");
   return node;
@@ -67,7 +72,7 @@ function project(value, prefix, enabled) {
 
 export function Button(props) {
   const selected = () => !props.disabled && !!props.selected;
-  const classes = () => project(props.class ?? props.className, "selected:", selected());
+  const classes = () => project(__nsh_classes(props), "selected:", selected());
   const override = "selectedStyle" in props ? () => selected()
     ? {...props.style, ...props.selectedStyle} : props.style : null;
   const node = root(props, "selected" in props ? classes : null, override);
@@ -139,7 +144,7 @@ function option(props, tab) {
   const key = tab ? "selected" : "checked";
   const state = key + "Style";
   const active = () => !props.disabled && !!props[key];
-  const classes = () => project(props.class ?? props.className, key + ":", active());
+  const classes = () => project(__nsh_classes(props), key + ":", active());
   const node = root(props, classes, state in props ? () =>
     active() ? {...props.style, ...props[state]} : props.style : null);
   bindProp(node, "__choice", () => (tab ? 4 : 10) + (props[key] ? 1 : 0));
@@ -839,7 +844,7 @@ export function MenuItem(props) {
   const menu = menus();
   const classes = value => project(project(project(value,"data-destructive:",props.destructive),
     "checked:",props.checked),"disabled:",props.disabled);
-  const node = root(props, () => classes(props.class ?? props.className),
+  const node = root(props, () => classes(__nsh_classes(props)),
     "checkedStyle" in props ? () => props.checked ? {...props.style,...props.checkedStyle} : props.style : null);
   bindProp(node,"__choice",() => {
     if (props.role === "menuitemradio") return props.checked ? 17 : 16;

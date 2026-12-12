@@ -81,6 +81,18 @@ run_case tests/compat/AccessibleGroups.tsx --viewport 340x260 \
   --press-id disable --expect-accessibility 'orb {"focusable":false}' \
   --expect-accessibility 'details {"element":false}' --press-id disable \
   --expect-accessibility 'details {"element":true,"children":1}' --expect-accessibility 'orb {"focusable":true}'
+run_case tests/compat/ClassList.tsx --viewport 360x320 \
+  --expect-frame 'toggled 0 0 40 20' --expect-style 'toggled opacity 0.5' --expect-style 'toggled backgroundColor #00000000' \
+  --expect-frame 'spread 0 20 40 20' --expect-style 'spread backgroundColor #ef4444ff' \
+  --expect-style 'inline backgroundColor #123456ff' --expect-style 'trigger backgroundColor #ef4444ff' \
+  --hover 'trigger enter' --expect-style 'trigger backgroundColor #3b82f6ff' --hover 'trigger leave' \
+  --expect-style 'field opacity 0.5' --expect-style 'toggle backgroundColor #ef4444ff' --press-id toggle \
+  --expect-style 'toggled opacity 1' --expect-style 'toggled backgroundColor #3b82f6ff' \
+  --expect-frame 'spread 0 20 80 20' --expect-style 'spread backgroundColor #3b82f6ff' \
+  --expect-style 'inline backgroundColor #123456ff' --expect-frame 'trigger 0 60 80 20' \
+  --expect-style 'trigger backgroundColor #ffffffff' \
+  --expect-style 'field opacity 1' --expect-style 'toggle backgroundColor #00000000' --press-id toggle \
+  --expect-style 'toggled opacity 0.5'
 run_case tests/compat/DescribedBy.tsx --viewport 360x320   --expect-accessibility 'field {"description":"Enter amount EUR","label":"Amount"}'   --expect-accessibility 'advance {"description":"Enter amount EUR"}' --press-id advance   --expect-accessibility 'field {"description":"Use a decimal USD"}' --press-id advance   --expect-accessibility 'field {"description":"Updated","label":"Amount"}'   --expect-accessibility 'advance {"description":""}' --press-id advance   --expect-accessibility 'field {"description":"Range 0–2"}' --press-id advance   --expect-accessibility 'field {"description":"Updated"}'
 run_case tests/compat/Accessibility.tsx --viewport 360x320 \
   --expect-accessibility 'heading {"role":"AXHeading","label":"Closed","element":true}' \

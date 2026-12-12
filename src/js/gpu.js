@@ -5,7 +5,7 @@ canvas => (function (create, spread, insert, effect, update, bindUniforms, signa
     const node = create();
     const descriptors = Object.getOwnPropertyDescriptors(props);
     for (const key of keys) delete descriptors[key];
-    spread(node, Object.create(null, descriptors));
+    spread(node, __nsh_classProps(Object.create(null, descriptors)));
     return node;
   }
 

@@ -49,6 +49,7 @@ pub fn compileLocated(alloc: std.mem.Allocator, src: []const u8, offset: *usize,
     errdefer out.deinit(alloc);
     try out.appendSlice(alloc, "import * as __rt from \"nsh:rt\";\n");
     if (p.has_tooltips) try out.appendSlice(alloc, "import { __tooltip as __nsh_tooltip } from \"nsh/base\";\n");
+    if (p.has_class_lists) try out.appendSlice(alloc, @embedFile("../js/classes.js"));
     if (p.has_viewability) try out.appendSlice(alloc, @embedFile("viewability.js"));
     if (p.has_refs) {
         try out.appendSlice(alloc,
@@ -134,6 +135,7 @@ const Parser = struct {
     has_viewability: bool = false,
     has_refs: bool = false,
     has_tooltips: bool = false,
+    has_class_lists: bool = false,
     templates_enabled: ?bool = null,
     tags: std.StringHashMapUnmanaged([]const u8) = .empty,
     nesting: std.ArrayList(struct { kind: u8, declaring: bool = false }) = .empty,
@@ -1278,6 +1280,7 @@ const Parser = struct {
         if (self.peek() == '<' and !self.skipTypeArgs()) return error.InvalidSyntax;
 
         var has_spread = false;
+        var has_class_list = false;
         var attrs: std.ArrayList(Attr) = .empty;
         defer {
             for (attrs.items) |a| self.alloc.free(a.value_expr);
@@ -1310,6 +1313,7 @@ const Parser = struct {
             while (self.pos < self.src.len and isIdentChar(self.src[self.pos])) : (self.pos += 1) {}
             const aname = self.src[aname_start..self.pos];
             if (aname.len == 0) return error.InvalidSyntax;
+            if (std.mem.eql(u8, aname, "classList")) has_class_list = true;
 
             self.skipWs();
             if (self.peek() == '=') {
@@ -1373,8 +1377,10 @@ const Parser = struct {
 
             if (has_spread) {
                 if (styled) try out.print(self.alloc, "  const _el{d} = ", .{target_id.?});
-                try out.print(self.alloc, "  __rt.spread(_el{d}, ", .{id});
+                self.has_class_lists = true;
+                try out.print(self.alloc, "  __rt.spread(_el{d}, __nsh_classProps(", .{id});
                 try self.emitProps(out, attrs.items, &.{}, true, true);
+                try out.append(self.alloc, ')');
                 if (std.mem.eql(u8, prim, "scroll")) try out.appendSlice(self.alloc, ", \"scroll\"");
                 if (std.mem.eql(u8, prim, "input")) try out.appendSlice(self.alloc, ", 2");
                 try out.appendSlice(self.alloc, ");\n");
@@ -1382,7 +1388,9 @@ const Parser = struct {
                 if (styled) {
                     try out.print(self.alloc, "  const _el{d} = __rt.element(\"view\");\n  __rt.insert(_el{d}, _el{d});\n", .{ target_id.?, id, target_id.? });
                 }
+                if (has_class_list) try self.emitClasses(out, id, attrs.items);
                 for (attrs.items) |attr| {
+                    if (has_class_list and isClassAttr(attr.name)) continue;
                     if (styled) {
                         if (scrollPart(attr.name)) |part| {
                             var inner = attr;
@@ -1485,7 +1493,9 @@ const Parser = struct {
             var slots: [roles.len]?[]const u8 = @splat(null);
             var overscan_expr: []const u8 = "3";
             try out.print(self.alloc, "(() => {{\n  const _el{d} = __rt.element(\"list\");\n", .{id});
+            if (has_class_list) try self.emitClasses(out, id, attrs.items);
             list_attrs: for (attrs.items) |attr| {
+                if (has_class_list and isClassAttr(attr.name)) continue;
                 for (roles, 0..) |name, role| {
                     if (std.mem.eql(u8, attr.name, name)) {
                         slots[role] = attr.value_expr;
@@ -1605,6 +1615,27 @@ const Parser = struct {
         if (std.mem.eql(u8, name, "contentClass")) return "class";
         if (std.mem.eql(u8, name, "contentStyle")) return "style";
         return null;
+    }
+
+    fn isClassAttr(name: []const u8) bool {
+        return std.mem.eql(u8, name, "class") or std.mem.eql(u8, name, "className") or std.mem.eql(u8, name, "classList");
+    }
+
+    fn emitClasses(self: *Parser, out: *std.ArrayList(u8), id: u32, attrs: []const Attr) CompileError!void {
+        self.has_class_lists = true;
+        // No temporary props object on the direct host path. Bind both
+        // reads in one effect even if classList appears before class.
+        try out.print(self.alloc, "  __rt.bindProp(_el{d}, \"class\", () => __nsh_joinClasses(", .{id});
+        for ([_][]const u8{ "class", "className", "classList" }, 0..) |name, i| {
+            if (i == 1) try out.appendSlice(self.alloc, " ?? ");
+            if (i == 2) try out.appendSlice(self.alloc, ", ");
+            for (attrs) |attr| {
+                if (!std.mem.eql(u8, name, attr.name)) continue;
+                try out.print(self.alloc, "({s}){s}", .{ attr.value_expr, if (isZeroArgArrow(attr.value_expr)) "()" else "" });
+                break;
+            } else try out.appendSlice(self.alloc, "undefined");
+        }
+        try out.appendSlice(self.alloc, "));\n");
     }
 
     fn emitHostProp(self: *Parser, out: *std.ArrayList(u8), id: u32, attr: Attr) CompileError!void {
