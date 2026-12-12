@@ -2,7 +2,7 @@
 
 The acceptance targets are the sibling checkouts of Sakura, LivLiv Studio and mymd. The goal is to develop, run, debug and package the actual applications with mini-nsh-zig on macOS. The Web and iOS backends are deferred.
 
-With [the native adapter](../README.md#native-macos-extensions) loaded, mymd’s full entry compiles. The headless probe runs its original Rust Vault against a temporary directory from source and a detached archive. Coverage includes type declarations, class identity, text and binary I/O, stale writes, errors and disposal. The async probe combines the app’s actual librarySearch.ts and Rust background full-text search with 200 ms of virtual debounce time. It checks concurrent reads, conflict-aware writes, rejection and pending-task teardown. The engine drops stale generations before looking up a task by ID. Native JS callbacks and custom views remain pending.
+With [the native adapter](../README.md#native-macos-extensions) loaded, mymd’s full entry compiles. The headless probe runs its original Rust Vault against a temporary directory from source and a detached archive. Coverage includes type declarations, class identity, text and binary I/O, stale writes, errors and disposal. The async probe combines the app’s actual librarySearch.ts and Rust background full-text search with 200 ms of virtual debounce time. It checks concurrent reads, conflict-aware writes, rejection and pending-task teardown. The engine drops stale generations before looking up a task by ID. Native JS callbacks and general native view registration remain pending.
 
 The [combined extension probe](../scripts/extensions.py) type-checks all three generated declaration files together, switches the LivLiv NeDO mesh preset, queries idle recording state, loads Sakura’s Zig library, checks the data directory and echoes a binary slice asynchronously. It runs from source and detached bytecode. It opens no recording device or GPU surface. Each adapter has a VM-local reactive runtime. Explicit System arguments get the host data directory. NSH's separate ambient data_dir() helper still has no public setter on that runtime.
 
@@ -29,7 +29,13 @@ The [application probes](../scripts/macos_apps.py) copy source modules into temp
 | LivLiv Studio | original SliderRow and SegmentedControl, SVG icon pixels in two appearances, packaged voice assets, StageDirector timed reactions and Unicode subtitles | `livliv-nsh-native` in `src/avatar/state.ts` |
 | mymd | Preference writes and reads through the original prefs.ts, debounced library search with a test vault, SVG tint and raster logo, light and dark palette | `stoatmd/native` in `src/ui/appLogo.ts` |
 
-The first source scan covers 153 Sakura, 26 LivLiv and 43 mymd modules. It includes App.tsx and non-test TS/TSX under src, excluding declarations. All 222 outputs parsed. The check does not link imports or verify types. The separate `--entries` check passes with the four native adapters and the sibling package root. Even a successful package still needs export linking and runtime tests. LivLiv's `stage` and `views` are examples of this boundary. The archive includes both modules and their dependencies, while GPU rendering remains pending.
+The first source scan covers 153 Sakura, 26 LivLiv and 43 mymd modules. It includes App.tsx and non-test TS/TSX under src, excluding declarations. All 222 outputs parsed. The check does not link imports or verify types. The separate `--entries` check passes with the four native adapters and the sibling package root. The separate checks below measure linking and execution.
+
+## LivLiv Studio on Metal
+
+The [GPU probe](../scripts/gpu.py) runs the original Studio entry with the [GPU-enabled LivLiv adapter](../README.md#gpu-rendering-on-macos). The source run loads Kujira from the packaged `p01.livliv`. Bytecode runs press the app's own buttons to enable the cherry blossom shader and switch to the VRM avatar, Shiba pet, café scene with four occupants and NeDO cloth simulation. Tests inspect stage pixels, frame delivery and retirement of previous renderers. The same app's telemetry runs after a GPU tick and 250 ms of virtual script time.
+
+The isolated tests check the actual IOSurface and readback paths, CPU-visible pixels, binding changes and branch disposal through `Player.stats`. The app snapshots use a hidden 1180 × 760 point window. Measured on the test Mac at 2×, the 762 × 604 point puppet and particle layers each delivered 1524 × 1208 pixels. These runs do not measure sustained interactive frame rates. Camera, microphone, live pointer gestures, audio playback and the separate desktop pet window remain unverified.
 
 ## Entry compilation and runtime imports
 
@@ -42,11 +48,11 @@ python3 scripts/macos_apps.py --entries --native "$plugin" --native "$bridge" \
 
 | Entry | Modules | Missing module/export pairs | Affected imports |
 | --- | ---: | ---: | ---: |
-| Sakura | 168 | 29 | 51 |
-| LivLiv Studio | 53 | 2 | 2 |
+| Sakura | 168 | 26 | 43 |
+| LivLiv Studio | 53 | 0 | 0 |
 | mymd | 83 | 11 | 15 |
 
-These counts describe the sibling checkouts at the time of this probe. The import check reports each affected file and binding. The three graphs now have 68 unresolved import sites, down from 82 in the preceding check. LivLiv still needs `Shader` and `gpuView`, both shared with Sakura. Sakura also needs animation, audio and desktop APIs. Its original segmented control runs in isolation from source and a detached archive.
+These counts describe the sibling checkouts at the time of this probe. The import check reports each affected file and binding. The three graphs now have 58 unresolved import sites, down from 68 in the preceding check. LivLiv links. Sakura still needs animation, audio, desktop and base component APIs. The mymd gaps include text editing, menus, dialogs and resizable panels. Its original segmented control runs in isolation from source and a detached archive.
 
 The [compatibility suite](../scripts/compat.sh) covers local key bindings, clipboard and link permissions, platform selection, reactive accessibility settings, controlled tabs, radio groups, sliders, picker permissions and display changes. The [offscreen checks](../scripts/ci.sh) exercise AppKit's mounted keyboard targets and labels. Clipboard and URL tests stay isolated. Interactive open panels, live VoiceOver announcements, the system key-view loop, spring timing and interactions with other applications still need interactive validation.
 
@@ -70,5 +76,5 @@ zig-out/bin/mini-nsh-zig --native "$bridge" --native "$sakura" --native "$livliv
 1. **Native modules and application services.** Verify watch notifications from mymd's real vault. Exercise a real extension during live reload. Add native callback handles, asynchronous host replies and native view registration.
 2. **Project capabilities.** Extend the existing filesystem tests to cover cancellation and reload. Connect the remaining ambient services used by Sakura. Connect mymd’s two windows, including shared storage notifications, settings messages and persisted preferences.
 3. **Desktop workflows.** Complete the base controls and text editing, focus, keyboard shortcuts, selection, IME and accessibility. Verify the settings window, menus and independent surface lifetimes. Keep automated checks offscreen.
-4. **GPU and media.** Mount LivLiv's real scene and puppet views. Verify stage resize, playback, overlays and release of native handles. Compare cold mount, scrolling, memory and frame timing with Native Shell on the same Mac.
+4. **GPU and media.** Route `onLayout` and touch events to LivLiv's gesture handlers. Exercise orbit, cheek touch, playback and the desktop pet window. Compare cold mount, scrolling, memory and frame timing with Native Shell on the same Mac.
 5. **Application acceptance.** Build runnable macOS packages. Exercise Sakura's conversations and avatar view, LivLiv's studio controls and stage, and mymd's vault search, editing, preview and settings. Verify restart, persistence and recovery after failed edits.
