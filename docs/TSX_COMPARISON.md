@@ -1,6 +1,6 @@
 # TSX compiler comparison
 
-On 2026-12-12 we compared the Zig compiler at `c7f725a` with [Native Shell](https://github.com/longbridge/nsh/tree/efc5ad3546a0b1d7dae739624cc8fd72a9daf937) at `efc5ad354` (Oxc 0.153.0). The host was an Apple M3 running macOS 27.0.1, Zig 0.17.1 and Rust 1.100.1.
+On 2026-12-12 we compared the Zig compiler at `c26abfd` with [Native Shell](https://github.com/longbridge/nsh/tree/efc5ad3546a0b1d7dae739624cc8fd72a9daf937) at `efc5ad354` (Oxc 0.153.0). The host was an Apple M3 running macOS 27.0.1, Zig 0.17.1 and Rust 1.100.1.
 
 ## What we measured
 
@@ -15,20 +15,23 @@ Time columns show median / p95 in microseconds. Within each paired column the Zi
 
 | Module | Zig µs | NSH µs | Peak RSS MiB | JS bytes |
 | --- | ---: | ---: | ---: | ---: |
-| Counter | 35 / 39 | 142 / 155 | 2.23 / 5.50 | 7,117 / 6,949 |
-| Tasks | 40.5 / 294 | 164 / 185 | 2.23 / 5.53 | 7,966 / 8,317 |
-| Showcase | 31 / 32 | 155 / 178 | 2.23 / 5.45 | 7,650 / 7,922 |
-| Syntax | 9 / 9 | 33 / 36 | 2.05 / 5.00 | 1,342 / 1,314 |
-| Reactive | 13 / 15 | 70 / 253 | 2.08 / 5.17 | 2,359 / 3,045 |
-| Refs | 7 / 8 | 30 / 32 | 2.02 / 4.98 | 1,216 / 1,346 |
-| Exports | 9 / 9 | 18 / 19 | 1.94 / 4.56 | 1,287 / 1,264 |
-| Assertions | 5 / 6 | 18 / 19 | 2.00 / 4.84 | 720 / 755 |
-| Generics | 7 / 8 | 28 / 29 | 2.02 / 4.88 | 927 / 1,017 |
-| Templates | 6 / 7 | 42 / 44 | 2.06 / 5.14 | 1,322 / 1,768 |
-| NSH core-reactive | 17 / 18 | 81 / 87 | 2.06 / 5.22 | 3,625 / 4,097 |
-| 1,000 static Text elements | 286 / 324 | 1,600 / 1,851 | 3.28 / 7.83 | 29,041 / 60,047 |
+| Counter | 40 / 42 | 138 / 148 | 2.20 / 5.42 | 7,117 / 6,949 |
+| Tasks | 39 / 44 | 160 / 171 | 2.19 / 5.52 | 7,966 / 8,317 |
+| Showcase | 32 / 34 | 153 / 166 | 2.20 / 5.58 | 7,650 / 7,922 |
+| Syntax | 10 / 12 | 34 / 39 | 2.08 / 5.00 | 1,342 / 1,314 |
+| Reactive | 14 / 15 | 67 / 71 | 2.11 / 5.31 | 2,359 / 3,045 |
+| Refs | 13 / 13 | 44 / 48 | 2.06 / 5.12 | 2,394 / 2,046 |
+| Exports | 11 / 12 | 19 / 19 | 1.97 / 4.50 | 1,378 / 1,356 |
+| Assertions | 6 / 6 | 19 / 19 | 2.03 / 4.84 | 720 / 755 |
+| Generics | 8 / 9 | 28 / 31 | 2.05 / 4.95 | 927 / 1,017 |
+| Templates | 7 / 7 | 43 / 52 | 2.09 / 5.16 | 1,322 / 1,768 |
+| Declarations | 6 / 7 | 18 / 20 | 2.03 / 4.84 | 658 / 717 |
+| RuntimeTypes | 9 / 10 | Rejected | 2.05 / — | 2,234 / — |
+| Measure | 10 / 11 | 36 / 40 | 2.06 / 4.98 | 1,653 / 1,586 |
+| NSH core-reactive | 18 / 21 | 81 / 89 | 2.09 / 5.30 | 3,625 / 4,097 |
+| 1,000 static Text elements | 301 / 326 | 1602 / 1694 | 3.62 / 6.78 | 29,041 / 60,047 |
 
-A small module can finish 25 iterations in under a millisecond. The first module varied substantially in earlier runs, so the driver now also requires a minimum warmup time. Tail latencies still fluctuate, particularly on Tasks. The optional Rust reference build emitted a local debug-symbol stripping warning from rust-objcopy. The library loaded and ran successfully.
+A small module can finish 25 iterations in under a millisecond. The first module varied substantially in earlier runs, so the driver now also requires a minimum warmup time. Tail latencies fluctuate across runs. The optional Rust reference build emitted a local debug-symbol stripping warning from rust-objcopy. The library loaded and ran successfully.
 
 ## Static templates in the Zig runtime
 
@@ -46,7 +49,7 @@ Both archives passed the headless final-row assertion. Both runs recorded 4,002 
 
 ### Batched creation and single-line measurement
 
-In a second paired run against `2c69708`, CreateTemplate and root insertion reduced the operation count from 4,002 to 2. The tree still produced 6,006 mount items, 1,003 nodes and 1,000 text measurements. Batching alone showed no clear latency improvement. After adding a CoreText single-line path for short printable ASCII runs that fit, the paired median fell from 22.270 ms to 19.801 ms (11.1%). Archive size stayed at 36,030 B. Wrapped, Unicode and trailing-space runs use the full framesetter. CI compares measurement results with the framesetter across 2,990 combinations. These timings apply to this text-heavy fixture and exclude native view presentation.
+In a second paired run against `2c69708`, CreateTemplate and root insertion reduced the operation count from 4,002 to 2. The tree still produced 6,006 mount items, 1,003 nodes and 1,000 text measurements. Batching alone showed no clear latency improvement. After adding a CoreText single-line path for short printable ASCII runs that fit, the paired median fell from 22.270 ms to 19.801 ms (11.1%). A repeat on `c26abfd` against the same baseline measured 22.721 ms to 19.960 ms (12.2% faster). The latter run measured 1.739 ms to 1.822 ms for project compilation, including QuickJS bytecode (4.8% slower). Archive size stayed at 36,030 B. Wrapped, Unicode and trailing-space runs use the full framesetter. CI compares measurement results with the framesetter across 2,990 combinations. These timings apply to this text-heavy fixture and exclude native view presentation.
 
 ## Syntax coverage after declaration lowering
 
@@ -54,7 +57,7 @@ The controller parses each emitted module again with Oxc in plain ES module mode
 
 | Valid inputs | Zig | NSH |
 | --- | ---: | ---: |
-| Local examples and runtime fixtures | 12/12 | 11/12 |
+| Local examples and runtime fixtures | 13/13 | 12/13 |
 | All top-level TSX files in NSH tests/compat/cases/core | 32/32 | 32/32 |
 | Deliberately targeted syntax probes | 16/16 | 16/16 |
 | Synthetic static tree | 1/1 | 1/1 |
@@ -68,7 +71,7 @@ The previous Zig baseline passed 24/32 upstream modules and 7/16 syntax probes. 
 | Typed rest parameter `...args: unknown[]` | core-error-boundary |
 | Object type arguments on a generic call | core-gpu-view |
 
-Both paths handled generic arrows, mapped type aliases, `satisfies`, fragments, template interpolations, the regex probe and type-only imports. The next Zig pass covers the five remaining probes for enums, namespaces, constructor parameter properties, ambient declarations and function overloads. The new Declarations and RuntimeTypes fixtures exercise their runtime behavior via source and NSHB. The reference rejected the namespace's mutable `export let` in RuntimeTypes. Zig uses a live accessor for this case. This pass covers simple named namespace declarations, identifier enum members and ordinary constructors with a direct super call. It does not establish general TypeScript compatibility. Probe selection favors known edge cases. The ratio is specific to this corpus.
+Both paths handled generic arrows, mapped type aliases, `satisfies`, fragments, template interpolations, the regex probe and type-only imports. The current Zig pass covers the five remaining probes for enums, namespaces, constructor parameter properties, ambient declarations and function overloads. The new Declarations and RuntimeTypes fixtures exercise their runtime behavior via source and NSHB. The reference rejected the namespace's mutable `export let` in RuntimeTypes. Zig uses a live accessor for this case. This pass covers simple named namespace declarations, identifier enum members and ordinary constructors with a direct super call. It does not establish general TypeScript compatibility. Probe selection favors known edge cases. The ratio is specific to this corpus.
 
 Two malformed inputs tested error handling. Both compilers rejected a mismatched closing tag. NSH rejected a missing initializer during parsing. Zig emitted invalid JS, caught by the independent parser here and by QuickJS in the app.
 

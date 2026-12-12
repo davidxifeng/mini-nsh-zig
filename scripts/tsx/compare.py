@@ -80,7 +80,7 @@ def cases():
                  "tests/compat/Refs.tsx", "tests/compat/Exports.tsx",
                  "tests/compat/Assertions.tsx", "tests/compat/Generics.tsx",
                  "tests/compat/Templates.tsx", "tests/compat/Declarations.tsx",
-                 "tests/compat/RuntimeTypes.tsx"):
+                 "tests/compat/RuntimeTypes.tsx", "tests/compat/Measure.tsx"):
         yield "local", Path(file), True
     core = nsh / "tests/compat/cases/core"
     assert (core / "core-reactive.tsx").exists()

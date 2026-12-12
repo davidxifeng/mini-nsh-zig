@@ -58,6 +58,9 @@ reject_selector() {
   grep -q "$expected" .cache/selector.log
 }
 reject_selector AmbiguousPress --press-id same
+reject_selector AmbiguousFrame --expect-frame "same 0 0 10 10"
+reject_selector FrameMismatch --expect-frame "start 9999 0 10 10"
+reject_selector InvalidFrame --expect-frame "start 0~-1 0 10 10"
 reject_selector TestTargetPresent --expect-absent First
 reject_selector TestTargetMissing --press-id disabled
 reject_selector TestTargetMissing --press-id start --press-id branch
@@ -82,6 +85,9 @@ rm -f "$error_shot"
 grep -q "MismatchedClosingTag at Broken.tsx:2:31" .cache/syntax.log
 
 ./scripts/compat.sh
+
+echo "== static template operation count =="
+python3 scripts/tsx/templates.py
 
 echo "== performance trace =="
 "$app" --headless --trace --tsx examples/Counter.tsx --press "Increment (+1)" --expect-text "Count: 1" 2>.cache/trace.log
