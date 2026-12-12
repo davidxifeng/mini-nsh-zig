@@ -23,6 +23,9 @@ run_case tests/compat/Syntax.tsx --expect-text '(draft)' --expect-text ready --p
   --expect-text updated --expect-text 'Count 2' --expect-absent ready
 run_case tests/compat/Assertions.tsx --expect-text READY --press-id assertions --expect-text ready
 run_case tests/compat/Generics.tsx --expect-text ready5 --press-id generic --expect-text ready6
+run_case tests/compat/Templates.tsx --expect-text 'Static & shared' --expect-text Nested \
+  --press-id inside --expect-text 'Changes 1' --press-id toggle --expect-absent 'Static & shared' \
+  --expect-absent Nested --press-id toggle --press-id inside --expect-text 'Changes 2'
 run_case tests/compat/Refs.tsx --expect-text Ready --press-id verify --expect-text Attached \
   --press-id verify --expect-text Released
 run_case tests/compat/Reactive.tsx \

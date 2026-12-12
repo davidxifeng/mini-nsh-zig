@@ -4,6 +4,7 @@
 //! - `<View ...>`, `<Text ...>`, `<Input ...>` -> `__rt.element("view" | "text" | "input")`
 //! - `<If when={cond} else={...}>...</If>` -> `__rt.cond(parent, () => (cond), () => (...), () => (...))`
 //! - `<CustomComp ... />` -> `__rt.component(CustomComp, { ... })`
+//! - Constant View/Text subtrees -> one module-level template and a clone per mount
 //! - Static props -> `__rt.prop(el, "name", val)`
 //! - Reactive props (expressions containing `(` or `.` outside nested functions) -> `__rt.bindProp(el, "name", () => (expr))`
 //! - `<Text>` children -> `__rt.setText(el, ...)` or `__rt.bindText(el, () => ...)`
@@ -30,6 +31,10 @@ pub fn compileLocated(alloc: std.mem.Allocator, src: []const u8, offset: *usize,
         .src = src,
         .mapping = anchors != null and std.mem.indexOfScalar(u8, src, 0) == null,
     };
+    defer {
+        for (p.templates.keys()) |key| alloc.free(key);
+        p.templates.deinit(alloc);
+    }
     defer p.tags.deinit(alloc);
     defer p.nesting.deinit(alloc);
     var body: std.ArrayList(u8) = .empty;
@@ -43,10 +48,13 @@ pub fn compileLocated(alloc: std.mem.Allocator, src: []const u8, offset: *usize,
     var out: std.ArrayList(u8) = .empty;
     errdefer out.deinit(alloc);
     try out.appendSlice(alloc, "import * as __rt from \"nsh:rt\";\n");
+    for (p.templates.keys(), 0..) |desc, index| {
+        try out.print(alloc, "const __nsh_t{d}=__rt.template([{s}]);\n", .{ index, desc });
+    }
     // JSX lowering can reorder children and props. Carry temporary token offsets
     // through those buffers and remove them before handing the code to QuickJS.
     if (p.mapping) {
-        var row: u32 = 2;
+        var row: u32 = @intCast(1 + std.mem.countScalar(u8, out.items, '\n'));
         var col: u32 = 1;
         var i: usize = 0;
         while (i < body.items.len) : (i += 1) {
@@ -113,6 +121,8 @@ const Parser = struct {
     src: []const u8,
     pos: usize = 0,
     temp_id: u32 = 0,
+    templates: std.array_hash_map.String(void) = .empty,
+    templates_enabled: ?bool = null,
     tags: std.StringHashMapUnmanaged([]const u8) = .empty,
     nesting: std.ArrayList(u8) = .empty,
     mapping: bool = false,
@@ -800,9 +810,20 @@ const Parser = struct {
         name: []const u8,
         value_expr: []u8,
         is_string: bool,
+        // Before source anchors or any lowering. Only raw literals are hoistable.
+        original: ?[]const u8 = null,
     };
 
+    const Tree = struct {
+        desc: []u8,
+        depth: u8,
+        source: usize,
+        bare: ?[]const u8,
+    };
+    const Lowered = union(enum) { jsx, statement, tree: Tree };
+
     const ChildNode = union(enum) {
+        tree: Tree,
         text: []const u8,
         expr: []u8,
         jsx: []u8,
@@ -811,6 +832,7 @@ const Parser = struct {
         fn release(children: *std.ArrayList(ChildNode), alloc: std.mem.Allocator) void {
             for (children.items) |ch| switch (ch) {
                 .text => {},
+                .tree => |tree| alloc.free(tree.desc),
                 .jsx, .expr, .statement => |code| alloc.free(code),
             };
             children.deinit(alloc);
@@ -828,9 +850,74 @@ const Parser = struct {
         return self.src[start..self.pos];
     }
 
+    // Build descriptors bottom up. A dynamic boundary materializes only the
+    // maximal constant children. No speculative JSX reparse or child hoists.
+    fn staticTree(self: *Parser, source: usize, text: bool, attrs: []const Attr, children: []const ChildNode) CompileError!?Tree {
+        if (self.templates_enabled == null)
+            self.templates_enabled = std.mem.indexOf(u8, self.src, "__nsh_t") == null;
+        if (!self.templates_enabled.?) return null;
+        var count: usize = 0;
+        var depth: u8 = 0;
+        var content: std.ArrayList(u8) = .empty;
+        defer content.deinit(self.alloc);
+        for (children) |child| switch (child) {
+            .tree => |tree| {
+                if (text or tree.depth >= 64) return null;
+                depth = @max(depth, tree.depth + 1);
+                count += 1;
+            },
+            .text => |raw| {
+                if (text) {
+                    const value = try normalizeJsxText(self.alloc, raw);
+                    defer self.alloc.free(value);
+                    try content.appendSlice(self.alloc, value);
+                } else if (std.mem.trim(u8, raw, " \t\r\n").len != 0) return null;
+            },
+            .expr => |expr| if (hasCodeContent(expr)) return null,
+            else => return null,
+        };
+        const bare = attrs.len == 0 and content.items.len == 0 and count == 0;
+        var desc: std.ArrayList(u8) = .empty;
+        defer desc.deinit(self.alloc);
+        if (!text) {
+            try desc.print(self.alloc, "{d}", .{count});
+        } else if (content.items.len == 0) {
+            try desc.appendSlice(self.alloc, "null");
+        } else try appendJsString(&desc, self.alloc, content.items);
+        try desc.append(self.alloc, ',');
+        if (!try @import("static.zig").props(self.alloc, &desc, attrs)) return null;
+        for (children) |child| if (child == .tree) {
+            try desc.append(self.alloc, ',');
+            try desc.appendSlice(self.alloc, child.tree.desc);
+        };
+        return .{
+            .desc = try desc.toOwnedSlice(self.alloc),
+            .depth = depth,
+            .source = source,
+            .bare = if (!bare) null else if (text) "text" else "view",
+        };
+    }
+
+    fn cloneTree(self: *Parser, out: *std.ArrayList(u8), tree: Tree) CompileError!void {
+        if (self.mapping) try out.print(self.alloc, "\x00{d}\x00", .{tree.source});
+        // Bare nodes belong in a larger template but cost just one direct
+        // element call at a dynamic boundary.
+        if (tree.bare) |tag| return out.print(self.alloc, "__rt.element(\"{s}\")", .{tag});
+        const index = self.templates.getIndex(tree.desc) orelse blk: {
+            const key = try self.alloc.dupe(u8, tree.desc);
+            errdefer self.alloc.free(key);
+            const index = self.templates.count();
+            try self.templates.putNoClobber(self.alloc, key, {});
+            break :blk index;
+        };
+        try out.print(self.alloc, "__rt.clone(__nsh_t{d})", .{index});
+    }
+
     // Direct If/Each children write a statement against the existing host.
     // In value positions every tag produces an expression.
-    fn compileJsxElement(self: *Parser, out: *std.ArrayList(u8), parent: ?u32) CompileError!bool {
+    fn compileJsxElement(self: *Parser, out: *std.ArrayList(u8), parent: ?u32) CompileError!Lowered {
+        const source = self.pos;
+        const start = out.items.len;
         try self.mark(out);
         if (self.peek() != '<') return error.InvalidSyntax;
         self.pos += 1;
@@ -841,7 +928,7 @@ const Parser = struct {
             self.pos += 1;
             try self.parseJsxChildren("", &children, null);
             try self.emitValues(children.items, out, true);
-            return false;
+            return .jsx;
         }
         const spelling = try self.parseTagName();
         const tag_name = self.tagBinding(spelling);
@@ -895,10 +982,11 @@ const Parser = struct {
                     var vbuf: std.ArrayList(u8) = .empty;
                     defer vbuf.deinit(self.alloc);
                     self.jsx_allowed = true;
+                    const value_start = self.pos;
                     try self.compileUntil(&vbuf, '}');
                     if (self.peek() != '}') return error.UnexpectedEof;
                     self.pos += 1;
-                    try attrs.append(self.alloc, .{ .name = aname, .value_expr = try vbuf.toOwnedSlice(self.alloc), .is_string = false });
+                    try attrs.append(self.alloc, .{ .name = aname, .value_expr = try vbuf.toOwnedSlice(self.alloc), .is_string = false, .original = self.src[value_start .. self.pos - 1] });
                 } else {
                     return error.InvalidSyntax;
                 }
@@ -920,6 +1008,16 @@ const Parser = struct {
 
         if (host_id) |id| {
             const prim = host.?;
+            const text = std.mem.eql(u8, prim, "text");
+            if (!has_spread and (text or std.mem.eql(u8, prim, "view"))) {
+                if (try self.staticTree(source, text, attrs.items, children.items)) |tree| {
+                    out.shrinkRetainingCapacity(start);
+                    if (parent != null) return .{ .tree = tree };
+                    defer self.alloc.free(tree.desc);
+                    try self.cloneTree(out, tree);
+                    return .jsx;
+                }
+            }
             try out.print(self.alloc, "(() => {{\n  const _el{d} = __rt.element(\"{s}\");\n", .{ id, prim });
 
             if (has_spread) {
@@ -935,6 +1033,11 @@ const Parser = struct {
             } else {
                 for (children.items) |ch| {
                     switch (ch) {
+                        .tree => |tree| {
+                            try out.print(self.alloc, "  __rt.insert(_el{d}, ", .{id});
+                            try self.cloneTree(out, tree);
+                            try out.appendSlice(self.alloc, ");\n");
+                        },
                         .jsx => |j| try out.print(self.alloc, "  __rt.insert(_el{d}, {s});\n", .{ id, j }),
                         .expr => |e| {
                             if (hasCodeContent(e)) {
@@ -964,7 +1067,7 @@ const Parser = struct {
             } else {
                 try out.print(self.alloc, "  __rt.cond(_el{d}, () => ({s}), () => ({s}), null);\n", .{ id, cond_expr, then_expr });
             }
-            if (parent != null) return true;
+            if (parent != null) return .statement;
             try out.print(self.alloc, "  return _el{d};\n}})()", .{id});
         } else if (std.mem.eql(u8, tag_name, "Each")) {
             const id = parent orelse self.nextTemp();
@@ -977,7 +1080,7 @@ const Parser = struct {
             defer self.alloc.free(render_expr);
             if (parent == null) try out.print(self.alloc, "(() => {{\n  const _el{d} = __rt.element(\"view\");\n", .{id});
             try out.print(self.alloc, "  __rt.each(_el{d}, () => ({s}), {s}, {s});\n", .{ id, of_expr, key_expr orelse "null", render_expr });
-            if (parent != null) return true;
+            if (parent != null) return .statement;
             try out.print(self.alloc, "  return _el{d};\n}})()", .{id});
         } else if (std.mem.eql(u8, tag_name, "List")) {
             const id = self.nextTemp();
@@ -1003,7 +1106,7 @@ const Parser = struct {
             try self.emitProps(out, attrs.items, children.items, has_spread, false);
             try out.append(self.alloc, ')');
         }
-        return false;
+        return .jsx;
     }
 
     fn emitHostProp(self: *Parser, out: *std.ArrayList(u8), id: u32, attr: Attr) CompileError!void {
@@ -1111,10 +1214,13 @@ const Parser = struct {
                 } else {
                     var cbuf: std.ArrayList(u8) = .empty;
                     defer cbuf.deinit(self.alloc);
-                    const statement = try self.compileJsxElement(&cbuf, parent);
                     try children.ensureUnusedCapacity(self.alloc, 1);
-                    const code = try cbuf.toOwnedSlice(self.alloc);
-                    children.appendAssumeCapacity(if (statement) .{ .statement = code } else .{ .jsx = code });
+                    const child = try self.compileJsxElement(&cbuf, parent);
+                    children.appendAssumeCapacity(switch (child) {
+                        .tree => |tree| .{ .tree = tree },
+                        .statement => .{ .statement = try cbuf.toOwnedSlice(self.alloc) },
+                        .jsx => .{ .jsx = try cbuf.toOwnedSlice(self.alloc) },
+                    });
                 }
                 continue;
             }
@@ -1158,7 +1264,7 @@ const Parser = struct {
                         }
                     }
                 },
-                .statement => unreachable,
+                .tree, .statement => unreachable,
             }
         }
         if (count == 1 and expr_item != null) {

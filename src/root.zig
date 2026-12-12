@@ -1861,3 +1861,58 @@ test "QuickJS: templates validate before creating nodes and clone decoded props 
     try testing.expectEqualStrings("first", eng.core.getNode(3).?.text_content);
     try testing.expectEqualStrings("Hello 🌎", eng.core.getNode(5).?.text_content);
 }
+
+test "tsx: static template deduplication, dynamic boundaries and source positions" {
+    const src =
+        \\import { View as Box, Text } from "nsh";
+        \\const one = <Box><Box/><Text style={{
+        \\  fontSize: 12, hoverStyle: { opacity: 0.5 }
+        \\}}>hello &amp; goodbye</Text></Box>;
+        \\const two = <Box><Box/><Text style={{
+        \\  fontSize: 12, hoverStyle: { opacity: 0.5 }
+        \\}}>hello &amp; goodbye</Text></Box>;
+        \\const page = <Box onPress={click}><Text>{count()}</Text></Box>;
+    ;
+    const alloc = testing.allocator;
+    const plain = try tsx.compile(alloc, src);
+    defer alloc.free(plain);
+    try testing.expectEqual(@as(usize, 1), std.mem.count(u8, plain, "__rt.template("));
+    try testing.expectEqual(@as(usize, 2), std.mem.count(u8, plain, "__rt.clone(__nsh_t0)"));
+    try testing.expect(std.mem.indexOf(u8, plain, "hello & goodbye") != null);
+    try testing.expect(std.mem.indexOf(u8, plain, "__rt.bindText") != null);
+    var offset: usize = 0;
+    var anchors: std.ArrayList(core.diagnostic.Anchor) = .empty;
+    defer anchors.deinit(alloc);
+    const mapped = try tsx.compileLocated(alloc, src, &offset, &anchors);
+    defer alloc.free(mapped);
+    try testing.expectEqualStrings(plain, mapped);
+    const at = std.mem.indexOf(u8, mapped, "count()").?;
+    const line = std.mem.countScalar(u8, mapped[0..at], '\n') + 1;
+    for (anchors.items) |anchor| {
+        if (anchor.original != std.mem.indexOf(u8, src, "count()").?) continue;
+        try testing.expectEqual(line, anchor.line);
+        return;
+    }
+    return error.MissingAnchor;
+}
+
+test "tsx: never move expressions, refs, spreads or handlers to module scope" {
+    for ([_][]const u8{
+        "<View style={{ width: size() }} />",
+        "<Text style={{ color: props.color }}>Title</Text>",
+        "<View style={{ ...style }} />",
+        "<View style={{ get width() { return 12; } }} />",
+        "<View style={{ [key]: 1 }} />",
+        "<View {...props} />",
+        "<View ref={node} />",
+        "<View onPress={press} />",
+        "<View class='a' className='b' />",
+        "<Text>{read()}</Text>",
+        "<View testID={'x' + n} />",
+        "const __nsh_t0 = 1; const view = <Text>Static</Text>;",
+    }) |src| {
+        const code = try tsx.compile(testing.allocator, src);
+        defer testing.allocator.free(code);
+        try testing.expect(std.mem.indexOf(u8, code, "__rt.template(") == null);
+    }
+}
