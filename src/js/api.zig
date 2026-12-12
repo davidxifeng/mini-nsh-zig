@@ -1,0 +1,90 @@
+//! Single source for the public QuickJS module, host tag lowering and .d.ts.
+//! The build expands this table. No runtime reflection or source parsing.
+const std = @import("std");
+pub const root_id = @import("../core/ops.zig").ROOT_ID;
+
+const Function = struct {
+    name: []const u8,
+    arity: u8,
+    callback: []const u8,
+    signature: []const u8,
+    host: ?[]const u8 = null,
+};
+
+fn entry(name: []const u8, arity: u8, callback: []const u8, signature: []const u8) Function {
+    return .{ .name = name, .arity = arity, .callback = callback, .signature = signature };
+}
+
+fn tag(comptime name: []const u8, host: ?[]const u8, comptime generic: bool) Function {
+    const param = if (generic) "<T>" else "";
+    var f = entry(name, 1, "js_nsh_placeholder_tag", param ++ "(props: " ++ name ++ "Props" ++ param ++ "): JSX.Element");
+    f.host = host;
+    return f;
+}
+
+pub const functions = [_]Function{
+    entry("split", 2, "js_nsh_split", "<T extends object, K extends readonly (keyof T)[]>(props: T, keys: K): [Pick<T, K[number]>, Omit<T, K[number]>]"),
+    entry("signal", 1, "js_nsh_signal", "<T>(initial: T): Signal<T>"),
+    entry("effect", 1, "js_nsh_effect", "(fn: () => void): void"),
+    entry("computed", 1, "js_nsh_computed", "<T>(fn: (previous: T | undefined) => T): Accessor<T>"),
+    entry("context", 1, "js_nsh_context", "<T>(defaultValue: T): Context<T>"),
+    entry("cleanup", 1, "js_nsh_cleanup", "(fn: () => void): void"),
+    entry("onCleanup", 1, "js_nsh_cleanup", "(fn: () => void): void"),
+    entry("untracked", 1, "js_nsh_untracked", "<T>(fn: () => T): T"),
+    entry("batch", 1, "js_nsh_batch", "<T>(fn: () => T): T"),
+    entry("mount", 1, "js_nsh_mount", "(root: () => JSX.Element): void"),
+    tag("View", "view", false),
+    tag("Text", "text", false),
+    tag("Input", "input", false),
+    tag("Scroll", "scroll", false),
+    tag("Image", "image", false),
+    tag("Overlay", "overlay", false),
+    tag("If", null, false),
+    tag("Each", null, true),
+    tag("List", null, true),
+    entry("createView", 0, "js_create_view", "(): NodeId"),
+    entry("createText", 1, "js_create_text", "(text?: string): NodeId"),
+    entry("createInput", 1, "js_create_input", "(placeholder?: string): NodeId"),
+    entry("insert", 3, "js_insert", "(parent: NodeId, child: NodeId, before?: NodeId | null): void"),
+    entry("remove", 1, "js_remove", "(id: NodeId): void"),
+    entry("deleteNode", 1, "js_delete_node", "(id: NodeId): void"),
+    entry("setText", 2, "js_set_text", "(id: NodeId, text: string): void"),
+    entry("setInputValue", 2, "js_set_input_value", "(id: NodeId, value: string): void"),
+    entry("setInputPlaceholder", 2, "js_set_input_placeholder", "(id: NodeId, placeholder: string): void"),
+    entry("setInputMaxLength", 2, "js_set_input_max_length", "(id: NodeId, length: number): void"),
+    entry("setDisabled", 2, "js_set_disabled", "(id: NodeId, disabled: boolean): void"),
+    entry("setStyle", 2, "js_set_style", "(id: NodeId, style: Style): void"),
+    entry("setClass", 2, "js_set_class", "(id: NodeId, classes: string): void"),
+    entry("onPress", 2, "js_on_press", "(id: NodeId, handler: () => void): void"),
+    entry("onInputChange", 2, "js_on_input_change", "(id: NodeId, handler: (value: string) => void): void"),
+};
+
+pub fn hostTag(name: []const u8) ?[]const u8 {
+    inline for (functions) |f| {
+        if (f.host) |host| {
+            if (std.mem.eql(u8, name, f.name)) return host;
+        }
+    }
+    return null;
+}
+
+pub const registration = blk: {
+    @setEvalBranchQuota(100_000);
+    var out: []const u8 = "";
+    for (functions) |f| {
+        out = out ++ std.fmt.comptimePrint("JS_CFUNC_DEF(\"{s}\", {d}, {s}),\n", .{ f.name, f.arity, f.callback });
+    }
+    break :blk out ++ std.fmt.comptimePrint("JS_PROP_INT32_DEF(\"ROOT_ID\", {d}, JS_PROP_CONFIGURABLE),\n", .{root_id});
+};
+
+pub const declarations = blk: {
+    @setEvalBranchQuota(100_000);
+    const template = @embedFile("types.d.ts.in");
+    const marker = "  // @exports";
+    const index = std.mem.indexOf(u8, template, marker) orelse @compileError("missing export marker");
+    var out: []const u8 = "// Generated with zig build types from src/js/api.zig and src/js/types.d.ts.in.\n" ++ template[0..index];
+    for (functions) |f| {
+        out = out ++ "  export function " ++ f.name ++ f.signature ++ ";\n";
+    }
+    break :blk out ++ std.fmt.comptimePrint("  export const ROOT_ID: {d};", .{root_id}) ++ template[index + marker.len ..];
+};

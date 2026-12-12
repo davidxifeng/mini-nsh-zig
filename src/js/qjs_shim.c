@@ -1834,41 +1834,7 @@ static int nsh_rt_module_init(JSContext* ctx, JSModuleDef* m) {
 }
 
 static const JSCFunctionListEntry nsh_module_funcs[] = {
-    JS_CFUNC_DEF("split", 2, js_nsh_split),
-    JS_CFUNC_DEF("signal", 1, js_nsh_signal),
-    JS_CFUNC_DEF("effect", 1, js_nsh_effect),
-    JS_CFUNC_DEF("computed", 1, js_nsh_computed),
-    JS_CFUNC_DEF("context", 1, js_nsh_context),
-    JS_CFUNC_DEF("cleanup", 1, js_nsh_cleanup),
-    JS_CFUNC_DEF("onCleanup", 1, js_nsh_cleanup),
-    JS_CFUNC_DEF("untracked", 1, js_nsh_untracked),
-    JS_CFUNC_DEF("batch", 1, js_nsh_batch),
-    JS_CFUNC_DEF("mount", 1, js_nsh_mount),
-    JS_CFUNC_DEF("View", 1, js_nsh_placeholder_tag),
-    JS_CFUNC_DEF("Text", 1, js_nsh_placeholder_tag),
-    JS_CFUNC_DEF("Input", 1, js_nsh_placeholder_tag),
-    JS_CFUNC_DEF("Scroll", 1, js_nsh_placeholder_tag),
-    JS_CFUNC_DEF("Image", 1, js_nsh_placeholder_tag),
-    JS_CFUNC_DEF("Overlay", 1, js_nsh_placeholder_tag),
-    JS_CFUNC_DEF("If", 1, js_nsh_placeholder_tag),
-    JS_CFUNC_DEF("Each", 1, js_nsh_placeholder_tag),
-    JS_CFUNC_DEF("List", 1, js_nsh_placeholder_tag),
-    JS_CFUNC_DEF("createView", 0, js_create_view),
-    JS_CFUNC_DEF("createText", 1, js_create_text),
-    JS_CFUNC_DEF("createInput", 1, js_create_input),
-    JS_CFUNC_DEF("insert", 3, js_insert),
-    JS_CFUNC_DEF("remove", 1, js_remove),
-    JS_CFUNC_DEF("deleteNode", 1, js_delete_node),
-    JS_CFUNC_DEF("setText", 2, js_set_text),
-    JS_CFUNC_DEF("setInputValue", 2, js_set_input_value),
-    JS_CFUNC_DEF("setInputPlaceholder", 2, js_set_input_placeholder),
-    JS_CFUNC_DEF("setInputMaxLength", 2, js_set_input_max_length),
-    JS_CFUNC_DEF("setDisabled", 2, js_set_disabled),
-    JS_CFUNC_DEF("setStyle", 2, js_set_style),
-    JS_CFUNC_DEF("setClass", 2, js_set_class),
-    JS_CFUNC_DEF("onPress", 2, js_on_press),
-    JS_CFUNC_DEF("onInputChange", 2, js_on_input_change),
-    JS_PROP_INT32_DEF("ROOT_ID", 1, JS_PROP_CONFIGURABLE),
+#include "nsh_exports.inc"
 };
 
 static int nsh_module_init(JSContext* ctx, JSModuleDef* m) {

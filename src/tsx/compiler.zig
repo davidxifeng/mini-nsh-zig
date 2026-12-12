@@ -778,13 +778,8 @@ const Parser = struct {
             }
         }
 
-        const host = std.mem.eql(u8, tag_name, "View") or
-            std.mem.eql(u8, tag_name, "Text") or
-            std.mem.eql(u8, tag_name, "Input") or
-            std.mem.eql(u8, tag_name, "Scroll") or
-            std.mem.eql(u8, tag_name, "Image") or
-            std.mem.eql(u8, tag_name, "Overlay");
-        const host_id = if (host) self.nextTemp() else null;
+        const host = @import("../js/api.zig").hostTag(tag_name);
+        const host_id = if (host != null) self.nextTemp() else null;
         if (self.startsWith("/>")) {
             self.pos += 2;
         } else if (self.peek() == '>') {
@@ -795,18 +790,7 @@ const Parser = struct {
         }
 
         if (host_id) |id| {
-            const prim = if (std.mem.eql(u8, tag_name, "View"))
-                "view"
-            else if (std.mem.eql(u8, tag_name, "Text"))
-                "text"
-            else if (std.mem.eql(u8, tag_name, "Input"))
-                "input"
-            else if (std.mem.eql(u8, tag_name, "Scroll"))
-                "scroll"
-            else if (std.mem.eql(u8, tag_name, "Image"))
-                "image"
-            else
-                "overlay";
+            const prim = host.?;
             try out.print(self.alloc, "(() => {{\n  const _el{d} = __rt.element(\"{s}\");\n", .{ id, prim });
 
             if (has_spread) {

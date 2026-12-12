@@ -11,6 +11,16 @@ fn linkMacosPlatform(mod: *std.Build.Module, apple_shims_lib: *std.Build.Step.Co
 }
 
 pub fn build(b: *std.Build) void {
+    const api = @import("src/js/api.zig");
+    const headers = b.addWriteFiles();
+    _ = headers.add("nsh_exports.inc", api.registration);
+    const types = b.addUpdateSourceFiles();
+    types.addBytesToSource(api.declarations, "types/nsh.d.ts");
+    b.step("types", "Regenerate TypeScript declarations").dependOn(&types.step);
+    const check_types = b.addCheckFile(b.path("types/nsh.d.ts"), .{ .expected_exact = api.declarations });
+    check_types.setName("Check TypeScript declarations (run zig build types to update)");
+    b.step("check-types", "Check generated TypeScript declarations").dependOn(&check_types.step);
+
     const target = b.standardTargetOptions(.{});
     const optimize = b.standardOptimizeOption(.{});
 
@@ -93,6 +103,7 @@ pub fn build(b: *std.Build) void {
     });
     quickjs_mod.addIncludePath(b.path("vendor/quickjs"));
     quickjs_mod.addIncludePath(b.path("src/js"));
+    quickjs_mod.addIncludePath(headers.getDirectory());
     const qjs_flags: []const []const u8 = &.{
         "-O2",
         "-D_GNU_SOURCE",
@@ -150,6 +161,7 @@ pub fn build(b: *std.Build) void {
     const run_tests = b.addRunArtifact(tests);
     const test_step = b.step("test", "Run headless core and base component tests");
     test_step.dependOn(&run_tests.step);
+    test_step.dependOn(&check_types.step);
 
     // macOS executable (Engine thread + AppKit + CoreText + Taffy).
     const exe_mod = b.createModule(.{
@@ -258,6 +270,7 @@ pub fn build(b: *std.Build) void {
         });
         ios_qjs_mod.addIncludePath(b.path("vendor/quickjs"));
         ios_qjs_mod.addIncludePath(b.path("src/js"));
+        ios_qjs_mod.addIncludePath(headers.getDirectory());
         ios_qjs_mod.addSystemIncludePath(sdk_includes);
         const ios_qjs_flags: []const []const u8 = &.{
             "-O2",

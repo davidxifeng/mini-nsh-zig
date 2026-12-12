@@ -35,6 +35,18 @@ Other examples include [Tasks](examples/Tasks.tsx) for keyed rows and input, [Sh
 - Source runs retain per-build source snapshots. QuickJS stacks are mapped to TSX token locations with a code excerpt when available. Generated wrappers can have approximate positions. Release NSHB files retain QuickJS locations without bundling source text or mappings.
 - The macOS error overlay shows build, load and callback failures. Copy the report or dismiss it to resume interaction. A successful reload clears the overlay. Callback errors leave the VM running and any changes made before the throw remain in effect.
 
+## Public types
+
+The [Zig API table](src/js/api.zig) feeds the QuickJS module registration on both Apple targets, host tag lowering, and [generated TypeScript declarations](types/nsh.d.ts). The [type template](src/js/types.d.ts.in) defines the shared interfaces. The generated registration contains plain C entries and requires no runtime reflection.
+
+```sh
+zig build types
+zig build check-types
+tsc -p tests/compat
+```
+
+Regenerate after changing the table or template. `zig build test` verifies the checked-in file byte for byte. The strict TypeScript tests include expected failures for invalid props, callback argument types and list item accessors.
+
 ## Runtime
 
 ```text

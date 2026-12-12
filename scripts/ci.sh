@@ -25,6 +25,14 @@ echo "== ReleaseFast build =="
 echo "== test =="
 "$ZIG" build test --summary all
 
+if command -v tsc >/dev/null 2>&1; then
+  echo "== TypeScript examples and public contracts =="
+  tsc -p examples
+  tsc -p tests/compat
+else
+  echo "tsc unavailable, skipping TypeScript checks (zig build test checks declaration generation)"
+fi
+
 echo "== headless UI =="
 app=./zig-out/bin/mini-nsh-zig
 "$app" --headless --tsx examples/Counter.tsx --expect-text "Count: 0" \
