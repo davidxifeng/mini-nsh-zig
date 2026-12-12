@@ -434,6 +434,9 @@ declare module "nsh" {
   }
   export interface Style {
     backgroundImage?: string;
+    backdropFilter?: string;
+    glassEffect?: "none" | "regular" | "clear" | "regular interactive" | "clear interactive";
+    glassTintColor?: Color | null;
     boxShadow?: string | BoxShadowLayer[];
     borderTopWidth?: number;
     borderTopColor?: Color;

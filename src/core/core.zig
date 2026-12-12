@@ -98,6 +98,7 @@ const Node = struct {
 
     fn resolveVisual(self: *const Node) ops.VisualStyle {
         var out = ops.VisualStyle{
+            .backdrop = self.style.backdrop,
             .bg = self.style.bg,
             .border_color = self.style.border_color,
             .border_width = self.style.border_width,
@@ -2390,6 +2391,7 @@ pub const Core = struct {
 fn mergeInlineStyle(base: ops.Style, inl: ops.Style) ops.Style {
     var out = base;
     const def = ops.Style{};
+    out.backdrop.merge(inl.backdrop);
     out.shadows = inl.shadows;
     out.gradients = inl.gradients;
     if (inl.z_index) |z| out.z_index = z;

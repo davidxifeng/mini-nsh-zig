@@ -8,6 +8,7 @@
 #include "../../core/shadow.h"
 #include "../../core/gradient.h"
 #include "../../core/borders.h"
+#include "../../core/backdrop.h"
 #include "../../core/transition.h"
 #include "../../core/accessibility.h"
 #include <stdint.h>
@@ -79,6 +80,7 @@ void macos_view_set_visual(
     uint8_t user_select, bool selectable,
     const NshBorderSides *sides,
     const NshOutline *outline,
+    const NshBackdrop *backdrop,
     const NshTransition *transition,
     uint16_t transition_ms
 );

@@ -38,6 +38,7 @@ double macos_animation_read(NshMacSurface *surface, uint32_t id, uint8_t field) 
     if (!surface || !surface->offscreen) return NAN;
     CALayer *layer = surface->views[@(id)].layer;
     if (!layer) return NAN;
+    CALayer *fill = surface->views[@(id)].backdrop.fill ?: layer;
     switch (field) {
         case 0: return layer.opacity;
         case 1: return layer.transform.m41;
@@ -65,9 +66,11 @@ double macos_animation_read(NshMacSurface *surface, uint32_t id, uint8_t field) 
             NshBorderLayer *b = surface->views[@(id)].borderLayer;
             return b ? b->widths[field-26] : layer.borderWidth;
         }
-        case 32: return layer.backgroundColor ? CGColorGetComponents(layer.backgroundColor)[0] : NAN;
-        case 33: return layer.backgroundColor ? CGColorGetAlpha(layer.backgroundColor) : 0;
+        case 32: return fill.backgroundColor ? CGColorGetComponents(fill.backgroundColor)[0] : NAN;
+        case 33: return fill.backgroundColor ? CGColorGetAlpha(fill.backgroundColor) : 0;
         case 34: return layer.cornerRadius;
+        case 42: case 43: case 44: case 45: case 46: case 47: case 48:
+            return backdrop_test(surface->views[@(id)],field);
         case 35: return surface->views[@(id)].motion != nil;
         case 36: return surface->views[@(id)].gradients.count;
         case 37: return surface->views[@(id)].gradients.firstObject.colors.count;

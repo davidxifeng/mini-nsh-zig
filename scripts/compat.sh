@@ -103,6 +103,25 @@ run_case tests/compat/NestedText.tsx --viewport 320x200 \
   --editor 'conditional {"span":{"at":3,"bold":true}}' --press-id next \
   --editor 'conditional {"expect":"声🌸桜音","span":{"at":4,"bold":true}}' --press-id next \
   --editor 'conditional {"expect":"声🌸桜音","span":{"at":4,"bold":false}}'
+# Glass appeared on macOS 26. The public interactive setter arrived in 27.
+mac_major=$(sw_vers -productVersion | cut -d. -f1)
+glass=$((mac_major >= 26))
+interactive=$((mac_major >= 27))
+run_case tests/compat/Backdrop.tsx --viewport 300x230 \
+  --expect-layer "plain material 1" --expect-layer "plain backdropRadius 8" --expect-layer "plain backdropWidth 148" \
+  --expect-layer "panel glass $glass" --expect-layer "panel material $((1-glass))" \
+  --expect-layer "panel glassTintRed $((2*glass-1))" --expect-layer "panel glassInteractive 0" \
+  --expect-layer "panel backdropWidth 180" --expect-layer "panel backdropRadius 10" \
+  --expect-layer "panel backgroundRed 1" --expect-hit "child 10 10" --click "10 10" --expect-text "Presses 10" \
+  --press-id next --expect-layer "panel glass $((2*glass))" --expect-layer "panel glassTintRed -1" \
+  --expect-layer "panel glassInteractive $interactive" --expect-layer "panel backdropChanges 1" \
+  --expect-layer "panel backdropWidth 220" --expect-layer "panel backdropRadius 16" \
+  --expect-hit "panel 140 80" --click "140 80" --expect-text "Presses 11" \
+  --press-id next --expect-layer "panel material 1" --expect-layer "panel glass 0" \
+  --expect-layer "panel backdropChanges $((1+glass))" --expect-layer "panel backdropWidth 220" \
+  --press-id next --expect-layer "plain material 0" --expect-layer "panel material 0" \
+  --expect-layer "panel backdropWidth 0" --expect-layer "panel backgroundRed 1" \
+  --press-id next --expect-layer "panel glass $glass" --expect-layer "panel backdropChanges 1"
 run_case tests/compat/Gradients.tsx --viewport 200x260 \
   --expect-layer 'wash gradients 1' --expect-layer 'wash gradientEndY 1' --expect-layer 'wash gradientRed 1' \
   --expect-layer 'line gradientStops 3' --expect-layer 'line gradientEndX 1' --expect-layer 'line gradientRed 0' \

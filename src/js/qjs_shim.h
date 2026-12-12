@@ -8,6 +8,7 @@
 #include "../core/shadow.h"
 #include "../core/gradient.h"
 #include "../core/borders.h"
+#include "../core/backdrop.h"
 #include "../core/transition.h"
 #include <stdint.h>
 
@@ -112,6 +113,7 @@ typedef struct NshJsStyle {
     uint8_t has_transition_ms;
     uint16_t transition_ms;
 
+    NshBackdrop backdrop;
     NshTransition transition;
     uint8_t has_tint;
     float tint_rgba[4];

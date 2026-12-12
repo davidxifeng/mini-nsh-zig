@@ -818,6 +818,29 @@ static void parse_style_obj(JSContext* ctx, JSValue obj, NshJsStyle* st) {
         }
         JS_FreeValue(ctx,color);
     }
+    static const char *const effects[] = {"backdropFilter","glassEffect"};
+    for (uint8_t i=0;i<2;i++) {
+        JSValue value = JS_GetPropertyStr(ctx,obj,effects[i]);
+        if (JS_IsString(value)) {
+            size_t len;
+            const char *s = JS_ToCStringLen(ctx,&len,value);
+            if (s) {
+                nsh_backdrop_parse(&st->backdrop,i+1,s,len);
+                JS_FreeCString(ctx,s);
+            }
+        } else if (JS_IsNull(value)) st->backdrop.specified |= i+1;
+        JS_FreeValue(ctx,value);
+    }
+    JSValue tint = JS_GetPropertyStr(ctx,obj,"glassTintColor");
+    if (!JS_IsUndefined(tint)) {
+        st->backdrop.specified |= 4;
+        float rgba[4];
+        if (parse_color(ctx,tint,rgba)) {
+            st->backdrop.has_tint = 1;
+            for (int i=0;i<4;i++) st->backdrop.tint[i] = (uint8_t)lroundf(fminf(1,fmaxf(0,rgba[i]))*255);
+        }
+    }
+    JS_FreeValue(ctx,tint);
     static const char *const transitionKeys[] = {
         "transitionDuration", "transitionDelay", "transitionProperty", "transitionTimingFunction"
     };

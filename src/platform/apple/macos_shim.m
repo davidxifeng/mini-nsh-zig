@@ -39,7 +39,7 @@
 @end
 
 @class NshWindowPress;
-@class NshGradientLayer;
+@class NshGradientLayer, NshBackdropHost;
 @interface NshHostView : NSView <NSTextFieldDelegate, NSTextViewDelegate>
 @property (nonatomic, assign) uint32_t nodeId;
 @property (nonatomic, assign) uint8_t tagKind;
@@ -86,6 +86,7 @@
 @property (nonatomic,strong) NshOutlineLayer *outlineLayer;
 @property (nonatomic,strong) NshBorderLayer *borderLayer;
 @property (nonatomic,strong) NshShadows *shadows;
+@property (nonatomic,strong) NshBackdropHost *backdrop;
 @property (nonatomic,strong) NSMutableArray<NshGradientLayer *> *gradients;
 @property (nonatomic,copy) NSString *axText;
 @property (nonatomic) CGFloat dragStripHeight;
@@ -1280,12 +1281,14 @@ static CGFloat cornerRadiusForSize(CGFloat radius, NSSize size) {
 #include "outline.inc"
 #include "borders.inc"
 #include "gradients.inc"
+#include "backdrop.inc"
 
 static void apply_frame_immediate(NshHostView* v, NSRect rect) {
     v.frame = rect;
     if (v.paint.radius > 0) v.layer.cornerRadius = cornerRadiusForSize(v.paint.radius, rect.size);
     if (v.outlineLayer) outline_geometry(v);
     if (v.borderLayer) border_geometry(v);
+    if (v.backdrop) backdrop_geometry(v);
     if (v.gradients) gradient_geometry(v);
     if (v.shadows) shadow_geometry(v);
     CGFloat w = rect.size.width;
@@ -1336,11 +1339,12 @@ static void apply_visual_immediate(NshHostView* v, NshPaint paint) {
     if (!v.layer) return;
     [CATransaction begin];
     [CATransaction setDisableActions:YES];
+    CALayer *fill = v.backdrop ? v.backdrop.fill : v.layer;
     if (paint.has_bg) {
         NSColor* c = [NSColor colorWithSRGBRed:paint.bg[0] green:paint.bg[1] blue:paint.bg[2] alpha:paint.bg[3]];
-        v.layer.backgroundColor = c.CGColor;
+        fill.backgroundColor = c.CGColor;
     } else {
-        v.layer.backgroundColor = NULL;
+        fill.backgroundColor = NULL;
     }
     if (!v.borderLayer && paint.has_bc && paint.width > 0.0f) {
         NSColor* bc = [NSColor colorWithSRGBRed:paint.bc[0] green:paint.bc[1] blue:paint.bc[2] alpha:paint.bc[3]];
@@ -1352,6 +1356,7 @@ static void apply_visual_immediate(NshHostView* v, NshPaint paint) {
     CGFloat radius = cornerRadiusForSize(paint.radius, v.bounds.size);
     BOOL changed = v.layer.cornerRadius != radius;
     v.layer.cornerRadius = radius;
+    if (changed && v.backdrop) backdrop_geometry(v);
     if (changed && v.gradients) gradient_geometry(v);
     if (changed && v.outlineLayer) outline_geometry(v);
     if (v.borderLayer) border_geometry(v);
@@ -1376,8 +1381,8 @@ void macos_finish_transitions(NshMacSurface *surface) {
     if (!surface || !surface->animatingViews.count) return;
     for (NshHostView *v in [surface->animatingViews copy]) {
         if (v.animFrameActive) {
-            apply_frame_immediate(v,v.toFrame);
             v.animFrameActive = NO;
+            apply_frame_immediate(v,v.toFrame);
         }
         sample_visual(v,0,YES);
     }
@@ -1436,8 +1441,8 @@ static void step_surface_animations(NshMacSurface* surface, CFTimeInterval tick)
                 lerpf((float)v.fromFrame.size.width, (float)v.toFrame.size.width, (float)t),
                 lerpf((float)v.fromFrame.size.height, (float)v.toFrame.size.height, (float)t)
             );
-            apply_frame_immediate(v, r);
             if (raw >= 1.0) v.animFrameActive = NO;
+            apply_frame_immediate(v, r);
         }
         sample_visual(v,now * 1000,surface->accessibility & 1);
         if (!v.animFrameActive && !v.motion) {
@@ -1596,6 +1601,7 @@ void macos_view_set_visual(
     uint8_t user_select, bool selectable,
     const NshBorderSides *sides,
     const NshOutline *outline,
+    const NshBackdrop *backdrop,
     const NshTransition *transition,
     uint16_t transition_ms
 ) {
@@ -1612,6 +1618,7 @@ void macos_view_set_visual(
         v.overflowMode = overflow;
         outline_clip(v);
     }
+    if (backdrop->glass || backdrop->blur > 0 || v.backdrop) set_backdrop(v,*backdrop);
     if (sides->width_mask || sides->color_mask || v.borderLayer) set_border_sides(v,sides);
     if (outline->width > 0 || v.outlineLayer) set_outline(v,outline);
     NshPaint target = { {bg_r,bg_g,bg_b,bg_a}, {bc_r,bc_g,bc_b,bc_a},
