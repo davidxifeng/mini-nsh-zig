@@ -305,6 +305,20 @@ The [bundle probe](../scripts/test_bundles.py) moves copies to Unicode paths, ch
 
 The stand-alone CI fixture removes its staged source tree before testing and verifies that an existing destination is refused. Finder launch, microphone access and distribution signing are outside these checks.
 
+### Offscreen startup profile
+
+Run `python3 scripts/bench_bundles.py zig-out/apps --runs 5` to rotate through the three trusted bundles. Each process starts in a fresh temporary home with a 1180×760 offscreen viewport. The script checks Sakura's composer, LivLiv's loaded model or StoatMD's note before collecting the process peak RSS. StoatMD opens a one-note vault without opening its settings engine.
+
+Medians from five processes per app on Apple M3, macOS 27.0.1, ReleaseFast runtime at `2798415` with local development adapters:
+
+| App | Archive read (ms) | Initial evaluation (ms) | Zig commit (ms) | AppKit mount (ms) | Peak RSS (MiB) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Sakura | 0.83 | 14.84 | 5.71 | 30.96 | 103.27 |
+| LivLiv Studio | 2.80 | 10.56 | 11.46 | 9.18 | 178.00 |
+| StoatMD | 0.37 | 5.89 | 2.26 | 11.42 | 87.08 |
+
+The trace matches the initial commit to offscreen mount 1. Asynchronous work such as loading the model can continue after that mount. The OS can reuse filesystem caches between runs. Use these phase timings for diagnosis only. They exclude visible presentation and include trace overhead.
+
 ## Next acceptance checks
 
 1. **Native modules and application services.** Add native callback handles and native view registration.
