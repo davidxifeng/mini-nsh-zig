@@ -1328,6 +1328,11 @@ const Parser = struct {
             var of_expr: []const u8 = "[]";
             var item_h_expr: ?[]const u8 = null;
             var estimate: []const u8 = "48";
+            var key: []const u8 = "undefined";
+            var start_load: []const u8 = "undefined";
+            var end_load: []const u8 = "undefined";
+            var start_threshold: []const u8 = "1";
+            var end_threshold: []const u8 = "1";
             var initial_end: []const u8 = "false";
             var initial_index: []const u8 = "undefined";
             var overscan_expr: []const u8 = "3";
@@ -1343,6 +1348,16 @@ const Parser = struct {
                     overscan_expr = attr.value_expr;
                 } else if (std.mem.eql(u8, attr.name, "initialScrollAtEnd")) {
                     initial_end = attr.value_expr;
+                } else if (std.mem.eql(u8, attr.name, "keyExtractor")) {
+                    key = attr.value_expr;
+                } else if (std.mem.eql(u8, attr.name, "onLoadMoreAtStart")) {
+                    start_load = attr.value_expr;
+                } else if (std.mem.eql(u8, attr.name, "onLoadMore")) {
+                    end_load = attr.value_expr;
+                } else if (std.mem.eql(u8, attr.name, "loadMoreAtStartThreshold")) {
+                    start_threshold = attr.value_expr;
+                } else if (std.mem.eql(u8, attr.name, "loadMoreThreshold")) {
+                    end_threshold = attr.value_expr;
                 } else if (std.mem.eql(u8, attr.name, "initialScrollIndex")) {
                     initial_index = attr.value_expr;
                 } else if (std.mem.eql(u8, attr.name, "ref")) {
@@ -1351,7 +1366,7 @@ const Parser = struct {
             }
             const render_expr = try self.collapseEachRenderExpr(children.items);
             defer self.alloc.free(render_expr);
-            try out.print(self.alloc, "  __rt.list(_el{d}, () => ({s}), {s}, {s}, {s}, {}, {s}, {s});\n", .{ id, of_expr, item_h_expr orelse estimate, overscan_expr, render_expr, item_h_expr == null, initial_end, initial_index });
+            try out.print(self.alloc, "  __rt.list(_el{d}, () => ({s}), {s}, {s}, {s}, {}, {s}, {s}, {s}, {s}, {s}, {s}, {s});\n", .{ id, of_expr, item_h_expr orelse estimate, overscan_expr, render_expr, item_h_expr == null, initial_end, initial_index, key, start_load, start_threshold, end_load, end_threshold });
             try out.print(self.alloc, "  return _el{d};\n}})()", .{id});
         } else {
             try out.print(self.alloc, "__rt.component({s}, ", .{spelling});

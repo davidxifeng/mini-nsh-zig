@@ -40,6 +40,7 @@ const Node = struct {
 
     // Last committed state (for incremental diffing).
     scroll_y: f32 = 0,
+    requested_y: ?f32 = null,
     last_frame: ?mount.Rect = null,
     last_scroll_content_size: ?mount.Size = null,
     last_visual: ?ops.VisualStyle = null,
@@ -112,6 +113,7 @@ pub const BindListFn = *const fn (ctx: ?*anyopaque, binds: []const list_mod.Cell
 
 pub const Core = struct {
     timing: ?*trace.Phases = null,
+    list_edge: ?struct { ptr: *anyopaque, queue: *const fn (*anyopaque, u32, u8) anyerror!void } = null,
     after_layout: ?struct { ptr: *anyopaque, run: *const fn (*anyopaque) void } = null,
     alloc: std.mem.Allocator,
     slots: std.ArrayList(?Node) = .empty,
@@ -310,14 +312,16 @@ pub const Core = struct {
 
     pub fn onScroll(self: *Core, id: ops.NodeId, offset_y: f32, viewport_h: f32) void {
         const node = self.getNodeMut(id) orelse return;
+        node.requested_y = null;
         node.scroll_y = offset_y;
         if (node.tag == .list) {
             if (node.list_state) |*ls| {
+                if (ls.scroll_offset_y != offset_y) ls.user_scrolled = true;
                 ls.scroll_offset_y = @max(offset_y, 0.0);
                 if (viewport_h > 0.0) {
                     ls.viewport_h = viewport_h;
                 }
-                if (ls.windowChanged()) self.list_cells_dirty = true;
+                if (ls.windowChanged() or ls.start_threshold != null or ls.end_threshold != null) self.list_cells_dirty = true;
             }
         }
     }
@@ -861,7 +865,12 @@ pub const Core = struct {
             .set_list_config => |lc| {
                 const node = self.getNodeMut(lc.id) orelse return;
                 if (node.list_state) |*ls| {
-                    if (ls.item_count != lc.item_count or ls.variable != lc.variable or ls.item_height != lc.item_height) {
+                    ls.start_threshold = lc.start_threshold;
+                    ls.end_threshold = lc.end_threshold;
+                    if (ls.item_count != lc.item_count) ls.loaded_end = null;
+                    if (lc.prepend > 0 and lc.item_count -| ls.item_count == lc.prepend) {
+                        try ls.prepend(self.alloc, lc.prepend);
+                    } else if (ls.item_count != lc.item_count or ls.variable != lc.variable or ls.item_height != lc.item_height) {
                         ls.deltas.clearRetainingCapacity();
                         if (lc.variable) ls.markAllDirty();
                     }
@@ -1048,8 +1057,13 @@ pub const Core = struct {
                 }
                 if (ls.viewport_h > 0 and ls.item_count > 0) ls.initial = null;
                 if (node.scroll_y != ls.scroll_offset_y) {
+                    node.requested_y = ls.scroll_offset_y;
                     node.scroll_y = ls.scroll_offset_y;
                     try items.append(self.alloc, .{ .scroll_offset = .{ .id = id, .y = node.scroll_y } });
+                }
+                if (self.list_edge) |hook| {
+                    const flags = ls.loadEdges();
+                    if (flags != 0) try hook.queue(hook.ptr, id, flags);
                 }
                 const cells_len = ls.cells.items.len;
                 var ci: usize = 0;

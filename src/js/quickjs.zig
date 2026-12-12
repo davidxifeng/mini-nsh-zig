@@ -142,7 +142,7 @@ const NshJsHostCallbacks = extern struct {
     set_disabled: *const fn (?*anyopaque, u32, u8) callconv(.c) void,
     set_input_max_length: *const fn (?*anyopaque, u32, u32) callconv(.c) void,
     listen: *const fn (?*anyopaque, u32, u8, u8) callconv(.c) void,
-    set_list_config: *const fn (?*anyopaque, u32, u32, f32, u32, u8, u8, u32) callconv(.c) void,
+    set_list_config: *const fn (?*anyopaque, u32, u32, f32, u32, u8, u8, u32, u32, f32, f32) callconv(.c) void,
     set_list_cell: *const fn (?*anyopaque, u32, u32, u32) callconv(.c) void,
 
     signal_create: *const fn (?*anyopaque) callconv(.c) u32,
@@ -161,6 +161,7 @@ const NshJsHostCallbacks = extern struct {
     owner_dispose: *const fn (?*anyopaque, u32) callconv(.c) void,
 };
 
+extern fn qjs_rt_list_edge(rt: *NshQjsRuntime, id: u32, flags: u8) void;
 extern fn qjs_rt_after_layout(rt: *NshQjsRuntime) void;
 extern fn qjs_rt_create(cbs: *const NshJsHostCallbacks, userdata: ?*anyopaque, mem_limit_bytes: usize) ?*NshQjsRuntime;
 extern fn qjs_rt_take_callback_failure(rt: *NshQjsRuntime) c_int;
@@ -210,6 +211,7 @@ pub const QuickJsRuntime = struct {
     alloc: std.mem.Allocator,
     graph: *reactive.Graph,
     core: *Core,
+    edges: std.ArrayList(struct { id: u32, flags: u8 }) = .empty,
     ui: *UiContext,
     qjs: *NshQjsRuntime,
     reloading: bool = false,
@@ -267,6 +269,7 @@ pub const QuickJsRuntime = struct {
         };
         // 32 MiB VM memory cap (matches NSH sandbox discipline).
         self.qjs = qjs_rt_create(&cbs, self, 32 * 1024 * 1024) orelse return error.OutOfMemory;
+        self.core.list_edge = .{ .ptr = self, .queue = queueEdge };
         return self;
     }
 
@@ -275,6 +278,10 @@ pub const QuickJsRuntime = struct {
         if (self.core.after_layout) |hook| {
             if (hook.ptr == @as(*anyopaque, @ptrCast(self))) self.core.after_layout = null;
         }
+        if (self.core.list_edge) |hook| {
+            if (hook.ptr == @as(*anyopaque, @ptrCast(self))) self.core.list_edge = null;
+        }
+        self.edges.deinit(self.alloc);
         qjs_rt_destroy(self.qjs);
         self.signals.deinit(self.alloc);
         self.alloc.destroy(self);
@@ -379,8 +386,17 @@ pub const QuickJsRuntime = struct {
         self.core.after_layout = .{ .ptr = self, .run = afterLayout };
     }
 
+    fn queueEdge(ptr: *anyopaque, id: u32, flags: u8) anyerror!void {
+        const self = fromPtr(ptr);
+        try self.edges.append(self.alloc, .{ .id = id, .flags = flags });
+        cbRequestLayout(ptr);
+    }
+
     fn afterLayout(ptr: *anyopaque) void {
-        qjs_rt_after_layout(fromPtr(ptr).qjs);
+        const self = fromPtr(ptr);
+        for (self.edges.items) |edge| qjs_rt_list_edge(self.qjs, edge.id, edge.flags);
+        self.edges.clearRetainingCapacity();
+        qjs_rt_after_layout(self.qjs);
     }
 
     fn cbScrollPosition(userdata: ?*anyopaque, id: u32, index: *u32, offset: *f32) callconv(.c) u8 {
@@ -681,7 +697,7 @@ pub const QuickJsRuntime = struct {
         self.core.pushOp(.{ .listen = .{ .id = id, .event = ev, .enabled = enabled != 0 } }) catch {};
     }
 
-    fn cbSetListConfig(userdata: ?*anyopaque, list_id: u32, item_count: u32, item_height: f32, overscan: u32, variable: u8, initial_end: u8, initial_index: u32) callconv(.c) void {
+    fn cbSetListConfig(userdata: ?*anyopaque, list_id: u32, item_count: u32, item_height: f32, overscan: u32, variable: u8, initial_end: u8, initial_index: u32, prepend: u32, start: f32, end: f32) callconv(.c) void {
         const self = fromPtr(userdata);
         self.core.pushOp(.{ .set_list_config = .{
             .id = list_id,
@@ -689,6 +705,9 @@ pub const QuickJsRuntime = struct {
             .item_height = item_height,
             .overscan = overscan,
             .variable = variable != 0,
+            .prepend = prepend,
+            .start_threshold = if (start < 0) null else start,
+            .end_threshold = if (end < 0) null else end,
             .initial_end = initial_end != 0,
             .initial_index = if (initial_index == std.math.maxInt(u32)) null else initial_index,
         } }) catch {};

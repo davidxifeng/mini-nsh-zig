@@ -30,6 +30,8 @@ typedef struct {
     uint32_t count;
     bool configured, variable, initial_end;
     uint32_t initial_index;
+    JSValue previous, key, load[2];
+    float threshold[2];
     JSValue items_fn;
     JSValue render_fn;
     NshListSlot* slots;
@@ -1666,6 +1668,9 @@ static NshListState* find_list_state(NshQjsRuntime* rt, uint32_t list_id) {
 }
 
 static void free_list_state_fields(JSContext* ctx, NshListState* ls) {
+    JS_FreeValue(ctx, ls->previous);
+    JS_FreeValue(ctx, ls->key);
+    for (int i = 0; i < 2; i++) JS_FreeValue(ctx, ls->load[i]);
     JS_FreeValue(ctx, ls->items_fn);
     JS_FreeValue(ctx, ls->render_fn);
     for (size_t j = 0; j < ls->slots_len; j++) {
@@ -1693,6 +1698,72 @@ static int list_length(JSContext* ctx, JSValue source, uint32_t* total) {
     return 0;
 }
 
+// A prepend must preserve the entire previous sequence. Indexed sources
+// report a splice explicitly so even a million-row source stays lazy.
+static int list_prepend(JSContext* ctx, JSValue previous, JSValue source, JSValue key,
+                        uint32_t old_count, uint32_t count, uint32_t* added) {
+    *added = 0;
+    if (!old_count || count <= old_count) return 0;
+    const uint32_t delta = count - old_count;
+    if (!JS_IsArray(source)) {
+        JSValue diff = JS_GetPropertyStr(ctx, source, "spliceFrom");
+        if (JS_IsException(diff)) return -1;
+        if (JS_IsUndefined(diff)) return 0;
+        JSValue tuple = JS_Call(ctx, diff, source, 1, &previous);
+        JS_FreeValue(ctx, diff);
+        if (JS_IsException(tuple)) return -1;
+        if (JS_IsUndefined(tuple)) return 0;
+        uint32_t parts[3];
+        bool valid = JS_IsArray(tuple);
+        for (uint32_t i = 0; valid && i < 3; i++) {
+            JSValue v = JS_GetPropertyUint32(ctx, tuple, i);
+            double n;
+            valid = JS_IsNumber(v) && !JS_ToFloat64(ctx, &n, v) && n >= 0 && n <= UINT32_MAX && n == floor(n);
+            if (valid) parts[i] = (uint32_t)n;
+            JS_FreeValue(ctx, v);
+        }
+        JS_FreeValue(ctx, tuple);
+        if (!valid || parts[0] > old_count || parts[1] > old_count - parts[0] ||
+            (uint64_t)old_count - parts[1] + parts[2] != count) {
+            if (!JS_HasException(ctx)) JS_ThrowTypeError(ctx, "invalid List spliceFrom result");
+            return -1;
+        }
+        if (parts[0] == 0 && parts[1] == 0) *added = delta;
+        return 0;
+    }
+    if (!JS_IsArray(previous)) return 0;
+    for (uint32_t i = 0; i < old_count; i++) {
+        JSValue a = JS_GetPropertyUint32(ctx, previous, i);
+        JSValue b = JS_IsException(a) ? JS_EXCEPTION : JS_GetPropertyUint32(ctx, source, i + delta);
+        if (!JS_IsException(b) && JS_IsFunction(ctx, key)) {
+            JSValue left[] = {a, JS_NewUint32(ctx, i)};
+            JSValue right[] = {b, JS_NewUint32(ctx, i + delta)};
+            a = JS_Call(ctx, key, JS_UNDEFINED, 2, left);
+            b = JS_IsException(a) ? JS_EXCEPTION : JS_Call(ctx, key, JS_UNDEFINED, 2, right);
+            JS_FreeValue(ctx, left[0]);
+            JS_FreeValue(ctx, right[0]);
+        }
+        bool failed = JS_IsException(a) || JS_IsException(b);
+        bool same = !failed && JS_IsStrictEqual(ctx, a, b);
+        JS_FreeValue(ctx, a);
+        JS_FreeValue(ctx, b);
+        if (!same) return failed ? -1 : 0;
+    }
+    *added = delta;
+    return 0;
+}
+
+void qjs_rt_list_edge(NshQjsRuntime* rt, uint32_t id, uint8_t flags) {
+    for (int i = 0; i < 2; i++) {
+        if (!(flags & (1 << i))) continue;
+        NshListState* ls = find_list_state(rt, id);
+        if (!ls || !JS_IsFunction(rt->ctx, ls->load[i])) continue;
+        JSValue result = invoke_callback(rt->ctx, ls->load[i], 0, NULL);
+        if (JS_IsException(result)) report_callback_error(rt->ctx, "list pagination");
+        JS_FreeValue(rt->ctx, result);
+    }
+}
+
 static JSValue js_rt_list_config_effect(JSContext* ctx, JSValue self, int argc, JSValue* argv, int magic, JSValue* data) {
     NshQjsRuntime* rt = get_rt(ctx);
     uint32_t id, total;
@@ -1704,14 +1775,27 @@ static JSValue js_rt_list_config_effect(JSContext* ctx, JSValue self, int argc, 
     JSValue source = JS_Call(ctx, data[1], JS_UNDEFINED, 0, NULL);
     if (JS_IsException(source)) return JS_EXCEPTION;
     int status = list_length(ctx, source, &total);
-    JS_FreeValue(ctx, source);
-    if (status < 0) return JS_EXCEPTION;
+    uint32_t prepend = 0;
     NshListState* ls = find_list_state(rt, id);
+    if (!status && ls && ls->configured && total > ls->count) {
+        JSValue previous = JS_DupValue(ctx, ls->previous);
+        JSValue key = JS_DupValue(ctx, ls->key);
+        status = list_prepend(ctx, previous, source, key, ls->count, total, &prepend);
+        JS_FreeValue(ctx, previous);
+        JS_FreeValue(ctx, key);
+        ls = find_list_state(rt, id);
+    }
+    if (status < 0 || !ls) {
+        JS_FreeValue(ctx, source);
+        return status < 0 ? JS_EXCEPTION : JS_UNDEFINED;
+    }
+    JS_FreeValue(ctx, ls->previous);
+    ls->previous = source;
     if (ls && (!ls->configured || ls->count != total)) {
         ls->count = total;
         ls->configured = true;
         rt->cbs.set_list_config(rt->userdata, id, total, (float)height, (uint32_t)overscan, ls->variable,
-                                 ls->initial_end, ls->initial_index);
+                                 ls->initial_end, ls->initial_index, prepend, ls->threshold[0], ls->threshold[1]);
         ls->initial_end = false;
         ls->initial_index = UINT32_MAX;
     }
@@ -1808,6 +1892,16 @@ static JSValue js_rt_list(JSContext* ctx, JSValue this_val, int argc, JSValue* a
         double index;
         if (!JS_ToFloat64(ctx, &index, argv[7]) && index >= 0 && index < UINT32_MAX)
             ls->initial_index = (uint32_t)index;
+    }
+    ls->previous = JS_UNDEFINED;
+    ls->key = argc > 8 ? JS_DupValue(ctx, argv[8]) : JS_UNDEFINED;
+    for (int i = 0; i < 2; i++) {
+        int j = 9 + i * 2;
+        bool enabled = argc > j && JS_IsFunction(ctx, argv[j]);
+        ls->load[i] = enabled ? capture_scope(ctx, argv[j]) : JS_UNDEFINED;
+        double n = 1;
+        if (argc > j + 1 && JS_IsNumber(argv[j + 1])) JS_ToFloat64(ctx, &n, argv[j + 1]);
+        ls->threshold[i] = enabled ? (isfinite(n) && n >= 0 ? (float)n : 1) : -1;
     }
     ls->items_fn = source;
     ls->render_fn = capture_scope(ctx, argv[4]);

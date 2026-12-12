@@ -11,6 +11,7 @@ pub const Step = union(enum) {
     press_id: []const u8,
     scroll_id: []const u8,
     expect_text: []const u8,
+    expect_offset: []const u8,
     expect_frame: []const u8,
     expect_absent: []const u8,
 
@@ -18,6 +19,7 @@ pub const Step = union(enum) {
         if (std.mem.eql(u8, arg, "--press")) return .press;
         if (std.mem.eql(u8, arg, "--scroll-id")) return .scroll_id;
         if (std.mem.eql(u8, arg, "--press-id")) return .press_id;
+        if (std.mem.eql(u8, arg, "--expect-offset")) return .expect_offset;
         if (std.mem.eql(u8, arg, "--expect-frame")) return .expect_frame;
         if (std.mem.eql(u8, arg, "--expect-text")) return .expect_text;
         if (std.mem.eql(u8, arg, "--expect-absent")) return .expect_absent;
@@ -76,6 +78,28 @@ pub const Plan = struct {
                 const y = @min(offset, @max(0, content.h - frame.h));
                 _ = try eng.stepEvent(.{ .scroll = .{ .id = target, .offset_y = y, .viewport_h = frame.h } });
                 if (runtime) |rt| try rt.checkCallbacks();
+                continue;
+            }
+            if (step == .expect_offset) {
+                const sep = std.mem.lastIndexOfScalar(u8, label, ' ') orelse return error.InvalidScroll;
+                const selector = label[0..sep];
+                const text = std.mem.startsWith(u8, selector, "text:\"") and std.mem.endsWith(u8, selector, "\"");
+                const key = if (text and selector.len > 7) selector[6 .. selector.len - 1] else selector;
+                const target = try find(&eng.core, key, false, !text) orelse return error.TestTargetMissing;
+                var node = eng.core.getNode(target).?;
+                while (node.tag != .list and node.tag != .scroll) {
+                    node = eng.core.getNode(node.parent orelse return error.NotScrollable) orelse return error.NotScrollable;
+                }
+                const value = label[sep + 1 ..];
+                if (std.mem.eql(u8, value, "none")) {
+                    if (node.requested_y != null) return error.UnexpectedOffset;
+                } else {
+                    const expected = try std.fmt.parseFloat(f32, value);
+                    if (!std.math.isFinite(expected) or @abs(node.scroll_y - expected) > 0.01) {
+                        std.debug.print("[test] expected offset {s}, got {d}\n", .{ label, node.scroll_y });
+                        return error.OffsetMismatch;
+                    }
+                }
                 continue;
             }
             if (step == .expect_frame) {

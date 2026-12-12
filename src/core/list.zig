@@ -41,7 +41,12 @@ pub const ListState = struct {
     occupied: std.ArrayList(bool) = .empty,
     item_count: u32 = 0,
     variable: bool = false,
-    initial: ?union(enum) { end, index: u32 } = null,
+    initial: ?union(enum) { end, index: u32, anchor: struct { index: u32, offset: f32 } } = null,
+    start_threshold: ?f32 = null,
+    end_threshold: ?f32 = null,
+    loaded_start: ?u32 = null,
+    loaded_end: ?u32 = null,
+    user_scrolled: bool = false,
     deltas: std.AutoHashMapUnmanaged(u32, f64) = .empty,
     item_height: f32 = 48.0,
     overscan: u32 = 4,
@@ -100,6 +105,61 @@ pub const ListState = struct {
         return i;
     }
 
+    // Preserve the first visible row and its within-row offset. A plain list
+    // at the top shows new items. A start-paged list keeps its old first row.
+    pub fn prepend(self: *ListState, alloc: std.mem.Allocator, count: u32) !void {
+        if (count == 0 or self.item_count == 0) return;
+        if (self.initial == null and (self.scroll_offset_y > 0 or self.start_threshold != null)) {
+            if (self.position()) |pos| self.initial = .{ .anchor = .{ .index = pos.index + count, .offset = pos.offset } };
+        }
+        // Rebase only previously measured rows. Every measured index has
+        // an entry at index + 1, even if its accumulated delta is zero.
+        if (self.deltas.count() != 0) {
+            var next = ListState{ .item_count = self.item_count + count, .item_height = self.item_height, .variable = true };
+            errdefer next.deltas.deinit(alloc);
+            var it = self.deltas.keyIterator();
+            while (it.next()) |key| {
+                const index = key.* - 1;
+                const height = self.rowTop(index + 1) - self.rowTop(index);
+                try next.setMeasured(alloc, index + count, @floatCast(height));
+            }
+            self.deltas.deinit(alloc);
+            self.deltas = next.deltas;
+        }
+        for (self.cells.items) |*cell| {
+            if (cell.last_bound_index) |index| {
+                if (index >= self.item_count) {
+                    cell.last_bound_index = null;
+                    continue;
+                }
+                cell.last_bound_index = index + count;
+                cell.bound_index = null;
+                cell.hidden = true;
+            }
+        }
+        self.window = .{};
+    }
+
+    pub fn loadEdges(self: *ListState) u8 {
+        if (self.item_count == 0 or self.viewport_h <= 0) return 0;
+        var flags: u8 = 0;
+        if (self.start_threshold) |threshold| {
+            if (self.scroll_offset_y > self.viewport_h * threshold) {
+                self.loaded_start = null;
+            } else if (self.user_scrolled and self.loaded_start != self.item_count) {
+                self.loaded_start = self.item_count;
+                flags |= 1;
+            }
+        }
+        if (self.end_threshold) |threshold| {
+            if (self.loaded_end != self.item_count and self.scroll_offset_y + self.viewport_h * (1 + threshold) >= self.rowTop(self.item_count)) {
+                self.loaded_end = self.item_count;
+                flags |= 2;
+            }
+        }
+        return flags;
+    }
+
     // Recompute the initial offset while estimates settle. After the first
     // nonempty layout only clamp to the new content extent (e.g. shrink).
     pub fn settleOffset(self: *ListState) void {
@@ -107,6 +167,7 @@ pub const ListState = struct {
         const limit = @max(0, self.rowTop(self.item_count) - self.viewport_h);
         const target: f64 = if (self.initial) |start| switch (start) {
             .end => limit,
+            .anchor => |a| self.rowTop(@min(a.index, self.item_count)) + a.offset,
             .index => |i| self.rowTop(@min(i, self.item_count)),
         } else self.scroll_offset_y;
         self.scroll_offset_y = @floatCast(@min(limit, @max(0, target)));

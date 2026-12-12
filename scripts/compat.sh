@@ -29,6 +29,11 @@ run_case tests/compat/RuntimeTypes.tsx --expect-text Increment --expect-text rea
 run_case tests/compat/Templates.tsx --expect-text 'Static & shared' --expect-text Nested \
   --press-id inside --expect-text 'Changes 1' --press-id toggle --expect-absent 'Static & shared' \
   --expect-absent Nested --press-id toggle --press-id inside --expect-text 'Changes 2'
+run_case tests/compat/ListAnchor.tsx --expect-text '0 starts 0 ends' --scroll-id 'messages 65' \
+  --press-id prepend --expect-offset 'messages 150' --press-id read --expect-text '3/25' --expect-text '3 row 1' \
+  --scroll-id 'messages 30' --scroll-id 'messages 10' --expect-text '1 starts 0 ends' \
+  --scroll-id 'messages 500' --scroll-id 'messages 500' --expect-text '1 starts 1 ends' \
+  --scroll-id 'messages 0' --expect-text '2 starts 1 ends'
 run_case tests/compat/ListPosition.tsx --expect-text F3 --expect-absent F0 \
   --press-id read --expect-text '3/0 3/0 events 0' --scroll-id 'variable 45' --scroll-id 'fixed 2' \
   --press-id read --expect-text '1/5 0/2 events 1' --press-id resize --press-id read \
@@ -63,6 +68,12 @@ run_reference() {
       'tap id:'*) steps+=(--press-id "${line#tap id:}") ;;
       'expect '*) steps+=(--expect-text "${line#expect }") ;;
       'absent '*) steps+=(--expect-absent "${line#absent }") ;;
+      'noprop scroll:text:'*' contentOffset')
+        selector=${line#noprop scroll:}
+        steps+=(--expect-offset "${selector% contentOffset} none") ;;
+      'prop scroll:text:'*' contentOffset y='*)
+        selector=${line#prop scroll:}
+        steps+=(--expect-offset "${selector% contentOffset y=*} ${line##*y=}") ;;
       'scroll id:'*)
         read -r id x y extra <<< "${line#scroll id:}"
         [[ $x == 0 && -n $y && -z $extra ]] || exit 1
@@ -93,6 +104,7 @@ if [[ -n "${NSH_ROOT:-}" ]]; then
   run_reference core-templates CoreTemplates 8
   run_reference context App 10
   run_reference core-ref App 6
+  run_reference core-list-anchor App 9
   run_reference core-list-position App 6
   run_reference core-list-initial-end App 7
 fi

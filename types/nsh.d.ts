@@ -149,7 +149,7 @@ declare module "nsh" {
     key?: (item: T, index: number) => string | number;
     children: (item: T, index: number) => JSX.Element;
   }
-  export type ListSource<T> = readonly T[] | { readonly length: number; at(index: number): T };
+  export type ListSource<T> = readonly T[] | { readonly length: number; at(index: number): T; spliceFrom?(previous: ListSource<T>): readonly [number, number, number] | undefined };
   export type ListProps<T, Source extends ListSource<T> = ListSource<T>> = CommonProps<ViewStyle, ListRef> & (
     { of: Source; each?: never } | { each: Source; of?: never }
   ) & {
@@ -157,6 +157,11 @@ declare module "nsh" {
     estimatedItemSize?: number;
     initialScrollAtEnd?: boolean;
     initialScrollIndex?: number;
+    keyExtractor?: (item: T, index: number) => string | number;
+    onLoadMoreAtStart?: () => void;
+    onLoadMore?: () => void;
+    loadMoreAtStartThreshold?: number;
+    loadMoreThreshold?: number;
     overscan?: number;
     onScroll?: ScrollHandler;
     /** Accessors follow the current item when a native row is recycled. */
