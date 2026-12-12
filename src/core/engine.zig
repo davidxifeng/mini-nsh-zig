@@ -25,6 +25,7 @@ pub const UiEvent = union(enum) {
     resize: mount.Size,
     reload_script: struct { code: []u8, sources: Sources = .{} },
     build_error: []u8,
+    frame,
     shutdown,
 };
 
@@ -279,6 +280,7 @@ pub const Engine = struct {
             const hooks = driver.script_hooks.?;
             const next = try Engine.init(driver.alloc, self.engine.core.viewport, driver.text_engine, driver.sink);
             errdefer next.deinit();
+            next.core.paced_lists = driver.core.paced_lists;
             next.trace = driver.trace;
             if (next.trace) |trace| trace.begin(if (code == null) "initial" else "reload", 0);
             next.script_hooks = hooks;
@@ -417,6 +419,7 @@ pub const Engine = struct {
                     }
                 }
             },
+            .frame => self.core.advanceFrame(),
             .resize => |sz| self.core.setViewport(sz),
             .reload_script, .build_error, .shutdown => {},
         }

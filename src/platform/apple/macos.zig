@@ -90,6 +90,7 @@ const macos_c = struct {
     extern fn macos_view_set_scroll_offset(surface: *NshMacSurface, node_id: u32, y: f32) void;
     extern fn macos_view_set_scroll_content_size(surface: *NshMacSurface, node_id: u32, width: f32, height: f32) void;
     extern fn macos_view_set_hidden(surface: *NshMacSurface, node_id: u32, hidden: u8) void;
+    extern fn macos_request_frame(surface: *NshMacSurface, callback: NshMacMainFn) void;
     extern fn macos_dispatch_main(fn_ptr: NshMacMainFn, ctx: ?*anyopaque) void;
     extern fn macos_show_error(surface: *NshMacSurface, title: [*:0]const u8, text: [*]const u8, len: usize) void;
     extern fn macos_finish_test(surface: *NshMacSurface, screenshot_path: ?[*:0]const u8) u8;
@@ -155,6 +156,7 @@ pub const MacosBackend = struct {
     }
 
     pub fn attachEngine(self: *MacosBackend, eng: *Engine) void {
+        eng.core.paced_lists = !self.offscreen;
         self.engine_ptr = eng;
     }
 
@@ -337,6 +339,7 @@ pub const MacosBackend = struct {
             // Release any remaining unconsumed text handles & owned strings.
             self.generation = batch.generation;
             if (batch.trace.id != 0) batch.trace.mounted(mount_start, self.offscreen);
+            if (batch.stats.deferred_rows > 0 and !self.offscreen) macos_c.macos_request_frame(self.surface, onFrameCb);
             batch.deinit(te.engine());
         }
         if (pending_error) |e| {
@@ -378,6 +381,11 @@ pub const MacosBackend = struct {
             const slice: []const u8 = if (text != null and len > 0) text.?[0..len] else "";
             eng.postSurfaceEvent(self.generation, .{ .input_change = .{ .id = node_id, .text = eng.alloc.dupe(u8, slice) catch return } });
         }
+    }
+
+    fn onFrameCb(userdata: ?*anyopaque) callconv(.c) void {
+        const self: *MacosBackend = @ptrCast(@alignCast(userdata.?));
+        if (self.engine_ptr) |eng| eng.postSurfaceEvent(self.generation, .frame);
     }
 
     fn onScrollCb(userdata: ?*anyopaque, node_id: u32, offset_y: f32, viewport_h: f32) callconv(.c) void {

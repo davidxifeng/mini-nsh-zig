@@ -98,6 +98,7 @@ struct NshMacSurface {
     NshMacActiveCb on_active;
     NshMacFocusCb on_focus;
     NshMacInputCb on_input;
+    NshMacMainFn on_frame;
     NshMacScrollCb on_scroll;
     NshMacResizeCb on_resize;
 };
@@ -789,6 +790,11 @@ static void step_surface_animations(NshMacSurface* surface) {
         }
     }
 
+    if (surface->on_frame) {
+        NshMacMainFn frame = surface->on_frame;
+        surface->on_frame = NULL;
+        frame(surface->userdata);
+    }
     if (surface->animatingViews.count == 0 &&
         surface->activeScrollViews.count == 0 &&
         surface->displayLink != NULL &&
@@ -1121,6 +1127,11 @@ void macos_view_set_input_placeholder(NshMacSurface* surface, uint32_t node_id, 
     if (!v || !v.textField) return;
     NSString* s = (text && len > 0) ? [[NSString alloc] initWithBytes:text length:len encoding:NSUTF8StringEncoding] : @"";
     v.textField.placeholderString = s ?: @"";
+}
+
+void macos_request_frame(NshMacSurface* surface, NshMacMainFn callback) {
+    surface->on_frame = callback;
+    ensure_display_link_running(surface);
 }
 
 void macos_dispatch_main(NshMacMainFn fn, void* ctx) {

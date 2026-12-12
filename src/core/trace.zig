@@ -84,13 +84,13 @@ pub const Recorder = struct {
             "[trace] commit={d} generation={d} trigger={s} events={d} dispatch_us={d} commit_us={d}" ++
                 " apply_us={d} layout_us={d} lists_us={d} cells_us={d} diff_us={d} bind_us={d} measure_us={d} text_us={d}" ++
                 " ops={d} items={d} creates={d} deletes={d} frames={d} texts={d}" ++
-                " outer_layout={} binds={d} cell_layouts={d} measures={d} cache_hits={d}\n",
+                " outer_layout={} binds={d} cell_layouts={d} measures={d} cache_hits={d} deferred_rows={d}\n",
             .{
                 self.id,                   batch.generation, self.trigger,   self.events,     dispatch / 1000,     (end -| self.commit_start) / 1000,
                 p.apply / 1000,            p.layout / 1000,  p.lists / 1000, p.cells / 1000,  p.diff / 1000,       p.bind / 1000,
                 p.measure / 1000,          p.text / 1000,    s.ops_applied,  s.items_emitted, creates,             deletes,
                 frames,                    texts,            s.layout_ran,   p.binds,         s.list_cell_layouts, s.text_measures,
-                s.text_measure_cache_hits,
+                s.text_measure_cache_hits, s.deferred_rows,
             },
         );
         self.start = 0;

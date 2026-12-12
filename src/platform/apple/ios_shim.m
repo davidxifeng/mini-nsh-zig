@@ -22,6 +22,7 @@ struct NshIosSurface {
     NshIosActiveCb on_active;
     NshIosFocusCb on_focus;
     NshIosInputCb on_input;
+    NshIosMainFn on_frame;
     NshIosScrollCb on_scroll;
     NshIosResizeCb on_resize;
 };
@@ -139,7 +140,7 @@ struct NshIosSurface {
 }
 
 - (void)scrollViewDidScroll:(UIScrollView*)scrollView {
-    if (!self.listenScroll || !self.surfacePtr || !self.surfacePtr->on_scroll) return;
+    if ((!self.listenScroll && self.tagKind != 6) || !self.surfacePtr || !self.surfacePtr->on_scroll) return;
     self.surfacePtr->on_scroll(
         self.surfacePtr->userdata,
         self.nodeId,
@@ -307,6 +308,11 @@ static float ios_lerpf(float a, float b, float t) {
             [surface->animatingViews removeObject:v];
         }
     }
+    if (surface->on_frame) {
+        NshIosMainFn frame = surface->on_frame;
+        surface->on_frame = NULL;
+        frame(surface->userdata);
+    }
     if (surface->animatingViews.count == 0 && surface->displayLink != nil) {
         surface->displayLink.paused = YES;
     }
@@ -316,7 +322,7 @@ static float ios_lerpf(float a, float b, float t) {
 static NshIosAnimTarget* g_anim_target = nil;
 
 static void ensure_ios_display_link(NshIosSurface* surface, NshIosHostView* v) {
-    [surface->animatingViews addObject:v];
+    if (v) [surface->animatingViews addObject:v];
     if (surface->displayLink == nil) {
         g_anim_target = [[NshIosAnimTarget alloc] init];
         g_anim_target.surface = surface;
@@ -697,6 +703,11 @@ void ios_view_set_hidden(NshIosSurface* surface, uint32_t node_id, uint8_t hidde
     NshIosHostView* v = surface->views[@(node_id)];
     if (!v) return;
     v.hidden = (hidden != 0);
+}
+
+void ios_request_frame(NshIosSurface* surface, NshIosMainFn callback) {
+    surface->on_frame = callback;
+    ensure_ios_display_link(surface, nil);
 }
 
 void ios_dispatch_main(NshIosMainFn fn, void* ctx) {

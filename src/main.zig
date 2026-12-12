@@ -160,6 +160,9 @@ pub fn main(init: std.process.Init) !void {
             plan.smoke = true;
         } else if (std.mem.eql(u8, args[i], "--trace")) {
             trace = &recorder;
+        } else if (std.mem.eql(u8, args[i], "--next-frame")) {
+            plan.headless = true;
+            try plan.steps.append(alloc, .{ .next_frame = "" });
         } else if (std.mem.eql(u8, args[i], "--headless")) {
             plan.headless = true;
         } else if (std.mem.eql(u8, args[i], "--viewport")) {

@@ -128,6 +128,9 @@ pub const Core = struct {
     pending_list_binds: std.ArrayList(list_mod.CellBind) = .empty,
     text_measure_cache: std.AutoHashMapUnmanaged(u128, mount.Size) = .empty,
     layout_dirty: bool = true,
+    paced_lists: bool = false,
+    frame_budget: u32 = 0,
+    deferred_rows: usize = 0,
     list_cells_dirty: bool = false,
     interaction_dirty: bool = false,
 
@@ -310,18 +313,28 @@ pub const Core = struct {
         }
     }
 
+    pub fn advanceFrame(self: *Core) void {
+        if (self.deferred_rows == 0) return;
+        self.frame_budget = 4;
+        self.list_cells_dirty = true;
+    }
+
     pub fn onScroll(self: *Core, id: ops.NodeId, offset_y: f32, viewport_h: f32) void {
         const node = self.getNodeMut(id) orelse return;
         node.requested_y = null;
         node.scroll_y = offset_y;
         if (node.tag == .list) {
             if (node.list_state) |*ls| {
-                if (ls.scroll_offset_y != offset_y) ls.user_scrolled = true;
+                ls.step = @abs(offset_y - ls.scroll_offset_y);
+                if (ls.step > 0) {
+                    ls.user_scrolled = true;
+                    ls.forward = offset_y > ls.scroll_offset_y;
+                }
                 ls.scroll_offset_y = @max(offset_y, 0.0);
                 if (viewport_h > 0.0) {
                     ls.viewport_h = viewport_h;
                 }
-                if (ls.windowChanged() or ls.start_threshold != null or ls.end_threshold != null) self.list_cells_dirty = true;
+                if (ls.windowChanged() or ls.deferredRows() != 0 or ls.start_threshold != null or ls.end_threshold != null) self.list_cells_dirty = true;
             }
         }
     }
@@ -388,7 +401,7 @@ pub const Core = struct {
         // Scrolling within one window is handled by the native transform.
         // Still publish the empty batch for trace and synchronous callers.
         if (self.pending_ops.items.len == 0 and !self.layout_dirty and !self.list_cells_dirty and !self.interaction_dirty) {
-            return .{ .alloc = self.alloc, .items = &.{}, .owned_strings = &.{}, .stats = .{} };
+            return .{ .alloc = self.alloc, .items = &.{}, .owned_strings = &.{}, .stats = .{ .deferred_rows = self.deferred_rows } };
         }
         self.interaction_dirty = false;
         var items: std.ArrayList(mount.MountItem) = .empty;
@@ -460,6 +473,7 @@ pub const Core = struct {
         // Bind-and-recycle rounds merged into this single MountBatch (matches real nsh).
         var round: usize = 0;
         var list_cell_layouts: usize = 0;
+        defer self.frame_budget = 0;
         while (self.list_cells_dirty) : (round += 1) {
             if (round == 128) return error.ListLayoutDidNotConverge;
             self.list_cells_dirty = false;
@@ -470,7 +484,11 @@ pub const Core = struct {
                         if (lnode.list_state) |*ls| {
                             ls.settleOffset();
                             const first = self.pending_list_binds.items.len;
+                            ls.paced = self.paced_lists;
+                            ls.budget = self.frame_budget;
                             _ = try ls.updateWindow(self.alloc, lnode.id, &self.pending_list_binds);
+                            ls.budget = 0;
+                            self.frame_budget -|= @intCast(self.pending_list_binds.items.len - first);
                             if (ls.variable) {
                                 for (self.pending_list_binds.items[first..]) |bind| ls.cells.items[bind.slot_id].dirty = true;
                             }
@@ -496,6 +514,7 @@ pub const Core = struct {
             self.pending_list_binds.clearRetainingCapacity();
             if (self.timing) |t| t.lists += t.lap();
             self.list_cells_dirty = false;
+            self.deferred_rows = 0;
             for (self.slots.items) |*slot| {
                 if (slot.*) |*lnode| {
                     if (lnode.tag == .list) {
@@ -522,6 +541,7 @@ pub const Core = struct {
                             }
                             // Measured heights may expose another row in this batch.
                             ls.settleOffset();
+                            self.deferred_rows += ls.deferredRows();
                             if (ls.windowChanged()) self.list_cells_dirty = true;
                         }
                     }
@@ -541,6 +561,7 @@ pub const Core = struct {
             .items = items_slice,
             .owned_strings = strings_slice,
             .stats = .{
+                .deferred_rows = self.deferred_rows,
                 .ops_applied = ops_applied,
                 .items_emitted = items_slice.len,
                 .layout_ran = layout_ran,
@@ -769,6 +790,7 @@ pub const Core = struct {
                         self.taffy.remove(ctid);
                     }
                     self.taffy.remove(n.taffy_id);
+                    if (n.tag == .list) self.list_cells_dirty = true;
                     n.deinit(self.alloc);
                     self.slots.items[del.id] = null;
                     if (parent_id_opt) |pid| {

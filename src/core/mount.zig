@@ -94,6 +94,7 @@ pub const CommitStats = struct {
     layout_ran: bool = false,
     list_cell_layouts: usize = 0,
     text_measures: usize = 0,
+    deferred_rows: usize = 0,
     text_measure_cache_hits: usize = 0,
 };
 

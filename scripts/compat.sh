@@ -29,6 +29,13 @@ run_case tests/compat/RuntimeTypes.tsx --expect-text Increment --expect-text rea
 run_case tests/compat/Templates.tsx --expect-text 'Static & shared' --expect-text Nested \
   --press-id inside --expect-text 'Changes 1' --press-id toggle --expect-absent 'Static & shared' \
   --expect-absent Nested --press-id toggle --press-id inside --expect-text 'Changes 2'
+run_case tests/compat/ListPaced.tsx --expect-text 'Row 2' --expect-absent 'Row 3' \
+  --next-frame --expect-text 'Row 6' --expect-absent 'Row 7' \
+  --scroll-id 'feed 800' --expect-text 'Row 22' --expect-absent 'Row 23' \
+  --next-frame --expect-text 'Row 26' --expect-absent 'Row 19' \
+  --scroll-id 'feed 400' --expect-text 'Row 10' --expect-absent 'Row 9' \
+  --next-frame --expect-text 'Row 6' --expect-absent 'Row 13' \
+  --next-frame --next-frame --expect-text 'Row 4' --expect-text 'Row 18'
 run_case tests/compat/ListAnchor.tsx --expect-text '0 starts 0 ends' --scroll-id 'messages 65' \
   --press-id prepend --expect-offset 'messages 150' --press-id read --expect-text '3/25' --expect-text '3 row 1' \
   --scroll-id 'messages 30' --scroll-id 'messages 10' --expect-text '1 starts 0 ends' \

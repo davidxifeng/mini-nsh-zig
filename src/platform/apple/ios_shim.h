@@ -75,6 +75,7 @@ void ios_view_set_scroll_offset(NshIosSurface* surface, uint32_t node_id, float 
 void ios_view_set_scroll_content_size(NshIosSurface* surface, uint32_t node_id, float width, float height);
 void ios_view_set_hidden(NshIosSurface* surface, uint32_t node_id, uint8_t hidden);
 
+void ios_request_frame(NshIosSurface* surface, NshIosMainFn callback);
 void ios_dispatch_main(NshIosMainFn fn, void* ctx);
 
 #ifdef __cplusplus

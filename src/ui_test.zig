@@ -9,6 +9,7 @@ const macos = @import("platform/apple/macos.zig");
 pub const Step = union(enum) {
     press: []const u8,
     press_id: []const u8,
+    next_frame: []const u8,
     scroll_id: []const u8,
     expect_text: []const u8,
     expect_offset: []const u8,
@@ -58,6 +59,9 @@ pub const Plan = struct {
     }
 
     fn execute(self: Plan, eng: *core.engine.Engine, runtime: ?*mini.js.quickjs.QuickJsRuntime) !core.mount.CommitStats {
+        for (self.steps.items) |step| {
+            if (step == .next_frame) eng.core.paced_lists = true;
+        }
         const initial = try eng.commitAndSubmit();
         if (runtime) |rt| try rt.checkCallbacks();
         if (eng.core.getNode(ops.ROOT_ID).?.children.items.len == 0) return error.EmptyMount;
@@ -65,6 +69,11 @@ pub const Plan = struct {
             const label = switch (step) {
                 inline else => |s| s,
             };
+            if (step == .next_frame) {
+                _ = try eng.stepEvent(.frame);
+                if (runtime) |rt| try rt.checkCallbacks();
+                continue;
+            }
             if (step == .scroll_id) {
                 var args = std.mem.tokenizeScalar(u8, label, ' ');
                 const id = args.next() orelse return error.InvalidScroll;

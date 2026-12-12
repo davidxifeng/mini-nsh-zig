@@ -92,6 +92,11 @@ echo "== single-row update =="
 "$app" --headless --tsx tests/compat/ListUpdates.tsx --trace --press-id edit 2>.cache/list-update.log
 grep -q 'trigger=press .*ops=1 .*creates=0 .*texts=1 outer_layout=false binds=0 cell_layouts=1 ' .cache/list-update.log
 
+"$app" --headless --tsx tests/compat/ListPaced.tsx --trace --next-frame --scroll-id 'feed 800' --next-frame 2>.cache/list-pace.log
+grep -q 'trigger=initial .*binds=3 .*deferred_rows=6' .cache/list-pace.log
+grep -q 'trigger=scroll .*outer_layout=false binds=3 .*deferred_rows=12' .cache/list-pace.log
+grep -q 'trigger=frame .*outer_layout=false binds=4 .*deferred_rows=8' .cache/list-pace.log
+
 echo "== list recycling and shared subscriptions =="
 python3 scripts/tsx/lists.py
 

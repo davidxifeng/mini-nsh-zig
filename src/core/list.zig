@@ -38,6 +38,10 @@ pub const ListCell = struct {
 pub const ListState = struct {
     const Window = struct { start: u32 = 0, end: u32 = 0 };
     window: Window = .{},
+    paced: bool = false,
+    forward: bool = true,
+    step: f32 = 0,
+    budget: u32 = 0,
     occupied: std.ArrayList(bool) = .empty,
     item_count: u32 = 0,
     variable: bool = false,
@@ -179,14 +183,51 @@ pub const ListState = struct {
         return .{ .index = index, .offset = @floatCast(self.scroll_offset_y - self.rowTop(index)) };
     }
 
-    pub fn computeWindow(self: *const ListState) Window {
+    fn visibleWindow(self: *const ListState) Window {
         if (self.item_count == 0 or self.item_height <= 0.0 or self.viewport_h <= 0.0) {
             return .{ .start = 0, .end = 0 };
         }
         const offset: f64 = @max(0, self.scroll_offset_y);
         const first = self.boundary(offset, false);
         const end = self.boundary(offset + self.viewport_h, true) +| 1;
-        return .{ .start = first -| self.overscan, .end = @min(self.item_count, end +| self.overscan) };
+        return .{ .start = first, .end = @min(self.item_count, end) };
+    }
+
+    fn padded(self: *const ListState, visible: Window) Window {
+        if (self.viewport_h <= 0 or self.item_height <= 0) return .{};
+        return .{ .start = visible.start -| self.overscan, .end = @min(self.item_count, visible.end +| self.overscan) };
+    }
+
+    pub fn deferredRows(self: *const ListState) u32 {
+        if (!self.paced) return 0;
+        const target = self.padded(self.visibleWindow());
+        return (target.end - target.start) -| (self.window.end - self.window.start);
+    }
+
+    pub fn computeWindow(self: *const ListState) Window {
+        const visible = self.visibleWindow();
+        const full = self.padded(visible);
+        if (!self.paced or self.initial != null or visible.start == visible.end) return full;
+        // Keep warm rows across small scrolls. A jump needs only the viewport.
+        var win = visible;
+        if (self.window.end >= visible.start and self.window.start <= visible.end) {
+            win.start = @max(full.start, @min(win.start, self.window.start));
+            win.end = @min(full.end, @max(win.end, self.window.end));
+        }
+        if (self.step > 0 and self.step < self.viewport_h) {
+            const ahead: u32 = @intFromFloat(@min(2, @ceil(self.step * 2 / self.item_height)));
+            if (self.forward) {
+                win.end = @max(win.end, @min(full.end, visible.end +| ahead));
+            } else {
+                win.start = @min(win.start, @max(full.start, visible.start -| ahead));
+            }
+        }
+        // Fill the leading edge before spending the remaining frame budget behind.
+        const lead = @min(self.budget, if (self.forward) full.end - win.end else win.start - full.start);
+        const rest = self.budget - lead;
+        win.start = @max(full.start, win.start -| (if (self.forward) rest else lead));
+        win.end = @min(full.end, win.end +| (if (self.forward) lead else rest));
+        return win;
     }
 
     pub fn windowChanged(self: *const ListState) bool {

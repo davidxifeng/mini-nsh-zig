@@ -84,6 +84,7 @@ const ios_c = struct {
     extern fn ios_view_set_scroll_offset(surface: *NshIosSurface, node_id: u32, y: f32) void;
     extern fn ios_view_set_scroll_content_size(surface: *NshIosSurface, node_id: u32, width: f32, height: f32) void;
     extern fn ios_view_set_hidden(surface: *NshIosSurface, node_id: u32, hidden: u8) void;
+    extern fn ios_request_frame(surface: *NshIosSurface, callback: NshIosMainFn) void;
     extern fn ios_dispatch_main(fn_ptr: NshIosMainFn, ctx: ?*anyopaque) void;
 };
 
@@ -134,6 +135,7 @@ pub const IosBackend = struct {
     }
 
     pub fn attachEngine(self: *IosBackend, eng: *Engine) void {
+        eng.core.paced_lists = true;
         self.engine_ptr = eng;
     }
 
@@ -286,6 +288,7 @@ pub const IosBackend = struct {
                 }
             }
 
+            if (batch.stats.deferred_rows > 0) ios_c.ios_request_frame(surface, onFrameCb);
             batch.deinit(te.engine());
         }
     }
@@ -317,6 +320,11 @@ pub const IosBackend = struct {
             const slice: []const u8 = if (text != null and len > 0) text.?[0..len] else "";
             eng.postInputChangeCopy(node_id, slice);
         }
+    }
+
+    fn onFrameCb(userdata: ?*anyopaque) callconv(.c) void {
+        const self: *IosBackend = @ptrCast(@alignCast(userdata.?));
+        if (self.engine_ptr) |eng| eng.postEvent(.frame);
     }
 
     fn onScrollCb(userdata: ?*anyopaque, node_id: u32, offset_y: f32, viewport_h: f32) callconv(.c) void {
