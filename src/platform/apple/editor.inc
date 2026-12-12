@@ -243,6 +243,28 @@ static NSRange editor_range(NSArray *pair, NSUInteger length) {
     [self send:@{@"key":key}];
     return YES;
 }
+// Let the completion menu consume Enter/Tab first. Commands use the
+// buffer's selection offsets and share its undo transaction with ref.run.
+- (BOOL)editingKey:(NSString *)key {
+    if (!self.editable || self.composing || self.hasMarkedText) return NO;
+    if ([self completionKey:key]) return YES;
+    NSString *command = nil;
+    if ([key isEqual:@"enter"]) command = @"newline";
+    else if ([key isEqual:@"tab"]) command = @"indent";
+    else if ([key isEqual:@"shiftTab"]) command = @"outdent";
+    if (!command) return NO;
+    [self send:@{@"command":command}];
+    return YES;
+}
+- (void)insertNewline:(id)sender {
+    if (![self editingKey:@"enter"]) [super insertNewline:sender];
+}
+- (void)insertTab:(id)sender {
+    if (![self editingKey:@"tab"]) [super insertTab:sender];
+}
+- (void)insertBacktab:(id)sender {
+    if (![self editingKey:@"shiftTab"]) [super insertBacktab:sender];
+}
 - (BOOL)completionEvent:(NSEvent *)event {
     if ((!self.suggestions && !self.ghost.length) || event.modifierFlags &
         (NSEventModifierFlagShift|NSEventModifierFlagCommand|NSEventModifierFlagControl|NSEventModifierFlagOption)) return NO;
@@ -390,6 +412,18 @@ static NSRange editor_range(NSArray *pair, NSUInteger length) {
     return YES;
 }
 - (BOOL)performKeyEquivalent:(NSEvent *)event {
+    if (self.editable && self.window.firstResponder == self && !self.hasMarkedText &&
+        (event.modifierFlags & (NSEventModifierFlagCommand|NSEventModifierFlagOption|NSEventModifierFlagControl)) == NSEventModifierFlagCommand) {
+        BOOL shift = (event.modifierFlags & NSEventModifierFlagShift) != 0;
+        NSString *command = nil;
+        if (event.keyCode == 36 || event.keyCode == 76) command = shift ? @"newlineAbove" : @"newlineBelow";
+        else if (!shift && [event.charactersIgnoringModifiers isEqual:@"["]) command = @"outdent";
+        else if (!shift && [event.charactersIgnoringModifiers isEqual:@"]"]) command = @"indent";
+        if (command) {
+            [self send:@{@"command":command}];
+            return YES;
+        }
+    }
     if (self.wantsActions && self.window.firstResponder == self && !self.hasMarkedText &&
         (event.modifierFlags & NSEventModifierFlagCommand) && [event.charactersIgnoringModifiers isEqual:@"."]) {
         [self send:@{@"command":@"showCodeActions"}];
@@ -932,7 +966,7 @@ bool macos_test_editor(NshMacSurface *s, uint32_t node_id, const char *bytes, si
             if (![arg isKindOfClass:NSNumber.class]) return false;
         } else if ([key isEqual:@"link"] || [key isEqual:@"lines"] || [key isEqual:@"guides"] || [key isEqual:@"activeLines"] || [key isEqual:@"rows"] || [key isEqual:@"labels"] || [key isEqual:@"diagnostics"] || [key isEqual:@"messages"]) {
             if (![arg isKindOfClass:NSArray.class]) return false;
-        } else if ([key isEqual:@"refreshedRuns"] || [key isEqual:@"batchRows"] || [key isEqual:@"simpleRows"] || [key isEqual:@"gutterY"] || [key isEqual:@"holdSyntax"] || [key isEqual:@"parsed"] || [key isEqual:@"active"] || [key isEqual:@"choose"]) {
+        } else if ([key isEqual:@"refreshedRuns"] || [key isEqual:@"batchRows"] || [key isEqual:@"simpleRows"] || [key isEqual:@"gutterY"] || [key isEqual:@"numberY"] || [key isEqual:@"holdSyntax"] || [key isEqual:@"parsed"] || [key isEqual:@"active"] || [key isEqual:@"choose"]) {
             if (![arg isKindOfClass:NSNumber.class]) return false;
         } else if ([key isEqual:@"key"] || [key isEqual:@"ghost"] || [key isEqual:@"mark"] || [key isEqual:@"insert"] || [key isEqual:@"expect"]) {
             if (![arg isKindOfClass:NSString.class]) return false;
@@ -959,7 +993,7 @@ bool macos_test_editor(NshMacSurface *s, uint32_t node_id, const char *bytes, si
     }
     if (cmd[@"span"] && !editor_check_span(v,cmd[@"span"])) return false;
     if (cmd[@"choose"] && ![v.suggestions chooseRow:[cmd[@"choose"] integerValue]]) return false;
-    if (cmd[@"key"] && ![v completionKey:cmd[@"key"]]) return false;
+    if (cmd[@"key"] && ![v editingKey:cmd[@"key"]]) return false;
     if (cmd[@"link"]) {
         NSRange link = v.definitionLink;
         if (![cmd[@"link"] isEqual:link.length ? @[@(link.location),@(NSMaxRange(link))] : @[]]) return false;
@@ -997,6 +1031,7 @@ bool macos_test_editor(NshMacSurface *s, uint32_t node_id, const char *bytes, si
     }
     if (cmd[@"simpleRows"] && [cmd[@"simpleRows"] boolValue] != (((NshEditorTypesetter *)v.layoutManager.typesetter).simpleRows > 0))
         return false;
+    if (cmd[@"numberY"] && (!v.numbers || ![v clickGutter:NSMakePoint(2,[cmd[@"numberY"] doubleValue])])) return false;
     if (cmd[@"gutterY"] && ![v clickGutter:NSMakePoint(v.gutter.bounds.size.width-8,[cmd[@"gutterY"] doubleValue])]) return false;
     if (cmd[@"lines"] || cmd[@"guides"] || cmd[@"activeLines"]) {
         NSMutableArray *lines = [NSMutableArray array], *guides = [NSMutableArray array], *activeRows = [NSMutableArray array];

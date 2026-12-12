@@ -50,15 +50,16 @@
     return NO;
 }
 - (BOOL)clickGutter:(NSPoint)point {
-    if (!self.folding || self.host.disabled || self.hasMarkedText ||
-        point.x < self.gutter.bounds.size.width-18) return NO;
+    if (!self.lines || self.host.disabled || self.hasMarkedText) return NO;
+    BOOL marker = self.folding && point.x >= self.gutter.bounds.size.width-18;
+    if (!marker && !self.numbers) return NO;
     __block NSUInteger target = NSNotFound;
     [self visitRows:self.visibleRect block:^(NSUInteger row,NSRect line,BOOL first,BOOL active) {
         CGFloat y = [self convertPoint:line.origin toView:self.gutter].y;
-        if (first && point.y >= y && point.y < y+line.size.height && [self canFold:row]) target = row;
+        if (first && point.y >= y && point.y < y+line.size.height && (!marker || [self canFold:row])) target = row;
     }];
     if (target == NSNotFound) return NO;
-    [self send:@{@"toggleFold":@(target)}];
+    [self send:marker ? @{@"toggleFold":@(target)} : @{@"lineNumber":@(target)}];
     return YES;
 }
 - (void)drawFoldPlaceholders:(NSRect)dirty {

@@ -141,6 +141,17 @@ run_case tests/compat/EditorCompletion.tsx --viewport 360x300 \
   --editor 'code {"mark":"ni","marked":true}' --editor 'code {"rows":[]}' --editor 'code {"insert":"你","marked":false}' \
   --press-id invoke --expect-text '6|20|1|19|你|invoked|-' --editor 'code {"select":[0,0]}' \
   --press-id invoke --editor 'code {"rows":["other","print","println"],"key":"escape"}' --editor 'code {"rows":[]}'
+run_case tests/compat/EditorIndent.tsx --viewport 360x220 \
+  --editor 'code {"select":[3,3],"key":"enter"}' --editor 'code {"expect":"  {\n    \n  }","selection":[8,8]}' \
+  --press-id undo --editor 'code {"expect":"  {}","selection":[3,3]}' \
+  --press-id jsx --press-id below --editor 'code {"expect":"return <View>\n  "}' \
+  --press-id single --editor 'code {"select":[2,5],"key":"tab"}' --editor 'code {"expect":"🍎 ","selection":[3,3]}' \
+  --press-id block --editor 'code {"select":[0,5],"key":"tab"}' --editor 'code {"expect":"  a\n\n  b\nc","selection":[0,9]}' \
+  --editor 'code {"key":"shiftTab"}' --editor 'code {"expect":"a\n\nb\nc","selection":[0,5]}' \
+  --press-id multi --editor 'code {"key":"enter"}' --editor 'code {"expect":"a\n\n\nb\n\nc"}' --press-id undo \
+  --press-id py --press-id below --editor 'code {"expect":"if name == \"#\": # note\n    "}' \
+  --press-id go --press-id below --editor 'code {"expect":"func f() { // note\n\t"}' \
+  --press-id above --editor 'code {"expect":"func f() { // note\n\t\n\t"}'
 run_case tests/compat/EditorPalette.tsx --viewport 320x220 \
   --editor 'code {"select":[5,5],"match":1,"span":{"at":0,"color":"#2288aa"}}' --press-id theme \
   --editor 'code {"refreshedRuns":0,"selection":[5,5],"match":1,"span":{"at":1,"color":"#aa4422"}}' \
@@ -868,6 +879,17 @@ run_reference() {
 run_editor_reference() {
   local cases="$NSH_ROOT/tests/compat/cases/base" file="$tmp/base-editor.tsx"
   local steps=()
+  local props="$tmp/base-editor-props.tsx"
+  sed 's/<Editor defaultValue={"first/<Editor testID="numbers" defaultValue={"first/' "$cases/base-editor-props.tsx" > "$props"
+  printf '\nimport {mount} from "nsh"; mount(BaseEditorProps);\n' >> "$props"
+  run_case "$props" --viewport 450x900 \
+    --press-id measure --expect-text 'Read: caret 24 folds 0' \
+    --editor 'numbers {"numberY":30}' --expect-text 'Numbered: 1' \
+    --editor 'label:Plain {"insert":"{"}' --expect-text 'Plain: "{"' \
+    --editor 'label:Plain {"key":"enter"}' --expect-text 'Plain: "{\n"' \
+    --editor 'label:Indent {"key":"tab"}' --expect-text 'Indented: "  "' \
+    --editor 'label:Tabs {"key":"tab"}' --expect-text 'Tabbed: "\t"' \
+    --press-id surround --advance-ms 60 --expect-text 'Read: scroll 160'
   # Name otherwise anonymous editors only in the temporary headless fixture.
   sed -e 's/defaultValue="unused = legacy();"/testID="tagged" defaultValue="unused = legacy();"/' \
     -e 's/defaultValue="goto target();"/testID="nav" defaultValue="goto target();"/' "$cases/base-editor.tsx" > "$file"

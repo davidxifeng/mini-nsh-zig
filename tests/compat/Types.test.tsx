@@ -118,6 +118,8 @@ const inspectScroll = <Scroll onScroll={e => e.contentSize.height - e.offset.y} 
 import type { EditorRef, EditorProps } from "nsh/base";
 declare const codeEditor: EditorRef;
 const editorHooks: EditorProps = {
+  hardTabs: false, autoIndent: true, tabSize: 2,
+  onLineNumberPress: e => codeEditor.goToLine(e.line),
   foldRanges: [{ startLine: 0, endLine: 5 }],
   onFoldChange: e => codeEditor.setFolds(e.folds),
   onDefinitionRequest: e => codeEditor.presentDefinitionLink(e.id, e.range),

@@ -955,7 +955,8 @@ declare module "nsh/base" {
     query: string; caseSensitive?: boolean; wholeWord?: boolean; regex?: boolean; inSelection?: boolean;
   }
   export interface EditorSearchResult { count: number; current: number | null; error?: string }
-  export type EditorCommand = "goToDefinition" | "showCodeActions" |
+  export type EditorCommand = "indent" | "outdent" | "newline" | "newlineAbove" | "newlineBelow" |
+    "goToDefinition" | "showCodeActions" |
     "fold" | "unfold" | "foldAll" | "unfoldAll" | "foldSelection" | "foldRecursive" | "unfoldRecursive" |
     "copy" | "cut" | "paste" | "findNext" | "findPrevious" | "selectAll" | "undo" | "redo" | "findWithSelection" |
     "showCompletions" | "transformToUppercase" | "transformToLowercase";
@@ -1045,7 +1046,10 @@ declare module "nsh/base" {
     language?: string | null;
     highlighting?: boolean;
     lineNumbers?: boolean;
+    onLineNumberPress?: (event: {line: number}) => void;
     tabSize?: number | null;
+    hardTabs?: boolean | null;
+    autoIndent?: boolean;
     folding?: boolean;
     foldRanges?: EditorFoldRange[] | null;
     onFoldChange?: (event: {folds: EditorFoldRange[]}) => void;

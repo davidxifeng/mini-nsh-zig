@@ -62,6 +62,7 @@ function editorBuffer() {
 export function Editor(props) {
   const node = element("editor"), buffer = editorBuffer();
   const undo = [], redo = [];
+  let editing;
   let selection = [[0,0]], disposed = false;
   const send = cmd => !disposed && editorUpdate(node,cmd);
   const pending = new Map();
@@ -226,16 +227,16 @@ export function Editor(props) {
       change += str.length-(b-a);
     }
     if (!edits.length) return;
-    function moved(at) {
+    function moved(at,left = false) {
       let delta = 0;
       for (const [a,b,str] of edits) {
-        if (at < a) break;
+        if (at < a || (left && at === a)) break;
         if (at <= b) return a+delta+str.length;
         delta += str.length-(b-a);
       }
       return at+delta;
     }
-    const next = after ?? selection.map(([a,b]) => [moved(a),moved(b)]);
+    const next = typeof after === "function" ? after(moved) : after ?? selection.map(([a,b]) => [moved(a),moved(b)]);
     const previous = buffer.value;
     if (pendingLink) hideDefinitionLink();
     if (scope) scope = scope.map(([a,b]) => [edits.some(e => e[0] === a) ? a : moved(a), moved(b)]);
@@ -315,6 +316,12 @@ export function Editor(props) {
   function run(command) {
     if (disposed) return;
     switch (command) {
+      case "indent": case "outdent": case "newline": case "newlineAbove": case "newlineBelow":
+        if (writable()) {
+          editorIndent(command,buffer,selection,editing,edit);
+          send({reveal:primary()[1]});
+        }
+        break;
       case "goToDefinition": definitionAtCaret(); break;
       case "showCodeActions": void codeActions(); break;
       case "fold": case "unfold": case "foldAll": case "unfoldAll":
@@ -377,6 +384,7 @@ export function Editor(props) {
     else if (event.cancelDefinition) pendingLink = 0;
     else if (event.hover || event.press) pointer(event.hover ?? event.press,event.clicks);
     else if (event.leave) props.onHoverEnd?.();
+    else if (event.lineNumber != null) props.onLineNumberPress?.({line:event.lineNumber});
     else if (event.toggleFold != null) folds.toggle(event.toggleFold);
     else if (event.key) completion?.key(event);
     else if (event.edit) edit([event.edit],event.selection,true);
@@ -401,8 +409,9 @@ export function Editor(props) {
       const name = props.classes?.[k], style = props.styles?.[k];
       if (name || style) parts[k] = {...(name ? editorStyle(name) : null),...style};
     }
-    const lang = (props.language ?? "").toLowerCase().split(".").pop();
-    const tab = props.tabSize ?? (/^(js|jsx|javascript|ts|tsx|typescript|html|css|scss|json|yaml|yml|vue|svelte|ruby|rb)$/.test(lang) ? 2 : 4);
+    const language = editorLanguageFor(props.language);
+    const tab = Math.max(1,Math.min(256,Math.trunc(props.tabSize ?? language.tab) || 1));
+    editing = {language,tab,hard:props.hardTabs ?? language.hard,autoIndent:props.autoIndent !== false};
     const config = {
       hover:!!(props.onHover || props.onHoverEnd),press:!!props.onTextPress,
       definitions:!!props.onDefinitionRequest,actions:!!props.onCodeActionRequest,
@@ -414,7 +423,7 @@ export function Editor(props) {
       padX:pad("Horizontal"), padY:pad("Vertical"), color:style().color ?? props.styles?.content?.color ?? baseStyle()?.color
     };
     send({config});
-    folds.configure(config.folding,Math.max(1,Math.min(256,Math.trunc(tab))));
+    folds.configure(config.folding,tab);
   });
   effect(() => {
     const beyond = props.minRows != null || props.maxRows != null ? false : props.scrollBeyondLastLine;
