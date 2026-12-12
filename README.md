@@ -161,3 +161,7 @@ tsc -p examples
 TypeScript is optional for native builds. The benchmark reports project compilation (including input, lowering and serialization), initial evaluation and commit, and 100 simulated scroll steps when a list is present. It discards mount batches before drawing, so timings exclude display work.
 
 With Xcode and the Rust simulator target installed, `zig build ios-sim` builds an arm64 UIKit executable embedding Showcase. This checks compilation only. The simulator host has no project picker or app packaging yet.
+
+## TSX compiler comparison
+
+See the [comparison with NSH and Oxc](docs/TSX_COMPARISON.md) for reproducible single-module benchmarks, compiler memory use, output sizes and syntax coverage. The optional harness runs offline with a local NSH checkout and a populated Cargo cache.
