@@ -67,6 +67,45 @@ pub fn compileLocated(alloc: std.mem.Allocator, src: []const u8, offset: *usize,
     return out.toOwnedSlice(alloc);
 }
 
+/// The module resolver gets a specifier but no location from QuickJS. Only
+/// scan after a failed lookup, skipping comments, types and unrelated strings.
+pub fn importOffset(src: []const u8, request: []const u8) ?usize {
+    var p = Parser{ .alloc = std.heap.page_allocator, .src = src };
+    var expect_path = false;
+    while (p.pos < src.len) {
+        p.skipWsAndComments(null) catch unreachable;
+        const c = p.peek() orelse break;
+        if (p.startsWith("import type ") and p.skipInterfaceOrTypeDecl()) {
+            expect_path = false;
+            continue;
+        }
+        if (Parser.isIdentStart(c)) {
+            const start = p.pos;
+            while (p.peek()) |ch| {
+                if (!Parser.isIdentChar(ch)) break;
+                p.pos += 1;
+            }
+            const token = src[start..p.pos];
+            expect_path = std.mem.eql(u8, token, "from") or std.mem.eql(u8, token, "import");
+            continue;
+        }
+        p.pos += 1;
+        if (c == '"' or c == '\'' or c == '`') {
+            const start = p.pos;
+            while (p.peek()) |ch| {
+                p.pos += 1;
+                if (ch == c) {
+                    if (expect_path and std.mem.eql(u8, src[start .. p.pos - 1], request)) return start;
+                    break;
+                }
+                if (ch == '\\' and p.pos < src.len) p.pos += 1;
+            }
+        }
+        expect_path = false;
+    }
+    return null;
+}
+
 const Parser = struct {
     alloc: std.mem.Allocator,
     src: []const u8,

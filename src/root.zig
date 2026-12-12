@@ -1406,7 +1406,9 @@ test "project: watch finds new dependencies after an unresolved import and drops
     defer alloc.free(entry);
     var watch = js.project.Watch{ .alloc = alloc };
     defer watch.deinit();
-    try testing.expectError(error.FileNotFound, js.project.compile(alloc, io, entry, false, &watch));
+    var report = core.diagnostic.Report{};
+    try testing.expectError(error.FileNotFound, js.project.build(alloc, io, entry, false, &watch, null, &report));
+    try testing.expect(std.mem.indexOf(u8, report.text(), "App.js:1:9") != null);
     try testing.expect(!watch.changed(io));
     try tmp.dir.writeFile(io, .{ .sub_path = "more.js", .data = "export const ok = true;" });
     try testing.expect(watch.changed(io));
@@ -1609,4 +1611,40 @@ test "source anchors preserve reactive JSX output and point into the original fi
     report.exception("Error: failed\n    at test (App.tsx:3:7)\n    at other (unknown.js:1:2)", &sources);
     try testing.expect(std.mem.indexOf(u8, report.text(), "App.tsx:2:7") != null);
     try testing.expect(std.mem.indexOf(u8, report.text(), "unknown.js:1:2") != null);
+}
+
+test "module diagnostics skip commented, type-only and unrelated specifiers" {
+    const src =
+        \\// import './missing';
+        \\import type { T } from './missing';
+        \\const example = "from './missing'";
+        \\export { name } from /* foo */
+        \\  './missing';
+    ;
+    try testing.expectEqual(std.mem.lastIndexOf(u8, src, "./missing"), tsx.importOffset(src, "./missing"));
+    try testing.expect(tsx.importOffset(src, "./other") == null);
+}
+
+test "diagnostics bound large code excerpts on a UTF-8 boundary" {
+    var report = core.diagnostic.Report{};
+    var line: [9000]u8 = undefined;
+    for (0..3000) |i| @memcpy(line[i * 3 ..][0..3], "文");
+    report.append("X{s}", .{&line});
+    report.append("more", .{});
+    try testing.expect(report.truncated);
+    try testing.expect(std.unicode.utf8ValidateSlice(report.text()));
+    try testing.expect(std.mem.endsWith(u8, report.text(), "..."));
+}
+
+test "archive compiler reconstructs TSX locations on QuickJS syntax errors" {
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const io = testing.io;
+    const alloc = testing.allocator;
+    try tmp.dir.writeFile(io, .{ .sub_path = "App.tsx", .data = "interface Data { value: number }\nconst value = ;" });
+    const entry = try tmp.dir.realPathFileAlloc(io, "App.tsx", alloc);
+    defer alloc.free(entry);
+    var report = core.diagnostic.Report{};
+    try testing.expectError(error.JsCompileFailed, js.project.build(alloc, io, entry, true, null, null, &report));
+    try testing.expect(std.mem.indexOf(u8, report.text(), "App.tsx:2:15") != null);
 }

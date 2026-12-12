@@ -297,8 +297,13 @@ pub fn main(init: std.process.Init) !void {
         if (dump_js and bytecode_path == null) {
             const raw = try std.Io.Dir.cwd().readFileAlloc(init.io, jsp, alloc, .limited(4 * 1024 * 1024));
             defer alloc.free(raw);
-            const lowered = if (is_tsx) try mini_nsh.tsx.compile(alloc, raw) else null;
-            defer if (lowered) |code| alloc.free(code);
+            var offset: usize = 0;
+            const lowered = if (is_tsx) mini_nsh.tsx.compileLocated(init.arena.allocator(), raw, &offset, null) catch |err| {
+                var diagnostic = core.diagnostic.Report{};
+                diagnostic.syntax(jsp, raw, offset, err);
+                std.debug.print("[compile] {s}\n", .{diagnostic.text()});
+                return err;
+            } else null;
             std.debug.print("{s}\n", .{lowered orelse raw});
             return;
         }

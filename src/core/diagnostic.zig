@@ -66,18 +66,25 @@ fn position(raw: []const u8, index: usize) Position {
 pub const Report = struct {
     data: [8192]u8 = undefined,
     len: usize = 0,
+    truncated: bool = false,
 
     pub fn text(self: *const Report) []const u8 {
         return self.data[0..self.len];
     }
     pub fn append(self: *Report, comptime fmt: []const u8, args: anytype) void {
-        const written = std.fmt.bufPrint(self.data[self.len..], fmt, args) catch {
-            self.len = self.data.len;
-            while (self.len > 0 and self.data[self.len - 1] & 0xc0 == 0x80) self.len -= 1;
-            if (self.len > 0) self.len -= 1;
+        if (self.truncated) return;
+        var output = std.Io.Writer.fixed(self.data[self.len..]);
+        output.print(fmt, args) catch {
+            self.truncated = true;
+            self.len += output.end;
+            // Reserve a complete UTF-8 suffix even for a long line of source.
+            self.len -|= 3;
+            while (self.len > 0 and self.data[self.len] & 0xc0 == 0x80) self.len -= 1;
+            @memcpy(self.data[self.len..][0..3], "...");
+            self.len += 3;
             return;
         };
-        self.len += written.len;
+        self.len += output.end;
     }
 
     fn frame(self: *Report, raw: []const u8, pos: Position) void {

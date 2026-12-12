@@ -64,6 +64,8 @@ const Source = struct {
 const Module = struct {
     name: [:0]const u8,
     source: ?[:0]const u8 = null,
+    raw: []const u8 = &.{},
+    lowered: bool = false,
     bytes: []const u8 = &.{},
 };
 
@@ -94,7 +96,7 @@ const Graph = struct {
         } else raw;
         if (src.sources) |sources| try sources.put(src.alloc, name, raw, lower, anchors.items);
         const key = try self.arena.dupeSentinel(u8, name, 0);
-        try self.modules.put(self.arena, key, .{ .name = key, .source = code });
+        try self.modules.put(self.arena, key, .{ .name = key, .source = code, .raw = raw, .lowered = lower });
         return key;
     }
 
@@ -120,9 +122,41 @@ const Graph = struct {
     fn resolve(self: *Graph, base: [*:0]const u8, request: [*:0]const u8) callconv(.c) ?[*:0]const u8 {
         const name = self.lookup(std.mem.span(base), std.mem.span(request)) catch |err| {
             self.failure = err;
+            if (self.source) |src| {
+                const from = std.mem.span(base);
+                const specifier = std.mem.span(request);
+                if (src.report.len == 0) {
+                    if (self.modules.get(from)) |parent| {
+                        if (tsx.importOffset(parent.raw, specifier)) |offset| {
+                            src.report.append("Cannot resolve '{s}' from '{s}'\n", .{ specifier, from });
+                            src.report.syntax(from, parent.raw, offset, err);
+                        }
+                    }
+                }
+            }
             return null;
         };
         return name.ptr;
+    }
+
+    // Archive builds don't keep source maps. Reconstruct only the module
+    // named in the syntax error, from the same in-memory input.
+    fn explain(self: *Graph, msg: []const u8) void {
+        const src = self.source.?;
+        if (src.report.len != 0) return;
+        if (src.sources) |sources| return src.report.exception(msg, sources);
+        var files = diag.Sources{};
+        for (self.modules.values()) |m| {
+            if (std.mem.indexOf(u8, msg, m.name) == null) continue;
+            const lowered = m.lowered;
+            var anchors: std.ArrayList(diag.Anchor) = .empty;
+            if (lowered) {
+                var offset: usize = 0;
+                _ = tsx.compileLocated(self.arena, m.raw, &offset, &anchors) catch continue;
+            }
+            files.files.put(self.arena, m.name, .{ .raw = m.raw, .lowered = lowered, .anchors = anchors.items }) catch break;
+        }
+        src.report.exception(msg, &files);
     }
 
     fn load(self: *Graph, name: [*:0]const u8, len: *usize) callconv(.c) ?[*]const u8 {
@@ -176,7 +210,7 @@ fn buildImpl(alloc: Allocator, io: std.Io, entry: []const u8, lower: bool, watch
     const hooks = Hooks{ .ctx = &graph, .save = Graph.save };
     var err: [4096]u8 = @splat(0);
     if (qjs_compile_project(&hooks, key.ptr, &err, err.len) != 0) {
-        if (report.len == 0) report.exception(std.mem.sliceTo(&err, 0), sources);
+        graph.explain(std.mem.sliceTo(&err, 0));
         return graph.failure orelse error.JsCompileFailed;
     }
     const modules = graph.modules.values();
