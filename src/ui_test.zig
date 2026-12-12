@@ -783,7 +783,7 @@ fn findTarget(tree: *const core.Core, label: []const u8, press: bool, by_id: boo
             } else if (node.style.display == .none) continue :outer;
             if (press and node.interaction.disabled) continue :outer;
             if (target == null and node.event_mask.press) target = node.id;
-            if (node.id == ops.ROOT_ID) break;
+            if (node.parent == null and tree.visibleRoot(node.id)) break;
             const parent = tree.getNode(node.parent orelse continue :outer) orelse continue :outer;
             if (parent.list_state) |list| {
                 for (list.cells.items) |cell| {

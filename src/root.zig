@@ -2712,3 +2712,38 @@ test "TextView measurement keys track font runs but ignore selection, ink and li
     try testing.expectEqual(@as(usize, 0), (try eng.commitAndSubmit()).text_measures);
     try testing.expectEqual(@as(usize, 0), eng.core.getNode(id).?.text_runs.len);
 }
+
+test "desktop roots isolate flex layout, overlay bounds, visibility and disposal" {
+    const alloc = testing.allocator;
+    var te = core.mount.MockTextEngine{};
+    var rec = RecordingSink.init(alloc);
+    defer rec.deinit(te.engine());
+    const eng = try core.engine.Engine.init(alloc, .{ .w = 500, .h = 400 }, te.engine(), rec.sink());
+    defer eng.deinit();
+    const tree = &eng.core;
+    for (2..6) |id| try tree.pushOp(.{ .create = .{ .id = @intCast(id), .tag = if (id == 5) .overlay else .view } });
+    try tree.pushOp(.{ .insert = .{ .parent = 1, .child = 2 } });
+    try tree.setSurfaceSize(3, .{ .w = 220, .h = 145 });
+    try tree.pushOp(.{ .insert = .{ .parent = 3, .child = 4 } });
+    try tree.pushOp(.{ .insert = .{ .parent = 4, .child = 5 } });
+    for ([_]u32{ 2, 4 }) |id| try tree.pushOp(.{ .set_style = .{ .id = id, .style = .{ .flex_grow = 1 } } });
+    _ = try eng.commitAndSubmit();
+    const main_frame = tree.getNode(2).?.last_frame.?;
+    try testing.expectEqual(500, main_frame.w);
+    var rect: [6]f32 = undefined;
+    try testing.expect(tree.measureFrame(4, &rect));
+    try testing.expectEqual(145, rect[3]);
+    try testing.expectEqual(220, tree.getNode(5).?.last_frame.?.w);
+    try tree.setSurfaceSize(3, .{ .w = 300, .h = 210 });
+    _ = try eng.commitAndSubmit();
+    try testing.expectEqual(300, tree.getNode(4).?.last_frame.?.w);
+    try testing.expectEqual(210, tree.getNode(5).?.last_frame.?.h);
+    try testing.expectEqualDeep(main_frame, tree.getNode(2).?.last_frame.?);
+    _ = try eng.commitAndSubmit();
+    try testing.expect(!rec.lastBatch().stats.layout_ran);
+    tree.surfaces.getPtr(3).?.visible = false;
+    try testing.expect(!tree.measureFrame(4, &rect));
+    try tree.pushOp(.{ .delete = .{ .id = 3 } });
+    _ = try eng.commitAndSubmit();
+    try testing.expect(tree.surfaces.count() == 0 and tree.getNode(5) == null and tree.getNode(2) != null);
+}

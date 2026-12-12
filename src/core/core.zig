@@ -145,6 +145,9 @@ pub const Core = struct {
     theme_dirty: bool = false,
     themed: std.AutoHashMapUnmanaged(ops.NodeId, []u8) = .empty,
     window: mount.Window = .{},
+    // Secondary roots share node ids, Taffy and the mount queue. They have
+    // no parent, so neither a resize nor an insertion changes main flex flow.
+    surfaces: std.array_hash_map.Auto(ops.NodeId, struct { size: mount.Size, visible: bool = true }) = .empty,
     window_dirty: bool = false,
     window_declared: bool = false,
     keys: @import("keymap.zig").Table = .{},
@@ -301,6 +304,7 @@ pub const Core = struct {
         for (self.commands.items) |req| req.deinit(self.alloc);
         self.commands.deinit(self.alloc);
         self.keys.entries.deinit(self.alloc);
+        self.surfaces.deinit(self.alloc);
         self.window.deinit(self.alloc);
         self.tasks.deinit(self.alloc);
         if (self.assets) |store| store.release();
@@ -423,8 +427,38 @@ pub const Core = struct {
         self.layout_dirty = true;
     }
 
+    pub fn setSurfaceSize(self: *Core, id: ops.NodeId, size: mount.Size) !void {
+        if (id <= ops.ROOT_ID or !std.math.isFinite(size.w) or !std.math.isFinite(size.h) or
+            size.w <= 0 or size.h <= 0 or size.w > 65535 or size.h > 65535) return error.InvalidWindowSize;
+        const entry = try self.surfaces.getOrPut(self.alloc, id);
+        errdefer if (!entry.found_existing) {
+            _ = self.surfaces.swapRemove(id);
+        };
+        if (entry.found_existing and std.meta.eql(entry.value_ptr.size, size)) return;
+        try self.pushOp(.{ .set_style = .{ .id = id, .style = .{
+            .width = .{ .px = size.w },
+            .height = .{ .px = size.h },
+            .flex_direction = .column,
+        } } });
+        if (entry.found_existing) entry.value_ptr.size = size else entry.value_ptr.* = .{ .size = size };
+        self.layout_dirty = true;
+    }
+
+    pub fn visibleRoot(self: *const Core, id: ops.NodeId) bool {
+        if (id == ops.ROOT_ID) return true;
+        return if (self.surfaces.get(id)) |s| s.visible else false;
+    }
+
+    fn viewportOf(self: *const Core, node: *const Node) mount.Size {
+        if (self.surfaces.count() == 0) return self.viewport;
+        var current = node;
+        while (current.parent) |parent| current = self.getNode(parent) orelse break;
+        return if (self.surfaces.get(current.id)) |s| s.size else self.viewport;
+    }
+
     pub fn clearRootChildren(self: *Core) !void {
         const root = self.getNodeMut(ops.ROOT_ID) orelse return;
+        for (self.surfaces.keys()) |id| try self.pushOp(.{ .delete = .{ .id = id } });
         const children_copy = try self.alloc.dupe(ops.NodeId, root.children.items);
         defer self.alloc.free(children_copy);
         for (children_copy) |cid| {
@@ -522,6 +556,10 @@ pub const Core = struct {
                 return;
             }
             const node = self.getNode(nid) orelse return;
+            if (node.parent == null and self.surfaces.contains(nid)) {
+                self.layout_dirty = true;
+                return;
+            }
             if (node.tag == .list) {
                 self.list_cells_dirty = true;
                 return;
@@ -626,19 +664,24 @@ pub const Core = struct {
             layout_ran = true;
             if (self.getNode(ops.ROOT_ID)) |root| {
                 self.taffy.computeLayout(root.taffy_id, self.viewport.w, self.viewport.h, &mctx, measureNode);
+                for (self.surfaces.keys(), self.surfaces.values()) |id, surface| {
+                    const secondary = self.getNode(id) orelse continue;
+                    self.taffy.computeLayout(secondary.taffy_id, surface.size.w, surface.size.h, &mctx, measureNode);
+                }
                 for (self.slots.items) |*slot| {
                     if (slot.*) |*onode| {
                         if (onode.tag.isOverlay() and onode.parent != null) {
+                            const viewport = self.viewportOf(onode);
                             var ost = onode.style;
                             if (onode.tag != .popup) {
-                                if (ost.width == .auto or ost.width == .percent) ost.width = .{ .px = self.viewport.w };
-                                if (ost.height == .auto or ost.height == .percent) ost.height = .{ .px = self.viewport.h };
+                                if (ost.width == .auto or ost.width == .percent) ost.width = .{ .px = viewport.w };
+                                if (ost.height == .auto or ost.height == .percent) ost.height = .{ .px = viewport.h };
                             } else {
-                                if (ost.max_width == .auto) ost.max_width = .{ .px = self.viewport.w };
-                                if (ost.max_height == .auto) ost.max_height = .{ .px = self.viewport.h };
+                                if (ost.max_width == .auto) ost.max_width = .{ .px = viewport.w };
+                                if (ost.max_height == .auto) ost.max_height = .{ .px = viewport.h };
                             }
                             self.taffy.setStyle(onode.taffy_id, ost);
-                            self.taffy.computeLayout(onode.taffy_id, self.viewport.w, self.viewport.h, &mctx, measureNode);
+                            self.taffy.computeLayout(onode.taffy_id, viewport.w, viewport.h, &mctx, measureNode);
                         }
                     }
                 }
@@ -763,7 +806,10 @@ pub const Core = struct {
         }
 
         // Emit incremental frame / visual / text / event updates in tree order.
-        if (!unchanged) try self.emitSubtreeDiffs(ops.ROOT_ID, text_engine, &items, &owned_strings, null, false);
+        if (!unchanged) {
+            try self.emitSubtreeDiffs(ops.ROOT_ID, text_engine, &items, &owned_strings, null, false);
+            for (self.surfaces.keys()) |id| try self.emitSubtreeDiffs(id, text_engine, &items, &owned_strings, null, false);
+        }
         // Resolve after the anchor's frame is final, including anchors
         // declared later in the tree. Parents register before nested popups.
         self.popups_scrolled = false;
@@ -778,14 +824,14 @@ pub const Core = struct {
             }
             if (hidden) continue;
             const rect = self.taffy.getLayout(node.taffy_id);
-            var result = popup.place(entry.config, .{ .x = frame[4], .y = frame[5], .w = frame[2], .h = frame[3] }, .{ .w = rect.w, .h = rect.h }, self.viewport, false);
+            var result = popup.place(entry.config, .{ .x = frame[4], .y = frame[5], .w = frame[2], .h = frame[3] }, .{ .w = rect.w, .h = rect.h }, self.viewportOf(node), false);
             if (entry.config.cover) {
                 // Keep the opening alignment stable as the user scrolls or
                 // filters the menu. The selected row is a mounted child.
                 if (entry.cover_center == null) entry.cover_center = self.selectedCenter(node);
                 if (entry.cover_center) |center| {
                     const edge = @max(0, entry.config.margin);
-                    result.y = @max(edge, @min(frame[5] + frame[3] / 2 - center, self.viewport.h - rect.h - edge));
+                    result.y = @max(edge, @min(frame[5] + frame[3] / 2 - center, self.viewportOf(node).h - rect.h - edge));
                 }
             }
             const changed = entry.position == null or !std.meta.eql(result, entry.position.?);
@@ -862,7 +908,8 @@ pub const Core = struct {
             if (node.style.display == .none) return false;
             // Portals are native children of the window. Their logical
             // owners may be scrolled or offset from the window origin.
-            if (node.id == ops.ROOT_ID or node.tag.isOverlay()) return true;
+            if (node.parent == null) return tree.visibleRoot(node.id);
+            if (node.tag.isOverlay()) return true;
             const child = node.id;
             node = tree.getNode(node.parent orelse return false) orelse return false;
             if (node.list_state) |list| {
@@ -1077,6 +1124,7 @@ pub const Core = struct {
             .delete => |del| {
                 self.choices_dirty = true;
                 const node = self.getNodeMut(del.id) orelse return;
+                if (node.parent == null) _ = self.surfaces.swapRemove(del.id);
                 if (self.test_ids != null) try self.setTestId(del.id, "");
                 if (self.themed.count() != 0) try self.bindTheme(del.id, null);
                 // Copy child ids before recursive delete.

@@ -923,10 +923,11 @@ pub const QuickJsRuntime = struct {
         const node = tree.getNode(id) orelse return 0;
         const ls = if (node.list_state) |*state| state else return 0;
         var current = node;
-        while (current.id != ops.ROOT_ID) {
+        while (current.parent != null) {
             if (current.style.display == .none) return 0;
             current = tree.getNode(current.parent orelse return 0) orelse return 0;
         }
+        if (!tree.visibleRoot(current.id)) return 0;
         const pos = ls.position() orelse return 0;
         index.* = pos.index;
         offset.* = pos.offset;
