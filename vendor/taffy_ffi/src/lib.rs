@@ -142,6 +142,11 @@ fn to_style(s: &TaffyStyle) -> Style {
         2 => AlignItems::FLEX_END,
         3 => AlignItems::CENTER,
         4 => AlignItems::STRETCH,
+        5 => AlignItems::BASELINE,
+        6 => AlignItems::START,
+        7 => AlignItems::END,
+        8 => AlignItems::SELF_START,
+        9 => AlignItems::SELF_END,
         _ => AlignItems::NORMAL,
     };
     let align_self = match s.align_self {
@@ -149,10 +154,17 @@ fn to_style(s: &TaffyStyle) -> Style {
         2 => Some(AlignSelf::FLEX_END),
         3 => Some(AlignSelf::CENTER),
         4 => Some(AlignSelf::STRETCH),
+        5 => Some(AlignSelf::BASELINE),
+        6 => Some(AlignSelf::START),
+        7 => Some(AlignSelf::END),
+        8 => Some(AlignSelf::SELF_START),
+        9 => Some(AlignSelf::SELF_END),
+        10 => Some(AlignSelf::NORMAL),
         _ => None,
     };
     let flex_wrap = match s.flex_wrap {
         1 => FlexWrap::Wrap,
+        2 => FlexWrap::WrapReverse,
         _ => FlexWrap::NoWrap,
     };
     let position = match s.position {

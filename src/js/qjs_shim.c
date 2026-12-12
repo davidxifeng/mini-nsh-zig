@@ -671,7 +671,7 @@ static void parse_state_style_obj(JSContext* ctx, JSValue obj, NshJsStateStyle* 
     }
 }
 
-static int paragraph_enum(JSContext *ctx, JSValue obj, const char *key, const char *const *names, uint8_t *out) {
+static int style_enum(JSContext *ctx, JSValue obj, const char *key, const char *const *names, uint8_t *out) {
     JSValue value = JS_GetPropertyStr(ctx, obj, key);
     const char *s = JS_IsString(value) ? JS_ToCString(ctx, value) : NULL;
     int found = 0;
@@ -703,12 +703,12 @@ static void parse_paragraph(JSContext *ctx, JSValue obj, NshJsStyle *st) {
         p->tracking = v;
         st->paragraph_mask |= 4;
     }
-    if (paragraph_enum(ctx,obj,"textAlign",horizontal,&p->horizontal)) st->paragraph_mask |= 8;
-    if (paragraph_enum(ctx,obj,"textAlignVertical",vertical,&p->vertical)) {
+    if (style_enum(ctx,obj,"textAlign",horizontal,&p->horizontal)) st->paragraph_mask |= 8;
+    if (style_enum(ctx,obj,"textAlignVertical",vertical,&p->vertical)) {
         if (p->vertical == 3) p->vertical = NSH_TOP;
         st->paragraph_mask |= 16;
     }
-    if (paragraph_enum(ctx,obj,"textOverflow",overflow,&p->overflow)) st->paragraph_mask |= 32;
+    if (style_enum(ctx,obj,"textOverflow",overflow,&p->overflow)) st->paragraph_mask |= 32;
     JSValue family = JS_GetPropertyStr(ctx, obj, "fontFamily");
     if (JS_IsString(family)) {
         const char *s = JS_ToCString(ctx, family);
@@ -739,18 +739,15 @@ static void parse_style_obj(JSContext* ctx, JSValue obj, NshJsStyle* st) {
         }
         JS_FreeValue(ctx, v);
     }
-    {
-        JSValue v = JS_GetPropertyStr(ctx, obj, "flexDirection");
-        if (JS_IsString(v)) {
-            const char* s = JS_ToCString(ctx, v);
-            if (s) {
-                st->has_flex_direction = 1;
-                st->flex_direction = (strcmp(s, "row") == 0) ? 0 : 1;
-                JS_FreeCString(ctx, s);
-            }
-        }
-        JS_FreeValue(ctx, v);
-    }
+    static const char *const directions[] = {"row","column","row-reverse","column-reverse",NULL};
+    static const char *const wraps[] = {"nowrap","wrap","wrap-reverse",NULL};
+    static const char *const alignments[] = {"auto","flex-start","flex-end","center","stretch","baseline",
+                                             "start","end","self-start","self-end","normal",NULL};
+    uint8_t option;
+    if (style_enum(ctx,obj,"flexDirection",directions,&st->flex_direction)) st->has_flex_direction = 1;
+    if (style_enum(ctx,obj,"flexWrap",wraps,&option)) st->flex_wrap = option + 1;
+    if (style_enum(ctx,obj,"alignItems",alignments,&st->align_items)) st->has_align_items = 1;
+    if (style_enum(ctx,obj,"alignSelf",alignments,&option)) st->align_self = option + 1;
     {
         JSValue v = JS_GetPropertyStr(ctx, obj, "justifyContent");
         if (JS_IsString(v)) {
@@ -768,24 +765,6 @@ static void parse_style_obj(JSContext* ctx, JSValue obj, NshJsStyle* st) {
         }
         JS_FreeValue(ctx, v);
     }
-    for (int i = 0; i < 2; i++) {
-        JSValue v = JS_GetPropertyStr(ctx, obj, i ? "alignSelf" : "alignItems");
-        if (JS_IsString(v)) {
-            const char* s = JS_ToCString(ctx, v);
-            if (s) {
-                uint8_t align = 0;
-                if (!strcmp(s, "flex-start")) align = 1;
-                else if (!strcmp(s, "flex-end")) align = 2;
-                else if (!strcmp(s, "center")) align = 3;
-                else if (!strcmp(s, "stretch")) align = 4;
-                if (i) st->align_self = align + 1;
-                else { st->has_align_items = 1; st->align_items = align; }
-                JS_FreeCString(ctx, s);
-            }
-        }
-        JS_FreeValue(ctx, v);
-    }
-
     float flex;
     if (read_f32_prop(ctx, obj, "flex", &flex)) {
         st->has_flex_grow = st->has_flex_shrink = 1;

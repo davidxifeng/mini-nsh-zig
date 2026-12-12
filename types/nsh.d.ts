@@ -426,10 +426,11 @@ declare module "nsh" {
 
   export interface Style {
     display?: "flex" | "block" | "none";
-    flexDirection?: "row" | "column";
+    flexDirection?: "row" | "column" | "row-reverse" | "column-reverse";
+    flexWrap?: "nowrap" | "wrap" | "wrap-reverse";
     justifyContent?: "flex-start" | "flex-end" | "center" | "space-between" | "space-around" | "space-evenly";
-    alignSelf?: "auto" | "flex-start" | "flex-end" | "center" | "stretch";
-    alignItems?: "auto" | "flex-start" | "flex-end" | "center" | "stretch";
+    alignSelf?: "auto" | "flex-start" | "flex-end" | "center" | "stretch" | "baseline" | "start" | "end" | "self-start" | "self-end" | "normal";
+    alignItems?: "auto" | "flex-start" | "flex-end" | "center" | "stretch" | "baseline" | "start" | "end" | "self-start" | "self-end" | "normal";
     pointerEvents?: "auto" | "none" | "box-only" | "box-none";
     position?: "absolute" | "relative";
     inset?: Dim;

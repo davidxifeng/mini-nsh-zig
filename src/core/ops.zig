@@ -134,6 +134,8 @@ pub const Display = enum(u8) {
 pub const FlexDirection = enum(u8) {
     row = 0,
     column = 1,
+    row_reverse = 2,
+    column_reverse = 3,
 };
 
 pub const JustifyContent = enum(u8) {
@@ -151,6 +153,12 @@ pub const AlignItems = enum(u8) {
     flex_end = 2,
     center = 3,
     stretch = 4,
+    baseline = 5,
+    start = 6,
+    end = 7,
+    self_start = 8,
+    self_end = 9,
+    normal = 10,
 };
 
 pub const StateSlot = enum(u8) {
@@ -249,6 +257,10 @@ pub const Style = struct {
     align_items: AlignItems = .stretch,
     align_self: AlignItems = .auto,
     flex_wrap: bool = false,
+    wrap_reverse: bool = false,
+    explicit_wrap: bool = false,
+    explicit_direction: bool = false,
+    explicit_align_items: bool = false,
     flex_grow: f32 = 0,
     flex_shrink: f32 = 1,
     // Explicit auto clears a utility class dimension in inline styles.
@@ -305,7 +317,7 @@ pub const Style = struct {
             a.justify_content == b.justify_content and
             a.align_items == b.align_items and
             a.align_self == b.align_self and
-            a.flex_wrap == b.flex_wrap and
+            a.flex_wrap == b.flex_wrap and a.wrap_reverse == b.wrap_reverse and
             a.flex_grow == b.flex_grow and
             a.flex_shrink == b.flex_shrink and
             a.width.eql(b.width) and

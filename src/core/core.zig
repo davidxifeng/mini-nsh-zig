@@ -1799,7 +1799,7 @@ pub const Core = struct {
         const tab = self.selectedTab(group) orelse return .{};
         const bounds = group.last_frame orelse return .{};
         const m = node.style.margin;
-        const vertical = group.choice == .tabs_vertical or (group.choice == .tabs and group.style.flex_direction == .column);
+        const vertical = group.choice == .tabs_vertical or (group.choice == .tabs and (group.style.flex_direction == .column or group.style.flex_direction == .column_reverse));
         const size = if (vertical) node.style.width else node.style.height;
         const available = if (vertical) bounds.w - m.left - m.right else bounds.h - m.top - m.bottom;
         const cross = switch (size) {
@@ -2161,6 +2161,7 @@ pub const Core = struct {
                     .justify_content = merged.justify_content,
                     .align_items = merged.align_items,
                     .flex_wrap = merged.flex_wrap,
+                    .wrap_reverse = merged.wrap_reverse,
                     .flex_shrink = 0,
                     .width = .{ .percent = 1.0 },
                     .padding = merged.padding,
@@ -2218,11 +2219,14 @@ fn mergeInlineStyle(base: ops.Style, inl: ops.Style) ops.Style {
         out.inset[i] = dim;
     };
     if (inl.display != def.display) out.display = inl.display;
-    if (inl.flex_direction != def.flex_direction) out.flex_direction = inl.flex_direction;
+    if (inl.explicit_direction or inl.flex_direction != def.flex_direction) out.flex_direction = inl.flex_direction;
     if (inl.justify_content != def.justify_content) out.justify_content = inl.justify_content;
-    if (inl.align_items != def.align_items) out.align_items = inl.align_items;
+    if (inl.explicit_align_items or inl.align_items != def.align_items) out.align_items = inl.align_items;
     if (inl.explicit_align_self or inl.align_self != def.align_self) out.align_self = inl.align_self;
-    if (inl.flex_wrap != def.flex_wrap) out.flex_wrap = inl.flex_wrap;
+    if (inl.explicit_wrap or inl.flex_wrap != def.flex_wrap) {
+        out.flex_wrap = inl.flex_wrap;
+        out.wrap_reverse = inl.wrap_reverse;
+    }
     if (inl.flex_grow != def.flex_grow) out.flex_grow = inl.flex_grow;
     if (inl.flex_shrink != def.flex_shrink) out.flex_shrink = inl.flex_shrink;
     inline for (ops.Style.size_fields, 0..) |key, i| {

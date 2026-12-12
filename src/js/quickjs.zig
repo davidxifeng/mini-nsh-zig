@@ -412,6 +412,7 @@ const NshJsStyle = extern struct {
     pad_b: f32,
     pad_l: f32,
     align_self: u8,
+    flex_wrap: u8,
     margin_kind: [4]u8,
     margin: [4]f32,
 
@@ -1297,7 +1298,13 @@ pub const QuickJsRuntime = struct {
             };
         }
         if (js_st.has_flex_direction != 0) {
-            style.flex_direction = if (js_st.flex_direction == 0) .row else .column;
+            style.flex_direction = @fromBackingInt(js_st.flex_direction);
+            style.explicit_direction = true;
+        }
+        if (js_st.flex_wrap != 0) {
+            style.flex_wrap = js_st.flex_wrap != 1;
+            style.wrap_reverse = js_st.flex_wrap == 3;
+            style.explicit_wrap = true;
         }
         if (js_st.has_justify_content != 0) {
             style.justify_content = switch (js_st.justify_content) {
@@ -1310,13 +1317,8 @@ pub const QuickJsRuntime = struct {
             };
         }
         if (js_st.has_align_items != 0) {
-            style.align_items = switch (js_st.align_items) {
-                1 => .flex_start,
-                2 => .flex_end,
-                3 => .center,
-                4 => .stretch,
-                else => .auto,
-            };
+            style.align_items = @fromBackingInt(js_st.align_items);
+            style.explicit_align_items = true;
         }
         if (js_st.has_flex_grow != 0) style.flex_grow = js_st.flex_grow;
         if (js_st.has_flex_shrink != 0) style.flex_shrink = js_st.flex_shrink;

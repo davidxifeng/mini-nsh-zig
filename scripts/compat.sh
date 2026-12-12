@@ -81,6 +81,12 @@ run_case tests/compat/AccessibleGroups.tsx --viewport 340x260 \
   --press-id disable --expect-accessibility 'orb {"focusable":false}' \
   --expect-accessibility 'details {"element":false}' --press-id disable \
   --expect-accessibility 'details {"element":true,"children":1}' --expect-accessibility 'orb {"focusable":true}'
+run_case tests/compat/FlexLines.tsx --viewport 320x240 \
+  --expect-frame 'first 0 0 48 20' --expect-frame 'second 52 0 48 20' --expect-frame 'third 0 24 48 20' \
+  --expect-frame 'short 100 15 20 10' --expect-frame 'tall 80 0 20 25' --expect-frame 'top 60 0 20 10' \
+  --expect-frame 'reverse 0 20 80 20' --press-id next --expect-frame 'first 0 24 48 20' \
+  --expect-frame 'third 0 0 48 20' --press-id next --expect-frame 'third 104 0 48 20' \
+  --press-id next --expect-frame 'third 0 24 48 20'
 run_case tests/compat/ClassList.tsx --viewport 360x320 \
   --expect-frame 'toggled 0 0 40 20' --expect-style 'toggled opacity 0.5' --expect-style 'toggled backgroundColor #00000000' \
   --expect-frame 'spread 0 20 40 20' --expect-style 'spread backgroundColor #ef4444ff' \

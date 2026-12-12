@@ -156,8 +156,12 @@ fn applyBaseToken(resolver: Resolver, out: *ParsedClasses, tok: []const u8) void
     } else if (std.mem.eql(u8, tok, "flex-col")) {
         out.style.flex_direction = .column;
         out.has_flex_direction = true;
-    } else if (std.mem.eql(u8, tok, "flex-wrap")) {
-        out.style.flex_wrap = true;
+    } else if (std.mem.eql(u8, tok, "flex-row-reverse") or std.mem.eql(u8, tok, "flex-col-reverse")) {
+        out.style.flex_direction = if (tok[5] == 'r') .row_reverse else .column_reverse;
+        out.has_flex_direction = true;
+    } else if (std.mem.eql(u8, tok, "flex-wrap") or std.mem.eql(u8, tok, "flex-nowrap") or std.mem.eql(u8, tok, "flex-wrap-reverse")) {
+        out.style.flex_wrap = !std.mem.eql(u8, tok, "flex-nowrap");
+        out.style.wrap_reverse = std.mem.eql(u8, tok, "flex-wrap-reverse");
         out.has_flex_wrap = true;
     } else if (std.mem.eql(u8, tok, "flex-1")) {
         out.style.flex_basis = .{ .px = 0 };
@@ -179,6 +183,9 @@ fn applyBaseToken(resolver: Resolver, out: *ParsedClasses, tok: []const u8) void
         out.has_align = true;
     } else if (std.mem.eql(u8, tok, "items-end")) {
         out.style.align_items = .flex_end;
+        out.has_align = true;
+    } else if (std.mem.eql(u8, tok, "items-baseline")) {
+        out.style.align_items = .baseline;
         out.has_align = true;
     } else if (std.mem.eql(u8, tok, "items-stretch")) {
         out.style.align_items = .stretch;
@@ -248,7 +255,7 @@ fn applyBaseToken(resolver: Resolver, out: *ParsedClasses, tok: []const u8) void
     } else if (std.mem.startsWith(u8, tok, "self-")) {
         const values = std.StaticStringMap(ops.AlignItems).initComptime(.{
             .{ "auto", .auto },     .{ "start", .flex_start }, .{ "end", .flex_end },
-            .{ "center", .center }, .{ "stretch", .stretch },
+            .{ "center", .center }, .{ "stretch", .stretch },  .{ "baseline", .baseline },
         });
         out.style.align_self = values.get(tok[5..]) orelse return;
     } else if (tok.len >= 3 and tok[0] == 'm' and (tok[1] == '-' or tok[2] == '-')) {

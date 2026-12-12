@@ -14,9 +14,6 @@ const TAFFY_DISPLAY_FLEX: u8 = 0;
 const TAFFY_DISPLAY_BLOCK: u8 = 1;
 const TAFFY_DISPLAY_NONE: u8 = 2;
 
-const TAFFY_FLEX_ROW: u8 = 0;
-const TAFFY_FLEX_COLUMN: u8 = 1;
-
 const TAFFY_JUSTIFY_FLEX_START: u8 = 0;
 const TAFFY_JUSTIFY_FLEX_END: u8 = 1;
 const TAFFY_JUSTIFY_CENTER: u8 = 2;
@@ -24,14 +21,9 @@ const TAFFY_JUSTIFY_SPACE_BETWEEN: u8 = 3;
 const TAFFY_JUSTIFY_SPACE_AROUND: u8 = 4;
 const TAFFY_JUSTIFY_SPACE_EVENLY: u8 = 5;
 
-const TAFFY_ALIGN_AUTO: u8 = 0;
-const TAFFY_ALIGN_START: u8 = 1;
-const TAFFY_ALIGN_END: u8 = 2;
-const TAFFY_ALIGN_CENTER: u8 = 3;
-const TAFFY_ALIGN_STRETCH: u8 = 4;
-
 const TAFFY_WRAP_NO_WRAP: u8 = 0;
 const TAFFY_WRAP_WRAP: u8 = 1;
+const TAFFY_WRAP_REVERSE: u8 = 2;
 
 const TAFFY_POS_RELATIVE: u8 = 0;
 const TAFFY_AVAIL_DEFINITE: u8 = 0;
@@ -224,16 +216,6 @@ fn toEdges(e: ops.Edges) [4]TaffyDim {
     };
 }
 
-fn toAlign(a: ops.AlignItems) u8 {
-    return switch (a) {
-        .auto => TAFFY_ALIGN_AUTO,
-        .flex_start => TAFFY_ALIGN_START,
-        .flex_end => TAFFY_ALIGN_END,
-        .center => TAFFY_ALIGN_CENTER,
-        .stretch => TAFFY_ALIGN_STRETCH,
-    };
-}
-
 fn toTaffyStyle(s: ops.Style) TaffyStyle {
     return .{
         .display = switch (s.display) {
@@ -241,10 +223,8 @@ fn toTaffyStyle(s: ops.Style) TaffyStyle {
             .block => TAFFY_DISPLAY_BLOCK,
             .none => TAFFY_DISPLAY_NONE,
         },
-        .flex_direction = switch (s.flex_direction) {
-            .row => TAFFY_FLEX_ROW,
-            .column => TAFFY_FLEX_COLUMN,
-        },
+        // Direction and alignment discriminants mirror taffy_ffi.h.
+        .flex_direction = @backingInt(s.flex_direction),
         .justify_content = switch (s.justify_content) {
             .flex_start => TAFFY_JUSTIFY_FLEX_START,
             .flex_end => TAFFY_JUSTIFY_FLEX_END,
@@ -253,9 +233,9 @@ fn toTaffyStyle(s: ops.Style) TaffyStyle {
             .space_around => TAFFY_JUSTIFY_SPACE_AROUND,
             .space_evenly => TAFFY_JUSTIFY_SPACE_EVENLY,
         },
-        .align_items = toAlign(s.align_items),
-        .align_self = toAlign(s.align_self),
-        .flex_wrap = if (s.flex_wrap) TAFFY_WRAP_WRAP else TAFFY_WRAP_NO_WRAP,
+        .align_items = @backingInt(s.align_items),
+        .align_self = @backingInt(s.align_self),
+        .flex_wrap = if (!s.flex_wrap) TAFFY_WRAP_NO_WRAP else if (s.wrap_reverse) TAFFY_WRAP_REVERSE else TAFFY_WRAP_WRAP,
         .position = if (s.absolute orelse false) 1 else TAFFY_POS_RELATIVE,
         .overflow_y = 0,
         .flex_grow = s.flex_grow,
