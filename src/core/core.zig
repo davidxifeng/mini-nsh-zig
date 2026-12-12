@@ -1311,6 +1311,11 @@ pub const Core = struct {
             .request_focus => |id| {
                 if (self.getNode(id) != null) try items.append(self.alloc, .{ .request_focus = id });
             },
+            .set_window_drag => |opt| {
+                const node = self.getNodeMut(opt.id) orelse return;
+                node.event_mask.window_drag = if (opt.enabled) |enabled| if (enabled) .allow else .prevent else .inherit;
+                node.events_dirty = true;
+            },
             .set_choice => |opt| {
                 const node = self.getNodeMut(opt.id) orelse return;
                 if (node.choice == opt.role) return;

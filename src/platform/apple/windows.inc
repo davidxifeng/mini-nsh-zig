@@ -148,6 +148,8 @@ static NSString *sceneMode(NSWindow *w) {
         w.opaque = !clear;
         w.backgroundColor = clear ? NSColor.clearColor : NSColor.windowBackgroundColor;
     }
+    if (patch[@"barHeight"] && [w.contentView isKindOfClass:NshHostView.class])
+        ((NshHostView *)w.contentView).dragStripHeight = [patch[@"barHeight"] doubleValue];
     if (patch[@"movable"]) w.movable = [patch[@"movable"] boolValue];
     if (patch[@"minSize"]) w.contentMinSize = sceneFrame(@{@"size":patch[@"minSize"]}).size;
     if (patch[@"maxSize"]) w.contentMaxSize = sceneFrame(@{@"size":patch[@"maxSize"]}).size;

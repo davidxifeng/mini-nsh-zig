@@ -52,6 +52,7 @@ pub const Step = union(enum) {
     expect_animated: []const u8,
     expect_layer: []const u8,
     expect_hit: []const u8,
+    expect_drag: []const u8,
     click: []const u8,
     click_id: []const u8,
     expect_style: []const u8,
@@ -103,6 +104,7 @@ pub const Step = union(enum) {
         if (std.mem.eql(u8, arg, "--expect-layer")) return .expect_layer;
         if (std.mem.eql(u8, arg, "--click-id")) return .click_id;
         if (std.mem.eql(u8, arg, "--click")) return .click;
+        if (std.mem.eql(u8, arg, "--expect-drag")) return .expect_drag;
         if (std.mem.eql(u8, arg, "--expect-hit")) return .expect_hit;
         if (std.mem.eql(u8, arg, "--expect-style")) return .expect_style;
         if (std.mem.eql(u8, arg, "--expect-frame")) return .expect_frame;
@@ -128,7 +130,7 @@ pub const Plan = struct {
     pub fn backend(self: Plan, alloc: std.mem.Allocator, title: [*:0]const u8, width: f32, height: f32) !?*macos.MacosBackend {
         if (self.enabled() and self.screenshot == null and !self.smoke) {
             for (self.steps.items) |step| {
-                if (step == .editor or step == .select_text or step == .expect_desktop or step == .desktop_event or step == .expect_menu or step == .choose_menu or step == .hover or step == .click or step == .click_id or step == .expect_hit or step == .touch or step == .adjust or step == .answer_alert or step == .await_alert or step == .expect_tab or step == .expect_dialog or step == .expect_layer) break;
+                if (step == .editor or step == .select_text or step == .expect_desktop or step == .desktop_event or step == .expect_menu or step == .choose_menu or step == .hover or step == .click or step == .click_id or step == .expect_drag or step == .expect_hit or step == .touch or step == .adjust or step == .answer_alert or step == .await_alert or step == .expect_tab or step == .expect_dialog or step == .expect_layer) break;
             } else return null;
         }
         return try macos.MacosBackend.init(alloc, title, width, height, self.enabled());
@@ -201,7 +203,7 @@ pub const Plan = struct {
                 inline else => |s| s,
             };
             var root: ops.NodeId = ops.ROOT_ID;
-            if ((step == .key or step == .repeat_key or step == .expect_tab or step == .expect_dialog or step == .click or step == .expect_hit or step == .expect_menu or step == .choose_menu or step == .answer_alert or step == .await_alert) and
+            if ((step == .key or step == .repeat_key or step == .expect_tab or step == .expect_dialog or step == .click or step == .expect_drag or step == .expect_hit or step == .expect_menu or step == .choose_menu or step == .answer_alert or step == .await_alert) and
                 std.mem.startsWith(u8, label, "id:"))
             {
                 const selector, const action = std.mem.cut(u8, label[3..], " ") orelse return error.InvalidSelector;
@@ -618,10 +620,10 @@ pub const Plan = struct {
                 }
                 continue;
             }
-            if (step == .expect_hit or step == .click or step == .click_id) {
+            if (step == .expect_drag or step == .expect_hit or step == .click or step == .click_id) {
                 const surface = native orelse return error.OffscreenRequired;
                 var args = std.mem.tokenizeScalar(u8, label, ' ');
-                const id = if (step == .expect_hit) args.next() orelse return error.InvalidHit else label;
+                const id = if (step == .expect_drag or step == .expect_hit) args.next() orelse return error.InvalidHit else label;
                 var expected_press: ?ops.NodeId = null;
                 var x: f32 = undefined;
                 var y: f32 = undefined;
@@ -637,6 +639,15 @@ pub const Plan = struct {
                     x = try std.fmt.parseFloat(f32, args.next() orelse return error.InvalidHit);
                     y = try std.fmt.parseFloat(f32, args.next() orelse return error.InvalidHit);
                     if (args.next() != null or !std.math.isFinite(x) or !std.math.isFinite(y)) return error.InvalidHit;
+                }
+                if (step == .expect_drag) {
+                    const wanted = if (std.mem.eql(u8, id, "yes")) true else if (std.mem.eql(u8, id, "no")) false else return error.InvalidHit;
+                    const actual = surface.testDrag(root, x, y) orelse return error.InvalidHit;
+                    if (wanted != actual) {
+                        std.debug.print("[test] windowDrag mismatch at {s}\n", .{label});
+                        return error.DragMismatch;
+                    }
+                    continue;
                 }
                 if (step != .expect_hit) {
                     var outside: u32 = 0;

@@ -328,7 +328,8 @@ pub const EventMask = packed struct(u16) {
     hint: bool = false,
     context_menu: bool = false,
     image_load: bool = false,
-    reserved: u5 = 0,
+    window_drag: enum(u2) { inherit, prevent, allow } = .inherit,
+    reserved: u3 = 0,
 
     pub fn eql(a: EventMask, b: EventMask) bool {
         return @as(u16, @bitCast(a)) == @as(u16, @bitCast(b));
@@ -501,6 +502,7 @@ pub const Op = union(enum) {
     slider_part: struct { id: NodeId, role: @import("slider.zig").Role },
     set_label: struct { id: NodeId, text: []const u8, description: bool = false, value: bool = false },
     request_focus: NodeId,
+    set_window_drag: struct { id: NodeId, enabled: ?bool },
     set_choice: struct { id: NodeId, role: Choice },
     create_template: struct { id: NodeId, template: *Template },
     create: struct { id: NodeId, tag: Tag },

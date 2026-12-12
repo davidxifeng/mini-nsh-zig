@@ -149,6 +149,105 @@ uint32_t macos_test_click(NshMacSurface *s,uint32_t id,float x,float y,uint32_t 
     return 0;
 }
 
+// A drag can start on any descendant of a marked region. Resolve only
+// the hit path. A nearer control owns the press, including inside a bar.
+static BOOL window_drag(NshHostView *root, NshHostView *hit, NSPoint page) {
+    if (!hit || root.activeDialog || root.surfacePtr->errorOverlay) return NO;
+    for (NSView *v = hit; v; v = v.superview) {
+        if (![v isKindOfClass:NshHostView.class]) continue;
+        NshHostView *host = (NshHostView *)v;
+        if (host.textField || host.editor || host.richView || host.slider || host.splitterAxis) return NO;
+        if (host.windowDrag) return host.windowDrag == 2;
+        if (host.listenPress || host.listenTouch || host.tagKind == 10) return NO;
+        if (host == root) break;
+    }
+    return page.y >= 0 && page.y < root.dragStripHeight;
+}
+
+int8_t macos_test_drag(NshMacSurface *s,uint32_t id,float x,float y) {
+    NshHostView *root = test_root(s,id);
+    NSPoint p = NSMakePoint(x,y);
+    if (!root || !NSPointInRect(p,root.bounds)) return -1;
+    return window_drag(root,host_at_root(s,root,p),p);
+}
+
+@interface NshWindowPress : NSObject
+@property(nonatomic,weak) NshHostView *hit;
+@property(nonatomic,strong) NSEvent *down;
+@property(nonatomic) NSPoint page, screen, origin;
+@property(nonatomic) BOOL following;
+@end
+@implementation NshWindowPress
+@end
+
+static BOOL route_window_drag(NshMacSurface *s, NshHostView *root, NSEvent *event) {
+    if (s->offscreen) return NO;
+    NSWindow *window = root.window;
+    NSPoint page = s->lastPointer;
+    if (event.type == NSEventTypeLeftMouseDown) {
+        root.windowPress = nil;
+        NshHostView *hit = host_at_root(s,root,page);
+        if (!window_drag(root,hit,page)) return NO;
+        cancel_touch(s,nil);
+        if (event.clickCount == 2) {
+            NSString *action = [NSUserDefaults.standardUserDefaults stringForKey:@"AppleActionOnDoubleClick"];
+            if ([action isEqual:@"Minimize"]) [window miniaturize:nil];
+            else if (![action isEqual:@"None"]) [window zoom:nil];
+            return YES;
+        }
+        NshWindowPress *press = [NshWindowPress new];
+        press.hit = hit;
+        press.down = event;
+        press.page = page;
+        root.windowPress = press;
+        return YES;
+    }
+    NshWindowPress *press = root.windowPress;
+    if (!press) return NO;
+    BOOL close = hypot(page.x-press.page.x,page.y-press.page.y) < 3;
+    if (event.type == NSEventTypeLeftMouseUp) {
+        root.windowPress = nil;
+        // A stationary click still belongs to the originally pressed view.
+        NshHostView *hit = press.hit;
+        if (!press.following && close && hit && host_at_root(s,root,press.page) == hit && window_drag(root,hit,press.page)) {
+            NshTouchEvent e = {.phase=NshTouchStart,.page_x=press.page.x,.page_y=press.page.y,
+                .timestamp=press.down.timestamp*1000,.mods=modifier_bits(press.down.modifierFlags)};
+            if (sample_touch(s,root,&e)) {
+                nsh_macos_touch(s->userdata,&e);
+                e.phase = NshTouchEnd;
+                e.timestamp = event.timestamp*1000;
+                if (sample_touch(s,root,&e)) nsh_macos_touch(s->userdata,&e);
+            }
+            [hit mouseDown:press.down];
+            [hit mouseUp:event];
+        }
+        return YES;
+    }
+    if (event.type != NSEventTypeLeftMouseDragged) return NO;
+    if (!press.following) {
+        if (close) return YES;
+        if (!window.movable) { root.windowPress = nil; return YES; }
+        if (!(window.styleMask & NSWindowStyleMaskNonactivatingPanel)) {
+            root.windowPress = nil;
+            [window performWindowDragWithEvent:event];
+            return YES;
+        }
+        // Nonactivating panels cannot start a window-server drag from
+        // a dragged event. Follow screen coordinates without a tracking loop.
+        press.following = YES;
+        press.screen = NSEvent.mouseLocation;
+        press.origin = window.frame.origin;
+    }
+    NSPoint mouse = NSEvent.mouseLocation;
+    NSPoint origin = NSMakePoint(press.origin.x+mouse.x-press.screen.x,press.origin.y+mouse.y-press.screen.y);
+    for (NSScreen *screen in NSScreen.screens) if (NSPointInRect(mouse,screen.frame)) {
+        origin.y = MIN(origin.y,NSMaxY(screen.visibleFrame)-NSHeight(window.frame));
+        break;
+    }
+    [window setFrameOrigin:origin];
+    return YES;
+}
+
 static BOOL route_pointer(NshMacSurface *s, NshHostView *root, NSEvent *event) {
     BOOL down = event.type == NSEventTypeLeftMouseDown || event.type == NSEventTypeRightMouseDown;
     if (s && (down || event.type == NSEventTypeLeftMouseUp || event.type == NSEventTypeLeftMouseDragged))
@@ -171,6 +270,7 @@ static BOOL route_pointer(NshMacSurface *s, NshHostView *root, NSEvent *event) {
             return YES;
         }
     }
+    if (s && (event.type == NSEventTypeLeftMouseDown || root.windowPress) && route_window_drag(s,root,event)) return YES;
     if (s && (s->touchListeners || s->touch.target)) {
         switch (event.type) {
             case NSEventTypeLeftMouseDown:

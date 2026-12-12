@@ -1246,6 +1246,7 @@ static JSValue js_resize_panels(JSContext *ctx, JSValue self, int argc, JSValue 
 }
 extern void nsh_accessibility_label(void *, uint32_t, const char *, size_t, uint8_t);
 extern void nsh_request_focus(void *, uint32_t);
+extern void nsh_window_drag(void *, uint32_t, int8_t);
 extern void nsh_choice(void *, uint32_t, int);
 #include "qjs_touch.inc"
 
@@ -1266,6 +1267,11 @@ static void apply_rt_prop(JSContext* ctx, NshQjsRuntime* rt, uint32_t id, const 
         register_handler(rt, id, 6, val);
     } else if (!strcmp(name, "__focus") && JS_ToBool(ctx, val)) {
         nsh_request_focus(rt->userdata, id);
+    } else if (!strcmp(name, "desktop")) {
+        JSValue drag = JS_IsObject(val) ? JS_GetPropertyStr(ctx,val,"windowDrag") : JS_UNDEFINED;
+        if (JS_IsException(drag)) report_callback_error(ctx,"windowDrag");
+        else nsh_window_drag(rt->userdata,id,JS_IsBool(drag) ? JS_ToBool(ctx,drag) : -1);
+        JS_FreeValue(ctx,drag);
     } else if (!strcmp(name, "__choice") && JS_IsNumber(val)) {
         int32_t role;
         if (!JS_ToInt32(ctx, &role, val)) nsh_choice(rt->userdata, id, role);

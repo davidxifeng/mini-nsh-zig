@@ -97,6 +97,7 @@ const macos_c = struct {
     ) void;
     extern fn macos_test_touch(surface: *NshMacSurface, root: u32, event: *core.touch.Event) u8;
     extern fn macos_test_click(surface: *NshMacSurface, root: u32, x: f32, y: f32, outside: *u32, link: *u32) u32;
+    extern fn macos_test_drag(surface: *NshMacSurface, root: u32, x: f32, y: f32) i8;
     extern fn macos_test_hit(surface: *NshMacSurface, root: u32, x: f32, y: f32) u32;
     extern fn macos_test_covered(surface: *NshMacSurface, node: u32) u8;
     extern fn macos_test_modal_stop(surface: *NshMacSurface, root: u32, from: u32, reverse: u8, initial: u8) u32;
@@ -122,6 +123,7 @@ const macos_c = struct {
         track_focus: u8,
         disabled: u8,
         choice: u8,
+        window_drag: u8,
         links: *const ops.ChoiceLinks,
     ) void;
     extern fn macos_editor_flush(surface: *NshMacSurface) void;
@@ -552,6 +554,7 @@ pub const MacosBackend = struct {
                             @intFromBool(ev.track_focus),
                             @intFromBool(ev.disabled),
                             @backingInt(ev.choice),
+                            @backingInt(ev.mask.window_drag),
                             &ev.links,
                         );
                     },
@@ -783,6 +786,11 @@ pub const MacosBackend = struct {
 
     pub fn selectText(self: *MacosBackend, id: u32, offset: u32, text: []const u8) bool {
         return macos_c.macos_test_select_text(self.surface, id, offset, text.ptr, text.len);
+    }
+
+    pub fn testDrag(self: *MacosBackend, root: u32, x: f32, y: f32) ?bool {
+        const result = macos_c.macos_test_drag(self.surface, root, x, y);
+        return if (result < 0) null else result != 0;
     }
 
     pub fn testHit(self: *MacosBackend, root: u32, x: f32, y: f32) u32 {

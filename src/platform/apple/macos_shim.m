@@ -30,6 +30,7 @@
 @property (nonatomic, weak) NshHostView* scrollOwner;
 @end
 
+@class NshWindowPress;
 @interface NshHostView : NSView <NSTextFieldDelegate>
 @property (nonatomic, assign) uint32_t nodeId;
 @property (nonatomic, assign) uint8_t tagKind;
@@ -64,7 +65,9 @@
 @property (nonatomic, assign) BOOL trackActive;
 @property (nonatomic, assign) BOOL trackFocus;
 @property (nonatomic, assign) BOOL disabled;
-@property (nonatomic, assign) uint8_t choice;
+@property (nonatomic, assign) uint8_t choice, windowDrag;
+@property (nonatomic) CGFloat dragStripHeight;
+@property (nonatomic,strong) NshWindowPress *windowPress;
 @property (nonatomic, assign) NshChoiceLinks links;
 @property (nonatomic, assign) BOOL sliderRail;
 @property (nonatomic, strong) NshSlider *slider;
@@ -544,14 +547,6 @@ extern void nsh_macos_splitter(void *, uint32_t, uint8_t);
     if (self.disabled) return;
     if (self.slider) { [self.slider pointer:event phase:0]; return; }
     if (!self.listenPress && !self.trackActive) {
-        if (self.surfacePtr && self.nodeId == 1 && !self.surfacePtr->touch.target && self.surfacePtr->barHeight > 0) {
-            NSPoint p = [self convertPoint:event.locationInWindow fromView:nil];
-            if (p.y < self.surfacePtr->barHeight) {
-                if (event.clickCount == 2) [self.window zoom:nil];
-                else [self.window performWindowDragWithEvent:event];
-                return;
-            }
-        }
         [super mouseDown:event];
         return;
     }
@@ -1760,11 +1755,13 @@ void macos_view_set_events(
     uint8_t track_focus,
     uint8_t disabled,
     uint8_t choice,
+    uint8_t window_drag,
     const NshChoiceLinks *links
 ) {
     if (!surface) return;
     NshHostView* v = surface->views[@(node_id)];
     if (!v) return;
+    v.windowDrag = window_drag;
     v.listenPress = (listen_press != 0);
     v.listenContext = listen_context != 0;
     if (v.listenTouch != (listen_touch != 0)) {
@@ -2120,6 +2117,7 @@ uint8_t macos_title_matches(NshMacSurface* surface, const char* title, size_t le
 void macos_configure_window(NshMacSurface* surface, const char* title, size_t len,
     float w, float h, float minW, float minH, float barHeight, uint8_t activate,
     uint64_t project, const char* restore, size_t restoreLen) {
+    surface->root_view.dragStripHeight = barHeight;
     surface->projectID = project;
     NSWindow* window = surface->window;
     if (title) window.title = [[NSString alloc] initWithBytes:title length:len encoding:NSUTF8StringEncoding] ?: @"";

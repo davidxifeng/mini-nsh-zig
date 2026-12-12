@@ -116,7 +116,8 @@ def studio(root):
                  "--press-id", "pet", "--expect-desktop", '{"windows":0}', "--next-frame"]
         result = subprocess.run([*app, "--headless", mode, source, "--trace", "--data-dir", data,
                                  "--viewport", "1180x760", "--await-native", "20000", "--expect-text", loaded,
-                                 "--next-frame", *cycle, *cycle, "--expect-text", loaded],
+                                 "--next-frame", "--expect-drag", "no 200 24", "--expect-drag", "no 1050 24",
+                                 "--expect-drag", "yes 810 24", *cycle, *cycle, "--expect-text", loaded],
                                 timeout=65, stderr=subprocess.PIPE, text=True)
         log = result.stderr
         if result.returncode:

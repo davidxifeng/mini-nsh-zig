@@ -62,6 +62,13 @@ run_case tests/compat/EditorSearch/App.tsx --viewport 360x260 --expect-text '3/n
   --editor 'code {"select":[0,2]}' --press-id copy --await-native 2500 \
   --editor 'code {"select":[3,5]}' --press-id paste --await-native 2500 \
   --editor 'code {"expect":"🍎 🍎 fé fête\nQ 12 and 34"}'
+run_case tests/compat/Windows/Drag.tsx --viewport 320x260 \
+  --expect-drag "no 30 20" --expect-drag "no 110 20" --expect-drag "yes 210 20" --expect-drag "no 210 60" \
+  --expect-drag "yes 15 90" --expect-drag "yes 80 90" --expect-drag "no 80 130" \
+  --expect-drag "no 150 120" --expect-drag "no 210 95" --expect-drag "no 270 120" \
+  --click "110 20" --click "270 120" --expect-text "Clicks 2" \
+  --press-id launch --expect-id pet --expect-drag "id:pet no 210 20" --expect-drag "id:pet yes 15 90" \
+  --expect-drag "id:pet no 80 130" --press-id inherit --expect-drag "id:pet yes 80 130" --expect-drag "yes 80 130"
 run_case tests/compat/NullableText.tsx --expect-absent null --expect-absent undefined --expect-text '[]0' \
   --press-id fail --expect-text '読み込み失敗' --expect-text '[読み込み失敗]0' --press-id clear \
   --expect-absent '読み込み失敗' --expect-absent undefined --expect-absent null --expect-text '[]0'
@@ -992,6 +999,10 @@ run_editor_reference() {
 }
 
 if [[ -n "${NSH_ROOT:-}" ]]; then
+  cat "$NSH_ROOT/tests/compat/cases/macos/desktop-props.tsx" > "$tmp/desktop-props.tsx"
+  printf '\nimport {mount} from "nsh"; mount(App);\n' >> "$tmp/desktop-props.tsx"
+  run_case "$tmp/desktop-props.tsx" --viewport 360x240 --expect-text 'Desktop: true desktop desktop' \
+    --expect-drag 'yes 20 25' --expect-drag 'no 20 100'
   local_web="$NSH_ROOT/tests/compat/cases/web"
   mkdir "$tmp/images"
   cp "$local_web/images/flag.png" "$tmp/images/"
