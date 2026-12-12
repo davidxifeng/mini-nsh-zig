@@ -279,7 +279,7 @@ pub const Engine = struct {
             batch.commands = try self.core.commands.toOwnedSlice(self.alloc);
         self.core.keys.dirty = false;
         batch.generation = self.generation;
-        batch.wants_frame = self.core.tasks.wantsFrame();
+        batch.wants_frame = self.core.tasks.wantsFrame() or self.core.scroll_motions.count() != 0;
         return batch;
     }
 

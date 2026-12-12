@@ -116,7 +116,7 @@ void qjs_rt_after_layout(NshQjsRuntime* rt, const NshLayoutEvent* events, size_t
     qjs_rt_drain_jobs(rt);
 }
 
-extern bool nsh_scroll_to(void*, uint32_t, bool, uint32_t, float, float);
+extern bool nsh_scroll_to(void*, uint32_t, bool, uint32_t, float, float, bool);
 
 static bool scroll_number(JSContext *ctx, JSValue options, const char *name, double *out, bool required) {
     JSValue value = JS_GetPropertyStr(ctx, options, name);
@@ -142,7 +142,14 @@ static JSValue js_scroll_to(JSContext *ctx, JSValue self, int argc, JSValue *arg
     } else if (mode == 3) {
         offset = FLT_MAX;
     } else if (!scroll_number(ctx, argv[0], mode == 2 ? "offset" : "y", &offset, mode == 2)) return JS_EXCEPTION;
-    if (!nsh_scroll_to(get_rt(ctx)->userdata, id, mode == 1, (uint32_t)index, (float)position, (float)offset))
+    bool animated = false;
+    if (argc && JS_IsObject(argv[0])) {
+        JSValue flag = JS_GetPropertyStr(ctx, argv[0], "animated");
+        if (JS_IsException(flag)) return JS_EXCEPTION;
+        animated = JS_IsBool(flag) && JS_ToBool(ctx, flag);
+        JS_FreeValue(ctx, flag);
+    }
+    if (!nsh_scroll_to(get_rt(ctx)->userdata, id, mode == 1, (uint32_t)index, (float)position, (float)offset, animated))
         return JS_ThrowOutOfMemory(ctx);
     return JS_UNDEFINED;
 }

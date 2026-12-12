@@ -590,7 +590,7 @@ pub const ScrollTarget = union(enum) {
 };
 
 pub const Op = union(enum) {
-    scroll_to: struct { id: NodeId, target: ScrollTarget },
+    scroll_to: struct { id: NodeId, target: ScrollTarget, animated: bool = false },
     editor: EditorUpdate,
     gpu: GpuUpdate,
     popup: @import("popup.zig").Config,

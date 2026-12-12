@@ -48,12 +48,12 @@ export fn nsh_observe_list(userdata: ?*anyopaque, id: u32, item: f32, area: f32)
     return true;
 }
 
-export fn nsh_scroll_to(userdata: ?*anyopaque, id: u32, by_index: bool, index: u32, position: f32, offset: f32) bool {
+export fn nsh_scroll_to(userdata: ?*anyopaque, id: u32, by_index: bool, index: u32, position: f32, offset: f32, animated: bool) bool {
     const target: ops.ScrollTarget = if (by_index)
         .{ .aligned = .{ .index = index, .position = std.math.clamp(position, 0, 1), .offset = offset } }
     else
         .{ .pixel = offset };
-    QuickJsRuntime.fromPtr(userdata).core.pushOp(.{ .scroll_to = .{ .id = id, .target = target } }) catch return false;
+    QuickJsRuntime.fromPtr(userdata).core.pushOp(.{ .scroll_to = .{ .id = id, .target = target, .animated = animated } }) catch return false;
     return true;
 }
 

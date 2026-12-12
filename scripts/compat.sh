@@ -862,6 +862,19 @@ run_case tests/compat/ListPaced.tsx --expect-text 'Row 2' --expect-label 'cell-2
   --scroll-id 'feed 400' --expect-text 'Row 10' --expect-label 'cell-10 Item 10' --expect-absent 'Row 9' \
   --next-frame --expect-text 'Row 6' --expect-absent 'Row 13' \
   --next-frame --next-frame --expect-text 'Row 4' --expect-text 'Row 18'
+run_case tests/compat/ListMotion.tsx --reduce-motion off --expect-offset 'log 300' \
+  --press-id one --expect-offset 'log 320' --press-id many --expect-offset 'log 320' \
+  --advance-ms 150 --expect-offset 'log 390' --expect-text 'Last 390' \
+  --press-id many --expect-offset 'log 390' --advance-ms 75 --expect-offset 'log 468.75' \
+  --advance-ms 75 --expect-offset 'log 480' --press-id smaller --expect-offset 'log 520' \
+  --press-id jump --advance-ms 150 --expect-offset 'log 117.5' --expect-offset 'pane 280' \
+  --scroll-id 'pane 140' --advance-ms 150 --expect-offset 'log 60' --expect-offset 'pane 140' \
+  --press-id end --next-frame --scroll-id 'log 185' --advance-ms 350 --expect-offset 'log 185' \
+  --press-id end --advance-ms 300 --expect-offset 'log 520' \
+  --press-id back --advance-ms 150 --expect-offset 'log 135' --press-id stop \
+  --advance-ms 300 --expect-offset 'log 45' --press-id end --reduce-motion on \
+  --expect-offset 'log 520' --press-id many --expect-offset 'log 600' \
+  --press-id jump --expect-offset 'log 60' --expect-offset 'pane 320'
 run_case tests/compat/ListFollow.tsx --viewport 400x600 --expect-offset 'log 0' \
   --expect-frame 'parent:cap 0 55 400 10' --expect-frame 'parent:short 0 65 400 20' \
   --expect-frame 'parent:foot 0 85 400 10' --expect-offset 'chat 300' \

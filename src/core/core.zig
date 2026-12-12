@@ -147,6 +147,29 @@ const MeasureCtx = struct {
 
 pub const BindListFn = *const fn (ctx: ?*anyopaque, binds: []const list_mod.CellBind) void;
 
+// Match the macOS scroll curve in nsh. Keep the logical target until the
+// last frame so an index or the end can move as new rows are measured.
+const ScrollMotion = struct {
+    target: ops.ScrollTarget,
+    start: u64,
+    previous: u64,
+    const duration = 300 * std.time.ns_per_ms;
+
+    fn init(target: ops.ScrollTarget, now: u64) ScrollMotion {
+        return .{ .target = target, .start = now, .previous = now };
+    }
+
+    fn sample(self: ScrollMotion, now: u64, from: f32, to: f32) f32 {
+        const elapsed = now -| self.start;
+        if (elapsed >= duration) return to;
+        // Use the remaining fraction of the cubic curve. A second append
+        // in the same tick must not move the last published position.
+        const remaining = duration - (self.previous -| self.start);
+        const t = @as(f64, @floatFromInt(duration - elapsed)) / @as(f64, @floatFromInt(remaining));
+        return @floatCast(to + (@as(f64, from) - to) * t * t * t);
+    }
+};
+
 pub const Core = struct {
     theme: @import("theme.zig").Theme = .{},
     theme_revision: u64 = 0,
@@ -215,6 +238,8 @@ pub const Core = struct {
     paced_lists: bool = false,
     frame_budget: u32 = 0,
     deferred_rows: usize = 0,
+    scroll_motions: std.array_hash_map.Auto(ops.NodeId, ScrollMotion) = .empty,
+    scroll_time: ?u64 = null,
     list_cells_dirty: bool = false,
     interaction_dirty: bool = false,
 
@@ -303,6 +328,7 @@ pub const Core = struct {
 
     pub fn deinit(self: *Core) void {
         self.alloc.free(self.displays);
+        self.scroll_motions.deinit(self.alloc);
         self.popups.deinit(self.alloc);
         self.splitter_updates.deinit(self.alloc);
         self.slider_updates.deinit(self.alloc);
@@ -533,6 +559,37 @@ pub const Core = struct {
         }
     }
 
+    fn advanceScrolls(self: *Core) void {
+        if (self.scroll_motions.count() == 0) return;
+        self.interaction_dirty = true;
+        for (self.scroll_motions.keys()) |id| {
+            const node = self.getNode(id) orelse continue;
+            if (node.tag == .list) {
+                self.list_cells_dirty = true;
+                break;
+            }
+        }
+    }
+
+    fn scrollTime(self: *Core) u64 {
+        if (self.scroll_time == null) self.scroll_time = self.tasks.now();
+        return self.scroll_time.?;
+    }
+
+    fn settleList(self: *Core, id: ops.NodeId, ls: *list_mod.ListState) !void {
+        if (self.scroll_motions.get(id)) |motion| {
+            _ = ls.settleOffset(motion.target);
+            if (!self.theme.reduce_motion) {
+                const now = self.scrollTime();
+                const y = motion.sample(now, ls.baseline, ls.scroll_offset_y);
+                ls.scroll_offset_y = std.math.clamp(y, 0, @max(0, ls.contentHeight(0, 0) - ls.viewport_h));
+            }
+        } else if (ls.settleOffset(ls.initial) and !self.theme.reduce_motion) {
+            try self.scroll_motions.put(self.alloc, id, ScrollMotion.init(.end, self.scrollTime()));
+            ls.scroll_offset_y = ls.baseline;
+        }
+    }
+
     pub fn advanceFrame(self: *Core) void {
         if (self.deferred_rows == 0) return;
         self.frame_budget = 4;
@@ -541,6 +598,7 @@ pub const Core = struct {
 
     pub fn onScroll(self: *Core, id: ops.NodeId, offset_y: f32, viewport_h: f32) void {
         const node = self.getNodeMut(id) orelse return;
+        _ = self.scroll_motions.swapRemove(id);
         node.requested_y = null;
         if (node.scroll_y != offset_y and self.popups.count() != 0) self.popups_scrolled = true;
         node.scroll_y = offset_y;
@@ -553,6 +611,7 @@ pub const Core = struct {
                 }
                 ls.scroll_offset_y = @max(offset_y, 0.0);
                 if (viewport_h > 0.0) {
+                    if (ls.viewport_h != viewport_h) ls.resized = true;
                     ls.viewport_h = viewport_h;
                 }
                 if (ls.windowChanged() or ls.deferredRows() != 0 or ls.start_threshold != null or ls.end_threshold != null) {
@@ -648,6 +707,8 @@ pub const Core = struct {
     ) !mount.MountBatch {
         // Scrolling within one window is handled by the native transform.
         // Still publish the empty batch for trace and synchronous callers.
+        self.scroll_time = null;
+        self.advanceScrolls();
         const unchanged = self.pending_ops.items.len == 0 and !self.layout_dirty and !self.list_cells_dirty and !self.interaction_dirty and !self.theme_dirty;
         if (unchanged and !self.popups_scrolled) {
             return .{ .alloc = self.alloc, .items = &.{}, .owned_strings = &.{}, .stats = .{ .deferred_rows = self.deferred_rows } };
@@ -716,6 +777,7 @@ pub const Core = struct {
                             const pad_b = lnode.style.padding.bottom + lnode.style.border_width;
                             const avail_w = @max(f.w - pad_l - pad_r, 0.0);
                             const avail_h = @max(f.h - pad_t - pad_b, 0.0);
+                            if (ls.viewport_w != avail_w or ls.viewport_h != avail_h) ls.resized = true;
                             if (ls.viewport_w != avail_w) {
                                 ls.keepPosition();
                                 ls.markAllDirty();
@@ -756,7 +818,7 @@ pub const Core = struct {
                                     extra.height = self.taffy.getLayout(wrapper.taffy_id).h;
                                 }
                             }
-                            ls.settleOffset();
+                            try self.settleList(lnode.id, ls);
                             const first = self.pending_list_binds.items.len;
                             ls.paced = self.paced_lists;
                             ls.budget = self.frame_budget;
@@ -816,7 +878,7 @@ pub const Core = struct {
                                 }
                             }
                             // Measured heights may expose another row in this batch.
-                            ls.settleOffset();
+                            try self.settleList(lnode.id, ls);
                             self.deferred_rows += ls.deferredRows();
                             if (ls.windowChanged()) self.list_cells_dirty = true;
                         }
@@ -869,6 +931,16 @@ pub const Core = struct {
             if (!child.tag.isOverlay()) continue;
             item.insert.portal_root = self.windowRoot(child);
         };
+        // Complete after the whole measurement batch, including the last
+        // frame of a moving index. Hidden or detached targets also expire.
+        var remaining = self.scroll_motions.count();
+        while (remaining != 0) {
+            remaining -= 1;
+            const motion = &self.scroll_motions.values()[remaining];
+            if (self.theme.reduce_motion or self.scrollTime() -| motion.start >= ScrollMotion.duration) {
+                self.scroll_motions.swapRemoveAt(remaining);
+            } else motion.previous = self.scrollTime();
+        }
         self.choices_dirty = false;
         if (self.timing) |t| t.diff = t.lap();
         const splitters = try self.splitter_updates.toOwnedSlice(self.alloc);
@@ -1188,6 +1260,7 @@ pub const Core = struct {
                     }
                     self.taffy.remove(n.taffy_id);
                     if (n.tag == .list) self.list_cells_dirty = true;
+                    _ = self.scroll_motions.swapRemove(del.id);
                     if (n.tag == .popup) _ = self.popups.orderedRemove(del.id);
                     n.deinit(self.alloc);
                     self.slots.items[del.id] = null;
@@ -1399,6 +1472,10 @@ pub const Core = struct {
             },
             .scroll_to => |cmd| {
                 const node = self.getNodeMut(cmd.id) orelse return;
+                if (node.tag != .list and (node.tag != .scroll or cmd.target != .pixel)) return;
+                if (cmd.animated and !self.theme.reduce_motion) {
+                    try self.scroll_motions.put(self.alloc, cmd.id, ScrollMotion.init(cmd.target, self.scrollTime()));
+                } else _ = self.scroll_motions.swapRemove(cmd.id);
                 if (node.list_state) |ls| {
                     // Re-evaluate at each measurement pass, even for a ref called
                     // during mount, without invalidating the outer Taffy tree.
@@ -1420,6 +1497,14 @@ pub const Core = struct {
             .list_follow => |cmd| {
                 const node = self.getNodeMut(cmd.id) orelse return;
                 const ls = node.list_state orelse return;
+                if (!cmd.animated or cmd.threshold == null) {
+                    if (self.scroll_motions.get(cmd.id)) |motion| {
+                        if (motion.target == .end) {
+                            if (cmd.threshold != null) ls.initial = .end;
+                            _ = self.scroll_motions.swapRemove(cmd.id);
+                        }
+                    }
+                }
                 ls.follow_animated = cmd.animated;
                 if (ls.follow_end != cmd.threshold) {
                     ls.follow_end = cmd.threshold;
@@ -1725,7 +1810,12 @@ pub const Core = struct {
                 node.last_scroll_content_size = c_sz;
                 try items.append(self.alloc, .{ .scroll_content_size = .{ .id = id, .size = c_sz } });
             }
-            const y = std.math.clamp(node.pending_y orelse node.scroll_y, 0, @max(0, c_sz.h - new_frame.h));
+            const limit = @max(0, c_sz.h - new_frame.h);
+            var y = std.math.clamp(node.pending_y orelse node.scroll_y, 0, limit);
+            if (self.scroll_motions.get(id)) |motion| {
+                const to = std.math.clamp(motion.target.pixel, 0, limit);
+                y = if (self.theme.reduce_motion) to else @min(limit, motion.sample(self.scrollTime(), node.scroll_y, to));
+            }
             node.pending_y = null;
             try self.commitScroll(node, y, items, true);
         }
@@ -1879,7 +1969,7 @@ pub const Core = struct {
                     else => false,
                 } else false;
                 ls.finishLayout();
-                try self.commitScroll(node, ls.scroll_offset_y, items, explicit);
+                try self.commitScroll(node, ls.scroll_offset_y, items, explicit or self.scroll_motions.contains(id));
                 if (self.list_edge) |hook| {
                     const flags = ls.loadEdges();
                     if (flags != 0) try hook.queue(hook.ptr, id, flags);

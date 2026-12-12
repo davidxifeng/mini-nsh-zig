@@ -2280,6 +2280,44 @@ test "engine: timeout wakes idle thread and releases outstanding tasks on shutdo
     try testing.expect(h.fired.load(.acquire));
 }
 
+test "animated list frames stop after landing or user input and skip outer layout" {
+    const alloc = testing.allocator;
+    var mock = core.mount.MockTextEngine{};
+    var sink = RecordingSink.init(alloc);
+    defer sink.deinit(mock.engine());
+    const eng = try core.engine.Engine.init(alloc, .{ .w = 100, .h = 100 }, mock.engine(), sink.sink());
+    defer eng.deinit();
+    eng.core.tasks.virtual_ns = 0;
+    const rt = try js.quickjs.QuickJsRuntime.init(alloc, &eng.ui);
+    defer rt.deinit();
+    const code = try tsx.compile(alloc,
+        \\import { mount, List, Text } from "nsh";
+        \\mount(() => <List itemHeight={20} each={Array.from({length:100}, (_,i)=>i)} style={{height:100}}>
+        \\  {row => <Text>{row()}</Text>}
+        \\</List>);
+    );
+    defer alloc.free(code);
+    try rt.evalModule("scroll.js", code);
+    _ = try eng.commitAndSubmit();
+    try eng.core.pushOp(.{ .scroll_to = .{ .id = 2, .target = .{ .pixel = 800 }, .animated = true } });
+    _ = try eng.commitAndSubmit();
+    try testing.expect(sink.lastBatch().wants_frame);
+    eng.core.tasks.virtual_ns = 150 * std.time.ns_per_ms;
+    const mid = try eng.stepEvent(.frame);
+    try testing.expect(!mid.layout_ran);
+    try testing.expectEqual(700, eng.core.getNode(2).?.scroll_y);
+    try testing.expect(sink.lastBatch().wants_frame);
+    eng.core.tasks.virtual_ns = 300 * std.time.ns_per_ms;
+    _ = try eng.stepEvent(.frame);
+    try testing.expectEqual(800, eng.core.getNode(2).?.scroll_y);
+    try testing.expect(!sink.lastBatch().wants_frame);
+    try eng.core.pushOp(.{ .scroll_to = .{ .id = 2, .target = .{ .pixel = 0 }, .animated = true } });
+    _ = try eng.commitAndSubmit();
+    _ = try eng.stepEvent(.{ .scroll = .{ .id = 2, .offset_y = 675, .viewport_h = 100 } });
+    try testing.expect(!sink.lastBatch().wants_frame);
+    try rt.checkCallbacks();
+}
+
 test "timer heap releases cancelled tasks and skips missed interval bursts" {
     const alloc = testing.allocator;
     var mock = core.mount.MockTextEngine{};

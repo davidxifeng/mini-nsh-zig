@@ -66,6 +66,7 @@ pub const ListState = struct {
     follow_end: ?f32 = null,
     follow_animated: bool = false,
     last_end: ?f32 = null,
+    resized: bool = false,
     baseline: f32 = 0,
     reading: ?ops.ScrollAnchor = null,
     start_threshold: ?f32 = null,
@@ -282,6 +283,7 @@ pub const ListState = struct {
         if (self.viewport_h <= 0) return;
         self.last_end = @floatCast(@max(0, self.totalHeight() - self.viewport_h));
         self.reading = null;
+        self.resized = false;
         if (self.item_count > 0) self.initial = null;
     }
 
@@ -292,12 +294,15 @@ pub const ListState = struct {
         return distance <= slack and (limit > old or (self.bottom and distance >= 0 and distance <= 2));
     }
 
-    pub fn settleOffset(self: *ListState) void {
-        if (self.viewport_h <= 0) return;
+    /// Resolve against the latest measured extent. Only substantial growth
+    /// can request an animated follow. Initial positioning and reflow snap.
+    pub fn settleOffset(self: *ListState, command: ?ops.ScrollTarget) bool {
+        if (self.viewport_h <= 0) return false;
         self.leading = 0;
         if (self.bottom) self.leading = @floatCast(@max(0, self.viewport_h - self.totalHeight()));
         const limit = @max(0, self.totalHeight() - self.viewport_h);
-        const target: f64 = if (self.initial) |start| switch (start) {
+        const follow = command == null and self.shouldFollow(limit);
+        const target: f64 = if (command) |start| switch (start) {
             .end => limit,
             .pixel => |px| px,
             .aligned => |a| blk: {
@@ -309,8 +314,13 @@ pub const ListState = struct {
             },
             .anchor => |a| self.itemTop(@min(a.index, self.item_count)) + a.offset,
             .index => |i| self.itemTop(@min(i, self.item_count)),
-        } else if (self.shouldFollow(limit)) limit else if (self.reading) |a| self.itemTop(@min(a.index, self.item_count)) + a.offset else self.baseline;
+        } else if (follow) limit else if (self.reading) |a|
+            self.itemTop(@min(a.index, self.item_count)) + a.offset
+        else
+            self.baseline;
         self.scroll_offset_y = @floatCast(@min(limit, @max(0, target)));
+        return follow and self.last_end != null and self.follow_end != null and
+            self.follow_animated and !self.resized and limit - self.baseline >= self.viewport_h * 0.25;
     }
 
     pub fn position(self: *const ListState) ?ops.ScrollAnchor {
