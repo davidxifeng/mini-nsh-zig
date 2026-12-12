@@ -50,7 +50,7 @@ fi
 
 mkdir -p .cache
 "$app" --headless --tsx tests/compat/Selectors.tsx --press-id branch --expect-absent First \
-  --expect-text Second --press-id reset --expect-text First --expect-absent Second
+  --expect-text-contains econ --expect-text Second --press-id reset --expect-text First --expect-absent Second
 reject_selector() {
   local expected="$1"
   shift
@@ -67,6 +67,9 @@ reject_selector AmbiguousFrame --expect-frame "same 0 0 10 10"
 reject_selector FrameMismatch --expect-frame "start 9999 0 10 10"
 reject_selector InvalidFrame --expect-frame "start 0~-1 0 10 10"
 reject_selector TestTargetPresent --expect-absent First
+reject_selector TestTargetMissing --expect-text irs
+reject_selector TestTargetMissing --expect-text-contains idden
+reject_selector EmptyTextPattern --expect-text-contains ""
 reject_selector TestTargetMissing --press-id disabled
 reject_selector TestTargetMissing --press-id start --press-id branch
 reject_selector TestTargetMissing --press-id start --press-id start

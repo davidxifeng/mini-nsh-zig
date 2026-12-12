@@ -48,6 +48,7 @@ pub const Step = union(enum) {
     zoom_id: []const u8,
     scroll_id: []const u8,
     expect_text: []const u8,
+    expect_text_contains: []const u8,
     expect_offset: []const u8,
     mouse: []const u8,
     touch: []const u8,
@@ -117,6 +118,7 @@ pub const Step = union(enum) {
         if (std.mem.eql(u8, arg, "--expect-style")) return .expect_style;
         if (std.mem.eql(u8, arg, "--expect-frame")) return .expect_frame;
         if (std.mem.eql(u8, arg, "--expect-text")) return .expect_text;
+        if (std.mem.eql(u8, arg, "--expect-text-contains")) return .expect_text_contains;
         if (std.mem.eql(u8, arg, "--expect-absent")) return .expect_absent;
         return null;
     }
@@ -837,7 +839,11 @@ pub const Plan = struct {
                 if (args.next() != null) return error.InvalidFrame;
                 continue;
             }
-            const match = try find(&eng.core, label, step == .press or step == .press_id, step == .press_id);
+            const press = step == .press or step == .press_id;
+            const match = if (step == .expect_text_contains)
+                try findTarget(&eng.core, label, false, .contains)
+            else
+                try find(&eng.core, label, press, step == .press_id);
             if (step == .expect_absent) {
                 if (match != null) {
                     std.debug.print("[test] unexpected mounted text '{s}'\n", .{label});
@@ -849,7 +855,7 @@ pub const Plan = struct {
                 std.debug.print("[test] {s} target missing or disabled: '{s}'\n", .{ @tagName(step), label });
                 return error.TestTargetMissing;
             };
-            if (step != .expect_text) {
+            if (press) {
                 _ = try eng.stepEvent(.{ .press = target });
                 if (runtime) |rt| try rt.checkCallbacks();
             }
@@ -881,7 +887,7 @@ fn inputStep(eng: *core.engine.Engine, step: Step, label: []const u8) !void {
     } else if (text_arg) std.mem.indexOfScalar(u8, label, ' ') orelse label.len else label.len;
     const selector = if (quoted) try std.mem.concat(eng.alloc, u8, &.{ "label:", label[7 .. sep - 1] }) else label[0..sep];
     defer if (quoted) eng.alloc.free(selector);
-    const id = try findTarget(&eng.core, selector, false, true, true) orelse return error.TestTargetMissing;
+    const id = try findTarget(&eng.core, selector, false, .input) orelse return error.TestTargetMissing;
     const node = eng.core.getNode(id) orelse return error.TestTargetMissing;
     if (node.tag != .input and !((step == .focus_id or step == .blur_id) and (node.tag == .editor or node.choice.focusable() or node.choice.isMember() or node.access.canFocus(node.event_mask.press) or node.slider_state != null))) return error.ExpectedInput;
     const value = if (sep == label.len) "" else label[sep + 1 ..];
@@ -946,10 +952,13 @@ fn scrollTarget(tree: *const core.Core, selector: []const u8, allow_child: bool)
 }
 
 fn find(tree: *const core.Core, label: []const u8, press: bool, by_id: bool) !?ops.NodeId {
-    return findTarget(tree, label, press, by_id, false);
+    return findTarget(tree, label, press, if (by_id) .id else .text);
 }
 
-fn findTarget(tree: *const core.Core, label: []const u8, press: bool, by_id: bool, input: bool) !?ops.NodeId {
+fn findTarget(tree: *const core.Core, label: []const u8, press: bool, kind: enum { text, contains, id, input }) !?ops.NodeId {
+    if (kind == .contains and label.len == 0) return error.EmptyTextPattern;
+    const input = kind == .input;
+    const by_id = kind == .id or input;
     const image_label = by_id and std.mem.startsWith(u8, label, "image:label:");
     const by_label = by_id and std.mem.startsWith(u8, label, "label:");
     const hidden = by_id and std.mem.startsWith(u8, label, "hidden:") and !press;
@@ -966,7 +975,12 @@ fn findTarget(tree: *const core.Core, label: []const u8, press: bool, by_id: boo
         } else if (by_id) {
             const ids = if (tree.test_ids) |*ids| ids else continue;
             if (!std.mem.eql(u8, if (hidden) label[7..] else label, ids.get(candidate.id) orelse continue)) continue;
-        } else if (candidate.tag != .text or !std.mem.eql(u8, label, candidate.text_content)) continue;
+        } else {
+            if (candidate.tag != .text) continue;
+            if (kind == .contains) {
+                if (std.mem.indexOf(u8, candidate.text_content, label) == null) continue;
+            } else if (!std.mem.eql(u8, label, candidate.text_content)) continue;
+        }
         var node = tree.getNode(candidate.id).?;
         var target: ?ops.NodeId = if (press) null else candidate.id;
         while (true) {
