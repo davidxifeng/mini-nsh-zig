@@ -284,6 +284,7 @@ def full_notebook(directory):
         ready = ["--await-native", "5000", "--expect-window-title", "StoatMD — vault"]
         persisted = r'document-editor {"expect":"# TestTitle\n桜 🍎 sample"}'
         run(*flags, mode, source, *ready, "--expect-text", "note",
+            "--expect-layer", "parent:window-bar gradients 1", "--expect-layer", "parent:window-bar gradientStops 2",
             "--expect-layer", "parent:sidebar-footer borderTop 1", "--expect-layer", "parent:sidebar-footer borderLeft 0",
             "--expect-layer", "workspace-canvas shadows 3", "--expect-layer", "workspace-canvas clipped 1",
             "--expect-layer", "workspace-canvas shadowAttached 1", "--expect-layer", "workspace-canvas shadowMask 0",

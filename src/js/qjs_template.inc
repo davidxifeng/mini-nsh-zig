@@ -26,7 +26,10 @@ static void free_scratch(JSRuntime* rt, HostTemplate* t) {
         if (n->text.ptr) JS_FreeCStringRT(rt, n->text.ptr);
         if (n->classes.ptr) JS_FreeCStringRT(rt, n->classes.ptr);
         if (n->test_id.ptr) JS_FreeCStringRT(rt, n->test_id.ptr);
-        if (n->style) js_free_rt(rt,n->style->shadows);
+        if (n->style) {
+            js_free_rt(rt,n->style->shadows);
+            js_free_rt(rt,n->style->gradients);
+        }
         js_free_rt(rt, n->style);
     }
     js_free_rt(rt, t);

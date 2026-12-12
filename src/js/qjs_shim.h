@@ -6,6 +6,7 @@
 #include "../core/paragraph.h"
 #include "../core/outline.h"
 #include "../core/shadow.h"
+#include "../core/gradient.h"
 #include "../core/borders.h"
 #include "../core/transition.h"
 #include <stdint.h>
@@ -129,6 +130,9 @@ typedef struct NshJsStyle {
     NshJsStateStyle active_style;
     NshJsStateStyle focus_style;
     NshJsStateStyle disabled_style;
+    NshGradientStop *gradients;
+    size_t gradient_count;
+    uint8_t has_gradients;
     NshShadow *shadows;
     size_t shadow_count;
     uint8_t has_shadows;

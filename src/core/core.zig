@@ -75,6 +75,7 @@ const Node = struct {
     children_dirty: bool = false,
     visual_dirty: bool = true,
     shadows_dirty: bool = false,
+    gradients_dirty: bool = false,
     text_dirty: bool = false,
     image_dirty: bool = false,
     image_revision: u32 = 0,
@@ -146,7 +147,7 @@ const Node = struct {
             ls.deinit(alloc);
             alloc.destroy(ls);
         }
-        if (self.inline_style) |style| alloc.free(style.shadows);
+        if (self.inline_style) |style| style.freeLayers(alloc);
         alloc.free(self.label);
         alloc.free(self.text_runs);
         if (self.text_content.len > 0) alloc.free(self.text_content);
@@ -407,7 +408,7 @@ pub const Core = struct {
         if (self.has_owned_ops) {
             for (self.pending_ops.items) |op| switch (op) {
                 .create_template => |t| t.template.release(),
-                .set_style => |st| self.alloc.free(st.style.shadows),
+                .set_style => |st| st.style.freeLayers(self.alloc),
                 .set_text => |st| self.alloc.free(st.runs),
                 else => {},
             };
@@ -449,11 +450,11 @@ pub const Core = struct {
             },
             .set_style => |st| {
                 var copy = st;
-                if (st.style.shadows.len != 0) {
-                    copy.style.shadows = try self.alloc.dupe(@import("shadow.zig").Layer, st.style.shadows);
+                if (st.style.shadows.len != 0 or st.style.gradients.len != 0) {
+                    try copy.style.copyLayers(self.alloc);
                     self.has_owned_ops = true;
                 }
-                errdefer self.alloc.free(copy.style.shadows);
+                errdefer copy.style.freeLayers(self.alloc);
                 try self.pending_ops.append(self.alloc, .{ .set_style = copy });
             },
             .set_text => |st| {
@@ -780,6 +781,7 @@ pub const Core = struct {
         errdefer {
             for (items.items) |item| if (item == .visual_style) {
                 if (item.visual_style.shadows) |layers| self.alloc.free(layers);
+                if (item.visual_style.gradients) |stops| self.alloc.free(stops);
             };
             items.deinit(self.alloc);
         }
@@ -1162,9 +1164,7 @@ pub const Core = struct {
                 if (src.theme_revision != self.theme_revision) classes = tailwind.parseWithTheme(source, &self.theme);
             }
             var inl = if (src.style) |style| style.* else null;
-            if (inl) |*decl| if (decl.shadows.len != 0) {
-                decl.shadows = try self.alloc.dupe(@import("shadow.zig").Layer, decl.shadows);
-            };
+            if (inl) |*decl| try decl.copyLayers(self.alloc);
             const style = effectiveStyle(classes, inl);
             self.slots.items[id] = .{
                 .id = id,
@@ -1174,6 +1174,7 @@ pub const Core = struct {
                 .style = style,
                 .inline_style = inl,
                 .shadows_dirty = style.shadows.len != 0,
+                .gradients_dirty = style.gradients.len != 0,
                 .class_parsed = classes,
                 .interaction = .{ .disabled = src.disabled },
                 .events_dirty = inl != null or classes != null or src.disabled,
@@ -1448,6 +1449,14 @@ pub const Core = struct {
                 const old = if (node.inline_style) |decl| decl.shadows else &.{};
                 const changed = !std.mem.eql(u8, std.mem.sliceAsBytes(old), std.mem.sliceAsBytes(next.shadows));
                 next.shadows = if (changed) try self.alloc.dupe(@import("shadow.zig").Layer, next.shadows) else old;
+                const prev = if (node.inline_style) |decl| decl.gradients else &.{};
+                const new_stops = !std.mem.eql(u8, std.mem.sliceAsBytes(prev), std.mem.sliceAsBytes(next.gradients));
+                if (new_stops) {
+                    errdefer if (changed) self.alloc.free(next.shadows);
+                    next.gradients = try self.alloc.dupe(@import("gradient.zig").Stop, next.gradients);
+                    node.gradients_dirty = true;
+                } else next.gradients = prev;
+                defer if (new_stops) self.alloc.free(prev);
                 defer if (changed) self.alloc.free(old);
                 if (changed) node.shadows_dirty = true;
                 node.inline_style = next;
@@ -2028,20 +2037,27 @@ pub const Core = struct {
         const visual_changed = node.visual_dirty or (if (node.last_visual) |lv| !lv.eql(resolved_visual) else true);
         if (visual_changed) {
             node.visual_dirty = false;
-            if (node.shadows_dirty or node.last_visual == null or !node.last_visual.?.eql(resolved_visual)) {
+            if (node.gradients_dirty or node.shadows_dirty or node.last_visual == null or !node.last_visual.?.eql(resolved_visual)) {
                 // The mount batch crosses threads. Copy layers only on a
                 // changed declaration, independent of hover and opacity.
                 try items.ensureUnusedCapacity(self.alloc, 1);
                 const layers = if (node.shadows_dirty) try self.alloc.dupe(@import("shadow.zig").Layer, node.style.shadows) else null;
-                if (layers) |list| for (list) |*layer| {
-                    if (layer.current == 0) continue;
+                errdefer if (layers) |list| self.alloc.free(list);
+                const stops = if (node.gradients_dirty) try self.alloc.dupe(@import("gradient.zig").Stop, node.style.gradients) else null;
+                if (stops != null or layers != null) {
                     const c = node.style.text_color;
-                    for (&layer.rgba, [_]f32{ c.r, c.g, c.b, c.a }) |*dst, channel|
+                    var rgba: [4]u8 = undefined;
+                    for (&rgba, [_]f32{ c.r, c.g, c.b, c.a }) |*dst, channel|
                         dst.* = @intFromFloat(@round(std.math.clamp(channel, 0, 1) * 255));
-                };
+                    if (layers) |list| for (list) |*layer| {
+                        if (layer.current != 0) layer.rgba = rgba;
+                    };
+                    if (stops) |list| @import("gradient.zig").resolve(list, rgba);
+                }
+                node.gradients_dirty = false;
                 node.shadows_dirty = false;
                 node.last_visual = resolved_visual;
-                items.appendAssumeCapacity(.{ .visual_style = .{ .id = id, .style = resolved_visual, .shadows = layers } });
+                items.appendAssumeCapacity(.{ .visual_style = .{ .id = id, .style = resolved_visual, .shadows = layers, .gradients = stops } });
             }
         }
 
@@ -2264,6 +2280,12 @@ pub const Core = struct {
                 if (merged.height == .auto) merged.height = .{ .px = if (merged.width == .px) merged.width.px * size.h / size.w else size.h };
             }
         }
+        if (merged.gradients.len != 0 and !merged.text_color.eql(old_style.text_color)) {
+            for (merged.gradients) |stop| if (stop.current != 0) {
+                node.gradients_dirty = true;
+                break;
+            };
+        }
         if (merged.shadows.len != 0 and !merged.text_color.eql(old_style.text_color)) {
             for (merged.shadows) |layer| if (layer.current != 0) {
                 node.shadows_dirty = true;
@@ -2369,6 +2391,7 @@ fn mergeInlineStyle(base: ops.Style, inl: ops.Style) ops.Style {
     var out = base;
     const def = ops.Style{};
     out.shadows = inl.shadows;
+    out.gradients = inl.gradients;
     if (inl.z_index) |z| out.z_index = z;
     if (inl.user_select != .unspecified) out.user_select = inl.user_select;
     if (inl.overflow != .unspecified) out.overflow = inl.overflow;

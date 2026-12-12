@@ -555,7 +555,7 @@ test "only changes to border widths affect layout, colors keep the text layout" 
     return error.MissingTextLayout;
 }
 
-test "shadow declarations are copied at enqueue and only republished when changed" {
+test "gradient and shadow declarations are copied at enqueue and only republished when changed" {
     const alloc = testing.allocator;
     var te = core.mount.MockTextEngine{};
     var rec = RecordingSink.init(alloc);
@@ -563,11 +563,16 @@ test "shadow declarations are copied at enqueue and only republished when change
     var eng = try core.engine.Engine.init(alloc, .{ .w = 320, .h = 200 }, te.engine(), rec.sink());
     defer eng.deinit();
     var layers = [_]core.shadow.Layer{.{ .y = 8, .blur = 12 }};
-    var style = core.ops.Style{ .shadows = &layers, .text_color = .white };
+    var stops: [2]core.gradient.Stop = undefined;
+    try testing.expect(core.gradient.parse("linear-gradient(currentColor,transparent)", &stops) == 2);
+    var style = core.ops.Style{ .gradients = &stops, .shadows = &layers, .text_color = .white };
     const id = try eng.ui.view(core.ops.ROOT_ID, style);
+    stops[0].degrees = 90;
     layers[0].blur = 0;
     _ = try eng.commitAndSubmit();
     try testing.expectEqual(12, eng.core.getNode(id).?.style.shadows[0].blur);
+    try testing.expectEqual(180, eng.core.getNode(id).?.style.gradients[0].degrees);
+    stops[0].degrees = 180;
     layers[0].blur = 12;
     style.opacity = 0.5;
     try eng.core.pushOp(.{ .set_style = .{ .id = id, .style = style } });
@@ -575,15 +580,19 @@ test "shadow declarations are copied at enqueue and only republished when change
     try testing.expect(!stats.layout_ran);
     try testing.expectEqual(1, stats.items_emitted);
     try testing.expect(rec.lastBatch().items[0].visual_style.shadows == null);
+    try testing.expect(rec.lastBatch().items[0].visual_style.gradients == null);
     style.text_color = .black;
     try eng.core.pushOp(.{ .set_style = .{ .id = id, .style = style } });
     _ = try eng.commitAndSubmit();
     const updated = rec.lastBatch().items[0].visual_style.shadows.?;
     try testing.expectEqualSlices(u8, &.{ 0, 0, 0, 255 }, &updated[0].rgba);
+    try testing.expectEqualSlices(u8, &.{ 0, 0, 0, 255 }, &rec.lastBatch().items[0].visual_style.gradients.?[0].rgba);
+    style.gradients = &.{};
     style.shadows = &.{};
     try eng.core.pushOp(.{ .set_style = .{ .id = id, .style = style } });
     _ = try eng.commitAndSubmit();
     try testing.expectEqual(0, rec.lastBatch().items[0].visual_style.shadows.?.len);
+    try testing.expectEqual(0, rec.lastBatch().items[0].visual_style.gradients.?.len);
 }
 
 test "zIndex changes one native insertion without moving flex siblings or remeasuring text" {

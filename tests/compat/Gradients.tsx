@@ -1,0 +1,15 @@
+import { mount, signal, View } from "nsh";
+
+const stage = signal(0);
+mount(() => <View style={{width:200,height:260,backgroundColor:"white"}}>
+  <View testID="wash" style={{width:200,height:80,borderRadius:20,backgroundColor:"blue",
+      backgroundImage:stage()===2?"none":"linear-gradient(180deg, rgba(255,255,255,1), transparent)"}}>
+    <View style={{width:30,height:20,marginLeft:80,marginTop:16,backgroundColor:"red"}}/>
+  </View>
+  <View testID="line" style={{width:stage()?100:200,height:40,backgroundColor:"#000",color:stage()?"#ff0000":"#00ffff",
+    backgroundImage:"linear-gradient(90deg, transparent, currentColor, transparent)"}}/>
+  <View testID="stack" style={{width:200,height:60,
+    backgroundImage:"linear-gradient(to right, red 0% 50%, transparent 50%), linear-gradient(blue, blue)"}}/>
+  <View testID="angle" style={{width:200,height:60,backgroundImage:"linear-gradient(to bottom right, black, white)"}}/>
+  <View testID="next" onPress={() => stage.set(stage()+1)}/>
+</View>);

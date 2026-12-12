@@ -433,6 +433,7 @@ declare module "nsh" {
     inset?: boolean;
   }
   export interface Style {
+    backgroundImage?: string;
     boxShadow?: string | BoxShadowLayer[];
     borderTopWidth?: number;
     borderTopColor?: Color;

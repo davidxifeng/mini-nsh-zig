@@ -39,6 +39,7 @@
 @end
 
 @class NshWindowPress;
+@class NshGradientLayer;
 @interface NshHostView : NSView <NSTextFieldDelegate, NSTextViewDelegate>
 @property (nonatomic, assign) uint32_t nodeId;
 @property (nonatomic, assign) uint8_t tagKind;
@@ -85,6 +86,7 @@
 @property (nonatomic,strong) NshOutlineLayer *outlineLayer;
 @property (nonatomic,strong) NshBorderLayer *borderLayer;
 @property (nonatomic,strong) NshShadows *shadows;
+@property (nonatomic,strong) NSMutableArray<NshGradientLayer *> *gradients;
 @property (nonatomic,copy) NSString *axText;
 @property (nonatomic) CGFloat dragStripHeight;
 @property (nonatomic,strong) NshWindowPress *windowPress;
@@ -1277,12 +1279,14 @@ static CGFloat cornerRadiusForSize(CGFloat radius, NSSize size) {
 
 #include "outline.inc"
 #include "borders.inc"
+#include "gradients.inc"
 
 static void apply_frame_immediate(NshHostView* v, NSRect rect) {
     v.frame = rect;
     if (v.paint.radius > 0) v.layer.cornerRadius = cornerRadiusForSize(v.paint.radius, rect.size);
     if (v.outlineLayer) outline_geometry(v);
     if (v.borderLayer) border_geometry(v);
+    if (v.gradients) gradient_geometry(v);
     if (v.shadows) shadow_geometry(v);
     CGFloat w = rect.size.width;
     CGFloat h = rect.size.height;
@@ -1348,6 +1352,7 @@ static void apply_visual_immediate(NshHostView* v, NshPaint paint) {
     CGFloat radius = cornerRadiusForSize(paint.radius, v.bounds.size);
     BOOL changed = v.layer.cornerRadius != radius;
     v.layer.cornerRadius = radius;
+    if (changed && v.gradients) gradient_geometry(v);
     if (changed && v.outlineLayer) outline_geometry(v);
     if (v.borderLayer) border_geometry(v);
     outline_clip(v);

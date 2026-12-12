@@ -144,6 +144,10 @@ export fn nsh_transition_parse(spec: *core.transition.Spec, field: u8, str: [*]c
     spec.parse(field, str[0..len]);
 }
 
+export fn nsh_parse_gradients(src: [*]const u8, len: usize, out: [*]core.gradient.Stop, cap: usize) usize {
+    return core.gradient.parse(src[0..len], out[0..cap]) orelse 0;
+}
+
 export fn nsh_parse_shadows(src: [*]const u8, len: usize, out: [*]core.shadow.Layer, cap: usize) usize {
     return core.shadow.parse(src[0..len], out[0..cap]) orelse 0;
 }
@@ -470,6 +474,9 @@ const NshJsStyle = extern struct {
     active_style: NshJsStateStyle,
     focus_style: NshJsStateStyle,
     disabled_style: NshJsStateStyle,
+    gradients: ?[*]const core.gradient.Stop,
+    gradient_count: usize,
+    has_gradients: u8,
     shadows: ?[*]const core.shadow.Layer,
     shadow_count: usize,
     has_shadows: u8,
@@ -1136,7 +1143,7 @@ pub const QuickJsRuntime = struct {
                 .style = if (src.style) |raw| blk: {
                     const style = try arena.create(ops.Style);
                     style.* = decodeStyle(.{}, raw);
-                    style.shadows = try arena.dupe(core.shadow.Layer, style.shadows);
+                    try style.copyLayers(arena);
                     break :blk style;
                 } else null,
                 .classes = if (src.classes.bytes()) |classes| blk: {
@@ -1351,6 +1358,7 @@ pub const QuickJsRuntime = struct {
         }
         if (js_st.has_flex_grow != 0) style.flex_grow = js_st.flex_grow;
         if (js_st.has_flex_shrink != 0) style.flex_shrink = js_st.flex_shrink;
+        if (js_st.has_gradients != 0) style.gradients = if (js_st.gradients) |ptr| ptr[0..js_st.gradient_count] else &.{};
         if (js_st.has_shadows != 0) style.shadows = if (js_st.shadows) |ptr| ptr[0..js_st.shadow_count] else &.{};
         if (js_st.has_z_index != 0) style.z_index = js_st.z_index;
         if (js_st.user_select != 0) style.user_select = @fromBackingInt(js_st.user_select);

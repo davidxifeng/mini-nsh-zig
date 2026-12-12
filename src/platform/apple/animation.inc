@@ -69,6 +69,15 @@ double macos_animation_read(NshMacSurface *surface, uint32_t id, uint8_t field) 
         case 33: return layer.backgroundColor ? CGColorGetAlpha(layer.backgroundColor) : 0;
         case 34: return layer.cornerRadius;
         case 35: return surface->views[@(id)].motion != nil;
+        case 36: return surface->views[@(id)].gradients.count;
+        case 37: return surface->views[@(id)].gradients.firstObject.colors.count;
+        case 38: return surface->views[@(id)].gradients.firstObject.endPoint.x;
+        case 39: return surface->views[@(id)].gradients.firstObject.endPoint.y;
+        case 40: return surface->views[@(id)].gradients.firstObject.bounds.size.width;
+        case 41: {
+            CGColorRef first = (__bridge CGColorRef)surface->views[@(id)].gradients.firstObject.colors.firstObject;
+            return first ? CGColorGetComponents(first)[0] : NAN;
+        }
         case 30: case 31: {
             NshHostView *host = surface->views[@(id)];
             NSRect rect = host.inputArea ? host.inputArea.enclosingScrollView.frame :

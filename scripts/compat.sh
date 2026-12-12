@@ -103,6 +103,13 @@ run_case tests/compat/NestedText.tsx --viewport 320x200 \
   --editor 'conditional {"span":{"at":3,"bold":true}}' --press-id next \
   --editor 'conditional {"expect":"声🌸桜音","span":{"at":4,"bold":true}}' --press-id next \
   --editor 'conditional {"expect":"声🌸桜音","span":{"at":4,"bold":false}}'
+run_case tests/compat/Gradients.tsx --viewport 200x260 \
+  --expect-layer 'wash gradients 1' --expect-layer 'wash gradientEndY 1' --expect-layer 'wash gradientRed 1' \
+  --expect-layer 'line gradientStops 3' --expect-layer 'line gradientEndX 1' --expect-layer 'line gradientRed 0' \
+  --expect-layer 'stack gradients 2' --expect-layer 'stack gradientStops 3' \
+  --expect-layer 'angle gradientEndX 0.58257' --expect-layer 'angle gradientEndY 1.41743' \
+  --press-id next --expect-layer 'line gradientWidth 100' --expect-layer 'line gradientRed 1' \
+  --press-id next --expect-layer 'wash gradients 0' --expect-layer 'stack gradients 2'
 run_case tests/compat/Transitions.tsx --reduce-motion off \
   --expect-layer "fade transitioning 0" --press-id change --expect-layer "fade opacity 1" \
   --expect-layer "fade width 120" --expect-layer "fade backgroundRed 1" --expect-layer "instant opacity 0.25" \

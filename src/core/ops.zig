@@ -284,6 +284,7 @@ pub const Style = struct {
     user_select: UserSelect = .unspecified,
     z_index: ?i32 = null,
     shadows: []const @import("shadow.zig").Layer = &.{},
+    gradients: []const @import("gradient.zig").Stop = &.{},
     // Layout
     absolute: ?bool = null,
     // Clockwise from top. Distinguish an unspecified edge from explicit auto.
@@ -397,6 +398,18 @@ pub const Style = struct {
             a.gap_w == b.gap_w and
             a.gap_h == b.gap_h and
             a.borders().eql(b.borders());
+    }
+
+    pub fn copyLayers(self: *Style, alloc: std.mem.Allocator) !void {
+        const layers = try alloc.dupe(@import("shadow.zig").Layer, self.shadows);
+        errdefer alloc.free(layers);
+        self.gradients = try alloc.dupe(@import("gradient.zig").Stop, self.gradients);
+        self.shadows = layers;
+    }
+
+    pub fn freeLayers(self: *const Style, alloc: std.mem.Allocator) void {
+        alloc.free(self.shadows);
+        alloc.free(self.gradients);
     }
 
     pub fn resolveVisual(self: Style, state: InteractionState) VisualStyle {

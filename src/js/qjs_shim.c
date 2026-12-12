@@ -833,6 +833,22 @@ static void parse_style_obj(JSContext* ctx, JSValue obj, NshJsStyle* st) {
         }
         JS_FreeValue(ctx,value);
     }
+    JSValue image = JS_GetPropertyStr(ctx,obj,"backgroundImage");
+    if (!JS_IsUndefined(image)) st->has_gradients = 1;
+    if (JS_IsString(image)) {
+        size_t len;
+        const char *s = JS_ToCStringLen(ctx,&len,image);
+        if (s && len && strcmp(s,"none")) {
+            // At most two positions per color. Functional colors can add
+            // extra commas, so this remains an upper bound.
+            size_t cap = 2;
+            for (size_t i=0;i<len;i++) if (s[i] == ',') cap+=2;
+            st->gradients = js_malloc(ctx,sizeof(NshGradientStop)*cap);
+            if (st->gradients) st->gradient_count = nsh_parse_gradients(s,len,st->gradients,cap);
+        }
+        if (s) JS_FreeCString(ctx,s);
+    }
+    JS_FreeValue(ctx,image);
     JSValue shadows = JS_GetPropertyStr(ctx,obj,"boxShadow");
     parse_shadows(ctx,shadows,st);
     JS_FreeValue(ctx,shadows);
@@ -1156,6 +1172,7 @@ static JSValue js_set_style(JSContext* ctx, JSValue this_val, int argc, JSValue*
     bind_animated_style(rt, id, argv[1]);
     rt->cbs.set_style(rt->userdata, id, &st);
     js_free(ctx,st.shadows);
+    js_free(ctx,st.gradients);
     return JS_UNDEFINED;
 }
 
@@ -1526,12 +1543,14 @@ static void apply_rt_prop(JSContext* ctx, NshQjsRuntime* rt, uint32_t id, const 
         parse_style_obj(ctx, val, &st);
         nsh_list_content(rt->userdata, id, &st, "", 0);
         js_free(ctx,st.shadows);
+        js_free(ctx,st.gradients);
     } else if (strcmp(name, "style") == 0) {
         NshJsStyle st;
         parse_style_obj(ctx, val, &st);
         bind_animated_style(rt, id, val);
         rt->cbs.set_style(rt->userdata, id, &st);
         js_free(ctx,st.shadows);
+        js_free(ctx,st.gradients);
     } else if (!strcmp(name, "accessibilityLabel") || !strcmp(name, "accessibilityDescription") || !strcmp(name, "__choiceValue")) {
         size_t len = 0;
         const char *s = JS_IsString(val) ? JS_ToCStringLen(ctx, &len, val) : NULL;

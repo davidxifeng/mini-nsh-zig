@@ -35,6 +35,25 @@ def pixel(image, x, y, expected, tolerance=35):
     assert max(abs(a - b) for a, b in zip(actual, expected)) < tolerance, (x, y, actual, expected)
 
 
+def gradients(mode, entry, shot):
+    for stage in range(3):
+        run("--headless", mode, entry, "--viewport", "200x260",
+            *(["--press-id", "next"] * stage), "--screenshot", shot)
+        with Image.open(shot) as png:
+            image = srgb(png).resize((200, 260))
+        pixel(image, 0, 0, (255, 255, 255))
+        pixel(image, 100, 22, (255, 0, 0))
+        pixel(image, 40, 6, (0, 0, 255) if stage == 2 else (235, 235, 255))
+        pixel(image, 40, 40, (0, 0, 255) if stage == 2 else (128, 128, 255))
+        pixel(image, 40, 76, (0, 0, 255))
+        pixel(image, 50 if stage else 100, 95, (255, 0, 0) if stage else (0, 255, 255), 50)
+        pixel(image, 1, 95, (0, 0, 0))
+        # Core Animation dithers saturated gradients in the display profile.
+        # Check which opaque layer wins on both sides of the hard stop.
+        pixel(image, 25, 150, (255, 0, 0), 60)
+        pixel(image, 175, 150, (0, 0, 255), 60)
+
+
 def borders(mode, entry, shot):
     run("--headless", mode, entry, "--viewport", "220x320", "--screenshot", shot)
     with Image.open(shot) as png:
@@ -102,7 +121,7 @@ def sakura(mode, entry, shot):
 with tempfile.TemporaryDirectory() as tmp:
     root = Path(tmp)
     shot = root / "frame.png"
-    for test in [borders, shadows, canvas] + ([sakura] if args.sakura else []):
+    for test in [gradients, borders, shadows, canvas] + ([sakura] if args.sakura else []):
         entry = repo / "tests/compat" / (test.__name__.capitalize() + ".tsx")
         if test == sakura:
             for path in ("nsh.json", "theme.json", "src/ui/motion.ts", "src/ui/Primitives.tsx",
