@@ -197,7 +197,7 @@ uint8_t macos_shell_test(void *owner, const uint8_t *bytes, size_t len, bool emi
             else return 0;
             return 2;
         }
-        NSDictionary *state = @{@"window":found.key, @"title":w.title, @"width":@(NSWidth(w.contentView.bounds)),
+        NSDictionary *state = @{@"window":found.key, @"appearance":scene_scheme(w), @"title":w.title, @"width":@(NSWidth(w.contentView.bounds)),
              @"height":@(NSHeight(w.contentView.bounds)), @"shown":@(found.shown), @"pointerEvents":found.attrs[@"pointerEvents"] ?: @"auto"};
         for (NSString *key in test) if (![state[key] isEqual:test[key]]) return 0;
         return 1;
@@ -207,7 +207,7 @@ uint8_t macos_shell_test(void *owner, const uint8_t *bytes, size_t len, bool emi
         return [shell.tray check:test] ? 1 : 0;
     }
     if (!emit) {
-        NSDictionary *state = @{@"quitMode":shell.mode,@"hidden":@(shell.hidden),@"quit":@(shell.finished),@"shortcuts":@(shell.keys.byStroke.count),@"windows":@(shell.scenes.count)};
+        NSDictionary *state = @{@"appearance":scene_scheme(shell.window), @"quitMode":shell.mode,@"hidden":@(shell.hidden),@"quit":@(shell.finished),@"shortcuts":@(shell.keys.byStroke.count),@"windows":@(shell.scenes.count)};
         for (NSString *key in test) if (![state[key] isEqual:test[key]]) return 0;
     } else {
         NSString *name = test[@"event"];

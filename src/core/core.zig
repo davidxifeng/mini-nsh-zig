@@ -209,6 +209,7 @@ pub const Core = struct {
     };
     descriptions: std.array_hash_map.Auto(ops.NodeId, Description) = .empty,
     descriptions_dirty: bool = false,
+    scheme: @import("theme.zig").Scheme = .system,
     theme: @import("theme.zig").Theme = .{},
     theme_revision: u64 = 0,
     theme_dirty: bool = false,

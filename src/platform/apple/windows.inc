@@ -228,6 +228,21 @@ static NSString *sceneMode(NSWindow *w) {
 }
 @end
 
+// Scope the override to this surface. App-wide appearance would also
+// change other engines, including an independently mounted settings app.
+void macos_set_scheme(NshMacSurface *surface, uint8_t mode) {
+    NSAppearance *appearance = mode == 2 ? nil : [NSAppearance appearanceNamed:
+        mode == 1 ? NSAppearanceNameDarkAqua : NSAppearanceNameAqua];
+    surface->window.appearance = appearance;
+    for (NshScene *scene in surface->shell.scenes.allValues)
+        scene.window.appearance = appearance;
+}
+
+static NSString *scene_scheme(NSWindow *window) {
+    if (!window.appearance) return @"system";
+    return [window.appearance.name isEqual:NSAppearanceNameDarkAqua] ? @"dark" : @"light";
+}
+
 static void scene_command(NshShell *shell, NshMacSurface *surface, NSDictionary *cmd) {
     NSNumber *root = cmd[@"root"];
     NSString *action = cmd[@"action"];
@@ -267,6 +282,7 @@ static void scene_command(NshShell *shell, NshMacSurface *surface, NSDictionary 
         style = NSWindowStyleMaskTitled | NSWindowStyleMaskClosable | NSWindowStyleMaskMiniaturizable | NSWindowStyleMaskResizable;
     if (shell.offscreen || [attrs[@"focusable"] isEqual:@NO]) style |= NSWindowStyleMaskNonactivatingPanel;
     NshScenePanel *panel = [[NshScenePanel alloc] initWithContentRect:frame styleMask:style backing:NSBackingStoreBuffered defer:NO];
+    panel.appearance = surface->window.appearance;
     panel.releasedWhenClosed = NO;
     if (shell.offscreen) panel.testTitled = !popup && ![attrs[@"frame"] isEqual:@"none"];
     panel.hidesOnDeactivate = NO;

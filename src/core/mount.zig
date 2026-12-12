@@ -152,6 +152,7 @@ pub const MountBatch = struct {
     keys: ?[]@import("keymap.zig").Binding = null,
     window: ?Window = null,
     wants_frame: bool = false,
+    scheme: @import("theme.zig").Scheme = .system,
     reduce_motion: bool = false,
     assets: ?*@import("assets.zig").Store = null,
     generation: u64 = 0,

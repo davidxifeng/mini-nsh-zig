@@ -1543,6 +1543,11 @@ pub const QuickJsRuntime = struct {
         if (mode < 0) {
             _ = self.scheme_version.get();
         } else {
+            self.core.scheme = switch (mode) {
+                0 => .light,
+                1 => .dark,
+                else => .system,
+            };
             const dark = if (mode == 2) qjs_system_dark() else mode == 1;
             if (dark != theme.dark) {
                 theme.dark = dark;

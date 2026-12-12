@@ -933,6 +933,12 @@ run_case tests/compat/Slider.tsx --expect-frame 'end:seek 34 -4 12 12' --expect-
 run_case tests/compat/Displays.tsx --expect-text offline --display 1440x900 --expect-text "corner 1216,716" \
   --resize 800x600 --display 1440x900 --expect-text "Changes 2" --display 1280x720 --expect-text "corner 1056,536" \
   --display none --expect-text offline --expect-text "Changes 4"
+run_case tests/compat/Windows/Appearance.tsx --click-id open --expect-text "main dark" \
+  --expect-desktop '{"appearance":"dark"}' --expect-desktop '{"window":"side","appearance":"dark"}' \
+  --click-id light --expect-text "main light" --expect-desktop '{"appearance":"light"}' \
+  --expect-desktop '{"window":"side","appearance":"light"}' --click-id system \
+  --expect-desktop '{"appearance":"system"}' --expect-desktop '{"window":"side","appearance":"system"}'
+
 # A pending prompt or menu in another panel must not satisfy a main-window assertion.
 if "$app" --headless --tsx tests/compat/Windows/Alerts.tsx --click-id open --click-id side-ask \
     --await-alert '50 side1' 2>"$tmp/wrong-window.err"; then exit 1; fi

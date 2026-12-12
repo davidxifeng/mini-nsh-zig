@@ -608,6 +608,7 @@ const Index = struct {
             errdefer next.release();
             if (next.appearance) |mode| {
                 const scheme = std.meta.stringToEnum(theme.Scheme, mode) orelse return error.InvalidArchive;
+                core.scheme = scheme;
                 if (scheme != .system) core.theme.dark = scheme == .dark;
             }
             if (next.theme) |bytes_json| {

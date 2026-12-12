@@ -242,6 +242,7 @@ const macos_c = struct {
     extern fn macos_title_matches(surface: *NshMacSurface, title: [*]const u8, len: usize) u8;
     extern fn macos_child_visibility(surface: *NshMacSurface, visible: u8, title: [*:0]const u8, project: u64) void;
     extern fn macos_show_initial_window(surface: *NshMacSurface) void;
+    extern fn macos_set_scheme(surface: *NshMacSurface, mode: u8) void;
     extern fn macos_configure_window(surface: *NshMacSurface, title: ?[*]const u8, len: usize, w: f32, h: f32, min_w: f32, min_h: f32, bar_height: f32, activate: u8, project: u64, restore: [*]const u8, restore_len: usize) void;
     extern fn macos_run_loop(surface: *NshMacSurface) void;
 };
@@ -258,6 +259,7 @@ pub const MacosBackend = struct {
     child_close: ?Hook = null,
     desktop: @import("desktop.zig").Service,
     generation: u64 = 0,
+    scheme: @FieldType(mount.MountBatch, "scheme") = .system,
     timeline: core.animation.Timeline = .{},
     test_hover: ?u32 = null,
     test_splitter: ?core.resizable.Event = null,
@@ -649,6 +651,14 @@ pub const MacosBackend = struct {
 
         var te = AppleTextEngine{};
         for (local.items) |*batch| {
+            if (self.scheme != batch.scheme) {
+                self.scheme = batch.scheme;
+                macos_c.macos_set_scheme(self.surface, switch (batch.scheme) {
+                    .light => 0,
+                    .dark => 1,
+                    .system => 2,
+                });
+            }
             if (batch.reduce_motion) macos_c.macos_finish_transitions(self.surface);
             const mount_start = if (batch.trace.id != 0) core.trace.now() else 0;
             const trace_draw = batch.trace.id != 0 and (batch.items.len != 0 or batch.window != null or batch.commands.len != 0 or batch.main_tasks.len != 0);
