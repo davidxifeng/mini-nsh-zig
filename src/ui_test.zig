@@ -35,6 +35,7 @@ pub const Step = union(enum) {
     submit_id: []const u8,
     expect_input: []const u8,
     host_event: []const u8,
+    await_text: []const u8,
     await_native: []const u8,
     advance_ms: []const u8,
     next_frame: []const u8,
@@ -62,6 +63,7 @@ pub const Step = union(enum) {
         if (std.mem.eql(u8, arg, "--submit-id")) return .submit_id;
         if (std.mem.eql(u8, arg, "--expect-input")) return .expect_input;
         if (std.mem.eql(u8, arg, "--host-event")) return .host_event;
+        if (std.mem.eql(u8, arg, "--await-text")) return .await_text;
         if (std.mem.eql(u8, arg, "--await-native")) return .await_native;
         if (std.mem.eql(u8, arg, "--advance-ms")) return .advance_ms;
         if (std.mem.eql(u8, arg, "--hover")) return .hover;
@@ -409,6 +411,33 @@ pub const Plan = struct {
                 try rt.deliverHost(label[0..sep], if (sep == label.len) "null" else label[sep + 1 ..]);
                 _ = try eng.commitAndSubmit();
                 try rt.checkCallbacks();
+                continue;
+            }
+            if (step == .await_text) {
+                // A response may stay open until the next UI action. Wake on
+                // native events and tick the virtual JS timers in 16 ms steps.
+                const sep = std.mem.indexOfScalar(u8, label, ' ') orelse return error.InvalidTextWait;
+                const ms = try std.fmt.parseInt(u32, label[0..sep], 10);
+                const text = label[sep + 1 ..];
+                const tick = 16 * std.time.ns_per_ms;
+                const start = core.trace.now();
+                const end = start + @as(u64, ms) * std.time.ns_per_ms;
+                var frame = start + tick;
+                while (try find(&eng.core, text, false, false) == null) {
+                    if (core.trace.now() >= end) {
+                        std.debug.print("[test] timeout waiting for '{s}'\n", .{text});
+                        return error.TextTimeout;
+                    }
+                    eng.stepPending(@min(end, frame)) catch |err| switch (err) {
+                        error.NativeTaskTimeout => {},
+                        else => return err,
+                    };
+                    if (runtime) |rt| try rt.checkCallbacks();
+                    if (core.trace.now() >= frame) {
+                        try advance(eng, runtime, tick);
+                        frame += tick;
+                    }
+                }
                 continue;
             }
             if (step == .await_native) {

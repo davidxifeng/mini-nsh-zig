@@ -79,7 +79,7 @@ def exercise(server, root):
         assert not server.requests
         params["online"] = True
         run(*flags, "--test-http-port", port, "--host-params", json.dumps(params),
-            "--await-native", "11000", "--expect-text", "network passed")
+            "--await-text", "11000 network passed", "--await-native", "1000", "--expect-text", "network passed")
         assert server.aborted.wait(2)
         assert server.requests == ["/echo", "/api/deny", "/api/deny", "/api/redirect", "/api/ok",
                                    "/api/error", "/api/stream", "/api/release", "/api/big", "/api/abort"], server.requests
