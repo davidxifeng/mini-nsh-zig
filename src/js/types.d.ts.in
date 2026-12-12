@@ -869,6 +869,61 @@ declare module "nsh/base" {
   import type { JSX, Style, ViewProps, NodeRef } from "nsh";
   export interface EditorPosition { line: number; column: number }
   export interface EditorRange { start: EditorPosition; end: EditorPosition }
+  export interface RichNodeJSON {
+    type: string; text?: string; attrs?: Record<string,unknown>; content?: RichNodeJSON[];
+    marks?: {type:string;attrs?:Record<string,unknown>}[];
+  }
+  export interface RichSelection {
+    type: "text"; kind: "text"; anchor: number; head: number; from: number; to: number; empty: boolean;
+  }
+  export interface RichExtension { name: string; options?: Record<string,unknown> }
+  export interface RichKit extends RichExtension { configure(options: Record<string,unknown>): RichExtension }
+  export const StarterKit: RichKit;
+  export const TableKit: RichKit;
+  export interface RichTransaction { doc: RichNodeJSON; selection: RichSelection; docChanged: boolean }
+  export interface RichChange extends RichTransaction { revision: number }
+  export class RichEditorPlugin {
+    constructor(key: string);
+    readonly key: string;
+    filterTransaction(filter: (tr: RichTransaction) => boolean): this;
+  }
+  export function markdown(options?: {paste?: boolean}): RichEditorPlugin;
+  export function link(options?: {autolink?: boolean}): RichEditorPlugin;
+  export function history(options?: {depth?: number}): RichEditorPlugin;
+  export interface RichEditorOptions {
+    plugins?: RichEditorPlugin[]; extensions?: RichExtension[];
+    content?: string | RichNodeJSON | RichNodeJSON[]; format?: "markdown" | "text" | "json";
+  }
+  export interface RichCommand { readonly type: string }
+  export function setTextSelection(anchor:number,head?:number): RichCommand;
+  export function insertText(text:string): RichCommand;
+  export function toggleMark(name:string,attrs?:Record<string,unknown>): RichCommand;
+  export function setMark(name:string,attrs?:Record<string,unknown>): RichCommand;
+  export function unsetMark(name:string): RichCommand;
+  export function setBlockType(name:string,attrs?:Record<string,unknown>): RichCommand;
+  export function toggleNode(name:string,fallback:string,attrs?:Record<string,unknown>): RichCommand;
+  export function undo(): RichCommand;
+  export function redo(): RichCommand;
+  export function createRichEditor(options?:RichEditorOptions): RichEditorSession;
+  export class RichEditorSession {
+    constructor(options?:RichEditorOptions);
+    readonly doc: RichNodeJSON;
+    readonly selection: RichSelection;
+    readonly state: {doc:RichNodeJSON;selection:RichSelection};
+    readonly revision: number;
+    readonly undoDepth: number;
+    readonly redoDepth: number;
+    readonly isEmpty: boolean;
+    run(command: RichCommand): boolean;
+    can(command: RichCommand): boolean;
+    isActive(name:string,attrs?:Record<string,unknown>): boolean;
+    textBetween(from:number,to:number,separator?:string): string;
+    on(event:"transaction"|"change"|"selectionChange"|"revision",fn:(event:RichChange) => void): () => void;
+    setDecorations(key:string,decorations:{from:number;to:number;kind:"inline";attrs:{class?:string}}[]): void;
+    focus(): void;
+    dispose(): void;
+  }
+
   export interface EditorSelection { anchor: EditorPosition; head: EditorPosition }
   export interface EditorFoldRange { startLine: number; endLine: number }
   export interface EditorEdit { range: EditorRange; text: string }

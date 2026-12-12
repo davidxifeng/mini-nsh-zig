@@ -62,6 +62,7 @@ run_case tests/compat/EditorSearch/App.tsx --viewport 360x260 --expect-text '3/n
   --editor 'code {"select":[0,2]}' --press-id copy --await-native 2500 \
   --editor 'code {"select":[3,5]}' --press-id paste --await-native 2500 \
   --editor 'code {"expect":"🍎 🍎 fé fête\nQ 12 and 34"}'
+run_case tests/compat/RichSession.tsx --expect-text "rich 12"
 run_case tests/compat/EditorLines.tsx --viewport 340x300 \
   --editor 'lines {"lines":[1,2,3,4,5,6],"guides":[0,1,1,2,0,0],"activeLines":[1]}' \
   --editor 'wrap {"lines":[1,2],"guides":[1,0]}' --editor 'lines {"select":[3,3],"mark":"字\n"}' \

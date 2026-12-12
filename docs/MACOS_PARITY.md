@@ -108,6 +108,10 @@ The macOS build shares markdown-rs with NSH. Zig reads borrowed syntax nodes and
 
 Selection currently stays within a block. Task markers are read-only. Tables use tabs, math displays TeX and raw HTML remains literal. Streaming repairs common unfinished emphasis runs. Full syntax repair, header styling, remote images, MDX, plugins and selection across blocks remain open. The full editor and settings workflows still require separate work.
 
+### Writing sessions
+
+Build the mymd adapter with `python3 scripts/build_native.py ../mymd` after pulling its writing module. Run `python3 scripts/writing.py "$plugin"` with the resulting library. The [probe](../scripts/writing.py) checks the actual writingModel.ts against generated types and executes its original tests through both loaders. Only the test runner import is redirected. The native module splits the original source and writes modified blocks, including GFM tables. The session uses the shared Zig Markdown parser, UTF-16 document positions, immutable updates and bounded history. The [session fixture](../tests/compat/RichSession.tsx) checks mark and heading commands, selection, undo, redo, a transaction filter and structural sharing. Custom schemas, HTML import, full plugin hooks and structural edits across unrelated containers are still open.
+
 ## Multiline editing and synchronized scrolling
 
 The macOS Editor uses NSTextView. Committed changes cross the bridge as UTF-16 range edits. The JS side mirrors the text, maintains a line index and records inverse edits. Search uses the same Rust regex dialect as NSH. TextKit resolves geometry after mount. Tests drive marked text on a hidden view without a key window, first responder changes or the system clipboard.
