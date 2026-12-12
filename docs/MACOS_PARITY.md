@@ -1,0 +1,31 @@
+# macOS application compatibility
+
+The acceptance targets are the sibling checkouts of Sakura, LivLiv Studio and mymd. The goal is to develop, run, debug and package the actual applications with mini-nsh-zig on macOS. The Web and iOS backends are deferred.
+
+## Reproduce the checks
+
+Run from the repository root with the macOS toolchain described in the [README](../README.md). The project probes also use Python with Pillow. The optional syntax check uses Node as a JavaScript parser. The application compiler is Zig.
+
+```sh
+NSH_ROOT=../native-shell scripts/ci.sh
+python3 scripts/macos_apps.py --syntax
+python3 scripts/macos_apps.py --entries
+```
+
+The [application probes](../scripts/macos_apps.py) copy source modules into temporary projects, run assertions, build bytecode, remove the staged sources and repeat the assertions. Screenshot checks use a hidden nonactivating panel. The probes never start the three full applications or invoke their external services. Use `--apps /path/to/apps` for a different checkout directory.
+
+| Project | Verified in isolation | First unresolved import in App.tsx graph |
+| --- | --- | --- |
+| Sakura | ASIST Pop theme and reset, Button label after press, Progress construction | `fs/promises` in `src/services/avatar.ts` |
+| LivLiv Studio | SVG icon pixels in two appearances, packaged voice assets, StageDirector timed reactions and Unicode subtitles | `livliv-nsh-native` in `src/avatar/state.ts` |
+| mymd | Debounced library search with a test vault, SVG tint and raster logo, light and dark palette | `stoatmd/native` in `src/ui/appLogo.ts` |
+
+The first source scan covers 153 Sakura, 26 LivLiv and 43 mymd modules. It includes App.tsx and non-test TS/TSX under src, excluding declarations. All 222 outputs parsed. The check does not link imports or verify types. The separate `--entries` command requires every entry graph to compile and currently fails. Even a successful package still needs export linking and runtime tests. LivLiv's `stage` and `views` are examples of this boundary. The archive includes both modules and their dependencies, while GPU rendering remains pending.
+
+## Next acceptance checks
+
+1. **Native modules and application services.** Register modules with the host explicitly. Exercise a real class from mymd's `src/lib.rs` with a temporary vault, asynchronous reads, notifications, errors and disposal. Verify callbacks from a disposed VM cannot affect its replacement. Support extension TSX paths declared outside the entry tree through explicit dependency roots. Keep isolated tests independent of the user's data.
+2. **Project capabilities.** Implement the filesystem, path, OS and data-directory operations used by Sakura. Exercise allowed and denied access, binary reads, cancellation and reload. Bring up its Zig and macOS extensions through the same host registration path. Cover storage, host parameters and settings-window messages with mymd.
+3. **Desktop workflows.** Complete the base controls and text editing, focus, keyboard shortcuts, selection, IME and accessibility. Verify the settings window, menus and independent surface lifetimes. Keep automated checks offscreen.
+4. **GPU and media.** Mount LivLiv's real scene and puppet views. Verify stage resize, playback, overlays and release of native handles. Compare cold mount, scrolling, memory and frame timing with Native Shell on the same Mac.
+5. **Application acceptance.** Build runnable macOS packages. Exercise Sakura's conversations and avatar view, LivLiv's studio controls and stage, and mymd's vault search, editing, preview and settings. Verify restart, persistence and recovery after failed edits.

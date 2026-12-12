@@ -2,7 +2,7 @@
 
 Build a full-featured, Zig-first UI framework inspired by [Native Shell](https://github.com/longbridge/nsh). An application should be able to share its components, state and behavior across macOS, Web and iOS, own its visual design and use platform-specific capabilities explicitly. The framework should support standalone apps and embedding in existing hosts.
 
-**macOS is the active target.** Web and iOS backend work is deferred. The acceptance projects are Sakura, LivLiv Studio and mymd. Check their real entry modules, assets, native extensions and interactive workflows against NSH on macOS. A successful compile alone cannot establish compatibility. The phases below describe priorities and acceptance criteria, without release dates.
+**macOS is the active target.** Web and iOS backend work is deferred. The [macOS acceptance projects](MACOS_PARITY.md) are Sakura, LivLiv Studio and mymd. Check their real entry modules, assets, native extensions and interactive workflows against NSH on macOS. A successful compile alone cannot establish compatibility. The phases below describe priorities and acceptance criteria, without release dates.
 
 ## Architecture commitments
 
@@ -64,14 +64,16 @@ Build a full-featured, Zig-first UI framework inspired by [Native Shell](https:/
 - [x] Recycle visible cells in linear time, skip layout for position-only changes and memoize individual row accessors. Measure scroll work and shared-signal dispatch in [paired benchmarks](LIST_PERFORMANCE.md).
 - [x] Support variable heights, indexed sources, initial index and end positioning, and post-layout scroll measurements on vertical lists.
 - [x] Anchor prepends, deliver edge callbacks, support header/footer/empty/separator slots and pace overscan using the Apple display links.
-- [ ] Add keyboard scrolling, image decoding and caching, richer text and interruptible motion.
+- [x] Decode packaged images and encoded SVG data URLs on macOS, cache by content and verify tint changes offscreen.
+- [ ] Add asynchronous image decoding, keyboard scrolling, richer text and interruptible motion.
 
 **Exit check** — Trace the same workloads before and after each change. Verify steady scrolling keeps the cell pool bounded, color changes avoid outer layout and repeated reloads release resources. Measure actual display frames on macOS.
 
 ## Phase 7 · Desktop applications and distribution
 
 - Add focus traversal, shortcuts, IME, selection, accessibility, clipboard, file dialogs, drag and drop, menus and multiple windows.
-- Expose shared controls through Zig and TSX, starting with Button and Switch, then navigation, forms, dialogs, popovers and tabs.
+- [x] Expose Button, controlled Switch and Progress through `nsh/base`. Verify presses, disabled state and thumb position.
+- [ ] Complete the control behaviors, navigation, forms, dialogs, popovers and tabs.
 - Provide host services for network requests, storage and extensions. Define per-surface capabilities, resource limits and signed distribution before loading remotely supplied code.
 - Ship a macOS app bundle and an embeddable AppKit view with independent surface lifetimes.
 
