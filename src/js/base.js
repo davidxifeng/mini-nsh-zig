@@ -407,6 +407,7 @@ export function Dialog(props) {
     // Mount before evaluating children. A child may itself open a
     // modal and must be above us in both the key stack and AppKit.
     insert(owner, layer);
+    prop(layer, "autoFocus", props.autoFocus !== false);
     forward(layer, props, "accessibilityLabel");
     forward(layer, props, "accessibilityDescription");
     const attempt = (reason, flag) => batch(() => {
@@ -516,6 +517,7 @@ export function Sheet(props) {
     mounted.set(true);
     const layer = element("dialog");
     insert(owner, layer);
+    prop(layer, "autoFocus", props.autoFocus !== false);
     forward(layer, props, "accessibilityLabel");
     dismissOnEscape(state);
 

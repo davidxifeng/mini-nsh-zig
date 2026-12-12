@@ -94,6 +94,7 @@ const macos_c = struct {
     ) void;
     extern fn macos_test_touch(surface: *NshMacSurface, event: *core.touch.Event) u8;
     extern fn macos_test_hit(surface: *NshMacSurface, x: f32, y: f32) u32;
+    extern fn macos_test_modal_stop(surface: *NshMacSurface, from: u32, reverse: u8, initial: u8) u32;
     extern fn macos_test_dialog(surface: *NshMacSurface, json: [*]const u8, len: usize) u8;
     extern fn macos_view_set_description(surface: *NshMacSurface, id: u32, text: [*]const u8, len: usize) void;
     extern fn macos_test_label(surface: *NshMacSurface, id: u32, label: [*]const u8, len: usize) u8;
@@ -681,6 +682,10 @@ pub const MacosBackend = struct {
 
     pub fn testHit(self: *MacosBackend, x: f32, y: f32) u32 {
         return macos_c.macos_test_hit(self.surface, x, y);
+    }
+
+    pub fn modalStop(self: *MacosBackend, from: u32, reverse: bool, initial: bool) u32 {
+        return macos_c.macos_test_modal_stop(self.surface, from, @intFromBool(reverse), @intFromBool(initial));
     }
 
     pub fn dialogMatches(self: *MacosBackend, json: []const u8) bool {

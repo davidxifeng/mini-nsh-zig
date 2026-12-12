@@ -664,6 +664,7 @@ declare module "nsh/base" {
     children?: JSX.Element;
   }
   export interface SheetProps extends PopupProps {
+    autoFocus?: boolean;
     testID?: string;
     side?: Placement;
     accessibilityLabel?: string;
@@ -679,6 +680,7 @@ declare module "nsh/base" {
   export function Sheet(props: SheetProps): JSX.Element;
   export type DialogChangeReason = "cancel" | "backdropPress" | "swipe";
   export interface DialogProps {
+    autoFocus?: boolean;
     testID?: string;
     open?: boolean;
     class?: string;

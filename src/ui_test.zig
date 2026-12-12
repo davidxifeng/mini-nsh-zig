@@ -9,6 +9,7 @@ const macos = @import("platform/apple/macos.zig");
 pub const Step = union(enum) {
     answer_alert: []const u8,
     expect_dialog: []const u8,
+    expect_tab: []const u8,
     adjust: []const u8,
     slide: []const u8,
     key: []const u8,
@@ -53,6 +54,7 @@ pub const Step = union(enum) {
         if (std.mem.eql(u8, arg, "--host-event")) return .host_event;
         if (std.mem.eql(u8, arg, "--await-native")) return .await_native;
         if (std.mem.eql(u8, arg, "--advance-ms")) return .advance_ms;
+        if (std.mem.eql(u8, arg, "--expect-tab")) return .expect_tab;
         if (std.mem.eql(u8, arg, "--expect-dialog")) return .expect_dialog;
         if (std.mem.eql(u8, arg, "--answer-alert")) return .answer_alert;
         if (std.mem.eql(u8, arg, "--adjust")) return .adjust;
@@ -91,7 +93,7 @@ pub const Plan = struct {
     pub fn backend(self: Plan, alloc: std.mem.Allocator, title: [*:0]const u8, width: f32, height: f32) !?*macos.MacosBackend {
         if (self.enabled() and self.screenshot == null and !self.smoke) {
             for (self.steps.items) |step| {
-                if (step == .expect_hit or step == .touch or step == .adjust or step == .answer_alert or step == .expect_dialog or step == .expect_layer) break;
+                if (step == .expect_hit or step == .touch or step == .adjust or step == .answer_alert or step == .expect_tab or step == .expect_dialog or step == .expect_layer) break;
             } else return null;
         }
         return try macos.MacosBackend.init(alloc, title, width, height, self.enabled());
@@ -154,6 +156,24 @@ pub const Plan = struct {
                 const value: u8 = if (std.mem.eql(u8, label, "on")) bit else if (std.mem.eql(u8, label, "off")) 0 else return error.InvalidAccessibilitySetting;
                 _ = try eng.stepEvent(.{ .accessibility = (eng.core.accessibilityFlags() & ~bit) | value });
                 if (runtime) |rt| try rt.checkCallbacks();
+                continue;
+            }
+            if (step == .expect_tab) {
+                const surface = native orelse return error.OffscreenRequired;
+                var args = std.mem.tokenizeScalar(u8, label, ' ');
+                const from = args.next() orelse return error.InvalidTab;
+                const action = args.next() orelse return error.InvalidTab;
+                const to = args.next() orelse return error.InvalidTab;
+                const reverse = std.mem.eql(u8, action, "previous");
+                const is_initial = std.mem.eql(u8, action, "initial");
+                if (args.next() != null or (!reverse and !is_initial and !std.mem.eql(u8, action, "next"))) return error.InvalidTab;
+                const id = if (std.mem.eql(u8, from, "none")) 0 else try find(&eng.core, from, false, true) orelse return error.TestTargetMissing;
+                const expected = if (std.mem.eql(u8, to, "none")) 0 else try find(&eng.core, to, false, true) orelse return error.TestTargetMissing;
+                const actual = surface.modalStop(id, reverse, is_initial);
+                if (actual != expected) {
+                    std.debug.print("[test] tab {s}: expected {d}, got {d}\n", .{ label, expected, actual });
+                    return error.TabMismatch;
+                }
                 continue;
             }
             if (step == .expect_dialog) {

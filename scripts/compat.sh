@@ -71,6 +71,13 @@ run_case tests/compat/Resizable.tsx --viewport 801x360 \
   --touch "move 420 80" --touch "end 420 80" --expect-text "420 changes 1 editor 360/239" \
   --adjust "label:Adjust sidebar width decrement" --adjust "label:Adjust sidebar width 410" \
   --press-id lock --adjust "label:Adjust sidebar width increment" --expect-text "410 changes 2 editor 360/239"
+run_case tests/compat/ModalFocus.tsx --expect-tab "none initial first" \
+  --expect-tab "first next last" --expect-tab "last previous first" --expect-tab "last next enable" \
+  --expect-tab "first previous more" --expect-tab "more next first" \
+  --press-id enable --expect-tab "first next optional" --expect-tab "last previous optional" \
+  --press-id more --advance-ms 300 --expect-tab "none initial none" --expect-tab "none next inner" \
+  --expect-tab "inner previous inner" --expect-tab "inner next inner" \
+  --key escape --advance-ms 200 --expect-tab "none next first"
 run_case tests/compat/Sheet.tsx --viewport 600x400 \
   --advance-ms 280 --press-id guard --expect-text Guarded --key escape --advance-ms 200 --expect-absent Guarded \
   --expect-absent Footer --press-id open --expect-dialog '{"role":"dialog","label":"Settings"}' \

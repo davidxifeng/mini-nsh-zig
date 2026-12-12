@@ -53,6 +53,8 @@
 @property (nonatomic, assign) BOOL listenSubmit;
 @property (nonatomic, assign) BOOL keepFocus;
 @property (nonatomic, assign) BOOL autoFocus;
+@property (nonatomic, assign) BOOL needsModalFocus;
+- (BOOL)isSliderThumb;
 @property (nonatomic, assign) BOOL listenScroll;
 @property (nonatomic, assign) BOOL trackHover;
 @property (nonatomic, assign) BOOL trackActive;
@@ -160,6 +162,7 @@ static BOOL is_dialog(NSView *view) {
     return tag == 8 || tag == 9;
 }
 
+#include "modal_focus.inc"
 #include "touch.inc"
 
 // NSH measures from the upper left of the primary display in points.
@@ -226,6 +229,7 @@ static uint8_t accessibilityFlags(void) {
 }
 
 @implementation NshWindowDelegate
+- (void)windowDidBecomeKey:(NSNotification *)note { modal_focus(self.surface, NO, YES); }
 - (void)windowDidResignKey:(NSNotification *)note { cancel_touch(self.surface, nil); }
 - (void)displaysChanged:(NSNotification*)notification {
     dispatch_async(dispatch_get_main_queue(), ^{ reportDisplays(self.surface, NO); });
@@ -347,10 +351,10 @@ extern void nsh_macos_splitter(void *, uint32_t, uint8_t);
     return self.splitterAxis ? [self splitterAction:1] : [self.sliderPart key:135 thumb:self];
 }
 - (BOOL)acceptsFirstResponder {
-    return !self.disabled && (self.links.entry || self.links.axes || self.isSliderThumb);
+    return !self.disabled && (self.links.entry || self.links.axes || self.isSliderThumb || modal_button(self));
 }
 - (BOOL)canBecomeKeyView {
-    return (self.links.entry || self.isSliderThumb) && [super canBecomeKeyView];
+    return (self.links.entry || self.isSliderThumb || modal_button(self)) && [super canBecomeKeyView];
 }
 - (BOOL)becomeFirstResponder {
     if (![super becomeFirstResponder]) return NO;
@@ -376,6 +380,7 @@ extern void nsh_macos_splitter(void *, uint32_t, uint8_t);
     if (self.surfacePtr && !self.surfacePtr->offscreen &&
         !(event.modifierFlags & (NSEventModifierFlagCommand | NSEventModifierFlagControl |
                                 NSEventModifierFlagOption | NSEventModifierFlagShift))) {
+        if ((event.keyCode == 36 || event.keyCode == 49) && modal_button(self) && [self accessibilityPerformPress]) return;
         if (self.isSliderThumb && [self.sliderPart key:shortcutKey(event) thumb:self]) return;
         uint32_t target = [self choiceTarget:shortcutKey(event)
                                        rtl:self.userInterfaceLayoutDirection == NSUserInterfaceLayoutDirectionRightToLeft];
@@ -752,6 +757,11 @@ void macos_set_key_handler(NshMacSurface *surface, NshMacKeyCb handler) {
         NSResponder *responder = s->window.firstResponder;
         if ([responder conformsToProtocol:@protocol(NSTextInputClient)] &&
             [(id<NSTextInputClient>)responder hasMarkedText]) return event;
+        if (s->dialog && event.keyCode == 48 &&
+            !(event.modifierFlags & (NSEventModifierFlagCommand | NSEventModifierFlagControl | NSEventModifierFlagOption))) {
+            modal_focus(s, (event.modifierFlags & NSEventModifierFlagShift) != 0, NO);
+            return nil;
+        }
         BOOL editing = [responder isKindOfClass:NSTextView.class] || [responder isKindOfClass:NSTextField.class];
         BOOL control = [responder isKindOfClass:NSButton.class] ||
             ([responder isKindOfClass:NshHostView.class] && (((NshHostView *)responder).listenPress || ((NshHostView *)responder).isSliderThumb));
@@ -903,10 +913,10 @@ void macos_view_insert(NshMacSurface* surface, uint32_t parent_id, uint32_t chil
 
     if (is_dialog(child)) {
         if (!surface->offscreen) {
-            NSResponder *old = surface->window.firstResponder;
-            if ([old isKindOfClass:NSTextView.class] && [(NSTextView *)old isFieldEditor])
-                old = (NSResponder *)[(NSTextView *)old delegate];
-            if ([old isKindOfClass:NSView.class]) child.returnFocus = (NSView *)old;
+            child.returnFocus = responder_view(surface->window);
+            child.needsModalFocus = YES;
+            __weak NshWindowDelegate *owner = surface->delegate;
+            dispatch_async(dispatch_get_main_queue(), ^{ modal_focus(owner.surface, NO, YES); });
             [surface->window makeFirstResponder:nil];
         }
         surface->dialog = child;
@@ -945,7 +955,7 @@ static void detach_view(NshMacSurface *surface, NshHostView *v) {
     for (NSView *layer in surface->root_view.subviews.reverseObjectEnumerator) {
         if (is_dialog(layer)) { surface->dialog = (NshHostView *)layer; break; }
     }
-    if (!surface->offscreen && v.returnFocus.window == surface->window)
+    if (!surface->offscreen && surface->window.isKeyWindow && v.returnFocus.window == surface->window)
         [surface->window makeFirstResponder:v.returnFocus];
 }
 
