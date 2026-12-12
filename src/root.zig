@@ -2379,3 +2379,68 @@ test "host: only granted calls and posts reach the embedding application" {
     try rt.checkCallbacks();
     try testing.expectEqual(2, handler.events);
 }
+
+test "external TSX exports require an exact grant and stay isolated in source and archives" {
+    const alloc = testing.allocator;
+    const io = testing.io;
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.createDirPath(io, "app");
+    try tmp.dir.createDirPath(io, "kit/ui");
+    try tmp.dir.writeFile(io, .{ .sub_path = "app/nsh.json", .data =
+        \\{"dependencies":{"kit":{"path":"../kit"}}}
+    });
+    try tmp.dir.writeFile(io, .{ .sub_path = "kit/nsh.json", .data =
+        \\{"exports":{"kit/view":"ui/view.tsx"}}
+    });
+    try tmp.dir.writeFile(io, .{ .sub_path = "app/App.tsx", .data =
+        \\import KitRow from "kit/view";
+        \\import {mount} from "nsh";
+        \\mount(() => <KitRow/>);
+    });
+    try tmp.dir.writeFile(io, .{ .sub_path = "kit/ui/view.tsx", .data =
+        \\import {Text} from "nsh";
+        \\import title from "../title";
+        \\import file from "./clip.bin?url";
+        \\export default function KitRow() { return <Text>{title + file}</Text>; }
+    });
+    try tmp.dir.writeFile(io, .{ .sub_path = "kit/ui/clip.bin", .data = "binary" });
+    try tmp.dir.writeFile(io, .{ .sub_path = "kit/title.ts", .data = "export default 'sibling ';" });
+    const entry = try tmp.dir.realPathFileAlloc(io, "app/App.tsx", alloc);
+    defer alloc.free(entry);
+    const kit = try tmp.dir.realPathFileAlloc(io, "kit", alloc);
+    defer alloc.free(kit);
+    const wrong = js.project.Options{ .dependency_roots = &.{std.fs.path.dirname(kit).?} };
+    const opts = js.project.Options{ .dependency_roots = &.{kit} };
+    try testing.expectError(error.OutsideProject, js.project.compile(alloc, io, entry, true, null));
+    try testing.expectError(error.OutsideProject, wrong.compile(alloc, io, entry, true, null));
+    var watch = js.project.Watch{ .alloc = alloc };
+    defer watch.deinit();
+    const bytes = try opts.compile(alloc, io, entry, true, &watch);
+    defer alloc.free(bytes);
+    try testing.expect(std.mem.indexOf(u8, bytes, kit) == null);
+    try testing.expect(!watch.changed(io));
+    try tmp.dir.deleteFile(io, "kit/ui/clip.bin");
+    try testing.expect(watch.changed(io));
+    try tmp.dir.symLink(io, "../../app/nsh.json", "kit/ui/clip.bin", .{});
+    try testing.expectError(error.OutsideProject, opts.compile(alloc, io, entry, true, null));
+    try tmp.dir.writeFile(io, .{ .sub_path = "kit/ui/view.tsx", .data = "import '../../app/App';" });
+    try testing.expectError(error.OutsideProject, opts.compile(alloc, io, entry, true, null));
+    try tmp.dir.writeFile(io, .{ .sub_path = "app/App.tsx", .data = "import 'kit/title';" });
+    try testing.expectError(error.UnsupportedModule, opts.compile(alloc, io, entry, true, null));
+    try tmp.dir.writeFile(io, .{ .sub_path = "app/App.tsx", .data = "import './nsh-dep:0/title';" });
+    try testing.expectError(error.OutsideProject, opts.compile(alloc, io, entry, true, null));
+    try tmp.dir.deleteTree(io, "kit");
+    try tmp.dir.deleteTree(io, "app");
+
+    var te = core.mount.MockTextEngine{};
+    var rec = RecordingSink.init(alloc);
+    defer rec.deinit(te.engine());
+    const eng = try core.engine.Engine.init(alloc, .{ .w = 240, .h = 160 }, te.engine(), rec.sink());
+    defer eng.deinit();
+    const rt = try js.quickjs.QuickJsRuntime.init(alloc, &eng.ui);
+    defer rt.deinit();
+    try rt.evalBytecode(bytes);
+    _ = try eng.commitAndSubmit();
+    try testing.expectEqualStrings("sibling asset:/nsh-dep:0/ui/clip.bin", eng.core.getNode(2).?.text_content);
+}

@@ -36,9 +36,16 @@ zig-out/bin/mini-nsh-zig --native "$plugin" --check-imports ../mymd/App.tsx
 
 The initial check with the native plugin found 29 uses of 17 missing exports in 83 source, resource and built-in JS modules. The runtime gaps were `Clipboard`, `keymap` and `openUrl` in `nsh`, `Menu` in `nsh/desktop` and 13 controls in `nsh/base`. The single-line Input implementation reduced this to 25 uses of 16 missing exports. The search probe now fills an actual `nsh/base` input to drive mymd’s debounced search. The command returns a failure until all named imports resolve. The two native probes also run this check before their runtime assertions.
 
+Sakura imports LivLiv's stage and views from a sibling checkout. Use the libraries built in the [extension probe](../README.md#native-macos-extensions) and grant the exact package root. The import check walks the graph without launching the application.
+
+```sh
+zig-out/bin/mini-nsh-zig --native "$bridge" --native "$sakura" --native "$livliv" \
+  --dependency-root ../livliv-nsh/ext/livliv-nsh-native --check-imports ../sakura/App.tsx
+```
+
 ## Next acceptance checks
 
-1. **Native modules and application services.** Verify watch notifications from mymd's real vault. Exercise a real extension during live reload. Add native callback handles, asynchronous host replies and native view registration. Support extension TSX paths outside the entry tree through explicit dependency roots.
+1. **Native modules and application services.** Verify watch notifications from mymd's real vault. Exercise a real extension during live reload. Add native callback handles, asynchronous host replies and native view registration.
 2. **Project capabilities.** Extend the existing filesystem tests to cover cancellation and reload. Connect the remaining ambient services used by Sakura. Connect mymd’s two windows, including shared storage notifications, settings messages and persisted preferences.
 3. **Desktop workflows.** Complete the base controls and text editing, focus, keyboard shortcuts, selection, IME and accessibility. Verify the settings window, menus and independent surface lifetimes. Keep automated checks offscreen.
 4. **GPU and media.** Mount LivLiv's real scene and puppet views. Verify stage resize, playback, overlays and release of native handles. Compare cold mount, scrolling, memory and frame timing with Native Shell on the same Mac.

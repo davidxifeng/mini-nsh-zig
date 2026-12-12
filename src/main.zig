@@ -149,6 +149,7 @@ pub fn main(init: std.process.Init) !void {
     var trace: ?*core.trace.Recorder = null;
     var dump_js = false;
     var watch_mode = false;
+    var dependency_roots: std.ArrayList([]const u8) = .empty;
     var dirs = mini_nsh.js.quickjs.Directories{};
     var host_params: [:0]const u8 = "{}";
     var storage_dir: ?[]const u8 = null;
@@ -207,6 +208,11 @@ pub fn main(init: std.process.Init) !void {
             i += 1;
             storage_dir = args[i];
             if (args[i].len == 0) return error.InvalidStoragePath;
+        } else if (std.mem.eql(u8, args[i], "--dependency-root") and i + 1 < args.len) {
+            i += 1;
+            const arena = init.arena.allocator();
+            const root = try std.Io.Dir.cwd().realPathFileAlloc(init.io, args[i], arena);
+            try dependency_roots.append(arena, root);
         } else if (std.mem.eql(u8, args[i], "--native") and i + 1 < args.len) {
             i += 1;
             try mini_nsh.js.quickjs.registerNative(args[i]);
@@ -246,14 +252,15 @@ pub fn main(init: std.process.Init) !void {
     if (plan.enabled() and (watch_mode or bench_path != null or compile_in != null or dump_js))
         return error.ConflictingTestOptions;
 
+    const project_options = project.Options{ .dependency_roots = dependency_roots.items };
     if (imports_path) |entry| {
         if (compile_in != null or watch_mode or bench_path != null or js_path != null or bytecode_path != null or plan.enabled()) return error.ConflictingTestOptions;
-        return project.checkImports(alloc, init.io, entry);
+        return project_options.checkImports(alloc, init.io, entry);
     }
     if (bench_path) |bp| {
         const nowNs = core.trace.now;
         const t_compile_0 = nowNs();
-        const compiled = try project.compile(alloc, init.io, bp, !std.mem.endsWith(u8, bp, ".js"), null);
+        const compiled = try project_options.compile(alloc, init.io, bp, !std.mem.endsWith(u8, bp, ".js"), null);
         const t_compile_1 = nowNs();
         defer alloc.free(compiled);
         if (trace != null) core.trace.build(t_compile_0, "compile", compiled.len);
@@ -351,7 +358,7 @@ pub fn main(init: std.process.Init) !void {
     if (compile_in) |cin| {
         const out_p = compile_out orelse return error.MissingOutputPath;
         const start = if (trace != null) core.trace.now() else 0;
-        const bc = try project.compile(alloc, init.io, cin, !std.mem.endsWith(u8, cin, ".js"), null);
+        const bc = try project_options.compile(alloc, init.io, cin, !std.mem.endsWith(u8, cin, ".js"), null);
         defer alloc.free(bc);
         if (trace != null) core.trace.build(start, "compile", bc.len);
         try std.Io.Dir.cwd().writeFile(init.io, .{ .sub_path = out_p, .data = bc });
@@ -384,7 +391,7 @@ pub fn main(init: std.process.Init) !void {
         const bytes: []const u8 = if (bytecode_path != null)
             try std.Io.Dir.cwd().readFileAlloc(init.io, jsp, alloc, .limited(project.max_bytes))
         else
-            project.build(alloc, init.io, jsp, is_tsx, if (watching) &watch else null, &sources, &report) catch |err| blk: {
+            project_options.build(alloc, init.io, jsp, is_tsx, if (watching) &watch else null, &sources, &report) catch |err| blk: {
                 failure = err;
                 break :blk &.{};
             };
@@ -537,7 +544,7 @@ pub fn main(init: std.process.Init) !void {
         var watch_stop = std.atomic.Value(bool).init(false);
         var watch_thread: ?std.Thread = null;
         if (watching) {
-            watch_thread = try std.Thread.spawn(.{}, watchProject, .{ &watch, init.io, jsp, is_tsx, eng, &watch_stop });
+            watch_thread = try std.Thread.spawn(.{}, watchProject, .{ project_options, &watch, init.io, jsp, is_tsx, eng, &watch_stop });
         }
         defer {
             watch_stop.store(true, .release);
@@ -868,7 +875,7 @@ pub fn main(init: std.process.Init) !void {
     backend.?.runLoop();
 }
 
-fn watchProject(watch: *project.Watch, io: std.Io, entry: []const u8, lower: bool, eng: *core.engine.Engine, stop: *std.atomic.Value(bool)) void {
+fn watchProject(project_options: project.Options, watch: *project.Watch, io: std.Io, entry: []const u8, lower: bool, eng: *core.engine.Engine, stop: *std.atomic.Value(bool)) void {
     while (!stop.load(.acquire)) {
         var ts = std.c.timespec{ .sec = 0, .nsec = 250 * 1000 * 1000 };
         _ = std.c.nanosleep(&ts, null);
@@ -877,7 +884,7 @@ fn watchProject(watch: *project.Watch, io: std.Io, entry: []const u8, lower: boo
         var sources = core.diagnostic.Sources{};
         var report = core.diagnostic.Report{};
         const start = if (eng.trace != null) core.trace.now() else 0;
-        const next = project.build(watch.alloc, io, entry, lower, watch, &sources, &report) catch |err| {
+        const next = project_options.build(watch.alloc, io, entry, lower, watch, &sources, &report) catch |err| {
             if (eng.trace != null) core.trace.build(start, "failed", 0);
             sources.deinit(watch.alloc);
             eng.postEvent(.{ .build_error = watch.alloc.dupe(u8, report.text()) catch continue });

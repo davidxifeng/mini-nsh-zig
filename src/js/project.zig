@@ -61,6 +61,7 @@ pub const Watch = struct {
 const Source = struct {
     io: std.Io,
     root: []const u8,
+    dependency_roots: []const []const u8,
     watch: ?*Watch,
     alloc: Allocator,
     report: *diag.Report,
@@ -78,6 +79,7 @@ const Module = struct {
 const Graph = struct {
     arena: Allocator,
     source: ?Source = null,
+    mounts: std.StringHashMapUnmanaged([]const u8) = .empty,
     dependencies: ?std.json.Value = null,
     package_exports: std.StringHashMapUnmanaged(std.json.Value) = .empty,
     archive: ?*const Store = null,
@@ -88,13 +90,47 @@ const Graph = struct {
     asset_bytes: usize = 0,
     files: std.StringArrayHashMapUnmanaged([]const u8) = .empty,
 
-    pub fn readResource(self: *Graph, name: []const u8, limit: usize) ![]const u8 {
-        const src = self.source orelse return error.FileNotFound;
-        const file = try path.join(self.arena, &.{ src.root, name });
+    // Synthetic first component in portable module and asset names. It can
+    // only be entered through the declared exports of a mounted package.
+    const dep_prefix = "nsh-dep:";
+
+    fn mountName(name: []const u8) ?[]const u8 {
+        if (!std.mem.startsWith(u8, name, dep_prefix)) return null;
+        return name[0 .. std.mem.indexOfScalar(u8, name, '/') orelse name.len];
+    }
+
+    fn packageRoot(self: *Graph, dir: []const u8) ![]const u8 {
+        const local_root = try path.resolveAllocPosix(self.arena, &.{dir});
+        if (mountName(local_root) != null) return error.OutsideProject;
+        if (!outside(local_root)) return local_root;
+        const src = self.source.?;
+        if (src.dependency_roots.len == 0) return error.OutsideProject;
+        const file = if (path.isAbsolutePosix(dir)) dir else try path.join(self.arena, &.{ src.root, dir });
+        const real = try cwd().realPathFileAlloc(src.io, file, self.arena);
+        for (src.dependency_roots, 0..) |allowed, index| {
+            if (!std.mem.eql(u8, real, allowed)) continue;
+            const mount = try std.fmt.allocPrint(self.arena, dep_prefix ++ "{d}", .{index});
+            try self.mounts.put(self.arena, mount, allowed);
+            return mount;
+        }
+        return error.OutsideProject;
+    }
+
+    fn resolveFile(self: *Graph, src: Source, name: []const u8) ![]const u8 {
+        const mount = mountName(name);
+        const root = if (mount) |m| self.mounts.get(m) orelse return error.OutsideProject else src.root;
+        const relative = if (mount) |m| name[@min(name.len, m.len + 1)..] else name;
+        const file = try path.join(self.arena, &.{ root, relative });
         if (src.watch) |w| try w.record(src.io, file);
         const real = try cwd().realPathFileAlloc(src.io, file, self.arena);
-        if (!std.mem.startsWith(u8, real, src.root) or
-            (src.root.len > 1 and (real.len <= src.root.len or real[src.root.len] != '/'))) return error.OutsideProject;
+        if (!std.mem.startsWith(u8, real, root) or
+            (root.len > 1 and (real.len <= root.len or real[root.len] != '/'))) return error.OutsideProject;
+        return real;
+    }
+
+    pub fn readResource(self: *Graph, name: []const u8, limit: usize) ![]const u8 {
+        const src = self.source orelse return error.FileNotFound;
+        const real = try self.resolveFile(src, name);
         return cwd().readFileAlloc(src.io, real, self.arena, .limited(limit));
     }
 
@@ -168,11 +204,7 @@ const Graph = struct {
     fn addFile(self: *Graph, name: []const u8, lower: bool) ![:0]const u8 {
         if (self.modules.get(name)) |m| return m.name;
         const src = self.source orelse return error.FileNotFound;
-        const file = try path.join(self.arena, &.{ src.root, name });
-        if (src.watch) |w| try w.record(src.io, file);
-        const real = try cwd().realPathFileAlloc(src.io, file, self.arena);
-        if (!std.mem.startsWith(u8, real, src.root) or
-            (src.root.len > 1 and (real.len <= src.root.len or real[src.root.len] != '/'))) return error.OutsideProject;
+        const real = try self.resolveFile(src, name);
         const raw = try cwd().readFileAllocOptions(src.io, real, self.arena, .limited(4 * 1024 * 1024), .of(u8), 0);
         var offset: usize = 0;
         var anchors: std.ArrayList(diag.Anchor) = .empty;
@@ -210,8 +242,7 @@ const Graph = struct {
         if (dir != .string or dir.string.len == 0) return error.InvalidDependencies;
         const key = try std.mem.concat(self.arena, u8, &.{ Store.alias_prefix, request });
         if (self.files.get(key)) |target| return self.modules.get(target).?.name;
-        const root = try path.resolveAllocPosix(self.arena, &.{dir.string});
-        if (outside(root)) return error.OutsideProject;
+        const root = try self.packageRoot(dir.string);
         const entries = try self.loadExports(root);
         const entry = entries.object.get(request) orelse return error.UnsupportedModule;
         if (entry != .string or entry.string.len == 0) return error.InvalidExports;
@@ -261,9 +292,11 @@ const Graph = struct {
             }
         }
         if (!std.mem.startsWith(u8, request, "./") and !std.mem.startsWith(u8, request, "../")) return self.packageExport(request);
-        const name = try path.resolveAllocPosix(self.arena, &.{ path.dirnamePosix(base) orelse ".", request });
-        if (outside(name)) return error.OutsideProject;
-        return self.local(name);
+        const mount = mountName(base);
+        const relative = if (mount) |m| base[@min(base.len, m.len + 1)..] else base;
+        const name = try path.resolveAllocPosix(self.arena, &.{ path.dirnamePosix(relative) orelse ".", request });
+        if (outside(name) or mountName(name) != null) return error.OutsideProject;
+        return self.local(if (mount) |m| try path.join(self.arena, &.{ m, name }) else name);
     }
 
     fn local(self: *Graph, name: []const u8) ![:0]const u8 {
@@ -360,27 +393,44 @@ const Graph = struct {
 /// v1 remains the single-module format. v2 stores records in discovery order
 /// (entry first): name length, bytecode length (u32 LE), name, bytecode.
 pub fn compile(alloc: Allocator, io: std.Io, entry: []const u8, lower: bool, watch: ?*Watch) ![]u8 {
-    var report = diag.Report{};
-    return build(alloc, io, entry, lower, watch, null, &report);
+    return (Options{}).compile(alloc, io, entry, lower, watch);
 }
 
 pub fn build(alloc: Allocator, io: std.Io, entry: []const u8, lower: bool, watch: ?*Watch, sources: ?*diag.Sources, report: *diag.Report) ![]u8 {
-    return buildImpl(alloc, io, entry, lower, watch, sources, report, false) catch |err| {
-        if (report.len == 0) report.append("{s}: {s}", .{ entry, @errorName(err) });
-        std.debug.print("[compile] {s}\n", .{report.text()});
-        return err;
-    };
+    return (Options{}).build(alloc, io, entry, lower, watch, sources, report);
 }
 
 pub fn checkImports(alloc: Allocator, io: std.Io, entry: []const u8) !void {
-    var report = diag.Report{};
-    _ = buildImpl(alloc, io, entry, !std.mem.endsWith(u8, entry, ".js"), null, null, &report, true) catch |err| {
-        if (report.len > 0) std.debug.print("[imports] {s}\n", .{report.text()});
-        return err;
-    };
+    return (Options{}).checkImports(alloc, io, entry);
 }
 
-fn buildImpl(alloc: Allocator, io: std.Io, entry: []const u8, lower: bool, watch: ?*Watch, sources: ?*diag.Sources, report: *diag.Report, check: bool) ![]u8 {
+pub const Options = struct {
+    /// Exact canonical package directories granted by the embedding host.
+    dependency_roots: []const []const u8 = &.{},
+
+    pub fn compile(opts: Options, alloc: Allocator, io: std.Io, entry: []const u8, lower: bool, watch: ?*Watch) ![]u8 {
+        var report = diag.Report{};
+        return opts.build(alloc, io, entry, lower, watch, null, &report);
+    }
+
+    pub fn build(opts: Options, alloc: Allocator, io: std.Io, entry: []const u8, lower: bool, watch: ?*Watch, sources: ?*diag.Sources, report: *diag.Report) ![]u8 {
+        return buildImpl(opts, alloc, io, entry, lower, watch, sources, report, false) catch |err| {
+            if (report.len == 0) report.append("{s}: {s}", .{ entry, @errorName(err) });
+            std.debug.print("[compile] {s}\n", .{report.text()});
+            return err;
+        };
+    }
+
+    pub fn checkImports(opts: Options, alloc: Allocator, io: std.Io, entry: []const u8) !void {
+        var report = diag.Report{};
+        _ = buildImpl(opts, alloc, io, entry, !std.mem.endsWith(u8, entry, ".js"), null, null, &report, true) catch |err| {
+            if (report.len > 0) std.debug.print("[imports] {s}\n", .{report.text()});
+            return err;
+        };
+    }
+};
+
+fn buildImpl(opts: Options, alloc: Allocator, io: std.Io, entry: []const u8, lower: bool, watch: ?*Watch, sources: ?*diag.Sources, report: *diag.Report, check: bool) ![]u8 {
     var arena = std.heap.ArenaAllocator.init(alloc);
     defer arena.deinit();
     const a = arena.allocator();
@@ -389,7 +439,7 @@ fn buildImpl(alloc: Allocator, io: std.Io, entry: []const u8, lower: bool, watch
         try w.record(io, entry);
     }
     const root = try cwd().realPathFileAlloc(io, path.dirname(entry) orelse ".", a);
-    var graph = Graph{ .arena = a, .source = .{ .io = io, .root = root, .watch = watch, .alloc = alloc, .report = report, .sources = sources } };
+    var graph = Graph{ .arena = a, .source = .{ .io = io, .root = root, .dependency_roots = opts.dependency_roots, .watch = watch, .alloc = alloc, .report = report, .sources = sources } };
     graph.settings() catch |err| {
         if (report.len == 0) report.append("nsh.json: {s}", .{@errorName(err)});
         return err;
