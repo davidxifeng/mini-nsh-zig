@@ -104,6 +104,8 @@ struct NshMacSurface {
     CVDisplayLinkRef displayLink;
     BOOL displayLinkRunning;
     void* userdata;
+    id keyMonitor;
+    NshMacKeyCb on_key;
     NshMacPressCb on_press;
     NshMacHoverCb on_hover;
     NshMacActiveCb on_active;
@@ -473,8 +475,91 @@ NshMacSurface* macos_surface_create(
     return s;
 }
 
+// The mounted table belongs to the main thread. Ask Zig for an immediate
+// decision before menus and field editors run. No JS runs in this monitor.
+static const uint16_t namedCodes[] = {36,53,48,51,117,114,126,125,123,124,115,119,116,121};
+static const uint16_t functionCodes[] = {122,120,99,118,96,97,98,100,101,109,103,111,105,107,113,106,64,79,80,90};
+static const char usKeys[] = "asdfhgzxcv\0bqweryt123465=97-80]ou[ip\0lj'k;\\,/nm.\0\0\x60";
+
+static uint8_t shortcutKey(NSEvent *event) {
+    uint16_t code = event.keyCode;
+    if (code == 49) return ' ';
+    if (code == 76) return 128; // keypad enter
+    for (size_t i = 0; i < sizeof(namedCodes)/sizeof(*namedCodes); i++)
+        if (code == namedCodes[i]) return 128 + i;
+    for (size_t i = 0; i < sizeof(functionCodes)/sizeof(*functionCodes); i++)
+        if (code == functionCodes[i]) return 161 + i;
+    uint8_t us = code < sizeof(usKeys) ? usKeys[code] : 0;
+    NSEventModifierFlags mods = event.modifierFlags;
+    if ((mods & (NSEventModifierFlagCommand | NSEventModifierFlagControl)) && us >= '0' && us <= '9') return us;
+    NSString *text = event.charactersIgnoringModifiers;
+    unichar ch = text.length ? [text characterAtIndex:0] : 0;
+    if (ch >= 'A' && ch <= 'Z') return ch + 32;
+    if (ch >= 'a' && ch <= 'z') return ch;
+    if (mods & NSEventModifierFlagShift) {
+        text = [event charactersByApplyingModifiers:0];
+        ch = text.length ? [text characterAtIndex:0] : 0;
+    }
+    return ch >= 33 && ch <= 126 ? (uint8_t)ch : us;
+}
+
+static uint64_t matchKey(NshMacSurface *surface, NSEvent *event, BOOL editing, BOOL control) {
+    if (!surface->on_key) return 0;
+    uint8_t key = shortcutKey(event);
+    if (!key) return 0;
+    NSEventModifierFlags flags = event.modifierFlags;
+    uint8_t mods = ((flags & NSEventModifierFlagControl) ? 1 : 0) |
+                   ((flags & NSEventModifierFlagOption) ? 2 : 0) |
+                   ((flags & NSEventModifierFlagShift) ? 4 : 0) |
+                   ((flags & NSEventModifierFlagCommand) ? 8 : 0);
+    return surface->on_key(surface->userdata, key, mods, editing, control, event.isARepeat);
+}
+
+void macos_set_key_handler(NshMacSurface *surface, NshMacKeyCb handler) {
+    surface->on_key = handler;
+    if (!handler && surface->keyMonitor) {
+        [NSEvent removeMonitor:surface->keyMonitor];
+        surface->keyMonitor = nil;
+    }
+    if (!handler || surface->offscreen || surface->keyMonitor) return;
+    __weak NshWindowDelegate *owner = surface->delegate;
+    surface->keyMonitor = [NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskKeyDown handler:^NSEvent *(NSEvent *event) {
+        NshMacSurface *s = owner.surface;
+        if (!s || event.window != s->window || !s->window.isKeyWindow || s->window.attachedSheet ||
+            s->errorOverlay || (NSApp.modalWindow && NSApp.modalWindow != s->window)) return event;
+        NSResponder *responder = s->window.firstResponder;
+        if ([responder conformsToProtocol:@protocol(NSTextInputClient)] &&
+            [(id<NSTextInputClient>)responder hasMarkedText]) return event;
+        BOOL editing = [responder isKindOfClass:NSTextView.class] || [responder isKindOfClass:NSTextField.class];
+        BOOL control = [responder isKindOfClass:NSButton.class] ||
+            ([responder isKindOfClass:NshHostView.class] && ((NshHostView *)responder).listenPress);
+        return (matchKey(s, event, editing, control) & 1) ? nil : event;
+    }];
+}
+
+// Exercise NSEvent conversion and mounted bindings inside the hidden panel.
+// Never post the event to AppKit, change first responder or install a monitor.
+uint64_t macos_test_key(NshMacSurface *s, uint8_t key, uint8_t mods, uint8_t editing, uint8_t control, uint8_t repeat) {
+    if (!s->offscreen || s->keyMonitor) return UINT64_MAX;
+    uint16_t code = UINT16_MAX;
+    if (key >= 128 && key < 128 + sizeof(namedCodes)/sizeof(*namedCodes)) code = namedCodes[key - 128];
+    else if (key > 160 && key <= 160 + sizeof(functionCodes)/sizeof(*functionCodes)) code = functionCodes[key - 161];
+    else if (key == ' ') code = 49;
+    else for (size_t i = 0; i < sizeof(usKeys); i++) if (usKeys[i] == key) { code = (uint16_t)i; break; }
+    if (code == UINT16_MAX) return UINT64_MAX;
+    NSEventModifierFlags flags = ((mods & 1) ? NSEventModifierFlagControl : 0) |
+        ((mods & 2) ? NSEventModifierFlagOption : 0) | ((mods & 4) ? NSEventModifierFlagShift : 0) |
+        ((mods & 8) ? NSEventModifierFlagCommand : 0);
+    NSString *text = key < 128 ? [NSString stringWithFormat:@"%c", key] : @"";
+    NSEvent *event = [NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint
+        modifierFlags:flags timestamp:0 windowNumber:s->window.windowNumber context:nil characters:text
+        charactersIgnoringModifiers:text isARepeat:repeat keyCode:code];
+    return event ? matchKey(s, event, editing, control) : UINT64_MAX;
+}
+
 void macos_surface_destroy(NshMacSurface* surface) {
     if (!surface) return;
+    macos_set_key_handler(surface, NULL);
     surface->displayLinkRunning = NO;
     if (surface->displayLink != NULL) {
         CVDisplayLinkStop(surface->displayLink);

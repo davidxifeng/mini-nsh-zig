@@ -118,6 +118,13 @@ echo "== offscreen input, including autoFocus =="
 "$app" --smoke-test --tsx tests/compat/Input.tsx --focus-id query --fill-id 'query abc' \
   --expect-input 'query ABC' --submit-id query --expect-text 'find ABC' --blur-id query --expect-text idle
 
+echo "== offscreen AppKit shortcut matching =="
+"$app" --smoke-test --tsx tests/compat/Keymap.tsx \
+  --key 1 --repeat-key 1 --expect-text 1 --key alt+down --repeat-key alt+down --expect-text 3 \
+  --key mod+shift+d --expect-text Mod+Shift+D --focus-id q --key 1 --expect-text 3 \
+  --key cmd+f --key enter --expect-text next --key shift+enter --expect-text previous \
+  --key escape --key enter --expect-text closed --blur-id q --key escape --expect-text fallback
+
 echo "== offscreen desktop scene =="
 "$app" --smoke-test --tsx tests/compat/DesktopWindow.tsx --viewport 800x600 \
   --expect-text 'main 800x600 48' --expect-window-title Studio --press-id rename --expect-window-title Project

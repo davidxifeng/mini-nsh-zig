@@ -121,6 +121,7 @@ pub const Plan = struct {
                     break;
                 }
                 const binding = core.keymap.find(eng.core.keys.entries.items, stroke, focus, step == .repeat_key);
+                if (native) |surface| try surface.testKey(stroke, focus, step == .repeat_key, binding);
                 if (binding.id != 0) _ = try eng.stepEvent(.{ .key_command = binding.id });
                 if (runtime) |rt| try rt.checkCallbacks();
                 continue;

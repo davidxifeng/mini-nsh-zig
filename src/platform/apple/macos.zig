@@ -15,6 +15,9 @@ pub const AppleTextEngine = @import("apple_text.zig").AppleTextEngine;
 
 const macos_c = struct {
     const NshMacSurface = opaque {};
+    const NshMacKeyCb = *const fn (?*anyopaque, u8, u8, u8, u8, u8) callconv(.c) u64;
+    extern fn macos_set_key_handler(surface: *NshMacSurface, handler: ?NshMacKeyCb) void;
+    extern fn macos_test_key(surface: *NshMacSurface, key: u8, mods: u8, editing: u8, control: u8, repeat: u8) u64;
     const NshMacPressCb = *const fn (?*anyopaque, u32) callconv(.c) void;
     const NshMacHoverCb = *const fn (?*anyopaque, u32, u8) callconv(.c) void;
     const NshMacActiveCb = *const fn (?*anyopaque, u32, u8) callconv(.c) void;
@@ -113,6 +116,7 @@ pub const MacosBackend = struct {
     engine_ptr: ?*Engine = null,
     offscreen: bool,
     generation: u64 = 0,
+    keys: []core.keymap.Binding = &.{},
     project_id: u64 = 0,
     pending_mu: std.c.pthread_mutex_t = std.c.PTHREAD_MUTEX_INITIALIZER,
     pending_error: ?struct { stage: mount.ErrorStage, text: []u8 } = null,
@@ -163,6 +167,7 @@ pub const MacosBackend = struct {
         _ = std.c.pthread_mutex_unlock(&self.pending_mu);
 
         macos_c.macos_surface_destroy(self.surface);
+        self.alloc.free(self.keys);
         self.alloc.destroy(self);
     }
 
@@ -365,6 +370,12 @@ pub const MacosBackend = struct {
 
             // Release any remaining unconsumed text handles & owned strings.
             if (trace_draw) macos_c.macos_trace_end(self.surface);
+            if (batch.keys != null or batch.generation != self.generation) {
+                self.alloc.free(self.keys);
+                self.keys = batch.keys orelse &.{};
+                batch.keys = null;
+                macos_c.macos_set_key_handler(self.surface, if (self.keys.len > 0) onKey else null);
+            }
             self.generation = batch.generation;
             if (batch.trace.id != 0) batch.trace.mounted(mount_start, self.offscreen);
             if ((batch.wants_frame or batch.stats.deferred_rows > 0) and !self.offscreen) macos_c.macos_request_frame(self.surface, onFrameCb);
@@ -398,6 +409,20 @@ pub const MacosBackend = struct {
     fn onActiveCb(userdata: ?*anyopaque, node_id: u32, pressed: u8) callconv(.c) void {
         const self: *MacosBackend = @ptrCast(@alignCast(userdata.?));
         if (self.engine_ptr) |eng| eng.postSurfaceEvent(self.generation, .{ .active = .{ .id = node_id, .pressed = pressed != 0 } });
+    }
+
+    fn onKey(userdata: ?*anyopaque, key: u8, mods: u8, editing: u8, control: u8, repeat: u8) callconv(.c) u64 {
+        const self: *MacosBackend = @ptrCast(@alignCast(userdata.?));
+        const match = core.keymap.find(self.keys, .{ .key = key, .mods = mods }, .{ .editing = editing != 0, .control = control != 0 }, repeat != 0);
+        if (!self.offscreen and match.id != 0) {
+            if (self.engine_ptr) |engine| engine.postSurfaceEvent(self.generation, .{ .key_command = match.id });
+        }
+        return (@as(u64, match.id) << 1) | @as(u64, @intFromBool(match.consume));
+    }
+
+    pub fn testKey(self: *MacosBackend, stroke: core.keymap.Stroke, focus: core.keymap.Focus, repeat: bool, expected: core.keymap.Match) !void {
+        const result = macos_c.macos_test_key(self.surface, stroke.key, stroke.mods, @intFromBool(focus.editing), @intFromBool(focus.control), @intFromBool(repeat));
+        if (result >> 1 != expected.id or (result & 1 != 0) != expected.consume) return error.NativeKeyMismatch;
     }
 
     fn onFocusCb(userdata: ?*anyopaque, node_id: u32, focused: u8) callconv(.c) void {
