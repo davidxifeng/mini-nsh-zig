@@ -1246,6 +1246,18 @@ pub const QuickJsRuntime = struct {
         };
     }
 
+    export fn nsh_list_alignment(userdata: ?*anyopaque, id: u32, bottom: bool) void {
+        fromPtr(userdata).core.pushOp(.{ .list_alignment = .{ .id = id, .bottom = bottom } }) catch {};
+    }
+
+    export fn nsh_list_follow(userdata: ?*anyopaque, id: u32, threshold: f32, animated: bool) void {
+        fromPtr(userdata).core.pushOp(.{ .list_follow = .{
+            .id = id,
+            .threshold = if (threshold >= 0) threshold else null,
+            .animated = animated,
+        } }) catch {};
+    }
+
     export fn nsh_list_content(userdata: ?*anyopaque, id: u32, decl: ?*const NshJsStyle, ptr: [*]const u8, len: usize) void {
         const self = fromPtr(userdata);
         const style = if (decl) |st| decodeStyle(.{}, st) else core.tailwind.parse(ptr[0..len]).style;

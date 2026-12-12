@@ -746,6 +746,8 @@ declare module "nsh" {
     separator?: ListSlot;
     itemHeight?: number;
     estimatedItemSize?: number;
+    alignment?: "top" | "bottom";
+    maintainVisibleContentPosition?: { autoscrollToBottomThreshold?: number; animated?: boolean };
     initialScrollAtEnd?: boolean;
     initialScrollIndex?: number;
     keyExtractor?: (item: T, index: number) => string | number;

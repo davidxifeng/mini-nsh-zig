@@ -61,6 +61,13 @@ pub const ListState = struct {
     fixed_separator: bool = false,
     separator_height: f32 = 0,
     initial: ?ops.ScrollTarget = null,
+    bottom: bool = false,
+    leading: f32 = 0,
+    follow_end: ?f32 = null,
+    follow_animated: bool = false,
+    last_end: ?f32 = null,
+    baseline: f32 = 0,
+    reading: ?ops.ScrollAnchor = null,
     start_threshold: ?f32 = null,
     end_threshold: ?f32 = null,
     loaded_start: ?u32 = null,
@@ -83,6 +90,7 @@ pub const ListState = struct {
         if (classes) d.classes = value else d.style = value;
         const next = ops.ListContent.resolve(d.classes, d.style);
         if (std.meta.eql(self.content, next)) return false;
+        self.keepPosition();
         if (self.content.align_items != next.align_items) {
             self.markAllDirty();
             self.deltas.clearRetainingCapacity();
@@ -115,12 +123,15 @@ pub const ListState = struct {
         // One uniform divider per gap, including gaps outside the measured
         // window. Appending a row adds a gap after the previous last row.
         if (self.fixed_separator and index + 1 < self.item_count and std.math.isFinite(height)) {
-            self.separator_height = @max(0, height - self.item_height);
+            const next = @max(0, height - self.item_height);
+            if (self.separator_height != next) self.keepPosition();
+            self.separator_height = next;
             return;
         }
         if (!self.variable or index >= self.item_count or !std.math.isFinite(height) or height <= 0) return;
         const delta = height - (self.rowTop(index + 1) - self.rowTop(index));
         if (delta == 0) return;
+        self.keepPosition();
         var i = index + 1;
         while (i != 0 and i <= self.item_count) : (i +%= i & (0 -% i)) {
             const entry = try self.deltas.getOrPut(alloc, i);
@@ -182,7 +193,7 @@ pub const ListState = struct {
         const anchor = if (self.initial) |cmd| switch (cmd) {
             .anchor => |p| p,
             else => null,
-        } else if (self.scroll_offset_y > 0 or self.start_threshold != null) self.position() else null;
+        } else if (self.scroll_offset_y > 0 or self.start_threshold != null or self.bottom or self.follow_end != null) self.position() else null;
         if (anchor) |pos| {
             if (pos.index >= after) {
                 self.initial = .{ .anchor = .{ .index = pos.index - removed + inserted, .offset = pos.offset } };
@@ -226,7 +237,7 @@ pub const ListState = struct {
     }
 
     pub fn itemTop(self: *const ListState, index: u32) f64 {
-        return self.content.padding.top + self.extras.get(.header).height + self.rowsHeight(index);
+        return self.leading + self.content.padding.top + self.extras.get(.header).height + self.rowsHeight(index);
     }
 
     pub fn footerTop(self: *const ListState) f64 {
@@ -264,10 +275,32 @@ pub const ListState = struct {
         return flags;
     }
 
-    // Recompute the initial offset while estimates settle. After the first
-    // nonempty layout only clamp to the new content extent (e.g. shrink).
+    // Hold the same row through successive measurement passes. The previous
+    // committed end and offset are the only stable reference for following.
+    pub fn keepPosition(self: *ListState) void {
+        if ((self.bottom or self.follow_end != null) and self.last_end != null and
+            self.initial == null and self.reading == null and self.scroll_offset_y > 0)
+            self.reading = self.position();
+    }
+
+    pub fn finishLayout(self: *ListState) void {
+        if (self.viewport_h <= 0) return;
+        self.last_end = @floatCast(@max(0, self.totalHeight() - self.viewport_h));
+        self.reading = null;
+        if (self.item_count > 0) self.initial = null;
+    }
+
+    fn shouldFollow(self: *const ListState, limit: f64) bool {
+        const old = self.last_end orelse return self.bottom;
+        const slack = self.follow_end orelse if (self.bottom) @as(f32, 2) else return false;
+        const distance = old - self.baseline;
+        return distance <= slack and (limit > old or (self.bottom and distance >= 0 and distance <= 2));
+    }
+
     pub fn settleOffset(self: *ListState) void {
         if (self.viewport_h <= 0) return;
+        self.leading = 0;
+        if (self.bottom) self.leading = @floatCast(@max(0, self.viewport_h - self.totalHeight()));
         const limit = @max(0, self.totalHeight() - self.viewport_h);
         const target: f64 = if (self.initial) |start| switch (start) {
             .end => limit,
@@ -281,7 +314,7 @@ pub const ListState = struct {
             },
             .anchor => |a| self.itemTop(@min(a.index, self.item_count)) + a.offset,
             .index => |i| self.itemTop(@min(i, self.item_count)),
-        } else self.scroll_offset_y;
+        } else if (self.shouldFollow(limit)) limit else if (self.reading) |a| self.itemTop(@min(a.index, self.item_count)) + a.offset else self.baseline;
         self.scroll_offset_y = @floatCast(@min(limit, @max(0, target)));
     }
 

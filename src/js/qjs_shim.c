@@ -1355,6 +1355,8 @@ static void apply_accessibility_state(JSContext *ctx,NshQjsRuntime *rt,uint32_t 
 }
 
 extern void nsh_window_drag(void *, uint32_t, int8_t);
+extern void nsh_list_alignment(void *, uint32_t, bool);
+extern void nsh_list_follow(void *, uint32_t, float, bool);
 extern void nsh_list_content(void *, uint32_t, const NshJsStyle *, const char *, size_t);
 extern void nsh_choice(void *, uint32_t, int);
 #include "qjs_touch.inc"
@@ -1400,6 +1402,23 @@ static void apply_rt_prop(JSContext* ctx, NshQjsRuntime* rt, uint32_t id, const 
     } else if (!strcmp(name, "__choice") && JS_IsNumber(val)) {
         int32_t role;
         if (!JS_ToInt32(ctx, &role, val)) nsh_choice(rt->userdata, id, role);
+    } else if (!strcmp(name, "alignment")) {
+        const char *s = JS_IsString(val) ? JS_ToCString(ctx, val) : NULL;
+        nsh_list_alignment(rt->userdata, id, s && !strcmp(s, "bottom"));
+        if (s) JS_FreeCString(ctx, s);
+    } else if (!strcmp(name, "maintainVisibleContentPosition")) {
+        float threshold = -1;
+        bool animated = false;
+        if (JS_IsObject(val)) {
+            float distance;
+            if (read_f32_prop(ctx, val, "autoscrollToBottomThreshold", &distance) && isfinite(distance))
+                threshold = fmaxf(0, distance);
+            JSValue flag = JS_GetPropertyStr(ctx, val, "animated");
+            if (JS_IsException(flag)) report_callback_error(ctx, "animated");
+            else animated = JS_IsBool(flag) && JS_ToBool(ctx, flag);
+            JS_FreeValue(ctx, flag);
+        }
+        nsh_list_follow(rt->userdata, id, threshold, animated);
     } else if (!strcmp(name, "contentClass")) {
         size_t len = 0;
         const char *s = JS_IsString(val) ? JS_ToCStringLen(ctx, &len, val) : NULL;

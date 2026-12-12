@@ -713,6 +713,7 @@ pub const Core = struct {
                             const avail_w = @max(f.w - pad_l - pad_r, 0.0);
                             const avail_h = @max(f.h - pad_t - pad_b, 0.0);
                             if (ls.viewport_w != avail_w) {
+                                ls.keepPosition();
                                 ls.markAllDirty();
                                 ls.deltas.clearRetainingCapacity();
                             }
@@ -738,7 +739,9 @@ pub const Core = struct {
                 if (slot.*) |*lnode| {
                     if (lnode.tag == .list) {
                         if (lnode.list_state) |*ls| {
+                            if (round == 0) ls.baseline = ls.scroll_offset_y;
                             if (ls.extras_dirty) {
+                                ls.keepPosition();
                                 ls.extras_dirty = false;
                                 for (&ls.extras.values) |*extra| {
                                     const wrapper = self.getNodeMut(extra.node orelse continue) orelse continue;
@@ -1399,6 +1402,24 @@ pub const Core = struct {
                     node.pending_y = cmd.target.pixel;
                 }
             },
+            .list_alignment => |cmd| {
+                const node = self.getNodeMut(cmd.id) orelse return;
+                const ls = if (node.list_state) |*state| state else return;
+                if (ls.bottom != cmd.bottom) {
+                    ls.bottom = cmd.bottom;
+                    ls.last_end = null;
+                    self.list_cells_dirty = true;
+                }
+            },
+            .list_follow => |cmd| {
+                const node = self.getNodeMut(cmd.id) orelse return;
+                const ls = if (node.list_state) |*state| state else return;
+                ls.follow_animated = cmd.animated;
+                if (ls.follow_end != cmd.threshold) {
+                    ls.follow_end = cmd.threshold;
+                    self.list_cells_dirty = true;
+                }
+            },
             .observe_list => |cmd| {
                 const node = self.getNodeMut(cmd.id) orelse return;
                 if (node.list_state) |*ls| ls.viewability = .{ .item = cmd.item, .area = cmd.area };
@@ -1851,7 +1872,7 @@ pub const Core = struct {
                     .pixel, .aligned => true,
                     else => false,
                 } else false;
-                if (ls.viewport_h > 0 and ls.item_count > 0) ls.initial = null;
+                ls.finishLayout();
                 try self.commitScroll(node, ls.scroll_offset_y, items, explicit);
                 if (self.list_edge) |hook| {
                     const flags = ls.loadEdges();
@@ -1860,7 +1881,7 @@ pub const Core = struct {
                 inline for ([_]list_mod.ListState.Extra{ .header, .empty, .footer }) |role| {
                     if (ls.extras.get(role).node) |wrapper| {
                         const y: f64 = switch (role) {
-                            .header => ls.content.padding.top,
+                            .header => ls.leading + ls.content.padding.top,
                             .empty => ls.itemTop(0),
                             .footer => ls.footerTop(),
                         };

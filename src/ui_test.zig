@@ -532,18 +532,11 @@ pub const Plan = struct {
                 continue;
             }
             if (step == .scroll_id) {
-                var args = std.mem.tokenizeScalar(u8, label, ' ');
-                const id = args.next() orelse return error.InvalidScroll;
-                const offset = try std.fmt.parseFloat(f32, args.next() orelse return error.InvalidScroll);
-                if (args.next() != null or !std.math.isFinite(offset) or offset < 0) return error.InvalidScroll;
-                const ancestor = std.mem.startsWith(u8, id, "ancestor:");
-                const origin = try find(&eng.core, if (ancestor) id[9..] else id, false, true) orelse return error.TestTargetMissing;
-                var node = eng.core.getNode(origin).?;
-                while (node.tag != .list and node.tag != .scroll) {
-                    if (!ancestor) return error.NotScrollable;
-                    node = eng.core.getNode(node.parent orelse return error.NotScrollable) orelse return error.NotScrollable;
-                }
-                const target = node.id;
+                const sep = std.mem.lastIndexOfScalar(u8, label, ' ') orelse return error.InvalidScroll;
+                const offset = try std.fmt.parseFloat(f32, label[sep + 1 ..]);
+                if (!std.math.isFinite(offset) or offset < 0) return error.InvalidScroll;
+                const target = try scrollTarget(&eng.core, label[0..sep], false);
+                const node = eng.core.getNode(target).?;
                 const frame = node.last_frame orelse return error.MissingFrame;
                 const content = node.last_scroll_content_size orelse return error.MissingFrame;
                 const y = @min(offset, @max(0, content.h - frame.h));
@@ -556,14 +549,7 @@ pub const Plan = struct {
             }
             if (step == .expect_offset) {
                 const sep = std.mem.lastIndexOfScalar(u8, label, ' ') orelse return error.InvalidScroll;
-                const selector = label[0..sep];
-                const text = std.mem.startsWith(u8, selector, "text:\"") and std.mem.endsWith(u8, selector, "\"");
-                const key = if (text and selector.len > 7) selector[6 .. selector.len - 1] else selector;
-                const target = try find(&eng.core, key, false, !text) orelse return error.TestTargetMissing;
-                var node = eng.core.getNode(target).?;
-                while (node.tag != .list and node.tag != .scroll) {
-                    node = eng.core.getNode(node.parent orelse return error.NotScrollable) orelse return error.NotScrollable;
-                }
+                const node = eng.core.getNode(try scrollTarget(&eng.core, label[0..sep], true)).?;
                 const value = label[sep + 1 ..];
                 if (std.mem.eql(u8, value, "none")) {
                     if (node.requested_y != null) return error.UnexpectedOffset;
@@ -866,6 +852,19 @@ fn inputStep(eng: *core.engine.Engine, step: Step, label: []const u8) !void {
         }
         _ = try eng.stepEvent(.{ .focus = .{ .id = id, .focused = step == .focus_id } });
     }
+}
+
+fn scrollTarget(tree: *const core.Core, selector: []const u8, allow_child: bool) !ops.NodeId {
+    const ancestor = std.mem.startsWith(u8, selector, "ancestor:");
+    const text = std.mem.startsWith(u8, selector, "text:\"") and std.mem.endsWith(u8, selector, "\"") and selector.len > 7;
+    const key = if (text) selector[6 .. selector.len - 1] else if (ancestor) selector[9..] else selector;
+    const origin = try find(tree, key, false, !text) orelse return error.TestTargetMissing;
+    var node = tree.getNode(origin).?;
+    while (node.tag != .list and node.tag != .scroll) {
+        if (!allow_child and !ancestor and !text) return error.NotScrollable;
+        node = tree.getNode(node.parent orelse return error.NotScrollable) orelse return error.NotScrollable;
+    }
+    return node.id;
 }
 
 fn find(tree: *const core.Core, label: []const u8, press: bool, by_id: bool) !?ops.NodeId {

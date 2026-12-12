@@ -862,6 +862,18 @@ run_case tests/compat/ListPaced.tsx --expect-text 'Row 2' --expect-label 'cell-2
   --scroll-id 'feed 400' --expect-text 'Row 10' --expect-label 'cell-10 Item 10' --expect-absent 'Row 9' \
   --next-frame --expect-text 'Row 6' --expect-absent 'Row 13' \
   --next-frame --next-frame --expect-text 'Row 4' --expect-text 'Row 18'
+run_case tests/compat/ListFollow.tsx --viewport 400x600 --expect-offset 'log 0' \
+  --expect-frame 'parent:cap 0 55 400 10' --expect-frame 'parent:short 0 65 400 20' \
+  --expect-frame 'parent:foot 0 85 400 10' --expect-offset 'chat 300' \
+  --press-id append --expect-offset 'log 0' --expect-offset 'chat 340' \
+  --scroll-id 'log 319' --scroll-id 'chat 337' --press-id append \
+  --expect-offset 'log 319' --expect-offset 'chat 337' \
+  --scroll-id 'log 360' --scroll-id 'chat 378' --press-id append \
+  --expect-offset 'log 420' --expect-offset 'chat 420' \
+  --scroll-id 'log 125' --press-id grow --expect-offset 'log 155' --expect-offset 'chat 450' \
+  --press-id shrink --expect-offset 'log 155' --expect-offset 'chat 470' \
+  --scroll-id 'log 470' --press-id disable --press-id append --expect-offset 'log 470' \
+  --press-id top --expect-frame 'parent:short 0 15 400 20'
 run_case tests/compat/ListSplice.tsx --scroll-id 'chat 181' --expect-text 'chat 4/4' \
   --press-id insert --expect-offset 'chat 279' --expect-text 'chat 4/6' \
   --press-id remove --expect-offset 'chat 181' --expect-text 'chat 4/4' \
@@ -1134,6 +1146,12 @@ if [[ -n "${NSH_ROOT:-}" ]]; then
     --fill-id 'label:Commands zz' --expect-text 'Lit: none' --expect-text 'NoCommands' --key escape --expect-text 'Lit: new'
   run_case "$tmp/command-parts.tsx" --viewport 390x920 --expect-style "label:Alpha backgroundColor #440000ff" \
     --expect-style 'parent:text:"First" backgroundColor #550000ff' --expect-text PartSuffix --expect-absent HiddenSuffix
+  cat "$NSH_ROOT/tests/compat/cases/props/props-list-follow.tsx" > "$tmp/list-follow.tsx"
+  printf '\nimport {mount} from "nsh"; mount(App);\n' >> "$tmp/list-follow.tsx"
+  run_case "$tmp/list-follow.tsx" --viewport 480x900 --expect-text 'Feed 0' \
+    --scroll-id 'text:"Feed 0" 200' --press-id add --expect-offset 'text:"Feed 9" 240' \
+    --expect-text 'Viewable: 0,1' --expect-offset 'text:"Tail 9" 300' \
+    --scroll-id 'text:"Reply 0" 200' --press-id grow --advance-ms 600 --expect-offset 'text:"Reply 9" 400'
   cat "$NSH_ROOT/tests/compat/cases/props/props-list-events.tsx" > "$tmp/list-events.tsx"
   printf '\nimport {mount} from "nsh"; mount(App);\n' >> "$tmp/list-events.tsx"
   run_case "$tmp/list-events.tsx" --viewport 420x640 --expect-text "Ends: 0" \
