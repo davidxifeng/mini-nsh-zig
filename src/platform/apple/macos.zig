@@ -115,6 +115,7 @@ pub const MacosBackend = struct {
     surface: *macos_c.NshMacSurface,
     engine_ptr: ?*Engine = null,
     offscreen: bool,
+    desktop: @import("desktop.zig").Service,
     generation: u64 = 0,
     keys: []core.keymap.Binding = &.{},
     project_id: u64 = 0,
@@ -131,6 +132,7 @@ pub const MacosBackend = struct {
             .alloc = alloc,
             .surface = undefined,
             .offscreen = offscreen,
+            .desktop = .{ .private = offscreen },
         };
         b.surface = macos_c.macos_surface_create(
             title,
@@ -167,6 +169,7 @@ pub const MacosBackend = struct {
         _ = std.c.pthread_mutex_unlock(&self.pending_mu);
 
         macos_c.macos_surface_destroy(self.surface);
+        self.desktop.deinit();
         self.alloc.free(self.keys);
         self.alloc.destroy(self);
     }
@@ -180,7 +183,7 @@ pub const MacosBackend = struct {
     pub fn sink(self: *MacosBackend) mount.MountSink {
         return .{
             .ptr = self,
-            .vtable = &.{ .submit = submitImpl, .report = reportImpl },
+            .vtable = &.{ .desktop = true, .submit = submitImpl, .report = reportImpl },
         };
     }
 
@@ -377,6 +380,7 @@ pub const MacosBackend = struct {
                 macos_c.macos_set_key_handler(self.surface, if (self.keys.len > 0) onKey else null);
             }
             self.generation = batch.generation;
+            if (self.engine_ptr) |eng| self.desktop.apply(eng, batch);
             if (batch.trace.id != 0) batch.trace.mounted(mount_start, self.offscreen);
             if ((batch.wants_frame or batch.stats.deferred_rows > 0) and !self.offscreen) macos_c.macos_request_frame(self.surface, onFrameCb);
             batch.deinit(te.engine());

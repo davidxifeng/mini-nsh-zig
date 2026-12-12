@@ -1,0 +1,12 @@
+import { Clipboard, createText, insert, openUrl } from "nsh";
+async function denied(task: Promise<unknown>, permission: string) {
+  try { await task; } catch (e: any) {
+    if (e.permission === permission && e.code === "ERR_ACCESS_DENIED") return;
+  }
+  throw Error("unexpected permission for " + permission);
+}
+Promise.all([
+  denied(Clipboard.readText(), "clipboard"), denied(Clipboard.writeText("blocked"), "clipboard"),
+  denied(Clipboard.hasText(), "clipboard"), denied(Clipboard.readFiles(), "clipboard"),
+  denied(openUrl("https://example.invalid"), "openUrl"),
+]).then(() => insert(1, createText("permissions passed")));

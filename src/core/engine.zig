@@ -22,6 +22,7 @@ extern "c" fn pthread_cond_timedwait_relative_np(*std.c.pthread_cond_t, *std.c.p
 pub const UiEvent = union(enum) {
     timer,
     native_ready: u64,
+    desktop_reply: @import("desktop.zig").Reply,
     key_command: u32,
     press: ops.NodeId,
     hover: struct { id: ops.NodeId, entered: bool },
@@ -152,7 +153,7 @@ pub const Engine = struct {
             rounds += 1;
             self.core.after_layout = null;
             hook.run(hook.ptr);
-            if (self.core.pending_ops.items.len != 0 or self.core.theme_dirty or self.core.window_dirty or self.core.keys.dirty or self.core.tasks.wantsFrame()) {
+            if (self.core.pending_ops.items.len != 0 or self.core.theme_dirty or self.core.window_dirty or self.core.keys.dirty or self.core.commands.items.len > 0 or self.core.tasks.wantsFrame()) {
                 if (self.trace) |trace| trace.begin("measure", 0);
                 self.publish(try self.prepare(script));
             }
@@ -205,6 +206,8 @@ pub const Engine = struct {
             self.core.window_dirty = false;
             self.core.window.size = null;
         }
+        if (self.core.commands.items.len > 0)
+            batch.commands = try self.core.commands.toOwnedSlice(self.alloc);
         self.core.keys.dirty = false;
         batch.generation = self.generation;
         batch.wants_frame = self.core.tasks.wantsFrame();
@@ -247,6 +250,7 @@ pub const Engine = struct {
 
     fn freeEvent(self: *Engine, ev: UiEvent) void {
         switch (ev) {
+            .desktop_reply => |reply| self.alloc.free(reply.value),
             .build_error => |text| self.alloc.free(text),
             .input_change => |ic| self.alloc.free(ic.text),
             .reload_script => |payload| {
@@ -470,6 +474,7 @@ pub const Engine = struct {
 
     fn handleEventWithHooks(self: *Engine, ev: UiEvent, hook_script_ptr: ?*anyopaque, timestamp: u64) void {
         switch (ev) {
+            .desktop_reply => |reply| if (self.core.desktop_reply) |hook| hook.run(hook.ptr, reply),
             .key_command => |id| if (self.core.key_command) |hook| hook.run(hook.ptr, id),
             .native_ready => |id| if (self.core.native_poll) |hook| hook.run(hook.ptr, id),
             .press => |id| {

@@ -122,6 +122,8 @@ pub const Core = struct {
     window_dirty: bool = false,
     window_declared: bool = false,
     keys: @import("keymap.zig").Table = .{},
+    commands: std.ArrayList(@import("desktop.zig").Request) = .empty,
+    desktop_reply: ?struct { ptr: *anyopaque, run: *const fn (*anyopaque, @import("desktop.zig").Reply) void } = null,
     key_command: ?struct { ptr: *anyopaque, run: *const fn (*anyopaque, u32) void } = null,
     fixed_viewport: bool = false,
     titlebar_inset: f32 = 0,
@@ -218,6 +220,8 @@ pub const Core = struct {
         var names = self.themed.valueIterator();
         while (names.next()) |name| self.alloc.free(name.*);
         self.themed.deinit(self.alloc);
+        for (self.commands.items) |req| req.deinit(self.alloc);
+        self.commands.deinit(self.alloc);
         self.keys.entries.deinit(self.alloc);
         self.window.deinit(self.alloc);
         self.tasks.deinit(self.alloc);

@@ -60,8 +60,13 @@ def probe(directory, name, source, steps, setup, verify=None):
         offset = 12 + struct.unpack_from("<I", data, 8)[0]
         seen = set()
         manifest = root / "nsh.json"
-        caps = json.loads(manifest.read_text()).get("capabilities", {}) if manifest.exists() else {}
+        config = json.loads(manifest.read_text()) if manifest.exists() else {}
+        caps = config.get("capabilities", {})
         permissions = {}
+        if "capabilities" in config:
+            links = caps.get("openUrl") or {}
+            schemes = ["*"] if links is True else links.get("schemes", [])
+            permissions["nsh:desktop"] = dict(clipboard=caps.get("clipboard", False), schemes=schemes)
         if "fs" in caps:
             permissions["nsh:fs"] = {"read": [], "write": [], **caps["fs"]}
         if caps.get("homeDir"):

@@ -351,6 +351,22 @@ fn find(tree: *const core.Core, label: []const u8, press: bool, by_id: bool) !?o
     return match;
 }
 
+pub const Headless = struct {
+    eng: *core.engine.Engine = undefined,
+    desktop: @import("platform/apple/desktop.zig").Service = .{ .private = true },
+
+    pub fn sink(self: *Headless) core.mount.MountSink {
+        return .{ .ptr = self, .vtable = &.{ .desktop = true, .submit = submit } };
+    }
+
+    fn submit(ctx: *anyopaque, batch: core.mount.MountBatch) void {
+        const self: *Headless = @ptrCast(@alignCast(ctx));
+        self.desktop.apply(self.eng, &batch);
+        var owned = batch;
+        owned.deinit(self.eng.text_engine);
+    }
+};
+
 pub fn discardSink(te: *macos.AppleTextEngine) core.mount.MountSink {
     return .{ .ptr = te, .vtable = &.{ .submit = discard } };
 }

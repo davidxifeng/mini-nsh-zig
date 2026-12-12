@@ -118,6 +118,9 @@ echo "== offscreen input, including autoFocus =="
 "$app" --smoke-test --tsx tests/compat/Input.tsx --focus-id query --fill-id 'query abc' \
   --expect-input 'query ABC' --submit-id query --expect-text 'find ABC' --blur-id query --expect-text idle
 
+echo "== offscreen private clipboard and suppressed links =="
+"$app" --smoke-test --tsx tests/compat/DesktopServices/App.tsx --await-native 2500 --expect-text "services passed"
+
 echo "== offscreen AppKit shortcut matching =="
 "$app" --smoke-test --tsx tests/compat/Keymap.tsx \
   --key 1 --repeat-key 1 --expect-text 1 --key alt+down --repeat-key alt+down --expect-text 3 \

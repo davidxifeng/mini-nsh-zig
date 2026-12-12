@@ -328,6 +328,7 @@ pub const QuickJsRuntime = struct {
     theme_version: reactive.Signal(u64),
     scheme_version: reactive.Signal(u64),
     file_service: files.Service = .{},
+    desktop: @import("desktop.zig").Pending = .{},
     dirs: Directories = .{},
     channel: core.host.Channel = .{},
     storage: ?*Storage = null,
@@ -409,6 +410,7 @@ pub const QuickJsRuntime = struct {
         self.qjs = qjs_rt_create(&cbs, self, 32 * 1024 * 1024) orelse return error.OutOfMemory;
         errdefer qjs_rt_destroy(self.qjs);
         if (self.core.tasks.virtual_ns != null) try self.evalModule("nsh:test-clock", @embedFile("virtual_time.js"));
+        self.core.desktop_reply = .{ .ptr = self, .run = desktopReply };
         self.core.key_command = .{ .ptr = self, .run = keyCommand };
         self.core.input_action = .{ .ptr = self, .run = inputAction };
         self.core.native_poll = .{ .ptr = self, .run = pollNative };
@@ -425,6 +427,8 @@ pub const QuickJsRuntime = struct {
         if (self.core.list_edge) |hook| {
             if (hook.ptr == @as(*anyopaque, @ptrCast(self))) self.core.list_edge = null;
         }
+        self.core.desktop_reply = null;
+        self.desktop.deinit(self.alloc);
         self.core.key_command = null;
         self.core.input_action = null;
         self.core.native_poll = null;
@@ -978,7 +982,26 @@ pub const QuickJsRuntime = struct {
     var next_task = std.atomic.Value(u64).init(1);
 
     pub fn hasPendingNative(self: *QuickJsRuntime) bool {
-        return self.native_tasks.count() != 0 or self.file_service.pending.count() != 0;
+        return self.native_tasks.count() != 0 or self.file_service.pending.count() != 0 or self.desktop.tasks.count() != 0;
+    }
+
+    fn desktopReply(ptr: *anyopaque, reply: core.desktop.Reply) void {
+        const self = fromPtr(ptr);
+        self.desktop.resolve(reply);
+        qjs_rt_drain_jobs(self.qjs);
+    }
+
+    export fn nsh_desktop_start(userdata: ?*anyopaque, handle: *anyopaque, raw: c_int, value: [*]const u8, len: usize, html: [*]const u8, hlen: usize) ?[*:0]const u8 {
+        const self = fromPtr(userdata);
+        const op: core.desktop.Op = @fromBackingInt(@intCast(raw));
+        self.desktop.start(self, next_task.fetchAdd(1, .monotonic), handle, op, value[0..len], html[0..hlen]) catch |err| return switch (err) {
+            error.InvalidUrl => "ERR_INVALID_ARG_VALUE",
+            error.AccessDenied => "ERR_ACCESS_DENIED",
+            error.Quota => "ERR_NSH_QUOTA_EXCEEDED",
+            error.Unavailable => "ERR_FEATURE_UNAVAILABLE_ON_PLATFORM",
+            else => "ENOMEM",
+        };
+        return null;
     }
 
     fn cbFileStart(userdata: ?*anyopaque, req: *const files.Request) callconv(.c) ?[*:0]const u8 {

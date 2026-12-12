@@ -1,0 +1,112 @@
+// Operation numbers match core/desktop.zig. All JS references stay on the
+// engine thread, including while waiting for AppKit to answer.
+enum { CLIP_TEXT, CLIP_ITEM, CLIP_READ, CLIP_HAS, CLIP_FILES, OPEN_URL };
+typedef struct {
+    JSContext *ctx;
+    JSValue settle[2];
+    int op;
+} DesktopPromise;
+extern const char *nsh_desktop_start(void *, void *, int, const char *, size_t, const char *, size_t);
+
+static void desktop_settle(DesktopPromise *p, JSValue value, bool reject) {
+    JSContext *ctx = p->ctx;
+    if (JS_IsException(value)) {
+        value = JS_GetException(ctx);
+        reject = true;
+    }
+    JSValue result = JS_Call(ctx, p->settle[reject], JS_UNDEFINED, 1, &value);
+    if (JS_IsException(result)) report_callback_error(ctx, "desktop");
+    JS_FreeValue(ctx, result);
+    JS_FreeValue(ctx, value);
+}
+
+static JSValue desktop_error(JSContext *ctx, int op, const char *code, JSValue resource) {
+    if (!strcmp(code, "ERR_INVALID_ARG_VALUE"))
+        return JS_ThrowTypeError(ctx, op == OPEN_URL ? "openUrl requires an absolute external URL" : "invalid clipboard argument");
+    JSValue err = JS_NewError(ctx);
+    if (JS_IsException(err)) return err;
+    const char *permission = op == OPEN_URL ? "openUrl" : "clipboard";
+    JS_DefinePropertyValueStr(ctx, err, "message", JS_NewString(ctx, code), JS_PROP_C_W_E);
+    JS_DefinePropertyValueStr(ctx, err, "code", JS_NewString(ctx, code), JS_PROP_C_W_E);
+    if (!strcmp(code, "ERR_ACCESS_DENIED")) {
+        JS_DefinePropertyValueStr(ctx, err, "permission", JS_NewString(ctx, permission), JS_PROP_C_W_E);
+        JS_DefinePropertyValueStr(ctx, err, "resource", op == OPEN_URL ? JS_DupValue(ctx, resource) : JS_NewString(ctx, ""), JS_PROP_C_W_E);
+    }
+    return err;
+}
+
+static void desktop_drop(DesktopPromise *p) {
+    JS_FreeValue(p->ctx, p->settle[0]);
+    JS_FreeValue(p->ctx, p->settle[1]);
+    js_free(p->ctx, p);
+}
+
+void qjs_desktop_finish(DesktopPromise *p, int status, const char *data, size_t len) {
+    JSContext *ctx = p->ctx;
+    if (data) {
+        JSValue value = JS_UNDEFINED;
+        if (status < 0) value = desktop_error(ctx, p->op, status == -2 ? "ERR_NSH_QUOTA_EXCEEDED" : "EIO", JS_UNDEFINED);
+        else switch (p->op) {
+            case CLIP_TEXT: case CLIP_ITEM: value = JS_NewString(ctx, status ? "written" : "failed"); break;
+            case CLIP_READ: value = JS_NewStringLen(ctx, data, len); break;
+            case CLIP_HAS: value = JS_NewBool(ctx, status); break;
+            case CLIP_FILES: {
+                char *json = js_strndup(ctx, data, len);
+                value = json ? JS_ParseJSON(ctx, json, len, "<clipboard>") : JS_EXCEPTION;
+                js_free(ctx, json);
+                break;
+            }
+            case OPEN_URL:
+                value = JS_NewObject(ctx);
+                if (!JS_IsException(value)) JS_DefinePropertyValueStr(ctx, value, "opened", JS_NewBool(ctx, status), JS_PROP_C_W_E);
+                break;
+        }
+        desktop_settle(p, value, status < 0);
+    }
+    desktop_drop(p);
+}
+
+static JSValue desktop_call(JSContext *ctx, JSValue self, int argc, JSValue *argv, int op) {
+    DesktopPromise *p = js_mallocz(ctx, sizeof(*p));
+    if (!p) return JS_EXCEPTION;
+    p->ctx = ctx;
+    p->op = op;
+    JSValue promise = JS_NewPromiseCapability(ctx, p->settle);
+    if (JS_IsException(promise)) { js_free(ctx, p); return promise; }
+    JSValue value = JS_UNDEFINED, html = JS_UNDEFINED;
+    if (op == CLIP_ITEM && argc && JS_IsObject(argv[0])) {
+        value = JS_GetPropertyStr(ctx, argv[0], "text");
+        if (!JS_IsException(value)) html = JS_GetPropertyStr(ctx, argv[0], "html");
+    } else if ((op == CLIP_TEXT || op == OPEN_URL) && argc) value = JS_DupValue(ctx, argv[0]);
+    size_t len = 0, hlen = 0;
+    const char *str = NULL, *fragment = NULL;
+    const char *code = "ERR_INVALID_ARG_VALUE";
+    if ((op == CLIP_TEXT || op == CLIP_ITEM || op == OPEN_URL) && !JS_IsString(value)) goto done;
+    if (!JS_IsNull(html) && !JS_IsUndefined(html) && !JS_IsString(html)) goto done;
+    if (JS_IsString(value) && !(str = JS_ToCStringLen(ctx, &len, value))) goto done;
+    if (JS_IsString(html) && !(fragment = JS_ToCStringLen(ctx, &hlen, html))) goto done;
+    code = nsh_desktop_start(get_rt(ctx)->userdata, p, op, str ? str : "", len, fragment ? fragment : "", hlen);
+done:
+    if (str) JS_FreeCString(ctx, str);
+    if (fragment) JS_FreeCString(ctx, fragment);
+    if (code) {
+        JSValue error = JS_HasException(ctx) ? JS_EXCEPTION : desktop_error(ctx, op, code, value);
+        desktop_settle(p, error, true);
+        desktop_drop(p);
+    }
+    JS_FreeValue(ctx, value);
+    JS_FreeValue(ctx, html);
+    return promise;
+}
+
+static JSValue js_open_url(JSContext *ctx, JSValue self, int argc, JSValue *argv) {
+    return desktop_call(ctx, self, argc, argv, OPEN_URL);
+}
+
+static const JSCFunctionListEntry clipboard_funcs[] = {
+    JS_CFUNC_MAGIC_DEF("writeText", 1, desktop_call, CLIP_TEXT),
+    JS_CFUNC_MAGIC_DEF("write", 1, desktop_call, CLIP_ITEM),
+    JS_CFUNC_MAGIC_DEF("readText", 0, desktop_call, CLIP_READ),
+    JS_CFUNC_MAGIC_DEF("hasText", 0, desktop_call, CLIP_HAS),
+    JS_CFUNC_MAGIC_DEF("readFiles", 0, desktop_call, CLIP_FILES),
+};

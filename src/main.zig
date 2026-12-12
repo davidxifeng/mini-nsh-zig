@@ -426,10 +426,13 @@ pub fn main(init: std.process.Init) !void {
         defer storage.deinit();
         if (storage_dir == null) storage_dir = dirs.data;
         if (storage_dir) |dir| storage.disk = .{ .io = init.io, .path = try std.fs.path.join(arena, &.{ dir, "storage.json" }) };
-        const sink = if (backend) |b| b.sink() else ui_test.discardSink(&apple_te);
+        var headless = ui_test.Headless{};
+        defer headless.desktop.deinit();
+        const sink = if (backend) |b| b.sink() else headless.sink();
         const eng = try core.engine.Engine.init(alloc, .{ .w = width, .h = height }, apple_te.engine(), sink);
         defer eng.deinit();
         eng.trace = trace;
+        headless.eng = eng;
         eng.core.fixed_viewport = explicit_viewport;
         eng.sources = sources;
         sources = .{};

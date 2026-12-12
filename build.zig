@@ -87,6 +87,10 @@ pub fn build(b: *std.Build) void {
         .file = b.path("src/platform/apple/macos_shim.m"),
         .flags = &.{ "-O2", "-Wall", "-Wextra", "-fobjc-arc" },
     });
+    apple_shims_mod.addCSourceFile(.{
+        .file = b.path("src/platform/apple/desktop.m"),
+        .flags = &.{ "-O2", "-Wall", "-Wextra", "-fobjc-arc" },
+    });
     const apple_shims_lib = b.addLibrary(.{
         .name = "mini_nsh_apple_shims",
         .linkage = .static,

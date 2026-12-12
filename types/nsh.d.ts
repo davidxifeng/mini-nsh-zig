@@ -241,6 +241,16 @@ declare module "nsh" {
     label(keystroke: string): string;
   }
   export const keymap: Keymap;
+  export interface OpenUrlResult { opened: boolean }
+  export interface ClipboardItem { text: string; html?: string }
+  export type ClipboardWrite = "written" | "failed" | "requested";
+  export const Clipboard: {
+    writeText(text: string): Promise<ClipboardWrite>;
+    write(item: ClipboardItem): Promise<ClipboardWrite>;
+    readText(): Promise<string>;
+    hasText(): Promise<boolean>;
+    readFiles(): Promise<string[]>;
+  };
   export const Storage: {
     getItem(key: string): Promise<string | null>;
     setItem(key: string, value: string): Promise<void>;
@@ -249,6 +259,7 @@ declare module "nsh" {
     clear(): Promise<void>;
   };
   export function split<T extends object, K extends readonly (keyof T)[]>(props: T, keys: K): [Pick<T, K[number]>, Omit<T, K[number]>];
+  export function openUrl(url: string): Promise<OpenUrlResult>;
   export function nativeModule<T extends object = Record<string, unknown>>(specifier: string): T;
   export function windowSize(): Size;
   export function colorScheme(): ColorScheme;
@@ -422,6 +433,10 @@ declare module "process" {
   export default process;
 }
 
+declare module "nsh/clipboard" {
+  export { Clipboard, ClipboardItem, ClipboardWrite } from "nsh";
+}
+declare module "nsh/device" { export { openUrl, OpenUrlResult } from "nsh"; }
 declare module "nsh/keymap" {
   export { keymap, Keymap, KeyBindingOptions } from "nsh";
 }

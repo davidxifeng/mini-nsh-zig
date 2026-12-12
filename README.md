@@ -148,6 +148,12 @@ Declare `capabilities.fs.read` and `capabilities.fs.write` separately in `nsh.js
 
 The limits follow NSH at 8 MiB per write, 64 MiB per read and in flight, 1,024 outstanding calls and 10,000 names per directory. The JS heap limit may constrain large results further. Failures reject with a code and path. Run the headless [compatibility suite](scripts/compat.sh) for permission, binary, link and shutdown tests.
 
+## Clipboard and external links
+
+Import `Clipboard` and `openUrl` from `nsh`, or use `nsh/clipboard` and `nsh/device`. Clipboard supports text, text with an HTML fragment, text presence and local file URL reads. External links resolve to `{ opened: boolean }`. Interactive windows send commands with the next committed mount and route replies back to the requesting engine generation.
+
+Following NSH, a standalone app without a capabilities section can access both services. Once an app declares capabilities, it must grant each service, for example `{"capabilities":{"clipboard":true,"openUrl":{"schemes":["https","mailto"]}}}`. A boolean grant of `true` permits all external schemes except the refused set. Malformed, relative, local file and script URLs are rejected. In all [test modes](tests/compat/DesktopServices/App.tsx) clipboard writes stay in a private in-memory item and opening a permitted URL reports `opened: false`. Use `--await-native 2500` to wait for the replies.
+
 ## Application storage
 
 `Storage` from `nsh` offers `getItem`, `setItem`, `removeItem`, `keys` and `clear` as promises. Reads observe preceding writes immediately. Keys are sorted by UTF-8 byte order. The 5 MiB limit counts both keys and values. A rejected replacement keeps the previous value. The writer coalesces changes and replaces `storage.json` atomically. A resolved write means accepted in memory. Background disk errors are logged.
