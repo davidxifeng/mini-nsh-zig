@@ -64,6 +64,7 @@ struct NshQjsRuntime {
     NshJsHostCallbacks cbs;
     void* userdata;
 
+    void *audio;
     MiniSet *native_sets;
     JSClassID native_class_id;
     JSClassID hash_class_id;
@@ -2357,12 +2358,14 @@ static int nsh_rt_module_init(JSContext* ctx, JSModuleDef* m) {
 #include "qjs_native.inc"
 #include "qjs_storage.inc"
 #include "qjs_host.inc"
+#include "qjs_audio.inc"
 
 static const JSCFunctionListEntry nsh_module_funcs[] = {
 #include "nsh_exports.inc"
 };
 
 static int nsh_module_init(JSContext* ctx, JSModuleDef* m) {
+    if (init_audio(ctx, m) < 0) return -1;
     if (init_animation(ctx, m) < 0) return -1;
     return JS_SetModuleExportList(ctx, m, nsh_module_funcs, sizeof(nsh_module_funcs) / sizeof(nsh_module_funcs[0]));
 }
@@ -2405,6 +2408,8 @@ static JSModuleDef* nsh_module_loader(JSContext* ctx, const char* module_name, v
     if (strcmp(module_name, "nsh") == 0) {
         JSModuleDef* m = JS_NewCModule(ctx, "nsh", nsh_module_init);
         if (!m) return NULL;
+        JS_AddModuleExport(ctx, m, "Sound");
+        JS_AddModuleExport(ctx, m, "AudioPlayer");
         for (size_t i = 0; i < sizeof(animation_exports)/sizeof(*animation_exports); i++)
             JS_AddModuleExport(ctx, m, animation_exports[i]);
         JS_AddModuleExportList(ctx, m, nsh_module_funcs, sizeof(nsh_module_funcs) / sizeof(nsh_module_funcs[0]));
@@ -2559,6 +2564,9 @@ NshQjsRuntime* qjs_rt_create(const NshJsHostCallbacks* cbs, void* userdata, size
 
 void qjs_rt_destroy(NshQjsRuntime* rt) {
     if (!rt) return;
+#if TARGET_OS_OSX
+    if (rt->audio) nsh_audio_destroy(rt->audio);
+#endif
     for (size_t i = 0; i < rt->lists_len; i++) {
         free_list_state_fields(rt->ctx, &rt->lists[i]);
     }

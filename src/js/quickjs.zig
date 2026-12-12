@@ -160,6 +160,22 @@ export fn nsh_picker_source(len: *usize) [*:0]const u8 {
     return source.ptr;
 }
 
+export fn nsh_audio_source(len: *usize) [*:0]const u8 {
+    const source = @embedFile("audio.js");
+    len.* = source.len;
+    return source.ptr;
+}
+
+// The archive is installed after VM creation. Check the active store at use time.
+export fn nsh_audio_mode(userdata: ?*anyopaque) i32 {
+    const rt = QuickJsRuntime.fromPtr(userdata);
+    if (rt.core.assets) |store| {
+        if (store.desktop != null and !store.audio) return -1;
+    }
+    if (rt.core.tasks.virtual_ns != null) return if (rt.core.test_audio) 2 else 0;
+    return if (rt.sink != null) 1 else 0;
+}
+
 export fn nsh_keys_source(len: *usize) [*:0]const u8 {
     const source = @embedFile("keymap.js");
     len.* = source.len;

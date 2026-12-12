@@ -16,6 +16,7 @@ pub const Store = struct {
     aliases: std.StringHashMapUnmanaged([]const u8) = .empty,
     desktop: ?std.json.Parsed(@import("desktop.zig").Rules) = null,
     file_rules: ?std.json.Parsed(@import("file_access.zig").Rules) = null,
+    audio: bool = false,
     home_dir: bool = false,
     host_rules: ?[]const u8 = null,
     theme: ?[]const u8 = null,
@@ -62,6 +63,12 @@ pub const Store = struct {
                 if (store.file_rules != null or len > 1024 * 1024) return error.InvalidArchive;
                 store.file_rules = try std.json.parseFromSlice(@import("file_access.zig").Rules, alloc, rest[n..][0..len], .{});
                 try store.file_rules.?.value.validate();
+                rest = rest[n + len ..];
+                continue;
+            }
+            if (std.mem.eql(u8, name, "nsh:audio")) {
+                if (store.audio or !std.mem.eql(u8, rest[n..][0..len], "1")) return error.InvalidArchive;
+                store.audio = true;
                 rest = rest[n + len ..];
                 continue;
             }

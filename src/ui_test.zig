@@ -97,6 +97,7 @@ pub const Step = union(enum) {
 };
 
 pub const Plan = struct {
+    test_audio: bool = false,
     headless: bool = false,
     smoke: bool = false,
     screenshot: ?[:0]const u8 = null,

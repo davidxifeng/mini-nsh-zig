@@ -170,6 +170,9 @@ pub fn main(init: std.process.Init) !void {
         } else if (std.mem.eql(u8, args[i], "--next-frame")) {
             plan.headless = true;
             try plan.steps.append(alloc, .{ .next_frame = "" });
+        } else if (std.mem.eql(u8, args[i], "--test-audio")) {
+            plan.headless = true;
+            plan.test_audio = true;
         } else if (std.mem.eql(u8, args[i], "--headless")) {
             plan.headless = true;
         } else if (std.mem.eql(u8, args[i], "--pick-file")) {
@@ -460,6 +463,7 @@ pub fn main(init: std.process.Init) !void {
         if (plan.enabled()) {
             eng.core.test_ids = .empty;
             eng.core.tasks.virtual_ns = 0;
+            eng.core.test_audio = plan.test_audio;
             const runtime = try mini_nsh.js.quickjs.QuickJsRuntime.init(alloc, &eng.ui);
             defer runtime.deinit();
             ui_test.attach(eng, runtime);

@@ -1,0 +1,269 @@
+(function(audio, cleanup, asset, fileOp) {
+  "use strict";
+  // Keep operation numbers in sync with platform/apple/audio.h.
+  const SOUND = 0, PLAYER = 1, DURATION = 2, PLAY = 3, PAUSE = 4, SEEK = 5, SETTINGS = 6, POSITION = 7, RELEASE = 8;
+  const maxSound = 8 << 20;
+  let next = 1;
+
+  function failure(code, message, details) {
+    return Object.assign(new Error(message), {code}, details);
+  }
+  function quota() {
+    return failure("ERR_NSH_QUOTA_EXCEEDED", "Audio quota exceeded");
+  }
+  function check(src) {
+    if (audio() < 0) throw failure("ERR_ACCESS_DENIED", "Audio access denied", {permission:"audio", resource:src});
+  }
+  function range(n, min, max) {
+    if (!Number.isFinite(n) || n < min || n > max) throw new RangeError("Audio value out of range");
+    return n;
+  }
+  function reason(error) {
+    switch (error.code) {
+      case "ERR_NSH_QUOTA_EXCEEDED": return "quota-exceeded";
+      case "ERR_FEATURE_UNAVAILABLE_ON_PLATFORM": return "unavailable";
+      case "ERR_ACCESS_DENIED": return "not-allowed";
+      case "ERR_AUDIO_DECODE": return "decode";
+      case "ERR_NOT_SUPPORTED": return "not-supported";
+      default: return "failed";
+    }
+  }
+
+  function bytes(src, limit) {
+    if (src instanceof Uint8Array) return src;
+    if (src.startsWith("asset:/")) {
+      const length = asset(src);
+      if (length > limit) throw quota();
+      return new Uint8Array(asset(src, 0, length));
+    }
+    if (src.startsWith("file:/")) {
+      const match = /^file:(?:\/\/(?:localhost)?)?(\/[^?#]*)/.exec(src);
+      if (match && !match[1].startsWith("//"))
+        return fileOp(0, decodeURIComponent(match[1]), undefined, 0);
+    }
+    if (src.startsWith("data:")) {
+      const i = src.indexOf(",");
+      if (i < 0) throw failure("ERR_AUDIO_DECODE", "Invalid data URI");
+      const text = src.slice(i+1);
+      if (text.length > limit * 3) throw quota();
+      if (/;base64$/i.test(src.slice(0,i))) return Uint8Array.fromBase64(text);
+      const out = new Uint8Array(text.length);
+      let length = 0;
+      for (let j = 0; j < text.length; j++) {
+        if (text[j] !== "%") out[length++] = text.charCodeAt(j);
+        else {
+          const hex = text.slice(j+1,j+3);
+          if (!/^[\da-f]{2}$/i.test(hex)) throw failure("ERR_AUDIO_DECODE", "Invalid audio data");
+          out[length++] = parseInt(hex,16);
+          j += 2;
+        }
+      }
+      return out.subarray(0,length);
+    }
+    throw failure("ERR_NOT_SUPPORTED", "Unsupported audio source");
+  }
+
+  // Register before any asynchronous file read, while the creating owner
+  // is still current. Owner cleanup need not retain the player or its source.
+  function lease() {
+    const ref = {id:0, dead:false, timer:undefined};
+    cleanup(() => close(ref));
+    return ref;
+  }
+  function close(ref) {
+    ref.dead = true;
+    clearInterval(ref.timer);
+    if (ref.id) audio(RELEASE, ref.id);
+    ref.id = 0;
+  }
+  function live(ref) {
+    if (ref.dead) throw failure("ERR_INVALID_STATE", "Audio disposed");
+  }
+  async function open(ref, type, src) {
+    live(ref);
+    if (!audio()) throw failure("ERR_FEATURE_UNAVAILABLE_ON_PLATFORM", "Audio unavailable");
+    const limit = type === SOUND ? maxSound : 64 << 20;
+    let data = bytes(src, limit);
+    if (!(data instanceof Uint8Array)) data = await data;
+    live(ref);
+    if (data.byteLength > limit) throw quota();
+    const id = next++;
+    audio(type, id, data);
+    data = null;
+    ref.id = id;
+    for (;;) {
+      live(ref);
+      const duration = audio(DURATION, id);
+      if (duration > 0) return duration;
+      if (duration < 0) {
+        audio(RELEASE, id);
+        ref.id = 0;
+        if (duration === -2) throw quota();
+        throw failure("ERR_AUDIO_DECODE", "Cannot decode audio");
+      }
+      await new Promise(resolve => setTimeout(resolve, 10));
+    }
+  }
+
+  class Sound {
+    #ref; #duration;
+    static async available() { return audio() > 0; }
+    static async load(src) {
+      check(src);
+      if (typeof src !== "string" && !(src instanceof Uint8Array)) throw new TypeError("Expected audio URL or Uint8Array");
+      const ref = lease();
+      const duration = await open(ref, SOUND, src);
+      live(ref);
+      return new Sound(lease, ref, duration);
+    }
+    constructor(key = null, ref, duration) {
+      if (key !== lease) throw new TypeError("Use Sound.load()");
+      this.#ref = ref;
+      this.#duration = duration;
+    }
+    get duration() { return this.#duration; }
+    play({volume=1,rate=1}={}) {
+      if (this.#ref.id) audio(PLAY, this.#ref.id, range(volume,0,1), range(rate,0.5,2));
+    }
+    stop() { if (this.#ref.id) audio(PAUSE, this.#ref.id); }
+    dispose() { close(this.#ref); }
+  }
+
+  class AudioPlayer {
+    #ref; #src; #volume; #rate; #loop; #pending;
+    #state = "idle"; #time = 0; #duration = 0; #at = 0;
+    #listeners = new Map(); #wanted = false;
+    static async available() { return audio() > 0; }
+    constructor(src, {volume=1,rate=1,loop=false}={}) {
+      if (typeof src !== "string") throw new TypeError("Expected audio URL");
+      check(src);
+      this.#volume = range(volume,0,1);
+      this.#rate = range(rate,0.5,2);
+      this.#loop = !!loop;
+      this.#src = src;
+      this.#ref = lease();
+    }
+    get currentTime() { return this.#time; }
+    get duration() { return this.#duration; }
+    get state() { return this.#ref.dead ? "idle" : this.#state; }
+    get volume() { return this.#volume; }
+    set volume(v) { this.#volume = range(v,0,1); this.#settings(); }
+    get rate() { return this.#rate; }
+    set rate(v) {
+      range(v,0.5,2);
+      this.#sample();
+      this.#rate = v;
+      this.#settings();
+    }
+    get loop() { return this.#loop; }
+    set loop(v) { this.#loop = !!v; this.#settings(); }
+    #settings() {
+      if (this.#duration && this.#ref.id) audio(SETTINGS, this.#ref.id, this.#volume, this.#rate, this.#loop);
+    }
+    on(event, fn) {
+      if (typeof fn !== "function") throw new TypeError("Expected event listener");
+      if (!this.#listeners.has(event)) this.#listeners.set(event, new Set());
+      const set = this.#listeners.get(event);
+      set.add(fn);
+      return () => set.delete(fn);
+    }
+    #emit(event, value) {
+      const set = this.#listeners.get(event);
+      if (!set || this.#ref.dead) return;
+      for (const fn of [...set]) {
+        try { fn(value); } catch (err) { queueMicrotask(() => { throw err; }); }
+      }
+    }
+    #progress() { this.#emit("progress", {currentTime:this.#time, duration:this.#duration}); }
+    #sample() {
+      if (this.state !== "playing") return;
+      const now = performance.now();
+      let t = audio() === 2 ? this.#time + (now-this.#at)*this.#rate/1000 : audio(POSITION, this.#ref.id);
+      this.#at = now;
+      if (t >= this.#duration && this.#loop) t %= this.#duration;
+      if (t >= 0 && t < this.#duration) {
+        this.#time = t;
+        return;
+      }
+      clearInterval(this.#ref.timer);
+      this.#wanted = false;
+      this.#time = this.#duration;
+      this.#state = "ended";
+      this.#progress();
+      this.#emit("end");
+    }
+    #report(err) {
+      if (this.#ref.dead) return;
+      this.#state = "idle";
+      this.#wanted = false;
+      this.#emit("error", {code:reason(err), message:err.message});
+    }
+    #load() {
+      if (this.#pending) return this.#pending;
+      if (this.#duration) return Promise.resolve();
+      this.#state = "loading";
+      this.#pending = open(this.#ref, PLAYER, this.#src).then(duration => {
+        live(this.#ref);
+        this.#pending = undefined;
+        this.#duration = duration;
+        this.#state = "paused";
+        this.#settings();
+        this.#emit("buffer", {buffering:false});
+        this.#emit("load", {duration});
+        if (this.#time) this.seek(this.#time);
+      }, err => {
+        this.#pending = undefined;
+        this.#emit("buffer", {buffering:false});
+        this.#report(err);
+        throw err;
+      });
+      this.#emit("buffer", {buffering:true});
+      return this.#pending;
+    }
+    preload() { if (!this.#ref.dead) this.#load().catch(() => {}); }
+    async play() {
+      live(this.#ref);
+      this.#wanted = true;
+      if (this.state === "playing") return;
+      await this.#load();
+      live(this.#ref);
+      if (!this.#wanted || this.state === "playing") return;
+      if (this.#time >= this.#duration) this.seek(0);
+      if (audio(PLAY, this.#ref.id, this.#volume, this.#rate, this.#loop) < 0) {
+        const err = failure("ERR_AUDIO_PLAY", "Audio output unavailable");
+        this.#report(err);
+        throw err;
+      }
+      this.#at = performance.now();
+      this.#state = "playing";
+      this.#ref.timer = setInterval(() => {
+        this.#sample();
+        if (this.state === "playing") this.#progress();
+      }, 250);
+    }
+    pause() {
+      this.#wanted = false;
+      this.#sample();
+      if (this.state !== "playing") return;
+      clearInterval(this.#ref.timer);
+      audio(PAUSE, this.#ref.id);
+      this.#state = "paused";
+    }
+    seek(seconds) {
+      range(seconds,0,Infinity);
+      if (this.#ref.dead) return;
+      this.#time = this.#duration ? Math.min(seconds,this.#duration) : seconds;
+      this.#at = performance.now();
+      if (!this.#duration) return;
+      if (this.state === "ended") this.#state = "paused";
+      audio(SEEK, this.#ref.id, this.#time);
+      this.#progress();
+    }
+    dispose() {
+      close(this.#ref);
+      this.#listeners.clear();
+      this.#src = "";
+    }
+  }
+  return {Sound,AudioPlayer};
+})

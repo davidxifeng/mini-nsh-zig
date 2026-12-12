@@ -185,6 +185,7 @@ pub const Core = struct {
     slots: std.ArrayList(?Node) = .empty,
     // Allocated only by the synchronous test runner. No per-node or native
     // mount storage for selectors in interactive apps.
+    test_audio: bool = false,
     test_ids: ?std.AutoHashMapUnmanaged(ops.NodeId, []u8) = null,
     taffy: taffy_mod.TaffyTree,
     viewport: mount.Size = .{ .w = 720, .h = 560 },

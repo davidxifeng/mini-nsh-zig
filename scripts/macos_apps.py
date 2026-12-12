@@ -11,6 +11,7 @@ import shutil
 import struct
 import subprocess
 import tempfile
+import wave
 
 from PIL import Image
 
@@ -69,6 +70,8 @@ def probe(directory, name, source, steps, setup, verify=None):
             permissions["nsh:desktop"] = dict(clipboard=caps.get("clipboard", False), picker=caps.get("picker", False), schemes=schemes)
         if "fs" in caps:
             permissions["nsh:fs"] = {"read": [], "write": [], **caps["fs"]}
+        if caps.get("audio"):
+            permissions["nsh:audio"] = 1
         if caps.get("homeDir"):
             permissions["nsh:homeDir"] = 1
         while offset < len(data):
@@ -505,6 +508,40 @@ mount(() => <View style={{width:700,height:420}}>
       "--expect-dialog", '{"role":"none"}', "--expect-absent", "Done"],
           lambda root: copy(root, "sakura", "nsh.json", "theme.json", "src/ui/Sheet.tsx", "src/ui/Icon.tsx",
                             "src/ui/IconButton.tsx", "src/ui/motion.ts"))
+    # Keep both tracks outside the packaged project. This forces fs grants
+    # and asynchronous reads even when the compiled archive runs by itself.
+    audio_dir = directory / "voxloom"
+    audio_dir.mkdir()
+    for name, seconds in (("a.wav", 2), ("b.wav", 3)):
+        with wave.open(str(audio_dir / name), "wb") as wav:
+            wav.setparams((1, 2, 8000, 0, "NONE", ""))
+            wav.writeframes(bytes(16000 * seconds))
+    probe(directory, "sakura-voxloom", """
+import { mount, Text, View } from "nsh";
+import process from "process";
+import * as t from "./src/store/voxloom/transport";
+function track(id: string) {
+  return {id, generationId:"g", title:id, versionLabel:id, engineId:"e", peaks:[],
+    filePath:process.dataDir+"/"+id+".wav", durationSec:9};
+}
+mount(() => <View>
+  <Text>{t.transportActiveSlot()} {t.transportState()} {t.transportCurrentTime()}/{t.transportDuration()}</Text>
+  <Text>{t.transportError() || "ok"}</Text>
+  <View testID="start" onPress={() => t.playVoxLoomTrack(track("a"),track("b"))}/>
+  <View testID="pause" onPress={t.toggleVoxLoomPlayPause}/>
+  <View testID="seek" onPress={() => t.seekVoxLoomRatio(0.5)}/>
+  <View testID="compare" onPress={() => t.switchTransportAB("B")}/>
+  <View testID="rate" onPress={() => {t.setVoxLoomVolume(0.5); t.setVoxLoomPlaybackRate(2);}}/>
+  <View testID="stop" onPress={t.stopVoxLoomPlayback}/>
+</View>);
+""", ["--test-audio", "--data-dir", audio_dir, "--press-id", "start", "--await-native", "3000",
+      "--expect-text", "A playing 0/2", "--advance-ms", "250", "--expect-text", "A playing 0.25/2",
+      "--press-id", "pause", "--advance-ms", "500", "--expect-text", "A paused 0.25/2",
+      "--press-id", "seek", "--expect-text", "A paused 1/2", "--press-id", "pause", "--press-id", "compare",
+      "--await-native", "3000", "--expect-text", "B playing 1/3", "--press-id", "rate",
+      "--advance-ms", "500", "--expect-text", "B playing 2/3", "--advance-ms", "500",
+      "--expect-text", "B ended 3/3", "--press-id", "stop", "--expect-text", "B idle 0/3", "--expect-text", "ok"],
+          lambda root: copy(root, "sakura", "nsh.json", "theme.json", "src/store/voxloom/transport.ts"))
     probe(directory, "sakura-select", """
 import { mount, signal, Text, View } from "nsh";
 import { Select } from "./src/ui/Select";

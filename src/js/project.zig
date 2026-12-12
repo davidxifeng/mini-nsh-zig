@@ -151,7 +151,7 @@ const Graph = struct {
         };
         const Manifest = struct {
             theme: ?[]const u8 = null,
-            capabilities: ?struct { clipboard: bool = false, picker: bool = false, openUrl: ?std.json.Value = null, fs: ?@import("../core/file_access.zig").Rules = null, homeDir: bool = false, host: ?std.json.Value = null } = null,
+            capabilities: ?struct { clipboard: bool = false, picker: bool = false, openUrl: ?std.json.Value = null, fs: ?@import("../core/file_access.zig").Rules = null, homeDir: bool = false, audio: bool = false, host: ?std.json.Value = null } = null,
             appearance: ?theme.Scheme = null,
             dependencies: ?std.json.Value = null,
         };
@@ -168,6 +168,10 @@ const Graph = struct {
             const bytes = try std.json.Stringify.valueAlloc(self.arena, rules, .{});
             try self.files.put(self.arena, "nsh:fs", bytes);
             self.asset_bytes += 8 + "nsh:fs".len + bytes.len;
+        };
+        if (config.capabilities) |caps| if (caps.audio) {
+            try self.files.put(self.arena, "nsh:audio", "1");
+            self.asset_bytes += 8 + "nsh:audio".len + 1;
         };
         if (config.capabilities) |caps| if (caps.homeDir) {
             try self.files.put(self.arena, "nsh:homeDir", "1");

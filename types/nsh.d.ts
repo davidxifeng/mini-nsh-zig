@@ -561,6 +561,38 @@ declare module "nsh" {
     keys(): Promise<string[]>;
     clear(): Promise<void>;
   };
+  export type AudioErrorCode = "not-allowed" | "network" | "decode" | "not-supported"
+    | "quota-exceeded" | "unavailable" | "failed";
+  export interface SoundOptions { volume?: number; rate?: number }
+  export class Sound {
+    private constructor();
+    static available(): Promise<boolean>;
+    static load(src: string | Uint8Array): Promise<Sound>;
+    readonly duration: number;
+    play(options?: SoundOptions): void;
+    stop(): void;
+    dispose(): void;
+  }
+  export class AudioPlayer {
+    constructor(src: string, options?: SoundOptions & {loop?: boolean});
+    static available(): Promise<boolean>;
+    on(event: "load", listener: (value: {duration: number}) => void): () => void;
+    on(event: "progress", listener: (value: {currentTime: number; duration: number}) => void): () => void;
+    on(event: "buffer", listener: (value: {buffering: boolean}) => void): () => void;
+    on(event: "end", listener: () => void): () => void;
+    on(event: "error", listener: (value: {code: AudioErrorCode; message: string}) => void): () => void;
+    play(): Promise<void>;
+    preload(): void;
+    pause(): void;
+    seek(seconds: number): void;
+    volume: number;
+    rate: number;
+    loop: boolean;
+    readonly currentTime: number;
+    readonly duration: number;
+    readonly state: "idle" | "loading" | "playing" | "paused" | "ended";
+    dispose(): void;
+  }
   export function split<T extends object, K extends readonly (keyof T)[]>(props: T, keys: K): [Pick<T, K[number]>, Omit<T, K[number]>];
   export function reduceMotion(): boolean;
   export function screenReaderEnabled(): boolean;
