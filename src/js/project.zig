@@ -294,7 +294,10 @@ const Graph = struct {
             if (std.mem.eql(u8, request, name)) {
                 if (self.modules.get(request)) |m| return m.name;
                 if (self.source == null) return error.FileNotFound;
-                const code = @embedFile(module ++ ".js");
+                const code = if (comptime std.mem.eql(u8, name, "nsh/base"))
+                    @embedFile("base.js") ++ "\n" ++ @embedFile("text_view.js")
+                else
+                    @embedFile(module ++ ".js");
                 try self.modules.put(self.arena, name, .{ .name = name, .source = code, .raw = code });
                 return name;
             }

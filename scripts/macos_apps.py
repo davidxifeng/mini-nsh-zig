@@ -104,6 +104,26 @@ def probe(directory, name, source, steps, setup, verify=None):
         verify(archive)
 
 
+def preview_fixture(root):
+    copy(root, "mymd", "src/ui/previewModel.ts", "src/ui/previewModel.test.tsx")
+    tests = root / "src/ui/previewModel.test.tsx"
+    # Only redirect the test runner import. No changes to production code or assertions.
+    tests.write_text(tests.read_text().replace('"nsh/test"', '"./probe"'))
+    (tests.parent / "probe.js").write_text("""
+export let passed = 0;
+export function test(name, run) {
+  try { run(); ++passed; } catch (e) { throw Error(name + " " + e); }
+}
+export function expect(x) {
+  return {
+    toBe(y) { if (!Object.is(x,y)) throw Error(x + " expected " + y); },
+    toBeGreaterThan(y) { if (!(x > y)) throw Error(x + " <= " + y); },
+    toContain(y) { if (!x.includes(y)) throw Error(x + " missing " + y); }
+  };
+}
+""")
+
+
 def resources(root):
     copy(root, "sakura", "theme.json")
     copy(root, "mymd", "src/ui/Icon.tsx", "assets/icons/*.svg", "assets/app-logos/thread.png")
@@ -299,6 +319,12 @@ mount(() => <View testID="toggle" onPress={() => blue.set(true)} style={{backgro
 </View>);
 """, ["--viewport", "260x180", "--expect-frame", "logo 0 48 64 64",
       "--expect-text", "asset:/assets/voices/kujira_greeting.wav", "--expect-text", "8px 1024"], resources, pixels)
+    probe(directory, "mymd-preview", """
+import { mount, Text } from "nsh";
+import "./src/ui/previewModel.test.tsx";
+import { passed } from "./src/ui/probe";
+mount(() => <Text>preview {passed}</Text>);
+""", ["--expect-text", "preview 9"], preview_fixture)
     probe(directory, "mymd-theme", """
 import { mount, colorScheme, setColorScheme, token, View, Text } from "nsh";
 mount(() => <View testID="dark" onPress={() => setColorScheme("dark")}>

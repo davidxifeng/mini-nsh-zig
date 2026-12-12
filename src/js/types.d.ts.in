@@ -564,6 +564,67 @@ declare module "*?url" { const asset: string; export default asset; }
 
 declare module "nsh/base" {
   import type { JSX, Style, ViewProps } from "nsh";
+  export interface TextViewDocument { blocks: TextViewBlock[]; footnotes?: TextViewFootnote[] }
+  export interface TextViewFootnote { label: string; index: number; children: TextViewBlock[] }
+  export type TextViewAlert = "note" | "tip" | "important" | "warning" | "caution";
+  export interface TextViewListItem { checked?: boolean; children: TextViewBlock[] }
+  export interface TextViewCodeBlock {
+    id?: string; language?: string; meta?: string; code: string; content?: TextViewInline[]; wrap?: boolean;
+  }
+  export interface TextViewTable {
+    align?: ("left" | "right" | "center" | "none")[];
+    head: {content: TextViewInline[]; colspan?: number}[];
+    rows?: {content: TextViewInline[]; colspan?: number}[][];
+  }
+  export interface TextViewImage {
+    src: string; alt?: string; title?: string;
+    width?: number | `${number}%`; height?: number | `${number}%`;
+  }
+  export interface TextViewCustomNode {
+    name: string; text?: string; attributes?: Record<string,string>; data?: unknown;
+    children?: TextViewBlock[]; content?: TextViewInline[];
+  }
+  export type TextViewBlock =
+    | {type: "paragraph"; content: TextViewInline[]; align?: "left" | "center" | "right"}
+    | {type: "heading"; level: 1|2|3|4|5|6; content: TextViewInline[]; anchor?: string; align?: "left" | "center" | "right"}
+    | {type: "blockquote"; alert?: TextViewAlert; children: TextViewBlock[]}
+    | {type: "list"; ordered?: boolean; start?: number; loose?: boolean; items: TextViewListItem[]}
+    | ({type: "codeBlock"} & TextViewCodeBlock)
+    | {type: "math"; tex: string}
+    | ({type: "table"} & TextViewTable)
+    | {type: "rule"}
+    | {type: "details"; open?: boolean; summary: TextViewInline[]; children: TextViewBlock[]}
+    | ({type: "custom"} & TextViewCustomNode);
+  export type TextViewInline =
+    | {type: "text" | "keyboard"; text: string}
+    | {type: "strong" | "emphasis" | "strikethrough" | "underline" | "superscript" | "subscript" | "small"; content: TextViewInline[]}
+    | {type: "highlight" | "textStyle"; color?: string; content: TextViewInline[]}
+    | {type: "code"; code: string}
+    | {type: "link"; url: string; title?: string; content: TextViewInline[]}
+    | ({type: "image"} & TextViewImage)
+    | {type: "math"; tex: string}
+    | {type: "break"}
+    | {type: "footnoteReference"; label: string; index: number}
+    | ({type: "custom"} & TextViewCustomNode);
+  export interface MarkdownOptions {
+    math?: boolean; alerts?: boolean; links?: boolean; images?: boolean;
+    frontmatter?: boolean; preserveLineBreaks?: boolean;
+  }
+  export type TextViewStyles = Partial<Record<TextViewBlock["type"] | TextViewInline["type"] |
+    "root" | "heading1" | "heading2" | "heading3" | "heading4" | "heading5" | "heading6", Style>>;
+  export interface TextViewProps extends Omit<ViewProps, "children"> {
+    document?: TextViewDocument;
+    markdown?: string;
+    options?: MarkdownOptions;
+    styles?: TextViewStyles;
+    classes?: Partial<Record<keyof TextViewStyles,string>>;
+  }
+  export function TextView(props: TextViewProps): JSX.Element;
+  export namespace TextView {
+    function parse(source: string, options?: MarkdownOptions): TextViewDocument;
+    function plainText(document: TextViewDocument): string;
+  }
+
   export interface InputProps extends Omit<import("nsh").InputProps, "onChange" | "onInputChange"> {
     defaultValue?: string;
     autoFocus?: boolean;

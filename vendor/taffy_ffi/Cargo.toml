@@ -10,3 +10,7 @@ crate-type = ["staticlib"]
 
 [dependencies]
 taffy = { version = "0.16.1", default-features = false, features = ["std", "taffy_tree", "flexbox", "block_layout"] }
+
+# Keep one Rust archive (one copy of std) for the macOS host.
+[target.'cfg(target_os = "macos")'.dependencies]
+markdown = "=1.0.0"

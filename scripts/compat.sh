@@ -40,6 +40,8 @@ grep -q "missing export 'unknown' from 'one.js'" "$tmp/imports.err"
 grep -q "missing export 'missing' from 'nsh'" "$tmp/imports.err"
 grep -q '3 binding errors' "$tmp/imports.err"
 
+run_case tests/compat/TextView.tsx --expect-text "Hello Zig" --expect-text "Second block" \
+  --expect-text Next --press-id next --expect-text Updated
 run_case tests/compat/Exports.tsx --expect-text 'Exports checked' \
   --press 'Exports checked' --expect-text 'Native handler checked'
 run_case tests/compat/Fetch/App.tsx --expect-text "asset fetch passed"

@@ -382,3 +382,6 @@ pub unsafe extern "C" fn taffy_get_layout(
         },
     }
 }
+
+#[cfg(target_os = "macos")]
+mod markdown_bridge;

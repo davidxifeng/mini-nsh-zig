@@ -23,6 +23,14 @@ extern fn qjs_storage_string(out: *anyopaque, index: c_int, bytes: [*]const u8, 
 extern fn qjs_system_dark() bool;
 const NshQjsRuntime = opaque {};
 
+export fn nsh_markdown(userdata: ?*anyopaque, builder: *anyopaque, text: [*]const u8, len: usize, flags: u32) bool {
+    if (@import("builtin").os.tag != .macos) return false;
+    var arena = std.heap.ArenaAllocator.init(QuickJsRuntime.fromPtr(userdata).alloc);
+    defer arena.deinit();
+    @import("markdown.zig").parse(arena.allocator(), builder, text[0..len], flags) catch return false;
+    return true;
+}
+
 export fn nsh_animation_source(len: *usize) [*:0]const u8 {
     const source = @embedFile("animation.js");
     len.* = source.len;
