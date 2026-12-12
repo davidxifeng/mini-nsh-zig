@@ -8,6 +8,8 @@ extern NshSyntaxDocument *nsh_syntax_new(const char *, size_t);
 extern void nsh_syntax_free(NshSyntaxDocument *);
 extern void nsh_syntax_edit(NshSyntaxDocument *, size_t, size_t, size_t);
 extern void nsh_syntax_replay(NshSyntaxDocument *, NshSyntaxResult *, const NshSyntaxEdit *, size_t);
+extern size_t nsh_syntax_through(NshSyntaxDocument *);
+extern size_t nsh_syntax_context(const unichar *, size_t);
 extern size_t nsh_syntax_next(NshSyntaxDocument *);
 extern bool nsh_syntax_parse(NshSyntaxDocument *, const void *, size_t, uint64_t, NshSyntaxResult *);
 extern uint32_t nsh_syntax_color(uint8_t, bool);
@@ -57,6 +59,8 @@ static NSDictionary *syntax_attributes(NSTextView<NshSyntaxClient> *view, NSDict
 @interface NshSyntaxSession : NSObject {
     NshSyntaxDocument *_document;
     BOOL _running, _hold;
+    NSString *_language;
+    NSRange _preview;
     dispatch_block_t _delivery;
     NSMutableData *_pending;
 }
@@ -70,6 +74,7 @@ static NSDictionary *syntax_attributes(NSTextView<NshSyntaxClient> *view, NSDict
 @implementation NshSyntaxSession
 - (instancetype)initWithLanguage:(NSString *)language {
     if ((self = [super init])) {
+        _language = [language copy];
         const char *name = language.UTF8String;
         if (!name || !(_document = nsh_syntax_new(name,strlen(name)))) return nil;
     }
@@ -79,6 +84,7 @@ static NSDictionary *syntax_attributes(NSTextView<NshSyntaxClient> *view, NSDict
     if (_document) nsh_syntax_free(_document);
 }
 - (void)edit:(NSRange)range delta:(NSInteger)delta {
+    _preview = NSMakeRange(0,0);
     NshSyntaxEdit edit = {range.location, range.length - delta, range.length};
     if (!_running) {
         nsh_syntax_edit(_document,edit.start,edit.oldLength,edit.newLength);
@@ -106,16 +112,44 @@ static NSDictionary *syntax_attributes(NSTextView<NshSyntaxClient> *view, NSDict
     }
     if (result.end <= result.start || result.end > editor.string.length) return;
     _parsed += result.lines;
+    [self paint:result editor:editor base:0];
+}
+- (void)paint:(NshSyntaxResult)result editor:(NSTextView<NshSyntaxClient> *)editor base:(NSUInteger)base {
     NSLayoutManager *layout = editor.layoutManager;
-    NSRange range = NSMakeRange(result.start,result.end-result.start);
+    NSRange range = NSMakeRange(base+result.start,result.end-result.start);
     [layout removeTemporaryAttribute:@"NshSyntax" forCharacterRange:range];
     for (NSUInteger i=0; i<result.count; ++i) {
         NshSyntaxSpan span = result.spans[i];
         [layout addTemporaryAttribute:@"NshSyntax" value:@(span.kind)
-                   forCharacterRange:NSMakeRange(span.start,span.end-span.start)];
+                   forCharacterRange:NSMakeRange(base+span.start,span.end-span.start)];
     }
     [layout invalidateDisplayForCharacterRange:range];
 }
+
+// A distant scroll gets a small independent parse before the next normal
+// slice. Never advance the document's authoritative checkpoints with it.
+- (NSRange)previewRange:(NSRange)visible text:(NSString *)text {
+    NSUInteger through = nsh_syntax_through(_document);
+    if (!visible.length || visible.location <= through || visible.location-through < 500 ||
+        NSMaxRange(visible) > text.length || (NSLocationInRange(visible.location,_preview) && NSMaxRange(visible) <= NSMaxRange(_preview)))
+        return NSMakeRange(0,0);
+    NSUInteger count = MIN(65536,visible.location-through);
+    NSMutableData *prefix = [NSMutableData dataWithLength:count*sizeof(unichar)];
+    [text getCharacters:prefix.mutableBytes range:NSMakeRange(visible.location-count,count)];
+    NSUInteger offset = nsh_syntax_context(prefix.bytes,count);
+    if (offset >= count) return NSMakeRange(0,0);
+    NSUInteger start = visible.location-count+offset;
+    NSUInteger end = NSMaxRange(visible);
+    if (end-start > 65536) return NSMakeRange(0,0);
+    if (end < text.length && [text characterAtIndex:end-1] != '\n') {
+        NSUInteger stop = MIN(text.length,start+65536);
+        NSRange lf = [text rangeOfString:@"\n" options:NSLiteralSearch range:NSMakeRange(end,stop-end)];
+        if (lf.location == NSNotFound && stop != text.length) return NSMakeRange(0,0);
+        end = lf.location == NSNotFound ? stop : NSMaxRange(lf);
+    }
+    return NSMakeRange(start,end-start);
+}
+
 - (void)update:(NSTextView<NshSyntaxClient> *)editor {
     if (_running || !editor.host || editor.syntaxSuspended) return;
     const NSUInteger length = editor.string.length;
@@ -125,13 +159,18 @@ static NSDictionary *syntax_attributes(NSTextView<NshSyntaxClient> *view, NSDict
     NSLayoutManager *manager = editor.layoutManager;
     NSRange glyphs = [manager glyphRangeForBoundingRect:visible inTextContainer:editor.textContainer];
     NSRange chars = [manager characterRangeForGlyphRange:glyphs actualGlyphRange:NULL];
-    NSUInteger limit = editor.editable || editor.enclosingScrollView.documentView == editor ? MIN(length,NSMaxRange(chars)+16384) : length;
+    BOOL scrollable = editor.enclosingScrollView.documentView == editor;
+    NSUInteger limit = scrollable ? MIN(length,NSMaxRange(chars)+16384) : length;
+    NSRange preview = scrollable ? [self previewRange:chars text:editor.string] : NSMakeRange(0,0);
     BOOL offscreen = editor.host.surfacePtr->offscreen;
     dispatch_queue_t queue = dispatch_get_global_queue(QOS_CLASS_USER_INITIATED,0);
     while (nsh_syntax_next(_document) < limit) {
-        NSUInteger start = nsh_syntax_next(_document);
-        NSUInteger end = MIN(start+8192,length);
-        if (end < length) {
+        NSRange guess = preview;
+        NshSyntaxSession *local = guess.length ? [[NshSyntaxSession alloc] initWithLanguage:_language] : nil;
+        preview.length = 0;
+        NSUInteger start = local ? guess.location : nsh_syntax_next(_document);
+        NSUInteger end = local ? NSMaxRange(guess) : MIN(start+8192,length);
+        if (!local && end < length) {
             NSRange lf = [editor.string rangeOfString:@"\n" options:0 range:NSMakeRange(end,length-end)];
             end = lf.location == NSNotFound ? length : NSMaxRange(lf);
         }
@@ -144,9 +183,36 @@ static NSDictionary *syntax_attributes(NSTextView<NshSyntaxClient> *view, NSDict
         dispatch_group_async(group,queue,^{
             @autoreleasepool {
                 NSData *data = [slice dataUsingEncoding:NSUTF8StringEncoding];
-                ok = data && nsh_syntax_parse(self->_document,data.bytes,data.length,25000000,&output);
+                NshSyntaxDocument *doc = local ? local->_document : self->_document;
+                ok = data && nsh_syntax_parse(doc,data.bytes,data.length,local ? 0 : 25000000,&output);
             }
         });
+        if (local) {
+            dispatch_block_t publish = ^{
+                NSTextView<NshSyntaxClient> *live = weak;
+                if (live.syntax != self || !live.host) return;
+                self->_running = NO;
+                if (self->_pending.length) {
+                    [self accept:(NshSyntaxResult){0} editor:live];
+                } else {
+                    // Remember even a failed guess so the next slice always
+                    // advances the full parser (including unknown grammars).
+                    self->_preview = guess;
+                    if (ok && output.end == guess.length)
+                        [local paint:output editor:live base:guess.location];
+                }
+            };
+            if (offscreen) {
+                dispatch_group_wait(group,DISPATCH_TIME_FOREVER);
+                publish();
+                continue;
+            }
+            dispatch_group_notify(group,dispatch_get_main_queue(),^{
+                publish();
+                if (weak.syntax == self) [self update:weak];
+            });
+            return;
+        }
         // Hidden renders must be deterministic even when no run loop runs.
         // Only the worker is awaited; it never calls back into AppKit.
         if (offscreen && _hold) {

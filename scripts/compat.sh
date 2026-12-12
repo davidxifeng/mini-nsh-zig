@@ -116,6 +116,12 @@ run_case tests/compat/EditorSyntax.tsx --viewport 360x200 \
   --editor 'code {"span":{"at":6,"color":"#82b8ff"}}' --press-id custom --press-id toggle \
   --editor 'code {"parsed":3,"span":{"at":0,"color":"#c4a7ff"}}' --press-id unknown \
   --editor 'code {"parsed":0,"match":19,"span":{"at":0,"color":"#101010","token":""}}'
+run_case tests/compat/EditorJump.tsx --viewport 480x300 \
+  --editor 'ed {"span":{"at":3,"token":"comment"}}' --editor 'ed {"span":{"at":90104,"token":""}}' \
+  --editor 'ed {"holdSyntax":true}' --press-id bottom --editor 'ed {"span":{"at":90104,"token":"keyword"}}' \
+  --editor 'ed {"holdSyntax":false}' --editor 'ed {"parsed":8193,"span":{"at":90104,"token":"comment"}}' \
+  --press-id top --editor 'ed {"select":[11,12],"insert":"7"}' --editor 'ed {"parsed":8194,"span":{"at":11,"token":"comment"}}' \
+  --press-id bottom --editor 'ed {"parsed":8194,"span":{"at":90104,"token":"comment"}}'
 run_case tests/compat/Editor.tsx --viewport 360x300 --expect-label "ed Body" \
   --editor 'ed {"expect":"A🍎\n行","select":[1,3]}' --expect-text 'pos 0:3' \
   --press-id check --expect-text '🍎/1/0/4/false/false' \

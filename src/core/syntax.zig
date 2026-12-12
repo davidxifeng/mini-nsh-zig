@@ -240,6 +240,27 @@ export fn nsh_syntax_free(doc: *Document) void {
 export fn nsh_syntax_edit(doc: *Document, start: usize, old: usize, len: usize) void {
     doc.edit(start, start + old, len);
 }
+// The first unparsed character after all known checkpoints. A local preview
+// may only cover new territory: a converging edit can skip a cached suffix.
+export fn nsh_syntax_through(doc: *Document) usize {
+    return doc.through;
+}
+
+// The host lends a bounded UTF-16 lookbehind ending at the first visible
+// character. Require 500 skipped lines and seed with 40 lines of context.
+export fn nsh_syntax_context(ptr: [*]const u16, len: usize) usize {
+    var at = len;
+    var lines: usize = 0;
+    var start = len;
+    while (at != 0) {
+        at -= 1;
+        if (ptr[at] != '\n') continue;
+        lines += 1;
+        if (lines == 41) start = at + 1;
+        if (lines == 500) return start;
+    }
+    return len;
+}
 export fn nsh_syntax_next(doc: *Document) usize {
     return if (doc.unavailable) std.math.maxInt(usize) else doc.cursor;
 }
@@ -391,4 +412,11 @@ test "syntax: appending to a pending stream keeps only its completed lines" {
     const rest = try doc.parse("let b = 3;", 0);
     try testing.expectEqual(@as(usize, 1), rest.lines);
     try testing.expectEqual(Kind.number, tokenAt(doc, 19));
+}
+
+test "syntax: preview starts forty lines before a distant viewport" {
+    var lines: [1000]u16 = undefined;
+    for (&lines, 0..) |*c, i| c.* = if (i % 2 == 0) 'a' else '\n';
+    try testing.expectEqual(@as(usize, 998), nsh_syntax_context(&lines, 998));
+    try testing.expectEqual(@as(usize, 920), nsh_syntax_context(&lines, 1000));
 }
