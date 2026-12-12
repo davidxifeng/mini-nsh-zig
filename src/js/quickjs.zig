@@ -186,13 +186,8 @@ const NshJsStyle = extern struct {
     basis: f32,
     inset_kind: [4]u8,
     inset: [4]f32,
-    has_width: u8,
-    width_kind: u8,
-    width: f32,
-    has_height: u8,
-    height_kind: u8,
-    height: f32,
-
+    size_kind: [6]u8,
+    sizes: [6]f32,
     has_padding: u8,
     pad_t: f32,
     pad_r: f32,
@@ -975,8 +970,11 @@ pub const QuickJsRuntime = struct {
         for (js_st.inset_kind, 0..) |kind, i| if (kind != 0) {
             style.inset[i] = toDim(kind - 1, js_st.inset[i]);
         };
-        if (js_st.has_width != 0) style.width = toDim(js_st.width_kind, js_st.width);
-        if (js_st.has_height != 0) style.height = toDim(js_st.height_kind, js_st.height);
+        inline for (ops.Style.size_fields, 0..) |key, i| {
+            const kind = js_st.size_kind[i];
+            if (kind != 0) @field(style, key) = toDim(kind - 1, js_st.sizes[i]);
+            if (kind == 1) style.explicit_auto |= 1 << i;
+        }
         if (js_st.has_padding != 0) {
             style.padding = .{ .top = js_st.pad_t, .right = js_st.pad_r, .bottom = js_st.pad_b, .left = js_st.pad_l };
         }

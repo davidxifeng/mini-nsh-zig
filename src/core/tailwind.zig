@@ -296,38 +296,31 @@ fn applyBaseToken(resolver: Resolver, out: *ParsedClasses, tok: []const u8) void
     }
     // Sizing
     else if (std.mem.startsWith(u8, tok, "size-")) {
-        if (parseSpace(tok[5..])) |v| {
-            out.style.width = .{ .px = v };
-            out.style.height = .{ .px = v };
+        if (parseSize(tok[5..])) |v| {
+            out.style.width = v;
+            out.style.height = v;
             out.has_width = true;
             out.has_height = true;
         }
-    } else if (std.mem.eql(u8, tok, "w-full")) {
-        out.style.width = .{ .percent = 1.0 };
-        out.has_width = true;
-    } else if (std.mem.eql(u8, tok, "h-full")) {
-        out.style.height = .{ .percent = 1.0 };
-        out.has_height = true;
-    } else if (std.mem.startsWith(u8, tok, "w-")) {
-        if (parseSpace(tok[2..])) |v| {
-            out.style.width = .{ .px = v };
+    } else if (std.mem.startsWith(u8, tok, "w-") or std.mem.startsWith(u8, tok, "h-")) {
+        const v = parseSize(tok[2..]) orelse return;
+        if (tok[0] == 'w') {
+            out.style.width = v;
             out.has_width = true;
-        }
-    } else if (std.mem.startsWith(u8, tok, "h-")) {
-        if (parseSpace(tok[2..])) |v| {
-            out.style.height = .{ .px = v };
+        } else {
+            out.style.height = v;
             out.has_height = true;
         }
     } else if (std.mem.startsWith(u8, tok, "min-w-")) {
-        if (parseSpace(tok[6..])) |v| {
-            out.style.min_width = .{ .px = v };
-            out.has_min_width = true;
-        }
+        out.style.min_width = parseSize(tok[6..]) orelse return;
+        out.has_min_width = true;
     } else if (std.mem.startsWith(u8, tok, "min-h-")) {
-        if (parseSpace(tok[6..])) |v| {
-            out.style.min_height = .{ .px = v };
-            out.has_min_height = true;
-        }
+        out.style.min_height = parseSize(tok[6..]) orelse return;
+        out.has_min_height = true;
+    } else if (std.mem.startsWith(u8, tok, "max-w-")) {
+        out.style.max_width = parseSize(tok[6..]) orelse return;
+    } else if (std.mem.startsWith(u8, tok, "max-h-")) {
+        out.style.max_height = parseSize(tok[6..]) orelse return;
     }
     // Radius & Border & Opacity
     else if (resolver.radius(tok)) |r| {
@@ -487,6 +480,24 @@ fn applyInset(style: *ops.Style, token: []const u8) bool {
         }
     }
     return false;
+}
+
+fn parseSize(s: []const u8) ?ops.Dim {
+    if (std.mem.eql(u8, s, "full")) return .{ .percent = 1 };
+    if (std.mem.eql(u8, s, "auto") or std.mem.eql(u8, s, "none")) return .auto;
+    if (s.len > 3 and s[0] == '[' and std.mem.endsWith(u8, s, "%]")) {
+        const percent = std.fmt.parseFloat(f32, s[1 .. s.len - 2]) catch return null;
+        if (std.math.isFinite(percent) and percent >= 0) return .{ .percent = percent / 100 };
+        return null;
+    }
+    const containers = std.StaticStringMap(u8).initComptime(.{
+        .{ "3xs", 16 }, .{ "2xs", 18 }, .{ "xs", 20 },  .{ "sm", 24 },  .{ "md", 28 },
+        .{ "lg", 32 },  .{ "xl", 36 },  .{ "2xl", 42 }, .{ "3xl", 48 }, .{ "4xl", 56 },
+        .{ "5xl", 64 }, .{ "6xl", 72 }, .{ "7xl", 80 },
+    });
+    if (containers.get(s)) |rem| return .{ .px = @as(f32, @floatFromInt(rem)) * 16 };
+    const px = parseSpace(s) orelse return null;
+    return if (std.math.isFinite(px) and px >= 0) .{ .px = px } else null;
 }
 
 fn parseSpace(s: []const u8) ?f32 {

@@ -761,8 +761,10 @@ static void parse_style_obj(JSContext* ctx, JSValue obj, NshJsStyle* st) {
     }
     if (read_f32_prop(ctx, obj, "flexGrow", &st->flex_grow)) st->has_flex_grow = 1;
     if (read_f32_prop(ctx, obj, "flexShrink", &st->flex_shrink)) st->has_flex_shrink = 1;
-    if (read_dim_prop(ctx, obj, "width", &st->width_kind, &st->width)) st->has_width = 1;
-    if (read_dim_prop(ctx, obj, "height", &st->height_kind, &st->height)) st->has_height = 1;
+    static const char *sizes[] = {"width", "height", "minWidth", "minHeight", "maxWidth", "maxHeight"};
+    for (int i = 0; i < 6; ++i) {
+        if (read_dim_prop(ctx, obj, sizes[i], &kind, &st->sizes[i])) st->size_kind[i] = kind + 1;
+    }
 
     float pad_all = 0;
     if (read_f32_prop(ctx, obj, "padding", &pad_all)) {
@@ -2059,7 +2061,7 @@ void qjs_rt_bind_list_cells(NshQjsRuntime* rt, const NshJsListBind* binds, size_
             uint32_t body = cell_id;
             if (ls->fixed_height > 0) {
                 body = rt->cbs.create_node(rt->userdata, 0);
-                NshJsStyle style = { .has_height = 1, .height_kind = 1, .height = ls->fixed_height };
+                NshJsStyle style = { .size_kind[1] = 2, .sizes[1] = ls->fixed_height };
                 rt->cbs.set_style(rt->userdata, body, &style);
                 rt->cbs.insert_node(rt->userdata, cell_id, body, 0, 0);
             }

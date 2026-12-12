@@ -1658,12 +1658,9 @@ fn mergeInlineStyle(base: ops.Style, inl: ops.Style) ops.Style {
     if (inl.flex_wrap != def.flex_wrap) out.flex_wrap = inl.flex_wrap;
     if (inl.flex_grow != def.flex_grow) out.flex_grow = inl.flex_grow;
     if (inl.flex_shrink != def.flex_shrink) out.flex_shrink = inl.flex_shrink;
-    if (!inl.width.eql(def.width)) out.width = inl.width;
-    if (!inl.height.eql(def.height)) out.height = inl.height;
-    if (!inl.min_width.eql(def.min_width)) out.min_width = inl.min_width;
-    if (!inl.min_height.eql(def.min_height)) out.min_height = inl.min_height;
-    if (!inl.max_width.eql(def.max_width)) out.max_width = inl.max_width;
-    if (!inl.max_height.eql(def.max_height)) out.max_height = inl.max_height;
+    inline for (ops.Style.size_fields, 0..) |key, i| {
+        if (inl.explicit_auto & (1 << i) != 0 or @field(inl, key) != .auto) @field(out, key) = @field(inl, key);
+    }
     if (!inl.padding.eql(def.padding)) out.padding = inl.padding;
     if (!inl.margin.eql(def.margin)) out.margin = inl.margin;
     if (inl.gap_w != def.gap_w) out.gap_w = inl.gap_w;

@@ -195,6 +195,10 @@ declare module "nsh" {
     flexShrink?: number;
     width?: Dim;
     height?: Dim;
+    minWidth?: Dim;
+    minHeight?: Dim;
+    maxWidth?: Dim;
+    maxHeight?: Dim;
     padding?: number;
     paddingHorizontal?: number;
     paddingVertical?: number;

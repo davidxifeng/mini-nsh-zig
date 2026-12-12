@@ -158,6 +158,8 @@ pub const Style = struct {
     flex_wrap: bool = false,
     flex_grow: f32 = 0,
     flex_shrink: f32 = 1,
+    // Explicit auto clears a utility class dimension in inline styles.
+    explicit_auto: u8 = 0,
     width: Dim = .auto,
     height: Dim = .auto,
     min_width: Dim = .auto,
@@ -189,6 +191,8 @@ pub const Style = struct {
     text_color: Color = Color.fromHex(0x111827, 1.0),
     font_size: f32 = 14,
     font_bold: bool = false,
+
+    pub const size_fields = .{ "width", "height", "min_width", "min_height", "max_width", "max_height" };
 
     pub fn layoutEql(a: Style, b: Style) bool {
         return a.display == b.display and
