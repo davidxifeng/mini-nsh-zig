@@ -1,6 +1,6 @@
 // Both interfaces share one transport and per-VM quota. Keep one native
 // send outstanding so a Blob cannot be overtaken by a later text frame.
-(function(start, drop, transport, URL, DOMException, encoder) {
+(function(start, drop, transport, URL, DOMException, encoder, EventTarget, emit, handlers) {
   "use strict";
   const limit = 8 * 1024 * 1024;
   const token = /^[!#$%&'*+.^_\x60|~0-9A-Za-z-]+$/;
@@ -159,16 +159,12 @@
     }
   }
 
-  class WebSocket {
+  class WebSocket extends EventTarget {
     #channel;
     #url;
-    #listeners = new Map();
     #binary = "blob";
-    onopen = null;
-    onmessage = null;
-    onclose = null;
-    onerror = null;
     constructor(url, protocols = []) {
+      super();
       this.#url = address(url, SyntaxError);
       if (typeof protocols === "string") protocols = [protocols];
       protocols = Array.from(protocols, String);
@@ -177,7 +173,7 @@
       this.#channel = new Channel({url:this.#url, protocols}, (type,fields) => {
         if (fields?.data instanceof Uint8Array)
           fields.data = this.#binary === "blob" ? new Blob([fields.data]) : fields.data.buffer;
-        this.dispatchEvent({type, isTrusted:true, ...fields});
+        emit(this,type,fields);
       });
     }
     get url() { return this.#url; }
@@ -187,33 +183,6 @@
     get extensions() { return ""; }
     get readyState() { return this.#channel.state; }
     get bufferedAmount() { return this.#channel.buffered; }
-    addEventListener(type, fn, options) {
-      if (!fn) return;
-      let listeners = this.#listeners.get(type);
-      if (!listeners) this.#listeners.set(type,listeners = new Map());
-      if (!listeners.has(fn)) listeners.set(fn, !!options?.once);
-    }
-    removeEventListener(type, fn) { this.#listeners.get(type)?.delete(fn); }
-    dispatchEvent(event) {
-      const {type} = event;
-      const listeners = this.#listeners.get(type);
-      event.target = event.currentTarget = this;
-      const invoke = fn => {
-        try {
-          if (typeof fn === "function") fn.call(this,event);
-          else fn?.handleEvent?.(event);
-        } catch (err) { queueMicrotask(() => { throw err; }); }
-      };
-      const snapshot = Array.from(listeners ?? []);
-      invoke(this["on"+type]);
-      for (const [fn,once] of snapshot) {
-        if (!listeners.has(fn)) continue;
-        if (once) listeners.delete(fn);
-        invoke(fn);
-      }
-      event.currentTarget = null;
-      return true;
-    }
     send(data) {
       if (this.readyState === 0) throw new DOMException("WebSocket is connecting","InvalidStateError");
       if (this.readyState !== 1) return;
@@ -230,6 +199,7 @@
       this.#channel.close(code, reason);
     }
   }
+  handlers(WebSocket,["open","message","close","error"]);
   for (const [name,value] of Object.entries({CONNECTING:0,OPEN:1,CLOSING:2,CLOSED:3})) {
     for (const obj of [WebSocket, WebSocket.prototype]) Object.defineProperty(obj,name,{value,enumerable:true});
   }

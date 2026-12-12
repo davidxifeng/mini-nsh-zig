@@ -1,38 +1,41 @@
 // Loaded on first use. Network events arrive in batches on the engine thread.
-((forms, sockets) => function(transport, assetFetch, parse, uuid) {
+((forms, sockets, events) => function(transport, assetFetch, parse, uuid) {
   "use strict";
   const internal = Symbol();
   const encoder = new TextEncoder();
   const decoder = new TextDecoder();
   const {URL, URLSearchParams, FormData, multipart, parseForm, percentBytes, urlBlobs} = forms(parse,uuid,encoder,decoder);
 
-  class DOMException extends Error {
-    constructor(message = "", name = "Error") {
-      super(message);
-      this.name = name;
-      this.code = name === "AbortError" ? 20 : name === "TimeoutError" ? 23 : 0;
-    }
+  // Internal cancellation runs independently of synthetic abort events
+  // and of listeners that call stopImmediatePropagation().
+  const abortSteps = new WeakMap();
+  function onAbort(signal,fn) {
+    if (!(signal instanceof AbortSignal)) throw TypeError("Expected AbortSignal");
+    let steps = abortSteps.get(signal);
+    if (!steps) abortSteps.set(signal,steps = new Set());
+    steps.add(fn);
+    return () => steps.delete(fn);
   }
-  class AbortSignal {
-    #listeners = new Set();
+  const {Event,CustomEvent,EventTarget,DOMException,emit,handlers} = events(onAbort);
+  class AbortSignal extends EventTarget {
     #reason;
-    onabort = null;
-    constructor(key) { if (key !== internal) throw TypeError("Illegal constructor"); }
+    constructor(key) {
+      super();
+      if (key !== internal) throw TypeError("Illegal constructor");
+    }
     get aborted() { return this.#reason !== undefined; }
     get reason() { return this.#reason; }
     throwIfAborted() { if (this.aborted) throw this.reason; }
-    addEventListener(type, fn) { if (type === "abort" && fn && !this.aborted) this.#listeners.add(fn); }
-    removeEventListener(type, fn) { if (type === "abort") this.#listeners.delete(fn); }
     [internal](reason = new DOMException("The operation was aborted", "AbortError")) {
       if (this.aborted) return;
       this.#reason = reason;
-      const event = {type:"abort", target:this, currentTarget:this};
-      if (this.onabort) this.#listeners.add(this.onabort);
-      for (const fn of this.#listeners) {
-        try { typeof fn === "function" ? fn.call(this,event) : fn.handleEvent(event); }
-        catch (e) { queueMicrotask(() => { throw e; }); }
+      const steps = abortSteps.get(this);
+      if (steps) {
+        abortSteps.delete(this);
+        for (const step of steps) step();
+        steps.clear();
       }
-      this.#listeners.clear();
+      emit(this,"abort");
     }
     static abort(reason) {
       const signal = new AbortSignal(internal);
@@ -51,14 +54,15 @@
         if (!(signal instanceof AbortSignal)) throw TypeError("invalid signal");
         if (signal.aborted) return AbortSignal.abort(signal.reason);
         subscriptions.set(signal, () => {
-          for (const [s, fn] of subscriptions) s.removeEventListener("abort",fn);
+          for (const remove of subscriptions.values()) remove();
           merged[internal](signal.reason);
         });
       }
-      for (const [s, fn] of subscriptions) s.addEventListener("abort",fn);
+      for (const [s, fn] of subscriptions) subscriptions.set(s,onAbort(s,fn));
       return merged;
     }
   }
+  handlers(AbortSignal,["abort"]);
   class AbortController {
     #signal = new AbortSignal(internal);
     get signal() { return this.#signal; }
@@ -133,7 +137,7 @@
   }
   function finish(entry, error) {
     pending.delete(entry.id);
-    entry.signal.removeEventListener("abort",entry.abort);
+    entry.unsubscribe();
     if (entry.reject) entry.reject(error ?? TypeError("No HTTP response"));
     for (const handle of entry.streams) handle.ref.deref()?.finish(error);
     entry.streams.clear();
@@ -150,7 +154,7 @@
     if (pending.delete(id)) transport(id);
   }
   function socketApi() {
-    return socketAPI ??= sockets(startSocket, dropSocket, transport, URL, DOMException, encoder);
+    return socketAPI ??= sockets(startSocket, dropSocket, transport, URL, DOMException, encoder, EventTarget, emit, handlers);
   }
   function receive(id, kind, payload, size) {
     const entry = pending.get(id);
@@ -464,15 +468,14 @@
     return new Promise((resolve,reject) => {
       const id = nextID++;
       const entry = {id,resolve,reject,signal,method,streams:new Set()};
-      entry.abort = () => { transport(id); finish(entry,signal.reason); };
       const meta = JSON.stringify({url,method,redirect,headers:[...req.headers]});
       const error = transport(id,meta,body,receive);
       if (error) throw error === 4 ? denied(url) : TypeError("invalid HTTP request");
       pending.set(id,entry);
-      signal.addEventListener("abort",entry.abort);
+      entry.unsubscribe = onAbort(signal, () => { transport(id); finish(entry,signal.reason); });
     });
   }
-  return {URL, URLSearchParams, FormData, ReadableStream, fetch,Headers,Request,Response,AbortController,AbortSignal,DOMException,
+  return {URL, URLSearchParams, FormData, ReadableStream, fetch,Headers,Request,Response,AbortController,AbortSignal,DOMException,Event,CustomEvent,EventTarget,
     get WebSocket() { return socketApi().WebSocket; },
     get socketModule() { return socketApi(); }
   };

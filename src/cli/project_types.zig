@@ -61,7 +61,7 @@ pub fn generate(io: std.Io, path: []const u8) !void {
     defer module.close(io);
     try update(io, module, "index.d.ts", declarations);
     try update(io, module, "jsx-runtime.d.ts", "export type { JSX } from \"nsh\";\n");
-    try update(io, module, "globals.d.ts", "declare const console: { log(...values: unknown[]): void };\ntype BlobPart = NshBlobPart;\n");
+    try update(io, module, "globals.d.ts", "type BlobPart = NshBlobPart;\n");
     try update(io, nsh, "tsconfig.json", base);
 
     root.access(io, "tsconfig.json", .{}) catch |err| {

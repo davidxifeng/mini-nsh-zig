@@ -566,6 +566,7 @@ run_reference() {
   local name=$1 entry=$2 count=$3 file="$tmp/$1.tsx"
   local steps=()
   local cases=${4:-$core}
+  if [[ $name == web-events ]]; then steps+=(--advance-ms 100); fi
   cat "$cases/$name.tsx" > "$file"
   printf '\nimport {mount} from "nsh"; mount(%s);\n' "$entry" >> "$file"
   while IFS= read -r line; do
@@ -656,6 +657,7 @@ if [[ -n "${NSH_ROOT:-}" ]]; then
   run_reference web-url App 58 "$local_web"
   run_reference web-blob App 38 "$local_web"
   run_reference web-fetch App 67 "$local_web"
+  run_reference web-events App 37 "$local_web"
   mkdir "$tmp/sounds"
   cp "$NSH_ROOT/tests/compat/cases/modules/sounds/click.wav" "$tmp/sounds/"
   cp "$NSH_ROOT/tests/compat/cases/modules/mod-audio.tsx" "$tmp/audio.tsx"

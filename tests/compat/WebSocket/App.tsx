@@ -46,9 +46,14 @@ function events() {
       ws.send(new Uint8Array());
       check(ws.bufferedAmount === 7, "buffered bytes");
     };
+    check(ws instanceof EventTarget, "event target");
+    const stop = new AbortController();
+    stop.signal.addEventListener("abort", e => e.stopImmediatePropagation());
+    ws.addEventListener("message", () => { once += 10; }, {signal:stop.signal});
+    stop.abort();
     ws.addEventListener("message", () => { once++; }, {once:true});
     ws.onmessage = e => {
-      check(e.target === ws, "event target");
+      check(e instanceof Event && e.target === ws && e.currentTarget === ws && e.isTrusted, "message event");
       const v = e.data;
       switch (index++) {
         case 0: check(v === "花", "text"); break;

@@ -8,6 +8,8 @@ declare function setTimeout(handler: (...args: any[]) => void, timeout?: number,
 declare function setInterval(handler: (...args: any[]) => void, timeout?: number, ...args: any[]): number;
 declare function clearTimeout(id: number | undefined): void;
 declare function clearInterval(id: number | undefined): void;
+interface Console { log(...values: unknown[]): void }
+declare var console: Console;
 declare function queueMicrotask(callback: () => void): void;
 declare function requestAnimationFrame(callback: (time: number) => void): number;
 declare function cancelAnimationFrame(id: number | undefined): void;
@@ -78,7 +80,55 @@ declare var ReadableStream: typeof globalThis extends {onmessage: any; ReadableS
     cancel?(reason?: any): void | Promise<void>;
   }): ReadableStream<R>;
 };
-interface NshSocketEvent { readonly type: string; readonly target: WebSocket; readonly isTrusted: boolean }
+interface EventInit { bubbles?: boolean; cancelable?: boolean; composed?: boolean }
+interface NshEventPhases {
+  readonly NONE: 0;
+  readonly CAPTURING_PHASE: 1;
+  readonly AT_TARGET: 2;
+  readonly BUBBLING_PHASE: 3;
+}
+interface Event extends NshEventPhases {
+  readonly type: string;
+  readonly target: EventTarget | null;
+  readonly currentTarget: EventTarget | null;
+  readonly srcElement: EventTarget | null;
+  readonly eventPhase: number;
+  readonly timeStamp: number;
+  readonly bubbles: boolean;
+  readonly cancelable: boolean;
+  readonly composed: boolean;
+  readonly defaultPrevented: boolean;
+  readonly isTrusted: boolean;
+  cancelBubble: boolean;
+  returnValue: boolean;
+  preventDefault(): void;
+  stopPropagation(): void;
+  stopImmediatePropagation(): void;
+  composedPath(): EventTarget[];
+  initEvent(type: string, bubbles?: boolean, cancelable?: boolean): void;
+}
+declare var Event: typeof globalThis extends {onmessage: any; Event: infer T} ? T : NshEventPhases & {
+  prototype: Event;
+  new(type: string, init?: EventInit): Event;
+};
+interface CustomEvent<T = any> extends Event { readonly detail: T }
+declare var CustomEvent: typeof globalThis extends {onmessage: any; CustomEvent: infer T} ? T : {
+  prototype: CustomEvent;
+  new<T>(type: string, init?: EventInit & {detail?: T}): CustomEvent<T>;
+};
+interface EventListenerOptions { capture?: boolean }
+interface AddEventListenerOptions extends EventListenerOptions { once?: boolean; passive?: boolean; signal?: AbortSignal }
+type NshEventListener = ((event: Event) => void) | {handleEvent(event: Event): void} | null;
+interface EventTarget {
+  addEventListener(type: string, fn: NshEventListener, options?: AddEventListenerOptions | boolean): void;
+  removeEventListener(type: string, fn: NshEventListener, options?: EventListenerOptions | boolean): void;
+  dispatchEvent(event: Event): boolean;
+}
+declare var EventTarget: typeof globalThis extends {onmessage: any; EventTarget: infer T} ? T : {
+  prototype: EventTarget;
+  new(): EventTarget;
+};
+interface NshSocketEvent extends Event { readonly target: WebSocket }
 interface WebSocketMessageEvent extends NshSocketEvent { readonly data: string | Blob | ArrayBuffer }
 interface WebSocketCloseEvent extends NshSocketEvent { readonly code: number; readonly reason: string; readonly wasClean: boolean }
 interface WebSocketErrorEvent extends NshSocketEvent { readonly message: string }
@@ -99,7 +149,7 @@ interface NshSocketStates {
 }
 interface SymbolConstructor { readonly dispose: unique symbol }
 type NshSocketStatus = typeof globalThis extends {onmessage: any} ? {} : {readonly readyState: number};
-interface WebSocket extends NshSocketStates, NshSocketHandlers, NshSocketStatus {
+interface WebSocket extends EventTarget, NshSocketStates, NshSocketHandlers, NshSocketStatus {
   readonly url: string;
   readonly protocol: string;
   readonly extensions: string;
@@ -107,8 +157,10 @@ interface WebSocket extends NshSocketStates, NshSocketHandlers, NshSocketStatus 
   binaryType: "blob" | "arraybuffer";
   send(data: string | Blob | ArrayBuffer | ArrayBufferView): void;
   close(code?: number, reason?: string): void;
-  addEventListener<K extends keyof NshSocketEvents>(type: K, fn: (event: NshSocketEvents[K]) => void, options?: {once?: boolean}): void;
-  removeEventListener<K extends keyof NshSocketEvents>(type: K, fn: (event: NshSocketEvents[K]) => void): void;
+  addEventListener<K extends keyof NshSocketEvents>(type: K, fn: (event: NshSocketEvents[K]) => void, options?: AddEventListenerOptions | boolean): void;
+  addEventListener(type: string, fn: NshEventListener, options?: AddEventListenerOptions | boolean): void;
+  removeEventListener<K extends keyof NshSocketEvents>(type: K, fn: (event: NshSocketEvents[K]) => void, options?: EventListenerOptions | boolean): void;
+  removeEventListener(type: string, fn: NshEventListener, options?: EventListenerOptions | boolean): void;
 }
 declare var WebSocket: typeof globalThis extends {onmessage: any; WebSocket: infer T} ? T : NshSocketStates & {
   prototype: WebSocket;
@@ -131,18 +183,17 @@ declare module "websocket" {
   export default api;
 }
 
-interface AbortSignal {
+interface AbortSignal extends EventTarget {
   readonly aborted: boolean;
   readonly reason: any;
+  onabort: ((this: AbortSignal, event: Event) => any) | null;
   throwIfAborted(): void;
-  addEventListener(type: "abort", fn: (event: {type: string; target: AbortSignal}) => void, options?: {once?: boolean}): void;
-  removeEventListener(type: "abort", fn: (event: {type: string; target: AbortSignal}) => void): void;
 }
 declare var AbortSignal: typeof globalThis extends {onmessage: any; AbortSignal: infer T} ? T : {
   prototype: AbortSignal;
   abort(reason?: any): AbortSignal;
   timeout(ms: number): AbortSignal;
-  any(signals: AbortSignal[]): AbortSignal;
+  any(signals: Iterable<AbortSignal>): AbortSignal;
 };
 interface AbortController { readonly signal: AbortSignal; abort(reason?: any): void }
 declare var AbortController: typeof globalThis extends {onmessage: any; AbortController: infer T} ? T : {prototype: AbortController; new(): AbortController};

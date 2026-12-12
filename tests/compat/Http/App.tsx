@@ -62,6 +62,8 @@ async function test() {
   const body = stream.body!.getReader();
   check(!(await body.read()).done,"abort start");
   const waiting = body.read();
+  stop.signal.dispatchEvent(new Event("abort"));
+  check(!stop.signal.aborted, "synthetic abort");
   stop.abort();
   check(await waiting.then(() => false,e => e.name === "AbortError"),"abort body");
   check(await fetch(base + "/api/never",{signal:stop.signal}).then(() => false,e => e === stop.signal.reason),"pre-abort");

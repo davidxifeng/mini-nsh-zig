@@ -21,6 +21,7 @@ def check(directory, *options, ok=True, env=None):
 
 check("examples")
 check("tests/compat", "--", "--skipLibCheck", "false")
+check("tests/compat", "--", "--skipLibCheck", "false", "--lib", "ES2022,ESNext.Disposable")
 with tempfile.TemporaryDirectory() as tmp:
     root = Path(tmp)
     (root / "tsconfig.json").write_text('{"compilerOptions":{"strict":true}}')

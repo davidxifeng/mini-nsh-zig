@@ -112,7 +112,7 @@ static JSValue js_parse_url(JSContext *ctx, JSValue self, int argc, JSValue *arg
 }
 
 static JSValue js_http_global(JSContext *ctx, JSValue self, int index) {
-    static const char *const names[] = {"fetch", "AbortController", "AbortSignal", "Headers", "Request", "Response", "DOMException", "URL", "URLSearchParams", "FormData", "ReadableStream", "WebSocket", "socketModule"};
+    static const char *const names[] = {"fetch", "AbortController", "AbortSignal", "Headers", "Request", "Response", "DOMException", "URL", "URLSearchParams", "FormData", "ReadableStream", "WebSocket", "socketModule", "Event", "CustomEvent", "EventTarget"};
     NshQjsRuntime *rt = get_rt(ctx);
     if (JS_IsUndefined(rt->http_api)) {
         size_t len;
@@ -146,6 +146,9 @@ static const JSCFunctionListEntry http_globals[] = {
     JS_CGETSET_MAGIC_DEF("FormData", js_http_global, NULL, 9),
     JS_CGETSET_MAGIC_DEF("ReadableStream", js_http_global, NULL, 10),
     JS_CGETSET_MAGIC_DEF("WebSocket", js_http_global, NULL, 11),
+    JS_CGETSET_MAGIC_DEF("Event", js_http_global, NULL, 13),
+    JS_CGETSET_MAGIC_DEF("CustomEvent", js_http_global, NULL, 14),
+    JS_CGETSET_MAGIC_DEF("EventTarget", js_http_global, NULL, 15),
 };
 
 static JSValue js_socket_api(JSContext *ctx, JSValue self, int argc, JSValue *argv) {
