@@ -115,3 +115,34 @@ void qjs_rt_after_layout(NshQjsRuntime* rt, const NshLayoutEvent* events, size_t
     }
     qjs_rt_drain_jobs(rt);
 }
+
+extern bool nsh_scroll_to(void*, uint32_t, bool, uint32_t, float, float);
+
+static bool scroll_number(JSContext *ctx, JSValue options, const char *name, double *out, bool required) {
+    JSValue value = JS_GetPropertyStr(ctx, options, name);
+    if (JS_IsException(value)) return false;
+    if (!required && JS_IsUndefined(value)) return true;
+    bool ok = JS_IsNumber(value) && !JS_ToFloat64(ctx, out, value) && isfinite((float)*out);
+    JS_FreeValue(ctx, value);
+    if (!ok) JS_ThrowTypeError(ctx, "expected finite scroll option %s", name);
+    return ok;
+}
+
+static JSValue js_scroll_to(JSContext *ctx, JSValue self, int argc, JSValue *argv, int mode, JSValue *key) {
+    uint32_t id;
+    if (JS_ToUint32(ctx, &id, key[0])) return JS_EXCEPTION;
+    if (mode != 3 && (!argc || !JS_IsObject(argv[0]))) return JS_ThrowTypeError(ctx, "missing scroll options");
+    double position = 0, offset = 0, index = 0;
+    if (mode == 1) {
+        if (!scroll_number(ctx, argv[0], "index", &index, true) ||
+            !scroll_number(ctx, argv[0], "viewPosition", &position, false) ||
+            !scroll_number(ctx, argv[0], "viewOffset", &offset, false)) return JS_EXCEPTION;
+        if (index < 0 || index > UINT32_MAX || floor(index) != index)
+            return JS_ThrowRangeError(ctx, "invalid scroll index");
+    } else if (mode == 3) {
+        offset = FLT_MAX;
+    } else if (!scroll_number(ctx, argv[0], mode == 2 ? "offset" : "y", &offset, mode == 2)) return JS_EXCEPTION;
+    if (!nsh_scroll_to(get_rt(ctx)->userdata, id, mode == 1, (uint32_t)index, (float)position, (float)offset))
+        return JS_ThrowOutOfMemory(ctx);
+    return JS_UNDEFINED;
+}

@@ -297,10 +297,20 @@ declare module "nsh" {
   export interface ViewRef extends NodeRef {}
   export interface TextRef extends ViewRef {}
   export interface InputRef extends ViewRef {}
-  export interface ScrollRef extends ViewRef {}
+  export interface ScrollEvent {
+    offset: {x:number;y:number};
+    size: {width:number;height:number};
+    contentSize: {width:number;height:number};
+  }
+  export interface ScrollRef extends ViewRef {
+    scrollTo(options: { x?: number; y?: number; animated?: boolean }): void;
+  }
   export interface ImageRef extends ViewRef {}
   export interface OverlayRef extends ViewRef {}
   export interface ListRef extends ScrollRef {
+    scrollToIndex(options: { index: number; viewPosition?: number; viewOffset?: number; animated?: boolean }): void;
+    scrollToOffset(options: { offset: number; animated?: boolean }): void;
+    scrollToEnd(options?: { animated?: boolean }): void;
     measureScrollPosition(): Promise<{ index: number; offset: number } | null>;
   }
 
@@ -401,9 +411,10 @@ declare module "nsh" {
     onChange?: InputChangeHandler;
     onInputChange?: InputChangeHandler;
   }
-  export interface ScrollProps extends CommonProps<ViewStyle, ScrollRef> {
+  type ScrollListener = (event: ScrollEvent) => void;
+  export interface ScrollProps<Handler = ScrollListener | ScrollHandler> extends CommonProps<ViewStyle, ScrollRef> {
     children?: JSX.Element;
-    onScroll?: ScrollHandler;
+    onScroll?: Handler;
   }
   export interface ImageAsset {
     url: string;
@@ -429,7 +440,7 @@ declare module "nsh" {
   }
   export type ListSource<T> = readonly T[] | { readonly length: number; at(index: number): T; spliceFrom?(previous: ListSource<T>): readonly [number, number, number] | undefined };
   export type ListSlot = (() => JSX.Element) | JSX.Element;
-  export type ListProps<T, Source extends ListSource<T> = ListSource<T>> = CommonProps<ViewStyle, ListRef> & (
+  export type ListProps<T, Source extends ListSource<T> = ListSource<T>, Handler = ScrollListener | ScrollHandler> = CommonProps<ViewStyle, ListRef> & (
     { of: Source; each?: never } | { each: Source; of?: never }
   ) & {
     header?: ListSlot;
@@ -446,7 +457,7 @@ declare module "nsh" {
     loadMoreAtStartThreshold?: number;
     loadMoreThreshold?: number;
     overscan?: number;
-    onScroll?: ScrollHandler;
+    onScroll?: Handler;
     /** Accessors follow the current item when a native row is recycled. */
     children: (item: Accessor<T>, index: Accessor<number>) => JSX.Element;
   }
@@ -458,6 +469,10 @@ declare module "nsh" {
   }
 
   export function signal<T = unknown>(): Signal<T | undefined>;
+  // Contextually type inline event handlers before the legacy overload.
+  export function Scroll(props: ScrollProps<ScrollListener>): JSX.Element;
+  export function List<T>(props: ListProps<T, readonly T[], ScrollListener>): JSX.Element;
+  export function List<T>(props: ListProps<T, ListSource<T>, ScrollListener>): JSX.Element;
   // Prefer array element inference over Array.at's out-of-range undefined.
   export function List<T>(props: ListProps<T, readonly T[]>): JSX.Element;
   export type HostValue = null | boolean | number | string | HostValue[] | { [key: string]: HostValue };
@@ -578,11 +593,7 @@ declare module "nsh/base" {
     bounds: import("nsh").Measurement["bounds"];
     pageBounds: import("nsh").Measurement["bounds"];
   }
-  export interface EditorScrollEvent {
-    offset: {x:number;y:number};
-    size: {width:number;height:number};
-    contentSize: {width:number;height:number};
-  }
+  export type EditorScrollEvent = import("nsh").ScrollEvent;
   export interface EditorRef extends NodeRef {
     setScrollOffset(offset: {x:number;y:number}): void;
     scrollOffset(): Promise<{x:number;y:number}>;

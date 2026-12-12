@@ -85,7 +85,7 @@ const form = (
 const badSignalRef = <Input ref={count} />;
 // @ts-expect-error a ref signal must accept null during cleanup
 const noCleanup: Ref = signal<NodeRef>({ id: 4 });
-// @ts-expect-error scroll sends two numbers
+// @ts-expect-error scroll expects an event or a legacy numeric pair
 const badScroll = <Scroll onScroll={(y: string) => y} />;
 // @ts-expect-error press sends no event object
 const badPress = <View onPress={(e: { x: number }) => e} />;
@@ -102,3 +102,5 @@ const inferred = <Label item={rows[0]} render={row => row.title} />;
 const invalidLabel = <Label item={rows[0]} render={row => row.missing} />;
 // @ts-expect-error the key must be a string or number
 const invalidKey = <Each of={rows} key={row => row}>{row => <Text>{row.title}</Text>}</Each>;
+
+const inspectScroll = <Scroll onScroll={e => e.contentSize.height - e.offset.y} />;

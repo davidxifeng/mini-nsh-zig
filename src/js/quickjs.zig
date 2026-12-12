@@ -23,6 +23,15 @@ extern fn qjs_storage_string(out: *anyopaque, index: c_int, bytes: [*]const u8, 
 extern fn qjs_system_dark() bool;
 const NshQjsRuntime = opaque {};
 
+export fn nsh_scroll_to(userdata: ?*anyopaque, id: u32, by_index: bool, index: u32, position: f32, offset: f32) bool {
+    const target: ops.ScrollTarget = if (by_index)
+        .{ .aligned = .{ .index = index, .position = std.math.clamp(position, 0, 1), .offset = offset } }
+    else
+        .{ .pixel = offset };
+    QuickJsRuntime.fromPtr(userdata).core.pushOp(.{ .scroll_to = .{ .id = id, .target = target } }) catch return false;
+    return true;
+}
+
 export fn nsh_editor_available(userdata: ?*anyopaque) bool {
     const sink = QuickJsRuntime.fromPtr(userdata).sink orelse return false;
     return sink.vtable.native_editor;
@@ -422,7 +431,7 @@ extern fn qjs_rt_splitter(rt: *NshQjsRuntime, id: u32, action: u8) void;
 extern fn qjs_rt_slider(rt: *NshQjsRuntime, id: u32, value: *const core.slider.Spec, changed: bool, ended: bool) void;
 extern fn qjs_rt_input_action(rt: *NshQjsRuntime, node_id: u32, kind: u8, text: [*]const u8, len: usize) void;
 extern fn qjs_rt_dispatch_input(rt: *NshQjsRuntime, node_id: u32, text: ?[*]const u8, len: usize) void;
-extern fn qjs_rt_dispatch_scroll(rt: *NshQjsRuntime, node_id: u32, offset_y: f32, viewport_h: f32) void;
+extern fn qjs_rt_dispatch_scroll(rt: *NshQjsRuntime, node_id: u32, metrics: *const [6]f32) void;
 extern fn qjs_rt_bind_list_cells(rt: *NshQjsRuntime, binds: [*]const NshJsListBind, count: usize) void;
 
 pub const QuickJsRuntime = struct {
@@ -431,6 +440,7 @@ pub const QuickJsRuntime = struct {
     core: *Core,
     touch_path: std.ArrayList(u32) = .empty,
     layouts: std.ArrayList(LayoutEvent) = .empty,
+    scrolls: std.ArrayList(u32) = .empty,
     edges: std.ArrayList(struct { id: u32, flags: u8 }) = .empty,
     ui: *UiContext,
     qjs: *NshQjsRuntime,
@@ -537,6 +547,7 @@ pub const QuickJsRuntime = struct {
         self.core.input_action = .{ .ptr = self, .run = inputAction };
         self.core.native_poll = .{ .ptr = self, .run = pollNative };
         self.core.layout_event = .{ .ptr = self, .queue = queueLayout };
+        self.core.scroll_event = .{ .ptr = self, .queue = queueScroll };
         self.core.list_edge = .{ .ptr = self, .queue = queueEdge };
         return self;
     }
@@ -572,6 +583,8 @@ pub const QuickJsRuntime = struct {
         self.core.layout_event = null;
         self.layouts.deinit(self.alloc);
         self.edges.deinit(self.alloc);
+        self.core.scroll_event = null;
+        self.scrolls.deinit(self.alloc);
         qjs_rt_destroy(self.qjs);
         self.local_storage.deinit();
         self.signals.deinit(self.alloc);
@@ -774,7 +787,11 @@ pub const QuickJsRuntime = struct {
     }
 
     pub fn dispatchScroll(self: *QuickJsRuntime, node_id: ops.NodeId, offset_y: f32, viewport_h: f32) void {
-        qjs_rt_dispatch_scroll(self.qjs, node_id, offset_y, viewport_h);
+        const node = self.core.getNode(node_id) orelse return;
+        if (!node.event_mask.scroll) return;
+        const frame = node.last_frame orelse return;
+        const size = node.last_scroll_content_size orelse return;
+        qjs_rt_dispatch_scroll(self.qjs, node_id, &.{ 0, offset_y, frame.w, viewport_h, size.w, size.h });
     }
 
     pub fn bindListCells(self: *QuickJsRuntime, binds: []const core.list.CellBind) void {
@@ -821,8 +838,19 @@ pub const QuickJsRuntime = struct {
         cbRequestLayout(ptr);
     }
 
+    fn queueScroll(ptr: *anyopaque, id: u32) anyerror!void {
+        const self = fromPtr(ptr);
+        try self.scrolls.append(self.alloc, id);
+        cbRequestLayout(ptr);
+    }
+
     fn afterLayout(ptr: *anyopaque) void {
         const self = fromPtr(ptr);
+        for (self.scrolls.items) |id| {
+            const node = self.core.getNode(id) orelse continue;
+            self.dispatchScroll(id, node.scroll_y, (node.last_frame orelse continue).h);
+        }
+        self.scrolls.clearRetainingCapacity();
         for (self.edges.items) |edge| qjs_rt_list_edge(self.qjs, edge.id, edge.flags);
         self.edges.clearRetainingCapacity();
         qjs_rt_after_layout(self.qjs, self.layouts.items.ptr, self.layouts.items.len);

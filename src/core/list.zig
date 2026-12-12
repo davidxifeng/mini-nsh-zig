@@ -52,7 +52,7 @@ pub const ListState = struct {
     variable: bool = false,
     fixed_separator: bool = false,
     separator_height: f32 = 0,
-    initial: ?union(enum) { end, index: u32, anchor: struct { index: u32, offset: f32 } } = null,
+    initial: ?ops.ScrollTarget = null,
     start_threshold: ?f32 = null,
     end_threshold: ?f32 = null,
     loaded_start: ?u32 = null,
@@ -201,6 +201,14 @@ pub const ListState = struct {
         const limit = @max(0, self.totalHeight() - self.viewport_h);
         const target: f64 = if (self.initial) |start| switch (start) {
             .end => limit,
+            .pixel => |px| px,
+            .aligned => |a| blk: {
+                if (self.item_count == 0) break :blk 0;
+                const index = @min(a.index, self.item_count - 1);
+                const top = self.itemTop(index);
+                const height = if (self.fixed_separator) self.item_height else self.itemTop(index + 1) - top;
+                break :blk top - (self.viewport_h - height) * a.position - a.offset;
+            },
             .anchor => |a| self.itemTop(@min(a.index, self.item_count)) + a.offset,
             .index => |i| self.itemTop(@min(i, self.item_count)),
         } else self.scroll_offset_y;

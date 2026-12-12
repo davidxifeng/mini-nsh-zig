@@ -504,6 +504,12 @@ run_case tests/compat/ListAnchor.tsx --expect-text '0 starts 0 ends' --scroll-id
   --scroll-id 'messages 30' --scroll-id 'messages 10' --expect-text '1 starts 0 ends' \
   --scroll-id 'messages 500' --scroll-id 'messages 500' --expect-text '1 starts 1 ends' \
   --scroll-id 'messages 0' --expect-text '2 starts 1 ends'
+run_case tests/compat/ListScroll.tsx --viewport 300x400 --expect-text '1/1/200/100/20000000' \
+  --press-id center --expect-text '2/1999955/200/100/20000000' --expect-text '99997/15' --expect-text 'row 100000' \
+  --expect-offset 'variable 100' --press-id center --expect-text '2/1999955/200/100/20000000' \
+  --press-id end --expect-offset 'rows 19999900' --expect-text 'row 999999' --expect-text '350/50' \
+  --scroll-id 'rows 80' --expect-text '4/80/200/100/20000000' --press-id home --expect-offset 'variable 200' \
+  --expect-text '5/0/200/100/20000000'
 run_case tests/compat/ListPosition.tsx --expect-text F3 --expect-absent F0 \
   --press-id read --expect-text '3/0 3/0 events 0' --scroll-id 'variable 45' --scroll-id 'fixed 2' \
   --press-id read --expect-text '1/5 0/2 events 1' --press-id resize --press-id read \

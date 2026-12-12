@@ -1777,6 +1777,11 @@ void macos_view_set_scroll_offset(NshMacSurface* surface, uint32_t node_id, floa
     NshHostView* v = surface->views[@(node_id)];
     if (!v.scrollContainer) return;
     v.scrollOffsetY = MIN(MAX(0, y), MAX(0, v.scrollContentSize.height - v.bounds.size.height));
+    // Core already knows this offset. A wheel return to the old origin is
+    // still a real event, even if it happens before the next display tick.
+    v.lastReportedOffsetY = v.scrollOffsetY;
+    v.lastReportedViewportH = v.bounds.size.height;
+    v.scrollDirtyReport = NO;
     v.scrollBoundsCommitted = NO;
     commit_scroll_bounds(v);
     update_scrollbar_geometry(v, NO);

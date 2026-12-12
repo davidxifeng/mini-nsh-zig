@@ -451,7 +451,16 @@ pub const EditorUpdate = struct {
     data: []const u8,
 };
 
+pub const ScrollTarget = union(enum) {
+    end,
+    pixel: f32,
+    index: u32,
+    anchor: struct { index: u32, offset: f32 },
+    aligned: struct { index: u32, position: f32, offset: f32 },
+};
+
 pub const Op = union(enum) {
+    scroll_to: struct { id: NodeId, target: ScrollTarget },
     editor: EditorUpdate,
     gpu: GpuUpdate,
     popup: @import("popup.zig").Config,

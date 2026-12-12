@@ -57,6 +57,7 @@ const Node = struct {
     // Last committed state (for incremental diffing).
     scroll_y: f32 = 0,
     requested_y: ?f32 = null,
+    pending_y: ?f32 = null,
     last_frame: ?mount.Rect = null,
     last_scroll_content_size: ?mount.Size = null,
     last_visual: ?ops.VisualStyle = null,
@@ -177,6 +178,7 @@ pub const Core = struct {
     shader_ready: ?struct { ptr: *anyopaque, run: *const fn (*anyopaque, ops.NodeId, u32) void } = null,
     touch_action: ?struct { ptr: *anyopaque, run: *const fn (*anyopaque, Touch, []const Touch) void } = null,
     layout_event: ?struct { ptr: *anyopaque, queue: *const fn (*anyopaque, u32, mount.Rect) anyerror!void } = null,
+    scroll_event: ?struct { ptr: *anyopaque, queue: *const fn (*anyopaque, u32) anyerror!void } = null,
     list_edge: ?struct { ptr: *anyopaque, queue: *const fn (*anyopaque, u32, u8) anyerror!void } = null,
     after_layout: ?struct { ptr: *anyopaque, run: *const fn (*anyopaque) void } = null,
     alloc: std.mem.Allocator,
@@ -1258,6 +1260,17 @@ pub const Core = struct {
                 }
                 node.events_dirty = true;
             },
+            .scroll_to => |cmd| {
+                const node = self.getNodeMut(cmd.id) orelse return;
+                if (node.list_state) |*ls| {
+                    // Re-evaluate at each measurement pass, even for a ref called
+                    // during mount, without invalidating the outer Taffy tree.
+                    ls.initial = cmd.target;
+                    self.list_cells_dirty = true;
+                } else if (node.tag == .scroll and cmd.target == .pixel) {
+                    node.pending_y = cmd.target.pixel;
+                }
+            },
             .set_list_config => |lc| {
                 const node = self.getNodeMut(lc.id) orelse return;
                 if (node.list_state) |*ls| {
@@ -1270,7 +1283,9 @@ pub const Core = struct {
                         ls.deltas.clearRetainingCapacity();
                         if (lc.variable) ls.markAllDirty();
                     }
-                    if (lc.initial_end) ls.initial = .end else if (lc.initial_index) |i| ls.initial = .{ .index = i };
+                    if (ls.initial == null) {
+                        if (lc.initial_end) ls.initial = .end else if (lc.initial_index) |i| ls.initial = .{ .index = i };
+                    }
                     ls.variable = lc.variable;
                     ls.fixed_separator = lc.fixed_separator;
                     ls.item_count = lc.item_count;
@@ -1450,6 +1465,17 @@ pub const Core = struct {
 
     const OriginOverride = struct { x: f32, y: f32, notify: bool = false };
 
+    fn commitScroll(self: *Core, node: *Node, y: f32, items: *std.ArrayList(mount.MountItem), notify: bool) !void {
+        if (node.scroll_y == y) return;
+        if (self.popups.count() != 0) self.popups_scrolled = true;
+        node.requested_y = y;
+        node.scroll_y = y;
+        try items.append(self.alloc, .{ .scroll_offset = .{ .id = node.id, .y = y } });
+        if (notify and node.event_mask.scroll) {
+            if (self.scroll_event) |hook| try hook.queue(hook.ptr, node.id);
+        }
+    }
+
     fn emitSubtreeDiffs(
         self: *Core,
         id: ops.NodeId,
@@ -1516,6 +1542,9 @@ pub const Core = struct {
                 node.last_scroll_content_size = c_sz;
                 try items.append(self.alloc, .{ .scroll_content_size = .{ .id = id, .size = c_sz } });
             }
+            const y = std.math.clamp(node.pending_y orelse node.scroll_y, 0, @max(0, c_sz.h - new_frame.h));
+            node.pending_y = null;
+            try self.commitScroll(node, y, items, true);
         }
 
         var resolved_visual = node.resolveVisual();
@@ -1658,12 +1687,12 @@ pub const Core = struct {
                     node.last_scroll_content_size = c_sz;
                     try items.append(self.alloc, .{ .scroll_content_size = .{ .id = id, .size = c_sz } });
                 }
+                const explicit = if (ls.initial) |command| switch (command) {
+                    .pixel, .aligned => true,
+                    else => false,
+                } else false;
                 if (ls.viewport_h > 0 and ls.item_count > 0) ls.initial = null;
-                if (node.scroll_y != ls.scroll_offset_y) {
-                    node.requested_y = ls.scroll_offset_y;
-                    node.scroll_y = ls.scroll_offset_y;
-                    try items.append(self.alloc, .{ .scroll_offset = .{ .id = id, .y = node.scroll_y } });
-                }
+                try self.commitScroll(node, ls.scroll_offset_y, items, explicit);
                 if (self.list_edge) |hook| {
                     const flags = ls.loadEdges();
                     if (flags != 0) try hook.queue(hook.ptr, id, flags);

@@ -1330,9 +1330,14 @@ const Parser = struct {
             if (has_spread) {
                 try out.print(self.alloc, "  __rt.spread(_el{d}, ", .{id});
                 try self.emitProps(out, attrs.items, &.{}, true, true);
+                if (std.mem.eql(u8, prim, "scroll")) try out.appendSlice(self.alloc, ", \"scroll\"");
                 try out.appendSlice(self.alloc, ");\n");
             } else {
-                for (attrs.items) |attr| try self.emitHostProp(out, id, attr);
+                for (attrs.items) |attr| {
+                    if (std.mem.eql(u8, prim, "scroll") and std.mem.eql(u8, attr.name, "ref")) {
+                        try out.print(self.alloc, "  __rt.prop(_el{d}, \"ref\", {s}, \"scroll\");\n", .{ id, attr.value_expr });
+                    } else try self.emitHostProp(out, id, attr);
+                }
             }
 
             if (std.mem.eql(u8, tag_name, "Text")) {

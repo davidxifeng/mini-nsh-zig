@@ -10,6 +10,7 @@
 #endif
 #include <ctype.h>
 #include <math.h>
+#include <float.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -76,7 +77,7 @@ struct NshQjsRuntime {
     JSValue picker;
     struct CanvasRecorder *recording;
     JSValue keymap, gpu;
-    JSValue splitter_handlers, layout_handlers, ready_handlers, animation_replies, animate_style, animate_uniforms, animate_layout, animated_views;
+    JSValue splitter_handlers, scroll_handlers, legacy_scroll_handlers, layout_handlers, ready_handlers, animation_replies, animate_style, animate_uniforms, animate_layout, animated_views;
     JSValue touch_dispatch, touch_handlers[NshPointerPhaseCount];
     uint32_t next_context;
     int callback_failed;
@@ -1334,9 +1335,20 @@ static void apply_rt_prop(JSContext* ctx, NshQjsRuntime* rt, uint32_t id, const 
     } else if ((strcmp(name, "onChange") == 0 || strcmp(name, "onInputChange") == 0) && JS_IsFunction(ctx, val)) {
         register_handler(rt, id, 1, val);
         rt->cbs.listen(rt->userdata, id, 1, 1);
-    } else if (strcmp(name, "onScroll") == 0 && JS_IsFunction(ctx, val)) {
-        register_handler(rt, id, 2, val);
-        rt->cbs.listen(rt->userdata, id, 2, 1);
+    } else if (strcmp(name, "onScroll") == 0) {
+        // Resolve the old two-number signature once, before capture_scope
+        // wraps the function. Scrolling never scans other nodes' handlers.
+        int32_t arity = 0;
+        if (JS_IsFunction(ctx, val)) {
+            JSValue length = JS_GetPropertyStr(ctx, val, "length");
+            int failed = JS_IsException(length) || JS_ToInt32(ctx, &arity, length);
+            JS_FreeValue(ctx, length);
+            if (failed) { report_callback_error(ctx, "onScroll"); return; }
+        }
+        bool legacy = arity >= 2;
+        remove_indexed(ctx, legacy ? rt->scroll_handlers : rt->legacy_scroll_handlers, id);
+        JSValue *table = legacy ? &rt->legacy_scroll_handlers : &rt->scroll_handlers;
+        rt->cbs.listen(rt->userdata, id, 2, bind_indexed(ctx, table, id, val));
     }
 }
 
@@ -1391,7 +1403,7 @@ static JSValue clear_node_ref(JSContext* ctx, JSValue self, int argc, JSValue* a
     return js_signal_set(ctx, data[0], 1, &empty);
 }
 
-static JSValue set_node_ref(JSContext* ctx, uint32_t id, JSValue target, bool list) {
+static JSValue set_node_ref(JSContext* ctx, uint32_t id, JSValue target, bool list, bool scroll) {
     if (JS_IsUndefined(target) || JS_IsNull(target)) return JS_UNDEFINED;
     NshQjsRuntime* rt = get_rt(ctx);
     NshSignalData* signal = JS_GetOpaque(target, rt->signal_class_id);
@@ -1411,6 +1423,16 @@ static JSValue set_node_ref(JSContext* ctx, uint32_t id, JSValue target, bool li
     if (JS_IsException(measure) || JS_DefinePropertyValueStr(ctx, node, "measure", measure, 0) < 0) {
         JS_FreeValue(ctx, node);
         return JS_EXCEPTION;
+    }
+    if (scroll || list) {
+        const char *methods[] = {"scrollTo", "scrollToIndex", "scrollToOffset", "scrollToEnd"};
+        for (int i = 0; i < (list ? 4 : 1); ++i) {
+            JSValue fn = JS_NewCFunctionData(ctx, js_scroll_to, 1, i, 1, &key);
+            if (JS_IsException(fn) || JS_DefinePropertyValueStr(ctx, node, methods[i], fn, 0) < 0) {
+                JS_FreeValue(ctx, node);
+                return JS_EXCEPTION;
+            }
+        }
     }
     if (list) {
         JSValue position = JS_NewCFunctionData(ctx, js_measure, 0, 1, 1, &key);
@@ -1440,7 +1462,7 @@ static JSValue js_rt_prop(JSContext* ctx, JSValue this_val, int argc, JSValue* a
     if (!name) return JS_EXCEPTION;
     if (!strcmp(name, "ref")) {
         JS_FreeCString(ctx, name);
-        return set_node_ref(ctx, id, argv[2], argc > 3 && JS_ToBool(ctx, argv[3]));
+        return set_node_ref(ctx, id, argv[2], argc > 3 && JS_IsBool(argv[3]) && JS_ToBool(ctx, argv[3]), argc > 3 && JS_IsString(argv[3]));
     }
     apply_rt_prop(ctx, rt, id, name, argv[2]);
     JS_FreeCString(ctx, name);
@@ -1585,8 +1607,8 @@ static JSValue js_rt_spread(JSContext* ctx, JSValue self, int argc, JSValue* arg
             JS_FreeValue(ctx, fn);
         } else {
             if (d.flags & JS_PROP_GETSET) d.value = JS_GetProperty(ctx, props, atom);
-            JSValue args[] = {argv[0], key, d.value};
-            result = JS_IsException(d.value) ? JS_EXCEPTION : js_rt_prop(ctx, JS_UNDEFINED, 3, args);
+            JSValue args[] = {argv[0], key, d.value, argc > 2 ? argv[2] : JS_UNDEFINED};
+            result = JS_IsException(d.value) ? JS_EXCEPTION : js_rt_prop(ctx, JS_UNDEFINED, 4, args);
         }
         JS_FreeValue(ctx, key);
         free_descriptor(ctx, &d);
@@ -2446,7 +2468,7 @@ NshQjsRuntime* qjs_rt_create(const NshJsHostCallbacks* cbs, void* userdata, size
     rt->codecs = JS_UNDEFINED;
     rt->picker = JS_UNDEFINED;
     for (int i = 0; i < NshPointerPhaseCount; i++) rt->touch_handlers[i] = JS_UNDEFINED;
-    rt->shell_handler = rt->popup_handler = rt->menu_handler = rt->splitter_handlers = rt->animate_uniforms = rt->animate_layout = rt->animate_style = rt->animated_views = rt->animation_replies = rt->touch_dispatch = rt->ready_handlers = rt->layout_handlers = rt->keymap = rt->gpu = JS_UNDEFINED;
+    rt->shell_handler = rt->popup_handler = rt->menu_handler = rt->splitter_handlers = rt->scroll_handlers = rt->legacy_scroll_handlers = rt->animate_uniforms = rt->animate_layout = rt->animate_style = rt->animated_views = rt->animation_replies = rt->touch_dispatch = rt->ready_handlers = rt->layout_handlers = rt->keymap = rt->gpu = JS_UNDEFINED;
     rt->cbs = *cbs;
     rt->userdata = userdata;
 
@@ -2530,6 +2552,8 @@ void qjs_rt_destroy(NshQjsRuntime* rt) {
     JS_FreeValue(rt->ctx, rt->menu_handler);
     JS_FreeValue(rt->ctx, rt->splitter_handlers);
     JS_FreeValue(rt->ctx, rt->ready_handlers);
+    JS_FreeValue(rt->ctx, rt->scroll_handlers);
+    JS_FreeValue(rt->ctx, rt->legacy_scroll_handlers);
     JS_FreeValue(rt->ctx, rt->layout_handlers);
     JS_FreeValue(rt->ctx, rt->gpu);
     JS_FreeValue(rt->ctx, rt->keymap);
@@ -2709,6 +2733,8 @@ void qjs_rt_remove_handlers(NshQjsRuntime* rt, uint32_t node_id) {
     remove_indexed(rt->ctx, rt->animated_views, node_id);
     remove_indexed(rt->ctx, rt->splitter_handlers, node_id);
     remove_indexed(rt->ctx, rt->ready_handlers, node_id);
+    remove_indexed(rt->ctx, rt->scroll_handlers, node_id);
+    remove_indexed(rt->ctx, rt->legacy_scroll_handlers, node_id);
     remove_indexed(rt->ctx, rt->layout_handlers, node_id);
     while (i < rt->handlers_len) {
         if (rt->handlers[i].node_id == node_id) {
@@ -2775,23 +2801,36 @@ void qjs_rt_dispatch_input(NshQjsRuntime* rt, uint32_t node_id, const char* text
     qjs_rt_input_action(rt, node_id, 1, text, len);
 }
 
-void qjs_rt_dispatch_scroll(NshQjsRuntime* rt, uint32_t node_id, float offset_y, float viewport_h) {
+void qjs_rt_dispatch_scroll(NshQjsRuntime* rt, uint32_t node_id, const float* metrics) {
     if (!rt) return;
-    for (size_t i = 0; i < rt->handlers_len; i++) {
-        if (rt->handlers[i].node_id == node_id && rt->handlers[i].event_kind == 2) {
-            JSValue args[2] = { JS_NewFloat64(rt->ctx, offset_y), JS_NewFloat64(rt->ctx, viewport_h) };
-            JSValue res = invoke_callback(rt->ctx, rt->handlers[i].fn, 2, args);
-            JS_FreeValue(rt->ctx, args[0]);
-            JS_FreeValue(rt->ctx, args[1]);
-            if (JS_IsException(res)) {
-                report_callback_error(rt->ctx, "scroll");
-            } else {
-                JS_FreeValue(rt->ctx, res);
-            }
-            qjs_rt_drain_jobs(rt);
-            return;
-        }
+    JSContext *ctx = rt->ctx;
+    JSValue fn = JS_UNDEFINED;
+    if (!JS_IsUndefined(rt->scroll_handlers)) fn = JS_GetPropertyUint32(ctx, rt->scroll_handlers, node_id);
+    bool legacy = JS_IsUndefined(fn);
+    if (legacy && !JS_IsUndefined(rt->legacy_scroll_handlers))
+        fn = JS_GetPropertyUint32(ctx, rt->legacy_scroll_handlers, node_id);
+    if (JS_IsUndefined(fn)) return;
+    JSValue args[2] = {JS_UNDEFINED, JS_UNDEFINED};
+    JSValue res = JS_EXCEPTION;
+    if (JS_IsException(fn)) goto done;
+    if (legacy) {
+        args[0] = JS_NewFloat64(ctx, metrics[1]);
+        args[1] = JS_NewFloat64(ctx, metrics[3]);
+    } else {
+        args[0] = JS_NewObject(ctx);
+        if (JS_IsException(args[0]) ||
+            JS_SetPropertyStr(ctx, args[0], "offset", js_pair(ctx, "x", "y", metrics)) < 0 ||
+            JS_SetPropertyStr(ctx, args[0], "size", js_pair(ctx, "width", "height", metrics+2)) < 0 ||
+            JS_SetPropertyStr(ctx, args[0], "contentSize", js_pair(ctx, "width", "height", metrics+4)) < 0) goto done;
     }
+    res = invoke_callback(ctx, fn, legacy ? 2 : 1, args);
+done:
+    JS_FreeValue(ctx, fn);
+    JS_FreeValue(ctx, args[0]);
+    JS_FreeValue(ctx, args[1]);
+    if (JS_IsException(res)) report_callback_error(ctx, "scroll");
+    JS_FreeValue(ctx, res);
+    qjs_rt_drain_jobs(rt);
 }
 
 void qjs_rt_drain_jobs(NshQjsRuntime* rt) {
