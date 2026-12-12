@@ -57,6 +57,7 @@
 @property (nonatomic, assign) BOOL listenDrop;
 @property (nonatomic, weak) NshHostView *dragTarget;
 @property (nonatomic, strong) NSDictionary *dragOffer;
+@property (nonatomic, assign) uint8_t inputFlags;
 @property (nonatomic, assign) BOOL listenInput;
 @property (nonatomic, assign) BOOL listenSubmit;
 @property (nonatomic, assign) BOOL keepFocus;
@@ -191,6 +192,8 @@ static NshHostView *key_root(NshMacSurface *surface, NSWindow *window) {
 #include "modal_focus.inc"
 #include "editor_syntax.inc"
 #include "rich_text.inc"
+static BOOL test_input(NshHostView *host, NSDictionary *cmd);
+static void commit_input_composition(NshHostView *host);
 #include "editor.inc"
 #include "touch.inc"
 #include "file_drop.inc"
@@ -640,14 +643,16 @@ static NSDictionary *alert_json(const uint8_t *bytes, size_t len);
         self.surfacePtr->on_input(self.surfacePtr->userdata, self.nodeId, value.UTF8String,
                                   [value lengthOfBytesUsingEncoding:NSUTF8StringEncoding], 1);
     }
-    if (!self.keepFocus && self.listenSubmit) [control.window makeFirstResponder:nil];
+    if (!self.keepFocus && self.listenSubmit && self.surfacePtr && !self.surfacePtr->offscreen) [control.window makeFirstResponder:nil];
     return self.keepFocus || self.listenSubmit;
 }
 
 - (void)controlTextDidChange:(NSNotification*)obj {
     (void)obj;
     if (self.updatingInputFromCore || !self.textField) return;
-    NSString* str = self.textField.stringValue ?: @"";
+    NshFieldEditor *editor = field_editor(self);
+    if (editor.changingMark || editor.hasMarkedText || editor.lastMark) return;
+    NSString* str = editor ? editor.string : self.textField.stringValue ?: @"";
     /* Pre-mounted maxLength decision: clamp synchronously on main thread, never wait for JS. */
     if (self.maxLength > 0 && str.length > self.maxLength) {
         NSUInteger limit = self.maxLength;
@@ -1802,6 +1807,7 @@ void macos_view_set_events(
     uint8_t listen_touch,
     uint8_t listen_context,
     uint8_t file_drop,
+    uint8_t input_flags,
     uint8_t listen_input,
     uint8_t submit,
     uint8_t keep_focus,
@@ -1896,7 +1902,10 @@ void macos_view_set_events(
         }
     }
     if (v.textField != nil) {
+        v.inputFlags = input_flags;
         v.textField.enabled = (disabled == 0);
+        v.textField.editable = !(input_flags & NshReadOnly);
+        v.textField.selectable = YES;
     }
     BOOL mayLoseFocus = v.access.focusable != access->focusable || v.access.state != access->state;
     apply_access(v,*access);
@@ -1991,6 +2000,12 @@ void macos_view_set_input_value(NshMacSurface* surface, uint32_t node_id, const 
     NshHostView* v = surface->views[@(node_id)];
     if (!v || !v.textField) return;
     NSString* s = (text && len > 0) ? [[NSString alloc] initWithBytes:text length:len encoding:NSUTF8StringEncoding] : @"";
+    NshFieldEditor *editor = field_editor(v);
+    if (editor.hasMarkedText) {
+        editor.pendingValue = s;
+        return;
+    }
+    if (editor && ![editor.string isEqualToString:s]) editor.string = s;
     if (![v.textField.stringValue isEqualToString:s]) {
         v.updatingInputFromCore = YES;
         v.textField.stringValue = s ?: @"";

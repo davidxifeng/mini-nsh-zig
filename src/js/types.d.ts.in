@@ -550,6 +550,7 @@ declare module "nsh" {
   export interface InputRef extends ViewRef {
     focus(): void;
     setSelection(start:number,end?:number): void;
+    commitComposition(): void;
   }
   export interface ScrollEvent {
     offset: {x:number;y:number};
@@ -700,6 +701,8 @@ declare module "nsh" {
     value?: string;
     placeholder?: string;
     maxLength?: number;
+    readonly?: boolean;
+    onCompositionChange?: (event: { composing: boolean; text: string }) => void;
     onChange?: InputChangeHandler;
     onInputChange?: InputChangeHandler;
   }

@@ -1479,6 +1479,10 @@ static void apply_rt_prop(JSContext* ctx, NshQjsRuntime* rt, uint32_t id, const 
         const char *behavior = JS_IsString(val) ? JS_ToCString(ctx, val) : NULL;
         rt->cbs.listen(rt->userdata, id, 4, behavior && !strcmp(behavior, "submit"));
         if (behavior) JS_FreeCString(ctx, behavior);
+    } else if (!strcmp(name, "onCompositionChange")) {
+        rt->cbs.listen(rt->userdata, id, 12, bind_indexed(ctx, &rt->input_events[NshComposition - NshFileEnter], id, val));
+    } else if (!strcmp(name, "readonly")) {
+        rt->cbs.listen(rt->userdata, id, 13, JS_ToBool(ctx, val) > 0);
     } else if (!strcmp(name, "onFileDragEnter") || !strcmp(name, "onFileDragLeave") || !strcmp(name, "onFileDrop")) {
         int event = !strcmp(name, "onFileDrop") ? NshFileDrop :
                     !strcmp(name, "onFileDragEnter") ? NshFileEnter : NshFileLeave;
@@ -1628,6 +1632,11 @@ static JSValue js_input_ref(JSContext* ctx, JSValue self, int argc, JSValue* arg
         nsh_request_focus(rt->userdata,id);
         return JS_UNDEFINED;
     }
+    if (magic == 2) {
+        const char cmd[] = "{\"commitComposition\":true}";
+        if (!nsh_editor_update(rt->userdata,id,false,cmd,sizeof(cmd)-1)) return JS_ThrowOutOfMemory(ctx);
+        return JS_UNDEFINED;
+    }
     int32_t a,b;
     if (!argc) return JS_ThrowTypeError(ctx,"setSelection(start, end?)");
     if (JS_ToInt32(ctx,&a,argv[0])) return JS_EXCEPTION;
@@ -1661,9 +1670,10 @@ static JSValue set_node_ref(JSContext* ctx, uint32_t id, JSValue target, bool li
         return JS_EXCEPTION;
     }
     if (input) {
-        for (int i = 0; i < 2; ++i) {
-            JSValue fn = JS_NewCFunctionData(ctx, js_input_ref, i, i, 1, &key);
-            if (JS_IsException(fn) || JS_DefinePropertyValueStr(ctx, node, i ? "setSelection" : "focus", fn, 0) < 0) {
+        const char *methods[] = {"focus","setSelection","commitComposition"};
+        for (int i = 0; i < 3; ++i) {
+            JSValue fn = JS_NewCFunctionData(ctx, js_input_ref, i == 1, i, 1, &key);
+            if (JS_IsException(fn) || JS_DefinePropertyValueStr(ctx, node, methods[i], fn, 0) < 0) {
                 JS_FreeValue(ctx, node);
                 return JS_EXCEPTION;
             }

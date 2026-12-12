@@ -102,6 +102,7 @@ void macos_view_set_events(
     uint8_t listen_touch,
     uint8_t listen_context,
     uint8_t file_drop,
+    uint8_t input_flags,
     uint8_t listen_input,
     uint8_t submit,
     uint8_t keep_focus,

@@ -385,6 +385,8 @@ pub const EventKind = enum(u8) {
     context_menu = 9,
     image_load = 10,
     file_drop = 11,
+    composition = 12,
+    read_only = 13,
 };
 
 pub const ImageLoad = struct {
@@ -395,9 +397,15 @@ pub const ImageLoad = struct {
     height: f64 = 0,
 };
 
-pub const InputAction = enum(u8) { submit = 3, focus = 4, blur = 5, press_outside = 7, menu_hover = 8, hint = 9, file_enter = 10, file_leave = 11, file_drop = 12 };
+pub const InputAction = enum(u8) { submit = 3, focus = 4, blur = 5, press_outside = 7, menu_hover = 8, hint = 9, file_enter = 10, file_leave = 11, file_drop = 12, composition = 13 };
 
-pub const EventMask = packed struct(u16) {
+pub const InputFlags = packed struct(u8) {
+    composition: bool = false,
+    read_only: bool = false,
+    reserved: u6 = 0,
+};
+
+pub const EventMask = packed struct(u32) {
     press: bool = false,
     input_change: bool = false,
     scroll: bool = false,
@@ -411,10 +419,11 @@ pub const EventMask = packed struct(u16) {
     image_load: bool = false,
     window_drag: enum(u2) { inherit, prevent, allow } = .inherit,
     file_drop: bool = false,
-    reserved: u2 = 0,
+    input: InputFlags = .{},
+    reserved: u10 = 0,
 
     pub fn eql(a: EventMask, b: EventMask) bool {
-        return @as(u16, @bitCast(a)) == @as(u16, @bitCast(b));
+        return @as(u32, @bitCast(a)) == @as(u32, @bitCast(b));
     }
 };
 

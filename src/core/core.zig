@@ -1467,6 +1467,8 @@ pub const Core = struct {
                     .context_menu => node.event_mask.context_menu = li.enabled,
                     .image_load => node.event_mask.image_load = li.enabled,
                     .file_drop => node.event_mask.file_drop = li.enabled,
+                    .composition => node.event_mask.input.composition = li.enabled,
+                    .read_only => node.event_mask.input.read_only = li.enabled,
                     .layout => node.event_mask.layout = li.enabled,
                 }
                 node.events_dirty = true;

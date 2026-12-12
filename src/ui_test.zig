@@ -835,6 +835,7 @@ fn inputStep(eng: *core.engine.Engine, step: Step, label: []const u8) !void {
         ancestor = eng.core.getNode(ancestor.parent orelse break) orelse break;
     }
     if (step == .fill_id) {
+        if (node.event_mask.input.read_only) return error.ReadOnlyInput;
         var text = value;
         if (node.input_max_length != 0) {
             var left = node.input_max_length;

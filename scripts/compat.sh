@@ -604,6 +604,13 @@ run_case tests/compat/Boundary.tsx \
   --press-id press --expect-text "outer caught Error: listener" --press-id retry-body --expect-text "outer caught body" \
   --expect-text "cleaned 3" --press-id retry --expect-text "inner attempt 4" --press-id effect --expect-text "outer caught 0" \
   --press-id retry --press-id escalate --press-id press --expect-text "outer caught Error: inner fallback" --expect-text "cleaned 5"
+run_case tests/compat/InputComposition.tsx --editor 'ime {"mark":"t"}' --expect-text 'Trace +t' \
+  --editor 'ime {"mark":"teng"}' --editor 'ime {"return":true}' --expect-text 'Trace +t+teng' \
+  --press-id rewrite --editor 'ime {"marked":"teng"}' --editor 'ime {"insert":"腾"}' \
+  --expect-text 'Trace +t+tengC桜腾-' --expect-input 'ime 桜腾' --editor 'ime {"return":true}' \
+  --expect-text 'Trace +t+tengC桜腾-S' --editor 'ime {"mark":"な"}' --press-id commit \
+  --expect-text 'Trace +t+tengC桜腾-S+なC桜腾な-' --press-id lock --editor 'ime {"insert":"x"}' \
+  --editor 'ime {"expect":"桜腾な"}' --expect-input 'ime 桜腾な'
 run_case tests/compat/FileDrop.tsx --file-drag 'field {"phase":"move","items":[{"url":"file:///tmp/a%20b.PNG"},{"file":"file:///tmp/note","url":"https://ignored.example"},{"url":"https://example.org/page"},{"url":"javascript:ignored"}]}' \
   --expect-text 'Events B21' --file-drag 'field {"phase":"move"}' --expect-text 'Events B21' \
   --file-drag 'line {"phase":"move"}' --expect-text 'Events B21bA' --file-drag 'toggle {"phase":"move"}' \
@@ -1167,6 +1174,13 @@ if [[ -n "${NSH_ROOT:-}" ]]; then
     --fill-id 'label:Commands zz' --expect-text 'Lit: none' --expect-text 'NoCommands' --key escape --expect-text 'Lit: new'
   run_case "$tmp/command-parts.tsx" --viewport 390x920 --expect-style "label:Alpha backgroundColor #440000ff" \
     --expect-style 'parent:text:"First" backgroundColor #550000ff' --expect-text PartSuffix --expect-absent HiddenSuffix
+  cat "$NSH_ROOT/tests/compat/cases/events/events-composition.tsx" > "$tmp/events-composition.tsx"
+  printf '\nimport {mount} from "nsh"; mount(App);\n' >> "$tmp/events-composition.tsx"
+  run_case "$tmp/events-composition.tsx" --editor 'compose {"mark":"t"}' --expect-text 'Composition: composing [t]' \
+    --editor 'compose {"mark":"teng"}' --expect-text 'Composition: composing [teng]' \
+    --editor 'compose {"insert":"腾"}' --expect-text 'Committed: 腾' --expect-text 'Composition: ended []' \
+    --editor 'compose {"mark":"ひ"}' --press-id commit --expect-text "Commit composition: yes" \
+    --expect-text 'Committed: 腾ひ' --expect-text 'Composition: ended []'
   cat "$NSH_ROOT/tests/compat/cases/events/events-pointer.tsx" > "$tmp/events-pointer.tsx"
   printf '\nimport {mount} from "nsh"; mount(App);\n' >> "$tmp/events-pointer.tsx"
   run_case "$tmp/events-pointer.tsx" --viewport 480x820 \

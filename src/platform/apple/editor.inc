@@ -934,6 +934,8 @@ void macos_editor_update(NshMacSurface *s, uint32_t id, bool value, const char *
         NshHostView *host = s->views[@(id)];
         if (!value && host) {
             NSDictionary *spec = [NSJSONSerialization JSONObjectWithData:[NSData dataWithBytes:bytes length:len] options:0 error:nil];
+            if (host.textField && [spec isKindOfClass:NSDictionary.class] && [spec[@"commitComposition"] boolValue])
+                commit_input_composition(host);
             if (host.textField && !s->offscreen && [spec isKindOfClass:NSDictionary.class] &&
                 [spec[@"inputSelection"] isKindOfClass:NSArray.class] && [spec[@"inputSelection"] count] == 2) {
                 // Queue behind focus and value changes in the same mount.
@@ -1040,7 +1042,9 @@ bool macos_test_editor(NshMacSurface *s, uint32_t node_id, const char *bytes, si
     NSDictionary *cmd = [NSJSONSerialization JSONObjectWithData:[NSData dataWithBytes:bytes length:len] options:0 error:nil];
     if (![cmd isKindOfClass:NSDictionary.class] || !cmd.count) return false;
     if (!v) {
-        NSTextView *text = first_text_view(s->views[@(node_id)]);
+        NshHostView *host = s->views[@(node_id)];
+        if (host.textField) return test_input(host,cmd);
+        NSTextView *text = first_text_view(host);
         if (![text isKindOfClass:NshRichView.class]) return false;
         NshRichView *rich = (NshRichView *)text;
         for (NSString *key in cmd) {

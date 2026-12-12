@@ -18,7 +18,7 @@ export function Input(props) {
   if ("tooltip" in props) __tooltip(node,() => props.tooltip,props);
   for (const key of ["testID", "role","accessibilityState","accessibilityElementsHidden","accessibilityDescription","accessibilityLabel", "onContextMenu", "onFileDragEnter", "onFileDragLeave", "onFileDrop", "disabled", "style", "placeholder", "maxLength",
                      "hoverStyle", "activeStyle", "focusStyle", "disabledStyle",
-                     "submitBehavior", "autoFocus", "onFocus", "onBlur"])
+                     "submitBehavior", "readonly", "onCompositionChange", "autoFocus", "onFocus", "onBlur"])
     forward(node, props, key);
   forward(node, props, "class" in props ? "class" : "className");
   if ("value" in props) forward(node, props, "value");
