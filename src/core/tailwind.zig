@@ -6,7 +6,10 @@
 const std = @import("std");
 const ops = @import("ops.zig");
 
+const Theme = @import("theme.zig").Theme;
+
 pub const ParsedClasses = struct {
+    uses_theme: bool = false,
     style: ops.Style = .{},
     states: [4]?ops.StateStyle = .{ null, null, null, null },
 
@@ -44,35 +47,40 @@ pub const ParsedClasses = struct {
 };
 
 pub fn parse(class_str: []const u8) ParsedClasses {
+    return parseWithTheme(class_str, &.{});
+}
+
+pub fn parseWithTheme(class_str: []const u8, theme: *const Theme) ParsedClasses {
     var out = ParsedClasses{};
+    const resolver = Resolver{ .theme = theme, .used = &out.uses_theme };
     var it = std.mem.tokenizeAny(u8, class_str, " \t\r\n");
     while (it.next()) |tok| {
         if (std.mem.startsWith(u8, tok, "hover:")) {
-            applyStateToken(&out.states[0], tok["hover:".len..]);
+            applyStateToken(resolver, &out.states[0], tok["hover:".len..]);
         } else if (std.mem.startsWith(u8, tok, "active:")) {
-            applyStateToken(&out.states[1], tok["active:".len..]);
+            applyStateToken(resolver, &out.states[1], tok["active:".len..]);
         } else if (std.mem.startsWith(u8, tok, "focus:")) {
-            applyStateToken(&out.states[2], tok["focus:".len..]);
+            applyStateToken(resolver, &out.states[2], tok["focus:".len..]);
         } else if (std.mem.startsWith(u8, tok, "disabled:")) {
-            applyStateToken(&out.states[3], tok["disabled:".len..]);
+            applyStateToken(resolver, &out.states[3], tok["disabled:".len..]);
         } else {
-            applyBaseToken(&out, tok);
+            applyBaseToken(resolver, &out, tok);
         }
     }
     return out;
 }
 
-fn applyStateToken(slot: *?ops.StateStyle, tok: []const u8) void {
+fn applyStateToken(resolver: Resolver, slot: *?ops.StateStyle, tok: []const u8) void {
     var ss = slot.* orelse ops.StateStyle{};
     var matched = true;
     if (std.mem.startsWith(u8, tok, "bg-")) {
-        if (parseColor(tok[3..])) |c| ss.bg = c else matched = false;
+        if (resolver.color(tok[3..])) |c| ss.bg = c else matched = false;
     } else if (std.mem.startsWith(u8, tok, "border-")) {
         const rest = tok[7..];
-        if (std.mem.eql(u8, rest, "0")) ss.border_width = 0 else if (std.mem.eql(u8, rest, "2")) ss.border_width = 2 else if (std.mem.eql(u8, rest, "4")) ss.border_width = 4 else if (parseColor(rest)) |c| ss.border_color = c else matched = false;
+        if (std.mem.eql(u8, rest, "0")) ss.border_width = 0 else if (std.mem.eql(u8, rest, "2")) ss.border_width = 2 else if (std.mem.eql(u8, rest, "4")) ss.border_width = 4 else if (resolver.color(rest)) |c| ss.border_color = c else matched = false;
     } else if (std.mem.eql(u8, tok, "border")) {
         ss.border_width = 1;
-    } else if (parseRadius(tok)) |r| {
+    } else if (resolver.radius(tok)) |r| {
         ss.corner_radius = r;
     } else if (parseOpacity(tok)) |op| {
         ss.opacity = op;
@@ -82,7 +90,7 @@ fn applyStateToken(slot: *?ops.StateStyle, tok: []const u8) void {
     if (matched) slot.* = ss;
 }
 
-fn applyBaseToken(out: *ParsedClasses, tok: []const u8) void {
+fn applyBaseToken(resolver: Resolver, out: *ParsedClasses, tok: []const u8) void {
     // Display & Flex
     if (std.mem.eql(u8, tok, "flex")) {
         out.style.display = .flex;
@@ -280,7 +288,7 @@ fn applyBaseToken(out: *ParsedClasses, tok: []const u8) void {
         }
     }
     // Radius & Border & Opacity
-    else if (parseRadius(tok)) |r| {
+    else if (resolver.radius(tok)) |r| {
         out.style.corner_radius = r;
         out.has_corner_radius = true;
     } else if (std.mem.eql(u8, tok, "border")) {
@@ -297,7 +305,7 @@ fn applyBaseToken(out: *ParsedClasses, tok: []const u8) void {
         } else if (std.mem.eql(u8, rest, "4")) {
             out.style.border_width = 4;
             out.has_border_width = true;
-        } else if (parseColor(rest)) |c| {
+        } else if (resolver.color(rest)) |c| {
             out.style.border_color = c;
             out.has_border_color = true;
         }
@@ -333,12 +341,12 @@ fn applyBaseToken(out: *ParsedClasses, tok: []const u8) void {
     }
     // Colors
     else if (std.mem.startsWith(u8, tok, "bg-")) {
-        if (parseColor(tok[3..])) |c| {
+        if (resolver.color(tok[3..])) |c| {
             out.style.bg = c;
             out.has_bg = true;
         }
     } else if (std.mem.startsWith(u8, tok, "text-")) {
-        if (parseColor(tok[5..])) |c| {
+        if (resolver.color(tok[5..])) |c| {
             out.style.text_color = c;
             out.has_text_color = true;
         }
@@ -354,6 +362,39 @@ fn applyBaseToken(out: *ParsedClasses, tok: []const u8) void {
         out.style.transition_ms = 500;
     }
 }
+
+const Resolver = struct {
+    theme: *const Theme,
+    used: *bool,
+
+    fn radius(self: Resolver, tok: []const u8) ?f32 {
+        const prefix = "rounded-(--";
+        if (!std.mem.startsWith(u8, tok, prefix) or !std.mem.endsWith(u8, tok, ")")) return parseRadius(tok);
+        self.used.* = true;
+        const token = self.theme.get(tok[prefix.len .. tok.len - 1]) orelse return null;
+        return if (token == .number) @max(0, token.number) else null;
+    }
+
+    fn color(self: Resolver, value: []const u8) ?ops.Color {
+        var parts = std.mem.splitScalar(u8, value, '/');
+        const name = parts.next().?;
+        var result = parseColor(name) orelse blk: {
+            if (name.len == 0 or name[0] == '[') return null;
+            // Keep unresolved names too. A runtime theme can introduce them.
+            self.used.* = true;
+            const token = self.theme.get(name) orelse return null;
+            if (token != .color) return null;
+            const rgba = token.color;
+            break :blk ops.Color.fromHex(@intCast(rgba >> 8), @as(f32, @floatFromInt(rgba & 255)) / 255);
+        };
+        if (parts.next()) |opacity| {
+            const n = std.fmt.parseFloat(f32, opacity) catch return null;
+            if (parts.next() != null or !std.math.isFinite(n)) return null;
+            result.a *= std.math.clamp(n / 100, 0, 1);
+        }
+        return result;
+    }
+};
 
 fn parseRadius(tok: []const u8) ?f32 {
     if (std.mem.eql(u8, tok, "rounded-none")) return 0;

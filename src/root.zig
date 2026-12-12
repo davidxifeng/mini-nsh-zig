@@ -2198,3 +2198,58 @@ test "resource imports reject malformed JSON and directory escapes" {
     try tmp.dir.writeFile(io, .{ .sub_path = "App.tsx", .data = "import data from '../outside.bin?url';" });
     try testing.expectError(error.OutsideProject, js.project.compile(testing.allocator, io, file, true, null));
 }
+
+test "themed classes refresh mounted and future clones without relayout" {
+    const alloc = testing.allocator;
+    var te = core.mount.MockTextEngine{};
+    var rec = RecordingSink.init(alloc);
+    defer rec.deinit(te.engine());
+    const eng = try core.engine.Engine.init(alloc, .{ .w = 240, .h = 320 }, te.engine(), rec.sink());
+    defer eng.deinit();
+    const rt = try js.quickjs.QuickJsRuntime.init(alloc, &eng.ui);
+    defer rt.deinit();
+    try rt.evalModule("theme.js",
+        \\import { template, clone } from "nsh:rt";
+        \\import { ROOT_ID, insert, setColorScheme, setTheme, setClass, deleteNode, onPress } from "nsh";
+        \\setColorScheme("light");
+        \\const tpl = template([1,[2,"bg-panel/50 rounded-(--radius) hover:bg-panel"], "item",[2,"text-panel"]]);
+        \\const a = clone(tpl);
+        \\insert(ROOT_ID,a);
+        \\let step = 0;
+        \\onPress(a, () => {
+        \\  switch (++step) {
+        \\    case 1: setTheme({cssVars:{theme:{radius:"17px"},light:{panel:"#ff0000"},dark:{panel:"#0000ff"}}}); break;
+        \\    case 2: setColorScheme("dark"); break;
+        \\    case 3: insert(ROOT_ID,clone(tpl)); break;
+        \\    case 4: setClass(a,"bg-white"); deleteNode(a+1); break;
+        \\    case 5: setTheme(null); break;
+        \\  }
+        \\});
+    );
+    _ = try eng.commitAndSubmit();
+    try testing.expect(eng.core.getNode(2).?.style.bg == null);
+    rt.dispatchPress(2);
+    const first = try eng.commitAndSubmit();
+    try testing.expect(!first.layout_ran and first.text_measures == 0);
+    const panel = eng.core.getNode(2).?;
+    try testing.expectEqual(@as(f32, 17), panel.style.corner_radius);
+    try testing.expectEqual(@as(f32, 1), panel.style.bg.?.r);
+    try testing.expectEqual(@as(f32, 0.5), panel.style.bg.?.a);
+    try testing.expectEqual(@as(f32, 1), panel.class_parsed.?.states[0].?.bg.?.r);
+    rt.dispatchPress(2);
+    const dark = try eng.commitAndSubmit();
+    try testing.expect(!dark.layout_ran and dark.text_measures == 0);
+    rt.dispatchPress(2);
+    _ = try eng.commitAndSubmit();
+    for ([_]u32{ 2, 4 }) |id| {
+        try testing.expectEqual(@as(f32, 1), eng.core.getNode(id).?.style.bg.?.b);
+        try testing.expectEqual(@as(f32, 1), eng.core.getNode(id + 1).?.style.text_color.b);
+    }
+    rt.dispatchPress(2);
+    _ = try eng.commitAndSubmit();
+    try testing.expectEqual(@as(usize, 2), eng.core.themed.count());
+    rt.dispatchPress(2);
+    _ = try eng.commitAndSubmit();
+    try testing.expect(eng.core.getNode(2).?.style.bg.?.eql(core.ops.Color.white));
+    try testing.expect(eng.core.getNode(4).?.style.bg == null);
+}

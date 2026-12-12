@@ -115,6 +115,9 @@ pub const BindListFn = *const fn (ctx: ?*anyopaque, binds: []const list_mod.Cell
 
 pub const Core = struct {
     theme: @import("theme.zig").Theme = .{},
+    theme_revision: u64 = 0,
+    theme_dirty: bool = false,
+    themed: std.AutoHashMapUnmanaged(ops.NodeId, []u8) = .empty,
     window: mount.Window = .{},
     window_dirty: bool = false,
     fixed_viewport: bool = false,
@@ -167,6 +170,31 @@ pub const Core = struct {
         return core;
     }
 
+    pub fn invalidateTheme(self: *Core) void {
+        self.theme_revision +%= 1;
+        self.theme_dirty = self.themed.count() != 0;
+    }
+
+    fn bindTheme(self: *Core, id: ops.NodeId, source: ?[]const u8) !void {
+        if (source) |s| {
+            const copy = try self.alloc.dupe(u8, s);
+            errdefer self.alloc.free(copy);
+            if (try self.themed.fetchPut(self.alloc, id, copy)) |old| self.alloc.free(old.value);
+        } else if (self.themed.fetchRemove(id)) |old| self.alloc.free(old.value);
+    }
+
+    fn refreshTheme(self: *Core) !void {
+        if (!self.theme_dirty) return;
+        var it = self.themed.iterator();
+        while (it.next()) |binding| {
+            const id = binding.key_ptr.*;
+            const node = self.getNodeMut(id) orelse continue;
+            node.class_parsed = tailwind.parseWithTheme(binding.value_ptr.*, &self.theme);
+            try self.applyEffectiveStyle(id);
+        }
+        self.theme_dirty = false;
+    }
+
     pub fn setTestId(self: *Core, id: ops.NodeId, value: []const u8) !void {
         if (self.test_ids) |*ids| {
             if (value.len == 0) {
@@ -181,6 +209,9 @@ pub const Core = struct {
 
     pub fn deinit(self: *Core) void {
         self.theme.deinit();
+        var names = self.themed.valueIterator();
+        while (names.next()) |name| self.alloc.free(name.*);
+        self.themed.deinit(self.alloc);
         self.window.deinit(self.alloc);
         self.tasks.deinit(self.alloc);
         if (self.assets) |store| store.release();
@@ -423,7 +454,7 @@ pub const Core = struct {
     ) !mount.MountBatch {
         // Scrolling within one window is handled by the native transform.
         // Still publish the empty batch for trace and synchronous callers.
-        if (self.pending_ops.items.len == 0 and !self.layout_dirty and !self.list_cells_dirty and !self.interaction_dirty) {
+        if (self.pending_ops.items.len == 0 and !self.layout_dirty and !self.list_cells_dirty and !self.interaction_dirty and !self.theme_dirty) {
             return .{ .alloc = self.alloc, .items = &.{}, .owned_strings = &.{}, .stats = .{ .deferred_rows = self.deferred_rows } };
         }
         self.interaction_dirty = false;
@@ -435,6 +466,7 @@ pub const Core = struct {
             owned_strings.deinit(self.alloc);
         }
 
+        try self.refreshTheme();
         var ops_applied = self.pending_ops.items.len;
         for (self.pending_ops.items) |op| {
             try self.applyOp(op, &items);
@@ -537,6 +569,7 @@ pub const Core = struct {
                     bf(bind_ctx, self.pending_list_binds.items);
                     if (self.timing) |t| t.bind += trace.now() -| bind_start;
                     self.pending_list_binds.clearRetainingCapacity();
+                    try self.refreshTheme();
                     ops_applied += self.pending_ops.items.len;
                     for (self.pending_ops.items) |op| {
                         try self.applyOp(op, &items);
@@ -683,7 +716,11 @@ pub const Core = struct {
         for (nodes, 0..) |*src, i| {
             const id = base + @as(u32, @intCast(i));
             const tag: ops.Tag = if (src.text != null) .text else .view;
-            const classes = if (src.classes) |cp| cp.* else null;
+            var classes = if (src.classes) |cp| cp.* else null;
+            if (src.theme_classes) |source| {
+                try self.bindTheme(id, source);
+                if (src.theme_revision != self.theme_revision) classes = tailwind.parseWithTheme(source, &self.theme);
+            }
             const inl = if (src.style) |style| style.* else null;
             const style = effectiveStyle(classes, inl);
             self.slots.items[id] = .{
@@ -807,6 +844,7 @@ pub const Core = struct {
             .delete => |del| {
                 const node = self.getNodeMut(del.id) orelse return;
                 if (self.test_ids != null) try self.setTestId(del.id, "");
+                if (self.themed.count() != 0) try self.bindTheme(del.id, null);
                 // Copy child ids before recursive delete.
                 const children_copy = try self.alloc.dupe(ops.NodeId, node.children.items);
                 defer self.alloc.free(children_copy);
@@ -843,7 +881,10 @@ pub const Core = struct {
             },
             .set_class => |sc| {
                 const node = self.getNodeMut(sc.id) orelse return;
-                node.class_parsed = tailwind.parse(sc.class_name);
+                const parsed = tailwind.parseWithTheme(sc.class_name, &self.theme);
+                if (parsed.uses_theme or self.themed.count() != 0)
+                    try self.bindTheme(sc.id, if (parsed.uses_theme) sc.class_name else null);
+                node.class_parsed = parsed;
                 try self.applyEffectiveStyle(sc.id);
             },
             .set_state_style => |st_op| {

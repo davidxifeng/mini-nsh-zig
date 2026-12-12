@@ -148,7 +148,7 @@ pub const Engine = struct {
             rounds += 1;
             self.core.after_layout = null;
             hook.run(hook.ptr);
-            if (self.core.pending_ops.items.len != 0 or self.core.window_dirty or self.core.tasks.wantsFrame()) {
+            if (self.core.pending_ops.items.len != 0 or self.core.theme_dirty or self.core.window_dirty or self.core.tasks.wantsFrame()) {
                 if (self.trace) |trace| trace.begin("measure", 0);
                 self.publish(try self.prepare(script));
             }

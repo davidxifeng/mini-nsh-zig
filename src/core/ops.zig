@@ -285,6 +285,8 @@ pub const Template = struct {
         test_id: ?[]const u8,
         disabled: bool,
         style: ?*const Style,
+        theme_classes: ?[]const u8 = null,
+        theme_revision: u64 = 0,
         classes: ?*const @import("tailwind.zig").ParsedClasses,
     };
 

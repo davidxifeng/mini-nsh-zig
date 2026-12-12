@@ -145,6 +145,8 @@ Use `--resize 900x600` to change the logical viewport in a headless test and `--
 
 Place `nsh.json` beside the entry with `"theme": "theme.json"` and optional `"appearance": "light"`, `"dark"` or `"system"`. The archive carries the palette and appearance. See [the fixture](tests/compat/Theme) for the `cssVars.theme`, `light` and `dark` dictionaries. `token(name)` returns a reactive lowercase `#rrggbbaa` color, a number in points, a font family or `undefined`. The parser handles hex colors, transparent, px, rem, plain numbers and variable references. It includes a subset of NSH's default neutral palette. CSS functions such as `calc()` and `color-mix()` are pending.
 
+Use `bg-panel`, `text-foreground`, `border-primary/50` and `rounded-(--radius)` to read tokens from classes. Color utilities also support opacity suffixes. The engine retains class strings for themed nodes, including unresolved names. Changing the palette refreshes those nodes and preserves static template reuse.
+
 `setTheme(theme)` validates both schemes before replacing the palette. `setTheme(null)` restores the built theme. `colorScheme()` tracks `setColorScheme()`. System appearance is sampled at startup and on switching to `"system"`. Live system changes and native window appearance are pending.
 
 ## Timers and animation frames

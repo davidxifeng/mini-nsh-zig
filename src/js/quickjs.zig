@@ -489,9 +489,13 @@ pub const QuickJsRuntime = struct {
                 } else null,
                 .classes = if (src.classes.bytes()) |classes| blk: {
                     const parsed = try arena.create(core.tailwind.ParsedClasses);
-                    parsed.* = core.tailwind.parse(classes);
+                    parsed.* = core.tailwind.parseWithTheme(classes, &self.core.theme);
                     break :blk parsed;
                 } else null,
+            };
+            if (dst.classes) |parsed| if (parsed.uses_theme) {
+                dst.theme_classes = try arena.dupe(u8, src.classes.bytes().?);
+                dst.theme_revision = self.core.theme_revision;
             };
         }
         return tree;
@@ -702,6 +706,7 @@ pub const QuickJsRuntime = struct {
             const dark = if (mode == 2) qjs_system_dark() else mode == 1;
             if (dark != theme.dark) {
                 theme.dark = dark;
+                self.core.invalidateTheme();
                 self.scheme_version.set(self.scheme_version.getUntracked() +% 1);
             }
         }
@@ -740,6 +745,7 @@ pub const QuickJsRuntime = struct {
             _ = std.fmt.bufPrint(err_buf[0 .. cap - 1], "{s} {s}", .{ @errorName(err), bad[0..@min(100, bad.len)] }) catch {};
             return false;
         };
+        self.core.invalidateTheme();
         self.theme_version.set(self.theme_version.getUntracked() +% 1);
         return true;
     }
