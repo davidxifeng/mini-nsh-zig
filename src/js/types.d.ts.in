@@ -650,8 +650,10 @@ declare module "nsh" {
     props: readonly (keyof P & string)[];
   }
   export type GpuViewProps<P> = ViewProps & P;
+  type TextValue = string | number | null | undefined;
+  type TextChild = TextValue | (() => TextValue);
   export interface TextProps extends CommonProps<TextStyle, TextRef> {
-    children?: string | number | (() => string | number) | readonly (string | number | (() => string | number))[];
+    children?: TextChild | readonly TextChild[];
   }
   export interface InputProps extends CommonProps<InputStyle, InputRef> {
     value?: string;

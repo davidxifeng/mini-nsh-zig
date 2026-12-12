@@ -62,6 +62,9 @@ run_case tests/compat/EditorSearch/App.tsx --viewport 360x260 --expect-text '3/n
   --editor 'code {"select":[0,2]}' --press-id copy --await-native 2500 \
   --editor 'code {"select":[3,5]}' --press-id paste --await-native 2500 \
   --editor 'code {"expect":"🍎 🍎 fé fête\nQ 12 and 34"}'
+run_case tests/compat/NullableText.tsx --expect-absent null --expect-absent undefined --expect-text '[]0' \
+  --press-id fail --expect-text '読み込み失敗' --expect-text '[読み込み失敗]0' --press-id clear \
+  --expect-absent '読み込み失敗' --expect-absent undefined --expect-absent null --expect-text '[]0'
 run_case tests/compat/DynamicChild.tsx --press-id split --press-id tick --expect-text 'split/1/1' --expect-text 'disposed/' \
   --press-id switch --expect-no-id split --expect-text 'edit/0/1' --expect-text active --expect-text 'disposed/split' \
   --press-id switch --expect-no-id edit --expect-absent active --expect-text 'disposed/splitedit' \

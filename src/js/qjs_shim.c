@@ -1705,6 +1705,10 @@ static JSValue js_rt_bind_text_cb(JSContext* ctx, JSValue this_val, int argc, JS
     JS_ToUint32(ctx, &id, func_data[0]);
     JSValue val = JS_Call(ctx, func_data[1], JS_UNDEFINED, 0, NULL);
     if (JS_IsException(val)) return val;
+    if (JS_IsNull(val) || JS_IsUndefined(val)) {
+        rt->cbs.set_text(rt->userdata, id, "", 0);
+        return JS_UNDEFINED;
+    }
     size_t len = 0;
     const char* s = JS_ToCStringLen(ctx, &len, val);
     JS_FreeValue(ctx, val);

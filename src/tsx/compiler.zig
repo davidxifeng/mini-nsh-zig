@@ -1794,7 +1794,13 @@ const Parser = struct {
                             try out.print(self.alloc, "  __rt.bindText(_el{d}, {s});\n", .{ id, trimmed });
                             return;
                         }
-                        try wrapped.print(self.alloc, "({s}){s}", .{ trimmed, if (isZeroArgArrow(trimmed)) "()" else "" });
+                        if (children.len == 1) {
+                            // bindText handles a missing value without allocating
+                            // an intermediate string or evaluating it twice.
+                            try out.print(self.alloc, "  __rt.bindText(_el{d}, () => ({s}));\n", .{ id, trimmed });
+                            return;
+                        }
+                        try wrapped.print(self.alloc, "(({s}){s} ?? \"\")", .{ trimmed, if (isZeroArgArrow(trimmed)) "()" else "" });
                         try parts.append(self.alloc, try wrapped.toOwnedSlice(self.alloc));
                     }
                 },
