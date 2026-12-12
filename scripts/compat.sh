@@ -558,6 +558,30 @@ run_case tests/compat/ClosePress.tsx --expect-desktop '{"windows":1,"hidden":fal
   --desktop-event '{"event":"closePress"}' --expect-text-contains 'last closeButton-shown' \
   --expect-desktop '{"hidden":false}' --press Force --expect-desktop '{"hidden":true,"quit":false}' \
   --expect-text-contains 'last closeButton-shown last'
+run_case tests/compat/QuitRequest.tsx --desktop-event '{"event":"closePress"}' \
+  --expect-desktop '{"pendingQuit":"user","quitSerial":1,"hidden":false}' \
+  --desktop-event '{"event":"quitRequest"}' --desktop-event '{"event":"quitRequest","system":true}' \
+  --desktop-event '{"event":"closePress"}' --expect-text 'ready ask' \
+  --expect-desktop '{"pendingQuit":"system","quitSerial":2,"quit":false}' \
+  --press Cancel --expect-desktop '{"pendingQuit":"none","quit":false}' \
+  --desktop-event '{"event":"quitRequest","system":true}' --desktop-event '{"event":"quitTimeout","serial":2}' \
+  --expect-desktop '{"pendingQuit":"system","quitSerial":3}' --desktop-event '{"event":"quitTimeout","serial":3}' \
+  --expect-desktop '{"pendingQuit":"none","quit":false}' --desktop-event '{"event":"quitRequest","system":true}' \
+  --press Approve --expect-desktop '{"pendingQuit":"none","quit":true,"approvedSystemQuit":true}' \
+  --expect-text 'ready ask ask ask quit'
+run_case tests/compat/QuitRequest.tsx --desktop-event '{"event":"quitRequest","system":true}' --press Reset \
+  --expect-desktop '{"pendingQuit":"none"}' --desktop-event '{"event":"quitRequest"}' \
+  --desktop-event '{"event":"quitRequest"}' --expect-text 'ready ask ask ask' \
+  --desktop-event '{"event":"quitRequest","system":true}' --expect-desktop '{"quit":true,"approvedSystemQuit":false}' \
+  --expect-text 'ready ask ask ask quit'
+run_case tests/compat/QuitRequest.tsx --press Guard --desktop-event '{"event":"closePress"}' \
+  --expect-text 'ready guard' --expect-desktop '{"pendingQuit":"none","hidden":false}' \
+  --desktop-event '{"event":"quitRequest","system":true}' --press Remove \
+  --expect-desktop '{"pendingQuit":"none","quit":false}' --desktop-event '{"event":"quitRequest"}' \
+  --expect-desktop '{"quit":true,"approvedSystemQuit":false}' --expect-text 'ready guard ask quit'
+run_case tests/compat/QuitRequest.tsx --press Retain --desktop-event '{"event":"closePress"}' \
+  --expect-desktop '{"hidden":true,"pendingQuit":"none","quit":false}' --expect-text 'ready guard'
+
 run_case tests/compat/Quit.tsx --press Quit --expect-desktop '{"quit":false}' --expect-text 'app start next' \
   --advance-ms 40 --expect-text 'app start next fast' --expect-desktop '{"quit":false}' \
   --advance-ms 80 --expect-text 'app start next fast slow' --expect-desktop '{"quit":true}'

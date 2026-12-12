@@ -426,6 +426,12 @@ export const Application = Object.freeze({
     if (!["platform","lastWindowClosed","explicit"].includes(mode)) throw TypeError("invalid application quit mode");
     shell("quitMode",{mode});
   },
+  setQuitRequestOptions({mainWindowClose = false, system = false}) {
+    if (typeof mainWindowClose !== "boolean" || typeof system !== "boolean")
+      throw TypeError("invalid quit request options");
+    shell("quitRequestOptions",{mainWindowClose,system});
+  },
+  cancelQuitRequest() { shell("cancelQuitRequest"); },
   quit() { shell("quit"); }
 });
 

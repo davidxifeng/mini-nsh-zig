@@ -147,7 +147,8 @@ struct NshMacSurface {
     CFTimeInterval traceMounted;
     unsigned tracePending;
     BOOL offscreen;
-    NshMacMainFn childClose;
+    NshMacMainFn childClose, beforeTermination;
+    void *terminationContext;
     BOOL childVisible;
     BOOL presented;
     BOOL activate;
@@ -2473,7 +2474,11 @@ void macos_show_initial_window(NshMacSurface* surface) {
     }
 }
 
-void macos_run_loop(NshMacSurface* surface) {
+void macos_run_loop(NshMacSurface* surface, NshMacMainFn before_termination, void* ctx) {
     if (!surface || surface->offscreen) return;
+    surface->beforeTermination = before_termination;
+    surface->terminationContext = ctx;
     [NSApp run];
+    surface->beforeTermination = NULL;
+    surface->terminationContext = NULL;
 }

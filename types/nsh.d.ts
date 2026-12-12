@@ -1784,11 +1784,19 @@ declare module "nsh/desktop" {
   import type { JSX, Size } from "nsh";
   export const isAvailable: boolean;
   export type QuitMode = "platform" | "lastWindowClosed" | "explicit";
+  export interface QuitRequestOptions {
+    mainWindowClose?: boolean;
+    system?: boolean;
+  }
   export interface ApplicationModule {
     /** Quit cleanup listeners run concurrently with a shared 200 ms deadline. */
     on(event: "reopen" | "lastWindowClosed" | "quitRequest" | "quit", listener: () => void): () => void;
     on(event: "openFiles", listener: (files: {paths: string[]}) => void): () => void;
     setQuitMode(mode: QuitMode): void;
+    /** Replaces both flags and cancels any pending request. Requires a quitRequest listener. */
+    setQuitRequestOptions(options: QuitRequestOptions): void;
+    /** Decline a pending request, including an intercepted system logout. Use quit() to approve. */
+    cancelQuitRequest(): void;
     quit(): void;
   }
   export const Application: ApplicationModule;

@@ -1,6 +1,7 @@
 // A session belongs to one published engine generation. In tests it uses
 // detached controls and has no application delegate or global resources.
 @class NshScene;
+typedef NS_ENUM(NSUInteger, NshQuitRequest) { NshQuitNone, NshQuitUser, NshQuitSystem };
 @interface NshShell : NSObject <NSApplicationDelegate>
 @property(nonatomic) NshMacRequest context;
 @property(nonatomic) NshMacAnswer answer;
@@ -11,7 +12,12 @@
 @property(nonatomic) BOOL offscreen, closed, quitting, finished, hidden, mainClosed;
 - (void)lastClosed;
 @property(nonatomic) NSUInteger sent, closeSerial, pendingClose;
-@property(nonatomic) BOOL closeAfterPress;
+@property(nonatomic) BOOL closeAfterPress, askMainClose, askSystem, approveSystem;
+@property(nonatomic) NshQuitRequest pendingQuit;
+@property(nonatomic) NSUInteger quitSerial;
+@property(nonatomic,weak) NshWindowDelegate *owner;
+- (NSApplicationTerminateReply)requestQuit:(BOOL)system;
+- (void)cancelQuitRequest;
 @property(nonatomic,strong) NSMutableDictionary<NSNumber *,NshScene *> *scenes;
 @property(nonatomic,strong) NshScene *primary;
 @property(nonatomic,strong) NshTray *tray;
@@ -43,6 +49,11 @@ static void shell_finish_close(NshShell *shell, NSUInteger serial) {
 static void shell_press_close(NshShell *shell, NSString *reason) {
     if (shell.pendingClose || shell.mainClosed || shell.quitting || shell.closed) return;
     NshScene *primary = shell.primary;
+    if (shell.askMainClose && [shell.mode isEqual:@"lastWindowClosed"] &&
+        ![primary.attrs[@"closeOnPress"] isEqual:@NO] && [shell.listeners containsObject:@"quitRequest"]) {
+        [shell requestQuit:NO];
+        return;
+    }
     if (!primary) { shell_close_window(shell); return; }
     // Capture the policy at the press. A handler can change it for the next
     // press, or explicitly close a guarded window after asynchronous work.
@@ -77,12 +88,28 @@ static void shell_press_close(NshShell *shell, NSString *reason) {
 - (void)finish {
     if (_finished || _closed || !_quitting) return;
     _finished = YES;
-    if (!_offscreen) stop_app_loop_cleanly();
+    if (_offscreen) return;
+    if (!_approveSystem) { stop_app_loop_cleanly(); return; }
+    // Leave the current mount before joining engines. An affirmative reply
+    // can end the process without returning from NSApplication.run.
+    dispatch_async(dispatch_get_main_queue(), ^{
+        if (!self.approveSystem || self.closed) return;
+        self.approveSystem = NO;
+        NshMacSurface *surface = self.owner.surface;
+        if (!surface || !surface->beforeTermination) {
+            [NSApp replyToApplicationShouldTerminate:NO];
+            return;
+        }
+        surface->beforeTermination(surface->terminationContext);
+        [NSApp replyToApplicationShouldTerminate:YES];
+    });
 }
 
 - (void)quit {
     if (_quitting || _closed) return;
     _quitting = YES;
+    _approveSystem = _pendingQuit == NshQuitSystem;
+    _pendingQuit = NshQuitNone;
     if (![_listeners containsObject:@"quit"]) { [self finish]; return; }
     [self emit:@{@"event":@"quit"}];
     // Give JS a turn to tear down the application's resources. A failed
@@ -93,10 +120,45 @@ static void shell_press_close(NshShell *shell, NSString *reason) {
     }
 }
 
+- (void)cancelQuitRequest {
+    BOOL reply = _pendingQuit == NshQuitSystem;
+    _pendingQuit = NshQuitNone;
+    if (reply && !_offscreen) dispatch_async(dispatch_get_main_queue(), ^{
+        [NSApp replyToApplicationShouldTerminate:NO];
+    });
+}
+
+- (void)expireQuitRequest:(NSUInteger)serial {
+    if (_pendingQuit == NshQuitSystem && _quitSerial == serial) [self cancelQuitRequest];
+}
+
+- (NSApplicationTerminateReply)requestQuit:(BOOL)system {
+    if (_closed || _quitting) return NSTerminateCancel;
+    if (![_listeners containsObject:@"quitRequest"] || (system && !_askSystem)) {
+        [self quit];
+        return NSTerminateCancel;
+    }
+    // The legacy listener receives every ordinary request. Once opted in,
+    // a logout can join an existing prompt without opening a second one.
+    BOOL notify = _pendingQuit == NshQuitNone;
+    if ((_askMainClose || _askSystem) && (notify || (system && _pendingQuit != NshQuitSystem))) {
+        _pendingQuit = system ? NshQuitSystem : NshQuitUser;
+        NSUInteger serial = ++_quitSerial;
+        if (system && !_offscreen) {
+            __weak NshShell *weak = self;
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW,110*NSEC_PER_SEC),dispatch_get_main_queue(),^{
+                [weak expireQuitRequest:serial];
+            });
+        }
+    }
+    if (notify) [self emit:@{@"event":@"quitRequest"}];
+    return system ? NSTerminateLater : NSTerminateCancel;
+}
+
 - (NSApplicationTerminateReply)applicationShouldTerminate:(NSApplication *)sender {
-    if ([_listeners containsObject:@"quitRequest"]) [self emit:@{@"event":@"quitRequest"}];
-    else [self quit];
-    return NSTerminateCancel;
+    // keyAEQuitReason ('why?') distinguishes logout/restart/shutdown from Cmd-Q.
+    NSAppleEventDescriptor *event = NSAppleEventManager.sharedAppleEventManager.currentAppleEvent;
+    return [self requestQuit:[event attributeDescriptorForKeyword:0x7768793f] != nil];
 }
 
 - (BOOL)applicationShouldHandleReopen:(NSApplication *)sender hasVisibleWindows:(BOOL)visible {
@@ -115,7 +177,16 @@ static void shell_press_close(NshShell *shell, NSString *reason) {
     NSString *op = cmd[@"op"];
     if ([op isEqual:@"listen"] && [cmd[@"name"] isKindOfClass:NSString.class]) {
         if ([cmd[@"enabled"] isEqual:@YES]) [_listeners addObject:cmd[@"name"]];
-        else [_listeners removeObject:cmd[@"name"]];
+        else {
+            [_listeners removeObject:cmd[@"name"]];
+            if ([cmd[@"name"] isEqual:@"quitRequest"]) [self cancelQuitRequest];
+        }
+    } else if ([op isEqual:@"quitRequestOptions"]) {
+        [self cancelQuitRequest];
+        _askMainClose = [cmd[@"mainWindowClose"] isEqual:@YES];
+        _askSystem = [cmd[@"system"] isEqual:@YES];
+    } else if ([op isEqual:@"cancelQuitRequest"]) {
+        [self cancelQuitRequest];
     } else if ([op isEqual:@"quitMode"] && [cmd[@"mode"] isKindOfClass:NSString.class]) {
         _mode = [cmd[@"mode"] copy];
     } else if ([op isEqual:@"quit"]) [self quit];
@@ -153,6 +224,7 @@ static NshShell *ensure_shell(void **owner, NshMacSurface *s, const NshMacReques
         shell.context = events;
         shell.answer = answer;
         shell.window = s->window;
+        shell.owner = s->delegate;
         shell.offscreen = s->offscreen;
         shell.mode = @"lastWindowClosed";
         shell.listeners = [NSMutableSet set];
@@ -207,6 +279,8 @@ void macos_shell_command(void **owner, NshMacSurface *s, const uint8_t *bytes, s
 void macos_shell_close(void *owner) {
     NshShell *shell = (__bridge_transfer NshShell *)owner;
     shell.closed = YES;
+    if (shell.approveSystem) shell.pendingQuit = NshQuitSystem;
+    [shell cancelQuitRequest];
     [shell.primary dispose];
     for (NshScene *scene in shell.scenes.allValues) [scene dispose];
     [shell.scenes removeAllObjects];
@@ -252,7 +326,9 @@ uint8_t macos_shell_test(void **owner, NshMacSurface *s, const NshMacRequest *ct
         return [shell.tray check:test] ? 1 : 0;
     }
     if (!emit) {
-        NSDictionary *state = @{@"appearance":scene_scheme(shell.window), @"quitMode":shell.mode,@"hidden":@(shell.hidden),@"quit":@(shell.finished),@"shortcuts":@(shell.keys.byStroke.count),@"windows":@(shell.scenes.count)};
+        NSDictionary *state = @{@"appearance":scene_scheme(shell.window), @"quitMode":shell.mode,
+            @"pendingQuit":@[@"none",@"user",@"system"][shell.pendingQuit],@"quitSerial":@(shell.quitSerial),
+            @"approvedSystemQuit":@(shell.approveSystem && shell.finished),@"hidden":@(shell.hidden),@"quit":@(shell.finished),@"shortcuts":@(shell.keys.byStroke.count),@"windows":@(shell.scenes.count)};
         for (NSString *key in test) if (![state[key] isEqual:test[key]]) return 0;
     } else {
         NSString *name = test[@"event"];
@@ -271,7 +347,9 @@ uint8_t macos_shell_test(void **owner, NshMacSurface *s, const NshMacRequest *ct
         } else if ([name isEqual:@"reopen"]) [shell applicationShouldHandleReopen:nil hasVisibleWindows:!shell.hidden];
         else if ([name isEqual:@"closePress"]) shell_press_close(shell,reason);
         else if ([name isEqual:@"lastWindowClosed"]) shell_close_window(shell);
-        else if ([name isEqual:@"quitRequest"]) [shell applicationShouldTerminate:nil];
+        else if ([name isEqual:@"quitRequest"]) [shell requestQuit:[test[@"system"] isEqual:@YES]];
+        else if ([name isEqual:@"quitTimeout"] && [test[@"serial"] isKindOfClass:NSNumber.class])
+            [shell expireQuitRequest:[test[@"serial"] unsignedIntegerValue]];
         else if ([name isEqual:@"openFiles"] && [test[@"paths"] isKindOfClass:NSArray.class])
             [shell application:nil openFiles:test[@"paths"]];
         else return 0;

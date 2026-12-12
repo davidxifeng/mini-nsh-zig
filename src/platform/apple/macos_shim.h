@@ -174,7 +174,7 @@ typedef void (*NshMacAnswer)(const NshMacRequest *context, int32_t status, const
 void macos_desktop_command(void **test, void **queue, uint8_t op, const uint8_t *data, size_t len,
                            const uint8_t *html, size_t hlen, const NshMacRequest *context, NshMacAnswer answer);
 void macos_private_clipboard_release(void *item);
-void macos_run_loop(NshMacSurface* surface);
+void macos_run_loop(NshMacSurface* surface, NshMacMainFn before_termination, void* ctx);
 
 #ifdef __cplusplus
 }

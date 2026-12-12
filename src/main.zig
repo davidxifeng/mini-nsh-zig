@@ -18,6 +18,25 @@ const base = mini_nsh.base;
 const macos = @import("platform/apple/macos.zig");
 const ui_test = @import("ui_test.zig");
 
+// An approved AppKit logout can exit without unwinding main. Use the
+// same shutdown sequence there as on a normal return from the event loop.
+const Shutdown = struct {
+    backend: *macos.MacosBackend,
+    engine: *core.engine.Engine,
+    pair: ?*@import("app_window.zig"),
+    watch_stop: std.atomic.Value(bool) = .init(false),
+    watch_thread: ?std.Thread = null,
+
+    fn stop(ctx: ?*anyopaque) callconv(.c) void {
+        const self: *Shutdown = @ptrCast(@alignCast(ctx.?));
+        if (self.watch_stop.swap(true, .acq_rel)) return;
+        if (self.watch_thread) |thread| thread.join();
+        self.backend.beginShutdown();
+        self.engine.stopThread();
+        if (self.pair) |windows| windows.stopChild();
+    }
+};
+
 const Theme = struct {
     bg: ops.Color,
     card_bg: ops.Color,
@@ -573,23 +592,14 @@ pub fn main(init: std.process.Init) !void {
         if (mount_timeout != null) backend.?.threaded_test = true;
         const start_ns = if (mount_timeout != null) core.trace.now() else 0;
         try eng.startThreadWithScript(hooks);
-        defer {
-            backend.?.beginShutdown();
-            eng.stopThread();
-        }
-
-        var watch_stop = std.atomic.Value(bool).init(false);
-        var watch_thread: ?std.Thread = null;
+        var shutdown = Shutdown{ .backend = backend.?, .engine = eng, .pair = if (pair) |*p| p else null };
+        defer Shutdown.stop(&shutdown);
         if (watching) {
-            watch_thread = try std.Thread.spawn(.{}, watchProject, .{ project_options, &watch, init.io, jsp, is_tsx, eng, if (pair) |*p| p else null, &watch_stop });
-        }
-        defer {
-            watch_stop.store(true, .release);
-            if (watch_thread) |wt| wt.join();
+            shutdown.watch_thread = try std.Thread.spawn(.{}, watchProject, .{ project_options, &watch, init.io, jsp, is_tsx, eng, shutdown.pair, &shutdown.watch_stop });
         }
         if (mount_timeout) |ms| return backend.?.waitForMount(start_ns, ms);
         if (child_timeout) |ms| return pair.?.waitForClose(ms, watching);
-        backend.?.runLoop();
+        backend.?.runLoop(Shutdown.stop, &shutdown);
         return;
     }
 
@@ -911,7 +921,7 @@ pub fn main(init: std.process.Init) !void {
         return plan.run(eng, backend, null);
     }
     try eng.startThread();
-    backend.?.runLoop();
+    backend.?.runLoop(null, null);
 }
 
 fn watchProject(project_options: project.Options, watch: *project.Watch, io: std.Io, entry: []const u8, lower: bool, eng: *core.engine.Engine, pair: ?*@import("app_window.zig"), stop: *std.atomic.Value(bool)) void {

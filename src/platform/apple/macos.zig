@@ -245,7 +245,7 @@ const macos_c = struct {
     extern fn macos_show_initial_window(surface: *NshMacSurface) void;
     extern fn macos_set_scheme(surface: *NshMacSurface, mode: u8) void;
     extern fn macos_configure_window(surface: *NshMacSurface, title: ?[*]const u8, len: usize, w: f32, h: f32, min_w: f32, min_h: f32, bar_height: f32, activate: u8, project: u64, restore: [*]const u8, restore_len: usize) void;
-    extern fn macos_run_loop(surface: *NshMacSurface) void;
+    extern fn macos_run_loop(surface: *NshMacSurface, before_termination: ?NshMacMainFn, ctx: ?*anyopaque) void;
 };
 
 pub const MacosBackend = struct {
@@ -364,8 +364,8 @@ pub const MacosBackend = struct {
         };
     }
 
-    pub fn runLoop(self: *MacosBackend) void {
-        macos_c.macos_run_loop(self.surface);
+    pub fn runLoop(self: *MacosBackend, before_termination: ?macos_c.NshMacMainFn, ctx: ?*anyopaque) void {
+        macos_c.macos_run_loop(self.surface, before_termination, ctx);
         self.beginShutdown();
     }
 

@@ -113,11 +113,17 @@ pub fn reload(self: *Pair, code: []u8, sources: *Sources) !void {
     previous.destroy();
 }
 
-pub fn deinit(self: *Pair) void {
+pub fn stopChild(self: *Pair) void {
     self.main.after_mount = null;
     if (self.child) |c| {
         c.surface.beginShutdown();
         c.engine.stopThread();
+    }
+}
+
+pub fn deinit(self: *Pair) void {
+    self.stopChild();
+    if (self.child) |c| {
         c.surface.desktop.drain();
         c.engine.deinit();
         c.surface.deinit();
