@@ -103,6 +103,16 @@ run_case tests/compat/NestedText.tsx --viewport 320x200 \
   --editor 'conditional {"span":{"at":3,"bold":true}}' --press-id next \
   --editor 'conditional {"expect":"声🌸桜音","span":{"at":4,"bold":true}}' --press-id next \
   --editor 'conditional {"expect":"声🌸桜音","span":{"at":4,"bold":false}}'
+run_case tests/compat/Shadows.tsx --viewport 300x340 \
+  --expect-layer 'card shadows 2' --expect-layer 'card insets 1' --expect-layer 'card shadowAttached 1' \
+  --expect-layer 'card shadowBlur 6' --expect-layer 'card shadowRed 1' --expect-layer 'card shadowOpacity 0.502' \
+  --expect-layer 'card shadowX 4' --expect-layer 'card shadowY -6' --expect-layer 'card shadowWidth 106' \
+  --expect-layer 'card clipped 1' --expect-layer 'card insetBlur 4' --expect-layer 'card shadowMask 0' \
+  --expect-layer 'static shadows 3' --expect-layer 'static shadowWidth 92' --expect-layer 'static shadowMask 1' \
+  --expect-layer 'array shadowRed 0' --expect-layer 'array shadowWidth 98' --expect-layer 'array insetBlur 5' \
+  --press-id next --expect-layer 'card shadowWidth 126' --expect-layer 'card shadowMask 1' \
+  --expect-layer 'array shadowRed 1' --press-id next --expect-layer 'array shadows 0' --expect-layer 'array insets 0' \
+  --expect-layer 'card shadows 0' --expect-layer 'card insets 0' --press-id next --expect-layer 'card shadowAttached 1'
 run_case tests/compat/Stacking.tsx --viewport 240x240 \
   --expect-hit 'b 20 20' --expect-hit 'top 20 100' --click '20 20' --expect-text b \
   --focus-id a --expect-text focused --press-id raise --expect-text focused \

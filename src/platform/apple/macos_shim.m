@@ -10,7 +10,7 @@
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wdeprecated-declarations"
 
-@class NshMouseTracker, NshSelection, NshOutlineLayer, NshHostView, NshRichView, NshEditor;
+@class NshShadows, NshMouseTracker, NshSelection, NshOutlineLayer, NshHostView, NshRichView, NshEditor;
 @interface NshSlider : NSObject {
 @public
     NshSliderSpec spec;
@@ -75,6 +75,7 @@
 @property (nonatomic, assign) uint8_t choice, windowDrag, axRole;
 @property (nonatomic) NshAccessibility access;
 @property (nonatomic,strong) NshOutlineLayer *outlineLayer;
+@property (nonatomic,strong) NshShadows *shadows;
 @property (nonatomic,copy) NSString *axText;
 @property (nonatomic) CGFloat dragStripHeight;
 @property (nonatomic,strong) NshWindowPress *windowPress;
@@ -202,6 +203,8 @@ static BOOL test_area_selection(NshHostView *host, uint32_t offset, NSString *ex
 static NshHostView *selection_area(NshHostView *text);
 #include "rich_text.inc"
 #include "selection.inc"
+static CGFloat cornerRadiusForSize(CGFloat radius, NSSize size);
+#include "shadows.inc"
 static void flush_input_layouts(NshMacSurface *s);
 static BOOL test_input(NshHostView *host, NSDictionary *cmd);
 static void commit_input_composition(NshHostView *host);
@@ -1050,10 +1053,9 @@ void macos_view_create(NshMacSurface* surface, uint32_t node_id, uint8_t tag) {
     surface->views[@(node_id)] = v;
 }
 
-void macos_view_insert(NshMacSurface* surface, uint32_t parent_id, uint32_t child_id, uint32_t before_id, uint8_t has_before, uint32_t portal_root) {
+static void insert_host(NshMacSurface* surface, uint32_t parent_id, NshHostView *child, uint32_t before_id, uint8_t has_before, uint32_t portal_root) {
     if (!surface) return;
     NshHostView* parent = surface->views[@(parent_id)];
-    NshHostView* child = surface->views[@(child_id)];
     if (!parent || !child) return;
 
     if (surface->selection) selection_changed(surface,child);
@@ -1149,7 +1151,15 @@ void macos_view_insert(NshMacSurface* surface, uint32_t parent_id, uint32_t chil
         [targetParent addSubview:child];
 }
 
+void macos_view_insert(NshMacSurface* surface, uint32_t parent_id, uint32_t child_id, uint32_t before_id, uint8_t has_before, uint32_t portal_root) {
+    if (!surface) return;
+    NshHostView *v = surface->views[@(child_id)];
+    insert_host(surface,parent_id,v,before_id,has_before,portal_root);
+    if (v.shadows) place_shadows(v,YES);
+}
+
 static void detach_view(NshMacSurface *surface, NshHostView *v) {
+    [v.shadows.outer removeFromSuperlayer];
     if (surface->selection) selection_changed(surface,v);
     NSWindow *window = v.window;
     NshHostView *root = is_dialog(v) ? (NshHostView *)v.superview : nil;
@@ -1275,6 +1285,7 @@ static void apply_frame_immediate(NshHostView* v, NSRect rect) {
     v.frame = rect;
     if (v.curCR > 0) v.layer.cornerRadius = cornerRadiusForSize(v.curCR, rect.size);
     if (v.outlineLayer) outline_geometry(v);
+    if (v.shadows) shadow_geometry(v);
     CGFloat w = rect.size.width;
     CGFloat h = rect.size.height;
     if (v.editor) {
@@ -1356,6 +1367,7 @@ static void apply_visual_immediate(
     if (changed && v.outlineLayer) outline_geometry(v);
     outline_clip(v);
     v.layer.opacity = opacity;
+    if (v.shadows) shadow_geometry(v);
     [CATransaction commit];
 }
 
@@ -2100,6 +2112,7 @@ void macos_view_set_hidden(NshMacSurface* surface, uint32_t node_id, uint8_t hid
     if (surface->selection) selection_changed(surface,v);
     if (hidden) cancel_touch(surface, v);
     v.hidden = (hidden != 0);
+    if (v.shadows) place_shadows(v,NO);
 }
 
 void macos_view_set_input_value(NshMacSurface* surface, uint32_t node_id, const char* text, size_t len) {

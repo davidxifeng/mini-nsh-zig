@@ -252,6 +252,7 @@ pub const Style = struct {
     overflow: Overflow = .unspecified,
     user_select: UserSelect = .unspecified,
     z_index: ?i32 = null,
+    shadows: []const @import("shadow.zig").Layer = &.{},
     // Layout
     absolute: ?bool = null,
     // Clockwise from top. Distinguish an unspecified edge from explicit auto.

@@ -64,6 +64,7 @@ const macos_c = struct {
     extern fn macos_set_slider(surface: *NshMacSurface, id: u32, spec: *const core.slider.Spec) void;
     extern fn macos_test_slide(surface: *NshMacSurface, id: u32, input: *const core.slider.Input, fractions: *[2]f64) u8;
     extern fn macos_view_set_frame(surface: *NshMacSurface, node_id: u32, x: f32, y: f32, w: f32, h: f32, transition_ms: u16) void;
+    extern fn macos_view_set_shadows(surface: *NshMacSurface, id: u32, layers: [*]const core.shadow.Layer, count: usize) void;
     extern fn macos_view_set_visual(
         surface: *NshMacSurface,
         node_id: u32,
@@ -285,7 +286,7 @@ pub const MacosBackend = struct {
     }
 
     pub fn testLayer(self: *MacosBackend, id: u32, field: []const u8) !f64 {
-        for ([_][]const u8{ "opacity", "x", "y", "scaleX", "scaleY", "width", "height", "exits", "outlineWidth", "outlineX", "outlineSize", "outlineRed", "outlineDash", "clipped" }, 0..) |name, i| {
+        for ([_][]const u8{ "opacity", "x", "y", "scaleX", "scaleY", "width", "height", "exits", "outlineWidth", "outlineX", "outlineSize", "outlineRed", "outlineDash", "clipped", "shadows", "insets", "shadowBlur", "shadowX", "shadowY", "shadowRed", "shadowOpacity", "shadowWidth", "shadowMask", "shadowAttached", "insetBlur" }, 0..) |name, i| {
             if (std.mem.eql(u8, name, field)) return macos_c.macos_animation_read(self.surface, id, @intCast(i));
         }
         return error.InvalidLayerField;
@@ -536,6 +537,7 @@ pub const MacosBackend = struct {
                             &vs.style.outline,
                             vs.style.transition_ms,
                         );
+                        if (vs.shadows) |layers| macos_c.macos_view_set_shadows(self.surface, vs.id, layers.ptr, layers.len);
                     },
                     .text => |*t| {
                         // Transfer the retained CTFrame or attributed string to NshHostView.

@@ -721,6 +721,62 @@ static void parse_paragraph(JSContext *ctx, JSValue obj, NshJsStyle *st) {
     JS_FreeValue(ctx, family);
 }
 
+extern size_t nsh_parse_shadows(const char *,size_t,NshShadow *,size_t);
+static bool shadow_number(JSContext *ctx,JSValue obj,const char *name,float *out,bool optional) {
+    JSValue v = JS_GetPropertyStr(ctx,obj,name);
+    double d = 0;
+    bool ok = (optional && JS_IsUndefined(v)) || (JS_IsNumber(v) && !JS_ToFloat64(ctx,&d,v) && isfinite((float)d));
+    JS_FreeValue(ctx,v);
+    *out = (float)d;
+    return ok;
+}
+
+static bool shadow_layer(JSContext *ctx, JSValue obj,NshShadow *out) {
+    if (!JS_IsObject(obj) || !shadow_number(ctx,obj,"x",&out->x,false) ||
+        !shadow_number(ctx,obj,"y",&out->y,false) || !shadow_number(ctx,obj,"blur",&out->blur,true) ||
+        !shadow_number(ctx,obj,"spread",&out->spread,true)) return false;
+    out->blur = fmaxf(0,out->blur);
+    JSValue inset = JS_GetPropertyStr(ctx,obj,"inset");
+    out->inset = JS_IsBool(inset) && JS_ToBool(ctx,inset);
+    JS_FreeValue(ctx,inset);
+    JSValue color = JS_GetPropertyStr(ctx,obj,"color");
+    out->current = JS_IsUndefined(color) || JS_IsNull(color);
+    float rgba[4] = {0,0,0,1};
+    bool ok = out->current || parse_color(ctx,color,rgba);
+    JS_FreeValue(ctx,color);
+    for (int i=0;i<4;i++) out->rgba[i] = (uint8_t)roundf(rgba[i]*255);
+    return ok;
+}
+
+static void parse_shadows(JSContext *ctx, JSValue v,NshJsStyle *st) {
+    if (JS_IsUndefined(v)) return;
+    st->has_shadows = 1;
+    if (JS_IsString(v)) {
+        size_t len;
+        const char *s = JS_ToCStringLen(ctx,&len,v);
+        if (!s) return;
+        if (len && strcmp(s,"none")) {
+            size_t cap = 1;
+            for (size_t i=0;i<len;i++) if (s[i] == ',') cap++;
+            st->shadows = js_malloc(ctx,sizeof(NshShadow)*cap);
+            if (st->shadows) st->shadow_count = nsh_parse_shadows(s,len,st->shadows,cap);
+        }
+        JS_FreeCString(ctx,s);
+    } else if (JS_IsArray(v)) {
+        int64_t len;
+        if (JS_GetLength(ctx,v,&len) < 0 || len <= 0 || len > UINT32_MAX) return;
+        st->shadows = js_mallocz(ctx,sizeof(NshShadow)*len);
+        if (!st->shadows) return;
+        for (uint32_t i=0;i<(uint32_t)len;i++) {
+            JSValue layer = JS_GetPropertyUint32(ctx,v,i);
+            bool ok = shadow_layer(ctx,layer,&st->shadows[i]);
+            JS_FreeValue(ctx,layer);
+            if (!ok) return;
+        }
+        st->shadow_count = len;
+    }
+}
+
 static void parse_style_obj(JSContext* ctx, JSValue obj, NshJsStyle* st) {
     memset(st, 0, sizeof(*st));
     if (!JS_IsObject(obj)) return;
@@ -747,6 +803,9 @@ static void parse_style_obj(JSContext* ctx, JSValue obj, NshJsStyle* st) {
                                              "start","end","self-start","self-end","normal",NULL};
     uint8_t option;
     if (style_enum(ctx,obj,"flexDirection",directions,&st->flex_direction)) st->has_flex_direction = 1;
+    JSValue shadows = JS_GetPropertyStr(ctx,obj,"boxShadow");
+    parse_shadows(ctx,shadows,st);
+    JS_FreeValue(ctx,shadows);
     float z;
     if (read_f32_prop(ctx,obj,"zIndex",&z) && isfinite(z)) {
         st->has_z_index = 1;
@@ -1066,6 +1125,7 @@ static JSValue js_set_style(JSContext* ctx, JSValue this_val, int argc, JSValue*
     st.patch = 1;
     bind_animated_style(rt, id, argv[1]);
     rt->cbs.set_style(rt->userdata, id, &st);
+    js_free(ctx,st.shadows);
     return JS_UNDEFINED;
 }
 
@@ -1435,11 +1495,13 @@ static void apply_rt_prop(JSContext* ctx, NshQjsRuntime* rt, uint32_t id, const 
         NshJsStyle st;
         parse_style_obj(ctx, val, &st);
         nsh_list_content(rt->userdata, id, &st, "", 0);
+        js_free(ctx,st.shadows);
     } else if (strcmp(name, "style") == 0) {
         NshJsStyle st;
         parse_style_obj(ctx, val, &st);
         bind_animated_style(rt, id, val);
         rt->cbs.set_style(rt->userdata, id, &st);
+        js_free(ctx,st.shadows);
     } else if (!strcmp(name, "accessibilityLabel") || !strcmp(name, "accessibilityDescription") || !strcmp(name, "__choiceValue")) {
         size_t len = 0;
         const char *s = JS_IsString(val) ? JS_ToCStringLen(ctx, &len, val) : NULL;

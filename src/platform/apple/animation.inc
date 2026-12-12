@@ -30,6 +30,7 @@ void macos_animation_apply(NshMacSurface *surface, uint32_t id, const NshSample 
     [CATransaction setDisableActions:YES];
     layer.opacity = opacity;
     layer.transform = CATransform3DTranslate(matrix, -dx, -dy, 0);
+    if (view.shadows) place_shadows(view,NO);
     [CATransaction commit];
 }
 
@@ -59,6 +60,27 @@ double macos_animation_read(NshMacSurface *surface, uint32_t id, uint8_t field) 
         }
         case 12: return surface->views[@(id)].outlineLayer.lineDashPattern.firstObject.doubleValue;
         case 13: return layer.masksToBounds;
+        case 14: case 15: case 16: case 17: case 18: case 19: case 20: case 21: case 22: case 23: case 24: {
+            NshShadows *state = surface->views[@(id)].shadows;
+            CALayer *front = state.outer.sublayers.lastObject;
+            switch (field) {
+                case 14: return state.outer.sublayers.count;
+                case 15: return state.inner.sublayers.count;
+                case 16: return front.shadowRadius;
+                case 17: return front.shadowOffset.width;
+                case 18: return front.shadowOffset.height;
+                case 19: return front.shadowColor ? CGColorGetComponents(front.shadowColor)[0] : NAN;
+                case 20: return front.shadowOpacity;
+                case 21: return front.shadowPath ? CGPathGetBoundingBox(front.shadowPath).size.width : NAN;
+                case 22: return state.outer.mask != nil;
+                case 23: return state.outer.superlayer && (layer.superlayer ?
+                    state.outer.superlayer == layer.superlayer &&
+                    [layer.superlayer.sublayers indexOfObjectIdenticalTo:state.outer] < [layer.superlayer.sublayers indexOfObjectIdenticalTo:layer] :
+                    state.outer.superlayer == surface->views[@(id)].superview.layer);
+                case 24: return state.inner.sublayers.lastObject.shadowRadius;
+            }
+            return NAN;
+        }
         default: return NAN;
     }
 }

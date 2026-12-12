@@ -527,6 +527,37 @@ test "engine: dedicated engine thread isolates core/quickjs and coalesces events
     try testing.expectEqual(@as(f32, 430), eng.core.viewport.w);
 }
 
+test "shadow declarations are copied at enqueue and only republished when changed" {
+    const alloc = testing.allocator;
+    var te = core.mount.MockTextEngine{};
+    var rec = RecordingSink.init(alloc);
+    defer rec.deinit(te.engine());
+    var eng = try core.engine.Engine.init(alloc, .{ .w = 320, .h = 200 }, te.engine(), rec.sink());
+    defer eng.deinit();
+    var layers = [_]core.shadow.Layer{.{ .y = 8, .blur = 12 }};
+    var style = core.ops.Style{ .shadows = &layers, .text_color = .white };
+    const id = try eng.ui.view(core.ops.ROOT_ID, style);
+    layers[0].blur = 0;
+    _ = try eng.commitAndSubmit();
+    try testing.expectEqual(12, eng.core.getNode(id).?.style.shadows[0].blur);
+    layers[0].blur = 12;
+    style.opacity = 0.5;
+    try eng.core.pushOp(.{ .set_style = .{ .id = id, .style = style } });
+    const stats = try eng.commitAndSubmit();
+    try testing.expect(!stats.layout_ran);
+    try testing.expectEqual(1, stats.items_emitted);
+    try testing.expect(rec.lastBatch().items[0].visual_style.shadows == null);
+    style.text_color = .black;
+    try eng.core.pushOp(.{ .set_style = .{ .id = id, .style = style } });
+    _ = try eng.commitAndSubmit();
+    const updated = rec.lastBatch().items[0].visual_style.shadows.?;
+    try testing.expectEqualSlices(u8, &.{ 0, 0, 0, 255 }, &updated[0].rgba);
+    style.shadows = &.{};
+    try eng.core.pushOp(.{ .set_style = .{ .id = id, .style = style } });
+    _ = try eng.commitAndSubmit();
+    try testing.expectEqual(0, rec.lastBatch().items[0].visual_style.shadows.?.len);
+}
+
 test "zIndex changes one native insertion without moving flex siblings or remeasuring text" {
     const alloc = testing.allocator;
     var te = core.mount.MockTextEngine{};

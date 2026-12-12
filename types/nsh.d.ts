@@ -424,7 +424,16 @@ declare module "nsh" {
     transitionMs?: number;
   }
 
+  export interface BoxShadowLayer {
+    x: number;
+    y: number;
+    blur?: number;
+    spread?: number;
+    color?: Color;
+    inset?: boolean;
+  }
   export interface Style {
+    boxShadow?: string | BoxShadowLayer[];
     display?: "flex" | "block" | "none";
     flexDirection?: "row" | "column" | "row-reverse" | "column-reverse";
     overflow?: "visible" | "hidden";

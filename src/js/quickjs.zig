@@ -140,6 +140,10 @@ export fn nsh_sample(userdata: ?*anyopaque, bytes: [*]const u8, len: usize, from
     return @intCast(n);
 }
 
+export fn nsh_parse_shadows(src: [*]const u8, len: usize, out: [*]core.shadow.Layer, cap: usize) usize {
+    return core.shadow.parse(src[0..len], out[0..cap]) orelse 0;
+}
+
 export fn nsh_parse_color(src: [*]const u8, len: usize, out: *[4]f32) bool {
     const rgba = core.css_color.parse(src[0..len]) orelse return false;
     const c = ops.Color.fromHex(@intCast(rgba >> 8), @as(f32, @floatFromInt(rgba & 255)) / 255);
@@ -461,6 +465,9 @@ const NshJsStyle = extern struct {
     active_style: NshJsStateStyle,
     focus_style: NshJsStateStyle,
     disabled_style: NshJsStateStyle,
+    shadows: ?[*]const core.shadow.Layer,
+    shadow_count: usize,
+    has_shadows: u8,
 };
 
 const TemplateString = extern struct {
@@ -1123,6 +1130,7 @@ pub const QuickJsRuntime = struct {
                 .style = if (src.style) |raw| blk: {
                     const style = try arena.create(ops.Style);
                     style.* = decodeStyle(.{}, raw);
+                    style.shadows = try arena.dupe(core.shadow.Layer, style.shadows);
                     break :blk style;
                 } else null,
                 .classes = if (src.classes.bytes()) |classes| blk: {
@@ -1337,6 +1345,7 @@ pub const QuickJsRuntime = struct {
         }
         if (js_st.has_flex_grow != 0) style.flex_grow = js_st.flex_grow;
         if (js_st.has_flex_shrink != 0) style.flex_shrink = js_st.flex_shrink;
+        if (js_st.has_shadows != 0) style.shadows = if (js_st.shadows) |ptr| ptr[0..js_st.shadow_count] else &.{};
         if (js_st.has_z_index != 0) style.z_index = js_st.z_index;
         if (js_st.user_select != 0) style.user_select = @fromBackingInt(js_st.user_select);
         if (js_st.overflow != 0) style.overflow = @fromBackingInt(js_st.overflow);

@@ -5,6 +5,7 @@
 #include <stdbool.h>
 #include "../../core/touch.h"
 #include "../../core/outline.h"
+#include "../../core/shadow.h"
 #include "../../core/accessibility.h"
 #include <stdint.h>
 
@@ -58,6 +59,7 @@ typedef struct { double offset; uint8_t active, low, undecided, moved; } NshSlid
 void macos_set_slider(NshMacSurface *, uint32_t id, const NshSliderSpec *);
 uint8_t macos_test_slide(NshMacSurface *, uint32_t id, const NshSliderInput *, double *fractions);
 void macos_view_set_frame(NshMacSurface* surface, uint32_t node_id, float x, float y, float w, float h, uint16_t transition_ms);
+void macos_view_set_shadows(NshMacSurface *surface,uint32_t id,const NshShadow *layers,size_t count);
 void macos_view_set_visual(
     NshMacSurface* surface,
     uint32_t node_id,

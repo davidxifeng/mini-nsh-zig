@@ -62,7 +62,7 @@ pub const MountItem = union(enum) {
     remove: struct { id: ops.NodeId },
     delete: struct { id: ops.NodeId },
     frame: struct { id: ops.NodeId, rect: Rect, previous: ?Rect = null, transition_ms: u16 = 0 },
-    visual_style: struct { id: ops.NodeId, style: ops.VisualStyle },
+    visual_style: struct { id: ops.NodeId, style: ops.VisualStyle, shadows: ?[]const @import("shadow.zig").Layer = null },
     text: struct {
         id: ops.NodeId,
         content: []const u8,
@@ -169,13 +169,13 @@ pub const MountBatch = struct {
     }
 
     pub fn deinit(self: *MountBatch, text_engine: ?TextEngine) void {
-        if (text_engine) |te| {
-            for (self.items) |item| {
-                if (item == .text and item.text.layout != null) {
-                    te.release(item.text.layout);
-                }
-            }
-        }
+        for (self.items) |item| switch (item) {
+            .text => |t| if (text_engine) |te| {
+                if (t.layout != null) te.release(t.layout);
+            },
+            .visual_style => |vs| if (vs.shadows) |layers| self.alloc.free(layers),
+            else => {},
+        };
         for (self.owned_strings) |s| {
             self.alloc.free(s);
         }
