@@ -43,6 +43,22 @@ def relocate(source, home):
     return run
 
 
+def exercise_desktop(run, *, tray_quit=False):
+    # Use the original AppRoot callbacks. Closing the main window keeps the
+    # tray and shortcut alive, and reopening it must preserve the composer.
+    request = '{"event":"trayMenu","path":["Quit Sakura"]}' if tray_quit else '{"event":"quitRequest"}'
+    run("--await-native", "5000", "--expect-desktop", '{"quitMode":"explicit","shortcuts":1}',
+        "--fill-id", "chat-input Draft 桜", "--desktop-event", '{"event":"closePress"}',
+        "--expect-desktop", '{"hidden":true,"quit":false}', "--expect-desktop", '{"tray":true}',
+        "--desktop-event", '{"event":"shortcut","key":"mod+shift+space"}',
+        "--expect-desktop", '{"window":"quick-ask","shown":true}',
+        "--desktop-event", '{"window":"quick-ask","event":"blur"}', "--expect-desktop", '{"windows":0,"hidden":true}',
+        "--desktop-event", '{"event":"trayMenu","path":["Open Sakura"]}', "--expect-desktop", '{"hidden":false}',
+        "--expect-input", "chat-input Draft 桜", "--desktop-event", '{"event":"closePress","reason":"shortcut"}',
+        "--expect-desktop", '{"hidden":true}', "--desktop-event", request,
+        "--expect-desktop", '{"tray":false}', "--expect-desktop", '{"shortcuts":0,"windows":0,"quit":true}')
+
+
 def exercise_avatar(run, home, source):
     # Model selection belongs to the user. Exercise loadFile under the granted
     # test home, without a source checkout or a dependency search path at runtime.
@@ -153,6 +169,7 @@ def main():
             "--fill-id", "chat-input Hello 桜", "--press-id", "open-settings", "--advance-ms", "350",
             "--expect-dialog", '{"role":"dialog"}', "--press", "Cancel", "--advance-ms", "350",
             "--expect-dialog", '{"role":"none"}', "--expect-input", "chat-input Hello 桜")
+        exercise_desktop(run)
     if args.avatar_model:
         with tempfile.TemporaryDirectory() as tmp:
             home = Path(tmp).resolve()
