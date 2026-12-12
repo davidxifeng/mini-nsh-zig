@@ -98,6 +98,11 @@ run_case tests/compat/RichEditor.tsx --viewport 420x320 \
   --editor 'rich {"span":{"at":4,"bold":false},"key":"redo"}' \
   --editor 'rich {"span":{"at":4,"bold":true},"insert":"forbidden"}' \
   --editor 'rich {"expect":"🍎文\n正文","selection":[4,6]}' --editor 'rich {"select":[3,3]}' --expect-no-id bold
+run_case tests/compat/RichNodeView.tsx --viewport 400x360 --editor 'rich {"expect":"😀\n\ufffc\n"}' \
+  --expect-text '1/A/0' --press-id read --expect-text '4/0' --press-id edit --press-id read --expect-text '5/1' \
+  --press-id card --expect-text '1/B/2' --press-id direct --expect-text '1/C/2' --press-id undo --expect-text '1/B/2' \
+  --press-id undo --expect-text '1/A/0' --press-id redo --expect-text '1/B/2' --press-id delete --expect-no-id card \
+  --press-id read --expect-text 'undefined/3' --press-id undo --expect-text '2/B/2'
 run_case tests/compat/RichImage.tsx --viewport 420x310 --editor 'rich {"expect":"\ufffc\ntail"}' \
   --expect-id figure --expect-text Fig/a.png --press-id measure --expect-text "at50 1" \
   --press-id resize --press-id measure --expect-text 'at50 4' \
@@ -945,6 +950,17 @@ run_reference() {
 # TextKit owns the text, so verify it through the native test surface too.
 run_editor_reference() {
   local cases="$NSH_ROOT/tests/compat/cases/base" file="$tmp/base-editor.tsx"
+  local atoms="$tmp/base-rich-editor-node-view.tsx"
+  sed 's/<RichEditor editor=/<RichEditor testID="atoms" editor=/' "$cases/base-rich-editor-node-view.tsx" > "$atoms"
+  printf '\nimport {mount} from "nsh"; mount(BaseRichEditorNodeView);\n' >> "$atoms"
+  run_case "$atoms" --viewport 440x450 --editor 'atoms {"expect":"Buy \ufffc"}' --expect-text 'Ticker IBM' \
+    --expect-text 'NodeViewFacts: true true ticker NYSE ticker true' \
+    --expect-text 'NodeViewMounts: 1 tickers 1 pos none content refused' \
+    --press TypeBeforeTicker --press ReadTickerPos --expect-text 'NodeViewMounts: 1 tickers 1 pos 8 content refused' \
+    --press-id ticker --expect-text 'Ticker IBMX' --press SelectTicker --expect-text 'Ticker IBMX selected' \
+    --expect-text 'NodeViewMounts: 1 tickers 1 pos 8 content refused' --press DeleteTicker \
+    --expect-text 'NodeViewMounts: 1 tickers 0 pos 8 content refused' --expect-absent 'Ticker IBMX selected' \
+    --press UndoTicker --expect-text 'Ticker IBMX selected'
   local tasks="$tmp/base-rich-editor-task-checkmark.tsx"
   sed -e 's/<RichEditor$/<RichEditor testID="tasks"/' -e 's/<View onPress=/<View testID="cycle" onPress=/' \
     "$cases/base-rich-editor-task-checkmark.tsx" > "$tasks"

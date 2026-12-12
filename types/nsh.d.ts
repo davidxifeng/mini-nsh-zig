@@ -9,7 +9,7 @@ declare function setTimeout(handler: (...args: any[]) => void, timeout?: number,
 declare function setInterval(handler: (...args: any[]) => void, timeout?: number, ...args: any[]): number;
 declare function clearTimeout(id: number | undefined): void;
 declare function clearInterval(id: number | undefined): void;
-interface Console { log(...values: unknown[]): void }
+interface Console { log(...values: unknown[]): void; warn(...values: unknown[]): void }
 declare var console: Console;
 declare function queueMicrotask(callback: () => void): void;
 declare function requestAnimationFrame(callback: (time: number) => void): number;
@@ -949,9 +949,28 @@ declare module "nsh/base" {
     marks?: {type:string;attrs?:Record<string,unknown>}[];
   }
   export interface RichSelection {
-    type: "text"; kind: "text"; anchor: number; head: number; from: number; to: number; empty: boolean;
+    type: "text" | "node"; kind: "text" | "node"; anchor: number; head: number; from: number; to: number; empty: boolean;
   }
   export interface RichExtension { name: string; options?: Record<string,unknown> }
+  export class RichNodeViewProps {
+    private constructor();
+    readonly editor: RichEditorSession;
+    readonly extension: {name:string; options:Record<string,unknown>};
+    readonly node: {type:string; attrs:Record<string,unknown>; textContent:string};
+    readonly selected: boolean;
+    getPos(): number | undefined;
+    updateAttributes(attrs:Record<string,unknown>): void;
+    deleteNode(): void;
+  }
+  export interface RichExtensionConfig extends RichExtension {
+    addOptions?: () => Record<string,unknown>;
+    node?: {
+      group?: string; inline?: boolean; atom?: boolean; content?: string;
+      attrs?: Record<string,{default?:unknown}>; renderText?: string; toDOM?: unknown[];
+    };
+    addNodeView?: () => (props:RichNodeViewProps) => JSX.Element;
+  }
+  export function defineExtension(spec:RichExtensionConfig): RichExtension;
   export interface RichKit extends RichExtension { configure(options: Record<string,unknown>): RichExtension }
   export const StarterKit: RichKit;
   export const TableKit: RichKit;
@@ -971,9 +990,13 @@ declare module "nsh/base" {
   export function history(options?: {depth?: number}): RichEditorPlugin;
   export interface RichEditorOptions {
     plugins?: RichEditorPlugin[]; extensions?: RichExtension[];
+    doc?: RichNodeJSON;
     content?: string | RichNodeJSON | RichNodeJSON[]; format?: "markdown" | "text" | "json";
   }
   export interface RichCommand { readonly type: string }
+  export function chain(commands:RichCommand[]): RichCommand;
+  export function setNodeSelection(pos:number): RichCommand;
+  export function setNodeAttribute(pos:number,name:string,value:unknown): RichCommand;
   export function setTextSelection(anchor:number,head?:number): RichCommand;
   export function insertText(text:string): RichCommand;
   export function toggleMark(name:string,attrs?:Record<string,unknown>): RichCommand;
@@ -987,6 +1010,7 @@ declare module "nsh/base" {
   export class RichEditorSession {
     constructor(options?:RichEditorOptions);
     readonly doc: RichNodeJSON;
+    getJSON(): RichNodeJSON;
     readonly selection: RichSelection;
     readonly state: {doc:RichNodeJSON;selection:RichSelection};
     readonly revision: number;

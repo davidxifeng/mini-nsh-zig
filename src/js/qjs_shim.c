@@ -2749,6 +2749,7 @@ NshQjsRuntime* qjs_rt_create(const NshJsHostCallbacks* cbs, void* userdata, size
     JS_SetPropertyStr(rt->ctx, global, "performance", perf);
     JSValue console = JS_NewObject(rt->ctx);
     JS_SetPropertyStr(rt->ctx, console, "log", JS_NewCFunction(rt->ctx, js_console_log, "log", 1));
+    JS_SetPropertyStr(rt->ctx, console, "warn", JS_NewCFunction(rt->ctx, js_console_log, "warn", 1));
     JS_SetPropertyStr(rt->ctx, global, "console", console);
     JS_FreeValue(rt->ctx, global);
 

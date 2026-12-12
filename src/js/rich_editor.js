@@ -81,14 +81,34 @@ function richDocument(content,format,align) {
 }
 const richTextBlock = n => n.type === "paragraph" || n.type === "heading" || n.type === "codeBlock";
 const richLength = node => node.type === "text" ? node.text.length : 1;
-function richIndex(doc) {
-  const rows = [], images = new Map();
+// Track stable atom identities across persistent document versions. Positions
+// and native offsets can both change without replacing the mounted view.
+function richIndex(doc,session) {
+  const rows = [], atoms = new Map(), byKey = new Map(), byPos = new Map();
+  function atom(node,parent,index,pos,offset) {
+    let key = session.keys.get(node);
+    if (!key) {
+      key = {id:++session.lastKey};
+      session.keys.set(node,key);
+    }
+    const entry = {key,node,parent,index,pos,offset};
+    atoms.set(offset,entry);
+    byKey.set(key,entry);
+    byPos.set(pos,entry);
+  }
   let pos = 0, offset = 0;
   function visit(node,parent,index,list,ordinal) {
-    if (richTextBlock(node)) {
+    if (session.atomTypes.has(node.type)) {
+      atom(node,parent,index,pos,offset);
+      rows.push({node,parent,index,from:pos,to:pos+1,offset,text:"\ufffc",atom:true});
+      ++pos;
+      offset += 2;
+    } else if (richTextBlock(node)) {
       let text = "";
+      let child = 0;
       for (const n of node.content ?? []) {
-        if (n.type === "image") images.set(offset+text.length,n);
+        if (session.atomTypes.has(n.type)) atom(n,node,child,pos+1+text.length,offset+text.length);
+        ++child;
         text += n.type === "text" ? n.text : n.type === "hardBreak" ? "\n" : "\ufffc";
       }
       rows.push({node,parent,index,list,ordinal,from:pos+1,to:pos+1+text.length,offset,text});
@@ -101,7 +121,7 @@ function richIndex(doc) {
     } else ++pos;
   }
   doc.content.forEach((child,i) => visit(child,doc,i));
-  return {rows,images,size:pos,hasLists:rows.some(r => r.parent.type === "taskItem" || r.parent.type === "listItem"),text:rows.map(r => r.text).join("\n")};
+  return {rows,atoms,byKey,byPos,size:pos,hasLists:rows.some(r => r.parent.type === "taskItem" || r.parent.type === "listItem"),text:rows.map(r => r.text).join("\n")};
 }
 function richRow(rows,pos,key="from") {
   let lo = 0, hi = rows.length;
@@ -144,6 +164,12 @@ const richKit = name => ({name,configure:options => ({name,options})});
 export const StarterKit = richKit("starterKit");
 export const TableKit = richKit("tableKit");
 export const TextAlign = {...richKit("textAlign"),extend:spec => ({name:"textAlign",...spec})};
+export function defineExtension(spec) {
+  return {...spec,options:spec.addOptions?.() ?? {}};
+}
+export const chain = commands => ({type:"chain",commands});
+export const setNodeAttribute = (pos,name,value) => ({type:"attributes",pos,attrs:{[name]:value}});
+export const setNodeSelection = pos => ({type:"nodeSelection",pos});
 export const RichImage = {extend:spec => ({name:"image",...spec})};
 export class RichEditorPlugin {
   constructor(key) { this.key = key; }
@@ -190,8 +216,32 @@ export class RichEditorSession {
     this.extensions = options.extensions ?? [];
     this.inputRules = this.extensions.some(e => e.name === "starterKit") || options.extensions == null;
     const starter = options.extensions?.find(e => e.name === "starterKit")?.options;
-    this.doc = richDocument(options.content,options.format,starter?.textAlign !== false || this.extensions.some(e => e.name === "textAlign"));
-    this.index = richIndex(this.doc);
+    this.keys = new WeakMap();
+    this.lastKey = 0;
+    this.atomTypes = new Map([["image",{}]]);
+    for (const e of this.extensions) {
+      if (e.addNodeView && e.node?.content) throw Error("Node views require atoms without content");
+      if (e.node && !e.node.content) this.atomTypes.set(e.name,e.node);
+    }
+    this.snapshot = options.doc != null;
+    this._doc = richDocument(options.doc ?? options.content,options.format,starter?.textAlign !== false || this.extensions.some(e => e.name === "textAlign"));
+    if (this.atomTypes.size > 1) {
+      const defaults = node => {
+        const schema = this.atomTypes.get(node.type);
+        if (schema?.attrs) {
+          node.attrs ??= {};
+          for (const [name,spec] of Object.entries(schema.attrs)) {
+            if (!(name in node.attrs)) {
+              if (!("default" in spec)) throw Error("Missing attribute "+name+" for "+node.type);
+              node.attrs[name] = spec.default;
+            }
+          }
+        }
+        node.content?.forEach(defaults);
+      };
+      defaults(this._doc);
+    }
+    this.index = richIndex(this._doc,this);
     this.selection = richSelection(this.index.rows[0]?.from ?? 0);
     this.depth = this.plugins.find(p => p.key === "history")?.options?.depth ?? 100;
     this.past = [];
@@ -200,9 +250,13 @@ export class RichEditorSession {
     this.decorations = new Map();
     this.revision = 0;
   }
+  // Explicit document input follows nsh's JSON snapshot contract. Model
+  // consumers can patch a draft without writing through to the undo stack.
+  getJSON() { return JSON.parse(JSON.stringify(this._doc)); }
+  get doc() { return this.snapshot ? this.getJSON() : this._doc; }
   get undoDepth() { return this.past.length; }
   get redoDepth() { return this.future.length; }
-  get isEmpty() { return this.doc.content.length === 1 && this.doc.content[0].type === "paragraph" && !this.index.text; }
+  get isEmpty() { return this._doc.content.length === 1 && this._doc.content[0].type === "paragraph" && !this.index.text; }
   get state() { return {doc:this.doc,selection:this.selection}; }
   on(event,fn) {
     let set = this.listeners.get(event);
@@ -266,9 +320,51 @@ export class RichEditorSession {
     if (this.disposed || !cmd) return false;
     const {type,name,attrs} = cmd, {rows,size} = this.index;
     const {from,to,empty} = cmd.range ?? this.selection;
-    let doc = this.doc, selection = this.selection, stored;
+    let doc = this._doc, selection = this.selection, stored;
     let pop, push;
-    if (type === "undo" || type === "redo") {
+    if (type === "chain") {
+      // Stage edits on the same persistent tree. Only the resulting
+      // transaction reaches filters, listeners and the real undo stack.
+      const draft = Object.assign(Object.create(RichEditorSession.prototype),this,{
+        plugins:[],listeners:new Map(),past:[],future:[],depth:0
+      });
+      for (const part of cmd.commands) {
+        if (!draft.run(part)) return false;
+      }
+      this.lastKey = draft.lastKey;
+      doc = draft._doc;
+      selection = draft.selection;
+      stored = draft.storedMarks;
+    } else if (type === "nodeSelection") {
+      if (!this.index.byPos.has(cmd.pos)) return false;
+      selection = {...richSelection(cmd.pos,cmd.pos+1),type:"node",kind:"node"};
+    } else if (type === "attributes" || type === "deleteAtom") {
+      const item = this.index.byPos.get(cmd.pos);
+      if (!item) {
+        const row = richRow(rows,cmd.pos+1);
+        if (type !== "attributes" || !row || row.atom || row.from !== cmd.pos+1) return false;
+        doc = richRewrite(doc,new Map([[row.node,{...row.node,attrs:{...row.node.attrs,...attrs}}]]));
+      } else {
+        const {key,parent,node,index,pos} = item;
+        const remove = type === "deleteAtom";
+        const updated = {...node,attrs:{...node.attrs,...attrs}};
+        if (!remove) this.keys.set(updated,key);
+        const changes = new Map();
+        if (richTextBlock(parent)) {
+          const content = parent.content.slice();
+          if (remove) content.splice(index,1);
+          else content[index] = updated;
+          changes.set(parent,{...parent,content});
+        } else {
+          changes.set(node,!remove ? updated : parent.content.length === 1 ? {type:"paragraph"} : []);
+        }
+        doc = richRewrite(doc,changes);
+        if (remove) {
+          const map = p => p > pos ? p-1 : p;
+          selection = richSelection(map(selection.anchor),map(selection.head));
+        }
+      }
+    } else if (type === "undo" || type === "redo") {
       pop = type === "undo" ? this.past : this.future;
       push = type === "undo" ? this.future : this.past;
       if (!pop.length) return false;
@@ -277,14 +373,14 @@ export class RichEditorSession {
       const item = cmd.item;
       if (item?.type !== "taskItem") return false;
       doc = richRewrite(doc,new Map([[item,{...item,attrs:{...item.attrs,checked:!item.attrs?.checked}}]]));
-      if (doc === this.doc) return false;
+      if (doc === this._doc) return false;
     } else if (type === "selection") {
       if (![cmd.anchor,cmd.head].every(p => Number.isInteger(p) && p >= 0 && p <= size)) return false;
       selection = richSelection(cmd.anchor,cmd.head);
     } else {
       const changes = new Map();
       const a = richRow(rows,from), b = richRow(rows,to);
-      if (!a || from < a.from || from > a.to || to > b.to) return false;
+      if (!a || a.atom || b.atom || from < a.from || from > a.to || to > b.to) return false;
       if (type === "insertText") {
         if (a.parent !== b.parent) return false;
         const text = editorText(cmd.text);
@@ -328,7 +424,7 @@ export class RichEditorSession {
         const off = type === "toggleNode" && this.isActive(name,attrs);
         const target = off ? cmd.fallback : name;
         if (!richTextBlock({type:target})) return false;
-        for (const row of rows) if (row.to >= from && row.from <= to)
+        for (const row of rows) if (!row.atom && row.to >= from && row.from <= to)
           changes.set(row.node,richContainer(target,row.node.content ?? [],off ? null : attrs));
       } else if (type === "toggleMark" || type === "setMark" || type === "unsetMark") {
         const remove = type === "unsetMark" || (type === "toggleMark" && this.isActive(name,attrs));
@@ -339,7 +435,7 @@ export class RichEditorSession {
         };
         if (empty) stored = alter(this.storedMarks ?? richMarksAt(a,from));
         else for (const row of rows) {
-          if (row.from >= to || row.to <= from || row.node.type === "codeBlock") continue;
+          if (row.atom || row.from >= to || row.to <= from || row.node.type === "codeBlock") continue;
           const nodes = richSlice(row,row.from,from);
           richSlice(row,from,to,nodes,n => n.type === "text" ? richTextNode(n.text,alter(n.marks)) : n);
           richSlice(row,to,row.to,nodes);
@@ -350,20 +446,21 @@ export class RichEditorSession {
       doc = richRewrite(doc,changes);
     }
     if (!commit) return true;
-    const changed = doc !== this.doc;
-    const moved = selection.anchor !== this.selection.anchor || selection.head !== this.selection.head;
+    const changed = doc !== this._doc;
+    const moved = selection.kind !== this.selection.kind || selection.anchor !== this.selection.anchor || selection.head !== this.selection.head;
     if (!changed && !moved && !stored && !this.storedMarks) return true;
     const tr = {doc,selection,docChanged:changed};
     if (this.plugins.some(p => p.filter?.(tr) === false)) return false;
     if (changed) {
-      if (pop) { pop.pop(); push.push(this.state); }
+      const before = {doc:this._doc,selection:this.selection};
+      if (pop) { pop.pop(); push.push(before); }
       else {
-        this.past.push(this.state);
+        this.past.push(before);
         if (this.past.length > this.depth) this.past.shift();
         this.future.length = 0;
       }
-      this.doc = doc;
-      this.index = richIndex(doc);
+      this._doc = doc;
+      this.index = richIndex(doc,this);
     }
     this.selection = selection;
     this.storedMarks = stored;
@@ -392,10 +489,10 @@ function richPos(index,offset) {
   const row = richRow(index.rows,offset,"offset");
   return row ? row.from+Math.max(0,Math.min(row.text.length,offset-row.offset)) : 0;
 }
-function richViewDecorations(session,buffer,styles,imageSizes) {
+function richViewDecorations(session,buffer,styles,viewSizes) {
   const out = [];
   const range = (a,b) => ({start:buffer.position(a),end:buffer.position(b)});
-  for (const {node,parent,offset,text} of session.index.rows) {
+  for (const {node,parent,offset,atom} of session.index.rows) {
     const base = {...styles.nodes?.[parent.type],...styles.nodes?.[node.type]};
     if (node.type === "heading") {
       const level = node.attrs?.level ?? 1;
@@ -403,10 +500,11 @@ function richViewDecorations(session,buffer,styles,imageSizes) {
     }
     if (node.type === "codeBlock") base.fontFamily ??= "Menlo";
     let at = offset;
-    for (const child of node.content ?? []) {
+    for (const child of atom ? [node] : node.content ?? []) {
       const end = at+richLength(child);
       const style = {...base};
-      if (child.type === "image" && imageSizes) style.__richSize = imageSizes.get(child) ?? [16,16];
+      if (viewSizes && session.atomTypes.has(child.type))
+        style.__richSize = viewSizes.get(session.index.atoms.get(at).key) ?? [16,16];
       for (const mark of child.marks ?? []) {
         if (mark.type === "bold") style.fontWeight = "bold";
         if (mark.type === "italic") style.fontStyle = "italic";
@@ -464,6 +562,48 @@ function richMarker(props,current) {
   return box;
 }
 
+export class RichNodeViewProps {
+  constructor(editor,extension,key,editable) {
+    this.editor = editor;
+    this.extension = {name:extension.name,options:extension.options ?? {}};
+    this.key = key;
+    this.editable = editable;
+    this.data = signal(null);
+    this.active = signal(false);
+    this.refresh();
+  }
+  refresh() {
+    const entry = this.editor.index.byKey.get(this.key);
+    if (!entry) return;
+    const {node,pos} = entry, selection = this.editor.selection;
+    if (this.last !== node) {
+      this.last = node;
+      this.data.set({type:node.type,attrs:{...node.attrs},textContent:""});
+    }
+    this.active.set(selection.kind === "node" && selection.from === pos);
+  }
+  get node() { return this.data(); }
+  get selected() { return this.active(); }
+  getPos() {
+    if (this.key && !this.editor.disposed) return this.editor.index.byKey.get(this.key)?.pos;
+  }
+  updateAttributes(attrs) {
+    const pos = this.getPos();
+    if (pos == null || !this.editable()) return;
+    if (!attrs || typeof attrs !== "object" || Array.isArray(attrs))
+      throw Error("updateAttributes takes an object of attributes");
+    const schema = this.editor.atomTypes.get(this.extension.name).attrs;
+    if (schema) for (const name of Object.keys(attrs)) {
+      if (!Object.hasOwn(schema,name)) throw Error(this.extension.name+" has no attribute "+name);
+    }
+    this.editor.run({type:"attributes",pos,attrs});
+  }
+  deleteNode() {
+    const pos = this.getPos();
+    if (pos != null && this.editable()) this.editor.run({type:"deleteAtom",pos});
+  }
+}
+
 const richHost = Symbol("richHost");
 export function RichEditor(props) {
   const session = props.editor ?? createRichEditor(props);
@@ -471,24 +611,27 @@ export function RichEditor(props) {
   const contentStyle = () => props.styles?.content ?? {};
   const parent = createView(), markers = signal([]), hasLists = signal(session.index.hasLists);
   bindProp(parent,"style",() => ({flex:1,position:"relative",overflow:"hidden",...props.style}));
-  const imageView = session.extensions.find(e => e.name === "image")?.addNodeView?.();
-  const images = signal([]), imageSizes = imageView && new WeakMap(), imageKeys = new WeakMap();
-  let nextKey = 0;
-  function updateImages() {
-    const lookup = session.index.images;
-    if (!imageView || (!lookup.size && !images.peek().length)) return;
-    const visible = [];
+  const factories = new Map(), mounted = new Map();
+  for (const extension of session.extensions) {
+    const render = extension.addNodeView?.();
+    if (render) factories.set(extension.name,{extension,render});
+  }
+  const views = signal([]), viewSizes = factories.size ? new WeakMap() : null;
+  function updateViews() {
+    const lookup = session.index.atoms;
+    if (!viewSizes || (!lookup.size && !views.peek().length)) return;
+    const visible = [], seen = new Set();
     for (const line of session.fragments ?? []) {
       for (let i=3; i<line.length; i+=2) {
-        const node = lookup.get(line[i+1]);
-        if (!node) continue;
-        if (!imageKeys.has(node)) imageKeys.set(node,++nextKey);
-        visible.push({key:imageKeys.get(node),node,x:line[i]-scrollX,y:line[0]-scrollY});
+        const item = lookup.get(line[i+1]);
+        if (!item || !factories.has(item.node.type) || seen.has(item.key)) continue;
+        seen.add(item.key);
+        visible.push({key:item.key,type:item.node.type,x:line[i]-scrollX,y:line[0]-scrollY});
       }
     }
-    images.set(visible);
+    views.set(visible);
   }
-  let scrollX = 0, scrollY = 0;
+  let scrollX = 0, scrollY = 0, layoutText;
   function updateMarkers() {
     const index = session.index;
     if (!index.hasLists && !markers.peek().length) return;
@@ -516,7 +659,14 @@ export function RichEditor(props) {
       const a = richOffset(index,s.anchor), h = richOffset(index,s.head);
       const p = host.primary();
       if (a !== p[0] || h !== p[1]) host.select([[a,h]]);
-      if (tr.docChanged) { hasLists.set(index.hasLists); invalidate(); updateMarkers(); updateImages(); }
+      if (tr.docChanged) {
+        hasLists.set(index.hasLists);
+        invalidate();
+        updateMarkers();
+        // Offsets from the old TextKit layout are invalid after typing.
+        if (layoutText === index.text || !index.atoms.size) updateViews();
+      }
+      for (const props of mounted.values()) props.refresh();
       const id = ++generation;
       if ("bubbleMenu" in props && !s.empty && props.editable !== false) {
         host.measureEditor("caret",{at:Math.min(a,h)},null).then(box => {
@@ -528,11 +678,12 @@ export function RichEditor(props) {
   const adapter = {
     attach(api) { host = api; },
     geometry(fragments,x,y) {
+      layoutText = session.index.text;
       session.fragments = fragments;
       scrollX = x;
       scrollY = y;
       updateMarkers();
-      updateImages();
+      updateViews();
     },
     history(cmd) {
       if (props.editable !== false) session.run(cmd === "undo" ? undo() : redo());
@@ -575,7 +726,7 @@ export function RichEditor(props) {
     },
     get decorations() {
       revision();
-      return richViewDecorations(session,host.buffer,props.styles ?? {},imageSizes);
+      return richViewDecorations(session,host.buffer,props.styles ?? {},viewSizes);
     },
     onFocus:e => props.onFocus?.(e), onBlur:e => props.onBlur?.(e),
     onScroll:e => props.onScroll?.(e),
@@ -586,17 +737,21 @@ export function RichEditor(props) {
     }
   });
   insert(parent,editor);
-  if (imageView) each(parent,images,image => image.key,current => {
-    const node = current().node, box = createView();
+  if (viewSizes) each(parent,views,item => item.key.id,current => {
+    const {key,type} = current(), box = createView();
+    const {extension,render} = factories.get(type);
+    const view = new RichNodeViewProps(session,extension,key,() => props.editable !== false && !props.disabled);
+    mounted.set(key,view);
+    cleanup(() => { mounted.delete(key); view.key = null; });
     bindProp(box,"style",() => ({position:"absolute",left:current().x,top:current().y}));
     prop(box,"onLayout",({bounds:{size}}) => {
-      const w = Math.ceil(size.width), h = Math.ceil(size.height), old = imageSizes.get(node);
+      const w = Math.ceil(size.width), h = Math.ceil(size.height), old = viewSizes.get(key);
       if (w > 0 && h > 0 && (old?.[0] !== w || old?.[1] !== h)) {
-        imageSizes.set(node,[w,h]);
+        viewSizes.set(key,[w,h]);
         invalidate();
       }
     });
-    insert(box,imageView({node}));
+    insert(box,render(view));
     return box;
   },true);
   each(parent,markers,m => (m.task ? "t" : "m")+m.offset,current => richMarker(props,current),true);
