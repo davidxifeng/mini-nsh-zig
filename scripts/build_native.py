@@ -70,6 +70,7 @@ tokio = {{version = "1", features = ["rt-multi-thread", "time"]}}
 
 [profile.dev]
 debug = 0
+strip = "none"
 incremental = false
 """)
 if lock.is_file():
@@ -103,10 +104,10 @@ class Descriptor(ctypes.Structure):
 
 
 library = ctypes.CDLL(str(target))
-load = library.mini_nsh_plugin_v2
+load = library.mini_nsh_plugin_v3
 load.restype = ctypes.POINTER(Descriptor)
 plugin = load().contents
-if plugin.abi != 2:
+if plugin.abi != 3:
     raise ValueError("unsupported plugin ABI")
 body = plugin.declarations.decode().replace("export declare ", "export ")
 target.with_suffix(".d.ts").write_text(

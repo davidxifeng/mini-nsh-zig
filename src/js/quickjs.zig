@@ -383,7 +383,8 @@ extern fn qjs_register_plugin(load: PluginLoader) ?[*:0]const u8;
 pub fn registerNative(path: [:0]const u8) !void {
     var lib = try std.DynLib.open(path);
     errdefer lib.close();
-    const load = lib.lookup(PluginLoader, "mini_nsh_plugin_v2") orelse
+    const load = lib.lookup(PluginLoader, "mini_nsh_plugin_v3") orelse
+        lib.lookup(PluginLoader, "mini_nsh_plugin_v2") orelse
         lib.lookup(PluginLoader, "mini_nsh_plugin_v1") orelse return error.MissingNativeEntry;
     if (qjs_register_plugin(load)) |reason| {
         std.debug.print("[native] {s}: {s}\n", .{ path, reason });
@@ -525,6 +526,7 @@ const TemplateNode = extern struct {
 
 extern fn qjs_task_run(task: *anyopaque, frame_ms: f64) void;
 extern fn qjs_native_poll(task: *anyopaque, id: u64) bool;
+extern fn qjs_native_background(task: *anyopaque) bool;
 extern fn qjs_native_drop(task: *anyopaque) void;
 extern fn qjs_task_release(task: *anyopaque) void;
 
@@ -648,6 +650,7 @@ extern fn qjs_rt_dispatch_scroll(rt: *NshQjsRuntime, node_id: u32, metrics: *con
 extern fn qjs_rt_bind_list_cells(rt: *NshQjsRuntime, binds: [*]const NshJsListBind, count: usize) void;
 
 pub const QuickJsRuntime = struct {
+    const NativeTask = struct { ptr: *anyopaque, waiting: bool = true };
     alloc: std.mem.Allocator,
     graph: *reactive.Graph,
     core: *Core,
@@ -674,7 +677,8 @@ pub const QuickJsRuntime = struct {
     host_calls: std.AutoHashMapUnmanaged(u64, *HostCall) = .empty,
     storage: ?*Storage = null,
     local_storage: Storage,
-    native_tasks: std.AutoHashMapUnmanaged(u64, *anyopaque) = .empty,
+    native_tasks: std.AutoHashMapUnmanaged(u64, NativeTask) = .empty,
+    native_waiting: usize = 0,
     signals: std.ArrayList(reactive.Signal(u64)) = .empty,
 
     pub fn init(alloc: std.mem.Allocator, ui: *UiContext) !*QuickJsRuntime {
@@ -813,7 +817,7 @@ pub const QuickJsRuntime = struct {
         self.children.shutdown(self.alloc);
         self.file_service.shutdown(self.alloc);
         var tasks = self.native_tasks.valueIterator();
-        while (tasks.next()) |task| qjs_native_drop(task.*);
+        while (tasks.next()) |task| qjs_native_drop(task.ptr);
         self.native_tasks.deinit(self.alloc);
         self.core.tasks.deinit(self.alloc);
         self.core.layout_event = null;
@@ -1673,7 +1677,7 @@ pub const QuickJsRuntime = struct {
     var next_task = std.atomic.Value(u64).init(1);
 
     pub fn hasPendingNative(self: *QuickJsRuntime) bool {
-        return self.host_calls.count() != 0 or qjs_http_pending(self.qjs) or self.native_tasks.count() != 0 or self.children.pending.count() != 0 or self.file_service.pending.count() != 0 or self.desktop.tasks.count() != 0 or self.popup_id != 0;
+        return self.host_calls.count() != 0 or qjs_http_pending(self.qjs) or self.native_waiting != 0 or self.children.pending.count() != 0 or self.file_service.pending.count() != 0 or self.desktop.tasks.count() != 0 or self.popup_id != 0;
     }
 
     fn desktopReply(ptr: *anyopaque, reply: core.desktop.Reply) void {
@@ -1768,7 +1772,8 @@ pub const QuickJsRuntime = struct {
         const self = fromPtr(userdata);
         const wake = self.core.native_wake orelse return 0;
         const id = next_task.fetchAdd(1, .monotonic);
-        self.native_tasks.put(self.alloc, id, task) catch return 0;
+        self.native_tasks.put(self.alloc, id, .{ .ptr = task }) catch return 0;
+        self.native_waiting += 1;
         wake.send(wake.ptr, id);
         return id;
     }
@@ -1786,9 +1791,15 @@ pub const QuickJsRuntime = struct {
         }
         // Resolving a promise can enqueue more tasks and resize the map.
         const task = self.native_tasks.get(id) orelse return;
-        if (qjs_native_poll(task, id)) {
+        if (qjs_native_poll(task.ptr, id)) {
             _ = self.native_tasks.remove(id);
-            qjs_native_drop(task);
+            if (task.waiting) self.native_waiting -= 1;
+            qjs_native_drop(task.ptr);
+        } else if (task.waiting and qjs_native_background(task.ptr)) {
+            // Wait for the initial poll to subscribe. An idle listener can
+            // live for the whole VM without blocking --await-native.
+            self.native_tasks.getPtr(id).?.waiting = false;
+            self.native_waiting -= 1;
         }
     }
 

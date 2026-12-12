@@ -40,6 +40,34 @@ with tempfile.TemporaryDirectory() as temp:
             "--await-native", "3000", "--expect-text", "extensions passed")
         entry.unlink(missing_ok=True)
 
+# The original SQLite service emits native events on its Tokio worker.
+# A live subscription must not keep the offscreen wait loop busy.
+with tempfile.TemporaryDirectory() as temp:
+    root = Path(temp).resolve()
+    project = root / "source"
+    project.mkdir()
+    entry = project / "App.tsx"
+    archive = root / "subscriptions.nshbc"
+    shutil.copyfile(repo / "tests/native/Subscriptions.tsx", entry)
+    shutil.copy(repo.parent / "sakura/src/services/sqlite.ts", project)
+    for plugin in args.plugins[:2]:
+        shutil.copy(plugin.with_suffix(".d.ts"), project)
+    subprocess.run([app[0], "check", project, "--", "--skipLibCheck", "false"], timeout=30, check=True)
+    run("--compile", entry, "-o", archive)
+    for mode, source in [("--tsx", entry), ("--bytecode", archive)]:
+        data = root / mode
+        data.mkdir()
+        params = json.dumps(dict(library=str(args.library.resolve(strict=True))))
+        run("--headless", mode, source, "--home-dir", root, "--data-dir", data, "--host-params", params,
+            "--await-native", "5000", "--expect-text", "Ready", "--expect-text", "Watching",
+            "--press-id", "write", "--await-text", "3000 Events 1!+", "--await-native", "3000",
+            "--press-id", "toggle", "--expect-absent", "Watching",
+            "--press-id", "write", "--await-text", "3000 Events 1!+2", "--await-native", "3000",
+            "--press-id", "toggle", "--expect-text", "Watching",
+            "--press-id", "write", "--await-text", "3000 Events 1!+23+", "--await-native", "3000")
+        if mode == "--tsx":
+            shutil.rmtree(project)
+
 # Use the application's own staging service with no network or system picker.
 with tempfile.TemporaryDirectory() as temp:
     root = Path(temp).resolve()

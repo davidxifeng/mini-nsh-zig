@@ -252,7 +252,14 @@ Pass the same `--native <path>` when loading the archive or source. Repeat for d
 
 The [integration test](scripts/native_apps.py) checks both probes against the generated native declarations with `skipLibCheck` disabled, runs the full mymd entry offscreen, edits a temporary notebook, and verifies restoration in a fresh process. See [macOS parity](docs/MACOS_PARITY.md) for the scope of these checks.
 
-To check the Sakura and LivLiv adapters together, supply a trusted, previously built Sakura Zig library. The build script uses the application's locked nsh-core version when available. The host accepts ABI v1 and v2 adapters. Rebuild for per-VM runtime context and the host data directory on injected System arguments.
+To check the Sakura and LivLiv adapters together, supply a trusted, previously built Sakura Zig library. The build script uses the application's locked nsh-core version when available. The host accepts ABI v1, v2 and v3 adapters. Rebuild with this checkout for v3 callback support. Native modules can call a typed JS function directly, post it to a later turn or await its promise. A background task started by `CallCx::start` participates in `--await-native` through the first poll. Use `--await-text` to wait for a particular event after that. A returned `Stop` unsubscribes on explicit invocation or owner disposal.
+
+The standalone callback probe exercises typed arguments, post order, promise settlement, error details and class cycles.
+
+```sh
+probe=$(python3 scripts/build_native.py tests/native/callbacks)
+python3 scripts/native_callbacks.py "$probe"
+```
 
 ```sh
 bridge=$(python3 scripts/build_native.py ../sakura/ext/nsh-zig)

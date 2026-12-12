@@ -3,6 +3,9 @@
 use super::*;
 use nsh_core::{JsonValue, NodeId, StylePatch};
 use std::slice;
+#[path = "callbacks.rs"]
+pub mod callbacks;
+type Closure = extern "C" fn(Ptr, &Call) -> JsRaw;
 
 #[repr(C)]
 pub struct Api {
@@ -22,6 +25,18 @@ pub struct Api {
     instance: extern "C" fn(Ptr, JsRaw) -> Ptr,
     wrap: extern "C" fn(Ptr, *const u8, usize, Ptr) -> JsRaw,
     fail: extern "C" fn(Ptr, u32, *const u8, usize) -> JsRaw,
+    hold: extern "C" fn(Ptr, JsRaw) -> Ptr,
+    borrow: extern "C" fn(Ptr) -> *const Call,
+    release: extern "C" fn(Ptr),
+    dup: extern "C" fn(Ptr, JsRaw) -> JsRaw,
+    function: extern "C" fn(Ptr, Ptr, Closure, extern "C" fn(Ptr)) -> JsRaw,
+    cleanup: extern "C" fn(Ptr, JsRaw) -> i32,
+    enqueue: extern "C" fn(Ptr, JsRaw) -> i32,
+    call: extern "C" fn(Ptr, JsRaw, JsRaw, i32, *const JsRaw) -> JsRaw,
+    exception: extern "C" fn(Ptr) -> JsRaw,
+    is_promise: extern "C" fn(JsRaw) -> i32,
+    then: extern "C" fn(Ptr, JsRaw, JsRaw, JsRaw) -> JsRaw,
+    background: extern "C" fn(Ptr, Ptr) -> i32,
 }
 
 #[repr(C)]
@@ -161,8 +176,30 @@ impl JsHost for Call {
         // Only a live wrapper created by this plugin can return a handle.
         unsafe { p.as_ref() }.cloned()
     }
-    fn callback(&self, _: JsRaw) -> Option<Rc<dyn CallbackHandle>> {
-        None
+    fn callback(&self, v: JsRaw) -> Option<Rc<dyn CallbackHandle>> {
+        if self.kind(v) != JsKind::Function {
+            return None;
+        }
+        self.retain(v)
+    }
+    fn retain(&self, v: JsRaw) -> Option<Rc<dyn CallbackHandle>> {
+        callbacks::hold(self, v)
+    }
+    fn new_function(&self, f: Box<dyn Fn()>) -> Result<JsRaw, PropError> {
+        self.function(move |host| {
+            f();
+            host.undefined()
+        })
+    }
+    fn on_cleanup(&self, f: Box<dyn FnOnce()>) -> Box<dyn FnOnce()> {
+        callbacks::cleanup(self, f)
+    }
+    fn start_task(&self, start: TaskStart) {
+        let task = Box::into_raw(Box::new(tasks::Task::new(start))).cast();
+        if (self.api.background)(self.set, task) < 0 {
+            tasks::drop_task(task);
+            panic!("could not schedule native background task");
+        }
     }
     fn free(&self, v: JsRaw) {
         (self.api.free)(self.ctx, v);

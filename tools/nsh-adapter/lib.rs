@@ -52,6 +52,7 @@ pub struct Plugin {
     drop_task: Option<extern "C" fn(Ptr)>,
     open_context: extern "C" fn(Str) -> Ptr,
     close_context: unsafe extern "C" fn(Ptr),
+    trace_instance: unsafe extern "C" fn(Ptr, extern "C" fn(Ptr, Ptr), Ptr),
 }
 
 // All descriptor pointers refer to immutable, process-lifetime function
@@ -136,7 +137,7 @@ fn describe() -> Plugin {
         exports.push(export(class.name, 1, items));
     }
     Plugin {
-        abi: 2,
+        abi: 3,
         specifier: name(registry.specifier().unwrap()),
         declarations: name(&declarations(&registry, &[])),
         count: exports.len(),
@@ -147,11 +148,12 @@ fn describe() -> Plugin {
         drop_task: Some(tasks::drop_task),
         open_context,
         close_context,
+        trace_instance: host::callbacks::trace_instance,
     }
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn mini_nsh_plugin_v2() -> *const Plugin {
+pub extern "C" fn mini_nsh_plugin_v3() -> *const Plugin {
     static PLUGIN: OnceLock<Plugin> = OnceLock::new();
     catch_unwind(|| PLUGIN.get_or_init(describe) as *const Plugin).unwrap_or(std::ptr::null())
 }
@@ -186,7 +188,10 @@ extern "C" fn open_context(dir: Str) -> Ptr {
 }
 
 unsafe extern "C" fn close_context(ptr: Ptr) {
-    let _ = catch_unwind(|| drop(unsafe { Box::from_raw(ptr.cast::<ModuleContext>()) }));
+    let _ = catch_unwind(|| {
+        let context = unsafe { Box::from_raw(ptr.cast::<ModuleContext>()) };
+        context.system.locals.close_all();
+    });
 }
 
 fn guarded(host: &Call, call: impl FnOnce() -> Result<JsRaw, Thrown>) -> JsRaw {
@@ -202,7 +207,7 @@ fn guarded(host: &Call, call: impl FnOnce() -> Result<JsRaw, Thrown>) -> JsRaw {
 
 unsafe extern "C" fn invoke(host: &Call, target: &Target, task: &mut Ptr) -> JsRaw {
     guarded(host, || match target {
-        Target::Call(MemberCall::Sync(f)) => f(host),
+        Target::Call(MemberCall::Sync(f)) => host::callbacks::synchronous(|| f(host)),
         Target::Call(MemberCall::Async(f) | MemberCall::Start(f)) => {
             *task = Box::into_raw(Box::new(tasks::Task::new(f(host)?))).cast();
             Ok(host.undefined())

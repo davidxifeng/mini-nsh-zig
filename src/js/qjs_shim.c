@@ -3173,6 +3173,7 @@ void qjs_rt_destroy(NshQjsRuntime* rt) {
     JS_FreeValue(rt->ctx, rt->gpu);
     JS_FreeValue(rt->ctx, rt->keymap);
     for (MiniSet *set = rt->native_sets; set; set = set->next) {
+        native_detach(set);
         JS_FreeValue(rt->ctx, set->values);
         for (size_t i = 0; i < set->plugin->count; i++) JS_FreeValue(rt->ctx, set->types[i].proto);
     }

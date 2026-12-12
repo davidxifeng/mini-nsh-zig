@@ -8,6 +8,8 @@
 #include "quickjs.h"
 typedef struct MiniPlugin MiniPlugin;
 typedef struct MiniSet MiniSet;
+typedef struct MiniCall MiniCall;
+typedef JSValue (*MiniClosure)(void*, const MiniCall*);
 
 typedef struct {
     const char *name;
@@ -44,9 +46,23 @@ typedef struct {
     void* (*instance)(MiniSet*, JSValue);
     JSValue (*wrap)(MiniSet*, const char*, size_t, void*);
     JSValue (*fail)(JSContext*, uint32_t, const char*, size_t);
+    // v3. Retained values are invalidated before the VM is destroyed.
+    // A borrowed call holds the retained value in self, until release.
+    void* (*hold)(MiniSet*, JSValue);
+    const MiniCall* (*borrow)(void*);
+    void (*release)(void*);
+    JSValue (*dup)(JSContext*, JSValue);
+    JSValue (*function)(MiniSet*, void*, MiniClosure, void (*drop)(void*));
+    int (*cleanup)(JSContext*, JSValue);
+    int (*enqueue)(JSContext*, JSValue);
+    JSValue (*call)(JSContext*, JSValue, JSValue, int, JSValue*);
+    JSValue (*exception)(JSContext*);
+    int (*is_promise)(JSValue);
+    JSValue (*then)(JSContext*, JSValue, JSValue, JSValue);
+    int (*background)(MiniSet*, void*);
 } MiniApi;
 
-typedef struct {
+struct MiniCall {
     const MiniApi *api;
     JSContext *ctx;
     MiniSet *set;
@@ -54,7 +70,7 @@ typedef struct {
     const JSValue *args;
     size_t argc;
     void *context; // v2, per module and VM
-} MiniCall;
+};
 
 typedef void (*MiniWake)(void*, uint64_t);
 struct MiniPlugin {
@@ -72,6 +88,8 @@ struct MiniPlugin {
     // v2. The data directory is borrowed for open_context only.
     void* (*open_context)(const char*);
     void (*close_context)(void*);
+    // v3. Visit only callbacks exclusively owned by this JS wrapper.
+    void (*trace_instance)(void*, void (*visit)(void*, void*), void*);
 };
 typedef const MiniPlugin* (*MiniLoad)(void);
 #endif

@@ -10,6 +10,10 @@ The same extension probe also runs Sakura’s original attachment service. It st
 
 The [conversation probe](../scripts/conversations.py) stages Sakura's original conversationStore.ts, sqliteConversationStore.ts and sqlite.ts. Each repository writes two identical attachments to a temporary data directory. A fresh process reads the saved chat from detached bytecode after the sources have been removed. The probe verifies deduplication by SHA-256, recovered attachment bytes, normalization of interrupted messages and FTS5 lookup. An independent SQLite read verifies the stored payload so a silent fallback to JSON fails the test.
 
+The [callback probe](../scripts/native_callbacks.py) loads an NSH module with a class that retains JS functions. It checks synchronous returns, ordered posts, asynchronous promise resolution and rejection with exception details, then confirms the next call succeeds. A loop creates 6,000 unreachable JS and native class cycles and checks that collection begins while a live instance stays callable. The host traces only uniquely owned class callbacks and invalidates handles at VM teardown.
+
+The [subscription probe](../tests/native/Subscriptions.tsx) in `scripts/extensions.py` loads Sakura's original SQLite wrapper, the Zig bridge and the audio extension. It subscribes to a named in-memory database and checks Unicode payloads, typed bytes, filtering, arrival order, repeated stops and teardown across a conditional remount. The audio listener is attached and stopped without recording. Both probes run from source and again after removing the staged source directory.
+
 ## Full application workflows
 
 - [mymd](../scripts/native_apps.py) loads a private vault through the original App.tsx. Each 58-step run checks the two-stop window gradient, the sidebar footer's top border, the three shadow layers around the clipped workspace, toolbar opacity on mouse entry and exit, edits Unicode text in TextKit, waits for autosave, checks the split Markdown preview, searches the vault and renames another note through the context menu. The test reads the files and preferences from disk and adds a newer note before restarting from bytecode to check selection recovery.
@@ -321,7 +325,7 @@ The trace matches the initial commit to offscreen mount 1. Asynchronous work suc
 
 ## Next acceptance checks
 
-1. **Native modules and application services.** Add native callback handles and native view registration.
+1. **Native modules and application services.** Add native view registration and support for module functions requiring a ModuleCx.
 2. **Project capabilities.** Extend the existing filesystem tests to cover cancellation and reload. Connect the remaining ambient services used by Sakura. Verify frame restoration and focus when reloading visible windows.
 3. **Desktop workflows.** Complete the base controls and text editing, focus, keyboard shortcuts, selection, IME and accessibility. Verify the settings window, menus and independent surface lifetimes. Keep automated checks offscreen.
 4. **GPU and media.** Verify model-specific cheek deformation, GPU callbacks, playback and live pet gestures. Compare cold mount, scrolling, memory and frame timing with Native Shell on the same Mac.
