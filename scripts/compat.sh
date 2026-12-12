@@ -40,6 +40,9 @@ grep -q "missing export 'unknown' from 'one.js'" "$tmp/imports.err"
 grep -q "missing export 'missing' from 'nsh'" "$tmp/imports.err"
 grep -q '3 binding errors' "$tmp/imports.err"
 
+run_case tests/compat/MarkdownImages.tsx --viewport 240x160 --expect-frame "label:cover 0 0 48 24" \
+  --expect-text unresolved --expect-text invalid --click "18 10" --expect-text "image cover" \
+  --click "18 10" --expect-text "link #target"
 run_case tests/compat/MarkdownStream.tsx --expect-text par --press-id advance --expect-text partial \
   --press-id advance --expect-text "See here" --press-id advance --expect-text "**literal" \
   --press-id advance --expect-text Final

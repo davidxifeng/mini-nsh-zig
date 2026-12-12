@@ -631,6 +631,7 @@ declare module "nsh/base" {
     selectable?: boolean;
     links?: "open" | "report";
     onLinkPress?: (event: TextViewLinkPressEvent) => void;
+    onImagePress?: (event: TextViewImage) => void;
     codeBlockActions?: readonly TextViewCodeAction[];
     onCodeBlockAction?: (event: TextViewCodeActionEvent) => void;
     streamingCaret?: JSX.Element;

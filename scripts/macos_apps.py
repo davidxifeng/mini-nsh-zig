@@ -162,6 +162,15 @@ def pixels(archive):
             assert len(logo.getcolors(1000000)) > 40, "missing raster logo"
 
 
+def markdown_pixels(archive):
+    shot = archive.with_suffix(".png")
+    run("--headless", "--bytecode", archive, "--viewport", "120x100", "--screenshot", shot)
+    with Image.open(shot) as png:
+        scale = png.width // 120
+        logo = png.convert("RGB").crop((0, 0, 64 * scale, 64 * scale))
+        assert len(logo.getcolors(1000000)) > 40, "missing Markdown image"
+
+
 def slider_pixels(archive):
     shot = archive.with_suffix(".png")
     for fraction in (0.25, 0.75):
@@ -378,6 +387,13 @@ mount(() => <View testID="dark" onPress={() => setColorScheme("dark")}>
 </View>);
 """, ["--expect-text", "light #1a1a1aff 8", "--press-id", "dark", "--expect-text", "dark #e5e9f0ff 8"],
           lambda root: copy(root, "mymd", "nsh.json", "theme.json"))
+    probe(directory, "mymd-markdown-image", """
+import { mount } from "nsh";
+import { TextView } from "nsh/base";
+import logo from "./assets/app-logos/thread.png";
+mount(() => <TextView markdown={"![Thread](" + logo.url + ")"} styles={{image:{width:64}}}/>);
+""", ["--viewport", "120x100", "--expect-frame", "label:Thread 0 0 64 64"],
+          lambda root: copy(root, "mymd", "assets/app-logos/thread.png"), markdown_pixels)
     probe(directory, "sakura-markdown", r"""
 import { mount, signal, View } from "nsh";
 import { MarkdownView } from "./src/ui/MarkdownView";

@@ -23,6 +23,13 @@ extern fn qjs_storage_string(out: *anyopaque, index: c_int, bytes: [*]const u8, 
 extern fn qjs_system_dark() bool;
 const NshQjsRuntime = opaque {};
 
+export fn nsh_document_size(userdata: ?*anyopaque, src: [*]const u8, len: usize, result: *[2]f64) bool {
+    const rt = QuickJsRuntime.fromPtr(userdata);
+    const size = @import("assets.zig").documentSize(rt.alloc, rt.core.assets, src[0..len]) orelse return false;
+    result.* = .{ size.width, size.height };
+    return true;
+}
+
 export fn nsh_rich_text(userdata: ?*anyopaque, id: u32, ptr: [*]const u8, len: usize, runs: [*]const ops.TextRun, count: usize) bool {
     QuickJsRuntime.fromPtr(userdata).core.pushOp(.{ .set_text = .{
         .id = id,

@@ -99,3 +99,23 @@ done:
     JS_FreeCString(ctx, text);
     return result;
 }
+
+extern bool nsh_document_size(void *, const char *, size_t, double *);
+static JSValue js_document_size(JSContext *ctx, JSValue self, int argc, JSValue *argv) {
+    if (argc < 1 || !JS_IsString(argv[0])) return JS_NULL;
+    size_t len;
+    const char *url = JS_ToCStringLen(ctx, &len, argv[0]);
+    if (!url) return JS_EXCEPTION;
+    double dims[2];
+    bool valid = nsh_document_size(get_rt(ctx)->userdata, url, len, dims);
+    JS_FreeCString(ctx, url);
+    if (!valid) return JS_NULL;
+    JSValue size = JS_NewObject(ctx);
+    if (JS_IsException(size)) return size;
+    if (JS_DefinePropertyValueStr(ctx, size, "width", JS_NewFloat64(ctx,dims[0]), JS_PROP_C_W_E) < 0 ||
+        JS_DefinePropertyValueStr(ctx, size, "height", JS_NewFloat64(ctx,dims[1]), JS_PROP_C_W_E) < 0) {
+        JS_FreeValue(ctx, size);
+        return JS_EXCEPTION;
+    }
+    return size;
+}

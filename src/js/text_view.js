@@ -1,7 +1,7 @@
 // Embedded with base.js. A List row can supply its existing document slice,
 // sharing the parse with navigation, search and statistics.
 import { Clipboard, openUrl } from "nsh";
-import { parseMarkdown, bindText, richText, setText } from "nsh:rt";
+import { parseMarkdown, bindText, richText, setText, documentSize } from "nsh:rt";
 
 function inlineText(content) {
   let result = "";
@@ -117,8 +117,54 @@ function formatText(block, styles, selectable, register) {
   return {text,runs};
 }
 
+// A standalone paragraph image can use the existing native Image cache. Keep
+// inline images and unresolved sources readable via their alt text.
+function displayBlocks(doc) {
+  const blocks = documentBlocks(doc);
+  let result;
+  for (let i = 0; i < blocks.length; ++i) {
+    const b = blocks[i];
+    if (b.type !== "paragraph" || b.content.length !== 1) continue;
+    const first = b.content[0];
+    const link = first.type === "link" && first.content.length === 1 ? first : null;
+    const item = link ? link.content[0] : first;
+    if (item.type !== "image") continue;
+    const size = documentSize(item.src);
+    if (!size) continue;
+    if (!result) result = blocks.slice();
+    result[i] = {type:"picture", item, size, link};
+  }
+  return result ?? blocks;
+}
+
+function picture(props, current) {
+  const node = element("image");
+  bindProp(node,"src",() => ({url:current().item.src,size:current().size}));
+  bindProp(node,"class",() => props.classes?.image ?? "");
+  bindProp(node,"style",() => {
+    const {width,height} = current().item;
+    return {maxWidth:"100%",width,height,...props.styles?.image};
+  });
+  bindProp(node,"accessibilityLabel",() => current().item.alt ?? current().item.title ?? "");
+  if (current().link || "onImagePress" in props) prop(node,"onPress",() => {
+    const {item,link} = current();
+    if (link) followTextLink(props,link.url,0);
+    else {
+      const {type,...image} = item;
+      props.onImagePress?.(image);
+    }
+  });
+  return node;
+}
+
+function followTextLink(props,url,mods) {
+  props.onLinkPress?.({url,modifiers:{control:!!(mods&1),alt:!!(mods&2),shift:!!(mods&4),platform:!!(mods&8),altGraph:false}});
+  if (props.links === "open" && /^[a-z][a-z0-9+.-]*:/i.test(url)) openUrl(url);
+}
+
 function textBlock(props, current) {
   const type = current().type;
+  if (type === "picture") return picture(props,current);
   if (type === "rule") {
     const rule = createView();
     bindProp(rule,"style",() => ({height:1,backgroundColor:props.styles?.rule?.borderTopColor ?? "#80808060",...props.styles?.rule}));
@@ -140,9 +186,7 @@ function textBlock(props, current) {
   function press(value) {
     const url = links?.get(Number(value) & 0xfffffff);
     if (!url) return;
-    const mods = Number(value) >>> 28;
-    props.onLinkPress?.({url,modifiers:{control:!!(mods&1),alt:!!(mods&2),shift:!!(mods&4),platform:!!(mods&8),altGraph:false}});
-    if (props.links === "open" && /^[a-z][a-z0-9+.-]*:/i.test(url)) openUrl(url);
+    followTextLink(props,url,Number(value) >>> 28);
   }
   effect(() => {
     const b = current();
@@ -225,7 +269,7 @@ function blockReader(props) {
       previous = undefined;
       offset = 0;
       prefix = [];
-      return documentBlocks(doc ?? TextView.parse(props.markdown ?? "",options));
+      return displayBlocks(doc ?? TextView.parse(props.markdown ?? "",options));
     }
     const source = props.markdown ?? "", next = markdownFlags(options);
     if (flags !== next || previous === undefined || !source.startsWith(previous)) {
@@ -245,7 +289,7 @@ function blockReader(props) {
     }
     previous = source;
     flags = next;
-    const blocks = prefix.length ? prefix.concat(documentBlocks(tail)) : documentBlocks(tail);
+    const blocks = prefix.length ? prefix.concat(displayBlocks(tail)) : displayBlocks(tail);
     if (tail._keep) {
       offset += tail._offset;
       prefix = blocks.slice(0,prefix.length+tail._keep);
@@ -258,7 +302,7 @@ export function TextView(props) {
   const view = root(props, () => [props.class ?? props.className, props.classes?.root].join(" "),
     () => ({gap:8, ...props.styles?.root, ...props.style}));
   each(view, blockReader(props),
-    (b,i) => i + ":" + b.type, block => textBlock(props,block), true);
+    (b,i) => i + ":" + b.type + (b.link ? ":link" : ""), block => textBlock(props,block), true);
   if ("streamingCaret" in props)
     cond(view, () => !!props.options?.streaming, () => props.streamingCaret);
   return view;

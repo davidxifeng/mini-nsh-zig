@@ -108,3 +108,22 @@ pub fn module(graph: anytype, key: []const u8, kind: Kind) ![:0]const u8 {
     const scale = ratio orelse 1;
     return std.fmt.allocPrintSentinel(a, "export default {{url:{s},size:{{width:{d},height:{d}}}{s}}};", .{ url, base.width / scale, base.height / scale, extra }, 0);
 }
+
+/// Markdown images may only refer to bytes already provided by the app.
+/// Inspect dimensions without constructing an NSImage on the Engine thread.
+pub fn documentSize(alloc: Allocator, assets: ?*const @import("../core/assets.zig").Store, url: []const u8) ?Size {
+    if (std.mem.startsWith(u8, url, "asset:/")) {
+        const asset = (assets orelse return null).image(url, 1) orelse return null;
+        return size(url, asset.bytes) catch null;
+    }
+    if (!std.mem.startsWith(u8, url, "data:image/")) return null;
+    const mime, const encoded = std.mem.cut(u8, url[11..], ";base64,") orelse return null;
+    if (mime.len == 0 or mime.len > 64) return null;
+    const decoder = std.base64.standard.Decoder;
+    const len = decoder.calcSizeForSlice(encoded) catch return null;
+    if (len == 0 or len > 48 * 1024 * 1024) return null;
+    const data = alloc.alloc(u8, len) catch return null;
+    defer alloc.free(data);
+    decoder.decode(data, encoded) catch return null;
+    return size(if (eql(u8, mime, "svg+xml")) "document.svg" else "document", data) catch null;
+}
