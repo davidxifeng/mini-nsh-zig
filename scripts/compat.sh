@@ -414,11 +414,11 @@ run_case tests/compat/ListSlots.tsx --expect-text Header --expect-text Empty --e
   --press-id more --expect-frame 'parent:tail 0 195 200 30' --press-id one --expect-absent Line \
   --expect-frame 'parent:tail 0 60 200 30' --press-id clear --expect-text Empty --press-id grow \
   --expect-frame 'parent:tail 0 55 200 30'
-run_case tests/compat/ListPaced.tsx --expect-text 'Row 2' --expect-absent 'Row 3' \
+run_case tests/compat/ListPaced.tsx --expect-text 'Row 2' --expect-label 'cell-2 Item 2' --expect-absent 'Row 3' \
   --next-frame --expect-text 'Row 6' --expect-absent 'Row 7' \
-  --scroll-id 'feed 800' --expect-text 'Row 22' --expect-absent 'Row 23' \
+  --scroll-id 'feed 800' --expect-text 'Row 22' --expect-label 'cell-22 Item 22' --expect-absent 'Row 23' \
   --next-frame --expect-text 'Row 26' --expect-absent 'Row 19' \
-  --scroll-id 'feed 400' --expect-text 'Row 10' --expect-absent 'Row 9' \
+  --scroll-id 'feed 400' --expect-text 'Row 10' --expect-label 'cell-10 Item 10' --expect-absent 'Row 9' \
   --next-frame --expect-text 'Row 6' --expect-absent 'Row 13' \
   --next-frame --next-frame --expect-text 'Row 4' --expect-text 'Row 18'
 run_case tests/compat/ListAnchor.tsx --expect-text '0 starts 0 ends' --scroll-id 'messages 65' \

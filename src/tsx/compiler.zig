@@ -1778,6 +1778,10 @@ fn isReactiveExpr(expr: []const u8) bool {
             while (i < expr.len) : (i += 1) {
                 if (expr[i] == '\\') {
                     i += 1;
+                } else if (q == '`' and expr[i] == '$' and i + 1 < expr.len and expr[i + 1] == '{') {
+                    // An interpolation may read a signal, including through a
+                    // getter on a recycled list row. Let the graph track it.
+                    return true;
                 } else if (expr[i] == q) break;
             }
             continue;
