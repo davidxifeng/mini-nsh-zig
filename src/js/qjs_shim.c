@@ -84,7 +84,7 @@ struct NshQjsRuntime {
     JSValue picker;
     struct CanvasRecorder *recording;
     JSValue keymap, gpu;
-    JSValue splitter_handlers, scroll_handlers, legacy_scroll_handlers, layout_handlers, gpu_event_handlers, ready_handlers, animation_replies, animate_style, animate_uniforms, animate_layout, animated_views;
+    JSValue splitter_handlers, scroll_handlers, legacy_scroll_handlers, layout_handlers, component_event_handlers, ready_handlers, animation_replies, animate_style, animate_uniforms, animate_layout, animated_views;
     JSValue image_handlers[4];
     JSValue input_events[NshInputEventCount];
     JSValue touch_dispatch, touch_handlers[NshPointerPhaseCount];
@@ -1830,7 +1830,7 @@ static JSValue js_input_ref(JSContext* ctx, JSValue self, int argc, JSValue* arg
     return JS_UNDEFINED;
 }
 
-static JSValue set_node_ref(JSContext* ctx, uint32_t id, JSValue target, bool list, bool scroll, bool input) {
+static JSValue set_node_ref(JSContext* ctx, uint32_t id, JSValue target, bool list, bool scroll, bool input, JSValue command) {
     if (JS_IsUndefined(target) || JS_IsNull(target)) return JS_UNDEFINED;
     NshQjsRuntime* rt = get_rt(ctx);
     NshSignalData* signal = JS_GetOpaque(target, rt->signal_class_id);
@@ -1843,6 +1843,11 @@ static JSValue set_node_ref(JSContext* ctx, uint32_t id, JSValue target, bool li
     }
     JSValue key = JS_NewUint32(ctx, id);
     if (JS_DefinePropertyValueStr(ctx, node, "animateLayout", JS_DupValue(ctx, rt->animate_layout), 0) < 0) {
+        JS_FreeValue(ctx, node);
+        return JS_EXCEPTION;
+    }
+    if (JS_IsFunction(ctx, command) &&
+        JS_DefinePropertyValueStr(ctx, node, "command", JS_DupValue(ctx, command), 0) < 0) {
         JS_FreeValue(ctx, node);
         return JS_EXCEPTION;
     }
@@ -1900,7 +1905,7 @@ static JSValue js_rt_prop(JSContext* ctx, JSValue this_val, int argc, JSValue* a
     if (!name) return JS_EXCEPTION;
     if (!strcmp(name, "ref")) {
         JS_FreeCString(ctx, name);
-        return set_node_ref(ctx, id, argv[2], argc > 3 && JS_IsBool(argv[3]) && JS_ToBool(ctx, argv[3]), argc > 3 && JS_IsString(argv[3]), argc > 3 && JS_IsNumber(argv[3]));
+        return set_node_ref(ctx, id, argv[2], argc > 3 && JS_IsBool(argv[3]) && JS_ToBool(ctx, argv[3]), argc > 3 && JS_IsString(argv[3]), argc > 3 && JS_IsNumber(argv[3]), argc > 3 ? argv[3] : JS_UNDEFINED);
     }
     apply_rt_prop(ctx, rt, id, name, argv[2]);
     JS_FreeCString(ctx, name);
@@ -3070,7 +3075,7 @@ NshQjsRuntime* qjs_rt_create(const NshJsHostCallbacks* cbs, void* userdata, size
     for (int i = 0; i < 4; i++) rt->image_handlers[i] = JS_UNDEFINED;
     for (int i = 0; i < NshPointerPhaseCount; i++) rt->touch_handlers[i] = JS_UNDEFINED;
     for (int i = 0; i < NshInputEventCount; i++) rt->input_events[i] = JS_UNDEFINED;
-    rt->shell_handler = rt->popup_handler = rt->menu_handler = rt->splitter_handlers = rt->scroll_handlers = rt->legacy_scroll_handlers = rt->animate_uniforms = rt->animate_layout = rt->animate_style = rt->animated_views = rt->animation_replies = rt->touch_dispatch = rt->gpu_event_handlers = rt->ready_handlers = rt->layout_handlers = rt->keymap = rt->gpu = JS_UNDEFINED;
+    rt->shell_handler = rt->popup_handler = rt->menu_handler = rt->splitter_handlers = rt->scroll_handlers = rt->legacy_scroll_handlers = rt->animate_uniforms = rt->animate_layout = rt->animate_style = rt->animated_views = rt->animation_replies = rt->touch_dispatch = rt->component_event_handlers = rt->ready_handlers = rt->layout_handlers = rt->keymap = rt->gpu = JS_UNDEFINED;
     rt->cbs = *cbs;
     rt->userdata = userdata;
 
@@ -3166,7 +3171,7 @@ void qjs_rt_destroy(NshQjsRuntime* rt) {
     JS_FreeValue(rt->ctx, rt->menu_handler);
     JS_FreeValue(rt->ctx, rt->splitter_handlers);
     for (int i = 0; i < 4; i++) JS_FreeValue(rt->ctx, rt->image_handlers[i]);
-    JS_FreeValue(rt->ctx, rt->gpu_event_handlers);
+    JS_FreeValue(rt->ctx, rt->component_event_handlers);
     JS_FreeValue(rt->ctx, rt->ready_handlers);
     JS_FreeValue(rt->ctx, rt->scroll_handlers);
     JS_FreeValue(rt->ctx, rt->legacy_scroll_handlers);
@@ -3351,7 +3356,7 @@ void qjs_rt_remove_handlers(NshQjsRuntime* rt, uint32_t node_id) {
     remove_indexed(rt->ctx, rt->animated_views, node_id);
     remove_indexed(rt->ctx, rt->splitter_handlers, node_id);
     for (int i = 0; i < 4; i++) remove_indexed(rt->ctx, rt->image_handlers[i], node_id);
-    remove_indexed(rt->ctx, rt->gpu_event_handlers, node_id);
+    remove_indexed(rt->ctx, rt->component_event_handlers, node_id);
     remove_indexed(rt->ctx, rt->ready_handlers, node_id);
     remove_indexed(rt->ctx, rt->scroll_handlers, node_id);
     remove_indexed(rt->ctx, rt->legacy_scroll_handlers, node_id);

@@ -743,9 +743,16 @@ declare module "nsh" {
     props: readonly (keyof P & string)[];
     events?: readonly (keyof E & string)[];
   }
-  export type GpuViewProps<P, E = {}> = ViewProps & {
+  export interface NativeComponentRef extends ViewRef {
+    command(name: string, args?: unknown): void;
+  }
+  export type NativeComponentProps<P, E = {}> = Omit<ViewProps, "children" | "ref"> & {
+    ref?: Ref<NativeComponentRef>;
+  } & RendererProps<P> & NativeEventHandlers<E>;
+  export type GpuViewProps<P, E = {}> = ViewProps & RendererProps<P> & NativeEventHandlers<E>;
+  type RendererProps<P> = {
     [K in keyof P]: NonNullable<P[K]> extends number ? P[K] | AnimatedNode : P[K];
-  } & NativeEventHandlers<E>;
+  };
   type TextValue = string | number | null | undefined;
   type TextChild = TextValue | JSX.Element | (() => TextValue);
   export interface TextProps extends CommonProps<TextStyle, TextRef> {
@@ -1002,6 +1009,7 @@ declare module "nsh" {
   export function mount(root: () => JSX.Element): void;
   export function Canvas(props: CanvasProps): JSX.Element;
   export function Shader(props: ShaderProps): JSX.Element;
+  export function nativeComponent<P extends object = {}, E extends object = {}>(name: string, spec: NativeComponentSpec<P, E>): Component<NativeComponentProps<P, E>>;
   export function gpuView<P extends object = {}, E extends object = {}>(name: string, spec: NativeComponentSpec<P, E>): Component<GpuViewProps<P, E>>;
   export function shadersAvailable(): boolean;
   export function View(props: ViewProps): JSX.Element;

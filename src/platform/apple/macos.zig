@@ -462,7 +462,7 @@ pub const MacosBackend = struct {
         const self: *MacosBackend = @ptrCast(@alignCast(userdata.?));
         if (self.engine_ptr) |eng| {
             const json = eng.alloc.dupeSentinel(u8, data[0..len], 0) catch return;
-            eng.postSurfaceEvent(self.generation, .{ .gpu_event = .{ .id = id, .json = json } });
+            eng.postSurfaceEvent(self.generation, .{ .component_event = .{ .id = id, .json = json } });
             if (self.offscreen) self.test_ready = true;
         }
     }
@@ -668,8 +668,8 @@ pub const MacosBackend = struct {
                         ins.portal_root,
                     ),
                     .remove => |rem| macos_c.macos_view_remove(self.surface, rem.id),
-                    .gpu => |g| {
-                        if (self.offscreen and g.ready_token != 0) self.test_wait_shader = true;
+                    .component => |g| {
+                        if (self.offscreen and g.ready_token != 0 and g.kind != .native) self.test_wait_shader = true;
                         macos_c.macos_gpu_set(self.surface, g.id, @backingInt(g.kind), g.ready_token, g.data.ptr, g.data.len);
                     },
                     .delete => |del| macos_c.macos_view_delete(self.surface, del.id),

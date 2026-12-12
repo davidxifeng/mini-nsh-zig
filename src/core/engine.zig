@@ -31,7 +31,8 @@ pub const UiEvent = union(enum) {
     displays: []const u8,
     accessibility: u8,
     image_load: ops.ImageLoad,
-    gpu_event: struct { id: ops.NodeId, json: [:0]const u8 },
+    component_size: struct { id: ops.NodeId, width: f32, height: f32 },
+    component_event: struct { id: ops.NodeId, json: [:0]const u8 },
     shader_ready: struct { id: ops.NodeId, token: u32 },
     touch: Touch,
     splitter: @import("resizable.zig").Event,
@@ -356,7 +357,7 @@ pub const Engine = struct {
 
     fn freeEvent(self: *Engine, ev: UiEvent) void {
         switch (ev) {
-            .gpu_event => |event| self.alloc.free(event.json),
+            .component_event => |event| self.alloc.free(event.json),
             .displays => |json| self.alloc.free(json),
             .storage_change => |change| change.deinit(self.alloc),
             .host_delivery => |message| message.deinit(self.alloc),
@@ -694,13 +695,18 @@ pub const Engine = struct {
                 if (node.image_revision != event.revision or !node.event_mask.image_load) return;
                 if (self.core.image_load) |hook| hook.run(hook.ptr, event);
             },
-            .gpu_event => |event| {
+            .component_size => |size| self.core.pushOp(.{ .component_size = .{
+                .id = size.id,
+                .width = size.width,
+                .height = size.height,
+            } }) catch {},
+            .component_event => |event| {
                 // remove() can temporarily detach an entire branch without
                 // disposing its JS handlers. Skip late frames until reinserted.
                 var node = self.core.getNode(event.id) orelse return;
                 while (node.parent) |id| node = self.core.getNode(id) orelse return;
                 if (!self.core.visibleRoot(node.id)) return;
-                if (self.core.gpu_event) |hook| hook.run(hook.ptr, event.id, event.json);
+                if (self.core.component_event) |hook| hook.run(hook.ptr, event.id, event.json);
             },
             .shader_ready => |event| if (self.core.shader_ready) |hook| hook.run(hook.ptr, event.id, event.token),
             .touch => |event| {

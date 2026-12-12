@@ -56,7 +56,7 @@ pub const TextEngine = struct {
 
 pub const MountItem = union(enum) {
     editor: ops.EditorUpdate,
-    gpu: ops.GpuUpdate,
+    component: ops.ComponentUpdate,
     create: struct { id: ops.NodeId, tag: ops.Tag },
     insert: struct { parent: ops.NodeId, child: ops.NodeId, before: ?ops.NodeId, portal_root: ops.NodeId = ops.ROOT_ID },
     remove: struct { id: ops.NodeId },

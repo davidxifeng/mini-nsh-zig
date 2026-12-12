@@ -684,7 +684,7 @@ extern fn qjs_rt_remove_handlers(rt: *NshQjsRuntime, node_id: u32) void;
 extern fn qjs_rt_dispatch_press(rt: *NshQjsRuntime, node_id: u32) void;
 extern fn qjs_rt_animation_reply(rt: *NshQjsRuntime, token: u32, value: f64, finished: bool) void;
 extern fn qjs_rt_image_load(rt: *NshQjsRuntime, id: u32, phase: u8, width: f64, height: f64) void;
-extern fn qjs_rt_gpu_event(rt: *NshQjsRuntime, id: u32, json: [*:0]const u8, len: usize) void;
+extern fn qjs_rt_component_event(rt: *NshQjsRuntime, id: u32, json: [*:0]const u8, len: usize) void;
 extern fn qjs_rt_shader_ready(rt: *NshQjsRuntime, id: u32, token: u32) void;
 extern fn qjs_rt_touch(rt: *NshQjsRuntime, event: *const core.touch.Event, history: [*]const core.touch.Event, count: usize, path: [*]const u32, len: usize) void;
 extern fn qjs_rt_splitter(rt: *NshQjsRuntime, id: u32, action: u8) void;
@@ -812,7 +812,7 @@ pub const QuickJsRuntime = struct {
         self.core.key_command = .{ .ptr = self, .run = keyCommand };
         self.core.animation_reply = .{ .ptr = self, .run = animationReply };
         self.core.image_load = .{ .ptr = self, .run = imageLoad };
-        self.core.gpu_event = .{ .ptr = self, .run = gpuEvent };
+        self.core.component_event = .{ .ptr = self, .run = componentEvent };
         self.core.shader_ready = .{ .ptr = self, .run = shaderReady };
         self.core.touch_action = .{ .ptr = self, .run = touchAction };
         self.core.splitter_action = .{ .ptr = self, .run = splitterAction };
@@ -853,7 +853,7 @@ pub const QuickJsRuntime = struct {
         self.core.key_command = null;
         self.core.animation_reply = null;
         self.core.image_load = null;
-        self.core.gpu_event = null;
+        self.core.component_event = null;
         self.core.shader_ready = null;
         self.core.touch_action = null;
         self.touch_path.deinit(self.alloc);
@@ -1069,17 +1069,17 @@ pub const QuickJsRuntime = struct {
         qjs_rt_image_load(fromPtr(ptr).qjs, event.id, @backingInt(event.phase), event.width, event.height);
     }
 
-    fn gpuEvent(ptr: *anyopaque, id: u32, json: [:0]const u8) void {
-        qjs_rt_gpu_event(fromPtr(ptr).qjs, id, json.ptr, json.len);
+    fn componentEvent(ptr: *anyopaque, id: u32, json: [:0]const u8) void {
+        qjs_rt_component_event(fromPtr(ptr).qjs, id, json.ptr, json.len);
     }
 
     fn shaderReady(ptr: *anyopaque, id: u32, token: u32) void {
         qjs_rt_shader_ready(fromPtr(ptr).qjs, id, token);
     }
 
-    export fn nsh_gpu_update(userdata: ?*anyopaque, id: u32, kind: u8, ready_token: u32, data: [*]const u8, len: usize) bool {
-        const tag = std.enums.fromInt(ops.GpuUpdate.Kind, kind) orelse return false;
-        fromPtr(userdata).core.pushOp(.{ .gpu = .{ .id = id, .kind = tag, .ready_token = ready_token, .data = data[0..len] } }) catch return false;
+    export fn nsh_component_update(userdata: ?*anyopaque, id: u32, kind: u8, ready_token: u32, data: [*]const u8, len: usize) bool {
+        const tag = std.enums.fromInt(ops.ComponentUpdate.Kind, kind) orelse return false;
+        fromPtr(userdata).core.pushOp(.{ .component = .{ .id = id, .kind = tag, .ready_token = ready_token, .data = data[0..len] } }) catch return false;
         return true;
     }
 

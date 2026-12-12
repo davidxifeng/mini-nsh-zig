@@ -2982,6 +2982,49 @@ test "quickjs: an error boundary releases nested owners and their event handlers
     }
 }
 
+test "quickjs: native components preserve mount order and size only unspecified dimensions" {
+    var mock = core.mount.MockTextEngine{};
+    var sink = RecordingSink.init(testing.allocator);
+    defer sink.deinit(mock.engine());
+    const eng = try core.engine.Engine.init(testing.allocator, .{ .w = 400, .h = 300 }, mock.engine(), sink.sink());
+    defer eng.deinit();
+    const qjs = try js.quickjs.QuickJsRuntime.init(testing.allocator, &eng.ui);
+    defer qjs.deinit();
+    try qjs.evalModule("badge.js",
+        \\import { nativeComponent, signal, mount } from "nsh";
+        \\const Badge = nativeComponent("app.badge", {props:["title"], events:["change"]});
+        \\const title = signal("桜"), ref = signal(null);
+        \\mount(() => Badge({ref, get title() {return title()}, style:{width:72}, onChange: v => title.set(v)}));
+        \\ref().command("check", {key:1});
+    );
+    _ = try eng.commitAndSubmit();
+    const expected = [_][]const u8{ "app.badge", "{\"title\":\"桜\"}", "[\"check\",{\"key\":1}]" };
+    const kinds = [_]core.ops.ComponentUpdate.Kind{ .native, .props, .command };
+    var i: usize = 0;
+    for (sink.lastBatch().items) |item| {
+        if (item != .component) continue;
+        try testing.expect(i < expected.len);
+        try testing.expectEqual(kinds[i], item.component.kind);
+        try testing.expectEqualStrings(expected[i], item.component.data);
+        i += 1;
+    }
+    try testing.expectEqual(expected.len, i);
+    eng.postSurfaceEvent(0, .{ .component_size = .{ .id = 2, .width = 100, .height = 23 } });
+    eng.postSurfaceEvent(0, .{ .component_event = .{ .id = 2, .json = try eng.alloc.dupeSentinel(u8, "[\"change\",null]", 0) } });
+    _ = try eng.stepReady();
+    try qjs.checkCallbacks();
+    const frame = eng.core.getNode(2).?.last_frame.?;
+    try testing.expectEqual(72, frame.w);
+    try testing.expectEqual(23, frame.h);
+    var found = false;
+    for (sink.lastBatch().items) |item| {
+        if (item != .component) continue;
+        try testing.expectEqualStrings("{\"title\":null}", item.component.data);
+        found = true;
+    }
+    try testing.expect(found);
+}
+
 test "quickjs: gpuView events respect the active VM, declared names and node lifetime" {
     var mock = core.mount.MockTextEngine{};
     var sink = RecordingSink.init(testing.allocator);
@@ -3002,18 +3045,18 @@ test "quickjs: gpuView events respect the active VM, declared names and node lif
     );
     _ = try eng.commitAndSubmit();
     const sample = "[\"sampleReady\",{\"value\":1}]";
-    eng.postSurfaceEvent(1, .{ .gpu_event = .{ .id = 2, .json = try eng.alloc.dupeSentinel(u8, sample, 0) } });
-    eng.postSurfaceEvent(0, .{ .gpu_event = .{ .id = 2, .json = try eng.alloc.dupeSentinel(u8, "[\"constructor\",null]", 0) } });
-    eng.postSurfaceEvent(0, .{ .gpu_event = .{ .id = 2, .json = try eng.alloc.dupeSentinel(u8, sample, 0) } });
+    eng.postSurfaceEvent(1, .{ .component_event = .{ .id = 2, .json = try eng.alloc.dupeSentinel(u8, sample, 0) } });
+    eng.postSurfaceEvent(0, .{ .component_event = .{ .id = 2, .json = try eng.alloc.dupeSentinel(u8, "[\"constructor\",null]", 0) } });
+    eng.postSurfaceEvent(0, .{ .component_event = .{ .id = 2, .json = try eng.alloc.dupeSentinel(u8, sample, 0) } });
     try eng.stepPending(core.trace.now() + std.time.ns_per_s);
     try qjs.evalModule("unmount.js", "unmount();");
     _ = try eng.commitAndSubmit();
-    eng.postSurfaceEvent(0, .{ .gpu_event = .{ .id = 2, .json = try eng.alloc.dupeSentinel(u8, sample, 0) } });
+    eng.postSurfaceEvent(0, .{ .component_event = .{ .id = 2, .json = try eng.alloc.dupeSentinel(u8, sample, 0) } });
     try eng.stepPending(core.trace.now() + std.time.ns_per_s);
     for ([_][]const u8{ "restore();", "destroy();" }, 0..) |action, i| {
         try qjs.evalModule(if (i == 0) "restore.js" else "destroy.js", action);
         _ = try eng.commitAndSubmit();
-        eng.postSurfaceEvent(0, .{ .gpu_event = .{ .id = 2, .json = try eng.alloc.dupeSentinel(u8, sample, 0) } });
+        eng.postSurfaceEvent(0, .{ .component_event = .{ .id = 2, .json = try eng.alloc.dupeSentinel(u8, sample, 0) } });
         try eng.stepPending(core.trace.now() + std.time.ns_per_s);
     }
     try qjs.checkCallbacks();

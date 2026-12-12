@@ -768,8 +768,8 @@ pub const ChoiceLinks = extern struct {
     }
 };
 
-pub const GpuUpdate = struct {
-    pub const Kind = enum(u8) { renderer, shader, props, animated_props = 4 };
+pub const ComponentUpdate = struct {
+    pub const Kind = enum(u8) { renderer, shader, props, animated_props = 4, native, command };
     id: NodeId,
     kind: Kind,
     ready_token: u32 = 0,
@@ -797,7 +797,8 @@ pub const Op = union(enum) {
     zoom: @import("zoom.zig").Command,
     scroll_to: struct { id: NodeId, target: ScrollTarget, x: ?f32 = null, animated: bool = false },
     editor: EditorUpdate,
-    gpu: GpuUpdate,
+    component: ComponentUpdate,
+    component_size: struct { id: NodeId, width: f32, height: f32 },
     popup: @import("popup.zig").Config,
     splitter: @import("resizable.zig").Handle,
     slider: @import("slider.zig").Update,

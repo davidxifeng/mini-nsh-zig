@@ -52,7 +52,7 @@ const Node = struct {
     text_content: []u8 = &.{},
     text_runs: []ops.TextRun = &.{},
     image_src: []u8 = &.{},
-    image_size: mount.Size = .{ .w = 0, .h = 0 },
+    intrinsic_size: mount.Size = .{ .w = 0, .h = 0 },
     image_fit: ops.ImageFit = .contain,
     input_value: []u8 = &.{},
     input_placeholder: []u8 = &.{},
@@ -253,7 +253,7 @@ pub const Core = struct {
     tasks: @import("tasks.zig").Scheduler = .{},
     timing: ?*trace.Phases = null,
     image_load: ?struct { ptr: *anyopaque, run: *const fn (*anyopaque, ops.ImageLoad) void } = null,
-    gpu_event: ?struct { ptr: *anyopaque, run: *const fn (*anyopaque, ops.NodeId, [:0]const u8) void } = null,
+    component_event: ?struct { ptr: *anyopaque, run: *const fn (*anyopaque, ops.NodeId, [:0]const u8) void } = null,
     shader_ready: ?struct { ptr: *anyopaque, run: *const fn (*anyopaque, ops.NodeId, u32) void } = null,
     touch_action: ?struct { ptr: *anyopaque, run: *const fn (*anyopaque, Touch, []const Touch) void } = null,
     layout_event: ?struct { ptr: *anyopaque, queue: *const fn (*anyopaque, u32, mount.Rect) anyerror!void } = null,
@@ -443,13 +443,13 @@ pub const Core = struct {
                 };
                 try self.pending_ops.append(self.alloc, .{ .editor = .{ .id = update.id, .value = update.value, .data = copy } });
             },
-            .gpu => |update| {
+            .component => |update| {
                 const copy = try self.alloc.dupe(u8, update.data);
                 self.pending_strings.append(self.alloc, copy) catch |err| {
                     self.alloc.free(copy);
                     return err;
                 };
-                try self.pending_ops.append(self.alloc, .{ .gpu = .{ .id = update.id, .kind = update.kind, .ready_token = update.ready_token, .data = copy } });
+                try self.pending_ops.append(self.alloc, .{ .component = .{ .id = update.id, .kind = update.kind, .ready_token = update.ready_token, .data = copy } });
             },
             .set_label => |st| {
                 const copy = try self.alloc.dupe(u8, st.text);
@@ -1318,7 +1318,7 @@ pub const Core = struct {
                 };
                 try items.append(self.alloc, .{ .editor = .{ .id = update.id, .value = update.value, .data = copy } });
             },
-            .gpu => |update| {
+            .component => |update| {
                 if (self.getNode(update.id) == null) return;
                 // Keep changes ordered with create/delete, including a staged
                 // reload that reuses the same node IDs. No layout invalidation.
@@ -1327,7 +1327,7 @@ pub const Core = struct {
                     self.alloc.free(copy);
                     return err;
                 };
-                try items.append(self.alloc, .{ .gpu = .{ .id = update.id, .kind = update.kind, .ready_token = update.ready_token, .data = copy } });
+                try items.append(self.alloc, .{ .component = .{ .id = update.id, .kind = update.kind, .ready_token = update.ready_token, .data = copy } });
             },
             .create_template => |t| try self.createTemplate(t.id, t.template.nodes, items),
             .create => |c| {
@@ -1518,13 +1518,21 @@ pub const Core = struct {
                 self.taffy.markDirty(node.taffy_id);
                 self.markLayoutDirtyForNode(st.id);
             },
+            .component_size => |size| {
+                const node = self.getNodeMut(size.id) orelse return;
+                if (node.tag != .view or !std.math.isFinite(size.width) or !std.math.isFinite(size.height)) return;
+                const next = mount.Size{ .w = @max(0, size.width), .h = @max(0, size.height) };
+                if (std.meta.eql(node.intrinsic_size, next)) return;
+                node.intrinsic_size = next;
+                try self.applyEffectiveStyle(size.id, items);
+            },
             .set_image => |si| {
                 const node = self.getNodeMut(si.id) orelse return;
                 if (si.src) |src| {
                     const w = if (std.math.isFinite(si.width)) @max(0, si.width) else 0;
                     const h = if (std.math.isFinite(si.height)) @max(0, si.height) else 0;
-                    if (w != node.image_size.w or h != node.image_size.h) {
-                        node.image_size = .{ .w = w, .h = h };
+                    if (w != node.intrinsic_size.w or h != node.intrinsic_size.h) {
+                        node.intrinsic_size = .{ .w = w, .h = h };
                         try self.applyEffectiveStyle(si.id, items);
                     }
                     if (!std.mem.eql(u8, node.image_src, src)) {
@@ -2374,9 +2382,15 @@ pub const Core = struct {
             if (merged.height == .auto) merged.height = .{ .px = self.viewport.h };
         }
         if (merged.display != old_style.display) self.choices_dirty = true;
+        if (node.tag == .view) {
+            // A native control supplies each missing dimension independently.
+            const size = node.intrinsic_size;
+            if (merged.width == .auto and size.w > 0) merged.width = .{ .px = size.w };
+            if (merged.height == .auto and size.h > 0) merged.height = .{ .px = size.h };
+        }
         if (node.tag == .image) {
             if (!std.meta.eql(merged.tint_color, old_style.tint_color) or merged.object_fit != old_style.object_fit) node.image_dirty = true;
-            const size = node.image_size;
+            const size = node.intrinsic_size;
             if (size.w > 0 and size.h > 0) {
                 if (merged.width == .auto) merged.width = .{ .px = if (merged.height == .px) merged.height.px * size.w / size.h else size.w };
                 if (merged.height == .auto) merged.height = .{ .px = if (merged.width == .px) merged.width.px * size.h / size.w else size.h };
