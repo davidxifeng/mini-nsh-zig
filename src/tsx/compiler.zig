@@ -718,6 +718,7 @@ const Parser = struct {
         const tag_name = self.tagBinding(spelling);
         if (self.peek() == '<' and !self.skipTypeArgs()) return error.InvalidSyntax;
 
+        var has_spread = false;
         var attrs: std.ArrayList(Attr) = .empty;
         defer {
             for (attrs.items) |a| self.alloc.free(a.value_expr);
@@ -728,6 +729,24 @@ const Parser = struct {
             self.skipWs();
             if (self.startsWith("/>") or self.peek() == '>') break;
 
+            if (self.peek() == '{') {
+                if (std.mem.eql(u8, tag_name, "Each") or std.mem.eql(u8, tag_name, "If") or std.mem.eql(u8, tag_name, "List")) return error.InvalidSyntax;
+                self.pos += 1;
+                try self.skipWsAndComments(null);
+                if (!self.startsWith("...")) return error.InvalidSyntax;
+                self.pos += 3;
+                var expr: std.ArrayList(u8) = .empty;
+                defer expr.deinit(self.alloc);
+                self.jsx_allowed = true;
+                try self.compileUntil(&expr, '}');
+                if (self.peek() != '}') return error.UnexpectedEof;
+                if (!hasCodeContent(expr.items)) return error.InvalidSyntax;
+                self.pos += 1;
+                has_spread = true;
+                try attrs.ensureUnusedCapacity(self.alloc, 1);
+                attrs.appendAssumeCapacity(.{ .name = "", .value_expr = try expr.toOwnedSlice(self.alloc), .is_string = false });
+                continue;
+            }
             const aname_start = self.pos;
             while (self.pos < self.src.len and isIdentChar(self.src[self.pos])) : (self.pos += 1) {}
             const aname = self.src[aname_start..self.pos];
@@ -790,16 +809,12 @@ const Parser = struct {
                 "overlay";
             try out.print(self.alloc, "(() => {{\n  const _el{d} = __rt.element(\"{s}\");\n", .{ id, prim });
 
-            for (attrs.items) |attr| {
-                if (isEventAttr(attr.name) or attr.is_string or std.mem.eql(u8, attr.name, "ref")) {
-                    try out.print(self.alloc, "  __rt.prop(_el{d}, \"{s}\", {s});\n", .{ id, attr.name, attr.value_expr });
-                } else if (isZeroArgArrow(attr.value_expr)) {
-                    try out.print(self.alloc, "  __rt.bindProp(_el{d}, \"{s}\", {s});\n", .{ id, attr.name, attr.value_expr });
-                } else if (isReactiveExpr(attr.value_expr)) {
-                    try out.print(self.alloc, "  __rt.bindProp(_el{d}, \"{s}\", () => ({s}));\n", .{ id, attr.name, attr.value_expr });
-                } else {
-                    try out.print(self.alloc, "  __rt.prop(_el{d}, \"{s}\", {s});\n", .{ id, attr.name, attr.value_expr });
-                }
+            if (has_spread) {
+                try out.print(self.alloc, "  __rt.spread(_el{d}, ", .{id});
+                try self.emitProps(out, attrs.items, &.{}, true, true);
+                try out.appendSlice(self.alloc, ");\n");
+            } else {
+                for (attrs.items) |attr| try self.emitHostProp(out, id, attr);
             }
 
             if (std.mem.eql(u8, tag_name, "Text")) {
@@ -864,44 +879,71 @@ const Parser = struct {
                     item_h_expr = attr.value_expr;
                 } else if (std.mem.eql(u8, attr.name, "overscan")) {
                     overscan_expr = attr.value_expr;
-                } else if (isEventAttr(attr.name) or attr.is_string or std.mem.eql(u8, attr.name, "ref")) {
-                    try out.print(self.alloc, "  __rt.prop(_el{d}, \"{s}\", {s});\n", .{ id, attr.name, attr.value_expr });
-                } else if (isZeroArgArrow(attr.value_expr)) {
-                    try out.print(self.alloc, "  __rt.bindProp(_el{d}, \"{s}\", {s});\n", .{ id, attr.name, attr.value_expr });
-                } else if (isReactiveExpr(attr.value_expr)) {
-                    try out.print(self.alloc, "  __rt.bindProp(_el{d}, \"{s}\", () => ({s}));\n", .{ id, attr.name, attr.value_expr });
-                } else {
-                    try out.print(self.alloc, "  __rt.prop(_el{d}, \"{s}\", {s});\n", .{ id, attr.name, attr.value_expr });
-                }
+                } else try self.emitHostProp(out, id, attr);
             }
             const render_expr = try self.collapseEachRenderExpr(children.items);
             defer self.alloc.free(render_expr);
             try out.print(self.alloc, "  __rt.list(_el{d}, () => ({s}), {s}, {s}, {s});\n", .{ id, of_expr, item_h_expr, overscan_expr, render_expr });
             try out.print(self.alloc, "  return _el{d};\n}})()", .{id});
         } else {
-            // Custom PascalCase component: `__rt.component(Tag, { ... })`
-            try out.print(self.alloc, "__rt.component({s}, {{ ", .{spelling});
-            var first = true;
-            for (attrs.items) |attr| {
-                if (!first) try out.appendSlice(self.alloc, ", ");
-                first = false;
-                // A component runs once. Read dynamic values inside the consuming binding.
-                if (!attr.is_string and !isEventAttr(attr.name) and !isZeroArgArrow(attr.value_expr) and isReactiveExpr(attr.value_expr)) {
-                    try out.print(self.alloc, "get {s}() {{ return ({s}); }}", .{ attr.name, attr.value_expr });
-                } else {
-                    try out.print(self.alloc, "{s}: {s}", .{ attr.name, attr.value_expr });
-                }
-            }
-            if (children.items.len > 0) {
-                const ch_expr = try self.collapseChildrenExpr(children.items);
-                defer self.alloc.free(ch_expr);
-                if (!first) try out.appendSlice(self.alloc, ", ");
-                // Providers and components determine when their children mount.
-                try out.print(self.alloc, "get children() {{ return ({s}); }}", .{ch_expr});
-            }
-            try out.appendSlice(self.alloc, " })");
+            try out.print(self.alloc, "__rt.component({s}, ", .{spelling});
+            try self.emitProps(out, attrs.items, children.items, has_spread, false);
+            try out.append(self.alloc, ')');
         }
         return false;
+    }
+
+    fn emitHostProp(self: *Parser, out: *std.ArrayList(u8), id: u32, attr: Attr) CompileError!void {
+        if (isEventAttr(attr.name) or attr.is_string or std.mem.eql(u8, attr.name, "ref")) {
+            try out.print(self.alloc, "  __rt.prop(_el{d}, \"{s}\", {s});\n", .{ id, attr.name, attr.value_expr });
+        } else if (isZeroArgArrow(attr.value_expr)) {
+            try out.print(self.alloc, "  __rt.bindProp(_el{d}, \"{s}\", {s});\n", .{ id, attr.name, attr.value_expr });
+        } else if (isReactiveExpr(attr.value_expr)) {
+            try out.print(self.alloc, "  __rt.bindProp(_el{d}, \"{s}\", () => ({s}));\n", .{ id, attr.name, attr.value_expr });
+        } else {
+            try out.print(self.alloc, "  __rt.prop(_el{d}, \"{s}\", {s});\n", .{ id, attr.name, attr.value_expr });
+        }
+    }
+
+    // Only spreads need a descriptor merge. Adjacent explicit attributes form
+    // one object, preserving getter laziness and left-to-right precedence.
+    fn emitProps(self: *Parser, out: *std.ArrayList(u8), attrs: []const Attr, children: []const ChildNode, spread: bool, host: bool) CompileError!void {
+        if (spread and attrs.len == 1 and children.len == 0) {
+            try out.print(self.alloc, "({s})", .{attrs[0].value_expr});
+            return;
+        }
+        if (spread) try out.appendSlice(self.alloc, "__rt.merge(");
+        var open = false;
+        var first = true;
+        for (attrs) |attr| {
+            if (attr.name.len == 0) {
+                if (open) try out.appendSlice(self.alloc, " }");
+                if (!first) try out.appendSlice(self.alloc, ", ");
+                try out.print(self.alloc, "({s})", .{attr.value_expr});
+                open = false;
+            } else {
+                if (!first) try out.appendSlice(self.alloc, ", ");
+                if (!open) try out.appendSlice(self.alloc, "{ ");
+                open = true;
+                if (host and isZeroArgArrow(attr.value_expr) and !isEventAttr(attr.name) and !std.mem.eql(u8, attr.name, "ref")) {
+                    try out.print(self.alloc, "get {s}() {{ return ({s})(); }}", .{ attr.name, attr.value_expr });
+                } else if (!attr.is_string and !isEventAttr(attr.name) and !isZeroArgArrow(attr.value_expr) and isReactiveExpr(attr.value_expr)) {
+                    try out.print(self.alloc, "get {s}() {{ return ({s}); }}", .{ attr.name, attr.value_expr });
+                } else try out.print(self.alloc, "{s}: {s}", .{ attr.name, attr.value_expr });
+            }
+            first = false;
+        }
+        if (children.len > 0) {
+            if (!first) try out.appendSlice(self.alloc, ", ");
+            if (!open) try out.appendSlice(self.alloc, "{ ");
+            open = true;
+            try out.appendSlice(self.alloc, "get children() { return (");
+            try self.emitValues(children, out, false);
+            try out.appendSlice(self.alloc, "); }");
+        }
+        if (open) try out.appendSlice(self.alloc, " }");
+        if (first and !open) try out.appendSlice(self.alloc, "{}");
+        if (spread) try out.append(self.alloc, ')');
     }
 
     fn collapseChildrenExpr(self: *Parser, children: []const ChildNode) CompileError![]u8 {

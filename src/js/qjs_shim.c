@@ -1105,14 +1105,16 @@ static JSValue js_rt_bind_prop_cb(JSContext* ctx, JSValue this_val, int argc, JS
     uint32_t id = 0;
     JS_ToUint32(ctx, &id, func_data[0]);
     const char* name = JS_ToCString(ctx, func_data[1]);
-    JSValue val = JS_Call(ctx, func_data[2], JS_UNDEFINED, 0, NULL);
+    if (!name) return JS_EXCEPTION;
+    JSValue val = magic ? JS_GetPropertyStr(ctx, func_data[2], name)
+                        : JS_Call(ctx, func_data[2], JS_UNDEFINED, 0, NULL);
     if (JS_IsException(val)) {
-        if (name) JS_FreeCString(ctx, name);
+        JS_FreeCString(ctx, name);
         return val;
     }
-    if (name) apply_rt_prop(ctx, rt, id, name, val);
+    apply_rt_prop(ctx, rt, id, name, val);
     JS_FreeValue(ctx, val);
-    if (name) JS_FreeCString(ctx, name);
+    JS_FreeCString(ctx, name);
     return JS_UNDEFINED;
 }
 
@@ -1123,6 +1125,130 @@ static JSValue js_rt_bind_prop(JSContext* ctx, JSValue this_val, int argc, JSVal
     JSValue res = js_nsh_effect(ctx, JS_UNDEFINED, 1, &cb);
     JS_FreeValue(ctx, cb);
     return res;
+}
+
+// Copy descriptors, never values read through getters. The last occurrence
+// wins even when an earlier source was frozen or had a throwing getter.
+static void free_descriptor(JSContext* ctx, JSPropertyDescriptor* d) {
+    JS_FreeValue(ctx, d->value);
+    JS_FreeValue(ctx, d->getter);
+    JS_FreeValue(ctx, d->setter);
+}
+
+static int copy_props(JSContext* ctx, JSValue source, JSValue rest, JSValue keys, JSValue picked) {
+    if (!JS_IsObject(source)) return 0;
+    JSPropertyEnum* names;
+    uint32_t count;
+    int flags = JS_GPN_STRING_MASK | JS_GPN_SYMBOL_MASK | JS_GPN_ENUM_ONLY;
+    if (JS_GetOwnPropertyNames(ctx, &names, &count, source, flags) < 0) return -1;
+    int result = 0;
+    for (uint32_t i = 0; i < count; i++) {
+        JSAtom key = names[i].atom;
+        JSPropertyDescriptor d;
+        int found = JS_GetOwnProperty(ctx, &d, source, key);
+        if (found < 0) { result = -1; break; }
+        if (!found) continue;
+        JSValue target = !JS_IsUndefined(keys) && JS_HasProperty(ctx, keys, key) ? picked : rest;
+        int attrs = JS_PROP_HAS_CONFIGURABLE | JS_PROP_CONFIGURABLE |
+                    JS_PROP_HAS_ENUMERABLE | JS_PROP_ENUMERABLE | JS_PROP_THROW;
+        attrs |= (d.flags & JS_PROP_GETSET) ? JS_PROP_HAS_GET | JS_PROP_HAS_SET
+                                           : JS_PROP_HAS_VALUE | JS_PROP_HAS_WRITABLE | JS_PROP_WRITABLE;
+        int defined = JS_DefineProperty(ctx, target, key, d.value, d.getter, d.setter, attrs);
+        free_descriptor(ctx, &d);
+        if (defined < 0) { result = -1; break; }
+    }
+    JS_FreePropertyEnum(ctx, names, count);
+    return result;
+}
+
+static JSValue js_rt_merge(JSContext* ctx, JSValue self, int argc, JSValue* argv) {
+    JSValue result = JS_NewObject(ctx);
+    if (JS_IsException(result)) return result;
+    for (int i = 0; i < argc; i++) {
+        if (copy_props(ctx, argv[i], result, JS_UNDEFINED, JS_UNDEFINED) < 0) {
+            JS_FreeValue(ctx, result);
+            return JS_EXCEPTION;
+        }
+    }
+    return result;
+}
+
+static JSValue js_nsh_split(JSContext* ctx, JSValue self, int argc, JSValue* argv) {
+    if (argc < 2 || !JS_IsArray(argv[1])) return JS_ThrowTypeError(ctx, "split(props, keys)");
+    int64_t n;
+    if (JS_GetLength(ctx, argv[1], &n) < 0) return JS_EXCEPTION;
+    if (n > 1000000) return JS_ThrowRangeError(ctx, "Too many split keys");
+    // Null prototype gives constant-time membership even for inherited names.
+    JSValue keys = JS_NewObjectProto(ctx, JS_NULL);
+    if (JS_IsException(keys)) return keys;
+    JSValue pair[] = { JS_UNDEFINED, JS_UNDEFINED };
+    for (uint32_t i = 0; i < n; i++) {
+        JSValue key = JS_GetPropertyUint32(ctx, argv[1], i);
+        if (JS_IsException(key)) goto fail;
+        JSAtom atom = JS_ValueToAtom(ctx, key);
+        JS_FreeValue(ctx, key);
+        if (atom == JS_ATOM_NULL) goto fail;
+        int rc = JS_DefinePropertyValue(ctx, keys, atom, JS_TRUE, JS_PROP_C_W_E | JS_PROP_THROW);
+        JS_FreeAtom(ctx, atom);
+        if (rc < 0) goto fail;
+    }
+    for (int i = 0; i < 2; i++) {
+        pair[i] = JS_NewObject(ctx);
+        if (JS_IsException(pair[i])) goto fail;
+    }
+    if (copy_props(ctx, argv[0], pair[1], keys, pair[0]) < 0) goto fail;
+    JS_FreeValue(ctx, keys);
+    return JS_NewArrayFrom(ctx, 2, pair);
+fail:
+    JS_FreeValue(ctx, pair[0]);
+    JS_FreeValue(ctx, pair[1]);
+    JS_FreeValue(ctx, keys);
+    return JS_EXCEPTION;
+}
+
+// A static field takes the ordinary one-shot path. A getter subscribes just
+// its own binding. Never invoke a children getter to enumerate host props.
+static JSValue js_rt_spread(JSContext* ctx, JSValue self, int argc, JSValue* argv) {
+    if (argc < 2 || !JS_IsObject(argv[1])) return JS_UNDEFINED;
+    JSPropertyEnum* names;
+    uint32_t count;
+    JSValue props = argv[1];
+    if (JS_GetOwnPropertyNames(ctx, &names, &count, props, JS_GPN_STRING_MASK | JS_GPN_ENUM_ONLY) < 0)
+        return JS_EXCEPTION;
+    JSValue result = JS_UNDEFINED;
+    for (uint32_t i = 0; i < count; i++) {
+        JSAtom atom = names[i].atom;
+        const char* name = JS_AtomToCString(ctx, atom);
+        if (!name) { result = JS_EXCEPTION; break; }
+        bool skip = !strcmp(name, "children");
+        bool ref = !strcmp(name, "ref");
+        JS_FreeCString(ctx, name);
+        if (skip) continue;
+        JSPropertyDescriptor d;
+        int found = JS_GetOwnProperty(ctx, &d, props, atom);
+        if (found < 0) { result = JS_EXCEPTION; break; }
+        if (!found) continue;
+        JSValue key = JS_AtomToValue(ctx, atom);
+        if (JS_IsException(key)) {
+            result = JS_EXCEPTION;
+        } else if ((d.flags & JS_PROP_GETSET) && !ref) {
+            JSValue data[] = {argv[0], key, props};
+            JSValue fn = JS_NewCFunctionData(ctx, js_rt_bind_prop_cb, 0, 1, 3, data);
+            result = JS_IsException(fn) ? JS_EXCEPTION : js_nsh_effect(ctx, JS_UNDEFINED, 1, &fn);
+            JS_FreeValue(ctx, fn);
+        } else {
+            if (d.flags & JS_PROP_GETSET) d.value = JS_GetProperty(ctx, props, atom);
+            JSValue args[] = {argv[0], key, d.value};
+            result = JS_IsException(d.value) ? JS_EXCEPTION : js_rt_prop(ctx, JS_UNDEFINED, 3, args);
+        }
+        JS_FreeValue(ctx, key);
+        free_descriptor(ctx, &d);
+        if (JS_IsException(result)) break;
+        JS_FreeValue(ctx, result);
+        result = JS_UNDEFINED;
+    }
+    JS_FreePropertyEnum(ctx, names, count);
+    return result;
 }
 
 static JSValue js_rt_bind_text_cb(JSContext* ctx, JSValue this_val, int argc, JSValue* argv, int magic, JSValue* func_data) {
@@ -1697,6 +1823,8 @@ static const JSCFunctionListEntry nsh_rt_module_funcs[] = {
     JS_CFUNC_DEF("cond", 4, js_rt_cond),
     JS_CFUNC_DEF("each", 4, js_rt_each),
     JS_CFUNC_DEF("list", 5, js_rt_list),
+    JS_CFUNC_DEF("merge", 2, js_rt_merge),
+    JS_CFUNC_DEF("spread", 2, js_rt_spread),
     JS_CFUNC_DEF("component", 2, js_rt_component),
     JS_CFUNC_DEF("mount", 1, js_nsh_mount),
 };
@@ -1706,6 +1834,7 @@ static int nsh_rt_module_init(JSContext* ctx, JSModuleDef* m) {
 }
 
 static const JSCFunctionListEntry nsh_module_funcs[] = {
+    JS_CFUNC_DEF("split", 2, js_nsh_split),
     JS_CFUNC_DEF("signal", 1, js_nsh_signal),
     JS_CFUNC_DEF("effect", 1, js_nsh_effect),
     JS_CFUNC_DEF("computed", 1, js_nsh_computed),

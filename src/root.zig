@@ -1723,3 +1723,66 @@ test "tsx: fragments keep sibling order, skip wrappers and defer unused children
     try testing.expectError(error.MismatchedClosingTag, tsx.compile(alloc, "const x = <><Text /></View>;"));
     try testing.expectError(error.InvalidSyntax, tsx.compile(alloc, "const x = <View><If ? /></View>;"));
 }
+
+test "tsx: split and spread keep live getters, override lazily and update one binding" {
+    const alloc = testing.allocator;
+    var te = core.mount.MockTextEngine{};
+    var rec = RecordingSink.init(alloc);
+    defer rec.deinit(te.engine());
+    const eng = try core.engine.Engine.init(alloc, .{ .w = 320, .h = 160 }, te.engine(), rec.sink());
+    defer eng.deinit();
+    const rt = try js.quickjs.QuickJsRuntime.init(alloc, &eng.ui);
+    defer rt.deinit();
+    const code = try tsx.compile(alloc,
+        \\import { signal, mount, split, View, Text } from "nsh";
+        \\const n = signal(1);
+        \\const width = signal(40);
+        \\const ref = signal(null);
+        \\const sym = Symbol("id");
+        \\const base = Object.freeze({
+        \\  [sym]: 7,
+        \\  get label() { throw new Error("overwritten getter read"); },
+        \\  get style() { return { width: width() }; },
+        \\  onPress: () => n.update(v => v + 1)
+        \\});
+        \\let mounts = 0;
+        \\function Row(props) {
+        \\  const [own, rest] = split(props, ["label", sym]);
+        \\  if (own[sym] !== 7 || sym in rest || "label" in rest) throw Error("partition");
+        \\  mounts++;
+        \\  return <View {...rest} ref={ref}><Text>{own.label}:{mounts}</Text></View>;
+        \\}
+        \\mount(() => <Row {...base} label={n()} />);
+        \\if (ref()?.id !== 2) throw Error("ref");
+        \\for (const fail of [
+        \\  () => split(new Proxy({}, {ownKeys(){ throw Error("proxy"); }}), []),
+        \\  () => split({}, [{toString(){ throw Error("key"); }}]),
+        \\]) {
+        \\  let caught = false;
+        \\  try { fail(); } catch { caught = true; }
+        \\  if (!caught) throw Error("lost exception");
+        \\}
+        \\width.set(90);
+    );
+    defer alloc.free(code);
+    try rt.evalModule("props.js", code);
+    _ = try eng.commitAndSubmit();
+    try rt.checkCallbacks();
+    try testing.expectEqual(@as(f32, 90), eng.core.getNode(2).?.style.width.px);
+    try testing.expectEqualStrings("1:1", eng.core.getNode(3).?.text_content);
+    rt.dispatchPress(2);
+    const stats = try eng.commitAndSubmit();
+    try rt.checkCallbacks();
+    try testing.expectEqual(1, stats.ops_applied);
+    try testing.expectEqualStrings("2:1", eng.core.getNode(3).?.text_content);
+    try testing.expectEqual(4, eng.ui.next_id);
+}
+
+test "tsx: direct host attributes bypass spread helpers" {
+    const code = try tsx.compile(testing.allocator, "const x = <View class=\"p-1\" disabled={flag()} />;");
+    defer testing.allocator.free(code);
+    try testing.expect(std.mem.indexOf(u8, code, "__rt.spread") == null);
+    try testing.expect(std.mem.indexOf(u8, code, "__rt.merge") == null);
+    try testing.expect(std.mem.indexOf(u8, code, "__rt.bindProp") != null);
+    try testing.expectError(error.InvalidSyntax, tsx.compile(testing.allocator, "const x = <View {...} />;"));
+}

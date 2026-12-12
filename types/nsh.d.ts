@@ -60,6 +60,7 @@ declare module "nsh" {
     update(fn: (prev: T) => T): void;
   }
 
+  export function split<T extends object, K extends readonly (keyof T)[]>(props: T, keys: K): [Pick<T, K[number]>, Omit<T, K[number]>];
   export function signal<T>(initial: T): Signal<T>;
   export function effect(fn: () => void): void;
   export type Accessor<T> = () => T;
