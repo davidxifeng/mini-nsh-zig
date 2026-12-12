@@ -857,8 +857,8 @@ declare module "nsh/desktop" {
   export const isAvailable: boolean;
   export type MenuRole = "about" | "hide" | "hideOthers" | "showAll" | "quit" | "undo" | "redo" |
     "cut" | "copy" | "paste" | "selectAll" | "minimize" | "zoom" | "toggleFullScreen" | "close";
-  export interface MenuItem {
-    type?: "separator";
+  export type MenuItem = {type:"separator"} | {
+    destructive?: boolean;
     label?: string;
     role?: MenuRole;
     shortcut?: string;
@@ -867,11 +867,14 @@ declare module "nsh/desktop" {
     disabled?: boolean;
     symbol?: string;
     inline?: boolean;
-    submenu?: readonly MenuItem[];
+    submenu?: readonly (MenuItem | null | undefined | false)[];
     onSelect?: () => void;
   }
   export const Menu: {
-    setApplicationMenu(items: readonly MenuItem[] | null): void;
+    setApplicationMenu(items: readonly (MenuItem | null | undefined | false)[] | null): void;
+    popup(items: readonly (MenuItem | null | undefined | false)[], at?: {x:number; y:number}): Promise<void>;
+    perform(role: MenuRole): void;
+    setMenuBar(mode: "shown" | "autoHide"): void;
   };
   export interface DisplayBounds { origin: { x: number; y: number }; size: Size }
   export interface Display {

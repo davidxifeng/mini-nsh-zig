@@ -132,7 +132,7 @@ static const JSCFunctionListEntry clipboard_funcs[] = {
 };
 
 extern uint32_t nsh_menu_stroke(const char *, size_t);
-extern bool nsh_menu_publish(void *, const char *, size_t);
+extern bool nsh_menu_publish(void *, uint8_t, const char *, size_t);
 
 static JSValue js_menu_stroke(JSContext *ctx, JSValue self, int argc, JSValue *argv) {
     if (!argc || !JS_IsString(argv[0])) return JS_ThrowTypeError(ctx, "expected a menu shortcut");
@@ -148,26 +148,36 @@ static JSValue js_menu_stroke(JSContext *ctx, JSValue self, int argc, JSValue *a
 static JSValue js_publish_menu(JSContext *ctx, JSValue self, int argc, JSValue *argv) {
     NshQjsRuntime *rt = get_rt(ctx);
     if (argc < 2) return JS_ThrowTypeError(ctx, "expected menu and callback");
+    uint32_t kind = 0;
+    if (argc > 2 && (JS_ToUint32(ctx, &kind, argv[2]) || kind > 2)) return JS_ThrowTypeError(ctx, "invalid menu operation");
     JSValue fn = JS_IsFunction(ctx, argv[1]) ? capture_scope(ctx, argv[1]) : JS_UNDEFINED;
     if (JS_IsException(fn)) return fn;
     if (!JS_IsUndefined(argv[0])) {
         size_t len;
         const char *s = JS_ToCStringLen(ctx, &len, argv[0]);
         if (!s) { JS_FreeValue(ctx, fn); return JS_EXCEPTION; }
-        bool ok = nsh_menu_publish(rt->userdata, s, len);
+        bool ok = nsh_menu_publish(rt->userdata, kind, s, len);
         JS_FreeCString(ctx, s);
         if (!ok) { JS_FreeValue(ctx, fn); return JS_ThrowRangeError(ctx, "menu too large"); }
     }
-    JS_FreeValue(ctx, rt->menu_handler);
-    rt->menu_handler = fn;
+    if (kind == 2) JS_FreeValue(ctx, fn);
+    else {
+        JSValue *slot = kind ? &rt->popup_handler : &rt->menu_handler;
+        JS_FreeValue(ctx, *slot);
+        *slot = fn;
+    }
     return JS_UNDEFINED;
 }
 
-void qjs_rt_menu(NshQjsRuntime *rt, uint32_t tag) {
+void qjs_rt_menu(NshQjsRuntime *rt, bool popup, uint32_t tag) {
     JSContext *ctx = rt->ctx;
-    if (!JS_IsFunction(ctx, rt->menu_handler)) return;
+    JSValue fn = popup ? rt->popup_handler : rt->menu_handler;
+    if (!JS_IsFunction(ctx, fn)) return;
+    // Clear before dispatch. The selected action can open the next popup.
+    if (popup) rt->popup_handler = JS_UNDEFINED;
     JSValue arg = JS_NewUint32(ctx, tag);
-    JSValue result = invoke_callback(ctx, rt->menu_handler, 1, &arg);
+    JSValue result = invoke_callback(ctx, fn, 1, &arg);
+    if (popup) JS_FreeValue(ctx, fn);
     if (JS_IsException(result)) report_callback_error(ctx, "menu");
     JS_FreeValue(ctx, result);
     JS_FreeValue(ctx, arg);

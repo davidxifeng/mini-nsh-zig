@@ -334,7 +334,7 @@ const LayoutEvent = extern struct { id: u32, frame: [4]f32 };
 extern fn qjs_rt_after_layout(rt: *NshQjsRuntime, events: [*]const LayoutEvent, count: usize) void;
 extern fn qjs_rt_create(cbs: *const NshJsHostCallbacks, userdata: ?*anyopaque, mem_limit_bytes: usize) ?*NshQjsRuntime;
 extern fn qjs_rt_take_callback_failure(rt: *NshQjsRuntime) c_int;
-extern fn qjs_rt_menu(rt: *NshQjsRuntime, tag: u32) void;
+extern fn qjs_rt_menu(rt: *NshQjsRuntime, popup: bool, tag: u32) void;
 extern fn qjs_rt_drain_jobs(rt: *NshQjsRuntime) void;
 extern fn qjs_rt_destroy(rt: *NshQjsRuntime) void;
 extern fn qjs_rt_eval_module(
@@ -400,6 +400,7 @@ pub const QuickJsRuntime = struct {
     scheme_version: reactive.Signal(u64),
     file_service: files.Service = .{},
     menu_id: u64 = 0,
+    popup_id: u64 = 0,
     desktop: @import("desktop.zig").Pending = .{},
     dirs: Directories = .{},
     channel: core.host.Channel = .{},
@@ -1218,14 +1219,16 @@ pub const QuickJsRuntime = struct {
     var next_task = std.atomic.Value(u64).init(1);
 
     pub fn hasPendingNative(self: *QuickJsRuntime) bool {
-        return self.native_tasks.count() != 0 or self.file_service.pending.count() != 0 or self.desktop.tasks.count() != 0;
+        return self.native_tasks.count() != 0 or self.file_service.pending.count() != 0 or self.desktop.tasks.count() != 0 or self.popup_id != 0;
     }
 
     fn desktopReply(ptr: *anyopaque, reply: core.desktop.Reply) void {
         const self = fromPtr(ptr);
         if (reply.menu) |tag| {
-            if (reply.id != self.menu_id) return;
-            qjs_rt_menu(self.qjs, tag);
+            const popup = reply.id == self.popup_id;
+            if (!popup and reply.id != self.menu_id) return;
+            if (popup) self.popup_id = 0;
+            qjs_rt_menu(self.qjs, popup, tag);
         } else self.desktop.resolve(reply);
         qjs_rt_drain_jobs(self.qjs);
     }
@@ -1251,26 +1254,30 @@ pub const QuickJsRuntime = struct {
 
     // A bar lives across many selections. Keep only its latest callback
     // and one immutable description per commit, outside the promise queue.
-    export fn nsh_menu_publish(userdata: ?*anyopaque, data: [*]const u8, len: usize) bool {
+    export fn nsh_menu_publish(userdata: ?*anyopaque, kind: u8, data: [*]const u8, len: usize) bool {
         const self = fromPtr(userdata);
         const tree = self.core;
         if (len > 16 * 1024 * 1024) return false;
         const bytes = tree.alloc.dupe(u8, data[0..len]) catch return false;
         const id = next_task.fetchAdd(1, .monotonic);
-        const cmd = core.desktop.Request{ .op = .app_menu, .id = id, .value = bytes, .extra = "" };
-        for (tree.commands.items) |*pending| {
-            if (pending.op == .app_menu) {
-                pending.deinit(tree.alloc);
-                pending.* = cmd;
-                self.menu_id = id;
-                return true;
-            }
+        const op: core.desktop.Op = switch (kind) {
+            0 => .app_menu,
+            1 => .popup_menu,
+            else => .menu_role,
+        };
+        const cmd = core.desktop.Request{ .op = op, .id = id, .value = bytes, .extra = "" };
+        // A responder action is an ordering barrier. Coalesce consecutive
+        // updates to one menu without moving them across another command.
+        if (op != .menu_role and tree.commands.items.len != 0 and tree.commands.items[tree.commands.items.len - 1].op == op) {
+            const old = tree.commands.pop().?;
+            old.deinit(tree.alloc);
         }
         tree.commands.append(tree.alloc, cmd) catch {
             cmd.deinit(tree.alloc);
             return false;
         };
-        self.menu_id = id;
+        if (op == .app_menu) self.menu_id = id;
+        if (op == .popup_menu) self.popup_id = id;
         return true;
     }
 

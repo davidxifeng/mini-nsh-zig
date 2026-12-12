@@ -1,6 +1,6 @@
 const core = @import("mini_nsh").core;
 
-extern fn macos_set_menu(session: *?*anyopaque, surface: *anyopaque, data: [*]const u8, len: usize, ctx: *const Context) void;
+extern fn macos_set_menu(session: *?*anyopaque, surface: *anyopaque, kind: u8, data: [*]const u8, len: usize, ctx: *const Context) void;
 extern fn macos_menus_close(session: *anyopaque) void;
 extern fn macos_menu_key(session: *anyopaque, key: u8, mods: u8, editing: bool) bool;
 extern fn macos_test_menu(session: *anyopaque, data: [*]const u8, len: usize, choose: bool) bool;
@@ -109,8 +109,11 @@ pub const Service = struct {
         }
         for (batch.commands) |cmd| {
             var ctx = Context{ .engine = engine, .generation = batch.generation, .id = cmd.id };
-            if (cmd.op == .app_menu) {
-                if (self.surface) |surface| macos_set_menu(&self.menus, surface, cmd.value.ptr, cmd.value.len, &ctx);
+            if (cmd.op == .app_menu or cmd.op == .popup_menu or cmd.op == .menu_role) {
+                if (self.surface) |surface| {
+                    const kind: u8 = if (cmd.op == .app_menu) 0 else if (cmd.op == .popup_menu) 1 else 2;
+                    macos_set_menu(&self.menus, surface, kind, cmd.value.ptr, cmd.value.len, &ctx);
+                } else if (cmd.op == .popup_menu) nsh_menu_chosen(&ctx, 0);
                 continue;
             }
             if (cmd.op == .alert) {

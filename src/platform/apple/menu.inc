@@ -5,7 +5,8 @@ extern void nsh_menu_chosen(const NshMacRequest *ctx, uint32_t tag);
 @interface NshMenuTarget : NSObject <NSMenuItemValidation>
 @property(nonatomic) NshMacRequest request;
 @property(nonatomic, weak) NSWindow *window;
-@property(nonatomic) BOOL live;
+@property(nonatomic) BOOL live, popup;
+@property(nonatomic) uint32_t selection;
 @end
 
 @implementation NshMenuTarget
@@ -18,14 +19,19 @@ extern void nsh_menu_chosen(const NshMacRequest *ctx, uint32_t tag);
     return YES;
 }
 - (void)choose:(NSMenuItem *)item {
-    if (_live && item.tag > 0) nsh_menu_chosen(&_request, (uint32_t)item.tag);
+    if (!_live || item.tag <= 0) return;
+    if (_popup) _selection = (uint32_t)item.tag;
+    else nsh_menu_chosen(&_request, (uint32_t)item.tag);
 }
 @end
 
 @interface NshMenus : NSObject
 @property(nonatomic) BOOL offscreen;
 @property(nonatomic, strong) NSMenu *bar, *original, *windows, *services;
-@property(nonatomic, strong) NshMenuTarget *target;
+@property(nonatomic, strong) NshMenuTarget *target, *popupTarget;
+@property(nonatomic, strong) NSMenu *popup;
+@property(nonatomic) NSPoint location;
+@property(nonatomic) SEL performed;
 @end
 @implementation NshMenus
 @end
@@ -124,25 +130,75 @@ static void restore_menu(NshMenus *session) {
     session.bar = session.original = session.windows = session.services = nil;
 }
 
+static void end_popup(NshMenus *session, BOOL notify) {
+    NshMenuTarget *target = session.popupTarget;
+    if (!target) return;
+    target.live = NO;
+    session.popupTarget = nil;
+    NSMenu *menu = session.popup;
+    session.popup = nil;
+    if (notify) {
+        NshMacRequest context = target.request;
+        nsh_menu_chosen(&context,target.selection);
+    } else if (!session.offscreen) [menu cancelTracking];
+}
+
+static void present_popup(NshMenus *session, NshMacSurface *s, NSDictionary *options, NshMenuTarget *target) {
+    end_popup(session, NO);
+    target.popup = YES;
+    session.popupTarget = target;
+    NSMenu *menu = build_menu(options[@"rows"], @"", target, s->offscreen, 0);
+    NSDictionary *point = options[@"point"];
+    if (!menu || !menu.numberOfItems || (point && (![point isKindOfClass:NSDictionary.class] ||
+        ![point[@"x"] isKindOfClass:NSNumber.class] || ![point[@"y"] isKindOfClass:NSNumber.class]))) {
+        end_popup(session,YES);
+        return;
+    }
+    session.popup = menu;
+    session.location = point ? NSMakePoint([point[@"x"] doubleValue],[point[@"y"] doubleValue])
+        : [s->root_view convertPoint:s->window.mouseLocationOutsideOfEventStream fromView:nil];
+    if (s->offscreen) return;
+    // AppKit runs a nested event loop during tracking. Never enter it
+    // inside a commit, or retain a surface pointer across the dispatch.
+    __weak NSView *root = s->root_view;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        NSView *view = root;
+        if (session.popupTarget != target) return;
+        if (view.window) [menu popUpMenuPositioningItem:nil atLocation:session.location inView:view];
+        if (session.popupTarget == target) end_popup(session,YES);
+    });
+}
+
 void macos_menus_close(void *owner) {
     NshMenus *session = (__bridge_transfer NshMenus *)owner;
+    end_popup(session, NO);
     restore_menu(session);
 }
 
-void macos_set_menu(void **owner, NshMacSurface *s, const uint8_t *bytes, size_t len, const NshMacRequest *ctx) {
+void macos_set_menu(void **owner, NshMacSurface *s, uint8_t kind, const uint8_t *bytes, size_t len, const NshMacRequest *ctx) {
     NshMenus *session = (__bridge NshMenus *)*owner;
     if (!session) {
         session = [NshMenus new];
         session.offscreen = s->offscreen;
         *owner = (__bridge_retained void *)session;
     }
+    if (kind == 2) {
+        SEL action = menu_role([[NSString alloc] initWithBytes:bytes length:len encoding:NSUTF8StringEncoding]);
+        if (s->offscreen) session.performed = action;
+        else if (action) [NSApp sendAction:action to:nil from:nil];
+        return;
+    }
     id rows = [NSJSONSerialization JSONObjectWithData:[NSData dataWithBytes:bytes length:len]
         options:NSJSONReadingFragmentsAllowed error:nil];
-    if (rows == NSNull.null) { restore_menu(session); return; }
+    if (!kind && rows == NSNull.null) { restore_menu(session); return; }
     NshMenuTarget *target = [NshMenuTarget new];
     target.request = *ctx;
     target.live = YES;
     target.window = s->window;
+    if (kind == 1) {
+        present_popup(session,s,[rows isKindOfClass:NSDictionary.class] ? rows : nil,target);
+        return;
+    }
     NSMenu *bar = build_menu(rows, @"", target, s->offscreen, 0);
     if (!bar) return;
     if (!s->offscreen && !session.bar) {
@@ -201,7 +257,15 @@ bool macos_test_menu(void *owner, const uint8_t *bytes, size_t len, bool choose)
     NshMenus *session = (__bridge NshMenus *)owner;
     if (!session.offscreen) return false;
     NSDictionary *test = alert_json(bytes,len);
-    NSMenu *menu = session.bar;
+    if (test[@"performed"]) return !choose && session.performed && session.performed == menu_role(test[@"performed"]);
+    BOOL popup = [test[@"popup"] isEqual:@YES];
+    NSMenu *menu = popup ? session.popup : session.bar;
+    if (popup && [test[@"dismiss"] isEqual:@YES] && menu && choose) {
+        end_popup(session,YES);
+        return true;
+    }
+    if (popup && test[@"x"] && [test[@"x"] doubleValue] != session.location.x) return false;
+    if (popup && test[@"y"] && [test[@"y"] doubleValue] != session.location.y) return false;
     if ([test[@"absent"] isEqual:@YES]) return !choose && !menu;
     NSArray *path = test[@"path"];
     if (![path isKindOfClass:NSArray.class] || !path.count) return false;
@@ -220,5 +284,8 @@ bool macos_test_menu(void *owner, const uint8_t *bytes, size_t len, bool choose)
     if (test[@"role"] && (!menu_role(test[@"role"]) || menu_role(test[@"role"]) != item.action || item.target)) return false;
     if (test[@"key"] && ![test[@"key"] isEqual:item.keyEquivalent]) return false;
     if (test[@"mods"] && [test[@"mods"] intValue] != modifier_bits(item.keyEquivalentModifierMask)) return false;
-    return !choose || test_menu_choose(item);
+    if (!choose) return true;
+    if (!test_menu_choose(item)) return false;
+    if (popup) end_popup(session,YES);
+    return true;
 }

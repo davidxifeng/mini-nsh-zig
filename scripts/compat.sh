@@ -71,6 +71,18 @@ run_case tests/compat/Resizable.tsx --viewport 801x360 \
   --touch "move 420 80" --touch "end 420 80" --expect-text "420 changes 1 editor 360/239" \
   --adjust "label:Adjust sidebar width decrement" --adjust "label:Adjust sidebar width 410" \
   --press-id lock --adjust "label:Adjust sidebar width increment" --expect-text "410 changes 2 editor 360/239"
+run_case tests/compat/DesktopPopup.tsx \
+  --press First --expect-menu '{"popup":true,"path":["Open 1"],"x":20,"y":45}' \
+  --expect-menu '{"popup":true,"path":["Folder","Locked"],"disabled":true}' --expect-text start \
+  --choose-menu '{"popup":true,"path":["Open 1"]}' --expect-menu '{"popup":true,"absent":true}' \
+  --expect-text "start open1 close1" --press First --press Second --expect-text "start open1 close1 close1" \
+  --choose-menu '{"popup":true,"dismiss":true}' --expect-text "start open1 close1 close1 close2" \
+  --press First --press Invalid --expect-text "start open1 close1 close1 close2 error" \
+  --choose-menu '{"popup":true,"path":["Folder","Other"],"checked":true}' \
+  --expect-menu '{"popup":true,"path":["Open 2"]}' --choose-menu '{"popup":true,"path":["Open 2"]}' \
+  --choose-menu '{"path":["App","Open"]}' --press Copy --expect-menu '{"performed":"copy"}' \
+  --expect-text "start open1 close1 close1 close2 error next close1 open2 close2 app" \
+  --press Empty --await-native 500 --expect-text "start open1 close1 close1 close2 error next close1 open2 close2 app empty"
 run_case tests/compat/DesktopMenu.tsx \
   --expect-menu '{"path":["Demo","Quit"],"role":"quit","key":"q","mods":8}' \
   --expect-menu '{"path":["Demo","Hide others"],"role":"hideOthers","key":"h","mods":10}' \
