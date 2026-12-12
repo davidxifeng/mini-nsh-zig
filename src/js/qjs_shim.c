@@ -1233,7 +1233,13 @@ static JSValue js_rt_cond(JSContext* ctx, JSValue this_val, int argc, JSValue* a
 static JSValue js_rt_component(JSContext* ctx, JSValue this_val, int argc, JSValue* argv) {
     if (argc < 1 || !JS_IsFunction(ctx, argv[0])) return JS_ThrowTypeError(ctx, "component(fn, props)");
     JSValue props = (argc >= 2) ? argv[1] : JS_UNDEFINED;
-    return JS_Call(ctx, argv[0], JS_UNDEFINED, (argc >= 2) ? 1 : 0, &props);
+    // A component is constructed once. Its bindings establish their own
+    // dependencies even when invoked inside a conditional or list effect.
+    NshQjsRuntime* rt = get_rt(ctx);
+    uint8_t prior = rt->cbs.set_tracking(rt->userdata, 0);
+    JSValue result = JS_Call(ctx, argv[0], JS_UNDEFINED, (argc >= 2) ? 1 : 0, &props);
+    rt->cbs.set_tracking(rt->userdata, prior);
+    return result;
 }
 
 static uint32_t rt_first_node_id(JSContext* ctx, JSValue val) {

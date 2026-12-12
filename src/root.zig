@@ -1670,3 +1670,56 @@ test "tsx: type erasure respects ternaries, object fields, aliases and nested ty
     for ([_][]const u8{ "View as Box", "* as UI from", "Box as Panel", "x: 1, y: 2", "n ? \"yes\" : \"no\"", "__rt.element(\"view\")", "__rt.element(\"text\")" }) |kept|
         try testing.expect(std.mem.indexOf(u8, code, kept) != null);
 }
+
+test "tsx: fragments keep sibling order, skip wrappers and defer unused children" {
+    const alloc = testing.allocator;
+    var te = core.mount.MockTextEngine{};
+    var rec = RecordingSink.init(alloc);
+    defer rec.deinit(te.engine());
+    const eng = try core.engine.Engine.init(alloc, .{ .w = 360, .h = 200 }, te.engine(), rec.sink());
+    defer eng.deinit();
+    const rt = try js.quickjs.QuickJsRuntime.init(alloc, &eng.ui);
+    defer rt.deinit();
+    const code = try tsx.compile(alloc,
+        \\import { mount, View, Text, If as Show, signal } from "nsh";
+        \\const show = signal(true);
+        \\function Discard(props: {children: JSX.Element}) { return <></>; }
+        \\function Unused() { throw new Error("eager child"); }
+        \\mount(() => <>
+        \\  <Discard><Unused /></Discard>
+        \\  <View onPress={() => show.set(false)}>
+        \\    <><Text>A</Text><>{/* nothing */}</></>
+        \\    <Show when={show()} else={<><Text>E</Text><Text>F</Text></>}>
+        \\      <><Text>B</Text><Text>C</Text></>
+        \\    </Show>
+        \\    <Text>D</Text>
+        \\  </View>
+        \\  <Text>Tail</Text>
+        \\</>);
+    );
+    defer alloc.free(code);
+    try rt.evalModule("fragments.js", code);
+    _ = try eng.commitAndSubmit();
+    const roots = eng.core.getNode(core.ops.ROOT_ID).?.children.items;
+    try testing.expectEqual(2, roots.len);
+    try testing.expectEqualStrings("Tail", eng.core.getNode(roots[1]).?.text_content);
+    for ([_][]const u8{ "ABCD", "AEFD" }, 0..) |expected, i| {
+        if (i > 0) {
+            rt.dispatchPress(roots[0]);
+            _ = try eng.commitAndSubmit();
+        }
+        try rt.checkCallbacks();
+        var seen: usize = 0;
+        const children = eng.core.getNode(roots[0]).?.children.items;
+        try testing.expectEqual(5, children.len); // four texts and the conditional anchor
+        for (children) |id| {
+            const node = eng.core.getNode(id).?;
+            if (node.style.display == .none) continue;
+            try testing.expectEqualStrings(expected[seen..][0..1], node.text_content);
+            seen += 1;
+        }
+        try testing.expectEqual(expected.len, seen);
+    }
+    try testing.expectError(error.MismatchedClosingTag, tsx.compile(alloc, "const x = <><Text /></View>;"));
+    try testing.expectError(error.InvalidSyntax, tsx.compile(alloc, "const x = <View><If ? /></View>;"));
+}
