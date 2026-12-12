@@ -214,6 +214,10 @@ pub fn main(init: std.process.Init) !void {
                 dirs.home = z;
                 dirs.home_files = true;
             } else if (plugin) dirs.plugin = z else dirs.data = z;
+        } else if (std.mem.eql(u8, args[i], "--host-handlers") and i + 1 < args.len) {
+            i += 1;
+            plan.headless = true;
+            plan.host = try @import("test_host.zig").init(init.arena.allocator(), args[i]);
         } else if (std.mem.eql(u8, args[i], "--host-params") and i + 1 < args.len) {
             i += 1;
             const params = try std.json.parseFromSliceLeaky(std.json.Value, init.arena.allocator(), args[i], .{});
@@ -476,6 +480,7 @@ pub fn main(init: std.process.Init) !void {
             ui_test.attach(eng, runtime);
             runtime.dirs = dirs;
             runtime.channel.params = host_params;
+            if (plan.host) |host| runtime.channel.handler = .{ .ptr = host, .send = @import("test_host.zig").send };
             runtime.storage = &storage;
             runtime.sources = &eng.sources;
             runtime.sink = sink;

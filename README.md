@@ -129,6 +129,8 @@ Use `zig-out/bin/mini-nsh-zig --check-imports path/to/App.tsx` with the same `--
 
 Use `--host-params '{"title":"launch"}'` to pass a JSON object to `host.params`. Each VM receives its own object. The headless step `--host-event 'open {"name":"日記"}'` delivers data to `host.on("open", listener)`. An event sent before registration waits in a queue of up to 256 events. Listeners stop on unsubscribe or owner cleanup. See the [host fixture](tests/compat/Host/App.tsx).
 
+In headless tests, `--host-handlers '{"settings":{"ok":true,"value":null}}'` supplies fixed JSON replies by name, matching the constant form of nsh/test handlers. The manifest still controls access. Use `--expect-host-calls '[{"name":"settings","data":{"key":"theme"}}]'` and `--expect-host-posts '[]'` to check the full ordered histories independently. A permitted call with no matching handler records the call and rejects with `ERR_NSH_HOST_ERROR`. Use `--expect-id` and `--expect-no-id` to check whether a test ID is mounted and visible to the test runner.
+
 Embedders can set `QuickJsRuntime.channel.handler` before evaluation and use `deliverHost` on the engine thread. A project requests outbound names through `capabilities.host` in `nsh.json` (boolean, exact names or trailing wildcards). The handler remains responsible for authorizing its operations. Without a handler, `host.available()` is false, authorized posts are dropped and calls reject with `ERR_FEATURE_UNAVAILABLE_ON_PLATFORM`. Handlers currently return JSON synchronously and `host.call` exposes the result as a promise. Asynchronous replies, deadlines for pending calls and native secondary-window routing remain pending.
 
 ## macOS paths

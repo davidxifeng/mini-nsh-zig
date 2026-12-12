@@ -3,9 +3,17 @@ const state = signal(String(host.params.title));
 const status = signal("start");
 const stop = host.on<string>("title", data => state.set(data));
 async function check() {
-  if (host.available() || host.params !== host.params) throw Error("identity");
+  if (host.params !== host.params) throw Error("identity");
   const denied = await host.call("files").catch(e => e);
   if (denied.code !== "ERR_ACCESS_DENIED" || denied.permission !== "host" || denied.resource !== "files") throw Error("denied");
+  if (host.available()) {
+    const result = await host.call<{reply: string}>("settings", { ids: [1, null], source: "日記" });
+    host.post("ui.ready", { done: true });
+    const missing = await host.call("ui.unknown").catch(e => e.code);
+    if (missing !== "ERR_NSH_HOST_ERROR") throw Error("unknown handler");
+    status.set(result.reply);
+    return;
+  }
   const fail = await host.call("settings", {}).catch(e => e.code);
   if (fail !== "ERR_FEATURE_UNAVAILABLE_ON_PLATFORM") throw Error("missing");
   if (!(await host.call("..").catch(e => e instanceof TypeError))) throw Error("bad name");

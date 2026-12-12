@@ -35,6 +35,10 @@ pub const Step = union(enum) {
     submit_id: []const u8,
     expect_input: []const u8,
     host_event: []const u8,
+    expect_host_calls: []const u8,
+    expect_host_posts: []const u8,
+    expect_id: []const u8,
+    expect_no_id: []const u8,
     await_text: []const u8,
     await_native: []const u8,
     advance_ms: []const u8,
@@ -62,6 +66,10 @@ pub const Step = union(enum) {
         if (std.mem.eql(u8, arg, "--blur-id")) return .blur_id;
         if (std.mem.eql(u8, arg, "--submit-id")) return .submit_id;
         if (std.mem.eql(u8, arg, "--expect-input")) return .expect_input;
+        if (std.mem.eql(u8, arg, "--expect-host-calls")) return .expect_host_calls;
+        if (std.mem.eql(u8, arg, "--expect-host-posts")) return .expect_host_posts;
+        if (std.mem.eql(u8, arg, "--expect-id")) return .expect_id;
+        if (std.mem.eql(u8, arg, "--expect-no-id")) return .expect_no_id;
         if (std.mem.eql(u8, arg, "--host-event")) return .host_event;
         if (std.mem.eql(u8, arg, "--await-text")) return .await_text;
         if (std.mem.eql(u8, arg, "--await-native")) return .await_native;
@@ -99,6 +107,7 @@ pub const Step = union(enum) {
 };
 
 pub const Plan = struct {
+    host: ?*@import("test_host.zig") = null,
     test_http_port: u16 = 0,
     test_audio: bool = false,
     headless: bool = false,
@@ -403,6 +412,19 @@ pub const Plan = struct {
             if (step == .fill_id or step == .focus_id or step == .blur_id or step == .submit_id or step == .expect_input) {
                 try inputStep(eng, step, label);
                 if (runtime) |rt| try rt.checkCallbacks();
+                continue;
+            }
+            if (step == .expect_host_calls or step == .expect_host_posts) {
+                const host = self.host orelse return error.HostHandlersRequired;
+                try host.expect(step == .expect_host_posts, label);
+                continue;
+            }
+            if (step == .expect_id or step == .expect_no_id) {
+                const present = try find(&eng.core, label, false, true) != null;
+                if (present != (step == .expect_id)) {
+                    std.debug.print("[test] {s} failed for '{s}'\n", .{ @tagName(step), label });
+                    return if (present) error.TestTargetPresent else error.TestTargetMissing;
+                }
                 continue;
             }
             if (step == .host_event) {
