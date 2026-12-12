@@ -12,6 +12,8 @@ pub const Store = struct {
     refs: std.atomic.Value(usize) = .init(1),
     alloc: Allocator,
     backing: []u8,
+    theme: ?[]const u8 = null,
+    appearance: ?[]const u8 = null,
     files: std.StringHashMapUnmanaged(Asset) = .empty,
 
     pub fn init(alloc: Allocator, bytes: []const u8) !*Store {
@@ -29,6 +31,14 @@ pub const Store = struct {
             rest = rest[8..];
             if (n > rest.len or len > rest.len - n) return error.InvalidArchive;
             const name = rest[0..n];
+            // Private project metadata lives outside the addressable asset namespace.
+            if (std.mem.eql(u8, name, "nsh:theme") or std.mem.eql(u8, name, "nsh:appearance")) {
+                const slot = if (std.mem.eql(u8, name, "nsh:theme")) &store.theme else &store.appearance;
+                if (slot.* != null) return error.InvalidArchive;
+                slot.* = rest[n..][0..len];
+                rest = rest[n + len ..];
+                continue;
+            }
             if (!std.mem.startsWith(u8, name, "asset:/") or !std.unicode.utf8ValidateSlice(name) or
                 std.mem.indexOfScalar(u8, name, 0) != null or store.files.contains(name)) return error.InvalidArchive;
             var parts = std.mem.splitScalar(u8, name[7..], '/');

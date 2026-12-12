@@ -55,9 +55,14 @@ def probe(directory, name, source, steps, setup, verify=None):
             n, size = struct.unpack_from("<II", data, offset)
             offset += 8
             url = data[offset:offset+n].decode()
+            offset += n
+            if url in ("nsh:theme", "nsh:appearance"):
+                expected = (root / "theme.json").read_bytes() if url == "nsh:theme" else b"light"
+                assert data[offset:offset+size] == expected
+                offset += size
+                continue
             assert url.startswith("asset:/") and url not in seen
             seen.add(url)
-            offset += n
             path = (root / url[7:]).resolve()
             assert path.is_relative_to(root) and path.read_bytes() == data[offset:offset+size], url
             offset += size
@@ -131,5 +136,34 @@ mount(() => <View testID="toggle" onPress={() => blue.set(true)} style={{backgro
 </View>);
 """, ["--viewport", "260x180", "--expect-frame", "logo 0 48 64 64",
       "--expect-text", "asset:/assets/voices/kujira_greeting.wav", "--expect-text", "8px 1024"], resources, pixels)
+    probe(directory, "mymd-theme", """
+import { mount, colorScheme, setColorScheme, token, View, Text } from "nsh";
+mount(() => <View testID="dark" onPress={() => setColorScheme("dark")}>
+  <Text>{colorScheme()} {token("foreground")} {token("radius")}</Text>
+</View>);
+""", ["--expect-text", "light #1a1a1aff 8", "--press-id", "dark", "--expect-text", "dark #e5e9f0ff 8"],
+          lambda root: copy(root, "mymd", "nsh.json", "theme.json"))
+    probe(directory, "sakura-theme", """
+import { mount, setColorScheme, token, View, Text } from "nsh";
+import { applyAsistHoloTheme, restoreSakuraTheme } from "./src/data/asistHoloThemes";
+setColorScheme("light");
+mount(() => <View>
+  <Text>{token("holo-bg")} {token("foreground")}</Text>
+  <View testID="pop" onPress={() => applyAsistHoloTheme("pop")}/>
+  <View testID="reset" onPress={restoreSakuraTheme}/>
+</View>);
+""", ["--expect-text", "#05070fff #18181bff", "--press-id", "pop", "--expect-text", "#f8f0e0ff #18181bff",
+      "--press-id", "reset", "--expect-text", "#05070fff #18181bff"],
+          lambda root: copy(root, "sakura", "nsh.json", "theme.json", "src/data/asistHoloThemes.ts"))
+    probe(directory, "livliv-icon", """
+import { mount, setColorScheme, token, View, Text } from "nsh";
+import { Icon } from "./src/ui/Icon";
+setColorScheme("light");
+mount(() => <View onPress={() => setColorScheme("dark")} testID="dark">
+  <Icon name="play"/>
+  <Text>{token("foreground")}</Text>
+</View>);
+""", ["--expect-text", "#16181fff", "--press-id", "dark", "--expect-text", "#eef1f8ff"],
+          lambda root: copy(root, "livliv-nsh", "nsh.json", "theme.json", "src/ui/Icon.tsx"))
     if args.entries:
         entries(directory)

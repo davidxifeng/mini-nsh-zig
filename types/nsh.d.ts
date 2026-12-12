@@ -16,6 +16,17 @@ interface Performance { now(): number; readonly timeOrigin: number }
 declare var performance: Performance;
 
 declare module "nsh" {
+  export type ColorScheme = "light" | "dark";
+  export interface Theme {
+    cssVars: { theme?: Record<string, string>; light?: Record<string, string>; dark?: Record<string, string> };
+  }
+  export interface Tokens {
+    [name: string]: string | number | undefined;
+    foreground: string;
+    background: string;
+    primary: string;
+    radius: number;
+  }
   export type Dim = number | "auto" | `${number}%`;
   export type Color = string | number;
 
@@ -208,6 +219,10 @@ declare module "nsh" {
   export function List<T>(props: ListProps<T, readonly T[]>): JSX.Element;
   export function split<T extends object, K extends readonly (keyof T)[]>(props: T, keys: K): [Pick<T, K[number]>, Omit<T, K[number]>];
   export function windowSize(): Size;
+  export function colorScheme(): ColorScheme;
+  export function setColorScheme(scheme: ColorScheme | "system"): void;
+  export function token<K extends keyof Tokens>(name: K): Tokens[K];
+  export function setTheme(theme: Theme | null): void;
   export function locale(): string;
   export function signal<T>(initial: T): Signal<T>;
   export function effect(fn: () => void): void;

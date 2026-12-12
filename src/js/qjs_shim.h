@@ -2,6 +2,7 @@
 #define NSH_QJS_SHIM_H
 
 #include <stddef.h>
+#include <stdbool.h>
 #include <stdint.h>
 
 #ifdef __cplusplus
@@ -140,6 +141,9 @@ typedef struct NshJsHostCallbacks {
     void (*set_input_value)(void* userdata, uint32_t id, const char* ptr, size_t len);
     void (*set_input_placeholder)(void* userdata, uint32_t id, const char* ptr, size_t len);
     void (*set_style)(void* userdata, uint32_t id, const NshJsStyle* style);
+    uint8_t (*token)(void*, const char*, size_t, const char**, size_t*, double*);
+    bool (*scheme)(void*, int32_t);
+    bool (*set_theme)(void*, const char*, size_t, char*, size_t);
     void (*set_class)(void* userdata, uint32_t id, const char* ptr, size_t len);
     void (*set_state_style)(void* userdata, uint32_t id, uint8_t state_slot, const NshJsStateStyle* state_style);
     void (*set_disabled)(void* userdata, uint32_t id, uint8_t disabled);

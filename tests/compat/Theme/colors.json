@@ -1,0 +1,7 @@
+{
+  "cssVars": {
+    "theme": {"radius": "0.5rem", "title": "var(--foreground)"},
+    "light": {"foreground": "#300", "panel": "#cc0011"},
+    "dark": {"foreground": "#BEED", "panel": "#0022ee"}
+  }
+}

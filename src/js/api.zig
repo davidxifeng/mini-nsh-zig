@@ -25,6 +25,10 @@ fn tag(comptime name: []const u8, host: ?[]const u8, comptime generic: bool) Fun
 pub const functions = [_]Function{
     entry("split", 2, "js_nsh_split", "<T extends object, K extends readonly (keyof T)[]>(props: T, keys: K): [Pick<T, K[number]>, Omit<T, K[number]>]"),
     entry("windowSize", 0, "js_window_size", "(): Size"),
+    entry("colorScheme", 0, "js_nsh_scheme", "(): ColorScheme"),
+    entry("setColorScheme", 1, "js_nsh_set_scheme", "(scheme: ColorScheme | \"system\"): void"),
+    entry("token", 1, "js_nsh_token", "<K extends keyof Tokens>(name: K): Tokens[K]"),
+    entry("setTheme", 1, "js_nsh_set_theme", "(theme: Theme | null): void"),
     entry("locale", 0, "js_nsh_locale", "(): string"),
     entry("signal", 1, "js_nsh_signal", "<T>(initial: T): Signal<T>"),
     entry("effect", 1, "js_nsh_effect", "(fn: () => void): void"),

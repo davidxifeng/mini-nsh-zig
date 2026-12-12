@@ -15,6 +15,17 @@ interface Performance { now(): number; readonly timeOrigin: number }
 declare var performance: Performance;
 
 declare module "nsh" {
+  export type ColorScheme = "light" | "dark";
+  export interface Theme {
+    cssVars: { theme?: Record<string, string>; light?: Record<string, string>; dark?: Record<string, string> };
+  }
+  export interface Tokens {
+    [name: string]: string | number | undefined;
+    foreground: string;
+    background: string;
+    primary: string;
+    radius: number;
+  }
   export type Dim = number | "auto" | `${number}%`;
   export type Color = string | number;
 

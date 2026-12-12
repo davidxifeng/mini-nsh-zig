@@ -2,6 +2,7 @@
 #include "quickjs.h"
 
 #ifdef __APPLE__
+#include <CoreFoundation/CFPreferences.h>
 #include <CoreFoundation/CFLocale.h>
 #include <CoreFoundation/CFString.h>
 #endif
@@ -335,6 +336,8 @@ static const JSCFunctionListEntry signal_methods[] = {
     JS_CGETSET_MAGIC_DEF("set", bind_signal_write, NULL, 0),
     JS_CGETSET_MAGIC_DEF("update", bind_signal_write, NULL, 1),
 };
+
+#include "qjs_theme.inc"
 
 // Resolve lazily per VM. Foundation locale identifiers use underscores
 // and can carry calendar or currency preferences after the tag.

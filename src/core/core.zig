@@ -114,6 +114,7 @@ const MeasureCtx = struct {
 pub const BindListFn = *const fn (ctx: ?*anyopaque, binds: []const list_mod.CellBind) void;
 
 pub const Core = struct {
+    theme: @import("theme.zig").Theme = .{},
     window: mount.Window = .{},
     window_dirty: bool = false,
     fixed_viewport: bool = false,
@@ -179,6 +180,7 @@ pub const Core = struct {
     }
 
     pub fn deinit(self: *Core) void {
+        self.theme.deinit();
         self.window.deinit(self.alloc);
         self.tasks.deinit(self.alloc);
         if (self.assets) |store| store.release();

@@ -14,6 +14,7 @@ const reactive = core.reactive;
 const Core = core.Core;
 const UiContext = core.ui.UiContext;
 
+extern fn qjs_system_dark() bool;
 const NshQjsRuntime = opaque {};
 
 const NshJsStateStyle = extern struct {
@@ -148,6 +149,9 @@ const NshJsHostCallbacks = extern struct {
     set_input_value: *const fn (?*anyopaque, u32, [*]const u8, usize) callconv(.c) void,
     set_input_placeholder: *const fn (?*anyopaque, u32, [*]const u8, usize) callconv(.c) void,
     set_style: *const fn (?*anyopaque, u32, *const NshJsStyle) callconv(.c) void,
+    token: *const fn (?*anyopaque, [*]const u8, usize, *[*]const u8, *usize, *f64) callconv(.c) u8,
+    scheme: *const fn (?*anyopaque, i32) callconv(.c) bool,
+    set_theme: *const fn (?*anyopaque, ?[*]const u8, usize, [*]u8, usize) callconv(.c) bool,
     set_class: *const fn (?*anyopaque, u32, [*]const u8, usize) callconv(.c) void,
     set_state_style: *const fn (?*anyopaque, u32, u8, *const NshJsStateStyle) callconv(.c) void,
     set_disabled: *const fn (?*anyopaque, u32, u8) callconv(.c) void,
@@ -229,6 +233,8 @@ pub const QuickJsRuntime = struct {
     reloading: bool = false,
     sink: ?core.mount.MountSink = null,
     sources: ?*const core.diagnostic.Sources = null,
+    theme_version: reactive.Signal(u64),
+    scheme_version: reactive.Signal(u64),
     signals: std.ArrayList(reactive.Signal(u64)) = .empty,
 
     pub fn init(alloc: std.mem.Allocator, ui: *UiContext) !*QuickJsRuntime {
@@ -240,6 +246,8 @@ pub const QuickJsRuntime = struct {
             .core = ui.core,
             .ui = ui,
             .qjs = undefined,
+            .theme_version = try ui.graph.createSignal(u64, 0),
+            .scheme_version = try ui.graph.createSignal(u64, 0),
         };
         const cbs = NshJsHostCallbacks{
             .schedule = cbSchedule,
@@ -263,6 +271,9 @@ pub const QuickJsRuntime = struct {
             .set_input_value = cbSetInputValue,
             .set_input_placeholder = cbSetInputPlaceholder,
             .set_style = cbSetStyle,
+            .token = cbToken,
+            .scheme = cbScheme,
+            .set_theme = cbSetTheme,
             .set_class = cbSetClass,
             .set_state_style = cbSetStateStyle,
             .set_disabled = cbSetDisabled,
@@ -287,6 +298,7 @@ pub const QuickJsRuntime = struct {
         };
         // 32 MiB VM memory cap (matches NSH sandbox discipline).
         self.core.size_signal = try self.graph.createSignal(u64, 0);
+        self.core.theme.dark = qjs_system_dark();
         self.core.tasks.origin = self.core.tasks.now();
         self.qjs = qjs_rt_create(&cbs, self, 32 * 1024 * 1024) orelse return error.OutOfMemory;
         self.core.list_edge = .{ .ptr = self, .queue = queueEdge };
@@ -355,7 +367,7 @@ pub const QuickJsRuntime = struct {
     }
 
     fn evalBytes(self: *QuickJsRuntime, bytes: []const u8, buf: *[4096]u8) !void {
-        if (project.isProject(bytes)) return project.eval(self.alloc, self.qjs, bytes, buf, &self.core.assets);
+        if (project.isProject(bytes)) return project.eval(self.alloc, self.qjs, bytes, buf, self.core);
         if (qjs_rt_eval_bytecode(self.qjs, bytes.ptr, bytes.len, buf, buf.len) != 0) return error.JsEvalFailed;
     }
 
@@ -679,6 +691,57 @@ pub const QuickJsRuntime = struct {
         if (toStateStyle(js_st.disabled_style)) |ds| style.disabled_style = ds;
 
         return style;
+    }
+
+    fn cbScheme(userdata: ?*anyopaque, mode: i32) callconv(.c) bool {
+        const self = fromPtr(userdata);
+        const theme = &self.core.theme;
+        if (mode < 0) {
+            _ = self.scheme_version.get();
+        } else {
+            const dark = if (mode == 2) qjs_system_dark() else mode == 1;
+            if (dark != theme.dark) {
+                theme.dark = dark;
+                self.scheme_version.set(self.scheme_version.getUntracked() +% 1);
+            }
+        }
+        return theme.dark;
+    }
+
+    fn cbToken(userdata: ?*anyopaque, ptr: [*]const u8, len: usize, str: *[*]const u8, size: *usize, num: *f64) callconv(.c) u8 {
+        const self = fromPtr(userdata);
+        _ = self.theme_version.get();
+        _ = self.scheme_version.get();
+        const token = self.core.theme.get(ptr[0..len]) orelse return 0;
+        switch (token) {
+            .color => |c| {
+                num.* = @floatFromInt(c);
+                return 1;
+            },
+            .number => |n| {
+                num.* = n;
+                return 2;
+            },
+            .font => |name| {
+                str.* = name.ptr;
+                size.* = name.len;
+                return 3;
+            },
+        }
+    }
+
+    fn cbSetTheme(userdata: ?*anyopaque, ptr: ?[*]const u8, len: usize, err_buf: [*]u8, cap: usize) callconv(.c) bool {
+        const self = fromPtr(userdata);
+        const built = if (self.core.assets) |s| s.theme else null;
+        var bad: []const u8 = "";
+        defer self.alloc.free(bad);
+        const json = if (ptr) |p| p[0..len] else built;
+        self.core.theme.install(self.alloc, json, &bad) catch |err| {
+            _ = std.fmt.bufPrint(err_buf[0 .. cap - 1], "{s} {s}", .{ @errorName(err), bad[0..@min(100, bad.len)] }) catch {};
+            return false;
+        };
+        self.theme_version.set(self.theme_version.getUntracked() +% 1);
+        return true;
     }
 
     fn cbSetClass(userdata: ?*anyopaque, id: u32, ptr: [*]const u8, len: usize) callconv(.c) void {

@@ -8,6 +8,7 @@ const path = std.fs.path;
 const cwd = std.Io.Dir.cwd;
 const extensions = [_][]const u8{ ".tsx", ".ts", ".js" };
 const assets = @import("assets.zig");
+const theme = @import("../core/theme.zig");
 const Store = @import("../core/assets.zig").Store;
 const max_code = 16 * 1024 * 1024;
 pub const max_bytes = 512 * 1024 * 1024;
@@ -100,6 +101,31 @@ const Graph = struct {
         if (self.asset_bytes > max_bytes) return error.ProjectTooLarge;
         try self.files.put(self.arena, url, bytes);
         return .{ .url = url, .bytes = bytes };
+    }
+
+    fn settings(self: *Graph) !void {
+        const raw = self.readResource("nsh.json", 1024 * 1024) catch |err| switch (err) {
+            error.FileNotFound => return,
+            else => return err,
+        };
+        const Manifest = struct { theme: ?[]const u8 = null, appearance: ?theme.Scheme = null };
+        const config = try std.json.parseFromSliceLeaky(Manifest, self.arena, raw, .{ .ignore_unknown_fields = true });
+        if (config.theme) |file| {
+            const bytes = try self.readResource(file, 1024 * 1024);
+            var check = theme.Theme{};
+            defer check.deinit();
+            var bad: []const u8 = "";
+            check.install(self.arena, bytes, &bad) catch |err| {
+                self.source.?.report.append("{s}: {s} {s}", .{ file, @errorName(err), bad });
+                return err;
+            };
+            try self.files.put(self.arena, "nsh:theme", bytes);
+            self.asset_bytes += 8 + "nsh:theme".len + bytes.len;
+        }
+        if (config.appearance) |mode| {
+            try self.files.put(self.arena, "nsh:appearance", @tagName(mode));
+            self.asset_bytes += 8 + "nsh:appearance".len + @tagName(mode).len;
+        }
     }
 
     fn addFile(self: *Graph, name: []const u8, lower: bool) ![:0]const u8 {
@@ -247,6 +273,10 @@ fn buildImpl(alloc: Allocator, io: std.Io, entry: []const u8, lower: bool, watch
     }
     const root = try cwd().realPathFileAlloc(io, path.dirname(entry) orelse ".", a);
     var graph = Graph{ .arena = a, .source = .{ .io = io, .root = root, .watch = watch, .alloc = alloc, .report = report, .sources = sources } };
+    graph.settings() catch |err| {
+        if (report.len == 0) report.append("nsh.json: {s}", .{@errorName(err)});
+        return err;
+    };
     const key = try graph.addFile(path.basename(entry), lower);
     const hooks = Hooks{ .ctx = &graph, .save = Graph.save };
     var err: [4096]u8 = @splat(0);
@@ -255,7 +285,7 @@ fn buildImpl(alloc: Allocator, io: std.Io, entry: []const u8, lower: bool, watch
         return graph.failure orelse error.JsCompileFailed;
     }
     const modules = graph.modules.values();
-    if (modules.len == 1) return std.mem.concat(alloc, u8, &.{ "NSHB\x01\x00\x00\x00", modules[0].bytes });
+    if (modules.len == 1 and graph.files.count() == 0) return std.mem.concat(alloc, u8, &.{ "NSHB\x01\x00\x00\x00", modules[0].bytes });
     // v3 has an explicit module section length followed by independent
     // name/data records. A binary asset is never interpreted as bytecode.
     const has_assets = graph.files.count() != 0;
@@ -294,7 +324,7 @@ pub fn isProject(bytes: []const u8) bool {
 
 /// Never fall back to disk when loading an archive. As with v1, the bytecode
 /// itself must come from a trusted build of this QuickJS version.
-pub fn eval(alloc: Allocator, rt: *anyopaque, bytes: []const u8, err: []u8, store: *?*Store) !void {
+pub fn eval(alloc: Allocator, rt: *anyopaque, bytes: []const u8, err: []u8, core: *@import("../core/core.zig").Core) !void {
     var arena = std.heap.ArenaAllocator.init(alloc);
     defer arena.deinit();
     const a = arena.allocator();
@@ -307,8 +337,18 @@ pub fn eval(alloc: Allocator, rt: *anyopaque, bytes: []const u8, err: []u8, stor
         rest = rest[4..];
         if (code_len > max_code - magic.len or code_len > rest.len) return error.InvalidArchive;
         const next = try Store.init(alloc, rest[code_len..]);
-        if (store.*) |old| old.release();
-        store.* = next;
+        errdefer next.release();
+        if (next.appearance) |mode| {
+            const scheme = std.meta.stringToEnum(theme.Scheme, mode) orelse return error.InvalidArchive;
+            if (scheme != .system) core.theme.dark = scheme == .dark;
+        }
+        if (next.theme) |bytes_json| {
+            var bad: []const u8 = "";
+            defer alloc.free(bad);
+            try core.theme.install(alloc, bytes_json, &bad);
+        }
+        if (core.assets) |old| old.release();
+        core.assets = next;
         rest = rest[0..code_len];
     } else if (bytes.len > max_code) return error.InvalidArchive;
     while (rest.len != 0) {

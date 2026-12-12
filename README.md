@@ -141,6 +141,12 @@ Use `--resize 900x600` to change the logical viewport in a headless test and `--
 
 `Image` accepts imported images, project asset URLs, base64 image data URLs, file paths and SF Symbols. Imported images have intrinsic dimensions and preserve aspect ratio when given only a point width or height. AppKit selects an available scale and uses the source alpha as a mask for `tintColor`. `objectFit` accepts `contain`, `cover` and `fill`.
 
+## Project themes
+
+Place `nsh.json` beside the entry with `"theme": "theme.json"` and optional `"appearance": "light"`, `"dark"` or `"system"`. The archive carries the palette and appearance. See [the fixture](tests/compat/Theme) for the `cssVars.theme`, `light` and `dark` dictionaries. `token(name)` returns a reactive lowercase `#rrggbbaa` color, a number in points, a font family or `undefined`. The parser handles hex colors, transparent, px, rem, plain numbers and variable references. It includes a subset of NSH's default neutral palette. CSS functions such as `calc()` and `color-mix()` are pending.
+
+`setTheme(theme)` validates both schemes before replacing the palette. `setTheme(null)` restores the built theme. `colorScheme()` tracks `setColorScheme()`. System appearance is sampled at startup and on switching to `"system"`. Live system changes and native window appearance are pending.
+
 ## Timers and animation frames
 
 `setTimeout` and `setInterval` retain their callback arguments until execution or cancellation. The engine sleeps until the earliest deadline or the next input. A late interval skips missed repeats. Use `cleanup(() => clearInterval(id))` to stop work when an effect reruns or a component unmounts. A VM releases remaining callbacks on teardown. `requestAnimationFrame` uses the macOS display link. Callbacks for one frame receive the same monotonic timestamp and can cancel other callbacks.
