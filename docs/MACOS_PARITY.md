@@ -20,14 +20,14 @@ The [application probes](../scripts/macos_apps.py) copy source modules into temp
 | --- | --- | --- |
 | Sakura | ASIST Pop theme and reset, Button label after press, Progress construction | `fs/promises` in `src/services/avatar.ts` |
 | LivLiv Studio | SVG icon pixels in two appearances, packaged voice assets, StageDirector timed reactions and Unicode subtitles | `livliv-nsh-native` in `src/avatar/state.ts` |
-| mymd | Debounced library search with a test vault, SVG tint and raster logo, light and dark palette | `stoatmd/native` in `src/ui/appLogo.ts` |
+| mymd | Preference writes and reads through the original prefs.ts, debounced library search with a test vault, SVG tint and raster logo, light and dark palette | `stoatmd/native` in `src/ui/appLogo.ts` |
 
 The first source scan covers 153 Sakura, 26 LivLiv and 43 mymd modules. It includes App.tsx and non-test TS/TSX under src, excluding declarations. All 222 outputs parsed. The check does not link imports or verify types. The separate `--entries` command requires every entry graph to compile and currently fails. Even a successful package still needs export linking and runtime tests. LivLiv's `stage` and `views` are examples of this boundary. The archive includes both modules and their dependencies, while GPU rendering remains pending.
 
 ## Next acceptance checks
 
-1. **Native modules and application services.** Register modules with the host explicitly. Exercise a real class from mymd's `src/lib.rs` with a temporary vault, asynchronous reads, notifications, errors and disposal. Verify callbacks from a disposed VM cannot affect its replacement. Support extension TSX paths declared outside the entry tree through explicit dependency roots. Keep isolated tests independent of the user's data.
-2. **Project capabilities.** Implement the filesystem, path, OS and data-directory operations used by Sakura. Exercise allowed and denied access, binary reads, cancellation and reload. Bring up its Zig and macOS extensions through the same host registration path. Cover storage, host parameters and settings-window messages with mymd.
+1. **Native modules and application services.** Verify watch notifications from mymd's real vault. Exercise a real extension during live reload. Add native callback handles, asynchronous host replies and native view registration. Support extension TSX paths outside the entry tree through explicit dependency roots.
+2. **Project capabilities.** Implement the filesystem, path, OS and data-directory operations used by Sakura. Exercise allowed and denied access, binary reads, cancellation and reload. Bring up its Zig and macOS extensions through the same host registration path. Connect mymd’s two windows, including shared storage notifications, settings messages and persisted preferences.
 3. **Desktop workflows.** Complete the base controls and text editing, focus, keyboard shortcuts, selection, IME and accessibility. Verify the settings window, menus and independent surface lifetimes. Keep automated checks offscreen.
 4. **GPU and media.** Mount LivLiv's real scene and puppet views. Verify stage resize, playback, overlays and release of native handles. Compare cold mount, scrolling, memory and frame timing with Native Shell on the same Mac.
 5. **Application acceptance.** Build runnable macOS packages. Exercise Sakura's conversations and avatar view, LivLiv's studio controls and stage, and mymd's vault search, editing, preview and settings. Verify restart, persistence and recovery after failed edits.

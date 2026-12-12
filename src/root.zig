@@ -2343,3 +2343,39 @@ test "local NSH package exports are explicit, watched and link from bytecode wit
     try testing.expectEqualStrings("shared", eng.core.getNode(2).?.text_content);
     try testing.expectEqual(@as(usize, 2), eng.core.assets.?.aliases.count());
 }
+
+test "host: only granted calls and posts reach the embedding application" {
+    const Handler = struct {
+        events: u8 = 0,
+        fn send(ptr: *anyopaque, _: std.mem.Allocator, post: bool, name: []const u8, json: []const u8) ![]const u8 {
+            const h: *@This() = @ptrCast(@alignCast(ptr));
+            try testing.expectEqualStrings(if (post) "ui.ready" else "settings", name);
+            try testing.expectEqualStrings(if (post) "null" else "{\"key\":\"theme\"}", json);
+            h.events += 1;
+            return "{\"ok\":true}";
+        }
+    };
+    const alloc = testing.allocator;
+    var mock = core.mount.MockTextEngine{};
+    var sink = RecordingSink.init(alloc);
+    defer sink.deinit(mock.engine());
+    const eng = try core.engine.Engine.init(alloc, .{ .w = 10, .h = 10 }, mock.engine(), sink.sink());
+    defer eng.deinit();
+    eng.core.assets = try @import("core/assets.zig").Store.init(alloc, "\x08\x00\x00\x00\x0d\x00\x00\x00nsh:hostsettings\nui.*");
+    const rt = try js.quickjs.QuickJsRuntime.init(alloc, &eng.ui);
+    defer rt.deinit();
+    var handler = Handler{};
+    rt.channel.handler = .{ .ptr = &handler, .send = Handler.send };
+    try rt.evalModule("channel.js",
+        \\import { host } from "nsh";
+        \\if (!host.available()) throw Error("unavailable");
+        \\host.call("settings", {key:"theme"}).then(reply => {
+        \\  if (reply.ok) host.post("ui.ready");
+        \\});
+        \\host.call("other").catch(e => {
+        \\  if (e.code !== "ERR_ACCESS_DENIED") throw e;
+        \\});
+    );
+    try rt.checkCallbacks();
+    try testing.expectEqual(2, handler.events);
+}

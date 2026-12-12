@@ -15,6 +15,8 @@ const Core = core.Core;
 const UiContext = core.ui.UiContext;
 
 pub const Storage = @import("storage.zig");
+extern fn qjs_host_deliver(rt: *NshQjsRuntime, event: [*]const u8, len: usize, json: [*]const u8, size: usize) bool;
+extern fn qjs_host_response(out: *anyopaque, json: [*]const u8, len: usize) bool;
 extern fn qjs_storage_string(out: *anyopaque, index: c_int, bytes: [*]const u8, len: usize) bool;
 extern fn qjs_system_dark() bool;
 const NshQjsRuntime = opaque {};
@@ -150,6 +152,8 @@ const NshJsHostCallbacks = extern struct {
     cancel: *const fn (?*anyopaque, u32, u8) callconv(.c) void,
     viewport: *const fn (?*anyopaque, [*]f32) callconv(.c) void,
     configure_window: *const fn (?*anyopaque, ?[*]const u8, usize, [*]const u8, usize, [*]const f32, u8) callconv(.c) c_int,
+    host_script: [*:0]const u8,
+    host_send: *const fn (?*anyopaque, c_int, [*]const u8, usize, [*]const u8, usize, *anyopaque) callconv(.c) c_int,
     storage: *const fn (?*anyopaque, c_int, [*]const u8, usize, [*]const u8, usize, *anyopaque) callconv(.c) c_int,
     clock_ms: *const fn (?*anyopaque) callconv(.c) f64,
     native_start: *const fn (?*anyopaque, *anyopaque) callconv(.c) u64,
@@ -256,6 +260,7 @@ pub const QuickJsRuntime = struct {
     sources: ?*const core.diagnostic.Sources = null,
     theme_version: reactive.Signal(u64),
     scheme_version: reactive.Signal(u64),
+    channel: core.host.Channel = .{},
     storage: ?*Storage = null,
     local_storage: Storage,
     native_tasks: std.AutoHashMapUnmanaged(u64, *anyopaque) = .empty,
@@ -279,6 +284,8 @@ pub const QuickJsRuntime = struct {
             .cancel = cbCancel,
             .viewport = cbViewport,
             .configure_window = cbConfigureWindow,
+            .host_script = @embedFile("host.js"),
+            .host_send = cbHost,
             .storage = cbStorage,
             .clock_ms = cbClock,
             .native_start = cbNativeStart,
@@ -904,6 +911,27 @@ pub const QuickJsRuntime = struct {
             _ = self.native_tasks.remove(id);
             qjs_native_drop(task);
         }
+    }
+
+    pub fn deliverHost(self: *QuickJsRuntime, event: []const u8, json: []const u8) !void {
+        if (!qjs_host_deliver(self.qjs, event.ptr, event.len, json.ptr, json.len)) return error.InvalidHostEvent;
+        try self.checkCallbacks();
+    }
+
+    fn cbHost(userdata: ?*anyopaque, op: c_int, k: [*]const u8, kl: usize, v: [*]const u8, vl: usize, out: *anyopaque) callconv(.c) c_int {
+        const self = fromPtr(userdata);
+        const channel = self.channel;
+        if (op == 0) return if (qjs_host_response(out, channel.params.ptr, channel.params.len)) 0 else -1;
+        if (op == 1) return @intFromBool(channel.handler != null);
+        const name = k[0..kl];
+        if (!core.host.validName(name)) return 2;
+        const grants = if (self.core.assets) |assets| assets.host_rules orelse "" else "";
+        if (!core.host.allows(grants, name)) return 3;
+        const handler = channel.handler orelse return if (op == 4) 0 else 4;
+        var arena = std.heap.ArenaAllocator.init(self.alloc);
+        defer arena.deinit();
+        const answer = handler.send(handler.ptr, arena.allocator(), op == 4, name, v[0..vl]) catch return if (op == 4) 0 else 5;
+        return if (op == 4 or qjs_host_response(out, answer.ptr, answer.len)) 0 else -1;
     }
 
     fn cbStorage(userdata: ?*anyopaque, op: c_int, k: [*]const u8, kl: usize, v: [*]const u8, vl: usize, out: *anyopaque) callconv(.c) c_int {

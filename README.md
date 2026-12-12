@@ -120,6 +120,12 @@ Native elements also accept `ref`. Pass a callback or a signal such as `const fi
 
 Use `await node.measure()` to get parent-relative `bounds.origin`, `bounds.size` and root-relative `pagePosition` after layout. A detached node returns `null`. [Measure](tests/compat/Measure.tsx) checks initial layout, a synchronous resize and removal. Page position accounts for vertical scroll offsets reported to the engine. Platform methods such as focus and selection are still pending.
 
+## macOS host messages
+
+Use `--host-params '{"title":"launch"}'` to pass a JSON object to `host.params`. Each VM receives its own object. The headless step `--host-event 'open {"name":"日記"}'` delivers data to `host.on("open", listener)`. An event sent before registration waits in a queue of up to 256 events. Listeners stop on unsubscribe or owner cleanup. See the [host fixture](tests/compat/Host/App.tsx).
+
+Embedders can set `QuickJsRuntime.channel.handler` before evaluation and use `deliverHost` on the engine thread. A project requests outbound names through `capabilities.host` in `nsh.json` (boolean, exact names or trailing wildcards). The handler remains responsible for authorizing its operations. Without a handler, `host.available()` is false, authorized posts are dropped and calls reject with `ERR_FEATURE_UNAVAILABLE_ON_PLATFORM`. Handlers currently return JSON synchronously and `host.call` exposes the result as a promise. Asynchronous replies, deadlines for pending calls and native secondary-window routing remain pending.
+
 ## Application storage
 
 `Storage` from `nsh` offers `getItem`, `setItem`, `removeItem`, `keys` and `clear` as promises. Reads observe preceding writes immediately. Keys are sorted by UTF-8 byte order. The 5 MiB limit counts both keys and values. A rejected replacement keeps the previous value. The writer coalesces changes and replaces `storage.json` atomically. A resolved write means accepted in memory. Background disk errors are logged.

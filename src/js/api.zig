@@ -81,6 +81,7 @@ pub const registration = blk: {
     for (functions) |f| {
         out = out ++ std.fmt.comptimePrint("JS_CFUNC_DEF(\"{s}\", {d}, {s}),\n", .{ f.name, f.arity, f.callback });
     }
+    out = out ++ "JS_OBJECT_DEF(\"host\", host_funcs, sizeof(host_funcs) / sizeof(host_funcs[0]), JS_PROP_ENUMERABLE),\n";
     out = out ++ "JS_OBJECT_DEF(\"Storage\", storage_funcs, sizeof(storage_funcs) / sizeof(storage_funcs[0]), JS_PROP_ENUMERABLE),\n";
     break :blk out ++ std.fmt.comptimePrint("JS_PROP_INT32_DEF(\"ROOT_ID\", {d}, JS_PROP_CONFIGURABLE),\n", .{root_id});
 };

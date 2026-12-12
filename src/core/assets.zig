@@ -14,6 +14,7 @@ pub const Store = struct {
     alloc: Allocator,
     backing: []u8,
     aliases: std.StringHashMapUnmanaged([]const u8) = .empty,
+    host_rules: ?[]const u8 = null,
     theme: ?[]const u8 = null,
     appearance: ?[]const u8 = null,
     files: std.StringHashMapUnmanaged(Asset) = .empty,
@@ -42,6 +43,15 @@ pub const Store = struct {
                     std.mem.indexOfScalar(u8, key, 0) != null or std.mem.indexOfScalar(u8, target, 0) != null)
                     return error.InvalidArchive;
                 try store.aliases.put(alloc, key, target);
+                rest = rest[n + len ..];
+                continue;
+            }
+            if (std.mem.eql(u8, name, "nsh:host")) {
+                if (store.host_rules != null) return error.InvalidArchive;
+                const rules = rest[n..][0..len];
+                var it = std.mem.splitScalar(u8, rules, '\n');
+                while (it.next()) |rule| if (!@import("host.zig").validRule(rule)) return error.InvalidArchive;
+                store.host_rules = rules;
                 rest = rest[n + len ..];
                 continue;
             }

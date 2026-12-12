@@ -149,6 +149,7 @@ pub fn main(init: std.process.Init) !void {
     var trace: ?*core.trace.Recorder = null;
     var dump_js = false;
     var watch_mode = false;
+    var host_params: [:0]const u8 = "{}";
     var storage_dir: ?[]const u8 = null;
     var js_path: ?[:0]const u8 = null;
     var bench_path: ?[:0]const u8 = null;
@@ -184,6 +185,11 @@ pub fn main(init: std.process.Init) !void {
             });
         } else if (std.mem.eql(u8, args[i], "--dump-js")) {
             dump_js = true;
+        } else if (std.mem.eql(u8, args[i], "--host-params") and i + 1 < args.len) {
+            i += 1;
+            const params = try std.json.parseFromSliceLeaky(std.json.Value, init.arena.allocator(), args[i], .{});
+            if (params != .object) return error.InvalidHostParams;
+            host_params = args[i];
         } else if (std.mem.eql(u8, args[i], "--storage-dir") and i + 1 < args.len) {
             i += 1;
             storage_dir = args[i];
@@ -410,6 +416,7 @@ pub fn main(init: std.process.Init) !void {
             const runtime = try mini_nsh.js.quickjs.QuickJsRuntime.init(alloc, &eng.ui);
             defer runtime.deinit();
             ui_test.attach(eng, runtime);
+            runtime.channel.params = host_params;
             runtime.storage = &storage;
             runtime.sources = &eng.sources;
             runtime.sink = sink;
@@ -422,6 +429,7 @@ pub fn main(init: std.process.Init) !void {
         }
 
         const JsLaunchCtx = struct {
+            host_params: [:0]const u8,
             storage: *mini_nsh.js.quickjs.Storage,
             alloc: std.mem.Allocator,
             code: ?[]const u8,
@@ -436,6 +444,7 @@ pub fn main(init: std.process.Init) !void {
                 e.assertEngineThread();
                 const qjs = try mini_nsh.js.quickjs.QuickJsRuntime.init(c.alloc, &e.ui);
                 errdefer qjs.deinit();
+                qjs.channel.params = c.host_params;
                 qjs.storage = c.storage;
                 qjs.sink = e.sink;
                 qjs.reloading = e.generation != 0;
@@ -476,6 +485,7 @@ pub fn main(init: std.process.Init) !void {
         };
 
         var launch_ctx = JsLaunchCtx{
+            .host_params = host_params,
             .storage = &storage,
             .alloc = alloc,
             .code = if (failure == null) bytes else null,

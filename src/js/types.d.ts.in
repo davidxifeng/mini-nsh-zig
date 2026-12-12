@@ -216,6 +216,16 @@ declare module "nsh" {
   export function signal<T = unknown>(): Signal<T | undefined>;
   // Prefer array element inference over Array.at's out-of-range undefined.
   export function List<T>(props: ListProps<T, readonly T[]>): JSX.Element;
+  export type HostValue = null | boolean | number | string | HostValue[] | { [key: string]: HostValue };
+  export type HostParams = { readonly [key: string]: HostValue };
+  export interface Host {
+    readonly params: HostParams;
+    available(): boolean;
+    on<T = HostValue>(name: string, listener: (data: T) => void): () => void;
+    call<T = HostValue>(name: string, data?: unknown, options?: { timeout?: number }): Promise<T>;
+    post(name: string, data?: unknown): void;
+  }
+  export const host: Host;
   export const Storage: {
     getItem(key: string): Promise<string | null>;
     setItem(key: string, value: string): Promise<void>;

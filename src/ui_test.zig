@@ -11,6 +11,7 @@ pub const Step = union(enum) {
     press_id: []const u8,
     expect_window_title: []const u8,
     resize: []const u8,
+    host_event: []const u8,
     await_native: []const u8,
     advance_ms: []const u8,
     next_frame: []const u8,
@@ -23,6 +24,7 @@ pub const Step = union(enum) {
     pub fn option(arg: []const u8) ?std.meta.Tag(Step) {
         if (std.mem.eql(u8, arg, "--expect-window-title")) return .expect_window_title;
         if (std.mem.eql(u8, arg, "--resize")) return .resize;
+        if (std.mem.eql(u8, arg, "--host-event")) return .host_event;
         if (std.mem.eql(u8, arg, "--await-native")) return .await_native;
         if (std.mem.eql(u8, arg, "--advance-ms")) return .advance_ms;
         if (std.mem.eql(u8, arg, "--press")) return .press;
@@ -106,6 +108,14 @@ pub const Plan = struct {
                 if (w == 0 or h == 0) return error.InvalidViewport;
                 _ = try eng.stepEvent(.{ .resize = .{ .w = @floatFromInt(w), .h = @floatFromInt(h) } });
                 if (runtime) |rt| try rt.checkCallbacks();
+                continue;
+            }
+            if (step == .host_event) {
+                const rt = runtime orelse return error.NativeRuntimeRequired;
+                const sep = std.mem.indexOfScalar(u8, label, ' ') orelse label.len;
+                try rt.deliverHost(label[0..sep], if (sep == label.len) "null" else label[sep + 1 ..]);
+                _ = try eng.commitAndSubmit();
+                try rt.checkCallbacks();
                 continue;
             }
             if (step == .await_native) {

@@ -1,3 +1,4 @@
+pub const host = @import("host.zig");
 pub const reactive = @import("reactive.zig");
 pub const ops = @import("ops.zig");
 pub const tailwind = @import("tailwind.zig");

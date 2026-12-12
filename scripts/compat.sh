@@ -19,6 +19,10 @@ run_case() {
 
 run_case tests/compat/Exports.tsx --expect-text 'Exports checked' \
   --press 'Exports checked' --expect-text 'Native handler checked'
+run_case tests/compat/Host/App.tsx --host-params '{"title":"launch"}' --expect-text checked \
+  --expect-text launch --host-event 'title "changed"' --expect-text changed \
+  --host-event 'open {"name":"日記"}' --expect-text changed --press-id listen \
+  --expect-text 'open 日記' --host-event 'title "ignored"' --expect-text 'open 日記'
 run_case tests/compat/Storage.tsx --expect-text saved
 "$app" --headless --tsx tests/compat/Storage.tsx --storage-dir "$tmp/store" --expect-text saved
 "$app" --headless --bytecode "$tmp/app.nshbc" --storage-dir "$tmp/store" \

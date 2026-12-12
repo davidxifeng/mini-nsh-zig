@@ -1,0 +1,117 @@
+// Only the public operations are exported. The event sender belongs to
+// the embedding application, and the application never receives a VM pointer.
+typedef struct { JSContext *ctx; JSValue value; } HostResult;
+
+bool qjs_host_response(void *ptr, const char *json, size_t len) {
+    HostResult *out = ptr;
+    char *z = js_strndup(out->ctx, json, len);
+    if (!z) return false;
+    out->value = JS_ParseJSON(out->ctx, z, len, "<host>");
+    js_free(out->ctx, z);
+    return !JS_IsException(out->value);
+}
+
+static JSValue host_native(JSContext *ctx, JSValue self, int argc, JSValue *argv) {
+    NshQjsRuntime *rt = get_rt(ctx);
+    HostResult out = {ctx, JS_UNDEFINED};
+    int32_t op;
+    if (!argc || JS_ToInt32(ctx, &op, argv[0])) return JS_EXCEPTION;
+    if (op == 0 || op == 1) {
+        int status = rt->cbs.host_send(rt->userdata, op, "", 0, "", 0, &out);
+        return op ? JS_NewBool(ctx, status) : out.value;
+    }
+    if (argc < 2 || !JS_IsString(argv[1])) return JS_ThrowTypeError(ctx, "host message name expected");
+    size_t len;
+    const char *name = JS_ToCStringLen(ctx, &len, argv[1]);
+    if (!name) return JS_EXCEPTION;
+    if (op == 2) {
+        JS_FreeCString(ctx, name);
+        return len && len <= 256 ? JS_UNDEFINED : JS_ThrowTypeError(ctx, "invalid host event name");
+    }
+    JSValue body = argc > 2 && !JS_IsUndefined(argv[2]) ? argv[2] : JS_NULL;
+    JSValue text = JS_JSONStringify(ctx, body, JS_UNDEFINED, JS_UNDEFINED);
+    size_t size;
+    const char *json = JS_IsString(text) ? JS_ToCStringLen(ctx, &size, text) : NULL;
+    int status = json ? rt->cbs.host_send(rt->userdata, op, name, len, json, size, &out) : -1;
+    if (json) JS_FreeCString(ctx, json);
+    JS_FreeValue(ctx, text);
+    JS_FreeCString(ctx, name);
+    if (!status) return out.value;
+    if (JS_HasException(ctx)) return JS_EXCEPTION;
+    if (status == 2) return JS_ThrowTypeError(ctx, "invalid host function name");
+    if (status < 0) return JS_ThrowTypeError(ctx, "invalid host message");
+    JSValue err = JS_NewError(ctx);
+    if (JS_IsException(err)) return err;
+    const char *code = status == 3 ? "ERR_ACCESS_DENIED" :
+                       status == 4 ? "ERR_FEATURE_UNAVAILABLE_ON_PLATFORM" : "ERR_NSH_HOST_ERROR";
+    JS_DefinePropertyValueStr(ctx, err, "code", JS_NewString(ctx, code), JS_PROP_C_W_E);
+    JS_DefinePropertyValueStr(ctx, err, "message", JS_NewString(ctx, code), JS_PROP_C_W_E);
+    if (status == 3) {
+        JS_DefinePropertyValueStr(ctx, err, "permission", JS_NewString(ctx, "host"), JS_PROP_C_W_E);
+        JS_DefinePropertyValueStr(ctx, err, "resource", JS_DupValue(ctx, argv[1]), JS_PROP_C_W_E);
+    }
+    return JS_Throw(ctx, err);
+}
+
+static JSValue host_capture(JSContext *ctx, JSValue self, int argc, JSValue *argv) {
+    return argc ? capture_scope(ctx, argv[0]) : JS_UNDEFINED;
+}
+
+static JSValue host_slot(JSContext *ctx, int slot) {
+    NshQjsRuntime *rt = get_rt(ctx);
+    if (JS_IsUndefined(rt->channel)) {
+        const char *script = rt->cbs.host_script;
+        JSValue init = JS_Eval(ctx, script, strlen(script), "nsh:host", JS_EVAL_TYPE_GLOBAL);
+        if (JS_IsException(init)) return init;
+        JSValue args[] = {
+            JS_NewCFunction(ctx, host_native, "send", 3),
+            JS_NewCFunction(ctx, host_capture, "capture", 1),
+            JS_NewCFunction(ctx, js_nsh_cleanup, "cleanup", 1),
+        };
+        JSValue channel = JS_IsException(args[0]) || JS_IsException(args[1]) || JS_IsException(args[2])
+            ? JS_EXCEPTION : JS_Call(ctx, init, JS_UNDEFINED, 3, args);
+        JS_FreeValue(ctx, init);
+        for (int i = 0; i < 3; i++) JS_FreeValue(ctx, args[i]);
+        if (JS_IsException(channel)) return channel;
+        rt->channel = channel;
+    }
+    return JS_GetPropertyUint32(ctx, rt->channel, slot);
+}
+
+static JSValue host_params(JSContext *ctx, JSValue self) {
+    return host_slot(ctx, 0);
+}
+
+static JSValue host_method(JSContext *ctx, JSValue self, int argc, JSValue *argv, int slot) {
+    JSValue fn = host_slot(ctx, slot);
+    if (JS_IsException(fn)) return fn;
+    JSValue result = JS_Call(ctx, fn, JS_UNDEFINED, argc, argv);
+    JS_FreeValue(ctx, fn);
+    return result;
+}
+
+bool qjs_host_deliver(NshQjsRuntime *rt, const char *name, size_t len, const char *json, size_t size) {
+    if (!len || len > 256) return false;
+    JSContext *ctx = rt->ctx;
+    HostResult out = {ctx, JS_UNDEFINED};
+    if (!qjs_host_response(&out, json, size)) {
+        report_callback_error(ctx, "host");
+        return false;
+    }
+    JSValue args[] = {JS_NewStringLen(ctx, name, len), out.value};
+    JSValue result = JS_IsException(args[0]) ? JS_EXCEPTION : host_method(ctx, JS_UNDEFINED, 2, args, 5);
+    JS_FreeValue(ctx, args[0]);
+    JS_FreeValue(ctx, args[1]);
+    if (JS_IsException(result)) report_callback_error(ctx, "host");
+    JS_FreeValue(ctx, result);
+    qjs_rt_drain_jobs(rt);
+    return true;
+}
+
+static const JSCFunctionListEntry host_funcs[] = {
+    JS_CGETSET_DEF("params", host_params, NULL),
+    JS_CFUNC_MAGIC_DEF("available", 0, host_method, 1),
+    JS_CFUNC_MAGIC_DEF("on", 2, host_method, 2),
+    JS_CFUNC_MAGIC_DEF("call", 2, host_method, 3),
+    JS_CFUNC_MAGIC_DEF("post", 2, host_method, 4),
+};

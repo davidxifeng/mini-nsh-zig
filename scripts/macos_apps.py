@@ -58,6 +58,10 @@ def probe(directory, name, source, steps, setup, verify=None):
             offset += 8
             url = data[offset:offset+n].decode()
             offset += n
+            if url == "nsh:host":
+                assert data[offset:offset+size] == b"settings"
+                offset += size
+                continue
             if url in ("nsh:theme", "nsh:appearance"):
                 expected = (root / "theme.json").read_bytes() if url == "nsh:theme" else b"light"
                 assert data[offset:offset+size] == expected
@@ -179,6 +183,21 @@ def entries(directory):
 
 with tempfile.TemporaryDirectory() as tmp:
     directory = Path(tmp).resolve()
+    probe(directory, "preferences", """
+import { host, mount, signal, Text, Storage } from "nsh";
+import { saveTheme, loadSavedTheme, saveRoot, clearRoot, loadSavedRoot } from "./src/ui/prefs";
+const output = signal("initial");
+mount(() => <Text>{output()}</Text>);
+async function main() {
+  await saveRoot("/test");
+  await saveTheme(String(host.params.theme));
+  if (await loadSavedRoot() !== "/test") throw Error("root");
+  await clearRoot();
+  output.set((await loadSavedTheme()) + ":" + (await loadSavedRoot()));
+}
+main();
+""", ["--host-params", '{"theme":"merino-light"}', "--expect-text", "merino-light:null"],
+          lambda root: copy(root, "mymd", "src/ui/prefs.ts", "nsh.json", "theme.json"))
     probe(directory, "search", """
 import { mount, signal, Text, View } from "nsh";
 import { librarySearch } from "./src/ui/librarySearch";

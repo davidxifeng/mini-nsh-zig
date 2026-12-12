@@ -113,11 +113,28 @@ const Graph = struct {
         };
         const Manifest = struct {
             theme: ?[]const u8 = null,
+            capabilities: ?struct { host: ?std.json.Value = null } = null,
             appearance: ?theme.Scheme = null,
             dependencies: ?std.json.Value = null,
         };
         const config = try std.json.parseFromSliceLeaky(Manifest, self.arena, raw, .{ .ignore_unknown_fields = true });
         self.dependencies = config.dependencies;
+        if (config.capabilities) |caps| if (caps.host) |value| {
+            var rules: std.ArrayList(u8) = .empty;
+            switch (value) {
+                .bool => if (value.bool) try rules.append(self.arena, '*'),
+                .array => for (value.array.items) |rule| {
+                    if (rule != .string or !@import("../core/host.zig").validRule(rule.string)) return error.InvalidHostCapability;
+                    if (rules.items.len != 0) try rules.append(self.arena, '\n');
+                    try rules.appendSlice(self.arena, rule.string);
+                },
+                else => return error.InvalidHostCapability,
+            }
+            if (rules.items.len != 0) {
+                try self.files.put(self.arena, "nsh:host", rules.items);
+                self.asset_bytes += 8 + "nsh:host".len + rules.items.len;
+            }
+        };
         if (config.theme) |file| {
             const bytes = try self.readResource(file, 1024 * 1024);
             var check = theme.Theme{};

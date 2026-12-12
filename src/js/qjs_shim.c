@@ -68,6 +68,7 @@ struct NshQjsRuntime {
     JSClassID template_class_id;
     // Borrowed from a provider or captured callback during its synchronous call.
     JSValue scope;
+    JSValue channel;
     JSValue locale;
     uint32_t next_context;
     int callback_failed;
@@ -2061,6 +2062,7 @@ static int nsh_rt_module_init(JSContext* ctx, JSModuleDef* m) {
 
 #include "qjs_native.inc"
 #include "qjs_storage.inc"
+#include "qjs_host.inc"
 
 static const JSCFunctionListEntry nsh_module_funcs[] = {
 #include "nsh_exports.inc"
@@ -2197,6 +2199,7 @@ NshQjsRuntime* qjs_rt_create(const NshJsHostCallbacks* cbs, void* userdata, size
     NshQjsRuntime* rt = (NshQjsRuntime*)calloc(1, sizeof(NshQjsRuntime));
     if (!rt) return NULL;
     rt->scope = JS_NULL;
+    rt->channel = JS_UNDEFINED;
     rt->locale = JS_UNDEFINED;
     rt->cbs = *cbs;
     rt->userdata = userdata;
@@ -2264,6 +2267,7 @@ void qjs_rt_destroy(NshQjsRuntime* rt) {
     }
     free(rt->handlers);
     finish_measurements(rt, false);
+    JS_FreeValue(rt->ctx, rt->channel);
     JS_FreeValue(rt->ctx, rt->locale);
     for (MiniSet *set = rt->native_sets; set; set = set->next) {
         JS_FreeValue(rt->ctx, set->values);
