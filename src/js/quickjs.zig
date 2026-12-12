@@ -404,6 +404,8 @@ pub const QuickJsRuntime = struct {
             .owner_dispose = cbOwnerDispose,
         };
         // 32 MiB VM memory cap (matches NSH sandbox discipline).
+        self.core.motion_signal = try self.graph.createSignal(bool, self.core.theme.reduce_motion);
+        self.core.reader_signal = try self.graph.createSignal(bool, self.core.screen_reader);
         self.core.size_signal = try self.graph.createSignal(u64, 0);
         self.core.theme.dark = qjs_system_dark();
         self.core.tasks.origin = self.core.tasks.now();
@@ -419,6 +421,8 @@ pub const QuickJsRuntime = struct {
     }
 
     pub fn deinit(self: *QuickJsRuntime) void {
+        self.core.motion_signal = null;
+        self.core.reader_signal = null;
         self.core.size_signal = null;
         self.graph.disposeOwner(0);
         if (self.core.after_layout) |hook| {
@@ -989,6 +993,11 @@ pub const QuickJsRuntime = struct {
         const self = fromPtr(ptr);
         self.desktop.resolve(reply);
         qjs_rt_drain_jobs(self.qjs);
+    }
+
+    export fn nsh_accessibility(userdata: ?*anyopaque, reader: u8) bool {
+        const tree = fromPtr(userdata).core;
+        return if (reader != 0) tree.reader_signal.?.get() else tree.motion_signal.?.get();
     }
 
     export fn nsh_desktop_start(userdata: ?*anyopaque, handle: *anyopaque, raw: c_int, value: [*]const u8, len: usize, html: [*]const u8, hlen: usize) ?[*:0]const u8 {

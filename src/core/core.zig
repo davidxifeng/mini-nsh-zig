@@ -127,6 +127,9 @@ pub const Core = struct {
     key_command: ?struct { ptr: *anyopaque, run: *const fn (*anyopaque, u32) void } = null,
     fixed_viewport: bool = false,
     titlebar_inset: f32 = 0,
+    motion_signal: ?@import("reactive.zig").Signal(bool) = null,
+    reader_signal: ?@import("reactive.zig").Signal(bool) = null,
+    screen_reader: bool = false,
     size_signal: ?@import("reactive.zig").Signal(u64) = null,
     assets: ?*@import("assets.zig").Store = null,
     input_action: ?struct { ptr: *anyopaque, run: *const fn (*anyopaque, ops.NodeId, ops.InputAction, []const u8) void } = null,
@@ -176,6 +179,21 @@ pub const Core = struct {
             .style = root_style,
         });
         return core;
+    }
+
+    pub fn accessibilityFlags(self: *const Core) u8 {
+        return @as(u8, @intFromBool(self.theme.reduce_motion)) | (@as(u8, @intFromBool(self.screen_reader)) << 1);
+    }
+
+    pub fn setAccessibility(self: *Core, flags: u8) void {
+        const reduced = flags & 1 != 0;
+        if (self.theme.reduce_motion != reduced) {
+            self.theme.reduce_motion = reduced;
+            self.invalidateTheme();
+            if (self.motion_signal) |sig| sig.set(reduced);
+        }
+        self.screen_reader = flags & 2 != 0;
+        if (self.reader_signal) |sig| sig.set(self.screen_reader);
     }
 
     pub fn invalidateTheme(self: *Core) void {
@@ -1057,7 +1075,7 @@ pub const Core = struct {
             try items.append(self.alloc, .{ .frame = .{
                 .id = id,
                 .rect = new_frame,
-                .transition_ms = if (force_no_transition) 0 else node.style.transition_ms,
+                .transition_ms = if (force_no_transition or self.theme.reduce_motion) 0 else node.style.transition_ms,
             } });
         }
 
@@ -1071,7 +1089,8 @@ pub const Core = struct {
             }
         }
 
-        const resolved_visual = node.resolveVisual();
+        var resolved_visual = node.resolveVisual();
+        if (self.theme.reduce_motion) resolved_visual.transition_ms = 0;
         const visual_changed = node.visual_dirty or (if (node.last_visual) |lv| !lv.eql(resolved_visual) else true);
         if (visual_changed) {
             node.visual_dirty = false;

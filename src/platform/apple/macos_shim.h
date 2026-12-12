@@ -37,6 +37,8 @@ NshMacSurface* macos_surface_create(
 typedef uint64_t (*NshMacKeyCb)(void*, uint8_t key, uint8_t mods, uint8_t editing, uint8_t control, uint8_t repeat);
 void macos_set_key_handler(NshMacSurface*, NshMacKeyCb);
 uint64_t macos_test_key(NshMacSurface*, uint8_t key, uint8_t mods, uint8_t editing, uint8_t control, uint8_t repeat);
+typedef void (*NshMacAccessibilityCb)(void* userdata, uint8_t flags);
+uint8_t macos_observe_accessibility(NshMacSurface* surface, NshMacAccessibilityCb handler);
 void macos_surface_destroy(NshMacSurface* surface);
 
 void macos_view_create(NshMacSurface* surface, uint32_t node_id, uint8_t tag);

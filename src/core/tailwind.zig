@@ -56,7 +56,18 @@ pub fn parseWithTheme(class_str: []const u8, theme: *const Theme) ParsedClasses 
     var out = ParsedClasses{};
     const resolver = Resolver{ .theme = theme, .used = &out.uses_theme };
     var it = std.mem.tokenizeAny(u8, class_str, " \t\r\n");
-    while (it.next()) |tok| {
+    while (it.next()) |raw| {
+        var tok = raw;
+        // Remember inactive variants too, so the class can become active later.
+        if (std.mem.cutPrefix(u8, raw, "motion-reduce:")) |rest| {
+            out.uses_theme = true;
+            if (!theme.reduce_motion) continue;
+            tok = rest;
+        } else if (std.mem.cutPrefix(u8, raw, "motion-safe:")) |rest| {
+            out.uses_theme = true;
+            if (theme.reduce_motion) continue;
+            tok = rest;
+        }
         if (std.mem.startsWith(u8, tok, "hover:")) {
             applyStateToken(resolver, &out.states[0], tok["hover:".len..]);
         } else if (std.mem.startsWith(u8, tok, "active:")) {

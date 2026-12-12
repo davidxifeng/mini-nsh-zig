@@ -8,6 +8,8 @@ const macos = @import("platform/apple/macos.zig");
 
 pub const Step = union(enum) {
     key: []const u8,
+    reduce_motion: []const u8,
+    screen_reader: []const u8,
     repeat_key: []const u8,
     press: []const u8,
     press_id: []const u8,
@@ -40,6 +42,8 @@ pub const Step = union(enum) {
         if (std.mem.eql(u8, arg, "--await-native")) return .await_native;
         if (std.mem.eql(u8, arg, "--advance-ms")) return .advance_ms;
         if (std.mem.eql(u8, arg, "--key")) return .key;
+        if (std.mem.eql(u8, arg, "--reduce-motion")) return .reduce_motion;
+        if (std.mem.eql(u8, arg, "--screen-reader")) return .screen_reader;
         if (std.mem.eql(u8, arg, "--repeat-key")) return .repeat_key;
         if (std.mem.eql(u8, arg, "--press")) return .press;
         if (std.mem.eql(u8, arg, "--scroll-id")) return .scroll_id;
@@ -110,6 +114,13 @@ pub const Plan = struct {
             const label = switch (step) {
                 inline else => |s| s,
             };
+            if (step == .reduce_motion or step == .screen_reader) {
+                const bit: u8 = if (step == .reduce_motion) 1 else 2;
+                const value: u8 = if (std.mem.eql(u8, label, "on")) bit else if (std.mem.eql(u8, label, "off")) 0 else return error.InvalidAccessibilitySetting;
+                _ = try eng.stepEvent(.{ .accessibility = (eng.core.accessibilityFlags() & ~bit) | value });
+                if (runtime) |rt| try rt.checkCallbacks();
+                continue;
+            }
             if (step == .key or step == .repeat_key) {
                 const stroke = try core.keymap.Stroke.parse(label);
                 var focus = core.keymap.Focus{};

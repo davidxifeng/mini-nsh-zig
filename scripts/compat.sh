@@ -42,6 +42,11 @@ grep -q '3 binding errors' "$tmp/imports.err"
 
 run_case tests/compat/Exports.tsx --expect-text 'Exports checked' \
   --press 'Exports checked' --expect-text 'Native handler checked'
+run_case tests/compat/Environment.tsx --expect-frame 'tile 0 0 16 16' --expect-text 'moving 1 quiet 1' \
+  --reduce-motion on --expect-text 'still 2 quiet 1' --expect-frame 'tile 0 0 32 16' \
+  --screen-reader on --reduce-motion on --expect-text 'still 2 reader 2' \
+  --reduce-motion off --expect-frame 'tile 0 0 16 16' --expect-text 'moving 3 reader 2' \
+  --screen-reader off --expect-text 'moving 3 quiet 3'
 run_case tests/compat/DesktopServices/App.tsx --expect-text waiting --await-native 2500 --expect-text "services passed"
 run_case tests/compat/DesktopServices/Denied/App.tsx --expect-text "permissions passed"
 run_case tests/compat/Keymap.tsx --key mod+b --key mod+x --expect-text idle \

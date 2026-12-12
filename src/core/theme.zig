@@ -37,6 +37,7 @@ pub const Theme = struct {
     arena: ?std.heap.ArenaAllocator = null,
     palettes: [2]std.StringHashMapUnmanaged(Token) = .{ .empty, .empty },
     dark: bool = false,
+    reduce_motion: bool = false,
 
     pub fn deinit(self: *Theme) void {
         if (self.arena) |*a| a.deinit();
@@ -48,7 +49,7 @@ pub const Theme = struct {
     }
 
     pub fn install(self: *Theme, alloc: Allocator, json: ?[]const u8, bad: *[]const u8) !void {
-        var next = Theme{ .dark = self.dark };
+        var next = Theme{ .dark = self.dark, .reduce_motion = self.reduce_motion };
         errdefer next.deinit();
         if (json) |bytes| {
             next.arena = .init(alloc);

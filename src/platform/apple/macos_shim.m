@@ -105,6 +105,8 @@ struct NshMacSurface {
     BOOL displayLinkRunning;
     void* userdata;
     id keyMonitor;
+    uint8_t accessibility;
+    NshMacAccessibilityCb on_accessibility;
     NshMacKeyCb on_key;
     NshMacPressCb on_press;
     NshMacHoverCb on_hover;
@@ -120,7 +122,31 @@ struct NshMacSurface {
 @property (nonatomic, assign) NshMacSurface* surface;
 @end
 
+static char voiceOverContext;
+static uint8_t accessibilityFlags(void) {
+    NSWorkspace *workspace = NSWorkspace.sharedWorkspace;
+    return (workspace.accessibilityDisplayShouldReduceMotion ? 1 : 0) |
+           (workspace.isVoiceOverEnabled ? 2 : 0);
+}
+
 @implementation NshWindowDelegate
+- (void)accessibilityChanged:(NSNotification*)notification {
+    // KVO can arrive on another thread. Only look up the surface on main.
+    dispatch_async(dispatch_get_main_queue(), ^{
+        NshMacSurface *surface = self.surface;
+        if (!surface || !surface->on_accessibility) return;
+        uint8_t flags = accessibilityFlags();
+        if (flags == surface->accessibility) return;
+        surface->accessibility = flags;
+        surface->on_accessibility(surface->userdata, flags);
+    });
+}
+- (void)observeValueForKeyPath:(NSString*)path ofObject:(id)object
+                       change:(NSDictionary*)change context:(void*)context {
+    if (context == &voiceOverContext) [self accessibilityChanged:nil];
+    else [super observeValueForKeyPath:path ofObject:object change:change context:context];
+}
+
 - (void)windowDidResize:(NSNotification*)notification {
     (void)notification;
     if (!self.surface) return;
@@ -557,8 +583,27 @@ uint64_t macos_test_key(NshMacSurface *s, uint8_t key, uint8_t mods, uint8_t edi
     return event ? matchKey(s, event, editing, control) : UINT64_MAX;
 }
 
+uint8_t macos_observe_accessibility(NshMacSurface* surface, NshMacAccessibilityCb handler) {
+    NSWorkspace *workspace = NSWorkspace.sharedWorkspace;
+    if (!surface->on_accessibility) {
+        [workspace.notificationCenter addObserver:surface->delegate selector:@selector(accessibilityChanged:)
+              name:NSWorkspaceAccessibilityDisplayOptionsDidChangeNotification object:nil];
+        [workspace addObserver:surface->delegate forKeyPath:@"voiceOverEnabled" options:0 context:&voiceOverContext];
+    }
+    surface->on_accessibility = handler;
+    surface->accessibility = accessibilityFlags();
+    return surface->accessibility;
+}
+
 void macos_surface_destroy(NshMacSurface* surface) {
     if (!surface) return;
+    if (surface->on_accessibility) {
+        NSWorkspace *workspace = NSWorkspace.sharedWorkspace;
+        [workspace.notificationCenter removeObserver:surface->delegate
+              name:NSWorkspaceAccessibilityDisplayOptionsDidChangeNotification object:nil];
+        [workspace removeObserver:surface->delegate forKeyPath:@"voiceOverEnabled" context:&voiceOverContext];
+        surface->on_accessibility = NULL;
+    }
     macos_set_key_handler(surface, NULL);
     surface->displayLinkRunning = NO;
     if (surface->displayLink != NULL) {
@@ -841,7 +886,7 @@ static void step_surface_animations(NshMacSurface* surface, CFTimeInterval tick)
 
     for (NshHostView* v in [surface->animatingViews copy]) {
         if (v.animFrameActive) {
-            double raw = (now - v.animFrameStart) / MAX(0.001, v.animFrameDur);
+            double raw = (surface->accessibility & 1) ? 1.0 : (now - v.animFrameStart) / MAX(0.001, v.animFrameDur);
             double t = raw >= 1.0 ? 1.0 : (1.0 - pow(1.0 - raw, 3.0));
             NSRect r = NSMakeRect(
                 lerpf((float)v.fromFrame.origin.x, (float)v.toFrame.origin.x, (float)t),
@@ -853,7 +898,7 @@ static void step_surface_animations(NshMacSurface* surface, CFTimeInterval tick)
             if (raw >= 1.0) v.animFrameActive = NO;
         }
         if (v.animVisualActive) {
-            double raw = (now - v.animVisualStart) / MAX(0.001, v.animVisualDur);
+            double raw = (surface->accessibility & 1) ? 1.0 : (now - v.animVisualStart) / MAX(0.001, v.animVisualDur);
             float t = (float)(raw >= 1.0 ? 1.0 : (1.0 - pow(1.0 - raw, 3.0)));
             apply_visual_immediate(
                 v,
@@ -975,7 +1020,7 @@ void macos_view_set_frame(NshMacSurface* surface, uint32_t node_id, float x, flo
     NshHostView* v = surface->views[@(node_id)];
     if (!v) return;
     NSRect target = NSMakeRect((CGFloat)x, (CGFloat)y, (CGFloat)w, (CGFloat)h);
-    if (!surface->offscreen && transition_ms > 0 && v.hasInitialFrame) {
+    if (!surface->offscreen && !(surface->accessibility & 1) && transition_ms > 0 && v.hasInitialFrame) {
         v.fromFrame = v.frame;
         v.toFrame = target;
         v.animFrameStart = CACurrentMediaTime();
@@ -1004,7 +1049,7 @@ void macos_view_set_visual(
     NshHostView* v = surface->views[@(node_id)];
     if (!v || !v.layer) return;
 
-    if (!surface->offscreen && transition_ms > 0 && v.hasInitialVisual) {
+    if (!surface->offscreen && !(surface->accessibility & 1) && transition_ms > 0 && v.hasInitialVisual) {
         v.fromBgR = v.hasCurBg ? v.curBgR : bg_r;
         v.fromBgG = v.hasCurBg ? v.curBgG : bg_g;
         v.fromBgB = v.hasCurBg ? v.curBgB : bg_b;

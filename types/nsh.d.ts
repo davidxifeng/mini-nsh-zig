@@ -242,6 +242,22 @@ declare module "nsh" {
   }
   export const keymap: Keymap;
   export interface OpenUrlResult { opened: boolean }
+  export type OS = "ios" | "android" | "macos" | "windows" | "linux" | "web";
+  export interface PlatformSelectSpec<T> {
+    ios?: T; android?: T; macos?: T; windows?: T; linux?: T; web?: T;
+    mobile?: T; desktop?: T; native?: T; default?: T;
+    [platform: string]: T | undefined;
+  }
+  export interface PlatformInfo {
+    readonly name: OS | (string & {});
+    readonly os: OS;
+    readonly version: string;
+    readonly idiom: "phone" | "pad" | "mac" | "tv" | "desktop" | "terminal";
+    readonly desktop: boolean;
+    readonly catalyst: boolean;
+    select<T>(spec: PlatformSelectSpec<T>): T | undefined;
+  }
+  export const platform: PlatformInfo;
   export interface ClipboardImage { url: string; size: Size }
   export interface ClipboardItem { text: string; html?: string }
   export type ClipboardWrite = "written" | "failed" | "requested";
@@ -263,6 +279,8 @@ declare module "nsh" {
     clear(): Promise<void>;
   };
   export function split<T extends object, K extends readonly (keyof T)[]>(props: T, keys: K): [Pick<T, K[number]>, Omit<T, K[number]>];
+  export function reduceMotion(): boolean;
+  export function screenReaderEnabled(): boolean;
   export function openUrl(url: string): Promise<OpenUrlResult>;
   export function nativeModule<T extends object = Record<string, unknown>>(specifier: string): T;
   export function windowSize(): Size;
@@ -440,7 +458,8 @@ declare module "process" {
 declare module "nsh/clipboard" {
   export { Clipboard, ClipboardItem, ClipboardImage, ClipboardWrite } from "nsh";
 }
-declare module "nsh/device" { export { openUrl, OpenUrlResult } from "nsh"; }
+declare module "nsh/accessibility" { export { reduceMotion, screenReaderEnabled } from "nsh"; }
+declare module "nsh/device" { export { openUrl, OpenUrlResult, platform, PlatformInfo, PlatformSelectSpec, OS } from "nsh"; }
 declare module "nsh/keymap" {
   export { keymap, Keymap, KeyBindingOptions } from "nsh";
 }

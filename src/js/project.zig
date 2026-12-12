@@ -283,10 +283,10 @@ const Graph = struct {
 
     fn lookup(self: *Graph, base: []const u8, request: []const u8) ![:0]const u8 {
         inline for (.{
-            .{ "nsh/desktop", "desktop" },              .{ "nsh/base", "base" },              .{ "nsh/keymap", "standard/keymap" },
-            .{ "nsh/clipboard", "standard/clipboard" }, .{ "nsh/device", "standard/device" }, .{ "fs/promises", "standard/fs" },
-            .{ "path", "standard/path" },               .{ "buffer", "standard/buffer" },     .{ "crypto", "standard/crypto" },
-            .{ "os", "standard/os" },                   .{ "process", "standard/process" },
+            .{ "nsh/desktop", "desktop" },                      .{ "nsh/base", "base" },                    .{ "nsh/keymap", "standard/keymap" },
+            .{ "nsh/accessibility", "standard/accessibility" }, .{ "nsh/clipboard", "standard/clipboard" }, .{ "nsh/device", "standard/device" },
+            .{ "fs/promises", "standard/fs" },                  .{ "path", "standard/path" },               .{ "buffer", "standard/buffer" },
+            .{ "crypto", "standard/crypto" },                   .{ "os", "standard/os" },                   .{ "process", "standard/process" },
         }) |spec| {
             const name = spec[0];
             const module = spec[1];

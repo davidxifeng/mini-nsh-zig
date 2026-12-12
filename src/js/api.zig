@@ -24,6 +24,8 @@ fn tag(comptime name: []const u8, host: ?[]const u8, comptime generic: bool) Fun
 
 pub const functions = [_]Function{
     entry("split", 2, "js_nsh_split", "<T extends object, K extends readonly (keyof T)[]>(props: T, keys: K): [Pick<T, K[number]>, Omit<T, K[number]>]"),
+    entry("reduceMotion", 0, "js_reduce_motion", "(): boolean"),
+    entry("screenReaderEnabled", 0, "js_screen_reader", "(): boolean"),
     entry("openUrl", 1, "js_open_url", "(url: string): Promise<OpenUrlResult>"),
     entry("nativeModule", 1, "js_nsh_native_module", "<T extends object = Record<string, unknown>>(specifier: string): T"),
     entry("windowSize", 0, "js_window_size", "(): Size"),
@@ -82,6 +84,7 @@ pub const registration = blk: {
     for (functions) |f| {
         out = out ++ std.fmt.comptimePrint("JS_CFUNC_DEF(\"{s}\", {d}, {s}),\n", .{ f.name, f.arity, f.callback });
     }
+    out = out ++ "JS_OBJECT_DEF(\"platform\", platform_funcs, sizeof(platform_funcs) / sizeof(platform_funcs[0]), JS_PROP_ENUMERABLE),\n";
     out = out ++ "JS_OBJECT_DEF(\"Clipboard\", clipboard_funcs, sizeof(clipboard_funcs) / sizeof(clipboard_funcs[0]), JS_PROP_ENUMERABLE),\n";
     out = out ++ "JS_OBJECT_DEF(\"keymap\", keymap_funcs, sizeof(keymap_funcs) / sizeof(keymap_funcs[0]), JS_PROP_ENUMERABLE),\n";
     out = out ++ "JS_OBJECT_DEF(\"host\", host_funcs, sizeof(host_funcs) / sizeof(host_funcs[0]), JS_PROP_ENUMERABLE),\n";

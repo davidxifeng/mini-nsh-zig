@@ -2054,6 +2054,7 @@ static JSValue js_configure_window(JSContext* ctx, JSValue self, int argc, JSVal
 #include "qjs_files.inc"
 #include "qjs_codecs.inc"
 #include "qjs_keymap.inc"
+#include "qjs_environment.inc"
 #include "qjs_desktop.inc"
 #include "qjs_crypto.inc"
 

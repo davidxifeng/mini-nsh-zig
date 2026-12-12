@@ -41,6 +41,7 @@ const macos_c = struct {
         on_scroll: NshMacScrollCb,
         on_resize: NshMacResizeCb,
     ) ?*NshMacSurface;
+    extern fn macos_observe_accessibility(surface: *NshMacSurface, handler: *const fn (?*anyopaque, u8) callconv(.c) void) u8;
     extern fn macos_surface_destroy(surface: *NshMacSurface) void;
     extern fn macos_view_create(surface: *NshMacSurface, node_id: u32, tag: u8) void;
     extern fn macos_view_insert(surface: *NshMacSurface, parent_id: u32, child_id: u32, before_id: u32, has_before: u8) void;
@@ -178,6 +179,7 @@ pub const MacosBackend = struct {
         eng.core.paced_lists = !self.offscreen;
         eng.core.titlebar_inset = macos_c.macos_titlebar_inset(self.surface);
         self.engine_ptr = eng;
+        if (!self.offscreen) eng.core.setAccessibility(macos_c.macos_observe_accessibility(self.surface, onAccessibility));
     }
 
     pub fn sink(self: *MacosBackend) mount.MountSink {
@@ -413,6 +415,11 @@ pub const MacosBackend = struct {
     fn onActiveCb(userdata: ?*anyopaque, node_id: u32, pressed: u8) callconv(.c) void {
         const self: *MacosBackend = @ptrCast(@alignCast(userdata.?));
         if (self.engine_ptr) |eng| eng.postSurfaceEvent(self.generation, .{ .active = .{ .id = node_id, .pressed = pressed != 0 } });
+    }
+
+    fn onAccessibility(userdata: ?*anyopaque, flags: u8) callconv(.c) void {
+        const self: *MacosBackend = @ptrCast(@alignCast(userdata.?));
+        if (self.engine_ptr) |engine| engine.postEvent(.{ .accessibility = flags });
     }
 
     fn onKey(userdata: ?*anyopaque, key: u8, mods: u8, editing: u8, control: u8, repeat: u8) callconv(.c) u64 {

@@ -1,1 +1,1 @@
-export { openUrl } from "nsh";
+export { openUrl, platform } from "nsh";
