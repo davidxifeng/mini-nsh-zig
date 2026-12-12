@@ -115,3 +115,11 @@ mount(() => <Text>{passed} passed</Text>);
                 "--editor", 'writing-editor {"key":"redo"}', "--expect-text", "- [x] 准备\n- [x] 完成",
                 "--editor", 'writing-editor {"insert":"test"}', "--editor", 'writing-editor {"select":[2,4]}',
                 "--key", "mod+f", "--expect-input", "document-find-input st", "--expect-text", "1 of 1")
+        # The app resolves this local fixture itself. Preserve its source URL
+        # through a native deletion, undo and return to Markdown.
+        photo = "![cover](data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAADAAAAAYCAIAAAAzn+mLAAAAQ0lEQVR4nM3OQQEAIBCAMKSFxY1oDv9XQJZga59LicRIjMRIjMRIjMRIjMRIjMRIjMRIjMRIjMRIjMRIjMRIjL8D0wPSowHF7OGUJQAAAABJRU5ErkJggg==)\n\nafter"
+        writing(photo, "--editor", r'writing-editor {"expect":"\ufffc\nafter"}',
+                "--expect-label", "writing-image cover", "--editor", 'writing-editor {"select":[0,1]}',
+                "--editor", 'writing-editor {"insert":"x"}', "--expect-no-id", "writing-image",
+                "--editor", 'writing-editor {"key":"undo"}', "--expect-label", "writing-image cover",
+                "--press-id", "mode-edit", "--editor", "document-editor " + json.dumps(dict(expect=photo)))

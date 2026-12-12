@@ -82,11 +82,15 @@ function richDocument(content,format,align) {
 const richTextBlock = n => n.type === "paragraph" || n.type === "heading" || n.type === "codeBlock";
 const richLength = node => node.type === "text" ? node.text.length : 1;
 function richIndex(doc) {
-  const rows = [];
+  const rows = [], images = new Map();
   let pos = 0, offset = 0;
   function visit(node,parent,index,list,ordinal) {
     if (richTextBlock(node)) {
-      const text = (node.content ?? []).map(n => n.type === "text" ? n.text : n.type === "hardBreak" ? "\n" : "\ufffc").join("");
+      let text = "";
+      for (const n of node.content ?? []) {
+        if (n.type === "image") images.set(offset+text.length,n);
+        text += n.type === "text" ? n.text : n.type === "hardBreak" ? "\n" : "\ufffc";
+      }
       rows.push({node,parent,index,list,ordinal,from:pos+1,to:pos+1+text.length,offset,text});
       pos += text.length+2;
       offset += text.length+1;
@@ -97,7 +101,7 @@ function richIndex(doc) {
     } else ++pos;
   }
   doc.content.forEach((child,i) => visit(child,doc,i));
-  return {rows,size:pos,hasLists:rows.some(r => r.parent.type === "taskItem" || r.parent.type === "listItem"),text:rows.map(r => r.text).join("\n")};
+  return {rows,images,size:pos,hasLists:rows.some(r => r.parent.type === "taskItem" || r.parent.type === "listItem"),text:rows.map(r => r.text).join("\n")};
 }
 function richRow(rows,pos,key="from") {
   let lo = 0, hi = rows.length;
@@ -388,7 +392,7 @@ function richPos(index,offset) {
   const row = richRow(index.rows,offset,"offset");
   return row ? row.from+Math.max(0,Math.min(row.text.length,offset-row.offset)) : 0;
 }
-function richViewDecorations(session,buffer,styles) {
+function richViewDecorations(session,buffer,styles,imageSizes) {
   const out = [];
   const range = (a,b) => ({start:buffer.position(a),end:buffer.position(b)});
   for (const {node,parent,offset,text} of session.index.rows) {
@@ -402,6 +406,7 @@ function richViewDecorations(session,buffer,styles) {
     for (const child of node.content ?? []) {
       const end = at+richLength(child);
       const style = {...base};
+      if (child.type === "image" && imageSizes) style.__richSize = imageSizes.get(child) ?? [16,16];
       for (const mark of child.marks ?? []) {
         if (mark.type === "bold") style.fontWeight = "bold";
         if (mark.type === "italic") style.fontStyle = "italic";
@@ -466,6 +471,23 @@ export function RichEditor(props) {
   const contentStyle = () => props.styles?.content ?? {};
   const parent = createView(), markers = signal([]), hasLists = signal(session.index.hasLists);
   bindProp(parent,"style",() => ({flex:1,position:"relative",overflow:"hidden",...props.style}));
+  const imageView = session.extensions.find(e => e.name === "image")?.addNodeView?.();
+  const images = signal([]), imageSizes = imageView && new WeakMap(), imageKeys = new WeakMap();
+  let nextKey = 0;
+  function updateImages() {
+    const lookup = session.index.images;
+    if (!imageView || (!lookup.size && !images.peek().length)) return;
+    const visible = [];
+    for (const line of session.fragments ?? []) {
+      for (let i=3; i<line.length; i+=2) {
+        const node = lookup.get(line[i+1]);
+        if (!node) continue;
+        if (!imageKeys.has(node)) imageKeys.set(node,++nextKey);
+        visible.push({key:imageKeys.get(node),node,x:line[i]-scrollX,y:line[0]-scrollY});
+      }
+    }
+    images.set(visible);
+  }
   let scrollX = 0, scrollY = 0;
   function updateMarkers() {
     const index = session.index;
@@ -494,7 +516,7 @@ export function RichEditor(props) {
       const a = richOffset(index,s.anchor), h = richOffset(index,s.head);
       const p = host.primary();
       if (a !== p[0] || h !== p[1]) host.select([[a,h]]);
-      if (tr.docChanged) { hasLists.set(index.hasLists); invalidate(); updateMarkers(); }
+      if (tr.docChanged) { hasLists.set(index.hasLists); invalidate(); updateMarkers(); updateImages(); }
       const id = ++generation;
       if ("bubbleMenu" in props && !s.empty && props.editable !== false) {
         host.measureEditor("caret",{at:Math.min(a,h)},null).then(box => {
@@ -510,6 +532,7 @@ export function RichEditor(props) {
       scrollX = x;
       scrollY = y;
       updateMarkers();
+      updateImages();
     },
     history(cmd) {
       if (props.editable !== false) session.run(cmd === "undo" ? undo() : redo());
@@ -552,7 +575,7 @@ export function RichEditor(props) {
     },
     get decorations() {
       revision();
-      return richViewDecorations(session,host.buffer,props.styles ?? {});
+      return richViewDecorations(session,host.buffer,props.styles ?? {},imageSizes);
     },
     onFocus:e => props.onFocus?.(e), onBlur:e => props.onBlur?.(e),
     onScroll:e => props.onScroll?.(e),
@@ -563,6 +586,19 @@ export function RichEditor(props) {
     }
   });
   insert(parent,editor);
+  if (imageView) each(parent,images,image => image.key,current => {
+    const node = current().node, box = createView();
+    bindProp(box,"style",() => ({position:"absolute",left:current().x,top:current().y}));
+    prop(box,"onLayout",({bounds:{size}}) => {
+      const w = Math.ceil(size.width), h = Math.ceil(size.height), old = imageSizes.get(node);
+      if (w > 0 && h > 0 && (old?.[0] !== w || old?.[1] !== h)) {
+        imageSizes.set(node,[w,h]);
+        invalidate();
+      }
+    });
+    insert(box,imageView({node}));
+    return box;
+  },true);
   each(parent,markers,m => (m.task ? "t" : "m")+m.offset,current => richMarker(props,current),true);
   if ("bubbleMenu" in props) cond(parent,() => !!menu(),() => {
     const box = createView();

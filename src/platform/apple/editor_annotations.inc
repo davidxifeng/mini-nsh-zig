@@ -167,6 +167,15 @@ static BOOL editor_same_mark(NSDictionary *a,NSDictionary *b) {
         if (!fg && run[@"token"]) fg = syntax_color([syntax_names() indexOfObject:run[@"token"]],self.syntaxDark);
         if (fg) attrs[NSForegroundColorAttributeName] = fg;
         if (bg) attrs[NSBackgroundColorAttributeName] = bg;
+        NSArray *extent = style[@"__richSize"];
+        if (self.richGeometry && [extent isKindOfClass:NSArray.class] && extent.count == 2 &&
+            r.length == 1 && [store.string characterAtIndex:r.location] == NSAttachmentCharacter) {
+            NshInlineBox *box = [NshInlineBox new];
+            box.extent = NSMakeSize(MAX(1,MIN(32768,[extent[0] doubleValue])),MAX(1,MIN(32768,[extent[1] doubleValue])));
+            NSTextAttachment *attachment = [[NSTextAttachment alloc] initWithFileWrapper:nil];
+            attachment.attachmentCell = box;
+            attrs[NSAttachmentAttributeName] = attachment;
+        }
         if ([style[@"textDecorationLine"] isEqual:@"line-through"]) attrs[NSStrikethroughStyleAttributeName] = @(NSUnderlineStyleSingle);
         if ([style[@"textDecorationLine"] isEqual:@"underline"]) attrs[NSUnderlineStyleAttributeName] = @(NSUnderlineStyleSingle);
         if (severity) {
