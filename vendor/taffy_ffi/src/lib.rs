@@ -388,3 +388,6 @@ mod markdown_bridge;
 
 #[cfg(target_os = "macos")]
 mod editor_search;
+
+#[cfg(target_os = "macos")]
+mod syntax;

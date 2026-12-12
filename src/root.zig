@@ -18,6 +18,10 @@ pub const tsx = @import("tsx/compiler.zig");
 const std = @import("std");
 const testing = std.testing;
 
+comptime {
+    if (@import("builtin").os.tag == .macos) _ = @import("core/syntax.zig");
+}
+
 const RecordingSink = struct {
     batches: std.ArrayList(core.mount.MountBatch) = .empty,
     alloc: std.mem.Allocator,

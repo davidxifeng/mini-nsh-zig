@@ -15,3 +15,6 @@ taffy = { version = "0.16.1", default-features = false, features = ["std", "taff
 [target.'cfg(target_os = "macos")'.dependencies]
 markdown = "=1.0.0"
 regex = "=1.13.2"
+# Same TextMate grammar set and native regular expression engine as nsh-base.
+syntect = { version = "=5.3.0", default-features = false, features = ["parsing", "regex-onig", "dump-load"] }
+two-face = { version = "=0.4.5", default-features = false, features = ["syntect-onig"] }
