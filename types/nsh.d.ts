@@ -597,6 +597,15 @@ declare module "nsh" {
     invalid?: boolean;
     checked?: boolean | "mixed";
   }
+  export interface FileDragEvent {
+    uris: string[];
+    mimeTypes: string[];
+    links: string[];
+  }
+  export interface FileDropEvent extends FileDragEvent {
+    pagePosition?: { x: number; y: number };
+    files: PickedFile[];
+  }
   export interface CommonProps<S extends Style = ViewStyle, R extends NodeRef = ViewRef> extends TouchProps {
     /** Stable selector for headless UI tests. */
     testID?: string;
@@ -619,6 +628,9 @@ declare module "nsh" {
     focusStyle?: StateStyle;
     disabledStyle?: StateStyle;
     disabled?: boolean;
+    onFileDragEnter?: (event: FileDragEvent) => void;
+    onFileDragLeave?: () => void;
+    onFileDrop?: (event: FileDropEvent) => void;
     onLayout?: (event: LayoutEvent) => void;
     onPress?: PressHandler;
   }

@@ -1,5 +1,6 @@
 #include "qjs_shim.h"
 #include "../core/touch.h"
+#include "../core/input.h"
 #include "quickjs.h"
 #include "native.h"
 
@@ -85,6 +86,7 @@ struct NshQjsRuntime {
     JSValue keymap, gpu;
     JSValue splitter_handlers, scroll_handlers, legacy_scroll_handlers, layout_handlers, ready_handlers, animation_replies, animate_style, animate_uniforms, animate_layout, animated_views;
     JSValue image_handlers[4];
+    JSValue input_events[NshInputEventCount];
     JSValue touch_dispatch, touch_handlers[NshPointerPhaseCount];
     uint32_t render_depth;
     uint32_t next_context;
@@ -1477,6 +1479,11 @@ static void apply_rt_prop(JSContext* ctx, NshQjsRuntime* rt, uint32_t id, const 
         const char *behavior = JS_IsString(val) ? JS_ToCString(ctx, val) : NULL;
         rt->cbs.listen(rt->userdata, id, 4, behavior && !strcmp(behavior, "submit"));
         if (behavior) JS_FreeCString(ctx, behavior);
+    } else if (!strcmp(name, "onFileDragEnter") || !strcmp(name, "onFileDragLeave") || !strcmp(name, "onFileDrop")) {
+        int event = !strcmp(name, "onFileDrop") ? NshFileDrop :
+                    !strcmp(name, "onFileDragEnter") ? NshFileEnter : NshFileLeave;
+        bool enabled = bind_indexed(ctx, &rt->input_events[event - NshFileEnter], id, val);
+        if (event == NshFileDrop) rt->cbs.listen(rt->userdata, id, 11, enabled);
     } else if (strcmp(name, "onSubmit") == 0 && JS_IsFunction(ctx, val)) {
         register_handler(rt, id, 3, val);
         rt->cbs.listen(rt->userdata, id, 3, 1);
@@ -2869,6 +2876,7 @@ NshQjsRuntime* qjs_rt_create(const NshJsHostCallbacks* cbs, void* userdata, size
     rt->picker = JS_UNDEFINED;
     for (int i = 0; i < 4; i++) rt->image_handlers[i] = JS_UNDEFINED;
     for (int i = 0; i < NshPointerPhaseCount; i++) rt->touch_handlers[i] = JS_UNDEFINED;
+    for (int i = 0; i < NshInputEventCount; i++) rt->input_events[i] = JS_UNDEFINED;
     rt->shell_handler = rt->popup_handler = rt->menu_handler = rt->splitter_handlers = rt->scroll_handlers = rt->legacy_scroll_handlers = rt->animate_uniforms = rt->animate_layout = rt->animate_style = rt->animated_views = rt->animation_replies = rt->touch_dispatch = rt->ready_handlers = rt->layout_handlers = rt->keymap = rt->gpu = JS_UNDEFINED;
     rt->cbs = *cbs;
     rt->userdata = userdata;
@@ -2953,6 +2961,7 @@ void qjs_rt_destroy(NshQjsRuntime* rt) {
     JS_FreeValue(rt->ctx, rt->codecs);
     JS_FreeValue(rt->ctx, rt->picker);
     for (int i = 0; i < NshPointerPhaseCount; i++) JS_FreeValue(rt->ctx, rt->touch_handlers[i]);
+    for (int i = 0; i < NshInputEventCount; i++) JS_FreeValue(rt->ctx, rt->input_events[i]);
     JS_FreeValue(rt->ctx, rt->touch_dispatch);
     JS_FreeValue(rt->ctx, rt->animate_layout);
     JS_FreeValue(rt->ctx, rt->animate_style);
@@ -3143,6 +3152,7 @@ void qjs_rt_remove_handlers(NshQjsRuntime* rt, uint32_t node_id) {
     if (!rt) return;
     size_t i = 0;
     for (int i = 0; i < NshPointerPhaseCount; i++) remove_indexed(rt->ctx, rt->touch_handlers[i], node_id);
+    for (int i = 0; i < NshInputEventCount; i++) remove_indexed(rt->ctx, rt->input_events[i], node_id);
     remove_indexed(rt->ctx, rt->animated_views, node_id);
     remove_indexed(rt->ctx, rt->splitter_handlers, node_id);
     for (int i = 0; i < 4; i++) remove_indexed(rt->ctx, rt->image_handlers[i], node_id);
@@ -3193,6 +3203,27 @@ void qjs_rt_dispatch_press(NshQjsRuntime* rt, uint32_t node_id) {
 
 void qjs_rt_input_action(NshQjsRuntime* rt, uint32_t node_id, uint8_t kind, const char* text, size_t len) {
     if (!rt) return;
+    if (kind >= NshFileEnter && kind < NshInputEventEnd) {
+        JSContext *ctx = rt->ctx;
+        JSValue table = rt->input_events[kind - NshFileEnter];
+        if (JS_IsUndefined(table)) return;
+        JSValue fn = JS_GetPropertyUint32(ctx, table, node_id);
+        if (JS_IsUndefined(fn)) return;
+        JSValue arg = JS_UNDEFINED;
+        if (len) {
+            char *z = js_strndup(ctx, text, len);
+            arg = z ? JS_ParseJSON(ctx, z, len, "<input event>") : JS_EXCEPTION;
+            js_free(ctx, z);
+        }
+        JSValue result = JS_IsException(arg) || JS_IsException(fn) ? JS_EXCEPTION :
+            invoke_callback(ctx, fn, len ? 1 : 0, &arg);
+        JS_FreeValue(ctx, fn);
+        JS_FreeValue(ctx, arg);
+        if (JS_IsException(result)) report_callback_error(ctx, "input event");
+        else JS_FreeValue(ctx, result);
+        qjs_rt_drain_jobs(rt);
+        return;
+    }
     for (size_t i = 0; i < rt->handlers_len; i++) {
         if (rt->handlers[i].node_id == node_id && rt->handlers[i].event_kind == kind) {
             bool has_text = kind == 1 || kind == 3 || kind == 9;

@@ -18,7 +18,7 @@ typedef void (*NshMacPressCb)(void* userdata, uint32_t node_id);
 typedef void (*NshMacHoverCb)(void* userdata, uint32_t node_id, uint8_t entered);
 typedef void (*NshMacActiveCb)(void* userdata, uint32_t node_id, uint8_t pressed);
 typedef void (*NshMacFocusCb)(void* userdata, uint32_t node_id, uint8_t focused);
-typedef void (*NshMacInputCb)(void* userdata, uint32_t node_id, const char* text, size_t len, uint8_t submit);
+typedef void (*NshMacInputCb)(void* userdata, uint32_t node_id, const char* text, size_t len, uint8_t kind);
 typedef void (*NshMacScrollCb)(void* userdata, uint32_t node_id, float offset_y, float viewport_h);
 typedef void (*NshMacResizeCb)(void* userdata, float width, float height);
 typedef void (*NshMacMainFn)(void* ctx);
@@ -93,6 +93,7 @@ uint8_t macos_test_label(NshMacSurface*, uint32_t node_id, const char* label, si
 uint32_t macos_test_choice(NshMacSurface*, uint32_t node_id, uint8_t key);
 bool macos_test_accessibility(NshMacSurface*, uint32_t id, const uint8_t*, size_t len);
 int8_t macos_test_drag(NshMacSurface*, uint32_t root, float x, float y);
+bool macos_test_file_drag(NshMacSurface *surface, uint32_t id, const uint8_t *json, size_t len);
 uint8_t macos_test_touch(NshMacSurface *surface, uint32_t id, NshTouchEvent *event);
 void macos_view_set_events(
     NshMacSurface* surface,
@@ -100,6 +101,7 @@ void macos_view_set_events(
     uint8_t listen_press,
     uint8_t listen_touch,
     uint8_t listen_context,
+    uint8_t file_drop,
     uint8_t listen_input,
     uint8_t submit,
     uint8_t keep_focus,

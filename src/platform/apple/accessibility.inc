@@ -6,6 +6,7 @@
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wdeprecated-declarations"
 @implementation NshInputField
++ (Class)cellClass { return NshInputCell.class; }
 - (NSArray *)accessibilityAttributeNames {
     NSArray *names = [super accessibilityAttributeNames];
     return self.invalid ? [names arrayByAddingObject:@"AXInvalid"] : names;

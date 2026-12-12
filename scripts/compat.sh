@@ -604,6 +604,14 @@ run_case tests/compat/Boundary.tsx \
   --press-id press --expect-text "outer caught Error: listener" --press-id retry-body --expect-text "outer caught body" \
   --expect-text "cleaned 3" --press-id retry --expect-text "inner attempt 4" --press-id effect --expect-text "outer caught 0" \
   --press-id retry --press-id escalate --press-id press --expect-text "outer caught Error: inner fallback" --expect-text "cleaned 5"
+run_case tests/compat/FileDrop.tsx --file-drag 'field {"phase":"move","items":[{"url":"file:///tmp/a%20b.PNG"},{"file":"file:///tmp/note","url":"https://ignored.example"},{"url":"https://example.org/page"},{"url":"javascript:ignored"}]}' \
+  --expect-text 'Events B21' --file-drag 'field {"phase":"move"}' --expect-text 'Events B21' \
+  --file-drag 'line {"phase":"move"}' --expect-text 'Events B21bA' --file-drag 'toggle {"phase":"move"}' \
+  --expect-text 'Events B21bAa' --file-drag 'field {"phase":"drop"}' --expect-text 'Events B21bAaB21Db' \
+  --expect-text 'file:///tmp/a%20b.PNG,file:///tmp/note|image/png,|https://example.org/page|0|40|20' \
+  --press-id toggle --file-drag 'field {"phase":"move","items":[{"url":"mailto:skip@example.org"}]}' \
+  --expect-text 'Events B21bAaB21Db' --file-drag 'field {"phase":"move","items":[{"url":"https://example.org"}]}' \
+  --file-drag 'field {"phase":"leave"}' --expect-text 'Events B21bAaB21DbAa' --expect-input 'field unchanged'
 run_case tests/compat/Touch.tsx --expect-hit "child 40 30" \
   --touch "start 40 30 shift alt cmd" --expect-text "aS" --advance-ms 16 \
   --touch "move 220 140" --expect-text "aSm200,130@16" --touch "end 220 140" --expect-text "aSm200,130@16eE" \
@@ -1159,6 +1167,15 @@ if [[ -n "${NSH_ROOT:-}" ]]; then
     --fill-id 'label:Commands zz' --expect-text 'Lit: none' --expect-text 'NoCommands' --key escape --expect-text 'Lit: new'
   run_case "$tmp/command-parts.tsx" --viewport 390x920 --expect-style "label:Alpha backgroundColor #440000ff" \
     --expect-style 'parent:text:"First" backgroundColor #550000ff' --expect-text PartSuffix --expect-absent HiddenSuffix
+  cat "$NSH_ROOT/tests/compat/cases/events/events-pointer.tsx" > "$tmp/events-pointer.tsx"
+  printf '\nimport {mount} from "nsh"; mount(App);\n' >> "$tmp/events-pointer.tsx"
+  run_case "$tmp/events-pointer.tsx" --viewport 480x820 \
+    --file-drag 'drop {"phase":"move","items":[{"file":"file:///tmp/a.txt"},{"file":"file:///tmp/b%20c.png"}]}' \
+    --expect-text "Drop: enter 2: file:///tmp/a.txt file:///tmp/b%20c.png [text/plain image/png]" \
+    --file-drag 'drop {"phase":"leave"}' \
+    --expect-text "Drop: enter 2: file:///tmp/a.txt file:///tmp/b%20c.png [text/plain image/png] leave" \
+    --file-drag 'drop {"phase":"drop","items":[{"file":"file:///tmp/c.pdf"},{"url":"https://example.org"}]}' \
+    --expect-text "Drop: dropped 1: file:///tmp/c.pdf [application/pdf] links https://example.org leave"
   cat "$NSH_ROOT/tests/compat/cases/props/props-list-follow.tsx" > "$tmp/list-follow.tsx"
   printf '\nimport {mount} from "nsh"; mount(App);\n' >> "$tmp/list-follow.tsx"
   run_case "$tmp/list-follow.tsx" --viewport 480x900 --expect-text 'Feed 0' \

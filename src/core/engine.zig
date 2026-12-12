@@ -41,7 +41,7 @@ pub const UiEvent = union(enum) {
     hover: struct { id: ops.NodeId, entered: bool },
     active: struct { id: ops.NodeId, pressed: bool },
     focus: struct { id: ops.NodeId, focused: bool },
-    input_change: struct { id: ops.NodeId, text: []const u8, submit: bool = false },
+    input_change: struct { id: ops.NodeId, text: []const u8, action: ?ops.InputAction = null },
     scroll: struct { id: ops.NodeId, offset_y: f32, viewport_h: f32 },
     resize: mount.Size,
     checked_reload: *CheckedReload,
@@ -700,8 +700,8 @@ pub const Engine = struct {
                 if (self.core.input_action) |hook| hook.run(hook.ptr, f.id, if (f.focused) .focus else .blur, "");
             },
             .input_change => |ic| {
-                if (ic.submit) {
-                    if (self.core.input_action) |hook| hook.run(hook.ptr, ic.id, .submit, ic.text);
+                if (ic.action) |action| {
+                    if (self.core.input_action) |hook| hook.run(hook.ptr, ic.id, action, ic.text);
                     return;
                 }
                 self.ui.dispatchInputChange(ic.id, ic.text);

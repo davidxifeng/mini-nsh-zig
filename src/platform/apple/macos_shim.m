@@ -54,6 +54,9 @@
 @property (nonatomic, assign) BOOL listenPress;
 @property (nonatomic, assign) BOOL listenTouch, listenContext;
 @property (nonatomic, assign) uint8_t splitterAxis;
+@property (nonatomic, assign) BOOL listenDrop;
+@property (nonatomic, weak) NshHostView *dragTarget;
+@property (nonatomic, strong) NSDictionary *dragOffer;
 @property (nonatomic, assign) BOOL listenInput;
 @property (nonatomic, assign) BOOL listenSubmit;
 @property (nonatomic, assign) BOOL keepFocus;
@@ -190,6 +193,7 @@ static NshHostView *key_root(NshMacSurface *surface, NSWindow *window) {
 #include "rich_text.inc"
 #include "editor.inc"
 #include "touch.inc"
+#include "file_drop.inc"
 
 // NSH measures from the upper left of the primary display in points.
 static NSDictionary *screenBounds(NSRect r, CGFloat primaryHeight) {
@@ -371,6 +375,7 @@ extern uint32_t nsh_choice_key(const NshChoiceLinks *, uint32_t, uint8_t, uint8_
 extern void nsh_macos_splitter(void *, uint32_t, uint8_t);
 
 static NSDictionary *alert_json(const uint8_t *bytes, size_t len);
+#include "input_field.inc"
 #include "accessibility.inc"
 
 @implementation NshHostView
@@ -1796,6 +1801,7 @@ void macos_view_set_events(
     uint8_t listen_press,
     uint8_t listen_touch,
     uint8_t listen_context,
+    uint8_t file_drop,
     uint8_t listen_input,
     uint8_t submit,
     uint8_t keep_focus,
@@ -1816,6 +1822,11 @@ void macos_view_set_events(
     v.windowDrag = window_drag;
     v.listenPress = (listen_press != 0);
     v.listenContext = listen_context != 0;
+    if (v.listenDrop != !!file_drop) {
+        v.listenDrop = !!file_drop;
+        if (file_drop) [v registerForDraggedTypes:@[NSPasteboardTypeFileURL, NSPasteboardTypeURL]];
+        else [v unregisterDraggedTypes];
+    }
     if (v.listenTouch != (listen_touch != 0)) {
         v.listenTouch = listen_touch != 0;
         if (v.listenTouch) surface->touchListeners++;

@@ -1485,6 +1485,7 @@ pub const QuickJsRuntime = struct {
             8 => .hint,
             9 => .context_menu,
             10 => .image_load,
+            11 => .file_drop,
             else => .press,
         };
         self.core.pushOp(.{ .listen = .{ .id = id, .event = ev, .enabled = enabled != 0 } }) catch {};

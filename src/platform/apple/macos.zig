@@ -98,6 +98,7 @@ const macos_c = struct {
         content_w: f32,
         content_h: f32,
     ) void;
+    extern fn macos_test_file_drag(surface: *NshMacSurface, id: u32, json: [*]const u8, len: usize) bool;
     extern fn macos_test_touch(surface: *NshMacSurface, root: u32, event: *core.touch.Event) u8;
     extern fn macos_test_click(surface: *NshMacSurface, root: u32, x: f32, y: f32, outside: *u32, link: *u32) u32;
     extern fn macos_test_accessibility(surface: *NshMacSurface, id: u32, json: [*]const u8, len: usize) bool;
@@ -117,6 +118,7 @@ const macos_c = struct {
         listen_press: u8,
         listen_touch: u8,
         listen_context: u8,
+        file_drop: u8,
         listen_input: u8,
         submit: u8,
         keep_focus: u8,
@@ -552,6 +554,7 @@ pub const MacosBackend = struct {
                             @intFromBool(ev.mask.press),
                             @intFromBool(ev.mask.touch),
                             @intFromBool(ev.mask.context_menu),
+                            @intFromBool(ev.mask.file_drop),
                             @intFromBool(ev.mask.input_change),
                             @intFromBool(ev.mask.submit),
                             @intFromBool(ev.mask.keep_focus),
@@ -723,6 +726,10 @@ pub const MacosBackend = struct {
         macos_c.macos_view_set_scroll_offset(self.surface, id, offset);
     }
 
+    pub fn testFileDrag(self: *MacosBackend, id: u32, json: []const u8) bool {
+        return macos_c.macos_test_file_drag(self.surface, id, json.ptr, json.len);
+    }
+
     pub fn testTouch(self: *MacosBackend, root: u32, phase: core.touch.Phase, x: f32, y: f32, mods: u8, now: u64) !core.touch.Event {
         var event = std.mem.zeroes(core.touch.Event);
         event.phase = phase;
@@ -840,12 +847,17 @@ pub const MacosBackend = struct {
         if (self.engine_ptr) |eng| eng.postSurfaceEvent(self.generation, .{ .focus = .{ .id = node_id, .focused = focused != 0 } });
     }
 
-    fn onInputCb(userdata: ?*anyopaque, node_id: u32, text: ?[*]const u8, len: usize, submit: u8) callconv(.c) void {
+    fn onInputCb(userdata: ?*anyopaque, node_id: u32, text: ?[*]const u8, len: usize, kind: u8) callconv(.c) void {
         const self: *MacosBackend = @ptrCast(@alignCast(userdata.?));
         if (self.engine_ptr) |eng| {
             const slice: []const u8 = if (text != null and len > 0) text.?[0..len] else "";
             if (self.offscreen) self.test_surface_events = true;
-            eng.postSurfaceEvent(self.generation, .{ .input_change = .{ .id = node_id, .submit = submit != 0, .text = eng.alloc.dupe(u8, slice) catch return } });
+            const action: ?ops.InputAction = switch (kind) {
+                0 => null,
+                1 => .submit,
+                else => std.enums.fromInt(ops.InputAction, kind) orelse return,
+            };
+            eng.postSurfaceEvent(self.generation, .{ .input_change = .{ .id = node_id, .action = action, .text = eng.alloc.dupe(u8, slice) catch return } });
         }
     }
 
