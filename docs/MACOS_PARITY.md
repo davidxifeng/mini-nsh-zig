@@ -383,9 +383,9 @@ The [notebook probe](../scripts/native_apps.py) limits file size to 4096 bytes i
 
 ## mymd quit requests
 
-Run `python3 scripts/quit_save.py "$plugin"` with the mymd adapter. The current checkout accepts a quit request or a main window close 200 ms after typing, before the 700 ms autosave fires. Pass `--event closePress` to run the window route alone. The headless probe ends the session at that point and the saved note lacks the final characters. The process never touches an existing vault.
+Run `python3 scripts/quit_save.py "$plugin"` with the mymd adapter. The current checkout accepts a quit request or a main window close 200 ms after typing, before the 700 ms autosave fires. Use `--event closePress` to isolate the window route, or `--event system` to inject a system quit without asking the OS to terminate. The headless probe ends the session at that point and the saved note lacks the final characters. The process never touches an existing vault.
 
-Add `--with-fix` to test the [proposed quit handler](patches/mymd-quit-save.patch) in a temporary project. The handler uses the application's own save and conflict logic. It sets `closeOnPress: false` on the primary window. Once the note is clean, it calls `win.close()` for a window close or `Application.quit()` for a quit request. Both loaders exercise both routes before autosave, during an outstanding save with a later edit, and with a write error that must keep the draft visible. Forced termination and power loss are separate cases. The original checkout and bundles remain unchanged.
+Add `--with-fix` to test the [proposed quit handler](patches/mymd-quit-save.patch) in a temporary project. The handler uses the application's own save and conflict logic. It sets `closeOnPress: false` on the primary window. Once the note is clean, it calls `win.close()` for a window close or `Application.quit()` for a quit request. The patch also opts into system quit requests and cancels a pending request on save failure. Both loaders exercise all three routes before autosave, during an outstanding save with a later edit, and with a write error that must keep the draft visible. Forced termination and power loss are separate cases. The original checkout and bundles remain unchanged.
 
 ## Next acceptance checks
 

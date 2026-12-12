@@ -13,7 +13,8 @@ parser.add_argument("plugin", type=Path)
 parser.add_argument("--bin", type=Path, default=repo / "zig-out/bin/mini-nsh-zig")
 parser.add_argument("--mymd", type=Path, default=repo.parent / "mymd")
 parser.add_argument("--with-fix", action="store_true", help="apply the proposed change in the temporary copy only")
-parser.add_argument("--event", choices=["quitRequest", "closePress"], help="exercise only one route")
+routes = ["quitRequest", "closePress", "system"]
+parser.add_argument("--event", choices=routes, help="exercise only one route")
 args = parser.parse_args()
 app = [args.bin.resolve(), "--native", args.plugin.resolve(strict=True)]
 
@@ -36,16 +37,20 @@ def exercise(root, mode, source, event, case):
                       "--editor", r'document-editor {"insert":" 🍎","expect":"# Note\n晚安 🍎"}'])
     else:
         steps.extend(["--advance-ms", "200"])
-    quit_event = ["--desktop-event", json.dumps({"event": event})]
+    request = {"event": "quitRequest", "system": True} if event == "system" else {"event": event}
+    quit_event = ["--desktop-event", json.dumps(request)]
     failed = case == "failed"
     steps.extend([*quit_event, "--await-native", "5000", "--advance-ms", "20", "--await-native", "5000"])
     if failed:
-        steps.extend(["--expect-desktop", '{"quit":false,"hidden":false}', "--expect-text-contains", f"os error {errno.EACCES}",
+        steps.extend(["--expect-desktop", '{"quit":false,"hidden":false,"pendingQuit":"none"}', "--expect-text-contains", f"os error {errno.EACCES}",
                       "--editor", r'document-editor {"expect":"# Note\n晚安"}'])
     else:
         # Explicit app quit leaves the panel in place, closing the last
         # window hides it and triggers the default last-window quit.
-        steps.extend(["--expect-desktop", json.dumps({"quit": True, "hidden": event == "closePress"})])
+        state = {"quit": True, "hidden": event == "closePress", "pendingQuit": "none"}
+        if args.with_fix:
+            state["approvedSystemQuit"] = event == "system"
+        steps.extend(["--expect-desktop", json.dumps(state)])
     if failed:
         vault.chmod(0o500)
     try:
@@ -79,6 +84,6 @@ with tempfile.TemporaryDirectory() as temp:
     for mode, source in [("--tsx", entry), ("--bytecode", archive)]:
         if mode == "--bytecode":
             shutil.rmtree(project)
-        for event in ([args.event] if args.event else ["quitRequest", "closePress"]):
+        for event in ([args.event] if args.event else routes):
             for case in ("pending", "busy", "failed"):
                 exercise(root / mode / event / case, mode, source, event, case)

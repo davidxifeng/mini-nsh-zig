@@ -9,7 +9,7 @@
  import { StoatMeta, Vault, VaultDialog, type VaultEntryDto } from "stoatmd/native";
  import { readerWidth, restoreReaderWidth } from "./readerWidth";
  import { ArticleInspector, type InspectorTab } from "./ArticleInspector";
-@@ -669,6 +669,28 @@
+@@ -669,6 +669,37 @@
        conflictOpen.set(false);
      }
    };
@@ -18,20 +18,29 @@
 +  let closing = false;
 +  let quitRequested = false;
 +  const saveAndClose = async (quit: boolean) => {
-+    if (conflictOpen()) return;
++    if (conflictOpen()) {
++      if (quit) Application.cancelQuitRequest();
++      return;
++    }
 +    quitRequested ||= quit;
 +    if (closing) return;
 +    closing = true;
++    let approved = false;
 +    try {
 +      await flushSave();
 +      if (saving || opened()?.dirty || conflictOpen()) return;
-+      if (quitRequested) Application.quit();
++      if (quitRequested) {
++        Application.quit();
++        approved = true;
++      }
 +      else win.close();
 +    } finally {
++      if (quitRequested && !approved) Application.cancelQuitRequest();
 +      closing = false;
 +      quitRequested = false;
 +    }
 +  };
++  Application.setQuitRequestOptions({ system: true });
 +  win.set({ closeOnPress: false });
 +  cleanup(win.on("closePress", () => { void saveAndClose(false); }));
 +  cleanup(Application.on("quitRequest", () => { void saveAndClose(true); }));
