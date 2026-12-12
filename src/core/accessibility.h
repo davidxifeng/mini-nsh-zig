@@ -1,0 +1,16 @@
+#pragma once
+#include <stdint.h>
+
+// Compact wire format shared by the JS property reader and AppKit.
+// A role change and a state change are independent reactive updates.
+enum {
+    NshAxAuto, NshAxButton, NshAxHeader, NshAxTab, NshAxImage,
+    NshAxText, NshAxLink, NshAxCheckbox, NshAxRadio, NshAxGroup,
+};
+enum {
+    NshAxSelected = 1, NshAxExpanded = 2, NshAxDisabled = 4,
+    NshAxInvalid = 8, NshAxChecked = 16, NshAxMixed = 32,
+};
+typedef struct {
+    uint8_t role, state, hidden;
+} NshAccessibility;

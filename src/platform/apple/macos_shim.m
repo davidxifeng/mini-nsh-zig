@@ -65,7 +65,9 @@
 @property (nonatomic, assign) BOOL trackActive;
 @property (nonatomic, assign) BOOL trackFocus;
 @property (nonatomic, assign) BOOL disabled;
-@property (nonatomic, assign) uint8_t choice, windowDrag;
+@property (nonatomic, assign) uint8_t choice, windowDrag, axRole;
+@property (nonatomic) NshAccessibility access;
+@property (nonatomic,copy) NSString *axText;
 @property (nonatomic) CGFloat dragStripHeight;
 @property (nonatomic,strong) NshWindowPress *windowPress;
 @property (nonatomic, assign) NshChoiceLinks links;
@@ -367,7 +369,19 @@ extern uint32_t nsh_choice_key(const NshChoiceLinks *, uint32_t, uint8_t, uint8_
 
 extern void nsh_macos_splitter(void *, uint32_t, uint8_t);
 
+static NSDictionary *alert_json(const uint8_t *bytes, size_t len);
+#include "accessibility.inc"
+
 @implementation NshHostView
+- (NSString *)accessibilityLabel {
+    NSString *explicit = [super accessibilityLabel];
+    if (explicit.length) return explicit;
+    if (self.axText.length) return self.axText;
+    if (!self.listenPress && self.axRole != NshAxHeader) return nil;
+    NSMutableArray *parts = [NSMutableArray array];
+    ax_collect_text(self,parts);
+    return [parts componentsJoinedByString:@" "];
+}
 - (BOOL)splitterAction:(uint8_t)action {
     if (self.disabled || !self.surfacePtr || !self.splitterAxis) return NO;
     nsh_macos_splitter(self.surfacePtr->userdata, self.nodeId, action);
@@ -428,7 +442,9 @@ extern void nsh_macos_splitter(void *, uint32_t, uint8_t);
 }
 - (BOOL)accessibilityPerformPress {
     BOOL menuItem = ((self.choice >= 13 && self.choice <= 17) || (self.choice >= 22 && self.choice <= 24)) && !self.disabled;
-    if (self.isSliderThumb || (!menuItem && !self.acceptsFirstResponder) || !self.surfacePtr || self.surfacePtr->offscreen || !self.surfacePtr->on_press) return NO;
+    if (self.disabled || self.access.state & NshAxDisabled) return NO;
+    BOOL button = self.listenPress;
+    if (self.isSliderThumb || (!button && !menuItem && !self.acceptsFirstResponder) || !self.surfacePtr || self.surfacePtr->offscreen || !self.surfacePtr->on_press) return NO;
     self.surfacePtr->on_press(self.surfacePtr->userdata, self.nodeId);
     return YES;
 }
@@ -925,7 +941,9 @@ void macos_view_create(NshMacSurface* surface, uint32_t node_id, uint8_t tag) {
     if (tag == 11) {
         create_editor(v);
     } else if (tag == 2) {
-        NSTextField* tf = [[NSTextField alloc] initWithFrame:NSZeroRect];
+        NSTextField* tf = [[NshInputField alloc] initWithFrame:NSZeroRect];
+        tf.accessibilityElement = YES;
+        tf.accessibilityRole = NSAccessibilityTextFieldRole;
         tf.bordered = NO;
         tf.drawsBackground = NO;
         tf.focusRingType = NSFocusRingTypeNone;
@@ -1600,6 +1618,8 @@ void macos_view_set_text(
     uint32_t node_id,
     void* ct_frame_retained,
     bool rich,
+    const char *content,
+    size_t len,
     float content_x,
     float content_y,
     float content_w,
@@ -1619,6 +1639,11 @@ void macos_view_set_text(
         v.ctFrame = NULL;
     }
     v.contentRect = CGRectMake(content_x, content_y, content_w, content_h);
+    if (rich) v.axText = nil;
+    else {
+        v.axText = len ? [[NSString alloc] initWithBytes:content length:len encoding:NSUTF8StringEncoding] : nil;
+        if (!v.axRole) apply_access(v,v.access);
+    }
     if (rich) {
         v.contentLayer.contents = nil;
         set_rich_text(v, CFBridgingRelease(ct_frame_retained), v.contentRect);
@@ -1667,7 +1692,8 @@ void macos_view_set_label(NshMacSurface *surface, uint32_t node_id, const char *
 
 void macos_view_set_description(NshMacSurface *surface, uint32_t node_id, const char *text, size_t len) {
     NshHostView *v = surface->views[@(node_id)];
-    v.accessibilityHelp = len ? [[NSString alloc] initWithBytes:text length:len encoding:NSUTF8StringEncoding] : nil;
+    NSView *element = v.textField ?: (NSView *)v.editor ?: v;
+    element.accessibilityHelp = len ? [[NSString alloc] initWithBytes:text length:len encoding:NSUTF8StringEncoding] : nil;
 }
 
 uint8_t macos_test_dialog(NshMacSurface *surface, uint32_t root, const uint8_t *bytes, size_t len) {
@@ -1756,6 +1782,7 @@ void macos_view_set_events(
     uint8_t disabled,
     uint8_t choice,
     uint8_t window_drag,
+    const NshAccessibility *access,
     const NshChoiceLinks *links
 ) {
     if (!surface) return;
@@ -1835,6 +1862,7 @@ void macos_view_set_events(
     if (v.textField != nil) {
         v.textField.enabled = (disabled == 0);
     }
+    apply_access(v,*access);
     [v updateTrackingAreas];
     if (v.window) {
         [v.window invalidateCursorRectsForView:v];

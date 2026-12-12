@@ -217,7 +217,7 @@ python3 scripts/app_types.py "$plugin" "$bridge" "$sakura" "$livliv"
 python3 scripts/app_types.py "$plugin" "$bridge" "$sakura" "$livliv" --project livliv-nsh --details
 ```
 
-The December 13 snapshot reports 220 errors for Sakura, 14 for LivLiv and 109 for mymd. Counts include repeated uses of the same API and can change as the checkouts evolve. LivLiv exposes gaps around desktop drag regions, accessibility props and nullable text. Sakura also uses child processes and scroll content classes. The mymd diagnostics include text truncation, state styles and per-edge borders. Keep this check separate from the runtime probe until the projects type-check cleanly.
+The December 13 snapshot reports 220 errors for Sakura, 14 for LivLiv and 109 for mymd. Counts include repeated uses of the same API and can change as the checkouts evolve. The LivLiv snapshot now passes after implementing desktop drag regions, accessibility props and nullable text. The [Studio probe](../scripts/gpu.py) checks the original title bar and observes the Desktop Pet button changing its name and selected state when the panel opens. Sakura also uses child processes and scroll content classes. The mymd diagnostics include text truncation, state styles and per-edge borders. Keep this check separate from the runtime probe until the projects type-check cleanly.
 
 Sakura links `ErrorBoundary`, animation and Canvas. The original 13-step nsh case and repeated retries with nested owners check error recovery. The original mymd segmented control runs in isolation from source and a detached archive.
 

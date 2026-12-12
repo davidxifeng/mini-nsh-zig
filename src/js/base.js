@@ -16,7 +16,7 @@ function forward(node, props, key) {
 export function Input(props) {
   const node = element("input");
   if ("tooltip" in props) __tooltip(node,() => props.tooltip,props);
-  for (const key of ["testID", "accessibilityLabel", "onContextMenu", "disabled", "style", "placeholder", "maxLength",
+  for (const key of ["testID", "role","accessibilityState","accessibilityElementsHidden","accessibilityDescription","accessibilityLabel", "onContextMenu", "disabled", "style", "placeholder", "maxLength",
                      "hoverStyle", "activeStyle", "focusStyle", "disabledStyle",
                      "submitBehavior", "autoFocus", "onFocus", "onBlur"])
     forward(node, props, key);
@@ -32,7 +32,7 @@ export function Input(props) {
 function root(props, classes, style) {
   const node = createView();
   if ("tooltip" in props) __tooltip(node,() => props.tooltip,props);
-  for (const key of ["testID", "desktop", "accessibilityLabel", "onContextMenu", "disabled", "hoverStyle", "activeStyle", "focusStyle", "disabledStyle", "ref"])
+  for (const key of ["testID", "desktop", "role","accessibilityState","accessibilityElementsHidden","accessibilityDescription","accessibilityLabel", "onContextMenu", "disabled", "hoverStyle", "activeStyle", "focusStyle", "disabledStyle", "ref"])
     forward(node, props, key);
   if (classes) bindProp(node, "class", classes);
   else forward(node, props, "class" in props ? "class" : "className");
@@ -68,6 +68,9 @@ export function Button(props) {
   const override = "selectedStyle" in props ? () => selected()
     ? {...props.style, ...props.selectedStyle} : props.style : null;
   const node = root(props, "selected" in props ? classes : null, override);
+  if (!("role" in props)) prop(node,"role","button");
+  if ("selected" in props && !("accessibilityState" in props))
+    bindProp(node,"accessibilityState",() => ({selected:props.selected}));
   forward(node, props, "onPress");
   content(node, props.children, classes);
   return node;

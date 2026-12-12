@@ -90,6 +90,8 @@ const macos_c = struct {
         node_id: u32,
         layout: ?*anyopaque,
         rich: bool,
+        content: [*]const u8,
+        len: usize,
         content_x: f32,
         content_y: f32,
         content_w: f32,
@@ -97,6 +99,7 @@ const macos_c = struct {
     ) void;
     extern fn macos_test_touch(surface: *NshMacSurface, root: u32, event: *core.touch.Event) u8;
     extern fn macos_test_click(surface: *NshMacSurface, root: u32, x: f32, y: f32, outside: *u32, link: *u32) u32;
+    extern fn macos_test_accessibility(surface: *NshMacSurface, id: u32, json: [*]const u8, len: usize) bool;
     extern fn macos_test_drag(surface: *NshMacSurface, root: u32, x: f32, y: f32) i8;
     extern fn macos_test_hit(surface: *NshMacSurface, root: u32, x: f32, y: f32) u32;
     extern fn macos_test_covered(surface: *NshMacSurface, node: u32) u8;
@@ -124,6 +127,7 @@ const macos_c = struct {
         disabled: u8,
         choice: u8,
         window_drag: u8,
+        access: *const ops.Accessibility,
         links: *const ops.ChoiceLinks,
     ) void;
     extern fn macos_editor_flush(surface: *NshMacSurface) void;
@@ -529,6 +533,8 @@ pub const MacosBackend = struct {
                             t.id,
                             frame_ptr,
                             t.rich,
+                            t.content.ptr,
+                            t.content.len,
                             t.content_rect.x,
                             t.content_rect.y,
                             t.content_rect.w,
@@ -555,6 +561,7 @@ pub const MacosBackend = struct {
                             @intFromBool(ev.disabled),
                             @backingInt(ev.choice),
                             @backingInt(ev.mask.window_drag),
+                            &ev.access,
                             &ev.links,
                         );
                     },
@@ -786,6 +793,10 @@ pub const MacosBackend = struct {
 
     pub fn selectText(self: *MacosBackend, id: u32, offset: u32, text: []const u8) bool {
         return macos_c.macos_test_select_text(self.surface, id, offset, text.ptr, text.len);
+    }
+
+    pub fn testAccessibility(self: *MacosBackend, id: u32, json: []const u8) bool {
+        return macos_c.macos_test_accessibility(self.surface, id, json.ptr, json.len);
     }
 
     pub fn testDrag(self: *MacosBackend, root: u32, x: f32, y: f32) ?bool {

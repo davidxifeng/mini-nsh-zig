@@ -83,6 +83,7 @@ pub const MountItem = union(enum) {
         label: ?[]const u8 = null,
         description: ?[]const u8 = null,
         choice: ops.Choice = .none,
+        access: ops.Accessibility = .{},
         links: ops.ChoiceLinks = .{},
     },
     image: struct { id: ops.NodeId, src: []const u8, request: u32 = 0, fit: ops.ImageFit, tint: ?ops.Color = null },

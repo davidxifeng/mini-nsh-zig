@@ -38,6 +38,7 @@ const Node = struct {
     slider_state: ?*slider.State = null,
     slider_part: slider.Role = .none,
     choice: ops.Choice = .none,
+    access: ops.Accessibility = .{},
     choice_seen: bool = false,
     links: ops.ChoiceLinks = .{},
     interaction: ops.InteractionState = .{},
@@ -1311,6 +1312,15 @@ pub const Core = struct {
             .request_focus => |id| {
                 if (self.getNode(id) != null) try items.append(self.alloc, .{ .request_focus = id });
             },
+            .set_accessibility => |opt| {
+                const node = self.getNodeMut(opt.id) orelse return;
+                const value = switch (opt.field) {
+                    inline else => |field| &@field(node.access, @tagName(field)),
+                };
+                if (value.* == opt.value) return;
+                value.* = opt.value;
+                node.events_dirty = true;
+            },
             .set_window_drag => |opt| {
                 const node = self.getNodeMut(opt.id) orelse return;
                 node.event_mask.window_drag = if (opt.enabled) |enabled| if (enabled) .allow else .prevent else .inherit;
@@ -1796,6 +1806,7 @@ pub const Core = struct {
                 .label = label,
                 .description = description,
                 .choice = node.choice,
+                .access = node.access,
                 .links = node.links,
             } });
         }

@@ -4,6 +4,7 @@
 #include <stddef.h>
 #include <stdbool.h>
 #include "../../core/touch.h"
+#include "../../core/accessibility.h"
 #include <stdint.h>
 
 #ifdef __cplusplus
@@ -74,6 +75,8 @@ void macos_view_set_text(
     uint32_t node_id,
     void* ct_frame_retained,
     bool rich,
+    const char *content,
+    size_t len,
     float content_x,
     float content_y,
     float content_w,
@@ -86,6 +89,7 @@ typedef struct {
 void macos_view_set_label(NshMacSurface*, uint32_t node_id, const char* label, size_t len);
 uint8_t macos_test_label(NshMacSurface*, uint32_t node_id, const char* label, size_t len);
 uint32_t macos_test_choice(NshMacSurface*, uint32_t node_id, uint8_t key);
+bool macos_test_accessibility(NshMacSurface*, uint32_t id, const uint8_t*, size_t len);
 int8_t macos_test_drag(NshMacSurface*, uint32_t root, float x, float y);
 uint8_t macos_test_touch(NshMacSurface *surface, uint32_t id, NshTouchEvent *event);
 void macos_view_set_events(
@@ -105,6 +109,7 @@ void macos_view_set_events(
     uint8_t disabled,
     uint8_t choice,
     uint8_t window_drag,
+    const NshAccessibility *access,
     const NshChoiceLinks *links
 );
 void macos_view_set_input_value(NshMacSurface* surface, uint32_t node_id, const char* text, size_t len);

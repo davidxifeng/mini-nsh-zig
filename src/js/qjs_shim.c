@@ -1246,6 +1246,29 @@ static JSValue js_resize_panels(JSContext *ctx, JSValue self, int argc, JSValue 
 }
 extern void nsh_accessibility_label(void *, uint32_t, const char *, size_t, uint8_t);
 extern void nsh_request_focus(void *, uint32_t);
+#include "../core/accessibility.h"
+extern void nsh_set_accessibility(void *,uint32_t,uint8_t,uint8_t);
+
+static void apply_accessibility_state(JSContext *ctx,NshQjsRuntime *rt,uint32_t id,JSValue val) {
+    static const struct { const char *key; uint8_t bit; } fields[] = {
+        {"selected",NshAxSelected},{"expanded",NshAxExpanded},{"disabled",NshAxDisabled},
+        {"invalid",NshAxInvalid},{"checked",NshAxChecked}
+    };
+    uint8_t state = 0;
+    if (JS_IsObject(val)) for (size_t i=0; i<sizeof(fields)/sizeof(fields[0]); i++) {
+        JSValue field = JS_GetPropertyStr(ctx,val,fields[i].key);
+        if (JS_IsException(field)) { report_callback_error(ctx,"accessibilityState"); return; }
+        if (JS_IsBool(field) && JS_ToBool(ctx,field)) state |= fields[i].bit;
+        else if (fields[i].bit == NshAxChecked && JS_IsString(field)) {
+            const char *text = JS_ToCString(ctx,field);
+            if (text && !strcmp(text,"mixed")) state |= NshAxMixed;
+            JS_FreeCString(ctx,text);
+        }
+        JS_FreeValue(ctx,field);
+    }
+    nsh_set_accessibility(rt->userdata,id,1,state);
+}
+
 extern void nsh_window_drag(void *, uint32_t, int8_t);
 extern void nsh_choice(void *, uint32_t, int);
 #include "qjs_touch.inc"
@@ -1267,6 +1290,19 @@ static void apply_rt_prop(JSContext* ctx, NshQjsRuntime* rt, uint32_t id, const 
         register_handler(rt, id, 6, val);
     } else if (!strcmp(name, "__focus") && JS_ToBool(ctx, val)) {
         nsh_request_focus(rt->userdata, id);
+    } else if (!strcmp(name,"role")) {
+        static const char *const roles[] = {NULL,"button","header","tab","image","text","link","checkbox","radio","group"};
+        const char *role = JS_IsString(val) ? JS_ToCString(ctx,val) : NULL;
+        uint8_t code = NshAxAuto;
+        if (role) for (uint8_t i=1; i<sizeof(roles)/sizeof(roles[0]); ++i) {
+            if (!strcmp(roles[i],role)) { code = i; break; }
+        }
+        JS_FreeCString(ctx,role);
+        nsh_set_accessibility(rt->userdata,id,0,code);
+    } else if (!strcmp(name,"accessibilityState")) {
+        apply_accessibility_state(ctx,rt,id,val);
+    } else if (!strcmp(name,"accessibilityElementsHidden")) {
+        nsh_set_accessibility(rt->userdata,id,2,JS_ToBool(ctx,val) > 0);
     } else if (!strcmp(name, "desktop")) {
         JSValue drag = JS_IsObject(val) ? JS_GetPropertyStr(ctx,val,"windowDrag") : JS_UNDEFINED;
         if (JS_IsException(drag)) report_callback_error(ctx,"windowDrag");

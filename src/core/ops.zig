@@ -380,6 +380,15 @@ pub const Template = struct {
     }
 };
 
+// Layout matches NshAccessibility in accessibility.h.
+pub const Accessibility = extern struct {
+    role: u8 = 0,
+    state: u8 = 0,
+    hidden: u8 = 0,
+
+    pub const Field = enum(u8) { role, state, hidden };
+};
+
 pub const Choice = enum(u8) {
     none,
     tabs,
@@ -502,6 +511,7 @@ pub const Op = union(enum) {
     slider_part: struct { id: NodeId, role: @import("slider.zig").Role },
     set_label: struct { id: NodeId, text: []const u8, description: bool = false, value: bool = false },
     request_focus: NodeId,
+    set_accessibility: struct { id: NodeId, field: Accessibility.Field, value: u8 },
     set_window_drag: struct { id: NodeId, enabled: ?bool },
     set_choice: struct { id: NodeId, role: Choice },
     create_template: struct { id: NodeId, template: *Template },

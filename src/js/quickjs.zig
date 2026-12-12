@@ -1386,6 +1386,11 @@ pub const QuickJsRuntime = struct {
         fromPtr(userdata).core.pushOp(.{ .request_focus = id }) catch {};
     }
 
+    export fn nsh_set_accessibility(userdata: ?*anyopaque, id: u32, index: u8, value: u8) void {
+        const field = std.enums.fromInt(ops.Accessibility.Field, index) orelse return;
+        fromPtr(userdata).core.pushOp(.{ .set_accessibility = .{ .id = id, .field = field, .value = value } }) catch {};
+    }
+
     export fn nsh_window_drag(userdata: ?*anyopaque, id: u32, value: i8) void {
         fromPtr(userdata).core.pushOp(.{ .set_window_drag = .{ .id = id, .enabled = if (value < 0) null else value != 0 } }) catch {};
     }

@@ -577,11 +577,23 @@ declare module "nsh" {
   export type InputChangeHandler = (value: string) => void;
   export type ScrollHandler = (offsetY: number, viewportHeight: number) => void;
 
+  export type AccessibilityRole = "button" | "header" | "tab" | "image" | "text" | "link" | "checkbox" | "radio" | "group";
+  export interface AccessibilityState {
+    selected?: boolean;
+    expanded?: boolean;
+    disabled?: boolean;
+    invalid?: boolean;
+    checked?: boolean | "mixed";
+  }
   export interface CommonProps<S extends Style = ViewStyle, R extends NodeRef = ViewRef> extends TouchProps {
     /** Stable selector for headless UI tests. */
     testID?: string;
     tooltip?: JSX.Element;
     accessibilityLabel?: string;
+    accessibilityDescription?: string;
+    accessibilityElementsHidden?: boolean;
+    accessibilityState?: AccessibilityState;
+    role?: AccessibilityRole;
     ref?: Ref<R>;
     class?: string;
     className?: string;
@@ -1447,7 +1459,7 @@ declare module "nsh/base" {
     backdropClass?: string;
     backdropStyle?: Style;
   }
-  export interface MenuItemProps extends Omit<ControlProps,"onPress"> {
+  export interface MenuItemProps extends Omit<ControlProps,"onPress"|"role"> {
     onSelect?: () => void;
     closeOnSelect?: boolean;
     checked?: boolean;

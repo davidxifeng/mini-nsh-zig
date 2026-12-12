@@ -110,9 +110,11 @@ def studio(root):
     for mode, source in [("--tsx",entry), ("--bytecode",archive)]:
         data = root / ("pet-" + mode[2:])
         data.mkdir()
-        cycle = ["--press-id", "pet", "--expect-desktop",
+        cycle = ["--expect-accessibility", 'pet {"role":"AXButton","label":"Desktop Pet","selected":false}',
+                 "--press-id", "pet", "--expect-desktop",
                  '{"window":"pet","width":340,"height":460,"pointerEvents":"box-none"}',
                  "--expect-frame", "pet-root 0 0 340 460", "--next-frame",
+                 "--expect-accessibility", 'pet {"role":"AXButton","label":"Close Pet","selected":true}',
                  "--press-id", "pet", "--expect-desktop", '{"windows":0}', "--next-frame"]
         result = subprocess.run([*app, "--headless", mode, source, "--trace", "--data-dir", data,
                                  "--viewport", "1180x760", "--await-native", "20000", "--expect-text", loaded,

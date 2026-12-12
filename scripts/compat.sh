@@ -62,6 +62,18 @@ run_case tests/compat/EditorSearch/App.tsx --viewport 360x260 --expect-text '3/n
   --editor 'code {"select":[0,2]}' --press-id copy --await-native 2500 \
   --editor 'code {"select":[3,5]}' --press-id paste --await-native 2500 \
   --editor 'code {"expect":"🍎 🍎 fé fête\nQ 12 and 34"}'
+run_case tests/compat/Accessibility.tsx --viewport 360x320 \
+  --expect-accessibility 'heading {"role":"AXHeading","label":"Closed","element":true}' \
+  --expect-accessibility 'icon {"hidden":true}' --expect-accessibility 'hint {"hidden":false}' \
+  --expect-accessibility 'trigger {"role":"AXButton","selected":false,"expanded":false,"description":"Choose a model","label":"Show"}' \
+  --expect-accessibility 'tab {"role":"AXRadioButton","subrole":"AXTabButton","label":"Mode","value":false}' \
+  --expect-accessibility 'field {"role":"AXTextField","invalid":true,"label":"Name"}' \
+  --expect-accessibility 'box {"role":"AXCheckBox","value":2}' --press-id trigger \
+  --expect-accessibility 'heading {"label":"Open"}' --expect-accessibility 'hint {"hidden":true}' \
+  --expect-accessibility 'trigger {"selected":true,"expanded":true,"label":"Hide"}' \
+  --expect-accessibility 'tab {"selected":true,"value":true}' --expect-accessibility 'box {"value":true}' \
+  --expect-accessibility 'row {"role":"AXButton","enabled":false}' --expect-accessibility 'field {"invalid":false}' \
+  --press-id trigger --expect-accessibility 'hint {"hidden":false}' --expect-accessibility 'row {"enabled":true}'
 run_case tests/compat/Windows/Drag.tsx --viewport 320x260 \
   --expect-drag "no 30 20" --expect-drag "no 110 20" --expect-drag "yes 210 20" --expect-drag "no 210 60" \
   --expect-drag "yes 15 90" --expect-drag "yes 80 90" --expect-drag "no 80 130" \
