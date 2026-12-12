@@ -38,6 +38,12 @@ Other examples include [Tasks](examples/Tasks.tsx) for keyed rows and input, [Sh
 - [ErrorBoundary](tests/compat/Boundary.tsx) replaces a failed subtree when component construction, an effect, a binding or an event handler throws. Pass an element or `fallback={(error, reset) => ...}`. Calling `reset()` creates fresh children. A failure in the fallback goes to the next outer boundary. Unhandled promise rejections remain global.
 - The macOS error overlay shows build, load and callback failures. Copy the report or dismiss it to resume interaction. A successful reload clears the overlay. Callback errors leave the VM running and any changes made before the throw remain in effect.
 
+### macOS development bundles
+
+Run `mise exec -- zig build -Doptimize=ReleaseFast`, then `python3 scripts/package_macos.py path/to/App.tsx -o zig-out/MyApp.app`. The entry needs a neighboring `nsh.json` with `name` and `id`. Choose a new output path for each build. The [packager](scripts/package_macos.py) checks imports, compiles the archive, copies the Zig runtime and supplied native libraries, and signs the copies ad hoc for local use. It does not install, launch, notarize or publish the application.
+
+The runtime resolves resources from its executable path. The default identifier appends `.mini-nsh-dev` to the project id. It also keys the normal runtime's storage and cache so moving the bundle preserves its data. Pass only trusted libraries to `--native` and `--zig-lib`. Any additional dynamic dependencies must be available on the destination Mac. See the [three application recipes and headless checks](docs/MACOS_PARITY.md#development-bundles).
+
 ## TSX support
 
 - Named, aliased and namespace imports from `nsh` resolve to host tags. Type-only imports and inline type specifiers are erased. Typed bindings, generic calls, generic JSX components, typed arrows, `as const` and `satisfies` cover common examples in [Syntax.tsx](tests/compat/Syntax.tsx).

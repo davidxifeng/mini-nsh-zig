@@ -124,6 +124,10 @@ pub fn main(init: std.process.Init) !void {
     const alloc = init.gpa;
     const args = try init.minimal.args.toSlice(init.arena.allocator());
 
+    const bundle = try @import("cli/bundle.zig").load(init);
+    if (bundle != null and args.len > 1 and !std.mem.eql(u8, args[1], "--headless") and
+        !(args.len == 2 and std.mem.startsWith(u8, args[1], "-psn_"))) return error.InvalidBundleArguments;
+
     if (args.len > 1 and std.mem.eql(u8, args[1], "check")) {
         const status = try @import("cli/check.zig").run(init, args[2..]);
         if (status != 0) std.process.exit(status);
@@ -143,7 +147,7 @@ pub fn main(init: std.process.Init) !void {
     var samples: std.ArrayList([*:0]const u8) = .empty;
     const test_window = @import("test_window.zig");
     const js_launch = @import("js_launch.zig");
-    var window_options: ?js_launch.Options = null;
+    var window_options: ?js_launch.Options = if (bundle) |app| app.window else null;
     var child_timeout: ?u32 = null;
     var plan = ui_test.Plan{};
     var explicit_viewport = false;
@@ -166,7 +170,7 @@ pub fn main(init: std.process.Init) !void {
     var compile_out: ?[:0]const u8 = null;
     var bytecode_path: ?[:0]const u8 = null;
     var is_tsx = false;
-    var i: usize = 1;
+    var i: usize = if (bundle != null and args.len == 2 and std.mem.startsWith(u8, args[1], "-psn_")) 2 else 1;
     while (i < args.len) : (i += 1) {
         if (std.mem.eql(u8, args[i], "--smoke-test")) {
             plan.smoke = true;
@@ -253,6 +257,7 @@ pub fn main(init: std.process.Init) !void {
             try dependency_roots.append(arena, root);
         } else if (std.mem.eql(u8, args[i], "--native") and i + 1 < args.len) {
             i += 1;
+            if (bundle != null) return error.InvalidBundleArguments;
             try mini_nsh.js.quickjs.registerNative(args[i]);
         } else if (std.mem.eql(u8, args[i], "--watch")) {
             watch_mode = true;
@@ -285,6 +290,15 @@ pub fn main(init: std.process.Init) !void {
         } else {
             std.debug.print("Unknown option or missing value: {s}\n", .{args[i]});
             return error.InvalidArguments;
+        }
+    }
+    if (bundle) |app| {
+        if (js_path != null or bytecode_path != null or watch_mode or compile_in != null or
+            bench_path != null or dump_js or imports_path != null) return error.InvalidBundleArguments;
+        bytecode_path = app.archive;
+        if (!explicit_viewport) {
+            viewport_w = 1100;
+            viewport_h = 760;
         }
     }
     if (child_timeout != null and (window_options == null or plan.steps.items.len != 0 or plan.host != null or plan.screenshot != null or plan.test_audio or plan.test_process.items.len != 0 or plan.test_http_port != 0))
@@ -456,14 +470,14 @@ pub fn main(init: std.process.Init) !void {
         var apple_te = macos.AppleTextEngine{};
         const backend = try plan.backend(
             alloc,
-            if (is_tsx) "Mini NSH (TSX + QuickJS-NG + Zig)" else "Mini NSH (QuickJS-NG + Zig)",
+            if (bundle) |app| app.name.ptr else if (is_tsx) "Mini NSH (TSX + QuickJS-NG + Zig)" else "Mini NSH (QuickJS-NG + Zig)",
             width,
             height,
         );
         defer if (backend) |b| b.deinit();
         const arena = init.arena.allocator();
         const source_path = std.Io.Dir.cwd().realPathFileAlloc(init.io, jsp, arena) catch jsp;
-        const project_id = std.hash.Wyhash.hash(0, source_path);
+        const project_id = std.hash.Wyhash.hash(0, if (bundle) |app| app.identifier else source_path);
         if (!plan.enabled()) {
             dirs.cwd = try arena.dupeSentinel(u8, try std.process.currentPathAlloc(init.io, arena), 0);
             if (init.environ_map.get("HOME")) |home| {

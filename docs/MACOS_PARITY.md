@@ -279,10 +279,30 @@ zig-out/bin/mini-nsh-zig --native "$bridge" --native "$sakura" --native "$livliv
   --dependency-root ../livliv-nsh/ext/livliv-nsh-native --check-imports ../sakura/App.tsx
 ```
 
+## Development bundles
+
+With the four previously built native adapters and the Sakura Zig library, run the following from the repository root. These are local development builds for the current Mac. Use an unused destination directory.
+
+```sh
+mise exec -- zig build -Doptimize=ReleaseFast
+apps=zig-out/apps
+python3 scripts/package_macos.py ../sakura/App.tsx -o "$apps/Sakura.app" \
+  --native "$bridge" --native "$sakura" --native "$livliv" \
+  --dependency-root ../livliv-nsh/ext/livliv-nsh-native \
+  --zig-lib ../sakura/native-zig/zig-out/lib/libsakura_native.dylib \
+  --microphone 'Sakura uses the microphone for voice conversations.'
+python3 scripts/package_macos.py ../livliv-nsh/App.tsx -o "$apps/LivLiv Studio.app" --native "$livliv"
+python3 scripts/package_macos.py ../mymd/App.tsx -o "$apps/StoatMD.app" --native "$plugin" \
+  --app-window '{"module":"stoatmd/native","name":"SettingsWindow","channel":"settings","flag":"settingsWindow"}'
+python3 scripts/test_bundles.py "$apps"
+```
+
+The [bundle probe](../scripts/test_bundles.py) moves copies to Unicode paths, checks the signatures again and starts the executables directly with `--headless --smoke-test`. It uses temporary homes and data directories. It checks Sakura's draft and settings, LivLiv's model and pet panel, then changes StoatMD's font size in the settings engine and verifies the saved value in a second process. The stand-alone CI fixture removes its staged source tree before testing and verifies that an existing destination is refused. Finder launch, microphone access and distribution signing are outside these checks.
+
 ## Next acceptance checks
 
 1. **Native modules and application services.** Add native callback handles and native view registration.
 2. **Project capabilities.** Extend the existing filesystem tests to cover cancellation and reload. Connect the remaining ambient services used by Sakura. Verify frame restoration and focus when reloading visible windows.
 3. **Desktop workflows.** Complete the base controls and text editing, focus, keyboard shortcuts, selection, IME and accessibility. Verify the settings window, menus and independent surface lifetimes. Keep automated checks offscreen.
 4. **GPU and media.** Verify model-specific cheek deformation, GPU callbacks, playback and live pet gestures. Compare cold mount, scrolling, memory and frame timing with Native Shell on the same Mac.
-5. **Application acceptance.** Build runnable macOS packages. Exercise Sakura's conversations and avatar view, LivLiv's studio controls and stage, and mymd's vault search, editing, preview and settings. Verify restart, persistence and recovery after failed edits.
+5. **Application acceptance.** Extend the relocated bundle tests. Exercise Sakura's conversations and avatar view, LivLiv's studio controls and stage, and mymd's vault search, editing, preview and settings. Verify restart, persistence and recovery after failed edits.

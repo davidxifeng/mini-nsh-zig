@@ -34,6 +34,9 @@ clang -O2 -fobjc-arc -fblocks -framework CoreText -framework CoreGraphics -frame
   tests/text_measure.m -o .cache/text-measure
 .cache/text-measure
 
+echo "== relocated macOS development bundle =="
+python3 scripts/test_bundles.py
+
 echo "== headless UI =="
 app=./zig-out/bin/mini-nsh-zig
 "$app" --headless --tsx examples/Counter.tsx --expect-text "Count: 0" \
