@@ -170,6 +170,25 @@ An interactive app without a capabilities section inherits NSH's unrestricted HT
 
 A refused fetch rejects with a TypeError carrying `code` equal to `ERR_ACCESS_DENIED`, `permission` equal to `network` and the URL in `resource`. Run `python3 scripts/http_checks.py` to check grants, redirect handling, cancellation, cloning and byte delivery across UTF-8 boundaries.
 
+## WebSockets on macOS
+
+Use the global `WebSocket` for events. Binary messages arrive as a `Blob` by default. Set `binaryType = "arraybuffer"` before reading PCM frames. Use `connect` from `websocket` for explicit reads or handshake headers.
+
+```ts
+import {connect} from "websocket";
+const socket = await connect("ws://127.0.0.1:18080/feed");
+try {
+  await socket.write("subscribe");
+  const message = await socket.read();
+  if (message !== null) console.log(message);
+  await socket.close();
+} finally {
+  socket.dispose();
+}
+```
+
+Grant the handshake path with a GET rule for the corresponding HTTP or HTTPS endpoint. The two APIs share 32 connections per VM. Each socket accepts messages up to 8 MiB and queues up to 8 MiB for sending. Only one `read()` can be outstanding. It returns a string or Uint8Array, resolves to null after clean closure and rejects on connection failure. Run `python3 scripts/ws_checks.py` for offline and loopback tests.
+
 ## Picking files and images
 
 Import `Picker` from `nsh` or `nsh/picker`. An app with a capabilities section must grant `"picker": true`. In interactive macOS sessions the panel returns only the selected files. Cancellation gives an empty array. Reading files and preparing images run on a serial worker. The VM receives the name and contents without a path grant.
@@ -215,6 +234,7 @@ livliv=$(python3 scripts/build_native.py ../livliv-nsh/ext/livliv-nsh-native)
 python3 scripts/extensions.py "$bridge" "$sakura" "$livliv" ../sakura/native-zig/zig-out/lib/libsakura_native.dylib
 python3 scripts/conversations.py "$bridge" ../sakura/native-zig/zig-out/lib/libsakura_native.dylib --desktop "$sakura" "$livliv"
 python3 scripts/sakura_http.py "$bridge" "$sakura" "$livliv" ../sakura/native-zig/zig-out/lib/libsakura_native.dylib
+python3 scripts/sakura_ws.py "$sakura"
 ```
 
 ## Audio on macOS
@@ -402,7 +422,7 @@ mise exec -- zig build run -- --headless --tsx examples/Counter.tsx --expect-tex
 - `--select-text "article 1 🍎 Open here bold"` selects and checks text in the first native text view under `testID="article"` using a UTF-16 offset. It verifies the first responder stays unchanged and leaves the clipboard alone. Use `--click "70 14"` to exercise a link through native glyph hit testing.
 - `--focus-id a --key right` exercises group navigation in the engine. Offscreen tests also check the mounted AppKit target. `--expect-label "a Option a"` verifies the explicit accessibility label, and `--expect-frame "indicator:track 4 2 40 28"` checks the selected indicator's frame within the tab list.
 - `--focus-id query --fill-id "query text" --submit-id query --expect-input "query text" --blur-id query` sends app events to single-line inputs by test ID. These steps do not target the OS keyboard or change the active window. Both headless and offscreen modes suppress native autoFocus.
-- Test-mode HTTP is offline by default. `--test-http-port 12345` selects headless mode and permits HTTP only at `127.0.0.1:12345`, still subject to the project grants. This restriction covers the built-in fetch transport. Native extensions remain trusted code.
+- Test-mode networking is offline by default. `--test-http-port 12345` selects headless mode and permits the built-in HTTP and WebSocket transports to reach only `http://127.0.0.1:12345` and `ws://127.0.0.1:12345`, still subject to project grants. Native extensions remain trusted code.
 - `--await-text "5000 Partial reply"` waits up to five seconds for mounted text while a response is still open. It services native events and advances virtual timers in 16 ms steps as real time passes, so a batched UI update can appear before the test presses Stop.
 - `--await-native 3000` waits up to three seconds for native tasks and their promise continuations. It sleeps until a worker wakes the engine, leaves virtual time unchanged and fails on timeout. Use `--advance-ms` separately for JavaScript timers.
 - `--scroll-id "variable 45"` sends a vertical scroll to a mounted List or Scroll using an absolute offset in points. The test runner clamps it to the content extent. A frame selector can walk up from text, e.g. `--expect-frame 'parent:parent:text:"V0" 0 0 560 20'`.

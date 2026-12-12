@@ -54,7 +54,8 @@ Build a full-featured, Zig-first UI framework inspired by [Native Shell](https:/
 - [ ] Implement shader diagnostics, custom GPU renderer events and media playback.
 - [x] Resolve named exports for all three applications. Run the original Sakura chat workspace and mymd notebook from source and bytecode using private data directories.
 - [x] Add capability-checked HTTP and streaming responses. Verify Sakura model discovery, conversation streaming, cancellation, restart and multipart upload against a local test gateway.
-- [ ] Implement WebSocket sessions, streaming uploads and the remaining stream APIs. Verify long-running voice and model-management workflows with real services.
+- [x] Add the WebSocket constructor and websocket module with bounded queues and capability checks. Exercise ASR, duplex interruption and TTS cancellation with Sakura's original clients and synthetic audio.
+- [ ] Implement streaming uploads and the remaining stream APIs. Verify long-running voice and model-management workflows with real services.
 - [x] Bundle named assets alongside code and load JSON modules, image metadata and media URLs.
 - [ ] Provide project commands for creation, development, tracing, testing and release builds.
 
