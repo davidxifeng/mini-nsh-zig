@@ -1,0 +1,4 @@
+{"capabilities":{
+  "process":{"env":["MINI_NSH_TEST_ENV"], "execute":["printf","nsh-test-echo","/bin/cat","/bin/sleep","/usr/bin/false","/usr/bin/env","/bin/pwd","/nonexistent/nsh-fixture","/usr/bin/head","/usr/bin/tr","/usr/bin/true"]},
+  "fs":{"write":["${dataDir}/allowed"]}
+}}

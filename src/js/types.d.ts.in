@@ -1803,10 +1803,30 @@ declare module "os" {
 declare var process: typeof import("process").default;
 declare module "process" {
   export const platform: string, arch: string, dataDir: string | null, cacheDir: string | null;
+  export interface RunOptions { cwd?: string; timeoutMs?: number }
+  export type Stdin = "pipe" | "null";
+  export interface SpawnOptions extends RunOptions { stdin?: Stdin; lines?: boolean }
+  export interface ExitResult { code: number | null; signal: string | null; error?: string; errorCode?: string }
+  export interface CommandOutput { code: number | null; signal: string | null; stdout: string; stderr: string }
+  export type OutputEvent = "stdout" | "stderr";
+  export type ExitEvent = "exit";
+  export type ChildEvent = OutputEvent | ExitEvent;
+  export class ChildProcess {
+    private constructor();
+    readonly pid: number;
+    on(event: OutputEvent, handler: (text: string) => void): this;
+    on(event: ExitEvent, handler: (result: ExitResult) => void): this;
+    write(text: string): void;
+    end(): void;
+    kill(): void;
+  }
+  export function run(command: string, args?: string[], options?: RunOptions): Promise<CommandOutput>;
+  export function spawn(command: string, args?: string[], options?: SpawnOptions): ChildProcess;
   export const logFile: string | null, env: Record<string, string | undefined>;
   export function nextTick<T extends unknown[]>(fn: (...args: T) => void, ...args: T): void;
   export function exit(code?: number): void;
   const process: { platform: string; arch: string; dataDir: string | null; cacheDir: string | null;
+    run: typeof run; spawn: typeof spawn; ChildProcess: typeof ChildProcess;
     logFile: string | null; readonly env: typeof env; nextTick: typeof nextTick; exit: typeof exit };
   export default process;
 }

@@ -150,6 +150,7 @@ pub fn main(init: std.process.Init) !void {
     var viewport_w: f32 = 560;
     var viewport_h: f32 = 520;
     defer plan.steps.deinit(alloc);
+    defer plan.test_process.deinit(alloc);
     var recorder = core.trace.Recorder{};
     var trace: ?*core.trace.Recorder = null;
     var dump_js = false;
@@ -179,6 +180,11 @@ pub fn main(init: std.process.Init) !void {
             if (i >= args.len) return error.MissingTestArgument;
             plan.test_http_port = try std.fmt.parseInt(u16, args[i], 10);
             if (plan.test_http_port == 0) return error.InvalidTestPort;
+            plan.headless = true;
+        } else if (std.mem.eql(u8, args[i], "--test-process")) {
+            i += 1;
+            if (i >= args.len) return error.MissingTestArgument;
+            try plan.test_process.append(alloc, args[i]);
             plan.headless = true;
         } else if (std.mem.eql(u8, args[i], "--test-audio")) {
             plan.headless = true;
@@ -281,7 +287,7 @@ pub fn main(init: std.process.Init) !void {
             return error.InvalidArguments;
         }
     }
-    if (child_timeout != null and (window_options == null or plan.steps.items.len != 0 or plan.host != null or plan.screenshot != null or plan.test_audio or plan.test_http_port != 0))
+    if (child_timeout != null and (window_options == null or plan.steps.items.len != 0 or plan.host != null or plan.screenshot != null or plan.test_audio or plan.test_process.items.len != 0 or plan.test_http_port != 0))
         return error.ConflictingTestOptions;
     if (window_options == null) {
         for (plan.steps.items) |step| if (step == .switch_engine) return error.HostWindowRequired;
@@ -501,6 +507,7 @@ pub fn main(init: std.process.Init) !void {
             eng.core.test_ids = .empty;
             eng.core.tasks.virtual_ns = 0;
             eng.core.test_audio = plan.test_audio;
+            eng.core.test_process = plan.test_process.items;
             eng.core.test_http_port = plan.test_http_port;
             var channel = mini_nsh.js.WindowChannel{ .alloc = alloc, .name = if (window_options) |opt| opt.channel else "" };
             defer channel.deinit();

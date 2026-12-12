@@ -120,6 +120,7 @@ pub const Plan = struct {
     host: ?*@import("test_host.zig") = null,
     test_http_port: u16 = 0,
     test_audio: bool = false,
+    test_process: std.ArrayList([]const u8) = .empty,
     headless: bool = false,
     smoke: bool = false,
     screenshot: ?[:0]const u8 = null,

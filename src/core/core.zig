@@ -196,6 +196,7 @@ pub const Core = struct {
     // mount storage for selectors in interactive apps.
     test_http_port: u16 = 0,
     test_audio: bool = false,
+    test_process: []const []const u8 = &.{},
     test_ids: ?std.AutoHashMapUnmanaged(ops.NodeId, []u8) = null,
     taffy: taffy_mod.TaffyTree,
     viewport: mount.Size = .{ .w = 720, .h = 560 },

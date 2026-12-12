@@ -87,6 +87,8 @@ rm -f "$error_shot"
 grep -q "MismatchedClosingTag at Broken.tsx:2:31" .cache/syntax.log
 
 ./scripts/compat.sh
+echo "== subprocess grants, streaming and cancellation =="
+python3 scripts/process_checks.py
 echo "== local HTTP streaming and cancellation =="
 python3 scripts/http_checks.py
 echo "== local WebSocket events and pull reads =="

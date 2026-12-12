@@ -31,6 +31,7 @@ const Instance = struct {
         engine.core.test_ids = .empty;
         engine.core.tasks.virtual_ns = 0;
         engine.core.test_audio = main.engine.core.test_audio;
+        engine.core.test_process = main.engine.core.test_process;
         engine.core.test_http_port = main.engine.core.test_http_port;
         surface.desktop.samples = main.surface.desktop.samples;
         surface.attachEngine(engine);

@@ -236,6 +236,20 @@ pub const Graph = struct {
         }
     }
 
+    /// Forget a completed native operation without running its cancellation
+    /// hook. Preserve LIFO order for the owner's remaining effects/resources.
+    pub fn removeCleanup(self: *Graph, owner: OwnerId, effect: ?EffectId, ptr: *anyopaque) void {
+        const list = if (effect) |eid| &self.effects.items[eid].cleanups else &self.owners.items[owner].cleanups;
+        var i = list.items.len;
+        while (i > 0) {
+            i -= 1;
+            if (list.items[i].ptr == ptr) {
+                _ = list.orderedRemove(i);
+                return;
+            }
+        }
+    }
+
     pub fn disposeOwner(self: *Graph, id: OwnerId) void {
         if (id >= self.owners.items.len) return;
         if (!self.owners.items[id].alive) return;

@@ -7,6 +7,7 @@
 //!   and push `ops.Op` directly into `Core.pushOp(...)` with ZERO JSON serialization.
 
 const std = @import("std");
+const children = @import("children.zig");
 const files = @import("files.zig");
 const project = @import("project.zig");
 const core = @import("../core/root.zig");
@@ -166,6 +167,16 @@ const ProcessRules = @import("../core/process.zig").Rules;
 fn processRules(rt: *QuickJsRuntime) ProcessRules {
     const store = rt.core.assets orelse return .{};
     return (store.process_rules orelse return .{}).value;
+}
+
+export fn nsh_process_start(userdata: ?*anyopaque, req: *children.Request) ?[*:0]const u8 {
+    const rt = QuickJsRuntime.fromPtr(userdata);
+    req.id = QuickJsRuntime.next_task.fetchAdd(1, .monotonic);
+    return rt.children.start(rt, req, processRules(rt));
+}
+
+export fn nsh_process_control(userdata: ?*anyopaque, id: u64, op: u32, data: [*]const u8, len: usize) ?[*:0]const u8 {
+    return QuickJsRuntime.fromPtr(userdata).children.control(id, op, data[0..len]);
 }
 
 export fn nsh_process_env(userdata: ?*anyopaque, name: [*]const u8, len: usize) bool {
@@ -602,6 +613,7 @@ pub const QuickJsRuntime = struct {
     theme_version: reactive.Signal(u64),
     scheme_version: reactive.Signal(u64),
     file_service: files.Service = .{},
+    children: children.Service = .{},
     menu_id: u64 = 0,
     popup_id: u64 = 0,
     desktop: @import("desktop.zig").Pending = .{},
@@ -746,6 +758,7 @@ pub const QuickJsRuntime = struct {
         self.core.slider_action = null;
         self.core.input_action = null;
         self.core.native_poll = null;
+        self.children.shutdown(self.alloc);
         self.file_service.shutdown(self.alloc);
         var tasks = self.native_tasks.valueIterator();
         while (tasks.next()) |task| qjs_native_drop(task.*);
@@ -1539,7 +1552,7 @@ pub const QuickJsRuntime = struct {
     var next_task = std.atomic.Value(u64).init(1);
 
     pub fn hasPendingNative(self: *QuickJsRuntime) bool {
-        return self.host_calls.count() != 0 or qjs_http_pending(self.qjs) or self.native_tasks.count() != 0 or self.file_service.pending.count() != 0 or self.desktop.tasks.count() != 0 or self.popup_id != 0;
+        return self.host_calls.count() != 0 or qjs_http_pending(self.qjs) or self.native_tasks.count() != 0 or self.children.pending.count() != 0 or self.file_service.pending.count() != 0 or self.desktop.tasks.count() != 0 or self.popup_id != 0;
     }
 
     fn desktopReply(ptr: *anyopaque, reply: core.desktop.Reply) void {
@@ -1646,7 +1659,7 @@ pub const QuickJsRuntime = struct {
 
     fn pollNative(ptr: *anyopaque, id: u64) void {
         const self = fromPtr(ptr);
-        if (qjs_http_poll(self.qjs, id) or self.file_service.poll(id)) {
+        if (qjs_http_poll(self.qjs, id) or self.children.poll(id) or self.file_service.poll(id)) {
             qjs_rt_drain_jobs(self.qjs);
             return;
         }
