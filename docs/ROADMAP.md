@@ -67,7 +67,7 @@ Build a full-featured, Zig-first UI framework inspired by [Native Shell](https:/
 - [x] Provide reactive context to descendants, including event handlers and deferred list rendering.
 - [x] Provide node identity through callback and signal refs and release refs on unmount.
 - [x] Run cancellable timeouts, intervals, microtasks and frame callbacks per engine. Test idle wake-up, teardown and virtual time.
-- [ ] Cover reload races with native async tasks and concurrent windows.
+- [x] Exercise paired reload rejection during native asynchronous reads and verify both windows recover.
 - [x] Trace evaluation, dispatch, layout, list binding, text, mount operations and AppKit queue latency per commit.
 - [x] Correlate AppKit mounts with Core Animation completion and display-link ticks. Time offscreen display, bitmap caching and PNG encoding separately.
 - [ ] Validate presentation on hardware and track memory during repeated window creation, scrolling and reload.
@@ -97,7 +97,8 @@ Build a full-featured, Zig-first UI framework inspired by [Native Shell](https:/
 - [x] Connect mymd’s main and settings engines offscreen with asynchronous host replies. Verify preference changes across both windows and restart.
 - [x] Deliver storage change events across engines sharing an application store, scoped to active listeners.
 - [x] Launch one independent macOS child engine on demand and keep it alive across close and reopen. Test both engine threads offscreen.
-- [ ] Extend watch mode to the independent child and verify frame restoration on visible windows.
+- [x] Extend watch mode to the independent child and isolate native channels across reloads.
+- [ ] Verify frame restoration on visible windows.
 - [ ] Verify interactive Dock, tray, system shortcut conflicts, window close policies and live focus restoration. Add keyboard submenus in `nsh/base` and sheet detents.
 - [x] Parse Markdown into shared TextView documents and render selectable blocks, links, local images and code actions on macOS. Check the original mymd models and Sakura MarkdownView.
 - [x] Reuse stable paragraphs across streaming updates. Trace parsed bytes and verify scrolling through 2,000 blocks without further parsing.

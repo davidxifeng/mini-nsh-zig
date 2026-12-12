@@ -31,6 +31,7 @@ pub fn deinit(self: *Channel) void {
     self.clear();
     self.queue.deinit(self.alloc);
     self.pending.deinit(self.alloc);
+    _ = std.c.pthread_mutex_destroy(&self.mu);
 }
 
 pub const Role = enum { main, child };
@@ -58,14 +59,35 @@ fn unlock(self: *Channel) void {
 /// Capture the initial parameters and subscribe to later state changes
 /// atomically. Events arriving during child startup wait in its own queue.
 pub fn connect(self: *Channel, engine: *Engine, flag: Bytes) ![:0]u8 {
+    return self.connectWindow(engine, flag, false);
+}
+
+/// A replacement application starts with no requests and no open window.
+/// Keep the last snapshot for an already-created but hidden settings VM.
+pub fn inheritState(self: *Channel, previous: *Channel) !void {
+    previous.lock();
+    defer previous.unlock();
+    if (previous.state) |state| self.state = try self.alloc.dupe(u8, state);
+    if (previous.title) |title| self.title = try self.alloc.dupeSentinel(u8, title, 0);
+    if (previous.open) self.visibility_dirty.store(true, .release);
+}
+
+pub fn connectRetained(self: *Channel, engine: *Engine, flag: Bytes) ![:0]u8 {
+    return self.connectWindow(engine, flag, true);
+}
+
+fn connectWindow(self: *Channel, engine: *Engine, flag: Bytes, retained: bool) ![:0]u8 {
     const key = try std.json.Stringify.valueAlloc(self.alloc, flag, .{});
     defer self.alloc.free(key);
     self.lock();
     defer self.unlock();
     if (self.port != null) return error.WindowAlreadyConnected;
-    if (!self.open) return error.ChildWindowNotOpen;
+    if ((!self.open and !retained) or self.state == null) return error.ChildWindowNotOpen;
     const params = try std.fmt.allocPrintSentinel(self.alloc, "{{{s}:true,\"state\":{s}}}", .{ key, self.state.? }, 0);
+    errdefer self.alloc.free(params);
     self.port = engine.hostPort();
+    errdefer self.port = null;
+    if (!self.open) try self.notify("visibility", "false");
     return params;
 }
 

@@ -146,6 +146,68 @@ def external_change(root, mode, source):
     assert (vault / "keep.md").read_text() == "草稿 # Incoming\n"
 
 
+def watched_settings(root):
+    """Both old VMs must keep exchanging messages after each rejected build."""
+    print("== paired project watch ==", flush=True)
+    shutil.copytree(repo / "tests/native/window", root)
+    data = root / "data"
+    data.mkdir()
+    vault = root / "vault"
+    vault.mkdir()
+    (vault / "watch.md").write_text("桜")
+    revision = root / "revision.ts"
+    prefs = data / "storage.json"
+    log = root / "watch.log"
+    window = dict(module="stoatmd/native", name="SettingsWindow", channel="settings", flag="settingsWindow")
+    flags = ["--headless", "--tsx", root / "Reload.tsx", "--data-dir", data, "--home-dir", root,
+             "--app-window", json.dumps(window), "--host-params", json.dumps(dict(pairedSmoke=True, vault=str(vault))),
+             "--await-child-close", "20000", "--watch"]
+    with log.open("w") as out, subprocess.Popen([*app, *flags], stdout=out, stderr=out) as proc:
+        def wait_for(check):
+            end = time.monotonic() + 5
+            while not check():
+                if proc.poll() is not None or time.monotonic() >= end:
+                    raise RuntimeError(log.read_text() + "\n" + (prefs.read_text() if prefs.exists() else "no receipt"))
+                time.sleep(0.02)
+
+        def receipt():
+            if not prefs.exists():
+                return "", 0
+            version, count = json.loads(prefs.read_text())["receipt"].split()
+            return version, int(count)
+
+        def replace(source):
+            temp = revision.with_suffix(".new")
+            temp.write_text(source)
+            temp.replace(revision)
+
+        try:
+            wait_for(lambda: receipt()[0] == "initial")
+            for source, marker in [
+                ("export const revision = ;", "Keeping the current UI."),
+                ('export const revision = "bad-parent";', "rejected parent revision"),
+                ('export const revision = "bad-child";', "rejected child revision"),
+            ]:
+                replace(source)
+                wait_for(lambda: marker in log.read_text())
+                old = receipt()[1]
+                wait_for(lambda: receipt()[1] > old + 2)
+                assert receipt()[0] == "initial"
+            replace('export const revision = "second";')
+            wait_for(lambda: receipt()[0] == "second" and receipt()[1] >= 3)
+            replace('export const revision = "finish";')
+            assert proc.wait(timeout=6) == 0, log.read_text()
+            assert receipt() == ("finish", 3)
+            output = log.read_text()
+            assert output.count("Paired reload rejected") == 2, output
+            assert output.count("Paired reload committed") == 2, output
+            assert "mixed application versions" not in output and "leaked" not in output, output
+            assert "[QuickJS timer error]" not in output and "rejected child revision\nReload.tsx:" in output, output
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+
+
 def threaded_settings(root):
     """The live engine loop with two hidden AppKit surfaces and no OS input."""
     entry = repo / "tests/native/window/App.tsx"
@@ -247,6 +309,7 @@ def full_notebook(directory):
 
 with tempfile.TemporaryDirectory() as tmp:
     directory = Path(tmp).resolve()
+    watched_settings(directory / "watch-pair")
     threaded_settings(directory / "threaded")
     full_notebook(directory)
     probe(directory, "Vault", "--expect-text", "StoatMD")

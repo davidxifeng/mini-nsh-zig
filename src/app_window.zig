@@ -8,18 +8,106 @@ const Surface = @import("platform/apple/macos.zig").MacosBackend;
 const Engine = mini.core.engine.Engine;
 const Pair = @This();
 
+const Sources = mini.core.diagnostic.Sources;
+const Channel = mini.js.WindowChannel;
+
+// One immutable archive and source map per pair. Old VM cleanup continues
+// to target the old channel, even after both replacement VMs are prepared.
+const Version = struct {
+    primary: Launch,
+    secondary: Launch,
+    channel: Channel,
+    sources: Sources,
+
+    fn create(template: Launch, options: Launch.Options, sources: *Sources) !*Version {
+        const v = try template.alloc.create(Version);
+        v.* = .{
+            .primary = template,
+            .secondary = template,
+            .channel = .{ .alloc = template.alloc, .name = options.channel },
+            .sources = sources.*,
+        };
+        sources.* = .{};
+        v.primary.shared_sources = &v.sources;
+        v.secondary.shared_sources = &v.sources;
+        v.primary.window = .{ .channel = &v.channel, .options = options, .role = .main };
+        v.secondary.window = .{ .channel = &v.channel, .options = options, .role = .child };
+        return v;
+    }
+
+    fn destroy(self: *Version) void {
+        const alloc = self.primary.alloc;
+        self.channel.deinit();
+        if (self.secondary.child_params) |params| alloc.free(params);
+        if (self.primary.code) |code| alloc.free(code);
+        self.sources.deinit(alloc);
+        alloc.destroy(self);
+    }
+};
+
 main: *Surface,
-channel: *mini.js.WindowChannel,
 options: Launch.Options,
-launch: Launch,
+template: Launch,
+active: *Version = undefined,
+mu: std.c.pthread_mutex_t = std.c.PTHREAD_MUTEX_INITIALIZER,
 child: ?struct { surface: *Surface, engine: *Engine } = null,
 closed: bool = false,
 failed: bool = false,
 
-pub fn install(self: *Pair, primary: *Launch) void {
-    primary.window = .{ .channel = self.channel, .options = self.options, .role = .main };
+pub fn install(self: *Pair) !mini.core.engine.ScriptHooks {
+    self.active = try Version.create(self.template, self.options, &self.main.engine_ptr.?.sources);
+    self.template.code = null;
     self.main.after_mount = .{ .ptr = self, .run = update };
     self.main.threaded_test = self.main.offscreen;
+    return self.active.primary.hooks();
+}
+
+fn lock(self: *Pair) void {
+    _ = std.c.pthread_mutex_lock(&self.mu);
+}
+
+fn unlock(self: *Pair) void {
+    _ = std.c.pthread_mutex_unlock(&self.mu);
+}
+
+const Pending = struct {
+    pair: *Pair,
+    next: *Version,
+
+    fn ready(ptr: *anyopaque) !void {
+        const pending: *Pending = @ptrCast(@alignCast(ptr));
+        const pair = pending.pair;
+        const next = pending.next;
+        // Serialize the swap with first open. The child, once created,
+        // lives through watcher shutdown. Never hold the UI lock while
+        // either engine evaluates application code.
+        pair.lock();
+        if (pair.child) |child| {
+            pair.unlock();
+            try child.engine.reloadAndWait(next.secondary.code.?, next.secondary.hooks(), null);
+            pair.lock();
+        }
+        pair.active = next;
+        pair.unlock();
+    }
+};
+
+/// The single watcher hands over ownership of both allocations. It joins
+/// before either engine stops. A failed build leaves both VMs in place.
+pub fn reload(self: *Pair, code: []u8, sources: *Sources) !void {
+    var template = self.template;
+    template.code = code;
+    const next = Version.create(template, self.options, sources) catch |err| {
+        template.alloc.free(code);
+        sources.deinit(template.alloc);
+        return err;
+    };
+    errdefer next.destroy();
+    const previous = self.active;
+    try next.channel.inheritState(&previous.channel);
+    var pending = Pending{ .pair = self, .next = next };
+    try self.main.engine_ptr.?.reloadAndWait(code, next.primary.hooks(), .{ .ptr = &pending, .run = Pending.ready });
+    previous.destroy();
 }
 
 pub fn deinit(self: *Pair) void {
@@ -27,17 +115,19 @@ pub fn deinit(self: *Pair) void {
     if (self.child) |c| {
         c.surface.beginShutdown();
         c.engine.stopThread();
-        self.channel.disconnect();
         c.surface.desktop.drain();
         c.engine.deinit();
         c.surface.deinit();
-        self.launch.alloc.free(self.launch.host_params);
     }
+    self.active.destroy();
+    _ = std.c.pthread_mutex_destroy(&self.mu);
 }
 
 fn close(ptr: *anyopaque) void {
     const self: *Pair = @ptrCast(@alignCast(ptr));
-    self.channel.close() catch |err| self.failure(err);
+    self.lock();
+    defer self.unlock();
+    self.active.channel.close() catch |err| self.failure(err);
 }
 
 fn failure(self: *Pair, err: anyerror) void {
@@ -47,8 +137,10 @@ fn failure(self: *Pair, err: anyerror) void {
 
 fn update(ptr: *anyopaque) void {
     const self: *Pair = @ptrCast(@alignCast(ptr));
-    const change = (self.channel.takePresentation() catch |err| return self.failure(err)) orelse return;
-    defer self.launch.alloc.free(change.title);
+    self.lock();
+    defer self.unlock();
+    const change = (self.active.channel.takePresentation() catch |err| return self.failure(err)) orelse return;
+    defer self.template.alloc.free(change.title);
     if (self.child == null and change.visible) {
         self.start(change.title) catch |err| {
             if (err != error.ChildWindowNotOpen) self.failure(err);
@@ -62,7 +154,7 @@ fn update(ptr: *anyopaque) void {
 }
 
 fn start(self: *Pair, title: [:0]const u8) !void {
-    const alloc = self.launch.alloc;
+    const alloc = self.template.alloc;
     const w: f32 = @floatFromInt(self.options.width);
     const h: f32 = @floatFromInt(self.options.height);
     const surface = try Surface.create(alloc, title.ptr, w, h, self.main.offscreen, .{ .ptr = self, .run = close });
@@ -73,24 +165,20 @@ fn start(self: *Pair, title: [:0]const u8) !void {
     const engine = try Engine.init(alloc, .{ .w = w, .h = h }, self.main.engine_ptr.?.text_engine, surface.sink());
     errdefer engine.deinit();
     surface.attachEngine(engine);
-    self.launch.window = .{ .channel = self.channel, .options = self.options, .role = .child };
-    self.launch.host_params = try self.channel.connect(engine, self.options.flag);
-    errdefer alloc.free(self.launch.host_params);
-    errdefer self.channel.disconnect();
-    try engine.startThreadWithScript(self.launch.hooks());
+    try engine.startThreadWithScript(self.active.secondary.hooks());
     self.child = .{ .surface = surface, .engine = engine };
 }
 
 /// Only for offscreen smoke tests. No application loop or system input.
-pub fn waitForClose(self: *Pair, ms: u32) !void {
+pub fn waitForClose(self: *Pair, ms: u32, watching: bool) !void {
     if (!self.main.offscreen) return error.OffscreenRequired;
     const end = mini.core.trace.now() + @as(u64, ms) * std.time.ns_per_ms;
     while (mini.core.trace.now() < end) {
         self.main.pumpTest();
-        if (self.failed or self.main.test_failure) return error.JsCallbackFailed;
+        if (self.failed or (!watching and self.main.test_failure)) return error.JsCallbackFailed;
         if (self.child) |c| {
             c.surface.pumpTest();
-            if (c.surface.test_failure) return error.JsCallbackFailed;
+            if (!watching and c.surface.test_failure) return error.JsCallbackFailed;
             if (self.closed) {
                 try c.surface.finishTest(null);
                 try self.main.finishTest(null);

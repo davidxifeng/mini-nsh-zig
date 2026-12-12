@@ -287,10 +287,10 @@ pub fn main(init: std.process.Init) !void {
         for (plan.steps.items) |step| if (step == .switch_engine) return error.HostWindowRequired;
     } else {
         if (js_path == null and bytecode_path == null) return error.NativeRuntimeRequired;
-        if (watch_mode) return error.WindowReloadUnsupported;
+        if (watch_mode and bytecode_path != null) return error.WatchRequiresSource;
         if (plan.enabled()) plan.smoke = true;
     }
-    if (plan.enabled() and (watch_mode or bench_path != null or compile_in != null or dump_js))
+    if (plan.enabled() and ((watch_mode and child_timeout == null) or bench_path != null or compile_in != null or dump_js))
         return error.ConflictingTestOptions;
 
     const project_options = project.Options{ .dependency_roots = dependency_roots.items };
@@ -436,7 +436,8 @@ pub fn main(init: std.process.Init) !void {
                 failure = err;
                 break :blk &.{};
             };
-        defer alloc.free(bytes);
+        var archive_transferred = false;
+        defer if (!archive_transferred) alloc.free(bytes);
         if (trace != null) core.trace.build(start, if (bytecode_path != null) "read" else if (failure != null) "failed" else "compile", bytes.len);
 
         const width = viewport_w;
@@ -526,30 +527,30 @@ pub fn main(init: std.process.Init) !void {
             .alloc = alloc,
             .code = if (failure == null) bytes else null,
         };
-        var channel = mini_nsh.js.WindowChannel{ .alloc = alloc, .name = if (window_options) |opt| opt.channel else "" };
-        defer channel.deinit();
         var pair: ?@import("app_window.zig") = null;
+        var hooks = launch_ctx.hooks();
         if (window_options) |opt| {
-            pair = .{ .main = backend.?, .channel = &channel, .options = opt, .launch = launch_ctx };
-            pair.?.install(&launch_ctx);
+            pair = .{ .main = backend.?, .options = opt, .template = launch_ctx };
+            hooks = try pair.?.install();
+            archive_transferred = true;
         }
         defer if (pair) |*windows| windows.deinit();
-        try eng.startThreadWithScript(launch_ctx.hooks());
+        try eng.startThreadWithScript(hooks);
         defer {
             backend.?.beginShutdown();
             eng.stopThread();
         }
-        if (child_timeout) |ms| return pair.?.waitForClose(ms);
 
         var watch_stop = std.atomic.Value(bool).init(false);
         var watch_thread: ?std.Thread = null;
         if (watching) {
-            watch_thread = try std.Thread.spawn(.{}, watchProject, .{ project_options, &watch, init.io, jsp, is_tsx, eng, &watch_stop });
+            watch_thread = try std.Thread.spawn(.{}, watchProject, .{ project_options, &watch, init.io, jsp, is_tsx, eng, if (pair) |*p| p else null, &watch_stop });
         }
         defer {
             watch_stop.store(true, .release);
             if (watch_thread) |wt| wt.join();
         }
+        if (child_timeout) |ms| return pair.?.waitForClose(ms, watching);
         backend.?.runLoop();
         return;
     }
@@ -875,7 +876,7 @@ pub fn main(init: std.process.Init) !void {
     backend.?.runLoop();
 }
 
-fn watchProject(project_options: project.Options, watch: *project.Watch, io: std.Io, entry: []const u8, lower: bool, eng: *core.engine.Engine, stop: *std.atomic.Value(bool)) void {
+fn watchProject(project_options: project.Options, watch: *project.Watch, io: std.Io, entry: []const u8, lower: bool, eng: *core.engine.Engine, pair: ?*@import("app_window.zig"), stop: *std.atomic.Value(bool)) void {
     while (!stop.load(.acquire)) {
         var ts = std.c.timespec{ .sec = 0, .nsec = 250 * 1000 * 1000 };
         _ = std.c.nanosleep(&ts, null);
@@ -893,6 +894,12 @@ fn watchProject(project_options: project.Options, watch: *project.Watch, io: std
         };
         if (eng.trace != null) core.trace.build(start, "reload", next.len);
         std.debug.print("[watch] Reloading {s}...\n", .{entry});
-        eng.postEvent(.{ .reload_script = .{ .code = next, .sources = sources } });
+        if (pair) |windows| {
+            windows.reload(next, &sources) catch |err| {
+                std.debug.print("[watch] Paired reload rejected: {s}. Keeping both previous windows.\n", .{@errorName(err)});
+                continue;
+            };
+            std.debug.print("[watch] Paired reload committed.\n", .{});
+        } else eng.postEvent(.{ .reload_script = .{ .code = next, .sources = sources } });
     }
 }

@@ -29,6 +29,8 @@ storage: *mini.js.quickjs.Storage,
 alloc: std.mem.Allocator,
 code: ?[]const u8,
 isolated: bool = false,
+shared_sources: ?*const core.diagnostic.Sources = null,
+child_params: ?[:0]u8 = null,
 window: ?struct { channel: *Channel, options: Options, role: Channel.Role } = null,
 
 fn onStart(ctx_ptr: *anyopaque, e: *core.engine.Engine) anyerror!?*anyopaque {
@@ -47,11 +49,15 @@ fn onReload(ctx_ptr: *anyopaque, e: *core.engine.Engine, new_code: []const u8) a
     qjs.storage = c.storage;
     qjs.sink = e.sink;
     qjs.reloading = e.generation != 0;
-    qjs.sources = &e.sources;
+    qjs.sources = c.shared_sources orelse &e.sources;
     if (c.window) |w| {
         var temp = std.heap.ArenaAllocator.init(c.alloc);
         defer temp.deinit();
         try bind(w.channel, w.role, qjs, w.options, temp.allocator());
+        if (w.role == .child) {
+            c.child_params = try w.channel.connectRetained(e, w.options.flag);
+            qjs.channel.params = c.child_params.?;
+        }
     }
     try qjs.evalBytecode(new_code);
     return qjs;

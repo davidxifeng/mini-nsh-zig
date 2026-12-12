@@ -88,6 +88,8 @@ Native context menus use the originating window and the last pointer position th
 
 These checks do not exercise live focus changes, modal sheets, cross-display positioning, saved frame restoration, full-screen transitions or pointer pass-through to other apps. The opt-in `--app-window` adapter handles mymd's settings namespace in Zig, including the native close button and `currentWindow().close()`. A [threaded smoke test](../tests/native/window/App.tsx) runs the same launch and shutdown logic on hidden surfaces. It checks cross-thread shared storage, resolution, rejection, state delivery and close. No test launches the Rust AppKit settings host.
 
+The [watch fixture](../tests/native/window/Reload.tsx) reloads two live engine threads. It edits a dependency in a temporary project, rejects a syntax error, a broken main component and a broken child component with 16 pending native reads. After each failure the original windows keep exchanging sequence numbers through the channel while reading an isolated Vault. Two successful updates then replace both VMs. The fixture checks the child diagnostic against its TSX source. As with single-window reload, application code can have effects on storage and native services before a failed mount.
+
 ## Markdown documents and selection
 
 The macOS build shares markdown-rs with NSH. Zig reads borrowed syntax nodes and builds QuickJS values directly. The TSX compiler stays in Zig. TextKit uses a detached layout manager for measurement and read-only text views for selection. Plain unstyled, non-selectable text uses the CoreText path.
@@ -159,8 +161,8 @@ zig-out/bin/mini-nsh-zig --native "$bridge" --native "$sakura" --native "$livliv
 
 ## Next acceptance checks
 
-1. **Native modules and application services.** Exercise a real extension during live reload. Add native callback handles and native view registration.
-2. **Project capabilities.** Extend the existing filesystem tests to cover cancellation and reload. Connect the remaining ambient services used by Sakura. Verify live frame restoration and extend watch mode to paired engines.
+1. **Native modules and application services.** Add native callback handles and native view registration.
+2. **Project capabilities.** Extend the existing filesystem tests to cover cancellation and reload. Connect the remaining ambient services used by Sakura. Verify frame restoration and focus when reloading visible windows.
 3. **Desktop workflows.** Complete the base controls and text editing, focus, keyboard shortcuts, selection, IME and accessibility. Verify the settings window, menus and independent surface lifetimes. Keep automated checks offscreen.
 4. **GPU and media.** Verify model-specific cheek deformation, GPU callbacks, playback and live pet gestures. Compare cold mount, scrolling, memory and frame timing with Native Shell on the same Mac.
 5. **Application acceptance.** Build runnable macOS packages. Exercise Sakura's conversations and avatar view, LivLiv's studio controls and stage, and mymd's vault search, editing, preview and settings. Verify restart, persistence and recovery after failed edits.
