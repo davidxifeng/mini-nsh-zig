@@ -738,30 +738,7 @@ static NSDictionary *alert_json(const uint8_t *bytes, size_t len);
 @end
 
 
-static void install_standard_menus(void) {
-    if ([NSApp mainMenu] != nil) return;
-    NSMenu* menubar = [[NSMenu alloc] init];
-
-    NSMenuItem* appItem = [[NSMenuItem alloc] init];
-    [menubar addItem:appItem];
-    NSMenu* appMenu = [[NSMenu alloc] init];
-    [appMenu addItemWithTitle:@"Quit Mini NSH" action:@selector(terminate:) keyEquivalent:@"q"];
-    appItem.submenu = appMenu;
-
-    NSMenuItem* editItem = [[NSMenuItem alloc] init];
-    [menubar addItem:editItem];
-    NSMenu* editMenu = [[NSMenu alloc] initWithTitle:@"Edit"];
-    [editMenu addItemWithTitle:@"Undo" action:@selector(undo:) keyEquivalent:@"z"];
-    [editMenu addItemWithTitle:@"Redo" action:@selector(redo:) keyEquivalent:@"Z"];
-    [editMenu addItem:[NSMenuItem separatorItem]];
-    [editMenu addItemWithTitle:@"Cut" action:@selector(cut:) keyEquivalent:@"x"];
-    [editMenu addItemWithTitle:@"Copy" action:@selector(copy:) keyEquivalent:@"c"];
-    [editMenu addItemWithTitle:@"Paste" action:@selector(paste:) keyEquivalent:@"v"];
-    [editMenu addItemWithTitle:@"Select All" action:@selector(selectAll:) keyEquivalent:@"a"];
-    editItem.submenu = editMenu;
-
-    [NSApp setMainMenu:menubar];
-}
+static void install_standard_menus(void);
 
 NshMacSurface* macos_surface_create(
     const char* title,

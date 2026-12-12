@@ -575,6 +575,18 @@ run_case tests/compat/DesktopPopup.tsx \
   --choose-menu '{"path":["App","Open"]}' --press Copy --expect-menu '{"performed":"copy"}' \
   --expect-text "start open1 close1 close1 close2 error next close1 open2 close2 app" \
   --press Empty --await-native 500 --expect-text "start open1 close1 close1 close2 error next close1 open2 close2 app empty"
+run_case tests/compat/StandardMenu.tsx \
+  --expect-menu '{"standard":true,"path":[0,0],"role":"about"}' \
+  --expect-menu '{"standard":true,"path":[1,0],"role":"undo","key":"z","mods":8}' \
+  --expect-menu '{"standard":true,"path":[2,2],"role":"toggleFullScreen","key":"f","mods":9}' \
+  --press Publish --expect-menu '{"path":[0,8],"role":"quit","key":"q","mods":8}' \
+  --expect-menu '{"path":["File"],"count":1}' --expect-menu '{"path":[2,3],"role":"cut"}' \
+  --expect-menu '{"path":[4,0],"role":"minimize","key":"m","mods":8}' \
+  --choose-menu '{"path":[3,"Inspect"]}' --expect-text Inspect --press Custom \
+  --expect-menu '{"path":["Demo",0],"role":"about"}' --choose-menu '{"path":[1,"Change"]}' \
+  --expect-text Change --expect-menu '{"path":[2,"Actions","Fit"],"role":"zoom"}' \
+  --expect-menu '{"path":[],"count":3}' --press Empty --expect-menu '{"path":[],"count":0}' \
+  --press Remove --expect-menu '{"absent":true}' --expect-menu '{"standard":true,"path":[2,4],"role":"close","key":"w","mods":8}'
 run_case tests/compat/DesktopMenu.tsx \
   --expect-menu '{"path":["Demo","Quit"],"role":"quit","key":"q","mods":8}' \
   --expect-menu '{"path":["Demo","Hide others"],"role":"hideOthers","key":"h","mods":10}' \
