@@ -382,9 +382,9 @@ The [notebook probe](../scripts/native_apps.py) limits file size to 4096 bytes i
 
 ## mymd quit requests
 
-Run `python3 scripts/quit_save.py "$plugin"` with the mymd adapter. The current checkout accepts a quit request 200 ms after typing, before the 700 ms autosave fires. The headless probe ends the session at that point and the saved note lacks the final characters. The process never touches an existing vault.
+Run `python3 scripts/quit_save.py "$plugin"` with the mymd adapter. The current checkout accepts a quit request or a main window close 200 ms after typing, before the 700 ms autosave fires. Pass `--event closePress` to run the window route alone. The headless probe ends the session at that point and the saved note lacks the final characters. The process never touches an existing vault.
 
-Add `--with-fix` to test the [proposed quit handler](patches/mymd-quit-save.patch) in a temporary project. The handler uses the application's own save and conflict logic. It requests termination only when no write is pending and the note is clean. Both loaders check early quit, the last edit during an autosave, and a write error that must keep the draft open. This only covers application quit requests. Closing a window independently, forced termination and power loss are separate cases. The original checkout and bundles remain unchanged.
+Add `--with-fix` to test the [proposed quit handler](patches/mymd-quit-save.patch) in a temporary project. The handler uses the application's own save and conflict logic. It sets `closeOnPress: false` on the primary window. Once the note is clean, it calls `win.close()` for a window close or `Application.quit()` for a quit request. Both loaders exercise both routes before autosave, during an outstanding save with a later edit, and with a write error that must keep the draft visible. Forced termination and power loss are separate cases. The original checkout and bundles remain unchanged.
 
 ## Next acceptance checks
 
@@ -392,4 +392,4 @@ Add `--with-fix` to test the [proposed quit handler](patches/mymd-quit-save.patc
 2. **Project capabilities.** Extend the existing filesystem tests to cover cancellation and reload. Connect the remaining ambient services used by Sakura. Verify frame restoration and focus when reloading visible windows.
 3. **Desktop workflows.** Complete the base controls and text editing, focus, keyboard shortcuts, selection, IME and accessibility. Verify the settings window, menus and independent surface lifetimes. Keep automated checks offscreen.
 4. **GPU and media.** Isolate model-specific cheek deformation and verify live pet gestures. Compare cold mount, scrolling, memory and frame timing with Native Shell on the same Mac.
-5. **Application acceptance.** Retest the original Sakura controller when its selection race is fixed. Retest the unmodified mymd quit path after its save handler changes. Check closing the primary window with a pending draft.
+5. **Application acceptance.** Retest the original Sakura controller when its selection race is fixed. Retest the unmodified mymd close and quit paths after its save handler changes.

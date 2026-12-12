@@ -9,24 +9,32 @@
  import { StoatMeta, Vault, VaultDialog, type VaultEntryDto } from "stoatmd/native";
  import { readerWidth, restoreReaderWidth } from "./readerWidth";
  import { ArticleInspector, type InspectorTab } from "./ArticleInspector";
-@@ -669,6 +669,20 @@
+@@ -669,6 +669,28 @@
        conflictOpen.set(false);
      }
    };
 +
-+  // 退出前等当前写入结束，再保存计时器尚未提交的文字。保存失败或又有新编辑时保留窗口。
-+  let quitPending = false;
-+  const saveAndQuit = async () => {
-+    if (quitPending || conflictOpen()) return;
-+    quitPending = true;
++  // 关闭主窗口和退出应用都要先保存。写入失败或有新编辑时保留窗口。
++  let closing = false;
++  let quitRequested = false;
++  const saveAndClose = async (quit: boolean) => {
++    if (conflictOpen()) return;
++    quitRequested ||= quit;
++    if (closing) return;
++    closing = true;
 +    try {
 +      await flushSave();
-+      if (!saving && !opened()?.dirty && !conflictOpen()) Application.quit();
++      if (saving || opened()?.dirty || conflictOpen()) return;
++      if (quitRequested) Application.quit();
++      else win.close();
 +    } finally {
-+      quitPending = false;
++      closing = false;
++      quitRequested = false;
 +    }
 +  };
-+  cleanup(Application.on("quitRequest", () => { void saveAndQuit(); }));
++  win.set({ closeOnPress: false });
++  cleanup(win.on("closePress", () => { void saveAndClose(false); }));
++  cleanup(Application.on("quitRequest", () => { void saveAndClose(true); }));
 
    const onDraftChange = (value: string) => {
      liveText = value;

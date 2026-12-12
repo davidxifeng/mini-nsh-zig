@@ -13,11 +13,12 @@ parser.add_argument("plugin", type=Path)
 parser.add_argument("--bin", type=Path, default=repo / "zig-out/bin/mini-nsh-zig")
 parser.add_argument("--mymd", type=Path, default=repo.parent / "mymd")
 parser.add_argument("--with-fix", action="store_true", help="apply the proposed change in the temporary copy only")
+parser.add_argument("--event", choices=["quitRequest", "closePress"], help="exercise only one route")
 args = parser.parse_args()
 app = [args.bin.resolve(), "--native", args.plugin.resolve(strict=True)]
 
 
-def exercise(root, mode, source, case):
+def exercise(root, mode, source, event, case):
     vault = root / "vault"
     data = root / "data"
     vault.mkdir(parents=True)
@@ -35,14 +36,16 @@ def exercise(root, mode, source, case):
                       "--editor", r'document-editor {"insert":" 🍎","expect":"# Note\n晚安 🍎"}'])
     else:
         steps.extend(["--advance-ms", "200"])
-    quit_event = ["--desktop-event", '{"event":"quitRequest"}']
+    quit_event = ["--desktop-event", json.dumps({"event": event})]
     failed = case == "failed"
     steps.extend([*quit_event, "--await-native", "5000", "--advance-ms", "20", "--await-native", "5000"])
     if failed:
-        steps.extend(["--expect-desktop", '{"quit":false}', "--expect-text-contains", f"os error {errno.EACCES}",
+        steps.extend(["--expect-desktop", '{"quit":false,"hidden":false}', "--expect-text-contains", f"os error {errno.EACCES}",
                       "--editor", r'document-editor {"expect":"# Note\n晚安"}'])
     else:
-        steps.extend(["--expect-desktop", '{"quit":true}'])
+        # Explicit app quit leaves the panel in place, closing the last
+        # window hides it and triggers the default last-window quit.
+        steps.extend(["--expect-desktop", json.dumps({"quit": True, "hidden": event == "closePress"})])
     if failed:
         vault.chmod(0o500)
     try:
@@ -52,11 +55,11 @@ def exercise(root, mode, source, case):
             vault.chmod(0o700)
     expected = "# Note\n" if failed else draft
     if note.read_text() != expected:
-        raise AssertionError(f"{mode} {case}: disk has {note.read_text()!r}, expected {expected!r}")
+        raise AssertionError(f"{mode} {event} {case}: disk has {note.read_text()!r}, expected {expected!r}")
     assert not list(vault.glob(".stoatmd-write-*"))
     subprocess.run([*flags, "--editor", "document-editor " + json.dumps({"expect": expected})],
                    timeout=30, check=True)
-    print(mode, case, "passed", flush=True)
+    print(mode, event, case, "passed", flush=True)
 
 
 with tempfile.TemporaryDirectory() as temp:
@@ -76,5 +79,6 @@ with tempfile.TemporaryDirectory() as temp:
     for mode, source in [("--tsx", entry), ("--bytecode", archive)]:
         if mode == "--bytecode":
             shutil.rmtree(project)
-        for case in ("pending", "busy", "failed"):
-            exercise(root / mode / case, mode, source, case)
+        for event in ([args.event] if args.event else ["quitRequest", "closePress"]):
+            for case in ("pending", "busy", "failed"):
+                exercise(root / mode / event / case, mode, source, event, case)
