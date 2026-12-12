@@ -58,16 +58,20 @@ extern bool nsh_rich_text(void *, uint32_t, const char *, size_t, const NshTextR
 static JSValue js_rich_text(JSContext *ctx, JSValue self, int argc, JSValue *argv) {
     uint32_t id;
     int64_t len;
-    if (argc != 3 || !JS_IsArray(argv[2])) return JS_ThrowTypeError(ctx, "expected text runs");
+    // Older archives embed the seven-field TextView formatter.
+    uint32_t stride = 7;
+    if (argc == 4 && JS_ToUint32(ctx, &stride, argv[3])) return JS_EXCEPTION;
+    if ((argc != 3 && argc != 4) || (stride != 7 && stride != 8) || !JS_IsArray(argv[2]))
+        return JS_ThrowTypeError(ctx, "expected text runs");
     if (JS_ToUint32(ctx, &id, argv[0]) || JS_GetLength(ctx, argv[2], &len)) return JS_EXCEPTION;
     size_t size;
     const char *text = JS_ToCStringLen(ctx, &size, argv[1]);
     if (!text) return JS_EXCEPTION;
-    if (len <= 0 || len % 7 || len > UINT32_MAX || len / 7 > size + 1) {
+    if (len <= 0 || len % stride || len > UINT32_MAX || len / stride > size + 1) {
         JS_FreeCString(ctx, text);
         return JS_ThrowRangeError(ctx, "invalid text runs");
     }
-    size_t count = len / 7;
+    size_t count = len / stride;
     NshTextRun local[12];
     NshTextRun *runs = count <= 12 ? local : js_malloc(ctx, count * sizeof(*runs));
     JSValue result = JS_EXCEPTION;
@@ -75,17 +79,18 @@ static JSValue js_rich_text(JSContext *ctx, JSValue self, int argc, JSValue *arg
     for (size_t i = 0; i < count; ++i) {
         NshTextRun *r = runs + i;
         *r = (NshTextRun){0};
-        for (unsigned j = 0; j < 7; ++j) {
-            JSValue v = JS_GetPropertyUint32(ctx, argv[2], i * 7 + j);
+        for (unsigned j = 0; j < stride; ++j) {
+            JSValue v = JS_GetPropertyUint32(ctx, argv[2], i * stride + j);
             if (JS_IsException(v)) goto done;
             int status = 0;
             if (j < 3) status = JS_ToUint32(ctx, j == 0 ? &r->end : j == 1 ? &r->flags : &r->link, v);
-            else if (j < 5) {
+            else if (j < 5 || j == 7) {
                 double num = 0;
                 status = JS_ToFloat64(ctx, &num, v);
                 float n = isfinite(num) && num > 0 ? fmin(2048, num) : 0;
                 if (j == 3) r->size = n;
-                else r->line_height = n;
+                else if (j == 4) r->line_height = n;
+                else r->tracking = isfinite(num) ? fmax(-2048, fmin(2048, num)) : 0;
             } else if (parse_color(ctx, v, j == 5 ? r->color : r->background))
                 r->flags |= j == 5 ? NSH_COLOR : NSH_BACKGROUND;
             JS_FreeValue(ctx, v);

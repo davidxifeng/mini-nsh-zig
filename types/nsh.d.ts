@@ -1307,6 +1307,7 @@ declare module "nsh/base" {
     fontWeight?: Style["fontWeight"] | number;
     fontFamily?: string;
     lineHeight?: number;
+    letterSpacing?: number;
     textDecorationLine?: "none" | "underline" | "line-through";
     borderTopColor?: Style["color"];
   }

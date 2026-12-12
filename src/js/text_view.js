@@ -46,7 +46,7 @@ function formatText(block, styles, selectable, register) {
     if (style.textDecorationLine === "line-through") flags |= 4;
     if (style.fontFamily?.includes("Mono")) flags |= 8;
     runs.push(text.length, flags | (selectable ? 32 : 0), link, style.fontSize ?? 0,
-      style.lineHeight ?? 0, style.color, style.backgroundColor);
+      style.lineHeight ?? 0, style.color, style.backgroundColor, style.letterSpacing ?? 0);
   }
   function inline(nodes, style, flags = 0, link = 0) {
     for (const node of nodes ?? []) {
@@ -200,9 +200,9 @@ function textBlock(props, current) {
     links = next;
     if (links && !listening) { prop(node,"onInputChange",press); listening = true; }
     const {runs,text} = formatted;
-    if (!runs.length || (runs.length === 7 && !runs[1] && !runs[2] && !runs[3] &&
-        !runs[4] && runs[5] == null && runs[6] == null)) setText(node,text);
-    else richText(node,text,runs);
+    if (!runs.length || (runs.length === 8 && !runs[1] && !runs[2] && !runs[3] &&
+        !runs[4] && runs[5] == null && runs[6] == null && !runs[7])) setText(node,text);
+    else richText(node,text,runs,8);
   });
   if (type === "codeBlock") {
     let lastLanguage = "", lastDark = false;

@@ -34,6 +34,7 @@ static NSAttributedString *rich_string(const char *bytes, size_t len, const NshT
             if (run->link) attrs[NSLinkAttributeName] = @(run->link);
             if (flags & NSH_SELECTABLE) attrs[@"nsh.selectable"] = @YES;
         }
+        if (run->tracking != 0) attrs[NSKernAttributeName] = @(run->tracking);
         if (run->line_height > 0) {
             NSMutableParagraphStyle *para = [[NSMutableParagraphStyle alloc] init];
             para.minimumLineHeight = run->line_height;

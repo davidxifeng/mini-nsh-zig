@@ -350,6 +350,11 @@ run_case tests/compat/CodeSyntax.tsx --viewport 420x210 \
   --editor 'preview {"parsed":3,"expect":"const value = 9;","span":{"at":14,"token":"number"}}'
 run_case tests/compat/RichText.tsx --viewport 360x240 --select-text "article 1 🍎 Open here bold" --click "70 14" --expect-text "#one false" \
   --press-id change --click "70 14" --expect-text "#two false" --press Execute --expect-text 'run const y = 2;'
+run_case tests/compat/TextViewTracking.tsx --viewport 240x190 \
+  --editor 'preview {"span":{"at":0,"letterSpacing":-0.3}}' --editor 'preview {"span":{"at":5,"letterSpacing":-0.2}}' \
+  --expect-frame 'preview 0 0 124 24' --press-id change --editor 'preview {"span":{"at":2,"letterSpacing":12}}' \
+  --editor 'preview {"span":{"at":6,"letterSpacing":-0.2}}' --expect-frame 'preview 0 0 124 48' \
+  --press-id change --expect-frame 'preview 0 0 124 24' --editor 'preview {"span":{"at":1,"letterSpacing":-0.3}}'
 run_case tests/compat/TextView.tsx --expect-text "Hello Zig" --expect-text "Second block" \
   --expect-text Next --press-id next --expect-text Updated
 run_case tests/compat/TextGetter.tsx --expect-text "value 0" --expect-text "read 0 and 1" \

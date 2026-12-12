@@ -1017,6 +1017,9 @@ static BOOL editor_check_span(NSTextView<NshSyntaxClient> *v, NSDictionary *spec
         if ([key isEqual:@"token"]) {
             NSUInteger kind = [attrs[@"NshSyntax"] unsignedIntegerValue];
             if (kind >= syntax_names().count || ![syntax_names()[kind] isEqual:expected]) return NO;
+        } else if ([key isEqual:@"letterSpacing"]) {
+            if (![expected isKindOfClass:NSNumber.class] ||
+                fabs([attrs[NSKernAttributeName] doubleValue] - [expected doubleValue]) > 0.0001) return NO;
         } else if ([key isEqual:@"bold"] || [key isEqual:@"italic"]) {
             BOOL bold = (traits & NSBoldFontMask) != 0;
             BOOL italic = (traits & NSItalicFontMask) != 0 || [attrs[NSObliquenessAttributeName] doubleValue] > 0;

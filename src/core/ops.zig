@@ -44,6 +44,7 @@ pub const TextRun = extern struct {
     link: u32,
     size: f32,
     line_height: f32,
+    tracking: f32,
     color: [4]f32,
     background: [4]f32,
 };

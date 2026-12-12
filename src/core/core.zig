@@ -905,6 +905,7 @@ pub const Core = struct {
             h0.update(&.{@truncate(run.flags & 11)});
             h0.update(std.mem.asBytes(&run.size));
             h0.update(std.mem.asBytes(&run.line_height));
+            h0.update(std.mem.asBytes(&run.tracking));
         }
         if (paragraph.hasLayout()) {
             h0.update(std.mem.asBytes(&paragraph.lines));
