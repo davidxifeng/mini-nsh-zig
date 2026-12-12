@@ -102,6 +102,12 @@ run_case tests/compat/EditorNavigation.tsx --viewport 340x180 \
   --editor 'nav {"hover":[1,6],"platform":true}' --editor 'nav {"leave":true}' --press-id last --editor 'nav {"link":[]}' \
   --editor 'nav {"hover":[1,6],"platform":true}' --press-id last --editor 'nav {"link":[0,3],"insert":"!"}' \
   --press-id last --editor 'nav {"link":[]}'
+run_case tests/compat/EditorMetrics.tsx --viewport 380x580 \
+  --editor 'code {"simpleRows":true}' --editor 'reference {"simpleRows":false}' \
+  --press-id measure --expect-text 'match 8' --press-id fold --press-id measure --expect-text 'match 3' \
+  --press-id resize --press-id reset --press-id measure --expect-text 'match 7' \
+  --editor 'code {"select":[0,2],"mark":"漢","marked":true}' --editor 'code {"insert":"fn","marked":false}' \
+  --press-id measure --expect-text 'match 7'
 run_case tests/compat/EditorLayout.tsx --viewport 360x360 --expect-text '0/60/600' \
   --press-id end --editor 'code {"lines":[28,29,30]}' --expect-text '0/540/599/27/29' --expect-text '540/60/600' \
   --press-id jump --expect-text '20/20/true/20' --editor 'code {"selection":[20,20]}' \

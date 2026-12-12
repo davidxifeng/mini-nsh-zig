@@ -32,7 +32,7 @@ extern bool nsh_lines_edit(NshLines *,NSUInteger,NSUInteger,const unichar *,NSUI
 @property(nonatomic,copy) NSString *placeholder;
 @property(nonatomic,copy) NSDictionary *baseAttributes;
 @property(nonatomic,copy) NSArray *reportedSelection;
-@property(nonatomic) BOOL applying, composing, readOnly, wrapLines;
+@property(nonatomic) BOOL applying, composing, restoreCompositionFont, readOnly, wrapLines;
 @property(nonatomic) NSUInteger transactions, changes, oldLength;
 @property(nonatomic) NSRange changed;
 @property(nonatomic) BOOL needsMetrics, observeMetrics;
@@ -133,6 +133,8 @@ static NSRange editor_range(NSArray *pair, NSUInteger length) {
 }
 - (void)scrollWheel:(NSEvent *)event { [self.editor.enclosingScrollView scrollWheel:event]; }
 @end
+
+#include "editor_layout.inc"
 
 @implementation NshEditor
 #include "editor_annotations.inc"
@@ -275,6 +277,14 @@ static NSRange editor_range(NSArray *pair, NSUInteger length) {
     if (NSMaxRange(range) > length) range = NSMakeRange(0,length);
     NSUInteger end = self.oldLength - (length - NSMaxRange(range));
     self.changes = 0;
+    if (self.restoreCompositionFont) {
+        // A marked glyph may have selected a fallback face. Committed
+        // text must resolve its own font, even after a no-op composition.
+        self.restoreCompositionFont = NO;
+        if (range.length) [self.textStorage addAttribute:NSFontAttributeName
+            value:self.baseAttributes[NSFontAttributeName] range:range];
+        self.typingAttributes = self.baseAttributes;
+    }
     [self revealLabels];
     [self invalidateEditor];
     self.reportedSelection = [self selectionOffsets];
@@ -299,6 +309,7 @@ static NSRange editor_range(NSArray *pair, NSUInteger length) {
         [self clearSuggestions];
         [self send:@{@"key":@"escape"}];
     }
+    self.restoreCompositionFont = YES;
     self.composing = YES;
     self.transactions++;
     [super setMarkedText:value selectedRange:selected replacementRange:range];
@@ -469,9 +480,16 @@ static NSRange editor_range(NSArray *pair, NSUInteger length) {
             i = NSMaxRange(part);
             continue;
         }
-        NSRect rect = [manager boundingRectForGlyphRange:part inTextContainer:self.textContainer];
-        [boxes addObject:[self box:NSOffsetRect(rect,self.textContainerOrigin.x,self.textContainerOrigin.y)]];
         i = NSMaxRange(part);
+        // TextKit extends selected newlines to the container edge, which
+        // is effectively infinite without wrap. NSH rangeBounds describes
+        // the text itself and omits rows containing only the separator.
+        NSUInteger last = [manager characterIndexForGlyphAtIndex:i-1];
+        if (last < self.string.length && [self.string characterAtIndex:last] == '\n') part.length--;
+        if (!part.length) continue;
+        NSRect rect = [manager boundingRectForGlyphRange:part inTextContainer:self.textContainer];
+        if (rect.size.width > 0)
+            [boxes addObject:[self box:NSOffsetRect(rect,self.textContainerOrigin.x,self.textContainerOrigin.y)]];
     }
     return boxes;
 }
@@ -545,6 +563,11 @@ static NSRange editor_range(NSArray *pair, NSUInteger length) {
     self.tabSize = MAX(1,MIN(256,[spec[@"tab"] integerValue]));
     para.tabStops = @[];
     para.defaultTabInterval = [@" " sizeWithAttributes:@{NSFontAttributeName:font}].width*self.tabSize;
+    NshEditorTypesetter *typesetter = self.layoutManager.typesetter;
+    typesetter.cell = !family.length && font.isFixedPitch ? para.defaultTabInterval/self.tabSize : 0;
+    CGFloat natural = [self.layoutManager defaultLineHeightForFont:font];
+    typesetter.rowHeight = MAX(natural,para.minimumLineHeight);
+    typesetter.baseline = [self.layoutManager defaultBaselineOffsetForFont:font]+typesetter.rowHeight-natural;
     self.folding = [spec[@"folding"] boolValue];
     if (!self.folding && self.hiddenRows.count) [self showFolds:@[]];
     self.numbers = [spec[@"numbers"] boolValue];
@@ -679,6 +702,9 @@ static void create_editor(NshHostView *host) {
     scroll.scrollerStyle = NSScrollerStyleOverlay;
     scroll.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
     NshEditor *editor = [[NshEditor alloc] initWithFrame:scroll.bounds];
+    NshEditorTypesetter *typesetter = [NshEditorTypesetter new];
+    typesetter.editor = editor;
+    editor.layoutManager.typesetter = typesetter;
     editor.host = host;
     editor.delegate = editor;
     editor.richText = NO;
@@ -723,6 +749,7 @@ void macos_editor_update(NshMacSurface *s, uint32_t id, bool value, const char *
         if (text && ![text isEqualToString:editor.string]) {
             if (editor.hasMarkedText) [editor unmarkText];
             editor.changes = 0;
+            editor.restoreCompositionFont = NO;
             [editor invalidateEditor];
             [editor.textStorage setAttributedString:[[NSAttributedString alloc] initWithString:text attributes:editor.baseAttributes]];
             editor.typingAttributes = editor.baseAttributes;
@@ -820,7 +847,7 @@ bool macos_test_editor(NshMacSurface *s, uint32_t node_id, const char *bytes, si
             if (![arg isKindOfClass:NSNumber.class]) return false;
         } else if ([key isEqual:@"link"] || [key isEqual:@"lines"] || [key isEqual:@"guides"] || [key isEqual:@"activeLines"] || [key isEqual:@"rows"] || [key isEqual:@"labels"] || [key isEqual:@"diagnostics"] || [key isEqual:@"messages"]) {
             if (![arg isKindOfClass:NSArray.class]) return false;
-        } else if ([key isEqual:@"gutterY"] || [key isEqual:@"holdSyntax"] || [key isEqual:@"parsed"] || [key isEqual:@"active"] || [key isEqual:@"choose"]) {
+        } else if ([key isEqual:@"simpleRows"] || [key isEqual:@"gutterY"] || [key isEqual:@"holdSyntax"] || [key isEqual:@"parsed"] || [key isEqual:@"active"] || [key isEqual:@"choose"]) {
             if (![arg isKindOfClass:NSNumber.class]) return false;
         } else if ([key isEqual:@"key"] || [key isEqual:@"ghost"] || [key isEqual:@"mark"] || [key isEqual:@"insert"] || [key isEqual:@"expect"]) {
             if (![arg isKindOfClass:NSString.class]) return false;
@@ -875,6 +902,8 @@ bool macos_test_editor(NshMacSurface *s, uint32_t node_id, const char *bytes, si
             [v send:@{@"press":hit,@"clicks":@1}];
         }
     }
+    if (cmd[@"simpleRows"] && [cmd[@"simpleRows"] boolValue] != (((NshEditorTypesetter *)v.layoutManager.typesetter).simpleRows > 0))
+        return false;
     if (cmd[@"gutterY"] && ![v clickGutter:NSMakePoint(v.gutter.bounds.size.width-8,[cmd[@"gutterY"] doubleValue])]) return false;
     if (cmd[@"lines"] || cmd[@"guides"] || cmd[@"activeLines"]) {
         NSMutableArray *lines = [NSMutableArray array], *guides = [NSMutableArray array], *activeRows = [NSMutableArray array];
