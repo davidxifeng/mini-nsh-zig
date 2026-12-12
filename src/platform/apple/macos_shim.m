@@ -36,7 +36,7 @@
 @property (nonatomic, weak) NSView *returnFocus;
 @property (nonatomic, weak) NshHostView *popupOwner;
 @property (nonatomic, assign) uint8_t pointerEvents;
-@property (nonatomic, weak) NshHostView* rootSurface;
+@property (nonatomic, weak) NshHostView *activeDialog; // only set on a window root
 @property (nonatomic, assign) NshMacSurface* surfacePtr;
 
 @property (nonatomic, assign) CTFrameRef ctFrame;
@@ -131,7 +131,6 @@ struct NshMacSurface {
     NshHostView* root_view;
     __weak NshShell *shell;
     __weak NSView* errorOverlay;
-    __weak NshHostView *dialog;
     NSMutableDictionary<NSNumber*, NshHostView*>* views;
     NSCache<NSString*, NSImage*>* imageCache;
     NSMutableDictionary<NSValue*, NshGpuDriver*> *gpuDrivers;
@@ -167,6 +166,11 @@ static BOOL is_dialog(NSView *view) {
     if (![view isKindOfClass:NshHostView.class]) return NO;
     uint8_t tag = ((NshHostView *)view).tagKind;
     return tag == 8 || tag == 9;
+}
+
+static NshHostView *key_root(NshMacSurface *surface, NSWindow *window) {
+    NshHostView *root = (NshHostView *)window.contentView;
+    return [root isKindOfClass:NshHostView.class] && root.surfacePtr == surface ? root : nil;
 }
 
 #include "modal_focus.inc"
@@ -238,7 +242,7 @@ static uint8_t accessibilityFlags(void) {
 }
 
 @implementation NshWindowDelegate
-- (void)windowDidBecomeKey:(NSNotification *)note { modal_focus(self.surface, NO, YES); }
+- (void)windowDidBecomeKey:(NSNotification *)note { if (self.surface) modal_focus(self.surface->root_view, NO, YES); }
 - (void)windowDidResignKey:(NSNotification *)note { cancel_touch(self.surface, nil); }
 - (void)displaysChanged:(NSNotification*)notification {
     dispatch_async(dispatch_get_main_queue(), ^{ reportDisplays(self.surface, NO); });
@@ -749,17 +753,12 @@ static uint8_t shortcutKey(NSEvent *event) {
     return ch >= 33 && ch <= 126 ? (uint8_t)ch : us;
 }
 
-static NshHostView *key_root(NshMacSurface *surface, NSWindow *window) {
-    NshHostView *root = (NshHostView *)window.contentView;
-    return [root isKindOfClass:NshHostView.class] && root.surfacePtr == surface ? root : nil;
-}
-
-static uint64_t matchKey(NshMacSurface *surface, NshHostView *root, NSEvent *event, BOOL editing, BOOL control) {
+static uint64_t matchKey(NshMacSurface *surface, NshHostView *root, NSEvent *event, BOOL editing, BOOL control, BOOL covered) {
     if (!surface->on_key) return 0;
     uint8_t key = shortcutKey(event);
     if (!key) return 0;
     uint8_t mods = modifier_bits(event.modifierFlags);
-    return surface->on_key(surface->userdata, root.nodeId, key, mods, editing, control, event.isARepeat);
+    return surface->on_key(surface->userdata, root.nodeId, key, mods, editing, control, covered, event.isARepeat);
 }
 
 void macos_set_key_handler(NshMacSurface *surface, NshMacKeyCb handler) {
@@ -780,21 +779,23 @@ void macos_set_key_handler(NshMacSurface *surface, NshMacKeyCb handler) {
         NSResponder *responder = window.firstResponder;
         if ([responder conformsToProtocol:@protocol(NSTextInputClient)] &&
             [(id<NSTextInputClient>)responder hasMarkedText]) return event;
-        if (root == s->root_view && s->dialog && event.keyCode == 48 &&
-            !(event.modifierFlags & (NSEventModifierFlagCommand | NSEventModifierFlagControl | NSEventModifierFlagOption))) {
-            modal_focus(s, (event.modifierFlags & NSEventModifierFlagShift) != 0, NO);
-            return nil;
-        }
         BOOL editing = [responder isKindOfClass:NSTextView.class] || [responder isKindOfClass:NSTextField.class];
         BOOL control = [responder isKindOfClass:NSButton.class] ||
             ([responder isKindOfClass:NshHostView.class] && (((NshHostView *)responder).listenPress || ((NshHostView *)responder).isSliderThumb));
-        return (matchKey(s, root, event, editing, control) & 1) ? nil : event;
+        BOOL covered = root.activeDialog && !modal_allows(window, responder);
+        if (matchKey(s, root, event, editing && !covered, control && !covered, covered) & 1) return nil;
+        if (root.activeDialog && event.keyCode == 48 &&
+            !(event.modifierFlags & (NSEventModifierFlagCommand | NSEventModifierFlagControl | NSEventModifierFlagOption))) {
+            modal_focus(root, (event.modifierFlags & NSEventModifierFlagShift) != 0, NO);
+            return nil;
+        }
+        return event;
     }];
 }
 
 // Exercise NSEvent conversion and mounted bindings inside the hidden panel.
 // Never post the event to AppKit, change first responder or install a monitor.
-uint64_t macos_test_key(NshMacSurface *s, uint32_t root_id, uint8_t key, uint8_t mods, uint8_t editing, uint8_t control, uint8_t repeat) {
+uint64_t macos_test_key(NshMacSurface *s, uint32_t root_id, uint8_t key, uint8_t mods, uint8_t editing, uint8_t control, uint8_t covered, uint8_t repeat) {
     if (!s->offscreen || s->keyMonitor) return UINT64_MAX;
     NSWindow *window = s->views[@(root_id)].window;
     NshHostView *root = key_root(s, window);
@@ -812,7 +813,7 @@ uint64_t macos_test_key(NshMacSurface *s, uint32_t root_id, uint8_t key, uint8_t
     NSEvent *event = [NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint
         modifierFlags:flags timestamp:0 windowNumber:window.windowNumber context:nil characters:text
         charactersIgnoringModifiers:text isARepeat:repeat keyCode:code];
-    return event ? matchKey(s, root, event, editing, control) : UINT64_MAX;
+    return event ? matchKey(s, root, event, editing, control, covered) : UINT64_MAX;
 }
 
 uint8_t macos_observe_accessibility(NshMacSurface* surface, NshMacAccessibilityCb handler) {
@@ -949,15 +950,17 @@ void macos_view_insert(NshMacSurface* surface, uint32_t parent_id, uint32_t chil
     }
 
     NshHostView *root = portal_root == 1 ? surface->root_view : surface->views[@(portal_root)];
-    if (is_dialog(child) && root == surface->root_view) {
+    if (is_dialog(child)) {
         if (!surface->offscreen) {
-            child.returnFocus = responder_view(surface->window);
+            NSWindow *window = root.window;
+            child.returnFocus = responder_view(window);
             child.needsModalFocus = YES;
             __weak NshWindowDelegate *owner = surface->delegate;
-            dispatch_async(dispatch_get_main_queue(), ^{ modal_focus(owner.surface, NO, YES); });
-            [surface->window makeFirstResponder:nil];
+            __weak NshHostView *target = root;
+            dispatch_async(dispatch_get_main_queue(), ^{ if (owner.surface) modal_focus(target, NO, YES); });
+            if (window.isKeyWindow) [window makeFirstResponder:nil];
         }
-        surface->dialog = child;
+        root.activeDialog = child;
     }
     NSView* targetParent = (child.tagKind == 5 || is_dialog(child))
         ? (NSView*)root
@@ -966,7 +969,7 @@ void macos_view_insert(NshMacSurface* surface, uint32_t parent_id, uint32_t chil
     if (child.tagKind == 10) {
         child.popupOwner = parent;
         if (!surface->offscreen && root.window) child.returnFocus = responder_view(root.window);
-        targetParent = root == surface->root_view ? (surface->dialog ?: root) : root;
+        targetParent = root.activeDialog ?: root;
         // A scroll without an app listener may have moved entirely on
         // the UI thread before the trigger opened this popup.
         if (!surface->offscreen && surface->on_scroll) {
@@ -989,8 +992,10 @@ void macos_view_insert(NshMacSurface* surface, uint32_t parent_id, uint32_t chil
             return;
         }
     }
-    if ((targetParent == surface->root_view || targetParent == surface->dialog) &&
-        (surface->dialog || surface->popupCount) && !is_dialog(child) && child.tagKind != 10) {
+    if ([targetParent isKindOfClass:NshHostView.class] &&
+        (((NshHostView *)targetParent).activeDialog ||
+          (surface->popupCount && (targetParent == targetParent.window.contentView || is_dialog(targetParent)))) &&
+        !is_dialog(child) && child.tagKind != 10) {
         for (NSView *view in targetParent.subviews) {
             if (is_dialog(view) || ([view isKindOfClass:NshHostView.class] && ((NshHostView *)view).tagKind == 10)) {
                 [targetParent addSubview:child positioned:NSWindowBelow relativeTo:view];
@@ -1006,18 +1011,19 @@ void macos_view_insert(NshMacSurface* surface, uint32_t parent_id, uint32_t chil
 
 static void detach_view(NshMacSurface *surface, NshHostView *v) {
     NSWindow *window = v.window;
+    NshHostView *root = is_dialog(v) ? (NshHostView *)v.superview : nil;
     BOOL restore = v.tagKind == 10 && !surface->offscreen && window.isKeyWindow &&
                    [responder_view(window) isDescendantOf:v];
     [v removeFromSuperview];
     if (restore && v.returnFocus.window == window)
         [window makeFirstResponder:v.returnFocus];
-    if (surface->dialog != v) return;
-    surface->dialog = nil;
-    for (NSView *layer in surface->root_view.subviews.reverseObjectEnumerator) {
-        if (is_dialog(layer)) { surface->dialog = (NshHostView *)layer; break; }
+    if (root.activeDialog != v) return;
+    root.activeDialog = nil;
+    for (NSView *layer in root.subviews.reverseObjectEnumerator) {
+        if (is_dialog(layer)) { root.activeDialog = (NshHostView *)layer; break; }
     }
-    if (!surface->offscreen && surface->window.isKeyWindow && v.returnFocus.window == surface->window)
-        [surface->window makeFirstResponder:v.returnFocus];
+    if (!surface->offscreen && window.isKeyWindow && v.returnFocus.window == window)
+        [window makeFirstResponder:v.returnFocus];
 }
 
 void macos_view_remove(NshMacSurface* surface, uint32_t node_id) {
@@ -1623,9 +1629,11 @@ void macos_view_set_description(NshMacSurface *surface, uint32_t node_id, const 
     v.accessibilityHelp = len ? [[NSString alloc] initWithBytes:text length:len encoding:NSUTF8StringEncoding] : nil;
 }
 
-uint8_t macos_test_dialog(NshMacSurface *surface, const uint8_t *bytes, size_t len) {
+uint8_t macos_test_dialog(NshMacSurface *surface, uint32_t root, const uint8_t *bytes, size_t len) {
     if (!surface || !surface->offscreen) return 0;
-    NshHostView *v = surface->dialog;
+    NshHostView *content = surface->views[@(root)];
+    if (!content || content.window.contentView != content) return 0;
+    NshHostView *v = content.activeDialog;
     NSDictionary *expected = alert_json(bytes, len);
     if (!expected) return 0;
     if ([expected[@"role"] isEqual:@"none"]) return !v;

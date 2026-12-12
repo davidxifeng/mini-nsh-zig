@@ -15,9 +15,9 @@ pub const AppleTextEngine = @import("apple_text.zig").AppleTextEngine;
 
 const macos_c = struct {
     const NshMacSurface = opaque {};
-    const NshMacKeyCb = *const fn (?*anyopaque, u32, u8, u8, u8, u8, u8) callconv(.c) u64;
+    const NshMacKeyCb = *const fn (?*anyopaque, u32, u8, u8, u8, u8, u8, u8) callconv(.c) u64;
     extern fn macos_set_key_handler(surface: *NshMacSurface, handler: ?NshMacKeyCb) void;
-    extern fn macos_test_key(surface: *NshMacSurface, root: u32, key: u8, mods: u8, editing: u8, control: u8, repeat: u8) u64;
+    extern fn macos_test_key(surface: *NshMacSurface, root: u32, key: u8, mods: u8, editing: u8, control: u8, covered: u8, repeat: u8) u64;
     const NshMacPressCb = *const fn (?*anyopaque, u32) callconv(.c) void;
     const NshMacHoverCb = *const fn (?*anyopaque, u32, u8) callconv(.c) void;
     const NshMacActiveCb = *const fn (?*anyopaque, u32, u8) callconv(.c) void;
@@ -97,8 +97,9 @@ const macos_c = struct {
     extern fn macos_test_touch(surface: *NshMacSurface, event: *core.touch.Event) u8;
     extern fn macos_test_click(surface: *NshMacSurface, x: f32, y: f32, outside: *u32, link: *u32) u32;
     extern fn macos_test_hit(surface: *NshMacSurface, x: f32, y: f32) u32;
-    extern fn macos_test_modal_stop(surface: *NshMacSurface, from: u32, reverse: u8, initial: u8) u32;
-    extern fn macos_test_dialog(surface: *NshMacSurface, json: [*]const u8, len: usize) u8;
+    extern fn macos_test_covered(surface: *NshMacSurface, node: u32) u8;
+    extern fn macos_test_modal_stop(surface: *NshMacSurface, root: u32, from: u32, reverse: u8, initial: u8) u32;
+    extern fn macos_test_dialog(surface: *NshMacSurface, root: u32, json: [*]const u8, len: usize) u8;
     extern fn macos_view_set_description(surface: *NshMacSurface, id: u32, text: [*]const u8, len: usize) void;
     extern fn macos_test_select_text(surface: *NshMacSurface, id: u32, offset: u32, text: [*]const u8, len: usize) bool;
     extern fn macos_test_label(surface: *NshMacSurface, id: u32, label: [*]const u8, len: usize) u8;
@@ -632,9 +633,9 @@ pub const MacosBackend = struct {
         if (self.engine_ptr) |engine| engine.postEvent(.{ .accessibility = flags });
     }
 
-    fn onKey(userdata: ?*anyopaque, root: u32, key: u8, mods: u8, editing: u8, control: u8, repeat: u8) callconv(.c) u64 {
+    fn onKey(userdata: ?*anyopaque, root: u32, key: u8, mods: u8, editing: u8, control: u8, covered: u8, repeat: u8) callconv(.c) u64 {
         const self: *MacosBackend = @ptrCast(@alignCast(userdata.?));
-        const match = core.keymap.find(self.keys, .{ .key = key, .mods = mods }, .{ .root = root, .editing = editing != 0, .control = control != 0 }, repeat != 0);
+        const match = core.keymap.find(self.keys, .{ .key = key, .mods = mods }, .{ .root = root, .editing = editing != 0, .control = control != 0, .covered = covered != 0 }, repeat != 0);
         if (!self.offscreen and match.id != 0) {
             if (self.engine_ptr) |engine| engine.postSurfaceEvent(self.generation, .{ .key_command = match.id });
         }
@@ -733,12 +734,16 @@ pub const MacosBackend = struct {
         return macos_c.macos_test_hit(self.surface, x, y);
     }
 
-    pub fn modalStop(self: *MacosBackend, from: u32, reverse: bool, initial: bool) u32 {
-        return macos_c.macos_test_modal_stop(self.surface, from, @intFromBool(reverse), @intFromBool(initial));
+    pub fn focusCovered(self: *MacosBackend, node: u32) bool {
+        return macos_c.macos_test_covered(self.surface, node) != 0;
     }
 
-    pub fn dialogMatches(self: *MacosBackend, json: []const u8) bool {
-        return macos_c.macos_test_dialog(self.surface, json.ptr, json.len) != 0;
+    pub fn modalStop(self: *MacosBackend, root: u32, from: u32, reverse: bool, initial: bool) u32 {
+        return macos_c.macos_test_modal_stop(self.surface, root, from, @intFromBool(reverse), @intFromBool(initial));
+    }
+
+    pub fn dialogMatches(self: *MacosBackend, root: u32, json: []const u8) bool {
+        return macos_c.macos_test_dialog(self.surface, root, json.ptr, json.len) != 0;
     }
 
     pub fn labelMatches(self: *MacosBackend, id: u32, text: []const u8) bool {
@@ -750,7 +755,7 @@ pub const MacosBackend = struct {
     }
 
     pub fn testKey(self: *MacosBackend, stroke: core.keymap.Stroke, focus: core.keymap.Focus, repeat: bool, expected: core.keymap.Match) !void {
-        const result = macos_c.macos_test_key(self.surface, focus.root, stroke.key, stroke.mods, @intFromBool(focus.editing), @intFromBool(focus.control), @intFromBool(repeat));
+        const result = macos_c.macos_test_key(self.surface, focus.root, stroke.key, stroke.mods, @intFromBool(focus.editing), @intFromBool(focus.control), @intFromBool(focus.covered), @intFromBool(repeat));
         if (result >> 1 != expected.id or (result & 1 != 0) != expected.consume) return error.NativeKeyMismatch;
     }
 

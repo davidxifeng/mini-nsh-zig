@@ -76,7 +76,9 @@ The [compatibility suite](../scripts/compat.sh) runs NSH's 12-step motion and 27
 
 Four [upstream window cases](../scripts/compat.sh) exercise shared signals, current window identity, imperative and controlled lifetimes, duplicate ids, parent refs, permissions and calls after closure. The [AppKit fixture](../tests/compat/Windows/App.tsx) additionally exercises the actual panel, input, resizing, hide/show, child removal, render failure and reopening. It checks that the test windows remain invisible, that none is key and that application activation stays prohibited.
 
-These checks do not exercise live focus changes, modal sheets, cross-display positioning, saved frame restoration, full-screen transitions or pointer pass-through to other apps. Secondary windows share the keyboard command table and the primary window's dialog focus handling still needs per-window routing. The original mymd settings panel uses its own Rust AppKit implementation.
+[Window shortcuts](../tests/compat/Windows/Keys.tsx) use one immutable binding snapshot with a root ID on each local binding. The monitor resolves the originating window before matching keys. [Dialog focus](../tests/compat/Windows/Dialogs.tsx) checks simultaneous dialogs, nested focus scopes, covered bindings, tab order and window-local dismissal. Prefix `--key`, `--repeat-key`, `--expect-dialog` or `--expect-tab` arguments with `id:side ` to select the window containing test ID `side`. The tests never request key status or move the AppKit first responder.
+
+These checks do not exercise live focus changes, modal sheets, cross-display positioning, saved frame restoration, full-screen transitions or pointer pass-through to other apps. The original mymd settings panel uses its own Rust AppKit implementation.
 
 ## Markdown documents and selection
 

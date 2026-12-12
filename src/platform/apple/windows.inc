@@ -21,10 +21,16 @@
 @end
 
 @implementation NshScenePanel
+- (BOOL)makeFirstResponder:(NSResponder *)responder {
+    return modal_allows(self, responder) && [super makeFirstResponder:responder];
+}
 - (BOOL)canBecomeKeyWindow { return self.scene && !self.scene.shell.offscreen && ![self.scene.attrs[@"focusable"] isEqual:@NO]; }
 - (BOOL)canBecomeMainWindow { return NO; }
 - (void)sendEvent:(NSEvent *)event {
-    if (event.type == NSEventTypeKeyDown && event.keyCode == 53 && [self.scene.attrs[@"closeOnEscape"] boolValue]) {
+    if (event.type == NSEventTypeKeyDown && event.keyCode == 53 &&
+        [self.scene.attrs[@"closeOnEscape"] boolValue] &&
+        !([self.firstResponder conformsToProtocol:@protocol(NSTextInputClient)] &&
+          [(id<NSTextInputClient>)self.firstResponder hasMarkedText])) {
         [self.scene dismiss:@"escape"];
         return;
     }
@@ -79,7 +85,10 @@ static NSString *sceneMode(NSWindow *w) {
     [_shell emit:@{@"event":@"window", @"root":_root, @"action":@"closePress", @"reason":@"closeButton"}];
     return NO;
 }
-- (void)windowDidBecomeKey:(NSNotification *)note { [self schedule]; }
+- (void)windowDidBecomeKey:(NSNotification *)note {
+    [self schedule];
+    if ([_window.contentView isKindOfClass:NshHostView.class]) modal_focus((NshHostView *)_window.contentView, NO, YES);
+}
 - (void)windowDidResignKey:(NSNotification *)note {
     [self schedule];
     if (_shown && [_attrs[@"closeOnBlur"] boolValue]) [self dismiss:@"blur"];

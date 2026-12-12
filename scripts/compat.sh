@@ -492,6 +492,20 @@ run_case tests/compat/Slider.tsx --expect-frame 'end:seek 34 -4 12 12' --expect-
 run_case tests/compat/Displays.tsx --expect-text offline --display 1440x900 --expect-text "corner 1216,716" \
   --resize 800x600 --display 1440x900 --expect-text "Changes 2" --display 1280x720 --expect-text "corner 1056,536" \
   --display none --expect-text offline --expect-text "Changes 4"
+run_case tests/compat/Windows/Dialogs.tsx --press "Open side" --expect-desktop '{"window":"side"}' \
+  --expect-dialog '{"role":"none"}' --expect-dialog 'id:side {"role":"dialog","label":"Side"}' \
+  --expect-tab "id:side none initial side-field" --expect-tab "id:side side-field previous more" \
+  --press "Open main" --expect-dialog '{"role":"dialog","label":"Main"}' \
+  --expect-tab 'none initial first' --expect-tab 'last next first' --expect-tab 'id:side side-field next more' \
+  --focus-id side-field --key "id:side mod+r" --expect-text "field command" \
+  --press-id more --expect-dialog 'id:side {"role":"alertdialog","label":"Confirm"}' \
+  --key "id:side mod+r" --expect-text "dialog command" \
+  --expect-tab 'id:side none initial confirm' --expect-tab 'id:side confirm next confirm' --expect-tab 'first previous last' \
+  --key escape --expect-dialog '{"role":"none"}' --expect-dialog 'id:side {"role":"alertdialog"}' \
+  --key "id:side escape" --expect-dialog 'id:side {"role":"dialog","label":"Side"}' \
+  --expect-tab "id:side more next side-field" --key "id:side escape" --expect-dialog 'id:side {"role":"none"}' \
+  --press "Reopen side" --expect-tab "id:side none initial side-field" --press "Close side" --expect-desktop '{"windows":0}'
+
 run_case tests/compat/Windows/Keys.tsx --key mod+j --expect-text "app shared" \
   --press "Open panel" --expect-desktop '{"window":"keys","shown":true}' \
   --key mod+k --expect-text "main command" --key 'id:panel mod+k' --expect-text "panel command" \

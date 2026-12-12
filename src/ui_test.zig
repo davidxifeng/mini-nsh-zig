@@ -189,9 +189,18 @@ pub const Plan = struct {
                 _ = try eng.stepEvent(.{ .touch = event });
                 if (runtime) |rt| try rt.checkCallbacks();
             };
-            const label = switch (step) {
+            var label = switch (step) {
                 inline else => |s| s,
             };
+            var root: ops.NodeId = ops.ROOT_ID;
+            if ((step == .key or step == .repeat_key or step == .expect_tab or step == .expect_dialog) and
+                std.mem.startsWith(u8, label, "id:"))
+            {
+                const selector, const action = std.mem.cut(u8, label[3..], " ") orelse return error.InvalidSelector;
+                const id = try find(&eng.core, selector, false, true) orelse return error.TestTargetMissing;
+                root = eng.core.windowRoot(eng.core.getNode(id).?);
+                label = action;
+            }
             if (step == .reduce_motion or step == .screen_reader) {
                 const bit: u8 = if (step == .reduce_motion) 1 else 2;
                 const value: u8 = if (std.mem.eql(u8, label, "on")) bit else if (std.mem.eql(u8, label, "off")) 0 else return error.InvalidAccessibilitySetting;
@@ -222,7 +231,7 @@ pub const Plan = struct {
                 if (args.next() != null or (!reverse and !is_initial and !std.mem.eql(u8, action, "next"))) return error.InvalidTab;
                 const id = if (std.mem.eql(u8, from, "none")) 0 else try find(&eng.core, from, false, true) orelse return error.TestTargetMissing;
                 const expected = if (std.mem.eql(u8, to, "none")) 0 else try find(&eng.core, to, false, true) orelse return error.TestTargetMissing;
-                const actual = surface.modalStop(id, reverse, is_initial);
+                const actual = surface.modalStop(root, id, reverse, is_initial);
                 if (actual != expected) {
                     std.debug.print("[test] tab {s}: expected {d}, got {d}\n", .{ label, expected, actual });
                     return error.TabMismatch;
@@ -231,7 +240,7 @@ pub const Plan = struct {
             }
             if (step == .expect_dialog) {
                 const surface = native orelse return error.OffscreenRequired;
-                if (!surface.dialogMatches(label)) return error.DialogMismatch;
+                if (!surface.dialogMatches(root, label)) return error.DialogMismatch;
                 continue;
             }
             if (step == .expect_desktop or step == .desktop_event) {
@@ -313,20 +322,17 @@ pub const Plan = struct {
                 continue;
             }
             if (step == .key or step == .repeat_key) {
-                var key = label;
-                var focus = core.keymap.Focus{};
-                if (std.mem.startsWith(u8, label, "id:")) {
-                    const selector, const chord = std.mem.cut(u8, label[3..], " ") orelse return error.InvalidKeystroke;
-                    const id = try find(&eng.core, selector, false, true) orelse return error.TestTargetMissing;
-                    focus.root = eng.core.windowRoot(eng.core.getNode(id).?);
-                    key = chord;
-                }
-                const stroke = try core.keymap.Stroke.parse(key);
+                var focus = core.keymap.Focus{ .root = root };
+                const stroke = try core.keymap.Stroke.parse(label);
                 var slider_id: ops.NodeId = 0;
                 var choice: ops.NodeId = 0;
                 for (eng.core.slots.items) |slot| {
                     const node = slot orelse continue;
                     if (!node.interaction.focused or eng.core.windowRoot(&node) != focus.root) continue;
+                    if (native) |surface| if (surface.focusCovered(node.id)) {
+                        focus.covered = true;
+                        break;
+                    };
                     if (node.choice.isMember() and (node.links.axes != 0 or node.links.entry != 0)) choice = node.id;
                     focus.editing = node.tag == .input or node.tag == .editor;
                     if (node.slider_state != null) slider_id = node.id;

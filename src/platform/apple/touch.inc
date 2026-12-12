@@ -103,7 +103,7 @@ uint8_t macos_test_touch(NshMacSurface *surface, NshTouchEvent *event) {
 // hit target that AppKit will dispatch to and let a primary click pass.
 static uint32_t outside_popup(NshMacSurface *s, NshHostView *hit) {
     if (!s->popupCount || s->errorOverlay || !hit) return 0;
-    NSView *root = s->dialog ?: s->root_view;
+    NSView *root = s->root_view.activeDialog ?: s->root_view;
     for (NSView *v in root.subviews.reverseObjectEnumerator) {
         if (![v isKindOfClass:NshHostView.class]) continue;
         NshHostView *popup = (NshHostView *)v;
@@ -174,15 +174,7 @@ static BOOL route_pointer(NshMacSurface *s, NshHostView *root, NSEvent *event) {
 
 @implementation NshWindow
 - (BOOL)makeFirstResponder:(NSResponder *)responder {
-    NshMacSurface *surface = ((NshWindowDelegate *)self.delegate).surface;
-    NshHostView *dialog = surface ? surface->dialog : nil;
-    if (dialog && [responder isKindOfClass:NSView.class]) {
-        NSView *view = (NSView *)responder;
-        if ([view isKindOfClass:NSTextView.class] && [(NSTextView *)view isFieldEditor])
-            view = (NSView *)[(NSTextView *)view delegate];
-        if ([view isKindOfClass:NSView.class] && ![view isDescendantOf:dialog]) return NO;
-    }
-    return [super makeFirstResponder:responder];
+    return modal_allows(self, responder) && [super makeFirstResponder:responder];
 }
 - (void)sendEvent:(NSEvent *)event {
     NshMacSurface *s = ((NshWindowDelegate *)self.delegate).surface;

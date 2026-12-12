@@ -1,9 +1,10 @@
 // Traverse the mounted controls only when focus moves. Tab and the
 // offscreen assertions use the same resolver without posting NSEvents.
 static BOOL modal_button(NshHostView *v) {
-    if (!v.listenPress || v.choice || !v.surfacePtr || !v.surfacePtr->dialog) return NO;
+    if (!v.listenPress || v.choice || !v.surfacePtr) return NO;
+    NshHostView *dialog = key_root(v.surfacePtr, v.window).activeDialog;
     // A backdrop is a direct child of the modal layer.
-    return !is_dialog(v.superview) && [v isDescendantOf:v.surfacePtr->dialog];
+    return dialog && !is_dialog(v.superview) && [v isDescendantOf:dialog];
 }
 
 typedef struct {
@@ -39,24 +40,40 @@ static NSView *responder_view(NSWindow *window) {
     return [value isKindOfClass:NSView.class] ? value : nil;
 }
 
-static void modal_focus(NshMacSurface *s, BOOL reverse, BOOL initial) {
-    if (!s || s->offscreen || !s->dialog || !s->window.isKeyWindow || s->window.attachedSheet) return;
-    NshHostView *dialog = s->dialog;
+static BOOL modal_allows(NSWindow *window, NSResponder *responder) {
+    NshHostView *root = (NshHostView *)window.contentView;
+    if (![root isKindOfClass:NshHostView.class] || !root.activeDialog) return YES;
+    id view = responder;
+    if ([view isKindOfClass:NSTextView.class] && [view isFieldEditor]) view = [view delegate];
+    return ![view isKindOfClass:NSView.class] || [view isDescendantOf:root.activeDialog];
+}
+
+static void modal_focus(NshHostView *root, BOOL reverse, BOOL initial) {
+    NSWindow *window = root.window;
+    NshHostView *dialog = root.activeDialog;
+    if (!dialog || !window.isKeyWindow || window.attachedSheet || !root.surfacePtr || root.surfacePtr->offscreen) return;
     if (initial) {
         if (!dialog.needsModalFocus) return;
         dialog.needsModalFocus = NO;
         if (!dialog.autoFocus) return;
     }
-    NSView *view = responder_view(s->window);
+    NSView *view = responder_view(window);
     if (initial && [view isDescendantOf:dialog]) return;
     while (view && ![view isKindOfClass:NshHostView.class]) view = view.superview;
     NshHostView *target = modal_stop(dialog,(NshHostView *)view,reverse);
-    if (target) [s->window makeFirstResponder:target.textField ? (NSView *)target.textField : target];
+    if (target) [window makeFirstResponder:target.textField ? (NSView *)target.textField : target];
 }
 
-uint32_t macos_test_modal_stop(NshMacSurface *s, uint32_t from, uint8_t reverse, uint8_t initial) {
-    if (!s || !s->offscreen || !s->dialog) return UINT32_MAX;
-    NshHostView *dialog = s->dialog;
+uint8_t macos_test_covered(NshMacSurface *s, uint32_t node) {
+    if (!s || !s->offscreen) return 0;
+    NshHostView *view = s->views[@(node)];
+    return !modal_allows(view.window, view);
+}
+
+uint32_t macos_test_modal_stop(NshMacSurface *s, uint32_t root, uint32_t from, uint8_t reverse, uint8_t initial) {
+    if (!s || !s->offscreen) return UINT32_MAX;
+    NshHostView *dialog = s->views[@(root)].activeDialog;
+    if (!dialog || (from && s->views[@(from)].window != dialog.window)) return UINT32_MAX;
     if (initial && !dialog.autoFocus) return 0;
     return modal_stop(dialog, s->views[@(from)], reverse).nodeId;
 }

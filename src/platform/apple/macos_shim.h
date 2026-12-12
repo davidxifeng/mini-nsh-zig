@@ -36,9 +36,9 @@ NshMacSurface* macos_surface_create(
     NshMacResizeCb on_resize
 );
 
-typedef uint64_t (*NshMacKeyCb)(void*, uint32_t root, uint8_t key, uint8_t mods, uint8_t editing, uint8_t control, uint8_t repeat);
+typedef uint64_t (*NshMacKeyCb)(void*, uint32_t root, uint8_t key, uint8_t mods, uint8_t editing, uint8_t control, uint8_t covered, uint8_t repeat);
 void macos_set_key_handler(NshMacSurface*, NshMacKeyCb);
-uint64_t macos_test_key(NshMacSurface*, uint32_t root, uint8_t key, uint8_t mods, uint8_t editing, uint8_t control, uint8_t repeat);
+uint64_t macos_test_key(NshMacSurface*, uint32_t root, uint8_t key, uint8_t mods, uint8_t editing, uint8_t control, uint8_t covered, uint8_t repeat);
 typedef void (*NshMacDisplaysCb)(void* userdata, const char* data, size_t length, uint8_t initial);
 void macos_observe_displays(NshMacSurface*, NshMacDisplaysCb);
 typedef void (*NshMacAccessibilityCb)(void* userdata, uint8_t flags);
