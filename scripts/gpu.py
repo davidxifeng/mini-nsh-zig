@@ -90,6 +90,18 @@ def studio(root):
                  "--advance-ms", "250", "--expect-absent", "waiting for GPU frame…"]
         if action != "puppet":
             steps.extend(["--press-id", action, "--await-native", "30000", "--next-frame", "--advance-ms", "250"])
+        # Hit the real GPU child. The wrapper handles the captured drag and
+        # writes the resulting camera angles back into the inspector.
+        if action != "effect-sakura":
+            steps.extend(["--touch", "start 300 300", "--touch", "move 302 302", "--touch", "cancel 302 302"])
+            if action in ("mode-pet", "mode-scene"):
+                initial = ("-32°", "8°") if action == "mode-pet" else ("-28°", "16°")
+                steps.extend(["--expect-text", initial[0], "--expect-text", initial[1]])
+            steps.extend(["--touch", "start 300 300", "--touch", "move 340 320",
+                          "--touch", "end 340 320", "--next-frame"])
+            if action in ("mode-pet", "mode-scene"):
+                final = ("-52°", "15°") if action == "mode-pet" else ("-46°", "22°")
+                steps.extend(["--expect-text", final[0], "--expect-text", final[1]])
         data = root / ("data-" + action)
         data.mkdir()
         result = subprocess.run([*app, "--headless", *mode, "--trace", "--data-dir", data,

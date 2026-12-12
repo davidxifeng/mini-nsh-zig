@@ -35,6 +35,8 @@ The first source scan covers 153 Sakura, 26 LivLiv and 43 mymd modules. It inclu
 
 The [GPU probe](../scripts/gpu.py) runs the original Studio entry with the [GPU-enabled LivLiv adapter](../README.md#gpu-rendering-on-macos). The source run loads Kujira from the packaged `p01.livliv`. Bytecode runs press the app's own buttons to enable the cherry blossom shader and switch to the VRM avatar, Shiba pet, café scene with four occupants and NeDO cloth simulation. Tests inspect stage pixels, frame delivery and retirement of previous renderers. The same app's telemetry runs after a GPU tick and 250 ms of virtual script time.
 
+The same probe cancels a short drag and completes a second drag on each of the five original renderers. These use the AppKit hit target in a hidden panel. On Pet and Scene the first two-point movement stays below the app's drag threshold. After moving 40 points right and 20 down, the Pet inspector reads −52° yaw and 15° pitch. The Scene inspector reads −46° and 22°. The other renderers check delivery and frame output without asserting a specific model hit.
+
 The isolated tests check the actual IOSurface and readback paths, CPU-visible pixels, binding changes and branch disposal through `Player.stats`. The app snapshots use a hidden 1180 × 760 point window. Measured on the test Mac at 2×, the 762 × 604 point puppet and particle layers each delivered 1524 × 1208 pixels. These runs do not measure sustained interactive frame rates. Camera, microphone, live pointer gestures, audio playback and the separate desktop pet window remain unverified.
 
 ## Entry compilation and runtime imports
@@ -76,5 +78,5 @@ zig-out/bin/mini-nsh-zig --native "$bridge" --native "$sakura" --native "$livliv
 1. **Native modules and application services.** Verify watch notifications from mymd's real vault. Exercise a real extension during live reload. Add native callback handles, asynchronous host replies and native view registration.
 2. **Project capabilities.** Extend the existing filesystem tests to cover cancellation and reload. Connect the remaining ambient services used by Sakura. Connect mymd’s two windows, including shared storage notifications, settings messages and persisted preferences.
 3. **Desktop workflows.** Complete the base controls and text editing, focus, keyboard shortcuts, selection, IME and accessibility. Verify the settings window, menus and independent surface lifetimes. Keep automated checks offscreen.
-4. **GPU and media.** Route `onLayout` and touch events to LivLiv's gesture handlers. Exercise orbit, cheek touch, playback and the desktop pet window. Compare cold mount, scrolling, memory and frame timing with Native Shell on the same Mac.
+4. **GPU and media.** Verify model-specific cheek deformation, GPU callbacks, playback and the desktop pet window. Compare cold mount, scrolling, memory and frame timing with Native Shell on the same Mac.
 5. **Application acceptance.** Build runnable macOS packages. Exercise Sakura's conversations and avatar view, LivLiv's studio controls and stage, and mymd's vault search, editing, preview and settings. Verify restart, persistence and recovery after failed edits.
