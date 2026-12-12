@@ -446,7 +446,8 @@ extern fn qjs_register_plugin(load: PluginLoader) ?[*:0]const u8;
 pub fn registerNative(path: [:0]const u8) !void {
     var lib = try std.DynLib.open(path);
     errdefer lib.close();
-    const load = lib.lookup(PluginLoader, "mini_nsh_plugin_v6") orelse
+    const load = lib.lookup(PluginLoader, "mini_nsh_plugin_v7") orelse
+        lib.lookup(PluginLoader, "mini_nsh_plugin_v6") orelse
         lib.lookup(PluginLoader, "mini_nsh_plugin_v5") orelse
         lib.lookup(PluginLoader, "mini_nsh_plugin_v4") orelse
         lib.lookup(PluginLoader, "mini_nsh_plugin_v3") orelse
@@ -741,6 +742,8 @@ pub const QuickJsRuntime = struct {
     sources: ?*const core.diagnostic.Sources = null,
     theme_version: reactive.Signal(u64),
     scheme_version: reactive.Signal(u64),
+    locale_version: reactive.Signal(u64),
+    system_dark: bool = false,
     file_service: files.Service = .{},
     children: children.Service = .{},
     menu_id: u64 = 0,
@@ -769,6 +772,7 @@ pub const QuickJsRuntime = struct {
             .qjs = undefined,
             .theme_version = try ui.graph.createSignal(u64, 0),
             .scheme_version = try ui.graph.createSignal(u64, 0),
+            .locale_version = try ui.graph.createSignal(u64, 0),
         };
         const cbs = NshJsHostCallbacks{
             .schedule = cbSchedule,
@@ -831,7 +835,8 @@ pub const QuickJsRuntime = struct {
         self.core.motion_signal = try self.graph.createSignal(bool, self.core.theme.reduce_motion);
         self.core.reader_signal = try self.graph.createSignal(bool, self.core.screen_reader);
         self.core.size_signal = try self.graph.createSignal(u64, 0);
-        self.core.theme.dark = qjs_system_dark();
+        self.system_dark = qjs_system_dark();
+        self.core.theme.dark = self.system_dark;
         self.core.tasks.origin = self.core.tasks.now();
         self.qjs = qjs_rt_create(&cbs, self, 32 * 1024 * 1024) orelse return error.OutOfMemory;
         errdefer qjs_rt_destroy(self.qjs);
@@ -1537,6 +1542,21 @@ pub const QuickJsRuntime = struct {
         return style;
     }
 
+    export fn nsh_native_scheme(userdata: ?*anyopaque, system_dark: *bool) u8 {
+        const rt = fromPtr(userdata);
+        system_dark.* = rt.system_dark;
+        return switch (rt.core.scheme) {
+            .light => 0,
+            .dark => 1,
+            .system => 2,
+        };
+    }
+
+    export fn nsh_locale_dependency(userdata: ?*anyopaque, changed: bool) void {
+        const version = &fromPtr(userdata).locale_version;
+        if (changed) version.set(version.getUntracked() +% 1) else _ = version.get();
+    }
+
     fn cbScheme(userdata: ?*anyopaque, mode: i32) callconv(.c) bool {
         const self = fromPtr(userdata);
         const theme = &self.core.theme;
@@ -1548,7 +1568,8 @@ pub const QuickJsRuntime = struct {
                 1 => .dark,
                 else => .system,
             };
-            const dark = if (mode == 2) qjs_system_dark() else mode == 1;
+            if (mode == 2) self.system_dark = qjs_system_dark();
+            const dark = if (mode == 2) self.system_dark else mode == 1;
             if (dark != theme.dark) {
                 theme.dark = dark;
                 self.core.invalidateTheme();

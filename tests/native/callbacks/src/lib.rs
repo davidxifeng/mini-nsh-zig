@@ -32,6 +32,26 @@ pub struct Calls;
 
 #[module]
 impl Calls {
+    pub fn configure(mode: String, tag: String, cx: &mut ModuleCx) -> bool {
+        use nsh_core::platform::{Appearance, Locale};
+        cx.set_color_scheme(match mode.as_str() {
+            "dark" => Appearance::Dark,
+            "light" => Appearance::Light,
+            _ => Appearance::System,
+        });
+        cx.set_locale(Locale::parse(&tag));
+        true
+    }
+
+    pub fn settings(cx: &mut ModuleCx) -> String {
+        let _ = cx;
+        format!(
+            "{} {}",
+            nsh_core::element::dark(),
+            nsh_core::element::locale().as_str()
+        )
+    }
+
     pub fn stage(value: u32, cx: &mut ModuleCx) -> u32 {
         let _ = cx.run_on_main_thread(move || {
             if unsafe { pthread_main_np() } == 1 {

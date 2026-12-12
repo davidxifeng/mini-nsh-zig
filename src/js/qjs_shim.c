@@ -80,6 +80,7 @@ struct NshQjsRuntime {
     JSValue storage_api;
     JSValue channel;
     JSValue locale;
+    char locale_tag[256];
     JSValue codecs;
     JSValue picker;
     struct CanvasRecorder *recording;
@@ -367,21 +368,30 @@ static const JSCFunctionListEntry signal_methods[] = {
 
 // Resolve lazily per VM. Foundation locale identifiers use underscores
 // and can carry calendar or currency preferences after the tag.
-static JSValue js_nsh_locale(JSContext* ctx, JSValue self, int argc, JSValue* argv) {
-    NshQjsRuntime* rt = get_rt(ctx);
-    if (JS_IsUndefined(rt->locale)) {
-        char tag[256] = {0};
+extern void nsh_locale_dependency(void *, bool);
+static const char *current_locale(NshQjsRuntime *rt) {
+    if (!rt->locale_tag[0]) {
+        char *tag = rt->locale_tag;
 #ifdef __APPLE__
         CFLocaleRef locale = CFLocaleCopyCurrent();
         if (locale) {
-            if (!CFStringGetCString(CFLocaleGetIdentifier(locale), tag, sizeof(tag), kCFStringEncodingUTF8))
+            if (!CFStringGetCString(CFLocaleGetIdentifier(locale), tag, sizeof(rt->locale_tag), kCFStringEncodingUTF8))
                 tag[0] = 0;
             CFRelease(locale);
         }
 #endif
         tag[strcspn(tag, "@.")] = 0;
         for (char* p = tag; *p; p++) if (*p == '_') *p = '-';
-        JSValue value = JS_NewString(ctx, tag[0] ? tag : "und");
+        if (!tag[0]) strcpy(tag, "und");
+    }
+    return rt->locale_tag;
+}
+
+static JSValue js_nsh_locale(JSContext* ctx, JSValue self, int argc, JSValue* argv) {
+    NshQjsRuntime* rt = get_rt(ctx);
+    nsh_locale_dependency(rt->userdata, false);
+    if (JS_IsUndefined(rt->locale)) {
+        JSValue value = JS_NewString(ctx, current_locale(rt));
         if (JS_IsException(value)) return value;
         rt->locale = value;
     }
@@ -3086,6 +3096,7 @@ NshQjsRuntime* qjs_rt_create(const NshJsHostCallbacks* cbs, void* userdata, size
     rt->storage_api = JS_UNDEFINED;
     rt->channel = JS_UNDEFINED;
     rt->locale = JS_UNDEFINED;
+    rt->locale_tag[0] = 0;
     rt->http_api = rt->http_handler = JS_UNDEFINED;
     rt->process = rt->codecs = JS_UNDEFINED;
     rt->picker = JS_UNDEFINED;

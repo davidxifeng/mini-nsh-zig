@@ -18,6 +18,8 @@ ABI v6 routes desktop replies to the module context that submitted them. Only th
 
 On macOS the dispatcher waits for pasteboard acknowledgements. Text and HTML writes return `Written` or `Failed` in order. The quota fixture fills 255 of 256 desktop request slots, queues the first native write and rejects the second before the first reply arrives. It checks both results and the private pasteboard contents.
 
+ABI v7 exchanges the selected appearance, system dark preference and locale using a fixed-size value per dispatcher turn. Unchanged values skip NSH environment updates. The fixture overrides the language, checks JS and native reads, switches back through JS and restores the system preferences. AppKit applies the requested appearance to each surface independently, including panels opened later. The Zig menu keeps its configured labels when the dispatcher regenerates its internal defaults.
+
 Each dispatcher has a single background subscription. NSH wakes the VM when spawned work is ready. The earliest outstanding NSH timer arms a Tokio sleep. Idle subscriptions neither poll each frame nor hold up `--await-native`. The fixture awaits two AppKit main-thread results across a timer and posts the answer to JS in both engine threads.
 
 The same probe checks the v4 macOS adapter with real files. The NSH core checks both the app's declared roots and the host's directory grants. A narrow model folder allows a Unicode filename but excludes its sibling, an outside path declared by the app alone and a symlink to that outside path. With either set of grants empty, all four checks fail closed. Both source and archived projects exercise this path.
@@ -355,7 +357,7 @@ The trace matches the initial commit to offscreen mount 1. Asynchronous work suc
 
 ## Next acceptance checks
 
-1. **Native modules and application services.** Forward ModuleCx environment changes.
+1. **Native modules and application services.** Handle live system preference changes and localize default menus.
 2. **Project capabilities.** Extend the existing filesystem tests to cover cancellation and reload. Connect the remaining ambient services used by Sakura. Verify frame restoration and focus when reloading visible windows.
 3. **Desktop workflows.** Complete the base controls and text editing, focus, keyboard shortcuts, selection, IME and accessibility. Verify the settings window, menus and independent surface lifetimes. Keep automated checks offscreen.
 4. **GPU and media.** Verify model-specific cheek deformation, animated colors, playback and live pet gestures. Compare cold mount, scrolling, memory and frame timing with Native Shell on the same Mac.

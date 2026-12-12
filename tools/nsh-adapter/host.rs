@@ -9,6 +9,14 @@ pub type AnswerFn = extern "C" fn(*const ModuleContext, u32, i32, *const u8, usi
 type Closure = extern "C" fn(Ptr, &Call) -> JsRaw;
 
 #[repr(C)]
+#[derive(Default, Clone, Copy, PartialEq, Eq)]
+pub struct Settings {
+    pub appearance: u8,
+    pub system_dark: bool,
+    pub locale: [u8; 16],
+}
+
+#[repr(C)]
 pub struct Api {
     kind: extern "C" fn(Ptr, JsRaw) -> u32,
     number: extern "C" fn(Ptr, JsRaw) -> f64,
@@ -41,6 +49,7 @@ pub struct Api {
     main_task: extern "C" fn(Ptr, Ptr, extern "C" fn(Ptr, bool)) -> bool,
     action: extern "C" fn(Ptr, u32, *const u8, usize, *const u8, usize) -> bool,
     request: extern "C" fn(Ptr, u32, *const u8, usize, *const u8, usize, u32, AnswerFn) -> bool,
+    environment: extern "C" fn(Ptr, u32, &mut Settings),
 }
 
 #[repr(C)]
@@ -55,6 +64,11 @@ pub struct Call {
 }
 
 impl Call {
+    #[cfg(feature = "module-cx")]
+    pub fn environment(&self, changes: u32, settings: &mut Settings) {
+        (self.api.environment)(self.ctx, changes, settings)
+    }
+
     #[cfg(feature = "module-cx")]
     pub fn request(
         &self,

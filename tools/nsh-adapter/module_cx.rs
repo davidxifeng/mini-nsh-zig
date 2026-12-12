@@ -2,6 +2,7 @@
 //! NSH keeps ModuleCx's action list private. Use its public RustOp dispatcher
 //! for these calls only; the application tree and its layout stay in Zig.
 use super::*;
+use nsh_core::platform::{Appearance, Locale, LocaleSettings};
 #[path = "dialog.rs"]
 mod dialog;
 use nsh_core::{ApproxTextEngine, Command, Core, MountItem, Op, main_thread::MainThreadTask};
@@ -30,6 +31,7 @@ impl Driver {
             core.set_task_notify(Arc::new(move || notify.wake_by_ref()));
             self.connected = true;
         }
+        context.ops.sync_environment(core, host);
         core.run_component_tasks();
         if let Some(deadline) = core.next_task_timer() {
             let deadline = deadline.into();
@@ -57,6 +59,7 @@ impl Driver {
 pub struct Ops {
     engine: RefCell<Option<Box<Core<ApproxTextEngine>>>>,
     writes: RefCell<Writes>,
+    settings: std::cell::Cell<Option<host::Settings>>,
 }
 
 // NSH consumes write answers in submission order. In particular a quota
@@ -125,14 +128,36 @@ extern "C" fn finish(ptr: Ptr, run: bool) {
 }
 
 impl Ops {
+    fn sync_environment(&self, core: &mut Core<ApproxTextEngine>, host: &Call) {
+        let mut settings = host::Settings::default();
+        host.environment(0, &mut settings);
+        if self.settings.replace(Some(settings)) == Some(settings) {
+            return;
+        }
+        let mut env = nsh_core::element::Environment::default();
+        env.os = nsh_core::platform::Os::MacOs;
+        env.clipboard_write_result = true;
+        env.dark = settings.system_dark;
+        let tag = std::str::from_utf8(&settings.locale)
+            .unwrap_or("")
+            .trim_end_matches('\0');
+        if let Some(locale) = Locale::parse(tag) {
+            env.locale = locale;
+            env.locale_settings = LocaleSettings::of(locale);
+        }
+        core.set_environment(env);
+        core.set_appearance(match settings.appearance {
+            0 => Appearance::Light,
+            1 => Appearance::Dark,
+            _ => Appearance::System,
+        });
+    }
+
     pub fn run(&self, host: &Call, op: OpCall) -> JsResult {
         let mut slot = self.engine.borrow_mut();
         if slot.is_none() {
             let mut engine = Box::new(Core::new(ApproxTextEngine, Default::default()));
-            let mut env = nsh_core::element::Environment::default();
-            env.os = nsh_core::platform::Os::MacOs;
-            env.clipboard_write_result = true;
-            engine.set_environment(env);
+            self.sync_environment(&mut engine, host);
             engine.set_access(host.system().access);
             engine.set_task_runtime(tokio::runtime::Handle::current());
             // Ignore initial platform defaults. Only the actions produced by
@@ -142,6 +167,8 @@ impl Ops {
                 return Err(Thrown::Error("cannot schedule module executor".into()));
             }
             *slot = Some(engine);
+        } else {
+            self.sync_environment(slot.as_mut().unwrap(), host);
         }
         let core = slot.as_mut().unwrap();
         // apply is synchronous. Each call drains its own reply before another
@@ -165,8 +192,27 @@ impl Ops {
     fn publish(&self, core: &mut Core<ApproxTextEngine>, host: &Call) -> Result<(), Thrown> {
         let tasks = core.take_main_thread_tasks();
         let mut failure = None;
+        let initial = self.settings.get().unwrap();
+        let mut settings = initial;
+        let mut changes = 0;
+        if let Some(locale) = core.take_locale_request() {
+            settings.locale.fill(0);
+            if let Some(locale) = locale {
+                let tag = locale.as_str().as_bytes();
+                settings.locale[..tag.len()].copy_from_slice(tag);
+            }
+            changes |= 2;
+        }
         if let Some(batch) = core.commit() {
             for item in batch.items {
+                if let MountItem::Appearance { appearance } = item {
+                    settings.appearance = match appearance {
+                        Appearance::Light => 0,
+                        Appearance::Dark => 1,
+                        Appearance::System => 2,
+                    };
+                    continue;
+                }
                 let MountItem::Command { command, .. } = item else {
                     continue;
                 };
@@ -206,6 +252,16 @@ impl Ops {
                     Command::SetClipboardImage(uri) => host.action(2, &uri, ""),
                     Command::Blur => host.action(3, "", ""),
                     Command::Announce(text) => host.action(4, &text, ""),
+                    // The private dispatcher regenerates its own default
+                    // menu labels on locale changes. Zig owns the app menu.
+                    Command::Desktop(ref action)
+                        if matches!(
+                            **action,
+                            nsh_core::desktop::DesktopCommand::SetMenuLabels(_)
+                        ) =>
+                    {
+                        continue;
+                    }
                     _ => {
                         failure = Some("unsupported ModuleCx command");
                         continue;
@@ -215,6 +271,15 @@ impl Ops {
                     failure.get_or_insert("ModuleCx command denied or unavailable");
                 }
             }
+        }
+        // Synchronizing a JS change into Core can itself emit Appearance.
+        // Only forward an actual change from the module back to the VM.
+        if settings.appearance != initial.appearance {
+            changes |= 1;
+        }
+        if changes != 0 {
+            host.environment(changes, &mut settings);
+            self.settings.set(None);
         }
         if let Some(message) = failure {
             return Err(Thrown::Error(message.into()));

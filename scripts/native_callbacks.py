@@ -110,7 +110,13 @@ with tempfile.TemporaryDirectory() as tmp:
             "--answer-alert", '{"title":"keep","action":"1"}',
             "--await-alert", "1000 last", "--answer-alert", '{"title":"last","key":"escape"}',
             "--await-text", "2000 active=-1/- queued=-1/- keep=1/- last=0/- end",
-            "--await-alert", "id:side 1000 side")
+            "--await-alert", "id:side 1000 side",
+            "--click-id", "dark", "--await-text", "2000 settings true zh-Hans-CN",
+            "--expect-text", "dark zh-Hans-CN", "--expect-desktop", '{"appearance":"dark"}',
+            "--expect-desktop", '{"window":"side","appearance":"dark"}',
+            "--click-id", "light", "--await-text", "2000 settings false zh-Hans-CN",
+            "--expect-text", "light zh-Hans-CN", "--click-id", "reset",
+            "--await-text", "2000 settings reset", "--expect-desktop", '{"appearance":"system"}')
         if mode == "--tsx":
             shutil.rmtree(project)
     run(*flags, "--bytecode", denied, "--host-params", '{"writes":true,"denied":true}',

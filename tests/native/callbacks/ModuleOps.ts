@@ -76,7 +76,7 @@ if (host.params.child || host.params.threaded) {
   Calls.deferred(result => insert(1, createText(result)));
 } else if (host.params.denied) {
   void Calls.copy("denied").then(() => { throw Error("unexpected clipboard access"); }, e => {
-    check(String(e).includes("denied"), "wrong error");
+    check(String(e).includes("denied"), "wrong error " + String(e));
     insert(1, createText("denied"));
   });
 } else {

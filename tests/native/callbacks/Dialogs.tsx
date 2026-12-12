@@ -1,7 +1,14 @@
-import { mount, signal, Text, View } from "nsh";
+import { colorScheme, locale, mount, setColorScheme, signal, Text, View } from "nsh";
 import { Window, currentWindow } from "nsh/desktop";
 import { AlertDialog } from "nsh/base";
 import { Calls } from "callback-probe";
+
+const systemLocale = locale();
+const settings = signal("before");
+async function configure(mode: string, tag: string) {
+  await Calls.configure(mode, tag);
+  settings.set(tag ? await Calls.settings() : locale() === systemLocale ? "reset" : "wrong");
+}
 
 const log = signal("ready");
 function ask(id: string) {
@@ -31,6 +38,14 @@ function Page() {
       <Text testID="close" onPress={() => Window.get("side")?.close()}>Close</Text>
       <Text testID="retract" onPress={retract}>Retract</Text>
       <Text>{dismissed() + "end"}</Text>
+      <Text testID="dark" onPress={() => { void configure("dark", "zh_Hans_CN"); }}>Dark</Text>
+      <Text testID="light" onPress={() => {
+        setColorScheme("light");
+        void Calls.settings().then(value => settings.set(value));
+      }}>Light</Text>
+      <Text testID="reset" onPress={() => { void configure("system", ""); }}>Reset</Text>
+      <Text>{colorScheme() + " " + locale()}</Text>
+      <Text>{"settings " + settings()}</Text>
       <Text>{log()}</Text>
     </If>
   </View>;
