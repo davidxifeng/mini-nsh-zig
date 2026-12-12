@@ -126,6 +126,10 @@ Use `header`, `footer`, `empty` and `separator` with JSX or a zero-argument fact
 
 `onLoadMoreAtStart` and `onLoadMore` run after layout. Their thresholds (`loadMoreAtStartThreshold` and `loadMoreThreshold`) use viewport heights and default to one. The start callback waits for user scrolling. When prepending, supply stable `keyExtractor` keys for recreated objects. Indexed sources can report a pure prepend as `spliceFrom(previous) => [0, 0, addedCount]`. See [ListAnchor](tests/compat/ListAnchor.tsx).
 
+## Timers and animation frames
+
+`setTimeout` and `setInterval` retain their callback arguments until execution or cancellation. The engine sleeps until the earliest deadline or the next input. A late interval skips missed repeats. Use `cleanup(() => clearInterval(id))` to stop work when an effect reruns or a component unmounts. A VM releases remaining callbacks on teardown. `requestAnimationFrame` uses the macOS display link. Callbacks for one frame receive the same monotonic timestamp and can cancel other callbacks.
+
 ## UI tests without taking focus
 
 ```sh
@@ -134,7 +138,8 @@ zig build run -- --headless --tsx examples/Counter.tsx --expect-text "Count: 0" 
 ```
 
 - `--headless` mounts and steps the core synchronously with CoreText and no AppKit window. `--press` and `--expect-text` imply test mode and run in order. Text matches the mounted tree exactly. Press dispatches directly to the closest enabled handler. Missing or ambiguous targets and uncaught callback errors (including unhandled promise rejections at the end of the job queue) fail the command. These checks do not simulate pointer hit testing or keyboard focus.
-- `--next-frame` enables paced overscan from startup and advances one simulated frame at this step. Without it, synchronous tests and benchmarks populate the full buffer immediately. `--expect-offset "feed 120"` checks the vertical scroll offset in points.
+- Headless and offscreen scripts start with a virtual clock at zero. `--advance-ms 200` visits all deadlines through 200 ms from the current time, including promise jobs. `--advance-ms 0` runs pending zero-delay timers. No wall-clock sleep or OS input is needed.
+- `--next-frame` advances the script clock by 1/60 second, delivers animation frame callbacks and enables paced overscan from startup and advances one simulated frame at this step. Without it, synchronous tests and benchmarks populate the full buffer immediately. `--expect-offset "feed 120"` checks the vertical scroll offset in points.
 - `--scroll-id "variable 45"` sends a vertical scroll to a mounted List or Scroll using an absolute offset in points. The test runner clamps it to the content extent. A frame selector can walk up from text, e.g. `--expect-frame 'parent:parent:text:"V0" 0 0 560 20'`.
 - `--press-id start` selects a host element with `testID="start"`. `--expect-absent First` checks that no visible mounted text matches. Both imply test mode. Selector data stays in the test process and adds no native mount items.
 - `--screenshot` and `--smoke-test` select offscreen AppKit rendering even with `--headless`. A hidden nonactivating panel provides backing scale. The process forbids activation, applies transitions immediately and exits after the last step. A build, load or press failure can produce an overlay screenshot while returning a failing exit code. No test sends system input or enters the interactive app loop.

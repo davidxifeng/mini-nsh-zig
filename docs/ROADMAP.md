@@ -2,7 +2,7 @@
 
 Build a full-featured, Zig-first UI framework inspired by [Native Shell](https://github.com/longbridge/nsh). An application should be able to share its components, state and behavior across macOS, Web and iOS, own its visual design and use platform-specific capabilities explicitly. The framework should support standalone apps and embedding in existing hosts.
 
-**macOS is the first release target.** Web and iOS follow once the application model is stable. The existing UIKit simulator build exercises the Apple boundary while macOS development continues. The phases below describe priorities and acceptance criteria, without release dates.
+**macOS is the active target.** Web and iOS backend work is deferred. The acceptance projects are Sakura, LivLiv Studio and mymd. Check their real entry modules, assets, native extensions and interactive workflows against NSH on macOS. A successful compile alone cannot establish compatibility. The phases below describe priorities and acceptance criteria, without release dates.
 
 ## Architecture commitments
 
@@ -49,7 +49,8 @@ Build a full-featured, Zig-first UI framework inspired by [Native Shell](https:/
 - [x] Add computed values, untracked reads and cleanup hooks for effects and owners.
 - [x] Provide reactive context to descendants, including event handlers and deferred list rendering.
 - [x] Provide node identity through callback and signal refs and release refs on unmount.
-- [ ] Add timers and cancellable tasks. Test teardown across reloads and independent engine instances.
+- [x] Run cancellable timeouts, intervals, microtasks and frame callbacks per engine. Test idle wake-up, teardown and virtual time.
+- [ ] Cover reload races with native async tasks and concurrent windows.
 - [x] Trace evaluation, dispatch, layout, list binding, text, mount operations and AppKit queue latency per commit.
 - [x] Correlate AppKit mounts with Core Animation completion and display-link ticks. Time offscreen display, bitmap caching and PNG encoding separately.
 - [ ] Validate presentation on hardware and track memory during repeated window creation, scrolling and reload.

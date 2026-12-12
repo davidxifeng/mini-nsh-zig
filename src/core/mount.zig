@@ -99,6 +99,7 @@ pub const CommitStats = struct {
 };
 
 pub const MountBatch = struct {
+    wants_frame: bool = false,
     generation: u64 = 0,
     trace: @import("trace.zig").Stamp = .{},
     alloc: std.mem.Allocator,

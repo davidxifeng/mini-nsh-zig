@@ -162,6 +162,8 @@ static JSValue invoke_callback(JSContext* ctx, JSValue fn, int argc, JSValue* ar
     return result;
 }
 
+#include "qjs_tasks.inc"
+
 static JSValue read_context(JSContext* ctx, JSValue self, int argc, JSValue* argv, int magic, JSValue* data) {
     NshQjsRuntime* rt = get_rt(ctx);
     if (JS_IsNull(rt->scope)) return JS_DupValue(ctx, data[1]);
@@ -2267,6 +2269,13 @@ NshQjsRuntime* qjs_rt_create(const NshJsHostCallbacks* cbs, void* userdata, size
     JS_SetHostPromiseRejectionTracker(rt->js_rt, track_rejection, rt);
 
     JSValue global = JS_GetGlobalObject(rt->ctx);
+    JS_SetPropertyFunctionList(rt->ctx, global, task_functions, sizeof(task_functions) / sizeof(task_functions[0]));
+    JSValue original = JS_GetPropertyStr(rt->ctx, global, "performance");
+    JSValue perf = JS_NewObject(rt->ctx);
+    JS_DefinePropertyValueStr(rt->ctx, perf, "timeOrigin", JS_GetPropertyStr(rt->ctx, original, "timeOrigin"), JS_PROP_ENUMERABLE);
+    JS_FreeValue(rt->ctx, original);
+    JS_SetPropertyStr(rt->ctx, perf, "now", JS_NewCFunction(rt->ctx, js_clock_now, "now", 0));
+    JS_SetPropertyStr(rt->ctx, global, "performance", perf);
     JSValue console = JS_NewObject(rt->ctx);
     JS_SetPropertyStr(rt->ctx, console, "log", JS_NewCFunction(rt->ctx, js_console_log, "log", 1));
     JS_SetPropertyStr(rt->ctx, global, "console", console);

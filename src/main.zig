@@ -383,6 +383,7 @@ pub fn main(init: std.process.Init) !void {
         }
         if (plan.enabled()) {
             eng.core.test_ids = .empty;
+            eng.core.tasks.virtual_ns = 0;
             const runtime = try mini_nsh.js.quickjs.QuickJsRuntime.init(alloc, &eng.ui);
             defer runtime.deinit();
             ui_test.attach(eng, runtime);

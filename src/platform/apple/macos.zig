@@ -344,7 +344,7 @@ pub const MacosBackend = struct {
             if (trace_draw) macos_c.macos_trace_end(self.surface);
             self.generation = batch.generation;
             if (batch.trace.id != 0) batch.trace.mounted(mount_start, self.offscreen);
-            if (batch.stats.deferred_rows > 0 and !self.offscreen) macos_c.macos_request_frame(self.surface, onFrameCb);
+            if ((batch.wants_frame or batch.stats.deferred_rows > 0) and !self.offscreen) macos_c.macos_request_frame(self.surface, onFrameCb);
             batch.deinit(te.engine());
         }
         if (pending_error) |e| {

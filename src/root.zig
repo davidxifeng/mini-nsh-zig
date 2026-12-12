@@ -2049,3 +2049,85 @@ test "reactive: swapped dependencies survive fan-out, nested ownership and dynam
     shared.set(3);
     try testing.expectEqual(512 + 4 * 256, state.calls);
 }
+
+test "engine: timeout wakes idle thread and releases outstanding tasks on shutdown" {
+    const Harness = struct {
+        fired: std.atomic.Value(bool) = .init(false),
+        te: core.mount.TextEngine,
+
+        fn submit(ptr: *anyopaque, batch: core.mount.MountBatch) void {
+            const self: *@This() = @ptrCast(@alignCast(ptr));
+            var owned = batch;
+            defer owned.deinit(self.te);
+            for (batch.items) |item| {
+                if (item == .text and std.mem.eql(u8, item.text.content, "awake")) self.fired.store(true, .release);
+            }
+        }
+
+        fn start(_: *anyopaque, eng: *core.engine.Engine) anyerror!?*anyopaque {
+            const rt = try js.quickjs.QuickJsRuntime.init(eng.alloc, &eng.ui);
+            errdefer rt.deinit();
+            try rt.evalModule("timed.js",
+                \\import { ROOT_ID, createText, insert, setText } from "nsh";
+                \\const text = createText("waiting");
+                \\insert(ROOT_ID, text);
+                \\setTimeout(() => setText(text, "awake"), 8);
+                \\setInterval(() => setText(text, "later"), 60000);
+                \\requestAnimationFrame(() => setText(text, "frame"));
+            );
+            return rt;
+        }
+        fn stop(ptr: *anyopaque) void {
+            const rt: *js.quickjs.QuickJsRuntime = @ptrCast(@alignCast(ptr));
+            rt.deinit();
+        }
+        fn press(_: *anyopaque, _: u32) void {}
+        fn input(_: *anyopaque, _: u32, _: []const u8) void {}
+    };
+    var mock = core.mount.MockTextEngine{};
+    var h = Harness{ .te = mock.engine() };
+    const eng = try core.engine.Engine.init(testing.allocator, .{ .w = 100, .h = 100 }, h.te, .{ .ptr = &h, .vtable = &.{ .submit = Harness.submit } });
+    defer eng.deinit();
+    try eng.startThreadWithScript(.{
+        .init_ctx = &h,
+        .on_thread_start = Harness.start,
+        .on_thread_exit = Harness.stop,
+        .on_press = Harness.press,
+        .on_input = Harness.input,
+    });
+    const end = core.trace.now() + 3 * std.time.ns_per_s;
+    while (!h.fired.load(.acquire) and core.trace.now() < end) {
+        var ts = std.c.timespec{ .sec = 0, .nsec = std.time.ns_per_ms };
+        _ = std.c.nanosleep(&ts, null);
+    }
+    try testing.expect(h.fired.load(.acquire));
+}
+
+test "timer heap releases cancelled tasks and skips missed interval bursts" {
+    const alloc = testing.allocator;
+    var mock = core.mount.MockTextEngine{};
+    var sink = RecordingSink.init(alloc);
+    defer sink.deinit(mock.engine());
+    const eng = try core.engine.Engine.init(alloc, .{ .w = 100, .h = 100 }, mock.engine(), sink.sink());
+    defer eng.deinit();
+    eng.core.tasks.virtual_ns = 0;
+    const rt = try js.quickjs.QuickJsRuntime.init(alloc, &eng.ui);
+    defer rt.deinit();
+    try rt.evalModule("timers.js",
+        \\const handles = Array.from({length:1024}, (_, i) => setTimeout(() => {throw Error("cancelled")}, (i * 71) % 127));
+        \\while(handles.length) clearInterval(String(handles.splice(handles.length >> 1, 1)[0]));
+        \\const job = setInterval(() => {}, 10);
+        \\clearTimeout({valueOf() { throw new Error("do not coerce") }});
+        \\requestAnimationFrame(() => requestAnimationFrame(() => {}));
+    );
+    try testing.expectEqual(10 * std.time.ns_per_ms, eng.core.tasks.deadline().?);
+    eng.core.tasks.virtual_ns = 35 * std.time.ns_per_ms;
+    _ = try eng.stepEvent(.timer);
+    try testing.expectEqual(45 * std.time.ns_per_ms, eng.core.tasks.deadline().?);
+    try testing.expect(sink.lastBatch().wants_frame);
+    _ = try eng.stepEvent(.frame);
+    try testing.expect(sink.lastBatch().wants_frame);
+    _ = try eng.stepEvent(.frame);
+    try testing.expect(!sink.lastBatch().wants_frame);
+    try rt.checkCallbacks();
+}

@@ -15,7 +15,12 @@ const Core = @import("core.zig").Core;
 const list_mod = @import("list.zig");
 const UiContext = @import("ui.zig").UiContext;
 
+// Darwin's relative wait uses elapsed time, so wall clock corrections
+// cannot delay a timer. Input and reloads wake the same condition variable.
+extern "c" fn pthread_cond_timedwait_relative_np(*std.c.pthread_cond_t, *std.c.pthread_mutex_t, *const std.c.timespec) c_int;
+
 pub const UiEvent = union(enum) {
+    timer,
     press: ops.NodeId,
     hover: struct { id: ops.NodeId, entered: bool },
     active: struct { id: ops.NodeId, pressed: bool },
@@ -41,7 +46,7 @@ pub const ScriptHooks = struct {
     on_reload: ?*const fn (init_ctx: *anyopaque, eng: *Engine, new_code: []const u8) anyerror!?*anyopaque = null,
 };
 
-const Queued = struct { event: UiEvent, generation: ?u64 };
+const Queued = struct { event: UiEvent, generation: ?u64, timestamp: u64 = 0 };
 
 pub const Engine = struct {
     generation: u64 = 0,
@@ -189,6 +194,7 @@ pub const Engine = struct {
             if (has_binder) BindAdapter.call else null,
         );
         batch.generation = self.generation;
+        batch.wants_frame = self.core.tasks.wantsFrame();
         return batch;
     }
 
@@ -248,7 +254,11 @@ pub const Engine = struct {
     pub fn postSurfaceEvent(self: *Engine, generation: ?u64, ev: UiEvent) void {
         _ = std.c.pthread_mutex_lock(&self.mu);
         defer _ = std.c.pthread_mutex_unlock(&self.mu);
-        self.queue.append(self.alloc, .{ .event = ev, .generation = generation }) catch {
+        self.queue.append(self.alloc, .{
+            .event = ev,
+            .generation = generation,
+            .timestamp = if (ev == .frame) @import("trace.zig").now() else 0,
+        }) catch {
             self.freeEvent(ev);
             return;
         };
@@ -335,10 +345,30 @@ pub const Engine = struct {
         defer events.deinit(self.alloc);
         while (true) {
             _ = std.c.pthread_mutex_lock(&self.mu);
-            while (self.queue.items.len == 0 and self.running) _ = std.c.pthread_cond_wait(&self.cv, &self.mu);
+            const scheduler = &live.engine.core.tasks;
+            const deadline = scheduler.deadline();
+            while (self.queue.items.len == 0 and self.running) {
+                if (deadline) |at| {
+                    const delay = at -| scheduler.now();
+                    if (delay == 0) break;
+                    const relative = std.c.timespec{
+                        .sec = @intCast(@min(delay / std.time.ns_per_s, 86400)),
+                        .nsec = @intCast(delay % std.time.ns_per_s),
+                    };
+                    _ = pthread_cond_timedwait_relative_np(&self.cv, &self.mu, &relative);
+                } else _ = std.c.pthread_cond_wait(&self.cv, &self.mu);
+            }
             std.mem.swap(std.ArrayList(Queued), &self.queue, &events);
             var stopping = !self.running;
             _ = std.c.pthread_mutex_unlock(&self.mu);
+
+            // Include a due wake-up even during sustained input. A successful
+            // reload will drop the previous generation's timer event.
+            if (!stopping and deadline != null and scheduler.now() >= deadline.?) {
+                events.append(self.alloc, .{ .event = .timer, .generation = live.engine.generation }) catch |err| {
+                    live.engine.failure(.runtime, err);
+                };
+            }
 
             // Build results form boundaries between coalesced event groups.
             var start: usize = 0;
@@ -384,14 +414,14 @@ pub const Engine = struct {
                 },
                 else => {},
             }
-            self.handleEventWithHooks(q.event, script);
+            self.handleEventWithHooks(q.event, script, q.timestamp);
             dirty = true;
         }
         self.graph.endBatch();
         if (dirty) _ = self.commitAndSubmitWithHooks(script) catch |err| self.failure(.runtime, err);
     }
 
-    fn handleEventWithHooks(self: *Engine, ev: UiEvent, hook_script_ptr: ?*anyopaque) void {
+    fn handleEventWithHooks(self: *Engine, ev: UiEvent, hook_script_ptr: ?*anyopaque, timestamp: u64) void {
         switch (ev) {
             .press => |id| {
                 self.ui.dispatchPress(id);
@@ -419,13 +449,17 @@ pub const Engine = struct {
                     }
                 }
             },
-            .frame => self.core.advanceFrame(),
+            .timer => self.core.tasks.runTimers(),
+            .frame => {
+                self.core.tasks.runFrame(timestamp);
+                self.core.advanceFrame();
+            },
             .resize => |sz| self.core.setViewport(sz),
             .reload_script, .build_error, .shutdown => {},
         }
     }
 
     fn handleEvent(self: *Engine, ev: UiEvent) void {
-        self.handleEventWithHooks(ev, null);
+        self.handleEventWithHooks(ev, null, if (ev == .frame) self.core.tasks.now() else 0);
     }
 };

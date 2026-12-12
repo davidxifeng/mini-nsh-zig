@@ -9,6 +9,7 @@ const macos = @import("platform/apple/macos.zig");
 pub const Step = union(enum) {
     press: []const u8,
     press_id: []const u8,
+    advance_ms: []const u8,
     next_frame: []const u8,
     scroll_id: []const u8,
     expect_text: []const u8,
@@ -17,6 +18,7 @@ pub const Step = union(enum) {
     expect_absent: []const u8,
 
     pub fn option(arg: []const u8) ?std.meta.Tag(Step) {
+        if (std.mem.eql(u8, arg, "--advance-ms")) return .advance_ms;
         if (std.mem.eql(u8, arg, "--press")) return .press;
         if (std.mem.eql(u8, arg, "--scroll-id")) return .scroll_id;
         if (std.mem.eql(u8, arg, "--press-id")) return .press_id;
@@ -58,18 +60,41 @@ pub const Plan = struct {
         });
     }
 
+    // Visit each deadline so interval counts and timers created by promises
+    // are deterministic even when one step advances many seconds.
+    fn advance(eng: *core.engine.Engine, runtime: ?*mini.js.quickjs.QuickJsRuntime, delta: u64) !void {
+        const tasks = &eng.core.tasks;
+        const end = try std.math.add(u64, tasks.virtual_ns orelse return error.VirtualClockRequired, delta);
+        var turns: usize = 0;
+        while (tasks.deadline()) |at| {
+            if (at > end) break;
+            if (turns >= 100000) return error.TimerLoop;
+            turns += 1;
+            tasks.virtual_ns = @max(at, tasks.virtual_ns.?);
+            _ = try eng.stepEvent(.timer);
+            if (runtime) |rt| try rt.checkCallbacks();
+        }
+        tasks.virtual_ns = end;
+    }
+
     fn execute(self: Plan, eng: *core.engine.Engine, runtime: ?*mini.js.quickjs.QuickJsRuntime) !core.mount.CommitStats {
         for (self.steps.items) |step| {
             if (step == .next_frame) eng.core.paced_lists = true;
         }
         const initial = try eng.commitAndSubmit();
         if (runtime) |rt| try rt.checkCallbacks();
-        if (eng.core.getNode(ops.ROOT_ID).?.children.items.len == 0) return error.EmptyMount;
+
         for (self.steps.items) |step| {
             const label = switch (step) {
                 inline else => |s| s,
             };
+            if (step == .advance_ms) {
+                const ms = try std.fmt.parseInt(u32, label, 10);
+                try advance(eng, runtime, @as(u64, ms) * std.time.ns_per_ms);
+                continue;
+            }
             if (step == .next_frame) {
+                if (runtime != null) try advance(eng, runtime, std.time.ns_per_s / 60);
                 _ = try eng.stepEvent(.frame);
                 if (runtime) |rt| try rt.checkCallbacks();
                 continue;
@@ -156,6 +181,7 @@ pub const Plan = struct {
                 if (runtime) |rt| try rt.checkCallbacks();
             }
         }
+        if (eng.core.getNode(ops.ROOT_ID).?.children.items.len == 0) return error.EmptyMount;
         return initial;
     }
 };

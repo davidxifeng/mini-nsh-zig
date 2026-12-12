@@ -1,4 +1,14 @@
 // Generated with zig build types from src/js/api.zig and src/js/types.d.ts.in.
+declare function setTimeout(handler: (...args: any[]) => void, timeout?: number, ...args: any[]): number;
+declare function setInterval(handler: (...args: any[]) => void, timeout?: number, ...args: any[]): number;
+declare function clearTimeout(id: number | undefined): void;
+declare function clearInterval(id: number | undefined): void;
+declare function queueMicrotask(callback: () => void): void;
+declare function requestAnimationFrame(callback: (time: number) => void): number;
+declare function cancelAnimationFrame(id: number | undefined): void;
+interface Performance { now(): number; readonly timeOrigin: number }
+declare var performance: Performance;
+
 declare module "nsh" {
   export type Dim = number | "auto" | `${number}%`;
   export type Color = string | number;

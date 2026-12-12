@@ -29,6 +29,9 @@ run_case tests/compat/RuntimeTypes.tsx --expect-text Increment --expect-text rea
 run_case tests/compat/Templates.tsx --expect-text 'Static & shared' --expect-text Nested \
   --press-id inside --expect-text 'Changes 1' --press-id toggle --expect-absent 'Static & shared' \
   --expect-absent Nested --press-id toggle --press-id inside --expect-text 'Changes 2'
+run_case tests/compat/Timers.tsx --advance-ms 5 --expect-text 'Log ABmC' --press-id edit \
+  --advance-ms 15 --expect-text 'Log ABmCii' --advance-ms 5 --expect-text 'Log ABmCiinew' \
+  --next-frame --expect-text 'Log ABmCiinew1' --next-frame --expect-text 'Log ABmCiinew12'
 run_case tests/compat/ListSlots.tsx --expect-text Header --expect-text Empty --expect-text Footer \
   --expect-frame 'parent:tail 0 45 200 30' --press-id fill --expect-absent Empty --expect-text Line \
   --expect-frame 'parent:tail 0 150 200 30' --scroll-id 'feed 80' --press-id read --expect-text '1/15' \

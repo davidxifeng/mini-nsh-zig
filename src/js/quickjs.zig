@@ -120,7 +120,13 @@ const TemplateNode = extern struct {
     style: ?*const NshJsStyle,
 };
 
+extern fn qjs_task_run(task: *anyopaque, frame_ms: f64) void;
+extern fn qjs_task_release(task: *anyopaque) void;
+
 const NshJsHostCallbacks = extern struct {
+    schedule: *const fn (?*anyopaque, u8, f64, *anyopaque) callconv(.c) u32,
+    cancel: *const fn (?*anyopaque, u32, u8) callconv(.c) void,
+    clock_ms: *const fn (?*anyopaque) callconv(.c) f64,
     prepare_template: *const fn (?*anyopaque, [*]const TemplateNode, u32) callconv(.c) ?*ops.Template,
     release_template: *const fn (*ops.Template) callconv(.c) void,
     request_layout: *const fn (?*anyopaque) callconv(.c) void,
@@ -231,6 +237,9 @@ pub const QuickJsRuntime = struct {
             .qjs = undefined,
         };
         const cbs = NshJsHostCallbacks{
+            .schedule = cbSchedule,
+            .cancel = cbCancel,
+            .clock_ms = cbClock,
             .prepare_template = cbPrepareTemplate,
             .release_template = cbReleaseTemplate,
             .request_layout = cbRequestLayout,
@@ -270,6 +279,7 @@ pub const QuickJsRuntime = struct {
             .owner_dispose = cbOwnerDispose,
         };
         // 32 MiB VM memory cap (matches NSH sandbox discipline).
+        self.core.tasks.origin = self.core.tasks.now();
         self.qjs = qjs_rt_create(&cbs, self, 32 * 1024 * 1024) orelse return error.OutOfMemory;
         self.core.list_edge = .{ .ptr = self, .queue = queueEdge };
         return self;
@@ -283,6 +293,7 @@ pub const QuickJsRuntime = struct {
         if (self.core.list_edge) |hook| {
             if (hook.ptr == @as(*anyopaque, @ptrCast(self))) self.core.list_edge = null;
         }
+        self.core.tasks.deinit(self.alloc);
         self.edges.deinit(self.alloc);
         qjs_rt_destroy(self.qjs);
         self.signals.deinit(self.alloc);
@@ -697,6 +708,32 @@ pub const QuickJsRuntime = struct {
             else => .press,
         };
         self.core.pushOp(.{ .listen = .{ .id = id, .event = ev, .enabled = enabled != 0 } }) catch {};
+    }
+
+    fn invokeTask(task: *anyopaque, frame_ms: ?f64) void {
+        qjs_task_run(task, frame_ms orelse -1);
+    }
+
+    fn releaseTask(task: *anyopaque) void {
+        qjs_task_release(task);
+    }
+
+    fn cbSchedule(userdata: ?*anyopaque, kind: u8, ms: f64, task: *anyopaque) callconv(.c) u32 {
+        const self = fromPtr(userdata);
+        return self.core.tasks.schedule(self.alloc, ms, kind == 1, kind == 2, .{
+            .ptr = task,
+            .invoke = invokeTask,
+            .release = releaseTask,
+        }) catch 0;
+    }
+
+    fn cbCancel(userdata: ?*anyopaque, id: u32, frame: u8) callconv(.c) void {
+        fromPtr(userdata).core.tasks.cancel(id, frame != 0);
+    }
+
+    fn cbClock(userdata: ?*anyopaque) callconv(.c) f64 {
+        const tasks = &fromPtr(userdata).core.tasks;
+        return tasks.millis(tasks.now());
     }
 
     fn cbSetListConfig(userdata: ?*anyopaque, list_id: u32, item_count: u32, item_height: f32, overscan: u32, height_mode: u8, initial_end: u8, initial_index: u32, prepend: u32, start: f32, end: f32) callconv(.c) void {
