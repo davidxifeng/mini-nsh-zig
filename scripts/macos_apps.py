@@ -4,6 +4,7 @@ Use --entries for an additional strict check of the real App.tsx graphs.
 Only the isolated fixtures run, never application startup or external services.
 """
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 import shutil
 import struct
@@ -15,6 +16,7 @@ from PIL import Image
 repo = Path(__file__).resolve().parents[1]
 parser = argparse.ArgumentParser()
 parser.add_argument("--apps", type=Path, default=repo.parent)
+parser.add_argument("--syntax", action="store_true", help="check emitted JS of each application source with Node")
 parser.add_argument("--entries", action="store_true")
 parser.add_argument("--bin", type=Path, default=repo / "zig-out/bin/mini-nsh-zig")
 args = parser.parse_args()
@@ -107,6 +109,34 @@ def icon_pixels(archive):
             assert (high > 200 if dark else low < 65), (dark, low, high)
 
 
+def syntax():
+    # Parse only. No application module or native dependency is executed.
+    # Keep the check separate from the full entry graph to show all failures.
+    def check(path):
+        lower = subprocess.run([app, "--tsx", path, "--dump-js"], capture_output=True, timeout=30)
+        if lower.returncode:
+            return lower.stderr
+        parse = subprocess.run(["node", "--input-type=module", "--check"], input=lower.stderr,
+                               capture_output=True, timeout=30)
+        return parse.stderr if parse.returncode else None
+
+    failed = 0
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        for name in ("sakura", "livliv-nsh", "mymd"):
+            base = apps / name
+            paths = [base / "App.tsx", *sorted(p for p in (base / "src").rglob("*")
+                    if p.suffix in (".ts", ".tsx") and not p.name.endswith((".test.ts", ".test.tsx", ".d.ts")))]
+            errors = 0
+            for path, error in zip(paths, pool.map(check, paths)):
+                if error is not None:
+                    print(path, error.decode(errors="replace")[:800])
+                    errors += 1
+            print(f"{name} syntax {len(paths) - errors}/{len(paths)}", flush=True)
+            failed += errors
+    if failed:
+        raise SystemExit(f"invalid emitted modules: {failed}")
+
+
 def entries(directory):
     failed = []
     for name in ("sakura", "livliv-nsh", "mymd"):
@@ -188,5 +218,7 @@ mount(() => <View style={{backgroundColor:"#808080"}} onPress={() => setColorSch
 </View>);
 """, ["--expect-text", "#16181fff", "--press-id", "dark", "--expect-text", "#eef1f8ff"],
           lambda root: copy(root, "livliv-nsh", "nsh.json", "theme.json", "src/ui/Icon.tsx"), icon_pixels)
+    if args.syntax:
+        syntax()
     if args.entries:
         entries(directory)

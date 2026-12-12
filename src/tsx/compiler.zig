@@ -317,13 +317,25 @@ const Parser = struct {
         }
         if (self.looksLikeTypeDecl("type")) {
             self.pos += "type".len;
-            var brace_depth: usize = 0;
             while (self.pos < self.src.len) {
                 const c = self.src[self.pos];
-                if (c == '{') brace_depth += 1 else if (c == '}' and brace_depth > 0) brace_depth -= 1 else if (c == ';' and brace_depth == 0) {
-                    self.pos += 1;
-                    break;
-                } else if (c == '\n' and brace_depth == 0) {
+                switch (c) {
+                    '(', '[', '{' => {
+                        self.skipBalanced(c, if (c == '(') ')' else if (c == '[') ']' else '}');
+                        continue;
+                    },
+                    '<' => if (self.skipTypeArgs()) continue,
+                    '"', '\'', '`' => {
+                        self.skipQuoted();
+                        continue;
+                    },
+                    ';' => {
+                        self.pos += 1;
+                        break;
+                    },
+                    else => {},
+                }
+                if (c == '\n') {
                     // Check if next non-space starts a new statement or `|`.
                     var look = self.pos + 1;
                     while (look < self.src.len and (self.src[look] == ' ' or self.src[look] == '\t')) : (look += 1) {}
@@ -365,6 +377,18 @@ const Parser = struct {
         const start = self.pos;
         self.pos += 6;
         try self.skipWsAndComments(null);
+        var default: ?[]const u8 = null;
+        if (importing and isIdentStart(self.peek() orelse 0)) {
+            const name = self.word();
+            try self.skipWsAndComments(null);
+            if (self.peek() != ',') {
+                self.pos = start;
+                return false;
+            }
+            default = name;
+            self.pos += 1;
+            try self.skipWsAndComments(null);
+        }
         const star = importing and self.peek() == '*';
         if (!star and self.peek() != '{') {
             self.pos = start;
@@ -414,7 +438,7 @@ const Parser = struct {
             try self.skipWsAndComments(null);
         }
         const native = importing and (self.startsWith("\"nsh\"") or self.startsWith("'nsh'"));
-        if (elided and bindings.items.len == 0) {
+        if (default == null and elided and bindings.items.len == 0) {
             if (from) {
                 const quote = self.peek() orelse return error.UnexpectedEof;
                 if (quote != '\'' and quote != '"') return error.InvalidSyntax;
@@ -430,6 +454,15 @@ const Parser = struct {
         }
         self.pos = end;
         try out.appendSlice(self.alloc, self.src[start .. start + 6]);
+        if (default) |name| {
+            if (isUpper(name[0])) try self.tags.put(self.alloc, name, "");
+            try out.print(self.alloc, " {s}", .{name});
+            if (bindings.items.len == 0) {
+                self.jsx_allowed = false;
+                return true;
+            }
+            try out.append(self.alloc, ',');
+        }
         try out.appendSlice(self.alloc, if (star) " " else " { ");
         for (bindings.items, 0..) |b, i| {
             if (i != 0) try out.appendSlice(self.alloc, ", ");
@@ -459,7 +492,8 @@ const Parser = struct {
     // Skip balanced type constructs without consuming the next JS operator,
     // arrow body, JSX delimiter or automatic semicolon.
     fn skipTypeExpr(self: *Parser, context: TypeContext) void {
-        const start = self.pos;
+        var operand = true;
+        var function_params = false;
         while (self.peek()) |c| {
             switch (c) {
                 ' ', '\t', '\r' => self.pos += 1,
@@ -472,29 +506,57 @@ const Parser = struct {
                     }
                 },
                 '{' => {
-                    if (context == .result and self.pos != start) return;
+                    if (context == .result and !operand) return;
                     self.skipBalanced('{', '}');
+                    operand = false;
+                    function_params = false;
                 },
-                '[' => self.skipBalanced('[', ']'),
-                '(' => self.skipBalanced('(', ')'),
+                '[' => {
+                    self.skipBalanced('[', ']');
+                    operand = false;
+                    function_params = false;
+                },
+                '(' => {
+                    const pos = self.pos;
+                    self.skipBalanced('(', ')');
+                    // A function returning a callback and an arrow annotated
+                    // with a parenthesized result both have a following =>.
+                    const args = self.src[pos + 1 .. @max(pos + 1, self.pos - 1)];
+                    function_params = std.mem.trim(u8, args, " \t\r\n").len == 0 or std.mem.indexOfScalar(u8, args, ':') != null;
+                    operand = false;
+                },
                 '<' => if (!self.skipTypeArgs()) return,
-                '"', '\'', '`' => self.skipQuoted(),
+                '"', '\'', '`' => {
+                    self.skipQuoted();
+                    operand = false;
+                    function_params = false;
+                },
+                '-' => {
+                    if (!operand or !std.ascii.isDigit(self.peekAt(1) orelse 0)) return;
+                    self.pos += 1;
+                },
                 '/' => {
                     if (self.peekAt(1) != '/' and self.peekAt(1) != '*') return;
                     self.skipWsAndComments(null) catch unreachable;
                 },
                 '=' => {
-                    if (context != .annotation or self.peekAt(1) != '>') return;
+                    if (self.peekAt(1) != '>' or (context != .annotation and !function_params)) return;
                     self.pos += 2;
+                    operand = true;
+                    function_params = false;
                 },
                 '&', '|' => {
                     if (self.peekAt(1) == c) return;
                     self.pos += 1;
+                    operand = true;
+                    function_params = false;
                 },
                 '.' => self.pos += 1,
                 else => {
                     if (!isIdentChar(c)) return;
-                    _ = self.word();
+                    const word_type = self.word();
+                    operand = std.mem.eql(u8, word_type, "is");
+                    function_params = false;
                 },
             }
         }
@@ -799,7 +861,7 @@ const Parser = struct {
                 continue;
             }
 
-            if (self.nesting.items.len == base and (c == 'i' or c == 'e' or c == 't')) {
+            if (prev != '.' and self.nesting.items.len == base and (c == 'i' or c == 'e' or c == 't')) {
                 if (try self.namedBindings(out)) continue;
                 if (self.skipInterfaceOrTypeDecl()) {
                     self.jsx_allowed = true;
@@ -898,7 +960,7 @@ const Parser = struct {
                 if (prev != '.' and (!self.jsx_allowed or prev == '}') and (std.mem.eql(u8, ident, "as") or std.mem.eql(u8, ident, "satisfies"))) {
                     const save = self.pos;
                     self.skipWs();
-                    if (self.peek() != null and (isIdentStart(self.peek().?) or self.peek() == '{' or self.peek() == '[')) {
+                    if (self.peek() != null and (isIdentChar(self.peek().?) or std.mem.indexOfScalar(u8, "{[(\"'`-", self.peek().?) != null)) {
                         self.skipTypeExpr(.assertion);
                         continue;
                     }
@@ -997,35 +1059,36 @@ const Parser = struct {
                 can_assert = !statement;
                 continue;
             }
-            if (c == '{') {
-                try self.nesting.append(self.alloc, if (class_header) (if (derived) @as(u8, 'D') else 'C') else '{');
-                derived = false;
-                class_header = false;
+            if (c == '{' or c == '[') {
+                // Mark possible binding patterns once, on entry. Their inner
+                // property renames and default expressions remain JS.
+                const pattern = binding or ((scope == '(' or scope == 'P') and (prev == '(' or prev == ','));
+                const kind: u8 = if (c == '{' and class_header) (if (derived) 'D' else 'C') else if (pattern) 'p' else c;
+                try self.nesting.append(self.alloc, kind);
+                if (c == '{') {
+                    derived = false;
+                    class_header = false;
+                }
                 try out.append(self.alloc, c);
                 self.pos += 1;
                 self.jsx_allowed = true;
                 continue;
             }
-            if (c == '}') {
+            if (c == '}' or c == ']') {
                 if (self.nesting.items.len > base) _ = self.nesting.pop();
                 try out.append(self.alloc, c);
                 self.pos += 1;
-                self.jsx_allowed = true;
-                continue;
-            }
-            if (c == '[') {
-                try self.nesting.append(self.alloc, '[');
-                try out.append(self.alloc, c);
-                self.pos += 1;
-                self.jsx_allowed = true;
-                continue;
-            }
-            if (c == ']') {
-                if (self.nesting.items.len > base) _ = self.nesting.pop();
-                try out.append(self.alloc, c);
-                self.pos += 1;
-                self.jsx_allowed = false;
-                can_assert = true;
+                if (scope == 'p') {
+                    const save = self.pos;
+                    self.skipWs();
+                    if (self.peek() == ':') {
+                        self.pos += 1;
+                        self.skipWs();
+                        self.skipTypeExpr(.annotation);
+                    } else self.pos = save;
+                }
+                self.jsx_allowed = c == '}';
+                can_assert = c == ']';
                 continue;
             }
 
@@ -1182,7 +1245,7 @@ const Parser = struct {
         }
 
         while (self.pos < self.src.len) {
-            self.skipWs();
+            try self.skipWsAndComments(null);
             if (self.startsWith("/>") or self.peek() == '>') break;
 
             if (self.peek() == '{') {

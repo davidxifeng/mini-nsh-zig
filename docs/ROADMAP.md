@@ -41,6 +41,7 @@ Build a full-featured, Zig-first UI framework inspired by [Native Shell](https:/
 - [x] Replay the NSH context, template and ref scripts headlessly with frame checks and post-layout measurement.
 - [x] Route a main desktop window through the mount batch. Support title, default and minimum size, hidden title bars, activation and reactive content size.
 - [x] Support global If and Each function children, stable signal callbacks and keyed row accessors across replacement and reorder.
+- [x] Check emitted JavaScript for the three macOS apps module by module. Cover default imports with type specifiers, callback returns, type guards, annotated patterns, literal unions and JSX property comments.
 - [ ] Extend lexical binding resolution, control-flow props and compatibility coverage to more NSH examples.
 - [x] Package project themes and track token and appearance reads. Exercise the Sakura ASIST presets and all three application palettes.
 - [x] Bundle named assets alongside code and load JSON modules, image metadata and media URLs.

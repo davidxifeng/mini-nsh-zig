@@ -21,6 +21,7 @@ run_case tests/compat/Exports.tsx --expect-text 'Exports checked' \
   --press 'Exports checked' --expect-text 'Native handler checked'
 run_case tests/compat/Syntax.tsx --expect-text '(draft)' --expect-text ready --press Update \
   --expect-text updated --expect-text 'Count 2' --expect-absent ready
+run_case tests/compat/Patterns/App.tsx --expect-text 'value 8' --press-id update --expect-text 'value 6'
 run_case tests/compat/Assertions.tsx --expect-text READY --press-id assertions --expect-text ready
 run_case tests/compat/Generics.tsx --expect-text ready5 --press-id generic --expect-text ready6
 run_case tests/compat/Declarations.tsx --expect-text "Count 4!/5"
