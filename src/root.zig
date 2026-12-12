@@ -527,6 +527,61 @@ test "engine: dedicated engine thread isolates core/quickjs and coalesces events
     try testing.expectEqual(@as(f32, 430), eng.core.viewport.w);
 }
 
+test "zIndex changes one native insertion without moving flex siblings or remeasuring text" {
+    const alloc = testing.allocator;
+    var te = core.mount.MockTextEngine{};
+    var rec = RecordingSink.init(alloc);
+    defer rec.deinit(te.engine());
+    var eng = try core.engine.Engine.init(alloc, .{ .w = 320, .h = 200 }, te.engine(), rec.sink());
+    defer eng.deinit();
+
+    for (2..5) |i| {
+        const id: u32 = @intCast(i);
+        try eng.core.pushOp(.{ .create = .{ .id = id, .tag = if (id == 3) .text else .view } });
+        if (id == 3) try eng.core.pushOp(.{ .set_text = .{ .id = id, .text = "floating caption" } });
+        if (id == 2) try eng.core.pushOp(.{ .set_style = .{ .id = id, .style = .{ .z_index = 5 } } });
+        try eng.core.pushOp(.{ .insert = .{ .parent = 1, .child = id, .before = null } });
+    }
+    _ = try eng.commitAndSubmit();
+    var inserts: u32 = 0;
+    for (rec.lastBatch().items) |item| {
+        if (item != .insert) continue;
+        inserts += 1;
+        try testing.expectEqual(inserts + 1, item.insert.child);
+        try testing.expectEqual(@as(?u32, if (inserts == 1) null else 2), item.insert.before);
+    }
+    try testing.expectEqual(3, inserts);
+    const Change = struct { id: u32, z: i32, before: ?u32 };
+    for ([_]Change{
+        .{ .id = 3, .z = 9, .before = null },
+        .{ .id = 3, .z = 5, .before = null },
+        .{ .id = 2, .z = -1, .before = 4 },
+        .{ .id = 2, .z = 0, .before = 4 },
+        .{ .id = 3, .z = 0, .before = 4 },
+    }) |change| {
+        try eng.core.pushOp(.{ .set_style = .{ .id = change.id, .style = .{ .z_index = change.z } } });
+        const stats = try eng.commitAndSubmit();
+        try testing.expect(!stats.layout_ran);
+        try testing.expectEqual(0, stats.text_measures);
+        try testing.expectEqual(1, stats.items_emitted);
+        const item = rec.lastBatch().items[0].insert;
+        try testing.expectEqual(change.id, item.child);
+        try testing.expectEqual(change.before, item.before);
+        try testing.expectEqualSlices(u32, &.{ 2, 3, 4 }, eng.core.getNode(1).?.children.items);
+    }
+    try testing.expectEqual(0, eng.core.getNode(1).?.ranked_children);
+
+    try eng.core.pushOp(.{ .set_class = .{ .id = 2, .class_name = "z-20 z-auto" } });
+    try eng.core.pushOp(.{ .set_class = .{ .id = 4, .class_name = "-z-10" } });
+    try eng.core.pushOp(.{ .insert = .{ .parent = 2, .child = 4, .before = null } });
+    _ = try eng.commitAndSubmit();
+    try testing.expectEqual(0, eng.core.getNode(1).?.ranked_children);
+    try testing.expectEqual(1, eng.core.getNode(2).?.ranked_children);
+    try eng.core.pushOp(.{ .delete = .{ .id = 4 } });
+    _ = try eng.commitAndSubmit();
+    try testing.expectEqual(0, eng.core.getNode(2).?.ranked_children);
+}
+
 test "nested Text moves playback boundaries without child views, measuring or flex layout" {
     const alloc = testing.allocator;
     var te = core.mount.MockTextEngine{};

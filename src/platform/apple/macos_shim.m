@@ -1057,9 +1057,37 @@ void macos_view_insert(NshMacSurface* surface, uint32_t parent_id, uint32_t chil
     if (!parent || !child) return;
 
     if (surface->selection) selection_changed(surface,child);
+    // A zIndex change only reorders siblings. Keep the same attached
+    // views so AppKit retains the field editor and first responder.
+    NSView *container = parent.scrollContainer ?: (NSView *)parent;
+    if (child.superview == container && child.tagKind != 5 && child.tagKind != 10 && !is_dialog(child)) {
+        NSView *before = has_before ? surface->views[@(before_id)] : nil;
+        if (before.superview != container) before = nil;
+        NSArray<NSView *> *siblings = container.subviews;
+        if (!before) {
+            for (NSView *view in siblings) {
+                if (view == surface->errorOverlay || is_dialog(view) ||
+                    ([view isKindOfClass:NshHostView.class] && ((NshHostView *)view).tagKind == 10)) {
+                    before = view;
+                    break;
+                }
+            }
+        }
+        NSUInteger from = [siblings indexOfObjectIdenticalTo:child];
+        NSUInteger to = before ? [siblings indexOfObjectIdenticalTo:before] : siblings.count;
+        if (from < to) to--;
+        if (from != to) {
+            NSMutableArray *order = [siblings mutableCopy];
+            [order removeObjectAtIndex:from];
+            [order insertObject:child atIndex:to];
+            container.subviews = order;
+        }
+        return;
+    }
     if (child.superview != nil) {
         [child removeFromSuperview];
     }
+    if (surface->selection) selection_changed(surface,parent);
 
     NshHostView *root = portal_root == 1 ? surface->root_view : surface->views[@(portal_root)];
     if (is_dialog(child)) {
@@ -1076,7 +1104,7 @@ void macos_view_insert(NshMacSurface* surface, uint32_t parent_id, uint32_t chil
     }
     NSView* targetParent = (child.tagKind == 5 || is_dialog(child))
         ? (NSView*)root
-        : ((parent.scrollContainer != nil) ? (NSView*)parent.scrollContainer : (NSView*)parent);
+        : container;
 
     if (child.tagKind == 10) {
         child.popupOwner = parent;
@@ -1119,7 +1147,6 @@ void macos_view_insert(NshMacSurface* surface, uint32_t parent_id, uint32_t chil
         [targetParent addSubview:child positioned:NSWindowBelow relativeTo:surface->errorOverlay];
     else
         [targetParent addSubview:child];
-    if (surface->selection) selection_changed(surface,child);
 }
 
 static void detach_view(NshMacSurface *surface, NshHostView *v) {

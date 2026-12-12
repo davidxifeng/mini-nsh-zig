@@ -31,6 +31,7 @@ const Node = struct {
     list_slot: ?u32 = null,
     parent: ?ops.NodeId = null,
     children: std.ArrayList(ops.NodeId) = .empty,
+    ranked_children: u32 = 0,
 
     style: ops.Style = .{},
     class_parsed: ?tailwind.ParsedClasses = null,
@@ -82,6 +83,16 @@ const Node = struct {
     input_placeholder_dirty: bool = false,
     input_max_length_dirty: bool = false,
     input_style_dirty: bool = false,
+
+    fn rank(self: *const Node) i32 {
+        return if (self.tag.isOverlay() or self.tag == .span) 0 else self.style.z_index orelse 0;
+    }
+
+    fn unlink(self: *Node, child: *const Node) void {
+        removeFromList(&self.children, child.id);
+        self.children_dirty = true;
+        if (child.rank() != 0) self.ranked_children -= 1;
+    }
 
     fn resolveVisual(self: *const Node) ops.VisualStyle {
         var out = ops.VisualStyle{
@@ -319,14 +330,14 @@ pub const Core = struct {
         } else if (self.themed.fetchRemove(id)) |old| self.alloc.free(old.value);
     }
 
-    fn refreshTheme(self: *Core) !void {
+    fn refreshTheme(self: *Core, items: *std.ArrayList(mount.MountItem)) !void {
         if (!self.theme_dirty) return;
         var it = self.themed.iterator();
         while (it.next()) |binding| {
             const id = binding.key_ptr.*;
             const node = self.getNodeMut(id) orelse continue;
             node.class_parsed = tailwind.parseWithTheme(binding.value_ptr.*, &self.theme);
-            try self.applyEffectiveStyle(id);
+            try self.applyEffectiveStyle(id, items);
         }
         self.theme_dirty = false;
     }
@@ -759,7 +770,7 @@ pub const Core = struct {
             owned_strings.deinit(self.alloc);
         }
 
-        try self.refreshTheme();
+        try self.refreshTheme(&items);
         var ops_applied = self.pending_ops.items.len;
         for (self.pending_ops.items) |op| {
             try self.applyOp(op, &items, &owned_strings);
@@ -876,7 +887,7 @@ pub const Core = struct {
                     bf(bind_ctx, self.pending_list_binds.items);
                     if (self.timing) |t| t.bind += trace.now() -| bind_start;
                     self.pending_list_binds.clearRetainingCapacity();
-                    try self.refreshTheme();
+                    try self.refreshTheme(&items);
                     ops_applied += self.pending_ops.items.len;
                     for (self.pending_ops.items) |op| {
                         try self.applyOp(op, &items, &owned_strings);
@@ -1155,9 +1166,11 @@ pub const Core = struct {
             while (cursor != next_parent) {
                 const parent = nodes[cursor].parent orelse break;
                 if (parent >= cursor) return error.InvalidTemplateParent;
-                const siblings = &self.slots.items[base + parent].?.children;
-                try siblings.append(self.alloc, base + cursor);
-                items.appendAssumeCapacity(.{ .insert = .{ .parent = base + parent, .child = base + cursor, .before = null } });
+                const owner = &self.slots.items[base + parent].?;
+                const child = &self.slots.items[base + cursor].?;
+                try owner.children.append(self.alloc, child.id);
+                if (child.rank() != 0) owner.ranked_children += 1;
+                items.appendAssumeCapacity(.{ .insert = .{ .parent = owner.id, .child = child.id, .before = if (owner.ranked_children == 0) null else self.stackBefore(owner, child, null) } });
                 cursor = parent;
             }
         }
@@ -1206,6 +1219,32 @@ pub const Core = struct {
             node.events_dirty = true;
         }
         self.descriptions_dirty = false;
+    }
+
+    // Taffy, focus and accessibility retain logical child order. Only the
+    // mount stream sees the stable ordering by (zIndex, logical position).
+    // The common case needs no sibling scan, allocation or sort.
+    fn stackBefore(self: *const Core, parent: *const Node, child: *const Node, before: ?ops.NodeId) ?ops.NodeId {
+        if (child.tag.isOverlay()) return before;
+        const z = child.rank();
+        var candidate: ?ops.NodeId = null;
+        var best: i32 = std.math.maxInt(i32);
+        var after = false;
+        for (parent.children.items) |id| {
+            if (id == child.id) {
+                after = true;
+                continue;
+            }
+            const sibling = self.getNode(id) orelse continue;
+            if (sibling.tag.isOverlay()) continue;
+            const rank = sibling.rank();
+            if (rank == z and after) return id;
+            if (rank > z and (candidate == null or rank < best)) {
+                candidate = id;
+                best = rank;
+            }
+        }
+        return candidate;
     }
 
     fn applyOp(self: *Core, op: ops.Op, items: *std.ArrayList(mount.MountItem), owned_strings: *std.ArrayList([]u8)) !void {
@@ -1298,8 +1337,7 @@ pub const Core = struct {
                 // Detach from old parent if already mounted.
                 if (child.parent) |old_pid| {
                     if (self.getNodeMut(old_pid)) |old_p| {
-                        removeFromList(&old_p.children, ins.child);
-                        old_p.children_dirty = true;
+                        old_p.unlink(child);
                         if (child.tag == .span) self.dirtyParagraph(old_pid);
                     }
                 }
@@ -1319,15 +1357,15 @@ pub const Core = struct {
                 if (child.tag == .span) return self.dirtyParagraph(ins.parent);
                 parent.children_dirty = true;
                 self.markLayoutDirtyForNode(ins.parent);
-                try items.append(self.alloc, .{ .insert = .{ .parent = ins.parent, .child = ins.child, .before = ins.before } });
+                if (child.rank() != 0) parent.ranked_children += 1;
+                try items.append(self.alloc, .{ .insert = .{ .parent = ins.parent, .child = ins.child, .before = if (parent.ranked_children == 0) ins.before else self.stackBefore(parent, child, ins.before) } });
             },
             .remove => |rem| {
                 self.choices_dirty = true;
                 const node = self.getNodeMut(rem.id) orelse return;
                 if (node.parent) |pid| {
                     if (self.getNodeMut(pid)) |p| {
-                        removeFromList(&p.children, rem.id);
-                        p.children_dirty = true;
+                        p.unlink(node);
                     }
                     node.parent = null;
                     if (node.tag == .span) return self.dirtyParagraph(pid);
@@ -1352,8 +1390,7 @@ pub const Core = struct {
                     const parent_id_opt = n.parent;
                     if (parent_id_opt) |pid| {
                         if (self.getNodeMut(pid)) |p| {
-                            removeFromList(&p.children, del.id);
-                            p.children_dirty = true;
+                            p.unlink(n);
                         }
                     }
                     if (n.scroll_content_taffy_id) |ctid| {
@@ -1382,7 +1419,7 @@ pub const Core = struct {
             .set_style => |ss| {
                 const node = self.getNodeMut(ss.id) orelse return;
                 node.inline_style = ss.style;
-                try self.applyEffectiveStyle(ss.id);
+                try self.applyEffectiveStyle(ss.id, items);
             },
             .set_class => |sc| {
                 const node = self.getNodeMut(sc.id) orelse return;
@@ -1390,7 +1427,7 @@ pub const Core = struct {
                 if (parsed.uses_theme or self.themed.count() != 0)
                     try self.bindTheme(sc.id, if (parsed.uses_theme) sc.class_name else null);
                 node.class_parsed = parsed;
-                try self.applyEffectiveStyle(sc.id);
+                try self.applyEffectiveStyle(sc.id, items);
             },
             .set_state_style => |st_op| {
                 const node = self.getNodeMut(st_op.id) orelse return;
@@ -1423,7 +1460,7 @@ pub const Core = struct {
                     const h = if (std.math.isFinite(si.height)) @max(0, si.height) else 0;
                     if (w != node.image_size.w or h != node.image_size.h) {
                         node.image_size = .{ .w = w, .h = h };
-                        try self.applyEffectiveStyle(si.id);
+                        try self.applyEffectiveStyle(si.id, items);
                     }
                     if (!std.mem.eql(u8, node.image_src, src)) {
                         if (node.image_src.len > 0) self.alloc.free(node.image_src);
@@ -2162,7 +2199,7 @@ pub const Core = struct {
         return style;
     }
 
-    fn applyEffectiveStyle(self: *Core, id: ops.NodeId) !void {
+    fn applyEffectiveStyle(self: *Core, id: ops.NodeId, items: *std.ArrayList(mount.MountItem)) !void {
         const node = self.getNodeMut(id) orelse return;
         const old_style = node.style;
         var merged = effectiveStyle(node.class_parsed, node.inline_style);
@@ -2179,7 +2216,19 @@ pub const Core = struct {
                 if (merged.height == .auto) merged.height = .{ .px = if (merged.width == .px) merged.width.px * size.h / size.w else size.h };
             }
         }
+        const previous = node.rank();
         node.style = merged;
+        if (node.rank() != previous) {
+            if (node.parent) |pid| {
+                const parent = self.getNodeMut(pid) orelse return;
+                if (previous == 0) parent.ranked_children += 1;
+                if (node.rank() == 0) parent.ranked_children -= 1;
+                // When the last ranked child returns to zero, recover its
+                // logical successor even though future inserts are unranked.
+                const next = self.stackBefore(parent, node, null);
+                try items.append(self.alloc, .{ .insert = .{ .parent = pid, .child = id, .before = next } });
+            }
+        }
         if (node.tag == .span) return self.dirtyParagraph(id);
         if (node.tag == .text and node.children.items.len != 0) node.children_dirty = true;
         if (!old_style.layoutEql(merged)) {
@@ -2229,8 +2278,9 @@ pub const Core = struct {
             // A list's own style participates in its parent's layout.
             self.markLayoutDirtyForNode(if (node.tag == .list) node.parent orelse id else id);
         }
+        // emitSubtreeDiffs compares hover, active and focus tracking
+        // independently. A stacking change needs no listener refresh.
         node.visual_dirty = true;
-        node.events_dirty = true;
         if (node.tag == .text) {
             if (!old_style.text_color.eql(merged.text_color) or
                 old_style.font_size != merged.font_size or
@@ -2262,6 +2312,7 @@ pub const Core = struct {
 fn mergeInlineStyle(base: ops.Style, inl: ops.Style) ops.Style {
     var out = base;
     const def = ops.Style{};
+    if (inl.z_index) |z| out.z_index = z;
     if (inl.user_select != .unspecified) out.user_select = inl.user_select;
     if (inl.overflow != .unspecified) out.overflow = inl.overflow;
     if (inl.pointer_events != .inherit) out.pointer_events = inl.pointer_events;

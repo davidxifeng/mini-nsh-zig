@@ -151,6 +151,20 @@ fn applyBaseToken(resolver: Resolver, out: *ParsedClasses, tok: []const u8) void
     } else if (std.mem.eql(u8, tok, "hidden")) {
         out.style.display = .none;
         out.has_display = true;
+    } else if (std.mem.startsWith(u8, tok, "z-") or std.mem.startsWith(u8, tok, "-z-")) {
+        const negative = tok[0] == '-';
+        var raw = if (negative) tok[3..] else tok[2..];
+        if (!negative and std.mem.eql(u8, raw, "auto")) {
+            out.style.z_index = 0;
+            return;
+        }
+        if (raw.len > 2 and raw[0] == '[' and raw[raw.len - 1] == ']') {
+            raw = raw[1 .. raw.len - 1];
+        } else {
+            for (raw) |c| if (!std.ascii.isDigit(c)) return;
+        }
+        const z = std.fmt.parseInt(i32, raw, 10) catch return;
+        out.style.z_index = if (negative) 0 -| z else z;
     } else if (std.mem.cutPrefix(u8, tok, "select-")) |mode| {
         out.style.user_select = std.meta.stringToEnum(ops.UserSelect, mode) orelse return;
     } else if (std.mem.eql(u8, tok, "overflow-hidden") or std.mem.eql(u8, tok, "overflow-clip")) {

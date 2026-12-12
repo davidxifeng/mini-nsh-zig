@@ -747,6 +747,11 @@ static void parse_style_obj(JSContext* ctx, JSValue obj, NshJsStyle* st) {
                                              "start","end","self-start","self-end","normal",NULL};
     uint8_t option;
     if (style_enum(ctx,obj,"flexDirection",directions,&st->flex_direction)) st->has_flex_direction = 1;
+    float z;
+    if (read_f32_prop(ctx,obj,"zIndex",&z) && isfinite(z)) {
+        st->has_z_index = 1;
+        st->z_index = (int32_t)fmin(INT32_MAX,fmax(INT32_MIN,z));
+    }
     if (style_enum(ctx,obj,"userSelect",selection,&option)) st->user_select = option + 1;
     if (style_enum(ctx,obj,"overflow",clipping,&option)) st->overflow = option + 1;
     if (style_enum(ctx,obj,"flexWrap",wraps,&option)) st->flex_wrap = option + 1;

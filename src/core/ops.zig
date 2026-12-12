@@ -251,6 +251,7 @@ pub const Style = struct {
     pointer_events: PointerEvents = .inherit,
     overflow: Overflow = .unspecified,
     user_select: UserSelect = .unspecified,
+    z_index: ?i32 = null,
     // Layout
     absolute: ?bool = null,
     // Clockwise from top. Distinguish an unspecified edge from explicit auto.

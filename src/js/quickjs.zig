@@ -415,6 +415,8 @@ const NshJsStyle = extern struct {
     flex_wrap: u8,
     overflow: u8,
     user_select: u8,
+    has_z_index: u8,
+    z_index: i32,
     margin_kind: [4]u8,
     margin: [4]f32,
 
@@ -1335,6 +1337,7 @@ pub const QuickJsRuntime = struct {
         }
         if (js_st.has_flex_grow != 0) style.flex_grow = js_st.flex_grow;
         if (js_st.has_flex_shrink != 0) style.flex_shrink = js_st.flex_shrink;
+        if (js_st.has_z_index != 0) style.z_index = js_st.z_index;
         if (js_st.user_select != 0) style.user_select = @fromBackingInt(js_st.user_select);
         if (js_st.overflow != 0) style.overflow = @fromBackingInt(js_st.overflow);
         style.pointer_events = std.enums.fromInt(ops.PointerEvents, js_st.pointer_events) orelse .inherit;

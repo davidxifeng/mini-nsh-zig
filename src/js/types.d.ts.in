@@ -427,6 +427,7 @@ declare module "nsh" {
     display?: "flex" | "block" | "none";
     flexDirection?: "row" | "column" | "row-reverse" | "column-reverse";
     overflow?: "visible" | "hidden";
+    zIndex?: number;
     userSelect?: "auto" | "none" | "text";
     flexWrap?: "nowrap" | "wrap" | "wrap-reverse";
     justifyContent?: "flex-start" | "flex-end" | "center" | "space-between" | "space-around" | "space-evenly";

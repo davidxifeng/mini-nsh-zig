@@ -103,6 +103,12 @@ run_case tests/compat/NestedText.tsx --viewport 320x200 \
   --editor 'conditional {"span":{"at":3,"bold":true}}' --press-id next \
   --editor 'conditional {"expect":"声🌸桜音","span":{"at":4,"bold":true}}' --press-id next \
   --editor 'conditional {"expect":"声🌸桜音","span":{"at":4,"bold":false}}'
+run_case tests/compat/Stacking.tsx --viewport 240x240 \
+  --expect-hit 'b 20 20' --expect-hit 'top 20 100' --click '20 20' --expect-text b \
+  --focus-id a --expect-text focused --press-id raise --expect-text focused \
+  --expect-hit 'a 20 20' --click '20 20' --expect-text a --press-id reset \
+  --expect-hit 'b 20 20' --press-id raise --press-id lower --expect-hit 'b 20 20' \
+  --expect-frame 'a 0 0 100 70' --expect-hit 'top 20 100'
 run_case tests/compat/Overflow.tsx --viewport 240x240 \
   --expect-layer 'box clipped 1' --expect-frame 'child 0 0 120 40' --expect-layer 'rounded clipped 0' \
   --expect-layer 'static clipped 1' --expect-layer 'utility clipped 1' --expect-layer 'viewport clipped 1' \
