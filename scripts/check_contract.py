@@ -81,3 +81,21 @@ const wrong = <View onChange={() => {}} />;
     module.write_text("stale")
     check(root)
     assert config.read_text() == custom and module.read_bytes() == declared
+
+# Explicit opt-in because this test downloads two fresh platform packages.
+if os.environ.get("MINI_NSH_TEST_INSTALL") == "1":
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        (root / "App.tsx").write_text('import { Text } from "nsh"; const page = <Text>ok</Text>;')
+        cache = root / "cache"
+        env = dict(os.environ, MINI_NSH_CACHE=str(cache))
+        env.pop("NSH_TSC", None)
+        argv = [app, "check", root, "--format", "json"]
+        jobs = [subprocess.Popen(argv, env=env, stdout=subprocess.PIPE) for _ in range(2)]
+        reports = [json.loads(job.communicate(timeout=150)[0]) for job in jobs]
+        assert all(r["ok"] for r in reports), [r["diagnostics"][:1] for r in reports]
+        assert all(job.returncode == 0 for job in jobs)
+        packages = list((cache / ".mini-nsh-zig").iterdir())
+        assert len(packages) == 1 and (packages[0] / "lib/tsc").is_file()
+        # Force a failing proxy for curl. A cached check must not need the network.
+        check(root, env=dict(env, https_proxy="http://127.0.0.1:1", no_proxy="", NO_PROXY=""))

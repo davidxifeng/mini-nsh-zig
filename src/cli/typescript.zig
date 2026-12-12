@@ -47,7 +47,11 @@ pub fn resolve(init: std.process.Init, override: ?[]const u8) ![]const u8 {
         // The compiler runs from the app directory. Preserve wrapper symlinks.
         return std.fs.path.resolve(a, &.{ try std.process.currentPathAlloc(io, a), path });
     }
-    const cache = env.get("MINI_NSH_CACHE") orelse try fmt(a, "{s}/Library/Caches/mini-nsh-zig", .{env.get("HOME") orelse return error.MissingHome});
+    // An override may be inside an app. Keep lib.*.d.ts out of TS source globs.
+    const cache = if (env.get("MINI_NSH_CACHE")) |root|
+        try std.fs.path.join(a, &.{ root, ".mini-nsh-zig" })
+    else
+        try fmt(a, "{s}/Library/Caches/mini-nsh-zig", .{env.get("HOME") orelse return error.MissingHome});
     const parent = try cwd().createDirPathOpen(io, cache, .{});
     defer parent.close(io);
     const dir = "typescript-" ++ version ++ "-" ++ mac[0];
