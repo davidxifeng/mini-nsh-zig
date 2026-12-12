@@ -15,6 +15,7 @@ const mount = @import("mount.zig");
 const taffy_mod = @import("taffy.zig");
 const animation = @import("animation.zig");
 const Touch = @import("touch.zig").Event;
+const popup = @import("popup.zig");
 const resizable = @import("resizable.zig");
 const slider = @import("slider.zig");
 const list_mod = @import("list.zig");
@@ -160,6 +161,8 @@ pub const Core = struct {
     members: std.ArrayList(ops.NodeId) = .empty,
     size_signal: ?@import("reactive.zig").Signal(u64) = null,
     assets: ?*@import("assets.zig").Store = null,
+    popups: std.array_hash_map.Auto(ops.NodeId, popup.State) = .empty,
+    popups_scrolled: bool = false,
     splitter_updates: std.ArrayList(resizable.Handle) = .empty,
     splitter_action: ?struct { ptr: *anyopaque, run: *const fn (*anyopaque, resizable.Event) void } = null,
     slider_updates: std.ArrayList(slider.Update) = .empty,
@@ -278,6 +281,7 @@ pub const Core = struct {
 
     pub fn deinit(self: *Core) void {
         self.alloc.free(self.displays);
+        self.popups.deinit(self.alloc);
         self.splitter_updates.deinit(self.alloc);
         self.slider_updates.deinit(self.alloc);
         self.members.deinit(self.alloc);
@@ -464,6 +468,7 @@ pub const Core = struct {
     pub fn onScroll(self: *Core, id: ops.NodeId, offset_y: f32, viewport_h: f32) void {
         const node = self.getNodeMut(id) orelse return;
         node.requested_y = null;
+        if (node.scroll_y != offset_y and self.popups.count() != 0) self.popups_scrolled = true;
         node.scroll_y = offset_y;
         if (node.tag == .list) {
             if (node.list_state) |*ls| {
@@ -560,7 +565,8 @@ pub const Core = struct {
     ) !mount.MountBatch {
         // Scrolling within one window is handled by the native transform.
         // Still publish the empty batch for trace and synchronous callers.
-        if (self.pending_ops.items.len == 0 and !self.layout_dirty and !self.list_cells_dirty and !self.interaction_dirty and !self.theme_dirty) {
+        const unchanged = self.pending_ops.items.len == 0 and !self.layout_dirty and !self.list_cells_dirty and !self.interaction_dirty and !self.theme_dirty;
+        if (unchanged and !self.popups_scrolled) {
             return .{ .alloc = self.alloc, .items = &.{}, .owned_strings = &.{}, .stats = .{ .deferred_rows = self.deferred_rows } };
         }
         self.interaction_dirty = false;
@@ -596,8 +602,13 @@ pub const Core = struct {
                     if (slot.*) |*onode| {
                         if (onode.tag.isOverlay() and onode.parent != null) {
                             var ost = onode.style;
-                            if (ost.width == .auto or ost.width == .percent) ost.width = .{ .px = self.viewport.w };
-                            if (ost.height == .auto or ost.height == .percent) ost.height = .{ .px = self.viewport.h };
+                            if (onode.tag != .popup) {
+                                if (ost.width == .auto or ost.width == .percent) ost.width = .{ .px = self.viewport.w };
+                                if (ost.height == .auto or ost.height == .percent) ost.height = .{ .px = self.viewport.h };
+                            } else {
+                                if (ost.max_width == .auto) ost.max_width = .{ .px = self.viewport.w };
+                                if (ost.max_height == .auto) ost.max_height = .{ .px = self.viewport.h };
+                            }
                             self.taffy.setStyle(onode.taffy_id, ost);
                             self.taffy.computeLayout(onode.taffy_id, self.viewport.w, self.viewport.h, &mctx, measureNode);
                         }
@@ -724,7 +735,27 @@ pub const Core = struct {
         }
 
         // Emit incremental frame / visual / text / event updates in tree order.
-        try self.emitSubtreeDiffs(ops.ROOT_ID, text_engine, &items, &owned_strings, null, false);
+        if (!unchanged) try self.emitSubtreeDiffs(ops.ROOT_ID, text_engine, &items, &owned_strings, null, false);
+        // Resolve after the anchor's frame is final, including anchors
+        // declared later in the tree. Parents register before nested popups.
+        self.popups_scrolled = false;
+        for (self.popups.values()) |*entry| {
+            const id = entry.config.id;
+            const node = self.getNode(id) orelse continue;
+            var frame: [6]f32 = undefined;
+            const hidden = node.parent == null or !self.measureFrame(entry.config.anchor, &frame);
+            if (hidden != entry.hidden) {
+                entry.hidden = hidden;
+                try items.append(self.alloc, .{ .hidden = .{ .id = id, .hidden = hidden } });
+            }
+            if (hidden) continue;
+            const rect = self.taffy.getLayout(node.taffy_id);
+            const result = popup.place(entry.config, .{ .x = frame[4], .y = frame[5], .w = frame[2], .h = frame[3] }, .{ .w = rect.w, .h = rect.h }, self.viewport, false);
+            const changed = entry.position == null or !std.meta.eql(result, entry.position.?);
+            if (unchanged and !changed) continue;
+            entry.position = result;
+            try self.emitSubtreeDiffs(id, text_engine, &items, &owned_strings, .{ .x = result.x, .y = result.y, .notify = changed }, true);
+        }
 
         self.choices_dirty = false;
         if (self.timing) |t| t.diff = t.lap();
@@ -1011,6 +1042,7 @@ pub const Core = struct {
                     }
                     self.taffy.remove(n.taffy_id);
                     if (n.tag == .list) self.list_cells_dirty = true;
+                    if (n.tag == .popup) _ = self.popups.orderedRemove(del.id);
                     n.deinit(self.alloc);
                     self.slots.items[del.id] = null;
                     if (parent_id_opt) |pid| {
@@ -1091,6 +1123,12 @@ pub const Core = struct {
                     node.input_max_length = ml.max_length;
                     node.input_max_length_dirty = true;
                 }
+            },
+            .popup => |config| {
+                const node = self.getNode(config.id) orelse return;
+                if (node.tag != .popup) return;
+                const slot = try self.popups.getOrPut(self.alloc, config.id);
+                if (slot.found_existing) slot.value_ptr.config = config else slot.value_ptr.* = .{ .config = config };
             },
             .splitter => |handle| try self.splitter_updates.append(self.alloc, handle),
             .slider => |update| {
@@ -1331,7 +1369,7 @@ pub const Core = struct {
         };
     }
 
-    const OriginOverride = struct { x: f32, y: f32 };
+    const OriginOverride = struct { x: f32, y: f32, notify: bool = false };
 
     fn emitSubtreeDiffs(
         self: *Core,
@@ -1343,6 +1381,7 @@ pub const Core = struct {
         force_no_transition: bool,
     ) !void {
         const node = self.getNodeMut(id) orelse return;
+        if (node.tag == .popup and origin_override == null) return;
         if (self.choices_dirty and node.choice != .none) {
             if (node.choice.isGroup()) try self.linkMembers(node);
             if (node.choice.isMember() and !node.choice_seen) node.setLinks(.{ .entry = @intFromBool(!node.interaction.disabled) });
@@ -1374,7 +1413,7 @@ pub const Core = struct {
 
         // Notify only after publication. The diff is already walking the
         // final frames, including recycled cells and translated positions.
-        if (node.event_mask.layout and (frame_changed or node.last_events == null or !node.last_events.?.layout)) {
+        if (node.event_mask.layout and (frame_changed or (origin_override != null and origin_override.?.notify) or node.last_events == null or !node.last_events.?.layout)) {
             if (self.layout_event) |hook| try hook.queue(hook.ptr, id, new_frame);
         }
         if (frame_changed) {

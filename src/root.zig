@@ -2576,3 +2576,36 @@ test "quickjs: a late shader frame cannot signal readiness for replacement sourc
     try qjs.checkCallbacks();
     try qjs.evalModule("ready-check.js", "if (ready.join(',') !== 'new') throw Error('stale frame');");
 }
+
+test "popup anchors resolve after flex layout and track scrolling without another layout pass" {
+    const alloc = testing.allocator;
+    var te = core.mount.MockTextEngine{};
+    var rec = RecordingSink.init(alloc);
+    defer rec.deinit(te.engine());
+    const eng = try core.engine.Engine.init(alloc, .{ .w = 500, .h = 400 }, te.engine(), rec.sink());
+    defer eng.deinit();
+    const tree = &eng.core;
+    try tree.pushOp(.{ .create = .{ .id = 2, .tag = .popup } });
+    try tree.pushOp(.{ .popup = .{ .id = 2, .anchor = 5, .trigger = 5, .gap = 6 } });
+    try tree.pushOp(.{ .insert = .{ .parent = 1, .child = 2 } });
+    try tree.pushOp(.{ .create = .{ .id = 3, .tag = .view } });
+    try tree.pushOp(.{ .set_style = .{ .id = 3, .style = .{ .width = .{ .px = 100 }, .height = .{ .px = 60 } } } });
+    try tree.pushOp(.{ .insert = .{ .parent = 2, .child = 3 } });
+    try tree.pushOp(.{ .create = .{ .id = 4, .tag = .scroll } });
+    try tree.pushOp(.{ .set_style = .{ .id = 4, .style = .{ .height = .{ .px = 200 } } } });
+    try tree.pushOp(.{ .insert = .{ .parent = 1, .child = 4 } });
+    try tree.pushOp(.{ .create = .{ .id = 5, .tag = .view } });
+    try tree.pushOp(.{ .set_style = .{ .id = 5, .style = .{ .height = .{ .px = 30 }, .margin = .{ .top = 120, .bottom = 300 } } } });
+    try tree.pushOp(.{ .insert = .{ .parent = 4, .child = 5 } });
+    _ = try eng.commitAndSubmit();
+    try testing.expectEqualDeep(core.mount.Rect{ .x = 200, .y = 156, .w = 100, .h = 60 }, tree.getNode(2).?.last_frame.?);
+    tree.onScroll(4, 50, 200);
+    _ = try eng.commitAndSubmit();
+    try testing.expectEqual(106, tree.getNode(2).?.last_frame.?.y);
+    try testing.expect(!rec.lastBatch().stats.layout_ran);
+    try testing.expectEqual(1, rec.lastBatch().items.len);
+    try testing.expectEqual(2, rec.lastBatch().items[0].frame.id);
+    try tree.pushOp(.{ .delete = .{ .id = 2 } });
+    _ = try eng.commitAndSubmit();
+    try testing.expectEqual(0, tree.popups.count());
+}

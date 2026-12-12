@@ -23,9 +23,10 @@ pub const Tag = enum(u8) {
     region = 7, // standalone If/Each ownership boundary, transparent to layout
     dialog = 8,
     alert_dialog = 9,
+    popup = 10,
 
     pub fn isOverlay(self: Tag) bool {
-        return self == .overlay or self == .dialog or self == .alert_dialog;
+        return self == .overlay or self == .dialog or self == .alert_dialog or self == .popup;
     }
 };
 
@@ -413,6 +414,7 @@ pub const GpuUpdate = struct {
 
 pub const Op = union(enum) {
     gpu: GpuUpdate,
+    popup: @import("popup.zig").Config,
     splitter: @import("resizable.zig").Handle,
     slider: @import("slider.zig").Update,
     slider_part: struct { id: NodeId, role: @import("slider.zig").Role },
