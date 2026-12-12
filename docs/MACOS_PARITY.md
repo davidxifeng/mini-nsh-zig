@@ -1,12 +1,3 @@
-The three graphs have 27 unresolved import sites in these checkouts. LivLiv links. Sakura and mymd both need `Editor`, `TextView`, `Popover`, `Menu`, `MenuItem` and `MenuSeparator` from `nsh/base` and `Menu` from `nsh/desktop`. Sakura also needs `Sheet`, `Select`, `Tooltip`, `Command`, `Application`, `GlobalShortcut`, `Tray`, `AudioPlayer` and `Sound`. A successful entry compile checks graph loading and code generation. Running the whole application also requires these bindings and their behavior.
-
-### Panels and dialogs
-
-- The [nested panel fixture](../tests/compat/Resizable.tsx) models the mymd sidebar, editor and preview. It checks dragging, hiding and restoring a panel, constraints, disabled handles, native adjustment and end-of-gesture callbacks. It runs independently of mymd’s full entry. The 66-step NSH `base-resizable` replay accounts for a shallower handle subtree and checks a hidden panel with the hidden selector.
-- The original Sakura `src/ui/Dialog.tsx` opens twice, dismisses by Escape and closes through its footer. The probe checks the AppKit group role, title and help text. The original `src/ui/alert.ts` returns both confirmation outcomes. The probes use disposable projects and detached archives.
-- The NSH `base-dialog-backdrop` and `base-alert-dialog` replays cover the backdrop and argument validation. Local fixtures add guarded and nested dismissal, shortcut cleanup, queued responses, input validation, Unicode and destructive button behavior. AppKit creates the controls offscreen. No test presents an alert, activates the window or sends keystrokes to other apps.
-- Remaining checks include live input focus and restoration, VoiceOver and sheet presentation. Custom dialogs enter with fade or slide and unmount immediately on close. Native confirmation sheets require a parent window. Use a cancel action to support Escape on macOS. The mobile dismissal options have no effect here.
-
 # macOS application compatibility
 
 The acceptance targets are the sibling checkouts of Sakura, LivLiv Studio and mymd. The goal is to develop, run, debug and package the actual applications with mini-nsh-zig on macOS. The Web and iOS backends are deferred.
@@ -35,9 +26,9 @@ The [application probes](../scripts/macos_apps.py) copy source modules into temp
 
 | Project | Verified in isolation | First unresolved import in App.tsx graph |
 | --- | --- | --- |
-| Sakura | ASIST Pop theme, original SegmentedControl with label checks, Slider with pixel checks, Button, Progress and duplex logger with isolated file roots and virtual time | `livliv-nsh-native` in `src/services/avatar.ts` |
+| Sakura | ASIST Pop theme, original SegmentedControl with label checks, Slider with pixel checks, Button, Progress, modal and anchored controls, and duplex logger with isolated file roots and virtual time | `livliv-nsh-native` in `src/services/avatar.ts` |
 | LivLiv Studio | original SliderRow and SegmentedControl, SVG icon pixels in two appearances, packaged voice assets, StageDirector timed reactions and Unicode subtitles | `livliv-nsh-native` in `src/avatar/state.ts` |
-| mymd | Preference writes and reads through the original prefs.ts, debounced library search with a test vault, SVG tint and raster logo, light and dark palette | `stoatmd/native` in `src/ui/appLogo.ts` |
+| mymd | Preference writes and reads through the original prefs.ts, debounced library search with a test vault, sidebar, SVG tint and raster logo, light and dark palette | `stoatmd/native` in `src/ui/appLogo.ts` |
 
 The first source scan covers 153 Sakura, 26 LivLiv and 43 mymd modules. It includes App.tsx and non-test TS/TSX under src, excluding declarations. All 222 outputs parsed. The check does not link imports or verify types. The separate `--entries` check passes with the four native adapters and the sibling package root. The separate checks below measure linking and execution.
 
@@ -55,6 +46,16 @@ The [graphics probe](../scripts/graphics.py) checks Canvas pixels in sRGB and th
 
 The [compatibility suite](../scripts/compat.sh) runs NSH's 12-step motion and 27-step animation cases through both loaders. The animation fixture adjusts the y coordinates of two views by three points because fourteen preceding rows use a 17-point line height here. Their sizes and spacing remain exact. Local cases verify interruption, independent parallel branches, reduced motion, retained exit layers and completion callbacks. Offscreen timing uses the test clock. Sustained display performance still needs measurement.
 
+## Panels, dialogs and anchored controls
+
+- The [nested panel fixture](../tests/compat/Resizable.tsx) models the mymd sidebar, editor and preview. It checks dragging, hiding and restoring a panel, constraints, disabled handles, native adjustment and end-of-gesture callbacks. It runs independently of mymd’s full entry. The 66-step NSH `base-resizable` replay accounts for a shallower handle subtree and checks a hidden panel with the hidden selector.
+- The original Sakura `src/ui/Dialog.tsx` opens twice, dismisses by Escape and closes through its footer. The probe checks the AppKit group role, title and help text. The original `src/ui/alert.ts` returns both confirmation outcomes. The probes use disposable projects and detached archives.
+- The NSH `base-dialog-backdrop` and `base-alert-dialog` replays cover the backdrop and argument validation. Local fixtures add guarded and nested dismissal, shortcut cleanup, queued responses, input validation, Unicode and destructive button behavior. AppKit creates the controls offscreen. No test presents an alert, activates the window or sends keystrokes to other apps.
+- [Sheet](../tests/compat/Sheet.tsx) exercises all four edges, swipe cancellation and reopening during exit. [ModalFocus](../tests/compat/ModalFocus.tsx) checks the next native focus target within the top modal, including hidden and disabled controls. The test does not change the system first responder.
+- [Popover](../tests/compat/Popover.tsx) checks placement, scroll, resize, outside clicks and nesting inside a dialog. [PopupMotion](../tests/compat/PopupMotion.tsx) checks interrupted transitions. A Zig regression test verifies that scrolling an anchor alone moves the popup with one frame update and no layout pass.
+- [Menu](../tests/compat/Menu.tsx) checks selection and keyboard order after keyed reordering. [Tooltip](../tests/compat/Tooltip.tsx) checks the delay, grace period, controlled display, dismissal and timer cleanup. The application probes replay Sakura’s original popover, menu, sheet and icon button. The mymd probe mounts the original sidebar with a temporary example path and exercises the vault menu, keyboard selection and new-note tooltip. Both probes run from source and a detached archive.
+- Open work includes live input focus restoration and VoiceOver, sheet detents, submenu navigation, typeahead and native application menus. Custom dialogs still unmount immediately on close. Native confirmation sheets require a parent window.
+
 ## Entry compilation and runtime imports
 
 After [building the native adapters](../README.md#native-macos-extensions), pass their paths explicitly. The options apply only to the full entry checks. Add `--imports` to require every runtime export, which currently fails.
@@ -66,11 +67,13 @@ python3 scripts/macos_apps.py --entries --native "$plugin" --native "$bridge" \
 
 | Entry | Modules | Missing module/export pairs | Affected imports |
 | --- | ---: | ---: | ---: |
-| Sakura | 168 | 16 | 18 |
+| Sakura | 168 | 10 | 12 |
 | LivLiv Studio | 53 | 0 | 0 |
-| mymd | 83 | 7 | 9 |
+| mymd | 83 | 3 | 5 |
 
-These counts describe the sibling checkouts at the time of this probe. The import check reports each affected file and binding. The three graphs have 35 unresolved import sites. Sakura now links `ErrorBoundary`. Its behavior is checked against the original 13-step nsh case and repeated retries with nested owners. LivLiv links. Sakura links its animation and Canvas imports. The remaining gaps include audio, desktop and base component APIs. The mymd gaps include text editing, menus, dialogs and resizable panels. Its original segmented control runs in isolation from source and a detached archive.
+The three entry graphs have 17 unresolved import sites in these checkouts. LivLiv links. Sakura and mymd both need `Editor` and `TextView` from `nsh/base` and `Menu` from `nsh/desktop`. Sakura also needs `Select`, `Command`, `Application`, `GlobalShortcut`, `Tray`, `AudioPlayer` and `Sound`. Entry compilation checks graph loading and code generation. Running the entire application requires the remaining bindings and their behavior.
+
+Sakura links `ErrorBoundary`, animation and Canvas. The original 13-step nsh case and repeated retries with nested owners check error recovery. The original mymd segmented control runs in isolation from source and a detached archive.
 
 The [compatibility suite](../scripts/compat.sh) covers local key bindings, clipboard and link permissions, platform selection, reactive accessibility settings, controlled tabs, radio groups, sliders, picker permissions and display changes. The [offscreen checks](../scripts/ci.sh) exercise AppKit's mounted keyboard targets and labels. Clipboard and URL tests stay isolated. Interactive open panels, live VoiceOver announcements, the system key-view loop, spring timing and interactions with other applications still need interactive validation.
 
@@ -80,7 +83,7 @@ python3 scripts/native_apps.py "$plugin"
 zig-out/bin/mini-nsh-zig --native "$plugin" --check-imports ../mymd/App.tsx
 ```
 
-mymd’s unresolved imports are `Menu` in `nsh/desktop` and ten controls in `nsh/base`, including `Editor`, `TextView`, dialogs, menus and resizable panels. The search probe fills a real `nsh/base` input to drive debounced search. The import check returns a failure until all named imports resolve.
+The search probe fills a real `nsh/base` input to drive debounced search. The import check returns a failure until all named imports resolve.
 
 Sakura imports LivLiv's stage and views from a sibling checkout. Use the libraries built in the [extension probe](../README.md#native-macos-extensions) and grant the exact package root. The import check walks the graph without launching the application.
 
