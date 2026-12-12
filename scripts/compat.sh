@@ -54,6 +54,10 @@ run_case tests/compat/EditorSearch/App.tsx --viewport 360x260 --expect-text '3/n
   --editor 'code {"select":[0,2]}' --press-id copy --await-native 2500 \
   --editor 'code {"select":[3,5]}' --press-id paste --await-native 2500 \
   --editor 'code {"expect":"🍎 🍎 fé fête\nQ 12 and 34"}'
+run_case tests/compat/EditorLayout.tsx --viewport 360x360 --expect-text '0/60/600' \
+  --press-id end --expect-text '0/540/599/27/29' --expect-text '540/60/600' \
+  --press-id jump --expect-text '20/20/true/20' --editor 'code {"selection":[20,20]}' \
+  --expect-frame 'grow 0 121 200 20' --editor 'grow {"insert":"a\nb\nc\nd"}' --expect-frame 'grow 0 121 200 60'
 run_case tests/compat/Editor.tsx --viewport 360x300 --expect-label "ed Body" \
   --editor 'ed {"expect":"A🍎\n行","select":[1,3]}' --expect-text 'pos 0:3' \
   --press-id check --expect-text '🍎/1/0/4/false/false' \
@@ -602,10 +606,12 @@ run_editor_reference() {
       *) echo "Unknown editor reference step $line" >&2; exit 1 ;;
     esac
   done < <(awk '/^# base-editor$/ { ed=1 } ed && /^tap id:to-end$/ { p=1 }
-    p && /^tap id:geometry$/ {exit} p' "$cases/script.txt")
-  (( ${#steps[@]} >= 48 )) || exit 1
+    p && /^# The second editor/ {exit} p' "$cases/script.txt")
+  (( ${#steps[@]} >= 68 )) || exit 1
   run_case "$file" --viewport 450x2000 --editor 'label:Code {"expect":"let x = 1;"}' \
-    --expect-text "Value: none" "${steps[@]}" --editor 'label:Code {"expect":"let y = 1; // ok"}'
+    --expect-text "Value: none" "${steps[@]}" --editor 'label:Code {"expect":"LET y = 1; // ok"}' \
+    --expect-frame "grow 0 0 300 40" --press-id grow-more --expect-frame "grow 0 0 300 60" \
+    --expect-text "Scroll: 0 0 390x600 390x100" --press-id scroll-to --expect-text "Scroll: 0 470 390x600 390x100"
 }
 
 if [[ -n "${NSH_ROOT:-}" ]]; then

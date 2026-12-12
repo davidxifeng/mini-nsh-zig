@@ -23,6 +23,11 @@ extern fn qjs_storage_string(out: *anyopaque, index: c_int, bytes: [*]const u8, 
 extern fn qjs_system_dark() bool;
 const NshQjsRuntime = opaque {};
 
+export fn nsh_editor_available(userdata: ?*anyopaque) bool {
+    const sink = QuickJsRuntime.fromPtr(userdata).sink orelse return false;
+    return sink.vtable.native_editor;
+}
+
 export fn nsh_editor_update(userdata: ?*anyopaque, id: u32, value: bool, bytes: [*]const u8, len: usize) bool {
     QuickJsRuntime.fromPtr(userdata).core.pushOp(.{ .editor = .{
         .id = id,

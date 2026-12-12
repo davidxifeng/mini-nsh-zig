@@ -198,6 +198,7 @@ pub const MountSink = struct {
 
     pub const VTable = struct {
         desktop: bool = false,
+        native_editor: bool = false,
         submit: *const fn (ptr: *anyopaque, batch: MountBatch) void,
         report: ?*const fn (*anyopaque, ErrorStage, []const u8) void = null,
     };

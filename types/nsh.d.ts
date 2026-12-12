@@ -624,7 +624,24 @@ declare module "nsh/base" {
   export interface EditorSearchResult { count: number; current: number | null; error?: string }
   export type EditorCommand = "copy" | "cut" | "paste" | "findNext" | "findPrevious" | "selectAll" | "undo" | "redo" | "findWithSelection" |
     "transformToUppercase" | "transformToLowercase";
+  export interface EditorBounds {
+    bounds: import("nsh").Measurement["bounds"];
+    pageBounds: import("nsh").Measurement["bounds"];
+  }
+  export interface EditorScrollEvent {
+    offset: {x:number;y:number};
+    size: {width:number;height:number};
+    contentSize: {width:number;height:number};
+  }
   export interface EditorRef extends NodeRef {
+    setScrollOffset(offset: {x:number;y:number}): void;
+    scrollOffset(): Promise<{x:number;y:number}>;
+    scrollToLine(line: number): void;
+    goToLine(line: number): void;
+    revealPosition(position: EditorPosition, center?: boolean): void;
+    visibleRange(): Promise<EditorRange>;
+    caretBounds(): Promise<EditorBounds | null>;
+    rangeBounds(range: EditorRange): Promise<EditorBounds[]>;
     value(): Promise<string>;
     setValue(value: string): void;
     edit(edits: EditorEdit[]): void;
@@ -652,6 +669,7 @@ declare module "nsh/base" {
     fontFamily?: string;
     fontSize?: number;
     lineHeight?: number;
+    onScroll?: (event: EditorScrollEvent) => void;
     minRows?: number;
     maxRows?: number;
     onChange?: (e: {value: string}) => void;

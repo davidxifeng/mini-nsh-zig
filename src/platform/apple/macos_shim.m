@@ -138,6 +138,7 @@ struct NshMacSurface {
     NSMutableDictionary<NSNumber*, CALayer*> *exits;
     NSMutableSet<NshHostView*>* animatingViews;
     NSMutableSet<NshHostView*>* activeScrollViews;
+    NSMutableSet<NshEditor*> *dirtyEditors;
     CVDisplayLinkRef displayLink;
     BOOL displayLinkRunning;
     BOOL playing;
@@ -849,6 +850,7 @@ void macos_surface_destroy(NshMacSurface* surface) {
     surface->exits = nil;
     [surface->activeScrollViews removeAllObjects];
     surface->activeScrollViews = nil;
+    surface->dirtyEditors = nil;
     surface->gpuViews = nil;
     surface->gpuDrivers = nil;
     surface->imageCache = nil;

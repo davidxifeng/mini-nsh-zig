@@ -667,6 +667,7 @@ pub const Plan = struct {
             }
         }
         if (eng.core.getNode(ops.ROOT_ID).?.children.items.len == 0) return error.EmptyMount;
+        if (native) |surface| try drainEdits(eng, surface, runtime);
         return initial;
     }
 };

@@ -54,6 +54,7 @@ static JSValue js_editor_search(JSContext *ctx, JSValue self, int argc, JSValue 
 #endif
 }
 
+extern bool nsh_editor_available(void *);
 extern bool nsh_editor_update(void *, uint32_t, bool, const char *, size_t);
 static JSValue js_editor_update(JSContext *ctx, JSValue self, int argc, JSValue *argv) {
     uint32_t id;
@@ -68,5 +69,5 @@ static JSValue js_editor_update(JSContext *ctx, JSValue self, int argc, JSValue 
     if (!s) return JS_EXCEPTION;
     bool ok = nsh_editor_update(get_rt(ctx)->userdata,id,value,s,len);
     JS_FreeCString(ctx,s);
-    return ok ? JS_UNDEFINED : JS_ThrowOutOfMemory(ctx);
+    return ok ? JS_NewBool(ctx,nsh_editor_available(get_rt(ctx)->userdata)) : JS_ThrowOutOfMemory(ctx);
 }

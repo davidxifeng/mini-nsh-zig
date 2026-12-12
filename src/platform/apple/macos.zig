@@ -122,6 +122,7 @@ const macos_c = struct {
         choice: u8,
         links: *const ops.ChoiceLinks,
     ) void;
+    extern fn macos_editor_flush(surface: *NshMacSurface) void;
     extern fn macos_editor_update(surface: *NshMacSurface, id: u32, value: bool, src: [*]const u8, len: usize) void;
     extern fn macos_test_editor(surface: *NshMacSurface, id: u32, src: [*]const u8, len: usize) bool;
     extern fn macos_view_set_input_value(surface: *NshMacSurface, node_id: u32, text: ?[*]const u8, len: usize) void;
@@ -229,7 +230,7 @@ pub const MacosBackend = struct {
     pub fn sink(self: *MacosBackend) mount.MountSink {
         return .{
             .ptr = self,
-            .vtable = &.{ .desktop = true, .submit = submitImpl, .report = reportImpl },
+            .vtable = &.{ .desktop = true, .native_editor = true, .submit = submitImpl, .report = reportImpl },
         };
     }
 
@@ -566,6 +567,7 @@ pub const MacosBackend = struct {
                 macos_c.macos_set_key_handler(self.surface, if (self.keys.len > 0) onKey else null);
             }
             self.generation = batch.generation;
+            macos_c.macos_editor_flush(self.surface);
             self.drawAnimations(timeline, batch);
             self.drawLayout(timeline);
             if (!self.offscreen) {

@@ -8,6 +8,13 @@
 @property(nonatomic) BOOL applying, composing, readOnly, wrapLines;
 @property(nonatomic) NSUInteger transactions, changes, oldLength;
 @property(nonatomic) NSRange changed;
+@property(nonatomic) BOOL needsMetrics, observeMetrics;
+@property(nonatomic) NSRect lastViewport;
+@property(nonatomic) NSSize lastContent;
+@property(nonatomic) CGFloat naturalHeight, lastNatural;
+@property(nonatomic,strong) NSMutableArray *queries;
+- (void)invalidateEditor;
+- (void)finishLayout;
 - (void)send:(NSDictionary *)event;
 - (void)flushEdit;
 - (void)layoutEditor;
@@ -15,7 +22,8 @@
 @end
 
 static NSRange editor_range(NSArray *pair, NSUInteger length) {
-    if (![pair isKindOfClass:NSArray.class] || pair.count != 2) return NSMakeRange(NSNotFound,0);
+    if (![pair isKindOfClass:NSArray.class] || pair.count != 2 ||
+        ![pair[0] isKindOfClass:NSNumber.class] || ![pair[1] isKindOfClass:NSNumber.class]) return NSMakeRange(NSNotFound,0);
     NSUInteger a = [pair[0] unsignedIntegerValue], b = [pair[1] unsignedIntegerValue];
     if (MAX(a,b) > length) return NSMakeRange(NSNotFound,0);
     return NSMakeRange(MIN(a,b),MAX(a,b)-MIN(a,b));
@@ -54,6 +62,7 @@ static NSRange editor_range(NSArray *pair, NSUInteger length) {
     if (self.changes != 1 || NSMaxRange(range) > length) range = NSMakeRange(0,length);
     NSUInteger end = self.oldLength - (length - NSMaxRange(range));
     self.changes = 0;
+    [self invalidateEditor];
     self.reportedSelection = [self selectionOffsets];
     [self send:@{@"edit":@[@(range.location),@(end),[self.string substringWithRange:range]],
                  @"selection":self.reportedSelection}];
@@ -122,19 +131,148 @@ static NSRange editor_range(NSArray *pair, NSUInteger length) {
         [self.placeholder drawAtPoint:self.textContainerOrigin withAttributes:attrs];
     }
 }
+- (void)invalidateEditor {
+    NshMacSurface *s = self.host.surfacePtr;
+    if (!s) return;
+    if (!s->dirtyEditors) s->dirtyEditors = [NSMutableSet set];
+    [s->dirtyEditors addObject:self];
+    self.needsMetrics = YES;
+}
 - (void)layoutEditor {
     NSScrollView *scroll = self.enclosingScrollView;
     NSSize area = scroll.contentSize;
     if (area.width <= 0 || area.height <= 0) return;
-    self.minSize = NSMakeSize(area.width,area.height);
+    [self invalidateEditor];
+    self.minSize = area;
     self.maxSize = NSMakeSize(CGFLOAT_MAX,CGFLOAT_MAX);
     self.horizontallyResizable = !self.wrapLines;
     self.textContainer.widthTracksTextView = self.wrapLines;
     [self setFrameSize:NSMakeSize(area.width,MAX(area.height,self.frame.size.height))];
-    self.textContainer.containerSize = NSMakeSize(self.wrapLines ? MAX(1,area.width-2*self.textContainerInset.width) : CGFLOAT_MAX, CGFLOAT_MAX);
-    [self sizeToFit];
+    self.textContainer.containerSize = NSMakeSize(self.wrapLines ? MAX(1,area.width-2*self.textContainerInset.width) : CGFLOAT_MAX,CGFLOAT_MAX);
+}
+- (void)scrolled:(NSNotification *)note {
+    if (!self.needsMetrics && !self.applying) [self reportMetrics];
+}
+- (void)reportMetrics {
+    if (!self.observeMetrics) return;
+    NSClipView *clip = self.enclosingScrollView.contentView;
+    NSPoint p = clip.bounds.origin;
+    NSSize size = clip.bounds.size, content = self.frame.size;
+    if (size.width <= 0 || size.height <= 0) return;
+    if (NSEqualRects(self.lastViewport,clip.bounds) && NSEqualSizes(content,self.lastContent) &&
+        self.lastNatural == self.naturalHeight) return;
+    self.lastViewport = clip.bounds;
+    self.lastContent = content;
+    self.lastNatural = self.naturalHeight;
+    [self send:@{@"metrics":@[@(p.x),@(p.y),@(size.width),@(size.height),
+                               @(content.width),@(content.height),@(self.naturalHeight)]}];
+}
+- (NSRect)caretRect:(NSUInteger)index {
+    NSLayoutManager *manager = self.layoutManager;
+    NSRect line;
+    CGFloat x = 0;
+    if (!self.string.length || (index >= self.string.length && [self.string hasSuffix:@"\n"])) {
+        line = manager.extraLineFragmentRect;
+        if (line.size.height <= 0) line.size.height = self.defaultParagraphStyle.minimumLineHeight;
+    } else {
+        NSUInteger glyph = [manager glyphIndexForCharacterAtIndex:MIN(index,self.string.length-1)];
+        line = [manager lineFragmentRectForGlyphAtIndex:glyph effectiveRange:NULL];
+        x = [manager locationForGlyphAtIndex:glyph].x;
+        if (index >= self.string.length)
+            x = NSMaxX([manager lineFragmentUsedRectForGlyphAtIndex:glyph effectiveRange:NULL]);
+    }
+    return NSMakeRect(self.textContainerOrigin.x+x,self.textContainerOrigin.y+line.origin.y,0,line.size.height);
+}
+- (NSDictionary *)box:(NSRect)rect {
+    NSPoint p = [self convertPoint:rect.origin toView:self.host];
+    NSPoint page = [self convertPoint:rect.origin toView:self.host.surfacePtr->root_view];
+    NSDictionary *size = @{@"width":@(rect.size.width),@"height":@(rect.size.height)};
+    return @{@"bounds":@{@"origin":@{@"x":@(p.x),@"y":@(p.y)},@"size":size},
+             @"pageBounds":@{@"origin":@{@"x":@(page.x),@"y":@(page.y)},@"size":size}};
+}
+- (id)geometry:(NSDictionary *)cmd {
+    NSString *key = cmd[@"read"];
+    NSClipView *clip = self.enclosingScrollView.contentView;
+    if ([key isEqual:@"offset"]) return @{@"x":@(clip.bounds.origin.x),@"y":@(clip.bounds.origin.y)};
+    if ([key isEqual:@"caret"]) return [self box:[self caretRect:MIN([cmd[@"at"] unsignedIntegerValue],self.string.length)]];
+    NSLayoutManager *manager = self.layoutManager;
+    if ([key isEqual:@"visible"]) {
+        NSRect visible = NSOffsetRect(clip.bounds,-self.textContainerOrigin.x,-self.textContainerOrigin.y);
+        NSRange glyphs = [manager glyphRangeForBoundingRect:visible inTextContainer:self.textContainer];
+        if (!glyphs.length) return @[@(self.string.length),@(self.string.length)];
+        NSUInteger first = glyphs.location, last = NSMaxRange(glyphs)-1;
+        NSRange head,tail;
+        [manager lineFragmentRectForGlyphAtIndex:first effectiveRange:&head];
+        [manager lineFragmentRectForGlyphAtIndex:last effectiveRange:&tail];
+        NSRange range = [manager characterRangeForGlyphRange:NSUnionRange(head,tail) actualGlyphRange:NULL];
+        return @[@(range.location),@(NSMaxRange(range))];
+    }
+    NSRange r = editor_range(cmd[@"range"],self.string.length);
+    if (r.location == NSNotFound) return @[];
+    if (!r.length) return @[[self box:[self caretRect:r.location]]];
+    NSRange glyphs = [manager glyphRangeForCharacterRange:r actualCharacterRange:NULL];
+    NSMutableArray *boxes = [NSMutableArray array];
+    for (NSUInteger i = glyphs.location; i < NSMaxRange(glyphs); ) {
+        NSRange row;
+        [manager lineFragmentRectForGlyphAtIndex:i effectiveRange:&row];
+        NSRange part = NSIntersectionRange(row,glyphs);
+        if (!part.length) break;
+        NSRect rect = [manager boundingRectForGlyphRange:part inTextContainer:self.textContainer];
+        [boxes addObject:[self box:NSOffsetRect(rect,self.textContainerOrigin.x,self.textContainerOrigin.y)]];
+        i = NSMaxRange(part);
+    }
+    return boxes;
+}
+- (void)finishLayout {
+    if (!self.host) return;
+    NSScrollView *scroll = self.enclosingScrollView;
+    NSClipView *clip = scroll.contentView;
+    if (self.needsMetrics && clip.bounds.size.width > 0) {
+        NSLayoutManager *manager = self.layoutManager;
+        [manager ensureLayoutForTextContainer:self.textContainer];
+        NSRect used = [manager usedRectForTextContainer:self.textContainer];
+        self.naturalHeight = ceil(MAX(NSMaxY(used),NSMaxY(manager.extraLineFragmentRect)));
+        NSSize area = clip.bounds.size;
+        CGFloat width = self.wrapLines ? area.width : MAX(area.width,ceil(NSMaxX(used))+2*self.textContainerInset.width);
+        [self setFrameSize:NSMakeSize(width,MAX(area.height,self.naturalHeight+2*self.textContainerInset.height))];
+        if (!NSEqualPoints(self.frame.origin,NSZeroPoint)) [self setFrameOrigin:NSZeroPoint];
+    }
+    // Insets or a resize can leave a short document at a negative origin.
+    // Clamp only during layout, preserving normal trackpad overscroll.
+    if (self.needsMetrics) {
+        NSPoint p = clip.bounds.origin;
+        p.x = MAX(0,MIN(p.x,self.frame.size.width-clip.bounds.size.width));
+        p.y = MAX(0,MIN(p.y,self.frame.size.height-clip.bounds.size.height));
+        if (!NSEqualPoints(p,clip.bounds.origin)) [clip scrollToPoint:p];
+    }
+    for (NSDictionary *cmd in self.queries) {
+        if (cmd[@"read"]) {
+            [self send:@{@"reply":cmd[@"id"],@"value":[self geometry:cmd]}];
+            continue;
+        }
+        NSPoint p = clip.bounds.origin;
+        if (cmd[@"scroll"]) {
+            p.x = [cmd[@"scroll"][0] doubleValue];
+            p.y = [cmd[@"scroll"][1] doubleValue];
+        } else {
+            NSRect caret = [self caretRect:MIN(self.string.length,[cmd[@"reveal"] unsignedIntegerValue])];
+            if ([cmd[@"center"] boolValue]) p.y = NSMidY(caret)-clip.bounds.size.height/2;
+            else if (NSMinY(caret)<p.y) p.y = NSMinY(caret);
+            else if (NSMaxY(caret)>NSMaxY(clip.bounds)) p.y = NSMaxY(caret)-clip.bounds.size.height;
+            if (caret.origin.x < p.x) p.x = caret.origin.x;
+            else if (caret.origin.x > NSMaxX(clip.bounds)) p.x = caret.origin.x-clip.bounds.size.width;
+        }
+        p.x = MAX(0,MIN(p.x,self.frame.size.width-clip.bounds.size.width));
+        p.y = MAX(0,MIN(p.y,self.frame.size.height-clip.bounds.size.height));
+        [clip scrollToPoint:p];
+        [scroll reflectScrolledClipView:clip];
+    }
+    [self.queries removeAllObjects];
+    self.needsMetrics = NO;
+    [self reportMetrics];
 }
 - (void)configure:(NSDictionary *)spec {
+    self.observeMetrics = [spec[@"metrics"] boolValue];
     self.readOnly = [spec[@"readOnly"] boolValue];
     self.editable = !self.readOnly && !self.host.disabled;
     self.placeholder = spec[@"placeholder"];
@@ -177,8 +315,17 @@ static NSRange editor_range(NSArray *pair, NSUInteger length) {
                 [v.window makeFirstResponder:v];
         });
     }
+    if (cmd[@"read"] || cmd[@"scroll"] || cmd[@"reveal"]) {
+        if (!self.queries) self.queries = [NSMutableArray array];
+        [self.queries addObject:cmd];
+        NshMacSurface *s = self.host.surfacePtr;
+        if (!s->dirtyEditors) s->dirtyEditors = [NSMutableSet set];
+        [s->dirtyEditors addObject:self];
+        return;
+    }
     if (self.hasMarkedText) return;
     if (cmd[@"patch"]) {
+        [self invalidateEditor];
         [self.textStorage beginEditing];
         for (NSArray *op in cmd[@"patch"]) {
             NSUInteger a = [op[0] unsignedIntegerValue], b = [op[1] unsignedIntegerValue];
@@ -218,8 +365,12 @@ static NSRange editor_range(NSArray *pair, NSUInteger length) {
 static void create_editor(NshHostView *host) {
     NSScrollView *scroll = [[NSScrollView alloc] initWithFrame:NSMakeRect(0,0,1,1)];
     scroll.drawsBackground = NO;
+    scroll.borderType = NSNoBorder;
+    scroll.automaticallyAdjustsContentInsets = NO;
+    scroll.contentInsets = NSEdgeInsetsMake(0,0,0,0);
     scroll.hasVerticalScroller = YES;
     scroll.autohidesScrollers = YES;
+    scroll.scrollerStyle = NSScrollerStyleOverlay;
     scroll.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
     NshEditor *editor = [[NshEditor alloc] initWithFrame:scroll.bounds];
     editor.host = host;
@@ -239,6 +390,9 @@ static void create_editor(NshHostView *host) {
     scroll.documentView = editor;
     [host addSubview:scroll];
     host.editor = editor;
+    scroll.contentView.postsBoundsChangedNotifications = YES;
+    [NSNotificationCenter.defaultCenter addObserver:editor selector:@selector(scrolled:)
+        name:NSViewBoundsDidChangeNotification object:scroll.contentView];
 }
 
 void macos_editor_update(NshMacSurface *s, uint32_t id, bool value, const char *bytes, size_t len) {
@@ -250,6 +404,7 @@ void macos_editor_update(NshMacSurface *s, uint32_t id, bool value, const char *
         if (text && ![text isEqualToString:editor.string]) {
             if (editor.hasMarkedText) [editor unmarkText];
             editor.changes = 0;
+            [editor invalidateEditor];
             [editor.textStorage setAttributedString:[[NSAttributedString alloc] initWithString:text attributes:editor.baseAttributes]];
             editor.typingAttributes = editor.baseAttributes;
             [editor setNeedsDisplay:YES];
@@ -261,13 +416,32 @@ void macos_editor_update(NshMacSurface *s, uint32_t id, bool value, const char *
     editor.applying = NO;
 }
 
+// Run after layout and generation changes. Selection and scroll queries in
+// this batch now see the mounted width, including wrapped, hidden editors.
+void macos_editor_flush(NshMacSurface *s) {
+    if (!s->dirtyEditors.count) return;
+    NSSet *dirty = s->dirtyEditors;
+    s->dirtyEditors = nil;
+    for (NshEditor *v in dirty) [v finishLayout];
+}
+
 // Drive the same NSTextInputClient entry points used by the IME. No event
 // posting, key window, first responder request or system pasteboard access.
-bool macos_test_editor(NshMacSurface *s, uint32_t id, const char *bytes, size_t len) {
+bool macos_test_editor(NshMacSurface *s, uint32_t node_id, const char *bytes, size_t len) {
     if (!s || !s->offscreen) return false;
-    NshEditor *v = s->views[@(id)].editor;
+    NshEditor *v = s->views[@(node_id)].editor;
     NSDictionary *cmd = [NSJSONSerialization JSONObjectWithData:[NSData dataWithBytes:bytes length:len] options:0 error:nil];
-    if (!v || ![cmd isKindOfClass:NSDictionary.class]) return false;
+    if (!v || ![cmd isKindOfClass:NSDictionary.class] || !cmd.count) return false;
+    for (NSString *key in cmd) {
+        id arg = cmd[key];
+        if ([key isEqual:@"select"] || [key isEqual:@"selection"]) {
+            if (editor_range(arg,NSUIntegerMax-1).location == NSNotFound) return false;
+        } else if ([key isEqual:@"mark"] || [key isEqual:@"insert"] || [key isEqual:@"expect"]) {
+            if (![arg isKindOfClass:NSString.class]) return false;
+        } else if ([key isEqual:@"match"] || [key isEqual:@"marked"] || [key isEqual:@"unmark"]) {
+            if (![arg isKindOfClass:NSNumber.class]) return false;
+        } else return false;
+    }
     NSResponder *before = s->window.firstResponder;
     NSRange automatic = NSMakeRange(NSNotFound,0);
     if (cmd[@"select"]) {
@@ -280,7 +454,7 @@ bool macos_test_editor(NshMacSurface *s, uint32_t id, const char *bytes, size_t 
         [v setMarkedText:str selectedRange:NSMakeRange(str.length,0) replacementRange:automatic];
     }
     if (cmd[@"insert"]) [v insertText:cmd[@"insert"] replacementRange:automatic];
-    if (cmd[@"unmark"]) [v unmarkText];
+    if ([cmd[@"unmark"] boolValue]) [v unmarkText];
     if (cmd[@"expect"] && ![cmd[@"expect"] isEqual:v.string]) {
         fprintf(stderr,"[test] native text is %s\n",v.string.UTF8String);
         return false;

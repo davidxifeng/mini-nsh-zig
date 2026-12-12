@@ -62,15 +62,24 @@ export function Editor(props) {
   const node = element("editor"), buffer = editorBuffer();
   const undo = [], redo = [];
   let selection = [[0,0]], disposed = false;
-  const send = cmd => { if (!disposed) editorUpdate(node,cmd); };
+  const send = cmd => !disposed && editorUpdate(node,cmd);
+  const pending = new Map();
+  let nextRequest = 1;
+  function measureEditor(read, args, fallback) {
+    const id = nextRequest++;
+    if (!send({id,read,...args})) return Promise.resolve(fallback);
+    return new Promise(resolve => pending.set(id,{resolve,fallback}));
+  }
+  const reveal = (pos,center=false) => send({reveal:buffer.offset(pos),center});
+  const lineStart = line => ({line,column:0});
   const writable = () => !disposed && !props.readOnly && !props.disabled;
   const primary = () => selection[selection.length-1];
   const selected = () => buffer.value.slice(Math.min(...primary()),Math.max(...primary()));
   const positions = () => selection.map(([a,h]) => ({anchor:buffer.position(a),head:buffer.position(h)}));
-  const lineHeight = () => props.lineHeight || Math.ceil((props.fontSize || 14)*1.5);
+  const lineHeight = () => props.lineHeight || (props.fontSize ? Math.ceil(props.fontSize*1.5) : 20);
   const natural = signal(0);
   const style = () => props.style ?? {};
-  const pad = axis => Math.max(0, style()["padding"+axis] ?? style().padding ?? 4);
+  const pad = axis => Math.max(0, style()["padding"+axis] ?? style().padding ?? 0);
 
   let query = "", flags = 0, scope, matches = [], lastSearch;
   function lowerBound(at) {
@@ -271,7 +280,15 @@ export function Editor(props) {
   function receive(raw) {
     if (disposed) return;
     const event = JSON.parse(raw);
-    if (event.command) run(event.command);
+    if (event.reply) {
+      const entry = pending.get(event.reply);
+      pending.delete(event.reply);
+      entry?.resolve(event.value);
+    } else if (event.metrics) {
+      const [x,y,w,h,cw,ch,rowsHeight] = event.metrics;
+      if (props.minRows || props.maxRows) natural.set(rowsHeight);
+      props.onScroll?.({offset:{x,y},size:{width:w,height:h},contentSize:{width:cw,height:ch}});
+    } else if (event.command) run(event.command);
     else if (event.edit) edit([event.edit],event.selection,true);
     else if (event.selection) select(event.selection,true);
   }
@@ -284,10 +301,11 @@ export function Editor(props) {
     const rows = props.minRows || props.maxRows;
     const min = props.minRows || 1, max = Math.max(min, props.maxRows || Infinity);
     const height = Math.min(max*lineHeight(),Math.max(min*lineHeight(),natural())) + pad("Vertical")*2;
-    return {...(rows ? {height} : style().height == null ? {flex:1} : {}),...style()};
+    return {backgroundColor:props.styles?.content?.backgroundColor,...(rows ? {height} : style().height == null ? {flex:1} : {}),...style()};
   });
   effect(() => {
     const config = {
+      metrics:!!(props.minRows || props.maxRows || props.onScroll),
       size: props.fontSize || 14, lineHeight:lineHeight(), family:props.fontFamily || "",
       readOnly:!!props.readOnly, placeholder:props.placeholder || "", wrap:!!props.softWrap,
       padX:pad("Horizontal"), padY:pad("Vertical"), color:style().color ?? props.styles?.content?.color
@@ -299,7 +317,12 @@ export function Editor(props) {
   if ("value" in props) effect(() => setValue(props.value));
   if ("search" in props) effect(() => search(props.search));
   if (props.autoFocus) send({focus:true});
-  cleanup(() => { disposed = true; undo.length = redo.length = 0; });
+  cleanup(() => {
+    disposed = true;
+    undo.length = redo.length = 0;
+    for (const {resolve,fallback} of pending.values()) resolve(fallback);
+    pending.clear();
+  });
 
   const methods = {
     replace:value => { replaceMatches(value,false); },
@@ -310,7 +333,22 @@ export function Editor(props) {
     setSelections:ranges => select(ranges.map(s => [buffer.offset(s.anchor),buffer.offset(s.head)])),
     offsetToPosition:async at => buffer.position(at), positionToOffset:async pos => buffer.offset(pos),
     canUndo:async () => !!undo.length, canRedo:async () => !!redo.length,
-    focus:() => send({focus:true})
+    focus:() => send({focus:true}),
+    scrollOffset:() => measureEditor("offset",{},{x:0,y:0}),
+    setScrollOffset:p => send({scroll:[Number.isFinite(p.x) ? p.x : 0,Number.isFinite(p.y) ? p.y : 0]}),
+    scrollToLine:line => reveal(lineStart(line)),
+    revealPosition:reveal,
+    goToLine:line => {
+      const at = buffer.offset(lineStart(line));
+      select([[at,at]]);
+      send({reveal:at,center:true});
+    },
+    caretBounds:() => measureEditor("caret",{at:primary()[1]},null),
+    rangeBounds:range => measureEditor("range",{range:[buffer.offset(range.start),buffer.offset(range.end)]},[]),
+    visibleRange:async () => {
+      const [a,b] = await measureEditor("visible",{},[0,0]);
+      return {start:buffer.position(a),end:buffer.position(b)};
+    }
   };
   if (props.ref) {
     const target = props.ref;
