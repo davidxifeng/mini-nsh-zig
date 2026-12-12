@@ -248,6 +248,29 @@ export fn nsh_syntax_parse(doc: *Document, ptr: [*]const u8, len: usize, budget:
     return true;
 }
 
+const Edit = extern struct { start: usize, old: usize, len: usize };
+
+// The worker parsed a snapshot while the main thread continued editing.
+// Commit only full unchanged lines before the first pending change. Force
+// the next pass through the discarded suffix, even if its parser states
+// already match: those tokens have not reached TextKit yet.
+export fn nsh_syntax_replay(doc: *Document, result: *Result, edits: [*]const Edit, count: usize) void {
+    var changed: usize = std.math.maxInt(usize);
+    for (edits[0..count]) |e| changed = @min(changed, e.start);
+    if (changed <= result.end and result.end > result.start) {
+        const before = doc.upper(result.start);
+        const after = doc.upper(changed);
+        const keep = if (after <= before) result.start else doc.marks.items[after - 1].at;
+        if (keep < result.end) {
+            doc.required = @max(doc.required, result.end - 1);
+            result.end = keep;
+            result.lines = after -| before;
+            while (result.count > 0 and doc.spans.items[result.count - 1].end > keep) result.count -= 1;
+        }
+    }
+    for (edits[0..count]) |e| doc.edit(e.start, e.start + e.old, e.len);
+}
+
 const testing = std.testing;
 
 fn tokenAt(doc: *Document, at: usize) Kind {
@@ -339,4 +362,33 @@ test "syntax: a second edit during propagation cannot skip unfinished lines" {
     const result = try doc.parse("A\n/*b\nc\nd\n", 0);
     try testing.expectEqual(@as(usize, 4), result.lines);
     try testing.expectEqual(Kind.comment, tokenAt(doc, 8));
+}
+
+test "syntax: replay edits queued while a slice runs, retain a stable prefix and repaint the suffix" {
+    const doc = nsh_syntax_new("js", 2).?;
+    defer nsh_syntax_free(doc);
+    var result = try doc.parse("let a = 1;\nlet b = 2;\nlet c = 3;", 0);
+    const edits = [_]Edit{ .{ .start = 19, .old = 1, .len = 2 }, .{ .start = 20, .old = 1, .len = 1 } };
+    nsh_syntax_replay(doc, &result, &edits, edits.len);
+    try testing.expectEqual(@as(usize, 1), result.lines);
+    try testing.expectEqual(@as(usize, 11), result.end);
+    try testing.expectEqual(result.end, doc.cursor);
+    for (result.spans.?[0..result.count]) |span| try testing.expect(span.end <= result.end);
+    const replayed = try doc.parse("let b = 24;\nlet c = 3;", 0);
+    try testing.expectEqual(@as(usize, 2), replayed.lines);
+    try testing.expectEqual(Kind.number, tokenAt(doc, 20));
+    try testing.expectEqual(Kind.keyword, tokenAt(doc, 23));
+}
+
+test "syntax: appending to a pending stream keeps only its completed lines" {
+    const doc = nsh_syntax_new("ts", 2).?;
+    defer nsh_syntax_free(doc);
+    var result = try doc.parse("let a = 1;\nlet b", 0);
+    const append = [_]Edit{.{ .start = 16, .old = 0, .len = 5 }};
+    nsh_syntax_replay(doc, &result, &append, 1);
+    try testing.expectEqual(@as(usize, 1), result.lines);
+    try testing.expectEqual(@as(usize, 11), doc.cursor);
+    const rest = try doc.parse("let b = 3;", 0);
+    try testing.expectEqual(@as(usize, 1), rest.lines);
+    try testing.expectEqual(Kind.number, tokenAt(doc, 19));
 }

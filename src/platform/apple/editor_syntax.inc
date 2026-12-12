@@ -7,6 +7,7 @@ typedef struct { NSUInteger start, oldLength, newLength; } NshSyntaxEdit;
 extern NshSyntaxDocument *nsh_syntax_new(const char *, size_t);
 extern void nsh_syntax_free(NshSyntaxDocument *);
 extern void nsh_syntax_edit(NshSyntaxDocument *, size_t, size_t, size_t);
+extern void nsh_syntax_replay(NshSyntaxDocument *, NshSyntaxResult *, const NshSyntaxEdit *, size_t);
 extern size_t nsh_syntax_next(NshSyntaxDocument *);
 extern bool nsh_syntax_parse(NshSyntaxDocument *, const void *, size_t, uint64_t, NshSyntaxResult *);
 extern uint32_t nsh_syntax_color(uint8_t, bool);
@@ -55,10 +56,12 @@ static NSDictionary *syntax_attributes(NSTextView<NshSyntaxClient> *view, NSDict
 
 @interface NshSyntaxSession : NSObject {
     NshSyntaxDocument *_document;
-    BOOL _running;
+    BOOL _running, _hold;
+    dispatch_block_t _delivery;
     NSMutableData *_pending;
 }
 @property(nonatomic,readonly) NSUInteger parsed;
+- (void)holdDelivery:(BOOL)hold editor:(NSTextView<NshSyntaxClient> *)editor;
 - (instancetype)initWithLanguage:(NSString *)language;
 - (void)edit:(NSRange)range delta:(NSInteger)delta;
 - (void)update:(NSTextView<NshSyntaxClient> *)editor;
@@ -84,19 +87,22 @@ static NSDictionary *syntax_attributes(NSTextView<NshSyntaxClient> *view, NSDict
     if (!_pending) _pending = [NSMutableData data];
     [_pending appendBytes:&edit length:sizeof(edit)];
 }
+- (void)holdDelivery:(BOOL)hold editor:(NSTextView<NshSyntaxClient> *)editor {
+    if (!editor.host.surfacePtr->offscreen) return;
+    _hold = hold;
+    if (!hold && _delivery) {
+        dispatch_block_t deliver = _delivery;
+        _delivery = nil;
+        deliver();
+        [self update:editor];
+    }
+}
 - (void)accept:(NshSyntaxResult)result editor:(NSTextView<NshSyntaxClient> *)editor {
     _running = NO;
     if (editor.syntax != self || !editor.host) return;
     if (_pending.length) {
-        // Discard the stale slice. Invalidate its new checkpoints before
-        // replaying edits in their original UTF-16 coordinate spaces.
-        NSUInteger length = result.end-result.start;
-        nsh_syntax_edit(_document,result.start,length,length);
-        const NshSyntaxEdit *edits = _pending.bytes;
-        for (NSUInteger i=0; i<_pending.length/sizeof(*edits); ++i)
-            nsh_syntax_edit(_document,edits[i].start,edits[i].oldLength,edits[i].newLength);
+        nsh_syntax_replay(_document,&result,_pending.bytes,_pending.length/sizeof(NshSyntaxEdit));
         _pending.length = 0;
-        return;
     }
     if (result.end <= result.start || result.end > editor.string.length) return;
     _parsed += result.lines;
@@ -143,6 +149,17 @@ static NSDictionary *syntax_attributes(NSTextView<NshSyntaxClient> *view, NSDict
         });
         // Hidden renders must be deterministic even when no run loop runs.
         // Only the worker is awaited; it never calls back into AppKit.
+        if (offscreen && _hold) {
+            // Deterministically exercise the live race without posting input,
+            // activating the window or relying on parser timing.
+            __weak NshSyntaxSession *session = self;
+            _delivery = ^{
+                dispatch_group_wait(group,DISPATCH_TIME_FOREVER);
+                if (ok) [session accept:output editor:weak];
+                else weak.syntax = nil;
+            };
+            return;
+        }
         if (offscreen) {
             dispatch_group_wait(group,DISPATCH_TIME_FOREVER);
             if (!ok) { editor.syntax = nil; return; }

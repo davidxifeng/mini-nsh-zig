@@ -148,6 +148,18 @@ run_case tests/compat/CodeSyntax.tsx --viewport 420x210 \
   --press-id custom --editor 'preview {"parsed":3,"span":{"at":0,"token":"keyword"}}' \
   --press-id replace --editor 'preview {"selection":[0,0],"span":{"at":14,"token":"number"}}' \
   --press-id disable --editor 'preview {"parsed":0,"span":{"at":0,"token":"","color":"#233344"}}'
+# Deliver the first worker result only after more input has reached TextKit.
+run_case tests/compat/EditorSyntax.tsx --viewport 360x200 \
+  --editor 'code {"holdSyntax":true}' --editor 'code {"select":[29,30],"insert":"9"}' \
+  --editor 'code {"select":[21,21],"insert":"/*"}' --editor 'code {"parsed":3}' \
+  --editor 'code {"holdSyntax":false}' --editor 'code {"parsed":5,"span":{"at":34,"token":"comment"}}' \
+  --editor 'code {"holdSyntax":true}' --press-id undo --press-id toggle \
+  --editor 'code {"parsed":0,"span":{"at":32,"token":""}}' --press-id toggle \
+  --editor 'code {"parsed":3,"span":{"at":32,"token":"keyword"}}'
+run_case tests/compat/CodeSyntax.tsx --viewport 420x210 \
+  --editor 'preview {"holdSyntax":true}' --press-id append --press-id replace \
+  --editor 'preview {"parsed":2}' --editor 'preview {"holdSyntax":false}' \
+  --editor 'preview {"parsed":3,"expect":"const value = 9;","span":{"at":14,"token":"number"}}'
 run_case tests/compat/RichText.tsx --viewport 360x240 --select-text "article 1 🍎 Open here bold" --click "70 14" --expect-text "#one false" \
   --press-id change --click "70 14" --expect-text "#two false" --press Execute --expect-text 'run const y = 2;'
 run_case tests/compat/TextView.tsx --expect-text "Hello Zig" --expect-text "Second block" \

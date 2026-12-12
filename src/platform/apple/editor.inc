@@ -689,6 +689,9 @@ bool macos_test_editor(NshMacSurface *s, uint32_t node_id, const char *bytes, si
         for (NSString *key in cmd) {
             if ([key isEqual:@"span"]) {
                 if (![cmd[key] isKindOfClass:NSDictionary.class] || !editor_check_span(rich,cmd[key])) return false;
+            } else if ([key isEqual:@"holdSyntax"]) {
+                if (![cmd[key] isKindOfClass:NSNumber.class] || !rich.syntax) return false;
+                [rich.syntax holdDelivery:[cmd[key] boolValue] editor:rich];
             } else if ([key isEqual:@"parsed"]) {
                 if (![cmd[key] isEqual:@(rich.syntax.parsed)]) return false;
             } else if ([key isEqual:@"selection"]) {
@@ -707,7 +710,7 @@ bool macos_test_editor(NshMacSurface *s, uint32_t node_id, const char *bytes, si
             if (![arg isKindOfClass:NSDictionary.class]) return false;
         } else if ([key isEqual:@"rows"] || [key isEqual:@"labels"] || [key isEqual:@"diagnostics"] || [key isEqual:@"messages"]) {
             if (![arg isKindOfClass:NSArray.class]) return false;
-        } else if ([key isEqual:@"parsed"] || [key isEqual:@"active"] || [key isEqual:@"choose"]) {
+        } else if ([key isEqual:@"holdSyntax"] || [key isEqual:@"parsed"] || [key isEqual:@"active"] || [key isEqual:@"choose"]) {
             if (![arg isKindOfClass:NSNumber.class]) return false;
         } else if ([key isEqual:@"key"] || [key isEqual:@"ghost"] || [key isEqual:@"mark"] || [key isEqual:@"insert"] || [key isEqual:@"expect"]) {
             if (![arg isKindOfClass:NSString.class]) return false;
@@ -716,6 +719,10 @@ bool macos_test_editor(NshMacSurface *s, uint32_t node_id, const char *bytes, si
         } else return false;
     }
     NSResponder *before = s->window.firstResponder;
+    if (cmd[@"holdSyntax"]) {
+        if (!v.syntax) return false;
+        [v.syntax holdDelivery:[cmd[@"holdSyntax"] boolValue] editor:v];
+    }
     NSRange automatic = NSMakeRange(NSNotFound,0);
     if (cmd[@"select"]) {
         NSRange range = editor_range(cmd[@"select"],v.string.length);
