@@ -175,6 +175,7 @@ bridge=$(python3 scripts/build_native.py ../sakura/ext/nsh-zig)
 sakura=$(python3 scripts/build_native.py ../sakura/ext/sakura-native)
 livliv=$(python3 scripts/build_native.py ../livliv-nsh/ext/livliv-nsh-native)
 python3 scripts/extensions.py "$bridge" "$sakura" "$livliv" ../sakura/native-zig/zig-out/lib/libsakura_native.dylib
+python3 scripts/conversations.py "$bridge" ../sakura/native-zig/zig-out/lib/libsakura_native.dylib
 ```
 
 ## Virtualized lists
