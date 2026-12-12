@@ -18,6 +18,7 @@ The [conversation probe](../scripts/conversations.py) stages Sakura's original c
 - The 47-step paired settings test also runs the two original entry points concurrently in separate VMs with independent virtual clocks. A Zig adapter owns the SettingsWindow namespace. The main app drains the actual request queue, saves two preferences, updates the menu and publishes state back to the retained child. The test verifies closing, reopening and a fresh 10-step launch from the archive. Both AppKit surfaces pass the hidden, nonactivating window checks.
 - [Sakura](../scripts/conversations.py) accepts `--desktop "$sakura" "$livliv"` with the native adapters. Its original entry restores a seeded SQLite conversation and finds an FTS5 result. The 56-step run creates a draft, opens Sakura Companion and Quick Ask together, edits a separate prompt, closes both, reopens Quick Ask by shortcut, checks that the draft survived, collapses the sidebar, opens chat search, changes appearance, attaches a document and checks validation inside the settings dialog. The test verifies the copied attachment. The model gateway stays offline.
 - [Sakura direct mode](../scripts/sakura_http.py) starts an ephemeral loopback server and runs the original workspace. The server advertises a single test model, streams the first answer and keeps the second stream open. The test waits for partial text before pressing Stop, verifies disconnection, checks SQLite message states and usage and restarts the archive. The same server independently parses the application’s multipart upload, including the Unicode file name and binary content.
+- [Sakura ACP](../scripts/sakura_acp.py) runs the original `acpClient.ts`, `fxConfig.ts` and `kikyo.ts` against a temporary local `fx-agent` stand-in. The probe verifies one initialize request, session reuse, two streamed responses with Unicode and an embedded newline, and disposal. Run `python3 scripts/sakura_acp.py --sakura ../sakura` to test source and detached NSHB. It never contacts a model or starts the installed agent.
 - [Sakura voice clients](../scripts/sakura_ws.py) run the original KikyoAsrWsClient, DuplexBrainClient and KikyoSpeechWsClient against a loopback peer. An 80 ms synthetic PCM buffer produces partial, incremental and final text. The brain queues that text before readiness, resumes its clock and reports an interruption. The speech client cancels after one chunk and ignores stale PCM from the cancelled request during the next utterance. Both the source and detached archive runs are headless. No microphone or audio output is used.
 - The desktop workflows run from source and bytecode with hidden AppKit views. [LivLiv Studio](#livliv-studio-on-metal) has separate GPU checks. These workflows still leave live input, the connection between mymd’s two native windows, real model inference and distribution unverified.
 
@@ -206,7 +207,15 @@ python3 scripts/macos_apps.py --entries --imports --native "$plugin" --native "$
 | LivLiv Studio | 53 | 0 | 0 |
 | mymd | 86 | 0 | 0 |
 
-All three applications pass the named import check with the adapters loaded. Entry compilation checks graph loading and code generation. Named import checks cannot detect missing methods such as `process.spawn`.
+All three applications pass the named import check with the adapters loaded. Entry compilation checks graph loading and code generation. Use the runtime probes to check methods on default exports and asynchronous behavior.
+
+### macOS child processes
+
+The `process` module and global share a VM-local object. `run` captures up to 8 MiB per stream and defaults to 30 seconds. `spawn` exposes UTF-8 streams, optional line mode, piped stdin and exit events. One kqueue per child handles both output streams, input, cancellation and deadlines. The VM accepts 32 children at once. It terminates a process group when its owner is disposed and reaps children on shutdown.
+
+Commands require an exact `capabilities.process.execute` entry. A bare name resolves in absolute host PATH directories. An absolute path requires its own grant. The child defaults to the app data directory. An explicit `cwd` requires an existing directory inside a granted `fs.write` root. Granting an executable allows it to operate with the host user's privileges. The workspace check only restricts the starting directory. Environment names from `capabilities.process.env` augment separate defaults for child processes and JavaScript.
+
+Headless runs additionally require a repeatable `--test-process NAME` argument per executable. [Process checks](../scripts/process_checks.py) exercise both loaders with temporary directories and a fixed test peer. The host has no exit request handler or packaged `asset:/` executable resolver yet.
 
 ### Type compatibility
 
@@ -217,7 +226,7 @@ python3 scripts/app_types.py "$plugin" "$bridge" "$sakura" "$livliv"
 python3 scripts/app_types.py "$plugin" "$bridge" "$sakura" "$livliv" --project livliv-nsh --details
 ```
 
-The December 13 snapshot reports 139 errors for Sakura, 0 for LivLiv and 99 for mymd. Counts include repeated uses of the same API and can change as the checkouts evolve. The LivLiv snapshot now passes after implementing desktop drag regions, accessibility props and nullable text. The [Studio probe](../scripts/gpu.py) checks the original title bar and observes the Desktop Pet button changing its name and selected state when the panel opens. Sakura also uses child processes and scroll content classes. The mymd diagnostics include text truncation, state styles and per-edge borders. Keep this check separate from the runtime probe until the projects type-check cleanly.
+The December 13 snapshot reports 113 errors for Sakura, 0 for LivLiv and 71 for mymd. Counts include repeated uses of the same API and can change as the checkouts evolve. The LivLiv snapshot now passes after implementing desktop drag regions, accessibility props and nullable text. The [Studio probe](../scripts/gpu.py) checks the original title bar and observes the Desktop Pet button changing its name and selected state when the panel opens. Sakura diagnostics include file drag handlers, selection and scroll anchoring. The mymd diagnostics include rich text spacing, state styles and per-edge borders. Keep this check separate from the runtime probe until the projects type-check cleanly.
 
 Sakura links `ErrorBoundary`, animation and Canvas. The original 13-step nsh case and repeated retries with nested owners check error recovery. The original mymd segmented control runs in isolation from source and a detached archive.
 
