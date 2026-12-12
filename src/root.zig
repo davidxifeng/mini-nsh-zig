@@ -2001,3 +2001,51 @@ test "variable list indexes measured heights sparsely with half-open boundaries"
     try testing.expectEqual(50_000_060, ls.rowTop(ls.item_count));
     try testing.expect(ls.deltas.count() < 64);
 }
+
+test "reactive: swapped dependencies survive fan-out, nested ownership and dynamic reads" {
+    const reactive = core.reactive;
+    var g = try reactive.Graph.init(testing.allocator);
+    defer g.deinit();
+    const shared = try g.createSignal(u32, 0);
+    const toggle = try g.createSignal(bool, true);
+    const owner = try g.createOwner(null);
+    const prev = g.enterOwner(owner);
+    const transient = try g.createSignal(u32, 1);
+    g.leaveOwner(prev);
+    const State = struct {
+        shared: reactive.Signal(u32),
+        toggle: reactive.Signal(bool),
+        transient: reactive.Signal(u32),
+        calls: usize = 0,
+
+        fn run(ptr: *anyopaque, _: *reactive.Graph) void {
+            const self: *@This() = @ptrCast(@alignCast(ptr));
+            if (self.toggle.get()) {
+                if (self.transient.alive()) _ = self.transient.get();
+                _ = self.shared.get();
+                _ = self.toggle.get();
+            }
+            self.calls += 1;
+        }
+    };
+    var state = State{ .shared = shared, .toggle = toggle, .transient = transient };
+    var owners: [512]u32 = undefined;
+    for (&owners) |*id| {
+        id.* = try g.createOwner(null);
+        const saved = g.enterOwner(id.*);
+        _ = try g.createEffect(&state, State.run, null);
+        g.leaveOwner(saved);
+    }
+    for (owners, 0..) |id, i| if (i % 2 == 0) {
+        g.disposeOwner(id);
+    };
+    g.disposeOwner(owner);
+    try testing.expectEqual(256, g.signals.items[toggle.id].subscribers.items.len);
+    shared.set(1);
+    toggle.set(false);
+    try testing.expectEqual(0, g.signals.items[shared.id].subscribers.items.len);
+    shared.set(2);
+    toggle.set(true);
+    shared.set(3);
+    try testing.expectEqual(512 + 4 * 256, state.calls);
+}

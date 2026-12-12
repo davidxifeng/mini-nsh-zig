@@ -176,16 +176,6 @@ pub const ListState = struct {
         }
     }
 
-    pub fn markCellDirtyByNode(self: *ListState, cell_node_id: ops.NodeId) bool {
-        for (self.cells.items) |*cell| {
-            if (cell.node_id == cell_node_id) {
-                cell.dirty = true;
-                return true;
-            }
-        }
-        return false;
-    }
-
     pub fn markAllDirty(self: *ListState) void {
         for (self.cells.items) |*cell| cell.dirty = true;
     }

@@ -36,6 +36,31 @@ def measure(path, workload):
     return {k: {key: statistics.median(v) for key, v in data.items()} for k, data in results.items()}
 
 
+
+def fanout(path):
+    path.write_text("""import { mount, signal, effect, View, Text } from "nsh";
+const tick = signal(0), total = signal(0);
+let visits = 0;
+for (let i = 0; i < 1024; i++) effect(() => { tick(); visits++; });
+mount(() => <View>
+  <View testID="tick" onPress={() => tick.set(tick() + 1)} />
+  <View testID="count" onPress={() => total.set(visits)}><Text>{total()}</Text></View>
+</View>);
+""")
+    samples = {name: [] for name in bins}
+    for i in range(12):
+        for name in (bins if i % 2 else reversed(bins)):
+            log = subprocess.run([bins[name], "--headless", "--trace", "--tsx", path,
+                                  *(["--press-id", "tick"] * 20), "--press-id", "count",
+                                  "--expect-text", str(21 * 1024)], text=True,
+                                 capture_output=True, timeout=30, check=True).stderr
+            events = re.findall(r"trigger=press .*?dispatch_us=(\d+)", log)
+            assert len(events) == 21, log
+            if i >= 2:
+                samples[name].append(statistics.median(map(int, events[:-1])))
+    return {name: statistics.median(values) for name, values in samples.items()}
+
+
 with tempfile.TemporaryDirectory(dir=cache) as directory:
     result = {}
     for name, height in (("pool", 1), ("steady", 6000)):
@@ -47,5 +72,6 @@ with tempfile.TemporaryDirectory(dir=cache) as directory:
                         '{row => <View style={{height:1}}/>}</List>);\n')
         result[name] = measure(path, name)
     result["showcase"] = measure(root / "examples/Showcase.tsx", "showcase")
+    result["dispatch_us_1024_readers"] = fanout(Path(directory) / "Readers.tsx")
     print(json.dumps(result, indent=2))
     (cache / "list-scroll.json").write_text(json.dumps(result, indent=2) + "\n")

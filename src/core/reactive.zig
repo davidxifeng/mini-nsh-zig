@@ -22,12 +22,17 @@ pub const CleanupFn = struct {
 
 pub const EffectFn = *const fn (ctx: *anyopaque, graph: *Graph) void;
 
+// Each side remembers the matching entry in the other adjacency list.
+// swapRemove only needs to repair the one edge moved into the hole.
+const Observer = struct { effect: EffectId, dep: u32 };
+const Dependency = struct { signal: SignalId, observer: u32 };
+
 const SignalSlot = struct {
     alive: bool = true,
     value_ptr: *anyopaque,
     deinit_fn: *const fn (ptr: *anyopaque, alloc: std.mem.Allocator) void,
     producer: ?EffectId = null,
-    subscribers: std.ArrayList(EffectId) = .empty,
+    subscribers: std.ArrayList(Observer) = .empty,
 };
 
 const EffectSlot = struct {
@@ -36,7 +41,7 @@ const EffectSlot = struct {
     ctx: *anyopaque,
     run_fn: EffectFn,
     ctx_deinit: ?*const fn (ptr: *anyopaque, alloc: std.mem.Allocator) void = null,
-    deps: std.ArrayList(SignalId) = .empty,
+    deps: std.ArrayList(Dependency) = .empty,
     cleanups: std.ArrayList(CleanupFn) = .empty,
     scheduled: bool = false,
     computed: bool = false,
@@ -269,7 +274,7 @@ pub const Graph = struct {
             if (s.alive) {
                 s.alive = false;
                 s.deinit_fn(s.value_ptr, self.alloc);
-                s.subscribers.clearRetainingCapacity();
+                self.clearSignalObservers(sid);
             }
         }
     }
@@ -380,11 +385,19 @@ pub const Graph = struct {
         const sig = &self.signals.items[sid];
         if (!sig.alive) return;
 
-        for (sig.subscribers.items) |existing| {
-            if (existing == eid) return;
+        // A typical list binding reads a handful of signals while the
+        // shared source can have thousands of readers. Search the smaller side.
+        if (eff.deps.items.len <= sig.subscribers.items.len) {
+            for (eff.deps.items) |dep| if (dep.signal == sid) return;
+        } else {
+            for (sig.subscribers.items) |sub| if (sub.effect == eid) return;
         }
-        sig.subscribers.append(self.alloc, eid) catch return;
-        eff.deps.append(self.alloc, sid) catch return;
+        sig.subscribers.ensureUnusedCapacity(self.alloc, 1) catch return;
+        eff.deps.ensureUnusedCapacity(self.alloc, 1) catch return;
+        const observer: u32 = @intCast(sig.subscribers.items.len);
+        const dep: u32 = @intCast(eff.deps.items.len);
+        sig.subscribers.appendAssumeCapacity(.{ .effect = eid, .dep = dep });
+        eff.deps.appendAssumeCapacity(.{ .signal = sid, .observer = observer });
     }
 
     fn notify(self: *Graph, sid: SignalId) void {
@@ -392,7 +405,8 @@ pub const Graph = struct {
         if (!sig.alive) return;
 
         self.revision +%= 1;
-        for (sig.subscribers.items) |eid| {
+        for (sig.subscribers.items) |sub| {
+            const eid = sub.effect;
             const eff = &self.effects.items[eid];
             if (eff.alive and !eff.scheduled) {
                 const queue = if (eff.computed) &self.pending_computeds else &self.pending_effects;
@@ -416,7 +430,7 @@ pub const Graph = struct {
         // Refresh the previous dependencies first. Computing a changed value
         // schedules its readers, including this effect if it needs to rerun.
         for (self.effects.items[eid].deps.items) |dep| {
-            if (self.signals.items[dep].producer) |producer| self.refresh(producer);
+            if (self.signals.items[dep.signal].producer) |producer| self.refresh(producer);
         }
         if (self.effects.items[eid].scheduled) {
             self.effects.items[eid].scheduled = false;
@@ -470,21 +484,27 @@ pub const Graph = struct {
     }
 
     fn clearEffectDeps(self: *Graph, eid: EffectId) void {
-        const eff = &self.effects.items[eid];
-        for (eff.deps.items) |sid| {
-            if (sid < self.signals.items.len) {
-                const subs = &self.signals.items[sid].subscribers;
-                var i: usize = 0;
-                while (i < subs.items.len) {
-                    if (subs.items[i] == eid) {
-                        _ = subs.swapRemove(i);
-                    } else {
-                        i += 1;
-                    }
-                }
+        const deps = &self.effects.items[eid].deps;
+        while (deps.pop()) |dep| {
+            const subs = &self.signals.items[dep.signal].subscribers;
+            _ = subs.swapRemove(dep.observer);
+            if (dep.observer < subs.items.len) {
+                const moved = subs.items[dep.observer];
+                self.effects.items[moved.effect].deps.items[moved.dep].observer = dep.observer;
             }
         }
-        eff.deps.clearRetainingCapacity();
+    }
+
+    fn clearSignalObservers(self: *Graph, sid: SignalId) void {
+        const subs = &self.signals.items[sid].subscribers;
+        while (subs.pop()) |sub| {
+            const deps = &self.effects.items[sub.effect].deps;
+            _ = deps.swapRemove(sub.dep);
+            if (sub.dep < deps.items.len) {
+                const moved = deps.items[sub.dep];
+                self.signals.items[moved.signal].subscribers.items[moved.observer].dep = sub.dep;
+            }
+        }
     }
 
     fn runCleanup(self: *Graph, item: CleanupFn) void {

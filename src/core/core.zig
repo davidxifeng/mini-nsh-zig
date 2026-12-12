@@ -21,7 +21,7 @@ const Node = struct {
     taffy_id: taffy_mod.TaffyNodeId,
     scroll_content_taffy_id: ?taffy_mod.TaffyNodeId = null,
     list_state: ?list_mod.ListState = null,
-    is_list_cell: bool = false,
+    list_slot: ?u32 = null,
     parent: ?ops.NodeId = null,
     children: std.ArrayList(ops.NodeId) = .empty,
 
@@ -334,11 +334,12 @@ pub const Core = struct {
                 self.list_cells_dirty = true;
                 return;
             }
-            if (node.is_list_cell) {
+            if (node.list_slot) |slot| {
                 if (node.parent) |pid| {
                     if (self.getNodeMut(pid)) |pnode| {
                         if (pnode.list_state) |*ls| {
-                            _ = ls.markCellDirtyByNode(nid);
+                            if (slot >= ls.cells.items.len or ls.cells.items[slot].node_id != nid) return;
+                            ls.cells.items[slot].dirty = true;
                             self.list_cells_dirty = true;
                             return;
                         }
@@ -877,7 +878,7 @@ pub const Core = struct {
             },
             .set_list_cell => |sc| {
                 if (self.getNodeMut(sc.cell_node_id)) |cnode| {
-                    cnode.is_list_cell = true;
+                    cnode.list_slot = sc.slot_id;
                 }
                 const lnode = self.getNodeMut(sc.list_id) orelse return;
                 if (lnode.list_state) |*ls| {
