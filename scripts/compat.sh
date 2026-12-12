@@ -19,11 +19,11 @@ run_case() {
 
 run_case tests/compat/AudioDenied/App.tsx --test-audio --expect-text 'denied 2'
 run_case tests/compat/Audio/App.tsx --test-audio --expect-text 'playing/0/2' --expect-text '+-L2' \
-  --advance-ms 250 --expect-text 'playing/0.25/2' --press-id pause --advance-ms 1000 --expect-text 'paused/0.25/2' \
+  --advance-ms 250 --expect-text 'playing/0.25/2' --expect-text 'owned 0.25' --press-id unmount --press-id pause --advance-ms 1000 --expect-text 'paused/0.25/2' \
   --press-id seek --expect-text 'paused/1/2' --press-id play --advance-ms 250 --expect-text 'playing/1.5/2' \
   --advance-ms 250 --expect-text 'ended/2/2' --expect-text '+-L2E' --press-id loop --advance-ms 1250 \
   --expect-text 'playing/0.5/2' --expect-text '+-L2E' --press-id dispose --advance-ms 750 \
-  --expect-text 'idle/0.5/2' --expect-absent leak
+  --expect-text 'idle/0.5/2' --expect-absent leak --press-id inspect --expect-text 'owner idle' --expect-text 'owned 0.25'
 
 echo "== static imports, no evaluation =="
 mkdir "$tmp/imports"

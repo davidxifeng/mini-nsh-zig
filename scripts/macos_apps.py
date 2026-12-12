@@ -512,10 +512,11 @@ mount(() => <View style={{width:700,height:420}}>
     # and asynchronous reads even when the compiled archive runs by itself.
     audio_dir = directory / "voxloom"
     audio_dir.mkdir()
-    for name, seconds in (("a.wav", 2), ("b.wav", 3)):
+    for name, seconds in (("a.wav", 2), ("b.wav", 3), ("long.wav", 2200)):
         with wave.open(str(audio_dir / name), "wb") as wav:
             wav.setparams((1, 2, 8000, 0, "NONE", ""))
-            wav.writeframes(bytes(16000 * seconds))
+            for _ in range(seconds):
+                wav.writeframesraw(bytes(16000))
     probe(directory, "sakura-voxloom", """
 import { mount, Text, View } from "nsh";
 import process from "process";
@@ -527,6 +528,7 @@ function track(id: string) {
 mount(() => <View>
   <Text>{t.transportActiveSlot()} {t.transportState()} {t.transportCurrentTime()}/{t.transportDuration()}</Text>
   <Text>{t.transportError() || "ok"}</Text>
+  <View testID="long" onPress={() => t.playVoxLoomTrack(track("long"))}/>
   <View testID="start" onPress={() => t.playVoxLoomTrack(track("a"),track("b"))}/>
   <View testID="pause" onPress={t.toggleVoxLoomPlayPause}/>
   <View testID="seek" onPress={() => t.seekVoxLoomRatio(0.5)}/>
@@ -540,7 +542,9 @@ mount(() => <View>
       "--press-id", "seek", "--expect-text", "A paused 1/2", "--press-id", "pause", "--press-id", "compare",
       "--await-native", "3000", "--expect-text", "B playing 1/3", "--press-id", "rate",
       "--advance-ms", "500", "--expect-text", "B playing 2/3", "--advance-ms", "500",
-      "--expect-text", "B ended 3/3", "--press-id", "stop", "--expect-text", "B idle 0/3", "--expect-text", "ok"],
+      "--expect-text", "B ended 3/3", "--press-id", "stop", "--expect-text", "B idle 0/3",
+      "--press-id", "long", "--await-native", "3000", "--expect-text", "A playing 0/2200",
+      "--press-id", "stop", "--expect-text", "ok"],
           lambda root: copy(root, "sakura", "nsh.json", "theme.json", "src/store/voxloom/transport.ts"))
     probe(directory, "sakura-select", """
 import { mount, signal, Text, View } from "nsh";

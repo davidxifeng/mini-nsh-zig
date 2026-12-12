@@ -2,6 +2,15 @@ extern const char *nsh_audio_source(size_t *);
 extern int32_t nsh_audio_mode(void *);
 #if TARGET_OS_OSX
 #include "../platform/apple/audio.h"
+
+static JSValue read_track(JSContext *ctx, uint32_t id, const uint8_t *data, size_t size) {
+    NshQjsRuntime *rt = get_rt(ctx);
+    int mode = nsh_audio_mode(rt->userdata);
+    if (mode <= 0) return JS_ThrowTypeError(ctx, "audio unavailable");
+    if (!rt->audio) rt->audio = nsh_audio_create(mode == 2);
+    nsh_audio_open(rt->audio, id, false, data, size);
+    return JS_UNDEFINED;
+}
 #endif
 
 // The JS wrapper retains only numeric handles. No JS values or borrowed
@@ -15,6 +24,10 @@ static JSValue js_audio(JSContext *ctx, JSValue self, int argc, JSValue *argv) {
     if (mode <= 0 || argc < 2 || JS_ToUint32(ctx, &op, argv[0]) || JS_ToUint32(ctx, &id, argv[1]))
         return JS_ThrowTypeError(ctx, "invalid audio operation");
     if (op == SoundOpen || op == PlayerOpen) {
+        if (op == PlayerOpen && argc == 3 && JS_IsString(argv[2])) {
+            JSValue args[] = { JS_NewInt32(ctx, 0), argv[2], JS_UNDEFINED, JS_NewInt32(ctx, 0) };
+            return start_file_op(ctx, 4, args, read_track, id);
+        }
         size_t size;
         if (argc != 3 || JS_GetTypedArrayType(argv[2]) != JS_TYPED_ARRAY_UINT8)
             return JS_ThrowTypeError(ctx, "expected audio bytes");

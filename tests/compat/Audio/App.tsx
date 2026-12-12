@@ -56,7 +56,18 @@ async function run() {
   await player.play();
   snapshot();
 }
+const visible = signal(true), ownedTime = signal(0);
+let owned: AudioPlayer;
 mount(() => <View>
+  <If when={visible()}>{() => {
+    owned = new AudioPlayer(url(wav(2)));
+    owned.on("progress", ({currentTime}) => ownedTime.set(currentTime));
+    void owned.play();
+    return <Text>mounted</Text>;
+  }}</If>
+  <Text>owned {ownedTime()}</Text>
+  <View testID="unmount" onPress={() => visible.set(false)}/>
+  <View testID="inspect" onPress={() => status.set("owner " + owned.state)}/>
   <Text>{status()}</Text><Text>{events()}</Text><Text>{fail()}</Text>
   <View testID="pause" onPress={() => {player.pause();snapshot();}}/>
   <View testID="seek" onPress={() => player.seek(1)}/>

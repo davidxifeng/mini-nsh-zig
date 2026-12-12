@@ -2,6 +2,9 @@
   "use strict";
   // Keep operation numbers in sync with platform/apple/audio.h.
   const SOUND = 0, PLAYER = 1, DURATION = 2, PLAY = 3, PAUSE = 4, SEEK = 5, SETTINGS = 6, POSITION = 7, RELEASE = 8;
+  // A paused player may be dropped without an explicit dispose (e.g.
+  // VoxLoom switching tracks). Owner cleanup remains deterministic.
+  const players = new FinalizationRegistry(ref => close(ref));
   const maxSound = 8 << 20;
   let next = 1;
 
@@ -29,7 +32,7 @@
     }
   }
 
-  function bytes(src, limit) {
+  function bytes(src, limit, type) {
     if (src instanceof Uint8Array) return src;
     if (src.startsWith("asset:/")) {
       const length = asset(src);
@@ -39,7 +42,7 @@
     if (src.startsWith("file:/")) {
       const match = /^file:(?:\/\/(?:localhost)?)?(\/[^?#]*)/.exec(src);
       if (match && !match[1].startsWith("//"))
-        return fileOp(0, decodeURIComponent(match[1]), undefined, 0);
+        return type === PLAYER ? decodeURIComponent(match[1]) : fileOp(0, decodeURIComponent(match[1]), undefined, 0);
     }
     if (src.startsWith("data:")) {
       const i = src.indexOf(",");
@@ -83,12 +86,16 @@
     live(ref);
     if (!audio()) throw failure("ERR_FEATURE_UNAVAILABLE_ON_PLATFORM", "Audio unavailable");
     const limit = type === SOUND ? maxSound : 64 << 20;
-    let data = bytes(src, limit);
-    if (!(data instanceof Uint8Array)) data = await data;
+    let data = bytes(src, limit, type);
+    if (data instanceof Promise) data = await data;
     live(ref);
     if (data.byteLength > limit) throw quota();
     const id = next++;
-    audio(type, id, data);
+    if (typeof data === "string") {
+      // The file service checks grants and hands bytes directly to the bank.
+      await audio(type, id, data);
+      if (ref.dead) { audio(RELEASE, id); live(ref); }
+    } else audio(type, id, data);
     data = null;
     ref.id = id;
     for (;;) {
@@ -142,6 +149,7 @@
       this.#loop = !!loop;
       this.#src = src;
       this.#ref = lease();
+      players.register(this, this.#ref, this);
     }
     get currentTime() { return this.#time; }
     get duration() { return this.#duration; }
@@ -228,7 +236,11 @@
       await this.#load();
       live(this.#ref);
       if (!this.#wanted || this.state === "playing") return;
-      if (this.#time >= this.#duration) this.seek(0);
+      if (this.#time >= this.#duration) {
+        this.seek(0);
+        live(this.#ref);
+        if (!this.#wanted) return;
+      }
       if (audio(PLAY, this.#ref.id, this.#volume, this.#rate, this.#loop) < 0) {
         const err = failure("ERR_AUDIO_PLAY", "Audio output unavailable");
         this.#report(err);
@@ -261,6 +273,7 @@
     }
     dispose() {
       close(this.#ref);
+      players.unregister(this);
       this.#listeners.clear();
       this.#src = "";
     }

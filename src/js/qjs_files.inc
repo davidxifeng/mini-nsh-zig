@@ -4,6 +4,10 @@ typedef struct {
     JSContext *ctx;
     JSValue settle[2], path, dest;
     uint32_t op, flags;
+    // A private native consumer can use granted bytes before the file
+    // worker releases them, without allocating a JS copy of the whole file.
+    JSValue (*consume)(JSContext *, uint32_t, const uint8_t *, size_t);
+    uint32_t handle;
 } FilePromise;
 typedef struct { const char *name; bool directory; } FileEntry;
 typedef struct {
@@ -46,6 +50,7 @@ static JSValue file_value(FilePromise *task, const FileResult *result) {
     if (result->code) return file_error(task, result->code);
     switch (task->op) {
         case 0:
+            if (task->consume) return task->consume(ctx, task->handle, result->data, result->len);
             if (!task->flags) return JS_NewUint8ArrayCopy(ctx, result->data, result->len);
             return JS_NewStringLen(ctx, (const char *)result->data, result->len);
         case 3: return JS_NewBool(ctx, result->found);
@@ -101,7 +106,9 @@ void qjs_file_finish(void *ptr, const FileResult *result) {
     js_free(ctx, task);
 }
 
-static JSValue js_file_op(JSContext *ctx, JSValue self, int argc, JSValue *argv) {
+static JSValue start_file_op(JSContext *ctx, int argc, JSValue *argv,
+                             JSValue (*consume)(JSContext *, uint32_t, const uint8_t *, size_t),
+                             uint32_t handle) {
     NshQjsRuntime *rt = get_rt(ctx);
     uint32_t op, flags;
     if (argc < 4 || JS_ToUint32(ctx, &op, argv[0]) || op >= sizeof(file_ops)/sizeof(*file_ops) ||
@@ -110,6 +117,8 @@ static JSValue js_file_op(JSContext *ctx, JSValue self, int argc, JSValue *argv)
     FilePromise *task = js_mallocz(ctx, sizeof(*task));
     if (!task) return JS_EXCEPTION;
     task->ctx = ctx;
+    task->consume = consume;
+    task->handle = handle;
     task->op = op;
     task->flags = flags;
     JSValue promise = JS_NewPromiseCapability(ctx, task->settle);
@@ -140,4 +149,8 @@ static JSValue js_file_op(JSContext *ctx, JSValue self, int argc, JSValue *argv)
         qjs_file_finish(task, &(FileResult){.code = code});
     }
     return promise;
+}
+
+static JSValue js_file_op(JSContext *ctx, JSValue self, int argc, JSValue *argv) {
+    return start_file_op(ctx, argc, argv, NULL, 0);
 }
