@@ -40,6 +40,7 @@ struct NshQjsRuntime {
     // Borrowed from a provider or captured callback during its synchronous call.
     JSValue scope;
     uint32_t next_context;
+    int callback_failed;
 
     JSValue* effects;
     size_t effects_len;
@@ -71,6 +72,18 @@ static void write_err(JSContext* ctx, char* err_buf, size_t err_buf_len) {
         snprintf(err_buf, err_buf_len, "Unknown QuickJS exception");
     }
     JS_FreeValue(ctx, exc);
+}
+
+int qjs_rt_callback_failed(NshQjsRuntime* rt) {
+    return rt->callback_failed;
+}
+
+static void report_callback_error(JSContext* ctx, const char* kind) {
+    NshQjsRuntime* rt = JS_GetContextOpaque(ctx);
+    rt->callback_failed = 1;
+    char buf[512];
+    write_err(ctx, buf, sizeof(buf));
+    fprintf(stderr, "[QuickJS %s error] %s\n", kind, buf);
 }
 
 static NshQjsRuntime* get_rt(JSContext* ctx) {
@@ -339,9 +352,7 @@ void qjs_run_cleanup(void* callback) {
     JSContext* ctx = cleanup->ctx;
     JSValue result = invoke_callback(ctx, cleanup->fn, 0, NULL);
     if (JS_IsException(result)) {
-        char buf[512];
-        write_err(ctx, buf, sizeof(buf));
-        fprintf(stderr, "[QuickJS cleanup error] %s\n", buf);
+        report_callback_error(ctx, "cleanup");
     }
     JS_FreeValue(ctx, result);
     JS_FreeValue(ctx, cleanup->fn);
@@ -1075,9 +1086,11 @@ static JSValue js_rt_bind_prop_cb(JSContext* ctx, JSValue this_val, int argc, JS
     JS_ToUint32(ctx, &id, func_data[0]);
     const char* name = JS_ToCString(ctx, func_data[1]);
     JSValue val = JS_Call(ctx, func_data[2], JS_UNDEFINED, 0, NULL);
-    if (!JS_IsException(val) && name) {
-        apply_rt_prop(ctx, rt, id, name, val);
+    if (JS_IsException(val)) {
+        if (name) JS_FreeCString(ctx, name);
+        return val;
     }
+    if (name) apply_rt_prop(ctx, rt, id, name, val);
     JS_FreeValue(ctx, val);
     if (name) JS_FreeCString(ctx, name);
     return JS_UNDEFINED;
@@ -1097,15 +1110,13 @@ static JSValue js_rt_bind_text_cb(JSContext* ctx, JSValue this_val, int argc, JS
     uint32_t id = 0;
     JS_ToUint32(ctx, &id, func_data[0]);
     JSValue val = JS_Call(ctx, func_data[1], JS_UNDEFINED, 0, NULL);
-    if (!JS_IsException(val)) {
-        size_t len = 0;
-        const char* s = JS_ToCStringLen(ctx, &len, val);
-        if (s) {
-            rt->cbs.set_text(rt->userdata, id, s, len);
-            JS_FreeCString(ctx, s);
-        }
-    }
+    if (JS_IsException(val)) return val;
+    size_t len = 0;
+    const char* s = JS_ToCStringLen(ctx, &len, val);
     JS_FreeValue(ctx, val);
+    if (!s) return JS_EXCEPTION;
+    rt->cbs.set_text(rt->userdata, id, s, len);
+    JS_FreeCString(ctx, s);
     return JS_UNDEFINED;
 }
 
@@ -1152,9 +1163,11 @@ static JSValue js_rt_cond_cb(JSContext* ctx, JSValue this_val, int argc, JSValue
     JSValue branch_fn = show ? func_data[3] : func_data[4];
     if (JS_IsFunction(ctx, branch_fn)) {
         JSValue res = JS_Call(ctx, branch_fn, JS_UNDEFINED, 0, NULL);
-        if (!JS_IsException(res)) {
-            rt_insert_one(ctx, rt, parent, res, anchor, 1);
+        if (JS_IsException(res)) {
+            rt->cbs.owner_leave(rt->userdata, prev_owner);
+            return res;
         }
+        rt_insert_one(ctx, rt, parent, res, anchor, 1);
         JS_FreeValue(ctx, res);
     }
     rt->cbs.owner_leave(rt->userdata, prev_owner);
@@ -1607,9 +1620,7 @@ void qjs_rt_bind_list_cells(NshQjsRuntime* rt, const NshJsListBind* binds, size_
             JSValue render_args[2] = { item_getter, index_sig };
             JSValue rendered = JS_Call(ctx, ls->render_fn, JS_UNDEFINED, 2, render_args);
             if (JS_IsException(rendered)) {
-                char buf[512];
-                write_err(ctx, buf, sizeof(buf));
-                fprintf(stderr, "[QuickJS list cell error] %s\n", buf);
+                report_callback_error(ctx, "list cell");
             } else {
                 rt_insert_one(ctx, rt, cell_id, rendered, 0, 0);
                 JS_FreeValue(ctx, rendered);
@@ -1975,9 +1986,7 @@ void qjs_rt_invoke_effect(NshQjsRuntime* rt, uint32_t handle) {
     if (!rt || handle >= rt->effects_len || JS_IsUndefined(rt->effects[handle])) return;
     JSValue res = invoke_callback(rt->ctx, rt->effects[handle], 0, NULL);
     if (JS_IsException(res)) {
-        char buf[512];
-        write_err(rt->ctx, buf, sizeof(buf));
-        fprintf(stderr, "[QuickJS effect error] %s\n", buf);
+        report_callback_error(rt->ctx, "effect");
     } else {
         JS_FreeValue(rt->ctx, res);
     }
@@ -2019,9 +2028,7 @@ void qjs_rt_dispatch_press(NshQjsRuntime* rt, uint32_t node_id) {
         if (rt->handlers[i].node_id == node_id && rt->handlers[i].event_kind == 0) {
             JSValue res = invoke_callback(rt->ctx, rt->handlers[i].fn, 0, NULL);
             if (JS_IsException(res)) {
-                char buf[512];
-                write_err(rt->ctx, buf, sizeof(buf));
-                fprintf(stderr, "[QuickJS press error] %s\n", buf);
+                report_callback_error(rt->ctx, "press");
             } else {
                 JS_FreeValue(rt->ctx, res);
             }
@@ -2039,9 +2046,7 @@ void qjs_rt_dispatch_input(NshQjsRuntime* rt, uint32_t node_id, const char* text
             JSValue res = invoke_callback(rt->ctx, rt->handlers[i].fn, 1, &arg);
             JS_FreeValue(rt->ctx, arg);
             if (JS_IsException(res)) {
-                char buf[512];
-                write_err(rt->ctx, buf, sizeof(buf));
-                fprintf(stderr, "[QuickJS input error] %s\n", buf);
+                report_callback_error(rt->ctx, "input");
             } else {
                 JS_FreeValue(rt->ctx, res);
             }
@@ -2060,9 +2065,7 @@ void qjs_rt_dispatch_scroll(NshQjsRuntime* rt, uint32_t node_id, float offset_y,
             JS_FreeValue(rt->ctx, args[0]);
             JS_FreeValue(rt->ctx, args[1]);
             if (JS_IsException(res)) {
-                char buf[512];
-                write_err(rt->ctx, buf, sizeof(buf));
-                fprintf(stderr, "[QuickJS scroll error] %s\n", buf);
+                report_callback_error(rt->ctx, "scroll");
             } else {
                 JS_FreeValue(rt->ctx, res);
             }
@@ -2075,5 +2078,9 @@ void qjs_rt_dispatch_scroll(NshQjsRuntime* rt, uint32_t node_id, float offset_y,
 void qjs_rt_drain_jobs(NshQjsRuntime* rt) {
     if (!rt) return;
     JSContext* pctx = NULL;
-    while (JS_ExecutePendingJob(rt->js_rt, &pctx) > 0) {}
+    int status;
+    do {
+        status = JS_ExecutePendingJob(rt->js_rt, &pctx);
+    } while (status > 0);
+    if (status < 0 && pctx) report_callback_error(pctx, "job");
 }

@@ -76,7 +76,7 @@ zig build run -- --headless --tsx examples/Counter.tsx --expect-text "Count: 0" 
 ./zig-out/bin/mini-nsh-zig --tsx examples/Showcase.tsx --press "Open Overlay" --screenshot zig-out/overlay.png
 ```
 
-- `--headless` mounts and steps the core synchronously with CoreText and no AppKit window. `--press` and `--expect-text` imply test mode and run in order. Text matches the mounted tree exactly. Press dispatches directly to the closest enabled handler. Missing or ambiguous targets fail the command. These checks do not simulate pointer hit testing or keyboard focus.
+- `--headless` mounts and steps the core synchronously with CoreText and no AppKit window. `--press` and `--expect-text` imply test mode and run in order. Text matches the mounted tree exactly. Press dispatches directly to the closest enabled handler. Missing or ambiguous targets and uncaught synchronous callback errors fail the command. These checks do not simulate pointer hit testing or keyboard focus.
 - `--screenshot` and `--smoke-test` select offscreen AppKit rendering even with `--headless`. A hidden nonactivating panel provides backing scale. The process forbids activation, applies transitions immediately and exits after the last step. No test sends system input or enters the interactive app loop.
 - Interactive runs and `--watch` use a regular window. Test modes reject `--watch`.
 

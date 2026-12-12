@@ -26,19 +26,26 @@ pub const Plan = struct {
         return try macos.MacosBackend.init(alloc, title, width, height, self.enabled());
     }
 
-    pub fn run(self: Plan, eng: *core.engine.Engine, native: ?*macos.MacosBackend) !void {
+    pub fn run(self: Plan, eng: *core.engine.Engine, native: ?*macos.MacosBackend, runtime: ?*mini.js.quickjs.QuickJsRuntime) !void {
         const initial = try eng.commitAndSubmit();
+        if (runtime) |rt| try rt.checkCallbacks();
         if (eng.core.getNode(ops.ROOT_ID).?.children.items.len == 0) return error.EmptyMount;
         for (self.steps.items) |step| {
             switch (step) {
                 .press => |label| {
                     const target = try find(&eng.core, label, true);
                     _ = try eng.stepEvent(.{ .press = target });
+                    if (runtime) |rt| try rt.checkCallbacks();
                 },
                 .expect_text => |label| _ = try find(&eng.core, label, false),
             }
         }
         if (native) |b| try b.finishTest(self.screenshot);
+        if (runtime) |rt| {
+            // Report failures during unmount before announcing a passing test.
+            eng.graph.disposeOwner(0);
+            try rt.checkCallbacks();
+        }
         std.debug.print("[{s}] initial_items={d} steps={d} passed\n", .{
             if (native != null) "offscreen" else "headless", initial.items_emitted, self.steps.items.len,
         });

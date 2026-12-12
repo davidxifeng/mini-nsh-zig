@@ -134,6 +134,7 @@ const NshJsHostCallbacks = extern struct {
 };
 
 extern fn qjs_rt_create(cbs: *const NshJsHostCallbacks, userdata: ?*anyopaque, mem_limit_bytes: usize) ?*NshQjsRuntime;
+extern fn qjs_rt_callback_failed(rt: *NshQjsRuntime) c_int;
 extern fn qjs_rt_destroy(rt: *NshQjsRuntime) void;
 extern fn qjs_rt_eval_module(
     rt: *NshQjsRuntime,
@@ -269,6 +270,10 @@ pub const QuickJsRuntime = struct {
             std.debug.print("[QuickJS bytecode error] {s}\n", .{msg});
             return error.JsEvalFailed;
         }
+    }
+
+    pub fn checkCallbacks(self: *QuickJsRuntime) !void {
+        if (qjs_rt_callback_failed(self.qjs) != 0) return error.JsCallbackFailed;
     }
 
     pub fn dispatchPress(self: *QuickJsRuntime, node_id: ops.NodeId) void {

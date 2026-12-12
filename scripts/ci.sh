@@ -36,6 +36,13 @@ if "$app" --headless --tsx examples/Counter.tsx --press "Decrement (-1)" 2>/dev/
   exit 1
 fi
 
+mkdir -p .cache
+if "$app" --headless --tsx tests/ThrowOnPress.tsx --press Try 2>.cache/throw-on-press.log; then
+  echo "An exception in a press handler passed the UI test" >&2
+  exit 1
+fi
+grep -q 'JsCallbackFailed' .cache/throw-on-press.log
+
 echo "== offscreen AppKit =="
 "$ZIG" build smoke
 

@@ -328,7 +328,7 @@ pub fn main(init: std.process.Init) !void {
             defer runtime.deinit();
             ui_test.attach(eng, runtime);
             try runtime.evalBytecode(bytes);
-            return plan.run(eng, backend);
+            return plan.run(eng, backend, runtime);
         }
 
         const JsLaunchCtx = struct {
@@ -716,7 +716,7 @@ pub fn main(init: std.process.Init) !void {
             try plan.steps.append(alloc, .{ .press = "Increment (+1)" });
             try plan.steps.append(alloc, .{ .expect_text = "Count: 1" });
         }
-        return plan.run(eng, backend);
+        return plan.run(eng, backend, null);
     }
     try eng.startThread();
     backend.?.runLoop();
