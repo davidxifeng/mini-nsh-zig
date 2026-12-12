@@ -144,6 +144,38 @@ def failed_save(root, mode, source):
     run(*flags, *ready, "--editor", saved)
 
 
+def switch_during_save(root, mode, source):
+    """Type once more after the first write starts, then immediately open another note."""
+    print(f"== mymd switch during autosave {mode} ==", flush=True)
+    vault = root / "vault"
+    data = root / "data"
+    vault.mkdir(parents=True)
+    data.mkdir()
+    note, other = vault / "note.md", vault / "other.md"
+    note.write_text("# Local\n")
+    other.write_text("# Other\n")
+    prefs = data / "storage.json"
+    prefs.write_text(json.dumps({"vault.root": str(vault), "prefs.locale": "en"}))
+    flags = ["--headless", "--home-dir", root, "--data-dir", data, "--viewport", "1120x760", mode, source,
+             "--await-native", "5000", "--expect-window-title", "StoatMD — vault"]
+    # Advance the virtual clock to the first autosave without pumping the
+    # native reply. The extra edit lands before JS acknowledges the write.
+    # flushSave checks again after a 10 ms timer when the writer is busy.
+    edited = r'document-editor {"expect":"# Local\n初稿 🍎"}'
+    run(*flags, "--press-id", "sidebar-row-note.md", "--await-native", "5000",
+        "--editor", r'document-editor {"expect":"# Local\n","select":[8,8]}',
+        "--editor", r'document-editor {"insert":"初稿"}', "--advance-ms", "700",
+        "--expect-text", "Saving…", "--editor", r'document-editor {"insert":" 🍎"}', "--editor", edited,
+        "--press-id", "sidebar-row-other.md", "--await-native", "5000",
+        "--advance-ms", "20", "--await-native", "5000",
+        "--editor", r'document-editor {"expect":"# Other\n"}', "--advance-ms", "900", "--await-native", "5000",
+        "--editor", r'document-editor {"expect":"# Other\n"}')
+    assert note.read_text() == "# Local\n初稿 🍎" and other.read_text() == "# Other\n"
+    assert json.loads(prefs.read_text())["vault.lastNote:" + str(vault)] == other.name
+    run(*flags, "--editor", r'document-editor {"expect":"# Other\n"}',
+        "--press-id", "sidebar-row-note.md", "--await-native", "5000", "--editor", edited)
+
+
 def interrupted_save(root, mode, source):
     """Fail a native staging write inside a UTF-8 code point, then reopen."""
     print(f"== mymd interrupted write {mode} ==", flush=True)
@@ -357,6 +389,7 @@ def full_notebook(directory):
     for mode, source in (("--tsx", entry), ("--bytecode", packed)):
         paired_settings(directory / ("pair-" + mode[2:]), mode, source, packed)
         failed_save(directory / ("retry-" + mode[2:]), mode, source)
+        switch_during_save(directory / ("switch-" + mode[2:]), mode, source)
         interrupted_save(directory / ("interrupted-" + mode[2:]), mode, source)
         external_change(directory / ("watch-" + mode[2:]), mode, source)
         settings_window(directory / ("settings-" + mode[2:]), mode, source)

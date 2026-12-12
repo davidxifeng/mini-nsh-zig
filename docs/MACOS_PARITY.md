@@ -375,6 +375,8 @@ With the LivLiv adapter, run `python3 scripts/gpu.py "$livliv" --studio ../livli
 
 ## Interrupted mymd writes
 
+The note-switch check starts an autosave and types another edit while the JS save operation is still pending. It opens a second file, lets the first save and retry timers settle, then restarts the app. Both source and bytecode must preserve the last edit in the first file and restore the untouched second file as the active note.
+
 The [notebook probe](../scripts/native_apps.py) limits file size to 4096 bytes in a single offscreen child. Appending a UTF-8 draft to a 4095-byte note forces the native Vault staging write to fail with EFBIG. The draft stays in the editor, the original file is intact and the failed temporary file is removed. A separate restart check supplies a simulated truncated staging file and re-enters the draft. The app must read the original note, save the edit and leave that unrelated file alone. This checks safe retry and preservation of the last saved version. It does not recover unsaved text across process termination.
 
 ## Next acceptance checks
@@ -383,4 +385,4 @@ The [notebook probe](../scripts/native_apps.py) limits file size to 4096 bytes i
 2. **Project capabilities.** Extend the existing filesystem tests to cover cancellation and reload. Connect the remaining ambient services used by Sakura. Verify frame restoration and focus when reloading visible windows.
 3. **Desktop workflows.** Complete the base controls and text editing, focus, keyboard shortcuts, selection, IME and accessibility. Verify the settings window, menus and independent surface lifetimes. Keep automated checks offscreen.
 4. **GPU and media.** Isolate model-specific cheek deformation and verify live pet gestures. Compare cold mount, scrolling, memory and frame timing with Native Shell on the same Mac.
-5. **Application acceptance.** Retest the original Sakura controller when its selection race is fixed. Check mymd switching notes while a save is in flight.
+5. **Application acceptance.** Retest the original Sakura controller when its selection race is fixed. Check mymd quitting while a save is in flight.
