@@ -1614,6 +1614,7 @@ pub const Core = struct {
                     .max_width = merged.max_width,
                     .max_height = merged.max_height,
                     .margin = merged.margin,
+                    .margin_kind = merged.margin_kind,
                     .border_width = merged.border_width,
                 };
                 if (outer.height == .auto and outer.flex_grow == 0) {
@@ -1680,7 +1681,7 @@ fn mergeInlineStyle(base: ops.Style, inl: ops.Style) ops.Style {
     if (inl.flex_direction != def.flex_direction) out.flex_direction = inl.flex_direction;
     if (inl.justify_content != def.justify_content) out.justify_content = inl.justify_content;
     if (inl.align_items != def.align_items) out.align_items = inl.align_items;
-    if (inl.align_self != def.align_self) out.align_self = inl.align_self;
+    if (inl.explicit_align_self or inl.align_self != def.align_self) out.align_self = inl.align_self;
     if (inl.flex_wrap != def.flex_wrap) out.flex_wrap = inl.flex_wrap;
     if (inl.flex_grow != def.flex_grow) out.flex_grow = inl.flex_grow;
     if (inl.flex_shrink != def.flex_shrink) out.flex_shrink = inl.flex_shrink;
@@ -1688,7 +1689,12 @@ fn mergeInlineStyle(base: ops.Style, inl: ops.Style) ops.Style {
         if (inl.explicit_auto & (1 << i) != 0 or @field(inl, key) != .auto) @field(out, key) = @field(inl, key);
     }
     if (!inl.padding.eql(def.padding)) out.padding = inl.padding;
-    if (!inl.margin.eql(def.margin)) out.margin = inl.margin;
+    inline for (ops.Style.edges, 0..) |edge, i| {
+        if (inl.margin_kind[i] != .unset or @field(inl.margin, edge) != 0) {
+            out.margin_kind[i] = inl.margin_kind[i];
+            @field(out.margin, edge) = @field(inl.margin, edge);
+        }
+    }
     if (inl.gap_w != def.gap_w) out.gap_w = inl.gap_w;
     if (inl.gap_h != def.gap_h) out.gap_h = inl.gap_h;
     if (inl.bg) |v| out.bg = v;

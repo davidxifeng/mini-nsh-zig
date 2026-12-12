@@ -76,8 +76,9 @@ typedef struct NshJsStyle {
     float sizes[6];
     uint8_t has_padding;
     float pad_t, pad_r, pad_b, pad_l;
-    uint8_t has_margin;
-    float mar_t, mar_r, mar_b, mar_l;
+    uint8_t align_self;
+    uint8_t margin_kind[4];
+    float margin[4];
 
     uint8_t has_gap;
     float gap_w, gap_h;

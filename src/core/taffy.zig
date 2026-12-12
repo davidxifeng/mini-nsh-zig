@@ -268,7 +268,15 @@ fn toTaffyStyle(s: ops.Style) TaffyStyle {
         .max_width = toDim(s.max_width),
         .max_height = toDim(s.max_height),
         .padding = toEdges(s.padding),
-        .margin = toEdges(s.margin),
+        .margin = blk: {
+            var values = toEdges(s.margin);
+            for (s.margin_kind, &values) |unit, *v| switch (unit) {
+                .auto => v.* = toDim(.auto),
+                .percent => v.kind = TAFFY_DIM_PERCENT,
+                .px, .unset => {},
+            };
+            break :blk values;
+        },
         .border = .{
             .{ .kind = TAFFY_DIM_LENGTH, .value = s.border_width },
             .{ .kind = TAFFY_DIM_LENGTH, .value = s.border_width },

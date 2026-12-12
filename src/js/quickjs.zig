@@ -198,11 +198,9 @@ const NshJsStyle = extern struct {
     pad_r: f32,
     pad_b: f32,
     pad_l: f32,
-    has_margin: u8,
-    mar_t: f32,
-    mar_r: f32,
-    mar_b: f32,
-    mar_l: f32,
+    align_self: u8,
+    margin_kind: [4]u8,
+    margin: [4]f32,
 
     has_gap: u8,
     gap_w: f32,
@@ -983,8 +981,15 @@ pub const QuickJsRuntime = struct {
         if (js_st.has_padding != 0) {
             style.padding = .{ .top = js_st.pad_t, .right = js_st.pad_r, .bottom = js_st.pad_b, .left = js_st.pad_l };
         }
-        if (js_st.has_margin != 0) {
-            style.margin = .{ .top = js_st.mar_t, .right = js_st.mar_r, .bottom = js_st.mar_b, .left = js_st.mar_l };
+        if (js_st.align_self != 0) {
+            style.align_self = @fromBackingInt(@intCast(js_st.align_self - 1));
+            style.explicit_align_self = true;
+        }
+        inline for (ops.Style.edges, 0..) |edge, i| {
+            if (js_st.margin_kind[i] != 0) {
+                style.margin_kind[i] = @fromBackingInt(@intCast(js_st.margin_kind[i]));
+                @field(style.margin, edge) = js_st.margin[i];
+            }
         }
         if (js_st.has_gap != 0) {
             style.gap_w = js_st.gap_w;

@@ -182,6 +182,7 @@ declare module "nsh" {
     display?: "flex" | "block" | "none";
     flexDirection?: "row" | "column";
     justifyContent?: "flex-start" | "flex-end" | "center" | "space-between" | "space-around" | "space-evenly";
+    alignSelf?: "auto" | "flex-start" | "flex-end" | "center" | "stretch";
     alignItems?: "auto" | "flex-start" | "flex-end" | "center" | "stretch";
     pointerEvents?: "auto" | "none" | "box-only" | "box-none";
     position?: "absolute" | "relative";
@@ -207,11 +208,13 @@ declare module "nsh" {
     paddingRight?: number;
     paddingBottom?: number;
     paddingLeft?: number;
-    margin?: number;
-    marginTop?: number;
-    marginRight?: number;
-    marginBottom?: number;
-    marginLeft?: number;
+    margin?: Dim;
+    marginHorizontal?: Dim;
+    marginVertical?: Dim;
+    marginTop?: Dim;
+    marginRight?: Dim;
+    marginBottom?: Dim;
+    marginLeft?: Dim;
     gap?: number;
     rowGap?: number;
     columnGap?: number;

@@ -703,17 +703,18 @@ static void parse_style_obj(JSContext* ctx, JSValue obj, NshJsStyle* st) {
         }
         JS_FreeValue(ctx, v);
     }
-    {
-        JSValue v = JS_GetPropertyStr(ctx, obj, "alignItems");
+    for (int i = 0; i < 2; i++) {
+        JSValue v = JS_GetPropertyStr(ctx, obj, i ? "alignSelf" : "alignItems");
         if (JS_IsString(v)) {
             const char* s = JS_ToCString(ctx, v);
             if (s) {
-                st->has_align_items = 1;
-                if (strcmp(s, "flex-start") == 0) st->align_items = 1;
-                else if (strcmp(s, "flex-end") == 0) st->align_items = 2;
-                else if (strcmp(s, "center") == 0) st->align_items = 3;
-                else if (strcmp(s, "stretch") == 0) st->align_items = 4;
-                else st->align_items = 0;
+                uint8_t align = 0;
+                if (!strcmp(s, "flex-start")) align = 1;
+                else if (!strcmp(s, "flex-end")) align = 2;
+                else if (!strcmp(s, "center")) align = 3;
+                else if (!strcmp(s, "stretch")) align = 4;
+                if (i) st->align_self = align + 1;
+                else { st->has_align_items = 1; st->align_items = align; }
                 JS_FreeCString(ctx, s);
             }
         }
@@ -785,15 +786,17 @@ static void parse_style_obj(JSContext* ctx, JSValue obj, NshJsStyle* st) {
     if (read_f32_prop(ctx, obj, "paddingRight", &st->pad_r)) st->has_padding = 1;
     if (read_f32_prop(ctx, obj, "paddingBottom", &st->pad_b)) st->has_padding = 1;
 
-    float mar_all = 0;
-    if (read_f32_prop(ctx, obj, "margin", &mar_all)) {
-        st->has_margin = 1;
-        st->mar_t = st->mar_r = st->mar_b = st->mar_l = mar_all;
+    static const char *const margins[] = {"margin", "marginHorizontal", "marginVertical",
+        "marginTop", "marginRight", "marginBottom", "marginLeft"};
+    static const uint8_t masks[] = {15,10,5,1,2,4,8};
+    for (int i = 0; i < 7; ++i) {
+        float value;
+        if (!read_dim_prop(ctx, obj, margins[i], &kind, &value)) continue;
+        for (int edge = 0; edge < 4; ++edge) if (masks[i] & (1 << edge)) {
+            st->margin_kind[edge] = kind + 1;
+            st->margin[edge] = value;
+        }
     }
-    if (read_f32_prop(ctx, obj, "marginLeft", &st->mar_l)) st->has_margin = 1;
-    if (read_f32_prop(ctx, obj, "marginTop", &st->mar_t)) st->has_margin = 1;
-    if (read_f32_prop(ctx, obj, "marginRight", &st->mar_r)) st->has_margin = 1;
-    if (read_f32_prop(ctx, obj, "marginBottom", &st->mar_b)) st->has_margin = 1;
 
     float gap_all = 0;
     if (read_f32_prop(ctx, obj, "gap", &gap_all)) {

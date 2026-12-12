@@ -71,6 +71,11 @@ run_case tests/compat/Resizable.tsx --viewport 801x360 \
   --touch "move 420 80" --touch "end 420 80" --expect-text "420 changes 1 editor 360/239" \
   --adjust "label:Adjust sidebar width decrement" --adjust "label:Adjust sidebar width 410" \
   --press-id lock --adjust "label:Adjust sidebar width increment" --expect-text "410 changes 2 editor 360/239"
+run_case tests/compat/Margins.tsx --viewport 800x600 \
+  --expect-frame "sakura 200 60 400 80" --expect-frame "mymd 190 50 420 100" \
+  --expect-frame "side 16 0 80 40" --expect-frame "end 640 40 80 40" \
+  --expect-frame "reset 360 80 80 40" --expect-frame "last 360 160 80 40" \
+  --press-id sakura --expect-frame "sakura 0 60 400 80" --expect-frame "reset 0 80 80 40"
 run_case tests/compat/SizeLimits.tsx --viewport 800x400 \
   --expect-frame "min 0 0 160 40" --expect-frame "max 0 40 200 60" \
   --expect-frame "percent 0 100 624 32" --expect-frame "named 0 132 448 32" \

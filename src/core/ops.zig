@@ -168,6 +168,10 @@ pub const Style = struct {
     max_height: Dim = .auto,
     padding: Edges = .{},
     margin: Edges = .{},
+    // An unset edge keeps its class value. Native callers can still
+    // supply plain point values directly in margin.
+    margin_kind: [4]MarginKind = @splat(.unset),
+    explicit_align_self: bool = false,
     gap_w: f32 = 0,
     gap_h: f32 = 0,
 
@@ -192,6 +196,8 @@ pub const Style = struct {
     font_size: f32 = 14,
     font_bold: bool = false,
 
+    pub const MarginKind = enum(u8) { unset, auto, px, percent };
+    pub const edges = [_][]const u8{ "top", "right", "bottom", "left" };
     pub const size_fields = .{ "width", "height", "min_width", "min_height", "max_width", "max_height" };
 
     pub fn layoutEql(a: Style, b: Style) bool {
@@ -212,7 +218,7 @@ pub const Style = struct {
             a.max_width.eql(b.max_width) and
             a.max_height.eql(b.max_height) and
             a.padding.eql(b.padding) and
-            a.margin.eql(b.margin) and
+            a.margin.eql(b.margin) and std.meta.eql(a.margin_kind, b.margin_kind) and
             a.gap_w == b.gap_w and
             a.gap_h == b.gap_h and
             a.border_width == b.border_width;

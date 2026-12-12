@@ -32,10 +32,6 @@ pub const ParsedClasses = struct {
     has_pad_r: bool = false,
     has_pad_b: bool = false,
     has_pad_l: bool = false,
-    has_mar_t: bool = false,
-    has_mar_r: bool = false,
-    has_mar_b: bool = false,
-    has_mar_l: bool = false,
     has_gap_w: bool = false,
     has_gap_h: bool = false,
     has_bg: bool = false,
@@ -209,49 +205,31 @@ fn applyBaseToken(resolver: Resolver, out: *ParsedClasses, tok: []const u8) void
             out.style.padding.left = v;
             out.has_pad_l = true;
         }
-    }
-    // Margin
-    else if (std.mem.startsWith(u8, tok, "m-")) {
-        if (parseSpace(tok[2..])) |v| {
-            out.style.margin = ops.Edges.all(v);
-            out.has_mar_t = true;
-            out.has_mar_r = true;
-            out.has_mar_b = true;
-            out.has_mar_l = true;
-        }
-    } else if (std.mem.startsWith(u8, tok, "mx-")) {
-        if (parseSpace(tok[3..])) |v| {
-            out.style.margin.left = v;
-            out.style.margin.right = v;
-            out.has_mar_l = true;
-            out.has_mar_r = true;
-        }
-    } else if (std.mem.startsWith(u8, tok, "my-")) {
-        if (parseSpace(tok[3..])) |v| {
-            out.style.margin.top = v;
-            out.style.margin.bottom = v;
-            out.has_mar_t = true;
-            out.has_mar_b = true;
-        }
-    } else if (std.mem.startsWith(u8, tok, "mt-")) {
-        if (parseSpace(tok[3..])) |v| {
-            out.style.margin.top = v;
-            out.has_mar_t = true;
-        }
-    } else if (std.mem.startsWith(u8, tok, "mr-")) {
-        if (parseSpace(tok[3..])) |v| {
-            out.style.margin.right = v;
-            out.has_mar_r = true;
-        }
-    } else if (std.mem.startsWith(u8, tok, "mb-")) {
-        if (parseSpace(tok[3..])) |v| {
-            out.style.margin.bottom = v;
-            out.has_mar_b = true;
-        }
-    } else if (std.mem.startsWith(u8, tok, "ml-")) {
-        if (parseSpace(tok[3..])) |v| {
-            out.style.margin.left = v;
-            out.has_mar_l = true;
+    } else if (std.mem.startsWith(u8, tok, "self-")) {
+        const values = std.StaticStringMap(ops.AlignItems).initComptime(.{
+            .{ "auto", .auto },     .{ "start", .flex_start }, .{ "end", .flex_end },
+            .{ "center", .center }, .{ "stretch", .stretch },
+        });
+        out.style.align_self = values.get(tok[5..]) orelse return;
+    } else if (tok.len >= 3 and tok[0] == 'm' and (tok[1] == '-' or tok[2] == '-')) {
+        const mask: u4 = switch (tok[1]) {
+            '-' => 15,
+            'x' => 10,
+            'y' => 5,
+            't' => 1,
+            'r' => 2,
+            'b' => 4,
+            'l' => 8,
+            else => return,
+        };
+        const raw = tok[if (tok[1] == '-') @as(usize, 2) else 3..];
+        const auto = std.mem.eql(u8, raw, "auto");
+        const value = if (auto) 0 else parseSpace(raw) orelse return;
+        inline for (ops.Style.edges, 0..) |edge, i| {
+            if (mask & (1 << i) != 0) {
+                @field(out.style.margin, edge) = value;
+                out.style.margin_kind[i] = if (auto) .auto else .px;
+            }
         }
     }
     // Gap
