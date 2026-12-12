@@ -51,29 +51,43 @@ pub fn parse(class_str: []const u8) ParsedClasses {
 pub fn parseWithTheme(class_str: []const u8, theme: *const Theme) ParsedClasses {
     var out = ParsedClasses{};
     const resolver = Resolver{ .theme = theme, .used = &out.uses_theme };
-    var it = std.mem.tokenizeAny(u8, class_str, " \t\r\n");
-    while (it.next()) |raw| {
-        var tok = raw;
-        // Remember inactive variants too, so the class can become active later.
-        if (std.mem.cutPrefix(u8, raw, "motion-reduce:")) |rest| {
-            out.uses_theme = true;
-            if (!theme.reduce_motion) continue;
-            tok = rest;
-        } else if (std.mem.cutPrefix(u8, raw, "motion-safe:")) |rest| {
-            out.uses_theme = true;
-            if (theme.reduce_motion) continue;
-            tok = rest;
-        }
-        if (std.mem.startsWith(u8, tok, "hover:")) {
-            applyStateToken(resolver, &out.states[0], tok["hover:".len..]);
-        } else if (std.mem.startsWith(u8, tok, "active:")) {
-            applyStateToken(resolver, &out.states[1], tok["active:".len..]);
-        } else if (std.mem.startsWith(u8, tok, "focus:")) {
-            applyStateToken(resolver, &out.states[2], tok["focus:".len..]);
-        } else if (std.mem.startsWith(u8, tok, "disabled:")) {
-            applyStateToken(resolver, &out.states[3], tok["disabled:".len..]);
-        } else {
-            applyBaseToken(resolver, &out, tok);
+    // Dark utilities outrank ordinary utilities regardless of source order.
+    // Replay only the suffix starting at the first applicable dark rule. The
+    // common path uses one scan, with no token array or sorting.
+    var dark_start: ?usize = null;
+    for ([_]bool{ false, true }) |dark_pass| {
+        const start = if (dark_pass) dark_start orelse break else 0;
+        var it = std.mem.tokenizeAny(u8, class_str[start..], " \t\r\n");
+        tokens: while (it.next()) |raw| {
+            var tok = raw;
+            var state: ?usize = null;
+            var dark = false;
+            while (std.mem.cut(u8, tok, ":")) |pair| {
+                const prefix, const rest = pair;
+                if (std.mem.eql(u8, prefix, "dark")) {
+                    out.uses_theme = true;
+                    if (!theme.dark) continue :tokens;
+                    dark = true;
+                } else if (std.mem.eql(u8, prefix, "motion-reduce") or std.mem.eql(u8, prefix, "motion-safe")) {
+                    out.uses_theme = true;
+                    if (theme.reduce_motion != std.mem.eql(u8, prefix, "motion-reduce")) continue :tokens;
+                } else {
+                    const State = enum { hover, active, focus, disabled };
+                    const index = @backingInt(std.meta.stringToEnum(State, prefix) orelse break);
+                    if (state != null and state != index) continue :tokens;
+                    state = index;
+                }
+                tok = rest;
+            }
+            if (dark != dark_pass) {
+                if (dark and dark_start == null) dark_start = it.index - raw.len;
+                continue;
+            }
+            if (state) |index| {
+                applyStateToken(resolver, &out.states[index], tok);
+            } else {
+                applyBaseToken(resolver, &out, tok);
+            }
         }
     }
     out.style.text_mask = .{ .color = out.has_text_color, .size = out.has_font_size, .weight = out.has_font_bold };

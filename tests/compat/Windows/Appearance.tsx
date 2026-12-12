@@ -15,6 +15,7 @@ mount(() => <Window id="main" activate={false}>
     <Text>{"main " + colorScheme()}</Text>
     <Text>{locale()}</Text>
     <Text>{"changes " + changes()}</Text>
+    <View testID="variant" class="dark:bg-black bg-white dark:hover:bg-blue-600 w-4 h-2" />
     <View testID="tile" class="w-4 h-2 bg-background" />
   </View>
 </Window>);

@@ -962,8 +962,10 @@ run_case tests/compat/Windows/Appearance.tsx --click-id open --expect-text "main
   --click-id light --expect-text "main light" --expect-desktop '{"appearance":"light"}' \
   --expect-desktop '{"window":"side","appearance":"light"}' --system-scheme dark --expect-text "changes 2" \
   --click-id system --expect-text "main dark" --expect-text "panel dark" --expect-text "changes 3" \
-  --expect-style 'tile backgroundColor #0a0a0aff' --system-scheme dark --expect-text "changes 3" \
+  --expect-style 'tile backgroundColor #0a0a0aff' --expect-style 'variant backgroundColor #000000ff' \
+  --hover 'variant enter' --expect-style 'variant backgroundColor #2563ebff' --hover 'variant leave' --system-scheme dark --expect-text "changes 3" \
   --system-scheme light --expect-text "panel light" --expect-text "changes 4" --expect-style 'tile backgroundColor #ffffffff' \
+  --expect-style 'variant backgroundColor #ffffffff' \
   --expect-desktop '{"appearance":"system"}' --expect-desktop '{"window":"side","appearance":"system"}' \
   --system-locale 'ja_JP@calendar=japanese' --expect-text ja-JP \
   --expect-menu '{"standard":true,"path":["編集","コピー"],"role":"copy"}' \

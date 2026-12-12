@@ -1252,6 +1252,22 @@ test "tailwind: parses layout, spacing, colors, arbitrary hex, and state prefixe
     try testing.expectEqual(@as(f32, 0.4), p.states[3].?.opacity.?);
 }
 
+test "tailwind: dark variants outrank later base tokens and combine with motion and hover" {
+    const classes = "dark:bg-black bg-white dark:motion-reduce:p-4 hover:dark:bg-white hover:bg-black motion-safe:dark:focus:opacity-40";
+    const light = core.tailwind.parse(classes);
+    try testing.expect(light.uses_theme);
+    try testing.expect(light.style.bg.?.eql(core.ops.Color.white));
+    try testing.expect(light.states[2] == null);
+    const dark = core.tailwind.parseWithTheme(classes, &.{ .dark = true });
+    try testing.expect(dark.style.bg.?.eql(core.ops.Color.fromHex(0, 1.0)));
+    try testing.expect(dark.states[0].?.bg.?.eql(core.ops.Color.white));
+    try testing.expectEqual(@as(f32, 0.4), dark.states[2].?.opacity.?);
+    const still = core.tailwind.parseWithTheme(classes, &.{ .dark = true, .reduce_motion = true });
+    try testing.expectEqual(@as(f32, 16), still.style.padding.top);
+    try testing.expect(still.states[2] == null);
+    try testing.expect(!core.tailwind.parse("hover:bg-black bg-white").uses_theme);
+}
+
 test "tsx: class prop lowers natively with hover/disabled state prefixes" {
     const alloc = testing.allocator;
     var mock_te = core.mount.MockTextEngine{};
