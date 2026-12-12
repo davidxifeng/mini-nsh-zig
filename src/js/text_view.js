@@ -32,6 +32,11 @@ function documentBlocks(doc) {
   return doc.footnotes?.length ? doc.blocks.concat(...doc.footnotes.map(f => f.children)) : doc.blocks;
 }
 
+function markerText(list,item,index) {
+  if (item.checked != null) return item.checked ? "☑ " : "☐ ";
+  return list.ordered ? (index+(list.start ?? 1)) + ". " : "• ";
+}
+
 // One native text node per block. Formatting, links and selection use ranges in
 // the same backing string, so wrapping never splits a paragraph into flex items.
 function formatText(block, styles, selectable, register) {
@@ -73,7 +78,10 @@ function formatText(block, styles, selectable, register) {
   }
   function draw(b, parent) {
     const kind = b.alert ? "alert" : b.type;
-    const style = {...parent, ...styles[kind]};
+    const style = {...parent,
+      ...(kind === "tableHeaderCell" ? styles.tableCell : kind === "math" ? styles.math : null),
+      ...styles[kind === "math" ? "mathBlock" : kind]};
+    if (kind === "tableHeaderCell" && style.fontWeight == null) style.fontWeight = "bold";
     if (b.type === "heading") {
       Object.assign(style, {fontSize:[0,28,24,21,18,16,14][b.level],fontWeight:"bold"},
                     styles.heading, styles["heading"+b.level]);
@@ -83,8 +91,7 @@ function formatText(block, styles, selectable, register) {
       case "list":
         b.items.forEach((item,i) => {
           if (i) newline();
-          const marker = item.checked != null ? (item.checked ? "☑ " : "☐ ") :
-            b.ordered ? (i+(b.start ?? 1)) + ". " : "• ";
+          const marker = markerText(b,item,i);
           append(marker,{...style,...styles.listMarker},0,0);
           item.children.forEach((child,j) => { if (j) newline(); draw(child,style); });
         });
@@ -162,9 +169,65 @@ function followTextLink(props,url,mods) {
   if (props.links === "open" && /^[a-z][a-z0-9+.-]*:/i.test(url)) openUrl(url);
 }
 
-function textBlock(props, current) {
+function textBlockKey(b,i) {
+  return i + ":" + b.type + (b.link ? ":link" : "");
+}
+
+// Retain the compact single-run layout for unstyled lists and tables.
+// Styled documents need real row boxes so padding, borders and background
+// colors do not get flattened into text attributes.
+function textPart(node,props,base,override,defaults) {
+  bindProp(node,"class",() => {
+    const classes = props.classes;
+    return override ? [classes?.[base],classes?.[override]].join(" ") : classes?.[base] ?? "";
+  });
+  bindProp(node,"style",() => {
+    const styles = props.styles;
+    return {...defaults?.(), ...styles?.[base], ...(override && styles?.[override])};
+  });
+  return node;
+}
+
+function textList(props,current) {
+  const list = textPart(createView(),props,"list");
+  each(list,() => current().items,"index",(item,index) => {
+    const row = textPart(createView(),props,"listItem",null,() => ({flexDirection:"row"}));
+    const marker = textBlock(props,() => ({type:"listMarker",text:markerText(current(),item(),index())}));
+    const body = textPart(createView(),props,"listItemContent",null,() => ({flex:1,minWidth:0}));
+    insert(row,marker);
+    insert(row,body);
+    each(body,() => item().children,textBlockKey,child => textBlock(props,child),true);
+    return row;
+  },true);
+  return list;
+}
+
+function textTable(props,current) {
+  const table = textPart(createView(),props,"table");
+  const row = (cells,head) => {
+    const view = textPart(createView(),props,"tableRow",head ? "tableHead" : null,() => ({flexDirection:"row"}));
+    each(view,cells,"index",(cell,index) => {
+      const type = head ? "tableHeaderCell" : "tableCell";
+      return textBlock(props,() => ({type,content:cell().content}),() => {
+        const align = current().align?.[index()];
+        return {flexGrow:Math.max(1,cell().colspan ?? 1),flexBasis:0,minWidth:0,
+          textAlign:align && align !== "none" ? align : "left"};
+      });
+    },true);
+    return view;
+  };
+  each(table,() => current().head.length ? [current().head] : [],"index",cells => row(cells,true),true);
+  each(table,() => current().rows ?? [],"index",cells => row(cells,false),true);
+  return table;
+}
+
+function textBlock(props, current, defaults) {
   const type = current().type;
   if (type === "picture") return picture(props,current);
+  if ("styles" in props || "classes" in props) {
+    if (type === "list") return textList(props,current);
+    if (type === "table") return textTable(props,current);
+  }
   if (type === "rule") {
     const rule = createView();
     bindProp(rule,"style",() => ({height:1,backgroundColor:props.styles?.rule?.borderTopColor ?? "#80808060",...props.styles?.rule}));
@@ -174,12 +237,18 @@ function textBlock(props, current) {
   const wrap = type === "codeBlock" || type === "blockquote";
   const outer = wrap ? createView() : node;
   const part = () => current().alert ? "alert" : type;
-  bindProp(outer,"class",() => props.classes?.[part()] ?? "");
-  bindProp(outer,"style",() => ({
-    ...(type === "codeBlock" ? {padding:10,backgroundColor:"#80808014",borderRadius:6} :
-        type === "blockquote" ? {paddingLeft:12,backgroundColor:"#8080800c"} : {}),
-    ...props.styles?.[part()]
-  }));
+  if (type === "tableHeaderCell" || type === "tableCell")
+    textPart(node,props,"tableCell",type === "tableHeaderCell" ? type : null,defaults);
+  else if (type === "math")
+    textPart(node,props,"mathBlock",null,() => ({textAlign:"center"}));
+  else {
+    bindProp(outer,"class",() => props.classes?.[part()] ?? "");
+    bindProp(outer,"style",() => ({
+      ...(type === "codeBlock" ? {padding:10,backgroundColor:"#80808014",borderRadius:6} :
+          type === "blockquote" ? {paddingLeft:12,backgroundColor:"#8080800c"} : {}),
+      ...props.styles?.[part()]
+    }));
+  }
   if (wrap) insert(outer,node);
 
   let links, serial = 0, listening = false;
@@ -315,7 +384,7 @@ export function TextView(props) {
   const view = root(props, () => [__nsh_classes(props), props.classes?.root].join(" "),
     () => ({gap:8, ...props.styles?.root, ...props.style}));
   each(view, blockReader(props),
-    (b,i) => i + ":" + b.type + (b.link ? ":link" : ""), block => textBlock(props,block), true);
+    textBlockKey, block => textBlock(props,block), true);
   if ("streamingCaret" in props)
     cond(view, () => !!props.options?.streaming, () => props.streamingCaret);
   return view;

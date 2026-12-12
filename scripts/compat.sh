@@ -452,6 +452,18 @@ run_case tests/compat/CodeSyntax.tsx --viewport 420x210 \
   --editor 'preview {"parsed":3,"expect":"const value = 9;","span":{"at":14,"token":"number"}}'
 run_case tests/compat/RichText.tsx --viewport 360x240 --select-text "article 1 🍎 Open here bold" --click "70 14" --expect-text "#one false" \
   --press-id change --click "70 14" --expect-text "#two false" --press Execute --expect-text 'run const y = 2;'
+run_case tests/compat/TextViewParts.tsx --viewport 240x300 \
+  --expect-text "1. " --expect-text "2. " --expect-frame 'article 0 0 200 112' \
+  --expect-frame 'parent:text:"Apple" 26 3 174 20' --expect-style 'parent:text:"Apple" backgroundColor #ffeeddff' \
+  --expect-style 'parent:parent:text:"Apple" backgroundColor #eeeeeeff' \
+  --expect-style 'parent:text:"Name" backgroundColor #456789ff' --expect-style 'text:"Name" backgroundColor #ffcc00ff' \
+  --expect-style 'parent:text:"Orange" backgroundColor #123456ff' --expect-style 'text:"Orange" backgroundColor #ddee00ff' \
+  --expect-frame 'text:"Price" 100 0 100 28' --expect-frame 'text:"42" 100 0 100 32' \
+  --expect-frame 'text:"x^2" 0 4 200 24' --expect-style 'text:"x^2" backgroundColor #ddffddff' \
+  --press-id change --expect-frame 'article 0 0 200 124' --expect-frame 'parent:text:"Apple" 26 6 174 20' \
+  --press-id change --expect-text "• " --expect-absent Pear --expect-text Plum --expect-frame 'article 0 0 200 124' \
+  --expect-style 'parent:text:"Fruit" backgroundColor #456789ff' --press-id change --expect-absent Plum \
+  --expect-frame 'article 0 0 200 112'
 run_case tests/compat/TextViewTracking.tsx --viewport 240x190 \
   --editor 'preview {"span":{"at":0,"letterSpacing":-0.3}}' --editor 'preview {"span":{"at":5,"letterSpacing":-0.2}}' \
   --expect-frame 'preview 0 0 124 24' --press-id change --editor 'preview {"span":{"at":2,"letterSpacing":12}}' \

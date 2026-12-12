@@ -1351,7 +1351,8 @@ declare module "nsh/base" {
   export interface TextViewLinkPressEvent { url: string; modifiers: import("nsh").Modifiers }
   export type TextViewStyles = Partial<Record<TextViewBlock["type"] | TextViewInline["type"] |
     "root" | "heading1" | "heading2" | "heading3" | "heading4" | "heading5" | "heading6" |
-    "alert" | "codeBlockCode" | "listMarker" | "tableCell" | "tableHeaderCell", TextViewStyle>>;
+    "alert" | "codeBlockCode" | "mathBlock" | "listItem" | "listItemContent" | "listMarker" |
+    "tableRow" | "tableHead" | "tableCell" | "tableHeaderCell", TextViewStyle>>;
   export interface TextViewProps extends Omit<ViewProps, "children"> {
     document?: TextViewDocument;
     markdown?: string;
