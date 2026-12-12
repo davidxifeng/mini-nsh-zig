@@ -272,6 +272,8 @@ pub fn build(b: *std.Build) void {
         ios_qjs_mod.addIncludePath(b.path("vendor/quickjs"));
         ios_qjs_mod.addIncludePath(b.path("src/js"));
         ios_qjs_mod.addIncludePath(headers.getDirectory());
+        ios_qjs_mod.addSystemFrameworkPath(sdk_frameworks);
+        ios_qjs_mod.addSystemFrameworkPath(sdk_subframeworks);
         ios_qjs_mod.addSystemIncludePath(sdk_includes);
         const ios_qjs_flags: []const []const u8 = &.{
             "-O2",
@@ -326,6 +328,7 @@ pub fn build(b: *std.Build) void {
         ios_exe_mod.addLibraryPath(sdk_libs);
         ios_exe_mod.linkLibrary(ios_shims_lib);
         ios_exe_mod.linkFramework("Foundation", .{});
+        ios_exe_mod.linkFramework("CoreFoundation", .{});
         ios_exe_mod.linkFramework("UIKit", .{});
         ios_exe_mod.linkFramework("QuartzCore", .{});
         ios_exe_mod.linkFramework("CoreGraphics", .{});
