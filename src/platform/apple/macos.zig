@@ -122,7 +122,8 @@ const macos_c = struct {
     extern fn macos_view_insert(surface: *NshMacSurface, parent_id: u32, child_id: u32, before_id: u32, has_before: u8, portal_root: u32) void;
     extern fn macos_view_remove(surface: *NshMacSurface, node_id: u32) void;
     extern fn macos_canvas(surface: *NshMacSurface, id: u32, replace: bool, data: [*]const u8, size: usize, samples: [*]const f32, len: usize) void;
-    extern fn macos_gpu_set(surface: *NshMacSurface, node_id: u32, kind: u8, token: u32, data: [*]const u8, len: usize) void;
+    extern fn macos_pump_components(surface: *NshMacSurface) void;
+    extern fn macos_component_set(surface: *NshMacSurface, generation: u64, node_id: u32, kind: u8, token: u32, data: [*]const u8, len: usize) void;
     extern fn macos_capture_exit(surface: *NshMacSurface, id: u32) void;
     extern fn macos_clear_exits(surface: *NshMacSurface) void;
     extern fn macos_appearance(surface: *NshMacSurface, id: u32, leaving: bool, scale: bool, amount: f64, done: bool) void;
@@ -411,7 +412,7 @@ pub const MacosBackend = struct {
             const b = entry.value_ptr;
             if (b.refresh(timeline)) {
                 const bytes = std.mem.sliceAsBytes(b.samples);
-                macos_c.macos_gpu_set(self.surface, entry.key_ptr.*, 3, 0, bytes.ptr, bytes.len);
+                macos_c.macos_component_set(self.surface, self.generation, entry.key_ptr.*, 3, 0, bytes.ptr, bytes.len);
             }
         }
         var bindings = timeline.bindings.iterator();
@@ -458,12 +459,31 @@ pub const MacosBackend = struct {
         }
     }
 
-    export fn nsh_macos_gpu_event(userdata: ?*anyopaque, id: u32, data: [*]const u8, len: usize) void {
+    export fn nsh_macos_component_size(userdata: ?*anyopaque, generation: u64, id: u32, width: f32, height: f32) void {
         const self: *MacosBackend = @ptrCast(@alignCast(userdata.?));
         if (self.engine_ptr) |eng| {
-            const json = eng.alloc.dupeSentinel(u8, data[0..len], 0) catch return;
-            eng.postSurfaceEvent(self.generation, .{ .component_event = .{ .id = id, .json = json } });
-            if (self.offscreen) self.test_ready = true;
+            eng.postSurfaceEvent(generation, .{ .component_size = .{ .id = id, .width = width, .height = height } });
+            if (self.offscreen) self.test_surface_events = true;
+        }
+    }
+
+    export fn nsh_macos_component_event(userdata: ?*anyopaque, generation: u64, id: u32, data: [*]const u8, len: usize) void {
+        const self: *MacosBackend = @ptrCast(@alignCast(userdata.?));
+        self.postComponentEvent(generation, id, data[0..len], false);
+    }
+
+    export fn nsh_macos_gpu_event(userdata: ?*anyopaque, id: u32, data: [*]const u8, len: usize) void {
+        const self: *MacosBackend = @ptrCast(@alignCast(userdata.?));
+        self.postComponentEvent(self.generation, id, data[0..len], true);
+    }
+
+    fn postComponentEvent(self: *MacosBackend, generation: u64, id: u32, data: []const u8, gpu: bool) void {
+        if (self.engine_ptr) |eng| {
+            const json = eng.alloc.dupeSentinel(u8, data, 0) catch return;
+            eng.postSurfaceEvent(generation, .{ .component_event = .{ .id = id, .json = json } });
+            if (self.offscreen) {
+                if (gpu) self.test_ready = true else self.test_surface_events = true;
+            }
         }
     }
 
@@ -561,9 +581,14 @@ pub const MacosBackend = struct {
         }
     }
 
-    // Threaded smoke tests have no NSApplication run loop. Drain their
-    // batches explicitly on the main thread without processing OS input.
+    // Offscreen tests have no NSApplication run loop. Drain only the
+    // components of this surface without processing OS input.
+    pub fn pumpComponents(self: *MacosBackend) void {
+        if (self.offscreen) macos_c.macos_pump_components(self.surface);
+    }
+
     pub fn pumpTest(self: *MacosBackend) void {
+        self.pumpComponents();
         std.debug.assert(self.offscreen and self.threaded_test);
         _ = std.c.pthread_mutex_lock(&self.pending_mu);
         const ready = self.drain_scheduled;
@@ -670,7 +695,7 @@ pub const MacosBackend = struct {
                     .remove => |rem| macos_c.macos_view_remove(self.surface, rem.id),
                     .component => |g| {
                         if (self.offscreen and g.ready_token != 0 and g.kind != .native) self.test_wait_shader = true;
-                        macos_c.macos_gpu_set(self.surface, g.id, @backingInt(g.kind), g.ready_token, g.data.ptr, g.data.len);
+                        macos_c.macos_component_set(self.surface, batch.generation, g.id, @backingInt(g.kind), g.ready_token, g.data.ptr, g.data.len);
                     },
                     .delete => |del| macos_c.macos_view_delete(self.surface, del.id),
                     .frame => |f| macos_c.macos_view_set_frame(self.surface, f.id, f.rect.x, f.rect.y, f.rect.w, f.rect.h, f.transition_ms),

@@ -409,15 +409,17 @@ export fn nsh_keys_remove(userdata: ?*anyopaque, id: u32) void {
     QuickJsRuntime.fromPtr(userdata).core.keys.remove(id);
 }
 
-const mac_gpu = @import("builtin").os.tag == .macos and !@import("builtin").is_test;
+const mac_providers = @import("builtin").os.tag == .macos and !@import("builtin").is_test;
 extern fn macos_gpu_register(api: *const anyopaque, events: bool) void;
 extern fn macos_gpu_available() bool;
 
 export fn nsh_shaders_available() bool {
-    return mac_gpu and macos_gpu_available();
+    return mac_providers and macos_gpu_available();
 }
 
 const PluginLoader = *const fn () callconv(.c) ?*const anyopaque;
+extern fn macos_components_prepare(load: PluginLoader) ?*anyopaque;
+extern fn macos_components_finish(registry: *anyopaque, publish: bool) void;
 extern fn qjs_register_plugin(load: PluginLoader) ?[*:0]const u8;
 
 /// Register before starting any VM. Keep the image mapped until process exit.
@@ -429,12 +431,20 @@ pub fn registerNative(path: [:0]const u8) !void {
         lib.lookup(PluginLoader, "mini_nsh_plugin_v4") orelse
         lib.lookup(PluginLoader, "mini_nsh_plugin_v3") orelse
         lib.lookup(PluginLoader, "mini_nsh_plugin_v2") orelse
-        lib.lookup(PluginLoader, "mini_nsh_plugin_v1") orelse return error.MissingNativeEntry;
-    if (qjs_register_plugin(load)) |reason| {
-        std.debug.print("[native] {s}: {s}\n", .{ path, reason });
-        return error.InvalidNativeModule;
+        lib.lookup(PluginLoader, "mini_nsh_plugin_v1");
+    const components = if (mac_providers) lib.lookup(PluginLoader, "mini_nsh_components_v1") else null;
+    if (load == null and components == null) return error.MissingNativeEntry;
+    // Publish a combined library only once both descriptors are valid.
+    const registry = if (components) |provider| macos_components_prepare(provider) orelse return error.InvalidNativeComponent else null;
+    errdefer if (registry) |classes| macos_components_finish(classes, false);
+    if (load) |plugin| {
+        if (qjs_register_plugin(plugin)) |reason| {
+            std.debug.print("[native] {s}: {s}\n", .{ path, reason });
+            return error.InvalidNativeModule;
+        }
     }
-    if (mac_gpu) {
+    if (registry) |classes| macos_components_finish(classes, true);
+    if (mac_providers) {
         const events = lib.lookup(PluginLoader, "mini_nsh_gpu_v2");
         if (events orelse lib.lookup(PluginLoader, "mini_nsh_gpu_v1")) |provider| {
             if (provider()) |api| macos_gpu_register(api, events != null);

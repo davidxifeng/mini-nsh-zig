@@ -185,6 +185,7 @@ pub const Plan = struct {
 
     fn drainSurfaceEvents(eng: *core.engine.Engine, surface: *macos.MacosBackend, runtime: ?*mini.js.quickjs.QuickJsRuntime) !void {
         var rounds: usize = 0;
+        surface.pumpComponents();
         while (surface.test_surface_events) {
             if (rounds >= 100) return error.SurfaceEventLoop;
             rounds += 1;
@@ -509,6 +510,7 @@ pub const Plan = struct {
                 const end = start + @as(u64, ms) * std.time.ns_per_ms;
                 var frame = start + tick;
                 while (true) {
+                    if (native) |surface| try drainSurfaceEvents(eng, surface, runtime);
                     if (step == .await_alert) {
                         const surface = native orelse return error.OffscreenRequired;
                         if (surface.desktop.hasAlert(root, text)) break;

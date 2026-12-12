@@ -48,12 +48,21 @@ static void gpu_remove(NshMacSurface *s, uint32_t node) {
     if (!s->gpuViews.count) s->gpuViews = nil;
 }
 
-void macos_gpu_set(NshMacSurface *s, uint32_t node, uint8_t kind, uint32_t token, const char *data, size_t len) {
-    if (!macos_gpu_available()) return;
-    if (s->traceId) fprintf(stderr, "[trace] gpu_set=%u kind=%u bytes=%zu\n", node, kind, len);
+void macos_component_set(NshMacSurface *s, uint64_t generation, uint32_t node, uint8_t kind, uint32_t token, const char *data, size_t len) {
     NSNumber *key = @(node);
     NshHostView *v = s->views[key];
     if (!v) return;
+    if (kind == 5) {
+        NSString *name = [[NSString alloc] initWithBytes:data length:len encoding:NSUTF8StringEncoding];
+        if (name) component_create(s, v, name, token != 0, generation);
+        return;
+    }
+    if (v.component) {
+        component_update(v.component, kind, data, len);
+        return;
+    }
+    if (!macos_gpu_available()) return;
+    if (s->traceId) fprintf(stderr, "[trace] gpu_set=%u kind=%u bytes=%zu\n", node, kind, len);
     if (kind == 1) v.shaderReadyToken = token;
     if (kind == 0) {
         v.gpuRenderer = YES;

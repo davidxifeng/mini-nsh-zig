@@ -304,6 +304,24 @@ On macOS a display link updates layer opacity and ordered transforms without inv
 
 `Canvas.draw` runs after size measurement and again on size changes or changes to signals read by the drawing. QuickJS records a native command list. Quartz replays the drawing with the latest numeric animation arguments. Static canvases leave the timeline once installed. Paths, rectangles, clipping, transforms, solid paints, alpha and linear and radial gradients cover the [tested subset](tests/compat/Canvas.tsx). Text, images, Path2D, hit testing and offscreen canvas objects are pending.
 
+## AppKit components
+
+Import `nativeComponent` from `nsh` to host a native macOS control. Each instance has a separate NSView, with its frame, decoration and accessibility supplied by the host. An unregistered name leaves an empty view.
+
+```tsx
+const Badge = nativeComponent<{ title?: string }, { inspect: string }>(
+  "app.badge", { props: ["title"], events: ["inspect"] }
+);
+const badge = signal<NativeComponentRef | null>(null);
+mount(() => <Badge title="桜" ref={badge} onInspect={text => console.log(text)} />);
+// From a subsequent event handler
+badge()?.command("inspect", {key: "sample"});
+```
+
+Build an NSView subclass using [component.h](src/platform/apple/component.h) and export a `mini_nsh_components_v1` dictionary from the dylib. Supply it with `--native` on the CLI or to `scripts/package_macos.py`. The same library can also export a JS module. Each surface snapshots the registered classes at creation. The last registration wins and the framework reserves `nsh/` names.
+
+On the main thread the control receives changed props, including `nil` for removal and `NSNull` for explicit null. Animated numbers use a packed float sample and an optional direct setter. Commands receive the JSON argument or `NSNull`. From any thread, the component context can emit an event or set its preferred size in points. Explicit style dimensions override the corresponding preferred dimensions. For a complete example, run `python3 scripts/components.py` with the [Badge control](tests/native/components/Badge.m) and [TSX fixture](tests/native/components/App.tsx).
+
 ## GPU rendering on macOS
 
 The optional GPU provider ships inside the native adapter. It exports `mini_nsh_gpu_v2` for renderer events and keeps the `mini_nsh_gpu_v1` entry for older hosts. The build script enables it for crates with a direct `nsh-gpu` dependency. Use `--gpu` to include it in another compatible adapter or `--no-gpu` to omit it. The Zig compiler and engine need no Rust shader dependency. The adapter uses the compatible NSH renderer from `nsh-engine` with its JS features disabled. Its registry, model handles and wgpu objects stay inside the same dylib.

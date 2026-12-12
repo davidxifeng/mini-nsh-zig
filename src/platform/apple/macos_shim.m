@@ -3,6 +3,11 @@
 #import <AppKit/AppKit.h>
 #import <Metal/Metal.h>
 #import "gpu.h"
+#import "component.h"
+#import <objc/runtime.h>
+
+@class NshMountedComponent;
+static NSDictionary<NSString *, Class> *componentClasses;
 #import <CoreText/CoreText.h>
 #import <CoreVideo/CoreVideo.h>
 #import <QuartzCore/QuartzCore.h>
@@ -62,6 +67,7 @@
 @property (nonatomic, strong) NshContentLayerDelegate* contentLayerDelegate;
 @property (nonatomic, strong) CALayer* imageLayer;
 @property (nonatomic, assign) uint32_t shaderReadyToken;
+@property (nonatomic, strong) NshMountedComponent *component;
 @property (nonatomic, assign) BOOL gpuListens, gpuRenderer;
 @property (nonatomic, strong) NshContentLayerDelegate* imageLayerDelegate;
 
@@ -159,6 +165,8 @@ struct NshMacSurface {
     NSCache<NSString*, NSImage*>* imageCache;
     NSMutableDictionary<NSValue*, NshGpuDriver*> *gpuDrivers;
     NSMutableDictionary<NSNumber*, NshGpuDriver*> *gpuViews;
+    NSDictionary<NSString *, Class> *componentRegistry;
+    NSMutableArray<dispatch_block_t> *componentQueue;
     NSMutableDictionary<NSNumber*, CALayer*> *exits;
     NSMutableSet<NshHostView*>* animatingViews;
     uint64_t visualTestNs;
@@ -795,6 +803,7 @@ NshMacSurface* macos_surface_create(
     s->on_scroll = on_scroll;
     s->on_resize = on_resize;
     s->views = [[NSMutableDictionary alloc] init];
+    s->componentRegistry = componentClasses;
     s->imageCache = [[NSCache alloc] init];
     s->imageCache.countLimit = 512;
     s->imageCache.totalCostLimit = 96 * 1024 * 1024;
@@ -950,6 +959,7 @@ uint8_t macos_observe_accessibility(NshMacSurface* surface, NshMacAccessibilityC
     return surface->accessibility;
 }
 
+#include "component.inc"
 #include "gpu.inc"
 #include "canvas.inc"
 
@@ -981,6 +991,7 @@ void macos_surface_destroy(NshMacSurface* surface) {
     // Already queued display blocks retain the delegate. Invalidate their
     // main-thread lookup before releasing the C surface.
     for (NshHostView *view in surface->views.allValues) {
+        component_remove(view);
         view.editor.host = nil;
         view.richView.host = nil;
     }
@@ -996,6 +1007,8 @@ void macos_surface_destroy(NshMacSurface* surface) {
     surface->dirtyEditors = nil;
     surface->dirtyInputs = nil;
     surface->dirtyCode = nil;
+    surface->componentRegistry = nil;
+    surface->componentQueue = nil;
     surface->gpuViews = nil;
     surface->gpuDrivers = nil;
     surface->imageCache = nil;
@@ -1213,6 +1226,7 @@ void macos_view_delete(NshMacSurface* surface, uint32_t node_id) {
     if (surface->gpuViews) gpu_remove(surface, node_id);
     NshHostView* v = surface->views[@(node_id)];
     if (v) {
+        component_remove(v);
         cancel_touch(surface, v);
         [surface->dirtyInputs removeObject:v];
         v.inputArea.delegate = nil;
@@ -1310,6 +1324,7 @@ static CGFloat cornerRadiusForSize(CGFloat radius, NSSize size) {
 
 static void apply_frame_immediate(NshHostView* v, NSRect rect) {
     v.frame = rect;
+    if (v.component) v.component.control.frame = v.bounds;
     if (v.paint.radius > 0) v.layer.cornerRadius = cornerRadiusForSize(v.paint.radius, rect.size);
     if (v.outlineLayer) outline_geometry(v);
     if (v.borderLayer) border_geometry(v);

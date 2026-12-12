@@ -37,6 +37,9 @@ clang -O2 -fobjc-arc -fblocks -framework CoreText -framework CoreGraphics -frame
 echo "== relocated macOS development bundle =="
 python3 scripts/test_bundles.py
 
+echo "== offscreen AppKit component registration =="
+python3 scripts/components.py
+
 echo "== headless UI =="
 app=./zig-out/bin/mini-nsh-zig
 "$app" --headless --tsx examples/Counter.tsx --expect-text "Count: 0" \

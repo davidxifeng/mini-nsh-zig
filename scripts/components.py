@@ -1,0 +1,49 @@
+"""Exercise a real AppKit component without a visible window or OS input."""
+import json
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+
+from test_bundles import relocate
+
+repo = Path(__file__).resolve().parents[1]
+app = repo / "zig-out/bin/mini-nsh-zig"
+fixture = repo / "tests/native/components"
+steps = [
+    "--expect-frame", "badge 0 0 84 36",
+    "--press-id", "inspect", "--expect-text", "試/桜/84x36/1/2/1-0",
+    "--press-id", "clear", "--press-id", "inspect", "--expect-text", "試/null/84x36/1/2/1-0",
+    "--press-id", "remove", "--expect-frame", "badge 0 0 84 48",
+    "--press-id", "inspect", "--expect-text", "試/missing/84x48/1/9/1-0",
+    "--press-id", "toggle", "--expect-text", "試/missing/84x48/1/9/1-0",
+    "--press-id", "check", "--expect-text", "released",
+    "--press-id", "toggle", "--expect-text", "released",
+    "--press-id", "inspect", "--expect-text", "試/missing/84x48/1/9/2-1",
+    "--press-id", "worker", "--await-text", "3000 worker done",
+    "--expect-frame", "badge 0 0 84 56",
+]
+
+with tempfile.TemporaryDirectory() as temp:
+    root = Path(temp).resolve()
+    project = root / "src"
+    project.mkdir()
+    entry = project / "App.tsx"
+    shutil.copyfile(fixture / "App.tsx", entry)
+    (project / "nsh.json").write_text(json.dumps({"id": "org.example.badge", "name": "Badge"}))
+    plugin = root / "Badge.dylib"
+    archive = root / "Badge.nshbc"
+    bundle = root / "Badge.app"
+    subprocess.run(["clang", "-dynamiclib", "-fobjc-arc", "-framework", "AppKit",
+                    fixture / "Badge.m", "-o", plugin], check=True, timeout=60)
+    subprocess.run([app, "check", project, "--", "--skipLibCheck", "false"], check=True, timeout=30)
+    command = [app, "--native", plugin, "--headless", "--smoke-test"]
+    subprocess.run([*command, "--tsx", entry, *steps], check=True, timeout=30)
+    subprocess.run([app, "--native", plugin, "--compile", entry, "-o", archive], check=True, timeout=30)
+    subprocess.run([sys.executable, repo / "scripts/package_macos.py", entry, "--native", plugin,
+                    "-o", bundle], check=True, timeout=60)
+    shutil.rmtree(project)
+    subprocess.run([*command, "--bytecode", archive, *steps], check=True, timeout=30)
+    plugin.unlink()
+    relocate(bundle, root)(*steps)
