@@ -71,6 +71,17 @@ double macos_animation_read(NshMacSurface *surface, uint32_t id, uint8_t field) 
         case 34: return layer.cornerRadius;
         case 42: case 43: case 44: case 45: case 46: case 47: case 48:
             return backdrop_test(surface->views[@(id)],field);
+        case 52: {
+            NSImage *image = surface->views[@(id)].imageObj;
+            CGImageRef pixels = [image CGImageForProposedRect:NULL context:nil hints:nil];
+            return pixels ? CGImageGetWidth(pixels) : 0;
+        }
+        case 49: case 50: case 51: {
+            NshScrollContainerView *view = surface->views[@(id)].scrollContainer;
+            if (!view || !view.bounds.size.width) return NAN;
+            CGFloat scale = view.frame.size.width/view.bounds.size.width;
+            return field == 49 ? scale : scale * (field == 50 ? view.bounds.origin.x : view.bounds.origin.y);
+        }
         case 35: return surface->views[@(id)].motion != nil;
         case 36: return surface->views[@(id)].gradients.count;
         case 37: return surface->views[@(id)].gradients.firstObject.colors.count;

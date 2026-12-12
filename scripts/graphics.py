@@ -35,6 +35,15 @@ def pixel(image, x, y, expected, tolerance=35):
     assert max(abs(a - b) for a, b in zip(actual, expected)) < tolerance, (x, y, actual, expected)
 
 
+def zoom(mode, entry, shot):
+    run("--headless", mode, entry, "--viewport", "320x240", "--zoom-id", "photo 2 50 25", "--screenshot", shot)
+    with Image.open(shot) as png:
+        image = srgb(png).resize((320, 240))
+    for point in [(32, 17), (65, 30), (50, 25)]:
+        pixel(image, *point, (255, 0, 0))
+    pixel(image, 74, 37, (255, 255, 255))
+
+
 def gradients(mode, entry, shot):
     for stage in range(3):
         run("--headless", mode, entry, "--viewport", "200x260",
@@ -121,7 +130,7 @@ def sakura(mode, entry, shot):
 with tempfile.TemporaryDirectory() as tmp:
     root = Path(tmp)
     shot = root / "frame.png"
-    for test in [gradients, borders, shadows, canvas] + ([sakura] if args.sakura else []):
+    for test in [zoom, gradients, borders, shadows, canvas] + ([sakura] if args.sakura else []):
         entry = repo / "tests/compat" / (test.__name__.capitalize() + ".tsx")
         if test == sakura:
             for path in ("nsh.json", "theme.json", "src/ui/motion.ts", "src/ui/Primitives.tsx",

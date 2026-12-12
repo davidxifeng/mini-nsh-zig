@@ -383,7 +383,7 @@ export function Editor(props) {
       const [x,y,w,h,cw,ch,rowsHeight] = event.metrics;
       if (props.minRows || props.maxRows) natural.set(rowsHeight);
       adapter?.geometry(event.fragments,x,y);
-      props.onScroll?.({offset:{x,y},size:{width:w,height:h},contentSize:{width:cw,height:ch}});
+      props.onScroll?.({zoomScale:1,offset:{x,y},size:{width:w,height:h},contentSize:{width:cw,height:ch}});
     } else if (event.command) run(event.command);
     else if (event.definition) requestDefinition("hover",event.definition.offset,event.definition.word);
     else if (event.cancelDefinition) pendingLink = 0;

@@ -145,6 +145,23 @@ with tempfile.TemporaryDirectory() as temp:
         for name in ("nsh.json", "theme.json"):
             shutil.copyfile(args.sakura / name, project / name)
         entry = project / "App.tsx"
+        # Keep Sakura's lightbox, store and dialog intact. Zoom through the
+        # real image's accessibility label without patching the Scroll.
+        shutil.copyfile(repo / "tests/native/SakuraLightbox.tsx", entry)
+        lightbox = root / "lightbox.nshbc"
+        run(*flags, "--compile", entry, "-o", lightbox)
+        for mode, source in [("--tsx", entry), ("--bytecode", lightbox)]:
+            print(f"== Sakura image lightbox {mode} ==", flush=True)
+            run(*flags, "--headless", mode, source, "--data-dir", root / ("lightbox-" + mode[2:]),
+                "--home-dir", root, "--plugin-dir", root, "--viewport", "1100x780",
+                "--press-id", "show", "--advance-ms", "350", "--expect-dialog", '{"role":"dialog"}',
+                "--expect-text", "zoom.png", "--expect-layer", "image:label:zoom.png imageWidth 48",
+                "--expect-layer", "parent:parent:image:label:zoom.png zoomScale 1",
+                "--zoom-id", "ancestor:image:label:zoom.png 8 90 80", "--expect-layer", "parent:parent:image:label:zoom.png zoomScale 4",
+                "--zoom-id", "ancestor:image:label:zoom.png pan 5000 5000", "--expect-offset", "ancestor:image:label:zoom.png end",
+                "--zoom-id", "ancestor:image:label:zoom.png 0.1 90 80", "--expect-layer", "parent:parent:image:label:zoom.png zoomScale 1",
+                "--expect-offset", "ancestor:image:label:zoom.png 0", "--key", "escape", "--advance-ms", "350",
+                "--expect-dialog", '{"role":"none"}')
         shutil.copyfile(repo / "tests/native/VoiceTimeline.tsx", entry)
         packed = root / "timeline.nshbc"
         run(*flags, "--compile", entry, "-o", packed)

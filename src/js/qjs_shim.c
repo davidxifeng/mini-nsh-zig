@@ -1183,6 +1183,7 @@ static JSValue js_set_input_placeholder(JSContext* ctx, JSValue this_val, int ar
     return JS_UNDEFINED;
 }
 
+extern bool nsh_scroll_zoom(void*,uint32_t,uint8_t,float,float,float,bool);
 static void bind_animated_style(NshQjsRuntime *, uint32_t, JSValue);
 
 static JSValue js_set_style(JSContext* ctx, JSValue this_val, int argc, JSValue* argv) {
@@ -1713,6 +1714,11 @@ static void apply_rt_prop(JSContext* ctx, NshQjsRuntime* rt, uint32_t id, const 
     } else if ((strcmp(name, "onChange") == 0 || strcmp(name, "onInputChange") == 0) && JS_IsFunction(ctx, val)) {
         register_handler(rt, id, 1, val);
         rt->cbs.listen(rt->userdata, id, 1, 1);
+    } else if (!strcmp(name,"minimumZoomScale") || !strcmp(name,"maximumZoomScale") || !strcmp(name,"zoomScale")) {
+        double scale = 1;
+        if (JS_IsNumber(val)) JS_ToFloat64(ctx,&scale,val);
+        uint8_t field = name[0]=='z' ? 2 : name[1]=='i' ? 0 : 1;
+        if (!nsh_scroll_zoom(rt->userdata,id,field,(float)scale,NAN,NAN,false)) JS_ThrowOutOfMemory(ctx);
     } else if (strcmp(name, "onScroll") == 0) {
         // Resolve the old two-number signature once, before capture_scope
         // wraps the function. Scrolling never scans other nodes' handlers.
@@ -1856,8 +1862,9 @@ static JSValue set_node_ref(JSContext* ctx, uint32_t id, JSValue target, bool li
         }
     }
     if (scroll || list) {
-        const char *methods[] = {"scrollTo", "scrollToIndex", "scrollToOffset", "scrollToEnd"};
-        for (int i = 0; i < (list ? 4 : 1); ++i) {
+        const char *methods[] = {"scrollTo", "scrollToIndex", "scrollToOffset", "scrollToEnd","zoomTo"};
+        for (int i = 0; i < 5; ++i) {
+            if (list ? i==4 : (i>0 && i<4)) continue;
             JSValue fn = JS_NewCFunctionData(ctx, js_scroll_to, 1, i, 1, &key);
             if (JS_IsException(fn) || JS_DefinePropertyValueStr(ctx, node, methods[i], fn, 0) < 0) {
                 JS_FreeValue(ctx, node);
@@ -3461,6 +3468,7 @@ void qjs_rt_dispatch_scroll(NshQjsRuntime* rt, uint32_t node_id, const float* me
     } else {
         args[0] = JS_NewObject(ctx);
         if (JS_IsException(args[0]) ||
+            JS_SetPropertyStr(ctx,args[0],"zoomScale",JS_NewFloat64(ctx,metrics[6])) < 0 ||
             JS_SetPropertyStr(ctx, args[0], "offset", js_pair(ctx, "x", "y", metrics)) < 0 ||
             JS_SetPropertyStr(ctx, args[0], "size", js_pair(ctx, "width", "height", metrics+2)) < 0 ||
             JS_SetPropertyStr(ctx, args[0], "contentSize", js_pair(ctx, "width", "height", metrics+4)) < 0) goto done;

@@ -48,12 +48,27 @@ export fn nsh_observe_list(userdata: ?*anyopaque, id: u32, item: f32, area: f32)
     return true;
 }
 
+export fn nsh_scroll_zoom(userdata: ?*anyopaque, id: u32, field: u8, scale: f32, x: f32, y: f32, animated: bool) bool {
+    QuickJsRuntime.fromPtr(userdata).core.pushOp(.{ .zoom = .{
+        .id = id,
+        .field = switch (field) {
+            0 => .minimum,
+            1 => .maximum,
+            2 => .scale,
+            else => .to,
+        },
+        .target = .{ .scale = scale, .x = if (std.math.isFinite(x)) x else null, .y = if (std.math.isFinite(y)) y else null },
+        .animated = animated,
+    } }) catch return false;
+    return true;
+}
+
 export fn nsh_scroll_to(userdata: ?*anyopaque, id: u32, by_index: bool, index: u32, position: f32, offset: f32, animated: bool) bool {
     const target: ops.ScrollTarget = if (by_index)
         .{ .aligned = .{ .index = index, .position = std.math.clamp(position, 0, 1), .offset = offset } }
     else
         .{ .pixel = offset };
-    QuickJsRuntime.fromPtr(userdata).core.pushOp(.{ .scroll_to = .{ .id = id, .target = target, .animated = animated } }) catch return false;
+    QuickJsRuntime.fromPtr(userdata).core.pushOp(.{ .scroll_to = .{ .id = id, .target = target, .x = if (by_index) null else position, .animated = animated } }) catch return false;
     return true;
 }
 
@@ -629,7 +644,7 @@ extern fn qjs_rt_slider(rt: *NshQjsRuntime, id: u32, value: *const core.slider.S
 extern fn qjs_rt_paste(rt: *NshQjsRuntime, id: u32, packet: *anyopaque) void;
 extern fn qjs_rt_input_action(rt: *NshQjsRuntime, node_id: u32, kind: u8, text: [*]const u8, len: usize) void;
 extern fn qjs_rt_dispatch_input(rt: *NshQjsRuntime, node_id: u32, text: ?[*]const u8, len: usize) void;
-extern fn qjs_rt_dispatch_scroll(rt: *NshQjsRuntime, node_id: u32, metrics: *const [6]f32) void;
+extern fn qjs_rt_dispatch_scroll(rt: *NshQjsRuntime, node_id: u32, metrics: *const [7]f32) void;
 extern fn qjs_rt_bind_list_cells(rt: *NshQjsRuntime, binds: [*]const NshJsListBind, count: usize) void;
 
 pub const QuickJsRuntime = struct {
@@ -1039,7 +1054,8 @@ pub const QuickJsRuntime = struct {
         if (!node.event_mask.scroll) return;
         const frame = node.last_frame orelse return;
         const size = node.last_scroll_content_size orelse return;
-        qjs_rt_dispatch_scroll(self.qjs, node_id, &.{ 0, offset_y, frame.w, viewport_h, size.w, size.h });
+        const view = if (node.zoom_state) |z| z.view else core.zoom.View{};
+        qjs_rt_dispatch_scroll(self.qjs, node_id, &.{ view.x, offset_y, frame.w, viewport_h, size.w * view.scale, size.h * view.scale, view.scale });
     }
 
     pub fn bindListCells(self: *QuickJsRuntime, binds: []const core.list.CellBind) void {

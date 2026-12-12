@@ -22,7 +22,13 @@ export fn nsh_transition_sample(track: *transition.Track, now: f64, out: *transi
     out.* = track.sample(now);
 }
 
+export fn nsh_zoom_gesture(view: *core.zoom.View, w: f32, h: f32, cw: f32, ch: f32, factor: f32, x: f32, y: f32) void {
+    view.gesture(.{ .w = w, .h = h, .cw = cw, .ch = ch }, factor, .{ .x = x, .y = y });
+}
+
 const macos_c = struct {
+    extern fn macos_view_set_zoom(surface: *NshMacSurface, id: u32, w: f32, h: f32, view: *const core.zoom.View) void;
+    extern fn macos_test_zoom(surface: *NshMacSurface, id: u32, factor: f32, x: f32, y: f32, view: *core.zoom.View) bool;
     extern fn macos_finish_transitions(surface: *NshMacSurface) void;
     extern fn macos_test_advance_visual(surface: *NshMacSurface, delta_ns: u64) bool;
     const NshMacSurface = opaque {};
@@ -34,7 +40,7 @@ const macos_c = struct {
     const NshMacActiveCb = *const fn (?*anyopaque, u32, u8) callconv(.c) void;
     const NshMacFocusCb = *const fn (?*anyopaque, u32, u8) callconv(.c) void;
     const NshMacInputCb = *const fn (?*anyopaque, u32, ?[*]const u8, usize, u8) callconv(.c) void;
-    const NshMacScrollCb = *const fn (?*anyopaque, u32, f32, f32) callconv(.c) void;
+    const NshMacScrollCb = *const fn (?*anyopaque, u32, f32, f32, f32, f32) callconv(.c) void;
     const NshMacResizeCb = *const fn (?*anyopaque, f32, f32) callconv(.c) void;
     const NshMacMainFn = *const fn (?*anyopaque) callconv(.c) void;
 
@@ -305,7 +311,7 @@ pub const MacosBackend = struct {
     }
 
     pub fn testLayer(self: *MacosBackend, id: u32, field: []const u8) !f64 {
-        for ([_][]const u8{ "opacity", "x", "y", "scaleX", "scaleY", "width", "height", "exits", "outlineWidth", "outlineX", "outlineSize", "outlineRed", "outlineDash", "clipped", "shadows", "insets", "shadowBlur", "shadowX", "shadowY", "shadowRed", "shadowOpacity", "shadowWidth", "shadowMask", "shadowAttached", "insetBlur", "borderParts", "borderTop", "borderRight", "borderBottom", "borderLeft", "contentX", "contentWidth", "backgroundRed", "backgroundAlpha", "radius", "transitioning", "gradients", "gradientStops", "gradientEndX", "gradientEndY", "gradientWidth", "gradientRed", "material", "glass", "glassTintRed", "glassInteractive", "backdropWidth", "backdropRadius", "backdropChanges" }, 0..) |name, i| {
+        for ([_][]const u8{ "opacity", "x", "y", "scaleX", "scaleY", "width", "height", "exits", "outlineWidth", "outlineX", "outlineSize", "outlineRed", "outlineDash", "clipped", "shadows", "insets", "shadowBlur", "shadowX", "shadowY", "shadowRed", "shadowOpacity", "shadowWidth", "shadowMask", "shadowAttached", "insetBlur", "borderParts", "borderTop", "borderRight", "borderBottom", "borderLeft", "contentX", "contentWidth", "backgroundRed", "backgroundAlpha", "radius", "transitioning", "gradients", "gradientStops", "gradientEndX", "gradientEndY", "gradientWidth", "gradientRed", "material", "glass", "glassTintRed", "glassInteractive", "backdropWidth", "backdropRadius", "backdropChanges", "zoomScale", "offsetX", "offsetY", "imageWidth" }, 0..) |name, i| {
             if (std.mem.eql(u8, name, field)) return macos_c.macos_animation_read(self.surface, id, @intCast(i));
         }
         return error.InvalidLayerField;
@@ -661,7 +667,7 @@ pub const MacosBackend = struct {
                         is.padding.left + is.border,
                     ),
                     .scroll_offset => |offset| macos_c.macos_view_set_scroll_offset(self.surface, offset.id, offset.y),
-                    .scroll_content_size => |scs| macos_c.macos_view_set_scroll_content_size(
+                    .scroll_content_size => |scs| if (scs.zoom) |*view| macos_c.macos_view_set_zoom(self.surface, scs.id, scs.size.w, scs.size.h, view) else macos_c.macos_view_set_scroll_content_size(
                         self.surface,
                         scs.id,
                         scs.size.w,
@@ -777,6 +783,12 @@ pub const MacosBackend = struct {
             std.debug.assert(event.phase == .cancel);
             self.test_cancel = event.*;
         } else if (self.engine_ptr) |eng| eng.postSurfaceEvent(self.generation, .{ .touch = event.* });
+    }
+
+    pub fn testZoom(self: *MacosBackend, id: u32, factor: f32, x: f32, y: f32) !core.zoom.View {
+        var view: core.zoom.View = undefined;
+        if (!macos_c.macos_test_zoom(self.surface, id, factor, x, y, &view)) return error.InvalidZoom;
+        return view;
     }
 
     pub fn testScroll(self: *MacosBackend, id: u32, offset: f32) void {
@@ -929,9 +941,9 @@ pub const MacosBackend = struct {
         if (self.engine_ptr) |eng| eng.postSurfaceEvent(self.generation, .frame);
     }
 
-    fn onScrollCb(userdata: ?*anyopaque, node_id: u32, offset_y: f32, viewport_h: f32) callconv(.c) void {
+    fn onScrollCb(userdata: ?*anyopaque, node_id: u32, offset_y: f32, viewport_h: f32, x: f32, scale: f32) callconv(.c) void {
         const self: *MacosBackend = @ptrCast(@alignCast(userdata.?));
-        if (self.engine_ptr) |eng| eng.postSurfaceEvent(self.generation, .{ .scroll = .{ .id = node_id, .offset_y = offset_y, .viewport_h = viewport_h } });
+        if (self.engine_ptr) |eng| eng.postSurfaceEvent(self.generation, .{ .scroll = .{ .id = node_id, .offset_y = offset_y, .viewport_h = viewport_h, .offset_x = x, .scale = scale } });
     }
 
     fn onResizeCb(userdata: ?*anyopaque, w: f32, h: f32) callconv(.c) void {

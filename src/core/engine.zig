@@ -43,7 +43,7 @@ pub const UiEvent = union(enum) {
     focus: struct { id: ops.NodeId, focused: bool },
     input_paste: struct { id: ops.NodeId, packet: @import("desktop.zig").Pick },
     input_change: struct { id: ops.NodeId, text: []const u8, action: ?ops.InputAction = null },
-    scroll: struct { id: ops.NodeId, offset_y: f32, viewport_h: f32 },
+    scroll: struct { id: ops.NodeId, offset_y: f32, viewport_h: f32, offset_x: f32 = 0, scale: f32 = 1 },
     resize: mount.Size,
     checked_reload: *CheckedReload,
     reload_script: struct { code: []u8, sources: Sources = .{} },
@@ -716,6 +716,7 @@ pub const Engine = struct {
                 }
             },
             .scroll => |sc| {
+                self.core.onZoom(sc.id, sc.offset_x, sc.offset_y, sc.scale);
                 self.core.onScroll(sc.id, sc.offset_y, sc.viewport_h);
                 if (self.script_scroll_fn) |f| f(self.script_ptr, sc.id, sc.offset_y, sc.viewport_h);
                 if (hook_script_ptr) |sp| {

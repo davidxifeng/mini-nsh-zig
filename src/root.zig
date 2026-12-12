@@ -1312,6 +1312,17 @@ test "scroll: Taffy content_taffy_id computes unbounded content size" {
     // 4 * 70 + 3 * 10 = 310px content height
     try testing.expect(scroll_node.last_scroll_content_size != null);
     try testing.expectEqual(@as(f32, 310), scroll_node.last_scroll_content_size.?.h);
+    try eng.core.pushOp(.{ .zoom = .{ .id = 2, .field = .maximum, .target = .{ .scale = 4 } } });
+    try eng.core.pushOp(.{ .zoom = .{ .id = 2, .field = .to, .target = .{ .scale = 2, .x = 150, .y = 100 } } });
+    const zoomed = try eng.commitAndSubmit();
+    try testing.expect(!zoomed.layout_ran and zoomed.text_measures == 0);
+    try testing.expectEqual(1, zoomed.items_emitted);
+    const shown = rec.lastBatch().items[0].scroll_content_size.zoom.?;
+    try testing.expectEqual(150, shown.y);
+    var position: [6]f32 = undefined;
+    try testing.expect(eng.core.measureFrame(4, &position));
+    try testing.expectEqual(10, position[5]);
+    try testing.expectEqual(70, position[3]);
 }
 
 test "tsx: Each keyed reconciliation reuses kept rows and disposes removed rows" {

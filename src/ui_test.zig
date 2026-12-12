@@ -45,6 +45,7 @@ pub const Step = union(enum) {
     switch_engine: []const u8,
     advance_ms: []const u8,
     next_frame: []const u8,
+    zoom_id: []const u8,
     scroll_id: []const u8,
     expect_text: []const u8,
     expect_offset: []const u8,
@@ -99,6 +100,7 @@ pub const Step = union(enum) {
         if (std.mem.eql(u8, arg, "--screen-reader")) return .screen_reader;
         if (std.mem.eql(u8, arg, "--repeat-key")) return .repeat_key;
         if (std.mem.eql(u8, arg, "--press")) return .press;
+        if (std.mem.eql(u8, arg, "--zoom-id")) return .zoom_id;
         if (std.mem.eql(u8, arg, "--scroll-id")) return .scroll_id;
         if (std.mem.eql(u8, arg, "--press-id")) return .press_id;
         if (std.mem.eql(u8, arg, "--expect-offset")) return .expect_offset;
@@ -137,7 +139,7 @@ pub const Plan = struct {
     pub fn backend(self: Plan, alloc: std.mem.Allocator, title: [*:0]const u8, width: f32, height: f32) !?*macos.MacosBackend {
         if (self.enabled() and self.screenshot == null and !self.smoke) {
             for (self.steps.items) |step| {
-                if (step == .file_drag or step == .expect_accessibility or step == .editor or step == .select_text or step == .expect_desktop or step == .desktop_event or step == .expect_menu or step == .choose_menu or step == .hover or step == .click or step == .click_id or step == .expect_drag or step == .expect_hit or step == .mouse or step == .touch or step == .adjust or step == .answer_alert or step == .await_alert or step == .expect_tab or step == .expect_dialog or step == .expect_layer) break;
+                if (step == .zoom_id or step == .file_drag or step == .expect_accessibility or step == .editor or step == .select_text or step == .expect_desktop or step == .desktop_event or step == .expect_menu or step == .choose_menu or step == .hover or step == .click or step == .click_id or step == .expect_drag or step == .expect_hit or step == .mouse or step == .touch or step == .adjust or step == .answer_alert or step == .await_alert or step == .expect_tab or step == .expect_dialog or step == .expect_layer) break;
             } else return null;
         }
         return try macos.MacosBackend.init(alloc, title, width, height, self.enabled());
@@ -549,6 +551,23 @@ pub const Plan = struct {
                 if (runtime) |rt| try rt.checkCallbacks();
                 continue;
             }
+            if (step == .zoom_id) {
+                const surface = native orelse return error.OffscreenRequired;
+                var args = std.mem.tokenizeScalar(u8, label, ' ');
+                const id = try scrollTarget(&eng.core, args.next() orelse return error.InvalidZoom, false);
+                const kind = args.next() orelse return error.InvalidZoom;
+                const pan = std.mem.eql(u8, kind, "pan");
+                const factor = if (pan) 0 else try std.fmt.parseFloat(f32, kind);
+                if (!pan and factor <= 0) return error.InvalidZoom;
+                const x = try std.fmt.parseFloat(f32, args.next() orelse return error.InvalidZoom);
+                const y = try std.fmt.parseFloat(f32, args.next() orelse return error.InvalidZoom);
+                if (args.next() != null) return error.InvalidZoom;
+                const state = try surface.testZoom(id, factor, x, y);
+                const frame = eng.core.getNode(id).?.last_frame orelse return error.MissingFrame;
+                _ = try eng.stepEvent(.{ .scroll = .{ .id = id, .offset_x = state.x, .offset_y = state.y, .viewport_h = frame.h, .scale = state.scale } });
+                if (runtime) |rt| try rt.checkCallbacks();
+                continue;
+            }
             if (step == .scroll_id) {
                 const sep = std.mem.lastIndexOfScalar(u8, label, ' ') orelse return error.InvalidScroll;
                 const offset = try std.fmt.parseFloat(f32, label[sep + 1 ..]);
@@ -557,11 +576,12 @@ pub const Plan = struct {
                 const node = eng.core.getNode(target).?;
                 const frame = node.last_frame orelse return error.MissingFrame;
                 const content = node.last_scroll_content_size orelse return error.MissingFrame;
-                const y = @min(offset, @max(0, content.h - frame.h));
+                const zoom = if (node.zoom_state) |z| z.view else core.zoom.View{};
+                const y = @min(offset, @max(0, content.h * zoom.scale - frame.h));
                 // A real scroll is already applied by AppKit before its
                 // event reaches the engine. Keep subsequent hit tests aligned.
                 if (native) |surface| surface.testScroll(target, y);
-                _ = try eng.stepEvent(.{ .scroll = .{ .id = target, .offset_y = y, .viewport_h = frame.h } });
+                _ = try eng.stepEvent(.{ .scroll = .{ .id = target, .offset_y = y, .viewport_h = frame.h, .offset_x = zoom.x, .scale = zoom.scale } });
                 if (runtime) |rt| try rt.checkCallbacks();
                 continue;
             }
@@ -575,7 +595,7 @@ pub const Plan = struct {
                     const expected = if (std.mem.eql(u8, value, "end")) blk: {
                         const frame = node.last_frame orelse return error.MissingFrame;
                         const content = node.last_scroll_content_size orelse return error.MissingFrame;
-                        break :blk @max(0, content.h - frame.h);
+                        break :blk @max(0, content.h * (if (node.zoom_state) |z| z.view.scale else 1) - frame.h);
                     } else try std.fmt.parseFloat(f32, value);
                     if (!std.math.isFinite(expected) or @abs(node.scroll_y - expected) > 0.01) {
                         std.debug.print("[test] expected offset {s}, got {d}\n", .{ label, node.scroll_y });
@@ -930,12 +950,16 @@ fn find(tree: *const core.Core, label: []const u8, press: bool, by_id: bool) !?o
 }
 
 fn findTarget(tree: *const core.Core, label: []const u8, press: bool, by_id: bool, input: bool) !?ops.NodeId {
+    const image_label = by_id and std.mem.startsWith(u8, label, "image:label:");
     const by_label = by_id and std.mem.startsWith(u8, label, "label:");
     const hidden = by_id and std.mem.startsWith(u8, label, "hidden:") and !press;
     var match: ?ops.NodeId = null;
     outer: for (tree.slots.items) |*slot| {
         const candidate = if (slot.*) |*n| n else continue;
-        if (by_label) {
+        if (image_label) {
+            // A dialog title and its image can have the same accessible name.
+            if (candidate.tag != .image or label.len == 12 or !std.mem.eql(u8, label[12..], candidate.label)) continue;
+        } else if (by_label) {
             // An input may share the accessible name of its listbox.
             if (input and candidate.tag != .input and candidate.tag != .editor and !candidate.choice.focusable() and !candidate.choice.isMember() and !candidate.access.canFocus(candidate.event_mask.press) and candidate.slider_state == null) continue;
             if (label.len == 6 or !std.mem.eql(u8, label[6..], candidate.label)) continue;

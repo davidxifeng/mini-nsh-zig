@@ -24,7 +24,11 @@ typedef void (*NshMacHoverCb)(void* userdata, uint32_t node_id, uint8_t entered)
 typedef void (*NshMacActiveCb)(void* userdata, uint32_t node_id, uint8_t pressed);
 typedef void (*NshMacFocusCb)(void* userdata, uint32_t node_id, uint8_t focused);
 typedef void (*NshMacInputCb)(void* userdata, uint32_t node_id, const char* text, size_t len, uint8_t kind);
-typedef void (*NshMacScrollCb)(void* userdata, uint32_t node_id, float offset_y, float viewport_h);
+typedef struct { float min, max, scale, x, y; } NshZoom;
+typedef void (*NshMacScrollCb)(void* userdata, uint32_t node_id, float offset_y, float viewport_h,float x,float scale);
+void nsh_zoom_gesture(NshZoom *,float,float,float,float,float,float,float);
+void macos_view_set_zoom(NshMacSurface *,uint32_t,float,float,const NshZoom *);
+bool macos_test_zoom(NshMacSurface *,uint32_t,float,float,float,NshZoom *);
 typedef void (*NshMacResizeCb)(void* userdata, float width, float height);
 typedef void (*NshMacMainFn)(void* ctx);
 

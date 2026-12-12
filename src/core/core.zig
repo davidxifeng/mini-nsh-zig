@@ -17,6 +17,7 @@ const animation = @import("animation.zig");
 const Touch = @import("touch.zig").Event;
 const popup = @import("popup.zig");
 const resizable = @import("resizable.zig");
+const zoom = @import("zoom.zig");
 const slider = @import("slider.zig");
 const list_mod = @import("list.zig");
 
@@ -60,6 +61,7 @@ const Node = struct {
 
     // Last committed state (for incremental diffing).
     scroll_y: f32 = 0,
+    zoom_state: ?*zoom.Controller = null,
     requested_y: ?f32 = null,
     pending_y: ?f32 = null,
     last_frame: ?mount.Rect = null,
@@ -142,6 +144,7 @@ const Node = struct {
     }
 
     fn deinit(self: *Node, alloc: std.mem.Allocator) void {
+        if (self.zoom_state) |state| alloc.destroy(state);
         if (self.slider_state) |state| alloc.destroy(state);
         self.children.deinit(alloc);
         if (self.list_state) |ls| {
@@ -171,6 +174,8 @@ pub const BindListFn = *const fn (ctx: ?*anyopaque, binds: []const list_mod.Cell
 // last frame so an index or the end can move as new rows are measured.
 const ScrollMotion = struct {
     target: ops.ScrollTarget,
+    zoom_to: ?zoom.Target = null,
+    x: ?f32 = null,
     start: u64,
     previous: u64,
     const duration = 300 * std.time.ns_per_ms;
@@ -642,6 +647,15 @@ pub const Core = struct {
         self.list_cells_dirty = true;
     }
 
+    pub fn onZoom(self: *Core, id: ops.NodeId, x: f32, y: f32, scale: f32) void {
+        const node = self.getNodeMut(id) orelse return;
+        const state = node.zoom_state orelse return;
+        if (self.popups.count() != 0) self.popups_scrolled = true;
+        state.view.scale = state.view.limit(scale);
+        state.view.x = x;
+        state.view.y = y;
+    }
+
     pub fn onScroll(self: *Core, id: ops.NodeId, offset_y: f32, viewport_h: f32) void {
         const node = self.getNodeMut(id) orelse return;
         _ = self.scroll_motions.swapRemove(id);
@@ -1098,6 +1112,10 @@ pub const Core = struct {
                 for (list.cells.items) |cell| if (cell.node_id == child and cell.hidden) return false;
             }
             const parent = node.last_frame orelse return false;
+            if (node.zoom_state) |z| {
+                result[4] = result[4] * z.view.scale - z.view.x;
+                result[5] *= z.view.scale;
+            }
             result[4] += parent.x;
             result[5] += parent.y - node.scroll_y;
         }
@@ -1680,11 +1698,32 @@ pub const Core = struct {
                 }
                 node.events_dirty = true;
             },
+            .zoom => |cmd| {
+                const node = self.getNodeMut(cmd.id) orelse return;
+                if (node.tag != .scroll) return;
+                if (node.zoom_state == null) {
+                    node.zoom_state = try self.alloc.create(zoom.Controller);
+                    node.zoom_state.?.* = .{ .view = .{ .y = node.scroll_y } };
+                }
+                const state = node.zoom_state.?;
+                state.configure(cmd);
+                if (cmd.field == .to or state.pending != null) {
+                    _ = self.scroll_motions.swapRemove(cmd.id);
+                    if (cmd.animated and !self.theme.reduce_motion and node.last_frame != null) {
+                        var motion = ScrollMotion.init(.{ .pixel = node.scroll_y }, self.scrollTime());
+                        motion.zoom_to = state.pending;
+                        state.pending = null;
+                        try self.scroll_motions.put(self.alloc, cmd.id, motion);
+                    }
+                }
+            },
             .scroll_to => |cmd| {
                 const node = self.getNodeMut(cmd.id) orelse return;
                 if (node.tag != .list and (node.tag != .scroll or cmd.target != .pixel)) return;
                 if (cmd.animated and !self.theme.reduce_motion) {
-                    try self.scroll_motions.put(self.alloc, cmd.id, ScrollMotion.init(cmd.target, self.scrollTime()));
+                    var motion = ScrollMotion.init(cmd.target, self.scrollTime());
+                    motion.x = cmd.x;
+                    try self.scroll_motions.put(self.alloc, cmd.id, motion);
                 } else _ = self.scroll_motions.swapRemove(cmd.id);
                 if (node.list_state) |ls| {
                     // Re-evaluate at each measurement pass, even for a ref called
@@ -1692,6 +1731,7 @@ pub const Core = struct {
                     ls.initial = cmd.target;
                     self.list_cells_dirty = true;
                 } else if (node.tag == .scroll and cmd.target == .pixel) {
+                    if (node.zoom_state) |z| z.pending_x = cmd.x;
                     node.pending_y = cmd.target.pixel;
                 }
             },
@@ -1954,6 +1994,57 @@ pub const Core = struct {
         }
     }
 
+    fn emitZoom(self: *Core, node: *Node, z: *zoom.Controller, frame: mount.Rect, size: mount.Size, resize: bool, items: *std.ArrayList(mount.MountItem)) !void {
+        const motion = self.scroll_motions.get(node.id);
+        if (!resize and !z.dirty and motion == null and node.pending_y == null) return;
+        const box = zoom.Box{ .w = frame.w, .h = frame.h, .cw = size.w, .ch = size.h };
+        const s = &z.view;
+        const previous = s.*;
+        s.y = node.scroll_y;
+        const now = self.scrollTime();
+        const animate = motion != null and !self.theme.reduce_motion;
+        const at = box.center();
+        const request = if (motion) |m| m.zoom_to else z.pending;
+        if (if (s.max > s.min) request else null) |target| {
+            const center = s.content(at);
+            var destination = zoom.Point{ .x = target.x orelse center.x, .y = target.y orelse center.y };
+            var scale = s.limit(target.scale);
+            if (animate) {
+                scale = motion.?.sample(now, s.scale, scale);
+                destination.x = motion.?.sample(now, center.x, destination.x);
+                destination.y = motion.?.sample(now, center.y, destination.y);
+            }
+            s.focus(box, scale, destination, at);
+        } else if (s.scale != s.limit(s.scale)) s.focus(box, s.scale, s.content(at), at);
+        if (motion) |m| {
+            if (m.zoom_to == null) {
+                const y = std.math.clamp(m.target.pixel, 0, @max(0, size.h * s.scale - frame.h));
+                s.y = if (animate) m.sample(now, s.y, y) else y;
+                if (m.x) |x| s.x = if (animate) m.sample(now, s.x, x) else x;
+            }
+        } else {
+            if (node.pending_y) |y| s.y = y;
+            if (z.pending_x) |x| s.x = x;
+        }
+        s.clamp(box);
+        node.pending_y = null;
+        z.pending_x = null;
+        z.pending = null;
+        const moved = previous.x != s.x or previous.scale != s.scale or node.scroll_y != s.y;
+        if (resize or z.dirty or moved) {
+            try items.append(self.alloc, .{ .scroll_content_size = .{ .id = node.id, .size = size, .zoom = s.* } });
+        }
+        z.dirty = false;
+        if (moved) {
+            node.requested_y = s.y;
+            node.scroll_y = s.y;
+            if (self.popups.count() != 0) self.popups_scrolled = true;
+            if (node.event_mask.scroll) {
+                if (self.scroll_event) |hook| try hook.queue(hook.ptr, node.id);
+            }
+        }
+    }
+
     fn emitSubtreeDiffs(
         self: *Core,
         id: ops.NodeId,
@@ -2016,18 +2107,23 @@ pub const Core = struct {
             const c_rect = self.taffy.getLayout(ctid);
             const c_sz = mount.Size{ .w = c_rect.w, .h = c_rect.h };
             const sz_changed = if (node.last_scroll_content_size) |ls| (ls.w != c_sz.w or ls.h != c_sz.h) else true;
-            if (sz_changed) {
+            if (node.zoom_state) |z| {
                 node.last_scroll_content_size = c_sz;
-                try items.append(self.alloc, .{ .scroll_content_size = .{ .id = id, .size = c_sz } });
+                try self.emitZoom(node, z, new_frame, c_sz, sz_changed or size_changed, items);
+            } else {
+                if (sz_changed) {
+                    node.last_scroll_content_size = c_sz;
+                    try items.append(self.alloc, .{ .scroll_content_size = .{ .id = id, .size = c_sz } });
+                }
+                const limit = @max(0, c_sz.h - new_frame.h);
+                var y = std.math.clamp(node.pending_y orelse node.scroll_y, 0, limit);
+                if (self.scroll_motions.get(id)) |motion| {
+                    const to = std.math.clamp(motion.target.pixel, 0, limit);
+                    y = if (self.theme.reduce_motion) to else @min(limit, motion.sample(self.scrollTime(), node.scroll_y, to));
+                }
+                node.pending_y = null;
+                try self.commitScroll(node, y, items, true);
             }
-            const limit = @max(0, c_sz.h - new_frame.h);
-            var y = std.math.clamp(node.pending_y orelse node.scroll_y, 0, limit);
-            if (self.scroll_motions.get(id)) |motion| {
-                const to = std.math.clamp(motion.target.pixel, 0, limit);
-                y = if (self.theme.reduce_motion) to else @min(limit, motion.sample(self.scrollTime(), node.scroll_y, to));
-            }
-            node.pending_y = null;
-            try self.commitScroll(node, y, items, true);
         }
 
         var resolved_visual = node.resolveVisual();

@@ -132,7 +132,7 @@ static JSValue js_scroll_to(JSContext *ctx, JSValue self, int argc, JSValue *arg
     uint32_t id;
     if (JS_ToUint32(ctx, &id, key[0])) return JS_EXCEPTION;
     if (mode != 3 && (!argc || !JS_IsObject(argv[0]))) return JS_ThrowTypeError(ctx, "missing scroll options");
-    double position = 0, offset = 0, index = 0;
+    double position = 0, offset = 0, index = 0, scale = 1;
     if (mode == 1) {
         if (!scroll_number(ctx, argv[0], "index", &index, true) ||
             !scroll_number(ctx, argv[0], "viewPosition", &position, false) ||
@@ -141,13 +141,25 @@ static JSValue js_scroll_to(JSContext *ctx, JSValue self, int argc, JSValue *arg
             return JS_ThrowRangeError(ctx, "invalid scroll index");
     } else if (mode == 3) {
         offset = FLT_MAX;
-    } else if (!scroll_number(ctx, argv[0], mode == 2 ? "offset" : "y", &offset, mode == 2)) return JS_EXCEPTION;
+    } else if (mode == 4) {
+        position = offset = NAN;
+        if (!scroll_number(ctx,argv[0],"scale",&scale,true) ||
+            !scroll_number(ctx,argv[0],"x",&position,false) ||
+            !scroll_number(ctx,argv[0],"y",&offset,false)) return JS_EXCEPTION;
+        if (scale <= 0) return JS_ThrowRangeError(ctx,"zoom scale must be positive");
+    } else if (mode == 0 && !scroll_number(ctx,argv[0],"x",&position,false)) return JS_EXCEPTION;
+    else if (!scroll_number(ctx, argv[0], mode == 2 ? "offset" : "y", &offset, mode == 2)) return JS_EXCEPTION;
     bool animated = false;
     if (argc && JS_IsObject(argv[0])) {
         JSValue flag = JS_GetPropertyStr(ctx, argv[0], "animated");
         if (JS_IsException(flag)) return JS_EXCEPTION;
         animated = JS_IsBool(flag) && JS_ToBool(ctx, flag);
         JS_FreeValue(ctx, flag);
+    }
+    if (mode == 4) {
+        if (!nsh_scroll_zoom(get_rt(ctx)->userdata,id,3,(float)scale,(float)position,(float)offset,animated))
+            return JS_ThrowOutOfMemory(ctx);
+        return JS_UNDEFINED;
     }
     if (!nsh_scroll_to(get_rt(ctx)->userdata, id, mode == 1, (uint32_t)index, (float)position, (float)offset, animated))
         return JS_ThrowOutOfMemory(ctx);

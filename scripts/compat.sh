@@ -1092,6 +1092,20 @@ run_case tests/compat/ScrollContent.tsx --viewport 390x480 --expect-frame 'inner
   --expect-frame 'inner2 8 8 374 20' --expect-frame 'center 8 40 374 20' --press-id toggle \
   --expect-frame 'inner2 16 16 358 20' --expect-frame 'center 4 4 382 20' --expect-frame 'tail 4 30 382 150' \
   --press-id end --expect-text '84/184' --press-id toggle --expect-no-id tail --expect-frame 'center 8 40 374 20'
+run_case tests/compat/Zoom.tsx --viewport 320x240 --reduce-motion off \
+  --expect-layer "photo zoomScale 1" --expect-hit "spot 50 25" --zoom-id "photo 2 50 25" \
+  --expect-layer "photo zoomScale 2" --expect-layer "photo offsetX 50" --expect-layer "photo offsetY 25" \
+  --expect-text "2/50/25/400/200" --expect-hit "spot 65 30" --click "65 30" --expect-text "Taps 1" \
+  --zoom-id "photo pan 50 25" --expect-text "2/100/50/400/200" --press-id target \
+  --expect-text "3/200/100/600/300" --press-id pan --expect-layer "photo offsetX 400" --expect-offset "photo end" \
+  --zoom-id "photo 8 200 100" --expect-text "4/600/300/800/400" --zoom-id "photo pan -300 -150" \
+  --press-id out --advance-ms 150 --expect-layer "photo zoomScale 1.375" --expect-layer "photo offsetX 37.5" \
+  --advance-ms 150 --expect-layer "photo zoomScale 1" --expect-frame "content 0 0 200 100" \
+  --press-id controlled --expect-layer "photo zoomScale 4" --press-id limit --expect-layer "photo zoomScale 2" \
+  --zoom-id "photo 0.75 100 50" --expect-layer "photo zoomScale 1.5" --press-id out --advance-ms 50 \
+  --zoom-id "photo 2 100 50" --advance-ms 500 --expect-layer "photo zoomScale 2" \
+  --reduce-motion on --press-id out --expect-layer "photo zoomScale 1" --press-id target \
+  --expect-layer "photo zoomScale 2" --press-id disable --expect-layer "photo zoomScale 1" --expect-hit "spot 50 25"
 run_case tests/compat/ListScroll.tsx --viewport 300x400 --expect-text '1/1/200/100/20000000' \
   --press-id center --expect-text '2/1999955/200/100/20000000' --expect-text '99997/15' --expect-text 'row 100000' \
   --expect-offset 'variable 100' --press-id center --expect-text '2/1999955/200/100/20000000' \

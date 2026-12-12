@@ -1,6 +1,7 @@
 pub const animation = @import("animation.zig");
 pub const transition = @import("transition.zig");
 pub const gradient = @import("gradient.zig");
+pub const zoom = @import("zoom.zig");
 pub const shadow = @import("shadow.zig");
 pub const css_color = @import("css_color.zig");
 pub const curve = @import("curve.zig");

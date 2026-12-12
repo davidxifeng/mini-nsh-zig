@@ -26,7 +26,10 @@
 @property (nonatomic, weak) NshHostView* hostView;
 @end
 
-@interface NshScrollContainerView : NSView
+@interface NshScrollContainerView : NSView {
+@public
+    NshZoom zoom;
+}
 @property (nonatomic, weak) NshHostView* scrollOwner;
 @end
 
@@ -371,6 +374,7 @@ static void stop_app_loop_cleanly(void) {
 
 - (NSView*)hitTest:(NSPoint)point {
     if (self.isHidden || !NSPointInRect(point, self.frame)) return nil;
+    if (zoom.max > zoom.min) return [super hitTest:point];
     CGFloat offsetY = self.scrollOwner ? self.scrollOwner.scrollOffsetY : self.bounds.origin.y;
     NSPoint local = NSMakePoint(
         point.x - self.frame.origin.x + self.bounds.origin.x,
@@ -389,6 +393,7 @@ static void stop_app_loop_cleanly(void) {
 
 static void ensure_display_link_running(NshMacSurface* surface);
 static void apply_scroll_offset_fast(NshMacSurface* surface, NshHostView* v, CGFloat nextY);
+static BOOL zoom_gesture(NshHostView *v,float factor,float x,float y);
 
 static uint8_t shortcutKey(NSEvent *event);
 extern uint32_t nsh_choice_key(const NshChoiceLinks *, uint32_t, uint8_t, uint8_t);
@@ -521,12 +526,27 @@ static NSDictionary *alert_json(const uint8_t *bytes, size_t len);
     }
 }
 
+- (void)magnifyWithEvent:(NSEvent *)event {
+    NSPoint at = [self convertPoint:event.locationInWindow fromView:nil];
+    if (!zoom_gesture(self,MAX(0.01,1+event.magnification),at.x,at.y)) [super magnifyWithEvent:event];
+}
+
 - (void)scrollWheel:(NSEvent*)event {
     if (self.scrollContainer == nil) {
         [super scrollWheel:event];
         return;
     }
     CGFloat dy = event.hasPreciseScrollingDeltas ? event.scrollingDeltaY : (event.scrollingDeltaY * 18.0);
+    if (self.scrollContainer->zoom.max > self.scrollContainer->zoom.min) {
+        if (event.modifierFlags & NSEventModifierFlagControl) {
+            NSPoint at = [self convertPoint:event.locationInWindow fromView:nil];
+            zoom_gesture(self,pow(1.1,MAX(-100,MIN(100,dy/18.0))),at.x,at.y);
+        } else {
+            CGFloat dx = event.scrollingDeltaX * (event.hasPreciseScrollingDeltas ? 1 : 18);
+            zoom_gesture(self,0,-dx,-dy);
+        }
+        return;
+    }
     CGFloat maxScroll = MAX(0.0, self.scrollContentSize.height - self.bounds.size.height);
     if (maxScroll <= 0.0) {
         [super scrollWheel:event];
@@ -1119,7 +1139,7 @@ static void insert_host(NshMacSurface* surface, uint32_t parent_id, NshHostView 
                 NshHostView *v = (NshHostView *)p;
                 if (v.tagKind == 3 && !v.listenScroll && v.lastReportedOffsetY != v.scrollOffsetY) {
                     v.lastReportedOffsetY = v.scrollOffsetY;
-                    surface->on_scroll(surface->userdata,v.nodeId,v.scrollOffsetY,v.bounds.size.height);
+                    surface->on_scroll(surface->userdata,v.nodeId,v.scrollOffsetY,v.bounds.size.height,v.scrollContainer->zoom.x,v.scrollContainer->zoom.scale ?: 1);
                 }
             }
         }
@@ -1224,7 +1244,7 @@ static void update_scrollbar_geometry(NshHostView* v, BOOL show_now) {
     if (!v.scrollbarLayer) return;
     CGFloat viewW = v.bounds.size.width;
     CGFloat viewH = v.bounds.size.height;
-    CGFloat contentH = MAX(viewH, v.scrollContentSize.height);
+    CGFloat contentH = MAX(viewH, v.scrollContentSize.height * (v.scrollContainer->zoom.scale ?: 1));
     CGFloat maxScroll = MAX(0.0, contentH - viewH);
     if (maxScroll <= 0.5 || viewW < 12.0 || viewH < 12.0) {
         v.scrollbarLayer.opacity = 0.0f;
@@ -1239,6 +1259,8 @@ static void update_scrollbar_geometry(NshHostView* v, BOOL show_now) {
         v.scrollbarLayer.opacity = 1.0f;
     }
 }
+
+#include "zoom.inc"
 
 static void apply_scroll_offset_fast(NshMacSurface* surface, NshHostView* v, CGFloat nextY) {
     if (!v || !v.scrollContainer) return;
@@ -1312,6 +1334,10 @@ static void apply_frame_immediate(NshHostView* v, NSRect rect) {
     }
     if (v.scrollContainer != nil) {
         v.scrollContainer.frame = v.bounds;
+        if (v.scrollContainer->zoom.max > v.scrollContainer->zoom.min) {
+            apply_zoom_bounds(v,NO);
+            return;
+        }
         CGFloat maxScroll = MAX(0.0, v.scrollContentSize.height - h);
         if (v.scrollOffsetY > maxScroll) {
             v.scrollOffsetY = maxScroll;
@@ -1459,13 +1485,15 @@ static void step_surface_animations(NshMacSurface* surface, CFTimeInterval tick)
 
     NSMutableArray<NshHostView*>* idleScrolls = nil;
     for (NshHostView* v in [surface->activeScrollViews copy]) {
-        if (v.scrollDirtyReport && (v.listenScroll || v.tagKind == 6 || surface->popupCount) && surface->on_scroll) {
+        NshZoom zoom = v.scrollContainer->zoom;
+        BOOL zoomable = zoom.max > zoom.min;
+        if (v.scrollDirtyReport && (zoomable || v.listenScroll || v.tagKind == 6 || surface->popupCount) && surface->on_scroll) {
             v.scrollDirtyReport = NO;
-            if (fabs(v.scrollOffsetY - v.lastReportedOffsetY) >= 0.5 ||
+            if (zoomable || fabs(v.scrollOffsetY - v.lastReportedOffsetY) >= 0.5 ||
                 fabs(v.bounds.size.height - v.lastReportedViewportH) >= 0.5) {
                 v.lastReportedOffsetY = v.scrollOffsetY;
                 v.lastReportedViewportH = v.bounds.size.height;
-                surface->on_scroll(surface->userdata, v.nodeId, (float)v.scrollOffsetY, (float)v.bounds.size.height);
+                surface->on_scroll(surface->userdata, v.nodeId, (float)v.scrollOffsetY, (float)v.bounds.size.height,zoom.x,zoom.scale ?: 1);
             }
         }
         if (!v.scrollBoundsCommitted && (now - v.lastScrollEventTime) >= 0.12) {
@@ -2077,6 +2105,11 @@ void macos_view_set_scroll_offset(NshMacSurface* surface, uint32_t node_id, floa
     if (!surface) return;
     NshHostView* v = surface->views[@(node_id)];
     if (!v.scrollContainer) return;
+    if (v.scrollContainer->zoom.max > v.scrollContainer->zoom.min) {
+        v.scrollContainer->zoom.y = y;
+        apply_zoom_bounds(v,NO);
+        return;
+    }
     v.scrollOffsetY = MIN(MAX(0, y), MAX(0, v.scrollContentSize.height - v.bounds.size.height));
     // Core already knows this offset. A wheel return to the old origin is
     // still a real event, even if it happens before the next display tick.
