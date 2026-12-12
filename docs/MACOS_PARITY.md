@@ -157,6 +157,12 @@ The cache avoids repeating the indentation scan and range merge. The following m
 
 The [typesetter](../src/platform/apple/editor_layout.inc) batches complete, printable ASCII paragraphs in the default monospace face when each fits its line. Zig stops each batch at a wrap, tab or complex character. Other fonts, marked text and decorated documents use the standard paragraph path. [Mixed-text geometry](../tests/compat/EditorMetrics.tsx) and [cross-batch edits](../tests/compat/EditorBatches.tsx) compare bounds against that path. Folding preserves the original text and glyphs in both cases. The full line layout still runs on initial load. These local measurements cover a synthetic code document. They do not predict the cost of richly annotated Markdown, IME input or live drawing.
 
+### Markdown decoration refresh
+
+Run `python3 scripts/bench_editor.py --mymd ../mymd --baseline /path/to/previous/mini-nsh-zig`. The [Markdown fixture](../tests/native/EditorMarkdown.tsx) uses mymd’s original decoration and palette modules on 350 generated entries. It separates typing from the deferred refresh. The app probes check the styled characters and the number of reapplied ranges in source and detached bytecode.
+
+On this Mac, seven alternating ReleaseFast runs compared `1e5527f` with native span reuse. Changing a heading reapplied one of 3,150 ranges. Median native refresh time went from 89.589 to 5.688 ms. Removing the heading reapplied zero ranges, clearing the old style in 5.486 ms compared with 89.633 ms. Provider dispatch still took about 7 ms. A full palette change still required 80.433 ms of native work. The [incremental fixture](../tests/compat/EditorDecorations.tsx) checks multiple edits before a refresh, Unicode shifts, style changes, overlap and undo. Overlapping runs, inline labels and diagnostics take the full update path.
+
 ### Completion timing
 
 On this Apple Silicon checkout, seven alternating ReleaseFast runs per version compared the filter in `3c51024` with incremental filtering. Run `EditorMany.tsx` with `--headless --trace --viewport 240x134` and one `--editor 'code {"insert":"…"}'` per character in `/it17424`. The median sum of `dispatch_us` for the seven letters and digits was 146.7 ms before and 44.6 ms after. The initial slash took 16.2 ms and 7.9 ms respectively. This measures input dispatch only. The synthetic provider returns its entire list, whereas Sakura searches the catalog before returning suggestions.

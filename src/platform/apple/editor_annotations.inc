@@ -10,21 +10,91 @@ static NSColor *editor_color(id hex) {
                                blue:((rgba>>8)&255)/255.0 alpha:(rgba&255)/255.0];
 }
 
+// Ordered, non-overlapping provider spans can be reused after an edit.
+// TextKit has already moved attributes outside the replacement. Match
+// unchanged runs from either end in the old and new UTF-16 coordinates.
+static BOOL editor_ordered_marks(NSArray *runs,NSUInteger length) {
+    NSUInteger last = 0;
+    for (NSDictionary *run in runs) {
+        if (run[@"label"] || run[@"severity"]) return NO;
+        NSRange r = editor_range(run[@"range"],length);
+        if (!r.length || r.location < last) return NO;
+        last = NSMaxRange(r);
+    }
+    return YES;
+}
+static BOOL editor_same_mark(NSDictionary *a,NSDictionary *b) {
+    if (![a[@"style"] isEqual:b[@"style"]]) return NO;
+    for (NSString *name in @[@"token",@"size",@"family"]) {
+        if (a[name] != b[name] && ![a[name] isEqual:b[name]]) return NO;
+    }
+    return YES;
+}
+- (void)recordAnnotationChange:(NSRange)range delta:(NSInteger)delta {
+    if (!self.annotations.count) return;
+    if (self.annotationEdited) {
+        NSUInteger start = MIN(range.location,self.annotationChange.location);
+        NSInteger end = MAX((NSInteger)NSMaxRange(range),(NSInteger)NSMaxRange(self.annotationChange)+delta);
+        self.annotationChange = NSMakeRange(start,end-start);
+    } else {
+        self.annotationEdited = YES;
+        self.annotationChange = range;
+    }
+    self.annotationDelta += delta;
+}
+- (void)refreshAnnotations:(NSArray *)runs {
+    NSArray *old = self.annotations;
+    NSUInteger length = self.string.length, before = length-self.annotationDelta;
+    if (!old.count || !runs.count || !editor_ordered_marks(old,before) || !editor_ordered_marks(runs,length)) {
+        [self applyAnnotations:runs];
+        return;
+    }
+    NSUInteger left = 0, right = length, first = 0, next = runs.count, prior = old.count;
+    while (first < next && first < prior) {
+        NSRange r = editor_range(runs[first][@"range"],length);
+        if ((self.annotationEdited && NSMaxRange(r) > self.annotationChange.location) ||
+            ![runs[first] isEqual:old[first]]) break;
+        left = NSMaxRange(r);
+        ++first;
+    }
+    while (next > first && prior > first) {
+        NSDictionary *a = old[prior-1], *b = runs[next-1];
+        NSRange r = editor_range(b[@"range"],length), previous = editor_range(a[@"range"],before);
+        if ((self.annotationEdited && r.location < NSMaxRange(self.annotationChange)) ||
+            previous.location+self.annotationDelta != r.location || r.length != previous.length ||
+            !editor_same_mark(a,b)) break;
+        right = r.location;
+        --next;
+        --prior;
+    }
+    if (!self.annotationEdited && first == runs.count && first == old.count) {
+        self.refreshedRuns = 0;
+        return;
+    }
+    [self installAnnotations:runs slice:NSMakeRange(first,next-first) clear:NSMakeRange(left,right-left)];
+}
 - (void)applyAnnotations:(NSArray *)runs {
+    [self installAnnotations:runs slice:NSMakeRange(0,runs.count) clear:NSMakeRange(0,self.string.length)];
+}
+- (void)installAnnotations:(NSArray *)runs slice:(NSRange)slice clear:(NSRange)clear {
+    self.annotationEdited = NO;
+    self.annotationDelta = 0;
+    self.refreshedRuns = slice.length;
     NSTextStorage *store = self.textStorage;
-    NSRange all = NSMakeRange(0,store.length);
     [store beginEditing];
     // Reset only previously annotated spans. Search uses temporary attributes
     // and stays independent of provider colors, warnings and label visibility.
-    if (self.annotations.count) {
-        [store enumerateAttribute:@"NshAnnotated" inRange:all options:NSAttributedStringEnumerationReverse
+    if (self.annotations.count && clear.length) {
+        [store enumerateAttribute:@"NshAnnotated" inRange:clear options:NSAttributedStringEnumerationReverse
                        usingBlock:^(id value,NSRange r,BOOL *stop) {
             if (value) [store setAttributes:self.baseAttributes range:r];
         }];
     }
     self.annotations = runs;
     BOOL badges = NO;
-    for (NSDictionary *run in runs) {
+    NSMutableDictionary *styles = [NSMutableDictionary dictionary];
+    for (NSUInteger i = slice.location; i < NSMaxRange(slice); i++) {
+        NSDictionary *run = runs[i];
         NSRange r = editor_range(run[@"range"],store.length);
         if (r.location == NSNotFound) continue;
         NSString *severity = run[@"severity"];
@@ -34,8 +104,14 @@ static NSColor *editor_color(id hex) {
             r = [store.string rangeOfComposedCharacterSequenceAtIndex:at];
         }
         if (!r.length) continue;
-        NSMutableDictionary *attrs = [@{@"NshAnnotated":@YES} mutableCopy];
         NSDictionary *style = run[@"style"];
+        BOOL reusable = style && !severity && !run[@"token"] && !run[@"label"] && !run[@"size"] && !run[@"family"];
+        NSDictionary *prior = reusable ? styles[style] : nil;
+        if (prior) {
+            [store addAttributes:prior range:r];
+            continue;
+        }
+        NSMutableDictionary *attrs = [@{@"NshAnnotated":@YES} mutableCopy];
         NSColor *fg = editor_color(style[@"color"]), *bg = editor_color(style[@"backgroundColor"]);
         if (!fg && run[@"token"]) fg = syntax_color([syntax_names() indexOfObject:run[@"token"]],self.syntaxDark);
         if (fg) attrs[NSForegroundColorAttributeName] = fg;
@@ -84,6 +160,7 @@ static NSColor *editor_color(id hex) {
                 badges = YES;
             }
         }
+        if (reusable && styles.count < 128) styles[style] = attrs;
         [store addAttributes:attrs range:r];
     }
     self.revealedSelections = badges && self.editingLabels ? self.selectedRanges : nil;

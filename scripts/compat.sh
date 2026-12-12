@@ -141,6 +141,16 @@ run_case tests/compat/EditorCompletion.tsx --viewport 360x300 \
   --editor 'code {"mark":"ni","marked":true}' --editor 'code {"rows":[]}' --editor 'code {"insert":"你","marked":false}' \
   --press-id invoke --expect-text '6|20|1|19|你|invoked|-' --editor 'code {"select":[0,0]}' \
   --press-id invoke --editor 'code {"rows":["other","print","println"],"key":"escape"}' --editor 'code {"rows":[]}'
+run_case tests/compat/EditorDecorations.tsx --viewport 380x180 \
+  --editor 'md {"refreshedRuns":4,"span":{"at":8,"bold":true}}' --press-id refresh \
+  --editor 'md {"refreshedRuns":0,"select":[3,3],"insert":"!"}' \
+  --editor 'md {"select":[9,9],"insert":"🍎"}' --press-id refresh \
+  --editor 'md {"refreshedRuns":1,"span":{"at":3,"bold":false}}' --editor 'md {"span":{"at":11,"bold":true}}' \
+  --press-id refresh --editor 'md {"refreshedRuns":1,"span":{"at":6,"color":"#bb4411"}}' \
+  --press-id refresh --editor 'md {"refreshedRuns":5,"span":{"at":6,"color":"#556677"}}' \
+  --press-id refresh --editor 'md {"refreshedRuns":4,"span":{"at":6,"color":"#224488"}}' \
+  --editor 'md {"select":[12,13],"insert":"!"}' --press-id refresh --editor 'md {"refreshedRuns":0,"span":{"at":11,"bold":false}}' \
+  --press-id undo --press-id refresh --editor 'md {"refreshedRuns":1,"span":{"at":11,"bold":true}}'
 run_case tests/compat/EditorAnnotations.tsx --viewport 340x160 \
   --editor 'ed {"labels":["耳语","·","[breath]"],"match":9,"diagnostics":[],"span":{"at":9,"bold":true,"italic":true}}' \
   --editor 'ed {"select":[3,3]}' --editor 'ed {"labels":["·","[breath]"]}' \

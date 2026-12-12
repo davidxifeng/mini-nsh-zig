@@ -432,6 +432,18 @@ mount(() => <View>
       "--editor", 'md {"span":{"at":4,"bold":false}}', "--editor", 'md {"span":{"at":12,"italic":true}}'],
           lambda root: copy(root, "mymd", "src/ui/markdownDecorations.ts", "src/ui/documentAppearance.ts",
                             "src/ui/theme.ts", "src/ui/prefs.ts"))
+    probe(directory, "mymd-editor-refresh", (repo / "tests/native/EditorMarkdown.tsx").read_text(), [
+        "--viewport", "560x380",
+        "--editor", 'md {"refreshedRuns":3150,"span":{"at":3,"bold":true}}',
+        "--editor", 'md {"select":[0,0],"insert":"#"}', "--press-id", "refresh",
+        "--editor", 'md {"refreshedRuns":1,"span":{"at":3,"bold":true}}',
+        "--editor", 'md {"span":{"at":16,"bold":true}}',
+        "--press-id", "mono",
+        "--editor", 'md {"select":[3,3],"insert":"new"}', "--press-id", "refresh",
+        "--editor", 'md {"refreshedRuns":0,"span":{"at":3,"bold":false}}',
+        "--editor", 'md {"span":{"at":19,"bold":true}}',
+    ], lambda root: copy(root, "mymd", "src/ui/markdownDecorations.ts", "src/ui/documentAppearance.ts",
+                        "src/ui/theme.ts", "src/ui/prefs.ts"))
     # Check the public editor types independently of the rest of Sakura's imports.
     script_types = directory / "script-types"
     copy(script_types, "sakura", "src/ui/ScriptEditor.tsx")

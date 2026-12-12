@@ -48,6 +48,10 @@ extern bool nsh_lines_edit(NshLines *,NSUInteger,NSUInteger,const unichar *,NSUI
 @property(nonatomic,strong) NshCompletionList *suggestions;
 @property(nonatomic,copy) NSString *ghost;
 @property(nonatomic,copy) NSArray *annotations, *revealedSelections;
+@property(nonatomic) BOOL annotationEdited;
+@property(nonatomic) NSInteger annotationDelta;
+@property(nonatomic) NSRange annotationChange;
+@property(nonatomic) NSUInteger refreshedRuns;
 @property(nonatomic) BOOL editingLabels, hasBadges, syntaxDark;
 @property(nonatomic,copy) NSString *syntaxLanguage;
 @property(nonatomic,strong) NshSyntaxSession *syntax;
@@ -258,6 +262,7 @@ static NSRange editor_range(NSArray *pair, NSUInteger length) {
               range:(NSRange)range changeInLength:(NSInteger)delta {
     if (!(mask & NSTextStorageEditedCharacters)) return;
     [self endHover];
+    [self recordAnnotationChange:range delta:delta];
     [self indexRange:range removed:range.length-delta];
     [self.syntax edit:range delta:delta];
     if (self.applying) return;
@@ -667,7 +672,7 @@ static NSRange editor_range(NSArray *pair, NSUInteger length) {
         return;
     }
     if (self.hasMarkedText) return;
-    if (cmd[@"annotations"]) [self applyAnnotations:cmd[@"annotations"]];
+    if (cmd[@"annotations"]) [self refreshAnnotations:cmd[@"annotations"]];
     if (cmd[@"menu"]) {
         if ([cmd[@"menu"] isKindOfClass:NSDictionary.class]) {
             if (!self.suggestions) self.suggestions = [NshCompletionList new];
@@ -890,7 +895,7 @@ bool macos_test_editor(NshMacSurface *s, uint32_t node_id, const char *bytes, si
             if (![arg isKindOfClass:NSNumber.class]) return false;
         } else if ([key isEqual:@"link"] || [key isEqual:@"lines"] || [key isEqual:@"guides"] || [key isEqual:@"activeLines"] || [key isEqual:@"rows"] || [key isEqual:@"labels"] || [key isEqual:@"diagnostics"] || [key isEqual:@"messages"]) {
             if (![arg isKindOfClass:NSArray.class]) return false;
-        } else if ([key isEqual:@"batchRows"] || [key isEqual:@"simpleRows"] || [key isEqual:@"gutterY"] || [key isEqual:@"holdSyntax"] || [key isEqual:@"parsed"] || [key isEqual:@"active"] || [key isEqual:@"choose"]) {
+        } else if ([key isEqual:@"refreshedRuns"] || [key isEqual:@"batchRows"] || [key isEqual:@"simpleRows"] || [key isEqual:@"gutterY"] || [key isEqual:@"holdSyntax"] || [key isEqual:@"parsed"] || [key isEqual:@"active"] || [key isEqual:@"choose"]) {
             if (![arg isKindOfClass:NSNumber.class]) return false;
         } else if ([key isEqual:@"key"] || [key isEqual:@"ghost"] || [key isEqual:@"mark"] || [key isEqual:@"insert"] || [key isEqual:@"expect"]) {
             if (![arg isKindOfClass:NSString.class]) return false;
@@ -944,6 +949,10 @@ bool macos_test_editor(NshMacSurface *s, uint32_t node_id, const char *bytes, si
             if (!keep) v.selectedRange = NSMakeRange([hit[@"offset"] unsignedIntegerValue],0);
             [v send:@{@"press":hit,@"clicks":@1}];
         }
+    }
+    if (cmd[@"refreshedRuns"] && ![cmd[@"refreshedRuns"] isEqual:@(v.refreshedRuns)]) {
+        fprintf(stderr,"[test] refreshed %lu annotation runs\n",v.refreshedRuns);
+        return false;
     }
     if (cmd[@"batchRows"] && ((NshEditorTypesetter *)v.layoutManager.typesetter).batchRows < [cmd[@"batchRows"] unsignedIntegerValue]) {
         fprintf(stderr,"[test] batched %lu rows\n",((NshEditorTypesetter *)v.layoutManager.typesetter).batchRows);
