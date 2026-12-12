@@ -93,6 +93,55 @@ def settings_window(root, mode, source):
     assert json.loads(prefs.read_text()) == {}
 
 
+def failed_save(root, mode, source):
+    """Force an atomic save to fail, then retry without replacing the editor."""
+    print(f"== mymd failed autosave {mode} ==", flush=True)
+    vault = root / "vault"
+    data = root / "data"
+    vault.mkdir(parents=True)
+    data.mkdir()
+    prefs = data / "storage.json"
+    prefs.write_text(json.dumps({"vault.root": str(vault), "prefs.locale": "en"}))
+    note = vault / "note.md"
+    note.write_text("# Local\n")
+    (vault / "sync").mkdir()
+    flags = ["--headless", "--home-dir", root, "--data-dir", data, "--viewport", "1120x760", mode, source]
+    ready = ["--await-native", "5000", "--expect-window-title", "StoatMD — vault", "--expect-text", "note"]
+    saved = r'document-editor {"expect":"# Local\n草稿 桜"}'
+    steps = [*ready, "--editor", r'document-editor {"expect":"# Local\n","select":[8,8]}',
+             "--editor", r'document-editor {"insert":"草稿","expect":"# Local\n草稿"}',
+             "--advance-ms", "700", "--await-native", "5000", "--expect-absent", "Saved",
+             "--expect-id", "workspace-status", "--expect-text-contains", "os error 13",
+             "--editor", r'document-editor {"expect":"# Local\n草稿"}', "--press-id", "sidebar-row-sync",
+             "--await-text", "10000 writable", "--editor", r'document-editor {"insert":" 桜"}',
+             "--advance-ms", "700", "--await-native", "5000", "--expect-text", "Saved", "--editor", saved]
+    # The native vault creates its temporary file beside the original note.
+    vault.chmod(0o500)
+    try:
+        with subprocess.Popen([*app, *flags, *steps]) as proc:
+            try:
+                # Expanding sync persists a preference after the failure checks.
+                # Only then restore writes and wake the app via its own watcher.
+                end = time.monotonic() + 10
+                while "vault.expandedFolders:" + str(vault) not in json.loads(prefs.read_text()):
+                    if proc.poll() is not None or time.monotonic() >= end:
+                        raise RuntimeError("save failure recovery did not reach retry")
+                    time.sleep(0.01)
+                assert note.read_text() == "# Local\n"
+                vault.chmod(0o700)
+                (vault / "writable.md").write_text("# Ready\n")
+                if proc.wait(timeout=15):
+                    raise RuntimeError("retry failed")
+            finally:
+                if proc.poll() is None:
+                    proc.kill()
+    finally:
+        vault.chmod(0o700)
+    assert note.read_text() == "# Local\n草稿 桜"
+    assert not list(vault.glob(".stoatmd-write-*"))
+    run(*flags, *ready, "--editor", saved)
+
+
 def external_change(root, mode, source):
     """Let the original mymd watcher and conflict handler observe another writer."""
     print(f"== mymd external changes {mode} ==", flush=True)
@@ -266,6 +315,7 @@ def full_notebook(directory):
     run("--compile", entry, "-o", packed)
     for mode, source in (("--tsx", entry), ("--bytecode", packed)):
         paired_settings(directory / ("pair-" + mode[2:]), mode, source, packed)
+        failed_save(directory / ("retry-" + mode[2:]), mode, source)
         external_change(directory / ("watch-" + mode[2:]), mode, source)
         settings_window(directory / ("settings-" + mode[2:]), mode, source)
         print(f"== mymd notebook {mode} ==", flush=True)
@@ -308,7 +358,10 @@ def full_notebook(directory):
             "--editor", r'document-editor {"expect":"# OtherDoc\n"}',
             "--touch", "context id:sidebar-row-other.md 40 10",
             "--choose-menu", '{"popup":true,"path":["Rename…"]}', "--advance-ms", "300",
-            "--expect-input", "rename-input other", "--fill-id", "rename-input renamed",
+            "--expect-input", "rename-input other", "--fill-id", "rename-input note",
+            "--press-id", "rename-confirm", "--await-native", "5000", "--expect-id", "rename-error",
+            "--expect-text", "A file with that name already exists", "--expect-input", "rename-input note",
+            "--fill-id", "rename-input renamed",
             "--press-id", "rename-confirm", "--advance-ms", "250", "--expect-text", "renamed",
             "--press-id", "sidebar-row-note.md", "--await-native", "3000", "--editor", persisted)
         assert note.read_text() == "# TestTitle\n桜 🍎 sample"
