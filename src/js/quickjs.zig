@@ -50,7 +50,7 @@ export fn nsh_touch_source(len: *usize) [*:0]const u8 {
 }
 
 export fn nsh_gpu_source(len: *usize) [*:0]const u8 {
-    const source = @embedFile("gpu.js");
+    const source = "(" ++ @embedFile("gpu.js") ++ ")(" ++ @embedFile("canvas.js") ++ ")";
     len.* = source.len;
     return source.ptr;
 }
@@ -621,6 +621,22 @@ pub const QuickJsRuntime = struct {
         const entry = store.files.get(key) orelse return null;
         size.* = entry.bytes.len;
         return entry.bytes.ptr;
+    }
+
+    export fn nsh_canvas(userdata: ?*anyopaque, json: [*]const u8, len: usize, data: ?[*]const u8, bytes: usize) bool {
+        const self = fromPtr(userdata);
+        var packet = core.animation.Packet.parse(self.alloc, json[0..len]) catch return false;
+        if (data) |ptr| {
+            packet.drawing = packet.data.?.arena.allocator().dupe(u8, ptr[0..bytes]) catch {
+                packet.deinit();
+                return false;
+            };
+        }
+        self.core.animations.append(self.alloc, packet) catch {
+            packet.deinit();
+            return false;
+        };
+        return true;
     }
 
     export fn nsh_animate(userdata: ?*anyopaque, json: [*]const u8, len: usize) bool {

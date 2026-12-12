@@ -38,6 +38,9 @@ void qjs_rt_shader_ready(NshQjsRuntime *rt, uint32_t id, uint32_t token) {
     JS_FreeValue(ctx, fn);
 }
 
+static JSValue gpu_call(JSContext *, const char *, int, JSValue *);
+#include "qjs_canvas.inc"
+
 static JSValue gpu_call(JSContext *ctx, const char *name, int argc, JSValue *argv) {
     NshQjsRuntime *rt = get_rt(ctx);
     if (JS_IsUndefined(rt->gpu)) {
@@ -50,11 +53,13 @@ static JSValue gpu_call(JSContext *ctx, const char *name, int argc, JSValue *arg
                           JS_NewCFunction(ctx, js_rt_insert, "insert", 3),
                           JS_NewCFunction(ctx, js_nsh_effect, "effect", 1),
                           JS_NewCFunction(ctx, js_gpu_update, "update", 3),
-                          JS_DupValue(ctx, rt->animate_uniforms)};
+                          JS_DupValue(ctx, rt->animate_uniforms),
+                          JS_NewCFunction(ctx, js_nsh_signal, "signal", 1),
+                          JS_NewCFunction(ctx, js_canvas_draw, "draw", 1)};
         bool ok = true;
-        for (int i = 0; i < 6; ++i) ok &= !JS_IsException(args[i]);
-        JSValue obj = ok ? JS_Call(ctx, init, JS_UNDEFINED, 6, args) : JS_EXCEPTION;
-        for (int i = 0; i < 6; ++i) JS_FreeValue(ctx, args[i]);
+        for (int i = 0; i < 8; ++i) ok &= !JS_IsException(args[i]);
+        JSValue obj = ok ? JS_Call(ctx, init, JS_UNDEFINED, 8, args) : JS_EXCEPTION;
+        for (int i = 0; i < 8; ++i) JS_FreeValue(ctx, args[i]);
         JS_FreeValue(ctx, init);
         if (JS_IsException(obj)) return obj;
         rt->gpu = obj;

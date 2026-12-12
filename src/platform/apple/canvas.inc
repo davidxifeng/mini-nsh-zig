@@ -1,0 +1,196 @@
+#include "../../core/canvas.h"
+
+typedef struct {
+    CGAffineTransform matrix;
+    const NshCanvasOp *fill, *stroke;
+} CanvasState;
+
+static const float *canvas_args(const NshCanvasOp *op, float *out, const float *samples, size_t count) {
+    if (!count) return op->args;
+    for (int i = 0; i < 6; ++i) {
+        uint32_t n = op->slots[i];
+        out[i] = n && n <= count ? samples[n-1] : op->args[i];
+    }
+    return out;
+}
+
+// Stops never change during animation. Build each gradient once per drawing.
+static id canvas_gradient(const NshCanvasOp *stops, size_t count) {
+    if (!count) return NSNull.null;
+    CGFloat *storage = calloc(count * 5, sizeof(CGFloat));
+    if (!storage) return NSNull.null;
+    for (size_t i = 0; i < count; ++i) {
+        storage[i] = stops[i].args[0];
+        for (int j = 0; j < 4; ++j) storage[count+4*i+j] = stops[i].args[j+1];
+    }
+    CGColorSpaceRef space = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+    CGGradientRef g = CGGradientCreateWithColorComponents(space, storage+count, storage, count);
+    CGColorSpaceRelease(space);
+    free(storage);
+    return g ? CFBridgingRelease(g) : NSNull.null;
+}
+
+@interface NshCanvasLayer : CALayer
+@property (nonatomic, strong) NSData *commands;
+@property (nonatomic, strong) NSMutableData *samples;
+@property (nonatomic, strong) NSDictionary<NSNumber *, id> *gradients;
+@end
+
+@implementation NshCanvasLayer
+- (void)install:(const void *)data size:(size_t)size slots:(size_t)slots {
+    self.commands = size ? [NSData dataWithBytes:data length:size] : nil;
+    self.samples = [NSMutableData dataWithLength:slots * sizeof(float)];
+    const NshCanvasOp *ops = _commands.bytes;
+    const size_t n = size / sizeof(*ops);
+    NSMutableDictionary *gradients = nil;
+    for (size_t i = 0; i < n; ++i) {
+        if (ops[i].code != Canvas_linear && ops[i].code != Canvas_radial) continue;
+        size_t end = i+1;
+        while (end < n && ops[end].code == Canvas_stop) ++end;
+        if (!gradients) gradients = [NSMutableDictionary dictionary];
+        gradients[@(i)] = canvas_gradient(ops+i+1, end-i-1);
+        i = end-1;
+    }
+    self.gradients = gradients;
+}
+
+- (void)drawInContext:(CGContextRef)c {
+    const NshCanvasOp *ops = _commands.bytes, *paint = NULL;
+    const size_t n = _commands.length / sizeof(*ops);
+    const float *samples = _samples.bytes;
+    const size_t slots = _samples.length / sizeof(float);
+    if (!n) return;
+    CGContextSaveGState(c);
+    if (!self.contentsAreFlipped) {
+        CGContextTranslateCTM(c, 0, self.bounds.size.height);
+        CGContextScaleCTM(c, 1, -1);
+    }
+    // Keep the path in canvas coordinates, outside the graphics state.
+    CGMutablePathRef path = CGPathCreateMutable();
+    CanvasState s = {.matrix = CGAffineTransformIdentity};
+    NSMutableData *stack = nil;
+    for (size_t i = 0; i < n; ++i) {
+        const NshCanvasOp *op = ops+i;
+        float args[6];
+        const float *a = canvas_args(op, args, samples, slots);
+        switch (op->code) {
+        case Canvas_save:
+            if (!stack) stack = [NSMutableData data];
+            [stack appendBytes:&s length:sizeof(s)];
+            CGContextSaveGState(c);
+            break;
+        case Canvas_restore:
+            if (stack.length) {
+                memcpy(&s, (const char *)stack.bytes + stack.length - sizeof(s), sizeof(s));
+                stack.length -= sizeof(s);
+                CGContextRestoreGState(c);
+            }
+            break;
+        case Canvas_beginPath: CGPathRelease(path); path = CGPathCreateMutable(); break;
+        case Canvas_closePath: CGPathCloseSubpath(path); break;
+        case Canvas_moveTo: CGPathMoveToPoint(path,&s.matrix,a[0],a[1]); break;
+        case Canvas_lineTo:
+            if (CGPathIsEmpty(path)) CGPathMoveToPoint(path,&s.matrix,a[0],a[1]);
+            else CGPathAddLineToPoint(path,&s.matrix,a[0],a[1]);
+            break;
+        case Canvas_quadraticCurveTo: CGPathAddQuadCurveToPoint(path,&s.matrix,a[0],a[1],a[2],a[3]); break;
+        case Canvas_bezierCurveTo: CGPathAddCurveToPoint(path,&s.matrix,a[0],a[1],a[2],a[3],a[4],a[5]); break;
+        case Canvas_rect: CGPathAddRect(path,&s.matrix,CGRectMake(a[0],a[1],a[2],a[3])); break;
+        case Canvas_arc:
+            if (a[2] >= 0) CGPathAddArc(path,&s.matrix,a[0],a[1],a[2],a[3],a[4],a[5]!=0);
+            break;
+        case Canvas_arcTo:
+            if (a[4] >= 0) CGPathAddArcToPoint(path,&s.matrix,a[0],a[1],a[2],a[3],a[4]);
+            break;
+        case Canvas_clip:
+            CGContextAddPath(c,path);
+            if (a[0]) CGContextEOClip(c); else CGContextClip(c);
+            break;
+        case Canvas_clearRect:
+            CGContextSaveGState(c);
+            CGContextConcatCTM(c,s.matrix);
+            CGContextClearRect(c,CGRectMake(a[0],a[1],a[2],a[3]));
+            CGContextRestoreGState(c);
+            break;
+        case Canvas_fill: case Canvas_stroke: case Canvas_fillRect: case Canvas_strokeRect: {
+            BOOL box = op->code == Canvas_fillRect || op->code == Canvas_strokeRect;
+            BOOL stroke = op->code == Canvas_stroke || op->code == Canvas_strokeRect;
+            BOOL even = op->code == Canvas_fill && a[0];
+            const NshCanvasOp *gradient = stroke ? s.stroke : s.fill;
+            CGRect rect = CGRectMake(a[0],a[1],a[2],a[3]);
+            if (s.matrix.a*s.matrix.d == s.matrix.b*s.matrix.c) break;
+            if (box && !gradient && CGAffineTransformIsIdentity(s.matrix)) {
+                if (stroke) CGContextStrokeRect(c,rect); else CGContextFillRect(c,rect);
+                break;
+            }
+            CGContextSaveGState(c);
+            if (!box) CGContextAddPath(c,path);
+            CGContextConcatCTM(c,s.matrix);
+            if (box) CGContextAddRect(c,rect);
+            if (gradient) {
+                if (stroke) CGContextReplacePathWithStrokedPath(c);
+                if (even) CGContextEOClip(c); else CGContextClip(c);
+                id obj = _gradients[@(gradient - ops)];
+                if (obj && obj != NSNull.null) {
+                    CGGradientRef g = (__bridge CGGradientRef)obj;
+                    CGGradientDrawingOptions flags = kCGGradientDrawsBeforeStartLocation | kCGGradientDrawsAfterEndLocation;
+                    const float *v = canvas_args(gradient,args,samples,slots);
+                    if (gradient->code == Canvas_linear)
+                        CGContextDrawLinearGradient(c,g,CGPointMake(v[0],v[1]),CGPointMake(v[2],v[3]),flags);
+                    else if (v[2] >= 0 && v[5] >= 0)
+                        CGContextDrawRadialGradient(c,g,CGPointMake(v[0],v[1]),v[2],CGPointMake(v[3],v[4]),v[5],flags);
+                }
+            } else if (stroke) CGContextStrokePath(c);
+            else if (even) CGContextEOFillPath(c);
+            else CGContextFillPath(c);
+            CGContextRestoreGState(c);
+            break;
+        }
+        case Canvas_translate: s.matrix = CGAffineTransformTranslate(s.matrix,a[0],a[1]); break;
+        case Canvas_scale: s.matrix = CGAffineTransformScale(s.matrix,a[0],a[1]); break;
+        case Canvas_rotate: s.matrix = CGAffineTransformRotate(s.matrix,a[0]); break;
+        case Canvas_transform: case Canvas_setTransform: {
+            CGAffineTransform m = CGAffineTransformMake(a[0],a[1],a[2],a[3],a[4],a[5]);
+            s.matrix = op->code == Canvas_setTransform ? m : CGAffineTransformConcat(m,s.matrix);
+            break;
+        }
+        case Canvas_resetTransform: s.matrix = CGAffineTransformIdentity; break;
+        case Canvas_alpha: if (a[0]>=0 && a[0]<=1) CGContextSetAlpha(c,a[0]); break;
+        case Canvas_lineWidth: if (a[0]>0) CGContextSetLineWidth(c,a[0]); break;
+        case Canvas_miterLimit: if (a[0]>0) CGContextSetMiterLimit(c,a[0]); break;
+        case Canvas_lineCap: CGContextSetLineCap(c,(CGLineCap)a[0]); break;
+        case Canvas_lineJoin: CGContextSetLineJoin(c,(CGLineJoin)a[0]); break;
+        case Canvas_fillColor: s.fill = NULL; CGContextSetRGBFillColor(c,a[0],a[1],a[2],a[3]); break;
+        case Canvas_strokeColor: s.stroke = NULL; CGContextSetRGBStrokeColor(c,a[0],a[1],a[2],a[3]); break;
+        case Canvas_linear: case Canvas_radial: paint = op; break;
+        case Canvas_stop: break;
+        case Canvas_gradient: if (a[0]) s.stroke = paint; else s.fill = paint; break;
+        }
+    }
+    CGPathRelease(path);
+    for (size_t depth = stack.length / sizeof(s); depth; --depth) CGContextRestoreGState(c);
+    CGContextRestoreGState(c);
+}
+@end
+
+void macos_canvas(NshMacSurface *surface, uint32_t node, bool replace, const void *bytes, size_t size,
+                  const float *values, size_t len) {
+    NshHostView *v = surface->views[@(node)];
+    if (!v) return;
+    NshCanvasLayer *layer = (NshCanvasLayer *)v.imageLayer;
+    if (!layer) {
+        layer = [NshCanvasLayer layer];
+        layer.zPosition = -0.5;
+        layer.frame = v.bounds;
+        layer.needsDisplayOnBoundsChange = YES;
+        [v.layer addSublayer:layer];
+        v.imageLayer = layer;
+        replace = true;
+    }
+    if (![layer isKindOfClass:NshCanvasLayer.class]) return;
+    if (replace) [layer install:bytes size:size slots:len];
+    if (len && layer.samples.length == len * sizeof(float))
+        memcpy(layer.samples.mutableBytes, values, len * sizeof(float));
+    layer.contentsScale = surface->window.backingScaleFactor;
+    [layer setNeedsDisplay];
+}

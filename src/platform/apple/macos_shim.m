@@ -768,6 +768,7 @@ uint8_t macos_observe_accessibility(NshMacSurface* surface, NshMacAccessibilityC
 }
 
 #include "gpu.inc"
+#include "canvas.inc"
 
 void macos_surface_destroy(NshMacSurface* surface) {
     if (!surface) return;

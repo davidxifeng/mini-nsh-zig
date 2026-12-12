@@ -73,6 +73,7 @@ struct NshQjsRuntime {
     JSValue locale;
     JSValue codecs;
     JSValue picker;
+    struct CanvasRecorder *recording;
     JSValue keymap, gpu;
     JSValue layout_handlers, ready_handlers, animation_replies, animate_style, animate_uniforms, animate_layout, animated_views;
     JSValue touch_dispatch, touch_handlers[4];

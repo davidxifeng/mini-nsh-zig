@@ -43,6 +43,9 @@ grep -q '3 binding errors' "$tmp/imports.err"
 run_case tests/compat/Exports.tsx --expect-text 'Exports checked' \
   --press 'Exports checked' --expect-text 'Native handler checked'
 run_case tests/compat/Fetch/App.tsx --expect-text "asset fetch passed"
+run_case tests/compat/Canvas.tsx --viewport 180x160 --expect-text "Draw 1 width 140" \
+  --advance-ms 100 --expect-text "Draw 1 width 140" --press-id paint --expect-text "Draw 2 width 140" \
+  --press-id resize --expect-text "Draw 3 width 160" --screenshot "$tmp/canvas.png"
 run_case tests/compat/LayoutAnimation.tsx \
   --press-id grow --expect-text "Layout 140 ends 0" --expect-frame "box 0 0 140 40" --expect-layer "box width 40" \
   --advance-ms 100 --expect-layer "box width 90" --press-id shrink --expect-layer "box width 90" \

@@ -212,6 +212,7 @@ const Binding = struct {
 const UniformBinding = struct {
     packet: std.json.Parsed(Command),
     samples: []f32,
+    drawing: []const u8,
     dirty: bool = true,
 
     pub fn refresh(b: *UniformBinding, t: *const Timeline) bool {
@@ -229,7 +230,7 @@ const UniformBinding = struct {
 
 pub const Reply = struct { token: u32, value: f64, finished: bool };
 pub const Command = struct {
-    op: enum { create, set, offset, extract, flatten, drop, start, stop, cancel, read, restore, bind, uniforms, layout },
+    op: enum { create, set, offset, extract, flatten, drop, start, stop, cancel, read, restore, bind, uniforms, canvas, layout },
     layout: ?layout_animation.Config = null,
     inputs: []Expr = &.{},
     channels: []Channel = &.{},
@@ -241,6 +242,7 @@ pub const Command = struct {
 
 pub const Packet = struct {
     data: ?std.json.Parsed(Command),
+    drawing: []const u8 = &.{},
 
     pub fn parse(alloc: Allocator, json: []const u8) !Packet {
         return .{ .data = try std.json.parseFromSlice(Command, alloc, json, .{ .allocate = .alloc_always }) };
@@ -253,7 +255,8 @@ pub const Packet = struct {
 pub const Timeline = struct {
     layouts: layout_animation.Player = .{},
     values: std.AutoHashMapUnmanaged(u32, Value) = .empty,
-    uniforms: std.AutoHashMapUnmanaged(u32, UniformBinding) = .empty,
+    canvases: std.array_hash_map.Auto(u32, UniformBinding) = .empty,
+    uniforms: std.array_hash_map.Auto(u32, UniformBinding) = .empty,
     bindings: std.AutoHashMapUnmanaged(u32, Binding) = .empty,
     running: std.ArrayList(std.json.Parsed(Command)) = .empty,
     replies: std.ArrayList(Reply) = .empty,
@@ -265,9 +268,10 @@ pub const Timeline = struct {
         var bindings = self.bindings.valueIterator();
         while (bindings.next()) |b| b.packet.deinit();
         self.bindings.deinit(alloc);
-        var uniforms = self.uniforms.valueIterator();
-        while (uniforms.next()) |b| b.packet.deinit();
+        for (self.uniforms.values()) |b| b.packet.deinit();
         self.uniforms.deinit(alloc);
+        for (self.canvases.values()) |b| b.packet.deinit();
+        self.canvases.deinit(alloc);
         self.replies.deinit(alloc);
         self.layouts.deinit(alloc);
         self.values.deinit(alloc);
@@ -275,11 +279,12 @@ pub const Timeline = struct {
     }
 
     pub fn hasBindings(self: *const Timeline) bool {
-        return self.bindings.count() != 0 or self.uniforms.count() != 0;
+        return self.bindings.count() != 0 or self.uniforms.count() != 0 or self.canvases.count() != 0;
     }
 
     pub fn remove(self: *Timeline, id: u32) void {
-        if (self.uniforms.fetchRemove(id)) |b| b.value.packet.deinit();
+        if (self.canvases.fetchSwapRemove(id)) |b| b.value.packet.deinit();
+        if (self.uniforms.fetchSwapRemove(id)) |b| b.value.packet.deinit();
         if (self.bindings.fetchRemove(id)) |b| b.value.packet.deinit();
     }
 
@@ -348,15 +353,16 @@ pub const Timeline = struct {
             const cmd = &packet.data.?.value;
             switch (cmd.op) {
                 .layout => {},
-                .uniforms => {
-                    if (cmd.inputs.len == 0) {
-                        if (self.uniforms.fetchRemove(cmd.node)) |b| b.value.packet.deinit();
+                .uniforms, .canvas => {
+                    if (cmd.op == .uniforms and cmd.inputs.len == 0) {
+                        if (self.uniforms.fetchSwapRemove(cmd.node)) |b| b.value.packet.deinit();
                         continue;
                     }
                     const output = try packet.data.?.arena.allocator().alloc(f32, cmd.inputs.len);
-                    const entry = try self.uniforms.getOrPut(alloc, cmd.node);
+                    const map = if (cmd.op == .canvas) &self.canvases else &self.uniforms;
+                    const entry = try map.getOrPut(alloc, cmd.node);
                     if (entry.found_existing) entry.value_ptr.packet.deinit();
-                    entry.value_ptr.* = .{ .packet = packet.data.?, .samples = output };
+                    entry.value_ptr.* = .{ .packet = packet.data.?, .samples = output, .drawing = packet.drawing };
                     packet.data = null;
                 },
                 .bind => {

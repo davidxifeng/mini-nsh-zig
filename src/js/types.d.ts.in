@@ -323,6 +323,47 @@ declare module "nsh" {
   export interface ViewProps extends CommonProps {
     children?: JSX.Element;
   }
+  export interface CanvasSize { width: number; height: number }
+  export interface CanvasProps extends ViewProps {
+    draw: (cx: CanvasRenderingContext2D, size: CanvasSize) => void;
+  }
+  export type CanvasNumber = number | AnimatedNode;
+  export interface CanvasGradient { addColorStop(offset: number, color: string): void }
+  export interface CanvasRenderingContext2D {
+    readonly canvas: CanvasSize & { getContext(id: "2d"): CanvasRenderingContext2D };
+    fillStyle: string | number | CanvasGradient;
+    strokeStyle: string | number | CanvasGradient;
+    globalAlpha: CanvasNumber;
+    lineWidth: CanvasNumber;
+    lineCap: "butt" | "round" | "square";
+    lineJoin: "miter" | "round" | "bevel";
+    miterLimit: CanvasNumber;
+    save(): void;
+    restore(): void;
+    beginPath(): void;
+    closePath(): void;
+    moveTo(x: CanvasNumber, y: CanvasNumber): void;
+    lineTo(x: CanvasNumber, y: CanvasNumber): void;
+    quadraticCurveTo(cx: CanvasNumber, cy: CanvasNumber, x: CanvasNumber, y: CanvasNumber): void;
+    bezierCurveTo(cx1: CanvasNumber, cy1: CanvasNumber, cx2: CanvasNumber, cy2: CanvasNumber, x: CanvasNumber, y: CanvasNumber): void;
+    rect(x: CanvasNumber, y: CanvasNumber, w: CanvasNumber, h: CanvasNumber): void;
+    arc(x: CanvasNumber, y: CanvasNumber, radius: CanvasNumber, start: CanvasNumber, end: CanvasNumber, counterclockwise?: boolean): void;
+    arcTo(x1: CanvasNumber, y1: CanvasNumber, x2: CanvasNumber, y2: CanvasNumber, radius: CanvasNumber): void;
+    fill(rule?: "nonzero" | "evenodd"): void;
+    stroke(): void;
+    clip(rule?: "nonzero" | "evenodd"): void;
+    fillRect(x: CanvasNumber, y: CanvasNumber, w: CanvasNumber, h: CanvasNumber): void;
+    strokeRect(x: CanvasNumber, y: CanvasNumber, w: CanvasNumber, h: CanvasNumber): void;
+    clearRect(x: CanvasNumber, y: CanvasNumber, w: CanvasNumber, h: CanvasNumber): void;
+    translate(x: CanvasNumber, y: CanvasNumber): void;
+    scale(x: CanvasNumber, y: CanvasNumber): void;
+    rotate(angle: CanvasNumber): void;
+    transform(a: CanvasNumber, b: CanvasNumber, c: CanvasNumber, d: CanvasNumber, e: CanvasNumber, f: CanvasNumber): void;
+    setTransform(a: CanvasNumber, b: CanvasNumber, c: CanvasNumber, d: CanvasNumber, e: CanvasNumber, f: CanvasNumber): void;
+    resetTransform(): void;
+    createLinearGradient(x0: CanvasNumber, y0: CanvasNumber, x1: CanvasNumber, y1: CanvasNumber): CanvasGradient;
+    createRadialGradient(x0: CanvasNumber, y0: CanvasNumber, r0: CanvasNumber, x1: CanvasNumber, y1: CanvasNumber, r1: CanvasNumber): CanvasGradient;
+  }
   export type ShaderUniform = number | string | readonly ShaderUniform[];
   export interface ShaderProps extends ViewProps {
     source: string;

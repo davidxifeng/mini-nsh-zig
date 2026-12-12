@@ -44,6 +44,7 @@ pub const functions = [_]Function{
     entry("untracked", 1, "js_nsh_untracked", "<T>(fn: () => T): T"),
     entry("batch", 1, "js_nsh_batch", "<T>(fn: () => T): T"),
     entry("mount", 1, "js_nsh_mount", "(root: () => JSX.Element): void"),
+    entry("Canvas", 1, "js_canvas", "(props: CanvasProps): JSX.Element"),
     entry("Shader", 1, "js_shader", "(props: ShaderProps): JSX.Element"),
     entry("gpuView", 2, "js_gpu_view", "<P extends object = {}>(name: string, spec: NativeComponentSpec<P>): Component<GpuViewProps<P>>"),
     entry("shadersAvailable", 0, "js_shaders_available", "(): boolean"),

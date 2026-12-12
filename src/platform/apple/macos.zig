@@ -47,6 +47,7 @@ const macos_c = struct {
     extern fn macos_view_create(surface: *NshMacSurface, node_id: u32, tag: u8) void;
     extern fn macos_view_insert(surface: *NshMacSurface, parent_id: u32, child_id: u32, before_id: u32, has_before: u8) void;
     extern fn macos_view_remove(surface: *NshMacSurface, node_id: u32) void;
+    extern fn macos_canvas(surface: *NshMacSurface, id: u32, replace: bool, data: [*]const u8, size: usize, samples: [*]const f32, len: usize) void;
     extern fn macos_gpu_set(surface: *NshMacSurface, node_id: u32, kind: u8, token: u32, data: [*]const u8, len: usize) void;
     extern fn macos_capture_exit(surface: *NshMacSurface, id: u32) void;
     extern fn macos_clear_exits(surface: *NshMacSurface) void;
@@ -247,6 +248,19 @@ pub const MacosBackend = struct {
                     else => continue,
                 };
                 if (timeline.bindings.getPtr(id)) |binding| binding.dirty = true;
+            }
+        }
+        var i = timeline.canvases.count();
+        while (i != 0) {
+            i -= 1;
+            const b = &timeline.canvases.values()[i];
+            const replace = b.dirty;
+            if (b.refresh(timeline)) macos_c.macos_canvas(self.surface, timeline.canvases.keys()[i], replace, b.drawing.ptr, b.drawing.len, b.samples.ptr, b.samples.len);
+            // Quartz owns the recorded drawing now. Charts without animated
+            // arguments need neither a retained packet nor per-frame checks.
+            if (b.samples.len == 0) {
+                b.packet.deinit();
+                timeline.canvases.swapRemoveAt(i);
             }
         }
         var uniforms = timeline.uniforms.iterator();
