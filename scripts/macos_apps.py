@@ -105,11 +105,12 @@ def probe(directory, name, source, steps, setup, verify=None):
 
 
 def preview_fixture(root):
-    copy(root, "mymd", "src/ui/previewModel.ts", "src/ui/previewModel.test.tsx")
-    tests = root / "src/ui/previewModel.test.tsx"
-    # Only redirect the test runner import. No changes to production code or assertions.
-    tests.write_text(tests.read_text().replace('"nsh/test"', '"./probe"'))
-    (tests.parent / "probe.js").write_text("""
+    for name in ("previewModel", "articleModel", "previewImages"):
+        copy(root, "mymd", f"src/ui/{name}.ts", f"src/ui/{name}.test.tsx")
+        tests = root / f"src/ui/{name}.test.tsx"
+        # Only redirect the test runner import. No changes to production code or assertions.
+        tests.write_text(tests.read_text().replace('"nsh/test"', '"./probe"'))
+    (root / "src/ui/probe.js").write_text("""
 export let passed = 0;
 export function test(name, run) {
   try { run(); ++passed; } catch (e) { throw Error(name + " " + e); }
@@ -117,11 +118,28 @@ export function test(name, run) {
 export function expect(x) {
   return {
     toBe(y) { if (!Object.is(x,y)) throw Error(x + " expected " + y); },
+    not: { toBe(y) { if (Object.is(x,y)) throw Error("unexpected " + y); } },
+    toBeNull() { if (x !== null) throw Error("expected null, got " + x); },
+    toEqual(y) { if (JSON.stringify(x) !== JSON.stringify(y)) throw Error(x + " expected " + y); },
     toBeGreaterThan(y) { if (!(x > y)) throw Error(x + " <= " + y); },
     toContain(y) { if (!x.includes(y)) throw Error(x + " missing " + y); }
   };
 }
 """)
+
+
+def preview_scroll(archive):
+    trace = subprocess.run([app, "--headless", "--trace", "--bytecode", archive,
+                            "--viewport", "360x240", "--scroll-id", "preview 52000",
+                            "--scroll-id", "preview 0"], check=True, text=True,
+                           stderr=subprocess.PIPE, timeout=45).stderr
+    events = [dict(field.split("=", 1) for field in line.split() if "=" in field)
+              for line in trace.splitlines() if "trigger=scroll " in line]
+    assert len(events) == 2, trace
+    for e in events:
+        assert e["outer_layout"] == "false" and e["binds"] == "3", e
+        assert e["creates"] == e["deletes"] == e["markdown_bytes"] == "0", e
+    print("mymd preview scroll replayed three cells each way without re-parsing", flush=True)
 
 
 def resources(root):
@@ -322,9 +340,37 @@ mount(() => <View testID="toggle" onPress={() => blue.set(true)} style={{backgro
     probe(directory, "mymd-preview", """
 import { mount, Text } from "nsh";
 import "./src/ui/previewModel.test.tsx";
+import "./src/ui/articleModel.test.tsx";
+import "./src/ui/previewImages.test.tsx";
 import { passed } from "./src/ui/probe";
 mount(() => <Text>preview {passed}</Text>);
-""", ["--expect-text", "preview 9"], preview_fixture)
+""", ["--expect-text", "preview 18"], preview_fixture)
+    # Keep the original model, keying and one-TextView-per-cell strategy.
+    # The fixture pins only the line metrics to make pointer coordinates stable.
+    probe(directory, "mymd-preview-list", r"""
+import { List, mount, signal, Text, View } from "nsh";
+import { TextView } from "nsh/base";
+import { previewModel } from "./src/ui/previewModel";
+const source = Array.from({length:2000}, (_,i) => "[Page " + i + "](#page-" + i + ") **中文🍎**").join("\n\n");
+const model = previewModel(source);
+const height = 52;
+const url = signal("");
+mount(() => <View>
+  <List each={model.blocks} keyExtractor={(_,i) => String(i)}
+    estimatedItemSize={height} testID="preview" overscan={0} style={{height:120}}>
+    {(block,index) => <View style={{height:height}}>
+      <TextView testID={"block-"+index()} document={{blocks:[block()]}} selectable links="report"
+        styles={{root:{fontSize:16,lineHeight:24}}} onLinkPress={e => url.set(e.url)} />
+    </View>}
+  </List>
+  <Text>{url()}</Text>
+</View>);
+""", ["--viewport", "360x240", "--select-text", "block-0 7 中文🍎", "--click", "15 12",
+      "--expect-text", "#page-0", "--expect-absent", "Page 1000 中文🍎",
+      "--scroll-id", "preview 52000", "--expect-absent", "Page 0 中文🍎",
+      "--select-text", "block-1000 10 中文🍎", "--click", "15 12", "--expect-text", "#page-1000",
+      "--scroll-id", "preview 0", "--click", "15 12", "--expect-text", "#page-0"],
+          lambda root: copy(root, "mymd", "src/ui/previewModel.ts"), preview_scroll)
     probe(directory, "mymd-theme", """
 import { mount, colorScheme, setColorScheme, token, View, Text } from "nsh";
 mount(() => <View testID="dark" onPress={() => setColorScheme("dark")}>

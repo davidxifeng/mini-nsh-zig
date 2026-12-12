@@ -137,8 +137,10 @@ static void set_rich_text(NshHostView *host, NSAttributedString *str, NSRect rec
     view.textContainer.containerSize = NSMakeSize(rect.size.width,CGFLOAT_MAX);
     view.selectable = str.length && [str attribute:@"nsh.selectable" atIndex:0 effectiveRange:NULL] != nil;
     NSRange old = view.selectedRange;
-    BOOL keep = old.length && NSMaxRange(old) <= str.length && NSMaxRange(old) <= view.string.length &&
-        [[view.string substringWithRange:old] isEqualToString:[str.string substringWithRange:old]];
+    // Preserve selections when a stream grows, never by matching only the
+    // highlighted substring of two unrelated, recycled List items.
+    BOOL keep = view.selectable && old.length && NSMaxRange(old) <= view.string.length &&
+        [str.string hasPrefix:view.string];
     [view.textStorage setAttributedString:str];
     view.selectedRange = keep ? old : NSMakeRange(0,0);
 }
