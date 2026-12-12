@@ -89,7 +89,7 @@ static void shell_press_close(NshShell *shell, NSString *reason) {
     // script or a stalled engine cannot permanently veto termination.
     if (!_offscreen) {
         __weak NshShell *weak = self;
-        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 2*NSEC_PER_SEC),dispatch_get_main_queue(),^{ [weak finish]; });
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 200*NSEC_PER_MSEC),dispatch_get_main_queue(),^{ [weak finish]; });
     }
 }
 

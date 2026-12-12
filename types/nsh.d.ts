@@ -1785,6 +1785,7 @@ declare module "nsh/desktop" {
   export const isAvailable: boolean;
   export type QuitMode = "platform" | "lastWindowClosed" | "explicit";
   export interface ApplicationModule {
+    /** Quit cleanup listeners run concurrently with a shared 200 ms deadline. */
     on(event: "reopen" | "lastWindowClosed" | "quitRequest" | "quit", listener: () => void): () => void;
     on(event: "openFiles", listener: (files: {paths: string[]}) => void): () => void;
     setQuitMode(mode: QuitMode): void;

@@ -558,6 +558,12 @@ run_case tests/compat/ClosePress.tsx --expect-desktop '{"windows":1,"hidden":fal
   --desktop-event '{"event":"closePress"}' --expect-text-contains 'last closeButton-shown' \
   --expect-desktop '{"hidden":false}' --press Force --expect-desktop '{"hidden":true,"quit":false}' \
   --expect-text-contains 'last closeButton-shown last'
+run_case tests/compat/Quit.tsx --press Quit --expect-desktop '{"quit":false}' --expect-text 'app start next' \
+  --advance-ms 40 --expect-text 'app start next fast' --expect-desktop '{"quit":false}' \
+  --advance-ms 80 --expect-text 'app start next fast slow' --expect-desktop '{"quit":true}'
+run_case tests/compat/Quit.tsx --press Timeout --expect-desktop '{"quit":false}' --advance-ms 199 --expect-desktop '{"quit":false}' \
+  --advance-ms 1 --expect-desktop '{"quit":true}'
+
 run_case tests/compat/Application.tsx \
   --expect-desktop '{"quitMode":"explicit","hidden":false,"quit":false}' \
   --desktop-event '{"event":"lastWindowClosed"}' --expect-desktop '{"hidden":true,"quit":false}' \

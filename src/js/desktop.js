@@ -380,14 +380,34 @@ function dispatchShell(json) {
     }
     return;
   }
-  try {
-    for (const fn of [...(events.get(name) ?? [])]) {
-      if (name === "openFiles") fn({paths:message.paths});
-      else fn();
-    }
-  } finally {
-    if (name === "quit") shell("finishQuit");
+  const listeners = [...(events.get(name) ?? [])];
+  if (name === "quit") return dispatchQuit(listeners);
+  for (const fn of listeners) {
+    if (name === "openFiles") fn({paths:message.paths});
+    else fn();
   }
+}
+
+// All cleanup listeners share NSH's 200 ms budget. Start every listener
+// before waiting, including those following a synchronous failure.
+function dispatchQuit(listeners) {
+  const pending = [];
+  const failed = error => console.warn("quit listener failed",error);
+  for (const fn of listeners) {
+    try {
+      const result = fn();
+      if (typeof result?.then === "function") pending.push(Promise.resolve(result).catch(failed));
+    } catch (error) { failed(error); }
+  }
+  if (!pending.length) return shell("finishQuit");
+  let timer = setTimeout(finish,200);
+  function finish() {
+    if (timer === undefined) return;
+    clearTimeout(timer);
+    timer = undefined;
+    shell("finishQuit");
+  }
+  Promise.allSettled(pending).then(finish);
 }
 export const Application = Object.freeze({
   on(name,fn) {
