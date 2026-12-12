@@ -74,6 +74,7 @@ struct NshQjsRuntime {
     JSValue codecs;
     JSValue picker;
     JSValue keymap, gpu;
+    JSValue layout_handlers;
     uint32_t next_context;
     int callback_failed;
 
@@ -1140,6 +1141,33 @@ static JSValue js_rt_insert(JSContext* ctx, JSValue this_val, int argc, JSValue*
     return JS_UNDEFINED;
 }
 
+// Geometry events can reach many nodes in a single layout. Index listeners
+// by ID in a VM-local dictionary rather than scanning every press handler.
+static void remove_indexed(JSContext *ctx, JSValue table, uint32_t id) {
+    if (JS_IsUndefined(table)) return;
+    JSAtom key = JS_NewAtomUInt32(ctx, id);
+    JS_DeleteProperty(ctx, table, key, 0);
+    JS_FreeAtom(ctx, key);
+}
+
+static bool bind_indexed(JSContext *ctx, JSValue *table, uint32_t id, JSValue val) {
+    if (!JS_IsFunction(ctx, val)) {
+        remove_indexed(ctx, *table, id);
+        return false;
+    }
+    if (JS_IsUndefined(*table)) {
+        JSValue obj = JS_NewObjectProto(ctx, JS_NULL);
+        if (JS_IsException(obj)) { report_callback_error(ctx, "listener"); return false; }
+        *table = obj;
+    }
+    JSValue fn = capture_scope(ctx, val);
+    if (JS_IsException(fn) || JS_SetPropertyUint32(ctx, *table, id, fn) < 0) {
+        report_callback_error(ctx, "listener");
+        return false;
+    }
+    return true;
+}
+
 #include "qjs_slider.inc"
 extern void nsh_accessibility_label(void *, uint32_t, const char *, size_t);
 extern void nsh_choice(void *, uint32_t, int);
@@ -1253,6 +1281,8 @@ static void apply_rt_prop(JSContext* ctx, NshQjsRuntime* rt, uint32_t id, const 
             JS_FreeCString(ctx, s);
         }
         rt->cbs.set_image(rt->userdata, id, NULL, 0, fit, 0, 0);
+    } else if (!strcmp(name, "onLayout")) {
+        rt->cbs.listen(rt->userdata, id, 6, bind_indexed(ctx, &rt->layout_handlers, id, val));
     } else if (strcmp(name, "onPress") == 0 && JS_IsFunction(ctx, val)) {
         register_handler(rt, id, 0, val);
         rt->cbs.listen(rt->userdata, id, 0, 1);
@@ -2296,7 +2326,7 @@ NshQjsRuntime* qjs_rt_create(const NshJsHostCallbacks* cbs, void* userdata, size
     rt->locale = JS_UNDEFINED;
     rt->codecs = JS_UNDEFINED;
     rt->picker = JS_UNDEFINED;
-    rt->keymap = rt->gpu = JS_UNDEFINED;
+    rt->layout_handlers = rt->keymap = rt->gpu = JS_UNDEFINED;
     rt->cbs = *cbs;
     rt->userdata = userdata;
 
@@ -2368,6 +2398,7 @@ void qjs_rt_destroy(NshQjsRuntime* rt) {
     JS_FreeValue(rt->ctx, rt->locale);
     JS_FreeValue(rt->ctx, rt->codecs);
     JS_FreeValue(rt->ctx, rt->picker);
+    JS_FreeValue(rt->ctx, rt->layout_handlers);
     JS_FreeValue(rt->ctx, rt->gpu);
     JS_FreeValue(rt->ctx, rt->keymap);
     for (MiniSet *set = rt->native_sets; set; set = set->next) {
@@ -2542,6 +2573,7 @@ void qjs_rt_release_effect(NshQjsRuntime* rt, uint32_t handle) {
 void qjs_rt_remove_handlers(NshQjsRuntime* rt, uint32_t node_id) {
     if (!rt) return;
     size_t i = 0;
+    remove_indexed(rt->ctx, rt->layout_handlers, node_id);
     while (i < rt->handlers_len) {
         if (rt->handlers[i].node_id == node_id) {
             JS_FreeValue(rt->ctx, rt->handlers[i].fn);

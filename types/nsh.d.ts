@@ -127,6 +127,7 @@ declare module "nsh" {
 
   export type NodeId = number;
   export interface Size { width: number; height: number }
+  export interface LayoutEvent { bounds: Measurement["bounds"] }
   export interface Measurement {
     bounds: { origin: { x: number; y: number }; size: { width: number; height: number } };
     pagePosition: { x: number; y: number };
@@ -172,6 +173,7 @@ declare module "nsh" {
     focusStyle?: StateStyle;
     disabledStyle?: StateStyle;
     disabled?: boolean;
+    onLayout?: (event: LayoutEvent) => void;
     onPress?: PressHandler;
   }
 

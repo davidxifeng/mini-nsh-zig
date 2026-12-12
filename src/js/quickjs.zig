@@ -299,7 +299,8 @@ const NshJsHostCallbacks = extern struct {
 };
 
 extern fn qjs_rt_list_edge(rt: *NshQjsRuntime, id: u32, flags: u8) void;
-extern fn qjs_rt_after_layout(rt: *NshQjsRuntime) void;
+const LayoutEvent = extern struct { id: u32, frame: [4]f32 };
+extern fn qjs_rt_after_layout(rt: *NshQjsRuntime, events: [*]const LayoutEvent, count: usize) void;
 extern fn qjs_rt_create(cbs: *const NshJsHostCallbacks, userdata: ?*anyopaque, mem_limit_bytes: usize) ?*NshQjsRuntime;
 extern fn qjs_rt_take_callback_failure(rt: *NshQjsRuntime) c_int;
 extern fn qjs_rt_drain_jobs(rt: *NshQjsRuntime) void;
@@ -351,6 +352,7 @@ pub const QuickJsRuntime = struct {
     alloc: std.mem.Allocator,
     graph: *reactive.Graph,
     core: *Core,
+    layouts: std.ArrayList(LayoutEvent) = .empty,
     edges: std.ArrayList(struct { id: u32, flags: u8 }) = .empty,
     ui: *UiContext,
     qjs: *NshQjsRuntime,
@@ -450,6 +452,7 @@ pub const QuickJsRuntime = struct {
         self.core.slider_action = .{ .ptr = self, .run = sliderAction };
         self.core.input_action = .{ .ptr = self, .run = inputAction };
         self.core.native_poll = .{ .ptr = self, .run = pollNative };
+        self.core.layout_event = .{ .ptr = self, .queue = queueLayout };
         self.core.list_edge = .{ .ptr = self, .queue = queueEdge };
         return self;
     }
@@ -477,6 +480,8 @@ pub const QuickJsRuntime = struct {
         while (tasks.next()) |task| qjs_native_drop(task.*);
         self.native_tasks.deinit(self.alloc);
         self.core.tasks.deinit(self.alloc);
+        self.core.layout_event = null;
+        self.layouts.deinit(self.alloc);
         self.edges.deinit(self.alloc);
         qjs_rt_destroy(self.qjs);
         self.local_storage.deinit();
@@ -621,6 +626,12 @@ pub const QuickJsRuntime = struct {
         self.core.after_layout = .{ .ptr = self, .run = afterLayout };
     }
 
+    fn queueLayout(ptr: *anyopaque, id: u32, frame: core.mount.Rect) anyerror!void {
+        const self = fromPtr(ptr);
+        try self.layouts.append(self.alloc, .{ .id = id, .frame = .{ frame.x, frame.y, frame.w, frame.h } });
+        cbRequestLayout(ptr);
+    }
+
     fn queueEdge(ptr: *anyopaque, id: u32, flags: u8) anyerror!void {
         const self = fromPtr(ptr);
         try self.edges.append(self.alloc, .{ .id = id, .flags = flags });
@@ -631,7 +642,8 @@ pub const QuickJsRuntime = struct {
         const self = fromPtr(ptr);
         for (self.edges.items) |edge| qjs_rt_list_edge(self.qjs, edge.id, edge.flags);
         self.edges.clearRetainingCapacity();
-        qjs_rt_after_layout(self.qjs);
+        qjs_rt_after_layout(self.qjs, self.layouts.items.ptr, self.layouts.items.len);
+        self.layouts.clearRetainingCapacity();
     }
 
     fn cbScrollPosition(userdata: ?*anyopaque, id: u32, index: *u32, offset: *f32) callconv(.c) u8 {
@@ -1005,6 +1017,7 @@ pub const QuickJsRuntime = struct {
             3 => .submit,
             4 => .keep_focus,
             5 => .auto_focus,
+            6 => .layout,
             else => .press,
         };
         self.core.pushOp(.{ .listen = .{ .id = id, .event = ev, .enabled = enabled != 0 } }) catch {};

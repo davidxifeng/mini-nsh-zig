@@ -270,6 +270,7 @@ pub const EventKind = enum(u8) {
     submit = 3,
     keep_focus = 4,
     auto_focus = 5,
+    layout = 6,
 };
 
 pub const InputAction = enum(u8) { submit = 3, focus = 4, blur = 5 };
@@ -281,7 +282,8 @@ pub const EventMask = packed struct(u8) {
     submit: bool = false,
     keep_focus: bool = false,
     auto_focus: bool = false,
-    _pad: u2 = 0,
+    layout: bool = false,
+    _pad: u1 = 0,
 
     pub fn eql(a: EventMask, b: EventMask) bool {
         return @as(u8, @bitCast(a)) == @as(u8, @bitCast(b));

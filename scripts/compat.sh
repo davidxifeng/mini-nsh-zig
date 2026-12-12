@@ -43,6 +43,11 @@ grep -q '3 binding errors' "$tmp/imports.err"
 run_case tests/compat/Exports.tsx --expect-text 'Exports checked' \
   --press 'Exports checked' --expect-text 'Native handler checked'
 run_case tests/compat/Fetch/App.tsx --expect-text "asset fetch passed"
+run_case tests/compat/Layout.tsx --expect-text "12,0,100,32 calls 2 measured 100 late 0" \
+  --press-id opacity --press-id listen --expect-text "12,0,100,32 calls 2 measured 100 late 1" \
+  --press-id resize --expect-text "12,0,132,32 calls 3 measured 132 late 1" \
+  --press-id listen --resize 800x640 --press-id toggle --press-id toggle \
+  --expect-text "12,0,132,32 calls 4 measured 132 late 1"
 run_case tests/compat/Regions.tsx --expect-frame "a 24 0 16 16" --expect-frame "last 72 0 16 16" \
   --press-id host --expect-frame "cover 0 0 192 80" --expect-frame "b 24 0 16 16" \
   --expect-frame "c 48 0 16 16" --expect-frame "last 96 0 16 16" \

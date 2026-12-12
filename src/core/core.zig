@@ -160,6 +160,7 @@ pub const Core = struct {
     native_poll: ?struct { ptr: *anyopaque, run: *const fn (*anyopaque, u64) void } = null,
     tasks: @import("tasks.zig").Scheduler = .{},
     timing: ?*trace.Phases = null,
+    layout_event: ?struct { ptr: *anyopaque, queue: *const fn (*anyopaque, u32, mount.Rect) anyerror!void } = null,
     list_edge: ?struct { ptr: *anyopaque, queue: *const fn (*anyopaque, u32, u8) anyerror!void } = null,
     after_layout: ?struct { ptr: *anyopaque, run: *const fn (*anyopaque) void } = null,
     alloc: std.mem.Allocator,
@@ -1121,6 +1122,7 @@ pub const Core = struct {
                     .submit => node.event_mask.submit = li.enabled,
                     .keep_focus => node.event_mask.keep_focus = li.enabled,
                     .auto_focus => node.event_mask.auto_focus = li.enabled,
+                    .layout => node.event_mask.layout = li.enabled,
                 }
                 node.events_dirty = true;
             },
@@ -1324,6 +1326,11 @@ pub const Core = struct {
         const frame_changed = if (node.last_frame) |lf| !lf.eql(new_frame) else true;
         const size_changed = if (node.last_frame) |lf| !lf.sizeEql(new_frame) else true;
 
+        // Notify only after publication. The diff is already walking the
+        // final frames, including recycled cells and translated positions.
+        if (node.event_mask.layout and (frame_changed or node.last_events == null or !node.last_events.?.layout)) {
+            if (self.layout_event) |hook| try hook.queue(hook.ptr, id, new_frame);
+        }
         if (frame_changed) {
             const follow = node.choice == .indicator and new_frame.w > 0 and new_frame.h > 0 and
                 node.last_frame != null and node.last_frame.?.w > 0 and node.last_frame.?.h > 0;
