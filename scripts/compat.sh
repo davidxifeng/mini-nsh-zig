@@ -141,12 +141,19 @@ run_case tests/compat/EditorCompletion.tsx --viewport 360x300 \
   --editor 'code {"mark":"ni","marked":true}' --editor 'code {"rows":[]}' --editor 'code {"insert":"你","marked":false}' \
   --press-id invoke --expect-text '6|20|1|19|你|invoked|-' --editor 'code {"select":[0,0]}' \
   --press-id invoke --editor 'code {"rows":["other","print","println"],"key":"escape"}' --editor 'code {"rows":[]}'
+run_case tests/compat/EditorPalette.tsx --viewport 320x220 \
+  --editor 'code {"select":[5,5],"match":1,"span":{"at":0,"color":"#2288aa"}}' --press-id theme \
+  --editor 'code {"refreshedRuns":0,"selection":[5,5],"match":1,"span":{"at":1,"color":"#aa4422"}}' \
+  --editor 'code {"span":{"at":5,"color":"#667788"}}' --editor 'plain {"span":{"at":0,"color":"#8899aa"}}' \
+  --press-id clear --editor 'code {"span":{"at":1,"backgroundColor":"#ffeedd"}}' \
+  --press-id theme --editor 'code {"refreshedRuns":0,"span":{"at":1,"color":"#2288aa","backgroundColor":"#ddeeff"}}' \
+  --press-id weight --editor 'code {"refreshedRuns":1,"span":{"at":1,"color":"#8250df","bold":true}}'
 run_case tests/compat/EditorDecorations.tsx --viewport 380x180 \
   --editor 'md {"refreshedRuns":4,"span":{"at":8,"bold":true}}' --press-id refresh \
   --editor 'md {"refreshedRuns":0,"select":[3,3],"insert":"!"}' \
   --editor 'md {"select":[9,9],"insert":"🍎"}' --press-id refresh \
   --editor 'md {"refreshedRuns":1,"span":{"at":3,"bold":false}}' --editor 'md {"span":{"at":11,"bold":true}}' \
-  --press-id refresh --editor 'md {"refreshedRuns":1,"span":{"at":6,"color":"#bb4411"}}' \
+  --press-id refresh --editor 'md {"refreshedRuns":0,"span":{"at":6,"color":"#bb4411"}}' \
   --press-id refresh --editor 'md {"refreshedRuns":5,"span":{"at":6,"color":"#556677"}}' \
   --press-id refresh --editor 'md {"refreshedRuns":4,"span":{"at":6,"color":"#224488"}}' \
   --editor 'md {"select":[12,13],"insert":"!"}' --press-id refresh --editor 'md {"refreshedRuns":0,"span":{"at":11,"bold":false}}' \

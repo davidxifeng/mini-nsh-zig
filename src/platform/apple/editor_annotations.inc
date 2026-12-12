@@ -42,6 +42,51 @@ static BOOL editor_same_mark(NSDictionary *a,NSDictionary *b) {
     }
     self.annotationDelta += delta;
 }
+- (void)updatePaintDelegate {
+    id<NSLayoutManagerDelegate> delegate = self.syntax || self.hasBadges || self.paintOverrides || self.baseOverride ? self : nil;
+    if (self.layoutManager.delegate != delegate) self.layoutManager.delegate = delegate;
+}
+
+// Validate the whole slice before writing. A changed weight, a disappearing
+// color or a moved range needs normal attribute installation. Temporary
+// attributes follow edits in TextKit, independently of the JS provider.
+- (BOOL)repaintAnnotations:(NSArray *)runs slice:(NSRange)slice {
+    NSMutableDictionary *colors = [NSMutableDictionary dictionary];
+    for (NSUInteger i = slice.location; i < NSMaxRange(slice); i++) {
+        NSDictionary *a = self.annotations[i], *b = runs[i];
+        if ([a isEqual:b]) continue;
+        if (![a[@"range"] isEqual:b[@"range"]] || a[@"token"] || b[@"token"] ||
+            a[@"family"] || b[@"family"] || a[@"size"] || b[@"size"]) return NO;
+        NSDictionary *old = a[@"style"], *style = b[@"style"];
+        if (old.count != style.count) return NO;
+        for (NSString *key in old) {
+            if (!style[key]) return NO;
+            if (![key isEqual:@"color"] && ![key isEqual:@"backgroundColor"] && ![old[key] isEqual:style[key]]) return NO;
+        }
+        // Syntax suppression depends on the original foreground being valid.
+        if (old[@"color"] && ![self.textStorage attribute:@"NshInk"
+                atIndex:editor_range(a[@"range"],self.string.length).location effectiveRange:NULL]) return NO;
+        if (colors[style]) continue;
+        NSColor *fg = editor_color(style[@"color"]), *bg = editor_color(style[@"backgroundColor"]);
+        if ((style[@"color"] && !fg) || (style[@"backgroundColor"] && !bg)) return NO;
+        NSMutableDictionary *attrs = [NSMutableDictionary dictionary];
+        if (fg) attrs[NSForegroundColorAttributeName] = fg;
+        if (bg) attrs[NSBackgroundColorAttributeName] = bg;
+        colors[style] = attrs;
+    }
+    self.paintOverrides = YES;
+    [self updatePaintDelegate];
+    for (NSUInteger i = slice.location; i < NSMaxRange(slice); i++) {
+        NSDictionary *run = runs[i];
+        if ([self.annotations[i] isEqual:run]) continue;
+        NSRange r = editor_range(run[@"range"],self.string.length);
+        [self.layoutManager addTemporaryAttribute:@"NshPaint" value:colors[run[@"style"]] forCharacterRange:r];
+    }
+    self.annotations = runs;
+    self.refreshedRuns = 0;
+    [self setNeedsDisplay:YES];
+    return YES;
+}
 - (void)refreshAnnotations:(NSArray *)runs {
     NSArray *old = self.annotations;
     NSUInteger length = self.string.length, before = length-self.annotationDelta;
@@ -71,7 +116,9 @@ static BOOL editor_same_mark(NSDictionary *a,NSDictionary *b) {
         self.refreshedRuns = 0;
         return;
     }
-    [self installAnnotations:runs slice:NSMakeRange(first,next-first) clear:NSMakeRange(left,right-left)];
+    NSRange slice = NSMakeRange(first,next-first);
+    if (!self.annotationEdited && next == prior && [self repaintAnnotations:runs slice:slice]) return;
+    [self installAnnotations:runs slice:slice clear:NSMakeRange(left,right-left)];
 }
 - (void)applyAnnotations:(NSArray *)runs {
     [self installAnnotations:runs slice:NSMakeRange(0,runs.count) clear:NSMakeRange(0,self.string.length)];
@@ -81,6 +128,10 @@ static BOOL editor_same_mark(NSDictionary *a,NSDictionary *b) {
     self.annotationDelta = 0;
     self.refreshedRuns = slice.length;
     NSTextStorage *store = self.textStorage;
+    if (self.paintOverrides) {
+        if (clear.length) [self.layoutManager removeTemporaryAttribute:@"NshPaint" forCharacterRange:clear];
+        if (clear.length == store.length) self.paintOverrides = NO;
+    }
     [store beginEditing];
     // Reset only previously annotated spans. Search uses temporary attributes
     // and stays independent of provider colors, warnings and label visibility.
@@ -165,7 +216,7 @@ static BOOL editor_same_mark(NSDictionary *a,NSDictionary *b) {
     }
     self.revealedSelections = badges && self.editingLabels ? self.selectedRanges : nil;
     self.hasBadges = badges;
-    self.layoutManager.delegate = badges || self.syntax ? self : nil;
+    [self updatePaintDelegate];
     [store endEditing];
     self.typingAttributes = self.baseAttributes;
     [self invalidateEditor];

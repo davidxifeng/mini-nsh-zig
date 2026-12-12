@@ -48,7 +48,7 @@ extern bool nsh_lines_edit(NshLines *,NSUInteger,NSUInteger,const unichar *,NSUI
 @property(nonatomic,strong) NshCompletionList *suggestions;
 @property(nonatomic,copy) NSString *ghost;
 @property(nonatomic,copy) NSArray *annotations, *revealedSelections;
-@property(nonatomic) BOOL annotationEdited;
+@property(nonatomic) BOOL annotationEdited, paintOverrides, baseOverride;
 @property(nonatomic) NSInteger annotationDelta;
 @property(nonatomic) NSRange annotationChange;
 @property(nonatomic) NSUInteger refreshedRuns;
@@ -159,12 +159,17 @@ static NSRange editor_range(NSArray *pair, NSUInteger length) {
         self.syntaxLanguage = language;
         self.syntax = language.length ? [[NshSyntaxSession alloc] initWithLanguage:language] : nil;
         [self.layoutManager removeTemporaryAttribute:@"NshSyntax" forCharacterRange:NSMakeRange(0,self.string.length)];
-        self.layoutManager.delegate = self.syntax || self.hasBadges ? self : nil;
+        [self updatePaintDelegate];
         if (self.syntax) [self invalidateEditor];
     }
     if (dark != self.syntaxDark) {
         self.syntaxDark = dark;
-        if (self.annotations.count) [self applyAnnotations:self.annotations];
+        for (NSDictionary *run in self.annotations) {
+            if (run[@"token"]) {
+                [self applyAnnotations:self.annotations];
+                break;
+            }
+        }
     }
     [self setNeedsDisplay:YES];
 }
@@ -172,7 +177,24 @@ static NSRange editor_range(NSArray *pair, NSUInteger length) {
 // Keep the app's explicit decorations, search matches and IME marks.
 - (NSDictionary *)layoutManager:(NSLayoutManager *)manager shouldUseTemporaryAttributes:(NSDictionary *)attrs
              forDrawingToScreen:(BOOL)screen atCharacterIndex:(NSUInteger)at effectiveRange:(NSRangePointer)range {
-    return syntax_attributes(self,attrs,at,range);
+    NSDictionary *resolved = syntax_attributes(self,attrs,at,range);
+    NSDictionary *paint = attrs[@"NshPaint"];
+    if ((!paint && !self.baseOverride) || at >= self.string.length) return resolved;
+    NSRange span;
+    NSDictionary *base = [self.textStorage attributesAtIndex:at effectiveRange:&span];
+    if (range) *range = NSIntersectionRange(*range,span);
+    NSColor *fg = nil, *bg = nil;
+    if (base[@"NshAnnotated"]) {
+        fg = paint[NSForegroundColorAttributeName];
+        bg = paint[NSBackgroundColorAttributeName];
+    }
+    if (!fg && self.baseOverride && !base[@"NshInk"] && !base[@"NshBadge"])
+        fg = self.baseAttributes[NSForegroundColorAttributeName];
+    if (!fg && !bg) return resolved;
+    NSMutableDictionary *result = [resolved mutableCopy];
+    if (fg && !result[NSForegroundColorAttributeName]) result[NSForegroundColorAttributeName] = fg;
+    if (bg && !result[NSBackgroundColorAttributeName]) result[NSBackgroundColorAttributeName] = bg;
+    return result;
 }
 
 - (void)clearSuggestions {
@@ -624,7 +646,22 @@ static NSRange editor_range(NSArray *pair, NSUInteger length) {
     }
     self.textContainerInset = NSMakeSize([spec[@"padX"] doubleValue],[spec[@"padY"] doubleValue]);
     NSColor *ink = editor_color(spec[@"color"]) ?: NSColor.textColor;
+    NSDictionary *old = self.baseAttributes;
     self.baseAttributes = @{NSFontAttributeName:font,NSForegroundColorAttributeName:ink,NSParagraphStyleAttributeName:para};
+    if ([font isEqual:old[NSFontAttributeName]] && [para isEqual:old[NSParagraphStyleAttributeName]] &&
+        !self.hasBadges && !self.hasMarkedText) {
+        if (![ink isEqual:old[NSForegroundColorAttributeName]]) {
+            self.baseOverride = YES;
+            [self updatePaintDelegate];
+            self.insertionPointColor = ink;
+            self.typingAttributes = self.baseAttributes;
+        }
+        [self layoutEditor];
+        [self setNeedsDisplay:YES];
+        return;
+    }
+    self.baseOverride = NO;
+    [self updatePaintDelegate];
     self.font = font;
     self.textColor = ink;
     self.insertionPointColor = ink;

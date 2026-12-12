@@ -15,7 +15,7 @@ mount(() => <View style={{backgroundColor:"#ffffff"}}>
   {/* A zero-length decoration keeps the control on the native paragraph path. */}
   <Editor testID="reference" ref={r => reference=r} defaultValue={text}
     fontSize={size()} lineHeight={size()+7} softWrap={wrapped()} language="ts"
-    style={{width:300,height:260}} decorations={[{range:{start:position(0),end:position(0)}}]}/>
+    style={{width:300,height:260}} decorations={[{style:{color:"#000000"},range:{start:position(0),end:position(0)}}]}/>
   <Text>{status()}</Text>
   <View testID="measure" onPress={async () => {
     const a = await boxes(code), b = await boxes(reference);

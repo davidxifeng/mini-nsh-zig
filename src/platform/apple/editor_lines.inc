@@ -111,7 +111,7 @@
     if (bg) { [bg setFill]; NSRectFill(g.bounds); }
     NSFont *font = self.baseAttributes[NSFontAttributeName];
     NSColor *muted = editor_color(self.parts[@"lineNumber"][@"color"]) ?: NSColor.secondaryLabelColor;
-    NSColor *ink = editor_color(self.parts[@"activeLineNumber"][@"color"]) ?: self.textColor;
+    NSColor *ink = editor_color(self.parts[@"activeLineNumber"][@"color"]) ?: self.baseAttributes[NSForegroundColorAttributeName];
     [self visitRows:self.visibleRect block:^(NSUInteger row,NSRect line,BOOL first,BOOL active) {
         if (!first) return;
         CGFloat y = [self convertPoint:line.origin toView:g].y;

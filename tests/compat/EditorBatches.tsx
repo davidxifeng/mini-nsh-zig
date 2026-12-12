@@ -21,7 +21,7 @@ async function rects(ed:EditorRef) {
 mount(() => <View>
   <Editor testID="batch" ref={r => code=r} defaultValue={sample} softWrap style={{width:320,height:140}}/>
   <Editor ref={r => control=r} defaultValue={sample} softWrap style={{width:320,height:140}}
-    decorations={[{range:{start:at(0),end:at(0)}}]}/>
+    decorations={[{style:{color:"#000000"},range:{start:at(0),end:at(0)}}]}/>
   <Text>{state()}</Text>
   <View testID="measure" onPress={async () => {
     const a = await rects(code), b = await rects(control);

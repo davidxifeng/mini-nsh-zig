@@ -438,6 +438,9 @@ export function Editor(props) {
     const offsets = r => [buffer.offset(r.start),buffer.offset(r.end)];
     const annotations = [];
     for (const d of props.decorations ?? []) {
+      // A range alone has no visual effect. Some apps insert one across
+      // the document to force a cache refresh when switching palettes.
+      if (!d.style && !d.class && !d.token && !d.fontFamily && !d.fontSize && !d.label) continue;
       const style = resolve(d.class,d.style);
       const run = {range:offsets(d.range),style};
       if (d.token) run.token = d.token;

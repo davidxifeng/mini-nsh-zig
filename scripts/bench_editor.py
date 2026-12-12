@@ -31,16 +31,17 @@ def measure_markdown(binary):
             "--editor", 'md {"span":{"at":3,"bold":true}}',
             "--editor", 'md {"select":[0,0],"insert":"#"}', "--press-id", "refresh",
             "--editor", 'md {"span":{"at":3,"bold":true}}', "--press-id", "mono",
+            "--press-id", "theme",
             "--editor", 'md {"select":[3,3],"insert":"new"}', "--press-id", "refresh",
             "--editor", 'md {"span":{"at":3,"bold":false}}',
         ], cwd=root, capture_output=True, text=True, timeout=30)
     log = result.stderr
     mounts = dict(re.findall(r"mount=(\d+) backend=offscreen .*?mount_us=(\d+)", log))
     presses = re.findall(r"commit=(\d+) .*?trigger=press .*?dispatch_us=(\d+)", log)
-    if result.returncode or "steps=8 passed" not in log or len(presses) != 3:
+    if result.returncode or "steps=9 passed" not in log or len(presses) != 4:
         raise RuntimeError(log)
     values = {"initial mount ms": int(mounts["1"]) / 1000}
-    for label, (index, dispatch) in zip(("heading", "palette", "remove"), presses):
+    for label, (index, dispatch) in zip(("heading", "palette", "theme", "remove"), presses):
         values[label + " dispatch ms"] = int(dispatch) / 1000
         values[label + " mount ms"] = int(mounts[index]) / 1000
     return values

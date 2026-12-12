@@ -112,6 +112,7 @@ Build a full-featured, Zig-first UI framework inspired by [Native Shell](https:/
 - [x] Batch compatible editor rows in Zig, reuse folded glyphs and compare native range geometry through mixed-width edits and undo.
 - [x] Support scrolling past the last line and configurable caret margins. Verify mymd scroll sync with the app's end-of-document limits.
 - [x] Retain unchanged decoration runs through deferred Markdown refreshes and benchmark changes with mymd’s original provider.
+- [x] Preserve TextKit layout across mymd render-mode and theme changes, and verify style removal and selection.
 - [ ] Validate live input methods, reduce initial layout work on styled Markdown and exercise both applications’ full editor workflows.
 - [ ] Complete the control behaviors, navigation, forms, dialogs, popovers and tabs.
 - Provide host services for network requests, storage and extensions. Define per-surface capabilities, resource limits and signed distribution before loading remotely supplied code.
