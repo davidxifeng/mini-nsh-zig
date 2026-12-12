@@ -143,22 +143,57 @@ def studio(root):
     for mode, source in [("--tsx",entry), ("--bytecode",archive)]:
         data = root / ("pet-" + mode[2:])
         data.mkdir()
-        cycle = ["--expect-accessibility", 'pet {"role":"AXButton","label":"Desktop Pet","selected":false}',
-                 "--press-id", "pet", "--expect-desktop",
-                 '{"window":"pet","width":340,"height":460,"pointerEvents":"box-none"}',
-                 "--expect-frame", "pet-root 0 0 340 460", "--next-frame",
-                 "--expect-accessibility", 'pet {"role":"AXButton","label":"Close Pet","selected":true}',
-                 "--press-id", "pet", "--expect-desktop", '{"windows":0}', "--next-frame"]
+        opened = ["--expect-accessibility", 'pet {"role":"AXButton","label":"Desktop Pet","selected":false}',
+                  "--press-id", "pet", "--expect-desktop",
+                  '{"window":"pet","width":340,"height":460,"pointerEvents":"box-none"}',
+                  "--expect-frame", "pet-root 0 0 340 460", "--next-frame",
+                  "--expect-accessibility", 'pet {"role":"AXButton","label":"Close Pet","selected":true}']
+        closed = ["--press-id", "pet", "--expect-desktop", '{"windows":0}', "--next-frame"]
+        motion = [
+            "--advance-ms", "350", "--sample-gpu", "pet-root playing live",
+            "--sample-gpu", "pet-root running live 8", "--press-id", "play",
+            # Drain the last submitted frames before comparing paused snapshots.
+            "--advance-ms", "100", "--next-frame", "--next-frame", "--next-frame",
+            "--sample-gpu", "pet-root stopped", "--advance-ms", "500", "--next-frame", "--next-frame",
+            "--sample-gpu", "pet-root still", "--press-id", "play", "--sample-gpu", "pet-root resume live 12",
+            "--press-id", "tab-expressions", "--press-id", "idle-switch", "--expect-accessibility",
+            'idle-switch {"value":0,"role":"AXCheckBox","subrole":"AXSwitch","label":"Automatic Idle Motion"}',
+            "--sample-gpu", "pet-root baseline live 8",
+            "--touch", "start id:pet-part-cheek_L 25 31", "--touch", "move 5 33",
+            "--advance-ms", "300", "--expect-text-contains", "Cheek held",
+            "--sample-gpu", "pet-root held live 10", "--touch", "move 42 33",
+            "--sample-gpu", "pet-root pushed live 8", "--touch", "cancel",
+            "--advance-ms", "300", "--expect-text-contains", "Touch reaction",
+            "--sample-gpu", "pet-root released live 8",
+            "--touch", "start id:pet-part-cheek_R 25 36", "--touch", "move 48 33",
+            "--advance-ms", "300", "--expect-text-contains", "Cheek held",
+            "--sample-gpu", "pet-root right live 8", "--touch", "end",
+            "--advance-ms", "300", "--expect-text-contains", "Touch reaction",
+            "--sample-gpu", "pet-root end live 8",
+            "--press-id", "tab-rig", "--press-id", "pet-click-through",
+            "--expect-accessibility", 'pet-click-through {"value":1}',
+            "--expect-desktop", '{"window":"pet","pointerEvents":"none"}', "--expect-no-id", "pet-part-cheek_L",
+            "--press-id", "pet-click-through", "--expect-accessibility", 'pet-click-through {"value":0}',
+            "--expect-desktop", '{"window":"pet","pointerEvents":"box-none"}', "--expect-id", "pet-part-cheek_R",
+        ]
         result = subprocess.run([*app, "--headless", mode, source, "--trace", "--data-dir", data,
                                  "--viewport", "1180x760", "--await-native", "20000", "--expect-text", loaded,
                                  "--next-frame", "--expect-drag", "no 200 24", "--expect-drag", "no 1050 24",
-                                 "--expect-drag", "yes 810 24", *cycle, *cycle, "--expect-text", loaded],
+                                 "--expect-drag", "yes 810 24", *opened, *motion, *closed, *opened, *closed, "--expect-text", loaded],
                                 timeout=65, stderr=subprocess.PIPE, text=True)
         log = result.stderr
         if result.returncode:
             raise RuntimeError(f"Desktop pet failed\n{log}")
         pets = set(re.findall(r"gpu_snapshot=(\d+) size=340x460 visible=1", log))
         assert len(pets) == 2, log
+        samples = re.findall(r"sample=(\w+) node=(\d+) coverage=(\d+) .*changed=(-?\d+) ", log)
+        nodes = {node for _, node, _, _ in samples}
+        assert len(nodes) == 1 and nodes <= pets and all(int(row[2]) > 4000 for row in samples), samples
+        delta = {label: int(change) for label, _, _, change in samples}
+        assert delta["playing"] == -1 and delta["still"] == 0, delta
+        # Motion alone cannot distinguish deformation from the player's springs.
+        # Independently require the native held/released telemetry above.
+        assert all(delta[k] > 0 for k in ("running", "resume", "held", "pushed", "released", "right", "end")), delta
         for node in pets:
             assert f"gpu_first_frame={node} " in log and f"gpu_remove={node} remaining=1" in log, log
         print("LivLiv Studio desktop pet", mode, "passed", flush=True)

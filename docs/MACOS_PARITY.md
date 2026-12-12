@@ -367,10 +367,14 @@ The original store checks its request number after `AvatarController.load` has i
 
 Pass `--with-fix` to apply the [proposed Sakura change](patches/sakura-avatar-selection.patch) only in the temporary copy. It stages each selection in an independent native handle, disposes superseded handles before installation and tracks handle replacement in reactive bindings. This temporarily holds the previous model and models being loaded concurrently. Source and detached bytecode passed with the patch. The original Sakura checkout and packaged applications remain unchanged.
 
+## Desktop pet playback and input
+
+With the LivLiv adapter, run `python3 scripts/gpu.py "$livliv" --studio ../livliv-nsh`. Both the original TSX and the archive open the independent desktop panel twice. The probe samples the same pet surface across play, pause and resume, requires a stable paused image and checks for nonempty moving frames after resume. It drags both cheeks, cancels one gesture and ends the other. The inspector must report the native player's held and release reactions. The test also checks that changing click-through removes and restores hit targets and that the switches report their values to AppKit. The character's springs can keep moving after automatic idle is disabled, so whole-image differences alone cannot localize the deformation.
+
 ## Next acceptance checks
 
 1. **Native modules and application services.** Handle live system preference changes and localize default menus.
 2. **Project capabilities.** Extend the existing filesystem tests to cover cancellation and reload. Connect the remaining ambient services used by Sakura. Verify frame restoration and focus when reloading visible windows.
 3. **Desktop workflows.** Complete the base controls and text editing, focus, keyboard shortcuts, selection, IME and accessibility. Verify the settings window, menus and independent surface lifetimes. Keep automated checks offscreen.
-4. **GPU and media.** Verify model-specific cheek deformation, animated colors, playback and live pet gestures. Compare cold mount, scrolling, memory and frame timing with Native Shell on the same Mac.
-5. **Application acceptance.** Retest the original Sakura controller when its selection race is fixed. Check visible model changes during LivLiv playback and recovery from an interrupted write in mymd.
+4. **GPU and media.** Isolate model-specific cheek deformation and verify live pet gestures. Compare cold mount, scrolling, memory and frame timing with Native Shell on the same Mac.
+5. **Application acceptance.** Retest the original Sakura controller when its selection race is fixed. Check recovery from an interrupted write in mymd.
