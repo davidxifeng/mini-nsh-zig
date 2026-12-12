@@ -166,3 +166,53 @@ bool macos_gpu_snapshot(NshMacSurface *s) {
     }
     return YES;
 }
+
+// Test-only measurements of the renderer's own RGBA image, before AppKit
+// composition. A live sample skips a frame that may already be in flight.
+uint8_t macos_gpu_sample(NshMacSurface *s, uint32_t parent, bool live, uint64_t result[4]) {
+    if (!s || !s->offscreen) return 0;
+    NshHostView *root = s->views[@(parent)], *target = nil;
+    if (!root) return 0;
+    for (NSNumber *key in s->gpuViews) {
+        NshHostView *view = s->views[key];
+        if (!(view == root || [view isDescendantOf:root]) || !gpu_visible(s, view)) continue;
+        if (target) return 2;
+        target = view;
+    }
+    if (!target) return 0;
+    if (live) {
+        const CFTimeInterval deadline = CACurrentMediaTime() + 3;
+        for (int i = 0; i < 2; ++i) {
+            id previous = target.imageLayer.contents;
+            do {
+                gpu_tick(s);
+                if (target.imageLayer.contents && target.imageLayer.contents != previous) break;
+                if (CACurrentMediaTime() >= deadline) return 3;
+                [NSThread sleepForTimeInterval:0.002];
+            } while (true);
+        }
+    }
+    CGImageRef image = (__bridge CGImageRef)target.imageLayer.contents;
+    if (!image || CFGetTypeID(image) != CGImageGetTypeID() || CGImageGetBitsPerPixel(image) != 32) return 0;
+    size_t width = CGImageGetWidth(image), height = CGImageGetHeight(image), stride = CGImageGetBytesPerRow(image);
+    CFDataRef data = CGDataProviderCopyData(CGImageGetDataProvider(image));
+    if (!data) return 0;
+    const uint8_t *bytes = CFDataGetBytePtr(data);
+    uint64_t samples = 0, visible = 0, totalX = 0, totalY = 0;
+    for (size_t y = 0; y < height; y += 4) {
+        for (size_t x = 0; x < width; x += 4) {
+            ++samples;
+            if (bytes[y * stride + x * 4 + 3] < 128) continue;
+            ++visible;
+            totalX += x;
+            totalY += y;
+        }
+    }
+    CFRelease(data);
+    if (!samples) return 0;
+    result[0] = target.nodeId;
+    result[1] = visible * 10000 / samples;
+    result[2] = visible ? totalX * 10000 / (visible * width) : 0;
+    result[3] = visible ? totalY * 10000 / (visible * height) : 0;
+    return 1;
+}

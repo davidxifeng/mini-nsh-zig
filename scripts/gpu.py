@@ -32,6 +32,20 @@ with tempfile.TemporaryDirectory() as temp:
     lifetime = repo / "tests/native/GpuLifetime.tsx"
     run("--smoke-test", "--tsx", lifetime, *(["--next-frame", "--press-id", "check"] * 4),
         "--expect-text", "Step 4")
+    # The sample counts the renderer's alpha, independent of AppKit's background.
+    sample = [*app, "--headless", "--tsx", repo / "tests/native/GpuSample.tsx"]
+    check = subprocess.run([*sample, "--sample-gpu", "left a", "--sample-gpu", "right b"],
+                           text=True, stderr=subprocess.PIPE, timeout=35)
+    assert check.returncode == 0, check.stderr
+    pairs = re.findall(r"sample=([ab]) node=\d+ coverage=(\d+) center_x=(\d+) center_y=(\d+)", check.stderr)
+    assert [p[0] for p in pairs] == ["a", "b"], check.stderr
+    for key, area, x, y in pairs:
+        assert abs(int(area) - 5000) <= 350 and abs(int(y) - 5000) <= 400, pairs
+        assert abs(int(x) - (2500 if key == "a" else 7500)) <= 400, pairs
+    for target, error in (("pair", "AmbiguousGpuTarget"), ("empty", "MissingGpuFrame")):
+        failed = subprocess.run([*sample, "--sample-gpu", target + " sample"],
+                                text=True, stderr=subprocess.PIPE, timeout=35)
+        assert failed.returncode and error in failed.stderr, failed.stderr
     ready = repo / "tests/native/ShaderReady.tsx"
     ready_bc = root / "ready.nshbc"
     run("--compile", ready, "-o", ready_bc)
