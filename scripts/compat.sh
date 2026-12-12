@@ -858,6 +858,10 @@ run_case tests/compat/ListVisibility.tsx --expect-text '1/r0,r1/+r0,+r1' \
   --advance-ms 49 --expect-text waiting --advance-ms 1 --expect-text 'key1/key2' \
   --scroll-id 'delay 75' --press-id remove --advance-ms 100 --expect-text 'key1/key2' \
   --scroll-id 'view 1000000' --expect-text '4/r25000,r25001/+r25000,+r25001,-r1,-r2'
+run_case tests/compat/ScrollContent.tsx --viewport 390x480 --expect-frame 'inner 12 12 366 20' \
+  --expect-frame 'inner2 8 8 374 20' --expect-frame 'center 8 40 374 20' --press-id toggle \
+  --expect-frame 'inner2 16 16 358 20' --expect-frame 'center 4 4 382 20' --expect-frame 'tail 4 30 382 150' \
+  --press-id end --expect-text '84/184' --press-id toggle --expect-no-id tail --expect-frame 'center 8 40 374 20'
 run_case tests/compat/ListScroll.tsx --viewport 300x400 --expect-text '1/1/200/100/20000000' \
   --press-id center --expect-text '2/1999955/200/100/20000000' --expect-text '99997/15' --expect-text 'row 100000' \
   --expect-offset 'variable 100' --press-id center --expect-text '2/1999955/200/100/20000000' \

@@ -1065,6 +1065,7 @@ pub const Core = struct {
                 if (c.tag == .scroll) {
                     const outer_tid = self.taffy.newLeafWithOverflowY(default_style, c.id, false, 2);
                     const inner_style = ops.Style{
+                        .flex_grow = 1,
                         .width = .{ .percent = 1.0 },
                         .flex_shrink = 0,
                         .flex_direction = .column,
@@ -1924,6 +1925,7 @@ pub const Core = struct {
                     outer.flex_shrink = 1;
                 }
                 const inner = ops.Style{
+                    .flex_grow = 1,
                     .flex_direction = merged.flex_direction,
                     .justify_content = merged.justify_content,
                     .align_items = merged.align_items,

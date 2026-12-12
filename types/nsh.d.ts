@@ -679,6 +679,8 @@ declare module "nsh" {
   type ScrollListener = (event: ScrollEvent) => void;
   export interface ScrollProps<Handler = ScrollListener | ScrollHandler> extends CommonProps<ViewStyle, ScrollRef> {
     children?: JSX.Element;
+    contentStyle?: ViewStyle;
+    contentClass?: string;
     onScroll?: Handler;
   }
   export interface ImageAsset {

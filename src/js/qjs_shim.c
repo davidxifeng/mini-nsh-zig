@@ -1602,7 +1602,7 @@ static JSValue js_rt_bind_prop_cb(JSContext* ctx, JSValue this_val, int argc, JS
         JS_FreeCString(ctx, name);
         return val;
     }
-    apply_rt_prop(ctx, rt, id, name, val);
+    apply_rt_prop(ctx, rt, id, magic == 2 ? "class" : magic == 3 ? "style" : name, val);
     JS_FreeValue(ctx, val);
     JS_FreeCString(ctx, name);
     return JS_UNDEFINED;
@@ -1699,7 +1699,10 @@ fail:
 // A static field takes the ordinary one-shot path. A getter subscribes just
 // its own binding. Never invoke a children getter to enumerate host props.
 static JSValue js_rt_spread(JSContext* ctx, JSValue self, int argc, JSValue* argv) {
-    if (argc < 2 || !JS_IsObject(argv[1])) return JS_UNDEFINED;
+    bool scroll = argc > 2 && JS_IsString(argv[2]);
+    JSValue content = scroll ? argv[0] : JS_UNDEFINED;
+    if (argc < 2 || !JS_IsObject(argv[1])) return JS_DupValue(ctx, content);
+    bool wrapped = false;
     JSPropertyEnum* names;
     uint32_t count;
     JSValue props = argv[1];
@@ -1712,23 +1715,36 @@ static JSValue js_rt_spread(JSContext* ctx, JSValue self, int argc, JSValue* arg
         if (!name) { result = JS_EXCEPTION; break; }
         bool skip = !strcmp(name, "children");
         bool ref = !strcmp(name, "ref");
+        int part = scroll && !strcmp(name, "contentClass") ? 2 :
+                   scroll && !strcmp(name, "contentStyle") ? 3 : 0;
         JS_FreeCString(ctx, name);
+        if (part && !wrapped) {
+            NshQjsRuntime* rt = get_rt(ctx);
+            uint32_t parent;
+            if (JS_ToUint32(ctx, &parent, argv[0])) { result = JS_EXCEPTION; break; }
+            uint32_t id = rt->cbs.create_node(rt->userdata, 0);
+            rt->cbs.insert_node(rt->userdata, parent, id, 0, 0);
+            content = JS_NewUint32(ctx, id);
+            wrapped = true;
+        }
+        JSValue target = part ? content : argv[0];
         if (skip) continue;
         JSPropertyDescriptor d;
         int found = JS_GetOwnProperty(ctx, &d, props, atom);
         if (found < 0) { result = JS_EXCEPTION; break; }
         if (!found) continue;
-        JSValue key = JS_AtomToValue(ctx, atom);
+        JSValue key = part && !(d.flags & JS_PROP_GETSET) ?
+            JS_NewString(ctx, part == 2 ? "class" : "style") : JS_AtomToValue(ctx, atom);
         if (JS_IsException(key)) {
             result = JS_EXCEPTION;
         } else if ((d.flags & JS_PROP_GETSET) && !ref) {
-            JSValue data[] = {argv[0], key, props};
-            JSValue fn = JS_NewCFunctionData(ctx, js_rt_bind_prop_cb, 0, 1, 3, data);
+            JSValue data[] = {target, key, props};
+            JSValue fn = JS_NewCFunctionData(ctx, js_rt_bind_prop_cb, 0, part ? part : 1, 3, data);
             result = JS_IsException(fn) ? JS_EXCEPTION : js_nsh_effect(ctx, JS_UNDEFINED, 1, &fn);
             JS_FreeValue(ctx, fn);
         } else {
             if (d.flags & JS_PROP_GETSET) d.value = JS_GetProperty(ctx, props, atom);
-            JSValue args[] = {argv[0], key, d.value, argc > 2 ? argv[2] : JS_UNDEFINED};
+            JSValue args[] = {target, key, d.value, argc > 2 ? argv[2] : JS_UNDEFINED};
             result = JS_IsException(d.value) ? JS_EXCEPTION : js_rt_prop(ctx, JS_UNDEFINED, 4, args);
         }
         JS_FreeValue(ctx, key);
@@ -1738,7 +1754,7 @@ static JSValue js_rt_spread(JSContext* ctx, JSValue self, int argc, JSValue* arg
         result = JS_UNDEFINED;
     }
     JS_FreePropertyEnum(ctx, names, count);
-    return result;
+    return JS_IsException(result) ? result : JS_DupValue(ctx, content);
 }
 
 static JSValue js_rt_bind_text_cb(JSContext* ctx, JSValue this_val, int argc, JSValue* argv, int magic, JSValue* func_data) {

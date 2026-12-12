@@ -1341,11 +1341,18 @@ const Parser = struct {
 
         const host = @import("../js/api.zig").hostTag(tag_name);
         const host_id = if (host != null) self.nextTemp() else null;
+        // Only a styled Scroll needs an extra view. Reserve the children’s
+        // target before parsing so If/Each anchors mount inside it as well.
+        const scroll = host != null and std.mem.eql(u8, host.?, "scroll");
+        const styled = scroll and (has_spread or for (attrs.items) |attr| {
+            if (scrollPart(attr.name) != null) break true;
+        } else false);
+        const target_id = if (styled) self.nextTemp() else host_id;
         if (self.startsWith("/>")) {
             self.pos += 2;
         } else if (self.peek() == '>') {
             self.pos += 1;
-            try self.parseJsxChildren(spelling, &children, host_id);
+            try self.parseJsxChildren(spelling, &children, target_id);
         } else {
             return error.UnexpectedEof;
         }
@@ -1365,13 +1372,25 @@ const Parser = struct {
             try out.print(self.alloc, "(() => {{\n  const _el{d} = __rt.element(\"{s}\");\n", .{ id, prim });
 
             if (has_spread) {
+                if (styled) try out.print(self.alloc, "  const _el{d} = ", .{target_id.?});
                 try out.print(self.alloc, "  __rt.spread(_el{d}, ", .{id});
                 try self.emitProps(out, attrs.items, &.{}, true, true);
                 if (std.mem.eql(u8, prim, "scroll")) try out.appendSlice(self.alloc, ", \"scroll\"");
                 if (std.mem.eql(u8, prim, "input")) try out.appendSlice(self.alloc, ", 2");
                 try out.appendSlice(self.alloc, ");\n");
             } else {
+                if (styled) {
+                    try out.print(self.alloc, "  const _el{d} = __rt.element(\"view\");\n  __rt.insert(_el{d}, _el{d});\n", .{ target_id.?, id, target_id.? });
+                }
                 for (attrs.items) |attr| {
+                    if (styled) {
+                        if (scrollPart(attr.name)) |part| {
+                            var inner = attr;
+                            inner.name = part;
+                            try self.emitHostProp(out, target_id.?, inner);
+                            continue;
+                        }
+                    }
                     if (std.mem.eql(u8, prim, "scroll") and std.mem.eql(u8, attr.name, "ref")) {
                         try out.print(self.alloc, "  __rt.prop(_el{d}, \"ref\", {s}, \"scroll\");\n", .{ id, attr.value_expr });
                     } else if (std.mem.eql(u8, prim, "input") and std.mem.eql(u8, attr.name, "ref")) {
@@ -1386,21 +1405,21 @@ const Parser = struct {
                 for (children.items) |ch| {
                     switch (ch) {
                         .tree => |tree| {
-                            try out.print(self.alloc, "  __rt.insert(_el{d}, ", .{id});
+                            try out.print(self.alloc, "  __rt.insert(_el{d}, ", .{target_id.?});
                             try self.cloneTree(out, tree);
                             try out.appendSlice(self.alloc, ");\n");
                         },
-                        .jsx => |j| try out.print(self.alloc, "  __rt.insert(_el{d}, {s});\n", .{ id, j }),
+                        .jsx => |j| try out.print(self.alloc, "  __rt.insert(_el{d}, {s});\n", .{ target_id.?, j }),
                         .expr => |e| {
                             if (hasCodeContent(e)) {
                                 const trimmed = std.mem.trim(u8, e, " \t\r\n");
                                 if (isZeroArgArrow(trimmed) or isReactiveExpr(trimmed)) {
-                                    try out.print(self.alloc, "  __rt.child(_el{d}, ", .{id});
+                                    try out.print(self.alloc, "  __rt.child(_el{d}, ", .{target_id.?});
                                     if (isZeroArgArrow(trimmed)) {
                                         try out.appendSlice(self.alloc, trimmed);
                                     } else try out.print(self.alloc, "() => ({s})", .{trimmed});
                                     try out.appendSlice(self.alloc, if (children.items.len == 1) ", true);\n" else ");\n");
-                                } else try out.print(self.alloc, "  __rt.insert(_el{d}, {s});\n", .{ id, trimmed });
+                                } else try out.print(self.alloc, "  __rt.insert(_el{d}, {s});\n", .{ target_id.?, trimmed });
                             }
                         },
                         .region => unreachable,
@@ -1580,6 +1599,12 @@ const Parser = struct {
             const arg = if (std.mem.eql(u8, first, "__v")) "__n" else "__v";
             try buf.print(self.alloc, "(typeof {s}==='function'?{s}:__nsh_ref(()=>{s},{s}=>{s}={s}))", .{ first, first, first, arg, first, arg });
         }
+    }
+
+    fn scrollPart(name: []const u8) ?[]const u8 {
+        if (std.mem.eql(u8, name, "contentClass")) return "class";
+        if (std.mem.eql(u8, name, "contentStyle")) return "style";
+        return null;
     }
 
     fn emitHostProp(self: *Parser, out: *std.ArrayList(u8), id: u32, attr: Attr) CompileError!void {
