@@ -1,32 +1,45 @@
-// Rank the tightest subsequence like nsh. Bound work on long labels and keep
-// provider objects (including replacement ranges) out of the AppKit bridge.
-function completionScore(target, query) {
-  if (!query.length) return 0;
+// Rank the tightest subsequence like nsh. ASCII strings can use the engine's
+// native indexOf directly. For other labels retain Unicode scalar boundaries,
+// including lowercase mappings that expand to multiple code points.
+function completionTarget(text,lower) {
+  if (!/[^\x00-\x7f]/.test(text.slice(0,256))) {
+    const raw = text.slice(0,256);
+    return {raw,fold:lower?.slice(0,256) ?? raw.toLowerCase()};
+  }
+  const raw = [], fold = [];
+  for (const ch of text) {
+    raw.push(ch);
+    fold.push(ch.toLowerCase());
+    if (raw.length === 256) break;
+  }
+  return {raw,fold};
+}
+function completionScore(entry,query) {
+  const target = entry.item.filterText ?? entry.item.label;
+  if (!entry.target) entry.target = completionTarget(target,target === entry.key ? entry.lower : undefined);
+  const {raw,fold} = entry.target;
+  const q = query.fold, n = q.length;
+  if (n > fold.length) return Infinity;
+  if (typeof raw === "string" && typeof query.raw === "string" && raw.startsWith(query.raw)) return 0;
   let best = Infinity, gap = Infinity;
-  for (let i = 0; i < target.length; i++) {
-    if (target[i].toLowerCase() !== query[0].toLowerCase()) continue;
-    let j = i, misses = 0;
-    for (const ch of query) {
-      const lower = ch.toLowerCase();
-      while (j < target.length && target[j].toLowerCase() !== lower) ++j;
-      if (j === target.length) return best;
-      if (target[j++] !== ch) ++misses;
+  for (let i = fold.indexOf(q[0]); i >= 0; i = fold.indexOf(q[0],i+1)) {
+    let j = i, misses = +(raw[i] !== query.raw[0]);
+    for (let k = 1; k < n; ++k) {
+      j = fold.indexOf(q[k],j+1);
+      if (j < 0) return best;
+      if (raw[j] !== query.raw[k]) ++misses;
     }
-    if (j-i-query.length < gap) {
-      gap = j-i-query.length;
+    if (j-i+1-n < gap) {
+      gap = j-i+1-n;
       best = (gap*257+i)*257+misses;
       if (!gap) break;
     }
   }
   return best;
 }
-function completionChars(text) {
-  const chars = [];
-  for (const char of text) {
-    chars.push(char);
-    if (chars.length === 256) break;
-  }
-  return chars;
+function compareCompletions(a,b) {
+  return a.score-b.score || (a.lower < b.lower ? -1 : a.lower > b.lower ? 1 :
+    a.key < b.key ? -1 : a.key > b.key ? 1 : a.index-b.index);
 }
 
 function editorCompletion(props,buffer,send,writable,carets,edit) {
@@ -71,15 +84,23 @@ function editorCompletion(props,buffer,send,writable,carets,edit) {
   function refine() {
     const s = session;
     if (!s?.items) return;
-    const query = completionChars(buffer.value.slice(s.start,primary()[1]));
-    s.hits = [];
-    for (const entry of s.items) {
-      if (query.length && !entry.target) entry.target = completionChars(entry.item.filterText ?? entry.item.label);
-      entry.score = completionScore(entry.target,query);
-      if (Number.isFinite(entry.score)) s.hits.push(entry);
+    const text = buffer.value.slice(s.start,primary()[1]);
+    const query = text && completionTarget(text);
+    // Extending a subsequence can only discard matches. For deletion, edits
+    // earlier in the word and a new provider answer, start with the full set.
+    const candidates = s.hits && text.startsWith(s.query) ? s.hits : s.items;
+    const hits = [];
+    let sorted = true, last;
+    for (const entry of candidates) {
+      entry.score = query ? completionScore(entry,query) : 0;
+      if (entry.score === Infinity) continue;
+      if (sorted && last && compareCompletions(last,entry) > 0) sorted = false;
+      hits.push(entry);
+      last = entry;
     }
-    s.hits.sort((a,b) => a.score-b.score || (a.lower < b.lower ? -1 : a.lower > b.lower ? 1 :
-      a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
+    if (!sorted) hits.sort(compareCompletions);
+    s.query = text;
+    s.hits = hits;
     s.top = s.selected = 0;
     paint();
   }
@@ -93,9 +114,10 @@ function editorCompletion(props,buffer,send,writable,carets,edit) {
   function presentCompletions(id,items,incomplete=false) {
     if (!session || session.id !== id || !enabled()) return;
     if (!items.length) return hideCompletions();
-    session.items = items.map(item => {
+    session.hits = undefined;
+    session.items = items.map((item,index) => {
       const key = item.sortText ?? item.label;
-      return {item,key,lower:key.toLowerCase()};
+      return {item,index,key,lower:key.toLowerCase(),score:0,target:null};
     });
     session.incomplete = incomplete;
     refine();

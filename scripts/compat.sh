@@ -88,6 +88,17 @@ run_case tests/compat/EditorAnnotations.tsx --viewport 340x160 \
   --press-id toggle --editor 'ed {"labels":["耳语","·","[breath]"],"diagnostics":[]}' \
   --editor 'ed {"select":[8,13]}' --editor 'ed {"insert":"world"}' --press-id undo \
   --editor 'ed {"expect":"🍎 <tag>Hello</tag> [breath]!","selection":[8,13],"match":9}'
+run_case tests/compat/EditorMany.tsx --viewport 240x134 \
+  --editor 'code {"insert":"/"}' --editor 'code {"key":"pageDown"}' --editor 'code {"active":9}' \
+  --editor 'code {"key":"pageDown"}' --editor 'code {"active":9,"rows":["item00009","item00010","item00011","item00012","item00013","item00014","item00015","item00016","item00017","item00018"]}' \
+  --editor 'code {"key":"pageUp"}' --editor 'code {"key":"pageUp"}' --editor 'code {"key":"up"}' \
+  --editor 'code {"active":9,"key":"enter"}' --editor 'code {"expect":"/item17424"}' \
+  --editor 'code {"insert":"/"}' --editor 'code {"insert":"i"}' --editor 'code {"insert":"t"}' \
+  --editor 'code {"insert":"1"}' --editor 'code {"insert":"7"}' --editor 'code {"insert":"4"}' \
+  --editor 'code {"insert":"2"}' --editor 'code {"insert":"4"}' --editor 'code {"rows":["item17424"]}' \
+  --press-id shorten --editor 'code {"rows":["item17420","item17421","item17422","item17423","item17424","item01742","item10742","item11742","item12742","item13742"],"key":"tab"}' \
+  --editor 'code {"expect":"/item17424/item17420"}' --editor 'code {"insert":"."}' --editor 'code {"insert":"耳"}' \
+  --editor 'code {"rows":["耳语","🍎耳语"],"key":"down"}' --editor 'code {"key":"tab"}' --editor 'code {"expect":"/item17424/item17420.🍎耳语"}'
 run_case tests/compat/Editor.tsx --viewport 360x300 --expect-label "ed Body" \
   --editor 'ed {"expect":"A🍎\n行","select":[1,3]}' --expect-text 'pos 0:3' \
   --press-id check --expect-text '🍎/1/0/4/false/false' \

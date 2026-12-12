@@ -113,6 +113,7 @@ The macOS Editor uses NSTextView. Committed changes cross the bridge as UTF-16 r
 
 - The [compatibility suite](../scripts/compat.sh) replays the original NSH base-editor selection, geometry, search, replacement, sizing and scrolling steps. The project fixtures also check undo, read-only state, composition and Unicode offsets.
 - The [completion fixture](../tests/compat/EditorCompletion.tsx) checks typing, trigger sequences, explicit invocation, stale replies, custom replacement ranges and inline suggestions. The upstream editor replay also accepts rows by pointer and inline text by Tab. AppKit draws at most ten rows on the existing surface. Snippet tab stops and full documentation panels remain open.
+- The [large completion fixture](../tests/compat/EditorMany.tsx) supplies 17,425 synthetic items in one answer. It checks paging, wraparound, ranking, deletion and Unicode matching. A longer query filters the previous hits. Deleting characters restores the full candidate pool. The native list receives up to ten rows per update.
 - The [native probe](../scripts/native_apps.py) runs the unmodified mymd scrollSync.ts with the original typography module and a synthetic document. Its one-point editor measures a 720-point document. Scrolling the preview to 600 moves the visible editor to 300. Jumping to source line 10 moves the editor to 220 and the preview to 440. The probe checks both source and a detached archive.
 - A million-row [indexed list](../tests/compat/ListScroll.tsx) verifies a centered jump, same-turn measurement and event coalescing. A separate fixture checks visibility thresholds, cancellation and delayed reports. The original NSH props-list-events fixture checks initial keys and jumps.
 - The [annotations fixture](../tests/compat/EditorAnnotations.tsx) checks native glyph replacement, caret reveal, overlapping labels, diagnostics, search and undo. The [Sakura probe](../scripts/macos_apps.py) checks the original ScriptEditor types and runs 33 steps against the unmodified component, engine catalog and Irodori lookup in source and detached archive form. It exercises slash, bracket, comma and scoped queries, checks both warning messages and selects Chinese text after an emoji.
@@ -120,6 +121,10 @@ The macOS Editor uses NSTextView. Committed changes cross the bridge as UTF-16 r
 The same probe runs mymd’s original Markdown decorations and document palette against a native editor. It inspects foreground and background colors and font traits at UTF-16 offsets before and after edits and a switch to monochrome. Numeric font weights map to regular or bold at 600.
 
 The editor still needs live input method verification, syntax highlighting, gutter marks, line decorations and interactive diagnostic hover cards. TextKit stores diagnostic messages as tooltips. The Editor ref callback uses NSH’s mount-time type and also receives null during teardown for mymd’s detach handlers. Large edits can copy the JS string and update subsequent line offsets. Full-document search has a 10,000-match limit. List jumps currently apply immediately and support vertical offsets only.
+
+### Completion timing
+
+On this Apple Silicon checkout, seven alternating ReleaseFast runs per version compared the filter in `3c51024` with incremental filtering. Run `EditorMany.tsx` with `--headless --trace --viewport 240x134` and one `--editor 'code {"insert":"…"}'` per character in `/it17424`. The median sum of `dispatch_us` for the seven letters and digits was 146.7 ms before and 44.6 ms after. The initial slash took 16.2 ms and 7.9 ms respectively. This measures input dispatch only. The synthetic provider returns its entire list, whereas Sakura searches the catalog before returning suggestions.
 
 ## Networking
 
