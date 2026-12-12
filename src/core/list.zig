@@ -156,37 +156,61 @@ pub const ListState = struct {
         return i;
     }
 
-    // Preserve the first visible row and its within-row offset. A plain list
-    // at the top shows new items. A start-paged list keeps its old first row.
-    pub fn prepend(self: *ListState, alloc: std.mem.Allocator, count: u32) !void {
-        if (count == 0 or self.item_count == 0) return;
-        if (self.initial == null and (self.scroll_offset_y > 0 or self.start_threshold != null)) {
-            if (self.position()) |pos| self.initial = .{ .anchor = .{ .index = pos.index + count, .offset = pos.offset } };
-        }
-        // Rebase only previously measured rows. Every measured index has
-        // an entry at index + 1, even if its accumulated delta is zero.
+    // Appending rows only adds Fenwick ancestors of the old end. Carry the
+    // measured suffix into each new ancestor without visiting every row.
+    fn extend(self: *ListState, alloc: std.mem.Allocator, count: u32) !void {
         if (self.deltas.count() != 0) {
-            var next = ListState{ .item_count = self.item_count + count, .item_height = self.item_height, .variable = true };
+            var parent = self.item_count;
+            var i = parent;
+            var carry: f64 = 0;
+            while (parent != 0) {
+                parent +%= parent & (0 -% parent);
+                if (parent == 0 or parent > count) break;
+                const first = parent & (parent - 1);
+                while (i > first) : (i &= i - 1) carry += self.deltas.get(i) orelse 0;
+                if (carry != 0) try self.deltas.put(alloc, parent, carry);
+            }
+        }
+        self.item_count = count;
+    }
+
+    pub fn splice(self: *ListState, alloc: std.mem.Allocator, at: u32, removed: u32, count: u32) !void {
+        std.debug.assert(at <= self.item_count and removed <= self.item_count - at and count >= self.item_count - removed);
+        if (at == self.item_count) return self.extend(alloc, count);
+        const inserted = count - (self.item_count - removed);
+        const after = at + removed;
+        const anchor = if (self.initial) |cmd| switch (cmd) {
+            .anchor => |p| p,
+            else => null,
+        } else if (self.scroll_offset_y > 0 or self.start_threshold != null) self.position() else null;
+        if (anchor) |pos| {
+            if (pos.index >= after) {
+                self.initial = .{ .anchor = .{ .index = pos.index - removed + inserted, .offset = pos.offset } };
+            } else if (pos.index >= at and self.initial != null) self.initial = null;
+        }
+        // Every measured index has a key at index+1. Only the changed
+        // interval loses its cached heights. Unmeasured rows stay implicit.
+        if (self.deltas.count() != 0) {
+            var next = ListState{ .item_count = count, .item_height = self.item_height, .variable = true };
             errdefer next.deltas.deinit(alloc);
             var it = self.deltas.keyIterator();
             while (it.next()) |key| {
                 const index = key.* - 1;
+                if (index >= at and index < after) continue;
                 const height = self.rowTop(index + 1) - self.rowTop(index);
-                try next.setMeasured(alloc, index + count, @floatCast(height));
+                try next.setMeasured(alloc, if (index < at) index else index - removed + inserted, @floatCast(height));
             }
             self.deltas.deinit(alloc);
             self.deltas = next.deltas;
         }
+        self.item_count = count;
         for (self.cells.items) |*cell| {
-            if (cell.last_bound_index) |index| {
-                if (index >= self.item_count) {
-                    cell.last_bound_index = null;
-                    continue;
-                }
-                cell.last_bound_index = index + count;
-                cell.bound_index = null;
-                cell.hidden = true;
-            }
+            const index = cell.last_bound_index orelse continue;
+            if (index < at) continue;
+            if (index >= after and removed == inserted) continue;
+            cell.last_bound_index = if (index < after) null else index - removed + inserted;
+            cell.bound_index = null;
+            cell.hidden = true;
         }
         self.window = .{};
     }
@@ -261,7 +285,7 @@ pub const ListState = struct {
         self.scroll_offset_y = @floatCast(@min(limit, @max(0, target)));
     }
 
-    pub fn position(self: *const ListState) ?struct { index: u32, offset: f32 } {
+    pub fn position(self: *const ListState) ?ops.ScrollAnchor {
         if (self.item_count == 0 or self.viewport_h <= 0) return null;
         const index = @min(self.item_count - 1, self.boundary(self.scroll_offset_y - self.itemTop(0), false));
         return .{ .index = index, .offset = @floatCast(self.scroll_offset_y - self.itemTop(index)) };
@@ -400,3 +424,23 @@ pub const ListState = struct {
         return pad_t + pad_b + @as(f32, @floatCast(self.totalHeight()));
     }
 };
+
+test "sparse list growth extends all and only the new Fenwick ancestors" {
+    const alloc = std.testing.allocator;
+    var ls = ListState{ .item_height = 50, .variable = true, .viewport_h = 100 };
+    defer ls.deinit(alloc);
+    var total: f64 = 0;
+    for (0..129) |i| {
+        const n: u32 = @intCast(i);
+        try ls.splice(alloc, n, 0, n + 1);
+        try std.testing.expectEqual(total + 50, ls.rowTop(n + 1));
+        const h: f32 = @floatFromInt((i * 29) % 77 + 3);
+        try ls.setMeasured(alloc, n, h);
+        total += h;
+    }
+    try ls.splice(alloc, 129, 0, 1_000_000);
+    try std.testing.expectEqual(total + (1_000_000 - 129) * 50, ls.rowTop(1_000_000));
+    try std.testing.expect(ls.deltas.count() < 160);
+    try ls.splice(alloc, 1, 3, 999_999);
+    try std.testing.expectEqual(total + (1_000_000 - 129 + 2) * 50 - 32 - 61 - 13, ls.rowTop(999_999));
+}

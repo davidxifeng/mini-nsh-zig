@@ -580,11 +580,12 @@ pub const EditorUpdate = struct {
     data: []const u8,
 };
 
+pub const ScrollAnchor = struct { index: u32, offset: f32 };
 pub const ScrollTarget = union(enum) {
     end,
     pixel: f32,
     index: u32,
-    anchor: struct { index: u32, offset: f32 },
+    anchor: ScrollAnchor,
     aligned: struct { index: u32, position: f32, offset: f32 },
 };
 
@@ -618,7 +619,7 @@ pub const Op = union(enum) {
     listen: struct { id: NodeId, event: EventKind, enabled: bool },
     observe_list: struct { id: NodeId, item: f32, area: f32 },
     set_list_content: struct { id: NodeId, classes: bool, value: ListContent },
-    set_list_config: struct { id: NodeId, item_count: u32, item_height: f32, overscan: u32, variable: bool = false, fixed_separator: bool = false, initial_end: bool = false, initial_index: ?u32 = null, prepend: u32 = 0, start_threshold: ?f32 = null, end_threshold: ?f32 = null },
+    set_list_config: struct { id: NodeId, item_count: u32, item_height: f32, overscan: u32, variable: bool = false, fixed_separator: bool = false, initial_end: bool = false, initial_index: ?u32 = null, at: u32 = 0, removed: ?u32 = null, start_threshold: ?f32 = null, end_threshold: ?f32 = null },
     set_list_extra: struct { list_id: NodeId, role: u8, node_id: NodeId },
     set_list_cell: struct { list_id: NodeId, slot_id: u32, cell_node_id: NodeId },
 };

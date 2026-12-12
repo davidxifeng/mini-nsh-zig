@@ -862,6 +862,13 @@ run_case tests/compat/ListPaced.tsx --expect-text 'Row 2' --expect-label 'cell-2
   --scroll-id 'feed 400' --expect-text 'Row 10' --expect-label 'cell-10 Item 10' --expect-absent 'Row 9' \
   --next-frame --expect-text 'Row 6' --expect-absent 'Row 13' \
   --next-frame --next-frame --expect-text 'Row 4' --expect-text 'Row 18'
+run_case tests/compat/ListSplice.tsx --scroll-id 'chat 181' --expect-text 'chat 4/4' \
+  --press-id insert --expect-offset 'chat 279' --expect-text 'chat 4/6' \
+  --press-id remove --expect-offset 'chat 181' --expect-text 'chat 4/4' \
+  --scroll-id 'log 2005' --expect-text 'log 100/100' --press-id extend \
+  --expect-offset 'log 2065' --expect-text 'log 100/103' --press-id remove-log \
+  --expect-offset 'log 2005' --expect-text 'log 100/100' --press-id append \
+  --expect-offset 'log 2005' --press-id stats --expect-text 'edits 3 bounded true'
 run_case tests/compat/ListAnchor.tsx --expect-text '0 starts 0 ends' --scroll-id 'messages 65' \
   --press-id prepend --expect-offset 'messages 150' --press-id read --expect-text '3/25' --expect-text '3 row 1' \
   --scroll-id 'messages 30' --scroll-id 'messages 10' --expect-text '1 starts 0 ends' \

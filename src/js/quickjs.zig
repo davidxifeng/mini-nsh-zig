@@ -520,7 +520,7 @@ const NshJsHostCallbacks = extern struct {
     set_disabled: *const fn (?*anyopaque, u32, u8) callconv(.c) void,
     set_input_max_length: *const fn (?*anyopaque, u32, u32) callconv(.c) void,
     listen: *const fn (?*anyopaque, u32, u8, u8) callconv(.c) void,
-    set_list_config: *const fn (?*anyopaque, u32, u32, f32, u32, u8, u8, u32, u32, f32, f32) callconv(.c) void,
+    set_list_config: *const fn (?*anyopaque, u32, u32, f32, u32, u8, u8, u32, u32, u32, f32, f32) callconv(.c) void,
     set_list_extra: *const fn (?*anyopaque, u32, u8, u32) callconv(.c) void,
     set_list_cell: *const fn (?*anyopaque, u32, u32, u32) callconv(.c) void,
 
@@ -1852,7 +1852,7 @@ pub const QuickJsRuntime = struct {
         return tasks.millis(tasks.now());
     }
 
-    fn cbSetListConfig(userdata: ?*anyopaque, list_id: u32, item_count: u32, item_height: f32, overscan: u32, height_mode: u8, initial_end: u8, initial_index: u32, prepend: u32, start: f32, end: f32) callconv(.c) void {
+    fn cbSetListConfig(userdata: ?*anyopaque, list_id: u32, item_count: u32, item_height: f32, overscan: u32, height_mode: u8, initial_end: u8, initial_index: u32, at: u32, removed: u32, start: f32, end: f32) callconv(.c) void {
         const self = fromPtr(userdata);
         self.core.pushOp(.{ .set_list_config = .{
             .id = list_id,
@@ -1861,7 +1861,8 @@ pub const QuickJsRuntime = struct {
             .overscan = overscan,
             .variable = height_mode == 1,
             .fixed_separator = height_mode == 2,
-            .prepend = prepend,
+            .at = at,
+            .removed = removed,
             .start_threshold = if (start < 0) null else start,
             .end_threshold = if (end < 0) null else end,
             .initial_end = initial_end != 0,

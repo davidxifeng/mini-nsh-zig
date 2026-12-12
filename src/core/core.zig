@@ -1419,9 +1419,10 @@ pub const Core = struct {
                     ls.start_threshold = lc.start_threshold;
                     ls.end_threshold = lc.end_threshold;
                     if (ls.item_count != lc.item_count) ls.loaded_end = null;
-                    if (lc.prepend > 0 and lc.item_count -| ls.item_count == lc.prepend) {
-                        try ls.prepend(self.alloc, lc.prepend);
-                    } else if (ls.item_count != lc.item_count or ls.variable != lc.variable or ls.item_height != lc.item_height) {
+                    if (lc.removed) |removed| {
+                        try ls.splice(self.alloc, lc.at, removed, lc.item_count);
+                    }
+                    if (ls.item_count != lc.item_count or ls.variable != lc.variable or ls.item_height != lc.item_height) {
                         ls.deltas.clearRetainingCapacity();
                         if (lc.variable) ls.markAllDirty();
                     }

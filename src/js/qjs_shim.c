@@ -2109,59 +2109,91 @@ static int list_length(JSContext* ctx, JSValue source, uint32_t* total) {
     return 0;
 }
 
-// A prepend must preserve the entire previous sequence. Indexed sources
-// report a splice explicitly so even a million-row source stays lazy.
-static int list_prepend(JSContext* ctx, JSValue previous, JSValue source, JSValue key,
-                        uint32_t old_count, uint32_t count, uint32_t* added) {
-    *added = 0;
-    if (!old_count || count <= old_count) return 0;
-    const uint32_t delta = count - old_count;
-    if (!JS_IsArray(source)) {
-        JSValue diff = JS_GetPropertyStr(ctx, source, "spliceFrom");
-        if (JS_IsException(diff)) return -1;
-        if (JS_IsUndefined(diff)) return 0;
-        JSValue tuple = JS_Call(ctx, diff, source, 1, &previous);
+// Never materialize an indexed source to discover a splice. Its tuple
+// describes the changed interval in the two snapshots, including removals.
+static int indexed_change(JSContext *ctx, JSValue previous, JSValue source,
+                          uint32_t old_count, uint32_t count, bool configured,
+                          uint32_t *at, uint32_t *removed) {
+    JSValue diff = JS_GetPropertyStr(ctx, source, "spliceFrom");
+    if (JS_IsException(diff)) return -1;
+    if (JS_IsUndefined(diff)) return 0;
+    if (!JS_IsFunction(ctx, diff)) {
         JS_FreeValue(ctx, diff);
-        if (JS_IsException(tuple)) return -1;
-        if (JS_IsUndefined(tuple)) return 0;
-        uint32_t parts[3];
-        bool valid = JS_IsArray(tuple);
-        for (uint32_t i = 0; valid && i < 3; i++) {
-            JSValue v = JS_GetPropertyUint32(ctx, tuple, i);
-            double n;
-            valid = JS_IsNumber(v) && !JS_ToFloat64(ctx, &n, v) && n >= 0 && n <= UINT32_MAX && n == floor(n);
-            if (valid) parts[i] = (uint32_t)n;
-            JS_FreeValue(ctx, v);
-        }
-        JS_FreeValue(ctx, tuple);
-        if (!valid || parts[0] > old_count || parts[1] > old_count - parts[0] ||
-            (uint64_t)old_count - parts[1] + parts[2] != count) {
-            if (!JS_HasException(ctx)) JS_ThrowTypeError(ctx, "invalid List spliceFrom result");
-            return -1;
-        }
-        if (parts[0] == 0 && parts[1] == 0) *added = delta;
-        return 0;
+        JS_ThrowTypeError(ctx, "List source spliceFrom must be a function");
+        return -1;
     }
-    if (!JS_IsArray(previous)) return 0;
-    for (uint32_t i = 0; i < old_count; i++) {
-        JSValue a = JS_GetPropertyUint32(ctx, previous, i);
-        JSValue b = JS_IsException(a) ? JS_EXCEPTION : JS_GetPropertyUint32(ctx, source, i + delta);
-        if (!JS_IsException(b) && JS_IsFunction(ctx, key)) {
-            JSValue left[] = {a, JS_NewUint32(ctx, i)};
-            JSValue right[] = {b, JS_NewUint32(ctx, i + delta)};
-            a = JS_Call(ctx, key, JS_UNDEFINED, 2, left);
-            b = JS_IsException(a) ? JS_EXCEPTION : JS_Call(ctx, key, JS_UNDEFINED, 2, right);
-            JS_FreeValue(ctx, left[0]);
-            JS_FreeValue(ctx, right[0]);
-        }
-        bool failed = JS_IsException(a) || JS_IsException(b);
-        bool same = !failed && JS_IsStrictEqual(ctx, a, b);
-        JS_FreeValue(ctx, a);
-        JS_FreeValue(ctx, b);
-        if (!same) return failed ? -1 : 0;
+    if (!configured) { JS_FreeValue(ctx, diff); return 0; }
+    JSValue tuple = JS_Call(ctx, diff, source, 1, &previous);
+    JS_FreeValue(ctx, diff);
+    if (JS_IsException(tuple)) return -1;
+    if (JS_IsUndefined(tuple)) return 0;
+    uint32_t parts[3];
+    int64_t len = 0;
+    bool valid = JS_IsArray(tuple) && JS_GetLength(ctx, tuple, &len) == 0 && len == 3;
+    for (uint32_t i = 0; valid && i < 3; i++) {
+        JSValue v = JS_GetPropertyUint32(ctx, tuple, i);
+        double n;
+        valid = JS_IsNumber(v) && !JS_ToFloat64(ctx, &n, v) && n >= 0 && n <= UINT32_MAX && n == floor(n);
+        if (valid) parts[i] = (uint32_t)n;
+        JS_FreeValue(ctx, v);
     }
-    *added = delta;
-    return 0;
+    JS_FreeValue(ctx, tuple);
+    if (!valid || parts[0] > old_count || parts[1] > old_count - parts[0] ||
+        (uint64_t)old_count - parts[1] + parts[2] != count) {
+        if (!JS_HasException(ctx)) JS_ThrowRangeError(ctx, "invalid List spliceFrom result");
+        return -1;
+    }
+    *at = parts[0];
+    *removed = parts[1];
+    return 1;
+}
+
+static int same_list_key(JSContext *ctx, JSValue previous, JSValue source, JSValue key,
+                         uint32_t old_index, uint32_t new_index) {
+    JSValue a = JS_GetPropertyUint32(ctx, previous, old_index);
+    JSValue b = JS_IsException(a) ? JS_EXCEPTION : JS_GetPropertyUint32(ctx, source, new_index);
+    if (!JS_IsException(b) && JS_IsFunction(ctx, key) &&
+        !(old_index == new_index && JS_IsStrictEqual(ctx, a, b))) {
+        JSValue left[] = {a, JS_NewUint32(ctx, old_index)};
+        JSValue right[] = {b, JS_NewUint32(ctx, new_index)};
+        a = JS_Call(ctx, key, JS_UNDEFINED, 2, left);
+        b = JS_IsException(a) ? JS_EXCEPTION : JS_Call(ctx, key, JS_UNDEFINED, 2, right);
+        JS_FreeValue(ctx, left[0]);
+        JS_FreeValue(ctx, right[0]);
+    }
+    int same = JS_IsException(a) || JS_IsException(b) ? -1 : JS_IsStrictEqual(ctx, a, b);
+    JS_FreeValue(ctx, a);
+    JS_FreeValue(ctx, b);
+    return same;
+}
+
+// Same-length array updates stay on the reactive cell path. For structural
+// edits, preserve both the common prefix and the common suffix, as nsh does.
+static int list_change(JSContext *ctx, JSValue previous, JSValue source, JSValue key,
+                       uint32_t old_count, uint32_t count, bool configured,
+                       uint32_t *at, uint32_t *removed) {
+    *at = 0;
+    *removed = old_count;
+    if (!JS_IsObject(source)) return 0;
+    if (!JS_IsArray(source))
+        return indexed_change(ctx, previous, source, old_count, count, configured, at, removed);
+    if (!old_count || old_count == count || !JS_IsArray(previous)) return 0;
+    uint32_t prefix = 0, suffix = 0, common = old_count < count ? old_count : count;
+    while (prefix < common) {
+        int same = same_list_key(ctx, previous, source, key, prefix, prefix);
+        if (same < 0) return -1;
+        if (!same) break;
+        prefix++;
+    }
+    while (suffix < common - prefix) {
+        int same = same_list_key(ctx, previous, source, key, old_count - suffix - 1, count - suffix - 1);
+        if (same < 0) return -1;
+        if (!same) break;
+        suffix++;
+    }
+    *at = prefix;
+    *removed = old_count - prefix - suffix;
+    return 1;
 }
 
 extern bool nsh_observe_list(void*, uint32_t, float, float);
@@ -2216,12 +2248,14 @@ static JSValue js_rt_list_config_effect(JSContext* ctx, JSValue self, int argc, 
     JSValue source = JS_Call(ctx, data[1], JS_UNDEFINED, 0, NULL);
     if (JS_IsException(source)) return JS_EXCEPTION;
     int status = list_length(ctx, source, &total);
-    uint32_t prepend = 0;
+    uint32_t at = 0, removed = 0;
     NshListState* ls = find_list_state(rt, id);
-    if (!status && ls && ls->configured && total > ls->count) {
+    if (!status && ls) {
         JSValue previous = JS_DupValue(ctx, ls->previous);
         JSValue key = JS_DupValue(ctx, ls->key);
-        status = list_prepend(ctx, previous, source, key, ls->count, total, &prepend);
+        uint8_t tracking = rt->cbs.set_tracking(rt->userdata, 0);
+        status = list_change(ctx, previous, source, key, ls->count, total, ls->configured, &at, &removed);
+        rt->cbs.set_tracking(rt->userdata, tracking);
         JS_FreeValue(ctx, previous);
         JS_FreeValue(ctx, key);
         ls = find_list_state(rt, id);
@@ -2232,11 +2266,11 @@ static JSValue js_rt_list_config_effect(JSContext* ctx, JSValue self, int argc, 
     }
     JS_FreeValue(ctx, ls->previous);
     ls->previous = source;
-    if (ls && (!ls->configured || ls->count != total)) {
+    if (!ls->configured || ls->count != total || (status > 0 && removed)) {
         ls->count = total;
         ls->configured = true;
         rt->cbs.set_list_config(rt->userdata, id, total, (float)height, (uint32_t)overscan, ls->fixed_height > 0 ? 2 : ls->variable,
-                                 ls->initial_end, ls->initial_index, prepend, ls->threshold[0], ls->threshold[1]);
+                                 ls->initial_end, ls->initial_index, at, removed, ls->threshold[0], ls->threshold[1]);
         ls->initial_end = false;
         ls->initial_index = UINT32_MAX;
     }
