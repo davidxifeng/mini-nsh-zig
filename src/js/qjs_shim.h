@@ -60,6 +60,7 @@ typedef struct NshJsStyle {
     uint8_t has_align_items;
     uint8_t align_items;
 
+    uint8_t patch; /* imperative setStyle only */
     uint8_t has_flex_grow;
     float flex_grow;
     uint8_t has_flex_shrink;

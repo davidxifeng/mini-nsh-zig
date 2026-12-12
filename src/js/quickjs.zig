@@ -175,6 +175,7 @@ const NshJsStyle = extern struct {
     has_align_items: u8,
     align_items: u8,
 
+    patch: u8,
     has_flex_grow: u8,
     flex_grow: f32,
     has_flex_shrink: u8,
@@ -926,7 +927,11 @@ pub const QuickJsRuntime = struct {
 
     fn cbSetStyle(userdata: ?*anyopaque, id: u32, js_st: *const NshJsStyle) callconv(.c) void {
         const self = fromPtr(userdata);
-        const style = decodeStyle(if (self.core.getNode(id)) |n| n.style else .{}, js_st);
+        // A JSX style binding supplies a complete declaration. Starting
+        // from the rendered style would retain removed properties and
+        // turn a previous class value into a permanent inline override.
+        const base = if (js_st.patch != 0) if (self.core.getNode(id)) |node| node.inline_style orelse ops.Style{} else ops.Style{} else ops.Style{};
+        const style = decodeStyle(base, js_st);
         self.core.pushOp(.{ .set_style = .{ .id = id, .style = style } }) catch {};
     }
 

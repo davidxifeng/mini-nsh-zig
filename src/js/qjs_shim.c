@@ -999,6 +999,7 @@ static JSValue js_set_style(JSContext* ctx, JSValue this_val, int argc, JSValue*
     if (argc < 2 || JS_ToUint32(ctx, &id, argv[0])) return JS_EXCEPTION;
     NshJsStyle st;
     parse_style_obj(ctx, argv[1], &st);
+    st.patch = 1;
     bind_animated_style(rt, id, argv[1]);
     rt->cbs.set_style(rt->userdata, id, &st);
     return JS_UNDEFINED;

@@ -7,4 +7,6 @@ mount(() => <View style={{width:800,height:400}}>
   <View testID="named" class="w-full max-w-md h-12 max-h-8"/>
   <View testID="toggle" class="w-full max-w-3xl min-h-8" onPress={() => release.set(true)}
     style={release() ? {maxWidth:"auto",minHeight:"auto",height:10} : {maxWidth:"80%"}}/>
+  <View testID="restore" class="w-24 h-8"
+    style={release() ? {} : {display:"none",width:60,maxWidth:20}}/>
 </View>);

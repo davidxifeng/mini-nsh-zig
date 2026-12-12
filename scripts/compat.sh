@@ -46,7 +46,8 @@ run_case tests/compat/Fetch/App.tsx --expect-text "asset fetch passed"
 run_case tests/compat/SizeLimits.tsx --viewport 800x400 \
   --expect-frame "min 0 0 160 40" --expect-frame "max 0 40 200 60" \
   --expect-frame "percent 0 100 624 32" --expect-frame "named 0 132 448 32" \
-  --expect-frame "toggle 0 164 640 32" --press-id toggle --expect-frame "toggle 0 164 800 10"
+  --expect-frame "toggle 0 164 640 32" --press-id toggle --expect-frame "toggle 0 164 800 10" \
+  --expect-frame "restore 0 174 96 32"
 run_case tests/compat/Canvas.tsx --viewport 180x160 --expect-text "Draw 1 width 140" \
   --advance-ms 100 --expect-text "Draw 1 width 140" --press-id paint --expect-text "Draw 2 width 140" \
   --press-id resize --expect-text "Draw 3 width 160" --screenshot "$tmp/canvas.png"
