@@ -28,6 +28,12 @@ echo "== test =="
 echo "== TypeScript examples and public contracts =="
 python3 scripts/check_contract.py
 
+echo "== CoreText measurement parity =="
+mkdir -p .cache
+clang -O2 -fobjc-arc -fblocks -framework CoreText -framework CoreGraphics -framework Foundation \
+  tests/text_measure.m -o .cache/text-measure
+.cache/text-measure
+
 echo "== headless UI =="
 app=./zig-out/bin/mini-nsh-zig
 "$app" --headless --tsx examples/Counter.tsx --expect-text "Count: 0" \

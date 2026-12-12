@@ -115,6 +115,27 @@ static CFAttributedStringRef create_attr_string(
     return attr_str;
 }
 
+static AppleTextSize frame_size(CFAttributedStringRef attr_str, CGFloat constraint_w) {
+    CTFramesetterRef framesetter = CTFramesetterCreateWithAttributedString(attr_str);
+    CGSize suggested = CTFramesetterSuggestFrameSizeWithConstraints(
+        framesetter, CFRangeMake(0, 0), NULL, CGSizeMake(constraint_w, CGFLOAT_MAX), NULL);
+    CFRelease(framesetter);
+    return (AppleTextSize){
+        .width = ceilf((float)suggested.width),
+        .height = ceilf((float)suggested.height)
+    };
+}
+
+// Keep CoreText's own line-height rounding. Only reuse it for short,
+// printable ASCII runs in the system font, without whitespace at the end.
+static bool single_line_candidate(const char* text, size_t len) {
+    if (!len || len > 256 || text[len - 1] == ' ') return false;
+    for (size_t i = 0; i < len; i++) {
+        if (text[i] < 32 || text[i] > 126) return false;
+    }
+    return true;
+}
+
 AppleTextSize apple_text_measure(
     const char* text_ptr,
     size_t text_len,
@@ -128,24 +149,32 @@ AppleTextSize apple_text_measure(
     }
 
     CFAttributedStringRef attr_str = create_attr_string(text_ptr, text_len, font_size, bold, NULL);
-    CTFramesetterRef framesetter = CTFramesetterCreateWithAttributedString(attr_str);
-
-    CGFloat constraint_w = (has_max_width != 0 && max_width > 0.0f) ? (CGFloat)max_width : CGFLOAT_MAX;
-    CGSize suggested = CTFramesetterSuggestFrameSizeWithConstraints(
-        framesetter,
-        CFRangeMake(0, 0),
-        NULL,
-        CGSizeMake(constraint_w, CGFLOAT_MAX),
-        NULL
-    );
-
-    CFRelease(framesetter);
+    CGFloat constraint_w = (has_max_width && max_width > 0) ? max_width : CGFLOAT_MAX;
+    static _Thread_local struct {
+        float size, height;
+        uint8_t bold;
+    } last;
+    bool fits = false;
+    if (single_line_candidate(text_ptr, text_len)) {
+        CTLineRef line = CTLineCreateWithAttributedString(attr_str);
+        if (line) {
+            CGFloat width = CTLineGetTypographicBounds(line, NULL, NULL, NULL);
+            CFRelease(line);
+            fits = width <= constraint_w;
+            if (fits && last.height > 0 && last.size == font_size && last.bold == bold) {
+                CFRelease(attr_str);
+                return (AppleTextSize){ ceilf((float)width), last.height };
+            }
+        }
+    }
+    AppleTextSize result = frame_size(attr_str, constraint_w);
+    if (fits) {
+        last.size = font_size;
+        last.bold = bold;
+        last.height = result.height;
+    }
     CFRelease(attr_str);
-
-    return (AppleTextSize){
-        .width = ceilf((float)suggested.width),
-        .height = ceilf((float)suggested.height)
-    };
+    return result;
 }
 
 void* apple_text_layout(

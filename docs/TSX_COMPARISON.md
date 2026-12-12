@@ -32,7 +32,7 @@ A small module can finish 25 iterations in under a millisecond. The first module
 
 ## Static templates in the Zig runtime
 
-The [compiler](../src/tsx/compiler.zig) collects literal View and Text descriptions bottom up, shares identical maximal trees per module, and emits clone calls in their original render positions. The [QuickJS bridge](../src/js/qjs_template.inc) validates the flat preorder data and decodes strings and style objects once. A clone creates fresh node IDs through existing owner-aware callbacks. Dynamic parents can still have static children. Individual bare elements use a direct call.
+The [compiler](../src/tsx/compiler.zig) collects literal View and Text descriptions bottom up, shares identical maximal trees per module, and emits clone calls in their original render positions. The [QuickJS bridge](../src/js/qjs_template.inc) validates the flat preorder data and decodes strings and style objects once. A clone reserves fresh node IDs and queues a single retained CreateTemplate operation. Core initializes nodes with their final styles and attaches children in postorder. Dynamic parents can still have static children. Individual bare elements use a direct call.
 
 The synthetic tree above shrank from 172,615 to 29,041 bytes of generated JS (83% smaller). To measure the effect on a mounted app, we also ran a separate fixture with the same 1,000 styled Text elements inside a mount call. We compared ReleaseFast executables before templates (`73c53de`) and with templates (`c7f725a`). The script alternates process order, drops two warmups per binary and takes medians over 20 runs per binary.
 
@@ -43,6 +43,10 @@ The synthetic tree above shrank from 172,615 to 29,041 bytes of generated JS (83
 | Initial evaluation and commit | 21.370 ms | 20.903 ms |
 
 Both archives passed the headless final-row assertion. Both runs recorded 4,002 operations, 6,006 mount items, 1,003 nodes and 1,000 text measurements. Compilation and archive size improved substantially. The initial commit improvement is small and may vary. The benchmark discards mount batches and excludes display work.
+
+### Batched creation and single-line measurement
+
+In a second paired run against `2c69708`, CreateTemplate and root insertion reduced the operation count from 4,002 to 2. The tree still produced 6,006 mount items, 1,003 nodes and 1,000 text measurements. Batching alone showed no clear latency improvement. After adding a CoreText single-line path for short printable ASCII runs that fit, the paired median fell from 22.270 ms to 19.801 ms (11.1%). Archive size stayed at 36,030 B. Wrapped, Unicode and trailing-space runs use the full framesetter. CI compares measurement results with the framesetter across 2,990 combinations. These timings apply to this text-heavy fixture and exclude native view presentation.
 
 ## Syntax coverage
 
