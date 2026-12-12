@@ -591,6 +591,27 @@ void macos_editor_flush(NshMacSurface *s) {
     for (NshEditor *v in dirty) [v finishLayout];
 }
 
+static BOOL editor_check_span(NshEditor *v, NSDictionary *spec) {
+    if (![spec[@"at"] isKindOfClass:NSNumber.class] || spec.count < 2) return NO;
+    NSUInteger at = [spec[@"at"] unsignedIntegerValue];
+    if (at >= v.string.length) return NO;
+    NSDictionary *attrs = [v.textStorage attributesAtIndex:at effectiveRange:NULL];
+    NSFontTraitMask traits = [NSFontManager.sharedFontManager traitsOfFont:attrs[NSFontAttributeName]];
+    for (NSString *key in spec) {
+        id expected = spec[key];
+        if ([key isEqual:@"at"]) continue;
+        if ([key isEqual:@"bold"] || [key isEqual:@"italic"]) {
+            BOOL bold = (traits & NSBoldFontMask) != 0;
+            BOOL italic = (traits & NSItalicFontMask) != 0 || [attrs[NSObliquenessAttributeName] doubleValue] > 0;
+            if (![expected isEqual:@([key isEqual:@"bold"] ? bold : italic)]) return NO;
+        } else if ([key isEqual:@"color"] || [key isEqual:@"backgroundColor"]) {
+            NSColor *actual = attrs[[key isEqual:@"color"] ? NSForegroundColorAttributeName : NSBackgroundColorAttributeName];
+            if (![actual isEqual:editor_color(expected)]) return NO;
+        } else return NO;
+    }
+    return YES;
+}
+
 // Drive the same NSTextInputClient entry points used by the IME. No event
 // posting, key window, first responder request or system pasteboard access.
 bool macos_test_editor(NshMacSurface *s, uint32_t node_id, const char *bytes, size_t len) {
@@ -602,6 +623,8 @@ bool macos_test_editor(NshMacSurface *s, uint32_t node_id, const char *bytes, si
         id arg = cmd[key];
         if ([key isEqual:@"select"] || [key isEqual:@"selection"]) {
             if (editor_range(arg,NSUIntegerMax-1).location == NSNotFound) return false;
+        } else if ([key isEqual:@"span"]) {
+            if (![arg isKindOfClass:NSDictionary.class]) return false;
         } else if ([key isEqual:@"rows"] || [key isEqual:@"labels"] || [key isEqual:@"diagnostics"] || [key isEqual:@"messages"]) {
             if (![arg isKindOfClass:NSArray.class]) return false;
         } else if ([key isEqual:@"active"] || [key isEqual:@"choose"]) {
@@ -621,6 +644,7 @@ bool macos_test_editor(NshMacSurface *s, uint32_t node_id, const char *bytes, si
         v.selectedRange = range;
         [v revealLabels];
     }
+    if (cmd[@"span"] && !editor_check_span(v,cmd[@"span"])) return false;
     if (cmd[@"choose"] && ![v.suggestions chooseRow:[cmd[@"choose"] integerValue]]) return false;
     if (cmd[@"key"] && ![v completionKey:cmd[@"key"]]) return false;
     if (cmd[@"rows"]) {

@@ -117,6 +117,8 @@ The macOS Editor uses NSTextView. Committed changes cross the bridge as UTF-16 r
 - A million-row [indexed list](../tests/compat/ListScroll.tsx) verifies a centered jump, same-turn measurement and event coalescing. A separate fixture checks visibility thresholds, cancellation and delayed reports. The original NSH props-list-events fixture checks initial keys and jumps.
 - The [annotations fixture](../tests/compat/EditorAnnotations.tsx) checks native glyph replacement, caret reveal, overlapping labels, diagnostics, search and undo. The [Sakura probe](../scripts/macos_apps.py) checks the original ScriptEditor types and runs 33 steps against the unmodified component, engine catalog and Irodori lookup in source and detached archive form. It exercises slash, bracket, comma and scoped queries, checks both warning messages and selects Chinese text after an emoji.
 
+The same probe runs mymd’s original Markdown decorations and document palette against a native editor. It inspects foreground and background colors and font traits at UTF-16 offsets before and after edits and a switch to monochrome. Numeric font weights map to regular or bold at 600.
+
 The editor still needs live input method verification, syntax highlighting, gutter marks, line decorations and interactive diagnostic hover cards. TextKit stores diagnostic messages as tooltips. The Editor ref callback uses NSH’s mount-time type and also receives null during teardown for mymd’s detach handlers. Large edits can copy the JS string and update subsequent line offsets. Full-document search has a 10,000-match limit. List jumps currently apply immediately and support vertical offsets only.
 
 ## Networking

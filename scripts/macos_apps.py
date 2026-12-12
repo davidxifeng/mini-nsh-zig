@@ -406,6 +406,31 @@ import logo from "./assets/app-logos/thread.png";
 mount(() => <TextView markdown={"![Thread](" + logo.url + ")"} styles={{image:{width:64}}}/>);
 """, ["--viewport", "120x100", "--expect-frame", "label:Thread 0 0 64 64"],
           lambda root: copy(root, "mymd", "assets/app-logos/thread.png"), markdown_pixels)
+    probe(directory, "mymd-markdown-decorations", r"""
+import { mount, signal, View } from "nsh";
+import { Editor } from "nsh/base";
+import { markdownDecorations } from "./src/ui/markdownDecorations";
+import { themePreset } from "./src/ui/theme";
+const palette = themePreset("merino-light").palette;
+const mode = signal("color");
+const text = signal("🍎 **bold** *em* `code` [link](x)\n~~~\n**raw**\n~~~");
+mount(() => <View>
+  <Editor testID="md" style={{height:180,color:palette.ink}} value={text()} onChange={e => text.set(e.value)}
+    decorations={markdownDecorations(text(),palette,mode())}/>
+  <View testID="mono" onPress={() => mode.set("monochrome")}/>
+</View>);
+""", ["--viewport", "420x240",
+      "--editor", 'md {"span":{"at":3,"color":"#878A8E","bold":false}}',
+      "--editor", 'md {"span":{"at":5,"bold":true}}',
+      "--editor", 'md {"span":{"at":13,"italic":true}}',
+      "--editor", 'md {"span":{"at":18,"backgroundColor":"#F1F3F5"}}',
+      "--editor", 'md {"span":{"at":25,"color":"#0969DA"}}',
+      "--editor", 'md {"span":{"at":40,"bold":false}}',
+      "--press-id", "mono", "--editor", 'md {"span":{"at":25,"color":"#1F2328"}}',
+      "--editor", 'md {"select":[3,5]}', "--editor", 'md {"insert":" "}',
+      "--editor", 'md {"span":{"at":4,"bold":false}}', "--editor", 'md {"span":{"at":12,"italic":true}}'],
+          lambda root: copy(root, "mymd", "src/ui/markdownDecorations.ts", "src/ui/documentAppearance.ts",
+                            "src/ui/theme.ts", "src/ui/prefs.ts"))
     # Check the public editor types independently of the rest of Sakura's imports.
     script_types = directory / "script-types"
     copy(script_types, "sakura", "src/ui/ScriptEditor.tsx")

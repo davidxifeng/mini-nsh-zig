@@ -844,7 +844,9 @@ static void parse_style_obj(JSContext* ctx, JSValue obj, NshJsStyle* st) {
             const char* s = JS_ToCString(ctx, v);
             if (s) {
                 st->has_font_bold = 1;
-                st->font_bold = (strcmp(s, "bold") == 0 || strcmp(s, "600") == 0 || strcmp(s, "700") == 0) ? 1 : 0;
+                char *end;
+                long weight = strtol(s, &end, 10);
+                st->font_bold = strcmp(s, "bold") == 0 || (!*end && weight >= 600);
                 JS_FreeCString(ctx, s);
             }
         }

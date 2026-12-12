@@ -473,7 +473,7 @@ declare module "nsh" {
     objectFit?: "contain" | "cover" | "fill";
     color?: Color;
     fontSize?: number;
-    fontWeight?: "normal" | "bold" | "600" | "700";
+    fontWeight?: "normal" | "bold" | `${number}`;
     hoverBg?: Color;
     activeBg?: Color;
     hoverStyle?: StateStyle;
@@ -565,7 +565,7 @@ declare module "nsh" {
   export type Component<P = {}> = (props: P) => JSX.Element;
   export type ComponentProps<C> = C extends Component<infer P> ? P : never;
   export type ViewStyle = Style;
-  export type TextStyle = Style;
+  export type TextStyle = Style & { fontStyle?: "normal" | "italic" };
   export type InputStyle = Style;
   export type PressHandler = () => void;
   export type InputChangeHandler = (value: string) => void;
@@ -932,7 +932,7 @@ declare module "nsh/base" {
     relatedInformation?: EditorDiagnosticRelatedInformation[];
   }
   export interface EditorDecoration {
-    range: EditorRange; class?: string; style?: import("nsh").Style; fontFamily?: string; fontSize?: number;
+    range: EditorRange; class?: string; style?: import("nsh").TextStyle; fontFamily?: string; fontSize?: number;
     label?: string; labelClass?: string; labelStyle?: import("nsh").Style;
   }
   export type EditorCompletionKind = "text" | "method" | "function" | "constructor" | "field" | "variable" |

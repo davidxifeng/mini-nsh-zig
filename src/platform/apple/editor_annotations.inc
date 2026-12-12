@@ -51,12 +51,19 @@ static NSColor *editor_color(id hex) {
             if (!fg && [run[@"unnecessary"] boolValue]) attrs[NSForegroundColorAttributeName] = NSColor.secondaryLabelColor;
         }
         NSFont *base = self.baseAttributes[NSFontAttributeName];
-        if (run[@"family"] || run[@"size"] || [style[@"bold"] boolValue] || [style[@"fontWeight"] integerValue] >= 600 ||
-            [style[@"fontWeight"] isEqual:@"bold"]) {
+        BOOL bold = [style[@"bold"] boolValue] || [style[@"fontWeight"] integerValue] >= 600 ||
+            [style[@"fontWeight"] isEqual:@"bold"];
+        BOOL italic = [style[@"fontStyle"] isEqual:@"italic"];
+        if (run[@"family"] || run[@"size"] || bold || italic) {
             CGFloat size = run[@"size"] ? MAX(1,MIN(512,[run[@"size"] doubleValue])) : base.pointSize;
-            NSFont *font = [NSFont fontWithName:run[@"family"] ?: base.fontName size:size] ?: base;
-            if ([style[@"bold"] boolValue] || [style[@"fontWeight"] integerValue] >= 600 || [style[@"fontWeight"] isEqual:@"bold"])
-                font = [NSFontManager.sharedFontManager convertFont:font toHaveTrait:NSBoldFontMask];
+            NSFont *font = run[@"family"] || run[@"size"] ?
+                [NSFont fontWithName:run[@"family"] ?: base.fontName size:size] ?: base : base;
+            NSFontManager *manager = NSFontManager.sharedFontManager;
+            if (bold) font = [manager convertFont:font toHaveTrait:NSBoldFontMask];
+            if (italic) {
+                font = [manager convertFont:font toHaveTrait:NSItalicFontMask];
+                if (!([manager traitsOfFont:font] & NSItalicFontMask)) attrs[NSObliquenessAttributeName] = @0.2;
+            }
             attrs[NSFontAttributeName] = font;
         }
         if (run[@"label"] && [store.string rangeOfString:@"\n" options:0 range:r].location == NSNotFound) {

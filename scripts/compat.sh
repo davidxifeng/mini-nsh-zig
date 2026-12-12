@@ -81,7 +81,7 @@ run_case tests/compat/EditorCompletion.tsx --viewport 360x300 \
   --press-id invoke --expect-text '6|20|1|19|你|invoked|-' --editor 'code {"select":[0,0]}' \
   --press-id invoke --editor 'code {"rows":["other","print","println"],"key":"escape"}' --editor 'code {"rows":[]}'
 run_case tests/compat/EditorAnnotations.tsx --viewport 340x160 \
-  --editor 'ed {"labels":["耳语","·","[breath]"],"match":9,"diagnostics":[]}' \
+  --editor 'ed {"labels":["耳语","·","[breath]"],"match":9,"diagnostics":[],"span":{"at":9,"bold":true,"italic":true}}' \
   --editor 'ed {"select":[3,3]}' --editor 'ed {"labels":["·","[breath]"]}' \
   --editor 'ed {"select":[3,19]}' --editor 'ed {"labels":["[breath]"],"expect":"🍎 <tag>Hello</tag> [breath]!"}' \
   --editor 'ed {"select":[0,0]}' --press-id toggle --editor 'ed {"labels":[],"match":9,"diagnostics":["warning","error","hint"]}' \

@@ -11,7 +11,7 @@ mount(() => <View style={{backgroundColor:"#ffffff"}}>
     search={{query:"Hello"}} decorations={enabled() ? [
       {range:range(3,8),label:"耳语",labelClass:"px-1 rounded bg-blue-500 text-white"},
       {range:range(3,5),label:"overlap"},
-      {range:range(8,13),class:"text-blue-500"},
+      {range:range(8,13),class:"text-blue-500",style:{fontWeight:"650",fontStyle:"italic"}},
       {range:range(13,19),label:"·",labelStyle:{backgroundColor:"#dddddd",paddingHorizontal:4}},
       {range:range(20,28),label:"[breath]",labelClass:"rounded bg-green-500 px-1"},
     ] : []}
