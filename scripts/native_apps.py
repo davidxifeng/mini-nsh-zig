@@ -29,6 +29,10 @@ def probe(directory, case, *steps):
     archive = root / "app.nshbc"
     shutil.copyfile(repo / "tests/native" / (case + (".tsx" if case == "Search" else ".ts")), entry)
     (root / "fixture.ts").write_text("export const root = " + json.dumps(str(vault)) + ";")
+    declaration = root / "native.d.ts"
+    shutil.copyfile(args.plugin.resolve().with_suffix(".d.ts"), declaration)
+    subprocess.run([app[0], "check", root, "--", "--skipLibCheck", "false"], timeout=30, check=True)
+    declaration.unlink()
     run("--check-imports", entry)
     run("--compile", entry, "-o", archive)
     assert not vault.exists()

@@ -8,7 +8,7 @@ const base =
     \\{
     \\  "compilerOptions": {
     \\    "target": "ES2022",
-    \\    "lib": ["ES2022"],
+    \\    "lib": ["ES2022", "ESNext.Disposable"],
     \\    "types": [],
     \\    "module": "ESNext",
     \\    "moduleResolution": "Bundler",

@@ -66,6 +66,7 @@ const wrong = <View onChange={() => {}} />;
     check(root)
     config = root / "tsconfig.json"
     base = root / ".nsh/tsconfig.json"
+    assert "ESNext.Disposable" in json.loads(base.read_text())["compilerOptions"]["lib"]
     module = root / ".nsh/types/nsh/index.d.ts"
     assert json.loads(config.read_text())["extends"] == "./.nsh/tsconfig.json"
     assert json.loads(base.read_text())["compilerOptions"]["jsxImportSource"] == "nsh"

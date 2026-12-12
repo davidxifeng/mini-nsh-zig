@@ -148,7 +148,7 @@ zig-out/bin/mini-nsh-zig --native "$plugin" --compile ../mymd/App.tsx -o .cache/
 
 Pass the same `--native <path>` when loading the archive or source. Repeat for distinct specifiers. Building or loading extensions executes native code with host privileges. Only use trusted crates. Archives contain no plugin path or executable library. The host keeps loaded images mapped for the life of the process. Each VM owns its own instances and shares module identity between static imports and `nativeModule(name)`.
 
-The [integration test](scripts/native_apps.py) compiles the full mymd entry and runs isolated vault operations in a temporary directory with no window. See [macOS parity](docs/MACOS_PARITY.md) for the scope of these checks.
+The [integration test](scripts/native_apps.py) checks both probes against the generated native declarations with `skipLibCheck` disabled, compiles the full mymd entry and runs isolated vault operations in a temporary directory with no window. See [macOS parity](docs/MACOS_PARITY.md) for the scope of these checks.
 
 ## Virtualized lists
 
