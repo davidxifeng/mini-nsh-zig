@@ -919,7 +919,7 @@ const Parser = struct {
                 self.pos = start;
                 if (generic and self.tryStripCallTypeArgs()) continue;
                 if (fragment or (name.len > 0 and (isUpper(name[0]) or member))) {
-                    _ = try self.compileJsxElement(out, null);
+                    _ = try self.compileJsxElement(out, null, false);
                     can_assert = true;
                     self.jsx_allowed = false;
                     continue;
@@ -1123,20 +1123,21 @@ const Parser = struct {
         source: usize,
         bare: ?[]const u8,
     };
-    const Lowered = union(enum) { jsx, statement, tree: Tree };
+    const Lowered = union(enum) { jsx, region, statement, tree: Tree };
 
     const ChildNode = union(enum) {
         tree: Tree,
         text: []const u8,
         expr: []u8,
         jsx: []u8,
+        region: []u8,
         statement: []u8,
 
         fn release(children: *std.ArrayList(ChildNode), alloc: std.mem.Allocator) void {
             for (children.items) |ch| switch (ch) {
                 .text => {},
                 .tree => |tree| alloc.free(tree.desc),
-                .jsx, .expr, .statement => |code| alloc.free(code),
+                .jsx, .region, .expr, .statement => |code| alloc.free(code),
             };
             children.deinit(alloc);
         }
@@ -1218,7 +1219,7 @@ const Parser = struct {
 
     // Direct If/Each children write a statement against the existing host.
     // In value positions every tag produces an expression.
-    fn compileJsxElement(self: *Parser, out: *std.ArrayList(u8), parent: ?u32) CompileError!Lowered {
+    fn compileJsxElement(self: *Parser, out: *std.ArrayList(u8), parent: ?u32, child_value: bool) CompileError!Lowered {
         const source = self.pos;
         const start = out.items.len;
         try self.mark(out);
@@ -1230,7 +1231,7 @@ const Parser = struct {
         if (self.peek() == '>') {
             self.pos += 1;
             try self.parseJsxChildren("", &children, null);
-            try self.emitValues(children.items, out, true);
+            try self.emitValues(children.items, out, true, false);
             return .jsx;
         }
         const spelling = try self.parseTagName();
@@ -1349,6 +1350,7 @@ const Parser = struct {
                                 try out.print(self.alloc, "  __rt.insert(_el{d}, {s});\n", .{ id, trimmed });
                             }
                         },
+                        .region => unreachable,
                         .statement => |code| try out.appendSlice(self.alloc, code),
                         .text => {},
                     }
@@ -1365,14 +1367,16 @@ const Parser = struct {
             }
             const then_expr = try self.collapseChildrenExpr(children.items);
             defer self.alloc.free(then_expr);
-            if (parent == null) try out.print(self.alloc, "(() => {{\n  const _el{d} = __rt.element(\"view\");\n", .{id});
+            if (parent == null) try out.print(self.alloc, "((_el{d} = __rt.element(\"view\")) => {{\n", .{id});
             if (else_expr) |ee| {
                 try out.print(self.alloc, "  __rt.cond(_el{d}, () => ({s}), () => ({s}), () => ({s}));\n", .{ id, cond_expr, then_expr, ee });
             } else {
                 try out.print(self.alloc, "  __rt.cond(_el{d}, () => ({s}), () => ({s}), null);\n", .{ id, cond_expr, then_expr });
             }
             if (parent != null) return .statement;
-            try out.print(self.alloc, "  return _el{d};\n}})()", .{id});
+            try out.print(self.alloc, "  return _el{d};\n}})", .{id});
+            if (child_value) return .region;
+            try out.appendSlice(self.alloc, "()");
         } else if (std.mem.eql(u8, tag_name, "Each")) {
             const id = parent orelse self.nextTemp();
             var of_expr: []const u8 = "[]";
@@ -1382,13 +1386,15 @@ const Parser = struct {
             }
             const render_expr = try self.collapseEachRenderExpr(children.items);
             defer self.alloc.free(render_expr);
-            if (parent == null) try out.print(self.alloc, "(() => {{\n  const _el{d} = __rt.element(\"view\");\n", .{id});
+            if (parent == null) try out.print(self.alloc, "((_el{d} = __rt.element(\"view\")) => {{\n", .{id});
             // NSH's global Each supplies row accessors. Preserve the original
             // explicitly imported mini-nsh API for existing applications.
             const accessors = std.mem.eql(u8, spelling, "Each") and !self.tags.contains(spelling);
             try out.print(self.alloc, "  __rt.each(_el{d}, () => ({s}), {s}, {s}, {});\n", .{ id, of_expr, key_expr orelse "null", render_expr, accessors });
             if (parent != null) return .statement;
-            try out.print(self.alloc, "  return _el{d};\n}})()", .{id});
+            try out.print(self.alloc, "  return _el{d};\n}})", .{id});
+            if (child_value) return .region;
+            try out.appendSlice(self.alloc, "()");
         } else if (std.mem.eql(u8, tag_name, "List")) {
             const id = self.nextTemp();
             var of_expr: []const u8 = "[]";
@@ -1560,7 +1566,7 @@ const Parser = struct {
             if (!open) try out.appendSlice(self.alloc, "{ ");
             open = true;
             try out.appendSlice(self.alloc, "get children() { return (");
-            try self.emitValues(children, out, false);
+            try self.emitValues(children, out, false, true);
             try out.appendSlice(self.alloc, "); }");
         }
         if (open) try out.appendSlice(self.alloc, " }");
@@ -1571,16 +1577,16 @@ const Parser = struct {
     fn collapseChildrenExpr(self: *Parser, children: []const ChildNode) CompileError![]u8 {
         var buf: std.ArrayList(u8) = .empty;
         errdefer buf.deinit(self.alloc);
-        try self.emitValues(children, &buf, false);
+        try self.emitValues(children, &buf, false, false);
         return buf.toOwnedSlice(self.alloc);
     }
 
-    fn emitValues(self: *Parser, children: []const ChildNode, out: *std.ArrayList(u8), fragment: bool) CompileError!void {
+    fn emitValues(self: *Parser, children: []const ChildNode, out: *std.ArrayList(u8), fragment: bool, prop_getter: bool) CompileError!void {
         var count: usize = 0;
         for (children) |ch| switch (ch) {
             .text => |raw| count += @intFromBool(std.mem.trim(u8, raw, " \r\n\t").len != 0),
             .expr => |e| count += @intFromBool(hasCodeContent(e)),
-            .jsx => count += 1,
+            .jsx, .region => count += 1,
             else => {},
         };
         if (!fragment and count == 0) return out.appendSlice(self.alloc, "null");
@@ -1589,7 +1595,7 @@ const Parser = struct {
         var emitted = false;
         for (children) |ch| {
             const value = switch (ch) {
-                .jsx => |j| j,
+                .jsx, .region => |j| j,
                 .expr => |e| if (hasCodeContent(e)) std.mem.trim(u8, e, " \t\r\n") else continue,
                 .text => |raw| if (std.mem.trim(u8, raw, " \r\n\t").len != 0) raw else continue,
                 else => continue,
@@ -1600,6 +1606,9 @@ const Parser = struct {
                 defer self.alloc.free(normalized);
                 try appendJsString(out, self.alloc, normalized);
             } else try out.appendSlice(self.alloc, value);
+            // A base control can pass its existing host to a single Each/If
+            // through the children getter. Ordinary reads still create a host.
+            if (ch == .region) try out.appendSlice(self.alloc, if (prop_getter and count == 1) "(arguments[0])" else "()");
             emitted = true;
         }
         if (array) try out.append(self.alloc, ']');
@@ -1628,9 +1637,10 @@ const Parser = struct {
                     var cbuf: std.ArrayList(u8) = .empty;
                     defer cbuf.deinit(self.alloc);
                     try children.ensureUnusedCapacity(self.alloc, 1);
-                    const child = try self.compileJsxElement(&cbuf, parent);
+                    const child = try self.compileJsxElement(&cbuf, parent, true);
                     children.appendAssumeCapacity(switch (child) {
                         .tree => |tree| .{ .tree = tree },
+                        .region => .{ .region = try cbuf.toOwnedSlice(self.alloc) },
                         .statement => .{ .statement = try cbuf.toOwnedSlice(self.alloc) },
                         .jsx => .{ .jsx = try cbuf.toOwnedSlice(self.alloc) },
                     });
@@ -1666,7 +1676,7 @@ const Parser = struct {
                         count += 1;
                     }
                 },
-                .jsx => {
+                .jsx, .region => {
                     count += 1;
                 },
                 .text => |raw| {

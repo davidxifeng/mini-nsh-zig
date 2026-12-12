@@ -319,7 +319,27 @@ pub const Template = struct {
     }
 };
 
+pub const Choice = enum(u8) {
+    none,
+    tabs,
+    tabs_horizontal,
+    tabs_vertical,
+    tab,
+    selected_tab,
+    indicator,
+    radio_group,
+    radios_horizontal,
+    radios_vertical,
+    radio,
+    checked_radio,
+
+    pub fn isTabs(self: Choice) bool {
+        return self == .tabs or self == .tabs_horizontal or self == .tabs_vertical;
+    }
+};
+
 pub const Op = union(enum) {
+    set_choice: struct { id: NodeId, role: Choice },
     create_template: struct { id: NodeId, template: *Template },
     create: struct { id: NodeId, tag: Tag },
     insert: struct { parent: NodeId, child: NodeId, before: ?NodeId = null },

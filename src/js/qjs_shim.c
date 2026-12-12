@@ -1105,8 +1105,12 @@ static JSValue js_rt_insert(JSContext* ctx, JSValue this_val, int argc, JSValue*
     return JS_UNDEFINED;
 }
 
+extern void nsh_choice(void *, uint32_t, int);
 static void apply_rt_prop(JSContext* ctx, NshQjsRuntime* rt, uint32_t id, const char* name, JSValue val) {
-    if (strcmp(name, "style") == 0) {
+    if (!strcmp(name, "__choice") && JS_IsNumber(val)) {
+        int32_t role;
+        if (!JS_ToInt32(ctx, &role, val)) nsh_choice(rt->userdata, id, role);
+    } else if (strcmp(name, "style") == 0) {
         NshJsStyle st;
         parse_style_obj(ctx, val, &st);
         rt->cbs.set_style(rt->userdata, id, &st);

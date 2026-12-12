@@ -103,3 +103,47 @@ export function Progress(props) {
   content(node, props.children);
   return node;
 }
+
+// The numeric roles match ops.Choice. The app owns selection in both groups.
+function group(props, tabs) {
+  const node = root(props);
+  const axis = tabs ? "orientation" : "axis";
+  const role = () => (tabs ? 1 : 7) + (props[axis] === "horizontal" ? 1 : props[axis] === "vertical" ? 2 : 0);
+  if (axis in props) bindProp(node, "__choice", role);
+  else prop(node, "__choice", role());
+  if (tabs && ("indicatorClass" in props || "indicatorStyle" in props)) {
+    const indicator = createView();
+    prop(indicator, "__choice", 6);
+    if ("indicatorClass" in props) bindProp(indicator, "class", () =>
+      (props.indicatorClass ?? "").replace(/\binset-([xy])-|\binset-/g, (_, axis) => "m" + (axis ?? "") + "-"));
+    if ("indicatorStyle" in props) bindProp(indicator, "style", () => props.indicatorStyle);
+    insert(node, indicator);
+  }
+  // Let a sole Each or If bind directly to the group's flex container.
+  const getter = Object.getOwnPropertyDescriptor(props, "children")?.get;
+  const children = getter ? getter.call(props, node) : props.children;
+  if (children !== node) content(node, children);
+  return node;
+}
+
+function option(props, tab) {
+  const key = tab ? "selected" : "checked";
+  const state = key + "Style";
+  const active = () => !props.disabled && !!props[key];
+  const classes = () => project(props.class ?? props.className, key + ":", active());
+  const node = root(props, classes, state in props ? () =>
+    active() ? {...props.style, ...props[state]} : props.style : null);
+  bindProp(node, "__choice", () => (tab ? 4 : 10) + (props[key] ? 1 : 0));
+  prop(node, "onPress", () => {
+    if (props.disabled) return;
+    if (tab) props.onPress?.();
+    else if (!props.checked) props.onChange?.({checked: true});
+  });
+  content(node, props.children, classes);
+  return node;
+}
+
+export function Tabs(props) { return group(props, true); }
+export function Tab(props) { return option(props, true); }
+export function RadioGroup(props) { return group(props, false); }
+export function Radio(props) { return option(props, false); }

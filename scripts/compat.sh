@@ -42,6 +42,16 @@ grep -q '3 binding errors' "$tmp/imports.err"
 
 run_case tests/compat/Exports.tsx --expect-text 'Exports checked' \
   --press 'Exports checked' --expect-text 'Native handler checked'
+run_case tests/compat/Choices.tsx --expect-frame 'indicator:track 4 2 40 28' --expect-frame 'a 4 0 40 28' \
+  --press-id b --expect-text 'Selected b calls 0' --expect-frame 'indicator:track 56 2 40 28' \
+  --expect-frame 'indicator:side 2 16 4 24' --press-id radio-b --expect-text 'Selected b calls 0' \
+  --press-id radio-a --expect-text 'Selected a calls 1' --expect-frame 'indicator:side 2 0 4 16' \
+  --reduce-motion on --press-id reorder --expect-frame 'indicator:track 56 2 40 28' \
+  --press-id clear --expect-frame 'indicator:track 0 0 0 0'
+if "$app" --headless --tsx tests/compat/Choices.tsx --press-id radio-blocked 2>/dev/null; then
+  echo "Disabled radio accepted a press" >&2
+  exit 1
+fi
 run_case tests/compat/Environment.tsx --expect-frame 'tile 0 0 16 16' --expect-text 'moving 1 quiet 1' \
   --reduce-motion on --expect-text 'still 2 quiet 1' --expect-frame 'tile 0 0 32 16' \
   --screen-reader on --reduce-motion on --expect-text 'still 2 reader 2' \

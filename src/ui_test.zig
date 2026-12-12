@@ -229,11 +229,21 @@ pub const Plan = struct {
                     selector = selector["parent:".len..];
                     parents += 1;
                 }
+                const indicator = std.mem.startsWith(u8, selector, "indicator:");
+                if (indicator) selector = selector["indicator:".len..];
                 const by_text = std.mem.startsWith(u8, selector, "text:\"");
                 if (by_text) selector = selector["text:\"".len..];
                 const sep = std.mem.indexOfScalar(u8, selector, if (by_text) '"' else ' ') orelse return error.InvalidFrame;
                 var node = try find(&eng.core, selector[0..sep], false, !by_text) orelse return error.TestTargetMissing;
                 while (parents > 0) : (parents -= 1) node = eng.core.getNode(node).?.parent orelse return error.TestTargetMissing;
+                if (indicator) {
+                    for (eng.core.getNode(node).?.children.items) |child| {
+                        if (eng.core.getNode(child).?.choice == .indicator) {
+                            node = child;
+                            break;
+                        }
+                    } else return error.TestTargetMissing;
+                }
                 var args = std.mem.tokenizeScalar(u8, selector[sep + 1 ..], ' ');
                 const f = eng.core.getNode(node).?.last_frame orelse return error.MissingFrame;
                 for ([_]f32{ f.x, f.y, f.w, f.h }) |actual| {

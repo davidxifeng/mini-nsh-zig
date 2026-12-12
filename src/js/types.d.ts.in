@@ -325,6 +325,28 @@ declare module "nsh/base" {
     busy?: boolean;
   }
   export function Button(props: ButtonProps): JSX.Element;
+  export interface TabsProps extends ControlProps {
+    orientation?: "horizontal" | "vertical";
+    indicatorClass?: string;
+    indicatorStyle?: Style;
+  }
+  export interface TabProps extends ControlProps {
+    selected?: boolean;
+    selectedStyle?: Style;
+    accessibilityDescription?: string;
+  }
+  export interface RadioGroupProps extends ControlProps {
+    axis?: "horizontal" | "vertical";
+  }
+  export interface RadioProps extends Omit<ControlProps, "onPress"> {
+    checked?: boolean;
+    checkedStyle?: Style;
+    onChange?: (event: { checked: boolean }) => void;
+  }
+  export function Tabs(props: TabsProps): JSX.Element;
+  export function Tab(props: TabProps): JSX.Element;
+  export function RadioGroup(props: RadioGroupProps): JSX.Element;
+  export function Radio(props: RadioProps): JSX.Element;
   export interface SwitchProps extends ControlProps {
     checked?: boolean;
     checkedStyle?: Style;

@@ -30,6 +30,7 @@ const Node = struct {
     class_parsed: ?tailwind.ParsedClasses = null,
     inline_style: ?ops.Style = null,
     state_overrides: [4]?ops.StateStyle = .{ null, null, null, null },
+    choice: ops.Choice = .none,
     interaction: ops.InteractionState = .{},
     text_content: []u8 = &.{},
     image_src: []u8 = &.{},
@@ -460,7 +461,7 @@ pub const Core = struct {
                     defer taffy_children.deinit(self.alloc);
                     for (node.children.items) |cid| {
                         if (self.getNode(cid)) |cnode| {
-                            if (cnode.tag == .overlay) continue;
+                            if (cnode.tag == .overlay or cnode.choice == .indicator) continue;
                             try taffy_children.append(self.alloc, cnode.taffy_id);
                         }
                     }
@@ -974,6 +975,18 @@ pub const Core = struct {
                     node.input_max_length_dirty = true;
                 }
             },
+            .set_choice => |opt| {
+                const node = self.getNodeMut(opt.id) orelse return;
+                if (node.choice == opt.role) return;
+                if ((node.choice == .indicator) != (opt.role == .indicator)) {
+                    if (node.parent) |pid| {
+                        if (self.getNodeMut(pid)) |parent| parent.children_dirty = true;
+                        self.markLayoutDirtyForNode(pid);
+                    }
+                }
+                node.choice = opt.role;
+                node.events_dirty = true;
+            },
             .set_disabled => |sd| {
                 const node = self.getNodeMut(sd.id) orelse return;
                 if (node.interaction.disabled != sd.disabled) {
@@ -1046,6 +1059,44 @@ pub const Core = struct {
         }
     }
 
+    // Use this commit's layout, including wrappers. A nested tab list
+    // owns its own selection and a missing selection has no indicator.
+    fn selectedTab(self: *const Core, parent: *const Node) ?mount.Rect {
+        for (parent.children.items) |id| {
+            const child = self.getNode(id) orelse continue;
+            if (child.choice.isTabs() or child.choice == .indicator or child.style.display == .none) continue;
+            if (child.choice == .selected_tab) return self.taffy.getLayout(child.taffy_id);
+            if (child.choice == .tab) continue;
+            if (self.selectedTab(child)) |nested| {
+                const frame = self.taffy.getLayout(child.taffy_id);
+                return .{ .x = frame.x + nested.x, .y = frame.y + nested.y, .w = nested.w, .h = nested.h };
+            }
+        }
+        return null;
+    }
+
+    fn indicatorFrame(self: *const Core, node: *const Node) mount.Rect {
+        const group = self.getNode(node.parent orelse return .{}) orelse return .{};
+        if (!group.choice.isTabs()) return .{};
+        const tab = self.selectedTab(group) orelse return .{};
+        const bounds = group.last_frame orelse return .{};
+        const m = node.style.margin;
+        const vertical = group.choice == .tabs_vertical or (group.choice == .tabs and group.style.flex_direction == .column);
+        const size = if (vertical) node.style.width else node.style.height;
+        const available = if (vertical) bounds.w - m.left - m.right else bounds.h - m.top - m.bottom;
+        const cross = switch (size) {
+            .auto => available,
+            .px => |n| n,
+            .percent => |n| n * available,
+        };
+        return .{
+            .x = m.left + if (vertical) @as(f32, 0) else tab.x,
+            .y = m.top + if (vertical) tab.y else @as(f32, 0),
+            .w = @max(0, if (vertical) cross else tab.w - m.left - m.right),
+            .h = @max(0, if (vertical) tab.h - m.top - m.bottom else cross),
+        };
+    }
+
     const OriginOverride = struct { x: f32, y: f32 };
 
     fn emitSubtreeDiffs(
@@ -1058,7 +1109,7 @@ pub const Core = struct {
         force_no_transition: bool,
     ) !void {
         const node = self.getNodeMut(id) orelse return;
-        var new_frame = self.taffy.getLayout(node.taffy_id);
+        var new_frame = if (node.choice == .indicator) self.indicatorFrame(node) else self.taffy.getLayout(node.taffy_id);
         if (origin_override) |ov| {
             new_frame.x = ov.x;
             new_frame.y = ov.y;
@@ -1071,11 +1122,13 @@ pub const Core = struct {
         const size_changed = if (node.last_frame) |lf| !lf.sizeEql(new_frame) else true;
 
         if (frame_changed) {
+            const follow = node.choice == .indicator and new_frame.w > 0 and new_frame.h > 0 and
+                node.last_frame != null and node.last_frame.?.w > 0 and node.last_frame.?.h > 0;
             node.last_frame = new_frame;
             try items.append(self.alloc, .{ .frame = .{
                 .id = id,
                 .rect = new_frame,
-                .transition_ms = if (force_no_transition or self.theme.reduce_motion) 0 else node.style.transition_ms,
+                .transition_ms = if (force_no_transition or self.theme.reduce_motion) 0 else if (follow) 280 else node.style.transition_ms,
             } });
         }
 

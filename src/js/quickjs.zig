@@ -905,6 +905,11 @@ pub const QuickJsRuntime = struct {
         } }) catch {};
     }
 
+    export fn nsh_choice(userdata: ?*anyopaque, id: u32, value: c_int) void {
+        const role = std.enums.fromInt(core.ops.Choice, value) orelse return;
+        fromPtr(userdata).core.pushOp(.{ .set_choice = .{ .id = id, .role = role } }) catch {};
+    }
+
     fn cbSetDisabled(userdata: ?*anyopaque, id: u32, dis: u8) callconv(.c) void {
         const self = fromPtr(userdata);
         self.core.pushOp(.{ .set_disabled = .{ .id = id, .disabled = dis != 0 } }) catch {};
