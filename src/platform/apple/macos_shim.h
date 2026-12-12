@@ -23,6 +23,7 @@ NshMacSurface* macos_surface_create(
     const char* title,
     float width,
     float height,
+    uint8_t offscreen,
     void* userdata,
     NshMacPressCb on_press,
     NshMacHoverCb on_hover,
@@ -79,8 +80,7 @@ void macos_view_set_scroll_content_size(NshMacSurface* surface, uint32_t node_id
 void macos_view_set_hidden(NshMacSurface* surface, uint32_t node_id, uint8_t hidden);
 
 void macos_dispatch_main(NshMacMainFn fn, void* ctx);
-void macos_schedule_quit_after_ms(uint32_t ms);
-void macos_schedule_screenshot_and_quit(NshMacSurface* surface, const char* path, uint32_t delay_ms);
+uint8_t macos_finish_test(NshMacSurface* surface, const char* screenshot_path);
 void macos_run_loop(NshMacSurface* surface);
 
 #ifdef __cplusplus

@@ -16,6 +16,7 @@ const ops = core.ops;
 const reactive = core.reactive;
 const base = mini_nsh.base;
 const macos = @import("platform/apple/macos.zig");
+const ui_test = @import("ui_test.zig");
 
 const Theme = struct {
     bg: ops.Color,
@@ -123,10 +124,10 @@ pub fn main(init: std.process.Init) !void {
     const alloc = init.gpa;
     const args = try init.minimal.args.toSlice(init.arena.allocator());
 
-    var smoke_test = false;
+    var plan = ui_test.Plan{};
+    defer plan.steps.deinit(alloc);
     var dump_js = false;
     var watch_mode = false;
-    var screenshot_path: ?[:0]const u8 = null;
     var js_path: ?[:0]const u8 = null;
     var bench_path: ?[:0]const u8 = null;
     var compile_in: ?[:0]const u8 = null;
@@ -136,14 +137,21 @@ pub fn main(init: std.process.Init) !void {
     var i: usize = 1;
     while (i < args.len) : (i += 1) {
         if (std.mem.eql(u8, args[i], "--smoke-test")) {
-            smoke_test = true;
+            plan.smoke = true;
+        } else if (std.mem.eql(u8, args[i], "--headless")) {
+            plan.headless = true;
+        } else if (std.mem.eql(u8, args[i], "--press") or std.mem.eql(u8, args[i], "--expect-text")) {
+            if (i + 1 >= args.len) return error.MissingTestArgument;
+            const press = std.mem.eql(u8, args[i], "--press");
+            i += 1;
+            try plan.steps.append(alloc, if (press) .{ .press = args[i] } else .{ .expect_text = args[i] });
         } else if (std.mem.eql(u8, args[i], "--dump-js")) {
             dump_js = true;
         } else if (std.mem.eql(u8, args[i], "--watch")) {
             watch_mode = true;
         } else if (std.mem.eql(u8, args[i], "--screenshot") and i + 1 < args.len) {
             i += 1;
-            screenshot_path = args[i];
+            plan.screenshot = args[i];
         } else if (std.mem.eql(u8, args[i], "--compile") and i + 1 < args.len) {
             i += 1;
             compile_in = args[i];
@@ -164,8 +172,13 @@ pub fn main(init: std.process.Init) !void {
         } else if (std.mem.eql(u8, args[i], "--bench") and i + 1 < args.len) {
             i += 1;
             bench_path = args[i];
+        } else {
+            std.debug.print("Unknown option or missing value: {s}\n", .{args[i]});
+            return error.InvalidArguments;
         }
     }
+    if (plan.enabled() and (watch_mode or bench_path != null or compile_in != null or dump_js))
+        return error.ConflictingTestOptions;
 
     if (bench_path) |bp| {
         const nowNs = struct {
@@ -182,47 +195,13 @@ pub fn main(init: std.process.Init) !void {
         defer alloc.free(compiled);
 
         var apple_te = macos.AppleTextEngine{};
-        const noop_sink = struct {
-            fn submit(_: *anyopaque, b: core.mount.MountBatch) void {
-                var mb = b;
-                var ate = macos.AppleTextEngine{};
-                mb.deinit(ate.engine());
-            }
-        };
-        var dummy: u8 = 0;
-        const sink = core.mount.MountSink{ .ptr = &dummy, .vtable = &.{ .submit = noop_sink.submit } };
+        const sink = ui_test.discardSink(&apple_te);
         const eng = try core.engine.Engine.init(alloc, .{ .w = 560, .h = 520 }, apple_te.engine(), sink);
         defer eng.deinit();
 
         const qjs = try mini_nsh.js.quickjs.QuickJsRuntime.init(alloc, &eng.ui);
         defer qjs.deinit();
-        eng.attachScript(qjs, struct {
-            fn onPress(ptr: ?*anyopaque, id: ops.NodeId) void {
-                const r: *mini_nsh.js.quickjs.QuickJsRuntime = @ptrCast(@alignCast(ptr.?));
-                r.dispatchPress(id);
-            }
-            fn onInput(ptr: ?*anyopaque, id: ops.NodeId, txt: []const u8) void {
-                const r: *mini_nsh.js.quickjs.QuickJsRuntime = @ptrCast(@alignCast(ptr.?));
-                r.dispatchInputChange(id, txt);
-            }
-        }.onPress, struct {
-            fn onInput(ptr: ?*anyopaque, id: ops.NodeId, txt: []const u8) void {
-                const r: *mini_nsh.js.quickjs.QuickJsRuntime = @ptrCast(@alignCast(ptr.?));
-                r.dispatchInputChange(id, txt);
-            }
-        }.onInput);
-        eng.script_scroll_fn = struct {
-            fn onScroll(ptr: ?*anyopaque, id: ops.NodeId, oy: f32, vh: f32) void {
-                const r: *mini_nsh.js.quickjs.QuickJsRuntime = @ptrCast(@alignCast(ptr.?));
-                r.dispatchScroll(id, oy, vh);
-            }
-        }.onScroll;
-        eng.script_bind_list_fn = struct {
-            fn onBind(ptr: ?*anyopaque, binds: []const core.list.CellBind) void {
-                const r: *mini_nsh.js.quickjs.QuickJsRuntime = @ptrCast(@alignCast(ptr.?));
-                r.bindListCells(binds);
-            }
-        }.onBind;
+        ui_test.attach(eng, qjs);
 
         const t_mount_0 = nowNs();
         try qjs.evalBytecode(compiled);
@@ -332,18 +311,25 @@ pub fn main(init: std.process.Init) !void {
         const height: f32 = 520;
 
         var apple_te = macos.AppleTextEngine{};
-        const backend = try macos.MacosBackend.init(
+        const backend = try plan.backend(
             alloc,
             if (is_tsx) "Mini NSH (TSX + QuickJS-NG + Zig)" else "Mini NSH (QuickJS-NG + Zig)",
             width,
             height,
-            true,
         );
-        defer backend.deinit();
-
-        const eng = try core.engine.Engine.init(alloc, .{ .w = width, .h = height }, apple_te.engine(), backend.sink());
+        defer if (backend) |b| b.deinit();
+        const sink = if (backend) |b| b.sink() else ui_test.discardSink(&apple_te);
+        const eng = try core.engine.Engine.init(alloc, .{ .w = width, .h = height }, apple_te.engine(), sink);
         defer eng.deinit();
-        backend.attachEngine(eng);
+        if (backend) |b| b.attachEngine(eng);
+
+        if (plan.enabled()) {
+            const runtime = try mini_nsh.js.quickjs.QuickJsRuntime.init(alloc, &eng.ui);
+            defer runtime.deinit();
+            ui_test.attach(eng, runtime);
+            try runtime.evalBytecode(bytes);
+            return plan.run(eng, backend);
+        }
 
         const JsLaunchCtx = struct {
             alloc: std.mem.Allocator,
@@ -413,12 +399,7 @@ pub fn main(init: std.process.Init) !void {
             watch_stop.store(true, .release);
             if (watch_thread) |wt| wt.join();
         }
-        if (screenshot_path) |sp| {
-            backend.scheduleScreenshotAndQuit(sp.ptr, 450);
-        } else if (smoke_test) {
-            macos.MacosBackend.scheduleQuitAfterMs(450);
-        }
-        backend.runLoop();
+        backend.?.runLoop();
         return;
     }
 
@@ -426,18 +407,17 @@ pub fn main(init: std.process.Init) !void {
     const height: f32 = 500;
 
     var apple_te = macos.AppleTextEngine{};
-    const backend = try macos.MacosBackend.init(
+    const backend = try plan.backend(
         alloc,
         "Mini NSH (Zig + Taffy + CoreText)",
         width,
         height,
-        true,
     );
-    defer backend.deinit();
-
-    const eng = try core.engine.Engine.init(alloc, .{ .w = width, .h = height }, apple_te.engine(), backend.sink());
+    defer if (backend) |b| b.deinit();
+    const sink = if (backend) |b| b.sink() else ui_test.discardSink(&apple_te);
+    const eng = try core.engine.Engine.init(alloc, .{ .w = width, .h = height }, apple_te.engine(), sink);
     defer eng.deinit();
-    backend.attachEngine(eng);
+    if (backend) |b| b.attachEngine(eng);
 
     const count_sig = try eng.graph.createSignal(i32, 0);
     const dark_sig = try eng.graph.createSignal(bool, false);
@@ -609,7 +589,7 @@ pub fn main(init: std.process.Init) !void {
         .on_press_fn = AppState.onDec,
     });
 
-    const inc_btn_id = try base.Button.mount(&eng.ui, btn_row, .{
+    _ = try base.Button.mount(&eng.ui, btn_row, .{
         .label = "Increment (+1)",
         .container_style = struct {
             fn f(_: bool) ops.Style {
@@ -731,18 +711,15 @@ pub fn main(init: std.process.Init) !void {
         .input = input_id,
     }, InputCardBind.run);
 
-    // Start dedicated Engine thread (initial commit runs there and dispatches 1 MountBatch to main queue).
-    try eng.startThread();
-
-    if (screenshot_path) |sp| {
-        backend.scheduleScreenshotAndQuit(sp.ptr, 450);
-    } else if (smoke_test) {
-        eng.postEvent(.{ .press = inc_btn_id });
-        macos.MacosBackend.scheduleQuitAfterMs(450);
+    if (plan.enabled()) {
+        if (plan.smoke and plan.steps.items.len == 0 and plan.screenshot == null) {
+            try plan.steps.append(alloc, .{ .press = "Increment (+1)" });
+            try plan.steps.append(alloc, .{ .expect_text = "Count: 1" });
+        }
+        return plan.run(eng, backend);
     }
-
-    // Enter macOS AppKit run loop on main thread.
-    backend.runLoop();
+    try eng.startThread();
+    backend.?.runLoop();
 }
 
 fn watchProject(watch: *project.Watch, io: std.Io, entry: []const u8, lower: bool, eng: *core.engine.Engine, stop: *std.atomic.Value(bool)) void {

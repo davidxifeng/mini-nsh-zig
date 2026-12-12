@@ -82,6 +82,7 @@
 @end
 
 struct NshMacSurface {
+    BOOL offscreen;
     NSWindow* window;
     NshHostView* root_view;
     NSMutableDictionary<NSNumber*, NshHostView*>* views;
@@ -363,6 +364,7 @@ NshMacSurface* macos_surface_create(
     const char* title,
     float width,
     float height,
+    uint8_t offscreen,
     void* userdata,
     NshMacPressCb on_press,
     NshMacHoverCb on_hover,
@@ -373,10 +375,19 @@ NshMacSurface* macos_surface_create(
     NshMacResizeCb on_resize
 ) {
     [NSApplication sharedApplication];
-    [NSApp setActivationPolicy:NSApplicationActivationPolicyRegular];
-    install_standard_menus();
+    if (offscreen) {
+        if (NSApp.activationPolicy != NSApplicationActivationPolicyProhibited) {
+            [NSApp setActivationPolicy:NSApplicationActivationPolicyProhibited];
+            if (NSApp.activationPolicy != NSApplicationActivationPolicyProhibited) return NULL;
+        }
+    } else {
+        [NSApp setActivationPolicy:NSApplicationActivationPolicyRegular];
+        install_standard_menus();
+    }
 
     NshMacSurface* s = (NshMacSurface*)calloc(1, sizeof(NshMacSurface));
+    if (!s) return NULL;
+    s->offscreen = offscreen;
     s->userdata = userdata;
     s->on_press = on_press;
     s->on_hover = on_hover;
@@ -391,15 +402,25 @@ NshMacSurface* macos_surface_create(
     s->activeScrollViews = [[NSMutableSet alloc] init];
 
     NSRect frame = NSMakeRect(0, 0, (CGFloat)width, (CGFloat)height);
-    NSWindowStyleMask style = NSWindowStyleMaskTitled | NSWindowStyleMaskClosable |
-                              NSWindowStyleMaskMiniaturizable | NSWindowStyleMaskResizable;
-    NSWindow* window = [[NSWindow alloc] initWithContentRect:frame
-                                                   styleMask:style
-                                                     backing:NSBackingStoreBuffered
-                                                       defer:NO];
-    window.title = title ? [NSString stringWithUTF8String:title] : @"Mini NSH (Zig)";
-    [window setMinSize:NSMakeSize(420, 420)];
-    [window center];
+    NSWindow* window;
+    if (offscreen) {
+        // Keep a backing surface for layer scale and AppKit text fields. Never
+        // order this panel on screen, register a menu or ask for activation.
+        window = [[NSPanel alloc] initWithContentRect:frame
+            styleMask:NSWindowStyleMaskBorderless | NSWindowStyleMaskNonactivatingPanel
+            backing:NSBackingStoreBuffered defer:NO];
+        window.ignoresMouseEvents = YES;
+    } else {
+        NSWindowStyleMask style = NSWindowStyleMaskTitled | NSWindowStyleMaskClosable |
+                                  NSWindowStyleMaskMiniaturizable | NSWindowStyleMaskResizable;
+        window = [[NSWindow alloc] initWithContentRect:frame styleMask:style backing:NSBackingStoreBuffered defer:NO];
+        window.title = title ? [NSString stringWithUTF8String:title] : @"Mini NSH (Zig)";
+        [window setMinSize:NSMakeSize(420, 420)];
+        [window center];
+        g_win_delegate = [[NshWindowDelegate alloc] init];
+        g_win_delegate.surface = s;
+        window.delegate = g_win_delegate;
+    }
 
     NshHostView* root = [[NshHostView alloc] initWithFrame:NSMakeRect(0, 0, width, height)];
     root.wantsLayer = YES;
@@ -408,10 +429,6 @@ NshMacSurface* macos_surface_create(
     root.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
 
     window.contentView = root;
-
-    g_win_delegate = [[NshWindowDelegate alloc] init];
-    g_win_delegate.surface = s;
-    window.delegate = g_win_delegate;
 
     s->window = window;
     s->root_view = root;
@@ -794,7 +811,7 @@ static CVReturn macos_display_link_cb(
 }
 
 static void ensure_display_link_running(NshMacSurface* surface) {
-    if (!surface) return;
+    if (!surface || surface->offscreen) return;
     if (surface->displayLink == NULL) {
         CVDisplayLinkCreateWithActiveCGDisplays(&surface->displayLink);
         if (surface->displayLink != NULL) {
@@ -812,7 +829,7 @@ void macos_view_set_frame(NshMacSurface* surface, uint32_t node_id, float x, flo
     NshHostView* v = surface->views[@(node_id)];
     if (!v) return;
     NSRect target = NSMakeRect((CGFloat)x, (CGFloat)y, (CGFloat)w, (CGFloat)h);
-    if (transition_ms > 0 && v.hasInitialFrame) {
+    if (!surface->offscreen && transition_ms > 0 && v.hasInitialFrame) {
         v.fromFrame = v.frame;
         v.toFrame = target;
         v.animFrameStart = CACurrentMediaTime();
@@ -841,7 +858,7 @@ void macos_view_set_visual(
     NshHostView* v = surface->views[@(node_id)];
     if (!v || !v.layer) return;
 
-    if (transition_ms > 0 && v.hasInitialVisual) {
+    if (!surface->offscreen && transition_ms > 0 && v.hasInitialVisual) {
         v.fromBgR = v.hasCurBg ? v.curBgR : bg_r;
         v.fromBgG = v.hasCurBg ? v.curBgG : bg_g;
         v.fromBgB = v.hasCurBg ? v.curBgB : bg_b;
@@ -1095,33 +1112,32 @@ void macos_dispatch_main(NshMacMainFn fn, void* ctx) {
     dispatch_async_f(dispatch_get_main_queue(), ctx, fn);
 }
 
-void macos_schedule_quit_after_ms(uint32_t ms) {
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)ms * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
-        stop_app_loop_cleanly();
-    });
-}
-
-void macos_schedule_screenshot_and_quit(NshMacSurface* surface, const char* path, uint32_t delay_ms) {
-    if (!surface || !path) return;
-    NSString* outPath = [NSString stringWithUTF8String:path];
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)delay_ms * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
-        for (NSNumber* key in surface->views) {
-            commit_scroll_bounds(surface->views[key]);
-        }
-        NshHostView* root = surface->root_view;
-        [root displayIfNeeded];
-        NSBitmapImageRep* rep = [root bitmapImageRepForCachingDisplayInRect:root.bounds];
-        if (rep) {
+// Test surfaces never enter the application event loop. Capture the actual
+// view hierarchy synchronously once all requested commits have been applied.
+uint8_t macos_finish_test(NshMacSurface* surface, const char* screenshot_path) {
+    if (!surface || !surface->offscreen || surface->views.count <= 1) return 0;
+    @autoreleasepool {
+        if (screenshot_path) {
+            for (NshHostView* view in surface->views.allValues) commit_scroll_bounds(view);
+            NshHostView* root = surface->root_view;
+            [root layoutSubtreeIfNeeded];
+            [CATransaction flush];
+            [root displayIfNeeded];
+            NSBitmapImageRep* rep = [root bitmapImageRepForCachingDisplayInRect:root.bounds];
+            if (!rep) return 0;
             [root cacheDisplayInRect:root.bounds toBitmapImageRep:rep];
             NSData* png = [rep representationUsingType:NSBitmapImageFileTypePNG properties:@{}];
-            [png writeToFile:outPath atomically:YES];
+            NSString* path = [NSString stringWithUTF8String:screenshot_path];
+            if (!path || ![png writeToFile:path atomically:YES]) return 0;
         }
-        stop_app_loop_cleanly();
-    });
+        return NSApp.activationPolicy == NSApplicationActivationPolicyProhibited &&
+               !NSApp.active && !NSApp.keyWindow && !surface->window.visible &&
+               !surface->window.keyWindow && !surface->window.mainWindow;
+    }
 }
 
 void macos_run_loop(NshMacSurface* surface) {
-    if (!surface) return;
+    if (!surface || surface->offscreen) return;
     [surface->window makeKeyAndOrderFront:nil];
     [NSApp activateIgnoringOtherApps:YES];
     [NSApp run];

@@ -25,19 +25,32 @@ echo "== ReleaseFast build =="
 echo "== test =="
 "$ZIG" build test --summary all
 
-echo "== smoke =="
+echo "== headless UI =="
+app=./zig-out/bin/mini-nsh-zig
+"$app" --headless --tsx examples/Counter.tsx --expect-text "Count: 0" \
+  --press "Increment (+1)" --expect-text "Count: 1" --press Reset --expect-text "Count: 0"
+if "$app" --headless --tsx examples/Counter.tsx --press "Decrement (-1)" 2>/dev/null; then
+  echo "A disabled button accepted a press" >&2
+  exit 1
+fi
+
+echo "== offscreen AppKit =="
 "$ZIG" build smoke
 
 echo "== smoke (QuickJS) =="
 ./zig-out/bin/mini-nsh-zig --js examples/counter.js --smoke-test
 
 echo "== smoke (TSX) =="
-./zig-out/bin/mini-nsh-zig --tsx examples/Counter.tsx --dump-js >/dev/null
+./zig-out/bin/mini-nsh-zig --tsx examples/Counter.tsx --dump-js >/dev/null 2>&1
 ./zig-out/bin/mini-nsh-zig --tsx examples/Counter.tsx --smoke-test
-./zig-out/bin/mini-nsh-zig --tsx examples/Tasks.tsx --dump-js >/dev/null
+./zig-out/bin/mini-nsh-zig --tsx examples/Tasks.tsx --dump-js >/dev/null 2>&1
 ./zig-out/bin/mini-nsh-zig --tsx examples/Tasks.tsx --smoke-test
-./zig-out/bin/mini-nsh-zig --tsx examples/Showcase.tsx --dump-js >/dev/null
-./zig-out/bin/mini-nsh-zig --tsx examples/Showcase.tsx --smoke-test
+./zig-out/bin/mini-nsh-zig --tsx examples/Showcase.tsx --dump-js >/dev/null 2>&1
+mkdir -p .cache
+shot=$(mktemp .cache/showcase.XXXXXX)
+trap 'rm -f "$shot"' EXIT
+"$app" --tsx examples/Showcase.tsx --press "Open Overlay" --expect-text "Close Overlay" --screenshot "$shot"
+test -s "$shot"
 
 echo "== smoke (Bytecode) =="
 mkdir -p .cache

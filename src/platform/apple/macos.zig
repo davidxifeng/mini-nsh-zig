@@ -28,6 +28,7 @@ const macos_c = struct {
         title: [*:0]const u8,
         width: f32,
         height: f32,
+        offscreen: u8,
         userdata: ?*anyopaque,
         on_press: NshMacPressCb,
         on_hover: NshMacHoverCb,
@@ -89,8 +90,7 @@ const macos_c = struct {
     extern fn macos_view_set_scroll_content_size(surface: *NshMacSurface, node_id: u32, width: f32, height: f32) void;
     extern fn macos_view_set_hidden(surface: *NshMacSurface, node_id: u32, hidden: u8) void;
     extern fn macos_dispatch_main(fn_ptr: NshMacMainFn, ctx: ?*anyopaque) void;
-    extern fn macos_schedule_quit_after_ms(ms: u32) void;
-    extern fn macos_schedule_screenshot_and_quit(surface: *NshMacSurface, path: [*:0]const u8, delay_ms: u32) void;
+    extern fn macos_finish_test(surface: *NshMacSurface, screenshot_path: ?[*:0]const u8) u8;
     extern fn macos_run_loop(surface: *NshMacSurface) void;
 };
 
@@ -98,23 +98,25 @@ pub const MacosBackend = struct {
     alloc: std.mem.Allocator,
     surface: *macos_c.NshMacSurface,
     engine_ptr: ?*Engine = null,
-    log_batches: bool = false,
+    offscreen: bool,
     pending_mu: std.c.pthread_mutex_t = std.c.PTHREAD_MUTEX_INITIALIZER,
     pending_batches: std.ArrayList(mount.MountBatch) = .empty,
     drain_scheduled: bool = false,
     closed: bool = false,
 
-    pub fn init(alloc: std.mem.Allocator, title: [*:0]const u8, width: f32, height: f32, log_batches: bool) !*MacosBackend {
+    pub fn init(alloc: std.mem.Allocator, title: [*:0]const u8, width: f32, height: f32, offscreen: bool) !*MacosBackend {
         const b = try alloc.create(MacosBackend);
+        errdefer alloc.destroy(b);
         b.* = .{
             .alloc = alloc,
             .surface = undefined,
-            .log_batches = log_batches,
+            .offscreen = offscreen,
         };
         b.surface = macos_c.macos_surface_create(
             title,
             width,
             height,
+            @intFromBool(offscreen),
             b,
             onPressCb,
             onHoverCb,
@@ -123,7 +125,7 @@ pub const MacosBackend = struct {
             onInputCb,
             onScrollCb,
             onResizeCb,
-        ).?;
+        ) orelse return error.SurfaceCreationFailed;
         return b;
     }
 
@@ -163,12 +165,9 @@ pub const MacosBackend = struct {
         self.beginShutdown();
     }
 
-    pub fn scheduleQuitAfterMs(ms: u32) void {
-        macos_c.macos_schedule_quit_after_ms(ms);
-    }
-
-    pub fn scheduleScreenshotAndQuit(self: *MacosBackend, path: [*:0]const u8, delay_ms: u32) void {
-        macos_c.macos_schedule_screenshot_and_quit(self.surface, path, delay_ms);
+    pub fn finishTest(self: *MacosBackend, path: ?[:0]const u8) !void {
+        if (macos_c.macos_finish_test(self.surface, if (path) |p| p.ptr else null) == 0)
+            return error.OffscreenRenderFailed;
     }
 
     fn submitImpl(ptr: *anyopaque, batch: mount.MountBatch) void {
@@ -195,7 +194,8 @@ pub const MacosBackend = struct {
         _ = std.c.pthread_mutex_unlock(&self.pending_mu);
 
         if (should_schedule) {
-            macos_c.macos_dispatch_main(drainOnMainThread, self);
+            // The synchronous test stepper is already on the AppKit main thread.
+            if (self.offscreen) drainOnMainThread(self) else macos_c.macos_dispatch_main(drainOnMainThread, self);
         }
     }
 
@@ -215,7 +215,7 @@ pub const MacosBackend = struct {
 
         var te = AppleTextEngine{};
         for (local.items) |*batch| {
-            if (self.log_batches) {
+            if (!self.offscreen) {
                 std.debug.print(
                     "[MountBatch] ops={d} items={d} layout_ran={} text_measures={d} cache_hits={d}\n",
                     .{

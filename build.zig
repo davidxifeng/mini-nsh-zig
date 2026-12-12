@@ -176,13 +176,14 @@ pub fn build(b: *std.Build) void {
     if (smoke_test) {
         run_exe.addArg("--smoke-test");
     }
+    run_exe.addPassthruArgs();
     const run_step = b.step("run", "Build and run mini-nsh-zig macOS demo");
     run_step.dependOn(&run_exe.step);
 
     const smoke_exe = b.addRunArtifact(exe);
     smoke_exe.step.dependOn(b.getInstallStep());
     smoke_exe.addArg("--smoke-test");
-    const smoke_step = b.step("smoke", "Run macOS AppKit/CoreText smoke test");
+    const smoke_step = b.step("smoke", "Run offscreen macOS AppKit/CoreText smoke test");
     smoke_step.dependOn(&smoke_exe.step);
 
     const fmt_check = b.addFmt(.{
