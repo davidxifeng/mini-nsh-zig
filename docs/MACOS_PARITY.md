@@ -90,6 +90,12 @@ These checks do not exercise live focus changes, modal sheets, cross-display pos
 
 The [watch fixture](../tests/native/window/Reload.tsx) reloads two live engine threads. It edits a dependency in a temporary project, rejects a syntax error, a broken main component and a broken child component with 16 pending native reads. After each failure the original windows keep exchanging sequence numbers through the channel while reading an isolated Vault. Two successful updates then replace both VMs. The fixture checks the child diagnostic against its TSX source. As with single-window reload, application code can have effects on storage and native services before a failed mount.
 
+### Shared archive memory
+
+Run `python3 scripts/bench_archive.py "$MYMD_PLUGIN" --baseline /path/to/older-binary` on macOS. Both binaries need the same NSHB ABI and `--host-window`. The benchmark mounts two hidden surfaces with a 28 MiB binary resource in one archive. It skips decoding and GPU upload. It alternates process order after a warmup and reports median peak RSS from `/usr/bin/time -l`. On the development Mac, seven Debug runs per build measured 133.7 MiB at `3f7e16f` and 77.6 MiB with shared indexing. These figures apply to the synthetic fixture.
+
+For the original LivLiv Studio entry, use `python3 scripts/bench_archive.py "$LIVLIV_PLUGIN" --studio ../livliv-nsh --baseline /path/to/older-binary --runs 5`. The same machine measured 208.9 MiB before and 181.8 MiB after, including the hidden Metal surface, loading Kujira and drawing a frame. Each launch used the same compiled application archive with a separate, empty data directory. RSS includes native allocations and varies with the GPU driver and machine.
+
 ## Markdown documents and selection
 
 The macOS build shares markdown-rs with NSH. Zig reads borrowed syntax nodes and builds QuickJS values directly. The TSX compiler stays in Zig. TextKit uses a detached layout manager for measurement and read-only text views for selection. Plain unstyled, non-selectable text uses the CoreText path.

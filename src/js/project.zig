@@ -516,51 +516,122 @@ pub fn isProject(bytes: []const u8) bool {
     return std.mem.startsWith(u8, bytes, magic) or std.mem.startsWith(u8, bytes, bundled);
 }
 
-/// Never fall back to disk when loading an archive. As with v1, the bytecode
-/// itself must come from a trusted build of this QuickJS version.
+/// Parsed once per build. JS objects, the scratch resolver and the
+/// theme are local to each evaluation. Modules and assets are immutable.
+const Index = struct {
+    arena: std.heap.ArenaAllocator,
+    modules: std.StringArrayHashMapUnmanaged(Module),
+    store: ?*Store,
+
+    fn parse(alloc: Allocator, bytes: []const u8, owned: bool) !Index {
+        var arena = std.heap.ArenaAllocator.init(alloc);
+        errdefer arena.deinit();
+        const a = arena.allocator();
+        var modules: std.StringArrayHashMapUnmanaged(Module) = .empty;
+        var asset_offset: ?usize = null;
+        if (!isProject(bytes) or bytes.len > max_bytes) return error.InvalidArchive;
+        var rest = bytes[magic.len..];
+        if (std.mem.startsWith(u8, bytes, bundled)) {
+            if (rest.len < 4) return error.InvalidArchive;
+            const code_len = std.mem.readInt(u32, rest[0..4], .little);
+            rest = rest[4..];
+            if (code_len > max_code - magic.len or code_len > rest.len) return error.InvalidArchive;
+            asset_offset = bytes.len - rest.len + code_len;
+            rest = rest[0..code_len];
+        } else if (bytes.len > max_code) return error.InvalidArchive;
+        while (rest.len != 0) {
+            if (rest.len < 8) return error.InvalidArchive;
+            const n = std.mem.readInt(u32, rest[0..4], .little);
+            const size = std.mem.readInt(u32, rest[4..8], .little);
+            rest = rest[8..];
+            if (n == 0 or n > rest.len or size == 0 or size > rest.len - n or
+                std.mem.indexOfScalar(u8, rest[0..n], 0) != null or modules.contains(rest[0..n])) return error.InvalidArchive;
+            const name = try a.dupeSentinel(u8, rest[0..n], 0);
+            rest = rest[n..];
+            try modules.put(a, name, .{ .name = name, .bytes = rest[0..size] });
+            rest = rest[size..];
+        }
+        if (modules.count() == 0) return error.InvalidArchive;
+        const store = if (asset_offset) |offset|
+            if (owned) try Store.initOwned(alloc, bytes, offset) else try Store.init(alloc, bytes[offset..])
+        else
+            null;
+        return .{ .arena = arena, .modules = modules, .store = store };
+    }
+
+    fn deinit(self: *Index) void {
+        if (self.store) |store| store.release();
+        self.arena.deinit();
+    }
+
+    fn evaluate(self: *const Index, alloc: Allocator, rt: *anyopaque, err: []u8, core: *@import("../core/core.zig").Core) !void {
+        var scratch = std.heap.ArenaAllocator.init(alloc);
+        defer scratch.deinit();
+        // With source == null the resolver only reads the module map.
+        var graph = Graph{ .arena = scratch.allocator(), .modules = self.modules };
+        if (self.store) |store| {
+            const next = store.retain();
+            errdefer next.release();
+            if (next.appearance) |mode| {
+                const scheme = std.meta.stringToEnum(theme.Scheme, mode) orelse return error.InvalidArchive;
+                if (scheme != .system) core.theme.dark = scheme == .dark;
+            }
+            if (next.theme) |bytes_json| {
+                var bad: []const u8 = "";
+                defer alloc.free(bad);
+                try core.theme.install(alloc, bytes_json, &bad);
+            }
+            if (core.assets) |old| old.release();
+            core.assets = next;
+            graph.archive = next;
+        }
+        const hooks = Hooks{ .ctx = &graph };
+        if (qjs_rt_eval_project(rt, &hooks, graph.modules.values()[0].name.ptr, err.ptr, err.len) != 0) {
+            return error.JsEvalFailed;
+        }
+    }
+};
+
+/// Takes the allocation returned by compile or readFileAlloc. First use
+/// indexes on the engine thread. Join all users before calling deinit.
+pub const Archive = struct {
+    alloc: Allocator,
+    bytes: []const u8,
+    index: ?Index = null,
+    mu: std.c.pthread_mutex_t = std.c.PTHREAD_MUTEX_INITIALIZER,
+
+    /// Consumes bytes even if allocation fails.
+    pub fn createOwned(alloc: Allocator, bytes: []const u8) !*Archive {
+        errdefer alloc.free(bytes);
+        const self = try alloc.create(Archive);
+        self.* = .{ .alloc = alloc, .bytes = bytes };
+        return self;
+    }
+
+    pub fn destroy(self: *Archive) void {
+        if (self.index == null or self.index.?.store == null) self.alloc.free(self.bytes);
+        if (self.index) |*index| index.deinit();
+        _ = std.c.pthread_mutex_destroy(&self.mu);
+        self.alloc.destroy(self);
+    }
+
+    fn getIndex(self: *Archive) !*const Index {
+        _ = std.c.pthread_mutex_lock(&self.mu);
+        defer _ = std.c.pthread_mutex_unlock(&self.mu);
+        if (self.index == null) self.index = try Index.parse(self.alloc, self.bytes, true);
+        return &self.index.?;
+    }
+
+    pub fn evaluate(self: *Archive, rt: *anyopaque, err: []u8, core: *@import("../core/core.zig").Core) !void {
+        const index = try self.getIndex();
+        try index.evaluate(self.alloc, rt, err, core);
+    }
+};
+
+/// Borrowed archives may be released as soon as this returns. Only their
+/// asset section must be copied for the lifetime of the mounted UI.
 pub fn eval(alloc: Allocator, rt: *anyopaque, bytes: []const u8, err: []u8, core: *@import("../core/core.zig").Core) !void {
-    var arena = std.heap.ArenaAllocator.init(alloc);
-    defer arena.deinit();
-    const a = arena.allocator();
-    var graph = Graph{ .arena = a };
-    if (!isProject(bytes) or bytes.len > max_bytes) return error.InvalidArchive;
-    var rest = bytes[magic.len..];
-    if (std.mem.startsWith(u8, bytes, bundled)) {
-        if (rest.len < 4) return error.InvalidArchive;
-        const code_len = std.mem.readInt(u32, rest[0..4], .little);
-        rest = rest[4..];
-        if (code_len > max_code - magic.len or code_len > rest.len) return error.InvalidArchive;
-        const next = try Store.init(alloc, rest[code_len..]);
-        errdefer next.release();
-        if (next.appearance) |mode| {
-            const scheme = std.meta.stringToEnum(theme.Scheme, mode) orelse return error.InvalidArchive;
-            if (scheme != .system) core.theme.dark = scheme == .dark;
-        }
-        if (next.theme) |bytes_json| {
-            var bad: []const u8 = "";
-            defer alloc.free(bad);
-            try core.theme.install(alloc, bytes_json, &bad);
-        }
-        if (core.assets) |old| old.release();
-        core.assets = next;
-        graph.archive = next;
-        rest = rest[0..code_len];
-    } else if (bytes.len > max_code) return error.InvalidArchive;
-    while (rest.len != 0) {
-        if (rest.len < 8) return error.InvalidArchive;
-        const n = std.mem.readInt(u32, rest[0..4], .little);
-        const size = std.mem.readInt(u32, rest[4..8], .little);
-        rest = rest[8..];
-        if (n == 0 or n > rest.len or size == 0 or size > rest.len - n or
-            std.mem.indexOfScalar(u8, rest[0..n], 0) != null or graph.modules.contains(rest[0..n])) return error.InvalidArchive;
-        const name = try a.dupeSentinel(u8, rest[0..n], 0);
-        rest = rest[n..];
-        try graph.modules.put(a, name, .{ .name = name, .bytes = rest[0..size] });
-        rest = rest[size..];
-    }
-    if (graph.modules.count() == 0) return error.InvalidArchive;
-    const hooks = Hooks{ .ctx = &graph };
-    if (qjs_rt_eval_project(rt, &hooks, graph.modules.values()[0].name.ptr, err.ptr, err.len) != 0) {
-        return error.JsEvalFailed;
-    }
+    var index = try Index.parse(alloc, bytes, false);
+    defer index.deinit();
+    try index.evaluate(alloc, rt, err, core);
 }

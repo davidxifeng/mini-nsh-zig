@@ -303,7 +303,8 @@ pub fn main(init: std.process.Init) !void {
         const t_compile_0 = nowNs();
         const compiled = try project_options.compile(alloc, init.io, bp, !std.mem.endsWith(u8, bp, ".js"), null);
         const t_compile_1 = nowNs();
-        defer alloc.free(compiled);
+        const archive = try project.Archive.createOwned(alloc, compiled);
+        defer archive.destroy();
         if (trace != null) core.trace.build(t_compile_0, "compile", compiled.len);
 
         var apple_te = macos.AppleTextEngine{};
@@ -318,7 +319,7 @@ pub fn main(init: std.process.Init) !void {
         eng.trace = trace;
         if (trace) |t| t.begin("initial", 0);
         const t_mount_0 = nowNs();
-        try qjs.evalBytecode(compiled);
+        try qjs.evalArchive(archive);
         const init_stats = try eng.commitAndSubmit();
         const t_mount_1 = nowNs();
         try qjs.checkCallbacks();
@@ -436,8 +437,11 @@ pub fn main(init: std.process.Init) !void {
                 failure = err;
                 break :blk &.{};
             };
+        const archive = if (failure == null) try project.Archive.createOwned(alloc, bytes) else null;
         var archive_transferred = false;
-        defer if (!archive_transferred) alloc.free(bytes);
+        defer if (!archive_transferred) {
+            if (archive) |a| a.destroy();
+        };
         if (trace != null) core.trace.build(start, if (bytecode_path != null) "read" else if (failure != null) "failed" else "compile", bytes.len);
 
         const width = viewport_w;
@@ -511,11 +515,11 @@ pub fn main(init: std.process.Init) !void {
             runtime.sink = sink;
             if (window_options) |opt| try js_launch.bind(&channel, .main, runtime, opt, arena);
             if (trace) |t| t.begin("initial", 0);
-            runtime.evalBytecode(bytes) catch |err| {
+            runtime.evalArchive(archive.?) catch |err| {
                 if (backend) |b| try b.finishTest(plan.screenshot);
                 return err;
             };
-            if (window_options) |opt| return test_window.run(plan, eng, backend.?, runtime, &channel, opt, bytes, arena);
+            if (window_options) |opt| return test_window.run(plan, eng, backend.?, runtime, &channel, opt, archive.?, arena);
             return plan.run(eng, backend, runtime);
         }
 
@@ -525,7 +529,7 @@ pub fn main(init: std.process.Init) !void {
             .host_params = host_params,
             .storage = &storage,
             .alloc = alloc,
-            .code = if (failure == null) bytes else null,
+            .archive = archive,
         };
         var pair: ?@import("app_window.zig") = null;
         var hooks = launch_ctx.hooks();

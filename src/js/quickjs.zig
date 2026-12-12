@@ -720,6 +720,16 @@ pub const QuickJsRuntime = struct {
         std.debug.print("[QuickJS {s} error] {s}\n", .{ kind, detail.text() });
     }
 
+    /// For a trusted NSHB from this QuickJS version. No fallback to disk.
+    pub fn evalArchive(self: *QuickJsRuntime, archive: *project.Archive) !void {
+        if (!project.isProject(archive.bytes)) return self.evalBytecode(archive.bytes);
+        var buf: [4096]u8 = @splat(0);
+        archive.evaluate(self.qjs, &buf, self.core) catch |err| {
+            self.report("load", if (buf[0] != 0) std.mem.sliceTo(&buf, 0) else @errorName(err));
+            return err;
+        };
+    }
+
     pub fn evalBytecode(self: *QuickJsRuntime, bytes: []const u8) !void {
         var buf: [4096]u8 = @splat(0);
         return self.evalBytes(bytes, &buf) catch |err| {

@@ -39,7 +39,7 @@ const Version = struct {
         const alloc = self.primary.alloc;
         self.channel.deinit();
         if (self.secondary.child_params) |params| alloc.free(params);
-        if (self.primary.code) |code| alloc.free(code);
+        if (self.primary.archive) |archive| archive.destroy();
         self.sources.deinit(alloc);
         alloc.destroy(self);
     }
@@ -56,7 +56,7 @@ failed: bool = false,
 
 pub fn install(self: *Pair) !mini.core.engine.ScriptHooks {
     self.active = try Version.create(self.template, self.options, &self.main.engine_ptr.?.sources);
-    self.template.code = null;
+    self.template.archive = null;
     self.main.after_mount = .{ .ptr = self, .run = update };
     self.main.threaded_test = self.main.offscreen;
     return self.active.primary.hooks();
@@ -84,7 +84,7 @@ const Pending = struct {
         pair.lock();
         if (pair.child) |child| {
             pair.unlock();
-            try child.engine.reloadAndWait(next.secondary.code.?, next.secondary.hooks(), null);
+            try child.engine.reloadAndWait(next.secondary.archive.?.bytes, next.secondary.hooks(), null);
             pair.lock();
         }
         pair.active = next;
@@ -96,9 +96,12 @@ const Pending = struct {
 /// before either engine stops. A failed build leaves both VMs in place.
 pub fn reload(self: *Pair, code: []u8, sources: *Sources) !void {
     var template = self.template;
-    template.code = code;
+    template.archive = mini.js.project.Archive.createOwned(template.alloc, code) catch |err| {
+        sources.deinit(template.alloc);
+        return err;
+    };
     const next = Version.create(template, self.options, sources) catch |err| {
-        template.alloc.free(code);
+        template.archive.?.destroy();
         sources.deinit(template.alloc);
         return err;
     };

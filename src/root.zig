@@ -2330,6 +2330,52 @@ test "NSHB asset records survive source removal, preserve binary bytes and JSON 
     try testing.expectEqualStrings("\x00\xff\x02", store.files.get("asset:/data.bin").?.bytes);
 }
 
+test "shared archives keep one asset allocation alive through the last queued mount" {
+    const alloc = testing.allocator;
+    const io = testing.io;
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.writeFile(io, .{ .sub_path = "App.tsx", .data =
+        \\import { mount, Text } from "nsh";
+        \\import link from "./shared.bin?url";
+        \\if (globalThis.seen) throw Error("shared VM globals");
+        \\globalThis.seen = true;
+        \\mount(() => <Text>{link}</Text>);
+    });
+    try tmp.dir.writeFile(io, .{ .sub_path = "shared.bin", .data = "共享\x00" });
+    const entry = try tmp.dir.realPathFileAlloc(io, "App.tsx", alloc);
+    defer alloc.free(entry);
+    var mock = core.mount.MockTextEngine{};
+    var rec = RecordingSink.init(alloc);
+    defer rec.deinit(mock.engine());
+    {
+        const bytes = try js.project.compile(alloc, io, entry, true, null);
+        const archive = try js.project.Archive.createOwned(alloc, bytes);
+        defer archive.destroy();
+        const broken = try js.project.Archive.createOwned(alloc, try alloc.dupe(u8, bytes[0 .. bytes.len - 1]));
+        defer broken.destroy();
+        for (0..2) |_| {
+            const eng = try core.engine.Engine.init(alloc, .{ .w = 200, .h = 80 }, mock.engine(), rec.sink());
+            defer eng.deinit();
+            const rt = try js.quickjs.QuickJsRuntime.init(alloc, &eng.ui);
+            defer rt.deinit();
+            try testing.expectError(error.InvalidArchive, rt.evalArchive(broken));
+            try rt.evalArchive(archive);
+            try testing.expect(eng.core.assets.?.backing.ptr == bytes.ptr);
+            _ = try eng.commitAndSubmit();
+            try testing.expectEqualStrings("asset:/shared.bin", eng.core.getNode(2).?.text_content);
+        }
+        try testing.expect(rec.batches.items[0].assets == rec.batches.items[1].assets);
+    }
+    // Both VMs and the archive index have gone away. Each queued batch
+    // still owns the asset bytes, independent of its sibling's lifetime.
+    var first = rec.batches.orderedRemove(0);
+    first.deinit(mock.engine());
+    const store = rec.lastBatch().assets.?;
+    try testing.expectEqual(1, store.refs.load(.acquire));
+    try testing.expectEqualStrings("共享\x00", store.files.get("asset:/shared.bin").?.bytes);
+}
+
 test "resource imports reject malformed JSON and directory escapes" {
     const io = testing.io;
     var tmp = testing.tmpDir(.{});

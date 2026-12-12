@@ -27,7 +27,7 @@ dirs: mini.js.quickjs.Directories,
 host_params: [:0]const u8,
 storage: *mini.js.quickjs.Storage,
 alloc: std.mem.Allocator,
-code: ?[]const u8,
+archive: ?*mini.js.project.Archive,
 isolated: bool = false,
 shared_sources: ?*const core.diagnostic.Sources = null,
 child_params: ?[:0]u8 = null,
@@ -35,11 +35,19 @@ window: ?struct { channel: *Channel, options: Options, role: Channel.Role } = nu
 
 fn onStart(ctx_ptr: *anyopaque, e: *core.engine.Engine) anyerror!?*anyopaque {
     const c: *@This() = @ptrCast(@alignCast(ctx_ptr));
-    return onReload(ctx_ptr, e, c.code orelse return null);
+    return load(c, e, .{ .archive = c.archive orelse return null });
 }
 
 fn onReload(ctx_ptr: *anyopaque, e: *core.engine.Engine, new_code: []const u8) anyerror!?*anyopaque {
     const c: *@This() = @ptrCast(@alignCast(ctx_ptr));
+    // Paired reloads carry a fresh archive in their replacement hooks.
+    // Standalone reloads borrow the queue payload only during evaluation.
+    return load(c, e, if (c.window != null) .{ .archive = c.archive.? } else .{ .borrowed = new_code });
+}
+
+const Input = union(enum) { archive: *mini.js.project.Archive, borrowed: []const u8 };
+
+fn load(c: *Launch, e: *core.engine.Engine, input: Input) anyerror!?*anyopaque {
     e.assertEngineThread();
     const qjs = try Runtime.init(c.alloc, &e.ui);
     errdefer qjs.deinit();
@@ -59,7 +67,10 @@ fn onReload(ctx_ptr: *anyopaque, e: *core.engine.Engine, new_code: []const u8) a
             qjs.channel.params = c.child_params.?;
         }
     }
-    try qjs.evalBytecode(new_code);
+    switch (input) {
+        .archive => |archive| try qjs.evalArchive(archive),
+        .borrowed => |bytes| try qjs.evalBytecode(bytes),
+    }
     return qjs;
 }
 

@@ -12,7 +12,7 @@ pub const Store = struct {
     pub const alias_prefix = "nsh:export/";
     refs: std.atomic.Value(usize) = .init(1),
     alloc: Allocator,
-    backing: []u8,
+    backing: []const u8,
     aliases: std.StringHashMapUnmanaged([]const u8) = .empty,
     desktop: ?std.json.Parsed(@import("desktop.zig").Rules) = null,
     file_rules: ?std.json.Parsed(@import("file_access.zig").Rules) = null,
@@ -26,17 +26,24 @@ pub const Store = struct {
     files: std.StringHashMapUnmanaged(Asset) = .empty,
 
     pub fn init(alloc: Allocator, bytes: []const u8) !*Store {
+        const copy = try alloc.dupe(u8, bytes);
+        errdefer alloc.free(copy);
+        return initOwned(alloc, copy, 0);
+    }
+
+    /// Parse a suffix in place. Ownership of the entire allocation transfers
+    /// only on success. Mount batches can outlive the archive's module index.
+    pub fn initOwned(alloc: Allocator, backing: []const u8, offset: usize) !*Store {
+        if (offset >= backing.len) return error.InvalidArchive;
         const store = try alloc.create(Store);
         errdefer alloc.destroy(store);
-        store.* = .{ .alloc = alloc, .backing = try alloc.dupe(u8, bytes) };
-        errdefer alloc.free(store.backing);
+        store.* = .{ .alloc = alloc, .backing = backing };
         errdefer if (store.desktop) |rules| rules.deinit();
         errdefer if (store.network_config) |config| config.deinit();
         errdefer if (store.file_rules) |rules| rules.deinit();
         errdefer store.files.deinit(alloc);
         errdefer store.aliases.deinit(alloc);
-        var rest: []const u8 = store.backing;
-        if (rest.len == 0) return error.InvalidArchive;
+        var rest = store.backing[offset..];
         while (rest.len > 0) {
             if (rest.len < 8) return error.InvalidArchive;
             const n = std.mem.readInt(u32, rest[0..4], .little);

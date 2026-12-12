@@ -18,7 +18,7 @@ const Instance = struct {
     runtime: *Runtime,
     params: ?[:0]u8 = null,
 
-    fn start(main: Instance, channel: *Channel, options: Options, archive: []const u8, arena: std.mem.Allocator) !Instance {
+    fn start(main: Instance, channel: *Channel, options: Options, archive: *mini.js.project.Archive, arena: std.mem.Allocator) !Instance {
         if (!channel.open) return error.ChildWindowNotOpen;
         const alloc = main.engine.alloc;
         const w: f32 = @floatFromInt(options.width);
@@ -47,7 +47,7 @@ const Instance = struct {
         errdefer channel.disconnect();
         rt.channel.params = params;
         try bind(channel, .child, rt, options, arena);
-        try rt.evalBytecode(archive);
+        try rt.evalArchive(archive);
         return .{ .engine = engine, .surface = surface, .runtime = rt, .params = params };
     }
 
@@ -61,7 +61,7 @@ const Instance = struct {
     }
 };
 
-pub fn run(plan: ui.Plan, engine: *Engine, surface: *Surface, runtime: *Runtime, channel: *Channel, options: Options, archive: []const u8, arena: std.mem.Allocator) !void {
+pub fn run(plan: ui.Plan, engine: *Engine, surface: *Surface, runtime: *Runtime, channel: *Channel, options: Options, archive: *mini.js.project.Archive, arena: std.mem.Allocator) !void {
     const main = Instance{ .engine = engine, .surface = surface, .runtime = runtime };
     var child: ?Instance = null;
     defer if (child) |c| c.destroy(channel);
