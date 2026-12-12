@@ -2982,6 +2982,44 @@ test "quickjs: an error boundary releases nested owners and their event handlers
     }
 }
 
+test "quickjs: gpuView events respect the active VM, declared names and node lifetime" {
+    var mock = core.mount.MockTextEngine{};
+    var sink = RecordingSink.init(testing.allocator);
+    defer sink.deinit(mock.engine());
+    const eng = try core.engine.Engine.init(testing.allocator, .{ .w = 400, .h = 300 }, mock.engine(), sink.sink());
+    defer eng.deinit();
+    const qjs = try js.quickjs.QuickJsRuntime.init(testing.allocator, &eng.ui);
+    defer qjs.deinit();
+    try qjs.evalModule("meter.js",
+        \\import { gpuView, insert, remove, deleteNode } from "nsh";
+        \\const Meter = gpuView("meter", { props: [], events: ["sampleReady"] });
+        \\globalThis.samples = [];
+        \\const id = Meter({ onSampleReady({value}) { samples.push(value); } });
+        \\insert(1, id);
+        \\globalThis.unmount = () => remove(id);
+        \\globalThis.restore = () => insert(1, id);
+        \\globalThis.destroy = () => deleteNode(id);
+    );
+    _ = try eng.commitAndSubmit();
+    const sample = "[\"sampleReady\",{\"value\":1}]";
+    eng.postSurfaceEvent(1, .{ .gpu_event = .{ .id = 2, .json = try eng.alloc.dupeSentinel(u8, sample, 0) } });
+    eng.postSurfaceEvent(0, .{ .gpu_event = .{ .id = 2, .json = try eng.alloc.dupeSentinel(u8, "[\"constructor\",null]", 0) } });
+    eng.postSurfaceEvent(0, .{ .gpu_event = .{ .id = 2, .json = try eng.alloc.dupeSentinel(u8, sample, 0) } });
+    try eng.stepPending(core.trace.now() + std.time.ns_per_s);
+    try qjs.evalModule("unmount.js", "unmount();");
+    _ = try eng.commitAndSubmit();
+    eng.postSurfaceEvent(0, .{ .gpu_event = .{ .id = 2, .json = try eng.alloc.dupeSentinel(u8, sample, 0) } });
+    try eng.stepPending(core.trace.now() + std.time.ns_per_s);
+    for ([_][]const u8{ "restore();", "destroy();" }, 0..) |action, i| {
+        try qjs.evalModule(if (i == 0) "restore.js" else "destroy.js", action);
+        _ = try eng.commitAndSubmit();
+        eng.postSurfaceEvent(0, .{ .gpu_event = .{ .id = 2, .json = try eng.alloc.dupeSentinel(u8, sample, 0) } });
+        try eng.stepPending(core.trace.now() + std.time.ns_per_s);
+    }
+    try qjs.checkCallbacks();
+    try qjs.evalModule("meter-check.js", "if (samples.join(',') !== '1,1') throw Error('unexpected samples ' + samples);");
+}
+
 test "quickjs: a late shader frame cannot signal readiness for replacement source" {
     var mock = core.mount.MockTextEngine{};
     var sink = RecordingSink.init(testing.allocator);

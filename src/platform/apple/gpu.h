@@ -17,3 +17,12 @@ typedef struct {
     bool (*tick)(void*, void*, NshPresent);
     void (*remove)(void*, uint32_t);
 } NshGpuApi;
+
+// Optional mini_nsh_gpu_v2(). The prefix remains usable by v1 hosts.
+// Events are borrowed JSON [name, data] pairs in renderer emission order.
+typedef void (*NshGpuEvent)(void*, uint32_t, const uint8_t*, size_t);
+typedef bool (*NshGpuTickEvents)(void*, void*, NshPresent, NshGpuEvent);
+typedef struct {
+    NshGpuApi base;
+    NshGpuTickEvents tick_with_events;
+} NshGpuApiV2;

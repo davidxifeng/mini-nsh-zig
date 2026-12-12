@@ -13,7 +13,7 @@ static JSValue js_gpu_update(JSContext *ctx, JSValue self, int argc, JSValue *ar
     NshQjsRuntime *rt = get_rt(ctx);
     if (argc == 5) {
         if (JS_ToUint32(ctx, &token, argv[3])) return JS_EXCEPTION;
-        if (!bind_indexed(ctx, &rt->ready_handlers, id, argv[4])) token = 0;
+        if (!bind_indexed(ctx, kind == 0 ? &rt->gpu_event_handlers : &rt->ready_handlers, id, argv[4])) token = 0;
     }
     size_t len;
     const char *data = JS_ToCStringLen(ctx, &len, argv[2]);
@@ -21,6 +21,21 @@ static JSValue js_gpu_update(JSContext *ctx, JSValue self, int argc, JSValue *ar
     bool ok = nsh_gpu_update(rt->userdata, id, kind, token, data, len);
     JS_FreeCString(ctx, data);
     return ok ? JS_UNDEFINED : JS_ThrowOutOfMemory(ctx);
+}
+
+void qjs_rt_gpu_event(NshQjsRuntime *rt, uint32_t id, const char *json, size_t len) {
+    if (JS_IsUndefined(rt->gpu_event_handlers)) return;
+    JSContext *ctx = rt->ctx;
+    JSValue fn = JS_GetPropertyUint32(ctx, rt->gpu_event_handlers, id);
+    if (JS_IsFunction(ctx, fn)) {
+        JSValue arg = JS_ParseJSON(ctx, json, len, "<gpu event>");
+        JSValue result = JS_IsException(arg) ? JS_EXCEPTION : invoke_callback(ctx, fn, 1, &arg);
+        if (JS_IsException(result)) report_callback_error(ctx, "gpuView");
+        JS_FreeValue(ctx, result);
+        JS_FreeValue(ctx, arg);
+        qjs_rt_drain_jobs(rt);
+    }
+    JS_FreeValue(ctx, fn);
 }
 
 void qjs_rt_shader_ready(NshQjsRuntime *rt, uint32_t id, uint32_t token) {

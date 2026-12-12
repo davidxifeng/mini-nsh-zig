@@ -46,7 +46,7 @@ pub const functions = [_]Function{
     entry("mount", 1, "js_nsh_mount", "(root: () => JSX.Element): void"),
     entry("Canvas", 1, "js_canvas", "(props: CanvasProps): JSX.Element"),
     entry("Shader", 1, "js_shader", "(props: ShaderProps): JSX.Element"),
-    entry("gpuView", 2, "js_gpu_view", "<P extends object = {}>(name: string, spec: NativeComponentSpec<P>): Component<GpuViewProps<P>>"),
+    entry("gpuView", 2, "js_gpu_view", "<P extends object = {}, E extends object = {}>(name: string, spec: NativeComponentSpec<P, E>): Component<GpuViewProps<P, E>>"),
     entry("shadersAvailable", 0, "js_shaders_available", "(): boolean"),
     tag("View", "view", false),
     tag("Text", "text", false),

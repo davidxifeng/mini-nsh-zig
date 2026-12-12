@@ -49,9 +49,25 @@ canvas => (function (create, spread, insert, effect, update, bindUniforms, signa
         || spec.props.some(k => typeof k !== "string"))
       throw TypeError("gpuView requires a renderer name and a props array");
     const keys = [...new Set(spec.props)];
+    const handlers = Object.create(null);
+    const omitted = keys.slice();
+    if (spec.events !== undefined) {
+      if (!Array.isArray(spec.events)) throw TypeError("gpuView events must be an array");
+      for (const event of spec.events) {
+        if (typeof event !== "string" || !event) throw TypeError("invalid gpuView event");
+        const prop = "on" + event[0].toUpperCase() + event.slice(1);
+        handlers[event] = prop;
+        omitted.push(prop);
+      }
+    }
     return props => {
-      const node = host(props, keys);
-      update(node, 0, name);
+      const node = host(props, omitted);
+      if (omitted.length !== keys.length) {
+        update(node, 0, name, 1, ([event, data]) => {
+          const prop = handlers[event];
+          if (prop) props[prop]?.(data);
+        });
+      } else update(node, 0, name);
       bind(node, () => {
         const values = Object.create(null);
         for (const key of keys) values[key] = props[key];

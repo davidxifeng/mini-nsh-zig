@@ -253,6 +253,7 @@ pub const Core = struct {
     tasks: @import("tasks.zig").Scheduler = .{},
     timing: ?*trace.Phases = null,
     image_load: ?struct { ptr: *anyopaque, run: *const fn (*anyopaque, ops.ImageLoad) void } = null,
+    gpu_event: ?struct { ptr: *anyopaque, run: *const fn (*anyopaque, ops.NodeId, [:0]const u8) void } = null,
     shader_ready: ?struct { ptr: *anyopaque, run: *const fn (*anyopaque, ops.NodeId, u32) void } = null,
     touch_action: ?struct { ptr: *anyopaque, run: *const fn (*anyopaque, Touch, []const Touch) void } = null,
     layout_event: ?struct { ptr: *anyopaque, queue: *const fn (*anyopaque, u32, mount.Rect) anyerror!void } = null,

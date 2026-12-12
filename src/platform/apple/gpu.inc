@@ -2,9 +2,16 @@
 // renderer state are private to each surface and allocated on first use.
 static NSMutableArray<NSValue *> *gpuApis;
 
-void macos_gpu_register(const NshGpuApi *api) {
+static NSMutableSet<NSValue *> *gpuEventApis;
+
+void macos_gpu_register(const NshGpuApi *api, bool events) {
     if (!gpuApis) gpuApis = [NSMutableArray array];
-    [gpuApis addObject:[NSValue valueWithPointer:api]];
+    NSValue *key = [NSValue valueWithPointer:api];
+    [gpuApis addObject:key];
+    if (events) {
+        if (!gpuEventApis) gpuEventApis = [NSMutableSet set];
+        [gpuEventApis addObject:key];
+    }
 }
 
 bool macos_gpu_available(void) {
@@ -18,6 +25,7 @@ bool macos_gpu_available(void) {
 @interface NshGpuDriver : NSObject {
 @public
     const NshGpuApi *api;
+    NshGpuTickEvents tickEvents;
     void *context;
 }
 @end
@@ -47,6 +55,7 @@ void macos_gpu_set(NshMacSurface *s, uint32_t node, uint8_t kind, uint32_t token
     NshHostView *v = s->views[key];
     if (!v) return;
     if (kind == 1) v.shaderReadyToken = token;
+    if (kind == 0) v.gpuListens = token != 0;
     NshGpuDriver *driver = s->gpuViews[key];
     if (driver) {
         if (driver->api->set(driver->context, node, kind, data, len) && s->offscreen && kind != 3)
@@ -59,6 +68,8 @@ void macos_gpu_set(NshMacSurface *s, uint32_t node, uint8_t kind, uint32_t token
         if (!driver) {
             driver = [NshGpuDriver new];
             driver->api = value.pointerValue;
+            if ([gpuEventApis containsObject:value])
+                driver->tickEvents = ((const NshGpuApiV2 *)driver->api)->tick_with_events;
             driver->context = driver->api->open(s->offscreen);
             if (!driver->context) continue;
         }
@@ -118,6 +129,12 @@ static BOOL gpu_visible(NshMacSurface *s, NshHostView *v) {
         (s->offscreen || (v.window.occlusionState & NSWindowOcclusionStateVisible));
 }
 
+extern void nsh_macos_gpu_event(void *, uint32_t, const uint8_t *, size_t);
+static void gpu_event(void *ptr, uint32_t node, const uint8_t *bytes, size_t size) {
+    NshMacSurface *s = ptr;
+    if (s->views[@(node)].gpuListens) nsh_macos_gpu_event(s->userdata, node, bytes, size);
+}
+
 static BOOL gpu_tick(NshMacSurface *s) {
     BOOL pending = NO;
     [CATransaction begin];
@@ -132,7 +149,10 @@ static BOOL gpu_tick(NshMacSurface *s) {
     }
     for (NSValue *key in s->gpuDrivers) {
         NshGpuDriver *driver = s->gpuDrivers[key];
-        pending |= driver->api->tick(driver->context, s, gpu_present);
+        if (driver->tickEvents)
+            pending |= driver->tickEvents(driver->context, s, gpu_present, gpu_event);
+        else
+            pending |= driver->api->tick(driver->context, s, gpu_present);
     }
     [CATransaction commit];
     return pending;

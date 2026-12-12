@@ -19,6 +19,7 @@ use std::{
     time::Instant,
 };
 
+type Event = extern "C" fn(Ptr, u32, *const u8, usize);
 type Present = extern "C" fn(Ptr, u32, *const (), *const u8, u32, u32, u32);
 #[repr(C)]
 pub struct Api {
@@ -28,6 +29,7 @@ pub struct Api {
     resize: extern "C" fn(&mut Surface, u32, f32, f32, f32, bool),
     tick: extern "C" fn(&mut Surface, Ptr, Present) -> bool,
     remove: extern "C" fn(&mut Surface, u32),
+    tick_with_events: extern "C" fn(&mut Surface, Ptr, Present, Option<Event>) -> bool,
 }
 
 #[unsafe(no_mangle)]
@@ -39,7 +41,13 @@ pub extern "C" fn mini_nsh_gpu_v1() -> &'static Api {
         resize,
         tick,
         remove,
+        tick_with_events,
     }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn mini_nsh_gpu_v2() -> &'static Api {
+    mini_nsh_gpu_v1()
 }
 
 type Props = Map<String, Value>;
@@ -50,7 +58,11 @@ struct Surface {
     registry: Registry,
     readback: bool,
     views: GpuViews,
-    props: HashMap<u32, Props>,
+    // A new VM can reuse a Zig node id while the old render thread still
+    // has messages in flight. Renderer ids are unique across those mounts.
+    props: HashMap<u32, (u32, Props)>,
+    nodes: HashMap<u32, u32>,
+    next_renderer: u32,
     shaders: HashMap<u32, Fill>,
     device: Arc<OnceLock<Option<Renderer>>>,
     compiler: Option<mpsc::Sender<Job>>,
@@ -75,6 +87,8 @@ extern "C" fn open(readback: bool) -> *mut Surface {
         readback,
         views: GpuViews::new(PixelFormat::Rgba),
         props: HashMap::new(),
+        nodes: HashMap::new(),
+        next_renderer: 0,
         shaders: HashMap::new(),
         device: Arc::default(),
         compiler: None,
@@ -198,12 +212,18 @@ unsafe extern "C" fn set(s: &mut Surface, id: u32, kind: u8, bytes: *const u8, l
     };
     match kind {
         0 => {
-            let Some(src) = s.registry.registered_gpu_renderer(text) else {
+            let Some(src) = s.registry.registered_gpu_renderer(text).cloned() else {
                 return false;
             };
-            s.views.set(id, Some(src.clone()));
-            s.views.show_on_surfaces(id, !s.readback);
-            s.props.insert(id, Props::new());
+            let Some(renderer) = s.next_renderer.checked_add(1) else {
+                return false;
+            };
+            s.next_renderer = renderer;
+            remove(s, id);
+            s.views.set(renderer, Some(src));
+            s.views.show_on_surfaces(renderer, !s.readback);
+            s.nodes.insert(renderer, id);
+            s.props.insert(id, (renderer, Props::new()));
         }
         1 => return s.compile(id, text),
         2 => {
@@ -218,7 +238,7 @@ unsafe extern "C" fn set(s: &mut Surface, id: u32, kind: u8, bytes: *const u8, l
                 fill.samples.resize(count, 0.);
                 fill.props = props;
                 fill.dirty = true;
-            } else if let Some(old) = s.props.get_mut(&id) {
+            } else if let Some((renderer, old)) = s.props.get_mut(&id) {
                 let mut diff = Vec::new();
                 for (name, value) in &props {
                     if old.get(name) != Some(value) {
@@ -230,7 +250,7 @@ unsafe extern "C" fn set(s: &mut Surface, id: u32, kind: u8, bytes: *const u8, l
                         diff.push((Arc::from(name.as_str()), None));
                     }
                 }
-                s.views.set_props(id, &diff);
+                s.views.set_props(*renderer, &diff);
                 *old = props;
             } else {
                 return false;
@@ -249,13 +269,22 @@ extern "C" fn resize(s: &mut Surface, id: u32, w: f32, h: f32, scale: f32, hidde
     if let Some(fill) = s.shaders.get_mut(&id) {
         fill.hidden = hidden;
         fill.view.set_size(size, scale);
-    } else {
-        s.views.set_size(id, size, scale);
-        s.views.set_hidden(id, hidden);
+    } else if let Some(&(renderer, _)) = s.props.get(&id) {
+        s.views.set_size(renderer, size, scale);
+        s.views.set_hidden(renderer, hidden);
     }
 }
 
 extern "C" fn tick(s: &mut Surface, ctx: Ptr, present: Present) -> bool {
+    tick_with_events(s, ctx, present, None)
+}
+
+extern "C" fn tick_with_events(
+    s: &mut Surface,
+    ctx: Ptr,
+    present: Present,
+    emit: Option<Event>,
+) -> bool {
     let pixels = |id, f: &Frame| {
         present(
             ctx,
@@ -273,17 +302,27 @@ extern "C" fn tick(s: &mut Surface, ctx: Ptr, present: Present) -> bool {
     };
     let mut changed = Vec::new();
     s.views.tick(|id| changed.push(id));
-    for id in changed {
+    for renderer in changed {
+        let Some(&id) = s.nodes.get(&renderer) else {
+            continue;
+        };
         if s.views
-            .with_surface(id, |io| {
+            .with_surface(renderer, |io| {
                 present(ctx, id, std::ptr::from_ref(io).cast(), null(), 0, 0, 0)
             })
             .is_none()
         {
-            s.views.with_frame(id, |f| pixels(id, f));
+            s.views.with_frame(renderer, |f| pixels(id, f));
         }
     }
-    let _ = s.views.take_events();
+    for (renderer, name, data) in s.views.take_events() {
+        if let Some(emit) = emit
+            && let Some(&id) = s.nodes.get(&renderer)
+            && let Ok(bytes) = serde_json::to_vec(&(name.as_ref(), data))
+        {
+            emit(ctx, id, bytes.as_ptr(), bytes.len());
+        }
+    }
     let mut more = s.views.wants_frame();
     let now = Instant::now();
     for (&id, fill) in &mut s.shaders {
@@ -326,7 +365,9 @@ extern "C" fn tick(s: &mut Surface, ctx: Ptr, present: Present) -> bool {
 }
 
 extern "C" fn remove(s: &mut Surface, id: u32) {
-    s.views.remove(id);
-    s.props.remove(&id);
+    if let Some((renderer, _)) = s.props.remove(&id) {
+        s.nodes.remove(&renderer);
+        s.views.remove(renderer);
+    }
     s.shaders.remove(&id);
 }

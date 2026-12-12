@@ -458,9 +458,22 @@ pub const MacosBackend = struct {
         }
     }
 
+    export fn nsh_macos_gpu_event(userdata: ?*anyopaque, id: u32, data: [*]const u8, len: usize) void {
+        const self: *MacosBackend = @ptrCast(@alignCast(userdata.?));
+        if (self.engine_ptr) |eng| {
+            const json = eng.alloc.dupeSentinel(u8, data[0..len], 0) catch return;
+            eng.postSurfaceEvent(self.generation, .{ .gpu_event = .{ .id = id, .json = json } });
+            if (self.offscreen) self.test_ready = true;
+        }
+    }
+
     pub fn testGpuFrame(self: *MacosBackend) !void {
         self.test_wait_shader = false;
         if (!macos_c.macos_gpu_snapshot(self.surface)) return error.OffscreenRenderFailed;
+        try self.drainGpuEvents();
+    }
+
+    fn drainGpuEvents(self: *MacosBackend) !void {
         // Run callbacks outside the borrowed frame and renderer iteration.
         // They can remove this layer or change its source immediately.
         if (self.test_ready) {
@@ -477,6 +490,7 @@ pub const MacosBackend = struct {
             3 => return error.GpuFrameTimeout,
             else => return error.MissingGpuFrame,
         }
+        try self.drainGpuEvents();
         std.debug.print("[gpu] sample={s} node={d} coverage={d} center_x={d} center_y={d}\n", .{ name, values[0], values[1], values[2], values[3] });
     }
 

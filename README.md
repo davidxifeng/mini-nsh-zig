@@ -306,9 +306,22 @@ On macOS a display link updates layer opacity and ordered transforms without inv
 
 ## GPU rendering on macOS
 
-The optional `mini_nsh_gpu_v1` provider ships inside the native adapter. The build script enables it for crates with a direct `nsh-gpu` dependency. Use `--gpu` to include it in another compatible adapter or `--no-gpu` to omit it. The Zig compiler and engine need no Rust shader dependency. The adapter uses the compatible NSH renderer from `nsh-engine` with its JS features disabled. Its registry, model handles and wgpu objects stay inside the same dylib.
+The optional GPU provider ships inside the native adapter. It exports `mini_nsh_gpu_v2` for renderer events and keeps the `mini_nsh_gpu_v1` entry for older hosts. The build script enables it for crates with a direct `nsh-gpu` dependency. Use `--gpu` to include it in another compatible adapter or `--no-gpu` to omit it. The Zig compiler and engine need no Rust shader dependency. The adapter uses the compatible NSH renderer from `nsh-engine` with its JS features disabled. Its registry, model handles and wgpu objects stay inside the same dylib.
 
-`gpuView(name, {props})` produces a component for a registered renderer. Named props go to the renderer as JSON, with unchanged props skipped. `Shader` draws a WGSL fill with a `shade(uv: vec2f) -> vec4f` function, numeric, color or array uniforms, and optional `paused`. Source changes compile on a worker. `onReady()` fires once when the current source delivers its first frame. The engine ignores late notifications after source changes or reloads. Uniform updates leave the source intact. Check `shadersAvailable()` for a linked provider and a system Metal device. With no provider or matching renderer, the view still hosts its children. Top-level numeric uniforms accept animated expressions. The adapter maps names to NSH shader slots once and receives packed float samples on changes. Rebuild existing GPU adapters for this operation. Shader effects that sample content, animated colors and renderer events remain pending.
+`gpuView<P, E>(name, {props, events})` produces a component for a registered renderer. Named props go to the renderer as JSON, with unchanged props skipped. The optional `events` list maps renderer messages to typed callbacks. For example, a renderer calling `frame.emit("cycle", json!({ "count": cycles }))` can update a signal like this.
+
+```tsx
+const Pulse = gpuView<{ period: number }, { cycle: { count: number } }>(
+  "rust-exports.pulse", { props: ["period"], events: ["cycle"] }
+);
+const cycles = signal(0);
+mount(() => <Pulse period={2} style={{width: 120, height: 80}}
+  onCycle={event => cycles.set(event.count)} />);
+```
+
+Rebuild a v1 adapter to receive events. The engine batches callbacks in emission order and ignores messages for detached nodes and previous VM generations.
+
+`Shader` draws a WGSL fill with a `shade(uv: vec2f) -> vec4f` function, numeric, color or array uniforms, and optional `paused`. Source changes compile on a worker. `onReady()` fires once when the current source delivers its first frame. The engine ignores late notifications after source changes or reloads. Uniform updates leave the source intact. Check `shadersAvailable()` for a linked provider and a system Metal device. With no provider or matching renderer, the view still hosts its children. Top-level numeric uniforms accept animated expressions. The adapter maps names to NSH shader slots once and receives packed float samples on changes. Rebuild existing GPU adapters for this operation. Shader effects that sample content, animated colors and animated renderer props remain pending.
 
 AppKit drives visible layers with the display link, uses shared IOSurface frames where available and keeps the device warm across mode switches. Snapshot tests use RGBA readback. To run the [GPU probe](scripts/gpu.py), use a Mac with Metal, Clang and Python with Pillow. These commands run with no active window.
 
@@ -316,6 +329,8 @@ AppKit drives visible layers with the display link, uses shared IOSurface frames
 livliv=$(python3 scripts/build_native.py ../livliv-nsh/ext/livliv-nsh-native)
 python3 scripts/gpu.py "$livliv" --studio ../livliv-nsh --output .cache/studio
 python3 scripts/graphics.py --sakura ../sakura --gpu "$livliv"
+probe=$(python3 scripts/build_native.py tests/native/gpu-events)
+python3 scripts/gpu_events.py "$probe"
 ```
 
 The probe checks both frame paths, paused updates, handle release, resizing, layer order, uniform updates and the actual Studio application. Omit `--studio` for just the adapter and isolated component tests. No camera or microphone is needed.

@@ -736,10 +736,14 @@ declare module "nsh" {
     /** Once when the current source first draws. */
     onReady?: () => void;
   }
-  export interface NativeComponentSpec<P> {
+  export type NativeEventHandlers<E> = {
+    [K in keyof E & string as `on${Capitalize<K>}`]?: (data: E[K]) => void;
+  };
+  export interface NativeComponentSpec<P, E = {}> {
     props: readonly (keyof P & string)[];
+    events?: readonly (keyof E & string)[];
   }
-  export type GpuViewProps<P> = ViewProps & P;
+  export type GpuViewProps<P, E = {}> = ViewProps & P & NativeEventHandlers<E>;
   type TextValue = string | number | null | undefined;
   type TextChild = TextValue | JSX.Element | (() => TextValue);
   export interface TextProps extends CommonProps<TextStyle, TextRef> {
@@ -996,7 +1000,7 @@ declare module "nsh" {
   export function mount(root: () => JSX.Element): void;
   export function Canvas(props: CanvasProps): JSX.Element;
   export function Shader(props: ShaderProps): JSX.Element;
-  export function gpuView<P extends object = {}>(name: string, spec: NativeComponentSpec<P>): Component<GpuViewProps<P>>;
+  export function gpuView<P extends object = {}, E extends object = {}>(name: string, spec: NativeComponentSpec<P, E>): Component<GpuViewProps<P, E>>;
   export function shadersAvailable(): boolean;
   export function View(props: ViewProps): JSX.Element;
   export function Text(props: TextProps): JSX.Element;

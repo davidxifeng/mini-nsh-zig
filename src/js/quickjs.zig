@@ -410,7 +410,7 @@ export fn nsh_keys_remove(userdata: ?*anyopaque, id: u32) void {
 }
 
 const mac_gpu = @import("builtin").os.tag == .macos and !@import("builtin").is_test;
-extern fn macos_gpu_register(api: *const anyopaque) void;
+extern fn macos_gpu_register(api: *const anyopaque, events: bool) void;
 extern fn macos_gpu_available() bool;
 
 export fn nsh_shaders_available() bool {
@@ -435,8 +435,9 @@ pub fn registerNative(path: [:0]const u8) !void {
         return error.InvalidNativeModule;
     }
     if (mac_gpu) {
-        if (lib.lookup(PluginLoader, "mini_nsh_gpu_v1")) |provider| {
-            if (provider()) |api| macos_gpu_register(api);
+        const events = lib.lookup(PluginLoader, "mini_nsh_gpu_v2");
+        if (events orelse lib.lookup(PluginLoader, "mini_nsh_gpu_v1")) |provider| {
+            if (provider()) |api| macos_gpu_register(api, events != null);
         }
     }
 }
@@ -683,6 +684,7 @@ extern fn qjs_rt_remove_handlers(rt: *NshQjsRuntime, node_id: u32) void;
 extern fn qjs_rt_dispatch_press(rt: *NshQjsRuntime, node_id: u32) void;
 extern fn qjs_rt_animation_reply(rt: *NshQjsRuntime, token: u32, value: f64, finished: bool) void;
 extern fn qjs_rt_image_load(rt: *NshQjsRuntime, id: u32, phase: u8, width: f64, height: f64) void;
+extern fn qjs_rt_gpu_event(rt: *NshQjsRuntime, id: u32, json: [*:0]const u8, len: usize) void;
 extern fn qjs_rt_shader_ready(rt: *NshQjsRuntime, id: u32, token: u32) void;
 extern fn qjs_rt_touch(rt: *NshQjsRuntime, event: *const core.touch.Event, history: [*]const core.touch.Event, count: usize, path: [*]const u32, len: usize) void;
 extern fn qjs_rt_splitter(rt: *NshQjsRuntime, id: u32, action: u8) void;
@@ -810,6 +812,7 @@ pub const QuickJsRuntime = struct {
         self.core.key_command = .{ .ptr = self, .run = keyCommand };
         self.core.animation_reply = .{ .ptr = self, .run = animationReply };
         self.core.image_load = .{ .ptr = self, .run = imageLoad };
+        self.core.gpu_event = .{ .ptr = self, .run = gpuEvent };
         self.core.shader_ready = .{ .ptr = self, .run = shaderReady };
         self.core.touch_action = .{ .ptr = self, .run = touchAction };
         self.core.splitter_action = .{ .ptr = self, .run = splitterAction };
@@ -850,6 +853,7 @@ pub const QuickJsRuntime = struct {
         self.core.key_command = null;
         self.core.animation_reply = null;
         self.core.image_load = null;
+        self.core.gpu_event = null;
         self.core.shader_ready = null;
         self.core.touch_action = null;
         self.touch_path.deinit(self.alloc);
@@ -1063,6 +1067,10 @@ pub const QuickJsRuntime = struct {
 
     fn imageLoad(ptr: *anyopaque, event: ops.ImageLoad) void {
         qjs_rt_image_load(fromPtr(ptr).qjs, event.id, @backingInt(event.phase), event.width, event.height);
+    }
+
+    fn gpuEvent(ptr: *anyopaque, id: u32, json: [:0]const u8) void {
+        qjs_rt_gpu_event(fromPtr(ptr).qjs, id, json.ptr, json.len);
     }
 
     fn shaderReady(ptr: *anyopaque, id: u32, token: u32) void {
