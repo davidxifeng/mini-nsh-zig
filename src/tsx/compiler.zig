@@ -867,13 +867,17 @@ const Parser = struct {
             if (isIdentStart(c) or c == ';') try self.mark(out);
             if (isIdentStart(c)) {
                 const parameter = (scope == '(' or scope == 'P') and (prev == '(' or prev == ',');
+                // A call in a field initializer can also end in ");".
+                // Probe overloads only at the beginning of a class member.
+                const field = in_class and (prev == '{' or prev == ';' or prev == '}' or
+                    (prev != '.' and !self.jsx_allowed and std.mem.indexOfAny(u8, self.src[gap..self.pos], "\r\n") != null));
                 var property = false;
-                if (in_class or (scope == 'P' and parameter)) {
+                if (field or (scope == 'P' and parameter)) {
                     while (self.modifier()) property = true;
                 }
                 const ident = self.word();
                 if (scope == 'P' and property) try props.append(self.alloc, ident);
-                if (in_class) {
+                if (field) {
                     var probe = self.*;
                     try probe.skipWsAndComments(null);
                     if (probe.peek() == '(' or probe.peek() == '<') {
@@ -915,7 +919,6 @@ const Parser = struct {
                 } else _ = self.tryStripCallTypeArgs();
                 // Only bindings can have type annotations. Object properties
                 // and ternary alternatives must keep their colons.
-                const field = in_class and (prev == '{' or prev == ';' or prev == '}');
                 if (binding or parameter or field) {
                     const save = self.pos;
                     self.skipWs();

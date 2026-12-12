@@ -11,8 +11,9 @@ export function show(n: number | string): string
 }
 
 class Base<T> {
+  readonly suffix = show("!");
   constructor(public readonly title: T, private n: number = 4) {}
-  label() { return this.title + show(this.n); }
+  label() { return this.title + show(this.n) + this.suffix; }
 }
 export class Count extends Base<string> {
   constructor(value: number);

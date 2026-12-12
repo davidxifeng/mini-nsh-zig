@@ -23,7 +23,7 @@ run_case tests/compat/Syntax.tsx --expect-text '(draft)' --expect-text ready --p
   --expect-text updated --expect-text 'Count 2' --expect-absent ready
 run_case tests/compat/Assertions.tsx --expect-text READY --press-id assertions --expect-text ready
 run_case tests/compat/Generics.tsx --expect-text ready5 --press-id generic --expect-text ready6
-run_case tests/compat/Declarations.tsx --expect-text "Count 4/5"
+run_case tests/compat/Declarations.tsx --expect-text "Count 4!/5"
 run_case tests/compat/RuntimeTypes.tsx --expect-text Increment --expect-text ready/Next/6/1/undefined --expect-text 1 \
   --press-id next --expect-text ready/Next/6/2/undefined --expect-text 2
 run_case tests/compat/Templates.tsx --expect-text 'Static & shared' --expect-text Nested \
