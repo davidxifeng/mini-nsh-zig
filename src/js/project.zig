@@ -1,6 +1,7 @@
 //! Static ES module projects. QuickJS walks imports, Zig owns resolution, TSX
 //! lowering, watch inputs and the portable names in the bytecode archive.
 const std = @import("std");
+const diag = @import("../core/diagnostic.zig");
 const tsx = @import("../tsx/compiler.zig");
 const Allocator = std.mem.Allocator;
 const path = std.fs.path;
@@ -55,6 +56,9 @@ const Source = struct {
     io: std.Io,
     root: []const u8,
     watch: ?*Watch,
+    alloc: Allocator,
+    report: *diag.Report,
+    sources: ?*diag.Sources,
 };
 
 const Module = struct {
@@ -79,7 +83,16 @@ const Graph = struct {
         if (!std.mem.startsWith(u8, real, src.root) or
             (src.root.len > 1 and (real.len <= src.root.len or real[src.root.len] != '/'))) return error.OutsideProject;
         const raw = try cwd().readFileAllocOptions(src.io, real, self.arena, .limited(4 * 1024 * 1024), .of(u8), 0);
-        const code = if (lower) try self.arena.dupeSentinel(u8, try tsx.compile(self.arena, raw), 0) else raw;
+        var offset: usize = 0;
+        var anchors: std.ArrayList(diag.Anchor) = .empty;
+        const code = if (lower) blk: {
+            const js = tsx.compileLocated(self.arena, raw, &offset, if (src.sources != null) &anchors else null) catch |err| {
+                src.report.syntax(name, raw, offset, err);
+                return err;
+            };
+            break :blk try self.arena.dupeSentinel(u8, js, 0);
+        } else raw;
+        if (src.sources) |sources| try sources.put(src.alloc, name, raw, lower, anchors.items);
         const key = try self.arena.dupeSentinel(u8, name, 0);
         try self.modules.put(self.arena, key, .{ .name = key, .source = code });
         return key;
@@ -137,6 +150,19 @@ const Graph = struct {
 /// v1 remains the single-module format. v2 stores records in discovery order
 /// (entry first): name length, bytecode length (u32 LE), name, bytecode.
 pub fn compile(alloc: Allocator, io: std.Io, entry: []const u8, lower: bool, watch: ?*Watch) ![]u8 {
+    var report = diag.Report{};
+    return build(alloc, io, entry, lower, watch, null, &report);
+}
+
+pub fn build(alloc: Allocator, io: std.Io, entry: []const u8, lower: bool, watch: ?*Watch, sources: ?*diag.Sources, report: *diag.Report) ![]u8 {
+    return buildImpl(alloc, io, entry, lower, watch, sources, report) catch |err| {
+        if (report.len == 0) report.append("{s}: {s}", .{ entry, @errorName(err) });
+        std.debug.print("[compile] {s}\n", .{report.text()});
+        return err;
+    };
+}
+
+fn buildImpl(alloc: Allocator, io: std.Io, entry: []const u8, lower: bool, watch: ?*Watch, sources: ?*diag.Sources, report: *diag.Report) ![]u8 {
     var arena = std.heap.ArenaAllocator.init(alloc);
     defer arena.deinit();
     const a = arena.allocator();
@@ -145,12 +171,12 @@ pub fn compile(alloc: Allocator, io: std.Io, entry: []const u8, lower: bool, wat
         try w.record(io, entry);
     }
     const root = try cwd().realPathFileAlloc(io, path.dirname(entry) orelse ".", a);
-    var graph = Graph{ .arena = a, .source = .{ .io = io, .root = root, .watch = watch } };
+    var graph = Graph{ .arena = a, .source = .{ .io = io, .root = root, .watch = watch, .alloc = alloc, .report = report, .sources = sources } };
     const key = try graph.addFile(path.basename(entry), lower);
     const hooks = Hooks{ .ctx = &graph, .save = Graph.save };
-    var err: [512]u8 = @splat(0);
+    var err: [4096]u8 = @splat(0);
     if (qjs_compile_project(&hooks, key.ptr, &err, err.len) != 0) {
-        std.debug.print("[compile] {s}: {s}\n", .{ entry, std.mem.sliceTo(&err, 0) });
+        if (report.len == 0) report.exception(std.mem.sliceTo(&err, 0), sources);
         return graph.failure orelse error.JsCompileFailed;
     }
     const modules = graph.modules.values();
@@ -177,7 +203,7 @@ pub fn isProject(bytes: []const u8) bool {
 
 /// Never fall back to disk when loading an archive. As with v1, the bytecode
 /// itself must come from a trusted build of this QuickJS version.
-pub fn eval(alloc: Allocator, rt: *anyopaque, bytes: []const u8) !void {
+pub fn eval(alloc: Allocator, rt: *anyopaque, bytes: []const u8, err: []u8) !void {
     var arena = std.heap.ArenaAllocator.init(alloc);
     defer arena.deinit();
     const a = arena.allocator();
@@ -198,9 +224,7 @@ pub fn eval(alloc: Allocator, rt: *anyopaque, bytes: []const u8) !void {
     }
     if (graph.modules.count() == 0) return error.InvalidArchive;
     const hooks = Hooks{ .ctx = &graph };
-    var err: [512]u8 = @splat(0);
-    if (qjs_rt_eval_project(rt, &hooks, graph.modules.values()[0].name.ptr, &err, err.len) != 0) {
-        std.debug.print("[project] {s}\n", .{std.mem.sliceTo(&err, 0)});
+    if (qjs_rt_eval_project(rt, &hooks, graph.modules.values()[0].name.ptr, err.ptr, err.len) != 0) {
         return error.JsEvalFailed;
     }
 }

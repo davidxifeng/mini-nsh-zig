@@ -130,6 +130,7 @@ const NshJsHostCallbacks = extern struct {
     owner_create: *const fn (?*anyopaque) callconv(.c) u32,
     owner_enter: *const fn (?*anyopaque, u32) callconv(.c) u32,
     owner_leave: *const fn (?*anyopaque, u32) callconv(.c) void,
+    report_error: *const fn (?*anyopaque, [*:0]const u8, [*:0]const u8) callconv(.c) void,
     owner_dispose: *const fn (?*anyopaque, u32) callconv(.c) void,
 };
 
@@ -183,6 +184,7 @@ pub const QuickJsRuntime = struct {
     core: *Core,
     ui: *UiContext,
     qjs: *NshQjsRuntime,
+    sources: ?*const core.diagnostic.Sources = null,
     signals: std.ArrayList(reactive.Signal(u64)) = .empty,
 
     pub fn init(alloc: std.mem.Allocator, ui: *UiContext) !*QuickJsRuntime {
@@ -223,6 +225,7 @@ pub const QuickJsRuntime = struct {
             .owner_create = cbOwnerCreate,
             .owner_enter = cbOwnerEnter,
             .owner_leave = cbOwnerLeave,
+            .report_error = cbReportError,
             .owner_dispose = cbOwnerDispose,
         };
         // 32 MiB VM memory cap (matches NSH sandbox discipline).
@@ -261,15 +264,27 @@ pub const QuickJsRuntime = struct {
         return self.alloc.dupe(u8, out_ptr.?[0..out_len]);
     }
 
+    fn cbReportError(userdata: ?*anyopaque, kind: [*:0]const u8, msg: [*:0]const u8) callconv(.c) void {
+        fromPtr(userdata).report(std.mem.span(kind), std.mem.span(msg));
+    }
+
+    fn report(self: *QuickJsRuntime, kind: []const u8, msg: []const u8) void {
+        var detail = core.diagnostic.Report{};
+        detail.exception(msg, self.sources);
+        std.debug.print("[QuickJS {s} error] {s}\n", .{ kind, detail.text() });
+    }
+
     pub fn evalBytecode(self: *QuickJsRuntime, bytes: []const u8) !void {
-        if (project.isProject(bytes)) return project.eval(self.alloc, self.qjs, bytes);
-        var err_buf: [512]u8 = undefined;
-        const rc = qjs_rt_eval_bytecode(self.qjs, bytes.ptr, bytes.len, &err_buf, err_buf.len);
-        if (rc != 0) {
-            const msg = std.mem.sliceTo(&err_buf, 0);
-            std.debug.print("[QuickJS bytecode error] {s}\n", .{msg});
-            return error.JsEvalFailed;
-        }
+        var buf: [4096]u8 = @splat(0);
+        return self.evalBytes(bytes, &buf) catch |err| {
+            self.report("load", if (buf[0] != 0) std.mem.sliceTo(&buf, 0) else @errorName(err));
+            return err;
+        };
+    }
+
+    fn evalBytes(self: *QuickJsRuntime, bytes: []const u8, buf: *[4096]u8) !void {
+        if (project.isProject(bytes)) return project.eval(self.alloc, self.qjs, bytes, buf);
+        if (qjs_rt_eval_bytecode(self.qjs, bytes.ptr, bytes.len, buf, buf.len) != 0) return error.JsEvalFailed;
     }
 
     pub fn checkCallbacks(self: *QuickJsRuntime) !void {

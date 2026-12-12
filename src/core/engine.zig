@@ -7,6 +7,7 @@
 //!   and delivers one `MountBatch` to `MountSink`.
 
 const std = @import("std");
+const Sources = @import("diagnostic.zig").Sources;
 const reactive = @import("reactive.zig");
 const ops = @import("ops.zig");
 const mount = @import("mount.zig");
@@ -22,7 +23,7 @@ pub const UiEvent = union(enum) {
     input_change: struct { id: ops.NodeId, text: []u8 },
     scroll: struct { id: ops.NodeId, offset_y: f32, viewport_h: f32 },
     resize: mount.Size,
-    reload_script: []u8,
+    reload_script: struct { code: []u8, sources: Sources = .{} },
     shutdown,
 };
 
@@ -40,6 +41,7 @@ pub const ScriptHooks = struct {
 pub const Engine = struct {
     alloc: std.mem.Allocator,
     graph: reactive.Graph,
+    sources: Sources = .{},
     core: Core,
     ui: UiContext,
     text_engine: mount.TextEngine,
@@ -90,16 +92,11 @@ pub const Engine = struct {
     pub fn deinit(self: *Engine) void {
         self.stopThread();
         _ = std.c.pthread_mutex_lock(&self.mu);
-        for (self.queue.items) |ev| {
-            switch (ev) {
-                .input_change => |ic| self.alloc.free(ic.text),
-                .reload_script => |code| self.alloc.free(code),
-                else => {},
-            }
-        }
+        for (self.queue.items) |ev| self.freeEvent(ev);
         self.queue.deinit(self.alloc);
         _ = std.c.pthread_mutex_unlock(&self.mu);
 
+        self.sources.deinit(self.alloc);
         self.ui.deinit();
         self.core.deinit();
         self.graph.deinit();
@@ -190,12 +187,23 @@ pub const Engine = struct {
         }
     }
 
+    fn freeEvent(self: *Engine, ev: UiEvent) void {
+        switch (ev) {
+            .input_change => |ic| self.alloc.free(ic.text),
+            .reload_script => |payload| {
+                self.alloc.free(payload.code);
+                var sources = payload.sources;
+                sources.deinit(self.alloc);
+            },
+            else => {},
+        }
+    }
+
     pub fn postEvent(self: *Engine, ev: UiEvent) void {
         _ = std.c.pthread_mutex_lock(&self.mu);
         defer _ = std.c.pthread_mutex_unlock(&self.mu);
         self.queue.append(self.alloc, ev) catch {
-            if (ev == .input_change) self.alloc.free(ev.input_change.text);
-            if (ev == .reload_script) self.alloc.free(ev.reload_script);
+            self.freeEvent(ev);
             return;
         };
         _ = std.c.pthread_cond_signal(&self.cv);
@@ -208,7 +216,7 @@ pub const Engine = struct {
 
     pub fn postReloadScriptCopy(self: *Engine, code: []const u8) void {
         const duped = self.alloc.dupe(u8, code) catch return;
-        self.postEvent(.{ .reload_script = duped });
+        self.postEvent(.{ .reload_script = .{ .code = duped } });
     }
 
     fn engineThreadMain(self: *Engine) void {
@@ -273,13 +281,15 @@ pub const Engine = struct {
                                 while (it.next()) |list| list.deinit(self.alloc);
                                 self.ui.owner_nodes.clearRetainingCapacity();
                                 self.core.clearRootChildren() catch {};
-                                hook_script_ptr = reload_fn(hooks.init_ctx, self, ev.reload_script) catch |err| blk: {
+                                self.sources.deinit(self.alloc);
+                                self.sources = ev.reload_script.sources;
+                                hook_script_ptr = reload_fn(hooks.init_ctx, self, ev.reload_script.code) catch |err| blk: {
                                     std.debug.print("[Engine] hot reload error: {}\n", .{err});
                                     break :blk null;
                                 };
                             }
                         }
-                        self.alloc.free(ev.reload_script);
+                        if (self.script_hooks != null and self.script_hooks.?.on_reload != null) self.alloc.free(ev.reload_script.code) else self.freeEvent(ev);
                     } else if (ev == .resize) {
                         if (last_resize_idx == idx) {
                             self.handleEventWithHooks(ev, hook_script_ptr);

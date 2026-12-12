@@ -301,10 +301,13 @@ pub fn main(init: std.process.Init) !void {
         var watch = project.Watch{ .alloc = alloc };
         defer watch.deinit();
         const watching = watch_mode and bytecode_path == null;
+        var report = core.diagnostic.Report{};
+        var sources = core.diagnostic.Sources{};
+        defer sources.deinit(alloc);
         const bytes = if (bytecode_path != null)
             try std.Io.Dir.cwd().readFileAlloc(init.io, jsp, alloc, .limited(project.max_bytes))
         else
-            try project.compile(alloc, init.io, jsp, is_tsx, if (watching) &watch else null);
+            try project.build(alloc, init.io, jsp, is_tsx, if (watching) &watch else null, &sources, &report);
         defer alloc.free(bytes);
 
         const width: f32 = 560;
@@ -321,12 +324,15 @@ pub fn main(init: std.process.Init) !void {
         const sink = if (backend) |b| b.sink() else ui_test.discardSink(&apple_te);
         const eng = try core.engine.Engine.init(alloc, .{ .w = width, .h = height }, apple_te.engine(), sink);
         defer eng.deinit();
+        eng.sources = sources;
+        sources = .{};
         if (backend) |b| b.attachEngine(eng);
 
         if (plan.enabled()) {
             const runtime = try mini_nsh.js.quickjs.QuickJsRuntime.init(alloc, &eng.ui);
             defer runtime.deinit();
             ui_test.attach(eng, runtime);
+            runtime.sources = &eng.sources;
             try runtime.evalBytecode(bytes);
             return plan.run(eng, backend, runtime);
         }
@@ -345,6 +351,7 @@ pub fn main(init: std.process.Init) !void {
                 e.assertEngineThread();
                 const qjs = try mini_nsh.js.quickjs.QuickJsRuntime.init(c.alloc, &e.ui);
                 errdefer qjs.deinit();
+                qjs.sources = &e.sources;
                 try qjs.evalBytecode(new_code);
                 return qjs;
             }
@@ -728,12 +735,14 @@ fn watchProject(watch: *project.Watch, io: std.Io, entry: []const u8, lower: boo
         _ = std.c.nanosleep(&ts, null);
         if (stop.load(.acquire)) break;
         if (!watch.changed(io)) continue;
-        const next = project.compile(watch.alloc, io, entry, lower, watch) catch |err| {
+        var sources = core.diagnostic.Sources{};
+        var report = core.diagnostic.Report{};
+        const next = project.build(watch.alloc, io, entry, lower, watch, &sources, &report) catch |err| {
+            sources.deinit(watch.alloc);
             std.debug.print("[watch] {s}: {}. Keeping the current UI.\n", .{ entry, err });
             continue;
         };
-        defer watch.alloc.free(next);
         std.debug.print("[watch] Reloading {s}...\n", .{entry});
-        eng.postReloadScriptCopy(next);
+        eng.postEvent(.{ .reload_script = .{ .code = next, .sources = sources } });
     }
 }

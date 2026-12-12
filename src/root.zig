@@ -1549,3 +1549,29 @@ test "tsx: signal and callback refs clear on disposal without erasing newer moun
     _ = try eng.commitAndSubmit();
     try testing.expectEqualStrings("mounted,removed,true,true", eng.core.getNode(eng.ui.next_id - 1).?.text_content);
 }
+
+test "source anchors preserve reactive JSX output and point into the original file" {
+    const src =
+        \\interface Data { name: string }
+        \\const page = <View style={data.style}>
+        \\  <Text>{data.name}</Text>
+        \\</View>;
+    ;
+    const alloc = testing.allocator;
+    const plain = try tsx.compile(alloc, src);
+    defer alloc.free(plain);
+    var offset: usize = 0;
+    var anchors: std.ArrayList(core.diagnostic.Anchor) = .empty;
+    defer anchors.deinit(alloc);
+    const mapped = try tsx.compileLocated(alloc, src, &offset, &anchors);
+    defer alloc.free(mapped);
+    try testing.expectEqualStrings(plain, mapped);
+    try testing.expect(anchors.items.len > 0);
+    var sources = core.diagnostic.Sources{};
+    defer sources.deinit(alloc);
+    try sources.put(alloc, "App.tsx", src, true, anchors.items);
+    var report = core.diagnostic.Report{};
+    report.exception("Error: failed\n    at test (App.tsx:3:7)\n    at other (unknown.js:1:2)", &sources);
+    try testing.expect(std.mem.indexOf(u8, report.text(), "App.tsx:2:7") != null);
+    try testing.expect(std.mem.indexOf(u8, report.text(), "unknown.js:1:2") != null);
+}

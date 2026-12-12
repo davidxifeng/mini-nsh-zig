@@ -129,6 +129,7 @@ typedef struct NshJsHostCallbacks {
     uint32_t (*owner_create)(void* userdata);
     uint32_t (*owner_enter)(void* userdata, uint32_t oid);
     void (*owner_leave)(void* userdata, uint32_t prev_oid);
+    void (*report_error)(void* userdata, const char* kind, const char* text);
     void (*owner_dispose)(void* userdata, uint32_t oid);
 } NshJsHostCallbacks;
 

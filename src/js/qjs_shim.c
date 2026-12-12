@@ -71,7 +71,19 @@ static void write_err(JSContext* ctx, char* err_buf, size_t err_buf_len) {
     } else {
         snprintf(err_buf, err_buf_len, "Unknown QuickJS exception");
     }
+    if (JS_IsError(exc)) {
+        JSValue stack = JS_GetPropertyStr(ctx, exc, "stack");
+        if (JS_IsString(stack)) {
+            const char* frames = JS_ToCString(ctx, stack);
+            size_t used = strlen(err_buf);
+            if (frames) snprintf(err_buf + used, err_buf_len - used, "\n%s", frames);
+            JS_FreeCString(ctx, frames);
+        }
+        JS_FreeValue(ctx, stack);
+    }
     JS_FreeValue(ctx, exc);
+    // A thrown object's toString or stack getter can itself throw.
+    if (JS_HasException(ctx)) JS_FreeValue(ctx, JS_GetException(ctx));
 }
 
 int qjs_rt_callback_failed(NshQjsRuntime* rt) {
@@ -81,9 +93,9 @@ int qjs_rt_callback_failed(NshQjsRuntime* rt) {
 static void report_callback_error(JSContext* ctx, const char* kind) {
     NshQjsRuntime* rt = JS_GetContextOpaque(ctx);
     rt->callback_failed = 1;
-    char buf[512];
+    char buf[4096];
     write_err(ctx, buf, sizeof(buf));
-    fprintf(stderr, "[QuickJS %s error] %s\n", kind, buf);
+    rt->cbs.report_error(rt->userdata, kind, buf);
 }
 
 static NshQjsRuntime* get_rt(JSContext* ctx) {

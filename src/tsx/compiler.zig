@@ -17,20 +17,52 @@ pub const CompileError = error{
     OutOfMemory,
 };
 
+const Anchor = @import("../core/diagnostic.zig").Anchor;
+
 pub fn compile(alloc: std.mem.Allocator, src: []const u8) CompileError![]u8 {
+    var offset: usize = 0;
+    return compileLocated(alloc, src, &offset, null);
+}
+
+pub fn compileLocated(alloc: std.mem.Allocator, src: []const u8, offset: *usize, anchors: ?*std.ArrayList(Anchor)) CompileError![]u8 {
     var p = Parser{
         .alloc = alloc,
         .src = src,
+        .mapping = anchors != null and std.mem.indexOfScalar(u8, src, 0) == null,
     };
     var body: std.ArrayList(u8) = .empty;
     errdefer body.deinit(alloc);
 
-    try p.compileProgram(&body);
+    p.compileProgram(&body) catch |err| {
+        offset.* = p.pos;
+        return err;
+    };
 
     var out: std.ArrayList(u8) = .empty;
     errdefer out.deinit(alloc);
     try out.appendSlice(alloc, "import * as __rt from \"nsh:rt\";\n");
-    try out.appendSlice(alloc, body.items);
+    // JSX lowering can reorder children and props. Carry temporary token offsets
+    // through those buffers and remove them before handing the code to QuickJS.
+    if (p.mapping) {
+        var row: u32 = 2;
+        var col: u32 = 1;
+        var i: usize = 0;
+        while (i < body.items.len) : (i += 1) {
+            const c = body.items[i];
+            if (c == 0) {
+                const end = std.mem.indexOfScalarPos(u8, body.items, i + 1, 0) orelse return error.InvalidSyntax;
+                const original = std.fmt.parseInt(u32, body.items[i + 1 .. end], 10) catch return error.InvalidSyntax;
+                try anchors.?.append(alloc, .{ .line = row, .column = col, .original = original });
+                i = end;
+                continue;
+            }
+            try out.append(alloc, c);
+            if (c == '\n') {
+                row += 1;
+                col = 1;
+            } else if (c & 0xc0 != 0x80) col += 1;
+        }
+    } else try out.appendSlice(alloc, body.items);
     body.deinit(alloc);
     return out.toOwnedSlice(alloc);
 }
@@ -40,7 +72,12 @@ const Parser = struct {
     src: []const u8,
     pos: usize = 0,
     temp_id: u32 = 0,
+    mapping: bool = false,
     jsx_allowed: bool = true,
+
+    fn mark(self: *Parser, out: *std.ArrayList(u8)) !void {
+        if (self.mapping) try out.print(self.alloc, "\x00{d}\x00", .{self.pos});
+    }
 
     fn nextTemp(self: *Parser) u32 {
         const id = self.temp_id;
@@ -371,6 +408,7 @@ const Parser = struct {
                 }
             }
 
+            if (isIdentStart(c) or c == ';') try self.mark(out);
             if (isIdentStart(c)) {
                 const start = self.pos;
                 while (self.pos < self.src.len and isIdentChar(self.src[self.pos])) : (self.pos += 1) {}
@@ -558,6 +596,7 @@ const Parser = struct {
     }
 
     fn compileJsxElement(self: *Parser, out: *std.ArrayList(u8)) CompileError!void {
+        try self.mark(out);
         if (self.peek() != '<') return error.InvalidSyntax;
         self.pos += 1;
 
@@ -810,7 +849,10 @@ const Parser = struct {
             if (self.startsWith("</")) {
                 self.pos += 2;
                 const close_name = try self.parseTagName();
-                if (!std.mem.eql(u8, close_name, tag_name)) return error.MismatchedClosingTag;
+                if (!std.mem.eql(u8, close_name, tag_name)) {
+                    self.pos -= close_name.len;
+                    return error.MismatchedClosingTag;
+                }
                 self.skipWs();
                 if (self.peek() != '>') return error.InvalidSyntax;
                 self.pos += 1;
@@ -1109,7 +1151,7 @@ fn isReactiveExpr(expr: []const u8) bool {
         }
         if (c == '=' and i + 1 < expr.len and expr[i + 1] == '>') return false;
         // Accessors in style objects (e.g. { color: props.theme.text }) must track too.
-        if (c == '(' or (c == '.' and i + 1 < expr.len and Parser.isIdentStart(expr[i + 1]))) return true;
+        if (c == '(' or (c == '.' and i + 1 < expr.len and (expr[i + 1] == 0 or Parser.isIdentStart(expr[i + 1])))) return true;
     }
     return false;
 }

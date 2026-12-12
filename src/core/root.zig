@@ -7,3 +7,4 @@ pub const list = @import("list.zig");
 pub const Core = @import("core.zig").Core;
 pub const ui = @import("ui.zig");
 pub const engine = @import("engine.zig");
+pub const diagnostic = @import("diagnostic.zig");
