@@ -12,6 +12,27 @@ declare function clearInterval(id: number | undefined): void;
 declare function queueMicrotask(callback: () => void): void;
 declare function requestAnimationFrame(callback: (time: number) => void): number;
 declare function cancelAnimationFrame(id: number | undefined): void;
+/** Reads a bundled asset:/ URL. No filesystem or network fallback. */
+declare function fetch(input: string, init?: {method?: string}): Promise<NshAssetResponse>;
+interface NshAssetResponse {
+  readonly url: string;
+  readonly status: number;
+  readonly statusText: string;
+  readonly ok: boolean;
+  readonly redirected: boolean;
+  readonly bodyUsed: boolean;
+  readonly headers: Iterable<[string, string]> & {
+    get(key: string): string | null;
+    has(key: string): boolean;
+    entries(): IterableIterator<[string, string]>;
+  };
+  clone(): NshAssetResponse;
+  arrayBuffer(): Promise<ArrayBuffer>;
+  bytes(): Promise<Uint8Array<ArrayBuffer>>;
+  text(): Promise<string>;
+  json(): Promise<any>;
+  blob(): Promise<Blob>;
+}
 interface Performance { now(): number; readonly timeOrigin: number }
 declare var performance: Performance;
 

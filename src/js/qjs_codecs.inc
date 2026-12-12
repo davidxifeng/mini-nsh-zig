@@ -1,6 +1,40 @@
 extern const char *nsh_codec_source(size_t *);
 extern bool nsh_valid_utf8(const uint8_t *, size_t);
 
+static void *binary_copy_release(JSRuntime *rt, void *opaque, void *ptr, size_t size) {
+    if (!size) free(ptr);
+    return NULL;
+}
+
+// Keep large model buffers outside the small QuickJS object heap. The JS
+// buffer owns its bytes, so mutations can never affect a later fetch.
+static JSValue copy_binary_slice(JSContext *ctx, const uint8_t *src, size_t len) {
+    if (!len) return JS_NewArrayBufferCopy(ctx, NULL, 0);
+    uint8_t *copy = malloc(len);
+    if (!copy) return JS_ThrowOutOfMemory(ctx);
+    memcpy(copy, src, len);
+    JSValue result = JS_NewArrayBuffer(ctx, copy, len, 0, binary_copy_release, NULL, false);
+    if (JS_IsException(result)) free(copy);
+    return result;
+}
+
+extern const uint8_t *nsh_asset_bytes(void *, const char *, size_t, size_t *);
+
+static JSValue js_asset(JSContext *ctx, JSValue self, int argc, JSValue *argv) {
+    uint32_t offset = 0, count = 0;
+    if (argc == 3 && (JS_ToUint32(ctx, &offset, argv[1]) || JS_ToUint32(ctx, &count, argv[2])))
+        return JS_EXCEPTION;
+    size_t n, size;
+    const char *url = JS_ToCStringLen(ctx, &n, argv[0]);
+    if (!url) return JS_EXCEPTION;
+    const uint8_t *bytes = nsh_asset_bytes(get_rt(ctx)->userdata, url, n, &size);
+    JS_FreeCString(ctx, url);
+    if (!bytes) return JS_ThrowTypeError(ctx, "bundled asset not found");
+    if (argc == 1) return JS_NewInt64(ctx, size);
+    if (offset > size || count > size - offset) return JS_ThrowRangeError(ctx, "invalid asset slice");
+    return copy_binary_slice(ctx, bytes + offset, count);
+}
+
 static JSValue js_encode_utf8(JSContext *ctx, JSValue self, int argc, JSValue *argv) {
     size_t len;
     const char *str = JS_ToCStringLen(ctx, &len, argv[0]);
@@ -22,7 +56,7 @@ static JSValue js_decode_utf8(JSContext *ctx, JSValue self, int argc, JSValue *a
 // Avoid loading codecs in projects that never use them. Keep the constructors
 // VM-local, outside the bytecode archive and shared with the buffer module.
 static JSValue js_codec(JSContext *ctx, JSValue self, int index) {
-    static const char *const names[] = {"Buffer", "TextEncoder", "TextDecoder", "Blob", "File", "nativeFile"};
+    static const char *const names[] = {"Buffer", "TextEncoder", "TextDecoder", "Blob", "File", "nativeFile", "fetch"};
     NshQjsRuntime *rt = get_rt(ctx);
     if (JS_IsUndefined(rt->codecs)) {
         size_t len;
@@ -30,9 +64,11 @@ static JSValue js_codec(JSContext *ctx, JSValue self, int index) {
         JSValue init = JS_Eval(ctx, source, len, "nsh:codecs", JS_EVAL_TYPE_GLOBAL);
         if (JS_IsException(init)) return JS_EXCEPTION;
         JSValue args[] = {JS_NewCFunction(ctx, js_encode_utf8, "encode", 1),
-                          JS_NewCFunction(ctx, js_decode_utf8, "decode", 2)};
-        JSValue value = JS_IsException(args[0]) || JS_IsException(args[1]) ? JS_EXCEPTION :
-                        JS_Call(ctx, init, JS_UNDEFINED, 2, args);
+                          JS_NewCFunction(ctx, js_decode_utf8, "decode", 2),
+                          JS_NewCFunction(ctx, js_asset, "asset", 1)};
+        JSValue value = JS_IsException(args[0]) || JS_IsException(args[1]) || JS_IsException(args[2]) ? JS_EXCEPTION :
+                        JS_Call(ctx, init, JS_UNDEFINED, 3, args);
+        JS_FreeValue(ctx, args[2]);
         JS_FreeValue(ctx, args[0]);
         JS_FreeValue(ctx, args[1]);
         JS_FreeValue(ctx, init);
@@ -48,4 +84,5 @@ static const JSCFunctionListEntry codec_globals[] = {
     JS_CGETSET_MAGIC_DEF("TextDecoder", js_codec, NULL, 2),
     JS_CGETSET_MAGIC_DEF("Blob", js_codec, NULL, 3),
     JS_CGETSET_MAGIC_DEF("File", js_codec, NULL, 4),
+    JS_CGETSET_MAGIC_DEF("fetch", js_codec, NULL, 6),
 };

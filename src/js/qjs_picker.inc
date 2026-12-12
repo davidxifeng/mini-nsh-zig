@@ -7,11 +7,6 @@ static void *picked_release(JSRuntime *rt, void *opaque, void *ptr, size_t size)
     if (!size) CFRelease(opaque);
     return NULL;
 }
-static void *picked_copy_release(JSRuntime *rt, void *opaque, void *ptr, size_t size) {
-    if (!size) free(ptr);
-    return NULL;
-}
-
 // The CFData-backed buffer is private to this closure. The app gets
 // an independent, mutable buffer for the requested portion only.
 static JSValue picked_read(JSContext *ctx, JSValue self, int argc, JSValue *argv, int magic, JSValue *data) {
@@ -22,13 +17,7 @@ static JSValue picked_read(JSContext *ctx, JSValue self, int argc, JSValue *argv
     uint8_t *src = JS_GetArrayBuffer(ctx, &available, data[0]);
     if (!src) return JS_EXCEPTION;
     if (offset > available || len > available - offset) return JS_ThrowRangeError(ctx, "file slice exceeds size");
-    if (!len) return JS_NewArrayBufferCopy(ctx, NULL, 0);
-    uint8_t *copy = malloc(len);
-    if (!copy) return JS_ThrowOutOfMemory(ctx);
-    memcpy(copy, src + offset, len);
-    JSValue result = JS_NewArrayBuffer(ctx, copy, len, 0, picked_copy_release, NULL, false);
-    if (JS_IsException(result)) free(copy);
-    return result;
+    return copy_binary_slice(ctx, src + offset, len);
 }
 
 static JSValue picked_reader(JSContext *ctx, CFDataRef bytes) {

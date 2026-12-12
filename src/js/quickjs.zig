@@ -544,6 +544,17 @@ pub const QuickJsRuntime = struct {
         qjs_rt_slider(fromPtr(ptr).qjs, id, &spec, result.changed, result.ended);
     }
 
+    // Borrow only through the immediate C call. Neither a mutable JS view
+    // nor a response object may keep a pointer into an archive across reload.
+    export fn nsh_asset_bytes(userdata: ?*anyopaque, path: [*]const u8, len: usize, size: *usize) ?[*]const u8 {
+        const store = fromPtr(userdata).core.assets orelse return null;
+        const key = path[0..len];
+        if (!std.mem.startsWith(u8, key, "asset:/")) return null;
+        const entry = store.files.get(key) orelse return null;
+        size.* = entry.bytes.len;
+        return entry.bytes.ptr;
+    }
+
     export fn nsh_gpu_update(userdata: ?*anyopaque, id: u32, kind: u8, data: [*]const u8, len: usize) bool {
         const tag = std.enums.fromInt(ops.GpuUpdate.Kind, kind) orelse return false;
         fromPtr(userdata).core.pushOp(.{ .gpu = .{ .id = id, .kind = tag, .data = data[0..len] } }) catch return false;
