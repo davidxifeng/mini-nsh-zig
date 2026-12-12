@@ -1,0 +1,1 @@
+[menu.json](menu.json) is the unmodified built-in menu catalog from Native Shell, `crates/nsh-core/src/desktop/menu.json` at `e59cf9a3b`. Copyright 2026 Longbridge. Distributed under the [Apache License 2.0](LICENSE-APACHE).

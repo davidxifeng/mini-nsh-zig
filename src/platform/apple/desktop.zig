@@ -1,5 +1,11 @@
 const core = @import("mini_nsh").core;
 
+export fn nsh_menu_catalog(len: *usize) [*]const u8 {
+    const data = @embedFile("menu/menu.json");
+    len.* = data.len;
+    return data.ptr;
+}
+
 // Used only synchronously while decoding menus in the current mount.
 export fn nsh_desktop_image(batch: *const core.mount.MountBatch, url: [*]const u8, len: usize, size: *usize) ?[*]const u8 {
     const store = batch.assets orelse return null;
@@ -152,9 +158,15 @@ pub const Service = struct {
                 } else if (cmd.op == .register_shortcut) Context.reply(&ctx, 0, null, 0);
                 continue;
             }
-            if (cmd.op == .app_menu or cmd.op == .popup_menu or cmd.op == .menu_role) {
+            if (cmd.op == .app_menu or cmd.op == .popup_menu or cmd.op == .menu_role or cmd.op == .menu_locale) {
                 if (self.surface) |surface| {
-                    const kind: u8 = if (cmd.op == .app_menu) 0 else if (cmd.op == .popup_menu) 1 else 2;
+                    const kind: u8 = switch (cmd.op) {
+                        .app_menu => 0,
+                        .popup_menu => 1,
+                        .menu_role => 2,
+                        .menu_locale => 3,
+                        else => unreachable,
+                    };
                     macos_set_menu(&self.menus, surface, kind, cmd.value.ptr, cmd.value.len, &ctx, batch);
                 } else if (cmd.op == .popup_menu) nsh_menu_chosen(&ctx, 0);
                 continue;

@@ -135,7 +135,7 @@ static NSDictionary<NSString *, Class> *componentClasses;
 @property (nonatomic, assign) NshPaint paint;
 @end
 
-@class NshGpuDriver, NshWindowDelegate, NshShell;
+@class NshGpuDriver, NshWindowDelegate, NshShell, NshMenus;
 static void shell_close_window(NshShell *shell);
 static void ensure_display_link_running(NshMacSurface* surface);
 void macos_gpu_revisit(NshMacSurface* surface);
@@ -160,6 +160,7 @@ struct NshMacSurface {
     __weak NshHostView *eventRoot, *pointerRoot;
     NSPoint lastPointer;
     __weak NshShell *shell;
+    __weak NshMenus *menus;
     __weak NSView* errorOverlay;
     NSMutableDictionary<NSNumber*, NshHostView*>* views;
     NSCache<NSString*, NSImage*>* imageCache;
@@ -993,6 +994,7 @@ void macos_surface_destroy(NshMacSurface* surface) {
     surface->views = nil;
     surface->errorOverlay = nil;
     surface->shell = nil;
+    surface->menus = nil;
     surface->eventRoot = nil;
     surface->pointerRoot = nil;
     surface->root_view = nil;

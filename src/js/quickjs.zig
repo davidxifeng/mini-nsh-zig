@@ -1552,9 +1552,13 @@ pub const QuickJsRuntime = struct {
         };
     }
 
-    export fn nsh_locale_dependency(userdata: ?*anyopaque, changed: bool) void {
+    export fn nsh_locale_dependency(userdata: ?*anyopaque, tag: ?[*:0]const u8) void {
         const version = &fromPtr(userdata).locale_version;
-        if (changed) version.set(version.getUntracked() +% 1) else _ = version.get();
+        if (tag) |value| {
+            const bytes = std.mem.span(value);
+            _ = nsh_menu_publish(userdata, 4, bytes.ptr, bytes.len);
+            version.set(version.getUntracked() +% 1);
+        } else _ = version.get();
     }
 
     fn cbScheme(userdata: ?*anyopaque, mode: i32) callconv(.c) bool {
@@ -1830,11 +1834,12 @@ pub const QuickJsRuntime = struct {
         const tree = self.core;
         if (len > 16 * 1024 * 1024) return false;
         const bytes = tree.alloc.dupe(u8, data[0..len]) catch return false;
-        const id = if (kind == 3) 0 else next_task.fetchAdd(1, .monotonic);
+        const id = if (kind >= 3) 0 else next_task.fetchAdd(1, .monotonic);
         const op: core.desktop.Op = switch (kind) {
             0 => .app_menu,
             1 => .popup_menu,
             2 => .menu_role,
+            4 => .menu_locale,
             else => .shell,
         };
         const cmd = core.desktop.Request{ .op = op, .id = id, .value = bytes, .extra = "" };

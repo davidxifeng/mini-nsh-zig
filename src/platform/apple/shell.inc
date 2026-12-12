@@ -110,6 +110,10 @@ static void shell_close_window(NshShell *shell) {
 }
 @end
 
+static void relabel_tray(NshShell *shell, NSDictionary *texts) {
+    relabel_menu(shell.tray.menu,texts);
+}
+
 void macos_shell_command(void **owner, NshMacSurface *s, const uint8_t *bytes, size_t len,
                          const NshMacRequest *ctx, NshMacAnswer answer, const void *batch) {
     NshShell *shell = (__bridge NshShell *)*owner;
@@ -161,7 +165,7 @@ void macos_shell_command(void **owner, NshMacSurface *s, const uint8_t *bytes, s
             __weak NshShell *weak = shell;
             shell.tray.emit = ^(NSDictionary *message) { [weak emit:message]; };
         }
-        [shell.tray configure:cmd batch:batch];
+        [shell.tray configure:cmd batch:batch texts:s->menus.texts ?: default_texts()];
     } else [shell command:cmd];
 }
 

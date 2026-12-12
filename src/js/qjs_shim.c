@@ -368,7 +368,7 @@ static const JSCFunctionListEntry signal_methods[] = {
 
 // Resolve lazily per VM. Foundation locale identifiers use underscores
 // and can carry calendar or currency preferences after the tag.
-extern void nsh_locale_dependency(void *, bool);
+extern void nsh_locale_dependency(void *, const char *);
 static const char *current_locale(NshQjsRuntime *rt) {
     if (!rt->locale_tag[0]) {
         char *tag = rt->locale_tag;
@@ -389,7 +389,7 @@ static const char *current_locale(NshQjsRuntime *rt) {
 
 static JSValue js_nsh_locale(JSContext* ctx, JSValue self, int argc, JSValue* argv) {
     NshQjsRuntime* rt = get_rt(ctx);
-    nsh_locale_dependency(rt->userdata, false);
+    nsh_locale_dependency(rt->userdata, NULL);
     if (JS_IsUndefined(rt->locale)) {
         JSValue value = JS_NewString(ctx, current_locale(rt));
         if (JS_IsException(value)) return value;

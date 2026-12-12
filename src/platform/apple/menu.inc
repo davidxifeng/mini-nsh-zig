@@ -6,6 +6,7 @@ extern void nsh_menu_chosen(const NshMacRequest *ctx, uint32_t tag);
 @property(nonatomic) NshMacRequest request;
 @property(nonatomic, weak) NSWindow *window;
 @property(nonatomic) BOOL live, popup;
+@property(nonatomic,strong) NSDictionary *texts;
 @property(nonatomic) uint32_t selection;
 @property(nonatomic,copy) void (^selectedAction)(uint32_t);
 @end
@@ -29,11 +30,13 @@ extern void nsh_menu_chosen(const NshMacRequest *ctx, uint32_t tag);
 
 @interface NshMenus : NSObject
 @property(nonatomic) BOOL offscreen;
+@property(nonatomic,strong) NSDictionary *texts;
 @property(nonatomic, strong) NSMenu *bar, *original, *windows, *services;
 @property(nonatomic, strong) NshMenuTarget *target, *popupTarget;
 @property(nonatomic, strong) NSMenu *popup;
 @property(nonatomic) NSPoint location;
 @property(nonatomic) SEL performed;
+@property(nonatomic,weak) NSMenu *standard;
 @end
 @implementation NshMenus
 @end
@@ -58,17 +61,58 @@ static NSString *menu_app_name(void) {
             [NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleName"] ?: NSProcessInfo.processInfo.processName;
 }
 
-static NSString *role_label(NSString *role) {
-    if (!role) return @"";
-    static NSDictionary *labels;
-    if (!labels) {
-        NSString *name = menu_app_name();
-        labels = @{@"about":[@"About " stringByAppendingString:name], @"hide":[@"Hide " stringByAppendingString:name],
-            @"quit":[@"Quit " stringByAppendingString:name], @"hideOthers":@"Hide Others", @"showAll":@"Show All",
-            @"selectAll":@"Select All", @"toggleFullScreen":@"Enter Full Screen"};
+extern const uint8_t *nsh_menu_catalog(size_t *len);
+
+// Decode the shared NSH catalog once on the main thread. Only the selected
+// dictionary is kept per desktop session.
+static NSDictionary *menu_catalog(void) {
+    static NSDictionary *catalog;
+    if (!catalog) {
+        size_t len;
+        const uint8_t *bytes = nsh_menu_catalog(&len);
+        NSData *data = [NSData dataWithBytesNoCopy:(void *)bytes length:len freeWhenDone:NO];
+        catalog = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
     }
-    return labels[role] ?: role.capitalizedString;
+    return catalog;
 }
+
+static NSDictionary *menu_texts(NSString *locale) {
+    NSDictionary *catalog = menu_catalog();
+    NSString *tag = [[locale stringByReplacingOccurrencesOfString:@"_" withString:@"-"] lowercaseString];
+    NSString *language = [tag componentsSeparatedByString:@"-"].firstObject;
+    if ([tag isEqual:@"zh-tw"] || [tag isEqual:@"zh-hk"] || [tag isEqual:@"zh-mo"] ||
+        [tag isEqual:@"zh-hant"] || [tag hasPrefix:@"zh-hant-"]) return catalog[@"zh-Hant"];
+    return language.length ? (catalog[language] ?: catalog[@"en"]) : catalog[@"en"];
+}
+
+static NSDictionary *default_texts(void) {
+    return menu_texts([NSLocale.currentLocale.localeIdentifier componentsSeparatedByString:@"@"].firstObject);
+}
+
+static NSString *role_label(NSString *role, NSDictionary *texts) {
+    if (!role) return @"";
+    static NSDictionary *keys;
+    if (!keys) keys = @{@"about":@"About App", @"hide":@"Hide App", @"quit":@"Quit App",
+        @"hideOthers":@"Hide Others", @"showAll":@"Show All", @"selectAll":@"Select All",
+        @"toggleFullScreen":@"Enter Full Screen"};
+    NSString *key = keys[role] ?: role.capitalizedString;
+    NSString *title = texts[key] ?: menu_catalog()[@"en"][key] ?: key;
+    return [title containsString:@"%{app}"] ?
+        [title stringByReplacingOccurrencesOfString:@"%{app}" withString:menu_app_name()] : title;
+}
+
+static void relabel_menu(NSMenu *menu, NSDictionary *texts) {
+    for (NSMenuItem *item in menu.itemArray) {
+        NSDictionary *row = item.representedObject;
+        if (![row isKindOfClass:NSDictionary.class]) continue; // AppKit-owned items, including Services
+        if (row[@"role"] && !row[@"label"]) item.title = role_label(row[@"role"],texts);
+        if (row[@"standardTitle"]) item.submenu.title = item.title = texts[row[@"standardTitle"]];
+        if (item.submenu) relabel_menu(item.submenu,texts);
+    }
+}
+
+static __weak NSMenu *standalone_bar;
+static void relabel_tray(NshShell *shell, NSDictionary *texts);
 
 static NSString *menu_equivalent(uint8_t key) {
     static const unichar named[] = {13,27,9,127,NSDeleteFunctionKey,NSInsertFunctionKey,
@@ -116,7 +160,7 @@ static NSMenu *build_menu(NSArray *rows, NSString *title, NshMenuTarget *target,
             if (row[field] && ![row[field] isKindOfClass:NSNumber.class]) return nil;
         if ([row[@"separator"] boolValue]) { [menu addItem:NSMenuItem.separatorItem]; continue; }
         NSString *role = row[@"role"];
-        NSString *label = row[@"label"] ?: role_label(role);
+        NSString *label = row[@"label"] ?: role_label(role,target.texts);
         uint16_t stroke = [row[@"stroke"] unsignedShortValue];
         BOOL enabled = ![row[@"disabled"] boolValue];
         SEL action = role ? menu_role(role) : row[@"tag"] ? @selector(choose:) : NULL;
@@ -146,7 +190,8 @@ static NSMenu *build_menu(NSArray *rows, NSString *title, NshMenuTarget *target,
 
 // Use the same role items for the standalone bar and missing app menus.
 // Their nil target lets AppKit resolve each action on the responder chain.
-static NSMenu *insert_group(NSMenu *bar, NSInteger index, NSString *title, NSArray *roles) {
+static NSMenu *insert_group(NSMenu *bar, NSInteger index, NSString *keyTitle, NSDictionary *texts, NSArray *roles) {
+    NSString *title = keyTitle ? texts[keyTitle] : menu_app_name();
     static NSDictionary *keys;
     if (!keys) keys = @{@"hide":@"h", @"hideOthers":@"h", @"quit":@"q", @"undo":@"z", @"redo":@"z",
                         @"cut":@"x", @"copy":@"c", @"paste":@"v", @"selectAll":@"a",
@@ -156,7 +201,7 @@ static NSMenu *insert_group(NSMenu *bar, NSInteger index, NSString *title, NSArr
     for (NSString *role in roles) {
         if (!role.length) { [group addItem:NSMenuItem.separatorItem]; continue; }
         NSString *key = keys[role];
-        NSMenuItem *item = [group addItemWithTitle:role_label(role) action:menu_role(role) keyEquivalent:key ?: @""];
+        NSMenuItem *item = [group addItemWithTitle:role_label(role,texts) action:menu_role(role) keyEquivalent:key ?: @""];
         NSEventModifierFlags mods = key ? NSEventModifierFlagCommand : 0;
         if ([role isEqual:@"hideOthers"]) mods |= NSEventModifierFlagOption;
         if ([role isEqual:@"redo"]) mods |= NSEventModifierFlagShift;
@@ -164,7 +209,9 @@ static NSMenu *insert_group(NSMenu *bar, NSInteger index, NSString *title, NSArr
         item.keyEquivalentModifierMask = mods;
         item.representedObject = @{@"role":role};
     }
-    [bar insertItemWithTitle:title action:NULL keyEquivalent:@"" atIndex:index].submenu = group;
+    NSMenuItem *holder = [bar insertItemWithTitle:title action:NULL keyEquivalent:@"" atIndex:index];
+    holder.submenu = group;
+    holder.representedObject = keyTitle ? @{@"standardTitle":keyTitle} : @{};
     return group;
 }
 
@@ -220,19 +267,24 @@ static NSMenu *add_services(NSMenu *app) {
 }
 
 static BOOL edit_title(NSString *title) {
-    static NSSet *titles;
-    if (!titles) titles = [NSSet setWithArray:@[@"edit",@"編集",@"编辑",@"編輯",@"편집",@"edición",
-        @"editar",@"édition",@"bearbeiten",@"правка",@"modifica"]];
+    static NSMutableSet *titles;
+    if (!titles) {
+        titles = [NSMutableSet set];
+        for (NSDictionary *texts in menu_catalog().allValues) {
+            [titles addObject:[texts[@"Edit"] lowercaseString]];
+            if (texts[@"Windows Edit"]) [titles addObject:[texts[@"Windows Edit"] lowercaseString]];
+        }
+    }
     NSString *plain = [[title stringByReplacingOccurrencesOfString:@"&" withString:@""]
         stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
     return [titles containsObject:plain.lowercaseString];
 }
 
-static void complete_bar(NSMenu *bar, NSMenu **windows, NSMenu **services) {
+static void complete_bar(NSMenu *bar, NSDictionary *texts, NSMenu **windows, NSMenu **services) {
     NSMenu *app = bar.itemArray.firstObject.submenu;
     if (!(group_mask(app) & MenuApp)) {
         move_app_roles(bar, YES);
-        app = insert_group(bar, 0, menu_app_name(),
+        app = insert_group(bar, 0, nil, texts,
             @[@"about", @"", @"hide", @"hideOthers", @"showAll", @"", @"quit"]);
     }
     *services = add_services(app);
@@ -244,18 +296,19 @@ static void complete_bar(NSMenu *bar, NSMenu **windows, NSMenu **services) {
         if (!*windows && (mask & MenuWindow)) *windows = top.submenu;
         if (!fullScreen && (mask & MenuFullScreen)) fullScreen = top.submenu;
     }
-    if (!edit) insert_group(bar, MIN(2,bar.numberOfItems), @"Edit",
+    if (!edit) insert_group(bar, MIN(2,bar.numberOfItems), @"Edit", texts,
         @[@"undo", @"redo", @"", @"cut", @"copy", @"paste", @"selectAll"]);
-    if (!*windows) *windows = fullScreen ?: insert_group(bar, bar.numberOfItems, @"Window",
+    if (!*windows) *windows = fullScreen ?: insert_group(bar, bar.numberOfItems, @"Window", texts,
         @[@"minimize", @"zoom", @"toggleFullScreen", @"", @"close"]);
 }
 
-static NSMenu *standard_bar(BOOL offscreen) {
+static NSMenu *standard_bar(BOOL offscreen, NSDictionary *texts) {
     NSMenu *bar = [[NSMenu alloc] initWithTitle:@""];
     bar.autoenablesItems = !offscreen;
     NSMenu *windows = nil, *services = nil;
-    complete_bar(bar, &windows, &services);
+    complete_bar(bar, texts, &windows, &services);
     if (!offscreen) {
+        standalone_bar = bar;
         NSApp.mainMenu = bar;
         NSApp.windowsMenu = windows;
         NSApp.servicesMenu = services;
@@ -264,7 +317,7 @@ static NSMenu *standard_bar(BOOL offscreen) {
 }
 
 static void install_standard_menus(void) {
-    if (!NSApp.mainMenu) standard_bar(NO);
+    if (!NSApp.mainMenu) standard_bar(NO,default_texts());
 }
 
 static void restore_menu(NshMenus *session) {
@@ -329,6 +382,7 @@ void macos_menus_close(void *owner) {
     NshMenus *session = (__bridge_transfer NshMenus *)owner;
     end_popup(session, NO);
     restore_menu(session);
+    if (session.standard) relabel_menu(session.standard,default_texts());
 }
 
 void macos_set_menu(void **owner, NshMacSurface *s, uint8_t kind, const uint8_t *bytes, size_t len, const NshMacRequest *ctx, const void *batch) {
@@ -336,7 +390,21 @@ void macos_set_menu(void **owner, NshMacSurface *s, uint8_t kind, const uint8_t 
     if (!session) {
         session = [NshMenus new];
         session.offscreen = s->offscreen;
+        session.texts = default_texts();
+        if (!s->offscreen && !s->childClose) session.standard = standalone_bar;
+        s->menus = session;
         *owner = (__bridge_retained void *)session;
+    }
+    if (kind == 3) {
+        NSDictionary *texts = menu_texts([[NSString alloc] initWithBytes:bytes length:len encoding:NSUTF8StringEncoding]);
+        if (texts != session.texts) {
+            session.texts = texts;
+            relabel_menu(session.bar,texts);
+            relabel_menu(session.popup,texts);
+            relabel_menu(session.standard,texts);
+            relabel_tray(s->shell,texts);
+        }
+        return;
     }
     if (kind == 2) {
         SEL action = menu_role([[NSString alloc] initWithBytes:bytes length:len encoding:NSUTF8StringEncoding]);
@@ -349,6 +417,7 @@ void macos_set_menu(void **owner, NshMacSurface *s, uint8_t kind, const uint8_t 
     if (!kind && rows == NSNull.null) { restore_menu(session); return; }
     NshMenuTarget *target = [NshMenuTarget new];
     target.request = *ctx;
+    target.texts = session.texts;
     target.live = YES;
     target.window = s->window;
     if (kind == 1) {
@@ -358,7 +427,7 @@ void macos_set_menu(void **owner, NshMacSurface *s, uint8_t kind, const uint8_t 
     NSMenu *bar = build_menu(rows, @"", target, s->offscreen, 0, batch);
     if (!bar) return;
     NSMenu *windows = nil, *services = nil;
-    if (bar.numberOfItems) complete_bar(bar,&windows,&services);
+    if (bar.numberOfItems) complete_bar(bar,session.texts,&windows,&services);
     if (!s->offscreen && !session.bar) {
         session.original = NSApp.mainMenu;
         session.windows = NSApp.windowsMenu;
@@ -425,7 +494,7 @@ bool macos_test_menu(void *owner, uint32_t root, const uint8_t *bytes, size_t le
     NshMenus *session = (__bridge NshMenus *)owner;
     if (session && !session.offscreen) return false;
     NSDictionary *test = alert_json(bytes,len);
-    if ([test[@"standard"] isEqual:@YES]) return !choose && !session.bar && test_menu_item(standard_bar(YES),test,NO);
+    if ([test[@"standard"] isEqual:@YES]) return !choose && !session.bar && test_menu_item(standard_bar(YES,session.texts ?: default_texts()),test,NO);
     if (!session) return false;
     if (test[@"performed"]) return !choose && session.performed && session.performed == menu_role(test[@"performed"]);
     BOOL popup = [test[@"popup"] isEqual:@YES];

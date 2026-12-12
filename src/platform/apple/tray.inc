@@ -40,7 +40,7 @@ extern bool nsh_parse_color(const char *,size_t,float *);
     _emit(@{@"event":@"tray",@"tag":@0,@"version":_version,@"bounds":bounds});
 }
 
-- (void)configure:(NSDictionary *)cmd batch:(const void *)batch {
+- (void)configure:(NSDictionary *)cmd batch:(const void *)batch texts:(NSDictionary *)texts {
     if (![cmd[@"version"] isKindOfClass:NSNumber.class] || ![cmd[@"title"] isKindOfClass:NSArray.class]) return;
     if (!_button) {
         if (_offscreen) _button = [[NSButton alloc] initWithFrame:NSMakeRect(0,0,80,22)];
@@ -57,6 +57,7 @@ extern bool nsh_parse_color(const char *,size_t,float *);
     _clicks = [cmd[@"clicks"] isEqual:@YES];
     _target = [NshMenuTarget new];
     _target.live = YES;
+    _target.texts = texts;
     __weak NshTray *weak = self;
     NSNumber *version = _version;
     _target.selectedAction = ^(uint32_t tag) {

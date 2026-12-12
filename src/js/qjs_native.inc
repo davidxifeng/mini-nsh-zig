@@ -251,7 +251,7 @@ static void native_environment(JSContext *ctx, uint32_t changes, MiniEnvironment
             strcpy(rt->locale_tag, env->locale);
             JS_FreeValue(ctx, rt->locale);
             rt->locale = JS_UNDEFINED;
-            nsh_locale_dependency(rt->userdata, true);
+            nsh_locale_dependency(rt->userdata, current_locale(rt));
         }
     }
     env->appearance = nsh_native_scheme(rt->userdata, &env->system_dark);

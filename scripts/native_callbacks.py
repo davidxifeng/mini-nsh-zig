@@ -114,8 +114,21 @@ with tempfile.TemporaryDirectory() as tmp:
             "--click-id", "dark", "--await-text", "2000 settings true zh-Hans-CN",
             "--expect-text", "dark zh-Hans-CN", "--expect-desktop", '{"appearance":"dark"}',
             "--expect-desktop", '{"window":"side","appearance":"dark"}',
+            "--expect-menu", '{"path":["编辑","撤销"],"role":"undo","key":"z","mods":8}',
+            "--expect-menu", '{"path":["窗口","关闭"],"role":"close"}',
+            "--expect-menu", '{"path":["Probe","显示全部"],"role":"showAll"}',
+            "--expect-menu", '{"path":["Probe","Custom hide"],"role":"hide"}',
+            "--expect-desktop", '{"tray":true,"path":["粘贴"],"role":"paste"}',
             "--click-id", "light", "--await-text", "2000 settings false zh-Hans-CN",
-            "--expect-text", "light zh-Hans-CN", "--click-id", "reset",
+            "--expect-text", "light zh-Hans-CN", "--click-id", "japanese",
+            "--await-text", "2000 settings false ja-JP", "--expect-menu", '{"path":["編集","やり直す"],"role":"redo"}',
+            "--expect-desktop", '{"tray":true,"path":["ペースト"],"role":"paste"}',
+            "--click-id", "traditional", "--await-text", "2000 settings false zh-TW",
+            "--expect-menu", '{"path":["視窗","關閉"],"role":"close"}',
+            "--click-id", "fallback", "--await-text", "2000 settings false fi-FI",
+            "--expect-menu", '{"path":["Edit","Copy"],"role":"copy"}',
+            "--choose-menu", '{"path":["Probe","Choose"]}', "--expect-text", "settings chosen",
+            "--click-id", "reset",
             "--await-text", "2000 settings reset", "--expect-desktop", '{"appearance":"system"}')
         if mode == "--tsx":
             shutil.rmtree(project)

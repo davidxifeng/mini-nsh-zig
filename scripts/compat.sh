@@ -590,8 +590,8 @@ run_case tests/compat/StandardMenu.tsx \
 run_case tests/compat/DesktopMenu.tsx \
   --expect-menu '{"path":["Demo","Quit"],"role":"quit","key":"q","mods":8}' \
   --expect-menu '{"path":["Demo","Hide others"],"role":"hideOthers","key":"h","mods":10}' \
-  --expect-menu '{"path":["Edit","Copy"],"role":"copy","key":"c","mods":8}' \
-  --expect-menu '{"path":["Edit","Redo"],"role":"redo","key":"z","mods":12}' \
+  --expect-menu '{"path":["Edit",0],"role":"copy","key":"c","mods":8}' \
+  --expect-menu '{"path":["Edit",1],"role":"redo","key":"z","mods":12}' \
   --expect-menu '{"path":["File",1],"separator":true}' --expect-menu '{"path":["File",4],"separator":true}' \
   --expect-menu '{"path":["File","Never"],"disabled":true}' --key mod+l --key mod+f --expect-text log \
   --expect-menu '{"path":["File","Visible"],"checked":false}' --key mod+shift+v \

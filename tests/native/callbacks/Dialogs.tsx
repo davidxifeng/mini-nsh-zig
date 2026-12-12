@@ -1,10 +1,16 @@
 import { colorScheme, locale, mount, setColorScheme, signal, Text, View } from "nsh";
-import { Window, currentWindow } from "nsh/desktop";
+import { Window, currentWindow, Menu, Tray } from "nsh/desktop";
 import { AlertDialog } from "nsh/base";
 import { Calls } from "callback-probe";
 
 const systemLocale = locale();
 const settings = signal("before");
+// Install once so language changes cannot be masked by a JS re-publication.
+Menu.setApplicationMenu([{label:"Probe", submenu:[
+  {role:"about"}, {role:"hide", label:"Custom hide"}, {role:"showAll"},
+  {label:"Choose", onSelect:() => settings.set("chosen")},
+]}]);
+Tray.set({title:[{text:"Probe"}], menu:[{role:"paste"}]});
 async function configure(mode: string, tag: string) {
   await Calls.configure(mode, tag);
   settings.set(tag ? await Calls.settings() : locale() === systemLocale ? "reset" : "wrong");
@@ -43,6 +49,9 @@ function Page() {
         setColorScheme("light");
         void Calls.settings().then(value => settings.set(value));
       }}>Light</Text>
+      <Text testID="japanese" onPress={() => { void configure("light", "ja_JP"); }}>Japanese</Text>
+      <Text testID="traditional" onPress={() => { void configure("light", "zh_TW"); }}>Traditional</Text>
+      <Text testID="fallback" onPress={() => { void configure("light", "fi_FI"); }}>Fallback</Text>
       <Text testID="reset" onPress={() => { void configure("system", ""); }}>Reset</Text>
       <Text>{colorScheme() + " " + locale()}</Text>
       <Text>{"settings " + settings()}</Text>

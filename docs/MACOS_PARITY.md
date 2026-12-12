@@ -123,6 +123,7 @@ The [compatibility suite](../scripts/compat.sh) runs NSH's 12-step motion and 27
 
 ## macOS menu bar, tray and application lifecycle
 
+- The [menu catalog](../src/platform/apple/menu/README.md) is embedded once. The default language comes from the system locale. ModuleCx locale changes update built-in menu and tray titles in place. The callback suite changes from Simplified Chinese to Japanese, Traditional Chinese and Finnish (English fallback) without publishing the menu again. Explicit titles, keyboard equivalents and action tags are preserved.
 - The [standard menu probe](../tests/compat/StandardMenu.tsx) builds the standalone application, Edit and Window menus offscreen. A custom bar gains missing groups. Moving app roles out of File preserves action tags and removes orphan separators. An explicitly empty array keeps an empty menu, while null restores the original. Existing editing roles and translated Edit titles suppress the default Edit menu. Services uses AppKit's localized title.
 - [The native application probe](../scripts/native_apps.py) loads mymd’s original `appMenu.ts` and `Sidebar.tsx`. It checks changing modes, disabled actions and keyboard shortcuts. A 200-note fixture scrolls from row 2 to row 198 and back. A secondary click on each recycled row passes the current note ID and page position to a fixture handler that opens an AppKit menu. These 45 steps run from source and detached bytecode without opening a user vault.
 - [The desktop service probe](../scripts/macos_apps.py) loads Sakura’s original `desktopWindows.ts`. It exercises its actual SVG and title, tray menu, shortcut replacement, reopening, quit mode and cleanup in 25 steps. Quick Ask and pet actions use test callbacks. The separate full workspace probe exercises both real windows.
@@ -378,7 +379,7 @@ The [notebook probe](../scripts/native_apps.py) limits file size to 4096 bytes i
 
 ## Next acceptance checks
 
-1. **Native modules and application services.** Handle live system preference changes and localize default menus.
+1. **Native modules and application services.** Handle live system preference changes when the app follows the system.
 2. **Project capabilities.** Extend the existing filesystem tests to cover cancellation and reload. Connect the remaining ambient services used by Sakura. Verify frame restoration and focus when reloading visible windows.
 3. **Desktop workflows.** Complete the base controls and text editing, focus, keyboard shortcuts, selection, IME and accessibility. Verify the settings window, menus and independent surface lifetimes. Keep automated checks offscreen.
 4. **GPU and media.** Isolate model-specific cheek deformation and verify live pet gestures. Compare cold mount, scrolling, memory and frame timing with Native Shell on the same Mac.
