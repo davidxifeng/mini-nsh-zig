@@ -105,6 +105,27 @@ def studio(root):
     run("--check-imports", entry)
     run("--compile", entry, "-o", archive)
     loaded = "Kujira · 1024×1536 · 42 layers · 2 soft parts"
+    # Use the independent desktop pet panel. The main stage must keep its
+    # renderer through both open/close cycles, even when the pet id is reused.
+    for mode, source in [("--tsx",entry), ("--bytecode",archive)]:
+        data = root / ("pet-" + mode[2:])
+        data.mkdir()
+        cycle = ["--press-id", "pet", "--expect-desktop",
+                 '{"window":"pet","width":340,"height":460,"pointerEvents":"box-none"}',
+                 "--expect-frame", "pet-root 0 0 340 460", "--next-frame",
+                 "--press-id", "pet", "--expect-desktop", '{"windows":0}', "--next-frame"]
+        result = subprocess.run([*app, "--headless", mode, source, "--trace", "--data-dir", data,
+                                 "--viewport", "1180x760", "--await-native", "20000", "--expect-text", loaded,
+                                 "--next-frame", *cycle, *cycle, "--expect-text", loaded],
+                                timeout=65, stderr=subprocess.PIPE, text=True)
+        log = result.stderr
+        if result.returncode:
+            raise RuntimeError(f"Desktop pet failed\n{log}")
+        pets = set(re.findall(r"gpu_snapshot=(\d+) size=340x460 visible=1", log))
+        assert len(pets) == 2, log
+        for node in pets:
+            assert f"gpu_first_frame={node} " in log and f"gpu_remove={node} remaining=1" in log, log
+        print("LivLiv Studio desktop pet", mode, "passed", flush=True)
     for action in ("puppet", "effect-sakura", "mode-vrm", "mode-pet", "mode-scene", "mode-nedo"):
         mode = ["--tsx", entry] if action == "puppet" else ["--bytecode", archive]
         shot = output / (action + ".png")
