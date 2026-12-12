@@ -20,6 +20,7 @@ pub const Tag = enum(u8) {
     image = 4,
     overlay = 5,
     list = 6,
+    region = 7, // standalone If/Each ownership boundary, transparent to layout
 };
 
 pub const ImageFit = enum(u8) {

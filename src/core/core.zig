@@ -499,24 +499,36 @@ pub const Core = struct {
         }
     }
 
-    fn syncChildrenToTaffy(self: *Core) !void {
-        for (self.slots.items) |*slot| {
-            if (slot.*) |*node| {
-                if (node.children_dirty) {
-                    node.children_dirty = false;
-                    if (node.tag == .list) continue;
-                    var taffy_children: std.ArrayList(taffy_mod.TaffyNodeId) = .empty;
-                    defer taffy_children.deinit(self.alloc);
-                    for (node.children.items) |cid| {
-                        if (self.getNode(cid)) |cnode| {
-                            if (cnode.tag == .overlay or cnode.choice == .indicator or cnode.slider_part != .none) continue;
-                            try taffy_children.append(self.alloc, cnode.taffy_id);
-                        }
-                    }
-                    const target_tid = node.scroll_content_taffy_id orelse node.taffy_id;
-                    self.taffy.setChildren(target_tid, taffy_children.items);
-                }
+    // Keep the logical parent for keyed moves, disposal and mount ordering.
+    // A standalone If or Each contributes its children to the nearest real
+    // flex container. In particular it adds no gap or containing block.
+    fn layoutChildren(self: *Core, node: *Node, out: *std.ArrayList(taffy_mod.TaffyNodeId)) !void {
+        for (node.children.items) |cid| {
+            const child = self.getNodeMut(cid) orelse continue;
+            if (child.tag == .region) {
+                child.children_dirty = false;
+                try self.layoutChildren(child, out);
+            } else if (child.tag != .overlay and child.choice != .indicator and child.slider_part == .none) {
+                try out.append(self.alloc, child.taffy_id);
             }
+        }
+    }
+
+    fn syncChildrenToTaffy(self: *Core) !void {
+        var children: std.ArrayList(taffy_mod.TaffyNodeId) = .empty;
+        defer children.deinit(self.alloc);
+        for (self.slots.items) |*slot| {
+            var node = if (slot.*) |*n| n else continue;
+            if (!node.children_dirty) continue;
+            while (node.tag == .region) {
+                node.children_dirty = false;
+                node = self.getNodeMut(node.parent orelse break) orelse break;
+            }
+            if (node.tag == .region or node.tag == .list) continue;
+            node.children_dirty = false;
+            children.clearRetainingCapacity();
+            try self.layoutChildren(node, &children);
+            self.taffy.setChildren(node.scroll_content_taffy_id orelse node.taffy_id, children.items);
         }
     }
 
@@ -1292,6 +1304,14 @@ pub const Core = struct {
             state.dirty = false;
         };
         var new_frame = if (node.slider_part != .none) self.sliderFrame(node) else if (node.choice == .indicator) self.indicatorFrame(node) else self.taffy.getLayout(node.taffy_id);
+        if (node.tag == .region) {
+            // Native child coordinates are already relative to the containing
+            // block. Mirror its bounds, including a Scroll's full document.
+            const parent = self.getNode(node.parent orelse return) orelse return;
+            const frame = parent.last_frame orelse return;
+            const size = parent.last_scroll_content_size orelse mount.Size{ .w = frame.w, .h = frame.h };
+            new_frame = .{ .x = 0, .y = 0, .w = size.w, .h = size.h };
+        }
         if (origin_override) |ov| {
             new_frame.x = ov.x;
             new_frame.y = ov.y;

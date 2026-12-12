@@ -43,6 +43,10 @@ grep -q '3 binding errors' "$tmp/imports.err"
 run_case tests/compat/Exports.tsx --expect-text 'Exports checked' \
   --press 'Exports checked' --expect-text 'Native handler checked'
 run_case tests/compat/Fetch/App.tsx --expect-text "asset fetch passed"
+run_case tests/compat/Regions.tsx --expect-frame "a 24 0 16 16" --expect-frame "last 72 0 16 16" \
+  --press-id host --expect-frame "cover 0 0 192 80" --expect-frame "b 24 0 16 16" \
+  --expect-frame "c 48 0 16 16" --expect-frame "last 96 0 16 16" \
+  --press-id host --expect-frame "a 24 0 16 16" --expect-frame "last 72 0 16 16"
 run_case tests/compat/Position.tsx --expect-frame "particles 0 0 200 120" --expect-frame "flow 0 0 200 100" \
   --expect-frame "footer 0 100 200 20" --expect-frame "badge 176 12 16 16" --expect-frame "cover 50 4 146 112" \
   --expect-frame "subtitle 8 100 184 16" --press-id stage --expect-frame "particles 0 0 240 120" \

@@ -1082,6 +1082,7 @@ static JSValue js_rt_element(JSContext* ctx, JSValue this_val, int argc, JSValue
             else if (strcmp(s, "image") == 0) tag = 4;
             else if (strcmp(s, "overlay") == 0) tag = 5;
             else if (strcmp(s, "list") == 0) tag = 6;
+            else if (strcmp(s, "region") == 0) tag = 7;
             JS_FreeCString(ctx, s);
         }
     }

@@ -1367,7 +1367,7 @@ const Parser = struct {
             }
             const then_expr = try self.collapseChildrenExpr(children.items);
             defer self.alloc.free(then_expr);
-            if (parent == null) try out.print(self.alloc, "((_el{d} = __rt.element(\"view\")) => {{\n", .{id});
+            if (parent == null) try out.print(self.alloc, "((_el{d} = __rt.element(\"region\")) => {{\n", .{id});
             if (else_expr) |ee| {
                 try out.print(self.alloc, "  __rt.cond(_el{d}, () => ({s}), () => ({s}), () => ({s}));\n", .{ id, cond_expr, then_expr, ee });
             } else {
@@ -1386,7 +1386,7 @@ const Parser = struct {
             }
             const render_expr = try self.collapseEachRenderExpr(children.items);
             defer self.alloc.free(render_expr);
-            if (parent == null) try out.print(self.alloc, "((_el{d} = __rt.element(\"view\")) => {{\n", .{id});
+            if (parent == null) try out.print(self.alloc, "((_el{d} = __rt.element(\"region\")) => {{\n", .{id});
             // NSH's global Each supplies row accessors. Preserve the original
             // explicitly imported mini-nsh API for existing applications.
             const accessors = std.mem.eql(u8, spelling, "Each") and !self.tags.contains(spelling);

@@ -449,7 +449,8 @@ extern uint32_t nsh_choice_key(const NshChoiceLinks *, uint32_t, uint8_t, uint8_
 
 - (NSView*)hitTest:(NSPoint)point {
     if (self.slider && !self.isHidden && NSPointInRect(point, self.frame)) return self;
-    return [super hitTest:point];
+    NSView *hit = [super hitTest:point];
+    return self.tagKind == 7 && hit == self ? nil : hit;
 }
 - (void)mouseDragged:(NSEvent*)event {
     if (self.slider) [self.slider pointer:event phase:3];

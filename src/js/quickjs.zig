@@ -737,6 +737,7 @@ pub const QuickJsRuntime = struct {
             4 => .image,
             5 => .overlay,
             6 => .list,
+            7 => .region,
             else => .view,
         };
         self.core.pushOp(.{ .create = .{ .id = id, .tag = tag } }) catch {};
