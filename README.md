@@ -327,7 +327,19 @@ Use `header`, `footer`, `empty` and `separator` with JSX or a zero-argument fact
 
 `displays()` from `nsh/desktop` returns a reactive snapshot with stable display IDs, full and visible bounds, scale, refresh rate and cutouts. The primary display starts at the upper left and coordinates increase downwards in points. Interactive windows observe display changes. Offscreen tests read the initial real screens and headless runs start with an empty array. Use `--display 1440x900` or `--display none` to change the simulated screens independently of `--resize`.
 
-Use `Window` from `nsh/desktop` around the root view or pass a component function as its child. The [window fixture](tests/compat/DesktopWindow.tsx) sets the initial size, minimum size, hidden title bar and launch activation. A plain root uses the implicit window. Read `windowSize()` from `nsh` for reactive content dimensions and `titleBar()` for the space to reserve. `currentWindow().set({ title })` updates AppKit. A window with `restoreBounds` saves its frame under the project path and window ID. This first implementation has one window per engine. Additional windows, focus state and window lifecycle callbacks are pending.
+Use `Window` from `nsh/desktop` around the root view or pass a component function as its child. The [window fixture](tests/compat/DesktopWindow.tsx) sets the initial size, minimum size, hidden title bar and launch activation. A plain root uses the implicit window. Read `windowSize()` from `nsh` for reactive content dimensions and `titleBar()` for the space to reserve. `currentWindow().set({ title })` updates AppKit. A window with `restoreBounds` saves its frame under the project path and window ID. Call `currentWindow()` while rendering and retain the ref for later callbacks. It throws outside a render. Use `Window.get(id)` for lookup at any time.
+
+`Window.open(render, options)` mounts a secondary AppKit panel in the same VM. It shares signals and modules with the main window. It owns a separate layout root, viewport and reactive branch. Reopening an existing id returns the same handle. Closing a parent closes its children. A closed handle returns null from `state()` and its commands have no effect. Window state becomes available after the native host reports its first frame. Pure headless tests have no native state.
+
+```tsx
+const panel = Window.open(() => <Text>{message()}</Text>, {
+  id: "preview", kind: "popup", defaultSize: {width: 420, height: 240},
+  closeOnEscape: true, closeOnBlur: true
+});
+panel.on("close", () => previewOpen.set(false));
+```
+
+With a capabilities section, grant additional windows with `"windows": true` or an object. Use `kinds`, `levels` and `max` to limit them. The count includes the main window. Overlay windows and click-through pointer modes require `"overlay": true` inside the grant. The screen saver level requires explicit permission in `levels`.
 
 Use `--resize 900x600` to change the logical viewport in a headless test and `--expect-window-title "Editor"` to assert the requested title. Offscreen runs also check the actual NSPanel title. An explicit `--viewport` overrides the scene's default size. Test surfaces stay hidden even if the scene requests activation.
 
@@ -339,7 +351,7 @@ Use `--resize 900x600` to change the logical viewport in a headless test and `--
 
 ## macOS application services
 
-The following APIs are in `nsh/desktop`. [Application](tests/compat/Application.tsx) delivers `reopen`, `openFiles`, `lastWindowClosed`, `quitRequest` and `quit`. `Application.on` returns an unsubscribe function. Use `setQuitMode("explicit")` to keep an app running when its window closes and `Application.quit()` to finish. An explicit `"platform"` mode also keeps the app running on macOS. The current single window can be shown, hidden, centered, focused or closed through `currentWindow()`.
+The following APIs are in `nsh/desktop`. [Application](tests/compat/Application.tsx) delivers `reopen`, `openFiles`, `lastWindowClosed`, `quitRequest` and `quit`. `Application.on` returns an unsubscribe function. Use `setQuitMode("explicit")` to keep an app running when its window closes and `Application.quit()` to finish. An explicit `"platform"` mode also keeps the app running on macOS. Use a retained `WindowRef` to show, hide, center, focus or close the corresponding window.
 
 [Menu.setApplicationMenu](tests/compat/DesktopMenu.tsx) accepts a tree of items. Use `submenu`, `checked`, `disabled`, `shortcut` and `onSelect`. Standard roles such as `copy` use the AppKit responder chain. Pass `null` to restore the original menu. [Menu.popup](tests/compat/DesktopPopup.tsx) returns a promise that resolves on dismissal or selection. Attach it to a row as follows.
 
@@ -408,6 +420,7 @@ mise exec -- zig build run -- --headless --tsx examples/Counter.tsx --expect-tex
 - `--expect-tab "none initial first"` checks the initial target of a modal. Use `--expect-tab "first next last"` or `--expect-tab "last previous first"` to check traversal without activating the window or changing the first responder.
 - `--expect-menu '{"path":["File","New"],"key":"n","mods":8}'` checks a detached AppKit menu item. Use `--choose-menu` with the same path to invoke a custom action. Native responder actions stay disabled in the test driver. Add `"popup":true` for a context menu.
 - `--touch "context id:note 40 10 shift"` dispatches a secondary click relative to the mounted view. `--scroll-id "ancestor:note 800"` scrolls its nearest scrollable container. Both use the hidden panel when testing native hit targets.
+- `--expect-desktop '{"window":"pop","width":300,"height":180}'` checks the attached panel and enforces hidden, nonactivating operation. `--desktop-event '{"window":"pop","event":"escape"}'` simulates dismissal. Use `--fill-id 'label:"Panel field" hello'` to edit a field with a multiword accessibility label.
 - `--expect-desktop '{"shortcuts":1,"quitMode":"explicit"}'` and `--desktop-event '{"event":"reopen"}'` exercise the isolated desktop session. Tests use a detached tray button and a private shortcut registry. They never install the app menu, add an icon to the system bar or register a system-wide key.
 - `--expect-dialog '{"role":"dialog","label":"Rename","description":"Locked"}'` checks the topmost native modal. Use role `alertdialog` or `none` for an urgent dialog or an empty stack.
 - `--answer-alert '{"title":"Rename","action":"save","value":"Draft"}'` answers the oldest native request without presenting a sheet. Replace the action with `"key":"escape"` or `"key":"return"` to exercise button shortcuts. Add `"expectDisabled":true` to verify an unavailable action while keeping the prompt pending.
