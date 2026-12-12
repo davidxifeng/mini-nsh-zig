@@ -151,14 +151,15 @@ const Graph = struct {
         };
         const Manifest = struct {
             theme: ?[]const u8 = null,
-            capabilities: ?struct { clipboard: bool = false, picker: bool = false, openUrl: ?std.json.Value = null, fs: ?@import("../core/file_access.zig").Rules = null, network: ?std.json.Value = null, homeDir: bool = false, audio: bool = false, host: ?std.json.Value = null } = null,
+            capabilities: ?struct { windows: ?std.json.Value = null, clipboard: bool = false, picker: bool = false, openUrl: ?std.json.Value = null, fs: ?@import("../core/file_access.zig").Rules = null, network: ?std.json.Value = null, homeDir: bool = false, audio: bool = false, host: ?std.json.Value = null } = null,
             appearance: ?theme.Scheme = null,
             dependencies: ?std.json.Value = null,
         };
         const config = try std.json.parseFromSliceLeaky(Manifest, self.arena, raw, .{ .ignore_unknown_fields = true });
         self.dependencies = config.dependencies;
         if (config.capabilities) |caps| {
-            const rules = try @import("../core/desktop.zig").Rules.fromManifest(caps.clipboard, caps.picker, caps.openUrl, self.arena);
+            var rules = try @import("../core/desktop.zig").Rules.fromManifest(caps.clipboard, caps.picker, caps.openUrl, self.arena);
+            if (caps.windows) |windows| rules.windows = try @import("../core/desktop.zig").WindowGrant.parse(self.arena, windows);
             const bytes = try std.json.Stringify.valueAlloc(self.arena, rules, .{});
             try self.files.put(self.arena, "nsh:desktop", bytes);
             self.asset_bytes += 8 + "nsh:desktop".len + bytes.len;

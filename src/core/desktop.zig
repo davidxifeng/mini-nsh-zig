@@ -31,12 +31,57 @@ pub const Reply = struct {
 
 // No capabilities section means a standalone app, as in NSH. Once an app
 // declares capabilities, the permissions are opt-in independently.
+pub const WindowGrant = struct {
+    kinds: []const Bytes = &.{},
+    levels: []const Bytes = &.{},
+    max: ?u32 = null,
+    overlay: bool = false,
+
+    fn has(values: []const Bytes, name: Bytes) bool {
+        for (values) |v| if (std.mem.eql(u8, v, name)) return true;
+        return false;
+    }
+    pub fn parse(alloc: std.mem.Allocator, value: std.json.Value) !?WindowGrant {
+        if (value == .bool) return if (value.bool) .{} else null;
+        if (value != .object) return error.InvalidWindowGrant;
+        const grant = try std.json.parseFromValueLeaky(WindowGrant, alloc, value, .{});
+        try grant.validate();
+        return grant;
+    }
+    pub fn validate(self: WindowGrant) !void {
+        for (self.kinds) |kind| if (!has(&.{ "normal", "dialog", "panel", "popup", "overlay" }, kind)) return error.InvalidWindowGrant;
+        for (self.levels) |level| if (!has(&.{ "normal", "floating", "aboveDock", "desktopIcon", "screenSaver" }, level)) return error.InvalidWindowGrant;
+    }
+    pub fn allows(self: WindowGrant, kind: Bytes, level: Bytes, pass: bool, open: usize) bool {
+        // An empty kind is an update to an existing window.
+        if (kind.len != 0) {
+            if (self.max) |max| if (open >= max) return false;
+            if (self.kinds.len != 0 and !has(self.kinds, kind)) return false;
+        }
+        if (!self.overlay and (pass or std.mem.eql(u8, kind, "overlay"))) return false;
+        if (level.len == 0) return true;
+        return if (self.levels.len == 0) !std.mem.eql(u8, level, "screenSaver") else has(self.levels, level);
+    }
+};
+
+test "secondary window grants constrain opens and later pointer or level changes" {
+    const grant = WindowGrant{ .kinds = &.{"popup"}, .levels = &.{"floating"}, .max = 2 };
+    try std.testing.expect(grant.allows("popup", "floating", false, 1));
+    try std.testing.expect(!grant.allows("popup", "", false, 2));
+    try std.testing.expect(!grant.allows("panel", "", false, 1));
+    try std.testing.expect(!grant.allows("", "aboveDock", false, 2));
+    try std.testing.expect(!grant.allows("", "", true, 2));
+    try std.testing.expect((WindowGrant{ .overlay = true }).allows("overlay", "", true, 2));
+}
+
 pub const Rules = struct {
+    windows: ?WindowGrant = null,
     clipboard: bool = false,
     picker: bool = false,
     schemes: []const Bytes = &.{},
 
     pub fn validate(self: Rules) !void {
+        if (self.windows) |windows| try windows.validate();
         for (self.schemes) |name| {
             if (std.mem.eql(u8, name, "*")) continue;
             if (name.len < 2 or !std.ascii.isAlphabetic(name[0])) return error.InvalidScheme;

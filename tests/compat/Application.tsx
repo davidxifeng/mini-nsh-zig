@@ -1,5 +1,5 @@
 import { mount, signal, Text, View } from "nsh";
-import { Application, currentWindow, Window } from "nsh/desktop";
+import { Application, Window } from "nsh/desktop";
 
 const log = signal("app");
 const record = (event:string) => log.update(s => s+" "+event);
@@ -11,12 +11,12 @@ const cancel = Application.on("quitRequest", () => record("ask"));
 const off = Application.on("reopen", () => {
   record("reopen");
   Window.get("main")?.show();
-  currentWindow().focus();
+  Window.get("main")?.focus();
 });
 mount(() => <View>
   <Text>{log()}</Text>
-  <Text onPress={() => currentWindow().hide()}>Hide</Text>
-  <Text onPress={() => currentWindow().show()}>Show</Text>
+  <Text onPress={() => Window.get("main")?.hide()}>Hide</Text>
+  <Text onPress={() => Window.get("main")?.show()}>Show</Text>
   <Text onPress={() => {
     cancel(); cancel(); off();
     Application.setQuitMode("platform");

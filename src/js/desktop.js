@@ -1,7 +1,7 @@
 // Compiled into the project graph only when an app imports nsh/desktop.
 // The main window exists implicitly for mount(() => <View .../>).
-import { computed, effect, signal, untracked } from "nsh";
-import { registerShortcut, menuStroke, publishMenu, displaySnapshot, configureWindow, titleBarInset } from "nsh:rt";
+import { cleanup, computed, context, effect, signal, untracked } from "nsh";
+import { registerShortcut, menuStroke, publishMenu, displaySnapshot, configureWindow, titleBarInset, mountWindow, resizeWindow, windowAllowed, hasWindowOwner, renderingWindow, primarySize } from "nsh:rt";
 
 export const isAvailable = true;
 // Share the same display objects until the platform reports a change.
@@ -32,25 +32,262 @@ function apply(patch, initial) {
     bar.set({height, left: hidden ? untracked(titleBarInset) : 0, right: 0});
 }
 
+const mainVisible = signal(true);
+const mainState = signal(null);
+const mainEvents = {listeners:new Map()};
 const main = Object.freeze({
   get id() { return id; },
   main: true,
   parent: null,
   titleBar: () => bar(),
+  state: () => mainState(),
+  ...requests((action,data) => shell("window",{root:1,action,...data})) ,
+  on: (name,fn) => listen(mainEvents,name,fn),
+  setBounds(patch) {
+    const bounds = mainState.peek()?.bounds ?? {size:primarySize(),origin:{x:0,y:0}};
+    shell("window",{root:1,action:"bounds",bounds:{
+      origin:point({...bounds.origin,...patch.origin}),size:size(patch.size,bounds.size)
+    },animated:!!patch.animated});
+  },
   set(patch) { apply(patch, false); },
-  show() { shell("show"); },
-  hide() { shell("hide"); },
+  show() { mainVisible.set(true); shell("show"); },
+  hide() { mainVisible.set(false); shell("hide"); },
   center() { shell("center"); },
-  focus() { shell("focus"); },
-  close() { shell("close"); },
+  focus() { mainVisible.set(true); shell("focus"); },
+  close() { mainVisible.set(false); shell("close"); },
 });
 
-export function titleBar() { return bar(); }
-export function currentWindow() { return main; }
-export function windows() { return [main]; }
+const scope = context(main);
+const byID = new Map();
+const byRoot = new Map();
+const revision = signal(0);
+const changed = () => revision.update(n => n + 1);
+export function titleBar() { return scope().titleBar(); }
+export function currentWindow() {
+  if (!renderingWindow()) throw TypeError("Read currentWindow() during render and keep its WindowRef");
+  return scope();
+}
+export function windows() { revision(); return [main, ...Array.from(byID.values(), w => w.handle)]; }
+export function windowState() { return scope().state(); }
+export function focusedWindow() { return windows().find(w => w.state()?.focused) ?? null; }
+
+function requests(send) {
+  return {
+    minimize() { send("minimize"); },
+    restore() { send("restore"); },
+    setMode(mode) {
+      if (!["normal","maximized","fullScreen"].includes(mode)) throw TypeError("Invalid window mode");
+      send("mode",{mode});
+    },
+    setPlacement({mode,bounds}) { this.setBounds(bounds); this.setMode(mode); },
+    requestAttention(options) { send("attention",{critical:!!options?.critical}); }
+  };
+}
+function point(value) {
+  const {x = 0, y = 0} = value ?? {};
+  if (!Number.isFinite(x) || !Number.isFinite(y)) throw RangeError("Invalid window position");
+  return {x,y};
+}
+function size(value, fallback) {
+  return {width:dimension(value?.width, fallback.width),height:dimension(value?.height, fallback.height)};
+}
+function normalize(options) {
+  const result = {};
+  for (const key of ["activate","focusable","movable","resizable","transparent","shadow",
+    "closeOnEscape","closeOnBlur","closeOnPress","closable","minimizable","restoreBounds"]) {
+    if (options[key] !== undefined) result[key] = !!options[key];
+  }
+  for (const [key,allowed] of Object.entries({
+    level:["normal","floating","aboveDock","desktopIcon","screenSaver"],
+    pointerEvents:["none","auto","box-none"], frame:["default","none"], workspaces:["all","current"]
+  })) {
+    if (options[key] === undefined) continue;
+    if (!allowed.includes(options[key])) throw TypeError("Invalid window " + key);
+    result[key] = options[key];
+  }
+  if (options.title != null) result.title = String(options.title);
+  if (options.minSize) result.minSize = size(options.minSize,{width:1,height:1});
+  if (options.maxSize) result.maxSize = size(options.maxSize,{width:65535,height:65535});
+  if (options.titleBar) result.barHeight = options.titleBar.style === "hidden" ? dimension(options.titleBar.height,28) : 0;
+  return result;
+}
+const passes = value => value === "none" || value === "box-none";
+function snapshot(bounds, visible, focused, contentBounds = bounds) {
+  return {bounds,contentBounds,visible,focused,minimized:false,mode:"normal",
+    placement:{bounds,mode:"normal"},display:untracked(displays)[0] ?? null};
+}
+function emit(w, name, event) {
+  for (const fn of [...(w.listeners.get(name) ?? [])]) fn(event);
+}
+function listen(w, name, fn) {
+  if (typeof fn !== "function") throw TypeError("Expected a window listener");
+  let set = w.listeners.get(name);
+  if (!set) w.listeners.set(name,set = new Set());
+  set.add(fn);
+  const remove = () => set.delete(fn);
+  if (hasWindowOwner()) cleanup(remove);
+  return remove;
+}
+function command(w, action, data) {
+  if (!w.closed) shell("window",{root:w.root,action,...data});
+}
+function update(w, next) {
+  if (w.closed) return;
+  const prev = w.state.peek();
+  const bounds = next.bounds, content = next.contentBounds;
+  const moved = prev.bounds.origin.x !== bounds.origin.x || prev.bounds.origin.y !== bounds.origin.y;
+  const resized = prev.bounds.size.width !== bounds.size.width || prev.bounds.size.height !== bounds.size.height;
+  const old = prev.contentBounds.size;
+  if (old.width !== content.size.width || old.height !== content.size.height || prev.visible !== next.visible) {
+    resizeWindow(w.root,content.size.width,content.size.height,next.visible);
+    if (old.width !== content.size.width || old.height !== content.size.height) w.size.set(content.size);
+  }
+  w.state.set(next);
+  if (moved || resized) emit(w,"boundsChange",{bounds});
+  if (prev.focused !== next.focused) emit(w,"focusChange",{focused:next.focused});
+  if (prev.mode !== next.mode || prev.minimized !== next.minimized) emit(w,"modeChange",{mode:next.mode,minimized:next.minimized});
+  if (prev.display?.id !== next.display?.id) emit(w,"displayChange",{display:next.display});
+}
+function closeWindow(w, reason = "close") {
+  if (w.closed) return;
+  if (!w.dispose) { w.deferredClose = reason; return; }
+  w.closed = true;
+  byRoot.delete(w.root);
+  byID.delete(w.handle.id);
+  for (const child of [...byID.values()]) if (child.handle.parent === w.handle) closeWindow(child,"parent");
+  shell("window",{root:w.root,action:"close"});
+  w.dispose();
+  w.state.set(null);
+  changed();
+  try { emit(w,"close"); w.onClosed?.(reason); }
+  finally { w.listeners.clear(); }
+}
+function showWindow(w, action) {
+  if (w.closed) return;
+  const visible = action !== "hide";
+  const current = w.state.peek();
+  if (visible !== current.visible) update(w,{...current,visible,focused:false});
+  command(w,action);
+}
+function setBounds(w, patch) {
+  if (w.closed) return;
+  const prev = w.state.peek();
+  const origin = point({...prev.bounds.origin,...patch.origin});
+  const bounds = {origin, size:size(patch.size,prev.bounds.size)};
+  command(w,"bounds",{bounds,animated:!!patch.animated});
+  update(w,{...prev,bounds,contentBounds:bounds,placement:{bounds,mode:"normal"}});
+}
+function setAttributes(w, patch) {
+  if (w.closed) return;
+  const attrs = normalize(patch);
+  if (attrs.level && attrs.level !== "normal" && !windowAllowed("",attrs.level,false)) delete attrs.level;
+  if (passes(attrs.pointerEvents) && !windowAllowed("","",true)) delete attrs.pointerEvents;
+  Object.assign(w.attrs,attrs);
+  if (attrs.barHeight !== undefined) w.bar.set({height:attrs.barHeight,left:attrs.barHeight ? untracked(titleBarInset) : 0,right:0});
+  command(w,"set",{attrs});
+}
+
+function openWindow(render, options) {
+  if (typeof render !== "function" || typeof options?.id !== "string" || !options.id)
+    throw TypeError("Window.open requires a component and id");
+  const key = options.id;
+  const existing = key === id ? main : byID.get(key)?.handle;
+  if (existing) { existing.focus(); return existing; }
+  const kind = options.kind ?? "normal";
+  if (!["normal","dialog","popup","panel","overlay"].includes(kind)) throw TypeError("Invalid window kind");
+  const attrs = normalize(options);
+  if (!windowAllowed(kind, attrs.level ?? "", passes(attrs.pointerEvents)))
+    throw Object.assign(Error("Window access denied"),{code:"ERR_ACCESS_DENIED",permission:"windows",resource:key});
+  const parentID = typeof options.parent === "string" ? options.parent : options.parent?.id;
+  const parent = byID.get(parentID);
+  if (parentID && parentID !== id && !parent) throw TypeError("Unknown parent window");
+  const initial = size(options.defaultSize,{width:640,height:480});
+  const position = options.defaultPosition;
+  const origin = point(typeof position === "object" ? position : {});
+  const height = attrs.barHeight ?? 0;
+  const w = {listeners:new Map(),attrs,closed:false,bar:signal({height,left:height ? untracked(titleBarInset) : 0,right:0}),
+    reported:signal(false),size:signal(initial),state:signal(snapshot({origin,size:initial},true,false))};
+  const handle = w.handle = Object.freeze({
+    id:key, main:false, parent:parent?.handle ?? (parentID === id ? main : null),
+    ...requests((action,data) => command(w,action,data)),
+    titleBar:() => w.reported() ? w.bar() : {height:0,left:0,right:0}, state:() => w.reported() ? w.state() : null,
+    on:(name,fn) => listen(w,name,fn),
+    set:patch => setAttributes(w,patch),
+    show:() => showWindow(w,"show"), hide:() => showWindow(w,"hide"), focus:() => showWindow(w,"focus"),
+    center:() => command(w,"center"), close:() => closeWindow(w),
+    setBounds:patch => setBounds(w,patch),
+  });
+  byID.set(key,w);
+  try {
+    w.dispose = mountWindow(root => {
+      w.root = root;
+      byRoot.set(root,w);
+      command(w,"open",{key,kind,attrs,bounds:w.state.peek().bounds,
+        center:typeof position !== "object",modal:!!options.modal,parent:parent?.root ?? (parentID === id ? 1 : 0)});
+      return scope.Provider({value:handle,get children() { return render(); }});
+    },() => w.size(),initial.width,initial.height);
+  } catch (err) {
+    byID.delete(key);
+    byRoot.delete(w.root);
+    throw err;
+  }
+  if (w.deferredClose) closeWindow(w,w.deferredClose);
+  else changed();
+  return handle;
+}
+function windowMessage(msg) {
+  if (msg.root === 1 && msg.action === "state") {
+    const next = snapshot(msg.bounds,msg.visible,msg.focused,msg.contentBounds);
+    next.mode = next.placement.mode = msg.mode;
+    next.minimized = msg.minimized;
+    mainState.set(next);
+    return;
+  }
+  const w = byRoot.get(msg.root);
+  if (!w) return;
+  if (msg.action === "state") {
+    const next = snapshot(msg.bounds,msg.visible,msg.focused,msg.contentBounds);
+    next.display = untracked(displays).find(d => d.id === msg.display) ?? next.display;
+    next.mode = next.placement.mode = msg.mode;
+    next.minimized = msg.minimized;
+    update(w,next);
+    w.reported.set(true);
+  } else if (msg.action === "closePress") {
+    emit(w,"closePress",{reason:msg.reason});
+    if (w.attrs.closeOnPress !== false) closeWindow(w,"closePress");
+  } else if (msg.action === "dismiss") closeWindow(w,msg.reason);
+}
 
 export function Window(props) {
-  if (declared) throw new Error("Additional desktop windows are not supported yet");
+  if (declared || props.open !== undefined || props.defaultOpen !== undefined) {
+    let ref = null;
+    effect(() => {
+      if (!(props.open ?? props.defaultOpen ?? true)) {
+        if (ref) { const old = ref; ref = null; old.close(); }
+        return;
+      }
+      const attrs = normalize(props);
+      if (ref) { ref.set(props); return; }
+      const options = {...attrs,id:props.id,kind:props.kind,parent:props.parent,modal:props.modal,
+        titleBar:props.titleBar,defaultPosition:props.defaultPosition,defaultSize:props.defaultSize};
+      ref = untracked(() => openWindow(() => {
+        const children = props.children;
+        return typeof children === "function" ? children() : children;
+      },options));
+      const entry = byID.get(props.id);
+      if (!entry) return;
+      entry.onClosed = reason => {
+        if (ref) { ref = null; props.onOpenChange?.({open:false,reason}); }
+      };
+      for (const name of ["ClosePress","FocusChange","ModeChange","BoundsChange","DisplayChange"]) {
+        const fn = props["on"+name];
+        if (fn) ref.on(name[0].toLowerCase()+name.slice(1),fn);
+      }
+      if (typeof props.ref === "function") props.ref(ref);
+    });
+    cleanup(() => { if (ref) { const old = ref; ref = null; old.close(); } });
+    return null;
+  }
   if (typeof props.id !== "string" || !props.id) throw new TypeError("Window requires an id");
   id = props.id;
   declared = true;
@@ -69,7 +306,8 @@ export function Window(props) {
   const children = props.children;
   return typeof children === "function" ? children() : children;
 }
-Window.get = key => key === id ? main : null;
+Window.get = key => { revision(); return key === id ? main : byID.get(key)?.handle ?? null; };
+Window.open = openWindow;
 
 // The application owns one listener set, independent of the currently
 // mounted window. Snapshot the listeners so a callback can unsubscribe.
@@ -80,6 +318,7 @@ function shell(op, options) {
 function dispatchShell(json) {
   const message = JSON.parse(json);
   const name = message.event;
+  if (name === "window") return windowMessage(message);
   if (name === "shortcut") {
     const entry = globalKeys.get(message.stroke);
     if (entry && entry.version === message.version) {

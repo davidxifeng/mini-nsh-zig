@@ -83,6 +83,7 @@ struct NshQjsRuntime {
     JSValue keymap, gpu;
     JSValue splitter_handlers, scroll_handlers, legacy_scroll_handlers, layout_handlers, ready_handlers, animation_replies, animate_style, animate_uniforms, animate_layout, animated_views;
     JSValue touch_dispatch, touch_handlers[NshPointerPhaseCount];
+    uint32_t render_depth;
     uint32_t next_context;
     int callback_failed;
 
@@ -1774,7 +1775,9 @@ static JSValue js_rt_component(JSContext* ctx, JSValue this_val, int argc, JSVal
     // dependencies even when invoked inside a conditional or list effect.
     NshQjsRuntime* rt = get_rt(ctx);
     uint8_t prior = rt->cbs.set_tracking(rt->userdata, 0);
+    rt->render_depth++;
     JSValue result = JS_Call(ctx, argv[0], JS_UNDEFINED, (argc >= 2) ? 1 : 0, &props);
+    rt->render_depth--;
     rt->cbs.set_tracking(rt->userdata, prior);
     return result;
 }
@@ -2239,7 +2242,9 @@ void qjs_rt_bind_list_cells(NshQjsRuntime* rt, const NshJsListBind* binds, size_
 static JSValue js_nsh_mount(JSContext* ctx, JSValue this_val, int argc, JSValue* argv) {
     NshQjsRuntime* rt = get_rt(ctx);
     if (argc < 1 || !JS_IsFunction(ctx, argv[0])) return JS_ThrowTypeError(ctx, "mount(rootFn)");
+    rt->render_depth++;
     JSValue root_el = JS_Call(ctx, argv[0], JS_UNDEFINED, 0, NULL);
+    rt->render_depth--;
     if (JS_IsException(root_el)) return JS_EXCEPTION;
     rt_insert_one(ctx, rt, 1, root_el, 0, 0);
     JS_FreeValue(ctx, root_el);
@@ -2253,7 +2258,25 @@ static JSValue js_nsh_placeholder_tag(JSContext* ctx, JSValue this_val, int argc
     return JS_ThrowTypeError(ctx, "JSX primitives (View/Text/Input/Scroll/Image/Overlay/If/Each/List) must be compiled from .tsx");
 }
 
+#include "qjs_window.inc"
+
+static JSValue js_primary_size(JSContext*, JSValue, int, JSValue*);
 static JSValue js_window_size(JSContext* ctx, JSValue self, int argc, JSValue* argv) {
+    NshQjsRuntime* rt = get_rt(ctx);
+    if (!JS_IsNull(rt->scope)) {
+        JSValue size = JS_GetPropertyStr(ctx, rt->scope, "windowSize");
+        if (JS_IsException(size)) return size;
+        if (JS_IsFunction(ctx, size)) {
+            JSValue result = JS_Call(ctx, size, JS_UNDEFINED, 0, NULL);
+            JS_FreeValue(ctx, size);
+            return result;
+        }
+        JS_FreeValue(ctx, size);
+    }
+    return js_primary_size(ctx,self,argc,argv);
+}
+
+static JSValue js_primary_size(JSContext* ctx, JSValue self, int argc, JSValue* argv) {
     NshQjsRuntime* rt = get_rt(ctx);
     float data[3];
     rt->cbs.viewport(rt->userdata, data);
@@ -2327,6 +2350,12 @@ static const JSCFunctionListEntry nsh_rt_module_funcs[] = {
     JS_CFUNC_DEF("publishMenu", 3, js_publish_menu),
     JS_CFUNC_DEF("menuStroke", 1, js_menu_stroke),
     JS_CFUNC_DEF("configureWindow", 8, js_configure_window),
+    JS_CFUNC_DEF("renderingWindow", 0, js_rendering_window),
+    JS_CFUNC_DEF("hasWindowOwner", 0, js_window_owned),
+    JS_CFUNC_DEF("primarySize", 0, js_primary_size),
+    JS_CFUNC_DEF("windowAllowed", 3, js_window_allowed),
+    JS_CFUNC_DEF("mountWindow", 4, js_mount_window),
+    JS_CFUNC_DEF("resizeWindow", 4, js_resize_window),
     JS_CFUNC_DEF("slider", 7, js_slider),
     JS_CFUNC_MAGIC_DEF("registerShortcut", 2, desktop_call, REGISTER_SHORTCUT),
     JS_CFUNC_MAGIC_DEF("showAlert", 1, desktop_call, SHOW_ALERT),

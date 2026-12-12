@@ -619,7 +619,7 @@ run_reference() {
         steps+=(--expect-frame "$frame") ;;
       *) echo "Unknown reference step $line" >&2; exit 1 ;;
     esac
-  done < <(awk -v name="$name" '$0=="# "name { active=1; next } /^# (core-|base-|web-|context$)/ { active=0 } active' "$cases/script.txt")
+  done < <(awk -v name="$name" '$0=="# "name { active=1; next } /^# (core-|base-|web-|window-|context$)/ { active=0 } active' "$cases/script.txt")
   if (( ${#steps[@]} < count * 2 )); then
     echo "Incomplete $name case in $core/script.txt" >&2
     exit 1
@@ -716,4 +716,10 @@ if [[ -n "${NSH_ROOT:-}" ]]; then
   run_reference base-dialog-backdrop App 9 "$NSH_ROOT/tests/compat/cases/base"
   run_reference base-alert-dialog App 15 "$NSH_ROOT/tests/compat/cases/base"
   run_reference base-resizable App 66 "$NSH_ROOT/tests/compat/cases/base"
+  desktop="$NSH_ROOT/tests/compat/cases/desktop"
+  cp "$desktop/nsh.json" "$tmp/nsh.json"
+  run_reference window-open App 15 "$desktop"
+  run_reference window-element App 17 "$desktop"
+  run_reference window-access App 14 "$desktop"
+  run_reference window-ref App 7 "$desktop"
 fi

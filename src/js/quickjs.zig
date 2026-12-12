@@ -1327,6 +1327,27 @@ pub const QuickJsRuntime = struct {
         fromPtr(userdata).core.tasks.cancel(id, frame != 0);
     }
 
+    export fn nsh_window_owned(userdata: ?*anyopaque) bool {
+        return fromPtr(userdata).graph.current_owner != 0;
+    }
+
+    export fn nsh_window_allowed(userdata: ?*anyopaque, kind: [*:0]const u8, level: [*:0]const u8, pass: bool) bool {
+        const tree = fromPtr(userdata).core;
+        var grant = core.desktop.WindowGrant{};
+        if (tree.assets) |store| if (store.desktop) |rules| {
+            grant = rules.value.windows orelse return false;
+        };
+        return grant.allows(std.mem.span(kind), std.mem.span(level), pass, tree.surfaces.count() + 1);
+    }
+
+    export fn nsh_window_surface(userdata: ?*anyopaque, id: u32, w: f32, h: f32, visible: c_int) bool {
+        const tree = fromPtr(userdata).core;
+        if (visible < 0) return tree.surfaces.swapRemove(id);
+        tree.setSurfaceSize(id, .{ .w = w, .h = h }) catch return false;
+        tree.surfaces.getPtr(id).?.visible = visible != 0;
+        return true;
+    }
+
     fn cbViewport(userdata: ?*anyopaque, values: [*]f32) callconv(.c) void {
         const tree = fromPtr(userdata).core;
         if (tree.size_signal) |sig| _ = sig.get();

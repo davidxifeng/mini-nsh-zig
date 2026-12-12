@@ -1400,35 +1400,100 @@ declare module "nsh/desktop" {
   }
   export function displays(): Display[];
   export interface TitleBarArea { height: number; left: number; right: number }
+  export type WindowKind = "normal" | "dialog" | "panel" | "popup" | "overlay";
+  export type WindowLevel = "normal" | "floating" | "aboveDock" | "desktopIcon" | "screenSaver";
+  export type WindowMode = "normal" | "maximized" | "fullScreen";
+  export type WindowPointerEvents = "auto" | "none" | "box-none";
+  export interface WindowPlacement { mode: WindowMode; bounds: DisplayBounds }
+  export interface WindowState {
+    mode: WindowMode;
+    minimized: boolean;
+    visible: boolean;
+    focused: boolean;
+    bounds: DisplayBounds;
+    contentBounds: DisplayBounds;
+    placement: WindowPlacement;
+    display: Display | null;
+  }
   export interface WindowAttributes {
     title?: string;
-    minSize?: Size;
+    minSize?: Size | null;
+    maxSize?: Size | null;
     titleBar?: { style: "system" | "hidden"; height?: number };
+    frame?: "default" | "none";
+    transparent?: boolean;
+    shadow?: boolean;
+    focusable?: boolean;
+    activate?: boolean;
+    closable?: boolean;
+    minimizable?: boolean;
+    movable?: boolean;
+    resizable?: boolean;
+    level?: WindowLevel;
+    pointerEvents?: WindowPointerEvents;
+    workspaces?: "all" | "current";
+    closeOnPress?: boolean;
+    closeOnEscape?: boolean;
+    closeOnBlur?: boolean;
+  }
+  export interface WindowOptions extends WindowAttributes {
+    id: string;
+    kind?: WindowKind;
+    parent?: WindowRef | string;
+    modal?: boolean;
+    defaultSize?: Size;
+    defaultPosition?: DisplayBounds["origin"] | "center" | "parentCenter";
+    restoreBounds?: boolean;
+  }
+  export interface WindowEvents {
+    close: void;
+    closePress: {reason: string};
+    focusChange: {focused: boolean};
+    boundsChange: {bounds: DisplayBounds};
+    displayChange: {display: Display | null};
+    modeChange: {mode: WindowMode; minimized: boolean};
   }
   export interface WindowRef {
     readonly id: string;
     readonly main: boolean;
     readonly parent: WindowRef | null;
     titleBar(): TitleBarArea;
+    state(): WindowState | null;
     set(patch: WindowAttributes): void;
     show(): void;
     hide(): void;
     center(): void;
     focus(): void;
     close(): void;
+    minimize(): void;
+    restore(): void;
+    setMode(mode: WindowMode): void;
+    setBounds(bounds: {origin?: Partial<DisplayBounds["origin"]>; size?: Partial<Size>; animated?: boolean}): void;
+    setPlacement(placement: WindowPlacement): void;
+    requestAttention(options?: {critical?: boolean}): void;
+    on<K extends keyof WindowEvents>(event: K, fn: (value: WindowEvents[K]) => void): () => void;
   }
-  export interface WindowProps extends WindowAttributes {
-    id: string;
-    defaultSize?: Size;
-    activate?: boolean;
-    restoreBounds?: boolean;
+  export interface WindowProps extends WindowOptions {
+    open?: boolean;
+    defaultOpen?: boolean;
+    onOpenChange?: (event: {open: boolean; reason: string}) => void;
+    onClosePress?: (event: WindowEvents["closePress"]) => void;
+    onFocusChange?: (event: WindowEvents["focusChange"]) => void;
+    onModeChange?: (event: WindowEvents["modeChange"]) => void;
+    onBoundsChange?: (event: WindowEvents["boundsChange"]) => void;
+    onDisplayChange?: (event: WindowEvents["displayChange"]) => void;
     ref?: (win: WindowRef) => void;
     children?: JSX.Element | (() => JSX.Element);
   }
   export function Window(props: WindowProps): JSX.Element;
-  export namespace Window { function get(id: string): WindowRef | null; }
+  export namespace Window {
+    function get(id: string): WindowRef | null;
+    function open(component: () => JSX.Element, options: WindowOptions): WindowRef;
+  }
   export function currentWindow(): WindowRef;
   export function windows(): WindowRef[];
+  export function focusedWindow(): WindowRef | null;
+  export function windowState(): WindowState | null;
   export function titleBar(): TitleBarArea;
 }
 
