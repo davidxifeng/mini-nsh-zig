@@ -29,6 +29,7 @@ fn opt(s: &Option<String>) -> Span {
 pub struct View {
     children: *const Node,
     count: usize,
+    offset: usize,
     text: Span,
     extra: Span,
     title: Span,
@@ -71,6 +72,7 @@ pub unsafe extern "C" fn nsh_md_read(nodes: *const Node, index: usize, out: &mut
     *out = View {
         children: children.as_ptr(),
         count: children.len(),
+        offset: node.position().map_or(0, |pos| pos.start.offset),
         ..View::default()
     };
     // Values shared with Kind in src/js/markdown.zig.

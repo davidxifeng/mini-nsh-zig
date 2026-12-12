@@ -188,6 +188,7 @@ pub const Core = struct {
     viewport: mount.Size = .{ .w = 720, .h = 560 },
     pending_ops: std.ArrayList(ops.Op) = .empty,
     has_owned_ops: bool = false,
+    markdown_bytes: usize = 0,
     pending_strings: std.ArrayList([]u8) = .empty,
     pending_list_binds: std.ArrayList(list_mod.CellBind) = .empty,
     text_measure_cache: std.AutoHashMapUnmanaged(u128, mount.Size) = .empty,
@@ -775,6 +776,7 @@ pub const Core = struct {
         errdefer self.alloc.free(slider_updates);
         const items_slice = try items.toOwnedSlice(self.alloc);
         const strings_slice = try owned_strings.toOwnedSlice(self.alloc);
+        defer self.markdown_bytes = 0;
         return .{
             .alloc = self.alloc,
             .items = items_slice,
@@ -789,6 +791,7 @@ pub const Core = struct {
                 .layout_ran = layout_ran,
                 .list_cell_layouts = list_cell_layouts,
                 .text_measures = mctx.measure_count,
+                .markdown_bytes = self.markdown_bytes,
                 .text_measure_cache_hits = mctx.cache_hits,
             },
         };

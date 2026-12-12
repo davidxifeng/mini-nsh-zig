@@ -48,6 +48,7 @@ const Kind = enum(u32) {
 const View = extern struct {
     children: *const Raw,
     count: usize,
+    offset: usize,
     text: Span,
     extra: Span,
     title: Span,
@@ -86,6 +87,7 @@ pub fn parse(alloc: std.mem.Allocator, builder: *anyopaque, src: Str, flags: u32
     var doc = Document{ .a = alloc, .b = builder, .flags = flags };
     try doc.index(root, 0);
     try doc.blocks("blocks", root, null);
+    if (flags & 64 != 0) try doc.streamBoundary(root, src);
     if (doc.notes.items.len > 0) {
         try doc.push("footnotes", true);
         defer doc.pop();
@@ -144,6 +146,27 @@ const Document = struct {
     heading: std.ArrayList(u8) = .empty,
     in_heading: bool = false,
 
+    // Internal metadata for an append-only TextView. No blank-line guesses
+    // within lists, quotes, code or math. Only freeze through a completed
+    // paragraph followed by another top-level paragraph with a complete line.
+    fn streamBoundary(d: *Document, root: View, src: Str) Error!void {
+        const coupled = d.definitions.count() != 0 or d.footnotes.count() != 0 or
+            d.flags & 2 != 0 or std.mem.findScalar(u8, src, '\r') != null;
+        if (coupled or d.anchors.count() != 0) try d.boolean("_global", true);
+        if (coupled) return;
+        if (root.count < 2) return;
+        var i = root.count - 1;
+        while (i > 0) : (i -= 1) {
+            const node = root.child(i);
+            const at = node.offset;
+            if (node.kind != .paragraph or root.child(i - 1).kind != .paragraph or at < 2 or at >= src.len) continue;
+            if (!std.mem.eql(u8, src[at - 2 .. at], "\n\n") or std.mem.findScalar(u8, src[at..], '\n') == null) continue;
+            const units = std.unicode.calcUtf16LeLen(src[0..at]) catch return error.InvalidDocument;
+            try d.number("_offset", @intCast(units));
+            try d.number("_keep", @intCast(i));
+            return;
+        }
+    }
     fn push(d: *Document, key: Key, array: bool) Error!void {
         if (!nsh_md_push(d.b, key, array)) return error.InvalidDocument;
     }

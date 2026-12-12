@@ -34,7 +34,9 @@ export fn nsh_rich_text(userdata: ?*anyopaque, id: u32, ptr: [*]const u8, len: u
 
 export fn nsh_markdown(userdata: ?*anyopaque, builder: *anyopaque, text: [*]const u8, len: usize, flags: u32) bool {
     if (@import("builtin").os.tag != .macos) return false;
-    var arena = std.heap.ArenaAllocator.init(QuickJsRuntime.fromPtr(userdata).alloc);
+    const rt = QuickJsRuntime.fromPtr(userdata);
+    rt.core.markdown_bytes +|= len;
+    var arena = std.heap.ArenaAllocator.init(rt.alloc);
     defer arena.deinit();
     @import("markdown.zig").parse(arena.allocator(), builder, text[0..len], flags) catch return false;
     return true;

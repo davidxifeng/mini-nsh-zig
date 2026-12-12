@@ -108,6 +108,13 @@ echo "== slider geometry without flex layout =="
 test "$(grep -c 'trigger=slider .*creates=0 .*frames=2 texts=0 outer_layout=false' .cache/slider-trace.log)" -eq 2
 grep -q 'trigger=slider .*items=0 .*outer_layout=false' .cache/slider-trace.log
 
+echo "== incremental Markdown =="
+"$app" --headless --tsx tests/compat/MarkdownStream.tsx --trace --press-id advance --expect-text partial \
+  --press-id advance --expect-text 'See here' 2>.cache/markdown-trace.log
+grep -q 'trigger=initial .*markdown_bytes=29[0-9][0-9]$' .cache/markdown-trace.log
+grep -q 'trigger=press .*creates=0 deletes=0 .*texts=1 .*markdown_bytes=17$' .cache/markdown-trace.log
+grep -q 'trigger=press .*markdown_bytes=29[0-9][0-9]$' .cache/markdown-trace.log
+
 echo "== performance trace =="
 "$app" --headless --trace --tsx examples/Counter.tsx --press "Increment (+1)" --expect-text "Count: 1" 2>.cache/trace.log
 grep -q 'commit=1 .*trigger=initial .*layout_us=' .cache/trace.log

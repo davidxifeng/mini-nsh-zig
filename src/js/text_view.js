@@ -189,20 +189,83 @@ function textBlock(props, current) {
   return outer;
 }
 
+function markdownFlags(options = {}) {
+  return (options.math !== false ? 1 : 0) | (options.frontmatter ? 2 : 0) |
+    (options.alerts !== false ? 4 : 0) | (options.preserveLineBreaks ? 8 : 0) |
+    (options.links !== false ? 16 : 0) | (options.images !== false ? 32 : 0);
+}
+
+// Repair only the unfinished line, leaving literal spans, indented code,
+// escapes and ambiguous delimiter runs to markdown-rs.
+function streamingTail(source) {
+  const start = source.lastIndexOf("\n") + 1;
+  const line = source.slice(start);
+  if (!/[*_~]/.test(line) || /[\\\x60<>$]|\x7e{3}|^(\t|    )/m.test(source)) return source;
+  const stack = [];
+  const markers = /\*+|_+|~~/g;
+  let match;
+  while ((match = markers.exec(line))) {
+    const token = match[0], i = match.index;
+    if (token.length > 3) return source;
+    const left = i ? line[i-1] : "", right = line[markers.lastIndex] ?? "";
+    if (token[0] === "_" && /\w/.test(left) && /\w/.test(right)) continue;
+    if (stack.at(-1) === token && left && !/\s/.test(left)) stack.pop();
+    else if (right && !/\s/.test(right)) stack.push(token);
+    else if (!right && /\s/.test(left)) return source.slice(0,start+i).trimEnd();
+  }
+  return stack.length ? source.trimEnd() + stack.reverse().join("") : source;
+}
+
+function blockReader(props) {
+  let previous, flags, offset = 0, prefix = [];
+  return () => {
+    const doc = props.document;
+    const options = props.options;
+    if (doc || !options?.streaming) {
+      previous = undefined;
+      offset = 0;
+      prefix = [];
+      return documentBlocks(doc ?? TextView.parse(props.markdown ?? "",options));
+    }
+    const source = props.markdown ?? "", next = markdownFlags(options);
+    if (flags !== next || previous === undefined || !source.startsWith(previous)) {
+      offset = 0;
+      prefix = [];
+    }
+    // Repair against the original source so a cached boundary cannot change
+    // whether markup is treated as a literal. Only the suffix crosses the ABI.
+    const prepared = streamingTail(source);
+    let tail = parseMarkdown(prepared.slice(offset),next | 64);
+    // A later definition can turn a literal in any earlier block into a link.
+    // A new heading can share its slug with one in the retained prefix.
+    if (offset && tail._global) {
+      offset = 0;
+      prefix = [];
+      tail = parseMarkdown(prepared,next | 64);
+    }
+    previous = source;
+    flags = next;
+    const blocks = prefix.length ? prefix.concat(documentBlocks(tail)) : documentBlocks(tail);
+    if (tail._keep) {
+      offset += tail._offset;
+      prefix = blocks.slice(0,prefix.length+tail._keep);
+    }
+    return blocks;
+  };
+}
+
 export function TextView(props) {
   const view = root(props, () => [props.class ?? props.className, props.classes?.root].join(" "),
     () => ({gap:8, ...props.styles?.root, ...props.style}));
-  each(view, () => documentBlocks(props.document ?? TextView.parse(props.markdown ?? "", props.options)),
+  each(view, blockReader(props),
     (b,i) => i + ":" + b.type, block => textBlock(props,block), true);
   if ("streamingCaret" in props)
     cond(view, () => !!props.options?.streaming, () => props.streamingCaret);
   return view;
 }
 
-TextView.parse = (source, options = {}) => parseMarkdown(source,
-  (options.math !== false ? 1 : 0) | (options.frontmatter ? 2 : 0) |
-  (options.alerts !== false ? 4 : 0) | (options.preserveLineBreaks ? 8 : 0) |
-  (options.links !== false ? 16 : 0) | (options.images !== false ? 32 : 0));
+TextView.parse = (source, options) =>
+  parseMarkdown(options?.streaming ? streamingTail(source) : source, markdownFlags(options));
 
 TextView.plainText = doc => {
   let result = "";
