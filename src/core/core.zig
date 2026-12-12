@@ -1031,6 +1031,10 @@ pub const Core = struct {
             new_frame.x = ov.x;
             new_frame.y = ov.y;
         }
+        if (node.class_parsed) |*classes| {
+            new_frame.x += classes.translate_x;
+            new_frame.y += classes.translate_y;
+        }
         const frame_changed = if (node.last_frame) |lf| !lf.eql(new_frame) else true;
         const size_changed = if (node.last_frame) |lf| !lf.sizeEql(new_frame) else true;
 

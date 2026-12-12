@@ -10,6 +10,8 @@ const Theme = @import("theme.zig").Theme;
 
 pub const ParsedClasses = struct {
     uses_theme: bool = false,
+    translate_x: f32 = 0,
+    translate_y: f32 = 0,
     style: ops.Style = .{},
     states: [4]?ops.StateStyle = .{ null, null, null, null },
 
@@ -259,8 +261,28 @@ fn applyBaseToken(resolver: Resolver, out: *ParsedClasses, tok: []const u8) void
             out.has_gap_h = true;
         }
     }
+    // Keep translations out of the flex layout. The mount diff applies
+    // them after list positioning and reuses the previous measured size.
+    else if (std.mem.startsWith(u8, tok, "translate-") or std.mem.startsWith(u8, tok, "-translate-")) {
+        const negative = tok[0] == '-';
+        const axis = tok[if (negative) @as(usize, 11) else 10..];
+        if (axis.len > 2 and axis[1] == '-') {
+            const amount = parseSpace(axis[2..]) orelse return;
+            if (!std.math.isFinite(amount)) return;
+            const shift = if (negative) -amount else amount;
+            if (axis[0] == 'x') out.translate_x = shift;
+            if (axis[0] == 'y') out.translate_y = shift;
+        }
+    }
     // Sizing
-    else if (std.mem.eql(u8, tok, "w-full")) {
+    else if (std.mem.startsWith(u8, tok, "size-")) {
+        if (parseSpace(tok[5..])) |v| {
+            out.style.width = .{ .px = v };
+            out.style.height = .{ .px = v };
+            out.has_width = true;
+            out.has_height = true;
+        }
+    } else if (std.mem.eql(u8, tok, "w-full")) {
         out.style.width = .{ .percent = 1.0 };
         out.has_width = true;
     } else if (std.mem.eql(u8, tok, "h-full")) {
@@ -314,7 +336,12 @@ fn applyBaseToken(resolver: Resolver, out: *ParsedClasses, tok: []const u8) void
         out.has_opacity = true;
     }
     // Typography
-    else if (std.mem.eql(u8, tok, "text-xs")) {
+    else if (std.mem.startsWith(u8, tok, "text-[") and std.mem.endsWith(u8, tok, "px]")) {
+        if (parseSpace(tok[5..])) |v| {
+            out.style.font_size = v;
+            out.has_font_size = true;
+        }
+    } else if (std.mem.eql(u8, tok, "text-xs")) {
         out.style.font_size = 12;
         out.has_font_size = true;
     } else if (std.mem.eql(u8, tok, "text-sm")) {

@@ -153,12 +153,15 @@ const Graph = struct {
     }
 
     fn lookup(self: *Graph, base: []const u8, request: []const u8) ![:0]const u8 {
-        if (std.mem.eql(u8, request, "nsh/desktop")) {
-            if (self.modules.get(request)) |m| return m.name;
-            if (self.source == null) return error.FileNotFound;
-            const code = @embedFile("desktop.js");
-            try self.modules.put(self.arena, "nsh/desktop", .{ .name = "nsh/desktop", .source = code, .raw = code });
-            return "nsh/desktop";
+        inline for (.{ "desktop", "base" }) |module| {
+            const name = "nsh/" ++ module;
+            if (std.mem.eql(u8, request, name)) {
+                if (self.modules.get(request)) |m| return m.name;
+                if (self.source == null) return error.FileNotFound;
+                const code = @embedFile(module ++ ".js");
+                try self.modules.put(self.arena, name, .{ .name = name, .source = code, .raw = code });
+                return name;
+            }
         }
         if (!std.mem.startsWith(u8, request, "./") and !std.mem.startsWith(u8, request, "../")) return error.UnsupportedModule;
         const name = try path.resolveAllocPosix(self.arena, &.{ path.dirnamePosix(base) orelse ".", request });

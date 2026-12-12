@@ -1513,26 +1513,33 @@ const Parser = struct {
     }
 
     fn emitValues(self: *Parser, children: []const ChildNode, out: *std.ArrayList(u8), fragment: bool) CompileError!void {
-        var list: std.ArrayList([]const u8) = .empty;
-        defer list.deinit(self.alloc);
+        var count: usize = 0;
+        for (children) |ch| switch (ch) {
+            .text => |raw| count += @intFromBool(std.mem.trim(u8, raw, " \r\n\t").len != 0),
+            .expr => |e| count += @intFromBool(hasCodeContent(e)),
+            .jsx => count += 1,
+            else => {},
+        };
+        if (!fragment and count == 0) return out.appendSlice(self.alloc, "null");
+        const array = fragment or count != 1;
+        if (array) try out.append(self.alloc, '[');
+        var emitted = false;
         for (children) |ch| {
-            switch (ch) {
-                .jsx => |j| try list.append(self.alloc, j),
-                .expr => |e| {
-                    const t = std.mem.trim(u8, e, " \t\r\n");
-                    if (hasCodeContent(t)) try list.append(self.alloc, t);
-                },
-                else => {},
-            }
+            const value = switch (ch) {
+                .jsx => |j| j,
+                .expr => |e| if (hasCodeContent(e)) std.mem.trim(u8, e, " \t\r\n") else continue,
+                .text => |raw| if (std.mem.trim(u8, raw, " \r\n\t").len != 0) raw else continue,
+                else => continue,
+            };
+            if (emitted) try out.appendSlice(self.alloc, ", ");
+            if (ch == .text) {
+                const normalized = try normalizeJsxText(self.alloc, value);
+                defer self.alloc.free(normalized);
+                try appendJsString(out, self.alloc, normalized);
+            } else try out.appendSlice(self.alloc, value);
+            emitted = true;
         }
-        if (!fragment and list.items.len == 0) return out.appendSlice(self.alloc, "null");
-        if (!fragment and list.items.len == 1) return out.appendSlice(self.alloc, list.items[0]);
-        try out.append(self.alloc, '[');
-        for (list.items, 0..) |item, idx| {
-            if (idx > 0) try out.appendSlice(self.alloc, ", ");
-            try out.appendSlice(self.alloc, item);
-        }
-        try out.append(self.alloc, ']');
+        if (array) try out.append(self.alloc, ']');
     }
 
     fn parseJsxChildren(self: *Parser, tag_name: []const u8, children: *std.ArrayList(ChildNode), parent: ?u32) CompileError!void {

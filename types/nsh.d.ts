@@ -282,6 +282,41 @@ declare module "*.m4v" { const asset: string; export default asset; }
 declare module "*.webm" { const asset: string; export default asset; }
 declare module "*?url" { const asset: string; export default asset; }
 
+declare module "nsh/base" {
+  import type { JSX, Style, ViewProps } from "nsh";
+  interface ControlProps extends Omit<ViewProps, "children"> {
+    children?: JSX.Element | string | readonly (JSX.Element | string)[];
+    accessibilityLabel?: string;
+    accessibilityHint?: string;
+  }
+  export interface ButtonProps extends ControlProps {
+    selected?: boolean;
+    selectedStyle?: Style;
+    busy?: boolean;
+  }
+  export function Button(props: ButtonProps): JSX.Element;
+  export interface SwitchProps extends ControlProps {
+    checked?: boolean;
+    checkedStyle?: Style;
+    onChange?: (event: { checked: boolean }) => void;
+    trackClass?: string;
+    trackStyle?: Style;
+    thumbClass?: string;
+    thumbStyle?: Style;
+    thumb?: JSX.Element;
+  }
+  export function Switch(props: SwitchProps): JSX.Element;
+  export interface ProgressProps extends ControlProps {
+    value?: number;
+    indeterminate?: boolean;
+    trackClass?: string;
+    trackStyle?: Style;
+    indicatorClass?: string;
+    indicatorStyle?: Style;
+  }
+  export function Progress(props: ProgressProps): JSX.Element;
+}
+
 declare module "nsh/desktop" {
   import type { JSX, Size } from "nsh";
   export const isAvailable: boolean;

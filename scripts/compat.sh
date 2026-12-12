@@ -29,6 +29,14 @@ run_case tests/compat/RuntimeTypes.tsx --expect-text Increment --expect-text rea
 run_case tests/compat/Templates.tsx --expect-text 'Static & shared' --expect-text Nested \
   --press-id inside --expect-text 'Changes 1' --press-id toggle --expect-absent 'Static & shared' \
   --expect-absent Nested --press-id toggle --press-id inside --expect-text 'Changes 2'
+run_case tests/compat/Base.tsx --expect-frame 'bar 0 0 200 8' --expect-text Off --expect-text 'Save & close' \
+  --expect-frame 'hit 0 45 560 24' --expect-frame 'parent:dot 2 2 16 16' --press-id hit --expect-text 'Hits 1' \
+  --press-id power --expect-text On --expect-frame 'hit 0 45 560 32' --expect-frame 'parent:dot 18 2 16 16' --press-id locked \
+  --expect-text 'Hits 100' --press-id power --expect-text Off
+if "$app" --headless --tsx tests/compat/Base.tsx --press-id locked 2>/dev/null; then
+  echo "Disabled base button accepted a press" >&2
+  exit 1
+fi
 run_case tests/compat/Theme/App.tsx --expect-text 'dark #bbeeeedd 8' --press-id toggle \
   --expect-text 'light #330000ff 8' --press-id set --expect-text 'light #a0b1c2ff 13' \
   --expect-text '#bbeeeedd true' --press-id restore --expect-text 'light #330000ff 8'

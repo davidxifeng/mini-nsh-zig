@@ -155,6 +155,17 @@ mount(() => <View testID="dark" onPress={() => setColorScheme("dark")}>
 </View>);
 """, ["--expect-text", "light #1a1a1aff 8", "--press-id", "dark", "--expect-text", "dark #e5e9f0ff 8"],
           lambda root: copy(root, "mymd", "nsh.json", "theme.json"))
+    probe(directory, "sakura-button", """
+import { mount, signal, Text, View } from "nsh";
+import { Button } from "./src/ui/Button";
+import { Progress } from "./src/ui/Progress";
+const saved = signal(false);
+mount(() => <View>
+  <Button label={saved() ? "Saved" : "Save"} selected={saved()} testID="save" onPress={() => saved.set(true)}/>
+  <Progress value={saved() ? 100 : 0} accessibilityLabel="progress"/>
+</View>);
+""", ["--expect-text", "Save", "--press-id", "save", "--expect-text", "Saved", "--expect-absent", "Save"],
+          lambda root: copy(root, "sakura", "nsh.json", "theme.json", "src/ui/Button.tsx", "src/ui/Icon.tsx", "src/ui/Progress.tsx"))
     probe(directory, "sakura-theme", """
 import { mount, setColorScheme, token, View, Text } from "nsh";
 import { applyAsistHoloTheme, restoreSakuraTheme } from "./src/data/asistHoloThemes";

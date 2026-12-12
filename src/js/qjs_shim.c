@@ -1061,6 +1061,12 @@ static JSValue js_rt_element(JSContext* ctx, JSValue this_val, int argc, JSValue
 
 static void rt_insert_one(JSContext* ctx, NshQjsRuntime* rt, uint32_t parent, JSValue child, uint32_t before, uint8_t has_before) {
     if (JS_IsUndefined(child) || JS_IsNull(child) || JS_IsBool(child)) return;
+    if (JS_IsString(child)) {
+        JSValue text = js_create_text(ctx, JS_UNDEFINED, 1, &child);
+        rt_insert_one(ctx, rt, parent, text, before, has_before);
+        JS_FreeValue(ctx, text);
+        return;
+    }
     if (JS_IsArray(child)) {
         JSValue len_v = JS_GetPropertyStr(ctx, child, "length");
         uint32_t len = 0;

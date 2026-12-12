@@ -1,0 +1,89 @@
+// Behavior lives here. Applications supply labels, colors and dimensions.
+// Bind only host properties a control actually uses. Never spread children
+// into the view or read their getters twice.
+import { createView, createText } from "nsh";
+import { bindProp, prop, insert } from "nsh:rt";
+
+function forward(node, props, key) {
+  const d = Object.getOwnPropertyDescriptor(props, key);
+  if (!d) return;
+  if (d.get && key !== "ref") bindProp(node, key, () => props[key]);
+  else prop(node, key, props[key]);
+}
+
+function root(props, classes, style) {
+  const node = createView();
+  for (const key of ["testID", "disabled", "hoverStyle", "activeStyle", "focusStyle", "disabledStyle", "ref"])
+    forward(node, props, key);
+  if (classes) bindProp(node, "class", classes);
+  else forward(node, props, "class" in props ? "class" : "className");
+  if (style) bindProp(node, "style", style);
+  else forward(node, props, "style");
+  return node;
+}
+
+function content(node, children, classes) {
+  if (Array.isArray(children)) {
+    for (const child of children) content(node, child, classes);
+  } else if (typeof children === "string") {
+    const text = createText(children);
+    if (classes) bindProp(text, "class", () => classes().split(/\s+/).filter(t => /^(text-|font-)/.test(t)).join(" "));
+    insert(node, text);
+  } else insert(node, children);
+}
+
+function project(value, prefix, enabled) {
+  if (!value || !value.includes(prefix)) return value ?? "";
+  const active = [];
+  const base = [];
+  for (const part of value.split(/\s+/)) {
+    if (!part.startsWith(prefix)) base.push(part);
+    else if (enabled) active.push(part.slice(prefix.length));
+  }
+  return base.concat(active).join(" ");
+}
+
+export function Button(props) {
+  const selected = () => !props.disabled && !!props.selected;
+  const classes = () => project(props.class ?? props.className, "selected:", selected());
+  const override = "selectedStyle" in props ? () => selected()
+    ? {...props.style, ...props.selectedStyle} : props.style : null;
+  const node = root(props, "selected" in props ? classes : null, override);
+  forward(node, props, "onPress");
+  content(node, props.children, classes);
+  return node;
+}
+
+function part(parent, classes, style) {
+  const node = createView();
+  if (classes) bindProp(node, "class", classes);
+  if (style) bindProp(node, "style", style);
+  insert(parent, node);
+  return node;
+}
+
+export function Switch(props) {
+  const checked = () => !props.disabled && !!props.checked;
+  const classes = key => () => project(props[key], "checked:", checked());
+  const node = root(props, classes("class"), "checkedStyle" in props ?
+    () => checked() ? {...props.style, ...props.checkedStyle} : props.style : null);
+  prop(node, "onPress", () => {
+    if (!props.disabled) props.onChange?.({checked: !props.checked});
+  });
+  const track = part(node, classes("trackClass"), "trackStyle" in props ? () => props.trackStyle : null);
+  const thumb = part(track, classes("thumbClass"), "thumbStyle" in props ? () => props.thumbStyle : null);
+  content(thumb, props.thumb);
+  content(node, props.children);
+  return node;
+}
+
+export function Progress(props) {
+  const node = root(props);
+  const track = part(node, () => props.trackClass, "trackStyle" in props ? () => props.trackStyle : null);
+  part(track, () => props.indicatorClass, () => {
+    const width = props.indeterminate ? undefined : Math.min(100, Math.max(0, props.value ?? 0)) + "%";
+    return {width, ...props.indicatorStyle};
+  });
+  content(node, props.children);
+  return node;
+}
