@@ -21,6 +21,7 @@ extern fn qjs_host_deliver(rt: *NshQjsRuntime, event: [*]const u8, len: usize, j
 extern fn qjs_host_defer(out: *anyopaque) ?*anyopaque;
 extern fn qjs_host_finish(promise: *anyopaque, code: ?[*:0]const u8, data: ?[*]const u8, len: usize) void;
 extern fn qjs_host_response(out: *anyopaque, json: [*]const u8, len: usize) bool;
+extern fn qjs_storage_change(rt: *NshQjsRuntime, through: u32, key: ?[*]const u8, kl: usize, value: ?[*]const u8, vl: usize) void;
 extern fn qjs_storage_string(out: *anyopaque, index: c_int, bytes: [*]const u8, len: usize) bool;
 extern fn qjs_system_dark() bool;
 const NshQjsRuntime = opaque {};
@@ -400,6 +401,8 @@ const NshJsHostCallbacks = extern struct {
     system_info: *const fn (?*anyopaque, u32) callconv(.c) ?[*:0]const u8,
     host_script: [*:0]const u8,
     host_send: *const fn (?*anyopaque, c_int, [*]const u8, usize, [*]const u8, usize, f64, *anyopaque) callconv(.c) c_int,
+    storage_script: [*:0]const u8,
+    storage_watch: *const fn (?*anyopaque, u32) callconv(.c) bool,
     storage: *const fn (?*anyopaque, c_int, [*]const u8, usize, [*]const u8, usize, *anyopaque) callconv(.c) c_int,
     clock_ms: *const fn (?*anyopaque) callconv(.c) f64,
     native_start: *const fn (?*anyopaque, *anyopaque) callconv(.c) u64,
@@ -555,6 +558,8 @@ pub const QuickJsRuntime = struct {
             .system_info = cbSystemInfo,
             .host_script = @embedFile("host.js"),
             .host_send = cbHost,
+            .storage_script = @embedFile("storage.js"),
+            .storage_watch = cbStorageWatch,
             .storage = cbStorage,
             .clock_ms = cbClock,
             .native_start = cbNativeStart,
@@ -610,6 +615,7 @@ pub const QuickJsRuntime = struct {
         self.qjs = qjs_rt_create(&cbs, self, 32 * 1024 * 1024) orelse return error.OutOfMemory;
         errdefer qjs_rt_destroy(self.qjs);
         if (self.core.tasks.virtual_ns != null) try self.evalModule("nsh:test-clock", @embedFile("virtual_time.js"));
+        self.core.storage_change = .{ .ptr = self, .send = storageChanged };
         self.core.host_delivery = .{ .ptr = self, .run = hostDelivery };
         self.core.desktop_reply = .{ .ptr = self, .run = desktopReply };
         self.core.key_command = .{ .ptr = self, .run = keyCommand };
@@ -638,6 +644,8 @@ pub const QuickJsRuntime = struct {
         if (self.core.list_edge) |hook| {
             if (hook.ptr == @as(*anyopaque, @ptrCast(self))) self.core.list_edge = null;
         }
+        (self.storage orelse &self.local_storage).unwatch(self);
+        self.core.storage_change = null;
         self.core.host_delivery = null;
         var calls = self.host_calls.valueIterator();
         while (calls.next()) |item| {
@@ -1652,15 +1660,36 @@ pub const QuickJsRuntime = struct {
         return if (op == 4 or qjs_host_response(out, answer.ptr, answer.len)) 0 else -1;
     }
 
+    fn cbStorageWatch(userdata: ?*anyopaque, through: u32) callconv(.c) bool {
+        const self = fromPtr(userdata);
+        const store = self.storage orelse &self.local_storage;
+        if (through == 0) {
+            store.unwatch(self);
+        } else if (self.core.storage_wake) |sink| {
+            store.watch(self, sink, through) catch return false;
+        }
+        return true;
+    }
+
+    fn storageChanged(ptr: *anyopaque, change: core.StorageChange) void {
+        const self = fromPtr(ptr);
+        const key: []const u8 = change.key orelse "";
+        const value: []const u8 = change.value orelse "";
+        qjs_storage_change(self.qjs, change.through, if (change.key != null) key.ptr else null, key.len, if (change.value != null) value.ptr else null, value.len);
+    }
+
     fn cbStorage(userdata: ?*anyopaque, op: c_int, k: [*]const u8, kl: usize, v: [*]const u8, vl: usize, out: *anyopaque) callconv(.c) c_int {
         const self = fromPtr(userdata);
         const store = self.storage orelse &self.local_storage;
         const key = k[0..kl];
         switch (op) {
-            0 => if (store.get(key) catch return -1) |value| {
-                if (!qjs_storage_string(out, -1, value.ptr, value.len)) return -1;
-            },
-            3 => {
+            0, 3 => {
+                store.beginRead() catch return -1;
+                defer store.endRead();
+                if (op == 0) {
+                    const value = store.get(key) orelse return 0;
+                    return if (qjs_storage_string(out, -1, value.ptr, value.len)) 0 else -1;
+                }
                 const keys = store.keys(self.alloc) catch return -1;
                 defer self.alloc.free(keys);
                 for (keys, 0..) |name, i| {
@@ -1674,7 +1703,7 @@ pub const QuickJsRuntime = struct {
                     4 => .clear,
                     else => return -1,
                 };
-                store.update(change, key, v[0..vl]) catch |err| return if (err == error.StorageFull) 1 else -1;
+                store.update(self, change, key, v[0..vl]) catch |err| return if (err == error.StorageFull) 1 else -1;
             },
         }
         return 0;

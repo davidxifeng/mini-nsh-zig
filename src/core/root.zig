@@ -7,6 +7,7 @@ pub const resizable = @import("resizable.zig");
 pub const slider = @import("slider.zig");
 pub const desktop = @import("desktop.zig");
 pub const keymap = @import("keymap.zig");
+pub const StorageChange = @import("storage_change.zig");
 pub const host = @import("host.zig");
 pub const reactive = @import("reactive.zig");
 pub const ops = @import("ops.zig");

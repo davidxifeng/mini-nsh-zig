@@ -160,7 +160,7 @@ zig-out/bin/mini-nsh-zig --native "$bridge" --native "$sakura" --native "$livliv
 ## Next acceptance checks
 
 1. **Native modules and application services.** Exercise a real extension during live reload. Add native callback handles and native view registration.
-2. **Project capabilities.** Extend the existing filesystem tests to cover cancellation and reload. Connect the remaining ambient services used by Sakura. Extend the offscreen two-engine settings workflow to interactive macOS windows and shared storage notifications.
+2. **Project capabilities.** Extend the existing filesystem tests to cover cancellation and reload. Connect the remaining ambient services used by Sakura. Extend the offscreen two-engine settings workflow to interactive macOS windows.
 3. **Desktop workflows.** Complete the base controls and text editing, focus, keyboard shortcuts, selection, IME and accessibility. Verify the settings window, menus and independent surface lifetimes. Keep automated checks offscreen.
 4. **GPU and media.** Verify model-specific cheek deformation, GPU callbacks, playback and live pet gestures. Compare cold mount, scrolling, memory and frame timing with Native Shell on the same Mac.
 5. **Application acceptance.** Build runnable macOS packages. Exercise Sakura's conversations and avatar view, LivLiv's studio controls and stage, and mymd's vault search, editing, preview and settings. Verify restart, persistence and recovery after failed edits.

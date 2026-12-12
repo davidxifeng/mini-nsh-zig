@@ -52,7 +52,40 @@ static JSValue js_storage(JSContext *ctx, JSValue self, int argc, JSValue *argv,
     return promise;
 }
 
+static JSValue storage_watch(JSContext *ctx, JSValue self, int argc, JSValue *argv) {
+    NshQjsRuntime *rt = get_rt(ctx);
+    uint32_t through;
+    if (!argc || JS_ToUint32(ctx, &through, argv[0])) return JS_EXCEPTION;
+    if (!rt->cbs.storage_watch(rt->userdata, through)) return JS_ThrowOutOfMemory(ctx);
+    return JS_UNDEFINED;
+}
+
+static JSValue storage_on(JSContext *ctx, JSValue self, int argc, JSValue *argv) {
+    NshQjsRuntime *rt = get_rt(ctx);
+    JSValue fn = listener_slot(ctx, &rt->storage_api, rt->cbs.storage_script, "nsh:storage", storage_watch, 1, 0);
+    if (JS_IsException(fn)) return fn;
+    JSValue result = JS_Call(ctx, fn, JS_UNDEFINED, argc, argv);
+    JS_FreeValue(ctx, fn);
+    return result;
+}
+
+void qjs_storage_change(NshQjsRuntime *rt, uint32_t through, const char *key, size_t kl, const char *value, size_t vl) {
+    if (JS_IsUndefined(rt->storage_api)) return;
+    JSContext *ctx = rt->ctx;
+    JSValue fn = JS_GetPropertyUint32(ctx, rt->storage_api, 1);
+    JSValue args[] = {JS_NewUint32(ctx, through), key ? JS_NewStringLen(ctx, key, kl) : JS_NULL,
+                      value ? JS_NewStringLen(ctx, value, vl) : JS_NULL};
+    JSValue result = JS_IsException(fn) || JS_IsException(args[1]) || JS_IsException(args[2])
+        ? JS_EXCEPTION : JS_Call(ctx, fn, JS_UNDEFINED, 3, args);
+    JS_FreeValue(ctx, fn);
+    for (int i = 0; i < 3; i++) JS_FreeValue(ctx, args[i]);
+    if (JS_IsException(result)) report_callback_error(ctx, "storage");
+    JS_FreeValue(ctx, result);
+    qjs_rt_drain_jobs(rt);
+}
+
 static const JSCFunctionListEntry storage_funcs[] = {
+    JS_CFUNC_DEF("on", 2, storage_on),
     JS_CFUNC_MAGIC_DEF("getItem", 1, js_storage, 0),
     JS_CFUNC_MAGIC_DEF("setItem", 2, js_storage, 1),
     JS_CFUNC_MAGIC_DEF("removeItem", 1, js_storage, 2),

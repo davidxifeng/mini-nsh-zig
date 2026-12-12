@@ -698,7 +698,7 @@ run_reference() {
         steps+=(--expect-frame "$frame") ;;
       *) echo "Unknown reference step $line" >&2; exit 1 ;;
     esac
-  done < <(awk -v name="$name" '$0=="# "name { active=1; next } /^# (core-|base-|web-|window-|context$)/ { active=0 } active' "$cases/script.txt")
+  done < <(awk -v name="$name" '$0=="# "name { active=1; next } /^# (core-|base-|web-|window-|mod-|context$)/ { active=0 } active' "$cases/script.txt")
   if (( ${#steps[@]} < count * 2 )); then
     echo "Incomplete $name case in $core/script.txt" >&2
     exit 1
@@ -733,6 +733,7 @@ if [[ -n "${NSH_ROOT:-}" ]]; then
   local_web="$NSH_ROOT/tests/compat/cases/web"
   mkdir "$tmp/images"
   cp "$local_web/images/flag.png" "$tmp/images/"
+  run_reference mod-storage App 12 "$NSH_ROOT/tests/compat/cases/modules"
   run_reference web-url App 58 "$local_web"
   run_reference web-blob App 38 "$local_web"
   run_reference web-fetch App 67 "$local_web"

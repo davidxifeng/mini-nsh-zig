@@ -75,6 +75,7 @@ struct NshQjsRuntime {
     JSClassID template_class_id;
     // Borrowed from a provider or captured callback during its synchronous call.
     JSValue scope, menu_handler, popup_handler, shell_handler;
+    JSValue storage_api;
     JSValue channel;
     JSValue locale;
     JSValue codecs;
@@ -2540,6 +2541,7 @@ NshQjsRuntime* qjs_rt_create(const NshJsHostCallbacks* cbs, void* userdata, size
     NshQjsRuntime* rt = (NshQjsRuntime*)calloc(1, sizeof(NshQjsRuntime));
     if (!rt) return NULL;
     rt->scope = JS_NULL;
+    rt->storage_api = JS_UNDEFINED;
     rt->channel = JS_UNDEFINED;
     rt->locale = JS_UNDEFINED;
     rt->http_api = rt->http_handler = JS_UNDEFINED;
@@ -2619,6 +2621,7 @@ void qjs_rt_destroy(NshQjsRuntime* rt) {
     }
     free(rt->handlers);
     finish_measurements(rt, false);
+    JS_FreeValue(rt->ctx, rt->storage_api);
     JS_FreeValue(rt->ctx, rt->channel);
     JS_FreeValue(rt->ctx, rt->locale);
     JS_FreeValue(rt->ctx, rt->http_handler);

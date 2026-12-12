@@ -2849,3 +2849,79 @@ test "deferred host calls settle once on the engine, bound the queue and release
 test {
     _ = js.WindowChannel;
 }
+
+test "Storage.on delivers only other engines' changes to listeners active at write and delivery" {
+    const alloc = testing.allocator;
+    var mock = core.mount.MockTextEngine{};
+    var sink = RecordingSink.init(alloc);
+    defer sink.deinit(mock.engine());
+    var shared = js.quickjs.Storage{ .alloc = alloc };
+    defer shared.deinit();
+    const a = try core.engine.Engine.init(alloc, .{ .w = 50, .h = 50 }, mock.engine(), sink.sink());
+    defer a.deinit();
+    const b = try core.engine.Engine.init(alloc, .{ .w = 50, .h = 50 }, mock.engine(), sink.sink());
+    defer b.deinit();
+    const writer = try js.quickjs.QuickJsRuntime.init(alloc, &a.ui);
+    defer writer.deinit();
+    writer.storage = &shared;
+    try writer.evalModule("writer.js",
+        \\import { Storage } from "nsh";
+        \\globalThis.S = Storage;
+        \\globalThis.received = [];
+        \\S.on("change", e => received.push(e));
+        \\S.setItem("before", "listener");
+    );
+    {
+        const reader = try js.quickjs.QuickJsRuntime.init(alloc, &b.ui);
+        defer reader.deinit();
+        reader.storage = &shared;
+        try reader.evalModule("reader.js",
+            \\import { Storage } from "nsh";
+            \\globalThis.S = Storage;
+            \\globalThis.events = [];
+            \\globalThis.stop = S.on("change", async e => {
+            \\  events.push([e.key, e.value]);
+            \\  if (e.key === "桜") globalThis.read = await S.getItem(e.key);
+            \\});
+        );
+        try writer.evalModule("set.js",
+            \\S.setItem("桜", "保存");
+            \\S.setItem("桜", "保存");
+            \\S.removeItem("missing");
+        );
+        try reader.evalModule("late.js",
+            \\globalThis.late = [];
+            \\globalThis.unlisten = S.on("change", e => late.push(e.key));
+        );
+        try testing.expect(try b.stepReady());
+        try testing.expect(!try a.stepReady());
+        try reader.evalModule("read.js",
+            \\if (read !== "保存" || late.length || events.length !== 1) throw Error("wrong subscription");
+            \\S.setItem("reply", "ok");
+        );
+        try testing.expect(try a.stepReady());
+        try writer.evalModule("clear.js",
+            \\if (JSON.stringify(received) !== '[{"key":"reply","value":"ok"}]') throw Error("unexpected echo");
+            \\S.setItem("", "");
+            \\S.removeItem("");
+            \\S.clear();
+            \\S.clear();
+        );
+        try reader.evalModule("stop.js", "unlisten(); unlisten();");
+        try testing.expect(try b.stepReady());
+        try reader.evalModule("verify.js",
+            \\if (late.length || JSON.stringify(events) !== '[["桜","保存"],["",""],["",null],[null,null]]')
+            \\  throw Error(JSON.stringify(events));
+            \\stop();
+        );
+        try writer.evalModule("silent.js", "S.setItem('silent', '1')");
+        try testing.expect(!try b.stepReady());
+        try reader.evalModule("again.js", "S.on('change', () => { throw Error('disposed'); });");
+        try writer.evalModule("pending.js", "S.setItem('pending', '1')");
+        try reader.checkCallbacks();
+    }
+    try testing.expect(try b.stepReady());
+    try writer.evalModule("after.js", "S.removeItem('pending')");
+    try testing.expect(!try b.stepReady());
+    try writer.checkCallbacks();
+}

@@ -103,25 +103,29 @@ static JSValue host_capture(JSContext *ctx, JSValue self, int argc, JSValue *arg
     return argc ? capture_scope(ctx, argv[0]) : JS_UNDEFINED;
 }
 
-static JSValue host_slot(JSContext *ctx, int slot) {
-    NshQjsRuntime *rt = get_rt(ctx);
-    if (JS_IsUndefined(rt->channel)) {
-        const char *script = rt->cbs.host_script;
-        JSValue init = JS_Eval(ctx, script, strlen(script), "nsh:host", JS_EVAL_TYPE_GLOBAL);
+static JSValue listener_slot(JSContext *ctx, JSValue *table, const char *script, const char *file,
+                             JSCFunction *native, int arity, int slot) {
+    if (JS_IsUndefined(*table)) {
+        JSValue init = JS_Eval(ctx, script, strlen(script), file, JS_EVAL_TYPE_GLOBAL);
         if (JS_IsException(init)) return init;
         JSValue args[] = {
-            JS_NewCFunction(ctx, host_native, "send", 3),
+            JS_NewCFunction(ctx, native, "native", arity),
             JS_NewCFunction(ctx, host_capture, "capture", 1),
             JS_NewCFunction(ctx, js_nsh_cleanup, "cleanup", 1),
         };
-        JSValue channel = JS_IsException(args[0]) || JS_IsException(args[1]) || JS_IsException(args[2])
+        JSValue api = JS_IsException(args[0]) || JS_IsException(args[1]) || JS_IsException(args[2])
             ? JS_EXCEPTION : JS_Call(ctx, init, JS_UNDEFINED, 3, args);
         JS_FreeValue(ctx, init);
         for (int i = 0; i < 3; i++) JS_FreeValue(ctx, args[i]);
-        if (JS_IsException(channel)) return channel;
-        rt->channel = channel;
+        if (JS_IsException(api)) return api;
+        *table = api;
     }
-    return JS_GetPropertyUint32(ctx, rt->channel, slot);
+    return JS_GetPropertyUint32(ctx, *table, slot);
+}
+
+static JSValue host_slot(JSContext *ctx, int slot) {
+    NshQjsRuntime *rt = get_rt(ctx);
+    return listener_slot(ctx, &rt->channel, rt->cbs.host_script, "nsh:host", host_native, 3, slot);
 }
 
 static JSValue host_params(JSContext *ctx, JSValue self) {

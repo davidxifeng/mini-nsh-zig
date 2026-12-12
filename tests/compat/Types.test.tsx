@@ -1,9 +1,19 @@
 // Type-check only. Each expected error must stay an error under strict checking.
 import {
-  Each, Image, Input, List, Text, View, ROOT_ID, batch, computed, context,
+  Each, Image, Input, List, Storage, Text, View, ROOT_ID, batch, computed, context,
   createText, createView, insert, onInputChange, setStyle, signal, split,
   type Accessor, type Component, type JSX, type NodeRef, type ViewProps,
 } from "nsh";
+
+const stopStorage: () => void = Storage.on("change", ({ key, value }) => {
+  const changed: string | null = key;
+  const next: string | null = value;
+  // @ts-expect-error clear sends a null key
+  key.toUpperCase();
+});
+// @ts-expect-error unknown event
+Storage.on("set", () => {});
+stopStorage();
 
 const props: ViewProps & { label: string } = { label: "one", disabled: true };
 const [own, rest] = split(props, ["label"]);

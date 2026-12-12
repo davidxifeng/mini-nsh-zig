@@ -217,7 +217,7 @@ Following NSH, a standalone app without a capabilities section can access both s
 
 `Storage` from `nsh` offers `getItem`, `setItem`, `removeItem`, `keys` and `clear` as promises. Reads observe preceding writes immediately. Keys are sorted by UTF-8 byte order. The 5 MiB limit counts both keys and values. A rejected replacement keeps the previous value. The writer coalesces changes and replaces `storage.json` atomically. A resolved write means accepted in memory. Background disk errors are logged.
 
-Interactive macOS sessions share the store across reloads and persist under `~/Library/Application Support/mini-nsh-zig/<entry-path-hash>/`. Test runs use isolated in-memory stores. Pass `--storage-dir <directory>` to explicitly share data between a source entry and its archive across launches. A malformed file rejects operations and is left intact. Cross-window change notifications and concurrent processes writing one file are pending.
+Interactive macOS sessions share the store across reloads and persist under `~/Library/Application Support/mini-nsh-zig/<entry-path-hash>/`. Test runs use isolated in-memory stores. Pass `--storage-dir <directory>` to explicitly share data between a source entry and its archive across launches. A malformed file rejects operations and is left intact. Engines sharing one storage instance can subscribe with `const stop = Storage.on("change", ({key, value}) => { ... })`. A removal sends a null value and a clear sends a null key and value. The writer receives no echo, unchanged writes are silent and new listeners receive no history. Call `stop()` to unsubscribe early. Disposing the owner also stops delivery. Cross-process access to the same file is unsupported.
 
 ## Native macOS extensions
 

@@ -1,7 +1,9 @@
-//! One store per application, shared across replacement VMs on the same
-//! engine thread. Only the writer takes a snapshot. No disk work on setItem.
+//! Engines sharing an application borrow one store. Its mutex orders
+//! mutations and notifications. Only the writer takes a full snapshot.
 const std = @import("std");
 const Store = @This();
+const Notification = @import("../core/storage_change.zig");
+const Observer = struct { sink: Notification.Sink, through: u32 };
 const Bytes = []const u8;
 const quota = 5 * 1024 * 1024;
 const Pair = struct { key: Bytes, value: Bytes };
@@ -9,6 +11,7 @@ const Pair = struct { key: Bytes, value: Bytes };
 alloc: std.mem.Allocator,
 disk: ?struct { io: std.Io, path: Bytes } = null,
 entries: std.StringHashMapUnmanaged(Bytes) = .empty,
+observers: std.AutoHashMapUnmanaged(*anyopaque, Observer) = .empty,
 size: usize = 0,
 loaded: bool = false,
 mu: std.c.pthread_mutex_t = std.c.PTHREAD_MUTEX_INITIALIZER,
@@ -27,6 +30,7 @@ pub fn deinit(self: *Store) void {
     }
     self.clear();
     self.entries.deinit(self.alloc);
+    self.observers.deinit(self.alloc);
 }
 
 fn clear(self: *Store) void {
@@ -83,9 +87,31 @@ fn load(self: *Store) !void {
     self.loaded = true;
 }
 
-pub fn get(self: *Store, key: Bytes) !?Bytes {
+/// Borrow entries only while converting them to owned VM strings.
+pub fn beginRead(self: *Store) !void {
+    _ = std.c.pthread_mutex_lock(&self.mu);
+    errdefer self.endRead();
     try self.load();
+}
+
+pub fn endRead(self: *Store) void {
+    _ = std.c.pthread_mutex_unlock(&self.mu);
+}
+
+pub fn get(self: *Store, key: Bytes) ?Bytes {
     return self.entries.get(key);
+}
+
+pub fn watch(self: *Store, owner: *anyopaque, sink: Notification.Sink, through: u32) !void {
+    _ = std.c.pthread_mutex_lock(&self.mu);
+    defer _ = std.c.pthread_mutex_unlock(&self.mu);
+    try self.observers.put(self.alloc, owner, .{ .sink = sink, .through = through });
+}
+
+pub fn unwatch(self: *Store, owner: *anyopaque) void {
+    _ = std.c.pthread_mutex_lock(&self.mu);
+    defer _ = std.c.pthread_mutex_unlock(&self.mu);
+    _ = self.observers.remove(owner);
 }
 
 fn less(_: void, a: Bytes, b: Bytes) bool {
@@ -93,7 +119,6 @@ fn less(_: void, a: Bytes, b: Bytes) bool {
 }
 
 pub fn keys(self: *Store, a: std.mem.Allocator) ![]Bytes {
-    try self.load();
     const result = try a.alloc(Bytes, self.entries.count());
     var it = self.entries.keyIterator();
     for (result) |*key| key.* = it.next().?.*;
@@ -103,10 +128,10 @@ pub fn keys(self: *Store, a: std.mem.Allocator) ![]Bytes {
 
 pub const Change = enum { set, remove, clear };
 
-pub fn update(self: *Store, change: Change, key: Bytes, value: Bytes) !void {
-    try self.load();
+pub fn update(self: *Store, owner: *anyopaque, change: Change, key: Bytes, value: Bytes) !void {
     _ = std.c.pthread_mutex_lock(&self.mu);
     defer _ = std.c.pthread_mutex_unlock(&self.mu);
+    try self.load();
     if (self.disk != null and self.thread == null) self.thread = try std.Thread.spawn(.{}, worker, .{self});
     switch (change) {
         .set => if (!try self.set(key, value)) return,
@@ -120,6 +145,20 @@ pub fn update(self: *Store, change: Change, key: Bytes, value: Bytes) !void {
             if (self.size == 0 and self.entries.count() == 0) return;
             self.clear();
         },
+    }
+    // Sinks only enqueue byte copies. Holding the lock until enqueue
+    // prevents races with observer shutdown and preserves write order.
+    if (self.observers.count() != 0) {
+        var it = self.observers.iterator();
+        while (it.next()) |item| {
+            if (item.key_ptr.* == owner) continue;
+            const observer = item.value_ptr.*;
+            observer.sink.send(observer.sink.ptr, .{
+                .key = if (change == .clear) null else key,
+                .value = if (change == .set) value else null,
+                .through = observer.through,
+            });
+        }
     }
     if (self.thread != null and !self.dirty) {
         self.dirty = true;
