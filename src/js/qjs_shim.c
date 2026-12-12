@@ -1202,6 +1202,7 @@ static JSValue js_resize_panels(JSContext *ctx, JSValue self, int argc, JSValue 
     return JS_UNDEFINED;
 }
 extern void nsh_accessibility_label(void *, uint32_t, const char *, size_t, bool);
+extern void nsh_request_focus(void *, uint32_t);
 extern void nsh_choice(void *, uint32_t, int);
 #include "qjs_touch.inc"
 
@@ -1220,6 +1221,8 @@ static void apply_rt_prop(JSContext* ctx, NshQjsRuntime* rt, uint32_t id, const 
         bind_indexed(ctx, &rt->splitter_handlers, id, val);
     } else if (!strcmp(name, "__onSlider") && JS_IsFunction(ctx, val)) {
         register_handler(rt, id, 6, val);
+    } else if (!strcmp(name, "__focus") && JS_ToBool(ctx, val)) {
+        nsh_request_focus(rt->userdata, id);
     } else if (!strcmp(name, "__choice") && JS_IsNumber(val)) {
         int32_t role;
         if (!JS_ToInt32(ctx, &role, val)) nsh_choice(rt->userdata, id, role);

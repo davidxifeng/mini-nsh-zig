@@ -199,7 +199,7 @@ pub const IosBackend = struct {
         for (local.items) |*batch| {
             for (batch.items) |*item| {
                 switch (item.*) {
-                    .gpu, .editor => {}, // macOS providers only
+                    .gpu, .editor, .request_focus => {}, // macOS providers only
                     .create => |c| ios_c.ios_view_create(surface, c.id, @backingInt(c.tag)),
                     .insert => |ins| ios_c.ios_view_insert(
                         surface,

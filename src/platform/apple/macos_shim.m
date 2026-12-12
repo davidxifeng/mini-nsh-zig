@@ -406,7 +406,7 @@ extern void nsh_macos_splitter(void *, uint32_t, uint8_t);
     [super keyDown:event];
 }
 - (BOOL)accessibilityPerformPress {
-    BOOL menuItem = self.choice >= 13 && self.choice <= 17 && !self.disabled;
+    BOOL menuItem = ((self.choice >= 13 && self.choice <= 17) || (self.choice >= 22 && self.choice <= 24)) && !self.disabled;
     if (self.isSliderThumb || (!menuItem && !self.acceptsFirstResponder) || !self.surfacePtr || self.surfacePtr->offscreen || !self.surfacePtr->on_press) return NO;
     self.surfacePtr->on_press(self.surfacePtr->userdata, self.nodeId);
     return YES;
@@ -1724,7 +1724,24 @@ void macos_view_set_events(
     v.disabled = (disabled != 0);
     if (v.editor) v.editor.editable = !v.disabled && !v.editor.readOnly;
     if (v.splitterAxis) v.accessibilityEnabled = !v.disabled;
-    if (choice >= 12 && choice <= 18) {
+    if (choice >= 19) {
+        v.links = *links;
+        v.choice = choice;
+        v.accessibilityElement = YES;
+        v.accessibilityEnabled = !disabled;
+        if (choice <= 20) {
+            v.accessibilityRole = NSAccessibilityPopUpButtonRole;
+            v.accessibilityExpanded = choice == 20;
+        } else if (choice == 21 || choice == 27) {
+            v.accessibilityRole = NSAccessibilityListRole;
+        } else if (choice == 25 || choice == 26) {
+            v.accessibilityRole = choice == 25 ? NSAccessibilityHeadingRole : NSAccessibilityGroupRole;
+        } else {
+            v.accessibilityRole = NSAccessibilityRowRole;
+            v.accessibilitySelected = choice == 23;
+            v.accessibilityValue = choice == 24 ? @YES : nil;
+        }
+    } else if (choice >= 12 && choice <= 18) {
         v.links = *links;
         v.choice = choice;
         v.accessibilityElement = YES;
@@ -1770,6 +1787,16 @@ void macos_view_set_input_style(NshMacSurface* surface, uint32_t node_id, float 
     if (font_size > 0.0f) {
         v.textField.font = [NSFont systemFontOfSize:(CGFloat)font_size];
     }
+}
+
+void macos_request_focus(NshMacSurface *surface, uint32_t node_id) {
+    if (!surface || surface->offscreen) return;
+    __weak NshHostView *target = surface->views[@(node_id)];
+    dispatch_async(dispatch_get_main_queue(), ^{
+        NshHostView *v = target;
+        if (v && v.window.isKeyWindow && !v.disabled && !v.isHiddenOrHasHiddenAncestor)
+            [v.window makeFirstResponder:v.textField ?: (NSView *)v];
+    });
 }
 
 void macos_view_set_scroll_offset(NshMacSurface* surface, uint32_t node_id, float y) {

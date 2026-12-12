@@ -818,6 +818,66 @@ declare module "nsh/base" {
     onPosition?: (event: {placement: Placement; bounds: import("nsh").Measurement["bounds"]; available: import("nsh").Size}) => void;
   }
   export function Popover(props: PopoverProps): JSX.Element;
+  interface OptionParts {
+    listClass?: string;
+    listStyle?: Style;
+    itemClass?: string;
+    itemStyle?: Style;
+    groupClass?: string;
+    groupStyle?: Style;
+    searchClass?: string;
+    searchStyle?: Style;
+    searchTestID?: string;
+    searchAccessibilityLabel?: string;
+    searchable?: boolean;
+    placeholder?: string;
+    defaultQuery?: string;
+    query?: string;
+    empty?: JSX.Element;
+    onQueryChange?: (e: {query: string}) => void;
+  }
+  export interface CommandItem {
+    id: string;
+    label: string;
+    keywords?: readonly string[];
+    group?: string;
+    shortcut?: string;
+    disabled?: boolean;
+    checked?: boolean;
+  }
+  export interface CommandEntry extends CommandItem {
+    index: number;
+    disabled: boolean;
+    shortcutLabel?: string;
+  }
+  export interface CommandGroup { heading: string }
+  export interface CommandRef extends NodeRef {
+    focus(): void;
+    highlight(id: string): void;
+    matchedCount(): Promise<number>;
+  }
+  export interface CommandProps extends OptionParts, Pick<ViewProps, "style" | "class" | "testID" | "accessibilityLabel"> {
+    ref?: import("nsh").Ref<CommandRef>;
+    items?: readonly CommandItem[];
+    header?: JSX.Element;
+    footer?: JSX.Element;
+    searchBarClass?: string;
+    searchBarStyle?: Style;
+    searchPrefix?: JSX.Element;
+    searchSuffix?: JSX.Element;
+    separator?: boolean;
+    separatorClass?: string;
+    separatorStyle?: Style;
+    filterable?: boolean;
+    loading?: boolean;
+    autoFocus?: boolean;
+    renderItem?: (entry: CommandEntry) => JSX.Element;
+    renderGroup?: (group: CommandGroup) => JSX.Element;
+    onHighlightChange?: (e: {highlighted: string | null}) => void;
+    onSelect?: (e: {id: string}) => void;
+    onCancel?: () => void;
+  }
+  export function Command(props: CommandProps): JSX.Element;
   export interface MenuProps extends PopoverProps {
     class?: string;
     style?: Style;

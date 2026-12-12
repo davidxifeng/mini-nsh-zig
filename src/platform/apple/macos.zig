@@ -129,6 +129,7 @@ const macos_c = struct {
     extern fn macos_view_set_input_placeholder(surface: *NshMacSurface, node_id: u32, text: ?[*]const u8, len: usize) void;
     extern fn macos_view_set_input_max_length(surface: *NshMacSurface, node_id: u32, max_length: u32) void;
     extern fn macos_view_set_input_style(surface: *NshMacSurface, node_id: u32, r: f32, g: f32, b: f32, a: f32, font_size: f32) void;
+    extern fn macos_request_focus(surface: *NshMacSurface, node_id: u32) void;
     extern fn macos_view_set_scroll_offset(surface: *NshMacSurface, node_id: u32, y: f32) void;
     extern fn macos_view_set_scroll_content_size(surface: *NshMacSurface, node_id: u32, width: f32, height: f32) void;
     extern fn macos_view_set_hidden(surface: *NshMacSurface, node_id: u32, hidden: u8) void;
@@ -524,6 +525,7 @@ pub const MacosBackend = struct {
                         const tint: ?[4]f32 = if (im.tint) |t| .{ t.r, t.g, t.b, t.a } else null;
                         macos_c.macos_view_set_image(self.surface, im.id, p, im.src.len, @backingInt(im.fit), if (asset) |a| a.bytes.ptr else null, if (asset) |a| a.bytes.len else 0, if (asset) |a| a.hash else 0, if (tint) |*rgba| rgba else null);
                     },
+                    .request_focus => |id| macos_c.macos_request_focus(self.surface, id),
                     .editor => |ed| macos_c.macos_editor_update(self.surface, ed.id, ed.value, ed.data.ptr, ed.data.len),
                     .input_value => |iv| {
                         const p: ?[*]const u8 = if (iv.value.len > 0) iv.value.ptr else null;

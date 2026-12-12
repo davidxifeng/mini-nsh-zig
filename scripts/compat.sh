@@ -504,6 +504,14 @@ run_case tests/compat/ListAnchor.tsx --expect-text '0 starts 0 ends' --scroll-id
   --scroll-id 'messages 30' --scroll-id 'messages 10' --expect-text '1 starts 0 ends' \
   --scroll-id 'messages 500' --scroll-id 'messages 500' --expect-text '1 starts 1 ends' \
   --scroll-id 'messages 0' --expect-text '2 starts 1 ends'
+run_case tests/compat/Command.tsx --viewport 360x480 --expect-text 'lit 0' --focus-id search --key down \
+  --expect-text 'lit 2' --key enter --expect-text 'chosen 2' --press-id jump --expect-text 'lit 8000' \
+  --expect-text 'Item 8000' --press-id inspect --expect-text '10000/true' --fill-id 'search tokyo' \
+  --expect-text 'Item 87' --expect-text 'lit 87' --press-id inspect --expect-text '1/true' \
+  --fill-id 'search 日本語' --key enter --expect-text 'chosen 87' --fill-id 'search zzz' \
+  --expect-text 'No results' --key escape --expect-input search --expect-text 'lit 0' \
+  --key escape --expect-text cancelled --blur-id search --key down --expect-text 'lit 0' \
+  --press-id inspect --expect-text '10000/true'
 run_case tests/compat/ListVisibility.tsx --expect-text '1/r0,r1/+r0,+r1' \
   --scroll-id 'view 10' --expect-text '2/r0,r1,r2/+r2' --scroll-id 'view 11' --expect-text '3/r1,r2/-r0' \
   --scroll-id 'view 18' --expect-text '3/r1,r2/-r0' --advance-ms 40 --scroll-id 'delay 15' \
@@ -628,6 +636,18 @@ run_editor_reference() {
 
 if [[ -n "${NSH_ROOT:-}" ]]; then
   run_editor_reference
+  for fixture in command command-parts; do
+    cat "$NSH_ROOT/tests/compat/cases/base/base-$fixture.tsx" > "$tmp/$fixture.tsx"
+    printf '\nimport {mount} from "nsh"; mount(App);\n' >> "$tmp/$fixture.tsx"
+  done
+  run_case "$tmp/command.tsx" --viewport 390x920 --expect-text "Lit: new" --expect-text "New File +key" \
+    --expect-text "Remote Two" --expect-text "Server A" --expect-text "Gamma" \
+    --press "Profile" --expect-text 'Chosen: profile' --focus-id label:Commands --key down \
+    --expect-text 'Lit: calendar' --key down --expect-text 'Lit: profile' --fill-id 'label:Commands cal' \
+    --expect-text 'Lit: calendar' --expect-absent '[Settings]' --key enter --expect-text 'Chosen: calendar' \
+    --fill-id 'label:Commands zz' --expect-text 'Lit: none' --expect-text 'NoCommands' --key escape --expect-text 'Lit: new'
+  run_case "$tmp/command-parts.tsx" --viewport 390x920 --expect-style "label:Alpha backgroundColor #440000ff" \
+    --expect-style 'parent:text:"First" backgroundColor #550000ff' --expect-text PartSuffix --expect-absent HiddenSuffix
   cat "$NSH_ROOT/tests/compat/cases/props/props-list-events.tsx" > "$tmp/list-events.tsx"
   printf '\nimport {mount} from "nsh"; mount(App);\n' >> "$tmp/list-events.tsx"
   run_case "$tmp/list-events.tsx" --viewport 420x640 --expect-text "Ends: 0" \

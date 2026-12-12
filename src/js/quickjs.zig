@@ -1218,6 +1218,10 @@ pub const QuickJsRuntime = struct {
         fromPtr(userdata).core.pushOp(.{ .set_label = .{ .id = id, .text = value[0..len], .description = description } }) catch {};
     }
 
+    export fn nsh_request_focus(userdata: ?*anyopaque, id: u32) void {
+        fromPtr(userdata).core.pushOp(.{ .request_focus = id }) catch {};
+    }
+
     export fn nsh_choice(userdata: ?*anyopaque, id: u32, value: c_int) void {
         const role = std.enums.fromInt(core.ops.Choice, value) orelse return;
         fromPtr(userdata).core.pushOp(.{ .set_choice = .{ .id = id, .role = role } }) catch {};

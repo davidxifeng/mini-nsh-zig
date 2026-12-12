@@ -1218,6 +1218,9 @@ pub const Core = struct {
                 node.events_dirty = true;
                 node.label_dirty = true;
             },
+            .request_focus => |id| {
+                if (self.getNode(id) != null) try items.append(self.alloc, .{ .request_focus = id });
+            },
             .set_choice => |opt| {
                 const node = self.getNodeMut(opt.id) orelse return;
                 if (node.choice == opt.role) return;
@@ -1227,6 +1230,7 @@ pub const Core = struct {
                         self.markLayoutDirtyForNode(pid);
                     }
                 }
+                if (opt.role.focusable() or node.choice.focusable()) node.setLinks(.{ .entry = @intFromBool(opt.role.focusable()) });
                 node.choice = opt.role;
                 self.choices_dirty = true;
                 node.events_dirty = true;
@@ -1640,7 +1644,7 @@ pub const Core = struct {
         }
 
         const c_states: [4]?ops.StateStyle = if (node.class_parsed) |cp| cp.states else .{ null, null, null, null };
-        const track_hover = node.event_mask.hint or node.choice.isMenuItem() or (node.style.hover_bg != null or node.style.hover_style != null or node.state_overrides[0] != null or c_states[0] != null);
+        const track_hover = node.event_mask.hint or node.choice.isMenuItem() or node.choice.isOption() or (node.style.hover_bg != null or node.style.hover_style != null or node.state_overrides[0] != null or c_states[0] != null);
         const track_active = (node.style.active_bg != null or node.style.active_style != null or node.state_overrides[1] != null or c_states[1] != null) or node.event_mask.press;
         const track_focus = (node.style.focus_style != null or node.state_overrides[2] != null or c_states[2] != null) or (node.tag == .input);
         const disabled = node.interaction.disabled;

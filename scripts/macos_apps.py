@@ -505,6 +505,22 @@ mount(() => <View style={{width:700,height:420}}>
       "--expect-dialog", '{"role":"none"}', "--expect-absent", "Done"],
           lambda root: copy(root, "sakura", "nsh.json", "theme.json", "src/ui/Sheet.tsx", "src/ui/Icon.tsx",
                             "src/ui/IconButton.tsx", "src/ui/motion.ts"))
+    probe(directory, "sakura-command", """
+import { mount, signal, Text, View } from "nsh";
+import { CommandPalette } from "./src/ui/CommandPalette";
+const open = signal(true), result = signal("none");
+mount(() => <View>
+  <CommandPalette open={open()} title="Actions" onOpenChange={open.set} onSelect={result.set}
+    items={[{id:"first",label:"New session",group:"Chat",shortcut:"mod+n",checked:true},
+            {id:"paused",label:"Disabled",disabled:true},
+            {id:"voice",label:"语音",keywords:["speech"],group:"Studio"}]}/>
+  <Text>Result {result()}</Text>
+</View>);
+""", ["--viewport", "800x600", "--advance-ms", "300", "--expect-dialog", '{"role":"dialog","label":"Actions"}',
+      "--expect-text", "New session", "--expect-text", "语音", "--focus-id", "label:Actions",
+      "--fill-id", "label:Actions SPEECH", "--expect-absent", "New session",
+      "--expect-text", "语音", "--key", "enter", "--expect-text", "Result voice", "--expect-absent", "语音"],
+          lambda root: copy(root, "sakura", "nsh.json", "theme.json", "src/ui/CommandPalette.tsx", "src/ui/Dialog.tsx", "src/ui/Icon.tsx"))
     probe(directory, "sakura-menu", """
 import { mount, signal, Text, View } from "nsh";
 import { Menu, MenuActionItem, MenuDivider, MenuIconTrigger } from "./src/ui/Menu";

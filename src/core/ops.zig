@@ -389,6 +389,22 @@ pub const Choice = enum(u8) {
     menu_radio,
     menu_selected,
     menu_separator,
+    combo,
+    combo_open,
+    listbox,
+    option,
+    option_selected,
+    option_checked,
+    section_heading,
+    command,
+    listbox_busy,
+
+    pub fn isOption(self: Choice) bool {
+        return self == .option or self == .option_selected or self == .option_checked;
+    }
+    pub fn focusable(self: Choice) bool {
+        return self == .combo or self == .combo_open or self == .command;
+    }
 
     pub fn isMenuItem(self: Choice) bool {
         return switch (self) {
@@ -468,6 +484,7 @@ pub const Op = union(enum) {
     slider: @import("slider.zig").Update,
     slider_part: struct { id: NodeId, role: @import("slider.zig").Role },
     set_label: struct { id: NodeId, text: []const u8, description: bool = false },
+    request_focus: NodeId,
     set_choice: struct { id: NodeId, role: Choice },
     create_template: struct { id: NodeId, template: *Template },
     create: struct { id: NodeId, tag: Tag },

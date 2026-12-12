@@ -576,7 +576,7 @@ pub const Engine = struct {
                 }
                 if (h.entered) {
                     const node = self.core.getNode(h.id) orelse return;
-                    if (node.choice.isMenuItem()) if (self.core.input_action) |hook| hook.run(hook.ptr, h.id, .menu_hover, "");
+                    if (node.choice.isMenuItem() or node.choice.isOption()) if (self.core.input_action) |hook| hook.run(hook.ptr, h.id, .menu_hover, "");
                 }
             },
             .active => |a| self.core.setInteractionState(a.id, null, a.pressed, null),

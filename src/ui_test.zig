@@ -676,9 +676,9 @@ pub const Plan = struct {
 fn inputStep(eng: *core.engine.Engine, step: Step, label: []const u8) !void {
     const text_arg = step == .fill_id or step == .expect_input;
     const sep = if (text_arg) std.mem.indexOfScalar(u8, label, ' ') orelse label.len else label.len;
-    const id = try find(&eng.core, label[0..sep], false, true) orelse return error.TestTargetMissing;
+    const id = try findTarget(&eng.core, label[0..sep], false, true, true) orelse return error.TestTargetMissing;
     const node = eng.core.getNode(id) orelse return error.TestTargetMissing;
-    if (node.tag != .input and !((step == .focus_id or step == .blur_id) and (node.tag == .editor or node.choice.isMember() or node.slider_state != null))) return error.ExpectedInput;
+    if (node.tag != .input and !((step == .focus_id or step == .blur_id) and (node.tag == .editor or node.choice.focusable() or node.choice.isMember() or node.slider_state != null))) return error.ExpectedInput;
     const value = if (sep == label.len) "" else label[sep + 1 ..];
     if (step == .expect_input) {
         if (!std.mem.eql(u8, value, node.input_value)) {
@@ -727,12 +727,18 @@ fn inputStep(eng: *core.engine.Engine, step: Step, label: []const u8) !void {
 }
 
 fn find(tree: *const core.Core, label: []const u8, press: bool, by_id: bool) !?ops.NodeId {
+    return findTarget(tree, label, press, by_id, false);
+}
+
+fn findTarget(tree: *const core.Core, label: []const u8, press: bool, by_id: bool, input: bool) !?ops.NodeId {
     const by_label = by_id and std.mem.startsWith(u8, label, "label:");
     const hidden = by_id and std.mem.startsWith(u8, label, "hidden:") and !press;
     var match: ?ops.NodeId = null;
     outer: for (tree.slots.items) |*slot| {
         const candidate = if (slot.*) |*n| n else continue;
         if (by_label) {
+            // An input may share the accessible name of its listbox.
+            if (input and candidate.tag != .input and candidate.tag != .editor and !candidate.choice.focusable() and !candidate.choice.isMember() and candidate.slider_state == null) continue;
             if (label.len == 6 or !std.mem.eql(u8, label[6..], candidate.label)) continue;
         } else if (by_id) {
             const ids = if (tree.test_ids) |*ids| ids else continue;
