@@ -85,6 +85,26 @@ pub const Dim = union(enum) {
     }
 };
 
+// A vertical List owns its content spacing separately from the viewport.
+// The mask distinguishes omitted inline declarations from explicit zero.
+pub const ListContent = struct {
+    padding: Edges = .{},
+    gap: f32 = 0,
+    align_items: AlignItems = .stretch,
+    mask: u8 = 0,
+
+    pub fn resolve(classes: ListContent, style: ListContent) ListContent {
+        var result = classes;
+        inline for (.{ "top", "right", "bottom", "left" }, 0..) |side, i| {
+            if (style.mask & (1 << i) != 0) @field(result.padding, side) = @field(style.padding, side);
+            @field(result.padding, side) = @max(0, @field(result.padding, side));
+        }
+        result.gap = @max(0, if (style.mask & 16 != 0) style.gap else classes.gap);
+        if (style.mask & 32 != 0) result.align_items = style.align_items;
+        return result;
+    }
+};
+
 pub const Edges = struct {
     top: f32 = 0,
     right: f32 = 0,
@@ -530,6 +550,7 @@ pub const Op = union(enum) {
     set_disabled: struct { id: NodeId, disabled: bool },
     listen: struct { id: NodeId, event: EventKind, enabled: bool },
     observe_list: struct { id: NodeId, item: f32, area: f32 },
+    set_list_content: struct { id: NodeId, classes: bool, value: ListContent },
     set_list_config: struct { id: NodeId, item_count: u32, item_height: f32, overscan: u32, variable: bool = false, fixed_separator: bool = false, initial_end: bool = false, initial_index: ?u32 = null, prepend: u32 = 0, start_threshold: ?f32 = null, end_threshold: ?f32 = null },
     set_list_extra: struct { list_id: NodeId, role: u8, node_id: NodeId },
     set_list_cell: struct { list_id: NodeId, slot_id: u32, cell_node_id: NodeId },

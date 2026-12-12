@@ -1212,6 +1212,17 @@ pub const QuickJsRuntime = struct {
         };
     }
 
+    export fn nsh_list_content(userdata: ?*anyopaque, id: u32, decl: ?*const NshJsStyle, ptr: [*]const u8, len: usize) void {
+        const self = fromPtr(userdata);
+        const style = if (decl) |st| decodeStyle(.{}, st) else core.tailwind.parse(ptr[0..len]).style;
+        const mask: u8 = if (decl) |st| st.has_padding | ((st.has_gap & 2) << 3) | (st.has_align_items << 5) else 0;
+        self.core.pushOp(.{ .set_list_content = .{
+            .id = id,
+            .classes = decl == null,
+            .value = .{ .padding = style.padding, .gap = style.gap_h, .align_items = style.align_items, .mask = mask },
+        } }) catch {};
+    }
+
     fn cbSetStyle(userdata: ?*anyopaque, id: u32, js_st: *const NshJsStyle) callconv(.c) void {
         const self = fromPtr(userdata);
         // A JSX style binding supplies a complete declaration. Starting

@@ -2104,6 +2104,30 @@ test "list window preserves exact spares, handles jumps and parks a zero viewpor
     for (ls.cells.items) |cell| try testing.expect(cell.hidden and cell.bound_index == null);
 }
 
+test "list content padding and changing gaps preserve sparse height measurements" {
+    const alloc = testing.allocator;
+    var ls = core.list.ListState{ .variable = true, .item_count = 1_000_000, .item_height = 50, .viewport_h = 10, .overscan = 0 };
+    defer ls.deinit(alloc);
+    try testing.expect(try ls.setContent(alloc, true, .{ .padding = .all(20), .gap = 10 }));
+    try testing.expectEqual(0, ls.computeWindow().end);
+    try ls.setMeasured(alloc, 0, 40);
+    try ls.setMeasured(alloc, 1, 60);
+    ls.scroll_offset_y = 60;
+    const gap = ls.computeWindow();
+    try testing.expectEqual(1, gap.start);
+    try testing.expectEqual(gap.start, gap.end);
+    ls.scroll_offset_y = 70;
+    try testing.expectEqual(1, ls.position().?.index);
+    try testing.expectEqual(0, ls.position().?.offset);
+    try testing.expectEqual(2, ls.computeWindow().end);
+    try testing.expectEqual(60_000_010, ls.footerTop());
+    try testing.expect(try ls.setContent(alloc, false, .{ .mask = 17 }));
+    try testing.expectEqual(20, ls.content.padding.bottom);
+    try testing.expectEqual(40, ls.itemTop(1));
+    try testing.expectEqual(50_000_000, ls.footerTop());
+    try testing.expect(ls.deltas.count() < 64);
+}
+
 test "variable list indexes measured heights sparsely with half-open boundaries" {
     const alloc = testing.allocator;
     var ls = core.list.ListState{ .variable = true, .item_count = 1_000_000, .item_height = 50, .viewport_h = 100, .overscan = 0 };

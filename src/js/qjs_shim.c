@@ -749,22 +749,22 @@ static void parse_style_obj(JSContext* ctx, JSValue obj, NshJsStyle* st) {
 
     float pad_all = 0;
     if (read_f32_prop(ctx, obj, "padding", &pad_all)) {
-        st->has_padding = 1;
+        st->has_padding |= 15;
         st->pad_t = st->pad_r = st->pad_b = st->pad_l = pad_all;
     }
     float pad_x = 0, pad_y = 0;
     if (read_f32_prop(ctx, obj, "paddingHorizontal", &pad_x)) {
-        st->has_padding = 1;
+        st->has_padding |= 10;
         st->pad_l = st->pad_r = pad_x;
     }
     if (read_f32_prop(ctx, obj, "paddingVertical", &pad_y)) {
-        st->has_padding = 1;
+        st->has_padding |= 5;
         st->pad_t = st->pad_b = pad_y;
     }
-    if (read_f32_prop(ctx, obj, "paddingLeft", &st->pad_l)) st->has_padding = 1;
-    if (read_f32_prop(ctx, obj, "paddingTop", &st->pad_t)) st->has_padding = 1;
-    if (read_f32_prop(ctx, obj, "paddingRight", &st->pad_r)) st->has_padding = 1;
-    if (read_f32_prop(ctx, obj, "paddingBottom", &st->pad_b)) st->has_padding = 1;
+    if (read_f32_prop(ctx, obj, "paddingLeft", &st->pad_l)) st->has_padding |= 8;
+    if (read_f32_prop(ctx, obj, "paddingTop", &st->pad_t)) st->has_padding |= 1;
+    if (read_f32_prop(ctx, obj, "paddingRight", &st->pad_r)) st->has_padding |= 2;
+    if (read_f32_prop(ctx, obj, "paddingBottom", &st->pad_b)) st->has_padding |= 4;
 
     static const char *const margins[] = {"margin", "marginHorizontal", "marginVertical",
         "marginTop", "marginRight", "marginBottom", "marginLeft"};
@@ -780,11 +780,11 @@ static void parse_style_obj(JSContext* ctx, JSValue obj, NshJsStyle* st) {
 
     float gap_all = 0;
     if (read_f32_prop(ctx, obj, "gap", &gap_all)) {
-        st->has_gap = 1;
+        st->has_gap |= 3;
         st->gap_w = st->gap_h = gap_all;
     }
-    if (read_f32_prop(ctx, obj, "columnGap", &st->gap_w)) st->has_gap = 1;
-    if (read_f32_prop(ctx, obj, "rowGap", &st->gap_h)) st->has_gap = 1;
+    if (read_f32_prop(ctx, obj, "columnGap", &st->gap_w)) st->has_gap |= 1;
+    if (read_f32_prop(ctx, obj, "rowGap", &st->gap_h)) st->has_gap |= 2;
 
     {
         JSValue v = JS_GetPropertyStr(ctx, obj, "backgroundColor");
@@ -1270,6 +1270,7 @@ static void apply_accessibility_state(JSContext *ctx,NshQjsRuntime *rt,uint32_t 
 }
 
 extern void nsh_window_drag(void *, uint32_t, int8_t);
+extern void nsh_list_content(void *, uint32_t, const NshJsStyle *, const char *, size_t);
 extern void nsh_choice(void *, uint32_t, int);
 #include "qjs_touch.inc"
 
@@ -1311,6 +1312,15 @@ static void apply_rt_prop(JSContext* ctx, NshQjsRuntime* rt, uint32_t id, const 
     } else if (!strcmp(name, "__choice") && JS_IsNumber(val)) {
         int32_t role;
         if (!JS_ToInt32(ctx, &role, val)) nsh_choice(rt->userdata, id, role);
+    } else if (!strcmp(name, "contentClass")) {
+        size_t len = 0;
+        const char *s = JS_IsString(val) ? JS_ToCStringLen(ctx, &len, val) : NULL;
+        nsh_list_content(rt->userdata, id, NULL, s ? s : "", len);
+        if (s) JS_FreeCString(ctx, s);
+    } else if (!strcmp(name, "contentStyle")) {
+        NshJsStyle st;
+        parse_style_obj(ctx, val, &st);
+        nsh_list_content(rt->userdata, id, &st, "", 0);
     } else if (strcmp(name, "style") == 0) {
         NshJsStyle st;
         parse_style_obj(ctx, val, &st);

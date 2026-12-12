@@ -342,6 +342,8 @@ Use `each={rows}` or `of={rows}` with an array or an indexed object exposing `le
 
 `initialScrollAtEnd` takes precedence over `initialScrollIndex`. Short content stays at the top. After layout, `await list.measureScrollPosition()` returns the first row's zero-based index and the offset into that row, or `null` for an empty list. See [the position fixture](tests/compat/ListPosition.tsx) and [performance measurements](docs/LIST_PERFORMANCE.md).
 
+Use `contentClass` and `contentStyle` to style the scrolling area. A Scroll creates an inner view only when those props are present. Use `grow justify-center` to center short content. A vertical List applies horizontal padding to cell measurement and includes top and bottom padding and row gaps in scroll positions. Changing the gap keeps measured row heights. Explicit inline padding edges and row gaps override class values, including zero.
+
 Both `ScrollRef` and `ListRef` accept `scrollTo({y})`. Lists also support `scrollToOffset({offset})`, `scrollToEnd()` and `scrollToIndex({index, viewPosition, viewOffset})`. Use `viewPosition: 0.5` to center a row. Restore a measured reading position with `viewOffset: -position.offset`. Jumps currently apply immediately on the vertical axis. `onScroll` receives `{offset, size, contentSize}`. A handler declaring two parameters retains the older numeric offset and viewport-height signature.
 
 [Viewability](tests/compat/ListVisibility.tsx) reports `viewableItems` and `changed` only when the visible range changes. Overscan rows are excluded. Set `itemVisibleThreshold` or `viewAreaCoverageThreshold` as a fraction and `minimumViewTime` in milliseconds in `viewabilityConfig`.

@@ -715,10 +715,14 @@ declare module "nsh" {
     key: string | number;
     isViewable: boolean;
   }
+  export type ListContentStyle = Pick<ViewStyle, "padding" | "paddingHorizontal" | "paddingVertical" |
+    "paddingLeft" | "paddingRight" | "paddingTop" | "paddingBottom" | "gap" | "rowGap" | "columnGap" | "alignItems">;
   export type ListSlot = (() => JSX.Element) | JSX.Element;
   export type ListProps<T, Source extends ListSource<T> = ListSource<T>, Handler = ScrollListener | ScrollHandler> = CommonProps<ViewStyle, ListRef> & (
     { of: Source; each?: never } | { each: Source; of?: never }
   ) & {
+    contentStyle?: ListContentStyle;
+    contentClass?: string;
     header?: ListSlot;
     footer?: ListSlot;
     empty?: ListSlot;

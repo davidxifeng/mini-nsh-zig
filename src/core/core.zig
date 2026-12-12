@@ -704,8 +704,8 @@ pub const Core = struct {
                     if (lnode.tag == .list) {
                         if (lnode.list_state) |*ls| {
                             const f = self.taffy.getLayout(lnode.taffy_id);
-                            const pad_l = lnode.style.padding.left + lnode.style.border_width;
-                            const pad_r = lnode.style.padding.right + lnode.style.border_width;
+                            const pad_l = lnode.style.padding.left + lnode.style.border_width + ls.content.padding.left;
+                            const pad_r = lnode.style.padding.right + lnode.style.border_width + ls.content.padding.right;
                             const pad_t = lnode.style.padding.top + lnode.style.border_width;
                             const pad_b = lnode.style.padding.bottom + lnode.style.border_width;
                             const avail_w = @max(f.w - pad_l - pad_r, 0.0);
@@ -793,6 +793,7 @@ pub const Core = struct {
                                         if (cnode.style.width == .auto) {
                                             var sized = cnode.style;
                                             sized.width = .{ .px = avail_w };
+                                            sized.align_items = ls.content.align_items;
                                             self.taffy.setStyle(cnode.taffy_id, sized);
                                         }
                                         self.taffy.markDirty(cnode.taffy_id);
@@ -1391,6 +1392,16 @@ pub const Core = struct {
                 const node = self.getNodeMut(cmd.id) orelse return;
                 if (node.list_state) |*ls| ls.viewability = .{ .item = cmd.item, .area = cmd.area };
             },
+            .set_list_content => |prop| {
+                const node = self.getNodeMut(prop.id) orelse return;
+                const ls = if (node.list_state) |*state| state else return;
+                const old = ls.content.padding;
+                if (try ls.setContent(self.alloc, prop.classes, prop.value)) {
+                    const pad = ls.content.padding;
+                    if (old.left + old.right != pad.left + pad.right) self.layout_dirty = true;
+                    self.list_cells_dirty = true;
+                }
+            },
             .set_list_config => |lc| {
                 const node = self.getNodeMut(lc.id) orelse return;
                 if (node.list_state) |*ls| {
@@ -1814,10 +1825,10 @@ pub const Core = struct {
 
         if (node.tag == .list) {
             if (node.list_state) |*ls| {
-                const pad_l = node.style.padding.left + node.style.border_width;
+                const pad_l = node.style.padding.left + node.style.border_width + ls.content.padding.left;
                 const pad_t = node.style.padding.top + node.style.border_width;
                 const pad_b = node.style.padding.bottom + node.style.border_width;
-                const c_sz = mount.Size{ .w = ls.viewport_w, .h = ls.contentHeight(pad_t, pad_b) };
+                const c_sz = mount.Size{ .w = ls.viewport_w + ls.content.padding.left + ls.content.padding.right, .h = ls.contentHeight(pad_t, pad_b) };
                 const sz_changed = if (node.last_scroll_content_size) |lcs| (lcs.w != c_sz.w or lcs.h != c_sz.h) else true;
                 if (sz_changed) {
                     node.last_scroll_content_size = c_sz;
@@ -1836,7 +1847,7 @@ pub const Core = struct {
                 inline for ([_]list_mod.ListState.Extra{ .header, .empty, .footer }) |role| {
                     if (ls.extras.get(role).node) |wrapper| {
                         const y: f64 = switch (role) {
-                            .header => 0,
+                            .header => ls.content.padding.top,
                             .empty => ls.itemTop(0),
                             .footer => ls.footerTop(),
                         };
