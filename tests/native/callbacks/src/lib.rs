@@ -50,6 +50,36 @@ impl Calls {
         unsafe { pthread_main_np() == 0 }
     }
 
+    pub fn ask(title: String, sheet: bool, callback: Callback<String>, cx: &mut ModuleCx) {
+        use nsh_core::{AlertDialogRequest, DialogButton, DialogButtonStyle, DialogInput};
+        let answer = cx.dialog(AlertDialogRequest {
+            id: 0,
+            title: Some(title),
+            message: Some("Choose".into()),
+            cancelable: true,
+            sheet,
+            buttons: vec![
+                DialogButton {
+                    text: "Cancel".into(),
+                    style: DialogButtonStyle::Cancel,
+                },
+                DialogButton {
+                    text: "Save".into(),
+                    style: DialogButtonStyle::Default,
+                },
+            ],
+            input: (!sheet).then(|| DialogInput::new("").required(true).placeholder("Name")),
+        });
+        spawn(async move {
+            let result = answer.await;
+            callback.post(format!(
+                "{}/{}",
+                result.index,
+                result.value.as_deref().unwrap_or("-")
+            ));
+        });
+    }
+
     pub fn deferred(callback: Callback<String>, cx: &mut ModuleCx) {
         let main = cx.run_on_main_thread(|| unsafe { pthread_main_np() == 1 });
         spawn(async move {

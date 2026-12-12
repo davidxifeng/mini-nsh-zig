@@ -149,7 +149,7 @@ fn describe() -> Plugin {
         exports.push(export(class.name, 1, items));
     }
     Plugin {
-        abi: 5,
+        abi: 6,
         specifier: name(registry.specifier().unwrap()),
         declarations: name(&declarations(&registry, &[])),
         count: exports.len(),
@@ -178,7 +178,7 @@ pub extern "C" fn mini_nsh_requires_module_cx() -> bool {
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn mini_nsh_plugin_v5() -> *const Plugin {
+pub extern "C" fn mini_nsh_plugin_v6() -> *const Plugin {
     static PLUGIN: OnceLock<Plugin> = OnceLock::new();
     catch_unwind(|| PLUGIN.get_or_init(describe) as *const Plugin).unwrap_or(std::ptr::null())
 }

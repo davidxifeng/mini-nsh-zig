@@ -12,7 +12,9 @@ The [conversation probe](../scripts/conversations.py) stages Sakura's original c
 
 The [callback probe](../scripts/native_callbacks.py) loads an NSH module with a class that retains JS functions. It checks synchronous returns, ordered posts, asynchronous promise resolution and rejection with exception details, then confirms the next call succeeds. A loop creates 6,000 unreachable JS and native class cycles and checks that collection begins while a live instance stays callable. The host traces only uniquely owned class callbacks and invalidates handles at VM teardown.
 
-The [ModuleCx fixture](../tests/native/callbacks/ModuleOps.ts) exercises v5 with both loaders. It uses a private pasteboard to interleave JS and native commands and checks that a failed argument conversion or native panic leaves subsequent calls usable. A panic drops the actions queued by the failed function. In a second run, two hidden windows prove that the module call runs off the main thread and that closures from both engines execute on the main thread in the requested sequence. The adapter lazily creates an NSH dispatcher for these ops because NSH keeps the action list private. No app views are created in that dispatcher. Adapters without context-taking exports omit it.
+The [ModuleCx fixture](../tests/native/callbacks/ModuleOps.ts) exercises the v5 call modes with both loaders. It uses a private pasteboard to interleave JS and native commands and checks that a failed argument conversion or native panic leaves subsequent calls usable. A panic drops the actions queued by the failed function. In a second run, two hidden windows prove that the module call runs off the main thread and that closures from both engines execute on the main thread in the requested sequence. The adapter lazily creates an NSH dispatcher for these ops because NSH keeps the action list private. No app views are created in that dispatcher. Adapters without context-taking exports omit it.
+
+ABI v6 routes desktop replies to the module context that submitted them. Only the engine retains the context pointer. The [dialog probe](../tests/native/callbacks/Dialogs.tsx) opens a nonactivating panel and interleaves two native prompts, two action sheets and a JS dialog. Closing the panel answers both active and queued native requests with index -1. VM teardown drops unanswered requests without entering user code.
 
 Each dispatcher has a single background subscription. NSH wakes the VM when spawned work is ready. The earliest outstanding NSH timer arms a Tokio sleep. Idle subscriptions neither poll each frame nor hold up `--await-native`. The fixture awaits two AppKit main-thread results across a timer and posts the answer to JS in both engine threads.
 
@@ -351,7 +353,7 @@ The trace matches the initial commit to offscreen mount 1. Asynchronous work suc
 
 ## Next acceptance checks
 
-1. **Native modules and application services.** Forward ModuleCx dialog replies and environment changes.
+1. **Native modules and application services.** Handle programmatic dialog dismissal and forward ModuleCx environment changes.
 2. **Project capabilities.** Extend the existing filesystem tests to cover cancellation and reload. Connect the remaining ambient services used by Sakura. Verify frame restoration and focus when reloading visible windows.
 3. **Desktop workflows.** Complete the base controls and text editing, focus, keyboard shortcuts, selection, IME and accessibility. Verify the settings window, menus and independent surface lifetimes. Keep automated checks offscreen.
 4. **GPU and media.** Verify model-specific cheek deformation, animated colors, playback and live pet gestures. Compare cold mount, scrolling, memory and frame timing with Native Shell on the same Mac.

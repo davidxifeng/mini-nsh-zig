@@ -5,6 +5,7 @@ use nsh_core::{JsonValue, NodeId, StylePatch};
 use std::slice;
 #[path = "callbacks.rs"]
 pub mod callbacks;
+pub type AnswerFn = extern "C" fn(*const ModuleContext, u32, i32, *const u8, usize);
 type Closure = extern "C" fn(Ptr, &Call) -> JsRaw;
 
 #[repr(C)]
@@ -39,6 +40,7 @@ pub struct Api {
     background: extern "C" fn(Ptr, Ptr) -> i32,
     main_task: extern "C" fn(Ptr, Ptr, extern "C" fn(Ptr, bool)) -> bool,
     action: extern "C" fn(Ptr, u32, *const u8, usize, *const u8, usize) -> bool,
+    request: extern "C" fn(Ptr, u32, *const u8, usize, *const u8, usize, u32, AnswerFn) -> bool,
 }
 
 #[repr(C)]
@@ -53,6 +55,27 @@ pub struct Call {
 }
 
 impl Call {
+    #[cfg(feature = "module-cx")]
+    pub fn request(
+        &self,
+        kind: u32,
+        text: &str,
+        extra: &str,
+        token: u32,
+        answer: AnswerFn,
+    ) -> bool {
+        (self.api.request)(
+            self.set,
+            kind,
+            text.as_ptr(),
+            text.len(),
+            extra.as_ptr(),
+            extra.len(),
+            token,
+            answer,
+        )
+    }
+
     #[cfg(feature = "module-cx")]
     pub fn action(&self, kind: u32, text: &str, extra: &str) -> bool {
         (self.api.action)(

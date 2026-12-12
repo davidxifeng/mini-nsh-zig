@@ -72,6 +72,14 @@ export fn nsh_native_main_task(userdata: ?*anyopaque, ptr: *anyopaque, finish: *
 }
 
 export fn nsh_native_action(userdata: ?*anyopaque, raw: u32, data: [*]const u8, len: usize, extra: [*]const u8, extra_len: usize) bool {
+    return nativeCommand(userdata, raw, data[0..len], extra[0..extra_len], .discard);
+}
+
+export fn nsh_native_request(userdata: ?*anyopaque, raw: u32, data: [*]const u8, len: usize, extra: [*]const u8, extra_len: usize, context: *anyopaque, token: u32, answer: @import("desktop.zig").Answer) bool {
+    return nativeCommand(userdata, raw, data[0..len], extra[0..extra_len], .{ .native = .{ .context = context, .token = token, .answer = answer } });
+}
+
+fn nativeCommand(userdata: ?*anyopaque, raw: u32, data: []const u8, extra: []const u8, recipient: @import("desktop.zig").Recipient) bool {
     const rt = QuickJsRuntime.fromPtr(userdata);
     const op: core.desktop.Op = switch (raw) {
         0 => .write_text,
@@ -79,9 +87,10 @@ export fn nsh_native_action(userdata: ?*anyopaque, raw: u32, data: [*]const u8, 
         2 => .write_image,
         3 => .dismiss_keyboard,
         4 => .announce,
+        5 => .alert,
         else => return false,
     };
-    rt.desktop.start(rt, QuickJsRuntime.next_task.fetchAdd(1, .monotonic), null, op, data[0..len], extra[0..extra_len]) catch return false;
+    rt.desktop.start(rt, QuickJsRuntime.next_task.fetchAdd(1, .monotonic), recipient, op, data, extra) catch return false;
     return true;
 }
 
@@ -432,7 +441,8 @@ extern fn qjs_register_plugin(load: PluginLoader) ?[*:0]const u8;
 pub fn registerNative(path: [:0]const u8) !void {
     var lib = try std.DynLib.open(path);
     errdefer lib.close();
-    const load = lib.lookup(PluginLoader, "mini_nsh_plugin_v5") orelse
+    const load = lib.lookup(PluginLoader, "mini_nsh_plugin_v6") orelse
+        lib.lookup(PluginLoader, "mini_nsh_plugin_v5") orelse
         lib.lookup(PluginLoader, "mini_nsh_plugin_v4") orelse
         lib.lookup(PluginLoader, "mini_nsh_plugin_v3") orelse
         lib.lookup(PluginLoader, "mini_nsh_plugin_v2") orelse
@@ -1815,7 +1825,7 @@ pub const QuickJsRuntime = struct {
     export fn nsh_desktop_start(userdata: ?*anyopaque, handle: *anyopaque, raw: c_int, value: [*]const u8, len: usize, html: [*]const u8, hlen: usize) ?[*:0]const u8 {
         const self = fromPtr(userdata);
         const op: core.desktop.Op = @fromBackingInt(@intCast(raw));
-        self.desktop.start(self, next_task.fetchAdd(1, .monotonic), handle, op, value[0..len], html[0..hlen]) catch |err| return switch (err) {
+        self.desktop.start(self, next_task.fetchAdd(1, .monotonic), .{ .js = handle }, op, value[0..len], html[0..hlen]) catch |err| return switch (err) {
             error.InvalidUrl, error.InvalidImage => "ERR_INVALID_ARG_VALUE",
             error.AccessDenied => "ERR_ACCESS_DENIED",
             error.Quota => "ERR_NSH_QUOTA_EXCEEDED",

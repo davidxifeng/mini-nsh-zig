@@ -4,7 +4,16 @@ const std = @import("std");
 const system = @import("../core/desktop.zig");
 const Runtime = @import("quickjs.zig").QuickJsRuntime;
 const Allocator = std.mem.Allocator;
-const Task = struct { handle: ?*anyopaque, bytes: usize, image_read: bool };
+pub const Answer = *const fn (*anyopaque, u32, i32, [*]const u8, usize) callconv(.c) void;
+
+// Kept on the VM thread. Native contexts outlive Pending, with outstanding
+// requests cancelled by the context's own destructor on reload or shutdown.
+pub const Recipient = union(enum) {
+    discard,
+    js: *anyopaque,
+    native: struct { context: *anyopaque, token: u32, answer: Answer },
+};
+const Task = struct { recipient: Recipient, bytes: usize, image_read: bool };
 
 extern fn qjs_desktop_finish(handle: *anyopaque, status: i32, value: ?[*]const u8, len: usize, width: u32, height: u32, pick: ?*anyopaque) void;
 
@@ -15,7 +24,7 @@ pub const Pending = struct {
 
     pub fn deinit(self: *Pending, a: Allocator) void {
         var it = self.tasks.valueIterator();
-        while (it.next()) |task| if (task.handle) |handle| qjs_desktop_finish(handle, 0, null, 0, 0, 0, null);
+        while (it.next()) |task| if (task.recipient == .js) qjs_desktop_finish(task.recipient.js, 0, null, 0, 0, 0, null);
         self.tasks.deinit(a);
     }
 
@@ -23,10 +32,14 @@ pub const Pending = struct {
         const task = (self.tasks.fetchRemove(reply.id) orelse return).value;
         self.bytes -= task.bytes;
         if (task.image_read) self.image_reads -= 1;
-        if (task.handle) |handle| qjs_desktop_finish(handle, reply.status, reply.value.ptr, reply.value.len, reply.width, reply.height, if (reply.pick) |p| p.data else null);
+        switch (task.recipient) {
+            .discard => {},
+            .js => |handle| qjs_desktop_finish(handle, reply.status, reply.value.ptr, reply.value.len, reply.width, reply.height, if (reply.pick) |p| p.data else null),
+            .native => |dest| dest.answer(dest.context, dest.token, reply.status, reply.value.ptr, reply.value.len),
+        }
     }
 
-    pub fn start(self: *Pending, rt: *Runtime, id: u64, handle: ?*anyopaque, op: system.Op, value: []const u8, html: []const u8) !void {
+    pub fn start(self: *Pending, rt: *Runtime, id: u64, recipient: Recipient, op: system.Op, value: []const u8, html: []const u8) !void {
         const scheme = if (op == .open_url) try system.urlScheme(value) else null;
         if (rt.core.assets) |assets| if (assets.desktop) |rules| {
             const allowed = switch (op) {
@@ -62,7 +75,7 @@ pub const Pending = struct {
         errdefer a.free(second);
         try self.tasks.ensureUnusedCapacity(rt.alloc, 1);
         try rt.core.commands.append(rt.core.alloc, .{ .id = id, .op = op, .value = first, .extra = second });
-        self.tasks.putAssumeCapacity(id, .{ .handle = handle, .bytes = bytes, .image_read = op == .read_image });
+        self.tasks.putAssumeCapacity(id, .{ .recipient = recipient, .bytes = bytes, .image_read = op == .read_image });
         if (op == .read_image) self.image_reads += 1;
         self.bytes += bytes;
     }

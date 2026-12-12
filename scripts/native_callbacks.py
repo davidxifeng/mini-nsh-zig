@@ -55,6 +55,9 @@ with tempfile.TemporaryDirectory() as tmp:
     shutil.copy(repo / "tests/native/callbacks/App.ts", entry)
     ops = project / "ModuleOps.ts"
     shutil.copy(repo / "tests/native/callbacks/ModuleOps.ts", ops)
+    dialogs = project / "Dialogs.tsx"
+    dialog_archive = root / "dialogs.nshbc"
+    shutil.copy(repo / "tests/native/callbacks/Dialogs.tsx", dialogs)
     shutil.copy(args.plugin.with_suffix(".d.ts"), project)
     subprocess.run([app[0], "check", project, "--", "--skipLibCheck", "false"], check=True, timeout=30)
     window = json.dumps(dict(module="callback-probe", name="Panel", channel="settings", flag="child"))
@@ -65,8 +68,9 @@ with tempfile.TemporaryDirectory() as tmp:
     manifest.write_text('{"capabilities":{"clipboard":false}}')
     run("--compile", ops, "-o", denied)
     run(*flags, "--tsx", ops, "--host-params", '{"denied":true}', "--await-native", "5000", "--expect-text", "denied")
-    manifest.write_text('{"capabilities":{"clipboard":true}}')
+    manifest.write_text('{"capabilities":{"clipboard":true,"windows":{"kinds":["panel"]}}}')
     run("--compile", ops, "-o", allowed)
+    run("--compile", dialogs, "-o", dialog_archive)
     run("--compile", entry, "-o", archive)
     for mode, source in [("--tsx", entry), ("--bytecode", archive)]:
         run("--headless", mode, source, "--home-dir", root, "--data-dir", root,
@@ -77,6 +81,22 @@ with tempfile.TemporaryDirectory() as tmp:
             "--await-text", "3000 deferred Ok(true) Ok(true)")
         run(*flags, mode, module_source, "--app-window", window, "--host-params", '{"threaded":true}',
             "--await-child-close", "5000")
+        run(*flags, mode, dialogs if mode == "--tsx" else dialog_archive,
+            "--click-id", "open", "--click-id", "side-ask", "--click-id", "main-ask",
+            "--await-alert", "id:side 1000 side", "--await-alert", "1000 main",
+            "--answer-alert", '{"title":"main","key":"return","expectDisabled":true}',
+            "--answer-alert", '{"title":"main","key":"return","value":"桜"}',
+            "--await-text", "2000 ready main=1/桜",
+            "--answer-alert", 'id:side {"title":"side","key":"escape"}',
+            "--await-text", "2000 ready main=1/桜 side=0/",
+            "--answer-alert", '{"title":"mainSheet","action":"1"}',
+            "--await-text", "2000 ready main=1/桜 side=0/ mainSheet=1/-",
+            "--answer-alert", '{"title":"JS","key":"return"}',
+            "--answer-alert", 'id:side {"title":"sideSheet","key":"escape"}',
+            "--await-text", "2000 ready main=1/桜 side=0/ mainSheet=1/- JS=ok sideSheet=0/-",
+            "--click-id", "side-ask", "--click-id", "close",
+            "--await-text", "2000 ready main=1/桜 side=0/ mainSheet=1/- JS=ok sideSheet=0/- side=-1/- sideSheet=-1/-",
+            "--click-id", "open", "--click-id", "side-ask", "--await-alert", "id:side 1000 side")
         if mode == "--tsx":
             shutil.rmtree(project)
     run(*flags, "--bytecode", denied, "--host-params", '{"denied":true}',

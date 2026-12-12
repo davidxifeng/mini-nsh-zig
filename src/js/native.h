@@ -10,6 +10,9 @@
 typedef struct MiniPlugin MiniPlugin;
 typedef struct MiniSet MiniSet;
 typedef struct MiniCall MiniCall;
+// v6. Delivered on the engine thread while the module context is alive.
+// The token belongs to the module. Context destruction drops pending replies.
+typedef void (*MiniAnswer)(void *context, uint32_t token, int32_t status, const uint8_t*, size_t);
 typedef JSValue (*MiniClosure)(void*, const MiniCall*);
 
 typedef struct {
@@ -65,6 +68,8 @@ typedef struct {
     bool (*main_task)(JSContext*, void*, void (*finish)(void*, bool));
     // Native module actions use the same desktop permissions as JS.
     bool (*action)(JSContext*, uint32_t, const uint8_t*, size_t, const uint8_t*, size_t);
+    // Same operation codes as action, with 5 for an alert.
+    bool (*request)(MiniSet*, uint32_t, const uint8_t*, size_t, const uint8_t*, size_t, uint32_t, MiniAnswer);
 } MiniApi;
 
 struct MiniCall {

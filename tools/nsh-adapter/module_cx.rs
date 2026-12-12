@@ -2,6 +2,8 @@
 //! NSH keeps ModuleCx's action list private. Use its public RustOp dispatcher
 //! for these calls only; the application tree and its layout stay in Zig.
 use super::*;
+#[path = "dialog.rs"]
+mod dialog;
 use nsh_core::{ApproxTextEngine, Command, Core, MountItem, Op, main_thread::MainThreadTask};
 use std::{
     cell::RefCell,
@@ -101,11 +103,25 @@ impl Ops {
 
     fn publish(core: &mut Core<ApproxTextEngine>, host: &Call) -> Result<(), Thrown> {
         let tasks = core.take_main_thread_tasks();
+        let mut failure = None;
         if let Some(batch) = core.commit() {
             for item in batch.items {
                 let MountItem::Command { command, .. } = item else {
                     continue;
                 };
+                // Even if a preceding command failed, settle all the
+                // answer slots that the dispatcher has already allocated.
+                if let Command::Dialog(request) = command {
+                    let id = request.id;
+                    if failure.is_some() || !dialog::show(host, *request) {
+                        dialog::deliver(core, id, -1, None);
+                        failure.get_or_insert("cannot queue module dialog");
+                    }
+                    continue;
+                }
+                if failure.is_some() {
+                    continue;
+                }
                 let accepted = match command {
                     Command::SetClipboard(text) => host.action(0, &text, ""),
                     Command::SetClipboardItem(item) => {
@@ -114,14 +130,18 @@ impl Ops {
                     Command::SetClipboardImage(uri) => host.action(2, &uri, ""),
                     Command::Blur => host.action(3, "", ""),
                     Command::Announce(text) => host.action(4, &text, ""),
-                    _ => return Err(Thrown::Error("unsupported ModuleCx command".into())),
+                    _ => {
+                        failure = Some("unsupported ModuleCx command");
+                        continue;
+                    }
                 };
                 if !accepted {
-                    return Err(Thrown::Error(
-                        "ModuleCx command denied or unavailable".into(),
-                    ));
+                    failure = Some("ModuleCx command denied or unavailable");
                 }
             }
+        }
+        if let Some(message) = failure {
+            return Err(Thrown::Error(message.into()));
         }
         for task in tasks {
             let ptr = Box::into_raw(Box::new(task)).cast();

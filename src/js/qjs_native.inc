@@ -34,7 +34,7 @@ static const MiniPlugin *native_lookup(const char *name) {
 
 const char *qjs_register_plugin(MiniLoad load) {
     const MiniPlugin *p = load();
-    if (!p || (p->abi < 1 || p->abi > 5) || !p->specifier || !*p->specifier || !p->invoke || !p->drop_instance ||
+    if (!p || (p->abi < 1 || p->abi > 6) || !p->specifier || !*p->specifier || !p->invoke || !p->drop_instance ||
         (p->abi >= 2 && (!p->open_context || !p->close_context)) ||
         (p->abi >= 3 && !p->trace_instance) || (p->abi >= 4 && !p->read_root) ||
         !p->exports || p->count > 65535) return "invalid native ABI";
@@ -232,13 +232,21 @@ static bool native_action(JSContext *ctx, uint32_t op, const uint8_t *data, size
     return nsh_native_action(get_rt(ctx)->userdata, op, data, size, extra, extra_size);
 }
 
+extern bool nsh_native_request(void *, uint32_t, const uint8_t *, size_t, const uint8_t *, size_t,
+                               void *, uint32_t, MiniAnswer);
+static bool native_request(MiniSet *set, uint32_t op, const uint8_t *data, size_t size,
+                           const uint8_t *extra, size_t extra_size, uint32_t token, MiniAnswer answer) {
+    return set->context && answer && nsh_native_request(get_rt(set->ctx)->userdata, op, data, size,
+                                                       extra, extra_size, set->context, token, answer);
+}
+
 static const MiniApi native_api = {
     native_kind, native_number, native_string, JS_FreeCString, native_bytes,
     native_len, JS_GetPropertyUint32, native_field, native_keys, native_stringify,
     JS_FreeValue, native_make, native_set, native_instance, native_wrap, native_fail,
     native_hold, native_borrow, native_release, JS_DupValue, native_function,
     native_cleanup, native_enqueue, JS_Call, JS_GetException, native_is_promise,
-    JS_PromiseThen, native_background, native_main_task, native_action,
+    JS_PromiseThen, native_background, native_main_task, native_action, native_request,
 };
 
 typedef struct {
