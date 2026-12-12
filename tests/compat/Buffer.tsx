@@ -34,4 +34,19 @@ check(result + decoder.decode() === text, "split stream");
 let rejected = false;
 try { decoder.decode(new Uint8Array([255])); } catch { rejected = true; }
 check(rejected && decoder.decode(bytes) === text, "fatal recovery");
+const tolerant = new TextDecoder();
+check(tolerant.decode(new Uint8Array([0xf0,0x90,0x80,65,0xe2,0x82])) === "�A�", "truncated prefixes");
+check(tolerant.decode(new Uint8Array([0xed,0xa0]), {stream:true}) === "��", "invalid continuation");
+const writer = new TextEncoder();
+const dest = new Uint8Array(8).fill(42);
+const encoded = writer.encodeInto("🌸\ud800é", dest);
+check(encoded.read === 3 && encoded.written === 7 && dest[7] === 42 &&
+  new TextDecoder().decode(dest.subarray(0,7)) === "🌸�", "bounded encode");
+const utf16 = new TextDecoder("utf-16le", {fatal:true});
+let decoded = "";
+for (const b of [255,254,60,216,56,223,65,0]) decoded += utf16.decode(new Uint8Array([b]), {stream:true});
+check(decoded + utf16.decode() === "🌸A", "utf16 partial surrogate");
+rejected = false;
+try { utf16.decode(new Uint8Array([0])); } catch { rejected = true; }
+check(rejected && utf16.decode(new Uint8Array([66,0])) === "B", "utf16 fatal recovery");
 insert(1, createText("bytes passed"));

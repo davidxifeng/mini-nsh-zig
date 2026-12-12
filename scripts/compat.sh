@@ -996,6 +996,7 @@ if [[ -n "${NSH_ROOT:-}" ]]; then
   run_reference web-url App 58 "$local_web"
   run_reference web-blob App 38 "$local_web"
   run_reference web-fetch App 67 "$local_web"
+  run_reference web-encoding App 41 "$local_web"
   run_reference web-events App 37 "$local_web"
   mkdir "$tmp/sounds"
   cp "$NSH_ROOT/tests/compat/cases/modules/sounds/click.wav" "$tmp/sounds/"

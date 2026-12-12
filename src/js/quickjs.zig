@@ -204,6 +204,41 @@ export fn nsh_valid_utf8(data: [*]const u8, len: usize) bool {
     return std.unicode.utf8ValidateSlice(data[0..len]);
 }
 
+// Called only after validation fails. Consume the longest valid prefix
+// of a scalar per replacement, leaving a bad continuation for the next
+// iteration. The caller reserves three bytes per input byte.
+export fn nsh_repair_utf8(data: [*]const u8, len: usize, dest: [*]u8) usize {
+    var i: usize = 0;
+    var out: usize = 0;
+    while (i < len) {
+        const start = i;
+        const lead = data[i];
+        i += 1;
+        const need: usize = switch (lead) {
+            0...0x7f => 1,
+            0xc2...0xdf => 2,
+            0xe0...0xef => 3,
+            0xf0...0xf4 => 4,
+            else => 0,
+        };
+        while (i < len and i - start < need) : (i += 1) {
+            const byte = data[i];
+            if (byte < 0x80 or byte > 0xbf) break;
+            if (i == start + 1 and switch (lead) {
+                0xe0 => byte < 0xa0,
+                0xed => byte > 0x9f,
+                0xf0 => byte < 0x90,
+                0xf4 => byte > 0x8f,
+                else => false,
+            }) break;
+        }
+        const part = if (i - start == need) data[start..i] else "\xef\xbf\xbd";
+        @memcpy(dest[out..][0..part.len], part);
+        out += part.len;
+    }
+    return out;
+}
+
 // QuickJS owns the allocation. Align the Zig state inside its buffer.
 const Sha256 = std.crypto.hash.sha2.Sha256;
 fn shaState(ptr: [*]u8) *Sha256 {

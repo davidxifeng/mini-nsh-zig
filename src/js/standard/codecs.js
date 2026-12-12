@@ -38,16 +38,71 @@
   class TextEncoder {
     get encoding() { return "utf-8"; }
     encode(input = "") { return encode(String(input).toWellFormed()); }
+    encodeInto(input,destination) {
+      if (!(destination instanceof Uint8Array)) throw TypeError("expected a Uint8Array");
+      const text = String(input);
+      let read = 0, written = 0;
+      while (read < text.length && written < destination.length) {
+        let cp = text.codePointAt(read);
+        if (cp < 128) {
+          destination[written++] = cp;
+          ++read;
+          continue;
+        }
+        if (cp >= 0xd800 && cp <= 0xdfff) cp = 0xfffd;
+        const size = cp < 0x800 ? 2 : cp < 0x10000 ? 3 : 4;
+        if (written + size > destination.length) break;
+        destination[written++] = (size === 2 ? 0xc0 : size === 3 ? 0xe0 : 0xf0) | (cp >> ((size-1)*6));
+        for (let shift = (size-2)*6; shift >= 0; shift -= 6)
+          destination[written++] = 0x80 | ((cp >> shift) & 63);
+        read += size === 4 ? 2 : 1;
+      }
+      return {read,written};
+    }
+  }
+  const win1252 = "€\x81‚ƒ„…†‡ˆ‰Š‹Œ\x8dŽ\x8f\x90‘’“”•–—˜™š›œ\x9džŸ";
+  function encodingName(name) {
+    name = String(name).trim().toLowerCase();
+    if (utf8(name)) return "utf-8";
+    if (/^(utf-16(le)?|ucs-2|unicode|unicodefeff|csunicode|iso-10646-ucs-2)$/.test(name)) return "utf-16le";
+    if (name === "utf-16be" || name === "unicodefffe") return "utf-16be";
+    if (/^(windows-1252|cp1252|x-cp1252|latin1|l1|iso-?8859-1|ascii|us-ascii|ansi_x3.4-1968)$/.test(name)) return "windows-1252";
+    throw new RangeError("Unknown encoding "+name);
   }
   class TextDecoder {
+    #encoding;
     #tail;
     #started = false;
     constructor(label = "utf-8", options = {}) {
-      if (!utf8(String(label).trim())) throw new RangeError("expected UTF-8");
+      this.#encoding = encodingName(label);
       this.fatal = !!options.fatal;
       this.ignoreBOM = !!options.ignoreBOM;
     }
-    get encoding() { return "utf-8"; }
+    get encoding() { return this.#encoding; }
+    #legacy(bytes,stream) {
+      if (this.#encoding === "windows-1252") {
+        const units = new Uint16Array(bytes.length);
+        for (let i=0; i<bytes.length; i++) {
+          const b = bytes[i];
+          units[i] = b >= 128 && b < 160 ? win1252.charCodeAt(b-128) : b;
+        }
+        return binaryString(units);
+      }
+      const le = this.#encoding === "utf-16le";
+      const units = new Uint16Array(bytes.length >> 1);
+      for (let i=0; i<units.length; i++) {
+        const a = bytes[2*i], b = bytes[2*i+1];
+        units[i] = le ? a | b << 8 : a << 8 | b;
+      }
+      // A trailing lead surrogate and an odd byte can belong to the next chunk.
+      const lead = units.at(-1) >= 0xd800 && units.at(-1) <= 0xdbff;
+      const end = units.length - (lead ? 1 : 0);
+      const trailing = end * 2 < bytes.length;
+      if (trailing && stream) this.#tail = bytes.slice(end * 2);
+      const text = binaryString(units.subarray(0,end));
+      if (this.fatal && ((!stream && trailing) || !text.isWellFormed())) throw TypeError("invalid UTF-16");
+      return text.toWellFormed() + (trailing && !stream ? "\ufffd" : "");
+    }
     decode(input = new Uint8Array(), {stream = false} = {}) {
       let bytes = view(input);
       if (this.#tail) {
@@ -57,19 +112,22 @@
         bytes = joined;
         this.#tail = undefined;
       }
-      if (stream && bytes.length) {
+      if (stream && bytes.length && this.#encoding === "utf-8") {
         // A UTF-8 character split across chunks needs at most three saved bytes.
         let i = bytes.length - 1;
         while (i > 0 && bytes.length - i < 4 && (bytes[i] & 192) === 128) i--;
         const b = bytes[i];
         const need = b < 194 || b > 244 ? 1 : b < 224 ? 2 : b < 240 ? 3 : 4;
-        if (bytes.length - i < need) {
+        const next = bytes[i+1];
+        const impossible = (b === 0xe0 && next < 0xa0) || (b === 0xed && next > 0x9f) ||
+          (b === 0xf0 && next < 0x90) || (b === 0xf4 && next > 0x8f);
+        if (!impossible && bytes.length - i < need) {
           this.#tail = bytes.slice(i);
           bytes = bytes.subarray(0, i);
         }
       }
       let text;
-      try { text = decode(bytes, this.fatal); }
+      try { text = this.#encoding === "utf-8" ? decode(bytes, this.fatal) : this.#legacy(bytes,stream); }
       catch (e) { this.#tail = undefined; this.#started = false; throw e; }
       const strip = !this.#started && !this.ignoreBOM && text.charCodeAt(0) === 0xfeff;
       this.#started = stream && (this.#started || text.length > 0);

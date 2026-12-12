@@ -1,5 +1,6 @@
 extern const char *nsh_codec_source(size_t *);
 extern bool nsh_valid_utf8(const uint8_t *, size_t);
+extern size_t nsh_repair_utf8(const uint8_t *, size_t, uint8_t *);
 
 static void *binary_copy_release(JSRuntime *rt, void *opaque, void *ptr, size_t size) {
     if (!size) free(ptr);
@@ -48,9 +49,15 @@ static JSValue js_decode_utf8(JSContext *ctx, JSValue self, int argc, JSValue *a
     size_t len;
     uint8_t *bytes = JS_GetUint8Array(ctx, &len, argv[0]);
     if (!bytes) return JS_EXCEPTION;
-    if (JS_ToBool(ctx, argv[1]) && !nsh_valid_utf8(bytes, len))
-        return JS_ThrowTypeError(ctx, "invalid UTF-8");
-    return JS_NewStringLen(ctx, (const char *)bytes, len);
+    if (nsh_valid_utf8(bytes, len)) return JS_NewStringLen(ctx, (const char *)bytes, len);
+    if (JS_ToBool(ctx, argv[1])) return JS_ThrowTypeError(ctx, "invalid UTF-8");
+    if (len > SIZE_MAX / 3) return JS_ThrowOutOfMemory(ctx);
+    uint8_t *fixed = js_malloc(ctx, len * 3);
+    if (!fixed) return JS_EXCEPTION;
+    size_t n = nsh_repair_utf8(bytes, len, fixed);
+    JSValue text = JS_NewStringLen(ctx, (const char *)fixed, n);
+    js_free(ctx, fixed);
+    return text;
 }
 
 // Avoid loading codecs in projects that never use them. Keep the constructors

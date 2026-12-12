@@ -1886,6 +1886,7 @@ declare var File: { prototype: File; new(fileBits: NshBlobPart[], fileName: stri
 interface TextEncoder {
   readonly encoding: string;
   encode(input?: string): Uint8Array<ArrayBuffer>;
+  encodeInto(input:string,destination:Uint8Array): {read:number;written:number};
 }
 declare var TextEncoder: { prototype: TextEncoder; new(): TextEncoder };
 interface TextDecoderOptions { fatal?: boolean; ignoreBOM?: boolean }
