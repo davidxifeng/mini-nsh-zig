@@ -1,5 +1,5 @@
 import { type Signal, signal, type Style, mount, View as Box } from "nsh";
-import * as UI from "nsh";
+import * as ui from "nsh";
 import type {
   ViewProps,
   TextProps,
@@ -10,8 +10,10 @@ const identity = <T,>(value: T): T => value;
 type Format<T> = (item: T) => string;
 
 function Value<T>(props: { item: T; format: Format<T> }): JSX.Element {
-  return <UI.Text>{props.format(props.item)}</UI.Text>;
+  return <ui.Text>{props.format(props.item)}</ui.Text>;
 }
+
+const Note = () => <ui.Text style={{ fontSize: 14, color: "#444444" }}>(draft)</ui.Text>;
 
 function App() {
   const count: Signal<number> = signal<number>(0);
@@ -22,9 +24,10 @@ function App() {
   const props = { style: row } satisfies ViewProps;
   return (
     <Box style={props.style} onPress={bump}>
-      <UI.Text>Update</UI.Text>
+      <Note />
+      <ui.Text>Update</ui.Text>
       <Value<number> item={count()} format={format} />
-      <UI.Text>Count {count() as number}</UI.Text>
+      <ui.Text>Count {count() as number}</ui.Text>
     </Box>
   );
 }

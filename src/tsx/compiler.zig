@@ -31,6 +31,7 @@ pub fn compileLocated(alloc: std.mem.Allocator, src: []const u8, offset: *usize,
         .mapping = anchors != null and std.mem.indexOfScalar(u8, src, 0) == null,
     };
     defer p.tags.deinit(alloc);
+    defer p.nesting.deinit(alloc);
     var body: std.ArrayList(u8) = .empty;
     errdefer body.deinit(alloc);
 
@@ -113,6 +114,7 @@ const Parser = struct {
     pos: usize = 0,
     temp_id: u32 = 0,
     tags: std.StringHashMapUnmanaged([]const u8) = .empty,
+    nesting: std.ArrayList(u8) = .empty,
     mapping: bool = false,
     jsx_allowed: bool = true,
 
@@ -409,7 +411,12 @@ const Parser = struct {
             if (i != 0) try out.appendSlice(self.alloc, ", ");
             try out.appendSlice(self.alloc, b.name);
             if (!std.mem.eql(u8, b.name, b.local)) try out.print(self.alloc, " as {s}", .{b.local});
-            if (importing and isUpper(b.local[0])) try self.tags.put(self.alloc, b.local, if (native) b.name else "");
+            if (importing and (star or isUpper(b.local[0]))) {
+                // Most imports use the canonical name, which already resolves
+                // without a lookup entry. Retain aliases and external shadows.
+                if (!native or !std.mem.eql(u8, b.name, b.local))
+                    try self.tags.put(self.alloc, b.local, if (native) b.name else "");
+            }
         }
         try out.appendSlice(self.alloc, if (star) " " else " }");
         self.jsx_allowed = false;
@@ -503,8 +510,10 @@ const Parser = struct {
     }
 
     fn compileUntil(self: *Parser, out: *std.ArrayList(u8), stop_char: u8) CompileError!void {
-        var nesting: std.ArrayList(u8) = .empty;
-        defer nesting.deinit(self.alloc);
+        // Recursion into templates and JSX expressions borrows a suffix of
+        // the same stack. Reuse storage across the whole source module.
+        const base = self.nesting.items.len;
+        defer self.nesting.shrinkRetainingCapacity(base);
         var variable = false;
         var previous: u8 = 0;
 
@@ -517,11 +526,11 @@ const Parser = struct {
             previous = c;
             const binding = variable;
             variable = false;
-            if (stop_char != 0 and c == stop_char and nesting.items.len == 0) {
+            if (stop_char != 0 and c == stop_char and self.nesting.items.len == base) {
                 return;
             }
 
-            if (nesting.items.len == 0) {
+            if (self.nesting.items.len == base and (c == 'i' or c == 'e' or c == 't')) {
                 if (try self.namedBindings(out)) continue;
                 if (self.skipInterfaceOrTypeDecl()) {
                     self.jsx_allowed = true;
@@ -539,20 +548,21 @@ const Parser = struct {
             }
 
             if (c == '<' and self.jsx_allowed) {
-                if (self.peekAt(1)) |next_c| {
-                    if (isIdentStart(next_c)) {
-                        const start = self.pos;
-                        if (self.tryStripCallTypeArgs()) {
-                            const params = self.src[start..self.pos];
-                            if (std.mem.indexOfScalar(u8, params, ',') != null or std.mem.indexOf(u8, params, " extends ") != null) continue;
-                            self.pos = start;
-                        }
-                    }
-                    if (isUpper(next_c) or next_c == '>') {
-                        _ = try self.compileJsxElement(out, null);
-                        self.jsx_allowed = false;
-                        continue;
-                    }
+                const start = self.pos;
+                self.pos += 1;
+                const name = self.word();
+                const member = self.peek() == '.';
+                const fragment = self.pos == start + 1 and self.peek() == '>';
+                self.skipWs();
+                // A TSX generic arrow needs a comma or a constraint after
+                // its first parameter. Commas in JSX props do not count.
+                const generic = name.len > 0 and (self.peek() == ',' or self.looksLikeTypeDecl("extends"));
+                self.pos = start;
+                if (generic and self.tryStripCallTypeArgs()) continue;
+                if (fragment or (name.len > 0 and (isUpper(name[0]) or member))) {
+                    _ = try self.compileJsxElement(out, null);
+                    self.jsx_allowed = false;
+                    continue;
                 }
             }
 
@@ -575,7 +585,7 @@ const Parser = struct {
                 _ = self.tryStripCallTypeArgs();
                 // Only bindings can have type annotations. Object properties
                 // and ternary alternatives must keep their colons.
-                if (binding or (nesting.getLastOrNull() == '(' and (prev == '(' or prev == ','))) {
+                if (binding or (self.nesting.items.len > base and self.nesting.getLastOrNull() == '(' and (prev == '(' or prev == ','))) {
                     const save = self.pos;
                     self.skipWs();
                     if (self.peek() == '?' and self.peekAt(1) == ':') self.pos += 1;
@@ -600,14 +610,14 @@ const Parser = struct {
             }
 
             if (c == '(') {
-                try nesting.append(self.alloc, '(');
+                try self.nesting.append(self.alloc, '(');
                 try out.append(self.alloc, c);
                 self.pos += 1;
                 self.jsx_allowed = true;
                 continue;
             }
             if (c == ')') {
-                _ = nesting.pop();
+                if (self.nesting.items.len > base) _ = self.nesting.pop();
                 try out.append(self.alloc, c);
                 self.pos += 1;
                 // Strip function return type `): ReturnType {` or `): ReturnType =>`
@@ -623,28 +633,28 @@ const Parser = struct {
                 continue;
             }
             if (c == '{') {
-                try nesting.append(self.alloc, '{');
+                try self.nesting.append(self.alloc, '{');
                 try out.append(self.alloc, c);
                 self.pos += 1;
                 self.jsx_allowed = true;
                 continue;
             }
             if (c == '}') {
-                _ = nesting.pop();
+                if (self.nesting.items.len > base) _ = self.nesting.pop();
                 try out.append(self.alloc, c);
                 self.pos += 1;
                 self.jsx_allowed = true;
                 continue;
             }
             if (c == '[') {
-                try nesting.append(self.alloc, '[');
+                try self.nesting.append(self.alloc, '[');
                 try out.append(self.alloc, c);
                 self.pos += 1;
                 self.jsx_allowed = true;
                 continue;
             }
             if (c == ']') {
-                _ = nesting.pop();
+                if (self.nesting.items.len > base) _ = self.nesting.pop();
                 try out.append(self.alloc, c);
                 self.pos += 1;
                 self.jsx_allowed = false;
