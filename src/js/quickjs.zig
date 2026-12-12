@@ -18,6 +18,8 @@ const UiContext = core.ui.UiContext;
 pub const Directories = @import("../core/file_access.zig").Directories;
 pub const Storage = @import("storage.zig");
 extern fn qjs_host_deliver(rt: *NshQjsRuntime, event: [*]const u8, len: usize, json: [*]const u8, size: usize) bool;
+extern fn qjs_host_defer(out: *anyopaque) ?*anyopaque;
+extern fn qjs_host_finish(promise: *anyopaque, code: ?[*:0]const u8, data: ?[*]const u8, len: usize) void;
 extern fn qjs_host_response(out: *anyopaque, json: [*]const u8, len: usize) bool;
 extern fn qjs_storage_string(out: *anyopaque, index: c_int, bytes: [*]const u8, len: usize) bool;
 extern fn qjs_system_dark() bool;
@@ -381,7 +383,7 @@ const NshJsHostCallbacks = extern struct {
     file_start: *const fn (?*anyopaque, *const files.Request) callconv(.c) ?[*:0]const u8,
     system_info: *const fn (?*anyopaque, u32) callconv(.c) ?[*:0]const u8,
     host_script: [*:0]const u8,
-    host_send: *const fn (?*anyopaque, c_int, [*]const u8, usize, [*]const u8, usize, *anyopaque) callconv(.c) c_int,
+    host_send: *const fn (?*anyopaque, c_int, [*]const u8, usize, [*]const u8, usize, f64, *anyopaque) callconv(.c) c_int,
     storage: *const fn (?*anyopaque, c_int, [*]const u8, usize, [*]const u8, usize, *anyopaque) callconv(.c) c_int,
     clock_ms: *const fn (?*anyopaque) callconv(.c) f64,
     native_start: *const fn (?*anyopaque, *anyopaque) callconv(.c) u64,
@@ -509,6 +511,7 @@ pub const QuickJsRuntime = struct {
     desktop: @import("desktop.zig").Pending = .{},
     dirs: Directories = .{},
     channel: core.host.Channel = .{},
+    host_calls: std.AutoHashMapUnmanaged(u64, *HostCall) = .empty,
     storage: ?*Storage = null,
     local_storage: Storage,
     native_tasks: std.AutoHashMapUnmanaged(u64, *anyopaque) = .empty,
@@ -591,6 +594,7 @@ pub const QuickJsRuntime = struct {
         self.qjs = qjs_rt_create(&cbs, self, 32 * 1024 * 1024) orelse return error.OutOfMemory;
         errdefer qjs_rt_destroy(self.qjs);
         if (self.core.tasks.virtual_ns != null) try self.evalModule("nsh:test-clock", @embedFile("virtual_time.js"));
+        self.core.host_delivery = .{ .ptr = self, .run = hostDelivery };
         self.core.desktop_reply = .{ .ptr = self, .run = desktopReply };
         self.core.key_command = .{ .ptr = self, .run = keyCommand };
         self.core.animation_reply = .{ .ptr = self, .run = animationReply };
@@ -618,6 +622,14 @@ pub const QuickJsRuntime = struct {
         if (self.core.list_edge) |hook| {
             if (hook.ptr == @as(*anyopaque, @ptrCast(self))) self.core.list_edge = null;
         }
+        self.core.host_delivery = null;
+        var calls = self.host_calls.valueIterator();
+        while (calls.next()) |item| {
+            const call = item.*;
+            if (call.handler.cancel) |cancel| cancel(call.handler.ptr, call.ticket);
+            call.finish(null, null);
+        }
+        self.host_calls.deinit(self.alloc);
         self.core.desktop_reply = null;
         self.desktop.deinit(self.alloc);
         self.core.key_command = null;
@@ -1383,7 +1395,7 @@ pub const QuickJsRuntime = struct {
     var next_task = std.atomic.Value(u64).init(1);
 
     pub fn hasPendingNative(self: *QuickJsRuntime) bool {
-        return qjs_http_pending(self.qjs) or self.native_tasks.count() != 0 or self.file_service.pending.count() != 0 or self.desktop.tasks.count() != 0 or self.popup_id != 0;
+        return self.host_calls.count() != 0 or qjs_http_pending(self.qjs) or self.native_tasks.count() != 0 or self.file_service.pending.count() != 0 or self.desktop.tasks.count() != 0 or self.popup_id != 0;
     }
 
     fn desktopReply(ptr: *anyopaque, reply: core.desktop.Reply) void {
@@ -1521,15 +1533,97 @@ pub const QuickJsRuntime = struct {
         return if (value) |s| s.ptr else null;
     }
 
-    fn cbHost(userdata: ?*anyopaque, op: c_int, k: [*]const u8, kl: usize, v: [*]const u8, vl: usize, out: *anyopaque) callconv(.c) c_int {
+    const HostCall = struct {
+        runtime: *QuickJsRuntime,
+        handler: core.host.AsyncHandler,
+        ticket: u64,
+        timer: u32 = 0,
+        promise: *anyopaque,
+        timeout: f64,
+        name: []const u8,
+
+        fn release(_: *anyopaque) void {} // host_calls owns the record
+        fn expire(raw: *anyopaque, _: ?f64) void {
+            const call: *HostCall = @ptrCast(@alignCast(raw));
+            const rt = call.runtime;
+            call.timer = 0;
+            _ = rt.host_calls.remove(call.ticket);
+            if (call.handler.cancel) |cancel| cancel(call.handler.ptr, call.ticket);
+            var buf: [256]u8 = undefined;
+            const message = std.fmt.bufPrint(&buf, "nsh/host: {s} timed out after {d} ms", .{ call.name, @floor(call.timeout) }) catch "Host request timed out";
+            call.finish("ETIMEDOUT", message);
+            qjs_rt_drain_jobs(rt.qjs);
+        }
+
+        fn finish(call: *HostCall, code: ?[*:0]const u8, data: ?[]const u8) void {
+            const rt = call.runtime;
+            if (call.timer != 0) rt.core.tasks.cancelInternal(call.timer);
+            qjs_host_finish(call.promise, code, if (data) |bytes| bytes.ptr else null, if (data) |bytes| bytes.len else 0);
+            rt.alloc.free(call.name);
+            rt.alloc.destroy(call);
+        }
+    };
+
+    fn sendHost(self: *QuickJsRuntime, handler: core.host.AsyncHandler, post: bool, name: []const u8, json: []const u8, timeout: f64, out: *anyopaque) c_int {
+        if (post) {
+            _ = handler.send(handler.ptr, .{ .id = null, .name = name, .data = json }) catch null;
+            return 0;
+        }
+        if (self.host_calls.count() >= core.host.max_pending) return 6;
+        self.host_calls.ensureUnusedCapacity(self.alloc, 1) catch return 5;
+        const call = self.alloc.create(HostCall) catch return 5;
+        const saved = self.alloc.dupe(u8, name) catch {
+            self.alloc.destroy(call);
+            return 5;
+        };
+        const promise = qjs_host_defer(out) orelse {
+            self.alloc.free(saved);
+            self.alloc.destroy(call);
+            return -1;
+        };
+        const id = next_task.fetchAdd(1, .monotonic);
+        call.* = .{ .runtime = self, .handler = handler, .name = saved, .ticket = id, .promise = promise, .timeout = timeout };
+        if (timeout > 0) {
+            call.timer = self.core.tasks.schedule(self.alloc, timeout, false, false, .{
+                .ptr = call,
+                .internal = true,
+                .invoke = HostCall.expire,
+                .release = HostCall.release,
+            }) catch {
+                call.finish("ERR_NSH_HOST_ERROR", "Cannot schedule host deadline");
+                return 0;
+            };
+        }
+        self.host_calls.putAssumeCapacity(id, call);
+        const failure = handler.send(handler.ptr, .{ .id = id, .name = name, .data = json }) catch |err| @errorName(err);
+        if (failure) |message| {
+            _ = self.host_calls.remove(id);
+            call.finish("ERR_NSH_HOST_ERROR", message);
+        }
+        return 0;
+    }
+
+    fn hostDelivery(ptr: *anyopaque, message: core.host.Delivery) void {
+        const self = fromPtr(ptr);
+        if (message.kind == .event) {
+            _ = qjs_host_deliver(self.qjs, message.name.ptr, message.name.len, message.data.ptr, message.data.len);
+            return;
+        }
+        const entry = self.host_calls.fetchRemove(message.id) orelse return;
+        entry.value.finish(if (message.kind == .reject) "ERR_NSH_HOST_ERROR" else null, message.data);
+        qjs_rt_drain_jobs(self.qjs);
+    }
+
+    fn cbHost(userdata: ?*anyopaque, op: c_int, k: [*]const u8, kl: usize, v: [*]const u8, vl: usize, timeout: f64, out: *anyopaque) callconv(.c) c_int {
         const self = fromPtr(userdata);
         const channel = self.channel;
         if (op == 0) return if (qjs_host_response(out, channel.params.ptr, channel.params.len)) 0 else -1;
-        if (op == 1) return @intFromBool(channel.handler != null);
+        if (op == 1) return @intFromBool(channel.handler != null or channel.async_handler != null);
         const name = k[0..kl];
         if (!core.host.validName(name)) return 2;
         const grants = if (self.core.assets) |assets| assets.host_rules orelse "" else "";
         if (!core.host.allows(grants, name)) return 3;
+        if (channel.async_handler) |handler| return self.sendHost(handler, op == 4, name, v[0..vl], timeout, out);
         const handler = channel.handler orelse return if (op == 4) 0 else 4;
         var arena = std.heap.ArenaAllocator.init(self.alloc);
         defer arena.deinit();

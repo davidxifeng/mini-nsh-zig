@@ -5,6 +5,8 @@ const trace = @import("trace.zig");
 const Allocator = std.mem.Allocator;
 
 pub const Callback = struct {
+    // Private engine deadlines cannot be cancelled by JS clearTimeout.
+    internal: bool = false,
     ptr: *anyopaque,
     invoke: *const fn (*anyopaque, ?f64) void,
     release: *const fn (*anyopaque) void,
@@ -146,7 +148,15 @@ pub const Scheduler = struct {
 
     pub fn cancel(self: *Scheduler, id: u32, frame: bool) void {
         const queue = if (frame) &self.frames else &self.timers;
+        if (queue.tasks.getPtr(id)) |task| if (task.callback.internal) return;
         if (queue.remove(id)) |cb| cb.release(cb.ptr);
+    }
+
+    pub fn cancelInternal(self: *Scheduler, id: u32) void {
+        if (self.timers.remove(id)) |cb| {
+            std.debug.assert(cb.internal);
+            cb.release(cb.ptr);
+        }
     }
 
     pub fn deadline(self: *const Scheduler) ?u64 {

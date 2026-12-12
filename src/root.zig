@@ -2747,3 +2747,100 @@ test "desktop roots isolate flex layout, overlay bounds, visibility and disposal
     _ = try eng.commitAndSubmit();
     try testing.expect(tree.surfaces.count() == 0 and tree.getNode(5) == null and tree.getNode(2) != null);
 }
+
+test "deferred host calls settle once on the engine, bound the queue and release timers" {
+    const Handler = struct {
+        ids: [core.host.max_pending + 10]u64 = undefined,
+        n: usize = 0,
+        cancelled: usize = 0,
+        posted: usize = 0,
+
+        fn send(ptr: *anyopaque, request: core.host.Request) !?[]const u8 {
+            const h: *@This() = @ptrCast(@alignCast(ptr));
+            if (request.id) |id| {
+                if (std.mem.eql(u8, request.data, "\"missing\"")) return "unknown request";
+                h.ids[h.n] = id;
+                h.n += 1;
+            } else {
+                h.posted += 1;
+                try testing.expectEqualStrings("\"ready\"", request.data);
+            }
+            return null;
+        }
+        fn cancel(ptr: *anyopaque, _: u64) void {
+            const h: *@This() = @ptrCast(@alignCast(ptr));
+            h.cancelled += 1;
+        }
+        fn answer(port: core.engine.Engine.HostPort, ids: []const u64) void {
+            var response = "[42]".*;
+            port.send(.{ .id = ids[1], .kind = .resolve, .data = &response }) catch unreachable;
+            response[1] = '5';
+            port.send(.{ .id = ids[0], .kind = .reject, .data = "disk full" }) catch unreachable;
+            port.send(.{ .id = ids[0], .kind = .resolve, .data = "9" }) catch unreachable;
+            port.send(.{ .kind = .event, .name = "state", .data = "\"開く\"" }) catch unreachable;
+        }
+    };
+    const alloc = testing.allocator;
+    var mock = core.mount.MockTextEngine{};
+    var sink = RecordingSink.init(alloc);
+    defer sink.deinit(mock.engine());
+    const eng = try core.engine.Engine.init(alloc, .{ .w = 40, .h = 40 }, mock.engine(), sink.sink());
+    defer eng.deinit();
+    eng.core.tasks.virtual_ns = 0;
+    eng.core.assets = try @import("core/assets.zig").Store.init(alloc, "\x08\x00\x00\x00\x08\x00\x00\x00nsh:hostsettings");
+    var handler = Handler{};
+    {
+        const rt = try js.quickjs.QuickJsRuntime.init(alloc, &eng.ui);
+        defer rt.deinit();
+        rt.channel.async_handler = .{ .ptr = &handler, .send = Handler.send, .cancel = Handler.cancel };
+        try rt.evalModule("deferred.js",
+            \\import {host} from "nsh";
+            \\const events = globalThis.log = [];
+            \\if (!host.available()) throw Error("unavailable");
+            \\host.on("state", v => events.push(v));
+            \\host.post("settings", "ready");
+            \\host.call("denied").catch(e => events.push(e.code));
+            \\host.call("settings", "missing").catch(e => events.push(e.message));
+            \\host.call("settings", 1).catch(e => events.push(e.code+" "+e.message));
+            \\host.call("settings", 2).then(x => events.push(x[0]));
+            \\host.call("settings", 3, {timeout:20}).catch(e => events.push(e.code));
+            \\host.call("settings", 4, {timeout:0}).then(v => events.push(v));
+            \\clearTimeout(3);
+        );
+        try testing.expectEqual(4, handler.n);
+        try testing.expectEqual(1, handler.posted);
+        try testing.expect(rt.hasPendingNative());
+        const port = eng.hostPort();
+        const worker = try std.Thread.spawn(.{}, Handler.answer, .{ port, handler.ids[0..2] });
+        worker.join();
+        try testing.expect(try eng.stepReady());
+        try testing.expectEqual(2, rt.host_calls.count());
+        try testing.expectEqual(20 * std.time.ns_per_ms, eng.core.tasks.deadline().?);
+        eng.core.tasks.virtual_ns = 20 * std.time.ns_per_ms;
+        _ = try eng.stepEvent(.timer);
+        try testing.expectEqual(1, handler.cancelled);
+        try testing.expect(eng.core.tasks.deadline() == null);
+        try port.send(.{ .id = handler.ids[2], .kind = .resolve, .data = "false" });
+        var stale = port;
+        stale.generation += 1;
+        try stale.send(.{ .id = handler.ids[3], .kind = .resolve, .data = "false" });
+        try port.send(.{ .id = handler.ids[3], .kind = .resolve, .data = "true" });
+        try testing.expect(try eng.stepReady());
+        try testing.expect(!rt.hasPendingNative());
+        try rt.evalModule("pending.js",
+            \\import {host} from "nsh";
+            \\if (log.join("|") !== "ERR_ACCESS_DENIED|unknown request|42|ERR_NSH_HOST_ERROR disk full|開く|ETIMEDOUT|true")
+            \\  throw Error(log.join("|"));
+            \\for(let i=0;i<1024;i++) host.call("settings");
+            \\host.call("settings").catch(e => globalThis.quota = e.code);
+        );
+        try rt.evalModule("quota.js",
+            \\if (globalThis.quota !== "ERR_NSH_QUOTA_EXCEEDED") throw Error("quota");
+        );
+        try rt.checkCallbacks();
+        try testing.expectEqual(1024, rt.host_calls.count());
+        try testing.expectEqual(30020 * std.time.ns_per_ms, eng.core.tasks.deadline().?);
+    }
+    try testing.expectEqual(1025, handler.cancelled);
+    try testing.expect(eng.core.tasks.deadline() == null);
+}

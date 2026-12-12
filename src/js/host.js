@@ -38,7 +38,7 @@
   async function call(name, data, options) {
     const timeout = options?.timeout ?? 30000;
     if (!Number.isFinite(timeout) || timeout < 0) throw new RangeError("invalid host timeout");
-    return native(3, name, data);
+    return native(3, name, data, timeout);
   }
   return [native(0), () => native(1), on, call, (name, data) => native(4, name, data), deliver];
 })

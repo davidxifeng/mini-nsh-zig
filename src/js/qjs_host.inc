@@ -11,16 +11,61 @@ bool qjs_host_response(void *ptr, const char *json, size_t len) {
     return !JS_IsException(out->value);
 }
 
+// Deferred handles are owned by the VM thread. Only numeric tickets and
+// copied JSON leave it, even if the embedding host answers on another thread.
+typedef struct { JSContext *ctx; JSValue settle[2]; } HostPromise;
+
+void *qjs_host_defer(void *ptr) {
+    HostResult *out = ptr;
+    HostPromise *p = js_malloc(out->ctx, sizeof(*p));
+    if (!p) return NULL;
+    p->ctx = out->ctx;
+    out->value = JS_NewPromiseCapability(p->ctx, p->settle);
+    if (JS_IsException(out->value)) { js_free(p->ctx, p); return NULL; }
+    return p;
+}
+
+void qjs_host_finish(void *ptr, const char *code, const char *data, size_t len) {
+    HostPromise *p = ptr;
+    JSContext *ctx = p->ctx;
+    if (data) {
+        HostResult out = {ctx, JS_UNDEFINED};
+        if (!code && !qjs_host_response(&out, data, len)) {
+            JS_FreeValue(ctx, JS_GetException(ctx));
+            code = "ERR_NSH_HOST_ERROR";
+            data = "Invalid JSON in host reply";
+            len = strlen(data);
+        }
+        if (code) {
+            out.value = JS_NewError(ctx);
+            if (!JS_IsException(out.value)) {
+                JS_DefinePropertyValueStr(ctx, out.value, "code", JS_NewString(ctx, code), JS_PROP_C_W_E);
+                JS_DefinePropertyValueStr(ctx, out.value, "message", JS_NewStringLen(ctx, data, len), JS_PROP_C_W_E);
+            }
+        }
+        if (JS_IsException(out.value)) out.value = JS_GetException(ctx);
+        JSValue result = JS_Call(ctx, p->settle[code != NULL], JS_UNDEFINED, 1, &out.value);
+        if (JS_IsException(result)) report_callback_error(ctx, "host");
+        JS_FreeValue(ctx, result);
+        JS_FreeValue(ctx, out.value);
+    }
+    JS_FreeValue(ctx, p->settle[0]);
+    JS_FreeValue(ctx, p->settle[1]);
+    js_free(ctx,p);
+}
+
 static JSValue host_native(JSContext *ctx, JSValue self, int argc, JSValue *argv) {
     NshQjsRuntime *rt = get_rt(ctx);
     HostResult out = {ctx, JS_UNDEFINED};
     int32_t op;
     if (!argc || JS_ToInt32(ctx, &op, argv[0])) return JS_EXCEPTION;
     if (op == 0 || op == 1) {
-        int status = rt->cbs.host_send(rt->userdata, op, "", 0, "", 0, &out);
+        int status = rt->cbs.host_send(rt->userdata, op, "", 0, "", 0, 0, &out);
         return op ? JS_NewBool(ctx, status) : out.value;
     }
     if (argc < 2 || !JS_IsString(argv[1])) return JS_ThrowTypeError(ctx, "host message name expected");
+    double timeout = 0;
+    if (op == 3 && argc > 3 && JS_ToFloat64(ctx, &timeout, argv[3])) return JS_EXCEPTION;
     size_t len;
     const char *name = JS_ToCStringLen(ctx, &len, argv[1]);
     if (!name) return JS_EXCEPTION;
@@ -32,7 +77,7 @@ static JSValue host_native(JSContext *ctx, JSValue self, int argc, JSValue *argv
     JSValue text = JS_JSONStringify(ctx, body, JS_UNDEFINED, JS_UNDEFINED);
     size_t size;
     const char *json = JS_IsString(text) ? JS_ToCStringLen(ctx, &size, text) : NULL;
-    int status = json ? rt->cbs.host_send(rt->userdata, op, name, len, json, size, &out) : -1;
+    int status = json ? rt->cbs.host_send(rt->userdata, op, name, len, json, size, timeout, &out) : -1;
     if (json) JS_FreeCString(ctx, json);
     JS_FreeValue(ctx, text);
     JS_FreeCString(ctx, name);
@@ -43,7 +88,8 @@ static JSValue host_native(JSContext *ctx, JSValue self, int argc, JSValue *argv
     JSValue err = JS_NewError(ctx);
     if (JS_IsException(err)) return err;
     const char *code = status == 3 ? "ERR_ACCESS_DENIED" :
-                       status == 4 ? "ERR_FEATURE_UNAVAILABLE_ON_PLATFORM" : "ERR_NSH_HOST_ERROR";
+                       status == 4 ? "ERR_FEATURE_UNAVAILABLE_ON_PLATFORM" :
+                       status == 6 ? "ERR_NSH_QUOTA_EXCEEDED" : "ERR_NSH_HOST_ERROR";
     JS_DefinePropertyValueStr(ctx, err, "code", JS_NewString(ctx, code), JS_PROP_C_W_E);
     JS_DefinePropertyValueStr(ctx, err, "message", JS_NewString(ctx, code), JS_PROP_C_W_E);
     if (status == 3) {

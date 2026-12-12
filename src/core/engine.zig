@@ -25,6 +25,7 @@ pub const UiEvent = union(enum) {
     timer,
     native_ready: u64,
     animation_reply: animation.Reply,
+    host_delivery: @import("host.zig").Delivery,
     desktop_reply: @import("desktop.zig").Reply,
     displays: []const u8,
     accessibility: u8,
@@ -287,6 +288,7 @@ pub const Engine = struct {
     fn freeEvent(self: *Engine, ev: UiEvent) void {
         switch (ev) {
             .displays => |json| self.alloc.free(json),
+            .host_delivery => |message| message.deinit(self.alloc),
             .desktop_reply => |reply| {
                 if (reply.pick) |pick| pick.release(pick.data);
                 self.alloc.free(reply.value);
@@ -367,6 +369,31 @@ pub const Engine = struct {
         };
         _ = std.c.pthread_cond_signal(&self.cv);
     }
+
+    /// Capture once on the engine thread. The port may be used from other
+    /// threads until the driver shuts down. Stop producers before deinit.
+    pub fn hostPort(self: *Engine) HostPort {
+        return .{ .driver = self.driver orelse self, .generation = self.generation };
+    }
+
+    pub const HostPort = struct {
+        driver: *Engine,
+        generation: u64,
+
+        pub fn send(self: HostPort, message: @import("host.zig").Delivery) !void {
+            if (message.kind == .event and (message.name.len == 0 or message.name.len > 256)) return error.InvalidHostEvent;
+            const alloc = self.driver.alloc;
+            const name = try alloc.dupe(u8, message.name);
+            errdefer alloc.free(name);
+            const data = try alloc.dupe(u8, message.data);
+            self.driver.postSurfaceEvent(self.generation, .{ .host_delivery = .{
+                .kind = message.kind,
+                .id = message.id,
+                .name = name,
+                .data = data,
+            } });
+        }
+    };
 
     pub fn postInputChangeCopy(self: *Engine, id: ops.NodeId, slice: []const u8) void {
         const duped = self.alloc.dupe(u8, slice) catch return;
@@ -544,6 +571,7 @@ pub const Engine = struct {
     fn handleEventWithHooks(self: *Engine, ev: UiEvent, hook_script_ptr: ?*anyopaque, timestamp: u64) void {
         switch (ev) {
             .animation_reply => |reply| if (self.core.animation_reply) |hook| hook.run(hook.ptr, reply),
+            .host_delivery => |message| if (self.core.host_delivery) |hook| hook.run(hook.ptr, message),
             .desktop_reply => |reply| if (self.core.desktop_reply) |hook| hook.run(hook.ptr, reply),
             .displays => |json| self.core.setDisplays(json) catch {},
             .accessibility => |flags| self.core.setAccessibility(flags),

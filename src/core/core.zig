@@ -153,6 +153,7 @@ pub const Core = struct {
     animations: std.ArrayList(animation.Packet) = .empty,
     animation_reply: ?struct { ptr: *anyopaque, run: *const fn (*anyopaque, animation.Reply) void } = null,
     commands: std.ArrayList(@import("desktop.zig").Request) = .empty,
+    host_delivery: ?struct { ptr: *anyopaque, run: *const fn (*anyopaque, @import("host.zig").Delivery) void } = null,
     desktop_reply: ?struct { ptr: *anyopaque, run: *const fn (*anyopaque, @import("desktop.zig").Reply) void } = null,
     key_command: ?struct { ptr: *anyopaque, run: *const fn (*anyopaque, u32) void } = null,
     fixed_viewport: bool = false,

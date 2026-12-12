@@ -3,7 +3,34 @@
 const std = @import("std");
 const Bytes = []const u8;
 
+pub const max_pending = 1024;
+
+/// Borrowed during send. Copy the name and payload before returning if
+/// work outlives the callback. A null id is a fire-and-forget post.
+pub const Request = struct { id: ?u64, name: Bytes, data: Bytes };
+pub const AsyncHandler = struct {
+    ptr: *anyopaque,
+    /// Queue a request on the engine thread. Return an error message to
+    /// reject immediately, or null to answer later through Engine.hostPort.
+    send: *const fn (*anyopaque, Request) anyerror!?Bytes,
+    /// Stop any outstanding work when a call expires or the VM goes away.
+    cancel: ?*const fn (*anyopaque, u64) void = null,
+};
+
+pub const Delivery = struct {
+    kind: enum { resolve, reject, event },
+    id: u64 = 0,
+    name: Bytes = "",
+    data: Bytes,
+
+    pub fn deinit(self: Delivery, alloc: std.mem.Allocator) void {
+        alloc.free(self.name);
+        alloc.free(self.data);
+    }
+};
+
 pub const Channel = struct {
+    async_handler: ?AsyncHandler = null,
     params: [:0]const u8 = "{}",
     handler: ?struct {
         ptr: *anyopaque,
