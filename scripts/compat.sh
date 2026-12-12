@@ -546,6 +546,17 @@ run_case tests/compat/Tray/App.tsx \
   --desktop-event '{"event":"trayClick"}' --desktop-event '{"event":"trayMenu","path":["Nested","Check"],"checked":false}' \
   --press Remove --expect-desktop '{"tray":false}' --choose-menu '{"path":["File","Star"],"icon":true}' \
   --expect-text "app click1 run1 check1 click2 check2 star"
+run_case tests/compat/ModalClose.tsx --expect-desktop '{"windows":4}' \
+  --desktop-event '{"event":"closePress","reason":"shortcut"}' --expect-desktop '{"pendingQuit":"none","hidden":false}' \
+  --desktop-event '{"event":"closePress","window":"panel"}' --desktop-event '{"event":"escape","window":"panel"}' \
+  --expect-desktop '{"windows":4}' --expect-text ready \
+  --desktop-event '{"event":"closePress","window":"other"}' --expect-text 'ready other' \
+  --desktop-event '{"event":"closePress","window":"confirm"}' --desktop-event '{"event":"closePress"}' \
+  --expect-text 'ready other ask' --expect-desktop '{"pendingQuit":"user","windows":2}' \
+  --press 'Hide child' --expect-desktop '{"window":"child","shown":false}' \
+  --desktop-event '{"event":"closePress","window":"panel"}' --expect-text 'ready other ask panel' \
+  --expect-desktop '{"windows":0}'
+
 run_case tests/compat/ClosePress.tsx --expect-desktop '{"windows":1,"hidden":false}' \
   --desktop-event '{"window":"tools","event":"closePress","reason":"shortcut"}' \
   --expect-text 'ready tools-shortcut' --expect-desktop '{"windows":1}' \

@@ -48,6 +48,7 @@ static void shell_finish_close(NshShell *shell, NSUInteger serial) {
 
 static void shell_press_close(NshShell *shell, NSString *reason) {
     if (shell.pendingClose || shell.mainClosed || shell.quitting || shell.closed) return;
+    if (scene_blocked(shell,shell.window)) return;
     NshScene *primary = shell.primary;
     if (shell.askMainClose && [shell.mode isEqual:@"lastWindowClosed"] &&
         ![primary.attrs[@"closeOnPress"] isEqual:@NO] && [shell.listeners containsObject:@"quitRequest"]) {
@@ -314,7 +315,7 @@ uint8_t macos_shell_test(void **owner, NshMacSurface *s, const NshMacRequest *ct
             else if ([test[@"event"] isEqual:@"escape"] && [found.attrs[@"closeOnEscape"] boolValue]) [found dismiss:@"escape"];
             else if ([test[@"event"] isEqual:@"blur"] && [found.attrs[@"closeOnBlur"] boolValue]) [found dismiss:@"blur"];
             else return 0;
-            return 2;
+            return before == shell.sent ? 1 : 2;
         }
         NSDictionary *state = @{@"window":found.key, @"appearance":scene_scheme(w), @"title":w.title, @"width":@(NSWidth(w.contentView.bounds)),
              @"height":@(NSHeight(w.contentView.bounds)), @"shown":@(found.shown), @"pointerEvents":found.attrs[@"pointerEvents"] ?: @"auto"};

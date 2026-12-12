@@ -9,6 +9,7 @@
 @interface NshScene : NSObject <NSWindowDelegate>
 @property(nonatomic,weak) NshShell *shell;
 @property(nonatomic,strong) NSWindow *window;
+@property(nonatomic,weak) NSWindow *modalParent;
 @property(nonatomic,strong) NSNumber *root;
 @property(nonatomic,copy) NSString *key;
 @property(nonatomic,strong) NSMutableDictionary *attrs;
@@ -20,6 +21,17 @@
 - (void)dispose;
 - (void)perform:(NSDictionary *)cmd;
 @end
+
+// AppKit routes normal input to the sheet. Explicit menu/shortcut closes
+// and headless presses must also respect the sheet on this particular owner.
+static BOOL scene_blocked(NshShell *shell, NSWindow *owner) {
+    if (!owner) return NO;
+    for (NshScene *child in shell.scenes.objectEnumerator) {
+        if (child.modalParent == owner && child.shown && !child.detached &&
+            (shell.offscreen || child.window.visible)) return YES;
+    }
+    return NO;
+}
 
 @implementation NshScenePanel
 - (BOOL)makeFirstResponder:(NSResponder *)responder {
@@ -98,10 +110,10 @@ static NSString *window_close_reason(NSWindow *window) {
     });
 }
 - (void)dismiss:(NSString *)reason {
-    if (!_detached) [_shell emit:@{@"event":@"window", @"root":_root, @"action":@"dismiss", @"reason":reason}];
+    if (!_detached && !scene_blocked(_shell,_window)) [_shell emit:@{@"event":@"window", @"root":_root, @"action":@"dismiss", @"reason":reason}];
 }
 - (void)pressClose:(NSString *)reason {
-    if (_detached) return;
+    if (_detached || scene_blocked(_shell,_window)) return;
     [_shell emit:@{@"event":@"window", @"root":_root, @"action":@"closePress", @"reason":reason,
                    @"close":@(![_attrs[@"closeOnPress"] isEqual:@NO])}];
 }
@@ -221,12 +233,15 @@ static NSString *window_close_reason(NSWindow *window) {
     else if ([action isEqual:@"center"]) [w center];
     else if ([action isEqual:@"hide"]) {
         _shown = NO;
+        if (live && w.sheetParent) [w.sheetParent endSheet:w];
         if (live) [w orderOut:nil];
     } else if ([action isEqual:@"show"] || [action isEqual:@"focus"]) {
         _shown = YES;
         if (live) {
             if (w.miniaturized) [w deminiaturize:nil];
-            if (w.canBecomeKeyWindow && ([action isEqual:@"focus"] || ![_attrs[@"activate"] isEqual:@NO])) [w makeKeyAndOrderFront:nil];
+            if (_modalParent) {
+                if (!w.sheetParent) [_modalParent beginSheet:w completionHandler:nil];
+            } else if (w.canBecomeKeyWindow && ([action isEqual:@"focus"] || ![_attrs[@"activate"] isEqual:@NO])) [w makeKeyAndOrderFront:nil];
             else [w orderFront:nil];
         }
     } else if (live && [action isEqual:@"minimize"]) [w miniaturize:nil];
@@ -317,6 +332,7 @@ static void scene_command(NshShell *shell, NshMacSurface *surface, NSDictionary 
     [scene apply:attrs];
     [panel setContentSize:frame.size];
     NSWindow *parent = [cmd[@"parent"] unsignedIntValue] == 1 ? surface->window : shell.scenes[cmd[@"parent"]].window;
+    if ([cmd[@"modal"] boolValue]) scene.modalParent = parent;
     if ([cmd[@"center"] boolValue]) {
         if (parent) [panel setFrameOrigin:NSMakePoint(NSMidX(parent.frame)-NSWidth(panel.frame)/2,NSMidY(parent.frame)-NSHeight(panel.frame)/2)];
         else [panel center];
@@ -325,11 +341,8 @@ static void scene_command(NshShell *shell, NshMacSurface *surface, NSDictionary 
         if ([attrs[@"restoreBounds"] boolValue]) [panel setFrameAutosaveName:
             [NSString stringWithFormat:@"mini-nsh.%llx.%@", (unsigned long long)surface->projectID,scene.key]];
         panel.delegate = scene;
-        if (parent && [cmd[@"modal"] boolValue]) [parent beginSheet:panel completionHandler:nil];
-        else {
-            if (parent) [parent addChildWindow:panel ordered:NSWindowAbove];
-            [scene perform:@{@"action":@"show"}];
-        }
+        if (parent && !scene.modalParent) [parent addChildWindow:panel ordered:NSWindowAbove];
+        [scene perform:@{@"action":@"show"}];
     }
     [scene report];
     macos_gpu_revisit(surface);
