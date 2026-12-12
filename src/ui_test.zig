@@ -1023,6 +1023,7 @@ pub const Headless = struct {
         const self: *Headless = @ptrCast(@alignCast(ctx));
         self.desktop.apply(self.eng, &batch);
         var owned = batch;
+        owned.runMainTasks();
         owned.deinit(self.eng.text_engine);
     }
 };

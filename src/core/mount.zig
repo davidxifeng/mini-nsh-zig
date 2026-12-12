@@ -131,8 +131,21 @@ pub const Window = struct {
     }
 };
 
+/// A native Send closure, independent of the JS VM. Ownership moves with
+/// the batch. A discarded batch releases its tasks without running them.
+pub const MainTask = struct {
+    ptr: *anyopaque,
+    finish: *const fn (*anyopaque, bool) callconv(.c) void,
+
+    pub fn cancel(self: MainTask) void {
+        self.finish(self.ptr, false);
+    }
+};
+
 pub const MountBatch = struct {
+    main_tasks: []MainTask = &.{},
     animations: []@import("animation.zig").Packet = &.{},
+
     commands: []const @import("desktop.zig").Request = &.{},
     splitters: []@import("resizable.zig").Handle = &.{},
     sliders: []@import("slider.zig").Update = &.{},
@@ -147,6 +160,13 @@ pub const MountBatch = struct {
     items: []MountItem,
     owned_strings: [][]u8,
     stats: CommitStats,
+
+    pub fn runMainTasks(self: *MountBatch) void {
+        const tasks = self.main_tasks;
+        self.main_tasks = &.{};
+        defer self.alloc.free(tasks);
+        for (tasks) |task| task.finish(task.ptr, true);
+    }
 
     pub fn replaceTree(self: *MountBatch, slots: anytype) !void {
         var count: usize = 0;
@@ -182,6 +202,8 @@ pub const MountBatch = struct {
         for (self.owned_strings) |s| {
             self.alloc.free(s);
         }
+        for (self.main_tasks) |task| task.cancel();
+        self.alloc.free(self.main_tasks);
         for (self.animations) |packet| packet.deinit();
         self.alloc.free(self.animations);
         for (self.commands) |req| req.deinit(self.alloc);
@@ -195,6 +217,33 @@ pub const MountBatch = struct {
         self.alloc.free(self.items);
     }
 };
+
+test "post-mount tasks run in order once or are cancelled on discard" {
+    const Record = struct {
+        sequence: *u32,
+        digit: u32,
+        fn finish(raw: *anyopaque, run: bool) callconv(.c) void {
+            const r: *@This() = @ptrCast(@alignCast(raw));
+            r.sequence.* = r.sequence.* * 10 + if (run) r.digit else 9;
+        }
+    };
+    const a = std.testing.allocator;
+    var sequence: u32 = 0;
+    var first = Record{ .sequence = &sequence, .digit = 1 };
+    var second = Record{ .sequence = &sequence, .digit = 2 };
+    for ([_]bool{ true, false }) |run| {
+        var batch = MountBatch{ .alloc = a, .items = &.{}, .owned_strings = &.{}, .stats = .{}, .main_tasks = try a.dupe(MainTask, &.{
+            .{ .ptr = &first, .finish = Record.finish },
+            .{ .ptr = &second, .finish = Record.finish },
+        }) };
+        if (run) {
+            batch.runMainTasks();
+            batch.runMainTasks();
+        }
+        batch.deinit(null);
+    }
+    try std.testing.expectEqual(1299, sequence);
+}
 
 pub const ErrorStage = enum(u8) { clear, compile, load, runtime, reload };
 

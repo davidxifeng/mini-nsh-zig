@@ -221,6 +221,7 @@ pub const Core = struct {
     keys: @import("keymap.zig").Table = .{},
     animations: std.ArrayList(animation.Packet) = .empty,
     animation_reply: ?struct { ptr: *anyopaque, run: *const fn (*anyopaque, animation.Reply) void } = null,
+    main_tasks: std.ArrayList(mount.MainTask) = .empty,
     commands: std.ArrayList(@import("desktop.zig").Request) = .empty,
     storage_wake: ?@import("storage_change.zig").Sink = null,
     storage_change: ?@import("storage_change.zig").Sink = null,
@@ -382,6 +383,8 @@ pub const Core = struct {
         self.animations.deinit(self.alloc);
         for (self.commands.items) |req| req.deinit(self.alloc);
         self.commands.deinit(self.alloc);
+        for (self.main_tasks.items) |task| task.cancel();
+        self.main_tasks.deinit(self.alloc);
         self.keys.entries.deinit(self.alloc);
         self.surfaces.deinit(self.alloc);
         self.window.deinit(self.alloc);

@@ -600,7 +600,7 @@ pub const MacosBackend = struct {
         for (local.items) |*batch| {
             if (batch.reduce_motion) macos_c.macos_finish_transitions(self.surface);
             const mount_start = if (batch.trace.id != 0) core.trace.now() else 0;
-            const trace_draw = batch.trace.id != 0 and (batch.items.len != 0 or batch.window != null or batch.commands.len != 0);
+            const trace_draw = batch.trace.id != 0 and (batch.items.len != 0 or batch.window != null or batch.commands.len != 0 or batch.main_tasks.len != 0);
             if (trace_draw) macos_c.macos_trace_begin(self.surface, batch.trace.id);
             if (batch.window) |config| {
                 const size = config.size orelse mount.Size{ .w = 0, .h = 0 };
@@ -811,6 +811,7 @@ pub const MacosBackend = struct {
             }
             const desktop_start = if (trace_draw) core.trace.now() else 0;
             if (self.engine_ptr) |eng| self.desktop.apply(eng, batch);
+            batch.runMainTasks();
             const finish = if (trace_draw) core.trace.now() else 0;
             if (self.threaded_test and self.first_mount == null and batch.items.len != 0)
                 self.first_mount = .{ .end = if (trace_draw) finish else core.trace.now(), .items = batch.items.len };
