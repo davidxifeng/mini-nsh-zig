@@ -20,7 +20,7 @@ static pthread_mutex_t g_font_cache_mu = PTHREAD_MUTEX_INITIALIZER;
 static FontCacheEntry g_font_cache[FONT_CACHE_CAP];
 static size_t g_font_cache_next = 0;
 
-static CTFontRef get_cached_font(float font_size, uint8_t bold) {
+static CTFontRef copy_cached_font(float font_size, uint8_t bold) {
     uint32_t size_bits = 0;
     memcpy(&size_bits, &font_size, sizeof(size_bits));
     uint8_t b = (bold != 0) ? 1 : 0;
@@ -28,7 +28,8 @@ static CTFontRef get_cached_font(float font_size, uint8_t bold) {
     pthread_mutex_lock(&g_font_cache_mu);
     for (size_t i = 0; i < FONT_CACHE_CAP; i++) {
         if (g_font_cache[i].used && g_font_cache[i].size_bits == size_bits && g_font_cache[i].bold == b) {
-            CTFontRef hit = g_font_cache[i].font;
+            // Another rendering thread may evict this slot after unlock.
+            CTFontRef hit = CFRetain(g_font_cache[i].font);
             pthread_mutex_unlock(&g_font_cache_mu);
             return hit;
         }
@@ -47,7 +48,7 @@ static CTFontRef get_cached_font(float font_size, uint8_t bold) {
         g_font_cache[slot].size_bits = size_bits;
         g_font_cache[slot].bold = b;
         g_font_cache[slot].used = 1;
-        g_font_cache[slot].font = created;
+        g_font_cache[slot].font = CFRetain(created);
     }
     pthread_mutex_unlock(&g_font_cache_mu);
     return created;
@@ -87,7 +88,7 @@ static CFAttributedStringRef create_attr_string(
         cf_str = CFSTR("");
     }
 
-    CTFontRef font = get_cached_font(font_size, bold);
+    CTFontRef font = copy_cached_font(font_size, bold);
 
     CFMutableDictionaryRef attrs = CFDictionaryCreateMutable(
         kCFAllocatorDefault,
@@ -97,6 +98,7 @@ static CFAttributedStringRef create_attr_string(
     );
     if (font != NULL) {
         CFDictionarySetValue(attrs, kCTFontAttributeName, font);
+        CFRelease(font);
     }
     if (color_ref != NULL) {
         CFDictionarySetValue(attrs, kCTForegroundColorAttributeName, color_ref);
