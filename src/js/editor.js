@@ -56,7 +56,7 @@ function editorBuffer() {
       lines = lines.slice(0,first).concat(newLines,lines.slice(after));
     value = value.slice(0,a)+str+value.slice(b);
   }
-  return {get value() {return value;}, reset, patch, offset, position, clamp};
+  return {get value() {return value;}, get lines() {return lines;}, row, reset, patch, offset, position, clamp};
 }
 
 export function Editor(props) {
@@ -71,7 +71,12 @@ export function Editor(props) {
     if (!send({id,read,...args})) return Promise.resolve(fallback);
     return new Promise(resolve => pending.set(id,{resolve,fallback}));
   }
-  const reveal = (pos,center=false) => send({reveal:buffer.offset(pos),center});
+  const folds = editorFolds(props,buffer,send,() => selection,select);
+  const reveal = (pos,center=false) => {
+    const at = buffer.offset(pos);
+    folds.reveal([at]);
+    send({reveal:at,center});
+  };
   const lineStart = line => ({line,column:0});
   const writable = () => !disposed && !props.readOnly && !props.disabled;
   const primary = () => selection[selection.length-1];
@@ -197,6 +202,7 @@ export function Editor(props) {
     const changed = selection.length !== ranges.length ||
       ranges.some(([a,b],i) => selection[i][0] !== a || selection[i][1] !== b);
     selection = ranges;
+    if (folds.active) folds.reveal(ranges.flat());
     if (!native) send({selection});
     if (changed) {
       completion?.update();
@@ -232,6 +238,7 @@ export function Editor(props) {
     const next = after ?? selection.map(([a,b]) => [moved(a),moved(b)]);
     const previous = buffer.value;
     if (scope) scope = scope.map(([a,b]) => [edits.some(e => e[0] === a) ? a : moved(a), moved(b)]);
+    const carry = folds.beforeEdit(edits);
     buffer.patch(edits);
     const changed = previous !== buffer.value;
     if (record && changed) {
@@ -241,6 +248,7 @@ export function Editor(props) {
     }
     selection = next;
     if (!native) send({patch:edits.slice().reverse(),selection});
+    carry?.();
     if (changed) {
       props.onChange?.({value:buffer.value});
       if (query) refreshSearch(previous,edits);
@@ -257,14 +265,18 @@ export function Editor(props) {
     if (disposed || next === buffer.value) return;
     undo.length = redo.length = 0;
     completion?.close();
+    const carry = folds.beforeEdit([[0,buffer.value.length,next]]);
     buffer.reset(next);
     send(next);
+    carry?.();
     if (query) refreshSearch();
     select(selection);
   }
   function run(command) {
     if (disposed) return;
     switch (command) {
+      case "fold": case "unfold": case "foldAll": case "unfoldAll":
+      case "foldRecursive": case "unfoldRecursive": case "foldSelection": folds.run(command); break;
       case "showCompletions": completion?.methods.showCompletions(); break;
       case "copy": case "cut": case "paste": void clipboardAction(command); break;
       case "findNext": case "findPrevious": find(command === "findNext"); break;
@@ -299,6 +311,7 @@ export function Editor(props) {
       if (props.minRows || props.maxRows) natural.set(rowsHeight);
       props.onScroll?.({offset:{x,y},size:{width:w,height:h},contentSize:{width:cw,height:ch}});
     } else if (event.command) run(event.command);
+    else if (event.toggleFold != null) folds.toggle(event.toggleFold);
     else if (event.key) completion?.key(event);
     else if (event.edit) edit([event.edit],event.selection,true);
     else if (event.selection) select(event.selection,true);
@@ -314,16 +327,18 @@ export function Editor(props) {
     const height = Math.min(max*lineHeight(),Math.max(min*lineHeight(),natural())) + pad("Vertical")*2;
     return {backgroundColor:props.styles?.content?.backgroundColor,...(rows ? {height} : style().height == null ? {flex:1} : {}),...style()};
   });
+  buffer.reset(editorText(props.value ?? props.defaultValue));
   effect(() => {
     if (completion && (!props.completion || props.readOnly || props.disabled)) completion.close();
     const parts = {};
-    for (const k of ["gutter","lineNumber","activeLineNumber","activeLine","indentGuide"]) {
+    for (const k of ["gutter","lineNumber","activeLineNumber","activeLine","indentGuide","foldMarker","foldPlaceholder"]) {
       const name = props.classes?.[k], style = props.styles?.[k];
       if (name || style) parts[k] = {...(name ? editorStyle(name) : null),...style};
     }
     const lang = (props.language ?? "").toLowerCase().split(".").pop();
     const tab = props.tabSize ?? (/^(js|jsx|javascript|ts|tsx|typescript|html|css|scss|json|yaml|yml|vue|svelte|ruby|rb)$/.test(lang) ? 2 : 4);
     const config = {
+      folding:props.folding !== false,
       numbers:props.lineNumbers !== false, guides:props.indentGuides !== false, highlightRow:props.activeLine !== false, parts, tab,
       metrics:!!(props.minRows || props.maxRows || props.onScroll),
       size: props.fontSize || 14, lineHeight:lineHeight(), family:props.fontFamily || "",
@@ -331,10 +346,11 @@ export function Editor(props) {
       padX:pad("Horizontal"), padY:pad("Vertical"), color:style().color ?? props.styles?.content?.color ?? baseStyle()?.color
     };
     send({config});
+    folds.configure(config.folding,Math.max(1,Math.min(256,Math.trunc(tab))));
   });
-  buffer.reset(editorText(props.value ?? props.defaultValue));
   send(buffer.value);
   if ("value" in props) effect(() => setValue(props.value));
+  if ("foldRanges" in props) effect(() => folds.provide(props.foldRanges));
   if ("search" in props) effect(() => search(props.search));
   if ("language" in props || "decorations" in props) effect(() => {
     send({syntax:{language:props.highlighting === false ? "" : props.language ?? "", dark:colorScheme() === "dark"}});
@@ -379,6 +395,7 @@ export function Editor(props) {
   });
 
   const methods = {
+    ...folds.methods,
     ...(completion?.methods ?? {
       showCompletions() {}, hideCompletions() {}, presentCompletions() {},
       hideInlineCompletion() {}, presentInlineCompletion() {}

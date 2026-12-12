@@ -1,0 +1,74 @@
+// Keep source, IME, syntax attributes and undo in the same coordinate space.
+// A folded paragraph retains its newline but occupies no vertical space.
+- (BOOL)hiddenAt:(NSUInteger)at {
+    return self.hiddenRows.count && self.lines && [self.hiddenRows containsIndex:nsh_lines_row(self.lines,at)];
+}
+- (BOOL)layoutManager:(NSLayoutManager *)manager shouldSetLineFragmentRect:(NSRect *)line
+ lineFragmentUsedRect:(NSRect *)used baselineOffset:(CGFloat *)baseline
+      inTextContainer:(NSTextContainer *)container forGlyphRange:(NSRange)glyphs {
+    if (!glyphs.length || ![self hiddenAt:[manager characterIndexForGlyphAtIndex:glyphs.location]]) return NO;
+    line->size.height = 0;
+    used->size = NSZeroSize;
+    *baseline = 0;
+    return YES;
+}
+- (void)showFolds:(NSArray *)ranges {
+    NSMutableIndexSet *headers = [NSMutableIndexSet indexSet], *hidden = [NSMutableIndexSet indexSet];
+    if (self.folding && self.lines) for (NSArray *range in ranges) {
+        NSUInteger a = [range[0] unsignedIntegerValue], b = [range[1] unsignedIntegerValue];
+        if (a >= b || b >= nsh_lines_count(self.lines)) continue;
+        [headers addIndex:a];
+        [hidden addIndexesInRange:NSMakeRange(a+1,b-a)];
+    }
+    NSMutableIndexSet *dirty = [self.hiddenRows mutableCopy] ?: [NSMutableIndexSet indexSet];
+    [dirty addIndexes:hidden];
+    self.foldHeaders = headers;
+    self.hiddenRows = hidden;
+    NSLayoutManager *lm = self.layoutManager;
+    lm.delegate = self.syntax || self.hasBadges || hidden.count ? self : nil;
+    if (self.lines) [dirty enumerateRangesUsingBlock:^(NSRange r,BOOL *stop) {
+        NSUInteger count = nsh_lines_count(self.lines);
+        if (r.location >= count) return;
+        NSUInteger start = nsh_lines_start(self.lines,r.location);
+        NSUInteger end = NSMaxRange(r) >= count ? self.string.length : nsh_lines_start(self.lines,NSMaxRange(r));
+        [lm invalidateGlyphsForCharacterRange:NSMakeRange(start,end-start) changeInLength:0 actualCharacterRange:NULL];
+    }];
+    [self invalidateEditor];
+    [self.gutter setNeedsDisplay:YES];
+    [self setNeedsDisplay:YES];
+}
+- (BOOL)canFold:(NSUInteger)row {
+    if (!self.folding || !self.lines) return NO;
+    if ([self.foldHeaders containsIndex:row]) return YES;
+    if (self.foldStarts) return [self.foldStarts containsIndex:row];
+    NSUInteger depth = [self indentAt:row];
+    if (depth == NSNotFound) return NO;
+    while (++row < nsh_lines_count(self.lines)) {
+        NSUInteger next = [self indentAt:row];
+        if (next != NSNotFound) return next > depth;
+    }
+    return NO;
+}
+- (BOOL)clickGutter:(NSPoint)point {
+    if (!self.folding || self.host.disabled || self.hasMarkedText ||
+        point.x < self.gutter.bounds.size.width-18) return NO;
+    __block NSUInteger target = NSNotFound;
+    [self visitRows:self.visibleRect block:^(NSUInteger row,NSRect line,BOOL first,BOOL active) {
+        CGFloat y = [self convertPoint:line.origin toView:self.gutter].y;
+        if (first && point.y >= y && point.y < y+line.size.height && [self canFold:row]) target = row;
+    }];
+    if (target == NSNotFound) return NO;
+    [self send:@{@"toggleFold":@(target)}];
+    return YES;
+}
+- (void)drawFoldPlaceholders:(NSRect)dirty {
+    if (!self.foldHeaders.count || !self.lines) return;
+    NSColor *color = editor_color(self.parts[@"foldPlaceholder"][@"color"]) ?: NSColor.secondaryLabelColor;
+    NSDictionary *attrs = @{NSFontAttributeName:self.font,NSForegroundColorAttributeName:color};
+    [self visitRows:NSIntersectionRect(self.visibleRect,dirty) block:^(NSUInteger row,NSRect line,BOOL first,BOOL active) {
+        if (![self.foldHeaders containsIndex:row] || row+1 >= nsh_lines_count(self.lines)) return;
+        NSRect caret = [self caretRect:nsh_lines_start(self.lines,row+1)-1];
+        if (NSMinY(caret) == NSMinY(line))
+            [@" …" drawAtPoint:caret.origin withAttributes:attrs];
+    }];
+}

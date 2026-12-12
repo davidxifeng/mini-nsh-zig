@@ -15,10 +15,12 @@
     [self.gutter setNeedsDisplay:YES];
 }
 - (CGFloat)gutterWidth {
-    if (!self.lines || !self.numbers) return 0;
+    if (!self.lines) return 0;
+    CGFloat marker = self.folding ? 18 : 0;
+    if (!self.numbers) return marker;
     NSUInteger digits = 2;
     for (NSUInteger n = nsh_lines_count(self.lines); n >= 100; n /= 10) digits++;
-    return ceil(digits*[@"0" sizeWithAttributes:self.baseAttributes].width)+14;
+    return ceil(digits*[@"0" sizeWithAttributes:self.baseAttributes].width)+14+marker;
 }
 - (void)updateGutter {
     CGFloat w = MIN([self gutterWidth],MAX(0,self.host.bounds.size.width-1));
@@ -72,11 +74,13 @@
             if (!range.length || !NSIntersectsRect(line,rect)) return;
             NSUInteger at = [lm characterIndexForGlyphAtIndex:range.location];
             NSUInteger row = nsh_lines_row(self.lines,at);
+            if ([self.hiddenRows containsIndex:row]) return;
             visit(row,NSOffsetRect(line,origin.x,origin.y),at == nsh_lines_start(self.lines,row),[active containsIndex:row]);
         }];
     NSRect extra = lm.extraLineFragmentRect;
     if (NSIntersectsRect(extra,rect)) {
         NSUInteger row = nsh_lines_count(self.lines)-1;
+        if ([self.hiddenRows containsIndex:row]) return;
         visit(row,NSOffsetRect(extra,origin.x,origin.y),YES,[active containsIndex:row]);
     }
 }
@@ -110,10 +114,17 @@
     NSColor *ink = editor_color(self.parts[@"activeLineNumber"][@"color"]) ?: self.textColor;
     [self visitRows:self.visibleRect block:^(NSUInteger row,NSRect line,BOOL first,BOOL active) {
         if (!first) return;
+        CGFloat y = [self convertPoint:line.origin toView:g].y;
+        if ([self canFold:row]) {
+            NSString *marker = [self.foldHeaders containsIndex:row] ? @"›" : @"⌄";
+            NSColor *tint = editor_color(self.parts[@"foldMarker"][@"color"]) ?: muted;
+            [marker drawAtPoint:NSMakePoint(g.bounds.size.width-14,y)
+                 withAttributes:@{NSFontAttributeName:font,NSForegroundColorAttributeName:tint}];
+        }
+        if (!self.numbers) return;
         NSString *s = [NSString stringWithFormat:@"%lu",(unsigned long)row+1];
         NSDictionary *attrs = @{NSFontAttributeName:font,NSForegroundColorAttributeName:active ? ink : muted};
         NSSize size = [s sizeWithAttributes:attrs];
-        CGFloat y = [self convertPoint:line.origin toView:g].y;
-        [s drawAtPoint:NSMakePoint(g.bounds.size.width-size.width-7,y+floor((line.size.height-size.height)/2)) withAttributes:attrs];
+        [s drawAtPoint:NSMakePoint(g.bounds.size.width-size.width-7-(self.folding ? 18 : 0),y+floor((line.size.height-size.height)/2)) withAttributes:attrs];
     }];
 }

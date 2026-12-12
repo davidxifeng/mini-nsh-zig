@@ -870,6 +870,7 @@ declare module "nsh/base" {
   export interface EditorPosition { line: number; column: number }
   export interface EditorRange { start: EditorPosition; end: EditorPosition }
   export interface EditorSelection { anchor: EditorPosition; head: EditorPosition }
+  export interface EditorFoldRange { startLine: number; endLine: number }
   export interface EditorEdit { range: EditorRange; text: string }
   export type EditorDiagnosticSeverity = "error" | "warning" | "info" | "hint";
   export type EditorDiagnosticTag = "unnecessary" | "deprecated";
@@ -904,7 +905,8 @@ declare module "nsh/base" {
     query: string; caseSensitive?: boolean; wholeWord?: boolean; regex?: boolean; inSelection?: boolean;
   }
   export interface EditorSearchResult { count: number; current: number | null; error?: string }
-  export type EditorCommand = "copy" | "cut" | "paste" | "findNext" | "findPrevious" | "selectAll" | "undo" | "redo" | "findWithSelection" |
+  export type EditorCommand = "fold" | "unfold" | "foldAll" | "unfoldAll" | "foldSelection" | "foldRecursive" | "unfoldRecursive" |
+    "copy" | "cut" | "paste" | "findNext" | "findPrevious" | "selectAll" | "undo" | "redo" | "findWithSelection" |
     "showCompletions" | "transformToUppercase" | "transformToLowercase";
   export interface EditorBounds {
     bounds: import("nsh").Measurement["bounds"];
@@ -912,6 +914,14 @@ declare module "nsh/base" {
   }
   export type EditorScrollEvent = import("nsh").ScrollEvent;
   export interface EditorRef extends NodeRef {
+    fold(line: number): void;
+    unfold(line: number): void;
+    foldRecursive(line: number): void;
+    unfoldRecursive(line: number): void;
+    foldLevel(level: number): void;
+    foldRange(range: EditorFoldRange): void;
+    folds(): Promise<EditorFoldRange[]>;
+    setFolds(ranges: EditorFoldRange[]): void;
     showCompletions(): void;
     presentCompletions(id: number, items: EditorCompletionItem[], incomplete?: boolean): void;
     hideCompletions(): void;
@@ -942,7 +952,7 @@ declare module "nsh/base" {
     focus(): void;
   }
   export type EditorStyles = Partial<Record<"content" | "unnecessaryText" | "deprecatedText" | "gutter" |
-    "lineNumber" | "activeLineNumber" | "activeLine" | "indentGuide", import("nsh").TextStyle>>;
+    "foldMarker" | "foldPlaceholder" | "lineNumber" | "activeLineNumber" | "activeLine" | "indentGuide", import("nsh").TextStyle>>;
   export type EditorClasses = Partial<Record<keyof EditorStyles,string>>;
   export interface EditorProps extends Omit<ViewProps, "children" | "ref"> {
     /** NSH contextually types the mount callback with EditorRef. At teardown this runtime
@@ -967,7 +977,9 @@ declare module "nsh/base" {
     highlighting?: boolean;
     lineNumbers?: boolean;
     tabSize?: number | null;
-    folding?: false;
+    folding?: boolean;
+    foldRanges?: EditorFoldRange[] | null;
+    onFoldChange?: (event: {folds: EditorFoldRange[]}) => void;
     indentGuides?: boolean;
     activeLine?: boolean;
     autoClose?: false;

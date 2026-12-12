@@ -306,7 +306,7 @@ const Graph = struct {
                 if (self.modules.get(request)) |m| return m.name;
                 if (self.source == null) return error.FileNotFound;
                 const code = if (comptime std.mem.eql(u8, name, "nsh/base"))
-                    @embedFile("base.js") ++ "\n" ++ @embedFile("text_view.js") ++ "\n" ++ @embedFile("editor_completion.js") ++ "\n" ++ @embedFile("editor.js") ++ "\n" ++ @embedFile("options.js")
+                    @embedFile("base.js") ++ "\n" ++ @embedFile("text_view.js") ++ "\n" ++ @embedFile("editor_completion.js") ++ "\n" ++ @embedFile("editor_folds.js") ++ "\n" ++ @embedFile("editor.js") ++ "\n" ++ @embedFile("options.js")
                 else
                     @embedFile(module ++ ".js");
                 try self.modules.put(self.arena, name, .{ .name = name, .source = code, .raw = code });

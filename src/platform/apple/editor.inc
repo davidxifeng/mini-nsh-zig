@@ -15,6 +15,11 @@ extern bool nsh_lines_edit(NshLines *,NSUInteger,NSUInteger,const unichar *,NSUI
 @property(nonatomic) BOOL numbers, guides, highlightRow;
 @property(nonatomic) NSUInteger tabSize;
 @property(nonatomic,copy) NSDictionary *parts;
+@property(nonatomic) BOOL folding;
+@property(nonatomic,copy) NSIndexSet *foldStarts,*foldHeaders,*hiddenRows;
+- (BOOL)hiddenAt:(NSUInteger)at;
+- (BOOL)canFold:(NSUInteger)row;
+- (BOOL)clickGutter:(NSPoint)point;
 - (void)paintGutter;
 @property(nonatomic,copy) NSString *placeholder;
 @property(nonatomic,copy) NSDictionary *baseAttributes;
@@ -115,12 +120,16 @@ static NSRange editor_range(NSArray *pair, NSUInteger length) {
 @implementation NshGutter
 - (BOOL)isFlipped { return YES; }
 - (void)drawRect:(NSRect)dirty { [self.editor paintGutter]; }
+- (void)mouseDown:(NSEvent *)event {
+    [self.editor clickGutter:[self convertPoint:event.locationInWindow fromView:nil]];
+}
 - (void)scrollWheel:(NSEvent *)event { [self.editor.enclosingScrollView scrollWheel:event]; }
 @end
 
 @implementation NshEditor
 #include "editor_annotations.inc"
 #include "editor_lines.inc"
+#include "editor_folds.inc"
 - (BOOL)syntaxSuspended { return self.composing || self.transactions || self.hasMarkedText; }
 - (void)configureSyntax:(NSDictionary *)spec {
     BOOL dark = [spec[@"dark"] boolValue];
@@ -130,7 +139,7 @@ static NSRange editor_range(NSArray *pair, NSUInteger length) {
         self.syntaxLanguage = language;
         self.syntax = language.length ? [[NshSyntaxSession alloc] initWithLanguage:language] : nil;
         [self.layoutManager removeTemporaryAttribute:@"NshSyntax" forCharacterRange:NSMakeRange(0,self.string.length)];
-        self.layoutManager.delegate = self.syntax || self.hasBadges ? self : nil;
+        self.layoutManager.delegate = self.syntax || self.hasBadges || self.hiddenRows.count ? self : nil;
         if (self.syntax) [self invalidateEditor];
     }
     if (dark != self.syntaxDark) {
@@ -331,6 +340,7 @@ static NSRange editor_range(NSArray *pair, NSUInteger length) {
     [self drawRowBackgrounds:dirty];
     [super drawRect:dirty];
     [self drawBadges:dirty];
+    [self drawFoldPlaceholders:dirty];
     if (self.ghost.length && !self.hasMarkedText) {
         NSMutableDictionary *attrs = [self.baseAttributes mutableCopy];
         attrs[NSForegroundColorAttributeName] = NSColor.placeholderTextColor;
@@ -425,6 +435,7 @@ static NSRange editor_range(NSArray *pair, NSUInteger length) {
     }
     NSRange r = editor_range(cmd[@"range"],self.string.length);
     if (r.location == NSNotFound) return @[];
+    if (!r.length && [self hiddenAt:r.location]) return @[];
     if (!r.length) return @[[self box:[self caretRect:r.location]]];
     NSRange glyphs = [manager glyphRangeForCharacterRange:r actualCharacterRange:NULL];
     NSMutableArray *boxes = [NSMutableArray array];
@@ -433,6 +444,10 @@ static NSRange editor_range(NSArray *pair, NSUInteger length) {
         [manager lineFragmentRectForGlyphAtIndex:i effectiveRange:&row];
         NSRange part = NSIntersectionRange(row,glyphs);
         if (!part.length) break;
+        if ([self hiddenAt:[manager characterIndexForGlyphAtIndex:i]]) {
+            i = NSMaxRange(part);
+            continue;
+        }
         NSRect rect = [manager boundingRectForGlyphRange:part inTextContainer:self.textContainer];
         [boxes addObject:[self box:NSOffsetRect(rect,self.textContainerOrigin.x,self.textContainerOrigin.y)]];
         i = NSMaxRange(part);
@@ -443,13 +458,14 @@ static NSRange editor_range(NSArray *pair, NSUInteger length) {
     if (!self.host) return;
     NSScrollView *scroll = self.enclosingScrollView;
     NSClipView *clip = scroll.contentView;
-    if (self.needsMetrics && self.numbers && self.host.bounds.size.width > [self gutterWidth] &&
+    if (self.needsMetrics && (self.numbers || self.folding) && self.host.bounds.size.width > [self gutterWidth] &&
         self.gutter.frame.size.width != [self gutterWidth]) [self layoutEditor];
     if (self.needsMetrics && clip.bounds.size.width > 0) {
         NSLayoutManager *manager = self.layoutManager;
         [manager ensureLayoutForTextContainer:self.textContainer];
         NSRect used = [manager usedRectForTextContainer:self.textContainer];
-        self.naturalHeight = ceil(MAX(NSMaxY(used),NSMaxY(manager.extraLineFragmentRect)));
+        CGFloat extra = [self hiddenAt:self.string.length] ? 0 : NSMaxY(manager.extraLineFragmentRect);
+        self.naturalHeight = ceil(MAX(NSMaxY(used),extra));
         NSSize area = clip.bounds.size;
         CGFloat width = self.wrapLines ? area.width : MAX(area.width,ceil(NSMaxX(used))+2*self.textContainerInset.width);
         [self setFrameSize:NSMakeSize(width,MAX(area.height,self.naturalHeight+2*self.textContainerInset.height))];
@@ -507,11 +523,13 @@ static NSRange editor_range(NSArray *pair, NSUInteger length) {
     self.tabSize = MAX(1,MIN(256,[spec[@"tab"] integerValue]));
     para.tabStops = @[];
     para.defaultTabInterval = [@" " sizeWithAttributes:@{NSFontAttributeName:font}].width*self.tabSize;
+    self.folding = [spec[@"folding"] boolValue];
+    if (!self.folding && self.hiddenRows.count) [self showFolds:@[]];
     self.numbers = [spec[@"numbers"] boolValue];
     self.guides = [spec[@"guides"] boolValue];
     self.highlightRow = [spec[@"highlightRow"] boolValue];
     self.parts = spec[@"parts"];
-    if (self.numbers || self.guides || self.highlightRow) {
+    if (self.numbers || self.guides || self.highlightRow || self.folding) {
         if (!self.lines) {
             self.lines = nsh_lines_create();
             [self indexRange:NSMakeRange(0,self.string.length) removed:0];
@@ -535,6 +553,16 @@ static NSRange editor_range(NSArray *pair, NSUInteger length) {
 }
 - (void)apply:(NSDictionary *)cmd {
     if (cmd[@"config"]) [self configure:cmd[@"config"]];
+    if (cmd[@"foldStarts"]) {
+        NSMutableIndexSet *starts = nil;
+        if ([cmd[@"foldStarts"] isKindOfClass:NSArray.class]) {
+            starts = [NSMutableIndexSet indexSet];
+            for (NSNumber *n in cmd[@"foldStarts"]) [starts addIndex:n.unsignedIntegerValue];
+        }
+        self.foldStarts = starts;
+        [self.gutter setNeedsDisplay:YES];
+    }
+    if (cmd[@"folds"]) [self showFolds:cmd[@"folds"]];
     if (cmd[@"syntax"]) [self configureSyntax:cmd[@"syntax"]];
     if (cmd[@"focus"] && !self.host.surfacePtr->offscreen) {
         __weak NshEditor *weak = self;
@@ -757,7 +785,7 @@ bool macos_test_editor(NshMacSurface *s, uint32_t node_id, const char *bytes, si
             if (![arg isKindOfClass:NSDictionary.class]) return false;
         } else if ([key isEqual:@"lines"] || [key isEqual:@"guides"] || [key isEqual:@"activeLines"] || [key isEqual:@"rows"] || [key isEqual:@"labels"] || [key isEqual:@"diagnostics"] || [key isEqual:@"messages"]) {
             if (![arg isKindOfClass:NSArray.class]) return false;
-        } else if ([key isEqual:@"holdSyntax"] || [key isEqual:@"parsed"] || [key isEqual:@"active"] || [key isEqual:@"choose"]) {
+        } else if ([key isEqual:@"gutterY"] || [key isEqual:@"holdSyntax"] || [key isEqual:@"parsed"] || [key isEqual:@"active"] || [key isEqual:@"choose"]) {
             if (![arg isKindOfClass:NSNumber.class]) return false;
         } else if ([key isEqual:@"key"] || [key isEqual:@"ghost"] || [key isEqual:@"mark"] || [key isEqual:@"insert"] || [key isEqual:@"expect"]) {
             if (![arg isKindOfClass:NSString.class]) return false;
@@ -785,6 +813,7 @@ bool macos_test_editor(NshMacSurface *s, uint32_t node_id, const char *bytes, si
     if (cmd[@"span"] && !editor_check_span(v,cmd[@"span"])) return false;
     if (cmd[@"choose"] && ![v.suggestions chooseRow:[cmd[@"choose"] integerValue]]) return false;
     if (cmd[@"key"] && ![v completionKey:cmd[@"key"]]) return false;
+    if (cmd[@"gutterY"] && ![v clickGutter:NSMakePoint(v.gutter.bounds.size.width-8,[cmd[@"gutterY"] doubleValue])]) return false;
     if (cmd[@"lines"] || cmd[@"guides"] || cmd[@"activeLines"]) {
         NSMutableArray *lines = [NSMutableArray array], *guides = [NSMutableArray array], *activeRows = [NSMutableArray array];
         [v visitRows:v.visibleRect block:^(NSUInteger row,NSRect line,BOOL first,BOOL active) {

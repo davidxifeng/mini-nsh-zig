@@ -69,6 +69,17 @@ run_case tests/compat/EditorLines.tsx --viewport 340x300 \
   --editor 'lines {"lines":[1,2,3,4,5,6],"activeLines":[2]}' --press-id toggle \
   --editor 'lines {"lines":[],"activeLines":[]}' --editor 'lines {"select":[0,3],"insert":""}' \
   --press-id toggle --editor 'lines {"lines":[1,2,3,4,5]}'
+run_case tests/compat/EditorFolds.tsx --viewport 340x260 \
+  --editor 'code {"select":[19,19]}' --press-id fold --expect-text 'folds 1-6 2-5' \
+  --editor 'code {"lines":[1,2,8,9],"selection":[7,7]}' --press-id measure --expect-text '0/40/1-6 2-5' \
+  --editor 'code {"gutterY":30}' --expect-text 'folds 2-5' --editor 'code {"lines":[1,2,3,7,8,9]}' \
+  --editor 'code {"gutterY":30}' --press-id reveal --expect-text 'folds -' \
+  --press-id level --expect-text 'folds 2-5' --press-id clear --press-id all --expect-text 'folds 1-6 2-5' \
+  --editor 'code {"select":[0,0],"insert":"header\n"}' --expect-text 'folds 2-7 3-6' \
+  --editor 'code {"lines":[1,2,3,9,10]}' --editor 'code {"select":[15,15]}' --expect-text 'folds 3-6' \
+  --press-id normalize --expect-text 'folds 1-5 2-5' --press-id clear \
+  --editor 'code {"select":[0,15]}' --press-id selection --expect-text 'folds 0-2' \
+  --press-id disable --press-id all --expect-text 'folds -'
 run_case tests/compat/EditorLayout.tsx --viewport 360x360 --expect-text '0/60/600' \
   --press-id end --editor 'code {"lines":[28,29,30]}' --expect-text '0/540/599/27/29' --expect-text '540/60/600' \
   --press-id jump --expect-text '20/20/true/20' --editor 'code {"selection":[20,20]}' \
@@ -811,6 +822,11 @@ run_editor_reference() {
   (( ${#steps[@]} >= 68 )) || exit 1
   run_case "$file" --viewport 450x2000 --editor 'label:Code {"expect":"let x = 1;"}' \
     --expect-text "Value: none" "${steps[@]}" --editor 'label:Code {"expect":"LET y = 1; // ok"}' \
+    --press-id fold-level --expect-text "Folded: 1-2" --editor 'outline {"lines":[1,2,4,5,6]}' \
+    --press-id fold-recursive --expect-text "Folded: 0-2 1-2" --editor 'outline {"lines":[1,4,5,6]}' \
+    --press-id unfold --expect-text "Folded: 1-2" --press-id fold-recursive --expect-text "Folded: 0-2 1-2" \
+    --press-id unfold-recursive --expect-text "Folded: -" --press-id fold-range --expect-text "Folded: 2-4" \
+    --press-id set-folds --expect-text "Folded: 0-4" --expect-text "Read: folds 0-4" \
     --expect-frame "grow 0 0 300 40" --press-id grow-more --expect-frame "grow 0 0 300 60" \
     --expect-text "Scroll: 0 0 390x600 390x100" --press-id scroll-to --expect-text "Scroll: 0 470 390x600 390x100" \
     --editor 'label:Complete {"insert":"p"}' --editor 'label:Complete {"insert":"r"}' \

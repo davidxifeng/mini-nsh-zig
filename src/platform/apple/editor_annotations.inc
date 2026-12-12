@@ -88,7 +88,7 @@ static NSColor *editor_color(id hex) {
     }
     self.revealedSelections = badges && self.editingLabels ? self.selectedRanges : nil;
     self.hasBadges = badges;
-    self.layoutManager.delegate = badges || self.syntax ? self : nil;
+    self.layoutManager.delegate = badges || self.syntax || self.hiddenRows.count ? self : nil;
     [store endEditing];
     self.typingAttributes = self.baseAttributes;
     [self invalidateEditor];
@@ -130,24 +130,30 @@ static NSColor *editor_color(id hex) {
 - (NSUInteger)layoutManager:(NSLayoutManager *)manager shouldGenerateGlyphs:(const CGGlyph *)glyphs
                  properties:(const NSGlyphProperty *)props characterIndexes:(const NSUInteger *)indexes
                        font:(NSFont *)font forGlyphRange:(NSRange)glyphRange {
-    if (!self.hasBadges) return 0;
+    if (!self.hasBadges && !self.hiddenRows.count) return 0;
     NSGlyphProperty *modified = NULL;
     NSRange span = NSMakeRange(0,0);
-    BOOL replace = NO;
+    BOOL replace = NO, hidden = NO;
+    NSUInteger nextLine = 0;
     for (NSUInteger i = 0; i < glyphRange.length; ++i) {
         NSUInteger at = indexes[i];
-        if (!NSLocationInRange(at,span)) {
+        if (self.hiddenRows.count && self.lines && at >= nextLine) {
+            NSUInteger row = nsh_lines_row(self.lines,at);
+            hidden = [self.hiddenRows containsIndex:row];
+            nextLine = row+1 < nsh_lines_count(self.lines) ? nsh_lines_start(self.lines,row+1) : NSUIntegerMax;
+        }
+        if (!hidden && self.hasBadges && !NSLocationInRange(at,span)) {
             id badge = [self.textStorage attribute:@"NshBadge" atIndex:at longestEffectiveRange:&span
                                            inRange:NSMakeRange(0,self.string.length)];
             replace = badge && [self showBadge:span];
         }
-        if (!replace) continue;
+        if (hidden ? [self.string characterAtIndex:at] == '\n' : !replace) continue;
         if (!modified) {
             modified = malloc(glyphRange.length*sizeof(*modified));
             if (!modified) return 0;
             memcpy(modified,props,glyphRange.length*sizeof(*modified));
         }
-        modified[i] = at == span.location && (!i || indexes[i-1] != at) ? NSGlyphPropertyControlCharacter : NSGlyphPropertyNull;
+        modified[i] = !hidden && at == span.location && (!i || indexes[i-1] != at) ? NSGlyphPropertyControlCharacter : NSGlyphPropertyNull;
     }
     if (!modified) return 0;
     [manager setGlyphs:glyphs properties:modified characterIndexes:indexes font:font forGlyphRange:glyphRange];
@@ -174,7 +180,7 @@ static NSColor *editor_color(id hex) {
     NSRange glyphs = [manager glyphRangeForBoundingRect:NSOffsetRect(dirty,-origin.x,-origin.y) inTextContainer:self.textContainer];
     NSRange visible = [manager characterRangeForGlyphRange:glyphs actualGlyphRange:NULL];
     [self.textStorage enumerateAttribute:@"NshBadge" inRange:visible options:0 usingBlock:^(NSDictionary *badge,NSRange r,BOOL *stop) {
-        if (!badge || ![self showBadge:r]) return;
+        if (!badge || [self hiddenAt:r.location] || ![self showBadge:r]) return;
         NSAttributedString *text = badge[@"text"];
         NSRect caret = [self caretRect:r.location];
         CGFloat radius = [badge[@"radius"] doubleValue];
