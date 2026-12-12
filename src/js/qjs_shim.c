@@ -2060,6 +2060,7 @@ static int nsh_rt_module_init(JSContext* ctx, JSModuleDef* m) {
 }
 
 #include "qjs_native.inc"
+#include "qjs_storage.inc"
 
 static const JSCFunctionListEntry nsh_module_funcs[] = {
 #include "nsh_exports.inc"

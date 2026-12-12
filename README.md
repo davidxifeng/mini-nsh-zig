@@ -120,6 +120,12 @@ Native elements also accept `ref`. Pass a callback or a signal such as `const fi
 
 Use `await node.measure()` to get parent-relative `bounds.origin`, `bounds.size` and root-relative `pagePosition` after layout. A detached node returns `null`. [Measure](tests/compat/Measure.tsx) checks initial layout, a synchronous resize and removal. Page position accounts for vertical scroll offsets reported to the engine. Platform methods such as focus and selection are still pending.
 
+## Application storage
+
+`Storage` from `nsh` offers `getItem`, `setItem`, `removeItem`, `keys` and `clear` as promises. Reads observe preceding writes immediately. Keys are sorted by UTF-8 byte order. The 5 MiB limit counts both keys and values. A rejected replacement keeps the previous value. The writer coalesces changes and replaces `storage.json` atomically. A resolved write means accepted in memory. Background disk errors are logged.
+
+Interactive macOS sessions share the store across reloads and persist under `~/Library/Application Support/mini-nsh-zig/<entry-path-hash>/`. Test runs use isolated in-memory stores. Pass `--storage-dir <directory>` to explicitly share data between a source entry and its archive across launches. A malformed file rejects operations and is left intact. Cross-window change notifications and concurrent processes writing one file are pending.
+
 ## Native macOS extensions
 
 Build a trusted NSH 0.9 application crate exporting `__nsh_native_module` with Python 3.11+ and Cargo. This optional adapter lets existing Rust code run alongside the Zig compiler and engine. It writes a dylib and a matching ambient TypeScript declaration under `.cache/native/<package>/`. Use `--offline` with a populated Cargo cache.

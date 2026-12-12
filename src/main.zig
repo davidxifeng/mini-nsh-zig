@@ -149,6 +149,7 @@ pub fn main(init: std.process.Init) !void {
     var trace: ?*core.trace.Recorder = null;
     var dump_js = false;
     var watch_mode = false;
+    var storage_dir: ?[]const u8 = null;
     var js_path: ?[:0]const u8 = null;
     var bench_path: ?[:0]const u8 = null;
     var compile_in: ?[:0]const u8 = null;
@@ -183,6 +184,10 @@ pub fn main(init: std.process.Init) !void {
             });
         } else if (std.mem.eql(u8, args[i], "--dump-js")) {
             dump_js = true;
+        } else if (std.mem.eql(u8, args[i], "--storage-dir") and i + 1 < args.len) {
+            i += 1;
+            storage_dir = args[i];
+            if (args[i].len == 0) return error.InvalidStoragePath;
         } else if (std.mem.eql(u8, args[i], "--native") and i + 1 < args.len) {
             i += 1;
             try mini_nsh.js.quickjs.registerNative(args[i]);
@@ -371,6 +376,15 @@ pub fn main(init: std.process.Init) !void {
             height,
         );
         defer if (backend) |b| b.deinit();
+        const arena = init.arena.allocator();
+        const source_path = std.Io.Dir.cwd().realPathFileAlloc(init.io, jsp, arena) catch jsp;
+        const project_id = std.hash.Wyhash.hash(0, source_path);
+        var storage = mini_nsh.js.quickjs.Storage{ .alloc = alloc };
+        defer storage.deinit();
+        if (storage_dir == null and !plan.enabled()) {
+            if (init.environ_map.get("HOME")) |home| storage_dir = try std.fmt.allocPrint(arena, "{s}/Library/Application Support/mini-nsh-zig/{x}", .{ home, project_id });
+        }
+        if (storage_dir) |dir| storage.disk = .{ .io = init.io, .path = try std.fs.path.join(arena, &.{ dir, "storage.json" }) };
         const sink = if (backend) |b| b.sink() else ui_test.discardSink(&apple_te);
         const eng = try core.engine.Engine.init(alloc, .{ .w = width, .h = height }, apple_te.engine(), sink);
         defer eng.deinit();
@@ -379,8 +393,7 @@ pub fn main(init: std.process.Init) !void {
         eng.sources = sources;
         sources = .{};
         if (backend) |b| {
-            const source_path = std.Io.Dir.cwd().realPathFileAlloc(init.io, jsp, init.arena.allocator()) catch jsp;
-            b.project_id = std.hash.Wyhash.hash(0, source_path);
+            b.project_id = project_id;
             b.attachEngine(eng);
         }
 
@@ -397,6 +410,7 @@ pub fn main(init: std.process.Init) !void {
             const runtime = try mini_nsh.js.quickjs.QuickJsRuntime.init(alloc, &eng.ui);
             defer runtime.deinit();
             ui_test.attach(eng, runtime);
+            runtime.storage = &storage;
             runtime.sources = &eng.sources;
             runtime.sink = sink;
             if (trace) |t| t.begin("initial", 0);
@@ -408,6 +422,7 @@ pub fn main(init: std.process.Init) !void {
         }
 
         const JsLaunchCtx = struct {
+            storage: *mini_nsh.js.quickjs.Storage,
             alloc: std.mem.Allocator,
             code: ?[]const u8,
 
@@ -421,6 +436,7 @@ pub fn main(init: std.process.Init) !void {
                 e.assertEngineThread();
                 const qjs = try mini_nsh.js.quickjs.QuickJsRuntime.init(c.alloc, &e.ui);
                 errdefer qjs.deinit();
+                qjs.storage = c.storage;
                 qjs.sink = e.sink;
                 qjs.reloading = e.generation != 0;
                 qjs.sources = &e.sources;
@@ -460,6 +476,7 @@ pub fn main(init: std.process.Init) !void {
         };
 
         var launch_ctx = JsLaunchCtx{
+            .storage = &storage,
             .alloc = alloc,
             .code = if (failure == null) bytes else null,
         };

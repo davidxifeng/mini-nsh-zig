@@ -19,6 +19,18 @@ run_case() {
 
 run_case tests/compat/Exports.tsx --expect-text 'Exports checked' \
   --press 'Exports checked' --expect-text 'Native handler checked'
+run_case tests/compat/Storage.tsx --expect-text saved
+"$app" --headless --tsx tests/compat/Storage.tsx --storage-dir "$tmp/store" --expect-text saved
+"$app" --headless --bytecode "$tmp/app.nshbc" --storage-dir "$tmp/store" \
+  --expect-text 'restored 夜' --press-id clear --expect-text 'cleared 0'
+test "$(cat "$tmp/store/storage.json")" = '{}'
+printf '{"bad":1}' > "$tmp/store/storage.json"
+if "$app" --headless --bytecode "$tmp/app.nshbc" --storage-dir "$tmp/store" --expect-text saved 2>"$tmp/storage.err"; then
+  echo "Invalid storage was accepted" >&2
+  exit 1
+fi
+grep -q 'storage unavailable' "$tmp/storage.err"
+test "$(cat "$tmp/store/storage.json")" = '{"bad":1}'
 run_case tests/compat/Syntax.tsx --expect-text '(draft)' --expect-text ready --press Update \
   --expect-text updated --expect-text 'Count 2' --expect-absent ready
 run_case tests/compat/Patterns/App.tsx --expect-text 'value 8' --press-id update --expect-text 'value 6'

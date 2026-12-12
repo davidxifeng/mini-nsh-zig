@@ -124,6 +124,7 @@ typedef struct NshJsHostCallbacks {
     void (*cancel)(void*, uint32_t, uint8_t);
     void (*viewport)(void*, float* values);
     int (*configure_window)(void*, const char*, size_t, const char*, size_t, const float*, uint8_t);
+    int (*storage)(void*, int, const char*, size_t, const char*, size_t, void*);
     double (*clock_ms)(void*);
     uint64_t (*native_start)(void*, void*);
     void (*native_wake)(void*, uint64_t);

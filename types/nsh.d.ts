@@ -217,6 +217,13 @@ declare module "nsh" {
   export function signal<T = unknown>(): Signal<T | undefined>;
   // Prefer array element inference over Array.at's out-of-range undefined.
   export function List<T>(props: ListProps<T, readonly T[]>): JSX.Element;
+  export const Storage: {
+    getItem(key: string): Promise<string | null>;
+    setItem(key: string, value: string): Promise<void>;
+    removeItem(key: string): Promise<void>;
+    keys(): Promise<string[]>;
+    clear(): Promise<void>;
+  };
   export function split<T extends object, K extends readonly (keyof T)[]>(props: T, keys: K): [Pick<T, K[number]>, Omit<T, K[number]>];
   export function nativeModule<T extends object = Record<string, unknown>>(specifier: string): T;
   export function windowSize(): Size;

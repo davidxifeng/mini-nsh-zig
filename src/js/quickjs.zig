@@ -14,6 +14,8 @@ const reactive = core.reactive;
 const Core = core.Core;
 const UiContext = core.ui.UiContext;
 
+pub const Storage = @import("storage.zig");
+extern fn qjs_storage_string(out: *anyopaque, index: c_int, bytes: [*]const u8, len: usize) bool;
 extern fn qjs_system_dark() bool;
 const NshQjsRuntime = opaque {};
 const PluginLoader = *const fn () callconv(.c) ?*const anyopaque;
@@ -148,6 +150,7 @@ const NshJsHostCallbacks = extern struct {
     cancel: *const fn (?*anyopaque, u32, u8) callconv(.c) void,
     viewport: *const fn (?*anyopaque, [*]f32) callconv(.c) void,
     configure_window: *const fn (?*anyopaque, ?[*]const u8, usize, [*]const u8, usize, [*]const f32, u8) callconv(.c) c_int,
+    storage: *const fn (?*anyopaque, c_int, [*]const u8, usize, [*]const u8, usize, *anyopaque) callconv(.c) c_int,
     clock_ms: *const fn (?*anyopaque) callconv(.c) f64,
     native_start: *const fn (?*anyopaque, *anyopaque) callconv(.c) u64,
     native_wake: *const fn (?*anyopaque, u64) callconv(.c) void,
@@ -253,6 +256,8 @@ pub const QuickJsRuntime = struct {
     sources: ?*const core.diagnostic.Sources = null,
     theme_version: reactive.Signal(u64),
     scheme_version: reactive.Signal(u64),
+    storage: ?*Storage = null,
+    local_storage: Storage,
     native_tasks: std.AutoHashMapUnmanaged(u64, *anyopaque) = .empty,
     signals: std.ArrayList(reactive.Signal(u64)) = .empty,
 
@@ -263,6 +268,7 @@ pub const QuickJsRuntime = struct {
             .alloc = alloc,
             .graph = ui.graph,
             .core = ui.core,
+            .local_storage = .{ .alloc = alloc },
             .ui = ui,
             .qjs = undefined,
             .theme_version = try ui.graph.createSignal(u64, 0),
@@ -273,6 +279,7 @@ pub const QuickJsRuntime = struct {
             .cancel = cbCancel,
             .viewport = cbViewport,
             .configure_window = cbConfigureWindow,
+            .storage = cbStorage,
             .clock_ms = cbClock,
             .native_start = cbNativeStart,
             .native_wake = cbNativeWake,
@@ -345,6 +352,7 @@ pub const QuickJsRuntime = struct {
         self.core.tasks.deinit(self.alloc);
         self.edges.deinit(self.alloc);
         qjs_rt_destroy(self.qjs);
+        self.local_storage.deinit();
         self.signals.deinit(self.alloc);
         self.alloc.destroy(self);
     }
@@ -896,6 +904,34 @@ pub const QuickJsRuntime = struct {
             _ = self.native_tasks.remove(id);
             qjs_native_drop(task);
         }
+    }
+
+    fn cbStorage(userdata: ?*anyopaque, op: c_int, k: [*]const u8, kl: usize, v: [*]const u8, vl: usize, out: *anyopaque) callconv(.c) c_int {
+        const self = fromPtr(userdata);
+        const store = self.storage orelse &self.local_storage;
+        const key = k[0..kl];
+        switch (op) {
+            0 => if (store.get(key) catch return -1) |value| {
+                if (!qjs_storage_string(out, -1, value.ptr, value.len)) return -1;
+            },
+            3 => {
+                const keys = store.keys(self.alloc) catch return -1;
+                defer self.alloc.free(keys);
+                for (keys, 0..) |name, i| {
+                    if (!qjs_storage_string(out, @intCast(i), name.ptr, name.len)) return -1;
+                }
+            },
+            else => {
+                const change: Storage.Change = switch (op) {
+                    1 => .set,
+                    2 => .remove,
+                    4 => .clear,
+                    else => return -1,
+                };
+                store.update(change, key, v[0..vl]) catch |err| return if (err == error.StorageFull) 1 else -1;
+            },
+        }
+        return 0;
     }
 
     fn cbClock(userdata: ?*anyopaque) callconv(.c) f64 {
