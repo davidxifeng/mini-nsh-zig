@@ -6,6 +6,7 @@ typedef struct {
     MiniSet *set;
     const MiniExport *desc;
     JSValue proto;
+    void *adapter;
 } MiniType;
 struct MiniSet {
     JSContext *ctx;
@@ -238,10 +239,43 @@ bool qjs_native_poll(void *ptr, uint64_t id) {
     return true;
 }
 
+// Embedders may claim a synchronous namespace in one VM before loading
+// user code. Nothing is changed in the shared library or other runtimes.
+extern const char *nsh_adapter_invoke(void *, const char *, const char *, size_t, void *);
+static JSValue native_adapt(JSContext *ctx, MiniType *type, const char *name, int argc, JSValue *argv) {
+    HostResult result = {ctx, JS_UNDEFINED};
+    // Polling isOpen and takeRequests normally needs no argument conversion.
+    if (argc == 0) {
+        const char *error = nsh_adapter_invoke(type->adapter, name, "[]", 2, &result);
+        if (error) return JS_ThrowInternalError(ctx, "%s.%s: %s", type->desc->name, name, error);
+        return result.value;
+    }
+    JSValue args = JS_NewArray(ctx);
+    if (JS_IsException(args)) return args;
+    for (int i = 0; i < argc; i++) {
+        if (JS_SetPropertyUint32(ctx, args, i, JS_DupValue(ctx, argv[i])) < 0) {
+            JS_FreeValue(ctx, args);
+            return JS_EXCEPTION;
+        }
+    }
+    JSValue json = JS_JSONStringify(ctx, args, JS_UNDEFINED, JS_UNDEFINED);
+    JS_FreeValue(ctx, args);
+    if (JS_IsException(json)) return json;
+    size_t len;
+    const char *bytes = JS_ToCStringLen(ctx, &len, json);
+    JS_FreeValue(ctx, json);
+    if (!bytes) return JS_EXCEPTION;
+    const char *error = nsh_adapter_invoke(type->adapter, name, bytes, len, &result);
+    JS_FreeCString(ctx, bytes);
+    if (error) return JS_ThrowInternalError(ctx, "%s.%s: %s", type->desc->name, name, error);
+    return result.value;
+}
+
 static JSValue native_invoke(JSContext *ctx, JSValue self, int argc, JSValue *argv, int index, void *opaque) {
     MiniType *type = opaque;
     if (index < 0) return JS_ThrowTypeError(ctx, "%s has no public constructor", type->desc->name);
     const MiniMember *member = &type->desc->members[index];
+    if (type->adapter) return native_adapt(ctx, type, member->name, argc, argv);
     const MiniPlugin *plugin = type->set->plugin;
     MiniCall call = {&native_api, ctx, type->set, self, argv, (size_t)argc, type->set->context};
     if (!member->async) {
@@ -321,6 +355,33 @@ error:
     return JS_EXCEPTION;
 }
 
+static JSValue native_values(JSContext *ctx, const MiniPlugin *p);
+
+bool qjs_native_bind(NshQjsRuntime *rt, const char *module, const char *name, void *adapter) {
+    const MiniPlugin *plugin = native_lookup(module);
+    if (!plugin) return false;
+    size_t index = 0;
+    while (index < plugin->count && strcmp(plugin->exports[index].name, name)) ++index;
+    if (index == plugin->count) return false;
+    const MiniExport *e = &plugin->exports[index];
+    if (e->kind != 0 || !e->count) return false;
+    for (size_t i = 0; i < e->count; ++i)
+        if (e->members[i].async || e->members[i].kind != 1) return false;
+    JSValue values = native_values(rt->ctx, plugin);
+    if (JS_IsException(values)) {
+        JS_FreeValue(rt->ctx, JS_GetException(rt->ctx));
+        return false;
+    }
+    JS_FreeValue(rt->ctx, values);
+    for (MiniSet *s = rt->native_sets; s; s = s->next) {
+        if (s->plugin != plugin) continue;
+        if (s->types[index].adapter) return false;
+        s->types[index].adapter = adapter;
+        return true;
+    }
+    return false;
+}
+
 static JSValue native_values(JSContext *ctx, const MiniPlugin *p) {
     NshQjsRuntime *rt = get_rt(ctx);
     for (MiniSet *s = rt->native_sets; s; s = s->next)
@@ -344,7 +405,7 @@ static JSValue native_values(JSContext *ctx, const MiniPlugin *p) {
     s->values = JS_NewObjectProto(ctx, JS_NULL);
     if (JS_IsException(s->values)) goto fail;
     for (size_t i = 0; i < p->count; ++i) {
-        s->types[i] = (MiniType){s, &p->exports[i], p->exports[i].kind == 1 ? JS_NewObject(ctx) : JS_UNDEFINED};
+        s->types[i] = (MiniType){s, &p->exports[i], p->exports[i].kind == 1 ? JS_NewObject(ctx) : JS_UNDEFINED, NULL};
         if (JS_IsException(s->types[i].proto)) goto fail;
     }
     for (size_t i = 0; i < p->count; ++i) {

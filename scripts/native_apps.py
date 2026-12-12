@@ -146,12 +146,48 @@ def external_change(root, mode, source):
     assert (vault / "keep.md").read_text() == "草稿 # Incoming\n"
 
 
+def paired_settings(root, mode, source, packed):
+    """Use both original App.tsx entry points with live requests and isolated storage."""
+    print(f"== mymd paired engines {mode} ==", flush=True)
+    vault, data = root / "vault", root / "data"
+    vault.mkdir(parents=True)
+    data.mkdir()
+    (vault / "test.md").write_text("# document")
+    prefs = data / "storage.json"
+    prefs.write_text(json.dumps({"vault.root": str(vault), "prefs.locale": "en", "prefs.uiFontSize": "14"}))
+    window = dict(module="stoatmd/native", name="SettingsWindow", channel="settings", flag="settingsWindow")
+    flags = ["--headless", "--home-dir", root, "--data-dir", data, "--viewport", "1120x760",
+             "--host-window", json.dumps(window)]
+    ready = ["--await-native", "5000", "--expect-window-title", "StoatMD — vault"]
+    choose = ["--choose-menu", '{"path":["StoatMD","Settings…"]}']
+    child = ["--switch-engine", "child", "--await-native", "5000"]
+    parent = ["--switch-engine", "main", "--advance-ms", "55", "--await-native", "5000"]
+    mono = ["--expect-menu", '{"path":["View","Document colors","Monochrome"],"checked":true}']
+    run(*flags, mode, source, *ready, *choose, *child,
+        "--expect-id", "settings-window", "--expect-style", 'text:"Monochrome" fontBold false',
+        "--press-id", "render-mode-monochrome", "--press-id", "settings-tab-font",
+        "--press-id", "ui-font-size-inc", *parent, *mono,
+        *child, "--expect-id", "ui-font-size", "--expect-text", "15",
+        "--press-id", "settings-tab-appearance", "--expect-style", 'text:"Monochrome" fontBold true',
+        *parent, "--choose-menu", '{"path":["View","Document colors","Color"]}',
+        *child, "--expect-style", 'text:"Monochrome" fontBold false',
+        "--press-id", "settings-tab-font", "--key", "escape", *child, "--expect-no-id", "settings-window",
+        *parent, *choose, *child, "--expect-id", "settings-window", "--expect-no-id", "ui-font-size",
+        "--press-id", "render-mode-monochrome", *parent, *mono, *child)
+    saved = json.loads(prefs.read_text())
+    assert saved["prefs.uiFontSize"] == "15" and saved["prefs.renderMode"] == "monochrome"
+    run(*flags, "--bytecode", packed, *ready, *mono, *choose, *child,
+        "--expect-style", 'text:"Monochrome" fontBold true',
+        "--press-id", "settings-tab-font", "--expect-id", "ui-font-size", "--expect-text", "15")
+
+
 def full_notebook(directory):
     """Run the original app, including its menu, timers and native Rust Vault."""
     entry = args.mymd / "App.tsx"
     packed = directory / "mymd.nshbc"
     run("--compile", entry, "-o", packed)
     for mode, source in (("--tsx", entry), ("--bytecode", packed)):
+        paired_settings(directory / ("pair-" + mode[2:]), mode, source, packed)
         external_change(directory / ("watch-" + mode[2:]), mode, source)
         settings_window(directory / ("settings-" + mode[2:]), mode, source)
         print(f"== mymd notebook {mode} ==", flush=True)

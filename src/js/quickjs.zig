@@ -24,6 +24,22 @@ extern fn qjs_host_response(out: *anyopaque, json: [*]const u8, len: usize) bool
 extern fn qjs_storage_string(out: *anyopaque, index: c_int, bytes: [*]const u8, len: usize) bool;
 extern fn qjs_system_dark() bool;
 const NshQjsRuntime = opaque {};
+extern fn qjs_native_bind(rt: *NshQjsRuntime, module: [*:0]const u8, name: [*:0]const u8, adapter: *NativeAdapter) bool;
+
+/// The adapter and its context must live through runtime teardown. The
+/// arguments are a JSON array. A null slice returns JS undefined.
+pub const NativeAdapter = struct {
+    ptr: *anyopaque,
+    invoke: *const fn (*anyopaque, std.mem.Allocator, []const u8, []const u8) anyerror!?[]const u8,
+};
+
+export fn nsh_adapter_invoke(adapter: *NativeAdapter, name: [*:0]const u8, args: [*]const u8, len: usize, out: *anyopaque) ?[*:0]const u8 {
+    var arena = std.heap.ArenaAllocator.init(std.heap.c_allocator);
+    defer arena.deinit();
+    const result = adapter.invoke(adapter.ptr, arena.allocator(), std.mem.span(name), args[0..len]) catch |err| return @errorName(err).ptr;
+    if (result) |json| _ = qjs_host_response(out, json.ptr, json.len);
+    return null;
+}
 
 export fn nsh_observe_list(userdata: ?*anyopaque, id: u32, item: f32, area: f32) bool {
     QuickJsRuntime.fromPtr(userdata).core.pushOp(.{ .observe_list = .{ .id = id, .item = item, .area = area } }) catch return false;
@@ -1512,6 +1528,11 @@ pub const QuickJsRuntime = struct {
             _ = self.native_tasks.remove(id);
             qjs_native_drop(task);
         }
+    }
+
+    /// Bind an entire synchronous module export before evaluating the app.
+    pub fn bindNative(self: *QuickJsRuntime, module: [:0]const u8, name: [:0]const u8, adapter: *NativeAdapter) !void {
+        if (!qjs_native_bind(self.qjs, module, name, adapter)) return error.InvalidNativeBinding;
     }
 
     pub fn deliverHost(self: *QuickJsRuntime, event: []const u8, json: []const u8) !void {

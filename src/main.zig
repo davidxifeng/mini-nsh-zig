@@ -141,6 +141,8 @@ pub fn main(init: std.process.Init) !void {
     }
 
     var samples: std.ArrayList([*:0]const u8) = .empty;
+    const test_window = @import("test_window.zig");
+    var window_options: ?test_window.Options = null;
     var plan = ui_test.Plan{};
     var explicit_viewport = false;
     var viewport_w: f32 = 560;
@@ -214,6 +216,10 @@ pub fn main(init: std.process.Init) !void {
                 dirs.home = z;
                 dirs.home_files = true;
             } else if (plugin) dirs.plugin = z else dirs.data = z;
+        } else if (std.mem.eql(u8, args[i], "--host-window") and i + 1 < args.len) {
+            i += 1;
+            plan.smoke = true;
+            window_options = try std.json.parseFromSliceLeaky(test_window.Options, init.arena.allocator(), args[i], .{});
         } else if (std.mem.eql(u8, args[i], "--host-handlers") and i + 1 < args.len) {
             i += 1;
             plan.headless = true;
@@ -268,6 +274,9 @@ pub fn main(init: std.process.Init) !void {
             return error.InvalidArguments;
         }
     }
+    if (window_options == null) {
+        for (plan.steps.items) |step| if (step == .switch_engine) return error.HostWindowRequired;
+    } else if (js_path == null and bytecode_path == null) return error.NativeRuntimeRequired;
     if (plan.enabled() and (watch_mode or bench_path != null or compile_in != null or dump_js))
         return error.ConflictingTestOptions;
 
@@ -475,6 +484,8 @@ pub fn main(init: std.process.Init) !void {
             eng.core.tasks.virtual_ns = 0;
             eng.core.test_audio = plan.test_audio;
             eng.core.test_http_port = plan.test_http_port;
+            var channel = mini_nsh.js.WindowChannel{ .alloc = alloc, .name = if (window_options) |opt| opt.channel else "" };
+            defer channel.deinit();
             const runtime = try mini_nsh.js.quickjs.QuickJsRuntime.init(alloc, &eng.ui);
             defer runtime.deinit();
             ui_test.attach(eng, runtime);
@@ -484,11 +495,13 @@ pub fn main(init: std.process.Init) !void {
             runtime.storage = &storage;
             runtime.sources = &eng.sources;
             runtime.sink = sink;
+            if (window_options) |opt| try test_window.bind(&channel, .main, runtime, opt, arena);
             if (trace) |t| t.begin("initial", 0);
             runtime.evalBytecode(bytes) catch |err| {
                 if (backend) |b| try b.finishTest(plan.screenshot);
                 return err;
             };
+            if (window_options) |opt| return test_window.run(plan, eng, backend.?, runtime, &channel, opt, bytes, arena);
             return plan.run(eng, backend, runtime);
         }
 

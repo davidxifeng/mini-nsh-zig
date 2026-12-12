@@ -2390,9 +2390,9 @@ static int nsh_rt_module_init(JSContext* ctx, JSModuleDef* m) {
     return JS_SetModuleExportList(ctx, m, nsh_rt_module_funcs, sizeof(nsh_rt_module_funcs) / sizeof(nsh_rt_module_funcs[0]));
 }
 
+#include "qjs_host.inc"
 #include "qjs_native.inc"
 #include "qjs_storage.inc"
-#include "qjs_host.inc"
 #include "qjs_audio.inc"
 #include "qjs_http.inc"
 

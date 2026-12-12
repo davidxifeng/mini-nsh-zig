@@ -94,7 +94,8 @@ Build a full-featured, Zig-first UI framework inspired by [Native Shell](https:/
 - [x] Share one VM across secondary windows with independent layout roots, scoped cleanup and capability checks. Test Sakura Companion, Quick Ask and LivLiv Studio's GPU pet panel offscreen.
 - [x] Scope keyboard bindings, modal focus traversal, popover dismissal and context menus to the originating window. Check independent alert queues and cancellation on panel closure.
 - [x] Verify real mymd file notifications, editor reload and both save conflict outcomes with an external writer.
-- [ ] Connect mymd’s main and settings engines with asynchronous host replies. Verify preference changes across both windows and restart.
+- [x] Connect mymd’s main and settings engines offscreen with asynchronous host replies. Verify preference changes across both windows and restart.
+- [ ] Support interactive launch and shutdown of independent macOS engines, including window restoration and shared storage notifications.
 - [ ] Verify interactive Dock, tray, system shortcut conflicts, window close policies and live focus restoration. Add keyboard submenus in `nsh/base` and sheet detents.
 - [x] Parse Markdown into shared TextView documents and render selectable blocks, links, local images and code actions on macOS. Check the original mymd models and Sakura MarkdownView.
 - [x] Reuse stable paragraphs across streaming updates. Trace parsed bytes and verify scrolling through 2,000 blocks without further parsing.

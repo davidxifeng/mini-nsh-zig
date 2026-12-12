@@ -11,6 +11,7 @@ pub const js = struct {
     pub const project = @import("js/project.zig");
     pub const runtime = @import("js/runtime.zig");
     pub const quickjs = @import("js/quickjs.zig");
+    pub const WindowChannel = @import("js/window_channel.zig");
 };
 pub const tsx = @import("tsx/compiler.zig");
 
@@ -2843,4 +2844,8 @@ test "deferred host calls settle once on the engine, bound the queue and release
     }
     try testing.expectEqual(1025, handler.cancelled);
     try testing.expect(eng.core.tasks.deadline() == null);
+}
+
+test {
+    _ = js.WindowChannel;
 }

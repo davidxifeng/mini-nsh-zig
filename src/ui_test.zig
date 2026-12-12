@@ -42,6 +42,7 @@ pub const Step = union(enum) {
     await_text: []const u8,
     await_alert: []const u8,
     await_native: []const u8,
+    switch_engine: []const u8,
     advance_ms: []const u8,
     next_frame: []const u8,
     scroll_id: []const u8,
@@ -58,6 +59,7 @@ pub const Step = union(enum) {
     expect_absent: []const u8,
 
     pub fn option(arg: []const u8) ?std.meta.Tag(Step) {
+        if (std.mem.eql(u8, arg, "--switch-engine")) return .switch_engine;
         if (std.mem.eql(u8, arg, "--editor")) return .editor;
         if (std.mem.eql(u8, arg, "--select-text")) return .select_text;
         if (std.mem.eql(u8, arg, "--expect-label")) return .expect_label;
@@ -133,7 +135,7 @@ pub const Plan = struct {
     }
 
     pub fn run(self: Plan, eng: *core.engine.Engine, native: ?*macos.MacosBackend, runtime: ?*mini.js.quickjs.QuickJsRuntime) !void {
-        const initial = self.execute(eng, native, runtime) catch |err| {
+        const initial = self.execute(eng, native, runtime, self.steps.items) catch |err| {
             if (native) |b| if (err == error.JsCallbackFailed) try b.finishTest(self.screenshot);
             return err;
         };
@@ -175,8 +177,9 @@ pub const Plan = struct {
         }
     }
 
-    fn execute(self: Plan, eng: *core.engine.Engine, native: ?*macos.MacosBackend, runtime: ?*mini.js.quickjs.QuickJsRuntime) !core.mount.CommitStats {
-        for (self.steps.items) |step| {
+    pub fn execute(self: Plan, eng: *core.engine.Engine, native: ?*macos.MacosBackend, runtime: ?*mini.js.quickjs.QuickJsRuntime, steps: []const Step) !core.mount.CommitStats {
+        for (steps) |step| {
+            if (step == .switch_engine) return error.HostWindowRequired;
             if (step == .next_frame) eng.core.paced_lists = true;
         }
         var touch_root: ops.NodeId = ops.ROOT_ID;
@@ -185,7 +188,7 @@ pub const Plan = struct {
         const initial = try eng.commitAndSubmit();
         if (runtime) |rt| try rt.checkCallbacks();
 
-        for (self.steps.items) |step| {
+        for (steps) |step| {
             if (native) |surface| try drainEdits(eng, surface, runtime);
             if (native) |surface| if (surface.test_cancel) |cancel| {
                 surface.test_cancel = null;
