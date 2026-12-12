@@ -120,6 +120,38 @@ export fn nsh_gpu_source(len: *usize) [*:0]const u8 {
     return source.ptr;
 }
 
+export fn nsh_http_source(len: *usize) [*:0]const u8 {
+    const source = @embedFile("standard/http.js");
+    len.* = source.len;
+    return source.ptr;
+}
+
+const NetworkRules = @import("../core/network.zig").Rules;
+const no_http = NetworkRules{};
+
+// The native session borrows only immutable archive data. It disconnects
+// its delegate under lock before this VM and its Store are released.
+export fn nsh_http_setup(userdata: ?*anyopaque, id: *u64, test_port: *i32) ?*const NetworkRules {
+    const rt = QuickJsRuntime.fromPtr(userdata);
+    id.* = QuickJsRuntime.next_task.fetchAdd(1, .monotonic);
+    test_port.* = if (rt.core.tasks.virtual_ns != null) rt.core.test_http_port else -1;
+    if (rt.core.native_wake == null or rt.sink == null) return &no_http;
+    const store = rt.core.assets orelse return null;
+    if (store.desktop == null and store.network_config == null) return null;
+    return &store.network;
+}
+
+export fn nsh_http_granted(rules: ?*const NetworkRules, method: [*:0]const u8, scheme: [*:0]const u8, host: [*:0]const u8, port: u16, path: [*:0]const u8) bool {
+    const policy = rules orelse return true;
+    return policy.allows(.{
+        .method = std.mem.span(method),
+        .scheme = std.mem.span(scheme),
+        .host = std.mem.span(host),
+        .port = port,
+        .path = std.mem.span(path),
+    });
+}
+
 export fn nsh_codec_source(len: *usize) [*:0]const u8 {
     const source = @embedFile("standard/codecs.js");
     len.* = source.len;
@@ -407,6 +439,8 @@ extern fn qjs_rt_take_callback_failure(rt: *NshQjsRuntime) c_int;
 extern fn qjs_rt_shell(rt: *NshQjsRuntime, data: [*]const u8, len: usize) void;
 extern fn qjs_rt_menu(rt: *NshQjsRuntime, popup: bool, tag: u32) void;
 extern fn qjs_rt_drain_jobs(rt: *NshQjsRuntime) void;
+extern fn qjs_http_pending(rt: *NshQjsRuntime) bool;
+extern fn qjs_http_poll(rt: *NshQjsRuntime, id: u64) bool;
 extern fn qjs_rt_destroy(rt: *NshQjsRuntime) void;
 extern fn qjs_rt_eval_module(
     rt: *NshQjsRuntime,
@@ -1329,7 +1363,7 @@ pub const QuickJsRuntime = struct {
     var next_task = std.atomic.Value(u64).init(1);
 
     pub fn hasPendingNative(self: *QuickJsRuntime) bool {
-        return self.native_tasks.count() != 0 or self.file_service.pending.count() != 0 or self.desktop.tasks.count() != 0 or self.popup_id != 0;
+        return qjs_http_pending(self.qjs) or self.native_tasks.count() != 0 or self.file_service.pending.count() != 0 or self.desktop.tasks.count() != 0 or self.popup_id != 0;
     }
 
     fn desktopReply(ptr: *anyopaque, reply: core.desktop.Reply) void {
@@ -1436,7 +1470,7 @@ pub const QuickJsRuntime = struct {
 
     fn pollNative(ptr: *anyopaque, id: u64) void {
         const self = fromPtr(ptr);
-        if (self.file_service.poll(id)) {
+        if (qjs_http_poll(self.qjs, id) or self.file_service.poll(id)) {
             qjs_rt_drain_jobs(self.qjs);
             return;
         }

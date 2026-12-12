@@ -65,6 +65,9 @@ struct NshQjsRuntime {
     void* userdata;
 
     void *audio;
+    void *http;
+    uint64_t http_wake;
+    JSValue http_api, http_handler;
     MiniSet *native_sets;
     JSClassID native_class_id;
     JSClassID hash_class_id;
@@ -2359,6 +2362,7 @@ static int nsh_rt_module_init(JSContext* ctx, JSModuleDef* m) {
 #include "qjs_storage.inc"
 #include "qjs_host.inc"
 #include "qjs_audio.inc"
+#include "qjs_http.inc"
 
 static const JSCFunctionListEntry nsh_module_funcs[] = {
 #include "nsh_exports.inc"
@@ -2506,6 +2510,7 @@ NshQjsRuntime* qjs_rt_create(const NshJsHostCallbacks* cbs, void* userdata, size
     rt->scope = JS_NULL;
     rt->channel = JS_UNDEFINED;
     rt->locale = JS_UNDEFINED;
+    rt->http_api = rt->http_handler = JS_UNDEFINED;
     rt->codecs = JS_UNDEFINED;
     rt->picker = JS_UNDEFINED;
     for (int i = 0; i < NshPointerPhaseCount; i++) rt->touch_handlers[i] = JS_UNDEFINED;
@@ -2546,6 +2551,7 @@ NshQjsRuntime* qjs_rt_create(const NshJsHostCallbacks* cbs, void* userdata, size
     JS_SetHostPromiseRejectionTracker(rt->js_rt, track_rejection, rt);
 
     JSValue global = JS_GetGlobalObject(rt->ctx);
+    JS_SetPropertyFunctionList(rt->ctx, global, http_globals, sizeof(http_globals) / sizeof(http_globals[0]));
     JS_SetPropertyFunctionList(rt->ctx, global, codec_globals, sizeof(codec_globals) / sizeof(codec_globals[0]));
     JS_SetPropertyFunctionList(rt->ctx, global, task_functions, sizeof(task_functions) / sizeof(task_functions[0]));
     JSValue original = JS_GetPropertyStr(rt->ctx, global, "performance");
@@ -2565,6 +2571,7 @@ NshQjsRuntime* qjs_rt_create(const NshJsHostCallbacks* cbs, void* userdata, size
 void qjs_rt_destroy(NshQjsRuntime* rt) {
     if (!rt) return;
 #if TARGET_OS_OSX
+    if (rt->http) nsh_http_destroy(rt->http);
     if (rt->audio) nsh_audio_destroy(rt->audio);
 #endif
     for (size_t i = 0; i < rt->lists_len; i++) {
@@ -2582,6 +2589,8 @@ void qjs_rt_destroy(NshQjsRuntime* rt) {
     finish_measurements(rt, false);
     JS_FreeValue(rt->ctx, rt->channel);
     JS_FreeValue(rt->ctx, rt->locale);
+    JS_FreeValue(rt->ctx, rt->http_handler);
+    JS_FreeValue(rt->ctx, rt->http_api);
     JS_FreeValue(rt->ctx, rt->codecs);
     JS_FreeValue(rt->ctx, rt->picker);
     for (int i = 0; i < NshPointerPhaseCount; i++) JS_FreeValue(rt->ctx, rt->touch_handlers[i]);

@@ -111,6 +111,7 @@ pub fn build(b: *std.Build) void {
     if (target.result.os.tag.isDarwin()) quickjs_mod.linkFramework("CoreFoundation", .{});
     if (target.result.os.tag == .macos) {
         quickjs_mod.linkFramework("ImageIO", .{});
+        quickjs_mod.addCSourceFile(.{ .file = b.path("src/platform/apple/http.m"), .flags = &.{ "-fobjc-arc", "-fblocks" } });
         quickjs_mod.linkFramework("AVFoundation", .{});
         quickjs_mod.linkFramework("AudioToolbox", .{});
         quickjs_mod.linkFramework("Foundation", .{});

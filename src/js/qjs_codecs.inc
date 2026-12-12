@@ -84,5 +84,4 @@ static const JSCFunctionListEntry codec_globals[] = {
     JS_CGETSET_MAGIC_DEF("TextDecoder", js_codec, NULL, 2),
     JS_CGETSET_MAGIC_DEF("Blob", js_codec, NULL, 3),
     JS_CGETSET_MAGIC_DEF("File", js_codec, NULL, 4),
-    JS_CGETSET_MAGIC_DEF("fetch", js_codec, NULL, 6),
 };

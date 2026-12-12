@@ -13,6 +13,10 @@ async function run() {
   const response = await fetch(path.replace("asset:", "ASSET:") + "?v=3#tag");
   check(response.ok && response.status === 200 && response.url === path + "?v=3", "response URL");
   check(response.headers.get("Content-Type") === "application/json", "type");
+  check(response instanceof Response && response.headers instanceof Headers, "shared response API");
+  const stream = response.clone().body!.getReader();
+  check(!(await stream.read()).done && (await stream.read()).done, "asset stream");
+  stream.releaseLock();
   const copy = response.clone();
   const bytes = await response.bytes();
   bytes.fill(0);

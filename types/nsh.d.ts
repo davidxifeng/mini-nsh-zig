@@ -12,27 +12,96 @@ declare function clearInterval(id: number | undefined): void;
 declare function queueMicrotask(callback: () => void): void;
 declare function requestAnimationFrame(callback: (time: number) => void): number;
 declare function cancelAnimationFrame(id: number | undefined): void;
-/** Reads a bundled asset:/ URL. No filesystem or network fallback. */
-declare function fetch(input: string, init?: {method?: string}): Promise<NshAssetResponse>;
-interface NshAssetResponse {
-  readonly url: string;
-  readonly status: number;
-  readonly statusText: string;
-  readonly ok: boolean;
-  readonly redirected: boolean;
+/** macOS HTTP transport and bundled assets. Match existing DOM declarations
+ * when applications type-check with lib.dom as well as the NSH types. */
+interface AbortSignal {
+  readonly aborted: boolean;
+  readonly reason: any;
+  throwIfAborted(): void;
+  addEventListener(type: "abort", fn: (event: {type: string; target: AbortSignal}) => void, options?: {once?: boolean}): void;
+  removeEventListener(type: "abort", fn: (event: {type: string; target: AbortSignal}) => void): void;
+}
+declare var AbortSignal: typeof globalThis extends {onmessage: any; AbortSignal: infer T} ? T : {
+  prototype: AbortSignal;
+  abort(reason?: any): AbortSignal;
+  timeout(ms: number): AbortSignal;
+  any(signals: AbortSignal[]): AbortSignal;
+};
+interface AbortController { readonly signal: AbortSignal; abort(reason?: any): void }
+declare var AbortController: typeof globalThis extends {onmessage: any; AbortController: infer T} ? T : {prototype: AbortController; new(): AbortController};
+interface DOMException extends Error { readonly code: number }
+declare var DOMException: typeof globalThis extends {onmessage: any; DOMException: infer T} ? T : {prototype: DOMException; new(message?: string, name?: string): DOMException};
+type NshHeadersInit = Headers | Record<string, string> | [string, string][];
+interface Headers {
+  get(key: string): string | null;
+  has(key: string): boolean;
+  set(key: string, value: string): void;
+  append(key: string, value: string): void;
+  delete(key: string): void;
+  forEach(fn: (value: string, name: string, headers: Headers) => void, receiver?: any): void;
+  entries(): IterableIterator<[string, string]>;
+  keys(): IterableIterator<string>;
+  values(): IterableIterator<string>;
+  [Symbol.iterator](): IterableIterator<[string, string]>;
+}
+declare var Headers: typeof globalThis extends {onmessage: any; Headers: infer T} ? T : {prototype: Headers; new(init?: NshHeadersInit): Headers};
+interface ReadableStreamDefaultReader<R = any> {
+  read(): Promise<{done: false; value: R} | {done: true; value?: undefined}>;
+  cancel(reason?: any): Promise<void>;
+  releaseLock(): void;
+}
+interface ReadableStream<R = any> {
+  readonly locked: boolean;
+  getReader(): ReadableStreamDefaultReader<R>;
+  cancel(reason?: any): Promise<void>;
+  [Symbol.asyncIterator](): AsyncIterableIterator<R>;
+}
+interface Body {
   readonly bodyUsed: boolean;
-  readonly headers: Iterable<[string, string]> & {
-    get(key: string): string | null;
-    has(key: string): boolean;
-    entries(): IterableIterator<[string, string]>;
-  };
-  clone(): NshAssetResponse;
+  readonly body: ReadableStream<Uint8Array<ArrayBuffer>> | null;
   arrayBuffer(): Promise<ArrayBuffer>;
   bytes(): Promise<Uint8Array<ArrayBuffer>>;
   text(): Promise<string>;
   json(): Promise<any>;
   blob(): Promise<Blob>;
 }
+type NshBodyInit = string | ArrayBuffer | ArrayBufferView | Blob;
+interface NshRequestInit {
+  method?: string;
+  body?: NshBodyInit | null;
+  headers?: NshHeadersInit;
+  redirect?: "manual" | "follow" | "error";
+  signal?: AbortSignal | null;
+}
+interface Request extends Body {
+  readonly method: string;
+  readonly url: string;
+  readonly signal: AbortSignal;
+  readonly headers: Headers;
+  readonly redirect: "manual" | "follow" | "error";
+  clone(): Request;
+}
+declare var Request: typeof globalThis extends {onmessage: any; Request: infer T} ? T : {
+  prototype: Request;
+  new(input: string | Request, init?: NshRequestInit): Request;
+};
+interface NshResponseInit { status?: number; statusText?: string; headers?: NshHeadersInit }
+interface Response extends Body {
+  readonly url: string;
+  readonly status: number;
+  readonly statusText: string;
+  readonly ok: boolean;
+  readonly redirected: boolean;
+  readonly headers: Headers;
+  clone(): Response;
+}
+declare var Response: typeof globalThis extends {onmessage: any; Response: infer T} ? T : {
+  prototype: Response;
+  new(body?: NshBodyInit | null, init?: NshResponseInit): Response;
+  json(value: any, init?: NshResponseInit): Response;
+};
+type NshAssetResponse = Response;
+declare function fetch(input: string | Request, init?: NshRequestInit): Promise<Response>;
 interface Performance { now(): number; readonly timeOrigin: number }
 declare var performance: Performance;
 

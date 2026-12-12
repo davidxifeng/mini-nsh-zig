@@ -1,0 +1,94 @@
+"""Exercise real URLSession requests against a private, ephemeral loopback server."""
+import json
+import os
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+import subprocess
+import tempfile
+import threading
+
+repo = Path(__file__).resolve().parents[1]
+binary = Path(os.environ.get("MINI_NSH_BIN", repo / "zig-out/bin/mini-nsh-zig")).resolve()
+
+
+class Gateway(BaseHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
+
+    def reply(self, body, status=200, **headers):
+        self.send_response(status)
+        for name, value in headers.items():
+            self.send_header(name, value)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_POST(self):
+        self.server.requests.append(self.path)
+        raw = self.rfile.read(int(self.headers["Content-Length"]))
+        if self.path == "/echo":
+            value = {"value": raw.decode(), "header": self.headers.get("X-Test")}
+            self.reply(json.dumps(value).encode(), 201, **{"X-Reply": "ok"})
+        else:
+            self.reply(b"unexpected request", 400)
+
+    def do_GET(self):
+        self.server.requests.append(self.path)
+        if self.path == "/api/deny":
+            self.reply(b"", 302, Location="/secret")
+        elif self.path == "/api/redirect":
+            self.reply(b"", 302, Location="/api/ok")
+        elif self.path == "/api/ok":
+            self.reply(b"yes")
+        elif self.path == "/api/release":
+            self.server.release.set()
+            self.reply(b"yes")
+        elif self.path == "/api/big":
+            self.reply(b"Q" * (3 << 20))
+        elif self.path in ("/api/stream", "/api/abort"):
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream")
+            self.end_headers()
+            self.wfile.write(b"start\xe8")
+            if self.path == "/api/abort":
+                self.connection.settimeout(5)
+                if self.connection.recv(1) == b"":
+                    self.server.aborted.set()
+            elif self.server.release.wait(5):
+                self.wfile.write(b"\x8a\xb1end")
+        else:
+            self.reply(b"missing", 404)
+
+
+def run(*args):
+    subprocess.run([binary, *args], timeout=20, check=True)
+
+
+def exercise(server, root):
+    port = str(server.server_port)
+    entry = repo / "tests/compat/Http/App.tsx"
+    packed = root / "http.nshbc"
+    run("--compile", entry, "-o", packed)
+    for mode, source in [("--tsx", entry), ("--bytecode", packed)]:
+        server.requests = []
+        server.release = threading.Event()
+        server.aborted = threading.Event()
+        flags = ["--headless", mode, source]
+        params = {"base": "http://127.0.0.1:" + port}
+        run(*flags, "--host-params", json.dumps(params), "--expect-text", "offline")
+        assert not server.requests
+        params["online"] = True
+        run(*flags, "--test-http-port", port, "--host-params", json.dumps(params),
+            "--await-native", "11000", "--expect-text", "network passed")
+        assert server.aborted.wait(2)
+        assert server.requests == ["/echo", "/api/deny", "/api/deny", "/api/redirect", "/api/ok",
+                                   "/api/error", "/api/stream", "/api/release", "/api/big", "/api/abort"], server.requests
+
+
+if __name__ == "__main__":
+    with tempfile.TemporaryDirectory() as folder, ThreadingHTTPServer(("127.0.0.1", 0), Gateway) as gateway:
+        threading.Thread(target=gateway.serve_forever, daemon=True).start()
+        try:
+            exercise(gateway, Path(folder))
+        finally:
+            gateway.shutdown()

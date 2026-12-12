@@ -97,6 +97,7 @@ pub const Step = union(enum) {
 };
 
 pub const Plan = struct {
+    test_http_port: u16 = 0,
     test_audio: bool = false,
     headless: bool = false,
     smoke: bool = false,

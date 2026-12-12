@@ -170,6 +170,12 @@ pub fn main(init: std.process.Init) !void {
         } else if (std.mem.eql(u8, args[i], "--next-frame")) {
             plan.headless = true;
             try plan.steps.append(alloc, .{ .next_frame = "" });
+        } else if (std.mem.eql(u8, args[i], "--test-http-port")) {
+            i += 1;
+            if (i >= args.len) return error.MissingTestArgument;
+            plan.test_http_port = try std.fmt.parseInt(u16, args[i], 10);
+            if (plan.test_http_port == 0) return error.InvalidTestPort;
+            plan.headless = true;
         } else if (std.mem.eql(u8, args[i], "--test-audio")) {
             plan.headless = true;
             plan.test_audio = true;
@@ -464,6 +470,7 @@ pub fn main(init: std.process.Init) !void {
             eng.core.test_ids = .empty;
             eng.core.tasks.virtual_ns = 0;
             eng.core.test_audio = plan.test_audio;
+            eng.core.test_http_port = plan.test_http_port;
             const runtime = try mini_nsh.js.quickjs.QuickJsRuntime.init(alloc, &eng.ui);
             defer runtime.deinit();
             ui_test.attach(eng, runtime);

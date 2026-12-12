@@ -181,45 +181,6 @@
     m4a: "audio/mp4", aac: "audio/aac", wav: "audio/wav", ogg: "audio/ogg", oga: "audio/ogg", opus: "audio/ogg",
     flac: "audio/flac", aif: "audio/aiff", aiff: "audio/aiff", caf: "audio/x-caf",
   };
-  class AssetHeaders {
-    #values;
-    constructor(type, size) {
-      this.#values = new Map([["content-length", String(size)], ["content-type", type]]);
-    }
-    get(key) { return this.#values.get(String(key).toLowerCase()) ?? null; }
-    has(key) { return this.get(key) !== null; }
-    entries() { return this.#values.entries(); }
-    [Symbol.iterator]() { return this.entries(); }
-  }
-  class AssetResponse {
-    #used = false;
-    #blob;
-    constructor(url, headers, blob) {
-      this.url = url;
-      this.headers = headers;
-      this.#blob = blob;
-      Object.freeze(this);
-    }
-    get status() { return 200; }
-    get statusText() { return "OK"; }
-    get ok() { return true; }
-    get redirected() { return false; }
-    get bodyUsed() { return this.#used; }
-    clone() {
-      if (this.#used) throw TypeError("body already consumed");
-      return new AssetResponse(this.url, this.headers, this.#blob);
-    }
-    async blob() {
-      if (this.#used) throw TypeError("body already consumed");
-      if (!this.#blob) return new Blob([]);
-      this.#used = true;
-      return this.#blob;
-    }
-    async bytes() { return (await this.blob()).bytes(); }
-    async arrayBuffer() { return (await this.blob()).arrayBuffer(); }
-    async text() { return (await this.blob()).text(); }
-    async json() { return JSON.parse(await this.text()); }
-  }
   async function fetch(input, init = {}) {
     const url = String(input).split("#", 1)[0].replace(/^asset:/i, "asset:");
     if (!url.startsWith("asset:/")) throw TypeError("fetch only supports bundled asset:/ URLs");
@@ -235,7 +196,7 @@
     const ext = path.match(/\.([^./]+)$/)?.[1].toLowerCase();
     const type = Object.hasOwn(types, ext) ? types[ext] : "application/octet-stream";
     const blob = method === "HEAD" ? null : new Blob([], {size, type, [native]: (at, n) => asset(path, at, n)});
-    return new AssetResponse(url, new AssetHeaders(type, size), blob);
+    return {url, headers:{"content-length":String(size),"content-type":type}, blob};
   }
   return {Buffer, TextEncoder, TextDecoder, Blob, File, nativeFile, fetch};
 })
