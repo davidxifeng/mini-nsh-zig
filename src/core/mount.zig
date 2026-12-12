@@ -205,6 +205,9 @@ pub const MountSink = struct {
     pub const VTable = struct {
         desktop: bool = false,
         native_editor: bool = false,
+        /// Optional startup hint. The actual input still arrives via the
+        /// normal batch, with its final props, frame and owner.
+        prepare_multiline: ?*const fn (*anyopaque) void = null,
         submit: *const fn (ptr: *anyopaque, batch: MountBatch) void,
         report: ?*const fn (*anyopaque, ErrorStage, []const u8) void = null,
     };

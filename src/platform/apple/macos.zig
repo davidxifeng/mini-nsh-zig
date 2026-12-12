@@ -81,6 +81,8 @@ const MountWork = struct {
 };
 
 const macos_c = struct {
+    extern fn macos_prepare_multiline(surface: *NshMacSurface) void;
+    extern fn macos_discard_multiline(surface: *NshMacSurface) bool;
     extern fn macos_view_set_zoom(surface: *NshMacSurface, id: u32, w: f32, h: f32, view: *const core.zoom.View) void;
     extern fn macos_test_zoom(surface: *NshMacSurface, id: u32, factor: f32, x: f32, y: f32, view: *core.zoom.View) bool;
     extern fn macos_finish_transitions(surface: *NshMacSurface) void;
@@ -267,6 +269,8 @@ pub const MacosBackend = struct {
     pending_error: ?struct { stage: mount.ErrorStage, text: []u8 } = null,
     pending_batches: std.ArrayList(mount.MountBatch) = .empty,
     drain_scheduled: bool = false,
+    input_hint: enum { initial, requested, done } = .initial,
+    prepared_input: bool = false,
     closed: bool = false,
 
     pub const Hook = struct { ptr: *anyopaque, run: *const fn (*anyopaque) void };
@@ -348,7 +352,7 @@ pub const MacosBackend = struct {
     pub fn sink(self: *MacosBackend) mount.MountSink {
         return .{
             .ptr = self,
-            .vtable = &.{ .desktop = true, .native_editor = true, .submit = submitImpl, .report = reportImpl },
+            .vtable = &.{ .desktop = true, .native_editor = true, .prepare_multiline = prepareMultiline, .submit = submitImpl, .report = reportImpl },
         };
     }
 
@@ -483,6 +487,21 @@ pub const MacosBackend = struct {
         self.scheduleLocked();
     }
 
+    // TextKit's process-wide initialization is costly. Start building the
+    // first real editor while the engine is still evaluating and laying out
+    // the tree. Never allocate a speculative editor on the engine thread.
+    fn prepareMultiline(ptr: *anyopaque) void {
+        const self: *MacosBackend = @ptrCast(@alignCast(ptr));
+        if (self.offscreen and !self.threaded_test) return;
+        _ = std.c.pthread_mutex_lock(&self.pending_mu);
+        if (self.closed or self.input_hint != .initial) {
+            _ = std.c.pthread_mutex_unlock(&self.pending_mu);
+            return;
+        }
+        self.input_hint = .requested;
+        self.scheduleLocked();
+    }
+
     fn submitImpl(ptr: *anyopaque, batch: mount.MountBatch) void {
         const self: *MacosBackend = @ptrCast(@alignCast(ptr));
         var te = AppleTextEngine{};
@@ -558,11 +577,24 @@ pub const MacosBackend = struct {
             return;
         }
         const pending_error = self.pending_error;
+        const prepare = self.input_hint == .requested and self.pending_batches.items.len == 0 and pending_error == null;
+        self.input_hint = .done;
         self.pending_error = null;
         var local = self.pending_batches;
         self.pending_batches = .empty;
         _ = std.c.pthread_mutex_unlock(&self.pending_mu);
         defer local.deinit(self.alloc);
+
+        // This dispatch may be a hint only. In particular it must never
+        // present the initial window or run the secondary window hook.
+        if (prepare) {
+            const trace = self.engine_ptr.?.trace != null;
+            const start = if (trace) core.trace.now() else 0;
+            macos_c.macos_prepare_multiline(self.surface);
+            self.prepared_input = true;
+            if (trace) std.debug.print("[trace] prepare_multiline_us={d}\n", .{(core.trace.now() -| start) / 1000});
+            return;
+        }
 
         var te = AppleTextEngine{};
         for (local.items) |*batch| {
@@ -786,6 +818,11 @@ pub const MacosBackend = struct {
             if (trace_draw) work.report(batch.trace.id, desktop_start, finish);
             if ((batch.wants_frame or batch.stats.deferred_rows > 0) and !self.offscreen) macos_c.macos_request_frame(self.surface, onFrameCb);
             batch.deinit(te.engine());
+        }
+        if (self.prepared_input) {
+            const unused = macos_c.macos_discard_multiline(self.surface);
+            self.prepared_input = false;
+            if (self.engine_ptr.?.trace != null) std.debug.print("[trace] prepared_multiline_used={}\n", .{!unused});
         }
         if (pending_error) |e| {
             defer self.alloc.free(e.text);

@@ -282,38 +282,62 @@ static void layout_input(NshHostView *v) {
     queue_input_layout(v);
 }
 
+static NSScrollView *new_input_area(NSRect bounds) {
+    NSScrollView *scroll = [[NshEditorScroll alloc] initWithFrame:bounds];
+    scroll.drawsBackground = NO;
+    scroll.borderType = NSNoBorder;
+    scroll.automaticallyAdjustsContentInsets = NO;
+    scroll.hasVerticalScroller = YES;
+    scroll.autohidesScrollers = YES;
+    scroll.scrollerStyle = NSScrollerStyleOverlay;
+    NshFieldEditor *area = [[NshFieldEditor alloc] initWithFrame:scroll.bounds];
+    area.richText = NO;
+    area.importsGraphics = NO;
+    area.drawsBackground = NO;
+    area.allowsUndo = YES;
+    area.verticallyResizable = YES;
+    area.horizontallyResizable = NO;
+    area.maxSize = NSMakeSize(CGFLOAT_MAX,CGFLOAT_MAX);
+    area.autoresizingMask = NSViewWidthSizable;
+    area.textContainer.lineFragmentPadding = 0;
+    area.textContainerInset = NSZeroSize;
+    scroll.documentView = area;
+    return scroll;
+}
+
+// The detached control has no text, delegate, window or first responder.
+// It is consumed by a multiline field or released after the initial batch.
+void macos_prepare_multiline(NshMacSurface *s) {
+    s->preparedInput = new_input_area(NSMakeRect(0,0,100,40));
+}
+
+bool macos_discard_multiline(NshMacSurface *s) {
+    BOOL unused = s->preparedInput != nil;
+    s->preparedInput = nil;
+    return unused;
+}
+
 static void configure_input_area(NshHostView *v) {
     NSTextField *field = v.textField;
     BOOL multi = v.inputFlags & NshMultiline;
     if (multi && !v.inputArea) {
-        NSScrollView *scroll = [[NshEditorScroll alloc] initWithFrame:v.bounds];
-        scroll.drawsBackground = NO;
-        scroll.borderType = NSNoBorder;
-        scroll.automaticallyAdjustsContentInsets = NO;
-        scroll.hasVerticalScroller = YES;
-        scroll.autohidesScrollers = YES;
-        scroll.scrollerStyle = NSScrollerStyleOverlay;
-        NshFieldEditor *area = [[NshFieldEditor alloc] initWithFrame:scroll.bounds];
+        NSScrollView *scroll = v.surfacePtr->preparedInput ?: new_input_area(v.bounds);
+        v.surfacePtr->preparedInput = nil;
+        NshFieldEditor *area = scroll.documentView;
         area.host = v;
-        area.richText = NO;
-        area.importsGraphics = NO;
-        area.drawsBackground = NO;
-        area.allowsUndo = YES;
-        area.verticallyResizable = YES;
-        area.horizontallyResizable = NO;
-        area.maxSize = NSMakeSize(CGFLOAT_MAX,CGFLOAT_MAX);
-        area.autoresizingMask = NSViewWidthSizable;
-        area.textContainer.lineFragmentPadding = 0;
-        area.textContainerInset = NSZeroSize;
         area.font = field.font;
         area.textColor = field.textColor;
-        area.string = field.stringValue;
-        area.selectedRange = NSMakeRange(area.string.length,0);
+        // The new editor already has empty storage and a caret at zero.
+        // Replacing an empty string still enters TextKit's full edit path.
+        NSString *initial = field.stringValue;
+        if (initial.length) {
+            area.string = initial;
+            area.selectedRange = NSMakeRange(initial.length,0);
+        }
         area.accessibilityLabel = field.accessibilityLabel;
         area.accessibilityHelp = field.accessibilityHelp;
         area.delegate = v;
         field.hidden = YES;
-        scroll.documentView = area;
         v.inputArea = area;
         [v addSubview:scroll];
     } else if (!multi && v.inputArea) {

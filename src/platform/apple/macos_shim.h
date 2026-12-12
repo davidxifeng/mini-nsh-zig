@@ -137,6 +137,8 @@ void macos_view_set_events(
     const NshAccessibility *access,
     const NshChoiceLinks *links
 );
+void macos_prepare_multiline(NshMacSurface *);
+bool macos_discard_multiline(NshMacSurface *);
 void macos_view_set_input_value(NshMacSurface* surface, uint32_t node_id, const char* text, size_t len);
 void macos_view_set_input_placeholder(NshMacSurface* surface, uint32_t node_id, const char* text, size_t len);
 void macos_view_set_input_max_length(NshMacSurface* surface, uint32_t node_id, uint32_t max_length);

@@ -219,7 +219,7 @@ def threaded_settings(root):
         data = root / mode[2:]
         data.mkdir()
         run("--headless", mode, source, "--data-dir", data, "--home-dir", root,
-            "--app-window", json.dumps(window), "--host-params", '{"pairedSmoke":true}',
+            "--app-window", json.dumps(window), "--host-params", '{"multilineSmoke":true}',
             "--await-child-close", "5000")
         assert json.loads((data / "storage.json").read_text()) == {"key": "桜"}
 

@@ -323,6 +323,8 @@ Medians from five processes per app on Apple M3, macOS 27.0.1, ReleaseFast runti
 
 For untraced startup comparisons, use `python3 scripts/bench_bundles.py zig-out/apps --compare path/to/before path/to/after --runs 11`. Both CLI builds must support `--await-first-mount` and load the same NSHB and extension ABI. Each trial alternates which build runs first and checks the initial batch size. The measured interval starts before spawning the engine thread and ends with the first nonempty offscreen mount. It includes scheduling and overlap between the engine and AppKit. The main thread polls the hidden surface without dispatching OS input.
 
+On this Apple M3, 11 alternating untraced ReleaseFast runs per build compared `ef284c4` against early preparation of the first multiline control. Both used the same original development bundle archives and adapters. Sakura's median threaded startup fell from 46.97 to 36.71 ms with 1,488 mount items. The initial input listener now lets AppKit prepare a detached text view and scroll view while the engine finishes computing the tree. A fresh empty input skips a redundant TextKit replacement. The old and new medians were 31.43 and 31.32 ms for LivLiv (2,388 items), and 21.63 and 19.01 ms for StoatMD (288 items). Neither control app mounted a multiline field on this path, so their variation is not attributed to the optimization. First keystroke latency is outside this test.
+
 The trace matches the initial commit to offscreen mount 1. Asynchronous work such as loading the model can continue after that mount. The OS can reuse filesystem caches between runs. Use these phase timings for diagnosis only. They exclude visible presentation and include trace overhead.
 
 ## Next acceptance checks

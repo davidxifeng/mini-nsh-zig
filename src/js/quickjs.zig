@@ -1596,7 +1596,10 @@ pub const QuickJsRuntime = struct {
             23 => .mouse_up,
             else => .press,
         };
-        self.core.pushOp(.{ .listen = .{ .id = id, .event = ev, .enabled = enabled != 0 } }) catch {};
+        self.core.pushOp(.{ .listen = .{ .id = id, .event = ev, .enabled = enabled != 0 } }) catch return;
+        if (ev == .multiline and enabled != 0) {
+            if (self.sink) |sink| if (sink.vtable.prepare_multiline) |prepare| prepare(sink.ptr);
+        }
     }
 
     fn invokeTask(task: *anyopaque, frame_ms: ?f64) void {

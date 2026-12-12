@@ -1,4 +1,5 @@
 import { AudioPlayer, host, mount, Storage, Text, View } from "nsh";
+import { Input } from "nsh/base";
 import { currentWindow } from "nsh/desktop";
 import { SettingsWindow } from "stoatmd/native";
 
@@ -36,6 +37,19 @@ mount(() => {
   if (host.params.settingsWindow) {
     const child = currentWindow();
     void settings(() => child.close());
+  } else if (host.params.multilineSmoke) {
+    let opened = false;
+    return <View>
+      <Input multiline value={"桜\nsecond\nthird"} style={{ width: 180, height: 80, fontSize: 16 }}
+        onContentSizeChange={({size}) => {
+          if (opened) return;
+          if (size.height < 40 || size.width < 20) throw Error("missing initial input value");
+          opened = true;
+          SettingsWindow.open("Preferences", JSON.stringify("start"));
+          setTimeout(drain, 5);
+        }} />
+      <Input multiline value="" style={{ width: 100, height: 40 }} />
+    </View>;
   } else if (host.params.pairedSmoke) {
     SettingsWindow.open("Preferences", JSON.stringify("start"));
     setTimeout(drain, 5);

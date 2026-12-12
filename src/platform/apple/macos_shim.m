@@ -164,6 +164,7 @@ struct NshMacSurface {
     NSMutableSet<NshHostView*>* activeScrollViews;
     NSMutableSet<NshEditor*> *dirtyEditors;
     NSMutableSet<NshHostView*> *dirtyInputs;
+    NSScrollView *preparedInput;
     NSMutableSet<NshRichView*> *dirtyCode;
     CVDisplayLinkRef displayLink;
     BOOL displayLinkRunning;
@@ -954,6 +955,7 @@ uint8_t macos_observe_accessibility(NshMacSurface* surface, NshMacAccessibilityC
 void macos_surface_destroy(NshMacSurface* surface) {
     if (!surface) return;
     surface->mouse = nil;
+    surface->preparedInput = nil;
     [surface->selection clear];
     surface->selection = nil;
     if (surface->on_displays) {
