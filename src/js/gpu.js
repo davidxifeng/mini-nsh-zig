@@ -19,12 +19,19 @@
   }
 
   function Shader(props) {
-    const node = host(props, ["source", "uniforms", "paused"]);
-    let source;
+    const node = host(props, ["source", "uniforms", "paused", "onReady"]);
+    let source, version = 0;
+    // A frame for a previous source may already be queued on the engine.
+    const ready = "onReady" in props ? token => {
+      if (token === version) props.onReady?.();
+    } : undefined;
     effect(() => {
       const next = props.source;
       if (typeof next !== "string") throw TypeError("Shader requires WGSL source");
-      if (source !== next) update(node, 1, next);
+      if (source !== next) {
+        if (ready) update(node, 1, next, ++version, ready);
+        else update(node, 1, next);
+      }
       source = next;
     });
     bind(node, () => ({uniforms: props.uniforms, paused: props.paused}));

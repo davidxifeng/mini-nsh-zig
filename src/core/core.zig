@@ -161,6 +161,7 @@ pub const Core = struct {
     native_poll: ?struct { ptr: *anyopaque, run: *const fn (*anyopaque, u64) void } = null,
     tasks: @import("tasks.zig").Scheduler = .{},
     timing: ?*trace.Phases = null,
+    shader_ready: ?struct { ptr: *anyopaque, run: *const fn (*anyopaque, ops.NodeId, u32) void } = null,
     touch_action: ?struct { ptr: *anyopaque, run: *const fn (*anyopaque, Touch, []const Touch) void } = null,
     layout_event: ?struct { ptr: *anyopaque, queue: *const fn (*anyopaque, u32, mount.Rect) anyerror!void } = null,
     list_edge: ?struct { ptr: *anyopaque, queue: *const fn (*anyopaque, u32, u8) anyerror!void } = null,
@@ -327,7 +328,7 @@ pub const Core = struct {
                     self.alloc.free(copy);
                     return err;
                 };
-                try self.pending_ops.append(self.alloc, .{ .gpu = .{ .id = update.id, .kind = update.kind, .data = copy } });
+                try self.pending_ops.append(self.alloc, .{ .gpu = .{ .id = update.id, .kind = update.kind, .ready_token = update.ready_token, .data = copy } });
             },
             .set_label => |st| {
                 const copy = try self.alloc.dupe(u8, st.text);
@@ -865,7 +866,7 @@ pub const Core = struct {
                     self.alloc.free(copy);
                     return err;
                 };
-                try items.append(self.alloc, .{ .gpu = .{ .id = update.id, .kind = update.kind, .data = copy } });
+                try items.append(self.alloc, .{ .gpu = .{ .id = update.id, .kind = update.kind, .ready_token = update.ready_token, .data = copy } });
             },
             .create_template => |t| try self.createTemplate(t.id, t.template.nodes, items),
             .create => |c| {

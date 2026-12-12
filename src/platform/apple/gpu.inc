@@ -40,12 +40,13 @@ static void gpu_remove(NshMacSurface *s, uint32_t node) {
     if (!s->gpuViews.count) s->gpuViews = nil;
 }
 
-void macos_gpu_set(NshMacSurface *s, uint32_t node, uint8_t kind, const char *data, size_t len) {
+void macos_gpu_set(NshMacSurface *s, uint32_t node, uint8_t kind, uint32_t token, const char *data, size_t len) {
     if (!macos_gpu_available()) return;
     if (s->traceId) fprintf(stderr, "[trace] gpu_set=%u kind=%u bytes=%zu\n", node, kind, len);
     NSNumber *key = @(node);
     NshHostView *v = s->views[key];
     if (!v) return;
+    if (kind == 1) v.shaderReadyToken = token;
     NshGpuDriver *driver = s->gpuViews[key];
     if (driver) {
         if (driver->api->set(driver->context, node, kind, data, len) && s->offscreen)
@@ -75,14 +76,25 @@ void macos_gpu_set(NshMacSurface *s, uint32_t node, uint8_t kind, const char *da
     }
 }
 
+extern void nsh_macos_shader_ready(void *, uint32_t, uint32_t);
+
+static void gpu_ready(NshMacSurface *s, NshHostView *v) {
+    uint32_t token = v.shaderReadyToken;
+    if (!token || !v.imageLayer.contents) return;
+    v.shaderReadyToken = 0;
+    nsh_macos_shader_ready(s->userdata, v.nodeId, token);
+}
+
 static void gpu_present(void *ptr, uint32_t node, const void *io, const uint8_t *pixels,
                         uint32_t width, uint32_t height, uint32_t stride) {
     NshMacSurface *s = ptr;
-    CALayer *layer = s->views[@(node)].imageLayer;
+    NshHostView *v = s->views[@(node)];
+    CALayer *layer = v.imageLayer;
     if (s->traceId && !layer.contents && (io || pixels))
         fprintf(stderr, "[trace] gpu_first_frame=%u width=%u height=%u\n", node, width, height);
     if (!pixels) {
         layer.contents = (__bridge id)io;
+        gpu_ready(s, v);
         return;
     }
     // Snapshot or device without shareable textures. Copy padded rows
@@ -93,6 +105,7 @@ static void gpu_present(void *ptr, uint32_t node, const void *io, const uint8_t 
     CGImageRef image = CGImageCreate(width, height, 8, 32, stride, space,
         kCGImageAlphaPremultipliedLast | kCGBitmapByteOrder32Big, provider, NULL, false, kCGRenderingIntentDefault);
     layer.contents = (__bridge id)image;
+    gpu_ready(s, v);
     CGImageRelease(image);
     CGColorSpaceRelease(space);
     CGDataProviderRelease(provider);

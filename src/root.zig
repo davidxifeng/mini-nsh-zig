@@ -2534,3 +2534,27 @@ test "quickjs: an error boundary releases nested owners and their event handlers
         try qjs.checkCallbacks();
     }
 }
+
+test "quickjs: a late shader frame cannot signal readiness for replacement source" {
+    var mock = core.mount.MockTextEngine{};
+    var sink = RecordingSink.init(testing.allocator);
+    defer sink.deinit(mock.engine());
+    const eng = try core.engine.Engine.init(testing.allocator, .{ .w = 400, .h = 300 }, mock.engine(), sink.sink());
+    defer eng.deinit();
+    const qjs = try js.quickjs.QuickJsRuntime.init(testing.allocator, &eng.ui);
+    defer qjs.deinit();
+    try qjs.evalModule("ready.js",
+        \\import { mount, Shader, signal } from "nsh";
+        \\const source = signal("old");
+        \\globalThis.ready = [];
+        \\mount(() => Shader({ get source() { return source(); }, onReady() { ready.push(source()); } }));
+        \\source.set("new");
+    );
+    _ = try eng.commitAndSubmit();
+    eng.postSurfaceEvent(0, .{ .shader_ready = .{ .id = 2, .token = 1 } });
+    eng.postSurfaceEvent(1, .{ .shader_ready = .{ .id = 2, .token = 2 } });
+    eng.postSurfaceEvent(0, .{ .shader_ready = .{ .id = 2, .token = 2 } });
+    try eng.stepPending(core.trace.now() + std.time.ns_per_s);
+    try qjs.checkCallbacks();
+    try qjs.evalModule("ready-check.js", "if (ready.join(',') !== 'new') throw Error('stale frame');");
+}

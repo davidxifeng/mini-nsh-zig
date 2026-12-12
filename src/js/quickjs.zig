@@ -348,6 +348,7 @@ extern fn qjs_run_cleanup(callback: *anyopaque) void;
 extern fn qjs_rt_release_effect(rt: *NshQjsRuntime, handle: u32) void;
 extern fn qjs_rt_remove_handlers(rt: *NshQjsRuntime, node_id: u32) void;
 extern fn qjs_rt_dispatch_press(rt: *NshQjsRuntime, node_id: u32) void;
+extern fn qjs_rt_shader_ready(rt: *NshQjsRuntime, id: u32, token: u32) void;
 extern fn qjs_rt_touch(rt: *NshQjsRuntime, event: *const core.touch.Event, history: [*]const core.touch.Event, count: usize, path: [*]const u32, len: usize) void;
 extern fn qjs_rt_slider(rt: *NshQjsRuntime, id: u32, value: *const core.slider.Spec, changed: bool, ended: bool) void;
 extern fn qjs_rt_input_action(rt: *NshQjsRuntime, node_id: u32, kind: u8, text: [*]const u8, len: usize) void;
@@ -457,6 +458,7 @@ pub const QuickJsRuntime = struct {
         if (self.core.tasks.virtual_ns != null) try self.evalModule("nsh:test-clock", @embedFile("virtual_time.js"));
         self.core.desktop_reply = .{ .ptr = self, .run = desktopReply };
         self.core.key_command = .{ .ptr = self, .run = keyCommand };
+        self.core.shader_ready = .{ .ptr = self, .run = shaderReady };
         self.core.touch_action = .{ .ptr = self, .run = touchAction };
         self.core.slider_action = .{ .ptr = self, .run = sliderAction };
         self.core.input_action = .{ .ptr = self, .run = inputAction };
@@ -481,6 +483,7 @@ pub const QuickJsRuntime = struct {
         self.core.desktop_reply = null;
         self.desktop.deinit(self.alloc);
         self.core.key_command = null;
+        self.core.shader_ready = null;
         self.core.touch_action = null;
         self.touch_path.deinit(self.alloc);
         self.core.slider_action = null;
@@ -597,9 +600,13 @@ pub const QuickJsRuntime = struct {
         return entry.bytes.ptr;
     }
 
-    export fn nsh_gpu_update(userdata: ?*anyopaque, id: u32, kind: u8, data: [*]const u8, len: usize) bool {
+    fn shaderReady(ptr: *anyopaque, id: u32, token: u32) void {
+        qjs_rt_shader_ready(fromPtr(ptr).qjs, id, token);
+    }
+
+    export fn nsh_gpu_update(userdata: ?*anyopaque, id: u32, kind: u8, ready_token: u32, data: [*]const u8, len: usize) bool {
         const tag = std.enums.fromInt(ops.GpuUpdate.Kind, kind) orelse return false;
-        fromPtr(userdata).core.pushOp(.{ .gpu = .{ .id = id, .kind = tag, .data = data[0..len] } }) catch return false;
+        fromPtr(userdata).core.pushOp(.{ .gpu = .{ .id = id, .kind = tag, .ready_token = ready_token, .data = data[0..len] } }) catch return false;
         return true;
     }
 

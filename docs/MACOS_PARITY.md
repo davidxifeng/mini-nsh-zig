@@ -37,7 +37,7 @@ The [GPU probe](../scripts/gpu.py) runs the original Studio entry with the [GPU-
 
 The same probe cancels a short drag and completes a second drag on each of the five original renderers. These use the AppKit hit target in a hidden panel. On Pet and Scene the first two-point movement stays below the app's drag threshold. After moving 40 points right and 20 down, the Pet inspector reads −52° yaw and 15° pitch. The Scene inspector reads −46° and 22°. The other renderers check delivery and frame output without asserting a specific model hit.
 
-The isolated tests check the actual IOSurface and readback paths, CPU-visible pixels, binding changes and branch disposal through `Player.stats`. The app snapshots use a hidden 1180 × 760 point window. Measured on the test Mac at 2×, the 762 × 604 point puppet and particle layers each delivered 1524 × 1208 pixels. These runs do not measure sustained interactive frame rates. Camera, microphone, live pointer gestures, audio playback and the separate desktop pet window remain unverified.
+The [shader readiness test](../tests/native/ShaderReady.tsx) verifies the initial frame, paused uniform updates, source replacement and self-removal from the callback. The isolated tests check the actual IOSurface and readback paths, CPU-visible pixels, binding changes and branch disposal through `Player.stats`. The app snapshots use a hidden 1180 × 760 point window. Measured on the test Mac at 2×, the 762 × 604 point puppet and particle layers each delivered 1524 × 1208 pixels. These runs do not measure sustained interactive frame rates. Camera, microphone, live pointer gestures, audio playback and the separate desktop pet window remain unverified.
 
 ## Entry compilation and runtime imports
 

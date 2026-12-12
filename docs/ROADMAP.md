@@ -47,7 +47,8 @@ Build a full-featured, Zig-first UI framework inspired by [Native Shell](https:/
 - [x] Resolve local package TSX exports and bundle LivLiv's stage and view modules. Exercise the stage director independently with virtual time.
 - [x] Link the trusted native adapters, sibling extension paths and LivLiv GPU views. Verify all five renderers and the stage particle shader in the original Studio entry.
 - [x] Deliver layout and captured mouse events to the stage. Verify drags and cancellation in the original Studio entry, including Pet and Scene camera angles.
-- [ ] Implement GPU events, animated bindings and media playback.
+- [x] Notify `Shader.onReady` on the first rendered frame for each source.
+- [ ] Implement shader diagnostics, custom GPU renderer events, animated bindings and media playback.
 - [ ] Resolve remaining named exports and run full entry workflows for Sakura and mymd.
 - [x] Bundle named assets alongside code and load JSON modules, image metadata and media URLs.
 - [ ] Provide project commands for creation, development, tracing, testing and release builds.

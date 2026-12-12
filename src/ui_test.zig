@@ -423,6 +423,14 @@ pub const Plan = struct {
                 if (runtime) |rt| try rt.checkCallbacks();
             }
         }
+        if (native) |surface| {
+            var turns: usize = 0;
+            while (surface.test_wait_shader) : (turns += 1) {
+                if (turns >= 32) return error.ShaderReadyLoop;
+                try surface.testGpuFrame();
+                if (runtime) |rt| try rt.checkCallbacks();
+            }
+        }
         if (eng.core.getNode(ops.ROOT_ID).?.children.items.len == 0) return error.EmptyMount;
         return initial;
     }

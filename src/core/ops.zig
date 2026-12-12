@@ -391,6 +391,7 @@ pub const GpuUpdate = struct {
     pub const Kind = enum(u8) { renderer, shader, props };
     id: NodeId,
     kind: Kind,
+    ready_token: u32 = 0,
     data: []const u8,
 };
 

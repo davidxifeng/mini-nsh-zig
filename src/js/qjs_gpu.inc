@@ -1,21 +1,41 @@
 extern const char *nsh_gpu_source(size_t *);
 extern bool nsh_shaders_available(void);
-extern bool nsh_gpu_update(void *, uint32_t, uint8_t, const char *, size_t);
+extern bool nsh_gpu_update(void *, uint32_t, uint8_t, uint32_t, const char *, size_t);
 
 static JSValue js_shaders_available(JSContext *ctx, JSValue self, int argc, JSValue *argv) {
     return JS_NewBool(ctx, nsh_shaders_available());
 }
 
 static JSValue js_gpu_update(JSContext *ctx, JSValue self, int argc, JSValue *argv) {
-    uint32_t id, kind;
-    if (argc != 3 || JS_ToUint32(ctx, &id, argv[0]) || JS_ToUint32(ctx, &kind, argv[1]))
+    uint32_t id, kind, token = 0;
+    if (argc < 3 || JS_ToUint32(ctx, &id, argv[0]) || JS_ToUint32(ctx, &kind, argv[1]))
         return JS_EXCEPTION;
+    NshQjsRuntime *rt = get_rt(ctx);
+    if (argc == 5) {
+        if (JS_ToUint32(ctx, &token, argv[3])) return JS_EXCEPTION;
+        if (!bind_indexed(ctx, &rt->ready_handlers, id, argv[4])) token = 0;
+    }
     size_t len;
     const char *data = JS_ToCStringLen(ctx, &len, argv[2]);
     if (!data) return JS_EXCEPTION;
-    bool ok = nsh_gpu_update(get_rt(ctx)->userdata, id, kind, data, len);
+    bool ok = nsh_gpu_update(rt->userdata, id, kind, token, data, len);
     JS_FreeCString(ctx, data);
     return ok ? JS_UNDEFINED : JS_ThrowOutOfMemory(ctx);
+}
+
+void qjs_rt_shader_ready(NshQjsRuntime *rt, uint32_t id, uint32_t token) {
+    if (JS_IsUndefined(rt->ready_handlers)) return;
+    JSContext *ctx = rt->ctx;
+    JSValue fn = JS_GetPropertyUint32(ctx, rt->ready_handlers, id);
+    if (JS_IsFunction(ctx, fn)) {
+        JSValue arg = JS_NewUint32(ctx, token);
+        JSValue result = invoke_callback(ctx, fn, 1, &arg);
+        if (JS_IsException(result)) report_callback_error(ctx, "onReady");
+        JS_FreeValue(ctx, result);
+        JS_FreeValue(ctx, arg);
+        qjs_rt_drain_jobs(rt);
+    }
+    JS_FreeValue(ctx, fn);
 }
 
 static JSValue gpu_call(JSContext *ctx, const char *name, int argc, JSValue *argv) {

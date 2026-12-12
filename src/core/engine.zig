@@ -26,6 +26,7 @@ pub const UiEvent = union(enum) {
     desktop_reply: @import("desktop.zig").Reply,
     displays: []const u8,
     accessibility: u8,
+    shader_ready: struct { id: ops.NodeId, token: u32 },
     touch: Touch,
     slider: @import("slider.zig").Event,
     key_command: u32,
@@ -502,6 +503,7 @@ pub const Engine = struct {
             .desktop_reply => |reply| if (self.core.desktop_reply) |hook| hook.run(hook.ptr, reply),
             .displays => |json| self.core.setDisplays(json) catch {},
             .accessibility => |flags| self.core.setAccessibility(flags),
+            .shader_ready => |event| if (self.core.shader_ready) |hook| hook.run(hook.ptr, event.id, event.token),
             .touch => |event| {
                 if (self.core.touch_action) |hook| hook.run(hook.ptr, event, self.touch_history.items);
                 self.touch_history.clearRetainingCapacity();

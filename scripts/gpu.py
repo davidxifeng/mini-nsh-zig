@@ -32,6 +32,16 @@ with tempfile.TemporaryDirectory() as temp:
     lifetime = repo / "tests/native/GpuLifetime.tsx"
     run("--smoke-test", "--tsx", lifetime, *(["--next-frame", "--press-id", "check"] * 4),
         "--expect-text", "Step 4")
+    ready = repo / "tests/native/ShaderReady.tsx"
+    ready_bc = root / "ready.nshbc"
+    run("--compile", ready, "-o", ready_bc)
+    for mode, entry in [("--tsx", ready), ("--bytecode", ready_bc)]:
+        run("--headless", "--smoke-test", mode, entry, "--expect-text", "Ready 0",
+            "--next-frame", "--expect-text", "Ready 1", "--press-id", "change",
+            "--next-frame", "--next-frame", "--expect-text", "Ready 1",
+            "--press-id", "source", "--next-frame", "--expect-text", "Ready 2",
+            "--press-id", "source", "--next-frame", "--expect-text", "Ready 3",
+            "--expect-absent", "Layer")
     source = repo / "tests/native/Shader.tsx"
     archive = root / "shader.nshbc"
     shot = root / "shader.png"

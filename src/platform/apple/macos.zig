@@ -47,7 +47,7 @@ const macos_c = struct {
     extern fn macos_view_create(surface: *NshMacSurface, node_id: u32, tag: u8) void;
     extern fn macos_view_insert(surface: *NshMacSurface, parent_id: u32, child_id: u32, before_id: u32, has_before: u8) void;
     extern fn macos_view_remove(surface: *NshMacSurface, node_id: u32) void;
-    extern fn macos_gpu_set(surface: *NshMacSurface, node_id: u32, kind: u8, data: [*]const u8, len: usize) void;
+    extern fn macos_gpu_set(surface: *NshMacSurface, node_id: u32, kind: u8, token: u32, data: [*]const u8, len: usize) void;
     extern fn macos_gpu_revisit(surface: *NshMacSurface) void;
     extern fn macos_view_delete(surface: *NshMacSurface, node_id: u32) void;
     extern fn macos_set_slider(surface: *NshMacSurface, id: u32, spec: *const core.slider.Spec) void;
@@ -134,6 +134,8 @@ pub const MacosBackend = struct {
     desktop: @import("desktop.zig").Service,
     generation: u64 = 0,
     test_cancel: ?core.touch.Event = null,
+    test_ready: bool = false,
+    test_wait_shader: bool = false,
     keys: []core.keymap.Binding = &.{},
     project_id: u64 = 0,
     pending_mu: std.c.pthread_mutex_t = std.c.PTHREAD_MUTEX_INITIALIZER,
@@ -216,8 +218,23 @@ pub const MacosBackend = struct {
         return macos_c.macos_title_matches(self.surface, title.ptr, title.len) != 0;
     }
 
+    export fn nsh_macos_shader_ready(userdata: ?*anyopaque, id: u32, token: u32) void {
+        const self: *MacosBackend = @ptrCast(@alignCast(userdata.?));
+        if (self.engine_ptr) |eng| {
+            eng.postSurfaceEvent(self.generation, .{ .shader_ready = .{ .id = id, .token = token } });
+            if (self.offscreen) self.test_ready = true;
+        }
+    }
+
     pub fn testGpuFrame(self: *MacosBackend) !void {
+        self.test_wait_shader = false;
         if (!macos_c.macos_gpu_snapshot(self.surface)) return error.OffscreenRenderFailed;
+        // Run callbacks outside the borrowed frame and renderer iteration.
+        // They can remove this layer or change its source immediately.
+        if (self.test_ready) {
+            self.test_ready = false;
+            try self.engine_ptr.?.stepPending(core.trace.now() + std.time.ns_per_s);
+        }
     }
 
     pub fn finishTest(self: *MacosBackend, path: ?[:0]const u8) !void {
@@ -308,7 +325,10 @@ pub const MacosBackend = struct {
                         @intFromBool(ins.before != null),
                     ),
                     .remove => |rem| macos_c.macos_view_remove(self.surface, rem.id),
-                    .gpu => |g| macos_c.macos_gpu_set(self.surface, g.id, @backingInt(g.kind), g.data.ptr, g.data.len),
+                    .gpu => |g| {
+                        if (self.offscreen and g.ready_token != 0) self.test_wait_shader = true;
+                        macos_c.macos_gpu_set(self.surface, g.id, @backingInt(g.kind), g.ready_token, g.data.ptr, g.data.len);
+                    },
                     .delete => |del| macos_c.macos_view_delete(self.surface, del.id),
                     .frame => |f| macos_c.macos_view_set_frame(self.surface, f.id, f.rect.x, f.rect.y, f.rect.w, f.rect.h, f.transition_ms),
                     .visual_style => |vs| {

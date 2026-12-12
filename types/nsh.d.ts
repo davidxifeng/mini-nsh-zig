@@ -208,6 +208,8 @@ declare module "nsh" {
     source: string;
     uniforms?: Readonly<Record<string, ShaderUniform>>;
     paused?: boolean;
+    /** Once when the current source first draws. */
+    onReady?: () => void;
   }
   export interface NativeComponentSpec<P> {
     props: readonly (keyof P & string)[];

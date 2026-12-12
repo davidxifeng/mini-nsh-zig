@@ -42,6 +42,7 @@
 @property (nonatomic, strong) CALayer* contentLayer;
 @property (nonatomic, strong) NshContentLayerDelegate* contentLayerDelegate;
 @property (nonatomic, strong) CALayer* imageLayer;
+@property (nonatomic, assign) uint32_t shaderReadyToken;
 @property (nonatomic, strong) NshContentLayerDelegate* imageLayerDelegate;
 
 @property (nonatomic, assign) BOOL listenPress;
