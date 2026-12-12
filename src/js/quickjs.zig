@@ -162,6 +162,22 @@ export fn nsh_gpu_source(len: *usize) [*:0]const u8 {
     return source.ptr;
 }
 
+const ProcessRules = @import("../core/process.zig").Rules;
+fn processRules(rt: *QuickJsRuntime) ProcessRules {
+    const store = rt.core.assets orelse return .{};
+    return (store.process_rules orelse return .{}).value;
+}
+
+export fn nsh_process_env(userdata: ?*anyopaque, name: [*]const u8, len: usize) bool {
+    return processRules(QuickJsRuntime.fromPtr(userdata)).environment(name[0..len], false);
+}
+
+export fn nsh_process_source(len: *usize) [*:0]const u8 {
+    const source = @embedFile("process.js");
+    len.* = source.len;
+    return source.ptr;
+}
+
 export fn nsh_http_source(len: *usize) [*:0]const u8 {
     const source = "(" ++ @embedFile("standard/http.js") ++ ")(" ++ @embedFile("standard/forms.js") ++ "," ++ @embedFile("standard/socket.js") ++ "," ++ @embedFile("standard/events.js") ++ ")";
     len.* = source.len;
@@ -1661,6 +1677,7 @@ pub const QuickJsRuntime = struct {
             3 => if (self.core.assets != null and self.core.assets.?.home_dir) self.dirs.home else "",
             4 => self.dirs.cwd,
             5 => self.dirs.cache,
+            6 => if (processRules(self).exit) "1" else null,
             else => null,
         };
         return if (value) |s| s.ptr else null;

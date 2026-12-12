@@ -1850,9 +1850,14 @@ declare module "os" {
   const os: { EOL: typeof EOL; platform: typeof platform; arch: typeof arch; homedir: typeof homedir };
   export default os;
 }
+declare var process: typeof import("process").default;
 declare module "process" {
   export const platform: string, arch: string, dataDir: string | null, cacheDir: string | null;
-  const process: { platform: string; arch: string; dataDir: string | null; cacheDir: string | null };
+  export const logFile: string | null, env: Record<string, string | undefined>;
+  export function nextTick<T extends unknown[]>(fn: (...args: T) => void, ...args: T): void;
+  export function exit(code?: number): void;
+  const process: { platform: string; arch: string; dataDir: string | null; cacheDir: string | null;
+    logFile: string | null; readonly env: typeof env; nextTick: typeof nextTick; exit: typeof exit };
   export default process;
 }
 

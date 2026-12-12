@@ -151,7 +151,7 @@ const Graph = struct {
         };
         const Manifest = struct {
             theme: ?[]const u8 = null,
-            capabilities: ?struct { windows: ?std.json.Value = null, clipboard: bool = false, picker: bool = false, openUrl: ?std.json.Value = null, fs: ?@import("../core/file_access.zig").Rules = null, network: ?std.json.Value = null, homeDir: bool = false, audio: bool = false, host: ?std.json.Value = null } = null,
+            capabilities: ?struct { windows: ?std.json.Value = null, clipboard: bool = false, picker: bool = false, openUrl: ?std.json.Value = null, process: ?@import("../core/process.zig").Rules = null, fs: ?@import("../core/file_access.zig").Rules = null, network: ?std.json.Value = null, homeDir: bool = false, audio: bool = false, host: ?std.json.Value = null } = null,
             appearance: ?theme.Scheme = null,
             dependencies: ?std.json.Value = null,
         };
@@ -169,6 +169,12 @@ const Graph = struct {
             const bytes = try std.json.Stringify.valueAlloc(self.arena, rules, .{});
             try self.files.put(self.arena, "nsh:fs", bytes);
             self.asset_bytes += 8 + "nsh:fs".len + bytes.len;
+        };
+        if (config.capabilities) |caps| if (caps.process) |rules| {
+            try rules.validate();
+            const bytes = try std.json.Stringify.valueAlloc(self.arena, rules, .{});
+            try self.files.put(self.arena, "nsh:process", bytes);
+            self.asset_bytes += 8 + "nsh:process".len + bytes.len;
         };
         if (config.capabilities) |caps| if (caps.network) |network| {
             _ = try @import("../core/network.zig").Rules.parse(self.arena, network);

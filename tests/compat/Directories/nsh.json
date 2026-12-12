@@ -1,1 +1,1 @@
-{"capabilities":{"homeDir":true}}
+{"capabilities":{"homeDir":true,"process":{"env":["mini_nsh_test_env"]}}}

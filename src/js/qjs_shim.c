@@ -64,6 +64,7 @@ struct NshQjsRuntime {
     NshJsHostCallbacks cbs;
     void* userdata;
 
+    JSValue process;
     void *audio;
     void *http;
     uint64_t http_wake;
@@ -2560,6 +2561,7 @@ static JSValue js_system_info(JSContext *ctx, JSValue self, int argc, JSValue *a
     return value ? JS_NewString(ctx, value) : JS_NULL;
 }
 
+#include "qjs_process.inc"
 #include "qjs_editor.inc"
 #include "qjs_markdown.inc"
 
@@ -2774,7 +2776,7 @@ NshQjsRuntime* qjs_rt_create(const NshJsHostCallbacks* cbs, void* userdata, size
     rt->channel = JS_UNDEFINED;
     rt->locale = JS_UNDEFINED;
     rt->http_api = rt->http_handler = JS_UNDEFINED;
-    rt->codecs = JS_UNDEFINED;
+    rt->process = rt->codecs = JS_UNDEFINED;
     rt->picker = JS_UNDEFINED;
     for (int i = 0; i < 4; i++) rt->image_handlers[i] = JS_UNDEFINED;
     for (int i = 0; i < NshPointerPhaseCount; i++) rt->touch_handlers[i] = JS_UNDEFINED;
@@ -2816,6 +2818,7 @@ NshQjsRuntime* qjs_rt_create(const NshJsHostCallbacks* cbs, void* userdata, size
 
     JSValue global = JS_GetGlobalObject(rt->ctx);
     JS_SetPropertyFunctionList(rt->ctx, global, http_globals, sizeof(http_globals) / sizeof(http_globals[0]));
+    JS_SetPropertyFunctionList(rt->ctx, global, process_globals, 1);
     JS_SetPropertyFunctionList(rt->ctx, global, codec_globals, sizeof(codec_globals) / sizeof(codec_globals[0]));
     JS_SetPropertyFunctionList(rt->ctx, global, task_functions, sizeof(task_functions) / sizeof(task_functions[0]));
     JSValue original = JS_GetPropertyStr(rt->ctx, global, "performance");
@@ -2857,6 +2860,7 @@ void qjs_rt_destroy(NshQjsRuntime* rt) {
     JS_FreeValue(rt->ctx, rt->locale);
     JS_FreeValue(rt->ctx, rt->http_handler);
     JS_FreeValue(rt->ctx, rt->http_api);
+    JS_FreeValue(rt->ctx, rt->process);
     JS_FreeValue(rt->ctx, rt->codecs);
     JS_FreeValue(rt->ctx, rt->picker);
     for (int i = 0; i < NshPointerPhaseCount; i++) JS_FreeValue(rt->ctx, rt->touch_handlers[i]);

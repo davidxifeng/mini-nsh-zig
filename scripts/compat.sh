@@ -678,7 +678,7 @@ JS
 if "$app" --headless --data-dir "$data" --js "$tmp/close/App.js" --await-native 0 2>"$tmp/files.err"; then exit 1; fi
 grep -q NativeTaskTimeout "$tmp/files.err"
 if grep -qiE 'leak|panic' "$tmp/files.err"; then cat "$tmp/files.err"; exit 1; fi
-run_case tests/compat/Directories/App.tsx --data-dir /test/data --home-dir /test/home \
+MINI_NSH_TEST_ENV=allowed MINI_NSH_HIDDEN=no run_case tests/compat/Directories/App.tsx --data-dir /test/data --home-dir /test/home \
   --expect-text '/test/home/Documents/さくら.md:macos'
 run_case tests/compat/NoHome.tsx --home-dir /test/home --expect-text isolated
 run_case tests/compat/Host/App.tsx --host-handlers '{"settings":{"reply":"received"},"files":true}' \
