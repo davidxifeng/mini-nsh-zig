@@ -44,6 +44,8 @@ Build a full-featured, Zig-first UI framework inspired by [Native Shell](https:/
 - [x] Check emitted JavaScript for the three macOS apps module by module. Cover default imports with type specifiers, callback returns, type guards, annotated patterns, literal unions and JSX property comments.
 - [ ] Extend lexical binding resolution, control-flow props and compatibility coverage to more NSH examples.
 - [x] Package project themes and track token and appearance reads. Exercise the Sakura ASIST presets and all three application palettes.
+- [x] Resolve local package TSX exports and bundle LivLiv's stage and view modules. Exercise the stage director independently with virtual time.
+- [ ] Link native modules, GPU views and sibling extension paths used by the three macOS applications.
 - [x] Bundle named assets alongside code and load JSON modules, image metadata and media URLs.
 - [ ] Provide project commands for creation, development, tracing, testing and release builds.
 

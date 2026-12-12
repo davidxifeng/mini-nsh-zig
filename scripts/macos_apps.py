@@ -109,6 +109,34 @@ def icon_pixels(archive):
             assert (high > 200 if dark else low < 65), (dark, low, high)
 
 
+def stage_package(directory):
+    # The extension's TSX exports have real imports of Shader and gpuView.
+    # Verify the graph without substituting mock runtime implementations.
+    root = directory / "stage"
+    root.mkdir()
+    copy(root, "livliv-nsh", "nsh.json", "theme.json", "ext/livliv-nsh-native/nsh.json",
+         "ext/livliv-nsh-native/tsx/**/*.ts", "ext/livliv-nsh-native/tsx/**/*.tsx")
+    entry = root / "App.tsx"
+    entry.write_text('import "livliv-nsh-native/stage"; import "livliv-nsh-native/views";')
+    archive = directory / "stage.nshbc"
+    run("--compile", entry, "-o", archive)
+    data = archive.read_bytes()
+    assert data.startswith(b"NSHB\x03")
+    end = 12 + struct.unpack_from("<I", data, 8)[0]
+    modules = set()
+    at = 12
+    while at < end:
+        n, size = struct.unpack_from("<II", data, at)
+        at += 8
+        modules.add(data[at:at+n].decode())
+        at += n + size
+    assert at == end
+    for file in ("views.tsx", "stage.tsx", "stage/particles.wgsl.ts", "stage/director.ts",
+                 "stage/glyphs.ts", "stage/overlay.tsx"):
+        assert f"ext/livliv-nsh-native/tsx/{file}" in modules, file
+    print("LivLiv stage and views packaged (compile only)", flush=True)
+
+
 def syntax():
     # Parse only. No application module or native dependency is executed.
     # Keep the check separate from the full entry graph to show all failures.
@@ -218,6 +246,25 @@ mount(() => <View style={{backgroundColor:"#808080"}} onPress={() => setColorSch
 </View>);
 """, ["--expect-text", "#16181fff", "--press-id", "dark", "--expect-text", "#eef1f8ff"],
           lambda root: copy(root, "livliv-nsh", "nsh.json", "theme.json", "src/ui/Icon.tsx"), icon_pixels)
+    stage_package(directory)
+    probe(directory, "livliv-director", """
+import { mount, View, Text } from "nsh";
+import { StageDirector } from "./ext/livliv-nsh-native/tsx/stage/director";
+const director = new StageDirector();
+director.setEffect("snow", 2);
+mount(() => <View>
+  <View testID="react" onPress={() => director.popReaction({label:"Hello", durationMs:250})}>
+    <Text>{director.effect()} {director.effectIntensity()} {director.reactions().length}</Text>
+  </View>
+  <Each of={director.reactions()} key={r => r.id}>
+    {r => <Text>{r().label} {r().anchor}</Text>}
+  </Each>
+</View>);
+""", ["--expect-text", "snow 1.5 0", "--press-id", "react", "--expect-text", "Hello top-left",
+      "--advance-ms", "150", "--press-id", "react", "--expect-text", "snow 1.5 2",
+      "--advance-ms", "100", "--expect-absent", "Hello top-left", "--expect-text", "Hello top-right",
+      "--advance-ms", "150", "--expect-text", "snow 1.5 0"],
+          lambda root: copy(root, "livliv-nsh", "ext/livliv-nsh-native/tsx/stage/director.ts"))
     if args.syntax:
         syntax()
     if args.entries:

@@ -2253,3 +2253,62 @@ test "themed classes refresh mounted and future clones without relayout" {
     try testing.expect(eng.core.getNode(2).?.style.bg.?.eql(core.ops.Color.white));
     try testing.expect(eng.core.getNode(4).?.style.bg == null);
 }
+
+test "local NSH package exports are explicit, watched and link from bytecode without source" {
+    const alloc = testing.allocator;
+    const io = testing.io;
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.createDirPath(io, "ext/kit/ui");
+    try tmp.dir.writeFile(io, .{ .sub_path = "nsh.json", .data =
+        \\{"dependencies":{"kit":{"path":"ext/kit","features":["example"]}}}
+    });
+    try tmp.dir.writeFile(io, .{ .sub_path = "ext/kit/nsh.json", .data =
+        \\{"exports":{"kit/views":"ui/index.tsx","kit/labels":"ui/labels.ts","kit/out":"../escape.ts"}}
+    });
+    try tmp.dir.writeFile(io, .{ .sub_path = "ext/kit/ui/index.tsx", .data =
+        \\import { Text } from "nsh";
+        \\import { title } from "./labels";
+        \\export default function Row() { return <Text>{title()}</Text>; }
+    });
+    try tmp.dir.writeFile(io, .{ .sub_path = "ext/kit/ui/labels.ts", .data =
+        \\import {signal} from "nsh";
+        \\export const title = signal("before");
+    });
+    try tmp.dir.writeFile(io, .{ .sub_path = "App.tsx", .data =
+        \\import Row from "kit/views";
+        \\import {title} from "kit/labels";
+        \\import {mount} from "nsh";
+        \\title.set("shared");
+        \\mount(() => <Row/>);
+    });
+    const entry = try tmp.dir.realPathFileAlloc(io, "App.tsx", alloc);
+    defer alloc.free(entry);
+    var watch = js.project.Watch{ .alloc = alloc };
+    defer watch.deinit();
+    const bytes = try js.project.compile(alloc, io, entry, true, &watch);
+    defer alloc.free(bytes);
+    try testing.expect(!watch.changed(io));
+    try tmp.dir.rename("ext/kit/nsh.json", tmp.dir, "ext/kit/manifest.saved", io);
+    try testing.expect(watch.changed(io));
+    try tmp.dir.rename("ext/kit/manifest.saved", tmp.dir, "ext/kit/nsh.json", io);
+    try tmp.dir.writeFile(io, .{ .sub_path = "App.tsx", .data = "import 'kit/out';" });
+    try testing.expectError(error.OutsideProject, js.project.compile(alloc, io, entry, true, null));
+    try tmp.dir.writeFile(io, .{ .sub_path = "App.tsx", .data = "import 'kit/ui/labels';" });
+    try testing.expectError(error.UnsupportedModule, js.project.compile(alloc, io, entry, true, null));
+    try tmp.dir.deleteTree(io, "ext");
+    try tmp.dir.deleteFile(io, "nsh.json");
+    try testing.expect(watch.changed(io));
+
+    var te = core.mount.MockTextEngine{};
+    var rec = RecordingSink.init(alloc);
+    defer rec.deinit(te.engine());
+    const eng = try core.engine.Engine.init(alloc, .{ .w = 240, .h = 160 }, te.engine(), rec.sink());
+    defer eng.deinit();
+    const rt = try js.quickjs.QuickJsRuntime.init(alloc, &eng.ui);
+    defer rt.deinit();
+    try rt.evalBytecode(bytes);
+    _ = try eng.commitAndSubmit();
+    try testing.expectEqualStrings("shared", eng.core.getNode(2).?.text_content);
+    try testing.expectEqual(@as(usize, 2), eng.core.assets.?.aliases.count());
+}

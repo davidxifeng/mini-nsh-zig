@@ -77,6 +77,9 @@ const Module = struct {
 const Graph = struct {
     arena: Allocator,
     source: ?Source = null,
+    dependencies: ?std.json.Value = null,
+    package_exports: std.StringHashMapUnmanaged(std.json.Value) = .empty,
+    archive: ?*const Store = null,
     modules: std.StringArrayHashMapUnmanaged(Module) = .empty,
     failure: ?anyerror = null,
     byte_count: usize = 0,
@@ -108,8 +111,13 @@ const Graph = struct {
             error.FileNotFound => return,
             else => return err,
         };
-        const Manifest = struct { theme: ?[]const u8 = null, appearance: ?theme.Scheme = null };
+        const Manifest = struct {
+            theme: ?[]const u8 = null,
+            appearance: ?theme.Scheme = null,
+            dependencies: ?std.json.Value = null,
+        };
         const config = try std.json.parseFromSliceLeaky(Manifest, self.arena, raw, .{ .ignore_unknown_fields = true });
+        self.dependencies = config.dependencies;
         if (config.theme) |file| {
             const bytes = try self.readResource(file, 1024 * 1024);
             var check = theme.Theme{};
@@ -152,6 +160,61 @@ const Graph = struct {
         return key;
     }
 
+    // Only read a package manifest when an import names that dependency.
+    // Native modules need host registration. Never infer one from a Cargo
+    // project or expose files that the package did not explicitly export.
+    fn packageExport(self: *Graph, request: []const u8) ![:0]const u8 {
+        if (self.archive) |store| {
+            const target = store.aliases.get(request) orelse return error.UnsupportedModule;
+            return (self.modules.get(target) orelse return error.InvalidArchive).name;
+        }
+        const deps = self.dependencies orelse return error.UnsupportedModule;
+        if (deps != .object) return error.InvalidDependencies;
+        const slash = std.mem.indexOfScalar(u8, request, '/') orelse request.len;
+        const end = if (slash < request.len and request[0] == '@')
+            std.mem.indexOfScalarPos(u8, request, slash + 1, '/') orelse request.len
+        else
+            slash;
+        const dep = deps.object.get(request[0..end]) orelse return error.UnsupportedModule;
+        if (dep != .object) return error.UnsupportedModule;
+        const dir = dep.object.get("path") orelse return error.UnsupportedModule;
+        if (dir != .string or dir.string.len == 0) return error.InvalidDependencies;
+        const key = try std.mem.concat(self.arena, u8, &.{ Store.alias_prefix, request });
+        if (self.files.get(key)) |target| return self.modules.get(target).?.name;
+        const root = try path.resolveAllocPosix(self.arena, &.{dir.string});
+        if (outside(root)) return error.OutsideProject;
+        const entries = try self.loadExports(root);
+        const entry = entries.object.get(request) orelse return error.UnsupportedModule;
+        if (entry != .string or entry.string.len == 0) return error.InvalidExports;
+        const file = try path.resolveAllocPosix(self.arena, &.{entry.string});
+        if (outside(file)) return error.OutsideProject;
+        const name = try path.join(self.arena, &.{ root, file });
+        const target = try self.local(name);
+        self.asset_bytes += 8 + key.len + target.len;
+        if (self.asset_bytes > max_bytes) return error.ProjectTooLarge;
+        try self.files.put(self.arena, key, target);
+        return target;
+    }
+
+    fn loadExports(self: *Graph, root: []const u8) !std.json.Value {
+        if (self.package_exports.get(root)) |entries| return entries;
+        const manifest = try path.join(self.arena, &.{ root, "nsh.json" });
+        const raw = self.readResource(manifest, 1024 * 1024) catch |err| switch (err) {
+            error.FileNotFound => return error.UnsupportedModule,
+            else => return err,
+        };
+        const Package = struct { exports: ?std.json.Value = null };
+        const config = try std.json.parseFromSliceLeaky(Package, self.arena, raw, .{ .ignore_unknown_fields = true });
+        const entries = config.exports orelse return error.UnsupportedModule;
+        if (entries != .object) return error.InvalidExports;
+        try self.package_exports.put(self.arena, root, entries);
+        return entries;
+    }
+
+    fn outside(name: []const u8) bool {
+        return std.mem.startsWith(u8, name, "/") or std.mem.eql(u8, name, "..") or std.mem.startsWith(u8, name, "../");
+    }
+
     fn lookup(self: *Graph, base: []const u8, request: []const u8) ![:0]const u8 {
         inline for (.{ "desktop", "base" }) |module| {
             const name = "nsh/" ++ module;
@@ -163,9 +226,13 @@ const Graph = struct {
                 return name;
             }
         }
-        if (!std.mem.startsWith(u8, request, "./") and !std.mem.startsWith(u8, request, "../")) return error.UnsupportedModule;
+        if (!std.mem.startsWith(u8, request, "./") and !std.mem.startsWith(u8, request, "../")) return self.packageExport(request);
         const name = try path.resolveAllocPosix(self.arena, &.{ path.dirnamePosix(base) orelse ".", request });
-        if (std.mem.eql(u8, name, "..") or std.mem.startsWith(u8, name, "../")) return error.OutsideProject;
+        if (outside(name)) return error.OutsideProject;
+        return self.local(name);
+    }
+
+    fn local(self: *Graph, name: []const u8) ![:0]const u8 {
         if (assets.classify(name)) |kind| {
             if (self.modules.get(name)) |m| return m.name;
             if (self.source == null) return error.FileNotFound;
@@ -352,6 +419,7 @@ pub fn eval(alloc: Allocator, rt: *anyopaque, bytes: []const u8, err: []u8, core
         }
         if (core.assets) |old| old.release();
         core.assets = next;
+        graph.archive = next;
         rest = rest[0..code_len];
     } else if (bytes.len > max_code) return error.InvalidArchive;
     while (rest.len != 0) {

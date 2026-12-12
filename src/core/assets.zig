@@ -9,9 +9,11 @@ pub const Asset = struct {
 };
 
 pub const Store = struct {
+    pub const alias_prefix = "nsh:export/";
     refs: std.atomic.Value(usize) = .init(1),
     alloc: Allocator,
     backing: []u8,
+    aliases: std.StringHashMapUnmanaged([]const u8) = .empty,
     theme: ?[]const u8 = null,
     appearance: ?[]const u8 = null,
     files: std.StringHashMapUnmanaged(Asset) = .empty,
@@ -22,6 +24,7 @@ pub const Store = struct {
         store.* = .{ .alloc = alloc, .backing = try alloc.dupe(u8, bytes) };
         errdefer alloc.free(store.backing);
         errdefer store.files.deinit(alloc);
+        errdefer store.aliases.deinit(alloc);
         var rest: []const u8 = store.backing;
         if (rest.len == 0) return error.InvalidArchive;
         while (rest.len > 0) {
@@ -32,6 +35,16 @@ pub const Store = struct {
             if (n > rest.len or len > rest.len - n) return error.InvalidArchive;
             const name = rest[0..n];
             // Private project metadata lives outside the addressable asset namespace.
+            if (std.mem.startsWith(u8, name, alias_prefix)) {
+                const key = name[alias_prefix.len..];
+                const target = rest[n..][0..len];
+                if (key.len == 0 or target.len == 0 or store.aliases.contains(key) or
+                    std.mem.indexOfScalar(u8, key, 0) != null or std.mem.indexOfScalar(u8, target, 0) != null)
+                    return error.InvalidArchive;
+                try store.aliases.put(alloc, key, target);
+                rest = rest[n + len ..];
+                continue;
+            }
             if (std.mem.eql(u8, name, "nsh:theme") or std.mem.eql(u8, name, "nsh:appearance")) {
                 const slot = if (std.mem.eql(u8, name, "nsh:theme")) &store.theme else &store.appearance;
                 if (slot.* != null) return error.InvalidArchive;
@@ -75,6 +88,7 @@ pub const Store = struct {
     pub fn release(self: *Store) void {
         if (self.refs.fetchSub(1, .acq_rel) != 1) return;
         self.files.deinit(self.alloc);
+        self.aliases.deinit(self.alloc);
         self.alloc.free(self.backing);
         self.alloc.destroy(self);
     }
