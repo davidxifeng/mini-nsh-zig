@@ -492,6 +492,14 @@ run_case tests/compat/Slider.tsx --expect-frame 'end:seek 34 -4 12 12' --expect-
 run_case tests/compat/Displays.tsx --expect-text offline --display 1440x900 --expect-text "corner 1216,716" \
   --resize 800x600 --display 1440x900 --expect-text "Changes 2" --display 1280x720 --expect-text "corner 1056,536" \
   --display none --expect-text offline --expect-text "Changes 4"
+# A pending prompt or menu in another panel must not satisfy a main-window assertion.
+if "$app" --headless --tsx tests/compat/Windows/Alerts.tsx --click-id open --click-id side-ask \
+    --await-alert '50 side1' 2>"$tmp/wrong-window.err"; then exit 1; fi
+grep -q AlertTimeout "$tmp/wrong-window.err"
+if "$app" --headless --tsx tests/compat/Windows/Pointer.tsx --click-id launch --touch "context id:panel-target 10 5" \
+    --choose-menu '{"popup":true,"path":["Choose"]}' 2>"$tmp/wrong-window.err"; then exit 1; fi
+grep -q MenuMismatch "$tmp/wrong-window.err"
+
 run_case tests/compat/Windows/Alerts.tsx --click-id open --click-id side-ask --click-id main-ask \
   --await-alert 'id:side 500 side1' --await-alert '500 main1' \
   --answer-alert '{"title":"main1","key":"return"}' --expect-text 'ready main1=ok' \
