@@ -45,6 +45,7 @@
 @property (nonatomic, strong) NshContentLayerDelegate* imageLayerDelegate;
 
 @property (nonatomic, assign) BOOL listenPress;
+@property (nonatomic, assign) BOOL listenTouch;
 @property (nonatomic, assign) BOOL listenInput;
 @property (nonatomic, assign) BOOL listenSubmit;
 @property (nonatomic, assign) BOOL keepFocus;
@@ -114,6 +115,8 @@ struct NshMacSurface {
     BOOL presented;
     BOOL activate;
     CGFloat barHeight;
+    uint32_t touchListeners;
+    NshTouchEvent touch;
     NSWindow* window;
     NshHostView* root_view;
     __weak NSView* errorOverlay;
@@ -144,6 +147,8 @@ struct NshMacSurface {
 @interface NshWindowDelegate : NSObject <NSWindowDelegate>
 @property (nonatomic, assign) NshMacSurface* surface;
 @end
+
+#include "touch.inc"
 
 // NSH measures from the upper left of the primary display in points.
 static NSDictionary *screenBounds(NSRect r, CGFloat primaryHeight) {
@@ -209,6 +214,7 @@ static uint8_t accessibilityFlags(void) {
 }
 
 @implementation NshWindowDelegate
+- (void)windowDidResignKey:(NSNotification *)note { cancel_touch(self.surface, nil); }
 - (void)displaysChanged:(NSNotification*)notification {
     dispatch_async(dispatch_get_main_queue(), ^{ reportDisplays(self.surface, NO); });
 }
@@ -474,7 +480,7 @@ extern uint32_t nsh_choice_key(const NshChoiceLinks *, uint32_t, uint8_t, uint8_
     if (self.disabled) return;
     if (self.slider) { [self.slider pointer:event phase:0]; return; }
     if (!self.listenPress && !self.trackActive) {
-        if (self.surfacePtr && self.nodeId == 1 && self.surfacePtr->barHeight > 0) {
+        if (self.surfacePtr && self.nodeId == 1 && !self.surfacePtr->touch.target && self.surfacePtr->barHeight > 0) {
             NSPoint p = [self convertPoint:event.locationInWindow fromView:nil];
             if (p.y < self.surfacePtr->barHeight) {
                 if (event.clickCount == 2) [self.window zoom:nil];
@@ -644,7 +650,7 @@ NshMacSurface* macos_surface_create(
     } else {
         NSWindowStyleMask style = NSWindowStyleMaskTitled | NSWindowStyleMaskClosable |
                                   NSWindowStyleMaskMiniaturizable | NSWindowStyleMaskResizable;
-        window = [[NSWindow alloc] initWithContentRect:frame styleMask:style backing:NSBackingStoreBuffered defer:NO];
+        window = [[NshWindow alloc] initWithContentRect:frame styleMask:style backing:NSBackingStoreBuffered defer:NO];
         window.title = title ? [NSString stringWithUTF8String:title] : @"Mini NSH (Zig)";
         [window setMinSize:NSMakeSize(420, 420)];
         [window center];
@@ -700,11 +706,7 @@ static uint64_t matchKey(NshMacSurface *surface, NSEvent *event, BOOL editing, B
     if (!surface->on_key) return 0;
     uint8_t key = shortcutKey(event);
     if (!key) return 0;
-    NSEventModifierFlags flags = event.modifierFlags;
-    uint8_t mods = ((flags & NSEventModifierFlagControl) ? 1 : 0) |
-                   ((flags & NSEventModifierFlagOption) ? 2 : 0) |
-                   ((flags & NSEventModifierFlagShift) ? 4 : 0) |
-                   ((flags & NSEventModifierFlagCommand) ? 8 : 0);
+    uint8_t mods = modifier_bits(event.modifierFlags);
     return surface->on_key(surface->userdata, key, mods, editing, control, event.isARepeat);
 }
 
@@ -762,7 +764,6 @@ uint8_t macos_observe_accessibility(NshMacSurface* surface, NshMacAccessibilityC
     return surface->accessibility;
 }
 
-static void commit_scroll_bounds(NshHostView *v);
 #include "gpu.inc"
 
 void macos_surface_destroy(NshMacSurface* surface) {
@@ -887,6 +888,7 @@ void macos_view_remove(NshMacSurface* surface, uint32_t node_id) {
     if (!surface) return;
     NshHostView* v = surface->views[@(node_id)];
     if (v) {
+        cancel_touch(surface, v);
         [v removeFromSuperview];
     }
 }
@@ -896,6 +898,8 @@ void macos_view_delete(NshMacSurface* surface, uint32_t node_id) {
     if (surface->gpuViews) gpu_remove(surface, node_id);
     NshHostView* v = surface->views[@(node_id)];
     if (v) {
+        cancel_touch(surface, v);
+        if (v.listenTouch) surface->touchListeners--;
         [surface->animatingViews removeObject:v];
         [surface->activeScrollViews removeObject:v];
         if (v.contentLayer != nil) {
@@ -1460,6 +1464,7 @@ void macos_view_set_events(
     NshMacSurface* surface,
     uint32_t node_id,
     uint8_t listen_press,
+    uint8_t listen_touch,
     uint8_t listen_input,
     uint8_t submit,
     uint8_t keep_focus,
@@ -1476,6 +1481,11 @@ void macos_view_set_events(
     NshHostView* v = surface->views[@(node_id)];
     if (!v) return;
     v.listenPress = (listen_press != 0);
+    if (v.listenTouch != (listen_touch != 0)) {
+        v.listenTouch = listen_touch != 0;
+        if (v.listenTouch) surface->touchListeners++;
+        else surface->touchListeners--;
+    }
     v.listenInput = (listen_input != 0);
     v.listenSubmit = submit != 0;
     v.keepFocus = keep_focus != 0;
@@ -1573,6 +1583,7 @@ void macos_view_set_hidden(NshMacSurface* surface, uint32_t node_id, uint8_t hid
     if (!surface || node_id == 1) return;
     NshHostView* v = surface->views[@(node_id)];
     if (!v) return;
+    if (hidden) cancel_touch(surface, v);
     v.hidden = (hidden != 0);
 }
 
@@ -1721,11 +1732,7 @@ void macos_show_error(NshMacSurface* surface, const char* title, const uint8_t* 
 
 uint32_t macos_test_hit(NshMacSurface *surface, float x, float y) {
     if (!surface || !surface->offscreen) return 0;
-    NshHostView *root = surface->root_view;
-    NSPoint point = [root convertPoint:NSMakePoint(x, y) toView:root.superview];
-    NSView *hit = [root hitTest:point];
-    while (hit && ![hit isKindOfClass:NshHostView.class]) hit = hit.superview;
-    return ((NshHostView *)hit).nodeId;
+    return host_at(surface, NSMakePoint(x, y)).nodeId;
 }
 
 uint8_t macos_finish_test(NshMacSurface* surface, const char* screenshot_path) {

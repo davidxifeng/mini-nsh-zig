@@ -1,3 +1,4 @@
+pub const touch = @import("touch.zig");
 pub const slider = @import("slider.zig");
 pub const desktop = @import("desktop.zig");
 pub const keymap = @import("keymap.zig");

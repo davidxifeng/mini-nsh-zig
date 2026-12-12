@@ -23,6 +23,12 @@ extern fn qjs_storage_string(out: *anyopaque, index: c_int, bytes: [*]const u8, 
 extern fn qjs_system_dark() bool;
 const NshQjsRuntime = opaque {};
 
+export fn nsh_touch_source(len: *usize) [*:0]const u8 {
+    const source = @embedFile("touch.js");
+    len.* = source.len;
+    return source.ptr;
+}
+
 export fn nsh_gpu_source(len: *usize) [*:0]const u8 {
     const source = @embedFile("gpu.js");
     len.* = source.len;
@@ -342,6 +348,7 @@ extern fn qjs_run_cleanup(callback: *anyopaque) void;
 extern fn qjs_rt_release_effect(rt: *NshQjsRuntime, handle: u32) void;
 extern fn qjs_rt_remove_handlers(rt: *NshQjsRuntime, node_id: u32) void;
 extern fn qjs_rt_dispatch_press(rt: *NshQjsRuntime, node_id: u32) void;
+extern fn qjs_rt_touch(rt: *NshQjsRuntime, event: *const core.touch.Event, path: [*]const u32, len: usize) void;
 extern fn qjs_rt_slider(rt: *NshQjsRuntime, id: u32, value: *const core.slider.Spec, changed: bool, ended: bool) void;
 extern fn qjs_rt_input_action(rt: *NshQjsRuntime, node_id: u32, kind: u8, text: [*]const u8, len: usize) void;
 extern fn qjs_rt_dispatch_input(rt: *NshQjsRuntime, node_id: u32, text: ?[*]const u8, len: usize) void;
@@ -352,6 +359,7 @@ pub const QuickJsRuntime = struct {
     alloc: std.mem.Allocator,
     graph: *reactive.Graph,
     core: *Core,
+    touch_path: std.ArrayList(u32) = .empty,
     layouts: std.ArrayList(LayoutEvent) = .empty,
     edges: std.ArrayList(struct { id: u32, flags: u8 }) = .empty,
     ui: *UiContext,
@@ -449,6 +457,7 @@ pub const QuickJsRuntime = struct {
         if (self.core.tasks.virtual_ns != null) try self.evalModule("nsh:test-clock", @embedFile("virtual_time.js"));
         self.core.desktop_reply = .{ .ptr = self, .run = desktopReply };
         self.core.key_command = .{ .ptr = self, .run = keyCommand };
+        self.core.touch_action = .{ .ptr = self, .run = touchAction };
         self.core.slider_action = .{ .ptr = self, .run = sliderAction };
         self.core.input_action = .{ .ptr = self, .run = inputAction };
         self.core.native_poll = .{ .ptr = self, .run = pollNative };
@@ -472,6 +481,8 @@ pub const QuickJsRuntime = struct {
         self.core.desktop_reply = null;
         self.desktop.deinit(self.alloc);
         self.core.key_command = null;
+        self.core.touch_action = null;
+        self.touch_path.deinit(self.alloc);
         self.core.slider_action = null;
         self.core.input_action = null;
         self.core.native_poll = null;
@@ -549,6 +560,26 @@ pub const QuickJsRuntime = struct {
 
     fn keyCommand(ptr: *anyopaque, id: u32) void {
         qjs_rt_key(fromPtr(ptr).qjs, id);
+    }
+
+    fn touchAction(ptr: *anyopaque, event: core.touch.Event) void {
+        const self = fromPtr(ptr);
+        // Capture only interested ancestors on down. Moving outside the view,
+        // or attaching a new listener midway, must not redirect this drag.
+        const path = &self.touch_path;
+        if (event.phase == .start) {
+            path.clearRetainingCapacity();
+            var id = event.target;
+            while (self.core.getNode(id)) |node| {
+                if (node.event_mask.touch) path.append(self.alloc, id) catch {
+                    path.clearRetainingCapacity();
+                    return;
+                };
+                id = node.parent orelse break;
+            }
+        }
+        if (path.items.len != 0) qjs_rt_touch(self.qjs, &event, path.items.ptr, path.items.len);
+        if (event.phase == .end or event.phase == .cancel) path.clearRetainingCapacity();
     }
 
     fn sliderAction(ptr: *anyopaque, id: u32, spec: core.slider.Spec, result: core.slider.Result) void {
@@ -1018,6 +1049,7 @@ pub const QuickJsRuntime = struct {
             4 => .keep_focus,
             5 => .auto_focus,
             6 => .layout,
+            7 => .touch,
             else => .press,
         };
         self.core.pushOp(.{ .listen = .{ .id = id, .event = ev, .enabled = enabled != 0 } }) catch {};

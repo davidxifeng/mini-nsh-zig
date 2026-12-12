@@ -30,6 +30,7 @@ pub const Step = union(enum) {
     scroll_id: []const u8,
     expect_text: []const u8,
     expect_offset: []const u8,
+    touch: []const u8,
     expect_hit: []const u8,
     expect_frame: []const u8,
     expect_absent: []const u8,
@@ -56,6 +57,7 @@ pub const Step = union(enum) {
         if (std.mem.eql(u8, arg, "--scroll-id")) return .scroll_id;
         if (std.mem.eql(u8, arg, "--press-id")) return .press_id;
         if (std.mem.eql(u8, arg, "--expect-offset")) return .expect_offset;
+        if (std.mem.eql(u8, arg, "--touch")) return .touch;
         if (std.mem.eql(u8, arg, "--expect-hit")) return .expect_hit;
         if (std.mem.eql(u8, arg, "--expect-frame")) return .expect_frame;
         if (std.mem.eql(u8, arg, "--expect-text")) return .expect_text;
@@ -77,7 +79,7 @@ pub const Plan = struct {
     pub fn backend(self: Plan, alloc: std.mem.Allocator, title: [*:0]const u8, width: f32, height: f32) !?*macos.MacosBackend {
         if (self.enabled() and self.screenshot == null and !self.smoke) {
             for (self.steps.items) |step| {
-                if (step == .expect_hit) break;
+                if (step == .expect_hit or step == .touch) break;
             } else return null;
         }
         return try macos.MacosBackend.init(alloc, title, width, height, self.enabled());
@@ -123,6 +125,13 @@ pub const Plan = struct {
         if (runtime) |rt| try rt.checkCallbacks();
 
         for (self.steps.items) |step| {
+            if (native) |surface| if (surface.test_cancel) |cancel| {
+                surface.test_cancel = null;
+                var event = cancel;
+                event.timestamp = @as(f64, @floatFromInt(eng.core.tasks.now())) / std.time.ns_per_ms;
+                _ = try eng.stepEvent(.{ .touch = event });
+                if (runtime) |rt| try rt.checkCallbacks();
+            };
             const label = switch (step) {
                 inline else => |s| s,
             };
@@ -299,6 +308,27 @@ pub const Plan = struct {
                         return error.OffsetMismatch;
                     }
                 }
+                continue;
+            }
+            if (step == .touch) {
+                var args = std.mem.tokenizeScalar(u8, label, ' ');
+                const phase = std.meta.stringToEnum(core.touch.Phase, args.next() orelse return error.InvalidTouch) orelse return error.InvalidTouch;
+                const x = try std.fmt.parseFloat(f32, args.next() orelse return error.InvalidTouch);
+                const y = try std.fmt.parseFloat(f32, args.next() orelse return error.InvalidTouch);
+                var mods: u8 = 0;
+                while (args.next()) |key| {
+                    if (phase != .start) return error.InvalidTouch;
+                    const flags = std.StaticStringMap(u8).initComptime(.{
+                        .{ "ctrl", core.keymap.ctrl },   .{ "alt", core.keymap.alt },
+                        .{ "shift", core.keymap.shift }, .{ "cmd", core.keymap.cmd },
+                    });
+                    mods |= flags.get(key) orelse return error.InvalidTouch;
+                }
+                if (!std.math.isFinite(x) or !std.math.isFinite(y)) return error.InvalidTouch;
+                const surface = native orelse return error.OffscreenRequired;
+                const touch = try surface.testTouch(phase, x, y, mods, eng.core.tasks.now());
+                _ = try eng.stepEvent(.{ .touch = touch });
+                if (runtime) |rt| try rt.checkCallbacks();
                 continue;
             }
             if (step == .expect_hit) {

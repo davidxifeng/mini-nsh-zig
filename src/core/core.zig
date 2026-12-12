@@ -160,6 +160,7 @@ pub const Core = struct {
     native_poll: ?struct { ptr: *anyopaque, run: *const fn (*anyopaque, u64) void } = null,
     tasks: @import("tasks.zig").Scheduler = .{},
     timing: ?*trace.Phases = null,
+    touch_action: ?struct { ptr: *anyopaque, run: *const fn (*anyopaque, @import("touch.zig").Event) void } = null,
     layout_event: ?struct { ptr: *anyopaque, queue: *const fn (*anyopaque, u32, mount.Rect) anyerror!void } = null,
     list_edge: ?struct { ptr: *anyopaque, queue: *const fn (*anyopaque, u32, u8) anyerror!void } = null,
     after_layout: ?struct { ptr: *anyopaque, run: *const fn (*anyopaque) void } = null,
@@ -1122,6 +1123,7 @@ pub const Core = struct {
                     .submit => node.event_mask.submit = li.enabled,
                     .keep_focus => node.event_mask.keep_focus = li.enabled,
                     .auto_focus => node.event_mask.auto_focus = li.enabled,
+                    .touch => node.event_mask.touch = li.enabled,
                     .layout => node.event_mask.layout = li.enabled,
                 }
                 node.events_dirty = true;

@@ -83,6 +83,7 @@ const macos_c = struct {
         content_w: f32,
         content_h: f32,
     ) void;
+    extern fn macos_test_touch(surface: *NshMacSurface, event: *core.touch.Event) u8;
     extern fn macos_test_hit(surface: *NshMacSurface, x: f32, y: f32) u32;
     extern fn macos_test_label(surface: *NshMacSurface, id: u32, label: [*]const u8, len: usize) u8;
     extern fn macos_view_set_label(surface: *NshMacSurface, id: u32, label: [*]const u8, len: usize) void;
@@ -91,6 +92,7 @@ const macos_c = struct {
         surface: *NshMacSurface,
         node_id: u32,
         listen_press: u8,
+        listen_touch: u8,
         listen_input: u8,
         submit: u8,
         keep_focus: u8,
@@ -131,6 +133,7 @@ pub const MacosBackend = struct {
     offscreen: bool,
     desktop: @import("desktop.zig").Service,
     generation: u64 = 0,
+    test_cancel: ?core.touch.Event = null,
     keys: []core.keymap.Binding = &.{},
     project_id: u64 = 0,
     pending_mu: std.c.pthread_mutex_t = std.c.PTHREAD_MUTEX_INITIALIZER,
@@ -351,6 +354,7 @@ pub const MacosBackend = struct {
                             self.surface,
                             ev.id,
                             @intFromBool(ev.mask.press),
+                            @intFromBool(ev.mask.touch),
                             @intFromBool(ev.mask.input_change),
                             @intFromBool(ev.mask.submit),
                             @intFromBool(ev.mask.keep_focus),
@@ -469,6 +473,26 @@ pub const MacosBackend = struct {
             if (self.engine_ptr) |engine| engine.postSurfaceEvent(self.generation, .{ .key_command = match.id });
         }
         return (@as(u64, match.id) << 1) | @as(u64, @intFromBool(match.consume));
+    }
+
+    export fn nsh_macos_touch(userdata: ?*anyopaque, event: *const core.touch.Event) void {
+        const self: *MacosBackend = @ptrCast(@alignCast(userdata.?));
+        if (self.offscreen) {
+            // Removal during a synchronous mount must not reenter the VM.
+            std.debug.assert(event.phase == .cancel);
+            self.test_cancel = event.*;
+        } else if (self.engine_ptr) |eng| eng.postSurfaceEvent(self.generation, .{ .touch = event.* });
+    }
+
+    pub fn testTouch(self: *MacosBackend, phase: core.touch.Phase, x: f32, y: f32, mods: u8, now: u64) !core.touch.Event {
+        var event = std.mem.zeroes(core.touch.Event);
+        event.phase = phase;
+        event.page_x = x;
+        event.page_y = y;
+        event.mods = mods;
+        event.timestamp = @as(f64, @floatFromInt(now)) / std.time.ns_per_ms;
+        if (macos_c.macos_test_touch(self.surface, &event) == 0) return error.TouchNotCaptured;
+        return event;
     }
 
     export fn nsh_slider_event(userdata: ?*anyopaque, id: u32, input: *const core.slider.Input) void {

@@ -127,6 +127,29 @@ declare module "nsh" {
 
   export type NodeId = number;
   export interface Size { width: number; height: number }
+  export type PointerType = "mouse" | "touch" | "pen";
+  export interface Modifiers {
+    control: boolean; alt: boolean; shift: boolean; platform: boolean; altGraph: boolean;
+  }
+  export interface CoalescedSample {
+    pageX: number; pageY: number; locationX: number; locationY: number;
+    pressure: number; tiltX: number; tiltY: number; timestamp: number;
+  }
+  export interface TouchPoint extends CoalescedSample {
+    target: NodeId; identifier: number; pointerType: PointerType;
+    eraser: boolean; barrel: boolean; coalesced: CoalescedSample[];
+  }
+  export interface GestureResponderEvent extends TouchPoint {
+    touches: TouchPoint[]; changedTouches: TouchPoint[];
+    nativeEvent: GestureResponderEvent; modifiers: Modifiers;
+    stopPropagation(): void;
+  }
+  export interface TouchProps {
+    onTouchStart?: (event: GestureResponderEvent) => void;
+    onTouchMove?: (event: GestureResponderEvent) => void;
+    onTouchEnd?: (event: GestureResponderEvent) => void;
+    onTouchCancel?: (event: GestureResponderEvent) => void;
+  }
   export interface LayoutEvent { bounds: Measurement["bounds"] }
   export interface Measurement {
     bounds: { origin: { x: number; y: number }; size: { width: number; height: number } };
@@ -160,7 +183,7 @@ declare module "nsh" {
   export type InputChangeHandler = (value: string) => void;
   export type ScrollHandler = (offsetY: number, viewportHeight: number) => void;
 
-  export interface CommonProps<S extends Style = ViewStyle, R extends NodeRef = ViewRef> {
+  export interface CommonProps<S extends Style = ViewStyle, R extends NodeRef = ViewRef> extends TouchProps {
     /** Stable selector for headless UI tests. */
     testID?: string;
     accessibilityLabel?: string;

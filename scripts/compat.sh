@@ -43,6 +43,12 @@ grep -q '3 binding errors' "$tmp/imports.err"
 run_case tests/compat/Exports.tsx --expect-text 'Exports checked' \
   --press 'Exports checked' --expect-text 'Native handler checked'
 run_case tests/compat/Fetch/App.tsx --expect-text "asset fetch passed"
+run_case tests/compat/Touch.tsx --expect-hit "child 40 30" \
+  --touch "start 40 30 shift alt cmd" --expect-text "aS" --advance-ms 16 \
+  --touch "move 220 140" --expect-text "aSm200,130@16" --touch "end 220 140" --expect-text "aSm200,130@16eE" \
+  --touch "start 40 30" --touch "move 44 31" --touch "cancel 44 31" --expect-text "aSm200,130@16eEsSm24,21@0McC" \
+  --press-id toggle --touch "start 40 30" --touch "move 42 31" --touch "end 42 31" --expect-text "aSm200,130@16eEsSm24,21@0McCsSMeE" \
+  --touch "start 40 30" --press-id remove --expect-text "aSm200,130@16eEsSm24,21@0McCsSMeEsSC"
 run_case tests/compat/Layout.tsx --expect-text "12,0,100,32 calls 2 measured 100 late 0" \
   --press-id opacity --press-id listen --expect-text "12,0,100,32 calls 2 measured 100 late 1" \
   --press-id resize --expect-text "12,0,132,32 calls 3 measured 132 late 1" \

@@ -75,6 +75,7 @@ struct NshQjsRuntime {
     JSValue picker;
     JSValue keymap, gpu;
     JSValue layout_handlers;
+    JSValue touch_dispatch, touch_handlers[4];
     uint32_t next_context;
     int callback_failed;
 
@@ -1171,6 +1172,8 @@ static bool bind_indexed(JSContext *ctx, JSValue *table, uint32_t id, JSValue va
 #include "qjs_slider.inc"
 extern void nsh_accessibility_label(void *, uint32_t, const char *, size_t);
 extern void nsh_choice(void *, uint32_t, int);
+#include "qjs_touch.inc"
+
 static void apply_rt_prop(JSContext* ctx, NshQjsRuntime* rt, uint32_t id, const char* name, JSValue val) {
     if (!strcmp(name, "__sliderPart") && JS_IsNumber(val)) {
         uint32_t role;
@@ -1281,6 +1284,8 @@ static void apply_rt_prop(JSContext* ctx, NshQjsRuntime* rt, uint32_t id, const 
             JS_FreeCString(ctx, s);
         }
         rt->cbs.set_image(rt->userdata, id, NULL, 0, fit, 0, 0);
+    } else if (!strncmp(name, "onTouch", 7)) {
+        bind_touch(rt, id, name, val);
     } else if (!strcmp(name, "onLayout")) {
         rt->cbs.listen(rt->userdata, id, 6, bind_indexed(ctx, &rt->layout_handlers, id, val));
     } else if (strcmp(name, "onPress") == 0 && JS_IsFunction(ctx, val)) {
@@ -2326,7 +2331,8 @@ NshQjsRuntime* qjs_rt_create(const NshJsHostCallbacks* cbs, void* userdata, size
     rt->locale = JS_UNDEFINED;
     rt->codecs = JS_UNDEFINED;
     rt->picker = JS_UNDEFINED;
-    rt->layout_handlers = rt->keymap = rt->gpu = JS_UNDEFINED;
+    for (int i = 0; i < 4; i++) rt->touch_handlers[i] = JS_UNDEFINED;
+    rt->touch_dispatch = rt->layout_handlers = rt->keymap = rt->gpu = JS_UNDEFINED;
     rt->cbs = *cbs;
     rt->userdata = userdata;
 
@@ -2398,6 +2404,8 @@ void qjs_rt_destroy(NshQjsRuntime* rt) {
     JS_FreeValue(rt->ctx, rt->locale);
     JS_FreeValue(rt->ctx, rt->codecs);
     JS_FreeValue(rt->ctx, rt->picker);
+    for (int i = 0; i < 4; i++) JS_FreeValue(rt->ctx, rt->touch_handlers[i]);
+    JS_FreeValue(rt->ctx, rt->touch_dispatch);
     JS_FreeValue(rt->ctx, rt->layout_handlers);
     JS_FreeValue(rt->ctx, rt->gpu);
     JS_FreeValue(rt->ctx, rt->keymap);
@@ -2573,6 +2581,7 @@ void qjs_rt_release_effect(NshQjsRuntime* rt, uint32_t handle) {
 void qjs_rt_remove_handlers(NshQjsRuntime* rt, uint32_t node_id) {
     if (!rt) return;
     size_t i = 0;
+    for (int i = 0; i < 4; i++) remove_indexed(rt->ctx, rt->touch_handlers[i], node_id);
     remove_indexed(rt->ctx, rt->layout_handlers, node_id);
     while (i < rt->handlers_len) {
         if (rt->handlers[i].node_id == node_id) {

@@ -1,0 +1,67 @@
+#include "../core/touch.h"
+
+extern const char *nsh_touch_source(size_t *);
+static const char *touch_names[] = {"onTouchStart", "onTouchMove", "onTouchEnd", "onTouchCancel"};
+
+static void bind_touch(NshQjsRuntime *rt, uint32_t id, const char *name, JSValue val) {
+    JSContext *ctx = rt->ctx;
+    for (int phase = 0; phase < 4; phase++) {
+        if (strcmp(name, touch_names[phase])) continue;
+        bool enabled = bind_indexed(ctx, &rt->touch_handlers[phase], id, val);
+        for (int i = 0; !enabled && i < 4; i++) {
+            if (i == phase || JS_IsUndefined(rt->touch_handlers[i])) continue;
+            JSValue other = JS_GetPropertyUint32(ctx, rt->touch_handlers[i], id);
+            enabled = JS_IsFunction(ctx, other);
+            JS_FreeValue(ctx, other);
+        }
+        rt->cbs.listen(rt->userdata, id, 7, enabled);
+        return;
+    }
+}
+
+void qjs_rt_touch(NshQjsRuntime *rt, const NshTouchEvent *e, const uint32_t *path, size_t len) {
+    JSContext *ctx = rt->ctx;
+    JSValue handlers = rt->touch_handlers[e->phase];
+    if (JS_IsUndefined(handlers)) return;
+    if (JS_IsUndefined(rt->touch_dispatch)) {
+        size_t size;
+        const char *source = nsh_touch_source(&size);
+        JSValue dispatch = JS_Eval(ctx, source, size, "nsh:touch", JS_EVAL_TYPE_GLOBAL);
+        if (JS_IsException(dispatch)) { report_callback_error(ctx, "touch"); return; }
+        rt->touch_dispatch = dispatch;
+    }
+
+    // Construct one event lazily, only when this phase has a live listener.
+    JSValue event = JS_UNDEFINED;
+    rt->cbs.batch_begin(rt->userdata);
+    for (size_t i = 0; i < len; i++) {
+        JSValue fn = JS_GetPropertyUint32(ctx, handlers, path[i]);
+        if (JS_IsUndefined(fn)) continue;
+        if (JS_IsUndefined(event)) {
+            JSValue args[] = { JS_NewUint32(ctx, e->identifier), JS_NewUint32(ctx, e->target),
+                JS_NewFloat64(ctx, e->page_x), JS_NewFloat64(ctx, e->page_y),
+                JS_NewFloat64(ctx, e->local_x), JS_NewFloat64(ctx, e->local_y),
+                JS_NewFloat64(ctx, e->timestamp), JS_NewBool(ctx, e->phase >= NshTouchEnd),
+                JS_NewInt32(ctx, e->mods) };
+            event = JS_Call(ctx, rt->touch_dispatch, JS_UNDEFINED, 9, args);
+            if (JS_IsException(event)) {
+                report_callback_error(ctx, "touch");
+                JS_FreeValue(ctx, fn);
+                break;
+            }
+        }
+        JSValue result = invoke_callback(ctx, fn, 1, &event);
+        if (JS_IsException(result)) report_callback_error(ctx, touch_names[e->phase]);
+        JS_FreeValue(ctx, result);
+        JS_FreeValue(ctx, fn);
+        if (i+1 < len) {
+            JSValue stopped = JS_GetPropertyStr(ctx, event, "cancelBubble");
+            int stop = JS_ToBool(ctx, stopped);
+            JS_FreeValue(ctx, stopped);
+            if (stop) break;
+        }
+    }
+    JS_FreeValue(ctx, event);
+    rt->cbs.batch_end(rt->userdata);
+    qjs_rt_drain_jobs(rt);
+}

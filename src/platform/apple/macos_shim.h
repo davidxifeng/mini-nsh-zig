@@ -2,6 +2,7 @@
 #define MACOS_SHIM_H
 
 #include <stddef.h>
+#include "../../core/touch.h"
 #include <stdint.h>
 
 #ifdef __cplusplus
@@ -82,10 +83,12 @@ typedef struct {
 void macos_view_set_label(NshMacSurface*, uint32_t node_id, const char* label, size_t len);
 uint8_t macos_test_label(NshMacSurface*, uint32_t node_id, const char* label, size_t len);
 uint32_t macos_test_choice(NshMacSurface*, uint32_t node_id, uint8_t key);
+uint8_t macos_test_touch(NshMacSurface *surface, NshTouchEvent *event);
 void macos_view_set_events(
     NshMacSurface* surface,
     uint32_t node_id,
     uint8_t listen_press,
+    uint8_t listen_touch,
     uint8_t listen_input,
     uint8_t submit,
     uint8_t keep_focus,
