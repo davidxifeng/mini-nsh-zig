@@ -721,6 +721,9 @@ export function Tooltip(props) { return {[hintProps]:props}; }
 export function __tooltip(host,read,control) {
   let initial = read();
   if (initial == null || initial === false) return;
+  // Sakura uses plain strings for recycled voice diagnostics. Read them
+  // when the popup opens, and observe changes only for its lifetime.
+  const label = typeof initial === "string";
   const props = initial[hintProps] ?? {
     get children() {
       const value = initial;
@@ -729,8 +732,8 @@ export function __tooltip(host,read,control) {
     }
   };
   const state = popupState(props), mounted = signal(false);
-  const enabled = () => !control?.disabled && !props.disabled;
-  const open = () => enabled() && state.open();
+  const enabled = () => !control?.disabled && !props.disabled && (!label || !!read());
+  const open = () => state.open() && enabled();
   let timer, instant = false, byHover = false;
   function cancel() { clearTimeout(timer); timer = undefined; }
   cleanup(cancel);
@@ -759,7 +762,10 @@ export function __tooltip(host,read,control) {
     const box = element("popup");
     popupAppearance(box,{
       get popupClass() { return props.class; },
-      get popupStyle() { return {...props.style,pointerEvents:"none"}; },
+      get popupStyle() {
+        return label ? {backgroundColor:"#242427f5",borderRadius:5,paddingVertical:4,paddingHorizontal:7,
+          maxWidth:320,pointerEvents:"none"} : {...props.style,pointerEvents:"none"};
+      },
       popupStartingClass: instant ? undefined : props.startingClass,
       popupStartingStyle: instant ? undefined : props.startingStyle,
       popupEndingClass: props.endingClass,
@@ -767,7 +773,12 @@ export function __tooltip(host,read,control) {
     },{open},mounted);
     effect(() => popup(box,host,host,sides.indexOf(props.placement ?? "top"),
       alignments.indexOf(props.align ?? "center"),props.offset ?? 4,props.margin ?? 4));
-    content(box,props.children);
+    if (label) {
+      const text = createText();
+      prop(text,"style",{color:"#ffffff",fontSize:12});
+      bindText(text,() => read() ?? "");
+      insert(box,text);
+    } else content(box,props.children);
     props.onOpen?.();
     cleanup(() => props.onClose?.());
     return box;

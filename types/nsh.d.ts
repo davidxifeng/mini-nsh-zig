@@ -649,7 +649,7 @@ declare module "nsh" {
   export interface CommonProps<S extends Style = ViewStyle, R extends NodeRef = ViewRef> extends TouchProps {
     /** Stable selector for headless UI tests. */
     testID?: string;
-    tooltip?: JSX.Element;
+    tooltip?: JSX.Element | string;
     accessibilityLabel?: string;
     accessibilityDescription?: string;
     accessibilityDescribedBy?: ViewRef | null;

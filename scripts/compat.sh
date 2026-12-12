@@ -575,7 +575,10 @@ run_case tests/compat/Tooltip.tsx --viewport 400x400 \
   --focus-id c --expect-absent Third --hover "c enter" --expect-text Third --press-id disable --expect-absent Third \
   --hover "d enter" --advance-ms 1000 --expect-absent Manual --press-id pin --expect-text Manual \
   --hover "d leave" --expect-text Manual --press-id pin --expect-absent Manual \
-  --hover "pending enter" --press-id remove --advance-ms 500 --expect-absent Pending --expect-text "Historyhover+hover-hover+hover-!"
+  --hover "pending enter" --press-id remove --advance-ms 500 --expect-absent Pending --expect-text "Historyhover+hover-hover+hover-!" \
+  --focus-id c --hover "model enter" --press-id update --advance-ms 499 --expect-absent "Voice model" \
+  --advance-ms 1 --expect-text "Voice model" --expect-style "c opacity 0.8" --press-id update --expect-text "Voice model 2" \
+  --hover "model leave" --expect-absent "Voice model 2"
 run_case tests/compat/Menu.tsx --viewport 500x380 --press-id tools --expect-text "Check false" \
   --expect-frame "divider 0 43 180 1" --expect-style 'parent:text:"Mark" backgroundColor #aaaaaaff' \
   --key down --key space --expect-text "Check true" --expect-style "check backgroundColor #ffaaccff" \
