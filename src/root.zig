@@ -907,6 +907,53 @@ test "engine: a failed reload preserves state and a successful one replaces the 
     try testing.expectEqual(2, alerts);
 }
 
+test "desktop: coalesce menu rebuilds and reject stale, duplicate or wrong-generation events" {
+    const alloc = testing.allocator;
+    var te = core.mount.MockTextEngine{};
+    var rec = RecordingSink.init(alloc);
+    defer rec.deinit(te.engine());
+    const eng = try core.engine.Engine.init(alloc, .{ .w = 200, .h = 100 }, te.engine(), rec.sink());
+    defer eng.deinit();
+    const rt = try js.quickjs.QuickJsRuntime.init(alloc, &eng.ui);
+    defer rt.deinit();
+    try rt.evalModule("menu.js",
+        \\import { ROOT_ID, createText, insert, setText } from "nsh";
+        \\import { publishMenu } from "nsh:rt";
+        \\const t=createText("start");
+        \\insert(ROOT_ID,t);
+        \\let log="";
+        \\globalThis.install=(name,kind=0) => publishMenu(name, tag => setText(t,log+=name+tag),kind);
+        \\install("old");
+    );
+    _ = try eng.commitAndSubmit();
+    const old = rec.lastBatch().commands[0].id;
+    try rt.evalModule("replace.js",
+        \\install("intermediate"); install("bar"); install("popup",1);
+    );
+    _ = try eng.commitAndSubmit();
+    const commands = rec.lastBatch().commands;
+    try testing.expectEqual(2, commands.len);
+    try testing.expectEqualStrings("bar", commands[0].value);
+    const bar = commands[0].id;
+    const popup = commands[1].id;
+    const choose = struct {
+        fn post(engine: *core.engine.Engine, generation: u64, id: u64, tag: u32) void {
+            engine.postSurfaceEvent(generation, .{ .desktop_reply = .{ .id = id, .menu = tag, .status = 1, .value = "" } });
+        }
+    }.post;
+    choose(eng, eng.generation, old, 1);
+    choose(eng, eng.generation + 1, bar, 2);
+    choose(eng, eng.generation, bar, 3);
+    choose(eng, eng.generation, popup, 4);
+    choose(eng, eng.generation, popup, 5);
+    choose(eng, eng.generation, bar, 6);
+    try testing.expect(try eng.stepReady());
+    try rt.checkCallbacks();
+    try testing.expectEqualStrings("bar3popup4bar6", eng.core.getNode(2).?.text_content);
+    try testing.expect(!rt.hasPendingNative());
+    try testing.expect(!try eng.stepReady());
+}
+
 test "QuickJS: exceptions are consumed at the turn boundary and later presses still work" {
     const alloc = testing.allocator;
     var te = core.mount.MockTextEngine{};

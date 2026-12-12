@@ -206,9 +206,9 @@ pub const MacosBackend = struct {
         if (self.pending_error) |e| self.alloc.free(e.text);
         _ = std.c.pthread_mutex_unlock(&self.pending_mu);
 
+        self.desktop.deinit();
         macos_c.macos_surface_destroy(self.surface);
         self.timeline.deinit(self.alloc);
-        self.desktop.deinit();
         self.alloc.free(self.keys);
         self.alloc.destroy(self);
     }

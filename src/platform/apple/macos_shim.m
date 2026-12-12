@@ -850,6 +850,7 @@ void macos_surface_destroy(NshMacSurface* surface) {
     [surface->views removeAllObjects];
     surface->views = nil;
     surface->errorOverlay = nil;
+    surface->shell = nil;
     surface->root_view = nil;
     surface->window = nil;
     free(surface);
