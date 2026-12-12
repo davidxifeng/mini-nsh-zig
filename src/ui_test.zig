@@ -296,14 +296,14 @@ pub const Plan = struct {
             }
             if (step == .expect_desktop or step == .desktop_event) {
                 const surface = native orelse return error.OffscreenRequired;
-                if (step == .desktop_event) _ = try surface.desktop.testDesktop(label, true);
+                if (step == .desktop_event) _ = try surface.desktop.testDesktop(eng, label, true);
                 var turns: usize = 0;
                 while (try eng.stepReady()) {
                     if (runtime) |rt| try rt.checkCallbacks();
                     turns += 1;
                     if (turns > 1024) return error.DesktopEventLoop;
                 }
-                if (step == .expect_desktop) _ = try surface.desktop.testDesktop(label, false);
+                if (step == .expect_desktop) _ = try surface.desktop.testDesktop(eng, label, false);
                 continue;
             }
             if (step == .expect_menu or step == .choose_menu) {

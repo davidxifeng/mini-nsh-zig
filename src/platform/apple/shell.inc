@@ -114,8 +114,7 @@ static void relabel_tray(NshShell *shell, NSDictionary *texts) {
     relabel_menu(shell.tray.menu,texts);
 }
 
-void macos_shell_command(void **owner, NshMacSurface *s, const uint8_t *bytes, size_t len,
-                         const NshMacRequest *ctx, NshMacAnswer answer, const void *batch) {
+static NshShell *ensure_shell(void **owner, NshMacSurface *s, const NshMacRequest *ctx, NshMacAnswer answer) {
     NshShell *shell = (__bridge NshShell *)*owner;
     if (!shell) {
         shell = [NshShell new];
@@ -135,6 +134,12 @@ void macos_shell_command(void **owner, NshMacSurface *s, const uint8_t *bytes, s
         s->shell = shell;
         *owner = (__bridge_retained void *)shell;
     }
+    return shell;
+}
+
+void macos_shell_command(void **owner, NshMacSurface *s, const uint8_t *bytes, size_t len,
+                         const NshMacRequest *ctx, NshMacAnswer answer, const void *batch) {
+    NshShell *shell = ensure_shell(owner,s,ctx,answer);
     NSDictionary *cmd = alert_json(bytes,len);
     if (ctx->id) {
         if (!shell.keys) {
@@ -180,8 +185,11 @@ void macos_shell_close(void *owner) {
     if (!shell.offscreen && NSApp.delegate == shell) NSApp.delegate = shell.originalDelegate;
 }
 
-uint8_t macos_shell_test(void *owner, const uint8_t *bytes, size_t len, bool emit) {
-    NshShell *shell = (__bridge NshShell *)owner;
+uint8_t macos_shell_test(void **owner, NshMacSurface *s, const NshMacRequest *ctx, NshMacAnswer answer,
+                         const uint8_t *bytes, size_t len, bool emit) {
+    // An app can receive a quit request before issuing any desktop command.
+    if (!s || !s->offscreen) return 0;
+    NshShell *shell = ensure_shell(owner,s,ctx,answer);
     if (!shell.offscreen) return 0;
     NSDictionary *test = alert_json(bytes,len);
     if (!test.count) return 0;

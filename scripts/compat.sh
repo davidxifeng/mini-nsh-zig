@@ -586,7 +586,8 @@ run_case tests/compat/StandardMenu.tsx \
   --expect-menu '{"path":["Demo",0],"role":"about"}' --choose-menu '{"path":[1,"Change"]}' \
   --expect-text Change --expect-menu '{"path":[2,"Actions","Fit"],"role":"zoom"}' \
   --expect-menu '{"path":[],"count":3}' --press Empty --expect-menu '{"path":[],"count":0}' \
-  --press Remove --expect-menu '{"absent":true}' --expect-menu '{"standard":true,"path":[2,4],"role":"close","key":"w","mods":8}'
+  --press Remove --expect-menu '{"absent":true}' --expect-menu '{"standard":true,"path":[2,4],"role":"close","key":"w","mods":8}' \
+  --expect-desktop '{"quit":false}' --desktop-event '{"event":"quitRequest"}' --expect-desktop '{"quit":true}'
 run_case tests/compat/DesktopMenu.tsx \
   --expect-menu '{"path":["Demo","Quit"],"role":"quit","key":"q","mods":8}' \
   --expect-menu '{"path":["Demo","Hide others"],"role":"hideOthers","key":"h","mods":10}' \

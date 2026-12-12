@@ -16,7 +16,7 @@ export fn nsh_desktop_image(batch: *const core.mount.MountBatch, url: [*]const u
 
 extern fn macos_shell_command(session: *?*anyopaque, surface: *anyopaque, data: [*]const u8, len: usize, ctx: *const Context, answer: Answer, batch: *const core.mount.MountBatch) void;
 extern fn macos_shell_close(session: *anyopaque) void;
-extern fn macos_shell_test(session: *anyopaque, data: [*]const u8, len: usize, emit: bool) u8;
+extern fn macos_shell_test(session: *?*anyopaque, surface: ?*anyopaque, ctx: *const Context, answer: Answer, data: [*]const u8, len: usize, emit: bool) u8;
 extern fn macos_set_menu(session: *?*anyopaque, surface: *anyopaque, kind: u8, data: [*]const u8, len: usize, ctx: *const Context, batch: *const core.mount.MountBatch) void;
 extern fn macos_menus_close(session: *anyopaque) void;
 extern fn macos_menu_key(session: *anyopaque, key: u8, mods: u8, editing: bool) bool;
@@ -81,10 +81,10 @@ pub const Service = struct {
     item: ?*anyopaque = null,
     queue: ?*anyopaque = null,
 
-    pub fn testDesktop(self: *Service, json: []const u8, emit: bool) !bool {
+    pub fn testDesktop(self: *Service, engine: *core.engine.Engine, json: []const u8, emit: bool) !bool {
         if (!self.private) return error.OffscreenRequired;
-        const session = self.shell orelse return error.NoDesktopSession;
-        return switch (macos_shell_test(session, json.ptr, json.len, emit)) {
+        const ctx = Context{ .engine = engine, .generation = self.generation, .id = 0 };
+        return switch (macos_shell_test(&self.shell, self.surface, &ctx, Context.reply, json.ptr, json.len, emit)) {
             1 => false,
             2 => true,
             else => error.DesktopMismatch,
