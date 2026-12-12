@@ -77,7 +77,8 @@ def measure(source, ref, timed, js_error_offset):
 def cases():
     for file in ("examples/Counter.tsx", "examples/Tasks.tsx", "examples/Showcase.tsx",
                  "tests/compat/Syntax.tsx", "tests/compat/Reactive.tsx",
-                 "tests/compat/Refs.tsx", "tests/compat/Exports.tsx"):
+                 "tests/compat/Refs.tsx", "tests/compat/Exports.tsx",
+                 "tests/compat/Assertions.tsx", "tests/compat/Generics.tsx"):
         yield "local", Path(file), True
     core = nsh / "tests/compat/cases/core"
     assert (core / "core-reactive.tsx").exists()
@@ -142,7 +143,10 @@ def main():
             assert row["nsh"]["status"] == "compiled", row
         if row["group"] == "malformed":
             assert all(row[k]["status"] != "compiled" for k in ("zig", "nsh")), row
-        if row["group"] in ("local", "synthetic") or row["name"] == "core-reactive.tsx":
+        if row["group"] in ("local", "synthetic", "upstream") or row["name"] in (
+                "assertion.tsx", "definite.tsx", "rest.tsx", "objectArgs.tsx", "generic.tsx",
+                "mapped.tsx", "satisfies.tsx", "fragment.tsx", "template.tsx", "regex.tsx",
+                "typeOnly.tsx"):
             assert row["zig"]["status"] == "compiled", row
 
 

@@ -1804,3 +1804,17 @@ test "tsx: assertions erase only in value and declaration positions" {
     for ([_][]const u8{ "let a;", "field;", "flag ? a.value : get()[0];", "f(!!a) !== \"!\" && a != null", "/wow![!]/", "if (flag) !run()", "return !true", "\n!next()" }) |part|
         try testing.expect(std.mem.indexOf(u8, code, part) != null);
 }
+
+test "tsx: nested type arguments and rest annotations preserve spreads and comparisons" {
+    const code = try tsx.compile(testing.allocator,
+        \\const f = <T extends { a: string; b: number },>(...args: T[]) => args;
+        \\const a = f<{ a: ">"; b: number /* } > */ }>(...items);
+        \\const b = g?.<Map<string, (x: T) => Array<T>>>(arg);
+        \\const c = pick<"a>b" | "c/d", /* > */ Record<string, T>>(obj);
+        \\const d = (n: number, ...rest: [string, ...number[]]) => ({...obj, n, rest});
+        \\const e = x < y && z > 0 ? [...items] : [];
+    );
+    defer testing.allocator.free(code);
+    for ([_][]const u8{ "f = (...args) => args", "f(...items)", "g?.(arg)", "pick(obj)", "(n, ...rest) => ({...obj, n, rest})", "x < y && z > 0 ? [...items] : []" }) |part|
+        try testing.expect(std.mem.indexOf(u8, code, part) != null);
+}

@@ -22,6 +22,7 @@ run_case tests/compat/Exports.tsx --expect-text 'Exports checked' \
 run_case tests/compat/Syntax.tsx --expect-text '(draft)' --expect-text ready --press Update \
   --expect-text updated --expect-text 'Count 2' --expect-absent ready
 run_case tests/compat/Assertions.tsx --expect-text READY --press-id assertions --expect-text ready
+run_case tests/compat/Generics.tsx --expect-text ready5 --press-id generic --expect-text ready6
 run_case tests/compat/Refs.tsx --expect-text Ready --press-id verify --expect-text Attached \
   --press-id verify --expect-text Released
 run_case tests/compat/Reactive.tsx \

@@ -244,24 +244,26 @@ const Parser = struct {
         return c == ' ' or c == '\t' or c == '\n';
     }
 
+    fn skipQuoted(self: *Parser) void {
+        const quote = self.src[self.pos];
+        self.pos += 1;
+        while (self.peek()) |c| {
+            self.pos += 1;
+            if (c == quote) break;
+            if (c == '\\' and self.peek() != null) self.pos += 1;
+        }
+    }
+
     fn skipBalanced(self: *Parser, open: u8, close: u8) void {
         if (self.peek() != open) return;
         var depth: usize = 0;
-        while (self.pos < self.src.len) {
-            const c = self.src[self.pos];
+        while (self.peek()) |c| {
             if (c == '"' or c == '\'' or c == '`') {
-                const q = c;
-                self.pos += 1;
-                while (self.pos < self.src.len) {
-                    if (self.src[self.pos] == '\\') {
-                        self.pos += 2;
-                    } else if (self.src[self.pos] == q) {
-                        self.pos += 1;
-                        break;
-                    } else {
-                        self.pos += 1;
-                    }
-                }
+                self.skipQuoted();
+                continue;
+            }
+            if (c == '/' and (self.peekAt(1) == '/' or self.peekAt(1) == '*')) {
+                self.skipWsAndComments(null) catch unreachable;
                 continue;
             }
             if (c == open) depth += 1 else if (c == close) {
@@ -287,7 +289,11 @@ const Parser = struct {
         }
         if (self.looksLikeTypeDecl("interface")) {
             self.pos += "interface".len;
-            while (self.pos < self.src.len and self.src[self.pos] != '{') : (self.pos += 1) {}
+            while (self.peek()) |c| {
+                if (c == '{') break;
+                if (c == '<' and self.skipTypeArgs()) continue;
+                self.pos += 1;
+            }
             self.skipBalanced('{', '}');
             return true;
         }
@@ -454,13 +460,10 @@ const Parser = struct {
                 '[' => self.skipBalanced('[', ']'),
                 '(' => self.skipBalanced('(', ')'),
                 '<' => if (!self.skipTypeArgs()) return,
-                '"', '\'', '`' => {
-                    self.pos += 1;
-                    while (self.peek()) |ch| {
-                        self.pos += 1;
-                        if (ch == c) break;
-                        if (ch == '\\' and self.peek() != null) self.pos += 1;
-                    }
+                '"', '\'', '`' => self.skipQuoted(),
+                '/' => {
+                    if (self.peekAt(1) != '/' and self.peekAt(1) != '*') return;
+                    self.skipWsAndComments(null) catch unreachable;
                 },
                 '=' => {
                     if (context != .annotation or self.peekAt(1) != '>') return;
@@ -479,27 +482,56 @@ const Parser = struct {
         }
     }
 
+    // Speculative scan. Object members may use semicolons, callback arrows,
+    // literal keys and comments containing >. Skip each balanced region once.
     fn skipTypeArgs(self: *Parser) bool {
         if (self.peek() != '<') return false;
-        var i = self.pos + 1;
+        const start = self.pos;
+        self.pos += 1;
         var depth: usize = 1;
-        while (i < self.src.len) : (i += 1) {
-            const c = self.src[i];
-            if (c == '<') depth += 1 else if (c == '>' and self.src[i - 1] != '=') {
-                depth -= 1;
-                if (depth == 0) {
-                    self.pos = i + 1;
-                    return true;
-                }
-            } else if (c == ';' or c == '/') return false;
+        while (self.peek()) |c| {
+            switch (c) {
+                '<' => depth += 1,
+                '>' => {
+                    depth -= 1;
+                    if (depth == 0) {
+                        self.pos += 1;
+                        return true;
+                    }
+                },
+                '=' => if (self.peekAt(1) == '>') {
+                    self.pos += 1;
+                },
+                '{', '[', '(' => {
+                    self.skipBalanced(c, switch (c) {
+                        '{' => '}',
+                        '[' => ']',
+                        else => ')',
+                    });
+                    continue;
+                },
+                '"', '\'', '`' => {
+                    self.skipQuoted();
+                    continue;
+                },
+                '/' => {
+                    if (self.peekAt(1) != '*' and self.peekAt(1) != '/') break;
+                    self.skipWsAndComments(null) catch unreachable;
+                    continue;
+                },
+                ';', ')', ']', '}' => break,
+                else => {},
+            }
+            self.pos += 1;
         }
+        self.pos = start;
         return false;
     }
 
     fn tryStripCallTypeArgs(self: *Parser) bool {
         const start = self.pos;
         if (!self.skipTypeArgs()) return false;
-        self.skipWs();
+        self.skipWsAndComments(null) catch unreachable;
         if (self.peek() == '(') return true;
         self.pos = start;
         return false;
@@ -592,6 +624,19 @@ const Parser = struct {
                     continue;
                 }
             }
+
+            // A rest binding shares the parameter annotation path. Preserve
+            // the ellipsis for JS calls and all ordinary object/array spreads.
+            if (c == '.' and (prev == '(' or prev == ',') and self.startsWith("...") and
+                self.nesting.items.len > base and self.nesting.getLastOrNull() == '(')
+            {
+                try out.appendSlice(self.alloc, "...");
+                self.pos += 3;
+                variable = true;
+                continue;
+            }
+            if (c == '<' and (prev == ')' or prev == ']' or prev == '.' or
+                (self.pos > 0 and self.src[self.pos - 1] == '!')) and self.tryStripCallTypeArgs()) continue;
 
             if (c == '<' and self.jsx_allowed) {
                 const start = self.pos;
