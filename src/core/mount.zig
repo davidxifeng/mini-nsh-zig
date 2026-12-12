@@ -118,13 +118,21 @@ pub const MountBatch = struct {
     }
 };
 
+pub const ErrorStage = enum(u8) { clear, compile, load, runtime, reload };
+
 pub const MountSink = struct {
     ptr: *anyopaque,
     vtable: *const VTable,
 
     pub const VTable = struct {
         submit: *const fn (ptr: *anyopaque, batch: MountBatch) void,
+        report: ?*const fn (*anyopaque, ErrorStage, []const u8) void = null,
     };
+
+    /// The message is borrowed for this call only.
+    pub fn report(self: MountSink, stage: ErrorStage, message: []const u8) void {
+        if (self.vtable.report) |send| send(self.ptr, stage, message);
+    }
 
     pub fn submit(self: MountSink, batch: MountBatch) void {
         self.vtable.submit(self.ptr, batch);

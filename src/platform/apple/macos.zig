@@ -90,6 +90,7 @@ const macos_c = struct {
     extern fn macos_view_set_scroll_content_size(surface: *NshMacSurface, node_id: u32, width: f32, height: f32) void;
     extern fn macos_view_set_hidden(surface: *NshMacSurface, node_id: u32, hidden: u8) void;
     extern fn macos_dispatch_main(fn_ptr: NshMacMainFn, ctx: ?*anyopaque) void;
+    extern fn macos_show_error(surface: *NshMacSurface, title: [*:0]const u8, text: [*]const u8, len: usize) void;
     extern fn macos_finish_test(surface: *NshMacSurface, screenshot_path: ?[*:0]const u8) u8;
     extern fn macos_run_loop(surface: *NshMacSurface) void;
 };
@@ -100,6 +101,7 @@ pub const MacosBackend = struct {
     engine_ptr: ?*Engine = null,
     offscreen: bool,
     pending_mu: std.c.pthread_mutex_t = std.c.PTHREAD_MUTEX_INITIALIZER,
+    pending_error: ?struct { stage: mount.ErrorStage, text: []u8 } = null,
     pending_batches: std.ArrayList(mount.MountBatch) = .empty,
     drain_scheduled: bool = false,
     closed: bool = false,
@@ -143,6 +145,7 @@ pub const MacosBackend = struct {
             batch.deinit(te.engine());
         }
         self.pending_batches.deinit(self.alloc);
+        if (self.pending_error) |e| self.alloc.free(e.text);
         _ = std.c.pthread_mutex_unlock(&self.pending_mu);
 
         macos_c.macos_surface_destroy(self.surface);
@@ -156,7 +159,7 @@ pub const MacosBackend = struct {
     pub fn sink(self: *MacosBackend) mount.MountSink {
         return .{
             .ptr = self,
-            .vtable = &.{ .submit = submitImpl },
+            .vtable = &.{ .submit = submitImpl, .report = reportImpl },
         };
     }
 
@@ -168,6 +171,20 @@ pub const MacosBackend = struct {
     pub fn finishTest(self: *MacosBackend, path: ?[:0]const u8) !void {
         if (macos_c.macos_finish_test(self.surface, if (path) |p| p.ptr else null) == 0)
             return error.OffscreenRenderFailed;
+    }
+
+    fn reportImpl(ptr: *anyopaque, stage: mount.ErrorStage, text: []const u8) void {
+        const self: *MacosBackend = @ptrCast(@alignCast(ptr));
+        const owned = self.alloc.dupe(u8, text) catch return;
+        _ = std.c.pthread_mutex_lock(&self.pending_mu);
+        if (self.closed) {
+            _ = std.c.pthread_mutex_unlock(&self.pending_mu);
+            self.alloc.free(owned);
+            return;
+        }
+        if (self.pending_error) |old| self.alloc.free(old.text);
+        self.pending_error = .{ .stage = stage, .text = owned };
+        self.scheduleLocked();
     }
 
     fn submitImpl(ptr: *anyopaque, batch: mount.MountBatch) void {
@@ -187,6 +204,10 @@ pub const MacosBackend = struct {
             mutable.deinit(te.engine());
             return;
         };
+        self.scheduleLocked();
+    }
+
+    fn scheduleLocked(self: *MacosBackend) void {
         const should_schedule = !self.drain_scheduled;
         if (should_schedule) {
             self.drain_scheduled = true;
@@ -208,6 +229,8 @@ pub const MacosBackend = struct {
             _ = std.c.pthread_mutex_unlock(&self.pending_mu);
             return;
         }
+        const pending_error = self.pending_error;
+        self.pending_error = null;
         var local = self.pending_batches;
         self.pending_batches = .empty;
         _ = std.c.pthread_mutex_unlock(&self.pending_mu);
@@ -322,6 +345,17 @@ pub const MacosBackend = struct {
 
             // Release any remaining unconsumed text handles & owned strings.
             batch.deinit(te.engine());
+        }
+        if (pending_error) |e| {
+            defer self.alloc.free(e.text);
+            const title: [*:0]const u8 = switch (e.stage) {
+                .clear => "",
+                .compile => "Build failed",
+                .load => "App failed to load",
+                .runtime => "Runtime error",
+                .reload => "Reload failed",
+            };
+            macos_c.macos_show_error(self.surface, title, e.text.ptr, e.text.len);
         }
     }
 

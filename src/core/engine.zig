@@ -283,6 +283,7 @@ pub const Engine = struct {
                                 self.core.clearRootChildren() catch {};
                                 self.sources.deinit(self.alloc);
                                 self.sources = ev.reload_script.sources;
+                                self.sink.report(.clear, "");
                                 hook_script_ptr = reload_fn(hooks.init_ctx, self, ev.reload_script.code) catch |err| blk: {
                                     std.debug.print("[Engine] hot reload error: {}\n", .{err});
                                     break :blk null;

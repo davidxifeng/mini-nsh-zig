@@ -27,6 +27,21 @@ pub const Plan = struct {
     }
 
     pub fn run(self: Plan, eng: *core.engine.Engine, native: ?*macos.MacosBackend, runtime: ?*mini.js.quickjs.QuickJsRuntime) !void {
+        const initial = self.execute(eng, runtime) catch |err| {
+            if (native) |b| if (err == error.JsCallbackFailed) try b.finishTest(self.screenshot);
+            return err;
+        };
+        if (native) |b| try b.finishTest(self.screenshot);
+        if (runtime) |rt| {
+            eng.graph.disposeOwner(0);
+            try rt.checkCallbacks();
+        }
+        std.debug.print("[{s}] initial_items={d} steps={d} passed\n", .{
+            if (native != null) "offscreen" else "headless", initial.items_emitted, self.steps.items.len,
+        });
+    }
+
+    fn execute(self: Plan, eng: *core.engine.Engine, runtime: ?*mini.js.quickjs.QuickJsRuntime) !core.mount.CommitStats {
         const initial = try eng.commitAndSubmit();
         if (runtime) |rt| try rt.checkCallbacks();
         if (eng.core.getNode(ops.ROOT_ID).?.children.items.len == 0) return error.EmptyMount;
@@ -40,15 +55,7 @@ pub const Plan = struct {
                 .expect_text => |label| _ = try find(&eng.core, label, false),
             }
         }
-        if (native) |b| try b.finishTest(self.screenshot);
-        if (runtime) |rt| {
-            // Report failures during unmount before announcing a passing test.
-            eng.graph.disposeOwner(0);
-            try rt.checkCallbacks();
-        }
-        std.debug.print("[{s}] initial_items={d} steps={d} passed\n", .{
-            if (native != null) "offscreen" else "headless", initial.items_emitted, self.steps.items.len,
-        });
+        return initial;
     }
 };
 

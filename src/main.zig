@@ -304,10 +304,14 @@ pub fn main(init: std.process.Init) !void {
         var report = core.diagnostic.Report{};
         var sources = core.diagnostic.Sources{};
         defer sources.deinit(alloc);
-        const bytes = if (bytecode_path != null)
+        var failure: ?anyerror = null;
+        const bytes: []const u8 = if (bytecode_path != null)
             try std.Io.Dir.cwd().readFileAlloc(init.io, jsp, alloc, .limited(project.max_bytes))
         else
-            try project.build(alloc, init.io, jsp, is_tsx, if (watching) &watch else null, &sources, &report);
+            project.build(alloc, init.io, jsp, is_tsx, if (watching) &watch else null, &sources, &report) catch |err| blk: {
+                failure = err;
+                break :blk &.{};
+            };
         defer alloc.free(bytes);
 
         const width: f32 = 560;
@@ -328,22 +332,33 @@ pub fn main(init: std.process.Init) !void {
         sources = .{};
         if (backend) |b| b.attachEngine(eng);
 
+        if (failure) |err| {
+            sink.report(.compile, report.text());
+            if (plan.enabled()) {
+                if (backend) |b| try b.finishTest(plan.screenshot);
+                return err;
+            }
+        }
         if (plan.enabled()) {
             const runtime = try mini_nsh.js.quickjs.QuickJsRuntime.init(alloc, &eng.ui);
             defer runtime.deinit();
             ui_test.attach(eng, runtime);
             runtime.sources = &eng.sources;
-            try runtime.evalBytecode(bytes);
+            runtime.sink = sink;
+            runtime.evalBytecode(bytes) catch |err| {
+                if (backend) |b| try b.finishTest(plan.screenshot);
+                return err;
+            };
             return plan.run(eng, backend, runtime);
         }
 
         const JsLaunchCtx = struct {
             alloc: std.mem.Allocator,
-            code: []const u8,
+            code: ?[]const u8,
 
             fn onStart(ctx_ptr: *anyopaque, e: *core.engine.Engine) anyerror!?*anyopaque {
                 const c: *@This() = @ptrCast(@alignCast(ctx_ptr));
-                return onReload(ctx_ptr, e, c.code);
+                return onReload(ctx_ptr, e, c.code orelse return null);
             }
 
             fn onReload(ctx_ptr: *anyopaque, e: *core.engine.Engine, new_code: []const u8) anyerror!?*anyopaque {
@@ -351,6 +366,7 @@ pub fn main(init: std.process.Init) !void {
                 e.assertEngineThread();
                 const qjs = try mini_nsh.js.quickjs.QuickJsRuntime.init(c.alloc, &e.ui);
                 errdefer qjs.deinit();
+                qjs.sink = e.sink;
                 qjs.sources = &e.sources;
                 try qjs.evalBytecode(new_code);
                 return qjs;
@@ -384,7 +400,7 @@ pub fn main(init: std.process.Init) !void {
 
         var launch_ctx = JsLaunchCtx{
             .alloc = alloc,
-            .code = bytes,
+            .code = if (failure == null) bytes else null,
         };
         try eng.startThreadWithScript(.{
             .init_ctx = &launch_ctx,
@@ -739,6 +755,7 @@ fn watchProject(watch: *project.Watch, io: std.Io, entry: []const u8, lower: boo
         var report = core.diagnostic.Report{};
         const next = project.build(watch.alloc, io, entry, lower, watch, &sources, &report) catch |err| {
             sources.deinit(watch.alloc);
+            eng.sink.report(.compile, report.text());
             std.debug.print("[watch] {s}: {}. Keeping the current UI.\n", .{ entry, err });
             continue;
         };

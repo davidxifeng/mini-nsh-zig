@@ -45,7 +45,11 @@ grep -q 'JsCallbackFailed' .cache/throw-on-press.log
 grep -q "ThrowOnPress.tsx:4:13" .cache/throw-on-press.log
 if "$app" --headless --tsx tests/errors/Entry.tsx --press Throw 2>.cache/nested.log; then exit 1; fi
 grep -q "Panel.tsx:11:19" .cache/nested.log
-if "$app" --headless --tsx tests/errors/Broken.tsx 2>.cache/syntax.log; then exit 1; fi
+error_shot=$(mktemp .cache/error-overlay.XXXXXX)
+trap 'rm -f "$error_shot"' EXIT
+if "$app" --headless --screenshot "$error_shot" --tsx tests/errors/Broken.tsx 2>.cache/syntax.log; then exit 1; fi
+test -s "$error_shot"
+rm -f "$error_shot"
 grep -q "MismatchedClosingTag at Broken.tsx:2:31" .cache/syntax.log
 
 echo "== offscreen AppKit =="

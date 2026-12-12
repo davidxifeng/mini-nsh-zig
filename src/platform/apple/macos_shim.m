@@ -85,6 +85,7 @@ struct NshMacSurface {
     BOOL offscreen;
     NSWindow* window;
     NshHostView* root_view;
+    __weak NSView* errorOverlay;
     NSMutableDictionary<NSNumber*, NshHostView*>* views;
     NSCache<NSString*, NSImage*>* imageCache;
     NSMutableSet<NshHostView*>* animatingViews;
@@ -452,6 +453,7 @@ void macos_surface_destroy(NshMacSurface* surface) {
     surface->imageCache = nil;
     [surface->views removeAllObjects];
     surface->views = nil;
+    surface->errorOverlay = nil;
     surface->root_view = nil;
     surface->window = nil;
     free(surface);
@@ -528,7 +530,10 @@ void macos_view_insert(NshMacSurface* surface, uint32_t parent_id, uint32_t chil
             return;
         }
     }
-    [targetParent addSubview:child];
+    if (targetParent == surface->root_view && surface->errorOverlay)
+        [targetParent addSubview:child positioned:NSWindowBelow relativeTo:surface->errorOverlay];
+    else
+        [targetParent addSubview:child];
 }
 
 void macos_view_remove(NshMacSurface* surface, uint32_t node_id) {
@@ -1114,8 +1119,100 @@ void macos_dispatch_main(NshMacMainFn fn, void* ctx) {
 
 // Test surfaces never enter the application event loop. Capture the actual
 // view hierarchy synchronously once all requested commits have been applied.
+// A native sibling of the mounted content, independent of the JS owner tree.
+@interface NshErrorOverlay : NSView
+@property (nonatomic, copy) NSString* report;
+@end
+
+@implementation NshErrorOverlay
+- (BOOL)isFlipped { return YES; }
+- (void)copyReport:(id)sender {
+    NSPasteboard* pasteboard = NSPasteboard.generalPasteboard;
+    [pasteboard clearContents];
+    [pasteboard setString:self.report forType:NSPasteboardTypeString];
+    [sender setTitle:@"Copied"];
+}
+- (void)dismiss:(id)sender { [self removeFromSuperview]; }
+- (void)mouseDown:(NSEvent*)event {}
+- (void)scrollWheel:(NSEvent*)event {}
+
+- (instancetype)initWithFrame:(NSRect)frame title:(NSString*)title detail:(NSString*)detail {
+    if (!(self = [super initWithFrame:frame])) return nil;
+    self.report = [NSString stringWithFormat:@"%@\n%@", title, detail];
+    self.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
+    self.appearance = [NSAppearance appearanceNamed:NSAppearanceNameDarkAqua];
+    self.wantsLayer = YES;
+    self.layer.zPosition = 2000;
+    self.layer.backgroundColor = [NSColor colorWithSRGBRed:0.084 green:0.094 blue:0.12 alpha:1].CGColor;
+    NSColor* accent = [NSColor colorWithSRGBRed:1 green:0.48 blue:0.45 alpha:1];
+
+    NSTextField* heading = [NSTextField labelWithString:title];
+    heading.font = [NSFont systemFontOfSize:21 weight:NSFontWeightSemibold];
+    heading.textColor = accent;
+    heading.frame = NSMakeRect(22, 21, frame.size.width-252, 28);
+    heading.autoresizingMask = NSViewWidthSizable;
+    [self addSubview:heading];
+
+    NSButton* copy = [NSButton buttonWithTitle:@"Copy report" target:self action:@selector(copyReport:)];
+    NSButton* dismiss = [NSButton buttonWithTitle:@"Dismiss" target:self action:@selector(dismiss:)];
+    copy.frame = NSMakeRect(frame.size.width-226, 19, 108, 32);
+    dismiss.frame = NSMakeRect(frame.size.width-114, 19, 94, 32);
+    copy.autoresizingMask = dismiss.autoresizingMask = NSViewMinXMargin;
+    [self addSubview:copy];
+    [self addSubview:dismiss];
+
+    NSScrollView* scroll = [[NSScrollView alloc] initWithFrame:NSMakeRect(20, 68, frame.size.width-40, frame.size.height-88)];
+    scroll.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
+    scroll.drawsBackground = NO;
+    scroll.hasVerticalScroller = YES;
+    scroll.wantsLayer = YES;
+    scroll.layer.cornerRadius = 8;
+    scroll.layer.masksToBounds = YES;
+    NSTextView* text = [[NSTextView alloc] initWithFrame:(NSRect){NSZeroPoint,scroll.contentSize}];
+    text.backgroundColor = [NSColor colorWithSRGBRed:0.125 green:0.14 blue:0.175 alpha:1];
+    text.editable = NO;
+    text.selectable = YES;
+    text.textContainerInset = NSMakeSize(11,18);
+    text.autoresizingMask = NSViewWidthSizable;
+    text.verticallyResizable = YES;
+    text.horizontallyResizable = NO;
+    text.textContainer.widthTracksTextView = YES;
+    text.minSize = NSMakeSize(0,scroll.contentSize.height);
+    text.maxSize = NSMakeSize(CGFLOAT_MAX,CGFLOAT_MAX);
+    NSMutableParagraphStyle* style = [[NSMutableParagraphStyle alloc] init];
+    style.lineSpacing = 5;
+    NSDictionary* attrs = @{ NSFontAttributeName:[NSFont monospacedSystemFontOfSize:13 weight:NSFontWeightRegular],
+                              NSForegroundColorAttributeName:[NSColor colorWithWhite:0.92 alpha:1],
+                              NSParagraphStyleAttributeName:style };
+    NSMutableAttributedString* body = [[NSMutableAttributedString alloc] initWithString:detail attributes:attrs];
+    [detail enumerateSubstringsInRange:NSMakeRange(0,detail.length) options:NSStringEnumerationByLines
+        usingBlock:^(NSString* line, NSRange range, NSRange full, BOOL* stop) {
+            if ([line hasPrefix:@">"] || [line hasSuffix:@"^"])
+                [body addAttribute:NSForegroundColorAttributeName value:accent range:range];
+            else if ([line hasPrefix:@"    at "] || [line hasSuffix:@" callback"])
+                [body addAttribute:NSForegroundColorAttributeName value:[NSColor colorWithWhite:0.69 alpha:1] range:range];
+        }];
+    [text.textStorage setAttributedString:body];
+    scroll.documentView = text;
+    [self addSubview:scroll];
+    return self;
+}
+@end
+
+void macos_show_error(NshMacSurface* surface, const char* title, const uint8_t* text, size_t len) {
+    [surface->errorOverlay removeFromSuperview];
+    surface->errorOverlay = nil;
+    if (!title[0]) return;
+    NSString* detail = [[NSString alloc] initWithBytes:text length:len encoding:NSUTF8StringEncoding];
+    NshHostView* root = surface->root_view;
+    NshErrorOverlay* overlay = [[NshErrorOverlay alloc] initWithFrame:root.bounds
+        title:[NSString stringWithUTF8String:title] detail:detail ?: @"Unable to decode exception"];
+    [root addSubview:overlay];
+    surface->errorOverlay = overlay;
+}
+
 uint8_t macos_finish_test(NshMacSurface* surface, const char* screenshot_path) {
-    if (!surface || !surface->offscreen || surface->views.count <= 1) return 0;
+    if (!surface || !surface->offscreen || (surface->views.count <= 1 && !surface->errorOverlay)) return 0;
     @autoreleasepool {
         if (screenshot_path) {
             for (NshHostView* view in surface->views.allValues) commit_scroll_bounds(view);

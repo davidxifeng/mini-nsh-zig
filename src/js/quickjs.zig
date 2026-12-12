@@ -184,6 +184,7 @@ pub const QuickJsRuntime = struct {
     core: *Core,
     ui: *UiContext,
     qjs: *NshQjsRuntime,
+    sink: ?core.mount.MountSink = null,
     sources: ?*const core.diagnostic.Sources = null,
     signals: std.ArrayList(reactive.Signal(u64)) = .empty,
 
@@ -270,7 +271,10 @@ pub const QuickJsRuntime = struct {
 
     fn report(self: *QuickJsRuntime, kind: []const u8, msg: []const u8) void {
         var detail = core.diagnostic.Report{};
+        const loading = std.mem.eql(u8, kind, "load");
+        if (!loading) detail.append("{s} callback\n", .{kind});
         detail.exception(msg, self.sources);
+        if (self.sink) |sink| sink.report(if (loading) .load else .runtime, detail.text());
         std.debug.print("[QuickJS {s} error] {s}\n", .{ kind, detail.text() });
     }
 
