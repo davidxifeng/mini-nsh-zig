@@ -15,6 +15,7 @@ const mount = @import("mount.zig");
 const taffy_mod = @import("taffy.zig");
 const animation = @import("animation.zig");
 const Touch = @import("touch.zig").Event;
+const resizable = @import("resizable.zig");
 const slider = @import("slider.zig");
 const list_mod = @import("list.zig");
 
@@ -157,6 +158,8 @@ pub const Core = struct {
     members: std.ArrayList(ops.NodeId) = .empty,
     size_signal: ?@import("reactive.zig").Signal(u64) = null,
     assets: ?*@import("assets.zig").Store = null,
+    splitter_updates: std.ArrayList(resizable.Handle) = .empty,
+    splitter_action: ?struct { ptr: *anyopaque, run: *const fn (*anyopaque, resizable.Event) void } = null,
     slider_updates: std.ArrayList(slider.Update) = .empty,
     slider_action: ?struct { ptr: *anyopaque, run: *const fn (*anyopaque, ops.NodeId, slider.Spec, slider.Result) void } = null,
     input_action: ?struct { ptr: *anyopaque, run: *const fn (*anyopaque, ops.NodeId, ops.InputAction, []const u8) void } = null,
@@ -273,6 +276,7 @@ pub const Core = struct {
 
     pub fn deinit(self: *Core) void {
         self.alloc.free(self.displays);
+        self.splitter_updates.deinit(self.alloc);
         self.slider_updates.deinit(self.alloc);
         self.members.deinit(self.alloc);
         self.theme.deinit();
@@ -722,6 +726,8 @@ pub const Core = struct {
 
         self.choices_dirty = false;
         if (self.timing) |t| t.diff = t.lap();
+        const splitters = try self.splitter_updates.toOwnedSlice(self.alloc);
+        errdefer self.alloc.free(splitters);
         const slider_updates = try self.slider_updates.toOwnedSlice(self.alloc);
         errdefer self.alloc.free(slider_updates);
         const items_slice = try items.toOwnedSlice(self.alloc);
@@ -729,6 +735,7 @@ pub const Core = struct {
         return .{
             .alloc = self.alloc,
             .items = items_slice,
+            .splitters = splitters,
             .sliders = slider_updates,
             .assets = if (self.assets) |store| store.retain() else null,
             .owned_strings = strings_slice,
@@ -766,6 +773,24 @@ pub const Core = struct {
         h1.update(text);
 
         return (@as(u128, h1.final()) << 64) | @as(u128, h0.final());
+    }
+
+    pub fn measureFrame(tree: *const Core, id: ops.NodeId, result: *[6]f32) bool {
+        var node = tree.getNode(id) orelse return false;
+        const f = node.last_frame orelse return false;
+        result.* = .{ f.x, f.y, f.w, f.h, f.x, f.y };
+        while (true) {
+            if (node.style.display == .none) return false;
+            if (node.id == ops.ROOT_ID) return true;
+            const child = node.id;
+            node = tree.getNode(node.parent orelse return false) orelse return false;
+            if (node.list_state) |list| {
+                for (list.cells.items) |cell| if (cell.node_id == child and cell.hidden) return false;
+            }
+            const parent = node.last_frame orelse return false;
+            result[4] += parent.x;
+            result[5] += parent.y - node.scroll_y;
+        }
     }
 
     fn measureNode(
@@ -1063,6 +1088,7 @@ pub const Core = struct {
                     node.input_max_length_dirty = true;
                 }
             },
+            .splitter => |handle| try self.splitter_updates.append(self.alloc, handle),
             .slider => |update| {
                 const node = self.getNodeMut(update.id) orelse return;
                 if (node.slider_state) |state| {

@@ -2,6 +2,10 @@
 // that snapshot, including after the pointer has travelled past a limit.
 const std = @import("std");
 
+pub const Action = enum(u8) { increment, decrement, enter, leave };
+pub const Event = struct { id: u32, action: Action };
+pub const Handle = struct { id: u32, vertical: bool, min: f64, max: f64, value: f64 };
+
 pub const Panel = extern struct {
     initial: f64,
     min: f64,

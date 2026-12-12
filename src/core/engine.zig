@@ -30,6 +30,7 @@ pub const UiEvent = union(enum) {
     accessibility: u8,
     shader_ready: struct { id: ops.NodeId, token: u32 },
     touch: Touch,
+    splitter: @import("resizable.zig").Event,
     slider: @import("slider.zig").Event,
     key_command: u32,
     press: ops.NodeId,
@@ -535,6 +536,7 @@ pub const Engine = struct {
                 if (self.core.touch_action) |hook| hook.run(hook.ptr, event, self.touch_history.items);
                 self.touch_history.clearRetainingCapacity();
             },
+            .splitter => |event| if (self.core.splitter_action) |hook| hook.run(hook.ptr, event),
             .slider => |event| self.core.sliderInput(event),
             .key_command => |id| if (self.core.key_command) |hook| hook.run(hook.ptr, id),
             .native_ready => |id| if (self.core.native_poll) |hook| hook.run(hook.ptr, id),

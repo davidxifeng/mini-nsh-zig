@@ -75,7 +75,7 @@ struct NshQjsRuntime {
     JSValue picker;
     struct CanvasRecorder *recording;
     JSValue keymap, gpu;
-    JSValue layout_handlers, ready_handlers, animation_replies, animate_style, animate_uniforms, animate_layout, animated_views;
+    JSValue splitter_handlers, layout_handlers, ready_handlers, animation_replies, animate_style, animate_uniforms, animate_layout, animated_views;
     JSValue touch_dispatch, touch_handlers[4];
     uint32_t next_context;
     int callback_failed;
@@ -1181,6 +1181,31 @@ static bool bind_indexed(JSContext *ctx, JSValue *table, uint32_t id, JSValue va
 
 #include "qjs_slider.inc"
 
+extern void nsh_splitter(void *, uint32_t, bool, double, double, double);
+static JSValue js_splitter(JSContext *ctx, JSValue self, int argc, JSValue *argv) {
+    uint32_t id;
+    double min, max, value;
+    if (argc != 5) return JS_ThrowTypeError(ctx, "expected handle, axis, limits and value");
+    if (JS_ToUint32(ctx, &id, argv[0]) || JS_ToFloat64(ctx, &min, argv[2]) ||
+        JS_ToFloat64(ctx, &max, argv[3]) || JS_ToFloat64(ctx, &value, argv[4])) return JS_EXCEPTION;
+    nsh_splitter(get_rt(ctx)->userdata, id, JS_ToBool(ctx, argv[1]), min, max, value);
+    return JS_UNDEFINED;
+}
+
+void qjs_rt_splitter(NshQjsRuntime *rt, uint32_t id, uint8_t action) {
+    if (JS_IsUndefined(rt->splitter_handlers)) return;
+    JSContext *ctx = rt->ctx;
+    JSValue fn = JS_GetPropertyUint32(ctx, rt->splitter_handlers, id);
+    if (JS_IsFunction(ctx, fn)) {
+        JSValue arg = JS_NewUint32(ctx, action);
+        JSValue result = invoke_callback(ctx, fn, 1, &arg);
+        if (JS_IsException(result)) report_callback_error(ctx, "resize handle");
+        JS_FreeValue(ctx, result);
+        qjs_rt_drain_jobs(rt);
+    }
+    JS_FreeValue(ctx, fn);
+}
+
 // Buffer layout matches resizable.Panel, owned by JS for the gesture.
 extern void nsh_resize_panels(double *, size_t, uint32_t, double);
 static JSValue js_resize_panels(JSContext *ctx, JSValue self, int argc, JSValue *argv) {
@@ -1204,6 +1229,8 @@ static void apply_rt_prop(JSContext* ctx, NshQjsRuntime* rt, uint32_t id, const 
     if (!strcmp(name, "__sliderPart") && JS_IsNumber(val)) {
         uint32_t role;
         if (!JS_ToUint32(ctx, &role, val)) nsh_slider_part(rt->userdata, id, role);
+    } else if (!strcmp(name, "__onSplitter")) {
+        bind_indexed(ctx, &rt->splitter_handlers, id, val);
     } else if (!strcmp(name, "__onSlider") && JS_IsFunction(ctx, val)) {
         register_handler(rt, id, 6, val);
     } else if (!strcmp(name, "__choice") && JS_IsNumber(val)) {
@@ -2195,6 +2222,7 @@ static const JSCFunctionListEntry nsh_rt_module_funcs[] = {
     JS_CFUNC_DEF("systemInfo", 1, js_system_info),
     JS_CFUNC_DEF("configureWindow", 8, js_configure_window),
     JS_CFUNC_DEF("slider", 7, js_slider),
+    JS_CFUNC_DEF("splitter", 5, js_splitter),
     JS_CFUNC_DEF("resizePanels", 3, js_resize_panels),
     JS_CFUNC_DEF("displaySnapshot", 0, js_display_snapshot),
     JS_CFUNC_DEF("titleBarInset", 0, js_title_bar_inset),
@@ -2370,7 +2398,7 @@ NshQjsRuntime* qjs_rt_create(const NshJsHostCallbacks* cbs, void* userdata, size
     rt->codecs = JS_UNDEFINED;
     rt->picker = JS_UNDEFINED;
     for (int i = 0; i < 4; i++) rt->touch_handlers[i] = JS_UNDEFINED;
-    rt->animate_uniforms = rt->animate_layout = rt->animate_style = rt->animated_views = rt->animation_replies = rt->touch_dispatch = rt->ready_handlers = rt->layout_handlers = rt->keymap = rt->gpu = JS_UNDEFINED;
+    rt->splitter_handlers = rt->animate_uniforms = rt->animate_layout = rt->animate_style = rt->animated_views = rt->animation_replies = rt->touch_dispatch = rt->ready_handlers = rt->layout_handlers = rt->keymap = rt->gpu = JS_UNDEFINED;
     rt->cbs = *cbs;
     rt->userdata = userdata;
 
@@ -2449,6 +2477,7 @@ void qjs_rt_destroy(NshQjsRuntime* rt) {
     JS_FreeValue(rt->ctx, rt->animate_uniforms);
     JS_FreeValue(rt->ctx, rt->animated_views);
     JS_FreeValue(rt->ctx, rt->animation_replies);
+    JS_FreeValue(rt->ctx, rt->splitter_handlers);
     JS_FreeValue(rt->ctx, rt->ready_handlers);
     JS_FreeValue(rt->ctx, rt->layout_handlers);
     JS_FreeValue(rt->ctx, rt->gpu);
@@ -2627,6 +2656,7 @@ void qjs_rt_remove_handlers(NshQjsRuntime* rt, uint32_t node_id) {
     size_t i = 0;
     for (int i = 0; i < 4; i++) remove_indexed(rt->ctx, rt->touch_handlers[i], node_id);
     remove_indexed(rt->ctx, rt->animated_views, node_id);
+    remove_indexed(rt->ctx, rt->splitter_handlers, node_id);
     remove_indexed(rt->ctx, rt->ready_handlers, node_id);
     remove_indexed(rt->ctx, rt->layout_handlers, node_id);
     while (i < rt->handlers_len) {

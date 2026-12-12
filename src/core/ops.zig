@@ -401,6 +401,7 @@ pub const GpuUpdate = struct {
 
 pub const Op = union(enum) {
     gpu: GpuUpdate,
+    splitter: @import("resizable.zig").Handle,
     slider: @import("slider.zig").Update,
     slider_part: struct { id: NodeId, role: @import("slider.zig").Role },
     set_label: struct { id: NodeId, text: []const u8 },

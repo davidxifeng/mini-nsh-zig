@@ -44,8 +44,11 @@ run_case tests/compat/Exports.tsx --expect-text 'Exports checked' \
   --press 'Exports checked' --expect-text 'Native handler checked'
 run_case tests/compat/Fetch/App.tsx --expect-text "asset fetch passed"
 run_case tests/compat/Resizable.tsx --viewport 801x360 \
+  --adjust "label:Adjust sidebar width 200" --adjust "label:Resize editor and preview 300" \
   --expect-frame "nav 0 0 200 309" --expect-frame "workspace 201 0 600 309" \
   --expect-frame "edit 0 0 300 309" --expect-frame "preview 301 0 299 309" \
+  --adjust "label:Resize editor and preview enter" --expect-text "hovered" \
+  --adjust "label:Resize editor and preview leave" --expect-text "idle" \
   --touch "start 501 80" --touch "move 561 80" --expect-frame "edit 0 0 360 309" \
   --expect-text "200 changes 0 editor none" --touch "end 561 80" --expect-text "200 changes 0 editor 360/239" \
   --press-id hide --expect-frame "workspace 0 0 801 309" --expect-absent Navigator \
@@ -53,7 +56,9 @@ run_case tests/compat/Resizable.tsx --viewport 801x360 \
   --touch "start 200 80" --touch "move 480 80" --touch "move 500 80" --expect-frame "workspace 421 0 380 309" \
   --touch "end 500 80" --expect-text "420 changes 1 editor 360/239" \
   --touch "start 420 80" --touch "move 140 80" --expect-frame "nav 0 0 180 309" \
-  --touch "move 420 80" --touch "end 420 80" --expect-text "420 changes 1 editor 360/239"
+  --touch "move 420 80" --touch "end 420 80" --expect-text "420 changes 1 editor 360/239" \
+  --adjust "label:Adjust sidebar width decrement" --adjust "label:Adjust sidebar width 410" \
+  --press-id lock --adjust "label:Adjust sidebar width increment" --expect-text "410 changes 2 editor 360/239"
 run_case tests/compat/SizeLimits.tsx --viewport 800x400 \
   --expect-frame "min 0 0 160 40" --expect-frame "max 0 40 200 60" \
   --expect-frame "percent 0 100 624 32" --expect-frame "named 0 132 448 32" \
@@ -312,7 +317,8 @@ run_case tests/compat/Reactive.tsx \
 run_reference() {
   local name=$1 entry=$2 count=$3 file="$tmp/$1.tsx"
   local steps=()
-  cat "$core/$name.tsx" > "$file"
+  local cases=${4:-$core}
+  cat "$cases/$name.tsx" > "$file"
   printf '\nimport {mount} from "nsh"; mount(%s);\n' "$entry" >> "$file"
   while IFS= read -r line; do
     case "$line" in
@@ -331,6 +337,18 @@ run_reference() {
         [[ $x == 0 && -n $y && -z $extra ]] || exit 1
         steps+=(--scroll-id "$id $y") ;;
       'animated id:'*) steps+=(--expect-animated "${line#animated id:}") ;;
+      'prop label:'*' role adjustable')
+        local role=${line#prop }
+        steps+=(--adjust "${role% role adjustable} check") ;;
+      'event label:'*' onAccessibilityAction actionName='*)
+        local event=${line#event }
+        steps+=(--adjust "${event% onAccessibilityAction*} ${event##*=}") ;;
+      'touch '*) steps+=(--touch "${line#touch }") ;;
+      'frame label:'*) steps+=(--expect-frame "${line#frame }") ;;
+      'frame id:aside 0 0 0 0') steps+=(--expect-frame "hidden:aside 0 0 0 0") ;;
+      'style parent:parent:parent:text:"Grip '*)
+        # Our Each renderer inserts the grip directly in the indicator.
+        steps+=(--expect-style "${line#style parent:parent:}") ;;
       'frame parent:'*) steps+=(--expect-frame "${line#frame }") ;;
       'frame id:'*)
         local frame=${line#frame id:}
@@ -349,7 +367,7 @@ run_reference() {
         steps+=(--expect-frame "$frame") ;;
       *) echo "Unknown reference step $line" >&2; exit 1 ;;
     esac
-  done < <(awk -v name="$name" '$0=="# "name { active=1; next } /^# (core-|web-|context$)/ { active=0 } active' "$core/script.txt")
+  done < <(awk -v name="$name" '$0=="# "name { active=1; next } /^# (core-|base-|web-|context$)/ { active=0 } active' "$cases/script.txt")
   if (( ${#steps[@]} < count * 2 )); then
     echo "Incomplete $name case in $core/script.txt" >&2
     exit 1
@@ -369,4 +387,5 @@ if [[ -n "${NSH_ROOT:-}" ]]; then
   run_reference core-list-anchor App 9
   run_reference core-list-position App 6
   run_reference core-list-initial-end App 7
+  run_reference base-resizable App 66 "$NSH_ROOT/tests/compat/cases/base"
 fi

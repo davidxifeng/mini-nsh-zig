@@ -47,6 +47,7 @@
 
 @property (nonatomic, assign) BOOL listenPress;
 @property (nonatomic, assign) BOOL listenTouch;
+@property (nonatomic, assign) uint8_t splitterAxis;
 @property (nonatomic, assign) BOOL listenInput;
 @property (nonatomic, assign) BOOL listenSubmit;
 @property (nonatomic, assign) BOOL keepFocus;
@@ -319,13 +320,24 @@ static void apply_scroll_offset_fast(NshMacSurface* surface, NshHostView* v, CGF
 static uint8_t shortcutKey(NSEvent *event);
 extern uint32_t nsh_choice_key(const NshChoiceLinks *, uint32_t, uint8_t, uint8_t);
 
+extern void nsh_macos_splitter(void *, uint32_t, uint8_t);
+
 @implementation NshHostView
+- (BOOL)splitterAction:(uint8_t)action {
+    if (self.disabled || !self.surfacePtr || !self.splitterAxis) return NO;
+    nsh_macos_splitter(self.surfacePtr->userdata, self.nodeId, action);
+    return YES;
+}
 - (BOOL)isSliderThumb {
     NshSlider *s = self.sliderPart;
     return s && (self == s.high || (self == s.low && (s->spec.flags & 1)));
 }
-- (BOOL)accessibilityPerformIncrement { return [self.sliderPart key:134 thumb:self]; }
-- (BOOL)accessibilityPerformDecrement { return [self.sliderPart key:135 thumb:self]; }
+- (BOOL)accessibilityPerformIncrement {
+    return self.splitterAxis ? [self splitterAction:0] : [self.sliderPart key:134 thumb:self];
+}
+- (BOOL)accessibilityPerformDecrement {
+    return self.splitterAxis ? [self splitterAction:1] : [self.sliderPart key:135 thumb:self];
+}
 - (BOOL)acceptsFirstResponder {
     return !self.disabled && (self.links.entry || self.links.axes || self.isSliderThumb);
 }
@@ -423,7 +435,9 @@ extern uint32_t nsh_choice_key(const NshChoiceLinks *, uint32_t, uint8_t, uint8_
 
 - (void)resetCursorRects {
     [super resetCursorRects];
-    if (self.listenPress && !self.disabled) {
+    if (self.splitterAxis && !self.disabled) {
+        [self addCursorRect:self.bounds cursor:self.splitterAxis == 2 ? NSCursor.resizeUpDownCursor : NSCursor.resizeLeftRightCursor];
+    } else if (self.listenPress && !self.disabled) {
         [self addCursorRect:self.bounds cursor:[NSCursor pointingHandCursor]];
     }
 }
@@ -434,7 +448,7 @@ extern uint32_t nsh_choice_key(const NshChoiceLinks *, uint32_t, uint8_t, uint8_
         [self removeTrackingArea:self.trackingArea];
         self.trackingArea = nil;
     }
-    if (self.trackHover && !self.disabled) {
+    if ((self.trackHover || self.splitterAxis) && !self.disabled) {
         NSTrackingAreaOptions opts = NSTrackingMouseEnteredAndExited | NSTrackingActiveInKeyWindow | NSTrackingInVisibleRect;
         self.trackingArea = [[NSTrackingArea alloc] initWithRect:self.bounds options:opts owner:self userInfo:nil];
         [self addTrackingArea:self.trackingArea];
@@ -444,6 +458,7 @@ extern uint32_t nsh_choice_key(const NshChoiceLinks *, uint32_t, uint8_t, uint8_
 - (void)mouseEntered:(NSEvent*)event {
     (void)event;
     if (self.disabled) return;
+    if (self.splitterAxis) [self splitterAction:2];
     if (self.trackHover && self.surfacePtr && self.surfacePtr->on_hover) {
         self.surfacePtr->on_hover(self.surfacePtr->userdata, self.nodeId, 1);
     }
@@ -452,6 +467,7 @@ extern uint32_t nsh_choice_key(const NshChoiceLinks *, uint32_t, uint8_t, uint8_
 - (void)mouseExited:(NSEvent*)event {
     (void)event;
     if (self.disabled) return;
+    if (self.splitterAxis) [self splitterAction:3];
     if (self.trackHover && self.surfacePtr && self.surfacePtr->on_hover) {
         self.surfacePtr->on_hover(self.surfacePtr->userdata, self.nodeId, 0);
     }
@@ -1475,6 +1491,38 @@ uint32_t macos_test_choice(NshMacSurface *surface, uint32_t node_id, uint8_t key
     return [surface->views[@(node_id)] choiceTarget:key rtl:NO];
 }
 
+void macos_splitter(NshMacSurface *s, uint32_t node, bool vertical, double min, double max, double value) {
+    NshHostView *v = s->views[@(node)];
+    if (!v) return;
+    uint8_t axis = vertical ? 2 : 1;
+    if (axis != v.splitterAxis) {
+        v.splitterAxis = axis;
+        v.accessibilityElement = YES;
+        v.accessibilityRole = NSAccessibilitySliderRole;
+        v.accessibilityOrientation = vertical ? NSAccessibilityOrientationVertical : NSAccessibilityOrientationHorizontal;
+        v.accessibilityEnabled = !v.disabled;
+        [v updateTrackingAreas];
+        [v.window invalidateCursorRectsForView:v];
+    }
+    v.accessibilityMinValue = @(min);
+    v.accessibilityMaxValue = @(max);
+    v.accessibilityValue = @(value);
+}
+
+// Direct AX calls exercise the mounted control without moving the mouse,
+// opening VoiceOver, selecting a window or posting system events.
+double macos_test_splitter(NshMacSurface *s, uint32_t node, uint8_t action) {
+    if (!s || !s->offscreen) return NAN;
+    NshHostView *v = s->views[@(node)];
+    if (!v.splitterAxis || !v.isAccessibilityElement || ![v.accessibilityRole isEqual:NSAccessibilitySliderRole] ||
+        [v isAccessibilityEnabled] == v.disabled) return NAN;
+    if (action == 0) [v accessibilityPerformIncrement];
+    if (action == 1) [v accessibilityPerformDecrement];
+    if (action == 2) [v mouseEntered:nil];
+    if (action == 3) [v mouseExited:nil];
+    return [v.accessibilityValue doubleValue];
+}
+
 void macos_view_set_events(
     NshMacSurface* surface,
     uint32_t node_id,
@@ -1520,6 +1568,7 @@ void macos_view_set_events(
     v.trackActive = (track_active != 0);
     v.trackFocus = (track_focus != 0);
     v.disabled = (disabled != 0);
+    if (v.splitterAxis) v.accessibilityEnabled = !v.disabled;
     if (choice || v.choice) {
         // Roles mirror ops.Choice. AppKit represents tabs as radio buttons in a tab group.
         const BOOL member = choice == 4 || choice == 5 || choice == 10 || choice == 11;

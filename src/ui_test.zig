@@ -7,6 +7,7 @@ const ops = core.ops;
 const macos = @import("platform/apple/macos.zig");
 
 pub const Step = union(enum) {
+    adjust: []const u8,
     slide: []const u8,
     key: []const u8,
     reduce_motion: []const u8,
@@ -34,6 +35,7 @@ pub const Step = union(enum) {
     expect_animated: []const u8,
     expect_layer: []const u8,
     expect_hit: []const u8,
+    expect_style: []const u8,
     expect_frame: []const u8,
     expect_absent: []const u8,
 
@@ -49,6 +51,7 @@ pub const Step = union(enum) {
         if (std.mem.eql(u8, arg, "--host-event")) return .host_event;
         if (std.mem.eql(u8, arg, "--await-native")) return .await_native;
         if (std.mem.eql(u8, arg, "--advance-ms")) return .advance_ms;
+        if (std.mem.eql(u8, arg, "--adjust")) return .adjust;
         if (std.mem.eql(u8, arg, "--slide")) return .slide;
         if (std.mem.eql(u8, arg, "--key")) return .key;
         if (std.mem.eql(u8, arg, "--reduce-motion")) return .reduce_motion;
@@ -63,6 +66,7 @@ pub const Step = union(enum) {
         if (std.mem.eql(u8, arg, "--expect-animated")) return .expect_animated;
         if (std.mem.eql(u8, arg, "--expect-layer")) return .expect_layer;
         if (std.mem.eql(u8, arg, "--expect-hit")) return .expect_hit;
+        if (std.mem.eql(u8, arg, "--expect-style")) return .expect_style;
         if (std.mem.eql(u8, arg, "--expect-frame")) return .expect_frame;
         if (std.mem.eql(u8, arg, "--expect-text")) return .expect_text;
         if (std.mem.eql(u8, arg, "--expect-absent")) return .expect_absent;
@@ -83,7 +87,7 @@ pub const Plan = struct {
     pub fn backend(self: Plan, alloc: std.mem.Allocator, title: [*:0]const u8, width: f32, height: f32) !?*macos.MacosBackend {
         if (self.enabled() and self.screenshot == null and !self.smoke) {
             for (self.steps.items) |step| {
-                if (step == .expect_hit or step == .touch or step == .expect_layer) break;
+                if (step == .expect_hit or step == .touch or step == .adjust or step == .expect_layer) break;
             } else return null;
         }
         return try macos.MacosBackend.init(alloc, title, width, height, self.enabled());
@@ -125,6 +129,8 @@ pub const Plan = struct {
         for (self.steps.items) |step| {
             if (step == .next_frame) eng.core.paced_lists = true;
         }
+        var anchor: [2]f32 = .{ 0, 0 };
+        var last: ?[2]f32 = null;
         const initial = try eng.commitAndSubmit();
         if (runtime) |rt| try rt.checkCallbacks();
 
@@ -144,6 +150,29 @@ pub const Plan = struct {
                 const value: u8 = if (std.mem.eql(u8, label, "on")) bit else if (std.mem.eql(u8, label, "off")) 0 else return error.InvalidAccessibilitySetting;
                 _ = try eng.stepEvent(.{ .accessibility = (eng.core.accessibilityFlags() & ~bit) | value });
                 if (runtime) |rt| try rt.checkCallbacks();
+                continue;
+            }
+            if (step == .adjust) {
+                const sep = std.mem.lastIndexOfScalar(u8, label, ' ') orelse return error.InvalidAdjustment;
+                const id = try find(&eng.core, label[0..sep], false, true) orelse return error.TestTargetMissing;
+                const command = label[sep + 1 ..];
+                const surface = native orelse return error.OffscreenRequired;
+                if (std.meta.stringToEnum(core.resizable.Action, command)) |action| {
+                    _ = try surface.testSplitter(id, action);
+                    const disabled = eng.core.getNode(id).?.interaction.disabled;
+                    if (disabled != (surface.test_splitter == null)) return error.NativeAdjustmentMismatch;
+                    if (surface.test_splitter) |ev| {
+                        if (ev.id != id or ev.action != action) return error.NativeAdjustmentMismatch;
+                        _ = try eng.stepEvent(.{ .splitter = ev });
+                        if (runtime) |rt| try rt.checkCallbacks();
+                    }
+                } else {
+                    const value = try surface.testSplitter(id, null);
+                    if (!std.mem.eql(u8, command, "check")) {
+                        const expected = try std.fmt.parseFloat(f64, command);
+                        if (!std.math.isFinite(expected) or @abs(value - expected) > 0.01) return error.NativeAdjustmentMismatch;
+                    }
+                }
                 continue;
             }
             if (step == .slide) {
@@ -321,8 +350,23 @@ pub const Plan = struct {
             if (step == .touch) {
                 var args = std.mem.tokenizeScalar(u8, label, ' ');
                 const phase = std.meta.stringToEnum(core.touch.Phase, args.next() orelse return error.InvalidTouch) orelse return error.InvalidTouch;
-                const x = try std.fmt.parseFloat(f32, args.next() orelse return error.InvalidTouch);
-                const y = try std.fmt.parseFloat(f32, args.next() orelse return error.InvalidTouch);
+                var arg = args.next();
+                if (phase == .start) {
+                    anchor = .{ 0, 0 };
+                    if (arg) |target| if (std.mem.startsWith(u8, target, "label:")) {
+                        const node = try find(&eng.core, target, false, true) orelse return error.TestTargetMissing;
+                        var rect: [6]f32 = undefined;
+                        if (!eng.core.measureFrame(node, &rect)) return error.MissingFrame;
+                        anchor = .{ rect[4], rect[5] };
+                        arg = args.next();
+                    };
+                }
+                const point: [2]f32 = if (arg) |sx| .{
+                    anchor[0] + try std.fmt.parseFloat(f32, sx),
+                    anchor[1] + try std.fmt.parseFloat(f32, args.next() orelse return error.InvalidTouch),
+                } else if (phase == .end or phase == .cancel) last orelse return error.InvalidTouch else return error.InvalidTouch;
+                const x, const y = point;
+                last = if (phase == .end or phase == .cancel) null else point;
                 var mods: u8 = 0;
                 while (args.next()) |key| {
                     if (phase != .start) return error.InvalidTouch;
@@ -369,7 +413,7 @@ pub const Plan = struct {
                 }
                 continue;
             }
-            if (step == .expect_frame) {
+            if (step == .expect_frame or step == .expect_style) {
                 var selector = label;
                 var parents: usize = 0;
                 while (std.mem.startsWith(u8, selector, "parent:")) {
@@ -415,6 +459,21 @@ pub const Plan = struct {
                     } else return error.TestTargetMissing;
                 }
                 var args = std.mem.tokenizeScalar(u8, selector[sep + 1 ..], ' ');
+                if (step == .expect_style) {
+                    const visual = eng.core.getNode(node).?.last_visual orelse return error.MissingVisual;
+                    const name = args.next() orelse return error.InvalidStyleCheck;
+                    const value = args.next() orelse return error.InvalidStyleCheck;
+                    if (args.next() != null) return error.InvalidStyleCheck;
+                    if (std.mem.eql(u8, name, "opacity")) {
+                        const expected = try std.fmt.parseFloat(f32, value);
+                        if (!std.math.isFinite(expected) or @abs(visual.opacity - expected) > 0.001) return error.StyleMismatch;
+                    } else if (std.mem.eql(u8, name, "backgroundColor") and value.len == 9 and value[0] == '#') {
+                        const hex = try std.fmt.parseInt(u32, value[1..], 16);
+                        const expected = ops.Color.fromHex(@intCast(hex >> 8), @as(f32, @floatFromInt(hex & 255)) / 255);
+                        if (!(visual.bg orelse ops.Color.transparent).eql(expected)) return error.StyleMismatch;
+                    } else return error.InvalidStyleCheck;
+                    continue;
+                }
                 const f = eng.core.getNode(node).?.last_frame orelse return error.MissingFrame;
                 for ([_]f32{ f.x, f.y, f.w, f.h }) |actual| {
                     const field = args.next() orelse return error.InvalidFrame;
@@ -515,17 +574,23 @@ fn inputStep(eng: *core.engine.Engine, step: Step, label: []const u8) !void {
 }
 
 fn find(tree: *const core.Core, label: []const u8, press: bool, by_id: bool) !?ops.NodeId {
+    const by_label = by_id and std.mem.startsWith(u8, label, "label:");
+    const hidden = by_id and std.mem.startsWith(u8, label, "hidden:") and !press;
     var match: ?ops.NodeId = null;
     outer: for (tree.slots.items) |*slot| {
         const candidate = if (slot.*) |*n| n else continue;
-        if (by_id) {
+        if (by_label) {
+            if (label.len == 6 or !std.mem.eql(u8, label[6..], candidate.label)) continue;
+        } else if (by_id) {
             const ids = if (tree.test_ids) |*ids| ids else continue;
-            if (!std.mem.eql(u8, label, ids.get(candidate.id) orelse continue)) continue;
+            if (!std.mem.eql(u8, if (hidden) label[7..] else label, ids.get(candidate.id) orelse continue)) continue;
         } else if (candidate.tag != .text or !std.mem.eql(u8, label, candidate.text_content)) continue;
         var node = tree.getNode(candidate.id).?;
         var target: ?ops.NodeId = if (press) null else candidate.id;
         while (true) {
-            if (node.style.display == .none) continue :outer;
+            if (node.id == candidate.id and hidden) {
+                if (node.style.display != .none) continue :outer;
+            } else if (node.style.display == .none) continue :outer;
             if (press and node.interaction.disabled) continue :outer;
             if (target == null and node.event_mask.press) target = node.id;
             if (node.id == ops.ROOT_ID) break;

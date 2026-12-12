@@ -2,7 +2,7 @@
 // Bind only host properties a control actually uses. Never spread children
 // into the view or read their getters twice.
 import { createView, createText, effect, context, signal, cleanup } from "nsh";
-import { bindProp, element, prop, insert, slider, each, resizePanels } from "nsh:rt";
+import { bindProp, element, prop, insert, slider, each, resizePanels, splitter } from "nsh:rt";
 
 function forward(node, props, key) {
   const d = Object.getOwnPropertyDescriptor(props, key);
@@ -329,6 +329,21 @@ function panelGroup(props) {
       const start = (edge+after.origin[along])/2 - 4.5;
       return {position:"absolute",pointerEvents:"box-only",alignItems:"center",justifyContent:"center",
         ...(vertical() ? {left:0,right:0,top:start,height:9} : {top:0,bottom:0,left:start,width:9})};
+    });
+    effect(() => {
+      const p = visible()[index], frame = p?.frame();
+      if (frame) splitter(band,vertical(),p.limit,Number.isFinite(p.max) ? p.max : extent(),
+        vertical() ? frame.size.height : frame.size.width);
+    });
+    prop(band,"__onSplitter",action => {
+      if (props.disabled || drag) return;
+      if (action >= 2) {
+        state.set(action === 2 ? "hovered" : "idle");
+      } else {
+        begin(index,state,0);
+        move(action === 0 ? 10 : -10);
+        end();
+      }
     });
     bindProp(band,"accessibilityLabel",() => props.handleAccessibilityLabel);
     bindProp(band,"disabled",() => !!props.disabled);

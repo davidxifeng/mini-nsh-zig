@@ -371,6 +371,7 @@ extern fn qjs_rt_dispatch_press(rt: *NshQjsRuntime, node_id: u32) void;
 extern fn qjs_rt_animation_reply(rt: *NshQjsRuntime, token: u32, value: f64, finished: bool) void;
 extern fn qjs_rt_shader_ready(rt: *NshQjsRuntime, id: u32, token: u32) void;
 extern fn qjs_rt_touch(rt: *NshQjsRuntime, event: *const core.touch.Event, history: [*]const core.touch.Event, count: usize, path: [*]const u32, len: usize) void;
+extern fn qjs_rt_splitter(rt: *NshQjsRuntime, id: u32, action: u8) void;
 extern fn qjs_rt_slider(rt: *NshQjsRuntime, id: u32, value: *const core.slider.Spec, changed: bool, ended: bool) void;
 extern fn qjs_rt_input_action(rt: *NshQjsRuntime, node_id: u32, kind: u8, text: [*]const u8, len: usize) void;
 extern fn qjs_rt_dispatch_input(rt: *NshQjsRuntime, node_id: u32, text: ?[*]const u8, len: usize) void;
@@ -482,6 +483,7 @@ pub const QuickJsRuntime = struct {
         self.core.animation_reply = .{ .ptr = self, .run = animationReply };
         self.core.shader_ready = .{ .ptr = self, .run = shaderReady };
         self.core.touch_action = .{ .ptr = self, .run = touchAction };
+        self.core.splitter_action = .{ .ptr = self, .run = splitterAction };
         self.core.slider_action = .{ .ptr = self, .run = sliderAction };
         self.core.input_action = .{ .ptr = self, .run = inputAction };
         self.core.native_poll = .{ .ptr = self, .run = pollNative };
@@ -509,6 +511,7 @@ pub const QuickJsRuntime = struct {
         self.core.shader_ready = null;
         self.core.touch_action = null;
         self.touch_path.deinit(self.alloc);
+        self.core.splitter_action = null;
         self.core.slider_action = null;
         self.core.input_action = null;
         self.core.native_poll = null;
@@ -606,6 +609,14 @@ pub const QuickJsRuntime = struct {
         }
         if (path.items.len != 0) qjs_rt_touch(self.qjs, &event, history.ptr, history.len, path.items.ptr, path.items.len);
         if (event.phase == .end or event.phase == .cancel) path.clearRetainingCapacity();
+    }
+
+    fn splitterAction(ptr: *anyopaque, event: core.resizable.Event) void {
+        qjs_rt_splitter(fromPtr(ptr).qjs, event.id, @backingInt(event.action));
+    }
+
+    export fn nsh_splitter(userdata: ?*anyopaque, id: u32, vertical: bool, min: f64, max: f64, value: f64) void {
+        fromPtr(userdata).core.pushOp(.{ .splitter = .{ .id = id, .vertical = vertical, .min = min, .max = max, .value = value } }) catch {};
     }
 
     fn sliderAction(ptr: *anyopaque, id: u32, spec: core.slider.Spec, result: core.slider.Result) void {
@@ -753,22 +764,7 @@ pub const QuickJsRuntime = struct {
     }
 
     fn cbMeasure(userdata: ?*anyopaque, id: u32, result: *[6]f32) callconv(.c) u8 {
-        const tree = fromPtr(userdata).core;
-        var node = tree.getNode(id) orelse return 0;
-        const f = node.last_frame orelse return 0;
-        result.* = .{ f.x, f.y, f.w, f.h, f.x, f.y };
-        while (true) {
-            if (node.style.display == .none) return 0;
-            if (node.id == ops.ROOT_ID) return 1;
-            const child = node.id;
-            node = tree.getNode(node.parent orelse return 0) orelse return 0;
-            if (node.list_state) |list| {
-                for (list.cells.items) |cell| if (cell.node_id == child and cell.hidden) return 0;
-            }
-            const parent = node.last_frame orelse return 0;
-            result[4] += parent.x;
-            result[5] += parent.y - node.scroll_y;
-        }
+        return @intFromBool(fromPtr(userdata).core.measureFrame(id, result));
     }
 
     fn cbPrepareTemplate(userdata: ?*anyopaque, nodes: [*]const TemplateNode, count: u32) callconv(.c) ?*ops.Template {

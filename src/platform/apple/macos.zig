@@ -57,6 +57,8 @@ const macos_c = struct {
     extern fn macos_start_animation(surface: *NshMacSurface) void;
     extern fn macos_gpu_revisit(surface: *NshMacSurface) void;
     extern fn macos_view_delete(surface: *NshMacSurface, node_id: u32) void;
+    extern fn macos_splitter(surface: *NshMacSurface, id: u32, vertical: bool, min: f64, max: f64, value: f64) void;
+    extern fn macos_test_splitter(surface: *NshMacSurface, id: u32, action: u8) f64;
     extern fn macos_set_slider(surface: *NshMacSurface, id: u32, spec: *const core.slider.Spec) void;
     extern fn macos_test_slide(surface: *NshMacSurface, id: u32, input: *const core.slider.Input, fractions: *[2]f64) u8;
     extern fn macos_view_set_frame(surface: *NshMacSurface, node_id: u32, x: f32, y: f32, w: f32, h: f32, transition_ms: u16) void;
@@ -141,6 +143,7 @@ pub const MacosBackend = struct {
     desktop: @import("desktop.zig").Service,
     generation: u64 = 0,
     timeline: core.animation.Timeline = .{},
+    test_splitter: ?core.resizable.Event = null,
     test_cancel: ?core.touch.Event = null,
     test_ready: bool = false,
     test_wait_shader: bool = false,
@@ -535,6 +538,7 @@ pub const MacosBackend = struct {
             }
 
             if (batch.items.len != 0) macos_c.macos_gpu_revisit(self.surface);
+            for (batch.splitters) |h| macos_c.macos_splitter(self.surface, h.id, h.vertical, h.min, h.max, h.value);
             for (batch.sliders) |*update| macos_c.macos_set_slider(self.surface, update.id, &update.spec);
 
             // Release any remaining unconsumed text handles & owned strings.
@@ -630,6 +634,21 @@ pub const MacosBackend = struct {
         event.timestamp = @as(f64, @floatFromInt(now)) / std.time.ns_per_ms;
         if (macos_c.macos_test_touch(self.surface, &event) == 0) return error.TouchNotCaptured;
         return event;
+    }
+
+    export fn nsh_macos_splitter(userdata: ?*anyopaque, id: u32, action: u8) void {
+        const self: *MacosBackend = @ptrCast(@alignCast(userdata.?));
+        const event = core.resizable.Event{ .id = id, .action = @fromBackingInt(@intCast(action)) };
+        if (self.offscreen) {
+            self.test_splitter = event;
+        } else if (self.engine_ptr) |eng| eng.postSurfaceEvent(self.generation, .{ .splitter = event });
+    }
+
+    pub fn testSplitter(self: *MacosBackend, id: u32, action: ?core.resizable.Action) !f64 {
+        self.test_splitter = null;
+        const value = macos_c.macos_test_splitter(self.surface, id, if (action) |a| @backingInt(a) else 255);
+        if (!std.math.isFinite(value)) return error.ExpectedAdjustable;
+        return value;
     }
 
     export fn nsh_slider_event(userdata: ?*anyopaque, id: u32, input: *const core.slider.Input) void {

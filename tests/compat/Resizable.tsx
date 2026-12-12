@@ -16,6 +16,7 @@ mount(() => <View style={{width:801,height:360}}>
     <ResizablePanel testID="workspace" minSize={360}>
       <ResizablePanelGroup handleAccessibilityLabel="Resize editor and preview"
         handleStyle={{width:1,backgroundColor:"#f00000"}}
+        renderHandle={handle => <Text>{handle.state}</Text>}
         onResize={({sizes}) => report.set(sizes.join("/"))}>
         <ResizablePanel testID="edit" minSize={180}><Text>Editor</Text></ResizablePanel>
         <ResizablePanel testID="preview" minSize={180}><Text>Preview</Text></ResizablePanel>
