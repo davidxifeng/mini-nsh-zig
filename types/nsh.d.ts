@@ -581,6 +581,24 @@ declare module "buffer" {
   const buffer: { Buffer: BufferConstructor };
   export default buffer;
 }
+type NshBlobPart = ArrayBuffer | ArrayBufferView<ArrayBuffer> | Blob | string;
+interface BlobPropertyBag { type?: string; endings?: "transparent" | "native" }
+interface FilePropertyBag extends BlobPropertyBag { lastModified?: number }
+interface Blob {
+  readonly size: number;
+  readonly type: string;
+  slice(start?: number, end?: number, contentType?: string): Blob;
+  arrayBuffer(): Promise<ArrayBuffer>;
+  bytes(): Promise<Uint8Array<ArrayBuffer>>;
+  text(): Promise<string>;
+}
+declare var Blob: { prototype: Blob; new(blobParts?: NshBlobPart[], options?: BlobPropertyBag): Blob };
+interface File extends Blob {
+  readonly name: string;
+  readonly lastModified: number;
+  readonly webkitRelativePath: string;
+}
+declare var File: { prototype: File; new(fileBits: NshBlobPart[], fileName: string, options?: FilePropertyBag): File };
 interface TextEncoder {
   readonly encoding: string;
   encode(input?: string): Uint8Array<ArrayBuffer>;

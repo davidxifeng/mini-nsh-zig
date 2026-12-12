@@ -85,5 +85,91 @@
       }
     }
   }
-  return {Buffer, TextEncoder, TextDecoder};
+  function mime(s) {
+    s = String(s ?? "");
+    return /[^\x20-\x7e]/.test(s) ? "" : s.toLowerCase();
+  }
+  const native = Symbol();
+  class Blob {
+    #parts = [];
+    #size = 0;
+    #type;
+    constructor(parts = [], options = {}) {
+      this.#type = mime(options.type);
+      for (const part of parts) {
+        if (part instanceof Blob) {
+          for (const chunk of part.#parts) this.#parts.push(chunk);
+          this.#size += part.#size;
+        } else {
+          const bytes = part instanceof ArrayBuffer || ArrayBuffer.isView(part)
+            ? new Uint8Array(view(part))
+            : encode((options.endings === "native" ? String(part).replace(/\r\n?/g, "\n") : String(part)).toWellFormed());
+          this.#parts.push({bytes, offset: 0, length: bytes.length});
+          this.#size += bytes.length;
+        }
+      }
+      if (options[native]) {
+        this.#size = options.size;
+        this.#parts = [{read: options[native], offset: 0, length: this.#size}];
+      }
+    }
+    get [Symbol.toStringTag]() { return "Blob"; }
+    get size() { return this.#size; }
+    get type() { return this.#type; }
+    slice(start = 0, end = this.#size, type = "") {
+      const index = x => {
+        const n = Math.trunc(Number(x)) || 0;
+        return n < 0 ? Math.max(0, this.#size + n) : Math.min(n, this.#size);
+      };
+      const a = index(start), b = index(end), result = new Blob([], {type});
+      let at = 0;
+      for (const part of this.#parts) {
+        if (at >= b) break;
+        const offset = Math.max(0, a - at);
+        const length = Math.min(b - at, part.length) - offset;
+        if (length > 0) {
+          result.#parts.push({...part, offset: part.offset + offset, length});
+          result.#size += length;
+        }
+        at += part.length;
+      }
+      return result;
+    }
+    async arrayBuffer() {
+      // A native file remains outside the JS heap. A slice references the
+      // same storage and copies only its requested bytes on read.
+      if (this.#parts.length === 1 && this.#parts[0].read) {
+        const p = this.#parts[0];
+        return p.read(p.offset, p.length);
+      }
+      const result = new Uint8Array(this.#size);
+      let at = 0;
+      for (const p of this.#parts) {
+        result.set(p.read ? new Uint8Array(p.read(p.offset, p.length))
+                         : p.bytes.subarray(p.offset, p.offset + p.length), at);
+        at += p.length;
+      }
+      return result.buffer;
+    }
+    async bytes() { return new Uint8Array(await this.arrayBuffer()); }
+    async text() { return new TextDecoder().decode(await this.bytes()); }
+  }
+  class File extends Blob {
+    #name;
+    #modified;
+    constructor(parts, name, options = {}) {
+      if (arguments.length < 2) throw new TypeError("File needs parts and a name");
+      super(parts, options);
+      this.#name = String(name).toWellFormed();
+      this.#modified = options.lastModified === undefined ? Date.now() : Math.trunc(Number(options.lastModified)) || 0;
+    }
+    get name() { return this.#name; }
+    get lastModified() { return this.#modified; }
+    get webkitRelativePath() { return ""; }
+    get [Symbol.toStringTag]() { return "File"; }
+  }
+  function nativeFile(name, type, size, lastModified, read) {
+    return new File([], name, {type, size, lastModified, [native]: read});
+  }
+  return {Buffer, TextEncoder, TextDecoder, Blob, File, nativeFile};
 })
