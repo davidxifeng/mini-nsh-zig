@@ -127,6 +127,7 @@ pub const Core = struct {
     text_measure_cache: std.AutoHashMapUnmanaged(u128, mount.Size) = .empty,
     layout_dirty: bool = true,
     list_cells_dirty: bool = false,
+    interaction_dirty: bool = false,
 
     pub fn init(alloc: std.mem.Allocator, initial_viewport: mount.Size) !Core {
         var core = Core{
@@ -286,6 +287,7 @@ pub const Core = struct {
             }
         }
         if (changed) {
+            self.interaction_dirty = true;
             node.visual_dirty = true;
         }
     }
@@ -315,7 +317,7 @@ pub const Core = struct {
                 if (viewport_h > 0.0) {
                     ls.viewport_h = viewport_h;
                 }
-                self.list_cells_dirty = true;
+                if (ls.windowChanged()) self.list_cells_dirty = true;
             }
         }
     }
@@ -378,6 +380,12 @@ pub const Core = struct {
         bind_ctx: ?*anyopaque,
         bind_fn: ?BindListFn,
     ) !mount.MountBatch {
+        // Scrolling within one window is handled by the native transform.
+        // Still publish the empty batch for trace and synchronous callers.
+        if (self.pending_ops.items.len == 0 and !self.layout_dirty and !self.list_cells_dirty and !self.interaction_dirty) {
+            return .{ .alloc = self.alloc, .items = &.{}, .owned_strings = &.{}, .stats = .{} };
+        }
+        self.interaction_dirty = false;
         var items: std.ArrayList(mount.MountItem) = .empty;
         errdefer items.deinit(self.alloc);
         var owned_strings: std.ArrayList([]u8) = .empty;
@@ -431,12 +439,10 @@ pub const Core = struct {
                             const avail_w = @max(f.w - pad_l - pad_r, 0.0);
                             const avail_h = @max(f.h - pad_t - pad_b, 0.0);
                             if (ls.viewport_w != avail_w) {
-                                ls.markAllActiveDirty();
+                                ls.markAllDirty();
                             }
                             ls.viewport_w = avail_w;
-                            if (avail_h > 0.0) {
-                                ls.viewport_h = avail_h;
-                            }
+                            ls.viewport_h = avail_h;
                             self.list_cells_dirty = true;
                         }
                     }
@@ -447,7 +453,7 @@ pub const Core = struct {
         if (self.timing) |t| t.layout = t.lap();
         // Bind-and-recycle rounds merged into this single MountBatch (matches real nsh).
         var round: usize = 0;
-        while (round < 4) : (round += 1) {
+        while (self.list_cells_dirty and round < 4) : (round += 1) {
             self.pending_list_binds.clearRetainingCapacity();
             for (self.slots.items) |*slot| {
                 if (slot.*) |*lnode| {
@@ -494,8 +500,9 @@ pub const Core = struct {
                                     cell.dirty = false;
                                     if (self.getNodeMut(cell.node_id)) |cnode| {
                                         if (cnode.style.width == .auto) {
-                                            cnode.style.width = .{ .px = avail_w };
-                                            self.taffy.setStyle(cnode.taffy_id, cnode.style);
+                                            var sized = cnode.style;
+                                            sized.width = .{ .px = avail_w };
+                                            self.taffy.setStyle(cnode.taffy_id, sized);
                                         }
                                         self.taffy.markDirty(cnode.taffy_id);
                                         self.taffy.computeLayout(cnode.taffy_id, avail_w, ls.item_height, &mctx, measureNode);
@@ -846,7 +853,10 @@ pub const Core = struct {
                 const node = self.getNodeMut(lc.id) orelse return;
                 if (node.list_state) |*ls| {
                     ls.item_count = lc.item_count;
-                    if (lc.item_height > 0.0) ls.item_height = lc.item_height;
+                    if (lc.item_height > 0.0 and lc.item_height != ls.item_height) {
+                        ls.item_height = lc.item_height;
+                        ls.markAllDirty();
+                    }
                     ls.overscan = lc.overscan;
                     self.list_cells_dirty = true;
                 }
@@ -1108,7 +1118,8 @@ pub const Core = struct {
                 self.taffy.setStyle(node.taffy_id, merged);
                 self.taffy.markDirty(node.taffy_id);
             }
-            self.markLayoutDirtyForNode(id);
+            // A list's own style participates in its parent's layout.
+            self.markLayoutDirtyForNode(if (node.tag == .list) node.parent orelse id else id);
         }
         node.visual_dirty = true;
         node.events_dirty = true;

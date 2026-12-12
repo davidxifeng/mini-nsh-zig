@@ -1951,3 +1951,33 @@ test "CreateTemplate survives VM teardown and preserves nested sibling and mount
     };
     try testing.expectEqualSlices(u32, &.{ 4, 5, 3, 6, 2 }, inserts.items);
 }
+
+test "list window preserves exact spares, handles jumps and parks a zero viewport" {
+    const alloc = testing.allocator;
+    var ls = core.list.ListState{ .item_count = 1_000_000, .item_height = 10, .viewport_h = 100, .overscan = 0 };
+    defer ls.deinit(alloc);
+    var binds: std.ArrayList(core.list.CellBind) = .empty;
+    defer binds.deinit(alloc);
+    try testing.expect(try ls.updateWindow(alloc, 2, &binds));
+    try testing.expectEqual(10, binds.items.len);
+    binds.clearRetainingCapacity();
+    ls.viewport_h = 20;
+    ls.scroll_offset_y = 50;
+    try testing.expect(try ls.updateWindow(alloc, 2, &binds));
+    try testing.expectEqual(0, binds.items.len);
+    ls.scroll_offset_y = 30;
+    ls.viewport_h = 100;
+    try testing.expect(try ls.updateWindow(alloc, 2, &binds));
+    try testing.expectEqual(10, ls.cells.items.len);
+    for (3..10) |i| try testing.expectEqual(i, ls.cells.items[i].bound_index.?);
+    ls.scroll_offset_y = 4_000_001;
+    try testing.expect(try ls.updateWindow(alloc, 2, &binds));
+    try testing.expectEqual(11, ls.cells.items.len);
+    binds.clearRetainingCapacity();
+    ls.scroll_offset_y += 1;
+    try testing.expect(!try ls.updateWindow(alloc, 2, &binds));
+    try testing.expectEqual(0, binds.items.len);
+    ls.viewport_h = 0;
+    try testing.expect(try ls.updateWindow(alloc, 2, &binds));
+    for (ls.cells.items) |cell| try testing.expect(cell.hidden and cell.bound_index == null);
+}

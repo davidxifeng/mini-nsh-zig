@@ -23,9 +23,22 @@ pub const ListCell = struct {
     just_repositioned: bool = false,
     hidden: bool = true,
     last_hidden_emitted: ?bool = null,
+
+    fn bind(self: *ListCell, list_id: ops.NodeId, index: u32, out: *std.ArrayList(CellBind)) void {
+        self.bound_index = index;
+        self.last_bound_index = index;
+        self.hidden = false;
+        // A new position alone only changes the wrapper frame. Reactive
+        // content or layout changes dirty the cell through Core.
+        self.just_repositioned = true;
+        out.appendAssumeCapacity(.{ .list_id = list_id, .slot_id = self.slot_id, .index = index });
+    }
 };
 
 pub const ListState = struct {
+    const Window = struct { start: u32 = 0, end: u32 = 0 };
+    window: Window = .{},
+    occupied: std.ArrayList(bool) = .empty,
     item_count: u32 = 0,
     item_height: f32 = 48.0,
     overscan: u32 = 4,
@@ -35,112 +48,60 @@ pub const ListState = struct {
     cells: std.ArrayList(ListCell) = .empty,
 
     pub fn deinit(self: *ListState, alloc: std.mem.Allocator) void {
+        self.occupied.deinit(alloc);
         self.cells.deinit(alloc);
     }
 
-    pub fn computeWindow(self: *const ListState) struct { start: u32, end: u32 } {
+    pub fn computeWindow(self: *const ListState) Window {
         if (self.item_count == 0 or self.item_height <= 0.0 or self.viewport_h <= 0.0) {
             return .{ .start = 0, .end = 0 };
         }
-        const raw_start: i64 = @as(i64, @intFromFloat(@floor(self.scroll_offset_y / self.item_height))) - @as(i64, self.overscan);
-        const raw_end: i64 = @as(i64, @intFromFloat(@ceil((self.scroll_offset_y + self.viewport_h) / self.item_height))) + @as(i64, self.overscan);
-        const total_i: i64 = @intCast(self.item_count);
-        const s_clamped: i64 = @min(total_i, @max(@as(i64, 0), raw_start));
-        const e_clamped: i64 = @max(s_clamped, @min(total_i, @max(@as(i64, 0), raw_end)));
-        return .{
-            .start = @intCast(s_clamped),
-            .end = @intCast(e_clamped),
-        };
+        const limit: f64 = @floatFromInt(self.item_count);
+        const offset: f64 = @max(0, self.scroll_offset_y);
+        const first: u32 = @intFromFloat(@min(limit, @floor(offset / self.item_height)));
+        const end: u32 = @intFromFloat(@min(limit, @ceil((offset + self.viewport_h) / self.item_height)));
+        return .{ .start = first -| self.overscan, .end = @min(self.item_count, end +| self.overscan) };
     }
 
+    pub fn windowChanged(self: *const ListState) bool {
+        return !std.meta.eql(self.window, self.computeWindow());
+    }
+
+    // Reconcile the pool in O(pool + window), independent of the dataset.
+    // Reserve returning indices before reusing any spare for a different row.
     pub fn updateWindow(
         self: *ListState,
         alloc: std.mem.Allocator,
         list_id: ops.NodeId,
         out_binds: *std.ArrayList(CellBind),
     ) !bool {
-        if (self.viewport_h <= 0.0) return false;
         const win = self.computeWindow();
-        var changed = false;
-
-        // Pass 1: unbind cells outside [start, end) and park them as spare (hidden).
+        if (std.meta.eql(self.window, win)) return false;
+        const count = win.end - win.start;
+        try self.occupied.resize(alloc, count);
+        try self.cells.ensureTotalCapacity(alloc, count);
+        try out_binds.ensureUnusedCapacity(alloc, count);
+        @memset(self.occupied.items, false);
         for (self.cells.items) |*cell| {
-            if (cell.bound_index) |idx| {
-                if (idx < win.start or idx >= win.end) {
-                    cell.bound_index = null;
-                    if (!cell.hidden) {
-                        cell.hidden = true;
-                        changed = true;
-                    }
-                }
-            }
-        }
-
-        // Pass 2: ensure every index in [start, end) has a bound cell, recycling spares first.
-        var idx: u32 = win.start;
-        while (idx < win.end) : (idx += 1) {
-            var already_bound = false;
-            for (self.cells.items) |*cell| {
-                if (cell.bound_index == idx) {
-                    if (cell.hidden) {
-                        cell.hidden = false;
-                        changed = true;
-                    }
-                    already_bound = true;
-                    break;
-                }
-            }
-            if (already_bound) continue;
-
-            // Prefer a spare cell that previously held this exact index (instant re-show).
-            var chosen: ?*ListCell = null;
-            for (self.cells.items) |*cell| {
-                if (cell.bound_index == null and cell.last_bound_index == idx) {
-                    chosen = cell;
-                    break;
-                }
-            }
-            if (chosen == null) {
-                for (self.cells.items) |*cell| {
-                    if (cell.bound_index == null) {
-                        chosen = cell;
-                        break;
-                    }
-                }
-            }
-
-            if (chosen) |cell| {
-                cell.bound_index = idx;
-                cell.last_bound_index = idx;
-                cell.hidden = false;
-                cell.dirty = true;
-                cell.just_repositioned = true;
-                changed = true;
-                try out_binds.append(alloc, .{
-                    .list_id = list_id,
-                    .slot_id = cell.slot_id,
-                    .index = idx,
-                });
+            const idx = cell.last_bound_index orelse continue;
+            if (idx >= win.start and idx < win.end) {
+                self.occupied.items[idx - win.start] = true;
+                if (cell.bound_index == null) cell.bind(list_id, idx, out_binds);
             } else {
-                const slot_id: u32 = @intCast(self.cells.items.len);
-                try self.cells.append(alloc, .{
-                    .slot_id = slot_id,
-                    .bound_index = idx,
-                    .last_bound_index = idx,
-                    .dirty = true,
-                    .just_repositioned = true,
-                    .hidden = false,
-                });
-                changed = true;
-                try out_binds.append(alloc, .{
-                    .list_id = list_id,
-                    .slot_id = slot_id,
-                    .index = idx,
-                });
+                cell.bound_index = null;
+                cell.hidden = true;
             }
         }
-
-        return changed;
+        var spare: usize = 0;
+        for (self.occupied.items, 0..) |used, i| {
+            if (used) continue;
+            while (spare < self.cells.items.len and !self.cells.items[spare].hidden) spare += 1;
+            if (spare == self.cells.items.len) self.cells.appendAssumeCapacity(.{ .slot_id = @intCast(spare) });
+            self.cells.items[spare].bind(list_id, win.start + @as(u32, @intCast(i)), out_binds);
+            spare += 1;
+        }
+        self.window = win;
+        return true;
     }
 
     pub fn attachCellNode(self: *ListState, slot_id: u32, node_id: ops.NodeId) void {
@@ -160,12 +121,8 @@ pub const ListState = struct {
         return false;
     }
 
-    pub fn markAllActiveDirty(self: *ListState) void {
-        for (self.cells.items) |*cell| {
-            if (cell.bound_index != null) {
-                cell.dirty = true;
-            }
-        }
+    pub fn markAllDirty(self: *ListState) void {
+        for (self.cells.items) |*cell| cell.dirty = true;
     }
 
     pub fn contentHeight(self: *const ListState, pad_t: f32, pad_b: f32) f32 {
