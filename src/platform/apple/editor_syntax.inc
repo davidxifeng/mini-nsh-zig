@@ -31,6 +31,28 @@ static NSColor *syntax_color(NSUInteger kind, BOOL dark) {
     return palette[mode][kind];
 }
 
+@class NshSyntaxSession;
+@protocol NshSyntaxClient <NSLayoutManagerDelegate>
+@property(nonatomic,weak) NshHostView *host;
+@property(nonatomic,strong) NshSyntaxSession *syntax;
+@property(nonatomic,readonly) BOOL syntaxSuspended, syntaxDark;
+@end
+
+static NSDictionary *syntax_attributes(NSTextView<NshSyntaxClient> *view, NSDictionary *attrs, NSUInteger at, NSRangePointer range) {
+    NSUInteger kind = [attrs[@"NshSyntax"] unsignedIntegerValue];
+    if (!kind || at >= view.string.length) return attrs;
+    NSRange span;
+    NSDictionary *base = [view.textStorage attributesAtIndex:at effectiveRange:&span];
+    if (range) *range = NSIntersectionRange(*range,span);
+    if (base[@"NshInk"] || base[@"NshBadge"]) return attrs;
+    NSMutableDictionary *result = [attrs mutableCopy];
+    NSColor *ink = syntax_color(kind,view.syntaxDark);
+    if (ink) result[NSForegroundColorAttributeName] = ink;
+    if (kind == 1 || kind == 10) result[NSObliquenessAttributeName] = @0.2;
+    if (kind == 9) result[NSStrokeWidthAttributeName] = @(-3);
+    return result;
+}
+
 @interface NshSyntaxSession : NSObject {
     NshSyntaxDocument *_document;
     BOOL _running;
@@ -39,7 +61,7 @@ static NSColor *syntax_color(NSUInteger kind, BOOL dark) {
 @property(nonatomic,readonly) NSUInteger parsed;
 - (instancetype)initWithLanguage:(NSString *)language;
 - (void)edit:(NSRange)range delta:(NSInteger)delta;
-- (void)update:(NshEditor *)editor;
+- (void)update:(NSTextView<NshSyntaxClient> *)editor;
 @end
 
 @implementation NshSyntaxSession
@@ -62,7 +84,7 @@ static NSColor *syntax_color(NSUInteger kind, BOOL dark) {
     if (!_pending) _pending = [NSMutableData data];
     [_pending appendBytes:&edit length:sizeof(edit)];
 }
-- (void)accept:(NshSyntaxResult)result editor:(NshEditor *)editor {
+- (void)accept:(NshSyntaxResult)result editor:(NSTextView<NshSyntaxClient> *)editor {
     _running = NO;
     if (editor.syntax != self || !editor.host) return;
     if (_pending.length) {
@@ -88,8 +110,8 @@ static NSColor *syntax_color(NSUInteger kind, BOOL dark) {
     }
     [layout invalidateDisplayForCharacterRange:range];
 }
-- (void)update:(NshEditor *)editor {
-    if (_running || !editor.host || editor.hasMarkedText || editor.composing || editor.transactions) return;
+- (void)update:(NSTextView<NshSyntaxClient> *)editor {
+    if (_running || !editor.host || editor.syntaxSuspended) return;
     const NSUInteger length = editor.string.length;
     if (!length || nsh_syntax_next(_document) >= length) return;
     NSPoint origin = editor.textContainerOrigin;
@@ -97,7 +119,7 @@ static NSColor *syntax_color(NSUInteger kind, BOOL dark) {
     NSLayoutManager *manager = editor.layoutManager;
     NSRange glyphs = [manager glyphRangeForBoundingRect:visible inTextContainer:editor.textContainer];
     NSRange chars = [manager characterRangeForGlyphRange:glyphs actualGlyphRange:NULL];
-    NSUInteger limit = MIN(length,NSMaxRange(chars)+16384);
+    NSUInteger limit = editor.editable || editor.enclosingScrollView.documentView == editor ? MIN(length,NSMaxRange(chars)+16384) : length;
     BOOL offscreen = editor.host.surfacePtr->offscreen;
     dispatch_queue_t queue = dispatch_get_global_queue(QOS_CLASS_USER_INITIATED,0);
     while (nsh_syntax_next(_document) < limit) {
@@ -109,7 +131,7 @@ static NSColor *syntax_color(NSUInteger kind, BOOL dark) {
         }
         NSString *slice = [editor.string substringWithRange:NSMakeRange(start,end-start)];
         _running = YES;
-        __weak NshEditor *weak = editor;
+        __weak NSTextView<NshSyntaxClient> *weak = editor;
         __block NshSyntaxResult output = {0};
         __block BOOL ok = NO;
         dispatch_group_t group = dispatch_group_create();
@@ -128,7 +150,7 @@ static NSColor *syntax_color(NSUInteger kind, BOOL dark) {
             if (output.end <= start) return;
         } else {
             dispatch_group_notify(group,dispatch_get_main_queue(),^{
-                NshEditor *live = weak;
+                NSTextView<NshSyntaxClient> *live = weak;
                 if (live.syntax != self || !live.host) return;
                 if (!ok) { live.syntax = nil; return; }
                 [self accept:output editor:live];

@@ -1032,7 +1032,8 @@ pub const Core = struct {
         switch (op) {
             .editor => |update| {
                 const node = self.getNode(update.id) orelse return;
-                if (node.tag != .editor) return;
+                // Read-only code blocks share the editor's syntax configuration.
+                if (node.tag != .editor and !(node.tag == .text and !update.value)) return;
                 const copy = try self.alloc.dupe(u8, update.data);
                 owned_strings.append(self.alloc, copy) catch |err| {
                     self.alloc.free(copy);

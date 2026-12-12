@@ -492,6 +492,19 @@ mount(() => <View>
       '--editor', 'script {"expect":"🍎\\n[breath]<whisper>你好</whisper>[breath,pause"}'],
           lambda root: copy(root, "sakura", "src/ui/ScriptEditor.tsx", "src/services/voxloom/irodoriTags.ts",
                             "src/services/voxloom/engineCatalog.ts", "src/data/irodoriTagsData.ts", "nsh.json", "theme.json"))
+    probe(directory, "sakura-code-stream", r"""
+import { mount, signal, View } from "nsh";
+import { MarkdownView } from "./src/ui/MarkdownView";
+const done = signal(false);
+mount(() => <View testID="answer" onPress={() => done.set(true)}>
+  <MarkdownView streaming={!done()} markdown={"~~~ts\nconst a = 1;\nlet b = " + (done() ? "2;\n// answer\n~~~" : "")}/>
+</View>);
+""", ["--viewport", "420x220", "--editor", 'answer {"parsed":2,"span":{"at":0,"token":"keyword"}}',
+      "--select-text", "answer 6 a", "--press-id", "answer", "--advance-ms", "140",
+      "--editor", 'answer {"parsed":4,"selection":[6,7],"span":{"at":21,"token":"number"}}',
+      "--editor", 'answer {"span":{"at":26,"token":"comment"}}', "--expect-text", "copy"],
+          lambda root: copy(root, "sakura", "src/ui/MarkdownView.tsx", "src/ui/Primitives.tsx",
+                            "src/ui/motion.ts", "nsh.json", "theme.json"))
     probe(directory, "sakura-markdown", r"""
 import { mount, signal, View } from "nsh";
 import { MarkdownView } from "./src/ui/MarkdownView";

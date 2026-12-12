@@ -72,12 +72,40 @@ void *macos_rich_layout(const char *bytes, size_t len, const NshTextRun *runs, s
     }
 }
 
-@interface NshRichView : NSTextView <NSTextViewDelegate>
+@interface NshRichView : NSTextView <NSTextViewDelegate,NshSyntaxClient>
+@property(nonatomic,strong) NshSyntaxSession *syntax;
+@property(nonatomic,copy) NSString *language;
+- (void)queueSyntax;
+- (void)finishSyntax;
 @property(nonatomic,weak) NshHostView *host;
 - (uint32_t)linkAt:(NSPoint)point;
 @end
 
 @implementation NshRichView
+- (BOOL)syntaxSuspended { return NO; }
+- (BOOL)syntaxDark { return [self.host.codeSyntax[@"dark"] boolValue]; }
+- (void)queueSyntax {
+    NshMacSurface *s = self.host.surfacePtr;
+    if (!s || (!self.syntax && !self.host.codeSyntax)) return;
+    if (!s->dirtyCode) s->dirtyCode = [NSMutableSet set];
+    [s->dirtyCode addObject:self];
+}
+- (void)finishSyntax {
+    if (!self.host) return;
+    NSString *language = self.host.codeSyntax[@"language"] ?: @"";
+    if (![language isEqual:self.language]) {
+        self.language = language;
+        self.syntax = language.length ? [[NshSyntaxSession alloc] initWithLanguage:language] : nil;
+        [self.layoutManager removeTemporaryAttribute:@"NshSyntax" forCharacterRange:NSMakeRange(0,self.string.length)];
+        self.layoutManager.delegate = self.syntax ? self : nil;
+    }
+    [self.syntax update:self];
+    [self setNeedsDisplay:YES];
+}
+- (NSDictionary *)layoutManager:(NSLayoutManager *)manager shouldUseTemporaryAttributes:(NSDictionary *)attrs
+             forDrawingToScreen:(BOOL)screen atCharacterIndex:(NSUInteger)at effectiveRange:(NSRangePointer)range {
+    return syntax_attributes(self,attrs,at,range);
+}
 - (uint32_t)linkAt:(NSPoint)point {
     NSLayoutManager *manager = self.layoutManager;
     NSTextContainer *container = self.textContainer;
@@ -139,9 +167,26 @@ static void set_rich_text(NshHostView *host, NSAttributedString *str, NSRect rec
     NSRange old = view.selectedRange;
     // Preserve selections when a stream grows, never by matching only the
     // highlighted substring of two unrelated, recycled List items.
-    BOOL keep = view.selectable && old.length && NSMaxRange(old) <= view.string.length &&
-        [str.string hasPrefix:view.string];
-    [view.textStorage setAttributedString:str];
+    NSUInteger from = 0, oldLength = view.string.length;
+    BOOL prefix = (view.syntax || (view.selectable && old.length)) && oldLength &&
+        str.length >= oldLength && [str.string hasPrefix:view.string];
+    BOOL keep = prefix && view.selectable && old.length && NSMaxRange(old) <= oldLength;
+    // Streaming code extends a single monospaced run. Preserve its prefix
+    // without allocating an attributed substring of the whole old block.
+    if (prefix && view.syntax) {
+        NSRange before, after;
+        NSDictionary *oldStyle = [view.textStorage attributesAtIndex:0 effectiveRange:&before];
+        NSDictionary *newStyle = [str attributesAtIndex:0 effectiveRange:&after];
+        if (before.length == oldLength && after.length >= oldLength && [oldStyle isEqual:newStyle])
+            from = oldLength;
+    }
+    if (from != oldLength || str.length != oldLength) {
+        NSRange added = NSMakeRange(from,str.length-from);
+        [view.textStorage replaceCharactersInRange:NSMakeRange(from,oldLength-from)
+                             withAttributedString:from ? [str attributedSubstringFromRange:added] : str];
+        [view.syntax edit:added delta:(NSInteger)str.length-(NSInteger)oldLength];
+    }
+    [view queueSyntax];
     view.selectedRange = keep ? old : NSMakeRange(0,0);
 }
 

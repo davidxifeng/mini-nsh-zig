@@ -41,6 +41,7 @@
 
 @property (nonatomic, assign) CTFrameRef ctFrame;
 @property (nonatomic, strong) NshRichView *richView;
+@property (nonatomic, copy) NSDictionary *codeSyntax;
 @property (nonatomic, strong) NshEditor *editor;
 @property (nonatomic, assign) CGRect contentRect;
 @property (nonatomic, strong) CALayer* contentLayer;
@@ -143,6 +144,7 @@ struct NshMacSurface {
     NSMutableSet<NshHostView*>* animatingViews;
     NSMutableSet<NshHostView*>* activeScrollViews;
     NSMutableSet<NshEditor*> *dirtyEditors;
+    NSMutableSet<NshRichView*> *dirtyCode;
     CVDisplayLinkRef displayLink;
     BOOL displayLinkRunning;
     BOOL playing;
@@ -178,6 +180,7 @@ static NshHostView *key_root(NshMacSurface *surface, NSWindow *window) {
 }
 
 #include "modal_focus.inc"
+#include "editor_syntax.inc"
 #include "rich_text.inc"
 #include "editor.inc"
 #include "touch.inc"
@@ -868,7 +871,10 @@ void macos_surface_destroy(NshMacSurface* surface) {
     }
     // Already queued display blocks retain the delegate. Invalidate their
     // main-thread lookup before releasing the C surface.
-    for (NshHostView *view in surface->views.allValues) view.editor.host = nil;
+    for (NshHostView *view in surface->views.allValues) {
+        view.editor.host = nil;
+        view.richView.host = nil;
+    }
     surface->delegate.surface = NULL;
     surface->window.delegate = nil;
     if (surface->childClose && !surface->offscreen) [surface->window orderOut:nil];
@@ -879,6 +885,7 @@ void macos_surface_destroy(NshMacSurface* surface) {
     [surface->activeScrollViews removeAllObjects];
     surface->activeScrollViews = nil;
     surface->dirtyEditors = nil;
+    surface->dirtyCode = nil;
     surface->gpuViews = nil;
     surface->gpuDrivers = nil;
     surface->imageCache = nil;
@@ -1059,6 +1066,7 @@ void macos_view_delete(NshMacSurface* surface, uint32_t node_id) {
     if (v) {
         cancel_touch(surface, v);
         v.editor.host = nil;
+        v.richView.host = nil;
         if (v.tagKind == 10) surface->popupCount--;
         if (v.listenTouch) surface->touchListeners--;
         [surface->animatingViews removeObject:v];
@@ -1602,6 +1610,7 @@ void macos_view_set_text(
         set_rich_text(v, CFBridgingRelease(ct_frame_retained), v.contentRect);
         return;
     }
+    v.richView.host = nil;
     [v.richView removeFromSuperview];
     v.richView = nil;
     v.ctFrame = (CTFrameRef)ct_frame_retained;

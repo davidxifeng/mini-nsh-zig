@@ -137,6 +137,17 @@ run_case tests/compat/MarkdownImages.tsx --viewport 240x160 --expect-frame "labe
 run_case tests/compat/MarkdownStream.tsx --expect-text par --press-id advance --expect-text partial \
   --press-id advance --expect-text "See here" --press-id advance --expect-text "**literal" \
   --press-id advance --expect-text Final
+run_case tests/compat/CodeSyntax.tsx --viewport 420x210 \
+  --editor 'preview {"parsed":2,"span":{"at":0,"token":"keyword","color":"#8250df"}}' \
+  --editor 'markdown {"span":{"at":0,"token":"keyword"}}' --editor 'markdown {"span":{"at":17,"token":"comment"}}' \
+  --select-text 'preview 6 a' --press-id append --editor 'preview {"parsed":4,"selection":[6,7]}' \
+  --editor 'preview {"span":{"at":0,"token":"keyword"}}' --editor 'preview {"span":{"at":21,"token":"number"}}' \
+  --editor 'preview {"span":{"at":25,"token":"comment"}}' --press-id dark \
+  --editor 'preview {"parsed":4,"span":{"at":0,"color":"#c4a7ff"}}' --press-id custom \
+  --editor 'preview {"parsed":0,"span":{"at":0,"color":"#bb3366","token":""}}' \
+  --press-id custom --editor 'preview {"parsed":3,"span":{"at":0,"token":"keyword"}}' \
+  --press-id replace --editor 'preview {"selection":[0,0],"span":{"at":14,"token":"number"}}' \
+  --press-id disable --editor 'preview {"parsed":0,"span":{"at":0,"token":"","color":"#233344"}}'
 run_case tests/compat/RichText.tsx --viewport 360x240 --select-text "article 1 🍎 Open here bold" --click "70 14" --expect-text "#one false" \
   --press-id change --click "70 14" --expect-text "#two false" --press Execute --expect-text 'run const y = 2;'
 run_case tests/compat/TextView.tsx --expect-text "Hello Zig" --expect-text "Second block" \

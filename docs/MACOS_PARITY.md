@@ -103,9 +103,10 @@ The macOS build shares markdown-rs with NSH. Zig reads borrowed syntax nodes and
 - The source and detached archive probes run 18 original mymd tests covering article structure, front matter, heading anchors, alerts, footnotes, image paths and statistics. The fixture redirects only the test runner import.
 - A 2,000-paragraph preview uses mymd's model and fixed 52-point fixture rows. Scrolling 1,000 rows and back binds three rows in each direction with no outer layout, new nodes or Markdown parsing. The probe selects a Unicode range and checks link targets after reuse.
 - Sakura's original MarkdownView receives a growing reply and a completed code block. The synthetic 103-block stream reads 2,941 bytes initially and 17 on a four-character append. A later link definition triggers a full read to update the earlier reference. CI checks these byte counts and native text updates, independent of machine speed.
+- The [code block fixture](../tests/compat/CodeSyntax.tsx) shares the Editor grammar and palette, tests explicit inline tokens, changes languages and checks selection when a block grows or is replaced. The real Sakura MarkdownView code stream reuses the completed line, reparses the partial line and adds a comment. Highlighting is cached per mounted block. Recycling a block for new content can require a new parse.
 - The offscreen panel verifies selection and links with UTF-16 offsets. A detached mymd image probe also checks rendered pixels. Markdown alone grants no file access or remote image downloads.
 
-Selection currently stays within a block. Task markers are read-only. Tables use tabs, math displays TeX and raw HTML remains literal. Streaming repairs common unfinished emphasis runs. Full syntax repair, highlighting, header styling, remote images, MDX, plugins and selection across blocks remain open. The full editor and settings workflows still require separate work.
+Selection currently stays within a block. Task markers are read-only. Tables use tabs, math displays TeX and raw HTML remains literal. Streaming repairs common unfinished emphasis runs. Full syntax repair, header styling, remote images, MDX, plugins and selection across blocks remain open. The full editor and settings workflows still require separate work.
 
 ## Multiline editing and synchronized scrolling
 

@@ -1,7 +1,7 @@
 // Embedded with base.js. A List row can supply its existing document slice,
 // sharing the parse with navigation, search and statistics.
-import { Clipboard, openUrl } from "nsh";
-import { parseMarkdown, bindText, richText, setText, documentSize } from "nsh:rt";
+import { Clipboard, openUrl, colorScheme as textScheme } from "nsh";
+import { parseMarkdown, bindText, richText, setText, documentSize, editorUpdate as textUpdate } from "nsh:rt";
 
 function inlineText(content) {
   let result = "";
@@ -204,6 +204,19 @@ function textBlock(props, current) {
         !runs[4] && runs[5] == null && runs[6] == null)) setText(node,text);
     else richText(node,text,runs);
   });
+  if (type === "codeBlock") {
+    let lastLanguage = "", lastDark = false;
+    effect(() => {
+      const block = current();
+      const language = block.content && inlineText(block.content) === block.code ? "" : block.language ?? "";
+      const dark = !!language && textScheme() === "dark";
+      if (language !== lastLanguage || dark !== lastDark) {
+        lastLanguage = language;
+        lastDark = dark;
+        textUpdate(node,{codeSyntax:{language,dark}});
+      }
+    });
+  }
   if (type === "codeBlock" && "codeBlockActions" in props) {
     each(outer, () => props.codeBlockActions ?? [], action => action.id, action => {
       const button = createView(), label = createText();

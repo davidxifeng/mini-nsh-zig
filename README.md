@@ -317,6 +317,8 @@ Use `Editor` from `nsh/base` with `defaultValue` or a controlled `value` and `on
 
 ## Markdown on macOS
 
+Fenced code and `codeBlock` records with a language use the same macOS syntax highlighter as Editor. The [code block example](tests/compat/CodeSyntax.tsx) exercises incremental updates. Supplying matching styled inline content overrides the built-in grammar. Omit the language to show plain code.
+
 Use `TextView` from `nsh/base` with either `markdown` or a `document`. `TextView.parse(source)` returns the public block and inline model. `TextView.plainText(document)` extracts searchable text. For a long article, parse once and pass the blocks to a variable-height `List` so only visible rows and overscan need native layout.
 
 ```tsx

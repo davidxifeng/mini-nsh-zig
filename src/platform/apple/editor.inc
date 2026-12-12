@@ -1,7 +1,7 @@
 // A single TextKit store per editor. Ordinary typing sends a UTF-16 range
 // and its replacement. Marked text stays local to AppKit until committed.
 @class NshCompletionList, NshSyntaxSession;
-@interface NshEditor : NSTextView <NSTextViewDelegate,NSTextStorageDelegate,NSLayoutManagerDelegate>
+@interface NshEditor : NSTextView <NSTextViewDelegate,NSTextStorageDelegate,NshSyntaxClient>
 @property(nonatomic,weak) NshHostView *host;
 @property(nonatomic,copy) NSString *placeholder;
 @property(nonatomic,copy) NSDictionary *baseAttributes;
@@ -96,10 +96,9 @@ static NSRange editor_range(NSArray *pair, NSUInteger length) {
 }
 @end
 
-#include "editor_syntax.inc"
-
 @implementation NshEditor
 #include "editor_annotations.inc"
+- (BOOL)syntaxSuspended { return self.composing || self.transactions || self.hasMarkedText; }
 - (void)configureSyntax:(NSDictionary *)spec {
     BOOL dark = [spec[@"dark"] boolValue];
     NSString *language = spec[@"language"];
@@ -121,18 +120,7 @@ static NSRange editor_range(NSArray *pair, NSUInteger length) {
 // Keep the app's explicit decorations, search matches and IME marks.
 - (NSDictionary *)layoutManager:(NSLayoutManager *)manager shouldUseTemporaryAttributes:(NSDictionary *)attrs
              forDrawingToScreen:(BOOL)screen atCharacterIndex:(NSUInteger)at effectiveRange:(NSRangePointer)range {
-    NSUInteger kind = [attrs[@"NshSyntax"] unsignedIntegerValue];
-    if (!kind || at >= self.string.length) return attrs;
-    NSRange span;
-    NSDictionary *base = [self.textStorage attributesAtIndex:at effectiveRange:&span];
-    if (range) *range = NSIntersectionRange(*range,span);
-    if (base[@"NshInk"] || base[@"NshBadge"]) return attrs;
-    NSMutableDictionary *result = [attrs mutableCopy];
-    NSColor *ink = syntax_color(kind,self.syntaxDark);
-    if (ink) result[NSForegroundColorAttributeName] = ink;
-    if (kind == 1 || kind == 10) result[NSObliquenessAttributeName] = @0.2;
-    if (kind == 9) result[NSStrokeWidthAttributeName] = @(-3);
-    return result;
+    return syntax_attributes(self,attrs,at,range);
 }
 
 - (void)clearSuggestions {
@@ -609,7 +597,20 @@ static void create_editor(NshHostView *host) {
 
 void macos_editor_update(NshMacSurface *s, uint32_t id, bool value, const char *bytes, size_t len) {
     NshEditor *editor = s->views[@(id)].editor;
-    if (!editor) return;
+    if (!editor) {
+        // Rich text and its grammar can arrive in either order in a mount.
+        NshHostView *host = s->views[@(id)];
+        if (!value && host) {
+            NSDictionary *spec = [NSJSONSerialization JSONObjectWithData:[NSData dataWithBytes:bytes length:len] options:0 error:nil];
+            if ([spec isKindOfClass:NSDictionary.class] && [spec[@"codeSyntax"] isKindOfClass:NSDictionary.class]) {
+                NSDictionary *syntax = spec[@"codeSyntax"];
+                if (![syntax[@"language"] isKindOfClass:NSString.class]) return;
+                host.codeSyntax = [syntax[@"language"] length] ? syntax : nil;
+                [host.richView queueSyntax];
+            }
+        }
+        return;
+    }
     editor.applying = YES;
     if (value) {
         NSString *text = [[NSString alloc] initWithBytes:bytes length:len encoding:NSUTF8StringEncoding];
@@ -636,13 +637,18 @@ void macos_editor_update(NshMacSurface *s, uint32_t id, bool value, const char *
 // Run after layout and generation changes. Selection and scroll queries in
 // this batch now see the mounted width, including wrapped, hidden editors.
 void macos_editor_flush(NshMacSurface *s) {
+    if (s->dirtyCode.count) {
+        NSSet *code = s->dirtyCode;
+        s->dirtyCode = nil;
+        for (NshRichView *v in code) [v finishSyntax];
+    }
     if (!s->dirtyEditors.count) return;
     NSSet *dirty = s->dirtyEditors;
     s->dirtyEditors = nil;
     for (NshEditor *v in dirty) [v finishLayout];
 }
 
-static BOOL editor_check_span(NshEditor *v, NSDictionary *spec) {
+static BOOL editor_check_span(NSTextView<NshSyntaxClient> *v, NSDictionary *spec) {
     if (![spec[@"at"] isKindOfClass:NSNumber.class] || spec.count < 2) return NO;
     NSUInteger at = [spec[@"at"] unsignedIntegerValue];
     if (at >= v.string.length) return NO;
@@ -675,7 +681,24 @@ bool macos_test_editor(NshMacSurface *s, uint32_t node_id, const char *bytes, si
     if (!s || !s->offscreen) return false;
     NshEditor *v = s->views[@(node_id)].editor;
     NSDictionary *cmd = [NSJSONSerialization JSONObjectWithData:[NSData dataWithBytes:bytes length:len] options:0 error:nil];
-    if (!v || ![cmd isKindOfClass:NSDictionary.class] || !cmd.count) return false;
+    if (![cmd isKindOfClass:NSDictionary.class] || !cmd.count) return false;
+    if (!v) {
+        NSTextView *text = first_text_view(s->views[@(node_id)]);
+        if (![text isKindOfClass:NshRichView.class]) return false;
+        NshRichView *rich = (NshRichView *)text;
+        for (NSString *key in cmd) {
+            if ([key isEqual:@"span"]) {
+                if (![cmd[key] isKindOfClass:NSDictionary.class] || !editor_check_span(rich,cmd[key])) return false;
+            } else if ([key isEqual:@"parsed"]) {
+                if (![cmd[key] isEqual:@(rich.syntax.parsed)]) return false;
+            } else if ([key isEqual:@"selection"]) {
+                if (!NSEqualRanges(rich.selectedRange,editor_range(cmd[key],rich.string.length))) return false;
+            } else if ([key isEqual:@"expect"]) {
+                if (![cmd[key] isEqual:rich.string]) return false;
+            } else return false;
+        }
+        return !s->window.isKeyWindow;
+    }
     for (NSString *key in cmd) {
         id arg = cmd[key];
         if ([key isEqual:@"select"] || [key isEqual:@"selection"]) {
