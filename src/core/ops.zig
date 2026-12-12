@@ -273,7 +273,42 @@ pub const InteractionState = packed struct(u8) {
     _pad: u4 = 0,
 };
 
+/// Immutable preorder tree. The VM and queued operations hold independent
+/// references on the engine thread, including during failed reload teardown.
+pub const Template = struct {
+    pub const Node = struct {
+        parent: ?u32,
+        children: u32,
+        text: ?[]const u8,
+        test_id: ?[]const u8,
+        disabled: bool,
+        style: ?*const Style,
+        classes: ?*const @import("tailwind.zig").ParsedClasses,
+    };
+
+    arena: std.heap.ArenaAllocator,
+    nodes: []Node,
+    refs: usize = 1,
+
+    pub fn init(alloc: std.mem.Allocator, count: usize) !*Template {
+        const self = try alloc.create(Template);
+        errdefer alloc.destroy(self);
+        self.* = .{ .arena = .init(alloc), .nodes = undefined };
+        self.nodes = try self.arena.allocator().alloc(Node, count);
+        return self;
+    }
+
+    pub fn release(self: *Template) void {
+        self.refs -= 1;
+        if (self.refs != 0) return;
+        const alloc = self.arena.child_allocator;
+        self.arena.deinit();
+        alloc.destroy(self);
+    }
+};
+
 pub const Op = union(enum) {
+    create_template: struct { id: NodeId, template: *Template },
     create: struct { id: NodeId, tag: Tag },
     insert: struct { parent: NodeId, child: NodeId, before: ?NodeId = null },
     remove: struct { id: NodeId },

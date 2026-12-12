@@ -99,7 +99,23 @@ typedef struct NshJsStyle {
     NshJsStateStyle disabled_style;
 } NshJsStyle;
 
+typedef struct {
+    const char* ptr;
+    size_t len;
+} TemplateString;
+
+typedef struct {
+    uint32_t children;
+    uint8_t text_node, disabled;
+    uint32_t parent;
+    TemplateString text, classes, test_id;
+    NshJsStyle* style;
+} TemplateNode;
+
 typedef struct NshJsHostCallbacks {
+    void* (*prepare_template)(void*, const TemplateNode*, uint32_t);
+    void (*release_template)(void*);
+    uint32_t (*create_template)(void*, void*);
     uint32_t (*create_node)(void* userdata, uint8_t tag);
     void (*insert_node)(void* userdata, uint32_t parent, uint32_t child, uint32_t before, uint8_t has_before);
     void (*remove_node)(void* userdata, uint32_t id);

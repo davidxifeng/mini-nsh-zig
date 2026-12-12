@@ -24,6 +24,7 @@ def run(binary, *args):
 def measure(path):
     results = {}
     sizes = {}
+    ops = {}
     shape = None
     for name, binary in bins.items():
         archive = path.with_suffix(".nshbc")
@@ -35,16 +36,20 @@ def measure(path):
         for name in (bins if i % 2 else reversed(bins)):
             log = run(bins[name], "--bench", path)
             fields = dict(re.findall(r"(\w+)=(\d+)", log))
-            actual = {key: int(fields[key]) for key in ("ops", "items", "nodes", "text_measures")}
+            count = int(fields["ops"])
+            assert ops.setdefault(name, count) == count
+            actual = {key: int(fields[key]) for key in ("items", "nodes", "text_measures")}
             if shape is None:
                 shape = actual
             assert shape == actual, (shape, actual)
             if i >= 2:
                 for key, samples in results[name].items():
                     samples.append(int(fields[key]))
+    assert ops["current"] == 2, ops  # one CreateTemplate plus root insertion
     report = {"shape": shape}
     for name, metrics in results.items():
         report[name] = {k: statistics.median(v) for k, v in metrics.items()}
+        report[name]["ops"] = ops[name]
         report[name]["archive_bytes"] = sizes[name]
     return report
 

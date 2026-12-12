@@ -1850,6 +1850,11 @@ test "QuickJS: templates validate before creating nodes and clone decoded props 
         \\insert(ROOT_ID, b);
         \\setText(a + 1, "first");
     );
+    try testing.expectEqual(@as(usize, 5), eng.core.pending_ops.items.len);
+    const first = eng.core.pending_ops.items[0].create_template;
+    const second = eng.core.pending_ops.items[1].create_template;
+    try testing.expect(first.template == second.template);
+    try testing.expectEqual(first.id + 2, second.id);
     _ = try eng.commitAndSubmit();
     try testing.expectEqual(@as(u32, 6), eng.ui.next_id);
     for ([_]u32{ 2, 4 }) |id| {
@@ -1915,4 +1920,34 @@ test "tsx: never move expressions, refs, spreads or handlers to module scope" {
         defer testing.allocator.free(code);
         try testing.expect(std.mem.indexOf(u8, code, "__rt.template(") == null);
     }
+}
+
+test "CreateTemplate survives VM teardown and preserves nested sibling and mount order" {
+    const alloc = testing.allocator;
+    var te = core.mount.MockTextEngine{};
+    var rec = RecordingSink.init(alloc);
+    defer rec.deinit(te.engine());
+    const eng = try core.engine.Engine.init(alloc, .{ .w = 240, .h = 320 }, te.engine(), rec.sink());
+    defer eng.deinit();
+    {
+        const rt = try js.quickjs.QuickJsRuntime.init(alloc, &eng.ui);
+        defer rt.deinit();
+        try rt.evalModule("nested.js",
+            \\import { template, clone } from "nsh:rt";
+            \\import { ROOT_ID, insert } from "nsh";
+            \\const t = template([2,null,2,null,"a",null,"b",null,"c",null]);
+            \\insert(ROOT_ID, clone(t));
+        );
+    }
+    const stats = try eng.commitAndSubmit();
+    try testing.expectEqual(@as(usize, 2), stats.ops_applied);
+    try testing.expectEqualSlices(u32, &.{ 3, 6 }, eng.core.getNode(2).?.children.items);
+    try testing.expectEqualSlices(u32, &.{ 4, 5 }, eng.core.getNode(3).?.children.items);
+    try testing.expectEqualStrings("c", eng.core.getNode(6).?.text_content);
+    var inserts: std.ArrayList(u32) = .empty;
+    defer inserts.deinit(alloc);
+    for (rec.lastBatch().items) |item| if (item == .insert) {
+        try inserts.append(alloc, item.insert.child);
+    };
+    try testing.expectEqualSlices(u32, &.{ 4, 5, 3, 6, 2 }, inserts.items);
 }

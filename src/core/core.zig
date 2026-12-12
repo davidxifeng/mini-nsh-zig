@@ -119,6 +119,7 @@ pub const Core = struct {
     taffy: taffy_mod.TaffyTree,
     viewport: mount.Size = .{ .w = 720, .h = 560 },
     pending_ops: std.ArrayList(ops.Op) = .empty,
+    has_templates: bool = false,
     pending_strings: std.ArrayList([]u8) = .empty,
     pending_list_binds: std.ArrayList(list_mod.CellBind) = .empty,
     text_measure_cache: std.AutoHashMapUnmanaged(u128, mount.Size) = .empty,
@@ -185,11 +186,22 @@ pub const Core = struct {
             self.alloc.free(s);
         }
         self.pending_strings.clearRetainingCapacity();
+        if (self.has_templates) {
+            for (self.pending_ops.items) |*op| if (op.* == .create_template) {
+                op.create_template.template.release();
+            };
+            self.has_templates = false;
+        }
         self.pending_ops.clearRetainingCapacity();
     }
 
     pub fn pushOp(self: *Core, op: ops.Op) !void {
         switch (op) {
+            .create_template => |t| {
+                try self.pending_ops.append(self.alloc, op);
+                t.template.refs += 1;
+                self.has_templates = true;
+            },
             .set_text => |st| {
                 const duped = try self.alloc.dupe(u8, st.text);
                 try self.pending_strings.append(self.alloc, duped);
@@ -577,8 +589,60 @@ pub const Core = struct {
         return .{};
     }
 
+    // IDs are consecutive in preorder. Build each Taffy leaf with its final
+    // style, then emit inserts in postorder, just like ordinary JSX. Only the
+    // eventual attachment of the root needs to invalidate outer layout.
+    fn createTemplate(self: *Core, base: ops.NodeId, nodes: []const ops.Template.Node, items: *std.ArrayList(mount.MountItem)) !void {
+        if (base <= ops.ROOT_ID or nodes.len == 0 or nodes.len > std.math.maxInt(u32) - base)
+            return error.InvalidTemplateRange;
+        const end = base + nodes.len;
+        try self.slots.ensureTotalCapacity(self.alloc, end);
+        try self.ensureSlot(@intCast(end - 1));
+        for (self.slots.items[base..end]) |*slot| if (slot.* != null) return error.TemplateIdCollision;
+        try items.ensureUnusedCapacity(self.alloc, nodes.len * 2 - 1);
+
+        for (nodes, 0..) |*src, i| {
+            const id = base + @as(u32, @intCast(i));
+            const tag: ops.Tag = if (src.text != null) .text else .view;
+            const classes = if (src.classes) |cp| cp.* else null;
+            const inl = if (src.style) |style| style.* else null;
+            const style = effectiveStyle(classes, inl);
+            self.slots.items[id] = .{
+                .id = id,
+                .tag = tag,
+                .parent = if (src.parent) |p| base + p else null,
+                .taffy_id = self.taffy.newLeaf(style, id, tag == .text),
+                .style = style,
+                .inline_style = inl,
+                .class_parsed = classes,
+                .interaction = .{ .disabled = src.disabled },
+                .events_dirty = inl != null or classes != null or src.disabled,
+                .text_dirty = tag == .text,
+                .children_dirty = src.children != 0,
+            };
+            const node = &self.slots.items[id].?;
+            if (src.text) |text| node.text_content = try self.alloc.dupe(u8, text);
+            if (src.test_id) |name| try self.setTestId(id, name);
+            try node.children.ensureTotalCapacityPrecise(self.alloc, src.children);
+            items.appendAssumeCapacity(.{ .create = .{ .id = id, .tag = tag } });
+
+            // Finish the path up to the next node's parent.
+            const next_parent = if (i + 1 < nodes.len) nodes[i + 1].parent else null;
+            var cursor: u32 = @intCast(i);
+            while (cursor != next_parent) {
+                const parent = nodes[cursor].parent orelse break;
+                if (parent >= cursor) return error.InvalidTemplateParent;
+                const siblings = &self.slots.items[base + parent].?.children;
+                try siblings.append(self.alloc, base + cursor);
+                items.appendAssumeCapacity(.{ .insert = .{ .parent = base + parent, .child = base + cursor, .before = null } });
+                cursor = parent;
+            }
+        }
+    }
+
     fn applyOp(self: *Core, op: ops.Op, items: *std.ArrayList(mount.MountItem)) !void {
         switch (op) {
+            .create_template => |t| try self.createTemplate(t.id, t.template.nodes, items),
             .create => |c| {
                 try self.ensureSlot(c.id);
                 if (self.slots.items[c.id] != null) return;
@@ -989,13 +1053,15 @@ pub const Core = struct {
             try self.emitSubtreeDiffs(cid, text_engine, items, owned_strings, null, false);
         }
     }
+    fn effectiveStyle(classes: ?tailwind.ParsedClasses, inl: ?ops.Style) ops.Style {
+        const base = if (classes) |cp| cp.style else ops.Style{};
+        return if (inl) |style| mergeInlineStyle(base, style) else base;
+    }
+
     fn applyEffectiveStyle(self: *Core, id: ops.NodeId) !void {
         const node = self.getNodeMut(id) orelse return;
         const old_style = node.style;
-        var merged = if (node.class_parsed) |cp| cp.style else ops.Style{};
-        if (node.inline_style) |inl| {
-            merged = mergeInlineStyle(merged, inl);
-        }
+        var merged = effectiveStyle(node.class_parsed, node.inline_style);
         if (id == ops.ROOT_ID) {
             if (merged.width == .auto) merged.width = .{ .px = self.viewport.w };
             if (merged.height == .auto) merged.height = .{ .px = self.viewport.h };

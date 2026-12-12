@@ -100,7 +100,30 @@ const NshJsStyle = extern struct {
     disabled_style: NshJsStateStyle,
 };
 
+const TemplateString = extern struct {
+    ptr: ?[*]const u8,
+    len: usize,
+
+    fn bytes(self: TemplateString) ?[]const u8 {
+        return if (self.ptr) |p| p[0..self.len] else null;
+    }
+};
+
+const TemplateNode = extern struct {
+    children: u32,
+    text_node: u8,
+    disabled: u8,
+    parent: u32,
+    text: TemplateString,
+    classes: TemplateString,
+    test_id: TemplateString,
+    style: ?*const NshJsStyle,
+};
+
 const NshJsHostCallbacks = extern struct {
+    prepare_template: *const fn (?*anyopaque, [*]const TemplateNode, u32) callconv(.c) ?*ops.Template,
+    release_template: *const fn (*ops.Template) callconv(.c) void,
+    create_template: *const fn (?*anyopaque, *ops.Template) callconv(.c) u32,
     create_node: *const fn (?*anyopaque, u8) callconv(.c) u32,
     insert_node: *const fn (?*anyopaque, u32, u32, u32, u8) callconv(.c) void,
     remove_node: *const fn (?*anyopaque, u32) callconv(.c) void,
@@ -201,6 +224,9 @@ pub const QuickJsRuntime = struct {
             .qjs = undefined,
         };
         const cbs = NshJsHostCallbacks{
+            .prepare_template = cbPrepareTemplate,
+            .release_template = cbReleaseTemplate,
+            .create_template = cbCreateTemplate,
             .create_node = cbCreateNode,
             .insert_node = cbInsertNode,
             .remove_node = cbRemoveNode,
@@ -338,6 +364,61 @@ pub const QuickJsRuntime = struct {
         return @ptrCast(@alignCast(userdata.?));
     }
 
+    fn cbPrepareTemplate(userdata: ?*anyopaque, nodes: [*]const TemplateNode, count: u32) callconv(.c) ?*ops.Template {
+        return fromPtr(userdata).prepareTemplate(nodes[0..count]) catch null;
+    }
+
+    fn prepareTemplate(self: *QuickJsRuntime, nodes: []const TemplateNode) !*ops.Template {
+        const tree = try ops.Template.init(self.alloc, nodes.len);
+        errdefer tree.release();
+        const arena = tree.arena.allocator();
+        for (nodes, tree.nodes) |*src, *dst| {
+            dst.* = .{
+                .parent = if (src.parent == std.math.maxInt(u32)) null else src.parent,
+                .children = src.children,
+                .disabled = src.disabled != 0,
+                .text = if (src.text_node != 0) try arena.dupe(u8, src.text.bytes() orelse "") else null,
+                .test_id = if (self.core.test_ids != null and src.test_id.ptr != null) try arena.dupe(u8, src.test_id.bytes().?) else null,
+                .style = if (src.style) |raw| blk: {
+                    const style = try arena.create(ops.Style);
+                    style.* = decodeStyle(.{}, raw);
+                    break :blk style;
+                } else null,
+                .classes = if (src.classes.bytes()) |classes| blk: {
+                    const parsed = try arena.create(core.tailwind.ParsedClasses);
+                    parsed.* = core.tailwind.parse(classes);
+                    break :blk parsed;
+                } else null,
+            };
+        }
+        return tree;
+    }
+
+    fn cbReleaseTemplate(tree: *ops.Template) callconv(.c) void {
+        tree.release();
+    }
+
+    fn cbCreateTemplate(userdata: ?*anyopaque, tree: *ops.Template) callconv(.c) u32 {
+        const self = fromPtr(userdata);
+        const id = self.ui.next_id;
+        const end = std.math.add(u32, id, @intCast(tree.nodes.len)) catch return 0;
+        const owner = self.graph.current_owner;
+        // Reserve everything before publishing an op or consuming IDs.
+        var owned: ?*std.ArrayList(ops.NodeId) = null;
+        if (owner != 0) {
+            const gop = self.ui.owner_nodes.getOrPut(self.alloc, owner) catch return 0;
+            if (!gop.found_existing) gop.value_ptr.* = .empty;
+            gop.value_ptr.ensureUnusedCapacity(self.alloc, tree.nodes.len) catch return 0;
+            owned = gop.value_ptr;
+        }
+        self.core.pushOp(.{ .create_template = .{ .id = id, .template = tree } }) catch return 0;
+        if (owned) |list| {
+            for (id..end) |i| list.appendAssumeCapacity(@intCast(i));
+        }
+        self.ui.next_id = end;
+        return id;
+    }
+
     fn cbCreateNode(userdata: ?*anyopaque, tag_raw: u8) callconv(.c) u32 {
         const self = fromPtr(userdata);
         const id = self.ui.next_id;
@@ -438,7 +519,12 @@ pub const QuickJsRuntime = struct {
 
     fn cbSetStyle(userdata: ?*anyopaque, id: u32, js_st: *const NshJsStyle) callconv(.c) void {
         const self = fromPtr(userdata);
-        var style: ops.Style = if (self.core.getNode(id)) |n| n.style else .{};
+        const style = decodeStyle(if (self.core.getNode(id)) |n| n.style else .{}, js_st);
+        self.core.pushOp(.{ .set_style = .{ .id = id, .style = style } }) catch {};
+    }
+
+    fn decodeStyle(base: ops.Style, js_st: *const NshJsStyle) ops.Style {
+        var style = base;
 
         if (js_st.has_display != 0) {
             style.display = switch (js_st.display) {
@@ -499,7 +585,7 @@ pub const QuickJsRuntime = struct {
         if (toStateStyle(js_st.focus_style)) |fs| style.focus_style = fs;
         if (toStateStyle(js_st.disabled_style)) |ds| style.disabled_style = ds;
 
-        self.core.pushOp(.{ .set_style = .{ .id = id, .style = style } }) catch {};
+        return style;
     }
 
     fn cbSetClass(userdata: ?*anyopaque, id: u32, ptr: [*]const u8, len: usize) callconv(.c) void {
