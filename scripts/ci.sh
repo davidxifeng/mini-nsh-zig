@@ -124,6 +124,10 @@ echo "== offscreen input, including autoFocus =="
   --expect-input 'query ABC' --submit-id query --expect-text 'find ABC' --blur-id query --expect-text idle
 
 echo "== offscreen controls, accessibility and private desktop services =="
+"$app" --smoke-test --tsx tests/compat/Slider.tsx --slide "seek track 0.3 move 0.5 move 0.51 release" \
+  --expect-text "Seek 50 changes 2" --slide "pair end 0.52 move 0.42 release" --expect-text "End 40,50 count 2" \
+  --slide "pair key_start end" --slide "pair key_end right" --slide "volume track 0.6666666667 release" \
+  --expect-text "End 100 count 5" --slide "fixed track 0.4 move 0.9 release" --expect-frame "fill:fixed 0 0 60 4"
 "$app" --smoke-test --tsx tests/compat/Choices.tsx --expect-label "track 当前模式 a" --expect-label "b Option b" \
   --focus-id a --key down --key right \
   --expect-label "track 当前模式 b" --expect-text "Selected b calls 0" --expect-frame "indicator:track 56 2 40 28" \

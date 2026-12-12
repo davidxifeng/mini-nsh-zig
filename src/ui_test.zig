@@ -142,6 +142,10 @@ pub const Plan = struct {
                             if (!std.math.isFinite(input.position)) return error.InvalidSlide;
                         },
                     }
+                    if (native) |surface| {
+                        const node = eng.core.getNode(id) orelse return error.TestTargetMissing;
+                        if (!node.interaction.disabled) try surface.testSlide(id, input, (node.slider_state orelse return error.ExpectedSlider).*);
+                    }
                     _ = try eng.stepEvent(.{ .slider = .{ .id = id, .input = input } });
                     if (runtime) |rt| try rt.checkCallbacks();
                     count += 1;

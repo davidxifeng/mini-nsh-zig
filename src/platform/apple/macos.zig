@@ -48,6 +48,8 @@ const macos_c = struct {
     extern fn macos_view_insert(surface: *NshMacSurface, parent_id: u32, child_id: u32, before_id: u32, has_before: u8) void;
     extern fn macos_view_remove(surface: *NshMacSurface, node_id: u32) void;
     extern fn macos_view_delete(surface: *NshMacSurface, node_id: u32) void;
+    extern fn macos_set_slider(surface: *NshMacSurface, id: u32, spec: *const core.slider.Spec) void;
+    extern fn macos_test_slide(surface: *NshMacSurface, id: u32, input: *const core.slider.Input, fractions: *[2]f64) u8;
     extern fn macos_view_set_frame(surface: *NshMacSurface, node_id: u32, x: f32, y: f32, w: f32, h: f32, transition_ms: u16) void;
     extern fn macos_view_set_visual(
         surface: *NshMacSurface,
@@ -385,6 +387,8 @@ pub const MacosBackend = struct {
                 }
             }
 
+            for (batch.sliders) |*update| macos_c.macos_set_slider(self.surface, update.id, &update.spec);
+
             // Release any remaining unconsumed text handles & owned strings.
             if (trace_draw) macos_c.macos_trace_end(self.surface);
             if (batch.keys != null or batch.generation != self.generation) {
@@ -452,6 +456,27 @@ pub const MacosBackend = struct {
             if (self.engine_ptr) |engine| engine.postSurfaceEvent(self.generation, .{ .key_command = match.id });
         }
         return (@as(u64, match.id) << 1) | @as(u64, @intFromBool(match.consume));
+    }
+
+    export fn nsh_slider_event(userdata: ?*anyopaque, id: u32, input: *const core.slider.Input) void {
+        const self: *MacosBackend = @ptrCast(@alignCast(userdata.?));
+        if (self.engine_ptr) |eng| eng.postSurfaceEvent(self.generation, .{ .slider = .{ .id = id, .input = input.* } });
+    }
+
+    export fn nsh_slider_preview(spec: *core.slider.Spec, drag: *core.slider.Drag, input: ?*const core.slider.Input, fractions: *[2]f64) void {
+        if (input) |i| _ = drag.apply(spec, i.*);
+        fractions.* = .{ spec.fraction(spec.start), spec.fraction(spec.end) };
+    }
+
+    pub fn testSlide(self: *MacosBackend, id: u32, input: core.slider.Input, state: core.slider.State) !void {
+        var model = state;
+        var actual: [2]f64 = undefined;
+        var expected: [2]f64 = undefined;
+        nsh_slider_preview(&model.shown, &model.drag, &input, &expected);
+        if (macos_c.macos_test_slide(self.surface, id, &input, &actual) == 0) return error.NativeSliderMissing;
+        for (expected, actual) |want, got| {
+            if (!std.math.isFinite(got) or @abs(want - got) > 0.0001) return error.NativeSliderMismatch;
+        }
     }
 
     export fn nsh_choice_key(links: *const ops.ChoiceLinks, id: u32, key: u8, rtl: u8) u32 {

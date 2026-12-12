@@ -124,6 +124,23 @@ def pixels(archive):
             assert len(logo.getcolors(1000000)) > 40, "missing raster logo"
 
 
+def slider_pixels(archive):
+    shot = archive.with_suffix(".png")
+    for fraction in (0.25, 0.75):
+        run("--smoke-test", "--bytecode", archive, "--viewport", "260x100",
+            "--slide", f"gain track {fraction} release", "--screenshot", shot)
+        with Image.open(shot) as png:
+            image = png.convert("RGBA")
+            scale = image.width // 260
+            x = int(200 * fraction)
+            def sample(px, py):
+                return image.getpixel((px * scale, py * scale))
+            # The 14pt thumb extends beyond its rounded 6pt rail.
+            assert sample(x, 7)[3] > 200 and sample(x, 16)[3] > 200
+            assert sample(x - 12, 7)[3] == 0 and sample(x, 21)[3] == 0
+            assert sample(20, 12) != sample(180, 12)
+
+
 def icon_pixels(archive):
     shot = archive.with_suffix(".png")
     for dark in (False, True):
@@ -300,7 +317,7 @@ mount(() => <View style={{width:200}}>
 </View>);
 """, ["--expect-label", "gain Gain", "--slide", "gain track 0.75", "--expect-text", "Gain 8.5 saved 0",
       "--slide", "gain release", "--expect-text", "Gain 8.5 saved 8.5", "--expect-frame", "end:gain 143 -4 14 14"],
-          lambda root: copy(root, "sakura", "nsh.json", "theme.json", "src/ui/Slider.tsx"))
+          lambda root: copy(root, "sakura", "nsh.json", "theme.json", "src/ui/Slider.tsx"), slider_pixels)
     probe(directory, "livliv-controls", """
 import { mount, signal, Text, View } from "nsh";
 import { SliderRow, SegmentedControl } from "./src/ui/Controls";

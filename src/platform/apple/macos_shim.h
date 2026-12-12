@@ -47,6 +47,11 @@ void macos_view_create(NshMacSurface* surface, uint32_t node_id, uint8_t tag);
 void macos_view_insert(NshMacSurface* surface, uint32_t parent_id, uint32_t child_id, uint32_t before_id, uint8_t has_before);
 void macos_view_remove(NshMacSurface* surface, uint32_t node_id);
 void macos_view_delete(NshMacSurface* surface, uint32_t node_id);
+typedef struct { double min, max, step, start, end; uint32_t flags; } NshSliderSpec;
+typedef struct { double position; uint8_t phase, key; } NshSliderInput;
+typedef struct { double offset; uint8_t active, low, undecided, moved; } NshSliderDrag;
+void macos_set_slider(NshMacSurface *, uint32_t id, const NshSliderSpec *);
+uint8_t macos_test_slide(NshMacSurface *, uint32_t id, const NshSliderInput *, double *fractions);
 void macos_view_set_frame(NshMacSurface* surface, uint32_t node_id, float x, float y, float w, float h, uint16_t transition_ms);
 void macos_view_set_visual(
     NshMacSurface* surface,

@@ -9,6 +9,16 @@
 #pragma clang diagnostic ignored "-Wdeprecated-declarations"
 
 @class NshHostView;
+@interface NshSlider : NSObject {
+@public
+    NshSliderSpec spec;
+    NshSliderDrag drag;
+}
+@property (nonatomic, weak) NshHostView *root, *rail, *fill, *low, *high;
+- (void)pointer:(NSEvent*)event phase:(uint8_t)phase;
+- (void)send:(NshSliderInput)input;
+- (BOOL)key:(uint8_t)key thumb:(NshHostView*)thumb;
+@end
 
 @interface NshContentLayerDelegate : NSObject <CALayerDelegate>
 @property (nonatomic, weak) NshHostView* hostView;
@@ -43,6 +53,9 @@
 @property (nonatomic, assign) BOOL disabled;
 @property (nonatomic, assign) uint8_t choice;
 @property (nonatomic, assign) NshChoiceLinks links;
+@property (nonatomic, assign) BOOL sliderRail;
+@property (nonatomic, strong) NshSlider *slider;
+@property (nonatomic, weak) NshSlider *sliderPart;
 @property (nonatomic, assign) BOOL isPressed;
 @property (nonatomic, assign) uint32_t maxLength;
 @property (nonatomic, strong) NSTrackingArea* trackingArea;
@@ -289,11 +302,17 @@ static uint8_t shortcutKey(NSEvent *event);
 extern uint32_t nsh_choice_key(const NshChoiceLinks *, uint32_t, uint8_t, uint8_t);
 
 @implementation NshHostView
+- (BOOL)isSliderThumb {
+    NshSlider *s = self.sliderPart;
+    return s && (self == s.high || (self == s.low && (s->spec.flags & 1)));
+}
+- (BOOL)accessibilityPerformIncrement { return [self.sliderPart key:134 thumb:self]; }
+- (BOOL)accessibilityPerformDecrement { return [self.sliderPart key:135 thumb:self]; }
 - (BOOL)acceptsFirstResponder {
-    return !self.disabled && (self.links.entry || self.links.axes);
+    return !self.disabled && (self.links.entry || self.links.axes || self.isSliderThumb);
 }
 - (BOOL)canBecomeKeyView {
-    return self.links.entry && [super canBecomeKeyView];
+    return (self.links.entry || self.isSliderThumb) && [super canBecomeKeyView];
 }
 - (BOOL)becomeFirstResponder {
     if (![super becomeFirstResponder]) return NO;
@@ -319,6 +338,7 @@ extern uint32_t nsh_choice_key(const NshChoiceLinks *, uint32_t, uint8_t, uint8_
     if (self.surfacePtr && !self.surfacePtr->offscreen &&
         !(event.modifierFlags & (NSEventModifierFlagCommand | NSEventModifierFlagControl |
                                 NSEventModifierFlagOption | NSEventModifierFlagShift))) {
+        if (self.isSliderThumb && [self.sliderPart key:shortcutKey(event) thumb:self]) return;
         uint32_t target = [self choiceTarget:shortcutKey(event)
                                        rtl:self.userInterfaceLayoutDirection == NSUserInterfaceLayoutDirectionRightToLeft];
         if (target) {
@@ -331,7 +351,7 @@ extern uint32_t nsh_choice_key(const NshChoiceLinks *, uint32_t, uint8_t, uint8_
     [super keyDown:event];
 }
 - (BOOL)accessibilityPerformPress {
-    if (!self.acceptsFirstResponder || !self.surfacePtr || self.surfacePtr->offscreen || !self.surfacePtr->on_press) return NO;
+    if (self.isSliderThumb || !self.acceptsFirstResponder || !self.surfacePtr || self.surfacePtr->offscreen || !self.surfacePtr->on_press) return NO;
     self.surfacePtr->on_press(self.surfacePtr->userdata, self.nodeId);
     return YES;
 }
@@ -419,8 +439,17 @@ extern uint32_t nsh_choice_key(const NshChoiceLinks *, uint32_t, uint8_t, uint8_
     }
 }
 
+- (NSView*)hitTest:(NSPoint)point {
+    if (self.slider && !self.isHidden && NSPointInRect(point, self.frame)) return self;
+    return [super hitTest:point];
+}
+- (void)mouseDragged:(NSEvent*)event {
+    if (self.slider) [self.slider pointer:event phase:3];
+    else [super mouseDragged:event];
+}
 - (void)mouseDown:(NSEvent*)event {
     if (self.disabled) return;
+    if (self.slider) { [self.slider pointer:event phase:0]; return; }
     if (!self.listenPress && !self.trackActive) {
         if (self.surfacePtr && self.nodeId == 1 && self.surfacePtr->barHeight > 0) {
             NSPoint p = [self convertPoint:event.locationInWindow fromView:nil];
@@ -442,6 +471,7 @@ extern uint32_t nsh_choice_key(const NshChoiceLinks *, uint32_t, uint8_t, uint8_
 }
 
 - (void)mouseUp:(NSEvent*)event {
+    if (self.slider) { [self.slider pointer:event phase:4]; return; }
     if (self.disabled) {
         self.isPressed = NO;
         return;
@@ -672,7 +702,7 @@ void macos_set_key_handler(NshMacSurface *surface, NshMacKeyCb handler) {
             [(id<NSTextInputClient>)responder hasMarkedText]) return event;
         BOOL editing = [responder isKindOfClass:NSTextView.class] || [responder isKindOfClass:NSTextField.class];
         BOOL control = [responder isKindOfClass:NSButton.class] ||
-            ([responder isKindOfClass:NshHostView.class] && ((NshHostView *)responder).listenPress);
+            ([responder isKindOfClass:NshHostView.class] && (((NshHostView *)responder).listenPress || ((NshHostView *)responder).isSliderThumb));
         return (matchKey(s, event, editing, control) & 1) ? nil : event;
     }];
 }
@@ -908,8 +938,15 @@ static void commit_scroll_bounds(NshHostView* v) {
     v.scrollBoundsCommitted = YES;
 }
 
+// rounded-full is a logical radius. An oversized radius can draw beyond
+// the view during AppKit bitmap caching, especially on a zero-sized thumb.
+static CGFloat cornerRadiusForSize(CGFloat radius, NSSize size) {
+    return MAX(0, MIN(radius, MIN(size.width, size.height) * 0.5));
+}
+
 static void apply_frame_immediate(NshHostView* v, NSRect rect) {
     v.frame = rect;
+    if (v.curCR > 0) v.layer.cornerRadius = cornerRadiusForSize(v.curCR, rect.size);
     CGFloat w = rect.size.width;
     CGFloat h = rect.size.height;
     if (v.textField != nil) {
@@ -981,8 +1018,8 @@ static void apply_visual_immediate(
     } else {
         v.layer.borderWidth = 0.0;
     }
-    v.layer.cornerRadius = (CGFloat)corner_radius;
-    v.layer.masksToBounds = (corner_radius > 0.0f || v.scrollContainer != nil);
+    v.layer.cornerRadius = cornerRadiusForSize(corner_radius, v.bounds.size);
+    v.layer.masksToBounds = ((corner_radius > 0.0f && !v.sliderRail) || v.scrollContainer != nil);
     v.layer.opacity = opacity;
     [CATransaction commit];
 }
@@ -1139,10 +1176,14 @@ static void ensure_display_link_running(NshMacSurface* surface) {
     }
 }
 
+#include "slider.inc"
+
 void macos_view_set_frame(NshMacSurface* surface, uint32_t node_id, float x, float y, float w, float h, uint16_t transition_ms) {
     if (!surface || node_id == 1) return;
     NshHostView* v = surface->views[@(node_id)];
     if (!v) return;
+    NshSlider *owner = v.sliderPart;
+    if (owner && owner->drag.active) return;
     NSRect target = NSMakeRect((CGFloat)x, (CGFloat)y, (CGFloat)w, (CGFloat)h);
     if (!surface->offscreen && !(surface->accessibility & 1) && transition_ms > 0 && v.hasInitialFrame) {
         v.fromFrame = v.frame;
