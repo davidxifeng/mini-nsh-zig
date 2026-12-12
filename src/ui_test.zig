@@ -554,7 +554,11 @@ pub const Plan = struct {
                 if (std.mem.eql(u8, value, "none")) {
                     if (node.requested_y != null) return error.UnexpectedOffset;
                 } else {
-                    const expected = try std.fmt.parseFloat(f32, value);
+                    const expected = if (std.mem.eql(u8, value, "end")) blk: {
+                        const frame = node.last_frame orelse return error.MissingFrame;
+                        const content = node.last_scroll_content_size orelse return error.MissingFrame;
+                        break :blk @max(0, content.h - frame.h);
+                    } else try std.fmt.parseFloat(f32, value);
                     if (!std.math.isFinite(expected) or @abs(node.scroll_y - expected) > 0.01) {
                         std.debug.print("[test] expected offset {s}, got {d}\n", .{ label, node.scroll_y });
                         return error.OffsetMismatch;

@@ -115,3 +115,37 @@ with tempfile.TemporaryDirectory() as temp:
                 "--expect-text", "Enter a number between 0 and 2.", "--press", "Cancel",
                 "--advance-ms", "350", "--expect-dialog", '{"role":"none"}', "--expect-input", "chat-input Hello 桜")
             assert [p.read_bytes() for p in (data / "attachments").iterdir()] == [document.read_bytes()]
+
+        # Exercise the original voice diagnostics component and store with
+        # local settings changes. No voice session, microphone or model.
+        project = root / "timeline"
+        # Match the sibling dependency path in Sakura's original manifest.
+        dependency = root / "livliv-nsh/ext/livliv-nsh-native"
+        dependency.parent.mkdir(parents=True)
+        dependency.symlink_to((args.livliv / "ext/livliv-nsh-native").resolve(), target_is_directory=True)
+        shutil.copytree(args.sakura / "src", project / "src")
+        for name in ("nsh.json", "theme.json"):
+            shutil.copyfile(args.sakura / name, project / name)
+        entry = project / "App.tsx"
+        shutil.copyfile(repo / "tests/native/VoiceTimeline.tsx", entry)
+        packed = root / "timeline.nshbc"
+        run(*flags, "--compile", entry, "-o", packed)
+        for mode, source in [("--tsx", entry), ("--bytecode", packed)]:
+            if mode == "--bytecode":
+                shutil.rmtree(project)
+            print(f"== Sakura voice timeline {mode} ==", flush=True)
+            run(*flags, "--headless", mode, source, "--data-dir", root / ("voice-" + mode[2:]),
+                "--home-dir", root, "--plugin-dir", root, "--viewport", "1100x780",
+                "--expect-text", "Events 24", "--expect-offset", "voice-event-list end",
+                "--press-id", "append-events", "--expect-text", "Events 32",
+                # Measure the first rows before choosing a point inside the second one.
+                "--expect-offset", "voice-event-list end", "--scroll-id", "voice-event-list 0",
+                "--scroll-id", "voice-event-list 41", "--expect-offset", "voice-event-list 41",
+                "--press-id", "append-events", "--expect-text", "Events 40",
+                "--expect-offset", "voice-event-list 41", "--press-id", "voice-trace-freeze",
+                "--press-id", "append-events", "--expect-text", "Events 48",
+                "--expect-offset", "voice-event-list 41", "--press-id", "voice-trace-freeze",
+                "--expect-offset", "voice-event-list 41", "--press-id", "voice-trace-asr",
+                "--expect-text", "此通道尚无事件", "--press-id", "voice-trace-local",
+                "--expect-offset", "voice-event-list end", "--press-id", "voice-trace-clear",
+                "--expect-text", "Events 0", "--expect-text", "此通道尚无事件")
