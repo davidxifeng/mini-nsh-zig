@@ -665,10 +665,16 @@ pub const Plan = struct {
                 }
                 var args = std.mem.tokenizeScalar(u8, selector[sep + 1 ..], ' ');
                 if (step == .expect_style) {
-                    const visual = eng.core.getNode(node).?.last_visual orelse return error.MissingVisual;
                     const name = args.next() orelse return error.InvalidStyleCheck;
                     const value = args.next() orelse return error.InvalidStyleCheck;
                     if (args.next() != null) return error.InvalidStyleCheck;
+                    if (std.mem.eql(u8, name, "fontBold")) {
+                        const text = eng.core.getNode(node).?;
+                        if (text.tag != .text or !(std.mem.eql(u8, value, "true") or std.mem.eql(u8, value, "false"))) return error.InvalidStyleCheck;
+                        if (text.style.font_bold != std.mem.eql(u8, value, "true")) return error.StyleMismatch;
+                        continue;
+                    }
+                    const visual = eng.core.getNode(node).?.last_visual orelse return error.MissingVisual;
                     if (std.mem.eql(u8, name, "opacity")) {
                         const expected = try std.fmt.parseFloat(f32, value);
                         if (!std.math.isFinite(expected) or @abs(visual.opacity - expected) > 0.001) return error.StyleMismatch;

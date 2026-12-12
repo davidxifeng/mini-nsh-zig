@@ -59,12 +59,46 @@ def probe(directory, case, *steps):
         (root / "fixture.ts").unlink(missing_ok=True)
 
 
+def settings_window(root, mode, source):
+    """Exercise mymd's SettingsApp entry without opening its external AppKit host."""
+    print(f"== mymd settings {mode} ==", flush=True)
+    (root / "vault").mkdir(parents=True)
+    data = root / "data"
+    data.mkdir()
+    prefs = data / "storage.json"
+    prefs.write_text("{}")
+    typography = dict(ui=14, editor=15, family="system", size=16, line=1.55, width="comfortable")
+    state = dict(title="设置", vaultRoot=str(root / "vault"), tab="appearance", theme="merino-light",
+                 locale="zh", logo="thread", renderMode="color", typography=typography)
+    updated = dict(state, typography=dict(typography, ui=17, editor=19))
+    calls = [
+        dict(name="settings", data=dict(kind="preference", key="prefs.renderMode", value="monochrome")),
+        dict(name="settings", data=dict(kind="preference", key="prefs.uiFontSize", value="15")),
+    ]
+    run("--headless", mode, source, "--home-dir", root, "--data-dir", data, "--viewport", "820x640",
+        "--host-params", json.dumps(dict(settingsWindow=True, state=state)),
+        "--host-handlers", '{"settings":{"ok":true,"value":null}}', "--await-native", "5000",
+        "--expect-id", "settings-window", "--expect-style", 'text:"单色渲染" fontBold false',
+        "--press-id", "render-mode-monochrome", "--expect-host-calls", json.dumps(calls[:1]),
+        "--press-id", "settings-tab-font", "--press-id", "ui-font-size-inc",
+        "--expect-host-calls", json.dumps(calls), "--host-event", "state " + json.dumps(updated),
+        "--expect-id", "ui-font-size", "--expect-text", "17", "--expect-id", "editor-font-size",
+        "--expect-text", "19", "--host-event", "visibility false", "--expect-no-id", "settings-window",
+        "--host-event", "open " + json.dumps(updated), "--expect-id", "settings-window",
+        "--expect-id", "render-mode-color", "--expect-no-id", "ui-font-size",
+        "--expect-style", 'text:"单色渲染" fontBold false',
+        "--host-event", "state " + json.dumps(dict(updated, renderMode="monochrome")),
+        "--expect-style", 'text:"单色渲染" fontBold true', "--expect-host-calls", json.dumps(calls))
+    assert json.loads(prefs.read_text()) == {}
+
+
 def full_notebook(directory):
     """Run the original app, including its menu, timers and native Rust Vault."""
     entry = args.mymd / "App.tsx"
     packed = directory / "mymd.nshbc"
     run("--compile", entry, "-o", packed)
     for mode, source in (("--tsx", entry), ("--bytecode", packed)):
+        settings_window(directory / ("settings-" + mode[2:]), mode, source)
         print(f"== mymd notebook {mode} ==", flush=True)
         root = directory / mode[2:]
         vault = root / "vault"
