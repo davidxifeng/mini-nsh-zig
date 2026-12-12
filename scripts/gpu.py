@@ -35,7 +35,7 @@ with tempfile.TemporaryDirectory() as temp:
     # The sample counts the renderer's alpha, independent of AppKit's background.
     sample = [*app, "--headless", "--tsx", repo / "tests/native/GpuSample.tsx"]
     check = subprocess.run([*sample, "--sample-gpu", "left a", "--press-id", "paint",
-                            "--sample-gpu", "left painted", "--sample-gpu", "right b"],
+                            "--sample-gpu", "left painted idle", "--sample-gpu", "right b"],
                            text=True, stderr=subprocess.PIPE, timeout=35)
     assert check.returncode == 0, check.stderr
     pairs = re.findall(r"sample=([ab]) node=\d+ coverage=(\d+) center_x=(\d+) center_y=(\d+)", check.stderr)
@@ -47,6 +47,7 @@ with tempfile.TemporaryDirectory() as temp:
     assert diff and all(abs(int(n) - want) < 400 for n, want in zip(diff.groups(), (5000, 2500, 5000))), check.stderr
     assert re.search(r"sample=b .*changed=-1 ", check.stderr), check.stderr
     for target, error in (("pair sample", "AmbiguousGpuTarget"), ("empty sample", "MissingGpuFrame"),
+                          ("left invalid idle 1", "InvalidGpuSample"),
                           ("left invalid live 1", "InvalidGpuSample"), ("left invalid live 61", "InvalidGpuSample")):
         failed = subprocess.run([*sample, "--sample-gpu", target],
                                 text=True, stderr=subprocess.PIPE, timeout=35)
@@ -153,9 +154,9 @@ def studio(root):
             "--advance-ms", "350", "--sample-gpu", "pet-root playing live",
             "--sample-gpu", "pet-root running live 8", "--press-id", "play",
             # Drain the last submitted frames before comparing paused snapshots.
-            "--advance-ms", "100", "--next-frame", "--next-frame", "--next-frame",
-            "--sample-gpu", "pet-root stopped", "--advance-ms", "500", "--next-frame", "--next-frame",
-            "--sample-gpu", "pet-root still", "--press-id", "play", "--sample-gpu", "pet-root resume live 12",
+            "--await-native", "5000", "--expect-text", "Play", "--sample-gpu", "pet-root stopped idle",
+            "--advance-ms", "500", "--next-frame", "--sample-gpu", "pet-root still idle",
+            "--press-id", "play", "--sample-gpu", "pet-root resume live 12",
             "--press-id", "tab-expressions", "--press-id", "idle-switch", "--expect-accessibility",
             'idle-switch {"value":0,"role":"AXCheckBox","subrole":"AXSwitch","label":"Automatic Idle Motion"}',
             "--sample-gpu", "pet-root baseline live 8",

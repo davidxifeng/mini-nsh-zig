@@ -236,7 +236,7 @@ const macos_c = struct {
     extern fn macos_request_frame(surface: *NshMacSurface, callback: NshMacMainFn) void;
     extern fn macos_dispatch_main(fn_ptr: NshMacMainFn, ctx: ?*anyopaque) void;
     extern fn macos_show_error(surface: *NshMacSurface, title: [*:0]const u8, text: [*]const u8, len: usize) void;
-    extern fn macos_gpu_sample(surface: *NshMacSurface, id: u32, frames: u8, result: *[10]u64) u8;
+    extern fn macos_gpu_sample(surface: *NshMacSurface, id: u32, frames: u8, idle: bool, result: *[10]u64) u8;
     extern fn macos_gpu_snapshot(surface: *NshMacSurface) bool;
     extern fn macos_finish_test(surface: *NshMacSurface, screenshot_path: ?[*:0]const u8) u8;
     extern fn macos_titlebar_inset(surface: *NshMacSurface) f32;
@@ -508,9 +508,9 @@ pub const MacosBackend = struct {
         }
     }
 
-    pub fn sampleGpu(self: *MacosBackend, id: u32, name: []const u8, frames: u8) !void {
+    pub fn sampleGpu(self: *MacosBackend, id: u32, name: []const u8, frames: u8, idle: bool) !void {
         var values: [10]u64 = undefined;
-        switch (macos_c.macos_gpu_sample(self.surface, id, frames, &values)) {
+        switch (macos_c.macos_gpu_sample(self.surface, id, frames, idle, &values)) {
             1 => {},
             2 => return error.AmbiguousGpuTarget,
             3 => return error.GpuFrameTimeout,

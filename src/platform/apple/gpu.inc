@@ -206,7 +206,7 @@ bool macos_gpu_snapshot(NshMacSurface *s) {
 
 // Test-only measurements of the renderer's own RGBA image, before AppKit
 // composition. A live sample skips a frame that may already be in flight.
-uint8_t macos_gpu_sample(NshMacSurface *s, uint32_t parent, uint8_t frames, uint64_t result[10]) {
+uint8_t macos_gpu_sample(NshMacSurface *s, uint32_t parent, uint8_t frames, bool idle, uint64_t result[10]) {
     if (!s || !s->offscreen) return 0;
     NshHostView *root = s->views[@(parent)], *target = nil;
     if (!root) return 0;
@@ -217,8 +217,21 @@ uint8_t macos_gpu_sample(NshMacSurface *s, uint32_t parent, uint8_t frames, uint
         target = view;
     }
     if (!target) return 0;
-    if (frames) {
-        const CFTimeInterval deadline = CACurrentMediaTime() + 3;
+    const CFTimeInterval deadline = CACurrentMediaTime() + 3;
+    if (idle) {
+        // A different view can keep the shared driver busy indefinitely.
+        // Only presentations on this layer reset its quiet interval.
+        CFTimeInterval since = CACurrentMediaTime();
+        for (;;) {
+            id previous = target.imageLayer.contents;
+            BOOL pending = gpu_tick(s);
+            CFTimeInterval now = CACurrentMediaTime();
+            if (target.imageLayer.contents != previous) since = now;
+            if (target.imageLayer.contents && (!pending || now - since >= 0.100)) break;
+            if (now >= deadline) return 3;
+            [NSThread sleepForTimeInterval:0.002];
+        }
+    } else if (frames) {
         for (int i = 0; i < frames; ++i) {
             id previous = target.imageLayer.contents;
             do {
