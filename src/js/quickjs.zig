@@ -346,7 +346,7 @@ pub const QuickJsRuntime = struct {
     }
 
     fn evalBytes(self: *QuickJsRuntime, bytes: []const u8, buf: *[4096]u8) !void {
-        if (project.isProject(bytes)) return project.eval(self.alloc, self.qjs, bytes, buf);
+        if (project.isProject(bytes)) return project.eval(self.alloc, self.qjs, bytes, buf, &self.core.assets);
         if (qjs_rt_eval_bytecode(self.qjs, bytes.ptr, bytes.len, buf, buf.len) != 0) return error.JsEvalFailed;
     }
 

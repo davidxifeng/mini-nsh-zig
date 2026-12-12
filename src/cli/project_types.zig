@@ -12,6 +12,7 @@ const base =
     \\    "types": [],
     \\    "module": "ESNext",
     \\    "moduleResolution": "Bundler",
+    \\    "resolveJsonModule": true,
     \\    "jsx": "react-jsx",
     \\    "jsxImportSource": "nsh",
     \\    "strict": true,

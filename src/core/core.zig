@@ -113,6 +113,7 @@ const MeasureCtx = struct {
 pub const BindListFn = *const fn (ctx: ?*anyopaque, binds: []const list_mod.CellBind) void;
 
 pub const Core = struct {
+    assets: ?*@import("assets.zig").Store = null,
     tasks: @import("tasks.zig").Scheduler = .{},
     timing: ?*trace.Phases = null,
     list_edge: ?struct { ptr: *anyopaque, queue: *const fn (*anyopaque, u32, u8) anyerror!void } = null,
@@ -173,6 +174,7 @@ pub const Core = struct {
 
     pub fn deinit(self: *Core) void {
         self.tasks.deinit(self.alloc);
+        if (self.assets) |store| store.release();
         if (self.test_ids) |*ids| {
             var it = ids.valueIterator();
             while (it.next()) |value| self.alloc.free(value.*);
@@ -579,6 +581,7 @@ pub const Core = struct {
         return .{
             .alloc = self.alloc,
             .items = items_slice,
+            .assets = if (self.assets) |store| store.retain() else null,
             .owned_strings = strings_slice,
             .stats = .{
                 .deferred_rows = self.deferred_rows,

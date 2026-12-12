@@ -2131,3 +2131,70 @@ test "timer heap releases cancelled tasks and skips missed interval bursts" {
     try testing.expect(!sink.lastBatch().wants_frame);
     try rt.checkCallbacks();
 }
+
+test "NSHB asset records survive source removal, preserve binary bytes and JSON own properties" {
+    const alloc = testing.allocator;
+    const io = testing.io;
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.writeFile(io, .{ .sub_path = "App.tsx", .data =
+        \\import { mount, Text } from "nsh";
+        \\import strings from "./strings.json";
+        \\import link from "./strings.json?url";
+        \\import data from "./data.bin?url";
+        \\import icon from "./star.svg";
+        \\import other from "./star.svg?url";
+        \\if (icon.url !== other || icon.size.width !== 24 || icon.size.height !== 18) throw Error("bad icon");
+        \\if (!Object.hasOwn(strings, "__proto__") || strings.polluted) throw Error("bad JSON");
+        \\mount(() => <Text>{strings.title} {link} {data}</Text>);
+    });
+    try tmp.dir.writeFile(io, .{ .sub_path = "strings.json", .data =
+        \\{"__proto__":{"polluted":true},"title":"图标"}
+    });
+    try tmp.dir.writeFile(io, .{ .sub_path = "star.svg", .data =
+        \\<svg viewBox="0 0 24 18"></svg>
+    });
+    try tmp.dir.writeFile(io, .{ .sub_path = "data.bin", .data = "\x00\xff\x02" });
+    const entry = try tmp.dir.realPathFileAlloc(io, "App.tsx", alloc);
+    defer alloc.free(entry);
+    var watch = js.project.Watch{ .alloc = alloc };
+    defer watch.deinit();
+    const bytes = try js.project.compile(alloc, io, entry, true, &watch);
+    defer alloc.free(bytes);
+    try testing.expectEqualStrings("NSHB\x03\x00\x00\x00", bytes[0..8]);
+    try testing.expect(!watch.changed(io));
+    try tmp.dir.deleteFile(io, "data.bin");
+    try testing.expect(watch.changed(io));
+    try tmp.dir.deleteFile(io, "star.svg");
+    try tmp.dir.deleteFile(io, "strings.json");
+
+    var mock = core.mount.MockTextEngine{};
+    var rec = RecordingSink.init(alloc);
+    defer rec.deinit(mock.engine());
+    {
+        const eng = try core.engine.Engine.init(alloc, .{ .w = 300, .h = 100 }, mock.engine(), rec.sink());
+        defer eng.deinit();
+        const rt = try js.quickjs.QuickJsRuntime.init(alloc, &eng.ui);
+        defer rt.deinit();
+        try testing.expectError(error.InvalidArchive, rt.evalBytecode(bytes[0 .. bytes.len - 1]));
+        try rt.evalBytecode(bytes);
+        _ = try eng.commitAndSubmit();
+        try testing.expectEqualStrings("图标 asset:/strings.json asset:/data.bin", eng.core.getNode(2).?.text_content);
+    }
+    const store = rec.lastBatch().assets.?;
+    try testing.expectEqual(3, store.files.count());
+    try testing.expectEqualStrings("\x00\xff\x02", store.files.get("asset:/data.bin").?.bytes);
+}
+
+test "resource imports reject malformed JSON and directory escapes" {
+    const io = testing.io;
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.writeFile(io, .{ .sub_path = "App.tsx", .data = "import data from './bad.json';" });
+    try tmp.dir.writeFile(io, .{ .sub_path = "bad.json", .data = "{bad}" });
+    const file = try tmp.dir.realPathFileAlloc(io, "App.tsx", testing.allocator);
+    defer testing.allocator.free(file);
+    try testing.expectError(error.InvalidJson, js.project.compile(testing.allocator, io, file, true, null));
+    try tmp.dir.writeFile(io, .{ .sub_path = "App.tsx", .data = "import data from '../outside.bin?url';" });
+    try testing.expectError(error.OutsideProject, js.project.compile(testing.allocator, io, file, true, null));
+}

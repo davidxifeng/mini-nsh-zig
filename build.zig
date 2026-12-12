@@ -102,6 +102,10 @@ pub fn build(b: *std.Build) void {
         .link_libc = true,
     });
     if (target.result.os.tag.isDarwin()) quickjs_mod.linkFramework("CoreFoundation", .{});
+    if (target.result.os.tag == .macos) {
+        quickjs_mod.linkFramework("ImageIO", .{});
+        quickjs_mod.addCSourceFile(.{ .file = b.path("src/platform/apple/image_metadata.c") });
+    }
     quickjs_mod.addIncludePath(b.path("vendor/quickjs"));
     quickjs_mod.addIncludePath(b.path("src/js"));
     quickjs_mod.addIncludePath(headers.getDirectory());

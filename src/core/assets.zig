@@ -1,0 +1,57 @@
+//! Immutable project assets. AppKit may still be applying an old mount when
+//! the engine replaces its VM. Retain the store, never a pointer into the VM.
+const std = @import("std");
+const Allocator = std.mem.Allocator;
+
+pub const Asset = struct {
+    bytes: []const u8,
+    hash: u64,
+};
+
+pub const Store = struct {
+    refs: std.atomic.Value(usize) = .init(1),
+    alloc: Allocator,
+    backing: []u8,
+    files: std.StringHashMapUnmanaged(Asset) = .empty,
+
+    pub fn init(alloc: Allocator, bytes: []const u8) !*Store {
+        const store = try alloc.create(Store);
+        errdefer alloc.destroy(store);
+        store.* = .{ .alloc = alloc, .backing = try alloc.dupe(u8, bytes) };
+        errdefer alloc.free(store.backing);
+        errdefer store.files.deinit(alloc);
+        var rest: []const u8 = store.backing;
+        if (rest.len == 0) return error.InvalidArchive;
+        while (rest.len > 0) {
+            if (rest.len < 8) return error.InvalidArchive;
+            const n = std.mem.readInt(u32, rest[0..4], .little);
+            const len = std.mem.readInt(u32, rest[4..8], .little);
+            rest = rest[8..];
+            if (n > rest.len or len > rest.len - n) return error.InvalidArchive;
+            const name = rest[0..n];
+            if (!std.mem.startsWith(u8, name, "asset:/") or !std.unicode.utf8ValidateSlice(name) or
+                std.mem.indexOfScalar(u8, name, 0) != null or store.files.contains(name)) return error.InvalidArchive;
+            var parts = std.mem.splitScalar(u8, name[7..], '/');
+            while (parts.next()) |part| {
+                if (part.len == 0 or std.mem.eql(u8, part, ".") or std.mem.eql(u8, part, "..")) return error.InvalidArchive;
+            }
+            rest = rest[n..];
+            const data = rest[0..len];
+            try store.files.put(alloc, name, .{ .bytes = data, .hash = std.hash.Wyhash.hash(0, data) });
+            rest = rest[len..];
+        }
+        return store;
+    }
+
+    pub fn retain(self: *Store) *Store {
+        _ = self.refs.fetchAdd(1, .monotonic);
+        return self;
+    }
+
+    pub fn release(self: *Store) void {
+        if (self.refs.fetchSub(1, .acq_rel) != 1) return;
+        self.files.deinit(self.alloc);
+        self.alloc.free(self.backing);
+        self.alloc.destroy(self);
+    }
+};

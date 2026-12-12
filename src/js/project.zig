@@ -7,7 +7,11 @@ const Allocator = std.mem.Allocator;
 const path = std.fs.path;
 const cwd = std.Io.Dir.cwd;
 const extensions = [_][]const u8{ ".tsx", ".ts", ".js" };
-pub const max_bytes = 16 * 1024 * 1024;
+const assets = @import("assets.zig");
+const Store = @import("../core/assets.zig").Store;
+const max_code = 16 * 1024 * 1024;
+pub const max_bytes = 512 * 1024 * 1024;
+const bundled = "NSHB\x03\x00\x00\x00";
 const magic = "NSHB\x02\x00\x00\x00";
 
 const Hooks = extern struct {
@@ -75,6 +79,28 @@ const Graph = struct {
     modules: std.StringArrayHashMapUnmanaged(Module) = .empty,
     failure: ?anyerror = null,
     byte_count: usize = 0,
+    asset_bytes: usize = 0,
+    files: std.StringArrayHashMapUnmanaged([]const u8) = .empty,
+
+    pub fn readResource(self: *Graph, name: []const u8, limit: usize) ![]const u8 {
+        const src = self.source orelse return error.FileNotFound;
+        const file = try path.join(self.arena, &.{ src.root, name });
+        if (src.watch) |w| try w.record(src.io, file);
+        const real = try cwd().realPathFileAlloc(src.io, file, self.arena);
+        if (!std.mem.startsWith(u8, real, src.root) or
+            (src.root.len > 1 and (real.len <= src.root.len or real[src.root.len] != '/'))) return error.OutsideProject;
+        return cwd().readFileAlloc(src.io, real, self.arena, .limited(limit));
+    }
+
+    pub fn ship(self: *Graph, name: []const u8) !struct { url: []const u8, bytes: []const u8 } {
+        const url = try std.mem.concat(self.arena, u8, &.{ "asset:/", name });
+        if (self.files.get(url)) |bytes| return .{ .url = url, .bytes = bytes };
+        const bytes = try self.readResource(name, max_bytes - self.asset_bytes);
+        self.asset_bytes += 8 + url.len + bytes.len;
+        if (self.asset_bytes > max_bytes) return error.ProjectTooLarge;
+        try self.files.put(self.arena, url, bytes);
+        return .{ .url = url, .bytes = bytes };
+    }
 
     fn addFile(self: *Graph, name: []const u8, lower: bool) ![:0]const u8 {
         if (self.modules.get(name)) |m| return m.name;
@@ -104,6 +130,14 @@ const Graph = struct {
         if (!std.mem.startsWith(u8, request, "./") and !std.mem.startsWith(u8, request, "../")) return error.UnsupportedModule;
         const name = try path.resolveAllocPosix(self.arena, &.{ path.dirnamePosix(base) orelse ".", request });
         if (std.mem.eql(u8, name, "..") or std.mem.startsWith(u8, name, "../")) return error.OutsideProject;
+        if (assets.classify(name)) |kind| {
+            if (self.modules.get(name)) |m| return m.name;
+            if (self.source == null) return error.FileNotFound;
+            const code = try assets.module(self, name, kind);
+            const key = try self.arena.dupeSentinel(u8, name, 0);
+            try self.modules.put(self.arena, key, .{ .name = key, .source = code });
+            return key;
+        }
         for (extensions) |ext| {
             if (std.mem.endsWith(u8, name, ext)) return self.addFile(name, !std.mem.eql(u8, ext, ".js"));
         }
@@ -169,7 +203,7 @@ const Graph = struct {
     fn save(self: *Graph, name: [*:0]const u8, bytes: [*]const u8, size: usize) callconv(.c) c_int {
         const m = self.modules.getPtr(std.mem.span(name)) orelse return -1;
         self.byte_count += size + 8 + m.name.len;
-        if (self.byte_count > max_bytes) {
+        if (self.byte_count > max_code) {
             self.failure = error.ProjectTooLarge;
             return -1;
         }
@@ -215,10 +249,16 @@ fn buildImpl(alloc: Allocator, io: std.Io, entry: []const u8, lower: bool, watch
     }
     const modules = graph.modules.values();
     if (modules.len == 1) return std.mem.concat(alloc, u8, &.{ "NSHB\x01\x00\x00\x00", modules[0].bytes });
-    if (magic.len + graph.byte_count > max_bytes) return error.ProjectTooLarge;
-    const out = try alloc.alloc(u8, magic.len + graph.byte_count);
-    @memcpy(out[0..magic.len], magic);
-    var pos: usize = magic.len;
+    // v3 has an explicit module section length followed by independent
+    // name/data records. A binary asset is never interpreted as bytecode.
+    const has_assets = graph.files.count() != 0;
+    const header: usize = if (has_assets) 12 else magic.len;
+    const total = header + graph.byte_count + graph.asset_bytes;
+    if (total > max_bytes or graph.byte_count + magic.len > max_code) return error.ProjectTooLarge;
+    const out = try alloc.alloc(u8, total);
+    @memcpy(out[0..magic.len], if (has_assets) bundled else magic);
+    if (has_assets) std.mem.writeInt(u32, out[8..12], @intCast(graph.byte_count), .little);
+    var pos = header;
     for (modules) |m| {
         std.mem.writeInt(u32, out[pos..][0..4], @intCast(m.name.len), .little);
         std.mem.writeInt(u32, out[pos + 4 ..][0..4], @intCast(m.bytes.len), .little);
@@ -228,22 +268,42 @@ fn buildImpl(alloc: Allocator, io: std.Io, entry: []const u8, lower: bool, watch
         @memcpy(out[pos..][0..m.bytes.len], m.bytes);
         pos += m.bytes.len;
     }
+    for (graph.files.keys(), graph.files.values()) |name, data| {
+        std.mem.writeInt(u32, out[pos..][0..4], @intCast(name.len), .little);
+        std.mem.writeInt(u32, out[pos + 4 ..][0..4], @intCast(data.len), .little);
+        pos += 8;
+        @memcpy(out[pos..][0..name.len], name);
+        pos += name.len;
+        @memcpy(out[pos..][0..data.len], data);
+        pos += data.len;
+    }
+    std.debug.assert(pos == total);
     return out;
 }
 
 pub fn isProject(bytes: []const u8) bool {
-    return std.mem.startsWith(u8, bytes, magic);
+    return std.mem.startsWith(u8, bytes, magic) or std.mem.startsWith(u8, bytes, bundled);
 }
 
 /// Never fall back to disk when loading an archive. As with v1, the bytecode
 /// itself must come from a trusted build of this QuickJS version.
-pub fn eval(alloc: Allocator, rt: *anyopaque, bytes: []const u8, err: []u8) !void {
+pub fn eval(alloc: Allocator, rt: *anyopaque, bytes: []const u8, err: []u8, store: *?*Store) !void {
     var arena = std.heap.ArenaAllocator.init(alloc);
     defer arena.deinit();
     const a = arena.allocator();
     var graph = Graph{ .arena = a };
     if (!isProject(bytes) or bytes.len > max_bytes) return error.InvalidArchive;
     var rest = bytes[magic.len..];
+    if (std.mem.startsWith(u8, bytes, bundled)) {
+        if (rest.len < 4) return error.InvalidArchive;
+        const code_len = std.mem.readInt(u32, rest[0..4], .little);
+        rest = rest[4..];
+        if (code_len > max_code - magic.len or code_len > rest.len) return error.InvalidArchive;
+        const next = try Store.init(alloc, rest[code_len..]);
+        if (store.*) |old| old.release();
+        store.* = next;
+        rest = rest[0..code_len];
+    } else if (bytes.len > max_code) return error.InvalidArchive;
     while (rest.len != 0) {
         if (rest.len < 8) return error.InvalidArchive;
         const n = std.mem.readInt(u32, rest[0..4], .little);

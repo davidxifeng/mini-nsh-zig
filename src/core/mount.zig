@@ -100,6 +100,7 @@ pub const CommitStats = struct {
 
 pub const MountBatch = struct {
     wants_frame: bool = false,
+    assets: ?*@import("assets.zig").Store = null,
     generation: u64 = 0,
     trace: @import("trace.zig").Stamp = .{},
     alloc: std.mem.Allocator,
@@ -138,6 +139,7 @@ pub const MountBatch = struct {
         for (self.owned_strings) |s| {
             self.alloc.free(s);
         }
+        if (self.assets) |store| store.release();
         self.alloc.free(self.owned_strings);
         self.alloc.free(self.items);
     }

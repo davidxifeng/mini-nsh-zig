@@ -40,7 +40,8 @@ Build a full-featured, Zig-first UI framework inspired by [Native Shell](https:/
 - [x] Lower the five remaining syntax probes and enforce all 16 syntax probes in the optional comparison.
 - [x] Replay the NSH context, template and ref scripts headlessly with frame checks and post-layout measurement.
 - [ ] Extend lexical binding resolution, control-flow props and compatibility coverage to more NSH examples.
-- [ ] Provide project commands for creation, development, tracing, testing and release builds. Bundle named assets alongside code.
+- [x] Bundle named assets alongside code and load JSON modules, image metadata and media URLs.
+- [ ] Provide project commands for creation, development, tracing, testing and release builds.
 
 **Exit check** — Create a project outside this repository, split it into typed components, recover from a broken edit and launch its release build on another Mac without the source tree.
 
