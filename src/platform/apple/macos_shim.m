@@ -1293,6 +1293,21 @@ void macos_view_set_text(
     }
 }
 
+void macos_view_set_label(NshMacSurface *surface, uint32_t node_id, const char *label, size_t len) {
+    NshHostView *v = surface->views[@(node_id)];
+    NSString *name = len ? [[NSString alloc] initWithBytes:label length:len encoding:NSUTF8StringEncoding] : nil;
+    if (v.textField) v.textField.accessibilityLabel = name;
+    else v.accessibilityLabel = name;
+}
+
+uint8_t macos_test_label(NshMacSurface *surface, uint32_t node_id, const char *label, size_t len) {
+    if (!surface || !surface->offscreen) return 0;
+    NshHostView *v = surface->views[@(node_id)];
+    if (!v) return 0;
+    NSString *name = v.textField ? v.textField.accessibilityLabel : v.accessibilityLabel;
+    return [(name ?: @"") isEqualToString:[[NSString alloc] initWithBytes:label length:len encoding:NSUTF8StringEncoding]];
+}
+
 uint32_t macos_test_choice(NshMacSurface *surface, uint32_t node_id, uint8_t key) {
     if (!surface || !surface->offscreen) return 0;
     return [surface->views[@(node_id)] choiceTarget:key rtl:NO];

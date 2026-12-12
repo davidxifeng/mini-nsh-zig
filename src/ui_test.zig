@@ -13,6 +13,7 @@ pub const Step = union(enum) {
     repeat_key: []const u8,
     press: []const u8,
     press_id: []const u8,
+    expect_label: []const u8,
     expect_window_title: []const u8,
     resize: []const u8,
     fill_id: []const u8,
@@ -31,6 +32,7 @@ pub const Step = union(enum) {
     expect_absent: []const u8,
 
     pub fn option(arg: []const u8) ?std.meta.Tag(Step) {
+        if (std.mem.eql(u8, arg, "--expect-label")) return .expect_label;
         if (std.mem.eql(u8, arg, "--expect-window-title")) return .expect_window_title;
         if (std.mem.eql(u8, arg, "--resize")) return .resize;
         if (std.mem.eql(u8, arg, "--fill-id")) return .fill_id;
@@ -149,6 +151,14 @@ pub const Plan = struct {
                     _ = try eng.stepEvent(.{ .press = target });
                 }
                 if (runtime) |rt| try rt.checkCallbacks();
+                continue;
+            }
+            if (step == .expect_label) {
+                const sep = std.mem.indexOfScalar(u8, label, ' ') orelse return error.InvalidLabel;
+                const id = try find(&eng.core, label[0..sep], false, true) orelse return error.TestTargetMissing;
+                const expected = label[sep + 1 ..];
+                if (!std.mem.eql(u8, expected, eng.core.getNode(id).?.label)) return error.LabelMismatch;
+                if (native) |surface| if (!surface.labelMatches(id, expected)) return error.NativeLabelMismatch;
                 continue;
             }
             if (step == .expect_window_title) {

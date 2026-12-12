@@ -133,6 +133,7 @@ declare module "nsh" {
   export interface CommonProps<S extends Style = ViewStyle, R extends NodeRef = ViewRef> {
     /** Stable selector for headless UI tests. */
     testID?: string;
+    accessibilityLabel?: string;
     ref?: Ref<R>;
     class?: string;
     className?: string;
@@ -361,7 +362,6 @@ declare module "nsh/base" {
   export function Input(props: InputProps): JSX.Element;
   interface ControlProps extends Omit<ViewProps, "children"> {
     children?: JSX.Element | string | readonly (JSX.Element | string)[];
-    accessibilityLabel?: string;
     accessibilityHint?: string;
   }
   export interface ButtonProps extends ControlProps {

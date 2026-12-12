@@ -34,6 +34,8 @@ const Node = struct {
     choice_seen: bool = false,
     links: ops.ChoiceLinks = .{},
     interaction: ops.InteractionState = .{},
+    label: []u8 = &.{},
+    label_dirty: bool = false,
     text_content: []u8 = &.{},
     image_src: []u8 = &.{},
     image_size: mount.Size = .{ .w = 0, .h = 0 },
@@ -106,6 +108,7 @@ const Node = struct {
     fn deinit(self: *Node, alloc: std.mem.Allocator) void {
         self.children.deinit(alloc);
         if (self.list_state) |*ls| ls.deinit(alloc);
+        alloc.free(self.label);
         if (self.text_content.len > 0) alloc.free(self.text_content);
         if (self.image_src.len > 0) alloc.free(self.image_src);
         if (self.input_value.len > 0) alloc.free(self.input_value);
@@ -295,6 +298,14 @@ pub const Core = struct {
                 try self.pending_ops.append(self.alloc, op);
                 t.template.refs += 1;
                 self.has_templates = true;
+            },
+            .set_label => |st| {
+                const copy = try self.alloc.dupe(u8, st.text);
+                self.pending_strings.append(self.alloc, copy) catch |err| {
+                    self.alloc.free(copy);
+                    return err;
+                };
+                try self.pending_ops.append(self.alloc, .{ .set_label = .{ .id = st.id, .text = copy } });
             },
             .set_text => |st| {
                 const duped = try self.alloc.dupe(u8, st.text);
@@ -990,6 +1001,15 @@ pub const Core = struct {
                     node.input_max_length_dirty = true;
                 }
             },
+            .set_label => |op_label| {
+                const node = self.getNodeMut(op_label.id) orelse return;
+                if (std.mem.eql(u8, node.label, op_label.text)) return;
+                const copy = try self.alloc.dupe(u8, op_label.text);
+                self.alloc.free(node.label);
+                node.label = copy;
+                node.events_dirty = true;
+                node.label_dirty = true;
+            },
             .set_choice => |opt| {
                 const node = self.getNodeMut(opt.id) orelse return;
                 if (node.choice == opt.role) return;
@@ -1302,6 +1322,13 @@ pub const Core = struct {
             node.last_track_active = track_active;
             node.last_track_focus = track_focus;
             node.last_disabled = disabled;
+            const label = if (node.label_dirty) label: {
+                const bytes = try self.alloc.dupe(u8, node.label);
+                errdefer self.alloc.free(bytes);
+                try owned_strings.append(self.alloc, bytes);
+                node.label_dirty = false;
+                break :label bytes;
+            } else null;
             try items.append(self.alloc, .{ .events = .{
                 .id = id,
                 .mask = node.event_mask,
@@ -1309,6 +1336,7 @@ pub const Core = struct {
                 .track_active = track_active,
                 .track_focus = track_focus,
                 .disabled = disabled,
+                .label = label,
                 .choice = node.choice,
                 .links = node.links,
             } });

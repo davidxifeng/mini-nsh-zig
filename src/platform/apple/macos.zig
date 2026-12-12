@@ -77,6 +77,8 @@ const macos_c = struct {
         content_w: f32,
         content_h: f32,
     ) void;
+    extern fn macos_test_label(surface: *NshMacSurface, id: u32, label: [*]const u8, len: usize) u8;
+    extern fn macos_view_set_label(surface: *NshMacSurface, id: u32, label: [*]const u8, len: usize) void;
     extern fn macos_test_choice(surface: *NshMacSurface, id: u32, key: u8) u32;
     extern fn macos_view_set_events(
         surface: *NshMacSurface,
@@ -327,22 +329,25 @@ pub const MacosBackend = struct {
                             t.content_rect.h,
                         );
                     },
-                    .events => |ev| macos_c.macos_view_set_events(
-                        self.surface,
-                        ev.id,
-                        @intFromBool(ev.mask.press),
-                        @intFromBool(ev.mask.input_change),
-                        @intFromBool(ev.mask.submit),
-                        @intFromBool(ev.mask.keep_focus),
-                        @intFromBool(ev.mask.auto_focus),
-                        @intFromBool(ev.mask.scroll),
-                        @intFromBool(ev.track_hover),
-                        @intFromBool(ev.track_active),
-                        @intFromBool(ev.track_focus),
-                        @intFromBool(ev.disabled),
-                        @backingInt(ev.choice),
-                        &ev.links,
-                    ),
+                    .events => |ev| {
+                        if (ev.label) |label| macos_c.macos_view_set_label(self.surface, ev.id, label.ptr, label.len);
+                        macos_c.macos_view_set_events(
+                            self.surface,
+                            ev.id,
+                            @intFromBool(ev.mask.press),
+                            @intFromBool(ev.mask.input_change),
+                            @intFromBool(ev.mask.submit),
+                            @intFromBool(ev.mask.keep_focus),
+                            @intFromBool(ev.mask.auto_focus),
+                            @intFromBool(ev.mask.scroll),
+                            @intFromBool(ev.track_hover),
+                            @intFromBool(ev.track_active),
+                            @intFromBool(ev.track_focus),
+                            @intFromBool(ev.disabled),
+                            @backingInt(ev.choice),
+                            &ev.links,
+                        );
+                    },
                     .image => |im| {
                         const p: ?[*]const u8 = if (im.src.len > 0) im.src.ptr else null;
                         const asset = if (batch.assets) |store| store.image(im.src, macos_c.macos_surface_scale(self.surface)) else null;
@@ -438,6 +443,10 @@ pub const MacosBackend = struct {
 
     export fn nsh_choice_key(links: *const ops.ChoiceLinks, id: u32, key: u8, rtl: u8) u32 {
         return links.target(id, key, rtl != 0);
+    }
+
+    pub fn labelMatches(self: *MacosBackend, id: u32, text: []const u8) bool {
+        return macos_c.macos_test_label(self.surface, id, text.ptr, text.len) != 0;
     }
 
     pub fn testChoice(self: *MacosBackend, id: u32, key: u8, expected: u32) !void {

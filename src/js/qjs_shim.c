@@ -1105,6 +1105,7 @@ static JSValue js_rt_insert(JSContext* ctx, JSValue this_val, int argc, JSValue*
     return JS_UNDEFINED;
 }
 
+extern void nsh_accessibility_label(void *, uint32_t, const char *, size_t);
 extern void nsh_choice(void *, uint32_t, int);
 static void apply_rt_prop(JSContext* ctx, NshQjsRuntime* rt, uint32_t id, const char* name, JSValue val) {
     if (!strcmp(name, "__choice") && JS_IsNumber(val)) {
@@ -1114,6 +1115,11 @@ static void apply_rt_prop(JSContext* ctx, NshQjsRuntime* rt, uint32_t id, const 
         NshJsStyle st;
         parse_style_obj(ctx, val, &st);
         rt->cbs.set_style(rt->userdata, id, &st);
+    } else if (!strcmp(name, "accessibilityLabel")) {
+        size_t len = 0;
+        const char *s = JS_IsString(val) ? JS_ToCStringLen(ctx, &len, val) : NULL;
+        nsh_accessibility_label(rt->userdata, id, s ? s : "", len);
+        if (s) JS_FreeCString(ctx, s);
     } else if (rt->cbs.set_test_id && !strcmp(name, "testID")) {
         size_t len = 0;
         const char* text = JS_IsString(val) ? JS_ToCStringLen(ctx, &len, val) : NULL;

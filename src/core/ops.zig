@@ -372,6 +372,7 @@ pub const ChoiceLinks = extern struct {
 };
 
 pub const Op = union(enum) {
+    set_label: struct { id: NodeId, text: []const u8 },
     set_choice: struct { id: NodeId, role: Choice },
     create_template: struct { id: NodeId, template: *Template },
     create: struct { id: NodeId, tag: Tag },

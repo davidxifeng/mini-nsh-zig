@@ -15,7 +15,7 @@ function forward(node, props, key) {
 // event objects. Forward only supplied properties, without a wrapping view.
 export function Input(props) {
   const node = element("input");
-  for (const key of ["testID", "ref", "disabled", "style", "placeholder", "maxLength",
+  for (const key of ["testID", "accessibilityLabel", "ref", "disabled", "style", "placeholder", "maxLength",
                      "hoverStyle", "activeStyle", "focusStyle", "disabledStyle",
                      "submitBehavior", "autoFocus", "onFocus", "onBlur"])
     forward(node, props, key);
@@ -29,7 +29,7 @@ export function Input(props) {
 
 function root(props, classes, style) {
   const node = createView();
-  for (const key of ["testID", "disabled", "hoverStyle", "activeStyle", "focusStyle", "disabledStyle", "ref"])
+  for (const key of ["testID", "accessibilityLabel", "disabled", "hoverStyle", "activeStyle", "focusStyle", "disabledStyle", "ref"])
     forward(node, props, key);
   if (classes) bindProp(node, "class", classes);
   else forward(node, props, "class" in props ? "class" : "className");

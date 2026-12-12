@@ -4,10 +4,10 @@ import { RadioGroup, Radio, Tab, Tabs } from "nsh/base";
 const selection = signal("a"), reversed = signal(false), calls = signal(0);
 const plans = ["a", "b"];
 mount(() => <View>
-  <Tabs testID="track" class="flex-row gap-1 h-8" orientation="horizontal" indicatorClass="inset-y-0.5 bg-black">
+  <Tabs accessibilityLabel={"当前模式 " + selection()} testID="track" class="flex-row gap-1 h-8" orientation="horizontal" indicatorClass="inset-y-0.5 bg-black">
     <Each of={reversed() ? ["b", "a"] : plans} key={x => x}>
       {entry => <View class="px-1">
-        <Tab testID={entry()} selected={selection() === entry()} class="w-10 h-6 selected:h-7"
+        <Tab accessibilityLabel={"Option " + entry()} testID={entry()} selected={selection() === entry()} class="w-10 h-6 selected:h-7"
              onPress={() => selection.set(entry())}><Text>{entry()}</Text></Tab>
       </View>}
     </Each>

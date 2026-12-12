@@ -298,7 +298,7 @@ mount(() => <View>
   <SegmentedControl options={options} value={mode()} onChange={v => mode.set(v)} noWindowDrag/>
   <Text>Mode {mode()}</Text>
 </View>);
-""", ["--expect-text", "Mode text", "--press-id", "audio", "--expect-text", "Mode audio",
+""", ["--expect-text", "Mode text", "--expect-label", "audio Audio", "--press-id", "audio", "--expect-text", "Mode audio",
       "--reduce-motion", "on", "--press-id", "text", "--expect-text", "Mode text"],
           lambda root: copy(root, "sakura", "nsh.json", "theme.json", "src/ui/SegmentedControl.tsx", "src/ui/Icon.tsx"))
     probe(directory, "sakura-button", """

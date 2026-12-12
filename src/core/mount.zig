@@ -77,6 +77,7 @@ pub const MountItem = union(enum) {
         track_active: bool,
         track_focus: bool,
         disabled: bool,
+        label: ?[]const u8 = null,
         choice: ops.Choice = .none,
         links: ops.ChoiceLinks = .{},
     },

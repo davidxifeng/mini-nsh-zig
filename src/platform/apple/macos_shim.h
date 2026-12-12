@@ -71,6 +71,8 @@ typedef struct {
     uint32_t previous, next, first, last;
     uint8_t axes, entry;
 } NshChoiceLinks;
+void macos_view_set_label(NshMacSurface*, uint32_t node_id, const char* label, size_t len);
+uint8_t macos_test_label(NshMacSurface*, uint32_t node_id, const char* label, size_t len);
 uint32_t macos_test_choice(NshMacSurface*, uint32_t node_id, uint8_t key);
 void macos_view_set_events(
     NshMacSurface* surface,
