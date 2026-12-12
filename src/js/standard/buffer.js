@@ -1,2 +1,4 @@
 export const Buffer = globalThis.Buffer;
-export default { Buffer };
+export const btoa = globalThis.btoa;
+export const atob = globalThis.atob;
+export default { Buffer, btoa, atob };

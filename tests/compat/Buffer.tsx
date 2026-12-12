@@ -1,10 +1,19 @@
-import { Buffer as Bytes } from "buffer";
+import binary, { Buffer as Bytes, btoa as encode64, atob as decode64 } from "buffer";
 import { createText, insert } from "nsh";
 
 function check(value: unknown, label: string) {
   if (!value) throw Error(label);
 }
 check(Buffer === Bytes, "global identity");
+check(encode64 === btoa && decode64 === atob && binary.btoa === btoa, "base64 globals");
+const wide = "\0\u0001\xfe\xff".repeat(32769);
+check(atob(btoa(wide)) === wide && btoa("\0\x80\xff") === "AID/", "large binary");
+check(atob(" aGVs\nbG8 ") === "hello", "whitespace and omitted padding");
+for (const bad of [() => btoa("€"), () => atob("a"), () => atob("a*bc"), () => atob("AID_")]) {
+  let code = 0;
+  try { bad(); } catch (e) { if (e instanceof DOMException) code = e.code; }
+  check(code === 5, "invalid data");
+}
 const text = "A\0さくら🌸";
 const bytes = Buffer.from(text);
 check(bytes.toString("hex") === "4100e38195e3818fe38289f09f8cb8", "utf8");

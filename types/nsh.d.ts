@@ -1853,11 +1853,15 @@ interface BufferConstructor {
   alloc(size: number, fill?: number): Buffer;
   byteLength(input: string | ArrayBufferLike | ArrayBufferView, encoding?: string): number;
 }
+declare function btoa(data:string): string;
+declare function atob(data:string): string;
 declare const Buffer: BufferConstructor;
 declare module "buffer" {
   export type Buffer = InstanceType<BufferConstructor>;
   export const Buffer: BufferConstructor;
-  const buffer: { Buffer: BufferConstructor };
+  export function btoa(data:string): string;
+  export function atob(data:string): string;
+  const buffer: { Buffer: BufferConstructor; atob:typeof atob; btoa:typeof btoa };
   export default buffer;
 }
 type NshBlobPart = ArrayBuffer | ArrayBufferView<ArrayBuffer> | Blob | string;

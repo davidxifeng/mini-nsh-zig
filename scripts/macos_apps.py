@@ -363,6 +363,9 @@ import { mount, Text } from "nsh";
 import "./src/ui/previewModel.test.tsx";
 import "./src/ui/articleModel.test.tsx";
 import "./src/ui/previewImages.test.tsx";
+import { bytesToDataUri } from "./src/ui/previewImages";
+if (bytesToDataUri(new Uint8Array([0,128,255]), "image/png") !== "data:image/png;base64,AID/")
+  throw Error("vault image encoding");
 import { passed } from "./src/ui/probe";
 mount(() => <Text>preview {passed}</Text>);
 """, ["--expect-text", "preview 18"], preview_fixture)

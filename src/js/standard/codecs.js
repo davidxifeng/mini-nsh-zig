@@ -8,6 +8,33 @@
     if (ArrayBuffer.isView(bytes)) return new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength);
     throw new TypeError("expected a buffer or view");
   }
+  function binaryString(units) {
+    // Keep the argument count bounded even for multi-megabyte vault images.
+    let value = "";
+    for (let i=0; i<units.length; i+=8192)
+      value += String.fromCharCode(...units.subarray(i,i+8192));
+    return value;
+  }
+  function btoa(data) {
+    if (!arguments.length) throw TypeError("expected a binary string");
+    const text = String(data);
+    const bytes = new Uint8Array(text.length);
+    for (let i=0; i<text.length; ++i) {
+      const unit = text.charCodeAt(i);
+      if (unit > 255) throw new DOMException("Expected a byte string","InvalidCharacterError");
+      bytes[i] = unit;
+    }
+    return bytes.toBase64();
+  }
+  function atob(data) {
+    if (!arguments.length) throw TypeError("expected a base64 string");
+    const text = String(data);
+    try { return binaryString(Uint8Array.fromBase64(text)); }
+    catch (e) {
+      if (!(e instanceof SyntaxError)) throw e;
+      throw new DOMException("Invalid base64","InvalidCharacterError");
+    }
+  }
   class TextEncoder {
     get encoding() { return "utf-8"; }
     encode(input = "") { return encode(String(input).toWellFormed()); }
@@ -199,5 +226,5 @@
     const blob = method === "HEAD" ? null : new Blob([], {size, type, [native]: (at, n) => asset(path, at, n)});
     return {url, headers:{"content-length":String(size),"content-type":type}, blob};
   }
-  return {Buffer, TextEncoder, TextDecoder, Blob, File, nativeFile, fetch};
+  return {Buffer, TextEncoder, TextDecoder, Blob, File, nativeFile, fetch, btoa, atob};
 })
