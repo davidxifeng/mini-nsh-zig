@@ -339,5 +339,18 @@
     if (bound || channels.length) send({op:"bind",node,channels});
     return channels.length > 0;
   }
-  return {Easing, Animated, AnimatedNode, AnimatedValue, createAnimatedValue, bindStyle, motions, createMotion, LayoutAnimation, animateLayout};
+  function bindUniforms(node, values, bound) {
+    const uniforms = Object.create(null), animated = Object.create(null), inputs = [];
+    for (const key of Object.keys(values ?? {})) {
+      const v = values[key];
+      if (v instanceof AnimatedNode) {
+        animated[key] = inputs.length;
+        inputs.push(expr(v));
+        uniforms[key] = Number(v);
+      } else uniforms[key] = v;
+    }
+    if (bound || inputs.length) send({op:"uniforms",node,inputs});
+    return inputs.length ? {uniforms, animated} : {uniforms};
+  }
+  return {bindUniforms, Easing, Animated, AnimatedNode, AnimatedValue, createAnimatedValue, bindStyle, motions, createMotion, LayoutAnimation, animateLayout};
 })

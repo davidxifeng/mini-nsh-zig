@@ -42,6 +42,18 @@ with tempfile.TemporaryDirectory() as temp:
             "--press-id", "source", "--next-frame", "--expect-text", "Ready 2",
             "--press-id", "source", "--next-frame", "--expect-text", "Ready 3",
             "--expect-absent", "Layer")
+    animated = repo / "tests/native/AnimatedShader.tsx"
+    animated_bc = root / "animated.nshbc"
+    run("--compile", animated, "-o", animated_bc)
+    for mode, entry in [("--tsx", animated), ("--bytecode", animated_bc)]:
+        for ms, presses, expected in [(0, 0, (32, 32, 64)), (100, 0, (128, 32, 64)),
+                                      (200, 1, (0, 0, 255)), (200, 2, (223, 32, 64))]:
+            shot = root / "animated.png"
+            run("--headless", mode, entry, "--viewport", "80x80", "--advance-ms", str(ms),
+                *(["--press-id", "sample"] * presses), "--screenshot", shot)
+            with Image.open(shot) as png:
+                rgb = png.convert("RGB").getpixel((20, 20))
+                assert max(abs(a - b) for a, b in zip(rgb, expected)) < 36, (mode, ms, presses, rgb)
     source = repo / "tests/native/Shader.tsx"
     archive = root / "shader.nshbc"
     shot = root / "shader.png"

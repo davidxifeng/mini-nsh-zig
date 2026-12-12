@@ -104,6 +104,7 @@ static int init_animation(JSContext *ctx, JSModuleDef *m) {
     JS_FreeValue(ctx, init);
     if (JS_IsException(api)) return -1;
     get_rt(ctx)->animate_layout = JS_GetPropertyStr(ctx, api, "animateLayout");
+    get_rt(ctx)->animate_uniforms = JS_GetPropertyStr(ctx, api, "bindUniforms");
     get_rt(ctx)->animate_style = JS_GetPropertyStr(ctx, api, "bindStyle");
     int status = 0;
     for (size_t i = 0; i < sizeof(animation_exports)/sizeof(*animation_exports); i++) {

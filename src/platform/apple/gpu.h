@@ -10,7 +10,8 @@ typedef void (*NshPresent)(void*, uint32_t, const void*, const uint8_t*, uint32_
 typedef struct {
     void *(*open)(bool readback);
     void (*close)(void*);
-    // 0 = renderer name, 1 = WGSL, 2 = JSON props. Unknown name returns false.
+    // 0 = renderer name, 1 = WGSL, 2 = JSON props.
+    // 3 = native f32 samples indexed by props.animated[name]. Unknown kinds return false.
     bool (*set)(void*, uint32_t, uint8_t, const char*, size_t);
     void (*resize)(void*, uint32_t, float, float, float, bool);
     bool (*tick)(void*, void*, NshPresent);

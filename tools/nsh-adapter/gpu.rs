@@ -3,6 +3,7 @@
 use super::{Ptr, Registry};
 use nsh_core::{
     Color,
+    animation::AnimationValue,
     geometry::{Points, Size},
     shader::{Shader, ShaderLayer, UniformValue},
 };
@@ -62,6 +63,10 @@ struct Fill {
     props: Props,
     hidden: bool,
     dirty: bool,
+    samples: Vec<f32>,
+    samples_dirty: bool,
+    // Slot order follows the WGSL layout, not JS property order.
+    nodes: Vec<u32>,
 }
 
 extern "C" fn open(readback: bool) -> *mut Surface {
@@ -95,13 +100,21 @@ fn uniform(value: &Value) -> Option<UniformValue> {
 
 impl Fill {
     fn bind(&mut self, shader: Shader) {
+        let animated = self.props.get("animated").and_then(Value::as_object);
         let values: Vec<_> = self
             .props
             .get("uniforms")
             .and_then(Value::as_object)
             .into_iter()
             .flatten()
-            .filter_map(|(k, v)| Some((Arc::from(k.as_str()), uniform(v)?)))
+            .filter_map(|(k, v)| {
+                let Some(index) = animated.and_then(|map| map.get(k)).and_then(Value::as_u64)
+                else {
+                    return Some((Arc::from(k.as_str()), uniform(v)?));
+                };
+                let node = u32::try_from(index).ok()?.checked_add(1)?;
+                Some((Arc::from(k.as_str()), UniformValue::Animated(node)))
+            })
             .collect();
         let paused = self
             .props
@@ -113,6 +126,8 @@ impl Fill {
         for msg in warnings {
             eprintln!("[shader] {msg}");
         }
+        self.nodes.clone_from(&layer.nodes);
+        self.samples_dirty = true;
         self.view.set_layer(Some(Arc::new(layer)));
         self.dirty = false;
     }
@@ -164,7 +179,21 @@ impl Surface {
 }
 
 unsafe extern "C" fn set(s: &mut Surface, id: u32, kind: u8, bytes: *const u8, len: usize) -> bool {
-    let Ok(text) = std::str::from_utf8(unsafe { std::slice::from_raw_parts(bytes, len) }) else {
+    let data = unsafe { std::slice::from_raw_parts(bytes, len) };
+    if kind == 3 {
+        let Some(fill) = s.shaders.get_mut(&id) else {
+            return false;
+        };
+        if len != fill.samples.len() * 4 {
+            return false;
+        }
+        for (out, word) in fill.samples.iter_mut().zip(data.chunks_exact(4)) {
+            *out = f32::from_ne_bytes(word.try_into().unwrap());
+        }
+        fill.samples_dirty = true;
+        return true;
+    }
+    let Ok(text) = std::str::from_utf8(data) else {
         return false;
     };
     match kind {
@@ -182,6 +211,11 @@ unsafe extern "C" fn set(s: &mut Surface, id: u32, kind: u8, bytes: *const u8, l
                 return false;
             };
             if let Some(fill) = s.shaders.get_mut(&id) {
+                let count = props
+                    .get("animated")
+                    .and_then(Value::as_object)
+                    .map_or(0, Map::len);
+                fill.samples.resize(count, 0.);
                 fill.props = props;
                 fill.dirty = true;
             } else if let Some(old) = s.props.get_mut(&id) {
@@ -269,6 +303,15 @@ extern "C" fn tick(s: &mut Surface, ctx: Ptr, present: Present) -> bool {
         };
         if fill.dirty {
             fill.bind(shader.clone());
+        }
+        if fill.samples_dirty {
+            for (slot, node) in fill.nodes.iter().copied().enumerate() {
+                if let Some(value) = fill.samples.get(node.wrapping_sub(1) as usize) {
+                    fill.view
+                        .set_slot(slot as u16, AnimationValue::Number(*value));
+                }
+            }
+            fill.samples_dirty = false;
         }
         if fill.view.wants_frame() && fill.view.render(device, now) {
             if let Some(io) = fill.view.surface() {

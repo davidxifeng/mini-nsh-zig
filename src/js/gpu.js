@@ -1,6 +1,6 @@
 // Lazily installed. Keep WGSL separate from uniform changes so a slider
 // update never resends or recompiles the source.
-(function (create, spread, insert, effect, update) {
+(function (create, spread, insert, effect, update, bindUniforms) {
   function host(props, keys) {
     const node = create();
     const descriptors = Object.getOwnPropertyDescriptors(props);
@@ -34,7 +34,12 @@
       }
       source = next;
     });
-    bind(node, () => ({uniforms: props.uniforms, paused: props.paused}));
+    let bound = false;
+    bind(node, () => {
+      const values = bindUniforms(node, props.uniforms, bound);
+      bound = !!values.animated;
+      return {...values, paused: props.paused};
+    });
     insert(node, props.children);
     return node;
   }

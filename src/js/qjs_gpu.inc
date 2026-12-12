@@ -49,11 +49,12 @@ static JSValue gpu_call(JSContext *ctx, const char *name, int argc, JSValue *arg
                           JS_NewCFunction(ctx, js_rt_spread, "spread", 2),
                           JS_NewCFunction(ctx, js_rt_insert, "insert", 3),
                           JS_NewCFunction(ctx, js_nsh_effect, "effect", 1),
-                          JS_NewCFunction(ctx, js_gpu_update, "update", 3)};
+                          JS_NewCFunction(ctx, js_gpu_update, "update", 3),
+                          JS_DupValue(ctx, rt->animate_uniforms)};
         bool ok = true;
-        for (int i = 0; i < 5; ++i) ok &= !JS_IsException(args[i]);
-        JSValue obj = ok ? JS_Call(ctx, init, JS_UNDEFINED, 5, args) : JS_EXCEPTION;
-        for (int i = 0; i < 5; ++i) JS_FreeValue(ctx, args[i]);
+        for (int i = 0; i < 6; ++i) ok &= !JS_IsException(args[i]);
+        JSValue obj = ok ? JS_Call(ctx, init, JS_UNDEFINED, 6, args) : JS_EXCEPTION;
+        for (int i = 0; i < 6; ++i) JS_FreeValue(ctx, args[i]);
         JS_FreeValue(ctx, init);
         if (JS_IsException(obj)) return obj;
         rt->gpu = obj;

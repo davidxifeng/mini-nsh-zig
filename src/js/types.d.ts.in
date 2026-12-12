@@ -326,7 +326,7 @@ declare module "nsh" {
   export type ShaderUniform = number | string | readonly ShaderUniform[];
   export interface ShaderProps extends ViewProps {
     source: string;
-    uniforms?: Readonly<Record<string, ShaderUniform>>;
+    uniforms?: Readonly<Record<string, ShaderUniform | AnimatedNode>>;
     paused?: boolean;
     /** Once when the current source first draws. */
     onReady?: () => void;

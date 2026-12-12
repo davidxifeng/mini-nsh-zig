@@ -209,10 +209,29 @@ const Binding = struct {
     }
 };
 
+const UniformBinding = struct {
+    packet: std.json.Parsed(Command),
+    samples: []f32,
+    dirty: bool = true,
+
+    pub fn refresh(b: *UniformBinding, t: *const Timeline) bool {
+        var changed = b.dirty;
+        for (b.packet.value.inputs, b.samples) |*input, *out| {
+            const raw: f32 = @floatCast(input.read(t));
+            const value = if (std.math.isFinite(raw)) raw else 0;
+            if (b.dirty or out.* != value) changed = true;
+            out.* = value;
+        }
+        b.dirty = false;
+        return changed;
+    }
+};
+
 pub const Reply = struct { token: u32, value: f64, finished: bool };
 pub const Command = struct {
-    op: enum { create, set, offset, extract, flatten, drop, start, stop, cancel, read, restore, bind, layout },
+    op: enum { create, set, offset, extract, flatten, drop, start, stop, cancel, read, restore, bind, uniforms, layout },
     layout: ?layout_animation.Config = null,
+    inputs: []Expr = &.{},
     channels: []Channel = &.{},
     node: u32 = 0,
     value: f64 = 0,
@@ -234,6 +253,7 @@ pub const Packet = struct {
 pub const Timeline = struct {
     layouts: layout_animation.Player = .{},
     values: std.AutoHashMapUnmanaged(u32, Value) = .empty,
+    uniforms: std.AutoHashMapUnmanaged(u32, UniformBinding) = .empty,
     bindings: std.AutoHashMapUnmanaged(u32, Binding) = .empty,
     running: std.ArrayList(std.json.Parsed(Command)) = .empty,
     replies: std.ArrayList(Reply) = .empty,
@@ -245,13 +265,21 @@ pub const Timeline = struct {
         var bindings = self.bindings.valueIterator();
         while (bindings.next()) |b| b.packet.deinit();
         self.bindings.deinit(alloc);
+        var uniforms = self.uniforms.valueIterator();
+        while (uniforms.next()) |b| b.packet.deinit();
+        self.uniforms.deinit(alloc);
         self.replies.deinit(alloc);
         self.layouts.deinit(alloc);
         self.values.deinit(alloc);
         self.* = .{};
     }
 
+    pub fn hasBindings(self: *const Timeline) bool {
+        return self.bindings.count() != 0 or self.uniforms.count() != 0;
+    }
+
     pub fn remove(self: *Timeline, id: u32) void {
+        if (self.uniforms.fetchRemove(id)) |b| b.value.packet.deinit();
         if (self.bindings.fetchRemove(id)) |b| b.value.packet.deinit();
     }
 
@@ -320,6 +348,17 @@ pub const Timeline = struct {
             const cmd = &packet.data.?.value;
             switch (cmd.op) {
                 .layout => {},
+                .uniforms => {
+                    if (cmd.inputs.len == 0) {
+                        if (self.uniforms.fetchRemove(cmd.node)) |b| b.value.packet.deinit();
+                        continue;
+                    }
+                    const output = try packet.data.?.arena.allocator().alloc(f32, cmd.inputs.len);
+                    const entry = try self.uniforms.getOrPut(alloc, cmd.node);
+                    if (entry.found_existing) entry.value_ptr.packet.deinit();
+                    entry.value_ptr.* = .{ .packet = packet.data.?, .samples = output };
+                    packet.data = null;
+                },
                 .bind => {
                     const output = try packet.data.?.arena.allocator().alloc(Sample, cmd.channels.len);
                     const entry = try self.bindings.getOrPut(alloc, cmd.node);

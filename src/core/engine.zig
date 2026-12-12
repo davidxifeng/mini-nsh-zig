@@ -232,7 +232,7 @@ pub const Engine = struct {
                 for (self.core.animations.items) |packet| packet.deinit();
                 self.core.animations.clearRetainingCapacity();
             } else if (self.test_timeline.active()) self.test_timeline.tick(now);
-            if (self.test_timeline.bindings.count() != 0) {
+            if (self.test_timeline.hasBindings()) {
                 for (batch.items) |item| if (item == .delete) {
                     self.test_timeline.remove(item.delete.id);
                 };

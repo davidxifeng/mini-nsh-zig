@@ -234,7 +234,7 @@ pub const MacosBackend = struct {
     }
 
     fn drawAnimations(self: *MacosBackend, timeline: *core.animation.Timeline, batch: ?*const mount.MountBatch) void {
-        if (timeline.bindings.count() == 0) return;
+        if (!timeline.hasBindings()) return;
         if (batch) |updates| {
             for (updates.items) |item| {
                 const id = switch (item) {
@@ -247,6 +247,14 @@ pub const MacosBackend = struct {
                     else => continue,
                 };
                 if (timeline.bindings.getPtr(id)) |binding| binding.dirty = true;
+            }
+        }
+        var uniforms = timeline.uniforms.iterator();
+        while (uniforms.next()) |entry| {
+            const b = entry.value_ptr;
+            if (b.refresh(timeline)) {
+                const bytes = std.mem.sliceAsBytes(b.samples);
+                macos_c.macos_gpu_set(self.surface, entry.key_ptr.*, 3, 0, bytes.ptr, bytes.len);
             }
         }
         var bindings = timeline.bindings.iterator();
