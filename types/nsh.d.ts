@@ -936,6 +936,10 @@ declare module "nsh/base" {
   export interface RichKit extends RichExtension { configure(options: Record<string,unknown>): RichExtension }
   export const StarterKit: RichKit;
   export const TableKit: RichKit;
+  export const TextAlign: RichKit & {
+    extend(spec:{addKeyboardShortcuts:() => Record<string,RichCommand>}): RichExtension;
+  };
+  export function command(name:string,args?:Record<string,unknown>): RichCommand;
   export interface RichTransaction { doc: RichNodeJSON; selection: RichSelection; docChanged: boolean }
   export interface RichChange extends RichTransaction { revision: number }
   export class RichEditorPlugin {
@@ -1005,6 +1009,7 @@ declare module "nsh/base" {
     editable?: boolean;
     autoFocus?: boolean;
     styles?: RichEditorStyles;
+    classes?: {taskCheckbox?:string;taskCheckmark?:string};
     scrollMargin?: {top?:number;bottom?:number};
     bubbleMenu?: JSX.Element | null;
     onFocus?: () => void;

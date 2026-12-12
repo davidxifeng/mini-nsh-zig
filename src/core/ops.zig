@@ -398,6 +398,8 @@ pub const Choice = enum(u8) {
     section_heading,
     command,
     listbox_busy,
+    checkbox,
+    checked_checkbox,
 
     pub fn isOption(self: Choice) bool {
         return self == .option or self == .option_selected or self == .option_checked;

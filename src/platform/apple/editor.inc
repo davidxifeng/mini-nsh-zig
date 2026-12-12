@@ -495,6 +495,8 @@ static NSRange editor_range(NSArray *pair, NSUInteger length) {
     if (!s->dirtyEditors) s->dirtyEditors = [NSMutableSet set];
     [s->dirtyEditors addObject:self];
     self.needsMetrics = YES;
+    // An edit can move every following character offset at identical bounds.
+    if (self.richGeometry) self.lastViewport = NSZeroRect;
 }
 - (void)layoutEditor {
     [self updateGutter];

@@ -914,6 +914,15 @@ run_reference() {
 # TextKit owns the text, so verify it through the native test surface too.
 run_editor_reference() {
   local cases="$NSH_ROOT/tests/compat/cases/base" file="$tmp/base-editor.tsx"
+  local tasks="$tmp/base-rich-editor-task-checkmark.tsx"
+  sed -e 's/<RichEditor$/<RichEditor testID="tasks"/' -e 's/<View onPress=/<View testID="cycle" onPress=/' \
+    "$cases/base-rich-editor-task-checkmark.tsx" > "$tasks"
+  printf '\nimport {mount} from "nsh"; mount(App);\n' >> "$tasks"
+  run_case "$tasks" --viewport 440x360 --editor 'tasks {"expect":"TaskDone\nTaskOpen"}' \
+    --expect-label 'tasks-task-0 TaskDone' --expect-label 'tasks-task-9 TaskOpen' \
+    --expect-absent ✓ --press-id cycle --expect-text ✓ --press-id cycle --expect-text ✓ \
+    --press-id tasks-task-0 --expect-absent ✓ --press-id tasks-task-9 --expect-text ✓ \
+    --editor 'tasks {"key":"undo"}' --expect-absent ✓ --editor 'tasks {"key":"undo"}' --expect-text ✓
   local steps=()
   local props="$tmp/base-editor-props.tsx"
   sed 's/<Editor defaultValue={"first/<Editor testID="numbers" defaultValue={"first/' "$cases/base-editor-props.tsx" > "$props"

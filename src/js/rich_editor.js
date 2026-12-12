@@ -84,20 +84,20 @@ const richLength = node => node.type === "text" ? node.text.length : 1;
 function richIndex(doc) {
   const rows = [];
   let pos = 0, offset = 0;
-  function visit(node,parent,index) {
+  function visit(node,parent,index,list,ordinal) {
     if (richTextBlock(node)) {
       const text = (node.content ?? []).map(n => n.type === "text" ? n.text : n.type === "hardBreak" ? "\n" : "\ufffc").join("");
-      rows.push({node,parent,index,from:pos+1,to:pos+1+text.length,offset,text});
+      rows.push({node,parent,index,list,ordinal,from:pos+1,to:pos+1+text.length,offset,text});
       pos += text.length+2;
       offset += text.length+1;
     } else if (node.content) {
       ++pos;
-      node.content.forEach((child,i) => visit(child,node,i));
+      node.content.forEach((child,i) => visit(child,node,i,parent,index));
       ++pos;
     } else ++pos;
   }
   doc.content.forEach((child,i) => visit(child,doc,i));
-  return {rows,size:pos,text:rows.map(r => r.text).join("\n")};
+  return {rows,size:pos,hasLists:rows.some(r => r.parent.type === "taskItem" || r.parent.type === "listItem"),text:rows.map(r => r.text).join("\n")};
 }
 function richRow(rows,pos,key="from") {
   let lo = 0, hi = rows.length;
@@ -139,6 +139,7 @@ function richSelection(anchor,head=anchor) {
 const richKit = name => ({name,configure:options => ({name,options})});
 export const StarterKit = richKit("starterKit");
 export const TableKit = richKit("tableKit");
+export const TextAlign = {...richKit("textAlign"),extend:spec => ({name:"textAlign",...spec})};
 export const RichImage = {extend:spec => ({name:"image",...spec})};
 export class RichEditorPlugin {
   constructor(key) { this.key = key; }
@@ -154,6 +155,14 @@ export const setMark = (name,attrs) => ({type:"setMark",name,attrs});
 export const unsetMark = name => ({type:"unsetMark",name});
 export const toggleNode = (name,fallback,attrs) => ({type:"toggleNode",name,fallback,attrs});
 export const setBlockType = (name,attrs) => ({type:"setBlockType",name,attrs});
+export function command(name,args) {
+  if (name === "splitBlock" || name === "newlineInCode") return insertText("\n");
+  if (name === "toggleHeading") return toggleNode("heading","paragraph",args);
+  if (name === "setHeading" || name === "setParagraph") return setBlockType(name.slice(3).toLowerCase(),args);
+  const mark = /^(toggle|set|unset)(Bold|Italic|Strike|Code|Link|Underline)$/.exec(name);
+  if (mark) return {type:mark[1]+"Mark",name:mark[2].toLowerCase(),attrs:args};
+  return {type:name,args};
+}
 export const undo = () => ({type:"undo"});
 export const redo = () => ({type:"redo"});
 export const createRichEditor = options => new RichEditorSession(options);
@@ -177,7 +186,7 @@ export class RichEditorSession {
     this.extensions = options.extensions ?? [];
     this.inputRules = this.extensions.some(e => e.name === "starterKit") || options.extensions == null;
     const starter = options.extensions?.find(e => e.name === "starterKit")?.options;
-    this.doc = richDocument(options.content,options.format,starter?.textAlign !== false);
+    this.doc = richDocument(options.content,options.format,starter?.textAlign !== false || this.extensions.some(e => e.name === "textAlign"));
     this.index = richIndex(this.doc);
     this.selection = richSelection(this.index.rows[0]?.from ?? 0);
     this.depth = this.plugins.find(p => p.key === "history")?.options?.depth ?? 100;
@@ -260,6 +269,11 @@ export class RichEditorSession {
       push = type === "undo" ? this.future : this.past;
       if (!pop.length) return false;
       ({doc,selection} = pop.at(-1));
+    } else if (type === "toggleTask") {
+      const item = cmd.item;
+      if (item?.type !== "taskItem") return false;
+      doc = richRewrite(doc,new Map([[item,{...item,attrs:{...item.attrs,checked:!item.attrs?.checked}}]]));
+      if (doc === this.doc) return false;
     } else if (type === "selection") {
       if (![cmd.anchor,cmd.head].every(p => Number.isInteger(p) && p >= 0 && p <= size)) return false;
       selection = richSelection(cmd.anchor,cmd.head);
@@ -409,13 +423,66 @@ function richViewDecorations(session,buffer,styles) {
   return out;
 }
 
+// Only the first line of a visible list item owns a marker. Keep the
+// native editing string free of synthetic characters and selection offsets.
+function richMarker(props,current) {
+  const box = createView(), task = current().task;
+  const checked = () => !!current().item.attrs?.checked;
+  bindProp(box,"style",() => {
+    const {x,y,h} = current();
+    const style = task ? props.styles?.taskCheckbox : null;
+    const width = style?.width ?? (task ? 16 : 22), height = style?.height ?? (task ? 16 : h);
+    return {alignItems:"center",justifyContent:"center",...style,position:"absolute",width,height,
+      left:Math.max(0,x-width-(style?.marginRight ?? 3)),top:y+(style?.marginTop == null ? (h-height)/2 : 0)};
+  });
+  if (task) {
+    bindProp(box,"__choice",() => checked() ? 29 : 28);
+    bindProp(box,"class",() => project(props.classes?.taskCheckbox,"checked:",checked()));
+    bindProp(box,"testID",() => (props.testID ?? "rich")+"-task-"+current().offset);
+    bindProp(box,"accessibilityLabel",() => current().label);
+    bindProp(box,"disabled",() => props.editable === false || !!props.disabled);
+    prop(box,"onPress",() => {
+      if (props.editable !== false && !props.disabled) current().toggle();
+    });
+    cond(box,() => checked() && !!(props.classes?.taskCheckmark || props.styles?.taskCheckmark),() => {
+      const mark = createText("✓");
+      bindProp(mark,"class",() => props.classes?.taskCheckmark);
+      bindProp(mark,"style",() => ({fontSize:12,fontWeight:"bold",...props.styles?.taskCheckmark}));
+      return mark;
+    });
+  } else {
+    const label = createText("");
+    bindText(label,() => current().label);
+    bindProp(label,"style",() => props.styles?.[current().ordered ? "orderedMarker" : "bulletMarker"] ?? {});
+    insert(box,label);
+  }
+  return box;
+}
+
 const richHost = Symbol("richHost");
 export function RichEditor(props) {
   const session = props.editor ?? createRichEditor(props);
   const revision = signal(0), menu = signal(null);
   const contentStyle = () => props.styles?.content ?? {};
-  const parent = createView();
-  bindProp(parent,"style",() => ({flex:1,position:"relative",...props.style}));
+  const parent = createView(), markers = signal([]), hasLists = signal(session.index.hasLists);
+  bindProp(parent,"style",() => ({flex:1,position:"relative",overflow:"hidden",...props.style}));
+  let scrollX = 0, scrollY = 0;
+  function updateMarkers() {
+    const index = session.index;
+    if (!index.hasLists && !markers.peek().length) return;
+    const visible = [];
+    for (const line of session.fragments ?? []) {
+      const row = richRow(index.rows,line[2],"offset");
+      if (!row || row.index || row.offset !== line[2]) continue;
+      const item = row.parent, task = item.type === "taskItem";
+      if (!task && item.type !== "listItem") continue;
+      const ordered = row.list.type === "orderedList";
+      const label = task ? row.text : ordered ? ((row.list.attrs?.start ?? 1)+row.ordinal)+"." : "•";
+      visible.push({offset:row.offset,item,task,ordered,label,x:line[3]-scrollX,y:line[0]-scrollY,h:line[1]-line[0],
+        toggle:() => session.run({type:"toggleTask",item})});
+    }
+    markers.set(visible);
+  }
   let host, applying = false, alive = true, generation = 0;
   const invalidate = () => revision.set(revision.peek()+1);
   function sync(tr) {
@@ -427,7 +494,7 @@ export function RichEditor(props) {
       const a = richOffset(index,s.anchor), h = richOffset(index,s.head);
       const p = host.primary();
       if (a !== p[0] || h !== p[1]) host.select([[a,h]]);
-      if (tr.docChanged) invalidate();
+      if (tr.docChanged) { hasLists.set(index.hasLists); invalidate(); updateMarkers(); }
       const id = ++generation;
       if ("bubbleMenu" in props && !s.empty && props.editable !== false) {
         host.measureEditor("caret",{at:Math.min(a,h)},null).then(box => {
@@ -438,7 +505,12 @@ export function RichEditor(props) {
   }
   const adapter = {
     attach(api) { host = api; },
-    geometry(fragments) { session.fragments = fragments; },
+    geometry(fragments,x,y) {
+      session.fragments = fragments;
+      scrollX = x;
+      scrollY = y;
+      updateMarkers();
+    },
     history(cmd) {
       if (props.editable !== false) session.run(cmd === "undo" ? undo() : redo());
     },
@@ -475,7 +547,7 @@ export function RichEditor(props) {
     get lineHeight() {return contentStyle().lineHeight;},
     get style() {
       const c = contentStyle();
-      return {flex:1,color:c.color,paddingHorizontal:c.paddingHorizontal ?? c.padding,
+      return {flex:1,color:c.color,paddingHorizontal:c.paddingHorizontal ?? c.padding ?? (hasLists() ? 26 : undefined),
         paddingVertical:c.paddingVertical ?? c.paddingTop ?? c.padding};
     },
     get decorations() {
@@ -491,6 +563,7 @@ export function RichEditor(props) {
     }
   });
   insert(parent,editor);
+  each(parent,markers,m => (m.task ? "t" : "m")+m.offset,current => richMarker(props,current),true);
   if ("bubbleMenu" in props) cond(parent,() => !!menu(),() => {
     const box = createView();
     bindProp(box,"style",() => {

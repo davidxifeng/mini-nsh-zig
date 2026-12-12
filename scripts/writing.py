@@ -50,7 +50,9 @@ import { mount, Text } from "nsh";
 mount(() => <Text>{passed} passed</Text>);
 """)
     archive = Path(tmp) / "model.nshbc"
-    steps = ["--expect-text", "3 passed"]
+    count = sum(line.startswith("test(") for line in tests.splitlines())
+    assert count >= 4
+    steps = ["--expect-text", f"{count} passed"]
     run("--check-imports", entry)
     run("--headless", "--tsx", entry, *steps)
     run("--compile", entry, "-o", archive)
@@ -105,3 +107,11 @@ mount(() => <Text>{passed} passed</Text>);
                 "--expect-text", "1 of 1", "--press-id", "document-find-close",
                 "--editor", 'writing-editor {"insert":"x","expect":"保持原样"}', "--expect-no-id", "writing-bold",
                 read_only=True)
+        tasks = "- [ ] 准备\n- [x] 完成"
+        writing(tasks, "--editor", r'writing-editor {"expect":"准备\n完成"}',
+                "--expect-label", "writing-editor-task-0 准备", "--press-id", "writing-editor-task-0",
+                "--expect-text", "- [x] 准备\n- [x] 完成",
+                "--editor", 'writing-editor {"key":"undo"}', "--expect-text", tasks,
+                "--editor", 'writing-editor {"key":"redo"}', "--expect-text", "- [x] 准备\n- [x] 完成",
+                "--editor", 'writing-editor {"insert":"test"}', "--editor", 'writing-editor {"select":[2,4]}',
+                "--key", "mod+f", "--expect-input", "document-find-input st", "--expect-text", "1 of 1")

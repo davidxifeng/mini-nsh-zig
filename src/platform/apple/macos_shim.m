@@ -1789,6 +1789,9 @@ void macos_view_set_events(
         if (choice <= 20) {
             v.accessibilityRole = NSAccessibilityPopUpButtonRole;
             v.accessibilityExpanded = choice == 20;
+        } else if (choice == 28 || choice == 29) {
+            v.accessibilityRole = NSAccessibilityCheckBoxRole;
+            v.accessibilityValue = @(choice == 29);
         } else if (choice == 21 || choice == 27) {
             v.accessibilityRole = NSAccessibilityListRole;
         } else if (choice == 25 || choice == 26) {
