@@ -1062,6 +1062,16 @@ void macos_view_set_input_style(NshMacSurface* surface, uint32_t node_id, float 
     }
 }
 
+void macos_view_set_scroll_offset(NshMacSurface* surface, uint32_t node_id, float y) {
+    if (!surface) return;
+    NshHostView* v = surface->views[@(node_id)];
+    if (!v.scrollContainer) return;
+    v.scrollOffsetY = MIN(MAX(0, y), MAX(0, v.scrollContentSize.height - v.bounds.size.height));
+    v.scrollBoundsCommitted = NO;
+    commit_scroll_bounds(v);
+    update_scrollbar_geometry(v, NO);
+}
+
 void macos_view_set_scroll_content_size(NshMacSurface* surface, uint32_t node_id, float w, float h) {
     if (!surface) return;
     NshHostView* v = surface->views[@(node_id)];

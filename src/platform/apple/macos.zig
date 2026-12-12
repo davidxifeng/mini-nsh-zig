@@ -87,6 +87,7 @@ const macos_c = struct {
     extern fn macos_view_set_input_placeholder(surface: *NshMacSurface, node_id: u32, text: ?[*]const u8, len: usize) void;
     extern fn macos_view_set_input_max_length(surface: *NshMacSurface, node_id: u32, max_length: u32) void;
     extern fn macos_view_set_input_style(surface: *NshMacSurface, node_id: u32, r: f32, g: f32, b: f32, a: f32, font_size: f32) void;
+    extern fn macos_view_set_scroll_offset(surface: *NshMacSurface, node_id: u32, y: f32) void;
     extern fn macos_view_set_scroll_content_size(surface: *NshMacSurface, node_id: u32, width: f32, height: f32) void;
     extern fn macos_view_set_hidden(surface: *NshMacSurface, node_id: u32, hidden: u8) void;
     extern fn macos_dispatch_main(fn_ptr: NshMacMainFn, ctx: ?*anyopaque) void;
@@ -322,6 +323,7 @@ pub const MacosBackend = struct {
                         is.text_color.a,
                         is.font_size,
                     ),
+                    .scroll_offset => |offset| macos_c.macos_view_set_scroll_offset(self.surface, offset.id, offset.y),
                     .scroll_content_size => |scs| macos_c.macos_view_set_scroll_content_size(
                         self.surface,
                         scs.id,

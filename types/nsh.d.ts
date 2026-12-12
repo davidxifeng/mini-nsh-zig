@@ -155,6 +155,8 @@ declare module "nsh" {
   ) & {
     itemHeight?: number;
     estimatedItemSize?: number;
+    initialScrollAtEnd?: boolean;
+    initialScrollIndex?: number;
     overscan?: number;
     onScroll?: ScrollHandler;
     /** Accessors follow the current item when a native row is recycled. */

@@ -29,6 +29,11 @@ run_case tests/compat/RuntimeTypes.tsx --expect-text Increment --expect-text rea
 run_case tests/compat/Templates.tsx --expect-text 'Static & shared' --expect-text Nested \
   --press-id inside --expect-text 'Changes 1' --press-id toggle --expect-absent 'Static & shared' \
   --expect-absent Nested --press-id toggle --press-id inside --expect-text 'Changes 2'
+run_case tests/compat/ListPosition.tsx --expect-text F3 --expect-absent F0 \
+  --press-id read --expect-text '3/0 3/0 events 0' --scroll-id 'variable 45' --scroll-id 'fixed 2' \
+  --press-id read --expect-text '1/5 0/2 events 1' --press-id resize --press-id read \
+  --expect-text '0/45 0/2 events 1' --press-id shrink --press-id read --expect-text '0/0 0/2 events 1' \
+  --expect-absent V1 --expect-frame 'parent:parent:text:"V0" 0 0 560 20'
 run_case tests/compat/ListUpdates.tsx --expect-text 'stable 0/stable 0' --expect-absent 'stable 3/stable 3' \
   --press-id check --expect-text 1/3/3/0 --press-id edit --expect-text 'version 1/version 1' \
   --press-id check --expect-text 2/6/4/0 --press-id toggle-list --press-id edit \
@@ -62,6 +67,7 @@ run_reference() {
         read -r id x y extra <<< "${line#scroll id:}"
         [[ $x == 0 && -n $y && -z $extra ]] || exit 1
         steps+=(--scroll-id "$id $y") ;;
+      'frame parent:'*) steps+=(--expect-frame "${line#frame }") ;;
       'frame id:'*)
         local frame=${line#frame id:}
         # Four rows at CoreText's integral line height place the box 1pt below
@@ -88,4 +94,5 @@ if [[ -n "${NSH_ROOT:-}" ]]; then
   run_reference context App 10
   run_reference core-ref App 6
   run_reference core-list-position App 6
+  run_reference core-list-initial-end App 7
 fi

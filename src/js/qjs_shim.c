@@ -28,7 +28,8 @@ typedef struct {
 typedef struct {
     uint32_t list_id;
     uint32_t count;
-    bool configured, variable;
+    bool configured, variable, initial_end;
+    uint32_t initial_index;
     JSValue items_fn;
     JSValue render_fn;
     NshListSlot* slots;
@@ -1709,7 +1710,10 @@ static JSValue js_rt_list_config_effect(JSContext* ctx, JSValue self, int argc, 
     if (ls && (!ls->configured || ls->count != total)) {
         ls->count = total;
         ls->configured = true;
-        rt->cbs.set_list_config(rt->userdata, id, total, (float)height, (uint32_t)overscan, ls->variable);
+        rt->cbs.set_list_config(rt->userdata, id, total, (float)height, (uint32_t)overscan, ls->variable,
+                                 ls->initial_end, ls->initial_index);
+        ls->initial_end = false;
+        ls->initial_index = UINT32_MAX;
     }
     return JS_UNDEFINED;
 }
@@ -1798,6 +1802,13 @@ static JSValue js_rt_list(JSContext* ctx, JSValue this_val, int argc, JSValue* a
     memset(ls, 0, sizeof(*ls));
     ls->list_id = list_id;
     ls->variable = argc > 5 && JS_ToBool(ctx, argv[5]);
+    ls->initial_end = argc > 6 && JS_ToBool(ctx, argv[6]);
+    ls->initial_index = UINT32_MAX;
+    if (argc > 7 && JS_IsNumber(argv[7])) {
+        double index;
+        if (!JS_ToFloat64(ctx, &index, argv[7]) && index >= 0 && index < UINT32_MAX)
+            ls->initial_index = (uint32_t)index;
+    }
     ls->items_fn = source;
     ls->render_fn = capture_scope(ctx, argv[4]);
 

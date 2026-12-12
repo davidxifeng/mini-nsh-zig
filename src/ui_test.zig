@@ -79,9 +79,18 @@ pub const Plan = struct {
                 continue;
             }
             if (step == .expect_frame) {
-                var args = std.mem.tokenizeScalar(u8, label, ' ');
-                const id = args.next() orelse return error.InvalidFrame;
-                const node = try find(&eng.core, id, false, true) orelse return error.TestTargetMissing;
+                var selector = label;
+                var parents: usize = 0;
+                while (std.mem.startsWith(u8, selector, "parent:")) {
+                    selector = selector["parent:".len..];
+                    parents += 1;
+                }
+                const by_text = std.mem.startsWith(u8, selector, "text:\"");
+                if (by_text) selector = selector["text:\"".len..];
+                const sep = std.mem.indexOfScalar(u8, selector, if (by_text) '"' else ' ') orelse return error.InvalidFrame;
+                var node = try find(&eng.core, selector[0..sep], false, !by_text) orelse return error.TestTargetMissing;
+                while (parents > 0) : (parents -= 1) node = eng.core.getNode(node).?.parent orelse return error.TestTargetMissing;
+                var args = std.mem.tokenizeScalar(u8, selector[sep + 1 ..], ' ');
                 const f = eng.core.getNode(node).?.last_frame orelse return error.MissingFrame;
                 for ([_]f32{ f.x, f.y, f.w, f.h }) |actual| {
                     const field = args.next() orelse return error.InvalidFrame;

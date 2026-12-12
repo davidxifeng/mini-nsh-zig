@@ -679,6 +679,12 @@ void ios_view_set_input_style(NshIosSurface* surface, uint32_t node_id, float r,
     }
 }
 
+void ios_view_set_scroll_offset(NshIosSurface* surface, uint32_t node_id, float y) {
+    if (!surface) return;
+    NshIosHostView* v = surface->views[@(node_id)];
+    [v.scrollView setContentOffset:CGPointMake(0, y) animated:NO];
+}
+
 void ios_view_set_scroll_content_size(NshIosSurface* surface, uint32_t node_id, float width, float height) {
     if (!surface) return;
     NshIosHostView* v = surface->views[@(node_id)];

@@ -83,6 +83,7 @@ pub const MountItem = union(enum) {
     input_placeholder: struct { id: ops.NodeId, text: []const u8 },
     input_max_length: struct { id: ops.NodeId, max_length: u32 },
     input_style: struct { id: ops.NodeId, text_color: ops.Color, font_size: f32 },
+    scroll_offset: struct { id: ops.NodeId, y: f32 },
     scroll_content_size: struct { id: ops.NodeId, size: Size },
     hidden: struct { id: ops.NodeId, hidden: bool },
 };

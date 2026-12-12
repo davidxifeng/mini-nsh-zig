@@ -81,6 +81,7 @@ const ios_c = struct {
     extern fn ios_view_set_input_placeholder(surface: *NshIosSurface, node_id: u32, text: ?[*]const u8, len: usize) void;
     extern fn ios_view_set_input_max_length(surface: *NshIosSurface, node_id: u32, max_length: u32) void;
     extern fn ios_view_set_input_style(surface: *NshIosSurface, node_id: u32, r: f32, g: f32, b: f32, a: f32, font_size: f32) void;
+    extern fn ios_view_set_scroll_offset(surface: *NshIosSurface, node_id: u32, y: f32) void;
     extern fn ios_view_set_scroll_content_size(surface: *NshIosSurface, node_id: u32, width: f32, height: f32) void;
     extern fn ios_view_set_hidden(surface: *NshIosSurface, node_id: u32, hidden: u8) void;
     extern fn ios_dispatch_main(fn_ptr: NshIosMainFn, ctx: ?*anyopaque) void;
@@ -274,6 +275,7 @@ pub const IosBackend = struct {
                         is.text_color.a,
                         is.font_size,
                     ),
+                    .scroll_offset => |offset| ios_c.ios_view_set_scroll_offset(surface, offset.id, offset.y),
                     .scroll_content_size => |scs| ios_c.ios_view_set_scroll_content_size(
                         surface,
                         scs.id,

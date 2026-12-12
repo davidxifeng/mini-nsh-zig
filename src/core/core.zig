@@ -463,6 +463,7 @@ pub const Core = struct {
                 if (slot.*) |*lnode| {
                     if (lnode.tag == .list) {
                         if (lnode.list_state) |*ls| {
+                            ls.settleOffset();
                             const first = self.pending_list_binds.items.len;
                             _ = try ls.updateWindow(self.alloc, lnode.id, &self.pending_list_binds);
                             if (ls.variable) {
@@ -515,6 +516,7 @@ pub const Core = struct {
                                 }
                             }
                             // Measured heights may expose another row in this batch.
+                            ls.settleOffset();
                             if (ls.windowChanged()) self.list_cells_dirty = true;
                         }
                     }
@@ -862,6 +864,7 @@ pub const Core = struct {
                         ls.deltas.clearRetainingCapacity();
                         if (lc.variable) ls.markAllDirty();
                     }
+                    if (lc.initial_end) ls.initial = .end else if (lc.initial_index) |i| ls.initial = .{ .index = i };
                     ls.variable = lc.variable;
                     ls.item_count = lc.item_count;
                     if (lc.item_height > 0.0 and lc.item_height != ls.item_height) {
@@ -1041,6 +1044,11 @@ pub const Core = struct {
                 if (sz_changed) {
                     node.last_scroll_content_size = c_sz;
                     try items.append(self.alloc, .{ .scroll_content_size = .{ .id = id, .size = c_sz } });
+                }
+                if (ls.viewport_h > 0 and ls.item_count > 0) ls.initial = null;
+                if (node.scroll_y != ls.scroll_offset_y) {
+                    node.scroll_y = ls.scroll_offset_y;
+                    try items.append(self.alloc, .{ .scroll_offset = .{ .id = id, .y = node.scroll_y } });
                 }
                 const cells_len = ls.cells.items.len;
                 var ci: usize = 0;

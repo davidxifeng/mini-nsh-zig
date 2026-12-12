@@ -41,6 +41,7 @@ pub const ListState = struct {
     occupied: std.ArrayList(bool) = .empty,
     item_count: u32 = 0,
     variable: bool = false,
+    initial: ?union(enum) { end, index: u32 } = null,
     deltas: std.AutoHashMapUnmanaged(u32, f64) = .empty,
     item_height: f32 = 48.0,
     overscan: u32 = 4,
@@ -97,6 +98,18 @@ pub const ListState = struct {
             }
         }
         return i;
+    }
+
+    // Recompute the initial offset while estimates settle. After the first
+    // nonempty layout only clamp to the new content extent (e.g. shrink).
+    pub fn settleOffset(self: *ListState) void {
+        if (self.viewport_h <= 0) return;
+        const limit = @max(0, self.rowTop(self.item_count) - self.viewport_h);
+        const target: f64 = if (self.initial) |start| switch (start) {
+            .end => limit,
+            .index => |i| self.rowTop(@min(i, self.item_count)),
+        } else self.scroll_offset_y;
+        self.scroll_offset_y = @floatCast(@min(limit, @max(0, target)));
     }
 
     pub fn position(self: *const ListState) ?struct { index: u32, offset: f32 } {
