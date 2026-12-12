@@ -2048,7 +2048,16 @@ static JSValue js_configure_window(JSContext* ctx, JSValue self, int argc, JSVal
     return JS_UNDEFINED;
 }
 
+static JSValue js_system_info(JSContext *ctx, JSValue self, int argc, JSValue *argv) {
+    NshQjsRuntime *rt = get_rt(ctx);
+    uint32_t which;
+    if (!argc || JS_ToUint32(ctx, &which, argv[0])) return JS_NULL;
+    const char *value = rt->cbs.system_info(rt->userdata, which);
+    return value ? JS_NewString(ctx, value) : JS_NULL;
+}
+
 static const JSCFunctionListEntry nsh_rt_module_funcs[] = {
+    JS_CFUNC_DEF("systemInfo", 1, js_system_info),
     JS_CFUNC_DEF("configureWindow", 8, js_configure_window),
     JS_CFUNC_DEF("titleBarInset", 0, js_title_bar_inset),
     JS_CFUNC_DEF("template", 1, js_rt_template),

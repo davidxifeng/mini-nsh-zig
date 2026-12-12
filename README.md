@@ -130,6 +130,12 @@ Use `--host-params '{"title":"launch"}'` to pass a JSON object to `host.params`.
 
 Embedders can set `QuickJsRuntime.channel.handler` before evaluation and use `deliverHost` on the engine thread. A project requests outbound names through `capabilities.host` in `nsh.json` (boolean, exact names or trailing wildcards). The handler remains responsible for authorizing its operations. Without a handler, `host.available()` is false, authorized posts are dropped and calls reject with `ERR_FEATURE_UNAVAILABLE_ON_PLATFORM`. Handlers currently return JSON synchronously and `host.call` exposes the result as a promise. Asynchronous replies, deadlines for pending calls and native secondary-window routing remain pending.
 
+## macOS paths
+
+The built-in `path` module implements POSIX path manipulation. `os.platform()` and `os.arch()` use NSH names such as `macos` and `aarch64`. The `process` module currently exposes metadata including `dataDir` and `cacheDir`. The compiler embeds only imported modules in archives. Directory values are supplied by the running host.
+
+Interactive sessions default to per-entry data and cache directories. Headless runs have no data or home directory by default. Use absolute paths with `--data-dir` and `--home-dir` for isolated tests. The former also locates Storage unless `--storage-dir` overrides it. `os.homedir()` requires `capabilities.homeDir` in nsh.json. Returning a path confers no file access.
+
 ## Application storage
 
 `Storage` from `nsh` offers `getItem`, `setItem`, `removeItem`, `keys` and `clear` as promises. Reads observe preceding writes immediately. Keys are sorted by UTF-8 byte order. The 5 MiB limit counts both keys and values. A rejected replacement keeps the previous value. The writer coalesces changes and replaces `storage.json` atomically. A resolved write means accepted in memory. Background disk errors are logged.

@@ -149,6 +149,7 @@ pub fn main(init: std.process.Init) !void {
     var trace: ?*core.trace.Recorder = null;
     var dump_js = false;
     var watch_mode = false;
+    var dirs = mini_nsh.js.quickjs.Directories{};
     var host_params: [:0]const u8 = "{}";
     var storage_dir: ?[]const u8 = null;
     var js_path: ?[:0]const u8 = null;
@@ -186,6 +187,13 @@ pub fn main(init: std.process.Init) !void {
             });
         } else if (std.mem.eql(u8, args[i], "--dump-js")) {
             dump_js = true;
+        } else if ((std.mem.eql(u8, args[i], "--data-dir") or std.mem.eql(u8, args[i], "--home-dir")) and i + 1 < args.len) {
+            const home = std.mem.eql(u8, args[i], "--home-dir");
+            i += 1;
+            if (!std.fs.path.isAbsolute(args[i])) return error.AbsoluteDirectoryRequired;
+            const dir = try std.fs.path.resolveAllocPosix(init.arena.allocator(), &.{args[i]});
+            const z = try init.arena.allocator().dupeSentinel(u8, dir, 0);
+            if (home) dirs.home = z else dirs.data = z;
         } else if (std.mem.eql(u8, args[i], "--host-params") and i + 1 < args.len) {
             i += 1;
             const params = try std.json.parseFromSliceLeaky(std.json.Value, init.arena.allocator(), args[i], .{});
@@ -393,11 +401,18 @@ pub fn main(init: std.process.Init) !void {
         const arena = init.arena.allocator();
         const source_path = std.Io.Dir.cwd().realPathFileAlloc(init.io, jsp, arena) catch jsp;
         const project_id = std.hash.Wyhash.hash(0, source_path);
+        if (!plan.enabled()) {
+            dirs.cwd = try arena.dupeSentinel(u8, try std.process.currentPathAlloc(init.io, arena), 0);
+            if (init.environ_map.get("HOME")) |home| {
+                if (dirs.home == null) dirs.home = try arena.dupeSentinel(u8, home, 0);
+                if (dirs.data == null) dirs.data = try std.fmt.allocPrintSentinel(arena, "{s}/Library/Application Support/mini-nsh-zig/{x}", .{ home, project_id }, 0);
+                dirs.cache = try std.fmt.allocPrintSentinel(arena, "{s}/Library/Caches/mini-nsh-zig/{x}", .{ home, project_id }, 0);
+            }
+        }
+        if (plan.enabled() and dirs.data != null) dirs.cwd = dirs.data.?;
         var storage = mini_nsh.js.quickjs.Storage{ .alloc = alloc };
         defer storage.deinit();
-        if (storage_dir == null and !plan.enabled()) {
-            if (init.environ_map.get("HOME")) |home| storage_dir = try std.fmt.allocPrint(arena, "{s}/Library/Application Support/mini-nsh-zig/{x}", .{ home, project_id });
-        }
+        if (storage_dir == null) storage_dir = dirs.data;
         if (storage_dir) |dir| storage.disk = .{ .io = init.io, .path = try std.fs.path.join(arena, &.{ dir, "storage.json" }) };
         const sink = if (backend) |b| b.sink() else ui_test.discardSink(&apple_te);
         const eng = try core.engine.Engine.init(alloc, .{ .w = width, .h = height }, apple_te.engine(), sink);
@@ -424,6 +439,7 @@ pub fn main(init: std.process.Init) !void {
             const runtime = try mini_nsh.js.quickjs.QuickJsRuntime.init(alloc, &eng.ui);
             defer runtime.deinit();
             ui_test.attach(eng, runtime);
+            runtime.dirs = dirs;
             runtime.channel.params = host_params;
             runtime.storage = &storage;
             runtime.sources = &eng.sources;
@@ -437,6 +453,7 @@ pub fn main(init: std.process.Init) !void {
         }
 
         const JsLaunchCtx = struct {
+            dirs: mini_nsh.js.quickjs.Directories,
             host_params: [:0]const u8,
             storage: *mini_nsh.js.quickjs.Storage,
             alloc: std.mem.Allocator,
@@ -452,6 +469,7 @@ pub fn main(init: std.process.Init) !void {
                 e.assertEngineThread();
                 const qjs = try mini_nsh.js.quickjs.QuickJsRuntime.init(c.alloc, &e.ui);
                 errdefer qjs.deinit();
+                qjs.dirs = c.dirs;
                 qjs.channel.params = c.host_params;
                 qjs.storage = c.storage;
                 qjs.sink = e.sink;
@@ -493,6 +511,7 @@ pub fn main(init: std.process.Init) !void {
         };
 
         var launch_ctx = JsLaunchCtx{
+            .dirs = dirs,
             .host_params = host_params,
             .storage = &storage,
             .alloc = alloc,

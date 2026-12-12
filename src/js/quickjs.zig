@@ -14,6 +14,12 @@ const reactive = core.reactive;
 const Core = core.Core;
 const UiContext = core.ui.UiContext;
 
+pub const Directories = struct {
+    data: ?[:0]const u8 = null,
+    home: ?[:0]const u8 = null,
+    cache: ?[:0]const u8 = null,
+    cwd: [:0]const u8 = "/",
+};
 pub const Storage = @import("storage.zig");
 extern fn qjs_host_deliver(rt: *NshQjsRuntime, event: [*]const u8, len: usize, json: [*]const u8, size: usize) bool;
 extern fn qjs_host_response(out: *anyopaque, json: [*]const u8, len: usize) bool;
@@ -152,6 +158,7 @@ const NshJsHostCallbacks = extern struct {
     cancel: *const fn (?*anyopaque, u32, u8) callconv(.c) void,
     viewport: *const fn (?*anyopaque, [*]f32) callconv(.c) void,
     configure_window: *const fn (?*anyopaque, ?[*]const u8, usize, [*]const u8, usize, [*]const f32, u8) callconv(.c) c_int,
+    system_info: *const fn (?*anyopaque, u32) callconv(.c) ?[*:0]const u8,
     host_script: [*:0]const u8,
     host_send: *const fn (?*anyopaque, c_int, [*]const u8, usize, [*]const u8, usize, *anyopaque) callconv(.c) c_int,
     storage: *const fn (?*anyopaque, c_int, [*]const u8, usize, [*]const u8, usize, *anyopaque) callconv(.c) c_int,
@@ -261,6 +268,7 @@ pub const QuickJsRuntime = struct {
     sources: ?*const core.diagnostic.Sources = null,
     theme_version: reactive.Signal(u64),
     scheme_version: reactive.Signal(u64),
+    dirs: Directories = .{},
     channel: core.host.Channel = .{},
     storage: ?*Storage = null,
     local_storage: Storage,
@@ -285,6 +293,7 @@ pub const QuickJsRuntime = struct {
             .cancel = cbCancel,
             .viewport = cbViewport,
             .configure_window = cbConfigureWindow,
+            .system_info = cbSystemInfo,
             .host_script = @embedFile("host.js"),
             .host_send = cbHost,
             .storage = cbStorage,
@@ -926,6 +935,20 @@ pub const QuickJsRuntime = struct {
     pub fn deliverHost(self: *QuickJsRuntime, event: []const u8, json: []const u8) !void {
         if (!qjs_host_deliver(self.qjs, event.ptr, event.len, json.ptr, json.len)) return error.InvalidHostEvent;
         try self.checkCallbacks();
+    }
+
+    fn cbSystemInfo(userdata: ?*anyopaque, which: u32) callconv(.c) ?[*:0]const u8 {
+        const self = fromPtr(userdata);
+        const value: ?[:0]const u8 = switch (which) {
+            0 => @tagName(@import("builtin").os.tag),
+            1 => @tagName(@import("builtin").cpu.arch),
+            2 => self.dirs.data,
+            3 => if (self.core.assets != null and self.core.assets.?.home_dir) self.dirs.home else "",
+            4 => self.dirs.cwd,
+            5 => self.dirs.cache,
+            else => null,
+        };
+        return if (value) |s| s.ptr else null;
     }
 
     fn cbHost(userdata: ?*anyopaque, op: c_int, k: [*]const u8, kl: usize, v: [*]const u8, vl: usize, out: *anyopaque) callconv(.c) c_int {

@@ -115,12 +115,16 @@ const Graph = struct {
         };
         const Manifest = struct {
             theme: ?[]const u8 = null,
-            capabilities: ?struct { host: ?std.json.Value = null } = null,
+            capabilities: ?struct { homeDir: bool = false, host: ?std.json.Value = null } = null,
             appearance: ?theme.Scheme = null,
             dependencies: ?std.json.Value = null,
         };
         const config = try std.json.parseFromSliceLeaky(Manifest, self.arena, raw, .{ .ignore_unknown_fields = true });
         self.dependencies = config.dependencies;
+        if (config.capabilities) |caps| if (caps.homeDir) {
+            try self.files.put(self.arena, "nsh:homeDir", "1");
+            self.asset_bytes += 8 + "nsh:homeDir".len + 1;
+        };
         if (config.capabilities) |caps| if (caps.host) |value| {
             var rules: std.ArrayList(u8) = .empty;
             switch (value) {
@@ -235,8 +239,13 @@ const Graph = struct {
     }
 
     fn lookup(self: *Graph, base: []const u8, request: []const u8) ![:0]const u8 {
-        inline for (.{ "desktop", "base" }) |module| {
-            const name = "nsh/" ++ module;
+        inline for (.{
+            .{ "nsh/desktop", "desktop" },      .{ "nsh/base", "base" },
+            .{ "path", "standard/path" },       .{ "os", "standard/os" },
+            .{ "process", "standard/process" },
+        }) |spec| {
+            const name = spec[0];
+            const module = spec[1];
             if (std.mem.eql(u8, request, name)) {
                 if (self.modules.get(request)) |m| return m.name;
                 if (self.source == null) return error.FileNotFound;

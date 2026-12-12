@@ -333,3 +333,35 @@ declare module "nsh/desktop" {
   export function windows(): WindowRef[];
   export function titleBar(): TitleBarArea;
 }
+
+declare module "path" {
+  export const sep: "/", delimiter: ":";
+  export function join(...parts: string[]): string;
+  export function resolve(...parts: string[]): string;
+  export function relative(from: string, to: string): string;
+  export function normalize(path: string): string;
+  export function isAbsolute(path: string): boolean;
+  export function dirname(path: string): string;
+  export function basename(path: string, suffix?: string): string;
+  export function extname(path: string): string;
+  export interface ParsedPath { root: string; dir: string; base: string; ext: string; name: string }
+  export function parse(path: string): ParsedPath;
+  export function format(parts: Partial<ParsedPath>): string;
+  const path: { sep: typeof sep; delimiter: typeof delimiter; join: typeof join; resolve: typeof resolve;
+    relative: typeof relative; normalize: typeof normalize; isAbsolute: typeof isAbsolute;
+    dirname: typeof dirname; basename: typeof basename; extname: typeof extname; parse: typeof parse; format: typeof format };
+  export default path;
+}
+declare module "os" {
+  export const EOL: "\n";
+  export function platform(): string;
+  export function arch(): string;
+  export function homedir(): string;
+  const os: { EOL: typeof EOL; platform: typeof platform; arch: typeof arch; homedir: typeof homedir };
+  export default os;
+}
+declare module "process" {
+  export const platform: string, arch: string, dataDir: string | null, cacheDir: string | null;
+  const process: { platform: string; arch: string; dataDir: string | null; cacheDir: string | null };
+  export default process;
+}
