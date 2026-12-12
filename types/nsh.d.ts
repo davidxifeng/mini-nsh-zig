@@ -614,6 +614,7 @@ declare module "nsh" {
     tooltip?: JSX.Element;
     accessibilityLabel?: string;
     accessibilityDescription?: string;
+    accessibilityDescribedBy?: ViewRef | null;
     accessible?: boolean;
     focusable?: boolean;
     onFocus?: () => void;
@@ -712,6 +713,7 @@ declare module "nsh" {
     autoCorrect?: boolean;
     /** Keyboard hints for platforms with a configurable software keyboard. */
     autoCapitalize?: "none" | "sentences" | "words" | "characters";
+    keyboardType?: "default" | "number-pad" | "decimal-pad" | "numeric" | "numbers-and-punctuation" | "email-address" | "phone-pad" | "url";
     returnKeyType?: "default" | "done" | "go" | "next" | "search" | "send";
     onContentSizeChange?: (event: {size: Size}) => void;
     onPaste?: (event: PasteEvent) => void;

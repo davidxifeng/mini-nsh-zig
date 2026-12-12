@@ -1331,6 +1331,7 @@ static JSValue js_resize_panels(JSContext *ctx, JSValue self, int argc, JSValue 
     nsh_resize_panels((double *)data, len / (5 * sizeof(double)), index, delta);
     return JS_UNDEFINED;
 }
+extern void nsh_described_by(void *, uint32_t, uint32_t);
 extern void nsh_accessibility_label(void *, uint32_t, const char *, size_t, uint8_t);
 extern bool nsh_editor_update(void *, uint32_t, bool, const char *, size_t);
 extern void nsh_request_focus(void *, uint32_t);
@@ -1395,6 +1396,13 @@ static void apply_rt_prop(JSContext* ctx, NshQjsRuntime* rt, uint32_t id, const 
     } else if (!strcmp(name,"accessible") || !strcmp(name,"focusable")) {
         const uint8_t state = !JS_IsBool(val) ? 0 : JS_ToBool(ctx,val) ? 1 : 2;
         nsh_set_accessibility(rt->userdata,id,name[0] == 'a' ? 3 : 4,state);
+    } else if (!strcmp(name,"accessibilityDescribedBy")) {
+        JSValue ref = JS_IsObject(val) ? JS_GetPropertyStr(ctx,val,"id") : JS_UNDEFINED;
+        uint32_t target = 0;
+        if (JS_IsException(ref) || (JS_IsNumber(ref) && JS_ToUint32(ctx,&target,ref)))
+            report_callback_error(ctx,"accessibilityDescribedBy");
+        JS_FreeValue(ctx,ref);
+        nsh_described_by(rt->userdata,id,target);
     } else if (!strcmp(name,"accessibilityElementsHidden")) {
         nsh_set_accessibility(rt->userdata,id,2,JS_ToBool(ctx,val) > 0);
     } else if (!strcmp(name, "desktop")) {

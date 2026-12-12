@@ -45,7 +45,7 @@ const Node = struct {
     interaction: ops.InteractionState = .{},
     label: []u8 = &.{},
     label_dirty: bool = false,
-    pending_description: ?[]u8 = null,
+    description_dirty: bool = false,
     text_content: []u8 = &.{},
     text_runs: []const ops.TextRun = &.{},
     image_src: []u8 = &.{},
@@ -129,7 +129,6 @@ const Node = struct {
             alloc.destroy(ls);
         }
         alloc.free(self.label);
-        if (self.pending_description) |s| alloc.free(s);
         alloc.free(self.text_runs);
         if (self.text_content.len > 0) alloc.free(self.text_content);
         if (self.image_src.len > 0) alloc.free(self.image_src);
@@ -171,6 +170,19 @@ const ScrollMotion = struct {
 };
 
 pub const Core = struct {
+    // Keep fallback and resolved help only on controls that use descriptions.
+    const Description = struct {
+        target: ops.NodeId = 0,
+        own: []u8 = &.{},
+        resolved: []u8 = &.{},
+
+        fn deinit(self: Description, alloc: std.mem.Allocator) void {
+            alloc.free(self.own);
+            alloc.free(self.resolved);
+        }
+    };
+    descriptions: std.array_hash_map.Auto(ops.NodeId, Description) = .empty,
+    descriptions_dirty: bool = false,
     theme: @import("theme.zig").Theme = .{},
     theme_revision: u64 = 0,
     theme_dirty: bool = false,
@@ -328,6 +340,8 @@ pub const Core = struct {
     }
 
     pub fn deinit(self: *Core) void {
+        for (self.descriptions.values()) |desc| desc.deinit(self.alloc);
+        self.descriptions.deinit(self.alloc);
         self.alloc.free(self.displays);
         self.scroll_motions.deinit(self.alloc);
         self.popups.deinit(self.alloc);
@@ -889,6 +903,9 @@ pub const Core = struct {
             if (self.timing) |t| t.cells += t.lap();
         }
 
+        // Resolve after structural edits and list cell bindings, before mount.
+        if (self.descriptions_dirty) try self.syncDescriptions();
+
         // Emit incremental frame / visual / text / event updates in tree order.
         if (!unchanged) {
             try self.emitSubtreeDiffs(ops.ROOT_ID, text_engine, &items, &owned_strings, null, false);
@@ -1124,7 +1141,59 @@ pub const Core = struct {
         }
     }
 
+    fn descriptionFor(self: *Core, id: ops.NodeId) !*Description {
+        const entry = try self.descriptions.getOrPut(self.alloc, id);
+        if (!entry.found_existing) entry.value_ptr.* = .{};
+        self.descriptions_dirty = true;
+        return entry.value_ptr;
+    }
+
+    fn appendDescription(self: *const Core, node: *const Node, in_text: bool, include_hidden: bool, out: *std.ArrayList(u8)) !void {
+        if (node.tag.isOverlay() or (!include_hidden and node.access.hidden != 0)) return;
+        const labelled = node.label.len != 0;
+        if (!in_text and (labelled or node.tag == .text) and out.items.len != 0 and !std.ascii.isWhitespace(out.items[out.items.len - 1]))
+            try out.append(self.alloc, ' ');
+        if (labelled) return out.appendSlice(self.alloc, node.label);
+        if (node.tag == .text) try out.appendSlice(self.alloc, node.text_content);
+        for (node.children.items) |id| {
+            const child = self.getNode(id) orelse continue;
+            try self.appendDescription(child, in_text or node.tag == .text, include_hidden, out);
+        }
+    }
+
+    fn syncDescriptions(self: *Core) !void {
+        var scratch: std.ArrayList(u8) = .empty;
+        defer scratch.deinit(self.alloc);
+        for (self.descriptions.keys(), self.descriptions.values()) |id, *desc| {
+            const node = self.getNodeMut(id) orelse continue;
+            scratch.clearRetainingCapacity();
+            if (self.getNode(desc.target)) |target| {
+                // Detached regions can outlive their presence in the tree.
+                var root = target;
+                while (root.parent) |pid| root = self.getNode(pid) orelse break;
+                if (root.id == ops.ROOT_ID or self.surfaces.contains(root.id))
+                    try self.appendDescription(target, false, target.access.hidden != 0, &scratch);
+            }
+            const text = std.mem.trimEnd(u8, scratch.items, &std.ascii.whitespace);
+            const next = if (text.len > 0) text else desc.own;
+            if (std.mem.eql(u8, desc.resolved, next)) continue;
+            const copy = try self.alloc.dupe(u8, next);
+            self.alloc.free(desc.resolved);
+            desc.resolved = copy;
+            node.description_dirty = true;
+            node.events_dirty = true;
+        }
+        self.descriptions_dirty = false;
+    }
+
     fn applyOp(self: *Core, op: ops.Op, items: *std.ArrayList(mount.MountItem), owned_strings: *std.ArrayList([]u8)) !void {
+        if (self.descriptions.count() != 0) switch (op) {
+            .insert, .remove, .delete, .set_text, .set_label => self.descriptions_dirty = true,
+            .set_accessibility => |a| if (a.field == .hidden) {
+                self.descriptions_dirty = true;
+            },
+            else => {},
+        };
         switch (op) {
             .editor => |update| {
                 const node = self.getNode(update.id) orelse return;
@@ -1239,6 +1308,7 @@ pub const Core = struct {
             .delete => |del| {
                 self.choices_dirty = true;
                 const node = self.getNodeMut(del.id) orelse return;
+                if (self.descriptions.fetchSwapRemove(del.id)) |entry| entry.value.deinit(self.alloc);
                 if (node.parent == null) _ = self.surfaces.swapRemove(del.id);
                 if (self.test_ids != null) try self.setTestId(del.id, "");
                 if (self.themed.count() != 0) try self.bindTheme(del.id, null);
@@ -1380,6 +1450,10 @@ pub const Core = struct {
                     self.markLayoutDirtyForNode(pid);
                 }
             },
+            .describe_by => |link| {
+                if (self.getNode(link.id) == null or (link.target == 0 and !self.descriptions.contains(link.id))) return;
+                (try self.descriptionFor(link.id)).target = link.target;
+            },
             .set_label => |op_label| {
                 const node = self.getNodeMut(op_label.id) orelse return;
                 if (op_label.value) {
@@ -1392,10 +1466,10 @@ pub const Core = struct {
                     return;
                 }
                 if (op_label.description) {
+                    const desc = try self.descriptionFor(op_label.id);
                     const next = try self.alloc.dupe(u8, op_label.text);
-                    if (node.pending_description) |old| self.alloc.free(old);
-                    node.pending_description = next;
-                    node.events_dirty = true;
+                    self.alloc.free(desc.own);
+                    desc.own = next;
                     return;
                 }
                 if (std.mem.eql(u8, node.label, op_label.text)) return;
@@ -1945,13 +2019,13 @@ pub const Core = struct {
                 node.label_dirty = false;
                 break :label bytes;
             } else null;
-            // The description only travels to the platform, unlike the
-            // label also used by Core selectors. Transfer it once.
-            const description = node.pending_description;
-            if (description) |bytes| {
+            const description = if (node.description_dirty) description: {
+                const bytes = try self.alloc.dupe(u8, self.descriptions.get(id).?.resolved);
+                errdefer self.alloc.free(bytes);
                 try owned_strings.append(self.alloc, bytes);
-                node.pending_description = null;
-            }
+                node.description_dirty = false;
+                break :description bytes;
+            } else null;
             try items.append(self.alloc, .{ .events = .{
                 .id = id,
                 .mask = node.event_mask,

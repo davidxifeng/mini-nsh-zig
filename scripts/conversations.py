@@ -123,7 +123,9 @@ with tempfile.TemporaryDirectory() as temp:
                 "--await-native", "5000", "--expect-input", "chat-input Hello 桜",
                 "--press-id", "open-settings", "--advance-ms", "350", "--expect-text", "Settings",
                 "--expect-dialog", '{"role":"dialog"}', "--fill-id", "settings-temperature 3", "--press", "Save",
-                "--expect-text", "Enter a number between 0 and 2.", "--press", "Cancel",
+                "--expect-text", "Enter a number between 0 and 2.",
+                "--expect-accessibility", 'settings-temperature {"invalid":true,"description":"Enter a number between 0 and 2."}',
+                "--press", "Cancel",
                 "--advance-ms", "350", "--expect-dialog", '{"role":"none"}', "--expect-input", "chat-input Hello 桜")
             # Sakura stages picked files, while Finder drops keep their original localPath.
             attachments = [p.read_bytes() for p in (data / "attachments").iterdir()]

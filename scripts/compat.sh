@@ -81,6 +81,7 @@ run_case tests/compat/AccessibleGroups.tsx --viewport 340x260 \
   --press-id disable --expect-accessibility 'orb {"focusable":false}' \
   --expect-accessibility 'details {"element":false}' --press-id disable \
   --expect-accessibility 'details {"element":true,"children":1}' --expect-accessibility 'orb {"focusable":true}'
+run_case tests/compat/DescribedBy.tsx --viewport 360x320   --expect-accessibility 'field {"description":"Enter amount EUR","label":"Amount"}'   --expect-accessibility 'advance {"description":"Enter amount EUR"}' --press-id advance   --expect-accessibility 'field {"description":"Use a decimal USD"}' --press-id advance   --expect-accessibility 'field {"description":"Updated","label":"Amount"}'   --expect-accessibility 'advance {"description":""}' --press-id advance   --expect-accessibility 'field {"description":"Range 0–2"}' --press-id advance   --expect-accessibility 'field {"description":"Updated"}'
 run_case tests/compat/Accessibility.tsx --viewport 360x320 \
   --expect-accessibility 'heading {"role":"AXHeading","label":"Closed","element":true}' \
   --expect-accessibility 'icon {"hidden":true}' --expect-accessibility 'hint {"hidden":false}' \

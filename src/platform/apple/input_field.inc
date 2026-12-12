@@ -310,6 +310,7 @@ static void configure_input_area(NshHostView *v) {
         area.string = field.stringValue;
         area.selectedRange = NSMakeRange(area.string.length,0);
         area.accessibilityLabel = field.accessibilityLabel;
+        area.accessibilityHelp = field.accessibilityHelp;
         area.delegate = v;
         field.hidden = YES;
         scroll.documentView = area;
@@ -317,6 +318,7 @@ static void configure_input_area(NshHostView *v) {
         [v addSubview:scroll];
     } else if (!multi && v.inputArea) {
         field.stringValue = v.inputArea.string;
+        field.accessibilityHelp = v.inputArea.accessibilityHelp;
         v.inputArea.delegate = nil;
         [v.inputArea.enclosingScrollView removeFromSuperview];
         v.inputArea = nil;

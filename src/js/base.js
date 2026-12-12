@@ -16,7 +16,7 @@ function forward(node, props, key) {
 export function Input(props) {
   const node = element("input");
   if ("tooltip" in props) __tooltip(node,() => props.tooltip,props);
-  for (const key of ["testID", "role","accessibilityState","accessibilityElementsHidden","accessibilityDescription","accessibilityLabel", "onContextMenu", "onFileDragEnter", "onFileDragLeave", "onFileDrop", "disabled", "style", "placeholder", "maxLength",
+  for (const key of ["testID", "role","accessibilityState","accessibilityElementsHidden","accessibilityDescription","accessibilityDescribedBy","accessibilityLabel", "onContextMenu", "onFileDragEnter", "onFileDragLeave", "onFileDrop", "disabled", "style", "placeholder", "maxLength",
                      "hoverStyle", "activeStyle", "focusStyle", "disabledStyle",
                      "submitBehavior", "readonly", "autoCorrect", "multiline", "onContentSizeChange", "onCompositionChange", "onPaste", "pasteBehavior", "pasteMaxSize", "autoFocus", "onFocus", "onBlur"])
     forward(node, props, key);
@@ -35,7 +35,7 @@ export function Input(props) {
 function root(props, classes, style) {
   const node = createView();
   if ("tooltip" in props) __tooltip(node,() => props.tooltip,props);
-  for (const key of ["testID", "desktop", "role","accessible","focusable","onFocus","onBlur","accessibilityState","accessibilityElementsHidden","accessibilityDescription","accessibilityLabel", "onContextMenu", "onFileDragEnter", "onFileDragLeave", "onFileDrop", "disabled", "hoverStyle", "activeStyle", "focusStyle", "disabledStyle", "ref"])
+  for (const key of ["testID", "desktop", "role","accessible","focusable","onFocus","onBlur","accessibilityState","accessibilityElementsHidden","accessibilityDescription","accessibilityDescribedBy","accessibilityLabel", "onContextMenu", "onFileDragEnter", "onFileDragLeave", "onFileDrop", "disabled", "hoverStyle", "activeStyle", "focusStyle", "disabledStyle", "ref"])
     forward(node, props, key);
   if (classes) bindProp(node, "class", classes);
   else forward(node, props, "class" in props ? "class" : "className");
@@ -419,6 +419,7 @@ export function Dialog(props) {
     prop(layer, "autoFocus", props.autoFocus !== false);
     forward(layer, props, "accessibilityLabel");
     forward(layer, props, "accessibilityDescription");
+    forward(layer, props, "accessibilityDescribedBy");
     const attempt = (reason, flag) => batch(() => {
       props.onCancel?.();
       if (props[flag] === false || dismissed()) return;

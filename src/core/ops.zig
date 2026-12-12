@@ -620,6 +620,7 @@ pub const Op = union(enum) {
     slider: @import("slider.zig").Update,
     slider_part: struct { id: NodeId, role: @import("slider.zig").Role },
     set_label: struct { id: NodeId, text: []const u8, description: bool = false, value: bool = false },
+    describe_by: struct { id: NodeId, target: NodeId },
     request_focus: NodeId,
     set_accessibility: struct { id: NodeId, field: Accessibility.Field, value: u8 },
     set_window_drag: struct { id: NodeId, enabled: ?bool },

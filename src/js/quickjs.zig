@@ -1447,6 +1447,10 @@ pub const QuickJsRuntime = struct {
         } }) catch {};
     }
 
+    export fn nsh_described_by(userdata: ?*anyopaque, id: u32, target: u32) void {
+        fromPtr(userdata).core.pushOp(.{ .describe_by = .{ .id = id, .target = target } }) catch {};
+    }
+
     export fn nsh_accessibility_label(userdata: ?*anyopaque, id: u32, value: [*]const u8, len: usize, kind: u8) void {
         fromPtr(userdata).core.pushOp(.{ .set_label = .{ .id = id, .text = value[0..len], .description = kind == 1, .value = kind == 2 } }) catch {};
     }

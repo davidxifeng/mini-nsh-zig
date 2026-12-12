@@ -527,6 +527,47 @@ test "engine: dedicated engine thread isolates core/quickjs and coalesces events
     try testing.expectEqual(@as(f32, 430), eng.core.viewport.w);
 }
 
+test "described-by publishes only changed help and ignores detached regions" {
+    const alloc = testing.allocator;
+    var te = core.mount.MockTextEngine{};
+    var rec = RecordingSink.init(alloc);
+    defer rec.deinit(te.engine());
+    var eng = try core.engine.Engine.init(alloc, .{ .w = 320, .h = 200 }, te.engine(), rec.sink());
+    defer eng.deinit();
+    const root = core.ops.ROOT_ID;
+    const field = try eng.ui.view(root, .{});
+    const hint = try eng.ui.text(root, "Required", .{});
+    try eng.core.pushOp(.{ .describe_by = .{ .id = field, .target = hint } });
+    _ = try eng.commitAndSubmit();
+    const expectHelp = struct {
+        fn check(batch: *const core.mount.MountBatch, id: u32, expected: ?[]const u8) !void {
+            var found = false;
+            for (batch.items) |item| {
+                if (item != .events or item.events.id != id) continue;
+                try testing.expect(!found and expected != null);
+                try testing.expectEqualStrings(expected.?, item.events.description.?);
+                found = true;
+            }
+            try testing.expectEqual(expected != null, found);
+        }
+    }.check;
+    try expectHelp(rec.lastBatch(), field, "Required");
+    try eng.core.setDisplays("[]");
+    try eng.core.pushOp(.{ .set_label = .{ .id = field, .description = true, .text = "Fallback" } });
+    try eng.core.pushOp(.{ .set_label = .{ .id = hint, .text = "Required" } });
+    _ = try eng.commitAndSubmit();
+    try expectHelp(rec.lastBatch(), field, null);
+    try eng.core.pushOp(.{ .remove = .{ .id = hint } });
+    _ = try eng.commitAndSubmit();
+    try expectHelp(rec.lastBatch(), field, "Fallback");
+    try eng.core.pushOp(.{ .insert = .{ .parent = root, .child = hint } });
+    _ = try eng.commitAndSubmit();
+    try expectHelp(rec.lastBatch(), field, "Required");
+    try eng.core.pushOp(.{ .delete = .{ .id = field } });
+    _ = try eng.commitAndSubmit();
+    try testing.expectEqual(0, eng.core.descriptions.count());
+}
+
 test "state styles: hover/focus/active/disabled precedence with zero relayout" {
     const alloc = testing.allocator;
     var mock_te = core.mount.MockTextEngine{};
