@@ -141,6 +141,8 @@ pub fn main(init: std.process.Init) !void {
     }
 
     var plan = ui_test.Plan{};
+    var viewport_w: f32 = 560;
+    var viewport_h: f32 = 520;
     defer plan.steps.deinit(alloc);
     var recorder = core.trace.Recorder{};
     var trace: ?*core.trace.Recorder = null;
@@ -159,6 +161,14 @@ pub fn main(init: std.process.Init) !void {
         } else if (std.mem.eql(u8, args[i], "--trace")) {
             trace = &recorder;
         } else if (std.mem.eql(u8, args[i], "--headless")) {
+            plan.headless = true;
+        } else if (std.mem.eql(u8, args[i], "--viewport")) {
+            if (i + 1 >= args.len) return error.MissingTestArgument;
+            i += 1;
+            const sep = std.mem.indexOfScalar(u8, args[i], 'x') orelse return error.InvalidViewport;
+            viewport_w = @floatFromInt(try std.fmt.parseInt(u16, args[i][0..sep], 10));
+            viewport_h = @floatFromInt(try std.fmt.parseInt(u16, args[i][sep + 1 ..], 10));
+            if (viewport_w == 0 or viewport_h == 0) return error.InvalidViewport;
             plan.headless = true;
         } else if (ui_test.Step.option(args[i])) |tag| {
             if (i + 1 >= args.len) return error.MissingTestArgument;
@@ -342,8 +352,8 @@ pub fn main(init: std.process.Init) !void {
         defer alloc.free(bytes);
         if (trace != null) core.trace.build(start, if (bytecode_path != null) "read" else if (failure != null) "failed" else "compile", bytes.len);
 
-        const width: f32 = 560;
-        const height: f32 = 520;
+        const width = viewport_w;
+        const height = viewport_h;
 
         var apple_te = macos.AppleTextEngine{};
         const backend = try plan.backend(

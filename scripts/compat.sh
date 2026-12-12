@@ -40,23 +40,39 @@ run_case tests/compat/Reactive.tsx \
 
 # Optional read-only checkout of longbridge/nsh. Mount the single exported
 # case directly and replay its original steps, skipping gallery navigation.
-if [[ -n "${NSH_ROOT:-}" ]]; then
-  core="$NSH_ROOT/tests/compat/cases/core"
-  cat "$core/core-reactive.tsx" > "$tmp/reference.tsx"
-  printf '\nimport {mount} from "nsh"; mount(App);\n' >> "$tmp/reference.tsx"
-  steps=()
+run_reference() {
+  local name=$1 entry=$2 count=$3 file="$tmp/$1.tsx"
+  local steps=()
+  cat "$core/$name.tsx" > "$file"
+  printf '\nimport {mount} from "nsh"; mount(%s);\n' "$entry" >> "$file"
   while IFS= read -r line; do
     case "$line" in
-      'tap id:case-core-reactive'|'covers '*|'') ;;
+      "tap id:case-$name"|'covers '*|'# '*|'') ;;
       'tap id:'*) steps+=(--press-id "${line#tap id:}") ;;
       'expect '*) steps+=(--expect-text "${line#expect }") ;;
       'absent '*) steps+=(--expect-absent "${line#absent }") ;;
+      'frame id:'*)
+        local frame=${line#frame id:}
+        # Four rows at CoreText's integral line height place the box 1pt below
+        # the reference simulator. Keep its x, width and height exact.
+        if [[ $name == context && $frame == box\ * ]]; then
+          read -r id x y w h <<< "$frame"
+          frame="$id $x $y~1 $w $h"
+        fi
+        steps+=(--expect-frame "$frame") ;;
       *) echo "Unknown reference step $line" >&2; exit 1 ;;
     esac
-  done < <(awk '/^# core-reactive$/ { active=1; next } /^# core-/ { active=0 } active' "$core/script.txt")
-  if (( ${#steps[@]} < 46 )); then
-    echo "Incomplete core-reactive case in $core/script.txt" >&2
+  done < <(awk -v name="$name" '$0=="# "name { active=1; next } /^# (core-|context$)/ { active=0 } active' "$core/script.txt")
+  if (( ${#steps[@]} < count * 2 )); then
+    echo "Incomplete $name case in $core/script.txt" >&2
     exit 1
   fi
-  run_case "$tmp/reference.tsx" "${steps[@]}"
+  run_case "$file" --viewport 390x844 "${steps[@]}"
+}
+
+if [[ -n "${NSH_ROOT:-}" ]]; then
+  core="$NSH_ROOT/tests/compat/cases/core"
+  run_reference core-reactive App 23
+  run_reference core-templates CoreTemplates 8
+  run_reference context App 10
 fi

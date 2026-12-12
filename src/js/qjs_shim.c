@@ -1,6 +1,10 @@
 #include "qjs_shim.h"
 #include "quickjs.h"
 
+#ifdef __APPLE__
+#include <CoreFoundation/CFLocale.h>
+#include <CoreFoundation/CFString.h>
+#endif
 #include <ctype.h>
 #include <math.h>
 #include <stdio.h>
@@ -46,6 +50,7 @@ struct NshQjsRuntime {
     JSClassID template_class_id;
     // Borrowed from a provider or captured callback during its synchronous call.
     JSValue scope;
+    JSValue locale;
     uint32_t next_context;
     int callback_failed;
 
@@ -275,6 +280,29 @@ static JSValue js_signal_update(JSContext* ctx, JSValue this_val, int argc, JSVa
         JS_FreeValue(ctx, next);
     }
     return JS_UNDEFINED;
+}
+
+// Resolve lazily per VM. Foundation locale identifiers use underscores
+// and can carry calendar or currency preferences after the tag.
+static JSValue js_nsh_locale(JSContext* ctx, JSValue self, int argc, JSValue* argv) {
+    NshQjsRuntime* rt = get_rt(ctx);
+    if (JS_IsUndefined(rt->locale)) {
+        char tag[256] = {0};
+#ifdef __APPLE__
+        CFLocaleRef locale = CFLocaleCopyCurrent();
+        if (locale) {
+            if (!CFStringGetCString(CFLocaleGetIdentifier(locale), tag, sizeof(tag), kCFStringEncodingUTF8))
+                tag[0] = 0;
+            CFRelease(locale);
+        }
+#endif
+        tag[strcspn(tag, "@.")] = 0;
+        for (char* p = tag; *p; p++) if (*p == '_') *p = '-';
+        JSValue value = JS_NewString(ctx, tag[0] ? tag : "und");
+        if (JS_IsException(value)) return value;
+        rt->locale = value;
+    }
+    return JS_DupValue(ctx, rt->locale);
 }
 
 static JSValue js_nsh_signal(JSContext* ctx, JSValue this_val, int argc, JSValue* argv) {
@@ -607,6 +635,12 @@ static void parse_style_obj(JSContext* ctx, JSValue obj, NshJsStyle* st) {
         JS_FreeValue(ctx, v);
     }
 
+    float flex;
+    if (read_f32_prop(ctx, obj, "flex", &flex)) {
+        st->has_flex_grow = st->has_flex_shrink = 1;
+        st->flex_grow = fmaxf(flex, 0);
+        st->flex_shrink = flex == 0 ? 0 : flex < 0 ? -flex : 1;
+    }
     if (read_f32_prop(ctx, obj, "flexGrow", &st->flex_grow)) st->has_flex_grow = 1;
     if (read_f32_prop(ctx, obj, "flexShrink", &st->flex_shrink)) st->has_flex_shrink = 1;
     if (read_dim_prop(ctx, obj, "width", &st->width_kind, &st->width)) st->has_width = 1;
@@ -1972,6 +2006,7 @@ NshQjsRuntime* qjs_rt_create(const NshJsHostCallbacks* cbs, void* userdata, size
     NshQjsRuntime* rt = (NshQjsRuntime*)calloc(1, sizeof(NshQjsRuntime));
     if (!rt) return NULL;
     rt->scope = JS_NULL;
+    rt->locale = JS_UNDEFINED;
     rt->cbs = *cbs;
     rt->userdata = userdata;
 
@@ -2027,6 +2062,7 @@ void qjs_rt_destroy(NshQjsRuntime* rt) {
         JS_FreeValue(rt->ctx, rt->handlers[i].fn);
     }
     free(rt->handlers);
+    JS_FreeValue(rt->ctx, rt->locale);
     JS_SetHostPromiseRejectionTracker(rt->js_rt, NULL, NULL);
     finish_rejections(rt, false);
     JS_RunGC(rt->js_rt);

@@ -10,11 +10,13 @@ pub const Step = union(enum) {
     press: []const u8,
     press_id: []const u8,
     expect_text: []const u8,
+    expect_frame: []const u8,
     expect_absent: []const u8,
 
     pub fn option(arg: []const u8) ?std.meta.Tag(Step) {
         if (std.mem.eql(u8, arg, "--press")) return .press;
         if (std.mem.eql(u8, arg, "--press-id")) return .press_id;
+        if (std.mem.eql(u8, arg, "--expect-frame")) return .expect_frame;
         if (std.mem.eql(u8, arg, "--expect-text")) return .expect_text;
         if (std.mem.eql(u8, arg, "--expect-absent")) return .expect_absent;
         return null;
@@ -59,6 +61,25 @@ pub const Plan = struct {
             const label = switch (step) {
                 inline else => |s| s,
             };
+            if (step == .expect_frame) {
+                var args = std.mem.tokenizeScalar(u8, label, ' ');
+                const id = args.next() orelse return error.InvalidFrame;
+                const node = try find(&eng.core, id, false, true) orelse return error.TestTargetMissing;
+                const f = eng.core.getNode(node).?.last_frame orelse return error.MissingFrame;
+                for ([_]f32{ f.x, f.y, f.w, f.h }) |actual| {
+                    const field = args.next() orelse return error.InvalidFrame;
+                    var parts = std.mem.splitScalar(u8, field, '~');
+                    const expected = try std.fmt.parseFloat(f32, parts.first());
+                    const tolerance = if (parts.next()) |epsilon| try std.fmt.parseFloat(f32, epsilon) else 0.01;
+                    if (parts.next() != null or !std.math.isFinite(tolerance) or tolerance < 0) return error.InvalidFrame;
+                    if (!std.math.isFinite(expected) or !std.math.isFinite(actual) or @abs(actual - expected) > tolerance) {
+                        std.debug.print("[test] expected frame {s}, got {d} {d} {d} {d}\n", .{ label, f.x, f.y, f.w, f.h });
+                        return error.FrameMismatch;
+                    }
+                }
+                if (args.next() != null) return error.InvalidFrame;
+                continue;
+            }
             const match = try find(&eng.core, label, step == .press or step == .press_id, step == .press_id);
             if (step == .expect_absent) {
                 if (match != null) {
@@ -104,7 +125,8 @@ fn find(tree: *const core.Core, label: []const u8, press: bool, by_id: bool) !?o
             node = parent;
         }
         if (target) |id| {
-            if (!press) return id;
+            if (!press and !by_id) return id;
+            if (!press and match != null) return error.AmbiguousFrame;
             if (match != null and match.? != id) {
                 std.debug.print("[test] ambiguous press target '{s}'\n", .{label});
                 return error.AmbiguousPress;

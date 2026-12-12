@@ -148,7 +148,7 @@ zig build -Doptimize=ReleaseFast
 NSH_ROOT=../native-shell ./scripts/compat.sh
 ```
 
-[Compatibility fixtures](tests/compat) check the public export names and function arities, typed TSX and reactive behavior. Each runtime case runs from source and again from a compiled archive with no window. Set `NSH_ROOT` to a local checkout of [Native Shell](https://github.com/longbridge/nsh) to also replay its `core-reactive` script. The runner adds a mount call to a temporary copy and skips the gallery navigation step. It checks that case's text, ID taps and absence assertions. This covers the shared reactive subset only. Other NSH modules, the desktop window model and the full compatibility suite remain outside this check.
+[Compatibility fixtures](tests/compat) check the public export names and function arities, typed TSX and reactive behavior. Each runtime case runs from source and again from a compiled archive with no window. Set `NSH_ROOT` to a local checkout of [Native Shell](https://github.com/longbridge/nsh) to replay `core-reactive`, `core-templates` and `context` at `--viewport 390x844`. The runner adds a mount call to a temporary copy and skips the gallery navigation step. It checks text, taps, absence and parent-relative layout with `--expect-frame "id x y width height"`. A field can specify an absolute point tolerance, e.g. `139~1` for the context box's y coordinate after four lines of CoreText rounding. Both options enable headless execution. The `locale()` API reads a snapshot of the Apple locale per VM. Other NSH modules, the desktop window model and the full compatibility suite remain outside this check.
 
 ## Verification
 

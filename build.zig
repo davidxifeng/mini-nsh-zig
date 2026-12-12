@@ -101,6 +101,7 @@ pub fn build(b: *std.Build) void {
         .strip = true,
         .link_libc = true,
     });
+    if (target.result.os.tag.isDarwin()) quickjs_mod.linkFramework("CoreFoundation", .{});
     quickjs_mod.addIncludePath(b.path("vendor/quickjs"));
     quickjs_mod.addIncludePath(b.path("src/js"));
     quickjs_mod.addIncludePath(headers.getDirectory());

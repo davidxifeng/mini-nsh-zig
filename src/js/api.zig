@@ -24,6 +24,7 @@ fn tag(comptime name: []const u8, host: ?[]const u8, comptime generic: bool) Fun
 
 pub const functions = [_]Function{
     entry("split", 2, "js_nsh_split", "<T extends object, K extends readonly (keyof T)[]>(props: T, keys: K): [Pick<T, K[number]>, Omit<T, K[number]>]"),
+    entry("locale", 0, "js_nsh_locale", "(): string"),
     entry("signal", 1, "js_nsh_signal", "<T>(initial: T): Signal<T>"),
     entry("effect", 1, "js_nsh_effect", "(fn: () => void): void"),
     entry("computed", 1, "js_nsh_computed", "<T>(fn: (previous: T | undefined) => T): Accessor<T>"),

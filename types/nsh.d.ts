@@ -17,6 +17,7 @@ declare module "nsh" {
     flexDirection?: "row" | "column";
     justifyContent?: "flex-start" | "flex-end" | "center" | "space-between" | "space-around" | "space-evenly";
     alignItems?: "auto" | "flex-start" | "flex-end" | "center" | "stretch";
+    flex?: number;
     flexGrow?: number;
     flexShrink?: number;
     width?: Dim;
@@ -157,6 +158,7 @@ declare module "nsh" {
   }
 
   export function split<T extends object, K extends readonly (keyof T)[]>(props: T, keys: K): [Pick<T, K[number]>, Omit<T, K[number]>];
+  export function locale(): string;
   export function signal<T>(initial: T): Signal<T>;
   export function effect(fn: () => void): void;
   export function computed<T>(fn: (previous: T | undefined) => T): Accessor<T>;
