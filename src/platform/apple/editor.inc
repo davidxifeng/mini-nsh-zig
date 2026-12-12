@@ -1,8 +1,21 @@
 // A single TextKit store per editor. Ordinary typing sends a UTF-16 range
 // and its replacement. Marked text stays local to AppKit until committed.
-@class NshCompletionList, NshSyntaxSession;
+@class NshCompletionList, NshSyntaxSession, NshGutter;
+typedef struct NshLines NshLines;
+extern NshLines *nsh_lines_create(void);
+extern void nsh_lines_free(NshLines *);
+extern NSUInteger nsh_lines_count(const NshLines *);
+extern NSUInteger nsh_lines_start(const NshLines *,NSUInteger);
+extern NSUInteger nsh_lines_row(const NshLines *,NSUInteger);
+extern bool nsh_lines_edit(NshLines *,NSUInteger,NSUInteger,const unichar *,NSUInteger);
 @interface NshEditor : NSTextView <NSTextViewDelegate,NSTextStorageDelegate,NshSyntaxClient>
 @property(nonatomic,weak) NshHostView *host;
+@property(nonatomic) NshLines *lines;
+@property(nonatomic,strong) NshGutter *gutter;
+@property(nonatomic) BOOL numbers, guides, highlightRow;
+@property(nonatomic) NSUInteger tabSize;
+@property(nonatomic,copy) NSDictionary *parts;
+- (void)paintGutter;
 @property(nonatomic,copy) NSString *placeholder;
 @property(nonatomic,copy) NSDictionary *baseAttributes;
 @property(nonatomic,copy) NSArray *reportedSelection;
@@ -96,8 +109,18 @@ static NSRange editor_range(NSArray *pair, NSUInteger length) {
 }
 @end
 
+@interface NshGutter : NSView
+@property(nonatomic,weak) NshEditor *editor;
+@end
+@implementation NshGutter
+- (BOOL)isFlipped { return YES; }
+- (void)drawRect:(NSRect)dirty { [self.editor paintGutter]; }
+- (void)scrollWheel:(NSEvent *)event { [self.editor.enclosingScrollView scrollWheel:event]; }
+@end
+
 @implementation NshEditor
 #include "editor_annotations.inc"
+#include "editor_lines.inc"
 - (BOOL)syntaxSuspended { return self.composing || self.transactions || self.hasMarkedText; }
 - (void)configureSyntax:(NSDictionary *)spec {
     BOOL dark = [spec[@"dark"] boolValue];
@@ -205,6 +228,7 @@ static NSRange editor_range(NSArray *pair, NSUInteger length) {
 - (void)textStorage:(NSTextStorage *)storage didProcessEditing:(NSTextStorageEditActions)mask
               range:(NSRange)range changeInLength:(NSInteger)delta {
     if (!(mask & NSTextStorageEditedCharacters)) return;
+    [self indexRange:range removed:range.length-delta];
     [self.syntax edit:range delta:delta];
     if (self.applying) return;
     if (self.changes++ == 0) {
@@ -237,6 +261,8 @@ static NSRange editor_range(NSArray *pair, NSUInteger length) {
 }
 - (void)textDidChange:(NSNotification *)note { [self flushEdit]; }
 - (void)textViewDidChangeSelection:(NSNotification *)note {
+    [self.gutter setNeedsDisplay:YES];
+    if (self.highlightRow) [self setNeedsDisplay:YES];
     if (self.applying || self.composing || self.transactions || self.changes || self.hasMarkedText) return;
     NSArray *ranges = [self selectionOffsets];
     if ([ranges isEqual:self.reportedSelection]) return;
@@ -302,6 +328,7 @@ static NSRange editor_range(NSArray *pair, NSUInteger length) {
     return [super performKeyEquivalent:event];
 }
 - (void)drawRect:(NSRect)dirty {
+    [self drawRowBackgrounds:dirty];
     [super drawRect:dirty];
     [self drawBadges:dirty];
     if (self.ghost.length && !self.hasMarkedText) {
@@ -322,6 +349,7 @@ static NSRange editor_range(NSArray *pair, NSUInteger length) {
     self.needsMetrics = YES;
 }
 - (void)layoutEditor {
+    [self updateGutter];
     NSScrollView *scroll = self.enclosingScrollView;
     NSSize area = scroll.contentSize;
     if (area.width <= 0 || area.height <= 0) return;
@@ -334,6 +362,7 @@ static NSRange editor_range(NSArray *pair, NSUInteger length) {
     self.textContainer.containerSize = NSMakeSize(self.wrapLines ? MAX(1,area.width-2*self.textContainerInset.width) : CGFLOAT_MAX,CGFLOAT_MAX);
 }
 - (void)scrolled:(NSNotification *)note {
+    [self.gutter setNeedsDisplay:YES];
     if (!self.needsMetrics && !self.applying) {
         [self positionSuggestions];
         [self.syntax update:self];
@@ -351,8 +380,8 @@ static NSRange editor_range(NSArray *pair, NSUInteger length) {
     self.lastViewport = clip.bounds;
     self.lastContent = content;
     self.lastNatural = self.naturalHeight;
-    [self send:@{@"metrics":@[@(p.x),@(p.y),@(size.width),@(size.height),
-                               @(content.width),@(content.height),@(self.naturalHeight)]}];
+    [self send:@{@"metrics":@[@(p.x),@(p.y),@(size.width+self.gutter.frame.size.width),@(size.height),
+                               @(content.width+self.gutter.frame.size.width),@(content.height),@(self.naturalHeight)]}];
 }
 - (NSRect)caretRect:(NSUInteger)index {
     NSLayoutManager *manager = self.layoutManager;
@@ -414,6 +443,8 @@ static NSRange editor_range(NSArray *pair, NSUInteger length) {
     if (!self.host) return;
     NSScrollView *scroll = self.enclosingScrollView;
     NSClipView *clip = scroll.contentView;
+    if (self.needsMetrics && self.numbers && self.host.bounds.size.width > [self gutterWidth] &&
+        self.gutter.frame.size.width != [self gutterWidth]) [self layoutEditor];
     if (self.needsMetrics && clip.bounds.size.width > 0) {
         NSLayoutManager *manager = self.layoutManager;
         [manager ensureLayoutForTextContainer:self.textContainer];
@@ -473,6 +504,22 @@ static NSRange editor_range(NSArray *pair, NSUInteger length) {
     NSMutableParagraphStyle *para = [[NSMutableParagraphStyle alloc] init];
     para.minimumLineHeight = MAX(1,MIN(2048,[spec[@"lineHeight"] doubleValue]));
     para.lineBreakMode = NSLineBreakByWordWrapping;
+    self.tabSize = MAX(1,MIN(256,[spec[@"tab"] integerValue]));
+    para.tabStops = @[];
+    para.defaultTabInterval = [@" " sizeWithAttributes:@{NSFontAttributeName:font}].width*self.tabSize;
+    self.numbers = [spec[@"numbers"] boolValue];
+    self.guides = [spec[@"guides"] boolValue];
+    self.highlightRow = [spec[@"highlightRow"] boolValue];
+    self.parts = spec[@"parts"];
+    if (self.numbers || self.guides || self.highlightRow) {
+        if (!self.lines) {
+            self.lines = nsh_lines_create();
+            [self indexRange:NSMakeRange(0,self.string.length) removed:0];
+        }
+    } else {
+        nsh_lines_free(self.lines);
+        self.lines = NULL;
+    }
     self.textContainerInset = NSMakeSize([spec[@"padX"] doubleValue],[spec[@"padY"] doubleValue]);
     NSColor *ink = editor_color(spec[@"color"]) ?: NSColor.textColor;
     self.baseAttributes = @{NSFontAttributeName:font,NSForegroundColorAttributeName:ink,NSParagraphStyleAttributeName:para};
@@ -708,7 +755,7 @@ bool macos_test_editor(NshMacSurface *s, uint32_t node_id, const char *bytes, si
             if (editor_range(arg,NSUIntegerMax-1).location == NSNotFound) return false;
         } else if ([key isEqual:@"span"]) {
             if (![arg isKindOfClass:NSDictionary.class]) return false;
-        } else if ([key isEqual:@"rows"] || [key isEqual:@"labels"] || [key isEqual:@"diagnostics"] || [key isEqual:@"messages"]) {
+        } else if ([key isEqual:@"lines"] || [key isEqual:@"guides"] || [key isEqual:@"activeLines"] || [key isEqual:@"rows"] || [key isEqual:@"labels"] || [key isEqual:@"diagnostics"] || [key isEqual:@"messages"]) {
             if (![arg isKindOfClass:NSArray.class]) return false;
         } else if ([key isEqual:@"holdSyntax"] || [key isEqual:@"parsed"] || [key isEqual:@"active"] || [key isEqual:@"choose"]) {
             if (![arg isKindOfClass:NSNumber.class]) return false;
@@ -738,6 +785,22 @@ bool macos_test_editor(NshMacSurface *s, uint32_t node_id, const char *bytes, si
     if (cmd[@"span"] && !editor_check_span(v,cmd[@"span"])) return false;
     if (cmd[@"choose"] && ![v.suggestions chooseRow:[cmd[@"choose"] integerValue]]) return false;
     if (cmd[@"key"] && ![v completionKey:cmd[@"key"]]) return false;
+    if (cmd[@"lines"] || cmd[@"guides"] || cmd[@"activeLines"]) {
+        NSMutableArray *lines = [NSMutableArray array], *guides = [NSMutableArray array], *activeRows = [NSMutableArray array];
+        [v visitRows:v.visibleRect block:^(NSUInteger row,NSRect line,BOOL first,BOOL active) {
+            if (!first) return;
+            if (v.numbers) [lines addObject:@(row+1)];
+            if (active && v.highlightRow) [activeRows addObject:@(row+1)];
+            [guides addObject:@([v guideCount:row])];
+        }];
+        if ((cmd[@"lines"] && ![lines isEqual:cmd[@"lines"]]) ||
+            (cmd[@"guides"] && ![guides isEqual:cmd[@"guides"]]) ||
+            (cmd[@"activeLines"] && ![activeRows isEqual:cmd[@"activeLines"]])) {
+            fprintf(stderr,"[test] lines %s guides %s active %s\n",lines.description.UTF8String,
+                guides.description.UTF8String,activeRows.description.UTF8String);
+            return false;
+        }
+    }
     if (cmd[@"rows"]) {
         NSMutableArray *labels = [NSMutableArray array];
         if (v.suggestions.superview && !v.suggestions.hidden)

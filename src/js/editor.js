@@ -316,7 +316,15 @@ export function Editor(props) {
   });
   effect(() => {
     if (completion && (!props.completion || props.readOnly || props.disabled)) completion.close();
+    const parts = {};
+    for (const k of ["gutter","lineNumber","activeLineNumber","activeLine","indentGuide"]) {
+      const name = props.classes?.[k], style = props.styles?.[k];
+      if (name || style) parts[k] = {...(name ? editorStyle(name) : null),...style};
+    }
+    const lang = (props.language ?? "").toLowerCase().split(".").pop();
+    const tab = props.tabSize ?? (/^(js|jsx|javascript|ts|tsx|typescript|html|css|scss|json|yaml|yml|vue|svelte|ruby|rb)$/.test(lang) ? 2 : 4);
     const config = {
+      numbers:props.lineNumbers !== false, guides:props.indentGuides !== false, highlightRow:props.activeLine !== false, parts, tab,
       metrics:!!(props.minRows || props.maxRows || props.onScroll),
       size: props.fontSize || 14, lineHeight:lineHeight(), family:props.fontFamily || "",
       readOnly:!!props.readOnly, placeholder:props.placeholder || "", wrap:!!props.softWrap,

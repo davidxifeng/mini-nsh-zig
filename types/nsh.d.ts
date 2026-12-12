@@ -991,6 +991,9 @@ declare module "nsh/base" {
     run(command: EditorCommand): void;
     focus(): void;
   }
+  export type EditorStyles = Partial<Record<"content" | "unnecessaryText" | "deprecatedText" | "gutter" |
+    "lineNumber" | "activeLineNumber" | "activeLine" | "indentGuide", import("nsh").TextStyle>>;
+  export type EditorClasses = Partial<Record<keyof EditorStyles,string>>;
   export interface EditorProps extends Omit<ViewProps, "children" | "ref"> {
     /** NSH contextually types the mount callback with EditorRef. At teardown this runtime
      * also calls it with null. Guard the argument before dereferencing it. */
@@ -1012,15 +1015,17 @@ declare module "nsh/base" {
     onSelectionChange?: (e: {selections: EditorSelection[]}) => void;
     language?: string | null;
     highlighting?: boolean;
-    lineNumbers?: false;
+    lineNumbers?: boolean;
+    tabSize?: number | null;
     folding?: false;
-    indentGuides?: false;
-    activeLine?: false;
+    indentGuides?: boolean;
+    activeLine?: boolean;
     autoClose?: false;
     scrollBeyondLastLine?: false;
     decorations?: EditorDecoration[];
     diagnostics?: EditorDiagnostic[];
-    styles?: Partial<Record<"content" | "unnecessaryText" | "deprecatedText", import("nsh").Style>>;
+    styles?: EditorStyles;
+    classes?: EditorClasses;
     completion?: boolean;
     completionTriggerCharacters?: string[];
     inlineCompletionDelay?: number;

@@ -1152,7 +1152,6 @@ static void apply_frame_immediate(NshHostView* v, NSRect rect) {
     CGFloat w = rect.size.width;
     CGFloat h = rect.size.height;
     if (v.editor) {
-        v.editor.enclosingScrollView.frame = v.bounds;
         [v.editor layoutEditor];
     }
     if (v.textField != nil) {

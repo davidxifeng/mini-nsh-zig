@@ -62,8 +62,15 @@ run_case tests/compat/EditorSearch/App.tsx --viewport 360x260 --expect-text '3/n
   --editor 'code {"select":[0,2]}' --press-id copy --await-native 2500 \
   --editor 'code {"select":[3,5]}' --press-id paste --await-native 2500 \
   --editor 'code {"expect":"🍎 🍎 fé fête\nQ 12 and 34"}'
+run_case tests/compat/EditorLines.tsx --viewport 340x300 \
+  --editor 'lines {"lines":[1,2,3,4,5,6],"guides":[0,1,1,2,0,0],"activeLines":[1]}' \
+  --editor 'wrap {"lines":[1,2],"guides":[1,0]}' --editor 'lines {"select":[3,3],"mark":"字\n"}' \
+  --editor 'lines {"lines":[1,2,3,4,5,6,7],"activeLines":[3]}' --editor 'lines {"insert":"文"}' \
+  --editor 'lines {"lines":[1,2,3,4,5,6],"activeLines":[2]}' --press-id toggle \
+  --editor 'lines {"lines":[],"activeLines":[]}' --editor 'lines {"select":[0,3],"insert":""}' \
+  --press-id toggle --editor 'lines {"lines":[1,2,3,4,5]}'
 run_case tests/compat/EditorLayout.tsx --viewport 360x360 --expect-text '0/60/600' \
-  --press-id end --expect-text '0/540/599/27/29' --expect-text '540/60/600' \
+  --press-id end --editor 'code {"lines":[28,29,30]}' --expect-text '0/540/599/27/29' --expect-text '540/60/600' \
   --press-id jump --expect-text '20/20/true/20' --editor 'code {"selection":[20,20]}' \
   --expect-frame 'grow 0 121 200 20' --editor 'grow {"insert":"a\nb\nc\nd"}' --expect-frame 'grow 0 121 200 60'
 run_case tests/compat/EditorCompletion.tsx --viewport 360x300 \

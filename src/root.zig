@@ -19,7 +19,10 @@ const std = @import("std");
 const testing = std.testing;
 
 comptime {
-    if (@import("builtin").os.tag == .macos) _ = @import("core/syntax.zig");
+    if (@import("builtin").os.tag == .macos) {
+        _ = @import("core/syntax.zig");
+        _ = @import("core/editor_lines.zig");
+    }
 }
 
 const RecordingSink = struct {

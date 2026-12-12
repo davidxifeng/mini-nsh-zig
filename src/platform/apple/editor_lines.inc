@@ -1,0 +1,119 @@
+// The gutter is a sibling of the clip view, so horizontal scrolling never
+// moves it. Use TextKit's actual fragments for both columns, including wraps.
+- (void)dealloc { nsh_lines_free(_lines); }
+- (void)indexRange:(NSRange)range removed:(NSUInteger)removed {
+    if (!self.lines) return;
+    unichar local[512], *buf = local;
+    if (range.length > 512) buf = malloc(range.length*sizeof(unichar));
+    if (buf) [self.string getCharacters:buf range:range];
+    BOOL ok = buf && nsh_lines_edit(self.lines,range.location,removed,buf,range.length);
+    if (buf != local) free(buf);
+    if (!ok) {
+        nsh_lines_free(self.lines);
+        self.lines = NULL;
+    }
+    [self.gutter setNeedsDisplay:YES];
+}
+- (CGFloat)gutterWidth {
+    if (!self.lines || !self.numbers) return 0;
+    NSUInteger digits = 2;
+    for (NSUInteger n = nsh_lines_count(self.lines); n >= 100; n /= 10) digits++;
+    return ceil(digits*[@"0" sizeWithAttributes:self.baseAttributes].width)+14;
+}
+- (void)updateGutter {
+    CGFloat w = MIN([self gutterWidth],MAX(0,self.host.bounds.size.width-1));
+    if (w > 0 && !self.gutter) {
+        self.gutter = [NshGutter new];
+        self.gutter.editor = self;
+        [self.host addSubview:self.gutter];
+    }
+    self.gutter.frame = NSMakeRect(0,0,w,self.host.bounds.size.height);
+    self.gutter.hidden = w == 0;
+    NSRect frame = self.host.bounds;
+    frame.origin.x += w;
+    frame.size.width -= w;
+    if (!NSEqualRects(self.enclosingScrollView.frame,frame)) self.enclosingScrollView.frame = frame;
+    [self.gutter setNeedsDisplay:YES];
+}
+- (NSUInteger)indentAt:(NSUInteger)row {
+    NSString *text = self.string;
+    NSUInteger columns = 0;
+    for (NSUInteger at = nsh_lines_start(self.lines,row); at < text.length; at++) {
+        unichar c = [text characterAtIndex:at];
+        if (c == ' ') columns++;
+        else if (c == '\t') columns += self.tabSize-columns%self.tabSize;
+        else return c == '\n' ? NSNotFound : columns;
+    }
+    return NSNotFound;
+}
+- (NSUInteger)guideCount:(NSUInteger)row {
+    if (!self.guides) return 0;
+    NSUInteger columns = [self indentAt:row];
+    if (columns == NSNotFound) {
+        NSUInteger before = row, after = row, left = NSNotFound, right = NSNotFound;
+        while (before && left == NSNotFound) left = [self indentAt:--before];
+        if (!left || left == NSNotFound) return 0;
+        while (++after < nsh_lines_count(self.lines) && right == NSNotFound) right = [self indentAt:after];
+        columns = right == NSNotFound ? 0 : MIN(left,right);
+    }
+    return columns/self.tabSize;
+}
+- (void)visitRows:(NSRect)area block:(void (^)(NSUInteger,NSRect,BOOL,BOOL))visit {
+    if (!self.lines || NSIsEmptyRect(area)) return;
+    NSLayoutManager *lm = self.layoutManager;
+    NSPoint origin = self.textContainerOrigin;
+    NSRect rect = NSOffsetRect(area,-origin.x,-origin.y);
+    NSRange glyphs = [lm glyphRangeForBoundingRect:rect inTextContainer:self.textContainer];
+    NSMutableIndexSet *active = [NSMutableIndexSet indexSet];
+    for (NSValue *value in self.selectedRanges)
+        [active addIndex:nsh_lines_row(self.lines,NSMaxRange(value.rangeValue))];
+    if (glyphs.length) [lm enumerateLineFragmentsForGlyphRange:glyphs
+        usingBlock:^(NSRect line,NSRect used,NSTextContainer *container,NSRange range,BOOL *stop) {
+            if (!range.length || !NSIntersectsRect(line,rect)) return;
+            NSUInteger at = [lm characterIndexForGlyphAtIndex:range.location];
+            NSUInteger row = nsh_lines_row(self.lines,at);
+            visit(row,NSOffsetRect(line,origin.x,origin.y),at == nsh_lines_start(self.lines,row),[active containsIndex:row]);
+        }];
+    NSRect extra = lm.extraLineFragmentRect;
+    if (NSIntersectsRect(extra,rect)) {
+        NSUInteger row = nsh_lines_count(self.lines)-1;
+        visit(row,NSOffsetRect(extra,origin.x,origin.y),YES,[active containsIndex:row]);
+    }
+}
+- (void)drawRowBackgrounds:(NSRect)dirty {
+    if (!self.highlightRow && !self.guides) return;
+    NSColor *bg = editor_color(self.parts[@"activeLine"][@"backgroundColor"]) ?: [NSColor.labelColor colorWithAlphaComponent:.045];
+    NSColor *guide = editor_color(self.parts[@"indentGuide"][@"backgroundColor"]) ?: NSColor.separatorColor;
+    CGFloat step = self.defaultParagraphStyle.defaultTabInterval;
+    NSRect visible = NSIntersectionRect(self.visibleRect,dirty);
+    [self visitRows:visible block:^(NSUInteger row,NSRect line,BOOL first,BOOL active) {
+        if (active && self.highlightRow) {
+            [bg setFill];
+            NSRectFillUsingOperation(NSMakeRect(visible.origin.x,line.origin.y,visible.size.width,line.size.height),NSCompositingOperationSourceOver);
+        }
+        NSUInteger levels = [self guideCount:row];
+        if (!levels || step <= 0) return;
+        [guide setFill];
+        for (NSUInteger i = MAX(0,floor((NSMinX(visible)-line.origin.x)/step)); i < levels; i++) {
+            CGFloat x = floor(line.origin.x+i*step);
+            if (x >= NSMaxX(visible)) break;
+            NSRectFillUsingOperation(NSMakeRect(x,line.origin.y,1,line.size.height),NSCompositingOperationSourceOver);
+        }
+    }];
+}
+- (void)paintGutter {
+    NSView *g = self.gutter;
+    NSColor *bg = editor_color(self.parts[@"gutter"][@"backgroundColor"]);
+    if (bg) { [bg setFill]; NSRectFill(g.bounds); }
+    NSFont *font = self.baseAttributes[NSFontAttributeName];
+    NSColor *muted = editor_color(self.parts[@"lineNumber"][@"color"]) ?: NSColor.secondaryLabelColor;
+    NSColor *ink = editor_color(self.parts[@"activeLineNumber"][@"color"]) ?: self.textColor;
+    [self visitRows:self.visibleRect block:^(NSUInteger row,NSRect line,BOOL first,BOOL active) {
+        if (!first) return;
+        NSString *s = [NSString stringWithFormat:@"%lu",(unsigned long)row+1];
+        NSDictionary *attrs = @{NSFontAttributeName:font,NSForegroundColorAttributeName:active ? ink : muted};
+        NSSize size = [s sizeWithAttributes:attrs];
+        CGFloat y = [self convertPoint:line.origin toView:g].y;
+        [s drawAtPoint:NSMakePoint(g.bounds.size.width-size.width-7,y+floor((line.size.height-size.height)/2)) withAttributes:attrs];
+    }];
+}
