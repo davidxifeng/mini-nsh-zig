@@ -40,8 +40,11 @@ async function threaded(child: boolean, close: () => void) {
       setTimeout(observe, 5);
       return;
     }
-    if (child) close();
-    else Panel.open("Child", "{}");
+    Calls.deferred(result => {
+      check(result === "deferred Ok(true) Ok(true)", "threaded " + result);
+      if (child) close();
+      else Panel.open("Child", "{}");
+    });
   }
   observe();
 }
@@ -52,6 +55,8 @@ if (host.params.child || host.params.threaded) {
     void threaded(!!host.params.child, () => window.close());
     return null;
   });
+} else if (host.params.deferred) {
+  Calls.deferred(result => insert(1, createText(result)));
 } else if (host.params.denied) {
   void Calls.copy("denied").then(() => { throw Error("unexpected clipboard access"); }, e => {
     check(String(e).includes("denied"), "wrong error");

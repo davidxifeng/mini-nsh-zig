@@ -37,13 +37,15 @@ impl Wake for Notify {
 pub enum Task {
     #[cfg(feature = "module-cx")]
     Op(Option<OpCall>),
+    #[cfg(feature = "module-cx")]
+    Driver(Subscription, module_cx::Driver),
     Async(AsyncTask),
 }
 
 pub struct AsyncTask {
     start: Option<TaskStart>,
     future: Option<ModuleFuture>,
-    notify: Arc<Notify>,
+    notify: Subscription,
 }
 
 impl Task {
@@ -51,12 +53,29 @@ impl Task {
         Self::Async(AsyncTask {
             start: Some(start),
             future: None,
-            notify: Arc::default(),
+            notify: Subscription::default(),
         })
     }
 }
 
-impl Drop for AsyncTask {
+#[derive(Default)]
+pub struct Subscription {
+    notify: Arc<Notify>,
+}
+
+impl Subscription {
+    fn arm(&self, send: WakeFn, userdata: Ptr, id: u64) -> Waker {
+        *self.notify.0.lock().unwrap() = Some(Destination {
+            send,
+            userdata: userdata as usize,
+            id,
+            queued: false,
+        });
+        Waker::from(self.notify.clone())
+    }
+}
+
+impl Drop for Subscription {
     fn drop(&mut self) {
         self.notify.0.lock().unwrap().take();
     }
@@ -89,15 +108,17 @@ pub extern "C" fn poll(
                 let op = op.take().expect("module op polled twice");
                 return Ok(context.ops.run(host, op)?.to_js_value(host)?.into_raw());
             }
+            #[cfg(feature = "module-cx")]
+            Task::Driver(subscription, driver) => {
+                let waker = subscription.arm(send, userdata, id);
+                // A denied command must not disconnect other tasks in this VM.
+                done = false;
+                driver.poll(host, &waker)?;
+                return Ok(host.undefined());
+            }
             Task::Async(task) => task,
         };
-        *task.notify.0.lock().unwrap() = Some(Destination {
-            send,
-            userdata: userdata as usize,
-            id,
-            queued: false,
-        });
-        let waker = Waker::from(task.notify.clone());
+        let waker = task.notify.arm(send, userdata, id);
         let mut cx = Context::from_waker(&waker);
         if let Some(start) = task.start.take() {
             task.future = Some(start());
@@ -131,19 +152,13 @@ mod tests {
         let task = match Task::new(Box::new(|| unreachable!())) {
             Task::Async(task) => task,
             #[cfg(feature = "module-cx")]
-            Task::Op(_) => unreachable!(),
+            _ => unreachable!(),
         };
-        *task.notify.0.lock().unwrap() = Some(Destination {
-            send,
-            userdata: 0,
-            id: 1,
-            queued: false,
-        });
-        let waker = Waker::from(task.notify.clone());
+        let waker = task.notify.arm(send, std::ptr::null_mut(), 1);
         waker.wake_by_ref();
         waker.wake_by_ref();
         assert_eq!(COUNT.load(Ordering::SeqCst), 1);
-        task.notify.0.lock().unwrap().as_mut().unwrap().queued = false;
+        let _ = task.notify.arm(send, std::ptr::null_mut(), 1);
         drop(task);
         std::thread::spawn(move || waker.wake()).join().unwrap();
         assert_eq!(COUNT.load(Ordering::SeqCst), 1);

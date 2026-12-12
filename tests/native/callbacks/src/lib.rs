@@ -50,6 +50,16 @@ impl Calls {
         unsafe { pthread_main_np() == 0 }
     }
 
+    pub fn deferred(callback: Callback<String>, cx: &mut ModuleCx) {
+        let main = cx.run_on_main_thread(|| unsafe { pthread_main_np() == 1 });
+        spawn(async move {
+            let ok = main.await;
+            timer(std::time::Duration::from_millis(20)).await;
+            let second = run_on_main_thread(|| unsafe { pthread_main_np() == 1 }).await;
+            callback.post(format!("deferred {ok:?} {second:?}"));
+        });
+    }
+
     pub fn observed() -> u32 {
         MAIN.load(Ordering::SeqCst)
     }

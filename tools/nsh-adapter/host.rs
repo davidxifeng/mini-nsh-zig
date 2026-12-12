@@ -70,6 +70,15 @@ impl Call {
         (self.api.main_task)(self.ctx, task, finish)
     }
 
+    pub fn background(&self, task: tasks::Task) -> bool {
+        let task = Box::into_raw(Box::new(task)).cast();
+        if (self.api.background)(self.set, task) >= 0 {
+            return true;
+        }
+        tasks::drop_task(task);
+        false
+    }
+
     fn checked(&self, v: JsRaw) -> Result<JsRaw, PropError> {
         if (self.api.kind)(self.ctx, v) == 9 {
             Err(PropError("JS conversion failed".into()))
@@ -214,9 +223,7 @@ impl JsHost for Call {
         callbacks::cleanup(self, f)
     }
     fn start_task(&self, start: TaskStart) {
-        let task = Box::into_raw(Box::new(tasks::Task::new(start))).cast();
-        if (self.api.background)(self.set, task) < 0 {
-            tasks::drop_task(task);
+        if !self.background(tasks::Task::new(start)) {
             panic!("could not schedule native background task");
         }
     }

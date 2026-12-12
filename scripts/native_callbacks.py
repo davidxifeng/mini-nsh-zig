@@ -73,6 +73,8 @@ with tempfile.TemporaryDirectory() as tmp:
             "--await-native", "5000", "--expect-text", "callbacks passed")
         module_source = ops if mode == "--tsx" else allowed
         run(*flags, mode, module_source, "--await-native", "5000", "--expect-text", "module ops passed")
+        run(*flags, mode, module_source, "--host-params", '{"deferred":true}',
+            "--await-text", "3000 deferred Ok(true) Ok(true)")
         run(*flags, mode, module_source, "--app-window", window, "--host-params", '{"threaded":true}',
             "--await-child-close", "5000")
         if mode == "--tsx":

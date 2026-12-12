@@ -14,6 +14,8 @@ The [callback probe](../scripts/native_callbacks.py) loads an NSH module with a 
 
 The [ModuleCx fixture](../tests/native/callbacks/ModuleOps.ts) exercises v5 with both loaders. It uses a private pasteboard to interleave JS and native commands and checks that a failed argument conversion or native panic leaves subsequent calls usable. A panic drops the actions queued by the failed function. In a second run, two hidden windows prove that the module call runs off the main thread and that closures from both engines execute on the main thread in the requested sequence. The adapter lazily creates an NSH dispatcher for these ops because NSH keeps the action list private. No app views are created in that dispatcher. Adapters without context-taking exports omit it.
 
+Each dispatcher has a single background subscription. NSH wakes the VM when spawned work is ready. The earliest outstanding NSH timer arms a Tokio sleep. Idle subscriptions neither poll each frame nor hold up `--await-native`. The fixture awaits two AppKit main-thread results across a timer and posts the answer to JS in both engine threads.
+
 The same probe checks the v4 macOS adapter with real files. The NSH core checks both the app's declared roots and the host's directory grants. A narrow model folder allows a Unicode filename but excludes its sibling, an outside path declared by the app alone and a symlink to that outside path. With either set of grants empty, all four checks fail closed. Both source and archived projects exercise this path.
 
 The [subscription probe](../tests/native/Subscriptions.tsx) in `scripts/extensions.py` loads Sakura's original SQLite wrapper, the Zig bridge and the audio extension. It subscribes to a named in-memory database and checks Unicode payloads, typed bytes, filtering, arrival order, repeated stops and teardown across a conditional remount. The audio listener is attached and stopped without recording. Both probes run from source and again after removing the staged source directory.
@@ -349,7 +351,7 @@ The trace matches the initial commit to offscreen mount 1. Asynchronous work suc
 
 ## Next acceptance checks
 
-1. **Native modules and application services.** Forward ModuleCx dialog replies, asynchronous work and environment changes.
+1. **Native modules and application services.** Forward ModuleCx dialog replies and environment changes.
 2. **Project capabilities.** Extend the existing filesystem tests to cover cancellation and reload. Connect the remaining ambient services used by Sakura. Verify frame restoration and focus when reloading visible windows.
 3. **Desktop workflows.** Complete the base controls and text editing, focus, keyboard shortcuts, selection, IME and accessibility. Verify the settings window, menus and independent surface lifetimes. Keep automated checks offscreen.
 4. **GPU and media.** Verify model-specific cheek deformation, animated colors, playback and live pet gestures. Compare cold mount, scrolling, memory and frame timing with Native Shell on the same Mac.
