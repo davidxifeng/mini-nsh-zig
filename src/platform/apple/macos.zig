@@ -82,6 +82,8 @@ const macos_c = struct {
         opacity: f32,
         pointer_events: u8,
         overflow: u8,
+        user_select: u8,
+        selectable: bool,
         outline: *const ops.Outline,
         transition_ms: u16,
     ) void;
@@ -527,6 +529,8 @@ pub const MacosBackend = struct {
                             vs.style.opacity,
                             @backingInt(vs.style.pointer_events),
                             @backingInt(vs.style.overflow),
+                            @backingInt(vs.style.user_select),
+                            vs.style.selectable,
                             &vs.style.outline,
                             vs.style.transition_ms,
                         );

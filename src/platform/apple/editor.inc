@@ -999,6 +999,7 @@ void macos_editor_update(NshMacSurface *s, uint32_t id, bool value, const char *
 // this batch now see the mounted width, including wrapped, hidden editors.
 void macos_editor_flush(NshMacSurface *s) {
     flush_input_layouts(s);
+    [s->selection refresh];
     if (s->dirtyCode.count) {
         NSSet *code = s->dirtyCode;
         s->dirtyCode = nil;
@@ -1058,6 +1059,8 @@ bool macos_test_editor(NshMacSurface *s, uint32_t node_id, const char *bytes, si
     if (!v) {
         NshHostView *host = s->views[@(node_id)];
         if (host.textField) return test_input(host,cmd);
+        if (cmd[@"selectionText"] || cmd[@"selectionEnabled"] || cmd[@"selectAll"] || cmd[@"dragText"])
+            return test_area_action(host,cmd);
         NSTextView *text = first_text_view(host);
         if (![text isKindOfClass:NshRichView.class]) return false;
         NshRichView *rich = (NshRichView *)text;

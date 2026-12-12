@@ -428,6 +428,7 @@ declare module "nsh" {
     display?: "flex" | "block" | "none";
     flexDirection?: "row" | "column" | "row-reverse" | "column-reverse";
     overflow?: "visible" | "hidden";
+    userSelect?: "auto" | "none" | "text";
     flexWrap?: "nowrap" | "wrap" | "wrap-reverse";
     justifyContent?: "flex-start" | "flex-end" | "center" | "space-between" | "space-around" | "space-evenly";
     alignSelf?: "auto" | "flex-start" | "flex-end" | "center" | "stretch" | "baseline" | "start" | "end" | "self-start" | "self-end" | "normal";
@@ -641,6 +642,7 @@ declare module "nsh" {
   }
 
   export interface ViewProps extends CommonProps {
+    selectable?: boolean;
     desktop?: {windowDrag?:boolean};
     children?: JSX.Element | (() => JSX.Element);
   }

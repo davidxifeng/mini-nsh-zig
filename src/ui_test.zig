@@ -402,12 +402,16 @@ pub const Plan = struct {
                 continue;
             }
             if (step == .select_text) {
-                var fields = std.mem.splitScalar(u8, label, ' ');
-                const name = fields.next() orelse return error.InvalidSelection;
+                const text = std.mem.startsWith(u8, label, "text:\"");
+                const name, const args = if (text)
+                    std.mem.cut(u8, label[6..], "\" ") orelse return error.InvalidSelection
+                else
+                    std.mem.cut(u8, label, " ") orelse return error.InvalidSelection;
+                var fields = std.mem.splitScalar(u8, args, ' ');
                 const offset = try std.fmt.parseInt(u32, fields.next() orelse return error.InvalidSelection, 10);
                 const expected = fields.rest();
                 if (expected.len == 0) return error.InvalidSelection;
-                const id = try find(&eng.core, name, false, true) orelse return error.TestTargetMissing;
+                const id = try find(&eng.core, name, false, !text) orelse return error.TestTargetMissing;
                 const surface = native orelse return error.OffscreenRequired;
                 if (!surface.selectText(id, offset, expected)) return error.NativeSelectionMismatch;
                 continue;

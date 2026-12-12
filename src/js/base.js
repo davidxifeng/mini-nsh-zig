@@ -40,7 +40,7 @@ export function Input(props) {
 function root(props, classes, style) {
   const node = createView();
   if ("tooltip" in props) __tooltip(node,() => props.tooltip,props);
-  for (const key of ["testID", "desktop", "role","accessible","focusable","onFocus","onBlur","accessibilityState","accessibilityElementsHidden","accessibilityDescription","accessibilityDescribedBy","accessibilityLabel", "onContextMenu", "onFileDragEnter", "onFileDragLeave", "onFileDrop", "disabled", "hoverStyle", "activeStyle", "focusStyle", "disabledStyle", "ref"])
+  for (const key of ["testID", "desktop", "selectable", "role","accessible","focusable","onFocus","onBlur","accessibilityState","accessibilityElementsHidden","accessibilityDescription","accessibilityDescribedBy","accessibilityLabel", "onContextMenu", "onFileDragEnter", "onFileDragLeave", "onFileDrop", "disabled", "hoverStyle", "activeStyle", "focusStyle", "disabledStyle", "ref"])
     forward(node, props, key);
   if (classes) bindProp(node, "class", classes);
   else forwardClasses(node, props);

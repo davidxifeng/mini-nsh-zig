@@ -10,7 +10,7 @@
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wdeprecated-declarations"
 
-@class NshOutlineLayer, NshHostView, NshRichView, NshEditor;
+@class NshSelection, NshOutlineLayer, NshHostView, NshRichView, NshEditor;
 @interface NshSlider : NSObject {
 @public
     NshSliderSpec spec;
@@ -36,7 +36,8 @@
 @property (nonatomic, assign) uint8_t tagKind;
 @property (nonatomic, weak) NSView *returnFocus;
 @property (nonatomic, weak) NshHostView *popupOwner;
-@property (nonatomic, assign) uint8_t pointerEvents, overflowMode;
+@property (nonatomic, assign) uint8_t pointerEvents, overflowMode, userSelect;
+@property (nonatomic, assign) BOOL selectableArea;
 @property (nonatomic, weak) NshHostView *activeDialog; // only set on a window root
 @property (nonatomic, assign) NshMacSurface* surfacePtr;
 
@@ -143,6 +144,7 @@ struct NshMacSurface {
     uint32_t touchListeners, popupCount;
     NshTouchEvent touch;
     NSWindow* window;
+    NshSelection *selection;
     NshHostView* root_view;
     __weak NshHostView *eventRoot, *pointerRoot;
     NSPoint lastPointer;
@@ -194,7 +196,10 @@ static NshHostView *key_root(NshMacSurface *surface, NSWindow *window) {
 
 #include "modal_focus.inc"
 #include "editor_syntax.inc"
+static BOOL test_area_selection(NshHostView *host, uint32_t offset, NSString *expected);
+static NshHostView *selection_area(NshHostView *text);
 #include "rich_text.inc"
+#include "selection.inc"
 static void flush_input_layouts(NshMacSurface *s);
 static BOOL test_input(NshHostView *host, NSDictionary *cmd);
 static void commit_input_composition(NshHostView *host);
@@ -912,6 +917,8 @@ uint8_t macos_observe_accessibility(NshMacSurface* surface, NshMacAccessibilityC
 
 void macos_surface_destroy(NshMacSurface* surface) {
     if (!surface) return;
+    [surface->selection clear];
+    surface->selection = nil;
     if (surface->on_displays) {
         [NSNotificationCenter.defaultCenter removeObserver:surface->delegate
             name:NSApplicationDidChangeScreenParametersNotification object:nil];
@@ -1034,6 +1041,7 @@ void macos_view_insert(NshMacSurface* surface, uint32_t parent_id, uint32_t chil
     NshHostView* child = surface->views[@(child_id)];
     if (!parent || !child) return;
 
+    if (surface->selection) selection_changed(surface,child);
     if (child.superview != nil) {
         [child removeFromSuperview];
     }
@@ -1096,9 +1104,11 @@ void macos_view_insert(NshMacSurface* surface, uint32_t parent_id, uint32_t chil
         [targetParent addSubview:child positioned:NSWindowBelow relativeTo:surface->errorOverlay];
     else
         [targetParent addSubview:child];
+    if (surface->selection) selection_changed(surface,child);
 }
 
 static void detach_view(NshMacSurface *surface, NshHostView *v) {
+    if (surface->selection) selection_changed(surface,v);
     NSWindow *window = v.window;
     NshHostView *root = is_dialog(v) ? (NshHostView *)v.superview : nil;
     BOOL restore = v.tagKind == 10 && !surface->offscreen && window.isKeyWindow &&
@@ -1498,6 +1508,7 @@ void macos_view_set_frame(NshMacSurface* surface, uint32_t node_id, float x, flo
     if (!v) return;
     NshSlider *owner = v.sliderPart;
     if (owner && owner->drag.active) return;
+    if (surface->selection) selection_changed(surface,v);
     NSRect target = NSMakeRect((CGFloat)x, (CGFloat)y, (CGFloat)w, (CGFloat)h);
     if (!surface->offscreen && !(surface->accessibility & 1) && transition_ms > 0 && v.hasInitialFrame) {
         v.fromFrame = v.frame;
@@ -1524,6 +1535,7 @@ void macos_view_set_visual(
     float opacity,
     uint8_t pointer_events,
     uint8_t overflow,
+    uint8_t user_select, bool selectable,
     const NshOutline *outline,
     uint16_t transition_ms
 ) {
@@ -1532,6 +1544,10 @@ void macos_view_set_visual(
     if (!v || !v.layer) return;
 
     v.pointerEvents = pointer_events;
+    if (surface->selection && (v.userSelect != user_select || v.selectableArea != selectable))
+        selection_changed(surface,v);
+    v.userSelect = user_select;
+    v.selectableArea = selectable;
     if (v.overflowMode != overflow) {
         v.overflowMode = overflow;
         outline_clip(v);
@@ -1694,6 +1710,7 @@ void macos_view_set_text(
         CFRelease(v.ctFrame);
         v.ctFrame = NULL;
     }
+    if (surface->selection) selection_changed(surface,v);
     v.contentRect = CGRectMake(content_x, content_y, content_w, content_h);
     if (rich) v.axText = nil;
     else {
@@ -2021,6 +2038,7 @@ void macos_view_set_hidden(NshMacSurface* surface, uint32_t node_id, uint8_t hid
     if (!surface || node_id == 1) return;
     NshHostView* v = surface->views[@(node_id)];
     if (!v) return;
+    if (surface->selection) selection_changed(surface,v);
     if (hidden) cancel_touch(surface, v);
     v.hidden = (hidden != 0);
 }

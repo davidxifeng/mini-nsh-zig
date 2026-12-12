@@ -217,6 +217,7 @@ pub const StateStyle = struct {
     }
 };
 
+pub const UserSelect = enum(u8) { unspecified, auto, none, text };
 pub const Overflow = enum(u8) { unspecified, visible, hidden };
 pub const PointerEvents = enum(u8) { inherit, auto, none, box_none, box_only };
 
@@ -249,6 +250,7 @@ pub const Paragraph = extern struct {
 pub const Style = struct {
     pointer_events: PointerEvents = .inherit,
     overflow: Overflow = .unspecified,
+    user_select: UserSelect = .unspecified,
     // Layout
     absolute: ?bool = null,
     // Clockwise from top. Distinguish an unspecified edge from explicit auto.
@@ -355,6 +357,7 @@ pub const Style = struct {
             .opacity = self.opacity,
             .pointer_events = self.pointer_events,
             .overflow = self.overflow,
+            .user_select = self.user_select,
         };
         if (state.hovered) {
             if (self.hover_bg) |v| out.bg = v;
@@ -377,6 +380,7 @@ pub const Style = struct {
 pub const VisualStyle = struct {
     pointer_events: PointerEvents = .inherit,
     overflow: Overflow = .unspecified,
+    user_select: UserSelect = .unspecified,
     bg: ?Color = null,
     border_color: ?Color = null,
     border_width: f32 = 0,
@@ -385,6 +389,8 @@ pub const VisualStyle = struct {
     opacity: f32 = 1,
     transition_ms: u16 = 0,
 
+    selectable: bool = false,
+
     pub fn eql(a: VisualStyle, b: VisualStyle) bool {
         const bg_eq = if (a.bg) |ca| (if (b.bg) |cb| ca.eql(cb) else false) else b.bg == null;
         const bc_eq = if (a.border_color) |ca| (if (b.border_color) |cb| ca.eql(cb) else false) else b.border_color == null;
@@ -392,6 +398,7 @@ pub const VisualStyle = struct {
             bc_eq and std.meta.eql(a.outline, b.outline) and
             a.border_width == b.border_width and
             a.corner_radius == b.corner_radius and
+            a.selectable == b.selectable and a.user_select == b.user_select and
             a.pointer_events == b.pointer_events and a.overflow == b.overflow and
             a.opacity == b.opacity and
             a.transition_ms == b.transition_ms;
@@ -649,6 +656,7 @@ pub const Op = union(enum) {
     describe_by: struct { id: NodeId, target: NodeId },
     request_focus: NodeId,
     set_accessibility: struct { id: NodeId, field: Accessibility.Field, value: u8 },
+    set_selectable: struct { id: NodeId, enabled: bool },
     set_window_drag: struct { id: NodeId, enabled: ?bool },
     set_choice: struct { id: NodeId, role: Choice },
     create_template: struct { id: NodeId, template: *Template },

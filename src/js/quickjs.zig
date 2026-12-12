@@ -414,6 +414,7 @@ const NshJsStyle = extern struct {
     align_self: u8,
     flex_wrap: u8,
     overflow: u8,
+    user_select: u8,
     margin_kind: [4]u8,
     margin: [4]f32,
 
@@ -1326,6 +1327,7 @@ pub const QuickJsRuntime = struct {
         }
         if (js_st.has_flex_grow != 0) style.flex_grow = js_st.flex_grow;
         if (js_st.has_flex_shrink != 0) style.flex_shrink = js_st.flex_shrink;
+        if (js_st.user_select != 0) style.user_select = @fromBackingInt(js_st.user_select);
         if (js_st.overflow != 0) style.overflow = @fromBackingInt(js_st.overflow);
         style.pointer_events = std.enums.fromInt(ops.PointerEvents, js_st.pointer_events) orelse .inherit;
         if (js_st.position != 0) style.absolute = js_st.position == 2;
@@ -1472,6 +1474,10 @@ pub const QuickJsRuntime = struct {
     export fn nsh_set_accessibility(userdata: ?*anyopaque, id: u32, index: u8, value: u8) void {
         const field = std.enums.fromInt(ops.Accessibility.Field, index) orelse return;
         fromPtr(userdata).core.pushOp(.{ .set_accessibility = .{ .id = id, .field = field, .value = value } }) catch {};
+    }
+
+    export fn nsh_selectable(userdata: ?*anyopaque, id: u32, value: bool) void {
+        fromPtr(userdata).core.pushOp(.{ .set_selectable = .{ .id = id, .enabled = value } }) catch {};
     }
 
     export fn nsh_window_drag(userdata: ?*anyopaque, id: u32, value: i8) void {

@@ -270,6 +270,7 @@ static BOOL route_pointer(NshMacSurface *s, NshHostView *root, NSEvent *event) {
             return YES;
         }
     }
+    if (s && route_selection(s,root,event)) return YES;
     if (s && (event.type == NSEventTypeLeftMouseDown || root.windowPress) && route_window_drag(s,root,event)) return YES;
     if (s && (s->touchListeners || s->touch.target)) {
         switch (event.type) {

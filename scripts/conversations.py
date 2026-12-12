@@ -90,6 +90,7 @@ with tempfile.TemporaryDirectory() as temp:
             run(*flags, "--headless", mode, source, "--data-dir", data, "--home-dir", root,
                 "--plugin-dir", root, "--viewport", "1180x780", "--await-native", "5000",
                 "--expect-window-title", "Sakura", "--expect-text", "blossom さくら",
+                "--select-text", 'text:"blossom さくら" 8 さくら',
                 "--fill-id", "sidebar-search blossom", "--advance-ms", "350", "--await-native", "5000",
                 "--expect-text", "Message matches (FTS5)", "--press-id", "fts-hit-m1",
                 "--press-id", "sidebar-new-chat", "--fill-id", "chat-input Hello ",

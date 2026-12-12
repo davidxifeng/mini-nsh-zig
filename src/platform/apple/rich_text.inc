@@ -209,8 +209,10 @@ static NSTextView *first_text_view(NSView *root) {
 }
 bool macos_test_select_text(NshMacSurface *s, uint32_t id, uint32_t offset, const char *bytes, size_t len) {
     if (!s || !s->offscreen) return false;
-    NSTextView *view = first_text_view(s->views[@(id)]);
+    NshHostView *host = s->views[@(id)];
     NSString *expected = [[NSString alloc] initWithBytes:bytes length:len encoding:NSUTF8StringEncoding];
+    if (host.selectableArea || selection_area(host)) return test_area_selection(host,offset,expected);
+    NSTextView *view = first_text_view(host);
     NSRange range = NSMakeRange(offset,expected.length);
     if (!view.selectable || !expected.length || NSMaxRange(range) > view.string.length) return false;
     NSResponder *before = s->window.firstResponder;

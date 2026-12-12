@@ -740,12 +740,14 @@ static void parse_style_obj(JSContext* ctx, JSValue obj, NshJsStyle* st) {
         JS_FreeValue(ctx, v);
     }
     static const char *const directions[] = {"row","column","row-reverse","column-reverse",NULL};
+    static const char *const selection[] = {"auto","none","text",NULL};
     static const char *const clipping[] = {"visible","hidden",NULL};
     static const char *const wraps[] = {"nowrap","wrap","wrap-reverse",NULL};
     static const char *const alignments[] = {"auto","flex-start","flex-end","center","stretch","baseline",
                                              "start","end","self-start","self-end","normal",NULL};
     uint8_t option;
     if (style_enum(ctx,obj,"flexDirection",directions,&st->flex_direction)) st->has_flex_direction = 1;
+    if (style_enum(ctx,obj,"userSelect",selection,&option)) st->user_select = option + 1;
     if (style_enum(ctx,obj,"overflow",clipping,&option)) st->overflow = option + 1;
     if (style_enum(ctx,obj,"flexWrap",wraps,&option)) st->flex_wrap = option + 1;
     if (style_enum(ctx,obj,"alignItems",alignments,&st->align_items)) st->has_align_items = 1;
@@ -1344,6 +1346,7 @@ static void apply_accessibility_state(JSContext *ctx,NshQjsRuntime *rt,uint32_t 
     nsh_set_accessibility(rt->userdata,id,1,state);
 }
 
+extern void nsh_selectable(void *, uint32_t, bool);
 extern void nsh_window_drag(void *, uint32_t, int8_t);
 extern void nsh_list_alignment(void *, uint32_t, bool);
 extern void nsh_list_follow(void *, uint32_t, float, bool);
@@ -1391,6 +1394,8 @@ static void apply_rt_prop(JSContext* ctx, NshQjsRuntime* rt, uint32_t id, const 
         nsh_described_by(rt->userdata,id,target);
     } else if (!strcmp(name,"accessibilityElementsHidden")) {
         nsh_set_accessibility(rt->userdata,id,2,JS_ToBool(ctx,val) > 0);
+    } else if (!strcmp(name, "selectable")) {
+        nsh_selectable(rt->userdata,id,JS_ToBool(ctx,val) > 0);
     } else if (!strcmp(name, "desktop")) {
         JSValue drag = JS_IsObject(val) ? JS_GetPropertyStr(ctx,val,"windowDrag") : JS_UNDEFINED;
         if (JS_IsException(drag)) report_callback_error(ctx,"windowDrag");

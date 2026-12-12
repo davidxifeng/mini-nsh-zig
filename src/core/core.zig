@@ -45,6 +45,7 @@ const Node = struct {
     interaction: ops.InteractionState = .{},
     label: []u8 = &.{},
     label_dirty: bool = false,
+    selectable: bool = false,
     description_dirty: bool = false,
     text_content: []u8 = &.{},
     text_runs: []ops.TextRun = &.{},
@@ -92,6 +93,8 @@ const Node = struct {
             .opacity = self.style.opacity,
             .pointer_events = self.style.pointer_events,
             .overflow = self.style.overflow,
+            .selectable = self.selectable,
+            .user_select = self.style.user_select,
             .transition_ms = self.style.transition_ms,
         };
         const c_states: [4]?ops.StateStyle = if (self.class_parsed) |cp| cp.states else .{ null, null, null, null };
@@ -1525,6 +1528,12 @@ pub const Core = struct {
                 value.* = opt.value;
                 node.events_dirty = true;
             },
+            .set_selectable => |opt| {
+                const node = self.getNodeMut(opt.id) orelse return;
+                if (node.selectable == opt.enabled) return;
+                node.selectable = opt.enabled;
+                node.visual_dirty = true;
+            },
             .set_window_drag => |opt| {
                 const node = self.getNodeMut(opt.id) orelse return;
                 node.event_mask.window_drag = if (opt.enabled) |enabled| if (enabled) .allow else .prevent else .inherit;
@@ -2249,6 +2258,7 @@ pub const Core = struct {
 fn mergeInlineStyle(base: ops.Style, inl: ops.Style) ops.Style {
     var out = base;
     const def = ops.Style{};
+    if (inl.user_select != .unspecified) out.user_select = inl.user_select;
     if (inl.overflow != .unspecified) out.overflow = inl.overflow;
     if (inl.pointer_events != .inherit) out.pointer_events = inl.pointer_events;
     if (inl.absolute) |value| out.absolute = value;

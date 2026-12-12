@@ -81,7 +81,7 @@ typedef struct NshJsStyle {
     float pad_t, pad_r, pad_b, pad_l;
     uint8_t align_self;
     uint8_t flex_wrap;
-    uint8_t overflow;
+    uint8_t overflow, user_select;
     uint8_t margin_kind[4];
     float margin[4];
 

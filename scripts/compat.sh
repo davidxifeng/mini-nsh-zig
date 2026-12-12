@@ -81,6 +81,17 @@ run_case tests/compat/AccessibleGroups.tsx --viewport 340x260 \
   --press-id disable --expect-accessibility 'orb {"focusable":false}' \
   --expect-accessibility 'details {"element":false}' --press-id disable \
   --expect-accessibility 'details {"element":true,"children":1}' --expect-accessibility 'orb {"focusable":true}'
+run_case tests/compat/SelectionArea.tsx --viewport 320x360 \
+  --editor 'card {"selectionEnabled":true,"selectAll":true,"selectionText":"one🌸\n\n桜two\nalpha\tbeta"}' \
+  --editor 'skip {"selectionEnabled":false}' --select-text $'card 3 🌸\n\n桜' \
+  --editor 'card {"dragText":[-5,12,315,43],"selectionText":"one🌸\n\n桜two"}' \
+  --editor 'card {"dragText":[315,43,-5,12],"selectionText":"one🌸\n\n桜two"}' \
+  --press-id toggle --editor 'first {"selectionEnabled":false,"selectionText":""}' \
+  --press-id toggle --editor 'card {"selectionText":""}' --select-text 'first 3 🌸' \
+  --select-text 'single 4 🍎' --select-text 'other 0 Other' \
+  --select-text $'blocks 6 block\n\nNext' --editor 'blocks {"selectionText":"block\n\nNext"}' \
+  --select-text $'stream 4 age\ntwo' --press-id append --editor 'stream {"selectionText":"age\ntwo"}' \
+  --press-id replace --editor 'stream {"selectionText":""}'
 run_case tests/compat/NestedText.tsx --viewport 320x200 \
   --expect-text '声🌸桜音' --expect-text '0 （読む）!' \
   --editor 'caption {"expect":"声🌸桜音","span":{"at":2,"color":"#ff0000","fontSize":18,"alignment":"center"}}' \
@@ -1247,6 +1258,10 @@ if [[ -n "${NSH_ROOT:-}" ]]; then
     --expect-text "Drop: enter 2: file:///tmp/a.txt file:///tmp/b%20c.png [text/plain image/png] leave" \
     --file-drag 'drop {"phase":"drop","items":[{"file":"file:///tmp/c.pdf"},{"url":"https://example.org"}]}' \
     --expect-text "Drop: dropped 1: file:///tmp/c.pdf [application/pdf] links https://example.org leave"
+  cat "$NSH_ROOT/tests/compat/cases/props/props-text-lines.tsx" > "$tmp/text-lines.tsx"
+  printf '\nimport {mount} from "nsh"; mount(App);\n' >> "$tmp/text-lines.tsx"
+  run_case "$tmp/text-lines.tsx" --viewport 480x900 --select-text 'selectable 0 Selectable' \
+    --editor 'plain {"selectionEnabled":false}'
   cat "$NSH_ROOT/tests/compat/cases/props/props-list-follow.tsx" > "$tmp/list-follow.tsx"
   printf '\nimport {mount} from "nsh"; mount(App);\n' >> "$tmp/list-follow.tsx"
   run_case "$tmp/list-follow.tsx" --viewport 480x900 --expect-text 'Feed 0' \

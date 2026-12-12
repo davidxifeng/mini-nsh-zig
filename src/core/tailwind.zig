@@ -151,6 +151,8 @@ fn applyBaseToken(resolver: Resolver, out: *ParsedClasses, tok: []const u8) void
     } else if (std.mem.eql(u8, tok, "hidden")) {
         out.style.display = .none;
         out.has_display = true;
+    } else if (std.mem.cutPrefix(u8, tok, "select-")) |mode| {
+        out.style.user_select = std.meta.stringToEnum(ops.UserSelect, mode) orelse return;
     } else if (std.mem.eql(u8, tok, "overflow-hidden") or std.mem.eql(u8, tok, "overflow-clip")) {
         out.style.overflow = .hidden;
     } else if (std.mem.eql(u8, tok, "overflow-visible")) {
