@@ -67,6 +67,8 @@ Computed values are read-only accessors. The calculation receives the previous r
 
 Use `const Theme = context(defaultTheme)` and `<Theme.Provider value={theme()}><Heading /></Theme.Provider>` to share a value. Descendants call `Theme()` to read the nearest value. The [Counter heading](examples/counter/Heading.tsx) follows theme changes across module boundaries.
 
+Native elements also accept `ref`. Pass a callback or a signal such as `const field = signal<NodeRef | null>(null)` to `<Input ref={field} />`. The reference exposes a read-only node ID. Unmounting clears it to `null` and leaves a newer signal assignment intact. Platform methods such as focus and selection are still pending.
+
 ## UI tests without taking focus
 
 ```sh

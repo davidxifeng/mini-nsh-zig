@@ -1511,3 +1511,41 @@ test "tsx: context providers shadow, restore and retain scopes for events and ef
     try testing.expectEqualStrings("default-12", eng.core.getNode(6).?.text_content);
     try testing.expectEqualStrings("light-inner", eng.core.getNode(7).?.text_content);
 }
+
+test "tsx: signal and callback refs clear on disposal without erasing newer mounts" {
+    const alloc = testing.allocator;
+    var te = core.mount.MockTextEngine{};
+    var rec = RecordingSink.init(alloc);
+    defer rec.deinit(te.engine());
+    const eng = try core.engine.Engine.init(alloc, .{ .w = 240, .h = 320 }, te.engine(), rec.sink());
+    defer eng.deinit();
+    const rt = try js.quickjs.QuickJsRuntime.init(alloc, &eng.ui);
+    defer rt.deinit();
+    const code = try tsx.compile(alloc,
+        \\import { signal, mount, Text, Input, View, If, insert, createText, ROOT_ID } from "nsh";
+        \\const showA = signal(true), showB = signal(false);
+        \\const field = signal(null), refs = { field }, log = [];
+        \\mount(() => (
+        \\  <View>
+        \\    <If when={showA()}>
+        \\      <View ref={node => log.push(node ? "mounted" : "removed")}>
+        \\        <Input ref={refs.field} />
+        \\      </View>
+        \\    </If>
+        \\    <If when={showB()}><Text ref={field}>B</Text></If>
+        \\  </View>
+        \\));
+        \\const first = field().id;
+        \\showB.set(true);
+        \\const second = field().id;
+        \\showA.set(false);
+        \\log.push(first !== second && field().id === second);
+        \\showB.set(false);
+        \\log.push(field() === null);
+        \\insert(ROOT_ID, createText(log.join(",")));
+    );
+    defer alloc.free(code);
+    try rt.evalModule("refs.js", code);
+    _ = try eng.commitAndSubmit();
+    try testing.expectEqualStrings("mounted,removed,true,true", eng.core.getNode(eng.ui.next_id - 1).?.text_content);
+}

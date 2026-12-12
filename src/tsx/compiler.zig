@@ -654,7 +654,7 @@ const Parser = struct {
             try out.print(self.alloc, "(() => {{\n  const _el{d} = __rt.element(\"{s}\");\n", .{ id, prim });
 
             for (attrs.items) |attr| {
-                if (isEventAttr(attr.name) or attr.is_string) {
+                if (isEventAttr(attr.name) or attr.is_string or std.mem.eql(u8, attr.name, "ref")) {
                     try out.print(self.alloc, "  __rt.prop(_el{d}, \"{s}\", {s});\n", .{ id, attr.name, attr.value_expr });
                 } else if (isZeroArgArrow(attr.value_expr)) {
                     try out.print(self.alloc, "  __rt.bindProp(_el{d}, \"{s}\", {s});\n", .{ id, attr.name, attr.value_expr });
@@ -736,7 +736,7 @@ const Parser = struct {
                     item_h_expr = attr.value_expr;
                 } else if (std.mem.eql(u8, attr.name, "overscan")) {
                     overscan_expr = attr.value_expr;
-                } else if (isEventAttr(attr.name) or attr.is_string) {
+                } else if (isEventAttr(attr.name) or attr.is_string or std.mem.eql(u8, attr.name, "ref")) {
                     try out.print(self.alloc, "  __rt.prop(_el{d}, \"{s}\", {s});\n", .{ id, attr.name, attr.value_expr });
                 } else if (isZeroArgArrow(attr.value_expr)) {
                     try out.print(self.alloc, "  __rt.bindProp(_el{d}, \"{s}\", {s});\n", .{ id, attr.name, attr.value_expr });

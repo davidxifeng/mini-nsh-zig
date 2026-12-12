@@ -74,7 +74,12 @@ declare module "nsh" {
   export function batch<T>(fn: () => T): T;
   export function mount(root: () => JSX.Element): void;
 
+  export interface NodeRef {
+    readonly id: number;
+  }
+  export type Ref = Signal<NodeRef | null> | ((node: NodeRef | null) => void);
   export interface ViewProps {
+    ref?: Ref;
     class?: string;
     style?: Style;
     hoverStyle?: StateStyle;
@@ -87,12 +92,14 @@ declare module "nsh" {
   }
 
   export interface TextProps {
+    ref?: Ref;
     class?: string;
     style?: Style;
     children?: string | number | Array<string | number>;
   }
 
   export interface InputProps {
+    ref?: Ref;
     class?: string;
     style?: Style;
     focusStyle?: StateStyle;
@@ -111,6 +118,7 @@ declare module "nsh" {
   }
 
   export interface ScrollProps {
+    ref?: Ref;
     class?: string;
     style?: Style;
     onScroll?: (offsetY: number, viewportHeight: number) => void;
@@ -118,6 +126,7 @@ declare module "nsh" {
   }
 
   export interface ImageProps {
+    ref?: Ref;
     class?: string;
     style?: Style;
     src: string;
@@ -125,6 +134,7 @@ declare module "nsh" {
   }
 
   export interface OverlayProps {
+    ref?: Ref;
     class?: string;
     style?: Style;
     children?: JSX.Element | JSX.Element[] | null;
@@ -137,6 +147,7 @@ declare module "nsh" {
   }
 
   export interface ListProps<T> {
+    ref?: Ref;
     class?: string;
     style?: Style;
     of: T[];

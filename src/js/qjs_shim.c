@@ -1019,12 +1019,51 @@ static void apply_rt_prop(JSContext* ctx, NshQjsRuntime* rt, uint32_t id, const 
     }
 }
 
+// Refs expose stable node identity without passing platform pointers into JS.
+// Cleanup runs before the VM is released. A reused signal belongs to the
+// most recent mount, so an older node must not clear its replacement.
+static JSValue clear_node_ref(JSContext* ctx, JSValue self, int argc, JSValue* argv, int magic, JSValue* data) {
+    NshSignalData* sig = JS_GetOpaque(data[0], get_rt(ctx)->signal_class_id);
+    JSValue empty = JS_NULL;
+    if (!sig) return JS_Call(ctx, data[0], JS_UNDEFINED, 1, &empty);
+    if (!JS_IsStrictEqual(ctx, sig->value, data[1])) return JS_UNDEFINED;
+    return js_signal_set(ctx, data[0], 1, &empty);
+}
+
+static JSValue set_node_ref(JSContext* ctx, uint32_t id, JSValue target) {
+    if (JS_IsUndefined(target) || JS_IsNull(target)) return JS_UNDEFINED;
+    NshQjsRuntime* rt = get_rt(ctx);
+    NshSignalData* signal = JS_GetOpaque(target, rt->signal_class_id);
+    if (!signal && !JS_IsFunction(ctx, target)) return JS_ThrowTypeError(ctx, "ref expects a signal or callback");
+    JSValue node = JS_NewObject(ctx);
+    if (JS_IsException(node)) return node;
+    if (JS_DefinePropertyValueStr(ctx, node, "id", JS_NewUint32(ctx, id), JS_PROP_ENUMERABLE) < 0) {
+        JS_FreeValue(ctx, node);
+        return JS_EXCEPTION;
+    }
+    JSValue data[] = { target, node };
+    JSValue clear = JS_NewCFunctionData(ctx, clear_node_ref, 0, 0, 2, data);
+    JSValue result = JS_EXCEPTION;
+    if (!JS_IsException(clear) && !JS_IsException(js_nsh_cleanup(ctx, JS_UNDEFINED, 1, &clear))) {
+        uint8_t previous = rt->cbs.set_tracking(rt->userdata, 0);
+        result = signal ? js_signal_set(ctx, target, 1, &node) : JS_Call(ctx, target, JS_UNDEFINED, 1, &node);
+        rt->cbs.set_tracking(rt->userdata, previous);
+    }
+    JS_FreeValue(ctx, node);
+    JS_FreeValue(ctx, clear);
+    return result;
+}
+
 static JSValue js_rt_prop(JSContext* ctx, JSValue this_val, int argc, JSValue* argv) {
     NshQjsRuntime* rt = get_rt(ctx);
     uint32_t id = 0;
     if (argc < 3 || JS_ToUint32(ctx, &id, argv[0])) return JS_EXCEPTION;
     const char* name = JS_ToCString(ctx, argv[1]);
     if (!name) return JS_EXCEPTION;
+    if (!strcmp(name, "ref")) {
+        JS_FreeCString(ctx, name);
+        return set_node_ref(ctx, id, argv[2]);
+    }
     apply_rt_prop(ctx, rt, id, name, argv[2]);
     JS_FreeCString(ctx, name);
     return JS_UNDEFINED;
