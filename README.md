@@ -148,6 +148,12 @@ Declare `capabilities.fs.read` and `capabilities.fs.write` separately in `nsh.js
 
 The limits follow NSH at 8 MiB per write, 64 MiB per read and in flight, 1,024 outstanding calls and 10,000 names per directory. The JS heap limit may constrain large results further. Failures reject with a code and path. Run the headless [compatibility suite](scripts/compat.sh) for permission, binary, link and shutdown tests.
 
+## Platform and accessibility
+
+Import `platform` from `nsh` or `nsh/device`. On macOS, `platform.select(spec)` tries `macos`, `desktop`, `native`, then `default`. Only `undefined` continues the search. The platform version is a major.minor string.
+
+`reduceMotion()` and `screenReaderEnabled()` from `nsh` or `nsh/accessibility` track separate signals. Interactive windows observe macOS accessibility settings. Reduced motion disables frame and visual transitions. Use `motion-safe:` and `motion-reduce:` on utility classes. Headless and offscreen tests start with both flags off. [Environment tests](tests/compat/Environment.tsx) simulate changes with `--reduce-motion on` and `--screen-reader on` without changing system preferences.
+
 ## Clipboard and external links
 
 Import `Clipboard` and `openUrl` from `nsh`, or use `nsh/clipboard` and `nsh/device`. Clipboard supports text, text with an HTML fragment, images, presence checks and local file URL reads. Image reads snapshot the pasteboard on the main thread and return a data URI with pixel dimensions. A serial worker converts TIFF to PNG and encodes the URI. The runtime limits concurrent image reads to four per VM and encoded image input to 48 MiB. The JS heap can impose a smaller limit. External links resolve to `{ opened: boolean }`. Interactive windows send commands with the next committed mount and route replies back to the requesting engine generation.
@@ -208,9 +214,11 @@ Use `--resize 900x600` to change the logical viewport in a headless test and `--
 
 ## Behavioral controls
 
+[Tabs and radio groups](tests/compat/Choices.tsx) from `nsh/base` use controlled values. `Tab` calls `onPress`, and an unchecked `Radio` calls `onChange({checked: true})`. The app passes the new `selected` or `checked` state back. `Tabs.orientation` and `RadioGroup.axis` restrict arrow navigation to horizontal or vertical. Otherwise both pairs of arrows wrap through enabled items. Tabs also support Home and End. Supply `indicatorClass` or `indicatorStyle` on `Tabs` for a highlight that follows the selected tab using the current layout. The indicator supports axis insets, margins and cross-axis size. General absolute positioning remains incomplete.
+
 `nsh/base` includes a single-line `Input`. It emits `onChange({value})`, `onSubmit({text})`, `onFocus()` and `onBlur()`. Use `submitBehavior="submit"` to keep focus on Return. The original `nsh.Input` still supplies a string to its change callback. See the [input fixture](tests/compat/Input.tsx).
 
-The other controls are `Button`, controlled `Switch` and `Progress`. See the [interaction fixture](tests/compat/Base.tsx). Style each part from the app. `Switch` emits `{ checked }` and the application owns the new state. `Progress` clamps its determinate percentage to 0–100. `Button` accepts literal labels, selected styles and nested components. Disabled controls suppress presses. Keyboard traversal, accessibility semantics and press down/up callbacks are still pending.
+`Button`, controlled `Switch` and `Progress` accept app-defined styling. See the [interaction fixture](tests/compat/Base.tsx). Style each part from the app. `Switch` emits `{ checked }` and the application owns the new state. `Progress` clamps its determinate percentage to 0–100. `Button` accepts literal labels, selected styles and nested components. Disabled controls suppress presses. Keyboard traversal, accessibility semantics and press down/up callbacks are still pending.
 
 ## Project themes
 
@@ -235,6 +243,7 @@ zig build run -- --headless --tsx examples/Counter.tsx --expect-text "Count: 0" 
 - Headless and offscreen scripts start with `performance.now()` at zero. `Date.now()` and the no-argument Date constructor use the same clock with a fixed UTC origin of January 1, 2024. Interactive launches keep the native wall clock. `--advance-ms 200` visits all deadlines through 200 ms from the current time, including promise jobs. `--advance-ms 0` runs pending zero-delay timers. No wall-clock sleep or OS input is needed.
 - `--next-frame` advances the script clock by 1/60 second, delivers animation frame callbacks and enables paced overscan from startup and advances one simulated frame at this step. Without it, synchronous tests and benchmarks populate the full buffer immediately. `--expect-offset "feed 120"` checks the vertical scroll offset in points.
 - `--key mod+f` and `--repeat-key mod+f` resolve a shortcut against the current app focus. They never inject keys into macOS. [Keymap tests](tests/compat/Keymap.tsx) cover precedence, editing exceptions, auto-repeat, owner cleanup and explicit unbinding. Import `keymap` from `nsh` or `nsh/keymap`. The callback and record overloads of `bind` and macOS `label` are implemented. Named actions and context predicates are pending. Interactive macOS windows match a mounted binding table locally before AppKit dispatch. Marked text stays with the input method. An offscreen `--smoke-test` also checks the mounted table with locally constructed NSEvents without installing a monitor or posting system events.
+- `--focus-id a --key right` exercises group navigation in the engine. Offscreen tests also check the mounted AppKit target. `--expect-label "a Option a"` verifies the explicit accessibility label, and `--expect-frame "indicator:track 4 2 40 28"` checks the selected indicator's frame within the tab list.
 - `--focus-id query --fill-id "query text" --submit-id query --expect-input "query text" --blur-id query` sends app events to single-line inputs by test ID. These steps do not target the OS keyboard or change the active window. Both headless and offscreen modes suppress native autoFocus.
 - `--await-native 3000` waits up to three seconds for native tasks and their promise continuations. It sleeps until a worker wakes the engine, leaves virtual time unchanged and fails on timeout. Use `--advance-ms` separately for JavaScript timers.
 - `--scroll-id "variable 45"` sends a vertical scroll to a mounted List or Scroll using an absolute offset in points. The test runner clamps it to the content extent. A frame selector can walk up from text, e.g. `--expect-frame 'parent:parent:text:"V0" 0 0 560 20'`.

@@ -23,7 +23,7 @@ The [application probes](../scripts/macos_apps.py) copy source modules into temp
 
 | Project | Verified in isolation | First unresolved import in App.tsx graph |
 | --- | --- | --- |
-| Sakura | ASIST Pop theme, controls and original duplex logger with isolated file roots and virtual time | `livliv-nsh-native` in `src/services/avatar.ts` |
+| Sakura | ASIST Pop theme, original SegmentedControl with label checks, Button, Progress and duplex logger with isolated file roots and virtual time | `livliv-nsh-native` in `src/services/avatar.ts` |
 | LivLiv Studio | SVG icon pixels in two appearances, packaged voice assets, StageDirector timed reactions and Unicode subtitles | `livliv-nsh-native` in `src/avatar/state.ts` |
 | mymd | Preference writes and reads through the original prefs.ts, debounced library search with a test vault, SVG tint and raster logo, light and dark palette | `stoatmd/native` in `src/ui/appLogo.ts` |
 
@@ -40,11 +40,13 @@ python3 scripts/macos_apps.py --entries --native "$plugin" --native "$bridge" \
 
 | Entry | Modules | Missing module/export pairs | Affected imports |
 | --- | ---: | ---: | ---: |
-| Sakura | 168 | 38 | 83 |
-| LivLiv Studio | 53 | 8 | 9 |
-| mymd | 83 | 16 | 25 |
+| Sakura | 168 | 32 | 61 |
+| LivLiv Studio | 53 | 5 | 6 |
+| mymd | 83 | 11 | 15 |
 
-These counts describe the sibling checkouts at the time of this probe. The import check reports each affected file and binding. Multiple apps reference the same exports, including keymap, Picker, Clipboard, Shader, gpuView, Tabs and Slider.
+These counts describe the sibling checkouts at the time of this probe. The import check reports each affected file and binding. The three graphs now have 82 unresolved import sites, down from 117. LivLiv still needs `Picker`, `Shader`, `gpuView`, `Slider` and `displays`, all shared with Sakura. Sakura also needs animation, audio and desktop APIs. Its original segmented control runs in isolation from source and a detached archive.
+
+The [compatibility suite](../scripts/compat.sh) covers local key bindings, clipboard and link permissions, platform selection, reactive accessibility settings, controlled tabs and radio groups. The [offscreen checks](../scripts/ci.sh) exercise AppKit's mounted keyboard targets and labels. Clipboard and URL tests stay isolated. Live VoiceOver announcements, the system key-view loop, spring timing and interactions with other applications still need interactive validation.
 
 ```sh
 plugin=$(python3 scripts/build_native.py ../mymd)
@@ -52,7 +54,7 @@ python3 scripts/native_apps.py "$plugin"
 zig-out/bin/mini-nsh-zig --native "$plugin" --check-imports ../mymd/App.tsx
 ```
 
-The initial check with the native plugin found 29 uses of 17 missing exports in 83 source, resource and built-in JS modules. The runtime gaps were `Clipboard`, `keymap` and `openUrl` in `nsh`, `Menu` in `nsh/desktop` and 13 controls in `nsh/base`. The single-line Input implementation reduced this to 25 uses of 16 missing exports. The search probe now fills an actual `nsh/base` input to drive mymd’s debounced search. The command returns a failure until all named imports resolve. The two native probes also run this check before their runtime assertions.
+mymd’s unresolved imports are `Menu` in `nsh/desktop` and ten controls in `nsh/base`, including `Editor`, `TextView`, dialogs, menus and resizable panels. The search probe fills a real `nsh/base` input to drive debounced search. The import check returns a failure until all named imports resolve.
 
 Sakura imports LivLiv's stage and views from a sibling checkout. Use the libraries built in the [extension probe](../README.md#native-macos-extensions) and grant the exact package root. The import check walks the graph without launching the application.
 
