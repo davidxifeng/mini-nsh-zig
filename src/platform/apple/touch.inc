@@ -29,6 +29,12 @@ static NshHostView *test_root(NshMacSurface *s, uint32_t id) {
     return window && window.contentView == root && !window.visible && !window.keyWindow ? root : nil;
 }
 
+static void remember_pointer(NshMacSurface *s, NshHostView *root, NSPoint page) {
+    s->eventRoot = root;
+    s->pointerRoot = root;
+    s->lastPointer = page;
+}
+
 // A secondary click targets one listener, with coordinates relative to
 // that listener. Preserve native field editing menus inside a parent row.
 static BOOL sample_context(NshMacSurface *s, NshHostView *root, NshTouchEvent *e) {
@@ -102,7 +108,9 @@ static void cancel_touch(NshMacSurface *s, NshHostView *subtree) {
 
 uint8_t macos_test_touch(NshMacSurface *surface, uint32_t id, NshTouchEvent *event) {
     NshHostView *root = test_root(surface,id);
-    return root && (event->phase == NshContextMenu ? sample_context(surface,root,event) : sample_touch(surface,root,event));
+    if (!root) return 0;
+    remember_pointer(surface,root,NSMakePoint(event->page_x,event->page_y));
+    return (event->phase == NshContextMenu ? sample_context(surface,root,event) : sample_touch(surface,root,event));
 }
 
 // A desktop popup has no transparent click catcher. Inspect the same
@@ -124,6 +132,7 @@ extern void nsh_macos_outside(void *,uint32_t);
 uint32_t macos_test_click(NshMacSurface *s,uint32_t id,float x,float y,uint32_t *outside,uint32_t *link) {
     NshHostView *root = test_root(s,id);
     if (!root) return 0;
+    remember_pointer(s,root,NSMakePoint(x,y));
     NshHostView *hit = host_at_root(s, root, NSMakePoint(x,y));
     *outside = outside_popup(s,root,hit);
     for (NSView *view = hit; view; view = view.superview) {
@@ -141,8 +150,11 @@ uint32_t macos_test_click(NshMacSurface *s,uint32_t id,float x,float y,uint32_t 
 }
 
 static BOOL route_pointer(NshMacSurface *s, NshHostView *root, NSEvent *event) {
-    if (s && s->popupCount && (event.type == NSEventTypeLeftMouseDown || event.type == NSEventTypeRightMouseDown)) {
-        NSPoint point = [root convertPoint:event.locationInWindow fromView:nil];
+    BOOL down = event.type == NSEventTypeLeftMouseDown || event.type == NSEventTypeRightMouseDown;
+    if (s && (down || event.type == NSEventTypeLeftMouseUp || event.type == NSEventTypeLeftMouseDragged))
+        remember_pointer(s,root,[root convertPoint:event.locationInWindow fromView:nil]);
+    if (s && s->popupCount && down) {
+        NSPoint point = s->lastPointer;
         uint32_t outside = outside_popup(s, root, host_at_root(s,root,point));
         if (outside) {
             nsh_macos_outside(s->userdata,outside);

@@ -129,6 +129,8 @@ struct NshMacSurface {
     NshTouchEvent touch;
     NSWindow* window;
     NshHostView* root_view;
+    __weak NshHostView *eventRoot, *pointerRoot;
+    NSPoint lastPointer;
     __weak NshShell *shell;
     __weak NSView* errorOverlay;
     NSMutableDictionary<NSNumber*, NshHostView*>* views;
@@ -754,6 +756,7 @@ static uint8_t shortcutKey(NSEvent *event) {
 }
 
 static uint64_t matchKey(NshMacSurface *surface, NshHostView *root, NSEvent *event, BOOL editing, BOOL control, BOOL covered) {
+    surface->eventRoot = root;
     if (!surface->on_key) return 0;
     uint8_t key = shortcutKey(event);
     if (!key) return 0;
@@ -871,6 +874,8 @@ void macos_surface_destroy(NshMacSurface* surface) {
     surface->views = nil;
     surface->errorOverlay = nil;
     surface->shell = nil;
+    surface->eventRoot = nil;
+    surface->pointerRoot = nil;
     surface->root_view = nil;
     surface->window = nil;
     free(surface);

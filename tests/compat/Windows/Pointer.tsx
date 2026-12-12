@@ -1,6 +1,6 @@
 import { mount, signal, View, Text } from "nsh";
 import { Popover } from "nsh/base";
-import { Window, currentWindow } from "nsh/desktop";
+import { Window, currentWindow, Menu } from "nsh/desktop";
 
 const event = signal("Start");
 function Page() {
@@ -16,7 +16,10 @@ function Page() {
       onTouchStart={e => event.set(id+" start "+e.locationX+"/"+e.locationY)}
       onTouchMove={e => event.set(id+" move "+e.locationX+"/"+e.locationY)}
       onTouchEnd={() => event.set(id+" end")}
-      onContextMenu={e => event.set(id+" context "+e.pagePosition.x+"/"+e.pagePosition.y)}/>
+      onContextMenu={e => {
+        event.set(id+" context "+e.pagePosition.x+"/"+e.pagePosition.y);
+        void Menu.popup([{label:"Choose", onSelect:() => event.set(id+" menu")}]);
+      }}/>
     <If when={id === "main"}>
       <Text testID="launch" onPress={() => Window.open(Page, {id:"panel",kind:"panel",title:"Tools",
         activate:false,defaultSize:{width:320,height:300}})}>Show panel</Text>

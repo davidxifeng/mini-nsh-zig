@@ -14,7 +14,7 @@ extern fn macos_shell_test(session: *anyopaque, data: [*]const u8, len: usize, e
 extern fn macos_set_menu(session: *?*anyopaque, surface: *anyopaque, kind: u8, data: [*]const u8, len: usize, ctx: *const Context, batch: *const core.mount.MountBatch) void;
 extern fn macos_menus_close(session: *anyopaque) void;
 extern fn macos_menu_key(session: *anyopaque, key: u8, mods: u8, editing: bool) bool;
-extern fn macos_test_menu(session: *anyopaque, data: [*]const u8, len: usize, choose: bool) bool;
+extern fn macos_test_menu(session: *anyopaque, root: u32, data: [*]const u8, len: usize, choose: bool) bool;
 
 export fn nsh_menu_chosen(ctx: *const Context, tag: u32) void {
     ctx.engine.postSurfaceEvent(ctx.generation, .{ .desktop_reply = .{ .id = ctx.id, .menu = tag, .status = 1, .value = "" } });
@@ -86,10 +86,10 @@ pub const Service = struct {
         return self.private and macos_menu_key(self.menus orelse return false, stroke.key, stroke.mods, editing);
     }
 
-    pub fn testMenu(self: *Service, json: []const u8, choose: bool) !void {
+    pub fn testMenu(self: *Service, root: u32, json: []const u8, choose: bool) !void {
         if (!self.private) return error.OffscreenRequired;
         const session = self.menus orelse return error.NoMenu;
-        if (!macos_test_menu(session, json.ptr, json.len, choose)) return error.MenuMismatch;
+        if (!macos_test_menu(session, root, json.ptr, json.len, choose)) return error.MenuMismatch;
     }
 
     pub fn answerAlert(self: *Service, json: []const u8) !bool {

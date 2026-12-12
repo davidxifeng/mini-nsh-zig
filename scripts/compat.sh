@@ -499,7 +499,10 @@ run_case tests/compat/Windows/Pointer.tsx --click-id launch --expect-desktop '{"
   --click-id main-item --expect-text "main selected" --click-id main-target --expect-no-id main-popup \
   --touch "start id:panel-target 10 5" --expect-text "panel start 10/5" \
   --touch "move 28 60" --expect-text "panel move 28/60" --touch end --expect-text "panel end" \
-  --touch "context id:panel-target 10 5" --expect-text "panel context 30/145"
+  --touch "context id:panel-target 10 5" --expect-text "panel context 30/145" \
+  --expect-menu 'id:panel {"popup":true,"x":30,"y":145,"path":["Choose"]}' \
+  --choose-menu 'id:panel {"popup":true,"path":["Choose"]}' --expect-text "panel menu" \
+  --touch "context id:main-target 8 9" --choose-menu '{"popup":true,"x":28,"y":149,"path":["Choose"]}' --expect-text "main menu"
 
 run_case tests/compat/Windows/Dialogs.tsx --press "Open side" --expect-desktop '{"window":"side"}' \
   --expect-dialog '{"role":"none"}' --expect-dialog 'id:side {"role":"dialog","label":"Side"}' \

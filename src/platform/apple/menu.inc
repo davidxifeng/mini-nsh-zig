@@ -14,7 +14,7 @@ extern void nsh_menu_chosen(const NshMacRequest *ctx, uint32_t tag);
 - (BOOL)validateMenuItem:(NSMenuItem *)item {
     if (!_live) return NO;
     if (NSApp.currentEvent.type == NSEventTypeKeyDown && [item.representedObject[@"skipEditing"] boolValue]) {
-        NSResponder *r = self.window.firstResponder;
+        NSResponder *r = (_popup ? self.window : NSApp.keyWindow).firstResponder;
         if ([r isKindOfClass:NSTextView.class] || [r isKindOfClass:NSTextField.class]) return NO;
     }
     return YES;
@@ -166,28 +166,36 @@ static void end_popup(NshMenus *session, BOOL notify) {
 
 static void present_popup(NshMenus *session, NshMacSurface *s, NSDictionary *options, NshMenuTarget *target, const void *batch) {
     end_popup(session, NO);
+    NshHostView *content = s->eventRoot ?: s->root_view;
+    target.window = content.window;
     target.popup = YES;
     session.popupTarget = target;
     NSMenu *menu = build_menu(options[@"rows"], @"", target, s->offscreen, 0, batch);
     NSDictionary *point = options[@"point"];
-    if (!menu || !menu.numberOfItems || (point && (![point isKindOfClass:NSDictionary.class] ||
+    if (!target.window || !menu || !menu.numberOfItems || (point && (![point isKindOfClass:NSDictionary.class] ||
         ![point[@"x"] isKindOfClass:NSNumber.class] || ![point[@"y"] isKindOfClass:NSNumber.class]))) {
         end_popup(session,YES);
         return;
     }
     session.popup = menu;
     session.location = point ? NSMakePoint([point[@"x"] doubleValue],[point[@"y"] doubleValue])
-        : [s->root_view convertPoint:s->window.mouseLocationOutsideOfEventStream fromView:nil];
+        : s->pointerRoot == content ? s->lastPointer
+        : s->offscreen ? NSZeroPoint : [content convertPoint:target.window.mouseLocationOutsideOfEventStream fromView:nil];
     if (s->offscreen) return;
-    // AppKit runs a nested event loop during tracking. Never enter it
-    // inside a commit, or retain a surface pointer across the dispatch.
-    __weak NSView *root = s->root_view;
-    dispatch_async(dispatch_get_main_queue(), ^{
-        NSView *view = root;
+    // AppKit tracks in a nested run loop. Keep the main dispatch queue
+    // free for commits (including a close or replacement during tracking).
+    __weak NshHostView *root = content;
+    __weak NshWindowDelegate *owner = s->delegate;
+    [NSRunLoop.mainRunLoop performInModes:@[NSRunLoopCommonModes] block:^{
+        NshHostView *view = root;
         if (session.popupTarget != target) return;
-        if (view.window) [menu popUpMenuPositioningItem:nil atLocation:session.location inView:view];
-        if (session.popupTarget == target) end_popup(session,YES);
-    });
+        if (view.window && view.window == target.window)
+            [menu popUpMenuPositioningItem:nil atLocation:session.location inView:view];
+        if (session.popupTarget == target) {
+            if (view) cancel_touch(owner.surface,view);
+            end_popup(session,YES);
+        }
+    }];
 }
 
 void macos_menus_close(void *owner) {
@@ -296,13 +304,18 @@ static bool test_menu_item(NSMenu *menu, NSDictionary *test, bool choose) {
     return !choose || test_menu_choose(item);
 }
 
-bool macos_test_menu(void *owner, const uint8_t *bytes, size_t len, bool choose) {
+bool macos_test_menu(void *owner, uint32_t root, const uint8_t *bytes, size_t len, bool choose) {
     NshMenus *session = (__bridge NshMenus *)owner;
     if (!session.offscreen) return false;
     NSDictionary *test = alert_json(bytes,len);
     if (test[@"performed"]) return !choose && session.performed && session.performed == menu_role(test[@"performed"]);
     BOOL popup = [test[@"popup"] isEqual:@YES];
     NSMenu *menu = popup ? session.popup : session.bar;
+    if (popup && menu) {
+        NSWindow *window = session.popupTarget.window;
+        if (window.visible || window.keyWindow || ![window.contentView isKindOfClass:NshHostView.class] ||
+            ((NshHostView *)window.contentView).nodeId != root) return false;
+    }
     if (popup && [test[@"dismiss"] isEqual:@YES] && menu && choose) {
         end_popup(session,YES);
         return true;
