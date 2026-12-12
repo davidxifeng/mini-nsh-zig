@@ -2,7 +2,7 @@
 // Bind only host properties a control actually uses. Never spread children
 // into the view or read their getters twice.
 import { createView, createText, effect, context, signal, cleanup, batch, keymap, createAnimatedValue, reduceMotion } from "nsh";
-import { bindProp, element, prop, insert, slider, each, cond, resizePanels, splitter, showAlert } from "nsh:rt";
+import { bindProp, element, prop, insert, slider, each, cond, popup, popupInfo, resizePanels, splitter, showAlert } from "nsh:rt";
 
 function forward(node, props, key) {
   const d = Object.getOwnPropertyDescriptor(props, key);
@@ -626,6 +626,46 @@ export function Sheet(props) {
         progress.timing(entering ? 1 : 0,options).then(() => complete(token,entering));
       }
     });
+  });
+  return owner;
+}
+
+const sides = ["top","bottom","left","right"];
+const alignments = ["start","center","end"];
+
+// The trigger stays in normal flow. Only the positioned branch is
+// recreated when opened. Geometry follows the anchor in Core.
+export function Popover(props) {
+  const owner = element("region");
+  const state = popupState(props);
+  const trigger = props.trigger;
+  if (trigger) {
+    prop(trigger,"onPress",() => state.request(!state.open(),"triggerPress"));
+    insert(owner,trigger);
+  }
+  cond(owner, state.open, () => {
+    const box = element("popup");
+    insert(owner,box);
+    forward(box,props,"testID");
+    if ("popupClass" in props) bindProp(box,"class",() => props.popupClass);
+    if ("popupStyle" in props) bindProp(box,"style",() => props.popupStyle);
+    dismissOnEscape(state);
+    prop(box,"__outside",() => state.cancel("pressOutside","closeOnPressOutside"));
+    effect(() => popup(box,trigger ?? 0,props.anchor?.id ?? trigger ?? 0,
+      sides.indexOf(props.placement ?? "bottom"),alignments.indexOf(props.align ?? "center"),
+      props.offset ?? 0,props.margin ?? 0));
+    let opened = false;
+    if ("onOpen" in props || "onClose" in props || "onPosition" in props) {
+      prop(box,"onLayout",({bounds}) => {
+        if (!opened) {
+          opened = true;
+          props.onOpen?.();
+        }
+        if (props.onPosition) props.onPosition({bounds,...popupInfo(box)});
+      });
+      cleanup(() => { if (opened) props.onClose?.(); });
+    }
+    content(box,props.children);
   });
   return owner;
 }

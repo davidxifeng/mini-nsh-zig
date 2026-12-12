@@ -620,6 +620,26 @@ pub const QuickJsRuntime = struct {
         qjs_rt_splitter(fromPtr(ptr).qjs, event.id, @backingInt(event.action));
     }
 
+    export fn nsh_popup(userdata: ?*anyopaque, id: u32, trigger: u32, anchor: u32, side: u8, alignment: u8, offset: f32, margin: f32) void {
+        const cfg: core.popup.Config = .{
+            .id = id,
+            .trigger = trigger,
+            .anchor = anchor,
+            .side = std.enums.fromInt(core.popup.Side, side) orelse .bottom,
+            .alignment = std.enums.fromInt(core.popup.Align, alignment) orelse .center,
+            .gap = if (std.math.isFinite(offset)) offset else 0,
+            .margin = if (std.math.isFinite(margin)) margin else 0,
+        };
+        fromPtr(userdata).core.pushOp(.{ .popup = cfg }) catch {};
+    }
+
+    export fn nsh_popup_info(userdata: ?*anyopaque, id: u32, available: *[2]f32) u8 {
+        const entry = fromPtr(userdata).core.popups.get(id) orelse return 255;
+        const pos = entry.position orelse return 255;
+        available.* = .{ pos.available.w, pos.available.h };
+        return @backingInt(pos.side);
+    }
+
     export fn nsh_splitter(userdata: ?*anyopaque, id: u32, vertical: bool, min: f64, max: f64, value: f64) void {
         fromPtr(userdata).core.pushOp(.{ .splitter = .{ .id = id, .vertical = vertical, .min = min, .max = max, .value = value } }) catch {};
     }
@@ -845,6 +865,7 @@ pub const QuickJsRuntime = struct {
             7 => .region,
             8 => .dialog,
             9 => .alert_dialog,
+            10 => .popup,
             else => .view,
         };
         self.core.pushOp(.{ .create = .{ .id = id, .tag = tag } }) catch {};

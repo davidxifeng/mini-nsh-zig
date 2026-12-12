@@ -38,6 +38,7 @@ pub const Step = union(enum) {
     expect_animated: []const u8,
     expect_layer: []const u8,
     expect_hit: []const u8,
+    click: []const u8,
     expect_style: []const u8,
     expect_frame: []const u8,
     expect_absent: []const u8,
@@ -71,6 +72,7 @@ pub const Step = union(enum) {
         if (std.mem.eql(u8, arg, "--touch")) return .touch;
         if (std.mem.eql(u8, arg, "--expect-animated")) return .expect_animated;
         if (std.mem.eql(u8, arg, "--expect-layer")) return .expect_layer;
+        if (std.mem.eql(u8, arg, "--click")) return .click;
         if (std.mem.eql(u8, arg, "--expect-hit")) return .expect_hit;
         if (std.mem.eql(u8, arg, "--expect-style")) return .expect_style;
         if (std.mem.eql(u8, arg, "--expect-frame")) return .expect_frame;
@@ -93,7 +95,7 @@ pub const Plan = struct {
     pub fn backend(self: Plan, alloc: std.mem.Allocator, title: [*:0]const u8, width: f32, height: f32) !?*macos.MacosBackend {
         if (self.enabled() and self.screenshot == null and !self.smoke) {
             for (self.steps.items) |step| {
-                if (step == .expect_hit or step == .touch or step == .adjust or step == .answer_alert or step == .expect_tab or step == .expect_dialog or step == .expect_layer) break;
+                if (step == .click or step == .expect_hit or step == .touch or step == .adjust or step == .answer_alert or step == .expect_tab or step == .expect_dialog or step == .expect_layer) break;
             } else return null;
         }
         return try macos.MacosBackend.init(alloc, title, width, height, self.enabled());
@@ -436,12 +438,21 @@ pub const Plan = struct {
                 }
                 continue;
             }
-            if (step == .expect_hit) {
+            if (step == .expect_hit or step == .click) {
                 var args = std.mem.tokenizeScalar(u8, label, ' ');
-                const id = args.next() orelse return error.InvalidHit;
+                const id = if (step == .click) "" else args.next() orelse return error.InvalidHit;
                 const x = try std.fmt.parseFloat(f32, args.next() orelse return error.InvalidHit);
                 const y = try std.fmt.parseFloat(f32, args.next() orelse return error.InvalidHit);
                 if (args.next() != null or !std.math.isFinite(x) or !std.math.isFinite(y)) return error.InvalidHit;
+                if (step == .click) {
+                    var outside: u32 = 0;
+                    const target = (native orelse return error.OffscreenRequired).testClick(x, y, &outside);
+                    if (outside != 0) _ = try eng.stepEvent(.{ .press_outside = outside });
+                    if (target != 0 and eng.core.getNode(target) != null) _ = try eng.stepEvent(.{ .press = target });
+                    if (target == 0 and outside == 0) return error.TestTargetMissing;
+                    if (runtime) |rt| try rt.checkCallbacks();
+                    continue;
+                }
                 const expected = try find(&eng.core, id, false, true) orelse return error.TestTargetMissing;
                 const actual = (native orelse return error.OffscreenRequired).testHit(x, y);
                 if (actual != expected) {

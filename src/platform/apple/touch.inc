@@ -74,6 +74,36 @@ uint8_t macos_test_touch(NshMacSurface *surface, NshTouchEvent *event) {
     return surface && surface->offscreen && sample_touch(surface, event);
 }
 
+// A desktop popup has no transparent click catcher. Inspect the same
+// hit target that AppKit will dispatch to and let a primary click pass.
+static uint32_t outside_popup(NshMacSurface *s, NshHostView *hit) {
+    if (!s->popupCount || s->errorOverlay || !hit) return 0;
+    NSView *root = s->dialog ?: s->root_view;
+    for (NSView *v in root.subviews.reverseObjectEnumerator) {
+        if (![v isKindOfClass:NshHostView.class]) continue;
+        NshHostView *popup = (NshHostView *)v;
+        if (popup.tagKind != 10 || popup.hidden || popup.pointerEvents == 2) continue;
+        if ([hit isDescendantOf:popup] || [hit isDescendantOf:popup.popupOwner]) return 0;
+        return popup.nodeId;
+    }
+    return 0;
+}
+extern void nsh_macos_outside(void *,uint32_t);
+
+uint32_t macos_test_click(NshMacSurface *s,float x,float y,uint32_t *outside) {
+    if (!s || !s->offscreen) return 0;
+    NshHostView *hit = host_at(s, NSMakePoint(x,y));
+    *outside = outside_popup(s,hit);
+    for (NSView *view = hit; view; view = view.superview) {
+        if (![view isKindOfClass:NshHostView.class]) continue;
+        NshHostView *v = (NshHostView *)view;
+        if (v.disabled) return 0;
+        if (v.listenPress) return v.nodeId;
+        if (v.textField || v.slider || v.trackActive) break;
+    }
+    return 0;
+}
+
 @interface NshWindow : NSWindow
 @end
 
@@ -91,6 +121,14 @@ uint8_t macos_test_touch(NshMacSurface *surface, NshTouchEvent *event) {
 }
 - (void)sendEvent:(NSEvent *)event {
     NshMacSurface *s = ((NshWindowDelegate *)self.delegate).surface;
+    if (s && s->popupCount && (event.type == NSEventTypeLeftMouseDown || event.type == NSEventTypeRightMouseDown)) {
+        NSPoint point = [s->root_view convertPoint:event.locationInWindow fromView:nil];
+        uint32_t outside = outside_popup(s, host_at(s,point));
+        if (outside) {
+            nsh_macos_outside(s->userdata,outside);
+            if (event.type == NSEventTypeRightMouseDown) return;
+        }
+    }
     if (s && (s->touchListeners || s->touch.target)) {
         switch (event.type) {
             case NSEventTypeLeftMouseDown:

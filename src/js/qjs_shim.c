@@ -15,7 +15,7 @@
 
 typedef struct {
     uint32_t node_id;
-    uint8_t event_kind; /* press, input_change, scroll, submit, focus, blur, slider */
+    uint8_t event_kind; /* press, input_change, scroll, submit, focus, blur, slider, press_outside */
     JSValue fn;
 } NshHandlerEntry;
 
@@ -1083,6 +1083,7 @@ static JSValue js_rt_element(JSContext* ctx, JSValue this_val, int argc, JSValue
             else if (strcmp(s, "region") == 0) tag = 7;
             else if (strcmp(s, "dialog") == 0) tag = 8;
             else if (strcmp(s, "alertdialog") == 0) tag = 9;
+            else if (strcmp(s, "popup") == 0) tag = 10;
             JS_FreeCString(ctx, s);
         }
     }
@@ -1205,6 +1206,8 @@ static void apply_rt_prop(JSContext* ctx, NshQjsRuntime* rt, uint32_t id, const 
     if (!strcmp(name, "__sliderPart") && JS_IsNumber(val)) {
         uint32_t role;
         if (!JS_ToUint32(ctx, &role, val)) nsh_slider_part(rt->userdata, id, role);
+    } else if (!strcmp(name, "__outside") && JS_IsFunction(ctx,val)) {
+        register_handler(rt,id,7,val);
     } else if (!strcmp(name, "__onSplitter")) {
         bind_indexed(ctx, &rt->splitter_handlers, id, val);
     } else if (!strcmp(name, "__onSlider") && JS_IsFunction(ctx, val)) {
@@ -1331,6 +1334,37 @@ static void apply_rt_prop(JSContext* ctx, NshQjsRuntime* rt, uint32_t id, const 
 }
 
 #include "qjs_measure.inc"
+
+extern void nsh_popup(void *, uint32_t, uint32_t, uint32_t, uint8_t, uint8_t, float, float);
+extern uint8_t nsh_popup_info(void *, uint32_t, float *);
+static JSValue js_popup(JSContext *ctx, JSValue self, int argc, JSValue *argv) {
+    uint32_t id, trigger, anchor, side, align;
+    double gap, margin;
+    if (argc < 7) return JS_ThrowTypeError(ctx,"expected popup geometry");
+    if (JS_ToUint32(ctx,&id,argv[0]) || JS_ToUint32(ctx,&trigger,argv[1]) ||
+        JS_ToUint32(ctx,&anchor,argv[2]) || JS_ToUint32(ctx,&side,argv[3]) ||
+        JS_ToUint32(ctx,&align,argv[4]) || JS_ToFloat64(ctx,&gap,argv[5]) ||
+        JS_ToFloat64(ctx,&margin,argv[6])) return JS_EXCEPTION;
+    nsh_popup(get_rt(ctx)->userdata,id,trigger,anchor,side,align,gap,margin);
+    return JS_UNDEFINED;
+}
+
+static JSValue js_popup_info(JSContext *ctx, JSValue self, int argc, JSValue *argv) {
+    uint32_t id;
+    if (!argc || JS_ToUint32(ctx,&id,argv[0])) return JS_EXCEPTION;
+    float size[2];
+    uint8_t side = nsh_popup_info(get_rt(ctx)->userdata,id,size);
+    if (side > 3) return JS_NULL;
+    static const char *sides[] = {"top","bottom","left","right"};
+    JSValue result = JS_NewObject(ctx);
+    if (JS_IsException(result)) return result;
+    if (JS_SetPropertyStr(ctx,result,"placement",JS_NewString(ctx,sides[side])) < 0 ||
+        JS_SetPropertyStr(ctx,result,"available",js_pair(ctx,"width","height",size)) < 0) {
+        JS_FreeValue(ctx,result);
+        return JS_EXCEPTION;
+    }
+    return result;
+}
 
 // Refs expose stable node identity without passing platform pointers into JS.
 // Cleanup runs before the VM is released. A reused signal belongs to the
@@ -2199,6 +2233,8 @@ static const JSCFunctionListEntry nsh_rt_module_funcs[] = {
     JS_CFUNC_DEF("configureWindow", 8, js_configure_window),
     JS_CFUNC_DEF("slider", 7, js_slider),
     JS_CFUNC_MAGIC_DEF("showAlert", 1, desktop_call, SHOW_ALERT),
+    JS_CFUNC_DEF("popup", 7, js_popup),
+    JS_CFUNC_DEF("popupInfo", 1, js_popup_info),
     JS_CFUNC_DEF("splitter", 5, js_splitter),
     JS_CFUNC_DEF("resizePanels", 3, js_resize_panels),
     JS_CFUNC_DEF("displaySnapshot", 0, js_display_snapshot),
@@ -2687,7 +2723,7 @@ void qjs_rt_input_action(NshQjsRuntime* rt, uint32_t node_id, uint8_t kind, cons
                 invoke_callback(rt->ctx, rt->handlers[i].fn, has_text ? 1 : 0, &arg);
             JS_FreeValue(rt->ctx, arg);
             if (JS_IsException(res)) {
-                report_callback_error(rt->ctx, "input");
+                report_callback_error(rt->ctx, kind == 7 ? "press outside" : "input");
             } else {
                 JS_FreeValue(rt->ctx, res);
             }

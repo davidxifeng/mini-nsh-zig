@@ -71,6 +71,23 @@ run_case tests/compat/Resizable.tsx --viewport 801x360 \
   --touch "move 420 80" --touch "end 420 80" --expect-text "420 changes 1 editor 360/239" \
   --adjust "label:Adjust sidebar width decrement" --adjust "label:Adjust sidebar width 410" \
   --press-id lock --adjust "label:Adjust sidebar width increment" --expect-text "410 changes 2 editor 360/239"
+run_case tests/compat/Popover.tsx --viewport 390x500 \
+  --expect-absent Body --click "30 75" --expect-text "true triggerPress" \
+  --expect-text "events open" --expect-text "bottom 280 96 330 374" \
+  --expect-frame "popup 280 96 80 50" --expect-frame "after 20 90 350 25" \
+  --expect-hit "popup 300 140" --expect-style "popup backgroundColor #123456ff" \
+  --click "300 103" --expect-text "events open inside" --key escape --expect-text Body \
+  --click "30 230" --expect-text "events open inside cancel cancel outside" --expect-text Body \
+  --press-id allow --click "30 230" --expect-text "false pressOutside" --expect-absent Body \
+  --expect-text "events open inside cancel cancel outside cancel close outside" \
+  --press PopTrigger --scroll-id "scroll 25" --expect-frame "popup 280 71 80 50" \
+  --resize 500x400 --expect-frame "popup 390 71 80 50" --press-id external \
+  --expect-frame "popup 125 124 80 50" --press-id right --expect-text "right 211 170 259 340" \
+  --key escape --expect-text "false cancel" --expect-absent Body \
+  --press-id trigger --press-id trigger --expect-text "false triggerPress" --expect-absent Body \
+  --press-id dialog --click "165 130" --expect-text Menu --expect-frame "nested 150 160 100 70" \
+  --expect-hit "nested 230 220" --key escape --expect-absent Menu --expect-text Nested \
+  --key escape --expect-absent Nested
 run_case tests/compat/ModalFocus.tsx --expect-tab "none initial first" \
   --expect-tab "first next last" --expect-tab "last previous first" --expect-tab "last next enable" \
   --expect-tab "first previous more" --expect-tab "more next first" \

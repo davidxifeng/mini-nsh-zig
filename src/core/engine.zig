@@ -34,6 +34,7 @@ pub const UiEvent = union(enum) {
     slider: @import("slider.zig").Event,
     key_command: u32,
     press: ops.NodeId,
+    press_outside: ops.NodeId,
     hover: struct { id: ops.NodeId, entered: bool },
     active: struct { id: ops.NodeId, pressed: bool },
     focus: struct { id: ops.NodeId, focused: bool },
@@ -540,6 +541,9 @@ pub const Engine = struct {
             .slider => |event| self.core.sliderInput(event),
             .key_command => |id| if (self.core.key_command) |hook| hook.run(hook.ptr, id),
             .native_ready => |id| if (self.core.native_poll) |hook| hook.run(hook.ptr, id),
+            .press_outside => |id| {
+                if (self.core.input_action) |hook| hook.run(hook.ptr, id, .press_outside, "");
+            },
             .press => |id| {
                 self.ui.dispatchPress(id);
                 if (self.script_press_fn) |f| f(self.script_ptr, id);

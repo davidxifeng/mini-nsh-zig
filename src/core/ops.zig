@@ -291,7 +291,7 @@ pub const EventKind = enum(u8) {
     touch = 7,
 };
 
-pub const InputAction = enum(u8) { submit = 3, focus = 4, blur = 5 };
+pub const InputAction = enum(u8) { submit = 3, focus = 4, blur = 5, press_outside = 7 };
 
 pub const EventMask = packed struct(u8) {
     press: bool = false,

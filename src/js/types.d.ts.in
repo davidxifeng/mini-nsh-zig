@@ -613,6 +613,18 @@ declare module "nsh/base" {
     popupStyle?: Style;
     children?: JSX.Element;
   }
+  export interface PopoverProps extends PopupProps {
+    trigger?: JSX.Element;
+    anchor?: import("nsh").ViewRef | null;
+    placement?: Placement;
+    align?: Align;
+    offset?: number;
+    margin?: number;
+    testID?: string;
+    closeOnPressOutside?: boolean;
+    onPosition?: (event: {placement: Placement; bounds: import("nsh").Measurement["bounds"]; available: import("nsh").Size}) => void;
+  }
+  export function Popover(props: PopoverProps): JSX.Element;
   export interface SheetProps extends PopupProps {
     autoFocus?: boolean;
     testID?: string;

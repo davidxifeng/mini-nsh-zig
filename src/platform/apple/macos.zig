@@ -93,6 +93,7 @@ const macos_c = struct {
         content_h: f32,
     ) void;
     extern fn macos_test_touch(surface: *NshMacSurface, event: *core.touch.Event) u8;
+    extern fn macos_test_click(surface: *NshMacSurface, x: f32, y: f32, outside: *u32) u32;
     extern fn macos_test_hit(surface: *NshMacSurface, x: f32, y: f32) u32;
     extern fn macos_test_modal_stop(surface: *NshMacSurface, from: u32, reverse: u8, initial: u8) u32;
     extern fn macos_test_dialog(surface: *NshMacSurface, json: [*]const u8, len: usize) u8;
@@ -638,6 +639,15 @@ pub const MacosBackend = struct {
         event.timestamp = @as(f64, @floatFromInt(now)) / std.time.ns_per_ms;
         if (macos_c.macos_test_touch(self.surface, &event) == 0) return error.TouchNotCaptured;
         return event;
+    }
+
+    export fn nsh_macos_outside(userdata: ?*anyopaque, id: u32) void {
+        const self: *MacosBackend = @ptrCast(@alignCast(userdata.?));
+        if (self.engine_ptr) |eng| eng.postSurfaceEvent(self.generation, .{ .press_outside = id });
+    }
+
+    pub fn testClick(self: *MacosBackend, x: f32, y: f32, outside: *u32) u32 {
+        return macos_c.macos_test_click(self.surface, x, y, outside);
     }
 
     export fn nsh_macos_splitter(userdata: ?*anyopaque, id: u32, action: u8) void {

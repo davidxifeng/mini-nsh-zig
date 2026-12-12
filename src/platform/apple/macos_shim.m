@@ -34,6 +34,7 @@
 @property (nonatomic, assign) uint32_t nodeId;
 @property (nonatomic, assign) uint8_t tagKind;
 @property (nonatomic, weak) NSView *returnFocus;
+@property (nonatomic, weak) NshHostView *popupOwner;
 @property (nonatomic, assign) uint8_t pointerEvents;
 @property (nonatomic, weak) NshHostView* rootSurface;
 @property (nonatomic, assign) NshMacSurface* surfacePtr;
@@ -120,7 +121,7 @@ struct NshMacSurface {
     BOOL presented;
     BOOL activate;
     CGFloat barHeight;
-    uint32_t touchListeners;
+    uint32_t touchListeners, popupCount;
     NshTouchEvent touch;
     NSWindow* window;
     NshHostView* root_view;
@@ -854,7 +855,13 @@ void macos_view_create(NshMacSurface* surface, uint32_t node_id, uint8_t tag) {
     v.tagKind = tag;
     v.surfacePtr = surface;
 
+    if (tag == 10) {
+        surface->popupCount++;
+        v.layer.zPosition = 1500;
+        if (!surface->offscreen) v.returnFocus = responder_view(surface->window);
+    }
     if (is_dialog(v)) {
+        v.layer.zPosition = 2000;
         v.accessibilityElement = YES;
         v.accessibilityRole = NSAccessibilityGroupRole;
         v.accessibilitySubrole = tag == 9 ? @"AXSystemDialog" : NSAccessibilityDialogSubrole;
@@ -925,21 +932,38 @@ void macos_view_insert(NshMacSurface* surface, uint32_t parent_id, uint32_t chil
         ? (NSView*)surface->root_view
         : ((parent.scrollContainer != nil) ? (NSView*)parent.scrollContainer : (NSView*)parent);
 
-    // Subtrees can finish mounting after their window-level children.
-    // Always keep page content below the first modal.
-    if (targetParent == surface->root_view && surface->dialog && !is_dialog(child)) {
-        for (NSView *view in targetParent.subviews) {
-            if (is_dialog(view)) {
-                [targetParent addSubview:child positioned:NSWindowBelow relativeTo:view];
-                return;
+    if (child.tagKind == 10) {
+        child.popupOwner = parent;
+        targetParent = surface->dialog ?: surface->root_view;
+        // A scroll without an app listener may have moved entirely on
+        // the UI thread before the trigger opened this popup.
+        if (!surface->offscreen && surface->on_scroll) {
+            for (NSView *p = parent; p; p = p.superview) {
+                if (![p isKindOfClass:NshHostView.class]) continue;
+                NshHostView *v = (NshHostView *)p;
+                if (v.tagKind == 3 && !v.listenScroll && v.lastReportedOffsetY != v.scrollOffsetY) {
+                    v.lastReportedOffsetY = v.scrollOffsetY;
+                    surface->on_scroll(surface->userdata,v.nodeId,v.scrollOffsetY,v.bounds.size.height);
+                }
             }
         }
     }
+    // Subtrees can finish mounting after their window-level children.
+    // Always keep page content below the first modal.
     if (has_before != 0) {
         NshHostView* before_view = surface->views[@(before_id)];
         if (before_view != nil && before_view.superview == targetParent) {
             [targetParent addSubview:child positioned:NSWindowBelow relativeTo:before_view];
             return;
+        }
+    }
+    if ((targetParent == surface->root_view || targetParent == surface->dialog) &&
+        (surface->dialog || surface->popupCount) && !is_dialog(child) && child.tagKind != 10) {
+        for (NSView *view in targetParent.subviews) {
+            if (is_dialog(view) || ([view isKindOfClass:NshHostView.class] && ((NshHostView *)view).tagKind == 10)) {
+                [targetParent addSubview:child positioned:NSWindowBelow relativeTo:view];
+                return;
+            }
         }
     }
     if (targetParent == surface->root_view && surface->errorOverlay)
@@ -949,7 +973,11 @@ void macos_view_insert(NshMacSurface* surface, uint32_t parent_id, uint32_t chil
 }
 
 static void detach_view(NshMacSurface *surface, NshHostView *v) {
+    BOOL restore = v.tagKind == 10 && !surface->offscreen && surface->window.isKeyWindow &&
+                   [responder_view(surface->window) isDescendantOf:v];
     [v removeFromSuperview];
+    if (restore && v.returnFocus.window == surface->window)
+        [surface->window makeFirstResponder:v.returnFocus];
     if (surface->dialog != v) return;
     surface->dialog = nil;
     for (NSView *layer in surface->root_view.subviews.reverseObjectEnumerator) {
@@ -974,6 +1002,7 @@ void macos_view_delete(NshMacSurface* surface, uint32_t node_id) {
     NshHostView* v = surface->views[@(node_id)];
     if (v) {
         cancel_touch(surface, v);
+        if (v.tagKind == 10) surface->popupCount--;
         if (v.listenTouch) surface->touchListeners--;
         [surface->animatingViews removeObject:v];
         [surface->activeScrollViews removeObject:v];
@@ -1222,7 +1251,7 @@ static void step_surface_animations(NshMacSurface* surface, CFTimeInterval tick)
 
     NSMutableArray<NshHostView*>* idleScrolls = nil;
     for (NshHostView* v in [surface->activeScrollViews copy]) {
-        if (v.scrollDirtyReport && (v.listenScroll || v.tagKind == 6) && surface->on_scroll) {
+        if (v.scrollDirtyReport && (v.listenScroll || v.tagKind == 6 || surface->popupCount) && surface->on_scroll) {
             v.scrollDirtyReport = NO;
             if (fabs(v.scrollOffsetY - v.lastReportedOffsetY) >= 0.5 ||
                 fabs(v.bounds.size.height - v.lastReportedViewportH) >= 0.5) {
