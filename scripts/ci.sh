@@ -119,6 +119,9 @@ echo "== offscreen input, including autoFocus =="
   --expect-input 'query ABC' --submit-id query --expect-text 'find ABC' --blur-id query --expect-text idle
 
 echo "== offscreen private clipboard and suppressed links =="
+"$app" --smoke-test --tsx tests/compat/Choices.tsx --focus-id a --key down --key right \
+  --expect-text "Selected b calls 0" --expect-frame "indicator:track 56 2 40 28" \
+  --focus-id radio-b --key down --expect-text "Selected a calls 1" --key up --expect-text "Selected b calls 2"
 "$app" --smoke-test --tsx tests/compat/Environment.tsx --reduce-motion on --screen-reader on \
   --expect-text "still 2 reader 2" --expect-frame "tile 0 0 32 16"
 "$app" --smoke-test --tsx tests/compat/DesktopServices/App.tsx --await-native 2500 --expect-text "services passed"

@@ -124,16 +124,30 @@ pub const Plan = struct {
             if (step == .key or step == .repeat_key) {
                 const stroke = try core.keymap.Stroke.parse(label);
                 var focus = core.keymap.Focus{};
+                var choice: ops.NodeId = 0;
                 for (eng.core.slots.items) |slot| {
                     const node = slot orelse continue;
                     if (!node.interaction.focused) continue;
+                    if (node.choice.isMember() and (node.links.axes != 0 or node.links.entry != 0)) choice = node.id;
                     focus.editing = node.tag == .input;
                     focus.control = !focus.editing and node.event_mask.press;
                     break;
                 }
                 const binding = core.keymap.find(eng.core.keys.entries.items, stroke, focus, step == .repeat_key);
                 if (native) |surface| try surface.testKey(stroke, focus, step == .repeat_key, binding);
+                const target = if (choice != 0 and !binding.consume and stroke.mods == 0)
+                    eng.core.getNode(choice).?.links.target(choice, stroke.key, false)
+                else
+                    0;
+                if (native) |surface| if (choice != 0 and !binding.consume and stroke.mods == 0) try surface.testChoice(choice, stroke.key, target);
                 if (binding.id != 0) _ = try eng.stepEvent(.{ .key_command = binding.id });
+                if (target != 0 and eng.core.getNode(target) != null) {
+                    if (target != choice) {
+                        _ = try eng.stepEvent(.{ .focus = .{ .id = choice, .focused = false } });
+                        _ = try eng.stepEvent(.{ .focus = .{ .id = target, .focused = true } });
+                    }
+                    _ = try eng.stepEvent(.{ .press = target });
+                }
                 if (runtime) |rt| try rt.checkCallbacks();
                 continue;
             }
@@ -288,7 +302,7 @@ fn inputStep(eng: *core.engine.Engine, step: Step, label: []const u8) !void {
     const sep = if (text_arg) std.mem.indexOfScalar(u8, label, ' ') orelse label.len else label.len;
     const id = try find(&eng.core, label[0..sep], false, true) orelse return error.TestTargetMissing;
     const node = eng.core.getNode(id) orelse return error.TestTargetMissing;
-    if (node.tag != .input) return error.ExpectedInput;
+    if (node.tag != .input and !((step == .focus_id or step == .blur_id) and node.choice.isMember())) return error.ExpectedInput;
     const value = if (sep == label.len) "" else label[sep + 1 ..];
     if (step == .expect_input) {
         if (!std.mem.eql(u8, value, node.input_value)) {
@@ -326,7 +340,7 @@ fn inputStep(eng: *core.engine.Engine, step: Step, label: []const u8) !void {
         if (step == .focus_id) {
             for (eng.core.slots.items) |slot| {
                 const prev = slot orelse continue;
-                if (prev.tag == .input and prev.interaction.focused and prev.id != id) {
+                if (prev.interaction.focused and prev.id != id) {
                     _ = try eng.stepEvent(.{ .focus = .{ .id = prev.id, .focused = false } });
                     break;
                 }

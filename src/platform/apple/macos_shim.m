@@ -41,6 +41,8 @@
 @property (nonatomic, assign) BOOL trackActive;
 @property (nonatomic, assign) BOOL trackFocus;
 @property (nonatomic, assign) BOOL disabled;
+@property (nonatomic, assign) uint8_t choice;
+@property (nonatomic, assign) NshChoiceLinks links;
 @property (nonatomic, assign) BOOL isPressed;
 @property (nonatomic, assign) uint32_t maxLength;
 @property (nonatomic, strong) NSTrackingArea* trackingArea;
@@ -223,7 +225,57 @@ static void stop_app_loop_cleanly(void) {
 static void ensure_display_link_running(NshMacSurface* surface);
 static void apply_scroll_offset_fast(NshMacSurface* surface, NshHostView* v, CGFloat nextY);
 
+static uint8_t shortcutKey(NSEvent *event);
+extern uint32_t nsh_choice_key(const NshChoiceLinks *, uint32_t, uint8_t, uint8_t);
+
 @implementation NshHostView
+- (BOOL)acceptsFirstResponder {
+    return !self.disabled && (self.links.entry || self.links.axes);
+}
+- (BOOL)canBecomeKeyView {
+    return self.links.entry && [super canBecomeKeyView];
+}
+- (BOOL)becomeFirstResponder {
+    if (![super becomeFirstResponder]) return NO;
+    if (self.surfacePtr && self.surfacePtr->on_focus)
+        self.surfacePtr->on_focus(self.surfacePtr->userdata, self.nodeId, 1);
+    return YES;
+}
+- (BOOL)resignFirstResponder {
+    if (![super resignFirstResponder]) return NO;
+    if (self.surfacePtr && self.surfacePtr->on_focus)
+        self.surfacePtr->on_focus(self.surfacePtr->userdata, self.nodeId, 0);
+    return YES;
+}
+- (uint32_t)choiceTarget:(uint8_t)key rtl:(BOOL)rtl {
+    if (!self.acceptsFirstResponder || !self.surfacePtr) return 0;
+    NshChoiceLinks links = self.links;
+    uint32_t target = nsh_choice_key(&links, self.nodeId, key, rtl);
+    if (!target) return 0;
+    NshHostView *view = self.surfacePtr->views[@(target)];
+    return view.acceptsFirstResponder && !view.isHiddenOrHasHiddenAncestor ? target : 0;
+}
+- (void)keyDown:(NSEvent*)event {
+    if (self.surfacePtr && !self.surfacePtr->offscreen &&
+        !(event.modifierFlags & (NSEventModifierFlagCommand | NSEventModifierFlagControl |
+                                NSEventModifierFlagOption | NSEventModifierFlagShift))) {
+        uint32_t target = [self choiceTarget:shortcutKey(event)
+                                       rtl:self.userInterfaceLayoutDirection == NSUserInterfaceLayoutDirectionRightToLeft];
+        if (target) {
+            NshHostView *view = self.surfacePtr->views[@(target)];
+            if ([self.window makeFirstResponder:view] && self.surfacePtr->on_press)
+                self.surfacePtr->on_press(self.surfacePtr->userdata, target);
+            return;
+        }
+    }
+    [super keyDown:event];
+}
+- (BOOL)accessibilityPerformPress {
+    if (!self.acceptsFirstResponder || !self.surfacePtr || self.surfacePtr->offscreen || !self.surfacePtr->on_press) return NO;
+    self.surfacePtr->on_press(self.surfacePtr->userdata, self.nodeId);
+    return YES;
+}
+
 
 - (BOOL)isFlipped {
     return YES;
@@ -321,6 +373,8 @@ static void apply_scroll_offset_fast(NshMacSurface* surface, NshHostView* v, CGF
         [super mouseDown:event];
         return;
     }
+    if (self.acceptsFirstResponder && self.surfacePtr && !self.surfacePtr->offscreen)
+        [self.window makeFirstResponder:self];
     self.isPressed = YES;
     if (self.trackActive && self.surfacePtr && self.surfacePtr->on_active) {
         self.surfacePtr->on_active(self.surfacePtr->userdata, self.nodeId, 1);
@@ -888,6 +942,11 @@ static void step_surface_animations(NshMacSurface* surface, CFTimeInterval tick)
         if (v.animFrameActive) {
             double raw = (surface->accessibility & 1) ? 1.0 : (now - v.animFrameStart) / MAX(0.001, v.animFrameDur);
             double t = raw >= 1.0 ? 1.0 : (1.0 - pow(1.0 - raw, 3.0));
+            if (v.choice == 6 && raw < 1.0) {
+                const double phase = 2.0 * M_PI * raw;
+                const double freq = sqrt(1.0 - 0.85 * 0.85);
+                t = 1.0 - exp(-0.85 * phase) * (cos(freq * phase) + 0.85 / freq * sin(freq * phase));
+            }
             NSRect r = NSMakeRect(
                 lerpf((float)v.fromFrame.origin.x, (float)v.toFrame.origin.x, (float)t),
                 lerpf((float)v.fromFrame.origin.y, (float)v.toFrame.origin.y, (float)t),
@@ -1234,6 +1293,11 @@ void macos_view_set_text(
     }
 }
 
+uint32_t macos_test_choice(NshMacSurface *surface, uint32_t node_id, uint8_t key) {
+    if (!surface || !surface->offscreen) return 0;
+    return [surface->views[@(node_id)] choiceTarget:key rtl:NO];
+}
+
 void macos_view_set_events(
     NshMacSurface* surface,
     uint32_t node_id,
@@ -1246,7 +1310,9 @@ void macos_view_set_events(
     uint8_t track_hover,
     uint8_t track_active,
     uint8_t track_focus,
-    uint8_t disabled
+    uint8_t disabled,
+    uint8_t choice,
+    const NshChoiceLinks *links
 ) {
     if (!surface) return;
     NshHostView* v = surface->views[@(node_id)];
@@ -1271,6 +1337,20 @@ void macos_view_set_events(
     v.trackActive = (track_active != 0);
     v.trackFocus = (track_focus != 0);
     v.disabled = (disabled != 0);
+    if (choice || v.choice) {
+        // Roles mirror ops.Choice. AppKit represents tabs as radio buttons in a tab group.
+        const BOOL member = choice == 4 || choice == 5 || choice == 10 || choice == 11;
+        v.links = *links;
+        v.choice = choice;
+        v.accessibilityElement = choice && choice != 6;
+        if (member) {
+            v.accessibilityRole = NSAccessibilityRadioButtonRole;
+            v.accessibilityValue = @(choice == 5 || choice == 11);
+            v.accessibilityEnabled = !disabled;
+        } else if (choice && choice != 6) {
+            v.accessibilityRole = choice <= 3 ? NSAccessibilityTabGroupRole : NSAccessibilityRadioGroupRole;
+        }
+    }
     if (v.textField != nil) {
         v.textField.enabled = (disabled == 0);
     }

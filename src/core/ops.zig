@@ -333,8 +333,41 @@ pub const Choice = enum(u8) {
     radio,
     checked_radio,
 
+    pub fn isMember(self: Choice) bool {
+        return self == .tab or self == .selected_tab or self == .radio or self == .checked_radio;
+    }
+
+    pub fn isGroup(self: Choice) bool {
+        return self.isTabs() or self == .radio_group or self == .radios_horizontal or self == .radios_vertical;
+    }
+
     pub fn isTabs(self: Choice) bool {
         return self == .tabs or self == .tabs_horizontal or self == .tabs_vertical;
+    }
+};
+
+// The responder resolves keys against mounted order without waiting for JS.
+pub const ChoiceLinks = extern struct {
+    previous: NodeId = 0,
+    next: NodeId = 0,
+    first: NodeId = 0,
+    last: NodeId = 0,
+    axes: u8 = 0,
+    entry: u8 = 0,
+
+    const code = @import("keymap.zig").named;
+
+    pub fn target(self: ChoiceLinks, id: NodeId, key: u8, rtl: bool) NodeId {
+        return switch (key) {
+            ' ', code("enter") => id,
+            code("up") => if (self.axes & 2 != 0) self.previous else 0,
+            code("down") => if (self.axes & 2 != 0) self.next else 0,
+            code("left") => if (self.axes & 1 == 0) 0 else if (rtl) self.next else self.previous,
+            code("right") => if (self.axes & 1 == 0) 0 else if (rtl) self.previous else self.next,
+            code("home") => self.first,
+            code("end") => self.last,
+            else => 0,
+        };
     }
 };
 

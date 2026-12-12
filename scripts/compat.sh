@@ -42,6 +42,13 @@ grep -q '3 binding errors' "$tmp/imports.err"
 
 run_case tests/compat/Exports.tsx --expect-text 'Exports checked' \
   --press 'Exports checked' --expect-text 'Native handler checked'
+run_case tests/compat/Choices.tsx --focus-id a --key down --expect-text "Selected a calls 0" \
+  --key right --expect-text "Selected b calls 0" --key right --expect-text "Selected a calls 0" \
+  --key end --expect-frame "indicator:track 56 2 40 28" --key home --expect-text "Selected a calls 0" \
+  --press-id reorder --key home --expect-text "Selected b calls 0" --key end --expect-text "Selected a calls 0" \
+  --focus-id radio-a --key right --key space --expect-text "Selected a calls 0" \
+  --key down --expect-text "Selected b calls 1" --key down --expect-text "Selected a calls 2" \
+  --key up --expect-text "Selected b calls 3" --key enter --expect-text "Selected b calls 3"
 run_case tests/compat/Choices.tsx --expect-frame 'indicator:track 4 2 40 28' --expect-frame 'a 4 0 40 28' \
   --press-id b --expect-text 'Selected b calls 0' --expect-frame 'indicator:track 56 2 40 28' \
   --expect-frame 'indicator:side 2 16 4 24' --press-id radio-b --expect-text 'Selected b calls 0' \

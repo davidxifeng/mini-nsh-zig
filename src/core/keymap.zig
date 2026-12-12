@@ -11,6 +11,13 @@ pub const function_base = 160;
 const names = [_][]const u8{ "enter", "escape", "tab", "backspace", "delete", "insert", "up", "down", "left", "right", "home", "end", "pageup", "pagedown" };
 const labels = [_][]const u8{ "↩", "⎋", "⇥", "⌫", "⌦", "Help", "↑", "↓", "←", "→", "↖", "↘", "⇞", "⇟" };
 
+pub fn named(comptime name: []const u8) u8 {
+    inline for (names, 0..) |item, i| {
+        if (comptime std.mem.eql(u8, name, item)) return named_base + i;
+    }
+    @compileError("unknown named key " ++ name);
+}
+
 pub const Stroke = packed struct(u16) {
     key: u8,
     mods: u8 = 0,

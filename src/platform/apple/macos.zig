@@ -77,6 +77,7 @@ const macos_c = struct {
         content_w: f32,
         content_h: f32,
     ) void;
+    extern fn macos_test_choice(surface: *NshMacSurface, id: u32, key: u8) u32;
     extern fn macos_view_set_events(
         surface: *NshMacSurface,
         node_id: u32,
@@ -90,6 +91,8 @@ const macos_c = struct {
         track_active: u8,
         track_focus: u8,
         disabled: u8,
+        choice: u8,
+        links: *const ops.ChoiceLinks,
     ) void;
     extern fn macos_view_set_input_value(surface: *NshMacSurface, node_id: u32, text: ?[*]const u8, len: usize) void;
     extern fn macos_view_set_input_placeholder(surface: *NshMacSurface, node_id: u32, text: ?[*]const u8, len: usize) void;
@@ -337,6 +340,8 @@ pub const MacosBackend = struct {
                         @intFromBool(ev.track_active),
                         @intFromBool(ev.track_focus),
                         @intFromBool(ev.disabled),
+                        @backingInt(ev.choice),
+                        &ev.links,
                     ),
                     .image => |im| {
                         const p: ?[*]const u8 = if (im.src.len > 0) im.src.ptr else null;
@@ -429,6 +434,14 @@ pub const MacosBackend = struct {
             if (self.engine_ptr) |engine| engine.postSurfaceEvent(self.generation, .{ .key_command = match.id });
         }
         return (@as(u64, match.id) << 1) | @as(u64, @intFromBool(match.consume));
+    }
+
+    export fn nsh_choice_key(links: *const ops.ChoiceLinks, id: u32, key: u8, rtl: u8) u32 {
+        return links.target(id, key, rtl != 0);
+    }
+
+    pub fn testChoice(self: *MacosBackend, id: u32, key: u8, expected: u32) !void {
+        if (macos_c.macos_test_choice(self.surface, id, key) != expected) return error.NativeChoiceMismatch;
     }
 
     pub fn testKey(self: *MacosBackend, stroke: core.keymap.Stroke, focus: core.keymap.Focus, repeat: bool, expected: core.keymap.Match) !void {

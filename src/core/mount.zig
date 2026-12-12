@@ -77,6 +77,8 @@ pub const MountItem = union(enum) {
         track_active: bool,
         track_focus: bool,
         disabled: bool,
+        choice: ops.Choice = .none,
+        links: ops.ChoiceLinks = .{},
     },
     image: struct { id: ops.NodeId, src: []const u8, fit: ops.ImageFit, tint: ?ops.Color = null },
     input_value: struct { id: ops.NodeId, value: []const u8 },

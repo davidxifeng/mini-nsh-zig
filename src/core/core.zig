@@ -31,6 +31,8 @@ const Node = struct {
     inline_style: ?ops.Style = null,
     state_overrides: [4]?ops.StateStyle = .{ null, null, null, null },
     choice: ops.Choice = .none,
+    choice_seen: bool = false,
+    links: ops.ChoiceLinks = .{},
     interaction: ops.InteractionState = .{},
     text_content: []u8 = &.{},
     image_src: []u8 = &.{},
@@ -95,6 +97,12 @@ const Node = struct {
         return out;
     }
 
+    fn setLinks(self: *Node, links: ops.ChoiceLinks) void {
+        if (std.meta.eql(self.links, links)) return;
+        self.links = links;
+        self.events_dirty = true;
+    }
+
     fn deinit(self: *Node, alloc: std.mem.Allocator) void {
         self.children.deinit(alloc);
         if (self.list_state) |*ls| ls.deinit(alloc);
@@ -131,6 +139,8 @@ pub const Core = struct {
     motion_signal: ?@import("reactive.zig").Signal(bool) = null,
     reader_signal: ?@import("reactive.zig").Signal(bool) = null,
     screen_reader: bool = false,
+    choices_dirty: bool = false,
+    members: std.ArrayList(ops.NodeId) = .empty,
     size_signal: ?@import("reactive.zig").Signal(u64) = null,
     assets: ?*@import("assets.zig").Store = null,
     input_action: ?struct { ptr: *anyopaque, run: *const fn (*anyopaque, ops.NodeId, ops.InputAction, []const u8) void } = null,
@@ -235,6 +245,7 @@ pub const Core = struct {
     }
 
     pub fn deinit(self: *Core) void {
+        self.members.deinit(self.alloc);
         self.theme.deinit();
         var names = self.themed.valueIterator();
         while (names.next()) |name| self.alloc.free(name.*);
@@ -650,6 +661,7 @@ pub const Core = struct {
         // Emit incremental frame / visual / text / event updates in tree order.
         try self.emitSubtreeDiffs(ops.ROOT_ID, text_engine, &items, &owned_strings, null, false);
 
+        self.choices_dirty = false;
         if (self.timing) |t| t.diff = t.lap();
         const items_slice = try items.toOwnedSlice(self.alloc);
         const strings_slice = try owned_strings.toOwnedSlice(self.alloc);
@@ -833,6 +845,7 @@ pub const Core = struct {
                 try items.append(self.alloc, .{ .create = .{ .id = c.id, .tag = c.tag } });
             },
             .insert => |ins| {
+                self.choices_dirty = true;
                 const child = self.getNodeMut(ins.child) orelse return;
                 // Detach from old parent if already mounted.
                 if (child.parent) |old_pid| {
@@ -860,6 +873,7 @@ pub const Core = struct {
                 try items.append(self.alloc, .{ .insert = .{ .parent = ins.parent, .child = ins.child, .before = ins.before } });
             },
             .remove => |rem| {
+                self.choices_dirty = true;
                 const node = self.getNodeMut(rem.id) orelse return;
                 if (node.parent) |pid| {
                     if (self.getNodeMut(pid)) |p| {
@@ -872,6 +886,7 @@ pub const Core = struct {
                 }
             },
             .delete => |del| {
+                self.choices_dirty = true;
                 const node = self.getNodeMut(del.id) orelse return;
                 if (self.test_ids != null) try self.setTestId(del.id, "");
                 if (self.themed.count() != 0) try self.bindTheme(del.id, null);
@@ -985,12 +1000,14 @@ pub const Core = struct {
                     }
                 }
                 node.choice = opt.role;
+                self.choices_dirty = true;
                 node.events_dirty = true;
             },
             .set_disabled => |sd| {
                 const node = self.getNodeMut(sd.id) orelse return;
                 if (node.interaction.disabled != sd.disabled) {
                     node.interaction.disabled = sd.disabled;
+                    self.choices_dirty = true;
                     if (sd.disabled) {
                         node.interaction.hovered = false;
                         node.interaction.active = false;
@@ -1059,6 +1076,45 @@ pub const Core = struct {
         }
     }
 
+    fn collectMembers(self: *Core, node: *const Node, tabs: bool, enabled: bool, selected: *?ops.NodeId) !void {
+        for (node.children.items) |id| {
+            const child = self.getNodeMut(id) orelse continue;
+            if (child.choice.isGroup() and child.choice.isTabs() == tabs) continue;
+            const active = enabled and child.style.display != .none and !child.interaction.disabled;
+            if (child.choice.isMember() and (child.choice == .tab or child.choice == .selected_tab) == tabs) {
+                child.choice_seen = true;
+                if (!active) {
+                    child.setLinks(.{});
+                    continue;
+                }
+                if (selected.* == null and (child.choice == .selected_tab or child.choice == .checked_radio)) selected.* = id;
+                try self.members.append(self.alloc, id);
+            } else try self.collectMembers(child, tabs, active, selected);
+        }
+    }
+
+    fn linkMembers(self: *Core, group: *const Node) !void {
+        self.members.clearRetainingCapacity();
+        var selected: ?ops.NodeId = null;
+        const tabs = group.choice.isTabs();
+        try self.collectMembers(group, tabs, !group.interaction.disabled, &selected);
+        const ids = self.members.items;
+        for (ids, 0..) |id, i| {
+            self.getNodeMut(id).?.setLinks(.{
+                .previous = ids[if (i == 0) ids.len - 1 else i - 1],
+                .next = ids[if (i + 1 == ids.len) 0 else i + 1],
+                .first = if (tabs) ids[0] else 0,
+                .last = if (tabs) ids[ids.len - 1] else 0,
+                .axes = switch (group.choice) {
+                    .tabs_horizontal, .radios_horizontal => 1,
+                    .tabs_vertical, .radios_vertical => 2,
+                    else => 3,
+                },
+                .entry = @intFromBool(id == (selected orelse ids[0])),
+            });
+        }
+    }
+
     // Use this commit's layout, including wrappers. A nested tab list
     // owns its own selection and a missing selection has no indicator.
     fn selectedTab(self: *const Core, parent: *const Node) ?mount.Rect {
@@ -1109,6 +1165,11 @@ pub const Core = struct {
         force_no_transition: bool,
     ) !void {
         const node = self.getNodeMut(id) orelse return;
+        if (self.choices_dirty and node.choice != .none) {
+            if (node.choice.isGroup()) try self.linkMembers(node);
+            if (node.choice.isMember() and !node.choice_seen) node.setLinks(.{ .entry = @intFromBool(!node.interaction.disabled) });
+            node.choice_seen = false;
+        }
         var new_frame = if (node.choice == .indicator) self.indicatorFrame(node) else self.taffy.getLayout(node.taffy_id);
         if (origin_override) |ov| {
             new_frame.x = ov.x;
@@ -1248,6 +1309,8 @@ pub const Core = struct {
                 .track_active = track_active,
                 .track_focus = track_focus,
                 .disabled = disabled,
+                .choice = node.choice,
+                .links = node.links,
             } });
         }
 
@@ -1330,6 +1393,7 @@ pub const Core = struct {
             if (merged.width == .auto) merged.width = .{ .px = self.viewport.w };
             if (merged.height == .auto) merged.height = .{ .px = self.viewport.h };
         }
+        if (merged.display != old_style.display) self.choices_dirty = true;
         if (node.tag == .image) {
             if (!std.meta.eql(merged.tint_color, old_style.tint_color) or merged.object_fit != old_style.object_fit) node.image_dirty = true;
             const size = node.image_size;

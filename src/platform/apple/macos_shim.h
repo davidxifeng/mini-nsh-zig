@@ -67,6 +67,11 @@ void macos_view_set_text(
     float content_w,
     float content_h
 );
+typedef struct {
+    uint32_t previous, next, first, last;
+    uint8_t axes, entry;
+} NshChoiceLinks;
+uint32_t macos_test_choice(NshMacSurface*, uint32_t node_id, uint8_t key);
 void macos_view_set_events(
     NshMacSurface* surface,
     uint32_t node_id,
@@ -79,7 +84,9 @@ void macos_view_set_events(
     uint8_t track_hover,
     uint8_t track_active,
     uint8_t track_focus,
-    uint8_t disabled
+    uint8_t disabled,
+    uint8_t choice,
+    const NshChoiceLinks *links
 );
 void macos_view_set_input_value(NshMacSurface* surface, uint32_t node_id, const char* text, size_t len);
 void macos_view_set_input_placeholder(NshMacSurface* surface, uint32_t node_id, const char* text, size_t len);
