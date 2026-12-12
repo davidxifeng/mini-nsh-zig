@@ -32,6 +32,7 @@ pub struct Call {
     this: JsRaw,
     args: *const JsRaw,
     argc: usize,
+    pub context: *const ModuleContext,
 }
 
 impl Call {
@@ -57,6 +58,10 @@ impl Call {
 }
 
 impl JsHost for Call {
+    fn system(&self) -> System {
+        unsafe { &*self.context }.system.clone()
+    }
+
     fn kind(&self, v: JsRaw) -> JsKind {
         match (self.api.kind)(self.ctx, v) {
             0 => JsKind::Undefined,

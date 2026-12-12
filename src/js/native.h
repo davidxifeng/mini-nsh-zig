@@ -53,6 +53,7 @@ typedef struct {
     JSValue self;
     const JSValue *args;
     size_t argc;
+    void *context; // v2, per module and VM
 } MiniCall;
 
 typedef void (*MiniWake)(void*, uint64_t);
@@ -68,6 +69,9 @@ struct MiniPlugin {
     // the plugin may never call the supplied wake callback again.
     int (*poll)(const MiniCall*, void*, MiniWake, void*, uint64_t, JSValue*);
     void (*drop_task)(void*);
+    // v2. The data directory is borrowed for open_context only.
+    void* (*open_context)(const char*);
+    void (*close_context)(void*);
 };
 typedef const MiniPlugin* (*MiniLoad)(void);
 #endif

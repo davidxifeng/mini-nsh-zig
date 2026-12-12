@@ -30,7 +30,8 @@ extern fn qjs_register_plugin(load: PluginLoader) ?[*:0]const u8;
 pub fn registerNative(path: [:0]const u8) !void {
     var lib = try std.DynLib.open(path);
     errdefer lib.close();
-    const load = lib.lookup(PluginLoader, "mini_nsh_plugin_v1") orelse return error.MissingNativeEntry;
+    const load = lib.lookup(PluginLoader, "mini_nsh_plugin_v2") orelse
+        lib.lookup(PluginLoader, "mini_nsh_plugin_v1") orelse return error.MissingNativeEntry;
     if (qjs_register_plugin(load)) |reason| {
         std.debug.print("[native] {s}: {s}\n", .{ path, reason });
         return error.InvalidNativeModule;

@@ -2308,6 +2308,8 @@ void qjs_rt_destroy(NshQjsRuntime* rt) {
     JS_FreeRuntime(rt->js_rt);
     while (rt->native_sets) {
         MiniSet *next = rt->native_sets->next;
+        if (rt->native_sets->context)
+            rt->native_sets->plugin->close_context(rt->native_sets->context);
         free(rt->native_sets);
         rt->native_sets = next;
     }

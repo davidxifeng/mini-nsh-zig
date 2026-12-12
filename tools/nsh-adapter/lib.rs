@@ -1,4 +1,4 @@
-//! Adapter from NSH 0.9's native_module registry to mini-nsh's in-process ABI.
+//! Adapter from NSH 0.8/0.9's native_module registry to mini-nsh's in-process ABI.
 //! The descriptor and its call targets live as long as the loaded library.
 use nsh_core::element::*;
 use std::{
@@ -48,6 +48,8 @@ pub struct Plugin {
     drop_instance: unsafe extern "C" fn(Ptr),
     poll: Option<extern "C" fn(&Call, Ptr, WakeFn, Ptr, u64, &mut JsRaw) -> i32>,
     drop_task: Option<extern "C" fn(Ptr)>,
+    open_context: extern "C" fn(Str) -> Ptr,
+    close_context: unsafe extern "C" fn(Ptr),
 }
 
 // All descriptor pointers refer to immutable, process-lifetime function
@@ -132,7 +134,7 @@ fn describe() -> Plugin {
         exports.push(export(class.name, 1, items));
     }
     Plugin {
-        abi: 1,
+        abi: 2,
         specifier: name(registry.specifier().unwrap()),
         declarations: name(&declarations(&registry, &[])),
         count: exports.len(),
@@ -141,11 +143,13 @@ fn describe() -> Plugin {
         drop_instance,
         poll: Some(tasks::poll),
         drop_task: Some(tasks::drop_task),
+        open_context,
+        close_context,
     }
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn mini_nsh_plugin_v1() -> *const Plugin {
+pub extern "C" fn mini_nsh_plugin_v2() -> *const Plugin {
     static PLUGIN: OnceLock<Plugin> = OnceLock::new();
     catch_unwind(|| PLUGIN.get_or_init(describe) as *const Plugin).unwrap_or(std::ptr::null())
 }
@@ -154,8 +158,40 @@ unsafe extern "C" fn drop_instance(ptr: Ptr) {
     let _ = catch_unwind(|| drop(unsafe { Box::from_raw(ptr.cast::<Rc<dyn ClassInstance>>()) }));
 }
 
+// NSH modules can use ambient reactive helpers even in an async method.
+// Keep the registry static, but never share its runtime across QuickJS VMs.
+pub struct ModuleContext {
+    runtime: Runtime,
+    system: System,
+}
+
+extern "C" fn open_context(dir: Str) -> Ptr {
+    catch_unwind(|| {
+        let mut system = System::default();
+        if !dir.is_null() {
+            system.data_dir = unsafe { std::ffi::CStr::from_ptr(dir) }
+                .to_str()
+                .ok()
+                .map(Into::into);
+        }
+        Box::into_raw(Box::new(ModuleContext {
+            runtime: Runtime::default(),
+            system,
+        }))
+        .cast()
+    })
+    .unwrap_or(std::ptr::null_mut())
+}
+
+unsafe extern "C" fn close_context(ptr: Ptr) {
+    let _ = catch_unwind(|| drop(unsafe { Box::from_raw(ptr.cast::<ModuleContext>()) }));
+}
+
 fn guarded(host: &Call, call: impl FnOnce() -> Result<JsRaw, Thrown>) -> JsRaw {
-    match catch_unwind(AssertUnwindSafe(call)) {
+    match catch_unwind(AssertUnwindSafe(|| {
+        let _entered = unsafe { &*host.context }.runtime.enter();
+        call()
+    })) {
         Ok(Ok(v)) => v,
         Ok(Err(e)) => host.fail(e),
         Err(_) => host.fail(Thrown::Error("native call panicked".into())),

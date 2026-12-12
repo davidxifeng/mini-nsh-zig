@@ -152,7 +152,7 @@ Interactive macOS sessions share the store across reloads and persist under `~/L
 
 ## Native macOS extensions
 
-Build a trusted NSH 0.9 application crate exporting `__nsh_native_module` with Python 3.11+ and Cargo. This optional adapter lets existing Rust code run alongside the Zig compiler and engine. It writes a dylib and a matching ambient TypeScript declaration under `.cache/native/<package>/`. Use `--offline` with a populated Cargo cache.
+Build a trusted NSH 0.8 or 0.9 application crate exporting `__nsh_native_module` with Python 3.11+ and Cargo. This optional adapter lets existing Rust code run alongside the Zig compiler and engine. It writes a dylib and a matching ambient TypeScript declaration under `.cache/native/<package>/`. Use `--offline` with a populated Cargo cache.
 
 ```sh
 plugin=$(python3 scripts/build_native.py ../mymd)
@@ -163,6 +163,15 @@ zig-out/bin/mini-nsh-zig --native "$plugin" --compile ../mymd/App.tsx -o .cache/
 Pass the same `--native <path>` when loading the archive or source. Repeat for distinct specifiers. Building or loading extensions executes native code with host privileges. Only use trusted crates. Archives contain no plugin path or executable library. The host keeps loaded images mapped for the life of the process. Each VM owns its own instances and shares module identity between static imports and `nativeModule(name)`.
 
 The [integration test](scripts/native_apps.py) checks both probes against the generated native declarations with `skipLibCheck` disabled, compiles the full mymd entry and runs isolated vault operations in a temporary directory with no window. See [macOS parity](docs/MACOS_PARITY.md) for the scope of these checks.
+
+To check the Sakura and LivLiv adapters together, supply a trusted, previously built Sakura Zig library. The build script uses the application's locked nsh-core version when available. The host accepts ABI v1 and v2 adapters. Rebuild for per-VM runtime context and the host data directory on injected System arguments.
+
+```sh
+bridge=$(python3 scripts/build_native.py ../sakura/ext/nsh-zig)
+sakura=$(python3 scripts/build_native.py ../sakura/ext/sakura-native)
+livliv=$(python3 scripts/build_native.py ../livliv-nsh/ext/livliv-nsh-native)
+python3 scripts/extensions.py "$bridge" "$sakura" "$livliv" ../sakura/native-zig/zig-out/lib/libsakura_native.dylib
+```
 
 ## Virtualized lists
 

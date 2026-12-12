@@ -1,4 +1,4 @@
-"""Build the NSH 0.9 Rust adapter for one trusted native crate on macOS.
+"""Build the NSH 0.8/0.9 Rust adapter for one trusted native crate on macOS.
 
 The application is a path dependency. Cargo runs in a separate workspace
 and never rewrites the application's manifest or lockfile.
@@ -23,6 +23,19 @@ args = parser.parse_args()
 crate = args.crate.resolve()
 manifest = tomllib.loads((crate / "Cargo.toml").read_text())
 package = manifest["package"]["name"]
+# The adapter and app must agree on the Rust registry types. Prefer the
+# exact core in the application's lockfile, including patch-level versions.
+lock = crate / "Cargo.lock"
+requirement = manifest["dependencies"]["nsh-core"]
+if isinstance(requirement, dict):
+    requirement = requirement["version"]
+if lock.is_file():
+    matches = [pkg["version"] for pkg in tomllib.loads(lock.read_text())["package"]
+               if pkg["name"] == "nsh-core"]
+    if len(matches) == 1:
+        requirement = "=" + matches[0]
+if not requirement.lstrip("=^~").startswith(("0.8", "0.9")):
+    parser.error("expected an NSH 0.8 or 0.9 crate")
 cache = repo / ".cache/native" / package
 cache.mkdir(parents=True, exist_ok=True)
 features = [name for name in args.features.split(",") if name]
@@ -36,12 +49,13 @@ edition = "2024"
 publish = false
 
 [lib]
+name = {json.dumps("mini_" + package.replace("-", "_"))}
 path = {json.dumps(str(source))}
 crate-type = ["cdylib"]
 
 [dependencies]
 app = {{package = {json.dumps(package)}, path = {json.dumps(str(crate))}, features = {json.dumps(features)}}}
-nsh-core = {{version = "=0.9.0", features = ["declarations"]}}
+nsh-core = {{version = {json.dumps(requirement)}, features = ["declarations"]}}
 serde_json = "1"
 tokio = {{version = "1", features = ["rt-multi-thread", "time"]}}
 
@@ -49,17 +63,23 @@ tokio = {{version = "1", features = ["rt-multi-thread", "time"]}}
 debug = 0
 incremental = false
 """)
-if (crate / "Cargo.lock").is_file():
-    shutil.copyfile(crate / "Cargo.lock", cache / "Cargo.lock")
-command = ["cargo", "rustc", "--lib", "-j", "3"]
+if lock.is_file():
+    shutil.copyfile(lock, cache / "Cargo.lock")
+# Reuse shared dependencies, but give each crate a distinct library name.
+command = ["cargo", "rustc", "--lib", "-j", "3", "--message-format=json-render-diagnostics"]
 if args.release:
     command.append("--release")
 if args.offline:
     command.append("--offline")
 if not args.release:
     command.extend(["--", "-Cstrip=none"])
-subprocess.run(command, cwd=cache, check=True, stdout=sys.stderr)
-artifact = cache / "target" / ("release" if args.release else "debug") / "libmini_nsh_plugin.dylib"
+build = subprocess.run(command, cwd=cache, check=True, stdout=subprocess.PIPE, text=True)
+artifacts = [Path(name) for event in map(json.loads, build.stdout.splitlines())
+             if event["reason"] == "compiler-artifact" and event["target"]["src_path"] == str(source)
+             for name in event["filenames"] if name.endswith(".dylib")]
+if len(artifacts) != 1:
+    raise RuntimeError(f"expected one adapter library from Cargo, found {artifacts}")
+artifact = artifacts[0]
 target = cache / f"{package}.dylib"
 # Never truncate a mapped dylib during a rebuild.
 with tempfile.TemporaryDirectory(dir=cache) as staging:
@@ -74,10 +94,10 @@ class Descriptor(ctypes.Structure):
 
 
 library = ctypes.CDLL(str(target))
-load = library.mini_nsh_plugin_v1
+load = library.mini_nsh_plugin_v2
 load.restype = ctypes.POINTER(Descriptor)
 plugin = load().contents
-if plugin.abi != 1:
+if plugin.abi != 2:
     raise ValueError("unsupported plugin ABI")
 body = plugin.declarations.decode().replace("export declare ", "export ")
 target.with_suffix(".d.ts").write_text(

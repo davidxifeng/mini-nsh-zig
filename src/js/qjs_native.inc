@@ -12,6 +12,7 @@ struct MiniSet {
     const MiniPlugin *plugin;
     MiniSet *next;
     JSValue values;
+    void *context;
     MiniType types[];
 };
 typedef struct {
@@ -30,7 +31,8 @@ static const MiniPlugin *native_lookup(const char *name) {
 
 const char *qjs_register_plugin(MiniLoad load) {
     const MiniPlugin *p = load();
-    if (!p || p->abi != 1 || !p->specifier || !*p->specifier || !p->invoke || !p->drop_instance ||
+    if (!p || (p->abi != 1 && p->abi != 2) || !p->specifier || !*p->specifier || !p->invoke || !p->drop_instance ||
+        (p->abi == 2 && (!p->open_context || !p->close_context)) ||
         !p->exports || p->count > 65535) return "invalid native ABI";
     if (native_lookup(p->specifier) || !strcmp(p->specifier, "nsh") || !strncmp(p->specifier, "nsh:", 4) ||
         !strcmp(p->specifier, "nsh/base") || !strcmp(p->specifier, "nsh/desktop") || *p->specifier == '.')
@@ -228,7 +230,7 @@ bool qjs_native_poll(void *ptr, uint64_t id) {
     NativeTask *t = ptr;
     JSContext *ctx = t->set->ctx;
     NshQjsRuntime *rt = get_rt(ctx);
-    MiniCall call = {&native_api, ctx, t->set, JS_UNDEFINED, NULL, 0};
+    MiniCall call = {&native_api, ctx, t->set, JS_UNDEFINED, NULL, 0, t->set->context};
     JSValue value = JS_UNDEFINED;
     if (!t->set->plugin->poll(&call, t->state, rt->cbs.native_wake, rt->userdata, id, &value)) return false;
     native_settle(ctx, t, value);
@@ -241,7 +243,7 @@ static JSValue native_invoke(JSContext *ctx, JSValue self, int argc, JSValue *ar
     if (index < 0) return JS_ThrowTypeError(ctx, "%s has no public constructor", type->desc->name);
     const MiniMember *member = &type->desc->members[index];
     const MiniPlugin *plugin = type->set->plugin;
-    MiniCall call = {&native_api, ctx, type->set, self, argv, (size_t)argc};
+    MiniCall call = {&native_api, ctx, type->set, self, argv, (size_t)argc, type->set->context};
     if (!member->async) {
         void *unused = NULL;
         return plugin->invoke(&call, member->data, &unused);
@@ -330,6 +332,13 @@ static JSValue native_values(JSContext *ctx, const MiniPlugin *p) {
     }
     MiniSet *s = calloc(1, sizeof(*s) + sizeof(MiniType) * p->count);
     if (!s) return JS_ThrowOutOfMemory(ctx);
+    if (p->abi == 2) {
+        s->context = p->open_context(rt->cbs.system_info(rt->userdata, 2));
+        if (!s->context) {
+            free(s);
+            return JS_ThrowInternalError(ctx, "failed to initialize %s", p->specifier);
+        }
+    }
     s->plugin = p;
     s->ctx = ctx;
     s->values = JS_NewObjectProto(ctx, JS_NULL);
@@ -361,6 +370,7 @@ static JSValue native_values(JSContext *ctx, const MiniPlugin *p) {
 fail:
     JS_FreeValue(ctx, s->values);
     for (size_t i = 0; i < p->count; i++) JS_FreeValue(ctx, s->types[i].proto);
+    if (s->context) p->close_context(s->context);
     free(s);
     return JS_EXCEPTION;
 }
