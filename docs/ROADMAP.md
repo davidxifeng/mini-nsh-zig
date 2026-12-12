@@ -19,7 +19,7 @@ Build a full-featured, Zig-first UI framework inspired by [Native Shell](https:/
 | Runtime | Zig UI builders, signals, effects, batching, owner cleanup, typed ops and incremental mount |
 | Authoring | TSX subset lowered to `nsh:rt`, QuickJS-NG, bytecode, full-tree reload, Tailwind subset and native state styles |
 | Rendering | Taffy via Rust FFI, cached CoreText measurements, AppKit views and layers, image, overlay and transitions |
-| Scrolling | macOS layer transforms during motion, keyed Each, fixed-height List with Core-owned cell recycling and per-cell layout |
+| Scrolling | macOS layer transforms during motion, keyed Each, fixed and measured List rows with Core-owned cell recycling and per-cell layout |
 | Components | Zig Button and controlled Switch, native text input |
 | iOS prototype | UIKit simulator binary with an embedded Showcase entry and shared Apple text code |
 
@@ -52,7 +52,9 @@ Build a full-featured, Zig-first UI framework inspired by [Native Shell](https:/
 - [ ] Add timers and cancellable tasks. Test teardown across reloads and independent engine instances.
 - [x] Trace evaluation, dispatch, layout, list binding, text, mount operations and AppKit queue latency per commit.
 - [ ] Measure display costs and track memory during repeated window creation, scrolling and reload.
-- Add variable row sizes, scroll anchoring, keyboard scrolling, image decoding and caching, richer text and interruptible motion.
+- [x] Recycle visible cells in linear time, skip layout for position-only changes and memoize individual row accessors. Measure scroll work and shared-signal dispatch in [paired benchmarks](LIST_PERFORMANCE.md).
+- [x] Support variable heights, indexed sources, initial index and end positioning, and post-layout scroll measurements on vertical lists.
+- [ ] Add prepend anchoring, paced overscan, keyboard scrolling, image decoding and caching, richer text and interruptible motion.
 
 **Exit check** — Trace the same workloads before and after each change. Verify steady scrolling keeps the cell pool bounded, color changes avoid outer layout and repeated reloads release resources. Measure actual display frames on macOS.
 

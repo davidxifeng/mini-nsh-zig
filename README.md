@@ -89,7 +89,7 @@ Engine thread   Shadow tree → Taffy + CoreText → incremental MountBatch
 Main thread     AppKit views, layers and input → events to the engine
 ```
 
-- [Core](src/core/core.zig) tracks dirty layout and visual state. [List](src/core/list.zig) reuses a window of fixed-height cells and lays out dirty rows independently. [Engine](src/core/engine.zig) batches events and hands each commit to a mount sink.
+- [Core](src/core/core.zig) tracks dirty layout and visual state. [List](src/core/list.zig) reuses a window of fixed or measured cells and lays out dirty rows independently. [Engine](src/core/engine.zig) batches events and hands each commit to a mount sink.
 - [Components](src/base/components.zig) provide unstyled Zig controls. The app supplies appearance. [Type declarations](types/nsh.d.ts) describe the current TSX subset.
 - [Project compiler](src/js/project.zig) resolves source files and packages bytecode. [TSX lowering](src/tsx/compiler.zig) and [QuickJS bindings](src/js/quickjs.zig) implement the app-facing language and runtime.
 - [Apple backends](src/platform/apple/) connect AppKit and UIKit through Objective-C shims. macOS renders text and images in layers and moves scroll content with a layer transform. Both use CoreText. Taffy is linked through a [Rust C ABI](vendor/taffy_ffi/).
@@ -116,6 +116,12 @@ Native elements also accept `ref`. Pass a callback or a signal such as `const fi
 
 Use `await node.measure()` to get parent-relative `bounds.origin`, `bounds.size` and root-relative `pagePosition` after layout. A detached node returns `null`. [Measure](tests/compat/Measure.tsx) checks initial layout, a synchronous resize and removal. Page position accounts for vertical scroll offsets reported to the engine. Platform methods such as focus and selection are still pending.
 
+## Virtualized lists
+
+Use `each={rows}` or `of={rows}` with an array or an indexed object exposing `length` and `at(index)`. The render callback receives item and index accessors. Read them inside reactive bindings so recycled cells follow their new contents. Supply `itemHeight` for fixed rows. Otherwise `estimatedItemSize` defaults to 48 points and Core updates offsets with measured heights. `overscan` counts rows on each side of the viewport.
+
+`initialScrollAtEnd` takes precedence over `initialScrollIndex`. Short content stays at the top. After layout, `await list.measureScrollPosition()` returns the first row's zero-based index and the offset into that row, or `null` for an empty list. See [the position fixture](tests/compat/ListPosition.tsx) and [performance measurements](docs/LIST_PERFORMANCE.md).
+
 ## UI tests without taking focus
 
 ```sh
@@ -124,6 +130,7 @@ zig build run -- --headless --tsx examples/Counter.tsx --expect-text "Count: 0" 
 ```
 
 - `--headless` mounts and steps the core synchronously with CoreText and no AppKit window. `--press` and `--expect-text` imply test mode and run in order. Text matches the mounted tree exactly. Press dispatches directly to the closest enabled handler. Missing or ambiguous targets and uncaught callback errors (including unhandled promise rejections at the end of the job queue) fail the command. These checks do not simulate pointer hit testing or keyboard focus.
+- `--scroll-id "variable 45"` sends a vertical scroll to a mounted List or Scroll using an absolute offset in points. The test runner clamps it to the content extent. A frame selector can walk up from text, e.g. `--expect-frame 'parent:parent:text:"V0" 0 0 560 20'`.
 - `--press-id start` selects a host element with `testID="start"`. `--expect-absent First` checks that no visible mounted text matches. Both imply test mode. Selector data stays in the test process and adds no native mount items.
 - `--screenshot` and `--smoke-test` select offscreen AppKit rendering even with `--headless`. A hidden nonactivating panel provides backing scale. The process forbids activation, applies transitions immediately and exits after the last step. A build, load or press failure can produce an overlay screenshot while returning a failing exit code. No test sends system input or enters the interactive app loop.
 - Interactive runs and `--watch` use a regular window. Test modes reject `--watch`.
@@ -151,7 +158,7 @@ zig build -Doptimize=ReleaseFast
 NSH_ROOT=../native-shell ./scripts/compat.sh
 ```
 
-[Compatibility fixtures](tests/compat) check the public export names and function arities, typed TSX and reactive behavior. Each runtime case runs from source and again from a compiled archive with no window. Set `NSH_ROOT` to a local checkout of [Native Shell](https://github.com/longbridge/nsh) to replay `core-reactive`, `core-templates`, `context` and `core-ref` at `--viewport 390x844`. The runner adds a mount call to a temporary copy and skips the gallery navigation step. It checks text, taps, absence and parent-relative layout with `--expect-frame "id x y width height"`. A field can specify an absolute point tolerance, e.g. `139~1` for the context box's y coordinate after four lines of CoreText rounding. Both options enable headless execution. The `locale()` API reads a snapshot of the Apple locale per VM. Other NSH modules, the desktop window model and the full compatibility suite remain outside this check.
+[Compatibility fixtures](tests/compat) check the public export names and function arities, typed TSX and reactive behavior. Each runtime case runs from source and again from a compiled archive with no window. Set `NSH_ROOT` to a local checkout of [Native Shell](https://github.com/longbridge/nsh) to replay `core-reactive`, `core-templates`, `context`, `core-ref`, `core-list-position` and `core-list-initial-end` at `--viewport 390x844`. The runner adds a mount call to a temporary copy and skips the gallery navigation step. It checks text, taps, absence and parent-relative layout with `--expect-frame "id x y width height"`. A field can specify an absolute point tolerance, e.g. `139~1` for the context box's y coordinate after four lines of CoreText rounding. Both options enable headless execution. The `locale()` API reads a snapshot of the Apple locale per VM. Other NSH modules, the desktop window model and the full compatibility suite remain outside this check.
 
 ## Verification
 

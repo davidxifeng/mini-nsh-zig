@@ -58,6 +58,8 @@ reject_selector() {
   grep -q "$expected" .cache/selector.log
 }
 reject_selector AmbiguousPress --press-id same
+reject_selector NotScrollable --scroll-id "start 100"
+reject_selector InvalidScroll --scroll-id "start -1"
 reject_selector AmbiguousFrame --expect-frame "same 0 0 10 10"
 reject_selector FrameMismatch --expect-frame "start 9999 0 10 10"
 reject_selector InvalidFrame --expect-frame "start 0~-1 0 10 10"
@@ -89,6 +91,9 @@ grep -q "MismatchedClosingTag at Broken.tsx:2:31" .cache/syntax.log
 echo "== single-row update =="
 "$app" --headless --tsx tests/compat/ListUpdates.tsx --trace --press-id edit 2>.cache/list-update.log
 grep -q 'trigger=press .*ops=1 .*creates=0 .*texts=1 outer_layout=false binds=0 cell_layouts=1 ' .cache/list-update.log
+
+echo "== list recycling and shared subscriptions =="
+python3 scripts/tsx/lists.py
 
 echo "== static template operation count =="
 python3 scripts/tsx/templates.py
