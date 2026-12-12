@@ -43,6 +43,27 @@ export fn nsh_adapter_invoke(adapter: *NativeAdapter, name: [*:0]const u8, args:
     return null;
 }
 
+// Pass host boundaries and declarations separately. NSH checks both for each
+// file, including after resolving symlinks. Never expose anchors via systemInfo.
+const NativeReadRoot = *const fn (*anyopaque, bool, [*]const u8, usize) callconv(.c) bool;
+export fn nsh_native_read_roots(userdata: ?*anyopaque, context: *anyopaque, add: NativeReadRoot) bool {
+    const rt = QuickJsRuntime.fromPtr(userdata);
+    const assets = rt.core.assets orelse return true;
+    const rules = (assets.file_rules orelse return true).value;
+    if (rules.read.len == 0) return true;
+    for (rt.dirs.boundaries()) |boundary| {
+        const root = boundary orelse continue;
+        if (!add(context, true, root.ptr, root.len)) return false;
+    }
+    var arena = std.heap.ArenaAllocator.init(rt.alloc);
+    defer arena.deinit();
+    for (rules.read) |rule| {
+        const root = (rt.dirs.expandRule(arena.allocator(), rule) catch return false) orelse continue;
+        if (!add(context, false, root.ptr, root.len)) return false;
+    }
+    return true;
+}
+
 export fn nsh_observe_list(userdata: ?*anyopaque, id: u32, item: f32, area: f32) bool {
     QuickJsRuntime.fromPtr(userdata).core.pushOp(.{ .observe_list = .{ .id = id, .item = item, .area = area } }) catch return false;
     return true;
@@ -383,7 +404,8 @@ extern fn qjs_register_plugin(load: PluginLoader) ?[*:0]const u8;
 pub fn registerNative(path: [:0]const u8) !void {
     var lib = try std.DynLib.open(path);
     errdefer lib.close();
-    const load = lib.lookup(PluginLoader, "mini_nsh_plugin_v3") orelse
+    const load = lib.lookup(PluginLoader, "mini_nsh_plugin_v4") orelse
+        lib.lookup(PluginLoader, "mini_nsh_plugin_v3") orelse
         lib.lookup(PluginLoader, "mini_nsh_plugin_v2") orelse
         lib.lookup(PluginLoader, "mini_nsh_plugin_v1") orelse return error.MissingNativeEntry;
     if (qjs_register_plugin(load)) |reason| {

@@ -12,6 +12,10 @@ pub struct Calls;
 
 #[module]
 impl Calls {
+    pub fn readable(path: String, sys: System) -> bool {
+        sys.readable_file(&path).is_ok()
+    }
+
     pub fn immediate(callback: Callback<(String, f64), String>) -> Result<String, String> {
         callback.call(("桜".into(), 42.0))
     }

@@ -34,9 +34,9 @@ static const MiniPlugin *native_lookup(const char *name) {
 
 const char *qjs_register_plugin(MiniLoad load) {
     const MiniPlugin *p = load();
-    if (!p || (p->abi < 1 || p->abi > 3) || !p->specifier || !*p->specifier || !p->invoke || !p->drop_instance ||
+    if (!p || (p->abi < 1 || p->abi > 4) || !p->specifier || !*p->specifier || !p->invoke || !p->drop_instance ||
         (p->abi >= 2 && (!p->open_context || !p->close_context)) ||
-        (p->abi >= 3 && !p->trace_instance) ||
+        (p->abi >= 3 && !p->trace_instance) || (p->abi >= 4 && !p->read_root) ||
         !p->exports || p->count > 65535) return "invalid native ABI";
     if (native_lookup(p->specifier) || !strcmp(p->specifier, "nsh") || !strncmp(p->specifier, "nsh:", 4) ||
         !strcmp(p->specifier, "nsh/base") || !strcmp(p->specifier, "nsh/desktop") || *p->specifier == '.')
@@ -427,6 +427,7 @@ bool qjs_native_bind(NshQjsRuntime *rt, const char *module, const char *name, vo
     return false;
 }
 
+extern bool nsh_native_read_roots(void*, void*, MiniReadRoot);
 static JSValue native_values(JSContext *ctx, const MiniPlugin *p) {
     NshQjsRuntime *rt = get_rt(ctx);
     for (MiniSet *s = rt->native_sets; s; s = s->next)
@@ -440,6 +441,10 @@ static JSValue native_values(JSContext *ctx, const MiniPlugin *p) {
     if (!s) return JS_ThrowOutOfMemory(ctx);
     if (p->abi >= 2) {
         s->context = p->open_context(rt->cbs.system_info(rt->userdata, 2));
+        if (s->context && p->abi >= 4 && !nsh_native_read_roots(rt->userdata, s->context, p->read_root)) {
+            p->close_context(s->context);
+            s->context = NULL;
+        }
         if (!s->context) {
             free(s);
             return JS_ThrowInternalError(ctx, "failed to initialize %s", p->specifier);

@@ -12,6 +12,8 @@ The [conversation probe](../scripts/conversations.py) stages Sakura's original c
 
 The [callback probe](../scripts/native_callbacks.py) loads an NSH module with a class that retains JS functions. It checks synchronous returns, ordered posts, asynchronous promise resolution and rejection with exception details, then confirms the next call succeeds. A loop creates 6,000 unreachable JS and native class cycles and checks that collection begins while a live instance stays callable. The host traces only uniquely owned class callbacks and invalidates handles at VM teardown.
 
+The same probe checks the v4 macOS adapter with real files. The NSH core checks both the app's declared roots and the host's directory grants. A narrow model folder allows a Unicode filename but excludes its sibling, an outside path declared by the app alone and a symlink to that outside path. With either set of grants empty, all four checks fail closed. Both source and archived projects exercise this path.
+
 The [subscription probe](../tests/native/Subscriptions.tsx) in `scripts/extensions.py` loads Sakura's original SQLite wrapper, the Zig bridge and the audio extension. It subscribes to a named in-memory database and checks Unicode payloads, typed bytes, filtering, arrival order, repeated stops and teardown across a conditional remount. The audio listener is attached and stopped without recording. Both probes run from source and again after removing the staged source directory.
 
 ## Full application workflows

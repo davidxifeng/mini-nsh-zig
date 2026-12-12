@@ -4,6 +4,7 @@
 // are borrowed for that call only. All JS operations run on the engine thread.
 // No Rust layouts or VM symbols cross the dynamic library boundary.
 #include <stdint.h>
+#include <stdbool.h>
 #include <stddef.h>
 #include "quickjs.h"
 typedef struct MiniPlugin MiniPlugin;
@@ -73,6 +74,7 @@ struct MiniCall {
 };
 
 typedef void (*MiniWake)(void*, uint64_t);
+typedef bool (*MiniReadRoot)(void*, bool host, const uint8_t*, size_t);
 struct MiniPlugin {
     uint32_t abi;
     const char *specifier;
@@ -90,6 +92,8 @@ struct MiniPlugin {
     void (*close_context)(void*);
     // v3. Visit only callbacks exclusively owned by this JS wrapper.
     void (*trace_instance)(void*, void (*visit)(void*, void*), void*);
+    // v4. Borrowed absolute paths, delivered before the first native call.
+    MiniReadRoot read_root;
 };
 typedef const MiniPlugin* (*MiniLoad)(void);
 #endif

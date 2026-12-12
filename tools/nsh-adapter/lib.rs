@@ -5,7 +5,7 @@ use std::{
     ffi::{CString, c_char, c_void},
     panic::{AssertUnwindSafe, catch_unwind},
     rc::Rc,
-    sync::OnceLock,
+    sync::{Arc, OnceLock},
 };
 #[cfg(feature = "gpu")]
 mod gpu;
@@ -53,6 +53,7 @@ pub struct Plugin {
     open_context: extern "C" fn(Str) -> Ptr,
     close_context: unsafe extern "C" fn(Ptr),
     trace_instance: unsafe extern "C" fn(Ptr, extern "C" fn(Ptr, Ptr), Ptr),
+    read_root: unsafe extern "C" fn(Ptr, bool, *const u8, usize) -> bool,
 }
 
 // All descriptor pointers refer to immutable, process-lifetime function
@@ -137,7 +138,7 @@ fn describe() -> Plugin {
         exports.push(export(class.name, 1, items));
     }
     Plugin {
-        abi: 3,
+        abi: 4,
         specifier: name(registry.specifier().unwrap()),
         declarations: name(&declarations(&registry, &[])),
         count: exports.len(),
@@ -149,11 +150,12 @@ fn describe() -> Plugin {
         open_context,
         close_context,
         trace_instance: host::callbacks::trace_instance,
+        read_root,
     }
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn mini_nsh_plugin_v3() -> *const Plugin {
+pub extern "C" fn mini_nsh_plugin_v4() -> *const Plugin {
     static PLUGIN: OnceLock<Plugin> = OnceLock::new();
     catch_unwind(|| PLUGIN.get_or_init(describe) as *const Plugin).unwrap_or(std::ptr::null())
 }
@@ -172,6 +174,11 @@ pub struct ModuleContext {
 extern "C" fn open_context(dir: Str) -> Ptr {
     catch_unwind(|| {
         let mut system = System::default();
+        system.os = nsh_core::platform::Os::MacOs;
+        let access = Arc::make_mut(&mut system.access);
+        access.declared.fs = Default::default();
+        // Even when there are no host roots the grant must remain present.
+        access.granted = Some(access.declared.clone());
         if !dir.is_null() {
             system.data_dir = unsafe { std::ffi::CStr::from_ptr(dir) }
                 .to_str()
@@ -185,6 +192,26 @@ extern "C" fn open_context(dir: Str) -> Ptr {
         .cast()
     })
     .unwrap_or(std::ptr::null_mut())
+}
+
+// Called only while the VM is constructing this private context, before
+// System or its Access has been handed to any native module.
+unsafe extern "C" fn read_root(ptr: Ptr, host: bool, bytes: *const u8, len: usize) -> bool {
+    let Ok(root) = std::str::from_utf8(unsafe { std::slice::from_raw_parts(bytes, len) }) else {
+        return false;
+    };
+    let context = unsafe { &mut *ptr.cast::<ModuleContext>() };
+    let access = Arc::make_mut(&mut context.system.access);
+    let caps = if host {
+        let Some(grant) = access.granted.as_mut() else {
+            return false;
+        };
+        grant
+    } else {
+        &mut access.declared
+    };
+    caps.fs.read.push(root.to_owned());
+    true
 }
 
 unsafe extern "C" fn close_context(ptr: Ptr) {

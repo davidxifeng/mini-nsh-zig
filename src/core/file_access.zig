@@ -62,14 +62,22 @@ pub const Directories = struct {
         return try std.fs.path.resolveAllocPosix(a, &.{ base orelse return null, raw });
     }
 
+    pub fn expandRule(self: Directories, a: Allocator, rule: Bytes) !?Bytes {
+        return self.expand(a, rule, self.plugin);
+    }
+
+    pub fn boundaries(self: Directories) [4]?Path {
+        return .{ self.data, if (self.home_files) self.home else null, self.cache, self.plugin };
+    }
+
     /// Both the host boundary and the manifest must cover the normalized
     /// candidate. Return the entire path from the trusted descriptor, even
     /// for declarations restricted to a subdirectory.
     pub fn grant(self: Directories, a: Allocator, rules: Rules, raw: Bytes, writing: bool) !Grant {
         if (raw.len == 0 or raw.len > 4096 or std.mem.indexOfScalar(u8, raw, 0) != null) return error.InvalidPath;
-        const roots = [_]?Path{ self.data, if (self.home_files) self.home else null, self.cache, self.plugin };
+        const roots = self.boundaries();
         for (if (writing) rules.write else rules.read) |rule| {
-            const allowed = try self.expand(a, rule, self.plugin) orelse continue;
+            const allowed = try self.expandRule(a, rule) orelse continue;
             const candidate = try self.expand(a, raw, allowed) orelse continue;
             if (!inside(allowed, candidate)) continue;
             for (roots, 0..) |maybe_root, i| {

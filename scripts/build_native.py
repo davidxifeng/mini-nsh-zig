@@ -104,10 +104,10 @@ class Descriptor(ctypes.Structure):
 
 
 library = ctypes.CDLL(str(target))
-load = library.mini_nsh_plugin_v3
+load = library.mini_nsh_plugin_v4
 load.restype = ctypes.POINTER(Descriptor)
 plugin = load().contents
-if plugin.abi != 3:
+if plugin.abi != 4:
     raise ValueError("unsupported plugin ABI")
 body = plugin.declarations.decode().replace("export declare ", "export ")
 target.with_suffix(".d.ts").write_text(
