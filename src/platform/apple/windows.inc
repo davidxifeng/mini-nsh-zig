@@ -3,6 +3,7 @@
 @class NshScene;
 @interface NshScenePanel : NSPanel
 @property(nonatomic,weak) NshScene *scene;
+@property(nonatomic) BOOL testTitled;
 @end
 
 @interface NshScene : NSObject <NSWindowDelegate>
@@ -39,6 +40,16 @@
     [super sendEvent:event];
 }
 @end
+
+// A sheet belongs to the user's titled key window, falling back to the
+// main window for borderless popups. Offscreen panels are all borderless
+// and never key, so use the modeled frame and last input window there.
+static NSWindow *sheet_parent(NshMacSurface *s) {
+    NSWindow *window = s->offscreen ? s->eventRoot.window : NSApp.keyWindow;
+    if (![window isKindOfClass:NshScenePanel.class] || !key_root(s,window)) return s->window;
+    BOOL titled = s->offscreen ? ((NshScenePanel *)window).testTitled : (window.styleMask & NSWindowStyleMaskTitled) != 0;
+    return titled ? window : s->window;
+}
 
 static CGFloat primaryHeight(void) { return NSHeight(NSScreen.screens.firstObject.frame); }
 
@@ -252,6 +263,7 @@ static void scene_command(NshShell *shell, NshMacSurface *surface, NSDictionary 
     if (shell.offscreen || [attrs[@"focusable"] isEqual:@NO]) style |= NSWindowStyleMaskNonactivatingPanel;
     NshScenePanel *panel = [[NshScenePanel alloc] initWithContentRect:frame styleMask:style backing:NSBackingStoreBuffered defer:NO];
     panel.releasedWhenClosed = NO;
+    if (shell.offscreen) panel.testTitled = !popup && ![attrs[@"frame"] isEqual:@"none"];
     panel.hidesOnDeactivate = NO;
     panel.ignoresMouseEvents = shell.offscreen;
     panel.becomesKeyOnlyIfNeeded = [attrs[@"focusable"] isEqual:@NO];

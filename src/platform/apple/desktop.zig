@@ -22,7 +22,7 @@ export fn nsh_menu_chosen(ctx: *const Context, tag: u32) void {
 
 extern fn macos_alert(session: *?*anyopaque, surface: *anyopaque, data: [*]const u8, len: usize, ctx: *const Context, callback: Answer) void;
 extern fn macos_alert_close(session: *anyopaque) void;
-extern fn macos_alert_test(session: *anyopaque, data: [*]const u8, len: usize) u8;
+extern fn macos_alert_test(session: *anyopaque, root: u32, data: [*]const u8, len: usize) u8;
 extern fn macos_pick(session: *?*anyopaque, surface: ?*anyopaque, private: bool, images: bool, options: [*]const u8, len: usize, paths: [*]const [*:0]const u8, count: usize, ctx: *const Context) void;
 extern fn macos_picker_cancel(session: *anyopaque) void;
 extern fn macos_picker_close(session: *anyopaque) void;
@@ -92,10 +92,10 @@ pub const Service = struct {
         if (!macos_test_menu(session, root, json.ptr, json.len, choose)) return error.MenuMismatch;
     }
 
-    pub fn answerAlert(self: *Service, json: []const u8) !bool {
+    pub fn answerAlert(self: *Service, root: u32, json: []const u8) !bool {
         if (!self.private) return error.OffscreenRequired;
         const session = self.alerts orelse return error.NoPendingAlert;
-        return switch (macos_alert_test(session, json.ptr, json.len)) {
+        return switch (macos_alert_test(session, root, json.ptr, json.len)) {
             1 => true,
             2 => false, // verified a disabled button
             else => error.InvalidAlertAnswer,
@@ -103,12 +103,12 @@ pub const Service = struct {
     }
 
     fn closePresentation(self: *Service) void {
-        if (self.shell) |session| macos_shell_close(session);
-        self.shell = null;
         if (self.menus) |session| macos_menus_close(session);
         self.menus = null;
         if (self.alerts) |session| macos_alert_close(session);
         self.alerts = null;
+        if (self.shell) |session| macos_shell_close(session);
+        self.shell = null;
     }
 
     pub fn drain(self: *Service) void {

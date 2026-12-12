@@ -10,6 +10,8 @@
 
 @interface NshAlerts : NSObject <NSTextFieldDelegate>
 @property(nonatomic, weak) NSWindow *parent;
+@property(nonatomic, weak) NSMutableDictionary *sessions;
+@property(nonatomic, strong) NSNumber *root;
 @property(nonatomic) BOOL offscreen;
 @property(nonatomic) BOOL closed;
 @property(nonatomic, strong) NSMutableArray<NshAlertRequest *> *queue;
@@ -17,9 +19,34 @@
 @property(nonatomic, strong) NSTextField *field;
 @property(nonatomic, strong) NSArray<NSDictionary *> *order;
 - (void)present;
+- (void)stop:(BOOL)notify;
 @end
 
 @implementation NshAlerts
+- (void)parentClosed:(NSNotification *)note {
+    [self stop:YES];
+    [_sessions removeObjectForKey:_root];
+}
+- (void)stop:(BOOL)notify {
+    if (_closed) return;
+    _closed = YES;
+    [NSNotificationCenter.defaultCenter removeObserver:self];
+    _field.delegate = nil;
+    if (!_offscreen && _alert) {
+        NSWindow *sheet = _alert.window;
+        [sheet.sheetParent endSheet:sheet returnCode:NSModalResponseAbort];
+    }
+    // A closed window settles both the current and queued promises. During
+    // VM replacement the engine has already discarded the promises.
+    if (notify) {
+        static const uint8_t cancelled[] = "{\"action\":null,\"value\":null}";
+        for (NshAlertRequest *request in _queue) {
+            NshMacRequest context = request.context;
+            request.reply(&context,1,cancelled,sizeof(cancelled)-1);
+        }
+    }
+    [_queue removeAllObjects];
+}
 - (void)updateButtons {
     if (![_queue.firstObject.options[@"input"][@"required"] boolValue]) return;
     BOOL valid = _field.stringValue.length > 0;
@@ -130,13 +157,24 @@ void macos_alert(void **owner, NshMacSurface *s, const uint8_t *bytes, size_t le
                  const NshMacRequest *context, NshMacAnswer reply) {
     NSDictionary *options = alert_json(bytes,len);
     if (!valid_alert(options)) { reply(context,-1,NULL,0); return; }
-    NshAlerts *session = (__bridge NshAlerts *)*owner;
+    NSMutableDictionary *sessions = (__bridge NSMutableDictionary *)*owner;
+    if (!sessions) {
+        sessions = [NSMutableDictionary dictionary];
+        *owner = (__bridge_retained void *)sessions;
+    }
+    NSWindow *parent = sheet_parent(s);
+    NSNumber *root = @(key_root(s,parent).nodeId);
+    NshAlerts *session = sessions[root];
     if (!session) {
         session = [NshAlerts new];
-        session.parent = s->window;
+        session.sessions = sessions;
+        session.root = root;
+        session.parent = parent;
         session.offscreen = s->offscreen;
         session.queue = [NSMutableArray array];
-        *owner = (__bridge_retained void *)session;
+        sessions[root] = session;
+        [NSNotificationCenter.defaultCenter addObserver:session selector:@selector(parentClosed:)
+            name:NSWindowWillCloseNotification object:parent];
     }
     NshAlertRequest *request = [NshAlertRequest new];
     request.options = options;
@@ -147,18 +185,13 @@ void macos_alert(void **owner, NshMacSurface *s, const uint8_t *bytes, size_t le
 }
 
 void macos_alert_close(void *ptr) {
-    NshAlerts *session = (__bridge_transfer NshAlerts *)ptr;
-    session.closed = YES;
-    session.field.delegate = nil;
-    if (!session.offscreen && session.alert) {
-        NSWindow *sheet = session.alert.window;
-        [sheet.sheetParent endSheet:sheet returnCode:NSModalResponseAbort];
-    }
-    [session.queue removeAllObjects];
+    NSMutableDictionary *sessions = (__bridge_transfer NSMutableDictionary *)ptr;
+    for (NshAlerts *session in sessions.allValues) [session stop:NO];
 }
 
-uint8_t macos_alert_test(void *ptr, const uint8_t *bytes, size_t len) {
-    NshAlerts *session = (__bridge NshAlerts *)ptr;
+uint8_t macos_alert_test(void *ptr, uint32_t root, const uint8_t *bytes, size_t len) {
+    NSMutableDictionary *sessions = (__bridge NSMutableDictionary *)ptr;
+    NshAlerts *session = sessions[@(root)];
     NSDictionary *answer = alert_json(bytes,len);
     if (!session.offscreen || !session.alert || !answer) return 0;
     if (answer[@"title"] && ![answer[@"title"] isEqual:session.alert.messageText]) return 0;

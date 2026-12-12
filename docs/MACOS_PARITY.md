@@ -80,6 +80,10 @@ Four [upstream window cases](../scripts/compat.sh) exercise shared signals, curr
 
 [Pointer routing](../tests/compat/Windows/Pointer.tsx) checks two simultaneous popovers and verifies that pressing outside closes only the popover in the receiving window. `--click "id:panel 30 160"` and `--expect-hit "id:panel panel-item 35 80"` use window coordinates. A touch starting on a test ID keeps its window through drag and release. `--click-id "label:Close Quick Ask"` measures the center of Sakura’s real control and requires AppKit to hit the expected press target before delivering the action.
 
+Native context menus use the originating window and the last pointer position there when no explicit coordinates are supplied. Menu tracking runs on the main run loop so the dispatch queue can still process mounts. Use `--choose-menu 'id:panel {"popup":true,"path":["Choose"]}'` to verify ownership.
+
+[Native alerts](../tests/compat/Windows/Alerts.tsx) use independent queues for titled windows. Closing a panel settles pending requests with null actions. Borderless popups use the main window for sheets. File pickers use the same parent selection in live windows. In tests, the last input panel substitutes for the key window and a modeled frame substitutes for a title bar. The backend creates detached alert controls and accepts `--answer-alert 'id:side {"title":"side1","key":"escape"}'`. The picker continues to use private samples.
+
 These checks do not exercise live focus changes, modal sheets, cross-display positioning, saved frame restoration, full-screen transitions or pointer pass-through to other apps. The original mymd settings panel uses its own Rust AppKit implementation.
 
 ## Markdown documents and selection

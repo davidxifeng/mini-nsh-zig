@@ -196,7 +196,7 @@ pub const Plan = struct {
                 inline else => |s| s,
             };
             var root: ops.NodeId = ops.ROOT_ID;
-            if ((step == .key or step == .repeat_key or step == .expect_tab or step == .expect_dialog or step == .click or step == .expect_hit or step == .expect_menu or step == .choose_menu) and
+            if ((step == .key or step == .repeat_key or step == .expect_tab or step == .expect_dialog or step == .click or step == .expect_hit or step == .expect_menu or step == .choose_menu or step == .answer_alert) and
                 std.mem.startsWith(u8, label, "id:"))
             {
                 const selector, const action = std.mem.cut(u8, label[3..], " ") orelse return error.InvalidSelector;
@@ -269,7 +269,7 @@ pub const Plan = struct {
             }
             if (step == .answer_alert) {
                 const surface = native orelse return error.OffscreenRequired;
-                if (try surface.desktop.answerAlert(label)) {
+                if (try surface.desktop.answerAlert(root, label)) {
                     try eng.stepPending(core.trace.now() + std.time.ns_per_s);
                     if (runtime) |rt| try rt.checkCallbacks();
                 }

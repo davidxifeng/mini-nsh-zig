@@ -492,6 +492,17 @@ run_case tests/compat/Slider.tsx --expect-frame 'end:seek 34 -4 12 12' --expect-
 run_case tests/compat/Displays.tsx --expect-text offline --display 1440x900 --expect-text "corner 1216,716" \
   --resize 800x600 --display 1440x900 --expect-text "Changes 2" --display 1280x720 --expect-text "corner 1056,536" \
   --display none --expect-text offline --expect-text "Changes 4"
+run_case tests/compat/Windows/Alerts.tsx --click-id open --click-id side-ask --click-id main-ask \
+  --answer-alert '{"title":"main1","key":"return"}' --expect-text 'ready main1=ok' \
+  --answer-alert 'id:side {"title":"side1","key":"escape"}' --answer-alert 'id:side {"title":"side2","key":"return"}' \
+  --answer-alert '{"title":"main2","key":"escape"}' --expect-text 'ready main1=ok side1=back side2=ok main2=back' \
+  --click-id side-ask --click-id close --expect-desktop '{"windows":0}' \
+  --expect-text 'ready main1=ok side1=back side2=ok main2=back side1=null side2=null' \
+  --click-id open --click-id side-ask --answer-alert 'id:side {"title":"side1","key":"return"}' \
+  --click-id popup --click-id float-ask --answer-alert '{"title":"float1","key":"return"}' \
+  --answer-alert '{"title":"float2","key":"escape"}' --answer-alert 'id:side {"title":"side2","key":"escape"}' \
+  --expect-text 'ready main1=ok side1=back side2=ok main2=back side1=null side2=null side1=ok float1=ok float2=back side2=back'
+
 run_case tests/compat/Windows/Pointer.tsx --click-id launch --expect-desktop '{"window":"panel","title":"Tools"}' \
   --click "30 30" --click "id:panel 30 30" --expect-id panel-popup --expect-id main-popup \
   --expect-hit "id:panel panel-item 35 80" --click-id panel-item --expect-text "panel selected" \

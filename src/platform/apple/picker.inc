@@ -188,6 +188,7 @@ void macos_pick(void **owner, NshMacSurface *surface, bool privateMode, bool ima
         [session.panels removeObject:panel];
         finish(answer == NSModalResponseOK ? panel.URLs : @[]);
     };
-    if (surface->window.visible) [panel beginSheetModalForWindow:surface->window completionHandler:completion];
+    NSWindow *parent = sheet_parent(surface);
+    if (parent.visible) [panel beginSheetModalForWindow:parent completionHandler:completion];
     else [panel beginWithCompletionHandler:completion];
 }

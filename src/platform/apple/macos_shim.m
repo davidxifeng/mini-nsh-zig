@@ -1377,6 +1377,7 @@ static void ensure_display_link_running(NshMacSurface* surface) {
     }
 }
 
+static NSWindow *sheet_parent(NshMacSurface *s);
 #include "picker.inc"
 #include "alert.inc"
 static NSImage *data_image(NSString *key) {
