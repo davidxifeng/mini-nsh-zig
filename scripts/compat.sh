@@ -81,7 +81,7 @@ run_case tests/compat/EditorFolds.tsx --viewport 340x260 \
   --editor 'code {"select":[0,15]}' --press-id selection --expect-text 'folds 0-2' \
   --press-id disable --press-id all --expect-text 'folds -'
 run_case tests/compat/EditorLarge.tsx --viewport 480x300 \
-  --press-id all --expect-text '4096/81900' --editor 'editor {"lines":[1,5,6,10,11,15,16,20,21,25]}' \
+  --editor 'editor {"batchRows":9000}' --press-id all --expect-text '4096/81900' --editor 'editor {"lines":[1,5,6,10,11,15,16,20,21,25]}' \
   --press-id all --press-id clear --press-id end --editor 'editor {"selection":[90112,90112]}' \
   --editor 'editor {"insert":"tail\n  body"}' --press-id all --expect-text '4097/81900'
 run_case tests/compat/EditorHover.tsx --viewport 340x200 \
@@ -102,6 +102,10 @@ run_case tests/compat/EditorNavigation.tsx --viewport 340x180 \
   --editor 'nav {"hover":[1,6],"platform":true}' --editor 'nav {"leave":true}' --press-id last --editor 'nav {"link":[]}' \
   --editor 'nav {"hover":[1,6],"platform":true}' --press-id last --editor 'nav {"link":[0,3],"insert":"!"}' \
   --press-id last --editor 'nav {"link":[]}'
+run_case tests/compat/EditorBatches.tsx --viewport 380x380 --editor 'batch {"batchRows":100}' \
+  --press-id measure --expect-text 'matched 1' --press-id edit --press-id measure --expect-text 'matched 2' \
+  --press-id fold --press-id measure --expect-text 'matched 3' --press-id end --press-id measure \
+  --expect-text 'matched 4' --press-id reset --press-id measure --expect-text 'matched 5'
 run_case tests/compat/EditorMetrics.tsx --viewport 380x580 \
   --editor 'code {"simpleRows":true}' --editor 'reference {"simpleRows":false}' \
   --press-id measure --expect-text 'match 8' --press-id fold --press-id measure --expect-text 'match 3' \

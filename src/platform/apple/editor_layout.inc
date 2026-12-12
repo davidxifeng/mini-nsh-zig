@@ -1,13 +1,66 @@
 // TextKit owns the glyphs, selection and input method. A run of single-cell
 // code in the system monospace face needs no wrapping or shaping decisions.
 // Keep the system typesetter for all other paragraphs in the same document.
+typedef struct { NSUInteger offset, cells; double width; } NshEditorFragment;
+extern NSUInteger nsh_editor_fragments(const unichar *,NSUInteger,double,double,NshEditorFragment *,NSUInteger);
 @interface NshEditorTypesetter : NSATSTypesetter
 @property(nonatomic,weak) NshEditor *editor;
 @property(nonatomic) CGFloat cell, rowHeight, baseline;
-@property(nonatomic) NSUInteger simpleRows;
+@property(nonatomic) NSUInteger simpleRows, batchRows;
 @end
 
 @implementation NshEditorTypesetter
+// A single TextKit request can cover many paragraphs. Use a bounded stack
+// buffer and stop at the first incomplete, wrapped or complex line. Let the
+// native paragraph path handle the final line and extra caret fragment.
+- (NSRange)layoutCharactersInRange:(NSRange)range forLayoutManager:(NSLayoutManager *)lm
+      maximumNumberOfLineFragments:(NSUInteger)maximum {
+    NshEditor *editor = self.editor;
+    NSString *text = lm.textStorage.string;
+    if (!_cell || !editor || !maximum || editor.composing || editor.hasMarkedText ||
+        editor.annotations.count || range.location >= text.length || !range.length ||
+        (range.location && [text characterAtIndex:range.location-1] != '\n'))
+        return [super layoutCharactersInRange:range forLayoutManager:lm maximumNumberOfLineFragments:maximum];
+    NSTextContainer *container = lm.textContainers.firstObject;
+    CGFloat available = MIN(1e7,container.size.width);
+    unichar units[4096];
+    NshEditorFragment runs[128];
+    NSUInteger len = MIN(4096,MIN(range.length,text.length-range.location-1));
+    [text getCharacters:units range:NSMakeRange(range.location,len)];
+    NSUInteger count = nsh_editor_fragments(units,len,_cell,available,runs,MIN(128,maximum));
+    if (!count) return [super layoutCharactersInRange:range forLayoutManager:lm maximumNumberOfLineFragments:maximum];
+    NSRange chars = NSMakeRange(range.location,runs[count-1].offset+runs[count-1].cells+1),actual;
+    NSRange glyphs = [lm glyphRangeForCharacterRange:chars actualCharacterRange:&actual];
+    if (glyphs.length != chars.length || !NSEqualRanges(chars,actual))
+        return [super layoutCharactersInRange:range forLayoutManager:lm maximumNumberOfLineFragments:maximum];
+    CGFloat y = 0;
+    if (glyphs.location) {
+        NSRange prev = NSMakeRange(0,0);
+        NSRect before = [lm lineFragmentRectForGlyphAtIndex:glyphs.location-1 effectiveRange:&prev withoutAdditionalLayout:YES];
+        if (!prev.length || NSMaxRange(prev) != glyphs.location)
+            return [super layoutCharactersInRange:range forLayoutManager:lm maximumNumberOfLineFragments:maximum];
+        y = NSMaxY(before);
+    }
+    NSIndexSet *hidden = editor.hiddenRows;
+    NSUInteger row = hidden.count && editor.lines ? nsh_lines_row(editor.lines,range.location) : 0;
+    [lm setTextContainer:container forGlyphRange:glyphs];
+    for (NSUInteger i = 0; i < count; ++i) {
+        NshEditorFragment run = runs[i];
+        BOOL skip = [hidden containsIndex:row+i];
+        CGFloat h = skip ? 0 : _rowHeight, width = skip ? 0 : run.width;
+        NSRange all = NSMakeRange(glyphs.location+run.offset,run.cells+1);
+        [lm setLineFragmentRect:NSMakeRect(0,y,available,h) forGlyphRange:all usedRect:NSMakeRect(0,y,width,h)];
+        CGFloat baseline = skip ? 0 : run.cells ? _baseline : h;
+        if (run.cells) [lm setLocation:NSMakePoint(0,baseline) forStartOfGlyphRange:NSMakeRange(all.location,run.cells)];
+        NSUInteger lf = NSMaxRange(all)-1;
+        [lm setLocation:NSMakePoint(width,baseline) forStartOfGlyphRange:NSMakeRange(lf,1)];
+        [lm setNotShownAttribute:YES forGlyphAtIndex:lf];
+        y += h;
+    }
+    _simpleRows += count;
+    _batchRows += count;
+    return chars;
+}
 - (NSUInteger)layoutParagraphAtPoint:(NSPoint *)point {
     NSRange body = self.paragraphGlyphRange, sep = self.paragraphSeparatorGlyphRange;
     NshEditor *editor = self.editor;

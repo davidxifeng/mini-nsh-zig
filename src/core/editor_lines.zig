@@ -76,3 +76,43 @@ test "logical rows keep the trailing empty line and shift across UTF-16 replacem
     try std.testing.expect(nsh_lines_edit(lines, 0, 0, insert, 3));
     try std.testing.expectEqualSlices(usize, &.{ 3, 9 }, lines.items);
 }
+
+/// TextKit can install the fragments of a contiguous single-cell run
+/// together. Keep the terminating LF in the glyph span but out of its width.
+/// Leave a partial paragraph (or a row needing shaping) to the typesetter.
+const Fragment = extern struct {
+    offset: usize,
+    cells: usize,
+    width: f64,
+};
+
+export fn nsh_editor_fragments(units: [*]const u16, len: usize, cell: f64, available: f64, output: [*]Fragment, limit: usize) usize {
+    var start: usize = 0;
+    var used: usize = 0;
+    for (units[0..len], 0..) |unit, i| {
+        if (unit == '\n') {
+            const width = @as(f64, @floatFromInt(i - start)) * cell;
+            if (used == limit or width >= available) break;
+            output[used] = .{ .offset = start, .cells = i - start, .width = width };
+            used += 1;
+            if (used == limit) break;
+            start = i + 1;
+        } else if (unit < ' ' or unit > '~') break;
+    }
+    return used;
+}
+
+test "editor fragments end before wrapping, tabs, shaping and incomplete paragraphs" {
+    var output: [5]Fragment = undefined;
+    const lines = std.unicode.utf8ToUtf16LeStringLiteral("abc\n\nx\nfour\n🌸\n");
+    try std.testing.expectEqual(3, nsh_editor_fragments(lines, lines.len, 8.5, 34, &output, output.len));
+    try std.testing.expectEqual(25.5, output[0].width);
+    try std.testing.expectEqual(4, output[1].offset);
+    try std.testing.expectEqual(0, output[1].cells);
+    try std.testing.expectEqual(5, output[2].offset);
+    try std.testing.expectEqual(4, nsh_editor_fragments(lines, lines.len, 8.5, 35, &output, output.len));
+    try std.testing.expectEqual(2, nsh_editor_fragments(lines, 6, 8.5, 35, &output, output.len));
+    try std.testing.expectEqual(1, nsh_editor_fragments(lines, lines.len, 8.5, 35, &output, 1));
+    const tab = std.unicode.utf8ToUtf16LeStringLiteral("a\tb\n");
+    try std.testing.expectEqual(0, nsh_editor_fragments(tab, tab.len, 8.5, 100, &output, output.len));
+}

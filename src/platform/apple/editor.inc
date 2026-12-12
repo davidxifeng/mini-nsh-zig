@@ -847,7 +847,7 @@ bool macos_test_editor(NshMacSurface *s, uint32_t node_id, const char *bytes, si
             if (![arg isKindOfClass:NSNumber.class]) return false;
         } else if ([key isEqual:@"link"] || [key isEqual:@"lines"] || [key isEqual:@"guides"] || [key isEqual:@"activeLines"] || [key isEqual:@"rows"] || [key isEqual:@"labels"] || [key isEqual:@"diagnostics"] || [key isEqual:@"messages"]) {
             if (![arg isKindOfClass:NSArray.class]) return false;
-        } else if ([key isEqual:@"simpleRows"] || [key isEqual:@"gutterY"] || [key isEqual:@"holdSyntax"] || [key isEqual:@"parsed"] || [key isEqual:@"active"] || [key isEqual:@"choose"]) {
+        } else if ([key isEqual:@"batchRows"] || [key isEqual:@"simpleRows"] || [key isEqual:@"gutterY"] || [key isEqual:@"holdSyntax"] || [key isEqual:@"parsed"] || [key isEqual:@"active"] || [key isEqual:@"choose"]) {
             if (![arg isKindOfClass:NSNumber.class]) return false;
         } else if ([key isEqual:@"key"] || [key isEqual:@"ghost"] || [key isEqual:@"mark"] || [key isEqual:@"insert"] || [key isEqual:@"expect"]) {
             if (![arg isKindOfClass:NSString.class]) return false;
@@ -901,6 +901,10 @@ bool macos_test_editor(NshMacSurface *s, uint32_t node_id, const char *bytes, si
             if (!keep) v.selectedRange = NSMakeRange([hit[@"offset"] unsignedIntegerValue],0);
             [v send:@{@"press":hit,@"clicks":@1}];
         }
+    }
+    if (cmd[@"batchRows"] && ((NshEditorTypesetter *)v.layoutManager.typesetter).batchRows < [cmd[@"batchRows"] unsignedIntegerValue]) {
+        fprintf(stderr,"[test] batched %lu rows\n",((NshEditorTypesetter *)v.layoutManager.typesetter).batchRows);
+        return false;
     }
     if (cmd[@"simpleRows"] && [cmd[@"simpleRows"] boolValue] != (((NshEditorTypesetter *)v.layoutManager.typesetter).simpleRows > 0))
         return false;
