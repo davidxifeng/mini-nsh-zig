@@ -69,6 +69,51 @@ def exercise_avatar(run, home, source):
     run(*ready, "--expect-accessibility", 'avatar-dock-portrait-toggle {"selected":false}')
 
 
+def exercise_vrm(run, home, source, gateway):
+    """Measure the original app's VRM silhouette before and after each control."""
+    gateway.paths = []
+    port = str(gateway.server_port)
+    model = home / "桜 03.vrm"
+    shutil.copyfile(source, model)
+    (home / "data").mkdir()
+    settings = {"avatarEnabled": True, "avatarModelPath": str(model), "avatarChatDockEnabled": True,
+                "voiceAutoRead": False, "runtimeMode": "direct", "baseUrl": "http://127.0.0.1:" + port,
+                "avatarVoiceStageMode": "avatar", "avatarChatDockPortrait": True}
+    prefs = home / "data/storage.json"
+    prefs.write_text(json.dumps({"sakura.settings.v1": json.dumps(settings)}))
+    log = run("--trace", "--test-http-port", port, "--await-native", "20000",
+              "--expect-id", "sidebar-avatar-dock", "--next-frame", "--advance-ms", "350",
+              "--await-native", "20000", "--expect-id", "avatar-dock-portrait-toggle",
+              "--press-id", "avatar-dock-voice", "--advance-ms", "500", "--await-native", "20000",
+              "--next-frame", "--expect-id", "voice-avatar-stage", "--expect-text-contains", "3D VRM",
+              "--sample-gpu", "voice-avatar-stage bust live", "--press-id", "voice-avatar-fit-whole",
+              "--next-frame", "--expect-accessibility", 'voice-avatar-fit-whole {"selected":true}',
+              "--sample-gpu", "voice-avatar-stage full live", "--press-id", "voice-avatar-fit-face",
+              "--sample-gpu", "voice-avatar-stage face live", "--sample-gpu", "voice-avatar-stage before live",
+              "--touch", "start id:voice-avatar-stage 120 135", "--touch", "move 300 265", "--touch", "end 300 265",
+              "--sample-gpu", "voice-avatar-stage orbit live", "--press-id", "voice-avatar-reset-cam",
+              "--sample-gpu", "voice-avatar-stage reset live", "--press-id", "voice-avatar-motion-wave",
+              "--sample-gpu", "voice-avatar-stage wave live", "--expect-accessibility", 'voice-avatar-motion-wave {"selected":true}',
+              "--press-id", "voice-avatar-motion-wave", "--next-frame",
+              "--expect-accessibility", 'voice-avatar-motion-wave {"selected":false}',
+              "--press-id", "voice-exit-btn", "--advance-ms", "450", "--next-frame", "--expect-id", "chat-input")
+    pattern = r"sample=(\w+) node=(\d+) coverage=(\d+) center_x=(\d+) center_y=(\d+)"
+    rows = re.findall(pattern, log)
+    assert len(rows) == 7 and len({row[1] for row in rows}) == 1, log
+    stage = rows[0][1]
+    _, removed, after = log.partition(f"gpu_remove={stage} remaining=0")
+    assert removed and "gpu_first_frame=" in after and "[shader]" not in log, log
+    samples = {key: (int(area), int(x), int(y)) for key, _, area, x, y in rows}
+    # Compare poses on this GPU. Allow breathing, blinking and device-specific
+    # rasterization. Each unit is 1/10000 of the image area or axis length.
+    assert 0 < 2 * samples["full"][0] < samples["bust"][0] < samples["face"][0], samples
+    assert samples["before"][1] - samples["orbit"][1] > 200, samples
+    assert max(abs(a - b) for a, b in zip(samples["before"], samples["reset"])) < 150, samples
+    assert abs(samples["wave"][1] - samples["reset"][1]) > 250, samples
+    assert "/v1/models/capabilities" in gateway.paths and set(gateway.paths) <= {"/health", "/v1/models/capabilities"}
+    print("Sakura VRM framing, orbit, reset and wave passed", samples, flush=True)
+
+
 def fixture():
     repo = Path(__file__).resolve().parents[1]
     with tempfile.TemporaryDirectory() as tmp:
@@ -93,9 +138,10 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("apps", type=Path, nargs="?", help="directory of trusted mini-nsh development builds")
     parser.add_argument("--avatar-model", type=Path, help="LivLiv Studio's p01.livliv for Sakura's avatar dock")
+    parser.add_argument("--vrm-model", type=Path, help="LivLiv Studio's sendagaya_shino.vrm for Sakura Voice Studio")
     args = parser.parse_args()
-    if args.avatar_model and not args.apps:
-        parser.error("--avatar-model requires the applications directory")
+    if (args.avatar_model or args.vrm_model) and not args.apps:
+        parser.error("model checks require the applications directory")
     if args.apps is None:
         fixture()
         return
@@ -109,6 +155,10 @@ def main():
         with tempfile.TemporaryDirectory() as tmp:
             home = Path(tmp).resolve()
             exercise_avatar(relocate(args.apps / "Sakura.app", home), home, args.avatar_model)
+    if args.vrm_model:
+        with tempfile.TemporaryDirectory() as tmp, local_gateway() as gateway:
+            home = Path(tmp).resolve()
+            exercise_vrm(relocate(args.apps / "Sakura.app", home), home, args.vrm_model, gateway)
     with tempfile.TemporaryDirectory() as tmp, local_gateway() as gateway:
         home = Path(tmp).resolve()
         run = relocate(args.apps / "Sakura.app", home)

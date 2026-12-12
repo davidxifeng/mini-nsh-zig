@@ -303,13 +303,15 @@ python3 scripts/package_macos.py ../sakura/App.tsx -o "$apps/Sakura.app" \
 python3 scripts/package_macos.py ../livliv-nsh/App.tsx -o "$apps/LivLiv Studio.app" --native "$livliv"
 python3 scripts/package_macos.py ../mymd/App.tsx -o "$apps/StoatMD.app" --native "$plugin" \
   --app-window '{"module":"stoatmd/native","name":"SettingsWindow","channel":"settings","flag":"settingsWindow"}'
-python3 scripts/test_bundles.py "$apps" --avatar-model ../livliv-nsh/assets/p01.livliv
+python3 scripts/test_bundles.py "$apps" --avatar-model ../livliv-nsh/assets/p01.livliv \
+  --vrm-model ../livliv-nsh/assets/vrm/sendagaya_shino.vrm
 ```
 
 The [bundle probe](../scripts/test_bundles.py) moves copies to Unicode paths, checks the signatures again and starts the executables directly with `--headless --smoke-test`. Each test uses a temporary home and data directory.
 
 - Sakura retains a draft across settings. A separate run streams replies from a loopback server, interrupts an unfinished reply, checks SQLite and restores both replies after restart.
 - With `--avatar-model`, Sakura loads a private copy of the Kujira model from a Unicode path through the v4 adapter. It changes the portrait framing, checks distinct GPU frames for the sidebar and a 280×380 desktop pet, closes the pet and verifies that the sidebar renderer remains. Restarting must restore the selected crop.
+- With `--vrm-model`, Sakura opens Voice Studio with a local VRM and a loopback capabilities endpoint. Seven samples of the same GPU view check the model's projected area in bust, full and face modes, a horizontal centroid shift on orbit, restoration on camera reset and a change of pose on wave. The test also checks that the stage renderer retires and the sidebar renders again. It never starts recording or camera tracking.
 - LivLiv loads the model, pauses playback, changes the gaze direction, returns to automatic gaze, resumes playback, triggers a blink, opens and closes the pet panel, switches to the 3D scene and checks camera angles after a drag.
 - StoatMD edits a Markdown note, verifies split preview and vault search, then changes the font size in the settings engine. The probe checks the file on disk and creates a newer note before restarting to verify that the previous selection, content and font size survive.
 
@@ -339,4 +341,4 @@ The trace matches the initial commit to offscreen mount 1. Asynchronous work suc
 2. **Project capabilities.** Extend the existing filesystem tests to cover cancellation and reload. Connect the remaining ambient services used by Sakura. Verify frame restoration and focus when reloading visible windows.
 3. **Desktop workflows.** Complete the base controls and text editing, focus, keyboard shortcuts, selection, IME and accessibility. Verify the settings window, menus and independent surface lifetimes. Keep automated checks offscreen.
 4. **GPU and media.** Verify model-specific cheek deformation, GPU callbacks, playback and live pet gestures. Compare cold mount, scrolling, memory and frame timing with Native Shell on the same Mac.
-5. **Application acceptance.** Verify Sakura’s VRM pose and camera controls with local fixtures. Check visible model changes during LivLiv playback and recovery from an interrupted write in mymd.
+5. **Application acceptance.** Exercise changing the selected avatar while a model load is in flight. Check visible model changes during LivLiv playback and recovery from an interrupted write in mymd.
