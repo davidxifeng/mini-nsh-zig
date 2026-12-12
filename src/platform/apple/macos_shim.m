@@ -373,11 +373,19 @@ static NSDictionary *alert_json(const uint8_t *bytes, size_t len);
 #include "accessibility.inc"
 
 @implementation NshHostView
+- (NSArray *)accessibilityChildren {
+    if (self.access.hidden) return @[];
+    NSArray *children = [super accessibilityChildren];
+    if (!children.count || !ax_folds(self)) return children;
+    NSMutableArray *controls = [NSMutableArray array];
+    ax_controls(children,controls);
+    return controls;
+}
 - (NSString *)accessibilityLabel {
     NSString *explicit = [super accessibilityLabel];
     if (explicit.length) return explicit;
     if (self.axText.length) return self.axText;
-    if (!self.listenPress && self.axRole != NshAxHeader) return nil;
+    if (!self.listenPress && self.axRole != NshAxHeader && !ax_folds(self)) return nil;
     NSMutableArray *parts = [NSMutableArray array];
     ax_collect_text(self,parts);
     return [parts componentsJoinedByString:@" "];
@@ -398,10 +406,12 @@ static NSDictionary *alert_json(const uint8_t *bytes, size_t len);
     return self.splitterAxis ? [self splitterAction:1] : [self.sliderPart key:135 thumb:self];
 }
 - (BOOL)acceptsFirstResponder {
-    return !self.disabled && (self.links.entry || self.links.axes || self.isSliderThumb || modal_button(self));
+    if (self.disabled || self.access.focusable == 2 || (self.access.state & NshAxDisabled)) return NO;
+    return self.access.focusable == 1 || self.links.entry || self.links.axes || self.isSliderThumb || modal_button(self);
 }
 - (BOOL)canBecomeKeyView {
-    return (self.links.entry || self.isSliderThumb || modal_button(self)) && [super canBecomeKeyView];
+    return self.acceptsFirstResponder && (self.access.focusable == 1 || self.links.entry ||
+            self.isSliderThumb || modal_button(self)) && [super canBecomeKeyView];
 }
 - (BOOL)becomeFirstResponder {
     if (![super becomeFirstResponder]) return NO;
@@ -417,6 +427,7 @@ static NSDictionary *alert_json(const uint8_t *bytes, size_t len);
 }
 - (uint32_t)choiceTarget:(uint8_t)key rtl:(BOOL)rtl {
     if (!self.acceptsFirstResponder || !self.surfacePtr) return 0;
+    if (self.access.focusable == 1 && !self.choice && !self.listenPress) return 0;
     NshChoiceLinks links = self.links;
     uint32_t target = nsh_choice_key(&links, self.nodeId, key, rtl);
     if (!target) return 0;
@@ -1862,7 +1873,10 @@ void macos_view_set_events(
     if (v.textField != nil) {
         v.textField.enabled = (disabled == 0);
     }
+    BOOL optedIn = v.access.focusable == 1;
     apply_access(v,*access);
+    if (!surface->offscreen && optedIn && !v.acceptsFirstResponder &&
+        v.window.isKeyWindow && v.window.firstResponder == v) [v.window makeFirstResponder:nil];
     [v updateTrackingAreas];
     if (v.window) {
         [v.window invalidateCursorRectsForView:v];
@@ -1895,7 +1909,7 @@ void macos_request_focus(NshMacSurface *surface, uint32_t node_id) {
     __weak NshHostView *target = surface->views[@(node_id)];
     dispatch_async(dispatch_get_main_queue(), ^{
         NshHostView *v = target;
-        if (v && v.window.isKeyWindow && !v.disabled && !v.isHiddenOrHasHiddenAncestor)
+        if (v && v.window.isKeyWindow && !v.disabled && v.access.focusable != 2 && !v.isHiddenOrHasHiddenAncestor)
             [v.window makeFirstResponder:v.textField ?: (NSView *)v];
     });
 }

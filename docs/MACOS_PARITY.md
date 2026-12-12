@@ -56,6 +56,8 @@ The [shader readiness test](../tests/native/ShaderReady.tsx) verifies the initia
 
 The [graphics probe](../scripts/graphics.py) checks Canvas pixels in sRGB and the number of JS draws after animation, signal changes and resizing. It stages the original Sakura VoiceOrb, AsistHoloOrb, WaveformView and BreathingCaret with the project manifest and theme. It checks the two orbs, playback progress and the caret at 500 ms. Passing `--gpu "$livliv"` also runs both original WGSL programs on Metal. The bytecode runs use a detached archive. No live audio input is needed.
 
+The [accessibility fixture](../tests/compat/AccessibleGroups.tsx) exercises Sakura-style grouped buttons. AppKit reads the current text, excludes hidden descendants and keeps nested controls reachable. The offscreen harness checks Space and Enter with logical focus while asserting that the test window stays invisible and never becomes key.
+
 The [compatibility suite](../scripts/compat.sh) runs NSH's 12-step motion and 27-step animation cases through both loaders. The animation fixture adjusts the y coordinates of two views by three points because fourteen preceding rows use a 17-point line height here. Their sizes and spacing remain exact. Local cases verify interruption, independent parallel branches, reduced motion, retained exit layers and completion callbacks. Offscreen timing uses the test clock. Sustained display performance still needs measurement.
 
 ## Panels, dialogs and anchored controls
@@ -226,7 +228,7 @@ python3 scripts/app_types.py "$plugin" "$bridge" "$sakura" "$livliv"
 python3 scripts/app_types.py "$plugin" "$bridge" "$sakura" "$livliv" --project livliv-nsh --details
 ```
 
-The December 13 snapshot reports 113 errors for Sakura, 0 for LivLiv and 71 for mymd. Counts include repeated uses of the same API and can change as the checkouts evolve. The LivLiv snapshot now passes after implementing desktop drag regions, accessibility props and nullable text. The [Studio probe](../scripts/gpu.py) checks the original title bar and observes the Desktop Pet button changing its name and selected state when the panel opens. Sakura diagnostics include file drag handlers, selection and scroll anchoring. The mymd diagnostics include rich text spacing, state styles and per-edge borders. Keep this check separate from the runtime probe until the projects type-check cleanly.
+The December 13 snapshot reports 92 errors for Sakura, 0 for LivLiv and 69 for mymd. Counts include repeated uses of the same API and can change as the checkouts evolve. The LivLiv snapshot now passes after implementing desktop drag regions, accessibility props and nullable text. The [Studio probe](../scripts/gpu.py) checks the original title bar and observes the Desktop Pet button changing its name and selected state when the panel opens. Sakura diagnostics include file drag handlers, selection and scroll anchoring. The mymd diagnostics include rich text spacing, state styles and per-edge borders. Keep this check separate from the runtime probe until the projects type-check cleanly.
 
 Sakura links `ErrorBoundary`, animation and Canvas. The original 13-step nsh case and repeated retries with nested owners check error recovery. The original mymd segmented control runs in isolation from source and a detached archive.
 

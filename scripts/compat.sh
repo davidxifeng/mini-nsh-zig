@@ -62,6 +62,15 @@ run_case tests/compat/EditorSearch/App.tsx --viewport 360x260 --expect-text '3/n
   --editor 'code {"select":[0,2]}' --press-id copy --await-native 2500 \
   --editor 'code {"select":[3,5]}' --press-id paste --await-native 2500 \
   --editor 'code {"expect":"🍎 🍎 fé fête\nQ 12 and 34"}'
+run_case tests/compat/AccessibleGroups.tsx --viewport 340x260 \
+  --expect-accessibility 'details {"role":"AXGroup","label":"Choose first","element":true,"children":1}' \
+  --expect-accessibility 'orb {"role":"AXButton","focusable":true,"label":"Voice assistant","children":0}' \
+  --expect-accessibility 'disable {"element":false}' \
+  --focus-id orb --key space --expect-text 'focused 1' --key enter --expect-text 'focused 2' \
+  --expect-accessibility 'details {"label":"Choose next"}' --blur-id orb --expect-text 'blurred 2' \
+  --press-id disable --expect-accessibility 'orb {"focusable":false}' \
+  --expect-accessibility 'details {"element":false}' --press-id disable \
+  --expect-accessibility 'details {"element":true,"children":1}' --expect-accessibility 'orb {"focusable":true}'
 run_case tests/compat/Accessibility.tsx --viewport 360x320 \
   --expect-accessibility 'heading {"role":"AXHeading","label":"Closed","element":true}' \
   --expect-accessibility 'icon {"hidden":true}' --expect-accessibility 'hint {"hidden":false}' \

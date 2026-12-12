@@ -12,5 +12,6 @@ enum {
     NshAxInvalid = 8, NshAxChecked = 16, NshAxMixed = 32,
 };
 typedef struct {
-    uint8_t role, state, hidden;
+    // Optional booleans use 0 (unspecified), 1 (true), 2 (false).
+    uint8_t role, state, hidden, accessible, focusable;
 } NshAccessibility;

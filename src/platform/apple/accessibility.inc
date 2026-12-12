@@ -31,6 +31,31 @@ static NSString *ax_role(uint8_t role) {
     }
 }
 
+static BOOL ax_folds(NshHostView *host) {
+    if (host.tagKind == 1) return NO;
+    switch (host.axRole) {
+        case NshAxButton: case NshAxLink: case NshAxTab: case NshAxRadio: case NshAxCheckbox: return YES;
+        default: return host.access.accessible == 1;
+    }
+}
+
+// Query AppKit lazily. Setting accessibilityChildren explicitly would freeze
+// the array across changes to the group, and across list cell reuse.
+static void ax_controls(NSArray *children, NSMutableArray *result) {
+    for (id child in children) {
+        if ([child isKindOfClass:NshHostView.class]) {
+            NshHostView *host = child;
+            if (host.access.hidden || host.hidden) continue;
+            if (host.axRole == NshAxText || host.axRole == NshAxImage || host.axRole == NshAxHeader) continue;
+            if (host.axRole == NshAxGroup || (host.axRole == NshAxAuto && !host.isAccessibilityElement)) {
+                ax_controls(host.accessibilityChildren, result);
+                continue;
+            }
+        }
+        [result addObject:child];
+    }
+}
+
 // Only traverse descendants when a client asks for an unnamed control's
 // label. Text changes and recycled rows then require no ancestor rebuild.
 static void ax_collect_text(NSView *view,NSMutableArray *result) {
@@ -38,7 +63,9 @@ static void ax_collect_text(NSView *view,NSMutableArray *result) {
         if (child.hidden || child.isAccessibilityHidden) continue;
         if ([child isKindOfClass:NshHostView.class]) {
             NshHostView *host = (NshHostView *)child;
-            if (host.listenPress || host.textField || host.editor) continue;
+            if (host.listenPress || host.textField || host.editor || host.choice || host.slider ||
+                host.axRole == NshAxButton || host.axRole == NshAxCheckbox || host.axRole == NshAxRadio ||
+                host.axRole == NshAxTab || host.axRole == NshAxLink) continue;
             if (host.axText.length) { [result addObject:host.axText]; continue; }
         }
         ax_collect_text(child,result);
@@ -66,9 +93,12 @@ static void apply_access(NshHostView *v,NshAccessibility access) {
         return;
     }
     uint8_t role = access.role;
-    if (!role && v.listenPress) role = NshAxButton;
     if (!role && v.tagKind == 1 && !v.richView) role = NshAxText;
     if (!role && v.tagKind == 4 && v.accessibilityLabel.length) role = NshAxImage;
+    if (!role && access.accessible != 2) {
+        if (v.listenPress) role = NshAxButton;
+        else if (access.accessible == 1) role = NshAxGroup;
+    }
     if (!role && !old.role && !old.state && !access.state && !old.hidden && !access.hidden && !v.axRole) return;
     if (v.axRole != role || old.hidden != access.hidden) {
         v.axRole = role;
@@ -94,7 +124,9 @@ bool macos_test_accessibility(NshMacSurface *s,uint32_t id,const uint8_t *bytes,
     NSView *element = v.textField ?: (NSView *)v.editor ?: v;
     BOOL hidden = NO;
     for (NSView *p = element; p; p = p.superview) if (p.isAccessibilityHidden) { hidden = YES; break; }
+    NSArray *children = expected[@"children"] ? element.accessibilityChildren : nil;
     NSDictionary *actual = @{
+        @"children":@(children.count), @"focusable":@(element.acceptsFirstResponder),
         @"role":element.accessibilityRole ?: @"", @"subrole":element.accessibilitySubrole ?: @"",
         @"label":element.accessibilityLabel ?: @"", @"description":element.accessibilityHelp ?: @"",
         @"element":@(element.isAccessibilityElement), @"hidden":@(hidden), @"enabled":@(element.isAccessibilityEnabled),

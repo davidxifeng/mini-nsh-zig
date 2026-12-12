@@ -16,7 +16,8 @@ static void modal_visit(NSView *view, NshFocusWalk *walk) {
     if ([view isKindOfClass:NshHostView.class]) {
         NshHostView *v = (NshHostView *)view;
         if (v.disabled) return;
-        if (!NSIsEmptyRect(v.bounds) && (v.textField || v.links.entry || v.isSliderThumb || modal_button(v))) {
+        if (!NSIsEmptyRect(v.bounds) && v.access.focusable != 2 && !(v.access.state & NshAxDisabled) &&
+            (v.access.focusable == 1 || v.textField || v.links.entry || v.isSliderThumb || modal_button(v))) {
             if (!walk->first) walk->first = v;
             if (v == walk->from) walk->before = walk->last;
             if (walk->last == walk->from && walk->from) walk->after = v;

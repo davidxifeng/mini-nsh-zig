@@ -435,7 +435,14 @@ pub const Accessibility = extern struct {
     state: u8 = 0,
     hidden: u8 = 0,
 
-    pub const Field = enum(u8) { role, state, hidden };
+    accessible: u8 = 0,
+    focusable: u8 = 0,
+
+    pub const Field = enum(u8) { role, state, hidden, accessible, focusable };
+
+    pub fn canFocus(self: Accessibility) bool {
+        return self.focusable == 1 and self.state & 4 == 0;
+    }
 };
 
 pub const Choice = enum(u8) {

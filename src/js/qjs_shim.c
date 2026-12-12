@@ -1354,6 +1354,9 @@ static void apply_rt_prop(JSContext* ctx, NshQjsRuntime* rt, uint32_t id, const 
         nsh_set_accessibility(rt->userdata,id,0,code);
     } else if (!strcmp(name,"accessibilityState")) {
         apply_accessibility_state(ctx,rt,id,val);
+    } else if (!strcmp(name,"accessible") || !strcmp(name,"focusable")) {
+        const uint8_t state = !JS_IsBool(val) ? 0 : JS_ToBool(ctx,val) ? 1 : 2;
+        nsh_set_accessibility(rt->userdata,id,name[0] == 'a' ? 3 : 4,state);
     } else if (!strcmp(name,"accessibilityElementsHidden")) {
         nsh_set_accessibility(rt->userdata,id,2,JS_ToBool(ctx,val) > 0);
     } else if (!strcmp(name, "desktop")) {

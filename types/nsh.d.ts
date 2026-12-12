@@ -595,6 +595,10 @@ declare module "nsh" {
     tooltip?: JSX.Element;
     accessibilityLabel?: string;
     accessibilityDescription?: string;
+    accessible?: boolean;
+    focusable?: boolean;
+    onFocus?: () => void;
+    onBlur?: () => void;
     accessibilityElementsHidden?: boolean;
     accessibilityState?: AccessibilityState;
     role?: AccessibilityRole;
