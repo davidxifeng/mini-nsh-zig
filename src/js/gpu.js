@@ -12,8 +12,9 @@ canvas => (function (create, spread, insert, effect, update, bindUniforms, signa
   function bind(node, read) {
     let previous;
     effect(() => {
-      const next = JSON.stringify(read());
-      if (next !== previous) update(node, 2, next);
+      const values = read();
+      const next = JSON.stringify(values);
+      if (next !== previous) update(node, Array.isArray(values) ? 4 : 2, next);
       previous = next;
     });
   }
@@ -68,9 +69,10 @@ canvas => (function (create, spread, insert, effect, update, bindUniforms, signa
           if (prop) props[prop]?.(data);
         });
       } else update(node, 0, name);
+      let bound = false;
       bind(node, () => {
-        const values = Object.create(null);
-        for (const key of keys) values[key] = props[key];
+        const values = bindUniforms(node, props, bound, keys);
+        bound = Array.isArray(values);
         return values;
       });
       insert(node, props.children);

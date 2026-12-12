@@ -339,18 +339,26 @@
     if (bound || channels.length) send({op:"bind",node,channels});
     return channels.length > 0;
   }
-  function bindUniforms(node, values, bound) {
-    const uniforms = Object.create(null), animated = Object.create(null), inputs = [];
-    for (const key of Object.keys(values ?? {})) {
+  // Shaders and renderer props use the same native timeline. Only the
+  // binding changes cross JS. Subsequent samples travel as packed floats.
+  function bindUniforms(node, values, bound, rendererKeys) {
+    const uniforms = Object.create(null);
+    let animated, inputs;
+    for (const key of rendererKeys ?? Object.keys(values ?? {})) {
       const v = values[key];
       if (v instanceof AnimatedNode) {
-        animated[key] = inputs.length;
+        inputs ??= [];
+        if (rendererKeys) (animated ??= []).push(key);
+        else {
+          (animated ??= Object.create(null))[key] = inputs.length;
+          uniforms[key] = Number(v);
+        }
         inputs.push(expr(v));
-        uniforms[key] = Number(v);
       } else uniforms[key] = v;
     }
-    if (bound || inputs.length) send({op:"uniforms",node,inputs});
-    return inputs.length ? {uniforms, animated} : {uniforms};
+    if (bound || inputs) send({op:"uniforms",node,inputs:inputs ?? []});
+    if (rendererKeys) return inputs ? [uniforms, animated] : uniforms;
+    return inputs ? {uniforms, animated} : {uniforms};
   }
   return {bindUniforms, Easing, Animated, AnimatedNode, AnimatedValue, createAnimatedValue, bindStyle, motions, createMotion, LayoutAnimation, animateLayout};
 })

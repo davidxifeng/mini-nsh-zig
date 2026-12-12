@@ -319,9 +319,11 @@ mount(() => <Pulse period={2} style={{width: 120, height: 80}}
   onCycle={event => cycles.set(event.count)} />);
 ```
 
-Rebuild a v1 adapter to receive events. The engine batches callbacks in emission order and ignores messages for detached nodes and previous VM generations.
+The engine batches callbacks in emission order and ignores messages for detached nodes and previous VM generations. Numeric renderer props also accept an `AnimatedNode`. For example, pass `period={Animated.add(progress, 1)}` to vary the period. Zig samples the expression on its native timeline and sends packed floats to the adapter. Only changed values reach the renderer's `set_animated_number` method. Returning to plain numbers or removing a prop releases the binding.
 
-`Shader` draws a WGSL fill with a `shade(uv: vec2f) -> vec4f` function, numeric, color or array uniforms, and optional `paused`. Source changes compile on a worker. `onReady()` fires once when the current source delivers its first frame. The engine ignores late notifications after source changes or reloads. Uniform updates leave the source intact. Check `shadersAvailable()` for a linked provider and a system Metal device. With no provider or matching renderer, the view still hosts its children. Top-level numeric uniforms accept animated expressions. The adapter maps names to NSH shader slots once and receives packed float samples on changes. Rebuild existing GPU adapters for this operation. Shader effects that sample content, animated colors and animated renderer props remain pending.
+Rebuild older adapters to use renderer events and animated props. Static props still use the original JSON format.
+
+`Shader` draws a WGSL fill with a `shade(uv: vec2f) -> vec4f` function, numeric, color or array uniforms, and optional `paused`. Source changes compile on a worker. `onReady()` fires once when the current source delivers its first frame. The engine ignores late notifications after source changes or reloads. Uniform updates leave the source intact. Check `shadersAvailable()` for a linked provider and a system Metal device. With no provider or matching renderer, the view still hosts its children. Top-level numeric uniforms accept animated expressions. The adapter maps names to NSH shader slots once and receives packed float samples on changes. Rebuild existing GPU adapters for this operation. Shader effects that sample content and animated colors remain pending.
 
 AppKit drives visible layers with the display link, uses shared IOSurface frames where available and keeps the device warm across mode switches. Snapshot tests use RGBA readback. To run the [GPU probe](scripts/gpu.py), use a Mac with Metal, Clang and Python with Pillow. These commands run with no active window.
 

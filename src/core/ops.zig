@@ -769,7 +769,7 @@ pub const ChoiceLinks = extern struct {
 };
 
 pub const GpuUpdate = struct {
-    pub const Kind = enum(u8) { renderer, shader, props };
+    pub const Kind = enum(u8) { renderer, shader, props, animated_props = 4 };
     id: NodeId,
     kind: Kind,
     ready_token: u32 = 0,

@@ -55,10 +55,13 @@ void macos_gpu_set(NshMacSurface *s, uint32_t node, uint8_t kind, uint32_t token
     NshHostView *v = s->views[key];
     if (!v) return;
     if (kind == 1) v.shaderReadyToken = token;
-    if (kind == 0) v.gpuListens = token != 0;
+    if (kind == 0) {
+        v.gpuRenderer = YES;
+        v.gpuListens = token != 0;
+    }
     NshGpuDriver *driver = s->gpuViews[key];
     if (driver) {
-        if (driver->api->set(driver->context, node, kind, data, len) && s->offscreen && kind != 3)
+        if (driver->api->set(driver->context, node, kind, data, len) && s->offscreen && (kind != 3 || v.gpuRenderer))
             v.imageLayer.contents = nil;
         return;
     }

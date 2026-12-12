@@ -3,7 +3,7 @@
 use super::{Ptr, Registry};
 use nsh_core::{
     Color,
-    animation::AnimationValue,
+    animation::{AnimatedPropValue, AnimationValue},
     geometry::{Points, Size},
     shader::{Shader, ShaderLayer, UniformValue},
 };
@@ -51,6 +51,54 @@ pub extern "C" fn mini_nsh_gpu_v2() -> &'static Api {
 }
 
 type Props = Map<String, Value>;
+struct RendererProps {
+    renderer: u32,
+    values: Props,
+    slots: Vec<(String, Option<f32>)>,
+}
+
+impl RendererProps {
+    fn configure(&mut self, views: &mut GpuViews, values: Props, names: Vec<String>) {
+        // Keep the two sets disjoint. A static value replacing a live
+        // binding must be written even if it matches the original value.
+        let mut diff = Vec::new();
+        for (name, value) in &values {
+            if self.values.get(name) != Some(value) {
+                diff.push((Arc::from(name.as_str()), Some(value.clone())));
+            }
+        }
+        for name in self
+            .values
+            .keys()
+            .chain(self.slots.iter().map(|(key, _)| key))
+        {
+            if !values.contains_key(name) && !names.contains(name) {
+                diff.push((Arc::from(name.as_str()), None));
+            }
+        }
+        views.set_props(self.renderer, &diff);
+        self.values = values;
+        self.slots = names.into_iter().map(|key| (key, None)).collect();
+    }
+
+    fn sample(&mut self, views: &mut GpuViews, data: &[u8]) -> bool {
+        if data.len() != self.slots.len() * 4 {
+            return false;
+        }
+        // Only invalidate a readback layer when the worker owes it a frame.
+        let mut changed = false;
+        for ((name, previous), word) in self.slots.iter_mut().zip(data.chunks_exact(4)) {
+            let value = f32::from_ne_bytes(word.try_into().unwrap());
+            if *previous != Some(value) {
+                views.set_animated(self.renderer, name, AnimatedPropValue::Number(value.into()));
+                *previous = Some(value);
+                changed = true;
+            }
+        }
+        changed
+    }
+}
+
 type Program = OnceLock<Option<Shader>>;
 type Job = (String, Weak<Program>);
 
@@ -60,7 +108,7 @@ struct Surface {
     views: GpuViews,
     // A new VM can reuse a Zig node id while the old render thread still
     // has messages in flight. Renderer ids are unique across those mounts.
-    props: HashMap<u32, (u32, Props)>,
+    props: HashMap<u32, RendererProps>,
     nodes: HashMap<u32, u32>,
     next_renderer: u32,
     shaders: HashMap<u32, Fill>,
@@ -195,6 +243,9 @@ impl Surface {
 unsafe extern "C" fn set(s: &mut Surface, id: u32, kind: u8, bytes: *const u8, len: usize) -> bool {
     let data = unsafe { std::slice::from_raw_parts(bytes, len) };
     if kind == 3 {
+        if let Some(props) = s.props.get_mut(&id) {
+            return props.sample(&mut s.views, data);
+        }
         let Some(fill) = s.shaders.get_mut(&id) else {
             return false;
         };
@@ -223,7 +274,14 @@ unsafe extern "C" fn set(s: &mut Surface, id: u32, kind: u8, bytes: *const u8, l
             s.views.set(renderer, Some(src));
             s.views.show_on_surfaces(renderer, !s.readback);
             s.nodes.insert(renderer, id);
-            s.props.insert(id, (renderer, Props::new()));
+            s.props.insert(
+                id,
+                RendererProps {
+                    renderer,
+                    values: Props::new(),
+                    slots: Vec::new(),
+                },
+            );
         }
         1 => return s.compile(id, text),
         2 => {
@@ -238,23 +296,20 @@ unsafe extern "C" fn set(s: &mut Surface, id: u32, kind: u8, bytes: *const u8, l
                 fill.samples.resize(count, 0.);
                 fill.props = props;
                 fill.dirty = true;
-            } else if let Some((renderer, old)) = s.props.get_mut(&id) {
-                let mut diff = Vec::new();
-                for (name, value) in &props {
-                    if old.get(name) != Some(value) {
-                        diff.push((Arc::from(name.as_str()), Some(value.clone())));
-                    }
-                }
-                for name in old.keys() {
-                    if !props.contains_key(name) {
-                        diff.push((Arc::from(name.as_str()), None));
-                    }
-                }
-                s.views.set_props(*renderer, &diff);
-                *old = props;
+            } else if let Some(state) = s.props.get_mut(&id) {
+                state.configure(&mut s.views, props, Vec::new());
             } else {
                 return false;
             }
+        }
+        4 => {
+            let Some(state) = s.props.get_mut(&id) else {
+                return false;
+            };
+            let Ok((values, names)) = serde_json::from_str::<(Props, Vec<String>)>(text) else {
+                return false;
+            };
+            state.configure(&mut s.views, values, names);
         }
         _ => return false,
     }
@@ -269,7 +324,7 @@ extern "C" fn resize(s: &mut Surface, id: u32, w: f32, h: f32, scale: f32, hidde
     if let Some(fill) = s.shaders.get_mut(&id) {
         fill.hidden = hidden;
         fill.view.set_size(size, scale);
-    } else if let Some(&(renderer, _)) = s.props.get(&id) {
+    } else if let Some(&RendererProps { renderer, .. }) = s.props.get(&id) {
         s.views.set_size(renderer, size, scale);
         s.views.set_hidden(renderer, hidden);
     }
@@ -365,7 +420,7 @@ extern "C" fn tick_with_events(
 }
 
 extern "C" fn remove(s: &mut Surface, id: u32) {
-    if let Some((renderer, _)) = s.props.remove(&id) {
+    if let Some(RendererProps { renderer, .. }) = s.props.remove(&id) {
         s.nodes.remove(&renderer);
         s.views.remove(renderer);
     }

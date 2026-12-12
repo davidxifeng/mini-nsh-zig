@@ -743,7 +743,9 @@ declare module "nsh" {
     props: readonly (keyof P & string)[];
     events?: readonly (keyof E & string)[];
   }
-  export type GpuViewProps<P, E = {}> = ViewProps & P & NativeEventHandlers<E>;
+  export type GpuViewProps<P, E = {}> = ViewProps & {
+    [K in keyof P]: NonNullable<P[K]> extends number ? P[K] | AnimatedNode : P[K];
+  } & NativeEventHandlers<E>;
   type TextValue = string | number | null | undefined;
   type TextChild = TextValue | JSX.Element | (() => TextValue);
   export interface TextProps extends CommonProps<TextStyle, TextRef> {

@@ -62,7 +62,7 @@
 @property (nonatomic, strong) NshContentLayerDelegate* contentLayerDelegate;
 @property (nonatomic, strong) CALayer* imageLayer;
 @property (nonatomic, assign) uint32_t shaderReadyToken;
-@property (nonatomic, assign) BOOL gpuListens;
+@property (nonatomic, assign) BOOL gpuListens, gpuRenderer;
 @property (nonatomic, strong) NshContentLayerDelegate* imageLayerDelegate;
 
 @property (nonatomic, assign) BOOL listenPress;
