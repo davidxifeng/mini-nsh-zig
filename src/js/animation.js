@@ -159,7 +159,7 @@
     sampleDecay: (c,fps) => sample(JSON.stringify(driver("decay",c)),c.from ?? 0,fps ?? 60),
     delay: ms => animation({kind:"delay",delay:ms}),
     sequence: list => animation({kind:"sequence",children:list.map(a => a._plan)}),
-    parallel: list => animation({kind:"parallel",children:list.map(a => a._plan)}),
+    parallel: (list,c) => animation({kind:"parallel",stopTogether:c?.stopTogether ?? true,children:list.map(a => a._plan)}),
     loop: (a,c) => animation({kind:"loop",children:[a._plan],iterations:c?.iterations ?? -1,reset:c?.resetBeforeIteration ?? true}),
     stagger(ms,list,c) {
       const index = c?.from === "last" ? list.length-1 : c?.from === "center" ? (list.length-1)/2 :

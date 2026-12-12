@@ -65,6 +65,13 @@ run_case tests/compat/AnimatedStyle.tsx \
   --expect-layer "moving y -5" --expect-layer "scaled scaleX 1.5" --expect-frame "moving 0 0 80 20" \
   --advance-ms 100 --expect-layer "moving opacity 1" --expect-layer "scaled scaleY 3" --press-id switch \
   --expect-layer "moving x 0" --expect-layer "moving opacity 0.8" --press-id switch --expect-layer "moving x 103"
+run_case tests/compat/Parallel.tsx \
+  --press-id apart --advance-ms 50 --press-id switch --expect-text pending \
+  --advance-ms 100 --expect-animated "dot translateX 75" --expect-animated "dot translateY 30" \
+  --advance-ms 50 --expect-text "finished false" --advance-ms 200 --expect-animated "dot translateY 40" \
+  --expect-animated "dot translateX 125" --press-id together --advance-ms 50 --press-id switch \
+  --expect-text "finished false" --advance-ms 200 --expect-animated "dot translateY 10" \
+  --press-id apart --advance-ms 50 --press-id switch --press-id stop --expect-text "finished false"
 run_case tests/compat/Animated.tsx \
   --advance-ms 75 --press-id read --expect-text "20.00/0.00" \
   --press-id stop --expect-text "Stopped 20" --expect-text "callback false then false" \

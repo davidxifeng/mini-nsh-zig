@@ -25,6 +25,7 @@ const Plan = struct {
     keys: []const Key = &.{},
     iterations: i32 = 1,
     reset: bool = true,
+    stopTogether: bool = true,
     direction: enum { normal, reverse, alternate, alternateReverse } = .normal,
 
     // Private cursors. Never retain a pointer into the value map between ticks.
@@ -32,11 +33,77 @@ const Plan = struct {
     elapsed: f64 = 0,
     cursor: usize = 0,
     finished: bool = false,
+    failed: bool = false,
 
     fn contains(self: *const Plan, id: u32) bool {
         if (self.node == id) return true;
         for (self.children) |*child| if (child.contains(id)) return true;
         return false;
+    }
+
+    const Interruption = enum { none, draining, cancelled };
+
+    fn cancel(self: *Plan) Interruption {
+        self.failed = true;
+        self.finished = true;
+        return .cancelled;
+    }
+
+    fn remaining(self: *const Plan) bool {
+        if (self.finished) return false;
+        if (self.node != 0) return true;
+        for (self.children) |*child| if (child.remaining()) return true;
+        return false;
+    }
+
+    // An independent parallel branch can finish after a sibling is
+    // interrupted. Its parent must wait, then skip subsequent steps.
+    fn interrupt(self: *Plan, id: u32) Interruption {
+        if (self.finished) return .none;
+        switch (self.kind) {
+            .drive, .keys => if (self.node == id) return self.cancel(),
+            .delay => {},
+            .parallel => {
+                var touched = false;
+                var pending = false;
+                for (self.children) |*child| {
+                    switch (child.interrupt(id)) {
+                        .none => {},
+                        .draining => touched = true,
+                        .cancelled => {
+                            if (self.stopTogether) return self.cancel();
+                            touched = true;
+                        },
+                    }
+                    pending = pending or !child.finished;
+                }
+                if (touched) {
+                    self.failed = true;
+                    return if (pending) .draining else self.cancel();
+                }
+            },
+            .sequence, .loop => {
+                const i = if (self.kind == .sequence) self.cursor else 0;
+                if (i >= self.children.len) return .none;
+                switch (self.children[i].interrupt(id)) {
+                    .cancelled => return self.cancel(),
+                    .draining => {
+                        self.failed = true;
+                        return .draining;
+                    },
+                    .none => {},
+                }
+                if (self.failed) return .none;
+                if (self.kind == .loop) {
+                    if ((self.iterations < 0 or self.cursor + 1 < self.iterations) and self.contains(id)) return self.cancel();
+                } else {
+                    for (self.children[i + 1 ..]) |*child| if (child.contains(id)) return self.cancel();
+                    // A trailing delay still belongs to the just-finished driver.
+                    if (!self.remaining() and self.contains(id)) return self.cancel();
+                }
+            },
+        }
+        return .none;
     }
 
     fn rewind(self: *Plan, runtime: *Timeline, restore: bool) void {
@@ -51,6 +118,7 @@ const Plan = struct {
         self.origin = null;
         self.elapsed = 0;
         self.finished = false;
+        self.failed = false;
         self.cursor = 0;
     }
 
@@ -98,13 +166,26 @@ const Plan = struct {
             .sequence => {
                 while (self.cursor < self.children.len) : (self.cursor += 1) {
                     left = self.children[self.cursor].advance(runtime, left) orelse return null;
+                    if (self.children[self.cursor].failed) {
+                        self.failed = true;
+                        break;
+                    }
                 }
             },
             .parallel => {
                 var pending = false;
                 const dt = left;
                 for (self.children) |*child| {
-                    if (child.advance(runtime, dt)) |unused| left = @min(left, unused) else pending = true;
+                    if (child.advance(runtime, dt)) |unused| {
+                        left = @min(left, unused);
+                        if (child.failed) {
+                            self.failed = true;
+                            if (self.stopTogether) {
+                                pending = false;
+                                break;
+                            }
+                        }
+                    } else pending = true;
                 }
                 if (pending) return null;
             },
@@ -112,6 +193,10 @@ const Plan = struct {
                 const child = &self.children[0];
                 for (0..1024) |_| {
                     const rest = child.advance(runtime, left) orelse return null;
+                    if (child.failed) {
+                        self.failed = true;
+                        break;
+                    }
                     self.cursor += 1;
                     if (self.iterations > 0 and self.cursor >= self.iterations) {
                         left = rest;
@@ -313,7 +398,7 @@ pub const Timeline = struct {
 
     fn interrupt(self: *Timeline, node: u32) void {
         for (self.running.items, 0..) |*entry, i| {
-            if (entry.value.plan.?.contains(node)) return self.finish(i, false);
+            if (entry.value.plan.?.interrupt(node) == .cancelled) return self.finish(i, false);
         }
     }
 
@@ -335,7 +420,8 @@ pub const Timeline = struct {
         self.layouts.deliver(&self.replies);
         var i: usize = 0;
         while (i < self.running.items.len) {
-            if (self.running.items[i].value.plan.?.advance(self, dt) != null) self.finish(i, true) else i += 1;
+            const plan = &self.running.items[i].value.plan.?;
+            if (plan.advance(self, dt) != null) self.finish(i, !plan.failed) else i += 1;
         }
     }
 
