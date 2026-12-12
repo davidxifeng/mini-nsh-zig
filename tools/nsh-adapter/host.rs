@@ -37,6 +37,8 @@ pub struct Api {
     is_promise: extern "C" fn(JsRaw) -> i32,
     then: extern "C" fn(Ptr, JsRaw, JsRaw, JsRaw) -> JsRaw,
     background: extern "C" fn(Ptr, Ptr) -> i32,
+    main_task: extern "C" fn(Ptr, Ptr, extern "C" fn(Ptr, bool)) -> bool,
+    action: extern "C" fn(Ptr, u32, *const u8, usize, *const u8, usize) -> bool,
 }
 
 #[repr(C)]
@@ -51,6 +53,23 @@ pub struct Call {
 }
 
 impl Call {
+    #[cfg(feature = "module-cx")]
+    pub fn action(&self, kind: u32, text: &str, extra: &str) -> bool {
+        (self.api.action)(
+            self.ctx,
+            kind,
+            text.as_ptr(),
+            text.len(),
+            extra.as_ptr(),
+            extra.len(),
+        )
+    }
+
+    #[cfg(feature = "module-cx")]
+    pub fn main_task(&self, task: Ptr, finish: extern "C" fn(Ptr, bool)) -> bool {
+        (self.api.main_task)(self.ctx, task, finish)
+    }
+
     fn checked(&self, v: JsRaw) -> Result<JsRaw, PropError> {
         if (self.api.kind)(self.ctx, v) == 9 {
             Err(PropError("JS conversion failed".into()))

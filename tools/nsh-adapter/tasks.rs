@@ -34,7 +34,13 @@ impl Wake for Notify {
     }
 }
 
-pub struct Task {
+pub enum Task {
+    #[cfg(feature = "module-cx")]
+    Op(Option<OpCall>),
+    Async(AsyncTask),
+}
+
+pub struct AsyncTask {
     start: Option<TaskStart>,
     future: Option<ModuleFuture>,
     notify: Arc<Notify>,
@@ -42,15 +48,15 @@ pub struct Task {
 
 impl Task {
     pub fn new(start: TaskStart) -> Self {
-        Task {
+        Self::Async(AsyncTask {
             start: Some(start),
             future: None,
             notify: Arc::default(),
-        }
+        })
     }
 }
 
-impl Drop for Task {
+impl Drop for AsyncTask {
     fn drop(&mut self) {
         self.notify.0.lock().unwrap().take();
     }
@@ -76,6 +82,15 @@ pub extern "C" fn poll(
         });
         let _enter = runtime.enter();
         let task = unsafe { &mut *ptr.cast::<Task>() };
+        let task = match task {
+            #[cfg(feature = "module-cx")]
+            Task::Op(op) => {
+                let context = unsafe { &*host.context };
+                let op = op.take().expect("module op polled twice");
+                return Ok(context.ops.run(host, op)?.to_js_value(host)?.into_raw());
+            }
+            Task::Async(task) => task,
+        };
         *task.notify.0.lock().unwrap() = Some(Destination {
             send,
             userdata: userdata as usize,
@@ -113,7 +128,11 @@ mod tests {
         extern "C" fn send(_: Ptr, id: u64) {
             COUNT.fetch_add(id, Ordering::SeqCst);
         }
-        let task = Task::new(Box::new(|| unreachable!()));
+        let task = match Task::new(Box::new(|| unreachable!())) {
+            Task::Async(task) => task,
+            #[cfg(feature = "module-cx")]
+            Task::Op(_) => unreachable!(),
+        };
         *task.notify.0.lock().unwrap() = Some(Destination {
             send,
             userdata: 0,

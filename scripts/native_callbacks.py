@@ -53,11 +53,29 @@ with tempfile.TemporaryDirectory() as tmp:
     entry = project / "App.ts"
     archive = root / "callbacks.nshbc"
     shutil.copy(repo / "tests/native/callbacks/App.ts", entry)
+    ops = project / "ModuleOps.ts"
+    shutil.copy(repo / "tests/native/callbacks/ModuleOps.ts", ops)
     shutil.copy(args.plugin.with_suffix(".d.ts"), project)
     subprocess.run([app[0], "check", project, "--", "--skipLibCheck", "false"], check=True, timeout=30)
+    window = json.dumps(dict(module="callback-probe", name="Panel", channel="settings", flag="child"))
+    allowed = root / "ops.nshbc"
+    denied = root / "denied.nshbc"
+    manifest = project / "nsh.json"
+    flags = ["--headless", "--home-dir", root, "--data-dir", root]
+    manifest.write_text('{"capabilities":{"clipboard":false}}')
+    run("--compile", ops, "-o", denied)
+    run(*flags, "--tsx", ops, "--host-params", '{"denied":true}', "--await-native", "5000", "--expect-text", "denied")
+    manifest.write_text('{"capabilities":{"clipboard":true}}')
+    run("--compile", ops, "-o", allowed)
     run("--compile", entry, "-o", archive)
     for mode, source in [("--tsx", entry), ("--bytecode", archive)]:
         run("--headless", mode, source, "--home-dir", root, "--data-dir", root,
             "--await-native", "5000", "--expect-text", "callbacks passed")
+        module_source = ops if mode == "--tsx" else allowed
+        run(*flags, mode, module_source, "--await-native", "5000", "--expect-text", "module ops passed")
+        run(*flags, mode, module_source, "--app-window", window, "--host-params", '{"threaded":true}',
+            "--await-child-close", "5000")
         if mode == "--tsx":
             shutil.rmtree(project)
+    run(*flags, "--bytecode", denied, "--host-params", '{"denied":true}',
+        "--await-native", "5000", "--expect-text", "denied")

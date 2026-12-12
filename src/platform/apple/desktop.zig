@@ -39,6 +39,7 @@ export fn nsh_picked(ctx: *const Context, rows: *anyopaque) void {
 }
 
 const Answer = *const fn (*const Context, i32, ?[*]const u8, usize) callconv(.c) void;
+extern fn macos_module_action(surface: *anyopaque, announce: bool, text: [*]const u8, len: usize) void;
 extern fn macos_desktop_command(test_item: ?*?*anyopaque, queue: *?*anyopaque, op: u8, data: [*]const u8, len: usize, html: [*]const u8, hlen: usize, ctx: *Context, callback: Answer) void;
 extern fn macos_private_clipboard_release(item: ?*anyopaque) void;
 
@@ -138,6 +139,13 @@ pub const Service = struct {
         }
         for (batch.commands) |cmd| {
             var ctx = Context{ .engine = engine, .generation = batch.generation, .id = cmd.id };
+            if (cmd.op == .dismiss_keyboard or cmd.op == .announce) {
+                if (!self.private) {
+                    if (self.surface) |surface| macos_module_action(surface, cmd.op == .announce, cmd.value.ptr, cmd.value.len);
+                }
+                Context.reply(&ctx, 1, null, 0);
+                continue;
+            }
             if (cmd.op == .shell or cmd.op == .register_shortcut) {
                 if (self.surface) |surface| {
                     macos_shell_command(&self.shell, surface, cmd.value.ptr, cmd.value.len, &ctx, Context.reply, batch);

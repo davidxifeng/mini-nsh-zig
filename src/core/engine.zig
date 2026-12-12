@@ -221,6 +221,33 @@ pub const Engine = struct {
         self.sink.submit(batch);
     }
 
+    // A native module op can emit multiple platform commands. Expand each
+    // marker where JS issued it, before handing the batch to the UI thread.
+    fn expandModuleOps(self: *Engine) !void {
+        const hook = self.core.native_poll orelse return error.NativeRuntimeRequired;
+        var rounds: usize = 0;
+        while (self.core.has_module_ops) {
+            if (rounds == 1024) return error.NativeOpLoop;
+            rounds += 1;
+            self.core.has_module_ops = false;
+            var pending = self.core.commands;
+            self.core.commands = .empty;
+            var consumed: usize = 0;
+            defer {
+                for (pending.items[consumed..]) |cmd| cmd.deinit(self.alloc);
+                pending.deinit(self.alloc);
+            }
+            for (pending.items) |cmd| {
+                if (cmd.op == .module_op) {
+                    hook.run(hook.ptr, cmd.id);
+                } else {
+                    try self.core.commands.append(self.alloc, cmd);
+                }
+                consumed += 1;
+            }
+        }
+    }
+
     fn prepare(self: *Engine, hook_script_ptr: ?*anyopaque) !mount.MountBatch {
         const BindAdapter = struct {
             eng: *Engine,
@@ -276,6 +303,7 @@ pub const Engine = struct {
         } else if (self.core.animations.items.len != 0) {
             batch.animations = try self.core.animations.toOwnedSlice(self.alloc);
         }
+        if (self.core.has_module_ops) try self.expandModuleOps();
         if (self.core.commands.items.len > 0)
             batch.commands = try self.core.commands.toOwnedSlice(self.alloc);
         if (self.core.main_tasks.items.len > 0)

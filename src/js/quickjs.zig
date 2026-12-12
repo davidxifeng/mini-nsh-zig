@@ -64,6 +64,27 @@ export fn nsh_native_read_roots(userdata: ?*anyopaque, context: *anyopaque, add:
     return true;
 }
 
+export fn nsh_native_main_task(userdata: ?*anyopaque, ptr: *anyopaque, finish: *const fn (*anyopaque, bool) callconv(.c) void) bool {
+    const rt = QuickJsRuntime.fromPtr(userdata);
+    const tree = rt.core;
+    tree.main_tasks.append(tree.alloc, .{ .ptr = ptr, .finish = finish }) catch return false;
+    return true;
+}
+
+export fn nsh_native_action(userdata: ?*anyopaque, raw: u32, data: [*]const u8, len: usize, extra: [*]const u8, extra_len: usize) bool {
+    const rt = QuickJsRuntime.fromPtr(userdata);
+    const op: core.desktop.Op = switch (raw) {
+        0 => .write_text,
+        1 => .write_item,
+        2 => .write_image,
+        3 => .dismiss_keyboard,
+        4 => .announce,
+        else => return false,
+    };
+    rt.desktop.start(rt, QuickJsRuntime.next_task.fetchAdd(1, .monotonic), null, op, data[0..len], extra[0..extra_len]) catch return false;
+    return true;
+}
+
 export fn nsh_observe_list(userdata: ?*anyopaque, id: u32, item: f32, area: f32) bool {
     QuickJsRuntime.fromPtr(userdata).core.pushOp(.{ .observe_list = .{ .id = id, .item = item, .area = area } }) catch return false;
     return true;
@@ -404,7 +425,8 @@ extern fn qjs_register_plugin(load: PluginLoader) ?[*:0]const u8;
 pub fn registerNative(path: [:0]const u8) !void {
     var lib = try std.DynLib.open(path);
     errdefer lib.close();
-    const load = lib.lookup(PluginLoader, "mini_nsh_plugin_v4") orelse
+    const load = lib.lookup(PluginLoader, "mini_nsh_plugin_v5") orelse
+        lib.lookup(PluginLoader, "mini_nsh_plugin_v4") orelse
         lib.lookup(PluginLoader, "mini_nsh_plugin_v3") orelse
         lib.lookup(PluginLoader, "mini_nsh_plugin_v2") orelse
         lib.lookup(PluginLoader, "mini_nsh_plugin_v1") orelse return error.MissingNativeEntry;
@@ -1791,6 +1813,19 @@ pub const QuickJsRuntime = struct {
             else => "ENOMEM",
         };
         return null;
+    }
+
+    export fn nsh_native_op(userdata: ?*anyopaque, task: *anyopaque) bool {
+        const self = fromPtr(userdata);
+        const id = next_task.fetchAdd(1, .monotonic);
+        const tree = self.core;
+        tree.commands.ensureUnusedCapacity(tree.alloc, 1) catch return false;
+        self.native_tasks.put(self.alloc, id, .{ .ptr = task, .waiting = false }) catch return false;
+        tree.commands.appendAssumeCapacity(.{ .op = .module_op, .id = id, .value = "", .extra = "" });
+        tree.has_module_ops = true;
+        // As with measure(), run JS continuations only after publishing.
+        cbRequestLayout(userdata);
+        return true;
     }
 
     fn cbNativeStart(userdata: ?*anyopaque, task: *anyopaque) callconv(.c) u64 {

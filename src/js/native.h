@@ -16,7 +16,7 @@ typedef struct {
     const char *name;
     uint32_t kind; // 0 method, 1 static, 2 getter, 3 setter, 4 constructor, 5 module getter, 6 constant
     uint32_t arity;
-    uint32_t async;
+    uint32_t mode; // 0 sync, 1 task, v5 adds 2 void op and 3 promise op
     const void *data;
 } MiniMember;
 
@@ -61,6 +61,10 @@ typedef struct {
     int (*is_promise)(JSValue);
     JSValue (*then)(JSContext*, JSValue, JSValue, JSValue);
     int (*background)(MiniSet*, void*);
+    // v5. On success the mount owns the task, including on reload failure.
+    bool (*main_task)(JSContext*, void*, void (*finish)(void*, bool));
+    // Native module actions use the same desktop permissions as JS.
+    bool (*action)(JSContext*, uint32_t, const uint8_t*, size_t, const uint8_t*, size_t);
 } MiniApi;
 
 struct MiniCall {

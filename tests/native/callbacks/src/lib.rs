@@ -1,10 +1,30 @@
 //! A real native module exercising callback paths independent of app services.
 use nsh_core::prelude::*;
 use std::cell::Cell;
+use std::sync::atomic::{AtomicU32, Ordering};
+static MAIN: AtomicU32 = AtomicU32::new(0);
 
 #[native_module("callback-probe")]
 fn module(registry: &mut Registry) {
-    registry.module::<Calls>().class::<Counter>();
+    registry
+        .module::<Calls>()
+        .module::<Panel>()
+        .class::<Counter>();
+}
+
+#[module]
+pub struct Panel;
+
+#[module]
+impl Panel {
+    pub fn open(title: String, state: String) {
+        let _ = (title, state);
+        panic!("missing window adapter");
+    }
+}
+
+unsafe extern "C" {
+    fn pthread_main_np() -> i32;
 }
 
 #[module]
@@ -12,6 +32,48 @@ pub struct Calls;
 
 #[module]
 impl Calls {
+    pub fn stage(value: u32, cx: &mut ModuleCx) -> u32 {
+        let _ = cx.run_on_main_thread(move || {
+            if unsafe { pthread_main_np() } == 1 {
+                MAIN.store(MAIN.load(Ordering::SeqCst) * 10 + value, Ordering::SeqCst);
+            }
+        });
+        value + 1
+    }
+
+    pub fn mark(value: u32, cx: &mut ModuleCx) {
+        Self::stage(value, cx);
+    }
+
+    pub fn is_engine_thread(cx: &mut ModuleCx) -> bool {
+        let _ = cx;
+        unsafe { pthread_main_np() == 0 }
+    }
+
+    pub fn observed() -> u32 {
+        MAIN.load(Ordering::SeqCst)
+    }
+
+    pub fn copy(text: String, cx: &mut ModuleCx) -> Result<(), String> {
+        let _ = cx.set_clipboard(text);
+        Ok(())
+    }
+
+    pub fn abort_actions(cx: &mut ModuleCx) -> u32 {
+        Self::stage(9, cx);
+        panic!("abort module actions");
+    }
+
+    pub fn notify(cx: &mut ModuleCx) {
+        cx.dismiss_keyboard();
+        cx.announce_for_accessibility("桜");
+    }
+
+    pub fn reject(cx: &mut ModuleCx) -> Result<(), String> {
+        let _ = cx;
+        Err("native op rejected".into())
+    }
+
     pub fn readable(path: String, sys: System) -> bool {
         sys.readable_file(&path).is_ok()
     }

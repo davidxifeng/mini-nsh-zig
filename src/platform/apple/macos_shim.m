@@ -2093,6 +2093,20 @@ void macos_choice_value(NshMacSurface *surface, uint32_t node_id, const char *te
     surface->views[@(node_id)].accessibilityValue = len ? [[NSString alloc] initWithBytes:text length:len encoding:NSUTF8StringEncoding] : nil;
 }
 
+void macos_module_action(NshMacSurface *surface, bool announce, const uint8_t *text, size_t len) {
+    if (!surface || surface->offscreen) return;
+    NSWindow *window = surface->window;
+    if (!window.isKeyWindow) return;
+    if (!announce) {
+        [window makeFirstResponder:nil];
+        return;
+    }
+    NSString *message = [[NSString alloc] initWithBytes:text length:len encoding:NSUTF8StringEncoding];
+    if (message.length) NSAccessibilityPostNotificationWithUserInfo(window,
+        NSAccessibilityAnnouncementRequestedNotification,
+        @{NSAccessibilityAnnouncementKey: message, NSAccessibilityPriorityKey: @(NSAccessibilityPriorityMedium)});
+}
+
 void macos_request_focus(NshMacSurface *surface, uint32_t node_id) {
     if (!surface || surface->offscreen) return;
     __weak NshHostView *target = surface->views[@(node_id)];

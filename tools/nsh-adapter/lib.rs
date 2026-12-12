@@ -10,6 +10,8 @@ use std::{
 #[cfg(feature = "gpu")]
 mod gpu;
 mod host;
+#[cfg(feature = "module-cx")]
+mod module_cx;
 mod tasks;
 use host::Call;
 
@@ -27,7 +29,7 @@ struct MemberDesc {
     name: Str,
     kind: u32,
     arity: u32,
-    promises: u32,
+    mode: u32,
     target: *const Target,
 }
 
@@ -65,16 +67,22 @@ enum Target {
     Call(MemberCall),
     Constant(ConstantValue),
     Dispose,
-    Unsupported,
+    #[cfg(feature = "module-cx")]
+    Op(fn(&dyn JsHost) -> Result<OpCall, Thrown>, bool),
 }
 
 fn member(n: &str, kind: u32, arity: usize, target: Target) -> MemberDesc {
-    let promises = matches!(target, Target::Call(c) if c.is_async());
+    let mode = match target {
+        Target::Call(c) => u32::from(c.is_async()),
+        #[cfg(feature = "module-cx")]
+        Target::Op(_, promises) => 2 + u32::from(promises),
+        _ => 0,
+    };
     MemberDesc {
         name: name(n),
         kind,
         arity: arity as u32,
-        promises: promises as u32,
+        mode,
         target: Box::into_raw(Box::new(target)),
     }
 }
@@ -98,7 +106,10 @@ fn describe() -> Plugin {
                 FunctionCall::Sync(call) => Target::Call(MemberCall::Sync(call)),
                 FunctionCall::Async(call) => Target::Call(MemberCall::Async(call)),
                 FunctionCall::Start(call) => Target::Call(MemberCall::Start(call)),
-                FunctionCall::Op(_) => Target::Unsupported,
+                #[cfg(feature = "module-cx")]
+                FunctionCall::Op(make) => Target::Op(make, f.promises()),
+                #[cfg(not(feature = "module-cx"))]
+                FunctionCall::Op(_) => unreachable!("rebuild with module-cx"),
             };
             items.push(member(
                 f.name,
@@ -138,7 +149,7 @@ fn describe() -> Plugin {
         exports.push(export(class.name, 1, items));
     }
     Plugin {
-        abi: 4,
+        abi: 5,
         specifier: name(registry.specifier().unwrap()),
         declarations: name(&declarations(&registry, &[])),
         count: exports.len(),
@@ -155,7 +166,19 @@ fn describe() -> Plugin {
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn mini_nsh_plugin_v4() -> *const Plugin {
+pub extern "C" fn mini_nsh_requires_module_cx() -> bool {
+    catch_unwind(|| {
+        app::__nsh_native_module().module_specs().iter().any(|m| {
+            m.functions
+                .iter()
+                .any(|f| matches!(f.call, FunctionCall::Op(_)))
+        })
+    })
+    .unwrap_or(true)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn mini_nsh_plugin_v5() -> *const Plugin {
     static PLUGIN: OnceLock<Plugin> = OnceLock::new();
     catch_unwind(|| PLUGIN.get_or_init(describe) as *const Plugin).unwrap_or(std::ptr::null())
 }
@@ -169,6 +192,8 @@ unsafe extern "C" fn drop_instance(ptr: Ptr) {
 pub struct ModuleContext {
     runtime: Runtime,
     system: System,
+    #[cfg(feature = "module-cx")]
+    ops: module_cx::Ops,
 }
 
 extern "C" fn open_context(dir: Str) -> Ptr {
@@ -188,6 +213,8 @@ extern "C" fn open_context(dir: Str) -> Ptr {
         Box::into_raw(Box::new(ModuleContext {
             runtime: Runtime::default(),
             system,
+            #[cfg(feature = "module-cx")]
+            ops: Default::default(),
         }))
         .cast()
     })
@@ -252,8 +279,10 @@ unsafe extern "C" fn invoke(host: &Call, target: &Target, task: &mut Ptr) -> JsR
             instance.dispose().map_err(Thrown::Type)?;
             Ok(host.undefined())
         }
-        _ => Err(Thrown::Error(
-            "native call requires a module context".into(),
-        )),
+        #[cfg(feature = "module-cx")]
+        Target::Op(make, _) => {
+            *task = Box::into_raw(Box::new(tasks::Task::Op(Some(make(host)?)))).cast();
+            Ok(host.undefined())
+        }
     })
 }

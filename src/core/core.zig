@@ -221,6 +221,7 @@ pub const Core = struct {
     keys: @import("keymap.zig").Table = .{},
     animations: std.ArrayList(animation.Packet) = .empty,
     animation_reply: ?struct { ptr: *anyopaque, run: *const fn (*anyopaque, animation.Reply) void } = null,
+    has_module_ops: bool = false,
     main_tasks: std.ArrayList(mount.MainTask) = .empty,
     commands: std.ArrayList(@import("desktop.zig").Request) = .empty,
     storage_wake: ?@import("storage_change.zig").Sink = null,

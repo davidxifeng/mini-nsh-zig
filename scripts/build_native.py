@@ -58,6 +58,7 @@ path = {json.dumps(str(source))}
 crate-type = ["cdylib"]
 
 [features]
+module-cx = []
 default = {json.dumps(["gpu"] if gpu else [])}
 gpu = {json.dumps(["dep:nsh-engine"] if gpu else [])}
 
@@ -81,20 +82,35 @@ if args.release:
     command.append("--release")
 if args.offline:
     command.append("--offline")
-if not args.release:
-    command.extend(["--", "-Cstrip=none"])
-build = subprocess.run(command, cwd=cache, check=True, stdout=subprocess.PIPE, text=True)
-artifacts = [Path(name) for event in map(json.loads, build.stdout.splitlines())
-             if event["reason"] == "compiler-artifact" and event["target"]["src_path"] == str(source)
-             for name in event["filenames"] if name.endswith(".dylib")]
-if len(artifacts) != 1:
-    raise RuntimeError(f"expected one adapter library from Cargo, found {artifacts}")
-artifact = artifacts[0]
+
+
+def compile_adapter(with_context):
+    flags = ["--features", "module-cx"] if with_context else []
+    if not args.release:
+        flags.extend(["--", "-Cstrip=none"])
+    build = subprocess.run(command + flags, cwd=cache, check=True, stdout=subprocess.PIPE, text=True)
+    artifacts = [Path(name) for event in map(json.loads, build.stdout.splitlines())
+                 if event["reason"] == "compiler-artifact" and event["target"]["src_path"] == str(source)
+                 for name in event["filenames"] if name.endswith(".dylib")]
+    if len(artifacts) != 1:
+        raise RuntimeError(f"expected one adapter library from Cargo, found {artifacts}")
+    return artifacts[0]
+
+
 target = cache / f"{package}.dylib"
 # Never truncate a mapped dylib during a rebuild.
 with tempfile.TemporaryDirectory(dir=cache) as staging:
-    image = Path(staging) / target.name
-    shutil.copyfile(artifact, image)
+    # Probe the actual registry, including functions emitted by macros. Avoid
+    # linking NSH's RustOp dispatcher in adapters that only use plain calls.
+    probe = Path(staging) / "probe.dylib"
+    shutil.copyfile(compile_adapter(False), probe)
+    needs_context = ctypes.CDLL(str(probe)).mini_nsh_requires_module_cx
+    needs_context.restype = ctypes.c_bool
+    if needs_context():
+        image = Path(staging) / target.name
+        shutil.copyfile(compile_adapter(True), image)
+    else:
+        image = probe
     image.replace(target)
 
 
@@ -104,10 +120,10 @@ class Descriptor(ctypes.Structure):
 
 
 library = ctypes.CDLL(str(target))
-load = library.mini_nsh_plugin_v4
+load = library.mini_nsh_plugin_v5
 load.restype = ctypes.POINTER(Descriptor)
 plugin = load().contents
-if plugin.abi != 4:
+if plugin.abi != 5:
     raise ValueError("unsupported plugin ABI")
 body = plugin.declarations.decode().replace("export declare ", "export ")
 target.with_suffix(".d.ts").write_text(
