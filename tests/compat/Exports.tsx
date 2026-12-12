@@ -1,0 +1,30 @@
+// Independent contract. Intentional public changes should update this snapshot.
+// tsc checks the keys against the declaration. QuickJS checks the live namespace.
+import * as NSH from "nsh";
+
+const functions = {
+  signal: 1, computed: 1, effect: 1, context: 1, batch: 1, untracked: 1,
+  cleanup: 1, onCleanup: 1, split: 2, mount: 1,
+  View: 1, Text: 1, Input: 1, Scroll: 1, Image: 1, Overlay: 1, If: 1, Each: 1, List: 1,
+  createView: 0, createText: 1, createInput: 1, insert: 3, remove: 1, deleteNode: 1,
+  setText: 2, setStyle: 2, setClass: 2, setDisabled: 2, setInputValue: 2,
+  setInputPlaceholder: 2, setInputMaxLength: 2, onPress: 2, onInputChange: 2,
+} satisfies Record<Exclude<keyof typeof NSH, "ROOT_ID">, number>;
+
+const names = Object.keys(NSH);
+if (NSH.ROOT_ID !== 1 || names.length !== Object.keys(functions).length + 1) {
+  throw Error("Unexpected public namespace " + names);
+}
+for (const name of Object.keys(functions)) {
+  const key = name as keyof typeof functions;
+  const fn = NSH[key];
+  if (typeof fn !== "function" || fn.length !== functions[key]) {
+    throw Error("Unexpected export or arity " + key);
+  }
+}
+
+const view = NSH.createView();
+NSH.insert(NSH.ROOT_ID, view);
+const label = NSH.createText("Exports checked");
+NSH.insert(view, label);
+NSH.onPress(view, () => NSH.setText(label, "Native handler checked"));

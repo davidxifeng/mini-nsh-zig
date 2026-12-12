@@ -31,7 +31,9 @@ Build a full-featured, Zig-first UI framework inspired by [Native Shell](https:/
 - [x] Exercise reactive component props across files and align List accessor types with the runtime.
 - [x] Run headless UI assertions and offscreen AppKit screenshots without activating the application.
 - [x] Add source locations, a development error overlay and recovery from link and runtime failures.
-- [ ] Expand the supported TSX grammar, generate declarations from shared specs and test public API behavior against reference examples.
+- [x] Support TSX fragments, typed and aliased imports, generic components, common annotations and assertions, and getter-preserving prop forwarding.
+- [x] Generate declarations and native registration from the Zig API table. Check the public module and replay the NSH core-reactive case on source and bytecode.
+- [ ] Extend lexical binding resolution, control-flow props and compatibility coverage to more NSH examples.
 - [ ] Provide project commands for creation, development, tracing, testing and release builds. Bundle named assets alongside code.
 
 **Exit check** — Create a project outside this repository, split it into typed components, recover from a broken edit and launch its release build on another Mac without the source tree.

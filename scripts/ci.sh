@@ -80,6 +80,8 @@ test -s "$error_shot"
 rm -f "$error_shot"
 grep -q "MismatchedClosingTag at Broken.tsx:2:31" .cache/syntax.log
 
+./scripts/compat.sh
+
 echo "== performance trace =="
 "$app" --headless --trace --tsx examples/Counter.tsx --press "Increment (+1)" --expect-text "Count: 1" 2>.cache/trace.log
 grep -q 'commit=1 .*trigger=initial .*layout_us=' .cache/trace.log
