@@ -79,6 +79,59 @@ declare var ReadableStream: typeof globalThis extends {onmessage: any; ReadableS
     cancel?(reason?: any): void | Promise<void>;
   }): ReadableStream<R>;
 };
+interface NshSocketEvent { readonly type: string; readonly target: WebSocket; readonly isTrusted: boolean }
+interface WebSocketMessageEvent extends NshSocketEvent { readonly data: string | Blob | ArrayBuffer }
+interface WebSocketCloseEvent extends NshSocketEvent { readonly code: number; readonly reason: string; readonly wasClean: boolean }
+interface WebSocketErrorEvent extends NshSocketEvent { readonly message: string }
+interface NshSocketEvents {
+  open: NshSocketEvent;
+  message: WebSocketMessageEvent;
+  close: WebSocketCloseEvent;
+  error: WebSocketErrorEvent;
+}
+type NshSocketHandlers = typeof globalThis extends {onmessage: any} ? {} : {
+  [K in keyof NshSocketEvents as `on${K}`]: ((this: WebSocket, event: NshSocketEvents[K]) => void) | null;
+};
+interface NshSocketStates {
+  readonly CONNECTING: 0;
+  readonly OPEN: 1;
+  readonly CLOSING: 2;
+  readonly CLOSED: 3;
+}
+interface SymbolConstructor { readonly dispose: unique symbol }
+type NshSocketStatus = typeof globalThis extends {onmessage: any} ? {} : {readonly readyState: number};
+interface WebSocket extends NshSocketStates, NshSocketHandlers, NshSocketStatus {
+  readonly url: string;
+  readonly protocol: string;
+  readonly extensions: string;
+  readonly bufferedAmount: number;
+  binaryType: "blob" | "arraybuffer";
+  send(data: string | Blob | ArrayBuffer | ArrayBufferView): void;
+  close(code?: number, reason?: string): void;
+  addEventListener<K extends keyof NshSocketEvents>(type: K, fn: (event: NshSocketEvents[K]) => void, options?: {once?: boolean}): void;
+  removeEventListener<K extends keyof NshSocketEvents>(type: K, fn: (event: NshSocketEvents[K]) => void): void;
+}
+declare var WebSocket: typeof globalThis extends {onmessage: any; WebSocket: infer T} ? T : NshSocketStates & {
+  prototype: WebSocket;
+  new(url: string | URL, protocols?: string | string[]): WebSocket;
+};
+declare module "websocket" {
+  export interface WebSocketConnectOptions { headers?: Record<string,string> }
+  export function connect(url: string, options?: WebSocketConnectOptions | null): Promise<WebSocketConnection>;
+  export class WebSocketConnection {
+    private constructor();
+    write(data: string | Uint8Array): Promise<void>;
+    read(): Promise<string | Uint8Array | null>;
+    close(code?: number | null, reason?: string | null): Promise<void>;
+    readonly closeCode: number | null;
+    readonly closeReason: string | null;
+    dispose(): void;
+    [Symbol.dispose](): void;
+  }
+  const api: {connect: typeof connect};
+  export default api;
+}
+
 interface AbortSignal {
   readonly aborted: boolean;
   readonly reason: any;

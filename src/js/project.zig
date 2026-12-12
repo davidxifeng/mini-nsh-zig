@@ -297,7 +297,7 @@ const Graph = struct {
             .{ "nsh/picker", "standard/picker" }, .{ "nsh/accessibility", "standard/accessibility" }, .{ "nsh/clipboard", "standard/clipboard" },
             .{ "nsh/device", "standard/device" }, .{ "fs/promises", "standard/fs" },                  .{ "path", "standard/path" },
             .{ "buffer", "standard/buffer" },     .{ "crypto", "standard/crypto" },                   .{ "os", "standard/os" },
-            .{ "process", "standard/process" },
+            .{ "process", "standard/process" },   .{ "websocket", "standard/websocket" },
         }) |spec| {
             const name = spec[0];
             const module = spec[1];

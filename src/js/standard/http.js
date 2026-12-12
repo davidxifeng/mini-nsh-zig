@@ -1,5 +1,5 @@
 // Loaded on first use. Network events arrive in batches on the engine thread.
-(forms => function(transport, assetFetch, parse, uuid) {
+((forms, sockets) => function(transport, assetFetch, parse, uuid) {
   "use strict";
   const internal = Symbol();
   const encoder = new TextEncoder();
@@ -138,9 +138,28 @@
     for (const handle of entry.streams) handle.ref.deref()?.finish(error);
     entry.streams.clear();
   }
-  function receive(id, kind, payload) {
+  let socketAPI;
+  function startSocket(options, onEvent) {
+    const id = nextID++;
+    const meta = JSON.stringify({...options, socket:true, method:"GET"});
+    const error = transport(id, meta, null, receive);
+    if (!error) pending.set(id, {socket:onEvent});
+    return {id,error};
+  }
+  function dropSocket(id) {
+    if (pending.delete(id)) transport(id);
+  }
+  function socketApi() {
+    return socketAPI ??= sockets(startSocket, dropSocket, transport, URL, DOMException, encoder);
+  }
+  function receive(id, kind, payload, size) {
     const entry = pending.get(id);
     if (!entry) return;
+    if (entry.socket) {
+      if (kind === 9 || kind === 10) pending.delete(id);
+      entry.socket(kind, payload, size);
+      return;
+    }
     try {
       if (kind === 0) {
         const head = JSON.parse(payload);
@@ -453,5 +472,8 @@
       signal.addEventListener("abort",entry.abort);
     });
   }
-  return {URL, URLSearchParams, FormData, ReadableStream, fetch,Headers,Request,Response,AbortController,AbortSignal,DOMException};
+  return {URL, URLSearchParams, FormData, ReadableStream, fetch,Headers,Request,Response,AbortController,AbortSignal,DOMException,
+    get WebSocket() { return socketApi().WebSocket; },
+    get socketModule() { return socketApi(); }
+  };
 })

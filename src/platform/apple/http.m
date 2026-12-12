@@ -6,7 +6,7 @@
 static const NSUInteger highWater = 1024 * 1024;
 
 @interface MiniExchange : NSObject
-@property NSURLSessionDataTask *task;
+@property NSURLSessionTask *task;
 @property NSNumber *token;
 @property NSString *redirect;
 @property NSUInteger unread;
@@ -15,7 +15,15 @@ static const NSUInteger highWater = 1024 * 1024;
 @implementation MiniExchange
 @end
 
-@interface MiniTransport : NSObject <NSURLSessionDataDelegate>
+static const NSUInteger socketLimit = 8 * 1024 * 1024;
+@interface MiniSocket : MiniExchange
+@property NSUInteger messages, maxMessages;
+@property BOOL receiving, closing, opened;
+@end
+@implementation MiniSocket
+@end
+
+@interface MiniTransport : NSObject <NSURLSessionDataDelegate, NSURLSessionWebSocketDelegate>
 @property NSURLSession *session;
 @property NSMutableDictionary<NSNumber *, MiniExchange *> *active;
 @property NSMutableArray *events;
@@ -24,18 +32,21 @@ static const NSUInteger highWater = 1024 * 1024;
 @property HttpWake wake;
 @property uint64_t wakeID;
 @property int32_t testPort;
+@property NSUInteger socketCount;
+- (void)readSocket:(MiniSocket *)socket;
 @end
 
 @implementation MiniTransport
-- (BOOL)allows:(NSURLRequest *)request {
+- (BOOL)allows:(NSURLRequest *)request socket:(BOOL)socket {
     NSURLComponents *parts = [NSURLComponents componentsWithURL:request.URL resolvingAgainstBaseURL:YES];
     NSString *scheme = parts.scheme.lowercaseString;
     NSString *host = parts.host.lowercaseString;
-    if (!([scheme isEqual:@"http"] || [scheme isEqual:@"https"]) || !host.length ||
+    BOOL plain = [scheme isEqual:socket ? @"ws" : @"http"];
+    if ((!plain && ![scheme isEqual:socket ? @"wss" : @"https"]) || !host.length ||
         parts.user || parts.password || [parts.percentEncodedHost containsString:@"%"]) return NO;
-    NSInteger port = parts.port ? parts.port.integerValue : ([scheme isEqual:@"http"] ? 80 : 443);
+    NSInteger port = parts.port ? parts.port.integerValue : (plain ? 80 : 443);
     if (port < 1 || port > 65535) return NO;
-    if (_testPort >= 0 && (![scheme isEqual:@"http"] ||
+    if (_testPort >= 0 && (!plain ||
         ![host isEqual:@"127.0.0.1"] || _testPort != port)) return NO;
     NSString *path = parts.percentEncodedPath.length ? parts.percentEncodedPath : @"/";
     return nsh_http_granted(_rules, request.HTTPMethod.UTF8String, scheme.UTF8String,
@@ -44,7 +55,10 @@ static const NSUInteger highWater = 1024 * 1024;
 
 - (void)enqueue:(MiniExchange *)exchange kind:(enum HttpEvent)kind data:(NSData *)data {
     if (!exchange || !_user) return;
-    if (kind >= HttpEnd) [_active removeObjectForKey:exchange.token];
+    if ((kind >= HttpEnd && kind <= HttpDenied) || kind == SocketClose || kind == SocketError) {
+        if ([exchange isKindOfClass:MiniSocket.class]) _socketCount--;
+        [_active removeObjectForKey:exchange.token];
+    }
     [_events addObject:@[exchange.token, @(kind), data ?: NSData.data]];
     if (_events.count == 1) _wake(_user, _wakeID);
 }
@@ -55,10 +69,13 @@ static const NSUInteger highWater = 1024 * 1024;
     NSURLRequest *follow = nil;
     @synchronized (self) {
         MiniExchange *exchange = _active[@(task.taskDescription.intValue)];
-        if (exchange && ![exchange.redirect isEqual:@"manual"]) {
+        if ([exchange isKindOfClass:MiniSocket.class]) {
+            // Like the reference client, do not follow handshake redirects.
+            [self enqueue:exchange kind:SocketError data:[@"WebSocket redirect refused" dataUsingEncoding:NSUTF8StringEncoding]];
+        } else if (exchange && ![exchange.redirect isEqual:@"manual"]) {
             if ([exchange.redirect isEqual:@"error"]) {
                 [self enqueue:exchange kind:HttpError data:[@"Redirect refused" dataUsingEncoding:NSUTF8StringEncoding]];
-            } else if (![self allows:next]) {
+            } else if (![self allows:next socket:NO]) {
                 [self enqueue:exchange kind:HttpDenied data:[next.URL.absoluteString dataUsingEncoding:NSUTF8StringEncoding]];
             } else {
                 exchange.redirected = YES;
@@ -108,9 +125,16 @@ static const NSUInteger highWater = 1024 * 1024;
     }
 }
 
+#include "socket_delegate.inc"
+
 - (void)URLSession:(NSURLSession *)session task:(NSURLSessionTask *)task didCompleteWithError:(NSError *)error {
     @synchronized (self) {
         MiniExchange *exchange = _active[@(task.taskDescription.intValue)];
+        if ([exchange isKindOfClass:MiniSocket.class]) {
+            NSURLSessionWebSocketTask *ws = (NSURLSessionWebSocketTask *)task;
+            [self finishSocket:(MiniSocket *)exchange code:ws.closeCode reason:ws.closeReason error:error];
+            return;
+        }
         [self enqueue:exchange kind:error ? HttpError : HttpEnd
                  data:[error.localizedDescription dataUsingEncoding:NSUTF8StringEncoding]];
     }
@@ -152,11 +176,15 @@ int nsh_http_start(void *ptr, uint32_t token, const char *json, size_t len, cons
             if (!url || !url.host.length || url.user || url.password) return HttpError;
             NSMutableURLRequest *request = [NSMutableURLRequest requestWithURL:url.standardizedURL];
             request.HTTPMethod = info[@"method"];
-            if (![bank allows:request]) return HttpDenied;
+            BOOL socket = [info[@"socket"] boolValue];
+            if (![bank allows:request socket:socket]) return HttpDenied;
+            if (socket && [info[@"protocols"] count])
+                [request setValue:[info[@"protocols"] componentsJoinedByString:@", "] forHTTPHeaderField:@"Sec-WebSocket-Protocol"];
             for (NSArray *pair in info[@"headers"]) {
                 NSString *name = [pair[0] lowercaseString];
                 if ([@[@"host", @"connection", @"content-length", @"transfer-encoding",
                        @"proxy-authorization", @"proxy-connection", @"upgrade"] containsObject:name]) continue;
+                if (socket && [name hasPrefix:@"sec-websocket-"]) return HttpError;
                 [request setValue:pair[1] forHTTPHeaderField:name];
             }
             if (size) request.HTTPBody = [NSData dataWithBytes:body length:size];
@@ -169,12 +197,22 @@ int nsh_http_start(void *ptr, uint32_t token, const char *json, size_t len, cons
                 if (bank.testPort >= 0) cfg.connectionProxyDictionary = @{};
                 bank.session = [NSURLSession sessionWithConfiguration:cfg delegate:bank delegateQueue:nil];
             }
-            MiniExchange *exchange = [MiniExchange new];
+            MiniExchange *exchange = socket ? [MiniSocket new] : [MiniExchange new];
             exchange.token = @(token);
             exchange.redirect = info[@"redirect"];
             @synchronized (bank) {
-                if (bank.active.count >= 128 || bank.active[exchange.token]) return HttpError;
-                exchange.task = [bank.session dataTaskWithRequest:request];
+                if (bank.active[exchange.token]) return HttpError;
+                if (socket) {
+                    if (bank.socketCount >= 32) return SocketQuota;
+                    NSURLSessionWebSocketTask *task = [bank.session webSocketTaskWithRequest:request];
+                    task.maximumMessageSize = socketLimit;
+                    exchange.task = task;
+                    ((MiniSocket *)exchange).maxMessages = [info[@"pull"] boolValue] ? 8 : 32;
+                    bank.socketCount++;
+                } else {
+                    if (bank.active.count - bank.socketCount >= 128) return HttpError;
+                    exchange.task = [bank.session dataTaskWithRequest:request];
+                }
                 exchange.task.taskDescription = exchange.token.stringValue;
                 bank.active[exchange.token] = exchange;
             }
@@ -190,6 +228,7 @@ void nsh_http_cancel(void *ptr, uint32_t token) {
     MiniTransport *bank = (__bridge MiniTransport *)ptr;
     @synchronized (bank) {
         MiniExchange *exchange = bank.active[@(token)];
+        if ([exchange isKindOfClass:MiniSocket.class]) bank.socketCount--;
         [bank.active removeObjectForKey:@(token)];
         [exchange.task cancel];
     }
@@ -200,7 +239,11 @@ void nsh_http_consumed(void *ptr, uint32_t token, size_t count) {
     @synchronized (bank) {
         MiniExchange *exchange = bank.active[@(token)];
         exchange.unread -= MIN(exchange.unread, count);
-        if (exchange.suspended && exchange.unread < highWater / 2) {
+        if ([exchange isKindOfClass:MiniSocket.class]) {
+            MiniSocket *socket = (MiniSocket *)exchange;
+            if (socket.messages) socket.messages--;
+            [bank readSocket:socket];
+        } else if (exchange.suspended && exchange.unread < highWater / 2) {
             exchange.suspended = NO;
             [exchange.task resume];
         }
@@ -258,5 +301,49 @@ char *nsh_parse_url(const char *input, const char *base) {
                            c.percentEncodedQuery ?: NSNull.null, c.percentEncodedFragment ?: NSNull.null];
         NSData *data = [NSJSONSerialization dataWithJSONObject:parts options:0 error:NULL];
         return data ? strndup(data.bytes,data.length) : NULL;
+    }
+}
+
+bool nsh_socket_send(void *ptr, uint32_t token, bool text, const void *data, size_t size) {
+    MiniTransport *bank = (__bridge MiniTransport *)ptr;
+    if (size > socketLimit) return false;
+    @autoreleasepool {
+        @synchronized (bank) {
+            MiniSocket *socket = (MiniSocket *)bank.active[@(token)];
+            if (![socket isKindOfClass:MiniSocket.class] || !socket.opened || socket.closing) return false;
+            NSURLSessionWebSocketTask *ws = (NSURLSessionWebSocketTask *)socket.task;
+            NSURLSessionWebSocketMessage *message;
+            if (text) {
+                NSString *str = [[NSString alloc] initWithBytes:data length:size encoding:NSUTF8StringEncoding];
+                if (!str) return false;
+                message = [[NSURLSessionWebSocketMessage alloc] initWithString:str];
+            } else {
+                message = [[NSURLSessionWebSocketMessage alloc] initWithData:[NSData dataWithBytes:data length:size]];
+            }
+            [ws sendMessage:message completionHandler:^(NSError *error) {
+                @synchronized (bank) {
+                    if (bank.active[@(token)] != socket) return;
+                    if (error) {
+                        [bank finishSocket:socket code:ws.closeCode reason:ws.closeReason error:error];
+                        [ws cancel];
+                    } else [bank enqueue:socket kind:SocketSent data:nil];
+                }
+            }];
+            return true;
+        }
+    }
+}
+
+void nsh_socket_close(void *ptr, uint32_t token, uint16_t code, const void *reason, size_t len) {
+    MiniTransport *bank = (__bridge MiniTransport *)ptr;
+    @synchronized (bank) {
+        MiniSocket *socket = (MiniSocket *)bank.active[@(token)];
+        if (![socket isKindOfClass:MiniSocket.class] || socket.closing) return;
+        socket.closing = YES;
+        NSURLSessionWebSocketTask *ws = (NSURLSessionWebSocketTask *)socket.task;
+        if (!socket.opened) {
+            [bank finishSocket:socket code:0 reason:nil error:nil];
+            [ws cancel];
+        } else [ws cancelWithCloseCode:code reason:[NSData dataWithBytes:reason length:len]];
     }
 }

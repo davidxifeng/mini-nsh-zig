@@ -135,7 +135,13 @@ pub const Rules = struct {
     }
 
     pub fn allows(self: Rules, target: Target) bool {
-        if (target.host.len == 0 or !contains(&.{ "http", "https" }, target.scheme)) return false;
+        if (target.host.len == 0) return false;
+        if (contains(&.{ "ws", "wss" }, target.scheme)) {
+            if (!std.ascii.eqlIgnoreCase(target.method, "GET")) return false;
+            var upgrade = target;
+            upgrade.scheme = if (target.scheme.len == 2) "http" else "https";
+            if (self.allows(upgrade)) return true;
+        } else if (!contains(&.{ "http", "https" }, target.scheme)) return false;
         for (self.hosts) |host| if (hostMatch(host, target.host)) return true;
         for (self.http) |grant| if (grant.allows(target)) return true;
         return false;
@@ -170,4 +176,22 @@ test "network hosts and scoped HTTP rules" {
     try t.expectError(invalid, Rules.parse(a, try std.json.parseFromSliceLeaky(Value, a,
         \\{"http":[{"host":"*","method":"GET"}]}
     , .{})));
+}
+
+test "WebSocket handshakes use GET and preserve scheme, host, port and path constraints" {
+    const rules = Rules{ .http = &.{
+        .{ .host = "stream.test", .methods = &.{"GET"}, .schemes = &.{"https"}, .port = 443, .paths = &.{"/feed"}, .prefixes = &.{} },
+        .{ .host = "stream.test", .methods = &.{}, .schemes = &.{"ws"}, .port = null, .paths = &.{"/legacy"}, .prefixes = &.{} },
+    } };
+    var req = Target{ .scheme = "wss", .method = "GET", .host = "stream.test", .port = 443, .path = "/feed" };
+    try std.testing.expect(rules.allows(req));
+    req.scheme = "ws";
+    try std.testing.expect(!rules.allows(req));
+    req.path = "/legacy";
+    try std.testing.expect(rules.allows(req));
+    req.scheme = "http";
+    try std.testing.expect(!rules.allows(req));
+    req.scheme = "ws";
+    req.method = "POST";
+    try std.testing.expect(!rules.allows(req));
 }

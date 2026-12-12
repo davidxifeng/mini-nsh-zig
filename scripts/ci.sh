@@ -89,6 +89,8 @@ grep -q "MismatchedClosingTag at Broken.tsx:2:31" .cache/syntax.log
 ./scripts/compat.sh
 echo "== local HTTP streaming and cancellation =="
 python3 scripts/http_checks.py
+echo "== local WebSocket events and pull reads =="
+python3 scripts/ws_checks.py
 
 echo "== single-row update =="
 "$app" --headless --tsx tests/compat/ListUpdates.tsx --trace --press-id edit 2>.cache/list-update.log

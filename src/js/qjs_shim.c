@@ -2312,6 +2312,7 @@ static JSValue js_system_info(JSContext *ctx, JSValue self, int argc, JSValue *a
 #include "qjs_editor.inc"
 #include "qjs_markdown.inc"
 
+static JSValue js_socket_api(JSContext *, JSValue, int, JSValue *);
 static const JSCFunctionListEntry nsh_rt_module_funcs[] = {
     JS_CFUNC_DEF("parseMarkdown", 2, js_parse_markdown),
     JS_CFUNC_DEF("documentSize", 1, js_document_size),
@@ -2320,6 +2321,7 @@ static const JSCFunctionListEntry nsh_rt_module_funcs[] = {
     JS_CFUNC_DEF("richText", 3, js_rich_text),
     JS_CFUNC_DEF("sha256", 0, js_sha256),
     JS_CFUNC_DEF("randomUUID", 0, js_random_uuid),
+    JS_CFUNC_DEF("socketApi", 0, js_socket_api),
     JS_CFUNC_DEF("fileOp", 4, js_file_op),
     JS_CFUNC_DEF("systemInfo", 1, js_system_info),
     JS_CFUNC_DEF("publishMenu", 3, js_publish_menu),

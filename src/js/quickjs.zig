@@ -121,7 +121,7 @@ export fn nsh_gpu_source(len: *usize) [*:0]const u8 {
 }
 
 export fn nsh_http_source(len: *usize) [*:0]const u8 {
-    const source = "(" ++ @embedFile("standard/http.js") ++ ")(" ++ @embedFile("standard/forms.js") ++ ")";
+    const source = "(" ++ @embedFile("standard/http.js") ++ ")(" ++ @embedFile("standard/forms.js") ++ "," ++ @embedFile("standard/socket.js") ++ ")";
     len.* = source.len;
     return source.ptr;
 }

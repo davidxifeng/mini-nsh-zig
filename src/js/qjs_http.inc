@@ -6,16 +6,17 @@ static void http_receive(void *context, uint32_t token, int event, const void *d
     NshQjsRuntime *rt = context;
     JSContext *ctx = rt->ctx;
     JSValue args[] = {JS_NewUint32(ctx, token), JS_NewInt32(ctx, event),
-                      event == HttpData ? JS_NewUint8ArrayCopy(ctx, data, size) :
-                      size ? JS_NewStringLen(ctx, data, size) : JS_UNDEFINED};
+                      event == HttpData || event == SocketBinary ? JS_NewUint8ArrayCopy(ctx, data ? data : "", size) :
+                      size ? JS_NewStringLen(ctx, data, size) : JS_UNDEFINED, JS_NewInt64(ctx, size)};
     JSValue ret = JS_IsException(args[2]) ? JS_EXCEPTION :
-                  JS_Call(ctx, rt->http_handler, JS_UNDEFINED, 3, args);
+                  JS_Call(ctx, rt->http_handler, JS_UNDEFINED, 4, args);
     if (JS_IsException(ret)) {
         nsh_http_cancel(rt->http, token);
         report_callback_error(ctx, "fetch");
     }
     JS_FreeValue(ctx, ret);
     JS_FreeValue(ctx, args[2]);
+    JS_FreeValue(ctx, args[3]);
 }
 #endif
 
@@ -38,7 +39,7 @@ bool qjs_http_poll(NshQjsRuntime *rt, uint64_t wake) {
 }
 
 // Private transport. One argument cancels, two acknowledge consumed
-// bytes, four start a request. The same JS dispatcher serves all requests.
+// bytes, three send or close a socket, four start a request. The same JS dispatcher serves all requests.
 static JSValue js_http(JSContext *ctx, JSValue self, int argc, JSValue *argv) {
 #if TARGET_OS_OSX
     NshQjsRuntime *rt = get_rt(ctx);
@@ -52,6 +53,23 @@ static JSValue js_http(JSContext *ctx, JSValue self, int argc, JSValue *argv) {
         if (JS_ToUint32(ctx, &count, argv[1])) return JS_EXCEPTION;
         if (rt->http) nsh_http_consumed(rt->http, token, count);
         return JS_UNDEFINED;
+    }
+    if (argc == 3) {
+        if (JS_ToUint32(ctx, &count, argv[1])) return JS_EXCEPTION;
+        if (!rt->http) return JS_FALSE;
+        size_t size = 0;
+        if (count == 1) {
+            const uint8_t *data = JS_GetUint8Array(ctx, &size, argv[2]);
+            if (!data && JS_HasException(ctx)) return JS_EXCEPTION;
+            return JS_NewBool(ctx, nsh_socket_send(rt->http, token, false, data, size));
+        }
+        const char *text = JS_ToCStringLen(ctx, &size, argv[2]);
+        if (!text) return JS_EXCEPTION;
+        bool ok = true;
+        if (count == 0) ok = nsh_socket_send(rt->http, token, true, text, size);
+        else nsh_socket_close(rt->http, token, count, text, size);
+        JS_FreeCString(ctx, text);
+        return JS_NewBool(ctx, ok);
     }
     if (argc != 4 || !JS_IsString(argv[1]) || !JS_IsFunction(ctx, argv[3]))
         return JS_ThrowTypeError(ctx, "invalid HTTP request");
@@ -94,7 +112,7 @@ static JSValue js_parse_url(JSContext *ctx, JSValue self, int argc, JSValue *arg
 }
 
 static JSValue js_http_global(JSContext *ctx, JSValue self, int index) {
-    static const char *const names[] = {"fetch", "AbortController", "AbortSignal", "Headers", "Request", "Response", "DOMException", "URL", "URLSearchParams", "FormData", "ReadableStream"};
+    static const char *const names[] = {"fetch", "AbortController", "AbortSignal", "Headers", "Request", "Response", "DOMException", "URL", "URLSearchParams", "FormData", "ReadableStream", "WebSocket", "socketModule"};
     NshQjsRuntime *rt = get_rt(ctx);
     if (JS_IsUndefined(rt->http_api)) {
         size_t len;
@@ -127,4 +145,9 @@ static const JSCFunctionListEntry http_globals[] = {
     JS_CGETSET_MAGIC_DEF("URLSearchParams", js_http_global, NULL, 8),
     JS_CGETSET_MAGIC_DEF("FormData", js_http_global, NULL, 9),
     JS_CGETSET_MAGIC_DEF("ReadableStream", js_http_global, NULL, 10),
+    JS_CGETSET_MAGIC_DEF("WebSocket", js_http_global, NULL, 11),
 };
+
+static JSValue js_socket_api(JSContext *ctx, JSValue self, int argc, JSValue *argv) {
+    return js_http_global(ctx, self, 12);
+}

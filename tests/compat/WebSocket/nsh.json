@@ -1,0 +1,3 @@
+{"capabilities":{"network":{"http":[
+  {"host":"127.0.0.1","scheme":"http","methods":"GET","pathPrefix":"/api"}
+]}}}
