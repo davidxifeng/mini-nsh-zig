@@ -2108,7 +2108,7 @@ test "list content padding and changing gaps preserve sparse height measurements
     const alloc = testing.allocator;
     var ls = core.list.ListState{ .variable = true, .item_count = 1_000_000, .item_height = 50, .viewport_h = 10, .overscan = 0 };
     defer ls.deinit(alloc);
-    try testing.expect(try ls.setContent(alloc, true, .{ .padding = .all(20), .gap = 10 }));
+    try testing.expect(ls.setContent(true, .{ .padding = .all(20), .gap = 10 }));
     try testing.expectEqual(0, ls.computeWindow().end);
     try ls.setMeasured(alloc, 0, 40);
     try ls.setMeasured(alloc, 1, 60);
@@ -2121,7 +2121,7 @@ test "list content padding and changing gaps preserve sparse height measurements
     try testing.expectEqual(0, ls.position().?.offset);
     try testing.expectEqual(2, ls.computeWindow().end);
     try testing.expectEqual(60_000_010, ls.footerTop());
-    try testing.expect(try ls.setContent(alloc, false, .{ .mask = 17 }));
+    try testing.expect(ls.setContent(false, .{ .mask = 17 }));
     try testing.expectEqual(20, ls.content.padding.bottom);
     try testing.expectEqual(40, ls.itemTop(1));
     try testing.expectEqual(50_000_000, ls.footerTop());

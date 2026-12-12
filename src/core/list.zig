@@ -46,7 +46,7 @@ pub const ListState = struct {
     };
     extras: std.EnumArray(Extra, Accessory) = .initFill(.{}),
     extras_dirty: bool = false,
-    declarations: ?*Declarations = null,
+    declarations: Declarations = .{},
     content: ops.ListContent = .{},
 
     window: Window = .{},
@@ -81,12 +81,8 @@ pub const ListState = struct {
     viewport_h: f32 = 0.0,
     cells: std.ArrayList(ListCell) = .empty,
 
-    pub fn setContent(self: *ListState, alloc: std.mem.Allocator, classes: bool, value: ops.ListContent) !bool {
-        if (self.declarations == null) {
-            self.declarations = try alloc.create(Declarations);
-            self.declarations.?.* = .{};
-        }
-        const d = self.declarations.?;
+    pub fn setContent(self: *ListState, classes: bool, value: ops.ListContent) bool {
+        const d = &self.declarations;
         if (classes) d.classes = value else d.style = value;
         const next = ops.ListContent.resolve(d.classes, d.style);
         if (std.meta.eql(self.content, next)) return false;
@@ -100,7 +96,6 @@ pub const ListState = struct {
     }
 
     pub fn deinit(self: *ListState, alloc: std.mem.Allocator) void {
-        if (self.declarations) |d| alloc.destroy(d);
         self.deltas.deinit(alloc);
         self.occupied.deinit(alloc);
         self.cells.deinit(alloc);

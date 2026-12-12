@@ -25,7 +25,8 @@ const Node = struct {
     tag: ops.Tag,
     taffy_id: taffy_mod.TaffyNodeId,
     scroll_content_taffy_id: ?taffy_mod.TaffyNodeId = null,
-    list_state: ?list_mod.ListState = null,
+    // Keep cell pools, height indexes and scroll state off the dense node array.
+    list_state: ?*list_mod.ListState = null,
     list_extra: bool = false,
     list_slot: ?u32 = null,
     parent: ?ops.NodeId = null,
@@ -123,7 +124,10 @@ const Node = struct {
     fn deinit(self: *Node, alloc: std.mem.Allocator) void {
         if (self.slider_state) |state| alloc.destroy(state);
         self.children.deinit(alloc);
-        if (self.list_state) |*ls| ls.deinit(alloc);
+        if (self.list_state) |ls| {
+            ls.deinit(alloc);
+            alloc.destroy(ls);
+        }
         alloc.free(self.label);
         if (self.pending_description) |s| alloc.free(s);
         alloc.free(self.text_runs);
@@ -541,7 +545,7 @@ pub const Core = struct {
         if (node.scroll_y != offset_y and self.popups.count() != 0) self.popups_scrolled = true;
         node.scroll_y = offset_y;
         if (node.tag == .list) {
-            if (node.list_state) |*ls| {
+            if (node.list_state) |ls| {
                 ls.step = @abs(offset_y - ls.scroll_offset_y);
                 if (ls.step > 0) {
                     ls.user_scrolled = true;
@@ -579,14 +583,14 @@ pub const Core = struct {
             }
             if (node.list_extra) {
                 const p = self.getNodeMut(node.parent orelse return) orelse return;
-                if (p.list_state) |*ls| ls.extras_dirty = true;
+                if (p.list_state) |ls| ls.extras_dirty = true;
                 self.list_cells_dirty = true;
                 return;
             }
             if (node.list_slot) |slot| {
                 if (node.parent) |pid| {
                     if (self.getNodeMut(pid)) |pnode| {
-                        if (pnode.list_state) |*ls| {
+                        if (pnode.list_state) |ls| {
                             if (slot >= ls.cells.items.len or ls.cells.items[slot].node_id != nid) return;
                             ls.cells.items[slot].dirty = true;
                             self.list_cells_dirty = true;
@@ -704,7 +708,7 @@ pub const Core = struct {
             for (self.slots.items) |*slot| {
                 if (slot.*) |*lnode| {
                     if (lnode.tag == .list) {
-                        if (lnode.list_state) |*ls| {
+                        if (lnode.list_state) |ls| {
                             const f = self.taffy.getLayout(lnode.taffy_id);
                             const pad_l = lnode.style.padding.left + lnode.style.border_width + ls.content.padding.left;
                             const pad_r = lnode.style.padding.right + lnode.style.border_width + ls.content.padding.right;
@@ -738,7 +742,7 @@ pub const Core = struct {
             for (self.slots.items) |*slot| {
                 if (slot.*) |*lnode| {
                     if (lnode.tag == .list) {
-                        if (lnode.list_state) |*ls| {
+                        if (lnode.list_state) |ls| {
                             if (round == 0) ls.baseline = ls.scroll_offset_y;
                             if (ls.extras_dirty) {
                                 ls.keepPosition();
@@ -789,7 +793,7 @@ pub const Core = struct {
             for (self.slots.items) |*slot| {
                 if (slot.*) |*lnode| {
                     if (lnode.tag == .list) {
-                        if (lnode.list_state) |*ls| {
+                        if (lnode.list_state) |ls| {
                             const avail_w = ls.viewport_w;
                             for (ls.cells.items) |*cell| {
                                 if (cell.bound_index != null and cell.node_id != 0 and cell.dirty) {
@@ -1095,12 +1099,14 @@ pub const Core = struct {
                         .style = default_style,
                     };
                 } else if (c.tag == .list) {
+                    const list = try self.alloc.create(list_mod.ListState);
+                    list.* = .{};
                     const outer_tid = self.taffy.newLeafWithOverflowY(default_style, c.id, false, 2);
                     self.slots.items[c.id] = .{
                         .id = c.id,
                         .tag = c.tag,
                         .taffy_id = outer_tid,
-                        .list_state = .{},
+                        .list_state = list,
                         .style = default_style,
                     };
                 } else {
@@ -1393,7 +1399,7 @@ pub const Core = struct {
             },
             .scroll_to => |cmd| {
                 const node = self.getNodeMut(cmd.id) orelse return;
-                if (node.list_state) |*ls| {
+                if (node.list_state) |ls| {
                     // Re-evaluate at each measurement pass, even for a ref called
                     // during mount, without invalidating the outer Taffy tree.
                     ls.initial = cmd.target;
@@ -1404,7 +1410,7 @@ pub const Core = struct {
             },
             .list_alignment => |cmd| {
                 const node = self.getNodeMut(cmd.id) orelse return;
-                const ls = if (node.list_state) |*state| state else return;
+                const ls = node.list_state orelse return;
                 if (ls.bottom != cmd.bottom) {
                     ls.bottom = cmd.bottom;
                     ls.last_end = null;
@@ -1413,7 +1419,7 @@ pub const Core = struct {
             },
             .list_follow => |cmd| {
                 const node = self.getNodeMut(cmd.id) orelse return;
-                const ls = if (node.list_state) |*state| state else return;
+                const ls = node.list_state orelse return;
                 ls.follow_animated = cmd.animated;
                 if (ls.follow_end != cmd.threshold) {
                     ls.follow_end = cmd.threshold;
@@ -1422,13 +1428,13 @@ pub const Core = struct {
             },
             .observe_list => |cmd| {
                 const node = self.getNodeMut(cmd.id) orelse return;
-                if (node.list_state) |*ls| ls.viewability = .{ .item = cmd.item, .area = cmd.area };
+                if (node.list_state) |ls| ls.viewability = .{ .item = cmd.item, .area = cmd.area };
             },
             .set_list_content => |prop| {
                 const node = self.getNodeMut(prop.id) orelse return;
-                const ls = if (node.list_state) |*state| state else return;
+                const ls = node.list_state orelse return;
                 const old = ls.content.padding;
-                if (try ls.setContent(self.alloc, prop.classes, prop.value)) {
+                if (ls.setContent(prop.classes, prop.value)) {
                     const pad = ls.content.padding;
                     if (old.left + old.right != pad.left + pad.right) self.layout_dirty = true;
                     self.list_cells_dirty = true;
@@ -1436,7 +1442,7 @@ pub const Core = struct {
             },
             .set_list_config => |lc| {
                 const node = self.getNodeMut(lc.id) orelse return;
-                if (node.list_state) |*ls| {
+                if (node.list_state) |ls| {
                     ls.start_threshold = lc.start_threshold;
                     ls.end_threshold = lc.end_threshold;
                     if (ls.item_count != lc.item_count) ls.loaded_end = null;
@@ -1464,7 +1470,7 @@ pub const Core = struct {
             .set_list_extra => |ex| {
                 const lnode = self.getNodeMut(ex.list_id) orelse return;
                 const wrapper = self.getNodeMut(ex.node_id) orelse return;
-                if (lnode.list_state) |*ls| {
+                if (lnode.list_state) |ls| {
                     const role = std.enums.fromInt(list_mod.ListState.Extra, ex.role) orelse return;
                     wrapper.list_extra = true;
                     ls.extras.getPtr(role).node = ex.node_id;
@@ -1477,7 +1483,7 @@ pub const Core = struct {
                     cnode.list_slot = sc.slot_id;
                 }
                 const lnode = self.getNodeMut(sc.list_id) orelse return;
-                if (lnode.list_state) |*ls| {
+                if (lnode.list_state) |ls| {
                     ls.attachCellNode(sc.slot_id, sc.cell_node_id);
                     self.list_cells_dirty = true;
                 }
@@ -1858,7 +1864,7 @@ pub const Core = struct {
         }
 
         if (node.tag == .list) {
-            if (node.list_state) |*ls| {
+            if (node.list_state) |ls| {
                 const pad_l = node.style.padding.left + node.style.border_width + ls.content.padding.left;
                 const pad_t = node.style.padding.top + node.style.border_width;
                 const pad_b = node.style.padding.bottom + node.style.border_width;
@@ -1891,7 +1897,7 @@ pub const Core = struct {
                 const cells_len = ls.cells.items.len;
                 var ci: usize = 0;
                 while (ci < cells_len) : (ci += 1) {
-                    const cell = &self.slots.items[id].?.list_state.?.cells.items[ci];
+                    const cell = &ls.cells.items[ci];
                     if (cell.node_id == 0) continue;
                     if (cell.last_hidden_emitted == null or cell.last_hidden_emitted.? != cell.hidden) {
                         cell.last_hidden_emitted = cell.hidden;

@@ -1054,7 +1054,7 @@ pub const QuickJsRuntime = struct {
         self.scrolls.clearRetainingCapacity();
         for (self.edges.items) |edge| {
             const node = self.core.getNode(edge.id) orelse continue;
-            const list = if (node.list_state) |*ls| ls else continue;
+            const list = node.list_state orelse continue;
             const range: core.list.ListState.Window = if (list.viewability) |v| v.last else .{};
             qjs_rt_list_edge(self.qjs, edge.id, edge.flags, range.start, range.end);
         }
@@ -1066,7 +1066,7 @@ pub const QuickJsRuntime = struct {
     fn cbScrollPosition(userdata: ?*anyopaque, id: u32, index: *u32, offset: *f32) callconv(.c) u8 {
         const tree = fromPtr(userdata).core;
         const node = tree.getNode(id) orelse return 0;
-        const ls = if (node.list_state) |*state| state else return 0;
+        const ls = node.list_state orelse return 0;
         var current = node;
         while (current.parent != null) {
             if (current.style.display == .none) return 0;
