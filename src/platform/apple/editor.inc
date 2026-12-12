@@ -150,7 +150,7 @@ static NSRange editor_range(NSArray *pair, NSUInteger length) {
         self.syntaxLanguage = language;
         self.syntax = language.length ? [[NshSyntaxSession alloc] initWithLanguage:language] : nil;
         [self.layoutManager removeTemporaryAttribute:@"NshSyntax" forCharacterRange:NSMakeRange(0,self.string.length)];
-        self.layoutManager.delegate = self.syntax || self.hasBadges || self.hiddenRows.count ? self : nil;
+        self.layoutManager.delegate = self.syntax || self.hasBadges ? self : nil;
         if (self.syntax) [self invalidateEditor];
     }
     if (dark != self.syntaxDark) {

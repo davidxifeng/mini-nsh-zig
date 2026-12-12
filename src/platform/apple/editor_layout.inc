@@ -49,8 +49,20 @@ extern NSUInteger nsh_editor_fragments(const unichar *,NSUInteger,double,double,
         BOOL skip = [hidden containsIndex:row+i];
         CGFloat h = skip ? 0 : _rowHeight, width = skip ? 0 : run.width;
         NSRange all = NSMakeRange(glyphs.location+run.offset,run.cells+1);
+        // A collapsed block needs one zero-height fragment per batch.
+        // The original glyphs remain available when the block opens.
+        if (skip) while (i+1 < count && [hidden containsIndex:row+i+1]) {
+            ++i;
+            all.length += runs[i].cells+1;
+        }
         [lm setLineFragmentRect:NSMakeRect(0,y,available,h) forGlyphRange:all usedRect:NSMakeRect(0,y,width,h)];
-        CGFloat baseline = skip ? 0 : run.cells ? _baseline : h;
+        if (skip) {
+            [lm setLocation:NSZeroPoint forStartOfGlyphRange:all];
+            for (NSUInteger j = all.location; j < NSMaxRange(all); j++)
+                [lm setNotShownAttribute:YES forGlyphAtIndex:j];
+            continue;
+        }
+        CGFloat baseline = run.cells ? _baseline : h;
         if (run.cells) [lm setLocation:NSMakePoint(0,baseline) forStartOfGlyphRange:NSMakeRange(all.location,run.cells)];
         NSUInteger lf = NSMaxRange(all)-1;
         [lm setLocation:NSMakePoint(width,baseline) forStartOfGlyphRange:NSMakeRange(lf,1)];
@@ -64,6 +76,21 @@ extern NSUInteger nsh_editor_fragments(const unichar *,NSUInteger,double,double,
 - (NSUInteger)layoutParagraphAtPoint:(NSPoint *)point {
     NSRange body = self.paragraphGlyphRange, sep = self.paragraphSeparatorGlyphRange;
     NshEditor *editor = self.editor;
+    if (editor.hiddenRows.count && (body.length || sep.length) &&
+        [editor hiddenAt:[self.layoutManager characterIndexForGlyphAtIndex:body.location]]) {
+        // Suppress the entire paragraph in one fragment, including tabs,
+        // wrapped runs, badges and non-Latin text. No glyph re-generation.
+        NSRange all = NSMakeRange(body.location,body.length+sep.length);
+        NSRect line = NSMakeRect(0,point->y,MIN(1e7,self.currentTextContainer.size.width),0);
+        [self beginParagraph];
+        [self beginLineWithGlyphAtIndex:all.location];
+        [self setLineFragmentRect:line forGlyphRange:all usedRect:NSMakeRect(0,point->y,0,0) baselineOffset:0];
+        [self setLocation:NSZeroPoint withAdvancements:NULL forStartOfGlyphRange:all];
+        [self setNotShownAttribute:YES forGlyphRange:all];
+        [self endLineWithGlyphRange:all];
+        [self endParagraph];
+        return NSMaxRange(all);
+    }
     if (!editor || !_cell || !body.length || editor.composing || editor.hasMarkedText ||
         editor.annotations.count || point->x || body.length > 4096)
         return [super layoutParagraphAtPoint:point];
@@ -73,7 +100,6 @@ extern NSUInteger nsh_editor_fragments(const unichar *,NSUInteger,double,double,
 
     NSLayoutManager *lm = self.layoutManager;
     NSUInteger start = [lm characterIndexForGlyphAtIndex:body.location];
-    if ([editor hiddenAt:start]) return [super layoutParagraphAtPoint:point];
     NSString *source = self.attributedString.string;
     if (NSMaxRange(body) != sep.location || start+body.length > source.length ||
         [lm characterIndexForGlyphAtIndex:NSMaxRange(body)-1] != start+body.length-1)

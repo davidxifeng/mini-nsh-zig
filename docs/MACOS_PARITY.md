@@ -113,7 +113,7 @@ Selection currently stays within a block. Task markers are read-only. Tables use
 The macOS Editor uses NSTextView. Committed changes cross the bridge as UTF-16 range edits. The JS side mirrors the text, maintains a line index and records inverse edits. Search uses the same Rust regex dialect as NSH. TextKit resolves geometry after mount. Tests drive marked text on a hidden view without a key window, first responder changes or the system clipboard.
 
 - The [compatibility suite](../scripts/compat.sh) replays the original NSH base-editor selection, geometry, search, replacement, sizing and scrolling steps. The project fixtures also check undo, read-only state, composition and Unicode offsets.
-- [Line numbers and guides](../tests/compat/EditorLines.tsx) follow visible TextKit fragments and a Zig UTF-16 line index. [Folds](../tests/compat/EditorFolds.tsx) retain nested state, remove hidden rows from layout and reveal targets on navigation. The upstream replay also checks explicit folding ranges. Zero-height paragraphs still require TextKit layout work.
+- [Line numbers and guides](../tests/compat/EditorLines.tsx) follow visible TextKit fragments and a Zig UTF-16 line index. [Folds](../tests/compat/EditorFolds.tsx) retain nested state, remove hidden rows from layout and reveal targets on navigation. The upstream replay also checks explicit folding ranges. Folding invalidates layout for changed rows. Adjacent hidden rows in a batch share a zero-height fragment and keep their original glyphs.
 - [Pointer events](../tests/compat/EditorHover.tsx) cover the 150 ms dwell timer, root-view bounds, multiple diagnostics, modifier changes and UTF-16 edits. The [navigation fixture](../tests/compat/EditorNavigation.tsx) covers stale definition answers and Command-click caret preservation. The upstream replay checks diagnostic metadata, definition requests and code action bounds. Tests drive local handlers without posting events. Physical key routing remains unverified.
 - The [completion fixture](../tests/compat/EditorCompletion.tsx) checks typing, trigger sequences, explicit invocation, stale replies, custom replacement ranges and inline suggestions. The upstream editor replay also accepts rows by pointer and inline text by Tab. AppKit draws at most ten rows on the existing surface. Snippet tab stops and full documentation panels remain open.
 - The [large completion fixture](../tests/compat/EditorMany.tsx) supplies 17,425 synthetic items in one answer. It checks paging, wraparound, ranking, deletion and Unicode matching. A longer query filters the previous hits. Deleting characters restores the full candidate pool. The native list receives up to ten rows per update.
@@ -143,7 +143,18 @@ On this Apple Silicon Mac the median of seven alternating runs after warm-up gav
 | End jump mount | 0.196 ms | 0.199 ms |
 | Peak RSS | 65.484 MiB | 64.578 MiB |
 
-The cache avoids repeating the indentation scan and range merge. TextKit still lays out the whole document on initial load, folding and expansion. These measurements are local observations and carry no frame-rate guarantee.
+The cache avoids repeating the indentation scan and range merge. The following measurements isolate the subsequent native layout changes against `086162c`, with the cache enabled on both sides. Each column is the median of seven alternating ReleaseFast runs on the same Mac.
+
+| Measurement | Original TextKit | Batched layout and glyph reuse |
+| --- | ---: | ---: |
+| Initial mount | 104.369 ms | 24.422 ms |
+| Fold all dispatch | 6.253 ms | 6.354 ms |
+| Fold all mount | 76.229 ms | 4.343 ms |
+| Expand mount | 104.597 ms | 5.573 ms |
+| End jump mount | 0.209 ms | 0.147 ms |
+| Peak RSS | 64.578 MiB | 57.359 MiB |
+
+The [typesetter](../src/platform/apple/editor_layout.inc) batches complete, printable ASCII paragraphs in the default monospace face when each fits its line. Zig stops each batch at a wrap, tab or complex character. Other fonts, marked text and decorated documents use the standard paragraph path. [Mixed-text geometry](../tests/compat/EditorMetrics.tsx) and [cross-batch edits](../tests/compat/EditorBatches.tsx) compare bounds against that path. Folding preserves the original text and glyphs in both cases. The full line layout still runs on initial load. These local measurements cover a synthetic code document. They do not predict the cost of richly annotated Markdown, IME input or live drawing.
 
 ### Completion timing
 

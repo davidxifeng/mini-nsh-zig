@@ -3,15 +3,6 @@
 - (BOOL)hiddenAt:(NSUInteger)at {
     return self.hiddenRows.count && self.lines && [self.hiddenRows containsIndex:nsh_lines_row(self.lines,at)];
 }
-- (BOOL)layoutManager:(NSLayoutManager *)manager shouldSetLineFragmentRect:(NSRect *)line
- lineFragmentUsedRect:(NSRect *)used baselineOffset:(CGFloat *)baseline
-      inTextContainer:(NSTextContainer *)container forGlyphRange:(NSRange)glyphs {
-    if (!glyphs.length || ![self hiddenAt:[manager characterIndexForGlyphAtIndex:glyphs.location]]) return NO;
-    line->size.height = 0;
-    used->size = NSZeroSize;
-    *baseline = 0;
-    return YES;
-}
 - (void)showFolds:(NSArray *)ranges {
     NSMutableIndexSet *headers = [NSMutableIndexSet indexSet], *hidden = [NSMutableIndexSet indexSet];
     if (self.folding && self.lines) for (NSArray *range in ranges) {
@@ -20,18 +11,27 @@
         [headers addIndex:a];
         [hidden addIndexesInRange:NSMakeRange(a+1,b-a)];
     }
+    if ([hidden isEqual:self.hiddenRows]) return;
+    // Folding changes the display map, never the source glyphs. Reuse
+    // existing runs, and leave unchanged nested blocks out of the update.
     NSMutableIndexSet *dirty = [self.hiddenRows mutableCopy] ?: [NSMutableIndexSet indexSet];
-    [dirty addIndexes:hidden];
+    [dirty removeIndexes:hidden];
+    NSMutableIndexSet *added = [hidden mutableCopy];
+    if (self.hiddenRows) [added removeIndexes:self.hiddenRows];
+    [dirty addIndexes:added];
     self.foldHeaders = headers;
     self.hiddenRows = hidden;
     NSLayoutManager *lm = self.layoutManager;
-    lm.delegate = self.syntax || self.hasBadges || hidden.count ? self : nil;
+    // Coalesce a dense foldAll into one layout invalidation, while a
+    // local toggle still affects only its changed paragraphs.
+    if (dirty.count && dirty.lastIndex-dirty.firstIndex < dirty.count*2)
+        [dirty addIndexesInRange:NSMakeRange(dirty.firstIndex,dirty.lastIndex-dirty.firstIndex+1)];
     if (self.lines) [dirty enumerateRangesUsingBlock:^(NSRange r,BOOL *stop) {
         NSUInteger count = nsh_lines_count(self.lines);
         if (r.location >= count) return;
         NSUInteger start = nsh_lines_start(self.lines,r.location);
         NSUInteger end = NSMaxRange(r) >= count ? self.string.length : nsh_lines_start(self.lines,NSMaxRange(r));
-        [lm invalidateGlyphsForCharacterRange:NSMakeRange(start,end-start) changeInLength:0 actualCharacterRange:NULL];
+        [lm invalidateLayoutForCharacterRange:NSMakeRange(start,end-start) actualCharacterRange:NULL];
     }];
     [self invalidateEditor];
     [self.gutter setNeedsDisplay:YES];
