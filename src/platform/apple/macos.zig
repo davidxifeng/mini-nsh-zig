@@ -122,6 +122,8 @@ const macos_c = struct {
         choice: u8,
         links: *const ops.ChoiceLinks,
     ) void;
+    extern fn macos_editor_update(surface: *NshMacSurface, id: u32, value: bool, src: [*]const u8, len: usize) void;
+    extern fn macos_test_editor(surface: *NshMacSurface, id: u32, src: [*]const u8, len: usize) bool;
     extern fn macos_view_set_input_value(surface: *NshMacSurface, node_id: u32, text: ?[*]const u8, len: usize) void;
     extern fn macos_view_set_input_placeholder(surface: *NshMacSurface, node_id: u32, text: ?[*]const u8, len: usize) void;
     extern fn macos_view_set_input_max_length(surface: *NshMacSurface, node_id: u32, max_length: u32) void;
@@ -154,6 +156,7 @@ pub const MacosBackend = struct {
     test_hover: ?u32 = null,
     test_splitter: ?core.resizable.Event = null,
     test_cancel: ?core.touch.Event = null,
+    test_editor_events: bool = false,
     test_ready: bool = false,
     test_wait_shader: bool = false,
     keys: []core.keymap.Binding = &.{},
@@ -520,6 +523,7 @@ pub const MacosBackend = struct {
                         const tint: ?[4]f32 = if (im.tint) |t| .{ t.r, t.g, t.b, t.a } else null;
                         macos_c.macos_view_set_image(self.surface, im.id, p, im.src.len, @backingInt(im.fit), if (asset) |a| a.bytes.ptr else null, if (asset) |a| a.bytes.len else 0, if (asset) |a| a.hash else 0, if (tint) |*rgba| rgba else null);
                     },
+                    .editor => |ed| macos_c.macos_editor_update(self.surface, ed.id, ed.value, ed.data.ptr, ed.data.len),
                     .input_value => |iv| {
                         const p: ?[*]const u8 = if (iv.value.len > 0) iv.value.ptr else null;
                         macos_c.macos_view_set_input_value(self.surface, iv.id, p, iv.value.len);
@@ -710,6 +714,10 @@ pub const MacosBackend = struct {
         return links.target(id, key, rtl != 0);
     }
 
+    pub fn testEditor(self: *MacosBackend, id: u32, data: []const u8) bool {
+        return macos_c.macos_test_editor(self.surface, id, data.ptr, data.len);
+    }
+
     pub fn selectText(self: *MacosBackend, id: u32, offset: u32, text: []const u8) bool {
         return macos_c.macos_test_select_text(self.surface, id, offset, text.ptr, text.len);
     }
@@ -748,6 +756,7 @@ pub const MacosBackend = struct {
         const self: *MacosBackend = @ptrCast(@alignCast(userdata.?));
         if (self.engine_ptr) |eng| {
             const slice: []const u8 = if (text != null and len > 0) text.?[0..len] else "";
+            if (self.offscreen) self.test_editor_events = true;
             eng.postSurfaceEvent(self.generation, .{ .input_change = .{ .id = node_id, .submit = submit != 0, .text = eng.alloc.dupe(u8, slice) catch return } });
         }
     }

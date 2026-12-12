@@ -23,6 +23,15 @@ extern fn qjs_storage_string(out: *anyopaque, index: c_int, bytes: [*]const u8, 
 extern fn qjs_system_dark() bool;
 const NshQjsRuntime = opaque {};
 
+export fn nsh_editor_update(userdata: ?*anyopaque, id: u32, value: bool, bytes: [*]const u8, len: usize) bool {
+    QuickJsRuntime.fromPtr(userdata).core.pushOp(.{ .editor = .{
+        .id = id,
+        .value = value,
+        .data = bytes[0..len],
+    } }) catch return false;
+    return true;
+}
+
 export fn nsh_document_size(userdata: ?*anyopaque, src: [*]const u8, len: usize, result: *[2]f64) bool {
     const rt = QuickJsRuntime.fromPtr(userdata);
     const size = @import("assets.zig").documentSize(rt.alloc, rt.core.assets, src[0..len]) orelse return false;
@@ -908,6 +917,7 @@ pub const QuickJsRuntime = struct {
             8 => .dialog,
             9 => .alert_dialog,
             10 => .popup,
+            11 => .editor,
             else => .view,
         };
         self.core.pushOp(.{ .create = .{ .id = id, .tag = tag } }) catch {};

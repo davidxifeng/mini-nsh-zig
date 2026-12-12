@@ -10,7 +10,7 @@
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wdeprecated-declarations"
 
-@class NshHostView, NshRichView;
+@class NshHostView, NshRichView, NshEditor;
 @interface NshSlider : NSObject {
 @public
     NshSliderSpec spec;
@@ -41,6 +41,7 @@
 
 @property (nonatomic, assign) CTFrameRef ctFrame;
 @property (nonatomic, strong) NshRichView *richView;
+@property (nonatomic, strong) NshEditor *editor;
 @property (nonatomic, assign) CGRect contentRect;
 @property (nonatomic, strong) CALayer* contentLayer;
 @property (nonatomic, strong) NshContentLayerDelegate* contentLayerDelegate;
@@ -168,6 +169,7 @@ static BOOL is_dialog(NSView *view) {
 
 #include "modal_focus.inc"
 #include "rich_text.inc"
+#include "editor.inc"
 #include "touch.inc"
 
 // NSH measures from the upper left of the primary display in points.
@@ -503,7 +505,7 @@ extern void nsh_macos_splitter(void *, uint32_t, uint8_t);
     // Only a candidate checks inheritance. A child with explicit auto can
     // opt back in through a none parent. A box-only parent always wins.
     if (self.pointerEvents == 4) return self;
-    BOOL own = hit == self || hit == self.textField || hit == self.richView || hit == self.scrollContainer;
+    BOOL own = hit == self || (self.editor && [hit isDescendantOf:self.editor.enclosingScrollView]) || hit == self.textField || hit == self.richView || hit == self.scrollContainer;
     if (own && (self.tagKind == 7 || self.pointerEvents == 3)) return nil;
     if (own || self.slider) {
         for (NSView *v = self; v; v = v.superview) {
@@ -838,6 +840,7 @@ void macos_surface_destroy(NshMacSurface* surface) {
     }
     // Already queued display blocks retain the delegate. Invalidate their
     // main-thread lookup before releasing the C surface.
+    for (NshHostView *view in surface->views.allValues) view.editor.host = nil;
     surface->delegate.surface = NULL;
     surface->window.delegate = nil;
     surface->delegate = nil;
@@ -877,7 +880,9 @@ void macos_view_create(NshMacSurface* surface, uint32_t node_id, uint8_t tag) {
         v.accessibilityRole = NSAccessibilityGroupRole;
         v.accessibilitySubrole = tag == 9 ? @"AXSystemDialog" : NSAccessibilityDialogSubrole;
     }
-    if (tag == 2) {
+    if (tag == 11) {
+        create_editor(v);
+    } else if (tag == 2) {
         NSTextField* tf = [[NSTextField alloc] initWithFrame:NSZeroRect];
         tf.bordered = NO;
         tf.drawsBackground = NO;
@@ -1013,6 +1018,7 @@ void macos_view_delete(NshMacSurface* surface, uint32_t node_id) {
     NshHostView* v = surface->views[@(node_id)];
     if (v) {
         cancel_touch(surface, v);
+        v.editor.host = nil;
         if (v.tagKind == 10) surface->popupCount--;
         if (v.listenTouch) surface->touchListeners--;
         [surface->animatingViews removeObject:v];
@@ -1097,6 +1103,10 @@ static void apply_frame_immediate(NshHostView* v, NSRect rect) {
     if (v.curCR > 0) v.layer.cornerRadius = cornerRadiusForSize(v.curCR, rect.size);
     CGFloat w = rect.size.width;
     CGFloat h = rect.size.height;
+    if (v.editor) {
+        v.editor.enclosingScrollView.frame = v.bounds;
+        [v.editor layoutEditor];
+    }
     if (v.textField != nil) {
         CGFloat padX = 10.0;
         CGFloat tfH = 22.0;
@@ -1586,6 +1596,7 @@ void macos_view_set_text(
 void macos_view_set_label(NshMacSurface *surface, uint32_t node_id, const char *label, size_t len) {
     NshHostView *v = surface->views[@(node_id)];
     NSString *name = len ? [[NSString alloc] initWithBytes:label length:len encoding:NSUTF8StringEncoding] : nil;
+    if (v.editor) v.editor.accessibilityLabel = name;
     if (v.textField) v.textField.accessibilityLabel = name;
     else v.accessibilityLabel = name;
 }
@@ -1709,6 +1720,7 @@ void macos_view_set_events(
     v.trackActive = (track_active != 0);
     v.trackFocus = (track_focus != 0);
     v.disabled = (disabled != 0);
+    if (v.editor) v.editor.editable = !v.disabled && !v.editor.readOnly;
     if (v.splitterAxis) v.accessibilityEnabled = !v.disabled;
     if (choice >= 12 && choice <= 18) {
         v.links = *links;

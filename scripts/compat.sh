@@ -40,6 +40,21 @@ grep -q "missing export 'unknown' from 'one.js'" "$tmp/imports.err"
 grep -q "missing export 'missing' from 'nsh'" "$tmp/imports.err"
 grep -q '3 binding errors' "$tmp/imports.err"
 
+run_case tests/compat/Editor.tsx --viewport 360x300 --expect-label "ed Body" \
+  --editor 'ed {"expect":"A🍎\n行","select":[1,3]}' --expect-text 'pos 0:3' \
+  --press-id check --expect-text '🍎/1/0/4/false/false' \
+  --editor 'ed {"mark":"ni","marked":true,"expect":"Ani\n行"}' --expect-text 'edits 0' \
+  --editor 'ed {"mark":"你","marked":true,"expect":"A你\n行"}' --expect-text 'edits 0' \
+  --editor 'ed {"insert":"你好","marked":false,"expect":"A你好\n行"}' --expect-text 'edits 1' \
+  --press-id undo --editor 'ed {"expect":"A🍎\n行","selection":[1,3]}' \
+  --press-id redo --editor 'ed {"expect":"A你好\n行","selection":[3,3]}' \
+  --editor 'ed {"select":[5,5],"insert":"🍏","expect":"A你好\n行🍏"}' --expect-text 'pos 1:3' \
+  --press-id insert --editor 'ed {"expect":"A你好\n行🍏Z"}' --expect-text 'edits 5' \
+  --press-id batch --editor 'ed {"expect":"hello你好\nline🍏Z"}' \
+  --press-id undo --editor 'ed {"expect":"A你好\n行🍏Z"}' --expect-text 'edits 7' \
+  --press-id lock --press-id insert --editor 'ed {"insert":"Q","expect":"A你好\n行🍏Z"}' \
+  --press-id external --editor 'ed {"expect":"new\nbody"}' --expect-text 'edits 7' \
+  --press-id close --press-id check --expect-text released
 run_case tests/compat/MarkdownImages.tsx --viewport 240x160 --expect-frame "label:cover 0 0 48 24" \
   --expect-text unresolved --expect-text invalid --click "18 10" --expect-text "image cover" \
   --click "18 10" --expect-text "link #target"

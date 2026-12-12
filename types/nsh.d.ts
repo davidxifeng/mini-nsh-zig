@@ -613,7 +613,49 @@ declare module "*.webm" { const asset: string; export default asset; }
 declare module "*?url" { const asset: string; export default asset; }
 
 declare module "nsh/base" {
-  import type { JSX, Style, ViewProps } from "nsh";
+  import type { JSX, Style, ViewProps, NodeRef } from "nsh";
+  export interface EditorPosition { line: number; column: number }
+  export interface EditorRange { start: EditorPosition; end: EditorPosition }
+  export interface EditorSelection { anchor: EditorPosition; head: EditorPosition }
+  export interface EditorEdit { range: EditorRange; text: string }
+  export type EditorCommand = "selectAll" | "undo" | "redo" | "findWithSelection" |
+    "transformToUppercase" | "transformToLowercase";
+  export interface EditorRef extends NodeRef {
+    value(): Promise<string>;
+    setValue(value: string): void;
+    edit(edits: EditorEdit[]): void;
+    insert(text: string): void;
+    selections(): Promise<EditorSelection[]>;
+    setSelections(selections: EditorSelection[]): void;
+    selectedText(): Promise<string>;
+    offsetToPosition(offset: number): Promise<EditorPosition>;
+    positionToOffset(position: EditorPosition): Promise<number>;
+    canUndo(): Promise<boolean>;
+    canRedo(): Promise<boolean>;
+    run(command: EditorCommand): void;
+    focus(): void;
+  }
+  export interface EditorProps extends Omit<ViewProps, "children" | "ref"> {
+    ref?: import("nsh").Ref<EditorRef>;
+    value?: string;
+    defaultValue?: string;
+    placeholder?: string;
+    autoFocus?: boolean;
+    readOnly?: boolean;
+    softWrap?: boolean;
+    fontFamily?: string;
+    fontSize?: number;
+    lineHeight?: number;
+    minRows?: number;
+    maxRows?: number;
+    onChange?: (e: {value: string}) => void;
+    onSelectionChange?: (e: {selections: EditorSelection[]}) => void;
+    onFindWithSelection?: (e: {query: string}) => void;
+    onFocus?: () => void;
+    onBlur?: () => void;
+  }
+  export function Editor(props: EditorProps): JSX.Element;
+
   export interface TextViewDocument { blocks: TextViewBlock[]; footnotes?: TextViewFootnote[] }
   export interface TextViewFootnote { label: string; index: number; children: TextViewBlock[] }
   export type TextViewAlert = "note" | "tip" | "important" | "warning" | "caution";

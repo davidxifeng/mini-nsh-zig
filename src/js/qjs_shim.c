@@ -1077,6 +1077,7 @@ static JSValue js_rt_element(JSContext* ctx, JSValue this_val, int argc, JSValue
         if (s) {
             if (strcmp(s, "text") == 0) tag = 1;
             else if (strcmp(s, "input") == 0) tag = 2;
+            else if (strcmp(s, "editor") == 0) tag = 11;
             else if (strcmp(s, "scroll") == 0) tag = 3;
             else if (strcmp(s, "image") == 0) tag = 4;
             else if (strcmp(s, "overlay") == 0) tag = 5;
@@ -2247,11 +2248,29 @@ static JSValue js_system_info(JSContext *ctx, JSValue self, int argc, JSValue *a
     return value ? JS_NewString(ctx, value) : JS_NULL;
 }
 
+extern bool nsh_editor_update(void *, uint32_t, bool, const char *, size_t);
+static JSValue js_editor_update(JSContext *ctx, JSValue self, int argc, JSValue *argv) {
+    uint32_t id;
+    if (argc < 2) return JS_ThrowTypeError(ctx, "missing editor update");
+    if (JS_ToUint32(ctx, &id, argv[0])) return JS_EXCEPTION;
+    bool value = JS_IsString(argv[1]);
+    JSValue json = value ? JS_UNDEFINED : JS_JSONStringify(ctx, argv[1], JS_UNDEFINED, JS_UNDEFINED);
+    if (JS_IsException(json)) return JS_EXCEPTION;
+    size_t len;
+    const char *s = JS_ToCStringLen(ctx, &len, value ? argv[1] : json);
+    JS_FreeValue(ctx,json);
+    if (!s) return JS_EXCEPTION;
+    bool ok = nsh_editor_update(get_rt(ctx)->userdata,id,value,s,len);
+    JS_FreeCString(ctx,s);
+    return ok ? JS_UNDEFINED : JS_ThrowOutOfMemory(ctx);
+}
+
 #include "qjs_markdown.inc"
 
 static const JSCFunctionListEntry nsh_rt_module_funcs[] = {
     JS_CFUNC_DEF("parseMarkdown", 2, js_parse_markdown),
     JS_CFUNC_DEF("documentSize", 1, js_document_size),
+    JS_CFUNC_DEF("editorUpdate", 2, js_editor_update),
     JS_CFUNC_DEF("richText", 3, js_rich_text),
     JS_CFUNC_DEF("sha256", 0, js_sha256),
     JS_CFUNC_DEF("randomUUID", 0, js_random_uuid),

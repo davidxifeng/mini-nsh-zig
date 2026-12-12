@@ -24,6 +24,7 @@ pub const Step = union(enum) {
     repeat_key: []const u8,
     press: []const u8,
     press_id: []const u8,
+    editor: []const u8,
     select_text: []const u8,
     expect_label: []const u8,
     expect_window_title: []const u8,
@@ -50,6 +51,7 @@ pub const Step = union(enum) {
     expect_absent: []const u8,
 
     pub fn option(arg: []const u8) ?std.meta.Tag(Step) {
+        if (std.mem.eql(u8, arg, "--editor")) return .editor;
         if (std.mem.eql(u8, arg, "--select-text")) return .select_text;
         if (std.mem.eql(u8, arg, "--expect-label")) return .expect_label;
         if (std.mem.eql(u8, arg, "--expect-window-title")) return .expect_window_title;
@@ -107,7 +109,7 @@ pub const Plan = struct {
     pub fn backend(self: Plan, alloc: std.mem.Allocator, title: [*:0]const u8, width: f32, height: f32) !?*macos.MacosBackend {
         if (self.enabled() and self.screenshot == null and !self.smoke) {
             for (self.steps.items) |step| {
-                if (step == .select_text or step == .expect_desktop or step == .desktop_event or step == .expect_menu or step == .choose_menu or step == .hover or step == .click or step == .expect_hit or step == .touch or step == .adjust or step == .answer_alert or step == .expect_tab or step == .expect_dialog or step == .expect_layer) break;
+                if (step == .editor or step == .select_text or step == .expect_desktop or step == .desktop_event or step == .expect_menu or step == .choose_menu or step == .hover or step == .click or step == .expect_hit or step == .touch or step == .adjust or step == .answer_alert or step == .expect_tab or step == .expect_dialog or step == .expect_layer) break;
             } else return null;
         }
         return try macos.MacosBackend.init(alloc, title, width, height, self.enabled());
@@ -145,6 +147,17 @@ pub const Plan = struct {
         tasks.virtual_ns = end;
     }
 
+    fn drainEdits(eng: *core.engine.Engine, surface: *macos.MacosBackend, runtime: ?*mini.js.quickjs.QuickJsRuntime) !void {
+        var rounds: usize = 0;
+        while (surface.test_editor_events) {
+            if (rounds >= 100) return error.EditorEventLoop;
+            rounds += 1;
+            surface.test_editor_events = false;
+            _ = try eng.stepReady();
+            if (runtime) |rt| try rt.checkCallbacks();
+        }
+    }
+
     fn execute(self: Plan, eng: *core.engine.Engine, native: ?*macos.MacosBackend, runtime: ?*mini.js.quickjs.QuickJsRuntime) !core.mount.CommitStats {
         for (self.steps.items) |step| {
             if (step == .next_frame) eng.core.paced_lists = true;
@@ -155,6 +168,7 @@ pub const Plan = struct {
         if (runtime) |rt| try rt.checkCallbacks();
 
         for (self.steps.items) |step| {
+            if (native) |surface| try drainEdits(eng, surface, runtime);
             if (native) |surface| if (surface.test_cancel) |cancel| {
                 surface.test_cancel = null;
                 var event = cancel;
@@ -294,7 +308,7 @@ pub const Plan = struct {
                     const node = slot orelse continue;
                     if (!node.interaction.focused) continue;
                     if (node.choice.isMember() and (node.links.axes != 0 or node.links.entry != 0)) choice = node.id;
-                    focus.editing = node.tag == .input;
+                    focus.editing = node.tag == .input or node.tag == .editor;
                     if (node.slider_state != null) slider_id = node.id;
                     focus.control = !focus.editing and (node.event_mask.press or slider_id != 0);
                     break;
@@ -322,6 +336,17 @@ pub const Plan = struct {
                     _ = try eng.stepEvent(.{ .press = target });
                 }
                 if (runtime) |rt| try rt.checkCallbacks();
+                continue;
+            }
+            if (step == .editor) {
+                const name, const action = std.mem.cut(u8, label, " ") orelse return error.InvalidEditorAction;
+                const id = try find(&eng.core, name, false, true) orelse return error.TestTargetMissing;
+                const surface = native orelse return error.OffscreenRequired;
+                if (!surface.testEditor(id, action)) {
+                    std.debug.print("[test] editor '{s}' failed {s}\n", .{ name, action });
+                    return error.EditorMismatch;
+                }
+                try drainEdits(eng, surface, runtime);
                 continue;
             }
             if (step == .select_text) {
@@ -652,7 +677,7 @@ fn inputStep(eng: *core.engine.Engine, step: Step, label: []const u8) !void {
     const sep = if (text_arg) std.mem.indexOfScalar(u8, label, ' ') orelse label.len else label.len;
     const id = try find(&eng.core, label[0..sep], false, true) orelse return error.TestTargetMissing;
     const node = eng.core.getNode(id) orelse return error.TestTargetMissing;
-    if (node.tag != .input and !((step == .focus_id or step == .blur_id) and (node.choice.isMember() or node.slider_state != null))) return error.ExpectedInput;
+    if (node.tag != .input and !((step == .focus_id or step == .blur_id) and (node.tag == .editor or node.choice.isMember() or node.slider_state != null))) return error.ExpectedInput;
     const value = if (sep == label.len) "" else label[sep + 1 ..];
     if (step == .expect_input) {
         if (!std.mem.eql(u8, value, node.input_value)) {

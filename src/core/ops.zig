@@ -24,6 +24,7 @@ pub const Tag = enum(u8) {
     dialog = 8,
     alert_dialog = 9,
     popup = 10,
+    editor = 11,
 
     pub fn isOverlay(self: Tag) bool {
         return self == .overlay or self == .dialog or self == .alert_dialog or self == .popup;
@@ -442,7 +443,16 @@ pub const GpuUpdate = struct {
     data: []const u8,
 };
 
+/// The initial/controlled document is a raw UTF-8 string. Commands carry
+/// small JSON records, including range edits, independent of document size.
+pub const EditorUpdate = struct {
+    id: NodeId,
+    value: bool,
+    data: []const u8,
+};
+
 pub const Op = union(enum) {
+    editor: EditorUpdate,
     gpu: GpuUpdate,
     popup: @import("popup.zig").Config,
     splitter: @import("resizable.zig").Handle,

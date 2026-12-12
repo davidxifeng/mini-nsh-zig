@@ -342,6 +342,14 @@ pub const Core = struct {
                 t.template.refs += 1;
                 self.has_owned_ops = true;
             },
+            .editor => |update| {
+                const copy = try self.alloc.dupe(u8, update.data);
+                self.pending_strings.append(self.alloc, copy) catch |err| {
+                    self.alloc.free(copy);
+                    return err;
+                };
+                try self.pending_ops.append(self.alloc, .{ .editor = .{ .id = update.id, .value = update.value, .data = copy } });
+            },
             .gpu => |update| {
                 const copy = try self.alloc.dupe(u8, update.data);
                 self.pending_strings.append(self.alloc, copy) catch |err| {
@@ -942,6 +950,16 @@ pub const Core = struct {
 
     fn applyOp(self: *Core, op: ops.Op, items: *std.ArrayList(mount.MountItem), owned_strings: *std.ArrayList([]u8)) !void {
         switch (op) {
+            .editor => |update| {
+                const node = self.getNode(update.id) orelse return;
+                if (node.tag != .editor) return;
+                const copy = try self.alloc.dupe(u8, update.data);
+                owned_strings.append(self.alloc, copy) catch |err| {
+                    self.alloc.free(copy);
+                    return err;
+                };
+                try items.append(self.alloc, .{ .editor = .{ .id = update.id, .value = update.value, .data = copy } });
+            },
             .gpu => |update| {
                 if (self.getNode(update.id) == null) return;
                 // Keep changes ordered with create/delete, including a staged
