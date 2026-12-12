@@ -540,7 +540,10 @@ declare module "nsh" {
   // Platform pointers stay outside the VM.
   export interface ViewRef extends NodeRef {}
   export interface TextRef extends ViewRef {}
-  export interface InputRef extends ViewRef {}
+  export interface InputRef extends ViewRef {
+    focus(): void;
+    setSelection(start:number,end?:number): void;
+  }
   export interface ScrollEvent {
     offset: {x:number;y:number};
     size: {width:number;height:number};
@@ -590,7 +593,7 @@ declare module "nsh" {
   }
 
   export interface ViewProps extends CommonProps {
-    children?: JSX.Element;
+    children?: JSX.Element | (() => JSX.Element);
   }
   export interface CanvasSize { width: number; height: number }
   export interface CanvasProps extends ViewProps {

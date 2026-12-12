@@ -16,13 +16,14 @@ function forward(node, props, key) {
 export function Input(props) {
   const node = element("input");
   if ("tooltip" in props) __tooltip(node,() => props.tooltip,props);
-  for (const key of ["testID", "accessibilityLabel", "onContextMenu", "ref", "disabled", "style", "placeholder", "maxLength",
+  for (const key of ["testID", "accessibilityLabel", "onContextMenu", "disabled", "style", "placeholder", "maxLength",
                      "hoverStyle", "activeStyle", "focusStyle", "disabledStyle",
                      "submitBehavior", "autoFocus", "onFocus", "onBlur"])
     forward(node, props, key);
   forward(node, props, "class" in props ? "class" : "className");
   if ("value" in props) forward(node, props, "value");
   else if (props.defaultValue != null) prop(node, "value", props.defaultValue);
+  if ("ref" in props) prop(node,"ref",props.ref,2);
   if ("onChange" in props) prop(node, "onChange", value => props.onChange?.({value}));
   if ("onSubmit" in props) prop(node, "onSubmit", text => props.onSubmit?.({text}));
   return node;

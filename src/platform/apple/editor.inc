@@ -890,6 +890,26 @@ void macos_editor_update(NshMacSurface *s, uint32_t id, bool value, const char *
         NshHostView *host = s->views[@(id)];
         if (!value && host) {
             NSDictionary *spec = [NSJSONSerialization JSONObjectWithData:[NSData dataWithBytes:bytes length:len] options:0 error:nil];
+            if (host.textField && !s->offscreen && [spec isKindOfClass:NSDictionary.class] &&
+                [spec[@"inputSelection"] isKindOfClass:NSArray.class] && [spec[@"inputSelection"] count] == 2) {
+                // Queue behind focus and value changes in the same mount.
+                __weak NSTextField *target = host.textField;
+                NSArray *pair = spec[@"inputSelection"];
+                dispatch_async(dispatch_get_main_queue(), ^{
+                    NSTextField *field = target;
+                    NSTextView *editor = (NSTextView *)field.currentEditor;
+                    if (!field.window.isKeyWindow || !field.enabled || !editor || editor.hasMarkedText) return;
+                    NSString *text = editor.string;
+                    NSUInteger ends[2];
+                    for (int i=0; i<2; i++) {
+                        NSUInteger at = MIN((NSUInteger)MAX(0,[pair[i] integerValue]),text.length);
+                        if (at && at < text.length && CFStringIsSurrogateLowCharacter([text characterAtIndex:at])) --at;
+                        ends[i] = at;
+                    }
+                    NSUInteger start = MIN(ends[0],ends[1]);
+                    editor.selectedRange = NSMakeRange(start,MAX(ends[0],ends[1])-start);
+                });
+            }
             if ([spec isKindOfClass:NSDictionary.class] && [spec[@"codeSyntax"] isKindOfClass:NSDictionary.class]) {
                 NSDictionary *syntax = spec[@"codeSyntax"];
                 if (![syntax[@"language"] isKindOfClass:NSString.class]) return;

@@ -1414,7 +1414,27 @@ static JSValue clear_node_ref(JSContext* ctx, JSValue self, int argc, JSValue* a
     return js_signal_set(ctx, data[0], 1, &empty);
 }
 
-static JSValue set_node_ref(JSContext* ctx, uint32_t id, JSValue target, bool list, bool scroll) {
+extern bool nsh_editor_update(void *, uint32_t, bool, const char *, size_t);
+static JSValue js_input_ref(JSContext* ctx, JSValue self, int argc, JSValue* argv, int magic, JSValue* data) {
+    NshQjsRuntime* rt = get_rt(ctx);
+    uint32_t id;
+    if (JS_ToUint32(ctx,&id,data[0])) return JS_EXCEPTION;
+    if (!magic) {
+        nsh_request_focus(rt->userdata,id);
+        return JS_UNDEFINED;
+    }
+    int32_t a,b;
+    if (!argc) return JS_ThrowTypeError(ctx,"setSelection(start, end?)");
+    if (JS_ToInt32(ctx,&a,argv[0])) return JS_EXCEPTION;
+    b = a;
+    if (argc > 1 && !JS_IsUndefined(argv[1]) && JS_ToInt32(ctx,&b,argv[1])) return JS_EXCEPTION;
+    char json[80];
+    int n = snprintf(json,sizeof(json),"{\"inputSelection\":[%d,%d]}",a,b);
+    if (!nsh_editor_update(rt->userdata,id,false,json,n)) return JS_ThrowOutOfMemory(ctx);
+    return JS_UNDEFINED;
+}
+
+static JSValue set_node_ref(JSContext* ctx, uint32_t id, JSValue target, bool list, bool scroll, bool input) {
     if (JS_IsUndefined(target) || JS_IsNull(target)) return JS_UNDEFINED;
     NshQjsRuntime* rt = get_rt(ctx);
     NshSignalData* signal = JS_GetOpaque(target, rt->signal_class_id);
@@ -1434,6 +1454,15 @@ static JSValue set_node_ref(JSContext* ctx, uint32_t id, JSValue target, bool li
     if (JS_IsException(measure) || JS_DefinePropertyValueStr(ctx, node, "measure", measure, 0) < 0) {
         JS_FreeValue(ctx, node);
         return JS_EXCEPTION;
+    }
+    if (input) {
+        for (int i = 0; i < 2; ++i) {
+            JSValue fn = JS_NewCFunctionData(ctx, js_input_ref, i, i, 1, &key);
+            if (JS_IsException(fn) || JS_DefinePropertyValueStr(ctx, node, i ? "setSelection" : "focus", fn, 0) < 0) {
+                JS_FreeValue(ctx, node);
+                return JS_EXCEPTION;
+            }
+        }
     }
     if (scroll || list) {
         const char *methods[] = {"scrollTo", "scrollToIndex", "scrollToOffset", "scrollToEnd"};
@@ -1473,7 +1502,7 @@ static JSValue js_rt_prop(JSContext* ctx, JSValue this_val, int argc, JSValue* a
     if (!name) return JS_EXCEPTION;
     if (!strcmp(name, "ref")) {
         JS_FreeCString(ctx, name);
-        return set_node_ref(ctx, id, argv[2], argc > 3 && JS_IsBool(argv[3]) && JS_ToBool(ctx, argv[3]), argc > 3 && JS_IsString(argv[3]));
+        return set_node_ref(ctx, id, argv[2], argc > 3 && JS_IsBool(argv[3]) && JS_ToBool(ctx, argv[3]), argc > 3 && JS_IsString(argv[3]), argc > 3 && JS_IsNumber(argv[3]));
     }
     apply_rt_prop(ctx, rt, id, name, argv[2]);
     JS_FreeCString(ctx, name);
