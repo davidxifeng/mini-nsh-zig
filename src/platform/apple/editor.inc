@@ -407,6 +407,10 @@ void macos_editor_update(NshMacSurface *s, uint32_t id, bool value, const char *
             [editor invalidateEditor];
             [editor.textStorage setAttributedString:[[NSAttributedString alloc] initWithString:text attributes:editor.baseAttributes]];
             editor.typingAttributes = editor.baseAttributes;
+            // NSTextStorage moves a caret to the end of inserted text.
+            // Match the initial JS selection before publishing the ref.
+            editor.selectedRange = NSMakeRange(0,0);
+            editor.reportedSelection = [editor selectionOffsets];
             [editor setNeedsDisplay:YES];
         }
     } else {

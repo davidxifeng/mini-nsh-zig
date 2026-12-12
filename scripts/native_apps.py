@@ -139,3 +139,25 @@ mount(() => <View style={{width:320,height:520}}>
     run("--compile", entry, "-o", packed)
     shutil.rmtree(sidebar)
     run("--headless", "--bytecode", packed, *steps)
+
+    # Execute the application's actual feedback suppression, sizing and
+    # proportional scroll logic against a one-point hidden TextKit probe.
+    sync = directory / "sync"
+    sync.mkdir()
+    for name in ("scrollSync.ts", "typography.ts", "prefs.ts", "readerWidth.ts"):
+        shutil.copyfile(args.mymd / "src/ui" / name, sync / name)
+    entry = sync / "App.tsx"
+    shutil.copyfile(repo / "tests/native/ScrollSync.tsx", entry)
+    packed = directory / "sync.nshbc"
+    steps = ["--viewport", "400x400", "--editor", 'body {"selection":[0,0]}',
+             "--advance-ms", "30", "--advance-ms", "100", "--press-id", "inspect",
+             "--expect-text", "600/1200/0/0/0",
+             "--scroll-id", "preview 600", "--press-id", "inspect", "--expect-text", "600/1200/300/300/600",
+             "--press-id", "block", "--expect-offset", "preview 450",
+             "--press-id", "inspect", "--expect-text", "600/1200/225/225/450",
+             "--press-id", "line", "--expect-offset", "preview 440", "--next-frame",
+             "--press-id", "inspect", "--expect-text", "600/1200/220/220/440"]
+    run("--headless", "--tsx", entry, *steps)
+    run("--compile", entry, "-o", packed)
+    shutil.rmtree(sync)
+    run("--headless", "--bytecode", packed, *steps)
