@@ -61,6 +61,7 @@ function editorBuffer() {
 
 export function Editor(props) {
   const node = element("editor"), buffer = editorBuffer();
+  const adapter = props[richHost];
   const undo = [], redo = [];
   let editing;
   let selection = [[0,0]], disposed = false;
@@ -194,6 +195,7 @@ export function Editor(props) {
   }
 
   function publishSelection() {
+    if (adapter) adapter.select(...primary());
     reportSearch();
     props.onSelectionChange?.({selections:positions()});
   }
@@ -248,7 +250,7 @@ export function Editor(props) {
     const carry = folds.beforeEdit(edits);
     buffer.patch(edits);
     const changed = previous !== buffer.value;
-    if (record && changed) {
+    if (record && changed && !adapter) {
       undo.push({edits,inverse,before:selection,after:next});
       if (undo.length > 500) undo.shift();
       redo.length = 0;
@@ -257,6 +259,7 @@ export function Editor(props) {
     if (!native) send({patch:edits.slice().reverse(),selection});
     carry?.();
     if (changed) {
+      adapter?.edited(edits);
       props.onChange?.({value:buffer.value});
       if (query) refreshSearch(previous,edits);
     }
@@ -332,6 +335,7 @@ export function Editor(props) {
       case "selectAll": select([[0,buffer.value.length]]); break;
       case "findWithSelection": props.onFindWithSelection?.({query:selected()}); break;
       case "undo": case "redo": {
+        if (adapter) return adapter.history(command);
         const reverse = command === "undo";
         const from = reverse ? undo : redo;
         if (!writable() || !from.length) return;
@@ -378,6 +382,7 @@ export function Editor(props) {
     } else if (event.metrics) {
       const [x,y,w,h,cw,ch,rowsHeight] = event.metrics;
       if (props.minRows || props.maxRows) natural.set(rowsHeight);
+      adapter?.geometry(event.fragments);
       props.onScroll?.({offset:{x,y},size:{width:w,height:h},contentSize:{width:cw,height:ch}});
     } else if (event.command) run(event.command);
     else if (event.definition) requestDefinition("hover",event.definition.offset,event.definition.word);
@@ -402,6 +407,7 @@ export function Editor(props) {
     return {backgroundColor:props.styles?.content?.backgroundColor,...(rows ? {height} : style().height == null ? {flex:1} : {}),...style()};
   });
   buffer.reset(editorText(props.value ?? props.defaultValue));
+  adapter?.attach({send,buffer,setValue,select,primary,measureEditor});
   effect(() => {
     if (completion && (!props.completion || props.readOnly || props.disabled)) completion.close();
     const parts = {};
@@ -419,7 +425,7 @@ export function Editor(props) {
       closerIndent:language.rule !== "diff" && editing.autoIndent,quotes:language.quotes,word:language.word,
       folding:props.folding !== false,
       numbers:props.lineNumbers !== false, guides:props.indentGuides !== false, highlightRow:props.activeLine !== false, parts, tab,
-      metrics:!!(props.minRows || props.maxRows || props.onScroll),
+      rich:!!adapter,metrics:!!(props.minRows || props.maxRows || props.onScroll),
       size: props.fontSize || 14, lineHeight:lineHeight(), family:props.fontFamily || "",
       readOnly:!!props.readOnly, placeholder:props.placeholder || "", wrap:!!props.softWrap,
       padX:pad("Horizontal"), padY:pad("Vertical"), color:style().color ?? props.styles?.content?.color ?? baseStyle()?.color

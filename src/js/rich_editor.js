@@ -139,6 +139,7 @@ function richSelection(anchor,head=anchor) {
 const richKit = name => ({name,configure:options => ({name,options})});
 export const StarterKit = richKit("starterKit");
 export const TableKit = richKit("tableKit");
+export const RichImage = {extend:spec => ({name:"image",...spec})};
 export class RichEditorPlugin {
   constructor(key) { this.key = key; }
   filterTransaction(fn) { this.filter = fn; return this; }
@@ -173,6 +174,8 @@ function richMarksAt(row,pos) {
 export class RichEditorSession {
   constructor(options={}) {
     this.plugins = options.plugins ?? [];
+    this.extensions = options.extensions ?? [];
+    this.inputRules = this.extensions.some(e => e.name === "starterKit") || options.extensions == null;
     const starter = options.extensions?.find(e => e.name === "starterKit")?.options;
     this.doc = richDocument(options.content,options.format,starter?.textAlign !== false);
     this.index = richIndex(this.doc);
@@ -204,6 +207,17 @@ export class RichEditorSession {
     this.past.length = this.future.length = 0;
   }
   focus() { this.emit("focus"); }
+  posAtCoords({x,y}) {
+    const lines = this.fragments;
+    if (!lines?.length) return null;
+    const line = lines.find(r => r[1] > y) ?? lines.at(-1);
+    let at = line[2], distance = Infinity;
+    for (let i=3; i<line.length; i+=2) {
+      const d = Math.abs(line[i]-x);
+      if (d < distance) { distance = d; at = line[i+1]; }
+    }
+    return richPos(this.index,at);
+  }
   setDecorations(key,ranges) {
     this.decorations.set(key,ranges);
     this.emit("decorations");
@@ -238,7 +252,7 @@ export class RichEditorSession {
   applyCommand(cmd,commit) {
     if (this.disposed || !cmd) return false;
     const {type,name,attrs} = cmd, {rows,size} = this.index;
-    const {from,to,empty} = this.selection;
+    const {from,to,empty} = cmd.range ?? this.selection;
     let doc = this.doc, selection = this.selection, stored;
     let pop, push;
     if (type === "undo" || type === "redo") {
@@ -267,7 +281,31 @@ export class RichEditorSession {
         }
         changes.set(a.node,blocks);
         for (let i=a.index+1; i<=b.index; i++) changes.set(a.parent.content[i],[]);
-        selection = richSelection(from+text.length+lines.length-1);
+        let cursor = from+text.length+lines.length-1;
+        if (cmd.typing && this.inputRules && lines.length === 1 && text && to === a.to &&
+            a === b && a.node.type !== "codeBlock") {
+          const block = blocks[0], tail = block.content?.at(-1);
+          if (tail?.type === "text" && !tail.marks?.length) {
+            const title = block.type === "paragraph" && block.content.length === 1 && /^(#{1,6}) /.exec(tail.text);
+            if (title) {
+              const level = title[1].length, rest = tail.text.slice(level+1);
+              blocks[0] = richContainer("heading",rest ? [richTextNode(rest)] : [],{level});
+              cursor -= level+1;
+            } else {
+              const match = /(\*\*|~~|\x60|\*)([^*~\x60\n]+)\1$/.exec(tail.text);
+              if (match && !(match[1] === "*" && tail.text[match.index-1] === "*") &&
+                  tail.text[match.index-1] !== "\\") {
+                const type = {"**":"bold","*":"italic","~~":"strike","\x60":"code"}[match[1]];
+                block.content.pop();
+                richAppend(block.content,richTextNode(tail.text.slice(0,match.index)));
+                richAppend(block.content,richTextNode(match[2],[{type}]));
+                cursor -= match[1].length*2;
+                stored = [];
+              }
+            }
+          }
+        }
+        selection = richSelection(cursor);
       } else if (type === "toggleNode" || type === "setBlockType") {
         const off = type === "toggleNode" && this.isActive(name,attrs);
         const target = off ? cmd.fallback : name;
@@ -318,4 +356,161 @@ export class RichEditorSession {
     this.emit("revision",tr);
     return true;
   }
+}
+
+// A mounted view maps TextKit offsets to document positions. The session
+// owns undo and formatting, including changes with no textual difference.
+export function Toolbar(props) {
+  const bar = root(props,null,() => ({flexDirection:"row",alignItems:"center",...props.style}));
+  content(bar,props.children);
+  return bar;
+}
+
+function richOffset(index,pos) {
+  const row = richRow(index.rows,pos);
+  return row ? row.offset+Math.max(0,Math.min(row.text.length,pos-row.from)) : 0;
+}
+function richPos(index,offset) {
+  const row = richRow(index.rows,offset,"offset");
+  return row ? row.from+Math.max(0,Math.min(row.text.length,offset-row.offset)) : 0;
+}
+function richViewDecorations(session,buffer,styles) {
+  const out = [];
+  const range = (a,b) => ({start:buffer.position(a),end:buffer.position(b)});
+  for (const {node,parent,offset,text} of session.index.rows) {
+    const base = {...styles.nodes?.[parent.type],...styles.nodes?.[node.type]};
+    if (node.type === "heading") {
+      const level = node.attrs?.level ?? 1;
+      Object.assign(base,{fontWeight:"bold",fontSize:[0,28,24,21,18,16,14][level]},styles.nodes?.["heading[level="+level+"]"]);
+    }
+    if (node.type === "codeBlock") base.fontFamily ??= "Menlo";
+    let at = offset;
+    for (const child of node.content ?? []) {
+      const end = at+richLength(child);
+      const style = {...base};
+      for (const mark of child.marks ?? []) {
+        if (mark.type === "bold") style.fontWeight = "bold";
+        if (mark.type === "italic") style.fontStyle = "italic";
+        if (mark.type === "code") style.fontFamily = "Menlo";
+        if (mark.type === "strike") style.textDecorationLine = "line-through";
+        if (mark.type === "link") { style.color = "#1466ca"; style.textDecorationLine = "underline"; }
+        Object.assign(style,styles.marks?.[mark.type]);
+      }
+      if (Object.keys(style).length)
+        out.push({range:range(at,end),style,fontSize:style.fontSize,fontFamily:style.fontFamily});
+      at = end;
+    }
+  }
+  for (const decorations of session.decorations.values()) for (const d of decorations) {
+    if (d.kind !== "inline") continue;
+    const a = richOffset(session.index,d.from), b = richOffset(session.index,d.to);
+    if (a < b) out.push({range:range(a,b),class:d.attrs?.class,style:d.attrs?.style});
+  }
+  return out;
+}
+
+const richHost = Symbol("richHost");
+export function RichEditor(props) {
+  const session = props.editor ?? createRichEditor(props);
+  const revision = signal(0), menu = signal(null);
+  const contentStyle = () => props.styles?.content ?? {};
+  const parent = createView();
+  bindProp(parent,"style",() => ({flex:1,position:"relative",...props.style}));
+  let host, applying = false, alive = true, generation = 0;
+  const invalidate = () => revision.set(revision.peek()+1);
+  function sync(tr) {
+    if (!alive || !host) return;
+    applying = true;
+    try {
+      const {index,selection:s} = session;
+      if (tr.docChanged) host.setValue(index.text);
+      const a = richOffset(index,s.anchor), h = richOffset(index,s.head);
+      const p = host.primary();
+      if (a !== p[0] || h !== p[1]) host.select([[a,h]]);
+      if (tr.docChanged) invalidate();
+      const id = ++generation;
+      if ("bubbleMenu" in props && !s.empty && props.editable !== false) {
+        host.measureEditor("caret",{at:Math.min(a,h)},null).then(box => {
+          if (alive && generation === id && box) menu.set(box.bounds);
+        });
+      } else menu.set(null);
+    } finally { applying = false; }
+  }
+  const adapter = {
+    attach(api) { host = api; },
+    geometry(fragments) { session.fragments = fragments; },
+    history(cmd) {
+      if (props.editable !== false) session.run(cmd === "undo" ? undo() : redo());
+    },
+    edited(changes) {
+      if (applying) return;
+      const [a,b,text] = changes[0];
+      const range = richSelection(richPos(session.index,a),richPos(session.index,b));
+      if (changes.length !== 1 || !session.run({...insertText(text),range,typing:true}))
+        sync({docChanged:true});
+    },
+    select(a,b) {
+      if (applying) return;
+      const s = session.selection, i = session.index;
+      const anchor = richPos(i,a), head = richPos(i,b);
+      if (anchor !== s.anchor || head !== s.head) session.run(setTextSelection(anchor,head));
+    }
+  };
+  function scrollToPosition(pos,options) {
+    const at = richOffset(session.index,pos);
+    host.send({reveal:at,center:options?.block === "center",start:options?.block === "start"});
+  }
+  const editor = Editor({
+    [richHost]:adapter,
+    get testID() {return props.testID;},
+    get accessibilityLabel() {return props.accessibilityLabel;},
+    autoFocus:props.autoFocus && props.editable !== false,
+    onLayout:e => props.onLayout?.(e),
+    get readOnly() {return props.editable === false;},
+    get disabled() {return props.disabled;},
+    defaultValue:session.index.text, lineNumbers:false, indentGuides:false, activeLine:false, folding:false,
+    autoIndent:false, autoClose:false, softWrap:true, scrollBeyondLastLine:false,
+    get fontSize() {return contentStyle().fontSize;},
+    get fontFamily() {return contentStyle().fontFamily;},
+    get lineHeight() {return contentStyle().lineHeight;},
+    get style() {
+      const c = contentStyle();
+      return {flex:1,color:c.color,paddingHorizontal:c.paddingHorizontal ?? c.padding,
+        paddingVertical:c.paddingVertical ?? c.paddingTop ?? c.padding};
+    },
+    get decorations() {
+      revision();
+      return richViewDecorations(session,host.buffer,props.styles ?? {});
+    },
+    onFocus:e => props.onFocus?.(e), onBlur:e => props.onBlur?.(e),
+    onScroll:e => props.onScroll?.(e),
+    ref:node => {
+      if (node) Object.assign(node,{scrollToPosition,setSelection:(a,h=a) => session.run(setTextSelection(a,h))});
+      if (props.ref?.set) props.ref.set(node ?? null);
+      else props.ref?.(node);
+    }
+  });
+  insert(parent,editor);
+  if ("bubbleMenu" in props) cond(parent,() => !!menu(),() => {
+    const box = createView();
+    bindProp(box,"style",() => {
+      const b = menu();
+      return {position:"absolute",left:Math.max(0,(b?.origin.x ?? 0)-60),top:(b?.origin.y ?? 0) >= 42 ?
+        b.origin.y-42 : (b?.origin.y ?? 0)+(b?.size.height ?? 0)+4};
+    });
+    const child = props.bubbleMenu;
+    if (child) insert(box,child);
+    return box;
+  });
+  cleanup(session.on("transaction",sync));
+  cleanup(session.on("decorations",invalidate));
+  cleanup(session.on("focus",() => host.send({focus:true})));
+  cleanup(session.on("change",change => props.onChange?.({change})));
+  cleanup(session.on("selectionChange",tr => props.onSelectionChange?.({selection:tr.selection})));
+  cleanup(() => {
+    alive = false;
+    if (!props.editor) session.dispose();
+  });
+  sync({docChanged:false});
+  return parent;
 }

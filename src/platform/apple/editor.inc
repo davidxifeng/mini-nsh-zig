@@ -44,7 +44,7 @@ extern bool nsh_lines_edit(NshLines *,NSUInteger,NSUInteger,const unichar *,NSUI
 @property(nonatomic) BOOL applying, composing, restoreCompositionFont, readOnly, wrapLines;
 @property(nonatomic) NSUInteger transactions, changes, oldLength;
 @property(nonatomic) NSRange changed;
-@property(nonatomic) BOOL needsMetrics, observeMetrics;
+@property(nonatomic) BOOL needsMetrics, observeMetrics, richGeometry;
 @property(nonatomic) int64_t pastEnd, surrounding;
 @property(nonatomic) NSRect lastViewport;
 @property(nonatomic) NSSize lastContent;
@@ -254,6 +254,10 @@ static NSRange editor_range(NSArray *pair, NSUInteger length) {
 - (BOOL)editingKey:(NSString *)key {
     if (!self.editable || self.composing || self.hasMarkedText) return NO;
     if ([self completionKey:key]) return YES;
+    if ([key isEqual:@"undo"] || [key isEqual:@"redo"]) {
+        [self send:@{@"command":key}];
+        return YES;
+    }
     if ([key isEqual:@"backspace"]) {
         [self deleteBackward:nil];
         return YES;
@@ -525,8 +529,28 @@ static NSRange editor_range(NSArray *pair, NSUInteger length) {
     self.lastViewport = clip.bounds;
     self.lastContent = content;
     self.lastNatural = self.naturalHeight;
-    [self send:@{@"metrics":@[@(p.x),@(p.y),@(size.width+self.gutter.frame.size.width),@(size.height),
-                               @(content.width+self.gutter.frame.size.width),@(content.height),@(self.naturalHeight)]}];
+    NSArray *metrics = @[@(p.x),@(p.y),@(size.width+self.gutter.frame.size.width),@(size.height),
+                         @(content.width+self.gutter.frame.size.width),@(content.height),@(self.naturalHeight)];
+    if (!self.richGeometry) { [self send:@{@"metrics":metrics}]; return; }
+    // Keep synchronous rich document hit testing on the JS thread. Send
+    // only glyph positions in the visible fragments, in content points.
+    NSMutableArray *rows = [NSMutableArray array];
+    NSLayoutManager *lm = self.layoutManager;
+    NSPoint origin = self.textContainerOrigin;
+    NSRect area = NSOffsetRect(clip.bounds,-origin.x,-origin.y);
+    NSRange glyphs = [lm glyphRangeForBoundingRect:area inTextContainer:self.textContainer];
+    if (glyphs.length) [lm enumerateLineFragmentsForGlyphRange:glyphs
+        usingBlock:^(NSRect line,NSRect used,NSTextContainer *container,NSRange range,BOOL *stop) {
+            if (!range.length || !NSIntersectsRect(line,area)) return;
+            NSMutableArray *row = [@[@(NSMinY(line)+origin.y),@(NSMaxY(line)+origin.y),
+                                     @([lm characterIndexForGlyphAtIndex:range.location])] mutableCopy];
+            for (NSUInteger i=range.location; i<NSMaxRange(range); ++i) {
+                [row addObject:@([lm locationForGlyphAtIndex:i].x+origin.x)];
+                [row addObject:@([lm characterIndexForGlyphAtIndex:i])];
+            }
+            [rows addObject:row];
+        }];
+    [self send:@{@"metrics":metrics,@"fragments":rows}];
 }
 - (NSRect)caretRect:(NSUInteger)index {
     NSLayoutManager *manager = self.layoutManager;
@@ -660,7 +684,7 @@ static NSRange editor_range(NSArray *pair, NSUInteger length) {
             CGFloat line = self.defaultParagraphStyle.minimumLineHeight;
             NshEditorAxis y = {p.y,clip.bounds.size.height,NSMinY(caret),caret.size.height};
             NshEditorAxis x = {p.x,clip.bounds.size.width,NSMinX(caret),0};
-            p.y = nsh_editor_reveal_y(y,line,self.surrounding,[cmd[@"center"] boolValue]);
+            p.y = [cmd[@"start"] boolValue] ? NSMinY(caret) : nsh_editor_reveal_y(y,line,self.surrounding,[cmd[@"center"] boolValue]);
             p.x = self.wrapLines ? 0 : nsh_editor_reveal_x(x,line);
         }
         p.x = MAX(0,MIN(p.x,self.frame.size.width-clip.bounds.size.width));
@@ -676,6 +700,7 @@ static NSRange editor_range(NSArray *pair, NSUInteger length) {
 }
 - (void)configure:(NSDictionary *)spec {
     [self configurePointer:spec];
+    self.richGeometry = [spec[@"rich"] boolValue];
     self.observeMetrics = [spec[@"metrics"] boolValue];
     self.readOnly = [spec[@"readOnly"] boolValue];
     self.editable = !self.readOnly && !self.host.disabled;

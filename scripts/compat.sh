@@ -67,6 +67,15 @@ run_case tests/compat/DynamicChild.tsx --press-id split --press-id tick --expect
   --press-id switch --expect-no-id edit --expect-absent active --expect-text 'disposed/splitedit' \
   --press-id switch --expect-text 'split/0/1' --expect-text tail
 run_case tests/compat/RichSession.tsx --expect-text "rich 12"
+run_case tests/compat/RichEditor.tsx --viewport 420x320 \
+  --editor 'rich {"insert":"#"}' --editor 'rich {"insert":" "}' --editor 'rich {"insert":"🍎文"}' \
+  --editor 'rich {"expect":"🍎文","selection":[3,3]}' --expect-text "heading 4" \
+  --editor 'rich {"key":"enter"}' --editor 'rich {"insert":"正文"}' \
+  --press-id select --editor 'rich {"selection":[4,6]}' --press-id bold \
+  --editor 'rich {"span":{"at":4,"bold":true},"key":"undo"}' \
+  --editor 'rich {"span":{"at":4,"bold":false},"key":"redo"}' \
+  --editor 'rich {"span":{"at":4,"bold":true},"insert":"forbidden"}' \
+  --editor 'rich {"expect":"🍎文\n正文","selection":[4,6]}' --editor 'rich {"select":[3,3]}' --expect-no-id bold
 run_case tests/compat/EditorLines.tsx --viewport 340x300 \
   --editor 'lines {"lines":[1,2,3,4,5,6],"guides":[0,1,1,2,0,0],"activeLines":[1]}' \
   --editor 'wrap {"lines":[1,2],"guides":[1,0]}' --editor 'lines {"select":[3,3],"mark":"字\n"}' \

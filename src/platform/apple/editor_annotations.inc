@@ -167,6 +167,8 @@ static BOOL editor_same_mark(NSDictionary *a,NSDictionary *b) {
         if (!fg && run[@"token"]) fg = syntax_color([syntax_names() indexOfObject:run[@"token"]],self.syntaxDark);
         if (fg) attrs[NSForegroundColorAttributeName] = fg;
         if (bg) attrs[NSBackgroundColorAttributeName] = bg;
+        if ([style[@"textDecorationLine"] isEqual:@"line-through"]) attrs[NSStrikethroughStyleAttributeName] = @(NSUnderlineStyleSingle);
+        if ([style[@"textDecorationLine"] isEqual:@"underline"]) attrs[NSUnderlineStyleAttributeName] = @(NSUnderlineStyleSingle);
         if (severity) {
             NSColor *color = [severity isEqual:@"warning"] ? NSColor.systemOrangeColor :
                 [severity isEqual:@"info"] ? NSColor.systemBlueColor :

@@ -567,7 +567,10 @@ declare module "nsh" {
   export type Component<P = {}> = (props: P) => JSX.Element;
   export type ComponentProps<C> = C extends Component<infer P> ? P : never;
   export type ViewStyle = Style;
-  export type TextStyle = Style & { fontStyle?: "normal" | "italic" };
+  export type TextStyle = Style & {
+    fontStyle?: "normal" | "italic"; fontFamily?: string; lineHeight?: number;
+    textDecorationLine?: "none" | "underline" | "line-through";
+  };
   export type InputStyle = Style;
   export type PressHandler = () => void;
   export type InputChangeHandler = (value: string) => void;
@@ -920,12 +923,51 @@ declare module "nsh/base" {
     run(command: RichCommand): boolean;
     can(command: RichCommand): boolean;
     isActive(name:string,attrs?:Record<string,unknown>): boolean;
+    posAtCoords(point:{x:number;y:number}): number | null;
     textBetween(from:number,to:number,separator?:string): string;
     on(event:"transaction"|"change"|"selectionChange"|"revision",fn:(event:RichChange) => void): () => void;
     setDecorations(key:string,decorations:{from:number;to:number;kind:"inline";attrs:{class?:string}}[]): void;
     focus(): void;
     dispose(): void;
   }
+
+  export type RichEditorSelection = RichSelection;
+  export interface RichEditorRef extends NodeRef {
+    focus(): void;
+    setSelection(anchor:number,head?:number): void;
+    setScrollOffset(offset:{x:number;y:number}): void;
+    scrollToPosition(pos:number,options?:{block?:"start"|"center"|"nearest";animated?:boolean}): void;
+  }
+  export interface RichEditorStyles {
+    content?: import("nsh").TextStyle;
+    selection?: Style;
+    caret?: Style;
+    bulletMarker?: import("nsh").TextStyle;
+    orderedMarker?: import("nsh").TextStyle;
+    taskCheckbox?: Style;
+    taskCheckmark?: import("nsh").TextStyle;
+    nodes?: Record<string,import("nsh").TextStyle & {borderLeftColor?:Style["color"];borderLeftWidth?:number}>;
+    marks?: Record<string,import("nsh").TextStyle>;
+  }
+  export interface RichEditorProps extends Omit<ViewProps,"ref"|"children">, RichEditorOptions {
+    ref?: (ref:RichEditorRef | null) => void;
+    editor?: RichEditorSession;
+    editable?: boolean;
+    autoFocus?: boolean;
+    styles?: RichEditorStyles;
+    scrollMargin?: {top?:number;bottom?:number};
+    bubbleMenu?: JSX.Element | null;
+    onFocus?: () => void;
+    onBlur?: () => void;
+    onChange?: (event:{change:RichChange}) => void;
+    onSelectionChange?: (event:{selection:RichEditorSelection}) => void;
+    onScroll?: (event:import("nsh").ScrollEvent) => void;
+  }
+  export function Toolbar(props:ViewProps): JSX.Element;
+  export function RichEditor(props:RichEditorProps): JSX.Element;
+  export const RichImage: {
+    extend(spec:{addNodeView:() => (props:{node:RichNodeJSON & {attrs:{src:string;alt?:string;title?:string}}}) => JSX.Element}): RichExtension;
+  };
 
   export interface EditorSelection { anchor: EditorPosition; head: EditorPosition }
   export interface EditorFoldRange { startLine: number; endLine: number }

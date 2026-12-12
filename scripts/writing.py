@@ -1,5 +1,6 @@
 """Run mymd's writing model against its actual Markdown split and write methods."""
 import argparse
+import json
 from pathlib import Path
 import shutil
 import subprocess
@@ -55,3 +56,52 @@ mount(() => <Text>{passed} passed</Text>);
     run("--compile", entry, "-o", archive)
     shutil.rmtree(root)
     run("--headless", "--bytecode", archive, *steps)
+
+    # Load the application's own workspace and assets, with a private home
+    # for settings. Replay through a detached archive after removing source.
+    pane = Path(tmp) / "workspace"
+    shutil.copytree(ui, pane / "src/ui")
+    for name in ("locales", "assets"):
+        shutil.copytree(args.mymd / name, pane / name)
+    entry = pane / "App.tsx"
+    entry.write_text('import "./src/ui/EditorWorkspace.harness";\n')
+    archive = Path(tmp) / "workspace.nshbc"
+    run("--check-imports", entry)
+    run("--compile", entry, "-o", archive)
+    for mode, source in (("--tsx", entry), ("--bytecode", archive)):
+        if mode == "--bytecode":
+            shutil.rmtree(pane)
+        home = Path(tmp) / mode[2:]
+        (home / "data").mkdir(parents=True)
+
+        def writing(note, *steps, read_only=False):
+            params = json.dumps(dict(note=note, readOnly=read_only, locale="en"))
+            run("--headless", "--home-dir", home, "--data-dir", home / "data", mode, source,
+                "--host-params", params, "--viewport", "1000x850", "--await-native", "5000",
+                "--press-id", "mode-write", "--expect-id", "workspace-mode-write", *steps)
+
+        writing("", "--expect-id", "writing-editor", "--expect-no-id", "pane-preview",
+                "--expect-no-id", "document-editor",
+                *(v for c in "# Title" for v in ("--editor", "writing-editor " + json.dumps(dict(insert=c)))),
+                "--editor", 'writing-editor {"expect":"Title","key":"enter"}',
+                *(v for c in "中文**重点**" for v in ("--editor", "writing-editor " + json.dumps(dict(insert=c)))),
+                "--editor", r'writing-editor {"expect":"Title\n中文重点","span":{"at":8,"bold":true}}',
+                "--expect-text", "# Title\n\n中文**重点**", "--press-id", "mode-edit",
+                "--editor", r'document-editor {"expect":"# Title\n\n中文**重点**"}',
+                "--press-id", "mode-write", "--editor", r'writing-editor {"expect":"Title\n中文重点"}')
+        writing("# hi\n\nhi HI", "--key", "mod+f", "--fill-id", "document-find-input hi",
+                "--expect-text", "1 of 3", "--submit-id", "document-find-input", "--expect-text", "2 of 3",
+                "--press-id", "switch-document", "--expect-text", "1 of 1", "--press-id", "document-find-close",
+                "--expect-no-id", "document-find", "--editor", 'writing-editor {"expect":"hi in another file"}')
+        unsupported = "---\ntitle: 元数据\n---\n\n# Title"
+        writing(unsupported, "--expect-id", "writing-fallback", "--expect-no-id", "writing-editor",
+                "--editor", "document-editor " + json.dumps(dict(expect=unsupported)),
+                "--press-id", "switch-document", "--expect-id", "writing-editor")
+        writing("", "--editor", 'writing-editor {"insert":"正文"}', "--editor", 'writing-editor {"select":[0,2]}',
+                "--expect-id", "writing-bold", "--press-id", "writing-bold", "--expect-text", "**正文**",
+                "--editor", 'writing-editor {"span":{"at":0,"bold":true},"key":"undo"}', "--expect-text", "正文",
+                "--editor", 'writing-editor {"span":{"at":0,"bold":false},"key":"redo"}', "--expect-text", "**正文**")
+        writing("保持原样", "--key", "mod+f", "--fill-id", "document-find-input 原样",
+                "--expect-text", "1 of 1", "--press-id", "document-find-close",
+                "--editor", 'writing-editor {"insert":"x","expect":"保持原样"}', "--expect-no-id", "writing-bold",
+                read_only=True)
