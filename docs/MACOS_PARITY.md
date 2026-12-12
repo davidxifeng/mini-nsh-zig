@@ -355,10 +355,18 @@ On this Apple M3, 11 alternating untraced ReleaseFast runs per build compared `e
 
 The trace matches the initial commit to offscreen mount 1. Asynchronous work such as loading the model can continue after that mount. The OS can reuse filesystem caches between runs. Use these phase timings for diagnosis only. They exclude visible presentation and include trace overhead.
 
+## Overlapping Sakura avatar selections
+
+Run `python3 scripts/avatar_selection.py "$livliv" "$sakura" "$bridge"` with the three trusted adapters for livliv-nsh-native, sakura-native and nsh-zig. The [probe](../tests/native/AvatarSelection.tsx) copies the real store, services and two model files into a temporary project. It checks the controller, store, selected path, revision and a nonempty GPU frame after selecting VRM while LivLiv loads and then reversing the order. It also retries a failed replacement and unloads during a pending read.
+
+The original store checks its request number after `AvatarController.load` has installed the renderer. On this Mac a late LivLiv load replaced the VRM renderer while the store still reported VRM. The task scheduler preserves concurrent completion order. A selector outside the runtime must decide which result to keep.
+
+Pass `--with-fix` to apply the [proposed Sakura change](patches/sakura-avatar-selection.patch) only in the temporary copy. It stages each selection in an independent native handle, disposes superseded handles before installation and tracks handle replacement in reactive bindings. This temporarily holds the previous model and models being loaded concurrently. Source and detached bytecode passed with the patch. The original Sakura checkout and packaged applications remain unchanged.
+
 ## Next acceptance checks
 
 1. **Native modules and application services.** Handle live system preference changes and localize default menus.
 2. **Project capabilities.** Extend the existing filesystem tests to cover cancellation and reload. Connect the remaining ambient services used by Sakura. Verify frame restoration and focus when reloading visible windows.
 3. **Desktop workflows.** Complete the base controls and text editing, focus, keyboard shortcuts, selection, IME and accessibility. Verify the settings window, menus and independent surface lifetimes. Keep automated checks offscreen.
 4. **GPU and media.** Verify model-specific cheek deformation, animated colors, playback and live pet gestures. Compare cold mount, scrolling, memory and frame timing with Native Shell on the same Mac.
-5. **Application acceptance.** Exercise changing the selected avatar while a model load is in flight. Check visible model changes during LivLiv playback and recovery from an interrupted write in mymd.
+5. **Application acceptance.** Retest the original Sakura controller when its selection race is fixed. Check visible model changes during LivLiv playback and recovery from an interrupted write in mymd.
