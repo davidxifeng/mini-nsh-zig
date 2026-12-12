@@ -1818,3 +1818,46 @@ test "tsx: nested type arguments and rest annotations preserve spreads and compa
     for ([_][]const u8{ "f = (...args) => args", "f(...items)", "g?.(arg)", "pick(obj)", "(n, ...rest) => ({...obj, n, rest})", "x < y && z > 0 ? [...items] : []" }) |part|
         try testing.expect(std.mem.indexOf(u8, code, part) != null);
 }
+
+test "QuickJS: templates validate before creating nodes and clone decoded props with fresh identity" {
+    const alloc = testing.allocator;
+    var te = core.mount.MockTextEngine{};
+    var rec = RecordingSink.init(alloc);
+    defer rec.deinit(te.engine());
+    const eng = try core.engine.Engine.init(alloc, .{ .w = 240, .h = 320 }, te.engine(), rec.sink());
+    defer eng.deinit();
+    eng.core.test_ids = .empty;
+    const rt = try js.quickjs.QuickJsRuntime.init(alloc, &eng.ui);
+    defer rt.deinit();
+    try rt.evalModule("template.js",
+        \\import { template, clone } from "nsh:rt";
+        \\import { ROOT_ID, insert, setText } from "nsh";
+        \\const tooDeep = Array(65).fill([1,null]).flat().concat(["leaf",null]);
+        \\for (const input of [[], [1,null], [0,null,0,null], ["x",[2,"a",2,"b"]],
+        \\                     [0,[1,{}],0,null], ["x",[0,1]], tooDeep]) {
+        \\  try { template(input); throw Error("bad template accepted"); }
+        \\  catch (err) { if (!(err instanceof TypeError)) throw err; }
+        \\}
+        \\try { clone({}); throw Error("bad handle accepted"); }
+        \\catch (err) { if (!(err instanceof TypeError)) throw err; }
+        \\const style = {padding: 9};
+        \\const source = [1,[1,style,2,"rounded-lg",3,"box",4,true],"Hello 🌎",null];
+        \\const tpl = template(source);
+        \\style.padding = 11;
+        \\source[2] = "changed";
+        \\const a = clone(tpl), b = clone(tpl);
+        \\insert(ROOT_ID, a);
+        \\insert(ROOT_ID, b);
+        \\setText(a + 1, "first");
+    );
+    _ = try eng.commitAndSubmit();
+    try testing.expectEqual(@as(u32, 6), eng.ui.next_id);
+    for ([_]u32{ 2, 4 }) |id| {
+        const node = eng.core.getNode(id).?;
+        try testing.expectEqual(@as(f32, 9), node.style.padding.left);
+        try testing.expect(node.last_disabled);
+        try testing.expectEqualStrings("box", eng.core.test_ids.?.get(id).?);
+    }
+    try testing.expectEqualStrings("first", eng.core.getNode(3).?.text_content);
+    try testing.expectEqualStrings("Hello 🌎", eng.core.getNode(5).?.text_content);
+}

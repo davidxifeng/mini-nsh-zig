@@ -43,6 +43,7 @@ struct NshQjsRuntime {
     void* userdata;
 
     JSClassID signal_class_id;
+    JSClassID template_class_id;
     // Borrowed from a provider or captured callback during its synchronous call.
     JSValue scope;
     uint32_t next_context;
@@ -916,6 +917,8 @@ static JSValue js_console_log(JSContext* ctx, JSValue this_val, int argc, JSValu
 }
 
 /* ---- "nsh:rt" Compiled-JSX Renderer Module ---- */
+
+#include "qjs_template.inc"
 
 static JSValue js_rt_element(JSContext* ctx, JSValue this_val, int argc, JSValue* argv) {
     NshQjsRuntime* rt = get_rt(ctx);
@@ -1819,6 +1822,8 @@ static JSValue js_nsh_placeholder_tag(JSContext* ctx, JSValue this_val, int argc
 }
 
 static const JSCFunctionListEntry nsh_rt_module_funcs[] = {
+    JS_CFUNC_DEF("template", 1, js_rt_template),
+    JS_CFUNC_DEF("clone", 1, js_rt_clone),
     JS_CFUNC_DEF("element", 1, js_rt_element),
     JS_CFUNC_DEF("insert", 3, js_rt_insert),
     JS_CFUNC_DEF("prop", 3, js_rt_prop),
@@ -1985,6 +1990,14 @@ NshQjsRuntime* qjs_rt_create(const NshJsHostCallbacks* cbs, void* userdata, size
         .call = signal_call,
     };
     JS_NewClass(rt->js_rt, rt->signal_class_id, &sig_def);
+
+    JS_NewClassID(rt->js_rt, &rt->template_class_id);
+    JSClassDef tpl_def = { .class_name = "NshTemplate", .finalizer = template_finalizer };
+    if (JS_NewClass(rt->js_rt, rt->template_class_id, &tpl_def) < 0) {
+        JS_FreeRuntime(rt->js_rt);
+        free(rt);
+        return NULL;
+    }
 
     rt->ctx = JS_NewContext(rt->js_rt);
     if (!rt->ctx) { JS_FreeRuntime(rt->js_rt); free(rt); return NULL; }
