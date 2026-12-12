@@ -11,6 +11,18 @@ from test_bundles import relocate
 repo = Path(__file__).resolve().parents[1]
 app = repo / "zig-out/bin/mini-nsh-zig"
 fixture = repo / "tests/native/components"
+queries = [
+    "--expect-native-props", 'badge {"name":"app.badge","props":{"level":2,"title":"桜","meta":{"active":true}}}',
+    "--native-event", 'badge inspect "injected"', "--expect-text", "injected",
+    "--native-event", 'badge ignored null', "--expect-text", "injected",
+    "--press-id", "clear",
+    "--expect-native-props", 'badge {"name":"app.badge","props":{"title":null,"level":2.0,"meta":{"active":true}}}',
+    "--press-id", "remove",
+    "--expect-native-props", 'badge {"name":"app.badge","props":{"meta":{"active":true},"level":9}}',
+    "--press-id", "toggle", "--expect-native-props", "badge null",
+    "--press-id", "toggle",
+    "--expect-native-props", 'badge {"name":"app.badge","props":{"meta":{"active":true},"level":9}}',
+]
 steps = [
     "--expect-frame", "badge 0 0 84 36",
     "--press-id", "inspect", "--expect-text", "試/桜/84x36/1/2/1-0",
@@ -38,12 +50,27 @@ with tempfile.TemporaryDirectory() as temp:
     subprocess.run(["clang", "-dynamiclib", "-fobjc-arc", "-framework", "AppKit",
                     fixture / "Badge.m", "-o", plugin], check=True, timeout=60)
     subprocess.run([app, "check", project, "--", "--skipLibCheck", "false"], check=True, timeout=30)
+    # Pure headless runs have no registered view or AppKit surface.
+    subprocess.run([app, "--headless", "--tsx", entry, *queries], check=True, timeout=30)
+    for option, value, expected in [
+        ("--expect-native-props", "check null", "NotNativeComponent"),
+        ("--native-event", "check inspect null", "NotNativeComponent"),
+        ("--native-event", "empty change null", "NoNativeListener"),
+        ("--native-event", "missing change null", "TestTargetMissing"),
+        ("--expect-native-props", 'badge {"name":"app.badge","props":{}}', "NativePropsMismatch"),
+    ]:
+        result = subprocess.run([app, "--headless", "--tsx", entry, option, value],
+                                capture_output=True, text=True, timeout=30)
+        if result.returncode <= 0 or expected not in result.stderr:
+            raise RuntimeError(result.stderr)
     command = [app, "--native", plugin, "--headless", "--smoke-test"]
     subprocess.run([*command, "--tsx", entry, *steps], check=True, timeout=30)
     subprocess.run([app, "--native", plugin, "--compile", entry, "-o", archive], check=True, timeout=30)
     subprocess.run([sys.executable, repo / "scripts/package_macos.py", entry, "--native", plugin,
                     "-o", bundle], check=True, timeout=60)
     shutil.rmtree(project)
+    subprocess.run([app, "--headless", "--bytecode", archive, *queries], check=True, timeout=30)
+    subprocess.run([*command, "--bytecode", archive, *queries], check=True, timeout=30)
     subprocess.run([*command, "--bytecode", archive, *steps], check=True, timeout=30)
     plugin.unlink()
     relocate(bundle, root)(*steps)

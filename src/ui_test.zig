@@ -57,6 +57,8 @@ pub const Step = union(enum) {
     sample_gpu: []const u8,
     expect_hit: []const u8,
     expect_accessibility: []const u8,
+    expect_native_props: []const u8,
+    native_event: []const u8,
     file_drag: []const u8,
     expect_drag: []const u8,
     click: []const u8,
@@ -113,6 +115,8 @@ pub const Step = union(enum) {
         if (std.mem.eql(u8, arg, "--expect-layer")) return .expect_layer;
         if (std.mem.eql(u8, arg, "--click-id")) return .click_id;
         if (std.mem.eql(u8, arg, "--click")) return .click;
+        if (std.mem.eql(u8, arg, "--expect-native-props")) return .expect_native_props;
+        if (std.mem.eql(u8, arg, "--native-event")) return .native_event;
         if (std.mem.eql(u8, arg, "--expect-accessibility")) return .expect_accessibility;
         if (std.mem.eql(u8, arg, "--file-drag")) return .file_drag;
         if (std.mem.eql(u8, arg, "--expect-drag")) return .expect_drag;
@@ -196,6 +200,12 @@ pub const Plan = struct {
     }
 
     pub fn execute(self: Plan, eng: *core.engine.Engine, native: ?*macos.MacosBackend, runtime: ?*mini.js.quickjs.QuickJsRuntime, steps: []const Step) !core.mount.CommitStats {
+        if (eng.test_components == null) {
+            for (self.steps.items) |step| if (step == .native_event or step == .expect_native_props) {
+                eng.test_components = .empty;
+                break;
+            };
+        }
         for (steps) |step| {
             if (step == .switch_engine) return error.HostWindowRequired;
             if (step == .next_frame) eng.core.paced_lists = true;
@@ -425,6 +435,11 @@ pub const Plan = struct {
                 const id = try find(&eng.core, name, false, !text) orelse return error.TestTargetMissing;
                 const surface = native orelse return error.OffscreenRequired;
                 if (!surface.selectText(id, offset, expected)) return error.NativeSelectionMismatch;
+                continue;
+            }
+            if (step == .expect_native_props or step == .native_event) {
+                try componentStep(eng, step, label);
+                if (runtime) |rt| try rt.checkCallbacks();
                 continue;
             }
             if (step == .expect_accessibility) {
@@ -891,6 +906,47 @@ pub const Plan = struct {
     }
 };
 
+fn componentStep(eng: *core.engine.Engine, step: Step, label: []const u8) !void {
+    var arena = std.heap.ArenaAllocator.init(eng.alloc);
+    defer arena.deinit();
+    const alloc = arena.allocator();
+    const selector, const rest = std.mem.cut(u8, label, " ") orelse return error.InvalidSelector;
+    const id = try find(&eng.core, selector, false, true) orelse {
+        if (step == .expect_native_props and std.mem.eql(u8, rest, "null")) return;
+        return error.TestTargetMissing;
+    };
+    const c = eng.test_components.?.get(id) orelse return error.NotNativeComponent;
+    const Json = std.json.Value;
+    if (step == .native_event) {
+        if (!c.listens) return error.NoNativeListener;
+        const name, const data = std.mem.cut(u8, rest, " ") orelse return error.InvalidNativeEvent;
+        if (name.len == 0) return error.InvalidNativeEvent;
+        const payload = try std.json.parseFromSliceLeaky(Json, alloc, data, .{});
+        const encoded = try std.json.Stringify.valueAlloc(alloc, .{ name, payload }, .{});
+        const json = try alloc.dupeSentinel(u8, encoded, 0);
+        _ = try eng.stepEvent(.{ .component_event = .{ .id = id, .json = json } });
+        return;
+    }
+
+    const Expected = struct { name: []const u8, props: Json };
+    const expected = try std.json.parseFromSliceLeaky(?Expected, alloc, rest, .{});
+    var props = try std.json.parseFromSliceLeaky(Json, alloc, c.props, .{});
+    if (props == .array) {
+        // Animated packets carry [static props, slot names]. Inspect the
+        // last samples without advancing stateful expressions like diffClamp.
+        const slots = props.array.items[1].array.items;
+        props = props.array.items[0];
+        const binding = eng.test_timeline.uniforms.get(id) orelse return error.MissingAnimationBinding;
+        if (binding.dirty or slots.len != binding.samples.len) return error.MissingAnimationBinding;
+        for (slots, binding.samples) |slot, n| try props.object.put(alloc, slot.string, .{ .float = n });
+    }
+    if (expected) |want| {
+        if (std.mem.eql(u8, want.name, c.name) and @import("test_host.zig").equal(want.props, props)) return;
+    }
+    std.debug.print("[test] expected {s}, got {s} {f}\n", .{ label, c.name, std.json.fmt(props, .{}) });
+    return error.NativePropsMismatch;
+}
+
 // Model editing on the engine thread. Never ask AppKit for a first responder.
 fn inputStep(eng: *core.engine.Engine, step: Step, label: []const u8) !void {
     const text_arg = step == .fill_id or step == .expect_input;
@@ -1038,6 +1094,15 @@ pub const Headless = struct {
 
     fn submit(ctx: *anyopaque, batch: core.mount.MountBatch) void {
         const self: *Headless = @ptrCast(@alignCast(ctx));
+        // AppKit samples bindings during mount. Do the same for purely
+        // headless native-component queries, even on frames without a query.
+        if (self.eng.test_components) |*components| {
+            const timeline = &self.eng.test_timeline;
+            var inputs = timeline.uniforms.iterator();
+            while (inputs.next()) |binding| {
+                if (components.contains(binding.key_ptr.*)) _ = binding.value_ptr.refresh(timeline);
+            }
+        }
         self.desktop.apply(self.eng, &batch);
         var owned = batch;
         owned.runMainTasks();

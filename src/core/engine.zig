@@ -92,9 +92,24 @@ const CheckedReload = struct {
 
 const Queued = struct { event: UiEvent, generation: ?u64, timestamp: u64 = 0 };
 
+pub const TestComponent = struct {
+    name: []const u8,
+    listens: bool,
+    props: []const u8 = &.{},
+
+    fn deinit(self: TestComponent, alloc: std.mem.Allocator) void {
+        alloc.free(self.name);
+        alloc.free(self.props);
+    }
+};
+
 pub const Engine = struct {
     // The interactive timeline lives on the UI thread. Only virtual time is stepped here.
     test_timeline: animation.Timeline = .{},
+    // Test drivers can opt into retaining the last native props. Production
+    // mounts and normal benchmarks never copy component data here.
+    test_components: ?std.AutoHashMapUnmanaged(ops.NodeId, TestComponent) = null,
+
     generation: u64 = 0,
     // Never reuse the epoch of a rejected VM. It may already have queued
     // storage changes or host events on the driver during initialization.
@@ -164,6 +179,11 @@ pub const Engine = struct {
         _ = std.c.pthread_mutex_unlock(&self.mu);
 
         self.test_timeline.deinit(self.alloc);
+        if (self.test_components) |*components| {
+            var it = components.valueIterator();
+            while (it.next()) |c| c.deinit(self.alloc);
+            components.deinit(self.alloc);
+        }
         self.sources.deinit(self.alloc);
         self.ui.deinit();
         self.core.deinit();
@@ -297,6 +317,28 @@ pub const Engine = struct {
                 for (self.core.animations.items) |packet| packet.deinit();
                 self.core.animations.clearRetainingCapacity();
             } else if (self.test_timeline.active()) self.test_timeline.tick(now);
+            if (self.test_components) |*components| {
+                for (batch.items) |item| switch (item) {
+                    .component => |update| switch (update.kind) {
+                        .native => {
+                            const name = try self.alloc.dupe(u8, update.data);
+                            errdefer self.alloc.free(name);
+                            if (try components.fetchPut(self.alloc, update.id, .{
+                                .name = name,
+                                .listens = update.ready_token != 0,
+                            })) |old| old.value.deinit(self.alloc);
+                        },
+                        .props, .animated_props => if (components.getPtr(update.id)) |c| {
+                            const next = try self.alloc.dupe(u8, update.data);
+                            self.alloc.free(c.props);
+                            c.props = next;
+                        },
+                        else => {},
+                    },
+                    .delete => |del| if (components.fetchRemove(del.id)) |old| old.value.deinit(self.alloc),
+                    else => {},
+                };
+            }
             if (self.test_timeline.hasBindings()) {
                 for (batch.items) |item| if (item == .delete) {
                     self.test_timeline.remove(item.delete.id);

@@ -1379,6 +1379,11 @@ if [[ -n "${NSH_ROOT:-}" ]]; then
   run_case "$tmp/list-events.tsx" --viewport 420x640 --expect-text "Ends: 0" \
     --expect-offset 'jump 200' --expect-text "Keys: k5,k6,k7" \
     --scroll-id 'jump 40' --expect-text "Keys: k1,k2,k3"
+  run_case "$NSH_ROOT/crates/nsh-testing/tests/testing/queries/NativeComponent.tsx" \
+    --expect-native-props 'wifi {"name":"acme.toggle","props":{"title":"Wi-Fi","checked":false}}' \
+    --expect-native-props 'missing null' --native-event 'wifi change {"checked":true}' --expect-text on \
+    --expect-native-props 'wifi {"name":"acme.toggle","props":{"checked":true,"title":"Wi-Fi"}}' \
+    --press Untitle --expect-native-props 'wifi {"name":"acme.toggle","props":{"checked":true}}'
   run_case "$NSH_ROOT/crates/nsh-testing/tests/testing/menus/App.tsx" \
     --expect-menu '{"path":["File","Save"],"disabled":true}' --key mod+s --expect-text "Chosen: nothing" \
     --focus-id field --fill-id 'field a' --key mod+e --expect-text "Chosen: nothing" \

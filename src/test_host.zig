@@ -49,7 +49,14 @@ pub fn expect(self: *Host, post: bool, raw: Bytes) !void {
 }
 
 // Order matters for arrays and the message history, but not object members.
-fn equal(a: Value, b: Value) bool {
+pub fn equal(a: Value, b: Value) bool {
+    // JS exposes a single number type. Compare integral floats exactly
+    // without rounding a potentially large integer to the nearest double.
+    if (a == .float and b == .integer) return equal(b, a);
+    if (a == .integer and b == .float) {
+        const n = b.float;
+        return n >= -0x1p63 and n < 0x1p63 and @trunc(n) == n and a.integer == @as(i64, @intFromFloat(n));
+    }
     if (std.meta.activeTag(a) != std.meta.activeTag(b)) return false;
     switch (a) {
         .object => |obj| {

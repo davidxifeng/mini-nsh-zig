@@ -24,6 +24,6 @@ mount(() => <View style={{width:200, height:300}}>
   <Text testID="remove" onPress={() => { title.set(undefined); level.set(9); }}>Remove</Text>
   <Text testID="toggle" onPress={() => show.set(!show())}>Toggle</Text>
   <Text testID="check" onPress={() => log.set(ref() == null ? "released" : "held")}>Check</Text>
-  <Empty style={{width:2, height:3}} />
+  <Empty testID="empty" style={{width:2, height:3}} />
   <Reserved style={{width:2, height:3}} />
 </View>);
