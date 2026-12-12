@@ -43,6 +43,18 @@ grep -q '3 binding errors' "$tmp/imports.err"
 run_case tests/compat/Exports.tsx --expect-text 'Exports checked' \
   --press 'Exports checked' --expect-text 'Native handler checked'
 run_case tests/compat/Fetch/App.tsx --expect-text "asset fetch passed"
+run_case tests/compat/Alerts/App.tsx --press-id queue --advance-ms 300 --expect-text Ready \
+  --answer-alert '{"title":"First","key":"return"}' --expect-text "Ready rename/Trip" \
+  --answer-alert '{"title":"Second","key":"return","expectDisabled":true}' \
+  --answer-alert '{"title":"Second","key":"escape"}' --expect-text "Ready rename/Trip stop/null" \
+  --answer-alert '{"title":"Third","key":"return"}' --expect-text "Ready rename/Trip stop/null keep/null" \
+  --press-id prompt --answer-alert '{"key":"return","expectDisabled":true}' \
+  --answer-alert '{"action":"rename","value":"大切なメモ"}' \
+  --expect-text "Ready rename/Trip stop/null keep/null rename/大切なメモ" \
+  --press-id prompt --answer-alert '{"key":"escape"}' --press-id discard --answer-alert '{"key":"escape"}' \
+  --press-id discard --answer-alert '{"key":"return","expectDisabled":true}' --answer-alert '{"action":"discard"}' \
+  --expect-text "Ready rename/Trip stop/null keep/null rename/大切なメモ cancel/ safe/null discard/null" \
+  --press-id queue
 run_case tests/compat/Resizable.tsx --viewport 801x360 \
   --adjust "label:Adjust sidebar width 200" --adjust "label:Resize editor and preview 300" \
   --expect-frame "nav 0 0 200 309" --expect-frame "workspace 201 0 600 309" \
@@ -323,6 +335,8 @@ run_reference() {
   while IFS= read -r line; do
     case "$line" in
       "tap id:case-$name"|'covers '*|'# '*|'') ;;
+      'tap text:'*) steps+=(--press "${line#tap text:}") ;;
+      'wait '*) steps+=(--advance-ms "${line#wait }") ;;
       'tap id:'*) steps+=(--press-id "${line#tap id:}") ;;
       'expect '*) steps+=(--expect-text "${line#expect }") ;;
       'absent '*) steps+=(--expect-absent "${line#absent }") ;;
@@ -387,5 +401,6 @@ if [[ -n "${NSH_ROOT:-}" ]]; then
   run_reference core-list-anchor App 9
   run_reference core-list-position App 6
   run_reference core-list-initial-end App 7
+  run_reference base-alert-dialog App 15 "$NSH_ROOT/tests/compat/cases/base"
   run_reference base-resizable App 66 "$NSH_ROOT/tests/compat/cases/base"
 fi

@@ -801,7 +801,7 @@ test "engine: a failed reload preserves state and a successful one replaces the 
             self.batches.deinit(self.alloc);
         }
         fn sink(self: *@This()) core.mount.MountSink {
-            return .{ .ptr = self, .vtable = &.{ .submit = submitImpl } };
+            return .{ .ptr = self, .vtable = &.{ .desktop = true, .submit = submitImpl } };
         }
         fn submitImpl(ptr: *anyopaque, batch: core.mount.MountBatch) void {
             const self: *@This() = @ptrCast(@alignCast(ptr));
@@ -821,8 +821,11 @@ test "engine: a failed reload preserves state and a successful one replaces the 
             const c: *@This() = @ptrCast(@alignCast(ptr));
             const qjs = try js.quickjs.QuickJsRuntime.init(c.alloc, &e.ui);
             errdefer qjs.deinit();
+            qjs.sink = e.sink;
             try qjs.evalModule("v1.js",
                 \\import { ROOT_ID, createText, insert, onPress, setText } from "nsh";
+                \\import { showAlert } from "nsh:rt";
+                \\showAlert(JSON.stringify({title:"old",actions:[{id:"ok",label:"OK",role:"default"}],sheet:false,cancelable:false}));
                 \\const t = createText("v1");
                 \\insert(ROOT_ID, t);
                 \\let n = 0;
@@ -834,6 +837,7 @@ test "engine: a failed reload preserves state and a successful one replaces the 
             const c: *@This() = @ptrCast(@alignCast(ptr));
             const qjs = try js.quickjs.QuickJsRuntime.init(c.alloc, &e.ui);
             errdefer qjs.deinit();
+            qjs.sink = e.sink;
             try qjs.evalModule("v2.js", code);
             return qjs;
         }
@@ -861,12 +865,16 @@ test "engine: a failed reload preserves state and a successful one replaces the 
     eng.postSurfaceEvent(0, .{ .press = 2 });
     eng.postReloadScriptCopy(
         \\import { ROOT_ID, createText, insert } from "nsh";
+        \\import { showAlert } from "nsh:rt";
+        \\showAlert(JSON.stringify({title:"failed",actions:[{id:"ok",label:"OK",role:"default"}],sheet:false,cancelable:false}));
         \\insert(ROOT_ID, createText("partial"));
         \\throw new Error("do not publish");
     );
     eng.postSurfaceEvent(0, .{ .press = 2 });
     eng.postReloadScriptCopy(
         \\import { ROOT_ID, createText, insert, onPress, setText } from "nsh";
+        \\import { showAlert } from "nsh:rt";
+        \\showAlert(JSON.stringify({title:"new",actions:[{id:"ok",label:"OK",role:"default"}],sheet:false,cancelable:false}));
         \\const t = createText("v2");
         \\insert(ROOT_ID, t);
         \\let n = 0;
@@ -877,8 +885,17 @@ test "engine: a failed reload preserves state and a successful one replaces the 
     eng.stopThread();
 
     var seen: usize = 0;
+    var alerts: u64 = 0;
     const expected = [_][]const u8{ "v1", "n=1", "n=2", "v2", "new=1" };
     for (rsink.batches.items) |batch| {
+        // Outstanding promises belong to their VM. The failed candidate
+        // must not publish its alert or steal the live generation's reply.
+        for (batch.commands) |command| {
+            try testing.expect(command.op == .alert);
+            try testing.expectEqual(alerts, batch.generation);
+            try testing.expect(std.mem.indexOf(u8, command.value, if (alerts == 0) "\"old\"" else "\"new\"") != null);
+            alerts += 1;
+        }
         for (batch.items) |item| if (item == .text) {
             try testing.expect(seen < expected.len);
             try testing.expectEqualStrings(expected[seen], item.text.content);
@@ -887,6 +904,7 @@ test "engine: a failed reload preserves state and a successful one replaces the 
         };
     }
     try testing.expectEqual(expected.len, seen);
+    try testing.expectEqual(2, alerts);
 }
 
 test "QuickJS: exceptions are consumed at the turn boundary and later presses still work" {

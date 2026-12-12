@@ -3,7 +3,7 @@
 const std = @import("std");
 const Bytes = []const u8;
 
-pub const Op = enum(u8) { write_text, write_item, read_text, has_text, read_files, open_url, write_image, has_image, read_image, pick_files, pick_images };
+pub const Op = enum(u8) { write_text, write_item, read_text, has_text, read_files, open_url, write_image, has_image, read_image, pick_files, pick_images, alert };
 pub const Request = struct {
     id: u64,
     op: Op,

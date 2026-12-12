@@ -595,6 +595,33 @@ declare module "nsh/base" {
   export function Tab(props: TabProps): JSX.Element;
   export function RadioGroup(props: RadioGroupProps): JSX.Element;
   export function Radio(props: RadioProps): JSX.Element;
+  export type AlertDialogRole = "default" | "cancel" | "destructive";
+  export type AlertDialogPresentation = "alert" | "actionSheet";
+  export interface AlertDialogAction {
+    id: string;
+    label: string;
+    role?: AlertDialogRole;
+  }
+  export interface AlertDialogInput {
+    defaultValue?: string;
+    placeholder?: string | null;
+    selectTextOnFocus?: boolean;
+    required?: boolean;
+  }
+  export interface AlertDialogOptions {
+    title?: string | null;
+    description?: string | null;
+    actions: readonly AlertDialogAction[];
+    presentation?: AlertDialogPresentation;
+    closeOnEscape?: boolean | null;
+    closeOnBackdropPress?: boolean | null;
+    input?: AlertDialogInput | null;
+  }
+  export interface AlertDialogResult {
+    action: string | null;
+    value: string | null;
+  }
+  export const AlertDialog: { show(options: AlertDialogOptions): Promise<AlertDialogResult> };
   export type ResizeHandleState = "idle" | "hovered" | "pressed" | "dragging";
   export interface ResizeHandleContext {
     index: number;

@@ -1,5 +1,8 @@
 const core = @import("mini_nsh").core;
 
+extern fn macos_alert(session: *?*anyopaque, surface: *anyopaque, data: [*]const u8, len: usize, ctx: *const Context, callback: Answer) void;
+extern fn macos_alert_close(session: *anyopaque) void;
+extern fn macos_alert_test(session: *anyopaque, data: [*]const u8, len: usize) u8;
 extern fn macos_pick(session: *?*anyopaque, surface: ?*anyopaque, private: bool, images: bool, options: [*]const u8, len: usize, paths: [*]const [*:0]const u8, count: usize, ctx: *const Context) void;
 extern fn macos_picker_cancel(session: *anyopaque) void;
 extern fn macos_picker_close(session: *anyopaque) void;
@@ -41,12 +44,29 @@ pub const Service = struct {
     private: bool,
     surface: ?*anyopaque = null,
     picker: ?*anyopaque = null,
+    alerts: ?*anyopaque = null,
     generation: u64 = 0,
     samples: []const [*:0]const u8 = &.{},
     item: ?*anyopaque = null,
     queue: ?*anyopaque = null,
 
+    pub fn answerAlert(self: *Service, json: []const u8) !bool {
+        if (!self.private) return error.OffscreenRequired;
+        const session = self.alerts orelse return error.NoPendingAlert;
+        return switch (macos_alert_test(session, json.ptr, json.len)) {
+            1 => true,
+            2 => false, // verified a disabled button
+            else => error.InvalidAlertAnswer,
+        };
+    }
+
+    fn closeAlerts(self: *Service) void {
+        if (self.alerts) |session| macos_alert_close(session);
+        self.alerts = null;
+    }
+
     pub fn drain(self: *Service) void {
+        self.closeAlerts();
         if (self.picker) |picker| macos_picker_close(picker);
         self.picker = null;
         macos_finish_image_reads(self.queue);
@@ -62,10 +82,17 @@ pub const Service = struct {
     pub fn apply(self: *Service, engine: *core.engine.Engine, batch: *const core.mount.MountBatch) void {
         if (self.generation != batch.generation) {
             self.generation = batch.generation;
+            self.closeAlerts();
             if (self.picker) |picker| macos_picker_cancel(picker);
         }
         for (batch.commands) |cmd| {
             var ctx = Context{ .engine = engine, .generation = batch.generation, .id = cmd.id };
+            if (cmd.op == .alert) {
+                // A windowless engine has no user to answer. Keep the
+                // promise pending until runtime teardown as in NSH.
+                if (self.surface) |surface| macos_alert(&self.alerts, surface, cmd.value.ptr, cmd.value.len, &ctx, Context.reply);
+                continue;
+            }
             if (cmd.op == .pick_files or cmd.op == .pick_images) {
                 macos_pick(&self.picker, self.surface, self.private, cmd.op == .pick_images, cmd.value.ptr, cmd.value.len, self.samples.ptr, self.samples.len, &ctx);
                 continue;

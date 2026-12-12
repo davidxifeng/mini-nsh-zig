@@ -2222,6 +2222,7 @@ static const JSCFunctionListEntry nsh_rt_module_funcs[] = {
     JS_CFUNC_DEF("systemInfo", 1, js_system_info),
     JS_CFUNC_DEF("configureWindow", 8, js_configure_window),
     JS_CFUNC_DEF("slider", 7, js_slider),
+    JS_CFUNC_MAGIC_DEF("showAlert", 1, desktop_call, SHOW_ALERT),
     JS_CFUNC_DEF("splitter", 5, js_splitter),
     JS_CFUNC_DEF("resizePanels", 3, js_resize_panels),
     JS_CFUNC_DEF("displaySnapshot", 0, js_display_snapshot),

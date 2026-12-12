@@ -2,7 +2,7 @@
 // Bind only host properties a control actually uses. Never spread children
 // into the view or read their getters twice.
 import { createView, createText, effect, context, signal, cleanup } from "nsh";
-import { bindProp, element, prop, insert, slider, each, resizePanels, splitter } from "nsh:rt";
+import { bindProp, element, prop, insert, slider, each, resizePanels, splitter, showAlert } from "nsh:rt";
 
 function forward(node, props, key) {
   const d = Object.getOwnPropertyDescriptor(props, key);
@@ -392,3 +392,33 @@ export function ResizablePanelGroup(props) {
   group.mount(node);
   return node;
 }
+
+// Copy the platform request before crossing threads. Resolve with the
+// application id even when AppKit reorders buttons by role.
+export const AlertDialog = {
+  async show(options) {
+    const {title, description, actions, presentation = "alert", input} = options;
+    if (!Array.isArray(actions) || !actions.length) throw TypeError("AlertDialog.show: `actions` is empty");
+    if (!["alert","actionSheet"].includes(presentation)) throw TypeError("Invalid presentation");
+    const sheet = presentation === "actionSheet";
+    if (sheet && input != null) throw TypeError("AlertDialog.show: `input` needs `presentation: \"alert\"`");
+    const text = value => {
+      if (typeof value !== "string") throw TypeError("Expected alert text");
+      return value;
+    };
+    const buttons = Array.from(actions, ({id,label,role = "default"}) => {
+      if (!["default","destructive","cancel"].includes(role)) throw TypeError("Invalid alert role");
+      return {id:text(id),label:text(label),role};
+    });
+    return showAlert(JSON.stringify({
+      title:title == null ? undefined : text(title),
+      description:description == null ? undefined : text(description),
+      actions:buttons, sheet,
+      input:input == null ? undefined : {
+        defaultValue:text(input.defaultValue ?? ""),
+        placeholder:input.placeholder == null ? undefined : text(input.placeholder),
+        required:!!input.required, selectTextOnFocus:!!input.selectTextOnFocus
+      }
+    }));
+  }
+};

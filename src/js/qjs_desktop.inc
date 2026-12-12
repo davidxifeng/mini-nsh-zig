@@ -1,6 +1,6 @@
 // Operation numbers match core/desktop.zig. All JS references stay on the
 // engine thread, including while waiting for AppKit to answer.
-enum { CLIP_TEXT, CLIP_ITEM, CLIP_READ, CLIP_HAS, CLIP_FILES, OPEN_URL, CLIP_WRITE_IMAGE, CLIP_HAS_IMAGE, CLIP_IMAGE, PICK_FILES, PICK_IMAGES };
+enum { CLIP_TEXT, CLIP_ITEM, CLIP_READ, CLIP_HAS, CLIP_FILES, OPEN_URL, CLIP_WRITE_IMAGE, CLIP_HAS_IMAGE, CLIP_IMAGE, PICK_FILES, PICK_IMAGES, SHOW_ALERT };
 static JSValue picker_result(JSContext *ctx, void *pick);
 typedef struct {
     JSContext *ctx;
@@ -52,9 +52,9 @@ void qjs_desktop_finish(DesktopPromise *p, int status, const char *data, size_t 
             case CLIP_TEXT: case CLIP_ITEM: value = JS_NewString(ctx, status ? "written" : "failed"); break;
             case CLIP_READ: value = JS_NewStringLen(ctx, data, len); break;
             case CLIP_HAS: case CLIP_HAS_IMAGE: value = JS_NewBool(ctx, status); break;
-            case CLIP_FILES: {
+            case SHOW_ALERT: case CLIP_FILES: {
                 char *json = js_strndup(ctx, data, len);
-                value = json ? JS_ParseJSON(ctx, json, len, "<clipboard>") : JS_EXCEPTION;
+                value = json ? JS_ParseJSON(ctx, json, len, p->op == SHOW_ALERT ? "<alert>" : "<clipboard>") : JS_EXCEPTION;
                 js_free(ctx, json);
                 break;
             }

@@ -354,6 +354,21 @@ mount(() => <View>
 </View>);
 """, ["--expect-text", "Save", "--press-id", "save", "--expect-text", "Saved", "--expect-absent", "Save"],
           lambda root: copy(root, "sakura", "nsh.json", "theme.json", "src/ui/Button.tsx", "src/ui/Icon.tsx", "src/ui/Progress.tsx"))
+    probe(directory, "sakura-confirm", """
+import { mount, signal, Text, View } from "nsh";
+import { confirmDestructive } from "./src/ui/alert";
+const decision = signal("Pending");
+mount(() => <View>
+  <Text testID="ask" onPress={async () => {
+    const answer = await confirmDestructive({title:"Delete draft?",confirmLabel:"Delete"});
+    decision.set(answer ? "Confirmed" : "Cancelled");
+  }}>Ask</Text>
+  <Text>{decision()}</Text>
+</View>);
+""", ["--press-id", "ask", "--expect-text", "Pending",
+      "--answer-alert", '{"title":"Delete draft?","key":"escape"}', "--expect-text", "Cancelled",
+      "--press-id", "ask", "--answer-alert", '{"action":"confirm"}', "--expect-text", "Confirmed"],
+          lambda root: copy(root, "sakura", "nsh.json", "theme.json", "src/ui/alert.ts"))
     probe(directory, "sakura-theme", """
 import { mount, setColorScheme, token, View, Text } from "nsh";
 import { applyAsistHoloTheme, restoreSakuraTheme } from "./src/data/asistHoloThemes";
