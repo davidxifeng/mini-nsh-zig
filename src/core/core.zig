@@ -138,6 +138,8 @@ pub const Core = struct {
     desktop_reply: ?struct { ptr: *anyopaque, run: *const fn (*anyopaque, @import("desktop.zig").Reply) void } = null,
     key_command: ?struct { ptr: *anyopaque, run: *const fn (*anyopaque, u32) void } = null,
     fixed_viewport: bool = false,
+    displays: []const u8 = &.{},
+    display_signal: ?@import("reactive.zig").Signal(u64) = null,
     titlebar_inset: f32 = 0,
     motion_signal: ?@import("reactive.zig").Signal(bool) = null,
     reader_signal: ?@import("reactive.zig").Signal(bool) = null,
@@ -199,6 +201,14 @@ pub const Core = struct {
         return @as(u8, @intFromBool(self.theme.reduce_motion)) | (@as(u8, @intFromBool(self.screen_reader)) << 1);
     }
 
+    pub fn setDisplays(self: *Core, json: []const u8) !void {
+        if (std.mem.eql(u8, self.displays, json)) return;
+        const copy = try self.alloc.dupe(u8, json);
+        self.alloc.free(self.displays);
+        self.displays = copy;
+        if (self.display_signal) |sig| sig.set(sig.getUntracked() +% 1);
+    }
+
     pub fn setAccessibility(self: *Core, flags: u8) void {
         const reduced = flags & 1 != 0;
         if (self.theme.reduce_motion != reduced) {
@@ -248,6 +258,7 @@ pub const Core = struct {
     }
 
     pub fn deinit(self: *Core) void {
+        self.alloc.free(self.displays);
         self.members.deinit(self.alloc);
         self.theme.deinit();
         var names = self.themed.valueIterator();

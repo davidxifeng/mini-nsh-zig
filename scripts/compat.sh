@@ -163,6 +163,9 @@ run_case tests/compat/Each.tsx --expect-text 'Row 1 A 0' --press-id swap \
 run_case tests/compat/Branch.tsx --expect-text 'Instance 1 A' --press-id replace --expect-text 'Instance 1 B' \
   --expect-text 'Removed 0' --press-id clear --expect-text Empty --expect-text 'Removed 1' \
   --press-id replace --expect-text 'Instance 2 B' --expect-absent Empty
+run_case tests/compat/Displays.tsx --expect-text offline --display 1440x900 --expect-text "corner 1216,716" \
+  --resize 800x600 --display 1440x900 --expect-text "Changes 2" --display 1280x720 --expect-text "corner 1056,536" \
+  --display none --expect-text offline --expect-text "Changes 4"
 run_case tests/compat/DesktopWindow.tsx --expect-window-title Studio --expect-text 'main 1180x760 48' \
   --resize 900x600 --expect-text 'main 900x600 48' --press-id rename --expect-window-title Project \
   --press-id system --expect-text 'main 900x600 0' --expect-window-title Editor

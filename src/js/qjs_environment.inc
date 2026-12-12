@@ -2,6 +2,13 @@
 #include <sys/sysctl.h>
 #endif
 
+extern const char *nsh_displays(void *userdata, size_t *len);
+static JSValue js_display_snapshot(JSContext *ctx, JSValue self, int argc, JSValue *argv) {
+    size_t len;
+    const char *s = nsh_displays(get_rt(ctx)->userdata, &len);
+    return JS_NewStringLen(ctx, s, len);
+}
+
 extern bool nsh_accessibility(void *userdata, uint8_t reader);
 
 static JSValue js_reduce_motion(JSContext *ctx, JSValue self, int argc, JSValue *argv) {

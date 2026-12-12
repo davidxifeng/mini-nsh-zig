@@ -108,6 +108,7 @@ struct NshMacSurface {
     void* userdata;
     id keyMonitor;
     uint8_t accessibility;
+    NshMacDisplaysCb on_displays;
     NshMacAccessibilityCb on_accessibility;
     NshMacKeyCb on_key;
     NshMacPressCb on_press;
@@ -124,6 +125,62 @@ struct NshMacSurface {
 @property (nonatomic, assign) NshMacSurface* surface;
 @end
 
+// NSH measures from the upper left of the primary display in points.
+static NSDictionary *screenBounds(NSRect r, CGFloat primaryHeight) {
+    return @{@"origin": @{@"x": @(NSMinX(r)), @"y": @(primaryHeight - NSMaxY(r))},
+             @"size": @{@"width": @(NSWidth(r)), @"height": @(NSHeight(r))}};
+}
+
+static NSString *screenIdentifier(NSScreen *screen) {
+    NSNumber *number = screen.deviceDescription[@"NSScreenNumber"];
+    if (!number) return @"0000000000000000";
+    CGDirectDisplayID display = number.unsignedIntValue;
+    uint32_t serial = CGDisplaySerialNumber(display);
+    char name[64];
+    snprintf(name, sizeof(name), "%x:%x:%s%x", CGDisplayVendorNumber(display), CGDisplayModelNumber(display),
+             serial ? "" : "unit", serial ? serial : CGDisplayUnitNumber(display));
+    uint64_t hash = UINT64_C(0xcbf29ce484222325);
+    for (const char *p = name; *p; ++p) hash = (hash ^ (uint8_t)*p) * UINT64_C(0x100000001b3);
+    return [NSString stringWithFormat:@"%016llx", (unsigned long long)hash];
+}
+
+static void reportDisplays(NshMacSurface *surface, BOOL initial) {
+    if (!surface || !surface->on_displays) return;
+    NSArray<NSScreen *> *screens = NSScreen.screens;
+    CGFloat height = NSHeight(screens.firstObject.frame);
+    NSMutableArray *items = [NSMutableArray arrayWithCapacity:screens.count];
+    for (NSScreen *screen in screens) {
+        NSRect bounds = screen.frame;
+        NSArray *cutouts = @[];
+        NSInteger rate = 0;
+        if (@available(macOS 12.0, *)) {
+            rate = screen.maximumFramesPerSecond;
+            NSRect left = screen.auxiliaryTopLeftArea, right = screen.auxiliaryTopRightArea;
+            CGFloat top = screen.safeAreaInsets.top;
+            CGFloat gap = NSWidth(bounds) - NSWidth(left) - NSWidth(right);
+            if (!NSIsEmptyRect(left) && !NSIsEmptyRect(right) && top > 0 && gap > 0) {
+                NSRect notch = NSMakeRect(NSMinX(bounds) + NSWidth(left), NSMaxY(bounds) - top, gap, top);
+                cutouts = @[screenBounds(notch, height)];
+            }
+        }
+        [items addObject:@{@"id": screenIdentifier(screen), @"name": screen.localizedName,
+            @"bounds": screenBounds(bounds, height), @"visibleBounds": screenBounds(screen.visibleFrame, height),
+            @"primary": @(NSEqualPoints(bounds.origin, NSZeroPoint)), @"scaleFactor": @(screen.backingScaleFactor),
+            @"refreshRate": rate > 0 ? @(rate) : NSNull.null, @"cutouts": cutouts}];
+    }
+    NSData *json = [NSJSONSerialization dataWithJSONObject:items options:NSJSONWritingSortedKeys error:nil];
+    if (json) surface->on_displays(surface->userdata, json.bytes, json.length, initial);
+}
+
+void macos_observe_displays(NshMacSurface *surface, NshMacDisplaysCb handler) {
+    surface->on_displays = handler;
+    if (!surface->offscreen) {
+        [NSNotificationCenter.defaultCenter addObserver:surface->delegate selector:@selector(displaysChanged:)
+            name:NSApplicationDidChangeScreenParametersNotification object:nil];
+    }
+    reportDisplays(surface, YES);
+}
+
 static char voiceOverContext;
 static uint8_t accessibilityFlags(void) {
     NSWorkspace *workspace = NSWorkspace.sharedWorkspace;
@@ -132,6 +189,9 @@ static uint8_t accessibilityFlags(void) {
 }
 
 @implementation NshWindowDelegate
+- (void)displaysChanged:(NSNotification*)notification {
+    dispatch_async(dispatch_get_main_queue(), ^{ reportDisplays(self.surface, NO); });
+}
 - (void)accessibilityChanged:(NSNotification*)notification {
     // KVO can arrive on another thread. Only look up the surface on main.
     dispatch_async(dispatch_get_main_queue(), ^{
@@ -651,6 +711,11 @@ uint8_t macos_observe_accessibility(NshMacSurface* surface, NshMacAccessibilityC
 
 void macos_surface_destroy(NshMacSurface* surface) {
     if (!surface) return;
+    if (surface->on_displays) {
+        [NSNotificationCenter.defaultCenter removeObserver:surface->delegate
+            name:NSApplicationDidChangeScreenParametersNotification object:nil];
+        surface->on_displays = NULL;
+    }
     if (surface->on_accessibility) {
         NSWorkspace *workspace = NSWorkspace.sharedWorkspace;
         [workspace.notificationCenter removeObserver:surface->delegate

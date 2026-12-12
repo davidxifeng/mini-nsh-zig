@@ -123,6 +123,8 @@ echo "== offscreen controls, accessibility and private desktop services =="
   --focus-id a --key down --key right \
   --expect-label "track 当前模式 b" --expect-text "Selected b calls 0" --expect-frame "indicator:track 56 2 40 28" \
   --focus-id radio-b --key down --expect-text "Selected a calls 1" --key up --expect-text "Selected b calls 2"
+"$app" --smoke-test --tsx tests/compat/Displays.tsx --expect-text connected \
+  --display 1280x720 --expect-text "corner 1056,536" --display none --expect-text offline
 "$app" --smoke-test --tsx tests/compat/Environment.tsx --reduce-motion on --screen-reader on \
   --expect-text "still 2 reader 2" --expect-frame "tile 0 0 32 16"
 "$app" --smoke-test --tsx tests/compat/DesktopServices/App.tsx --await-native 2500 --expect-text "services passed"

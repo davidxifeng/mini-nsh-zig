@@ -1,9 +1,11 @@
 // Compiled into the project graph only when an app imports nsh/desktop.
 // The main window exists implicitly for mount(() => <View .../>).
-import { effect, signal, untracked } from "nsh";
-import { configureWindow, titleBarInset } from "nsh:rt";
+import { computed, effect, signal, untracked } from "nsh";
+import { displaySnapshot, configureWindow, titleBarInset } from "nsh:rt";
 
 export const isAvailable = true;
+// Share the same display objects until the platform reports a change.
+export const displays = computed(() => JSON.parse(displaySnapshot()));
 let attributes = {};
 let declared = false;
 let id = "main";

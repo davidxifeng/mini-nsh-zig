@@ -41,6 +41,7 @@ const macos_c = struct {
         on_scroll: NshMacScrollCb,
         on_resize: NshMacResizeCb,
     ) ?*NshMacSurface;
+    extern fn macos_observe_displays(surface: *NshMacSurface, handler: *const fn (?*anyopaque, [*]const u8, usize, u8) callconv(.c) void) void;
     extern fn macos_observe_accessibility(surface: *NshMacSurface, handler: *const fn (?*anyopaque, u8) callconv(.c) void) u8;
     extern fn macos_surface_destroy(surface: *NshMacSurface) void;
     extern fn macos_view_create(surface: *NshMacSurface, node_id: u32, tag: u8) void;
@@ -184,6 +185,7 @@ pub const MacosBackend = struct {
         eng.core.paced_lists = !self.offscreen;
         eng.core.titlebar_inset = macos_c.macos_titlebar_inset(self.surface);
         self.engine_ptr = eng;
+        macos_c.macos_observe_displays(self.surface, onDisplays);
         if (!self.offscreen) eng.core.setAccessibility(macos_c.macos_observe_accessibility(self.surface, onAccessibility));
     }
 
@@ -425,6 +427,17 @@ pub const MacosBackend = struct {
     fn onActiveCb(userdata: ?*anyopaque, node_id: u32, pressed: u8) callconv(.c) void {
         const self: *MacosBackend = @ptrCast(@alignCast(userdata.?));
         if (self.engine_ptr) |eng| eng.postSurfaceEvent(self.generation, .{ .active = .{ .id = node_id, .pressed = pressed != 0 } });
+    }
+
+    fn onDisplays(userdata: ?*anyopaque, ptr: [*]const u8, len: usize, initial: u8) callconv(.c) void {
+        const self: *MacosBackend = @ptrCast(@alignCast(userdata.?));
+        const engine = self.engine_ptr orelse return;
+        if (initial != 0) {
+            // attachEngine runs before the engine thread starts.
+            engine.core.setDisplays(ptr[0..len]) catch {};
+        } else {
+            engine.postEvent(.{ .displays = engine.alloc.dupe(u8, ptr[0..len]) catch return });
+        }
     }
 
     fn onAccessibility(userdata: ?*anyopaque, flags: u8) callconv(.c) void {

@@ -10,6 +10,7 @@ pub const Step = union(enum) {
     key: []const u8,
     reduce_motion: []const u8,
     screen_reader: []const u8,
+    display: []const u8,
     repeat_key: []const u8,
     press: []const u8,
     press_id: []const u8,
@@ -45,6 +46,7 @@ pub const Step = union(enum) {
         if (std.mem.eql(u8, arg, "--advance-ms")) return .advance_ms;
         if (std.mem.eql(u8, arg, "--key")) return .key;
         if (std.mem.eql(u8, arg, "--reduce-motion")) return .reduce_motion;
+        if (std.mem.eql(u8, arg, "--display")) return .display;
         if (std.mem.eql(u8, arg, "--screen-reader")) return .screen_reader;
         if (std.mem.eql(u8, arg, "--repeat-key")) return .repeat_key;
         if (std.mem.eql(u8, arg, "--press")) return .press;
@@ -164,6 +166,20 @@ pub const Plan = struct {
             if (step == .expect_window_title) {
                 if (native) |surface| if (!surface.titleMatches(label)) return error.NativeWindowTitleMismatch;
                 if (!std.mem.eql(u8, label, eng.core.window.title orelse return error.NoWindowTitle)) return error.WindowTitleMismatch;
+                continue;
+            }
+            if (step == .display) {
+                const snapshot: ?[]u8 = if (std.mem.eql(u8, label, "none")) null else json: {
+                    const sep = std.mem.indexOfScalar(u8, label, 'x') orelse return error.InvalidDisplay;
+                    const w = try std.fmt.parseInt(u16, label[0..sep], 10);
+                    const h = try std.fmt.parseInt(u16, label[sep + 1 ..], 10);
+                    if (w == 0 or h == 0) return error.InvalidDisplay;
+                    const rect = .{ .origin = .{ .x = 0, .y = 0 }, .size = .{ .width = w, .height = h } };
+                    break :json try std.json.Stringify.valueAlloc(eng.alloc, .{.{ .id = "0000000000000001", .name = "Virtual", .primary = true, .scaleFactor = 1, .refreshRate = 60, .bounds = rect, .visibleBounds = rect, .cutouts = [_]@TypeOf(rect){} }}, .{});
+                };
+                defer if (snapshot) |bytes| eng.alloc.free(bytes);
+                _ = try eng.stepEvent(.{ .displays = snapshot orelse "[]" });
+                if (runtime) |rt| try rt.checkCallbacks();
                 continue;
             }
             if (step == .resize) {

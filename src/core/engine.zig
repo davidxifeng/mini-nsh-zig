@@ -23,6 +23,7 @@ pub const UiEvent = union(enum) {
     timer,
     native_ready: u64,
     desktop_reply: @import("desktop.zig").Reply,
+    displays: []const u8,
     accessibility: u8,
     key_command: u32,
     press: ops.NodeId,
@@ -251,6 +252,7 @@ pub const Engine = struct {
 
     fn freeEvent(self: *Engine, ev: UiEvent) void {
         switch (ev) {
+            .displays => |json| self.alloc.free(json),
             .desktop_reply => |reply| self.alloc.free(reply.value),
             .build_error => |text| self.alloc.free(text),
             .input_change => |ic| self.alloc.free(ic.text),
@@ -340,6 +342,7 @@ pub const Engine = struct {
             const next = try Engine.init(driver.alloc, self.engine.core.viewport, driver.text_engine, driver.sink);
             errdefer next.deinit();
             next.core.paced_lists = driver.core.paced_lists;
+            try next.core.setDisplays(self.engine.core.displays);
             next.core.setAccessibility(self.engine.core.accessibilityFlags());
             next.core.titlebar_inset = driver.core.titlebar_inset;
             next.core.fixed_viewport = code != null or driver.core.fixed_viewport;
@@ -477,6 +480,7 @@ pub const Engine = struct {
     fn handleEventWithHooks(self: *Engine, ev: UiEvent, hook_script_ptr: ?*anyopaque, timestamp: u64) void {
         switch (ev) {
             .desktop_reply => |reply| if (self.core.desktop_reply) |hook| hook.run(hook.ptr, reply),
+            .displays => |json| self.core.setDisplays(json) catch {},
             .accessibility => |flags| self.core.setAccessibility(flags),
             .key_command => |id| if (self.core.key_command) |hook| hook.run(hook.ptr, id),
             .native_ready => |id| if (self.core.native_poll) |hook| hook.run(hook.ptr, id),
