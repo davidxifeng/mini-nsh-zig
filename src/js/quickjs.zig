@@ -7,6 +7,7 @@
 //!   and push `ops.Op` directly into `Core.pushOp(...)` with ZERO JSON serialization.
 
 const std = @import("std");
+const project = @import("project.zig");
 const core = @import("../core/root.zig");
 const ops = core.ops;
 const reactive = core.reactive;
@@ -255,6 +256,7 @@ pub const QuickJsRuntime = struct {
     }
 
     pub fn evalBytecode(self: *QuickJsRuntime, bytes: []const u8) !void {
+        if (project.isProject(bytes)) return project.eval(self.alloc, self.qjs, bytes);
         var err_buf: [512]u8 = undefined;
         const rc = qjs_rt_eval_bytecode(self.qjs, bytes.ptr, bytes.len, &err_buf, err_buf.len);
         if (rc != 0) {

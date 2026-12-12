@@ -1485,8 +1485,41 @@ static int nsh_module_init(JSContext* ctx, JSModuleDef* m) {
     return JS_SetModuleExportList(ctx, m, nsh_module_funcs, sizeof(nsh_module_funcs) / sizeof(nsh_module_funcs[0]));
 }
 
+static char* project_normalize(JSContext* ctx, const char* base, const char* request, void* opaque) {
+    if (!strcmp(request, "nsh") || !strcmp(request, "nsh:rt")) return js_strdup(ctx, request);
+    NshModules* modules = opaque;
+    const char* name = modules->resolve(modules->userdata, base, request);
+    if (name) return js_strdup(ctx, name);
+    JS_ThrowReferenceError(ctx, "Cannot resolve '%s' from '%s'", request, base);
+    return NULL;
+}
+
+// QuickJS discovers static imports and re-exports recursively and caches by normalized name.
+// Serialize every module separately because JS_WriteObject only writes one module.
+static JSValue project_module(JSContext* ctx, NshModules* modules, const char* name) {
+    size_t len = 0;
+    const uint8_t* data = modules->load(modules->userdata, name, &len);
+    if (!data) return JS_ThrowReferenceError(ctx, "Cannot load '%s'", name);
+    if (!modules->save) return JS_ReadObject(ctx, data, len, JS_READ_OBJ_BYTECODE);
+
+    JSValue obj = JS_Eval(ctx, (const char*)data, len, name, JS_EVAL_TYPE_MODULE | JS_EVAL_FLAG_COMPILE_ONLY);
+    if (JS_IsException(obj)) return obj;
+    size_t size;
+    uint8_t* bytes = JS_WriteObject(ctx, &size, obj, JS_WRITE_OBJ_BYTECODE);
+    if (!bytes) {
+        JS_FreeValue(ctx, obj);
+        return JS_EXCEPTION;
+    }
+    int rc = modules->save(modules->userdata, name, bytes, size);
+    js_free(ctx, bytes);
+    if (rc) {
+        JS_FreeValue(ctx, obj);
+        return JS_ThrowInternalError(ctx, "Cannot store '%s'", name);
+    }
+    return obj;
+}
+
 static JSModuleDef* nsh_module_loader(JSContext* ctx, const char* module_name, void* opaque) {
-    (void)opaque;
     if (strcmp(module_name, "nsh") == 0) {
         JSModuleDef* m = JS_NewCModule(ctx, "nsh", nsh_module_init);
         if (!m) return NULL;
@@ -1499,8 +1532,34 @@ static JSModuleDef* nsh_module_loader(JSContext* ctx, const char* module_name, v
         JS_AddModuleExportList(ctx, m, nsh_rt_module_funcs, sizeof(nsh_rt_module_funcs) / sizeof(nsh_rt_module_funcs[0]));
         return m;
     }
+    if (opaque) {
+        JSValue obj = project_module(ctx, opaque, module_name);
+        if (JS_IsException(obj)) return NULL;
+        // The context retains a reference in its loaded module table.
+        JSModuleDef* m = JS_VALUE_GET_PTR(obj);
+        JS_FreeValue(ctx, obj);
+        return m;
+    }
     JS_ThrowReferenceError(ctx, "Unsupported module '%s' (mini-nsh-zig exposes 'nsh' and 'nsh:rt')", module_name);
     return NULL;
+}
+
+int qjs_compile_project(NshModules* modules, const char* entry, char* err, size_t cap) {
+    JSRuntime* vm = JS_NewRuntime();
+    if (!vm) return -1;
+    JS_SetMemoryLimit(vm, 32 * 1024 * 1024);
+    JS_SetModuleLoaderFunc(vm, project_normalize, nsh_module_loader, modules);
+    JSContext* ctx = JS_NewContext(vm);
+    int rc = -1;
+    if (ctx) {
+        JSValue obj = project_module(ctx, modules, entry);
+        if (JS_IsException(obj)) write_err(ctx, err, cap);
+        else rc = 0;
+        JS_FreeValue(ctx, obj);
+        JS_FreeContext(ctx);
+    }
+    JS_FreeRuntime(vm);
+    return rc;
 }
 
 NshQjsRuntime* qjs_rt_create(const NshJsHostCallbacks* cbs, void* userdata, size_t mem_limit_bytes) {
@@ -1629,6 +1688,42 @@ void qjs_rt_free_bytecode(uint8_t* buf) {
     free(buf);
 }
 
+static int eval_object(NshQjsRuntime* rt, JSValue obj, char* err_buf, size_t err_buf_len) {
+    if (JS_IsException(obj)) {
+        write_err(rt->ctx, err_buf, err_buf_len);
+        return -1;
+    }
+    if (JS_VALUE_GET_TAG(obj) == JS_TAG_MODULE) {
+        if (JS_ResolveModule(rt->ctx, obj) < 0) {
+            JS_FreeValue(rt->ctx, obj);
+            write_err(rt->ctx, err_buf, err_buf_len);
+            return -1;
+        }
+    }
+    JSValue res = JS_EvalFunction(rt->ctx, obj);
+    if (JS_IsException(res)) {
+        write_err(rt->ctx, err_buf, err_buf_len);
+        return -1;
+    }
+    qjs_rt_drain_jobs(rt);
+    if (JS_PromiseState(rt->ctx, res) == JS_PROMISE_REJECTED) {
+        JS_Throw(rt->ctx, JS_PromiseResult(rt->ctx, res));
+        JS_FreeValue(rt->ctx, res);
+        write_err(rt->ctx, err_buf, err_buf_len);
+        return -1;
+    }
+    JS_FreeValue(rt->ctx, res);
+    return 0;
+}
+
+int qjs_rt_eval_project(NshQjsRuntime* rt, NshModules* modules, const char* entry, char* err, size_t cap) {
+    JS_SetModuleLoaderFunc(rt->js_rt, project_normalize, nsh_module_loader, modules);
+    JSValue obj = project_module(rt->ctx, modules, entry);
+    int rc = eval_object(rt, obj, err, cap);
+    JS_SetModuleLoaderFunc(rt->js_rt, NULL, nsh_module_loader, NULL);
+    return rc;
+}
+
 int qjs_rt_eval_bytecode(
     NshQjsRuntime* rt,
     const uint8_t* bytes,
@@ -1648,25 +1743,7 @@ int qjs_rt_eval_bytecode(
     }
 
     JSValue obj = JS_ReadObject(rt->ctx, bytes + 8, len - 8, JS_READ_OBJ_BYTECODE);
-    if (JS_IsException(obj)) {
-        write_err(rt->ctx, err_buf, err_buf_len);
-        return -1;
-    }
-    if (JS_VALUE_GET_TAG(obj) == JS_TAG_MODULE) {
-        if (JS_ResolveModule(rt->ctx, obj) < 0) {
-            JS_FreeValue(rt->ctx, obj);
-            write_err(rt->ctx, err_buf, err_buf_len);
-            return -1;
-        }
-    }
-    JSValue res = JS_EvalFunction(rt->ctx, obj);
-    if (JS_IsException(res)) {
-        write_err(rt->ctx, err_buf, err_buf_len);
-        return -1;
-    }
-    JS_FreeValue(rt->ctx, res);
-    qjs_rt_drain_jobs(rt);
-    return 0;
+    return eval_object(rt, obj, err_buf, err_buf_len);
 }
 
 void qjs_rt_invoke_effect(NshQjsRuntime* rt, uint32_t handle) {

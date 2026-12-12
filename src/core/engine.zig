@@ -195,6 +195,7 @@ pub const Engine = struct {
         defer _ = std.c.pthread_mutex_unlock(&self.mu);
         self.queue.append(self.alloc, ev) catch {
             if (ev == .input_change) self.alloc.free(ev.input_change.text);
+            if (ev == .reload_script) self.alloc.free(ev.reload_script);
             return;
         };
         _ = std.c.pthread_cond_signal(&self.cv);
@@ -240,10 +241,9 @@ pub const Engine = struct {
             while (self.queue.items.len == 0 and self.running) {
                 _ = std.c.pthread_cond_wait(&self.cv, &self.mu);
             }
-            while (self.queue.items.len > 0) {
-                const ev = self.queue.orderedRemove(0);
-                local_events.append(self.alloc, ev) catch {};
-            }
+            // Transfer ownership of queued payloads in one step. The next producer
+            // reuses the empty buffer from the previous engine turn.
+            std.mem.swap(std.ArrayList(UiEvent), &self.queue, &local_events);
             const should_run = self.running;
             _ = std.c.pthread_mutex_unlock(&self.mu);
 

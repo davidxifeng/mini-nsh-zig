@@ -1,41 +1,68 @@
-# mini-nsh-zig Roadmap
+# Roadmap
 
-`mini-nsh-zig` is a teaching-oriented, minimal implementation of the **Native Shell (NSH)** architecture in **Zig 0.17.1**, backed by **Taffy 0.16.1**, **Apple CoreText**, and **macOS AppKit**.
+Build a full-featured, Zig-first UI framework inspired by [Native Shell](https://github.com/longbridge/nsh). An application should be able to share its components, state and behavior across macOS, Web and iOS, own its visual design and use platform-specific capabilities explicitly. The framework should support standalone apps and embedding in existing hosts.
 
-## Architecture Principles
+**macOS is the first release target.** Web and iOS follow once the application model is stable. The existing UIKit simulator build exercises the Apple boundary while macOS development continues. The phases below describe priorities and acceptance criteria, without release dates.
 
-1. **Zero VDOM / Run-Once Components**: UI runs on a fine-grained reactive graph (`Signal`, `Effect`, `OwnerId` in `src/core/reactive.zig`). State changes only re-run the specific bindings that read them.
-2. **Thread Separation**: The Engine thread owns reactive execution, layout (`Taffy`), and text shaping (`CoreText` `CTFrameRef`); the main thread only applies incremental `MountBatch` items and never waits for app logic or JS.
-3. **Headless Base Layer**: `src/base/` provides behavior and controlled state (`Button`, `Switch`) with zero hardcoded visual styling.
-4. **Zero-JSON Script Bridge**: Scripts talk to `Core` via typed C-ABI structs and direct `Op` pushes, never via JSON serialization.
+## Architecture commitments
 
----
+- Keep the reactive graph, component behavior, operations and application model in Zig. Isolate Taffy, QuickJS and Apple framework calls behind narrow interfaces. Keep a path to building shared logic without pthreads or a native JS VM.
+- Components run once per mount. Signals update only their consumers. Owners dispose effects, handlers and resources when a subtree leaves.
+- On native platforms, run application logic, layout and text preparation on the engine thread. Send one incremental mount batch per turn. Immediate input decisions use mounted state.
+- Keep shared primitives in `nsh`, behavioral components in `nsh/base` and visual design in applications. Use NSH as the reference for semantics. Record intentional differences and test compatibility before promising it.
+- Measure changed hot paths with repeatable workloads. Record commit counts and layout work separately from native frame timing.
 
-## Phased Plan
+## Baseline from phases 1–4
 
-### Phase 1 & Phase 2: QuickJS-NG + Native State Styles + Pure-Zig TSX Compiler (Implemented)
-- **True Engine-Thread Isolation**: `QuickJsRuntime` is created, evaluated, dispatched, and destroyed strictly inside the Engine thread (`Engine.startThreadWithScript`), with burst `.resize` coalescing and pre-mounted main-thread sync decisions (`disabled`, `maxLength`).
-- **Native State Styles**: `hoverStyle`, `activeStyle`, `focusStyle`, and `disabledStyle` resolve natively in `Core` (`base < hover < focus < active < disabled`) with zero JS round-trips and zero Taffy relayout (`layout_ran == false`).
-- **QuickJS-NG + `nsh:rt`**: Native ES modules `"nsh"` and `"nsh:rt"` (`element`, `insert`, `prop`, `bindProp`, `setText`, `bindText`, `cond` with `OwnerId` disposal, `component`, `mount`) backed directly by Zig `reactive.Graph` and `Core.pushOp` with zero JSON.
-- **Pure-Zig TSX Compiler (`src/tsx/compiler.zig`)**: Strips TS types (`interface`, `type`, parameter/return types, generic call args) and lowers JSX into fine-grained `nsh:rt` bindings (`--tsx <path>`, `--dump-js`), plus `types/nsh.d.ts` for IDE autocomplete.
+| Area | Working today |
+| --- | --- |
+| Runtime | Zig UI builders, signals, effects, batching, owner cleanup, typed ops and incremental mount |
+| Authoring | TSX subset lowered to `nsh:rt`, QuickJS-NG, bytecode, full-tree reload, Tailwind subset and native state styles |
+| Rendering | Taffy via Rust FFI, cached CoreText measurements, AppKit views and layers, image, overlay and transitions |
+| Scrolling | macOS layer transforms during motion, keyed Each, fixed-height List with Core-owned cell recycling and per-cell layout |
+| Components | Zig Button and controlled Switch, native text input |
+| iOS prototype | UIKit simulator binary with an embedded Showcase entry and shared Apple text code |
 
-### Phase 2.5: Bytecode & HMR (Implemented)
-- **QuickJS Bytecode (`NSHB`)**: `--compile <entry.tsx|js> -o <out.nshbc>` serializes compiled bytecode via `JS_WriteObject` and `--bytecode <path>` loads via `JS_ReadObject` without runtime TSX compilation.
-- **Dev Watch / Hot Reload (`--watch`)**: Polls source file mtime on the Engine thread and hot-reloads the reactive tree without restarting the AppKit window.
+## Phase 5 · Build and debug real macOS projects (active)
 
-### Phase 3A: Tailwind Utility Parser in Zig (Implemented)
-- **Native `src/core/tailwind.zig`**: Parses Tailwind-subset `class="..."` utilities (`flex-1`, `flex-row`, `items-*`, `justify-*`, `p-*`/`px-*`/`py-*`, `gap-*`, `rounded-*`, `bg-*`, `border-*`, `text-*`, `font-*`, arbitrary `[#RRGGBB]`) and state prefixes (`hover:`, `active:`, `focus:`, `disabled:`) directly into `ops.Style` + `StateStyle` in Zig Core.
+- [x] Resolve static relative TSX, TS and JS imports and re-exports, including shared modules and directory indexes.
+- [x] Compile a self-contained multi-module NSHB archive and continue loading single-module v1 files.
+- [x] Watch transitive dependencies. Keep the mounted app on compilation failure and retry on a relevant edit.
+- [x] Exercise reactive component props across files and align List accessor types with the runtime.
+- [ ] Add source locations, a development error overlay and recovery from link and runtime failures.
+- [ ] Expand the supported TSX grammar, generate declarations from shared specs and test public API behavior against reference examples.
+- [ ] Provide project commands for creation, development, tracing, testing and release builds. Bundle named assets alongside code.
 
-### Phase 3B: Native `<Scroll>` & Keyed `<Each>` Lists (Implemented)
-- **Native `<Scroll>` (`NSScrollView`)**: `Tag.scroll` with dual Taffy layout (viewport `overflow_y = Scroll` + unbounded `scroll_content_taffy_id` column) synced to `NSScrollView` + flipped `NshScrollDocView`.
-- **Keyed `<Each>` Reconciliation**: `nsh:rt` `each()` + `<Each of={...} key={...}>` reuses kept row `OwnerId` subtrees, reorders moved items, and disposes removed rows cleanly.
+**Exit check** — Create a project outside this repository, split it into typed components, recover from a broken edit and launch its release build on another Mac without the source tree.
 
-### Phase 3C: Virtualized `<List>`, `<Image>`, `<Overlay>` & Native Animations (Implemented)
-- **Virtualized `<List>`**: O(viewport) windowing in `nsh:rt` `list()` with `top_spacer`/`bottom_spacer`, `overscan`, coalesced `.scroll` events on the Engine thread, and `OwnerId` row recycling for 10,000+ rows.
-- **`<Image>` (`NSImage` / `UIImageView` + `NSCache`)**: Supports `sf:` SF Symbols and local file paths with `contain`/`cover`/`fill` scaling.
-- **`<Overlay>`**: Out-of-flow viewport-sized modal/popover layer mounted on `root_view` with elevated `zPosition`.
-- **Main-Thread Native Animations (`CVDisplayLink` / `CADisplayLink`)**: Smooth `transition` / `duration-*` interpolation for frames, backgrounds, borders, corner radius, and opacity on the platform main thread.
+## Phase 6 · Runtime and rendering quality
 
-### Phase 4: iOS UIKit Backend (Implemented)
-- **`src/platform/apple/ios_shim.m` + `ios.zig` + `ios_main.zig`**: Full UIKit backend (`UIView`, `UIWindow`, `UITextField`, `UIScrollView`, `UIImageView`, `CADisplayLink`, touch events) + `zig build ios-sim` (`aarch64-apple-ios-sim`).
-- Reuses 100% of `src/core/`, `src/base/`, `src/js/`, `src/tsx/`, `vendor/quickjs/`, `vendor/taffy_ffi/`, `text_coretext.m`, and shared `apple_text.zig`.
+- Add computed values, cleanup hooks, context, refs, timers and cancellable tasks. Test teardown across reloads and independent engine instances.
+- Trace script, layout, text, mount and display costs. Track memory during repeated window creation, scrolling and reload.
+- Add variable row sizes, scroll anchoring, keyboard scrolling, image decoding and caching, richer text and interruptible motion.
+
+**Exit check** — Trace the same workloads before and after each change. Verify steady scrolling keeps the cell pool bounded, color changes avoid outer layout and repeated reloads release resources. Measure actual display frames on macOS.
+
+## Phase 7 · Desktop applications and distribution
+
+- Add focus traversal, shortcuts, IME, selection, accessibility, clipboard, file dialogs, drag and drop, menus and multiple windows.
+- Expose shared controls through Zig and TSX, starting with Button and Switch, then navigation, forms, dialogs, popovers and tabs.
+- Provide host services for network requests, storage and extensions. Define per-surface capabilities, resource limits and signed distribution before loading remotely supplied code.
+- Ship a macOS app bundle and an embeddable AppKit view with independent surface lifetimes.
+
+**Exit check** — Package and embed a multi-window application with persistent state. Exercise keyboard-only navigation, VoiceOver, text composition and two independent surfaces.
+
+## Phase 8 · Web
+
+- Separate the platform-neutral scheduler from the native event queue. Prototype a browser runtime using the browser JS engine, DOM, CSS and a narrow Zig/Wasm boundary.
+- Reuse TSX lowering and application-facing contracts. Check layout, text, focus, input and list behavior against macOS fixtures. Expose unsupported features explicitly.
+- Produce static sites and an embeddable browser entry.
+
+**Exit check** — Run Counter, Tasks and a virtual list in a browser from shared source. Test keyboard, accessibility, resizing and browser navigation.
+
+## Phase 9 · iOS
+
+- Replace the fixed simulator entry with the project packaging path. Handle safe areas, keyboard avoidance, touch gestures, dynamic type, VoiceOver and app lifecycle.
+- Deliver a standalone app and an embeddable UIKit surface with Swift integration. Reuse the Apple text layer and native runtime.
+
+**Exit check** — Exercise the shared examples and an embedded surface on simulator and device, including rotation, foreground transitions and teardown.

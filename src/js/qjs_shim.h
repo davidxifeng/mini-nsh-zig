@@ -10,6 +10,18 @@ extern "C" {
 
 typedef struct NshQjsRuntime NshQjsRuntime;
 
+// Host owns module paths, source buffers and serialized bytecode for the call.
+// A non-null save callback selects compile-only mode.
+typedef struct {
+    void* userdata;
+    const char* (*resolve)(void*, const char* base, const char* request);
+    const uint8_t* (*load)(void*, const char* name, size_t* len);
+    int (*save)(void*, const char* name, const uint8_t* bytes, size_t len);
+} NshModules;
+
+int qjs_compile_project(NshModules* modules, const char* entry, char* err, size_t cap);
+int qjs_rt_eval_project(NshQjsRuntime* rt, NshModules* modules, const char* entry, char* err, size_t cap);
+
 typedef struct NshJsStateStyle {
     uint8_t present;
     uint8_t has_bg;

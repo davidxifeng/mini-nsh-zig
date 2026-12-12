@@ -7,6 +7,7 @@ pub const base = struct {
     pub const Switch = components.Switch;
 };
 pub const js = struct {
+    pub const project = @import("js/project.zig");
     pub const runtime = @import("js/runtime.zig");
     pub const quickjs = @import("js/quickjs.zig");
 };
@@ -1293,4 +1294,107 @@ test "engine: unconsumed MountBatches freed cleanly on shutdown without leaking"
     _ = try eng.commitAndSubmit();
 
     try testing.expectEqual(@as(usize, 2), qsink.batches.items.len);
+}
+
+test "project: nested imports, re-exports and shared signals survive removing all source files" {
+    const alloc = testing.allocator;
+    const io = testing.io;
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.createDirPath(io, "ui");
+    try tmp.dir.writeFile(io, .{ .sub_path = "App.tsx", .data =
+        \\import { mount } from "nsh";
+        \\import { Counter } from "./ui";
+        \\import { count } from "./state";
+        \\mount(() => <Counter value={count()} />);
+    });
+    try tmp.dir.writeFile(io, .{ .sub_path = "ui/index.ts", .data =
+        \\export { Counter } from "./Counter";
+    });
+    try tmp.dir.writeFile(io, .{ .sub_path = "ui/Counter.tsx", .data =
+        \\import { View, Text } from "nsh";
+        \\import { count } from "../state.ts";
+        \\import { label } from "../format.js";
+        \\export interface Props { value: number }
+        \\export function Counter(props: Props) {
+        \\  function increment(by: number) { count.set(count() + by); }
+        \\  return <View onPress={() => increment(1)}><Text style={{ fontSize: props.value }}>{label(props.value)}</Text></View>;
+        \\}
+    });
+    try tmp.dir.writeFile(io, .{ .sub_path = "state.ts", .data =
+        \\import { signal } from "nsh";
+        \\export const count = signal<number>(2);
+    });
+    try tmp.dir.writeFile(io, .{ .sub_path = "format.js", .data =
+        \\export const label = n => "Count " + n;
+    });
+    const entry = try tmp.dir.realPathFileAlloc(io, "App.tsx", alloc);
+    defer alloc.free(entry);
+    var watch = js.project.Watch{ .alloc = alloc };
+    defer watch.deinit();
+    const bytes = try js.project.compile(alloc, io, entry, true, &watch);
+    defer alloc.free(bytes);
+    try testing.expect(js.project.isProject(bytes));
+    try testing.expect(!watch.changed(io));
+    try tmp.dir.deleteFile(io, "format.js");
+    try testing.expect(watch.changed(io));
+    try tmp.dir.deleteTree(io, "ui");
+    try tmp.dir.deleteFile(io, "state.ts");
+    try tmp.dir.deleteFile(io, "App.tsx");
+
+    var mock_te = core.mount.MockTextEngine{};
+    var rec = RecordingSink.init(alloc);
+    defer rec.deinit(mock_te.engine());
+    const eng = try core.engine.Engine.init(alloc, .{ .w = 240, .h = 120 }, mock_te.engine(), rec.sink());
+    defer eng.deinit();
+    const runtime = try js.quickjs.QuickJsRuntime.init(alloc, &eng.ui);
+    defer runtime.deinit();
+    try testing.expectError(error.InvalidArchive, runtime.evalBytecode(bytes[0 .. bytes.len - 1]));
+    try runtime.evalBytecode(bytes);
+    _ = try eng.commitAndSubmit();
+    try testing.expectEqualStrings("Count 2", eng.core.getNode(3).?.text_content);
+    const next_id = eng.ui.next_id;
+    runtime.dispatchPress(2);
+    _ = try eng.commitAndSubmit();
+    try testing.expectEqualStrings("Count 3", eng.core.getNode(3).?.text_content);
+    try testing.expectEqual(@as(f32, 3), eng.core.getNode(3).?.style.font_size);
+    try testing.expectEqual(next_id, eng.ui.next_id);
+}
+
+test "project: watch finds new dependencies after an unresolved import and drops old ones" {
+    const alloc = testing.allocator;
+    const io = testing.io;
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.writeFile(io, .{ .sub_path = "App.js", .data = "import './more';" });
+    const entry = try tmp.dir.realPathFileAlloc(io, "App.js", alloc);
+    defer alloc.free(entry);
+    var watch = js.project.Watch{ .alloc = alloc };
+    defer watch.deinit();
+    try testing.expectError(error.FileNotFound, js.project.compile(alloc, io, entry, false, &watch));
+    try testing.expect(!watch.changed(io));
+    try tmp.dir.writeFile(io, .{ .sub_path = "more.js", .data = "export const ok = true;" });
+    try testing.expect(watch.changed(io));
+    const bytes = try js.project.compile(alloc, io, entry, false, &watch);
+    defer alloc.free(bytes);
+    try testing.expect(js.project.isProject(bytes));
+    try tmp.dir.writeFile(io, .{ .sub_path = "App.js", .data = "// import './more';" });
+    const single = try js.project.compile(alloc, io, entry, false, &watch);
+    defer alloc.free(single);
+    try testing.expectEqualStrings("NSHB\x01\x00\x00\x00", single[0..8]);
+    try tmp.dir.deleteFile(io, "more.js");
+    try testing.expect(!watch.changed(io));
+}
+
+test "project: reject imports outside the entry tree and unsupported packages" {
+    const alloc = testing.allocator;
+    const io = testing.io;
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.writeFile(io, .{ .sub_path = "App.js", .data = "import '../outside';" });
+    const entry = try tmp.dir.realPathFileAlloc(io, "App.js", alloc);
+    defer alloc.free(entry);
+    try testing.expectError(error.OutsideProject, js.project.compile(alloc, io, entry, false, null));
+    try tmp.dir.writeFile(io, .{ .sub_path = "App.js", .data = "import 'unknown';" });
+    try testing.expectError(error.UnsupportedModule, js.project.compile(alloc, io, entry, false, null));
 }

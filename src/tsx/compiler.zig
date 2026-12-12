@@ -196,6 +196,15 @@ const Parser = struct {
     }
 
     fn skipInterfaceOrTypeDecl(self: *Parser) bool {
+        const start = self.pos;
+        if (self.looksLikeTypeDecl("export")) {
+            self.pos += "export".len;
+            self.skipWs();
+            if (!self.looksLikeTypeDecl("interface") and !self.looksLikeTypeDecl("type")) {
+                self.pos = start;
+                return false;
+            }
+        }
         if (self.looksLikeTypeDecl("interface")) {
             self.pos += "interface".len;
             while (self.pos < self.src.len and self.src[self.pos] != '{') : (self.pos += 1) {}
@@ -324,6 +333,8 @@ const Parser = struct {
         var brace_depth: usize = 0;
         var paren_depth: usize = 0;
         var bracket_depth: usize = 0;
+        var function_pending = false;
+        var params: ?struct { brace: usize, paren: usize } = null;
 
         while (self.pos < self.src.len) {
             try self.skipWsAndComments(out);
@@ -364,6 +375,7 @@ const Parser = struct {
                 const start = self.pos;
                 while (self.pos < self.src.len and isIdentChar(self.src[self.pos])) : (self.pos += 1) {}
                 const ident = self.src[start..self.pos];
+                if (std.mem.eql(u8, ident, "function")) function_pending = true;
                 try out.appendSlice(self.alloc, ident);
 
                 // Strip `signal<number>(0)` call type arguments.
@@ -376,7 +388,9 @@ const Parser = struct {
                     self.pos += 2;
                     self.skipWs();
                     self.skipTypeExpr();
-                } else if (self.peek() == ':' and brace_depth == 0 and paren_depth > 0) {
+                } else if (self.peek() == ':' and ((brace_depth == 0 and paren_depth > 0) or
+                    (params != null and params.?.brace == brace_depth and params.?.paren == paren_depth)))
+                {
                     // Inside function parameter list `(props: { ... })`
                     self.pos += 1;
                     self.skipWs();
@@ -410,12 +424,17 @@ const Parser = struct {
 
             if (c == '(') {
                 paren_depth += 1;
+                if (function_pending) {
+                    params = .{ .brace = brace_depth, .paren = paren_depth };
+                    function_pending = false;
+                }
                 try out.append(self.alloc, c);
                 self.pos += 1;
                 self.jsx_allowed = true;
                 continue;
             }
             if (c == ')') {
+                if (params != null and params.?.paren == paren_depth) params = null;
                 if (paren_depth > 0) paren_depth -= 1;
                 try out.append(self.alloc, c);
                 self.pos += 1;
@@ -730,7 +749,12 @@ const Parser = struct {
             for (attrs.items) |attr| {
                 if (!first) try out.appendSlice(self.alloc, ", ");
                 first = false;
-                try out.print(self.alloc, "{s}: {s}", .{ attr.name, attr.value_expr });
+                // A component runs once. Read dynamic values inside the consuming binding.
+                if (!attr.is_string and !isEventAttr(attr.name) and !isZeroArgArrow(attr.value_expr) and isReactiveExpr(attr.value_expr)) {
+                    try out.print(self.alloc, "get {s}() {{ return ({s}); }}", .{ attr.name, attr.value_expr });
+                } else {
+                    try out.print(self.alloc, "{s}: {s}", .{ attr.name, attr.value_expr });
+                }
             }
             if (children.items.len > 0) {
                 const ch_expr = try self.collapseChildrenExpr(children.items);
@@ -1060,7 +1084,6 @@ fn isZeroArgArrow(expr: []const u8) bool {
 /// (outside nested `=>` or `function`) it calls a function `(` or reads a member `.`.
 fn isReactiveExpr(expr: []const u8) bool {
     var i: usize = 0;
-    var brace: usize = 0;
     while (i < expr.len) : (i += 1) {
         const c = expr[i];
         if (c == '"' or c == '\'' or c == '`') {
@@ -1073,9 +1096,9 @@ fn isReactiveExpr(expr: []const u8) bool {
             }
             continue;
         }
-        if (c == '{') brace += 1 else if (c == '}' and brace > 0) brace -= 1;
         if (c == '=' and i + 1 < expr.len and expr[i + 1] == '>') return false;
-        if (c == '(' or (c == '.' and brace == 0)) return true;
+        // Accessors in style objects (e.g. { color: props.theme.text }) must track too.
+        if (c == '(' or (c == '.' and i + 1 < expr.len and Parser.isIdentStart(expr[i + 1]))) return true;
     }
     return false;
 }

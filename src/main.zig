@@ -11,6 +11,7 @@
 const std = @import("std");
 const mini_nsh = @import("mini_nsh");
 const core = mini_nsh.core;
+const project = mini_nsh.js.project;
 const ops = core.ops;
 const reactive = core.reactive;
 const base = mini_nsh.base;
@@ -167,9 +168,6 @@ pub fn main(init: std.process.Init) !void {
     }
 
     if (bench_path) |bp| {
-        const raw_code = try std.Io.Dir.cwd().readFileAlloc(init.io, bp, alloc, .limited(4 * 1024 * 1024));
-        defer alloc.free(raw_code);
-
         const nowNs = struct {
             fn get() u64 {
                 var ts: std.c.timespec = undefined;
@@ -179,10 +177,9 @@ pub fn main(init: std.process.Init) !void {
         }.get;
 
         const t_compile_0 = nowNs();
-        const compiled = if (std.mem.endsWith(u8, bp, ".tsx")) try mini_nsh.tsx.compile(alloc, raw_code) else null;
+        const compiled = try project.compile(alloc, init.io, bp, !std.mem.endsWith(u8, bp, ".js"), null);
         const t_compile_1 = nowNs();
-        defer if (compiled) |c| alloc.free(c);
-        const exec_code = compiled orelse raw_code;
+        defer alloc.free(compiled);
 
         var apple_te = macos.AppleTextEngine{};
         const noop_sink = struct {
@@ -228,13 +225,13 @@ pub fn main(init: std.process.Init) !void {
         }.onBind;
 
         const t_mount_0 = nowNs();
-        try qjs.evalModule(bp.ptr, exec_code);
+        try qjs.evalBytecode(compiled);
         const init_stats = try eng.commitAndSubmit();
         const t_mount_1 = nowNs();
 
         const nodes_after_mount = eng.ui.next_id;
         std.debug.print(
-            "[bench] {s}\n  tsx_compile_us={d}\n  initial_mount_us={d} ops={d} items={d} outer_layout={} cell_layouts={d} text_measures={d} cache_hits={d} nodes={d}\n",
+            "[bench] {s}\n  project_compile_us={d}\n  initial_mount_us={d} ops={d} items={d} outer_layout={} cell_layouts={d} text_measures={d} cache_hits={d} nodes={d}\n",
             .{
                 bp,
                 (t_compile_1 - t_compile_0) / 1000,
@@ -306,111 +303,30 @@ pub fn main(init: std.process.Init) !void {
 
     if (compile_in) |cin| {
         const out_p = compile_out orelse return error.MissingOutputPath;
-        const raw_code = try std.Io.Dir.cwd().readFileAlloc(init.io, cin, alloc, .limited(4 * 1024 * 1024));
-        defer alloc.free(raw_code);
-        const is_tsx_file = std.mem.endsWith(u8, cin, ".tsx");
-        const compiled = if (is_tsx_file) try mini_nsh.tsx.compile(alloc, raw_code) else null;
-        defer if (compiled) |c| alloc.free(c);
-        const js_src = compiled orelse raw_code;
-
-        var mock_te = core.mount.MockTextEngine{};
-        const noop_sink = struct {
-            fn submit(_: *anyopaque, b: core.mount.MountBatch) void {
-                var mb = b;
-                var mte = core.mount.MockTextEngine{};
-                mb.deinit(mte.engine());
-            }
-        };
-        var dummy: u8 = 0;
-        const sink = core.mount.MountSink{ .ptr = &dummy, .vtable = &.{ .submit = noop_sink.submit } };
-        const eng = try core.engine.Engine.init(alloc, .{ .w = 400, .h = 300 }, mock_te.engine(), sink);
-        defer eng.deinit();
-        var qjs = try mini_nsh.js.quickjs.QuickJsRuntime.init(alloc, &eng.ui);
-        defer qjs.deinit();
-
-        const bc = try qjs.compileModuleBytecode(cin.ptr, js_src);
+        const bc = try project.compile(alloc, init.io, cin, !std.mem.endsWith(u8, cin, ".js"), null);
         defer alloc.free(bc);
         try std.Io.Dir.cwd().writeFile(init.io, .{ .sub_path = out_p, .data = bc });
         std.debug.print("[compile] {s} -> {s} ({d} bytes)\n", .{ cin, out_p, bc.len });
         return;
     }
 
-    if (bytecode_path) |bcp| {
-        const bc_bytes = try std.Io.Dir.cwd().readFileAlloc(init.io, bcp, alloc, .limited(16 * 1024 * 1024));
-        defer alloc.free(bc_bytes);
-
-        const width: f32 = 560;
-        const height: f32 = 520;
-        var apple_te = macos.AppleTextEngine{};
-        const backend = try macos.MacosBackend.init(alloc, "Mini NSH (Bytecode + QuickJS-NG)", width, height, true);
-        defer backend.deinit();
-        const eng = try core.engine.Engine.init(alloc, .{ .w = width, .h = height }, apple_te.engine(), backend.sink());
-        defer eng.deinit();
-        backend.attachEngine(eng);
-
-        const BcCtx = struct {
-            alloc: std.mem.Allocator,
-            bytes: []const u8,
-            fn onStart(ctx_ptr: *anyopaque, e: *core.engine.Engine) anyerror!?*anyopaque {
-                const c: *@This() = @ptrCast(@alignCast(ctx_ptr));
-                e.assertEngineThread();
-                const qjs = try mini_nsh.js.quickjs.QuickJsRuntime.init(c.alloc, &e.ui);
-                errdefer qjs.deinit();
-                try qjs.evalBytecode(c.bytes);
-                return qjs;
-            }
-            fn onPress(sp: *anyopaque, id: ops.NodeId) void {
-                const r: *mini_nsh.js.quickjs.QuickJsRuntime = @ptrCast(@alignCast(sp));
-                r.dispatchPress(id);
-            }
-            fn onInput(sp: *anyopaque, id: ops.NodeId, txt: []const u8) void {
-                const r: *mini_nsh.js.quickjs.QuickJsRuntime = @ptrCast(@alignCast(sp));
-                r.dispatchInputChange(id, txt);
-            }
-            fn onScroll(sp: *anyopaque, id: ops.NodeId, oy: f32, vh: f32) void {
-                const r: *mini_nsh.js.quickjs.QuickJsRuntime = @ptrCast(@alignCast(sp));
-                r.dispatchScroll(id, oy, vh);
-            }
-            fn onBindListCells(sp: *anyopaque, binds: []const core.list.CellBind) void {
-                const r: *mini_nsh.js.quickjs.QuickJsRuntime = @ptrCast(@alignCast(sp));
-                r.bindListCells(binds);
-            }
-            fn onExit(sp: *anyopaque) void {
-                const r: *mini_nsh.js.quickjs.QuickJsRuntime = @ptrCast(@alignCast(sp));
-                r.deinit();
-            }
-        };
-        var bc_ctx = BcCtx{ .alloc = alloc, .bytes = bc_bytes };
-        try eng.startThreadWithScript(.{
-            .init_ctx = &bc_ctx,
-            .on_thread_start = BcCtx.onStart,
-            .on_press = BcCtx.onPress,
-            .on_input = BcCtx.onInput,
-            .on_scroll = BcCtx.onScroll,
-            .on_bind_list_cells = BcCtx.onBindListCells,
-            .on_thread_exit = BcCtx.onExit,
-        });
-        if (screenshot_path) |sp| {
-            backend.scheduleScreenshotAndQuit(sp.ptr, 450);
-        } else if (smoke_test) {
-            macos.MacosBackend.scheduleQuitAfterMs(450);
-        }
-        backend.runLoop();
-        return;
-    }
-
-    if (js_path) |jsp| {
-        const raw_code = try std.Io.Dir.cwd().readFileAlloc(init.io, jsp, alloc, .limited(4 * 1024 * 1024));
-        defer alloc.free(raw_code);
-
-        const compiled_code = if (is_tsx) try mini_nsh.tsx.compile(alloc, raw_code) else null;
-        defer if (compiled_code) |cc| alloc.free(cc);
-        const exec_code = compiled_code orelse raw_code;
-
-        if (dump_js) {
-            std.debug.print("{s}\n", .{exec_code});
+    if (bytecode_path orelse js_path) |jsp| {
+        if (dump_js and bytecode_path == null) {
+            const raw = try std.Io.Dir.cwd().readFileAlloc(init.io, jsp, alloc, .limited(4 * 1024 * 1024));
+            defer alloc.free(raw);
+            const lowered = if (is_tsx) try mini_nsh.tsx.compile(alloc, raw) else null;
+            defer if (lowered) |code| alloc.free(code);
+            std.debug.print("{s}\n", .{lowered orelse raw});
             return;
         }
+        var watch = project.Watch{ .alloc = alloc };
+        defer watch.deinit();
+        const watching = watch_mode and bytecode_path == null;
+        const bytes = if (bytecode_path != null)
+            try std.Io.Dir.cwd().readFileAlloc(init.io, jsp, alloc, .limited(project.max_bytes))
+        else
+            try project.compile(alloc, init.io, jsp, is_tsx, if (watching) &watch else null);
+        defer alloc.free(bytes);
 
         const width: f32 = 560;
         const height: f32 = 520;
@@ -431,16 +347,11 @@ pub fn main(init: std.process.Init) !void {
 
         const JsLaunchCtx = struct {
             alloc: std.mem.Allocator,
-            filename: [:0]const u8,
             code: []const u8,
 
             fn onStart(ctx_ptr: *anyopaque, e: *core.engine.Engine) anyerror!?*anyopaque {
                 const c: *@This() = @ptrCast(@alignCast(ctx_ptr));
-                e.assertEngineThread();
-                const qjs = try mini_nsh.js.quickjs.QuickJsRuntime.init(c.alloc, &e.ui);
-                errdefer qjs.deinit();
-                try qjs.evalModule(c.filename.ptr, c.code);
-                return qjs;
+                return onReload(ctx_ptr, e, c.code);
             }
 
             fn onReload(ctx_ptr: *anyopaque, e: *core.engine.Engine, new_code: []const u8) anyerror!?*anyopaque {
@@ -448,7 +359,7 @@ pub fn main(init: std.process.Init) !void {
                 e.assertEngineThread();
                 const qjs = try mini_nsh.js.quickjs.QuickJsRuntime.init(c.alloc, &e.ui);
                 errdefer qjs.deinit();
-                try qjs.evalModule(c.filename.ptr, new_code);
+                try qjs.evalBytecode(new_code);
                 return qjs;
             }
 
@@ -480,8 +391,7 @@ pub fn main(init: std.process.Init) !void {
 
         var launch_ctx = JsLaunchCtx{
             .alloc = alloc,
-            .filename = jsp,
-            .code = exec_code,
+            .code = bytes,
         };
         try eng.startThreadWithScript(.{
             .init_ctx = &launch_ctx,
@@ -496,61 +406,8 @@ pub fn main(init: std.process.Init) !void {
 
         var watch_stop = std.atomic.Value(bool).init(false);
         var watch_thread: ?std.Thread = null;
-        if (watch_mode) {
-            const WatchCtx = struct {
-                alloc: std.mem.Allocator,
-                io: std.Io,
-                path: [:0]const u8,
-                is_tsx: bool,
-                eng: *core.engine.Engine,
-                stop: *std.atomic.Value(bool),
-
-                fn run(w: *@This()) void {
-                    var last_mtime: i96 = 0;
-                    if (std.Io.Dir.cwd().statFile(w.io, w.path, .{})) |st| {
-                        last_mtime = st.mtime.nanoseconds;
-                    } else |_| {}
-
-                    while (!w.stop.load(.acquire)) {
-                        var ts = std.c.timespec{ .sec = 0, .nsec = 250 * 1000 * 1000 };
-                        _ = std.c.nanosleep(&ts, null);
-                        if (w.stop.load(.acquire)) break;
-
-                        const st = std.Io.Dir.cwd().statFile(w.io, w.path, .{}) catch continue;
-                        if (st.mtime.nanoseconds != last_mtime) {
-                            last_mtime = st.mtime.nanoseconds;
-                            const raw = std.Io.Dir.cwd().readFileAlloc(w.io, w.path, w.alloc, .limited(4 * 1024 * 1024)) catch continue;
-                            defer w.alloc.free(raw);
-                            const compiled = if (w.is_tsx)
-                                mini_nsh.tsx.compile(w.alloc, raw) catch |err| {
-                                    std.debug.print("[watch] TSX compile error: {}\n", .{err});
-                                    continue;
-                                }
-                            else
-                                null;
-                            defer if (compiled) |c| w.alloc.free(c);
-                            const next_code = compiled orelse raw;
-                            std.debug.print("[watch] Reloading {s}...\n", .{w.path});
-                            w.eng.postReloadScriptCopy(next_code);
-                        }
-                    }
-                }
-            };
-            const wctx = try alloc.create(WatchCtx);
-            wctx.* = .{
-                .alloc = alloc,
-                .io = init.io,
-                .path = jsp,
-                .is_tsx = is_tsx,
-                .eng = eng,
-                .stop = &watch_stop,
-            };
-            watch_thread = try std.Thread.spawn(.{}, struct {
-                fn entry(w: *WatchCtx) void {
-                    defer w.alloc.destroy(w);
-                    WatchCtx.run(w);
-                }
-            }.entry, .{wctx});
+        if (watching) {
+            watch_thread = try std.Thread.spawn(.{}, watchProject, .{ &watch, init.io, jsp, is_tsx, eng, &watch_stop });
         }
         defer {
             watch_stop.store(true, .release);
@@ -886,4 +743,20 @@ pub fn main(init: std.process.Init) !void {
 
     // Enter macOS AppKit run loop on main thread.
     backend.runLoop();
+}
+
+fn watchProject(watch: *project.Watch, io: std.Io, entry: []const u8, lower: bool, eng: *core.engine.Engine, stop: *std.atomic.Value(bool)) void {
+    while (!stop.load(.acquire)) {
+        var ts = std.c.timespec{ .sec = 0, .nsec = 250 * 1000 * 1000 };
+        _ = std.c.nanosleep(&ts, null);
+        if (stop.load(.acquire)) break;
+        if (!watch.changed(io)) continue;
+        const next = project.compile(watch.alloc, io, entry, lower, watch) catch |err| {
+            std.debug.print("[watch] {s}: {}. Keeping the current UI.\n", .{ entry, err });
+            continue;
+        };
+        defer watch.alloc.free(next);
+        std.debug.print("[watch] Reloading {s}...\n", .{entry});
+        eng.postReloadScriptCopy(next);
+    }
 }

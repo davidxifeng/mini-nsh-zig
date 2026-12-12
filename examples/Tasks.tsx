@@ -15,7 +15,7 @@ function TasksApp() {
     { id: 1, title: "Build native Zig Taffy layout engine", done: signal(true) },
     { id: 2, title: "Embed QuickJS-NG with zero Node.js", done: signal(true) },
     { id: 3, title: "Lower Tailwind classes in Zig Core", done: signal(true) },
-    { id: 4, title: "Implement native NSScrollView container", done: signal(false) },
+    { id: 4, title: "Implement native scroll container", done: signal(false) },
     { id: 5, title: "Add keyed Each list reconciliation", done: signal(false) },
     { id: 6, title: "Verify Tasks.tsx on macOS Retina display", done: signal(false) },
   ]);
@@ -35,11 +35,11 @@ function TasksApp() {
     draft.set("");
   }
 
-  function toggleTask(task) {
+  function toggleTask(task: Task) {
     task.done.set(!task.done());
   }
 
-  function removeTask(id) {
+  function removeTask(id: number) {
     tasks.update((list) => list.filter((t) => t.id !== id));
   }
 
@@ -56,7 +56,7 @@ function TasksApp() {
             Mini NSH Tasks
           </Text>
           <Text class="text-xs" style={{ color: textMuted() }}>
-            Native NSScrollView + Keyed Each + Tailwind in Zig
+            Native Scroll + Keyed Each + Tailwind in Zig
           </Text>
         </View>
 

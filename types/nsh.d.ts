@@ -133,7 +133,8 @@ declare module "nsh" {
     of: T[];
     itemHeight: number;
     overscan?: number;
-    children: (item: T, index: number) => JSX.Element;
+    /** Accessors follow the current item when a native row is recycled. */
+    children: (item: () => T, index: () => number) => JSX.Element;
   }
 
   export function View(props: ViewProps): JSX.Element;

@@ -1,86 +1,64 @@
 # mini-nsh-zig
 
-A minimal, teaching-oriented implementation of **Native Shell (NSH)** written in **Zig 0.17.1**, backed by **Taffy 0.16.1** (via a tiny Rust C-ABI static library), **Apple CoreText** (shared across macOS and future iOS), and **macOS AppKit**.
+A Zig-first UI framework inspired by [Native Shell](https://github.com/longbridge/nsh). The goal is to build complete applications in TSX or Zig with shared behavior and platform-native rendering. **macOS is the primary development target.** Web is planned and iOS has a UIKit simulator prototype. See the [roadmap](docs/ROADMAP.md) for release criteria.
 
-## Architecture
+## Run on macOS
 
-```text
-[Engine Thread (Zig)]
-  App / Base Components (reactive.Graph + ui.UiContext)
-    ├── Fine-grained Signals & Effects (run-once components, zero VDOM diff)
-    ├── Op Queue (create / insert / delete / set_style / set_text / listen)
-    └── Core.commit()
-          ├── Taffy 0.16.1 Flexbox/Block Layout (skipped on color/hover-only changes)
-          ├── Apple CoreText Measure + Layout (CTFrameRef built off main thread)
-          └── Incremental Diff -> MountBatch
-                │
-                ▼  1-hop dispatch_async_f(dispatch_get_main_queue())
-[Main Thread (macOS AppKit)]
-  MacosBackend -> NshHostView (NSView + CALayer + CTFrameDraw + NSTextField)
-    └── Async input callbacks (press / hover / active / input_change / resize) ──▶ Engine Thread
-```
-
-## Directory Layout
-
-- `vendor/taffy_ffi/`: Rust `staticlib` exposing `taffy 0.16.1` (`TaffyTree`, `compute_layout_with_measure`) over C ABI.
-- `src/core/`: 100% platform-independent core:
-  - `reactive.zig`: Solid-inspired `Graph`, `Signal(T)`, `createEffect`, `OwnerId` tree disposal, `batch`.
-  - `ops.zig`: `NodeId`, `Tag` (`view`, `text`, `input`, `scroll`, `image`, `overlay`), `Style`, `VisualStyle`, `InteractionState`, `Op`.
-  - `tailwind.zig`: Native Tailwind-subset `class="..."` parser with `hover:`/`active:`/`focus:`/`disabled:` prefixes.
-  - `mount.zig`: `MountItem`, `MountBatch`, `CommitStats`, `TextEngine` & `MountSink` vtables, `MockTextEngine`.
-  - `taffy.zig`: Zig wrapper over `taffy_ffi`.
-  - `core.zig`: Shadow Tree, incremental diffing, native `:hover`/`:active` resolution without layout.
-  - `ui.zig`: Builder API, typed reactive bindings, and `when()` conditional control flow with `OwnerId` cleanup.
-  - `engine.zig`: Dedicated Engine thread + `pthread` event queue + synchronous `stepEvent()` for headless tests.
-- `src/base/components.zig`: Unstyled headless components (`Button`, controlled `Switch`).
-- `src/js/runtime.zig`: `ScriptRuntime` vtable boundary for wiring QuickJS (`nsh:rt` pushing `ops.Op` directly without JSON).
-- `src/platform/apple/`:
-  - `text_coretext.m` / `apple_text.h` / `apple_text.zig`: Shared macOS & iOS CoreText measurement and `CTFrameRef` layout.
-  - `macos_shim.m` / `macos_shim.h` / `macos.zig`: AppKit `NSView`/`CALayer`/`NSTextField`/`NSScrollView`/`CVDisplayLink` backend.
-  - `ios_shim.m` / `ios_shim.h` / `ios.zig` / `ios_main.zig`: UIKit `UIView`/`UIWindow`/`UITextField`/`UIScrollView`/`UIImageView`/`CADisplayLink` backend (`zig build ios-sim`).
-
-## Build, Test, and Run
+Use Zig 0.17.1, Rust with Cargo and the macOS SDK. QuickJS-NG is vendored. The build runs Cargo offline for the Taffy 0.16.1 static library, so populate Cargo's cache once on a new machine.
 
 ```sh
-# Run headless unit & integration tests (reactive graph, Taffy layout, incremental commit, hover no-relayout, when() cleanup, base components, JS hook)
-zig build test --summary all
-
-# Build the macOS app
+cargo fetch --manifest-path vendor/taffy_ffi/Cargo.toml
 zig build
-
-# Run the interactive macOS demo (Zig UI)
 zig build run
+./zig-out/bin/mini-nsh-zig --tsx examples/Counter.tsx --watch
+```
 
-# Run the interactive macOS demo (TSX compiled in pure Zig -> nsh:rt -> QuickJS-NG)
-zig build && ./zig-out/bin/mini-nsh-zig --tsx examples/Counter.tsx
+[Counter](examples/Counter.tsx) imports a [heading component](examples/counter/Heading.tsx) and [theme](examples/counter/theme.ts). Edit the heading while the app runs. The watcher rebuilds the project, then replaces the reactive tree in the same window. Local state resets on reload. A compile error leaves the previous UI running.
+
+Other examples include [Tasks](examples/Tasks.tsx) for keyed rows and input, [Showcase](examples/Showcase.tsx) for a 10,000-row list, images and overlays, and [counter.js](examples/counter.js) for direct JS bindings.
+
+```sh
 ./zig-out/bin/mini-nsh-zig --tsx examples/Tasks.tsx
 ./zig-out/bin/mini-nsh-zig --tsx examples/Showcase.tsx
-
-# Build the iOS Simulator (aarch64-apple-ios-sim) UIKit binary
-zig build ios-sim
-
-# Dev watch / hot reload
-./zig-out/bin/mini-nsh-zig --tsx examples/Tasks.tsx
-./zig-out/bin/mini-nsh-zig --tsx examples/Showcase.tsx
-
-# Build the iOS Simulator (aarch64-apple-ios-sim) UIKit binary
-zig build ios-sim --watch
-
-# Precompile TSX to NSHB QuickJS bytecode and run
-./zig-out/bin/mini-nsh-zig --compile examples/Counter.tsx -o .cache/counter.nshbc
-./zig-out/bin/mini-nsh-zig --bytecode .cache/counter.nshbc
-
-# Inspect the compiled nsh:rt JS output for any .tsx file
-./zig-out/bin/mini-nsh-zig --tsx examples/Counter.tsx --dump-js
-
-# Run the interactive macOS demo (QuickJS-NG ES module)
 ./zig-out/bin/mini-nsh-zig --js examples/counter.js
+./zig-out/bin/mini-nsh-zig --tsx examples/Counter.tsx --dump-js
+./zig-out/bin/mini-nsh-zig --compile examples/Counter.tsx -o zig-out/counter.nshbc
+./zig-out/bin/mini-nsh-zig --bytecode zig-out/counter.nshbc
+```
 
-# Run automated smoke test
+## Modules and packaging
+
+- Import the native API from `nsh`. The compiler generates calls to `nsh:rt`. Static relative imports and re-exports stay inside the entry file's directory tree. Resolution tries `.tsx`, `.ts`, `.js` and then the corresponding directory index files. Explicit extensions work too.
+- The Zig compiler strips a subset of TypeScript and lowers JSX. Use `import type` for type-only dependencies. Type checking is separate. Package resolution from npm, dynamic code splitting and full TypeScript syntax are outside the current implementation.
+- `--dump-js` prints the lowered entry module. `--compile` includes the reachable static code graph. Single-file builds use NSHB v1 and multi-file builds use v2. Assets remain external. Only load trusted bytecode built with a compatible QuickJS version.
+- `--watch` rebuilds on changes to the entry or imported source files. A module link or execution error can still interrupt the app after compilation.
+
+## Runtime
+
+```text
+Zig builders  ───────────────────────┐
+TSX → Zig compiler → QuickJS → nsh:rt ┴→ signals and effects → typed operations
+                                       ↓
+Engine thread   Shadow tree → Taffy + CoreText → incremental MountBatch
+                                       ↓
+Main thread     AppKit views, layers and input → events to the engine
+```
+
+- [Core](src/core/core.zig) tracks dirty layout and visual state. [List](src/core/list.zig) reuses a window of fixed-height cells and lays out dirty rows independently. [Engine](src/core/engine.zig) batches events and hands each commit to a mount sink.
+- [Components](src/base/components.zig) provide unstyled Zig controls. The app supplies appearance. [Type declarations](types/nsh.d.ts) describe the current TSX subset.
+- [Project compiler](src/js/project.zig) resolves source files and packages bytecode. [TSX lowering](src/tsx/compiler.zig) and [QuickJS bindings](src/js/quickjs.zig) implement the app-facing language and runtime.
+- [Apple backends](src/platform/apple/) connect AppKit and UIKit through Objective-C shims. macOS renders text and images in layers and moves scroll content with a layer transform. Both use CoreText. Taffy is linked through a [Rust C ABI](vendor/taffy_ffi/).
+
+## Verification
+
+```sh
+zig build test --summary all
 zig build smoke
-
-# Run full CI gate (fmt, ast-check, ReleaseFast build, tests, native + JS smoke tests)
+tsc -p examples
+./zig-out/bin/mini-nsh-zig --bench examples/Showcase.tsx
 ./scripts/ci.sh
 ```
 
-See [docs/ROADMAP.md](docs/ROADMAP.md) for the phased architecture & roadmap (Phase 1 QuickJS-NG -> Phase 2 JSX compiler -> Phase 3 Scroll/List/Animations -> Phase 4 iOS UIKit).
+TypeScript is optional for native builds. The benchmark reports project compilation (including input, lowering and serialization), initial evaluation and commit, and 100 simulated scroll steps when a list is present. It discards mount batches before drawing, so timings exclude display work.
+
+With Xcode and the Rust simulator target installed, `zig build ios-sim` builds an arm64 UIKit executable embedding Showcase. This checks compilation only. The simulator host has no project picker or app packaging yet.

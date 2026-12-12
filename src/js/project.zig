@@ -1,0 +1,206 @@
+//! Static ES module projects. QuickJS walks imports, Zig owns resolution, TSX
+//! lowering, watch inputs and the portable names in the bytecode archive.
+const std = @import("std");
+const tsx = @import("../tsx/compiler.zig");
+const Allocator = std.mem.Allocator;
+const path = std.fs.path;
+const cwd = std.Io.Dir.cwd;
+const extensions = [_][]const u8{ ".tsx", ".ts", ".js" };
+pub const max_bytes = 16 * 1024 * 1024;
+const magic = "NSHB\x02\x00\x00\x00";
+
+const Hooks = extern struct {
+    ctx: *Graph,
+    resolve: *const fn (*Graph, [*:0]const u8, [*:0]const u8) callconv(.c) ?[*:0]const u8 = Graph.resolve,
+    load: *const fn (*Graph, [*:0]const u8, *usize) callconv(.c) ?[*]const u8 = Graph.load,
+    save: ?*const fn (*Graph, [*:0]const u8, [*]const u8, usize) callconv(.c) c_int = null,
+};
+extern fn qjs_compile_project(hooks: *const Hooks, entry: [*:0]const u8, err: [*]u8, cap: usize) c_int;
+extern fn qjs_rt_eval_project(rt: *anyopaque, hooks: *const Hooks, entry: [*:0]const u8, err: [*]u8, cap: usize) c_int;
+
+/// Keep missing candidates too, so adding a module after a failed build retries it.
+pub const Watch = struct {
+    alloc: Allocator,
+    files: std.StringHashMapUnmanaged(?i96) = .empty,
+
+    pub fn deinit(self: *Watch) void {
+        var it = self.files.keyIterator();
+        while (it.next()) |key| self.alloc.free(key.*);
+        self.files.deinit(self.alloc);
+        self.files = .empty;
+    }
+
+    fn stamp(io: std.Io, file: []const u8) ?i96 {
+        const stat = cwd().statFile(io, file, .{}) catch return null;
+        return stat.mtime.nanoseconds;
+    }
+
+    fn record(self: *Watch, io: std.Io, file: []const u8) !void {
+        if (self.files.contains(file)) return;
+        const key = try self.alloc.dupe(u8, file);
+        errdefer self.alloc.free(key);
+        try self.files.put(self.alloc, key, stamp(io, file));
+    }
+
+    pub fn changed(self: *const Watch, io: std.Io) bool {
+        var it = self.files.iterator();
+        while (it.next()) |e| {
+            if (stamp(io, e.key_ptr.*) != e.value_ptr.*) return true;
+        }
+        return false;
+    }
+};
+
+const Source = struct {
+    io: std.Io,
+    root: []const u8,
+    watch: ?*Watch,
+};
+
+const Module = struct {
+    name: [:0]const u8,
+    source: ?[:0]const u8 = null,
+    bytes: []const u8 = &.{},
+};
+
+const Graph = struct {
+    arena: Allocator,
+    source: ?Source = null,
+    modules: std.StringArrayHashMapUnmanaged(Module) = .empty,
+    failure: ?anyerror = null,
+    byte_count: usize = 0,
+
+    fn addFile(self: *Graph, name: []const u8, lower: bool) ![:0]const u8 {
+        if (self.modules.get(name)) |m| return m.name;
+        const src = self.source orelse return error.FileNotFound;
+        const file = try path.join(self.arena, &.{ src.root, name });
+        if (src.watch) |w| try w.record(src.io, file);
+        const real = try cwd().realPathFileAlloc(src.io, file, self.arena);
+        if (!std.mem.startsWith(u8, real, src.root) or
+            (src.root.len > 1 and (real.len <= src.root.len or real[src.root.len] != '/'))) return error.OutsideProject;
+        const raw = try cwd().readFileAllocOptions(src.io, real, self.arena, .limited(4 * 1024 * 1024), .of(u8), 0);
+        const code = if (lower) try self.arena.dupeSentinel(u8, try tsx.compile(self.arena, raw), 0) else raw;
+        const key = try self.arena.dupeSentinel(u8, name, 0);
+        try self.modules.put(self.arena, key, .{ .name = key, .source = code });
+        return key;
+    }
+
+    fn lookup(self: *Graph, base: []const u8, request: []const u8) ![:0]const u8 {
+        if (!std.mem.startsWith(u8, request, "./") and !std.mem.startsWith(u8, request, "../")) return error.UnsupportedModule;
+        const name = try path.resolveAllocPosix(self.arena, &.{ path.dirnamePosix(base) orelse ".", request });
+        if (std.mem.eql(u8, name, "..") or std.mem.startsWith(u8, name, "../")) return error.OutsideProject;
+        for (extensions) |ext| {
+            if (std.mem.endsWith(u8, name, ext)) return self.addFile(name, !std.mem.eql(u8, ext, ".js"));
+        }
+        for ([_][]const u8{ "", "/index" }) |suffix| {
+            for (extensions) |ext| {
+                const candidate = try std.mem.concat(self.arena, u8, &.{ name, suffix, ext });
+                return self.addFile(candidate, !std.mem.eql(u8, ext, ".js")) catch |err| switch (err) {
+                    error.FileNotFound, error.NotDir => continue,
+                    else => return err,
+                };
+            }
+        }
+        return error.FileNotFound;
+    }
+
+    fn resolve(self: *Graph, base: [*:0]const u8, request: [*:0]const u8) callconv(.c) ?[*:0]const u8 {
+        const name = self.lookup(std.mem.span(base), std.mem.span(request)) catch |err| {
+            self.failure = err;
+            return null;
+        };
+        return name.ptr;
+    }
+
+    fn load(self: *Graph, name: [*:0]const u8, len: *usize) callconv(.c) ?[*]const u8 {
+        const m = self.modules.get(std.mem.span(name)) orelse return null;
+        const data: []const u8 = m.source orelse m.bytes;
+        len.* = data.len;
+        return data.ptr;
+    }
+
+    fn save(self: *Graph, name: [*:0]const u8, bytes: [*]const u8, size: usize) callconv(.c) c_int {
+        const m = self.modules.getPtr(std.mem.span(name)) orelse return -1;
+        self.byte_count += size + 8 + m.name.len;
+        if (self.byte_count > max_bytes) {
+            self.failure = error.ProjectTooLarge;
+            return -1;
+        }
+        m.bytes = self.arena.dupe(u8, bytes[0..size]) catch |err| {
+            self.failure = err;
+            return -1;
+        };
+        return 0;
+    }
+};
+
+/// v1 remains the single-module format. v2 stores records in discovery order
+/// (entry first): name length, bytecode length (u32 LE), name, bytecode.
+pub fn compile(alloc: Allocator, io: std.Io, entry: []const u8, lower: bool, watch: ?*Watch) ![]u8 {
+    var arena = std.heap.ArenaAllocator.init(alloc);
+    defer arena.deinit();
+    const a = arena.allocator();
+    if (watch) |w| {
+        w.deinit();
+        try w.record(io, entry);
+    }
+    const root = try cwd().realPathFileAlloc(io, path.dirname(entry) orelse ".", a);
+    var graph = Graph{ .arena = a, .source = .{ .io = io, .root = root, .watch = watch } };
+    const key = try graph.addFile(path.basename(entry), lower);
+    const hooks = Hooks{ .ctx = &graph, .save = Graph.save };
+    var err: [512]u8 = @splat(0);
+    if (qjs_compile_project(&hooks, key.ptr, &err, err.len) != 0) {
+        std.debug.print("[compile] {s}: {s}\n", .{ entry, std.mem.sliceTo(&err, 0) });
+        return graph.failure orelse error.JsCompileFailed;
+    }
+    const modules = graph.modules.values();
+    if (modules.len == 1) return std.mem.concat(alloc, u8, &.{ "NSHB\x01\x00\x00\x00", modules[0].bytes });
+    if (magic.len + graph.byte_count > max_bytes) return error.ProjectTooLarge;
+    const out = try alloc.alloc(u8, magic.len + graph.byte_count);
+    @memcpy(out[0..magic.len], magic);
+    var pos: usize = magic.len;
+    for (modules) |m| {
+        std.mem.writeInt(u32, out[pos..][0..4], @intCast(m.name.len), .little);
+        std.mem.writeInt(u32, out[pos + 4 ..][0..4], @intCast(m.bytes.len), .little);
+        pos += 8;
+        @memcpy(out[pos..][0..m.name.len], m.name);
+        pos += m.name.len;
+        @memcpy(out[pos..][0..m.bytes.len], m.bytes);
+        pos += m.bytes.len;
+    }
+    return out;
+}
+
+pub fn isProject(bytes: []const u8) bool {
+    return std.mem.startsWith(u8, bytes, magic);
+}
+
+/// Never fall back to disk when loading an archive. As with v1, the bytecode
+/// itself must come from a trusted build of this QuickJS version.
+pub fn eval(alloc: Allocator, rt: *anyopaque, bytes: []const u8) !void {
+    var arena = std.heap.ArenaAllocator.init(alloc);
+    defer arena.deinit();
+    const a = arena.allocator();
+    var graph = Graph{ .arena = a };
+    if (!isProject(bytes) or bytes.len > max_bytes) return error.InvalidArchive;
+    var rest = bytes[magic.len..];
+    while (rest.len != 0) {
+        if (rest.len < 8) return error.InvalidArchive;
+        const n = std.mem.readInt(u32, rest[0..4], .little);
+        const size = std.mem.readInt(u32, rest[4..8], .little);
+        rest = rest[8..];
+        if (n == 0 or n > rest.len or size == 0 or size > rest.len - n or
+            std.mem.indexOfScalar(u8, rest[0..n], 0) != null or graph.modules.contains(rest[0..n])) return error.InvalidArchive;
+        const name = try a.dupeSentinel(u8, rest[0..n], 0);
+        rest = rest[n..];
+        try graph.modules.put(a, name, .{ .name = name, .bytes = rest[0..size] });
+        rest = rest[size..];
+    }
+    if (graph.modules.count() == 0) return error.InvalidArchive;
+    const hooks = Hooks{ .ctx = &graph };
+    var err: [512]u8 = @splat(0);
+    if (qjs_rt_eval_project(rt, &hooks, graph.modules.values()[0].name.ptr, &err, err.len) != 0) {
+        std.debug.print("[project] {s}\n", .{std.mem.sliceTo(&err, 0)});
+        return error.JsEvalFailed;
+    }
+}
