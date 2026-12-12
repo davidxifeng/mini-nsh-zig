@@ -35,6 +35,16 @@ def pixel(image, x, y, expected, tolerance=35):
     assert max(abs(a - b) for a, b in zip(actual, expected)) < tolerance, (x, y, actual, expected)
 
 
+def borders(mode, entry, shot):
+    run("--headless", mode, entry, "--viewport", "220x320", "--screenshot", shot)
+    with Image.open(shot) as png:
+        image = srgb(png).resize((220, 320))
+    for x, y, rgb in [(6, 40, (0, 0, 255)), (137, 40, (0, 255, 0)), (70, 2, (255, 0, 0)),
+                      (70, 76, (255, 0, 0)), (0, 0, (255, 255, 255)), (70, 40, (238, 238, 238)),
+                      (3, 98, (0, 0, 255)), (60, 128, (255, 0, 0)), (60, 81, (255, 255, 255))]:
+        pixel(image, x, y, rgb)
+
+
 def shadows(mode, entry, shot):
     for hidden in (False, True):
         steps = ["--press-id", "next", "--press-id", "next"] if hidden else []
@@ -92,8 +102,8 @@ def sakura(mode, entry, shot):
 with tempfile.TemporaryDirectory() as tmp:
     root = Path(tmp)
     shot = root / "frame.png"
-    for test in [shadows, canvas, sakura] if args.sakura else [shadows, canvas]:
-        entry = repo / "tests/compat" / ("Shadows.tsx" if test == shadows else "Canvas.tsx")
+    for test in [borders, shadows, canvas] + ([sakura] if args.sakura else []):
+        entry = repo / "tests/compat" / (test.__name__.capitalize() + ".tsx")
         if test == sakura:
             for path in ("nsh.json", "theme.json", "src/ui/motion.ts", "src/ui/Primitives.tsx",
                          "src/ui/WaveformView.tsx", "src/ui/Slider.tsx", "src/components/VoiceOrb.tsx",

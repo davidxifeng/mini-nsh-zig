@@ -433,6 +433,14 @@ declare module "nsh" {
   }
   export interface Style {
     boxShadow?: string | BoxShadowLayer[];
+    borderTopWidth?: number;
+    borderTopColor?: Color;
+    borderRightWidth?: number;
+    borderRightColor?: Color;
+    borderBottomWidth?: number;
+    borderBottomColor?: Color;
+    borderLeftWidth?: number;
+    borderLeftColor?: Color;
     display?: "flex" | "block" | "none";
     flexDirection?: "row" | "column" | "row-reverse" | "column-reverse";
     overflow?: "visible" | "hidden";

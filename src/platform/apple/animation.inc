@@ -60,6 +60,17 @@ double macos_animation_read(NshMacSurface *surface, uint32_t id, uint8_t field) 
         }
         case 12: return surface->views[@(id)].outlineLayer.lineDashPattern.firstObject.doubleValue;
         case 13: return layer.masksToBounds;
+        case 25: return surface->views[@(id)].borderLayer.sublayers.count;
+        case 26: case 27: case 28: case 29: {
+            NshBorderLayer *b = surface->views[@(id)].borderLayer;
+            return b ? b->widths[field-26] : layer.borderWidth;
+        }
+        case 30: case 31: {
+            NshHostView *host = surface->views[@(id)];
+            NSRect rect = host.inputArea ? host.inputArea.enclosingScrollView.frame :
+                host.textField ? host.textField.frame : host.contentRect;
+            return field == 30 ? rect.origin.x : rect.size.width;
+        }
         case 14: case 15: case 16: case 17: case 18: case 19: case 20: case 21: case 22: case 23: case 24: {
             NshShadows *state = surface->views[@(id)].shadows;
             CALayer *front = state.outer.sublayers.lastObject;

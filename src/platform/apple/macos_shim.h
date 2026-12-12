@@ -6,6 +6,7 @@
 #include "../../core/touch.h"
 #include "../../core/outline.h"
 #include "../../core/shadow.h"
+#include "../../core/borders.h"
 #include "../../core/accessibility.h"
 #include <stdint.h>
 
@@ -71,6 +72,7 @@ void macos_view_set_visual(
     uint8_t pointer_events,
     uint8_t overflow,
     uint8_t user_select, bool selectable,
+    const NshBorderSides *sides,
     const NshOutline *outline,
     uint16_t transition_ms
 );

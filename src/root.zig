@@ -527,6 +527,34 @@ test "engine: dedicated engine thread isolates core/quickjs and coalesces events
     try testing.expectEqual(@as(f32, 430), eng.core.viewport.w);
 }
 
+test "only changes to border widths affect layout, colors keep the text layout" {
+    const alloc = testing.allocator;
+    var te = core.mount.MockTextEngine{};
+    var rec = RecordingSink.init(alloc);
+    defer rec.deinit(te.engine());
+    var eng = try core.engine.Engine.init(alloc, .{ .w = 320, .h = 200 }, te.engine(), rec.sink());
+    defer eng.deinit();
+    const id = try eng.ui.text(core.ops.ROOT_ID, "Quote", .{ .width = .{ .px = 120 }, .height = .{ .px = 24 } });
+    try eng.core.pushOp(.{ .set_class = .{ .id = id, .class_name = "border-l-2 border-l-[#0000ff]" } });
+    _ = try eng.commitAndSubmit();
+    try eng.core.pushOp(.{ .set_class = .{ .id = id, .class_name = "border-l-2 border-l-[#ff0000]" } });
+    const stats = try eng.commitAndSubmit();
+    try testing.expect(!stats.layout_ran);
+    try testing.expectEqual(0, stats.text_measures);
+    try testing.expectEqual(1, stats.items_emitted);
+    try testing.expectEqual(255, rec.lastBatch().items[0].visual_style.style.sides.colors[3][0]);
+    try eng.core.pushOp(.{ .set_class = .{ .id = id, .class_name = "border-x-4 border-l-0" } });
+    try testing.expect((try eng.commitAndSubmit()).layout_ran);
+    const edges = eng.core.getNode(id).?.style.borders();
+    try testing.expectEqual(0, edges.left);
+    try testing.expectEqual(4, edges.right);
+    for (rec.lastBatch().items) |item| if (item == .text) {
+        try testing.expectEqual(116, item.text.content_rect.w);
+        return;
+    };
+    return error.MissingTextLayout;
+}
+
 test "shadow declarations are copied at enqueue and only republished when changed" {
     const alloc = testing.allocator;
     var te = core.mount.MockTextEngine{};

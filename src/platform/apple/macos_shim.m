@@ -10,7 +10,7 @@
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wdeprecated-declarations"
 
-@class NshShadows, NshMouseTracker, NshSelection, NshOutlineLayer, NshHostView, NshRichView, NshEditor;
+@class NshBorderLayer, NshShadows, NshMouseTracker, NshSelection, NshOutlineLayer, NshHostView, NshRichView, NshEditor;
 @interface NshSlider : NSObject {
 @public
     NshSliderSpec spec;
@@ -75,6 +75,7 @@
 @property (nonatomic, assign) uint8_t choice, windowDrag, axRole;
 @property (nonatomic) NshAccessibility access;
 @property (nonatomic,strong) NshOutlineLayer *outlineLayer;
+@property (nonatomic,strong) NshBorderLayer *borderLayer;
 @property (nonatomic,strong) NshShadows *shadows;
 @property (nonatomic,copy) NSString *axText;
 @property (nonatomic) CGFloat dragStripHeight;
@@ -1280,11 +1281,13 @@ static CGFloat cornerRadiusForSize(CGFloat radius, NSSize size) {
 }
 
 #include "outline.inc"
+#include "borders.inc"
 
 static void apply_frame_immediate(NshHostView* v, NSRect rect) {
     v.frame = rect;
     if (v.curCR > 0) v.layer.cornerRadius = cornerRadiusForSize(v.curCR, rect.size);
     if (v.outlineLayer) outline_geometry(v);
+    if (v.borderLayer) border_geometry(v);
     if (v.shadows) shadow_geometry(v);
     CGFloat w = rect.size.width;
     CGFloat h = rect.size.height;
@@ -1354,7 +1357,7 @@ static void apply_visual_immediate(
     } else {
         v.layer.backgroundColor = NULL;
     }
-    if (has_border && border_width > 0.0f) {
+    if (!v.borderLayer && has_border && border_width > 0.0f) {
         NSColor* bc = [NSColor colorWithSRGBRed:bc_r green:bc_g blue:bc_b alpha:bc_a];
         v.layer.borderColor = bc.CGColor;
         v.layer.borderWidth = (CGFloat)border_width;
@@ -1365,6 +1368,7 @@ static void apply_visual_immediate(
     BOOL changed = v.layer.cornerRadius != radius;
     v.layer.cornerRadius = radius;
     if (changed && v.outlineLayer) outline_geometry(v);
+    if (v.borderLayer) border_geometry(v);
     outline_clip(v);
     v.layer.opacity = opacity;
     if (v.shadows) shadow_geometry(v);
@@ -1597,6 +1601,7 @@ void macos_view_set_visual(
     uint8_t pointer_events,
     uint8_t overflow,
     uint8_t user_select, bool selectable,
+    const NshBorderSides *sides,
     const NshOutline *outline,
     uint16_t transition_ms
 ) {
@@ -1613,6 +1618,7 @@ void macos_view_set_visual(
         v.overflowMode = overflow;
         outline_clip(v);
     }
+    if (sides->width_mask || sides->color_mask || v.borderLayer) set_border_sides(v,sides);
     if (outline->width > 0 || v.outlineLayer) set_outline(v,outline);
     if (!surface->offscreen && !(surface->accessibility & 1) && transition_ms > 0 && v.hasInitialVisual) {
         v.fromBgR = v.hasCurBg ? v.curBgR : bg_r;

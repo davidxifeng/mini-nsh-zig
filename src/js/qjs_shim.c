@@ -803,6 +803,21 @@ static void parse_style_obj(JSContext* ctx, JSValue obj, NshJsStyle* st) {
                                              "start","end","self-start","self-end","normal",NULL};
     uint8_t option;
     if (style_enum(ctx,obj,"flexDirection",directions,&st->flex_direction)) st->has_flex_direction = 1;
+    static const char *const widths[] = {"borderTopWidth","borderRightWidth","borderBottomWidth","borderLeftWidth"};
+    static const char *const colors[] = {"borderTopColor","borderRightColor","borderBottomColor","borderLeftColor"};
+    for (int i=0; i<4; i++) {
+        float w, rgba[4];
+        if (read_f32_prop(ctx,obj,widths[i],&w) && isfinite(w)) {
+            st->sides.width_mask |= 1<<i;
+            st->sides.widths[i] = fmaxf(0,w);
+        }
+        JSValue color = JS_GetPropertyStr(ctx,obj,colors[i]);
+        if (parse_color(ctx,color,rgba)) {
+            st->sides.color_mask |= 1<<i;
+            for (int j=0;j<4;j++) st->sides.colors[i][j] = (uint8_t)roundf(rgba[j]*255);
+        }
+        JS_FreeValue(ctx,color);
+    }
     JSValue shadows = JS_GetPropertyStr(ctx,obj,"boxShadow");
     parse_shadows(ctx,shadows,st);
     JS_FreeValue(ctx,shadows);

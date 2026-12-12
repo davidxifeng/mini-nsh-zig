@@ -655,7 +655,14 @@ pub const Plan = struct {
             }
             if (step == .expect_animated or step == .expect_layer) {
                 var args = std.mem.tokenizeScalar(u8, label, ' ');
-                const id = try find(&eng.core, args.next() orelse return error.InvalidAnimationCheck, false, true) orelse return error.TestTargetMissing;
+                var selector = args.next() orelse return error.InvalidAnimationCheck;
+                var parents: usize = 0;
+                while (std.mem.cutPrefix(u8, selector, "parent:")) |rest| {
+                    selector = rest;
+                    parents += 1;
+                }
+                var id = try find(&eng.core, selector, false, true) orelse return error.TestTargetMissing;
+                while (parents > 0) : (parents -= 1) id = eng.core.getNode(id).?.parent orelse return error.TestTargetMissing;
                 const key = args.next() orelse return error.InvalidAnimationCheck;
                 const expected = try std.fmt.parseFloat(f64, args.next() orelse return error.InvalidAnimationCheck);
                 if (args.next() != null or !std.math.isFinite(expected)) return error.InvalidAnimationCheck;

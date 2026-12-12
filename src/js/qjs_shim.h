@@ -6,6 +6,7 @@
 #include "../core/paragraph.h"
 #include "../core/outline.h"
 #include "../core/shadow.h"
+#include "../core/borders.h"
 #include <stdint.h>
 
 #ifdef __cplusplus
@@ -129,6 +130,7 @@ typedef struct NshJsStyle {
     NshShadow *shadows;
     size_t shadow_count;
     uint8_t has_shadows;
+    NshBorderSides sides;
 } NshJsStyle;
 
 typedef struct {

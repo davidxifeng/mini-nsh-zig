@@ -139,6 +139,37 @@ fn applyStateToken(resolver: Resolver, slot: *?ops.StateStyle, tok: []const u8) 
     if (matched) slot.* = ss;
 }
 
+fn sideBorder(resolver: Resolver, sides: *ops.BorderSides, token: []const u8) bool {
+    if (token.len == 0 or (token.len > 1 and token[1] != '-')) return false;
+    const mask: u8 = switch (token[0]) {
+        't' => 1,
+        'r' => 2,
+        'b' => 4,
+        'l' => 8,
+        'x' => 10,
+        'y' => 5,
+        else => return false,
+    };
+    const arg = if (token.len == 1) "1" else token[2..];
+    const number = if (arg.len > 2 and arg[0] == '[' and arg[arg.len - 1] == ']') arg[1 .. arg.len - 1] else arg;
+    const value = std.mem.cutSuffix(u8, number, "px") orelse number;
+    if (std.fmt.parseFloat(f32, value)) |width| {
+        if (!std.math.isFinite(width) or width < 0) return true;
+        inline for (0..4) |i| if (mask & (1 << i) != 0) {
+            sides.widths[i] = width;
+        };
+        sides.width_mask |= mask;
+    } else |_| if (resolver.color(arg)) |c| {
+        var rgba: [4]u8 = undefined;
+        for (&rgba, [_]f32{ c.r, c.g, c.b, c.a }) |*dst, ch| dst.* = @intFromFloat(@round(std.math.clamp(ch, 0, 1) * 255));
+        inline for (0..4) |i| if (mask & (1 << i) != 0) {
+            sides.colors[i] = rgba;
+        };
+        sides.color_mask |= mask;
+    }
+    return true;
+}
+
 fn applyBaseToken(resolver: Resolver, out: *ParsedClasses, tok: []const u8) void {
     if (outlineToken(resolver, &out.style.outline, tok)) return;
     // Display & Flex
@@ -374,19 +405,25 @@ fn applyBaseToken(resolver: Resolver, out: *ParsedClasses, tok: []const u8) void
         out.has_corner_radius = true;
     } else if (std.mem.eql(u8, tok, "border")) {
         out.style.border_width = 1;
+        out.style.sides.width_mask = 0;
         out.has_border_width = true;
     } else if (std.mem.startsWith(u8, tok, "border-")) {
         const rest = tok[7..];
+        if (sideBorder(resolver, &out.style.sides, rest)) return;
         if (std.mem.eql(u8, rest, "0")) {
+            out.style.sides.width_mask = 0;
             out.style.border_width = 0;
             out.has_border_width = true;
         } else if (std.mem.eql(u8, rest, "2")) {
+            out.style.sides.width_mask = 0;
             out.style.border_width = 2;
             out.has_border_width = true;
         } else if (std.mem.eql(u8, rest, "4")) {
+            out.style.sides.width_mask = 0;
             out.style.border_width = 4;
             out.has_border_width = true;
         } else if (resolver.color(rest)) |c| {
+            out.style.sides.color_mask = 0;
             out.style.border_color = c;
             out.has_border_color = true;
         }

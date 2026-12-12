@@ -100,6 +100,7 @@ const Node = struct {
             .bg = self.style.bg,
             .border_color = self.style.border_color,
             .border_width = self.style.border_width,
+            .sides = self.style.sides,
             .outline = self.style.outline,
             .corner_radius = self.style.corner_radius,
             .opacity = self.style.opacity,
@@ -836,10 +837,11 @@ pub const Core = struct {
                     if (lnode.tag == .list) {
                         if (lnode.list_state) |ls| {
                             const f = self.taffy.getLayout(lnode.taffy_id);
-                            const pad_l = lnode.style.padding.left + lnode.style.border_width + ls.content.padding.left;
-                            const pad_r = lnode.style.padding.right + lnode.style.border_width + ls.content.padding.right;
-                            const pad_t = lnode.style.padding.top + lnode.style.border_width;
-                            const pad_b = lnode.style.padding.bottom + lnode.style.border_width;
+                            const insets = lnode.style.contentInsets();
+                            const pad_l = insets.left + ls.content.padding.left;
+                            const pad_r = insets.right + ls.content.padding.right;
+                            const pad_t = insets.top;
+                            const pad_b = insets.bottom;
                             const avail_w = @max(f.w - pad_l - pad_r, 0.0);
                             const avail_h = @max(f.h - pad_t - pad_b, 0.0);
                             if (ls.viewport_w != avail_w or ls.viewport_h != avail_h) ls.resized = true;
@@ -1109,7 +1111,8 @@ pub const Core = struct {
         const id: ops.NodeId = @intCast(node_ctx);
         const node = mctx.core.getNode(id) orelse return .{};
         if (node.tag == .text) {
-            const inset = node.style.padding.left + node.style.padding.right + 2 * node.style.border_width;
+            const edges = node.style.contentInsets();
+            const inset = edges.left + edges.right;
             const max_w = if (known_w) |width| @max(0, width - inset) else avail_w;
             const key = textMeasureCacheKey(node.text_content, node.text_runs, node.style.font_size, node.style.font_bold, node.style.paragraph, max_w);
             if (mctx.core.text_measure_cache.get(key)) |cached| {
@@ -1128,7 +1131,8 @@ pub const Core = struct {
         }
         if (node.tag == .input) {
             mctx.measure_count += 1;
-            const inset = node.style.padding.top + node.style.padding.bottom + node.style.border_width * 2.0;
+            const edges = node.style.contentInsets();
+            const inset = edges.top + edges.bottom;
             const h = @max(node.style.font_size * 1.4, 34.0 - inset);
             const w = avail_w orelse 180.0;
             return .{ .w = w, .h = h };
@@ -2039,10 +2043,11 @@ pub const Core = struct {
 
         if (node.tag == .text and (node.text_dirty or size_changed)) {
             node.text_dirty = false;
-            const pad_l = node.style.padding.left + node.style.border_width;
-            const pad_t = node.style.padding.top + node.style.border_width;
-            const pad_r = node.style.padding.right + node.style.border_width;
-            const pad_b = node.style.padding.bottom + node.style.border_width;
+            const insets = node.style.contentInsets();
+            const pad_l = insets.left;
+            const pad_t = insets.top;
+            const pad_r = insets.right;
+            const pad_b = insets.bottom;
             const cw = @max(new_frame.w - pad_l - pad_r, 0);
             const ch = @max(new_frame.h - pad_t - pad_b, 0);
             const text_start = if (self.timing != null) trace.now() else 0;
@@ -2110,8 +2115,8 @@ pub const Core = struct {
                     .font_size = node.style.font_size,
                     .bold = node.style.font_bold,
                     .mono = node.style.paragraph.mono != 0,
-                    .padding = node.style.padding,
-                    .border = node.style.border_width,
+                    .padding = node.style.contentInsets(),
+                    .border = 0,
                 } });
             }
         }
@@ -2165,9 +2170,10 @@ pub const Core = struct {
 
         if (node.tag == .list) {
             if (node.list_state) |ls| {
-                const pad_l = node.style.padding.left + node.style.border_width + ls.content.padding.left;
-                const pad_t = node.style.padding.top + node.style.border_width;
-                const pad_b = node.style.padding.bottom + node.style.border_width;
+                const insets = node.style.contentInsets();
+                const pad_l = insets.left + ls.content.padding.left;
+                const pad_t = insets.top;
+                const pad_b = insets.bottom;
                 const c_sz = mount.Size{ .w = ls.viewport_w + ls.content.padding.left + ls.content.padding.right, .h = ls.contentHeight(pad_t, pad_b) };
                 const sz_changed = if (node.last_scroll_content_size) |lcs| (lcs.w != c_sz.w or lcs.h != c_sz.h) else true;
                 if (sz_changed) {
@@ -2294,6 +2300,7 @@ pub const Core = struct {
                     .margin = merged.margin,
                     .margin_kind = merged.margin_kind,
                     .border_width = merged.border_width,
+                    .sides = merged.sides,
                 };
                 if (outer.height == .auto and outer.flex_grow == 0) {
                     outer.flex_shrink = 1;
@@ -2326,6 +2333,7 @@ pub const Core = struct {
         // independently. A stacking change needs no listener refresh.
         node.visual_dirty = true;
         if (node.tag == .text) {
+            if (!old_style.contentInsets().eql(merged.contentInsets())) node.text_dirty = true;
             if (!old_style.text_color.eql(merged.text_color) or
                 old_style.font_size != merged.font_size or
                 old_style.font_bold != merged.font_bold or
@@ -2341,7 +2349,7 @@ pub const Core = struct {
         if (node.tag == .input) {
             if (!old_style.text_color.eql(merged.text_color) or old_style.font_size != merged.font_size or
                 old_style.font_bold != merged.font_bold or old_style.paragraph.mono != merged.paragraph.mono or
-                !std.meta.eql(old_style.padding, merged.padding) or old_style.border_width != merged.border_width)
+                !old_style.contentInsets().eql(merged.contentInsets()))
             {
                 node.input_style_dirty = true;
             }
@@ -2397,8 +2405,15 @@ fn mergeInlineStyle(base: ops.Style, inl: ops.Style) ops.Style {
     if (inl.focus_style) |v| out.focus_style = v;
     if (inl.disabled_style) |v| out.disabled_style = v;
     out.outline.merge(inl.outline);
-    if (inl.border_color) |v| out.border_color = v;
-    if (inl.border_width != def.border_width) out.border_width = inl.border_width;
+    if (inl.border_color) |v| {
+        out.border_color = v;
+        out.sides.color_mask = 0;
+    }
+    if (inl.has_border_width or inl.border_width != def.border_width) {
+        out.border_width = inl.border_width;
+        out.sides.width_mask = 0;
+    }
+    out.sides.merge(inl.sides);
     if (inl.corner_radius != def.corner_radius) out.corner_radius = inl.corner_radius;
     if (inl.opacity != def.opacity) out.opacity = inl.opacity;
     if (inl.transition_ms != def.transition_ms) out.transition_ms = inl.transition_ms;

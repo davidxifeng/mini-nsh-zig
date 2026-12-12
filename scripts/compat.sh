@@ -103,6 +103,15 @@ run_case tests/compat/NestedText.tsx --viewport 320x200 \
   --editor 'conditional {"span":{"at":3,"bold":true}}' --press-id next \
   --editor 'conditional {"expect":"声🌸桜音","span":{"at":4,"bold":true}}' --press-id next \
   --editor 'conditional {"expect":"声🌸桜音","span":{"at":4,"bold":false}}'
+run_case tests/compat/Borders.tsx --viewport 220x320 \
+  --expect-layer 'panel borderParts 3' --expect-layer 'panel borderTop 4' --expect-layer 'panel borderRight 6' \
+  --expect-layer 'panel borderBottom 8' --expect-layer 'panel borderLeft 12' --expect-frame 'inside 12 4 122 12' \
+  --expect-frame 'inner 6 0 134 12' --expect-layer 'strip borderParts 2' --expect-layer 'strip borderBottom 4' \
+  --expect-layer 'plain borderLeft 0' --expect-layer 'quote contentX 12' --expect-layer 'quote contentWidth 146' \
+  --expect-layer 'entry contentX 11' --expect-layer 'entry contentWidth 148' --expect-frame 'parent:row-0 6 3 152 20' \
+  --press-id change --expect-layer 'panel borderParts 2' --expect-frame 'inside 0 4 134 12' \
+  --expect-layer 'quote contentX 8' --expect-layer 'quote contentWidth 150' \
+  --press-id change --expect-layer 'panel borderParts 3'
 run_case tests/compat/Shadows.tsx --viewport 300x340 \
   --expect-layer 'card shadows 2' --expect-layer 'card insets 1' --expect-layer 'card shadowAttached 1' \
   --expect-layer 'card shadowBlur 6' --expect-layer 'card shadowRed 1' --expect-layer 'card shadowOpacity 0.502' \

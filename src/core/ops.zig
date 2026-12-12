@@ -194,6 +194,31 @@ pub const Outline = extern struct {
     }
 };
 
+// Only overridden sides are stored. Unset sides follow the uniform
+// declarations, including class colors and interactive states.
+pub const BorderSides = extern struct {
+    widths: [4]f32 = @splat(0),
+    colors: [4][4]u8 = @splat(@splat(0)),
+    width_mask: u8 = 0,
+    color_mask: u8 = 0,
+
+    pub fn merge(self: *BorderSides, other: BorderSides) void {
+        if (other.width_mask | other.color_mask == 0) return;
+        inline for (0..4) |i| {
+            if (other.width_mask & (1 << i) != 0) self.widths[i] = other.widths[i];
+            if (other.color_mask & (1 << i) != 0) self.colors[i] = other.colors[i];
+        }
+        self.width_mask |= other.width_mask;
+        self.color_mask |= other.color_mask;
+    }
+
+    fn eql(a: BorderSides, b: BorderSides) bool {
+        if (a.width_mask != b.width_mask or a.color_mask != b.color_mask) return false;
+        return (a.width_mask == 0 or std.meta.eql(a.widths, b.widths)) and
+            (a.color_mask == 0 or std.meta.eql(a.colors, b.colors));
+    }
+};
+
 pub const StateStyle = struct {
     bg: ?Color = null,
     border_color: ?Color = null,
@@ -204,9 +229,15 @@ pub const StateStyle = struct {
 
     pub fn applyTo(self: StateStyle, base: *VisualStyle) void {
         if (self.bg) |v| base.bg = v;
-        if (self.border_color) |v| base.border_color = v;
+        if (self.border_color) |v| {
+            base.border_color = v;
+            base.sides.color_mask = 0;
+        }
         base.outline.merge(self.outline);
-        if (self.border_width) |v| base.border_width = v;
+        if (self.border_width) |v| {
+            base.border_width = v;
+            base.sides.width_mask = 0;
+        }
         if (self.corner_radius) |v| base.corner_radius = v;
         if (self.opacity) |v| base.opacity = v;
     }
@@ -297,6 +328,8 @@ pub const Style = struct {
     disabled_style: ?StateStyle = null,
     border_color: ?Color = null,
     border_width: f32 = 0,
+    has_border_width: bool = false,
+    sides: BorderSides = .{},
     outline: Outline = .{},
     corner_radius: f32 = 0,
     opacity: f32 = 1,
@@ -325,6 +358,22 @@ pub const Style = struct {
     pub const edges = [_][]const u8{ "top", "right", "bottom", "left" };
     pub const size_fields = .{ "width", "height", "min_width", "min_height", "max_width", "max_height" };
 
+    pub fn borders(self: *const Style) Edges {
+        var result = Edges.all(self.border_width);
+        if (self.sides.width_mask != 0) {
+            inline for (edges, 0..) |name, i| if (self.sides.width_mask & (1 << i) != 0) {
+                @field(result, name) = self.sides.widths[i];
+            };
+        }
+        return result;
+    }
+
+    pub fn contentInsets(self: *const Style) Edges {
+        var result = self.borders();
+        inline for (edges) |name| @field(result, name) += @field(self.padding, name);
+        return result;
+    }
+
     pub fn layoutEql(a: Style, b: Style) bool {
         return a.display == b.display and (a.overflow == .hidden) == (b.overflow == .hidden) and
             a.absolute == b.absolute and std.meta.eql(a.inset, b.inset) and
@@ -346,7 +395,7 @@ pub const Style = struct {
             a.margin.eql(b.margin) and std.meta.eql(a.margin_kind, b.margin_kind) and
             a.gap_w == b.gap_w and
             a.gap_h == b.gap_h and
-            a.border_width == b.border_width;
+            a.borders().eql(b.borders());
     }
 
     pub fn resolveVisual(self: Style, state: InteractionState) VisualStyle {
@@ -354,6 +403,7 @@ pub const Style = struct {
             .bg = self.bg,
             .border_color = self.border_color,
             .border_width = self.border_width,
+            .sides = self.sides,
             .outline = self.outline,
             .corner_radius = self.corner_radius,
             .opacity = self.opacity,
@@ -380,6 +430,7 @@ pub const Style = struct {
 };
 
 pub const VisualStyle = struct {
+    sides: BorderSides = .{},
     pointer_events: PointerEvents = .inherit,
     overflow: Overflow = .unspecified,
     user_select: UserSelect = .unspecified,
@@ -398,7 +449,7 @@ pub const VisualStyle = struct {
         const bc_eq = if (a.border_color) |ca| (if (b.border_color) |cb| ca.eql(cb) else false) else b.border_color == null;
         return bg_eq and
             bc_eq and std.meta.eql(a.outline, b.outline) and
-            a.border_width == b.border_width and
+            a.border_width == b.border_width and a.sides.eql(b.sides) and
             a.corner_radius == b.corner_radius and
             a.selectable == b.selectable and a.user_select == b.user_select and
             a.pointer_events == b.pointer_events and a.overflow == b.overflow and

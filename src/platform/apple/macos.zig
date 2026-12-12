@@ -85,6 +85,7 @@ const macos_c = struct {
         overflow: u8,
         user_select: u8,
         selectable: bool,
+        sides: *const ops.BorderSides,
         outline: *const ops.Outline,
         transition_ms: u16,
     ) void;
@@ -286,7 +287,7 @@ pub const MacosBackend = struct {
     }
 
     pub fn testLayer(self: *MacosBackend, id: u32, field: []const u8) !f64 {
-        for ([_][]const u8{ "opacity", "x", "y", "scaleX", "scaleY", "width", "height", "exits", "outlineWidth", "outlineX", "outlineSize", "outlineRed", "outlineDash", "clipped", "shadows", "insets", "shadowBlur", "shadowX", "shadowY", "shadowRed", "shadowOpacity", "shadowWidth", "shadowMask", "shadowAttached", "insetBlur" }, 0..) |name, i| {
+        for ([_][]const u8{ "opacity", "x", "y", "scaleX", "scaleY", "width", "height", "exits", "outlineWidth", "outlineX", "outlineSize", "outlineRed", "outlineDash", "clipped", "shadows", "insets", "shadowBlur", "shadowX", "shadowY", "shadowRed", "shadowOpacity", "shadowWidth", "shadowMask", "shadowAttached", "insetBlur", "borderParts", "borderTop", "borderRight", "borderBottom", "borderLeft", "contentX", "contentWidth" }, 0..) |name, i| {
             if (std.mem.eql(u8, name, field)) return macos_c.macos_animation_read(self.surface, id, @intCast(i));
         }
         return error.InvalidLayerField;
@@ -513,7 +514,7 @@ pub const MacosBackend = struct {
                     .frame => |f| macos_c.macos_view_set_frame(self.surface, f.id, f.rect.x, f.rect.y, f.rect.w, f.rect.h, f.transition_ms),
                     .visual_style => |vs| {
                         const bg = vs.style.bg orelse ops.Color.transparent;
-                        const bc = vs.style.border_color orelse ops.Color.transparent;
+                        const bc = vs.style.border_color orelse ops.Color.black;
                         macos_c.macos_view_set_visual(
                             self.surface,
                             vs.id,
@@ -522,7 +523,7 @@ pub const MacosBackend = struct {
                             bg.g,
                             bg.b,
                             bg.a,
-                            @intFromBool(vs.style.border_color != null),
+                            @intFromBool(vs.style.border_color != null or vs.style.border_width > 0),
                             bc.r,
                             bc.g,
                             bc.b,
@@ -534,6 +535,7 @@ pub const MacosBackend = struct {
                             @backingInt(vs.style.overflow),
                             @backingInt(vs.style.user_select),
                             vs.style.selectable,
+                            &vs.style.sides,
                             &vs.style.outline,
                             vs.style.transition_ms,
                         );

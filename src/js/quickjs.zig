@@ -468,6 +468,7 @@ const NshJsStyle = extern struct {
     shadows: ?[*]const core.shadow.Layer,
     shadow_count: usize,
     has_shadows: u8,
+    sides: ops.BorderSides,
 };
 
 const TemplateString = extern struct {
@@ -1380,9 +1381,17 @@ pub const QuickJsRuntime = struct {
         if (js_st.has_bg != 0) style.bg = toColor(js_st.bg_rgba);
         if (js_st.has_hover_bg != 0) style.hover_bg = toColor(js_st.hover_bg_rgba);
         if (js_st.has_active_bg != 0) style.active_bg = toColor(js_st.active_bg_rgba);
-        if (js_st.has_border_color != 0) style.border_color = toColor(js_st.border_rgba);
+        if (js_st.has_border_color != 0) {
+            style.border_color = toColor(js_st.border_rgba);
+            style.sides.color_mask = 0;
+        }
         style.outline.merge(js_st.outline);
-        if (js_st.has_border_width != 0) style.border_width = js_st.border_width;
+        if (js_st.has_border_width != 0) {
+            style.has_border_width = true;
+            style.border_width = @max(0, js_st.border_width);
+            style.sides.width_mask = 0;
+        }
+        style.sides.merge(js_st.sides);
         if (js_st.has_corner_radius != 0) style.corner_radius = js_st.corner_radius;
         if (js_st.has_opacity != 0) style.opacity = js_st.opacity;
         if (js_st.has_transition_ms != 0) style.transition_ms = js_st.transition_ms;

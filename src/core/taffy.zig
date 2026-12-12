@@ -257,12 +257,7 @@ fn toTaffyStyle(s: ops.Style) TaffyStyle {
             };
             break :blk values;
         },
-        .border = .{
-            .{ .kind = TAFFY_DIM_LENGTH, .value = s.border_width },
-            .{ .kind = TAFFY_DIM_LENGTH, .value = s.border_width },
-            .{ .kind = TAFFY_DIM_LENGTH, .value = s.border_width },
-            .{ .kind = TAFFY_DIM_LENGTH, .value = s.border_width },
-        },
+        .border = toEdges(s.borders()),
         .inset = .{
             toDim(s.inset[0] orelse .auto), toDim(s.inset[1] orelse .auto),
             toDim(s.inset[2] orelse .auto), toDim(s.inset[3] orelse .auto),
