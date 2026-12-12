@@ -26,6 +26,60 @@ export fn nsh_zoom_gesture(view: *core.zoom.View, w: f32, h: f32, cw: f32, ch: f
     view.gesture(.{ .w = w, .h = h, .cw = cw, .ch = ch }, factor, .{ .x = x, .y = y });
 }
 
+// A trace uses fixed stack storage per batch. The normal mount path skips
+// both the per-item clock and the report. Match it to commit/mount by ID.
+const MountWork = struct {
+    const Kind = std.meta.Tag(mount.MountItem);
+    const Bucket = struct { count: usize = 0, ns: u64 = 0 };
+    buckets: [@typeInfo(Kind).@"enum".field_names.len]Bucket = @splat(.{}),
+    setup: u64,
+    last: u64,
+    peak: u64 = 0,
+    slowest: Kind = .create,
+    node: ops.NodeId = 0,
+
+    fn begin(start: u64) MountWork {
+        const now = core.trace.now();
+        return .{ .setup = now -| start, .last = now };
+    }
+
+    fn record(self: *MountWork, item: *const mount.MountItem) void {
+        const now = core.trace.now();
+        const elapsed = now -| self.last;
+        self.last = now;
+        const kind: Kind = item.*;
+        const bucket = &self.buckets[@backingInt(kind)];
+        bucket.ns += elapsed;
+        bucket.count += 1;
+        if (elapsed > self.peak) {
+            self.peak = elapsed;
+            self.slowest = kind;
+            self.node = switch (item.*) {
+                .insert => |v| v.child,
+                .request_focus => |id| id,
+                inline else => |v| v.id,
+            };
+        }
+    }
+
+    fn report(self: *const MountWork, id: u64, desktop: u64, end: u64) void {
+        var buf: [1536]u8 = undefined;
+        var writer = std.Io.Writer.fixed(&buf);
+        writer.print("[trace] mount_work={d} setup_us={d} finish_us={d} desktop_us={d}", .{
+            id, self.setup / 1000, (desktop -| self.last) / 1000, (end -| desktop) / 1000,
+        }) catch return;
+        for (self.buckets, 0..) |bucket, i| {
+            if (bucket.count == 0) continue;
+            const tag: Kind = @fromBackingInt(@intCast(i));
+            writer.print(" {s}_us={d} {s}_count={d}", .{ @tagName(tag), bucket.ns / 1000, @tagName(tag), bucket.count }) catch return;
+        }
+        if (self.peak != 0) writer.print(" slowest={s} node={d} peak_us={d}", .{
+            @tagName(self.slowest), self.node, self.peak / 1000,
+        }) catch return;
+        std.debug.print("{s}\n", .{writer.buffered()});
+    }
+};
+
 const macos_c = struct {
     extern fn macos_view_set_zoom(surface: *NshMacSurface, id: u32, w: f32, h: f32, view: *const core.zoom.View) void;
     extern fn macos_test_zoom(surface: *NshMacSurface, id: u32, factor: f32, x: f32, y: f32, view: *core.zoom.View) bool;
@@ -491,7 +545,7 @@ pub const MacosBackend = struct {
         for (local.items) |*batch| {
             if (batch.reduce_motion) macos_c.macos_finish_transitions(self.surface);
             const mount_start = if (batch.trace.id != 0) core.trace.now() else 0;
-            const trace_draw = batch.trace.id != 0 and (batch.items.len != 0 or batch.window != null);
+            const trace_draw = batch.trace.id != 0 and (batch.items.len != 0 or batch.window != null or batch.commands.len != 0);
             if (trace_draw) macos_c.macos_trace_begin(self.surface, batch.trace.id);
             if (batch.window) |config| {
                 const size = config.size orelse mount.Size{ .w = 0, .h = 0 };
@@ -519,6 +573,8 @@ pub const MacosBackend = struct {
                     }
                 }
             }
+            var work: MountWork = undefined;
+            if (trace_draw) work = MountWork.begin(mount_start);
             for (batch.items) |*item| {
                 switch (item.*) {
                     .create => |c| macos_c.macos_view_create(self.surface, c.id, @backingInt(c.tag)),
@@ -675,6 +731,7 @@ pub const MacosBackend = struct {
                     ),
                     .hidden => |h| macos_c.macos_view_set_hidden(self.surface, h.id, @intFromBool(h.hidden)),
                 }
+                if (trace_draw) work.record(item);
             }
 
             if (batch.items.len != 0) macos_c.macos_gpu_revisit(self.surface);
@@ -697,8 +754,11 @@ pub const MacosBackend = struct {
                 self.animationReplies();
                 if (self.timeline.active()) macos_c.macos_start_animation(self.surface);
             }
+            const desktop_start = if (trace_draw) core.trace.now() else 0;
             if (self.engine_ptr) |eng| self.desktop.apply(eng, batch);
+            const finish = if (trace_draw) core.trace.now() else 0;
             if (batch.trace.id != 0) batch.trace.mounted(mount_start, self.offscreen);
+            if (trace_draw) work.report(batch.trace.id, desktop_start, finish);
             if ((batch.wants_frame or batch.stats.deferred_rows > 0) and !self.offscreen) macos_c.macos_request_frame(self.surface, onFrameCb);
             batch.deinit(te.engine());
         }

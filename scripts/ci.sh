@@ -189,6 +189,16 @@ shot=$(mktemp .cache/showcase.XXXXXX)
 trap 'rm -f "$shot"' EXIT
 "$app" --trace --tsx examples/Showcase.tsx --press "Open Overlay" --expect-text "Close Overlay" --screenshot "$shot" 2>.cache/native-trace.log
 grep -q 'mount=2 backend=offscreen queue_us=.* mount_us=' .cache/native-trace.log
+grep -Eq 'mount_work=1 setup_us=[0-9]+ finish_us=[0-9]+ .*create_count=[1-9][0-9]* .*slowest=[a-z_]+ node=[0-9]+ peak_us=[0-9]+' .cache/native-trace.log
+python3 - <<'PY'
+import re
+from pathlib import Path
+lines = Path(".cache/native-trace.log").read_text().splitlines()
+for index in (1, 2):
+    commit, = [line for line in lines if f"[trace] commit={index} " in line]
+    work, = [line for line in lines if f"[trace] mount_work={index} " in line]
+    assert sum(map(int, re.findall(r"_count=(\d+)", work))) == int(re.search(r" items=(\d+)", commit)[1])
+PY
 grep -Eq 'snapshot=2 backend=offscreen display_us=[0-9]+ bitmap_us=[0-9]+ png_us=[0-9]+' .cache/native-trace.log
 if grep -Eq 'display_tick=|ca_complete=' .cache/native-trace.log; then exit 1; fi
 test -s "$shot"
