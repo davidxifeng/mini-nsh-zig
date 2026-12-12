@@ -226,3 +226,37 @@ void nsh_http_drain(void *ptr, HttpReceive receive, void *ctx) {
         }
     }
 }
+
+#import <arpa/inet.h>
+
+// URL construction does no I/O. Keep percent escapes for the JS accessors.
+char *nsh_parse_url(const char *input, const char *base) {
+    @autoreleasepool {
+        NSURL *root = base ? [NSURL URLWithString:@(base)] : nil;
+        if (base && !root.scheme.length) return NULL;
+        NSURL *url = [NSURL URLWithString:@(input) relativeToURL:root].absoluteURL.standardizedURL;
+        NSURLComponents *c = [NSURLComponents componentsWithURL:url resolvingAgainstBaseURL:YES];
+        NSString *scheme = c.scheme.lowercaseString;
+        if (!scheme.length || c.port.integerValue > 65535) return NULL;
+        NSString *host;
+        if (@available(macOS 13.0, *)) host = c.encodedHost.lowercaseString ?: @"";
+        else host = url.host.lowercaseString ?: @"";
+        if (!host.length && [@[@"https",@"http",@"wss",@"ws",@"ftp"] containsObject:scheme]) return NULL;
+        if ([host hasPrefix:@"["] && [host hasSuffix:@"]"]) {
+            struct in6_addr ip;
+            char text[INET6_ADDRSTRLEN];
+            NSString *literal = [host substringWithRange:NSMakeRange(1,host.length-2)];
+            if (inet_pton(AF_INET6, literal.UTF8String, &ip) == 1 && inet_ntop(AF_INET6,&ip,text,sizeof(text)))
+                host = [NSString stringWithFormat:@"[%s]",text];
+        } else if (host.length) {
+            struct in_addr ip;
+            char text[INET_ADDRSTRLEN];
+            if (inet_aton(host.UTF8String,&ip) && inet_ntop(AF_INET,&ip,text,sizeof(text))) host = @(text);
+        }
+        NSArray *parts = @[scheme, c.percentEncodedUser ?: @"", c.percentEncodedPassword ?: @"", host,
+                           c.port.stringValue ?: @"", c.percentEncodedPath ?: @"",
+                           c.percentEncodedQuery ?: NSNull.null, c.percentEncodedFragment ?: NSNull.null];
+        NSData *data = [NSJSONSerialization dataWithJSONObject:parts options:0 error:NULL];
+        return data ? strndup(data.bytes,data.length) : NULL;
+    }
+}

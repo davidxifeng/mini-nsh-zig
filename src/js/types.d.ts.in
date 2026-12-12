@@ -13,6 +13,71 @@ declare function requestAnimationFrame(callback: (time: number) => void): number
 declare function cancelAnimationFrame(id: number | undefined): void;
 /** macOS HTTP transport and bundled assets. Match existing DOM declarations
  * when applications type-check with lib.dom as well as the NSH types. */
+interface URLSearchParams {
+  readonly size: number;
+  append(name: string, value: string): void;
+  delete(name: string, value?: string): void;
+  get(name: string): string | null;
+  getAll(name: string): string[];
+  has(name: string, value?: string): boolean;
+  set(name: string, value: string): void;
+  sort(): void;
+  entries(): IterableIterator<[string,string]>;
+  keys(): IterableIterator<string>;
+  values(): IterableIterator<string>;
+  [Symbol.iterator](): IterableIterator<[string,string]>;
+  forEach(fn: (value: string, name: string, params: URLSearchParams) => void, receiver?: any): void;
+  toString(): string;
+}
+declare var URLSearchParams: typeof globalThis extends {onmessage: any; URLSearchParams: infer T} ? T : {
+  prototype: URLSearchParams;
+  new(init?: string | Record<string,string> | [string,string][] | URLSearchParams): URLSearchParams;
+};
+interface URL {
+  href: string; protocol: string; username: string; password: string; host: string;
+  hostname: string; port: string; pathname: string; search: string; hash: string;
+  readonly origin: string;
+  readonly searchParams: URLSearchParams;
+  toJSON(): string;
+  toString(): string;
+}
+declare var URL: typeof globalThis extends {onmessage: any; URL: infer T} ? T : {
+  prototype: URL;
+  new(input: string | URL, base?: string | URL): URL;
+  canParse(input: string | URL, base?: string | URL): boolean;
+  parse(input: string | URL, base?: string | URL): URL | null;
+  createObjectURL(blob: Blob): string;
+  revokeObjectURL(url: string): void;
+};
+interface FormData {
+  append(name: string, value: string | Blob): void;
+  append(name: string, value: Blob, filename?: string): void;
+  delete(name: string): void;
+  get(name: string): string | File | null;
+  getAll(name: string): (string | File)[];
+  has(name: string): boolean;
+  set(name: string, value: string | Blob): void;
+  set(name: string, value: Blob, filename?: string): void;
+  entries(): IterableIterator<[string,string | File]>;
+  keys(): IterableIterator<string>;
+  values(): IterableIterator<string | File>;
+  [Symbol.iterator](): IterableIterator<[string,string | File]>;
+  forEach(fn: (value: string | File, name: string, form: FormData) => void, receiver?: any): void;
+}
+declare var FormData: typeof globalThis extends {onmessage: any; FormData: infer T} ? T : {prototype: FormData; new(): FormData};
+interface NshStreamController<R> {
+  enqueue(chunk: R): void;
+  close(): void;
+  error(reason: unknown): void;
+}
+declare var ReadableStream: typeof globalThis extends {onmessage: any; ReadableStream: infer T} ? T : {
+  prototype: ReadableStream;
+  new<R>(source?: {
+    start?(controller: NshStreamController<R>): void | Promise<void>;
+    pull?(controller: NshStreamController<R>): void | Promise<void>;
+    cancel?(reason?: any): void | Promise<void>;
+  }): ReadableStream<R>;
+};
 interface AbortSignal {
   readonly aborted: boolean;
   readonly reason: any;
@@ -32,6 +97,7 @@ interface DOMException extends Error { readonly code: number }
 declare var DOMException: typeof globalThis extends {onmessage: any; DOMException: infer T} ? T : {prototype: DOMException; new(message?: string, name?: string): DOMException};
 type NshHeadersInit = Headers | Record<string, string> | [string, string][];
 interface Headers {
+  getSetCookie(): string[];
   get(key: string): string | null;
   has(key: string): boolean;
   set(key: string, value: string): void;
@@ -63,8 +129,9 @@ interface Body {
   text(): Promise<string>;
   json(): Promise<any>;
   blob(): Promise<Blob>;
+  formData(): Promise<FormData>;
 }
-type NshBodyInit = string | ArrayBuffer | ArrayBufferView | Blob;
+type NshBodyInit = string | ArrayBuffer | ArrayBufferView | Blob | FormData | URLSearchParams | ReadableStream<Uint8Array>;
 interface NshRequestInit {
   method?: string;
   body?: NshBodyInit | null;
@@ -82,10 +149,11 @@ interface Request extends Body {
 }
 declare var Request: typeof globalThis extends {onmessage: any; Request: infer T} ? T : {
   prototype: Request;
-  new(input: string | Request, init?: NshRequestInit): Request;
+  new(input: string | Request | URL, init?: NshRequestInit): Request;
 };
 interface NshResponseInit { status?: number; statusText?: string; headers?: NshHeadersInit }
 interface Response extends Body {
+  readonly type: "basic" | "cors" | "default" | "error" | "opaque" | "opaqueredirect";
   readonly url: string;
   readonly status: number;
   readonly statusText: string;
@@ -98,9 +166,11 @@ declare var Response: typeof globalThis extends {onmessage: any; Response: infer
   prototype: Response;
   new(body?: NshBodyInit | null, init?: NshResponseInit): Response;
   json(value: any, init?: NshResponseInit): Response;
+  error(): Response;
+  redirect(url: URL | string, status?: number): Response;
 };
 type NshAssetResponse = Response;
-declare function fetch(input: string | Request, init?: NshRequestInit): Promise<Response>;
+declare function fetch(input: string | Request | URL, init?: NshRequestInit): Promise<Response>;
 interface Performance { now(): number; readonly timeOrigin: number }
 declare var performance: Performance;
 
@@ -1366,6 +1436,7 @@ type NshBlobPart = ArrayBuffer | ArrayBufferView<ArrayBuffer> | Blob | string;
 interface BlobPropertyBag { type?: string; endings?: "transparent" | "native" }
 interface FilePropertyBag extends BlobPropertyBag { lastModified?: number }
 interface Blob {
+  stream(): ReadableStream<Uint8Array<ArrayBuffer>>;
   readonly size: number;
   readonly type: string;
   slice(start?: number, end?: number, contentType?: string): Blob;

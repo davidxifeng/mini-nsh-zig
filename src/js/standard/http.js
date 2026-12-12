@@ -1,9 +1,10 @@
 // Loaded on first use. Network events arrive in batches on the engine thread.
-(function(transport, assetFetch) {
+(forms => function(transport, assetFetch, parse, uuid) {
   "use strict";
   const internal = Symbol();
   const encoder = new TextEncoder();
   const decoder = new TextDecoder();
+  const {URL, URLSearchParams, FormData, multipart, parseForm, percentBytes, urlBlobs} = forms(parse,uuid,encoder,decoder);
 
   class DOMException extends Error {
     constructor(message = "", name = "Error") {
@@ -76,6 +77,8 @@
   }
   class Headers {
     #values = new Map();
+    #cookies = [];
+    getSetCookie() { return this.#cookies.slice(); }
     constructor(init = {}) {
       for (const pair of init[Symbol.iterator] ? init : Object.entries(init)) {
         if (pair.length !== 2) throw TypeError("invalid headers");
@@ -84,15 +87,32 @@
     }
     get(key) { return this.#values.get(token(key).toLowerCase()) ?? null; }
     has(key) { return this.get(key) !== null; }
-    delete(key) { this.#values.delete(token(key).toLowerCase()); }
-    set(key, value) { this.#values.set(token(key).toLowerCase(),headerValue(value)); }
+    delete(key) {
+      key = token(key).toLowerCase();
+      if (key === "set-cookie") this.#cookies = [];
+      this.#values.delete(key);
+    }
+    set(key, value) {
+      key = token(key).toLowerCase();
+      value = headerValue(value);
+      if (key === "set-cookie") this.#cookies = [value];
+      this.#values.set(key,value);
+    }
     append(key, value) {
-      const old = this.get(key);
-      this.set(key, old === null ? value : old + ", " + headerValue(value));
+      key = token(key).toLowerCase();
+      value = headerValue(value);
+      if (key === "set-cookie") this.#cookies.push(value);
+      const old = this.#values.get(key);
+      this.#values.set(key,old === undefined ? value : old+", "+value);
     }
     *keys() { yield* [...this.#values.keys()].sort(); }
     *values() { for (const key of this.keys()) yield this.get(key); }
-    *entries() { for (const key of this.keys()) yield [key,this.get(key)]; }
+    *entries() {
+      for (const key of this.keys()) {
+        if (key === "set-cookie") { for (const value of this.#cookies) yield [key,value]; }
+        else yield [key,this.get(key)];
+      }
+    }
     [Symbol.iterator]() { return this.entries(); }
     forEach(fn, receiver) { for (const [key,value] of this) fn.call(receiver,value,key,this); }
   }
@@ -179,6 +199,7 @@
       }
     }
     push(part) {
+      if (this.#done) throw TypeError("stream closed");
       if (this.#reads.length) this.#reads.shift().resolve(this.#take(part));
       else this.#queue.push(part);
       if (this.#handle && !this.#reads.length) this.#handle.waiting = null;
@@ -229,8 +250,11 @@
         return this.#take(part);
       }
       if (this.#done) return {done:true};
-      this.#handle.waiting = this;
-      return new Promise((resolve,reject) => this.#reads.push({resolve,reject}));
+      if (this.#handle) this.#handle.waiting = this;
+      return new Promise((resolve,reject) => {
+        this.#reads.push({resolve,reject});
+        if (this.pull) Promise.resolve().then(this.pull).catch(e => this.finish(e));
+      });
     }
     getReader() {
       if (this.locked) throw TypeError("stream locked");
@@ -247,7 +271,7 @@
       };
       return this.#reader = reader;
     }
-    async #cancel(reader) {
+    async #cancel(reader,reason) {
       if (reader !== this.#reader) throw TypeError("stream locked or reader released");
       this.used = true;
       this.#queue = [];
@@ -255,6 +279,7 @@
       const entry = this.#entry;
       if (entry) detach({id:entry.id, handle:this.#handle});
       this.finish();
+      return this.oncancel?.(reason);
     }
     cancel(reason) { return this.#cancel(undefined,reason); }
     async *[Symbol.asyncIterator]() {
@@ -272,8 +297,30 @@
     }
   }
 
+  class ReadableStream extends ByteStream {
+    constructor(source = {}) {
+      super();
+      this.oncancel = source.cancel?.bind(source);
+      const controller = {
+        enqueue: value => this.push({bytes:value}),
+        close: () => this.finish(),
+        error: e => this.finish(e),
+      };
+      Promise.resolve(source.start?.(controller)).catch(controller.error);
+      if (source.pull) this.pull = () => source.pull(controller);
+    }
+  }
   function bodyFor(input, headers) {
     if (input == null || input instanceof ByteStream) return input ?? null;
+    if (input instanceof FormData) {
+      const {blob,type} = multipart(input);
+      headers.set("content-type",type);
+      return new ByteStream(null,blob);
+    }
+    if (input instanceof URLSearchParams) {
+      if (!headers.has("content-type")) headers.set("content-type","application/x-www-form-urlencoded;charset=UTF-8");
+      input = input.toString();
+    }
     if (input instanceof Blob) {
       if (input.type && !headers.has("content-type")) headers.set("content-type",input.type);
       return new ByteStream(null,input);
@@ -313,6 +360,7 @@
     async arrayBuffer() { return (await this.bytes()).buffer; }
     async text() { return decoder.decode(await this.bytes()); }
     async json() { return JSON.parse(await this.text()); }
+    async formData() { return parseForm(this.headers.get("content-type") ?? "",await this.bytes()); }
     async blob() {
       return this.body?.takeBlob() ?? new Blob([await this.bytes()],{type:this.headers.get("content-type") ?? ""});
     }
@@ -322,8 +370,8 @@
     constructor(input, init = {}) {
       super();
       const prev = input instanceof Request ? input : undefined;
-      this.url = (prev?.url ?? String(input)).split("#",1)[0];
-      if (!/^(https?:\/\/|asset:\/|data:)/i.test(this.url) || /[\x00-\x1f\\]/.test(this.url))
+      this.url = prev?.url ?? String(input);
+      if (!/^(https?:\/\/|asset:\/|data:|blob:)/i.test(this.url) || /[\x00-\x1f\\]/.test(this.url))
         throw TypeError("invalid URL");
       this.method = token(init.method ?? prev?.method ?? "GET").toUpperCase();
       if (["CONNECT","TRACE","TRACK"].includes(this.method)) throw TypeError("unsupported HTTP method");
@@ -345,8 +393,9 @@
   class Response extends Body {
     constructor(body = null, init = {}, key) {
       super();
+      this.type = key === internal ? init.type ?? "basic" : "default";
       this.status = Number(init.status ?? 200);
-      if (!Number.isInteger(this.status) || this.status < 200 || this.status > 599) throw RangeError("invalid status");
+      if (!Number.isInteger(this.status) || (this.status < 200 && this.type !== "error") || this.status > 599) throw RangeError("invalid status");
       if (body != null && [204,205,304].includes(this.status)) throw TypeError("unexpected response body");
       this.statusText = init.statusText ?? (key === internal ? statusText[this.status] ?? "" : "");
       this.headers = new Headers(init.headers);
@@ -356,6 +405,11 @@
     }
     get ok() { return this.status >= 200 && this.status < 300; }
     clone() { return new Response(this.body?.fork(),this,internal); }
+    static error() { return new Response(null,{type:"error",status:0,url:""},internal); }
+    static redirect(url,status=302) {
+      if (![301,302,303,307,308].includes(status)) throw RangeError("invalid redirect status");
+      return new Response(null,{status,headers:{location:new URL(url).href}});
+    }
     static json(value, init = {}) {
       const headers = new Headers(init.headers);
       if (!headers.has("content-type")) headers.set("content-type","application/json");
@@ -365,18 +419,24 @@
 
   async function fetch(input, init) {
     const req = input instanceof Request && !init ? input : new Request(input,init);
-    const {url, method, signal, redirect} = req;
+    const {method, signal, redirect} = req;
+    const url = req.url.split("#",1)[0];
     signal.throwIfAborted();
     if (/^asset:/i.test(url)) {
       const asset = await assetFetch(url,req);
       signal.throwIfAborted();
       return new Response(asset.blob,asset,internal);
     }
+    if (/^blob:/i.test(url)) {
+      const blob = urlBlobs.get(url);
+      if (!blob || method !== "GET") throw TypeError("unknown blob");
+      return new Response(blob,{url,headers:{"content-length":String(blob.size)}},internal);
+    }
     if (/^data:/i.test(url)) {
       const comma = url.indexOf(",");
       if (comma < 0) throw TypeError("invalid data URL");
       const meta = url.slice(5,comma), raw = url.slice(comma+1);
-      const bytes = /;base64$/i.test(meta) ? Uint8Array.fromBase64(decodeURIComponent(raw)) : encoder.encode(decodeURIComponent(raw));
+      const bytes = /;base64$/i.test(meta) ? Uint8Array.fromBase64(decodeURIComponent(raw)) : percentBytes(raw).slice();
       const type = meta.replace(/;base64$/i,"") || "text/plain;charset=US-ASCII";
       return new Response(method === "HEAD" ? null : bytes,{url,headers:{"content-type":type}},internal);
     }
@@ -393,5 +453,5 @@
       signal.addEventListener("abort",entry.abort);
     });
   }
-  return {fetch,Headers,Request,Response,AbortController,AbortSignal,DOMException};
+  return {URL, URLSearchParams, FormData, ReadableStream, fetch,Headers,Request,Response,AbortController,AbortSignal,DOMException};
 })

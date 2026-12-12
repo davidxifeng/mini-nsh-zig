@@ -75,20 +75,40 @@ static JSValue js_http(JSContext *ctx, JSValue self, int argc, JSValue *argv) {
 #endif
 }
 
+static JSValue js_parse_url(JSContext *ctx, JSValue self, int argc, JSValue *argv) {
+#if TARGET_OS_OSX
+    size_t size;
+    const char *url = JS_ToCStringLen(ctx, &size, argv[0]);
+    if (!url) return JS_EXCEPTION;
+    const char *base = argc > 1 && !JS_IsUndefined(argv[1]) ? JS_ToCString(ctx, argv[1]) : NULL;
+    char *json = strlen(url) == size ? nsh_parse_url(url, base) : NULL;
+    JS_FreeCString(ctx, url);
+    if (base) JS_FreeCString(ctx, base);
+    if (!json) return JS_ThrowTypeError(ctx, "Invalid URL");
+    JSValue parts = JS_ParseJSON(ctx, json, strlen(json), "nsh:url");
+    free(json);
+    return parts;
+#else
+    return JS_ThrowTypeError(ctx, "URL unavailable");
+#endif
+}
+
 static JSValue js_http_global(JSContext *ctx, JSValue self, int index) {
-    static const char *const names[] = {"fetch", "AbortController", "AbortSignal", "Headers", "Request", "Response", "DOMException"};
+    static const char *const names[] = {"fetch", "AbortController", "AbortSignal", "Headers", "Request", "Response", "DOMException", "URL", "URLSearchParams", "FormData", "ReadableStream"};
     NshQjsRuntime *rt = get_rt(ctx);
     if (JS_IsUndefined(rt->http_api)) {
         size_t len;
         const char *source = nsh_http_source(&len);
         JSValue factory = JS_Eval(ctx, source, len, "nsh:http", JS_EVAL_TYPE_GLOBAL);
         if (JS_IsException(factory)) return JS_EXCEPTION;
-        JSValue args[] = { JS_NewCFunction(ctx, js_http, "transport", 4), js_codec(ctx, self, 6) };
-        JSValue api = JS_IsException(args[0]) || JS_IsException(args[1]) ? JS_EXCEPTION :
-                      JS_Call(ctx, factory, JS_UNDEFINED, 2, args);
+        JSValue args[] = { JS_NewCFunction(ctx, js_http, "transport", 4), js_codec(ctx, self, 6),
+                           JS_NewCFunction(ctx, js_parse_url, "parseURL", 2),
+                           JS_NewCFunction(ctx, js_random_uuid, "uuid", 0) };
+        bool ok = true;
+        for (int i = 0; i < 4; ++i) ok &= !JS_IsException(args[i]);
+        JSValue api = ok ? JS_Call(ctx, factory, JS_UNDEFINED, 4, args) : JS_EXCEPTION;
         JS_FreeValue(ctx, factory);
-        JS_FreeValue(ctx, args[0]);
-        JS_FreeValue(ctx, args[1]);
+        for (int i = 0; i < 4; ++i) JS_FreeValue(ctx, args[i]);
         if (JS_IsException(api)) return JS_EXCEPTION;
         rt->http_api = api;
     }
@@ -103,4 +123,8 @@ static const JSCFunctionListEntry http_globals[] = {
     JS_CGETSET_MAGIC_DEF("Request", js_http_global, NULL, 4),
     JS_CGETSET_MAGIC_DEF("Response", js_http_global, NULL, 5),
     JS_CGETSET_MAGIC_DEF("DOMException", js_http_global, NULL, 6),
+    JS_CGETSET_MAGIC_DEF("URL", js_http_global, NULL, 7),
+    JS_CGETSET_MAGIC_DEF("URLSearchParams", js_http_global, NULL, 8),
+    JS_CGETSET_MAGIC_DEF("FormData", js_http_global, NULL, 9),
+    JS_CGETSET_MAGIC_DEF("ReadableStream", js_http_global, NULL, 10),
 };

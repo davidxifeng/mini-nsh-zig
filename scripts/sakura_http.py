@@ -1,5 +1,8 @@
 """Drive Sakura's actual direct-mode workspace against an isolated HTTP/SSE gateway."""
 import argparse
+from email.parser import BytesParser
+from email.policy import default
+import shutil
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
@@ -57,6 +60,18 @@ class Kikyo(BaseHTTPRequestHandler):
 
     def do_POST(self):
         self.server.paths.append(self.path)
+        if self.path == "/v1/files":
+            mime = self.headers["Content-Type"]
+            body = self.rfile.read(int(self.headers["Content-Length"]))
+            envelope = BytesParser(policy=default).parsebytes(
+                ("Content-Type: " + mime + "\r\n\r\n").encode() + body)
+            self.server.upload = {part.get_param("name", header="content-disposition"): part
+                                  for part in envelope.iter_parts()}
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            self.wfile.write(b'{"id":"asset-42"}')
+            return
         if self.path != "/v1/chat/completions":
             return self.send_error(404)
         payload = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
@@ -75,6 +90,42 @@ class Kikyo(BaseHTTPRequestHandler):
             self.connection.settimeout(10)
             if self.connection.recv(1) == b"":
                 self.server.stopped.set()
+
+
+def upload(root, server):
+    project = root / "upload"
+    project.mkdir()
+    for name in ("kikyo.ts", "kikyoFiles.ts"):
+        shutil.copyfile(args.sakura / "src/services" / name, project / name)
+    shutil.copyfile(args.sakura / "nsh.json", project / "nsh.json")
+    shutil.copyfile(args.sakura / "theme.json", project / "theme.json")
+    entry = project / "App.tsx"
+    entry.write_text("""
+import {host, mount, Text, signal} from "nsh";
+import {uploadFileToKikyo} from "./kikyoFiles";
+const status = signal("uploading");
+mount(() => <Text>{status()}</Text>);
+const base = String(host.params.base);
+const file = new Uint8Array([77,0,255,10,13,128,77]).subarray(1,6);
+uploadFileToKikyo(base,file,"桜.bin","application/octet-stream","audio").then(result => {
+  if (result.bytes === 5 && result.url === base + "/v1/files/asset-42/content") status.set("uploaded");
+});
+""")
+    archive = root / "upload.nshbc"
+    run("--compile", entry, "-o", archive)
+    port = str(server.server_port)
+    server.paths = []
+    for mode, source in [("--tsx", entry), ("--bytecode", archive)]:
+        server.upload = {}
+        run("--headless", mode, source, "--test-http-port", port, "--host-params",
+            json.dumps({"base": "http://127.0.0.1:" + port}), "--await-native", "5000", "--expect-text", "uploaded")
+        parts = server.upload
+        assert parts["file"].get_filename() == "桜.bin"
+        assert parts["file"].get_payload(decode=True) == bytes([0,255,10,13,128])
+        assert parts["purpose"].get_content() == "audio"
+        assert parts["mime_type"].get_content() == parts["file"].get_content_type() == "application/octet-stream"
+        if mode == "--tsx":
+            shutil.rmtree(project)
 
 
 def exercise(root, server):
@@ -124,6 +175,7 @@ def exercise(root, server):
 with tempfile.TemporaryDirectory() as folder, ThreadingHTTPServer(("127.0.0.1", 0), Kikyo) as gateway:
     threading.Thread(target=gateway.serve_forever, daemon=True).start()
     try:
+        upload(Path(folder).resolve(), gateway)
         exercise(Path(folder).resolve(), gateway)
     finally:
         gateway.shutdown()

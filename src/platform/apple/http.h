@@ -16,3 +16,4 @@ void nsh_http_cancel(void *, uint32_t);
 void nsh_http_consumed(void *, uint32_t, size_t);
 bool nsh_http_pending(void *);
 void nsh_http_drain(void *, HttpReceive, void *);
+char *nsh_parse_url(const char *input, const char *base);

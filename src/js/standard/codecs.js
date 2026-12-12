@@ -135,6 +135,7 @@
       }
       return result;
     }
+    stream() { return new Response(this).body; }
     async arrayBuffer() {
       // A native file remains outside the JS heap. A slice references the
       // same storage and copies only its requested bytes on read.

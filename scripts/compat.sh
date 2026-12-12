@@ -650,6 +650,12 @@ run_editor_reference() {
 }
 
 if [[ -n "${NSH_ROOT:-}" ]]; then
+  local_web="$NSH_ROOT/tests/compat/cases/web"
+  mkdir "$tmp/images"
+  cp "$local_web/images/flag.png" "$tmp/images/"
+  run_reference web-url App 58 "$local_web"
+  run_reference web-blob App 38 "$local_web"
+  run_reference web-fetch App 67 "$local_web"
   mkdir "$tmp/sounds"
   cp "$NSH_ROOT/tests/compat/cases/modules/sounds/click.wav" "$tmp/sounds/"
   cp "$NSH_ROOT/tests/compat/cases/modules/mod-audio.tsx" "$tmp/audio.tsx"
