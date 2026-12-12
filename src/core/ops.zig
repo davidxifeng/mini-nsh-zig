@@ -334,6 +334,7 @@ pub const Style = struct {
     corner_radius: f32 = 0,
     opacity: f32 = 1,
     transition_ms: u16 = 0,
+    transition: @import("transition.zig").Spec = .{},
 
     // Text
     tint_color: ?Color = null,
@@ -410,6 +411,8 @@ pub const Style = struct {
             .pointer_events = self.pointer_events,
             .overflow = self.overflow,
             .user_select = self.user_select,
+            .transition_ms = self.transition_ms,
+            .transition = self.transition,
         };
         if (state.hovered) {
             if (self.hover_bg) |v| out.bg = v;
@@ -441,6 +444,7 @@ pub const VisualStyle = struct {
     corner_radius: f32 = 0,
     opacity: f32 = 1,
     transition_ms: u16 = 0,
+    transition: @import("transition.zig").Spec = .{},
 
     selectable: bool = false,
 
@@ -454,7 +458,7 @@ pub const VisualStyle = struct {
             a.selectable == b.selectable and a.user_select == b.user_select and
             a.pointer_events == b.pointer_events and a.overflow == b.overflow and
             a.opacity == b.opacity and
-            a.transition_ms == b.transition_ms;
+            a.transition_ms == b.transition_ms and std.meta.eql(a.transition, b.transition);
     }
 };
 

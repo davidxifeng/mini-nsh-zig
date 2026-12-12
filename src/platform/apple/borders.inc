@@ -82,15 +82,15 @@ static void border_geometry(NshHostView *v) {
     CGSize size = v.bounds.size;
     CGFloat radius = v.layer.cornerRadius;
     uint8_t base[4] = {0,0,0,255};
-    if (v.hasCurBc) {
-        const float rgba[] = {v.curBcR,v.curBcG,v.curBcB,v.curBcA};
+    if (v.paint.has_bc) {
+        const float rgba[] = {v.paint.bc[0],v.paint.bc[1],v.paint.bc[2],v.paint.bc[3]};
         for (int i=0;i<4;i++) base[i] = (uint8_t)roundf(fminf(1,fmaxf(0,rgba[i]))*255);
     }
     BOOL changed = !layer->valid || !CGSizeEqualToSize(size,layer->size) || radius!=layer->radius;
     uint8_t visible = 0;
     for (int i=0;i<4;i++) {
         const uint8_t *c = layer->spec.color_mask & (1<<i) ? layer->spec.colors[i] : base;
-        CGFloat width = layer->spec.width_mask & (1<<i) ? layer->spec.widths[i] : v.curBW;
+        CGFloat width = layer->spec.width_mask & (1<<i) ? layer->spec.widths[i] : v.paint.width;
         if (width>0) visible |= 1<<i;
         if (width!=layer->widths[i] || memcmp(c,layer->colors[i],4)) changed=YES;
         layer->widths[i] = width;

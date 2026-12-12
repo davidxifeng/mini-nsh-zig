@@ -1,0 +1,25 @@
+#pragma once
+#include <stdint.h>
+#include <stddef.h>
+
+// These values are copied by value on the mount path. Only an animating view
+// owns a track. See transition.zig for the matching layouts.
+enum { NSH_TRANSITION_ALL = 7, NSH_SPRING = 1, NSH_LEGACY = 2 };
+typedef struct {
+    float duration, delay, params[4];
+    uint8_t mask, mode, specified;
+} NshTransition;
+typedef struct {
+    float bg[4], bc[4], width, radius, opacity;
+    uint8_t has_bg, has_bc;
+} NshPaint;
+typedef struct {
+    double starts[3];
+    NshPaint from, to;
+    NshTransition spec;
+    uint8_t active;
+} NshTransitionTrack;
+
+void nsh_transition_parse(NshTransition *,uint8_t,const char *,size_t);
+void nsh_transition_start(NshTransitionTrack *,const NshTransition *,const NshPaint *,const NshPaint *,double);
+void nsh_transition_sample(NshTransitionTrack *,double,NshPaint *);

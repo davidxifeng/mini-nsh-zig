@@ -160,7 +160,7 @@ pub const Plan = struct {
 
     // Visit each deadline so interval counts and timers created by promises
     // are deterministic even when one step advances many seconds.
-    fn advance(eng: *core.engine.Engine, runtime: ?*mini.js.quickjs.QuickJsRuntime, delta: u64) !void {
+    fn advance(eng: *core.engine.Engine, native: ?*macos.MacosBackend, runtime: ?*mini.js.quickjs.QuickJsRuntime, delta: u64) !void {
         const tasks = &eng.core.tasks;
         const end = try std.math.add(u64, tasks.virtual_ns orelse return error.VirtualClockRequired, delta);
         var turns: usize = 0;
@@ -168,10 +168,12 @@ pub const Plan = struct {
             if (at > end) break;
             if (turns >= 100000) return error.TimerLoop;
             turns += 1;
+            if (native) |surface| try surface.advanceVisual(at -| tasks.virtual_ns.?);
             tasks.virtual_ns = @max(at, tasks.virtual_ns.?);
             _ = try eng.stepEvent(.timer);
             if (runtime) |rt| try rt.checkCallbacks();
         }
+        if (native) |surface| try surface.advanceVisual(end - tasks.virtual_ns.?);
         tasks.virtual_ns = end;
     }
 
@@ -515,7 +517,7 @@ pub const Plan = struct {
                     };
                     if (runtime) |rt| try rt.checkCallbacks();
                     if (core.trace.now() >= frame) {
-                        try advance(eng, runtime, tick);
+                        try advance(eng, native, runtime, tick);
                         frame += tick;
                     }
                 }
@@ -533,7 +535,7 @@ pub const Plan = struct {
             }
             if (step == .advance_ms) {
                 const ms = try std.fmt.parseInt(u32, label, 10);
-                try advance(eng, runtime, @as(u64, ms) * std.time.ns_per_ms);
+                try advance(eng, native, runtime, @as(u64, ms) * std.time.ns_per_ms);
                 if (eng.test_timeline.active() or eng.core.scroll_motions.count() != 0) {
                     _ = try eng.commitAndSubmit();
                     if (runtime) |rt| try rt.checkCallbacks();
@@ -541,7 +543,7 @@ pub const Plan = struct {
                 continue;
             }
             if (step == .next_frame) {
-                if (runtime != null) try advance(eng, runtime, std.time.ns_per_s / 60);
+                if (runtime != null) try advance(eng, native, runtime, std.time.ns_per_s / 60);
                 _ = try eng.stepEvent(.frame);
                 if (native) |surface| try surface.testGpuFrame();
                 if (runtime) |rt| try rt.checkCallbacks();

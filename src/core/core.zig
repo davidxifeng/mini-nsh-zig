@@ -109,6 +109,7 @@ const Node = struct {
             .selectable = self.selectable,
             .user_select = self.style.user_select,
             .transition_ms = self.style.transition_ms,
+            .transition = self.style.transition,
         };
         const c_states: [4]?ops.StateStyle = if (self.class_parsed) |cp| cp.states else .{ null, null, null, null };
         if (self.interaction.hovered) {
@@ -2020,7 +2021,10 @@ pub const Core = struct {
         }
 
         var resolved_visual = node.resolveVisual();
-        if (self.theme.reduce_motion) resolved_visual.transition_ms = 0;
+        if (self.theme.reduce_motion) {
+            resolved_visual.transition_ms = 0;
+            resolved_visual.transition = .{};
+        }
         const visual_changed = node.visual_dirty or (if (node.last_visual) |lv| !lv.eql(resolved_visual) else true);
         if (visual_changed) {
             node.visual_dirty = false;
@@ -2416,6 +2420,7 @@ fn mergeInlineStyle(base: ops.Style, inl: ops.Style) ops.Style {
     out.sides.merge(inl.sides);
     if (inl.corner_radius != def.corner_radius) out.corner_radius = inl.corner_radius;
     if (inl.opacity != def.opacity) out.opacity = inl.opacity;
+    if (inl.transition.specified != 0) out.transition = inl.transition;
     if (inl.transition_ms != def.transition_ms) out.transition_ms = inl.transition_ms;
     out.tint_color = inl.tint_color;
     out.object_fit = inl.object_fit;

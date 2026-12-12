@@ -103,6 +103,20 @@ run_case tests/compat/NestedText.tsx --viewport 320x200 \
   --editor 'conditional {"span":{"at":3,"bold":true}}' --press-id next \
   --editor 'conditional {"expect":"声🌸桜音","span":{"at":4,"bold":true}}' --press-id next \
   --editor 'conditional {"expect":"声🌸桜音","span":{"at":4,"bold":false}}'
+run_case tests/compat/Transitions.tsx --reduce-motion off \
+  --expect-layer "fade transitioning 0" --press-id change --expect-layer "fade opacity 1" \
+  --expect-layer "fade width 120" --expect-layer "fade backgroundRed 1" --expect-layer "instant opacity 0.25" \
+  --expect-layer "ring opacity 0.5" --advance-ms 10 --expect-layer "ring radius 0" \
+  --advance-ms 40 --expect-layer "fade opacity 0.8" --expect-layer "ring backgroundRed 0.5" \
+  --expect-layer "ring radius 8" --press-id change --expect-layer "fade opacity 0.8" \
+  --advance-ms 50 --expect-layer "fade opacity 0.85" --expect-layer "ring radius 4" \
+  --press-id timer --advance-ms 75 --expect-layer "late opacity 0.5" \
+  --advance-ms 75 --expect-layer "fade opacity 1" --expect-layer "fade transitioning 0" \
+  --advance-ms 4000 --press-id change --advance-ms 300 --expect-layer "spring radius 11.244" \
+  --advance-ms 4000 --expect-layer "spring radius 10" --expect-layer "spring transitioning 0" \
+  --press-id change --advance-ms 50 --reduce-motion on --expect-layer "fade opacity 1" \
+  --expect-layer "ring radius 0" --expect-layer "spring transitioning 0" \
+  --press-id change --expect-layer "fade opacity 0.2" --expect-layer "spring radius 10"
 run_case tests/compat/Borders.tsx --viewport 220x320 \
   --expect-layer 'panel borderParts 3' --expect-layer 'panel borderTop 4' --expect-layer 'panel borderRight 6' \
   --expect-layer 'panel borderBottom 8' --expect-layer 'panel borderLeft 12' --expect-frame 'inside 12 4 122 12' \

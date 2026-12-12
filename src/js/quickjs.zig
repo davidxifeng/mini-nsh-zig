@@ -140,6 +140,10 @@ export fn nsh_sample(userdata: ?*anyopaque, bytes: [*]const u8, len: usize, from
     return @intCast(n);
 }
 
+export fn nsh_transition_parse(spec: *core.transition.Spec, field: u8, str: [*]const u8, len: usize) void {
+    spec.parse(field, str[0..len]);
+}
+
 export fn nsh_parse_shadows(src: [*]const u8, len: usize, out: [*]core.shadow.Layer, cap: usize) usize {
     return core.shadow.parse(src[0..len], out[0..cap]) orelse 0;
 }
@@ -447,6 +451,7 @@ const NshJsStyle = extern struct {
     has_transition_ms: u8,
     transition_ms: u16,
 
+    transition: core.transition.Spec,
     has_tint: u8,
     tint_rgba: [4]f32,
     object_fit: u8,
@@ -1395,6 +1400,7 @@ pub const QuickJsRuntime = struct {
         if (js_st.has_corner_radius != 0) style.corner_radius = js_st.corner_radius;
         if (js_st.has_opacity != 0) style.opacity = js_st.opacity;
         if (js_st.has_transition_ms != 0) style.transition_ms = js_st.transition_ms;
+        if (js_st.transition.specified != 0) style.transition = js_st.transition;
         if (js_st.has_tint != 0) style.tint_color = toColor(js_st.tint_rgba);
         if (js_st.object_fit != 0) style.object_fit = @fromBackingInt(@intCast(js_st.object_fit - 1));
         style.text_mask = .{ .color = js_st.has_text_color != 0, .size = js_st.has_font_size != 0, .weight = js_st.has_font_bold != 0 };

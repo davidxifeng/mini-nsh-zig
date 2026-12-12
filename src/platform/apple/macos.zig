@@ -13,7 +13,18 @@ const Engine = core.engine.Engine;
 
 pub const AppleTextEngine = @import("apple_text.zig").AppleTextEngine;
 
+const transition = core.transition;
+
+export fn nsh_transition_start(track: *transition.Track, spec: *const transition.Spec, current: *const transition.Paint, target: *const transition.Paint, now: f64) void {
+    track.start(spec.*, current.*, target.*, now);
+}
+export fn nsh_transition_sample(track: *transition.Track, now: f64, out: *transition.Paint) void {
+    out.* = track.sample(now);
+}
+
 const macos_c = struct {
+    extern fn macos_finish_transitions(surface: *NshMacSurface) void;
+    extern fn macos_test_advance_visual(surface: *NshMacSurface, delta_ns: u64) bool;
     const NshMacSurface = opaque {};
     const NshMacKeyCb = *const fn (?*anyopaque, u32, u8, u8, u8, u8, u8, u8) callconv(.c) u64;
     extern fn macos_set_key_handler(surface: *NshMacSurface, handler: ?NshMacKeyCb) void;
@@ -87,6 +98,7 @@ const macos_c = struct {
         selectable: bool,
         sides: *const ops.BorderSides,
         outline: *const ops.Outline,
+        spec: *const transition.Spec,
         transition_ms: u16,
     ) void;
     extern fn macos_surface_scale(surface: *NshMacSurface) f32;
@@ -286,8 +298,12 @@ pub const MacosBackend = struct {
         return macos_c.macos_title_matches(self.surface, title.ptr, title.len) != 0;
     }
 
+    pub fn advanceVisual(self: *MacosBackend, delta_ns: u64) !void {
+        if (delta_ns != 0 and !macos_c.macos_test_advance_visual(self.surface, delta_ns)) return error.OffscreenRequired;
+    }
+
     pub fn testLayer(self: *MacosBackend, id: u32, field: []const u8) !f64 {
-        for ([_][]const u8{ "opacity", "x", "y", "scaleX", "scaleY", "width", "height", "exits", "outlineWidth", "outlineX", "outlineSize", "outlineRed", "outlineDash", "clipped", "shadows", "insets", "shadowBlur", "shadowX", "shadowY", "shadowRed", "shadowOpacity", "shadowWidth", "shadowMask", "shadowAttached", "insetBlur", "borderParts", "borderTop", "borderRight", "borderBottom", "borderLeft", "contentX", "contentWidth" }, 0..) |name, i| {
+        for ([_][]const u8{ "opacity", "x", "y", "scaleX", "scaleY", "width", "height", "exits", "outlineWidth", "outlineX", "outlineSize", "outlineRed", "outlineDash", "clipped", "shadows", "insets", "shadowBlur", "shadowX", "shadowY", "shadowRed", "shadowOpacity", "shadowWidth", "shadowMask", "shadowAttached", "insetBlur", "borderParts", "borderTop", "borderRight", "borderBottom", "borderLeft", "contentX", "contentWidth", "backgroundRed", "backgroundAlpha", "radius", "transitioning" }, 0..) |name, i| {
             if (std.mem.eql(u8, name, field)) return macos_c.macos_animation_read(self.surface, id, @intCast(i));
         }
         return error.InvalidLayerField;
@@ -465,6 +481,7 @@ pub const MacosBackend = struct {
 
         var te = AppleTextEngine{};
         for (local.items) |*batch| {
+            if (batch.reduce_motion) macos_c.macos_finish_transitions(self.surface);
             const mount_start = if (batch.trace.id != 0) core.trace.now() else 0;
             const trace_draw = batch.trace.id != 0 and (batch.items.len != 0 or batch.window != null);
             if (trace_draw) macos_c.macos_trace_begin(self.surface, batch.trace.id);
@@ -537,6 +554,7 @@ pub const MacosBackend = struct {
                             vs.style.selectable,
                             &vs.style.sides,
                             &vs.style.outline,
+                            &vs.style.transition,
                             vs.style.transition_ms,
                         );
                         if (vs.shadows) |layers| macos_c.macos_view_set_shadows(self.surface, vs.id, layers.ptr, layers.len);

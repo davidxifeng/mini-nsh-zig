@@ -31,7 +31,7 @@ static void outline_clip(NshHostView *view) {
     BOOL outside = ring && ring.lineWidth + ring.offset > 0;
     // Keep implicit corner clipping for existing rounded controls. Explicit
     // visible allows descendants outside the box, except scroll viewports.
-    BOOL rounded = !view.overflowMode && view.curCR > 0 && !view.sliderRail && !outside;
+    BOOL rounded = !view.overflowMode && view.paint.radius > 0 && !view.sliderRail && !outside;
     BOOL clips = view.scrollContainer != nil || view.overflowMode == 2 || rounded;
     if (view.layer.masksToBounds != clips) view.layer.masksToBounds = clips;
 }

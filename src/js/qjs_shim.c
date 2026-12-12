@@ -818,6 +818,21 @@ static void parse_style_obj(JSContext* ctx, JSValue obj, NshJsStyle* st) {
         }
         JS_FreeValue(ctx,color);
     }
+    static const char *const transitionKeys[] = {
+        "transitionDuration", "transitionDelay", "transitionProperty", "transitionTimingFunction"
+    };
+    for (uint8_t i=0;i<4;i++) {
+        JSValue value = JS_GetPropertyStr(ctx,obj,transitionKeys[i]);
+        if (JS_IsString(value) || (i < 2 && JS_IsNumber(value))) {
+            size_t len;
+            const char *s = JS_ToCStringLen(ctx,&len,value);
+            if (s) {
+                nsh_transition_parse(&st->transition,i,s,len);
+                JS_FreeCString(ctx,s);
+            }
+        }
+        JS_FreeValue(ctx,value);
+    }
     JSValue shadows = JS_GetPropertyStr(ctx,obj,"boxShadow");
     parse_shadows(ctx,shadows,st);
     JS_FreeValue(ctx,shadows);

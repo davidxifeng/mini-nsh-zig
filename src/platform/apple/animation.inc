@@ -7,7 +7,7 @@ void macos_animation_apply(NshMacSurface *surface, uint32_t id, const NshSample 
     CALayer *layer = view.layer;
     if (!layer) return;
     CATransform3D matrix = CATransform3DIdentity;
-    float opacity = view.curOp;
+    float opacity = view.paint.opacity;
     const CGFloat dx = (0.5 - layer.anchorPoint.x) * NSWidth(layer.bounds);
     const CGFloat dy = (0.5 - layer.anchorPoint.y) * NSHeight(layer.bounds);
     matrix = CATransform3DTranslate(matrix, dx, dy, 0);
@@ -65,6 +65,10 @@ double macos_animation_read(NshMacSurface *surface, uint32_t id, uint8_t field) 
             NshBorderLayer *b = surface->views[@(id)].borderLayer;
             return b ? b->widths[field-26] : layer.borderWidth;
         }
+        case 32: return layer.backgroundColor ? CGColorGetComponents(layer.backgroundColor)[0] : NAN;
+        case 33: return layer.backgroundColor ? CGColorGetAlpha(layer.backgroundColor) : 0;
+        case 34: return layer.cornerRadius;
+        case 35: return surface->views[@(id)].motion != nil;
         case 30: case 31: {
             NshHostView *host = surface->views[@(id)];
             NSRect rect = host.inputArea ? host.inputArea.enclosingScrollView.frame :
@@ -135,7 +139,7 @@ void macos_appearance(NshMacSurface *s, uint32_t id, bool leaving, bool scale, d
         CATransform3D m = CATransform3DMakeTranslation(x, y, 0);
         layer.transform = CATransform3DTranslate(CATransform3DScale(m, amount, amount, 1), -x, -y, 0);
     } else {
-        layer.opacity = MIN(1, MAX(0, amount)) * (leaving ? 1 : s->views[@(id)].curOp);
+        layer.opacity = MIN(1, MAX(0, amount)) * (leaving ? 1 : s->views[@(id)].paint.opacity);
     }
     [CATransaction commit];
 }

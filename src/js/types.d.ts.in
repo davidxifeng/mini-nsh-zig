@@ -496,6 +496,10 @@ declare module "nsh" {
     translate?: [number | AnimatedNode, number | AnimatedNode];
     transform?: Partial<Record<"translateX" | "translateY" | "scale" | "scaleX" | "scaleY" | "perspective" | "rotate" | "rotateX" | "rotateY", number | string | AnimatedNode>>[];
     transitionMs?: number;
+    transitionProperty?: string;
+    transitionDuration?: number | `${number}ms` | `${number}s`;
+    transitionDelay?: number | `${number}ms` | `${number}s`;
+    transitionTimingFunction?: "linear" | "ease" | "ease-in" | "ease-out" | "ease-in-out" | `cubic-bezier(${string})` | `spring(${string})`;
     tintColor?: Color;
     objectFit?: "contain" | "cover" | "fill";
     color?: Color;

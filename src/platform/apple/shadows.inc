@@ -66,9 +66,9 @@ static void shadow_geometry(NshHostView *v) {
     if (!state) return;
     CGRect box = v.layer.bounds;
     CGFloat radius = v.layer.cornerRadius;
-    BOOL covered = v.hasCurBg && v.curBgA >= 1;
+    BOOL covered = v.paint.has_bg && v.paint.bg[3] >= 1;
     if (!state.dirty && CGSizeEqualToSize(box.size,state.size) && radius == state.radius &&
-        state.border == v.curBW && state.covered == covered) {
+        state.border == v.paint.width && state.covered == covered) {
         place_shadows(v,NO);
         return;
     }
@@ -76,7 +76,7 @@ static void shadow_geometry(NshHostView *v) {
     [CATransaction setDisableActions:YES];
     state.size = box.size;
     state.radius = radius;
-    state.border = v.curBW;
+    state.border = v.paint.width;
     state.covered = covered;
     state.dirty = NO;
     CGFloat reach = 0;

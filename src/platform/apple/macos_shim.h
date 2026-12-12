@@ -7,6 +7,7 @@
 #include "../../core/outline.h"
 #include "../../core/shadow.h"
 #include "../../core/borders.h"
+#include "../../core/transition.h"
 #include "../../core/accessibility.h"
 #include <stdint.h>
 
@@ -61,6 +62,8 @@ void macos_set_slider(NshMacSurface *, uint32_t id, const NshSliderSpec *);
 uint8_t macos_test_slide(NshMacSurface *, uint32_t id, const NshSliderInput *, double *fractions);
 void macos_view_set_frame(NshMacSurface* surface, uint32_t node_id, float x, float y, float w, float h, uint16_t transition_ms);
 void macos_view_set_shadows(NshMacSurface *surface,uint32_t id,const NshShadow *layers,size_t count);
+void macos_finish_transitions(NshMacSurface *surface);
+bool macos_test_advance_visual(NshMacSurface *surface,uint64_t delta_ns);
 void macos_view_set_visual(
     NshMacSurface* surface,
     uint32_t node_id,
@@ -74,6 +77,7 @@ void macos_view_set_visual(
     uint8_t user_select, bool selectable,
     const NshBorderSides *sides,
     const NshOutline *outline,
+    const NshTransition *transition,
     uint16_t transition_ms
 );
 float macos_surface_scale(NshMacSurface* surface);

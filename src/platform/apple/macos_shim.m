@@ -30,6 +30,14 @@
 @property (nonatomic, weak) NshHostView* scrollOwner;
 @end
 
+@interface NshVisualMotion : NSObject {
+@public
+    NshTransitionTrack track;
+}
+@end
+@implementation NshVisualMotion
+@end
+
 @class NshWindowPress;
 @interface NshHostView : NSView <NSTextFieldDelegate, NSTextViewDelegate>
 @property (nonatomic, assign) uint32_t nodeId;
@@ -110,22 +118,8 @@
 @property (nonatomic, assign) NSRect toFrame;
 
 @property (nonatomic, assign) BOOL hasInitialVisual;
-@property (nonatomic, assign) BOOL animVisualActive;
-@property (nonatomic, assign) CFTimeInterval animVisualStart;
-@property (nonatomic, assign) CFTimeInterval animVisualDur;
-@property (nonatomic, assign) BOOL hasCurBg;
-@property (nonatomic, assign) BOOL hasCurBc;
-@property (nonatomic, assign) BOOL toHasBg;
-@property (nonatomic, assign) BOOL toHasBc;
-@property (nonatomic, assign) float curBgR, curBgG, curBgB, curBgA;
-@property (nonatomic, assign) float fromBgR, fromBgG, fromBgB, fromBgA;
-@property (nonatomic, assign) float toBgR, toBgG, toBgB, toBgA;
-@property (nonatomic, assign) float curBcR, curBcG, curBcB, curBcA;
-@property (nonatomic, assign) float fromBcR, fromBcG, fromBcB, fromBcA;
-@property (nonatomic, assign) float toBcR, toBcG, toBcB, toBcA;
-@property (nonatomic, assign) float curBW, fromBW, toBW;
-@property (nonatomic, assign) float curCR, fromCR, toCR;
-@property (nonatomic, assign) float curOp, fromOp, toOp;
+@property (nonatomic, strong) NshVisualMotion *motion;
+@property (nonatomic, assign) NshPaint paint;
 @end
 
 @class NshGpuDriver, NshWindowDelegate, NshShell;
@@ -160,6 +154,7 @@ struct NshMacSurface {
     NSMutableDictionary<NSNumber*, NshGpuDriver*> *gpuViews;
     NSMutableDictionary<NSNumber*, CALayer*> *exits;
     NSMutableSet<NshHostView*>* animatingViews;
+    uint64_t visualTestNs;
     NSMutableSet<NshHostView*>* activeScrollViews;
     NSMutableSet<NshEditor*> *dirtyEditors;
     NSMutableSet<NshHostView*> *dirtyInputs;
@@ -1285,7 +1280,7 @@ static CGFloat cornerRadiusForSize(CGFloat radius, NSSize size) {
 
 static void apply_frame_immediate(NshHostView* v, NSRect rect) {
     v.frame = rect;
-    if (v.curCR > 0) v.layer.cornerRadius = cornerRadiusForSize(v.curCR, rect.size);
+    if (v.paint.radius > 0) v.layer.cornerRadius = cornerRadiusForSize(v.paint.radius, rect.size);
     if (v.outlineLayer) outline_geometry(v);
     if (v.borderLayer) border_geometry(v);
     if (v.shadows) shadow_geometry(v);
@@ -1332,47 +1327,68 @@ static void apply_frame_immediate(NshHostView* v, NSRect rect) {
     }
 }
 
-static void apply_visual_immediate(
-    NshHostView* v,
-    BOOL has_bg, float bg_r, float bg_g, float bg_b, float bg_a,
-    BOOL has_border, float bc_r, float bc_g, float bc_b, float bc_a,
-    float border_width,
-    float corner_radius,
-    float opacity
-) {
-    v.hasCurBg = has_bg;
-    v.curBgR = bg_r; v.curBgG = bg_g; v.curBgB = bg_b; v.curBgA = bg_a;
-    v.hasCurBc = has_border;
-    v.curBcR = bc_r; v.curBcG = bc_g; v.curBcB = bc_b; v.curBcA = bc_a;
-    v.curBW = border_width;
-    v.curCR = corner_radius;
-    v.curOp = opacity;
-
+static void apply_visual_immediate(NshHostView* v, NshPaint paint) {
+    v.paint = paint;
     if (!v.layer) return;
     [CATransaction begin];
     [CATransaction setDisableActions:YES];
-    if (has_bg) {
-        NSColor* c = [NSColor colorWithSRGBRed:bg_r green:bg_g blue:bg_b alpha:bg_a];
+    if (paint.has_bg) {
+        NSColor* c = [NSColor colorWithSRGBRed:paint.bg[0] green:paint.bg[1] blue:paint.bg[2] alpha:paint.bg[3]];
         v.layer.backgroundColor = c.CGColor;
     } else {
         v.layer.backgroundColor = NULL;
     }
-    if (!v.borderLayer && has_border && border_width > 0.0f) {
-        NSColor* bc = [NSColor colorWithSRGBRed:bc_r green:bc_g blue:bc_b alpha:bc_a];
+    if (!v.borderLayer && paint.has_bc && paint.width > 0.0f) {
+        NSColor* bc = [NSColor colorWithSRGBRed:paint.bc[0] green:paint.bc[1] blue:paint.bc[2] alpha:paint.bc[3]];
         v.layer.borderColor = bc.CGColor;
-        v.layer.borderWidth = (CGFloat)border_width;
+        v.layer.borderWidth = (CGFloat)paint.width;
     } else {
         v.layer.borderWidth = 0.0;
     }
-    CGFloat radius = cornerRadiusForSize(corner_radius, v.bounds.size);
+    CGFloat radius = cornerRadiusForSize(paint.radius, v.bounds.size);
     BOOL changed = v.layer.cornerRadius != radius;
     v.layer.cornerRadius = radius;
     if (changed && v.outlineLayer) outline_geometry(v);
     if (v.borderLayer) border_geometry(v);
     outline_clip(v);
-    v.layer.opacity = opacity;
+    v.layer.opacity = paint.opacity;
     if (v.shadows) shadow_geometry(v);
     [CATransaction commit];
+}
+
+static void sample_visual(NshHostView *view, double now, BOOL reduced) {
+    NshVisualMotion *motion = view.motion;
+    if (!motion) return;
+    NshPaint paint;
+    if (reduced) paint = motion->track.to;
+    else nsh_transition_sample(&motion->track,now,&paint);
+    apply_visual_immediate(view,paint);
+    if (reduced || !motion->track.active) view.motion = nil;
+}
+
+// A preference change may arrive without any new style or frame items.
+void macos_finish_transitions(NshMacSurface *surface) {
+    if (!surface || !surface->animatingViews.count) return;
+    for (NshHostView *v in [surface->animatingViews copy]) {
+        if (v.animFrameActive) {
+            apply_frame_immediate(v,v.toFrame);
+            v.animFrameActive = NO;
+        }
+        sample_visual(v,0,YES);
+    }
+    [surface->animatingViews removeAllObjects];
+}
+
+bool macos_test_advance_visual(NshMacSurface *surface,uint64_t delta_ns) {
+    if (!surface || !surface->offscreen || surface->window.visible || surface->window.keyWindow) return false;
+    surface->visualTestNs += delta_ns;
+    if (surface->animatingViews.count) {
+        for (NshHostView *v in [surface->animatingViews copy]) {
+            sample_visual(v,surface->visualTestNs / 1e6,surface->accessibility & 1);
+            if (!v.motion && !v.animFrameActive) [surface->animatingViews removeObject:v];
+        }
+    }
+    return true;
 }
 
 static float lerpf(float a, float b, float t) {
@@ -1418,36 +1434,8 @@ static void step_surface_animations(NshMacSurface* surface, CFTimeInterval tick)
             apply_frame_immediate(v, r);
             if (raw >= 1.0) v.animFrameActive = NO;
         }
-        if (v.animVisualActive) {
-            double raw = (surface->accessibility & 1) ? 1.0 : (now - v.animVisualStart) / MAX(0.001, v.animVisualDur);
-            float t = (float)(raw >= 1.0 ? 1.0 : (1.0 - pow(1.0 - raw, 3.0)));
-            apply_visual_immediate(
-                v,
-                v.toHasBg || v.hasCurBg,
-                lerpf(v.fromBgR, v.toBgR, t),
-                lerpf(v.fromBgG, v.toBgG, t),
-                lerpf(v.fromBgB, v.toBgB, t),
-                lerpf(v.fromBgA, v.toBgA, t),
-                v.toHasBc || v.hasCurBc,
-                lerpf(v.fromBcR, v.toBcR, t),
-                lerpf(v.fromBcG, v.toBcG, t),
-                lerpf(v.fromBcB, v.toBcB, t),
-                lerpf(v.fromBcA, v.toBcA, t),
-                lerpf(v.fromBW, v.toBW, t),
-                lerpf(v.fromCR, v.toCR, t),
-                lerpf(v.fromOp, v.toOp, t)
-            );
-            if (raw >= 1.0) {
-                v.animVisualActive = NO;
-                apply_visual_immediate(
-                    v,
-                    v.toHasBg, v.toBgR, v.toBgG, v.toBgB, v.toBgA,
-                    v.toHasBc, v.toBcR, v.toBcG, v.toBcB, v.toBcA,
-                    v.toBW, v.toCR, v.toOp
-                );
-            }
-        }
-        if (!v.animFrameActive && !v.animVisualActive) {
+        sample_visual(v,now * 1000,surface->accessibility & 1);
+        if (!v.animFrameActive && !v.motion) {
             if (!finished) finished = [NSMutableArray array];
             [finished addObject:v];
         }
@@ -1603,6 +1591,7 @@ void macos_view_set_visual(
     uint8_t user_select, bool selectable,
     const NshBorderSides *sides,
     const NshOutline *outline,
+    const NshTransition *transition,
     uint16_t transition_ms
 ) {
     if (!surface) return;
@@ -1620,40 +1609,40 @@ void macos_view_set_visual(
     }
     if (sides->width_mask || sides->color_mask || v.borderLayer) set_border_sides(v,sides);
     if (outline->width > 0 || v.outlineLayer) set_outline(v,outline);
-    if (!surface->offscreen && !(surface->accessibility & 1) && transition_ms > 0 && v.hasInitialVisual) {
-        v.fromBgR = v.hasCurBg ? v.curBgR : bg_r;
-        v.fromBgG = v.hasCurBg ? v.curBgG : bg_g;
-        v.fromBgB = v.hasCurBg ? v.curBgB : bg_b;
-        v.fromBgA = v.hasCurBg ? v.curBgA : 0.0f;
-        v.toHasBg = (has_bg != 0);
-        v.toBgR = bg_r; v.toBgG = bg_g; v.toBgB = bg_b; v.toBgA = has_bg ? bg_a : 0.0f;
-
-        v.fromBcR = v.hasCurBc ? v.curBcR : bc_r;
-        v.fromBcG = v.hasCurBc ? v.curBcG : bc_g;
-        v.fromBcB = v.hasCurBc ? v.curBcB : bc_b;
-        v.fromBcA = v.hasCurBc ? v.curBcA : 0.0f;
-        v.toHasBc = (has_border != 0);
-        v.toBcR = bc_r; v.toBcG = bc_g; v.toBcB = bc_b; v.toBcA = has_border ? bc_a : 0.0f;
-
-        v.fromBW = v.curBW; v.toBW = border_width;
-        v.fromCR = v.curCR; v.toCR = corner_radius;
-        v.fromOp = v.curOp; v.toOp = opacity;
-        v.animVisualStart = CACurrentMediaTime();
-        v.animVisualDur = (double)transition_ms / 1000.0;
-        v.animVisualActive = YES;
-        [surface->animatingViews addObject:v];
-        ensure_display_link_running(surface);
-        return;
+    NshPaint target = { {bg_r,bg_g,bg_b,bg_a}, {bc_r,bc_g,bc_b,bc_a},
+                        border_width,corner_radius,opacity,has_bg,has_border };
+    // The older transitionMs shorthand also drives frame changes. Its
+    // offscreen contract is synchronous, unlike timed NSH paint changes.
+    NshTransition spec = *transition;
+    if (!spec.specified && !surface->offscreen && transition_ms)
+        spec = (NshTransition){ .duration=transition_ms, .mask=NSH_TRANSITION_ALL, .mode=NSH_LEGACY };
+    if (v.hasInitialVisual && !(surface->accessibility & 1) && spec.mask &&
+        (spec.duration > 0 || spec.mode == NSH_SPRING)) {
+        double now = surface->offscreen ? surface->visualTestNs / 1e6 : CACurrentMediaTime() * 1000;
+        NshVisualMotion *motion = v.motion;
+        NshTransitionTrack initial = {0};
+        NshTransitionTrack *track = motion ? &motion->track : &initial;
+        NshPaint current = v.paint;
+        if (motion) nsh_transition_sample(track,now,&current);
+        nsh_transition_start(track,&spec,&current,&target,now);
+        if (track->active) {
+            if (!motion) {
+                motion = [NshVisualMotion new];
+                motion->track = initial;
+                v.motion = motion;
+                [surface->animatingViews addObject:v];
+            }
+            sample_visual(v,now,NO);
+            if (!surface->offscreen) ensure_display_link_running(surface);
+            return;
+        }
     }
-
     v.hasInitialVisual = YES;
-    v.animVisualActive = NO;
-    apply_visual_immediate(
-        v,
-        has_bg != 0, bg_r, bg_g, bg_b, bg_a,
-        has_border != 0, bc_r, bc_g, bc_b, bc_a,
-        border_width, corner_radius, opacity
-    );
+    if (v.motion) {
+        v.motion = nil;
+        if (!v.animFrameActive) [surface->animatingViews removeObject:v];
+    }
+    apply_visual_immediate(v,target);
 }
 
 float macos_surface_scale(NshMacSurface* surface) {
