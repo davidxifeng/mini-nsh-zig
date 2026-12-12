@@ -65,6 +65,11 @@ typedef struct NshJsStyle {
     uint8_t has_flex_shrink;
     float flex_shrink;
 
+    uint8_t position;
+    uint8_t basis_kind;
+    float basis;
+    uint8_t inset_kind[4];
+    float inset[4];
     uint8_t has_width;
     uint8_t width_kind; /* 0=auto, 1=px, 2=percent */
     float width;

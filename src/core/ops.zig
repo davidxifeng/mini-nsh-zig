@@ -142,6 +142,10 @@ pub const StateStyle = struct {
 
 pub const Style = struct {
     // Layout
+    absolute: ?bool = null,
+    // Clockwise from top. Distinguish an unspecified edge from explicit auto.
+    inset: [4]?Dim = @splat(null),
+    flex_basis: ?Dim = null,
     display: Display = .flex,
     flex_direction: FlexDirection = .column,
     justify_content: JustifyContent = .flex_start,
@@ -184,6 +188,8 @@ pub const Style = struct {
 
     pub fn layoutEql(a: Style, b: Style) bool {
         return a.display == b.display and
+            a.absolute == b.absolute and std.meta.eql(a.inset, b.inset) and
+            std.meta.eql(a.flex_basis, b.flex_basis) and
             a.flex_direction == b.flex_direction and
             a.justify_content == b.justify_content and
             a.align_items == b.align_items and

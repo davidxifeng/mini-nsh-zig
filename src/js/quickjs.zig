@@ -154,6 +154,11 @@ const NshJsStyle = extern struct {
     has_flex_shrink: u8,
     flex_shrink: f32,
 
+    position: u8,
+    basis_kind: u8,
+    basis: f32,
+    inset_kind: [4]u8,
+    inset: [4]f32,
     has_width: u8,
     width_kind: u8,
     width: f32,
@@ -859,6 +864,11 @@ pub const QuickJsRuntime = struct {
         }
         if (js_st.has_flex_grow != 0) style.flex_grow = js_st.flex_grow;
         if (js_st.has_flex_shrink != 0) style.flex_shrink = js_st.flex_shrink;
+        if (js_st.position != 0) style.absolute = js_st.position == 2;
+        if (js_st.basis_kind != 0) style.flex_basis = toDim(js_st.basis_kind - 1, js_st.basis);
+        for (js_st.inset_kind, 0..) |kind, i| if (kind != 0) {
+            style.inset[i] = toDim(kind - 1, js_st.inset[i]);
+        };
         if (js_st.has_width != 0) style.width = toDim(js_st.width_kind, js_st.width);
         if (js_st.has_height != 0) style.height = toDim(js_st.height_kind, js_st.height);
         if (js_st.has_padding != 0) {

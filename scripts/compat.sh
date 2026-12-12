@@ -43,6 +43,10 @@ grep -q '3 binding errors' "$tmp/imports.err"
 run_case tests/compat/Exports.tsx --expect-text 'Exports checked' \
   --press 'Exports checked' --expect-text 'Native handler checked'
 run_case tests/compat/Fetch/App.tsx --expect-text "asset fetch passed"
+run_case tests/compat/Position.tsx --expect-frame "particles 0 0 200 120" --expect-frame "flow 0 0 200 100" \
+  --expect-frame "footer 0 100 200 20" --expect-frame "badge 176 12 16 16" --expect-frame "cover 50 4 146 112" \
+  --expect-frame "subtitle 8 100 184 16" --press-id stage --expect-frame "particles 0 0 240 120" \
+  --expect-frame "cover 60 4 176 112" --expect-frame "badge 216 12 16 16"
 run_case tests/compat/GpuFallback.tsx --expect-text "No GPU 0" --press "No GPU 0" --expect-text "No GPU 1"
 run_case tests/compat/Choices.tsx --expect-label "track 当前模式 a" --expect-label "b Option b" \
   --focus-id a --key down --expect-text "Selected a calls 0" \

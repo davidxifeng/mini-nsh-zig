@@ -65,6 +65,13 @@ declare module "nsh" {
     flexDirection?: "row" | "column";
     justifyContent?: "flex-start" | "flex-end" | "center" | "space-between" | "space-around" | "space-evenly";
     alignItems?: "auto" | "flex-start" | "flex-end" | "center" | "stretch";
+    position?: "absolute" | "relative";
+    inset?: Dim;
+    top?: Dim;
+    right?: Dim;
+    bottom?: Dim;
+    left?: Dim;
+    flexBasis?: Dim;
     flex?: number;
     flexGrow?: number;
     flexShrink?: number;

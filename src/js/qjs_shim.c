@@ -720,6 +720,27 @@ static void parse_style_obj(JSContext* ctx, JSValue obj, NshJsStyle* st) {
         st->flex_grow = fmaxf(flex, 0);
         st->flex_shrink = flex == 0 ? 0 : flex < 0 ? -flex : 1;
     }
+    if (st->has_flex_grow && flex > 0) st->basis_kind = 2; // zero px
+    uint8_t kind;
+    if (read_dim_prop(ctx, obj, "flexBasis", &kind, &st->basis)) st->basis_kind = kind + 1;
+    JSValue position = JS_GetPropertyStr(ctx, obj, "position");
+    if (JS_IsString(position)) {
+        const char *value = JS_ToCString(ctx, position);
+        if (value) {
+            if (!strcmp(value, "absolute")) st->position = 2;
+            if (!strcmp(value, "relative")) st->position = 1;
+            JS_FreeCString(ctx, value);
+        }
+    }
+    JS_FreeValue(ctx, position);
+    static const char *const sides[] = {"top", "right", "bottom", "left"};
+    float inset;
+    if (read_dim_prop(ctx, obj, "inset", &kind, &inset)) {
+        for (int i = 0; i < 4; ++i) { st->inset_kind[i] = kind + 1; st->inset[i] = inset; }
+    }
+    for (int i = 0; i < 4; ++i) {
+        if (read_dim_prop(ctx, obj, sides[i], &kind, &st->inset[i])) st->inset_kind[i] = kind + 1;
+    }
     if (read_f32_prop(ctx, obj, "flexGrow", &st->flex_grow)) st->has_flex_grow = 1;
     if (read_f32_prop(ctx, obj, "flexShrink", &st->flex_shrink)) st->has_flex_shrink = 1;
     if (read_dim_prop(ctx, obj, "width", &st->width_kind, &st->width)) st->has_width = 1;

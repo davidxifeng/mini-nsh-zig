@@ -42,6 +42,7 @@ static void gpu_remove(NshMacSurface *s, uint32_t node) {
 
 void macos_gpu_set(NshMacSurface *s, uint32_t node, uint8_t kind, const char *data, size_t len) {
     if (!macos_gpu_available()) return;
+    if (s->traceId) fprintf(stderr, "[trace] gpu_set=%u kind=%u bytes=%zu\n", node, kind, len);
     NSNumber *key = @(node);
     NshHostView *v = s->views[key];
     if (!v) return;
@@ -77,6 +78,7 @@ static void gpu_present(void *ptr, uint32_t node, const void *io, const uint8_t 
                         uint32_t width, uint32_t height, uint32_t stride) {
     NshMacSurface *s = ptr;
     CALayer *layer = s->views[@(node)].imageLayer;
+    if (s->traceId && !layer.contents) fprintf(stderr, "[trace] gpu_first_frame=%u width=%u height=%u\n",node,width,height);
     if (!pixels) {
         layer.contents = (__bridge id)io;
         return;
@@ -96,7 +98,8 @@ static void gpu_present(void *ptr, uint32_t node, const void *io, const uint8_t 
 }
 
 static BOOL gpu_visible(NshMacSurface *s, NshHostView *v) {
-    return v.window && !v.isHiddenOrHasHiddenAncestor && !NSIsEmptyRect(v.visibleRect) &&
+    return v.window && !v.isHiddenOrHasHiddenAncestor && !NSIsEmptyRect(v.bounds) &&
+        !NSIsEmptyRect(NSIntersectionRect(v.visibleRect, v.bounds)) &&
         (s->offscreen || (s->window.occlusionState & NSWindowOcclusionStateVisible));
 }
 
@@ -124,6 +127,10 @@ static BOOL gpu_tick(NshMacSurface *s) {
 // finish as soon as each visible layer has produced its first frame.
 static BOOL gpu_snapshot(NshMacSurface *s) {
     CFTimeInterval deadline = CACurrentMediaTime() + 10;
+    for (NSNumber *key in s->gpuViews) {
+        NshHostView *v = s->views[key];
+        if (s->traceId) fprintf(stderr, "[trace] gpu_snapshot=%u size=%.0fx%.0f visible=%d\n",v.nodeId, NSWidth(v.bounds), NSHeight(v.bounds),gpu_visible(s, v));
+    }
     while (gpu_tick(s)) {
         BOOL ready = YES;
         for (NSNumber *key in s->gpuViews) {

@@ -1535,6 +1535,9 @@ pub const Core = struct {
         if (!old_style.layoutEql(merged)) {
             if (node.scroll_content_taffy_id) |ctid| {
                 var outer = ops.Style{
+                    .absolute = merged.absolute,
+                    .inset = merged.inset,
+                    .flex_basis = merged.flex_basis,
                     .display = merged.display,
                     .align_self = merged.align_self,
                     .flex_grow = merged.flex_grow,
@@ -1602,6 +1605,11 @@ pub const Core = struct {
 fn mergeInlineStyle(base: ops.Style, inl: ops.Style) ops.Style {
     var out = base;
     const def = ops.Style{};
+    if (inl.absolute) |value| out.absolute = value;
+    if (inl.flex_basis) |dim| out.flex_basis = dim;
+    for (inl.inset, 0..) |edge, i| if (edge) |dim| {
+        out.inset[i] = dim;
+    };
     if (inl.display != def.display) out.display = inl.display;
     if (inl.flex_direction != def.flex_direction) out.flex_direction = inl.flex_direction;
     if (inl.justify_content != def.justify_content) out.justify_content = inl.justify_content;

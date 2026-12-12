@@ -124,6 +124,7 @@ fn applyBaseToken(resolver: Resolver, out: *ParsedClasses, tok: []const u8) void
         out.style.flex_wrap = true;
         out.has_flex_wrap = true;
     } else if (std.mem.eql(u8, tok, "flex-1")) {
+        out.style.flex_basis = .{ .px = 0 };
         out.style.flex_grow = 1;
         out.style.flex_shrink = 1;
         out.has_flex_grow = true;
@@ -271,6 +272,10 @@ fn applyBaseToken(resolver: Resolver, out: *ParsedClasses, tok: []const u8) void
             out.has_gap_w = true;
             out.has_gap_h = true;
         }
+    } else if (std.mem.eql(u8, tok, "absolute") or std.mem.eql(u8, tok, "relative")) {
+        out.style.absolute = tok[0] == 'a';
+    } else if (applyInset(&out.style, tok)) {
+        return;
     }
     // Keep translations out of the flex layout. The mount diff applies
     // them after list positioning and reuses the previous measured size.
@@ -450,6 +455,34 @@ fn parseOpacity(tok: []const u8) ?f32 {
     if (!std.mem.startsWith(u8, tok, "opacity-")) return null;
     const n = std.fmt.parseFloat(f32, tok[8..]) catch return null;
     return std.math.clamp(n / 100.0, 0.0, 1.0);
+}
+
+fn applyInset(style: *ops.Style, token: []const u8) bool {
+    const neg = token[0] == '-';
+    const tok = token[@intFromBool(neg)..];
+    const sides = [_][]const u8{ "top-", "right-", "bottom-", "left-", "inset-x-", "inset-y-", "inset-" };
+    const masks = [_]u4{ 1, 2, 4, 8, 10, 5, 15 };
+    inline for (sides, masks) |side, mask| {
+        if (std.mem.cutPrefix(u8, tok, side)) |v| {
+            const sign: f32 = if (neg) -1 else 1;
+            const dim: ops.Dim = if (std.mem.eql(u8, v, "auto"))
+                .auto
+            else if (std.mem.eql(u8, v, "full"))
+                .{ .percent = sign }
+            else if (std.mem.eql(u8, v, "1/2"))
+                .{ .percent = sign * 0.5 }
+            else blk: {
+                const px = parseSpace(v) orelse return false;
+                if (!std.math.isFinite(px)) return false;
+                break :blk .{ .px = px * sign };
+            };
+            inline for (0..4) |i| {
+                if (mask & (1 << i) != 0) style.inset[i] = dim;
+            }
+            return true;
+        }
+    }
+    return false;
 }
 
 fn parseSpace(s: []const u8) ?f32 {
