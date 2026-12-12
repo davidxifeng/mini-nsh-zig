@@ -36,6 +36,9 @@ Build a full-featured, Zig-first UI framework inspired by [Native Shell](https:/
 - [x] Run standalone native TypeScript checks, emit JSON diagnostics and generate project editor settings and declarations. Validate ref cleanup, event types and generic component inference.
 - [x] Handle non-null and definite assignment assertions, nested generic arguments and typed rest bindings. Check emitted JavaScript for all 32 NSH core modules.
 - [x] Deduplicate static View/Text subtrees and measure generated code, bytecode and mounted behavior against a pre-template build.
+- [x] Batch static clones through CreateTemplate and check first-mount structure, timing and CoreText metrics.
+- [x] Lower the five remaining syntax probes and enforce all 16 syntax probes in the optional comparison.
+- [x] Replay the NSH context, template and ref scripts headlessly with frame checks and post-layout measurement.
 - [ ] Extend lexical binding resolution, control-flow props and compatibility coverage to more NSH examples.
 - [ ] Provide project commands for creation, development, tracing, testing and release builds. Bundle named assets alongside code.
 

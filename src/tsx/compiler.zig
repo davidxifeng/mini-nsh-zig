@@ -48,6 +48,13 @@ pub fn compileLocated(alloc: std.mem.Allocator, src: []const u8, offset: *usize,
     var out: std.ArrayList(u8) = .empty;
     errdefer out.deinit(alloc);
     try out.appendSlice(alloc, "import * as __rt from \"nsh:rt\";\n");
+    if (p.has_refs) {
+        try out.appendSlice(alloc,
+            \\function __nsh_ref(get,put){let current;return n=>{if(n!=null||get()===current)put(current=n??undefined)}}
+            \\function __nsh_field(o,k){const v=o[k];return typeof v==='function'?v:__nsh_ref(()=>o[k],n=>o[k]=n)}
+            \\
+        );
+    }
     for (p.templates.keys(), 0..) |desc, index| {
         try out.print(alloc, "const __nsh_t{d}=__rt.template([{s}]);\n", .{ index, desc });
     }
@@ -122,6 +129,7 @@ const Parser = struct {
     pos: usize = 0,
     temp_id: u32 = 0,
     templates: std.array_hash_map.String(void) = .empty,
+    has_refs: bool = false,
     templates_enabled: ?bool = null,
     tags: std.StringHashMapUnmanaged([]const u8) = .empty,
     nesting: std.ArrayList(u8) = .empty,
@@ -1213,6 +1221,7 @@ const Parser = struct {
                     self.jsx_allowed = true;
                     const value_start = self.pos;
                     try self.compileUntil(&vbuf, '}');
+                    if (std.mem.eql(u8, aname, "ref")) try self.lowerRef(&vbuf, self.src[value_start..self.pos]);
                     if (self.peek() != '}') return error.UnexpectedEof;
                     self.pos += 1;
                     try attrs.append(self.alloc, .{ .name = aname, .value_expr = try vbuf.toOwnedSlice(self.alloc), .is_string = false, .original = self.src[value_start .. self.pos - 1] });
@@ -1338,6 +1347,51 @@ const Parser = struct {
         return .jsx;
     }
 
+    // Keep plain signals and callbacks intact. Capture the base and key of a
+    // field once, including when a component forwards the resulting ref.
+    fn lowerRef(self: *Parser, buf: *std.ArrayList(u8), expr: []const u8) CompileError!void {
+        var p = Parser{ .alloc = self.alloc, .src = std.mem.trim(u8, expr, " \r\n\t") };
+        if (!isIdentStart(p.peek() orelse 0)) return;
+        const first = p.word();
+        for ([_][]const u8{ "undefined", "null", "true", "false", "this", "super", "arguments", "eval" }) |word_| {
+            if (std.mem.eql(u8, first, word_)) return;
+        }
+        var base: ?[]const u8 = null;
+        var key: []const u8 = "";
+        var dot = false;
+        while (p.peek()) |ch| {
+            base = p.src[0..p.pos];
+            p.pos += 1;
+            dot = ch == '.';
+            if (dot) {
+                if (!isIdentStart(p.peek() orelse 0)) return;
+                key = p.word();
+            } else if (ch == '[') {
+                p.skipWs();
+                const start = p.pos;
+                switch (p.peek() orelse return) {
+                    '"', '\'' => p.skipQuoted(),
+                    else => _ = p.word(),
+                }
+                key = p.src[start..p.pos];
+                p.skipWs();
+                if (key.len == 0 or p.peek() != ']') return;
+                p.pos += 1;
+            } else return;
+        }
+        self.has_refs = true;
+        buf.clearRetainingCapacity();
+        try self.mark(buf);
+        if (base) |object| {
+            try buf.print(self.alloc, "__nsh_field({s},", .{object});
+            if (dot) try appendJsString(buf, self.alloc, key) else try buf.appendSlice(self.alloc, key);
+            try buf.append(self.alloc, ')');
+        } else {
+            const arg = if (std.mem.eql(u8, first, "__v")) "__n" else "__v";
+            try buf.print(self.alloc, "(typeof {s}==='function'?{s}:__nsh_ref(()=>{s},{s}=>{s}={s}))", .{ first, first, first, arg, first, arg });
+        }
+    }
+
     fn emitHostProp(self: *Parser, out: *std.ArrayList(u8), id: u32, attr: Attr) CompileError!void {
         if (isEventAttr(attr.name) or attr.is_string or std.mem.eql(u8, attr.name, "ref")) {
             try out.print(self.alloc, "  __rt.prop(_el{d}, \"{s}\", {s});\n", .{ id, attr.name, attr.value_expr });
@@ -1370,7 +1424,9 @@ const Parser = struct {
                 if (!first) try out.appendSlice(self.alloc, ", ");
                 if (!open) try out.appendSlice(self.alloc, "{ ");
                 open = true;
-                if (host and isZeroArgArrow(attr.value_expr) and !isEventAttr(attr.name) and !std.mem.eql(u8, attr.name, "ref")) {
+                if (std.mem.eql(u8, attr.name, "ref")) {
+                    try out.print(self.alloc, "ref: {s}", .{attr.value_expr});
+                } else if (host and isZeroArgArrow(attr.value_expr) and !isEventAttr(attr.name)) {
                     try out.print(self.alloc, "get {s}() {{ return ({s})(); }}", .{ attr.name, attr.value_expr });
                 } else if (!attr.is_string and !isEventAttr(attr.name) and !isZeroArgArrow(attr.value_expr) and isReactiveExpr(attr.value_expr)) {
                     try out.print(self.alloc, "get {s}() {{ return ({s}); }}", .{ attr.name, attr.value_expr });

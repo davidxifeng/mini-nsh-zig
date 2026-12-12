@@ -88,7 +88,7 @@ declare module "nsh" {
   /** Called with null on unmount. Signals are callable, but the VM handles them separately. */
   export type RefCallback<R extends NodeRef = NodeRef> =
     ((node: R | null) => void) & { readonly set?: never };
-  export type Ref<R extends NodeRef = NodeRef> = Signal<R | null> | RefCallback<R>;
+  export type Ref<R extends NodeRef = NodeRef> = R | Signal<R | null> | Signal<R | undefined> | RefCallback<R>;
   export type Component<P = {}> = (props: P) => JSX.Element;
   export type ComponentProps<C> = C extends Component<infer P> ? P : never;
   export type ViewStyle = Style;
@@ -162,6 +162,7 @@ declare module "nsh" {
     interface IntrinsicElements {}
   }
 
+  export function signal<T = unknown>(): Signal<T | undefined>;
   export function split<T extends object, K extends readonly (keyof T)[]>(props: T, keys: K): [Pick<T, K[number]>, Omit<T, K[number]>];
   export function locale(): string;
   export function signal<T>(initial: T): Signal<T>;

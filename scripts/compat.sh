@@ -32,7 +32,7 @@ run_case tests/compat/Templates.tsx --expect-text 'Static & shared' --expect-tex
 run_case tests/compat/Measure.tsx --expect-text 5/5/80/20/15/15 --press-id update \
   --expect-text 5/5/100/20/15/15 --press-id update --expect-text removed
 run_case tests/compat/Refs.tsx --expect-text Ready --press-id verify --expect-text Attached \
-  --press-id verify --expect-text Released
+  --press-id verify --expect-text Released --press-id verify --expect-text Attached
 run_case tests/compat/Reactive.tsx \
   --expect-text 'Total 5 snapshot 5 runs 1' --expect-text 'Mode outside' --expect-text 'Mode inside' \
   --press-id second --expect-text 'Total 6 snapshot 5 runs 2' --expect-text 'Second 4' \
@@ -77,4 +77,5 @@ if [[ -n "${NSH_ROOT:-}" ]]; then
   run_reference core-reactive App 23
   run_reference core-templates CoreTemplates 8
   run_reference context App 10
+  run_reference core-ref App 6
 fi

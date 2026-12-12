@@ -40,15 +40,16 @@ Other examples include [Tasks](examples/Tasks.tsx) for keyed rows and input, [Sh
 - Named, aliased and namespace imports from `nsh` resolve to host tags. Type-only imports and inline type specifiers are erased. Typed bindings, generic calls, generic JSX components, typed arrows, `as const` and `satisfies` cover common examples in [Syntax.tsx](tests/compat/Syntax.tsx).
 - Fragments group siblings without adding a host view. Components run untracked. Read props inside bindings to follow changes. Children are constructed when their getter is read.
 - `split(props, ["label"])` partitions enumerable own properties while keeping getters. Component and ordinary host spreads merge left to right. Only a spread needs property enumeration. Host bindings subscribe to individual getters. Read children explicitly with `{props.children}` when forwarding host props. Spread expressions are evaluated at construction, so use getters for changing values. Pass the special `If`, `Each` and `List` attributes explicitly.
-- The Zig compiler hoists constant `View` and `Text` subtrees into [module-local templates](src/tsx/static.zig). Identical descriptions share decoded styles and text. Each render creates new nodes owned by its current scope. Literal styles, classes, disabled flags and test IDs are supported. Dynamic expressions, handlers, refs and spreads keep their normal evaluation path. See [the remount fixture](tests/compat/Templates.tsx).
+- The Zig compiler hoists constant `View` and `Text` subtrees into [module-local templates](src/tsx/static.zig). Identical descriptions share decoded styles and text. Each clone reserves node IDs and submits one CreateTemplate operation for the subtree, with ownership scoped to the current render. Literal styles, classes, disabled flags and test IDs are supported. Dynamic expressions, handlers, refs and spreads keep their normal evaluation path. See [the remount fixture](tests/compat/Templates.tsx).
 - Postfix non-null assertions and definite assignment on variables and class fields are erased. [Assertions](tests/compat/Assertions.tsx) exercises them alongside prefix negation. [Generics](tests/compat/Generics.tsx) covers typed rest parameters, tuples, constrained arrows and object type arguments on calls and JSX.
+- [Declarations](tests/compat/Declarations.tsx) covers ambient declarations, overload signatures and constructor parameter properties, including direct calls to `super()`. [RuntimeTypes](tests/compat/RuntimeTypes.tsx) exercises numeric and string enums, nested namespaces and live named exports.
 - The compiler handles a TypeScript subset. It does not perform type checking, full lexical name resolution or arbitrary TypeScript transformations. Use PascalCase tags, import aliases before use, and avoid shadowing host names.
 
 ## Project types
 
 Run `mini-nsh-zig types <directory>` in a new or existing TypeScript app to prepare editor support offline. `check` performs this step automatically. Both commands default to the current directory. Source loading, hot reload and headless runs never write these files or start a type checker.
 
-- `.nsh/types/nsh/` contains the public module, JSX runtime types and native globals. Ref callbacks and signals receive an object with a read-only node ID on mount and null on cleanup.
+- `.nsh/types/nsh/` contains the public module, JSX runtime types and native globals. Native refs expose a read-only node ID and asynchronous layout measurement.
 - `.nsh/tsconfig.json` maps the modules, selects strict JSX inference and excludes ambient DOM and Node libraries. Add `.nsh/` to the app's ignore file. Generated files are replaced atomically only when their contents change.
 - A missing `tsconfig.json` is created with the settings below. An existing file stays untouched. To opt into the native defaults, merge the `extends` setting into that file and check for local overrides such as `paths` or `files`.
 
@@ -111,7 +112,9 @@ Computed values are read-only accessors. The calculation receives the previous r
 
 Use `const Theme = context(defaultTheme)` and `<Theme.Provider value={theme()}><Heading /></Theme.Provider>` to share a value. Descendants call `Theme()` to read the nearest value. The [Counter heading](examples/counter/Heading.tsx) follows theme changes across module boundaries.
 
-Native elements also accept `ref`. Pass a callback or a signal such as `const field = signal<NodeRef | null>(null)` to `<Input ref={field} />`. The reference exposes a read-only node ID. Unmounting clears it to `null` and leaves a newer signal assignment intact. Platform methods such as focus and selection are still pending.
+Native elements also accept `ref`. Pass a callback or a signal such as `const field = signal<NodeRef | null>(null)` to `<Input ref={field} />`. Simple variables, fields, keyed fields and `signal<InputRef>()` are also supported. The latter forms clear to `undefined` on unmount. Callbacks and signals initialized with null receive `null`. An old node cannot clear a newer assignment. See [Refs](tests/compat/Refs.tsx).
+
+Use `await node.measure()` to get parent-relative `bounds.origin`, `bounds.size` and root-relative `pagePosition` after layout. A detached node returns `null`. [Measure](tests/compat/Measure.tsx) checks initial layout, a synchronous resize and removal. Page position accounts for vertical scroll offsets reported to the engine. Platform methods such as focus and selection are still pending.
 
 ## UI tests without taking focus
 
@@ -148,7 +151,7 @@ zig build -Doptimize=ReleaseFast
 NSH_ROOT=../native-shell ./scripts/compat.sh
 ```
 
-[Compatibility fixtures](tests/compat) check the public export names and function arities, typed TSX and reactive behavior. Each runtime case runs from source and again from a compiled archive with no window. Set `NSH_ROOT` to a local checkout of [Native Shell](https://github.com/longbridge/nsh) to replay `core-reactive`, `core-templates` and `context` at `--viewport 390x844`. The runner adds a mount call to a temporary copy and skips the gallery navigation step. It checks text, taps, absence and parent-relative layout with `--expect-frame "id x y width height"`. A field can specify an absolute point tolerance, e.g. `139~1` for the context box's y coordinate after four lines of CoreText rounding. Both options enable headless execution. The `locale()` API reads a snapshot of the Apple locale per VM. Other NSH modules, the desktop window model and the full compatibility suite remain outside this check.
+[Compatibility fixtures](tests/compat) check the public export names and function arities, typed TSX and reactive behavior. Each runtime case runs from source and again from a compiled archive with no window. Set `NSH_ROOT` to a local checkout of [Native Shell](https://github.com/longbridge/nsh) to replay `core-reactive`, `core-templates`, `context` and `core-ref` at `--viewport 390x844`. The runner adds a mount call to a temporary copy and skips the gallery navigation step. It checks text, taps, absence and parent-relative layout with `--expect-frame "id x y width height"`. A field can specify an absolute point tolerance, e.g. `139~1` for the context box's y coordinate after four lines of CoreText rounding. Both options enable headless execution. The `locale()` API reads a snapshot of the Apple locale per VM. Other NSH modules, the desktop window model and the full compatibility suite remain outside this check.
 
 ## Verification
 

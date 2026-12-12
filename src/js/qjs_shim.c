@@ -76,6 +76,7 @@ struct NshQjsRuntime {
 
 typedef struct {
     uint32_t sig_id;
+    bool empty_undefined;
     JSValue value;
     NshQjsRuntime* owner_rt;
 } NshSignalData;
@@ -323,6 +324,7 @@ static JSValue js_nsh_signal(JSContext* ctx, JSValue this_val, int argc, JSValue
         return JS_EXCEPTION;
     }
     data->sig_id = rt->cbs.signal_create(rt->userdata);
+    data->empty_undefined = argc == 0 || JS_IsUndefined(argv[0]);
     data->value = JS_DupValue(ctx, argc > 0 ? argv[0] : JS_UNDEFINED);
     data->owner_rt = rt;
     JS_SetOpaque(obj, data);
@@ -1106,7 +1108,7 @@ static void apply_rt_prop(JSContext* ctx, NshQjsRuntime* rt, uint32_t id, const 
 // most recent mount, so an older node must not clear its replacement.
 static JSValue clear_node_ref(JSContext* ctx, JSValue self, int argc, JSValue* argv, int magic, JSValue* data) {
     NshSignalData* sig = JS_GetOpaque(data[0], get_rt(ctx)->signal_class_id);
-    JSValue empty = JS_NULL;
+    JSValue empty = sig && sig->empty_undefined ? JS_UNDEFINED : JS_NULL;
     if (!sig) return JS_Call(ctx, data[0], JS_UNDEFINED, 1, &empty);
     if (!JS_IsStrictEqual(ctx, sig->value, data[1])) return JS_UNDEFINED;
     return js_signal_set(ctx, data[0], 1, &empty);
