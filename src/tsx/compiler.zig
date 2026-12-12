@@ -1727,7 +1727,13 @@ const Parser = struct {
                         const trimmed = std.mem.trim(u8, e, " \t\r\n");
                         has_expr = true;
                         var wrapped: std.ArrayList(u8) = .empty;
-                        try wrapped.print(self.alloc, "({s})", .{trimmed});
+                        // NSH accepts an explicit reactive getter as a Text
+                        // child. Keep the function itself for a sole binding.
+                        if (isZeroArgArrow(trimmed) and children.len == 1) {
+                            try out.print(self.alloc, "  __rt.bindText(_el{d}, {s});\n", .{ id, trimmed });
+                            return;
+                        }
+                        try wrapped.print(self.alloc, "({s}){s}", .{ trimmed, if (isZeroArgArrow(trimmed)) "()" else "" });
                         try parts.append(self.alloc, try wrapped.toOwnedSlice(self.alloc));
                     }
                 },
@@ -1763,7 +1769,9 @@ fn isEventAttr(name: []const u8) bool {
 
 fn isZeroArgArrow(expr: []const u8) bool {
     const t = std.mem.trim(u8, expr, " \t\r\n");
-    return std.mem.startsWith(u8, t, "()") and std.mem.indexOf(u8, t, "=>") != null;
+    if (t.len < 4 or t[0] != '(') return false;
+    const rest = std.mem.trimStart(u8, t[1..], " \t\r\n");
+    return rest.len != 0 and rest[0] == ')' and std.mem.startsWith(u8, std.mem.trimStart(u8, rest[1..], " \t\r\n"), "=>");
 }
 
 /// SolidJS/NSH heuristic: an expression is reactive if at its top level

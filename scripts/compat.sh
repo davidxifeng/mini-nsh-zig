@@ -65,6 +65,8 @@ run_case tests/compat/RichText.tsx --viewport 360x240 --select-text "article 1 ð
   --press-id change --click "70 14" --expect-text "#two false" --press Execute --expect-text 'run const y = 2;'
 run_case tests/compat/TextView.tsx --expect-text "Hello Zig" --expect-text "Second block" \
   --expect-text Next --press-id next --expect-text Updated
+run_case tests/compat/TextGetter.tsx --expect-text "value 0" --expect-text "read 0 and 1" \
+  --press-id next --expect-text "value 1" --expect-text "read 1 and 2"
 run_case tests/compat/Exports.tsx --expect-text 'Exports checked' \
   --press 'Exports checked' --expect-text 'Native handler checked'
 run_case tests/compat/Fetch/App.tsx --expect-text "asset fetch passed"

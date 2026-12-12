@@ -392,7 +392,7 @@ declare module "nsh" {
   }
   export type GpuViewProps<P> = ViewProps & P;
   export interface TextProps extends CommonProps<TextStyle, TextRef> {
-    children?: string | number | readonly (string | number)[];
+    children?: string | number | (() => string | number) | readonly (string | number | (() => string | number))[];
   }
   export interface InputProps extends CommonProps<InputStyle, InputRef> {
     value?: string;
