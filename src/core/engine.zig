@@ -254,7 +254,10 @@ pub const Engine = struct {
     fn freeEvent(self: *Engine, ev: UiEvent) void {
         switch (ev) {
             .displays => |json| self.alloc.free(json),
-            .desktop_reply => |reply| self.alloc.free(reply.value),
+            .desktop_reply => |reply| {
+                if (reply.pick) |pick| pick.release(pick.data);
+                self.alloc.free(reply.value);
+            },
             .build_error => |text| self.alloc.free(text),
             .input_change => |ic| self.alloc.free(ic.text),
             .reload_script => |payload| {

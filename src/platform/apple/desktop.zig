@@ -1,5 +1,19 @@
 const core = @import("mini_nsh").core;
 
+extern fn macos_pick(session: *?*anyopaque, surface: ?*anyopaque, private: bool, images: bool, options: [*]const u8, len: usize, paths: [*]const [*:0]const u8, count: usize, ctx: *const Context) void;
+extern fn macos_picker_cancel(session: *anyopaque) void;
+extern fn macos_picker_close(session: *anyopaque) void;
+extern fn macos_picker_release(data: *anyopaque) void;
+
+export fn nsh_picked(ctx: *const Context, rows: *anyopaque) void {
+    ctx.engine.postSurfaceEvent(ctx.generation, .{ .desktop_reply = .{
+        .id = ctx.id,
+        .status = 1,
+        .value = "",
+        .pick = .{ .data = rows, .release = macos_picker_release },
+    } });
+}
+
 const Answer = *const fn (*const Context, i32, ?[*]const u8, usize) callconv(.c) void;
 extern fn macos_desktop_command(test_item: ?*?*anyopaque, queue: *?*anyopaque, op: u8, data: [*]const u8, len: usize, html: [*]const u8, hlen: usize, ctx: *Context, callback: Answer) void;
 extern fn macos_private_clipboard_release(item: ?*anyopaque) void;
@@ -25,10 +39,16 @@ const Context = extern struct {
 
 pub const Service = struct {
     private: bool,
+    surface: ?*anyopaque = null,
+    picker: ?*anyopaque = null,
+    generation: u64 = 0,
+    samples: []const [*:0]const u8 = &.{},
     item: ?*anyopaque = null,
     queue: ?*anyopaque = null,
 
     pub fn drain(self: *Service) void {
+        if (self.picker) |picker| macos_picker_close(picker);
+        self.picker = null;
         macos_finish_image_reads(self.queue);
         self.queue = null;
     }
@@ -40,8 +60,16 @@ pub const Service = struct {
     }
 
     pub fn apply(self: *Service, engine: *core.engine.Engine, batch: *const core.mount.MountBatch) void {
+        if (self.generation != batch.generation) {
+            self.generation = batch.generation;
+            if (self.picker) |picker| macos_picker_cancel(picker);
+        }
         for (batch.commands) |cmd| {
             var ctx = Context{ .engine = engine, .generation = batch.generation, .id = cmd.id };
+            if (cmd.op == .pick_files or cmd.op == .pick_images) {
+                macos_pick(&self.picker, self.surface, self.private, cmd.op == .pick_images, cmd.value.ptr, cmd.value.len, self.samples.ptr, self.samples.len, &ctx);
+                continue;
+            }
             macos_desktop_command(if (self.private) &self.item else null, &self.queue, @backingInt(cmd.op), cmd.value.ptr, cmd.value.len, cmd.extra.ptr, cmd.extra.len, &ctx, Context.reply);
         }
     }

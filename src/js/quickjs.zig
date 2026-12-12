@@ -57,6 +57,12 @@ export fn nsh_sha256_final(ptr: [*]u8, result: *[32]u8) void {
 
 extern fn qjs_rt_key(rt: *NshQjsRuntime, id: u32) void;
 
+export fn nsh_picker_source(len: *usize) [*:0]const u8 {
+    const source = @embedFile("picker.js");
+    len.* = source.len;
+    return source.ptr;
+}
+
 export fn nsh_keys_source(len: *usize) [*:0]const u8 {
     const source = @embedFile("keymap.js");
     len.* = source.len;

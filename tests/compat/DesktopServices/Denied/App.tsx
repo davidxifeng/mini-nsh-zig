@@ -1,4 +1,4 @@
-import { Clipboard, createText, insert, openUrl } from "nsh";
+import { Picker, Clipboard, createText, insert, openUrl } from "nsh";
 async function denied(task: Promise<unknown>, permission: string) {
   try { await task; } catch (e: any) {
     if (e.permission === permission && e.code === "ERR_ACCESS_DENIED") return;
@@ -6,6 +6,7 @@ async function denied(task: Promise<unknown>, permission: string) {
   throw Error("unexpected permission for " + permission);
 }
 Promise.all([
+  denied(Picker.pickFiles(), "picker"), denied(Picker.pickImages(), "picker"),
   denied(Clipboard.readText(), "clipboard"), denied(Clipboard.writeText("blocked"), "clipboard"),
   denied(Clipboard.writeImage("not an image"), "clipboard"),
   denied(Clipboard.hasImage(), "clipboard"), denied(Clipboard.readImage(), "clipboard"),

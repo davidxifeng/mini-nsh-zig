@@ -1,0 +1,97 @@
+#include <CoreFoundation/CFArray.h>
+#include <CoreFoundation/CFData.h>
+
+extern const char *nsh_picker_source(size_t *);
+
+static void *picked_release(JSRuntime *rt, void *opaque, void *ptr, size_t size) {
+    if (!size) CFRelease(opaque);
+    return NULL;
+}
+static void *picked_copy_release(JSRuntime *rt, void *opaque, void *ptr, size_t size) {
+    if (!size) free(ptr);
+    return NULL;
+}
+
+// The CFData-backed buffer is private to this closure. The app gets
+// an independent, mutable buffer for the requested portion only.
+static JSValue picked_read(JSContext *ctx, JSValue self, int argc, JSValue *argv, int magic, JSValue *data) {
+    uint32_t offset, len;
+    size_t available;
+    if (argc != 2 || JS_ToUint32(ctx, &offset, argv[0]) || JS_ToUint32(ctx, &len, argv[1]))
+        return JS_ThrowTypeError(ctx, "invalid file slice");
+    uint8_t *src = JS_GetArrayBuffer(ctx, &available, data[0]);
+    if (!src) return JS_EXCEPTION;
+    if (offset > available || len > available - offset) return JS_ThrowRangeError(ctx, "file slice exceeds size");
+    if (!len) return JS_NewArrayBufferCopy(ctx, NULL, 0);
+    uint8_t *copy = malloc(len);
+    if (!copy) return JS_ThrowOutOfMemory(ctx);
+    memcpy(copy, src + offset, len);
+    JSValue result = JS_NewArrayBuffer(ctx, copy, len, 0, picked_copy_release, NULL, false);
+    if (JS_IsException(result)) free(copy);
+    return result;
+}
+
+static JSValue picked_reader(JSContext *ctx, CFDataRef bytes) {
+    size_t len = CFDataGetLength(bytes);
+    JSValue storage = len ? JS_NewArrayBuffer(ctx, (uint8_t *)CFDataGetBytePtr(bytes), len, 0, picked_release,
+                                               (void *)bytes, false) : JS_NewArrayBufferCopy(ctx, NULL, 0);
+    if (JS_IsException(storage)) return storage;
+    if (len) CFRetain(bytes);
+    JSValue reader = JS_NewCFunctionData(ctx, picked_read, 2, 0, 1, &storage);
+    JS_FreeValue(ctx, storage);
+    return reader;
+}
+
+static JSValue picker_result(JSContext *ctx, void *pick) {
+    JSValue result = JS_NewArray(ctx);
+    if (!pick || JS_IsException(result)) return result;
+    CFArrayRef rows = pick;
+    for (CFIndex i = 0; i < CFArrayGetCount(rows); ++i) {
+        CFArrayRef row = CFArrayGetValueAtIndex(rows, i);
+        CFDataRef meta = CFArrayGetValueAtIndex(row, 0);
+        JSValue pair = JS_NewArray(ctx);
+        if (JS_IsException(pair)) goto fail;
+        JSValue json = JS_NewStringLen(ctx, (const char *)CFDataGetBytePtr(meta), CFDataGetLength(meta));
+        if (JS_IsException(json) || JS_DefinePropertyValueUint32(ctx, pair, 0, json, JS_PROP_C_W_E) < 0) {
+            JS_FreeValue(ctx, pair);
+            goto fail;
+        }
+        if (CFArrayGetCount(row) > 1) {
+            JSValue read = picked_reader(ctx, CFArrayGetValueAtIndex(row, 1));
+            if (JS_IsException(read) || JS_DefinePropertyValueUint32(ctx, pair, 1, read, JS_PROP_C_W_E) < 0) {
+                JS_FreeValue(ctx, pair);
+                goto fail;
+            }
+        }
+        if (JS_DefinePropertyValueUint32(ctx, result, (uint32_t)i, pair, JS_PROP_C_W_E) < 0) goto fail;
+    }
+    return result;
+fail:
+    JS_FreeValue(ctx, result);
+    return JS_EXCEPTION;
+}
+
+static JSValue js_pick(JSContext *ctx, JSValue self, int argc, JSValue *argv, int image) {
+    NshQjsRuntime *rt = get_rt(ctx);
+    if (JS_IsUndefined(rt->picker)) {
+        size_t len;
+        const char *source = nsh_picker_source(&len);
+        JSValue init = JS_Eval(ctx, source, len, "nsh:picker", JS_EVAL_TYPE_GLOBAL);
+        if (JS_IsException(init)) return JS_EXCEPTION;
+        JSValue args[] = {JS_NewCFunctionMagic(ctx, desktop_call, "files", 1, JS_CFUNC_generic_magic, PICK_FILES),
+                          JS_NewCFunctionMagic(ctx, desktop_call, "images", 1, JS_CFUNC_generic_magic, PICK_IMAGES),
+                          js_codec(ctx, JS_UNDEFINED, 5)};
+        JSValue fn = JS_IsException(args[0]) || JS_IsException(args[1]) || JS_IsException(args[2]) ?
+            JS_EXCEPTION : JS_Call(ctx, init, JS_UNDEFINED, 3, args);
+        JS_FreeValue(ctx, init);
+        for (int i = 0; i < 3; ++i) JS_FreeValue(ctx, args[i]);
+        if (JS_IsException(fn)) return fn;
+        rt->picker = fn;
+    }
+    JSValue input[] = {JS_NewBool(ctx, image), argc ? argv[0] : JS_UNDEFINED};
+    return JS_Call(ctx, rt->picker, JS_UNDEFINED, 2, input);
+}
+static const JSCFunctionListEntry picker_funcs[] = {
+    JS_CFUNC_MAGIC_DEF("pickFiles", 1, js_pick, 0),
+    JS_CFUNC_MAGIC_DEF("pickImages", 1, js_pick, 1),
+};

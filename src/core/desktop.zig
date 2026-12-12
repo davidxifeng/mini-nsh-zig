@@ -3,7 +3,7 @@
 const std = @import("std");
 const Bytes = []const u8;
 
-pub const Op = enum(u8) { write_text, write_item, read_text, has_text, read_files, open_url, write_image, has_image, read_image };
+pub const Op = enum(u8) { write_text, write_item, read_text, has_text, read_files, open_url, write_image, has_image, read_image, pick_files, pick_images };
 pub const Request = struct {
     id: u64,
     op: Op,
@@ -15,7 +15,12 @@ pub const Request = struct {
         alloc.free(self.extra);
     }
 };
+pub const Pick = struct {
+    data: *anyopaque,
+    release: *const fn (*anyopaque) callconv(.c) void,
+};
 pub const Reply = struct {
+    pick: ?Pick = null,
     id: u64,
     status: i32,
     width: u32 = 0,
@@ -24,9 +29,10 @@ pub const Reply = struct {
 };
 
 // No capabilities section means a standalone app, as in NSH. Once an app
-// declares capabilities, the two permissions are opt-in independently.
+// declares capabilities, the permissions are opt-in independently.
 pub const Rules = struct {
     clipboard: bool = false,
+    picker: bool = false,
     schemes: []const Bytes = &.{},
 
     pub fn validate(self: Rules) !void {
@@ -37,8 +43,8 @@ pub const Rules = struct {
         }
     }
 
-    pub fn fromManifest(clipboard: bool, open: ?std.json.Value, a: std.mem.Allocator) !Rules {
-        var rules = Rules{ .clipboard = clipboard };
+    pub fn fromManifest(clipboard: bool, picker: bool, open: ?std.json.Value, a: std.mem.Allocator) !Rules {
+        var rules = Rules{ .clipboard = clipboard, .picker = picker };
         if (open) |v| switch (v) {
             .bool => if (v.bool) {
                 rules.schemes = &.{"*"};

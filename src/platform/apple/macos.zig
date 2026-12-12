@@ -157,6 +157,7 @@ pub const MacosBackend = struct {
             onScrollCb,
             onResizeCb,
         ) orelse return error.SurfaceCreationFailed;
+        b.desktop.surface = b.surface;
         return b;
     }
 

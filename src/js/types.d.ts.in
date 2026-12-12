@@ -258,6 +258,22 @@ declare module "nsh" {
     select<T>(spec: PlatformSelectSpec<T>): T | undefined;
   }
   export const platform: PlatformInfo;
+  export interface PickFileFilter { name: string; extensions: string[] }
+  export interface PickFilesOptions {
+    multiple?: boolean; limit?: number; maxSize?: number; filters?: PickFileFilter[];
+  }
+  export type PickFormat = "compatible" | "current";
+  export interface PickImagesOptions {
+    multiple?: boolean; limit?: number; maxDimension?: number; quality?: number; format?: PickFormat;
+  }
+  export interface PickedFile {
+    file: File | null; name: string; type: string; size: number; status: "read" | "tooLarge";
+  }
+  export interface PickedImage { file: File; size: Size }
+  export const Picker: {
+    pickFiles(options?: PickFilesOptions): Promise<PickedFile[]>;
+    pickImages(options?: PickImagesOptions): Promise<PickedImage[]>;
+  };
   export interface ClipboardImage { url: string; size: Size }
   export interface ClipboardItem { text: string; html?: string }
   export type ClipboardWrite = "written" | "failed" | "requested";
@@ -467,6 +483,9 @@ declare module "process" {
   export default process;
 }
 
+declare module "nsh/picker" {
+  export { Picker, PickFileFilter, PickFilesOptions, PickImagesOptions, PickFormat, PickedFile, PickedImage } from "nsh";
+}
 declare module "nsh/clipboard" {
   export { Clipboard, ClipboardItem, ClipboardImage, ClipboardWrite } from "nsh";
 }

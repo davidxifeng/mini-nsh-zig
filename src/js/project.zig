@@ -151,14 +151,14 @@ const Graph = struct {
         };
         const Manifest = struct {
             theme: ?[]const u8 = null,
-            capabilities: ?struct { clipboard: bool = false, openUrl: ?std.json.Value = null, fs: ?@import("../core/file_access.zig").Rules = null, homeDir: bool = false, host: ?std.json.Value = null } = null,
+            capabilities: ?struct { clipboard: bool = false, picker: bool = false, openUrl: ?std.json.Value = null, fs: ?@import("../core/file_access.zig").Rules = null, homeDir: bool = false, host: ?std.json.Value = null } = null,
             appearance: ?theme.Scheme = null,
             dependencies: ?std.json.Value = null,
         };
         const config = try std.json.parseFromSliceLeaky(Manifest, self.arena, raw, .{ .ignore_unknown_fields = true });
         self.dependencies = config.dependencies;
         if (config.capabilities) |caps| {
-            const rules = try @import("../core/desktop.zig").Rules.fromManifest(caps.clipboard, caps.openUrl, self.arena);
+            const rules = try @import("../core/desktop.zig").Rules.fromManifest(caps.clipboard, caps.picker, caps.openUrl, self.arena);
             const bytes = try std.json.Stringify.valueAlloc(self.arena, rules, .{});
             try self.files.put(self.arena, "nsh:desktop", bytes);
             self.asset_bytes += 8 + "nsh:desktop".len + bytes.len;
@@ -283,10 +283,11 @@ const Graph = struct {
 
     fn lookup(self: *Graph, base: []const u8, request: []const u8) ![:0]const u8 {
         inline for (.{
-            .{ "nsh/desktop", "desktop" },                      .{ "nsh/base", "base" },                    .{ "nsh/keymap", "standard/keymap" },
-            .{ "nsh/accessibility", "standard/accessibility" }, .{ "nsh/clipboard", "standard/clipboard" }, .{ "nsh/device", "standard/device" },
-            .{ "fs/promises", "standard/fs" },                  .{ "path", "standard/path" },               .{ "buffer", "standard/buffer" },
-            .{ "crypto", "standard/crypto" },                   .{ "os", "standard/os" },                   .{ "process", "standard/process" },
+            .{ "nsh/desktop", "desktop" },        .{ "nsh/base", "base" },                            .{ "nsh/keymap", "standard/keymap" },
+            .{ "nsh/picker", "standard/picker" }, .{ "nsh/accessibility", "standard/accessibility" }, .{ "nsh/clipboard", "standard/clipboard" },
+            .{ "nsh/device", "standard/device" }, .{ "fs/promises", "standard/fs" },                  .{ "path", "standard/path" },
+            .{ "buffer", "standard/buffer" },     .{ "crypto", "standard/crypto" },                   .{ "os", "standard/os" },
+            .{ "process", "standard/process" },
         }) |spec| {
             const name = spec[0];
             const module = spec[1];

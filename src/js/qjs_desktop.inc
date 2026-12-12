@@ -1,6 +1,7 @@
 // Operation numbers match core/desktop.zig. All JS references stay on the
 // engine thread, including while waiting for AppKit to answer.
-enum { CLIP_TEXT, CLIP_ITEM, CLIP_READ, CLIP_HAS, CLIP_FILES, OPEN_URL, CLIP_WRITE_IMAGE, CLIP_HAS_IMAGE, CLIP_IMAGE };
+enum { CLIP_TEXT, CLIP_ITEM, CLIP_READ, CLIP_HAS, CLIP_FILES, OPEN_URL, CLIP_WRITE_IMAGE, CLIP_HAS_IMAGE, CLIP_IMAGE, PICK_FILES, PICK_IMAGES };
+static JSValue picker_result(JSContext *ctx, void *pick);
 typedef struct {
     JSContext *ctx;
     JSValue settle[2];
@@ -25,7 +26,7 @@ static JSValue desktop_error(JSContext *ctx, int op, const char *code, JSValue r
         return JS_ThrowTypeError(ctx, op == OPEN_URL ? "openUrl requires an absolute external URL" : "invalid clipboard argument");
     JSValue err = JS_NewError(ctx);
     if (JS_IsException(err)) return err;
-    const char *permission = op == OPEN_URL ? "openUrl" : "clipboard";
+    const char *permission = op == OPEN_URL ? "openUrl" : op >= PICK_FILES ? "picker" : "clipboard";
     JS_DefinePropertyValueStr(ctx, err, "message", JS_NewString(ctx, code), JS_PROP_C_W_E);
     JS_DefinePropertyValueStr(ctx, err, "code", JS_NewString(ctx, code), JS_PROP_C_W_E);
     if (!strcmp(code, "ERR_ACCESS_DENIED")) {
@@ -41,12 +42,13 @@ static void desktop_drop(DesktopPromise *p) {
     js_free(p->ctx, p);
 }
 
-void qjs_desktop_finish(DesktopPromise *p, int status, const char *data, size_t len, uint32_t width, uint32_t height) {
+void qjs_desktop_finish(DesktopPromise *p, int status, const char *data, size_t len, uint32_t width, uint32_t height, void *pick) {
     JSContext *ctx = p->ctx;
-    if (data) {
+    if (data || pick) {
         JSValue value = JS_UNDEFINED;
         if (status < 0) value = desktop_error(ctx, p->op, status == -2 ? "ERR_NSH_QUOTA_EXCEEDED" : "EIO", JS_UNDEFINED);
         else switch (p->op) {
+            case PICK_FILES: case PICK_IMAGES: value = picker_result(ctx, pick); break;
             case CLIP_TEXT: case CLIP_ITEM: value = JS_NewString(ctx, status ? "written" : "failed"); break;
             case CLIP_READ: value = JS_NewStringLen(ctx, data, len); break;
             case CLIP_HAS: case CLIP_HAS_IMAGE: value = JS_NewBool(ctx, status); break;
@@ -92,7 +94,7 @@ static JSValue desktop_call(JSContext *ctx, JSValue self, int argc, JSValue *arg
     if (op == CLIP_ITEM && argc && JS_IsObject(argv[0])) {
         value = JS_GetPropertyStr(ctx, argv[0], "text");
         if (!JS_IsException(value)) html = JS_GetPropertyStr(ctx, argv[0], "html");
-    } else if ((op == CLIP_TEXT || op == CLIP_WRITE_IMAGE || op == OPEN_URL) && argc) value = JS_DupValue(ctx, argv[0]);
+    } else if ((op == CLIP_TEXT || op == CLIP_WRITE_IMAGE || op == OPEN_URL || op >= PICK_FILES) && argc) value = JS_DupValue(ctx, argv[0]);
     size_t len = 0, hlen = 0;
     const char *str = NULL, *fragment = NULL;
     const char *code = "ERR_INVALID_ARG_VALUE";

@@ -1,0 +1,193 @@
+#import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
+#import <ImageIO/ImageIO.h>
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+extern void nsh_picked(const NshMacRequest *context, void *rows);
+
+@interface NshPickerSession : NSObject
+@property (nonatomic, strong) dispatch_queue_t worker;
+@property (nonatomic, strong) NSMutableSet<NSOpenPanel *> *panels;
+@property (nonatomic) BOOL closed;
+@end
+@implementation NshPickerSession
+@end
+
+void macos_picker_release(void *rows) { CFRelease(rows); }
+
+void macos_picker_cancel(void *ptr) {
+    NshPickerSession *session = (__bridge NshPickerSession *)ptr;
+    for (NSOpenPanel *panel in session.panels.allObjects) [panel cancel:nil];
+}
+
+void macos_picker_close(void *ptr) {
+    NshPickerSession *session = (__bridge_transfer NshPickerSession *)ptr;
+    session.closed = YES;
+    macos_picker_cancel(ptr);
+    // No late callbacks into a destroyed engine. Pending sheets test closed
+    // on main, and only this serial queue can already be sending an answer.
+    dispatch_sync(session.worker, ^{});
+}
+
+static NSString *pickerMime(NSString *ext) {
+    if (@available(macOS 11, *)) {
+        NSString *mime = [UTType typeWithFilenameExtension:ext].preferredMIMEType;
+        if (mime.length) return mime;
+    }
+    return @"application/octet-stream";
+}
+
+static NSData *preparePickedImage(NSData *bytes, NSDictionary *options, NSMutableDictionary *meta) {
+    CGImageSourceRef src = CGImageSourceCreateWithData((__bridge CFDataRef)bytes, NULL);
+    if (!src) return nil;
+    NSDictionary *props = CFBridgingRelease(CGImageSourceCopyPropertiesAtIndex(src, 0, NULL));
+    NSUInteger w = [props[(__bridge NSString *)kCGImagePropertyPixelWidth] unsignedIntegerValue];
+    NSUInteger h = [props[(__bridge NSString *)kCGImagePropertyPixelHeight] unsignedIntegerValue];
+    if (!w || !h) { CFRelease(src); return nil; }
+    if ([props[(__bridge NSString *)kCGImagePropertyOrientation] integerValue] >= 5) {
+        NSUInteger tmp = w; w = h; h = tmp;
+    }
+    NSString *uti = (__bridge NSString *)CGImageSourceGetType(src);
+    if (@available(macOS 11, *)) {
+        if (uti) meta[@"type"] = [UTType typeWithIdentifier:uti].preferredMIMEType ?: meta[@"type"];
+    }
+    NSString *mime = meta[@"type"];
+    BOOL png = [mime isEqualToString:@"image/png"];
+    BOOL jpeg = [mime isEqualToString:@"image/jpeg"];
+    BOOL foreign = !png && !jpeg && ![mime isEqualToString:@"image/webp"] && ![mime isEqualToString:@"image/gif"];
+    NSUInteger limit = [options[@"maxDimension"] unsignedIntegerValue];
+    BOOL shrink = limit && limit < MAX(w, h);
+    if (shrink || (jpeg && options[@"quality"]) || (foreign && ![options[@"format"] isEqual:@"current"])) {
+        NSDictionary *settings = @{(__bridge NSString *)kCGImageSourceCreateThumbnailFromImageAlways:@YES,
+            (__bridge NSString *)kCGImageSourceCreateThumbnailWithTransform:@YES,
+            (__bridge NSString *)kCGImageSourceThumbnailMaxPixelSize:@(shrink ? limit : MAX(w, h))};
+        CGImageRef image = CGImageSourceCreateThumbnailAtIndex(src, 0, (__bridge CFDictionaryRef)settings);
+        if (!image) { CFRelease(src); return nil; }
+        w = CGImageGetWidth(image); h = CGImageGetHeight(image);
+        NSMutableData *out = [NSMutableData data];
+        CGImageDestinationRef dest = CGImageDestinationCreateWithData((__bridge CFMutableDataRef)out,
+            png ? CFSTR("public.png") : CFSTR("public.jpeg"), 1, NULL);
+        NSDictionary *quality = png ? @{} : @{(__bridge NSString *)kCGImageDestinationLossyCompressionQuality:options[@"quality"] ?: @0.9};
+        if (dest) CGImageDestinationAddImage(dest, image, (__bridge CFDictionaryRef)quality);
+        bytes = dest && CGImageDestinationFinalize(dest) ? out : nil;
+        if (dest) CFRelease(dest);
+        CGImageRelease(image);
+        meta[@"type"] = png ? @"image/png" : @"image/jpeg";
+        meta[@"name"] = [[meta[@"name"] stringByDeletingPathExtension] stringByAppendingPathExtension:png ? @"png" : @"jpg"];
+    }
+    CFRelease(src);
+    meta[@"width"] = @(w);
+    meta[@"height"] = @(h);
+    return bytes;
+}
+
+static NSArray *pickedRow(NSURL *url, NSDictionary *options, BOOL image) {
+    int fd = open(url.fileSystemRepresentation, O_RDONLY | O_CLOEXEC | O_NONBLOCK);
+    if (fd < 0) return nil;
+    struct stat st;
+    if (fstat(fd, &st) || !S_ISREG(st.st_mode) || st.st_size < 0) { close(fd); return nil; }
+    NSMutableDictionary *meta = [@{@"name": url.lastPathComponent, @"type": pickerMime(url.pathExtension),
+        @"size": @(st.st_size), @"modified": @(st.st_mtimespec.tv_sec * 1000.0 + st.st_mtimespec.tv_nsec / 1e6)} mutableCopy];
+    uint64_t limit = 512ull * 1024 * 1024;
+    if (!image) limit = MIN(limit, [options[@"maxSize"] unsignedLongLongValue]);
+    NSData *bytes = nil;
+    if ((uint64_t)st.st_size <= limit) {
+        size_t len = (size_t)st.st_size;
+        void *buffer = malloc(MAX(len, 1));
+        if (!buffer) { close(fd); return nil; }
+        size_t offset = 0;
+        while (offset < len) {
+            ssize_t n = read(fd, (char *)buffer + offset, len - offset);
+            if (n < 0 && errno == EINTR) continue;
+            if (n <= 0) { free(buffer); close(fd); return nil; }
+            offset += n;
+        }
+        bytes = [NSData dataWithBytesNoCopy:buffer length:len freeWhenDone:YES];
+    }
+    close(fd);
+    if (image) {
+        if (!bytes || !(bytes = preparePickedImage(bytes, options, meta))) return nil;
+        meta[@"size"] = @(bytes.length);
+    }
+    NSData *json = [NSJSONSerialization dataWithJSONObject:meta options:0 error:nil];
+    if (!json) return nil;
+    return bytes ? @[json, bytes] : @[json];
+}
+
+// Recheck the shape at the native boundary before sending Objective-C
+// messages. A JS application may have replaced JSON.stringify.
+static BOOL validPick(NSDictionary *options, BOOL image) {
+    if (![options isKindOfClass:NSDictionary.class] || ![options[@"limit"] isKindOfClass:NSNumber.class]) return NO;
+    if (image) {
+        if (![options[@"format"] isKindOfClass:NSString.class]) return NO;
+        if (options[@"quality"] && ![options[@"quality"] isKindOfClass:NSNumber.class]) return NO;
+        if (options[@"maxDimension"] && ![options[@"maxDimension"] isKindOfClass:NSNumber.class]) return NO;
+    } else {
+        if (![options[@"maxSize"] isKindOfClass:NSNumber.class] || ![options[@"extensions"] isKindOfClass:NSArray.class]) return NO;
+        for (id ext in options[@"extensions"]) if (![ext isKindOfClass:NSString.class]) return NO;
+    }
+    return YES;
+}
+
+void macos_pick(void **owner, NshMacSurface *surface, bool privateMode, bool image, const uint8_t *data,
+                size_t len, const char *const *paths, size_t count, const NshMacRequest *context) {
+    NshPickerSession *session = (__bridge NshPickerSession *)*owner;
+    if (!session) {
+        session = [NshPickerSession new];
+        session.worker = dispatch_queue_create("mini-nsh.picker", DISPATCH_QUEUE_SERIAL);
+        session.panels = [NSMutableSet set];
+        *owner = (__bridge_retained void *)session;
+    }
+    NshMacRequest request = *context;
+    NSDictionary *options = [NSJSONSerialization JSONObjectWithData:[NSData dataWithBytes:data length:len] options:0 error:nil];
+    if (!validPick(options, image)) {
+        nsh_picked(context, (__bridge_retained void *)@[]);
+        return;
+    }
+    const NSUInteger limit = MIN(100, [options[@"limit"] unsignedIntegerValue]);
+    void (^finish)(NSArray<NSURL *> *) = ^(NSArray<NSURL *> *urls) {
+        if (session.closed) return;
+        dispatch_async(session.worker, ^{
+            @autoreleasepool {
+                NSMutableArray *rows = [NSMutableArray array];
+                for (NSUInteger i = 0; i < MIN(urls.count, limit); i++) {
+                    @autoreleasepool {
+                        NSArray *row = pickedRow(urls[i], options, image);
+                        if (row) [rows addObject:row];
+                    }
+                }
+                nsh_picked(&request, (__bridge_retained void *)rows);
+            }
+        });
+    };
+    if (privateMode || !surface || surface->offscreen) {
+        NSMutableArray *urls = [NSMutableArray array];
+        for (size_t i = 0; i < count; ++i) {
+            NSString *path = [NSString stringWithUTF8String:paths[i]];
+            if (path.length) [urls addObject:[NSURL fileURLWithPath:path]];
+        }
+        finish(urls);
+        return;
+    }
+    NSOpenPanel *panel = NSOpenPanel.openPanel;
+    panel.canChooseDirectories = NO;
+    panel.canChooseFiles = YES;
+    panel.allowsMultipleSelection = limit > 1;
+    if (@available(macOS 11, *)) {
+        NSMutableArray *types = [NSMutableArray array];
+        if (image) [types addObject:UTTypeImage];
+        else for (NSString *ext in options[@"extensions"]) {
+            UTType *type = [UTType typeWithFilenameExtension:ext];
+            if (type) [types addObject:type];
+        }
+        if (types.count) panel.allowedContentTypes = types;
+    }
+    [session.panels addObject:panel];
+    void (^completion)(NSModalResponse) = ^(NSModalResponse answer) {
+        [session.panels removeObject:panel];
+        finish(answer == NSModalResponseOK ? panel.URLs : @[]);
+    };
+    if (surface->window.visible) [panel beginSheetModalForWindow:surface->window completionHandler:completion];
+    else [panel beginWithCompletionHandler:completion];
+}

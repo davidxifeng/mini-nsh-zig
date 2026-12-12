@@ -66,7 +66,7 @@ def probe(directory, name, source, steps, setup, verify=None):
         if "capabilities" in config:
             links = caps.get("openUrl") or {}
             schemes = ["*"] if links is True else links.get("schemes", [])
-            permissions["nsh:desktop"] = dict(clipboard=caps.get("clipboard", False), schemes=schemes)
+            permissions["nsh:desktop"] = dict(clipboard=caps.get("clipboard", False), picker=caps.get("picker", False), schemes=schemes)
         if "fs" in caps:
             permissions["nsh:fs"] = {"read": [], "write": [], **caps["fs"]}
         if caps.get("homeDir"):

@@ -140,6 +140,7 @@ pub fn main(init: std.process.Init) !void {
         return;
     }
 
+    var samples: std.ArrayList([*:0]const u8) = .empty;
     var plan = ui_test.Plan{};
     var explicit_viewport = false;
     var viewport_w: f32 = 560;
@@ -171,6 +172,11 @@ pub fn main(init: std.process.Init) !void {
             try plan.steps.append(alloc, .{ .next_frame = "" });
         } else if (std.mem.eql(u8, args[i], "--headless")) {
             plan.headless = true;
+        } else if (std.mem.eql(u8, args[i], "--pick-file")) {
+            if (i + 1 >= args.len) return error.MissingTestArgument;
+            i += 1;
+            plan.headless = true;
+            try samples.append(init.arena.allocator(), args[i].ptr);
         } else if (std.mem.eql(u8, args[i], "--viewport")) {
             if (i + 1 >= args.len) return error.MissingTestArgument;
             i += 1;
@@ -432,7 +438,8 @@ pub fn main(init: std.process.Init) !void {
         const eng = try core.engine.Engine.init(alloc, .{ .w = width, .h = height }, apple_te.engine(), sink);
         defer eng.deinit();
         eng.trace = trace;
-        // No image answer may outlive the driver's event queue.
+        if (backend) |b| b.desktop.samples = samples.items else headless.desktop.samples = samples.items;
+        // No worker answer may outlive the driver's event queue.
         defer if (backend) |b| b.desktop.drain() else headless.desktop.drain();
         headless.eng = eng;
         eng.core.fixed_viewport = explicit_viewport;

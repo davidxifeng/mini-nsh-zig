@@ -136,6 +136,8 @@ echo "== offscreen controls, accessibility and private desktop services =="
   --display 1280x720 --expect-text "corner 1056,536" --display none --expect-text offline
 "$app" --smoke-test --tsx tests/compat/Environment.tsx --reduce-motion on --screen-reader on \
   --expect-text "still 2 reader 2" --expect-frame "tile 0 0 32 16"
+"$app" --smoke-test --tsx tests/compat/Picker/App.tsx --pick-file tests/compat/Picker/samples/資料.txt \
+  --pick-file tests/compat/Picker/samples/image.tif --await-native 4000 --expect-text "picker passed"
 "$app" --smoke-test --tsx tests/compat/DesktopServices/App.tsx --await-native 2500 --expect-text "services passed"
 
 echo "== offscreen AppKit shortcut matching =="

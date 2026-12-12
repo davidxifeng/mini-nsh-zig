@@ -6,7 +6,7 @@ const Runtime = @import("quickjs.zig").QuickJsRuntime;
 const Allocator = std.mem.Allocator;
 const Task = struct { handle: *anyopaque, bytes: usize, image_read: bool };
 
-extern fn qjs_desktop_finish(handle: *anyopaque, status: i32, value: ?[*]const u8, len: usize, width: u32, height: u32) void;
+extern fn qjs_desktop_finish(handle: *anyopaque, status: i32, value: ?[*]const u8, len: usize, width: u32, height: u32, pick: ?*anyopaque) void;
 
 pub const Pending = struct {
     tasks: std.AutoHashMapUnmanaged(u64, Task) = .empty,
@@ -15,7 +15,7 @@ pub const Pending = struct {
 
     pub fn deinit(self: *Pending, a: Allocator) void {
         var it = self.tasks.valueIterator();
-        while (it.next()) |task| qjs_desktop_finish(task.handle, 0, null, 0, 0, 0);
+        while (it.next()) |task| qjs_desktop_finish(task.handle, 0, null, 0, 0, 0, null);
         self.tasks.deinit(a);
     }
 
@@ -23,13 +23,17 @@ pub const Pending = struct {
         const task = (self.tasks.fetchRemove(reply.id) orelse return).value;
         self.bytes -= task.bytes;
         if (task.image_read) self.image_reads -= 1;
-        qjs_desktop_finish(task.handle, reply.status, reply.value.ptr, reply.value.len, reply.width, reply.height);
+        qjs_desktop_finish(task.handle, reply.status, reply.value.ptr, reply.value.len, reply.width, reply.height, if (reply.pick) |p| p.data else null);
     }
 
     pub fn start(self: *Pending, rt: *Runtime, id: u64, handle: *anyopaque, op: system.Op, value: []const u8, html: []const u8) !void {
         const scheme = if (op == .open_url) try system.urlScheme(value) else null;
         if (rt.core.assets) |assets| if (assets.desktop) |rules| {
-            const allowed = if (scheme) |s| rules.value.allows(s) else rules.value.clipboard;
+            const allowed = switch (op) {
+                .pick_files, .pick_images => rules.value.picker,
+                .open_url => rules.value.allows(scheme.?),
+                else => rules.value.clipboard,
+            };
             if (!allowed) return error.AccessDenied;
         };
         if (rt.sink == null or !rt.sink.?.vtable.desktop) return error.Unavailable;

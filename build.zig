@@ -4,6 +4,7 @@ fn linkMacosPlatform(mod: *std.Build.Module, apple_shims_lib: *std.Build.Step.Co
     mod.linkLibrary(apple_shims_lib);
     mod.linkFramework("Foundation", .{});
     mod.linkFramework("AppKit", .{});
+    mod.linkFramework("UniformTypeIdentifiers", .{});
     mod.linkFramework("QuartzCore", .{});
     mod.linkFramework("CoreVideo", .{});
     mod.linkFramework("CoreGraphics", .{});
