@@ -81,6 +81,11 @@ run_case tests/compat/Windows/Drag.tsx --viewport 320x260 \
   --click "110 20" --click "270 120" --expect-text "Clicks 2" \
   --press-id launch --expect-id pet --expect-drag "id:pet no 210 20" --expect-drag "id:pet yes 15 90" \
   --expect-drag "id:pet no 80 130" --press-id inherit --expect-drag "id:pet yes 80 130" --expect-drag "yes 80 130"
+run_case tests/compat/TextLines.tsx --viewport 360x310 --expect-frame 'title 0 0 112 20' \
+  --expect-accessibility 'title {"role":"AXStaticText","label":"長いファイル名 😀 这是很长的文件名 with an extension.md"}' \
+  --expect-frame 'plain 0 20 112 22' --expect-frame 'reset 0 42 112 48' --press-id align \
+  --expect-frame 'title 0 0 112 20' --press-id toggle --expect-frame 'title 0 0 112 40' \
+  --expect-frame 'reset 0 62 112 48' --press-id toggle --expect-frame 'title 0 0 112 20'
 run_case tests/compat/NullableText.tsx --expect-absent null --expect-absent undefined --expect-text '[]0' \
   --press-id fail --expect-text '読み込み失敗' --expect-text '[読み込み失敗]0' --press-id clear \
   --expect-absent '読み込み失敗' --expect-absent undefined --expect-absent null --expect-text '[]0'

@@ -40,7 +40,7 @@
 @property (nonatomic, weak) NshHostView *activeDialog; // only set on a window root
 @property (nonatomic, assign) NshMacSurface* surfacePtr;
 
-@property (nonatomic, assign) CTFrameRef ctFrame;
+@property (nonatomic, assign) CFTypeRef ctFrame;
 @property (nonatomic, strong) NshRichView *richView;
 @property (nonatomic, copy) NSDictionary *codeSyntax;
 @property (nonatomic, strong) NshEditor *editor;
@@ -334,7 +334,7 @@ static void stop_app_loop_cleanly(void) {
         CGContextTranslateCTM(ctx, 0.0, layer.bounds.size.height);
         CGContextScaleCTM(ctx, 1.0, -1.0);
     }
-    CTFrameDraw(v.ctFrame, ctx);
+    apple_text_draw(v.ctFrame, ctx);
     CGContextRestoreGState(ctx);
 }
 @end
@@ -1652,7 +1652,7 @@ void macos_view_set_text(
     v.richView.host = nil;
     [v.richView removeFromSuperview];
     v.richView = nil;
-    v.ctFrame = (CTFrameRef)ct_frame_retained;
+    v.ctFrame = ct_frame_retained;
 
     if (v.layer != nil) {
         if (v.contentLayer == nil && v.ctFrame != NULL) {

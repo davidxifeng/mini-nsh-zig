@@ -418,6 +418,8 @@ const NshJsStyle = extern struct {
     font_size: f32,
     has_font_bold: u8,
     font_bold: u8,
+    paragraph_mask: u8,
+    paragraph: ops.Paragraph,
 
     hover_style: NshJsStateStyle,
     active_style: NshJsStateStyle,
@@ -1307,6 +1309,10 @@ pub const QuickJsRuntime = struct {
         if (js_st.object_fit != 0) style.object_fit = @fromBackingInt(@intCast(js_st.object_fit - 1));
         if (js_st.has_text_color != 0) style.text_color = toColor(js_st.text_rgba);
         if (js_st.has_font_size != 0) style.font_size = js_st.font_size;
+        if (js_st.paragraph_mask != 0) {
+            style.paragraph.overlay(js_st.paragraph, js_st.paragraph_mask);
+            style.paragraph_mask |= js_st.paragraph_mask;
+        }
         if (js_st.has_font_bold != 0) style.font_bold = (js_st.font_bold != 0);
         if (toStateStyle(js_st.hover_style)) |hs| style.hover_style = hs;
         if (toStateStyle(js_st.active_style)) |as| style.active_style = as;

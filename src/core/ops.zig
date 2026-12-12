@@ -182,6 +182,32 @@ pub const StateStyle = struct {
 
 pub const PointerEvents = enum(u8) { inherit, auto, none, box_none, box_only };
 
+/// Matches paragraph.h. Positioning changes only invalidate painting.
+pub const Paragraph = extern struct {
+    lines: u32 = 0,
+    line_height: f32 = 0,
+    tracking: f32 = 0,
+    horizontal: enum(u8) { natural, left, center, right, justify, start, end } = .natural,
+    vertical: enum(u8) { top, center, bottom } = .top,
+    overflow: enum(u8) { ellipsis, clip, start, middle } = .ellipsis,
+    mono: u8 = 0,
+
+    pub fn metricsEqual(a: Paragraph, b: Paragraph) bool {
+        return a.hasLayout() == b.hasLayout() and a.lines == b.lines and a.line_height == b.line_height and a.tracking == b.tracking and a.mono == b.mono and a.overflow == b.overflow;
+    }
+
+    pub fn hasLayout(self: Paragraph) bool {
+        return self.lines != 0 or self.line_height != 0 or self.tracking != 0 or self.mono != 0 or self.horizontal != .natural or self.vertical != .top;
+    }
+
+    pub fn overlay(self: *Paragraph, extra: Paragraph, mask: u8) void {
+        inline for (@typeInfo(Paragraph).@"struct".field_names, 0..) |f, i| {
+            if (mask & (1 << i) != 0 or @field(extra, f) != @field(Paragraph{}, f))
+                @field(self, f) = @field(extra, f);
+        }
+    }
+};
+
 pub const Style = struct {
     pointer_events: PointerEvents = .inherit,
     // Layout
@@ -234,6 +260,9 @@ pub const Style = struct {
     text_color: Color = Color.fromHex(0x111827, 1.0),
     font_size: f32 = 14,
     font_bold: bool = false,
+    paragraph: Paragraph = .{},
+    paragraph_mask: u8 = 0,
+    tracking_em: bool = false,
 
     pub const MarginKind = enum(u8) { unset, auto, px, percent };
     pub const edges = [_][]const u8{ "top", "right", "bottom", "left" };

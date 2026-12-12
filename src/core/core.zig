@@ -889,7 +889,7 @@ pub const Core = struct {
         };
     }
 
-    fn textMeasureCacheKey(text: []const u8, runs: []const ops.TextRun, font_size: f32, font_bold: bool, max_w: ?f32) u128 {
+    fn textMeasureCacheKey(text: []const u8, runs: []const ops.TextRun, font_size: f32, font_bold: bool, paragraph: ops.Paragraph, max_w: ?f32) u128 {
         const fs_bits: u32 = @bitCast(font_size);
         const has_mw: u8 = @intFromBool(max_w != null);
         const q_mw_bits: u32 = if (max_w) |mw| @bitCast(@as(f32, @floor(mw * 4.0) * 0.25)) else 0;
@@ -904,6 +904,12 @@ pub const Core = struct {
             h0.update(&.{@truncate(run.flags & 11)});
             h0.update(std.mem.asBytes(&run.size));
             h0.update(std.mem.asBytes(&run.line_height));
+        }
+        if (paragraph.hasLayout()) {
+            h0.update(std.mem.asBytes(&paragraph.lines));
+            h0.update(std.mem.asBytes(&paragraph.line_height));
+            h0.update(std.mem.asBytes(&paragraph.tracking));
+            h0.update(&.{ paragraph.mono, @backingInt(paragraph.overflow) });
         }
         h0.update(std.mem.asBytes(&fs_bits));
         h0.update(&.{ bold_byte, has_mw });
@@ -953,15 +959,16 @@ pub const Core = struct {
         const id: ops.NodeId = @intCast(node_ctx);
         const node = mctx.core.getNode(id) orelse return .{};
         if (node.tag == .text) {
-            const max_w = known_w orelse avail_w;
-            const key = textMeasureCacheKey(node.text_content, node.text_runs, node.style.font_size, node.style.font_bold, max_w);
+            const inset = node.style.padding.left + node.style.padding.right + 2 * node.style.border_width;
+            const max_w = if (known_w) |width| @max(0, width - inset) else avail_w;
+            const key = textMeasureCacheKey(node.text_content, node.text_runs, node.style.font_size, node.style.font_bold, node.style.paragraph, max_w);
             if (mctx.core.text_measure_cache.get(key)) |cached| {
                 mctx.cache_hits += 1;
                 return cached;
             }
             mctx.measure_count += 1;
             const measure_start = if (mctx.core.timing != null) trace.now() else 0;
-            const sz = mctx.text_engine.measure(node.text_content, node.text_runs, node.style.font_size, node.style.font_bold, max_w);
+            const sz = mctx.text_engine.measure(node.text_content, node.text_runs, node.style.font_size, node.style.font_bold, node.style.paragraph, max_w);
             if (mctx.core.timing) |t| t.measure += trace.now() -| measure_start;
             if (mctx.core.text_measure_cache.count() >= 4096) {
                 mctx.core.text_measure_cache.clearRetainingCapacity();
@@ -971,8 +978,9 @@ pub const Core = struct {
         }
         if (node.tag == .input) {
             mctx.measure_count += 1;
-            const h = @max(node.style.font_size * 1.4 + node.style.padding.top + node.style.padding.bottom + node.style.border_width * 2.0, 34.0);
-            const w = known_w orelse avail_w orelse 180.0;
+            const inset = node.style.padding.top + node.style.padding.bottom + node.style.border_width * 2.0;
+            const h = @max(node.style.font_size * 1.4, 34.0 - inset);
+            const w = avail_w orelse 180.0;
             return .{ .w = w, .h = h };
         }
         return .{};
@@ -1716,6 +1724,7 @@ pub const Core = struct {
                 node.text_runs,
                 node.style.font_size,
                 node.style.font_bold,
+                node.style.paragraph,
                 node.style.text_color,
                 cw,
                 ch,
@@ -1891,7 +1900,9 @@ pub const Core = struct {
     }
     fn effectiveStyle(classes: ?tailwind.ParsedClasses, inl: ?ops.Style) ops.Style {
         const base = if (classes) |cp| cp.style else ops.Style{};
-        return if (inl) |style| mergeInlineStyle(base, style) else base;
+        var style = if (inl) |decl| mergeInlineStyle(base, decl) else base;
+        if (style.tracking_em) style.paragraph.tracking *= style.font_size;
+        return style;
     }
 
     fn applyEffectiveStyle(self: *Core, id: ops.NodeId) !void {
@@ -1963,10 +1974,11 @@ pub const Core = struct {
         if (node.tag == .text) {
             if (!old_style.text_color.eql(merged.text_color) or
                 old_style.font_size != merged.font_size or
-                old_style.font_bold != merged.font_bold)
+                old_style.font_bold != merged.font_bold or
+                !std.meta.eql(old_style.paragraph, merged.paragraph))
             {
                 node.text_dirty = true;
-                if (old_style.font_size != merged.font_size or old_style.font_bold != merged.font_bold) {
+                if (old_style.font_size != merged.font_size or old_style.font_bold != merged.font_bold or !old_style.paragraph.metricsEqual(merged.paragraph)) {
                     self.taffy.markDirty(node.taffy_id);
                     self.markLayoutDirtyForNode(id);
                 }
@@ -2030,6 +2042,8 @@ fn mergeInlineStyle(base: ops.Style, inl: ops.Style) ops.Style {
     if (!inl.text_color.eql(def.text_color)) out.text_color = inl.text_color;
     if (inl.font_size != def.font_size) out.font_size = inl.font_size;
     if (inl.font_bold != def.font_bold) out.font_bold = inl.font_bold;
+    out.paragraph.overlay(inl.paragraph, inl.paragraph_mask);
+    if (inl.paragraph_mask & 4 != 0 or inl.paragraph.tracking != 0) out.tracking_em = inl.tracking_em;
     return out;
 }
 

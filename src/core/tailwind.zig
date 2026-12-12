@@ -327,7 +327,33 @@ fn applyBaseToken(resolver: Resolver, out: *ParsedClasses, tok: []const u8) void
         out.has_opacity = true;
     }
     // Typography
-    else if (std.mem.startsWith(u8, tok, "text-[") and std.mem.endsWith(u8, tok, "px]")) {
+    else if (std.mem.cutPrefix(u8, tok, "line-clamp-")) |count| {
+        out.style.paragraph.lines = std.fmt.parseInt(u32, count, 10) catch 0;
+    } else if (std.mem.eql(u8, tok, "truncate")) {
+        out.style.paragraph.lines = 1;
+        out.style.paragraph.overflow = .ellipsis;
+    } else if (std.mem.eql(u8, tok, "text-clip")) {
+        out.style.paragraph.overflow = .clip;
+    } else if (std.mem.eql(u8, tok, "text-ellipsis")) {
+        out.style.paragraph.overflow = .ellipsis;
+    } else if (std.mem.eql(u8, tok, "font-mono")) {
+        out.style.paragraph.mono = 1;
+    } else if (std.mem.cutPrefix(u8, tok, "leading-")) |v| {
+        if (parseSpace(v)) |n| if (std.math.isFinite(n) and n > 0) {
+            out.style.paragraph.line_height = n;
+        };
+    } else if (std.mem.cutPrefix(u8, tok, "tracking-")) |v| {
+        const em = std.mem.endsWith(u8, v, "em]");
+        const tracking = if (std.mem.startsWith(u8, v, "[") and (em or std.mem.endsWith(u8, v, "px]")) and v.len > 4)
+            std.fmt.parseFloat(f32, v[1 .. v.len - 3]) catch return
+        else
+            std.StaticStringMap(f32).initComptime(.{
+                .{ "tighter", -0.05 }, .{ "tight", -0.025 }, .{ "normal", 0 }, .{ "wide", 0.025 }, .{ "wider", 0.05 }, .{ "widest", 0.1 },
+            }).get(v) orelse return;
+        if (!std.math.isFinite(tracking)) return;
+        out.style.tracking_em = em or v[0] != '[';
+        out.style.paragraph.tracking = tracking;
+    } else if (std.mem.startsWith(u8, tok, "text-[") and std.mem.endsWith(u8, tok, "px]")) {
         if (parseSpace(tok[5..])) |v| {
             out.style.font_size = v;
             out.has_font_size = true;
@@ -364,7 +390,10 @@ fn applyBaseToken(resolver: Resolver, out: *ParsedClasses, tok: []const u8) void
             out.has_bg = true;
         }
     } else if (std.mem.startsWith(u8, tok, "text-")) {
-        if (resolver.color(tok[5..])) |c| {
+        const alignment = std.meta.stringToEnum(@TypeOf(out.style.paragraph.horizontal), tok[5..]);
+        if (alignment) |a| {
+            out.style.paragraph.horizontal = a;
+        } else if (resolver.color(tok[5..])) |c| {
             out.style.text_color = c;
             out.has_text_color = true;
         }

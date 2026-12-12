@@ -23,7 +23,7 @@ static size_t g_font_cache_next = 0;
 static CTFontRef copy_cached_font(float font_size, uint8_t bold) {
     uint32_t size_bits = 0;
     memcpy(&size_bits, &font_size, sizeof(size_bits));
-    uint8_t b = (bold != 0) ? 1 : 0;
+    uint8_t b = bold; // bit 0 is weight, bit 1 selects the monospace face
 
     pthread_mutex_lock(&g_font_cache_mu);
     for (size_t i = 0; i < FONT_CACHE_CAP; i++) {
@@ -34,7 +34,8 @@ static CTFontRef copy_cached_font(float font_size, uint8_t bold) {
             return hit;
         }
     }
-    CTFontRef created = CTFontCreateUIFontForLanguage(
+    CTFontRef created = (b & 2) ? CTFontCreateWithName((b & 1) ? CFSTR("Menlo-Bold") : CFSTR("Menlo"), font_size, NULL)
+        : CTFontCreateUIFontForLanguage(
         b ? kCTFontUIFontEmphasizedSystem : kCTFontUIFontSystem,
         (CGFloat)font_size,
         NULL
@@ -92,7 +93,7 @@ static CFAttributedStringRef create_attr_string(
 
     CFMutableDictionaryRef attrs = CFDictionaryCreateMutable(
         kCFAllocatorDefault,
-        2,
+        0,
         &kCFTypeDictionaryKeyCallBacks,
         &kCFTypeDictionaryValueCallBacks
     );
@@ -212,6 +213,8 @@ void* apple_text_layout(
 
     return (void*)frame;
 }
+
+#include "text_lines.inc"
 
 void apple_text_release(void* frame_ref) {
     if (frame_ref != NULL) {

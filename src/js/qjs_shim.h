@@ -3,6 +3,7 @@
 
 #include <stddef.h>
 #include <stdbool.h>
+#include "../core/paragraph.h"
 #include <stdint.h>
 
 #ifdef __cplusplus
@@ -110,6 +111,8 @@ typedef struct NshJsStyle {
     float font_size;
     uint8_t has_font_bold;
     uint8_t font_bold;
+    uint8_t paragraph_mask;
+    NshParagraph paragraph;
 
     NshJsStateStyle hover_style;
     NshJsStateStyle active_style;

@@ -570,6 +570,10 @@ declare module "nsh" {
   export type ViewStyle = Style;
   export type TextStyle = Style & {
     fontStyle?: "normal" | "italic"; fontFamily?: string; lineHeight?: number;
+    letterSpacing?: number; numberOfLines?: number;
+    textAlign?: "auto" | "left" | "right" | "center" | "justify" | "start" | "end";
+    textAlignVertical?: "auto" | "top" | "center" | "bottom";
+    textOverflow?: "ellipsis" | "clip" | "ellipsis-start" | "ellipsis-middle";
     textDecorationLine?: "none" | "underline" | "line-through";
   };
   export type InputStyle = Style;

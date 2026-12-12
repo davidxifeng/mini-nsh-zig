@@ -2,7 +2,67 @@
 #import "../src/platform/apple/text_coretext.m"
 #include <stdio.h>
 
+#include <assert.h>
+
+// Inspect the actual CoreText glyph runs rather than inferring truncation
+// from a frame height. A token has its own range at the start of its run.
+static void test_paragraph(void) {
+    const char *text = "ABCDEFGHIJKL0123456789";
+    const float rgba[] = {1,1,1,1};
+    NshParagraph p = {.lines=1,.line_height=24,.mono=1};
+    CGColorSpaceRef rgb = CGColorSpaceCreateDeviceRGB();
+    CGContextRef ctx = CGBitmapContextCreate(NULL,80,80,8,320,rgb,(CGBitmapInfo)kCGImageAlphaPremultipliedLast);
+    CGColorSpaceRelease(rgb);
+    for (int mode=0; mode<4; ++mode) {
+        p.overflow = mode;
+        CFArrayRef layout = apple_lines_layout(text,strlen(text),14,0,rgba,80,80,&p);
+        assert(CFArrayGetCount(layout) == 2);
+        CTLineRef line = CFArrayGetValueAtIndex(layout,0);
+        CFArrayRef runs = CTLineGetGlyphRuns(line);
+        bool first = false, last = false, ellipsis = false;
+        for (CFIndex i=0; i<CFArrayGetCount(runs); ++i) {
+            CTRunRef run = CFArrayGetValueAtIndex(runs,i);
+            CTFontRef font = CFDictionaryGetValue(CTRunGetAttributes(run), kCTFontAttributeName);
+            UniChar chars[] = {'A','9',0x2026};
+            CGGlyph codes[3];
+            CTFontGetGlyphsForCharacters(font,chars,codes,3);
+            for (CFIndex j=0; j<CTRunGetGlyphCount(run); ++j) {
+                CGGlyph glyph;
+                CTRunGetGlyphs(run,CFRangeMake(j,1),&glyph);
+                first |= glyph == codes[0];
+                last |= glyph == codes[1];
+                ellipsis |= glyph == codes[2];
+            }
+        }
+        assert(first == (mode != NSH_ELLIPSIS_START));
+        assert(last == (mode != NSH_ELLIPSIS));
+        assert(ellipsis == (mode != NSH_CLIP));
+        apple_text_draw(layout,ctx);
+        CFRelease(layout);
+    }
+    assert(memchr(CGBitmapContextGetData(ctx),255,80*320));
+    CGContextRelease(ctx);
+    const char *wide = "中文😀かな很长很长的文字测试一行二行三行";
+    p = (NshParagraph){.lines=2,.line_height=21,.tracking=0.5f};
+    AppleTextSize size = apple_lines_measure(wide,strlen(wide),14,0,71,&p);
+    assert(size.width==71 && size.height==42);
+    CFArrayRef layout = apple_lines_layout(wide,strlen(wide),14,0,rgba,71,42,&p);
+    assert(CFArrayGetCount(layout)==3);
+    CFRelease(layout);
+    p.horizontal = NSH_RIGHT;
+    p.vertical = NSH_BOTTOM;
+    layout = apple_lines_layout("Hi",2,14,0,rgba,80,80,&p);
+    const CGPoint *origin = (const CGPoint*)CFDataGetBytePtr(CFArrayGetValueAtIndex(layout,1));
+    assert(origin->x>50 && origin->y>0 && origin->y<21);
+    CFRelease(layout);
+    p.tracking = 0;
+    float w = apple_lines_measure("Hello",5,14,0,0,&p).width;
+    p.tracking = 2;
+    assert(apple_lines_measure("Hello",5,14,0,0,&p).width > w+5);
+}
+
 int main(void) {
+    test_paragraph();
     const char* cases[] = { "Row 100", "Row 999", "AV fi ffi", "!", "1.234", "x", "  leading",
         "trailing  ", "wrapped text and words", "one\ntwo", "x\ty", "日本語", "🌎" };
     const float widths[] = { 560, 15, 70, 0, 9.5f };

@@ -636,6 +636,56 @@ static void parse_state_style_obj(JSContext* ctx, JSValue obj, NshJsStateStyle* 
     }
 }
 
+static int paragraph_enum(JSContext *ctx, JSValue obj, const char *key, const char *const *names, uint8_t *out) {
+    JSValue value = JS_GetPropertyStr(ctx, obj, key);
+    const char *s = JS_IsString(value) ? JS_ToCString(ctx, value) : NULL;
+    int found = 0;
+    if (s) {
+        for (uint8_t i = 0; names[i]; i++) {
+            if (strcmp(s, names[i]) == 0) { *out = i; found = 1; break; }
+        }
+        JS_FreeCString(ctx, s);
+    }
+    JS_FreeValue(ctx, value);
+    return found;
+}
+
+static void parse_paragraph(JSContext *ctx, JSValue obj, NshJsStyle *st) {
+    static const char *const horizontal[] = {"auto","left","center","right","justify","start","end",NULL};
+    static const char *const vertical[] = {"top","center","bottom","auto",NULL};
+    static const char *const overflow[] = {"ellipsis","clip","ellipsis-start","ellipsis-middle",NULL};
+    float v;
+    NshParagraph *p = &st->paragraph;
+    if (read_f32_prop(ctx,obj,"numberOfLines",&v) && isfinite(v)) {
+        p->lines = (uint32_t)fmin(UINT32_MAX, fmax(0, v));
+        st->paragraph_mask |= 1;
+    }
+    if (read_f32_prop(ctx,obj,"lineHeight",&v) && isfinite(v)) {
+        p->line_height = fmaxf(0,v);
+        st->paragraph_mask |= 2;
+    }
+    if (read_f32_prop(ctx,obj,"letterSpacing",&v) && isfinite(v)) {
+        p->tracking = v;
+        st->paragraph_mask |= 4;
+    }
+    if (paragraph_enum(ctx,obj,"textAlign",horizontal,&p->horizontal)) st->paragraph_mask |= 8;
+    if (paragraph_enum(ctx,obj,"textAlignVertical",vertical,&p->vertical)) {
+        if (p->vertical == 3) p->vertical = NSH_TOP;
+        st->paragraph_mask |= 16;
+    }
+    if (paragraph_enum(ctx,obj,"textOverflow",overflow,&p->overflow)) st->paragraph_mask |= 32;
+    JSValue family = JS_GetPropertyStr(ctx, obj, "fontFamily");
+    if (JS_IsString(family)) {
+        const char *s = JS_ToCString(ctx, family);
+        if (s) {
+            p->mono = !!(strstr(s,"Mono") || !strcmp(s,"monospace") || !strcmp(s,"Menlo"));
+            st->paragraph_mask |= 64;
+            JS_FreeCString(ctx,s);
+        }
+    }
+    JS_FreeValue(ctx, family);
+}
+
 static void parse_style_obj(JSContext* ctx, JSValue obj, NshJsStyle* st) {
     memset(st, 0, sizeof(*st));
     if (!JS_IsObject(obj)) return;
@@ -838,6 +888,7 @@ static void parse_style_obj(JSContext* ctx, JSValue obj, NshJsStyle* st) {
         if (parse_color(ctx, v, st->text_rgba)) st->has_text_color = 1;
         JS_FreeValue(ctx, v);
     }
+    parse_paragraph(ctx, obj, st);
     if (read_f32_prop(ctx, obj, "fontSize", &st->font_size)) st->has_font_size = 1;
     {
         JSValue v = JS_GetPropertyStr(ctx, obj, "fontWeight");

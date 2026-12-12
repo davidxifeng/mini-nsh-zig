@@ -36,17 +36,17 @@ pub const TextEngine = struct {
     vtable: *const VTable,
 
     pub const VTable = struct {
-        measure: *const fn (ptr: *anyopaque, text: []const u8, runs: []const ops.TextRun, font_size: f32, bold: bool, max_width: ?f32) Size,
-        layout: *const fn (ptr: *anyopaque, text: []const u8, runs: []const ops.TextRun, font_size: f32, bold: bool, color: ops.Color, width: f32, height: f32) TextHandle,
+        measure: *const fn (ptr: *anyopaque, text: []const u8, runs: []const ops.TextRun, font_size: f32, bold: bool, paragraph: ops.Paragraph, max_width: ?f32) Size,
+        layout: *const fn (ptr: *anyopaque, text: []const u8, runs: []const ops.TextRun, font_size: f32, bold: bool, paragraph: ops.Paragraph, color: ops.Color, width: f32, height: f32) TextHandle,
         release: *const fn (ptr: *anyopaque, handle: TextHandle) void,
     };
 
-    pub fn measure(self: TextEngine, text: []const u8, runs: []const ops.TextRun, font_size: f32, bold: bool, max_width: ?f32) Size {
-        return self.vtable.measure(self.ptr, text, runs, font_size, bold, max_width);
+    pub fn measure(self: TextEngine, text: []const u8, runs: []const ops.TextRun, font_size: f32, bold: bool, paragraph: ops.Paragraph, max_width: ?f32) Size {
+        return self.vtable.measure(self.ptr, text, runs, font_size, bold, paragraph, max_width);
     }
 
-    pub fn layout(self: TextEngine, text: []const u8, runs: []const ops.TextRun, font_size: f32, bold: bool, color: ops.Color, width: f32, height: f32) TextHandle {
-        return self.vtable.layout(self.ptr, text, runs, font_size, bold, color, width, height);
+    pub fn layout(self: TextEngine, text: []const u8, runs: []const ops.TextRun, font_size: f32, bold: bool, paragraph: ops.Paragraph, color: ops.Color, width: f32, height: f32) TextHandle {
+        return self.vtable.layout(self.ptr, text, runs, font_size, bold, paragraph, color, width, height);
     }
 
     pub fn release(self: TextEngine, handle: TextHandle) void {
@@ -234,30 +234,31 @@ pub const MockTextEngine = struct {
         .release = releaseImpl,
     };
 
-    fn measureImpl(ptr: *anyopaque, text: []const u8, runs: []const ops.TextRun, font_size: f32, bold: bool, max_width: ?f32) Size {
+    fn measureImpl(ptr: *anyopaque, text: []const u8, runs: []const ops.TextRun, font_size: f32, bold: bool, paragraph: ops.Paragraph, max_width: ?f32) Size {
         const self: *MockTextEngine = @ptrCast(@alignCast(ptr));
         self.measure_calls += 1;
         _ = runs;
         _ = bold;
-        const char_w = font_size * 0.58;
-        const line_h = font_size * 1.3;
+        const char_w = font_size * 0.58 + paragraph.tracking;
+        const line_h = if (paragraph.line_height > 0) paragraph.line_height else font_size * 1.3;
         const raw_w = @as(f32, @floatFromInt(text.len)) * char_w;
         if (max_width) |mw| {
             if (mw > 0 and raw_w > mw) {
-                const lines = @ceil(raw_w / mw);
+                const lines = @min(@ceil(raw_w / mw), if (paragraph.lines > 0) @as(f32, @floatFromInt(paragraph.lines)) else std.math.inf(f32));
                 return .{ .w = mw, .h = lines * line_h };
             }
         }
         return .{ .w = raw_w, .h = line_h };
     }
 
-    fn layoutImpl(ptr: *anyopaque, text: []const u8, runs: []const ops.TextRun, font_size: f32, bold: bool, color: ops.Color, width: f32, height: f32) TextHandle {
+    fn layoutImpl(ptr: *anyopaque, text: []const u8, runs: []const ops.TextRun, font_size: f32, bold: bool, paragraph: ops.Paragraph, color: ops.Color, width: f32, height: f32) TextHandle {
         const self: *MockTextEngine = @ptrCast(@alignCast(ptr));
         self.layout_calls += 1;
         _ = runs;
         _ = text;
         _ = font_size;
         _ = bold;
+        _ = paragraph;
         _ = color;
         _ = width;
         _ = height;

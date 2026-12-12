@@ -3,6 +3,7 @@
 
 #include <stddef.h>
 #include <stdint.h>
+#include "../../core/paragraph.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -37,6 +38,9 @@ void* apple_text_layout(
     float height
 );
 
+AppleTextSize apple_lines_measure(const char *, size_t, float, uint8_t, float, const NshParagraph *);
+void *apple_lines_layout(const char *, size_t, float, uint8_t, const float *, float, float, const NshParagraph *);
+void apple_text_draw(const void *layout, void *context);
 void apple_text_release(void* frame_ref);
 
 #ifdef __cplusplus

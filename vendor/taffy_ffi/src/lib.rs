@@ -331,31 +331,35 @@ pub unsafe extern "C" fn taffy_compute_layout(
             let Some(cb) = measure_fn else {
                 return LayoutOutput::from_outer_size(Size::ZERO);
             };
-            let (avail_w_val, avail_w_kind) = match inputs.available_space.width {
-                AvailableSpace::Definite(v) => (v, 0u8),
-                AvailableSpace::MinContent => (0.0, 1u8),
-                AvailableSpace::MaxContent => (0.0, 2u8),
-            };
-            let (avail_h_val, avail_h_kind) = match inputs.available_space.height {
-                AvailableSpace::Definite(v) => (v, 0u8),
-                AvailableSpace::MinContent => (0.0, 1u8),
-                AvailableSpace::MaxContent => (0.0, 2u8),
-            };
-            let out = cb(
-                userdata,
-                *ctx,
-                inputs.known_dimensions.width.unwrap_or(0.0),
-                u8::from(inputs.known_dimensions.width.is_some()),
-                inputs.known_dimensions.height.unwrap_or(0.0),
-                u8::from(inputs.known_dimensions.height.is_some()),
-                avail_w_val,
-                avail_w_kind,
-                avail_h_val,
-                avail_h_kind,
-            );
-            LayoutOutput::from_outer_size(Size {
-                width: out.width,
-                height: out.height,
+            // Taffy 0.16 delegates the whole leaf calculation. Resolve the
+            // border box here and let Zig measure just the content box.
+            taffy::compute_leaf_layout(inputs, style, |_, _| 0.0, |known, available| {
+                let (avail_w_val, avail_w_kind) = match available.width {
+                    AvailableSpace::Definite(v) => (v.max(0.0), 0u8),
+                    AvailableSpace::MinContent => (0.0, 1u8),
+                    AvailableSpace::MaxContent => (0.0, 2u8),
+                };
+                let (avail_h_val, avail_h_kind) = match available.height {
+                    AvailableSpace::Definite(v) => (v.max(0.0), 0u8),
+                    AvailableSpace::MinContent => (0.0, 1u8),
+                    AvailableSpace::MaxContent => (0.0, 2u8),
+                };
+                let out = cb(
+                    userdata,
+                    *ctx,
+                    known.width.unwrap_or(0.0),
+                    u8::from(known.width.is_some()),
+                    known.height.unwrap_or(0.0),
+                    u8::from(known.height.is_some()),
+                    avail_w_val,
+                    avail_w_kind,
+                    avail_h_val,
+                    avail_h_kind,
+                );
+                Size {
+                    width: out.width,
+                    height: out.height,
+                }
             })
         },
     );
