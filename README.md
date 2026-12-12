@@ -82,6 +82,21 @@ zig build run -- --headless --tsx examples/Counter.tsx --expect-text "Count: 0" 
 - `--screenshot` and `--smoke-test` select offscreen AppKit rendering even with `--headless`. A hidden nonactivating panel provides backing scale. The process forbids activation, applies transitions immediately and exits after the last step. A build, load or press failure can produce an overlay screenshot while returning a failing exit code. No test sends system input or enters the interactive app loop.
 - Interactive runs and `--watch` use a regular window. Test modes reject `--watch`.
 
+## Performance trace
+
+Add `--trace` to a run for per-commit timings and work counts on stderr. Use a test flag for focus-safe runs.
+
+```sh
+./zig-out/bin/mini-nsh-zig --headless --trace --tsx examples/Counter.tsx --press "Increment (+1)"
+./zig-out/bin/mini-nsh-zig --smoke-test --trace --tsx examples/Showcase.tsx
+./zig-out/bin/mini-nsh-zig --bench examples/Showcase.tsx --trace
+```
+
+- `build` covers source compilation or bytecode reading. `dispatch_us` covers evaluation on startup and reload, or event handling and reactive work on later turns.
+- `commit_us` includes applying operations, outer layout, list updates, cell layout and diff emission. Binding time is part of list updates, measurement time falls inside layout, and text preparation falls inside diff emission. The three nested timings should not be added to the total.
+- Match `commit` and `mount` by ID. macOS reports queue delay and AppKit work. Headless core runs have no native mount. `frames` counts geometry updates. Measuring display refresh and presentation requires separate instrumentation.
+- Use an untraced ReleaseFast benchmark for comparisons. Timing and printing every step adds overhead. With tracing disabled, the engine skips phase clocks, item counting and trace output.
+
 ## Verification
 
 ```sh

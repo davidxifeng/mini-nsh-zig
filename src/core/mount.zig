@@ -98,6 +98,7 @@ pub const CommitStats = struct {
 
 pub const MountBatch = struct {
     generation: u64 = 0,
+    trace: @import("trace.zig").Stamp = .{},
     alloc: std.mem.Allocator,
     items: []MountItem,
     owned_strings: [][]u8,

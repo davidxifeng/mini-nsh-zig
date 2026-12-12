@@ -42,7 +42,8 @@ Build a full-featured, Zig-first UI framework inspired by [Native Shell](https:/
 - [x] Provide reactive context to descendants, including event handlers and deferred list rendering.
 - [x] Provide node identity through callback and signal refs and release refs on unmount.
 - [ ] Add timers and cancellable tasks. Test teardown across reloads and independent engine instances.
-- Trace script, layout, text, mount and display costs. Track memory during repeated window creation, scrolling and reload.
+- [x] Trace evaluation, dispatch, layout, list binding, text, mount operations and AppKit queue latency per commit.
+- [ ] Measure display costs and track memory during repeated window creation, scrolling and reload.
 - Add variable row sizes, scroll anchoring, keyboard scrolling, image decoding and caching, richer text and interruptible motion.
 
 **Exit check** — Trace the same workloads before and after each change. Verify steady scrolling keeps the cell pool bounded, color changes avoid outer layout and repeated reloads release resources. Measure actual display frames on macOS.

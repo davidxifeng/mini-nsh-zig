@@ -55,6 +55,14 @@ test -s "$error_shot"
 rm -f "$error_shot"
 grep -q "MismatchedClosingTag at Broken.tsx:2:31" .cache/syntax.log
 
+echo "== performance trace =="
+"$app" --headless --trace --tsx examples/Counter.tsx --press "Increment (+1)" --expect-text "Count: 1" 2>.cache/trace.log
+grep -q 'commit=1 .*trigger=initial .*layout_us=' .cache/trace.log
+grep -q 'commit=2 .*trigger=press .*creates=0 ' .cache/trace.log
+if grep -q 'mount=' .cache/trace.log; then exit 1; fi
+"$app" --bench examples/Showcase.tsx --trace 2>.cache/list-trace.log
+test "$(grep -c 'trigger=scroll .*outer_layout=false' .cache/list-trace.log)" -eq 100
+
 echo "== offscreen AppKit =="
 "$ZIG" build smoke
 
@@ -70,7 +78,8 @@ echo "== smoke (TSX) =="
 mkdir -p .cache
 shot=$(mktemp .cache/showcase.XXXXXX)
 trap 'rm -f "$shot"' EXIT
-"$app" --tsx examples/Showcase.tsx --press "Open Overlay" --expect-text "Close Overlay" --screenshot "$shot"
+"$app" --trace --tsx examples/Showcase.tsx --press "Open Overlay" --expect-text "Close Overlay" --screenshot "$shot" 2>.cache/native-trace.log
+grep -q 'mount=2 backend=offscreen queue_us=.* mount_us=' .cache/native-trace.log
 test -s "$shot"
 
 echo "== smoke (Bytecode) =="

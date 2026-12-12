@@ -8,3 +8,4 @@ pub const Core = @import("core.zig").Core;
 pub const ui = @import("ui.zig");
 pub const engine = @import("engine.zig");
 pub const diagnostic = @import("diagnostic.zig");
+pub const trace = @import("trace.zig");

@@ -8,6 +8,7 @@
 //!   lays out text on the Engine thread, and returns a self-contained `MountBatch`.
 
 const std = @import("std");
+const trace = @import("trace.zig");
 const ops = @import("ops.zig");
 const tailwind = @import("tailwind.zig");
 const mount = @import("mount.zig");
@@ -109,6 +110,7 @@ const MeasureCtx = struct {
 pub const BindListFn = *const fn (ctx: ?*anyopaque, binds: []const list_mod.CellBind) void;
 
 pub const Core = struct {
+    timing: ?*trace.Phases = null,
     alloc: std.mem.Allocator,
     slots: std.ArrayList(?Node) = .empty,
     taffy: taffy_mod.TaffyTree,
@@ -356,6 +358,7 @@ pub const Core = struct {
         self.clearPendingOps();
         try self.syncChildrenToTaffy();
 
+        if (self.timing) |t| t.apply = t.lap();
         var mctx = MeasureCtx{
             .core = self,
             .text_engine = text_engine,
@@ -406,6 +409,7 @@ pub const Core = struct {
             }
         }
 
+        if (self.timing) |t| t.layout = t.lap();
         // Bind-and-recycle rounds merged into this single MountBatch (matches real nsh).
         var round: usize = 0;
         while (round < 4) : (round += 1) {
@@ -423,7 +427,10 @@ pub const Core = struct {
             }
             if (self.pending_list_binds.items.len > 0) {
                 if (bind_fn) |bf| {
+                    const bind_start = if (self.timing != null) trace.now() else 0;
+                    if (self.timing) |t| t.binds += self.pending_list_binds.items.len;
                     bf(bind_ctx, self.pending_list_binds.items);
+                    if (self.timing) |t| t.bind += trace.now() -| bind_start;
                     self.pending_list_binds.clearRetainingCapacity();
                     ops_applied += self.pending_ops.items.len;
                     for (self.pending_ops.items) |op| {
@@ -438,6 +445,7 @@ pub const Core = struct {
             break;
         }
 
+        if (self.timing) |t| t.lists = t.lap();
         var list_cell_layouts: usize = 0;
         if (self.list_cells_dirty) {
             self.list_cells_dirty = false;
@@ -466,9 +474,11 @@ pub const Core = struct {
             }
         }
 
+        if (self.timing) |t| t.cells = t.lap();
         // Emit incremental frame / visual / text / event updates in tree order.
         try self.emitSubtreeDiffs(ops.ROOT_ID, text_engine, &items, &owned_strings, null, false);
 
+        if (self.timing) |t| t.diff = t.lap();
         const items_slice = try items.toOwnedSlice(self.alloc);
         const strings_slice = try owned_strings.toOwnedSlice(self.alloc);
         return .{
@@ -529,7 +539,9 @@ pub const Core = struct {
                 return cached;
             }
             mctx.measure_count += 1;
+            const measure_start = if (mctx.core.timing != null) trace.now() else 0;
             const sz = mctx.text_engine.measure(node.text_content, node.style.font_size, node.style.font_bold, max_w);
+            if (mctx.core.timing) |t| t.measure += trace.now() -| measure_start;
             if (mctx.core.text_measure_cache.count() >= 4096) {
                 mctx.core.text_measure_cache.clearRetainingCapacity();
             }
@@ -821,6 +833,7 @@ pub const Core = struct {
             const pad_b = node.style.padding.bottom + node.style.border_width;
             const cw = @max(new_frame.w - pad_l - pad_r, 0);
             const ch = @max(new_frame.h - pad_t - pad_b, 0);
+            const text_start = if (self.timing != null) trace.now() else 0;
             const handle = text_engine.layout(
                 node.text_content,
                 node.style.font_size,
@@ -829,6 +842,7 @@ pub const Core = struct {
                 cw,
                 ch,
             );
+            if (self.timing) |t| t.text += trace.now() -| text_start;
             const text_dup = try self.alloc.dupe(u8, node.text_content);
             try owned_strings.append(self.alloc, text_dup);
             try items.append(self.alloc, .{ .text = .{

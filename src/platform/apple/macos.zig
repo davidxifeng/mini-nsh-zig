@@ -239,19 +239,7 @@ pub const MacosBackend = struct {
 
         var te = AppleTextEngine{};
         for (local.items) |*batch| {
-            if (!self.offscreen) {
-                std.debug.print(
-                    "[MountBatch] ops={d} items={d} layout_ran={} text_measures={d} cache_hits={d}\n",
-                    .{
-                        batch.stats.ops_applied,
-                        batch.stats.items_emitted,
-                        batch.stats.layout_ran,
-                        batch.stats.text_measures,
-                        batch.stats.text_measure_cache_hits,
-                    },
-                );
-            }
-
+            const mount_start = if (batch.trace.id != 0) core.trace.now() else 0;
             for (batch.items) |*item| {
                 switch (item.*) {
                     .create => |c| macos_c.macos_view_create(self.surface, c.id, @backingInt(c.tag)),
@@ -346,6 +334,7 @@ pub const MacosBackend = struct {
 
             // Release any remaining unconsumed text handles & owned strings.
             self.generation = batch.generation;
+            if (batch.trace.id != 0) batch.trace.mounted(mount_start, self.offscreen);
             batch.deinit(te.engine());
         }
         if (pending_error) |e| {

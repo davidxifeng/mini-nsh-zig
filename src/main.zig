@@ -126,6 +126,8 @@ pub fn main(init: std.process.Init) !void {
 
     var plan = ui_test.Plan{};
     defer plan.steps.deinit(alloc);
+    var recorder = core.trace.Recorder{};
+    var trace: ?*core.trace.Recorder = null;
     var dump_js = false;
     var watch_mode = false;
     var js_path: ?[:0]const u8 = null;
@@ -138,6 +140,8 @@ pub fn main(init: std.process.Init) !void {
     while (i < args.len) : (i += 1) {
         if (std.mem.eql(u8, args[i], "--smoke-test")) {
             plan.smoke = true;
+        } else if (std.mem.eql(u8, args[i], "--trace")) {
+            trace = &recorder;
         } else if (std.mem.eql(u8, args[i], "--headless")) {
             plan.headless = true;
         } else if (std.mem.eql(u8, args[i], "--press") or std.mem.eql(u8, args[i], "--expect-text")) {
@@ -181,18 +185,12 @@ pub fn main(init: std.process.Init) !void {
         return error.ConflictingTestOptions;
 
     if (bench_path) |bp| {
-        const nowNs = struct {
-            fn get() u64 {
-                var ts: std.c.timespec = undefined;
-                _ = std.c.clock_gettime(std.c.CLOCK.MONOTONIC, &ts);
-                return @as(u64, @intCast(ts.sec)) * 1_000_000_000 + @as(u64, @intCast(ts.nsec));
-            }
-        }.get;
-
+        const nowNs = core.trace.now;
         const t_compile_0 = nowNs();
         const compiled = try project.compile(alloc, init.io, bp, !std.mem.endsWith(u8, bp, ".js"), null);
         const t_compile_1 = nowNs();
         defer alloc.free(compiled);
+        if (trace != null) core.trace.build(t_compile_0, "compile", compiled.len);
 
         var apple_te = macos.AppleTextEngine{};
         const sink = ui_test.discardSink(&apple_te);
@@ -203,6 +201,8 @@ pub fn main(init: std.process.Init) !void {
         defer qjs.deinit();
         ui_test.attach(eng, qjs);
 
+        eng.trace = trace;
+        if (trace) |t| t.begin("initial", 0);
         const t_mount_0 = nowNs();
         try qjs.evalBytecode(compiled);
         const init_stats = try eng.commitAndSubmit();
@@ -284,8 +284,10 @@ pub fn main(init: std.process.Init) !void {
 
     if (compile_in) |cin| {
         const out_p = compile_out orelse return error.MissingOutputPath;
+        const start = if (trace != null) core.trace.now() else 0;
         const bc = try project.compile(alloc, init.io, cin, !std.mem.endsWith(u8, cin, ".js"), null);
         defer alloc.free(bc);
+        if (trace != null) core.trace.build(start, "compile", bc.len);
         try std.Io.Dir.cwd().writeFile(init.io, .{ .sub_path = out_p, .data = bc });
         std.debug.print("[compile] {s} -> {s} ({d} bytes)\n", .{ cin, out_p, bc.len });
         return;
@@ -306,6 +308,7 @@ pub fn main(init: std.process.Init) !void {
         var report = core.diagnostic.Report{};
         var sources = core.diagnostic.Sources{};
         defer sources.deinit(alloc);
+        const start = if (trace != null) core.trace.now() else 0;
         var failure: ?anyerror = null;
         const bytes: []const u8 = if (bytecode_path != null)
             try std.Io.Dir.cwd().readFileAlloc(init.io, jsp, alloc, .limited(project.max_bytes))
@@ -315,6 +318,7 @@ pub fn main(init: std.process.Init) !void {
                 break :blk &.{};
             };
         defer alloc.free(bytes);
+        if (trace != null) core.trace.build(start, if (bytecode_path != null) "read" else if (failure != null) "failed" else "compile", bytes.len);
 
         const width: f32 = 560;
         const height: f32 = 520;
@@ -330,6 +334,7 @@ pub fn main(init: std.process.Init) !void {
         const sink = if (backend) |b| b.sink() else ui_test.discardSink(&apple_te);
         const eng = try core.engine.Engine.init(alloc, .{ .w = width, .h = height }, apple_te.engine(), sink);
         defer eng.deinit();
+        eng.trace = trace;
         eng.sources = sources;
         sources = .{};
         if (backend) |b| b.attachEngine(eng);
@@ -347,6 +352,7 @@ pub fn main(init: std.process.Init) !void {
             ui_test.attach(eng, runtime);
             runtime.sources = &eng.sources;
             runtime.sink = sink;
+            if (trace) |t| t.begin("initial", 0);
             runtime.evalBytecode(bytes) catch |err| {
                 if (backend) |b| try b.finishTest(plan.screenshot);
                 return err;
@@ -451,6 +457,8 @@ pub fn main(init: std.process.Init) !void {
     defer eng.deinit();
     if (backend) |b| b.attachEngine(eng);
 
+    eng.trace = trace;
+    if (trace) |t| t.begin("initial", 0);
     const count_sig = try eng.graph.createSignal(i32, 0);
     const dark_sig = try eng.graph.createSignal(bool, false);
     const name_rev_sig = try eng.graph.createSignal(u32, 0);
@@ -762,12 +770,15 @@ fn watchProject(watch: *project.Watch, io: std.Io, entry: []const u8, lower: boo
         if (!watch.changed(io)) continue;
         var sources = core.diagnostic.Sources{};
         var report = core.diagnostic.Report{};
+        const start = if (eng.trace != null) core.trace.now() else 0;
         const next = project.build(watch.alloc, io, entry, lower, watch, &sources, &report) catch |err| {
+            if (eng.trace != null) core.trace.build(start, "failed", 0);
             sources.deinit(watch.alloc);
             eng.postEvent(.{ .build_error = watch.alloc.dupe(u8, report.text()) catch continue });
             std.debug.print("[watch] {s}: {}. Keeping the current UI.\n", .{ entry, err });
             continue;
         };
+        if (eng.trace != null) core.trace.build(start, "reload", next.len);
         std.debug.print("[watch] Reloading {s}...\n", .{entry});
         eng.postEvent(.{ .reload_script = .{ .code = next, .sources = sources } });
     }

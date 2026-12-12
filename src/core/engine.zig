@@ -44,6 +44,7 @@ const Queued = struct { event: UiEvent, generation: ?u64 };
 
 pub const Engine = struct {
     generation: u64 = 0,
+    trace: ?*@import("trace.zig").Recorder = null,
     alloc: std.mem.Allocator,
     graph: reactive.Graph,
     sources: Sources = .{},
@@ -127,8 +128,14 @@ pub const Engine = struct {
     fn commitAndSubmitWithHooks(self: *Engine, hook_script_ptr: ?*anyopaque) !mount.CommitStats {
         const batch = try self.prepare(hook_script_ptr);
         const stats = batch.stats;
-        self.sink.submit(batch);
+        self.publish(batch);
         return stats;
+    }
+
+    fn publish(self: *Engine, prepared: mount.MountBatch) void {
+        var batch = prepared;
+        if (self.trace) |trace| batch.trace = trace.finish(&batch);
+        self.sink.submit(batch);
     }
 
     fn prepare(self: *Engine, hook_script_ptr: ?*anyopaque) !mount.MountBatch {
@@ -156,6 +163,8 @@ pub const Engine = struct {
         var adapter = BindAdapter{ .eng = self, .hook_sp = hook_script_ptr };
         const has_binder = (hook_script_ptr != null and self.script_hooks != null and self.script_hooks.?.on_bind_list_cells != null) or
             (self.script_bind_list_fn != null);
+        if (self.trace) |trace| self.core.timing = trace.commit();
+        defer self.core.timing = null;
         var batch = try self.core.commitWithBinder(
             self.text_engine,
             if (has_binder) &adapter else null,
@@ -167,6 +176,7 @@ pub const Engine = struct {
 
     /// Synchronous single-event step (used in headless tests).
     pub fn stepEvent(self: *Engine, ev: UiEvent) !mount.CommitStats {
+        if (self.trace) |trace| trace.begin(@tagName(ev), 1);
         self.handleEvent(ev);
         return self.commitAndSubmit();
     }
@@ -252,6 +262,8 @@ pub const Engine = struct {
             const hooks = driver.script_hooks.?;
             const next = try Engine.init(driver.alloc, self.engine.core.viewport, driver.text_engine, driver.sink);
             errdefer next.deinit();
+            next.trace = driver.trace;
+            if (next.trace) |trace| trace.begin(if (code == null) "initial" else "reload", 0);
             next.script_hooks = hooks;
             next.engine_thread_id = driver.engine_thread_id;
             next.generation = self.engine.generation + @as(u64, @intFromBool(code != null));
@@ -268,7 +280,7 @@ pub const Engine = struct {
             }
             self.close(driver);
             self.* = .{ .engine = next, .script = script };
-            driver.sink.submit(batch);
+            next.publish(batch);
             if (code != null) driver.sink.report(.clear, "");
         }
     };
@@ -336,6 +348,7 @@ pub const Engine = struct {
 
     fn dispatch(self: *Engine, events: []const Queued, script: ?*anyopaque) void {
         if (events.len == 0) return;
+        if (self.trace) |trace| trace.begin(if (events.len == 1) @tagName(events[0].event) else "batch", events.len);
         var last_resize: ?usize = null;
         for (events, 0..) |q, i| {
             if (q.event == .resize) last_resize = i;
