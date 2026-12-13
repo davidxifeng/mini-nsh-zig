@@ -8,7 +8,7 @@
       pressedButton:button(pressed), button:button(released)};
   }
   if (coalesced === null) return {
-    position: {x:locationX,y:locationY}, pagePosition: {x:pageX,y:pageY}, pointerType:"mouse", modifiers
+    position: {x:locationX,y:locationY}, pagePosition: {x:pageX,y:pageY}, pointerType:identifier === null ? null : "mouse", modifiers
   };
   const point = {identifier, target, pageX, pageY, locationX, locationY, timestamp,
     pointerType: "mouse", pressure: lifted ? 0 : 0.5, tiltX: 0, tiltY: 0,

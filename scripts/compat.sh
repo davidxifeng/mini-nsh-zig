@@ -610,6 +610,14 @@ run_case tests/compat/Application.tsx \
   --expect-desktop '{"quitMode":"platform","hidden":false}' --expect-text "app closed reopen 日本語.md|two.md ask closed" \
   --desktop-event '{"event":"quitRequest"}' --expect-desktop '{"quit":true}' \
   --expect-text "app closed reopen 日本語.md|two.md ask closed quit"
+run_case tests/compat/ShowMenu.tsx --viewport 400x400 \
+  --expect-accessibility 'area {"showMenu":true,"element":true}' --expect-accessibility 'enable {"showMenu":false}' \
+  --show-menu-id area --expect-text 0/40/20/60 --expect-accessibility 'target {"showMenu":false}' \
+  --press-id enable --expect-accessibility 'target {"showMenu":true}' --show-menu-id target \
+  --expect-frame 'parent:parent:text:"First action" 20 84 120 80' --key enter --expect-text selected \
+  --press-id modal --expect-accessibility 'area {"showMenu":false}' --expect-accessibility 'inside {"showMenu":true}' \
+  --show-menu-id inside --expect-text 'Inside action' --key enter --expect-text inside --key escape \
+  --expect-accessibility 'area {"showMenu":true}'
 run_case tests/compat/BaseContext.tsx --viewport 400x400 --click '12 12' --touch 'context id:surface 390 20' \
   --expect-text Copy --expect-text 'bottom 301 23' --expect-text 'start primary contextMenu open' \
   --touch 'context id:second 2 2' --expect-absent Copy --expect-absent Paste \

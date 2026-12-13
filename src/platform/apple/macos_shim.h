@@ -111,6 +111,7 @@ typedef struct {
 void macos_view_set_label(NshMacSurface*, uint32_t node_id, const char* label, size_t len);
 uint8_t macos_test_label(NshMacSurface*, uint32_t node_id, const char* label, size_t len);
 uint32_t macos_test_choice(NshMacSurface*, uint32_t node_id, uint8_t key);
+bool macos_test_show_menu(NshMacSurface *s, uint32_t id);
 bool macos_test_accessibility(NshMacSurface*, uint32_t id, const uint8_t*, size_t len);
 int8_t macos_test_drag(NshMacSurface*, uint32_t root, float x, float y);
 bool macos_test_file_drag(NshMacSurface *surface, uint32_t id, const uint8_t *json, size_t len);

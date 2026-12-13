@@ -98,7 +98,7 @@ static void apply_access(NshHostView *v,NshAccessibility access) {
     if (!role && v.tagKind == 4 && v.accessibilityLabel.length) role = NshAxImage;
     if (!role && access.accessible != 2) {
         if (v.listenPress) role = NshAxButton;
-        else if (access.accessible == 1) role = NshAxGroup;
+        else if (access.accessible == 1 || v.listenContext) role = NshAxGroup;
     }
     if (!role && !old.role && !old.state && !access.state && !old.hidden && !access.hidden && !v.axRole) return;
     if (v.axRole != role || old.hidden != access.hidden) {
@@ -117,6 +117,13 @@ static void apply_access(NshHostView *v,NshAccessibility access) {
     else if (old.role != access.role) v.accessibilityValue = nil;
 }
 
+bool macos_test_show_menu(NshMacSurface *s, uint32_t id) {
+    if (!s || !s->offscreen) return false;
+    NshHostView *v = s->views[@(id)];
+    if (!v.window || v.window.visible || v.window.keyWindow || NSApp.active || NSApp.keyWindow) return false;
+    return [v accessibilityPerformShowMenu];
+}
+
 bool macos_test_accessibility(NshMacSurface *s,uint32_t id,const uint8_t *bytes,size_t len) {
     if (!s || !s->offscreen) return false;
     NshHostView *v = s->views[@(id)];
@@ -128,6 +135,7 @@ bool macos_test_accessibility(NshMacSurface *s,uint32_t id,const uint8_t *bytes,
     for (NSView *p = element; p; p = p.superview) if (p.isAccessibilityHidden) { hidden = YES; break; }
     NSArray *children = expected[@"children"] ? element.accessibilityChildren : nil;
     NSDictionary *actual = @{
+        @"showMenu":@([v isAccessibilitySelectorAllowed:@selector(accessibilityPerformShowMenu)]),
         @"children":@(children.count), @"focusable":@(element.acceptsFirstResponder),
         @"role":element.accessibilityRole ?: @"", @"subrole":element.accessibilitySubrole ?: @"",
         @"label":element.accessibilityLabel ?: @"", @"description":element.accessibilityHelp ?: @"",

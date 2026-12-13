@@ -185,6 +185,7 @@ const macos_c = struct {
     extern fn macos_test_mouse(surface: *NshMacSurface, root: u32, event: core.touch.Event, pending: bool) bool;
     extern fn macos_test_touch(surface: *NshMacSurface, root: u32, event: *core.touch.Event) u8;
     extern fn macos_test_click(surface: *NshMacSurface, root: u32, x: f32, y: f32, outside: *u32, link: *u32) u32;
+    extern fn macos_test_show_menu(surface: *NshMacSurface, id: u32) bool;
     extern fn macos_test_accessibility(surface: *NshMacSurface, id: u32, json: [*]const u8, len: usize) bool;
     extern fn macos_test_drag(surface: *NshMacSurface, root: u32, x: f32, y: f32) i8;
     extern fn macos_test_hit(surface: *NshMacSurface, root: u32, x: f32, y: f32) u32;
@@ -974,7 +975,7 @@ pub const MacosBackend = struct {
 
     export fn nsh_macos_touch(userdata: ?*anyopaque, event: *const core.touch.Event) void {
         const self: *MacosBackend = @ptrCast(@alignCast(userdata.?));
-        if (self.offscreen and @backingInt(event.phase) >= @backingInt(core.touch.Phase.mouse_enter)) {
+        if (self.offscreen and @backingInt(event.phase) >= @backingInt(core.touch.Phase.context)) {
             self.test_surface_events = true;
             if (self.engine_ptr) |eng| eng.postSurfaceEvent(self.generation, .{ .touch = event.* });
         } else if (self.offscreen) {
@@ -1079,6 +1080,10 @@ pub const MacosBackend = struct {
 
     pub fn selectText(self: *MacosBackend, id: u32, offset: u32, text: []const u8) bool {
         return macos_c.macos_test_select_text(self.surface, id, offset, text.ptr, text.len);
+    }
+
+    pub fn testShowMenu(self: *MacosBackend, id: u32) bool {
+        return macos_c.macos_test_show_menu(self.surface, id);
     }
 
     pub fn testAccessibility(self: *MacosBackend, id: u32, json: []const u8) bool {

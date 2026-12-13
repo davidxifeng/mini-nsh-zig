@@ -9,6 +9,7 @@ const macos = @import("platform/apple/macos.zig");
 pub const Step = union(enum) {
     expect_desktop: []const u8,
     desktop_event: []const u8,
+    show_menu_id: []const u8,
     expect_menu: []const u8,
     choose_menu: []const u8,
     answer_alert: []const u8,
@@ -95,6 +96,7 @@ pub const Step = union(enum) {
         if (std.mem.eql(u8, arg, "--expect-dialog")) return .expect_dialog;
         if (std.mem.eql(u8, arg, "--expect-desktop")) return .expect_desktop;
         if (std.mem.eql(u8, arg, "--desktop-event")) return .desktop_event;
+        if (std.mem.eql(u8, arg, "--show-menu-id")) return .show_menu_id;
         if (std.mem.eql(u8, arg, "--expect-menu")) return .expect_menu;
         if (std.mem.eql(u8, arg, "--choose-menu")) return .choose_menu;
         if (std.mem.eql(u8, arg, "--answer-alert")) return .answer_alert;
@@ -151,7 +153,7 @@ pub const Plan = struct {
     pub fn backend(self: Plan, alloc: std.mem.Allocator, title: [*:0]const u8, width: f32, height: f32) !?*macos.MacosBackend {
         if (self.enabled() and self.screenshot == null and !self.smoke) {
             for (self.steps.items) |step| {
-                if (step == .zoom_id or step == .file_drag or step == .expect_accessibility or step == .editor or step == .select_text or step == .expect_desktop or step == .desktop_event or step == .expect_menu or step == .choose_menu or step == .hover or step == .click or step == .click_id or step == .expect_drag or step == .expect_hit or step == .mouse or step == .touch or step == .adjust or step == .answer_alert or step == .await_alert or step == .expect_tab or step == .expect_dialog or step == .expect_layer or step == .sample_gpu) break;
+                if (step == .zoom_id or step == .file_drag or step == .show_menu_id or step == .expect_accessibility or step == .editor or step == .select_text or step == .expect_desktop or step == .desktop_event or step == .expect_menu or step == .choose_menu or step == .hover or step == .click or step == .click_id or step == .expect_drag or step == .expect_hit or step == .mouse or step == .touch or step == .adjust or step == .answer_alert or step == .await_alert or step == .expect_tab or step == .expect_dialog or step == .expect_layer or step == .sample_gpu) break;
             } else return null;
         }
         return try macos.MacosBackend.init(alloc, title, width, height, self.enabled());
@@ -455,6 +457,13 @@ pub const Plan = struct {
             if (step == .expect_native_props or step == .native_event) {
                 try componentStep(eng, step, label);
                 if (runtime) |rt| try rt.checkCallbacks();
+                continue;
+            }
+            if (step == .show_menu_id) {
+                const surface = native orelse return error.OffscreenRequired;
+                const id = try find(&eng.core, label, false, true) orelse return error.TestTargetMissing;
+                if (!surface.testShowMenu(id)) return error.ShowMenuUnavailable;
+                try drainSurfaceEvents(eng, surface, runtime);
                 continue;
             }
             if (step == .expect_accessibility) {

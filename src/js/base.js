@@ -808,12 +808,14 @@ export function ContextMenu(props) {
   insert(owner,portal);
   const state = popupState(props);
   state.context = true;
-  prop(trigger,"onContextMenu",event => {
+  function contextRequest(event) {
     if (props.disabled || state.open()) return;
     state.point = event.pointerType == null ? null : event.pagePosition;
     state.request(true,"contextMenu");
     if (!state.open()) state.point = null;
-  });
+  }
+  if ("disabled" in props) bindProp(trigger,"onContextMenu",() => props.disabled ? null : contextRequest);
+  else prop(trigger,"onContextMenu",contextRequest);
   effect(() => { if (!state.open()) state.point = null; });
   mountAnchored(portal,trigger,props,state,true);
   return owner;

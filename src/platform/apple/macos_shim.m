@@ -517,6 +517,31 @@ static NSDictionary *alert_json(const uint8_t *bytes, size_t len);
     }
     [super keyDown:event];
 }
+- (BOOL)isAccessibilitySelectorAllowed:(SEL)selector {
+    if (selector == @selector(accessibilityPerformShowMenu)) {
+        if (!self.listenContext || !self.surfacePtr || !self.window || self.disabled ||
+            (self.access.state & NshAxDisabled) || self.surfacePtr->errorOverlay ||
+            self.isHiddenOrHasHiddenAncestor || !modal_allows(self.window,self) || self.window.attachedSheet) return NO;
+        for (NSView *view = self; view; view = view.superview)
+            if (view.isAccessibilityHidden) return NO;
+        return YES;
+    }
+    return [super isAccessibilitySelectorAllowed:selector];
+}
+
+- (BOOL)accessibilityPerformShowMenu {
+    if (![self isAccessibilitySelectorAllowed:_cmd]) return NO;
+    NshHostView *root = key_root(self.surfacePtr,self.window);
+    if (!root) return NO;
+    BOOL rtl = self.userInterfaceLayoutDirection == NSUserInterfaceLayoutDirectionRightToLeft;
+    NSPoint local = NSMakePoint(rtl ? NSMaxX(self.bounds) : NSMinX(self.bounds),NSMaxY(self.bounds));
+    NSPoint page = [self convertPoint:local toView:root];
+    NshTouchEvent event = { .phase = NshContextMenu, .target = self.nodeId, .no_pointer = 1,
+        .local_x = local.x, .local_y = local.y, .page_x = page.x, .page_y = page.y };
+    nsh_macos_touch(self.surfacePtr->userdata,&event);
+    return YES;
+}
+
 - (BOOL)accessibilityPerformPress {
     BOOL menuItem = ((self.choice >= 13 && self.choice <= 17) || (self.choice >= 22 && self.choice <= 24)) && !self.disabled;
     if (self.disabled || self.access.state & NshAxDisabled) return NO;

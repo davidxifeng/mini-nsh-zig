@@ -79,7 +79,7 @@ void qjs_rt_touch(NshQjsRuntime *rt, const NshTouchEvent *e, const NshTouchEvent
         if (JS_IsUndefined(fn)) continue;
         if (JS_IsUndefined(event)) {
             JSValue samples = e->phase >= NshContextMenu ? JS_NULL : touch_history(ctx, history, count);
-            JSValue args[] = { JS_NewUint32(ctx, e->identifier), JS_NewUint32(ctx, e->target),
+            JSValue args[] = { e->no_pointer ? JS_NULL : JS_NewUint32(ctx, e->identifier), JS_NewUint32(ctx, e->target),
                 JS_NewFloat64(ctx, e->page_x), JS_NewFloat64(ctx, e->page_y),
                 JS_NewFloat64(ctx, e->local_x), JS_NewFloat64(ctx, e->local_y),
                 JS_NewFloat64(ctx, e->timestamp), JS_NewBool(ctx, e->phase >= NshTouchEnd),

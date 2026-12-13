@@ -14,4 +14,5 @@ pub const Event = extern struct {
     mods: u8,
     pressed_button: u8 = 0,
     button: u8 = 0,
+    no_pointer: u8 = 0,
 };
