@@ -329,8 +329,17 @@ export function Progress(props) {
 }
 
 // The numeric roles match ops.Choice. The app owns selection in both groups.
+const radioDescriptions = context(null);
+
 function group(props, tabs) {
-  const node = root(props);
+  const describes = !tabs && "accessibilityDescribedBy" in props;
+  let host = props;
+  if (describes) {
+    const fields = Object.getOwnPropertyDescriptors(props);
+    delete fields.accessibilityDescribedBy;
+    host = Object.defineProperties({},fields);
+  }
+  const node = root(host);
   const axis = tabs ? "orientation" : "axis";
   const role = () => (tabs ? 1 : 7) + (props[axis] === "horizontal" ? 1 : props[axis] === "vertical" ? 2 : 0);
   if (axis in props) bindProp(node, "__choice", role);
@@ -345,7 +354,11 @@ function group(props, tabs) {
   }
   // Let a sole Each or If bind directly to the group's flex container.
   const getter = Object.getOwnPropertyDescriptor(props, "children")?.get;
-  const children = getter ? getter.call(props, node) : props.children;
+  const render = () => getter ? getter.call(props, node) : props.children;
+  const children = tabs || (!describes && !radioDescriptions()) ? render() : radioDescriptions.Provider({
+    value:describes ? props : null,
+    get children(){return render();}
+  });
   if (children !== node) content(node, children);
   return node;
 }
@@ -357,6 +370,10 @@ function option(props, tab) {
   const classes = () => project(__nsh_classes(props), key + ":", active());
   const node = root(props, classes, state in props ? () =>
     active() ? {...flattenStyle(props.style), ...flattenStyle(props[state])} : props.style : null);
+  if (!tab && !("accessibilityDescribedBy" in props)) {
+    const group = radioDescriptions();
+    if (group) forward(node,group,"accessibilityDescribedBy");
+  }
   bindProp(node, "__choice", () => (tab ? 4 : 10) + (props[key] ? 1 : 0));
   prop(node, "onPress", event => {
     if (props.disabled) return;
@@ -375,6 +392,7 @@ export function Radio(props) { return option(props, false); }
 export function Slider(props) {
   const host = Object.getOwnPropertyDescriptors(props);
   delete host.accessibilityLabel;
+  delete host.accessibilityDescribedBy;
   const pair = () => Array.isArray(props.value ?? props.defaultValue);
   let live = true;
   if ("ref" in props) {
@@ -403,6 +421,8 @@ export function Slider(props) {
   make(rail, "range", 1);
   const start = make(rail, "thumb", 2);
   const end = make(rail, "thumb", 3);
+  forward(start,props,"accessibilityDescribedBy");
+  forward(end,props,"accessibilityDescribedBy");
   if ("accessibilityLabel" in props || "startAccessibilityLabel" in props) {
     bindProp(start, "accessibilityLabel", () => pair() ? props.startAccessibilityLabel ?? props.accessibilityLabel : null);
     forward(end, props, "accessibilityLabel");

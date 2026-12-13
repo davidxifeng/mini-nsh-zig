@@ -27,6 +27,7 @@ base/base-dock
 base/base-dock-render-handle
 base/base-dock-tab-scroll
 base/base-dock-toolbar
+base/base-field-described-by
 base/base-host-accessibility
 base/base-host-props
 base/base-hover-card

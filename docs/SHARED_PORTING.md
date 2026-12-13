@@ -389,3 +389,7 @@ core/color_space.zig shares the transfer functions and OKLab matrices from nsh-c
 ### Picker color state and fields
 
 The Zig model in core/color_picker.zig follows nsh-base/src/color_picker/model.rs. An edit derives all four spaces, retaining the edited triple even after gamut mapping and preserving hue at gray and saturation at black. Out-of-gamut OKLCH edits limit chroma with 20 bisections. One typed array crosses the bridge per edit. The picker keeps at most 32 recent reports to distinguish controlled echoes from new values. Fields commit a full color at submit or blur and update numeric channels while typing. PickerColor.tsx covers neutral colors, invalid drafts, typed hex, swatch selection, checkerboard geometry and both event counts.
+
+### Field descriptions
+
+The newly runnable base-field-described-by script failed on the first radio. As in nsh-base/src/{radio,slider}.rs, the group provides its description target through context and the slider binds the target to each thumb. Radio groups without a target shadow an outer description and explicit item targets take precedence. The shared script checks 12 focus targets, including the trigger or field of each compound control.
