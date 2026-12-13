@@ -267,6 +267,10 @@ export fn nsh_parse_color(src: [*]const u8, len: usize, out: *[4]f32) bool {
     return true;
 }
 
+export fn nsh_time_edit(editor: *core.time_field.Editor, action: u32) void {
+    editor.edit(action);
+}
+
 export fn nsh_table_axis(axis: *core.data_table.Axis, starts: ?[*]const f64, count: usize) void {
     axis.update(if (starts) |s| s[0..count] else &.{});
 }

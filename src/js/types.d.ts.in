@@ -1530,6 +1530,18 @@ declare module "nsh/base" {
     selectedStyle?: Style;
     children?: JSX.Element | string | readonly (JSX.Element | string)[];
   }
+  export type TimePrecision = "minute" | "second";
+  export type HourCycle = "h12" | "h23";
+  export type TimeSegment = "hour" | "minute" | "second" | "period";
+  export interface TimeFieldSegmentEntry { segment:TimeSegment; value:number; label:string }
+  export interface TimeFieldProps extends Omit<ControlProps, "children" | "onChange"> {
+    value?:string; defaultValue?:string; min?:string; max?:string;
+    precision?:TimePrecision; hourCycle?:HourCycle;
+    segmentClass?:string; segmentStyle?:Style; separatorClass?:string; separatorStyle?:Style;
+    renderSegment?:(entry:TimeFieldSegmentEntry)=>JSX.Element;
+    onChange?:(event:{value:string})=>void;
+  }
+  export function TimeField(props: TimeFieldProps): JSX.Element;
   export interface TablePartProps extends ControlProps {}
   export interface TableProps extends TablePartProps {}
   export function Table(props: TableProps): JSX.Element;

@@ -36,6 +36,7 @@ pub const Step = union(enum) {
     expect_label: []const u8,
     expect_window_title: []const u8,
     resize: []const u8,
+    type_id: []const u8,
     fill_id: []const u8,
     focus_id: []const u8,
     blur_id: []const u8,
@@ -86,6 +87,7 @@ pub const Step = union(enum) {
         if (std.mem.eql(u8, arg, "--expect-label")) return .expect_label;
         if (std.mem.eql(u8, arg, "--expect-window-title")) return .expect_window_title;
         if (std.mem.eql(u8, arg, "--resize")) return .resize;
+        if (std.mem.eql(u8, arg, "--type-id")) return .type_id;
         if (std.mem.eql(u8, arg, "--fill-id")) return .fill_id;
         if (std.mem.eql(u8, arg, "--focus-id")) return .focus_id;
         if (std.mem.eql(u8, arg, "--blur-id")) return .blur_id;
@@ -618,6 +620,21 @@ pub const Plan = struct {
                 if (w == 0 or h == 0) return error.InvalidViewport;
                 _ = try eng.stepEvent(.{ .resize = .{ .w = @floatFromInt(w), .h = @floatFromInt(h) } });
                 if (runtime) |rt| try rt.checkCallbacks();
+                continue;
+            }
+            if (step == .type_id) {
+                const sep = try selectorEnd(label);
+                const selector = label[0..sep];
+                var chars = (try std.unicode.Utf8View.init(label[sep + 1 ..])).iterator();
+                while (chars.nextCodepointSlice()) |ch| {
+                    const target = try visualTarget(&eng.core, selector);
+                    const input = eng.core.getNode(target) orelse return error.TestTargetMissing;
+                    if (input.tag != .input) return error.ExpectedInput;
+                    const event = try std.mem.concat(eng.alloc, u8, &.{ selector, " ", input.input_value, ch });
+                    defer eng.alloc.free(event);
+                    try inputStep(eng, .{ .fill_id = event }, event);
+                    if (runtime) |rt| try rt.checkCallbacks();
+                }
                 continue;
             }
             if (step == .fill_id or step == .focus_id or step == .blur_id or step == .submit_id or step == .expect_input) {
@@ -1285,6 +1302,7 @@ fn viewField(tree: *const core.Core, surface: *macos.MacosBackend, id: ops.NodeI
     const n = tree.getNode(id) orelse return error.TestTargetMissing;
     const ax = n.access.effective();
     const eq = std.mem.eql;
+    if (n.tag == .input and eq(u8, name, "value")) return n.input_value;
     if (n.image) |image| {
         if (eq(u8, name, "src")) return if (image.src.len != 0) tree.imageName(image.src) else null;
         if (eq(u8, name, "placeholder")) return if (image.placeholder.len != 0) tree.imageName(image.placeholder) else null;

@@ -1620,6 +1620,20 @@ void qjs_rt_splitter(NshQjsRuntime *rt, uint32_t id, uint8_t action) {
     JS_FreeValue(ctx, fn);
 }
 
+extern void nsh_time_edit(uint32_t *,uint32_t);
+static JSValue js_time_edit(JSContext *ctx, JSValue self, int argc, JSValue *argv) {
+    uint32_t action;
+    if (argc != 2 || !JS_IsNumber(argv[1])) return JS_ThrowTypeError(ctx,"expected editor state and key");
+    if (JS_ToUint32(ctx,&action,argv[1])) return JS_EXCEPTION;
+    size_t len;
+    uint8_t *data = JS_GetArrayBuffer(ctx,&len,argv[0]);
+    if (!data) return JS_EXCEPTION;
+    if (len!=7*sizeof(uint32_t) || (uintptr_t)data%_Alignof(uint32_t))
+        return JS_ThrowTypeError(ctx,"invalid editor state");
+    nsh_time_edit((uint32_t *)data,action);
+    return JS_UNDEFINED;
+}
+
 // JS keeps both the small axis record and the cumulative column offsets.
 // No callback or per-column marshalling on a scroll.
 extern void nsh_table_axis(double *,const double *,size_t);
@@ -3253,6 +3267,7 @@ static const JSCFunctionListEntry nsh_rt_module_funcs[] = {
     JS_CFUNC_DEF("popup", 7, js_popup),
     JS_CFUNC_DEF("popupInfo", 1, js_popup_info),
     JS_CFUNC_DEF("splitter", 5, js_splitter),
+    JS_CFUNC_DEF("timeEdit", 2, js_time_edit),
     JS_CFUNC_DEF("tableAxis", 2, js_table_axis),
     JS_CFUNC_DEF("tableWidth", 3, js_table_width),
     JS_CFUNC_DEF("resizePanels", 3, js_resize_panels),
