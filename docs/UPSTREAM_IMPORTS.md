@@ -28,15 +28,15 @@ Each distinct case selected by `tap id:case-…` in the listed scripts is linked
 | macos | 10 | 6 | 16 |
 | desktop | 8 | 2 | 10 |
 | base | 36 | 67 | 103 |
-| core | 22 | 9 | 31 |
+| core | 23 | 8 | 31 |
 | events | 12 | 1 | 13 |
 | layout | 7 | 2 | 9 |
 | modules | 7 | 20 | 27 |
 | paint | 20 | 0 | 20 |
 | props | 21 | 3 | 24 |
-| Total | 143 | 110 | 253 |
+| Total | 144 | 109 | 253 |
 
-The checker reported 198 unique missing module/export pairs. Unresolved modules, assets or syntax errors can prevent further diagnostics. One missing export can affect many cases. A case can also need many exports.
+The checker reported 197 unique missing module/export pairs. Unresolved modules, assets or syntax errors can prevent further diagnostics. One missing export can affect many cases. A case can also need many exports.
 
 ## Failed cases
 
@@ -121,7 +121,6 @@ The checker reported 198 unique missing module/export pairs. Unresolved modules,
 | core/core-elements | InvalidImports | `nsh.PanResponder`, `nsh.Video`, `nsh.WebView` |
 | core/core-offscreen-canvas | InvalidImports | `nsh.OffscreenCanvas` |
 | core/core-primitives | InvalidImports | `nsh.CanvasGradient`, `nsh.CanvasRenderingContext2D`, `nsh.Path2D`, `nsh.Video`, `nsh.WebView` |
-| core/core-resource | InvalidImports | `nsh.resource` |
 | core/core-shader-effects | InvalidImports | `nsh.ScreenEffect`, `nsh.ScreenTransition`, `nsh.ShaderEffect`, `nsh.ShaderTransition` |
 | core/web-available | InvalidImports | `nsh.WebView` |
 | core/web-evaluate | InvalidImports | `nsh.WebView` |
