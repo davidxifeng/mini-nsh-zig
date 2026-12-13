@@ -227,11 +227,73 @@ function textPart(node,props,base,override,defaults) {
   return node;
 }
 
+// Number the document, not the order in which a reactive row is mounted.
+// Preserve identity for unaffected branches and never annotate the caller's AST.
+const taskIndex=Symbol();
+function numberTasks(blocks) {
+  let next=0;
+  function map(items,visit) {
+    let copy;
+    for (let i=0;i<items.length;i++) {
+      const after=visit(items[i]);
+      if (after!==items[i]) (copy??=items.slice())[i]=after;
+    }
+    return copy??items;
+  }
+  function descend(b) {
+    if (b.type==="list") {
+      const items=map(b.items,item=>{
+        const index=item.checked==null ? null : next++;
+        const children=map(item.children,descend);
+        return index==null && children===item.children ? item : {...item,[taskIndex]:index,children};
+      });
+      if (items!==b.items) return {...b,items};
+    } else if (b.children) {
+      const children=map(b.children,descend);
+      if (children!==b.children) return {...b,children};
+    }
+    return b;
+  }
+  return map(blocks,descend);
+}
+
+function taskMarker(props,item) {
+  const node=createView();
+  prop(node,"role","checkbox");
+  bindProp(node,"accessibilityState",()=>({checked:item().checked}));
+  bindProp(node,"accessibilityLabel",()=>{
+    const first=item().children[0];
+    return first?.type==="paragraph" ? inlineText(first.content) : "";
+  });
+  prop(node,"onPress",()=>{
+    const row=item();
+    props.onTaskPress?.({index:row[taskIndex],checked:!row.checked});
+  });
+  bindProp(node,"class",()=>[
+    item().checked?"bg-primary border-primary":"border-muted-foreground",
+    props.classes?.listMarker,props.classes?.taskMarker,item().checked?props.classes?.taskMarkerChecked:""
+  ].join(" "));
+  bindProp(node,"style",()=>({
+    width:15,height:15,flexShrink:0,borderWidth:1.5,borderRadius:4,marginTop:5.25,
+    alignItems:"center",justifyContent:"center",...props.styles?.listMarker,
+    ...props.styles?.taskMarker,...(item().checked && props.styles?.taskMarkerChecked)
+  }));
+  cond(node,()=>!!item().checked,()=>{
+    const mark=createText();
+    prop(mark,"class","text-primary-foreground");
+    prop(mark,"style",{fontSize:11,lineHeight:13,fontWeight:700});
+    setText(mark,"✓");
+    return mark;
+  });
+  return node;
+}
+
 function textList(props,current) {
   const list = textPart(createView(),props,"list");
-  each(list,() => current().items,"index",(item,index) => {
+  each(list,() => current().items,(item,i)=>item.checked==null ? i : ~i,(item,index) => {
     const row = textPart(createView(),props,"listItem",null,() => ({flexDirection:"row"}));
-    const marker = textBlock(props,() => ({type:"listMarker",text:markerText(current(),item(),index())}));
+    const marker = item().checked!=null ? taskMarker(props,item) :
+      textBlock(props,() => ({type:"listMarker",text:markerText(current(),item(),index())}));
     const body = textPart(createView(),props,"listItemContent",null,() => ({flex:1,minWidth:0}));
     insert(row,marker);
     insert(row,body);
@@ -693,7 +755,8 @@ function textRows(props,search) {
 }
 
 export function TextView(props) {
-  const read=blockReader(props);
+  const blocks=blockReader(props);
+  const read="onTaskPress" in props ? ()=>numberTasks(blocks()) : blocks;
   const search="searchMatches" in props ? textSearch(props,read)
     : {shown:props.ref ? computed(read) : read,ranges:()=>[]};
   const refs=props.ref ? textRows(props,search) : null;
