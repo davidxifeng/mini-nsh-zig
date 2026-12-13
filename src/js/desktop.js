@@ -583,7 +583,6 @@ function setApplicationMenu(items) {
   installed = snapshot;
 }
 
-let closePopup;
 function popup(items,at) {
   return new Promise(resolve => {
     const {rows,actions} = decodeMenu(items);
@@ -591,12 +590,9 @@ function popup(items,at) {
     if (point && (!Number.isFinite(point.x) || !Number.isFinite(point.y)))
       throw TypeError("expected finite popup coordinates");
     publishMenu(JSON.stringify({rows,point}), tag => {
-      closePopup = undefined;
       const fn = actions[tag];
       try { if (fn) fn(); } finally { resolve(); }
     },1);
-    closePopup?.();
-    closePopup = resolve;
   });
 }
 

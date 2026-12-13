@@ -725,6 +725,14 @@ run_case tests/compat/NativeBase.tsx --expect-text missing --expect-text Availab
 run_case tests/compat/Pan.tsx --touch 'start 15 15' --touch 'tick move 28 16' --touch 'tick move 31 21' \
   --expect-text '3/5/1' --touch end --expect-text 'end 3/5/0' \
   --touch 'start 10 5' --touch 'tick move 20 6' --touch cancel --expect-text cancel
+run_case tests/compat/TextViewMenu.tsx --viewport 320x240 \
+  --press-id first --expect-menu '{"popup":true,"path":["First"]}' \
+  --touch "context id:doc 7 14" --expect-menu '{"popup":true,"path":["Copy Link"],"x":7,"y":14}' \
+  --choose-menu '{"popup":true,"path":["Open"]}' --expect-text "start closed open#go openLink#go" \
+  --touch "context id:doc 72 14" --expect-menu '{"popup":true,"path":["Quote"]}' \
+  --choose-menu '{"popup":true,"path":["Quote"]}' --expect-text "start closed open#go openLink#go quote-" \
+  --touch "context id:doc 7 14" --press-id remove --choose-menu '{"popup":true,"path":["Open"]}' \
+  --expect-text "start closed open#go openLink#go quote-"
 run_case tests/compat/ContextMenu.tsx --viewport 400x400 \
   --touch "context 230 200" --expect-text "start outer" \
   --touch "start id:inner 3 5" --touch "context id:inner 17 15 ctrl shift" \

@@ -48,6 +48,9 @@ static BOOL sample_context(NshMacSurface *s, NshHostView *root, NshTouchEvent *e
         if (v.disabled) return NO;
         if (v.listenContext) {
             e->target = v.nodeId;
+            // Context requests have no contact ID. Pass the attributed
+            // link token in that slot, without enlarging every touch sample.
+            e->identifier = [v.richView linkAt:[v.richView convertPoint:page fromView:root]];
             NSPoint local = [v convertPoint:page fromView:root];
             e->local_x = local.x;
             e->local_y = local.y;

@@ -1583,7 +1583,7 @@ const ViewEvent = enum {
                         else => unreachable,
                     },
                     .target = id,
-                    .identifier = 1,
+                    .identifier = if (self == .onContextMenu) 0 else 1,
                     .timestamp = @as(f64, @floatFromInt(eng.core.tasks.now())) / std.time.ns_per_ms,
                     .page_x = frame[4] + event.position.x,
                     .page_y = frame[5] + event.position.y,

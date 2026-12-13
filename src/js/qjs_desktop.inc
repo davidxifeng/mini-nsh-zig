@@ -178,8 +178,17 @@ static JSValue js_publish_menu(JSContext *ctx, JSValue self, int argc, JSValue *
     if (kind == 2) JS_FreeValue(ctx, fn);
     else {
         JSValue *slot = shell ? &rt->shell_handler : kind ? &rt->popup_handler : &rt->menu_handler;
-        JS_FreeValue(ctx, *slot);
+        JSValue previous = *slot;
         *slot = fn;
+        // All popup producers share this slot. A replacement dismisses the
+        // old request, including a pending Menu.popup() in another module.
+        if (kind == 1 && JS_IsFunction(ctx,previous)) {
+            JSValue tag = JS_NewUint32(ctx,0);
+            JSValue result = invoke_callback(ctx,previous,1,&tag);
+            if (JS_IsException(result)) report_callback_error(ctx,"dismiss popup");
+            JS_FreeValue(ctx,result);
+        }
+        JS_FreeValue(ctx, previous);
     }
     return JS_UNDEFINED;
 }

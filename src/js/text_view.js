@@ -1,7 +1,7 @@
 // Embedded with base.js. A List row can supply its existing document slice,
 // sharing the parse with navigation, search and statistics.
 import { Clipboard, openUrl, colorScheme as textScheme } from "nsh";
-import { parseMarkdown, bindText, richText, setText, documentSize, editorUpdate as textUpdate } from "nsh:rt";
+import { publishMenu, parseMarkdown, bindText, richText, setText, documentSize, editorUpdate as textUpdate } from "nsh:rt";
 
 function inlineText(content) {
   let result = "";
@@ -181,6 +181,33 @@ function picture(props, current) {
 function followTextLink(props,url,mods) {
   props.onLinkPress?.({url,modifiers:{control:!!(mods&1),alt:!!(mods&2),shift:!!(mods&4),platform:!!(mods&8),altGraph:false}});
   if (props.links === "open" && /^[a-z][a-z0-9+.-]*:/i.test(url)) openUrl(url);
+}
+
+const linkMenu=[{id:"openLink"},{id:"copyLink"}];
+function textMenu(props,node,lookup,isLive) {
+  if (!isLive) {
+    let alive=true;
+    cleanup(()=>alive=false);
+    isLive=()=>alive;
+  }
+  prop(node,"onContextMenu",event=>{
+    const url=lookup?.(event.__textLink);
+    const items=(props.contextMenu??linkMenu).filter(item=>url!=null || (item.id!=="openLink" && item.id!=="copyLink"));
+    if (!items.length) return props.onContextMenu?.(event);
+    if (items.length>65536) throw RangeError("too many context menu entries");
+    const rows=items.map(({id,label},i)=>({
+      tag:i+1,label:label??(id==="openLink"?"Open Link":id==="copyLink"?"Copy Link":id==="copy"?"Copy":id)
+    }));
+    publishMenu(JSON.stringify({rows,point:event.pagePosition}),tag=>{
+      if (!isLive() || !tag || tag>items.length) return;
+      if (url!=null && lookup(event.__textLink)!==url) return;
+      const id=items[tag-1].id;
+      if (id==="copy") publishMenu("copy",null,2);
+      if (id==="openLink") followTextLink(props,url,0);
+      if (id==="copyLink") Clipboard.writeText(url);
+      props.onContextMenuSelect?.(url==null ? {id} : {id,url});
+    },1);
+  });
 }
 
 function textBlockKey(b,i) {
@@ -377,7 +404,12 @@ function textBlock(props, current, defaults) {
       return serial;
     },hold);
     links = next;
-    if (links && !listening) { prop(node,"onInputChange",press); listening = true; }
+    if (links) cleanup(()=>links=undefined);
+    if (links && !listening) {
+      prop(node,"onInputChange",press);
+      if (props.contextMenu?.length!==0) textMenu(props,node,token=>links?.get(token),()=>!!links);
+      listening=true;
+    }
     const {runs,text} = formatted;
     if (!runs.length || (runs.length === 8 && !runs[1] && !runs[2] && !runs[3] &&
         !runs[4] && runs[5] == null && runs[6] == null && !runs[7])) setText(node,text);
@@ -667,6 +699,7 @@ export function TextView(props) {
   const refs=props.ref ? textRows(props,search) : null;
   const view = root(props, () => [__nsh_classes(props), props.classes?.root].join(" "),
     () => ({gap:8, ...props.styles?.root, ...props.style}),null,null,null,refs?.methods);
+  if (props.contextMenu?.some(item=>item.id!=="openLink" && item.id!=="copyLink")) textMenu(props,view);
   if (refs || "onSelectionChange" in props) prop(view,"onSelectionChange",({text,start,bounds,pageBounds,dragging})=>{
     const event={text,start,bounds,pageBounds,dragging};
     refs?.record(event);

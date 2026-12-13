@@ -1745,6 +1745,8 @@ declare module "nsh/base" {
     textDecorationLine?: "none" | "underline" | "line-through";
     borderTopColor?: Style["color"];
   }
+  export interface TextViewMenuItem { id:string; label?:string }
+  export interface TextViewContextMenuSelectEvent { id:string; url?:string }
   export interface TextViewCodeAction { id: string; label?: string }
   export interface TextViewCodeActionEvent { id: string; code: TextViewCodeBlock }
   export interface TextViewLinkPressEvent { url: string; modifiers: import("nsh").Modifiers }
@@ -1775,6 +1777,8 @@ declare module "nsh/base" {
     links?: "open" | "report";
     onLinkPress?: (event: TextViewLinkPressEvent) => void;
     onImagePress?: (event: TextViewImage) => void;
+    contextMenu?: readonly TextViewMenuItem[];
+    onContextMenuSelect?: (event:TextViewContextMenuSelectEvent)=>void;
     codeBlockScrollbar?: boolean;
     tableScrollbar?: boolean;
     renderCodeBlock?: (code: TextViewCodeBlock) => JSX.Element;

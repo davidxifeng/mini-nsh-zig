@@ -122,6 +122,12 @@ static JSValue touch_event(TouchDelivery *d) {
         JS_NewInt32(ctx, e->pressed_button), JS_NewInt32(ctx, e->button) };
     JSValue event = JS_IsException(samples) ? JS_EXCEPTION :
         JS_Call(ctx,d->rt->touch_dispatch,JS_UNDEFINED,e->phase >= NshMouseEnter ? 12 : 10,args);
+    if (e->phase==NshContextMenu && e->identifier && JS_IsObject(event)) {
+        if (JS_DefinePropertyValueStr(ctx,event,"__textLink",JS_NewUint32(ctx,e->identifier),0)<0) {
+            JS_FreeValue(ctx,event);
+            event=JS_EXCEPTION;
+        }
+    }
     JS_FreeValue(ctx,samples);
     return event;
 }
