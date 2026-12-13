@@ -1125,6 +1125,7 @@ pub const QuickJsRuntime = struct {
     // Borrow expected strings from the headless plan. Unrelated console
     // output is never retained and diagnostics cannot match an assertion.
     logs: std.StringHashMapUnmanaged(bool) = .empty,
+    log_fragments: std.StringHashMapUnmanaged(bool) = .empty,
 
     channel: core.host.Channel = .{},
     host_calls: std.AutoHashMapUnmanaged(u64, *HostCall) = .empty,
@@ -1314,6 +1315,7 @@ pub const QuickJsRuntime = struct {
         self.local_storage.deinit();
         self.signals.deinit(self.alloc);
         self.logs.deinit(self.alloc);
+        self.log_fragments.deinit(self.alloc);
         self.alloc.destroy(self);
     }
 
@@ -1669,6 +1671,12 @@ pub const QuickJsRuntime = struct {
 
     export fn nsh_console_log(userdata: ?*anyopaque, msg: [*]const u8, len: usize) void {
         const rt = fromPtr(userdata);
+        if (rt.log_fragments.count() != 0) {
+            var it = rt.log_fragments.iterator();
+            while (it.next()) |entry| {
+                if (!entry.value_ptr.* and std.mem.indexOf(u8, msg[0..len], entry.key_ptr.*) != null) entry.value_ptr.* = true;
+            }
+        }
         if (rt.logs.count() == 0) return;
         if (rt.logs.getPtr(msg[0..len])) |seen| seen.* = true;
     }

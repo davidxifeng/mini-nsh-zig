@@ -195,6 +195,7 @@ pub const MountBatch = struct {
     trace: @import("trace.zig").Stamp = .{},
     alloc: std.mem.Allocator,
     items: []MountItem,
+    shader_starts: bool = false,
     owned_strings: [][]u8,
     stats: CommitStats,
 

@@ -112,6 +112,53 @@ canvas => (function (create, spread, insert, effect, update, bindUniforms, signa
   function ScreenEffect(props) {return shaderSurface(props,3)}
   function ScreenTransition(props) {return shaderSurface(props,4)}
 
+  // Warn even when this backend has no device. A bounded cache keeps
+  // diagnostics independent of uniform writes and repeated navigation.
+  const programs = new Map();
+  function uniformMembers(source) {
+    if (programs.has(source)) return programs.get(source);
+    // WGSL permits nested block comments. Preserve whitespace between
+    // identifiers and only collect identifiers before member colons.
+    let code = "", depth = 0, start = 0;
+    for (let i = 0; i < source.length; i++) {
+      if (!depth && source.startsWith("//",i)) {
+        code += source.slice(start,i) + " ";
+        i = source.indexOf("\n",i);
+        if (i < 0) {start=source.length; break}
+        start=i+1;
+      } else if (source.startsWith("/*",i)) {
+        if (!depth++) code += source.slice(start,i) + " ";
+        i++;
+      } else if (depth && source.startsWith("*/",i)) {
+        if (!--depth) start=i+2;
+        i++;
+      }
+    }
+    if (!depth) code += source.slice(start);
+    const block = /\bstruct\s+Uniforms\s*\{([^}]*)\}/.exec(code);
+    const fields = block ? new Set(Array.from(block[1].matchAll(/([\p{ID_Continue}_]+)\s*:/gu),m=>m[1])) : null;
+    if (source.length < 65536) {
+      if (programs.size === 16) programs.delete(programs.keys().next().value);
+      programs.set(source,fields);
+    }
+    return fields;
+  }
+  function navigationShader(node,spec,screen,backwards) {
+    if (!spec || typeof spec.source !== "string" || !spec.source) return false;
+    const {source,uniforms,duration=350} = spec;
+    if (uniforms && backwards !== true) {
+      const fields = uniformMembers(source);
+      for (const name of Object.keys(uniforms)) if (!fields?.has(name)) {
+        const reason = fields ? "`struct Uniforms` has no such member" : "the shader declares no `struct Uniforms`";
+        console.warn("the transitionShader of node "+node+": uniform `"+name+"`: "+reason);
+      }
+    }
+    if (backwards == null || !(duration>0) || !Number.isFinite(duration)) return false;
+    update(node,10,JSON.stringify([source,screen,backwards ? -duration : duration,
+        JSON.stringify({role:screen ? 4 : 2,uniforms})]));
+    return true;
+  }
+
   function component(name, spec, native) {
     const api = native ? "nativeComponent" : "gpuView";
     if (typeof name !== "string" || !name || !Array.isArray(spec?.props)
@@ -306,5 +353,5 @@ canvas => (function (create, spread, insert, effect, update, bindUniforms, signa
       Promise.resolve().then(() => { if (!disposed) props.onError?.({code:"ERR_ACCESS_DENIED",message:"Web view access denied"}); });
     return page(Object.create(null,descriptors));
   }
-  return {Video, WebView, ...canvas(host,spread,insert,effect,signal,draw,color,record,prototypes), Shader, ShaderEffect, ShaderTransition, ScreenEffect, ScreenTransition, gpuView, nativeComponent};
+  return {Video, WebView, ...canvas(host,spread,insert,effect,signal,draw,color,record,prototypes), Shader, ShaderEffect, ShaderTransition, ScreenEffect, ScreenTransition, navigationShader, gpuView, nativeComponent};
 })

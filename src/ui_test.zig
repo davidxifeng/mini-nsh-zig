@@ -60,6 +60,7 @@ pub const Step = union(enum) {
     pixel_ratio: []const u8,
     scroll_id: []const u8,
     expect_log: []const u8,
+    expect_log_fragment: []const u8,
     expect_text: []const u8,
     expect_text_contains: []const u8,
     expect_offset: []const u8,
@@ -167,6 +168,7 @@ pub const Step = union(enum) {
         if (std.mem.eql(u8, arg, "--expect-frame")) return .expect_frame;
         if (std.mem.eql(u8, arg, "--expect-origin")) return .expect_origin;
         if (std.mem.eql(u8, arg, "--expect-log")) return .expect_log;
+        if (std.mem.eql(u8, arg, "--expect-log-fragment")) return .expect_log_fragment;
         if (std.mem.eql(u8, arg, "--expect-text")) return .expect_text;
         if (std.mem.eql(u8, arg, "--expect-text-contains")) return .expect_text_contains;
         if (std.mem.eql(u8, arg, "--expect-absent")) return .expect_absent;
@@ -380,9 +382,10 @@ pub const Plan = struct {
                 if (runtime) |rt| try rt.checkCallbacks();
                 continue;
             }
-            if (step == .expect_log) {
+            if (step == .expect_log or step == .expect_log_fragment) {
                 const rt = runtime orelse return error.NoRuntime;
-                if (!(rt.logs.get(label) orelse false)) {
+                const seen = if (step == .expect_log) rt.logs.get(label) else rt.log_fragments.get(label);
+                if (!(seen orelse false)) {
                     std.debug.print("[test] missing console message '{s}'\n", .{label});
                     return error.MissingLog;
                 }

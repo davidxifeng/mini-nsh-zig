@@ -55,6 +55,7 @@ base/base-toggle
 base/base-token
 base/base-token-steps
 base/base-toolbar
+base/base-transition-shader
 base/base-tree
 base/base-tree-slots
 core/asset-imports

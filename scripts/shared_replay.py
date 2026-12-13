@@ -133,6 +133,8 @@ def inventory(root):
             instructions = set()
             unsupported = []
             for step in case["steps"]:
+                if step["text"].startswith("log "):
+                    step["log_match"] = "contains"
                 instructions.update(step["text"].split())
                 try:
                     translate(step)

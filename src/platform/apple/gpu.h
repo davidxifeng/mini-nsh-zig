@@ -23,9 +23,9 @@ typedef struct {
     // 4 = [static props, animated renderer names in slot order].
     // 7 = content picture, native u32 width, height and stride then
     // premultiplied RGBA8 rows. Empty probes readiness. False while the device opens.
-    // 8 and 9 = transition from/to in the same format. Empty 8
-    // copies the last frame to from when interrupting a transition.
-    // 10 = start, native f32 milliseconds, after both inputs arrive.
+    // 8 and 9 = transition from/to in the same format. Empty copies
+    // the last frame into that slot when interrupting a transition.
+    // 10 = start, native f32 milliseconds (negative runs backwards).
     // Unknown kinds return false.
     bool (*set)(void*, uint32_t, uint8_t, const char*, size_t);
     void (*resize)(void*, uint32_t, float, float, float, bool);

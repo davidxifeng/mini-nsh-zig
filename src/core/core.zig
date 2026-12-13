@@ -557,6 +557,7 @@ pub const Core = struct {
     pending_ops: std.ArrayList(ops.Op) = .empty,
     has_owned_ops: bool = false,
     markdown_bytes: usize = 0,
+    shader_starts: bool = false,
     pending_strings: std.ArrayList([]u8) = .empty,
     parent_lists: std.ArrayList(ops.NodeId) = .empty,
     pending_list_binds: std.ArrayList(list_mod.CellBind) = .empty,
@@ -1827,6 +1828,7 @@ pub const Core = struct {
             owned_strings.deinit(self.alloc);
         }
 
+        self.shader_starts = false;
         try self.refreshTheme(&items);
         var ops_applied = self.pending_ops.items.len;
         for (self.pending_ops.items) |*op| {
@@ -2052,6 +2054,7 @@ pub const Core = struct {
         return .{
             .alloc = self.alloc,
             .items = items_slice,
+            .shader_starts = self.shader_starts,
             .splitters = splitters,
             .sliders = slider_updates,
             .assets = if (self.assets) |store| store.retain() else null,
@@ -2411,6 +2414,7 @@ pub const Core = struct {
             },
             .component => |update| {
                 const node = self.getNodeMut(update.id) orelse return;
+                if (update.kind == .shader_transition or update.kind == .navigation_shader) self.shader_starts = true;
                 if (update.kind == .native and std.mem.eql(u8, update.data, "nsh/Video")) {
                     node.video = true;
                     node.image_dirty = true;

@@ -168,7 +168,8 @@ const macos_c = struct {
     extern fn macos_perf_test(surface: *NshMacSurface, command: u8) bool;
     extern fn macos_test_frame_rate(surface: *NshMacSurface, rate: f32) bool;
     extern fn macos_start_animation(surface: *NshMacSurface, rate: f32) void;
-    extern fn macos_gpu_tracking(surface: *NshMacSurface) u8;
+    extern fn macos_gpu_reads(surface: *NshMacSurface) bool;
+    extern fn macos_gpu_navigation(surface: *NshMacSurface, id: u32, data: [*]const u8, len: usize) void;
     extern fn macos_gpu_transition(surface: *NshMacSurface, id: u32, ms: f32) void;
     extern fn macos_gpu_changed(surface: *NshMacSurface, id: u32) void;
     extern fn macos_gpu_revisit(surface: *NshMacSurface) void;
@@ -928,15 +929,18 @@ pub const MacosBackend = struct {
             var work: MountWork = undefined;
             if (trace_draw) work = MountWork.begin(mount_start);
             var has_refs = false;
-            const tracking = if (batch.items.len != 0) macos_c.macos_gpu_tracking(self.surface) else 0;
-            const reading = tracking & 1 != 0;
-            if (tracking & 2 != 0) {
+            if (batch.shader_starts) {
                 for (batch.items) |*item| {
-                    if (item.* != .component or item.component.kind != .shader_transition) continue;
-                    const ms = std.fmt.parseFloat(f32, item.component.data) catch continue;
-                    macos_c.macos_gpu_transition(self.surface, item.component.id, ms);
+                    if (item.* != .component) continue;
+                    const cmd = item.component;
+                    switch (cmd.kind) {
+                        .shader_transition => macos_c.macos_gpu_transition(self.surface, cmd.id, std.fmt.parseFloat(f32, cmd.data) catch continue),
+                        .navigation_shader => macos_c.macos_gpu_navigation(self.surface, cmd.id, cmd.data.ptr, cmd.data.len),
+                        else => {},
+                    }
                 }
             }
+            const reading = batch.items.len != 0 and macos_c.macos_gpu_reads(self.surface);
             for (batch.items) |*item| {
                 if (reading) switch (item.*) {
                     .insert, .create, .key_capture, .key_listeners, .hit_slop, .hit_overflow, .gesture, .accessibility_data, .events, .request_focus, .ref_command, .haptic => {},
@@ -962,7 +966,7 @@ pub const MacosBackend = struct {
                     .image_position => |*v| macos_c.macos_image_position(self.surface, v.id, @backingInt(v.fit), &v.spec),
                     .video_fit => |v| macos_c.macos_video_fit(self.surface, v.id, @backingInt(v.fit)),
                     .component => |g| {
-                        if (g.kind == .shader_transition) continue;
+                        if (g.kind == .shader_transition or g.kind == .navigation_shader) continue;
                         if (self.offscreen and g.ready_token != 0 and g.kind != .native) self.test_wait_shader = true;
                         if (g.kind == .native and std.mem.eql(u8, g.data, "nsh/WebView")) {
                             const rules: []const u8 = if (batch.assets) |a| a.desktop_bytes else "";

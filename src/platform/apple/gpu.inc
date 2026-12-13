@@ -112,7 +112,8 @@ static void gpu_container(NshHostView *host) {
     CGFloat overflow;
     BOOL screen, reads, stale, covered;
     NSMutableData *picture;
-    BOOL transition, running;
+    BOOL transition, running, backwards;
+    NSString *navSource;
     float duration;
     NSData *before;
 }
@@ -145,14 +146,9 @@ static BOOL gpu_reading(NshGpuMount *mount) {
     return mount->reads && (!mount->transition || mount->running);
 }
 
-uint8_t macos_gpu_tracking(NshMacSurface *s) {
-    uint8_t mask = 0;
-    for (NSNumber *key in s->gpuViews) {
-        NshGpuMount *mount = s->gpuViews[key];
-        if (gpu_reading(mount)) mask |= 1;
-        if (mount->transition) mask |= 2;
-    }
-    return mask;
+bool macos_gpu_reads(NshMacSurface *s) {
+    for (NSNumber *key in s->gpuViews) if (gpu_reading(s->gpuViews[key])) return true;
+    return false;
 }
 
 void macos_gpu_changed(NshMacSurface *s, uint32_t id) {
@@ -397,12 +393,13 @@ static NSData *gpu_capture(NshMacSurface *s, NshGpuMount *mount, NshHostView *ta
 // be updated or deleted before the transition value reaches the mount.
 void macos_gpu_transition(NshMacSurface *s, uint32_t id, float ms) {
     NshGpuMount *mount = s->gpuViews[@(id)];
-    if (!mount || !mount->transition || !(ms > 0) || !isfinite(ms)) return;
+    if (!mount || !mount->transition || ms == 0 || !isfinite(ms)) return;
     NshHostView *v = mount->view;
     NshHostView *target = mount->screen ? key_root(s,v.window) : v;
     if (!gpu_visible(s,target) || v.isHiddenOrHasHiddenAncestor) return;
     NshGpuDriver *driver = mount->driver;
-    if (mount->running && v.imageLayer.contents && driver->api->set(driver->context,id,8,"",0)) {
+    mount->backwards = ms < 0;
+    if (mount->running && v.imageLayer.contents && driver->api->set(driver->context,id,mount->backwards ? 9 : 8,"",0)) {
         // Interrupt from the actual displayed frame, keeping a live
         // IOSurface on the GPU instead of reading it back through AppKit.
         mount->before = nil;
@@ -423,6 +420,34 @@ void macos_gpu_transition(NshMacSurface *s, uint32_t id, float ms) {
     mount->stale = mount->reads;
     mount->running = YES;
     if (s->traceId) fprintf(stderr,"[trace] gpu_transition=%u duration_ms=%g\n",id,ms);
+}
+
+// The stack and dialog marker survive removal of the leaving branch.
+// On pop the outgoing picture is the upper side (to), and the new live
+// side is the lower one (from). The shader clock then runs backwards.
+void macos_gpu_navigation(NshMacSurface *s, uint32_t id, const char *data, size_t len) {
+    NshHostView *v = s->views[@(id)];
+    if (!v.window || !macos_gpu_available()) return;
+    NSArray *packet = [NSJSONSerialization JSONObjectWithData:[NSData dataWithBytesNoCopy:(void *)data
+        length:len freeWhenDone:NO] options:0 error:nil];
+    if (![packet isKindOfClass:NSArray.class] || packet.count != 4) return;
+    NSString *source = packet[0], *props = packet[3];
+    BOOL screen = [packet[1] boolValue];
+    NshGpuMount *mount = s->gpuViews[@(id)];
+    if (!mount || ![mount->navSource isEqualToString:source]) {
+        macos_component_set(s,0,id,1,0,source.UTF8String,[source lengthOfBytesUsingEncoding:NSUTF8StringEncoding]);
+        mount = s->gpuViews[@(id)];
+        if (!mount) return;
+        mount->navSource = source;
+        mount->screen = screen;
+        mount->transition = mount->reads = YES;
+        mount->synced = NO;
+        v.gpuEffect = YES;
+        v.imageLayer.zPosition = 1e6;
+        gpu_container(screen ? key_root(s,v.window) : v);
+    }
+    macos_gpu_transition(s,id,[packet[2] floatValue]);
+    macos_component_set(s,0,id,2,0,props.UTF8String,[props lengthOfBytesUsingEncoding:NSUTF8StringEncoding]);
 }
 
 static BOOL gpu_tick(NshMacSurface *s) {
@@ -463,7 +488,7 @@ static BOOL gpu_tick(NshMacSurface *s) {
             NshGpuDriver *driver = mount->driver;
             driver->api->resize(driver->context, v.nodeId, size.width, size.height, scale, hidden);
         }
-        if (!hidden && (mount->stale || mount->duration > 0)) {
+        if (!hidden && (mount->stale || mount->duration != 0)) {
             NshGpuDriver *driver = mount->driver;
             if (!driver->api->set(driver->context,v.nodeId,7,"",0)) {
                 pending = YES;
@@ -471,15 +496,15 @@ static BOOL gpu_tick(NshMacSurface *s) {
             }
             if (s->offscreen) v.imageLayer.contents = nil;
             if (mount->before) {
-                driver->api->set(driver->context,v.nodeId,8,mount->before.bytes,mount->before.length);
+                driver->api->set(driver->context,v.nodeId,mount->backwards ? 9 : 8,mount->before.bytes,mount->before.length);
                 mount->before = nil;
             }
             if (mount->stale) {
                 NSData *pixels = gpu_capture(s,mount,target,scale);
-                if (pixels) driver->api->set(driver->context,v.nodeId,mount->transition ? 9 : 7,pixels.bytes,pixels.length);
+                if (pixels) driver->api->set(driver->context,v.nodeId,mount->transition ? (mount->backwards ? 8 : 9) : 7,pixels.bytes,pixels.length);
                 mount->stale = NO;
             }
-            if (mount->duration > 0) {
+            if (mount->duration != 0) {
                 driver->api->set(driver->context,v.nodeId,10,(const char *)&mount->duration,sizeof(float));
                 mount->duration = 0;
             }
@@ -515,7 +540,7 @@ bool macos_gpu_snapshot(NshMacSurface *s) {
     for (NshHostView *view in s->views.allValues) commit_scroll_bounds(view);
     [s->root_view layoutSubtreeIfNeeded];
     // Hidden windows do not automatically attach AppKit's sublayers.
-    if (macos_gpu_tracking(s)) {
+    if (macos_gpu_reads(s)) {
         [CATransaction flush];
         [s->root_view displayIfNeeded];
     }

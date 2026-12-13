@@ -606,6 +606,7 @@ pub fn main(init: std.process.Init) !void {
             if (trace != null) runtime.traceNative();
             for (plan.steps.items) |step| {
                 if (step == .expect_log) try runtime.logs.put(runtime.alloc, step.expect_log, false);
+                if (step == .expect_log_fragment) try runtime.log_fragments.put(runtime.alloc, step.expect_log_fragment, false);
             }
             ui_test.attach(eng, runtime);
             runtime.dirs = dirs;

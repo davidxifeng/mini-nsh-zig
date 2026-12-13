@@ -117,6 +117,20 @@ with tempfile.TemporaryDirectory() as temp:
         assert screen[0]+screen[1] in range(254,257) and screen[2] == 0, rgb
         assert sequence.stderr.count("gpu_transition=") == 3, sequence.stderr
         assert sequence.stderr.count("gpu_picture=") == 5, sequence.stderr
+    navigation = repo / "tests/native/NavigationShader.tsx"
+    nav_bc = root / "navigation.nshbc"
+    run("--compile", navigation, "-o", nav_bc)
+    for mode, entry in [("--tsx", navigation), ("--bytecode", nav_bc)]:
+        for target, push, pop in [("stack","red","green"), ("marker","marker","close")]:
+            sequence = subprocess.run([*app, "--headless", "--reduce-motion", "off", "--trace",
+                                       mode, entry, "--viewport", "100x60",
+                                       "--press-id", push, "--sample-gpu", target+" entering live",
+                                       "--press-id", pop, "--sample-gpu", target+" leaving live"],
+                                      timeout=35, text=True, stderr=subprocess.PIPE)
+            progress = re.findall(r"coverage=10000 .*rgb=255,255,(\d+)", sequence.stderr)
+            assert sequence.returncode == 0 and len(progress) == 2, sequence.stderr
+            assert int(progress[0]) < 128 < int(progress[1]), progress
+            assert sequence.stderr.count("kind=1 ") == 1 and "[warn]" not in sequence.stderr, sequence.stderr
     animated = repo / "tests/native/AnimatedShader.tsx"
     animated_bc = root / "animated.nshbc"
     run("--compile", animated, "-o", animated_bc)

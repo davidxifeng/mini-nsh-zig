@@ -44,6 +44,7 @@ negative("paint/paint-effects", "prop id:material-change ios.backdropMaterial ch
 negative("core/core-motion", "animated id:sprung opacity 0", "animated id:sprung opacity 0.5", "fail")
 negative("core/core-list", "drawing id:sep-0 fillStyle #0000ffff", "drawing id:sep-0 fillStyle #ff0000ff", "fail")
 negative("core/core-list", "drawing id:sep-1 fillStyle #ff0000ff", "nodrawing id:sep-1 fillStyle #ff...", "fail")
+negative("base/base-transition-shader", "log uniform `pageTint`", "log uniform `missingTint`", "fail")
 negative("base/base-nav-page", "prop id:first headerVisible true", "prop id:first headerVisible false", "fail")
 negative("base/base-nav-transition", "listens id:detail onTransitionStart", "listens id:detail onDismissed", "fail")
 negative("base/base-nav-transition", "expect Heard: start false", "expect Heard: start true", "fail")

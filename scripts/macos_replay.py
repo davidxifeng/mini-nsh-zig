@@ -153,7 +153,7 @@ def translate(step):
     if op == "tap" and value.startswith("label:"):
         return "--press-id", "label:" + value[6:].strip('"')
     if op == "log" and value:
-        return "--expect-log", value
+        return ("--expect-log-fragment" if step.get("log_match") == "contains" else "--expect-log"), value
     if op == "absent" and value:
         return "--expect-absent", value
     if op == "tap" and re.fullmatch(r"id:\S+", value):

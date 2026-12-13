@@ -1,8 +1,8 @@
 // Behavior lives here. Applications supply labels, colors and dimensions.
 // Bind only host properties a control actually uses. Never spread children
 // into the view or read their getters twice.
-import { token as themeToken, computed, untracked, windowSize, ROOT_ID, createView, createText, effect, context, signal, cleanup, batch, keymap, createAnimatedValue, reduceMotion } from "nsh";
-import { publishRef, flattenStyle, bindProp, element, prop, insert, slider, each, cond, popup, popupInfo, menuMove, menuTypeahead, resizePanels, splitter, showAlert, scrollbars } from "nsh:rt";
+import { shadersAvailable, token as themeToken, computed, untracked, windowSize, ROOT_ID, createView, createText, effect, context, signal, cleanup, batch, keymap, createAnimatedValue, reduceMotion } from "nsh";
+import { navigationShader, publishRef, flattenStyle, bindProp, element, prop, insert, slider, each, cond, popup, popupInfo, menuMove, menuTypeahead, resizePanels, splitter, showAlert, scrollbars } from "nsh:rt";
 
 function forward(node, props, key) {
   const d = Object.getOwnPropertyDescriptor(props, key);
@@ -609,6 +609,15 @@ export function ResizablePanelGroup(props) {
 export function Dialog(props) {
   const owner = element("region");
   const dismissed = signal(false);
+  // The screen marker belongs to the caller. It outlives the dialog
+  // subtree so that a close can draw the departing pixels backwards.
+  let marker;
+  if ("transitionShader" in props) {
+    marker = createView();
+    prop(marker,"style",{position:"absolute",width:0,height:0});
+    prop(marker,"pointerEvents","none");
+    insert(owner,marker);
+  }
   cond(owner, () => {
     if (props.open !== false) return !dismissed();
     dismissed.set(false);
@@ -639,7 +648,8 @@ export function Dialog(props) {
       insert(layer, shade);
     }
     const popup = root(props);
-    const animation = props.animation ?? "slide";
+    const shader = marker && navigationShader(marker,props.transitionShader,true,reduceMotion() ? null : false);
+    const animation = shader && shadersAvailable() ? "none" : props.animation ?? "slide";
     const backdrop = "backdropClass" in props || "backdropStyle" in props;
     const canSlide = animation==="slide" && backdrop && !reduceMotion();
     const panelStyle = canSlide && flattenStyle(props.style);
@@ -682,6 +692,7 @@ export function Dialog(props) {
 
     cleanup(() => {
       live = false;
+      if (shader && !reduceMotion()) navigationShader(marker,props.transitionShader,true,true);
       if (!presented) disappeared();
     });
     if (animation !== "none" && !reduceMotion()) {
@@ -1549,9 +1560,19 @@ export function NavStack(props) {
       const state = navEntries.get(props.state);
       state.update(items => items.filter(current => current.key !== entry.key));
     };
-    content(page,dismissPage.Provider({value:dismiss,get children() { return props.children(entry.route,index); }}));
+    content(page,dismissPage.Provider({value:{dismiss,entry},get children() { return props.children(entry.route,index); }}));
     return page;
   },true);
+  let previous;
+  effect(() => {
+    const current = entries().at(-1);
+    const from = previous;
+    previous = current;
+    if (!current || current === from) return;
+    const pop = !!from && from.key > current.key;
+    const shader = (pop ? from : current).shader;
+    if (shader) untracked(()=>navigationShader(node,shader,false,!from || reduceMotion() ? null : pop));
+  });
   if ("onChange" in props) {
     let mounted = false;
     effect(() => {
@@ -1587,7 +1608,9 @@ export function NavPage(props) {
   const slots = ["headerLeft","headerTitle","headerRight"].filter(key => key in props);
   const split = slots.length || "header" in props;
   const node = root(props,null,() => split ? {flex:1} : {flex:1,...flattenStyle(props.style)});
-  const dismiss = dismissPage();
+  const page = dismissPage();
+  const dismiss = page?.dismiss;
+  if (page && "transitionShader" in props) effect(()=>{page.entry.shader = props.transitionShader;});
   const options = computed(() => {
     const result = {};
     for (const name in pageDefaults) result[name] = props[name] ?? pageDefaults[name];

@@ -2211,7 +2211,13 @@ declare module "nsh/base" {
     onChange?: (event:NavStackChangeEvent<R>) => void;
   }
   export function NavStack<R>(props:NavStackProps<R>): JSX.Element;
+  interface NavigationShader {
+    source: string;
+    uniforms?: import("nsh").ShaderHostProps["uniforms"];
+    duration?: number;
+  }
   export interface NavPageProps extends ControlProps {
+    transitionShader?: NavigationShader;
     title?: string; header?: JSX.Element; children?: JSX.Element;
     headerLeft?: JSX.Element; headerRight?: JSX.Element; headerTitle?: JSX.Element;
     headerClass?: string; headerStyle?: {backgroundColor?:string; color?:string; tintColor?:string};
@@ -2540,6 +2546,7 @@ declare module "nsh/base" {
   export type SheetDetent = "medium" | "large" | {height:number} | {fraction:number};
   export type DialogOrientation = "portrait" | "portrait-upside-down" | "landscape" | "landscape-left" | "landscape-right";
   export interface DialogProps {
+    transitionShader?: NavigationShader;
     autoFocus?: boolean;
     presentation?: "fullScreen" | "pageSheet" | "formSheet";
     closeOnSwipe?: boolean;

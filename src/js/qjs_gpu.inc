@@ -130,6 +130,9 @@ static int init_webview(JSContext *ctx, JSModuleDef *m) {
 static JSValue js_shader(JSContext *ctx, JSValue self, int argc, JSValue *argv) {
     return gpu_call(ctx, "Shader", argc, argv);
 }
+static JSValue js_navigation_shader(JSContext *ctx, JSValue self, int argc, JSValue *argv) {
+    return gpu_call(ctx, "navigationShader", argc, argv);
+}
 static JSValue js_shader_effect(JSContext *ctx, JSValue self, int argc, JSValue *argv) {
     return gpu_call(ctx, "ShaderEffect", argc, argv);
 }

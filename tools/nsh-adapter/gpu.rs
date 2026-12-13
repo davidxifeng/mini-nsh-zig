@@ -150,7 +150,7 @@ struct Fill {
     dirty: bool,
     samples: Vec<f32>,
     samples_dirty: bool,
-    start: Option<Duration>,
+    start: Option<(Duration, bool)>,
     running: bool,
     transition: bool,
     // Slot order follows the WGSL layout, not JS property order.
@@ -347,21 +347,23 @@ unsafe extern "C" fn set(s: &mut Surface, id: u32, kind: u8, bytes: *const u8, l
             let Ok(bytes) = data.try_into() else {
                 return false;
             };
-            let Ok(duration) = Duration::try_from_secs_f32(f32::from_ne_bytes(bytes) / 1000.)
-            else {
+            let ms = f32::from_ne_bytes(bytes);
+            let Ok(duration) = Duration::try_from_secs_f32(ms.abs() / 1000.) else {
                 return false;
             };
-            fill.start = Some(duration);
-            return true;
-        }
-        if kind == 8 && fill.running && fill.view.set_input_from_frame(device, ShaderInput::From) {
+            fill.start = Some((duration, ms < 0.));
             return true;
         }
         if data.is_empty() {
-            if kind == 8 {
-                return false;
+            if kind == 7 {
+                return true;
             }
-            return true; // Host can now capture without redoing work during device startup.
+            let input = if kind == 8 {
+                ShaderInput::From
+            } else {
+                ShaderInput::To
+            };
+            return fill.running && fill.view.set_input_from_frame(device, input);
         }
         if data.len() < 12 {
             return false;
@@ -540,8 +542,12 @@ extern "C" fn tick(s: &mut Surface, ctx: Ptr, present: Present, emit: Event) -> 
             fill.samples_dirty = false;
         }
         if fill.transition {
-            if let Some(duration) = fill.start.take() {
-                fill.view.start_transition(duration, now);
+            if let Some((duration, reverse)) = fill.start.take() {
+                if reverse {
+                    fill.view.start_transition_backwards(duration, now);
+                } else {
+                    fill.view.start_transition(duration, now);
+                }
                 fill.running = true;
             }
             if !fill.running {
