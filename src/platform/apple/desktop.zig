@@ -15,6 +15,7 @@ export fn nsh_desktop_image(batch: *const core.mount.MountBatch, url: [*]const u
 }
 
 extern fn macos_shell_command(session: *?*anyopaque, surface: *anyopaque, data: [*]const u8, len: usize, ctx: *const Context, answer: Answer, batch: *const core.mount.MountBatch, application: bool) void;
+extern fn macos_shell_flush(session: *anyopaque) void;
 extern fn macos_shell_close(session: *anyopaque) void;
 extern fn macos_shell_test(session: *?*anyopaque, surface: ?*anyopaque, ctx: *const Context, answer: Answer, data: [*]const u8, len: usize, emit: bool) u8;
 extern fn macos_set_menu(session: *?*anyopaque, surface: *anyopaque, kind: u8, data: [*]const u8, len: usize, ctx: *const Context, batch: *const core.mount.MountBatch) void;
@@ -150,6 +151,7 @@ pub const Service = struct {
             self.closePresentation();
             if (self.picker) |picker| macos_picker_cancel(picker);
         }
+        var applied_shell = false;
         // Install the host's mode once per published generation, even if
         // this VM never imports nsh/desktop. Later JS commands take priority.
         if (self.shell == null) {
@@ -159,6 +161,7 @@ pub const Service = struct {
                     inline else => |m| "{\"op\":\"quitMode\",\"mode\":\"" ++ @tagName(m) ++ "\"}",
                 };
                 macos_shell_command(&self.shell, surface, launch.ptr, launch.len, &ctx, Context.reply, batch, true);
+                applied_shell = true;
             };
         }
         for (batch.commands) |cmd| {
@@ -174,6 +177,7 @@ pub const Service = struct {
                 if (self.surface) |surface| {
                     const application = if (batch.assets) |assets| assets.allowsApplication() else true;
                     macos_shell_command(&self.shell, surface, cmd.value.ptr, cmd.value.len, &ctx, Context.reply, batch, application);
+                    applied_shell = true;
                 } else if (cmd.op == .register_shortcut) Context.reply(&ctx, 0, null, 0);
                 continue;
             }
@@ -225,6 +229,9 @@ pub const Service = struct {
                 continue;
             }
             macos_desktop_command(if (self.private) &self.item else null, &self.queue, @backingInt(cmd.op), cmd.value.ptr, cmd.value.len, cmd.extra.ptr, cmd.extra.len, &ctx, Context.reply);
+        }
+        if (applied_shell) {
+            if (self.shell) |shell| macos_shell_flush(shell);
         }
     }
 };

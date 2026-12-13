@@ -11,6 +11,7 @@ typedef NS_ENUM(NSUInteger, NshQuitRequest) { NshQuitNone, NshQuitUser, NshQuitS
 @property(nonatomic,copy) NSString *mode;
 @property(nonatomic) BOOL modeSelected;
 @property(nonatomic) BOOL offscreen, closed, quitting, finished, hidden, mainClosed;
+@property(nonatomic) BOOL applying, pendingLastClose;
 - (void)lastClosed;
 @property(nonatomic) NSUInteger sent, closeSerial, pendingClose;
 @property(nonatomic) BOOL closeAfterPress, askMainClose, askSystem, approveSystem;
@@ -76,6 +77,11 @@ static void shell_press_close(NshShell *shell, NSString *reason) {
 
 @implementation NshShell
 - (void)lastClosed {
+    // Match Core::flush_windows: replacing the last scene within a commit
+    // must not terminate the app. Native close events outside a commit and
+    // the unresponsive-VM fallback still take effect immediately.
+    if (_applying) { _pendingLastClose = YES; return; }
+    if (!_mainClosed || _scenes.count || _quitting || _closed) return;
     if ([_listeners containsObject:@"lastWindowClosed"]) [self emit:@{@"event":@"lastWindowClosed"}];
     if ([_mode isEqual:@"lastWindowClosed"]) [self quit];
 }
@@ -260,6 +266,7 @@ void macos_shell_command(void **owner, NshMacSurface *s, const uint8_t *bytes, s
             ![op isEqual:@"finishClose"] && ![op isEqual:@"finishQuit"]) return;
     }
     NshShell *shell = ensure_shell(owner,s,ctx,answer);
+    shell.applying = YES;
     if (ctx->id) {
         if (!shell.keys) {
             shell.keys = [NshHotkeys new];
@@ -291,6 +298,15 @@ void macos_shell_command(void **owner, NshMacSurface *s, const uint8_t *bytes, s
         }
         [shell.tray configure:cmd batch:batch texts:s->menus.texts ?: default_texts()];
     } else [shell command:cmd];
+}
+
+void macos_shell_flush(void *owner) {
+    NshShell *shell = (__bridge NshShell *)owner;
+    shell.applying = NO;
+    if (shell.pendingLastClose) {
+        shell.pendingLastClose = NO;
+        [shell lastClosed];
+    }
 }
 
 void macos_shell_close(void *owner) {

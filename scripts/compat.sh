@@ -611,6 +611,12 @@ run_case tests/compat/Quit.tsx --press Quit --expect-desktop '{"quit":false}' --
 run_case tests/compat/Quit.tsx --press Timeout --expect-desktop '{"quit":false}' --advance-ms 199 --expect-desktop '{"quit":false}' \
   --advance-ms 1 --expect-desktop '{"quit":true}'
 
+run_case tests/compat/WindowHandoff.tsx --press Begin --expect-text First \
+  --expect-desktop '{"hidden":true,"windows":1,"quit":false}' \
+  --desktop-event '{"event":"trayClick"}' --expect-text Second \
+  --expect-desktop '{"hidden":true,"windows":1,"quit":false}' --expect-text app \
+  --desktop-event '{"event":"closePress","window":"second"}' \
+  --expect-desktop '{"windows":0,"quit":true}' --expect-text "app closed quit"
 run_case tests/compat/Application.tsx \
   --expect-desktop '{"quitMode":"explicit","hidden":false,"quit":false}' \
   --desktop-event '{"event":"lastWindowClosed"}' --expect-desktop '{"hidden":true,"quit":false}' \
