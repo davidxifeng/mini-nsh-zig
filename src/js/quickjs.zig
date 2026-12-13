@@ -2656,6 +2656,17 @@ pub const QuickJsRuntime = struct {
         return bytes.ptr;
     }
 
+    export fn nsh_insets(userdata: ?*anyopaque, keyboard: bool, out: *[4]f32) void {
+        const signals = fromPtr(userdata).core.device.signals.?;
+        if (keyboard) {
+            const frame = signals.keyboard.get();
+            out.* = .{ frame.height, frame.duration, 0, 0 };
+        } else {
+            const area = signals.safe_area.get();
+            out.* = .{ area.top, area.right, area.bottom, area.left };
+        }
+    }
+
     export fn nsh_input_modality(userdata: ?*anyopaque) u8 {
         return @backingInt(fromPtr(userdata).core.modality_signal.?.get());
     }

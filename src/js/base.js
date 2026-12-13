@@ -1,8 +1,8 @@
 // Behavior lives here. Applications supply labels, colors and dimensions.
 // Bind only host properties a control actually uses. Never spread children
 // into the view or read their getters twice.
-import { shadersAvailable, token as themeToken, computed, untracked, windowSize, ROOT_ID, createView, createText, effect, context, signal, cleanup, batch, keymap, createAnimatedValue, reduceMotion } from "nsh";
-import { menuStroke, titleArea, titleRow, navigationShader, publishRef, flattenStyle, bindProp, element, prop, insert, slider, each, cond, popup, popupInfo, menuMove, menuTypeahead, resizePanels, splitter, showAlert, scrollbars } from "nsh:rt";
+import { safeArea, shadersAvailable, token as themeToken, computed, untracked, windowSize, ROOT_ID, createView, createText, effect, context, signal, cleanup, batch, keymap, createAnimatedValue, reduceMotion } from "nsh";
+import { insetsContext, menuStroke, titleArea, titleRow, navigationShader, publishRef, flattenStyle, bindProp, element, prop, insert, slider, each, cond, popup, popupInfo, menuMove, menuTypeahead, resizePanels, splitter, showAlert, scrollbars } from "nsh:rt";
 
 function forward(node, props, key) {
   const d = Object.getOwnPropertyDescriptor(props, key);
@@ -625,6 +625,17 @@ export function ResizablePanelGroup(props) {
   return node;
 }
 
+// A page initially reserves its header. A modal inherits the surface
+// directly, even if it is created inside a page with reported insets.
+function screenInsets(page) {
+  const reported = signal(null);
+  const value = computed(() => reported() ?? (page ? {...safeArea(),top:0} : safeArea()));
+  return {
+    onInsets({top,right,bottom,left}) { reported.set({top,right,bottom,left}); },
+    render(render) { return insetsContext().Provider({value,get children(){return render();}}); },
+  };
+}
+
 // The region owns the dialog, while the native layer belongs to the
 // window. Closing disposes the entire branch, including its key binding.
 export function Dialog(props) {
@@ -690,6 +701,7 @@ export function Dialog(props) {
       closed = true;
       props.onClose?.();
     }
+    const area = screenInsets(false);
     hostControl(popup,{
       get role(){return props.role??"dialog";},
       get animation(){return slidePanel?"fade":animation;},
@@ -700,6 +712,7 @@ export function Dialog(props) {
       get supportedOrientations(){return props.supportedOrientations?.join(", ");},
       get "ios.supportedOrientations"(){return props.ios?.supportedOrientations?.join(", ");}
     },{
+      onInsets:area.onInsets,
       get onOpen(){return props.onOpen && (()=>{presented=true;appeared();});},
       get onClose(){return props.onClose && disappeared;},
       get onDetentChange(){return props.onDetentChange;},
@@ -709,7 +722,7 @@ export function Dialog(props) {
         else attempt("cancel","closeOnEscape");
       }
     });
-    content(popup, props.children);
+    area.render(() => content(popup, props.children));
     insert(layer, popup);
 
     cleanup(() => {
@@ -1603,7 +1616,9 @@ export function NavPage(props) {
   const fields = Object.create(null);
   for (const name in pageDefaults) Object.defineProperty(fields,name,{get:() => options()[name]});
   Object.defineProperty(fields,"headerStyle",{get:() => headerColors(props)});
+  const area = screenInsets(true);
   hostControl(node,fields,{
+    onInsets:area.onInsets,
     get onBackPress() { return props.onBackPress; },
     get onTransitionStart() { return props.onTransitionStart; },
     get onTransitionEnd() { return props.onTransitionEnd; },
@@ -1624,9 +1639,9 @@ export function NavPage(props) {
   if (split) {
     const body = createView();
     bindProp(body,"style",() => ({flex:1,...flattenStyle(props.style)}));
-    content(body,props.children);
+    area.render(() => content(body,props.children));
     insert(node,body);
-  } else content(node,props.children);
+  } else area.render(() => content(node,props.children));
   return node;
 }
 

@@ -56,13 +56,20 @@ pub const Network = struct {
     }
 };
 
+const Edges = @import("ops.zig").Edges;
+pub const Keyboard = struct { height: f32 = 0, duration: f32 = 0 };
+
 pub const Change = union(enum) {
+    safe_area: Edges,
+    keyboard: Keyboard,
     lifecycle: Life,
     wake,
     accent: ?Accent,
     network: Network,
 };
 pub const Snapshot = struct {
+    safe_area: Edges = .{},
+    keyboard: Keyboard = .{},
     lifecycle: Life = .active,
     wakes: u32 = 0,
     accent: ?Accent = null,
@@ -72,6 +79,8 @@ pub const Snapshot = struct {
 pub const State = struct {
     current: Snapshot = .{},
     signals: ?struct {
+        safe_area: reactive.Signal(Edges),
+        keyboard: reactive.Signal(Keyboard),
         lifecycle: reactive.Signal(Life),
         wakes: reactive.Signal(u32),
         accent: reactive.Signal(?Accent),
@@ -80,6 +89,8 @@ pub const State = struct {
 
     pub fn attach(self: *State, graph: *reactive.Graph) !void {
         self.signals = .{
+            .safe_area = try graph.createSignal(Edges, self.current.safe_area),
+            .keyboard = try graph.createSignal(Keyboard, self.current.keyboard),
             .lifecycle = try graph.createSignal(Life, self.current.lifecycle),
             .wakes = try graph.createSignal(u32, self.current.wakes),
             .accent = try graph.createSignal(?Accent, self.current.accent),

@@ -721,6 +721,15 @@ run_case tests/compat/DeviceGeometry.tsx --viewport 599x600 --expect-text 'compa
   --resize 550x610 --pixel-ratio 2 --expect-text 'compact regular 2' --resize 600x599 \
   --expect-text 'regular compact 2' --press Read --expect-text '2 horizontal changes'
 run_case tests/compat/PlatformModules.tsx --viewport 200x180 --expect-absent accessory --expect-frame "after 0 30 200 25"
+run_case tests/compat/Insets.tsx --expect-text "Keyboard 0/0 reads 1" \
+  --device-event '{"safe_area":{"top":10,"right":9,"bottom":8,"left":7}}' \
+  --expect-text "Surface 7/10/9/8" --expect-text "Root 7/10/9/8" --expect-text "Page 7/0/9/8" --expect-text "Modal 7/10/9/8" \
+  --view-event $'Page\tonInsets\t{"top":4,"right":3,"bottom":2,"left":1}' \
+  --view-event $'Modal\tonInsets\t{"top":8,"right":7,"bottom":6,"left":5}' \
+  --expect-text "Page 1/4/3/2" --expect-text "Root 7/10/9/8" --expect-text "Modal 5/8/7/6" \
+  --press-id toggle --press-id toggle --expect-text "Modal 7/10/9/8" --expect-text "Page 1/4/3/2" \
+  --device-event '{"keyboard":{"height":10,"duration":120}}' --device-event '{"keyboard":{"height":10,"duration":120}}' \
+  --expect-text "Keyboard 10/120 reads 2" --device-event '{"keyboard":{"height":10,"duration":90}}' --expect-text "Keyboard 10/90 reads 3"
 run_case tests/compat/Keyboard.tsx --press-id first --expect-text "Changes A." \
   --press-id second --press-id blur --expect-text "Changes AaB." \
   --press-id dismiss --press-id dismiss --expect-text "Changes AaBb." \

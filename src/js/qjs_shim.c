@@ -82,6 +82,8 @@ struct NshQjsRuntime {
     JSClassID signal_class_id;
     JSClassID template_class_id;
     // Borrowed from a provider or captured callback during its synchronous call.
+    JSValue insets_context, insets[2];
+    float insets_value[2][4];
     JSValue scope, menu_handler, popup_handler, shell_handler, url_scheme, notifications;
     JSValue storage_api;
     JSValue channel;
@@ -4225,6 +4227,7 @@ static const JSCFunctionListEntry nsh_rt_module_funcs[] = {
     JS_CFUNC_DEF("sheetSettle", 5, js_sheet_settle),
     JS_CFUNC_DEF("resizePanels", 3, js_resize_panels),
     JS_CFUNC_DEF("displaySnapshot", 0, js_display_snapshot),
+    JS_CFUNC_DEF("insetsContext", 0, js_insets_context),
     JS_CFUNC_DEF("titleArea", 0, js_title_area),
     JS_CFUNC_DEF("titleRow", 4, js_title_row),
     JS_CFUNC_DEF("titleBarInset", 0, js_title_bar_inset),
@@ -4495,6 +4498,7 @@ NshQjsRuntime* qjs_rt_create(const NshJsHostCallbacks* cbs, void* userdata, size
     for (int i = 0; i < NshInputEventCount; i++) rt->input_events[i] = JS_UNDEFINED;
     rt->host_fields = JS_UNDEFINED;
     rt->mount_scrollbars = JS_UNDEFINED;
+    rt->insets_context = rt->insets[0] = rt->insets[1] = JS_UNDEFINED;
     rt->title_area = rt->notifications = rt->url_scheme = rt->shell_handler = rt->popup_handler = rt->menu_handler = rt->splitter_handlers = rt->scroll_handlers = rt->scroll_observers = rt->legacy_scroll_handlers = rt->animate_uniforms = rt->animate_layout = rt->animate_style = rt->animated_views = rt->animation_replies = rt->touch_dispatch = rt->pan_factory = rt->component_event_handlers = rt->ready_handlers = rt->layout_handlers = rt->keymap = rt->gpu = rt->canvas_protos = JS_UNDEFINED;
     rt->cbs = *cbs;
     rt->userdata = userdata;
@@ -4599,6 +4603,9 @@ void qjs_rt_destroy(NshQjsRuntime* rt) {
     JS_FreeValue(rt->ctx, rt->animate_uniforms);
     JS_FreeValue(rt->ctx, rt->animated_views);
     JS_FreeValue(rt->ctx, rt->animation_replies);
+    JS_FreeValue(rt->ctx, rt->insets_context);
+    JS_FreeValue(rt->ctx, rt->insets[0]);
+    JS_FreeValue(rt->ctx, rt->insets[1]);
     JS_FreeValue(rt->ctx, rt->notifications);
     JS_FreeValue(rt->ctx, rt->url_scheme);
     JS_FreeValue(rt->ctx, rt->shell_handler);

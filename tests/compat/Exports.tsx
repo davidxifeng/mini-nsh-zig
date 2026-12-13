@@ -5,6 +5,7 @@ import * as NSH from "nsh";
 const functions = {
   lifecycle: 0, wakeCount: 0, network: 0, accentColor: 0,
   localeSettings: 0, fontScale: 0, setFontScale: 1, horizontalSizeClass: 0, verticalSizeClass: 0, pixelRatio: 0, reservedRegions: 0,
+  safeArea: 0, safeAreaInsets: 0, keyboardFrame: 0,
   registerFont: 1, appInfo: 0, inputModality: 0, fpsEnabled: 0, setFpsEnabled: 1, setFpsMode: 1, perfStats: 0,
   announce: 1, setAccessibilityFocus: 1, reduceMotion: 0, screenReaderEnabled: 0, openUrl: 1, nativeModule: 1, token: 1, colorScheme: 0, setTheme: 1, setColorScheme: 1,
   setSnapToWindowMargin: 1, windowSize: 0, locale: 0, signal: 1, computed: 1, resource: 3, effect: 1, context: 1, batch: 1, untracked: 1,

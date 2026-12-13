@@ -141,6 +141,9 @@ def translate(step):
     # One CLI action per step. Headless::wait_for_gone also polls frames
     # during exit animations. Local --expect-absent remains instantaneous.
     op, _, value = step.get("macos", step["text"]).partition(" ")
+    if op == "keyboard" and re.fullmatch(r"\d+(?:\.\d+)? \d+(?:\.\d+)?", value):
+        height, duration = map(float, value.split())
+        return "--device-event", json.dumps(dict(keyboard=dict(height=height, duration=duration)), allow_nan=False)
     if op == "statusbar" and value:
         fields = value.split()
         if (all(re.fullmatch(r"foreground=(?:light|dark|auto)|(?:hidden|animated)=(?:true|false)", f) for f in fields)

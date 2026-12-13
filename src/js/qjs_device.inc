@@ -33,6 +33,59 @@ static JSValue js_pixel_ratio(JSContext *ctx, JSValue self, int argc, JSValue *a
     return JS_NewFloat64(ctx, nsh_pixel_ratio(get_rt(ctx)->userdata));
 }
 
+extern void nsh_insets(void *, bool, float *);
+
+// Track each independent signal even when its JS object can be reused.
+static JSValue read_insets(JSContext *ctx, bool keyboard) {
+    static const char *const keys[][4] = {{"top","right","bottom","left"},{"height","duration"}};
+    NshQjsRuntime *rt = get_rt(ctx);
+    float values[4];
+    nsh_insets(rt->userdata,keyboard,values);
+    JSValue *cached = &rt->insets[keyboard];
+    if (JS_IsUndefined(*cached) || memcmp(rt->insets_value[keyboard],values,sizeof(values))) {
+        JSValue next = JS_NewObject(ctx);
+        if (JS_IsException(next)) return next;
+        for (int i=0;i<(keyboard ? 2 : 4);i++) {
+            if (JS_SetPropertyStr(ctx,next,keys[keyboard][i],JS_NewFloat64(ctx,values[i])) < 0) {
+                JS_FreeValue(ctx,next);
+                return JS_EXCEPTION;
+            }
+        }
+        JS_FreeValue(ctx,*cached);
+        *cached = next;
+        memcpy(rt->insets_value[keyboard],values,sizeof(values));
+    }
+    return JS_DupValue(ctx,*cached);
+}
+
+static JSValue js_safe_area(JSContext *ctx, JSValue self, int argc, JSValue *argv) {
+    return read_insets(ctx,false);
+}
+static JSValue js_keyboard_frame(JSContext *ctx, JSValue self, int argc, JSValue *argv) {
+    return read_insets(ctx,true);
+}
+
+static JSValue js_insets_context(JSContext *ctx, JSValue self, int argc, JSValue *argv) {
+    NshQjsRuntime *rt = get_rt(ctx);
+    if (JS_IsUndefined(rt->insets_context)) {
+        JSValue root = JS_NewCFunction(ctx,js_safe_area,"safeArea",0);
+        if (JS_IsException(root)) return root;
+        JSValue read = js_nsh_context(ctx,JS_UNDEFINED,1,&root);
+        JS_FreeValue(ctx,root);
+        if (JS_IsException(read)) return read;
+        rt->insets_context = read;
+    }
+    return JS_DupValue(ctx,rt->insets_context);
+}
+
+static JSValue js_safe_area_insets(JSContext *ctx, JSValue self, int argc, JSValue *argv) {
+    JSValue read = js_insets_context(ctx,self,0,NULL);
+    if (JS_IsException(read)) return read;
+    JSValue result = JS_Call(ctx,read,JS_UNDEFINED,0,NULL);
+    JS_FreeValue(ctx,read);
+    return result;
+}
+
 static JSValue js_reserved_regions(JSContext *ctx, JSValue self, int argc, JSValue *argv) {
     // macOS supplies a rectangular content surface, with no embedded occlusions.
     return JS_NewArray(ctx);

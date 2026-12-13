@@ -686,6 +686,7 @@ declare module "nsh" {
   }
   export type SizeClass = "compact" | "regular";
   export interface Bounds extends Point, Size {}
+  export interface Edges { top:number; right:number; bottom:number; left:number }
   export interface ReservedRegion {
     readonly kind: "occlusion" | "division";
     readonly bounds: Bounds;
@@ -1538,6 +1539,9 @@ declare module "nsh" {
   export function fontScale(): number;
   export function setFontScale(scale: number | "system"): void;
   export function pixelRatio(): number;
+  export function safeArea(): Edges;
+  export function safeAreaInsets(): Accessor<Edges>;
+  export function keyboardFrame(): { height: number; duration: number };
   export function reservedRegions(): readonly ReservedRegion[];
   export function windowSize(): Size;
   export function colorScheme(): ColorScheme;
@@ -1625,6 +1629,7 @@ declare module "*.webm" { const asset: string; export default asset; }
 declare module "*?url" { const asset: string; export default asset; }
 
 declare module "nsh/base" {
+  export type { Edges } from "nsh";
   import type { JSX, Style, ViewProps, NodeRef } from "nsh";
   export interface EditorPosition { line: number; column: number }
   export interface EditorRange { start: EditorPosition; end: EditorPosition }
