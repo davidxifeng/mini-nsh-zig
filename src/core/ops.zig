@@ -454,6 +454,7 @@ pub const Style = struct {
     overflow: Overflow = .unspecified,
     user_select: UserSelect = .unspecified,
     z_index: ?i32 = null,
+    has_shadows: bool = false,
     shadows: []const @import("shadow.zig").Layer = &.{},
     gradients: []const @import("gradient.zig").Stop = &.{},
     // Layout

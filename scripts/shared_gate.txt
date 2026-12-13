@@ -52,6 +52,7 @@ base/base-text-view-search
 base/base-time-field
 base/base-time-field-parts
 base/base-toggle
+base/base-token
 base/base-token-steps
 base/base-toolbar
 base/base-tree

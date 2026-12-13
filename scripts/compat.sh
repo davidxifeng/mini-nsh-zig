@@ -1339,7 +1339,9 @@ run_case tests/compat/Utilities/App.tsx --viewport 300x280 \
   --expect-frame "a 8 8 80 40" --expect-style "a backgroundColor #804080ff" --expect-style "a borderRadius 9" \
   --expect-frame "b 8 64 180 36" --expect-style "b backgroundColor #fedcbaff" --expect-frame "c 8 116 8 8" --expect-style "type fontSize 20" \
   --expect-style "type fontFamily Georgia" --expect-style 'span:"Theme" fontFamily Georgia' --expect-style 'span:"Nested" fontFamily Menlo' \
-  --press-id a --expect-frame "c 8 116 32 32" --expect-style "c backgroundColor #136712ff"
+  --expect-style "effects boxShadow inset 0 1 1 0 #0000000d, inset 0 0 0 2 #ffffffff, 0 0 0 1 #ffffffff, 0 0 0 3 #101010ff, 0 1 3 0 #ff000033, 0 1 2 -1 #ff000033" \
+  --expect-style "override boxShadow 1 2 0 0 #000000ff" --press-id a --expect-frame "c 8 116 32 32" \
+  --expect-style "c backgroundColor #136712ff" --expect-no-style "effects boxShadow" --expect-no-style "override boxShadow"
 run_case tests/compat/Theme/App.tsx --expect-text 'dark #bbeeeedd 8' --press-id toggle \
   --expect-text 'light #330000ff 8' --press-id set --expect-text 'light #a0b1c2ff 13' \
   --expect-text '#bbeeeedd true' --press-id restore --expect-text 'light #330000ff 8'

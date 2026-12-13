@@ -100,3 +100,83 @@ test "layered CSS shadows keep functional colors intact and reject partial lists
     try expect(parse("1 2 3 4 5", &layers) == null);
     try expect(parse("0 0 1px, 0 0 2px", layers[0..1]) == null);
 }
+
+// Keep the Tailwind scale indices and paint overrides in the template.
+// Only expand them for a changed mount, in CSS order (front to back).
+pub const Size = enum(u8) { none, @"2xs", xs, sm, md, lg, xl, @"2xl", default };
+pub const Tint = struct {
+    rgba: u32 = 0,
+    mode: enum(u8) { unset, fixed, current } = .unset,
+
+    pub fn resolve(t: Tint, fallback: u32, current: u32) u32 {
+        return switch (t.mode) {
+            .unset => fallback,
+            .fixed => t.rgba,
+            .current => multiply(current, @truncate(t.rgba)),
+        };
+    }
+    pub fn multiply(c: u32, alpha: u8) u32 {
+        return (c & 0xffffff00) | ((c & 255) * alpha + 127) / 255;
+    }
+};
+pub const Preset = struct {
+    tint: Tint = .{},
+    size: Size = .none,
+    alpha: ?u8 = null,
+
+    pub fn paint(p: Preset, original: u32, current: u32) u32 {
+        const c = p.tint.resolve(original, current);
+        const a = p.alpha orelse return c;
+        return if (p.tint.mode == .unset) (c & 0xffffff00) | a else Tint.multiply(c, a);
+    }
+};
+
+pub const Classes = struct {
+    shadow: Preset = .{},
+    inner: Preset = .{},
+    ring: ?f32 = null,
+    offset: f32 = 0,
+    inset: ?f32 = null,
+    ring_color: Tint = .{},
+    offset_color: Tint = .{},
+    inset_color: Tint = .{},
+    ring_inset: bool = false,
+
+    pub fn active(c: *const Classes) bool {
+        return c.ring != null or c.inset != null or c.shadow.size != .none or c.inner.size != .none;
+    }
+    const Entry = struct { f32, f32, f32, u8 };
+    pub const Buffer = [6]Layer;
+    fn push(buffer: *Buffer, n: *usize, inset: bool, y: f32, blur: f32, spread: f32, rgba: u32) void {
+        buffer[n.*] = .{ .inset = @intFromBool(inset), .y = y, .blur = blur, .spread = spread, .current = 0 };
+        std.mem.writeInt(u32, &buffer[n.*].rgba, rgba, .big);
+        n.* += 1;
+    }
+    pub fn layers(c: *const Classes, current: u32, buffer: *Buffer) []const Layer {
+        var n: usize = 0;
+        const inner: ?Entry = switch (c.inner.size) {
+            .@"2xs" => .{ 1, 0, 0, 13 },
+            .xs => .{ 1, 1, 0, 13 },
+            .sm => .{ 2, 4, 0, 13 },
+            else => null,
+        };
+        if (inner) |l| push(buffer, &n, true, l[0], l[1], 0, c.inner.paint(l[3], current));
+        if (c.inset) |w| push(buffer, &n, true, 0, 0, w, c.inset_color.resolve(current, current));
+        if (c.ring) |w| {
+            if (c.offset > 0) push(buffer, &n, c.ring_inset, 0, 0, c.offset, c.offset_color.resolve(0xffffffff, current));
+            push(buffer, &n, c.ring_inset, 0, 0, c.offset + w, c.ring_color.resolve(current, current));
+        }
+        const entries: []const Entry = switch (c.shadow.size) {
+            .none => &.{},
+            .@"2xs" => &.{.{ 1, 0, 0, 13 }},
+            .xs => &.{.{ 1, 2, 0, 13 }},
+            .sm, .default => &.{ .{ 1, 3, 0, 26 }, .{ 1, 2, -1, 26 } },
+            .md => &.{ .{ 4, 6, -1, 26 }, .{ 2, 4, -2, 26 } },
+            .lg => &.{ .{ 10, 15, -3, 26 }, .{ 4, 6, -4, 26 } },
+            .xl => &.{ .{ 20, 25, -5, 26 }, .{ 8, 10, -6, 26 } },
+            .@"2xl" => &.{.{ 25, 50, -12, 64 }},
+        };
+        for (entries) |l| push(buffer, &n, false, l[0], l[1], l[2], c.shadow.paint(l[3], current));
+        return buffer[0..n];
+    }
+};

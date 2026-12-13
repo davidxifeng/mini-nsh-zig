@@ -227,6 +227,20 @@ const Node = struct {
         self.state_mask ^= bit;
     }
 
+    const Shadow = @import("shadow.zig");
+    fn setClasses(self: *Node, parsed: tailwind.ParsedClasses) void {
+        const old = if (self.class_parsed) |*c| &c.shadows else &Shadow.Classes{};
+        if (!self.style.has_shadows and (old.active() or parsed.shadows.active()) and
+            !std.meta.eql(old.*, parsed.shadows)) self.shadows_dirty = true;
+        self.class_parsed = parsed;
+    }
+
+    pub fn shadowLayers(self: *const Node, buf: *Shadow.Classes.Buffer) []const Shadow.Layer {
+        if (self.style.has_shadows or self.style.shadows.len != 0) return self.style.shadows;
+        if (self.class_parsed) |*c| return c.shadows.layers(self.last_text_color.rgba(), buf);
+        return &.{};
+    }
+
     pub fn resolveVisual(self: *const Node, color: *ops.Color) ops.VisualStyle {
         var out = ops.VisualStyle{
             .backdrop = self.style.backdrop,
@@ -656,7 +670,7 @@ pub const Core = struct {
             }
             if (value & mask == parsed.variant_value and width >= parsed.min_width and width < parsed.max_width) continue;
             const old_space = parsed.space;
-            node.class_parsed = tailwind.parseForWidth(binding.value_ptr.*, &self.theme, value, width);
+            node.setClasses(tailwind.parseForWidth(binding.value_ptr.*, &self.theme, value, width));
             try self.applyEffectiveStyle(node.id, items);
             if (!std.meta.eql(old_space, node.class_parsed.?.space)) {
                 try self.spaceChildren(node, node.class_parsed.?.space.set != 0, true, items);
@@ -671,7 +685,7 @@ pub const Core = struct {
             const id = binding.key_ptr.*;
             const node = self.getNodeMut(id) orelse continue;
             const old_space = node.class_parsed.?.space;
-            node.class_parsed = tailwind.parseForWidth(binding.value_ptr.*, &self.theme, 0, self.viewportOf(node).w);
+            node.setClasses(tailwind.parseForWidth(binding.value_ptr.*, &self.theme, 0, self.viewportOf(node).w));
             if (!std.meta.eql(old_space, node.class_parsed.?.space)) {
                 node.children_dirty = true;
                 node.space_dirty = true;
@@ -1954,7 +1968,7 @@ pub const Core = struct {
                 .taffy_id = if (as_span) 0 else self.taffy.newLeaf(style, id, tag == .text),
                 .style = style,
                 .inline_style = inl,
-                .shadows_dirty = style.shadows.len != 0,
+                .shadows_dirty = style.shadows.len != 0 or (!style.has_shadows and classes != null and classes.?.shadows.active()),
                 .gradients_dirty = style.gradients.len != 0,
                 .class_parsed = classes,
                 .interaction = .{ .disabled = src.disabled },
@@ -2326,7 +2340,7 @@ pub const Core = struct {
                 defer if (prior) |old| old.freeLayers(self.alloc);
                 const layers = if (prior) |old| old.shadows else &.{};
                 const stops = if (prior) |old| old.gradients else &.{};
-                if (!std.mem.eql(u8, std.mem.sliceAsBytes(layers), std.mem.sliceAsBytes(ss.style.shadows)))
+                if (node.style.has_shadows != ss.style.has_shadows or !std.mem.eql(u8, std.mem.sliceAsBytes(layers), std.mem.sliceAsBytes(ss.style.shadows)))
                     node.shadows_dirty = true;
                 if (!std.mem.eql(u8, std.mem.sliceAsBytes(stops), std.mem.sliceAsBytes(ss.style.gradients)))
                     node.gradients_dirty = true;
@@ -2344,7 +2358,7 @@ pub const Core = struct {
                     node.children_dirty = true;
                     node.space_dirty = true;
                 }
-                node.class_parsed = parsed;
+                node.setClasses(parsed);
                 try self.applyEffectiveStyle(sc.id, items);
             },
             .set_state_style => |st_op| {
@@ -3648,6 +3662,12 @@ pub const Core = struct {
             if (ls.outer != null) resolved_visual.overflow = .hidden;
         }
         if (!node.last_text_color.eql(color)) {
+            if (node.style.shadows.len != 0) {
+                for (node.style.shadows) |layer| if (layer.current != 0) {
+                    node.shadows_dirty = true;
+                    break;
+                };
+            } else if (!node.style.has_shadows and node.class_parsed != null and node.class_parsed.?.shadows.active()) node.shadows_dirty = true;
             node.last_text_color = color;
             if (node.tag == .text) node.text_dirty = true;
             if (node.tag == .input) node.input_style_dirty = true;
@@ -3683,14 +3703,15 @@ pub const Core = struct {
             node.animation_set = play;
             node.animation_dirty = false;
         }
-        const visual_changed = node.visual_dirty or (if (node.last_visual) |lv| !lv.eql(resolved_visual) else true);
+        const visual_changed = node.shadows_dirty or node.visual_dirty or (if (node.last_visual) |lv| !lv.eql(resolved_visual) else true);
         if (visual_changed) {
             node.visual_dirty = false;
             if (node.gradients_dirty or node.shadows_dirty or node.last_visual == null or !node.last_visual.?.eql(resolved_visual)) {
                 // The mount batch crosses threads. Copy layers only on a
                 // changed declaration, independent of hover and opacity.
                 try items.ensureUnusedCapacity(self.alloc, 1);
-                const layers = if (node.shadows_dirty) try self.alloc.dupe(@import("shadow.zig").Layer, node.style.shadows) else null;
+                var buffer: @import("shadow.zig").Classes.Buffer = undefined;
+                const layers = if (node.shadows_dirty) try self.alloc.dupe(@import("shadow.zig").Layer, node.shadowLayers(&buffer)) else null;
                 errdefer if (layers) |list| self.alloc.free(list);
                 const stops = if (node.gradients_dirty) try self.alloc.dupe(@import("gradient.zig").Stop, node.style.gradients) else null;
                 if (stops != null or layers != null) {
@@ -4121,12 +4142,6 @@ pub const Core = struct {
                 break;
             };
         }
-        if (merged.shadows.len != 0 and !merged.text_color.eql(old_style.text_color)) {
-            for (merged.shadows) |layer| if (layer.current != 0) {
-                node.shadows_dirty = true;
-                break;
-            };
-        }
         if (old_style.animation_preset != merged.animation_preset or
             (old_style.keyframes != merged.keyframes and (old_style.keyframes == null or merged.keyframes == null or
                 !std.meta.eql(old_style.keyframes.?.*, merged.keyframes.?.*))))
@@ -4201,6 +4216,7 @@ fn mergeInlineStyle(base: ops.Style, inl: ops.Style) ops.Style {
     var out = base;
     const def = ops.Style{};
     out.backdrop.merge(inl.backdrop);
+    out.has_shadows = inl.has_shadows;
     out.shadows = inl.shadows;
     out.gradients = inl.gradients;
     out.keyframes = inl.keyframes;

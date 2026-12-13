@@ -2008,7 +2008,8 @@ pub const QuickJsRuntime = struct {
             style.explicit_shrink = true;
         }
         if (js_st.has_gradients != 0) style.gradients = if (js_st.gradients) |ptr| ptr[0..js_st.gradient_count] else &.{};
-        if (js_st.has_shadows != 0) style.shadows = if (js_st.shadows) |ptr| ptr[0..js_st.shadow_count] else &.{};
+        style.has_shadows = js_st.has_shadows != 0;
+        if (style.has_shadows) style.shadows = if (js_st.shadows) |ptr| ptr[0..js_st.shadow_count] else &.{};
         if (js_st.has_z_index != 0) style.z_index = js_st.z_index;
         if (js_st.user_select != 0) style.user_select = @fromBackingInt(js_st.user_select);
         if (js_st.overflow != 0) style.overflow = @fromBackingInt(js_st.overflow);

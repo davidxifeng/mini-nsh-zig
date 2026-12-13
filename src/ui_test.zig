@@ -1331,6 +1331,25 @@ pub const Plan = struct {
                         } else if (mode == .unspecified or !std.mem.eql(u8, args.next() orelse return error.InvalidStyleCheck, @tagName(mode)) or args.next() != null) return error.StyleMismatch;
                         continue;
                     }
+                    if (std.mem.eql(u8, name, "boxShadow")) {
+                        const expected = std.mem.trim(u8, selector[sep + 1 ..][args.index..], " ");
+                        if ((expected.len == 0) != (step == .expect_no_style)) return error.InvalidStyleCheck;
+                        const view = eng.core.getNode(node).?;
+                        var buffer: core.shadow.Classes.Buffer = undefined;
+                        var buf: [4096]u8 = undefined;
+                        var out = std.Io.Writer.fixed(&buf);
+                        for (view.shadowLayers(&buffer), 0..) |layer, i| {
+                            if (i > 0) try out.writeAll(", ");
+                            if (layer.inset != 0) try out.writeAll("inset ");
+                            const rgba = if (layer.current != 0) view.last_text_color.rgba() else std.mem.readInt(u32, &layer.rgba, .big);
+                            try out.print("{d} {d} {d} {d} #{x:0>8}", .{ layer.x, layer.y, layer.blur, layer.spread, rgba });
+                        }
+                        if (!std.mem.eql(u8, expected, out.buffered())) {
+                            std.debug.print("[test] expected {s}, got '{s}'\n", .{ label, out.buffered() });
+                            return error.StyleMismatch;
+                        }
+                        continue;
+                    }
                     if (std.mem.eql(u8, name, "transform") or std.mem.eql(u8, name, "transformOrigin") or std.mem.eql(u8, name, "backfaceVisibility")) {
                         const expected = std.mem.trim(u8, selector[sep + 1 ..][args.index..], " ");
                         if ((expected.len == 0) != (step == .expect_no_style)) return error.InvalidStyleCheck;

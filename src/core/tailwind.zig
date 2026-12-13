@@ -6,6 +6,7 @@
 const std = @import("std");
 const ops = @import("ops.zig");
 
+const shadow = @import("shadow.zig");
 const Theme = @import("theme.zig").Theme;
 
 // Lower half for a node, upper half for the nearest group. The mask
@@ -140,6 +141,7 @@ pub const ParsedClasses = struct {
     variant_value: u64 = 0,
     group: bool = false,
     uses_theme: bool = false,
+    shadows: shadow.Classes = .{},
     transforms: @import("transform.zig").Classes = .{},
     style: ops.Style = .{},
     states: [4]?ops.StateStyle = .{ null, null, null, null },
@@ -403,6 +405,47 @@ fn sideBorder(resolver: Resolver, sides: *ops.BorderSides, token: []const u8) bo
     return true;
 }
 
+fn alphaModifier(s: []const u8) ?u8 {
+    const value = if (s.len > 2 and s[0] == '[' and s[s.len - 1] == ']')
+        std.fmt.parseFloat(f32, s[1 .. s.len - 1]) catch return null
+    else
+        (std.fmt.parseFloat(f32, s) catch return null) / 100;
+    if (!std.math.isFinite(value) or value < 0 or value > 1) return null;
+    return @intFromFloat(@round(value * 255));
+}
+fn tint(r: Resolver, name: []const u8) ?shadow.Tint {
+    if (std.mem.eql(u8, name, "current")) return .{ .mode = .current, .rgba = 255 };
+    if (std.mem.cutPrefix(u8, name, "current/")) |alpha| return .{ .mode = .current, .rgba = alphaModifier(alpha) orelse return null };
+    return .{ .mode = .fixed, .rgba = (r.color(name) orelse return null).rgba() };
+}
+fn presetToken(r: Resolver, p: *shadow.Preset, arg: []const u8, inner: bool) void {
+    const pair = std.mem.cut(u8, arg, "/");
+    if (std.meta.stringToEnum(shadow.Size, if (pair) |parts| parts[0] else arg)) |size| {
+        if (size == .default or (inner and @backingInt(size) > @backingInt(shadow.Size.sm))) return;
+        if (pair) |parts| p.alpha = alphaModifier(parts[1]) orelse return;
+        p.size = size;
+    } else p.tint = tint(r, arg) orelse return;
+}
+fn shadowToken(r: Resolver, c: *shadow.Classes, token: []const u8) bool {
+    const eq = std.mem.eql;
+    if (eq(u8, token, "ring")) c.ring = 1 else if (eq(u8, token, "inset-ring")) c.inset = 1 else if (eq(u8, token, "ring-inset")) c.ring_inset = true else if (eq(u8, token, "shadow")) c.shadow.size = .default else if (std.mem.cutPrefix(u8, token, "shadow-")) |s| {
+        presetToken(r, &c.shadow, s, false);
+    } else if (std.mem.cutPrefix(u8, token, "inset-shadow-")) |s| {
+        presetToken(r, &c.inner, s, true);
+    } else {
+        inline for (.{ "inset-ring-", "ring-offset-", "ring-" }, .{ "inset", "offset", "ring" }) |prefix, key| {
+            if (std.mem.cutPrefix(u8, token, prefix)) |arg| {
+                if (r.length(arg) orelse if (std.fmt.parseInt(u16, arg, 10)) |v| @as(?f32, @floatFromInt(v)) else |_| null) |w| {
+                    @field(c, key) = w;
+                } else @field(c, key ++ "_color") = tint(r, arg) orelse return true;
+                return true;
+            }
+        }
+        return false;
+    }
+    return true;
+}
+
 fn transformToken(r: Resolver, out: *@import("transform.zig").Classes, token: []const u8) bool {
     const negative = token[0] == '-';
     const key = if (negative) token[1..] else token;
@@ -473,6 +516,7 @@ fn transformToken(r: Resolver, out: *@import("transform.zig").Classes, token: []
 fn applyBaseToken(resolver: Resolver, out: *ParsedClasses, tok: []const u8) void {
     if (tok.len > 7 and (tok[0] == 's' or tok[0] == '-') and out.space.parse(resolver, tok)) return;
     if (outlineToken(resolver, &out.style.outline, tok)) return;
+    if (tok.len >= 4 and (tok[0] == 'r' or tok[0] == 's' or tok[0] == 'i') and shadowToken(resolver, &out.shadows, tok)) return;
     if (tok.len >= 6 and switch (tok[0]) {
         '-', 't', 'r', 's', 'o', 'p', 'b' => true,
         else => false,
