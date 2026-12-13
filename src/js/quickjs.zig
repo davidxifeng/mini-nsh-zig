@@ -340,6 +340,18 @@ export fn nsh_transition_parse(spec: *core.transition.Spec, field: u8, str: [*]c
     spec.parse(field, str[0..len]);
 }
 
+export fn nsh_parse_font_arg(src: [*]const u8, len: usize, variant: bool) i32 {
+    if (variant) return core.font_features.variant(src[0..len]) orelse return -1;
+    return core.font_features.parse(src[0..len]) orelse return -1;
+}
+
+export fn nsh_font_no_kern(key: u16) bool {
+    return core.font_features.noKern(key);
+}
+export fn nsh_font_settings(key: u16, mask: u8, out: [*]core.font_features.Entry) usize {
+    return core.font_features.effective(key, mask, out);
+}
+
 export fn nsh_parse_filters(src: [*]const u8, len: usize, out: [*]core.filter.Filter, cap: usize) usize {
     return core.filter.parse(src[0..len], out[0..cap]) orelse 0;
 }

@@ -318,6 +318,9 @@ run_case tests/compat/Windows/Drag.tsx --viewport 320x260 \
   --press-id launch --expect-id pet --expect-drag "id:pet no 210 20" --expect-drag "id:pet yes 15 90" \
   --expect-drag "id:pet no 80 130" --press-id inherit --expect-drag "yes 30 60" --expect-drag "id:pet yes 110 60" \
   --expect-prop "pet-close desktop.windowControl none" --expect-drag "id:pet yes 80 130" --expect-drag "yes 80 130"
+run_case tests/compat/FontFeatures.tsx --expect-style 'numbers fontVariant small-caps, oldstyle-nums, tabular-nums' \
+  --expect-style 'span:"money" fontVariant tabular-nums' --expect-style 'span:"figures" fontVariant proportional-nums' \
+  --press-id check --await-shown '80 styled' --press-id reset --press-id check --await-shown '80 reset'
 run_case tests/compat/FittedText.tsx --expect-style 'title fontSize 10' --expect-text 'small true' \
   --press-id wide --expect-style 'title fontSize 20' --expect-text 'small false' \
   --press-id wide --expect-style 'title fontSize 10' --press-id fit --expect-style 'title fontSize 20'

@@ -12,7 +12,8 @@
 
 typedef struct {
     uint32_t size_bits, family, revision;
-    uint8_t bold;
+    uint16_t features;
+    uint8_t variant, bold;
     uint8_t used;
     CTFontRef font;
 } FontCacheEntry;
@@ -21,15 +22,43 @@ static pthread_mutex_t g_font_cache_mu = PTHREAD_MUTEX_INITIALIZER;
 static FontCacheEntry g_font_cache[FONT_CACHE_CAP];
 static size_t g_font_cache_next = 0;
 
-static CTFontRef copy_cached_font(float font_size, uint8_t bold, uint32_t family) {
+CTFontRef nsh_copy_feature_font(CTFontRef font, uint16_t key, uint8_t variant) {
+    NshFontFeature features[107];
+    size_t count = nsh_font_settings(key,variant,features);
+    if (!count) return NULL;
+    CFMutableArrayRef list = CFArrayCreateMutable(NULL,count,&kCFTypeArrayCallBacks);
+    const void *keys[] = {kCTFontOpenTypeFeatureTag,kCTFontOpenTypeFeatureValue};
+    for (size_t i=0; i<count; ++i) {
+        CFStringRef tag = CFStringCreateWithBytes(NULL,features[i].tag,4,kCFStringEncodingASCII,false);
+        CFNumberRef number = CFNumberCreate(NULL,kCFNumberSInt32Type,&features[i].value);
+        const void *values[] = {tag,number};
+        CFDictionaryRef pair = CFDictionaryCreate(NULL,keys,values,2,&kCFTypeDictionaryKeyCallBacks,&kCFTypeDictionaryValueCallBacks);
+        CFArrayAppendValue(list,pair);
+        CFRelease(pair);
+        CFRelease(tag);
+        CFRelease(number);
+    }
+    const void *field = kCTFontFeatureSettingsAttribute;
+    const void *value = list;
+    CFDictionaryRef attrs = CFDictionaryCreate(NULL,&field,&value,1,&kCFTypeDictionaryKeyCallBacks,&kCFTypeDictionaryValueCallBacks);
+    CTFontDescriptorRef desc = CTFontDescriptorCreateWithAttributes(attrs);
+    CTFontRef styled = CTFontCreateCopyWithAttributes(font,0,NULL,desc);
+    CFRelease(desc);
+    CFRelease(attrs);
+    CFRelease(list);
+    return styled;
+}
+
+static CTFontRef copy_cached_font(float font_size, uint8_t bold, uint32_t family, uint16_t features,uint8_t variant) {
     uint32_t revision = family ? nsh_font_revision() : 0;
     uint32_t size_bits = 0;
     memcpy(&size_bits, &font_size, sizeof(size_bits));
-    uint8_t b = bold; // bit 0 is weight, bit 1 selects the monospace face
+    uint8_t b = bold; // bit 0 is weight, bit 1 selects the monospace face, bit 2 italic
 
     pthread_mutex_lock(&g_font_cache_mu);
     for (size_t i = 0; i < FONT_CACHE_CAP; i++) {
         if (g_font_cache[i].used && g_font_cache[i].size_bits == size_bits && g_font_cache[i].bold == b &&
+            g_font_cache[i].features == features && g_font_cache[i].variant == variant &&
             g_font_cache[i].family == family && g_font_cache[i].revision == revision) {
             // Another rendering thread may evict this slot after unlock.
             CTFontRef hit = CFRetain(g_font_cache[i].font);
@@ -40,12 +69,22 @@ static CTFontRef copy_cached_font(float font_size, uint8_t bold, uint32_t family
     CTFontRef created = family ? nsh_copy_family_font(family,font_size,b & 1) : NULL;
     if (!created) created = (b & 2) ? CTFontCreateWithName((b & 1) ? CFSTR("Menlo-Bold") : CFSTR("Menlo"), font_size, NULL)
         : CTFontCreateUIFontForLanguage(
-        b ? kCTFontUIFontEmphasizedSystem : kCTFontUIFontSystem,
+        (b & 1) ? kCTFontUIFontEmphasizedSystem : kCTFontUIFontSystem,
         (CGFloat)font_size,
         NULL
     );
     if (created != NULL) {
+        if (b & 4) {
+            CTFontRef italic = CTFontCreateCopyWithSymbolicTraits(created,0,NULL,kCTFontItalicTrait,kCTFontItalicTrait);
+            if (italic) { CFRelease(created); created = italic; }
+        }
+        if (features || variant) {
+            CTFontRef styled = nsh_copy_feature_font(created,features,variant);
+            if (styled) { CFRelease(created); created = styled; }
+        }
         size_t slot = g_font_cache_next;
+        g_font_cache[slot].features = features;
+        g_font_cache[slot].variant = variant;
         g_font_cache_next = (g_font_cache_next + 1) % FONT_CACHE_CAP;
         if (g_font_cache[slot].used && g_font_cache[slot].font != NULL) {
             CFRelease(g_font_cache[slot].font);
@@ -76,7 +115,7 @@ static CFAttributedStringRef create_attr_string(
     float font_size,
     uint8_t bold,
     CGColorRef color_ref,
-    uint32_t family
+    const NshParagraph *paragraph
 ) {
     CFStringRef cf_str = NULL;
     BOOL release_str = NO;
@@ -96,7 +135,8 @@ static CFAttributedStringRef create_attr_string(
         cf_str = CFSTR("");
     }
 
-    CTFontRef font = copy_cached_font(font_size, bold, family);
+    CTFontRef font = copy_cached_font(font_size,bold,paragraph ? paragraph->family : 0,
+                                      paragraph ? paragraph->features : 0,paragraph ? paragraph->variant : 0);
 
     CFMutableDictionaryRef attrs = CFDictionaryCreateMutable(
         kCFAllocatorDefault,

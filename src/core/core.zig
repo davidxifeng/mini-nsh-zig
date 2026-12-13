@@ -1896,7 +1896,9 @@ pub const Core = struct {
         // Tokens, selection and paint do not affect line breaking.
         for (runs) |run| {
             h0.update(std.mem.asBytes(&run.end));
-            h0.update(&.{@truncate(run.flags & 11)});
+            h0.update(std.mem.asBytes(&@as(u32, run.flags & (11 | 512))));
+            h0.update(std.mem.asBytes(&run.features));
+            h0.update(&.{run.variant});
             h0.update(std.mem.asBytes(&run.family));
             h0.update(std.mem.asBytes(&run.size));
             h0.update(std.mem.asBytes(&run.line_height));
@@ -1908,7 +1910,8 @@ pub const Core = struct {
             h0.update(std.mem.asBytes(&paragraph.line_height));
             h0.update(std.mem.asBytes(&paragraph.tracking));
             h0.update(std.mem.asBytes(&paragraph.indent));
-            h0.update(&.{ paragraph.mono, @backingInt(paragraph.overflow) });
+            h0.update(std.mem.asBytes(&paragraph.features));
+            h0.update(&.{ paragraph.mono, @backingInt(paragraph.overflow), paragraph.variant, paragraph.italic });
         }
         h0.update(std.mem.asBytes(&fs_bits));
         h0.update(&.{ bold_byte, has_mw });
@@ -4146,6 +4149,7 @@ pub const Core = struct {
         }
         if (style.explicit_display and style.display == .flex and !style.explicit_direction and
             (classes == null or !classes.?.has_flex_direction)) style.flex_direction = .row;
+        style.paragraph.italic = @intFromBool(style.italic orelse false);
         if (style.tracking_em) {
             style.paragraph.tracking *= style.font_size;
             if (!std.math.isFinite(style.paragraph.tracking)) style.paragraph.tracking = 0;

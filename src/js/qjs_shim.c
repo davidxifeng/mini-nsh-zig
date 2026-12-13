@@ -897,6 +897,31 @@ static bool text_length(JSContext *ctx, JSValue obj, const char *key, float *out
     return true;
 }
 
+static int font_argument(JSContext *ctx, JSValue value, bool variant) {
+    extern int32_t nsh_parse_font_arg(const char *,size_t,bool);
+    size_t len;
+    const char *s = JS_IsString(value) ? JS_ToCStringLen(ctx,&len,value) : NULL;
+    if (!s) return -1;
+    int result = nsh_parse_font_arg(s,len,variant);
+    JS_FreeCString(ctx,s);
+    return result;
+}
+
+static int font_variant(JSContext *ctx, JSValue value) {
+    if (!JS_IsArray(value)) return font_argument(ctx,value,true);
+    int64_t count;
+    if (JS_GetLength(ctx,value,&count) < 0 || count > UINT32_MAX) return -1;
+    int mask = 0;
+    for (uint32_t i=0; i<count; i++) {
+        JSValue item = JS_GetPropertyUint32(ctx,value,i);
+        int part = font_argument(ctx,item,true);
+        JS_FreeValue(ctx,item);
+        if (part < 0) return -1;
+        mask |= part;
+    }
+    return mask;
+}
+
 static void parse_paragraph(JSContext *ctx, JSValue obj, NshJsStyle *st) {
     static const char *const horizontal[] = {"auto","left","center","right","justify","start","end",NULL};
     static const char *const vertical[] = {"top","center","bottom","auto",NULL};
@@ -933,6 +958,14 @@ static void parse_paragraph(JSContext *ctx, JSValue obj, NshJsStyle *st) {
         }
     }
     JS_FreeValue(ctx, family);
+    JSValue variant = JS_GetPropertyStr(ctx,obj,"fontVariant");
+    int bits = font_variant(ctx,variant);
+    if (bits >= 0) { p->variant = bits; st->paragraph_mask |= 1024; }
+    JS_FreeValue(ctx,variant);
+    JSValue settings = JS_GetPropertyStr(ctx,obj,"fontFeatureSettings");
+    int key = font_argument(ctx,settings,false);
+    if (key >= 0) { p->features = key; st->paragraph_mask |= 512; }
+    JS_FreeValue(ctx,settings);
 }
 
 extern size_t nsh_parse_shadows(const char *,size_t,NshShadow *,size_t);

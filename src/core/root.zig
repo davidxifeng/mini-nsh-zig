@@ -1,3 +1,4 @@
+pub const font_features = @import("font_features.zig");
 pub const perf = @import("perf.zig");
 pub const assets = @import("assets.zig");
 pub const animation = @import("animation.zig");

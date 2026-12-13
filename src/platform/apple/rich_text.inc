@@ -31,6 +31,12 @@ static NSAttributedString *rich_string(const char *bytes, size_t len, const NshT
                 font.fontDescriptor.symbolicTraits | NSFontDescriptorTraitItalic];
             if (italic) font = [NSFont fontWithDescriptor:italic size:pt] ?: font;
         }
+        uint16_t features = flags & NSH_RESOLVED ? run->features : paragraph->features;
+        uint8_t variant = flags & NSH_RESOLVED ? run->variant : paragraph->variant;
+        if (features || variant) {
+            NSFont *styled = CFBridgingRelease(nsh_copy_feature_font((__bridge CTFontRef)font,features,variant));
+            if (styled) font = styled;
+        }
         NSMutableDictionary *attrs = [@{NSFontAttributeName:font} mutableCopy];
         if (color) {
             attrs[NSForegroundColorAttributeName] = flags & NSH_COLOR ? run_color(run->color) : color;
@@ -40,7 +46,7 @@ static NSAttributedString *rich_string(const char *bytes, size_t len, const NshT
             if (run->link) attrs[NSLinkAttributeName] = @(run->link);
             if (flags & NSH_SELECTABLE) attrs[@"nsh.selectable"] = @YES;
         }
-        if (run->tracking != 0) attrs[NSKernAttributeName] = @(run->tracking);
+        if (run->tracking != 0 || (features && nsh_font_no_kern(features))) attrs[NSKernAttributeName] = @(run->tracking);
         if (run->line_height > 0 || paragraph->horizontal || paragraph->indent) {
             NSMutableParagraphStyle *para = [[NSMutableParagraphStyle alloc] init];
             para.firstLineHeadIndent = paragraph->indent;

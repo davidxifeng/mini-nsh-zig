@@ -862,6 +862,12 @@ fn applyBaseToken(resolver: Resolver, out: *ParsedClasses, tok: []const u8) void
         out.style.paragraph.overflow = .clip;
     } else if (std.mem.eql(u8, tok, "text-ellipsis")) {
         out.style.paragraph.overflow = .ellipsis;
+    } else if (std.mem.cutPrefix(u8, tok, "font-features-[")) |tail| {
+        const raw = std.mem.cutSuffix(u8, tail, "]") orelse return;
+        out.style.paragraph.features = @import("font_features.zig").classValue(raw) orelse return;
+        out.style.paragraph_mask |= ops.Paragraph.features_bit;
+    } else if (@import("font_features.zig").utility(tok, &out.style.paragraph.variant)) {
+        out.style.paragraph_mask |= ops.Paragraph.variant_bit;
     } else if (std.mem.eql(u8, tok, "italic") or std.mem.eql(u8, tok, "not-italic")) {
         out.style.italic = tok[0] == 'i';
     } else if (std.mem.eql(u8, tok, "underline")) {

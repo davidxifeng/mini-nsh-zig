@@ -6,6 +6,8 @@
 typedef struct {
     uint32_t end, flags, link, family;
     float size, line_height, tracking, color[4], background[4];
+    uint16_t features;
+    uint8_t variant, reserved;
 } NshTextRun;
 enum {
     NSH_BOLD = 1, NSH_ITALIC = 2, NSH_STRIKE = 4, NSH_MONO = 8,

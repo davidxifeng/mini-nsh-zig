@@ -5,15 +5,36 @@
 
 #include <assert.h>
 
+// This standalone CoreText harness provides one canonical entry. The
+// parser, interning and explicit override order are exercised in Zig.
+bool nsh_font_no_kern(uint16_t key) { return false; }
+size_t nsh_font_settings(uint16_t key,uint8_t variant,NshFontFeature *out) {
+    assert(key==1 && !variant);
+    *out=(NshFontFeature){.tag={'f','w','i','d'},.value=1};
+    return 1;
+}
+
 // Inspect the actual CoreText glyph runs rather than inferring truncation
 // from a frame height. A token has its own range at the start of its run.
 static void test_paragraph(void) {
     uint32_t key = nsh_font_name("Georgia",7);
     assert(key && key == nsh_font_name("Georgia",7));
-    CTFontRef face = copy_cached_font(16,0,key);
+    CTFontRef face = copy_cached_font(16,0,key,0,0);
     CFStringRef family = CTFontCopyFamilyName(face);
     assert(CFEqual(family,CFSTR("Georgia")));
     CFRelease(family);
+    CTFontRef styled = copy_cached_font(16,4,key,1,0);
+    assert(styled != face && (CTFontGetSymbolicTraits(styled)&kCTFontItalicTrait));
+    // Check shaped advances. A descriptor's input settings need not
+    // survive as readable attributes of the backing CTFont.
+    NshParagraph figures = {.family=nsh_font_name("Hiragino Sans",13)};
+    float natural = apple_lines_measure("Hello",5,48,0,0,&figures).width;
+    figures.features = 1;
+    float full = apple_lines_measure("Hello",5,48,0,0,&figures).width;
+    assert(full > natural + 20);
+    figures.features = 0;
+    assert(apple_lines_measure("Hello",5,48,0,0,&figures).width == natural);
+    CFRelease(styled);
     CFRelease(face);
     const char *text = "ABCDEFGHIJKL0123456789";
     const float rgba[] = {1,1,1,1};

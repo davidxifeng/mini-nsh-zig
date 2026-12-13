@@ -818,7 +818,9 @@ declare module "nsh" {
   export type Component<P = {}> = (props: P) => JSX.Element;
   export type ComponentProps<C> = C extends Component<infer P> ? P : never;
   export type ViewStyle = Style;
+  export type FontVariantName = "small-caps" | "oldstyle-nums" | "lining-nums" | "tabular-nums" | "proportional-nums";
   export type TextStyle = Style & {
+    fontVariant?: FontVariantName[] | (string & {}); fontFeatureSettings?: string;
     fontStyle?: "normal" | "italic"; fontFamily?: string; lineHeight?: number;
     letterSpacing?: number | `${number}em`; numberOfLines?: number;
     textAlign?: "auto" | "left" | "right" | "center" | "justify" | "start" | "end";

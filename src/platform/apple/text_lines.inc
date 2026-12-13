@@ -23,9 +23,9 @@ static AppleTextSize layout_lines(const char *bytes, size_t len, float pt, uint8
                                   CGFloat width, CGFloat height, const NshParagraph *p,
                                   CGColorRef color, CFMutableArrayRef lines) {
     if (!len) return (AppleTextSize){0, p->line_height > 0 ? p->line_height : ceilf(pt*1.25f)};
-    CFAttributedStringRef text = create_attr_string(bytes, len, pt, bold | (p->mono ? 2 : 0), color, p->family);
+    CFAttributedStringRef text = create_attr_string(bytes, len, pt, bold | (p->mono ? 2 : 0) | (p->italic ? 4 : 0), color, p);
     CFIndex length = CFAttributedStringGetLength(text);
-    if (p->tracking) {
+    if (p->tracking || (p->features && nsh_font_no_kern(p->features))) {
         CFMutableAttributedStringRef spaced = CFAttributedStringCreateMutableCopy(NULL, 0, text);
         CFNumberRef kern = CFNumberCreate(NULL, kCFNumberFloatType, &p->tracking);
         CFAttributedStringSetAttribute(spaced, CFRangeMake(0,length), kCTKernAttributeName, kern);

@@ -1526,6 +1526,13 @@ pub const Plan = struct {
                         if (!std.mem.eql(u8, value, writer.buffered())) return error.StyleMismatch;
                         continue;
                     }
+                    if (std.mem.eql(u8, name, "fontStyle")) {
+                        const s = eng.core.getNode(node).?.style;
+                        if (!std.mem.eql(u8, value, if (s.italic orelse false) "italic" else "normal")) return error.StyleMismatch;
+                        continue;
+                    }
+                    const para_style = eng.core.getNode(node).?.style.paragraph;
+                    if (try checkFeatures(name, value, para_style.features, para_style.variant)) continue;
                     if (std.mem.eql(u8, name, "fontFamily")) {
                         const text = eng.core.getNode(node).?;
                         const para = text.style.paragraph;
@@ -2405,9 +2412,20 @@ fn familyMatches(key: u32, mono: bool, expected: []const u8) bool {
     return std.mem.eql(u8, if (mono) "Menlo" else "", expected);
 }
 
+fn checkFeatures(name: []const u8, value: []const u8, features: u16, variant: u8) !bool {
+    const variants = std.mem.eql(u8, name, "fontVariant");
+    if (!variants and !std.mem.eql(u8, name, "fontFeatureSettings")) return false;
+    var buf: [1024]u8 = undefined;
+    var writer = std.Io.Writer.fixed(&buf);
+    if (variants) try core.font_features.printVariant(variant, &writer) else try core.font_features.printSettings(features, &writer);
+    if (!std.mem.eql(u8, value, writer.buffered())) return error.StyleMismatch;
+    return true;
+}
+
 fn checkRun(text: anytype, run: ops.TextRun, name: []const u8, value: []const u8) !void {
     const eq = std.mem.eql;
     const f = run.flags;
+    if (try checkFeatures(name, value, run.features, run.variant)) return;
     if (eq(u8, name, "fontFamily")) {
         const key = if (run.family != 0 or f & 256 != 0) run.family else text.style.paragraph.family;
         if (!familyMatches(key, f & 8 != 0, value)) return error.StyleMismatch;
