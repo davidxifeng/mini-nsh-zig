@@ -344,6 +344,7 @@ pub const StateStyle = struct {
         base.outline.merge(self.outline);
         if (self.border_width) |v| {
             base.border_width = v;
+            base.has_border_width = true;
             base.sides.width_mask = 0;
         }
         if (self.corner_radius) |v| base.corner_radius = v;
@@ -805,6 +806,7 @@ pub const Style = struct {
             .bg = self.bg,
             .border_color = self.border_color,
             .border_width = self.border_width,
+            .has_border_width = self.has_border_width or self.border_width != 0,
             .sides = self.sides,
             .outline = self.outline,
             .corner_radius = self.corner_radius,
@@ -847,6 +849,7 @@ pub const VisualStyle = struct {
     bg: ?Color = null,
     border_color: ?Color = null,
     border_width: f32 = 0,
+    has_border_width: bool = false,
     outline: Outline = .{},
     corner_radius: f32 = 0,
     opacity: f32 = 1,

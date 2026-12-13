@@ -304,6 +304,7 @@ const Node = struct {
             .bg = self.style.bg,
             .border_color = self.style.border_color,
             .border_width = self.style.border_width,
+            .has_border_width = self.style.has_border_width or self.style.border_width != 0,
             .sides = self.style.sides,
             .outline = self.style.outline,
             .corner_radius = self.style.corner_radius,
@@ -4995,6 +4996,7 @@ fn mergeInlineStyle(base: ops.Style, inl: ops.Style) ops.Style {
     }
     if (inl.has_border_width or inl.border_width != def.border_width) {
         out.border_width = inl.border_width;
+        out.has_border_width = true;
         out.sides.width_mask = 0;
     }
     if (inl.has_radius or inl.corner_radius != def.corner_radius) {

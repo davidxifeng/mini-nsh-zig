@@ -393,6 +393,18 @@ pub const Plan = struct {
                             try rt.checkCallbacks();
                             continue;
                         }
+                        const control = eng.core.getNode(target).?;
+                        if (control.interaction.disabled and control.actions.ax_action) {
+                            // The platform must refuse this action. An explicit
+                            // script event still exercises the handler's guard.
+                            if (surface.performAccessibilityAction(target, data)) return error.DisabledActionAccepted;
+                            const payload = try std.json.parseFromSlice(struct { actionName: []const u8 }, eng.alloc, data, .{});
+                            defer payload.deinit();
+                            if (payload.value.actionName.len == 0) return error.MissingAction;
+                            try inputPayload(eng, target, .ax_action, payload.value);
+                            try rt.checkCallbacks();
+                            continue;
+                        }
                         if (!surface.performAccessibilityAction(target, data)) return error.MissingAction;
                         try drainSurfaceEvents(eng, surface, runtime);
                         continue;
@@ -1530,6 +1542,12 @@ pub const Plan = struct {
                         var buf: [80]u8 = undefined;
                         // A suppressed outline has no mounted stroke and its computed width is zero.
                         if (step == .expect_no_style and std.mem.eql(u8, name, "outlineWidth") and visual.outline.style == .none and visual.outline.width == 0) continue;
+                        // A computed width defaults to zero. A missing declaration
+                        // differs from an explicit border-0 or state override.
+                        if (step == .expect_no_style and std.mem.eql(u8, name, "borderWidth") and visual.sides.width_mask == 0) {
+                            var color: ops.Color = undefined;
+                            if (!eng.core.getNode(node).?.resolveVisual(&color).has_border_width) continue;
+                        }
                         const actual = try borderField(visual, name, &buf);
                         if (!std.mem.eql(u8, expected, actual)) {
                             std.debug.print("[test] expected {s}, got '{s}'\n", .{ label, actual });
@@ -1968,7 +1986,13 @@ const ViewEvent = enum {
                         _ = try eng.stepEvent(.{ .focus = .{ .id = old, .focused = false } });
                     };
                 }
-                _ = try eng.stepEvent(.{ .focus = .{ .id = id, .focused = self == .onFocus } });
+                // An explicit listener event is delivered even without a
+                // corresponding state transition (e.g. change then blur).
+                const focused = self == .onFocus;
+                const view = eng.core.getNode(id) orelse return error.TestTargetMissing;
+                if (view.interaction.focused == focused) {
+                    _ = try eng.stepEvent(.{ .input_change = .{ .id = id, .action = if (focused) .focus else .blur, .text = "" } });
+                } else _ = try eng.stepEvent(.{ .focus = .{ .id = id, .focused = focused } });
             },
             else => {
                 const parsed = try std.json.parseFromSlice(Mouse, eng.alloc, data, .{});

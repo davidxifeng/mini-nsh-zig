@@ -326,6 +326,7 @@ fn resolve(class_str: []const u8, theme: *const Theme, flags: u64, width: f32, i
     if (out.text_shadow.size != .none) out.style.text_shadow = out.text_shadow.text(out.style.text_color.rgba());
     if (out.style.paragraph.line_height == 0) out.style.paragraph.line_height = out.default_line_height;
     out.style.text_mask = .{ .color = out.has_text_color, .size = out.has_font_size, .weight = out.has_font_bold };
+    out.style.has_border_width = out.has_border_width;
     return out;
 }
 
