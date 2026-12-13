@@ -689,6 +689,7 @@ declare module "nsh" {
 
   export type AccessibilityRole = "button" | "header" | "tab" | "image" | "text" | "link" | "checkbox" | "radio" | "group" | "switch";
   export interface AccessibilityState {
+    current?: "page" | boolean;
     selected?: boolean;
     expanded?: boolean;
     disabled?: boolean;
@@ -1524,6 +1525,14 @@ declare module "nsh/base" {
   interface ControlProps extends Omit<ViewProps, "children"> {
     children?: JSX.Element | string | readonly (JSX.Element | string)[];
   }
+  export interface LinkProps extends ControlProps {
+    href?: string;
+    title?: string;
+    openWith?: "system" | "app";
+    current?: boolean;
+    onOpen?: (href: string) => void;
+  }
+  export function Link(props: LinkProps): JSX.Element;
   export interface ButtonProps extends ControlProps {
     selected?: boolean;
     selectedStyle?: Style;

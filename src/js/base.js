@@ -85,6 +85,75 @@ export function Button(props) {
   return node;
 }
 
+// Keep the destination's scheme and host intact, truncating only the path.
+// Build these strings and the popup subtree only while the hint is visible.
+function linkDestination(input) {
+  let tail = input?.trim() ?? "", head = "";
+  const relative = tail.startsWith("//");
+  try {
+    const url = new URL(relative ? "https:" + tail : tail);
+    if (url.protocol !== "file:" && url.protocol.length > 2) {
+      if (url.host) {
+        let user = url.username + (url.password ? ":" + url.password : "");
+        if (user.length > 16) user = user.slice(0,15) + "…";
+        head = (relative ? "" : url.protocol) + "//" + (user ? user + "@" : "") + url.host;
+        tail = url.pathname + url.search + url.hash;
+      } else {
+        head = url.protocol;
+        tail = url.href.slice(head.length);
+      }
+    }
+  } catch {}
+  if (!head) {
+    const path = tail.split(/[?#]/,1)[0];
+    try { tail = decodeURIComponent(path) + tail.slice(path.length); } catch {}
+  }
+  tail = tail.replace(/[\x00-\x1f\x7f\u200b-\u200f\u202a-\u202e\u2066-\u2069]/g, encodeURIComponent);
+  const room = 64 - [...head].length, chars = [...tail];
+  const keep = Math.max(12, room - 1);
+  if (chars.length > room && chars.length > keep)
+    tail = chars.slice(0,Math.ceil(keep/2)).join("") + "…" + chars.slice(-Math.floor(keep/2)).join("");
+  return [head,tail];
+}
+
+export function Link(props) {
+  const node = root(props,null,null,() => ({current:props.current ? "page" : undefined}));
+  prop(node,"role","link");
+  prop(node,"onPress",() => {
+    if (props.disabled) return;
+    const url = props.href;
+    if (url != null) {
+      props.onOpen?.(url);
+      if (props.openWith !== "app" && /^[a-z][a-z0-9+.-]+:/i.test(url) && !/^file:/i.test(url))
+        openUrl(url).catch(() => {});
+    }
+    props.onPress?.();
+  });
+  if (!("tooltip" in props)) __tooltip(node,() => Tooltip({
+    placement:"bottom", offset:4,
+    get disabled() { return !props.href?.trim() && !props.title?.trim(); },
+    style:{backgroundColor:"#242427f5",borderRadius:5,paddingVertical:4,paddingHorizontal:7,gap:2},
+    get children() {
+      const title = createText(), row = createView(), head = createText(), tail = createText();
+      bindText(title,() => props.title?.trim() ?? "");
+      bindProp(title,"style",() => ({color:"#fff",fontSize:13,maxWidth:480,display:props.title?.trim()?"flex":"none"}));
+      bindProp(row,"style",() => ({flexDirection:"row",display:props.href?.trim()?"flex":"none"}));
+      prop(head,"style",{color:"#fff",fontSize:12,flexShrink:0});
+      prop(tail,"style",{color:"#d1d5db",fontSize:12});
+      effect(() => {
+        const [origin,path] = linkDestination(props.href);
+        setText(head,origin);
+        setText(tail,path);
+      });
+      insert(row,head);
+      insert(row,tail);
+      return [title,row];
+    },
+  }),props);
+  content(node,props.children,() => __nsh_classes(props));
+  return node;
+}
+
 function part(parent, classes, style) {
   const node = createView();
   if (classes) bindProp(node, "class", classes);

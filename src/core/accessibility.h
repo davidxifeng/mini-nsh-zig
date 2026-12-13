@@ -9,7 +9,7 @@ enum {
 };
 enum {
     NshAxSelected = 1, NshAxExpanded = 2, NshAxDisabled = 4,
-    NshAxInvalid = 8, NshAxChecked = 16, NshAxMixed = 32,
+    NshAxInvalid = 8, NshAxChecked = 16, NshAxMixed = 32, NshAxCurrent = 64,
 };
 typedef struct {
     // Optional booleans use 0 (unspecified), 1 (true), 2 (false).

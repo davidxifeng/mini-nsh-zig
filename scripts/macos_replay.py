@@ -28,13 +28,13 @@ WINDOW_PROPS = ("macos/desktop-props", "desktop/window-props")
 LINKED = PILOT + FOCUS + INTERACTION + WINDOW_PROPS + ("macos/material-composition", "macos/mod-access-denied")
 LINKED += ("macos/mod-standard-system",)
 LINKED += ("macos/mod-standard-files",)
+LINKED += ("desktop/link-hover",)
 LOADERS = ("tsx", "bytecode")
 ASSERTIONS = ("expect", "absent", "frame", "prop", "noprop", "style", "nostyle", "log")
 
 # Pin first diagnostics independently of the checker. Unsupported modules
 # stop the resolver before it can enumerate any exports from that module.
 BLOCKERS = {
-    "desktop/link-hover": ("nsh/base", ("Link",)),
     "desktop/scrollbar-hover": ("nsh/base", ("Scrollbar",)),
     "macos/base-split-view-widths": ("nsh/base", ("NavPage", "NavStack", "SplitView", "createNavStack")),
     "macos/base-dock": ("nsh/base", ("DockArea",)),
@@ -98,6 +98,8 @@ def translate(step):
     op, _, value = step["text"].partition(" ")
     if op == "expect" and value:
         return "--await-text", "1500 " + value
+    if op == "event" and (hover := re.fullmatch(r"id:(\S+) onMouse(Enter|Leave)", value)):
+        return "--hover", hover[1] + " " + hover[2].lower()
     if op == "log" and value:
         return "--expect-log", value
     if op == "absent" and value:

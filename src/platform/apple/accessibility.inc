@@ -111,7 +111,8 @@ static void apply_access(NshHostView *v,NshAccessibility access) {
     v.accessibilityEnabled = enabled;
     v.accessibilitySelected = (access.state & NshAxSelected) != 0;
     v.accessibilityExpanded = (access.state & NshAxExpanded) != 0;
-    if (role == NshAxTab) v.accessibilityValue = @(v.isAccessibilitySelected);
+    if (role == NshAxLink) v.accessibilityValue = access.state & NshAxCurrent ? @"page" : nil;
+    else if (role == NshAxTab) v.accessibilityValue = @(v.isAccessibilitySelected);
     else if (role == NshAxCheckbox || role == NshAxSwitch || role == NshAxRadio)
         v.accessibilityValue = access.state & NshAxMixed ? @2 : @((access.state & NshAxChecked) != 0);
     else if (old.role != access.role) v.accessibilityValue = nil;

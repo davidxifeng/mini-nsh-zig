@@ -1587,16 +1587,17 @@ extern void nsh_set_accessibility(void *,uint32_t,uint8_t,uint8_t);
 static void apply_accessibility_state(JSContext *ctx,NshQjsRuntime *rt,uint32_t id,JSValue val) {
     static const struct { const char *key; uint8_t bit; } fields[] = {
         {"selected",NshAxSelected},{"expanded",NshAxExpanded},{"disabled",NshAxDisabled},
-        {"invalid",NshAxInvalid},{"checked",NshAxChecked}
+        {"invalid",NshAxInvalid},{"checked",NshAxChecked},{"current",NshAxCurrent}
     };
     uint8_t state = 0;
     if (JS_IsObject(val)) for (size_t i=0; i<sizeof(fields)/sizeof(fields[0]); i++) {
         JSValue field = JS_GetPropertyStr(ctx,val,fields[i].key);
         if (JS_IsException(field)) { report_callback_error(ctx,"accessibilityState"); return; }
         if (JS_IsBool(field) && JS_ToBool(ctx,field)) state |= fields[i].bit;
-        else if (fields[i].bit == NshAxChecked && JS_IsString(field)) {
+        else if ((fields[i].bit == NshAxChecked || fields[i].bit == NshAxCurrent) && JS_IsString(field)) {
             const char *text = JS_ToCString(ctx,field);
-            if (text && !strcmp(text,"mixed")) state |= NshAxMixed;
+            if (fields[i].bit == NshAxChecked && text && !strcmp(text,"mixed")) state |= NshAxMixed;
+            if (fields[i].bit == NshAxCurrent && text && !strcmp(text,"page")) state |= NshAxCurrent;
             JS_FreeCString(ctx,text);
         }
         JS_FreeValue(ctx,field);

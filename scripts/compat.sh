@@ -696,6 +696,9 @@ run_case tests/compat/DesktopMenu.tsx \
   --choose-menu '{"path":["File","Nested","Format"]}' --press-id toggle --expect-menu '{"absent":true}' \
   --key mod+n --expect-text "log v1 v2 7 v2 back format" --press-id toggle --key mod+n \
   --expect-text "log v1 v2 7 v2 back format v2"
+run_case tests/compat/Link.tsx --expect-accessibility 'go {"role":"AXLink","value":"page"}' --focus-id go --key space --expect-text '/route!' \
+  --press-id go --expect-text '/route!/route!' \
+  --hover 'go enter' --advance-ms 600 --expect-text More --press-id disable --expect-absent 'More'
 run_case tests/compat/Tooltip.tsx --viewport 400x400 \
   --hover "a enter" --advance-ms 499 --expect-absent First --advance-ms 1 --expect-text First \
   --expect-frame "bubble 0 0 80 24" --expect-text "Historyhover+" --hover "a leave" --expect-absent First \
