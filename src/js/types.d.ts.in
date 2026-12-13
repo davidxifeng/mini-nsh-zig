@@ -1540,6 +1540,79 @@ declare module "nsh/base" {
   export function TableHead(props: TablePartProps): JSX.Element;
   export function TableCell(props: TablePartProps): JSX.Element;
   export function TableCaption(props: TablePartProps): JSX.Element;
+  export type DataTableAlign = "start" | "center" | "end";
+  export type ColumnFixed = boolean | "left" | "right" | "none";
+  export type DataTableSortDirection = "ascending" | "descending";
+  export interface DataTableColumn {
+    key:string; title?:string; width?:number; minWidth?:number; maxWidth?:number;
+    fitPadding?:number; autoFit?:boolean; grow?:number; align?:DataTableAlign;
+    fixed?:ColumnFixed; sortable?:boolean; movable?:boolean; resizable?:boolean;
+    selectable?:boolean; hidden?:boolean; cellClass?:string; headerClass?:string;
+    positiveClass?:string; negativeClass?:string;
+  }
+  export interface DataTableColumnGroup { label:string; span:number }
+  export interface DataTableSort { key:string; direction:DataTableSortDirection }
+  export interface DataTableCellPosition { row:number; column:number }
+  export interface DataTableCellRange { start:DataTableCellPosition; end:DataTableCellPosition }
+  export interface DataTableRange { start:number; end:number }
+  export interface DataTableTarget { row?:number; column?:number }
+  export interface DataTableSelection extends DataTableTarget { range?:DataTableCellRange }
+  export interface DataTableContextMenu extends DataTableTarget { x:number; y:number }
+  export interface DataTableColumnMove { key:string; from:number; to:number; order:string[] }
+  export interface DataTableCellClass extends DataTableCellPosition { class:string }
+  export interface DataTableCell extends DataTableCellPosition { key:string; text:string; selected:boolean }
+  export interface DataTableHeaderCell { column:number; key:string; title:string; sort?:DataTableSortDirection|null; selected:boolean }
+  export interface DataTableColumnPress { column:number; clicks:number; shift:boolean; control:boolean; alt:boolean; platform:boolean }
+  export interface DataTablePress extends Omit<DataTableColumnPress,"column"> { row:number; column?:number }
+  export interface DataTableDump { headers:string[]; rows:string[][] }
+  export interface DataTableRef extends NodeRef {
+    scrollToRow(row:number, animated?:boolean):void;
+    scrollToColumn(key:string, animated?:boolean):void;
+    selection():Promise<DataTableSelection|null>;
+    select(selection:DataTableSelection|null):void;
+    visibleRows():Promise<DataTableRange>;
+    visibleColumns():Promise<DataTableRange>;
+    columnWidths():Promise<number[]>;
+    setColumnWidth(key:string,width:number):void;
+    fitColumn(key:string):Promise<number>;
+    dump(start?:number,end?:number):Promise<DataTableDump>;
+    copy():void; focus():void; blur():void;
+    menuTarget():Promise<DataTableTarget|null>; clearMenuTarget():void;
+  }
+  export type DataTablePart = "root"|"header"|"groupCell"|"headerCell"|"headerContent"|"headerCellDragging"|
+    "headerCellSorted"|"headerCellSelected"|"sortIndicator"|"sortAscending"|"sortDescending"|"resizeHandle"|
+    "moveIndicator"|"row"|"rowOdd"|"rowHover"|"rowSelected"|"rowActive"|"cell"|"cellSelected"|"cellActive"|
+    "cellColumnSelected"|"rowHeader"|"rowHeaderHighlighted"|"rowHeaderCorner"|"fixedEdge"|"selectionFill"|"selectionOutline"|"empty";
+  export type DataTableClasses = Partial<Record<DataTablePart,string>>;
+  export type DataTableStyles = Partial<Record<DataTablePart,Style>>;
+  export type DataTableRows = readonly (object|readonly unknown[])[];
+  export interface DataTableProps extends Omit<ControlProps,"ref"|"children"|"onContextMenu"> {
+    ref?:import("nsh").Ref<DataTableRef>; columns?:readonly DataTableColumn[]; data?:DataTableRows;
+    rowCount?:number; dataStart?:number; rowHeight?:number; headerHeight?:number;
+    groups?:readonly (readonly DataTableColumnGroup[])[]; sort?:DataTableSort|null;
+    rowSelectable?:boolean; columnSelectable?:boolean; cellSelectable?:boolean; cellRangeSelectable?:boolean;
+    selectOnModifierPress?:boolean; selection?:DataTableSelection|null; loopSelection?:boolean; rowHeader?:boolean;
+    stripe?:boolean; resizableColumns?:boolean; movableColumns?:boolean;
+    loading?:boolean; hasMore?:boolean; loadMoreThreshold?:number;
+    fontSize?:number; fontFamily?:string; scrollbar?:boolean; verticalScrollbar?:boolean; horizontalScrollbar?:boolean; bounces?:boolean;
+    rowClasses?:readonly string[]; cellClasses?:readonly DataTableCellClass[]; classes?:DataTableClasses; styles?:DataTableStyles;
+    renderCell?:(cell:DataTableCell)=>JSX.Element;
+    renderHeaderCell?:(cell:DataTableHeaderCell)=>JSX.Element;
+    empty?:JSX.Element|(()=>JSX.Element); loadingView?:JSX.Element|(()=>JSX.Element);
+    onSelectionChange?:(event:{selection:DataTableSelection|null})=>void;
+    onSortChange?:(event:{sort:DataTableSort|null})=>void;
+    onColumnPress?:(event:DataTableColumnPress)=>void;
+    onRowPress?:(event:DataTablePress)=>void;
+    onDoublePress?:(event:DataTableTarget)=>void;
+    onRowActivate?:(event:{row:number})=>void;
+    onContextMenu?:(event:DataTableContextMenu)=>void;
+    onColumnResize?:(event:{key:string;width:number})=>void;
+    onColumnMove?:(event:DataTableColumnMove)=>void;
+    onVisibleRowsChange?:(event:{range:DataTableRange})=>void;
+    onVisibleColumnsChange?:(event:{range:DataTableRange})=>void;
+    onLoadMore?:()=>void;
+  }
+  export function DataTable(props: DataTableProps): JSX.Element;
   export type DockSide = "left" | "right" | "top" | "bottom";
   export type DockNode =
     | {type:"tabs"; id?:number; panels:string[]; activeIndex?:number}

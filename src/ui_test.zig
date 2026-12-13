@@ -780,7 +780,12 @@ pub const Plan = struct {
                     if (arg) |target| if (std.mem.startsWith(u8, target, "label:") or std.mem.startsWith(u8, target, "id:") or std.mem.startsWith(u8, target, "text:")) {
                         const text = std.mem.cutPrefix(u8, target, "text:");
                         const selector = text orelse std.mem.cutPrefix(u8, target, "id:") orelse target;
-                        const node = try find(&eng.core, selector, false, text == null) orelse return error.TestTargetMissing;
+                        // A named touch starts on the first matching control in
+                        // shared scripts, e.g. identically keyed columns in two grids.
+                        const node = if (!mouse and phase == .start and std.mem.startsWith(u8, target, "id:"))
+                            try findTarget(&eng.core, selector, false, .first_id) orelse return error.TestTargetMissing
+                        else
+                            try find(&eng.core, selector, false, text == null) orelse return error.TestTargetMissing;
                         if ((text != null or std.mem.startsWith(u8, target, "label:")) and phase == .start) named_target = node;
                         var rect: [6]f32 = undefined;
                         if (!eng.core.measureFrame(node, &rect)) return error.MissingFrame;
@@ -1083,6 +1088,18 @@ pub const Plan = struct {
                     if (std.mem.eql(u8, name, "pointerEvents")) {
                         const mode = eng.core.getNode(node).?.style.pointer_events;
                         if (!std.mem.eql(u8, value, @tagName(mode))) return error.StyleMismatch;
+                        continue;
+                    }
+                    if (std.mem.eql(u8, name, "fontSize")) {
+                        const expected = try std.fmt.parseFloat(f32, value);
+                        const text = eng.core.getNode(node).?;
+                        if (!std.math.isFinite(expected) or @abs(text.style.font_size - expected) > 0.001) return error.StyleMismatch;
+                        continue;
+                    }
+                    if (std.mem.eql(u8, name, "fontFamily")) {
+                        const text = eng.core.getNode(node).?;
+                        // The platform's mono paragraph face is Menlo.
+                        if (text.style.paragraph.mono == 0 or !std.mem.eql(u8, value, "Menlo")) return error.StyleMismatch;
                         continue;
                     }
                     if (std.mem.eql(u8, name, "fontBold")) {
@@ -1565,10 +1582,10 @@ fn find(tree: *const core.Core, label: []const u8, press: bool, by_id: bool) !?o
     return findTarget(tree, label, press, if (by_id) .id else .text);
 }
 
-fn findTarget(tree: *const core.Core, label: []const u8, press: bool, kind: enum { text, contains, id, input }) !?ops.NodeId {
+fn findTarget(tree: *const core.Core, label: []const u8, press: bool, kind: enum { text, contains, id, input, first_id }) !?ops.NodeId {
     if (kind == .contains and label.len == 0) return error.EmptyTextPattern;
     const input = kind == .input;
-    const by_id = kind == .id or input;
+    const by_id = kind == .id or input or kind == .first_id;
     const image_label = by_id and std.mem.startsWith(u8, label, "image:label:");
     const by_label = by_id and std.mem.startsWith(u8, label, "label:");
     const hidden = by_id and std.mem.startsWith(u8, label, "hidden:") and !press;
@@ -1610,7 +1627,7 @@ fn findTarget(tree: *const core.Core, label: []const u8, press: bool, kind: enum
             node = parent;
         }
         if (target) |id| {
-            if (!press and !by_id) return id;
+            if (!press and (!by_id or kind == .first_id)) return id;
             if (!press and match != null) return error.AmbiguousFrame;
             if (match != null and match.? != id) {
                 std.debug.print("[test] ambiguous press target '{s}'\n", .{label});

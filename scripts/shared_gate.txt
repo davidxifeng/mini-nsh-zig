@@ -1,5 +1,10 @@
 base/base-alert-dialog
 base/base-button
+base/base-data-table
+base/base-data-table-activate
+base/base-data-table-fit-grow
+base/base-data-table-props
+base/base-data-table-rows
 base/base-dialog-backdrop
 base/base-dock
 base/base-dock-render-handle

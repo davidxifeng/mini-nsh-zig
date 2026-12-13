@@ -1368,6 +1368,13 @@ run_case tests/compat/ScrollbarTheme.tsx --viewport 320x320 --expect-frame 'labe
   --touch 'start 295 190' --touch end --expect-layer 'pages offsetY 800' \
   --press-id reset --expect-no-id label:Rail --press-id install --expect-frame 'label:Rail 290 0 10 200' \
   --touch 'start 295 100' --touch end --expect-layer 'pages offsetY 400'
+run_case tests/compat/DataTableWindow.tsx --viewport 390x440 --expect-accessibility 'large {"role":"AXTable"}' \
+  --press-id read --expect-text '0/5/0/3/36/true' --expect-text '0:0' \
+  --expect-frame 'parent:parent:parent:text:"0:0" 0 0 100000 20' \
+  --press-id end --press-id read --expect-text '9999995/10000000/997/1000/36/true' \
+  --expect-frame 'parent:parent:parent:text:"end" 0 2999980 100000 20' --expect-absent '0:0' \
+  --press-id home --press-id read --expect-text '0/5/0/3/36/true' \
+  --press-id remove --press-id check --expect-text 'remaining 0'
 run_case tests/compat/ListScrollbar.tsx --viewport 320x320 --expect-frame 'label:ListRail 290 0 10 200' \
   --expect-id row-0 --touch 'start 295 190' --touch end --expect-layer 'rows offsetY 199800' \
   --expect-id row-9999 --press-id reset --expect-no-id label:ListRail --press-id install \
