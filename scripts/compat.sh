@@ -938,6 +938,9 @@ run_case tests/compat/Boundary.tsx \
   --press-id press --expect-text "outer caught Error: listener" --press-id retry-body --expect-text "outer caught body" \
   --expect-text "cleaned 3" --press-id retry --expect-text "inner attempt 4" --press-id effect --expect-text "outer caught 0" \
   --press-id retry --press-id escalate --press-id press --expect-text "outer caught Error: inner fallback" --expect-text "cleaned 5"
+run_case tests/compat/FieldMeasure.tsx --test-approx-text --viewport 640x400 \
+  --expect-frame 'plain 0 0 154 17' --expect-frame 'large 154 0 220 24' --expect-frame 'fixed 374 0 40 17' \
+  --fill-id 'plain 1234567890123456789012345678901234567890' --expect-frame 'plain 0 0 154 17' --expect-frame 'large 154 0 220 24'
 run_case tests/compat/InputScrollbar.tsx --viewport 320x320 --expect-frame 'label:Notes 288 0 12 100' \
   --expect-style 'label:Notes pointerEvents auto' --editor 'notes {"scroller":false}' \
   --touch 'start 294 85' --touch end --editor 'notes {"scrollEdge":"bottom"}' \

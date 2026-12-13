@@ -1500,34 +1500,34 @@ pub const Core = struct {
         const mctx: *MeasureCtx = @ptrCast(@alignCast(ctx_ptr));
         const id: ops.NodeId = @intCast(node_ctx);
         const node = mctx.core.getNode(id) orelse return .{};
-        if (node.tag == .text) {
+        if (node.tag == .text or node.tag == .input) {
+            const field = node.tag == .input;
+            // NSH's FIELD_SAMPLE fixes the intrinsic width at twenty
+            // digits. One entry per font, independent of the edit stream.
+            const text = if (field) "00000000000000000000" else node.text_content;
             const edges = node.style.contentInsets();
             const inset = edges.left + edges.right;
-            const max_w = if (known_w) |width| @max(0, width - inset) else avail_w;
-            const key = textMeasureCacheKey(node.text_content, node.text_runs, node.style.font_size, node.style.font_bold, node.style.paragraph, max_w);
+            const max_w = if (field) null else if (known_w) |width| @max(0, width - inset) else avail_w;
+            const key = textMeasureCacheKey(text, node.text_runs, node.style.font_size, node.style.font_bold, node.style.paragraph, max_w);
             if (mctx.core.text_measure_cache.get(key)) |cached| {
                 mctx.cache_hits += 1;
-                return cached;
+                return if (field) fieldSize(cached, known_w, avail_w) else cached;
             }
             mctx.measure_count += 1;
             const measure_start = if (mctx.core.timing != null) trace.now() else 0;
-            const sz = mctx.text_engine.measure(node.text_content, node.text_runs, node.style.font_size, node.style.font_bold, node.style.paragraph, max_w);
+            const sz = mctx.text_engine.measure(text, node.text_runs, node.style.font_size, node.style.font_bold, node.style.paragraph, max_w);
             if (mctx.core.timing) |t| t.measure += trace.now() -| measure_start;
             if (mctx.core.text_measure_cache.count() >= 4096) {
                 mctx.core.text_measure_cache.clearRetainingCapacity();
             }
             mctx.core.text_measure_cache.put(mctx.core.alloc, key, sz) catch {};
-            return sz;
-        }
-        if (node.tag == .input) {
-            mctx.measure_count += 1;
-            const edges = node.style.contentInsets();
-            const inset = edges.top + edges.bottom;
-            const h = @max(node.style.font_size * 1.4, 34.0 - inset);
-            const w = avail_w orelse 180.0;
-            return .{ .w = w, .h = h };
+            return if (field) fieldSize(sz, known_w, avail_w) else sz;
         }
         return .{};
+    }
+
+    fn fieldSize(sample: mount.Size, known: ?f32, available: ?f32) mount.Size {
+        return .{ .w = known orelse @min(sample.w, available orelse sample.w), .h = sample.h };
     }
 
     // IDs are consecutive in preorder. Build each Taffy leaf with its final
