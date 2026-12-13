@@ -423,3 +423,9 @@ The graph resolves nsh/base/plot only for importing projects. Its context owns m
 ### Annular sectors and paint
 
 Plot Pie and Arc use nsh-base/src/plot/pie.rs (Edges, Outline and Update) as the reference. The Zig geometry computes the rim, hole and four tangent arcs, narrowing the corners and collapsing sectors when padding leaves no room. Each changing sector samples its pose at 64 intervals once per transition. Only changing channels reach the animator as interpolations. A superseding update reads back progress and drops replies tied to a disposed or obsolete pose. Shared base-plot-paint verifies marks' own accessors, ordinal colors, step and area paths, corner radii, arc direction and pad angles with the actual Canvas recording on each loader.
+
+### Chart input
+
+Plot follows nsh-base/src/plot/{mod,keys,pie}.rs. Sorted finite row positions are prepared lazily with an ordered fast path. Binary search preserves first-row ties and the uncompressed series gives each marker its own nearest sample. Pie hits use the destination ring immediately, skipping empty slices. ARIA steps follow data order, horizontal keys follow screen order and drag events leave the hover in place. The pointer, keyboard and accessibility callbacks share the current row. Only changing that row publishes an event. PlotHover.tsx exercises keyboard focus, reversed coordinates, ties, drag suppression, tooltip placement and hole hits. The first 84 actions of base-plot also ran on a reduced subject during development. Full case acceptance is separate.
+
+The replay driver's coordinate-free hover action dispatches an explicit mouse listener when present. AppKit still has to report tracking changes for styles, hints and controls. Mouse.tsx and both loaders of all 27 Mac scripts passed.

@@ -138,6 +138,7 @@ export function Plot(props) {
     if (next.width>0 && next.height>0 && (last?.width!==next.width || last?.height!==next.height)) size.set(next);
   });
   insert(root,plots.Provider({value:p,get children(){return props.children;}}));
+  installHover(p,root);
   return root;
 }
 
@@ -368,7 +369,15 @@ function partClass(spec,d,i) { return typeof spec==="function"?spec(d,i):spec; }
 
 function radial(props,pie) {
   const mark=add(pie?"pie":"arc",props,(p,q,rows)=>sectors(p,q,rows,pie));
-  if (pie) mark.hit=(s,x,y)=>polarHit(mark,s,x,y);
+  if (pie) {
+    mark.hit=(s,x,y)=>polarHit(mark,s,x,y);
+    mark.center=(s,i)=>{
+      const v=s.data.get(mark).slices.find(v=>v.i===i);
+      if (!v) return;
+      const r=ring(props,s),a=(v.start+v.end)/2,d=(r.inner+r.outer)/2;
+      return [r.x+Math.sin(a)*d,r.y-Math.cos(a)*d];
+    };
+  }
   const p=mark.p;
   const next=computed(()=>{
     const s=p.layout(),m=s?.data.get(mark);
@@ -436,3 +445,197 @@ function hoverAlpha(hovered,i,other) {
 }
 export function Arc(props) {return radial(props,false);}
 export function Pie(props) {return radial(props,true);}
+
+// Binary search for the first occurrence of the nearest coordinate.
+// Already ordered series need no sort. In a tie the earlier row wins.
+function places(n,at) {
+  const ids=[], positions=new Float64Array(n);
+  let sorted=true,prev=-Infinity;
+  for (let i=0;i<n;i++) {
+    const x=positions[i]=at(i);
+    if (!Number.isFinite(x)) continue;
+    if (x<prev) sorted=false;
+    ids.push(i);
+    prev=x;
+  }
+  if (!sorted) ids.sort((a,b)=>positions[a]-positions[b] || a-b);
+  let count=0;
+  for (const i of ids) if (!count || positions[ids[count-1]]!==positions[i]) ids[count++]=i;
+  ids.length=count;
+  return {positions,nearest(x) {
+    if (!count) return null;
+    let a=0,b=count;
+    while (a<b) {
+      const mid=(a+b)>>>1;
+      if (positions[ids[mid]]<x) a=mid+1;
+      else b=mid;
+    }
+    if (a===0) return ids[0];
+    if (a===count) return ids[count-1];
+    const i=ids[a-1],j=ids[a],diff=x-positions[i]-(positions[j]-x);
+    return diff===0?Math.min(i,j):diff<0?i:j;
+  }};
+}
+const anchor={position:"absolute",left:0,top:0,pointerEvents:"none"};
+function atSize(node,changed) {
+  prop(node,"onLayout",e=>changed(e.bounds.size));
+}
+function installHover(p,root) {
+  const q=p.props, active=()=>q.interactive!==false;
+  const hitMarks=computed(()=>p.marks().filter(mark=>mark.hit).reverse());
+  const nearest=computed(()=>{
+    const s=p.layout();
+    if (!s) return;
+    return places(s.rows.length,i=>s.across?s.y.tick(i,i):s.x.tick(s.xValues?.[i]??i,i));
+  });
+  const pointer=signal(null),focused=signal(false);
+  function select(i,pt) {
+    const changed=p.hover.peek()!==i;
+    batch(()=>{
+      pointer.set(pt);
+      if (!changed) return;
+      p.hover.set(i);
+      q.onHoverChange?.({index:i});
+    });
+  }
+  function center(s,i) {
+    if (i==null) return;
+    if (hitMarks().length) {
+      for (const mark of hitMarks()) {
+        const at=mark.center?.(s,i);
+        if (at) return at;
+      }
+      return;
+    }
+    const at=nearest().positions[i];
+    if (Number.isFinite(at)) return s.across?[s.width/2,at]:[at,s.height/2];
+  }
+  function step(dir,edge=false,keyboard=false) {
+    const s=p.layout();
+    if (!active() || !s) return;
+    if (keyboard && !hitMarks().length && !s.across && s.x.reverse && !edge) dir=-dir;
+    const from=p.hover.peek(),n=s.rows.length;
+    let i=(edge?null:from)??(dir>0?-1:n);
+    for (i+=dir;i>=0 && i<n;i+=dir) if (center(s,i)) return select(i,null);
+    if (!center(s,from)) {
+      for (let j=dir>0?n-1:0;j>=0 && j<n;j-=dir) if (center(s,j)) return select(j,null);
+      select(null,null);
+    }
+  }
+  prop(root,"onMouseMove",e=>{
+    if (!active() || e.pressedButton!=null) return;
+    const {x,y}=e.position,s=p.layout();
+    if (!s) return;
+    let index=null;
+    if (hitMarks().length) {
+      for (const mark of hitMarks()) {
+        index=mark.hit(s,x,y);
+        if (index!=null) break;
+      }
+    } else index=nearest().nearest(s.across?y:x);
+    select(index,e.position);
+  });
+  prop(root,"onMouseLeave",()=>select(null,null));
+  if (!active()) return;
+  bindProp(root,"focusable",active);
+  prop(root,"onFocus",()=>focused.set(true));
+  prop(root,"onBlur",()=>{focused.set(false);if (!pointer.peek()) select(null,null);});
+  prop(root,"accessibilityActions",[{name:"increment"},{name:"decrement"}]);
+  prop(root,"onAccessibilityAction",e=>{
+    if (e.actionName==="increment") step(1);
+    if (e.actionName==="decrement") step(-1);
+  });
+  cond(root,()=>focused() && active(),()=>{
+    keymap.bind({left:()=>step(-1,false,true),right:()=>step(1,false,true),
+      home:()=>step(1,true),end:()=>step(-1,true)},{repeat:true});
+    cond(root,()=>p.hover()!=null,()=>{keymap.bind("escape",()=>select(null,null));},null,true);
+  },null,true);
+  if (!["dotClass","dotStyle","crossLineClass","crossLineStyle","tooltipContent"].some(k=>k in q) &&
+      !p.marks.peek().some(m=>m.props.hoverDotClass||m.props.hoverDotStyle)) return;
+
+  const fade=createAnimatedValue(0),x=createAnimatedValue(0),y=createAnimatedValue(0);
+  const point=computed(()=>{
+    const s=p.layout(),i=p.hover();
+    if (!s || i==null) return;
+    const at=center(s,i),pt=pointer();
+    if (!at) return;
+    return [pt && (s.across || hitMarks().length)?pt.x:at[0],pt && !s.across?pt.y:at[1]];
+  });
+  let shown=false;
+  function move(v,to,glide) {
+    if (glide && q.motion?.pointer && !reduceMotion()) v.spring(to,q.motion.pointer);
+    else v.set(to);
+  }
+  effect(()=>{
+    const at=point();
+    if (at) {
+      const glide=shown && !pointer();
+      move(x,at[0],glide);
+      move(y,at[1],glide);
+    }
+    if (!!at===shown) return;
+    shown=!!at;
+    const motion=shown?q.motion?.enter:q.motion?.exit;
+    if (motion?.duration && !reduceMotion()) fade.timing(+shown,motion);
+    else fade.set(+shown);
+  });
+  if ("crossLineClass" in q || "crossLineStyle" in q) {
+    const box=createView(),line=createView();
+    bindProp(box,"style",()=>{
+      const s=p.layout(),w=s?.bands.width??0;
+      return {...anchor,opacity:fade,alignItems:"center",justifyContent:"center",...(s?.across?
+        {height:w,width:"100%",transform:[{translateY:y.sub(w/2)}]}:
+        {width:w,height:"100%",transform:[{translateX:x.sub(w/2)}]})};
+    });
+    bindProp(line,"class",()=>q.crossLineClass);
+    bindProp(line,"style",()=>({...flattenStyle(q.crossLineStyle),[p.layout()?.across?"width":"height"]:"100%"}));
+    insert(box,line);
+    insert(root,box);
+  }
+  each(root,()=>p.marks().filter(m=>m.points && (q.dotClass || q.dotStyle || m.props.hoverDotClass || m.props.hoverDotStyle)),m=>m,m=>{
+    const box=createView(),dot=createView(),dx=createAnimatedValue(0),dy=createAnimatedValue(0);
+    const index=computed(()=>{
+      const a=m.points()?.samples;
+      return a && places(a.length/3,i=>a[3*i]);
+    });
+    let w=0,h=0;
+    function position() {
+      const at=point(),a=m.points()?.samples;
+      if (!at || !a) return;
+      const j=3*index().nearest(at[0]);
+      const glide=!pointer() && !!q.motion?.pointer;
+      move(dx,a[j]-w/2,glide);
+      move(dy,a[j+1]-h/2,glide);
+    }
+    effect(position);
+    atSize(box,size=>{w=size.width;h=size.height;position();});
+    prop(box,"style",{...anchor,opacity:fade,transform:[{translateX:dx},{translateY:dy}]});
+    bindProp(dot,"class",()=>m.props.hoverDotClass??q.dotClass);
+    bindProp(dot,"style",()=>m.props.hoverDotStyle??q.dotStyle);
+    insert(box,dot);
+    return box;
+  });
+  if ("tooltipContent" in q) {
+    const outer=createView(),inner=createView(),width=signal(0),height=signal(0);
+    const tx=createAnimatedValue(0),ty=createAnimatedValue(0);
+    const right=computed(()=>q.tooltipPlacement==="pointer" && point()?.[0]>p.size()?.width/2);
+    const above=computed(()=>q.tooltipPlacement==="pointer" && point()?.[1]>p.size()?.height/2);
+    const left=()=>q.tooltipPlacement==="pointer"?(right()?-width()-(q.tooltipOffset??0):q.tooltipOffset??0):0;
+    const top=()=>above()?-height()-(q.tooltipOffset??0):q.tooltipOffset??0;
+    effect(()=>{
+      const at=point(),s=p.size();
+      if (!at || !s) return;
+      const pointer=q.tooltipPlacement==="pointer";
+      tx.set(clamp(at[0]-(pointer?0:width()/2)+left(),0,s.width-width())-left());
+      ty.set(clamp((pointer?at[1]:0)+top(),0,s.height-height())-top());
+    });
+    prop(outer,"style",{...anchor,width:0,height:0,opacity:fade,transform:[{translateX:tx},{translateY:ty}]});
+    bindProp(inner,"style",()=>({...anchor,left:left(),top:top()}));
+    atSize(inner,size=>{width.set(size.width);height.set(size.height);});
+    const content=createView();
+    insert(content,q.tooltipContent);
+    insert(inner,content);
+    insert(outer,inner);
+    insert(root,outer);
+  }
+}

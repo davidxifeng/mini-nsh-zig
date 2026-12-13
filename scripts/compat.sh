@@ -1290,6 +1290,17 @@ run_case tests/compat/SizeLimits.tsx --viewport 800x400 \
   --expect-frame "percent 0 100 624 32" --expect-frame "named 0 132 448 32" \
   --expect-frame "toggle 0 164 640 32" --press-id toggle --expect-frame "toggle 0 164 800 10" \
   --expect-frame "restore 0 174 96 32"
+run_case tests/compat/PlotHover.tsx --expect-prop 'graph role image' --focus-id graph \
+  --key home --key left --key right --key end --key escape --expect-text '0103-' \
+  --view-event $'graph\tonMouseMove\t{"position":{"x":125,"y":15}}' --expect-text 'Index 0' \
+  --view-event $'graph\tonMouseMove\t{"position":{"x":140,"y":80}}' --expect-text 'Index 1' \
+  --expect-frame 'parent:parent:tip -46 -22 40 16' \
+  --view-event $'graph\tonMouseMove\t{"position":{"x":10,"y":5},"pressedButton":"left"}' \
+  --expect-text '0103-01' --blur-id graph --expect-text 'Index 1' --hover 'graph leave' --expect-text 'Index null' \
+  --focus-id pie --key end --expect-text 'Index 2' \
+  --view-event $'pie\tonMouseMove\t{"position":{"x":50,"y":50}}' --expect-text 'Index null' \
+  --view-event $'pie\tonMouseMove\t{"position":{"x":55,"y":20}}' --expect-text 'Index 0' \
+  --hover 'pie leave' --expect-text 'Index null'
 run_case tests/compat/PlotSeries.tsx --expect-drawing 'price moveTo 0 80' --expect-drawing 'price lineTo 50 80' \
   --expect-drawing 'price strokeStyle #ff0000ff' --expect-drawing 'band lineTo 100 90' \
   --expect-drawing 'band fillStyle #123456ff' --expect-drawing 'stack rect 80 80 40 10' --expect-drawing 'across rect 0 0 25 20' \
