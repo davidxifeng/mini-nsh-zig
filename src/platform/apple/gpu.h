@@ -28,3 +28,12 @@ typedef struct {
     NshGpuApi base;
     NshGpuTickEvents tick_with_events;
 } NshGpuApiV2;
+
+// Optional mini_nsh_gpu_v3(). on_ready transfers one retained token to
+// the provider. It may notify from a worker. One final call with release
+// set relinquishes the token after all notifications, possibly after close.
+typedef void (*NshGpuReady)(void *token, bool release);
+typedef struct {
+    NshGpuApiV2 base;
+    void (*on_ready)(void *, void *token, NshGpuReady);
+} NshGpuApiV3;

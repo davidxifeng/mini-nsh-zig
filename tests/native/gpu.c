@@ -3,8 +3,21 @@
 #include <assert.h>
 #include <dlfcn.h>
 #include <stdio.h>
+#include <stdatomic.h>
 #include <string.h>
 #include <unistd.h>
+
+typedef struct {
+    atomic_uint frames;
+    atomic_bool released;
+} Token;
+
+static void ready(void *ptr, bool release) {
+    Token *token = ptr;
+    assert(!atomic_load(&token->released));
+    if (release) atomic_store(&token->released, true);
+    else atomic_fetch_add(&token->frames, 1);
+}
 
 static bool readback;
 static uint32_t frames, width;
@@ -38,9 +51,13 @@ int main(int argc, char **argv) {
     const NshGpuApi *(*load)(void) = dlsym(lib, "mini_nsh_gpu_v1");
     assert(load);
     const NshGpuApi *api = load();
+    const NshGpuApiV3 *(*v3)(void) = dlsym(lib, "mini_nsh_gpu_v3");
     for (int mode = 0; mode < 2; mode++) {
         readback = mode == 0;
+        Token token = {0};
+        if (v3) api = &v3()->base.base;
         void *s = api->open(readback);
+        if (v3) v3()->on_ready(s, &token, ready);
         assert(!SET(2, 0, "unknown"));
         assert(SET(1, 1, "struct Uniforms {r:f32,} fn shade(uv:vec2f)->vec4f{return vec4f(uniforms.r,0.,1.,1.);}"));
         assert(SET(1, 2, "{\"uniforms\":{\"r\":1}}"));
@@ -62,6 +79,11 @@ int main(int argc, char **argv) {
         api->remove(s, 1);
         assert(!api->tick(s, NULL, present));
         api->close(s);
+        if (v3) {
+            for (int i = 0; i < 1000 && !atomic_load(&token.released); ++i) usleep(1000);
+            assert(atomic_load(&token.released));
+            assert(atomic_load(&token.frames) > 0);
+        }
     }
-    puts("GPU adapter passed");
+    puts(v3 ? "GPU adapter and worker notifications passed" : "Legacy GPU adapter passed");
 }

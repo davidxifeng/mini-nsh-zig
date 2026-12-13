@@ -19,6 +19,7 @@ use std::{
     time::Instant,
 };
 
+type Ready = extern "C" fn(Ptr, bool);
 type Event = extern "C" fn(Ptr, u32, *const u8, usize);
 type Present = extern "C" fn(Ptr, u32, *const (), *const u8, u32, u32, u32);
 #[repr(C)]
@@ -30,6 +31,7 @@ pub struct Api {
     tick: extern "C" fn(&mut Surface, Ptr, Present) -> bool,
     remove: extern "C" fn(&mut Surface, u32),
     tick_with_events: extern "C" fn(&mut Surface, Ptr, Present, Option<Event>) -> bool,
+    on_ready: extern "C" fn(&mut Surface, Ptr, Ready),
 }
 
 #[unsafe(no_mangle)]
@@ -42,12 +44,45 @@ pub extern "C" fn mini_nsh_gpu_v1() -> &'static Api {
         tick,
         remove,
         tick_with_events,
+        on_ready,
     }
 }
 
 #[unsafe(no_mangle)]
 pub extern "C" fn mini_nsh_gpu_v2() -> &'static Api {
     mini_nsh_gpu_v1()
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn mini_nsh_gpu_v3() -> &'static Api {
+    mini_nsh_gpu_v1()
+}
+
+// The render thread may still hold its cloned callback after close.
+// Only the last owner releases the host token. Never borrow the surface.
+struct Notification {
+    token: usize,
+    ready: Ready,
+}
+
+impl Notification {
+    fn notify(&self) {
+        (self.ready)(self.token as Ptr, false);
+    }
+}
+
+impl Drop for Notification {
+    fn drop(&mut self) {
+        (self.ready)(self.token as Ptr, true);
+    }
+}
+
+extern "C" fn on_ready(s: &mut Surface, token: Ptr, ready: Ready) {
+    let callback = Notification {
+        token: token as usize,
+        ready,
+    };
+    s.views.on_ready(move || callback.notify());
 }
 
 type Props = Map<String, Value>;

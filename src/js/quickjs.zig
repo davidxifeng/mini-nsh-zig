@@ -440,7 +440,7 @@ export fn nsh_keys_remove(userdata: ?*anyopaque, id: u32) void {
 }
 
 const mac_providers = @import("builtin").os.tag == .macos and !@import("builtin").is_test;
-extern fn macos_gpu_register(api: *const anyopaque, events: bool) void;
+extern fn macos_gpu_register(api: *const anyopaque, version: u8) void;
 extern fn macos_gpu_available() bool;
 
 export fn nsh_shaders_available() bool {
@@ -477,9 +477,10 @@ pub fn registerNative(path: [:0]const u8) !void {
     }
     if (registry) |classes| macos_components_finish(classes, true);
     if (mac_providers) {
-        const events = lib.lookup(PluginLoader, "mini_nsh_gpu_v2");
+        const ready = lib.lookup(PluginLoader, "mini_nsh_gpu_v3");
+        const events = ready orelse lib.lookup(PluginLoader, "mini_nsh_gpu_v2");
         if (events orelse lib.lookup(PluginLoader, "mini_nsh_gpu_v1")) |provider| {
-            if (provider()) |api| macos_gpu_register(api, events != null);
+            if (provider()) |api| macos_gpu_register(api, if (ready != null) 3 else if (events != null) 2 else 1);
         }
     }
 }

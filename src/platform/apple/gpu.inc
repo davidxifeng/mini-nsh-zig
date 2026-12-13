@@ -2,16 +2,16 @@
 // renderer state are private to each surface and allocated on first use.
 static NSMutableArray<NSValue *> *gpuApis;
 
-static NSMutableSet<NSValue *> *gpuEventApis;
+static NSMutableDictionary<NSValue *, NSNumber *> *gpuVersions;
 
-void macos_gpu_register(const NshGpuApi *api, bool events) {
-    if (!gpuApis) gpuApis = [NSMutableArray array];
-    NSValue *key = [NSValue valueWithPointer:api];
-    [gpuApis addObject:key];
-    if (events) {
-        if (!gpuEventApis) gpuEventApis = [NSMutableSet set];
-        [gpuEventApis addObject:key];
+void macos_gpu_register(const NshGpuApi *api, uint8_t version) {
+    if (!gpuApis) {
+        gpuApis = [NSMutableArray array];
+        gpuVersions = [NSMutableDictionary dictionary];
     }
+    NSValue *key = [NSValue valueWithPointer:api];
+    if (!gpuVersions[key]) [gpuApis addObject:key];
+    gpuVersions[key] = @(version);
 }
 
 bool macos_gpu_available(void) {
@@ -22,12 +22,40 @@ bool macos_gpu_available(void) {
     return available;
 }
 
+#include <stdatomic.h>
+
+// The worker sees only an atomic flag. Resolve the surface on the main
+// thread, where close can detach it even after a wake has been queued.
+enum { GpuIdle, GpuTicking, GpuNotified };
+@interface NshGpuWake : NSObject {
+@public
+    atomic_int state;
+    __weak NshWindowDelegate *owner;
+}
+@end
+@implementation NshGpuWake
+@end
+
+static void gpu_notify(void *ptr, bool release) {
+    if (release) {
+        CFRelease(ptr);
+        return;
+    }
+    NshGpuWake *wake = (__bridge NshGpuWake *)ptr;
+    if (atomic_exchange(&wake->state, GpuNotified) != GpuIdle) return;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        if (atomic_load(&wake->state) == GpuNotified)
+            macos_gpu_revisit(wake->owner.surface);
+    });
+}
+
 @interface NshGpuDriver : NSObject {
 @public
     const NshGpuApi *api;
     NshGpuTickEvents tickEvents;
     void *context;
     NSUInteger mounted;
+    NshGpuWake *wake;
     // One bounded comparison grid, allocated by explicit offscreen samples only.
     NSMutableData *sampleGrid;
     uint32_t sampleNode;
@@ -36,6 +64,11 @@ bool macos_gpu_available(void) {
 @end
 @implementation NshGpuDriver
 - (void)close {
+    if (wake) {
+        wake->owner = nil;
+        atomic_store(&wake->state, GpuTicking);
+        wake = nil;
+    }
     if (context) api->close(context);
     context = NULL;
 }
@@ -118,10 +151,19 @@ void macos_component_set(NshMacSurface *s, uint64_t generation, uint32_t node, u
         if (!driver) {
             driver = [NshGpuDriver new];
             driver->api = value.pointerValue;
-            if ([gpuEventApis containsObject:value])
+            uint8_t version = gpuVersions[value].unsignedCharValue;
+            if (version >= 2)
                 driver->tickEvents = ((const NshGpuApiV2 *)driver->api)->tick_with_events;
             driver->context = driver->api->open(s->offscreen);
             if (!driver->context) continue;
+            // Offscreen frames advance explicitly, never on wall-clock wakes.
+            if (version >= 3 && !s->offscreen) {
+                driver->wake = [NshGpuWake new];
+                driver->wake->owner = s->delegate;
+                atomic_init(&driver->wake->state, GpuIdle);
+                ((const NshGpuApiV3 *)driver->api)->on_ready(
+                    driver->context, (__bridge_retained void *)driver->wake, gpu_notify);
+            }
         }
         if (!driver->api->set(driver->context, node, kind, data, len)) continue;
         if (!s->gpuDrivers) s->gpuDrivers = [NSMutableDictionary dictionary];
@@ -215,10 +257,15 @@ static BOOL gpu_tick(NshMacSurface *s) {
     for (NSValue *key in s->gpuDrivers) {
         NshGpuDriver *driver = s->gpuDrivers[key];
         if (!driver->mounted) continue;
-        if (driver->tickEvents)
-            pending |= driver->tickEvents(driver->context, s, gpu_present, gpu_event);
-        else
-            pending |= driver->api->tick(driver->context, s, gpu_present);
+        NshGpuWake *wake = driver->wake;
+        if (wake) atomic_store(&wake->state, GpuTicking);
+        BOOL more = driver->tickEvents
+            ? driver->tickEvents(driver->context, s, gpu_present, gpu_event)
+            : driver->api->tick(driver->context, s, gpu_present);
+        // A notification arriving during the final tick needs one trailing
+        // frame. Later notifications observe idle and restart the clock.
+        if (wake && !more) more = atomic_exchange(&wake->state, GpuIdle) == GpuNotified;
+        pending |= more;
     }
     [CATransaction commit];
     return pending;
