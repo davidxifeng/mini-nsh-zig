@@ -216,9 +216,14 @@ pub const Store = struct {
 
     // A project without a capabilities table is a standalone application.
     pub fn webAccess(self: *const Store, headless: bool) u8 {
-        const rules = self.desktop orelse return 1;
+        // View, synthetic input, page evaluation, additional runtime origin.
+        const view: u8 = if (headless) 1 else 5;
+        const rules = self.desktop orelse return view | 8;
         const web = rules.value.webview orelse return 0;
-        return if (web.input and !headless) 3 else 1;
+        var access = view;
+        if (web.input and !headless) access |= 2;
+        if (web.runtimeOrigin) access |= 8;
+        return access;
     }
 
     pub fn allowsApplication(self: *const Store) bool {

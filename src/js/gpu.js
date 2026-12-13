@@ -1,6 +1,6 @@
 // Lazily installed. Keep WGSL separate from uniform changes so a slider
 // update never resends or recompiles the source.
-canvas => (function (create, spread, insert, effect, update, bindUniforms, signal, draw, color, webAccess) {
+canvas => (function (create, spread, insert, effect, update, bindUniforms, signal, draw, color, webAccess, cleanup) {
   function host(props, keys) {
     const node = create();
     const descriptors = Object.getOwnPropertyDescriptors(props);
@@ -92,14 +92,92 @@ canvas => (function (create, spread, insert, effect, update, bindUniforms, signa
   }
   const gpuView = (name, spec) => component(name, spec, false);
   const nativeComponent = (name, spec) => component(name, spec, true);
-  const page = nativeComponent("nsh/WebView",{props:["html","src"],events:["error","load"]});
+  const page = nativeComponent("nsh/WebView",{
+    props:["document"],
+    events:["error","loadStart","navigationStateChange","load","message","download","evaluation"]
+  });
+  const documentKeys = ["src","html","baseUrl","allowOrigin","injectedJavaScript",
+    "injectedJavaScriptBeforeContentLoaded","javaScriptEnabled","userAgent","incognito","scrollable","zoomable"];
+  function documentOptions(props) {
+    const doc = {javaScriptEnabled:true, scrollable:true, zoomable:false, incognito:false};
+    for (const key of documentKeys) {
+      const value = props[key];
+      if (value != null) doc[key] = value;
+    }
+    if (doc.allowOrigin != null) {
+      try {
+        const u = new URL(doc.allowOrigin);
+        if (!(webAccess & 8) || !/^https?:$/.test(u.protocol) || !u.host || u.username || u.password ||
+            u.pathname !== "/" || u.search || u.hash) delete doc.allowOrigin;
+        else doc.allowOrigin = u.protocol + "//" + u.host;
+      } catch { delete doc.allowOrigin; }
+    }
+    doc.ios = {allowsBackForwardNavigationGestures:!!props.ios?.allowsBackForwardNavigationGestures};
+    return doc;
+  }
+  function request(options) {
+    if (!options || typeof options !== "object") throw TypeError("load expects {src, headers?}");
+    const {src,headers} = options;
+    if (typeof src !== "string" || !src) throw TypeError("load expects a URL");
+    if (headers != null && typeof headers !== "object") throw TypeError("invalid headers");
+    const fields = Object.create(null);
+    for (const [key,value] of Object.entries(headers ?? {})) {
+      if (!/^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/.test(key) || typeof value !== "string" || /[\0\r\n]/.test(value))
+        throw TypeError("invalid request header");
+      fields[key] = value;
+    }
+    return {src,headers:fields};
+  }
+  function webError(code) { return Object.assign(new Error(code),{code}); }
   function WebView(props) {
     const descriptors = Object.getOwnPropertyDescriptors(props);
+    for (const key of documentKeys) delete descriptors[key];
+    delete descriptors.ios;
+    descriptors.document = {enumerable:true,get:() => documentOptions(props)};
     const ref = props.ref;
+    let disposed = false, pending, serial = 0;
+    function finish({token,value,code}) {
+      const task = pending?.get(token);
+      if (!task) return;
+      pending.delete(token);
+      clearTimeout(task.timer);
+      if (code) task.reject(webError(code));
+      else task.resolve({value});
+    }
+    descriptors.onEvaluation = {enumerable:true,value:finish};
+    cleanup(() => {
+      disposed = true;
+      if (pending) for (const token of pending.keys()) finish({token,code:"ERR_NSH_WEBVIEW_ABORTED"});
+    });
     if (ref) descriptors.ref = {enumerable:true,value:view => {
       if (view) {
-        const command = view.command;
+        const send = view.command;
+        const command = (op,args) => { if (!disposed && webAccess) send(op,args); };
         Object.assign(view,{
+          load:options => command("load",request(options)),
+          injectJavaScript:script => { if (typeof script === "string") command("injectJavaScript",script); },
+          async evaluate(script,options) {
+            if (typeof script !== "string" || this !== view) throw TypeError("evaluate expects a script string and a view");
+            if (options !== undefined && (!options || typeof options !== "object")) throw TypeError("invalid options");
+            let timeout;
+            try { timeout = options?.timeout; } catch { throw TypeError("invalid timeout"); }
+            if (timeout === undefined) timeout = 30000;
+            if (typeof timeout !== "number") throw TypeError("timeout must be a number");
+            if (!(timeout > 0 && timeout <= 0xffffffff)) throw RangeError("invalid timeout");
+            if (disposed) throw webError("ERR_NSH_WEBVIEW_ABORTED");
+            if (!(webAccess & 4)) throw webError("ERR_FEATURE_UNAVAILABLE_ON_PLATFORM");
+            const token = ++serial;
+            return new Promise((resolve,reject) => {
+              pending ??= new Map();
+              const timer = setTimeout(() => {
+                finish({token,code:"ETIMEDOUT"});
+                command("cancelEvaluation",token);
+              }, timeout);
+              pending.set(token,{resolve,reject,timer});
+              try { command("evaluate",{script,token}); }
+              catch (error) { clearTimeout(timer); pending.delete(token); reject(error); }
+            });
+          },
           reload:() => command("reload"), goBack:() => command("goBack"),
           goForward:() => command("goForward"), stopLoading:() => command("stopLoading"),
           sendInput(input) {
@@ -117,7 +195,7 @@ canvas => (function (create, spread, insert, effect, update, bindUniforms, signa
       else ref(view);
     }};
     if (!webAccess && props.onError)
-      Promise.resolve().then(() => props.onError?.({code:"ERR_ACCESS_DENIED"}));
+      Promise.resolve().then(() => { if (!disposed) props.onError?.({code:"ERR_ACCESS_DENIED",message:"Web view access denied"}); });
     return page(Object.create(null,descriptors));
   }
   return {WebView, Canvas: canvas(host,spread,insert,effect,signal,draw,color), Shader, gpuView, nativeComponent};

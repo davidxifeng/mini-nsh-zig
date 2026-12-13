@@ -862,16 +862,29 @@ declare module "nsh" {
   export interface WebViewRef extends ViewRef {
     reload():void; goBack():void; goForward():void; stopLoading():void;
     sendInput(input:WebInput):void;
+    load(options:{src:string; headers?:Record<string,string>}):void;
+    injectJavaScript(script:string):void;
+    evaluate(script:string, options?:{timeout?:number}):Promise<{value:unknown}>;
   }
   export interface WebViewProps extends Omit<ViewProps,"children"|"ref"|"onLoad"|"onError"> {
     ref?: WebViewRef | ((view:WebViewRef)=>void);
-    html?:string; src?:string;
-    onLoad?:(event:{url:string})=>void;
-    onError?:(event:{code:string})=>void;
+    html?:string; src?:string; baseUrl?:string; allowOrigin?:string;
+    injectedJavaScript?:string; injectedJavaScriptBeforeContentLoaded?:string;
+    userAgent?:string; javaScriptEnabled?:boolean; incognito?:boolean; scrollable?:boolean; zoomable?:boolean;
+    ios?:{allowsBackForwardNavigationGestures?:boolean};
+    onLoadStart?:(event:WebNavigation)=>void;
+    onNavigationStateChange?:(event:WebNavigation)=>void;
+    onLoad?:(event:WebNavigation)=>void;
+    onMessage?:(event:{data:string})=>void;
+    onError?:(event:{code?:string;message:string})=>void;
+  }
+  export interface WebNavigation {
+    url:string; title:string; loading:boolean; canGoBack:boolean; canGoForward:boolean;
   }
   export namespace WebView {
     function available(): Promise<boolean>;
     function inputAvailable(): Promise<boolean>;
+    function evaluateAvailable(): Promise<boolean>;
   }
   export interface ImageAsset {
     url: string;

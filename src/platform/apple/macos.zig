@@ -130,6 +130,7 @@ const macos_c = struct {
     extern fn macos_canvas(surface: *NshMacSurface, id: u32, replace: bool, data: [*]const u8, size: usize, samples: [*]const f32, len: usize) void;
     extern fn macos_pump_components(surface: *NshMacSurface) void;
     extern fn macos_web_mount(surface: *NshMacSurface, generation: u64, node_id: u32, listen: bool, rules: [*]const u8, len: usize) void;
+    extern fn macos_web_property(surface: *NshMacSurface, node_id: u32, bytes: [*]const u8, len: usize) c_int;
     extern fn macos_web_test(surface: *NshMacSurface, node_id: u32, grant: u8) bool;
     extern fn macos_component_set(surface: *NshMacSurface, generation: u64, node_id: u32, kind: u8, token: u32, data: [*]const u8, len: usize) void;
     extern fn macos_capture_exit(surface: *NshMacSurface, id: u32) void;
@@ -1157,6 +1158,14 @@ pub const MacosBackend = struct {
 
     pub fn testShowMenu(self: *MacosBackend, id: u32) bool {
         return macos_c.macos_test_show_menu(self.surface, id);
+    }
+
+    pub fn webProperty(self: *MacosBackend, id: u32, check: []const u8) ?bool {
+        return switch (macos_c.macos_web_property(self.surface, id, check.ptr, check.len)) {
+            0 => null,
+            1 => true,
+            else => false,
+        };
     }
 
     pub fn testWebView(self: *MacosBackend, id: u32, grant: u8) bool {

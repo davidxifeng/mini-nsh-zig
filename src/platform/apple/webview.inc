@@ -6,7 +6,9 @@
 @property(nonatomic,strong) id<MiniNshComponentContext> context;
 @property(nonatomic,strong) WKWebView *page;
 @property(nonatomic,copy) NSArray<NSString *> *hosts;
-@property(nonatomic) BOOL input;
+@property(nonatomic) BOOL input, runtimeOrigin;
+@property(nonatomic,copy) NSDictionary *document;
+@property(nonatomic,strong) NSMutableSet *evaluations;
 @end
 
 @implementation NshWebHost
@@ -22,7 +24,9 @@
     Class web = [kit classNamed:@"WKWebView"];
     WKWebViewConfiguration *config = [[kit classNamed:@"WKWebViewConfiguration"] new];
     if (!config || !web) return;
-    config.websiteDataStore = [(id)[kit classNamed:@"WKWebsiteDataStore"] nonPersistentDataStore];
+    if (_context.offscreen || [_document[@"incognito"] boolValue])
+        config.websiteDataStore = [(id)[kit classNamed:@"WKWebsiteDataStore"] nonPersistentDataStore];
+    config.defaultWebpagePreferences.allowsContentJavaScript = [_document[@"javaScriptEnabled"] boolValue];
     _page = [[web alloc] initWithFrame:self.bounds configuration:config];
     _page.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
     _page.navigationDelegate = self;
@@ -33,6 +37,12 @@
     if ([url.absoluteString isEqualToString:@"about:blank"]) return YES;
     NSString *scheme = url.scheme.lowercaseString, *host = url.host.lowercaseString;
     if (!host.length || (![scheme isEqual:@"http"] && ![scheme isEqual:@"https"])) return NO;
+    if (_runtimeOrigin && [_document[@"allowOrigin"] isKindOfClass:NSString.class]) {
+        NSURL *origin = [NSURL URLWithString:_document[@"allowOrigin"]];
+        NSNumber *port = [scheme isEqual:@"https"] ? @443 : @80;
+        if ([scheme isEqual:origin.scheme.lowercaseString] && [host isEqual:origin.host.lowercaseString] &&
+                [(url.port ?: port) isEqual:(origin.port ?: port)]) return YES;
+    }
     for (NSString *entry in _hosts) {
         NSString *pattern = entry.lowercaseString;
         if ([pattern isEqual:@"*"] || [pattern isEqual:host] ||
@@ -44,25 +54,129 @@
         decisionHandler:(void (^)(WKNavigationActionPolicy))decide {
     BOOL allow = [self allows:action.request.URL];
     decide(allow ? WKNavigationActionPolicyAllow : WKNavigationActionPolicyCancel);
-    if (!allow) [_context emit:@"error" data:@{@"code":@"ERR_ACCESS_DENIED"}];
+    if (!allow) [_context emit:@"error" data:@{@"code":@"ERR_ACCESS_DENIED",@"message":@"Navigation denied"}];
 }
 - (void)webView:(WKWebView *)web decidePolicyForNavigationResponse:(WKNavigationResponse *)response
         decisionHandler:(void (^)(WKNavigationResponsePolicy))decide {
     decide([self allows:response.response.URL] ? WKNavigationResponsePolicyAllow : WKNavigationResponsePolicyCancel);
 }
+- (NSDictionary *)navigation {
+    return @{@"url":_page.URL.absoluteString ?: @"about:blank", @"title":_page.title ?: @"",
+             @"loading":@(_page.loading), @"canGoBack":@(_page.canGoBack), @"canGoForward":@(_page.canGoForward)};
+}
+- (void)abortEvaluations {
+    for (NSNumber *token in _evaluations)
+        [_context emit:@"evaluation" data:@{@"token":token, @"code":@"ERR_NSH_WEBVIEW_ABORTED"}];
+    [_evaluations removeAllObjects];
+}
+- (void)webView:(WKWebView *)web didStartProvisionalNavigation:(WKNavigation *)navigation {
+    [self abortEvaluations];
+    [_context emit:@"loadStart" data:[self navigation]];
+}
 - (void)webView:(WKWebView *)web didFinishNavigation:(WKNavigation *)navigation {
-    [_context emit:@"load" data:@{@"url":web.URL.absoluteString ?: @"about:blank"}];
+    NSDictionary *state = [self navigation];
+    [_context emit:@"navigationStateChange" data:state];
+    [_context emit:@"load" data:state];
+}
+- (void)webViewWebContentProcessDidTerminate:(WKWebView *)web {
+    [self abortEvaluations];
+    [_context emit:@"error" data:@{@"code":@"ERR_NSH_WEBVIEW_TERMINATED",@"message":@"Web content process ended"}];
+}
+- (void)webView:(WKWebView *)web didFailNavigation:(WKNavigation *)nav withError:(NSError *)error {
+    [_context emit:@"error" data:@{@"message":error.localizedDescription}];
+}
+- (void)webView:(WKWebView *)web didFailProvisionalNavigation:(WKNavigation *)nav withError:(NSError *)error {
+    [self webView:web didFailNavigation:nav withError:error];
+}
+- (void)loadSource:(id)source headers:(NSDictionary *)fields {
+    NSURL *url = [source isKindOfClass:NSString.class] ? [NSURL URLWithString:source] : nil;
+    if (![self allows:url]) {
+        [_context emit:@"error" data:@{@"code":@"ERR_ACCESS_DENIED",@"message":@"Navigation denied"}];
+        return;
+    }
+    NSMutableURLRequest *request = [NSMutableURLRequest requestWithURL:url];
+    if (fields) {
+        if (![fields isKindOfClass:NSDictionary.class]) return;
+        NSCharacterSet *invalid = [NSCharacterSet characterSetWithCharactersInString:
+            @"!#$%&'*+-.^_`|~0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"].invertedSet;
+        for (NSString *key in fields) {
+            NSString *value = fields[key];
+            if (!key.length || [key rangeOfCharacterFromSet:invalid].location != NSNotFound ||
+                ![value isKindOfClass:NSString.class] || [value rangeOfCharacterFromSet:
+                [NSCharacterSet characterSetWithCharactersInString:@"\n\r\0"]].location != NSNotFound) return;
+            [request setValue:value forHTTPHeaderField:key];
+        }
+    }
+    [_page loadRequest:request];
 }
 - (void)setNshProp:(NSString *)name value:(id)value {
-    if (!_hosts || _context.offscreen) return;
-    if (![name isEqual:@"html"] && ![name isEqual:@"src"]) return;
-    if (![value isKindOfClass:NSString.class]) { [_page loadHTMLString:@"" baseURL:nil]; return; }
-    if ([name isEqual:@"html"]) [_page loadHTMLString:value baseURL:nil];
-    else {
-        NSURL *url = [NSURL URLWithString:value];
-        if ([self allows:url]) [_page loadRequest:[NSURLRequest requestWithURL:url]];
-        else [_context emit:@"error" data:@{@"code":@"ERR_ACCESS_DENIED"}];
+    if (!_hosts || ![name isEqual:@"document"] || ![value isKindOfClass:NSDictionary.class]) return;
+    NSDictionary *old = _document;
+    _document = value;
+    if (_context.offscreen) return;
+    // Apply a complete document atomically. Only immutable configuration
+    // changes require replacing WebKit; other props keep the page alive.
+    if (_page && (![_document[@"incognito"] isEqual:old[@"incognito"]] ||
+                  ![_document[@"javaScriptEnabled"] isEqual:old[@"javaScriptEnabled"]])) {
+        [self abortEvaluations];
+        _page.navigationDelegate = nil;
+        [_page stopLoading];
+        [_page removeFromSuperview];
+        _page = nil;
     }
+    BOOL created = !_page;
+    [self attachPage];
+    _page.customUserAgent = [_document[@"userAgent"] isKindOfClass:NSString.class] ? _document[@"userAgent"] : nil;
+    _page.allowsMagnification = [_document[@"zoomable"] boolValue];
+    WKUserContentController *controller = _page.configuration.userContentController;
+    [controller removeAllUserScripts];
+    Class script = NSClassFromString(@"WKUserScript");
+    for (NSString *key in @[@"injectedJavaScriptBeforeContentLoaded",@"injectedJavaScript"]) {
+        NSString *source = _document[key];
+        if ([source isKindOfClass:NSString.class] && source.length)
+            [controller addUserScript:[[script alloc] initWithSource:source injectionTime:
+                [key isEqual:@"injectedJavaScript"] ? WKUserScriptInjectionTimeAtDocumentEnd :
+                WKUserScriptInjectionTimeAtDocumentStart forMainFrameOnly:YES]];
+    }
+    if (![_document[@"scrollable"] boolValue]) {
+        [controller addUserScript:[[script alloc] initWithSource:@"document.documentElement.style.overflow='hidden'"
+            injectionTime:WKUserScriptInjectionTimeAtDocumentEnd forMainFrameOnly:YES]];
+    }
+    if (!created) {
+        BOOL changed = NO;
+        for (NSString *key in @[@"html",@"src",@"baseUrl",@"allowOrigin"])
+            if (_document[key] != old[key] && ![_document[key] isEqual:old[key]]) changed = YES;
+        if (!changed) return;
+    }
+    NSString *html = _document[@"html"], *base = _document[@"baseUrl"];
+    if ([html isKindOfClass:NSString.class]) {
+        NSURL *url = [base isKindOfClass:NSString.class] ? [NSURL URLWithString:base] : nil;
+        if (base && ![self allows:url]) {
+            [_context emit:@"error" data:@{@"code":@"ERR_ACCESS_DENIED",@"message":@"Base URL denied"}];
+            return;
+        }
+        [_page loadHTMLString:html baseURL:url];
+    } else if (_document[@"src"]) [self loadSource:_document[@"src"] headers:nil];
+    else if (!created) [_page loadHTMLString:@"" baseURL:nil];
+}
+- (void)evaluate:(NSDictionary *)args {
+    NSNumber *token = args[@"token"];
+    NSString *script = args[@"script"];
+    if (![token isKindOfClass:NSNumber.class] || ![script isKindOfClass:NSString.class]) return;
+    if (!_evaluations) _evaluations = [NSMutableSet set];
+    [_evaluations addObject:token];
+    __weak NshWebHost *weak = self;
+    [_page callAsyncJavaScript:@"return await (0,eval)(source)" arguments:@{@"source":script}
+        inFrame:nil inContentWorld:[(id)NSClassFromString(@"WKContentWorld") pageWorld]
+        completionHandler:^(id result, NSError *error) {
+            NshWebHost *host = weak;
+            if (![host.evaluations containsObject:token]) return;
+            [host.evaluations removeObject:token];
+            id value = result ?: NSNull.null;
+            BOOL valid = !error && [NSJSONSerialization isValidJSONObject:@[value]];
+            [host.context emit:@"evaluation" data:valid ? @{@"token":token,@"value":value} :
+                @{@"token":token,@"code":@"ERR_NSH_WEBVIEW_SCRIPT"}];
+        }];
 }
 - (void)typeCharacter:(NSString *)text code:(unsigned short)code {
     NSString *plain = text;
@@ -88,6 +202,14 @@
 }
 - (void)nshCommand:(NSString *)name args:(id)value {
     if (_context.offscreen || !_page || ![name isKindOfClass:NSString.class]) return;
+    if ([name isEqual:@"load"] && [value isKindOfClass:NSDictionary.class]) {
+        [self loadSource:value[@"src"] headers:value[@"headers"]]; return;
+    }
+    if ([name isEqual:@"injectJavaScript"] && [value isKindOfClass:NSString.class]) {
+        [_page evaluateJavaScript:value completionHandler:nil]; return;
+    }
+    if ([name isEqual:@"evaluate"] && [value isKindOfClass:NSDictionary.class]) { [self evaluate:value]; return; }
+    if ([name isEqual:@"cancelEvaluation"]) { [_evaluations removeObject:value]; return; }
     if ([name isEqual:@"reload"]) { [_page reload]; return; }
     if ([name isEqual:@"goBack"]) { [_page goBack]; return; }
     if ([name isEqual:@"goForward"]) { [_page goForward]; return; }
@@ -121,6 +243,7 @@
     }
 }
 - (void)nshWillUnmount {
+    [_evaluations removeAllObjects];
     _page.navigationDelegate = nil;
     [_page stopLoading];
     [_page removeFromSuperview];
@@ -138,7 +261,27 @@ void macos_web_mount(NshMacSurface *s,uint64_t generation,uint32_t id,bool liste
     if (![policy isKindOfClass:NSDictionary.class]) return;
     host.hosts = policy[@"hosts"];
     host.input = [policy[@"input"] boolValue];
-    if (!s->offscreen) [host attachPage];
+    host.runtimeOrigin = !len || [policy[@"runtimeOrigin"] boolValue];
+}
+
+// Read the atomic configuration seen by the mounted control. Zero means
+// the target is a different kind of view.
+int macos_web_property(NshMacSurface *s, uint32_t id, const char *bytes, size_t length) {
+    NshHostView *v = s->views[@(id)];
+    NshWebHost *host = (NshWebHost *)v.component.control;
+    if (!s->offscreen || ![host isKindOfClass:NshWebHost.class]) return 0;
+    NSString *pair = [[NSString alloc] initWithBytes:bytes length:length encoding:NSUTF8StringEncoding];
+    NSRange sep = [pair rangeOfString:@" "];
+    NSString *path = sep.location == NSNotFound ? pair : [pair substringToIndex:sep.location];
+    NSObject *field = host.document;
+    for (NSString *part in [path componentsSeparatedByString:@"."]) {
+        if (![field isKindOfClass:NSDictionary.class]) return -1;
+        field = [(NSDictionary *)field objectForKey:part];
+    }
+    if (sep.location == NSNotFound) return field ? -1 : 1;
+    if ([field isKindOfClass:NSNumber.class] && CFGetTypeID((__bridge CFTypeRef)field) == CFBooleanGetTypeID())
+        field = [(NSNumber *)field boolValue] ? @"true" : @"false";
+    return [field isEqual:[pair substringFromIndex:NSMaxRange(sep)]] ? 1 : -1;
 }
 
 // The native probe attaches an empty WKWebView. No document loads, event

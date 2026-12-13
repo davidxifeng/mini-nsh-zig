@@ -866,6 +866,12 @@ pub const Plan = struct {
                 const surface = native orelse return error.OffscreenRequired;
                 const selector, const check = std.mem.cut(u8, label, " ") orelse return error.InvalidPropCheck;
                 const id = try visualTarget(&eng.core, selector);
+                if (!std.mem.startsWith(u8, check, "webview ")) {
+                    if (surface.webProperty(id, check)) |ok| {
+                        if (!ok) return error.PropMismatch;
+                        continue;
+                    }
+                }
                 if (step == .expect_no_prop) {
                     if (!std.mem.eql(u8, check, "macos.backdrop")) return error.InvalidPropCheck;
                     const visual = eng.core.getNode(id).?.last_visual orelse return error.MissingVisual;

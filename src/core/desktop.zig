@@ -94,6 +94,7 @@ test "secondary window grants constrain opens and later pointer or level changes
 pub const WebGrant = struct {
     hosts: []const Bytes = &.{},
     input: bool = false,
+    runtimeOrigin: bool = false,
 
     pub fn parse(alloc: std.mem.Allocator, value: std.json.Value) !WebGrant {
         if (value != .object) return error.InvalidWebGrant;

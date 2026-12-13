@@ -1837,8 +1837,9 @@ pub const QuickJsRuntime = struct {
 
     export fn nsh_web_access(userdata: ?*anyopaque) u8 {
         const rt = fromPtr(userdata);
-        const assets = rt.core.assets orelse return 1;
-        return assets.webAccess(rt.isolated or rt.core.tasks.virtual_ns != null or @import("builtin").os.tag != .macos);
+        const headless = rt.isolated or rt.core.tasks.virtual_ns != null or @import("builtin").os.tag != .macos;
+        const assets = rt.core.assets orelse return if (headless) 9 else 13;
+        return assets.webAccess(headless);
     }
 
     export fn nsh_application_allowed(userdata: ?*anyopaque) bool {

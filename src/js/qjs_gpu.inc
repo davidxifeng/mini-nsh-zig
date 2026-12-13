@@ -73,7 +73,8 @@ static JSValue gpu_call(JSContext *ctx, const char *name, int argc, JSValue *arg
                           JS_NewCFunction(ctx, js_nsh_signal, "signal", 1),
                           JS_NewCFunction(ctx, js_canvas_draw, "draw", 1),
                           JS_NewCFunction(ctx, js_canvas_color, "color", 1),
-                          JS_NewUint32(ctx,nsh_web_access(rt->userdata))};
+                          JS_NewUint32(ctx,nsh_web_access(rt->userdata)),
+                          JS_NewCFunction(ctx, js_nsh_cleanup, "cleanup", 1)};
         const int count = sizeof(args) / sizeof(args[0]);
         bool ok = true;
         for (int i = 0; i < count; ++i) ok &= !JS_IsException(args[i]);
@@ -111,10 +112,11 @@ static int init_webview(JSContext *ctx, JSModuleDef *m) {
     static const JSCFunctionListEntry methods[] = {
         JS_CFUNC_MAGIC_DEF("available", 0, web_available, 1),
         JS_CFUNC_MAGIC_DEF("inputAvailable", 0, web_available, 2),
+        JS_CFUNC_MAGIC_DEF("evaluateAvailable", 0, web_available, 4),
     };
     JSValue fn = JS_NewCFunction(ctx, js_webview, "WebView", 1);
     if (JS_IsException(fn)) return -1;
-    if (JS_SetPropertyFunctionList(ctx, fn, methods, 2) < 0) { JS_FreeValue(ctx,fn); return -1; }
+    if (JS_SetPropertyFunctionList(ctx, fn, methods, sizeof(methods) / sizeof(methods[0])) < 0) { JS_FreeValue(ctx,fn); return -1; }
     return JS_SetModuleExport(ctx,m,"WebView",fn);
 }
 
