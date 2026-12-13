@@ -41,3 +41,62 @@ test "locale region and language exceptions" {
     try std.testing.expect(Region.of("zh-Hant-TW").weekday == 7 and Region.of("fa_IR").weekday == 6);
     try std.testing.expect(Region.of("en-GB").units == .uk and Region.of("es-PR").fahrenheit);
 }
+
+const reactive = @import("reactive.zig");
+pub const Life = enum(u8) { active, inactive, background };
+pub const Accent = struct { light: u24, dark: u24 };
+pub const Network = struct {
+    kind: enum(u8) { unknown, none, wifi, cellular, wired, other } = .unknown,
+    expensive: bool = false,
+    constrained: bool = false,
+
+    pub fn bits(self: Network) u8 {
+        return @backingInt(self.kind) | (@as(u8, @intFromBool(self.expensive)) << 3) |
+            (@as(u8, @intFromBool(self.constrained)) << 4);
+    }
+};
+
+pub const Change = union(enum) {
+    lifecycle: Life,
+    wake,
+    accent: ?Accent,
+    network: Network,
+};
+pub const Snapshot = struct {
+    lifecycle: Life = .active,
+    wakes: u32 = 0,
+    accent: ?Accent = null,
+    network: Network = .{},
+};
+
+pub const State = struct {
+    current: Snapshot = .{},
+    signals: ?struct {
+        lifecycle: reactive.Signal(Life),
+        wakes: reactive.Signal(u32),
+        accent: reactive.Signal(?Accent),
+        network: reactive.Signal(Network),
+    } = null,
+
+    pub fn attach(self: *State, graph: *reactive.Graph) !void {
+        self.signals = .{
+            .lifecycle = try graph.createSignal(Life, self.current.lifecycle),
+            .wakes = try graph.createSignal(u32, self.current.wakes),
+            .accent = try graph.createSignal(?Accent, self.current.accent),
+            .network = try graph.createSignal(Network, self.current.network),
+        };
+    }
+
+    pub fn apply(self: *State, change: Change) void {
+        switch (change) {
+            .wake => {
+                self.current.wakes +%= 1;
+                if (self.signals) |s| s.wakes.set(self.current.wakes);
+            },
+            inline else => |value, tag| {
+                @field(self.current, @tagName(tag)) = value;
+                if (self.signals) |s| @field(s, @tagName(tag)).set(value);
+            },
+        }
+    }
+};

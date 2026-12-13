@@ -667,6 +667,15 @@ declare module "nsh" {
     readonly dropped: number;
     readonly memory: number | null;
   }
+  export type NetworkKind = "unknown" | "none" | "wifi" | "cellular" | "wired" | "other";
+  export type CellularDataState = "unknown" | "restricted" | "notRestricted";
+  export interface NetworkState {
+    readonly online: boolean;
+    readonly kind: NetworkKind;
+    readonly expensive: boolean;
+    readonly constrained: boolean;
+    readonly cellularData: CellularDataState;
+  }
   export interface LocaleSettings {
     readonly languages: readonly string[];
     readonly timeZone: string;
@@ -1520,6 +1529,10 @@ declare module "nsh" {
   export function setSnapToWindowMargin(points: number): void;
   export function horizontalSizeClass(): SizeClass;
   export function verticalSizeClass(): SizeClass;
+  export function lifecycle(): "active" | "inactive" | "background";
+  export function accentColor(): string | null;
+  export function wakeCount(): number;
+  export function network(): NetworkState;
   export function fontScale(): number;
   export function setFontScale(scale: number | "system"): void;
   export function pixelRatio(): number;
@@ -3066,6 +3079,7 @@ declare module "nsh/device" {
     openUrl, OpenUrlResult, platform, PlatformInfo, PlatformSelectSpec, OS, Size, SizeClass, Bounds,
     ReservedRegion, horizontalSizeClass, verticalSizeClass, windowSize, pixelRatio, reservedRegions,
     colorScheme, setColorScheme, ColorScheme, fpsEnabled, perfStats, PerfStats, inputModality,
+    NetworkKind, CellularDataState, NetworkState, network, lifecycle, wakeCount, accentColor,
     InputModality, locale, localeSettings, LocaleSettings, fontScale, setFontScale, shadersAvailable
   } from "nsh";
 }

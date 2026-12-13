@@ -105,6 +105,7 @@ fn eqlValue(comptime T: type, a: T, b: T) bool {
             }
             return a == b;
         },
+        .optional => |o| return if (a) |value| b != null and eqlValue(o.child, value, b.?) else b == null,
         .@"struct", .@"enum", .@"union" => {
             if (@hasDecl(T, "eql")) {
                 return T.eql(a, b);

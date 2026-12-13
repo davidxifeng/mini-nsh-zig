@@ -30,6 +30,7 @@ pub const UiEvent = union(enum) {
     desktop_reply: @import("desktop.zig").Reply,
     system_scheme: bool,
     system_locale: []const u8,
+    device: @import("device.zig").Change,
     displays: []const u8,
     accessibility: u8,
     modality: ops.Modality,
@@ -608,6 +609,8 @@ pub const Engine = struct {
             try next.core.setDisplays(self.engine.core.displays);
             next.core.setAccessibility(self.engine.core.accessibilityFlags());
             next.core.modality = self.engine.core.modality;
+            next.core.device.current = self.engine.core.device.current;
+            next.core.pixel_ratio = self.engine.core.pixel_ratio;
             next.core.perf.current = self.engine.core.perf.current;
             next.core.perf.begin();
             next.core.titlebar_inset = driver.core.titlebar_inset;
@@ -796,6 +799,7 @@ pub const Engine = struct {
             .desktop_reply => |reply| if (self.core.desktop_reply) |hook| hook.run(hook.ptr, reply),
             .displays => |json| self.core.setDisplays(json) catch {},
             .modality => |kind| self.core.setModality(kind),
+            .device => |change| self.core.device.apply(change),
             .accessibility => |flags| self.core.setAccessibility(flags),
             .performance => |reading| self.core.perf.update(reading),
             .system_scheme => |dark| if (self.core.preferences) |hook| hook.run(hook.ptr, dark, null),

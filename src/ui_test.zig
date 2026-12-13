@@ -25,6 +25,7 @@ pub const Step = union(enum) {
     key: []const u8,
     system_scheme: []const u8,
     system_locale: []const u8,
+    device_event: []const u8,
     reduce_motion: []const u8,
     screen_reader: []const u8,
     display: []const u8,
@@ -130,6 +131,7 @@ pub const Step = union(enum) {
         if (std.mem.eql(u8, arg, "--slide")) return .slide;
         if (std.mem.eql(u8, arg, "--key")) return .key;
         if (std.mem.eql(u8, arg, "--system-scheme")) return .system_scheme;
+        if (std.mem.eql(u8, arg, "--device-event")) return .device_event;
         if (std.mem.eql(u8, arg, "--system-locale")) return .system_locale;
         if (std.mem.eql(u8, arg, "--reduce-motion")) return .reduce_motion;
         if (std.mem.eql(u8, arg, "--display")) return .display;
@@ -399,6 +401,13 @@ pub const Plan = struct {
                 const id = try find(&eng.core, selector, false, true) orelse return error.TestTargetMissing;
                 root = eng.core.windowRoot(eng.core.getNode(id).?);
                 label = action;
+            }
+            if (step == .device_event) {
+                const change = try std.json.parseFromSlice(core.device.Change, eng.alloc, label, .{});
+                defer change.deinit();
+                _ = try eng.stepEvent(.{ .device = change.value });
+                if (runtime) |rt| try rt.checkCallbacks();
+                continue;
             }
             if (step == .system_scheme or step == .system_locale) {
                 if (step == .system_scheme) {

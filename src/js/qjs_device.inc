@@ -129,3 +129,48 @@ static JSValue js_locale_settings(JSContext *ctx, JSValue self, int argc, JSValu
     }
     return JS_DupValue(ctx, rt->locale_settings);
 }
+
+extern uint8_t nsh_lifecycle(void *);
+extern uint32_t nsh_wakes(void *);
+extern uint32_t nsh_accent(void *);
+extern uint8_t nsh_route(void *);
+
+static JSValue js_lifecycle(JSContext *ctx, JSValue self, int argc, JSValue *argv) {
+    const char *states[] = { "active", "inactive", "background" };
+    return JS_NewString(ctx, states[nsh_lifecycle(get_rt(ctx)->userdata)]);
+}
+
+static JSValue js_wake_count(JSContext *ctx, JSValue self, int argc, JSValue *argv) {
+    return JS_NewUint32(ctx, nsh_wakes(get_rt(ctx)->userdata));
+}
+
+static JSValue js_accent_color(JSContext *ctx, JSValue self, int argc, JSValue *argv) {
+    uint32_t rgb = nsh_accent(get_rt(ctx)->userdata);
+    if (rgb > 0xffffff) return JS_NULL;
+    char hex[8];
+    snprintf(hex, sizeof(hex), "#%06X", rgb);
+    return JS_NewStringLen(ctx, hex, 7);
+}
+
+static JSValue js_network_state(JSContext *ctx, JSValue self, int argc, JSValue *argv) {
+    NshQjsRuntime *rt = get_rt(ctx);
+    uint8_t bits = nsh_route(rt->userdata);
+    if (JS_IsUndefined(rt->network) || bits != rt->network_bits) {
+        const char *kinds[] = { "unknown", "none", "wifi", "cellular", "wired", "other" };
+        JSValue value = JS_NewObject(ctx);
+        if (JS_IsException(value)) return value;
+        JS_SetPropertyStr(ctx, value, "kind", JS_NewString(ctx, kinds[bits & 7]));
+        JS_SetPropertyStr(ctx, value, "online", JS_NewBool(ctx, (bits & 7) != 1));
+        JS_SetPropertyStr(ctx, value, "expensive", JS_NewBool(ctx, (bits & 8) != 0));
+        JS_SetPropertyStr(ctx, value, "constrained", JS_NewBool(ctx, (bits & 16) != 0));
+        JS_SetPropertyStr(ctx, value, "cellularData", JS_NewString(ctx, "unknown"));
+        if (JS_FreezeObject(ctx, value) < 0) {
+            JS_FreeValue(ctx, value);
+            return JS_EXCEPTION;
+        }
+        JS_FreeValue(ctx, rt->network);
+        rt->network = value;
+        rt->network_bits = bits;
+    }
+    return JS_DupValue(ctx, rt->network);
+}

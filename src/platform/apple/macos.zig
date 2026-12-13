@@ -1247,6 +1247,21 @@ pub const MacosBackend = struct {
         }
     }
 
+    export fn nsh_macos_device(userdata: *anyopaque, tag: u8, a: u32, b: u32, initial: bool) void {
+        const self: *MacosBackend = @ptrCast(@alignCast(userdata));
+        const eng = self.engine_ptr orelse return;
+        const change: core.device.Change = switch (tag) {
+            0 => .{ .accent = if (a <= 0xffffff and b <= 0xffffff) .{ .light = @intCast(a), .dark = @intCast(b) } else null },
+            1 => .{ .lifecycle = @fromBackingInt(@intCast(a)) },
+            2 => .wake,
+            3 => .{ .network = .{ .kind = @fromBackingInt(@intCast(a)), .expensive = b & 1 != 0, .constrained = b & 2 != 0 } },
+            else => return,
+        };
+        // Attach precedes engine startup. Later changes follow the live VM
+        // across a reload instead of targeting a retired surface generation.
+        if (initial) eng.core.device.apply(change) else eng.postEvent(.{ .device = change });
+    }
+
     fn onPreferences(userdata: ?*anyopaque, dark: u8, tag: ?[*]const u8, len: usize) callconv(.c) void {
         const self: *MacosBackend = @ptrCast(@alignCast(userdata.?));
         const engine = self.engine_ptr orelse return;

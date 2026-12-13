@@ -1288,6 +1288,7 @@ pub const QuickJsRuntime = struct {
             .owner_dispose = cbOwnerDispose,
         };
         // 32 MiB VM memory cap (matches NSH sandbox discipline).
+        try self.core.device.attach(self.graph);
         self.core.display_signal = try self.graph.createSignal(u64, 0);
         self.core.modality_signal = try self.graph.createSignal(ops.Modality, self.core.modality);
         self.core.perf.enabled = try self.graph.createSignal(bool, self.core.perf.current.enabled);
@@ -1337,6 +1338,7 @@ pub const QuickJsRuntime = struct {
     }
 
     pub fn deinit(self: *QuickJsRuntime) void {
+        self.core.device.signals = null;
         self.core.display_signal = null;
         self.core.modality_signal = null;
         self.core.perf.enabled = null;
@@ -2527,6 +2529,27 @@ pub const QuickJsRuntime = struct {
         tree.setSurfaceSize(id, .{ .w = w, .h = h }) catch return false;
         tree.surfaces.getPtr(id).?.visible = visible != 0;
         return true;
+    }
+
+    export fn nsh_lifecycle(userdata: ?*anyopaque) u8 {
+        const d = &fromPtr(userdata).core.device;
+        return @backingInt(if (d.signals) |s| s.lifecycle.get() else d.current.lifecycle);
+    }
+
+    export fn nsh_wakes(userdata: ?*anyopaque) u32 {
+        const d = &fromPtr(userdata).core.device;
+        return if (d.signals) |s| s.wakes.get() else d.current.wakes;
+    }
+
+    export fn nsh_accent(userdata: ?*anyopaque) u32 {
+        const d = &fromPtr(userdata).core.device;
+        const shades = (if (d.signals) |s| s.accent.get() else d.current.accent) orelse return 0x1000000;
+        return if (cbScheme(userdata, -1)) shades.dark else shades.light;
+    }
+
+    export fn nsh_route(userdata: ?*anyopaque) u8 {
+        const d = &fromPtr(userdata).core.device;
+        return (if (d.signals) |s| s.network.get() else d.current.network).bits();
     }
 
     export fn nsh_pixel_ratio(userdata: ?*anyopaque) f32 {

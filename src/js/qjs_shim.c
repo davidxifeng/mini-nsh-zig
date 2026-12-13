@@ -85,7 +85,8 @@ struct NshQjsRuntime {
     JSValue scope, menu_handler, popup_handler, shell_handler, url_scheme, notifications;
     JSValue storage_api;
     JSValue channel;
-    JSValue locale, locale_settings, i18n, intl;
+    JSValue locale, locale_settings, i18n, intl, network;
+    uint8_t network_bits;
     JSValue perf_snapshot;
     uint32_t perf_revision;
     char locale_tag[256], locale_override[16];
@@ -4420,7 +4421,7 @@ NshQjsRuntime* qjs_rt_create(const NshJsHostCallbacks* cbs, void* userdata, size
     rt->perf_snapshot = JS_UNDEFINED;
     rt->storage_api = JS_UNDEFINED;
     rt->channel = JS_UNDEFINED;
-    rt->locale_settings = rt->locale = rt->i18n = rt->intl = JS_UNDEFINED;
+    rt->network = rt->locale_settings = rt->locale = rt->i18n = rt->intl = JS_UNDEFINED;
     rt->locale_tag[0] = 0;
     rt->resource = rt->images = rt->fonts = rt->log_formatter = JS_UNDEFINED;
     rt->audio_ready = JS_UNDEFINED;
@@ -4516,6 +4517,7 @@ void qjs_rt_destroy(NshQjsRuntime* rt) {
     JS_FreeValue(rt->ctx, rt->channel);
     JS_FreeValue(rt->ctx, rt->perf_snapshot);
     JS_FreeValue(rt->ctx, rt->locale_settings);
+    JS_FreeValue(rt->ctx, rt->network);
     JS_FreeValue(rt->ctx, rt->intl);
     JS_FreeValue(rt->ctx, rt->i18n);
     JS_FreeValue(rt->ctx, rt->locale);

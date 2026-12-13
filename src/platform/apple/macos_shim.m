@@ -2,6 +2,7 @@
 #import "apple_text.h"
 #import <AppKit/AppKit.h>
 #import <Metal/Metal.h>
+#import <Network/Network.h>
 #import "gpu.h"
 #import "component.h"
 #import <objc/runtime.h>
@@ -263,6 +264,7 @@ struct NshMacSurface {
 };
 
 @interface NshWindowDelegate : NSObject <NSWindowDelegate>
+@property (nonatomic, strong) nw_path_monitor_t routeMonitor;
 @property (nonatomic, assign) NshMacSurface* surface;
 @end
 
@@ -1268,9 +1270,12 @@ uint64_t macos_test_key(NshMacSurface *s, uint32_t root_id, uint8_t key, uint8_t
     return binding;
 }
 
+#include "device.inc"
+
 void macos_observe_preferences(NshMacSurface *surface, NshMacPreferencesCb handler) {
     if (surface->offscreen || surface->on_preferences) return;
     surface->on_preferences = handler;
+    [surface->delegate observeDevice:YES];
     [NSApp addObserver:surface->delegate forKeyPath:@"effectiveAppearance" options:0 context:&appearanceContext];
     [NSNotificationCenter.defaultCenter addObserver:surface->delegate selector:@selector(localeChanged:)
         name:NSCurrentLocaleDidChangeNotification object:nil];
@@ -1315,6 +1320,7 @@ void macos_surface_destroy(NshMacSurface* surface) {
         surface->on_displays = NULL;
     }
     if (surface->on_preferences) {
+        [surface->delegate observeDevice:NO];
         [NSNotificationCenter.defaultCenter removeObserver:surface->delegate name:NSCurrentLocaleDidChangeNotification object:nil];
         [NSNotificationCenter.defaultCenter removeObserver:surface->delegate name:NSSystemTimeZoneDidChangeNotification object:nil];
         [NSApp removeObserver:surface->delegate forKeyPath:@"effectiveAppearance" context:&appearanceContext];

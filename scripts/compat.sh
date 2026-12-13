@@ -696,6 +696,16 @@ run_case tests/compat/StyleList.tsx --viewport 200x180 --expect-frame 'row 0 0 6
   --expect-frame 'bar 0 20 100 32' --expect-style 'row opacity 0.5' \
   --hover 'row enter' --expect-style 'row opacity 0.75' --hover 'row leave' \
   --press-id row --expect-frame 'row 0 0 77 20'
+run_case tests/compat/DeviceEvents.tsx --expect-text 'active wakes 0' --expect-text 'no accent' \
+  --expect-text 'true unknown false false unknown' --device-event '{"lifecycle":"inactive"}' \
+  --device-event '{"wake":{}}' --expect-text 'inactive wakes 1' --device-event '{"lifecycle":"background"}' \
+  --device-event '{"network":{"kind":"none"}}' --expect-text 'false none false false unknown' \
+  --device-event '{"network":{"kind":"none"}}' --press Sample --expect-text '2 routes' \
+  --device-event '{"wake":{}}' --device-event '{"lifecycle":"active"}' --expect-text 'active wakes 2' \
+  --device-event '{"network":{"kind":"wifi","expensive":true,"constrained":true}}' \
+  --expect-text 'true wifi true true unknown' --device-event '{"accent":{"light":11259375,"dark":255}}' \
+  --press Light --expect-text '#ABCDEF' --press Dark --expect-text '#0000FF' \
+  --device-event '{"accent":null}' --expect-text 'no accent'
 run_case tests/compat/DeviceRegion.tsx --expect-text 'en-US en-US UTC h12 7 us fahrenheit' \
   --system-locale 'fr_CA' --expect-text 'fr-CA fr-CA UTC h23 7 metric celsius' \
   --press Japanese --system-locale 'en_GB' --expect-text 'ja-JP ja-JP UTC h23 1 uk celsius' \
@@ -2208,5 +2218,5 @@ if [[ -n "${NSH_ROOT:-}" ]]; then
   python3 scripts/test_macos_replay.py --root "$NSH_ROOT" --bin "$app" --report .cache/macos-replay.json --gallery .cache/macos-gallery.json
   python3 scripts/test_shared_replay.py --root "$NSH_ROOT" --bin "$app"
   python3 scripts/shared_replay.py --root "$NSH_ROOT" --bin "$app" --gate --json .cache/shared-gate.json
-  python3 scripts/shared_replay.py --root "$NSH_ROOT" --bin "$app" --gallery --case 'layout/*' --case 'events/*' --case 'props/*' --case 'paint/*' --case 'core/*' --json .cache/shared-gallery.json
+  python3 scripts/shared_replay.py --root "$NSH_ROOT" --bin "$app" --gallery --case 'layout/*' --case 'events/*' --case 'props/*' --case 'paint/*' --case 'core/*' --case 'modules/*' --json .cache/shared-gallery.json
 fi
