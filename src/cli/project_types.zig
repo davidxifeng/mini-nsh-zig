@@ -22,7 +22,7 @@ const base =
     \\      "nsh/jsx-runtime": ["./types/nsh/jsx-runtime.d.ts"]
     \\    }
     \\  },
-    \\  "files": ["./types/nsh/index.d.ts", "./types/nsh/globals.d.ts", "./types/nsh/tokens.d.ts"]
+    \\  "files": ["./types/nsh/index.d.ts", "./types/nsh/globals.d.ts", "./types/nsh/tokens.d.ts", "./types/nsh/translations.d.ts"]
     \\}
     \\
 ;
@@ -54,7 +54,7 @@ fn update(io: std.Io, dir: Dir, name: []const u8, data: []const u8) !void {
 pub fn generate(io: std.Io, path: []const u8) !void {
     var arena = std.heap.ArenaAllocator.init(std.heap.page_allocator);
     defer arena.deinit();
-    const tokens = try @import("mini_nsh").js.project.tokenDeclarations(arena.allocator(), io, path);
+    const project = try @import("mini_nsh").js.project.projectDeclarations(arena.allocator(), io, path);
     const root = try Dir.cwd().openDir(io, path, .{});
     defer root.close(io);
     const nsh = try subdir(io, root, ".nsh");
@@ -64,7 +64,8 @@ pub fn generate(io: std.Io, path: []const u8) !void {
     const module = try subdir(io, types, "nsh");
     defer module.close(io);
     try update(io, module, "index.d.ts", declarations);
-    try update(io, module, "tokens.d.ts", tokens);
+    try update(io, module, "tokens.d.ts", project.tokens);
+    try update(io, module, "translations.d.ts", project.translations);
     try update(io, module, "jsx-runtime.d.ts", "export type { JSX } from \"nsh\";\n");
     try update(io, module, "globals.d.ts", "type BlobPart = NshBlobPart;\n");
     try update(io, nsh, "tsconfig.json", base);

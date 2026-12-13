@@ -132,6 +132,32 @@ const invalid: string = token("gap");
     assert '"gap"' not in generated.read_text()
 
 
+with tempfile.TemporaryDirectory() as tmp:
+    root = Path(tmp)
+    src = root / "App.tsx"
+    src.write_text('import {t} from "nsh/i18n"; t("any");')
+    check(root)
+    folder = root / "locales"
+    folder.mkdir()
+    (folder / "en.json").write_text(json.dumps({"simple": "Hello", 'x"y': "Hello %{name}"}))
+    (folder / "de.json").write_text(json.dumps({'x"y': "%{name} %{line-no} %{locale}"}))
+    src.write_text("""import { t, TranslationKey } from "nsh/i18n";
+const simple: TranslationKey = "simple";
+t('x"y', { name: "Ada", "line-no": 1, locale: "es" });
+// @ts-expect-error parameters are required across languages
+t('x"y', { name: "Ada" });
+// @ts-expect-error not a translation key
+const missing: TranslationKey = "any";
+""")
+    check(root)
+    (folder / "en.json").unlink()
+    assert check(root, ok=False)[0]["code"] == "TS2322"
+    (folder / "de.json").unlink()
+    src.write_text('import {t} from "nsh/i18n"; t("any");')
+    check(root)
+    assert "interface Translations" not in (root / ".nsh/types/nsh/translations.d.ts").read_text()
+
+
 # Explicit opt-in because this test downloads two fresh platform packages.
 if os.environ.get("MINI_NSH_TEST_INSTALL") == "1":
     with tempfile.TemporaryDirectory() as tmp:
