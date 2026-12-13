@@ -281,6 +281,11 @@ class ReloadGateway(Kikyo):
         self.wfile.write(b"data: [DONE]\n\n")
 
 
+# A restored message can name its old model before this VM has finished
+# discovery. Synchronize first input with the new connection status.
+ONLINE = "kikyo · Online"
+
+
 def composer(text="", **kwargs):
     return dict(inputLabel="Message input", text=text, **kwargs)
 
@@ -327,7 +332,7 @@ def reload_stream(home, target, project):
     submit = {"return": True}
     answer = "Before rejection recovered"
     steps = [
-        composer(showing="local-test", edit={"insert": "Survive"}),
+        composer(showing=ONLINE, edit={"insert": "Survive"}),
         composer("Survive", edit=submit),
         composer(showing="Before"),
         composer(showing="Before", overlay=True),
@@ -335,7 +340,7 @@ def reload_stream(home, target, project):
         composer(showing=answer, overlay=True),
         composer(showing=answer, replaced=True),
         composer(showing=answer, replaced=True),
-        composer(showing="local-test", edit={"insert": "Fresh"}),
+        composer(showing=ONLINE, edit={"insert": "Fresh"}),
         composer("Fresh", edit=submit),
         composer(showing="New answer"),
     ]
@@ -405,11 +410,11 @@ def pending_prompt(home, target, project):
 def replace_during_chat(home, target, project, prompt, partial):
     """A successful replacement must not discard the submitted user turn."""
     steps = [
-        composer(showing="local-test", edit={"insert": prompt}),
+        composer(showing=ONLINE, edit={"insert": prompt}),
         composer(prompt, edit={"return": True}),
         composer(showing=partial or prompt),
         composer(showing="Hello 🌸", replaced=True),
-        composer(showing="local-test"),
+        composer(showing=ONLINE),
     ]
     with local_gateway(StreamGateway) as server:
         configure(home, server)
