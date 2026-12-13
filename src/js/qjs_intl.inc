@@ -3,6 +3,7 @@ extern const char *nsh_intl_source(size_t *);
 extern size_t nsh_decimal_round(const char *, size_t, int32_t, int32_t, int32_t, char *, size_t);
 #ifdef __APPLE__
 #include <TargetConditionals.h>
+#include <CoreFoundation/CFTimeZone.h>
 #if TARGET_OS_OSX
 extern const char *nsh_i18n_english(size_t *);
 #endif
@@ -44,6 +45,21 @@ static JSValue intl_english(JSContext *ctx, JSValue self, int argc, JSValue *arg
 #endif
 }
 
+static JSValue intl_zone(JSContext *ctx, JSValue self, int argc, JSValue *argv) {
+    const char *zone = getenv("TZ");
+    if (zone && *zone) return JS_NewString(ctx, zone[0] == ':' ? zone + 1 : zone);
+#ifdef __APPLE__
+    CFTimeZoneRef current = CFTimeZoneCopySystem();
+    if (current) {
+        char name[256];
+        bool ok = CFStringGetCString(CFTimeZoneGetName(current), name, sizeof(name), kCFStringEncodingUTF8);
+        CFRelease(current);
+        if (ok) return JS_NewString(ctx, name);
+    }
+#endif
+    return JS_NewString(ctx, "UTC");
+}
+
 static JSValue intl_member(JSContext *ctx, unsigned index) {
     NshQjsRuntime *rt = get_rt(ctx);
     if (JS_IsUndefined(rt->intl)) {
@@ -56,6 +72,7 @@ static JSValue intl_member(JSContext *ctx, unsigned index) {
             JS_NewCFunction(ctx, js_nsh_locale, "locale", 0),
             JS_NewCFunction(ctx, intl_english, "english", 0),
             JS_NewCFunction(ctx, intl_round, "round", 4),
+            JS_NewCFunction(ctx, intl_zone, "localZone", 0),
         };
         JSValue result = JS_IsException(args[0]) ? JS_EXCEPTION :
             JS_Call(ctx, factory, JS_UNDEFINED, sizeof(args)/sizeof(args[0]), args);
@@ -85,6 +102,8 @@ static void intl_install(JSContext *ctx, JSValue global) {
     JS_SetPropertyFunctionList(ctx, global, api, 1);
     static const struct { const char *type, *method; unsigned index; } entries[] = {
         {"Number", "toLocaleString", 1}, {"BigInt", "toLocaleString", 2},
+        {"Date", "toLocaleString", 3}, {"Date", "toLocaleDateString", 4},
+        {"Date", "toLocaleTimeString", 5},
     };
     for (unsigned i = 0; i < sizeof(entries)/sizeof(entries[0]); ++i) {
         JSValue ctor = JS_GetPropertyStr(ctx, global, entries[i].type);

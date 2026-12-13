@@ -308,7 +308,7 @@ export fn nsh_decimal_round(digits: [*]const u8, n: usize, point: i32, min: i32,
 }
 
 export fn nsh_intl_source(len: *usize) [*:0]const u8 {
-    const source = @embedFile("intl.js");
+    const source = "(function(){'use strict';\n" ++ @embedFile("intl_date.js") ++ "\nreturn " ++ @embedFile("intl.js") ++ "\n})()";
     len.* = source.len;
     return source.ptr;
 }

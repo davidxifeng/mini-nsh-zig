@@ -1,4 +1,4 @@
-((bundle, locale, english, round) => {
+((bundle, locale, english, round, localZone) => {
   "use strict";
   const { languages = {}, zones = [] } = bundle;
   // CLDR 49 numeric systems (zero code points, as used by nsh-js).
@@ -30,7 +30,11 @@
     }
     const opts = raw.toLowerCase().split("-u-")[1] || "";
     const system = /(?:^|-)nu-([a-z0-9]{3,8})\b/.exec(opts)?.[1];
-    return system ? name+"-u-nu-"+system : name;
+    const calendar = /(?:^|-)ca-(gregory|buddhist)\b/.exec(opts)?.[1];
+    const keys = [];
+    if (calendar) keys.push("ca-"+calendar);
+    if (system) keys.push("nu-"+system);
+    return keys.length ? name+"-u-"+keys.join("-") : name;
   }
   function getCanonicalLocales(tags) {
     if (tags === undefined) return [];
@@ -51,7 +55,9 @@
       if (!supported(tag)) tag = "en-US";
     }
     if (cache.has(tag)) return cache.get(tag);
-    const [base, request] = tag.split("-u-nu-");
+    const base = tag.split("-u-")[0];
+    const request = tag.split("-nu-")[1];
+    const calendar = tag.split("-ca-")[1]?.split("-")[0];
     const [language, ...parts] = base.split("-");
     const region = parts.find(s=>s.length===2 || s.length===3) || "";
     const data = language === "en" ? (en ??= english()) : languages[language];
@@ -71,7 +77,7 @@
     const digits = system === "hanidec" ? [..."〇一二三四五六七八九"] :
       Array.from({length:10},(_,i)=>String.fromCodePoint(systems[system]+i));
     const context = {
-      data, region, language, numbers, dates:{ ...data.dates, ...area?.dates },
+      data, region, language, numbers, calendar, dates:{ ...data.dates, ...area?.dates },
       numberingSystem:system, locale:system === request ? tag : base,
       write:system === "latn" ? s=>s : s=>s.replace(/[0-9]/g,d=>digits[d])
     };
@@ -294,9 +300,13 @@
     if (key !== "timeZone") throw new RangeError("Invalid key");
     return zones.map(zone=>zone.name).sort();
   }
+  const { DateTimeFormat, dateString } = dateFormats({
+    Format, states, part, literal, join, choice, int, zones, localZone, english:()=>en ??= english()
+  });
   return [
-    { NumberFormat, ListFormat, getCanonicalLocales, supportedValuesOf },
+    { NumberFormat, ListFormat, DateTimeFormat, getCanonicalLocales, supportedValuesOf },
     function(tags,o) { return new NumberFormat(tags,o).format(Number.prototype.valueOf.call(this)); },
-    function(tags,o) { return new NumberFormat(tags,o).format(BigInt.prototype.valueOf.call(this)); }
+    function(tags,o) { return new NumberFormat(tags,o).format(BigInt.prototype.valueOf.call(this)); },
+    dateString("all"), dateString("date"), dateString("time")
   ];
 })

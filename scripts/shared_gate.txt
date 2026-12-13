@@ -123,6 +123,7 @@ modules/mod-fps-mode
 modules/mod-haptics
 modules/mod-host
 modules/mod-host-channel
+modules/mod-i18n
 modules/mod-input-modality
 modules/mod-keymap
 modules/mod-notifications
