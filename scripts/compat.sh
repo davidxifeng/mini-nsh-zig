@@ -855,6 +855,11 @@ run_case tests/compat/HitSlop.tsx --expect-frame 'target 30 30 50 20' --expect-h
 run_case tests/compat/Link.tsx --expect-accessibility 'go {"role":"AXLink","value":"page"}' --focus-id go --key space --expect-text '/route!' \
   --press-id go --expect-text '/route!/route!' \
   --hover 'go enter' --advance-ms 600 --expect-text More --press-id disable --expect-absent 'More'
+run_case tests/compat/Overlay.tsx --viewport 200x150 --expect-text 'rejected 4' \
+  --expect-frame 'outer 152 126 40 16' --expect-frame 'own 2 2 40 16' \
+  --press-id edge --expect-frame 'outer 160 134 40 16' --press-id inset \
+  --expect-frame 'outer 144 118 40 16' --expect-frame 'own 2 2 40 16' \
+  --key escape --expect-no-id outer
 run_case tests/compat/Tooltip.tsx --viewport 400x400 \
   --hover "a enter" --advance-ms 499 --expect-absent First --advance-ms 1 --expect-text First \
   --expect-frame "bubble 0 0 80 24" --expect-text "Historyhover+" --hover "a leave" --expect-absent First \

@@ -22,6 +22,7 @@ pub const Config = struct {
 pub const Placement = struct { x: f32, y: f32, side: Side, available: Size };
 pub const State = struct {
     config: Config,
+    default_margin: bool = false,
     position: ?Placement = null,
     hidden: bool = false,
     cover_center: ?f32 = null,

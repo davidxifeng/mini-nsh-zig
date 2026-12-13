@@ -1017,7 +1017,7 @@ export function __tooltip(host,read,control) {
       popupEndingStyle: props.endingStyle
     },{open},mounted);
     effect(() => popup(box,host,host,sides.indexOf(props.placement ?? "top"),
-      alignments.indexOf(props.align ?? "center"),props.offset ?? 4,props.margin ?? 4));
+      alignments.indexOf(props.align ?? "center"),props.offset ?? 4,props.margin));
     if (label) {
       const text = createText();
       prop(text,"style",{color:"#ffffff",fontSize:12});
@@ -1084,7 +1084,7 @@ function mountAnchored(owner,trigger,props,state,menu,select,renderPanel) {
       const point = state.point;
       popup(box,trigger ?? 0,props.anchor?.id ?? trigger ?? 0,
         sides.indexOf(props.placement ?? "bottom"),alignments.indexOf(props.align ?? (menu || select ? "start" : "center")),
-        props.offset ?? 0,props.margin ?? 0,!!select && props.cover !== false && select.value() != null,
+        props.offset ?? 0,props.margin,!!select && props.cover !== false && select.value() != null,
         point?.x,point?.y);
     });
     let opened = false, level;
@@ -1264,7 +1264,7 @@ export function Submenu(props) {
     const box = element("popup");
     insert(menu.box,box);
     popupAppearance(box,tree.props,{open},mounted);
-    effect(() => popup(box,trigger,trigger,3,0,props.offset ?? 0,tree.props.margin ?? 0,false));
+    effect(() => popup(box,trigger,trigger,3,0,props.offset ?? 0,tree.props.margin,false));
     const child = menuLevel(tree,box,open,branch);
     branch.level = child;
     menu.child = branch;

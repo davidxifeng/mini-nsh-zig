@@ -2575,6 +2575,17 @@ static JSValue js_menu_move(JSContext *ctx, JSValue self, int argc, JSValue *arg
     return JS_NewUint32(ctx,nsh_menu_move(get_rt(ctx)->userdata,args[0],args[1],args[2],args[3]));
 }
 
+extern bool nsh_snap_margin(void *,float);
+static JSValue js_snap_margin(JSContext *ctx, JSValue self, int argc, JSValue *argv) {
+    double points;
+    if (!argc || !JS_IsNumber(argv[0]) || JS_ToFloat64(ctx,&points,argv[0]) ||
+        !isfinite(points) || points<0)
+        return JS_ThrowTypeError(ctx,"setSnapToWindowMargin: expected a number of points, 0 or more");
+    if (!nsh_snap_margin(get_rt(ctx)->userdata, fmin(points,FLT_MAX)))
+        return JS_ThrowOutOfMemory(ctx);
+    return JS_UNDEFINED;
+}
+
 extern void nsh_popup(void *, uint32_t, uint32_t, uint32_t, uint8_t, uint8_t, float, float, bool, const float *);
 extern uint8_t nsh_popup_info(void *, uint32_t, float *);
 static JSValue js_popup(JSContext *ctx, JSValue self, int argc, JSValue *argv) {
@@ -2585,6 +2596,8 @@ static JSValue js_popup(JSContext *ctx, JSValue self, int argc, JSValue *argv) {
         JS_ToUint32(ctx,&anchor,argv[2]) || JS_ToUint32(ctx,&side,argv[3]) ||
         JS_ToUint32(ctx,&align,argv[4]) || JS_ToFloat64(ctx,&gap,argv[5]) ||
         JS_ToFloat64(ctx,&margin,argv[6])) return JS_EXCEPTION;
+    if (JS_IsUndefined(argv[6]) || JS_IsNull(argv[6])) margin = -1;
+    else margin = fmax(0,margin);
     float point[4] = {0}, *at = NULL;
     if (argc >= 10 && JS_IsNumber(argv[8]) && JS_IsNumber(argv[9])) {
         double x, y;

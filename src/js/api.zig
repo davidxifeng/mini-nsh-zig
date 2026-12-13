@@ -37,6 +37,7 @@ pub const functions = [_]Function{
     entry("screenReaderEnabled", 0, "js_screen_reader", "(): boolean"),
     entry("openUrl", 1, "js_open_url", "(url: string): Promise<OpenUrlResult>"),
     entry("nativeModule", 1, "js_nsh_native_module", "<T extends object = Record<string, unknown>>(specifier: string): T"),
+    entry("setSnapToWindowMargin", 1, "js_snap_margin", "(points: number): void"),
     entry("windowSize", 0, "js_window_size", "(): Size"),
     entry("colorScheme", 0, "js_nsh_scheme", "(): ColorScheme"),
     entry("setColorScheme", 1, "js_nsh_set_scheme", "(scheme: ColorScheme | \"system\"): void"),

@@ -1425,6 +1425,10 @@ pub const QuickJsRuntime = struct {
         return fromPtr(userdata).core.menuMove(group, current, action, hover);
     }
 
+    export fn nsh_snap_margin(userdata: ?*anyopaque, value: f32) bool {
+        fromPtr(userdata).core.pushOp(.{ .snap_margin = value }) catch return false;
+        return true;
+    }
     export fn nsh_popup(userdata: ?*anyopaque, id: u32, trigger: u32, anchor: u32, side: u8, alignment: u8, offset: f32, margin: f32, cover: bool, point: ?*const [4]f32) void {
         const cfg: core.popup.Config = .{
             .id = id,

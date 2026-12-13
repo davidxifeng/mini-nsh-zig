@@ -1410,6 +1410,7 @@ declare module "nsh" {
   export function screenReaderEnabled(): boolean;
   export function openUrl(url: string): Promise<OpenUrlResult>;
   export function nativeModule<T extends object = Record<string, unknown>>(specifier: string): T;
+  export function setSnapToWindowMargin(points: number): void;
   export function windowSize(): Size;
   export function colorScheme(): ColorScheme;
   export function setColorScheme(scheme: ColorScheme | "system"): void;

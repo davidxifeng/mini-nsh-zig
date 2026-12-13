@@ -17,7 +17,7 @@ function __nsh_overlay(node, props) {
   if ("anchor" in props) __overlayEffect(()=>{
     const a = props.anchor, p = a?.origin ?? a;
     __rt.popup(node,0,a?.id ?? 0,["top","bottom","left","right"].indexOf(props.placement ?? "bottom"),
-      ["start","center","end"].indexOf(props.align ?? "center"),props.offset ?? 0,props.margin ?? 8,
+      ["start","center","end"].indexOf(props.align ?? "center"),props.offset ?? 0,props.margin,
       false,p?.x,p?.y,a?.size?.width,a?.size?.height);
   });
   if (props.onPressOutside) __rt.prop(node,"__outside",()=>props.onPressOutside?.());

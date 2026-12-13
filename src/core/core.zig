@@ -434,6 +434,7 @@ pub const Core = struct {
     sticky_ranges: std.array_hash_map.Auto(ops.NodeId, list_mod.Sticky) = .empty,
     popups: std.array_hash_map.Auto(ops.NodeId, popup.State) = .empty,
     popups_scrolled: bool = false,
+    snap_margin: f32 = 8,
     splitter_updates: std.ArrayList(resizable.Handle) = .empty,
     splitter_action: ?struct { ptr: *anyopaque, run: *const fn (*anyopaque, resizable.Event) void } = null,
     slider_updates: std.ArrayList(slider.Update) = .empty,
@@ -1296,6 +1297,13 @@ pub const Core = struct {
         }
     }
 
+    // The margin reduces the *available space*, as in the NSH overlay
+    // wrapper. A definite length (e.g. a list matching its trigger) stays
+    // definite. Auto and percentage widths resolve inside that space.
+    fn popupRoom(viewport: mount.Size, margin: f32) mount.Size {
+        return .{ .w = @max(0, viewport.w - 2 * margin), .h = @max(0, viewport.h - 2 * margin) };
+    }
+
     fn layoutMenu(self: *Core, node: *const Node, entry: *popup.State, anchor: mount.Rect, viewport: mount.Size, ctx: *MeasureCtx, dirty: bool) bool {
         // A viewport-sized probe chooses the larger side. Short menus
         // still prefer the requested side after intrinsic measurement.
@@ -1317,7 +1325,8 @@ pub const Core = struct {
                 }
             }
         }
-        if (style.max_width == .auto) style.max_width = .{ .px = viewport.w };
+        const available = popupRoom(viewport, entry.config.margin);
+        if (style.width == .auto and style.max_width == .auto) style.max_width = .{ .px = available.w };
         style.max_height = .{ .px = cap };
         // Keep popup padding and border stationary. Gaps move with the
         // items, including gaps supplied by popupClass.
@@ -1334,7 +1343,7 @@ pub const Core = struct {
             }
         }
         self.taffy.setStyle(node.taffy_id, style);
-        self.taffy.computeLayout(node.taffy_id, viewport.w, viewport.h, ctx, measureNode);
+        self.taffy.computeLayout(node.taffy_id, available.w, available.h, ctx, measureNode);
         entry.menu_room = cap;
         return true;
     }
@@ -1474,14 +1483,15 @@ pub const Core = struct {
                         // Menu height depends on the final anchor, which can
                         // itself be inside another popup. Lay it out below.
                         if (onode.choice == .menu and self.popups.contains(onode.id)) continue;
-                        const viewport = self.viewportOf(onode);
+                        var viewport = self.viewportOf(onode);
                         var ost = onode.style;
-                        if (!self.popups.contains(onode.id)) {
+                        if (self.popups.getPtr(onode.id)) |entry| {
+                            viewport = popupRoom(viewport, entry.config.margin);
+                            if (ost.width == .auto and ost.max_width == .auto) ost.max_width = .{ .px = viewport.w };
+                            if (ost.height == .auto and ost.max_height == .auto) ost.max_height = .{ .px = viewport.h };
+                        } else {
                             if (ost.width == .auto or ost.width == .percent) ost.width = .{ .px = viewport.w };
                             if (ost.height == .auto or ost.height == .percent) ost.height = .{ .px = viewport.h };
-                        } else {
-                            if (ost.max_width == .auto) ost.max_width = .{ .px = viewport.w };
-                            if (ost.max_height == .auto) ost.max_height = .{ .px = viewport.h };
                         }
                         self.taffy.setStyle(onode.taffy_id, ost);
                         self.taffy.computeLayout(onode.taffy_id, viewport.w, viewport.h, mctx, measureNode);
@@ -2477,6 +2487,14 @@ pub const Core = struct {
                     node.input_max_length_dirty = true;
                 }
             },
+            .snap_margin => |value| {
+                if (self.snap_margin == value) return;
+                self.snap_margin = value;
+                for (self.popups.values()) |*entry| if (entry.default_margin) {
+                    entry.config.margin = value;
+                    self.layout_dirty = true;
+                };
+            },
             .popup => |config| {
                 const node = self.getNode(config.id) orelse return;
                 if (node.tag != .popup and node.tag != .overlay) return;
@@ -2488,8 +2506,11 @@ pub const Core = struct {
                     return;
                 }
                 const slot = try self.popups.getOrPut(self.alloc, config.id);
-                if (!slot.found_existing) self.layout_dirty = true;
+                const margin = if (config.margin < 0) self.snap_margin else config.margin;
+                if (!slot.found_existing or slot.value_ptr.config.margin != margin) self.layout_dirty = true;
                 if (slot.found_existing) slot.value_ptr.config = config else slot.value_ptr.* = .{ .config = config };
+                slot.value_ptr.default_margin = config.margin < 0;
+                slot.value_ptr.config.margin = margin;
             },
             .splitter => |handle| try self.splitter_updates.append(self.alloc, handle),
             .slider => |update| {
