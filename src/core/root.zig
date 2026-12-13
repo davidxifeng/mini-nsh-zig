@@ -1,3 +1,4 @@
+pub const perf = @import("perf.zig");
 pub const assets = @import("assets.zig");
 pub const animation = @import("animation.zig");
 pub const keyframes = @import("keyframes.zig");

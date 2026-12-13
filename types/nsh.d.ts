@@ -593,6 +593,13 @@ declare module "nsh" {
   }
 
   export type NodeId = number;
+  export type FpsMode = "expanded" | "collapsed" | "hidden";
+  export interface PerfStats {
+    readonly fps: number;
+    readonly refreshRate: number | null;
+    readonly dropped: number;
+    readonly memory: number | null;
+  }
   export interface Size { width: number; height: number }
   export type PointerType = "mouse" | "touch" | "pen";
   export interface Modifiers {
@@ -1264,6 +1271,10 @@ declare module "nsh" {
     dispose(): void;
   }
   export function split<T extends object, K extends readonly (keyof T)[]>(props: T, keys: K): [Pick<T, K[number]>, Omit<T, K[number]>];
+  export function fpsEnabled(): boolean;
+  export function perfStats(): PerfStats | null;
+  export function setFpsEnabled(enabled: boolean): void;
+  export function setFpsMode(mode: FpsMode): void;
   export function reduceMotion(): boolean;
   export function screenReaderEnabled(): boolean;
   export function openUrl(url: string): Promise<OpenUrlResult>;

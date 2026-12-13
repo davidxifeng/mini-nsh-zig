@@ -87,6 +87,9 @@ layout/layout-sibling-classes
 modules/mod-app-settings
 modules/mod-audio
 modules/mod-clipboard
+modules/mod-fps
+modules/mod-fps-mode
+modules/mod-perf-stats
 modules/mod-picker
 modules/mod-standard-access
 modules/mod-storage

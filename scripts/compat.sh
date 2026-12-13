@@ -926,6 +926,12 @@ run_case tests/compat/LayoutAnimation.tsx \
   --advance-ms 100 --expect-text "Layout 40 ends 2" --expect-layer "new opacity 1" \
   --press-id toggle --expect-absent New --expect-layer "box exits 1" --advance-ms 200 --expect-layer "box exits 0" \
   --reduce-motion on --press-id grow --expect-layer "box width 140" --expect-text "Layout 140 ends 4"
+run_case tests/compat/Perf.tsx --fps --expect-text Stopped --press-id on --expect-text Stopped --expect-text "No sample" \
+  --monitor attach --press-id pill --monitor off --press-id on --monitor collapsed --expect-text Measuring \
+  --expect-text "No sample" --monitor click --monitor expanded --press-id hide --monitor hidden --monitor sample \
+  --expect-text "FPS 60 hz 60 dropped 1 memory true" --press-id off --monitor off --expect-text Stopped --expect-text "No sample" \
+  --press-id on --monitor hidden --expect-text Measuring --expect-text "No sample" --press-id expand --monitor expanded \
+  --monitor click --monitor collapsed --press-id off --monitor off
 run_case tests/compat/Keyframes.tsx --reduce-motion off --expect-frame-rate 24 \
   --expect-layer "bounce y -10" --advance-ms 250 --expect-layer "spin scaleX 0" \
   --expect-layer "ping opacity 1" --press-id resize --advance-ms 250 --expect-layer "spin scaleX -1" \

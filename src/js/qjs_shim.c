@@ -84,6 +84,8 @@ struct NshQjsRuntime {
     JSValue storage_api;
     JSValue channel;
     JSValue locale;
+    JSValue perf_snapshot;
+    uint32_t perf_revision;
     char locale_tag[256], locale_override[16];
     JSValue codecs;
     JSValue picker;
@@ -3796,6 +3798,7 @@ NshQjsRuntime* qjs_rt_create(const NshJsHostCallbacks* cbs, void* userdata, size
     NshQjsRuntime* rt = (NshQjsRuntime*)calloc(1, sizeof(NshQjsRuntime));
     if (!rt) return NULL;
     rt->scope = JS_NULL;
+    rt->perf_snapshot = JS_UNDEFINED;
     rt->storage_api = JS_UNDEFINED;
     rt->channel = JS_UNDEFINED;
     rt->locale = JS_UNDEFINED;
@@ -3891,6 +3894,7 @@ void qjs_rt_destroy(NshQjsRuntime* rt) {
     finish_measurements(rt, false);
     JS_FreeValue(rt->ctx, rt->storage_api);
     JS_FreeValue(rt->ctx, rt->channel);
+    JS_FreeValue(rt->ctx, rt->perf_snapshot);
     JS_FreeValue(rt->ctx, rt->locale);
     JS_FreeValue(rt->ctx, rt->audio_ready);
     JS_FreeValue(rt->ctx, rt->http_handler);

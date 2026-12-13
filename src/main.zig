@@ -177,6 +177,7 @@ pub fn main(init: std.process.Init) !void {
     var viewport_h: f32 = 520;
     defer plan.steps.deinit(alloc);
     defer plan.test_process.deinit(alloc);
+    var fps = false;
     var recorder = core.trace.Recorder{};
     var trace: ?*core.trace.Recorder = null;
     var dump_js = false;
@@ -196,6 +197,8 @@ pub fn main(init: std.process.Init) !void {
     while (i < args.len) : (i += 1) {
         if (std.mem.eql(u8, args[i], "--smoke-test")) {
             plan.smoke = true;
+        } else if (std.mem.eql(u8, args[i], "--fps")) {
+            fps = true;
         } else if (std.mem.eql(u8, args[i], "--trace")) {
             trace = &recorder;
         } else if (std.mem.eql(u8, args[i], "--next-frame")) {
@@ -559,6 +562,8 @@ pub fn main(init: std.process.Init) !void {
             b.desktop.packaged = bundle != null and !plan.enabled();
             b.project_id = project_id;
             b.attachEngine(eng);
+            if (core.perf.launch(fps, init.environ_map.get("NSH_FPS"))) |mode|
+                b.configureMonitor(.{ .enabled = true, .mode = mode }, true);
         }
 
         if (failure) |err| {
@@ -649,7 +654,11 @@ pub fn main(init: std.process.Init) !void {
     const sink = if (backend) |b| b.sink() else ui_test.discardSink(&apple_te);
     const eng = try core.engine.Engine.init(alloc, .{ .w = width, .h = height }, apple_te.engine(), sink);
     defer eng.deinit();
-    if (backend) |b| b.attachEngine(eng);
+    if (backend) |b| {
+        b.attachEngine(eng);
+        if (core.perf.launch(fps, init.environ_map.get("NSH_FPS"))) |mode|
+            b.configureMonitor(.{ .enabled = true, .mode = mode }, true);
+    }
 
     eng.trace = trace;
     if (trace) |t| t.begin("initial", 0);

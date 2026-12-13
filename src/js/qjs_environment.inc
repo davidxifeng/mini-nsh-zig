@@ -9,6 +9,53 @@ static JSValue js_display_snapshot(JSContext *ctx, JSValue self, int argc, JSVal
     return JS_NewStringLen(ctx, s, len);
 }
 
+typedef struct {
+    uint64_t memory;
+    double fps, refresh, dropped;
+    uint32_t revision;
+    bool valid;
+} NshPerfReading;
+
+extern bool nsh_fps_query(void *, NshPerfReading *);
+extern void nsh_fps_set(void *, bool, uint8_t);
+static JSValue js_fps_enabled(JSContext *ctx, JSValue self, int argc, JSValue *argv) {
+    return JS_NewBool(ctx,nsh_fps_query(get_rt(ctx)->userdata,NULL));
+}
+static JSValue js_set_fps(JSContext *ctx, JSValue self, int argc, JSValue *argv) {
+    if (argc < 1 || !JS_IsBool(argv[0])) return JS_ThrowTypeError(ctx,"expected an enabled flag");
+    nsh_fps_set(get_rt(ctx)->userdata, JS_ToBool(ctx,argv[0]), 0);
+    return JS_UNDEFINED;
+}
+static JSValue js_fps_mode(JSContext *ctx, JSValue self, int argc, JSValue *argv) {
+    if (argc < 1 || !JS_IsString(argv[0])) return JS_ThrowTypeError(ctx,"expected an FPS mode");
+    const char *s = JS_ToCString(ctx,argv[0]);
+    if (!s) return JS_EXCEPTION;
+    uint8_t mode = !strcmp(s,"expanded") ? 1 : !strcmp(s,"collapsed") ? 2 : !strcmp(s,"hidden") ? 3 : 0;
+    JS_FreeCString(ctx,s);
+    if (!mode) return JS_ThrowTypeError(ctx,"invalid FPS mode");
+    nsh_fps_set(get_rt(ctx)->userdata,false,mode);
+    return JS_UNDEFINED;
+}
+static JSValue js_perf_stats(JSContext *ctx, JSValue self, int argc, JSValue *argv) {
+    NshPerfReading sample;
+    NshQjsRuntime *rt = get_rt(ctx);
+    bool valid = nsh_fps_query(rt->userdata,&sample);
+    if (sample.revision == rt->perf_revision && !JS_IsUndefined(rt->perf_snapshot))
+        return JS_DupValue(ctx,rt->perf_snapshot);
+    JS_FreeValue(ctx,rt->perf_snapshot);
+    rt->perf_snapshot = JS_UNDEFINED;
+    rt->perf_revision = sample.revision;
+    if (!valid) return JS_NULL;
+    JSValue out = JS_NewObject(ctx);
+    if (JS_IsException(out)) return out;
+    JS_SetPropertyStr(ctx,out,"fps",JS_NewFloat64(ctx,sample.fps));
+    JS_SetPropertyStr(ctx,out,"refreshRate",sample.refresh ? JS_NewFloat64(ctx,sample.refresh) : JS_NULL);
+    JS_SetPropertyStr(ctx,out,"dropped",JS_NewFloat64(ctx,sample.dropped));
+    JS_SetPropertyStr(ctx,out,"memory",sample.memory ? JS_NewFloat64(ctx,(double)sample.memory) : JS_NULL);
+    rt->perf_snapshot = JS_DupValue(ctx,out);
+    return out;
+}
+
 extern bool nsh_accessibility(void *userdata, uint8_t reader);
 
 static JSValue js_reduce_motion(JSContext *ctx, JSValue self, int argc, JSValue *argv) {

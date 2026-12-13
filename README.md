@@ -593,6 +593,8 @@ mise exec -- zig build run -- --headless --tsx examples/Counter.tsx --expect-tex
 
 ## Performance trace
 
+Add `--fps` or set `NSH_FPS=1` to start the macOS performance monitor. Use `NSH_FPS=collapsed` for the compact view or `NSH_FPS=hidden` to measure without a panel. Click the panel to expand or collapse it. From TSX, use `setFpsEnabled` and `setFpsMode`. The reactive `fpsEnabled()` reflects the platform's response. `perfStats()` returns `null` until the first one-second sample and again after disabling. An idle app can show zero FPS. The ordinary headless driver has no monitor.
+
 Add `--trace` to a run for per-commit timings and work counts on stderr. Use a test flag for focus-safe runs.
 
 ```sh

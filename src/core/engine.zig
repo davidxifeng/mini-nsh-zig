@@ -32,6 +32,7 @@ pub const UiEvent = union(enum) {
     system_locale: []const u8,
     displays: []const u8,
     accessibility: u8,
+    performance: @import("perf.zig").State,
     image_load: ops.ImageLoad,
     component_size: struct { id: ops.NodeId, width: f32, height: f32 },
     component_event: struct { id: ops.NodeId, json: [:0]const u8 },
@@ -239,7 +240,7 @@ pub const Engine = struct {
                 for (self.test_timeline.replies.items) |reply| self.handleEvent(.{ .animation_reply = reply });
                 self.test_timeline.replies.clearRetainingCapacity();
             }
-            if (self.core.animations.items.len != 0 or self.core.pending_ops.items.len != 0 or self.core.interaction_dirty or self.core.theme_dirty or self.core.window_dirty or self.core.keys.dirty or self.core.commands.items.len > 0 or self.core.main_tasks.items.len > 0 or self.core.tasks.wantsFrame()) {
+            if (self.core.animations.items.len != 0 or self.core.pending_ops.items.len != 0 or self.core.interaction_dirty or self.core.theme_dirty or self.core.window_dirty or self.core.perf.request.pending() or self.core.keys.dirty or self.core.commands.items.len > 0 or self.core.main_tasks.items.len > 0 or self.core.tasks.wantsFrame()) {
                 if (self.trace) |trace| trace.begin("measure", 0);
                 self.publish(try self.prepare(script));
             }
@@ -248,6 +249,10 @@ pub const Engine = struct {
 
     fn publish(self: *Engine, prepared: mount.MountBatch) void {
         var batch = prepared;
+        if (batch.cost.core != 0) {
+            batch.cost.submitted = @import("trace.zig").now();
+            batch.cost.core = batch.cost.submitted -| batch.cost.core;
+        }
         if (self.trace) |trace| batch.trace = trace.finish(&batch);
         self.sink.submit(batch);
     }
@@ -304,6 +309,7 @@ pub const Engine = struct {
         var adapter = BindAdapter{ .eng = self, .hook_sp = hook_script_ptr };
         const has_binder = (hook_script_ptr != null and self.script_hooks != null and self.script_hooks.?.on_bind_list_cells != null) or
             (self.script_bind_list_fn != null);
+        const core_start = if (self.core.perf.current.enabled) @import("trace.zig").now() else 0;
         if (self.trace) |trace| self.core.timing = trace.commit();
         defer self.core.timing = null;
         var batch = try self.core.commitWithBinder(
@@ -312,6 +318,14 @@ pub const Engine = struct {
             if (has_binder) BindAdapter.call else null,
         );
         errdefer batch.deinit(self.text_engine);
+        batch.monitor = self.core.perf.request;
+        self.core.perf.request = .{};
+        if (core_start != 0) {
+            const start = self.core.perf.started;
+            self.core.perf.started = 0;
+            batch.cost.script = if (start != 0) core_start -| start else 0;
+            batch.cost.core = core_start;
+        }
         if (self.core.keys.dirty)
             batch.keys = try self.alloc.dupe(@import("keymap.zig").Binding, self.core.keys.entries.items);
         if (self.core.window_dirty) {
@@ -380,6 +394,7 @@ pub const Engine = struct {
 
     /// Synchronous single-event step (used in headless tests).
     pub fn stepEvent(self: *Engine, ev: UiEvent) !mount.CommitStats {
+        self.core.perf.begin();
         if (self.trace) |trace| trace.begin(@tagName(ev), 1);
         self.handleEvent(ev);
         return self.commitAndSubmit();
@@ -588,6 +603,8 @@ pub const Engine = struct {
             next.core.render_canvas = driver.core.render_canvas;
             try next.core.setDisplays(self.engine.core.displays);
             next.core.setAccessibility(self.engine.core.accessibilityFlags());
+            next.core.perf.current = self.engine.core.perf.current;
+            next.core.perf.begin();
             next.core.titlebar_inset = driver.core.titlebar_inset;
             next.core.fixed_viewport = code != null or driver.core.fixed_viewport;
             next.driver = driver;
@@ -710,6 +727,7 @@ pub const Engine = struct {
 
     fn dispatch(self: *Engine, events: []const Queued, script: ?*anyopaque) !void {
         if (events.len == 0) return;
+        self.core.perf.begin();
         if (self.trace) |trace| trace.begin(if (events.len == 1) @tagName(events[0].event) else "batch", events.len);
         var last_resize: ?usize = null;
         for (events, 0..) |q, i| {
@@ -773,6 +791,7 @@ pub const Engine = struct {
             .desktop_reply => |reply| if (self.core.desktop_reply) |hook| hook.run(hook.ptr, reply),
             .displays => |json| self.core.setDisplays(json) catch {},
             .accessibility => |flags| self.core.setAccessibility(flags),
+            .performance => |reading| self.core.perf.update(reading),
             .system_scheme => |dark| if (self.core.preferences) |hook| hook.run(hook.ptr, dark, null),
             .system_locale => |tag| if (self.core.preferences) |hook| hook.run(hook.ptr, null, tag),
             .image_load => |event| {

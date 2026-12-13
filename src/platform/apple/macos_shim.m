@@ -164,7 +164,7 @@ static NSDictionary<NSString *, Class> *componentClasses;
 @implementation NshHeldPress
 @end
 
-@class NshGpuDriver, NshGpuMount, NshWindowDelegate, NshShell, NshMenus;
+@class NshPerfPanel, NshGpuDriver, NshGpuMount, NshWindowDelegate, NshShell, NshMenus;
 static void shell_press_close(NshShell *shell, NSString *reason);
 static NSString *window_close_reason(NSWindow *window);
 static void ensure_display_link_running(NshMacSurface* surface);
@@ -173,6 +173,8 @@ void macos_gpu_revisit(NshMacSurface* surface);
 struct NshMacSurface {
     NshWindowDelegate* delegate;
     uint64_t projectID;
+    NshPerfPanel *perf;
+    uint8_t perfMode;
     uint64_t traceId;
     CFTimeInterval traceMounted;
     unsigned tracePending;
@@ -387,11 +389,11 @@ static uint8_t accessibilityFlags(void) {
            (workspace.isVoiceOverEnabled ? 2 : 0);
 }
 
-static void step_surface_animations(NshMacSurface *, CFTimeInterval);
+static void step_surface_animations(NshMacSurface *, CFTimeInterval, double);
 extern void nsh_macos_backing_scale(void *, float);
 @implementation NshWindowDelegate
 - (void)displayTick:(CADisplayLink *)link API_AVAILABLE(macos(14.0)) {
-    step_surface_animations(self.surface,link.timestamp);
+    step_surface_animations(self.surface, link.timestamp, link.targetTimestamp - link.timestamp);
 }
 - (void)windowDidBecomeKey:(NSNotification *)note { if (self.surface) modal_focus(self.surface->root_view, NO, YES); }
 - (void)windowDidResignKey:(NSNotification *)note {
@@ -1135,6 +1137,7 @@ uint8_t macos_observe_accessibility(NshMacSurface* surface, NshMacAccessibilityC
     return surface->accessibility;
 }
 
+#include "perf.inc"
 #include "component.inc"
 #include "video.inc"
 #include "webview.inc"
@@ -1143,6 +1146,7 @@ uint8_t macos_observe_accessibility(NshMacSurface* surface, NshMacAccessibilityC
 
 void macos_surface_destroy(NshMacSurface* surface) {
     if (!surface) return;
+    macos_perf_configure(surface,false,0);
     surface->mouse = nil;
     surface->held = nil;
     surface->preparedInput = nil;
@@ -1719,8 +1723,10 @@ void macos_start_animation(NshMacSurface *surface,float rate) {
     ensure_display_link_running(surface);
 }
 
-static void step_surface_animations(NshMacSurface* surface, CFTimeInterval tick) {
+static void step_surface_animations(NshMacSurface* surface, CFTimeInterval tick, double period) {
     if (!surface || !surface->displayLinkRunning) return;
+    BOOL changed = surface->perf && (surface->playing || surface->gpuPending ||
+        surface->animatingViews.count || surface->mouse.pending || surface->activeScrollViews.count);
     CFTimeInterval now = CACurrentMediaTime();
     // A tick queued before the last mount cannot describe that mount.
     if (surface->tracePending && tick >= surface->traceMounted) {
@@ -1795,10 +1801,12 @@ static void step_surface_animations(NshMacSurface* surface, CFTimeInterval tick)
         NshMacMainFn frame = surface->on_frame;
         surface->on_frame = NULL;
         frame(surface->userdata);
+        if (surface->perf) perf_tick(surface, now, period, changed);
         // Allow the engine to request another frame without stopping and
         // restarting CoreVideo between consecutive overscan batches.
         return;
     }
+    if (surface->perf) perf_tick(surface, now, period, changed);
     if (!moved && !surface->playing && !surface->gpuPending && surface->animatingViews.count == 0 &&
         surface->activeScrollViews.count == 0 && surface->tracePending == 0 &&
         surface->displayLinkRunning) {
@@ -1819,8 +1827,9 @@ static CVReturn macos_display_link_cb(
     (void)displayLink; (void)inNow; (void)inOutputTime; (void)flagsIn; (void)flagsOut;
     NshWindowDelegate* delegate = (__bridge NshWindowDelegate*)displayLinkContext;
     CFTimeInterval tick = CACurrentMediaTime();
+    double period = inOutputTime->videoTimeScale > 0 ? (double)inOutputTime->videoRefreshPeriod / inOutputTime->videoTimeScale : 0;
     dispatch_async(dispatch_get_main_queue(), ^{
-        step_surface_animations(delegate.surface, tick);
+        step_surface_animations(delegate.surface, tick, period);
     });
     return kCVReturnSuccess;
 }

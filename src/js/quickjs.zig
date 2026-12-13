@@ -993,6 +993,8 @@ pub const QuickJsRuntime = struct {
         };
         // 32 MiB VM memory cap (matches NSH sandbox discipline).
         self.core.display_signal = try self.graph.createSignal(u64, 0);
+        self.core.perf.enabled = try self.graph.createSignal(bool, self.core.perf.current.enabled);
+        self.core.perf.stats = try self.graph.createSignal(core.perf.Reading, self.core.perf.current.reading);
         self.core.motion_signal = try self.graph.createSignal(bool, self.core.theme.reduce_motion);
         self.core.reader_signal = try self.graph.createSignal(bool, self.core.screen_reader);
         self.core.size_signal = try self.graph.createSignal(u64, 0);
@@ -1031,6 +1033,8 @@ pub const QuickJsRuntime = struct {
 
     pub fn deinit(self: *QuickJsRuntime) void {
         self.core.display_signal = null;
+        self.core.perf.enabled = null;
+        self.core.perf.stats = null;
         self.core.motion_signal = null;
         self.core.reader_signal = null;
         self.core.size_signal = null;
@@ -2134,6 +2138,20 @@ pub const QuickJsRuntime = struct {
         const bytes = if (tree.displays.len > 0) tree.displays else "[]";
         len.* = bytes.len;
         return bytes.ptr;
+    }
+
+    export fn nsh_fps_query(userdata: ?*anyopaque, stats: ?*core.perf.Reading) bool {
+        const monitor = &fromPtr(userdata).core.perf;
+        if (stats) |out| {
+            out.* = monitor.stats.?.get();
+            return out.valid;
+        }
+        return monitor.enabled.?.get();
+    }
+
+    export fn nsh_fps_set(userdata: ?*anyopaque, enabled: bool, mode: u8) void {
+        const request = &fromPtr(userdata).core.perf.request;
+        if (mode == 0) request.enabled = enabled else request.mode = std.enums.fromInt(core.perf.Mode, mode);
     }
 
     export fn nsh_accessibility(userdata: ?*anyopaque, reader: u8) bool {

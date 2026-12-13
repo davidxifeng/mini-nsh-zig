@@ -159,6 +159,9 @@ const macos_c = struct {
     extern fn macos_appearance(surface: *NshMacSurface, id: u32, leaving: bool, scale: bool, amount: f64, done: bool) void;
     extern fn macos_animation_apply(surface: *NshMacSurface, id: u32, samples: [*]const core.animation.Sample, len: usize, extra: ?*const core.keyframes.Extra) void;
     extern fn macos_animation_read(surface: *NshMacSurface, id: u32, field: u8) f64;
+    extern fn macos_perf_configure(surface: *NshMacSurface, enabled: bool, mode: u8) void;
+    extern fn macos_perf_request_tick(surface: *NshMacSurface) void;
+    extern fn macos_perf_test(surface: *NshMacSurface, command: u8) bool;
     extern fn macos_test_frame_rate(surface: *NshMacSurface, rate: f32) bool;
     extern fn macos_start_animation(surface: *NshMacSurface, rate: f32) void;
     extern fn macos_gpu_revisit(surface: *NshMacSurface) void;
@@ -302,6 +305,8 @@ pub const MacosBackend = struct {
     engine_ptr: ?*Engine = null,
     offscreen: bool,
     threaded_test: bool = false,
+    sampler: ?*core.perf.Sampler = null,
+    perf_test: bool = false,
     test_failure: bool = false,
     first_mount: ?struct { end: u64, items: usize } = null,
     after_mount: ?Hook = null,
@@ -388,6 +393,7 @@ pub const MacosBackend = struct {
 
         self.desktop.deinit();
         macos_c.macos_surface_destroy(self.surface);
+        if (self.sampler) |sampler| self.alloc.destroy(sampler);
         self.timeline.deinit(self.alloc);
         self.alloc.free(self.keys);
         self.alloc.destroy(self);
@@ -436,6 +442,69 @@ pub const MacosBackend = struct {
 
     pub fn advanceVisual(self: *MacosBackend, delta_ns: u64) !void {
         if (delta_ns != 0 and !macos_c.macos_test_advance_visual(self.surface, delta_ns)) return error.OffscreenRequired;
+    }
+
+    // Called only on the main thread, before launch or for a published batch.
+    // The VM observes the accepted setting, never an uncommitted request.
+    pub fn configureMonitor(self: *MacosBackend, request: core.perf.Request, launch: bool) void {
+        if (self.offscreen and !self.perf_test) return;
+        const enabled = request.enabled orelse (self.sampler != null);
+        const changed = enabled != (self.sampler != null);
+        if (changed and enabled) {
+            const sampler = self.alloc.create(core.perf.Sampler) catch return;
+            sampler.* = .{};
+            self.sampler = sampler;
+        }
+        macos_c.macos_perf_configure(self.surface, enabled, if (request.mode) |mode| @backingInt(mode) else 0);
+        if (!changed) return;
+        if (!enabled) {
+            self.alloc.destroy(self.sampler.?);
+            self.sampler = null;
+        }
+        if (launch) {
+            self.engine_ptr.?.core.perf.current.enabled = enabled;
+        } else self.reportMonitor(.{ .enabled = enabled });
+    }
+
+    fn reportMonitor(self: *MacosBackend, state: core.perf.State) void {
+        if (self.closed) return;
+        if (self.engine_ptr) |eng| eng.postEvent(.{ .performance = state });
+        if (self.offscreen) self.test_surface_events = true;
+    }
+
+    export fn nsh_macos_perf_tick(userdata: *anyopaque, cost_ms: f64, rate: f64, changed: bool) void {
+        const self: *MacosBackend = @ptrCast(@alignCast(userdata));
+        const sampler = self.sampler orelse return;
+        sampler.work(cost_ms, changed);
+        sampler.vsync(core.perf.ms(core.trace.now()), rate);
+    }
+
+    export fn nsh_macos_perf_snapshot(userdata: *anyopaque, out: *core.perf.Snapshot, memory: u64, publish: bool) void {
+        const self: *MacosBackend = @ptrCast(@alignCast(userdata));
+        const sampler = self.sampler orelse return;
+        sampler.snapshot(core.perf.ms(core.trace.now()), out);
+        if (publish) self.reportMonitor(.{ .enabled = true, .reading = .{
+            .valid = true,
+            .memory = memory,
+            .fps = out.fps,
+            .refresh = out.refresh,
+            .dropped = out.dropped,
+        } });
+    }
+
+    pub fn testMonitor(self: *MacosBackend, label: []const u8) !void {
+        const command = std.meta.stringToEnum(enum(u8) { attach, expanded, collapsed, hidden, sample, click, off }, label) orelse return error.InvalidMonitorStep;
+        if (!self.offscreen or (command != .attach and !self.perf_test)) return error.OffscreenRequired;
+        if (command == .sample) {
+            const sampler = self.sampler orelse return error.MissingMonitor;
+            const now = core.perf.ms(core.trace.now());
+            for (0..64) |i| {
+                sampler.work(if (i == 20) 21 else 2, true);
+                sampler.vsync(now - @as(f64, @floatFromInt(63 - i)) * 1000 / 60, 60);
+            }
+        }
+        if (!macos_c.macos_perf_test(self.surface, @backingInt(command))) return error.MonitorMismatch;
+        if (command == .attach) self.perf_test = true;
     }
 
     pub fn testFrameRate(self: *MacosBackend, rate: f32) bool {
@@ -795,7 +864,8 @@ pub const MacosBackend = struct {
                 });
             }
             if (batch.reduce_motion) macos_c.macos_finish_transitions(self.surface);
-            const mount_start = if (batch.trace.id != 0) core.trace.now() else 0;
+            if (batch.monitor.pending()) self.configureMonitor(batch.monitor, false);
+            const mount_start = if (batch.trace.id != 0 or self.sampler != null) core.trace.now() else 0;
             const trace_draw = batch.trace.id != 0 and (batch.items.len != 0 or batch.window != null or batch.commands.len != 0 or batch.main_tasks.len != 0);
             if (trace_draw) macos_c.macos_trace_begin(self.surface, batch.trace.id);
             if (batch.window) |config| {
@@ -1041,6 +1111,12 @@ pub const MacosBackend = struct {
                 self.first_mount = .{ .end = if (trace_draw) finish else core.trace.now(), .items = batch.items.len };
             if (batch.trace.id != 0) batch.trace.mounted(mount_start, self.offscreen);
             if (trace_draw) work.report(batch.trace.id, desktop_start, finish);
+            if (self.sampler) |sampler| {
+                const changed = batch.items.len != 0 or batch.window != null or batch.commands.len != 0 or batch.animations.len != 0;
+                sampler.commit(mount_start, batch.cost, batch.items.len);
+                sampler.work(core.perf.ms(core.trace.now() -| mount_start), changed);
+                if (changed and !self.offscreen) macos_c.macos_perf_request_tick(self.surface);
+            }
             if ((batch.wants_frame or batch.stats.deferred_rows > 0) and !self.offscreen) macos_c.macos_request_frame(self.surface, onFrameCb);
             batch.deinit(te.engine());
         }

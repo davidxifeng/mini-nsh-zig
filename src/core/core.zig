@@ -335,6 +335,7 @@ pub const Core = struct {
     // no parent, so neither a resize nor an insertion changes main flex flow.
     surfaces: std.array_hash_map.Auto(ops.NodeId, struct { size: mount.Size, visible: bool = true }) = .empty,
     window_dirty: bool = false,
+    perf: @import("perf.zig").Monitor = .{},
     keys: @import("keymap.zig").Table = .{},
     animations: std.ArrayList(animation.Packet) = .empty,
     animation_reply: ?struct { ptr: *anyopaque, run: *const fn (*anyopaque, animation.Reply) void } = null,
