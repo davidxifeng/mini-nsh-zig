@@ -326,6 +326,11 @@ export fn nsh_touch_source(len: *usize) [*:0]const u8 {
     return source.ptr;
 }
 
+export fn nsh_canvas_font(text: [*]const u8, len: usize, result: *core.canvas_font.Font) bool {
+    result.* = core.canvas_font.Font.parse(text[0..len]) orelse return false;
+    return true;
+}
+
 export fn nsh_svg_path(ptr: [*]const u8, len: usize, context: *anyopaque, write: *const fn (*anyopaque, u8, *const [6]f32) callconv(.c) bool) bool {
     const Sink = struct {
         ctx: *anyopaque,

@@ -38,6 +38,7 @@ prototypes.CanvasGradient.addColorStop = function(at,value) {
 function context(ops, size) {
   const stack = [], colors = new Map();
   let state = {fillStyle:"#000000", strokeStyle:"#000000", globalAlpha:1,
+    font:"10px sans-serif", textAlign:"start", textBaseline:"alphabetic",
     lineWidth:1, lineDash:[], lineDashOffset:0, lineCap:"butt", lineJoin:"miter", miterLimit:10};
   const cx = {
     canvas: {...size, getContext: id => id === "2d" ? cx : null},
@@ -54,6 +55,11 @@ function context(ops, size) {
       const d = state.lineDash;
       return d.length % 2 ? d.concat(d) : d.slice();
     },
+    set font(v) { if (v !== state.font && typeof v==="string" && ops.font(v)) state.font=v; },
+    get font() { return state.font; },
+    measureText(text) { return ops.measure(String(text),state.font); },
+    fillText(text,x,y,maxWidth=-1) { ops.fillText(x,y,maxWidth,String(text)); },
+    strokeText(text,x,y,maxWidth=-1) { ops.strokeText(x,y,maxWidth,String(text)); },
     fill(path,rule) {
       if (paths.has(path)) ops.append(paths.get(path),1,rule === "evenodd");
       else ops.fill(path === "evenodd" || rule === "evenodd");
@@ -100,9 +106,11 @@ function context(ops, size) {
       state[key] = v;
     }
   });
-  for (const key of ["globalAlpha","lineWidth","lineDashOffset","miterLimit","lineCap","lineJoin"]) {
+  for (const key of ["globalAlpha","lineWidth","lineDashOffset","miterLimit","lineCap","lineJoin","textAlign","textBaseline"]) {
     const choices = key === "lineCap" ? ["butt","round","square"] :
-      key === "lineJoin" ? ["miter","round","bevel"] : null;
+      key === "lineJoin" ? ["miter","round","bevel"] :
+      key === "textAlign" ? ["start","end","left","center","right"] :
+      key === "textBaseline" ? ["alphabetic","top","hanging","middle","ideographic","bottom"] : null;
     Object.defineProperty(cx,key,{
       get: () => state[key],
       set(v) {

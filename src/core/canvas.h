@@ -12,7 +12,8 @@
     X(alpha,1) X(lineWidth,1) X(lineCap,1) X(lineJoin,1) X(miterLimit,1) \
     X(fillColor,4) X(strokeColor,4) X(stop,5) X(linear,4) X(radial,6) X(gradient,1) \
     X(pathStart,0) X(pathEnd,0) X(roundRect,4) X(radii,4) \
-    X(setLineDash,1) X(dash,1) X(lineDashOffset,1)
+    X(setLineDash,1) X(dash,1) X(lineDashOffset,1) \
+    X(font,0) X(textAlign,1) X(textBaseline,1) X(fillText,3) X(strokeText,3) X(utf8,0)
 
 #define NSH_ENUM(name, arity) Canvas_##name,
 typedef enum { NSH_CANVAS_METHODS(NSH_ENUM) } NshCanvasCode;
@@ -23,3 +24,8 @@ typedef struct {
     uint32_t slots[6];
     float args[6];
 } NshCanvasOp;
+
+// String-bearing operations carry the byte length in slots[5], followed
+// by UTF-8 blocks. Static coordinates never enter the JS descriptor.
+#define NSH_CANVAS_BYTES (sizeof(NshCanvasOp)-sizeof(NshCanvasCode))
+typedef struct { float size; uint32_t family_at; uint16_t weight; uint8_t italic; } NshCanvasFont;

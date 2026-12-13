@@ -1,5 +1,10 @@
 #include "../core/canvas.h"
 
+#ifdef __APPLE__
+#include "../platform/apple/canvas_text.h"
+#endif
+extern bool nsh_canvas_font(const char *,size_t,NshCanvasFont *);
+
 static JSValue js_canvas_color(JSContext *ctx, JSValue self, int argc, JSValue *argv) {
     float rgba[4];
     if (!argc || !parse_color(ctx, argv[0], rgba)) return JS_UNDEFINED;
@@ -118,6 +123,35 @@ static JSValue canvas_record(JSContext *ctx, JSValue self, int argc, JSValue *ar
         op.args[i] = (float)x;
         if (!isfinite(op.args[i])) return JS_UNDEFINED;
     }
+    if (code==Canvas_font || code==Canvas_fillText || code==Canvas_strokeText) {
+        const int index = canvas_arity[code];
+        if (argc<=index) return JS_FALSE;
+        size_t len;
+        const char *bytes = JS_ToCStringLen(ctx,&len,argv[index]);
+        if (!bytes) return JS_EXCEPTION;
+        if (code==Canvas_font) {
+            NshCanvasFont f;
+            if (!nsh_canvas_font(bytes,len,&f)) { JS_FreeCString(ctx,bytes); return JS_FALSE; }
+            op.args[0] = f.size;
+            op.args[1] = f.weight;
+            op.args[2] = f.italic;
+            op.slots[4] = f.family_at;
+        }
+        if (!canvas_reserve(ctx,r,1+(len+NSH_CANVAS_BYTES-1)/NSH_CANVAS_BYTES)) {
+            JS_FreeCString(ctx,bytes);
+            return JS_EXCEPTION;
+        }
+        op.slots[5] = len;
+        r->ops[r->len++] = op;
+        for (size_t offset=0;offset<len;offset+=NSH_CANVAS_BYTES) {
+            NshCanvasOp *chunk = &r->ops[r->len++];
+            *chunk = (NshCanvasOp){.code=Canvas_utf8};
+            size_t n = len-offset < NSH_CANVAS_BYTES ? len-offset : NSH_CANVAS_BYTES;
+            memcpy((unsigned char *)chunk+sizeof(chunk->code),bytes+offset,n);
+        }
+        JS_FreeCString(ctx,bytes);
+        return JS_TRUE;
+    }
     if (!canvas_reserve(ctx,r,1)) return JS_EXCEPTION;
     r->ops[r->len++] = op;
     return JS_UNDEFINED;
@@ -217,11 +251,51 @@ static JSValue canvas_hit(JSContext *ctx,JSValue self,int argc,JSValue *argv) {
 #endif
 }
 
+static JSValue canvas_measure(JSContext *ctx,JSValue self,int argc,JSValue *argv) {
+    if (argc<2) return JS_ThrowTypeError(ctx,"expected text and font");
+    size_t len,n;
+    const char *src = JS_ToCStringLen(ctx,&n,argv[1]);
+    if (!src) return JS_EXCEPTION;
+    const char *bytes = JS_ToCStringLen(ctx,&len,argv[0]);
+    if (!bytes) { JS_FreeCString(ctx,src); return JS_EXCEPTION; }
+    NshCanvasFont spec;
+    if (!nsh_canvas_font(src,n,&spec)) spec = (NshCanvasFont){.size=10,.family_at=n};
+    double width = 0, above = 0, below = 0;
+#ifdef __APPLE__
+    CTFontRef font = canvas_font(spec,src,n);
+    CTLineRef line = canvas_line(font,bytes,len);
+    if (font) {
+        above = CTFontGetAscent(font);
+        below = CTFontGetDescent(font);
+        CFRelease(font);
+    }
+    if (line) {
+        width = CTLineGetTypographicBounds(line,NULL,NULL,NULL);
+        CFRelease(line);
+    }
+#else
+    width = nsh_table_width(get_rt(ctx)->userdata,bytes,len,spec.size,false);
+    above = spec.size;
+#endif
+    JS_FreeCString(ctx,src);
+    JS_FreeCString(ctx,bytes);
+    JSValue result = JS_NewObject(ctx);
+    if (JS_IsException(result)) return result;
+    if (JS_SetPropertyStr(ctx,result,"width",JS_NewFloat64(ctx,width))<0 ||
+        JS_SetPropertyStr(ctx,result,"fontBoundingBoxAscent",JS_NewFloat64(ctx,above))<0 ||
+        JS_SetPropertyStr(ctx,result,"fontBoundingBoxDescent",JS_NewFloat64(ctx,below))<0) {
+        JS_FreeValue(ctx,result);
+        return JS_EXCEPTION;
+    }
+    return result;
+}
+
 #define NSH_METHOD(name, arity) JS_CFUNC_MAGIC_DEF(#name, arity, canvas_record, Canvas_##name),
 static const JSCFunctionListEntry canvas_methods[] = {
     NSH_CANVAS_METHODS(NSH_METHOD)
     JS_CFUNC_DEF("append",3,canvas_append),
     JS_CFUNC_DEF("hit",5,canvas_hit),
+    JS_CFUNC_DEF("measure",2,canvas_measure),
 };
 #undef NSH_METHOD
 

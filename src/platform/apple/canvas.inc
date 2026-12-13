@@ -1,10 +1,12 @@
 #include "canvas_path.h"
+#include "canvas_text.h"
 
 typedef struct {
     CGAffineTransform matrix;
     const NshCanvasOp *fill, *stroke, *dash;
     size_t dashCount;
     CGFloat dashOffset;
+    int align, baseline;
 } CanvasState;
 
 static void apply_dash(CGContextRef c,const CanvasState *state) {
@@ -46,10 +48,55 @@ static id canvas_gradient(const NshCanvasOp *stops, size_t count) {
     return g ? CFBridgingRelease(g) : NSNull.null;
 }
 
+static NSData *canvas_payload(const NshCanvasOp *op,size_t remaining) {
+    const size_t len = op->slots[5];
+    if (len > remaining*NSH_CANVAS_BYTES) return nil;
+    NSMutableData *bytes = [NSMutableData dataWithLength:len];
+    for (size_t n=0;n<len;n+=NSH_CANVAS_BYTES) {
+        ++op;
+        if (op->code != Canvas_utf8) return nil;
+        memcpy((uint8_t *)bytes.mutableBytes+n,(const uint8_t *)op+sizeof(op->code),MIN(NSH_CANVAS_BYTES,len-n));
+    }
+    return bytes;
+}
+
+// Only on replacement. A moving label reuses its shaped line on every tick.
+static NSDictionary *canvas_lines(const NshCanvasOp *ops,size_t count) {
+    NSMutableDictionary *lines = [NSMutableDictionary dictionary];
+    NSMutableArray *stack = [NSMutableArray array];
+    id font = CFBridgingRelease(CTFontCreateUIFontForLanguage(kCTFontUIFontSystem,10,NULL));
+    for (size_t i=0;i<count;i++) {
+        const NshCanvasOp *op = ops+i;
+        switch (op->code) {
+        case Canvas_save: [stack addObject:font]; break;
+        case Canvas_restore:
+            if (stack.count) { font = stack.lastObject; [stack removeLastObject]; }
+            break;
+        case Canvas_font: {
+            NSData *data = canvas_payload(op,count-i-1);
+            if (!data) break;
+            NshCanvasFont spec = {op->args[0],op->slots[4],(uint16_t)op->args[1],(uint8_t)op->args[2]};
+            CTFontRef next = canvas_font(spec,data.bytes,data.length);
+            if (next) font = CFBridgingRelease(next);
+            break;
+        }
+        case Canvas_fillText: case Canvas_strokeText: {
+            NSData *data = canvas_payload(op,count-i-1);
+            if (!data.length) break;
+            CTLineRef line = canvas_line((__bridge CTFontRef)font,data.bytes,data.length);
+            if (line) lines[@(i)] = CFBridgingRelease(line);
+            break;
+        }
+        default: break;
+        }
+    }
+    return lines;
+}
+
 @interface NshCanvasLayer : CALayer
 @property (nonatomic, strong) NSData *commands;
 @property (nonatomic, strong) NSMutableData *samples;
-@property (nonatomic, strong) NSDictionary<NSNumber *, id> *gradients;
+@property (nonatomic, strong) NSDictionary<NSNumber *, id> *gradients, *lines;
 @end
 
 @implementation NshCanvasLayer
@@ -59,7 +106,10 @@ static id canvas_gradient(const NshCanvasOp *stops, size_t count) {
     const NshCanvasOp *ops = _commands.bytes;
     const size_t n = size / sizeof(*ops);
     NSMutableDictionary *gradients = nil;
+    self.lines = nil;
     for (size_t i = 0; i < n; ++i) {
+        if (!_lines && (ops[i].code == Canvas_fillText || ops[i].code == Canvas_strokeText))
+            self.lines = canvas_lines(ops,n);
         if (ops[i].code != Canvas_linear && ops[i].code != Canvas_radial) continue;
         size_t end = i+1;
         while (end < n && ops[end].code == Canvas_stop) ++end;
@@ -87,6 +137,7 @@ static id canvas_gradient(const NshCanvasOp *stops, size_t count) {
     NSMutableData *stack = nil;
     for (size_t i = 0; i < n; ++i) {
         const NshCanvasOp *op = ops+i;
+        if (op->code == Canvas_utf8 || op->code == Canvas_font) continue;
         float args[6];
         const float *a = canvas_args(op, args, samples, slots);
         switch (op->code) {
@@ -133,9 +184,14 @@ static id canvas_gradient(const NshCanvasOp *stops, size_t count) {
             CGContextClearRect(c,CGRectMake(a[0],a[1],a[2],a[3]));
             CGContextRestoreGState(c);
             break;
+        case Canvas_textAlign: s.align = (int)a[0]; break;
+        case Canvas_textBaseline: s.baseline = (int)a[0]; break;
+        case Canvas_utf8: case Canvas_font: break;
+        case Canvas_fillText: case Canvas_strokeText:
         case Canvas_fill: case Canvas_stroke: case Canvas_fillRect: case Canvas_strokeRect: {
+            BOOL label = op->code==Canvas_fillText || op->code==Canvas_strokeText;
             BOOL box = op->code == Canvas_fillRect || op->code == Canvas_strokeRect;
-            BOOL stroke = op->code == Canvas_stroke || op->code == Canvas_strokeRect;
+            BOOL stroke = op->code == Canvas_stroke || op->code == Canvas_strokeRect || op->code == Canvas_strokeText;
             BOOL even = op->code == Canvas_fill && a[0];
             const NshCanvasOp *gradient = stroke ? s.stroke : s.fill;
             CGRect rect = CGRectMake(a[0],a[1],a[2],a[3]);
@@ -145,12 +201,42 @@ static id canvas_gradient(const NshCanvasOp *stops, size_t count) {
                 break;
             }
             CGContextSaveGState(c);
-            if (!box) CGContextAddPath(c,path);
+            if (!box && !label) CGContextAddPath(c,path);
             CGContextConcatCTM(c,s.matrix);
             if (box) CGContextAddRect(c,rect);
+            if (label) {
+                CTLineRef line = (__bridge CTLineRef)_lines[@(i)];
+                if (!line || a[2]==0) { CGContextRestoreGState(c); break; }
+                CGFloat ascent,descent;
+                CGFloat width = CTLineGetTypographicBounds(line,&ascent,&descent,NULL);
+                CGFloat scale = a[2]>0 && width>a[2] ? a[2]/width : 1;
+                CGFloat x = a[0], y = a[1];
+                if (s.align==1 || s.align==4) x -= width*scale;
+                else if (s.align==3) x -= width*scale*0.5;
+                switch (s.baseline) {
+                case 1: y += ascent; break;
+                case 2: y += ascent*0.8; break;
+                case 3: y += (ascent-descent)*0.5; break;
+                case 4: case 5: y -= descent; break;
+                }
+                // CoreText positions glyphs using the context transform.
+                // Scaling only the text matrix leaves their advances intact.
+                CGContextTranslateCTM(c,x,y);
+                CGContextScaleCTM(c,scale,-1);
+                CGContextSetTextMatrix(c,CGAffineTransformIdentity);
+                CGContextSetTextPosition(c,0,0);
+                CGContextSetTextDrawingMode(c,gradient ? kCGTextClip : (stroke ? kCGTextStroke : kCGTextFill));
+                CTLineDraw(line,c);
+                if (gradient) {
+                    CGContextScaleCTM(c,1/scale,-1);
+                    CGContextTranslateCTM(c,-x,-y);
+                }
+            }
             if (gradient) {
-                if (stroke) CGContextReplacePathWithStrokedPath(c);
-                if (even) CGContextEOClip(c); else CGContextClip(c);
+                if (!label) {
+                    if (stroke) CGContextReplacePathWithStrokedPath(c);
+                    if (even) CGContextEOClip(c); else CGContextClip(c);
+                }
                 id obj = _gradients[@(gradient - ops)];
                 if (obj && obj != NSNull.null) {
                     CGGradientRef g = (__bridge CGGradientRef)obj;
@@ -161,7 +247,8 @@ static id canvas_gradient(const NshCanvasOp *stops, size_t count) {
                     else if (v[2] >= 0 && v[5] >= 0)
                         CGContextDrawRadialGradient(c,g,CGPointMake(v[0],v[1]),v[2],CGPointMake(v[3],v[4]),v[5],flags);
                 }
-            } else if (stroke) CGContextStrokePath(c);
+            } else if (label) { /* CTLineDraw painted directly. */ }
+            else if (stroke) CGContextStrokePath(c);
             else if (even) CGContextEOFillPath(c);
             else CGContextFillPath(c);
             CGContextRestoreGState(c);

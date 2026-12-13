@@ -113,6 +113,7 @@ pub fn build(b: *std.Build) void {
     if (target.result.os.tag.isDarwin()) {
         quickjs_mod.linkFramework("CoreFoundation", .{});
         quickjs_mod.linkFramework("CoreGraphics", .{});
+        quickjs_mod.linkFramework("CoreText", .{});
     }
     if (target.result.os.tag == .macos) {
         quickjs_mod.linkFramework("ImageIO", .{});

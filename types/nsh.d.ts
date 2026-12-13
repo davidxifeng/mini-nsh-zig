@@ -796,6 +796,11 @@ declare module "nsh" {
     };
     children?: JSX.Element | (() => JSX.Element);
   }
+  export interface TextMetrics {
+    width: number;
+    fontBoundingBoxAscent: number;
+    fontBoundingBoxDescent: number;
+  }
   export interface CanvasSize { width: number; height: number }
   export interface CanvasProps extends ViewProps {
     draw: (cx: CanvasRenderingContext2D, size: CanvasSize) => void;
@@ -831,6 +836,12 @@ declare module "nsh" {
     lineDashOffset: number;
     setLineDash(segments: number[]): void;
     getLineDash(): number[];
+    font: string;
+    textAlign: "start" | "end" | "left" | "center" | "right";
+    textBaseline: "alphabetic" | "top" | "hanging" | "middle" | "ideographic" | "bottom";
+    measureText(text: string): TextMetrics;
+    fillText(text: string, x: CanvasNumber, y: CanvasNumber, maxWidth?: number): void;
+    strokeText(text: string, x: CanvasNumber, y: CanvasNumber, maxWidth?: number): void;
     lineCap: "butt" | "round" | "square";
     lineJoin: "miter" | "round" | "bevel";
     miterLimit: CanvasNumber;

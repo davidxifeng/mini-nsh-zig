@@ -74,7 +74,25 @@ pub fn contains(bytes: []const u8, expected: []const u8) !bool {
         var buf: [4096]u8 = undefined;
         var w = std.Io.Writer.fixed(&buf);
         try w.writeAll(property);
-        if (eq(u8, name, "setLineDash")) {
+        if (eq(u8, name, "font") or eq(u8, name, "fillText") or eq(u8, name, "strokeText")) {
+            const label = !eq(u8, name, "font");
+            try w.writeAll(if (label) " \"" else " ");
+            var left = op.slots[5];
+            var at = (i + 1) * @sizeOf(Op);
+            while (left > 0) : (at += @sizeOf(Op)) {
+                if (at + @sizeOf(Op) > bytes.len) return error.InvalidDrawing;
+                const take = @min(left, @sizeOf(Op) - 4);
+                for (bytes[at + 4 ..][0..take]) |ch| {
+                    if (label and (ch == '"' or ch == '\\')) try w.writeByte('\\');
+                    try w.writeByte(ch);
+                }
+                left -= take;
+            }
+            if (label) {
+                try w.writeByte('"');
+                try arguments(bytes, i, name, if (op.args[2] < 0) 2 else 3, &w);
+            }
+        } else if (eq(u8, name, "setLineDash")) {
             var j = i + 1;
             while (j < bytes.len / @sizeOf(Op)) : (j += 1) {
                 const segment = instruction(bytes, j);

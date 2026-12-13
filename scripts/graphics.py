@@ -104,6 +104,20 @@ def canvas(mode, entry, shot):
         pixel(image, 134, 44, (255, 255, 255))
 
 
+def caption(mode, entry, shot):
+    run("--headless", mode, entry, "--viewport", "200x130", "--expect-text", "Measured",
+        "--expect-drawing", 'caption fillText "UTF-8 below the clip 日本語テスト a long string split across records" 5 120',
+        "--screenshot", shot)
+    with Image.open(shot) as png:
+        image = srgb(png).resize((200, 130))
+    red = [(x, y) for x in range(200) for y in range(90)
+           if image.getpixel((x, y))[0] - image.getpixel((x, y))[1] > 90]
+    blue = [(x, y) for x in range(200) for y in range(90)
+            if image.getpixel((x, y))[2] - image.getpixel((x, y))[0] > 90]
+    assert len(red) > 100 and all(10 <= x < 100 and 6 <= y <= 31 for x, y in red), red[:8]
+    assert len(blue) > 20 and all(146 <= x <= 181 and 42 <= y <= 62 for x, y in blue), blue[:8]
+
+
 def sakura(mode, entry, shot):
     for backend in ["Quartz", "Metal"] if args.gpu else ["Quartz"]:
         native = ["--native", args.gpu.resolve()] if backend == "Metal" else []
@@ -130,7 +144,7 @@ def sakura(mode, entry, shot):
 with tempfile.TemporaryDirectory() as tmp:
     root = Path(tmp)
     shot = root / "frame.png"
-    for test in [zoom, gradients, borders, shadows, canvas] + ([sakura] if args.sakura else []):
+    for test in [zoom, gradients, borders, shadows, canvas, caption] + ([sakura] if args.sakura else []):
         entry = repo / "tests/compat" / (test.__name__.capitalize() + ".tsx")
         if test == sakura:
             for path in ("nsh.json", "theme.json", "src/ui/motion.ts", "src/ui/Primitives.tsx",

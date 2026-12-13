@@ -56,6 +56,7 @@ base/base-tree-slots
 core/asset-imports
 core/context
 core/core-animated
+core/core-canvas
 core/core-error-boundary
 core/core-gpu-view
 core/core-list
