@@ -344,6 +344,22 @@ export fn nsh_parse_shadows(src: [*]const u8, len: usize, out: [*]core.shadow.La
     return core.shadow.parse(src[0..len], out[0..cap]) orelse 0;
 }
 
+export fn nsh_parse_flex(src: [*]const u8, len: usize, grow: *f32, shrink: *f32, kind: *u8, basis: *f32) bool {
+    const value = @import("../core/css_flex.zig").parse(src[0..len]) orelse return false;
+    grow.* = value.grow;
+    shrink.* = value.shrink;
+    kind.* = switch (value.basis) {
+        .auto => 1,
+        .px => 2,
+        .percent => 3,
+    };
+    basis.* = switch (value.basis) {
+        .auto => 0,
+        .px, .percent => |n| n,
+    };
+    return true;
+}
+
 export fn nsh_parse_spacing(src: [*]const u8, len: usize, out: *f32) bool {
     out.* = core.css_space.parse(src[0..len], false) orelse return false;
     return true;
@@ -724,6 +740,7 @@ const NshJsStyle = extern struct {
     patch: u8,
     has_flex_grow: u8,
     flex_grow: f32,
+    align_content: u8,
     has_flex_shrink: u8,
     flex_shrink: f32,
 
@@ -1866,7 +1883,11 @@ pub const QuickJsRuntime = struct {
             style.align_items = @fromBackingInt(js_st.align_items);
             style.explicit_align_items = true;
         }
-        if (js_st.has_flex_grow != 0) style.flex_grow = js_st.flex_grow;
+        if (js_st.align_content != 0) style.align_content = @fromBackingInt(js_st.align_content);
+        if (js_st.has_flex_grow != 0) {
+            style.flex_grow = js_st.flex_grow;
+            style.explicit_grow = true;
+        }
         if (js_st.has_flex_shrink != 0) {
             style.flex_shrink = js_st.flex_shrink;
             style.explicit_shrink = true;

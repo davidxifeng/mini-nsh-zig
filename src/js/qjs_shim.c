@@ -954,6 +954,7 @@ static void parse_shadows(JSContext *ctx, JSValue v,NshJsStyle *st) {
     }
 }
 
+extern bool nsh_parse_flex(const char *,size_t,float *,float *,uint8_t *,float *);
 static void parse_style_obj(JSContext* ctx, JSValue obj, NshJsStyle* st) {
     memset(st, 0, sizeof(*st));
     if (!JS_IsObject(obj)) return;
@@ -1099,13 +1100,26 @@ static void parse_style_obj(JSContext* ctx, JSValue obj, NshJsStyle* st) {
         }
         JS_FreeValue(ctx, v);
     }
-    float flex;
-    if (read_f32_prop(ctx, obj, "flex", &flex)) {
-        st->has_flex_grow = st->has_flex_shrink = 1;
-        st->flex_grow = fmaxf(flex, 0);
-        st->flex_shrink = flex == 0 ? 0 : flex < 0 ? -flex : 1;
+    static const char *const content[] = {"normal","flex-start","flex-end","center","space-between",
+                                          "space-around","space-evenly","stretch","start","end",NULL};
+    if (style_enum(ctx,obj,"alignContent",content,&option)) st->align_content = option+1;
+    JSValue flex = JS_GetPropertyStr(ctx,obj,"flex");
+    if (JS_IsNumber(flex)) {
+        double n;
+        if (!JS_ToFloat64(ctx,&n,flex) && isfinite((float)n) && n>=0) {
+            st->has_flex_grow = st->has_flex_shrink = 1;
+            st->flex_grow = n;
+            st->flex_shrink = 1;
+            st->basis_kind = 2;
+        }
+    } else if (JS_IsString(flex)) {
+        size_t len;
+        const char *s = JS_ToCStringLen(ctx,&len,flex);
+        if (s && nsh_parse_flex(s,len,&st->flex_grow,&st->flex_shrink,&st->basis_kind,&st->basis))
+            st->has_flex_grow = st->has_flex_shrink = 1;
+        if (s) JS_FreeCString(ctx,s);
     }
-    if (st->has_flex_grow && flex > 0) st->basis_kind = 2; // zero px
+    JS_FreeValue(ctx,flex);
     uint8_t kind;
     if (read_dim_prop(ctx, obj, "flexBasis", &kind, &st->basis)) st->basis_kind = kind + 1;
     JSValue pointer = JS_GetPropertyStr(ctx, obj, "pointerEvents");
@@ -1138,8 +1152,9 @@ static void parse_style_obj(JSContext* ctx, JSValue obj, NshJsStyle* st) {
     for (int i = 0; i < 4; ++i) {
         if (read_dim_prop(ctx, obj, sides[i], &kind, &st->inset[i])) st->inset_kind[i] = kind + 1;
     }
-    if (read_f32_prop(ctx, obj, "flexGrow", &st->flex_grow)) st->has_flex_grow = 1;
-    if (read_f32_prop(ctx, obj, "flexShrink", &st->flex_shrink)) st->has_flex_shrink = 1;
+    float factor;
+    if (read_f32_prop(ctx,obj,"flexGrow",&factor) && factor>=0) { st->flex_grow = factor; st->has_flex_grow = 1; }
+    if (read_f32_prop(ctx,obj,"flexShrink",&factor) && factor>=0) { st->flex_shrink = factor; st->has_flex_shrink = 1; }
     static const char *sizes[] = {"width", "height", "minWidth", "minHeight", "maxWidth", "maxHeight"};
     for (int i = 0; i < 6; ++i) {
         if (read_dim_prop(ctx, obj, sizes[i], &kind, &st->sizes[i])) st->size_kind[i] = kind + 1;

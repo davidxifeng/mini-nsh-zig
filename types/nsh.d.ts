@@ -501,7 +501,8 @@ declare module "nsh" {
     bottom?: Dim;
     left?: Dim;
     flexBasis?: Dim;
-    flex?: number;
+    flex?: number | string;
+    alignContent?: "normal" | "flex-start" | "flex-end" | "start" | "end" | "center" | "space-between" | "space-around" | "space-evenly" | "stretch";
     flexGrow?: number;
     flexShrink?: number;
     width?: Dim;

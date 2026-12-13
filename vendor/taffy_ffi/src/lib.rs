@@ -24,6 +24,7 @@ pub struct TaffyStyle {
     pub justify_content: u8,
     pub align_items: u8,
     pub align_self: u8,
+    pub align_content: u8,
     pub flex_wrap: u8,
     pub position: u8,
     pub overflow_y: u8,
@@ -162,6 +163,18 @@ fn to_style(s: &TaffyStyle) -> Style {
         10 => Some(AlignSelf::NORMAL),
         _ => None,
     };
+    use taffy::AlignContent;
+    let align_content = match s.align_content {
+        3 => AlignContent::FLEX_END,
+        4 => AlignContent::CENTER,
+        5 => AlignContent::SPACE_BETWEEN,
+        6 => AlignContent::SPACE_AROUND,
+        7 => AlignContent::SPACE_EVENLY,
+        8 => AlignContent::STRETCH,
+        9 => AlignContent::START,
+        10 => AlignContent::END,
+        _ => AlignContent::FLEX_START,
+    };
     let flex_wrap = match s.flex_wrap {
         1 => FlexWrap::Wrap,
         2 => FlexWrap::WrapReverse,
@@ -190,6 +203,7 @@ fn to_style(s: &TaffyStyle) -> Style {
         justify_content,
         align_items,
         align_self,
+        align_content,
         flex_wrap,
         flex_grow: s.flex_grow,
         flex_shrink: s.flex_shrink,

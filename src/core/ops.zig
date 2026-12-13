@@ -162,6 +162,8 @@ pub const JustifyContent = enum(u8) {
     space_evenly = 5,
 };
 
+pub const AlignContent = enum(u8) { unset, normal, flex_start, flex_end, center, space_between, space_around, space_evenly, stretch, start, end };
+
 pub const AlignItems = enum(u8) {
     auto = 0,
     flex_start = 1,
@@ -406,7 +408,9 @@ pub const Style = struct {
     explicit_align_items: bool = false,
     flex_grow: f32 = 0,
     flex_shrink: f32 = 0,
+    explicit_grow: bool = false,
     explicit_shrink: bool = false,
+    align_content: AlignContent = .unset,
     // Explicit auto clears a utility class dimension in inline styles.
     explicit_auto: u8 = 0,
     width: Dim = .auto,
@@ -490,13 +494,14 @@ pub const Style = struct {
             std.meta.eql(a.flex_basis, b.flex_basis) and
             a.flex_direction == b.flex_direction and
             a.justify_content == b.justify_content and
-            a.align_items == b.align_items and
+            a.align_content == b.align_content and a.align_items == b.align_items and
             a.align_self == b.align_self and
             a.flex_wrap == b.flex_wrap and a.wrap_reverse == b.wrap_reverse and
             a.flex_grow == b.flex_grow and
             a.flex_shrink == b.flex_shrink and
             a.width.eql(b.width) and
             a.height.eql(b.height) and
+            (a.explicit_auto ^ b.explicit_auto) & 12 == 0 and
             a.min_width.eql(b.min_width) and
             a.min_height.eql(b.min_height) and
             a.max_width.eql(b.max_width) and

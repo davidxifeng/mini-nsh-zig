@@ -3622,6 +3622,7 @@ pub const Core = struct {
             .flex_shrink = merged.flex_shrink,
             .width = merged.width,
             .height = merged.height,
+            .explicit_auto = merged.explicit_auto,
             .min_width = merged.min_width,
             .min_height = merged.min_height,
             .max_width = merged.max_width,
@@ -3637,6 +3638,7 @@ pub const Core = struct {
         const inner = ops.Style{
             .flex_grow = 1,
             .flex_direction = if (node.scroll_flags.horizontal) .row else merged.flex_direction,
+            .align_content = merged.align_content,
             .justify_content = merged.justify_content,
             .align_items = merged.align_items,
             .flex_wrap = merged.flex_wrap,
@@ -3774,10 +3776,15 @@ fn mergeInlineStyle(base: ops.Style, inl: ops.Style) ops.Style {
         out.flex_wrap = inl.flex_wrap;
         out.wrap_reverse = inl.wrap_reverse;
     }
-    if (inl.flex_grow != def.flex_grow) out.flex_grow = inl.flex_grow;
+    if (inl.align_content != .unset) out.align_content = inl.align_content;
+    if (inl.explicit_grow or inl.flex_grow != def.flex_grow) out.flex_grow = inl.flex_grow;
     if (inl.explicit_shrink or inl.flex_shrink != def.flex_shrink) out.flex_shrink = inl.flex_shrink;
     inline for (ops.Style.size_fields, 0..) |key, i| {
-        if (inl.explicit_auto & (1 << i) != 0 or @field(inl, key) != .auto) @field(out, key) = @field(inl, key);
+        if (inl.explicit_auto & (1 << i) != 0 or @field(inl, key) != .auto) {
+            @field(out, key) = @field(inl, key);
+            const bit: u8 = 1 << i;
+            out.explicit_auto = (out.explicit_auto & ~bit) | (inl.explicit_auto & bit);
+        }
     }
     if (!inl.padding.eql(def.padding)) out.padding = inl.padding;
     inline for (ops.Style.edges, 0..) |edge, i| {

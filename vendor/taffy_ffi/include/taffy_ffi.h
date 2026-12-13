@@ -81,6 +81,7 @@ typedef struct TaffyStyle {
     uint8_t justify_content;
     uint8_t align_items;
     uint8_t align_self;
+    uint8_t align_content;
     uint8_t flex_wrap;
     uint8_t position;
     uint8_t overflow_y; /* 0=Visible, 1=Hidden, 2=Scroll, 3=Clip both axes */
