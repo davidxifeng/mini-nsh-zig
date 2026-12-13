@@ -154,7 +154,7 @@ static NSMenu *build_menu(NSArray *rows, NSString *title, NshMenuTarget *target,
     menu.autoenablesItems = !offscreen;
     for (NSDictionary *row in rows) {
         if (![row isKindOfClass:NSDictionary.class]) return nil;
-        for (NSString *field in @[@"role",@"label",@"symbol"])
+        for (NSString *field in @[@"role",@"label",@"symbol",@"subtitle"])
             if (row[field] && ![row[field] isKindOfClass:NSString.class]) return nil;
         for (NSString *field in @[@"tag",@"checked",@"disabled",@"stroke",@"skipEditing",@"separator"])
             if (row[field] && ![row[field] isKindOfClass:NSNumber.class]) return nil;
@@ -168,6 +168,7 @@ static NSMenu *build_menu(NSArray *rows, NSString *title, NshMenuTarget *target,
         NSMenuItem *item = [[NSMenuItem alloc] initWithTitle:label action:action keyEquivalent:menu_equivalent(stroke & 255)];
         item.keyEquivalentModifierMask = menu_modifiers(stroke >> 8);
         item.state = [row[@"checked"] boolValue] ? NSControlStateValueOn : NSControlStateValueOff;
+        if (@available(macOS 14.4, *)) item.subtitle = row[@"subtitle"];
         item.representedObject = row;
         if (action == @selector(choose:)) {
             item.tag = [row[@"tag"] integerValue];
@@ -481,6 +482,11 @@ static bool test_menu_item(NSMenu *menu, NSDictionary *test, bool choose) {
     }
     if (test[@"count"] && (!menu || [test[@"count"] integerValue] != menu.numberOfItems)) return false;
     if (test[@"disabled"] && [test[@"disabled"] boolValue] == item.enabled) return false;
+    if (test[@"subtitle"]) {
+        if (@available(macOS 14.4, *)) {
+            if (![test[@"subtitle"] isEqual:item.subtitle]) return false;
+        }
+    }
     if (test[@"checked"] && [test[@"checked"] boolValue] != (item.state == NSControlStateValueOn)) return false;
     if (test[@"separator"] && [test[@"separator"] boolValue] != item.isSeparatorItem) return false;
     if (test[@"role"] && (!menu_role(test[@"role"]) || menu_role(test[@"role"]) != item.action || item.target)) return false;

@@ -2480,6 +2480,25 @@ declare module "nsh/base" {
     onCancel?: () => void;
   }
   export function Command(props: CommandProps): JSX.Element;
+  export interface MenuButtonItem {
+    id: string;
+    label: string;
+    subtitle?: string;
+    icon?: string;
+    svg?: string;
+    checked?: boolean;
+    disabled?: boolean;
+    destructive?: boolean;
+    items?: readonly MenuButtonItem[];
+    inline?: boolean;
+    singleSelection?: boolean;
+  }
+  export interface MenuButtonProps extends ControlProps {
+    items?: readonly MenuButtonItem[];
+    title?: string;
+    onSelect?: (event:{id:string}) => void;
+  }
+  export function MenuButton(props:MenuButtonProps): JSX.Element;
   export interface MenuProps extends PopoverProps {
     class?: string;
     style?: Style;
@@ -2499,6 +2518,9 @@ declare module "nsh/base" {
     indicatorStyle?: Style;
   }
   export interface ContextMenuProps extends Omit<MenuProps,"align" | "placement" | "anchor" | "defaultOpen"> {
+    items?: readonly MenuButtonItem[];
+    title?: string;
+    onSelect?: (event:{id:string}) => void;
     disabled?: boolean;
   }
   export function ContextMenu(props: ContextMenuProps): JSX.Element;

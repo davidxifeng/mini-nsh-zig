@@ -29,6 +29,7 @@ base/base-dock-toolbar
 base/base-host-accessibility
 base/base-host-props
 base/base-link
+base/base-menu-button
 base/base-menu-checked
 base/base-nav-header-items
 base/base-nav-page

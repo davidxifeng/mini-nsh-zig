@@ -928,6 +928,16 @@ run_case tests/compat/ContextMenu.tsx --viewport 400x400 \
   --expect-text "start outer down 17/15" --expect-menu '{"popup":true,"path":["Pick"],"x":47,"y":45}' \
   --choose-menu '{"popup":true,"path":["Pick"]}' --touch end --expect-text "start outer down 17/15 chosen up" \
   --press-id inner --expect-text "start outer down 17/15 chosen up press"
+run_case tests/compat/MenuButton.tsx --expect-prop "button role button" \
+  --press-id button --expect-menu '{"popup":true,"path":[],"count":5}' \
+  --expect-menu '{"popup":true,"path":["Name"],"subtitle":"Account"}' \
+  --expect-menu '{"popup":true,"path":[1],"separator":true}' \
+  --expect-menu '{"popup":true,"path":["Locked"],"disabled":true}' \
+  --expect-menu '{"popup":true,"path":[3],"separator":true}' \
+  --expect-menu '{"popup":true,"path":["Language","中文"],"checked":true}' \
+  --press-id change --choose-menu '{"popup":true,"path":["Name"]}' --expect-text one \
+  --press-id button --choose-menu '{"popup":true,"path":["Name"]}' --expect-text two \
+  --press-id button --press-id remove --choose-menu '{"popup":true,"path":["Language","中文"]}' --expect-text two
 run_case tests/compat/DesktopPopup.tsx \
   --press First --expect-menu '{"popup":true,"path":["Open 1"],"x":20,"y":45}' \
   --expect-menu '{"popup":true,"path":["Folder","Locked"],"disabled":true}' --expect-text start \

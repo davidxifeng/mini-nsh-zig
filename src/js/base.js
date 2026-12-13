@@ -2,7 +2,7 @@
 // Bind only host properties a control actually uses. Never spread children
 // into the view or read their getters twice.
 import { shadersAvailable, token as themeToken, computed, untracked, windowSize, ROOT_ID, createView, createText, effect, context, signal, cleanup, batch, keymap, createAnimatedValue, reduceMotion } from "nsh";
-import { titleArea, titleRow, navigationShader, publishRef, flattenStyle, bindProp, element, prop, insert, slider, each, cond, popup, popupInfo, menuMove, menuTypeahead, resizePanels, splitter, showAlert, scrollbars } from "nsh:rt";
+import { menuStroke, titleArea, titleRow, navigationShader, publishRef, flattenStyle, bindProp, element, prop, insert, slider, each, cond, popup, popupInfo, menuMove, menuTypeahead, resizePanels, splitter, showAlert, scrollbars } from "nsh:rt";
 
 function forward(node, props, key) {
   const d = Object.getOwnPropertyDescriptor(props, key);
@@ -1066,6 +1066,24 @@ export function __tooltip(host,read,control) {
 // recreated when opened. Geometry follows the anchor in Core.
 export function Popover(props) { return anchored(props,false); }
 export function Menu(props) { return anchored(props,true); }
+export function MenuButton(props) {
+  const bar = bars();
+  const node = root(props,null,null,null,null,bar);
+  prop(node,"role","button");
+  let live = true;
+  cleanup(() => { live = false; });
+  prop(node,"onPress",() => {
+    if (props.disabled || bar?.disabled()) return;
+    // Each popup owns the ids it opened with, including after props change.
+    const {rows,actions} = decodeMenu(props.items ?? [],true);
+    if (!rows.length) return;
+    publishMenu(JSON.stringify({rows}),tag => {
+      if (live && tag > 0 && tag < actions.length) props.onSelect?.({id:actions[tag]});
+    },1);
+  });
+  content(node,props.children);
+  return node;
+}
 export function ContextMenu(props) {
   const trigger = props.trigger;
   if (!trigger) return null;
