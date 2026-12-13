@@ -42,6 +42,7 @@ python3 scripts/test_bundles.py
 
 echo "== offscreen AppKit component registration =="
 python3 scripts/components.py
+python3 scripts/gpu_mount.py
 
 echo "== headless UI =="
 app=./zig-out/bin/mini-nsh-zig

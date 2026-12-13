@@ -27,6 +27,7 @@ bool macos_gpu_available(void) {
     const NshGpuApi *api;
     NshGpuTickEvents tickEvents;
     void *context;
+    NSUInteger mounted;
     // One bounded comparison grid, allocated by explicit offscreen samples only.
     NSMutableData *sampleGrid;
     uint32_t sampleNode;
@@ -34,7 +35,25 @@ bool macos_gpu_available(void) {
 }
 @end
 @implementation NshGpuDriver
-- (void)dealloc { if (context) api->close(context); }
+- (void)close {
+    if (context) api->close(context);
+    context = NULL;
+}
+- (void)dealloc { [self close]; }
+@end
+
+// Only GPU nodes carry a geometry cache. A mount owns its view until
+// removal, and the driver keeps its device warm across ordinary swaps.
+@interface NshGpuMount : NSObject {
+@public
+    NshHostView *view;
+    NshGpuDriver *driver;
+    NSSize size;
+    CGFloat scale;
+    BOOL synced, hidden;
+}
+@end
+@implementation NshGpuMount
 @end
 
 void macos_gpu_revisit(NshMacSurface *s) {
@@ -42,8 +61,10 @@ void macos_gpu_revisit(NshMacSurface *s) {
 }
 
 static void gpu_remove(NshMacSurface *s, uint32_t node) {
-    NshGpuDriver *driver = s->gpuViews[@(node)];
-    if (!driver) return;
+    NshGpuMount *mount = s->gpuViews[@(node)];
+    if (!mount) return;
+    NshGpuDriver *driver = mount->driver;
+    driver->mounted--;
     if (driver->sampleNode == node) driver->sampleGrid = nil;
     driver->api->remove(driver->context, node);
     [s->gpuViews removeObjectForKey:@(node)];
@@ -51,6 +72,16 @@ static void gpu_remove(NshMacSurface *s, uint32_t node) {
     // Leave the surface's device and pipelines warm across mode switches.
     // The removed renderer and its model references retire on its worker.
     if (!s->gpuViews.count) s->gpuViews = nil;
+}
+
+// A generation boundary can destroy the surface with views still mounted.
+// Retire every binding before closing the provider, even inside a long-lived
+// autorelease pool. No old worker may publish into a reused node ID.
+void macos_gpu_clear(NshMacSurface *s) {
+    if (!s->gpuDrivers) return;
+    for (NSNumber *key in s->gpuViews.allKeys) gpu_remove(s, key.unsignedIntValue);
+    for (NshGpuDriver *driver in s->gpuDrivers.objectEnumerator) [driver close];
+    s->gpuDrivers = nil;
 }
 
 void macos_component_set(NshMacSurface *s, uint64_t generation, uint32_t node, uint8_t kind, uint32_t token, const char *data, size_t len) {
@@ -73,8 +104,10 @@ void macos_component_set(NshMacSurface *s, uint64_t generation, uint32_t node, u
         v.gpuRenderer = YES;
         v.gpuListens = token != 0;
     }
-    NshGpuDriver *driver = s->gpuViews[key];
-    if (driver) {
+    NshGpuMount *mount = s->gpuViews[key];
+    NshGpuDriver *driver;
+    if (mount) {
+        driver = mount->driver;
         if (driver->api->set(driver->context, node, kind, data, len) && s->offscreen && (kind != 3 || v.gpuRenderer))
             v.imageLayer.contents = nil;
         return;
@@ -94,7 +127,11 @@ void macos_component_set(NshMacSurface *s, uint64_t generation, uint32_t node, u
         if (!s->gpuDrivers) s->gpuDrivers = [NSMutableDictionary dictionary];
         if (!s->gpuViews) s->gpuViews = [NSMutableDictionary dictionary];
         s->gpuDrivers[value] = driver;
-        s->gpuViews[key] = driver;
+        mount = [NshGpuMount new];
+        mount->view = v;
+        mount->driver = driver;
+        driver->mounted++;
+        s->gpuViews[key] = mount;
         CALayer *layer = [CALayer layer];
         layer.zPosition = -0.5;
         layer.frame = v.bounds;
@@ -116,7 +153,9 @@ static void gpu_ready(NshMacSurface *s, NshHostView *v) {
 static void gpu_present(void *ptr, uint32_t node, const void *io, const uint8_t *pixels,
                         uint32_t width, uint32_t height, uint32_t stride) {
     NshMacSurface *s = ptr;
-    NshHostView *v = s->views[@(node)];
+    NshGpuMount *mount = s->gpuViews[@(node)];
+    if (!mount) return;
+    NshHostView *v = mount->view;
     CALayer *layer = v.imageLayer;
     if (s->traceId && !layer.contents && (io || pixels))
         fprintf(stderr, "[trace] gpu_first_frame=%u width=%u height=%u\n", node, width, height);
@@ -149,7 +188,8 @@ static BOOL gpu_visible(NshMacSurface *s, NshHostView *v) {
 extern void nsh_macos_gpu_event(void *, uint32_t, const uint8_t *, size_t);
 static void gpu_event(void *ptr, uint32_t node, const uint8_t *bytes, size_t size) {
     NshMacSurface *s = ptr;
-    if (s->views[@(node)].gpuListens) nsh_macos_gpu_event(s->userdata, node, bytes, size);
+    NshGpuMount *mount = s->gpuViews[@(node)];
+    if (mount && mount->view.gpuListens) nsh_macos_gpu_event(s->userdata, node, bytes, size);
 }
 
 static BOOL gpu_tick(NshMacSurface *s) {
@@ -157,15 +197,24 @@ static BOOL gpu_tick(NshMacSurface *s) {
     [CATransaction begin];
     [CATransaction setDisableActions:YES];
     for (NSNumber *key in s->gpuViews) {
-        NshHostView *v = s->views[key];
-        NshGpuDriver *driver = s->gpuViews[key];
+        NshGpuMount *mount = s->gpuViews[key];
+        NshHostView *v = mount->view;
         CGFloat scale = v.window.backingScaleFactor ?: s->window.backingScaleFactor;
+        NSSize size = v.bounds.size;
+        BOOL hidden = !gpu_visible(s, v);
+        if (mount->synced && mount->scale == scale && mount->hidden == hidden &&
+            NSEqualSizes(mount->size, size)) continue;
+        mount->synced = YES;
+        mount->size = size;
+        mount->scale = scale;
+        mount->hidden = hidden;
         if (v.imageLayer.contentsScale != scale) v.imageLayer.contentsScale = scale;
-        driver->api->resize(driver->context, v.nodeId, NSWidth(v.bounds), NSHeight(v.bounds),
-                            scale, !gpu_visible(s, v));
+        NshGpuDriver *driver = mount->driver;
+        driver->api->resize(driver->context, v.nodeId, size.width, size.height, scale, hidden);
     }
     for (NSValue *key in s->gpuDrivers) {
         NshGpuDriver *driver = s->gpuDrivers[key];
+        if (!driver->mounted) continue;
         if (driver->tickEvents)
             pending |= driver->tickEvents(driver->context, s, gpu_present, gpu_event);
         else
@@ -250,7 +299,7 @@ uint8_t macos_gpu_sample(NshMacSurface *s, uint32_t parent, uint8_t frames, bool
     const uint8_t *bytes = CFDataGetBytePtr(data);
     // Preserve the four-pixel coverage grid. Compare at most 256 x 256
     // premultiplied RGBA samples, ignoring row padding and very small noise.
-    NshGpuDriver *driver = s->gpuViews[@(target.nodeId)];
+    NshGpuDriver *driver = s->gpuViews[@(target.nodeId)]->driver;
     const size_t stepX = 4 * MAX(1, (width + 1023) / 1024);
     const size_t stepY = 4 * MAX(1, (height + 1023) / 1024);
     const BOOL compare = driver->sampleGrid && driver->sampleNode == target.nodeId &&

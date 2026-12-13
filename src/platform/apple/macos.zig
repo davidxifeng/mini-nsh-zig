@@ -137,6 +137,7 @@ const macos_c = struct {
     extern fn macos_animation_read(surface: *NshMacSurface, id: u32, field: u8) f64;
     extern fn macos_start_animation(surface: *NshMacSurface) void;
     extern fn macos_gpu_revisit(surface: *NshMacSurface) void;
+    extern fn macos_gpu_clear(surface: *NshMacSurface) void;
     extern fn macos_view_delete(surface: *NshMacSurface, node_id: u32) void;
     extern fn macos_splitter(surface: *NshMacSurface, id: u32, vertical: bool, min: f64, max: f64, value: f64) void;
     extern fn macos_test_hover(surface: *NshMacSurface, id: u32, entered: u8) void;
@@ -727,6 +728,7 @@ pub const MacosBackend = struct {
             if (self.generation != batch.generation) {
                 self.timeline.deinit(self.alloc);
                 macos_c.macos_clear_exits(self.surface);
+                macos_c.macos_gpu_clear(self.surface);
             }
             const timeline = if (self.offscreen and self.engine_ptr != null) &self.engine_ptr.?.test_timeline else &self.timeline;
             if (!self.offscreen and (batch.animations.len != 0 or timeline.layouts.tracks.count() != 0)) {

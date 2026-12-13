@@ -135,7 +135,7 @@ static NSDictionary<NSString *, Class> *componentClasses;
 @property (nonatomic, assign) NshPaint paint;
 @end
 
-@class NshGpuDriver, NshWindowDelegate, NshShell, NshMenus;
+@class NshGpuDriver, NshGpuMount, NshWindowDelegate, NshShell, NshMenus;
 static void shell_press_close(NshShell *shell, NSString *reason);
 static NSString *window_close_reason(NSWindow *window);
 static void ensure_display_link_running(NshMacSurface* surface);
@@ -167,7 +167,7 @@ struct NshMacSurface {
     NSMutableDictionary<NSNumber*, NshHostView*>* views;
     NSCache<NSString*, NSImage*>* imageCache;
     NSMutableDictionary<NSValue*, NshGpuDriver*> *gpuDrivers;
-    NSMutableDictionary<NSNumber*, NshGpuDriver*> *gpuViews;
+    NSMutableDictionary<NSNumber*, NshGpuMount*> *gpuViews;
     NSDictionary<NSString *, Class> *componentRegistry;
     NSMutableArray<dispatch_block_t> *componentQueue;
     NSMutableDictionary<NSNumber*, CALayer*> *exits;
@@ -1047,8 +1047,7 @@ void macos_surface_destroy(NshMacSurface* surface) {
     surface->dirtyCode = nil;
     surface->componentRegistry = nil;
     surface->componentQueue = nil;
-    surface->gpuViews = nil;
-    surface->gpuDrivers = nil;
+    macos_gpu_clear(surface);
     surface->imageCache = nil;
     [surface->views removeAllObjects];
     surface->views = nil;
