@@ -2,7 +2,7 @@
 
 Build a Zig-first implementation of Native Shell for macOS. The first product milestone is the ability to **develop, debug, run and package Sakura, LivLiv Studio and mymd** from their original TSX and declared native extensions. The longer-term goal is compatibility across the macOS framework, including capabilities those three applications never use. Web and iOS backend work is deferred. A WebView hosted by macOS is in scope.
 
-**M0, M1 and the framework work for M2.1 are complete.** See the [M0 baseline](MACOS_PORTING.md#m0-results), [M1 report](MACOS_PORTING.md#m1-results) and [M2.1 acceptance](MACOS_PORTING.md#m21-results). Original mymd remains blocked by two draft-loss paths. The temporary guard passed both runtime checks. M2.2 is in progress. The [desktop framework changes](MACOS_PORTING.md#m22-desktop-framework) cover secondary windows, tray updates and application lifetime. Voice sessions and overlapping avatar loads remain open. Each milestone below can be assigned and reviewed independently. [Porting and verification](MACOS_PORTING.md) defines how to select an issue, compare implementations and count results. [Application evidence](MACOS_PARITY.md) has the workflows, limitations and reproduction commands. The [import audit](UPSTREAM_IMPORTS.md) measures names and linking.
+**M0, M1 and framework acceptance for M2.1 and M2.2 are complete.** See the [M0 baseline](MACOS_PORTING.md#m0-results), [M1 report](MACOS_PORTING.md#m1-results) and [M2.1 acceptance](MACOS_PORTING.md#m21-results). Original mymd remains blocked by two draft-loss paths. The temporary guard passed both runtime checks. The [M2.2 report](MACOS_PORTING.md#m22-results) covers windows, tray, application lifetime, audio, streaming and asynchronous resources. Original Sakura still has open product checks. M2.3 starts with LivLiv Studio model replacement and surface lifetime. Each milestone below can be assigned and reviewed independently. [Porting and verification](MACOS_PORTING.md) defines how to select an issue, compare implementations and count results. [Application evidence](MACOS_PARITY.md) has the workflows, limitations and reproduction commands. The [import audit](UPSTREAM_IMPORTS.md) measures names and linking.
 
 ## Milestones
 
@@ -32,6 +32,8 @@ For each app, check strict types, compile and link its entry, edit a dependency,
 A framework milestone can close with an independently reproduced app defect documented against both runtimes. The affected product workflow stays open until it passes with the unmodified app.
 
 M2.1 retains the [original data-safety matrix](MACOS_PARITY.md#mymd-data-safety) as a product gate. All 22 notebook and reload checks pass. The 30 failures in the full 52-check run are repeated instances of two app defects. A failed save permits note replacement. Closing or quitting bypasses a pending save. Rerun without `--with-fix` after the app changes.
+
+M2.2 separates shared behavior from the Sakura product checks. The framework passes the seven history, stream and reload checks, the loopback voice clients and independent overlapping model loads. Keep interrupted-turn persistence, tray termination and the original avatar controller open. Reuse [ModelResource.tsx](../tests/native/ModelResource.tsx) for M2.3 before expanding the Studio workflow.
 
 The existing [mymd quit](MACOS_PARITY.md#mymd-quit-requests), [Sakura tray](MACOS_PARITY.md#macos-menu-bar-tray-and-application-lifecycle) and [avatar selection](MACOS_PARITY.md#overlapping-sakura-avatar-selections) probes are starting points for attribution. Compare the original app on both runtimes before assigning a cause. Keep temporary fixes as separate experiments.
 
@@ -99,7 +101,8 @@ The earlier phases below preserve the engineering checklist. Use M0–M5 above f
 - [x] Resolve named exports for all three applications. Run the original Sakura chat workspace and mymd notebook from source and bytecode using private data directories.
 - [x] Add capability-checked HTTP and streaming responses. Verify Sakura model discovery, conversation streaming, cancellation, restart and multipart upload against a local test gateway.
 - [x] Add the WebSocket constructor and websocket module with bounded queues and capability checks. Exercise ASR, duplex interruption and TTS cancellation with Sakura's original clients and synthetic audio.
-- [ ] Implement streaming uploads and the remaining stream APIs. Verify long-running voice and model-management workflows with real services.
+- [x] Stream request bodies through a bounded pipe. Tie `resource` cancellation to the reactive owner and verify pending reads, stale completions and renderer disposal.
+- [ ] Complete the remaining stream APIs and remote audio playback. Verify long-running voice and model-management workflows with real services.
 - [x] Bundle named assets alongside code and load JSON modules, image metadata and media URLs.
 - [ ] Provide project commands for creation, development, tracing, testing and release builds.
 
@@ -130,7 +133,7 @@ The earlier phases below preserve the engineering checklist. Use M0–M5 above f
 - [x] Support nested resizable panels with Zig sizing, drag constraints and AppKit adjustable handles. Replay the reference panel case.
 - [x] Mount desktop Dialog layers and queue AlertDialog requests. Exercise the Sakura wrappers without presenting an interactive window.
 - [x] Implement Command and Select with keyboard navigation, filtering and virtualized options. Exercise Sakura's command palette and picker.
-- [x] Decode local audio and run Sakura’s original VoxLoom transport with a silent clock. Keep device playback and remote streaming as separate acceptance checks.
+- [x] Decode local audio off the engine thread, batch completions and scope listeners to their subscribing owners. Exercise Sakura’s original VoxLoom transport with a silent clock. Keep device playback and remote streaming as separate acceptance checks.
 - [x] Implement edge sheets, anchored popovers, menus and pointer tooltips. Verify interrupted motion and modal Tab targets with hidden AppKit views.
 - [x] Replay Sakura’s Sheet, IconButton, Popover and Menu and mymd’s Sidebar from source and detached bytecode.
 - [x] Build native application menus, context menus and responder actions. Test shortcuts, reactive updates and right-click selection on recycled mymd rows.

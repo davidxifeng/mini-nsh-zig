@@ -2,9 +2,11 @@
 
 The [roadmap](ROADMAP.md) sets the order. Use the same application input and user action to compare an observable result with a pinned Native Shell checkout. Keep the reference checkout and the application checkouts read-only. M0 covers isolated replay and per-project checks. M1 accounts for every step of the two Mac scripts. Full domain application runs remain part of M3.
 
-## M2.2 desktop framework
+## M2.2 results
 
-M2.2 is in progress. The earlier [Sakura checks](../scripts/sakura_acceptance.py) cover history, streaming, cancellation and reload. The current changes target the shared desktop runtime. Reference sources are from Native Shell `e6c09eac4`. The comparisons below use its implementation and fixtures. Timing compares two Zig builds.
+**M2.2 passed framework acceptance.** The original Sakura app still has open product checks. The reference implementation and fixtures are from Native Shell `e6c09eac4`. Timings compare Zig builds on the same Mac.
+
+### M2.2 desktop framework
 
 | Area | NSH reference under `crates/` | Implementation and evidence |
 | --- | --- | --- |
@@ -44,9 +46,47 @@ Set `entry` to the file path. Build each revision with `mise exec -- zig build -
 
 Discard one warmup per binary and alternate order for 11 pairs on the same Mac. Compare median `desktop_us` at `mount_work=2` and `dispatch_us` at `trigger=press`. From `4846c2d` to `9bbc97e`, the native desktop median fell from 20,019 to 144 µs. JS dispatch took 7,822 and 7,433 µs respectively. These are 100 synchronous publications of a 40-item menu inside one event. The measurement excludes live menu tracking, display latency and updates across separate commits.
 
-### Remaining M2.2 work
+### Audio, networking and async resources
 
-Check cancellation and ownership in the shared audio, network and model-loading paths next. Use a minimal app smoke test only where integration evidence is needed. Live key-window transitions, status item tracking, OS shortcut conflicts and actual process termination still need separate interactive verification. `Application.restart` stays in M3.
+| Area | NSH reference under `crates/` | Implementation and evidence |
+| --- | --- | --- |
+| Playback | `nsh-core/src/runtime/audio.rs` (`settle`, `close`), `nsh-platform-apple/src/audio.rs` (`report`) | A serial audio queue reports completed handle IDs in batches. The VM no longer polls every 10 ms while decoding. File reads respect grants and bypass the JS heap. Disposal settles waiting calls immediately. Reload disconnects the old VM without joining the decoder. A shared player can outlive the owner of a listener. |
+| Uploads | `nsh-platform-macos/src/net.rs` (`write_body`), `nsh-js/src/web/fetch.rs` (`send_body_chunk`) | Check grants before pulling a streamed body. Let a 64 KiB pipe and a single outstanding chunk regulate reads. The writer runs off the engine and URLSession delegate threads. [Loopback tests](MACOS_PARITY.md#networking) observe bytes before EOF, abort at the peer and check pending work and listener counts. |
+| Reactive loads | `nsh-core/src/resource.rs` (`Runs`), `nsh-js/src/resource.rs`, `nsh-js/src/host.rs` (`run_jobs`) | Lazily install the JS helper over the existing Zig reactive graph. Keep the last value on failure. Detach the stale result callback and abort its signal on replacement or disposal. Drain jobs queued by effect cleanup before publishing the batch, including after the final socket closes. The original `core-resource` case passes all 51 steps on both loaders. |
+| Model ownership | `nsh-core/src/resource.rs`, `nsh-engine/src/gpu.rs` | Stage each load in a separate native handle. [The framework probe](MACOS_PARITY.md#overlapping-sakura-avatar-selections) delays older results, checks renderer stats and GPU pixels after selection, failure and retry, then unmounts during a load. The producer releases its discarded handles. A native decode may still run to completion. |
+
+### Acceptance and limits
+
+- [Sakura framework checks](../scripts/sakura_acceptance.py) passed 7/7 at `0bad07a` with the original SQLite and Zig adapters. History and streaming ran from TSX, detached NSHB and a relocated bundle. The source-only reload check rejected two broken edits, installed two replacements and observed the old connection close. Each streaming run finished all seven requests, including one abort, with zero registered fetch listeners and zero pending transports. The reload trace intentionally captures one pending request in the outgoing VM.
+- Original ASR, duplex and speech clients used a loopback peer and 80 ms of synthetic PCM. [VoxLoom](MACOS_PARITY.md#command-select-and-audio) passed 26 steps with both loaders and a silent clock. The framework model test used the LivLiv extension and assets from `fe8fed4`. Every run released seven handles and the last GPU layer. No app checkout was changed.
+- All three app entries compiled with zero binding errors and passed strict types. The [import audit](UPSTREAM_IMPORTS.md) gained `core/core-resource`, moving from 143 to 144 of 253 linkable cases. There are 197 distinct missing module/export pairs. The Mac subset remains 18/26.
+- Product checks outside this result include losing a [pending or interrupted turn](patches/sakura-stream-checkpoint.patch) on successful reload, [tray quit](MACOS_PARITY.md#macos-menu-bar-tray-and-application-lifecycle) leaving the app hidden and [an older selection replacing the current renderer](MACOS_PARITY.md#overlapping-sakura-avatar-selections). Temporary patches remain separate experiments. Framework cancellation cannot undo writes a producer has already made to a shared renderer.
+- Live audio devices, remote streams, long-running external sessions, key-window transitions, menu tracking, OS shortcut conflicts and actual application termination remain unverified. `Application.restart` stays in M3.
+
+### Reproduce M2.2
+
+Set `bridge`, `sakura` and `livliv` to the three [native adapters](../README.md#native-macos-extensions). Run from the repository root with the sibling checkouts present. The CI invocation includes the framework model probe and the seven Sakura checks. Omitting the adapter variables skips those optional checks.
+
+```sh
+mise exec -- zig build
+mise exec -- zig build test
+NSH_ROOT=../native-shell NSH_ZIG_PLUGIN="$bridge" SAKURA_PLUGIN="$sakura" LIVLIV_PLUGIN="$livliv" mise exec -- scripts/ci.sh
+python3 scripts/sakura_ws.py "$sakura"
+python3 scripts/upstream_imports.py --root ../native-shell --json .cache/upstream-imports.json
+```
+
+For isolated checks use `python3 scripts/http_checks.py` and `python3 scripts/avatar_selection.py --framework "$livliv"`. The latter does not require the Sakura app or its adapters.
+
+### Streaming upload cost
+
+Save a ReleaseFast executable from `e6fe0b5` as `$before`. Build the new revision with `mise exec -- zig build -Doptimize=ReleaseFast`. Run `python3 scripts/bench_upload.py --baseline "$before" --runs 25`. The headless client generates 128 chunks of 64 KiB on demand. The loopback peer verifies the 8 MiB total. The script discards one warmup per executable and alternates run order. Peak RSS is per process from Darwin `wait4`. Elapsed time includes process launch and shutdown.
+
+| Pairs against `041ef4b` | Median peak RSS before / after | Median elapsed before / after |
+| --- | --- | --- |
+| 9 | 49.50 / 23.64 MiB | 24.35 / 25.85 ms |
+| 25 | 49.42 / 23.58 MiB | 25.11 / 24.36 ms |
+
+Median peak memory fell by about 52% in both runs. The elapsed differences changed direction. These results support a memory improvement only. A producer can still enqueue a large buffer, and a slow clone may accumulate unread chunks.
 
 ## M2.1 results
 

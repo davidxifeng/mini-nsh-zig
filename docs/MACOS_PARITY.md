@@ -260,13 +260,17 @@ On this Apple Silicon checkout, seven alternating ReleaseFast runs per version c
 
 ## Networking
 
-The [HTTP tests](../scripts/http_checks.py) check that the server sees no forbidden requests, including denied redirects. One stream splits a UTF-8 character across writes and holds the second part until the first has reached JS. Another stays open until the client aborts. The original NSH URL, Blob and Fetch fixtures add 163 checks per loading path. URL normalization uses Foundation on macOS. Full browser stream semantics, streaming uploads, persistent cookie handling, a live HTTPS endpoint and remote media playback remain outside these checks.
+The [HTTP tests](../scripts/http_checks.py) check that the server sees no forbidden requests, including denied redirects. One stream splits a UTF-8 character across writes and holds the second part until the first has reached JS. Another stays open until the client aborts. The original NSH URL, Blob and Fetch fixtures add 163 checks per loading path. URL normalization uses Foundation on macOS. Full browser stream semantics, persistent cookie handling, a live HTTPS endpoint and remote media playback remain outside these checks.
+
+The upload test holds the next chunk until the server has received data from the first. It checks chunk order, rejection before pulling an unauthorized body, cancellation at both ends and independent clone bytes. A separate `resource` supersession cancels a response during a pending read. The server observes disconnects and the VM trace ends at 14 requests started and finished, three aborted, zero fetch listeners and zero outstanding transports per loader.
 
 The [WebSocket tests](../scripts/ws_checks.py) exercise both public APIs over NSURLSession. They verify shared quota enforcement, refused redirects, subprotocol negotiation, explicit handshake headers, binary slice ownership, empty frames, backpressure across 24 messages, disconnect and recovery. The native layer pauses pull reads at eight messages or 8 MiB of unread payload and resumes as JS consumes messages. Global events pause at 32 messages or 8 MiB. A single outstanding native send preserves order across text, Blob and typed array writes. The original NSH event case adds 37 assertions on EventTarget, AbortSignal and DOMException. Live WSS, long-running voice sessions and real audio hardware remain unverified.
 
 ## Command, Select and audio
 
 The [application probes](../scripts/macos_apps.py) exercise the original Sakura CommandPalette and Select. The [10,000-item test](../tests/compat/Command.tsx) counts rendered items across distant jumps and filter changes. Native Shell's Command, Command parts, Select and mod-audio cases run with `NSH_ROOT`.
+
+The [framework audio fixture](../tests/compat/Audio/App.tsx) loads 65 equal clips, exercises the listener limit and removes a subscribing view while the shared player survives. Two simultaneous play calls both settle on disposal during loading. File reads and decoding participate in `--await-native`. Progress uses the silent test clock.
 
 Sakura’s VoxLoom transport switches between two temporary recordings, seeks, changes rate and plays to the end. A 35,200,044-byte WAV tests loading outside the 32 MiB JS heap. The silent test clock drives progress. Real device playback, output changes and remote streams still need verification.
 
@@ -379,6 +383,8 @@ The trace matches the initial commit to offscreen mount 1. Asynchronous work suc
 The [GPU checks](../scripts/gpu.py) read five frames from one paused shader in the same VM. They verify the starting color twice, the animated midpoint, a blue replacement and the final color after rebinding. A paused shader can collect the previous readback while submitting a new one. In offscreen mode the adapter waits for the last outstanding readback before displaying a changed slot. Time-driven shaders and visible windows continue presenting frames as they arrive. A second fixture changes only the left half of an image and checks the area and location of the difference.
 
 ## Overlapping Sakura avatar selections
+
+Run `python3 scripts/avatar_selection.py --framework "$livliv"` for the [independent framework test](../tests/native/ModelResource.tsx). It uses the original LivLiv renderer package and model assets without loading the Sakura store. A promise delays the older result until the newer one has been published. Both directions must draw through the selected handle. An invalid replacement retains the live renderer and a retry reuses its layer. The test samples fresh frames on rebind because an old readback can already be in flight. Unmount during a pending load must leave zero GPU layers and balance all four Player and three VrmBody handles on each loader.
 
 Run `python3 scripts/avatar_selection.py "$livliv" "$sakura" "$bridge"` with the three trusted adapters for livliv-nsh-native, sakura-native and nsh-zig. The [probe](../tests/native/AvatarSelection.tsx) copies the real store, services and two model files into a temporary project. It checks the controller, store, selected path, revision and a nonempty GPU frame after selecting VRM while LivLiv loads and then reversing the order. It also retries a failed replacement and unloads during a pending read.
 

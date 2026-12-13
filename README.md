@@ -186,9 +186,28 @@ Import `platform` from `nsh` or `nsh/device`. On macOS, `platform.select(spec)` 
 
 `reduceMotion()` and `screenReaderEnabled()` from `nsh` or `nsh/accessibility` track separate signals. Interactive windows observe macOS accessibility settings. Reduced motion disables frame and visual transitions. Utility classes support `motion-safe:`, `motion-reduce:` and `dark:`. Dark variants override base utilities in either order and combine with state prefixes such as `dark:hover:bg-blue-600`. Headless and offscreen tests start with both flags off. Use `--system-scheme dark` or `--system-scheme light` and `--system-locale ja_JP` to simulate macOS preference changes. An explicit appearance or locale wins until reset. [Environment tests](tests/compat/Environment.tsx) simulate changes with `--reduce-motion on` and `--screen-reader on` without changing system preferences.
 
+## Asynchronous resources
+
+Import `resource` from `nsh`. A resource tracks its source and keeps the last successful value during refresh and after an error.
+
+```tsx
+import { resource, signal } from "nsh";
+
+const path = signal<string | null>(null);
+const article = resource(path, async (url, {signal}) => {
+  const response = await fetch(url, {signal});
+  if (!response.ok) throw Error(String(response.status));
+  return response.text();
+});
+```
+
+Set `path` to start a load. Read `article()`, `article.state()`, `article.loading()` and `article.error()` inside reactive bindings. `article.refetch()` repeats the load. `article.mutate(value)` publishes a local value without cancelling the current request. A source of `false`, `null` or `undefined` skips loading. Changing the source or disposing its owner aborts an outstanding request and ignores its late result. Forward the signal to cancellable APIs. For native work that cannot stop, release abandoned handles in the producer before returning.
+
 ## HTTP and streaming on macOS
 
-Use `fetch` with `AbortController`, `Headers`, `Request` and `Response`. Read a streamed response with `response.body.getReader()` and pass `{stream:true}` to `TextDecoder.decode` across chunk boundaries. Use `FormData` with a File or Blob for multipart uploads. Requests use an ephemeral URLSession. This implementation buffers uploads in memory. A slow response consumer pauses the task at 1 MiB of unread data and resumes it below 512 KiB. When a response is cloned, the faster reader can continue and the slower branch can accumulate data.
+Use `fetch` with `AbortController`, `Headers`, `Request` and `Response`. Read a streamed response with `response.body.getReader()` and pass `{stream:true}` to `TextDecoder.decode` across chunk boundaries. Use `FormData` with a File or Blob for multipart uploads. Requests use an ephemeral URLSession. A slow response consumer pauses the task at 1 MiB of unread data and resumes it below 512 KiB. When a response is cloned, the faster reader can continue and the slower branch can accumulate data.
+
+For an incremental upload, pass a `ReadableStream<Uint8Array>` as the request body and set `duplex: "half"`. A 64 KiB pipe connects to URLSession. The framework requests the next chunk after the writer accepts the previous one. Keep individual chunks small and produce them in `pull` to bound memory. Aborting the request cancels the producer. A streamed body cannot be replayed on a 307 or 308 redirect. Ordinary byte and multipart bodies are still buffered.
 
 An interactive app without a capabilities section inherits NSH's unrestricted HTTP access. Declaring capabilities requires an explicit network grant. A host entry grants all HTTP and HTTPS requests to that host. A scoped rule can restrict method, scheme, port, exact paths and path prefixes. Each redirect is checked again. For example, to allow only the local model gateway endpoints used by a chat app, use this in `nsh.json`.
 
@@ -290,9 +309,9 @@ Import `Sound` and `AudioPlayer` from `nsh`. Projects declaring capabilities mus
 
 Use `await Sound.load(bytes)` for a short effect supplied as a Uint8Array. Equal bytes share decoded PCM. A sound can last up to five seconds and contain up to 8 MiB of encoded data. Each runtime allows 64 distinct sounds, 16 MiB of decoded samples and 32 simultaneous voices. Call `play({volume:0.5, rate:1.2})` for each trigger and `stop()` to silence the sound.
 
-Create `new AudioPlayer(url, {loop:true})` for longer recordings. Loading starts at `preload()` or `play()`. Local files pass through the file worker with a 64 MiB read limit and stay outside the JS heap. The macOS player holds the encoded recording in memory. Use `on("progress", fn)`, `seek(seconds)`, `pause()` and `dispose()`. The creating owner also disposes its audio on unmount.
+Create `new AudioPlayer(url, {loop:true})` for longer recordings. Loading starts at `preload()` or `play()`. Local files pass through the file worker with a 64 MiB read limit and stay outside the JS heap. The macOS player holds the encoded recording in memory. Use `on("progress", fn)`, `seek(seconds)`, `pause()` and `dispose()`. The creating owner also disposes its audio on unmount. Each listener belongs to its subscribing owner, so a view can stop listening without disposing a shared player. Each event allows 64 registrations. Call the returned function to remove one registration. The duration is `NaN` until the recording loads.
 
-[Audio tests](tests/compat/Audio/App.tsx) use `--test-audio`, which implies headless mode. It decodes audio and measures duration without opening an output device. Use `--advance-ms 250` to advance playback. Ordinary headless and offscreen tests report audio unavailable.
+[Audio tests](tests/compat/Audio/App.tsx) use `--test-audio`, which implies headless mode. It decodes audio and measures duration without opening an output device. Use `--await-native 3000` to settle file reads and decoding, then `--advance-ms 250` to advance playback. Ordinary headless and offscreen tests report audio unavailable.
 
 ## Native animation and Canvas on macOS
 
