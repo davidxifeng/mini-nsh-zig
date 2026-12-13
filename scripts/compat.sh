@@ -893,6 +893,9 @@ run_case tests/compat/SizeLimits.tsx --viewport 800x400 \
   --expect-frame "toggle 0 164 640 32" --press-id toggle --expect-frame "toggle 0 164 800 10" \
   --expect-frame "restore 0 174 96 32"
 run_case tests/compat/Canvas.tsx --viewport 180x160 --expect-text "Draw 1 width 140" \
+  --expect-drawing 'canvas fillRect animated 4 20 20' --expect-no-drawing 'canvas fillRect 10 4...' \
+  --expect-drawing 'canvas fillStyle createRadialGradient(0, 0, 0, 0, 0, 22)...' \
+  --expect-drawing 'canvas arc 0 0 22 0 6.283' --expect-drawing 'canvas strokeStyle #000000ff' \
   --advance-ms 100 --expect-text "Draw 1 width 140" --press-id paint --expect-text "Draw 2 width 140" \
   --press-id resize --expect-text "Draw 3 width 160" --screenshot "$tmp/canvas.png"
 run_case tests/compat/Reveal.tsx --press-id toggle --expect-layer 'box height 20' \

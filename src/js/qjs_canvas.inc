@@ -25,6 +25,16 @@ typedef struct CanvasRecorder {
 static const uint8_t canvas_arity[] = { NSH_CANVAS_METHODS(NSH_ARITY) };
 #undef NSH_ARITY
 
+// The headless inspector reads the same packed records as Quartz.
+#define NSH_CANVAS_NAME(name, arity) #name,
+const char *nsh_canvas_op_name(uint32_t code, uint8_t *arity) {
+    static const char *const names[] = { NSH_CANVAS_METHODS(NSH_CANVAS_NAME) };
+    if (code >= sizeof(canvas_arity)) return NULL;
+    *arity = canvas_arity[code];
+    return names[code];
+}
+#undef NSH_CANVAS_NAME
+
 // Record directly into a flat native list. Only animated expressions pass
 // through the animation descriptor decoder, never paths or ordinary numbers.
 static JSValue canvas_record(JSContext *ctx, JSValue self, int argc, JSValue *argv, int code) {

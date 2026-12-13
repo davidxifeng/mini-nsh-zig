@@ -75,6 +75,8 @@ pub const Step = union(enum) {
     expect_drag: []const u8,
     click: []const u8,
     click_id: []const u8,
+    expect_drawing: []const u8,
+    expect_no_drawing: []const u8,
     expect_prop: []const u8,
     expect_no_prop: []const u8,
     expect_no_style: []const u8,
@@ -150,6 +152,8 @@ pub const Step = union(enum) {
         if (std.mem.eql(u8, arg, "--expect-hit")) return .expect_hit;
         if (std.mem.eql(u8, arg, "--expect-no-prop")) return .expect_no_prop;
         if (std.mem.eql(u8, arg, "--expect-no-style")) return .expect_no_style;
+        if (std.mem.eql(u8, arg, "--expect-drawing")) return .expect_drawing;
+        if (std.mem.eql(u8, arg, "--expect-no-drawing")) return .expect_no_drawing;
         if (std.mem.eql(u8, arg, "--expect-prop")) return .expect_prop;
         if (std.mem.eql(u8, arg, "--expect-style")) return .expect_style;
         if (std.mem.eql(u8, arg, "--expect-frame")) return .expect_frame;
@@ -1061,6 +1065,17 @@ pub const Plan = struct {
                 if (actual != expected) {
                     std.debug.print("[test] expected hit {s} ({d}), got node {d}\n", .{ label, expected, actual });
                     return error.HitMismatch;
+                }
+                continue;
+            }
+            if (step == .expect_drawing or step == .expect_no_drawing) {
+                const end = try selectorEnd(label);
+                const id = try visualTarget(&eng.core, label[0..end]);
+                const canvas = eng.test_timeline.canvases.get(id) orelse return error.MissingDrawing;
+                const found = try @import("canvas_test.zig").contains(canvas.drawing, label[end + 1 ..]);
+                if (found != (step == .expect_drawing)) {
+                    std.debug.print("[test] {s} drawing operation {s}\n", .{ if (found) "unexpected" else "missing", label });
+                    return error.DrawingMismatch;
                 }
                 continue;
             }
