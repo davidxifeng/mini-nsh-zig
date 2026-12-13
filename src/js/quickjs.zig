@@ -954,7 +954,8 @@ const NshJsHostCallbacks = extern struct {
 extern fn qjs_rt_scroll_signal(rt: *NshQjsRuntime, id: u32, phase: u8, x: f32, y: f32) void;
 extern fn qjs_rt_list_edge(rt: *NshQjsRuntime, id: u32, flags: u8, start: u32, end: u32) void;
 const LayoutEvent = extern struct { id: u32, frame: [4]f32 };
-extern fn qjs_rt_after_layout(rt: *NshQjsRuntime, events: [*]const LayoutEvent, count: usize) void;
+const TextEvent = extern struct { id: u32, start: usize, len: usize, text: [*]const u16, units: usize };
+extern fn qjs_rt_after_layout(rt: *NshQjsRuntime, events: [*]const LayoutEvent, count: usize, texts: [*]const TextEvent, text_count: usize, lines: [*]const core.mount.TextLine) void;
 extern fn qjs_rt_create(cbs: *const NshJsHostCallbacks, userdata: ?*anyopaque, mem_limit_bytes: usize) ?*NshQjsRuntime;
 extern fn qjs_rt_take_callback_failure(rt: *NshQjsRuntime) c_int;
 extern fn qjs_rt_shell(rt: *NshQjsRuntime, data: [*]const u8, len: usize) void;
@@ -1028,6 +1029,8 @@ pub const QuickJsRuntime = struct {
     touch_path: std.ArrayList(u32) = .empty,
     responder: core.touch.Responder = .{},
     layouts: std.ArrayList(LayoutEvent) = .empty,
+    text_events: std.ArrayList(TextEvent) = .empty,
+    lines: std.ArrayList(core.mount.TextLine) = .empty,
     image_reads: std.ArrayList(struct { id: u32, preview: bool }) = .empty,
     scrolls: std.ArrayList(struct { id: u32, kind: ops.ScrollDelivery }) = .empty,
     edges: std.ArrayList(struct { id: u32, flags: u8 }) = .empty,
@@ -1164,6 +1167,7 @@ pub const QuickJsRuntime = struct {
         self.core.input_action = .{ .ptr = self, .run = inputAction };
         self.core.after_batch = .{ .ptr = self, .run = drainBatch };
         self.core.native_poll = .{ .ptr = self, .run = pollNative };
+        self.core.text_event = .{ .ptr = self, .queue = queueTextLayout };
         self.core.layout_event = .{ .ptr = self, .queue = queueLayout };
         self.core.scroll_event = .{ .ptr = self, .queue = queueScroll, .send = sendScrollSignal };
         self.core.list_edge = .{ .ptr = self, .queue = queueEdge };
@@ -1225,6 +1229,10 @@ pub const QuickJsRuntime = struct {
         while (tasks.next()) |task| qjs_native_drop(task.ptr);
         self.native_tasks.deinit(self.alloc);
         self.core.tasks.deinit(self.alloc);
+        self.core.text_event = null;
+        self.clearLines();
+        self.text_events.deinit(self.alloc);
+        self.lines.deinit(self.alloc);
         self.core.layout_event = null;
         self.layouts.deinit(self.alloc);
         self.edges.deinit(self.alloc);
@@ -1594,6 +1602,30 @@ pub const QuickJsRuntime = struct {
         self.core.after_layout = .{ .ptr = self, .run = afterLayout };
     }
 
+    fn appendLine(ptr: *anyopaque, line: *const core.mount.TextLine) callconv(.c) bool {
+        const self = fromPtr(ptr);
+        self.lines.append(self.alloc, line.*) catch return false;
+        return true;
+    }
+
+    fn clearLines(self: *QuickJsRuntime) void {
+        for (self.text_events.items) |event| self.alloc.free(event.text[0..event.units]);
+        self.text_events.clearRetainingCapacity();
+        self.lines.clearRetainingCapacity();
+    }
+
+    fn queueTextLayout(ptr: *anyopaque, id: u32, engine: core.mount.TextEngine, handle: core.mount.TextHandle, rich: bool, width: f32, height: f32) anyerror!void {
+        const self = fromPtr(ptr);
+        const start = self.lines.items.len;
+        errdefer self.lines.shrinkRetainingCapacity(start);
+        if (engine.vtable.lines) |visit| if (!visit(handle, rich, width, height, ptr, appendLine)) return error.OutOfMemory;
+        const count = self.lines.items.len - start;
+        const text: []const u16 = if (count == 0) &.{} else try std.unicode.utf8ToUtf16LeAlloc(self.alloc, self.core.getNode(id).?.text_content);
+        errdefer self.alloc.free(text);
+        try self.text_events.append(self.alloc, .{ .id = id, .start = start, .len = count, .text = text.ptr, .units = text.len });
+        cbRequestLayout(ptr);
+    }
+
     fn queueLayout(ptr: *anyopaque, id: u32, frame: core.mount.Rect) anyerror!void {
         const self = fromPtr(ptr);
         try self.layouts.append(self.alloc, .{ .id = id, .frame = .{ frame.x, frame.y, frame.w, frame.h } });
@@ -1651,7 +1683,8 @@ pub const QuickJsRuntime = struct {
             };
         }
         self.edges.clearRetainingCapacity();
-        qjs_rt_after_layout(self.qjs, self.layouts.items.ptr, self.layouts.items.len);
+        qjs_rt_after_layout(self.qjs, self.layouts.items.ptr, self.layouts.items.len, self.text_events.items.ptr, self.text_events.items.len, self.lines.items.ptr);
+        self.clearLines();
         self.layouts.clearRetainingCapacity();
     }
 

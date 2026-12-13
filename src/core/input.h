@@ -22,6 +22,6 @@ enum {
     NshFileEnter = 10, NshFileLeave, NshFileDrop, NshComposition, NshPaste, NshContentSize,
     NshAxAction, NshPressActivate, NshPressDown, NshPressUp, NshPressLong, NshPrefetch,
     NshDragStart, NshDragEnd, NshMomentumStart, NshMomentumEnd, NshScrollEnd, NshRefresh,
-    NshSelectionChange, NshKeyDown, NshKeyUp, NshKeyPress, NshCaretMove, NshInputEventEnd,
+    NshSelectionChange, NshKeyDown, NshKeyUp, NshKeyPress, NshCaretMove, NshTextLayout, NshInputEventEnd,
     NshInputEventCount = NshInputEventEnd - NshFileEnter,
 };

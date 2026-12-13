@@ -85,6 +85,56 @@ void *macos_rich_layout(const char *bytes, size_t len, const NshTextRun *runs, s
     }
 }
 
+// On the engine thread, before the immutable handle crosses to AppKit.
+// The common CTFrame and positioned-line paths reuse the drawing's lines.
+bool macos_text_lines(void *handle,bool rich,float width,float height,void *context,NshLineVisitor visit) {
+    if (!handle) return true;
+    if (rich) @autoreleasepool {
+        NSAttributedString *s=(__bridge NSAttributedString *)handle;
+        NSTextStorage *storage=[[NSTextStorage alloc] initWithAttributedString:s];
+        NSLayoutManager *manager=[NSLayoutManager new];
+        manager.backgroundLayoutEnabled=NO;
+        [storage addLayoutManager:manager];
+        NSTextContainer *container=[[NSTextContainer alloc] initWithSize:NSMakeSize(width,height)];
+        container.lineFragmentPadding=0;
+        [manager addTextContainer:container];
+        NSRange glyphs=[manager glyphRangeForTextContainer:container];
+        for (NSUInteger i=glyphs.location; i<NSMaxRange(glyphs);) {
+            NSRange range;
+            NSRect r=[manager lineFragmentUsedRectForGlyphAtIndex:i effectiveRange:&range];
+            if (!range.length || NSMaxRange(range)<=i) break;
+            NSRange chars=[manager characterRangeForGlyphRange:range actualGlyphRange:NULL];
+            NSFont *f=chars.location<s.length ? [s attribute:NSFontAttributeName atIndex:chars.location effectiveRange:NULL] : nil;
+            if (!visit(context,&(NshTextLine){chars.location,NSMaxRange(chars),
+                {r.origin.x,r.origin.y,r.size.width,r.size.height},f.ascender,-f.descender,f.capHeight,f.xHeight})) return false;
+            i=NSMaxRange(range);
+        }
+        return true;
+    }
+    CFTypeRef layout=handle;
+    BOOL frame=CFGetTypeID(layout)==CTFrameGetTypeID();
+    CFArrayRef lines=frame ? CTFrameGetLines(layout) : layout;
+    CFIndex count=CFArrayGetCount(lines)-!frame;
+    if(count<=0) return true;
+    const CGPoint *packed=frame ? NULL : (const CGPoint *)CFDataGetBytePtr(CFArrayGetValueAtIndex(lines,count));
+    for (CFIndex i=0;i<count;++i) {
+        CGPoint origin;
+        if (frame) CTFrameGetLineOrigins(layout,CFRangeMake(i,1),&origin);
+        else origin=packed[i];
+        CTLineRef line=CFArrayGetValueAtIndex(lines,i);
+        CFRange range=CTLineGetStringRange(line);
+        CGFloat a,d,l;
+        CGFloat w=CTLineGetTypographicBounds(line,&a,&d,&l);
+        CFArrayRef runs=CTLineGetGlyphRuns(line);
+        CTFontRef font=CFArrayGetCount(runs) ?
+            CFDictionaryGetValue(CTRunGetAttributes(CFArrayGetValueAtIndex(runs,0)),kCTFontAttributeName) : NULL;
+        if (!visit(context,&(NshTextLine){range.location,range.location+range.length,
+            {origin.x,height-origin.y-a,w,a+d+l},a,d,font ? CTFontGetCapHeight(font) : a*.7,
+            font ? CTFontGetXHeight(font) : a*.5})) return false;
+    }
+    return true;
+}
+
 @interface NshRichView : NSTextView <NSTextViewDelegate,NshSyntaxClient>
 @property(nonatomic,strong) NshSyntaxSession *syntax;
 @property(nonatomic,copy) NSString *language;

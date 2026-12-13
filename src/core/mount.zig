@@ -31,6 +31,16 @@ pub const Size = struct {
 
 pub const TextHandle = ?*anyopaque;
 
+pub const TextLine = extern struct {
+    start: u32,
+    end: u32,
+    frame: [4]f32,
+    ascent: f32,
+    descent: f32,
+    cap: f32,
+    x_height: f32,
+};
+pub const LineVisitor = *const fn (*anyopaque, *const TextLine) callconv(.c) bool;
 pub const TextEngine = struct {
     ptr: *anyopaque,
     vtable: *const VTable,
@@ -39,6 +49,7 @@ pub const TextEngine = struct {
         measure: *const fn (ptr: *anyopaque, text: []const u8, runs: []const ops.TextRun, font_size: f32, bold: bool, paragraph: ops.Paragraph, max_width: ?f32) Size,
         layout: *const fn (ptr: *anyopaque, text: []const u8, runs: []const ops.TextRun, font_size: f32, bold: bool, paragraph: ops.Paragraph, color: ops.Color, width: f32, height: f32) TextHandle,
         release: *const fn (ptr: *anyopaque, handle: TextHandle) void,
+        lines: ?*const fn (TextHandle, bool, f32, f32, *anyopaque, LineVisitor) callconv(.c) bool = null,
     };
 
     pub fn measure(self: TextEngine, text: []const u8, runs: []const ops.TextRun, font_size: f32, bold: bool, paragraph: ops.Paragraph, max_width: ?f32) Size {

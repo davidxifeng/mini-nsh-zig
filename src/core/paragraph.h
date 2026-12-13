@@ -1,5 +1,14 @@
 #pragma once
 #include <stdint.h>
+#include <stdbool.h>
+
+// UTF-16 ranges of displayed lines and metrics in the content box.
+typedef struct {
+    uint32_t start,end;
+    float frame[4];
+    float ascent, descent, cap, x_height;
+} NshTextLine;
+typedef bool (*NshLineVisitor)(void *,const NshTextLine *);
 
 // Shared with ops.Paragraph. Values mirror the CSS-style declarations.
 typedef struct {

@@ -117,6 +117,7 @@ const Node = struct {
     shadows_dirty: bool = false,
     gradients_dirty: bool = false,
     text_dirty: bool = false,
+    text_listener: bool = false,
     animation_set: bool = false,
     animation_dirty: bool = false,
     video: bool = false,
@@ -444,6 +445,7 @@ pub const Core = struct {
     shader_ready: ?struct { ptr: *anyopaque, run: *const fn (*anyopaque, ops.NodeId, u32) void } = null,
     key_action: ?struct { ptr: *anyopaque, run: *const fn (*anyopaque, ops.NodeId, *const ops.KeyTransition) void } = null,
     touch_action: ?struct { ptr: *anyopaque, run: *const fn (*anyopaque, Touch, []const Touch) void } = null,
+    text_event: ?struct { ptr: *anyopaque, queue: *const fn (*anyopaque, u32, mount.TextEngine, mount.TextHandle, bool, f32, f32) anyerror!void } = null,
     layout_event: ?struct { ptr: *anyopaque, queue: *const fn (*anyopaque, u32, mount.Rect) anyerror!void } = null,
     scroll_event: ?struct { ptr: *anyopaque, queue: *const fn (*anyopaque, u32, ops.ScrollDelivery) anyerror!void, send: *const fn (*anyopaque, ops.ScrollSignal) void } = null,
     list_edge: ?struct { ptr: *anyopaque, queue: *const fn (*anyopaque, u32, u8) anyerror!void } = null,
@@ -2667,6 +2669,13 @@ pub const Core = struct {
                     .input_size => node.event_mask.input.size = li.enabled,
                     .no_correct => node.event_mask.input.no_correct = li.enabled,
                     .blur_submit => node.event_mask.input.blur_submit = li.enabled,
+                    .text_layout => {
+                        if (node.text_listener != li.enabled) {
+                            node.text_listener = li.enabled;
+                            if (li.enabled) node.text_dirty = true;
+                        }
+                        return;
+                    },
                     .layout => node.event_mask.layout = li.enabled,
                 }
                 node.events_dirty = true;
@@ -3653,6 +3662,8 @@ pub const Core = struct {
                 ch,
             );
             if (self.timing) |t| t.text += trace.now() -| text_start;
+            errdefer if (handle != null) text_engine.release(handle);
+            if (node.text_listener) if (self.text_event) |hook| try hook.queue(hook.ptr, id, text_engine, handle, node.text_runs.len != 0, cw, ch);
             const text_dup = try self.alloc.dupe(u8, node.text_content);
             try owned_strings.append(self.alloc, text_dup);
             try items.append(self.alloc, .{ .text = .{

@@ -281,7 +281,9 @@ void qjs_rt_list_edge(NshQjsRuntime* rt, uint32_t id, uint8_t flags, uint32_t st
 void qjs_rt_dispatch_scroll(NshQjsRuntime* rt, uint32_t node_id, bool notify, bool observed, const float* metrics);
 void qjs_rt_bind_list_cells(NshQjsRuntime* rt, const NshJsListBind* binds, size_t count);
 typedef struct { uint32_t id; float frame[4]; } NshLayoutEvent;
-void qjs_rt_after_layout(NshQjsRuntime* rt, const NshLayoutEvent* events, size_t count);
+typedef struct { uint32_t id; size_t start,len; const uint16_t *text; size_t units; } NshTextLayoutEvent;
+void qjs_rt_after_layout(NshQjsRuntime* rt, const NshLayoutEvent* events, size_t count,
+    const NshTextLayoutEvent *texts,size_t text_count,const NshTextLine *lines);
 void qjs_rt_drain_jobs(NshQjsRuntime* rt);
 
 #ifdef __cplusplus

@@ -554,7 +554,10 @@ pub fn main(init: std.process.Init) !void {
         defer headless.desktop.deinit();
         const sink = if (backend) |b| b.sink() else headless.sink();
         var metrics = apple_te.engine().vtable.*;
-        if (approximate_text) metrics.measure = core.mount.approximateMeasure;
+        if (approximate_text) {
+            metrics.measure = core.mount.approximateMeasure;
+            metrics.lines = null;
+        }
         const eng = try core.engine.Engine.init(alloc, .{ .w = width, .h = height }, .{ .ptr = &apple_te, .vtable = &metrics }, sink);
         defer eng.deinit();
         eng.trace = trace;

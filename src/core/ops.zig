@@ -764,6 +764,7 @@ pub const EventKind = enum(u8) {
     key_up,
     key_press,
     caret_move,
+    text_layout,
 };
 
 // input.h NshKeyTransition. No AppKit or VM references enter the queue.

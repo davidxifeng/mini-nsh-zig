@@ -270,6 +270,8 @@ run_case tests/compat/Windows/Drag.tsx --viewport 320x260 \
   --press-id launch --expect-id pet --expect-drag "id:pet no 210 20" --expect-drag "id:pet yes 15 90" \
   --expect-drag "id:pet no 80 130" --press-id inherit --expect-drag "yes 30 60" --expect-drag "id:pet yes 110 60" \
   --expect-prop "pet-close desktop.windowControl none" --expect-drag "id:pet yes 80 130" --expect-drag "yes 80 130"
+run_case tests/compat/TextLayout.tsx --expect-text 'plain 1 Fox🦊|尾' --expect-text 'styled Two|lines' \
+  --expect-text 'rich AB' --press-id change --expect-text 'plain 2 桜|尾'
 run_case tests/compat/TextLines.tsx --viewport 360x310 --expect-frame 'title 0 0 112 20' \
   --expect-accessibility 'title {"role":"AXStaticText","label":"長いファイル名 😀 这是很长的文件名 with an extension.md"}' \
   --expect-frame 'plain 0 20 112 22' --expect-frame 'reset 0 42 112 48' --press-id align \

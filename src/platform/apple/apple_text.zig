@@ -37,6 +37,7 @@ const apple_text = struct {
     extern fn macos_rich_layout([*]const u8, usize, [*]const ops.TextRun, usize, f32, bool, f32, f32, f32, f32, *const ops.Paragraph) ?*anyopaque;
     extern fn apple_lines_measure([*]const u8, usize, f32, u8, f32, *const ops.Paragraph) AppleTextSize;
     extern fn apple_lines_layout([*]const u8, usize, f32, u8, *const [4]f32, f32, f32, *const ops.Paragraph) ?*anyopaque;
+    extern fn macos_text_lines(mount.TextHandle, bool, f32, f32, *anyopaque, mount.LineVisitor) bool;
     extern fn apple_text_release(frame_ref: ?*anyopaque) void;
 };
 
@@ -52,6 +53,7 @@ pub const AppleTextEngine = struct {
         .measure = measureImpl,
         .layout = layoutImpl,
         .release = releaseImpl,
+        .lines = if (@import("builtin").os.tag == .macos) apple_text.macos_text_lines else null,
     };
 
     fn measureImpl(_: *anyopaque, text: []const u8, runs: []const ops.TextRun, font_size: f32, bold: bool, paragraph: ops.Paragraph, max_width: ?f32) mount.Size {

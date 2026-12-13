@@ -999,7 +999,13 @@ declare module "nsh" {
   };
   type TextValue = string | number | null | undefined;
   type TextChild = TextValue | JSX.Element | (() => TextValue);
+  export interface TextLayoutLine {
+    text: string;
+    bounds: Measurement["bounds"];
+    ascender: number; descender: number; capHeight: number; xHeight: number;
+  }
   export interface TextProps extends CommonProps<TextStyle, TextRef> {
+    onTextLayout?: (event: { lines: TextLayoutLine[] }) => void;
     children?: TextChild | readonly TextChild[];
   }
   export interface UnreadFile { name: string; type: string; size: number }

@@ -2354,6 +2354,8 @@ static void apply_rt_prop(JSContext* ctx, NshQjsRuntime* rt, uint32_t id, const 
         int slot = !strcmp(name,"onLoadStart") ? 0 : !strcmp(name,"onLoad") ? 1 : !strcmp(name,"onError") ? 2 : 3;
         if (bind_indexed(ctx, &rt->image_handlers[slot], id, val))
             rt->cbs.listen(rt->userdata, id, 10, 1);
+    } else if (!strcmp(name,"onTextLayout")) {
+        rt->cbs.listen(rt->userdata,id,45,bind_indexed(ctx,&rt->input_events[NshTextLayout-NshFileEnter],id,val));
     } else if (!strcmp(name, "onLayout")) {
         rt->cbs.listen(rt->userdata, id, 6, bind_indexed(ctx, &rt->layout_handlers, id, val));
     } else if (strcmp(name, "onPress") == 0) {

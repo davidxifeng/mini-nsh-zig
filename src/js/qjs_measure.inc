@@ -94,10 +94,42 @@ static void finish_measurements(NshQjsRuntime* rt, bool deliver) {
     }
 }
 
-void qjs_rt_after_layout(NshQjsRuntime* rt, const NshLayoutEvent* events, size_t count) {
+static JSValue text_layout_payload(JSContext *ctx,const NshTextLayoutEvent *e,const NshTextLine *lines) {
+    JSValue array=JS_NewArray(ctx);
+    if (JS_IsException(array)) return array;
+    for(size_t i=0;i<e->len;++i) {
+        const NshTextLine *l=lines+e->start+i;
+        JSValue item=layout_payload(ctx,l->frame,false);
+        if (JS_IsException(item)) goto fail;
+        size_t end=l->end<e->units ? l->end : e->units;
+        size_t start=l->start<end ? l->start : end;
+        if (JS_SetPropertyStr(ctx,item,"text",JS_NewStringUTF16(ctx,e->text+start,end-start))<0 ||
+            JS_SetPropertyStr(ctx,item,"ascender",JS_NewFloat64(ctx,l->ascent))<0 ||
+            JS_SetPropertyStr(ctx,item,"descender",JS_NewFloat64(ctx,l->descent))<0 ||
+            JS_SetPropertyStr(ctx,item,"capHeight",JS_NewFloat64(ctx,l->cap))<0 ||
+            JS_SetPropertyStr(ctx,item,"xHeight",JS_NewFloat64(ctx,l->x_height))<0) {
+            JS_FreeValue(ctx,item);
+            goto fail;
+        }
+        if (JS_SetPropertyUint32(ctx,array,i,item)<0) goto fail;
+    }
+    JSValue obj=JS_NewObject(ctx);
+    if (JS_IsException(obj)) goto fail;
+    if (JS_SetPropertyStr(ctx,obj,"lines",array)<0) {
+        JS_FreeValue(ctx,obj);
+        return JS_EXCEPTION;
+    }
+    return obj;
+fail:
+    JS_FreeValue(ctx,array);
+    return JS_EXCEPTION;
+}
+
+void qjs_rt_after_layout(NshQjsRuntime* rt, const NshLayoutEvent* events, size_t count,
+        const NshTextLayoutEvent *texts,size_t text_count,const NshTextLine *lines) {
     // A measure() requested by a layout handler belongs to the next turn.
     finish_measurements(rt, true);
-    if (count) {
+    if (count || text_count) {
         JSContext *ctx = rt->ctx;
         rt->cbs.batch_begin(rt->userdata);
         for (size_t i = 0; i < count; i++) {
@@ -110,6 +142,18 @@ void qjs_rt_after_layout(NshQjsRuntime* rt, const NshLayoutEvent* events, size_t
                 JS_FreeValue(ctx, arg);
             } else if (JS_IsException(fn)) report_callback_error(ctx, "onLayout");
             JS_FreeValue(ctx, fn);
+        }
+        JSValue handlers=rt->input_events[NshTextLayout-NshFileEnter];
+        for (size_t i=0;i<text_count && !JS_IsUndefined(handlers);++i) {
+            JSValue fn=JS_GetPropertyUint32(ctx,handlers,texts[i].id);
+            if (JS_IsFunction(ctx,fn)) {
+                JSValue arg=text_layout_payload(ctx,texts+i,lines);
+                JSValue result=JS_IsException(arg) ? JS_EXCEPTION : invoke_callback(ctx,fn,1,&arg);
+                if (JS_IsException(result)) report_callback_error(ctx,"onTextLayout");
+                JS_FreeValue(ctx,result);
+                JS_FreeValue(ctx,arg);
+            } else if (JS_IsException(fn)) report_callback_error(ctx,"onTextLayout");
+            JS_FreeValue(ctx,fn);
         }
         rt->cbs.batch_end(rt->userdata);
     }
