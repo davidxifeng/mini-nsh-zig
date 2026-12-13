@@ -22,6 +22,8 @@ def verify_archive(root, data):
         info["build"] = number if type(number) is int and 0 <= number < 2**64 else None
         if any(v is not None for v in info.values()):
             permissions["nsh:appInfo"] = dict(info, development=True)
+        if config.get("tailwind") is not None:
+            permissions["nsh:tailwind"] = config["tailwind"]
         if "capabilities" in config:
             links = caps.get("openUrl") or {}
             schemes = ["*"] if links is True else links.get("schemes", [])

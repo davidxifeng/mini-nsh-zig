@@ -166,6 +166,7 @@ const Graph = struct {
             name: std.json.Value = .null,
             version: std.json.Value = .null,
             build: std.json.Value = .null,
+            tailwind: ?std.json.Value = null,
             theme: ?std.json.Value = null,
             capabilities: ?struct { application: bool = false, webview: ?std.json.Value = null, windows: ?std.json.Value = null, clipboard: bool = false, picker: bool = false, openUrl: ?std.json.Value = null, process: ?@import("../core/process.zig").Rules = null, fs: ?@import("../core/file_access.zig").Rules = null, network: ?std.json.Value = null, homeDir: bool = false, audio: bool = false, host: ?std.json.Value = null } = null,
             application: std.json.Value = .{ .object = .empty },
@@ -244,6 +245,11 @@ const Graph = struct {
                 self.asset_bytes += 8 + "nsh:host".len + rules.items.len;
             }
         };
+        if (config.tailwind) |value| {
+            const bytes = try std.json.Stringify.valueAlloc(self.arena, value, .{});
+            try self.files.put(self.arena, "nsh:tailwind", bytes);
+            self.asset_bytes += 8 + "nsh:tailwind".len + bytes.len;
+        }
         if (config.theme) |value| {
             const bytes = try self.readTheme(value);
             const file = if (value == .string) value.string else "nsh.json (theme)";
@@ -658,6 +664,7 @@ const Index = struct {
                 defer alloc.free(bad);
                 try core.theme.install(alloc, bytes_json, &bad);
             }
+            core.theme.utilities = if (next.utilities) |*cfg| &cfg.value else &.{};
             if (core.assets) |old| old.release();
             core.assets = next;
             graph.archive = next;

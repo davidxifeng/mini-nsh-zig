@@ -398,7 +398,7 @@ fn applyBaseToken(resolver: Resolver, out: *ParsedClasses, tok: []const u8) void
     }
     // Padding
     else if (std.mem.startsWith(u8, tok, "p-")) {
-        if (parseEdgeSpace(tok[2..])) |v| {
+        if (parseEdgeSpace(resolver, tok[2..])) |v| {
             out.style.padding = ops.Edges.all(v);
             out.has_pad_t = true;
             out.has_pad_r = true;
@@ -406,36 +406,36 @@ fn applyBaseToken(resolver: Resolver, out: *ParsedClasses, tok: []const u8) void
             out.has_pad_l = true;
         }
     } else if (std.mem.startsWith(u8, tok, "px-")) {
-        if (parseEdgeSpace(tok[3..])) |v| {
+        if (parseEdgeSpace(resolver, tok[3..])) |v| {
             out.style.padding.left = v;
             out.style.padding.right = v;
             out.has_pad_l = true;
             out.has_pad_r = true;
         }
     } else if (std.mem.startsWith(u8, tok, "py-")) {
-        if (parseEdgeSpace(tok[3..])) |v| {
+        if (parseEdgeSpace(resolver, tok[3..])) |v| {
             out.style.padding.top = v;
             out.style.padding.bottom = v;
             out.has_pad_t = true;
             out.has_pad_b = true;
         }
     } else if (std.mem.startsWith(u8, tok, "pt-")) {
-        if (parseEdgeSpace(tok[3..])) |v| {
+        if (parseEdgeSpace(resolver, tok[3..])) |v| {
             out.style.padding.top = v;
             out.has_pad_t = true;
         }
     } else if (std.mem.startsWith(u8, tok, "pr-")) {
-        if (parseEdgeSpace(tok[3..])) |v| {
+        if (parseEdgeSpace(resolver, tok[3..])) |v| {
             out.style.padding.right = v;
             out.has_pad_r = true;
         }
     } else if (std.mem.startsWith(u8, tok, "pb-")) {
-        if (parseEdgeSpace(tok[3..])) |v| {
+        if (parseEdgeSpace(resolver, tok[3..])) |v| {
             out.style.padding.bottom = v;
             out.has_pad_b = true;
         }
     } else if (std.mem.startsWith(u8, tok, "pl-")) {
-        if (parseEdgeSpace(tok[3..])) |v| {
+        if (parseEdgeSpace(resolver, tok[3..])) |v| {
             out.style.padding.left = v;
             out.has_pad_l = true;
         }
@@ -458,7 +458,7 @@ fn applyBaseToken(resolver: Resolver, out: *ParsedClasses, tok: []const u8) void
         };
         const raw = tok[if (tok[1] == '-') @as(usize, 2) else 3..];
         const auto = std.mem.eql(u8, raw, "auto");
-        const value = if (auto) 0 else parseEdgeSpace(raw) orelse return;
+        const value = if (auto) 0 else parseEdgeSpace(resolver, raw) orelse return;
         inline for (ops.Style.edges, 0..) |edge, i| {
             if (mask & (1 << i) != 0) {
                 @field(out.style.margin, edge) = value;
@@ -468,17 +468,17 @@ fn applyBaseToken(resolver: Resolver, out: *ParsedClasses, tok: []const u8) void
     }
     // Gap
     else if (std.mem.startsWith(u8, tok, "gap-x-")) {
-        if (parseSpace(tok[6..])) |v| {
+        if (parseSpace(resolver, tok[6..])) |v| {
             out.style.gap_w = v;
             out.has_gap_w = true;
         }
     } else if (std.mem.startsWith(u8, tok, "gap-y-")) {
-        if (parseSpace(tok[6..])) |v| {
+        if (parseSpace(resolver, tok[6..])) |v| {
             out.style.gap_h = v;
             out.has_gap_h = true;
         }
     } else if (std.mem.startsWith(u8, tok, "gap-")) {
-        if (parseSpace(tok[4..])) |v| {
+        if (parseSpace(resolver, tok[4..])) |v| {
             out.style.gap_w = v;
             out.style.gap_h = v;
             out.has_gap_w = true;
@@ -490,7 +490,7 @@ fn applyBaseToken(resolver: Resolver, out: *ParsedClasses, tok: []const u8) void
         out.style.pointer_events = .none;
     } else if (std.mem.eql(u8, tok, "pointer-events-auto")) {
         out.style.pointer_events = .auto;
-    } else if (applyInset(&out.style, tok)) {
+    } else if (applyInset(resolver, &out.style, tok)) {
         return;
     }
     // Keep translations out of the flex layout. The mount diff applies
@@ -499,7 +499,7 @@ fn applyBaseToken(resolver: Resolver, out: *ParsedClasses, tok: []const u8) void
         const negative = tok[0] == '-';
         const axis = tok[if (negative) @as(usize, 11) else 10..];
         if (axis.len > 2 and axis[1] == '-') {
-            const amount = parseSpace(axis[2..]) orelse return;
+            const amount = parseSpace(resolver, axis[2..]) orelse return;
             if (!std.math.isFinite(amount)) return;
             const shift = if (negative) -amount else amount;
             if (axis[0] == 'x') out.translate_x = shift;
@@ -508,14 +508,14 @@ fn applyBaseToken(resolver: Resolver, out: *ParsedClasses, tok: []const u8) void
     }
     // Sizing
     else if (std.mem.startsWith(u8, tok, "size-")) {
-        if (parseSize(tok[5..])) |v| {
+        if (parseSize(resolver, tok[5..])) |v| {
             out.style.width = v;
             out.style.height = v;
             out.has_width = true;
             out.has_height = true;
         }
     } else if (std.mem.startsWith(u8, tok, "w-") or std.mem.startsWith(u8, tok, "h-")) {
-        const v = parseSize(tok[2..]) orelse return;
+        const v = parseSize(resolver, tok[2..]) orelse return;
         if (tok[0] == 'w') {
             out.style.width = v;
             out.has_width = true;
@@ -524,15 +524,15 @@ fn applyBaseToken(resolver: Resolver, out: *ParsedClasses, tok: []const u8) void
             out.has_height = true;
         }
     } else if (std.mem.startsWith(u8, tok, "min-w-")) {
-        out.style.min_width = parseSize(tok[6..]) orelse return;
+        out.style.min_width = parseSize(resolver, tok[6..]) orelse return;
         out.has_min_width = true;
     } else if (std.mem.startsWith(u8, tok, "min-h-")) {
-        out.style.min_height = parseSize(tok[6..]) orelse return;
+        out.style.min_height = parseSize(resolver, tok[6..]) orelse return;
         out.has_min_height = true;
     } else if (std.mem.startsWith(u8, tok, "max-w-")) {
-        out.style.max_width = parseSize(tok[6..]) orelse return;
+        out.style.max_width = parseSize(resolver, tok[6..]) orelse return;
     } else if (std.mem.startsWith(u8, tok, "max-h-")) {
-        out.style.max_height = parseSize(tok[6..]) orelse return;
+        out.style.max_height = parseSize(resolver, tok[6..]) orelse return;
     }
     // Radius & Border & Opacity
     else if (resolver.radius(tok)) |r| {
@@ -594,7 +594,7 @@ fn applyBaseToken(resolver: Resolver, out: *ParsedClasses, tok: []const u8) void
     } else if (std.mem.eql(u8, tok, "font-mono")) {
         out.style.paragraph.mono = 1;
     } else if (std.mem.cutPrefix(u8, tok, "leading-")) |v| {
-        if (parseSpace(v)) |n| if (std.math.isFinite(n) and n > 0) {
+        if (parseSpace(resolver, v)) |n| if (std.math.isFinite(n) and n > 0) {
             out.style.paragraph.line_height = n;
         };
     } else if (std.mem.cutPrefix(u8, tok, "tracking-")) |v| {
@@ -602,7 +602,7 @@ fn applyBaseToken(resolver: Resolver, out: *ParsedClasses, tok: []const u8) void
         const tracking = if (std.mem.startsWith(u8, v, "[") and (em or std.mem.endsWith(u8, v, "px]")) and v.len > 4)
             std.fmt.parseFloat(f32, v[1 .. v.len - 3]) catch return
         else
-            std.StaticStringMap(f32).initComptime(.{
+            resolver.theme.utilities.tracking.get(v) orelse std.StaticStringMap(f32).initComptime(.{
                 .{ "tighter", -0.05 }, .{ "tight", -0.025 }, .{ "normal", 0 }, .{ "wide", 0.025 }, .{ "wider", 0.05 }, .{ "widest", 0.1 },
             }).get(v) orelse return;
         if (!std.math.isFinite(tracking)) return;
@@ -671,13 +671,14 @@ const Resolver = struct {
         else
             std.mem.indexOfScalar(u8, value, '/') orelse value.len;
         const base = value[0..sep];
-        const line = if (sep < value.len) parseSpace(value[sep + 1 ..]) orelse return null else null;
+        const line = if (sep < value.len) parseSpace(self, value[sep + 1 ..]) orelse return null else null;
         const sizes = std.StaticStringMap([2]f32).initComptime(.{
             .{ "xs", .{ 12, 16 } },    .{ "sm", .{ 14, 20 } },  .{ "base", .{ 16, 24 } }, .{ "lg", .{ 18, 28 } },
             .{ "xl", .{ 20, 28 } },    .{ "2xl", .{ 24, 32 } }, .{ "3xl", .{ 30, 36 } },  .{ "4xl", .{ 36, 40 } },
             .{ "5xl", .{ 48, 48 } },   .{ "6xl", .{ 60, 60 } }, .{ "7xl", .{ 72, 72 } },  .{ "8xl", .{ 96, 96 } },
             .{ "9xl", .{ 128, 128 } },
         });
+        if (self.theme.utilities.fontSize.get(base)) |pair| return .{ .size = pair[0], .height = pair[1], .leading = line };
         if (sizes.get(base)) |pair| {
             const size = self.number(tok[0 .. 5 + sep]) orelse pair[0];
             return .{ .size = size, .height = size * pair[1] / pair[0], .leading = line };
@@ -700,7 +701,7 @@ const Resolver = struct {
         const steps = std.StaticStringMap(f32).initComptime(.{
             .{ "xs", 2 }, .{ "sm", 4 }, .{ "md", 6 }, .{ "lg", 8 }, .{ "xl", 12 }, .{ "2xl", 16 }, .{ "3xl", 24 }, .{ "4xl", 32 },
         });
-        const size: f32 = if (steps.get(step)) |fallback| blk: {
+        const size: f32 = self.theme.utilities.radius.get(step) orelse if (steps.get(step)) |fallback| blk: {
             var buf: [12]u8 = undefined;
             const name = std.fmt.bufPrint(&buf, "radius-{s}", .{step}) catch unreachable;
             break :blk self.number(name) orelse fallback;
@@ -711,15 +712,18 @@ const Resolver = struct {
     fn color(self: Resolver, value: []const u8) ?ops.Color {
         var parts = std.mem.splitScalar(u8, value, '/');
         const name = parts.next().?;
-        var result = parseColor(name) orelse blk: {
-            if (name.len == 0 or name[0] == '[') return null;
-            // Keep unresolved names too. A runtime theme can introduce them.
-            self.used.* = true;
-            const token = self.theme.get(name) orelse return null;
-            if (token != .color) return null;
-            const rgba = token.color;
-            break :blk ops.Color.fromHex(@intCast(rgba >> 8), @as(f32, @floatFromInt(rgba & 255)) / 255);
-        };
+        var result = if (self.theme.utilities.colors.get(name)) |rgba|
+            ops.Color.fromHex(@intCast(rgba >> 8), @as(f32, @floatFromInt(rgba & 255)) / 255)
+        else
+            parseColor(name) orelse blk: {
+                if (name.len == 0 or name[0] == '[') return null;
+                // Keep unresolved names too. A runtime theme can introduce them.
+                self.used.* = true;
+                const token = self.theme.get(name) orelse return null;
+                if (token != .color) return null;
+                const rgba = token.color;
+                break :blk ops.Color.fromHex(@intCast(rgba >> 8), @as(f32, @floatFromInt(rgba & 255)) / 255);
+            };
         if (parts.next()) |opacity| {
             const n = std.fmt.parseFloat(f32, opacity) catch return null;
             if (parts.next() != null or !std.math.isFinite(n)) return null;
@@ -735,7 +739,7 @@ fn parseOpacity(tok: []const u8) ?f32 {
     return std.math.clamp(n / 100.0, 0.0, 1.0);
 }
 
-fn applyInset(style: *ops.Style, token: []const u8) bool {
+fn applyInset(resolver: Resolver, style: *ops.Style, token: []const u8) bool {
     const neg = token[0] == '-';
     const tok = token[@intFromBool(neg)..];
     const sides = [_][]const u8{ "top-", "right-", "bottom-", "left-", "inset-x-", "inset-y-", "inset-" };
@@ -750,7 +754,7 @@ fn applyInset(style: *ops.Style, token: []const u8) bool {
             else if (std.mem.eql(u8, v, "1/2"))
                 .{ .percent = sign * 0.5 }
             else blk: {
-                const px = parseSpace(v) orelse return false;
+                const px = parseSpace(resolver, v) orelse return false;
                 if (!std.math.isFinite(px)) return false;
                 break :blk .{ .px = px * sign };
             };
@@ -763,7 +767,7 @@ fn applyInset(style: *ops.Style, token: []const u8) bool {
     return false;
 }
 
-fn parseSize(s: []const u8) ?ops.Dim {
+fn parseSize(resolver: Resolver, s: []const u8) ?ops.Dim {
     if (std.mem.eql(u8, s, "full")) return .{ .percent = 1 };
     if (std.mem.eql(u8, s, "auto") or std.mem.eql(u8, s, "none")) return .auto;
     if (s.len > 3 and s[0] == '[' and std.mem.endsWith(u8, s, "%]")) {
@@ -776,29 +780,31 @@ fn parseSize(s: []const u8) ?ops.Dim {
         .{ "lg", 32 },  .{ "xl", 36 },  .{ "2xl", 42 }, .{ "3xl", 48 }, .{ "4xl", 56 },
         .{ "5xl", 64 }, .{ "6xl", 72 }, .{ "7xl", 80 },
     });
+    if (resolver.theme.utilities.container.get(s)) |px| return .{ .px = px };
     if (containers.get(s)) |rem| return .{ .px = @as(f32, @floatFromInt(rem)) * 16 };
-    const px = parseSpace(s) orelse return null;
+    const px = parseSpace(resolver, s) orelse return null;
     return if (std.math.isFinite(px) and px >= 0) .{ .px = px } else null;
 }
 
-fn parseEdgeSpace(s: []const u8) ?f32 {
+fn parseEdgeSpace(resolver: Resolver, s: []const u8) ?f32 {
     if (s.len > 2 and s[0] == '[' and s[s.len - 1] == ']')
-        return @import("css_space.zig").parse(s[1 .. s.len - 1], true);
-    return parseSpace(s);
+        return @import("css_space.zig").parseScaled(s[1 .. s.len - 1], true, resolver.theme.utilities.rem);
+    return parseSpace(resolver, s);
 }
 
-fn parseSpace(s: []const u8) ?f32 {
-    const value = rawSpace(s) orelse return null;
+fn parseSpace(resolver: Resolver, s: []const u8) ?f32 {
+    const value = rawSpace(resolver, s) orelse return null;
     return if (std.math.isFinite(value)) value else null;
 }
 
-fn rawSpace(s: []const u8) ?f32 {
+fn rawSpace(resolver: Resolver, s: []const u8) ?f32 {
     if (std.mem.startsWith(u8, s, "[") and std.mem.endsWith(u8, s, "px]")) {
         return std.fmt.parseFloat(f32, s[1 .. s.len - 3]) catch null;
     }
     if (std.mem.eql(u8, s, "px")) return 1;
+    if (s.len >= 2 and s[0] == '[' and s[s.len - 1] == ']') return resolver.length(s);
     const n = std.fmt.parseFloat(f32, s) catch return null;
-    return n * 4.0;
+    return n * resolver.theme.utilities.spacing;
 }
 
 fn parseColor(s: []const u8) ?ops.Color {

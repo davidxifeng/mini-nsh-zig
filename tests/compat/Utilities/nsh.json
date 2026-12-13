@@ -1,0 +1,13 @@
+{
+  "tailwind": {
+    "spacing": 8,
+    "rem": 18,
+    "container": { "card": 180 },
+    "colors": {
+      "brand": { "DEFAULT": "#804080", "600": "#136712" },
+      "blue": { "500": "#fedcba" }
+    },
+    "radius": { "card": 9 },
+    "fontSize": { "reading": [20,1.5] }
+  }
+}

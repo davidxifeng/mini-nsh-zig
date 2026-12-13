@@ -33,7 +33,108 @@ fn fallback(name: []const u8, dark: bool) ?Token {
     return null;
 }
 
+/// Immutable utility configuration belongs to the archive. A token or
+/// appearance change can replace both cssVars palettes without reparsing it.
+pub const Utilities = struct {
+    spacing: f32 = 4,
+    rem: f32 = 16,
+    colors: std.StringHashMapUnmanaged(u32) = .empty,
+    container: std.StringHashMapUnmanaged(f32) = .empty,
+    radius: std.StringHashMapUnmanaged(f32) = .empty,
+    tracking: std.StringHashMapUnmanaged(f32) = .empty,
+    fontSize: std.StringHashMapUnmanaged([2]f32) = .empty,
+    fontFamily: std.StringHashMapUnmanaged([]const u8) = .empty,
+
+    fn number(value: std.json.Value) ?f32 {
+        const n: f32 = switch (value) {
+            .integer => |v| @floatFromInt(v),
+            .float => |v| @floatCast(v),
+            else => return null,
+        };
+        return if (std.math.isFinite(n)) n else null;
+    }
+
+    fn addColor(self: *Utilities, a: Allocator, key: []const u8, value: std.json.Value) !void {
+        if (value == .string) {
+            if (@import("css_color.zig").parse(value.string)) |rgba| {
+                try self.colors.put(a, key, rgba);
+                return;
+            }
+        }
+        std.log.warn("tailwind.colors.{s} must be a CSS color", .{key});
+    }
+
+    pub fn init(a: Allocator, bytes: []const u8) !Utilities {
+        var out = Utilities{};
+        const value = try std.json.parseFromSliceLeaky(std.json.Value, a, bytes, .{});
+        if (value != .object) {
+            std.log.warn("tailwind must be an object", .{});
+            return out;
+        }
+        var fields = value.object.iterator();
+        next: while (fields.next()) |field| {
+            const key = field.key_ptr.*;
+            const v = field.value_ptr.*;
+            inline for (.{ "spacing", "rem" }) |k| {
+                if (eq(u8, key, k)) {
+                    if (number(v)) |n| @field(out, k) = n else std.log.warn("tailwind.{s} must be a number", .{k});
+                    continue :next;
+                }
+            }
+            if (v == .object) {
+                inline for (.{ "colors", "radius", "container", "tracking", "fontSize", "fontFamily" }) |k| {
+                    if (eq(u8, key, k)) {
+                        var entries = v.object.iterator();
+                        while (entries.next()) |entry| {
+                            const name = entry.key_ptr.*;
+                            const item = entry.value_ptr.*;
+                            if (comptime eq(u8, k, "colors")) {
+                                if (item == .object) {
+                                    var shades = item.object.iterator();
+                                    while (shades.next()) |pair| {
+                                        const shade = pair.key_ptr.*;
+                                        const full = if (eq(u8, shade, "DEFAULT")) name else try std.fmt.allocPrint(a, "{s}-{s}", .{ name, shade });
+                                        try out.addColor(a, full, pair.value_ptr.*);
+                                    }
+                                } else try out.addColor(a, name, item);
+                                continue;
+                            } else if (comptime eq(u8, k, "fontSize")) {
+                                if (number(item)) |size| {
+                                    try out.fontSize.put(a, name, .{ size, 0 });
+                                    continue;
+                                }
+                                if (item == .array and item.array.items.len == 2) {
+                                    const pair = item.array.items;
+                                    if (number(pair[0])) |size| if (number(pair[1])) |height| {
+                                        if (std.math.isFinite(size * height)) {
+                                            try out.fontSize.put(a, name, .{ size, size * height });
+                                            continue;
+                                        }
+                                    };
+                                }
+                            } else if (comptime eq(u8, k, "fontFamily")) {
+                                if (item == .string) {
+                                    try out.fontFamily.put(a, name, item.string);
+                                    continue;
+                                }
+                            } else if (number(item)) |n| {
+                                try @field(out, k).put(a, name, n);
+                                continue;
+                            }
+                            std.log.warn("invalid tailwind.{s}.{s}", .{ k, name });
+                        }
+                        continue :next;
+                    }
+                }
+            }
+            std.log.warn("unsupported tailwind setting {s}", .{key});
+        }
+        return out;
+    }
+};
+
 pub const Theme = struct {
+    utilities: *const Utilities = &.{},
     arena: ?std.heap.ArenaAllocator = null,
     palettes: [2]std.StringHashMapUnmanaged(Token) = .{ .empty, .empty },
     dark: bool = false,
@@ -84,7 +185,7 @@ pub const Theme = struct {
     }
 
     pub fn install(self: *Theme, alloc: Allocator, json: ?[]const u8, bad: *[]const u8) !void {
-        var next = Theme{ .dark = self.dark, .reduce_motion = self.reduce_motion };
+        var next = Theme{ .utilities = self.utilities, .dark = self.dark, .reduce_motion = self.reduce_motion };
         errdefer next.deinit();
         if (json) |bytes| {
             next.arena = .init(alloc);
@@ -202,7 +303,7 @@ const Expression = struct {
         while (end < self.rest.len and (std.ascii.isDigit(self.rest[end]) or self.rest[end] == '.')) end += 1;
         const n = std.fmt.parseFloat(f32, self.rest[0..end]) catch return null;
         self.rest = self.rest[end..];
-        if (self.take("rem")) return .{ .n = n * 16, .length = true };
+        if (self.take("rem")) return .{ .n = n * (if (self.lookup == .palette) self.lookup.palette.utilities.rem else 16), .length = true };
         return .{ .n = n, .length = self.take("px") };
     }
     fn term(self: *Expression) ?Quantity {

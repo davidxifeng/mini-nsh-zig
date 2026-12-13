@@ -10,14 +10,14 @@ const names = std.StaticStringMap(void).initComptime(.{
     .{"keyboard-inset-height"},
 });
 
-fn length(text: []const u8, whitespace: []const u8) ?f32 {
+fn length(text: []const u8, whitespace: []const u8, rem: f32) ?f32 {
     const s = std.mem.trim(u8, text, whitespace);
     const raw, const scale: f32 = if (std.mem.cutSuffix(u8, s, "px")) |n|
         .{ n, 1 }
     else if (std.mem.cutSuffix(u8, s, "pt")) |n|
         .{ n, 4.0 / 3.0 }
     else if (std.mem.cutSuffix(u8, s, "rem")) |n|
-        .{ n, 16 }
+        .{ n, rem }
     else
         .{ s, 1 };
     if (raw.len == 0) return null;
@@ -30,20 +30,24 @@ fn length(text: []const u8, whitespace: []const u8) ?f32 {
 }
 
 const Term = struct { value: f32, known: bool = false };
-fn term(text: []const u8, whitespace: []const u8) ?Term {
+fn term(text: []const u8, whitespace: []const u8, rem: f32) ?Term {
     const s = std.mem.trim(u8, text, whitespace);
-    const args = std.mem.cutPrefix(u8, s, "env(") orelse return .{ .value = length(s, whitespace) orelse return null };
+    const args = std.mem.cutPrefix(u8, s, "env(") orelse return .{ .value = length(s, whitespace, rem) orelse return null };
     const inner = std.mem.cutSuffix(u8, args, ")") orelse return null;
     const name, const fallback = std.mem.cut(u8, inner, ",") orelse .{ inner, "" };
     if (names.has(std.mem.trim(u8, name, whitespace))) return .{ .value = 0, .known = true };
-    return .{ .value = length(fallback, whitespace) orelse return null };
+    return .{ .value = length(fallback, whitespace, rem) orelse return null };
 }
 
 pub fn parse(text: []const u8, class: bool) ?f32 {
+    return parseScaled(text, class, 16);
+}
+
+pub fn parseScaled(text: []const u8, class: bool, rem: f32) ?f32 {
     // Underscores at term boundaries encode whitespace in a utility.
     const whitespace: []const u8 = if (class) ws ++ "_" else ws;
     const s = std.mem.trim(u8, text, whitespace);
-    const rest = std.mem.cutPrefix(u8, s, "calc(") orelse return (term(s, whitespace) orelse return null).value;
+    const rest = std.mem.cutPrefix(u8, s, "calc(") orelse return (term(s, whitespace, rem) orelse return null).value;
     const inner = std.mem.cutSuffix(u8, rest, ")") orelse return null;
     if (std.mem.indexOf(u8, inner, "env(") == null) return null;
     var depth: usize = 0;
@@ -62,8 +66,8 @@ pub fn parse(text: []const u8, class: bool) ?f32 {
     };
     if (depth != 0) return null;
     const i = plus orelse return null;
-    const a = term(inner[0..i], whitespace) orelse return null;
-    const b = term(inner[i + 1 ..], whitespace) orelse return null;
+    const a = term(inner[0..i], whitespace, rem) orelse return null;
+    const b = term(inner[i + 1 ..], whitespace, rem) orelse return null;
     if (a.known and b.known) return null;
     const value = a.value + b.value;
     return if (std.math.isFinite(value)) value else null;
