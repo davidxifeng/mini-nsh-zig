@@ -21,6 +21,8 @@ typedef struct {
     // 0 = renderer name, 1 = WGSL, 2 = JSON props.
     // 3 = packed native f32 samples in shader or renderer slot order.
     // 4 = [static props, animated renderer names in slot order].
+    // 7 = content picture, native u32 width, height and stride then
+    // premultiplied RGBA8 rows. Empty probes readiness. False while the device opens.
     // Unknown kinds return false.
     bool (*set)(void*, uint32_t, uint8_t, const char*, size_t);
     void (*resize)(void*, uint32_t, float, float, float, bool);

@@ -84,6 +84,8 @@ static NSDictionary<NSString *, Class> *componentClasses;
 @property (nonatomic, strong) CALayer* contentLayer;
 @property (nonatomic, strong) NshContentLayerDelegate* contentLayerDelegate;
 @property (nonatomic, strong) CALayer* imageLayer;
+@property (nonatomic, strong) NSView *gpuContent;
+@property (nonatomic) BOOL gpuEffect;
 @property (nonatomic, assign) uint32_t shaderResultToken;
 @property (nonatomic, strong) NshMountedComponent *component;
 @property (nonatomic, assign) BOOL gpuListens, gpuRenderer;
@@ -1443,7 +1445,7 @@ static void insert_host(NshMacSurface* surface, uint32_t parent_id, NshHostView 
     if (surface->selection) selection_changed(surface,child);
     // A zIndex change only reorders siblings. Keep the same attached
     // views so AppKit retains the field editor and first responder.
-    NSView *container = child.tagKind == 13 ? parent : (parent.scrollContainer ?: (NSView *)parent);
+    NSView *container = child.tagKind == 13 ? parent : (parent.scrollContainer ?: parent.gpuContent ?: (NSView *)parent);
     if (child.superview == container && child.tagKind != 5 && child.tagKind != 10 && !is_dialog(child)) {
         NSView *before = has_before ? surface->views[@(before_id)] : nil;
         if (before.superview != container) before = nil;
@@ -1708,7 +1710,8 @@ static void apply_frame_immediate(NshHostView* v, NSRect rect) {
     if (v.textField != nil) {
         layout_input(v);
     }
-    if (v.imageLayer != nil) {
+    if (v.gpuContent) v.gpuContent.frame = v.bounds;
+    if (v.imageLayer != nil && !v.gpuEffect) {
         [CATransaction begin];
         [CATransaction setDisableActions:YES];
         // A paused renderer still owes a new frame at the new resolution.

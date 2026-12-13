@@ -77,6 +77,27 @@ with tempfile.TemporaryDirectory() as temp:
         assert red[0] == red[2] and red[1] > 0 and abs(red[0]-2*red[1]) <= 1, red
         assert sizes[0] == sizes[2] == tuple(2*n for n in sizes[1]), sizes
         assert len(re.findall(r"gpu_set=\d+ kind=1 ", probe.stderr)) == 1, probe.stderr
+    effects = repo / "tests/native/ShaderEffect.tsx"
+    effect_bc = root / "effect.nshbc"
+    run("--compile", effects, "-o", effect_bc)
+    for mode, entry in [("--tsx", effects), ("--bytecode", effect_bc)]:
+        shot = root / "restored.png"
+        sequence = subprocess.run([*app, "--headless", "--trace", mode, entry, "--viewport", "80x40",
+                                   "--sample-gpu", "effect first idle", "--advance-ms", "100",
+                                   "--sample-gpu", "effect middle idle", "--expect-hit", "child 10 10",
+                                   "--click", "10 10", "--sample-gpu", "effect changed idle",
+                                   "--click", "10 10", "--sample-gpu", "screen all idle",
+                                   "--click", "10 10", "--expect-hit", "child 10 10", "--screenshot", shot],
+                                  timeout=35, text=True, stderr=subprocess.PIPE)
+        rgb = re.findall(r"coverage=10000 .*rgb=(\d+,\d+,\d+)", sequence.stderr)
+        assert sequence.returncode == 0 and rgb == ["0,255,0", "128,255,0", "128,0,255", "64,0,255"], sequence.stderr
+        # Initial child, changed child, then the whole screen. A native
+        # progress sample alone must leave the input texture in place.
+        assert sequence.stderr.count("gpu_picture=") == 3, sequence.stderr
+        with Image.open(shot) as image:
+            # AppKit encodes the PNG using the current display profile.
+            r,g,b = image.convert("RGB").getpixel((20, 20))
+            assert g > 215 and g > max(r,b) + 90, (r,g,b)
     animated = repo / "tests/native/AnimatedShader.tsx"
     animated_bc = root / "animated.nshbc"
     run("--compile", animated, "-o", animated_bc)

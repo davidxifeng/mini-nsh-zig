@@ -357,7 +357,7 @@
   }
   // Shaders and renderer props use the same native timeline. Only the
   // binding changes cross JS. Subsequent samples travel as packed floats.
-  function bindUniforms(node, values, bound, rendererKeys) {
+  function bindUniforms(node, values, bound, rendererKeys, progress) {
     const uniforms = Object.create(null);
     let animated, inputs;
     for (const key of rendererKeys ?? Object.keys(values ?? {})) {
@@ -372,7 +372,15 @@
         inputs.push(expr(v));
       } else uniforms[key] = v;
     }
+    let progressSlot;
+    if (progress instanceof AnimatedNode) {
+      inputs ??= [];
+      progressSlot = inputs.length;
+      inputs.push(expr(progress));
+      progress = Number(progress);
+    }
     if (bound || inputs) send({op:"uniforms",node,inputs:inputs ?? []});
+    if (progress != null) return {uniforms,animated,progress,progressSlot};
     if (rendererKeys) return inputs ? [uniforms, animated] : uniforms;
     return inputs ? {uniforms, animated} : {uniforms};
   }

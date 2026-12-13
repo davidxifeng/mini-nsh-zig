@@ -1034,10 +1034,22 @@ declare module "nsh" {
     createRadialGradient(x0: CanvasNumber, y0: CanvasNumber, r0: CanvasNumber, x1: CanvasNumber, y1: CanvasNumber, r1: CanvasNumber): CanvasGradient;
   }
   export type ShaderUniform = number | string | readonly ShaderUniform[];
-  export interface ShaderProps extends ViewProps {
-    source: string;
+  export interface ShaderHostProps {
     uniforms?: Readonly<Record<string, ShaderUniform | AnimatedNode>>;
     paused?: boolean;
+  }
+  export interface ShaderEffectHostProps {
+    progress?: number | AnimatedNode;
+    maxSampleOffset?: number;
+  }
+  export interface ScreenEffectProps extends ShaderHostProps, ShaderEffectHostProps {
+    source?: string;
+  }
+  export interface ShaderEffectProps extends ViewProps, ScreenEffectProps {
+    onReady?: () => void;
+  }
+  export interface ShaderProps extends ViewProps, ShaderHostProps {
+    source: string;
     /** Fraction of the device scale used for drawing, independent of layout. */
     renderScale?: number;
     /** The device refused the current fill pipeline. */
@@ -1474,6 +1486,8 @@ declare module "nsh" {
   export function mount(root: () => JSX.Element): void;
   export function Canvas(props: CanvasProps): JSX.Element;
   export function Shader(props: ShaderProps): JSX.Element;
+  export function ShaderEffect(props: ShaderEffectProps): JSX.Element;
+  export function ScreenEffect(props: ScreenEffectProps): JSX.Element;
   export function nativeComponent<P extends object = {}, E extends object = {}>(name: string, spec: NativeComponentSpec<P, E>): Component<NativeComponentProps<P, E>>;
   export function gpuView<P extends object = {}, E extends object = {}>(name: string, spec: NativeComponentSpec<P, E>): Component<GpuViewProps<P, E>>;
   export function shadersAvailable(): boolean;

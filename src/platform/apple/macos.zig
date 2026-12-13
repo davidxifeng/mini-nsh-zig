@@ -168,6 +168,8 @@ const macos_c = struct {
     extern fn macos_perf_test(surface: *NshMacSurface, command: u8) bool;
     extern fn macos_test_frame_rate(surface: *NshMacSurface, rate: f32) bool;
     extern fn macos_start_animation(surface: *NshMacSurface, rate: f32) void;
+    extern fn macos_gpu_reads(surface: *NshMacSurface) bool;
+    extern fn macos_gpu_changed(surface: *NshMacSurface, id: u32) void;
     extern fn macos_gpu_revisit(surface: *NshMacSurface) void;
     extern fn macos_gpu_clear(surface: *NshMacSurface) void;
     extern fn macos_view_delete(surface: *NshMacSurface, node_id: u32) void;
@@ -925,7 +927,12 @@ pub const MacosBackend = struct {
             var work: MountWork = undefined;
             if (trace_draw) work = MountWork.begin(mount_start);
             var has_refs = false;
+            const reading = batch.items.len != 0 and macos_c.macos_gpu_reads(self.surface);
             for (batch.items) |*item| {
+                if (reading) switch (item.*) {
+                    .insert, .create, .key_capture, .key_listeners, .hit_slop, .hit_overflow, .gesture, .accessibility_data, .events, .request_focus, .ref_command, .haptic => {},
+                    inline else => |v| macos_c.macos_gpu_changed(self.surface, v.id),
+                };
                 switch (item.*) {
                     .create => |c| macos_c.macos_view_create(self.surface, c.id, @backingInt(c.tag)),
                     .insert => |ins| macos_c.macos_view_insert(
@@ -1132,6 +1139,7 @@ pub const MacosBackend = struct {
                     ),
                     .hidden => |h| macos_c.macos_view_set_hidden(self.surface, h.id, @intFromBool(h.hidden)),
                 }
+                if (reading and item.* == .insert) macos_c.macos_gpu_changed(self.surface, item.insert.child);
                 if (trace_draw) work.record(item);
             }
 

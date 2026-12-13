@@ -4,8 +4,8 @@ use super::{Ptr, Registry};
 use nsh_core::{
     Color,
     animation::{AnimatedPropValue, AnimationValue},
-    geometry::{Points, Size},
-    shader::{Shader, ShaderLayer, UniformValue},
+    geometry::{Percentage, Points, Size},
+    shader::{Shader, ShaderInput, ShaderLayer, ShaderRole, UniformValue},
 };
 use nsh_engine::{
     gpu::GpuViews,
@@ -235,7 +235,27 @@ impl Fill {
             .and_then(Value::as_bool)
             .unwrap_or(false);
         let mut warnings = Vec::new();
-        let layer = ShaderLayer::new(shader, &values, &mut warnings).with_paused(paused);
+        let role = match self.props.get("role").and_then(Value::as_u64) {
+            Some(1) => ShaderRole::Effect,
+            Some(3) => ShaderRole::Screen,
+            _ => ShaderRole::Fill,
+        };
+        let num = |k: &str| {
+            self.props
+                .get(k)
+                .and_then(Value::as_f64)
+                .unwrap_or_default() as f32
+        };
+        let animated_progress = self
+            .props
+            .get("progressSlot")
+            .and_then(Value::as_u64)
+            .and_then(|v| u32::try_from(v).ok()?.checked_add(1));
+        let layer = ShaderLayer::new(shader, &values, &mut warnings)
+            .with_paused(paused)
+            .with_role(role)
+            .with_overflow(Points(num("overflow")))
+            .with_progress(Percentage(num("progress")), animated_progress);
         for msg in warnings {
             eprintln!("[shader] {msg}");
         }
@@ -307,6 +327,26 @@ impl Surface {
 
 unsafe extern "C" fn set(s: &mut Surface, id: u32, kind: u8, bytes: *const u8, len: usize) -> bool {
     let data = unsafe { std::slice::from_raw_parts(bytes, len) };
+    if kind == 7 {
+        let Some(fill) = s.shaders.get_mut(&id) else {
+            return false;
+        };
+        let Some(device) = s.device.get() else {
+            return false;
+        };
+        let Some(device) = device else { return true };
+        if data.is_empty() {
+            return true; // Host can now capture without redoing work during device startup.
+        }
+        if data.len() < 12 {
+            return false;
+        }
+        let word = |i: usize| u32::from_ne_bytes(data[i..i + 4].try_into().unwrap());
+        let picture = (&data[12..], word(0), word(4), word(8));
+        fill.view
+            .set_input(device, ShaderInput::Content, Some(picture));
+        return true;
+    }
     if kind == 3 {
         if let Some(props) = s.props.get_mut(&id) {
             return props.sample(&mut s.views, data);
@@ -358,6 +398,8 @@ unsafe extern "C" fn set(s: &mut Surface, id: u32, kind: u8, bytes: *const u8, l
                     .get("animated")
                     .and_then(Value::as_object)
                     .map_or(0, Map::len);
+                let count =
+                    count + usize::from(props.get("progressSlot").is_some_and(Value::is_number));
                 fill.samples.resize(count, 0.);
                 fill.props = props;
                 #[cfg(not(feature = "shader-events"))]

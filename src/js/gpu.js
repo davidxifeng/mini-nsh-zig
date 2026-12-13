@@ -55,6 +55,51 @@ canvas => (function (create, spread, insert, effect, update, bindUniforms, signa
     return node;
   }
 
+  function shaderSurface(props,role) {
+    const screen = role === 3;
+    const node = screen ? create() : host(props, ["source","uniforms","paused","progress","maxSampleOffset","onReady"]);
+    if (screen) spread(node,{style:{position:"absolute",width:0,height:0},pointerEvents:"none"});
+    let version = 0, previous, config, source, reads, bound = false;
+    const ready = !screen && "onReady" in props ? (token,refused) => {
+      if (!refused && version === token) props.onReady?.();
+    } : undefined;
+    effect(()=>{
+      const next = props.source;
+      if (next != null && typeof next !== "string") throw TypeError("Expected WGSL source");
+      if (!next) {
+        if (source) {
+          ++version;
+          update(node,8,"");
+          if (bound) bindUniforms(node,null,true);
+          source = previous = config = undefined;
+          bound = false;
+        }
+        return;
+      }
+      if (source !== next) {
+        if (ready) update(node,1,next,++version,ready);
+        else update(node,1,next);
+        source = next;
+        reads = /\bsample_content\s*\(/.test(next);
+        config = previous = undefined;
+      }
+      const overflow = Number.isFinite(props.maxSampleOffset) ? Math.max(0,props.maxSampleOffset) : 0;
+      const key = JSON.stringify([role,overflow,reads]);
+      if (config !== key) update(node,7,key);
+      config = key;
+      const values = bindUniforms(node,props.uniforms,bound,undefined,props.progress ?? 0);
+      bound = !!values.animated || values.progressSlot != null;
+      const data = JSON.stringify({...values,role,overflow,paused:props.paused});
+      if (data !== previous) update(node,2,data);
+      previous = data;
+    });
+    if (!screen) insert(node,props.children);
+    return node;
+  }
+
+  function ShaderEffect(props) {return shaderSurface(props,1)}
+  function ScreenEffect(props) {return shaderSurface(props,3)}
+
   function component(name, spec, native) {
     const api = native ? "nativeComponent" : "gpuView";
     if (typeof name !== "string" || !name || !Array.isArray(spec?.props)
@@ -249,5 +294,5 @@ canvas => (function (create, spread, insert, effect, update, bindUniforms, signa
       Promise.resolve().then(() => { if (!disposed) props.onError?.({code:"ERR_ACCESS_DENIED",message:"Web view access denied"}); });
     return page(Object.create(null,descriptors));
   }
-  return {Video, WebView, ...canvas(host,spread,insert,effect,signal,draw,color,record,prototypes), Shader, gpuView, nativeComponent};
+  return {Video, WebView, ...canvas(host,spread,insert,effect,signal,draw,color,record,prototypes), Shader, ShaderEffect, ScreenEffect, gpuView, nativeComponent};
 })

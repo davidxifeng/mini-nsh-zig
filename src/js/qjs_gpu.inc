@@ -130,6 +130,12 @@ static int init_webview(JSContext *ctx, JSModuleDef *m) {
 static JSValue js_shader(JSContext *ctx, JSValue self, int argc, JSValue *argv) {
     return gpu_call(ctx, "Shader", argc, argv);
 }
+static JSValue js_shader_effect(JSContext *ctx, JSValue self, int argc, JSValue *argv) {
+    return gpu_call(ctx, "ShaderEffect", argc, argv);
+}
+static JSValue js_screen_effect(JSContext *ctx, JSValue self, int argc, JSValue *argv) {
+    return gpu_call(ctx, "ScreenEffect", argc, argv);
+}
 static JSValue js_native_component(JSContext *ctx, JSValue self, int argc, JSValue *argv) {
     return gpu_call(ctx, "nativeComponent", argc, argv);
 }
