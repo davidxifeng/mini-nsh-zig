@@ -89,6 +89,7 @@ const macos_c = struct {
     extern fn macos_prepare_multiline(surface: *NshMacSurface) void;
     extern fn macos_discard_multiline(surface: *NshMacSurface) bool;
     extern fn macos_view_set_zoom(surface: *NshMacSurface, id: u32, w: f32, h: f32, view: *const core.zoom.View) void;
+    extern fn macos_test_wheel(surface: *NshMacSurface, id: u32, input: u8, x: f32, y: f32) bool;
     extern fn macos_test_zoom(surface: *NshMacSurface, id: u32, factor: f32, x: f32, y: f32, view: *core.zoom.View) bool;
     extern fn macos_finish_transitions(surface: *NshMacSurface) void;
     extern fn macos_test_advance_visual(surface: *NshMacSurface, delta_ns: u64) bool;
@@ -224,6 +225,7 @@ const macos_c = struct {
         keep_focus: u8,
         auto_focus: u8,
         listen_scroll: u8,
+        scroll_phases: u8,
         track_hover: u8,
         track_active: u8,
         tap: bool,
@@ -864,6 +866,7 @@ pub const MacosBackend = struct {
                             @as(u8, @intFromBool(ev.mask.scroll or ev.scroll_flags.observed)) |
                                 (@as(u8, @intFromBool(ev.scroll_flags.horizontal)) << 1) |
                                 (@as(u8, @intFromBool(ev.scroll_flags.hide_bar)) << 2),
+                            ev.scroll_flags.phases,
                             @intFromBool(ev.track_hover),
                             @intFromBool(ev.track_active),
                             ev.tap,
@@ -1062,6 +1065,10 @@ pub const MacosBackend = struct {
             std.debug.assert(event.phase == .cancel);
             self.test_cancel = event.*;
         } else if (self.engine_ptr) |eng| eng.postSurfaceEvent(self.generation, .{ .touch = event.* });
+    }
+
+    pub fn testWheel(self: *MacosBackend, id: u32, input: core.scroll.Input, x: f32, y: f32) !void {
+        if (!macos_c.macos_test_wheel(self.surface, id, @backingInt(input), x, y)) return error.InvalidScroll;
     }
 
     pub fn testZoom(self: *MacosBackend, id: u32, factor: f32, x: f32, y: f32) !core.zoom.View {
@@ -1272,7 +1279,21 @@ pub const MacosBackend = struct {
 
     fn onScrollCb(userdata: ?*anyopaque, node_id: u32, offset_y: f32, viewport_h: f32, x: f32, scale: f32) callconv(.c) void {
         const self: *MacosBackend = @ptrCast(@alignCast(userdata.?));
+        if (self.offscreen) self.test_surface_events = true;
         if (self.engine_ptr) |eng| eng.postSurfaceEvent(self.generation, .{ .scroll = .{ .id = node_id, .offset_y = offset_y, .viewport_h = viewport_h, .offset_x = x, .scale = scale } });
+    }
+
+    export fn nsh_wheel_update(state: *core.scroll.Wheel, input: core.scroll.Input) u8 {
+        return state.transition(input);
+    }
+
+    export fn nsh_scroll_phases(userdata: ?*anyopaque, id: u32, mask: u8, x: f32, y: f32) void {
+        const self: *MacosBackend = @ptrCast(@alignCast(userdata.?));
+        const eng = self.engine_ptr orelse return;
+        for ([_]ops.ScrollPhase{ .onMomentumEnd, .onScrollDragEnd, .onScrollDragStart, .onMomentumStart, .onRefresh, .onScrollEnd }) |phase| {
+            if (mask & phase.mask() != 0) eng.postSurfaceEvent(self.generation, .{ .scroll_signal = .{ .id = id, .phase = phase, .x = x, .y = y } });
+        }
+        if (self.offscreen) self.test_surface_events = true;
     }
 
     export fn nsh_macos_backing_scale(userdata: ?*anyopaque, ratio: f32) void {

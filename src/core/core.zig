@@ -371,7 +371,7 @@ pub const Core = struct {
     shader_ready: ?struct { ptr: *anyopaque, run: *const fn (*anyopaque, ops.NodeId, u32) void } = null,
     touch_action: ?struct { ptr: *anyopaque, run: *const fn (*anyopaque, Touch, []const Touch) void } = null,
     layout_event: ?struct { ptr: *anyopaque, queue: *const fn (*anyopaque, u32, mount.Rect) anyerror!void } = null,
-    scroll_event: ?struct { ptr: *anyopaque, queue: *const fn (*anyopaque, u32, bool) anyerror!void } = null,
+    scroll_event: ?struct { ptr: *anyopaque, queue: *const fn (*anyopaque, u32, ops.ScrollDelivery) anyerror!void, send: *const fn (*anyopaque, ops.ScrollSignal) void } = null,
     list_edge: ?struct { ptr: *anyopaque, queue: *const fn (*anyopaque, u32, u8) anyerror!void } = null,
     after_layout: ?struct { ptr: *anyopaque, run: *const fn (*anyopaque) void } = null,
     alloc: std.mem.Allocator,
@@ -2149,6 +2149,10 @@ pub const Core = struct {
                 const node = self.getNodeMut(li.id) orelse return;
                 switch (li.event) {
                     .press => node.event_mask.press = li.enabled,
+                    .drag_start, .drag_end, .momentum_start, .momentum_end, .scroll_end, .refresh => {
+                        const phase: ops.ScrollPhase = @fromBackingInt(@intCast(@backingInt(li.event) - @backingInt(ops.EventKind.drag_start)));
+                        if (li.enabled) node.scroll_flags.phases |= phase.mask() else node.scroll_flags.phases &= ~phase.mask();
+                    },
                     .prefetch => if (node.list_state) |ls| {
                         ls.prefetch = li.enabled;
                         ls.prefetched = .{};
@@ -2232,6 +2236,7 @@ pub const Core = struct {
                     // Re-evaluate at each measurement pass, even for a ref called
                     // during mount, without invalidating the outer Taffy tree.
                     ls.initial = cmd.target;
+                    ls.commanded = true;
                     self.list_cells_dirty = true;
                 } else if (node.tag == .scroll and cmd.target == .pixel) {
                     if (node.zoom_state) |z| z.pending_x = cmd.x;
@@ -2637,7 +2642,15 @@ pub const Core = struct {
 
     fn queueMetrics(self: *Core, node: *Node) !void {
         if (!node.scroll_flags.observed) return;
-        if (self.scroll_event) |hook| try hook.queue(hook.ptr, node.id, true);
+        if (self.scroll_event) |hook| try hook.queue(hook.ptr, node.id, .metrics);
+    }
+
+    fn scrollSettled(self: *Core, node: *Node) !void {
+        if (node.scroll_flags.phases & ops.ScrollPhase.onScrollEnd.mask() == 0) return;
+        if (self.scroll_motions.get(node.id)) |motion| {
+            if (!self.theme.reduce_motion and self.scrollTime() -| motion.start < ScrollMotion.duration) return;
+        }
+        if (self.scroll_event) |hook| try hook.queue(hook.ptr, node.id, .rest);
     }
 
     fn commitScroll(self: *Core, node: *Node, y: f32, items: *std.ArrayList(mount.MountItem), notify: bool) !void {
@@ -2647,7 +2660,7 @@ pub const Core = struct {
         node.scroll_y = y;
         try items.append(self.alloc, .{ .scroll_offset = .{ .id = node.id, .y = y } });
         if (notify and (node.event_mask.scroll or node.scroll_flags.observed)) {
-            if (self.scroll_event) |hook| try hook.queue(hook.ptr, node.id, false);
+            if (self.scroll_event) |hook| try hook.queue(hook.ptr, node.id, .offset);
         }
     }
 
@@ -2697,7 +2710,7 @@ pub const Core = struct {
             node.scroll_y = s.y;
             if (self.popups.count() != 0) self.popups_scrolled = true;
             if ((node.event_mask.scroll or node.scroll_flags.observed)) {
-                if (self.scroll_event) |hook| try hook.queue(hook.ptr, node.id, false);
+                if (self.scroll_event) |hook| try hook.queue(hook.ptr, node.id, .offset);
             }
         }
     }
@@ -2787,6 +2800,7 @@ pub const Core = struct {
             const c_sz = mount.Size{ .w = c_rect.w, .h = c_rect.h };
             const sz_changed = if (node.last_scroll_content_size) |ls| (ls.w != c_sz.w or ls.h != c_sz.h) else true;
             if (sz_changed or size_changed) try self.queueMetrics(node);
+            const commanded = node.pending_y != null or self.scroll_motions.contains(id);
             if (node.zoom_state) |z| {
                 node.last_scroll_content_size = c_sz;
                 try self.emitZoom(node, z, new_frame, c_sz, sz_changed or size_changed, items);
@@ -2804,6 +2818,7 @@ pub const Core = struct {
                 node.pending_y = null;
                 try self.commitScroll(node, y, items, true);
             }
+            if (commanded) try self.scrollSettled(node);
         }
 
         var color: ops.Color = undefined;
@@ -3000,12 +3015,11 @@ pub const Core = struct {
                     node.last_scroll_content_size = c_sz;
                     try items.append(self.alloc, .{ .scroll_content_size = .{ .id = id, .size = c_sz } });
                 }
-                const explicit = if (ls.initial) |command| switch (command) {
-                    .pixel, .aligned => true,
-                    else => false,
-                } else false;
+                const commanded = ls.commanded or self.scroll_motions.contains(id);
+                ls.commanded = false;
                 ls.finishLayout();
-                try self.commitScroll(node, ls.scroll_offset_y, items, explicit or self.scroll_motions.contains(id));
+                try self.commitScroll(node, ls.scroll_offset_y, items, commanded);
+                if (commanded) try self.scrollSettled(node);
                 if (self.list_edge) |hook| {
                     const flags = ls.loadEdges() | @as(u8, if (ls.prefetchChanged()) 8 else 0);
                     if (flags != 0) try hook.queue(hook.ptr, id, flags);

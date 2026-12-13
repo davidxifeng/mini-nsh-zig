@@ -64,6 +64,7 @@ pub const ListState = struct {
     fixed_separator: bool = false,
     separator_height: f32 = 0,
     initial: ?ops.ScrollTarget = null,
+    commanded: bool = false,
     bottom: bool = false,
     leading: f32 = 0,
     follow_end: ?f32 = null,

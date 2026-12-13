@@ -1812,6 +1812,14 @@ static void apply_rt_prop(JSContext* ctx, NshQjsRuntime* rt, uint32_t id, const 
         register_handler(rt, id, 6, val);
     } else if (!strcmp(name, "__focus") && JS_ToBool(ctx, val)) {
         nsh_request_focus(rt->userdata, id);
+    } else if (!strncmp(name,"onScrollDrag",12) || !strncmp(name,"onMomentum",10) ||
+               !strcmp(name,"onScrollEnd") || !strcmp(name,"onRefresh")) {
+        static const char *events[] = {"onScrollDragStart","onScrollDragEnd","onMomentumStart","onMomentumEnd","onScrollEnd","onRefresh"};
+        for (int i=0; i<6; i++) if (!strcmp(name,events[i])) {
+            bool enabled = bind_indexed(ctx,&rt->input_events[NshDragStart-NshFileEnter+i],id,val);
+            rt->cbs.listen(rt->userdata,id,34+i,enabled);
+            break;
+        }
     } else if (!strcmp(name,"onPrefetch")) {
         rt->cbs.listen(rt->userdata,id,33,bind_indexed(ctx,&rt->input_events[NshPrefetch - NshFileEnter],id,val));
     } else if (!strcmp(name,"delayLongPress")) {
@@ -3969,6 +3977,27 @@ void qjs_rt_input_action(NshQjsRuntime* rt, uint32_t node_id, uint8_t kind, cons
 
 void qjs_rt_dispatch_input(NshQjsRuntime* rt, uint32_t node_id, const char* text, size_t len) {
     qjs_rt_input_action(rt, node_id, 1, text, len);
+}
+
+void qjs_rt_scroll_signal(NshQjsRuntime *rt, uint32_t id, uint8_t phase, float x, float y) {
+    if (phase > NshRefresh-NshDragStart) return;
+    JSContext *ctx = rt->ctx;
+    JSValue table = rt->input_events[NshDragStart-NshFileEnter+phase];
+    if (JS_IsUndefined(table)) return;
+    JSValue fn = JS_GetPropertyUint32(ctx,table,id);
+    if (JS_IsUndefined(fn)) return;
+    JSValue value = JS_UNDEFINED;
+    bool refresh = phase == NshRefresh-NshDragStart;
+    if (!refresh) {
+        value = JS_NewObject(ctx);
+        if (!JS_IsException(value)) JS_SetPropertyStr(ctx,value,"offset",press_point(ctx,x,y));
+    }
+    JSValue result = JS_IsException(value) ? JS_EXCEPTION : invoke_callback(ctx,fn,!refresh,&value);
+    JS_FreeValue(ctx,fn);
+    JS_FreeValue(ctx,value);
+    if (JS_IsException(result)) report_callback_error(ctx,"scroll phase");
+    JS_FreeValue(ctx,result);
+    qjs_rt_drain_jobs(rt);
 }
 
 void qjs_rt_dispatch_scroll(NshQjsRuntime* rt, uint32_t node_id, bool notify, bool observed, const float* metrics) {

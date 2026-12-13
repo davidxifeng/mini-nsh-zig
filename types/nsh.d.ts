@@ -895,8 +895,16 @@ declare module "nsh" {
     onChange?: InputChangeHandler;
     onInputChange?: InputChangeHandler;
   }
+  export interface ScrollLifecycle {
+    onScrollDragStart?: (event:{offset:Point}) => void;
+    onScrollDragEnd?: (event:{offset:Point}) => void;
+    onMomentumStart?: (event:{offset:Point}) => void;
+    onMomentumEnd?: (event:{offset:Point}) => void;
+    onScrollEnd?: (event:{offset:Point}) => void;
+    onRefresh?: () => void;
+  }
   type ScrollListener = (event: ScrollEvent) => void;
-  export interface ScrollProps<Handler = ScrollListener | ScrollHandler> extends CommonProps<ViewStyle, ScrollRef> {
+  export interface ScrollProps<Handler = ScrollListener | ScrollHandler> extends CommonProps<ViewStyle, ScrollRef>, ScrollLifecycle {
     horizontal?: boolean;
     scrollbar?: boolean | import("nsh/base").ScrollbarTheme;
     children?: JSX.Element;
@@ -979,7 +987,7 @@ declare module "nsh" {
   export type ListContentStyle = Pick<ViewStyle, "padding" | "paddingHorizontal" | "paddingVertical" |
     "paddingLeft" | "paddingRight" | "paddingTop" | "paddingBottom" | "gap" | "rowGap" | "columnGap" | "alignItems">;
   export type ListSlot = (() => JSX.Element) | JSX.Element;
-  export type ListProps<T, Source extends ListSource<T> = ListSource<T>, Handler = ScrollListener | ScrollHandler> = CommonProps<ViewStyle, ListRef> & (
+  export type ListProps<T, Source extends ListSource<T> = ListSource<T>, Handler = ScrollListener | ScrollHandler> = CommonProps<ViewStyle, ListRef> & ScrollLifecycle & (
     { of: Source; each?: never } | { each: Source; of?: never }
   ) & {
     scrollbar?: boolean | import("nsh/base").ScrollbarTheme;

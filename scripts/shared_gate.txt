@@ -72,6 +72,7 @@ events/events-context-menu
 events/events-held-drag
 events/events-multi-touch
 events/events-pointer
+events/events-scroll
 events/events-touch
 layout/layout-sibling-classes
 modules/mod-app-settings

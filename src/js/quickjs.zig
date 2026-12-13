@@ -746,6 +746,7 @@ const NshJsHostCallbacks = extern struct {
     owner_dispose: *const fn (?*anyopaque, u32) callconv(.c) void,
 };
 
+extern fn qjs_rt_scroll_signal(rt: *NshQjsRuntime, id: u32, phase: u8, x: f32, y: f32) void;
 extern fn qjs_rt_list_edge(rt: *NshQjsRuntime, id: u32, flags: u8, start: u32, end: u32) void;
 const LayoutEvent = extern struct { id: u32, frame: [4]f32 };
 extern fn qjs_rt_after_layout(rt: *NshQjsRuntime, events: [*]const LayoutEvent, count: usize) void;
@@ -822,7 +823,7 @@ pub const QuickJsRuntime = struct {
     responder: core.touch.Responder = .{},
     layouts: std.ArrayList(LayoutEvent) = .empty,
     image_reads: std.ArrayList(struct { id: u32, preview: bool }) = .empty,
-    scrolls: std.ArrayList(struct { id: u32, metrics_only: bool }) = .empty,
+    scrolls: std.ArrayList(struct { id: u32, kind: ops.ScrollDelivery }) = .empty,
     edges: std.ArrayList(struct { id: u32, flags: u8 }) = .empty,
     ui: *UiContext,
     qjs: *NshQjsRuntime,
@@ -953,7 +954,7 @@ pub const QuickJsRuntime = struct {
         self.core.after_batch = .{ .ptr = self, .run = drainBatch };
         self.core.native_poll = .{ .ptr = self, .run = pollNative };
         self.core.layout_event = .{ .ptr = self, .queue = queueLayout };
-        self.core.scroll_event = .{ .ptr = self, .queue = queueScroll };
+        self.core.scroll_event = .{ .ptr = self, .queue = queueScroll, .send = sendScrollSignal };
         self.core.list_edge = .{ .ptr = self, .queue = queueEdge };
         return self;
     }
@@ -1360,9 +1361,13 @@ pub const QuickJsRuntime = struct {
         cbRequestLayout(ptr);
     }
 
-    fn queueScroll(ptr: *anyopaque, id: u32, metrics_only: bool) anyerror!void {
+    fn sendScrollSignal(ptr: *anyopaque, event: ops.ScrollSignal) void {
+        qjs_rt_scroll_signal(fromPtr(ptr).qjs, event.id, @backingInt(event.phase), event.x, event.y);
+    }
+
+    fn queueScroll(ptr: *anyopaque, id: u32, kind: ops.ScrollDelivery) anyerror!void {
         const self = fromPtr(ptr);
-        try self.scrolls.append(self.alloc, .{ .id = id, .metrics_only = metrics_only });
+        try self.scrolls.append(self.alloc, .{ .id = id, .kind = kind });
         cbRequestLayout(ptr);
     }
 
@@ -1379,7 +1384,9 @@ pub const QuickJsRuntime = struct {
         for (self.scrolls.items) |event| {
             const id = event.id;
             const node = self.core.getNode(id) orelse continue;
-            self.dispatchScrollMetrics(id, node.scroll_y, (node.last_frame orelse continue).h, event.metrics_only);
+            if (event.kind == .rest) {
+                sendScrollSignal(self, .{ .id = id, .phase = .onScrollEnd, .x = if (node.zoom_state) |z| z.view.x else 0, .y = node.scroll_y });
+            } else self.dispatchScrollMetrics(id, node.scroll_y, (node.last_frame orelse continue).h, event.kind == .metrics);
         }
         self.scrolls.clearRetainingCapacity();
         for (self.edges.items) |edge| {

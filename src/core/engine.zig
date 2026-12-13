@@ -47,6 +47,7 @@ pub const UiEvent = union(enum) {
     focus: struct { id: ops.NodeId, focused: bool, pointer: bool = false },
     input_paste: struct { id: ops.NodeId, packet: @import("desktop.zig").Pick },
     input_change: struct { id: ops.NodeId, text: []const u8, action: ?ops.InputAction = null },
+    scroll_signal: ops.ScrollSignal,
     scroll: struct { id: ops.NodeId, offset_y: f32, viewport_h: f32, offset_x: f32 = 0, scale: f32 = 1, content_height: ?f32 = null },
     pixel_ratio: f32,
     resize: mount.Size,
@@ -720,7 +721,9 @@ pub const Engine = struct {
                     }
                 },
                 .scroll => |sc| for (events[i + 1 ..]) |later| {
-                    if (later.generation == q.generation and later.event == .scroll and later.event.scroll.id == sc.id) continue :outer;
+                    if (later.generation != q.generation) continue;
+                    if (later.event == .scroll_signal and later.event.scroll_signal.id == sc.id) break;
+                    if (later.event == .scroll and later.event.scroll.id == sc.id) continue :outer;
                 },
                 else => {},
             }
@@ -843,6 +846,11 @@ pub const Engine = struct {
                 if (hook_script_ptr) |sp| {
                     if (self.script_hooks) |hooks| hooks.on_input(sp, ic.id, ic.text);
                 }
+            },
+            .scroll_signal => |event| {
+                const node = self.core.getNode(event.id) orelse return;
+                if (node.scroll_flags.phases & event.phase.mask() != 0)
+                    if (self.core.scroll_event) |hook| hook.send(hook.ptr, event);
             },
             .scroll => |sc| {
                 if (sc.content_height) |height| self.core.onInputScrollSize(sc.id, height);

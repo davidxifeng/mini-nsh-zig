@@ -14,6 +14,7 @@ enum { NshObserveComposition = 1, NshReadOnly = 2, NshObservePaste = 4, NshRepor
 enum {
     NshFileEnter = 10, NshFileLeave, NshFileDrop, NshComposition, NshPaste, NshContentSize,
     NshAxAction, NshPressActivate, NshPressDown, NshPressUp, NshPressLong, NshPrefetch,
+    NshDragStart, NshDragEnd, NshMomentumStart, NshMomentumEnd, NshScrollEnd, NshRefresh,
     NshInputEventEnd,
     NshInputEventCount = NshInputEventEnd - NshFileEnter,
 };

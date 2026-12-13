@@ -581,10 +581,26 @@ pub const VisualStyle = struct {
     }
 };
 
-pub const ScrollFlags = packed struct(u8) {
+pub const ScrollPhase = enum(u8) {
+    onScrollDragStart,
+    onScrollDragEnd,
+    onMomentumStart,
+    onMomentumEnd,
+    onScrollEnd,
+    onRefresh,
+
+    pub fn mask(self: ScrollPhase) u8 {
+        return @as(u8, 1) << @intCast(@backingInt(self));
+    }
+};
+pub const ScrollSignal = struct { id: NodeId, phase: ScrollPhase, x: f32 = 0, y: f32 = 0 };
+pub const ScrollDelivery = enum { metrics, offset, rest };
+
+pub const ScrollFlags = packed struct(u16) {
     horizontal: bool = false,
     hide_bar: bool = false,
     observed: bool = false,
+    phases: u8 = 0,
     _pad: u5 = 0,
 };
 
@@ -623,6 +639,12 @@ pub const EventKind = enum(u8) {
     ax_action,
     long_press,
     prefetch,
+    drag_start,
+    drag_end,
+    momentum_start,
+    momentum_end,
+    scroll_end,
+    refresh,
 };
 
 pub const ImageLoad = struct {

@@ -23,6 +23,7 @@ comptime {
         _ = @import("core/syntax.zig");
         _ = @import("core/editor_lines.zig");
         _ = @import("core/editor_scroll.zig");
+        _ = core.scroll;
         _ = @import("core/editor_pairs.zig");
     }
 }

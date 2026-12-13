@@ -54,6 +54,7 @@ pub const Step = union(enum) {
     switch_engine: []const u8,
     advance_ms: []const u8,
     next_frame: []const u8,
+    wheel_id: []const u8,
     zoom_id: []const u8,
     pixel_ratio: []const u8,
     scroll_id: []const u8,
@@ -128,6 +129,7 @@ pub const Step = union(enum) {
         if (std.mem.eql(u8, arg, "--screen-reader")) return .screen_reader;
         if (std.mem.eql(u8, arg, "--repeat-key")) return .repeat_key;
         if (std.mem.eql(u8, arg, "--press")) return .press;
+        if (std.mem.eql(u8, arg, "--wheel-id")) return .wheel_id;
         if (std.mem.eql(u8, arg, "--zoom-id")) return .zoom_id;
         if (std.mem.eql(u8, arg, "--pixel-ratio")) return .pixel_ratio;
         if (std.mem.eql(u8, arg, "--scroll-id")) return .scroll_id;
@@ -185,7 +187,7 @@ pub const Plan = struct {
                     if (stroke.key == core.keymap.named("tab")) break;
                 }
                 if (step == .view_event and std.mem.indexOf(u8, step.view_event, "\tonAccessibilityAction\t") != null) break;
-                if (step == .zoom_id or step == .file_drag or step == .show_menu_id or step == .expect_accessibility or step == .editor or step == .select_text or step == .expect_desktop or step == .desktop_event or step == .expect_menu or step == .choose_menu or step == .hover or step == .click or step == .click_id or step == .expect_drag or step == .expect_hit or step == .mouse or step == .touch or step == .adjust or step == .answer_alert or step == .await_alert or step == .expect_tab or step == .expect_dialog or step == .expect_layer or step == .expect_prop or step == .expect_no_prop or step == .sample_gpu) break;
+                if (step == .wheel_id or step == .zoom_id or step == .file_drag or step == .show_menu_id or step == .expect_accessibility or step == .editor or step == .select_text or step == .expect_desktop or step == .desktop_event or step == .expect_menu or step == .choose_menu or step == .hover or step == .click or step == .click_id or step == .expect_drag or step == .expect_hit or step == .mouse or step == .touch or step == .adjust or step == .answer_alert or step == .await_alert or step == .expect_tab or step == .expect_dialog or step == .expect_layer or step == .expect_prop or step == .expect_no_prop or step == .sample_gpu) break;
             } else return null;
         }
         return try macos.MacosBackend.init(alloc, title, width, height, self.enabled());
@@ -756,6 +758,18 @@ pub const Plan = struct {
                 _ = try eng.stepEvent(.frame);
                 if (native) |surface| try surface.testGpuFrame();
                 if (runtime) |rt| try rt.checkCallbacks();
+                continue;
+            }
+            if (step == .wheel_id) {
+                const surface = native orelse return error.OffscreenRequired;
+                var args = std.mem.tokenizeScalar(u8, label, ' ');
+                const id = try scrollTarget(&eng.core, args.next() orelse return error.InvalidScroll, false);
+                const input = std.meta.stringToEnum(core.scroll.Input, args.next() orelse return error.InvalidScroll) orelse return error.InvalidScroll;
+                const x = try std.fmt.parseFloat(f32, args.next() orelse return error.InvalidScroll);
+                const y = try std.fmt.parseFloat(f32, args.next() orelse return error.InvalidScroll);
+                if (args.next() != null or !std.math.isFinite(x) or !std.math.isFinite(y)) return error.InvalidScroll;
+                try surface.testWheel(id, input, x, y);
+                try drainSurfaceEvents(eng, surface, runtime);
                 continue;
             }
             if (step == .zoom_id) {
@@ -1342,6 +1356,12 @@ const ViewEvent = enum {
     onBlur,
     onLayout,
     onScroll,
+    onScrollDragStart,
+    onScrollDragEnd,
+    onMomentumStart,
+    onMomentumEnd,
+    onScrollEnd,
+    onRefresh,
     onMouseEnter,
     onMouseMove,
     onMouseLeave,
@@ -1358,6 +1378,7 @@ const ViewEvent = enum {
             .onPressUp => node.actions.press_up,
             .onFocus => node.actions.focus or node.choice.isMember(),
             .onBlur => node.actions.blur or node.choice.isMember(),
+            inline .onScrollDragStart, .onScrollDragEnd, .onMomentumStart, .onMomentumEnd, .onScrollEnd, .onRefresh => |kind| node.scroll_flags.phases & @field(ops.ScrollPhase, @tagName(kind)).mask() != 0,
             .onScroll => mask.scroll,
             .onLayout => mask.layout,
             .onMouseEnter => mask.mouse.enter,
@@ -1398,6 +1419,11 @@ const ViewEvent = enum {
         if (node.interaction.disabled) return error.DisabledTarget;
         const id = node.id;
         switch (self) {
+            .onScrollDragStart, .onScrollDragEnd, .onMomentumStart, .onMomentumEnd, .onScrollEnd, .onRefresh => {
+                const parsed = try std.json.parseFromSlice(Point, eng.alloc, data, .{});
+                defer parsed.deinit();
+                _ = try eng.stepEvent(.{ .scroll_signal = .{ .id = id, .phase = std.meta.stringToEnum(ops.ScrollPhase, @tagName(self)).?, .x = parsed.value.x, .y = parsed.value.y } });
+            },
             .onPress, .onLongPress, .onPressDown, .onPressUp => {
                 const parsed = try std.json.parseFromSlice(struct {
                     position: Point = .{},

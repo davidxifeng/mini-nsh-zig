@@ -1302,6 +1302,15 @@ run_case tests/compat/ListPaced.tsx --expect-text 'Row 2' --expect-label 'cell-2
   --scroll-id 'feed 400' --expect-text 'Row 10' --expect-label 'cell-10 Item 10' --expect-absent 'Row 9' \
   --next-frame --expect-text 'Row 6' --expect-absent 'Row 13' \
   --next-frame --next-frame --expect-text 'Row 4' --expect-text 'Row 18'
+run_case tests/compat/ScrollLifecycle.tsx --reduce-motion off \
+  --wheel-id 'pane drag 0 20' --wheel-id 'pane idle 0 0' --expect-text 'Events D0S20' \
+  --wheel-id 'pane release 0 10' --wheel-id 'pane coast 0 20' --wheel-id 'pane finish 0 10' \
+  --wheel-id 'pane idle 0 0' --expect-text 'Events D0S20S30U30M30S50S60F60E60' \
+  --press-id reset --wheel-id 'pane notch 0 -60' --wheel-id 'pane idle 0 0' --expect-text 'Events S0E0' \
+  --press-id reset --press-id move --advance-ms 150 --expect-text 'Events S280' \
+  --advance-ms 150 --next-frame --expect-text 'Events S280S320E320' \
+  --scroll-id 'feed 0' --press-id end --expect-text 'Events S280S320E320L100' \
+  --wheel-id 'pane drag 0 -20' --press-id hide --advance-ms 500 --expect-text 'Events S280S320E320L100D320S300'
 run_case tests/compat/ListMotion.tsx --reduce-motion off --expect-offset 'log 300' \
   --press-id one --expect-offset 'log 320' --press-id many --expect-offset 'log 320' \
   --advance-ms 150 --expect-offset 'log 390' --expect-text 'Last 390' \

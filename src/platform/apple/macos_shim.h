@@ -136,6 +136,7 @@ void macos_view_set_events(
     uint8_t keep_focus,
     uint8_t auto_focus,
     uint8_t listen_scroll,
+    uint8_t scroll_phases,
     uint8_t track_hover,
     uint8_t track_active,
     bool tap,
