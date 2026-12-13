@@ -1043,6 +1043,16 @@ run_case tests/compat/Overlay.tsx --viewport 200x150 --expect-text 'rejected 4' 
   --press-id edge --expect-frame 'outer 160 134 40 16' --press-id inset \
   --expect-frame 'outer 144 118 40 16' --expect-frame 'own 2 2 40 16' \
   --key escape --expect-no-id outer
+run_case tests/compat/ToastStack.tsx --advance-ms 500 --expect-frame 'stack 0 0 200 50' \
+  --expect-layer 'parent:a opacity 0' --expect-layer 'parent:b scaleX 0.9' --expect-layer 'parent:c opacity 1' \
+  --hover 'stack enter' --advance-ms 500 --expect-frame 'stack 0 0 200 116' --expect-animated 'parent:a transform.0 76' \
+  --expect-layer 'parent:a opacity 1' --expect-layer 'parent:b scaleX 1' --key escape --expect-text 'Log+x.' \
+  --hover 'stack leave' --press Reverse --advance-ms 500 --expect-layer 'parent:c opacity 0' --expect-layer 'parent:a opacity 1' \
+  --touch 'tick start id:a 10 5' --touch 'tick move 35 5' --expect-animated 'a transform.0 25' \
+  --touch 'tick cancel' --advance-ms 250 --expect-animated 'a transform.0 0' --expect-text 'Log+x-+-.' \
+  --touch 'tick start id:a 10 5' --touch 'tick move 35 5' --touch 'tick end' --advance-ms 250 \
+  --expect-animated 'a transform.0 216' --expect-text 'Log+x-+-+!-.' --press Clear --key escape \
+  --expect-frame 'stack 0 0 200 0' --expect-text 'Log+x-+-+!-.'
 run_case tests/compat/ToastManager.tsx --advance-ms 99 --press Step --expect-text 'false + - removed  count 3' \
   --advance-ms 1 --press Step --expect-text 'true +abc - removed  count 3' \
   --advance-ms 500 --press Pause --advance-ms 19 --press Step --expect-text 'false + - removed  count 3' \

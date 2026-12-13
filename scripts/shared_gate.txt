@@ -63,6 +63,7 @@ base/base-text-view-search
 base/base-time-field
 base/base-time-field-parts
 base/base-title-bar
+base/base-toast
 base/base-toggle
 base/base-token
 base/base-token-steps

@@ -1316,6 +1316,15 @@ const Parser = struct {
 
     // Direct If/Each children write a statement against the existing host.
     // In value positions every tag produces an expression.
+    fn regionBuilder(self: *Parser, out: *std.ArrayList(u8), id: u32, standalone: bool, child_value: bool) CompileError!void {
+        if (standalone and child_value) {
+            try out.print(self.alloc, "((_el{d} = __rt.element(\"region\"), _children{d} = __rt) => {{\n  _children{d}", .{ id, id, id });
+        } else {
+            if (standalone) try out.print(self.alloc, "((_el{d} = __rt.element(\"region\")) => {{\n", .{id});
+            try out.appendSlice(self.alloc, "  __rt");
+        }
+    }
+
     fn compileJsxElement(self: *Parser, out: *std.ArrayList(u8), parent: ?u32, child_value: bool, in_text: bool) CompileError!Lowered {
         const prev_text = self.text_expr;
         self.text_expr = false;
@@ -1533,11 +1542,11 @@ const Parser = struct {
             }
             const then_expr = try self.collapseChildrenExpr(children.items);
             defer self.alloc.free(then_expr);
-            if (parent == null) try out.print(self.alloc, "((_el{d} = __rt.element(\"region\")) => {{\n", .{id});
+            try self.regionBuilder(out, id, parent == null, child_value);
             if (else_expr) |ee| {
-                try out.print(self.alloc, "  __rt.cond(_el{d}, () => ({s}), () => ({s}), () => ({s}));\n", .{ id, cond_expr, then_expr, ee });
+                try out.print(self.alloc, ".cond(_el{d}, () => ({s}), () => ({s}), () => ({s}));\n", .{ id, cond_expr, then_expr, ee });
             } else {
-                try out.print(self.alloc, "  __rt.cond(_el{d}, () => ({s}), () => ({s}), null);\n", .{ id, cond_expr, then_expr });
+                try out.print(self.alloc, ".cond(_el{d}, () => ({s}), () => ({s}), null);\n", .{ id, cond_expr, then_expr });
             }
             if (parent != null) return .statement;
             try out.print(self.alloc, "  return _el{d};\n}})", .{id});
@@ -1552,11 +1561,11 @@ const Parser = struct {
             }
             const render_expr = try self.collapseEachRenderExpr(children.items);
             defer self.alloc.free(render_expr);
-            if (parent == null) try out.print(self.alloc, "((_el{d} = __rt.element(\"region\")) => {{\n", .{id});
+            try self.regionBuilder(out, id, parent == null, child_value);
             // NSH's global Each supplies row accessors. Preserve the original
             // explicitly imported mini-nsh API for existing applications.
             const accessors = std.mem.eql(u8, spelling, "Each") and !self.tags.contains(spelling);
-            try out.print(self.alloc, "  __rt.each(_el{d}, () => ({s}), {s}, {s}, {});\n", .{ id, of_expr, key_expr orelse "null", render_expr, accessors });
+            try out.print(self.alloc, ".each(_el{d}, () => ({s}), {s}, {s}, {});\n", .{ id, of_expr, key_expr orelse "null", render_expr, accessors });
             if (parent != null) return .statement;
             try out.print(self.alloc, "  return _el{d};\n}})", .{id});
             if (child_value) return .region;
@@ -1824,9 +1833,9 @@ const Parser = struct {
                 defer self.alloc.free(normalized);
                 try appendJsString(out, self.alloc, normalized);
             } else try out.appendSlice(self.alloc, value);
-            // A base control can pass its existing host to a single Each/If
-            // through the children getter. Ordinary reads still create a host.
-            if (ch == .region) try out.appendSlice(self.alloc, if (prop_getter and count == 1) "(arguments[0])" else "()");
+            // A control can supply its host and child projection for a
+            // single Each/If. Ordinary reads create a standalone region.
+            if (ch == .region) try out.appendSlice(self.alloc, if (prop_getter and count == 1) "(arguments[0],arguments[1])" else "()");
             emitted = true;
         }
         if (array) try out.append(self.alloc, ']');

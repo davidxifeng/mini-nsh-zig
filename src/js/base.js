@@ -267,6 +267,30 @@ export function Switch(props) {
 
 // A slot keeps its logical parent for replacement. Regions add no
 // layout box or platform view.
+// The keyed owner also owns its wrapper, measurements and animations.
+// A move updates its index signal without rebuilding the child.
+function projectChildren(node,props,wrap) {
+  const getter = Object.getOwnPropertyDescriptor(props,"children")?.get;
+  const one = child => child==null || typeof child==="boolean" ? null : wrap(child,()=>0);
+  const branch = render => render && (() => {
+    const child = render();
+    return typeof child==="function" ? value=>one(child(value)) : one(child);
+  });
+  const children = getter ? getter.call(props,node,{
+    each(parent,read,key,render,accessors) {
+      each(parent,read,key,(item,index)=>wrap(render(item,index),accessors ? index : ()=>index),accessors);
+    },
+    cond(parent,read,yes,no) { cond(parent,read,branch(yes),branch(no)); }
+  }) : props.children;
+  if (children===node) return;
+  let i = 0;
+  for (const child of [children].flat(Infinity)) {
+    if (child==null || typeof child==="boolean") continue;
+    const index = i++;
+    insert(node,wrap(child,()=>index));
+  }
+}
+
 function placeSlot(node,child) {
   if (child == null || child === false) return;
   const slot=Array.isArray(child) && child.length>1 ? createView() : element("slot");

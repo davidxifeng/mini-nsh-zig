@@ -2260,6 +2260,21 @@ static JSValue js_page_slots(JSContext *ctx, JSValue self, int argc, JSValue *ar
     return JS_NewInt32(ctx,n);
 }
 
+extern double nsh_toast_layout(double *, size_t, double, double, double, uint32_t, bool, bool);
+static JSValue js_toast_layout(JSContext *ctx, JSValue self, int argc, JSValue *argv) {
+    double peek, gap, step;
+    uint32_t visible;
+    if (JS_ToFloat64(ctx,&peek,argv[1]) || JS_ToFloat64(ctx,&gap,argv[2]) ||
+        JS_ToFloat64(ctx,&step,argv[3]) || JS_ToUint32(ctx,&visible,argv[4])) return JS_EXCEPTION;
+    size_t len;
+    uint8_t *data = JS_GetArrayBuffer(ctx,&len,argv[0]);
+    if (!data) return JS_EXCEPTION;
+    if (len%(4*sizeof(double)) || (uintptr_t)data%_Alignof(double))
+        return JS_ThrowRangeError(ctx,"invalid toast geometry");
+    return JS_NewFloat64(ctx,nsh_toast_layout((double *)data,len/(4*sizeof(double)),peek,gap,step,
+        visible,JS_ToBool(ctx,argv[5])>0,JS_ToBool(ctx,argv[6])>0));
+}
+
 extern double nsh_number_delta(double, double);
 extern size_t nsh_number_text(char *, size_t, const char *, size_t, bool, double, double, bool);
 static JSValue js_number_delta(JSContext *ctx, JSValue self, int argc, JSValue *argv) {
@@ -4318,6 +4333,7 @@ static const JSCFunctionListEntry nsh_rt_module_funcs[] = {
     JS_CFUNC_DEF("tableWidth", 3, js_table_width),
     JS_CFUNC_DEF("navigationShader", 4, js_navigation_shader),
     JS_CFUNC_DEF("pageSlots", 4, js_page_slots),
+    JS_CFUNC_DEF("toastLayout", 7, js_toast_layout),
     JS_CFUNC_DEF("numberDelta", 2, js_number_delta),
     JS_CFUNC_DEF("numberText", 4, js_number_text),
     JS_CFUNC_DEF("otpEdit", 4, js_otp_edit),

@@ -2469,6 +2469,18 @@ declare module "nsh/base" {
     duration?:number; exitDuration?:number; collapsedPeek?:number; expandedGap?:number;
     collapsedScaleStep?:number; collapsedVisible?:number;
   }
+  export type SwipeDirection = "left"|"right"|"up"|"down";
+  export type Anchor = "topLeft"|"topCenter"|"topRight"|"bottomLeft"|"bottomCenter"|"bottomRight"|"leftCenter"|"rightCenter";
+  export interface ToastProps extends ControlProps {
+    transitionStatus?:ToastTransitionStatus; startingClass?:string; endingClass?:string; swipingClass?:string;
+    swipeDirection?:SwipeDirection|null; swipeThreshold?:number; onDismissRequest?:()=>void;
+  }
+  export function Toast(props:ToastProps): JSX.Element;
+  export interface ToastStackProps extends ControlProps {
+    placement?:Anchor; motion?:ToastMotion; closeOnEscape?:boolean;
+    onExpandedChange?:(event:{expanded:boolean})=>void; onCancel?:()=>void;
+  }
+  export function ToastStack(props:ToastStackProps): JSX.Element;
   export interface ToastOptions { timeout?:number|null }
   export interface ToastEntry { id:string; value:unknown; status:ToastTransitionStatus }
   export interface ToastAdvance { changed:boolean; presented:string[]; ending:string[]; removed:ToastEntry[] }

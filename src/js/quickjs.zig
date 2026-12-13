@@ -504,6 +504,10 @@ export fn nsh_page_slots(data: [*]u32, len: usize, page: u32, total: u32, visibl
     return @intCast(core.pagination.fill(data[0..len], page, total, visible) orelse return -1);
 }
 
+export fn nsh_toast_layout(items: [*]core.toast.Item, len: usize, peek: f64, gap: f64, step: f64, visible: u32, expanded: bool, bottom: bool) f64 {
+    return core.toast.layout(items[0..len], peek, gap, step, visible, expanded, bottom);
+}
+
 export fn nsh_number_delta(step: f64, count: f64) f64 {
     return core.number_input.delta(step, count);
 }

@@ -1,3 +1,4 @@
+pub const toast = @import("toast.zig");
 pub const status_bar = @import("status_bar.zig");
 pub const pagination = @import("pagination.zig");
 pub const number_input = @import("number_input.zig");
