@@ -85,6 +85,7 @@ core/web-load
 events/events-composition
 events/events-context-menu
 events/events-held-drag
+events/events-input
 events/events-keyboard
 events/events-media
 events/events-multi-touch

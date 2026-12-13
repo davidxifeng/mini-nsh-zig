@@ -573,6 +573,9 @@ declare module "nsh" {
     transitionDelay?: number | `${number}ms` | `${number}s`;
     transitionTimingFunction?: "linear" | "ease" | "ease-in" | "ease-out" | "ease-in-out" | `cubic-bezier(${string})` | `spring(${string})`;
     tintColor?: Color;
+    selectionColor?: Color;
+    caretColor?: Color;
+    placeholderColor?: Color;
     objectFit?: "contain" | "cover" | "fill" | "none" | "scale-down";
     color?: Color;
     fontSize?: number;

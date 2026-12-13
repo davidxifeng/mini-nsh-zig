@@ -128,6 +128,8 @@ typedef struct NshJsStyle {
     NshKeyframes animation;
     uint8_t has_tint;
     float tint_rgba[4];
+    uint8_t edit_mask;
+    float edit_colors[3][4];
     uint8_t object_fit; /* 0=unset, 1=contain, 2=cover, 3=fill, 4=center, 5=scale-down */
     uint8_t has_text_color;
     float text_rgba[4];

@@ -267,7 +267,8 @@ static NSArray *selection_cell(NSArray<NshSelectionPart *> *parts, NSUInteger in
         CAShapeLayer *mark = [CAShapeLayer layer];
         mark.frame = v.bounds;
         mark.zPosition = 2;
-        mark.fillColor = [NSColor.selectedTextBackgroundColor colorWithAlphaComponent:0.48].CGColor;
+        NSColor *selection=palette(v).selection ?: palette(self.area).selection;
+        mark.fillColor = (selection ?: [NSColor.selectedTextBackgroundColor colorWithAlphaComponent:0.48]).CGColor;
         mark.path = path;
         CGPathRelease(path);
         [v.layer addSublayer:mark];

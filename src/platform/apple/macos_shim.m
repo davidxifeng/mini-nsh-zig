@@ -320,6 +320,16 @@ static void begin_hold(NshHostView *source, NshHostView *tap) {
 }
 
 static void send_input_event(NshHostView *, uint8_t, NSDictionary *);
+// Only views with an explicit editing color own a palette.
+@interface NshEditPalette : NSObject
+@property(nonatomic,strong) NSColor *selection,*caret,*placeholder;
+@end
+@implementation NshEditPalette
+@end
+static char paletteKey;
+static NshEditPalette *palette(NshHostView *v) {
+    return objc_getAssociatedObject(v,&paletteKey);
+}
 #include "selection.inc"
 static CGFloat cornerRadiusForSize(CGFloat radius, NSSize size);
 #include "shadows.inc"
@@ -563,6 +573,12 @@ static NSDictionary *alert_json(const uint8_t *bytes, size_t len);
 #include "input_field.inc"
 #include "accessibility.inc"
 
+int64_t macos_test_paste_limit(NshMacSurface *s,uint32_t node) {
+    if (!s->offscreen) return -1;
+    NSNumber *number=s->views[@(node)].pasteMaxSize;
+    return number ? number.longLongValue : -1;
+}
+
 void macos_input_options(NshMacSurface *s,uint32_t node,uint8_t flags,uint32_t start,uint32_t end) {
     NshHostView *host=s->views[@(node)];
     NSTextField *field=host.textField;
@@ -590,7 +606,8 @@ void macos_input_options(NshMacSurface *s,uint32_t node,uint8_t flags,uint32_t s
         replacement.editable=field.editable;
         replacement.selectable=field.selectable;
         replacement.stringValue=text;
-        replacement.placeholderString=field.placeholderString;
+        replacement.placeholderAttributedString=field.placeholderAttributedString;
+        if (!replacement.placeholderAttributedString) replacement.placeholderString=field.placeholderString;
         replacement.accessibilityLabel=field.accessibilityLabel;
         replacement.accessibilityHelp=field.accessibilityHelp;
         replacement.delegate=host;
@@ -2762,7 +2779,7 @@ void macos_view_set_input_placeholder(NshMacSurface* surface, uint32_t node_id, 
     NshHostView* v = surface->views[@(node_id)];
     if (!v || !v.textField) return;
     NSString* s = (text && len > 0) ? [[NSString alloc] initWithBytes:text length:len encoding:NSUTF8StringEncoding] : @"";
-    v.textField.placeholderString = s ?: @"";
+    set_placeholder(v,s ?: @"");
     v.inputArea.needsDisplay = YES;
 }
 

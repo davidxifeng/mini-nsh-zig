@@ -734,7 +734,13 @@ fn applyBaseToken(resolver: Resolver, out: *ParsedClasses, tok: []const u8) void
         out.has_font_bold = true;
     }
     // Colors
-    else if (std.mem.startsWith(u8, tok, "bg-")) {
+    else if (std.mem.cutPrefix(u8, tok, "selection:bg-")) |color| {
+        if (resolver.color(color)) |c| out.style.edit_colors.set(.selectionColor, c);
+    } else if (std.mem.cutPrefix(u8, tok, "caret-")) |color| {
+        if (resolver.color(color)) |c| out.style.edit_colors.set(.caretColor, c);
+    } else if (std.mem.cutPrefix(u8, tok, "placeholder:text-")) |color| {
+        if (resolver.color(color)) |c| out.style.edit_colors.set(.placeholderColor, c);
+    } else if (std.mem.startsWith(u8, tok, "bg-")) {
         if (resolver.color(tok[3..])) |c| {
             out.style.bg = c;
             out.has_bg = true;

@@ -1260,6 +1260,12 @@ static void parse_style_obj(JSContext* ctx, JSValue obj, NshJsStyle* st) {
         JSValue v = JS_GetPropertyStr(ctx, obj, "tintColor");
         if (parse_color(ctx, v, st->tint_rgba)) st->has_tint = 1;
         JS_FreeValue(ctx, v);
+        static const char *const fields[]={"selectionColor","caretColor","placeholderColor"};
+        for (int i=0;i<3;++i) {
+            v=JS_GetPropertyStr(ctx,obj,fields[i]);
+            if (parse_color(ctx,v,st->edit_colors[i])) st->edit_mask |= 1<<i;
+            JS_FreeValue(ctx,v);
+        }
         v = JS_GetPropertyStr(ctx, obj, "objectFit");
         if (JS_IsString(v)) {
             const char* fit = JS_ToCString(ctx, v);

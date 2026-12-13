@@ -84,6 +84,11 @@ pub const Color = struct {
         };
     }
 
+    pub fn rgba(c: Color) u32 {
+        var value: u32 = 0;
+        for ([_]f32{ c.r, c.g, c.b, c.a }) |ch| value = (value << 8) | @as(u32, @intFromFloat(@round(std.math.clamp(ch, 0, 1) * 255)));
+        return value;
+    }
     pub fn eql(a: Color, b: Color) bool {
         return a.r == b.r and a.g == b.g and a.b == b.b and a.a == b.a;
     }
@@ -419,7 +424,31 @@ pub const Logical = extern struct {
     }
 };
 
+pub const EditColors = extern struct {
+    mask: u8 = 0,
+    colors: [3]u32 = @splat(0),
+
+    pub const Field = enum(u8) { selectionColor, caretColor, placeholderColor };
+    pub fn get(c: EditColors, f: Field) ?u32 {
+        const i = @backingInt(f);
+        if (c.mask & (@as(u8, 1) << @intCast(i)) == 0) return null;
+        return c.colors[i];
+    }
+    pub fn set(c: *EditColors, f: Field, value: Color) void {
+        c.mask |= @as(u8, 1) << @intCast(@backingInt(f));
+        c.colors[@backingInt(f)] = value.rgba();
+    }
+    pub fn merge(c: *EditColors, overrides: EditColors) void {
+        if (overrides.mask == 0) return;
+        inline for (0..3) |i| if (overrides.get(@fromBackingInt(@intCast(i)))) |v| {
+            c.colors[i] = v;
+        };
+        c.mask |= overrides.mask;
+    }
+};
+
 pub const Style = struct {
+    edit_colors: EditColors = .{},
     backdrop: Backdrop = .{},
     pointer_events: PointerEvents = .inherit,
     overflow: Overflow = .unspecified,

@@ -838,6 +838,8 @@ const NshJsStyle = extern struct {
     animation: core.keyframes.Spec,
     has_tint: u8,
     tint_rgba: [4]f32,
+    edit_mask: u8,
+    edit_colors: [3][4]f32,
     object_fit: u8,
     has_text_color: u8,
     text_rgba: [4]f32,
@@ -2006,6 +2008,11 @@ pub const QuickJsRuntime = struct {
         style.backdrop.merge(js_st.backdrop);
         if (js_st.animation.fields != 0) style.keyframes = &js_st.animation;
         if (js_st.transition.specified != 0) style.transition = js_st.transition;
+        if (js_st.edit_mask != 0) {
+            inline for (0..3) |i| if (js_st.edit_mask & (1 << i) != 0) {
+                style.edit_colors.set(@fromBackingInt(@intCast(i)), toColor(js_st.edit_colors[i]));
+            };
+        }
         if (js_st.has_tint != 0) style.tint_color = toColor(js_st.tint_rgba);
         if (js_st.object_fit != 0) style.object_fit = @fromBackingInt(@intCast(js_st.object_fit - 1));
         style.text_mask = .{ .color = js_st.has_text_color != 0, .size = js_st.has_font_size != 0, .weight = js_st.has_font_bold != 0 };

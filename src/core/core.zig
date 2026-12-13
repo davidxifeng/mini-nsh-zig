@@ -4008,6 +4008,8 @@ pub const Core = struct {
             if (merged.width == .auto and size.w > 0) merged.width = .{ .px = size.w };
             if (merged.height == .auto and size.h > 0) merged.height = .{ .px = size.h };
         }
+        if ((merged.edit_colors.mask | old_style.edit_colors.mask) != 0 and !std.meta.eql(merged.edit_colors, old_style.edit_colors))
+            try items.append(self.alloc, .{ .edit_colors = .{ .id = id, .colors = merged.edit_colors } });
         if (node.video and merged.object_fit != old_style.object_fit) node.image_dirty = true;
         if (node.tag == .image) {
             if (!std.meta.eql(merged.tint_color, old_style.tint_color) or merged.object_fit != old_style.object_fit) node.image_dirty = true;
@@ -4184,6 +4186,7 @@ fn mergeInlineStyle(base: ops.Style, inl: ops.Style) ops.Style {
     }
     if (inl.transition.specified != 0) out.transition.merge(inl.transition);
     if (inl.transition_ms != def.transition_ms) out.transition_ms = inl.transition_ms;
+    out.edit_colors.merge(inl.edit_colors);
     out.tint_color = inl.tint_color;
     out.object_fit = inl.object_fit orelse out.object_fit;
     if (inl.text_mask.color or !inl.text_color.eql(def.text_color)) out.text_color = inl.text_color;

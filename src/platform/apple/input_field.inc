@@ -111,7 +111,7 @@ static void input_key(NshHostView *v,NSString *text) {
     NSString *placeholder = self.host.textField.placeholderString;
     if (placeholder.length) [placeholder drawInRect:self.bounds withAttributes:@{
         NSFontAttributeName:self.font ?: [NSFont systemFontOfSize:14],
-        NSForegroundColorAttributeName:NSColor.placeholderTextColor}];
+        NSForegroundColorAttributeName:palette(self.host).placeholder ?: NSColor.placeholderTextColor}];
 }
 
 // NSTextView may unmark from inside insertText: or setMarkedText:. Publish
@@ -270,12 +270,56 @@ static NshFieldEditor *field_editor(NshHostView *v) {
     return [editor isKindOfClass:NshFieldEditor.class] ? (NshFieldEditor *)editor : nil;
 }
 
+static void style_input_editor(NshHostView *v,NSTextView *editor) {
+    if (!editor) return;
+    NshEditPalette *colors=palette(v);
+    NshInputCell *cell=(NshInputCell *)v.textField.cell;
+    editor.insertionPointColor=(cell.options & InputHideCaret) ? NSColor.clearColor : (colors.caret ?: NSColor.textColor);
+    NSColor *selection=colors.selection ?: NSColor.selectedTextBackgroundColor;
+    if (![editor.selectedTextAttributes[NSBackgroundColorAttributeName] isEqual:selection]) {
+        NSMutableDictionary *attrs=[editor.selectedTextAttributes mutableCopy] ?: [NSMutableDictionary dictionary];
+        attrs[NSBackgroundColorAttributeName]=selection;
+        editor.selectedTextAttributes=attrs;
+    }
+}
+
+static void set_placeholder(NshHostView *v,NSString *str) {
+    NSColor *color=palette(v).placeholder;
+    if (color) v.textField.placeholderAttributedString=[[NSAttributedString alloc] initWithString:str
+        attributes:@{NSForegroundColorAttributeName:color}];
+    else v.textField.placeholderString=str;
+}
+
+static NSColor *editing_color(const NshEditColors *colors,int i) {
+    if (!(colors->mask & (1<<i))) return nil;
+    uint32_t c=colors->colors[i];
+    return [NSColor colorWithSRGBRed:(c>>24)/255.0 green:((c>>16)&255)/255.0 blue:((c>>8)&255)/255.0 alpha:(c&255)/255.0];
+}
+
+void macos_edit_colors(NshMacSurface *s,uint32_t id,const NshEditColors *colors) {
+    NshHostView *v=s->views[@(id)];
+    if (!v) return;
+    NshEditPalette *p=colors->mask ? [NshEditPalette new] : nil;
+    p.selection=editing_color(colors,0);
+    p.caret=editing_color(colors,1);
+    p.placeholder=editing_color(colors,2);
+    objc_setAssociatedObject(v,&paletteKey,p,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    if (v.textField) {
+        NSTextView *editor=field_editor(v) ?: (NSTextView *)v.textField.currentEditor;
+        style_input_editor(v,editor);
+        if (!editor.hasMarkedText && v.textField.placeholderString.length)
+            set_placeholder(v,v.textField.placeholderString);
+        v.inputArea.needsDisplay=YES;
+    }
+    if (s->selection) selection_changed(s,v);
+}
+
 // Both cell classes retain the same sparse editing options. A secure
 // field always keeps AppKit's own editor, including secure keyboard entry.
 static void apply_input_range(NshHostView *host,NSTextView *editor,BOOL focus) {
     if (!editor || editor.hasMarkedText) return;
     NshInputCell *cell=(NshInputCell *)host.textField.cell;
-    editor.insertionPointColor=(cell.options & InputHideCaret) ? NSColor.clearColor : NSColor.textColor;
+    style_input_editor(host,editor);
     if (focus && (cell.options & InputSelectAll)) {
         [editor selectAll:nil];
     } else if (cell.options & InputSelectedRange) {
@@ -319,7 +363,18 @@ static BOOL test_input(NshHostView *host, NSDictionary *cmd) {
     NSRange automatic = NSMakeRange(NSNotFound,0);
     for (NSString *key in cmd) {
         id value = cmd[key];
-        if ([key isEqual:@"focusOptions"]) {
+        if ([key isEqual:@"colors"]) {
+            style_input_editor(host,v);
+            NSAttributedString *hint=field.placeholderAttributedString;
+            NSArray *colors=@[v.insertionPointColor,v.selectedTextAttributes[NSBackgroundColorAttributeName] ?: NSNull.null,
+                (hint.length ? [hint attribute:NSForegroundColorAttributeName atIndex:0 effectiveRange:NULL] : nil) ?: NSNull.null];
+            if (![value isKindOfClass:NSArray.class] || [value count]!=3) return NO;
+            for (NSUInteger i=0;i<3;++i) {
+                if (![colors[i] isKindOfClass:NSColor.class]) return NO;
+                NSColor *color=[colors[i] colorUsingColorSpace:NSColorSpace.sRGBColorSpace];
+                if ((lround(color.redComponent*255)<<16 | lround(color.greenComponent*255)<<8 | lround(color.blueComponent*255)) != [value[i] integerValue]) return NO;
+            }
+        } else if ([key isEqual:@"focusOptions"]) {
             apply_input_range(host,v,YES);
             if (![value isEqual:@[@(v.selectedRange.location),@(NSMaxRange(v.selectedRange)),@(v.insertionPointColor.alphaComponent>0)]]) return NO;
         } else if ([key isEqual:@"multiline"]) {
@@ -510,6 +565,7 @@ static void configure_input_area(NshHostView *v) {
         field.hidden = NO;
     }
     apply_corrections(v,field_editor(v));
+    if (palette(v)) style_input_editor(v,field_editor(v));
     v.inputArea.editable = field.enabled && field.editable;
     v.inputArea.selectable = field.enabled;
     if (!(v.inputFlags & NshObserveSize)) ((NshInputCell *)field.cell).reportedSize = NSZeroSize;

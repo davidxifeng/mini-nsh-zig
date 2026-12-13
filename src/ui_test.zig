@@ -1391,6 +1391,10 @@ pub const Plan = struct {
                     } else if (std.mem.eql(u8, name, "opacity")) {
                         const expected = try std.fmt.parseFloat(f32, value);
                         if (!std.math.isFinite(expected) or @abs(visual.opacity - expected) > 0.001) return error.StyleMismatch;
+                    } else if (std.meta.stringToEnum(ops.EditColors.Field, name)) |field| {
+                        if (value.len != 9 or value[0] != '#') return error.InvalidStyleCheck;
+                        const color = eng.core.getNode(node).?.style.edit_colors.get(field) orelse return error.StyleMismatch;
+                        if (color != try std.fmt.parseInt(u32, value[1..], 16)) return error.StyleMismatch;
                     } else if ((std.mem.eql(u8, name, "backgroundColor") or std.mem.eql(u8, name, "borderColor") or std.mem.eql(u8, name, "color")) and value.len == 9 and value[0] == '#') {
                         const hex = try std.fmt.parseInt(u32, value[1..], 16);
                         const expected = ops.Color.fromHex(@intCast(hex >> 8), @as(f32, @floatFromInt(hex & 255)) / 255);
@@ -1716,6 +1720,7 @@ fn viewField(tree: *const core.Core, surface: *macos.MacosBackend, id: ops.NodeI
         if (eq(u8, name, "readonly")) return if (flags.read_only) "true" else null;
         if (eq(u8, name, "multiline")) return if (flags.multiline) "true" else null;
         if (eq(u8, name, "maxLength")) return if (n.input_max_length == 0) null else try std.fmt.bufPrint(buf, "{d}", .{n.input_max_length});
+        if (eq(u8, name, "pasteMaxSize")) return try std.fmt.bufPrint(buf, "{d}", .{surface.testPasteLimit(id) orelse return null});
         if (eq(u8, name, "pasteBehavior")) return if (flags.report_paste) "report" else "insert";
         if (eq(u8, name, "autoCorrect")) return if (flags.no_correct) "false" else "true";
         if (std.meta.stringToEnum(ops.input.Field, name)) |field| return switch (field) {
