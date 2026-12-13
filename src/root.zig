@@ -16,6 +16,10 @@ pub const js = struct {
 pub const tsx = @import("tsx/compiler.zig");
 
 const std = @import("std");
+
+test {
+    _ = core.svg_path;
+}
 const testing = std.testing;
 
 comptime {
