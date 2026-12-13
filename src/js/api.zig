@@ -54,6 +54,7 @@ pub const functions = [_]Function{
     tag("Text", "text", false),
     tag("Input", "input", false),
     tag("Scroll", "scroll", false),
+    entry("Video", 1, "js_video", "(props: VideoProps): JSX.Element"),
     entry("WebView", 1, "js_webview", "(props: WebViewProps): JSX.Element"),
     tag("Image", "image", false),
     tag("Overlay", "overlay", false),

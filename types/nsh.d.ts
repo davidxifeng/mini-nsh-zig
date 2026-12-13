@@ -978,6 +978,23 @@ declare module "nsh" {
     contentClass?: string;
     onScroll?: Handler;
   }
+  export interface VideoRef extends ViewRef { seek(seconds:number):void; }
+  export type AudioSession = "default" | "playback" | "mixWithOthers";
+  export interface PixelSize { width:number; height:number; }
+  export interface VideoHostProps {
+    poster?:string; paused?:boolean; muted?:boolean; controls?:boolean; repeat?:boolean;
+    volume?:number; rate?:number; progressUpdateInterval?:number; audioSession?:AudioSession;
+    onLoadStart?:()=>void;
+    onLoad?:(event:{duration:number;size:PixelSize})=>void;
+    onProgress?:(event:{currentTime:number;duration:number})=>void;
+    onBuffer?:(event:{isBuffering:boolean})=>void;
+    onEnd?:()=>void;
+    onError?:(event:{message:string;code?:string})=>void;
+  }
+  export interface VideoProps extends Omit<ViewProps,"children"|"ref">, VideoHostProps {
+    ref?: VideoRef | ((view:VideoRef)=>void);
+    src:string;
+  }
   export type WebInput = {type:"click";x:number;y:number} | {type:"text";text:string} |
     {type:"key";key:"Enter"|"Tab"|"Escape"|"Backspace"};
   export interface WebViewRef extends ViewRef {
@@ -1244,6 +1261,7 @@ declare module "nsh" {
   export function Text(props: TextProps): JSX.Element;
   export function Input(props: InputProps): JSX.Element;
   export function Scroll(props: ScrollProps): JSX.Element;
+  export function Video(props: VideoProps): JSX.Element;
   export function WebView(props: WebViewProps): JSX.Element;
   export function Image(props: ImageProps): JSX.Element;
   export function Overlay(props: OverlayProps): JSX.Element;

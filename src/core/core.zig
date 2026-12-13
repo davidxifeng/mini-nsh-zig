@@ -107,6 +107,7 @@ const Node = struct {
     shadows_dirty: bool = false,
     gradients_dirty: bool = false,
     text_dirty: bool = false,
+    video: bool = false,
     image_dirty: bool = false,
     image_revision: u32 = 0,
     image_pending: bool = false,
@@ -1897,7 +1898,11 @@ pub const Core = struct {
                 try items.append(self.alloc, .{ .editor = .{ .id = update.id, .value = update.value, .data = copy } });
             },
             .component => |update| {
-                if (self.getNode(update.id) == null) return;
+                const node = self.getNodeMut(update.id) orelse return;
+                if (update.kind == .native and std.mem.eql(u8, update.data, "nsh/Video")) {
+                    node.video = true;
+                    node.image_dirty = true;
+                }
                 // Keep changes ordered with create/delete, including a staged
                 // reload that reuses the same node IDs. No layout invalidation.
                 const copy = try self.alloc.dupe(u8, update.data);
@@ -3212,6 +3217,10 @@ pub const Core = struct {
             } });
         }
 
+        if (node.video and node.image_dirty) {
+            node.image_dirty = false;
+            try items.append(self.alloc, .{ .video_fit = .{ .id = id, .fit = node.style.object_fit orelse .contain } });
+        }
         if (node.tag == .image and node.image_dirty) {
             node.image_dirty = false;
             const image = node.image.?;
@@ -3491,6 +3500,7 @@ pub const Core = struct {
             if (merged.width == .auto and size.w > 0) merged.width = .{ .px = size.w };
             if (merged.height == .auto and size.h > 0) merged.height = .{ .px = size.h };
         }
+        if (node.video and merged.object_fit != old_style.object_fit) node.image_dirty = true;
         if (node.tag == .image) {
             if (!std.meta.eql(merged.tint_color, old_style.tint_color) or merged.object_fit != old_style.object_fit) node.image_dirty = true;
             const size = node.intrinsic_size;

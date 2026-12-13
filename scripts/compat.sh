@@ -1474,6 +1474,16 @@ run_case tests/compat/ScrollContent.tsx --viewport 390x480 --expect-frame 'inner
   --expect-frame 'inner2 8 8 374 20' --expect-frame 'center 8 40 374 20' --press-id toggle \
   --expect-frame 'inner2 16 16 358 20' --expect-frame 'center 4 4 382 20' --expect-frame 'tail 4 30 382 150' \
   --press-id end --expect-text '84/184' --press-id toggle --expect-no-id tail --expect-frame 'center 8 40 374 20'
+run_case tests/compat/Video/App.tsx --expect-prop 'video attached true' --expect-prop 'video silent true' \
+  --expect-prop 'video resizeMode stretch' --expect-prop 'video volume 1' --expect-prop 'video progressUpdateInterval 250' \
+  --expect-prop 'video audioSession playback' --expect-prop 'video poster https://media.example.com/poster.png' \
+  --await-text '500 starting' --press-id seek --expect-prop 'video seek 0.5' \
+  --press-id controls --expect-prop 'video resizeMode cover' --expect-prop 'video attached true' \
+  --expect-prop 'video silent true' --expect-prop 'video seek 0.5' --press-id controls \
+  --press-id other --expect-no-prop 'video seek' --expect-prop 'video attached false' \
+  --press-id deny --await-text '500 ERR_ACCESS_DENIED' --press-id local --await-text '500 starting' \
+  --press-id toggle --expect-no-id video --press-id toggle --press-id old --expect-no-prop 'video seek' \
+  --expect-prop 'video attached true'
 run_case tests/compat/WebView/App.tsx --expect-text true/false --expect-prop 'page webview input' \
   --expect-no-prop 'page allowOrigin' --press-id verify \
   --await-text '500 RangeError/RangeError/TypeError/ERR_FEATURE_UNAVAILABLE_ON_PLATFORM/TypeError/TypeError/TypeError' \

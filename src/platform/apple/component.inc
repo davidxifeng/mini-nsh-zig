@@ -65,7 +65,10 @@ void macos_pump_components(NshMacSurface *s) {
 }
 - (void)emit:(NSString *)name data:(id)data {
     if (!_listens || !name.length) return;
-    NSArray *pair = @[name, data ?: NSNull.null];
+    [self emitFields:@[name, data ?: NSNull.null]];
+}
+- (void)emitFields:(NSArray *)pair {
+    if (!_listens) return;
     if (![NSJSONSerialization isValidJSONObject:pair]) return;
     NSData *payload = [NSJSONSerialization dataWithJSONObject:pair options:0 error:NULL];
     if (!payload) return;

@@ -91,11 +91,49 @@ canvas => (function (create, spread, insert, effect, update, bindUniforms, signa
     };
   }
   const gpuView = (name, spec) => component(name, spec, false);
-  const nativeComponent = (name, spec) => component(name, spec, true);
-  const page = nativeComponent("nsh/WebView",{
+  const nativeComponent = (name, spec) => {
+    if (name === "nsh/Video" || name === "nsh/WebView") throw TypeError("Reserved native component name");
+    return component(name, spec, true);
+  };
+  const videoEvents = {loadStart:"onLoadStart",load:"onLoad",progress:"onProgress",
+    buffer:"onBuffer",end:"onEnd",error:"onError"};
+  const playbackKeys = ["src","poster","paused","muted","volume","rate","controls","repeat",
+    "progressUpdateInterval","audioSession","ref",...Object.values(videoEvents)];
+  function Video(props) {
+    const node = host(props,playbackKeys);
+    let revision = 0, src, disposed = false;
+    const listens = Object.values(videoEvents).some(k => k in props);
+    if (listens) update(node,5,"nsh/Video",1,([event,data,version]) => {
+      if (disposed || (version !== undefined && version !== revision)) return;
+      const key = videoEvents[event];
+      if (key) props[key]?.(data ?? undefined);
+    });
+    else update(node,5,"nsh/Video");
+    // Compare one coherent snapshot. A volume/rate edit must not seek or
+    // reopen a playing item. Ignore callbacks queued by an older source.
+    bind(node,() => {
+      const next = props.src;
+      if (next !== src) { src = next; ++revision; }
+      return {playback:{src,revision,poster:props.poster,paused:!!props.paused,
+        muted:!!props.muted,volume:props.volume ?? 1,rate:props.rate ?? 1,
+        repeat:!!props.repeat,controls:!!props.controls,progressUpdateInterval:props.progressUpdateInterval ?? 250,
+        audioSession:props.audioSession ?? "default",progress:"onProgress" in props}};
+    });
+    cleanup(() => { disposed = true; });
+    const ref = props.ref;
+    if (ref) spread(node,{ref:view => {
+      if (view) view.seek = seconds => {
+        if (!disposed && Number.isFinite(seconds)) update(node,6,JSON.stringify(["seek",Math.max(0,seconds)]));
+      };
+      if (ref.set) ref.set(view);
+      else ref(view);
+    }});
+    return node;
+  }
+  const page = component("nsh/WebView",{
     props:["document"],
     events:["error","loadStart","navigationStateChange","load","message","download","evaluation"]
-  });
+  },true);
   const documentKeys = ["src","html","baseUrl","allowOrigin","injectedJavaScript",
     "injectedJavaScriptBeforeContentLoaded","javaScriptEnabled","userAgent","incognito","scrollable","zoomable"];
   function documentOptions(props) {
@@ -198,5 +236,5 @@ canvas => (function (create, spread, insert, effect, update, bindUniforms, signa
       Promise.resolve().then(() => { if (!disposed) props.onError?.({code:"ERR_ACCESS_DENIED",message:"Web view access denied"}); });
     return page(Object.create(null,descriptors));
   }
-  return {WebView, ...canvas(host,spread,insert,effect,signal,draw,color,record,prototypes), Shader, gpuView, nativeComponent};
+  return {Video, WebView, ...canvas(host,spread,insert,effect,signal,draw,color,record,prototypes), Shader, gpuView, nativeComponent};
 })

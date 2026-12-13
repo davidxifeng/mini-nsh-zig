@@ -93,6 +93,10 @@ static JSValue gpu_call(JSContext *ctx, const char *name, int argc, JSValue *arg
     return result;
 }
 
+static JSValue js_video(JSContext *ctx, JSValue self, int argc, JSValue *argv) {
+    return gpu_call(ctx, "Video", argc, argv);
+}
+
 static JSValue js_webview(JSContext *ctx, JSValue self, int argc, JSValue *argv) {
     return gpu_call(ctx, "WebView", argc, argv);
 }

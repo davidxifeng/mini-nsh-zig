@@ -266,14 +266,16 @@ void macos_web_mount(NshMacSurface *s,uint64_t generation,uint32_t id,bool liste
 
 // Read the atomic configuration seen by the mounted control. Zero means
 // the target is a different kind of view.
-int macos_web_property(NshMacSurface *s, uint32_t id, const char *bytes, size_t length) {
+int macos_media_property(NshMacSurface *s, uint32_t id, const char *bytes, size_t length) {
     NshHostView *v = s->views[@(id)];
     NshWebHost *host = (NshWebHost *)v.component.control;
-    if (!s->offscreen || ![host isKindOfClass:NshWebHost.class]) return 0;
+    if (!s->offscreen) return 0;
+    const BOOL video = [host isKindOfClass:NshVideoHost.class];
+    if (!video && ![host isKindOfClass:NshWebHost.class]) return 0;
     NSString *pair = [[NSString alloc] initWithBytes:bytes length:length encoding:NSUTF8StringEncoding];
     NSRange sep = [pair rangeOfString:@" "];
     NSString *path = sep.location == NSNotFound ? pair : [pair substringToIndex:sep.location];
-    NSObject *field = host.document;
+    NSObject *field = video ? [(NshVideoHost *)host snapshot] : host.document;
     for (NSString *part in [path componentsSeparatedByString:@"."]) {
         if (![field isKindOfClass:NSDictionary.class]) return -1;
         field = [(NSDictionary *)field objectForKey:part];
@@ -281,6 +283,7 @@ int macos_web_property(NshMacSurface *s, uint32_t id, const char *bytes, size_t 
     if (sep.location == NSNotFound) return field ? -1 : 1;
     if ([field isKindOfClass:NSNumber.class] && CFGetTypeID((__bridge CFTypeRef)field) == CFBooleanGetTypeID())
         field = [(NSNumber *)field boolValue] ? @"true" : @"false";
+    else if ([field isKindOfClass:NSNumber.class]) field = [(NSNumber *)field stringValue];
     return [field isEqual:[pair substringFromIndex:NSMaxRange(sep)]] ? 1 : -1;
 }
 

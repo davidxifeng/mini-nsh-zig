@@ -1,7 +1,7 @@
 // The URLSession queue never enters JS. Batch outstanding events into one
 // engine wake. The lock also protects the engine pointer during hot reload.
 #import <Foundation/Foundation.h>
-#import "http.h"
+#import "http_policy.h"
 #import <Network/Network.h>
 @class MiniTCP;
 
@@ -51,19 +51,7 @@ static const NSUInteger socketLimit = 8 * 1024 * 1024;
 
 @implementation MiniTransport
 - (BOOL)allows:(NSURLRequest *)request socket:(BOOL)socket {
-    NSURLComponents *parts = [NSURLComponents componentsWithURL:request.URL resolvingAgainstBaseURL:YES];
-    NSString *scheme = parts.scheme.lowercaseString;
-    NSString *host = parts.host.lowercaseString;
-    BOOL plain = [scheme isEqual:socket ? @"ws" : @"http"];
-    if ((!plain && ![scheme isEqual:socket ? @"wss" : @"https"]) || !host.length ||
-        parts.user || parts.password || [parts.percentEncodedHost containsString:@"%"]) return NO;
-    NSInteger port = parts.port ? parts.port.integerValue : (plain ? 80 : 443);
-    if (port < 1 || port > 65535) return NO;
-    if (_testPort >= 0 && (!plain ||
-        ![host isEqual:@"127.0.0.1"] || _testPort != port)) return NO;
-    NSString *path = parts.percentEncodedPath.length ? parts.percentEncodedPath : @"/";
-    return nsh_http_granted(_rules, request.HTTPMethod.UTF8String, scheme.UTF8String,
-                            host.UTF8String, (uint16_t)port, path.UTF8String);
+    return nsh_request_allowed(request, socket, _rules, _testPort);
 }
 
 - (void)enqueue:(MiniExchange *)exchange kind:(enum HttpEvent)kind data:(NSData *)data {

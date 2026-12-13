@@ -15,6 +15,17 @@ pub const AppleTextEngine = @import("apple_text.zig").AppleTextEngine;
 
 const transition = core.transition;
 
+const MediaStore = core.assets.Store;
+
+export fn nsh_media_release(store: *MediaStore) void {
+    store.release();
+}
+export fn nsh_media_asset(store: ?*MediaStore, url: [*:0]const u8, length: *usize) ?[*]const u8 {
+    const asset = (store orelse return null).files.get(std.mem.span(url)) orelse return null;
+    length.* = asset.bytes.len;
+    return asset.bytes.ptr;
+}
+
 export fn nsh_transition_start(track: *transition.Track, spec: *const transition.Spec, current: *const transition.Paint, target: *const transition.Paint, now: f64) void {
     track.start(spec.*, current.*, target.*, now);
 }
@@ -137,8 +148,10 @@ const macos_c = struct {
     extern fn macos_test_drawing(surface: *NshMacSurface, id: u32, size: *usize) ?[*]const u8;
     extern fn macos_canvas(surface: *NshMacSurface, id: u32, replace: bool, data: [*]const u8, size: usize, samples: [*]const f32, len: usize) void;
     extern fn macos_pump_components(surface: *NshMacSurface) void;
+    extern fn macos_video_mount(surface: *NshMacSurface, generation: u64, node_id: u32, listen: bool, store: ?*MediaStore, network: ?*const anyopaque) void;
+    extern fn macos_video_fit(surface: *NshMacSurface, node_id: u32, fit: u8) void;
     extern fn macos_web_mount(surface: *NshMacSurface, generation: u64, node_id: u32, listen: bool, rules: [*]const u8, len: usize) void;
-    extern fn macos_web_property(surface: *NshMacSurface, node_id: u32, bytes: [*]const u8, len: usize) c_int;
+    extern fn macos_media_property(surface: *NshMacSurface, node_id: u32, bytes: [*]const u8, len: usize) c_int;
     extern fn macos_web_test(surface: *NshMacSurface, node_id: u32, grant: u8) bool;
     extern fn macos_component_set(surface: *NshMacSurface, generation: u64, node_id: u32, kind: u8, token: u32, data: [*]const u8, len: usize) void;
     extern fn macos_capture_exit(surface: *NshMacSurface, id: u32) void;
@@ -803,11 +816,16 @@ pub const MacosBackend = struct {
                         ins.portal_root,
                     ),
                     .remove => |rem| macos_c.macos_view_remove(self.surface, rem.id),
+                    .video_fit => |v| macos_c.macos_video_fit(self.surface, v.id, @backingInt(v.fit)),
                     .component => |g| {
                         if (self.offscreen and g.ready_token != 0 and g.kind != .native) self.test_wait_shader = true;
                         if (g.kind == .native and std.mem.eql(u8, g.data, "nsh/WebView")) {
                             const rules: []const u8 = if (batch.assets) |a| a.desktop_bytes else "";
                             macos_c.macos_web_mount(self.surface, batch.generation, g.id, g.ready_token != 0, rules.ptr, rules.len);
+                        } else if (g.kind == .native and std.mem.eql(u8, g.data, "nsh/Video")) {
+                            const store = if (batch.assets) |a| a.retain() else null;
+                            const network = if (store) |a| if (a.desktop != null or a.network_config != null) &a.network else null else null;
+                            macos_c.macos_video_mount(self.surface, batch.generation, g.id, g.ready_token != 0, store, network);
                         } else macos_c.macos_component_set(self.surface, batch.generation, g.id, @backingInt(g.kind), g.ready_token, g.data.ptr, g.data.len);
                     },
                     .delete => |del| macos_c.macos_view_delete(self.surface, del.id),
@@ -1201,8 +1219,8 @@ pub const MacosBackend = struct {
         return macos_c.macos_test_show_menu(self.surface, id);
     }
 
-    pub fn webProperty(self: *MacosBackend, id: u32, check: []const u8) ?bool {
-        return switch (macos_c.macos_web_property(self.surface, id, check.ptr, check.len)) {
+    pub fn mediaProperty(self: *MacosBackend, id: u32, check: []const u8) ?bool {
+        return switch (macos_c.macos_media_property(self.surface, id, check.ptr, check.len)) {
             0 => null,
             1 => true,
             else => false,

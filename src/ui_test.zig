@@ -1089,7 +1089,7 @@ pub const Plan = struct {
                 const check = label[end + 1 ..];
                 const id = try visualTarget(&eng.core, selector);
                 if (!std.mem.startsWith(u8, check, "webview ")) {
-                    if (surface.webProperty(id, check)) |ok| {
+                    if (surface.mediaProperty(id, check)) |ok| {
                         if (!ok) return error.PropMismatch;
                         continue;
                     }
