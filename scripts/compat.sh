@@ -1187,6 +1187,11 @@ run_case tests/compat/Windows/Keys.tsx --key mod+j --expect-text "app shared" \
   --press "Open panel" --key 'id:panel mod+k' --expect-text "panel command" \
   --key mod+k --expect-text "main command"
 
+run_case tests/compat/Windows/Access/App.tsx --press Attempt --await-native 2000 --expect-text denied \
+  --expect-desktop '{"quitMode":"platform","hidden":false,"quit":false,"windows":1,"shortcuts":0}' \
+  --expect-desktop '{"tray":false}' --expect-text Child \
+  --desktop-event '{"event":"closePress"}' --expect-desktop '{"windows":0,"hidden":true,"quit":false}'
+
 run_case tests/compat/Windows/App.tsx --viewport 800x600 --press Open \
   --expect-desktop '{"window":"pop","title":"Sample","width":300,"height":180}' \
   --expect-text "Main shown" --expect-text "Shown inactive" --expect-window-title Main --expect-text "pop 300x180 0" --expect-frame "panel-body 0 0 300 180" \

@@ -142,6 +142,11 @@ pub const Store = struct {
         return store;
     }
 
+    // A project without a capabilities table is a standalone application.
+    pub fn allowsApplication(self: *const Store) bool {
+        return if (self.desktop) |rules| rules.value.application else true;
+    }
+
     pub fn image(self: *const Store, url: []const u8, scale: f32) ?Asset {
         var best = self.files.get(url) orelse return null;
         const ext = std.fs.path.extension(url);

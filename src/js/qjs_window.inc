@@ -12,6 +12,11 @@ static JSValue js_window_owned(JSContext *ctx, JSValue self, int argc, JSValue *
     return JS_NewBool(ctx, nsh_window_owned(get_rt(ctx)->userdata));
 }
 
+extern bool nsh_application_allowed(void *);
+static JSValue js_application_allowed(JSContext *ctx, JSValue self, int argc, JSValue *argv) {
+    return JS_NewBool(ctx, nsh_application_allowed(get_rt(ctx)->userdata));
+}
+
 static JSValue js_window_allowed(JSContext *ctx, JSValue self, int argc, JSValue *argv) {
     const char *kind = JS_ToCString(ctx, argv[0]);
     if (!kind) return JS_EXCEPTION;

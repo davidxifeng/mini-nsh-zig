@@ -247,9 +247,19 @@ static NshShell *ensure_shell(void **owner, NshMacSurface *s, const NshMacReques
 }
 
 void macos_shell_command(void **owner, NshMacSurface *s, const uint8_t *bytes, size_t len,
-                         const NshMacRequest *ctx, NshMacAnswer answer, const void *batch) {
-    NshShell *shell = ensure_shell(owner,s,ctx,answer);
+                         const NshMacRequest *ctx, NshMacAnswer answer, const void *batch, bool application) {
     NSDictionary *cmd = alert_json(bytes,len);
+    if (!application) {
+        // Secondary scenes have their own windows grant. Observation and
+        // acknowledgements must still work when the host initiates a close.
+        NSString *op = cmd[@"op"];
+        BOOL scene = [op isEqual:@"window"] &&
+            ([cmd[@"root"] unsignedIntValue] > 1 || [cmd[@"action"] isEqual:@"observe"]);
+        BOOL listener = [op isEqual:@"listen"] && ![cmd[@"name"] isEqual:@"quitRequest"];
+        if (!scene && !listener && ![op isEqual:@"declareMain"] &&
+            ![op isEqual:@"finishClose"] && ![op isEqual:@"finishQuit"]) return;
+    }
+    NshShell *shell = ensure_shell(owner,s,ctx,answer);
     if (ctx->id) {
         if (!shell.keys) {
             shell.keys = [NshHotkeys new];

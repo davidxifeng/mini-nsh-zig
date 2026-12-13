@@ -26,7 +26,7 @@ static JSValue desktop_error(JSContext *ctx, int op, const char *code, JSValue r
         return JS_ThrowTypeError(ctx, op == OPEN_URL ? "openUrl requires an absolute external URL" : "invalid clipboard argument");
     JSValue err = JS_NewError(ctx);
     if (JS_IsException(err)) return err;
-    const char *permission = op == LOGIN_SET ? "application" : op == OPEN_URL ? "openUrl" : op >= PICK_FILES ? "picker" : "clipboard";
+    const char *permission = (op == LOGIN_SET || op == REGISTER_SHORTCUT) ? "application" : op == OPEN_URL ? "openUrl" : op >= PICK_FILES ? "picker" : "clipboard";
     JS_DefinePropertyValueStr(ctx, err, "message", JS_NewString(ctx, code), JS_PROP_C_W_E);
     JS_DefinePropertyValueStr(ctx, err, "code", JS_NewString(ctx, code), JS_PROP_C_W_E);
     if (!strcmp(code, "ERR_ACCESS_DENIED")) {

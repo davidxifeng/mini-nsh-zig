@@ -14,7 +14,7 @@ export fn nsh_desktop_image(batch: *const core.mount.MountBatch, url: [*]const u
     return icon.bytes.ptr;
 }
 
-extern fn macos_shell_command(session: *?*anyopaque, surface: *anyopaque, data: [*]const u8, len: usize, ctx: *const Context, answer: Answer, batch: *const core.mount.MountBatch) void;
+extern fn macos_shell_command(session: *?*anyopaque, surface: *anyopaque, data: [*]const u8, len: usize, ctx: *const Context, answer: Answer, batch: *const core.mount.MountBatch, application: bool) void;
 extern fn macos_shell_close(session: *anyopaque) void;
 extern fn macos_shell_test(session: *?*anyopaque, surface: ?*anyopaque, ctx: *const Context, answer: Answer, data: [*]const u8, len: usize, emit: bool) u8;
 extern fn macos_set_menu(session: *?*anyopaque, surface: *anyopaque, kind: u8, data: [*]const u8, len: usize, ctx: *const Context, batch: *const core.mount.MountBatch) void;
@@ -158,7 +158,7 @@ pub const Service = struct {
                 const launch: []const u8 = switch (mode) {
                     inline else => |m| "{\"op\":\"quitMode\",\"mode\":\"" ++ @tagName(m) ++ "\"}",
                 };
-                macos_shell_command(&self.shell, surface, launch.ptr, launch.len, &ctx, Context.reply, batch);
+                macos_shell_command(&self.shell, surface, launch.ptr, launch.len, &ctx, Context.reply, batch, true);
             };
         }
         for (batch.commands) |cmd| {
@@ -172,7 +172,8 @@ pub const Service = struct {
             }
             if (cmd.op == .shell or cmd.op == .tray or cmd.op == .register_shortcut) {
                 if (self.surface) |surface| {
-                    macos_shell_command(&self.shell, surface, cmd.value.ptr, cmd.value.len, &ctx, Context.reply, batch);
+                    const application = if (batch.assets) |assets| assets.allowsApplication() else true;
+                    macos_shell_command(&self.shell, surface, cmd.value.ptr, cmd.value.len, &ctx, Context.reply, batch, application);
                 } else if (cmd.op == .register_shortcut) Context.reply(&ctx, 0, null, 0);
                 continue;
             }

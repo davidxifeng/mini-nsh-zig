@@ -1768,6 +1768,11 @@ pub const QuickJsRuntime = struct {
         return fromPtr(userdata).graph.current_owner != 0;
     }
 
+    export fn nsh_application_allowed(userdata: ?*anyopaque) bool {
+        const assets = fromPtr(userdata).core.assets orelse return true;
+        return assets.allowsApplication();
+    }
+
     export fn nsh_window_allowed(userdata: ?*anyopaque, kind: [*:0]const u8, level: [*:0]const u8, pass: bool) bool {
         const tree = fromPtr(userdata).core;
         var grant = core.desktop.WindowGrant{};
@@ -1795,6 +1800,7 @@ pub const QuickJsRuntime = struct {
 
     fn cbConfigureWindow(userdata: ?*anyopaque, title: ?[*]const u8, len: usize, restore_id: [*]const u8, id_len: usize, dims: [*]const f32, activate: u8) callconv(.c) c_int {
         const tree = fromPtr(userdata).core;
+        if (!nsh_application_allowed(userdata)) return 0;
         var config = core.mount.Window{
             .title = if (title) |s| s[0..len] else null,
             .restore_id = restore_id[0..id_len],
@@ -1861,6 +1867,9 @@ pub const QuickJsRuntime = struct {
     export fn nsh_menu_publish(userdata: ?*anyopaque, kind: u8, data: [*]const u8, len: usize) bool {
         const self = fromPtr(userdata);
         const tree = self.core;
+        // Local popups and locale updates belong to the view. Mixed shell
+        // commands are checked after decoding, before native dispatch.
+        if ((kind == 0 or kind == 2 or kind == 5) and !nsh_application_allowed(userdata)) return true;
         if (len > 16 * 1024 * 1024) return false;
         const bytes = tree.alloc.dupe(u8, data[0..len]) catch return false;
         const id = if (kind >= 3) 0 else next_task.fetchAdd(1, .monotonic);

@@ -1,1 +1,1 @@
-{"capabilities":{"windows":{"max":3,"kinds":["popup","panel"],"levels":["floating"]}}}
+{"capabilities":{"application":true,"windows":{"max":3,"kinds":["popup","panel"],"levels":["floating"]}}}
