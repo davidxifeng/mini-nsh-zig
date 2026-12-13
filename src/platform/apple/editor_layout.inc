@@ -7,6 +7,7 @@ extern NSUInteger nsh_editor_fragments(const unichar *,NSUInteger,double,double,
 @property(nonatomic,weak) NshEditor *editor;
 @property(nonatomic) CGFloat cell, rowHeight, baseline;
 @property(nonatomic) NSUInteger simpleRows, batchRows;
+- (NSUInteger)placeParagraph:(NSPoint *)point;
 @end
 
 @implementation NshEditorTypesetter
@@ -61,11 +62,15 @@ extern NSUInteger nsh_editor_fragments(const unichar *,NSUInteger,double,double,
         y = NSMaxY(before);
     }
     NSIndexSet *hidden = editor.hiddenRows;
-    NSUInteger row = hidden.count && editor.lines ? nsh_lines_row(editor.lines,range.location) : 0;
+    NSDictionary *gaps=editor.blockGaps;
+    NSUInteger row = (hidden.count || gaps.count) && editor.lines ? nsh_lines_row(editor.lines,range.location) : 0;
+    if (row && ![hidden containsIndex:row-1]) y+=[gaps[@(row-1)][2] doubleValue];
     [lm setTextContainer:container forGlyphRange:glyphs];
     for (NSUInteger i = 0; i < count; ++i) {
         NshEditorFragment run = runs[i];
         BOOL skip = [hidden containsIndex:row+i];
+        NSArray *gap = gaps.count && !skip ? gaps[@(row+i)] : nil;
+        if (gap) y+=[gap[1] doubleValue];
         CGFloat h = skip ? 0 : _rowHeight, width = skip ? 0 : run.width;
         NSRange all = NSMakeRange(glyphs.location+run.offset,run.cells+1);
         // A collapsed block needs one zero-height fragment per batch.
@@ -87,12 +92,26 @@ extern NSUInteger nsh_editor_fragments(const unichar *,NSUInteger,double,double,
         [lm setLocation:NSMakePoint(width,baseline) forStartOfGlyphRange:NSMakeRange(lf,1)];
         [lm setNotShownAttribute:YES forGlyphAtIndex:lf];
         y += h;
+        if (gap) y+=[gap[2] doubleValue];
     }
     _simpleRows += count;
     _batchRows += count;
     return chars;
 }
 - (NSUInteger)layoutParagraphAtPoint:(NSPoint *)point {
+    NshEditor *editor=self.editor;
+    if (!editor.blockGaps.count || !editor.lines) return [self placeParagraph:point];
+    NSRange body=self.paragraphGlyphRange;
+    NSUInteger at=body.location<self.layoutManager.numberOfGlyphs ?
+        [self.layoutManager characterIndexForGlyphAtIndex:body.location] : editor.string.length;
+    NSArray *gap=editor.blockGaps[@(nsh_lines_row(editor.lines,at))];
+    if (!gap || [editor hiddenAt:at]) return [self placeParagraph:point];
+    point->y+=[gap[1] doubleValue];
+    NSUInteger result=[self placeParagraph:point];
+    point->y+=[gap[2] doubleValue];
+    return result;
+}
+- (NSUInteger)placeParagraph:(NSPoint *)point {
     NSRange body = self.paragraphGlyphRange, sep = self.paragraphSeparatorGlyphRange;
     NshEditor *editor = self.editor;
     if (editor.hiddenRows.count && (body.length || sep.length) &&

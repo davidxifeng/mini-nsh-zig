@@ -2,7 +2,7 @@
 // synchronous edit ordering even when a mount is still waiting for the main
 // thread. Positions, edits and selections use UTF-16 throughout.
 import { computed as editorComputed, colorScheme } from "nsh";
-import { editorUpdate, editorSearch, editorStyle } from "nsh:rt";
+import { child as editorChild, editorUpdate, editorSearch, editorStyle } from "nsh:rt";
 
 function editorText(value) {
   return String(value ?? "").replace(/\r\n?/g,"\n");
@@ -248,6 +248,7 @@ export function Editor(props) {
       d.end = empty ? d.start : Math.max(d.start,moved(d.end));
     }
     const carry = folds.beforeEdit(edits);
+    const shiftBlocks=blocks?.carry(moved);
     buffer.patch(edits);
     const changed = previous !== buffer.value;
     if (record && changed && !adapter) {
@@ -258,6 +259,7 @@ export function Editor(props) {
     selection = next;
     if (!native) send({patch:edits.slice().reverse(),selection});
     carry?.();
+    shiftBlocks?.();
     if (changed) {
       adapter?.edited(edits,pasting);
       props.onChange?.({value:buffer.value});
@@ -284,6 +286,7 @@ export function Editor(props) {
     }
     send(next);
     carry?.();
+    blocks?.reset();
     if (query) refreshSearch();
     select(selection);
   }
@@ -383,6 +386,7 @@ export function Editor(props) {
       const [x,y,w,h,cw,ch,rowsHeight] = event.metrics;
       if (props.minRows || props.maxRows) natural.set(rowsHeight);
       adapter?.geometry(event.fragments,x,y);
+      if (event.blocks) blocks?.show(event.blocks,event.gutter,y,h);
       props.onScroll?.({zoomScale:1,offset:{x,y},size:{width:w,height:h},contentSize:{width:cw,height:ch}});
     } else if (event.command) run(event.command);
     else if (event.definition) requestDefinition("hover",event.definition.offset,event.definition.word);
@@ -405,8 +409,9 @@ export function Editor(props) {
     const rows = props.minRows || props.maxRows;
     const min = props.minRows || 1, max = Math.max(min, props.maxRows || Infinity);
     const height = Math.min(max*lineHeight(),Math.max(min*lineHeight(),natural())) + pad("Vertical")*2;
-    return {backgroundColor:props.styles?.content?.backgroundColor,...(rows ? {height} : style().height == null ? {flex:1} : {}),...style()};
+    return {...("blocks" in props?{overflow:"hidden"}:{}),backgroundColor:props.styles?.content?.backgroundColor,...(rows ? {height} : style().height == null ? {flex:1} : {}),...style()};
   });
+  let blocks;
   buffer.reset(editorText(props.value ?? props.defaultValue));
   adapter?.attach({send,buffer,setValue,select,primary,measureEditor});
   effect(() => {
@@ -426,7 +431,7 @@ export function Editor(props) {
       closerIndent:language.rule !== "diff" && editing.autoIndent,quotes:language.quotes,word:language.word,
       folding:props.folding !== false,
       numbers:props.lineNumbers !== false, guides:props.indentGuides !== false, highlightRow:props.activeLine !== false, parts, tab,
-      rich:!!adapter,metrics:!!(props.minRows || props.maxRows || props.onScroll),
+      hasBlocks:"blocks" in props,rich:!!adapter,metrics:!!(props.minRows || props.maxRows || props.onScroll || "blocks" in props),
       size: props.fontSize || 14, lineHeight:lineHeight(), family:props.fontFamily || "",
       readOnly:!!props.readOnly, placeholder:props.placeholder || "", wrap:!!props.softWrap,
       padX:pad("Horizontal"), padY:pad("Vertical"), color:style().color ?? props.styles?.content?.color ?? baseStyle()?.color
@@ -440,6 +445,7 @@ export function Editor(props) {
     send({pastEnd:beyond === false ? 0 : rows(beyond),surrounding:rows(props.cursorSurroundingLines)});
   });
   send(buffer.value);
+  if ("blocks" in props) blocks=editorBlocks(node,props,buffer,send);
   if ("value" in props) effect(() => setValue(props.value));
   if ("foldRanges" in props) effect(() => folds.provide(props.foldRanges));
   if ("search" in props) effect(() => search(props.search));
@@ -537,4 +543,89 @@ export function Editor(props) {
     });
   }
   return node;
+}
+
+// Blocks stay attached to the start (above) or end (below) of the logical
+// line. Geometry is native, while renderBlock and its lifetime stay in JS.
+function editorBlocks(node,props,buffer,send) {
+  let items=[],groups=new Map(),viewport,lastRows;
+  const visible=signal([]);
+  function publish() {
+    groups=new Map();
+    for (const item of items) {
+      const {line,height,above}=item;
+      let g=groups.get(line);
+      if (!g) groups.set(line,g={before:[],after:[],a:0,b:0});
+      if (above) {g.before.push(item);g.a+=height;}
+      else {g.after.push(item);g.b+=height;}
+    }
+    const rows=Array.from(groups,([line,g])=>[line,g.a,g.b]).sort((a,b)=>a[0]-b[0]);
+    if (lastRows && rows.length===lastRows.length && rows.every((r,i)=>r.every((v,k)=>v===lastRows[i][k]))) {
+      if (viewport) show(...viewport);
+    } else {
+      lastRows=rows;
+      viewport=null;
+      send({blocks:rows});
+    }
+  }
+  function reset() {
+    items=[];
+    for (const b of props.blocks??[]) {
+      const line=Math.min(buffer.lines.length-1,Math.max(0,Math.trunc(b.line)||0));
+      if (Number.isFinite(b.height) && b.height>0)
+        items.push({id:String(b.id),line,height:b.height,above:b.placement==="above"});
+    }
+    publish();
+  }
+  effect(reset);
+  each(node,()=>props.renderBlock?visible():[],v=>v.id,current=>{
+    const view=createView();
+    bindProp(view,"style",()=>{
+      const v=current();
+      return {position:"absolute",left:v.left,right:0,top:v.top,height:v.height,overflow:"hidden"};
+    });
+    const content=computed(()=>current().height+"/"+current().placement);
+    editorChild(view,()=>{
+      content();
+      const {id,line,height,placement}=untracked(current);
+      return props.renderBlock?.({id,line,height,placement});
+    },true);
+    return view;
+  },true);
+  return {
+    reset,
+    carry(moved) {
+      const changes=items.map(b=>{
+        const offset=b.above?buffer.lines[b.line]:(buffer.lines[b.line+1]??(buffer.value.length+1))-1;
+        return moved(offset,!b.above);
+      });
+      return ()=>{
+        let changed=false;
+        for (let i=0;i<items.length;i++) {
+          const line=buffer.row(changes[i]);
+          if (line!==items[i].line) {items[i].line=line;changed=true;}
+        }
+        if (changed) publish();
+      };
+    },
+    show
+  };
+  function show(boxes,left,y,h) {
+    viewport=[boxes,left,y,h];
+    const next=[],ids=new Set();
+    for (const [line,above,start] of boxes) {
+      const group=groups.get(line);
+      if (!group) continue;
+      let top=start-y;
+      for (const item of above?group.before:group.after) {
+        const {height,id}=item;
+        if (top<h && top+height>0 && !ids.has(id)) {
+          ids.add(id);
+          next.push({line,id,left,top,height,placement:above?"above":"below"});
+        }
+        top+=height;
+      }
+    }
+    visible.set(next);
+  }
 }

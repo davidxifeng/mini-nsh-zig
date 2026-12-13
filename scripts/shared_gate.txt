@@ -28,6 +28,7 @@ base/base-dock
 base/base-dock-render-handle
 base/base-dock-tab-scroll
 base/base-dock-toolbar
+base/base-editor-blocks
 base/base-editor-fonts
 base/base-editor-props
 base/base-emoji-picker

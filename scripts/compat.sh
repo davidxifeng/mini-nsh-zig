@@ -403,6 +403,11 @@ run_case tests/compat/RichImage.tsx --viewport 420x310 --editor 'rich {"expect":
   --press-id resize --press-id measure --expect-text 'at50 4' \
   --editor 'rich {"select":[0,1]}' --editor 'rich {"insert":"x"}' --expect-no-id figure \
   --editor 'rich {"expect":"x\ntail","key":"undo"}' --expect-id figure --expect-text Fig/a.png
+run_case tests/compat/EditorBlocks.tsx --editor 'doc {"batchRows":6}' --expect-text '0/280' \
+  --expect-text 'top 1' --expect-no-id bottom --expect-frame 'parent:top 0 20 240 20' \
+  --press-id prefix --expect-text '0/300' --expect-text 'top 1' --expect-frame 'parent:top 0 40 240 20' \
+  --press-id move --expect-no-id top --expect-text 'bottom 2' --expect-frame 'parent:bottom 0 20 240 20' \
+  --press-id unmount --expect-no-id bottom --expect-text '160/260'
 run_case tests/compat/EditorLines.tsx --viewport 340x300 \
   --editor 'lines {"lines":[1,2,3,4,5,6],"guides":[0,1,1,2,0,0],"activeLines":[1]}' \
   --editor 'wrap {"lines":[1,2],"guides":[1,0]}' --editor 'lines {"select":[3,3],"mark":"字\n"}' \

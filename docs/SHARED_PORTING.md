@@ -493,3 +493,7 @@ editor/state.rs::face_font scales the line height for enlarged decorations and d
 ### Offscreen editor interaction
 
 Read font family, point size and decorated spans from the visible TextKit attributes. Resolve a gutter press from the laid out line fragments and completion taps through the mounted suggestion list. Script typing uses the text input client, with one commit per Unicode scalar. Unconsumed Return, Tab, Shift-Tab and Backspace follow the editor's command path after key observers and shortcuts. The editor-props and editor-fonts scripts passed in both modes without changing first responder.
+
+### Editor blocks
+
+editor/display.rs anchors room to logical lines and editor/view.rs owns a keyed, visible subset. Carry UTF-16 anchors through edits. Share per-line gaps between the TextKit paragraph and batched paths, measure against actual first and last fragments, then binary search the resulting intervals when scrolling. App views mount by block ID. Short content reports its own height even when the native frame fills a taller viewport. EditorBlocks.tsx checks that prepending text keeps the mounted content, scrolling swaps owners and removing blocks restores the document height. The original editor-blocks case passed on both loaders, including hit isolation and all three caret positions.

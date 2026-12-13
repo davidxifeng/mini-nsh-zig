@@ -2026,6 +2026,10 @@ declare module "nsh/base" {
   export type EditorStyles = Partial<Record<"content" | "unnecessaryText" | "deprecatedText" | "gutter" |
     "definitionLink" | "foldMarker" | "foldPlaceholder" | "lineNumber" | "activeLineNumber" | "activeLine" | "indentGuide", import("nsh").TextStyle>>;
   export type EditorClasses = Partial<Record<keyof EditorStyles,string>>;
+  export type EditorBlockPlacement = "above" | "below";
+  export interface EditorBlock {
+    id:string; line:number; height:number; placement?:EditorBlockPlacement;
+  }
   export interface EditorProps extends Omit<ViewProps, "children" | "ref"|"onSelectionChange"> {
     /** NSH contextually types the mount callback with EditorRef. At teardown this runtime
      * also calls it with null. Guard the argument before dereferencing it. */
@@ -2040,6 +2044,8 @@ declare module "nsh/base" {
     fontFamily?: string;
     fontSize?: number;
     lineHeight?: number;
+    blocks?: readonly EditorBlock[];
+    renderBlock?: (block:EditorBlock) => JSX.Element;
     onDefinitionRequest?: (event: EditorDefinitionRequest) => void;
     onCodeActionRequest?: (event: EditorCodeActionRequest) => void;
     onHover?: (event: EditorHoverEvent) => void;

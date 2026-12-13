@@ -49,6 +49,8 @@ extern bool nsh_lines_edit(NshLines *,NSUInteger,NSUInteger,const unichar *,NSUI
 @property(nonatomic) NSRect lastViewport;
 @property(nonatomic) NSSize lastContent;
 @property(nonatomic) CGFloat naturalHeight, lastNatural;
+@property(nonatomic,copy) NSArray *blockRows, *blockBoxes;
+@property(nonatomic,copy) NSDictionary *blockGaps;
 @property(nonatomic,strong) NSMutableArray *queries;
 @property(nonatomic,strong) NshCompletionList *suggestions;
 @property(nonatomic,copy) NSString *ghost;
@@ -153,6 +155,7 @@ static NSRange editor_range(NSArray *pair, NSUInteger length) {
 @implementation NshEditor
 #include "editor_annotations.inc"
 #include "editor_lines.inc"
+#include "editor_blocks.inc"
 #include "editor_folds.inc"
 #include "editor_pointer.inc"
 #include "editor_pairs.inc"
@@ -500,7 +503,7 @@ static NSRange editor_range(NSArray *pair, NSUInteger length) {
     [s->dirtyEditors addObject:self];
     self.needsMetrics = YES;
     // An edit can move every following character offset at identical bounds.
-    if (self.richGeometry) self.lastViewport = NSZeroRect;
+    if (self.richGeometry || self.blockRows.count) self.lastViewport = NSZeroRect;
 }
 - (void)layoutEditor {
     [self updateGutter];
@@ -535,8 +538,16 @@ static NSRange editor_range(NSArray *pair, NSUInteger length) {
     self.lastViewport = clip.bounds;
     self.lastContent = content;
     self.lastNatural = self.naturalHeight;
+    // A short document can be smaller than its clip view. Its frame
+    // stays large enough for clicks below the last row.
+    CGFloat beyond = nsh_editor_past_end(self.pastEnd,size.height,self.defaultParagraphStyle.minimumLineHeight);
+    content.height = self.naturalHeight+2*self.textContainerInset.height+beyond;
     NSArray *metrics = @[@(p.x),@(p.y),@(size.width+self.gutter.frame.size.width),@(size.height),
                          @(content.width+self.gutter.frame.size.width),@(content.height),@(self.naturalHeight)];
+    if (self.blockRows) {
+        [self send:@{@"metrics":metrics,@"blocks":[self blocksIn:clip.bounds],@"gutter":@(self.gutter.frame.size.width)}];
+        return;
+    }
     if (!self.richGeometry) { [self send:@{@"metrics":metrics}]; return; }
     // Keep synchronous rich document hit testing on the JS thread. Send
     // only glyph positions in the visible fragments, in content points.
@@ -662,6 +673,7 @@ static NSRange editor_range(NSArray *pair, NSUInteger length) {
             NSUInteger end = nsh_lines_start(self.lines,[self.foldHeaders indexLessThanIndex:nsh_lines_count(self.lines)-1]+1)-1;
             self.naturalHeight = ceil(NSMaxY([self caretRect:end])-self.textContainerOrigin.y);
         } else self.naturalHeight = ceil(MAX(NSMaxY(used),NSMaxY(manager.extraLineFragmentRect)));
+        if (self.blockRows) self.naturalHeight=[self layoutBlocks:self.naturalHeight];
         NSSize area = clip.bounds.size;
         CGFloat width = self.wrapLines ? area.width : MAX(area.width,ceil(NSMaxX(used))+2*self.textContainerInset.width);
         CGFloat beyond = nsh_editor_past_end(self.pastEnd,area.height,self.defaultParagraphStyle.minimumLineHeight);
@@ -737,7 +749,7 @@ static NSRange editor_range(NSArray *pair, NSUInteger length) {
     self.guides = [spec[@"guides"] boolValue];
     self.highlightRow = [spec[@"highlightRow"] boolValue];
     self.parts = spec[@"parts"];
-    if (self.numbers || self.guides || self.highlightRow || self.folding) {
+    if (self.numbers || self.guides || self.highlightRow || self.folding || [spec[@"hasBlocks"] boolValue]) {
         if (!self.lines) {
             self.lines = nsh_lines_create();
             [self indexRange:NSMakeRange(0,self.string.length) removed:0];
@@ -783,6 +795,7 @@ static NSRange editor_range(NSArray *pair, NSUInteger length) {
     }
     if (cmd[@"link"]) [self presentLink:cmd[@"link"]];
     if (cmd[@"config"]) [self configure:cmd[@"config"]];
+    if (cmd[@"blocks"]) [self setBlocks:cmd[@"blocks"]];
     if (cmd[@"foldStarts"]) {
         NSMutableIndexSet *starts = nil;
         if ([cmd[@"foldStarts"] isKindOfClass:NSArray.class]) {
