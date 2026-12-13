@@ -155,6 +155,7 @@ void taffy_compute_layout(
     TaffyNodeId root,
     float avail_w,
     float avail_h,
+    float pixel_ratio,
     TaffyMeasureFn measure_fn,
     void* userdata
 );

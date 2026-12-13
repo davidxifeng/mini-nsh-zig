@@ -1283,6 +1283,8 @@ pub const Core = struct {
         if (self.pixel_ratio == ratio or !(ratio > 0) or !std.math.isFinite(ratio)) return;
         const old = self.pixel_ratio;
         self.pixel_ratio = ratio;
+        self.taffy.pixel_ratio = ratio;
+        self.layout_dirty = true;
         if (self.pixel_signal) |sig| sig.set(ratio);
         const store = self.assets orelse return;
         for (self.slots.items) |*slot| {

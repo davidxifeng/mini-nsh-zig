@@ -1,3 +1,4 @@
+mod frames;
 mod grid;
 mod text_case;
 use std::ffi::c_void;
@@ -8,7 +9,9 @@ use taffy::{
 };
 
 pub struct TaffyTreeHandle {
-    tree: TaffyTree<Option<u64>>,
+    tree: TaffyTree<frames::Context>,
+    pass: u64,
+    ratio: f32,
 }
 
 #[repr(C)]
@@ -54,7 +57,7 @@ pub struct TaffyStyle {
 }
 
 #[repr(C)]
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Default)]
 pub struct TaffyLayout {
     pub x: f32,
     pub y: f32,
@@ -272,9 +275,9 @@ fn from_node_id(id: NodeId) -> u64 {
 
 #[unsafe(no_mangle)]
 pub extern "C" fn taffy_new() -> *mut TaffyTreeHandle {
-    Box::into_raw(Box::new(TaffyTreeHandle {
-        tree: TaffyTree::new(),
-    }))
+    let mut tree = TaffyTree::new();
+    tree.disable_rounding();
+    Box::into_raw(Box::new(TaffyTreeHandle { tree, pass: 1, ratio: 1.0 }))
 }
 
 #[unsafe(no_mangle)]
@@ -304,7 +307,7 @@ pub unsafe extern "C" fn taffy_new_leaf(
     };
     let id = handle
         .tree
-        .new_leaf_with_context(st, ctx)
+        .new_leaf_with_context(st, frames::Context::new(ctx))
         .expect("taffy_new_leaf");
     from_node_id(id)
 }
@@ -317,7 +320,9 @@ pub unsafe extern "C" fn taffy_set_style(
 ) {
     let handle = unsafe { &mut *tree };
     let st = to_style(unsafe { &*style });
-    let _ = handle.tree.set_style(to_node_id(node), st);
+    let id = to_node_id(node);
+    let _ = handle.tree.set_style(id, st);
+    handle.invalidate_ancestors(id);
 }
 
 #[unsafe(no_mangle)]
@@ -334,19 +339,28 @@ pub unsafe extern "C" fn taffy_set_children(
         unsafe { std::slice::from_raw_parts(children, len) }
     };
     let nodes: Vec<NodeId> = slice.iter().copied().map(to_node_id).collect();
-    let _ = handle.tree.set_children(to_node_id(parent), &nodes);
+    let id = to_node_id(parent);
+    let _ = handle.tree.set_children(id, &nodes);
+    handle.invalidate_ancestors(id);
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn taffy_mark_dirty(tree: *mut TaffyTreeHandle, node: u64) {
     let handle = unsafe { &mut *tree };
-    let _ = handle.tree.mark_dirty(to_node_id(node));
+    let id = to_node_id(node);
+    let _ = handle.tree.mark_dirty(id);
+    handle.invalidate_ancestors(id);
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn taffy_remove(tree: *mut TaffyTreeHandle, node: u64) {
     let handle = unsafe { &mut *tree };
-    let _ = handle.tree.remove(to_node_id(node));
+    let id = to_node_id(node);
+    let parent = handle.tree.parent(id);
+    let _ = handle.tree.remove(id);
+    if let Some(parent) = parent {
+        handle.invalidate_ancestors(parent);
+    }
 }
 
 #[unsafe(no_mangle)]
@@ -355,6 +369,7 @@ pub unsafe extern "C" fn taffy_compute_layout(
     root: u64,
     avail_w: f32,
     avail_h: f32,
+    pixel_ratio: f32,
     measure_fn: TaffyMeasureFn,
     userdata: *mut c_void,
 ) {
@@ -369,7 +384,7 @@ pub unsafe extern "C" fn taffy_compute_layout(
         to_node_id(root),
         avail,
         |inputs, _node_id, node_context, style| {
-            let Some(Some(ctx)) = node_context else {
+            let Some(ctx) = node_context.and_then(|c| c.measure) else {
                 if avail_h.is_infinite() {
                     // A shrink-wrapped box still has its own dimensions,
                     // padding and minimums when the parent is indefinite.
@@ -408,7 +423,7 @@ pub unsafe extern "C" fn taffy_compute_layout(
                 };
                 let out = cb(
                     userdata,
-                    *ctx,
+                    ctx,
                     known.width.unwrap_or(0.0),
                     u8::from(known.width.is_some()),
                     known.height.unwrap_or(0.0),
@@ -425,6 +440,7 @@ pub unsafe extern "C" fn taffy_compute_layout(
             })
         },
     );
+    handle.snap(to_node_id(root), pixel_ratio);
 }
 
 #[unsafe(no_mangle)]
@@ -434,10 +450,7 @@ pub unsafe extern "C" fn taffy_get_padding(
     out: *mut [f32; 4],
 ) {
     let handle = unsafe { &*tree };
-    if let Ok(layout) = handle.tree.layout(to_node_id(node)) {
-        let p = layout.padding;
-        unsafe { *out = [p.top, p.right, p.bottom, p.left] };
-    }
+    unsafe { *out = handle.padding(to_node_id(node)) };
 }
 
 #[unsafe(no_mangle)]
@@ -446,20 +459,7 @@ pub unsafe extern "C" fn taffy_get_layout(
     node: u64,
 ) -> TaffyLayout {
     let handle = unsafe { &*tree };
-    match handle.tree.layout(to_node_id(node)) {
-        Ok(l) => TaffyLayout {
-            x: l.location.x,
-            y: l.location.y,
-            width: l.size.width,
-            height: l.size.height,
-        },
-        Err(_) => TaffyLayout {
-            x: 0.0,
-            y: 0.0,
-            width: 0.0,
-            height: 0.0,
-        },
-    }
+    handle.tree.get_node_context(to_node_id(node)).map(|c| c.frame.get()).unwrap_or_default()
 }
 
 #[cfg(target_os = "macos")]

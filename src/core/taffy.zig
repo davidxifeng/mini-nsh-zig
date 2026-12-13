@@ -96,6 +96,7 @@ extern fn taffy_compute_layout(
     root: TaffyNodeId,
     avail_w: f32,
     avail_h: f32,
+    pixel_ratio: f32,
     measure_fn: ?TaffyMeasureFn,
     userdata: ?*anyopaque,
 ) void;
@@ -139,6 +140,7 @@ fn measureTrampoline(
 
 pub const TaffyTree = struct {
     handle: *TaffyTreeHandle,
+    pixel_ratio: f32 = 1,
 
     pub fn init() TaffyTree {
         return .{ .handle = taffy_new().? };
@@ -191,7 +193,7 @@ pub const TaffyTree = struct {
         cb: MeasureCallback,
     ) void {
         var tctx = MeasureTrampolineCtx{ .ctx = ctx, .cb = cb };
-        taffy_compute_layout(self.handle, root, avail_w, avail_h, measureTrampoline, &tctx);
+        taffy_compute_layout(self.handle, root, avail_w, avail_h, self.pixel_ratio, measureTrampoline, &tctx);
     }
 
     pub fn getPadding(self: *const TaffyTree, node: TaffyNodeId) [4]f32 {
@@ -279,4 +281,37 @@ fn toTaffyStyle(s: ops.Style) TaffyStyle {
         .gap_w = .{ .kind = TAFFY_DIM_LENGTH, .value = s.gap_w },
         .gap_h = .{ .kind = TAFFY_DIM_LENGTH, .value = s.gap_h },
     };
+}
+
+test "snap live boxes after dropping the last absolute child and changing scale" {
+    const std = @import("std");
+    const measure = struct {
+        fn unused(_: *anyopaque, _: u64, _: ?f32, _: ?f32, _: ?f32) mount.Size {
+            unreachable;
+        }
+    }.unused;
+    var tree = TaffyTree.init();
+    defer tree.deinit();
+    const root = tree.newLeaf(.{ .width = .{ .px = 100 }, .height = .{ .px = 100 } }, 1, false);
+    const holder = tree.newLeaf(.{ .position = .absolute, .width = .{ .px = 60 }, .height = .{ .px = 25 } }, 2, false);
+    const thin = ops.Style{ .height = .{ .px = 0.25 }, .width = .{ .px = 16.5 }, .position = .absolute };
+    const item = tree.newLeaf(thin, 3, false);
+    tree.setChildren(root, &.{holder});
+    tree.setChildren(holder, &.{item});
+    tree.computeLayout(root, 100, 100, &tree, measure);
+    try std.testing.expectEqual(@as(f32, 1), tree.getLayout(item).h);
+    tree.remove(item);
+    tree.setChildren(holder, &.{});
+    tree.computeLayout(root, 100, 100, &tree, measure);
+    const next = tree.newLeaf(thin, 4, false);
+    tree.setChildren(holder, &.{next});
+    tree.pixel_ratio = 2;
+    tree.computeLayout(root, 100, 100, &tree, measure);
+    try std.testing.expectEqual(@as(f32, 0.5), tree.getLayout(next).h);
+    try std.testing.expectEqual(@as(f32, 16.5), tree.getLayout(next).w);
+    var changed = thin;
+    changed.width = .{ .px = 27 };
+    tree.setStyle(next, changed);
+    tree.computeLayout(root, 100, 100, &tree, measure);
+    try std.testing.expectEqual(@as(f32, 27), tree.getLayout(next).w);
 }

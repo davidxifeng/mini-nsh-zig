@@ -628,7 +628,7 @@ pub const Engine = struct {
             next.core.setAccessibility(self.engine.core.accessibilityFlags());
             next.core.modality = self.engine.core.modality;
             next.core.device.current = self.engine.core.device.current;
-            next.core.pixel_ratio = self.engine.core.pixel_ratio;
+            next.core.setPixelRatio(self.engine.core.pixel_ratio);
             next.core.perf.current = self.engine.core.perf.current;
             next.core.perf.begin();
             next.core.titlebar_inset = driver.core.titlebar_inset;
