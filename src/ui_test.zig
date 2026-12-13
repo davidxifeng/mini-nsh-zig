@@ -773,7 +773,7 @@ pub const Plan = struct {
                         const text = std.mem.cutPrefix(u8, target, "text:");
                         const selector = text orelse std.mem.cutPrefix(u8, target, "id:") orelse target;
                         const node = try find(&eng.core, selector, false, text == null) orelse return error.TestTargetMissing;
-                        if (text != null and phase == .start) named_target = node;
+                        if ((text != null or std.mem.startsWith(u8, target, "label:")) and phase == .start) named_target = node;
                         var rect: [6]f32 = undefined;
                         if (!eng.core.measureFrame(node, &rect)) return error.MissingFrame;
                         root = eng.core.windowRoot(eng.core.getNode(node).?);
@@ -1255,6 +1255,14 @@ fn viewField(tree: *const core.Core, surface: *macos.MacosBackend, id: ops.NodeI
     const n = tree.getNode(id) orelse return error.TestTargetMissing;
     const ax = n.access.effective();
     const eq = std.mem.eql;
+    if (eq(u8, name, "contentOffset") and (n.tag == .scroll or n.tag == .list)) {
+        var writer = std.Io.Writer.fixed(buf);
+        if (n.zoom_state) |state| if (state.view.x != 0) {
+            try writer.print("x={d} ", .{state.view.x});
+        };
+        if (n.scroll_y != 0 or (n.requested_y != null and !n.scroll_flags.horizontal)) try writer.print("y={d} ", .{n.scroll_y});
+        return std.mem.trimEnd(u8, writer.buffered(), " ");
+    }
     if (eq(u8, name, "role")) {
         const names = [_][]const u8{ "none", "button", "header", "tab", "image", "text", "link", "checkbox", "radio", "group", "switch", "listbox", "option", "region", "navigation", "tree", "treeitem", "menuitemcheckbox", "menuitemradio", "dialog", "alertdialog", "textbox", "tabpanel", "status", "toolbar", "radiogroup", "tablist", "slider", "menu", "menuitem", "combobox", "spinbutton", "alert", "progressbar", "grid", "row", "cell" };
         if (ax.role != 0) return names[ax.role];

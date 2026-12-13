@@ -123,7 +123,7 @@ def view_action(step, op, value):
 def translate(step):
     # Exactly one CLI action for each step. Upstream 'expect' waits for
     # asynchronous text, 'absent' checks immediately and 'wait' uses VM time.
-    op, _, value = step["text"].partition(" ")
+    op, _, value = step.get("macos", step["text"]).partition(" ")
     if op == "expect" and value:
         return "--await-text", "1500 " + value
     if op == "event" and (hover := re.fullmatch(r"id:(\S+) onMouse(Enter|Leave)", value)):
@@ -153,6 +153,8 @@ def translate(step):
         return "--press-target", re.sub(r'(^|:)id:', r'\1', value)
     if op == "frame" and value:
         return "--expect-frame", value
+    if op == "scroll" and (scroll := re.fullmatch(r"id:(\S+) 0 (\d+(?:\.\d+)?)", value)):
+        return "--scroll-id", f"{scroll[1]} {scroll[2]}"
     if op == "touch" and (value == "end" or re.fullmatch(r"(?:start (?:text|id|label):\S+|move) -?\d+ -?\d+", value)):
         return "--touch", value
     if op == "tray" and re.fullmatch(r"click(?: -?\d+ -?\d+ \d+ \d+)?", value):
@@ -199,7 +201,7 @@ def outcome(row, result, limit=None):
         step["status"] = "pass"
         if step["assertion"]:
             step["observed"] = ("absent" if step["text"].startswith(("absent ", "noprop ", "nostyle "))
-                                else step["text"].partition(" ")[2])
+                                else step.get("macos", step["text"]).partition(" ")[2])
 
 
 def replay(binary, domain, suite, case, loaders, full=False, shared=False):

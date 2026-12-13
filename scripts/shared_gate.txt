@@ -14,6 +14,7 @@ base/base-nav-transition
 base/base-radio
 base/base-resizable
 base/base-rich-editor-paste-hooks
+base/base-scrollbar
 base/base-switch
 base/base-tabs
 base/base-tabs-orientation

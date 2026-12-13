@@ -49,6 +49,7 @@ pub fn compileLocated(alloc: std.mem.Allocator, src: []const u8, offset: *usize,
     errdefer out.deinit(alloc);
     try out.appendSlice(alloc, "import * as __rt from \"nsh:rt\";\n");
     if (p.has_tooltips) try out.appendSlice(alloc, "import { __tooltip as __nsh_tooltip } from \"nsh/base\";\n");
+    if (p.themed_scroll) try out.appendSlice(alloc, "import \"nsh/base\";\n");
     if (p.has_class_lists) try out.appendSlice(alloc, @embedFile("../js/classes.js"));
     if (p.inline_expressions != 0) try out.appendSlice(alloc, @embedFile("inline_text.js"));
     if (p.has_viewability) try out.appendSlice(alloc, @embedFile("viewability.js"));
@@ -136,6 +137,7 @@ const Parser = struct {
     has_viewability: bool = false,
     has_refs: bool = false,
     has_tooltips: bool = false,
+    themed_scroll: bool = false,
     has_class_lists: bool = false,
     text_expr: bool = false,
     inline_expressions: u32 = 0,
@@ -1432,6 +1434,18 @@ const Parser = struct {
             }
             try out.print(self.alloc, "(() => {{\n  const _el{d} = __rt.element(\"{s}\");\n", .{ id, prim });
 
+            var bar: ?[]const u8 = null;
+            var horizontal: []const u8 = "false";
+            if (scroll) {
+                if (has_spread) self.themed_scroll = true;
+                for (attrs.items) |attr| {
+                    if (std.mem.eql(u8, attr.name, "horizontal")) horizontal = attr.value_expr;
+                    if (std.mem.eql(u8, attr.name, "scrollbar")) {
+                        bar = attr.value_expr;
+                        if (!std.mem.eql(u8, bar.?, "true") and !std.mem.eql(u8, bar.?, "false")) self.themed_scroll = true;
+                    }
+                }
+            }
             if (has_spread) {
                 if (styled) try out.print(self.alloc, "  const _el{d} = ", .{target_id.?});
                 self.has_class_lists = true;
@@ -1448,6 +1462,7 @@ const Parser = struct {
                 if (has_class_list) try self.emitClasses(out, id, attrs.items);
                 for (attrs.items) |attr| {
                     if (has_class_list and isClassAttr(attr.name)) continue;
+                    if (scroll and std.mem.eql(u8, attr.name, "scrollbar") and !std.mem.eql(u8, attr.value_expr, "false")) continue;
                     if (styled) {
                         if (scrollPart(attr.name)) |part| {
                             var inner = attr;
@@ -1464,6 +1479,12 @@ const Parser = struct {
                 }
             }
 
+            if (scroll and !has_spread and !std.mem.eql(u8, bar orelse "", "false")) {
+                if (bar == null and std.mem.eql(u8, horizontal, "false"))
+                    try out.print(self.alloc, "  __rt.scrollbars(_el{d});\n", .{id})
+                else
+                    try out.print(self.alloc, "  __rt.scrollbars(_el{d}, {{get scrollbar(){{return ({s})}}, get horizontal(){{return ({s})}}}});\n", .{ id, bar orelse "true", horizontal });
+            }
             if (std.mem.eql(u8, tag_name, "Text")) {
                 try self.emitParagraph(id, children.items, out);
             } else {

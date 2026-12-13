@@ -1167,7 +1167,7 @@ static void insert_host(NshMacSurface* surface, uint32_t parent_id, NshHostView 
     if (surface->selection) selection_changed(surface,child);
     // A zIndex change only reorders siblings. Keep the same attached
     // views so AppKit retains the field editor and first responder.
-    NSView *container = parent.scrollContainer ?: (NSView *)parent;
+    NSView *container = child.tagKind == 13 ? parent : (parent.scrollContainer ?: (NSView *)parent);
     if (child.superview == container && child.tagKind != 5 && child.tagKind != 10 && !is_dialog(child)) {
         NSView *before = has_before ? surface->views[@(before_id)] : nil;
         if (before.superview != container) before = nil;

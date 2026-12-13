@@ -22,7 +22,7 @@ def negative(name, before, after, expected):
     suite = suites[domain]
     case = deepcopy(suite["cases"][key])
     changed = next(s for s in case["steps"] if s["text"] == before)
-    changed["text"] = after
+    changed["macos" if "macos" in changed else "text"] = after
     results = run(args.bin.resolve(), root / domain, suite, case, LOADERS, False)
     assert [r["loader"] for r in results] == list(LOADERS)
     for row in results:
@@ -39,3 +39,5 @@ negative("base/base-nav-transition", "expect Heard: start false", "expect Heard:
 negative("base/base-nav-stack", "expect Depth: 1", "unknown action", "blocked")
 negative("events/events-pointer", "event id:action onAccessibilityAction actionName=activate",
          "event id:action onAccessibilityAction actionName=undeclared", "fail")
+negative("base/base-scrollbar", "style label:Feed pointerEvents box-none",
+         "style label:Feed pointerEvents box-none", "fail")

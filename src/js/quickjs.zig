@@ -1412,6 +1412,7 @@ pub const QuickJsRuntime = struct {
             10 => .popup,
             11 => .editor,
             12 => .span,
+            13 => .viewport,
             else => .view,
         };
         self.core.pushOp(.{ .create = .{ .id = id, .tag = tag } }) catch {};

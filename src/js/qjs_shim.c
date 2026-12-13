@@ -88,6 +88,7 @@ struct NshQjsRuntime {
     JSValue picker;
     struct CanvasRecorder *recording;
     JSValue keymap, gpu, resource, images, log_formatter;
+    JSValue mount_scrollbars;
     JSValue splitter_handlers, scroll_handlers, scroll_observers, legacy_scroll_handlers, layout_handlers, component_event_handlers, ready_handlers, animation_replies, animate_style, animate_uniforms, animate_layout, animated_views;
     JSValue host_fields;
     JSValue image_handlers[4];
@@ -1427,6 +1428,7 @@ static JSValue js_rt_element(JSContext* ctx, JSValue this_val, int argc, JSValue
             else if (strcmp(s, "input") == 0) tag = 2;
             else if (strcmp(s, "editor") == 0) tag = 11;
             else if (strcmp(s, "span") == 0) tag = 12;
+            else if (strcmp(s, "viewport") == 0) tag = 13;
             else if (strcmp(s, "scroll") == 0) tag = 3;
             else if (strcmp(s, "image") == 0) tag = 4;
             else if (strcmp(s, "overlay") == 0) tag = 5;
@@ -2315,6 +2317,19 @@ fail:
 
 // A static field takes the ordinary one-shot path. A getter subscribes just
 // its own binding. Never invoke a children getter to enumerate host props.
+// Apps with plain Scroll nodes need not load the base component module.
+// Once installed, the factory attaches in the current reactive owner.
+static JSValue js_rt_scrollbars(JSContext* ctx, JSValue self, int argc, JSValue* argv) {
+    NshQjsRuntime *rt = get_rt(ctx);
+    if (argc && JS_IsFunction(ctx,argv[0])) {
+        JS_FreeValue(ctx,rt->mount_scrollbars);
+        rt->mount_scrollbars = JS_DupValue(ctx,argv[0]);
+        return JS_UNDEFINED;
+    }
+    if (JS_IsUndefined(rt->mount_scrollbars)) return JS_UNDEFINED;
+    return JS_Call(ctx,rt->mount_scrollbars,JS_UNDEFINED,argc,argv);
+}
+
 static JSValue js_rt_spread(JSContext* ctx, JSValue self, int argc, JSValue* argv) {
     bool scroll = argc > 2 && JS_IsString(argv[2]);
     JSValue content = scroll ? argv[0] : JS_UNDEFINED;
@@ -2330,7 +2345,7 @@ static JSValue js_rt_spread(JSContext* ctx, JSValue self, int argc, JSValue* arg
         JSAtom atom = names[i].atom;
         const char* name = JS_AtomToCString(ctx, atom);
         if (!name) { result = JS_EXCEPTION; break; }
-        bool skip = !strcmp(name, "children");
+        bool skip = !strcmp(name, "children") || (scroll && !strcmp(name,"scrollbar"));
         bool ref = !strcmp(name, "ref");
         int part = scroll && !strcmp(name, "contentClass") ? 2 :
                    scroll && !strcmp(name, "contentStyle") ? 3 : 0;
@@ -2371,7 +2386,13 @@ static JSValue js_rt_spread(JSContext* ctx, JSValue self, int argc, JSValue* arg
         result = JS_UNDEFINED;
     }
     JS_FreePropertyEnum(ctx, names, count);
-    return JS_IsException(result) ? result : JS_DupValue(ctx, content);
+    if (scroll && !JS_IsException(result)) {
+        JS_FreeValue(ctx,result);
+        result = js_rt_scrollbars(ctx,JS_UNDEFINED,2,argv);
+    }
+    if (JS_IsException(result)) return result;
+    JS_FreeValue(ctx,result);
+    return JS_DupValue(ctx, content);
 }
 
 static JSValue js_rt_bind_text_cb(JSContext* ctx, JSValue this_val, int argc, JSValue* argv, int magic, JSValue* func_data) {
@@ -3202,6 +3223,7 @@ static const JSCFunctionListEntry nsh_rt_module_funcs[] = {
     JS_CFUNC_DEF("template", 1, js_rt_template),
     JS_CFUNC_DEF("clone", 1, js_rt_clone),
     JS_CFUNC_DEF("element", 1, js_rt_element),
+    JS_CFUNC_DEF("scrollbars", 2, js_rt_scrollbars),
     JS_CFUNC_DEF("insert", 3, js_rt_insert),
     JS_CFUNC_DEF("prop", 3, js_rt_prop),
     JS_CFUNC_DEF("bindProp", 3, js_rt_bind_prop),
@@ -3390,6 +3412,7 @@ NshQjsRuntime* qjs_rt_create(const NshJsHostCallbacks* cbs, void* userdata, size
     for (int i = 0; i < NshPointerPhaseCount; i++) rt->touch_handlers[i] = JS_UNDEFINED;
     for (int i = 0; i < NshInputEventCount; i++) rt->input_events[i] = JS_UNDEFINED;
     rt->host_fields = JS_UNDEFINED;
+    rt->mount_scrollbars = JS_UNDEFINED;
     rt->shell_handler = rt->popup_handler = rt->menu_handler = rt->splitter_handlers = rt->scroll_handlers = rt->scroll_observers = rt->legacy_scroll_handlers = rt->animate_uniforms = rt->animate_layout = rt->animate_style = rt->animated_views = rt->animation_replies = rt->touch_dispatch = rt->component_event_handlers = rt->ready_handlers = rt->layout_handlers = rt->keymap = rt->gpu = JS_UNDEFINED;
     rt->cbs = *cbs;
     rt->userdata = userdata;
@@ -3496,6 +3519,7 @@ void qjs_rt_destroy(NshQjsRuntime* rt) {
     JS_FreeValue(rt->ctx, rt->component_event_handlers);
     JS_FreeValue(rt->ctx, rt->ready_handlers);
     JS_FreeValue(rt->ctx, rt->scroll_handlers);
+    JS_FreeValue(rt->ctx, rt->mount_scrollbars);
     JS_FreeValue(rt->ctx, rt->scroll_observers);
     JS_FreeValue(rt->ctx, rt->legacy_scroll_handlers);
     JS_FreeValue(rt->ctx, rt->layout_handlers);

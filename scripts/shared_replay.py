@@ -22,6 +22,16 @@ EXCLUSIONS = {
     "modules/mod-desktop": ("expect Desktop: false", "requires a non-desktop host without windows"),
     "modules/mod-device": ("expect Platform: ios", "requires iOS phone identity and platform selection"),
 }
+# Keep both expectations in every result. Only the desktop branch of the
+# upstream implementation can justify a macOS-specific assertion.
+PLATFORM_ASSERTIONS = {
+    "base/base-scrollbar": {
+        f"style label:{label} pointerEvents box-none": (
+            f"style label:{label} pointerEvents auto",
+            "nsh-base/src/scrollbar.rs::Scrollbar uses PointerEvents::Auto on desktop so the track accepts clicks",
+        ) for label in ("Pages", "Feed")
+    },
+}
 # Static dependency hints complement the original covers. They never mark a script as tested.
 RELATED = {
     "focus": ("key", "type", "onFocus", "onBlur", "onKeyDown", "onKeyUp"),
@@ -57,6 +67,11 @@ def inventory(root):
             for claim in case["covers"]:
                 module, _, binding = claim["text"][7:].partition(" ")
                 deps.add(module.strip("[]") + "." + binding)
+            for original, (expected, reason) in PLATFORM_ASSERTIONS.get(name, {}).items():
+                matched = [s for s in case["steps"] if s["text"] == original]
+                if len(matched) != 1 or original.split()[0] not in ASSERTIONS:
+                    raise ValueError(f"review platform expectation in {name}: {original}")
+                matched[0].update(macos=expected, platform_reason=reason)
             instructions = set()
             unsupported = []
             for step in case["steps"]:
@@ -120,6 +135,7 @@ def main():
     parser.add_argument("--case", action="append", help="domain/case, shell wildcards accepted")
     parser.add_argument("--dependency", action="append", help="e.g. nsh.View or @focus")
     parser.add_argument("--gallery", action="store_true")
+    parser.add_argument("--original", action="store_true", help="run the unadapted phone assertions for comparison")
     parser.add_argument("--gate", action="store_true", help="require the committed regression set")
     parser.add_argument("--loader", choices=LOADERS)
     parser.add_argument("--jobs", type=int, default=3)
@@ -129,10 +145,15 @@ def main():
     root = args.root.resolve() / "tests/compat/cases"
     binary = args.bin.resolve(strict=True)
     suites, index = inventory(root)
+    if args.original:
+        for suite in suites.values():
+            for case in suite["cases"].values():
+                for step in case["steps"]:
+                    step.pop("macos", None)
     names = [c["id"] for s in suites.values() for c in s["cases"].values()]
     selected = set()
     if args.gate:
-        if args.gallery or args.loader or args.case or args.dependency:
+        if args.gallery or args.loader or args.case or args.dependency or args.original:
             parser.error("the gate always runs every recorded case through both loaders")
         selected = set(Path(__file__).with_name("shared_gate.txt").read_text().split())
         if not selected or selected - set(names) or selected.intersection(EXCLUSIONS):
@@ -176,6 +197,7 @@ def main():
     with ThreadPoolExecutor(args.jobs) as pool:
         for rows in pool.map(execute, cases):
             for row in rows:
+                row["platform_assertions"] = [s["line"] for s in row["steps"] if "macos" in s]
                 row["step_counts"] = dict(Counter(s["status"] for s in row["steps"]))
                 row["assertion_counts"] = dict(Counter(s["status"] for s in row["steps"] if s["assertion"]))
                 report["results"].append(row)

@@ -845,6 +845,7 @@ declare module "nsh" {
     uris: string[];
   }
   export interface InputProps extends CommonProps<InputStyle, InputRef> {
+    scrollbar?: boolean | import("nsh/base").ScrollbarTheme;
     multiline?: boolean;
     autoCorrect?: boolean;
     /** Keyboard hints for platforms with a configurable software keyboard. */
@@ -866,7 +867,7 @@ declare module "nsh" {
   type ScrollListener = (event: ScrollEvent) => void;
   export interface ScrollProps<Handler = ScrollListener | ScrollHandler> extends CommonProps<ViewStyle, ScrollRef> {
     horizontal?: boolean;
-    scrollbar?: boolean;
+    scrollbar?: boolean | import("nsh/base").ScrollbarTheme;
     children?: JSX.Element;
     minimumZoomScale?: number;
     maximumZoomScale?: number;
@@ -1630,7 +1631,15 @@ declare module "nsh/base" {
     thumbClass?: string;
     thumbStyle?: Style;
   }
+  export interface ScrollbarLook {
+    class?:string; style?:Style; thumbClass?:string; thumbStyle?:Style; accessibilityLabel?:string;
+  }
+  export interface ScrollbarTheme {
+    vertical?: ScrollbarLook; horizontal?: ScrollbarLook;
+    mode?: ScrollbarProps["mode"]; motion?: ScrollbarMotion; minThumbLength?: number;
+  }
   export function Scrollbar(props: ScrollbarProps): JSX.Element;
+  export namespace Scrollbar { function setTheme(theme: ScrollbarTheme | null): void; }
   export interface LinkProps extends ControlProps {
     href?: string;
     title?: string;

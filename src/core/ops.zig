@@ -25,6 +25,7 @@ pub const Tag = enum(u8) {
     alert_dialog = 9,
     popup = 10,
     editor = 11,
+    viewport = 13, // Locally fixed child, outside a scroll document or input editor.
     span = 12, // Logical range inside a Text, without a platform view or Taffy box.
 
     pub fn isOverlay(self: Tag) bool {

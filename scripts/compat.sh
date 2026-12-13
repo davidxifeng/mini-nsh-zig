@@ -1355,6 +1355,11 @@ run_case tests/compat/NavStack.tsx --viewport 900x400 --expect-text 'home:0=0' -
 run_case tests/compat/Scrollbar.tsx --viewport 320x240 --expect-text initial --expect-frame 'bar 0 90 200 10' \
   --touch 'start 100 95' --expect-text 'x=150' --touch 'move 160 95' --touch end --expect-text 'x=300' \
   --expect-layer 'strip offsetX 300'
+run_case tests/compat/ScrollbarTheme.tsx --viewport 320x320 --expect-frame 'label:Rail 290 0 10 200' \
+  --touch 'start 295 8' --touch 'move 295 84' --touch end --expect-layer 'pages offsetY 400' \
+  --touch 'start 295 190' --touch end --expect-layer 'pages offsetY 800' \
+  --press-id reset --expect-no-id label:Rail --press-id install --expect-frame 'label:Rail 290 0 10 200' \
+  --touch 'start 295 100' --touch end --expect-layer 'pages offsetY 400'
 run_case tests/compat/HorizontalScroll.tsx --viewport 320x240 --expect-text initial --press-id jump --expect-text "300/500" --expect-layer "strip offsetX 300" \
   --zoom-id "strip pan -80 0" --expect-text "220/500" --press-id shrink --expect-layer "strip offsetX 0"
 run_case tests/compat/Zoom.tsx --viewport 320x240 --reduce-motion off \

@@ -2,7 +2,7 @@
 // Bind only host properties a control actually uses. Never spread children
 // into the view or read their getters twice.
 import { computed, untracked, windowSize, ROOT_ID, createView, createText, effect, context, signal, cleanup, batch, keymap, createAnimatedValue, reduceMotion } from "nsh";
-import { bindProp, element, prop, insert, slider, each, cond, popup, popupInfo, menuMove, menuTypeahead, resizePanels, splitter, showAlert } from "nsh:rt";
+import { bindProp, element, prop, insert, slider, each, cond, popup, popupInfo, menuMove, menuTypeahead, resizePanels, splitter, showAlert, scrollbars } from "nsh:rt";
 
 function forward(node, props, key) {
   const d = Object.getOwnPropertyDescriptor(props, key);
@@ -20,6 +20,7 @@ function forwardClasses(node, props) {
 // event objects. Forward only supplied properties, without a wrapping view.
 export function Input(props) {
   const node = element("input");
+  if ("multiline" in props || "scrollbar" in props) mountScrollbar(node,props,true);
   if ("tooltip" in props) __tooltip(node,() => props.tooltip,props);
   for (const key of ["testID", "role","accessibilityState","accessibilityActions","onAccessibilityAction","importantForAccessibility","accessibilityLevel","accessibilityLiveRegion","accessibilityValue","accessibilityElementsHidden","accessibilityDescription","accessibilityHint","accessibilityDescribedBy","accessibilityLabel", "onMouseEnter","onMouseMove","onMouseLeave","onMouseUp","onContextMenu", "onFileDragEnter", "onFileDragLeave", "onFileDrop", "disabled", "style", "placeholder", "maxLength",
                      "hoverStyle", "activeStyle", "focusStyle", "disabledStyle", "selectedStyle", "checkedStyle", "indeterminateStyle", "expandedStyle", "pressedStyle", "focusWithinStyle", "focusVisibleStyle",
@@ -1187,6 +1188,33 @@ function watchScroll(id, listener) {
   });
 }
 
+// Mirror nsh-base ViewScrollbar. Only a matching look replaces the
+// native indicator. The viewport is fixed while its document scrolls.
+const appScrollbars = signal(null);
+Scrollbar.setTheme = theme => { appScrollbars.set(theme ?? null); };
+function mountScrollbar(node, props = {}, input = false) {
+  const config = computed(() => {
+    const setting = props.scrollbar;
+    if (setting === false || (input && !props.multiline)) return setting === false ? false : null;
+    const theme = setting && typeof setting === "object" ? setting : appScrollbars();
+    if (!theme) return null;
+    const axis = !input && props.horizontal ? "horizontal" : "vertical";
+    const look = theme[axis];
+    return look ? {axis,look,theme} : null;
+  });
+  bindProp(node,"scrollbar",() => config() === null);
+  each(node,() => config() ? [config()] : [], bar => bar,({axis,look,theme}) => {
+    const layer = element("viewport");
+    prop(layer,"style",{pointerEvents:"box-none"});
+    let scroll;
+    prop(node,"ref",ref => { scroll = ref; },"scroll");
+    insert(layer,Scrollbar({...look,axis,scroll,mode:theme.mode,motion:theme.motion,
+      minThumbLength:theme.minThumbLength}));
+    return layer;
+  });
+}
+scrollbars(mountScrollbar);
+
 export function Scrollbar(props) {
   const horizontal = () => props.axis === "horizontal";
   const rail = signal(0), range = signal(0), fraction = signal(1), offset = signal(0);
@@ -1233,41 +1261,61 @@ export function Scrollbar(props) {
       fade.timing(to,{duration,easing:shown ? "linear" : "easeIn"});
     else fade.set(to);
   });
-  const node = root(props,null,() => ({...props.style,
-    pointerEvents:range() && (props.mode === "hover" || visible()) ? "auto" : "none"
+  const takes = () => range() > 0 && (props.mode === "hover" || visible());
+  const node = root(props,() => "group " + __nsh_classes(props),() => ({overflow:"hidden",...props.style,
+    pointerEvents:takes() ? "auto" : "none"
   }));
+  const width = signal(0), overThumb = signal(false);
   prop(node,"onLayout",e => {
-    const {width,height} = e.bounds.size;
-    rail.set(horizontal() ? width : height);
+    const size = e.bounds.size;
+    width.set(horizontal() ? size.height : size.width);
     props.onLayout?.(e);
   });
   prop(node,"__hint",action => {
     if (action === "enter") over.set(true);
     if (action === "leave") { show(); over.set(false); }
   });
-  const slide = fade.interpolate({inputRange:[0,1],outputRange:[10,0]});
-  part(node,() => props.thumbClass,() => {
-    const entrance = over() ? props.motion?.thumbHoverEntrance : props.motion?.entrance;
-    const style = {...props.thumbStyle,position:"absolute",pointerEvents:"none",opacity:fade};
-    if (entrance === "slideAndFade") style.transform = [horizontal() ? {translateY:slide} : {translateX:slide}];
-    if (horizontal()) return {...style,left:position(),width:length()};
-    return {...style,top:position(),height:length()};
+  const inner = () => takes() ? "box-none" : "none";
+  const track = part(node,null,() => ({flex:1,pointerEvents:inner()}));
+  let origin = 0;
+  prop(track,"onLayout",e => {
+    origin = horizontal() ? e.bounds.origin.x : e.bounds.origin.y;
+    rail.set(horizontal() ? e.bounds.size.width : e.bounds.size.height);
   });
+  const holder = part(track,null,() => ({position:"absolute",pointerEvents:inner(),
+    ...(horizontal() ? {top:0,bottom:0,left:position(),width:length()}
+                     : {left:0,right:0,top:position(),height:length()})}));
+  const thumb = part(holder,() => props.thumbClass,() => {
+    const entrance = props.mode === "hover" && overThumb() ? props.motion?.thumbHoverEntrance : props.motion?.entrance;
+    const style = {flex:1,...props.thumbStyle,pointerEvents:takes() ? "auto" : "none",opacity:fade};
+    if (entrance === "slideAndFade") {
+      const slide = fade.interpolate({inputRange:[0,1],outputRange:[width(),0]});
+      style.transform = [horizontal() ? {translateY:slide} : {translateX:slide}];
+    }
+    return style;
+  });
+  prop(thumb,"onMouseEnter",() => overThumb.set(true));
+  prop(thumb,"onMouseLeave",() => overThumb.set(false));
   function seek(at) {
     if (!(travel() > 0)) return;
     const value = Math.max(0,Math.min(1,at/travel())) * range();
     props.scroll?.scrollTo(horizontal() ? {x:value,animated:false} : {y:value,animated:false});
   }
   const page = e => horizontal() ? e.pageX : e.pageY;
-  prop(node,"onTouchStart",e => {
-    if (!range()) return;
+  // A track press centers the thumb. Grabbing the thumb instead keeps
+  // its grab offset, including when the pointer starts near an end.
+  prop(thumb,"onTouchStart",e => {
     e.stopPropagation();
-    const at = horizontal() ? e.locationX : e.locationY;
-    let start = position();
-    if (at < start || at > start + length()) {
-      start = Math.max(0,Math.min(travel(),at - length()/2));
-      seek(start);
-    }
+    if (!takes()) return;
+    drag = position() - page(e);
+    dragging.set(true);
+  });
+  prop(node,"onTouchStart",e => {
+    if (!takes()) return;
+    e.stopPropagation();
+    const at = (horizontal() ? e.locationX : e.locationY) - origin;
+    const start = Math.max(0,Math.min(travel(),at - length()/2));
+    seek(start);
     drag = start - page(e);
     dragging.set(true);
   });

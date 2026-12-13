@@ -889,7 +889,7 @@ pub const Core = struct {
             if (child.tag == .region) {
                 child.children_dirty = false;
                 try self.layoutChildren(child, out, last);
-            } else if (!child.tag.isOverlay() and child.choice != .indicator and child.slider_part == .none) {
+            } else if (child.tag != .viewport and !child.tag.isOverlay() and child.choice != .indicator and child.slider_part == .none) {
                 const bit = tailwind.Variant.bit;
                 child.sibling_flags = @intCast(if (out.items.len == 0) bit(.first) | bit(.odd) else if (out.items.len % 2 == 0) bit(.odd) else bit(.even));
                 last.* = child.id;
@@ -1044,7 +1044,17 @@ pub const Core = struct {
                 }
                 for (self.slots.items) |*slot| {
                     if (slot.*) |*onode| {
-                        if (onode.tag.isOverlay() and onode.parent != null) {
+                        if (onode.tag == .viewport and onode.parent != null) {
+                            // Viewport decorations neither enlarge the document nor
+                            // move with it. Size after the owner's layout is known.
+                            const parent = self.getNode(onode.parent.?) orelse continue;
+                            const rect = self.taffy.getLayout(parent.taffy_id);
+                            var style = onode.style;
+                            style.width = .{ .px = rect.w };
+                            style.height = .{ .px = rect.h };
+                            self.taffy.setStyle(onode.taffy_id, style);
+                            self.taffy.computeLayout(onode.taffy_id, rect.w, rect.h, &mctx, measureNode);
+                        } else if (onode.tag.isOverlay() and onode.parent != null) {
                             // Menu height depends on the final anchor, which can
                             // itself be inside another popup. Lay it out below.
                             if (onode.choice == .menu and self.popups.contains(onode.id)) continue;
@@ -1334,7 +1344,14 @@ pub const Core = struct {
             if (node.parent == null) return tree.visibleRoot(node.id);
             if (node.tag.isOverlay()) return true;
             const child = node.id;
+            const fixed = node.tag == .viewport;
             node = tree.getNode(node.parent orelse return false) orelse return false;
+            if (fixed) {
+                const bounds = node.last_frame orelse return false;
+                result[4] += bounds.x;
+                result[5] += bounds.y;
+                continue;
+            }
             if (node.list_state) |list| {
                 for (list.cells.items) |cell| if (cell.node_id == child and cell.hidden) return false;
             }
