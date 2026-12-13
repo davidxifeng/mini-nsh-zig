@@ -554,8 +554,10 @@ run_case tests/compat/Tray/App.tsx \
   --desktop-event '{"event":"trayMenu","path":["Nested","Check"],"checked":true}' --expect-text "app click1 run1 check1" \
   --press Update --expect-desktop '{"tray":true,"title":"🌸2","template":true,"left":false}' \
   --desktop-event '{"event":"trayClick"}' --desktop-event '{"event":"trayMenu","path":["Nested","Check"],"checked":false}' \
+  --press Refresh --expect-desktop '{"tray":true,"title":"🌸3","menuBuilds":2}' \
+  --desktop-event '{"event":"trayMenu","path":["Run"]}' \
   --press Remove --expect-desktop '{"tray":false}' --choose-menu '{"path":["File","Star"],"icon":true}' \
-  --expect-text "app click1 run1 check1 click2 check2 star"
+  --expect-text "app click1 run1 check1 click2 check2 run3 star"
 run_case tests/compat/ModalClose.tsx --expect-desktop '{"windows":4}' \
   --desktop-event '{"event":"closePress","reason":"shortcut"}' --expect-desktop '{"pendingQuit":"none","hidden":false}' \
   --desktop-event '{"event":"closePress","window":"panel"}' --desktop-event '{"event":"escape","window":"panel"}' \

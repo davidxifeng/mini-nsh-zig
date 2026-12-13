@@ -25,5 +25,6 @@ Menu.setApplicationMenu([{label:"File",submenu:[{label:"Star",symbol:"star.fill"
 mount(() => <View>
   <Text>{log()}</Text>
   <Text onPress={() => configure(2)}>Update</Text>
+  <Text onPress={() => { configure(1); configure(3); }}>Refresh</Text>
   <Text onPress={() => Tray.set(null)}>Remove</Text>
 </View>);

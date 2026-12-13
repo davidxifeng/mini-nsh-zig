@@ -9,14 +9,18 @@ extern bool nsh_parse_color(const char *,size_t,float *);
 @property(nonatomic,copy) void (^emit)(NSDictionary *);
 @property(nonatomic,strong) NSNumber *version;
 @property(nonatomic,copy) NSString *icon;
+@property(nonatomic,copy) NSArray *rows, *titleRuns;
+@property(nonatomic) NSUInteger menuBuilds;
 @end
 
 @implementation NshTray
 - (void)remove {
     _target.live = NO;
     _button.target = nil;
+    _button.menu = nil;
+    _status.menu = nil;
+    [_menu cancelTracking];
     if (_status) {
-        [_menu cancelTracking];
         [NSStatusBar.systemStatusBar removeStatusItem:_status];
     }
     _status = nil;
@@ -55,6 +59,36 @@ extern bool nsh_parse_color(const char *,size_t,float *);
     [self emitClick:bounds];
 }
 
+// Keep the same top-level menu while AppKit is tracking it. Menu rows
+// carry numeric tags only. Title or closure changes can reuse every item.
+- (void)updateMenu:(NSArray *)rows batch:(const void *)batch texts:(NSDictionary *)texts {
+    if ([_rows isEqual:rows]) return;
+    _rows = rows;
+    _target.live = NO;
+    _target = nil;
+    if (!rows.count) {
+        [_menu cancelTracking];
+        _menu = nil;
+        return;
+    }
+    _target = [NshMenuTarget new];
+    _target.live = YES;
+    _target.texts = texts;
+    __weak NshTray *weak = self;
+    _target.selectedAction = ^(uint32_t tag) {
+        NshTray *tray = weak;
+        if (tray) tray.emit(@{@"event":@"tray",@"version":tray.version,@"tag":@(tag)});
+    };
+    NSMenu *next = build_menu(rows,@"",_target,_offscreen,0,batch);
+    if (_offscreen) _menuBuilds++;
+    if (_menu && next) {
+        NSArray *items = next.itemArray;
+        [next removeAllItems];
+        [_menu removeAllItems];
+        for (NSMenuItem *item in items) [_menu addItem:item];
+    } else _menu = next;
+}
+
 - (void)configure:(NSDictionary *)cmd batch:(const void *)batch texts:(NSDictionary *)texts {
     if (![cmd[@"version"] isKindOfClass:NSNumber.class] || ![cmd[@"title"] isKindOfClass:NSArray.class]) return;
     if (!_button) {
@@ -63,26 +97,28 @@ extern bool nsh_parse_color(const char *,size_t,float *);
             _status = [NSStatusBar.systemStatusBar statusItemWithLength:NSVariableStatusItemLength];
             _button = _status.button;
         }
-        _button.target = self;
-        _button.action = @selector(click:);
-        [_button sendActionOn:NSEventMaskLeftMouseUp | NSEventMaskRightMouseUp];
     }
-    _target.live = NO;
     _version = cmd[@"version"];
-    _clicks = [cmd[@"clicks"] isEqual:@YES];
-    _target = [NshMenuTarget new];
-    _target.live = YES;
-    _target.texts = texts;
-    __weak NshTray *weak = self;
-    NSNumber *version = _version;
-    _target.selectedAction = ^(uint32_t tag) {
-        NshTray *tray = weak;
-        if (tray) tray.emit(@{@"event":@"tray",@"version":version,@"tag":@(tag)});
-    };
-    _menu = build_menu(cmd[@"rows"],@"",_target,_offscreen,0,batch);
+    BOOL clicks = [cmd[@"clicks"] isEqual:@YES];
+    BOOL attach = !_rows || _clicks != clicks;
+    NSMenu *previousMenu = _menu;
+    [self updateMenu:cmd[@"rows"] batch:batch texts:texts];
+    _clicks = clicks;
+    if (attach || previousMenu != _menu) {
+        // Without a primary handler NSStatusItem owns tracking. Otherwise
+        // expose a real context menu (including AXShowMenu) on the button.
+        _button.target = clicks ? self : nil;
+        _button.action = clicks ? @selector(click:) : NULL;
+        [_button sendActionOn:NSEventMaskLeftMouseUp | NSEventMaskRightMouseUp];
+        _status.menu = clicks ? nil : _menu;
+        _button.menu = clicks ? _menu : nil;
+    }
     NSString *tooltip = [cmd[@"tooltip"] isKindOfClass:NSString.class] ? cmd[@"tooltip"] : nil;
-    _button.toolTip = tooltip.length ? tooltip : NSProcessInfo.processInfo.processName;
-    _button.accessibilityLabel = _button.toolTip;
+    if (!tooltip.length) tooltip = NSProcessInfo.processInfo.processName;
+    if (![_button.toolTip isEqual:tooltip]) {
+        _button.toolTip = tooltip;
+        _button.accessibilityLabel = tooltip;
+    }
     NSString *icon = [cmd[@"icon"] isKindOfClass:NSString.class] ? cmd[@"icon"] : @"";
     if (![_icon isEqual:icon]) {
         _icon = [icon copy];
@@ -93,6 +129,11 @@ extern bool nsh_parse_color(const char *,size_t,float *);
         }
         _button.image = image;
     }
+    NSArray *runs = cmd[@"title"];
+    NSCellImagePosition position = !runs.count ? NSImageOnly : [cmd[@"left"] isEqual:@YES] ? NSImageRight : NSImageLeft;
+    if (_button.imagePosition != position) _button.imagePosition = position;
+    if ([_titleRuns isEqual:runs]) return;
+    _titleRuns = runs;
     NSMutableAttributedString *title = [NSMutableAttributedString new];
     for (NSDictionary *run in cmd[@"title"]) {
         if (![run isKindOfClass:NSDictionary.class] || ![run[@"text"] isKindOfClass:NSString.class]) continue;
@@ -105,11 +146,12 @@ extern bool nsh_parse_color(const char *,size_t,float *);
             attributes:@{NSForegroundColorAttributeName:ink}]];
     }
     _button.attributedTitle = title;
-    _button.imagePosition = !title.length ? NSImageOnly : [cmd[@"left"] isEqual:@YES] ? NSImageRight : NSImageLeft;
 }
 
 - (BOOL)check:(NSDictionary *)test {
     if (!_offscreen || !_button || _status || _button.window) return NO;
+    if (_button.menu != (_clicks ? _menu : nil)) return NO;
+    if (test[@"menuBuilds"] && [test[@"menuBuilds"] unsignedIntegerValue] != _menuBuilds) return NO;
     if (test[@"title"] && ![test[@"title"] isEqual:_button.attributedTitle.string]) return NO;
     if (test[@"tooltip"] && ![test[@"tooltip"] isEqual:_button.toolTip]) return NO;
     if (test[@"left"] && [test[@"left"] boolValue] != (_button.imagePosition == NSImageRight)) return NO;

@@ -159,7 +159,7 @@ pub const Service = struct {
                 Context.reply(&ctx, 1, null, 0);
                 continue;
             }
-            if (cmd.op == .shell or cmd.op == .register_shortcut) {
+            if (cmd.op == .shell or cmd.op == .tray or cmd.op == .register_shortcut) {
                 if (self.surface) |surface| {
                     macos_shell_command(&self.shell, surface, cmd.value.ptr, cmd.value.len, &ctx, Context.reply, batch);
                 } else if (cmd.op == .register_shortcut) Context.reply(&ctx, 0, null, 0);

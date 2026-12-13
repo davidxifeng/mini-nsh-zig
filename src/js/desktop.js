@@ -411,7 +411,8 @@ Window.open = openWindow;
 // mounted window. Snapshot the listeners so a callback can unsubscribe.
 const events = new Map();
 function shell(op, options) {
-  publishMenu(JSON.stringify({op,...options}),dispatchShell,3);
+  // Tray snapshots are replaceable until another desktop command intervenes.
+  publishMenu(JSON.stringify({op,...options}),dispatchShell,op === "tray" ? 5 : 3);
 }
 function dispatchShell(json) {
   const message = JSON.parse(json);

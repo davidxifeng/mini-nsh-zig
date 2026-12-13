@@ -1869,12 +1869,13 @@ pub const QuickJsRuntime = struct {
             1 => .popup_menu,
             2 => .menu_role,
             4 => .menu_locale,
+            5 => .tray,
             else => .shell,
         };
         const cmd = core.desktop.Request{ .op = op, .id = id, .value = bytes, .extra = "" };
         // A responder action is an ordering barrier. Coalesce consecutive
         // updates to one menu without moving them across another command.
-        if ((op == .app_menu or op == .popup_menu) and tree.commands.items.len != 0 and tree.commands.items[tree.commands.items.len - 1].op == op) {
+        if ((op == .app_menu or op == .popup_menu or op == .tray) and tree.commands.items.len != 0 and tree.commands.items[tree.commands.items.len - 1].op == op) {
             const old = tree.commands.pop().?;
             old.deinit(tree.alloc);
         }

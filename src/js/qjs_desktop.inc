@@ -161,8 +161,10 @@ static JSValue js_publish_menu(JSContext *ctx, JSValue self, int argc, JSValue *
     NshQjsRuntime *rt = get_rt(ctx);
     if (argc < 2) return JS_ThrowTypeError(ctx, "expected menu and callback");
     uint32_t kind = 0;
-    if (argc > 2 && (JS_ToUint32(ctx, &kind, argv[2]) || kind > 3)) return JS_ThrowTypeError(ctx, "invalid menu operation");
-    JSValue fn = kind == 3 ? JS_DupValue(ctx,argv[1]) :
+    if (argc > 2 && (JS_ToUint32(ctx, &kind, argv[2]) || kind > 5 || kind == 4)) return JS_ThrowTypeError(ctx, "invalid menu operation");
+    // 4 is the native locale command. Tray (5) shares the shell dispatcher.
+    bool shell = kind == 3 || kind == 5;
+    JSValue fn = shell ? JS_DupValue(ctx,argv[1]) :
         JS_IsFunction(ctx, argv[1]) ? capture_scope(ctx, argv[1]) : JS_UNDEFINED;
     if (JS_IsException(fn)) return fn;
     if (!JS_IsUndefined(argv[0])) {
@@ -175,7 +177,7 @@ static JSValue js_publish_menu(JSContext *ctx, JSValue self, int argc, JSValue *
     }
     if (kind == 2) JS_FreeValue(ctx, fn);
     else {
-        JSValue *slot = kind == 3 ? &rt->shell_handler : kind ? &rt->popup_handler : &rt->menu_handler;
+        JSValue *slot = shell ? &rt->shell_handler : kind ? &rt->popup_handler : &rt->menu_handler;
         JS_FreeValue(ctx, *slot);
         *slot = fn;
     }
