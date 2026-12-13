@@ -5,5 +5,7 @@
 typedef struct {
     float widths[4];
     uint8_t colors[4][4];
-    uint8_t width_mask, color_mask, corner_mask;
+    uint8_t width_mask, color_mask, corner_mask, pattern, curve;
+    float radii[4];
+
 } NshBorderSides;

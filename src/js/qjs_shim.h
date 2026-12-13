@@ -63,7 +63,7 @@ typedef struct NshJsStateStyle {
 } NshJsStateStyle;
 
 typedef struct NshJsStyle {
-    struct { uint8_t kinds[6]; float values[6]; } logical;
+    struct { uint8_t kinds[6]; float values[6]; NshBorderSides borders; } logical;
     void *grid;
     NshTransform transform;
     uint8_t justify_items, justify_self;

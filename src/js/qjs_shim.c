@@ -1025,6 +1025,36 @@ static void parse_style_obj(JSContext* ctx, JSValue obj, NshJsStyle* st) {
         }
         JS_FreeValue(ctx,color);
     }
+    static const char *const patterns[] = {"solid","dashed","dotted","none","hidden",NULL};
+    static const char *const curves[] = {"circular","continuous",NULL};
+    uint8_t pattern;
+    if (style_enum(ctx,obj,"borderStyle",patterns,&pattern)) st->sides.pattern = pattern+1;
+    if (style_enum(ctx,obj,"borderCurve",curves,&pattern)) st->sides.curve = pattern+1;
+    static const char *const corners[] = {"borderTopLeftRadius","borderTopRightRadius","borderBottomLeftRadius","borderBottomRightRadius",
+        "borderTopStartRadius","borderTopEndRadius","borderBottomStartRadius","borderBottomEndRadius"};
+    for (unsigned i=0;i<8;i++) {
+        float radius;
+        if (read_f32_prop(ctx,obj,corners[i],&radius) && isfinite(radius)) {
+            NshBorderSides *dest = i<4 ? &st->sides : &st->logical.borders;
+            dest->corner_mask |= 1<<(i&3);
+            dest->radii[i&3] = fmaxf(radius,0);
+        }
+    }
+    NshBorderSides *edges = &st->logical.borders;
+    for (unsigned i=0;i<2;i++) {
+        float width,rgba[4];
+        if (read_f32_prop(ctx,obj,i?"borderEndWidth":"borderStartWidth",&width) && isfinite(width)) {
+            edges->width_mask |= 1<<i;
+            edges->widths[i] = fmaxf(width,0);
+        }
+        JSValue value = JS_GetPropertyStr(ctx,obj,i?"borderEndColor":"borderStartColor");
+        if (parse_color(ctx,value,rgba)) {
+            edges->color_mask |= 1<<i;
+            for (unsigned j=0;j<4;j++) edges->colors[i][j] = (uint8_t)roundf(rgba[j]*255);
+        }
+        JS_FreeValue(ctx,value);
+    }
+    if (edges->width_mask || edges->color_mask || edges->corner_mask) st->has_logical=1;
     static const char *const effects[] = {"backdropFilter","glassEffect"};
     for (uint8_t i=0;i<2;i++) {
         JSValue value = JS_GetPropertyStr(ctx,obj,effects[i]);

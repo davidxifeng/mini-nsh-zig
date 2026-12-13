@@ -120,6 +120,14 @@ double macos_animation_read(NshMacSurface *surface, uint32_t id, uint8_t field) 
             CALayer *glyphs = host.richView ? host.richView.layer : host.contentLayer;
             return field == 61 ? glyphs.shadowRadius : glyphs.shadowOpacity;
         }
+        case 63: return [(CAShapeLayer *)surface->views[@(id)].borderLayer.sublayers.firstObject lineDashPattern].firstObject.doubleValue;
+        case 64: {
+            NshBorderLayer *border = surface->views[@(id)].borderLayer;
+            return border && border->background.path && border->background.fillColor;
+        }
+        case 65:
+            if (@available(macOS 10.15,*)) return [layer.cornerCurve isEqual:kCACornerCurveContinuous];
+            return 0;
         case 59: return surface->views[@(id)].scrollContainer ? surface->views[@(id)].scrollContainer->pull.visible : NAN;
         case 60: return surface->views[@(id)].scrollContainer && surface->views[@(id)].scrollContainer->spinner != nil;
         case 58: return [[surface->views[@(id)].imageLayer.filters.firstObject valueForKey:kCIInputRadiusKey] doubleValue];

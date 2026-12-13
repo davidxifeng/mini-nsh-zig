@@ -19,5 +19,10 @@ mount(() => <View style={{width:220,height:320,backgroundColor:"white"}}>
     {(_,index) => <View testID={"row-"+index()} style={{height:20}}/>}
   </List>
   <View testID="plain" class="border border-[#00ff00]" style={{height:22,borderWidth:0}}/>
+  <View style={{direction:flip()?"rtl":"ltr"}}>
+    <View testID="custom" style={{height:30,width:160,backgroundColor:"red",borderRadius:4,
+      borderTopStartRadius:10, borderWidth:2, borderStartWidth:5,borderStyle:flip()?"dotted":"dashed"}}/>
+    <View testID="curve" style={{height:4,borderRadius:2,borderCurve:flip()?"circular":"continuous"}} />
+  </View>
   <View testID="change" onPress={() => flip.set(!flip())}/>
 </View>);

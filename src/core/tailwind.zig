@@ -747,10 +747,15 @@ fn applyBaseToken(resolver: Resolver, out: *ParsedClasses, tok: []const u8) void
     }
     // Radius & Border & Opacity
     else if (resolver.radius(tok)) |r| {
-        if (out.has_corner_radius and r.mask != 0 and out.style.corner_radius == r.size) {
-            if (out.style.sides.corner_mask != 0) out.style.sides.corner_mask |= r.mask;
-        } else out.style.sides.corner_mask = r.mask;
-        out.style.corner_radius = r.size;
+        if (r.mask == 0) {
+            out.style.corner_radius = r.size;
+            out.style.sides.corner_mask = 0;
+        } else {
+            out.style.sides.corner_mask |= r.mask;
+            inline for (0..4) |i| if (r.mask & (1 << i) != 0) {
+                out.style.sides.radii[i] = r.size;
+            };
+        }
         out.has_corner_radius = true;
     } else if (std.mem.eql(u8, tok, "border")) {
         out.style.border_width = 1;
@@ -759,7 +764,13 @@ fn applyBaseToken(resolver: Resolver, out: *ParsedClasses, tok: []const u8) void
     } else if (std.mem.startsWith(u8, tok, "border-")) {
         const rest = tok[7..];
         if (sideBorder(resolver, &out.style.sides, rest)) return;
-        if (std.mem.eql(u8, rest, "0")) {
+        if (std.meta.stringToEnum(@TypeOf(out.style.sides.pattern), rest)) |pattern| {
+            out.style.sides.pattern = pattern;
+        } else if (resolver.length(rest)) |w| {
+            out.style.sides.width_mask = 0;
+            out.style.border_width = @max(0, w);
+            out.has_border_width = true;
+        } else if (std.mem.eql(u8, rest, "0")) {
             out.style.sides.width_mask = 0;
             out.style.border_width = 0;
             out.has_border_width = true;

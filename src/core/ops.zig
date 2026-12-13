@@ -238,20 +238,36 @@ pub const BorderSides = extern struct {
     width_mask: u8 = 0,
     color_mask: u8 = 0,
     corner_mask: u8 = 0,
+    pattern: enum(u8) { unset, solid, dashed, dotted, none, hidden } = .unset,
+    curve: enum(u8) { unset, circular, continuous } = .unset,
+    radii: [4]f32 = @splat(0), // top left, top right, bottom left, bottom right
+
+    pub fn radius(self: *const BorderSides, i: usize, base: f32) f32 {
+        return if (self.corner_mask & (@as(u8, 1) << @intCast(i)) != 0) self.radii[i] else base;
+    }
+
+    pub fn suppressed(self: *const BorderSides) bool {
+        return self.pattern == .none or self.pattern == .hidden;
+    }
 
     pub fn merge(self: *BorderSides, other: BorderSides) void {
-        if (other.width_mask | other.color_mask == 0) return;
+        if (other.pattern != .unset) self.pattern = other.pattern;
+        if (other.curve != .unset) self.curve = other.curve;
+        if (other.width_mask | other.color_mask | other.corner_mask == 0) return;
         inline for (0..4) |i| {
+            if (other.corner_mask & (1 << i) != 0) self.radii[i] = other.radii[i];
             if (other.width_mask & (1 << i) != 0) self.widths[i] = other.widths[i];
             if (other.color_mask & (1 << i) != 0) self.colors[i] = other.colors[i];
         }
+        self.corner_mask |= other.corner_mask;
         self.width_mask |= other.width_mask;
         self.color_mask |= other.color_mask;
     }
 
     fn eql(a: BorderSides, b: BorderSides) bool {
         if (a.width_mask != b.width_mask or a.color_mask != b.color_mask or a.corner_mask != b.corner_mask) return false;
-        return (a.width_mask == 0 or std.meta.eql(a.widths, b.widths)) and
+        if (a.pattern != b.pattern or a.curve != b.curve) return false;
+        return (a.corner_mask == 0 or std.meta.eql(a.radii, b.radii)) and (a.width_mask == 0 or std.meta.eql(a.widths, b.widths)) and
             (a.color_mask == 0 or std.meta.eql(a.colors, b.colors));
     }
 };
@@ -401,10 +417,27 @@ test "backdrop patches reset glass and blur independently" {
 pub const Logical = extern struct {
     kinds: [6]u8,
     values: [6]f32,
+    borders: BorderSides,
 
     pub fn apply(self: *const Logical, style: *Style) void {
         inline for (.{ "left", "right" }, .{ 3, 1 }) |name, side| {
             const i: usize = @intFromBool(style.rtl == (side == 3));
+            const flag: u8 = @as(u8, 1) << @intCast(i);
+            if (self.borders.width_mask & flag != 0) {
+                style.sides.width_mask |= 1 << side;
+                style.sides.widths[side] = self.borders.widths[i];
+            }
+            if (self.borders.color_mask & flag != 0) {
+                style.sides.color_mask |= 1 << side;
+                style.sides.colors[side] = self.borders.colors[i];
+            }
+            inline for (.{ 0, 2 }) |row| {
+                const physical = row + @as(usize, @intFromBool(side == 1));
+                if (self.borders.corner_mask & (flag << row) != 0) {
+                    style.sides.corner_mask |= 1 << physical;
+                    style.sides.radii[physical] = self.borders.radii[row + i];
+                }
+            }
             if (self.kinds[i] != 0) style.inset[side] = switch (self.kinds[i]) {
                 2 => .{ .px = self.values[i] },
                 3 => .{ .percent = self.values[i] },
@@ -520,6 +553,7 @@ pub const Style = struct {
     border_color: ?Color = null,
     border_width: f32 = 0,
     has_border_width: bool = false,
+    has_radius: bool = false,
     has_opacity: bool = false,
     sides: BorderSides = .{},
     outline: Outline = .{},

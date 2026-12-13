@@ -125,6 +125,7 @@ modules/mod-picker
 modules/mod-standard-access
 modules/mod-storage
 modules/mod-web
+paint/paint-borders
 paint/paint-image-rendering
 paint/paint-motion
 paint/paint-shadows

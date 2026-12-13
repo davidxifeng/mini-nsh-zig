@@ -2064,7 +2064,10 @@ pub const QuickJsRuntime = struct {
             style.sides.width_mask = 0;
         }
         style.sides.merge(js_st.sides);
-        if (js_st.has_corner_radius != 0) style.corner_radius = js_st.corner_radius;
+        if (js_st.has_corner_radius != 0) {
+            style.has_radius = true;
+            style.corner_radius = @max(0, js_st.corner_radius);
+        }
         if (js_st.has_opacity != 0) {
             style.has_opacity = true;
             style.opacity = js_st.opacity;

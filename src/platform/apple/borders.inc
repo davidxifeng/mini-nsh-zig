@@ -7,9 +7,13 @@
     uint8_t colors[4][4];
     CGSize size;
     BOOL valid;
+    CAShapeLayer *background, *clip;
+    CGPathRef outer;
+
 }
 @end
 @implementation NshBorderLayer
+- (void)dealloc { if (outer) CGPathRelease(outer); }
 @end
 
 static CGFloat edge_distance(CGPoint p, CGSize size, int side) {
@@ -52,35 +56,71 @@ static void add_side(CGMutablePathRef path, CGSize size, const CGFloat *w, int s
     }
 }
 
-static CGPathRef border_ring(CGSize size, CGFloat r, const CGFloat *w) {
-    CGMutablePathRef ring = CGPathCreateMutable();
-    CGPathAddRoundedRect(ring,NULL,(CGRect){CGPointZero,size},r,r);
+// CSS scales the four corners together when two touch. Each inner arc
+// loses the adjacent horizontal and vertical widths independently.
+static CGPathRef border_contour(CGSize size, const CGFloat radii[4], const CGFloat w[4]) {
+    CGMutablePathRef path = CGPathCreateMutable();
     CGFloat l=w[3], t=w[0], right=size.width-w[1], b=size.height-w[2];
-    if (right<=l || b<=t) return ring;
-    // The inside arcs have different vertical and horizontal radii.
-    CGFloat x1=MAX(0,r-l), x2=MAX(0,r-w[1]), y1=MAX(0,r-t), y2=MAX(0,r-w[2]);
-    CGFloat k=0.5522847498307936;
-    CGFloat sx = MIN(1,(right-l)/MAX(x1+x2,0.001));
-    CGFloat sy = MIN(1,(b-t)/MAX(y1+y2,0.001));
-    x1*=sx; x2*=sx; y1*=sy; y2*=sy;
-    CGPathMoveToPoint(ring,NULL,l+x1,t);
-    CGPathAddLineToPoint(ring,NULL,right-x2,t);
-    CGPathAddCurveToPoint(ring,NULL,right-x2+k*x2,t,right,t+y1-k*y1,right,t+y1);
-    CGPathAddLineToPoint(ring,NULL,right,b-y2);
-    CGPathAddCurveToPoint(ring,NULL,right,b-y2+k*y2,right-x2+k*x2,b,right-x2,b);
-    CGPathAddLineToPoint(ring,NULL,l+x1,b);
-    CGPathAddCurveToPoint(ring,NULL,l+x1-k*x1,b,l,b-y2+k*y2,l,b-y2);
-    CGPathAddLineToPoint(ring,NULL,l,t+y1);
-    CGPathAddCurveToPoint(ring,NULL,l,t+y1-k*y1,l+x1-k*x1,t,l+x1,t);
-    CGPathCloseSubpath(ring);
-    return ring;
+    if (right<=l || b<=t) return path;
+    CGFloat x[4], y[4];
+    for (int i=0;i<4;i++) {
+        x[i]=MAX(0,radii[i]-w[i&1 ? 1 : 3]);
+        y[i]=MAX(0,radii[i]-w[i&2 ? 2 : 0]);
+    }
+    CGFloat sx=(right-l)/MAX(0.001,MAX(x[0]+x[1],x[2]+x[3]));
+    CGFloat sy=(b-t)/MAX(0.001,MAX(y[0]+y[2],y[1]+y[3]));
+    CGFloat scale=MIN(1,MIN(sx,sy));
+    for (int i=0;i<4;i++) { x[i]*=scale; y[i]*=scale; }
+    const CGFloat f=1-0.5522847498307936;
+    CGPathMoveToPoint(path,NULL,l+x[0],t);
+    CGPathAddLineToPoint(path,NULL,right-x[1],t);
+    CGPathAddCurveToPoint(path,NULL,right-f*x[1],t,right,t+f*y[1],right,t+y[1]);
+    CGPathAddLineToPoint(path,NULL,right,b-y[3]);
+    CGPathAddCurveToPoint(path,NULL,right,b-f*y[3],right-f*x[3],b,right-x[3],b);
+    CGPathAddLineToPoint(path,NULL,l+x[2],b);
+    CGPathAddCurveToPoint(path,NULL,l+f*x[2],b,l,b-f*y[2],l,b-y[2]);
+    CGPathAddLineToPoint(path,NULL,l,t+y[0]);
+    CGPathAddCurveToPoint(path,NULL,l,t+f*y[0],l+f*x[0],t,l+x[0],t);
+    CGPathCloseSubpath(path);
+    return path;
+}
+
+static void clear_corner_layers(NshHostView *v, NshBorderLayer *layer) {
+    [layer->background removeFromSuperlayer];
+    layer->background = nil;
+    if (layer->clip && v.layer.mask == layer->clip) v.layer.mask = nil;
+    layer->clip = nil;
+}
+
+static void corner_layers(NshHostView *v, NshBorderLayer *layer) {
+    if (!layer->spec.corner_mask) return;
+    if (v.paint.has_bg && !v.backdrop) {
+        if (!layer->background) {
+            layer->background=[CAShapeLayer layer];
+            layer->background.zPosition=-1024;
+            [v.layer addSublayer:layer->background];
+        }
+        layer->background.frame=v.layer.bounds;
+        layer->background.path=layer->outer;
+        layer->background.fillColor=v.layer.backgroundColor;
+        v.layer.backgroundColor=NULL;
+    } else if (layer->background) {
+        [layer->background removeFromSuperlayer];
+        layer->background=nil;
+    }
+    if (v.overflowMode==2 || v.scrollContainer || v.backdrop) {
+        if (!layer->clip) layer->clip=[CAShapeLayer layer];
+        layer->clip.frame=v.layer.bounds;
+        layer->clip.path=layer->outer;
+        v.layer.mask=layer->clip;
+    } else if (layer->clip && v.layer.mask==layer->clip) v.layer.mask=nil;
 }
 
 static void border_geometry(NshHostView *v) {
     NshBorderLayer *layer = v.borderLayer;
     if (!layer) return;
     CGSize size = v.bounds.size;
-    CGFloat radius = v.layer.cornerRadius;
+    CGFloat radius = layer->spec.corner_mask ? v.paint.radius : v.layer.cornerRadius;
     uint8_t base[4] = {0,0,0,255};
     if (v.paint.has_bc) {
         const float rgba[] = {v.paint.bc[0],v.paint.bc[1],v.paint.bc[2],v.paint.bc[3]};
@@ -103,7 +143,27 @@ static void border_geometry(NshHostView *v) {
     layer->size = size;
     layer->radius = radius;
     layer.frame = v.layer.bounds;
-    CGPathRef ring = border_ring(size,radius,layer->widths);
+    CGFloat radii[4];
+    for (int i=0;i<4;i++)
+        radii[i] = layer->spec.corner_mask & (1<<i) ? layer->spec.radii[i] : radius;
+    if (layer->outer) CGPathRelease(layer->outer);
+    layer->outer=border_contour(size,radii,(CGFloat[4]){0});
+    if (layer->clip) {
+        layer->clip.frame=v.layer.bounds;
+        layer->clip.path=layer->outer;
+    }
+    if (layer->background) {
+        layer->background.frame=v.layer.bounds;
+        layer->background.path=layer->outer;
+    }
+    BOOL patterned=layer->spec.pattern==2 || layer->spec.pattern==3;
+    CGMutablePathRef ring=NULL;
+    if (!patterned && visible) {
+        ring=CGPathCreateMutableCopy(layer->outer);
+        CGPathRef inside=border_contour(size,radii,layer->widths);
+        CGPathAddPath(ring,NULL,inside);
+        CGPathRelease(inside);
+    }
     NSUInteger count = 0;
     uint8_t assigned = 0;
     for (int i=0;i<4;i++) {
@@ -111,7 +171,7 @@ static void border_geometry(NshHostView *v) {
         const uint8_t *c = layer->colors[i];
         if (!c[3]) continue;
         uint8_t group = 0;
-        for (int j=i;j<4;j++) if ((visible & (1<<j)) && !memcmp(c,layer->colors[j],4)) group |= 1<<j;
+        for (int j=i;j<4;j++) if ((visible & (1<<j)) && (!patterned || layer->widths[i]==layer->widths[j]) && !memcmp(c,layer->colors[j],4)) group |= 1<<j;
         assigned |= group;
         CAShapeLayer *part;
         if (count < layer.sublayers.count) part = (CAShapeLayer *)layer.sublayers[count];
@@ -122,8 +182,24 @@ static void border_geometry(NshHostView *v) {
         }
         count++;
         part.frame = layer.bounds;
-        part.path = ring;
-        part.fillColor = [NSColor colorWithSRGBRed:c[0]/255. green:c[1]/255. blue:c[2]/255. alpha:c[3]/255.].CGColor;
+        CGColorRef color=[NSColor colorWithSRGBRed:c[0]/255. green:c[1]/255. blue:c[2]/255. alpha:c[3]/255.].CGColor;
+        if (patterned) {
+            CGFloat w=layer->widths[i], d=w/2;
+            CGPathRef stroke=border_contour(size,radii,(CGFloat[4]){d,d,d,d});
+            part.path=stroke;
+            CGPathRelease(stroke);
+            part.fillColor=NULL;
+            part.strokeColor=color;
+            part.lineWidth=w;
+            BOOL dots=layer->spec.pattern==3;
+            part.lineDashPattern=dots ? @[@(0.001*w),@(2*w)] : @[@(3*w),@(3*w)];
+            part.lineCap=dots ? kCALineCapRound : kCALineCapButt;
+        } else {
+            part.path=ring;
+            part.strokeColor=NULL;
+            part.fillColor=color;
+            part.lineDashPattern=nil;
+        }
         if (group==visible) part.mask = nil;
         else {
             CAShapeLayer *mask = (CAShapeLayer *)part.mask ?: [CAShapeLayer layer];
@@ -136,12 +212,13 @@ static void border_geometry(NshHostView *v) {
         }
     }
     while (layer.sublayers.count>count) [layer.sublayers.lastObject removeFromSuperlayer];
-    CGPathRelease(ring);
+    if (ring) CGPathRelease(ring);
     [CATransaction commit];
 }
 
 static void set_border_sides(NshHostView *v, const NshBorderSides *sides) {
-    if (!(sides->width_mask || sides->color_mask)) {
+    if (v.borderLayer && !sides->corner_mask) clear_corner_layers(v,v.borderLayer);
+    if (!(sides->width_mask || sides->color_mask || sides->corner_mask || sides->pattern==2 || sides->pattern==3)) {
         [v.borderLayer removeFromSuperlayer];
         v.borderLayer = nil;
         return;
@@ -152,5 +229,6 @@ static void set_border_sides(NshHostView *v, const NshBorderSides *sides) {
         v.borderLayer = layer;
         [v.layer addSublayer:layer];
     }
+    if (memcmp(&v.borderLayer->spec,sides,sizeof(*sides))) v.borderLayer->valid=NO;
     v.borderLayer->spec = *sides;
 }

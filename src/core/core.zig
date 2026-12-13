@@ -248,6 +248,10 @@ const Node = struct {
     }
 
     pub fn resolveVisual(self: *const Node, color: *ops.Color) ops.VisualStyle {
+        return self.resolveInheritedVisual(color, null);
+    }
+
+    fn resolveInheritedVisual(self: *const Node, color: *ops.Color, inherited: ?ops.Color) ops.VisualStyle {
         var out = ops.VisualStyle{
             .backdrop = self.style.backdrop,
             .bg = self.style.bg,
@@ -267,7 +271,7 @@ const Node = struct {
             .transition = self.style.transition,
         };
         out.backdrop.macos = self.macos_backdrop;
-        color.* = self.style.text_color;
+        color.* = if (self.style.text_mask.color or !self.style.text_color.eql((ops.Style{}).text_color)) self.style.text_color else inherited orelse self.style.text_color;
         const states = Core.variantState(self);
         const bit = tailwind.Variant.bit;
         const parts = [_]ops.StateSlot{ .selected, .checked, .indeterminate, .expanded, .pressed, .hover, .focus_within, .focus, .focus_visible, .active, .disabled };
@@ -300,6 +304,13 @@ const Node = struct {
                 }
             }
         }
+        if (out.sides.suppressed()) {
+            out.border_width = 0;
+            out.sides.width_mask = 0;
+        }
+        if (out.border_color == null and (out.border_width > 0 or out.sides.width_mask != 0)) out.border_color = color.*;
+        if (out.outline.style == .none) out.outline.width = 0 else if (out.outline.mask & 9 == 8) out.outline.width = 3;
+        if (out.outline.width > 0 and out.outline.mask & 4 == 0) out.outline.setColor(color.*);
         return out;
     }
 
@@ -3663,7 +3674,8 @@ pub const Core = struct {
         }
 
         var color: ops.Color = undefined;
-        var resolved_visual = node.resolveVisual(&color);
+        const inherited_color = if (node.parent) |pid| self.getNode(pid).?.last_text_color else null;
+        var resolved_visual = node.resolveInheritedVisual(&color, inherited_color);
         if (node.list_state) |ls| {
             if (ls.outer != null) resolved_visual.overflow = .hidden;
         }
@@ -4034,6 +4046,10 @@ pub const Core = struct {
         var style = if (inl) |decl| mergeInlineStyle(base, decl) else base;
         style.rtl = style.direction orelse inherited_rtl;
         if (style.logical) |logical| logical.apply(&style);
+        if (style.sides.suppressed()) {
+            style.border_width = 0;
+            style.sides.width_mask = 0;
+        }
         if (style.explicit_display and style.display == .flex and !style.explicit_direction and
             (classes == null or !classes.?.has_flex_direction)) style.flex_direction = .row;
         if (style.tracking_em) style.paragraph.tracking *= style.font_size;
@@ -4300,11 +4316,11 @@ fn mergeInlineStyle(base: ops.Style, inl: ops.Style) ops.Style {
         out.border_width = inl.border_width;
         out.sides.width_mask = 0;
     }
-    out.sides.merge(inl.sides);
-    if (inl.corner_radius != def.corner_radius) {
+    if (inl.has_radius or inl.corner_radius != def.corner_radius) {
         out.corner_radius = inl.corner_radius;
         out.sides.corner_mask = 0;
     }
+    out.sides.merge(inl.sides);
     if (inl.has_opacity or inl.opacity != def.opacity) {
         out.has_opacity = true;
         out.opacity = inl.opacity;

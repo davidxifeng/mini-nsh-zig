@@ -1674,7 +1674,7 @@ static void apply_frame_immediate(NshHostView* v, NSRect rect) {
         !isfinite(rect.size.width) || !isfinite(rect.size.height)) return;
     v.frame = rect;
     if (v.component) v.component.control.frame = v.bounds;
-    if (v.paint.radius > 0) v.layer.cornerRadius = cornerRadiusForSize(v.paint.radius, rect.size);
+    if (v.paint.radius > 0 && !(v.borderLayer && v.borderLayer->spec.corner_mask)) v.layer.cornerRadius = cornerRadiusForSize(v.paint.radius, rect.size);
     if (v.outlineLayer) outline_geometry(v);
     if (v.borderLayer) border_geometry(v);
     if (v.backdrop) backdrop_geometry(v);
@@ -1748,13 +1748,16 @@ static void apply_visual_immediate(NshHostView* v, NshPaint paint) {
     } else {
         v.layer.borderWidth = 0.0;
     }
-    CGFloat radius = cornerRadiusForSize(paint.radius, v.bounds.size);
+    CGFloat radius = v.borderLayer && v.borderLayer->spec.corner_mask ? 0 : cornerRadiusForSize(paint.radius, v.bounds.size);
     BOOL changed = v.layer.cornerRadius != radius;
     v.layer.cornerRadius = radius;
     if (changed && v.backdrop) backdrop_geometry(v);
     if (changed && v.gradients) gradient_geometry(v);
     if (changed && v.outlineLayer) outline_geometry(v);
-    if (v.borderLayer) border_geometry(v);
+    if (v.borderLayer) {
+        border_geometry(v);
+        corner_layers(v,v.borderLayer);
+    }
     outline_clip(v);
     v.layer.opacity = paint.opacity;
     if (v.shadows) shadow_geometry(v);
@@ -2092,9 +2095,35 @@ void macos_view_set_visual(
         [CATransaction commit];
     }
     if (backdrop->material || backdrop->glass || backdrop->blur > 0 || v.backdrop) set_backdrop(v,*backdrop);
-    CACornerMask corners = sides->corner_mask ?: 15;
+    // Keep shared radii on the native fast path, including square corners.
+    CACornerMask corners = 15;
+    NshBorderSides uniform;
+    if (sides->corner_mask && !sides->width_mask && !sides->color_mask && sides->pattern < 2) {
+        float common=0;
+        unsigned mask=0;
+        BOOL shared=YES;
+        for (int i=0;i<4;i++) {
+            float r=sides->corner_mask & (1<<i) ? sides->radii[i] : corner_radius;
+            if (r<=0) continue;
+            mask |= 1<<i;
+            if (common && common!=r) shared=NO;
+            common=r;
+        }
+        if (shared) {
+            corner_radius=common;
+            corners=mask ?: 15;
+            uniform=*sides;
+            uniform.corner_mask=0;
+            sides=&uniform;
+        }
+    }
     if (v.layer.maskedCorners != corners) v.layer.maskedCorners = corners;
-    if (sides->width_mask || sides->color_mask || v.borderLayer) set_border_sides(v,sides);
+    if (@available(macOS 10.15,*)) {
+        CALayerCornerCurve curve=sides->curve==2 ? kCACornerCurveContinuous : kCACornerCurveCircular;
+        if (v.layer.cornerCurve!=curve) v.layer.cornerCurve=curve;
+    }
+    if (sides->width_mask || sides->color_mask || sides->corner_mask || sides->pattern>=2 || v.borderLayer)
+        set_border_sides(v,sides);
     if (outline->width > 0 || v.outlineLayer) set_outline(v,outline);
     NshPaint target = { {bg_r,bg_g,bg_b,bg_a}, {bc_r,bc_g,bc_b,bc_a},
                         border_width,corner_radius,opacity,has_bg,has_border };

@@ -1392,6 +1392,18 @@ pub const Plan = struct {
                         }
                         continue;
                     }
+                    if (std.mem.startsWith(u8, name, "border") or std.mem.startsWith(u8, name, "outline")) {
+                        const expected = std.mem.trim(u8, selector[sep + 1 ..][args.index..], " ");
+                        if ((expected.len == 0) != (step == .expect_no_style)) return error.InvalidStyleCheck;
+                        const visual = eng.core.getNode(node).?.last_visual orelse return error.MissingVisual;
+                        var buf: [80]u8 = undefined;
+                        const actual = try borderField(visual, name, &buf);
+                        if (!std.mem.eql(u8, expected, actual)) {
+                            std.debug.print("[test] expected {s}, got '{s}'\n", .{ label, actual });
+                            return error.StyleMismatch;
+                        }
+                        continue;
+                    }
                     if (step == .expect_no_style) {
                         if (args.next() != null) return error.InvalidStyleCheck;
                         if (std.mem.eql(u8, name, "opacity")) {
@@ -1459,29 +1471,17 @@ pub const Plan = struct {
                         continue;
                     }
                     const visual = eng.core.getNode(node).?.last_visual orelse return error.MissingVisual;
-                    const corners = std.StaticStringMap(u8).initComptime(.{
-                        .{ "borderTopLeftRadius", 1 }, .{ "borderTopRightRadius", 2 }, .{ "borderBottomLeftRadius", 4 }, .{ "borderBottomRightRadius", 8 },
-                    });
-                    if (corners.get(name)) |corner| {
-                        const expected = try std.fmt.parseFloat(f32, value);
-                        const mask = visual.sides.corner_mask;
-                        const actual = if (mask == 0 or mask & corner != 0) visual.corner_radius else 0;
-                        if (!std.math.isFinite(expected) or @abs(actual - expected) > 0.001) return error.StyleMismatch;
-                    } else if (std.mem.eql(u8, name, "borderWidth") or std.mem.eql(u8, name, "borderRadius")) {
-                        const expected = try std.fmt.parseFloat(f32, value);
-                        const actual = if (name[6] == 'W') visual.border_width else visual.corner_radius;
-                        if (!std.math.isFinite(expected) or @abs(actual - expected) > 0.001) return error.StyleMismatch;
-                    } else if (std.mem.eql(u8, name, "opacity")) {
+                    if (std.mem.eql(u8, name, "opacity")) {
                         const expected = try std.fmt.parseFloat(f32, value);
                         if (!std.math.isFinite(expected) or @abs(visual.opacity - expected) > 0.001) return error.StyleMismatch;
                     } else if (std.meta.stringToEnum(ops.EditColors.Field, name)) |field| {
                         if (value.len != 9 or value[0] != '#') return error.InvalidStyleCheck;
                         const color = eng.core.getNode(node).?.style.edit_colors.get(field) orelse return error.StyleMismatch;
                         if (color != try std.fmt.parseInt(u32, value[1..], 16)) return error.StyleMismatch;
-                    } else if ((std.mem.eql(u8, name, "backgroundColor") or std.mem.eql(u8, name, "borderColor") or std.mem.eql(u8, name, "color")) and value.len == 9 and value[0] == '#') {
+                    } else if ((std.mem.eql(u8, name, "backgroundColor") or std.mem.eql(u8, name, "color")) and value.len == 9 and value[0] == '#') {
                         const hex = try std.fmt.parseInt(u32, value[1..], 16);
                         const expected = ops.Color.fromHex(@intCast(hex >> 8), @as(f32, @floatFromInt(hex & 255)) / 255);
-                        const actual = if (name[0] == 'c') eng.core.getNode(node).?.last_text_color else if (name[1] == 'o') visual.border_color orelse ops.Color.transparent else visual.bg orelse ops.Color.transparent;
+                        const actual = if (name[0] == 'c') eng.core.getNode(node).?.last_text_color else visual.bg orelse ops.Color.transparent;
                         // Screen comparisons use the serialized 8-bit color.
                         // 50% opacity and #80 are equal at this boundary.
                         inline for (.{ "r", "g", "b", "a" }) |ch| {
@@ -2072,6 +2072,43 @@ fn checkMaterial(surface: *macos.MacosBackend, id: u32, spec: ops.MacBackdrop, v
             return error.NativeMaterialMismatch;
         }
     }
+}
+
+fn borderField(v: ops.VisualStyle, name: []const u8, buf: []u8) ![]const u8 {
+    const eq = std.mem.eql;
+    const print = std.fmt.bufPrint;
+    if (std.mem.cutPrefix(u8, name, "outline")) |field| {
+        if (eq(u8, field, "Style")) return @tagName(v.outline.style);
+        if (eq(u8, field, "Width")) return print(buf, "{d}", .{v.outline.width});
+        if (eq(u8, field, "Offset")) return print(buf, "{d}", .{v.outline.offset});
+        if (eq(u8, field, "Color")) return print(buf, "#{x:0>8}", .{std.mem.readInt(u32, &v.outline.rgba, .big)});
+        return error.InvalidStyleCheck;
+    }
+    const key = name[6..];
+    const s = &v.sides;
+    if (eq(u8, key, "Style")) return if (s.suppressed() or s.pattern == .unset) "solid" else @tagName(s.pattern);
+    if (eq(u8, key, "Curve")) return if (s.curve == .continuous) "continuous" else "circular";
+    if (eq(u8, key, "Radius")) return print(buf, "{d}", .{v.corner_radius});
+    inline for (.{ "TopLeft", "TopRight", "BottomLeft", "BottomRight" }, 0..) |corner, i| {
+        if (eq(u8, key, corner ++ "Radius")) return print(buf, "{d}", .{s.radius(i, v.corner_radius)});
+    }
+    var widths: [4]f32 = undefined;
+    var colors: [4]u32 = undefined;
+    inline for (.{ "Top", "Right", "Bottom", "Left" }, 0..) |side, i| {
+        widths[i] = if (s.width_mask & (1 << i) != 0) s.widths[i] else v.border_width;
+        colors[i] = if (s.color_mask & (1 << i) != 0) std.mem.readInt(u32, &s.colors[i], .big) else (v.border_color orelse ops.Color.transparent).rgba();
+        if (eq(u8, key, side ++ "Width")) return print(buf, "{d}", .{widths[i]});
+        if (eq(u8, key, side ++ "Color")) return print(buf, "#{x:0>8}", .{colors[i]});
+    }
+    if (eq(u8, key, "Width")) {
+        for (widths[1..]) |w| if (w != widths[0]) return "";
+        return print(buf, "{d}", .{widths[0]});
+    }
+    if (eq(u8, key, "Color")) {
+        for (colors[1..]) |c| if (c != colors[0]) return "";
+        return print(buf, "#{x:0>8}", .{colors[0]});
+    }
+    return error.InvalidStyleCheck;
 }
 
 fn checkEffect(spec: ops.Backdrop, name: []const u8, value: []const u8) !void {
