@@ -37,7 +37,7 @@ def negative(name, before, after, expected, desktop=False):
 
 negative("paint/paint-text", 'style span:"spaced leading" letterSpacing 2',
          'style span:"spaced leading" letterSpacing 0', "fail")
-negative("paint/paint-inline-align", "frame id:chip-first 13.7 2.8 6 20", "frame id:chip-first 13.7 0 6 20", "fail")
+negative("paint/paint-inline-align", "frame id:icon-in-shifted-span 7.7 8.8 4 12", "frame id:icon-in-shifted-span 7.7 7.8 4 12", "fail")
 negative("paint/paint-text-indent", "frame id:indent 0 64 73.6 16.8", "frame id:indent 0 64 72.6 16.8", "fail")
 negative("paint/paint-effects", "prop id:material-change ios.backdropMaterial chrome",
          "prop id:material-change macos.backdrop material=popover", "fail")
