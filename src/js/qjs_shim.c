@@ -1738,7 +1738,7 @@ static void apply_accessibility_state(JSContext *ctx,NshQjsRuntime *rt,uint32_t 
     if (JS_IsObject(val)) {
         JSValue pressed = JS_GetPropertyStr(ctx,val,"pressed");
         if (JS_IsException(pressed)) { report_callback_error(ctx,"accessibilityState"); return; }
-        if (JS_IsBool(pressed) && JS_ToBool(ctx,pressed)) details |= 16;
+        if (JS_IsBool(pressed)) details |= 32 | (JS_ToBool(ctx,pressed) ? 16 : 0);
         JS_FreeValue(ctx,pressed);
     }
     nsh_set_accessibility(rt->userdata,id,1,state);

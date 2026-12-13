@@ -162,7 +162,7 @@ static void apply_access(NshHostView *v,NshAccessibility access) {
     v.access = access;
     if (old.hidden != access.hidden) v.accessibilityHidden = access.hidden;
     // Existing composite controls supply their own roles and values.
-    if (v.choice || v.slider || v.isSliderThumb || v.splitterAxis || is_dialog(v)) return;
+    if ((v.choice && v.choice < 30) || v.slider || v.isSliderThumb || v.splitterAxis || is_dialog(v)) return;
     NSView *element = (NSView *)v.inputArea ?: v.textField ?: (NSView *)v.editor ?: v;
     const BOOL enabled = !v.disabled && !(access.state & NshAxDisabled);
     if (element != v) {
@@ -195,6 +195,7 @@ static void apply_access(NshHostView *v,NshAccessibility access) {
     v.accessibilitySelected = (access.state & NshAxSelected) != 0;
     v.accessibilityExpanded = (access.state & NshAxExpanded) != 0;
     if (v.axValue) ax_apply_value(v);
+    else if (role == NshAxButton && (access.details & 32)) v.accessibilityValue = @((access.details & 16) != 0);
     else if (role == NshAxLink) v.accessibilityValue = access.state & NshAxCurrent ? @"page" : nil;
     else if (role == NshAxTab) v.accessibilityValue = @(v.isAccessibilitySelected);
     else if (role == NshAxCheckbox || role == NshAxSwitch || role == NshAxRadio)

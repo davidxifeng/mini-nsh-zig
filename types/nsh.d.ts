@@ -1322,7 +1322,6 @@ declare module "nsh/base" {
     onSelectionChange?: (event:{selection:RichEditorSelection}) => void;
     onScroll?: (event:import("nsh").ScrollEvent) => void;
   }
-  export function Toolbar(props:ViewProps): JSX.Element;
   export function RichEditor(props:RichEditorProps): JSX.Element;
   export const RichImage: {
     extend(spec:{addNodeView:() => (props:{node:RichNodeJSON & {attrs:{src:string;alt?:string;title?:string}}}) => JSX.Element}): RichExtension;
@@ -2179,6 +2178,18 @@ declare module "nsh/base" {
     thumb?: JSX.Element;
   }
   export function Switch(props: SwitchProps): JSX.Element;
+  export interface ToolbarProps extends ControlProps { axis?:"horizontal"|"vertical" }
+  export interface ToolbarGroupProps extends ControlProps {}
+  export interface ToolbarSeparatorProps extends ControlProps {}
+  export interface ToggleGroupProps extends ControlProps { axis?:"horizontal"|"vertical" }
+  export interface ToggleProps extends Omit<ControlProps,"onChange"> {
+    pressed?:boolean; onChange?:(event:{pressed:boolean})=>void;
+  }
+  export function Toolbar(props:ToolbarProps): JSX.Element;
+  export function ToolbarGroup(props:ToolbarGroupProps): JSX.Element;
+  export function ToolbarSeparator(props:ToolbarSeparatorProps): JSX.Element;
+  export function ToggleGroup(props:ToggleGroupProps): JSX.Element;
+  export function Toggle(props:ToggleProps): JSX.Element;
   export interface CheckboxProps extends Omit<ControlProps,"onChange"> {
     checked?:boolean; indeterminate?:boolean; invalid?:boolean;
     indicator?:JSX.Element; indicatorClass?:string; indicatorStyle?:Style;

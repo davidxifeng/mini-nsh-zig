@@ -548,11 +548,13 @@ pub const Plan = struct {
                 if (slider_id != 0 and !binding.consume and stroke.mods == 0)
                     _ = try eng.stepEvent(.{ .slider = .{ .id = slider_id, .input = .{ .phase = if (start_thumb) .key_start else .key_end, .key = stroke.key } } });
                 if (target != 0 and eng.core.getNode(target) != null) {
+                    const bar_item = eng.core.getNode(target).?.choice.isBarItem();
                     if (target != choice) {
                         _ = try eng.stepEvent(.{ .focus = .{ .id = choice, .focused = false } });
                         _ = try eng.stepEvent(.{ .focus = .{ .id = target, .focused = true } });
                     }
-                    _ = try eng.stepEvent(.{ .press = target });
+                    if (!bar_item or stroke.key == ' ' or stroke.key == core.keymap.named("enter"))
+                        _ = try eng.stepEvent(.{ .press = target });
                 }
                 if (runtime) |rt| try rt.checkCallbacks();
                 continue;
@@ -1454,6 +1456,8 @@ fn viewField(tree: *const core.Core, surface: *macos.MacosBackend, id: ops.NodeI
         if (ax.details & 4 != 0) try out.writeAll("busy=true ");
         if (ax.details & 2 != 0) try out.print("expanded={} ", .{ax.state & 2 != 0});
         if (ax.details & 8 != 0) try out.writeAll("hasPopup=true ");
+        // The shared script format omits pressed on toggle buttons.
+        // The offscreen AX probe checks both pressed values separately.
         if (ax.state & 8 != 0) try out.writeAll("invalid=true ");
         if (ax.state & 64 != 0) try out.writeAll("current=page ");
     } else if (eq(u8, name, "hitSlop")) {

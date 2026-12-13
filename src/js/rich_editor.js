@@ -612,12 +612,6 @@ export class RichEditorSession {
 
 // A mounted view maps TextKit offsets to document positions. The session
 // owns undo and formatting, including changes with no textual difference.
-export function Toolbar(props) {
-  const bar = root(props,null,() => ({flexDirection:"row",alignItems:"center",...props.style}));
-  content(bar,props.children);
-  return bar;
-}
-
 function richOffset(index,pos) {
   const row = richRow(index.rows,pos);
   return row ? row.offset+Math.max(0,Math.min(row.text.length,pos-row.from)) : 0;

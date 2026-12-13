@@ -527,7 +527,9 @@ static NSDictionary *alert_json(const uint8_t *bytes, size_t len);
                                        rtl:self.userInterfaceLayoutDirection == NSUserInterfaceLayoutDirectionRightToLeft];
         if (target) {
             NshHostView *view = self.surfacePtr->views[@(target)];
-            if ([self.window makeFirstResponder:view] && self.surfacePtr->on_press)
+            const BOOL barItem = self.choice == 35 || self.choice == 36;
+            const BOOL activate = !barItem || event.keyCode == 36 || event.keyCode == 49;
+            if ([self.window makeFirstResponder:view] && activate && self.surfacePtr->on_press)
                 self.surfacePtr->on_press(self.surfacePtr->userdata, target);
             return;
         }
@@ -2181,7 +2183,13 @@ void macos_view_set_events(
     v.disabled = (disabled != 0);
     if (v.editor) v.editor.editable = !v.disabled && !v.editor.readOnly;
     if (v.splitterAxis) v.accessibilityEnabled = !v.disabled;
-    if (choice >= 19) {
+    if (choice >= 30 && choice <= 36) {
+        // Bars share choice routing but preserve button/link semantics.
+        v.links = *links;
+        v.choice = choice;
+        if (choice <= 34) v.accessibilityOrientation = choice == 30 ? NSAccessibilityOrientationUnknown :
+            (choice == 31 || choice == 33 ? NSAccessibilityOrientationHorizontal : NSAccessibilityOrientationVertical);
+    } else if (choice >= 19) {
         v.links = *links;
         v.choice = choice;
         v.accessibilityElement = YES;

@@ -1002,6 +1002,15 @@ run_case tests/compat/Position.tsx --expect-frame "particles 0 0 200 120" --expe
   --expect-frame "subtitle 8 100 184 16" --press-id stage --expect-frame "particles 0 0 240 120" \
   --expect-frame "cover 60 4 176 112" --expect-frame "badge 216 12 16 16"
 run_case tests/compat/GpuFallback.tsx --expect-text "No GPU 0" --press "No GPU 0" --expect-text "No GPU 1"
+run_case tests/compat/BarKeys.tsx --expect-accessibility 'bar {"role":"AXToolbar"}' \
+  --expect-accessibility 'mid {"role":"AXButton","value":false}' \
+  --focus-id before --key right --expect-prop 'mid focusable true' --expect-text 'Calls 0 none' \
+  --key down --key space --expect-text 'Calls 1 mid' --expect-accessibility 'mid {"value":true}' \
+  --blur-id mid --expect-prop 'mid focusable true' --focus-id mid --press-id lock \
+  --expect-prop 'after focusable true' --key enter --expect-text 'Calls 2 after' \
+  --key right --key home --key enter --expect-text 'Calls 3 before' \
+  --blur-id before --focus-id top --key down --key right --expect-prop 'end focusable true' \
+  --key enter --expect-text 'Calls 4 end' --blur-id end --expect-prop 'top focusable true'
 run_case tests/compat/Choices.tsx --expect-label "track 当前模式 a" --expect-label "b Option b" \
   --focus-id a --key down --expect-text "Selected a calls 0" \
   --key right --expect-label "track 当前模式 b" --expect-text "Selected b calls 0" --key right --expect-text "Selected a calls 0" \

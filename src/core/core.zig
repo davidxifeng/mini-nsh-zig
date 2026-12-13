@@ -780,6 +780,7 @@ pub const Core = struct {
         if (focused) |f| {
             if (node.interaction.focused != f) {
                 node.interaction.focused = f;
+                if (node.choice.isBarItem()) self.choices_dirty = true;
                 node.focus_visible = f;
                 if (f) {
                     self.focus_id = id;
@@ -2343,31 +2344,61 @@ pub const Core = struct {
         };
     }
 
-    fn collectMembers(self: *Core, node: *const Node, group: ops.Choice, enabled: bool, selected: *?ops.NodeId) !void {
+    fn collectMembers(self: *Core, node: *const Node, group: ops.Choice, enabled: bool, selected: *?ops.NodeId, displaced: *?usize) !void {
         for (node.children.items) |id| {
             const child = self.getNodeMut(id) orelse continue;
             if (child.choice.isGroup() or child.tag.isOverlay()) continue;
             const active = enabled and child.style.display != .none and !child.interaction.disabled;
-            const matches = if (group == .menu) child.choice.isMenuItem() else child.choice.isMember() and (child.choice == .tab or child.choice == .selected_tab) == group.isTabs();
+            const matches = if (group == .menu)
+                child.choice.isMenuItem()
+            else if (group.isBar())
+                child.choice.isBarItem()
+            else if (group.isTabs())
+                child.choice == .tab or child.choice == .selected_tab
+            else
+                child.choice == .radio or child.choice == .checked_radio;
             if (matches) {
                 child.choice_seen = true;
                 if (!active) {
+                    if (group.isToolbar() and child.interaction.focused) displaced.* = self.members.items.len;
                     child.setLinks(.{});
                     continue;
                 }
-                if (selected.* == null and (child.choice == .selected_tab or child.choice == .checked_radio)) selected.* = id;
+                if (group.isBar() and child.interaction.focused) {
+                    selected.* = id;
+                } else if (selected.* == null and (child.choice == .selected_tab or child.choice == .checked_radio or
+                    (child.choice == .pressed_toggle and !group.isToolbar()))) selected.* = id;
                 try self.members.append(self.alloc, id);
-            } else try self.collectMembers(child, group, active, selected);
+            } else try self.collectMembers(child, group, active, selected, displaced);
         }
     }
 
-    fn linkMembers(self: *Core, group: *const Node) !void {
+    fn linkMembers(self: *Core, group: *const Node, items: *std.ArrayList(mount.MountItem)) !void {
         self.members.clearRetainingCapacity();
         var selected: ?ops.NodeId = null;
-        const tabs = group.choice.isTabs();
+        const ends = group.choice.isTabs() or group.choice.isBar();
         const menu = group.choice == .menu;
-        try self.collectMembers(group, group.choice, !group.interaction.disabled, &selected);
+        var displaced: ?usize = null;
+        try self.collectMembers(group, group.choice, !group.interaction.disabled, &selected, &displaced);
         const ids = self.members.items;
+        if (group.choice.isToolbar()) {
+            // Disabling the current stop moves focus, never the action.
+            // Prefer the following enabled item, falling back to the last.
+            if (displaced) |at| if (ids.len > 0) {
+                const next = ids[@min(at, ids.len - 1)];
+                selected = next;
+                if (self.test_ids != null) {
+                    self.test_focus_request = next;
+                } else try items.append(self.alloc, .{ .request_focus = next });
+            };
+            // A toolbar has no own keyboard target. Reuse its first link
+            // to remember the last focused stop, checking live membership.
+            if (selected) |id| {
+                self.getNodeMut(group.id).?.links.first = id;
+            } else if (group.links.first != 0 and std.mem.indexOfScalar(ops.NodeId, ids, group.links.first) != null) {
+                selected = group.links.first;
+            }
+        }
         if (menu) {
             const g = self.getNodeMut(group.id).?;
             g.setLinks(if (ids.len == 0) .{} else .{ .first = ids[0], .last = ids[ids.len - 1] });
@@ -2376,12 +2407,12 @@ pub const Core = struct {
             self.getNodeMut(id).?.setLinks(.{
                 .previous = ids[if (i == 0) ids.len - 1 else i - 1],
                 .next = ids[if (i + 1 == ids.len) 0 else i + 1],
-                .first = if (menu or tabs) ids[0] else 0,
-                .last = if (menu or tabs) ids[ids.len - 1] else 0,
+                .first = if (menu or ends) ids[0] else 0,
+                .last = if (menu or ends) ids[ids.len - 1] else 0,
                 .axes = switch (group.choice) {
                     .menu => 0,
-                    .tabs_horizontal, .radios_horizontal => 1,
-                    .tabs_vertical, .radios_vertical => 2,
+                    .tabs_horizontal, .radios_horizontal, .toolbar_horizontal, .toggles_horizontal => 1,
+                    .tabs_vertical, .radios_vertical, .toolbar_vertical, .toggles_vertical => 2,
                     else => 3,
                 },
                 .entry = @intFromBool(!menu and id == (selected orelse ids[0])),
@@ -2646,7 +2677,7 @@ pub const Core = struct {
         const node = self.getNodeMut(id) orelse return;
         if (node.tag == .popup and origin_override == null) return;
         if (self.choices_dirty and node.choice != .none) {
-            if (node.choice.isGroup()) try self.linkMembers(node);
+            if (node.choice.isGroup()) try self.linkMembers(node, items);
             if (node.choice.isMember() and !node.choice_seen) node.setLinks(.{ .entry = @intFromBool(!node.interaction.disabled) });
             node.choice_seen = false;
         }

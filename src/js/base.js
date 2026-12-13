@@ -38,11 +38,15 @@ export function Input(props) {
   return node;
 }
 
-function root(props, classes, style, state, value) {
+function root(props, classes, style, state, value, bar) {
   const node = createView();
   if ("tooltip" in props) __tooltip(node,() => props.tooltip,props);
   for (const key of ["testID", "hitSlop", "onPressDown", "onPressUp", "desktop", "macos", "selectable", "role","accessible","focusable","onFocus","onBlur","accessibilityState","accessibilityActions","onAccessibilityAction","importantForAccessibility","accessibilityLevel","accessibilityLiveRegion","accessibilityValue","accessibilityElementsHidden","accessibilityDescription","accessibilityHint","accessibilityDescribedBy","accessibilityLabel", "onMouseEnter","onMouseMove","onMouseLeave","onMouseUp","onContextMenu", "onFileDragEnter", "onFileDragLeave", "onFileDrop", "disabled", "hoverStyle", "activeStyle", "focusStyle", "disabledStyle", "selectedStyle", "checkedStyle", "indeterminateStyle", "expandedStyle", "pressedStyle", "focusWithinStyle", "focusVisibleStyle", "ref"])
-    if ((!state || key !== "accessibilityState") && (!value || key !== "accessibilityValue")) forward(node, props, key);
+    if ((!bar || key !== "disabled") && (!state || key !== "accessibilityState") && (!value || key !== "accessibilityValue")) forward(node, props, key);
+  if (bar) {
+    bindProp(node,"disabled",()=>!!(props.disabled||bar.disabled()));
+    prop(node,"__choice",35);
+  }
   if (value) bindProp(node,"accessibilityValue",()=>props.accessibilityValue??value());
   if (state) bindProp(node, "accessibilityState", state);
   if (classes) bindProp(node, "class", classes);
@@ -73,6 +77,42 @@ function project(value, prefix, enabled) {
   return base.concat(active).join(" ");
 }
 
+// Bar items use the same ordered links as tabs and radios. The engine
+// tracks focus without registering key handlers for individual items.
+const bars=context(null);
+function makeBar(props,kind) {
+  const outer=kind==="toolbar"?null:bars();
+  const axis=outer?outer.axis:kind==="toolbar"?props.axis??"horizontal":null;
+  const bar={axis,disabled:()=>!!(props.disabled||outer?.disabled())};
+  const horizontal=axis==="horizontal" && kind!=="toggles";
+  const node=root(props,null,horizontal?()=>({flexDirection:"row",...props.style}):null);
+  const group=kind==="group"||outer;
+  prop(node,"role",group?"group":"toolbar");
+  if (!group) prop(node,"__choice",kind==="toolbar"?(horizontal?33:34):
+    props.axis==="vertical"?32:props.axis==="horizontal"?31:30);
+  content(node,(group&&!outer)?props.children:bars.Provider({value:bar,get children(){return props.children;}}));
+  return node;
+}
+export function Toolbar(props) {return makeBar(props,"toolbar");}
+export function ToolbarGroup(props) {return makeBar(props,"group");}
+export function ToolbarSeparator(props) {
+  const node=root(props);
+  prop(node,"focusable",false);
+  return node;
+}
+export function ToggleGroup(props) {return makeBar(props,"toggles");}
+export function Toggle(props) {
+  const bar=bars();
+  const node=root(props,null,null,()=>({...props.accessibilityState,pressed:!!props.pressed}),null,bar);
+  prop(node,"role","button");
+  if (bar) bindProp(node,"__choice",()=>props.pressed?36:35);
+  prop(node,"onPress",()=>{
+    if (!props.disabled&&!bar?.disabled()) props.onChange?.({pressed:!props.pressed});
+  });
+  content(node,props.children);
+  return node;
+}
+
 export function Button(props) {
   const selected = () => !props.disabled && !!props.selected;
   const classes = () => project(__nsh_classes(props), "selected:", selected());
@@ -81,7 +121,7 @@ export function Button(props) {
   const state = "selected" in props || "busy" in props || "expanded" in props || "hasPopup" in props
     ? () => ({selected:props.selected, busy:props.busy, expanded:props.expanded,
                hasPopup:props.hasPopup, ...props.accessibilityState}) : null;
-  const node = root(props, "selected" in props ? classes : null, override, state);
+  const node = root(props, "selected" in props ? classes : null, override, state,null,bars());
   if (!("role" in props)) prop(node,"role","button");
   forward(node, props, "onPress");
   content(node, props.children, classes);
@@ -120,7 +160,7 @@ function linkDestination(input) {
 }
 
 export function Link(props) {
-  const node = root(props,null,null,() => ({...props.accessibilityState,disabled:props.disabled,current:props.current ? "page" : undefined}));
+  const node = root(props,null,null,() => ({...props.accessibilityState,disabled:props.disabled,current:props.current ? "page" : undefined}),null,bars());
   prop(node,"role","link");
   prop(node,"onPress",() => {
     if (props.disabled) return;

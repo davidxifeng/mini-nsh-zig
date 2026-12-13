@@ -822,6 +822,25 @@ pub const Choice = enum(u8) {
     listbox_busy,
     checkbox,
     checked_checkbox,
+    toggles,
+    toggles_horizontal,
+    toggles_vertical,
+    toolbar_horizontal,
+    toolbar_vertical,
+    bar_item,
+    pressed_toggle,
+
+    pub fn isBarItem(self: Choice) bool {
+        return self == .bar_item or self == .pressed_toggle;
+    }
+
+    pub fn isToolbar(self: Choice) bool {
+        return self == .toolbar_horizontal or self == .toolbar_vertical;
+    }
+
+    pub fn isBar(self: Choice) bool {
+        return self.isToolbar() or self == .toggles or self == .toggles_horizontal or self == .toggles_vertical;
+    }
 
     pub fn isOption(self: Choice) bool {
         return self == .option or self == .option_selected or self == .option_checked;
@@ -842,11 +861,11 @@ pub const Choice = enum(u8) {
     }
 
     pub fn isMember(self: Choice) bool {
-        return self == .tab or self == .selected_tab or self == .radio or self == .checked_radio;
+        return self.isBarItem() or self == .tab or self == .selected_tab or self == .radio or self == .checked_radio;
     }
 
     pub fn isGroup(self: Choice) bool {
-        return self == .menu or self.isTabs() or self == .radio_group or self == .radios_horizontal or self == .radios_vertical;
+        return self.isBar() or self == .menu or self.isTabs() or self == .radio_group or self == .radios_horizontal or self == .radios_vertical;
     }
 
     pub fn isTabs(self: Choice) bool {
