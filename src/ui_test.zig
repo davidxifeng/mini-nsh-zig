@@ -479,8 +479,18 @@ pub const Plan = struct {
                 const action = label[sep + 1 ..];
                 const entered = std.mem.eql(u8, action, "enter");
                 if (!entered and !std.mem.eql(u8, action, "leave")) return error.InvalidHover;
-                try surface.testHover(id, entered);
-                _ = try eng.stepEvent(.{ .hover = .{ .id = id, .entered = entered } });
+                // A coordinate-free enter/leave may address a JS mouse
+                // listener, native hover tracking (links, styles, hints),
+                // or both. AppKit's synthetic tracking event has no NSEvent
+                // from which to route the ordinary mouse callback.
+                const kind: ViewEvent = if (entered) .onMouseEnter else .onMouseLeave;
+                const node = eng.core.getNode(id) orelse return error.TestTargetMissing;
+                const listener = kind.listens(node);
+                const tracking = node.last_track_hover;
+                if (tracking or !listener) try surface.testHover(id, entered);
+                if (listener) _ = try kind.dispatch(eng, id, "{}");
+                if (tracking and eng.core.getNode(id) != null)
+                    _ = try eng.stepEvent(.{ .hover = .{ .id = id, .entered = entered } });
                 if (runtime) |rt| try rt.checkCallbacks();
                 continue;
             }

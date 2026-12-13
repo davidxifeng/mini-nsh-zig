@@ -1427,6 +1427,8 @@ run_case tests/compat/FileDrop.tsx --file-drag 'field {"phase":"move","items":[{
   --press-id toggle --file-drag 'field {"phase":"move","items":[{"url":"mailto:skip@example.org"}]}' \
   --expect-text 'Events B21bAaB21Db' --file-drag 'field {"phase":"move","items":[{"url":"https://example.org"}]}' \
   --file-drag 'field {"phase":"leave"}' --expect-text 'Events B21bAaB21DbAa' --expect-input 'field unchanged'
+run_case tests/compat/Mouse.tsx --hover 'inner enter' --expect-text 'in|' \
+  --hover 'inner leave' --expect-text 'in|out 0|'
 run_case tests/compat/Mouse.tsx --viewport 360x280 \
   --mouse 'move id:inner 1 2 pending' --mouse 'move id:inner 2 4 pending' --expect-text 'outer in|in|' \
   --mouse 'move id:inner 4 8' --expect-text 'outer in|in|move 4,8 22,26 null 0|outer 12|' \
