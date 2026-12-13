@@ -2,7 +2,7 @@
 // row accessors independent of the viewport, pointer and drawing schedule.
 import { context, computed, effect, untracked, signal, createView, cleanup, createText,
   createAnimatedValue, pixelRatio, keymap, reduceMotion, batch } from "nsh";
-import { plotCanvas, prop, bindProp, insert, flattenStyle, cond, each, plotColor, plotSector, plotShades } from "nsh:rt";
+import { plotCanvas, child, prop, bindProp, insert, flattenStyle, cond, each, plotColor, plotSector, plotShades } from "nsh:rt";
 
 const plots=context(null), tau=2*Math.PI;
 const cover={position:"absolute",left:0,top:0,width:"100%",height:"100%"};
@@ -117,11 +117,17 @@ function add(kind,props,prepare) {
   if (!p) throw Error(kind+" must be inside a Plot");
   const rows=computed(()=>props.data??p.rows());
   const mark={p,props,kind,rows,data:computed(()=>prepare(p,props,rows()))};
-  p.marks.set([...p.marks.peek(),mark]);
-  cleanup(()=>p.marks.set(p.marks.peek().filter(m=>m!==mark)));
   return mark;
 }
+// Publish a mark only after its geometry, hit and inset providers exist.
+// Conditional children can join an already sized plot.
+function register(mark) {
+  const {p}=mark;
+  p.marks.set([...p.marks.peek(),mark]);
+  cleanup(()=>p.marks.set(p.marks.peek().filter(m=>m!==mark)));
+}
 function canvas(mark,paint) {
+  register(mark);
   return plotCanvas({
     get testID(){return mark.props.testID;},style:cover,pointerEvents:"none",
     draw(ctx,_,ops) {
@@ -145,7 +151,7 @@ export function Plot(props) {
     const next=e.bounds.size, last=size.peek();
     if (next.width>0 && next.height>0 && (last?.width!==next.width || last?.height!==next.height)) size.set(next);
   });
-  insert(root,plots.Provider({value:p,get children(){return props.children;}}));
+  child(root,()=>plots.Provider({value:p,get children(){return props.children;}}));
   installHover(p,root);
   return root;
 }
@@ -261,7 +267,7 @@ function series(props,area) {
     }
     if (n) return {samples:n===result.length?result:result.slice(0,n),bounds:[left,top,right-left,bottom-top]};
   });
-  return canvas(mark,(ctx,m,s,ops)=>{
+  const drawing=canvas(mark,(ctx,m,s,ops)=>{
     const points=mark.points();
     if (!points) return;
     const style=paintOf(mark),curve=props.curve==="linear"?1:props.curve==="stepAfter"?2:0;
@@ -275,6 +281,12 @@ function series(props,area) {
       ops.plotTrace(points.samples.buffer,curve,false,pixelRatio());
     }
     stroke(ctx,style,m.color);
+  });
+  if (area || !("dot" in props)) return drawing;
+  return pointDots(props,drawing,()=>{
+    const values=mark.points()?.samples;
+    if (!values) return [];
+    return Array.from({length:values.length/3},(_,i)=>[values[i*3],values[i*3+1]]);
   });
 }
 export function Line(props) {return series(props,false);}
@@ -497,7 +509,7 @@ function installHover(p,root) {
   const hitMarks=computed(()=>p.marks().filter(mark=>mark.hit).reverse());
   const nearest=computed(()=>{
     const s=p.layout();
-    if (!s) return;
+    if (!s || !active() || hitMarks().length) return;
     return places(s.rows.length,i=>s.across?s.y.tick(i,i):s.x.tick(s.xValues?.[i]??i,i));
   });
   const grid=computed(()=>hitMarks().find(m=>m.grid));
@@ -613,10 +625,10 @@ function installHover(p,root) {
     insert(box,line);
     insert(root,box);
   }
-  each(root,()=>p.marks().filter(m=>(m.points || m.kind==="dot") && (q.dotClass || q.dotStyle || m.props.hoverDotClass || m.props.hoverDotStyle)),m=>m,m=>{
+  each(root,()=>p.marks().filter(m=>(m.points || m.kind==="dot" || m.kind==="radial") && (q.dotClass || q.dotStyle || m.props.hoverDotClass || m.props.hoverDotStyle)),m=>m,m=>{
     const box=createView(),dot=createView(),dx=createAnimatedValue(0),dy=createAnimatedValue(0);
     const index=computed(()=>{
-      const a=m.points()?.samples;
+      const a=m.points?.()?.samples;
       return a && places(a.length/3,i=>a[3*i]);
     });
     let w=0,h=0;
@@ -867,6 +879,7 @@ function axisPart(q,name,s,at) {
 export function PlotAxis(q) {
   const mark=add("axis",q,()=>({})),box=layer(),heights=new Map();
   const inset=mark.inset=signal([0,0]);
+  register(mark);
   const model=computed(()=>{
     const s=mark.p.layout();
     if (!s) return;
@@ -1167,4 +1180,121 @@ export function Cell(props) {
     return el;
   });
   return box;
+}
+
+function pointDots(props,drawing,positions) {
+  const holder=layer();
+  insert(holder,drawing);
+  each(holder,()=>props.dot?positions():[],p=>p,([x,y])=>{
+    const a=createView(),dot=createView();
+    prop(a,"style",{...anchor,left:x,top:y,width:0,height:0,alignItems:"center",justifyContent:"center"});
+    prop(dot,"class",props.dotClass);
+    prop(dot,"style",{flexShrink:0,...flattenStyle(props.dotStyle)});
+    insert(a,dot);
+    return a;
+  });
+  return holder;
+}
+function spoke(i,n,start,end) {
+  const steps=Math.abs(end-start)>=tau-1e-6?n:n-1;
+  return steps>0?start+(end-start)*i/steps:start;
+}
+function polar(r,a,d) {return [r.x+Math.sin(a)*d,r.y-Math.cos(a)*d];}
+function radialValue(r,map,v) {
+  const f=map.hi===map.lo?0.5:(v-map.lo)/(map.hi-map.lo);
+  return r.inner+(r.outer-r.inner)*f;
+}
+function tracePolar(ctx,points,curve,closed,join=false) {
+  const n=points.length;
+  if (!n) return;
+  if (join) ctx.lineTo(...points[0]); else ctx.moveTo(...points[0]);
+  const loop=closed && n>2;
+  for (let i=0;i<(loop?n:n-1);i++) {
+    const a=points[i],b=points[(i+1)%n];
+    if (curve==="natural") {
+      const prev=points[loop?(i+n-1)%n:Math.max(0,i-1)];
+      const next=points[loop?(i+2)%n:Math.min(i+2,n-1)];
+      ctx.bezierCurveTo(a[0]+(b[0]-prev[0])/6,a[1]+(b[1]-prev[1])/6,
+        b[0]-(next[0]-a[0])/6,b[1]-(next[1]-a[1])/6,...b);
+    } else {
+      if (curve==="stepAfter") ctx.lineTo(b[0],a[1]);
+      ctx.lineTo(...b);
+    }
+  }
+  if (loop) ctx.closePath();
+}
+export function RadialGrid(props) {
+  const mark=add("radialGrid",props,()=>({}));
+  return canvas(mark,(ctx,m,s)=>{
+    const r=ring(props,s),start=props.startAngle??0,end=props.endAngle??tau;
+    const angles=Array.from({length:s.rows.length},(_,i)=>spoke(i,s.rows.length,start,end));
+    ctx.beginPath();
+    if (s.y.type==="linear") for (const value of props.rings??[]) {
+      const d=radialValue(r,s.y,value);
+      if (!(d>0)) continue;
+      if (props.circular) {
+        ctx.moveTo(...polar(r,start,d));
+        ctx.arc(r.x,r.y,d,start-Math.PI/2,end-Math.PI/2,end<start);
+      } else tracePolar(ctx,angles.map(a=>polar(r,a,d)),"linear",true);
+    }
+    if (props.spokes) for (const a of angles) {
+      ctx.moveTo(...polar(r,a,r.inner));
+      ctx.lineTo(...polar(r,a,r.outer));
+    }
+    stroke(ctx,paintOf(mark));
+  });
+}
+export function RadialLine(props) {
+  const mark=add("radial",props,(p,q,rows)=>({
+    axis:"y",values:column(rows,q.radius??p.props.y),angles:column(rows,q.angle)
+  }));
+  const geometry=computed(()=>{
+    const s=mark.p.layout(),m=s?.data.get(mark);
+    if (s?.y.type!=="linear" || !m?.values) return;
+    const r=ring(props,s),n=m.values.length,start=props.startAngle??0,end=props.endAngle??tau;
+    const vertices=[],positions=[],byRow=[];
+    for (let i=0;i<n;i++) {
+      const angle=m.angles?.[i]??spoke(i,n,start,end);
+      if (!Number.isFinite(angle) || !Number.isFinite(m.values[i])) continue;
+      vertices.push({angle,i});
+      positions.push(byRow[i]=polar(r,angle,radialValue(r,s.y,m.values[i])));
+    }
+    return {r,vertices,positions,byRow};
+  });
+  mark.center=(_,i)=>geometry()?.byRow[i];
+  mark.hit=(_,x,y)=>{
+    const g=geometry();
+    if (!g) return null;
+    const {r,vertices}=g,dx=x-r.x,dy=y-r.y;
+    if (dx*dx+dy*dy>r.outer*r.outer) return null;
+    const angle=Math.atan2(dy,dx)+Math.PI/2;
+    let best=Infinity,result=null;
+    for (const v of vertices) {
+      const diff=Math.abs((angle-v.angle)%tau);
+      const d=Math.min(diff,tau-diff);
+      if (d<best) {best=d;result=v.i;}
+    }
+    return result;
+  };
+  const drawing=canvas(mark,(ctx,_,s)=>{
+    const g=geometry();
+    if (!g?.positions.length) return;
+    const {positions,r,vertices}=g;
+    const style=paintOf(mark),curve=props.curve??"linear",closed=!!props.closed;
+    if (style.fill!=null || props.backgroundClass || props.backgroundStyle) {
+      const bg=paintStyle(props.backgroundClass,props.backgroundStyle);
+      ctx.beginPath();
+      tracePolar(ctx,positions,curve,closed);
+      if (r.inner>0) {
+        const inner=vertices.map(v=>polar(r,v.angle,r.inner)).reverse();
+        tracePolar(ctx,inner,curve,closed,!closed);
+      } else if (!closed) ctx.lineTo(r.x,r.y);
+      ctx.closePath();
+      fill(ctx,style,null,bg,[0,0,s.width,s.height]);
+    }
+    ctx.beginPath();
+    tracePolar(ctx,positions,curve,closed);
+    stroke(ctx,style);
+  });
+  return "dot" in props?pointDots(props,drawing,()=>geometry()?.positions??[]):drawing;
 }

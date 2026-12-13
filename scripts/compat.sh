@@ -1312,7 +1312,11 @@ run_case tests/compat/PlotHover.tsx --expect-prop 'graph role image' --focus-id 
   --view-event $'overlap\tonMouseMove\t{"position":{"x":55,"y":0}}' --expect-text 'Index 1' \
   --expect-animated 'dots slot.0 0.3' --expect-animated 'rule slot.1 1' \
   --view-event $'overlap\tonMouseMove\t{"position":{"x":70,"y":0}}' --expect-text 'Index 0' \
-  --expect-animated 'dots slot.0 1' --expect-animated 'rule slot.1 0.4'
+  --expect-animated 'dots slot.0 1' --expect-animated 'rule slot.1 0.4' \
+  --expect-drawing 'spokes moveTo 50 45' --expect-drawing 'smooth bezierCurveTo ...' \
+  --view-event $'radar\tonMouseMove\t{"position":{"x":90,"y":50}}' --expect-text 'Index 1' \
+  --press-id toggle --expect-drawing 'extra-line stroke' --view-event $'radar\tonMouseMove\t{"position":{"x":90,"y":50}}' --expect-text 'Index 0' \
+  --press-id toggle --expect-no-id extra --expect-no-id extra-line --view-event $'radar\tonMouseMove\t{"position":{"x":90,"y":50}}' --expect-text 'Index 1'
 run_case tests/compat/PlotSeries.tsx --expect-frame 'parent:text:"High" 50 20 0 0' --expect-frame 'text:"High" -15 0 30 10' \
   --expect-frame 'parent:text:"Stack 8" 60 20 0 0' --expect-absent zero --expect-frame 'parent:text:"two" 10 50 0 0' \
   --expect-drawing 'below:parent:text:"one" moveTo 80 50' --expect-drawing 'below:parent:text:"one" lineTo 90 50' \

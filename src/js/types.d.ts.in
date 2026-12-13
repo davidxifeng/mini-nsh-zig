@@ -1625,6 +1625,16 @@ declare module "nsh/base/plot" {
     hoverDotClass?:string; hoverDotStyle?:Style;
   }
   export function Dot<D = any>(props:DotProps<D>):JSX.Element;
+  export interface RadialGridProps extends Omit<ArcProps,"cornerRadius"> {
+    rings?:readonly number[]; spokes?:boolean; circular?:boolean;
+  }
+  export function RadialGrid(props:RadialGridProps):JSX.Element;
+  export interface RadialLineProps<D = any> extends Omit<ArcProps,"cornerRadius"> {
+    radius?:RowAccessor<D>; angle?:RowAccessor<D>; curve?:Curve; closed?:boolean;
+    dot?:boolean; dotClass?:string; dotStyle?:Style; hoverDotClass?:string; hoverDotStyle?:Style;
+    backgroundClass?:string; backgroundStyle?:Style;
+  }
+  export function RadialLine<D = any>(props:RadialLineProps<D>):JSX.Element;
   export interface GridProps extends MarkProps {
     x?:readonly number[]; y?:readonly number[]; scale?:ValueScale; ticks?:number;
   }

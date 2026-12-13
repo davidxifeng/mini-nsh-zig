@@ -445,3 +445,7 @@ Rule records stems between projected values and their per-row bases. Dot resolve
 ### Heatmaps
 
 Cell follows plot/{cell,scale,keys}.rs. Both band maps honor explicit category order and infer missing domains from registered cells. The native batch pass maps ramp coordinates through the shared OKLab conversion and returns RGBA and a contrast bit in the same buffer. Missing values with no unknown color have no cell. Keyboard navigation follows actual adjacent cells on screen while accessibility steps retain source order. PlotAxes.tsx tests a sparse grid, label contrast, a mid-ramp color and bound opacity. Zig tests cover exact endpoints, an intermediate shade and missing values.
+
+### Radial plots and mark ownership
+
+RadialGrid and RadialLine use the polar convention, wrapped tangents and nearest-spoke hit ordering from plot/radial_line.rs. Radial and Cartesian lines can place styled views at their samples. Register a mark only once all its callbacks exist. Plot mounts its children through the runtime's tracked child owner (see nsh-js/src/components.rs and dom.rs). PlotHover.tsx adds and removes a mark through If and a second through a JavaScript expression, checks that the earlier layer wins hits again, and exercises the curve recorder. The reduced sample passed through action 278.
