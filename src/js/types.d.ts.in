@@ -1988,6 +1988,47 @@ declare module "nsh/base" {
     shortcutLabel?: string;
   }
   export interface CommandGroup { heading: string }
+  export interface TreeItem {
+    id: string;
+    label: string;
+    children?: readonly TreeItem[];
+    expandable?: boolean;
+    disabled?: boolean;
+  }
+  export interface TreeEntry {
+    id: string;
+    label: string;
+    depth: number;
+    folder: boolean;
+    disabled: boolean;
+  }
+  export interface TreeRef extends NodeRef {
+    focus(): void;
+    revealItem(id: string): void;
+  }
+  export interface TreeProps extends Pick<ViewProps,"testID" | "accessibilityLabel" | "style" | "class"> {
+    ref?: import("nsh").Ref<TreeRef>;
+    items: readonly TreeItem[];
+    expanded?: readonly string[];
+    defaultExpanded?: readonly string[];
+    selected?: string | null;
+    defaultSelected?: string | null;
+    disabled?: boolean;
+    reveal?: boolean;
+    header?: JSX.Element;
+    empty?: JSX.Element;
+    listClass?: string;
+    listStyle?: Style;
+    itemClass?: string;
+    itemStyle?: import("nsh").TextStyle;
+    renderItem?: (item:TreeEntry) => JSX.Element;
+    onExpandedChange?: (event:{expanded:string[]}) => void;
+    onSelectedChange?: (event:{selected:string}) => void;
+    onExpand?: (event:{id:string}) => void;
+    onCollapse?: (event:{id:string}) => void;
+    onAction?: (event:{id:string}) => void;
+  }
+  export function Tree(props: TreeProps): JSX.Element;
   export interface CommandRef extends NodeRef {
     focus(): void;
     highlight(id: string): void;

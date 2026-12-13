@@ -51,6 +51,8 @@ base/base-time-field-parts
 base/base-toggle
 base/base-token-steps
 base/base-toolbar
+base/base-tree
+base/base-tree-slots
 core/asset-imports
 core/context
 core/core-animated

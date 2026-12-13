@@ -1339,6 +1339,19 @@ run_case tests/compat/ListAnchor.tsx --expect-text '0 starts 0 ends' --scroll-id
   --scroll-id 'messages 30' --scroll-id 'messages 10' --expect-text '1 starts 0 ends' \
   --scroll-id 'messages 500' --scroll-id 'messages 500' --expect-text '1 starts 1 ends' \
   --scroll-id 'messages 0' --expect-text '2 starts 1 ends'
+run_case tests/compat/Tree.tsx --viewport 390x480 --expect-accessibility 'tree {"role":"AXList"}' \
+  --expect-accessibility 'label:Root {"expanded":false,"disclosureLevel":0}' \
+  --press-id reveal --expect-text '[2]+root+dir' --expect-text File9999 --expect-absent File0 \
+  --expect-accessibility 'label:File9999 {"role":"AXStaticText","disclosureLevel":2}' \
+  --press-id focus --key home --expect-text root --expect-text File0 --expect-absent File9999 \
+  --key right --expect-text dir --key right --expect-text f0 --press-id inspect \
+  --key down --expect-text f2 --key up --expect-text f0 --press-id inspect --expect-text true/true/true \
+  --key enter --expect-text '[2]+root+dir!f0' \
+  --view-event $'label:File2\tonPress\t{"clickCount":2}' --expect-text '[2]+root+dir!f0!f2' \
+  --view-event $'label:File2\tonPress\t{"clickCount":3}' --expect-text '[2]+root+dir!f0!f2' \
+  --key left --expect-text dir --key left --expect-text '[2]+root+dir!f0!f2[1]-dir' \
+  --expect-absent File0 --key s --expect-text second --key down --expect-text root \
+  --press-id remove --press-id reveal --press-id focus --press-id inspect --expect-text false/true/false
 run_case tests/compat/Combobox.tsx --viewport 390x480 --press-id focus --expect-absent 'Item 0' \
   --expect-accessibility 'box {"role":"AXComboBox","expanded":false,"label":"Catalog"}' \
   --key down --expect-accessibility 'box {"expanded":true}' --expect-text 'Item 0' \

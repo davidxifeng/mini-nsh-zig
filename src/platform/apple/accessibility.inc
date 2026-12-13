@@ -209,6 +209,8 @@ static void apply_access(NshHostView *v,NshAccessibility access) {
         v.accessibilityElement = role != NshAxAuto && !access.hidden;
     }
     v.accessibilityEnabled = enabled;
+    if ((role == NshAxTreeitem || old.role == NshAxTreeitem) && (old.role != role || old.level != access.level))
+        v.accessibilityDisclosureLevel = role == NshAxTreeitem && access.level ? access.level-1 : 0;
     v.accessibilitySelected = (access.state & NshAxSelected) != 0;
     v.accessibilityExpanded = (access.state & NshAxExpanded) != 0;
     if (v.axValue) ax_apply_value(v);
@@ -279,6 +281,7 @@ bool macos_test_accessibility(NshMacSurface *s,uint32_t id,const uint8_t *bytes,
         @"role":element.accessibilityRole ?: @"", @"subrole":element.accessibilitySubrole ?: @"",
         @"label":element.accessibilityLabel ?: @"", @"description":element.accessibilityHelp ?: @"",
         @"element":@(element.isAccessibilityElement), @"hidden":@(hidden), @"enabled":@(element.isAccessibilityEnabled),
+        @"disclosureLevel":@(element.accessibilityDisclosureLevel),
         @"selected":@(element.isAccessibilitySelected), @"expanded":@(element.isAccessibilityExpanded),
         @"invalid":@(((NshInputField *)v.textField).invalid), @"value":element.accessibilityValue ?: NSNull.null
     };
