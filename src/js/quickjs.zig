@@ -792,7 +792,7 @@ extern fn qjs_rt_invoke_effect(rt: *NshQjsRuntime, handle: u32) void;
 extern fn qjs_run_cleanup(callback: *anyopaque) void;
 extern fn qjs_rt_release_effect(rt: *NshQjsRuntime, handle: u32) void;
 extern fn qjs_rt_remove_handlers(rt: *NshQjsRuntime, node_id: u32) void;
-extern fn qjs_rt_dispatch_press(rt: *NshQjsRuntime, node_id: u32) void;
+extern fn qjs_rt_dispatch_press(rt: *NshQjsRuntime, event: *const ops.Press) void;
 extern fn qjs_rt_animation_reply(rt: *NshQjsRuntime, token: u32, value: f64, finished: bool) void;
 extern fn qjs_rt_cancel_image(rt: *NshQjsRuntime, id: u32) void;
 extern fn qjs_rt_image_read(rt: *NshQjsRuntime, id: u32, preview: bool, revision: u32, url: [*]const u8, len: usize) void;
@@ -1097,8 +1097,8 @@ pub const QuickJsRuntime = struct {
         return result == 1;
     }
 
-    pub fn dispatchPress(self: *QuickJsRuntime, node_id: ops.NodeId) void {
-        qjs_rt_dispatch_press(self.qjs, node_id);
+    pub fn dispatchPress(self: *QuickJsRuntime, event: ops.Press) void {
+        qjs_rt_dispatch_press(self.qjs, &event);
     }
 
     fn keyCommand(ptr: *anyopaque, id: u32, key: u8) void {

@@ -265,8 +265,8 @@ export function DataTable(props) {
     keymap.bind(keys,{when:"notEditing",repeat:true,overFocused:true});
     keymap.bind("cmd+c",copy,{when:"notEditing",overFocused:true});
   },null,true);
-  const pressEvent = (column,e) => ({column,clicks:e?.clicks??1,shift:!!e?.shift,control:!!e?.control,
-    alt:!!e?.alt,platform:!!e?.platform});
+  const pressEvent = (column,e) => ({column,clicks:e.clickCount,shift:e.modifiers.shift,control:e.modifiers.control,
+    alt:e.modifiers.alt,platform:e.modifiers.platform});
   function press(r,c,e) {
     setFocus(true);
     const event=pressEvent(c,e);

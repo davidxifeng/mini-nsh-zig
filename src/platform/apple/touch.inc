@@ -112,7 +112,7 @@ static void cancel_touch(NshMacSurface *s, NshHostView *subtree) {
         NshHostView *host = (NshHostView *)v;
         if (!host.isPressed) continue;
         host.isPressed = NO;
-        if (host.trackActive && s->on_active) s->on_active(s->userdata, host.nodeId, 0);
+        if (host.trackActive) send_press(host,nil,NshUp);
     }
 }
 
@@ -160,7 +160,7 @@ static uint32_t outside_popup(NshMacSurface *s, NshHostView *content, NshHostVie
 }
 extern void nsh_macos_outside(void *,uint32_t);
 
-uint32_t macos_test_click(NshMacSurface *s,uint32_t id,float x,float y,uint32_t *outside,uint32_t *link,uint32_t *hint) {
+uint32_t macos_test_click(NshMacSurface *s,uint32_t id,float x,float y,uint32_t *outside,uint32_t *link,uint32_t *hint,NshPress *press) {
     NshHostView *root = test_root(s,id);
     if (!root) return 0;
     remember_pointer(s,root,NSMakePoint(x,y));
@@ -180,7 +180,12 @@ uint32_t macos_test_click(NshMacSurface *s,uint32_t id,float x,float y,uint32_t 
             *link = [v.richView linkAt:[v.richView convertPoint:NSMakePoint(x,y) fromView:root]];
             if (*link) return v.nodeId;
         }
-        if (v.listenPress) return v.nodeId;
+        if (v.listenPress) {
+            *press = press_at(v,root,NSMakePoint(x,y),NshActivate);
+            press->clicks = 1;
+            press->mods = 0;
+            return v.nodeId;
+        }
         if (v.textField || v.slider || v.trackActive) break;
     }
     return 0;

@@ -151,7 +151,7 @@ test "core + taffy: layout, incremental commit diff, and hover skips relayout" {
     try testing.expect(rec.lastBatch().items[0].visual_style.style.bg.?.eql(core.ops.Color.fromHex(0x1D4ED8, 1.0)));
 
     // Active state overrides hover; still no relayout.
-    const active_stats = try eng.stepEvent(.{ .active = .{ .id = btn, .pressed = true } });
+    const active_stats = try eng.stepEvent(.{ .press = .{ .id = btn, .kind = .down } });
     try testing.expect(!active_stats.layout_ran);
     try testing.expectEqual(@as(usize, 1), active_stats.items_emitted);
     try testing.expect(rec.lastBatch().items[0].visual_style.style.bg.?.eql(core.ops.Color.fromHex(0x1E40AF, 1.0)));
@@ -273,10 +273,10 @@ test "base: headless Button and controlled Switch" {
     });
 
     _ = try eng.commitAndSubmit();
-    _ = try eng.stepEvent(.{ .press = btn_id });
+    _ = try eng.stepEvent(.{ .press = .{ .id = btn_id } });
     try testing.expectEqual(@as(usize, 1), app.clicks);
 
-    _ = try eng.stepEvent(.{ .press = sw_id });
+    _ = try eng.stepEvent(.{ .press = .{ .id = sw_id } });
     try testing.expect(checked.getUntracked());
 }
 
@@ -317,9 +317,9 @@ test "quickjs: ES module signal + effect + zero-JSON style + onPress" {
     eng.attachScript(
         qjs,
         struct {
-            fn onPress(ptr: ?*anyopaque, id: core.ops.NodeId) void {
+            fn onPress(ptr: ?*anyopaque, event: core.ops.Press) void {
                 const r: *js.quickjs.QuickJsRuntime = @ptrCast(@alignCast(ptr.?));
-                r.dispatchPress(id);
+                r.dispatchPress(event);
             }
         }.onPress,
         struct {
@@ -354,7 +354,7 @@ test "quickjs: ES module signal + effect + zero-JSON style + onPress" {
     try testing.expectEqualStrings("Count: 0", eng.core.getNode(3).?.text_content);
 
     // Press box -> JS handler increments signal -> effect updates text -> minimal commit!
-    _ = try eng.stepEvent(.{ .press = 2 });
+    _ = try eng.stepEvent(.{ .press = .{ .id = 2 } });
     try testing.expectEqualStrings("Count: 1", eng.core.getNode(3).?.text_content);
 
     // Hover box -> native hoverBg applies with ZERO layout and ZERO JS execution!
@@ -380,9 +380,9 @@ test "quickjs: batch coalesces multiple signal writes into single effect run" {
     eng.attachScript(
         qjs,
         struct {
-            fn onPress(ptr: ?*anyopaque, id: core.ops.NodeId) void {
+            fn onPress(ptr: ?*anyopaque, event: core.ops.Press) void {
                 const r: *js.quickjs.QuickJsRuntime = @ptrCast(@alignCast(ptr.?));
-                r.dispatchPress(id);
+                r.dispatchPress(event);
             }
         }.onPress,
         struct {
@@ -409,7 +409,7 @@ test "quickjs: batch coalesces multiple signal writes into single effect run" {
     _ = try eng.commitAndSubmit();
     try testing.expectEqualStrings("1+2@1", eng.core.getNode(3).?.text_content);
 
-    _ = try eng.stepEvent(.{ .press = 2 });
+    _ = try eng.stepEvent(.{ .press = .{ .id = 2 } });
     try testing.expectEqualStrings("10+20@2", eng.core.getNode(3).?.text_content);
 }
 
@@ -485,9 +485,9 @@ test "engine: dedicated engine thread isolates core/quickjs and coalesces events
             return qjs;
         }
 
-        fn onPress(sp: *anyopaque, id: core.ops.NodeId) void {
+        fn onPress(sp: *anyopaque, event: core.ops.Press) void {
             const r: *js.quickjs.QuickJsRuntime = @ptrCast(@alignCast(sp));
-            r.dispatchPress(id);
+            r.dispatchPress(event);
         }
 
         fn onInput(_: *anyopaque, _: core.ops.NodeId, _: []const u8) void {}
@@ -515,9 +515,9 @@ test "engine: dedicated engine thread isolates core/quickjs and coalesces events
     eng.postEvent(.{ .resize = .{ .w = 410, .h = 300 } });
     eng.postEvent(.{ .resize = .{ .w = 420, .h = 300 } });
     eng.postEvent(.{ .resize = .{ .w = 430, .h = 300 } });
-    eng.postEvent(.{ .press = 2 });
-    eng.postEvent(.{ .press = 2 });
-    eng.postEvent(.{ .press = 2 });
+    eng.postEvent(.{ .press = .{ .id = 2 } });
+    eng.postEvent(.{ .press = .{ .id = 2 } });
+    eng.postEvent(.{ .press = .{ .id = 2 } });
 
     tsink.waitInitialAndCount3();
     eng.stopThread();
@@ -682,7 +682,7 @@ test "nested Text moves playback boundaries without child views, measuring or fl
         else => {},
     };
     for (3..5) |end| {
-        qjs.dispatchPress(2);
+        qjs.dispatchPress(.{ .id = 2 });
         const stats = try eng.commitAndSubmit();
         try testing.expectEqual(0, stats.text_measures);
         try testing.expect(!stats.layout_ran);
@@ -789,7 +789,7 @@ test "state styles: hover/focus/active/disabled precedence with zero relayout" {
     try testing.expectEqual(@as(f32, 0.95), rec.lastBatch().items[0].visual_style.style.opacity);
 
     // Active overrides hover & focus bg; still no relayout.
-    const s_active = try eng.stepEvent(.{ .active = .{ .id = box, .pressed = true } });
+    const s_active = try eng.stepEvent(.{ .press = .{ .id = box, .kind = .down } });
     try testing.expect(!s_active.layout_ran);
     try testing.expect(rec.lastBatch().items[0].visual_style.style.bg.?.eql(core.ops.Color.fromHex(0xDBEAFE, 1.0)));
 
@@ -853,9 +853,9 @@ test "tsx: full end-to-end TSX Counter + If + Input + state styles in QuickJS + 
     eng.attachScript(
         qjs,
         struct {
-            fn onPress(ptr: ?*anyopaque, id: core.ops.NodeId) void {
+            fn onPress(ptr: ?*anyopaque, event: core.ops.Press) void {
                 const r: *js.quickjs.QuickJsRuntime = @ptrCast(@alignCast(ptr.?));
-                r.dispatchPress(id);
+                r.dispatchPress(event);
             }
         }.onPress,
         struct {
@@ -925,14 +925,14 @@ test "tsx: full end-to-end TSX Counter + If + Input + state styles in QuickJS + 
     const initial_children = eng.core.getNode(2).?.children.items.len;
 
     // Press Inc 3 times -> Count: 3 and <If> branch mounts!
-    _ = try eng.stepEvent(.{ .press = 4 });
-    _ = try eng.stepEvent(.{ .press = 4 });
-    _ = try eng.stepEvent(.{ .press = 4 });
+    _ = try eng.stepEvent(.{ .press = .{ .id = 4 } });
+    _ = try eng.stepEvent(.{ .press = .{ .id = 4 } });
+    _ = try eng.stepEvent(.{ .press = .{ .id = 4 } });
     try testing.expectEqualStrings("Count: 3", eng.core.getNode(3).?.text_content);
     try testing.expectEqual(initial_children + 1, eng.core.getNode(2).?.children.items.len);
 
     // Press Dec -> Count: 2 and <If> branch unmounts cleanly (Delete emitted, owner disposed).
-    _ = try eng.stepEvent(.{ .press = 6 });
+    _ = try eng.stepEvent(.{ .press = .{ .id = 6 } });
     try testing.expectEqualStrings("Count: 2", eng.core.getNode(3).?.text_content);
     try testing.expectEqual(initial_children, eng.core.getNode(2).?.children.items.len);
     var saw_delete = false;
@@ -995,9 +995,9 @@ test "quickjs: bytecode compile + eval roundtrip" {
     eng.attachScript(
         qjs,
         struct {
-            fn onPress(ptr: ?*anyopaque, id: core.ops.NodeId) void {
+            fn onPress(ptr: ?*anyopaque, event: core.ops.Press) void {
                 const r: *js.quickjs.QuickJsRuntime = @ptrCast(@alignCast(ptr.?));
-                r.dispatchPress(id);
+                r.dispatchPress(event);
             }
         }.onPress,
         struct {
@@ -1009,7 +1009,7 @@ test "quickjs: bytecode compile + eval roundtrip" {
     _ = try eng.commitAndSubmit();
     try testing.expectEqualStrings("Val=7", eng.core.getNode(3).?.text_content);
 
-    _ = try eng.stepEvent(.{ .press = 2 });
+    _ = try eng.stepEvent(.{ .press = .{ .id = 2 } });
     try testing.expectEqualStrings("Val=8", eng.core.getNode(3).?.text_content);
 }
 
@@ -1066,9 +1066,9 @@ test "engine: a failed reload preserves state and a successful one replaces the 
             try qjs.evalModule("v2.js", code);
             return qjs;
         }
-        fn onPress(sp: *anyopaque, id: core.ops.NodeId) void {
+        fn onPress(sp: *anyopaque, event: core.ops.Press) void {
             const r: *js.quickjs.QuickJsRuntime = @ptrCast(@alignCast(sp));
-            r.dispatchPress(id);
+            r.dispatchPress(event);
         }
         fn onInput(_: *anyopaque, _: core.ops.NodeId, _: []const u8) void {}
         fn onExit(sp: *anyopaque) void {
@@ -1090,7 +1090,7 @@ test "engine: a failed reload preserves state and a successful one replaces the 
     try eng.startThreadWithScript(hooks);
     defer eng.stopThread();
 
-    eng.postSurfaceEvent(0, .{ .press = 2 });
+    eng.postSurfaceEvent(0, .{ .press = .{ .id = 2 } });
     eng.postReloadScriptCopy(
         \\import { ROOT_ID, createText, insert } from "nsh";
         \\import { showAlert } from "nsh:rt";
@@ -1098,7 +1098,7 @@ test "engine: a failed reload preserves state and a successful one replaces the 
         \\insert(ROOT_ID, createText("partial"));
         \\throw new Error("do not publish");
     );
-    eng.postSurfaceEvent(0, .{ .press = 2 });
+    eng.postSurfaceEvent(0, .{ .press = .{ .id = 2 } });
     const Gate = struct {
         checked: usize = 0,
         fn verify(ptr: *anyopaque) !void {
@@ -1113,7 +1113,7 @@ test "engine: a failed reload preserves state and a successful one replaces the 
         \\import { ROOT_ID, createText, insert } from "nsh";
         \\insert(ROOT_ID, createText("rejected by peer"));
     , hooks, ready));
-    eng.postSurfaceEvent(0, .{ .press = 2 });
+    eng.postSurfaceEvent(0, .{ .press = .{ .id = 2 } });
     try eng.reloadAndWait(
         \\import { ROOT_ID, createText, insert, onPress, setText } from "nsh";
         \\import { showAlert } from "nsh:rt";
@@ -1124,10 +1124,10 @@ test "engine: a failed reload preserves state and a successful one replaces the 
         \\onPress(t, () => setText(t, "new=" + ++n));
     , hooks, ready);
     try testing.expectEqual(2, gate.checked);
-    eng.postSurfaceEvent(0, .{ .press = 2 });
-    eng.postSurfaceEvent(1, .{ .press = 2 }); // failed candidate
-    eng.postSurfaceEvent(2, .{ .press = 2 });
-    eng.postSurfaceEvent(3, .{ .press = 2 });
+    eng.postSurfaceEvent(0, .{ .press = .{ .id = 2 } });
+    eng.postSurfaceEvent(1, .{ .press = .{ .id = 2 } }); // failed candidate
+    eng.postSurfaceEvent(2, .{ .press = .{ .id = 2 } });
+    eng.postSurfaceEvent(3, .{ .press = .{ .id = 2 } });
     eng.stopThread();
     try testing.expectError(error.EngineNotRunning, eng.reloadAndWait("", hooks, null));
 
@@ -1223,10 +1223,10 @@ test "QuickJS: exceptions are consumed at the turn boundary and later presses st
     );
     _ = try eng.commitAndSubmit();
     for (0..2) |_| {
-        rt.dispatchPress(2);
+        rt.dispatchPress(.{ .id = 2 });
         try testing.expectError(error.JsCallbackFailed, rt.checkCallbacks());
     }
-    rt.dispatchPress(2);
+    rt.dispatchPress(.{ .id = 2 });
     try rt.checkCallbacks();
     _ = try eng.commitAndSubmit();
     try testing.expectEqualStrings("Recovered", eng.core.getNode(2).?.text_content);
@@ -1427,9 +1427,9 @@ test "tsx: virtualized List mounts O(viewport) nodes for 10000 items and recycle
     var qjs = try js.quickjs.QuickJsRuntime.init(alloc, &eng.ui);
     defer qjs.deinit();
     eng.attachScript(qjs, struct {
-        fn onPress(ptr: ?*anyopaque, id: core.ops.NodeId) void {
+        fn onPress(ptr: ?*anyopaque, event: core.ops.Press) void {
             const r: *js.quickjs.QuickJsRuntime = @ptrCast(@alignCast(ptr.?));
-            r.dispatchPress(id);
+            r.dispatchPress(event);
         }
         fn onInput(ptr: ?*anyopaque, id: core.ops.NodeId, txt: []const u8) void {
             const r: *js.quickjs.QuickJsRuntime = @ptrCast(@alignCast(ptr.?));
@@ -1538,7 +1538,7 @@ test "core: List shrinks cleanly, hides spare cells, and leaks zero memory" {
     var qjs = try js.quickjs.QuickJsRuntime.init(alloc, &eng.ui);
     defer qjs.deinit();
     eng.attachScript(qjs, struct {
-        fn onPress(_: ?*anyopaque, _: core.ops.NodeId) void {}
+        fn onPress(_: ?*anyopaque, _: core.ops.Press) void {}
         fn onInput(_: ?*anyopaque, _: core.ops.NodeId, _: []const u8) void {}
     }.onPress, struct {
         fn onInput(_: ?*anyopaque, _: core.ops.NodeId, _: []const u8) void {}
@@ -1739,7 +1739,7 @@ test "project: nested imports, re-exports and shared signals survive removing al
     _ = try eng.commitAndSubmit();
     try testing.expectEqualStrings("Count 2", eng.core.getNode(3).?.text_content);
     const next_id = eng.ui.next_id;
-    runtime.dispatchPress(2);
+    runtime.dispatchPress(.{ .id = 2 });
     _ = try eng.commitAndSubmit();
     try testing.expectEqualStrings("Count 3", eng.core.getNode(3).?.text_content);
     try testing.expectEqual(@as(f32, 3), eng.core.getNode(3).?.style.font_size);
@@ -1891,7 +1891,7 @@ test "tsx: context providers shadow, restore and retain scopes for events and ef
     try testing.expectEqualStrings("light-inner-18", eng.core.getNode(4).?.text_content);
     try testing.expectEqualStrings("light-18", eng.core.getNode(5).?.text_content);
     try testing.expectEqualStrings("default-12", eng.core.getNode(6).?.text_content);
-    rt.dispatchPress(3);
+    rt.dispatchPress(.{ .id = 3 });
     _ = try eng.commitAndSubmit();
     try testing.expectEqualStrings("dark-inner-18", eng.core.getNode(4).?.text_content);
     try testing.expectEqualStrings("dark-18", eng.core.getNode(5).?.text_content);
@@ -2069,7 +2069,7 @@ test "tsx: fragments keep sibling order, skip wrappers and defer unused children
     try testing.expectEqualStrings("Tail", eng.core.getNode(roots[1]).?.text_content);
     for ([_][]const u8{ "ABCD", "AEFD" }, 0..) |expected, i| {
         if (i > 0) {
-            rt.dispatchPress(roots[0]);
+            rt.dispatchPress(.{ .id = roots[0] });
             _ = try eng.commitAndSubmit();
         }
         try rt.checkCallbacks();
@@ -2134,7 +2134,7 @@ test "tsx: split and spread keep live getters, override lazily and update one bi
     try rt.checkCallbacks();
     try testing.expectEqual(@as(f32, 90), eng.core.getNode(2).?.style.width.px);
     try testing.expectEqualStrings("1:1", eng.core.getNode(3).?.text_content);
-    rt.dispatchPress(2);
+    rt.dispatchPress(.{ .id = 2 });
     const stats = try eng.commitAndSubmit();
     try rt.checkCallbacks();
     try testing.expectEqual(1, stats.ops_applied);
@@ -2541,7 +2541,7 @@ test "engine: timeout wakes idle thread and releases outstanding tasks on shutdo
             const rt: *js.quickjs.QuickJsRuntime = @ptrCast(@alignCast(ptr));
             rt.deinit();
         }
-        fn press(_: *anyopaque, _: u32) void {}
+        fn press(_: *anyopaque, _: core.ops.Press) void {}
         fn input(_: *anyopaque, _: u32, _: []const u8) void {}
     };
     var mock = core.mount.MockTextEngine{};
@@ -2791,7 +2791,7 @@ test "themed classes refresh mounted and future clones without relayout" {
     );
     _ = try eng.commitAndSubmit();
     try testing.expect(eng.core.getNode(2).?.style.bg == null);
-    rt.dispatchPress(2);
+    rt.dispatchPress(.{ .id = 2 });
     const first = try eng.commitAndSubmit();
     try testing.expect(!first.layout_ran and first.text_measures == 0);
     const panel = eng.core.getNode(2).?;
@@ -2799,19 +2799,19 @@ test "themed classes refresh mounted and future clones without relayout" {
     try testing.expectEqual(@as(f32, 1), panel.style.bg.?.r);
     try testing.expectEqual(@as(f32, 0.5), panel.style.bg.?.a);
     try testing.expectEqual(@as(f32, 1), panel.class_parsed.?.states[0].?.bg.?.r);
-    rt.dispatchPress(2);
+    rt.dispatchPress(.{ .id = 2 });
     const dark = try eng.commitAndSubmit();
     try testing.expect(!dark.layout_ran and dark.text_measures == 0);
-    rt.dispatchPress(2);
+    rt.dispatchPress(.{ .id = 2 });
     _ = try eng.commitAndSubmit();
     for ([_]u32{ 2, 4 }) |id| {
         try testing.expectEqual(@as(f32, 1), eng.core.getNode(id).?.style.bg.?.b);
         try testing.expectEqual(@as(f32, 1), eng.core.getNode(id + 1).?.style.text_color.b);
     }
-    rt.dispatchPress(2);
+    rt.dispatchPress(.{ .id = 2 });
     _ = try eng.commitAndSubmit();
     try testing.expectEqual(@as(usize, 2), eng.core.themed.count());
-    rt.dispatchPress(2);
+    rt.dispatchPress(.{ .id = 2 });
     _ = try eng.commitAndSubmit();
     try testing.expect(eng.core.getNode(2).?.style.bg.?.eql(core.ops.Color.white));
     try testing.expect(eng.core.getNode(4).?.style.bg == null);
@@ -3056,11 +3056,11 @@ test "quickjs: an error boundary releases nested owners and their event handlers
             if (node.event_mask.press) break node.id;
         } else return error.MissingButton;
         try testing.expectEqual(2, eng.ui.owner_nodes.count());
-        qjs.dispatchPress(id);
+        qjs.dispatchPress(.{ .id = id });
         _ = try eng.commitAndSubmit();
         try testing.expectEqual(0, eng.ui.owner_nodes.count());
         try testing.expect(eng.core.getNode(id) == null);
-        qjs.dispatchPress(id);
+        qjs.dispatchPress(.{ .id = id });
         try qjs.evalModule("retry.js", "if (calls !== ids.length) throw Error('stale listener'); retry();");
         _ = try eng.commitAndSubmit();
         try qjs.checkCallbacks();

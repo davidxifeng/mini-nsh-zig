@@ -162,7 +162,7 @@ function linkDestination(input) {
 export function Link(props) {
   const node = root(props,null,null,() => ({...props.accessibilityState,disabled:props.disabled,current:props.current ? "page" : undefined}),null,bars());
   prop(node,"role","link");
-  prop(node,"onPress",() => {
+  prop(node,"onPress",event => {
     if (props.disabled) return;
     const url = props.href;
     if (url != null) {
@@ -170,7 +170,7 @@ export function Link(props) {
       if (props.openWith !== "app" && /^[a-z][a-z0-9+.-]+:/i.test(url) && !/^file:/i.test(url))
         openUrl(url).catch(() => {});
     }
-    props.onPress?.();
+    props.onPress?.(event);
   });
   if (!("tooltip" in props)) __tooltip(node,() => Tooltip({
     placement:"bottom", offset:4,
@@ -315,9 +315,9 @@ function option(props, tab) {
   const node = root(props, classes, state in props ? () =>
     active() ? {...props.style, ...props[state]} : props.style : null);
   bindProp(node, "__choice", () => (tab ? 4 : 10) + (props[key] ? 1 : 0));
-  prop(node, "onPress", () => {
+  prop(node, "onPress", event => {
     if (props.disabled) return;
-    if (tab) props.onPress?.();
+    if (tab) props.onPress?.(event);
     else if (!props.checked) props.onChange?.({checked: true});
   });
   content(node, props.children, classes);

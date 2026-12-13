@@ -280,7 +280,7 @@ pub const Plan = struct {
                 const target = try visualTarget(&eng.core, label);
                 const n = eng.core.getNode(target).?;
                 if (!n.event_mask.press or n.interaction.disabled) return error.TestTargetMissing;
-                _ = try eng.stepEvent(.{ .press = target });
+                _ = try eng.stepEvent(.{ .press = .{ .id = target, .clicks = 1 } });
                 if (runtime) |rt| try rt.checkCallbacks();
                 continue;
             }
@@ -554,7 +554,7 @@ pub const Plan = struct {
                         _ = try eng.stepEvent(.{ .focus = .{ .id = target, .focused = true } });
                     }
                     if (!bar_item or stroke.key == ' ' or stroke.key == core.keymap.named("enter"))
-                        _ = try eng.stepEvent(.{ .press = target });
+                        _ = try eng.stepEvent(.{ .press = .{ .id = target } });
                 }
                 if (runtime) |rt| try rt.checkCallbacks();
                 continue;
@@ -991,7 +991,8 @@ pub const Plan = struct {
                     var outside: u32 = 0;
                     var link: u32 = 0;
                     var hint: u32 = 0;
-                    const target = surface.testClick(root, x, y, &outside, &link, &hint);
+                    var event: ops.Press = undefined;
+                    const target = surface.testClick(root, x, y, &outside, &link, &hint, &event);
                     if (expected_press) |wanted| if (target != wanted) {
                         std.debug.print("[test] click '{s}' at {d},{d} expected {d}, hit {d}\n", .{ label, x, y, wanted, target });
                         return error.HitMismatch;
@@ -1003,7 +1004,12 @@ pub const Plan = struct {
                             var buf: [12]u8 = undefined;
                             const token = try std.fmt.bufPrint(&buf, "{d}", .{link});
                             _ = try eng.stepEvent(.{ .input_change = .{ .id = target, .text = token } });
-                        } else _ = try eng.stepEvent(.{ .press = target });
+                        } else {
+                            inline for (.{ ops.Press.Kind.down, ops.Press.Kind.up, ops.Press.Kind.activate }) |kind| {
+                                event.kind = kind;
+                                _ = try eng.stepEvent(.{ .press = event });
+                            }
+                        }
                     }
                     if (target == 0 and outside == 0 and hint == 0) return error.TestTargetMissing;
                     if (runtime) |rt| try rt.checkCallbacks();
@@ -1249,7 +1255,7 @@ pub const Plan = struct {
                 return error.TestTargetMissing;
             };
             if (press) {
-                _ = try eng.stepEvent(.{ .press = target });
+                _ = try eng.stepEvent(.{ .press = .{ .id = target, .clicks = 1 } });
                 if (runtime) |rt| try rt.checkCallbacks();
             }
         }
@@ -1314,9 +1320,23 @@ const ViewEvent = enum {
     }
 
     const Button = enum(u8) { left = 1, right, middle, back, forward };
+    const Point = struct { x: f32 = 0, y: f32 = 0 };
+    const Modifiers = struct {
+        control: bool = false,
+        alt: bool = false,
+        shift: bool = false,
+        platform: bool = false,
+        altGraph: bool = false,
+
+        fn bits(m: Modifiers) u8 {
+            return @as(u8, @intFromBool(m.control)) | @as(u8, @intFromBool(m.alt)) << 1 |
+                @as(u8, @intFromBool(m.shift)) << 2 | @as(u8, @intFromBool(m.platform)) << 3 |
+                @as(u8, @intFromBool(m.altGraph)) << 4;
+        }
+    };
     const Mouse = struct {
-        position: struct { x: f32 = 0, y: f32 = 0 } = .{},
-        modifiers: struct { control: bool = false, alt: bool = false, shift: bool = false, platform: bool = false } = .{},
+        position: Point = .{},
+        modifiers: Modifiers = .{},
         pointerType: ?enum { mouse } = .mouse,
         pressedButton: ?Button = null,
         button: ?Button = null,
@@ -1329,8 +1349,29 @@ const ViewEvent = enum {
         if (node.interaction.disabled) return error.DisabledTarget;
         const id = node.id;
         switch (self) {
-            .onPress => _ = try eng.stepEvent(.{ .press = id }),
-            .onPressDown, .onPressUp => _ = try eng.stepEvent(.{ .active = .{ .id = id, .pressed = self == .onPressDown } }),
+            .onPress, .onPressDown, .onPressUp => {
+                const parsed = try std.json.parseFromSlice(struct {
+                    position: Point = .{},
+                    pagePosition: ?Point = null,
+                    modifiers: Modifiers = .{},
+                    clickCount: u32 = 1,
+                }, eng.alloc, data, .{});
+                defer parsed.deinit();
+                const e = parsed.value;
+                var frame: [6]f32 = undefined;
+                if (!eng.core.measureFrame(id, &frame)) return error.MissingFrame;
+                const page = e.pagePosition orelse Point{ .x = frame[4] + e.position.x, .y = frame[5] + e.position.y };
+                _ = try eng.stepEvent(.{ .press = .{
+                    .id = id,
+                    .clicks = e.clickCount,
+                    .mods = e.modifiers.bits(),
+                    .x = e.position.x,
+                    .y = e.position.y,
+                    .page_x = page.x,
+                    .page_y = page.y,
+                    .kind = if (self == .onPressDown) .down else if (self == .onPressUp) .up else .activate,
+                } });
+            },
             .onFocus, .onBlur => {
                 if (self == .onFocus) {
                     if (eng.core.focus_id) |old| if (old != id) {
@@ -1362,8 +1403,7 @@ const ViewEvent = enum {
                     .page_y = frame[5] + event.position.y,
                     .local_x = event.position.x,
                     .local_y = event.position.y,
-                    .mods = @as(u8, @intFromBool(mods.control)) | @as(u8, @intFromBool(mods.alt)) << 1 |
-                        @as(u8, @intFromBool(mods.shift)) << 2 | @as(u8, @intFromBool(mods.platform)) << 3,
+                    .mods = mods.bits(),
                     .no_pointer = @intFromBool(event.pointerType == null),
                     .pressed_button = if (event.pressedButton) |button| @backingInt(button) else 0,
                     .button = if (event.button) |button| @backingInt(button) else 0,
@@ -1819,8 +1859,8 @@ pub fn attach(eng: *core.engine.Engine, runtime: *mini.js.quickjs.QuickJsRuntime
         fn js(ptr: ?*anyopaque) *mini.js.quickjs.QuickJsRuntime {
             return @ptrCast(@alignCast(ptr.?));
         }
-        fn onPress(ptr: ?*anyopaque, id: ops.NodeId) void {
-            js(ptr).dispatchPress(id);
+        fn onPress(ptr: ?*anyopaque, event: ops.Press) void {
+            js(ptr).dispatchPress(event);
         }
         fn onInput(ptr: ?*anyopaque, id: ops.NodeId, txt: []const u8) void {
             js(ptr).dispatchInputChange(id, txt);

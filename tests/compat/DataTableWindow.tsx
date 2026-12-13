@@ -14,6 +14,9 @@ mount(()=><View>
     <DataTable testID="large" ref={r => { if (r) table = r; }} columns={columns}
       style={{width:300,height:120}} headerHeight={20} rowHeight={20}
       rowCount={10000000} dataStart={9999999} data={[{"999":"end"}]}
+      onRowPress={e=>report.set([e.row,e.column,e.clicks,e.shift,e.platform].join("/"))}
+      onDoublePress={()=>report.set(report()+" double")}
+      onRowActivate={()=>report.set(report()+" activate")}
       renderCell={cell=>{
         high = Math.max(high,++live);
         cleanup(()=>{live--;});

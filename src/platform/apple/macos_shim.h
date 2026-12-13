@@ -4,6 +4,7 @@
 #include <stddef.h>
 #include <stdbool.h>
 #include "../../core/touch.h"
+#include "../../core/input.h"
 #include "../../core/outline.h"
 #include "../../core/shadow.h"
 #include "../../core/gradient.h"
@@ -19,9 +20,8 @@ extern "C" {
 
 typedef struct NshMacSurface NshMacSurface;
 
-typedef void (*NshMacPressCb)(void* userdata, uint32_t node_id);
+typedef void (*NshMacPressCb)(void* userdata, const NshPress *event);
 typedef void (*NshMacHoverCb)(void* userdata, uint32_t node_id, uint8_t entered);
-typedef void (*NshMacActiveCb)(void* userdata, uint32_t node_id, uint8_t pressed);
 enum { NshBlurred, NshFocused, NshPointerFocused };
 typedef void (*NshMacFocusCb)(void* userdata, uint32_t node_id, uint8_t focused);
 typedef void (*NshMacInputCb)(void* userdata, uint32_t node_id, const char* text, size_t len, uint8_t kind);
@@ -42,7 +42,6 @@ NshMacSurface* macos_surface_create(
     void* userdata,
     NshMacPressCb on_press,
     NshMacHoverCb on_hover,
-    NshMacActiveCb on_active,
     NshMacFocusCb on_focus,
     NshMacInputCb on_input,
     NshMacScrollCb on_scroll,

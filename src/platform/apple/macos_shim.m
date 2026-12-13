@@ -111,6 +111,8 @@ static NSDictionary<NSString *, Class> *componentClasses;
 @property (nonatomic, strong) NshSlider *slider;
 @property (nonatomic, weak) NshSlider *sliderPart;
 @property (nonatomic, assign) BOOL isPressed;
+@property (nonatomic, assign) uint8_t pressMods;
+@property (nonatomic, assign) uint32_t pressClicks;
 @property (nonatomic, assign) uint32_t maxLength;
 @property (nonatomic, strong) NSTrackingArea* trackingArea;
 @property (nonatomic, strong) NSTextField* textField;
@@ -196,7 +198,6 @@ struct NshMacSurface {
     NshMacKeyCb on_key;
     NshMacPressCb on_press;
     NshMacHoverCb on_hover;
-    NshMacActiveCb on_active;
     NshMacFocusCb on_focus;
     NshMacInputCb on_input;
     NshMacMainFn on_frame;
@@ -224,6 +225,28 @@ static NshHostView *key_root(NshMacSurface *surface, NSWindow *window) {
 static BOOL test_area_selection(NshHostView *host, uint32_t offset, NSString *expected);
 static NshHostView *selection_area(NshHostView *text);
 #include "rich_text.inc"
+static uint8_t modifier_bits(NSEventModifierFlags flags);
+
+static NshPress press_at(NshHostView *view, NshHostView *root, NSPoint page, uint8_t kind) {
+    NSPoint local = [view convertPoint:page fromView:root];
+    return (NshPress){view.nodeId,local.x,local.y,page.x,page.y,view.pressClicks,view.pressMods,kind};
+}
+
+static void press_begin(NshHostView *view, NSEvent *event) {
+    view.pressMods = modifier_bits(event.modifierFlags);
+    view.pressClicks = (uint32_t)MAX(event.clickCount,1);
+}
+
+static void send_press(NshHostView *view, NSEvent *event, uint8_t kind) {
+    NshMacSurface *s = view.surfacePtr;
+    if (!s || !s->on_press) return;
+    NshHostView *root = key_root(s,view.window);
+    if (!root) return;
+    NSPoint page = event ? [root convertPoint:event.locationInWindow fromView:nil] : s->lastPointer;
+    NshPress press = press_at(view,root,page,kind);
+    s->on_press(s->userdata,&press);
+}
+
 #include "selection.inc"
 static CGFloat cornerRadiusForSize(CGFloat radius, NSSize size);
 #include "shadows.inc"
@@ -530,7 +553,7 @@ static NSDictionary *alert_json(const uint8_t *bytes, size_t len);
             const BOOL barItem = self.choice == 35 || self.choice == 36;
             const BOOL activate = !barItem || event.keyCode == 36 || event.keyCode == 49;
             if ([self.window makeFirstResponder:view] && activate && self.surfacePtr->on_press)
-                self.surfacePtr->on_press(self.surfacePtr->userdata, target);
+                self.surfacePtr->on_press(self.surfacePtr->userdata, &(NshPress){.id=target});
             return;
         }
     }
@@ -573,7 +596,7 @@ static NSDictionary *alert_json(const uint8_t *bytes, size_t len);
     if (window_control(self)) return perform_window_control(self, 0);
     BOOL button = self.listenPress;
     if (self.isSliderThumb || (!button && !menuItem && !self.acceptsFirstResponder) || !self.surfacePtr || self.surfacePtr->offscreen || !self.surfacePtr->on_press) return NO;
-    self.surfacePtr->on_press(self.surfacePtr->userdata, self.nodeId);
+    self.surfacePtr->on_press(self.surfacePtr->userdata, &(NshPress){.id=self.nodeId});
     return YES;
 }
 
@@ -740,9 +763,8 @@ static NSDictionary *alert_json(const uint8_t *bytes, size_t len);
         return;
     }
     self.isPressed = YES;
-    if (self.trackActive && self.surfacePtr && self.surfacePtr->on_active) {
-        self.surfacePtr->on_active(self.surfacePtr->userdata, self.nodeId, 1);
-    }
+    press_begin(self,event);
+    if (self.trackActive) send_press(self,event,NshDown);
 }
 
 - (void)mouseUp:(NSEvent*)event {
@@ -757,15 +779,9 @@ static NSDictionary *alert_json(const uint8_t *bytes, size_t len);
     }
     BOOL wasPressed = self.isPressed;
     self.isPressed = NO;
-    if (self.trackActive && self.surfacePtr && self.surfacePtr->on_active) {
-        self.surfacePtr->on_active(self.surfacePtr->userdata, self.nodeId, 0);
-    }
-    if (wasPressed && self.listenPress && self.surfacePtr && self.surfacePtr->on_press) {
-        NSPoint pt = [self convertPoint:event.locationInWindow fromView:nil];
-        if (NSPointInRect(pt, self.bounds)) {
-            self.surfacePtr->on_press(self.surfacePtr->userdata, self.nodeId);
-        }
-    }
+    if (wasPressed && self.trackActive) send_press(self,event,NshUp);
+    if (wasPressed && self.listenPress && NSPointInRect([self convertPoint:event.locationInWindow fromView:nil], self.bounds))
+        send_press(self,event,NshActivate);
 }
 
 - (void)textDidChange:(NSNotification *)note {
@@ -838,7 +854,6 @@ NshMacSurface* macos_surface_create(
     void* userdata,
     NshMacPressCb on_press,
     NshMacHoverCb on_hover,
-    NshMacActiveCb on_active,
     NshMacFocusCb on_focus,
     NshMacInputCb on_input,
     NshMacScrollCb on_scroll,
@@ -863,7 +878,6 @@ NshMacSurface* macos_surface_create(
     s->userdata = userdata;
     s->on_press = on_press;
     s->on_hover = on_hover;
-    s->on_active = on_active;
     s->on_focus = on_focus;
     s->on_input = on_input;
     s->on_scroll = on_scroll;

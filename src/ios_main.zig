@@ -37,9 +37,9 @@ fn onIosReady(backend: *ios.IosBackend, width: f32, height: f32) void {
             return qjs;
         }
 
-        fn onPress(sp: *anyopaque, id: ops.NodeId) void {
+        fn onPress(sp: *anyopaque, event: ops.Press) void {
             const r: *mini_nsh.js.quickjs.QuickJsRuntime = @ptrCast(@alignCast(sp));
-            r.dispatchPress(id);
+            r.dispatchPress(event);
         }
 
         fn onInput(sp: *anyopaque, id: ops.NodeId, txt: []const u8) void {

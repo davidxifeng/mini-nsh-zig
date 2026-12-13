@@ -1362,14 +1362,14 @@ static void register_handler(NshQjsRuntime* rt, uint32_t id, uint8_t kind, JSVal
     };
 }
 
+static bool bind_indexed(JSContext *, JSValue *, uint32_t, JSValue);
 static JSValue js_on_press(JSContext* ctx, JSValue this_val, int argc, JSValue* argv) {
     NshQjsRuntime* rt = get_rt(ctx);
     uint32_t id = 0;
     if (argc < 2 || JS_ToUint32(ctx, &id, argv[0]) || !JS_IsFunction(ctx, argv[1])) {
         return JS_ThrowTypeError(ctx, "onPress(nodeId, fn)");
     }
-    register_handler(rt, id, 0, argv[1]);
-    rt->cbs.listen(rt->userdata, id, 0, 1);
+    rt->cbs.listen(rt->userdata, id, 0, bind_indexed(ctx,&rt->input_events[NshPressActivate - NshFileEnter],id,argv[1]));
     return JS_UNDEFINED;
 }
 
@@ -2054,9 +2054,8 @@ static void apply_rt_prop(JSContext* ctx, NshQjsRuntime* rt, uint32_t id, const 
             rt->cbs.listen(rt->userdata, id, 10, 1);
     } else if (!strcmp(name, "onLayout")) {
         rt->cbs.listen(rt->userdata, id, 6, bind_indexed(ctx, &rt->layout_handlers, id, val));
-    } else if (strcmp(name, "onPress") == 0 && JS_IsFunction(ctx, val)) {
-        register_handler(rt, id, 0, val);
-        rt->cbs.listen(rt->userdata, id, 0, 1);
+    } else if (strcmp(name, "onPress") == 0) {
+        rt->cbs.listen(rt->userdata, id, 0, bind_indexed(ctx,&rt->input_events[NshPressActivate - NshFileEnter],id,val));
     } else if ((strcmp(name, "onChange") == 0 || strcmp(name, "onInputChange") == 0) && JS_IsFunction(ctx, val)) {
         register_handler(rt, id, 1, val);
         rt->cbs.listen(rt->userdata, id, 1, 1);
@@ -3828,20 +3827,34 @@ void qjs_rt_remove_handlers(NshQjsRuntime* rt, uint32_t node_id) {
     }
 }
 
-void qjs_rt_dispatch_press(NshQjsRuntime* rt, uint32_t node_id) {
-    if (!rt) return;
-    for (size_t i = 0; i < rt->handlers_len; i++) {
-        if (rt->handlers[i].node_id == node_id && rt->handlers[i].event_kind == 0) {
-            JSValue res = invoke_callback(rt->ctx, rt->handlers[i].fn, 0, NULL);
-            if (JS_IsException(res)) {
-                report_callback_error(rt->ctx, "press");
-            } else {
-                JS_FreeValue(rt->ctx, res);
-            }
-            qjs_rt_drain_jobs(rt);
-            return;
-        }
-    }
+static JSValue press_point(JSContext *ctx, float x, float y) {
+    JSValue point = JS_NewObject(ctx);
+    JS_SetPropertyStr(ctx,point,"x",JS_NewFloat64(ctx,x));
+    JS_SetPropertyStr(ctx,point,"y",JS_NewFloat64(ctx,y));
+    return point;
+}
+
+void qjs_rt_dispatch_press(NshQjsRuntime *rt, const NshPress *e) {
+    if (!rt || e->kind > NshHold) return;
+    JSContext *ctx = rt->ctx;
+    JSValue table = rt->input_events[NshPressActivate - NshFileEnter + e->kind];
+    if (JS_IsUndefined(table)) return;
+    JSValue fn = JS_GetPropertyUint32(ctx,table,e->id);
+    if (JS_IsUndefined(fn)) return;
+    JSValue arg = JS_NewObject(ctx), mods = JS_NewObject(ctx);
+    static const char *names[] = {"control","alt","shift","platform","altGraph"};
+    for (unsigned i = 0; i < 5; ++i)
+        JS_SetPropertyStr(ctx,mods,names[i],JS_NewBool(ctx,(e->mods >> i) & 1));
+    JS_SetPropertyStr(ctx,arg,"position",press_point(ctx,e->x,e->y));
+    JS_SetPropertyStr(ctx,arg,"pagePosition",press_point(ctx,e->page_x,e->page_y));
+    JS_SetPropertyStr(ctx,arg,"modifiers",mods);
+    JS_SetPropertyStr(ctx,arg,"clickCount",JS_NewUint32(ctx,e->clicks));
+    JSValue result = invoke_callback(ctx,fn,1,&arg);
+    JS_FreeValue(ctx,fn);
+    JS_FreeValue(ctx,arg);
+    if (JS_IsException(result)) report_callback_error(ctx,"press");
+    else JS_FreeValue(ctx,result);
+    qjs_rt_drain_jobs(rt);
 }
 
 static void dispatch_input_event(NshQjsRuntime *rt, uint32_t node_id, uint8_t kind,

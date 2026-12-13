@@ -720,6 +720,10 @@ run_case tests/compat/DesktopMenu.tsx \
   --choose-menu '{"path":["File","Nested","Format"]}' --press-id toggle --expect-menu '{"absent":true}' \
   --key mod+n --expect-text "log v1 v2 7 v2 back format" --press-id toggle --key mod+n \
   --expect-text "log v1 v2 7 v2 back format v2"
+run_case tests/compat/Press.tsx --click '33 34' --expect-text dup --expect-text '13/14/33/34/0/0/0/0/0/1' \
+  --view-event $'go\tonPress\t{"clickCount":2,"position":{"x":3.5,"y":9},"modifiers":{"control":true,"platform":true}}' \
+  --expect-text dupp --expect-text '3.5/9/23.5/29/1/0/0/1/0/2' \
+  --focus-id go --key space --expect-text duppp --expect-text '0/0/0/0/0/0/0/0/0/0'
 run_case tests/compat/HitSlop.tsx --expect-frame 'target 30 30 50 20' --expect-hit 'target 24 38' \
   --click '24 38' --expect-text Narrow --expect-hit 'parent 24 38' --expect-hit 'target 29 38'
 run_case tests/compat/Link.tsx --expect-accessibility 'go {"role":"AXLink","value":"page"}' --focus-id go --key space --expect-text '/route!' \
@@ -1405,6 +1409,8 @@ run_case tests/compat/CalendarKeys.tsx --viewport 390x440 --press-id read --expe
   --press-id label:2026-10-29 --press-id read --expect-text 'draws 105 matches 70'
 run_case tests/compat/DataTableWindow.tsx --viewport 390x440 --expect-accessibility 'large {"role":"AXTable"}' \
   --press-id read --expect-text '0/5/0/3/36/true' --expect-text '0:0' \
+  --view-event $'v-0-1\tonPress\t{"clickCount":2,"modifiers":{"shift":true,"platform":true}}' \
+  --expect-text '0/1/2/true/true double activate' \
   --expect-frame 'parent:parent:parent:text:"0:0" 0 0 100000 20' \
   --press-id end --press-id read --expect-text '9999995/10000000/997/1000/36/true' \
   --expect-frame 'parent:parent:parent:text:"end" 0 2999980 100000 20' --expect-absent '0:0' \

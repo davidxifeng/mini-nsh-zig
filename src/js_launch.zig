@@ -78,9 +78,9 @@ fn load(c: *Launch, e: *core.engine.Engine, input: Input) anyerror!?*anyopaque {
     return qjs;
 }
 
-fn onPress(sp: *anyopaque, id: core.ops.NodeId) void {
+fn onPress(sp: *anyopaque, event: core.ops.Press) void {
     const r: *Runtime = @ptrCast(@alignCast(sp));
-    r.dispatchPress(id);
+    r.dispatchPress(event);
 }
 
 fn onInput(sp: *anyopaque, id: core.ops.NodeId, txt: []const u8) void {

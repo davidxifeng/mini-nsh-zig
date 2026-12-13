@@ -15,7 +15,7 @@
     NshMacSurface *surface = host.surfacePtr;
     if (surface && !surface->offscreen && host.access.role == NshAxCombobox && host.listenPress &&
         self.enabled && self.window.isKeyWindow && surface->on_press)
-        surface->on_press(surface->userdata,host.nodeId);
+        surface->on_press(surface->userdata,&(NshPress){.id=host.nodeId});
 }
 - (NSArray *)accessibilityAttributeNames {
     NSArray *names = [super accessibilityAttributeNames];

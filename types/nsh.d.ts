@@ -684,7 +684,15 @@ declare module "nsh" {
     textDecorationLine?: "none" | "underline" | "line-through";
   };
   export type InputStyle = Style & {fontFamily?: string};
-  export type PressHandler = () => void;
+  export interface Point { x: number; y: number }
+  export interface PressEvent {
+    position: Point;
+    pagePosition: Point;
+    modifiers: Modifiers;
+    /** Consecutive pointer clicks, or zero for keyboard and accessibility activation. */
+    clickCount: number;
+  }
+  export type PressHandler = (event: PressEvent) => void;
   export type InputChangeHandler = (value: string) => void;
   export type ScrollHandler = (offsetY: number, viewportHeight: number) => void;
 
@@ -752,8 +760,8 @@ declare module "nsh" {
     onFileDrop?: (event: FileDropEvent) => void;
     onLayout?: (event: LayoutEvent) => void;
     onPress?: PressHandler;
-    onPressDown?: () => void;
-    onPressUp?: () => void;
+    onPressDown?: PressHandler;
+    onPressUp?: PressHandler;
   }
 
   export interface ViewProps extends CommonProps {

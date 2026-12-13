@@ -40,11 +40,10 @@ pub const UiEvent = union(enum) {
     splitter: @import("resizable.zig").Event,
     slider: @import("slider.zig").Event,
     key_command: struct { id: u32, key: u8 },
-    press: ops.NodeId,
+    press: ops.Press,
     press_outside: ops.NodeId,
     hint_press: ops.NodeId,
     hover: struct { id: ops.NodeId, entered: bool },
-    active: struct { id: ops.NodeId, pressed: bool },
     focus: struct { id: ops.NodeId, focused: bool, pointer: bool = false },
     input_paste: struct { id: ops.NodeId, packet: @import("desktop.zig").Pick },
     input_change: struct { id: ops.NodeId, text: []const u8, action: ?ops.InputAction = null },
@@ -61,7 +60,7 @@ pub const UiEvent = union(enum) {
 pub const ScriptHooks = struct {
     init_ctx: *anyopaque,
     on_thread_start: *const fn (init_ctx: *anyopaque, eng: *Engine) anyerror!?*anyopaque,
-    on_press: *const fn (script_ptr: *anyopaque, id: ops.NodeId) void,
+    on_press: *const fn (script_ptr: *anyopaque, ops.Press) void,
     on_input: *const fn (script_ptr: *anyopaque, id: ops.NodeId, text: []const u8) void,
     on_scroll: ?*const fn (script_ptr: *anyopaque, id: ops.NodeId, offset_y: f32, viewport_h: f32) void = null,
     on_bind_list_cells: ?*const fn (script_ptr: *anyopaque, binds: []const list_mod.CellBind) void = null,
@@ -140,7 +139,7 @@ pub const Engine = struct {
 
     script_hooks: ?ScriptHooks = null,
     script_ptr: ?*anyopaque = null,
-    script_press_fn: ?*const fn (?*anyopaque, ops.NodeId) void = null,
+    script_press_fn: ?*const fn (?*anyopaque, ops.Press) void = null,
     script_input_fn: ?*const fn (?*anyopaque, ops.NodeId, []const u8) void = null,
     script_scroll_fn: ?*const fn (?*anyopaque, ops.NodeId, f32, f32) void = null,
     script_bind_list_fn: ?*const fn (?*anyopaque, []const list_mod.CellBind) void = null,
@@ -199,7 +198,7 @@ pub const Engine = struct {
     pub fn attachScript(
         self: *Engine,
         ptr: *anyopaque,
-        press_fn: *const fn (?*anyopaque, ops.NodeId) void,
+        press_fn: *const fn (?*anyopaque, ops.Press) void,
         input_fn: *const fn (?*anyopaque, ops.NodeId, []const u8) void,
     ) void {
         self.script_ptr = ptr;
@@ -792,14 +791,26 @@ pub const Engine = struct {
             .press_outside => |id| {
                 if (self.core.input_action) |hook| hook.run(hook.ptr, id, .press_outside, "");
             },
-            .press => |id| {
-                if (self.core.getNode(id)) |node| {
-                    if (node.event_mask.hint) if (self.core.input_action) |hook| hook.run(hook.ptr, id, .hint, "press");
+            .press => |event| {
+                const id = event.id;
+                const node = self.core.getNode(id) orelse return;
+                if (node.interaction.disabled) return;
+                switch (event.kind) {
+                    .activate => {
+                        if (node.event_mask.hint) if (self.core.input_action) |hook| hook.run(hook.ptr, id, .hint, "press");
+                        self.ui.dispatchPress(id);
+                    },
+                    .down, .up => {
+                        const pressed = event.kind == .down;
+                        if (node.interaction.active == pressed) return;
+                        self.core.setInteractionState(id, null, pressed, null);
+                        if (!(if (pressed) node.actions.press_down else node.actions.press_up)) return;
+                    },
+                    .long => {},
                 }
-                self.ui.dispatchPress(id);
-                if (self.script_press_fn) |f| f(self.script_ptr, id);
+                if (self.script_press_fn) |f| f(self.script_ptr, event);
                 if (hook_script_ptr) |sp| {
-                    if (self.script_hooks) |hooks| hooks.on_press(sp, id);
+                    if (self.script_hooks) |hooks| hooks.on_press(sp, event);
                 }
             },
             .hover => |h| {
@@ -810,14 +821,6 @@ pub const Engine = struct {
                 const node = self.core.getNode(h.id) orelse return;
                 if (node.choice.isMenuItem() or (h.entered and node.choice.isOption())) {
                     if (self.core.input_action) |hook| hook.run(hook.ptr, h.id, .menu_hover, if (h.entered) "enter" else "");
-                }
-            },
-            .active => |a| {
-                const node = self.core.getNode(a.id) orelse return;
-                if (node.interaction.disabled or node.interaction.active == a.pressed) return;
-                self.core.setInteractionState(a.id, null, a.pressed, null);
-                if (if (a.pressed) node.actions.press_down else node.actions.press_up) {
-                    if (self.core.input_action) |hook| hook.run(hook.ptr, a.id, if (a.pressed) .press_down else .press_up, "");
                 }
             },
             .focus => |f| {

@@ -302,12 +302,12 @@ pub const IosBackend = struct {
 
     fn onPressCb(userdata: ?*anyopaque, node_id: u32) callconv(.c) void {
         const self: *IosBackend = @ptrCast(@alignCast(userdata.?));
-        if (self.engine_ptr) |eng| eng.postEvent(.{ .press = node_id });
+        if (self.engine_ptr) |eng| eng.postEvent(.{ .press = .{ .id = node_id } });
     }
 
     fn onActiveCb(userdata: ?*anyopaque, node_id: u32, pressed: u8) callconv(.c) void {
         const self: *IosBackend = @ptrCast(@alignCast(userdata.?));
-        if (self.engine_ptr) |eng| eng.postEvent(.{ .active = .{ .id = node_id, .pressed = pressed != 0 } });
+        if (self.engine_ptr) |eng| eng.postEvent(.{ .press = .{ .id = node_id, .kind = if (pressed != 0) .down else .up } });
     }
 
     fn onFocusCb(userdata: ?*anyopaque, node_id: u32, focused: u8) callconv(.c) void {

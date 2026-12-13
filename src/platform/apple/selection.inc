@@ -310,6 +310,7 @@ static BOOL route_selection(NshMacSurface *s,NshHostView *root,NSEvent *event) {
         if (!s->offscreen && area.window.isKeyWindow) [area.window makeFirstResponder:sel];
         sel.tracking = YES;
         sel.pressTarget = !extend && event.clickCount == 1 ? pressTarget : nil;
+        if (sel.pressTarget) press_begin(sel.pressTarget,event);
         if (event.clickCount >= 2) {
             NSRange range = event.clickCount == 2 ? [[[NSAttributedString alloc] initWithString:sel.document] doubleClickAtIndex:MIN(i,sel.document.length-1)] :
                 [sel.document paragraphRangeForRange:NSMakeRange(i,0)];
@@ -323,7 +324,7 @@ static BOOL route_selection(NshMacSurface *s,NshHostView *root,NSEvent *event) {
         NshHostView *press = sel.pressTarget;
         sel.pressTarget = nil;
         if (press && !press.disabled && press.listenPress && s->on_press &&
-            [host_at_root(s,root,s->lastPointer) isDescendantOf:press]) s->on_press(s->userdata,press.nodeId);
+            [host_at_root(s,root,s->lastPointer) isDescendantOf:press]) send_press(press,event,NshActivate);
     } else {
         NSUInteger focus = [sel indexAt:[sel.area convertPoint:event.locationInWindow fromView:nil]];
         if (sel.focus != focus) {

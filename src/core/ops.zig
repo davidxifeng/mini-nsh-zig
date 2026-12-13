@@ -625,7 +625,20 @@ pub const ImageLoad = struct {
     height: f64 = 0,
 };
 
-pub const InputAction = enum(u8) { submit = 3, focus = 4, blur = 5, press_outside = 7, menu_hover = 8, hint = 9, file_enter = 10, file_leave = 11, file_drop = 12, composition = 13, content_size = 15, press_down, press_up, ax_action };
+pub const InputAction = enum(u8) { submit = 3, focus = 4, blur = 5, press_outside = 7, menu_hover = 8, hint = 9, file_enter = 10, file_leave = 11, file_drop = 12, composition = 13, content_size = 15, ax_action };
+
+pub const Press = extern struct {
+    id: NodeId,
+    x: f32 = 0,
+    y: f32 = 0,
+    page_x: f32 = 0,
+    page_y: f32 = 0,
+    clicks: u32 = 0,
+    mods: u8 = 0,
+    kind: Kind = .activate,
+
+    pub const Kind = enum(u8) { activate, down, up, long };
+};
 
 // Only the engine needs these individual listener bits. The platform
 // already tracks active and focus transitions for the same views.

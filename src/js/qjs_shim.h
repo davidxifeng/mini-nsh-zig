@@ -5,6 +5,7 @@
 #include <stdbool.h>
 #include "../core/paragraph.h"
 #include "../core/outline.h"
+#include "../core/input.h"
 #include "../core/shadow.h"
 #include "../core/gradient.h"
 #include "../core/borders.h"
@@ -262,7 +263,7 @@ void qjs_rt_invoke_effect(NshQjsRuntime* rt, uint32_t handle);
 void qjs_run_cleanup(void* callback);
 void qjs_rt_release_effect(NshQjsRuntime* rt, uint32_t handle);
 void qjs_rt_remove_handlers(NshQjsRuntime* rt, uint32_t node_id);
-void qjs_rt_dispatch_press(NshQjsRuntime* rt, uint32_t node_id);
+void qjs_rt_dispatch_press(NshQjsRuntime* rt, const NshPress *event);
 void qjs_rt_paste(NshQjsRuntime* rt, uint32_t id, void* packet);
 void qjs_rt_input_action(NshQjsRuntime* rt, uint32_t node_id, uint8_t kind, const char* text, size_t len);
 void qjs_rt_dispatch_input(NshQjsRuntime* rt, uint32_t node_id, const char* text, size_t len);
