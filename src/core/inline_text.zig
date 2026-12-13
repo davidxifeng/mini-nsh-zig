@@ -23,6 +23,7 @@ const Format = struct {
     flags: u32,
     tracking: f32,
     height: f32,
+    family: u32,
 
     fn cascade(self: Format, s: *const ops.Style) Format {
         var f = self;
@@ -37,6 +38,7 @@ const Format = struct {
         if (s.bg) |v| f.bg = v;
         f.opacity *= std.math.clamp(s.opacity, 0, 1);
         if (s.paragraph.mono != 0 or s.paragraph_mask & 64 != 0) f.set(mono, s.paragraph.mono != 0);
+        if (s.paragraph.family != 0 or s.paragraph_mask & 128 != 0) f.family = s.paragraph.family;
         if (s.paragraph.line_height != 0 or s.paragraph_mask & 2 != 0) f.height = s.paragraph.line_height;
         if (s.paragraph.tracking != 0 or s.paragraph_mask & 4 != 0) {
             f.tracking = s.paragraph.tracking;
@@ -52,7 +54,7 @@ const Format = struct {
     fn run(self: Format, end: u32) Run {
         const c = self.color;
         const b = self.bg orelse ops.Color.transparent;
-        return .{ .end = end, .link = 0, .size = self.size, .tracking = self.tracking, .line_height = self.height, .flags = self.flags | resolved | foreground | @as(u32, if (self.bg != null) background else 0), .color = .{ c.r, c.g, c.b, c.a * self.opacity }, .background = .{ b.r, b.g, b.b, b.a * self.opacity } };
+        return .{ .end = end, .link = 0, .family = self.family, .size = self.size, .tracking = self.tracking, .line_height = self.height, .flags = self.flags | resolved | foreground | @as(u32, if (self.bg != null) background else 0), .color = .{ c.r, c.g, c.b, c.a * self.opacity }, .background = .{ b.r, b.g, b.b, b.a * self.opacity } };
     }
 };
 
@@ -64,7 +66,7 @@ fn sameMetrics(old: []const Run, next: []const Run) bool {
     while (i < old.len and j < next.len) {
         const a = old[i];
         const b = next[j];
-        if (a.size != b.size or a.tracking != b.tracking or a.line_height != b.line_height or
+        if (a.size != b.size or a.family != b.family or a.tracking != b.tracking or a.line_height != b.line_height or
             (a.flags ^ b.flags) & (bold | italic | mono | 512) != 0) return false;
         if (a.end <= b.end) i += 1;
         if (b.end <= a.end) j += 1;
@@ -125,7 +127,7 @@ pub const Builder = struct {
         self.bytes.clearRetainingCapacity();
         self.runs.clearRetainingCapacity();
         const style = &node.style;
-        var base = Format{ .color = style.text_color, .size = style.font_size, .flags = 0, .tracking = style.paragraph.tracking, .height = style.paragraph.line_height };
+        var base = Format{ .family = style.paragraph.family, .color = style.text_color, .size = style.font_size, .flags = 0, .tracking = style.paragraph.tracking, .height = style.paragraph.line_height };
         base.set(bold, style.font_bold);
         base.set(italic, style.italic orelse false);
         base.set(mono, style.paragraph.mono != 0);

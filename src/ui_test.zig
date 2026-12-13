@@ -1334,8 +1334,8 @@ pub const Plan = struct {
                     }
                     if (std.mem.eql(u8, name, "fontFamily")) {
                         const text = eng.core.getNode(node).?;
-                        // The platform's mono paragraph face is Menlo.
-                        if (text.style.paragraph.mono == 0 or !std.mem.eql(u8, value, "Menlo")) return error.StyleMismatch;
+                        const para = text.style.paragraph;
+                        if (!familyMatches(para.family, para.mono != 0, value)) return error.StyleMismatch;
                         continue;
                     }
                     if (std.mem.eql(u8, name, "fontBold")) {
@@ -2004,9 +2004,21 @@ fn spanRuns(text: anytype, needle: []const u8) ![]const ops.TextRun {
     return error.TestTargetMissing;
 }
 
+extern fn nsh_font_name([*]const u8, usize) u32;
+
+fn familyMatches(key: u32, mono: bool, expected: []const u8) bool {
+    if (key != 0) return key == nsh_font_name(expected.ptr, expected.len);
+    return std.mem.eql(u8, if (mono) "Menlo" else "", expected);
+}
+
 fn checkRun(text: anytype, run: ops.TextRun, name: []const u8, value: []const u8) !void {
     const eq = std.mem.eql;
     const f = run.flags;
+    if (eq(u8, name, "fontFamily")) {
+        const key = if (run.family != 0 or f & 256 != 0) run.family else text.style.paragraph.family;
+        if (!familyMatches(key, f & 8 != 0, value)) return error.StyleMismatch;
+        return;
+    }
     if (eq(u8, name, "color") or eq(u8, name, "backgroundColor")) {
         const bg = name[0] == 'b';
         if (value.len != 9 or value[0] != '#') return error.InvalidStyleCheck;
@@ -2027,7 +2039,7 @@ fn checkRun(text: anytype, run: ops.TextRun, name: []const u8, value: []const u8
     }
     const result: []const u8 = if (eq(u8, name, "fontWeight"))
         (if (f & 512 != 0) "600" else if (f & 1 != 0 or (f & 256 == 0 and text.style.font_bold)) "700" else "400")
-    else if (eq(u8, name, "fontStyle")) (if (f & 2 != 0) "italic" else "normal") else if (eq(u8, name, "fontFamily")) (if (f & 8 != 0) "Menlo" else "") else if (eq(u8, name, "textDecorationLine")) (if (f & 16 != 0) "underline" else if (f & 4 != 0) "line-through" else "none") else return error.InvalidStyleCheck;
+    else if (eq(u8, name, "fontStyle")) (if (f & 2 != 0) "italic" else "normal") else if (eq(u8, name, "textDecorationLine")) (if (f & 16 != 0) "underline" else if (f & 4 != 0) "line-through" else "none") else return error.InvalidStyleCheck;
     if (!eq(u8, result, value)) return error.StyleMismatch;
 }
 

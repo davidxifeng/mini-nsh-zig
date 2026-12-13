@@ -1,4 +1,5 @@
 // Exercise the production measurement path against CoreText's full framesetter.
+#import "../src/platform/apple/font_names.c"
 #import "../src/platform/apple/text_coretext.m"
 #include <stdio.h>
 
@@ -7,6 +8,13 @@
 // Inspect the actual CoreText glyph runs rather than inferring truncation
 // from a frame height. A token has its own range at the start of its run.
 static void test_paragraph(void) {
+    uint32_t key = nsh_font_name("Georgia",7);
+    assert(key && key == nsh_font_name("Georgia",7));
+    CTFontRef face = copy_cached_font(16,0,key);
+    CFStringRef family = CTFontCopyFamilyName(face);
+    assert(CFEqual(family,CFSTR("Georgia")));
+    CFRelease(family);
+    CFRelease(face);
     const char *text = "ABCDEFGHIJKL0123456789";
     const float rgba[] = {1,1,1,1};
     NshParagraph p = {.lines=1,.line_height=24,.mono=1};
@@ -71,7 +79,7 @@ int main(void) {
             for (size_t i = 0; i < sizeof(cases)/sizeof(*cases); i++) {
                 const char* text = cases[i];
                 size_t len = strlen(text);
-                CFAttributedStringRef attr = create_attr_string(text, len, size, bold, NULL);
+                CFAttributedStringRef attr = create_attr_string(text, len, size, bold, NULL, 0);
                 for (size_t j = 0; j < sizeof(widths)/sizeof(*widths); j++) {
                     float width = widths[j];
                     AppleTextSize ref = frame_size(attr, width > 0 ? width : CGFLOAT_MAX);

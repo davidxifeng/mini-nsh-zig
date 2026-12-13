@@ -8,6 +8,7 @@
       "blue": { "500": "#fedcba" }
     },
     "radius": { "card": 9 },
+    "fontFamily": { "book": "Georgia" },
     "fontSize": { "reading": [20,1.5] }
   }
 }

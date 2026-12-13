@@ -1655,11 +1655,13 @@ pub const Core = struct {
         for (runs) |run| {
             h0.update(std.mem.asBytes(&run.end));
             h0.update(&.{@truncate(run.flags & 11)});
+            h0.update(std.mem.asBytes(&run.family));
             h0.update(std.mem.asBytes(&run.size));
             h0.update(std.mem.asBytes(&run.line_height));
             h0.update(std.mem.asBytes(&run.tracking));
         }
         if (paragraph.hasLayout()) {
+            h0.update(std.mem.asBytes(&paragraph.family));
             h0.update(std.mem.asBytes(&paragraph.lines));
             h0.update(std.mem.asBytes(&paragraph.line_height));
             h0.update(std.mem.asBytes(&paragraph.tracking));
@@ -3419,6 +3421,7 @@ pub const Core = struct {
                     .font_size = node.style.font_size,
                     .bold = node.style.font_bold,
                     .mono = node.style.paragraph.mono != 0,
+                    .family = node.style.paragraph.family,
                     .padding = node.style.contentInsets(),
                     .border = 0,
                 } });
@@ -3715,7 +3718,7 @@ pub const Core = struct {
         }
         if (node.tag == .input) {
             if (!old_style.text_color.eql(merged.text_color) or old_style.font_size != merged.font_size or
-                old_style.font_bold != merged.font_bold or old_style.paragraph.mono != merged.paragraph.mono or
+                old_style.font_bold != merged.font_bold or old_style.paragraph.mono != merged.paragraph.mono or old_style.paragraph.family != merged.paragraph.family or
                 !old_style.contentInsets().eql(merged.contentInsets()))
             {
                 node.input_style_dirty = true;

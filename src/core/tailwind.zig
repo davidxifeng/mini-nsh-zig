@@ -591,6 +591,12 @@ fn applyBaseToken(resolver: Resolver, out: *ParsedClasses, tok: []const u8) void
         out.style.decoration = .strike;
     } else if (std.mem.eql(u8, tok, "no-underline")) {
         out.style.decoration = .none;
+    } else if (std.mem.startsWith(u8, tok, "font-") and resolver.theme.utilities.fontFamily.contains(tok[5..])) {
+        const family = resolver.theme.utilities.fontFamily.get(tok[5..]).?;
+        const api = struct {
+            extern fn nsh_font_name([*]const u8, usize) u32;
+        };
+        if (comptime @import("builtin").os.tag.isDarwin()) out.style.paragraph.family = api.nsh_font_name(family.ptr, family.len);
     } else if (std.mem.eql(u8, tok, "font-mono")) {
         out.style.paragraph.mono = 1;
     } else if (std.mem.cutPrefix(u8, tok, "leading-")) |v| {

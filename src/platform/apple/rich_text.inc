@@ -1,4 +1,5 @@
 #include "../../core/text_run.h"
+#include "font_names.h"
 
 // TextKit measurement uses a detached, thread-confined layout manager. Only the
 // immutable attributed string crosses from Engine to AppKit, never a text view.
@@ -20,6 +21,11 @@ static NSAttributedString *rich_string(const char *bytes, size_t len, const NshT
         CGFloat weight = flags & NSH_SEMIBOLD ? NSFontWeightSemibold : ((bold && !(flags & NSH_RESOLVED)) || (flags & NSH_BOLD)) ? NSFontWeightBold : NSFontWeightRegular;
         NSFont *font = flags & NSH_MONO ? [NSFont monospacedSystemFontOfSize:pt weight:weight]
                                         : [NSFont systemFontOfSize:pt weight:weight];
+        uint32_t family = run->family ? run->family : (flags & NSH_RESOLVED ? 0 : paragraph->family);
+        if (family) {
+            NSFont *named = CFBridgingRelease(nsh_copy_family_font(family,pt,weight>=NSFontWeightSemibold));
+            if (named) font = named;
+        }
         if (flags & NSH_ITALIC) {
             NSFontDescriptor *italic = [font.fontDescriptor fontDescriptorWithSymbolicTraits:
                 font.fontDescriptor.symbolicTraits | NSFontDescriptorTraitItalic];

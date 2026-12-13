@@ -6,6 +6,7 @@
 
 #ifdef __APPLE__
 #include <CoreFoundation/CFPreferences.h>
+#include "../platform/apple/font_names.h"
 #include <CoreFoundation/CFLocale.h>
 #include <CoreFoundation/CFString.h>
 #endif
@@ -886,7 +887,11 @@ static void parse_paragraph(JSContext *ctx, JSValue obj, NshJsStyle *st) {
         const char *s = JS_ToCString(ctx, family);
         if (s) {
             p->mono = !!(strstr(s,"Mono") || !strcmp(s,"monospace") || !strcmp(s,"Menlo"));
-            st->paragraph_mask |= 64;
+#ifdef __APPLE__
+            if (strcmp(s,"monospace") && strcmp(s,"system") && strcmp(s,"system-ui") && strcmp(s,"sans-serif"))
+                p->family = nsh_font_name(s,strlen(s));
+#endif
+            st->paragraph_mask |= 64 | 128;
             JS_FreeCString(ctx,s);
         }
     }

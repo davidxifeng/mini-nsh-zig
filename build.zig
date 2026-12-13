@@ -115,6 +115,7 @@ pub fn build(b: *std.Build) void {
         quickjs_mod.linkFramework("CoreFoundation", .{});
         quickjs_mod.linkFramework("CoreGraphics", .{});
         quickjs_mod.linkFramework("CoreText", .{});
+        quickjs_mod.addCSourceFile(.{ .file = b.path("src/platform/apple/font_names.c") });
     }
     if (target.result.os.tag == .macos) {
         quickjs_mod.linkFramework("ImageIO", .{});
@@ -310,6 +311,7 @@ pub fn build(b: *std.Build) void {
             "-isysroot",
             sdk,
         };
+        ios_qjs_mod.addCSourceFile(.{ .file = b.path("src/platform/apple/font_names.c"), .flags = &.{ "-isysroot", sdk } });
         ios_qjs_mod.addCSourceFile(.{ .file = b.path("src/js/quickjs_engine.c"), .flags = ios_qjs_flags });
         ios_qjs_mod.addCSourceFile(.{ .file = b.path("vendor/quickjs/dtoa.c"), .flags = ios_qjs_flags });
         ios_qjs_mod.addCSourceFile(.{ .file = b.path("vendor/quickjs/libregexp.c"), .flags = ios_qjs_flags });

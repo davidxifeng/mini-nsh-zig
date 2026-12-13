@@ -4,7 +4,7 @@
 // End is an exclusive UTF-16 offset, shared by JS and Foundation.
 // Links are opaque per-render tokens, never URLs for AppKit to open.
 typedef struct {
-    uint32_t end, flags, link;
+    uint32_t end, flags, link, family;
     float size, line_height, tracking, color[4], background[4];
 } NshTextRun;
 enum {

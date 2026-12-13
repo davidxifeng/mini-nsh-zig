@@ -54,6 +54,7 @@ pub const TextRun = extern struct {
     end: u32,
     flags: u32,
     link: u32,
+    family: u32 = 0,
     size: f32,
     line_height: f32,
     tracking: f32,
@@ -286,13 +287,14 @@ pub const Paragraph = extern struct {
     vertical: enum(u8) { top, center, bottom } = .top,
     overflow: enum(u8) { ellipsis, clip, start, middle } = .ellipsis,
     mono: u8 = 0,
+    family: u32 = 0,
 
     pub fn metricsEqual(a: Paragraph, b: Paragraph) bool {
-        return a.hasLayout() == b.hasLayout() and a.lines == b.lines and a.line_height == b.line_height and a.tracking == b.tracking and a.mono == b.mono and a.overflow == b.overflow;
+        return a.hasLayout() == b.hasLayout() and a.lines == b.lines and a.line_height == b.line_height and a.tracking == b.tracking and a.mono == b.mono and a.family == b.family and a.overflow == b.overflow;
     }
 
     pub fn hasLayout(self: Paragraph) bool {
-        return self.lines != 0 or self.line_height != 0 or self.tracking != 0 or self.mono != 0 or self.horizontal != .natural or self.vertical != .top;
+        return self.lines != 0 or self.line_height != 0 or self.tracking != 0 or self.mono != 0 or self.family != 0 or self.horizontal != .natural or self.vertical != .top;
     }
 
     pub fn overlay(self: *Paragraph, extra: Paragraph, mask: u8) void {

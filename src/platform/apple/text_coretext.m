@@ -1,4 +1,5 @@
 #import "apple_text.h"
+#import "font_names.h"
 #import <CoreFoundation/CoreFoundation.h>
 #import <CoreGraphics/CoreGraphics.h>
 #import <CoreText/CoreText.h>
@@ -10,7 +11,7 @@
 #define FONT_CACHE_CAP 64
 
 typedef struct {
-    uint32_t size_bits;
+    uint32_t size_bits, family, revision;
     uint8_t bold;
     uint8_t used;
     CTFontRef font;
@@ -20,21 +21,24 @@ static pthread_mutex_t g_font_cache_mu = PTHREAD_MUTEX_INITIALIZER;
 static FontCacheEntry g_font_cache[FONT_CACHE_CAP];
 static size_t g_font_cache_next = 0;
 
-static CTFontRef copy_cached_font(float font_size, uint8_t bold) {
+static CTFontRef copy_cached_font(float font_size, uint8_t bold, uint32_t family) {
+    uint32_t revision = family ? nsh_font_revision() : 0;
     uint32_t size_bits = 0;
     memcpy(&size_bits, &font_size, sizeof(size_bits));
     uint8_t b = bold; // bit 0 is weight, bit 1 selects the monospace face
 
     pthread_mutex_lock(&g_font_cache_mu);
     for (size_t i = 0; i < FONT_CACHE_CAP; i++) {
-        if (g_font_cache[i].used && g_font_cache[i].size_bits == size_bits && g_font_cache[i].bold == b) {
+        if (g_font_cache[i].used && g_font_cache[i].size_bits == size_bits && g_font_cache[i].bold == b &&
+            g_font_cache[i].family == family && g_font_cache[i].revision == revision) {
             // Another rendering thread may evict this slot after unlock.
             CTFontRef hit = CFRetain(g_font_cache[i].font);
             pthread_mutex_unlock(&g_font_cache_mu);
             return hit;
         }
     }
-    CTFontRef created = (b & 2) ? CTFontCreateWithName((b & 1) ? CFSTR("Menlo-Bold") : CFSTR("Menlo"), font_size, NULL)
+    CTFontRef created = family ? nsh_copy_family_font(family,font_size,b & 1) : NULL;
+    if (!created) created = (b & 2) ? CTFontCreateWithName((b & 1) ? CFSTR("Menlo-Bold") : CFSTR("Menlo"), font_size, NULL)
         : CTFontCreateUIFontForLanguage(
         b ? kCTFontUIFontEmphasizedSystem : kCTFontUIFontSystem,
         (CGFloat)font_size,
@@ -46,6 +50,8 @@ static CTFontRef copy_cached_font(float font_size, uint8_t bold) {
         if (g_font_cache[slot].used && g_font_cache[slot].font != NULL) {
             CFRelease(g_font_cache[slot].font);
         }
+        g_font_cache[slot].family = family;
+        g_font_cache[slot].revision = revision;
         g_font_cache[slot].size_bits = size_bits;
         g_font_cache[slot].bold = b;
         g_font_cache[slot].used = 1;
@@ -69,7 +75,8 @@ static CFAttributedStringRef create_attr_string(
     size_t text_len,
     float font_size,
     uint8_t bold,
-    CGColorRef color_ref
+    CGColorRef color_ref,
+    uint32_t family
 ) {
     CFStringRef cf_str = NULL;
     BOOL release_str = NO;
@@ -89,7 +96,7 @@ static CFAttributedStringRef create_attr_string(
         cf_str = CFSTR("");
     }
 
-    CTFontRef font = copy_cached_font(font_size, bold);
+    CTFontRef font = copy_cached_font(font_size, bold, family);
 
     CFMutableDictionaryRef attrs = CFDictionaryCreateMutable(
         kCFAllocatorDefault,
@@ -151,7 +158,7 @@ AppleTextSize apple_text_measure(
         return (AppleTextSize){ .width = 0.0f, .height = ceilf(font_size * 1.25f) };
     }
 
-    CFAttributedStringRef attr_str = create_attr_string(text_ptr, text_len, font_size, bold, NULL);
+    CFAttributedStringRef attr_str = create_attr_string(text_ptr, text_len, font_size, bold, NULL, 0);
     CGFloat constraint_w = (has_max_width && max_width > 0) ? max_width : CGFLOAT_MAX;
     static _Thread_local struct {
         float size, height;
@@ -200,7 +207,7 @@ void* apple_text_layout(
     CGFloat comps[4] = { (CGFloat)r, (CGFloat)g, (CGFloat)b, (CGFloat)a };
     CGColorRef color = CGColorCreate(cs, comps);
 
-    CFAttributedStringRef attr_str = create_attr_string(text_ptr, text_len, font_size, bold, color);
+    CFAttributedStringRef attr_str = create_attr_string(text_ptr, text_len, font_size, bold, color, 0);
     CTFramesetterRef framesetter = CTFramesetterCreateWithAttributedString(attr_str);
 
     CGPathRef path = CGPathCreateWithRect(CGRectMake(0, 0, (CGFloat)width, (CGFloat)height), NULL);
