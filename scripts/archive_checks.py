@@ -28,7 +28,9 @@ def verify_archive(root, data):
                     windows.update(grant)
             web = caps.get("webview")
             permissions["nsh:desktop"] = dict(
-                webview=None if web is None else dict(hosts=web.get("hosts", []), input=web.get("input", False)),
+                webview=None if web is None else dict(
+                    hosts=web.get("hosts", []), input=web.get("input", False),
+                    runtimeOrigin=web.get("runtimeOrigin", False)),
                 windows=windows, application=caps.get("application", False),
                 clipboard=caps.get("clipboard", False), picker=caps.get("picker", False), schemes=schemes,
             )
@@ -90,7 +92,7 @@ def check_application_grants(binary):
         entry.write_text('import { Text, mount } from "nsh"; mount(() => <Text>ready</Text>);')
         archive = root / "test.nshbc"
         manifest = root / "nsh.json"
-        for caps in (None, {}, {"webview": {}}, {"webview": {"hosts": ["test.invalid"], "input": True}},
+        for caps in (None, {}, {"webview": {}}, {"webview": {"hosts": ["test.invalid"], "input": True, "runtimeOrigin": True}},
                      {"application": False}, {"application": True}):
             # Appearance forces the resource table even for standalone apps.
             config = {"appearance": "light", "application": {"quitMode": "explicit"}}
