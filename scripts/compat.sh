@@ -1059,6 +1059,19 @@ run_case tests/compat/ToastManager.tsx --advance-ms 99 --press Step --expect-tex
   --advance-ms 1 --press Step --expect-text 'true + -b removed  count 3' --press Replace --expect-text 'Limited abc old 1 order bca' \
   --advance-ms 50 --press Step --expect-text 'true + - removed b=2 count 2' --press Close --expect-text 'All ca ending 2' \
   --advance-ms 50 --press Step --expect-text 'true + - removed c=3,a=4 count 0'
+run_case tests/compat/Carousel.tsx \
+  --expect-layer 'track offsetX 300' --expect-animated 'a transform.0 0' --expect-animated 'c transform.0 -300' \
+  --press-id prev --advance-ms 360 --expect-text Changes2. --expect-layer 'track offsetX 500' \
+  --expect-animated 'a transform.0 300' --expect-animated 'c transform.0 0' \
+  --focus-id deck --key right --advance-ms 360 --expect-text Changes20. --expect-layer 'track offsetX 300' \
+  --press Reverse --expect-animated 'a transform.0 -300' --expect-animated 'c transform.0 0' \
+  --key end --advance-ms 360 --expect-text Changes202. --expect-layer 'track offsetX 500' \
+  --press Shrink --expect-layer 'track offsetX 0' --expect-animated 'c transform.0 0' \
+  --key right --expect-text Changes202. --press Remove --key left --expect-text Changes202.
+run_case tests/compat/Carousel.tsx --wheel-id 'track drag -80 0' --expect-layer 'track offsetX 220' \
+  --wheel-id 'track release 0 0' --advance-ms 400 --expect-text Changes2. --expect-layer 'track offsetX 500' \
+  --expect-animated 'c transform.0 0' --wheel-id 'track drag 80 0' --wheel-id 'track release 0 0' \
+  --advance-ms 400 --expect-text Changes20. --expect-layer 'track offsetX 300'
 run_case tests/compat/FocusWithin.tsx \
   --expect-listener $'box\tonFocusIn' --expect-listener $'box\tonFocusOut' \
   --focus-id one --expect-text FocusXB. --blur-id one --expect-text FocusXB. \

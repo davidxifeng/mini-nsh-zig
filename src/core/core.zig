@@ -3838,13 +3838,17 @@ pub const Core = struct {
 
     // Use this commit's layout, including wrappers. A nested tab list
     // owns its own selection and a missing selection has no indicator.
-    fn selectedTab(self: *const Core, parent: *const Node) ?mount.Rect {
+    fn indicatorTarget(self: *const Core, parent: *const Node, pages: bool) ?mount.Rect {
         for (parent.children.items) |id| {
             const child = self.getNode(id) orelse continue;
-            if (child.choice.isTabs() or child.choice == .indicator or child.style.display == .none) continue;
-            if (child.choice == .selected_tab) return self.taffy.getLayout(child.taffy_id);
-            if (child.choice == .tab) continue;
-            if (self.selectedTab(child)) |nested| {
+            if (child.choice.isTabs() or child.choice == .pagination or child.choice == .indicator or child.style.display == .none) continue;
+            if (child.choice == .pagination_item) {
+                if (pages and child.access.state & 1 != 0) return self.taffy.getLayout(child.taffy_id);
+                continue;
+            }
+            if (!pages and child.choice == .selected_tab) return self.taffy.getLayout(child.taffy_id);
+            if (child.choice == .tab or child.choice == .selected_tab) continue;
+            if (self.indicatorTarget(child, pages)) |nested| {
                 const frame = self.taffy.getLayout(child.taffy_id);
                 return .{ .x = frame.x + nested.x, .y = frame.y + nested.y, .w = nested.w, .h = nested.h };
             }
@@ -3854,8 +3858,10 @@ pub const Core = struct {
 
     fn indicatorFrame(self: *const Core, node: *const Node) mount.Rect {
         const group = self.getNode(node.parent orelse return .{}) orelse return .{};
-        if (!group.choice.isTabs()) return .{};
-        const tab = self.selectedTab(group) orelse return .{};
+        const pages = group.choice == .pagination;
+        if (!pages and !group.choice.isTabs()) return .{};
+        const tab = self.indicatorTarget(group, pages) orelse return .{};
+        if (pages) return tab;
         const bounds = group.last_frame orelse return .{};
         const m = node.style.margin;
         const vertical = group.choice == .tabs_vertical or (group.choice == .tabs and (group.style.flex_direction == .column or group.style.flex_direction == .column_reverse));
@@ -4222,6 +4228,10 @@ pub const Core = struct {
             const c_sz = mount.Size{ .w = c_rect.w, .h = c_rect.h };
             const sz_changed = if (node.last_scroll_content_size) |ls| (ls.w != c_sz.w or ls.h != c_sz.h) else true;
             if (sz_changed or size_changed) try self.queueMetrics(node);
+            // Removing the last slide may leave every other frame intact.
+            if (sz_changed and !frame_changed and node.choice == .carousel_content and node.event_mask.layout) {
+                if (self.layout_event) |hook| try hook.queue(hook.ptr, id, new_frame);
+            }
             const commanded = node.pending_y != null or self.scroll_motions.contains(id);
             if (node.zoom_state) |z| {
                 node.last_scroll_content_size = c_sz;
@@ -4523,7 +4533,7 @@ pub const Core = struct {
                 .disabled = disabled,
                 .label = label,
                 .description = description,
-                .choice = node.choice,
+                .choice = node.choice.native(),
                 .access = node.accessibility(),
                 .links = node.links,
             } });

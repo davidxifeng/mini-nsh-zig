@@ -2260,6 +2260,19 @@ static JSValue js_page_slots(JSContext *ctx, JSValue self, int argc, JSValue *ar
     return JS_NewInt32(ctx,n);
 }
 
+extern bool nsh_carousel_layout(void *, uint32_t, bool, double *, size_t);
+static JSValue js_carousel_layout(JSContext *ctx, JSValue self, int argc, JSValue *argv) {
+    uint32_t id;
+    if (JS_ToUint32(ctx,&id,argv[0])) return JS_EXCEPTION;
+    size_t len;
+    uint8_t *data = JS_GetArrayBuffer(ctx,&len,argv[2]);
+    if (!data) return JS_EXCEPTION;
+    if (len%(3*sizeof(double)) || (uintptr_t)data%_Alignof(double))
+        return JS_ThrowRangeError(ctx,"invalid carousel geometry");
+    return JS_NewBool(ctx,nsh_carousel_layout(get_rt(ctx)->userdata,id,JS_ToBool(ctx,argv[1])>0,
+        (double *)data,len/(3*sizeof(double))));
+}
+
 extern double nsh_toast_layout(double *, size_t, double, double, double, uint32_t, bool, bool);
 static JSValue js_toast_layout(JSContext *ctx, JSValue self, int argc, JSValue *argv) {
     double peek, gap, step;
@@ -4337,6 +4350,7 @@ static const JSCFunctionListEntry nsh_rt_module_funcs[] = {
     JS_CFUNC_DEF("tableWidth", 3, js_table_width),
     JS_CFUNC_DEF("navigationShader", 4, js_navigation_shader),
     JS_CFUNC_DEF("pageSlots", 4, js_page_slots),
+    JS_CFUNC_DEF("carouselLayout", 3, js_carousel_layout),
     JS_CFUNC_DEF("toastLayout", 7, js_toast_layout),
     JS_CFUNC_DEF("numberDelta", 2, js_number_delta),
     JS_CFUNC_DEF("numberText", 4, js_number_text),

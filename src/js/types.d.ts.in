@@ -2317,6 +2317,30 @@ declare module "nsh/base" {
     hasPopup?: boolean;
   }
   export function Button(props: ButtonProps): JSX.Element;
+  export interface CarouselProps extends Omit<ControlProps,"onChange" | "onDragStart" | "onDragEnd"> {
+    index?: number;
+    defaultIndex?: number;
+    looping?: boolean;
+    axis?: "horizontal" | "vertical";
+    onChange?: (event: {index: number}) => void;
+    onDragStart?: () => void;
+    onDragEnd?: () => void;
+  }
+  export interface CarouselContentProps extends ControlProps {}
+  export interface CarouselItemProps extends ControlProps {}
+  export interface CarouselControlProps extends ControlProps {}
+  export interface CarouselPaginationProps extends ControlProps {
+    indicatorClass?: string;
+    indicatorStyle?: Style;
+  }
+  export interface CarouselPaginationItemProps extends ControlProps { index: number; }
+  export function Carousel(props: CarouselProps): JSX.Element;
+  export function CarouselContent(props: CarouselContentProps): JSX.Element;
+  export function CarouselItem(props: CarouselItemProps): JSX.Element;
+  export function CarouselPrevious(props: CarouselControlProps): JSX.Element;
+  export function CarouselNext(props: CarouselControlProps): JSX.Element;
+  export function CarouselPagination(props: CarouselPaginationProps): JSX.Element;
+  export function CarouselPaginationItem(props: CarouselPaginationItemProps): JSX.Element;
   export interface TabsProps extends ControlProps {
     orientation?: "horizontal" | "vertical";
     indicatorClass?: string;

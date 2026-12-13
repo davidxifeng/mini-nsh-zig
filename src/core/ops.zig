@@ -1197,6 +1197,17 @@ pub const Choice = enum(u8) {
     toolbar_vertical,
     bar_item,
     pressed_toggle,
+    carousel_slide,
+    carousel_content,
+    pagination,
+    pagination_item,
+
+    pub fn native(self: Choice) Choice {
+        return switch (self) {
+            .carousel_slide, .carousel_content, .pagination, .pagination_item => .none,
+            else => self,
+        };
+    }
 
     pub fn isBarItem(self: Choice) bool {
         return self == .bar_item or self == .pressed_toggle;

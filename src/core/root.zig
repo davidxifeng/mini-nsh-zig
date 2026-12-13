@@ -1,3 +1,4 @@
+pub const carousel = @import("carousel.zig");
 pub const toast = @import("toast.zig");
 pub const status_bar = @import("status_bar.zig");
 pub const pagination = @import("pagination.zig");

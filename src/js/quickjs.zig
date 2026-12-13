@@ -504,6 +504,10 @@ export fn nsh_page_slots(data: [*]u32, len: usize, page: u32, total: u32, visibl
     return @intCast(core.pagination.fill(data[0..len], page, total, visible) orelse return -1);
 }
 
+export fn nsh_carousel_layout(userdata: ?*anyopaque, id: u32, looping: bool, items: [*]core.carousel.Slide, len: usize) bool {
+    return core.carousel.measure(QuickJsRuntime.fromPtr(userdata).core, id, looping, items[0..len]);
+}
+
 export fn nsh_toast_layout(items: [*]core.toast.Item, len: usize, peek: f64, gap: f64, step: f64, visible: u32, expanded: bool, bottom: bool) f64 {
     return core.toast.layout(items[0..len], peek, gap, step, visible, expanded, bottom);
 }

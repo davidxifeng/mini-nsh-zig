@@ -6,6 +6,7 @@ base/base-calendar
 base/base-calendar-default-month
 base/base-calendar-parts
 base/base-calendar-years
+base/base-carousel
 base/base-checkbox
 base/base-collapsible
 base/base-collapsible-reveal

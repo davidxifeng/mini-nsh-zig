@@ -375,3 +375,9 @@ Toast and ToastStack follow nsh-base/src/toast/{root,stack}.rs. A single Each or
 ### Subtree focus
 
 The focus path drives both focus-within styling and onFocusIn/onFocusOut as in nsh-core/src/core/classes.rs. Moves compare the two paths from their shared root and queue changes for live listeners after publication. The engine keeps a resign event pending until a replacement responder or the next display frame. Removal and reparenting invalidate the path. A complete driver state snapshot includes the frame, while raw blur and focus can share one. FocusWithin.tsx checks ordering, transfer, departure and unmount. The original state-focus-within and state-focus-visible scripts also pass.
+
+### Carousel
+
+As in nsh-base/src/carousel.rs the scroll view owns snap points and each slide mounts once. After batched layout callbacks, core/carousel.zig reads live frames in tree order into one reusable buffer and finds the physical gap, end and widest slide in a linear pass. Geometry includes both runways only with room for a full viewport plus the widest slide. The animation graph translates by whole periods from scrollValue on native frames. Reordering and clamped stops keep the original logical indices. Settling can silently recenter or return to a controlled index after its synchronous JS handler. Pagination uses the same indicator placement and transition as Tabs with the target button's full frame and AX role preserved.
+
+The shared case checks roles, layout, indicator selection, focus, drag, and controlled and vertical indices. Carousel.tsx drives offscreen wheel gestures across both seams and checks the native offsets, translation samples, keyboard bindings, keyed reordering, shrinking and unmount. Real trackpad timing and visual smoothness across a display refresh remain interactive checks.
