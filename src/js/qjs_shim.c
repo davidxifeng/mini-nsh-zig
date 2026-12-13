@@ -2947,6 +2947,7 @@ static const JSCFunctionListEntry nsh_rt_module_funcs[] = {
     JS_CFUNC_DEF("slider", 7, js_slider),
     JS_CFUNC_MAGIC_DEF("registerShortcut", 2, desktop_call, REGISTER_SHORTCUT),
     JS_CFUNC_MAGIC_DEF("showAlert", 1, desktop_call, SHOW_ALERT),
+    JS_CFUNC_DEF("bindTypeahead", 1, js_bind_typeahead),
     JS_CFUNC_DEF("menuMove", 4, js_menu_move),
     JS_CFUNC_DEF("popup", 7, js_popup),
     JS_CFUNC_DEF("popupInfo", 1, js_popup_info),

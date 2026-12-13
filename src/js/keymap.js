@@ -38,12 +38,20 @@
     } catch (e) { off(); throw e; }
     return off;
   }
-  function dispatch(id) {
+  function typeahead(fn) {
+    const handler = capture(fn);
+    const id = add("",128 | 32 | 2,1);
+    handlers.set(id,{handler});
+    const off = unbinder([id]);
+    cleanup(off);
+    return off;
+  }
+  function dispatch(id,key) {
     const entry = handlers.get(id);
     if (entry) {
       const {handler, keystroke} = entry;
-      handler({keystroke});
+      handler(keystroke === undefined ? String.fromCharCode(key) : {keystroke});
     }
   }
-  return {bind, dispatch};
+  return {bind, typeahead, dispatch};
 })

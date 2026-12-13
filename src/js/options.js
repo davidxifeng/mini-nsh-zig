@@ -1,7 +1,7 @@
 // Command and Select share a folded index. The narrowing cache contains
 // data only. Row signals and custom renderers belong to mounted cells.
 import { computed, untracked } from "nsh";
-import { list as optionList, observeList } from "nsh:rt";
+import { list as optionList, observeList, bindTypeahead } from "nsh:rt";
 
 function optionIndex(items, command) {
   let previous;
@@ -41,26 +41,36 @@ function optionResults(index, readQuery, separators) {
   });
 }
 
-function typeahead(read, choose, space) {
-  let prefix = "", timer;
-  cleanup(() => clearTimeout(timer));
-  const letters = {};
-  for (const c of "abcdefghijklmnopqrstuvwxyz0123456789 ") letters[c === " " ? "space" : c] = () => {
+// One compact binding per active level. Repeating a character cycles
+// through matches, while a longer prefix also considers the current item.
+function bindPrefix(match, space) {
+  let prefix = "", cycle = true, timer;
+  function clear() {
+    clearTimeout(timer);
+    prefix = "";
+    cycle = true;
+  }
+  cleanup(clear);
+  bindTypeahead(c => {
     if (c === " " && !prefix) return space();
     clearTimeout(timer);
-    timer = setTimeout(() => {prefix = "";}, 1000);
+    timer = setTimeout(clear,1000);
+    if (prefix && c !== prefix[0]) cycle = false;
+    prefix += c;
+    match(cycle ? c : prefix,cycle);
+  });
+  return clear;
+}
+
+function typeahead(read, choose, space) {
+  bindPrefix((prefix,cycle) => {
     const {items,current} = read();
     const start = items.findIndex(row => row.id === current);
-    const next = prefix + c;
-    const repeat = prefix === c;
-    prefix = repeat ? c : next;
     for (let k = 0; k < items.length; k++) {
-      const i = (Math.max(0,start + (repeat || prefix.length === 1 ? 1 : 0)) + k) % items.length;
+      const i = (Math.max(0,start + (cycle ? 1 : 0)) + k) % items.length;
       if (!items[i].entry.disabled && items[i].folded.startsWith(prefix)) return choose(items[i]);
     }
-  };
-  for (const c of "abcdefghijklmnopqrstuvwxyz") letters["shift+"+c] = letters[c];
-  keymap.bind(letters,{when:"notEditing",overFocused:true});
+  },space);
 }
 
 function optionPanel(parent, props, select) {

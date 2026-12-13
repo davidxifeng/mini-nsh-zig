@@ -39,7 +39,7 @@ pub const UiEvent = union(enum) {
     touch: Touch,
     splitter: @import("resizable.zig").Event,
     slider: @import("slider.zig").Event,
-    key_command: u32,
+    key_command: struct { id: u32, key: u8 },
     press: ops.NodeId,
     press_outside: ops.NodeId,
     hover: struct { id: ops.NodeId, entered: bool },
@@ -762,7 +762,7 @@ pub const Engine = struct {
             },
             .splitter => |event| if (self.core.splitter_action) |hook| hook.run(hook.ptr, event),
             .slider => |event| self.core.sliderInput(event),
-            .key_command => |id| if (self.core.key_command) |hook| hook.run(hook.ptr, id),
+            .key_command => |event| if (self.core.key_command) |hook| hook.run(hook.ptr, event.id, event.key),
             .native_ready => |id| if (self.core.native_poll) |hook| hook.run(hook.ptr, id),
             .press_outside => |id| {
                 if (self.core.input_action) |hook| hook.run(hook.ptr, id, .press_outside, "");

@@ -58,6 +58,15 @@ pub const Stroke = packed struct(u16) {
         return error.InvalidKey;
     }
 
+    // Private wildcard used by listboxes and menus. Never parsed from a
+    // user shortcut. One binding covers plain digits, letters and Space.
+    pub const typeahead: Stroke = .{ .key = 0 };
+
+    fn typed(s: Stroke) bool {
+        return (s.mods == 0 and (s.key == ' ' or std.ascii.isAlphanumeric(s.key))) or
+            (s.mods == shift and std.ascii.isAlphabetic(s.key));
+    }
+
     pub fn reserved(s: Stroke) bool {
         return switch (s.mods) {
             cmd => s.key == 'q' or s.key == 'h' or s.key == 'm',
@@ -125,7 +134,8 @@ pub fn find(bindings: []const Binding, stroke: Stroke, focus: Focus, repeated: b
     while (i > 0) {
         i -= 1;
         const b = bindings[i];
-        if (b.stroke != stroke or (focus.editing and !b.in_text)) continue;
+        if (focus.editing and !b.in_text) continue;
+        if (b.stroke != stroke and !(b.stroke == Stroke.typeahead and stroke.typed())) continue;
         if (b.root != 0 and b.root != focus.root) continue;
         if (b.for_focus and focus.covered) continue;
         if (pressing and !b.over_focused and !(b.pointer and focus.pointer)) {
@@ -218,4 +228,23 @@ test "window scope, covered controls, and pointer overrides use the mounted tabl
     try t.expectEqual(focused, find(bindings, key, .{ .root = 7, .control = true }, false).id);
     try t.expectEqual(override, find(bindings, key, .{ .root = 7, .control = true, .pointer = true }, false).id);
     try t.expectEqual(override, find(bindings, key, .{ .root = 7, .covered = true }, false).id);
+}
+
+test "typeahead has one window binding and respects editing and modifiers" {
+    const t = std.testing;
+    var table: Table = .{};
+    defer table.entries.deinit(t.allocator);
+    const id = try table.add(t.allocator, Stroke.typeahead, 2 | 32, 1);
+    const keys = table.entries.items;
+    try t.expectEqual(@as(usize, 1), keys.len);
+    for ([_][]const u8{ "a", "shift+a", "0", "space" }) |name| {
+        const stroke = try Stroke.parse(name);
+        try t.expectEqual(id, find(keys, stroke, .{ .control = true }, false).id);
+        try t.expectEqual(Match{}, find(keys, stroke, .{ .editing = true }, false));
+        try t.expectEqual(Match{}, find(keys, stroke, .{ .composing = true }, false));
+        try t.expectEqual(Match{}, find(keys, stroke, .{ .root = 2 }, false));
+        try t.expectEqual(Match{ .consume = true }, find(keys, stroke, .{}, true));
+    }
+    for ([_][]const u8{ "cmd+a", "ctrl+b", "alt+c", "shift+1", "tab", "enter", "left" }) |name|
+        try t.expectEqual(Match{}, find(keys, try Stroke.parse(name), .{}, false));
 }

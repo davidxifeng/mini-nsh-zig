@@ -381,7 +381,7 @@ export fn nsh_sha256_final(ptr: [*]u8, result: *[32]u8) void {
     shaState(ptr).final(result);
 }
 
-extern fn qjs_rt_key(rt: *NshQjsRuntime, id: u32) void;
+extern fn qjs_rt_key(rt: *NshQjsRuntime, id: u32, key: u8) void;
 
 export fn nsh_picker_source(len: *usize) [*:0]const u8 {
     const source = @embedFile("picker.js");
@@ -418,7 +418,7 @@ export fn nsh_keys_label(text: [*]const u8, len: usize, buf: *[24]u8) usize {
 
 export fn nsh_keys_add(userdata: ?*anyopaque, text: [*]const u8, len: usize, flags: u8, root: u32) i64 {
     const tree = QuickJsRuntime.fromPtr(userdata).core;
-    const stroke = core.keymap.Stroke.parse(text[0..len]) catch return 0;
+    const stroke = if (flags & 128 != 0) core.keymap.Stroke.typeahead else core.keymap.Stroke.parse(text[0..len]) catch return 0;
     return tree.keys.add(tree.alloc, stroke, flags, root) catch |err| switch (err) {
         error.ReservedShortcut => return 0,
         else => return -1,
@@ -985,8 +985,8 @@ pub const QuickJsRuntime = struct {
         qjs_rt_dispatch_press(self.qjs, node_id);
     }
 
-    fn keyCommand(ptr: *anyopaque, id: u32) void {
-        qjs_rt_key(fromPtr(ptr).qjs, id);
+    fn keyCommand(ptr: *anyopaque, id: u32, key: u8) void {
+        qjs_rt_key(fromPtr(ptr).qjs, id, key);
     }
 
     fn touchAction(ptr: *anyopaque, event: core.touch.Event, history: []const core.touch.Event) void {

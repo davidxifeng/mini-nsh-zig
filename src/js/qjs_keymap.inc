@@ -50,7 +50,7 @@ static JSValue js_key_capture(JSContext *ctx, JSValue self, int argc, JSValue *a
     return capture_scope(ctx, argv[0]);
 }
 
-static JSValue js_key_bind(JSContext *ctx, JSValue self, int argc, JSValue *argv) {
+static JSValue js_bind_keys(JSContext *ctx, int argc, JSValue *argv, const char *method) {
     NshQjsRuntime *rt = get_rt(ctx);
     if (JS_IsUndefined(rt->keymap)) {
         size_t len;
@@ -70,19 +70,27 @@ static JSValue js_key_bind(JSContext *ctx, JSValue self, int argc, JSValue *argv
         if (JS_IsException(obj)) return obj;
         rt->keymap = obj;
     }
-    JSValue fn = JS_GetPropertyStr(ctx, rt->keymap, "bind");
+    JSValue fn = JS_GetPropertyStr(ctx, rt->keymap, method);
     if (JS_IsException(fn)) return fn;
     JSValue out = JS_Call(ctx, fn, JS_UNDEFINED, argc, argv);
     JS_FreeValue(ctx, fn);
     return out;
 }
 
-void qjs_rt_key(NshQjsRuntime *rt, uint32_t id) {
+static JSValue js_key_bind(JSContext *ctx, JSValue self, int argc, JSValue *argv) {
+    return js_bind_keys(ctx, argc, argv, "bind");
+}
+
+static JSValue js_bind_typeahead(JSContext *ctx, JSValue self, int argc, JSValue *argv) {
+    return js_bind_keys(ctx, argc, argv, "typeahead");
+}
+
+void qjs_rt_key(NshQjsRuntime *rt, uint32_t id, uint8_t key) {
     if (JS_IsUndefined(rt->keymap)) return;
     JSContext *ctx = rt->ctx;
     JSValue fn = JS_GetPropertyStr(ctx, rt->keymap, "dispatch");
-    JSValue arg = JS_NewUint32(ctx, id);
-    JSValue result = JS_IsException(fn) ? JS_EXCEPTION : invoke_callback(ctx, fn, 1, &arg);
+    JSValue args[] = { JS_NewUint32(ctx, id), JS_NewUint32(ctx, key) };
+    JSValue result = JS_IsException(fn) ? JS_EXCEPTION : invoke_callback(ctx, fn, 2, args);
     JS_FreeValue(ctx, fn);
     if (JS_IsException(result)) report_callback_error(ctx, "keymap");
     else JS_FreeValue(ctx, result);

@@ -405,7 +405,7 @@ pub const Plan = struct {
                 else
                     0;
                 if (native) |surface| if (choice != 0 and !binding.consume and stroke.mods == 0) try surface.testChoice(choice, stroke.key, target);
-                if (binding.id != 0) _ = try eng.stepEvent(.{ .key_command = binding.id });
+                if (binding.id != 0) _ = try eng.stepEvent(.{ .key_command = .{ .id = binding.id, .key = stroke.key } });
                 if (slider_id != 0 and !binding.consume and stroke.mods == 0)
                     _ = try eng.stepEvent(.{ .slider = .{ .id = slider_id, .input = .{ .phase = .key_end, .key = stroke.key } } });
                 if (target != 0 and eng.core.getNode(target) != null) {

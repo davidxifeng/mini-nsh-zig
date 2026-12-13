@@ -955,7 +955,7 @@ pub const MacosBackend = struct {
         const self: *MacosBackend = @ptrCast(@alignCast(userdata.?));
         const match = core.keymap.find(self.keys, .{ .key = key, .mods = mods }, .{ .root = root, .editing = editing != 0, .control = control != 0, .covered = covered != 0 }, repeat != 0);
         if (!self.offscreen and match.id != 0) {
-            if (self.engine_ptr) |engine| engine.postSurfaceEvent(self.generation, .{ .key_command = match.id });
+            if (self.engine_ptr) |engine| engine.postSurfaceEvent(self.generation, .{ .key_command = .{ .id = match.id, .key = key } });
         }
         return (@as(u64, match.id) << 1) | @as(u64, @intFromBool(match.consume));
     }
