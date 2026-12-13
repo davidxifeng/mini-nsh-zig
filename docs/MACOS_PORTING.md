@@ -4,6 +4,8 @@ The [roadmap](ROADMAP.md) sets the order. Use the same application input and use
 
 ## M2.3 results
 
+**M2 passed framework acceptance.** The upstream-enabled CI passed with 122 Zig tests, 18 of 26 Mac cases on both loaders, model replacement, Studio reload and seven Sakura framework checks. The import audit linked 144 of 253 sampled cases. The [mymd product issues](#m21-results) remain open.
+
 The framework checks use LivLiv Studio `fe8fed4` and the render thread from its native extension's `nsh-engine` 0.8.1. The reference for lifecycle and scheduling is Native Shell `e6c09eac4`, especially `nsh-platform-macos/src/gpu_view.rs` and `nsh-engine/src/gpu.rs`.
 
 - **Mount and shutdown.** Cache geometry and visibility per mounted GPU view. Leave the device warm across ordinary model changes. Retire the bindings before closing the provider on reload or surface destruction. In [the provider probe](../scripts/gpu_mount.py), the same 111 ticks on `b248e49` and the new host required 111 and 5 resize calls respectively, including collapse and restore. Both mounts now receive an explicit removal. This measures provider calls only.
