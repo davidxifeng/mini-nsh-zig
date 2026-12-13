@@ -433,3 +433,7 @@ The replay driver's coordinate-free hover action dispatches an explicit mouse li
 ### Plot text
 
 Bar, Pie and PlotLabel place ordinary text through zero-size flex anchors (plot/{bar,pie,label}.rs). Bars use direct row indices in the projected stack. Pie leaders run from rim to elbow to label and skip slices smaller than half a degree. PlotSeries.tsx checks the positions, leader paths and resize behavior in TSX and detached bytecode.
+
+### Axes and grids
+
+Following plot/{scale,axis,grid}.rs, Grid and PlotAxis share tick generation, automatic dual-domain alignment and the measured range of linear axes. Tick labels report height after flex layout. Four bounded inset iterations use their fractions in the unpadded domain and ignore subpixel height feedback. The grid centers strokes on device pixels. PlotAxes.tsx covers aligned and independent axes, reversed ticks, thousands formatting and out-of-domain values. Automatic tick requests are capped at 10,000 in this port.

@@ -97,8 +97,16 @@ function project(p,size,marks) {
   }
   const xValues=p.xValues();
   const x=scale(xs,rows.length,width,extent(null,xValues)??domains.x??[0,Math.max(0,rows.length-1)],false);
-  const y=scale(ys,rows.length,height,domains.y,true);
-  const y2=scale(y2s,rows.length,height,domains.y2,true);
+  const inset=[0,0];
+  for (const mark of marks) if (mark.inset) {
+    const [a,b]=mark.inset();
+    inset[0]=Math.max(inset[0],a);inset[1]=Math.max(inset[1],b);
+  }
+  const auto=props.alignTicks!==false && !ys.domain && !y2s.domain && (ys.type??"linear")==="linear";
+  const aligned=auto && alignTicks(domains.y,domains.y2,clamp(Math.floor((height-inset[0]-inset[1])/32),2,10));
+  const y=scale(ys,rows.length,height,aligned?aligned.a:domains.y,true,inset);
+  const y2=scale(y2s,rows.length,height,aligned?aligned.b:domains.y2,true,inset);
+  if (aligned) {y.interval=aligned.sa;y2.interval=aligned.sb;}
   const bands=across?y:x;
   const groups=count && bands.type==="band"?band(count,bands.width,{paddingInner:count===1?0:bands.groupPadding}):null;
   return {width,height,x,y,y2,across,bands,groups,positions,xValues,rows,data};
@@ -721,5 +729,183 @@ export function PlotLabel(props) {
       cls:[props.class,t.class].filter(Boolean).join(" "),style:[props.style,t.style]}))
       .filter(v=>Number.isFinite(v.x) && Number.isFinite(v.y));
   },v=>v,v=>anchoredText(v,v.cls,v.style));
+  return box;
+}
+
+// Only automatic, non-flat domains are aligned. Try at most twelve
+// 1/2/5 intervals per axis, retaining zero when both include it.
+function steps([lo,hi],max) {
+  const unit=10**Math.floor(Math.log10((hi-lo)/max)),out=[];
+  for (let k=0;k<4;k++) for (const factor of [1,2,5]) {
+    const step=unit*10**k*factor;
+    const a=Math.floor(lo/step+1e-9),b=Math.ceil(hi/step-1e-9);
+    if (b>a && b-a<=max) out.push([a,b,step]);
+  }
+  return out;
+}
+function widen(lo,hi,n,step) {
+  const extra=n-hi+lo,below=!lo?0:!hi?extra:Math.floor(extra/2);
+  return [(lo-below)*step,(lo-below+n)*step];
+}
+function alignTicks(a,b,max) {
+  if (!a || !b || a[0]>=a[1] || b[0]>=b[1]) return;
+  const zero=a[0]<=0 && b[0]<=0 && a[1]>=0 && b[1]>=0;
+  let best;
+  const left=steps(a,max),right=steps(b,max);
+  for (const [lo,hi,sa] of left) for (const [l,h,sb] of right) {
+    const start=Math.min(lo,l),end=Math.max(hi,h);
+    const n=zero?end-start:Math.max(hi-lo,h-l);
+    if (n>max || n<1) continue;
+    const dense=n>=Math.min(max,3);
+    const fill=(a[1]-a[0])/(n*sa)+(b[1]-b[0])/(n*sb);
+    if (best && (best.dense>dense || (best.dense===dense &&
+        (best.fill>fill+1e-9 || (Math.abs(best.fill-fill)<=1e-9 && best.n>=n))))) continue;
+    best={dense,fill,n,sa,sb,a:zero?[start*sa,end*sa]:widen(lo,hi,n,sa),b:zero?[start*sb,end*sb]:widen(l,h,n,sb)};
+  }
+  return best;
+}
+function ticks(map,count,values,len) {
+  if (map.type!=="linear") {
+    const n=map.n,limit=map.categories?.length??len;
+    if (values) return {values:values.filter(v=>v>=0 && v<n),digits:0};
+    const total=Math.min(n,count??n);
+    const ids=[];
+    for (let i=0;i<total;i++) {
+      const at=total===1?0:Math.round(i*(n-1)/(total-1));
+      if (at>=limit) break;
+      ids.push(at);
+    }
+    return {values:ids,digits:0};
+  }
+  const {lo,hi}=map,d=hi-lo;
+  count=count==null?null:clamp(Math.floor(count),0,10000);
+  if (d===0) return {values:values?.filter(v=>v===lo)??(count===0?[]:[lo]),digits:0};
+  const dx=d/(count||10),base=10**Math.floor(Math.log10(dx)),e=dx/base;
+  const step=map.interval && count==null && !values ? map.interval:
+    base*(e>=Math.sqrt(50)?10:e>=Math.sqrt(10)?5:e>=Math.SQRT2?2:1);
+  const digits=clamp(-Math.floor(Math.log10(step)),0,15);
+  if (values) return {digits,values:values.filter(v=>v>=lo-d*1e-9 && v<=hi+d*1e-9)};
+  const out=[];
+  if (count!==0 && step>0) {
+    const start=Math.ceil(lo/step-1e-9),n=Math.floor(hi/step+1e-9)-start+1;
+    for (let i=0;i<n && i<20000;i++) out.push(+((start+i)*step).toFixed(digits));
+    if (!out.length && count===1) return ticks(map,2,null,len);
+  }
+  return {values:out,digits};
+}
+function tickLabel(v,digits) {
+  const [a,b]=Math.abs(v).toFixed(digits).split(".");
+  return (v<0?"−":"")+a.replace(/\B(?=(\d{3})+(?!\d))/g,",")+(b?"."+b:"");
+}
+export function Grid(props) {
+  const mark=add("grid",props,()=>({}));
+  return canvas(mark,(ctx,m,s)=>{
+    let xs=props.x,ys=props.y;
+    const y=s[props.scale??"y"];
+    if (!xs && !ys) {
+      const values=ticks(s.across?s.x:y,props.ticks,null,s.rows.length).values;
+      if (s.across) xs=values;
+      else ys=values;
+    }
+    const ratio=pixelRatio(),sharp=v=>(Math.floor(v*ratio)+0.5)/ratio;
+    ctx.beginPath();
+    for (const x of xs??[]) {
+      const at=sharp(s.x.tick(x));
+      ctx.moveTo(at,0);ctx.lineTo(at,s.height);
+    }
+    for (const v of ys??[]) {
+      const at=sharp(y.tick(v));
+      ctx.moveTo(0,at);ctx.lineTo(s.width,at);
+    }
+    stroke(ctx,paintOf(mark));
+  });
+}
+function axisInsets(h,ticks,heights) {
+  const pairs=[];
+  for (const {value,fraction} of ticks) {
+    const height=heights.get(value);
+    if (height) pairs.push([fraction,height/2]);
+  }
+  let top=0,bottom=0;
+  for (let k=0;k<4;k++) {
+    top=0;
+    for (const [f,r] of pairs) if (f<1) top=Math.max(top,(r-f*(h-bottom))/(1-f));
+    top=Math.min(top,h/3);
+    bottom=0;
+    for (const [f,r] of pairs) if (f>0) bottom=Math.max(bottom,(r-(1-f)*(h-top))/f);
+    bottom=Math.min(bottom,h/3);
+  }
+  return [top,bottom];
+}
+function axisPart(q,name,s,at) {
+  const box=createView(),part=createView(),line=at==null;
+  const style={...anchor,top:s.horizontal?s.edge:at??0,left:s.horizontal?at??0:s.edge,
+    width:line&&s.horizontal?s.extent:0,height:line&&!s.horizontal?s.extent:0,
+    flexDirection:s.horizontal?"column":"row",alignItems:line?"stretch":"center",
+    justifyContent:s.forward?"flex-start":"flex-end"};
+  prop(box,"style",style);
+  prop(part,"class",q[name+"Class"]);
+  prop(part,"style",{flexShrink:0,...flattenStyle(q[name+"Style"])});
+  insert(box,part);
+  return box;
+}
+export function PlotAxis(q) {
+  const mark=add("axis",q,()=>({})),box=layer(),heights=new Map();
+  const inset=mark.inset=signal([0,0]);
+  const model=computed(()=>{
+    const s=mark.p.layout();
+    if (!s) return;
+    const side=q.placement??"bottom",inside=q.labelPlacement==="inside";
+    const horizontal=side==="bottom"||side==="top",extent=horizontal?s.width:s.height;
+    const positive=side==="bottom"||side==="right",forward=positive!==inside;
+    const edge=positive?(horizontal?s.height:s.width):0;
+    const map=horizontal?s.x:s[q.scale??"y"];
+    const {values,digits}=ticks(map,q.ticks,q.tickValues,s.rows.length);
+    const labels=values.map((value,i)=>({
+      value,at:map.tick(value),
+      fraction:map.type!=="linear" || map.hi===map.lo?0.5:
+        clamp(map.reverse?(value-map.lo)/(map.hi-map.lo):(map.hi-value)/(map.hi-map.lo)),
+      label:q.format?String(q.format(value,i)):map.categories?.[value]??tickLabel(value,digits)
+    }));
+    return {horizontal,inside,extent,edge,forward,labels,needs:!horizontal && !inside && map.type==="linear"};
+  });
+  function update() {
+    const s=model();
+    const [a,b]=s?.needs?axisInsets(s.extent,s.labels,heights):[0,0];
+    const [x,y]=inset.peek();
+    if (Math.abs(a-x)>.001 || Math.abs(b-y)>.001) inset.set([a,b]);
+  }
+  effect(()=>{
+    const labels=model()?.labels;
+    if (labels && heights.size) {
+      const active=new Set(labels.map(t=>t.value));
+      for (const k of heights.keys()) if (!active.has(k)) heights.delete(k);
+    }
+    update();
+  });
+  each(box,()=>model() && (q.lineStyle || q.lineClass)?[model()]:[],m=>m,m=>axisPart(q,"line",m));
+  each(box,()=>q.tickClass || q.tickStyle?model()?.labels??[]:[],t=>t,t=>axisPart(q,"tick",model(),t.at));
+  each(box,()=>model()?.labels??[],t=>t,t=>{
+    const s=model(),a=createView(),window=createView(),label=createView(),text=createText(t.label);
+    const {horizontal,inside,extent,edge,forward}=s;
+    const room=Math.max(0,Math.min(t.at,extent-t.at));
+    const pos=horizontal?
+      {left:t.at-room,width:room*2,...(forward?{top:edge}:{bottom:mark.p.size().height-edge})}:
+      {left:edge,width:0,top:inside?0:t.at-extent,height:inside?t.at:extent*2};
+    prop(a,"style",{position:"absolute",flexDirection:"row",...pos,justifyContent:forward?"flex-start":"flex-end"});
+    prop(window,"style",horizontal?{flexGrow:1,flexBasis:0,minWidth:0,flexDirection:"row",
+      justifyContent:t.at<=extent/2?"flex-start":"flex-end"}:{flexShrink:0});
+    prop(label,"style",{flexShrink:0,...(horizontal?{marginLeft:"auto",marginRight:"auto"}:
+      {marginTop:"auto",marginBottom:inside?0:"auto"})});
+    if (s.needs) atSize(label,({height})=>{
+      if (Math.abs((heights.get(t.value)??0)-height)<1) return;
+      heights.set(t.value,height);
+      update();
+    });
+    prop(text,"class",q.labelClass);
+    prop(text,"style",q.labelStyle);
+    insert(label,text);insert(window,label);insert(a,window);
+    return a;
+  });
   return box;
 }

@@ -1604,6 +1604,19 @@ declare module "nsh/base/plot" {
     startAngle?:number; endAngle?:number; innerRadius?:number|`${number}%`;
     outerRadius?:number|`${number}%`; cornerRadius?:number;
   }
+  export interface GridProps extends MarkProps {
+    x?:readonly number[]; y?:readonly number[]; scale?:ValueScale; ticks?:number;
+  }
+  export function Grid(props:GridProps):JSX.Element;
+  export type AxisPlacement = "bottom"|"left"|"top"|"right";
+  export type AxisLabelPlacement = "inside"|"outside";
+  export interface PlotAxisProps {
+    placement?:AxisPlacement; labelPlacement?:AxisLabelPlacement; scale?:ValueScale;
+    ticks?:number; tickValues?:readonly number[]; format?:(value:number,index:number)=>string;
+    labelClass?:string; labelStyle?:Style; tickClass?:string; tickStyle?:Style;
+    lineClass?:string; lineStyle?:Style;
+  }
+  export function PlotAxis(props:PlotAxisProps):JSX.Element;
   export interface PlotText {
     x:number; y:number; text:string; align?:"left"|"center"|"right"; class?:string; style?:Style;
   }

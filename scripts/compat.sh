@@ -1290,6 +1290,10 @@ run_case tests/compat/SizeLimits.tsx --viewport 800x400 \
   --expect-frame "percent 0 100 624 32" --expect-frame "named 0 132 448 32" \
   --expect-frame "toggle 0 164 640 32" --press-id toggle --expect-frame "toggle 0 164 800 10" \
   --expect-frame "restore 0 174 96 32"
+run_case tests/compat/PlotAxes.tsx --expect-drawing 'prices moveTo 50 86' --expect-drawing 'prices lineTo 150 18.5' \
+  --expect-drawing 'grid moveTo 0 27.5' --expect-text 'price 10' --expect-text 'price 30' \
+  --expect-text '−1,500' --expect-absent '−2,000' --expect-frame 'parent:parent:parent:text:"1,500" 0 -5 0 200' \
+  --press-id align --expect-absent 'price 30'
 run_case tests/compat/PlotHover.tsx --expect-prop 'graph role image' --focus-id graph \
   --key home --key left --key right --key end --key escape --expect-text '0103-' \
   --view-event $'graph\tonMouseMove\t{"position":{"x":125,"y":15}}' --expect-text 'Index 0' \
