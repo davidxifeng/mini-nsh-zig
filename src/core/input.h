@@ -9,12 +9,19 @@ typedef struct {
     uint8_t mods, kind;
 } NshPress;
 
+typedef struct {
+    double timestamp;
+    uint32_t id;
+    uint8_t modifiers, up, repeat, prevented, cancelled, composing;
+    char key[32], code[24];
+} NshKeyTransition;
+
 enum { NshObserveComposition = 1, NshReadOnly = 2, NshObservePaste = 4, NshReportPaste = 8, NshMultiline = 16, NshObserveSize = 32, NshNoCorrect = 64, NshBlurSubmit = 128 };
 // Structured payloads on the input callback, mirrored by ops.InputAction.
 enum {
     NshFileEnter = 10, NshFileLeave, NshFileDrop, NshComposition, NshPaste, NshContentSize,
     NshAxAction, NshPressActivate, NshPressDown, NshPressUp, NshPressLong, NshPrefetch,
     NshDragStart, NshDragEnd, NshMomentumStart, NshMomentumEnd, NshScrollEnd, NshRefresh,
-    NshSelectionChange, NshInputEventEnd,
+    NshSelectionChange, NshKeyDown, NshKeyUp, NshInputEventEnd,
     NshInputEventCount = NshInputEventEnd - NshFileEnter,
 };

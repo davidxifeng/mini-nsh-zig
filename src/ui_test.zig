@@ -191,12 +191,7 @@ pub const Plan = struct {
     pub fn backend(self: Plan, alloc: std.mem.Allocator, title: [*:0]const u8, width: f32, height: f32) !?*macos.MacosBackend {
         if (self.enabled() and self.screenshot == null and !self.smoke) {
             for (self.steps.items) |step| {
-                if (step == .key or step == .repeat_key) {
-                    const label = if (step == .key) step.key else step.repeat_key;
-                    const key = if (std.mem.lastIndexOfScalar(u8, label, ' ')) |i| label[i + 1 ..] else label;
-                    const stroke = core.keymap.Stroke.parse(key) catch continue;
-                    if (stroke.key == core.keymap.named("tab")) break;
-                }
+                if (step == .key or step == .repeat_key) break;
                 if (step == .view_event and std.mem.indexOf(u8, step.view_event, "\tonAccessibilityAction\t") != null) break;
                 if (step == .wheel_id or step == .zoom_id or step == .file_drag or step == .show_menu_id or step == .expect_accessibility or step == .editor or step == .select_text or step == .expect_desktop or step == .desktop_event or step == .expect_menu or step == .choose_menu or step == .hover or step == .click or step == .click_id or step == .expect_drag or step == .expect_hit or step == .mouse or step == .touch or step == .adjust or step == .answer_alert or step == .await_alert or step == .expect_tab or step == .expect_dialog or step == .monitor or step == .expect_frame_rate or step == .expect_layer or step == .expect_prop or step == .expect_no_prop or step == .sample_gpu) break;
             } else return null;
@@ -555,7 +550,11 @@ pub const Plan = struct {
                     break;
                 }
                 const binding = core.keymap.find(eng.core.keys.entries.items, stroke, focus, step == .repeat_key);
-                if (native) |surface| try surface.testKey(stroke, focus, step == .repeat_key, binding);
+                var raw: [2]ops.KeyTransition = @splat(.{ .id = 0 });
+                if (native) |surface| try surface.testKey(stroke, focus, step == .repeat_key, binding, focused, &raw);
+                for (raw) |event| if (event.id != 0) {
+                    _ = try eng.stepEvent(.{ .key_transition = event });
+                };
                 if (native) |surface| if (!binding.consume and surface.desktop.menuKey(stroke, focus.editing)) {
                     try eng.stepPending(core.trace.now() + std.time.ns_per_s);
                     if (runtime) |rt| try rt.checkCallbacks();
@@ -1462,6 +1461,8 @@ fn adjust(eng: *core.engine.Engine, surface: *macos.MacosBackend, id: ops.NodeId
 // Use the same engine events as AppKit. The shared script supplies
 // position in the receiving view, including when its child was hit.
 const ViewEvent = enum {
+    onKeyDown,
+    onKeyUp,
     onPress,
     onAccessibilityAction,
     onSelectionChange,
@@ -1487,6 +1488,8 @@ const ViewEvent = enum {
     fn listens(self: ViewEvent, node: anytype) bool {
         const mask = node.event_mask;
         return switch (self) {
+            .onKeyDown => node.actions.key_down,
+            .onKeyUp => node.actions.key_up,
             .onPress => mask.press,
             .onAccessibilityAction => node.actions.ax_action,
             .onSelectionChange => node.selection_listener,
@@ -1531,11 +1534,34 @@ const ViewEvent = enum {
 
     fn dispatch(self: ViewEvent, eng: *core.engine.Engine, target: ops.NodeId, data: []const u8) !bool {
         if (self == .onScroll or self == .onLayout) return false;
+        if (self == .onKeyDown or self == .onKeyUp) {
+            const parsed = try std.json.parseFromSlice(struct {
+                key: []const u8 = "Unidentified",
+                code: []const u8 = "",
+                timestamp: f64 = 0,
+                modifiers: Modifiers = .{},
+                repeat: bool = false,
+                defaultPrevented: bool = false,
+                cancelled: bool = false,
+                isComposing: bool = false,
+            }, eng.alloc, data, .{});
+            defer parsed.deinit();
+            const e = parsed.value;
+            var event = ops.KeyTransition{ .id = target, .timestamp = e.timestamp, .modifiers = e.modifiers.bits(), .up = @intFromBool(self == .onKeyUp), .repeat = @intFromBool(e.repeat), .prevented = @intFromBool(e.defaultPrevented), .cancelled = @intFromBool(e.cancelled), .composing = @intFromBool(e.isComposing) };
+            if (e.key.len >= event.key.len or e.code.len >= event.code.len) return error.InvalidKey;
+            @memcpy(event.key[0..e.key.len], e.key);
+            @memcpy(event.code[0..e.code.len], e.code);
+            var node = eng.core.getNode(target) orelse return error.TestTargetMissing;
+            while (!self.listens(node) or node.interaction.disabled) node = eng.core.getNode(node.parent orelse return false) orelse return false;
+            _ = try eng.stepEvent(.{ .key_transition = event });
+            return true;
+        }
         var node = eng.core.getNode(target) orelse return error.TestTargetMissing;
         while (!self.listens(node)) node = eng.core.getNode(node.parent orelse return false) orelse return false;
         if (node.interaction.disabled) return error.DisabledTarget;
         const id = node.id;
         switch (self) {
+            .onKeyDown, .onKeyUp => unreachable,
             .onSelectionChange => {
                 _ = try eng.stepEvent(.{ .input_change = .{ .id = id, .action = .selection_change, .text = data } });
             },

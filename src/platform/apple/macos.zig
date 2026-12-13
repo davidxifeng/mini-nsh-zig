@@ -115,7 +115,8 @@ const macos_c = struct {
     const NshMacSurface = opaque {};
     const NshMacKeyCb = *const fn (?*anyopaque, u32, u8, u8, u8, u8, u8, u8) callconv(.c) u64;
     extern fn macos_set_key_handler(surface: *NshMacSurface, handler: ?NshMacKeyCb) void;
-    extern fn macos_test_key(surface: *NshMacSurface, root: u32, key: u8, mods: u8, editing: u8, control: u8, covered: u8, repeat: u8) u64;
+    extern fn macos_key_listeners(surface: *NshMacSurface, id: u32, mask: u8) void;
+    extern fn macos_test_key(surface: *NshMacSurface, root: u32, key: u8, mods: u8, editing: u8, control: u8, covered: u8, repeat: u8, focused: u32, out: *[2]core.ops.KeyTransition) u64;
     const NshMacPressCb = *const fn (?*anyopaque, *const ops.Press) callconv(.c) void;
     const NshMacHoverCb = *const fn (?*anyopaque, u32, u8) callconv(.c) void;
     const NshMacFocusCb = *const fn (?*anyopaque, u32, u8) callconv(.c) void;
@@ -984,6 +985,7 @@ pub const MacosBackend = struct {
                             t.content_rect.h,
                         );
                     },
+                    .key_listeners => |cmd| macos_c.macos_key_listeners(self.surface, cmd.id, cmd.mask),
                     .hit_overflow => |area| macos_c.macos_hit_overflow(self.surface, area.id, area.rect.x, area.rect.y, area.rect.w, area.rect.h),
                     .hit_slop => |slop| {
                         var sides = slop.sides;
@@ -1227,6 +1229,11 @@ pub const MacosBackend = struct {
         } });
     }
 
+    export fn nsh_macos_key_transition(userdata: ?*anyopaque, event: *const core.ops.KeyTransition) void {
+        const self: *MacosBackend = @ptrCast(@alignCast(userdata.?));
+        if (self.engine_ptr) |eng| eng.postSurfaceEvent(self.generation, .{ .key_transition = event.* });
+    }
+
     export fn nsh_macos_touch(userdata: ?*anyopaque, event: *const core.touch.Event) void {
         const self: *MacosBackend = @ptrCast(@alignCast(userdata.?));
         if (self.offscreen and @backingInt(event.phase) >= @backingInt(core.touch.Phase.context)) {
@@ -1418,8 +1425,8 @@ pub const MacosBackend = struct {
         if (macos_c.macos_test_choice(self.surface, id, key) != expected) return error.NativeChoiceMismatch;
     }
 
-    pub fn testKey(self: *MacosBackend, stroke: core.keymap.Stroke, focus: core.keymap.Focus, repeat: bool, expected: core.keymap.Match) !void {
-        const result = macos_c.macos_test_key(self.surface, focus.root, stroke.key, stroke.mods, @intFromBool(focus.editing), @intFromBool(focus.control), @intFromBool(focus.covered), @intFromBool(repeat));
+    pub fn testKey(self: *MacosBackend, stroke: core.keymap.Stroke, focus: core.keymap.Focus, repeat: bool, expected: core.keymap.Match, focused: u32, out: *[2]core.ops.KeyTransition) !void {
+        const result = macos_c.macos_test_key(self.surface, focus.root, stroke.key, stroke.mods, @intFromBool(focus.editing), @intFromBool(focus.control), @intFromBool(focus.covered), @intFromBool(repeat), focused, out);
         if (result >> 1 != expected.id or (result & 1 != 0) != expected.consume) return error.NativeKeyMismatch;
     }
 

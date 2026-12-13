@@ -634,6 +634,10 @@ declare module "nsh" {
   }
   export interface Size { width: number; height: number }
   export type PointerType = "mouse" | "touch" | "pen";
+  export interface KeyEvent {
+    key: string; code: string; modifiers: Modifiers; timestamp: number;
+    repeat: boolean; defaultPrevented: boolean; cancelled: boolean; isComposing: boolean;
+  }
   export interface Modifiers {
     control: boolean; alt: boolean; shift: boolean; platform: boolean; altGraph: boolean;
   }
@@ -854,6 +858,8 @@ declare module "nsh" {
     onFileDrop?: (event: FileDropEvent) => void;
     onLayout?: (event: LayoutEvent) => void;
     onPress?: PressHandler;
+    onKeyDown?: (event: KeyEvent) => void;
+    onKeyUp?: (event: KeyEvent) => void;
     onPressDown?: PressHandler;
     onPressUp?: PressHandler;
     onLongPress?: PressHandler;

@@ -2082,6 +2082,9 @@ static void apply_rt_prop(JSContext* ctx, NshQjsRuntime* rt, uint32_t id, const 
         nsh_accessibility_label(rt->userdata,id,bytes ? bytes : "",len,!strcmp(name,"accessibilityActions") ? 4 : 5);
         JS_FreeCString(ctx,bytes);
         JS_FreeValue(ctx,json);
+    } else if (!strcmp(name,"onKeyDown") || !strcmp(name,"onKeyUp")) {
+        unsigned up=name[5]=='U';
+        rt->cbs.listen(rt->userdata,id,41+up,bind_indexed(ctx,&rt->input_events[NshKeyDown+up-NshFileEnter],id,val));
     } else if (!strcmp(name,"onSelectionChange")) {
         rt->cbs.listen(rt->userdata,id,40,bind_indexed(ctx,&rt->input_events[NshSelectionChange - NshFileEnter],id,val));
     } else if (!strcmp(name,"onAccessibilityAction")) {
@@ -4324,6 +4327,36 @@ static JSValue press_point(JSContext *ctx, float x, float y) {
     return point;
 }
 
+static JSValue event_modifiers(JSContext *ctx, uint8_t bits) {
+    JSValue mods = JS_NewObject(ctx);
+    static const char *names[] = {"control","alt","shift","platform","altGraph"};
+    for (unsigned i=0; i<5; ++i)
+        JS_SetPropertyStr(ctx,mods,names[i],JS_NewBool(ctx,(bits>>i)&1));
+    return mods;
+}
+
+void qjs_rt_dispatch_key(NshQjsRuntime *rt, uint32_t id, const NshKeyTransition *e) {
+    JSContext *ctx = rt->ctx;
+    JSValue table = rt->input_events[(e->up ? NshKeyUp : NshKeyDown) - NshFileEnter];
+    if (JS_IsUndefined(table)) return;
+    JSValue fn = JS_GetPropertyUint32(ctx,table,id);
+    if (JS_IsUndefined(fn)) return;
+    JSValue arg = JS_NewObject(ctx);
+    JS_SetPropertyStr(ctx,arg,"key",JS_NewString(ctx,e->key[0] ? e->key : "Unidentified"));
+    JS_SetPropertyStr(ctx,arg,"code",JS_NewString(ctx,e->code));
+    JS_SetPropertyStr(ctx,arg,"modifiers",event_modifiers(ctx,e->modifiers));
+    JS_SetPropertyStr(ctx,arg,"timestamp",JS_NewFloat64(ctx,e->timestamp));
+    JS_SetPropertyStr(ctx,arg,"repeat",JS_NewBool(ctx,e->repeat && !e->up));
+    JS_SetPropertyStr(ctx,arg,"defaultPrevented",JS_NewBool(ctx,e->prevented));
+    JS_SetPropertyStr(ctx,arg,"cancelled",JS_NewBool(ctx,e->up && e->cancelled));
+    JS_SetPropertyStr(ctx,arg,"isComposing",JS_NewBool(ctx,e->composing));
+    JSValue result = invoke_callback(ctx,fn,1,&arg);
+    JS_FreeValue(ctx,fn);
+    JS_FreeValue(ctx,arg);
+    if (JS_IsException(result)) report_callback_error(ctx,"key");
+    else JS_FreeValue(ctx,result);
+}
+
 void qjs_rt_dispatch_press(NshQjsRuntime *rt, const NshPress *e) {
     if (!rt || e->kind > NshHold) return;
     JSContext *ctx = rt->ctx;
@@ -4331,10 +4364,7 @@ void qjs_rt_dispatch_press(NshQjsRuntime *rt, const NshPress *e) {
     if (JS_IsUndefined(table)) return;
     JSValue fn = JS_GetPropertyUint32(ctx,table,e->id);
     if (JS_IsUndefined(fn)) return;
-    JSValue arg = JS_NewObject(ctx), mods = JS_NewObject(ctx);
-    static const char *names[] = {"control","alt","shift","platform","altGraph"};
-    for (unsigned i = 0; i < 5; ++i)
-        JS_SetPropertyStr(ctx,mods,names[i],JS_NewBool(ctx,(e->mods >> i) & 1));
+    JSValue arg = JS_NewObject(ctx), mods = event_modifiers(ctx,e->mods);
     JS_SetPropertyStr(ctx,arg,"position",press_point(ctx,e->x,e->y));
     JS_SetPropertyStr(ctx,arg,"pagePosition",press_point(ctx,e->page_x,e->page_y));
     JS_SetPropertyStr(ctx,arg,"modifiers",mods);

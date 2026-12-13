@@ -96,7 +96,7 @@ static NSDictionary<NSString *, Class> *componentClasses;
 @property (nonatomic, assign) BOOL listenDrop;
 @property (nonatomic, weak) NshHostView *dragTarget;
 @property (nonatomic, strong) NSDictionary *dragOffer;
-@property (nonatomic, assign) uint8_t inputFlags;
+@property (nonatomic, assign) uint8_t inputFlags, keyEvents;
 @property (nonatomic, strong) NSNumber *pasteMaxSize;
 @property (nonatomic, assign) BOOL listenInput;
 @property (nonatomic, assign) BOOL listenSubmit;
@@ -222,6 +222,7 @@ struct NshMacSurface {
     BOOL playing;
     void* userdata;
     id keyMonitor;
+    uint32_t keyObservers;
     uint8_t accessibility, modality;
     NshMacDisplaysCb on_displays;
     NshMacPreferencesCb on_preferences;
@@ -1060,6 +1061,8 @@ static uint8_t shortcutKey(NSEvent *event) {
     return ch >= 33 && ch <= 126 ? (uint8_t)ch : us;
 }
 
+#include "keyboard.inc"
+
 static uint64_t matchKey(NshMacSurface *surface, NshHostView *root, NSEvent *event, BOOL editing, BOOL control, BOOL covered) {
     surface->eventRoot = root;
     if (!surface->on_key) return 0;
@@ -1071,20 +1074,28 @@ static uint64_t matchKey(NshMacSurface *surface, NshHostView *root, NSEvent *eve
 
 void macos_set_key_handler(NshMacSurface *surface, NshMacKeyCb handler) {
     surface->on_key = handler;
-    if (!handler && surface->keyMonitor) {
+    BOOL active = handler != NULL || surface->keyObservers;
+    if (!active && surface->keyMonitor) {
         [NSEvent removeMonitor:surface->keyMonitor];
         surface->keyMonitor = nil;
     }
-    if (!handler || surface->offscreen || surface->keyMonitor) return;
+    if (!active || surface->offscreen || surface->keyMonitor) return;
     __weak NshWindowDelegate *owner = surface->delegate;
-    surface->keyMonitor = [NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskKeyDown|NSEventMaskFlagsChanged handler:^NSEvent *(NSEvent *event) {
+    surface->keyMonitor = [NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskKeyDown|NSEventMaskKeyUp|NSEventMaskFlagsChanged handler:^NSEvent *(NSEvent *event) {
         NshMacSurface *s = owner.surface;
         NSWindow *window = event.window;
         if (!s || !window.isKeyWindow || window.attachedSheet || s->errorOverlay ||
             (NSApp.modalWindow && NSApp.modalWindow != window)) return event;
         NshHostView *root = key_root(s, window);
         if (!root) return event;
+        NSResponder *responder = window.firstResponder;
+        BOOL composing = [responder conformsToProtocol:@protocol(NSTextInputClient)] &&
+            [(id<NSTextInputClient>)responder hasMarkedText];
+        BOOL covered = root.activeDialog && !modal_allows(window, responder);
+        if (event.type == NSEventTypeKeyUp)
+            return !covered && raw_key(s,root,responder_view(window),event,composing,NULL) ? nil : event;
         if (event.type == NSEventTypeFlagsChanged) {
+            if (!covered) raw_key(s,root,responder_view(window),event,composing,NULL);
             // Command can be pressed or released over a stationary word.
             NSPoint p = window.mouseLocationOutsideOfEventStream;
             NSView *hit = [window.contentView hitTest:[window.contentView.superview convertPoint:p fromView:nil]];
@@ -1093,15 +1104,16 @@ void macos_set_key_handler(NshMacSurface *surface, NshMacKeyCb handler) {
             return event;
         }
         report_modality(s,event);
-        NSResponder *responder = window.firstResponder;
-        if ([responder conformsToProtocol:@protocol(NSTextInputClient)] &&
-            [(id<NSTextInputClient>)responder hasMarkedText]) return event;
+        if (composing) {
+            if (!covered) raw_key(s,root,responder_view(window),event,YES,NULL);
+            return event;
+        }
         BOOL editing = [responder isKindOfClass:NSTextView.class] || [responder isKindOfClass:NSTextField.class];
         BOOL control = [responder isKindOfClass:NSButton.class] ||
             ([responder isKindOfClass:NshHostView.class] && (((NshHostView *)responder).listenPress || ((NshHostView *)responder).isSliderThumb));
-        BOOL covered = root.activeDialog && !modal_allows(window, responder);
         if (!covered && [responder isKindOfClass:NshEditor.class] && [(NshEditor *)responder completionEvent:event]) return nil;
         if (matchKey(s, root, event, editing && !covered, control && !covered, covered) & 1) return nil;
+        if (!covered && raw_key(s,root,responder_view(window),event,NO,NULL)) return nil;
         if (root.activeDialog && event.keyCode == 48 &&
             !(event.modifierFlags & (NSEventModifierFlagCommand | NSEventModifierFlagControl | NSEventModifierFlagOption))) {
             modal_focus(root, (event.modifierFlags & NSEventModifierFlagShift) != 0, NO);
@@ -1113,7 +1125,7 @@ void macos_set_key_handler(NshMacSurface *surface, NshMacKeyCb handler) {
 
 // Exercise NSEvent conversion and mounted bindings inside the hidden panel.
 // Never post the event to AppKit, change first responder or install a monitor.
-uint64_t macos_test_key(NshMacSurface *s, uint32_t root_id, uint8_t key, uint8_t mods, uint8_t editing, uint8_t control, uint8_t covered, uint8_t repeat) {
+uint64_t macos_test_key(NshMacSurface *s, uint32_t root_id, uint8_t key, uint8_t mods, uint8_t editing, uint8_t control, uint8_t covered, uint8_t repeat, uint32_t focused, NshKeyTransition *out) {
     if (!s->offscreen || s->keyMonitor) return UINT64_MAX;
     NSWindow *window = s->views[@(root_id)].window;
     NshHostView *root = key_root(s, window);
@@ -1128,10 +1140,23 @@ uint64_t macos_test_key(NshMacSurface *s, uint32_t root_id, uint8_t key, uint8_t
         ((mods & 2) ? NSEventModifierFlagOption : 0) | ((mods & 4) ? NSEventModifierFlagShift : 0) |
         ((mods & 8) ? NSEventModifierFlagCommand : 0);
     NSString *text = key < 128 ? [NSString stringWithFormat:@"%c", key] : @"";
+    if (mods & 4) text=text.uppercaseString;
     NSEvent *event = [NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint
         modifierFlags:flags timestamp:0 windowNumber:window.windowNumber context:nil characters:text
         charactersIgnoringModifiers:text isARepeat:repeat keyCode:code];
-    return event ? matchKey(s, root, event, editing, control, covered) : UINT64_MAX;
+    if (!event) return UINT64_MAX;
+    uint64_t binding=matchKey(s, root, event, editing, control, covered);
+    if (s->keyObservers && !covered) {
+        NshHostView *focus=focused ? s->views[@(focused)] : root;
+        if (!(binding&1)) raw_key(s,root,focus,event,NO,out);
+        if (!repeat) {
+            NSEvent *up=[NSEvent keyEventWithType:NSEventTypeKeyUp location:NSZeroPoint
+                modifierFlags:flags timestamp:0.01 windowNumber:window.windowNumber context:nil characters:text
+                charactersIgnoringModifiers:text isARepeat:NO keyCode:code];
+            if (up) raw_key(s,root,focus,up,NO,out+1);
+        }
+    }
+    return binding;
 }
 
 void macos_observe_preferences(NshMacSurface *surface, NshMacPreferencesCb handler) {
@@ -1190,6 +1215,7 @@ void macos_surface_destroy(NshMacSurface* surface) {
         [workspace removeObserver:surface->delegate forKeyPath:@"voiceOverEnabled" context:&voiceOverContext];
         surface->on_accessibility = NULL;
     }
+    surface->keyObservers = 0;
     macos_set_key_handler(surface, NULL);
     surface->displayLinkRunning = NO;
     if (@available(macOS 14.0,*)) {
@@ -1438,6 +1464,7 @@ void macos_view_delete(NshMacSurface* surface, uint32_t node_id) {
     if (!surface || node_id == 1) return;
     if (surface->gpuViews) gpu_remove(surface, node_id);
     if (surface->pins) macos_sticky(surface,node_id,NULL);
+    if (surface->keyObservers) macos_key_listeners(surface,node_id,0);
     NshHostView* v = surface->views[@(node_id)];
     if (v) {
         component_remove(v);

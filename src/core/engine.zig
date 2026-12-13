@@ -42,6 +42,7 @@ pub const UiEvent = union(enum) {
     splitter: @import("resizable.zig").Event,
     slider: @import("slider.zig").Event,
     key_command: struct { id: u32, key: u8 },
+    key_transition: ops.KeyTransition,
     press: ops.Press,
     press_outside: ops.NodeId,
     hint_press: ops.NodeId,
@@ -818,6 +819,19 @@ pub const Engine = struct {
             },
             .shader_ready => |event| if (self.core.shader_ready) |hook| hook.run(hook.ptr, event.id, event.token),
             .hint_press => |id| self.dismissHints(id),
+            .key_transition => |*event| {
+                // NSH key_path. Skip disabled nodes but continue to enabled
+                // ancestors. A key handler cannot change native defaults.
+                const hook = self.core.key_action orelse return;
+                var target: ?ops.NodeId = event.id;
+                while (target) |id| {
+                    const node = self.core.getNode(id) orelse break;
+                    target = if (self.core.surfaces.contains(id)) null else node.parent;
+                    if (node.interaction.disabled) continue;
+                    if (if (event.up != 0) node.actions.key_up else node.actions.key_down)
+                        hook.run(hook.ptr, id, event);
+                }
+            },
             .touch => |event| {
                 if (event.phase == .start or event.phase == .context) self.core.setModality(.pointer);
                 if (event.phase == .start) self.dismissHints(event.target);

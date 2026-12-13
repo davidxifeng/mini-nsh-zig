@@ -437,6 +437,7 @@ pub const Core = struct {
     image_load: ?struct { ptr: *anyopaque, run: *const fn (*anyopaque, ops.ImageLoad) void } = null,
     component_event: ?struct { ptr: *anyopaque, run: *const fn (*anyopaque, ops.NodeId, [:0]const u8) void } = null,
     shader_ready: ?struct { ptr: *anyopaque, run: *const fn (*anyopaque, ops.NodeId, u32) void } = null,
+    key_action: ?struct { ptr: *anyopaque, run: *const fn (*anyopaque, ops.NodeId, *const ops.KeyTransition) void } = null,
     touch_action: ?struct { ptr: *anyopaque, run: *const fn (*anyopaque, Touch, []const Touch) void } = null,
     layout_event: ?struct { ptr: *anyopaque, queue: *const fn (*anyopaque, u32, mount.Rect) anyerror!void } = null,
     scroll_event: ?struct { ptr: *anyopaque, queue: *const fn (*anyopaque, u32, ops.ScrollDelivery) anyerror!void, send: *const fn (*anyopaque, ops.ScrollSignal) void } = null,
@@ -2560,6 +2561,14 @@ pub const Core = struct {
                 const node = self.getNodeMut(li.id) orelse return;
                 switch (li.event) {
                     .press => node.event_mask.press = li.enabled,
+                    inline .key_down, .key_up => |kind| {
+                        const flag = &node.actions;
+                        if (@field(flag.*, @tagName(kind)) == li.enabled) return;
+                        @field(flag.*, @tagName(kind)) = li.enabled;
+                        const mask = @as(u8, @intFromBool(flag.key_down)) | (@as(u8, @intFromBool(flag.key_up)) << 1);
+                        try items.append(self.alloc, .{ .key_listeners = .{ .id = li.id, .mask = mask } });
+                        return;
+                    },
                     .selection_change => {
                         if (node.selection_listener == li.enabled) return;
                         node.selection_listener = li.enabled;

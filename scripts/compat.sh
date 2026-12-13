@@ -72,6 +72,10 @@ run_case tests/compat/Outlines.tsx --viewport 240x200 \
   --focus-id toggle --key space --expect-layer 'toggle outlineWidth 0' --focus-id field --expect-layer 'field outlineX -3' \
   --expect-layer 'field outlineSize 146' --expect-layer 'field clipped 0' --blur-id field \
   --expect-layer 'field outlineWidth 0' --expect-layer 'field clipped 1' --expect-frame 'field 0 0 140 36'
+run_case tests/compat/HardwareKeys.tsx --key left --expect-text 'keys DU' \
+  --focus-id target --key shift+a --expect-text 'keys DUA/KeyA+DApU' \
+  --repeat-key enter --expect-text 'keys DUA/KeyA+DApUEnter/EnterR' \
+  --blur-id target --focus-id field --key a --key backspace --key f4 --expect-text 'keys DUA/KeyA+DApUEnter/EnterRDU'
 run_case tests/compat/AccessibleGroups.tsx --viewport 340x260 \
   --expect-accessibility 'details {"role":"AXGroup","label":"Choose first","element":true,"children":1}' \
   --expect-accessibility 'orb {"role":"AXButton","focusable":true,"label":"Voice assistant","children":0}' \

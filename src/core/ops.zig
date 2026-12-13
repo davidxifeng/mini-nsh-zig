@@ -731,6 +731,22 @@ pub const EventKind = enum(u8) {
     scroll_end,
     refresh,
     selection_change,
+    key_down,
+    key_up,
+};
+
+// input.h NshKeyTransition. No AppKit or VM references enter the queue.
+pub const KeyTransition = extern struct {
+    timestamp: f64 = 0,
+    id: NodeId,
+    modifiers: u8 = 0,
+    up: u8 = 0,
+    repeat: u8 = 0,
+    prevented: u8 = 0,
+    cancelled: u8 = 0,
+    composing: u8 = 0,
+    key: [32]u8 = @splat(0),
+    code: [24]u8 = @splat(0),
 };
 
 pub const ImageLoad = struct {
@@ -767,7 +783,8 @@ pub const ActionMask = packed struct(u8) {
     blur: bool = false,
     ax_action: bool = false,
     long_press: bool = false,
-    _pad: u2 = 0,
+    key_down: bool = false,
+    key_up: bool = false,
 };
 
 pub const InputFlags = packed struct(u8) {

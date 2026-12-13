@@ -55,6 +55,7 @@ pub const TextEngine = struct {
 };
 
 pub const MountItem = union(enum) {
+    key_listeners: struct { id: ops.NodeId, mask: u8 },
     hit_slop: ops.HitSlop,
     hit_overflow: struct { id: ops.NodeId, rect: Rect },
     editor: ops.EditorUpdate,
