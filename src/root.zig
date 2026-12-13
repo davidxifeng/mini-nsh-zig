@@ -1253,6 +1253,15 @@ test "tailwind: parses layout, spacing, colors, arbitrary hex, and state prefixe
     try testing.expectEqual(@as(f32, 0.4), p.states[3].?.opacity.?);
 }
 
+test "tailwind: grouped ARIA outranks disabled regardless of class order" {
+    const bit = core.tailwind.Variant.bit;
+    const flags = (bit(.pressed) | bit(.disabled)) << 32;
+    const classes = "group-aria-pressed:p-3 group-disabled:p-1 p-2";
+    try testing.expectEqual(@as(f32, 12), core.tailwind.parseVariants(classes, &.{}, flags).style.padding.top);
+    try testing.expectEqual(@as(f32, 4), core.tailwind.parseVariants(classes, &.{}, bit(.disabled) << 32).style.padding.top);
+    try testing.expectEqual(@as(f32, 8), core.tailwind.parse(classes).style.padding.top);
+}
+
 test "tailwind: dark variants outrank later base tokens and combine with motion and hover" {
     const classes = "dark:bg-black bg-white dark:motion-reduce:p-4 hover:dark:bg-white hover:bg-black motion-safe:dark:focus:opacity-40";
     const light = core.tailwind.parse(classes);

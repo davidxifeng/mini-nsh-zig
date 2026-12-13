@@ -94,16 +94,49 @@ pub fn parseWithTheme(class_str: []const u8, theme: *const Theme) ParsedClasses 
     return parseVariants(class_str, theme, 0);
 }
 
+// Relative order of the supported subset of nsh-core/tailwind/rank.
+// Group variants precede own variants. aria-* follows pseudo-classes.
+fn variantRank(variant: Variant, aria: bool) u6 {
+    if (aria) return switch (variant) {
+        .busy => 19,
+        .checked => 20,
+        .expanded => 21,
+        .invalid => 22,
+        .pressed => 23,
+        .selected => 24,
+        else => 18,
+    };
+    return switch (variant) {
+        .first => 1,
+        .last => 2,
+        .only => 3,
+        .odd => 4,
+        .even => 5,
+        .checked => 6,
+        .indeterminate => 7,
+        .selected => 8,
+        .@"focus-within" => 9,
+        .hover => 10,
+        .focus => 11,
+        .@"focus-visible" => 12,
+        .active => 13,
+        .disabled => 14,
+        else => 25,
+    };
+}
+
 pub fn parseVariants(class_str: []const u8, theme: *const Theme, flags: u64) ParsedClasses {
     var out = ParsedClasses{};
     const resolver = Resolver{ .theme = theme, .used = &out.uses_theme };
-    // Dark utilities outrank ordinary utilities regardless of source order.
-    // Replay only the suffix starting at the first applicable dark rule. The
-    // common path uses one scan, with no token array or sorting.
-    var dark_start: ?usize = null;
-    for ([_]bool{ false, true }) |dark_pass| {
-        const start = if (dark_pass) dark_start orelse break else 0;
-        var it = std.mem.tokenizeAny(u8, class_str[start..], " \t\r\n");
+    // Scan ordinary classes once. Replay the conditional suffix only
+    // for ranks actually active on this node. No token array or sorting.
+    var pending: u64 = 1;
+    var start = class_str.len;
+    while (pending != 0) {
+        const pass: u6 = @intCast(@ctz(pending));
+        pending &= pending - 1;
+        const offset = if (pass == 0) 0 else start;
+        var it = std.mem.tokenizeAny(u8, class_str[offset..], " \t\r\n");
         tokens: while (it.next()) |raw| {
             if (std.mem.eql(u8, raw, "group")) {
                 out.group = true;
@@ -111,13 +144,13 @@ pub fn parseVariants(class_str: []const u8, theme: *const Theme, flags: u64) Par
             }
             var tok = raw;
             var state: ?usize = null;
-            var dark = false;
+            var rank: u6 = 0;
             while (std.mem.cut(u8, tok, ":")) |pair| {
                 const prefix, const rest = pair;
                 if (std.mem.eql(u8, prefix, "dark")) {
                     out.uses_theme = true;
                     if (!theme.dark) continue :tokens;
-                    dark = true;
+                    rank = 63;
                 } else if (std.mem.eql(u8, prefix, "motion-reduce") or std.mem.eql(u8, prefix, "motion-safe")) {
                     out.uses_theme = true;
                     if (theme.reduce_motion != std.mem.eql(u8, prefix, "motion-reduce")) continue :tokens;
@@ -137,12 +170,17 @@ pub fn parseVariants(class_str: []const u8, theme: *const Theme, flags: u64) Par
                         out.variant_mask |= flag;
                         if (flags & flag == 0) continue :tokens;
                         out.variant_value |= flag;
+                        const order = variantRank(variant, attr.len != name.len);
+                        rank = @max(rank, if (group == null) order + 26 else order);
                     }
                 }
                 tok = rest;
             }
-            if (dark != dark_pass) {
-                if (dark and dark_start == null) dark_start = it.index - raw.len;
+            if (rank != pass) {
+                if (pass == 0) {
+                    pending |= @as(u64, 1) << rank;
+                    start = @min(start, it.index - raw.len);
+                }
                 continue;
             }
             if (state) |index| {
