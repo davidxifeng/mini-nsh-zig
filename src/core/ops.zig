@@ -1086,7 +1086,14 @@ pub const RefCommand = struct {
     action: enum(u8) { accessibility_focus, select_all, clear_selection },
 };
 
+pub const KeyCapture = struct {
+    id: NodeId,
+    mode: enum(u8) { none, all, text, keys },
+    strokes: []const u16,
+};
+
 pub const Op = union(enum) {
+    key_capture: KeyCapture,
     scroll_config: @import("scroll.zig").Update,
     zoom: @import("zoom.zig").Command,
     reveal: @import("scroll.zig").Reveal,

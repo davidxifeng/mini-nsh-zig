@@ -68,8 +68,9 @@ NshMacSurface* macos_surface_create(
 
 typedef uint64_t (*NshMacKeyCb)(void*, uint32_t root, uint8_t key, uint8_t mods, uint8_t editing, uint8_t control, uint8_t covered, uint8_t repeat);
 void macos_set_key_handler(NshMacSurface*, NshMacKeyCb);
+void macos_capture_keys(NshMacSurface *,uint32_t,uint8_t,const uint16_t *,size_t);
 void macos_key_listeners(NshMacSurface *,uint32_t,uint8_t);
-uint64_t macos_test_key(NshMacSurface*, uint32_t root, uint8_t key, uint8_t mods, uint8_t editing, uint8_t control, uint8_t covered, uint8_t repeat, uint32_t focused, NshKeyTransition *out);
+uint64_t macos_test_key(NshMacSurface*, uint32_t root, uint8_t key, uint8_t mods, uint8_t editing, uint8_t control, uint8_t covered, uint8_t repeat, uint32_t focused, NshKeyTransition *out,uint32_t *typed);
 typedef void (*NshMacDisplaysCb)(void* userdata, const char* data, size_t length, uint8_t initial);
 void macos_observe_displays(NshMacSurface*, NshMacDisplaysCb);
 typedef void (*NshMacPreferencesCb)(void* userdata, uint8_t dark, const char *locale, size_t len);

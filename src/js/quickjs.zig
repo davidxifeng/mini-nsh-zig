@@ -651,6 +651,19 @@ export fn nsh_keys_source(len: *usize) [*:0]const u8 {
     return source.ptr;
 }
 
+export fn nsh_key_stroke(text: [*]const u8, len: usize) u16 {
+    return @bitCast(core.keymap.Stroke.parse(text[0..len]) catch return 0);
+}
+
+export fn nsh_capture_keys(userdata: ?*anyopaque, id: u32, mode: u8, strokes: ?[*]const u16, count: usize) bool {
+    QuickJsRuntime.fromPtr(userdata).core.pushOp(.{ .key_capture = .{
+        .id = id,
+        .mode = if (count != 0) .keys else @fromBackingInt(@intCast(mode)),
+        .strokes = if (strokes) |s| s[0..count] else &.{},
+    } }) catch return false;
+    return true;
+}
+
 export fn nsh_keys_label(text: [*]const u8, len: usize, buf: *[24]u8) usize {
     const stroke = core.keymap.Stroke.parse(text[0..len]) catch return 0;
     return stroke.label(buf).len;

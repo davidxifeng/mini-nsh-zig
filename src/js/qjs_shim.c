@@ -2082,6 +2082,37 @@ static void apply_rt_prop(JSContext* ctx, NshQjsRuntime* rt, uint32_t id, const 
         nsh_accessibility_label(rt->userdata,id,bytes ? bytes : "",len,!strcmp(name,"accessibilityActions") ? 4 : 5);
         JS_FreeCString(ctx,bytes);
         JS_FreeValue(ctx,json);
+    } else if (!strcmp(name,"captureKeys")) {
+        extern uint16_t nsh_key_stroke(const char *,size_t);
+        extern bool nsh_capture_keys(void *,uint32_t,uint8_t,const uint16_t *,size_t);
+        uint8_t mode=0;
+        if (JS_IsString(val)) {
+            const char *s=JS_ToCString(ctx,val);
+            if (!s) return;
+            if (!strcmp(s,"all")) mode=1;
+            else if (!strcmp(s,"text")) mode=2;
+            else if (strcmp(s,"none")) fprintf(stderr,"captureKeys: unknown mode '%s'\n",s);
+            JS_FreeCString(ctx,s);
+        }
+        int64_t len=0;
+        if (JS_IsArray(val) && JS_GetLength(ctx,val,&len)<0) return;
+        if (len<0 || len>65536) { JS_ThrowRangeError(ctx,"captureKeys: too many keys"); return; }
+        uint16_t *keys=len ? js_malloc(ctx,len*sizeof(*keys)) : NULL;
+        if (len && !keys) return;
+        size_t count=0;
+        for (uint32_t i=0;i<len;++i) {
+            JSValue entry=JS_GetPropertyUint32(ctx,val,i);
+            if (JS_IsException(entry)) { js_free(ctx,keys); return; }
+            size_t n;
+            const char *s=JS_IsString(entry) ? JS_ToCStringLen(ctx,&n,entry) : NULL;
+            uint16_t stroke=s ? nsh_key_stroke(s,n) : 0;
+            if (stroke) keys[count++]=stroke;
+            else fprintf(stderr,"captureKeys[%u]: invalid keystroke\n",i);
+            JS_FreeCString(ctx,s);
+            JS_FreeValue(ctx,entry);
+        }
+        if (!nsh_capture_keys(rt->userdata,id,mode,keys,count)) JS_ThrowOutOfMemory(ctx);
+        js_free(ctx,keys);
     } else if (!strcmp(name,"onKeyDown") || !strcmp(name,"onKeyUp")) {
         unsigned up=name[5]=='U';
         rt->cbs.listen(rt->userdata,id,41+up,bind_indexed(ctx,&rt->input_events[NshKeyDown+up-NshFileEnter],id,val));

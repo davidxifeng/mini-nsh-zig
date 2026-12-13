@@ -734,6 +734,7 @@ pub const Core = struct {
             for (self.pending_ops.items) |op| switch (op) {
                 .create_template => |t| t.template.release(),
                 .set_style => |st| st.style.freeLayers(self.alloc),
+                .key_capture => |cmd| self.alloc.free(cmd.strokes),
                 .list_sticky => |cmd| self.alloc.free(cmd.indices),
                 .scroll_config => |sc| self.alloc.free(sc.offsets),
                 .set_text => |st| self.alloc.free(st.runs),
@@ -746,6 +747,14 @@ pub const Core = struct {
 
     pub fn pushOp(self: *Core, op: ops.Op) !void {
         switch (op) {
+            .key_capture => |cmd| {
+                var copy = cmd;
+                copy.strokes = try self.alloc.dupe(u16, cmd.strokes);
+                errdefer self.alloc.free(copy.strokes);
+                std.mem.sort(u16, @constCast(copy.strokes), {}, std.sort.asc(u16));
+                try self.pending_ops.append(self.alloc, .{ .key_capture = copy });
+                self.has_owned_ops = true;
+            },
             .list_sticky => |cmd| {
                 const indices = try self.alloc.dupe(u32, cmd.indices);
                 errdefer self.alloc.free(indices);
@@ -1520,6 +1529,8 @@ pub const Core = struct {
             for (items.items) |item| if (item == .image) {
                 if (item.image.cached) |entry| entry.release(self.alloc);
                 if (item.image.preview) |entry| entry.release(self.alloc);
+            } else if (item == .key_capture) {
+                self.alloc.free(item.key_capture.strokes);
             } else if (item == .scroll_policy) {
                 self.alloc.free(item.scroll_policy.points);
             } else if (item == .visual_style) {
@@ -2479,6 +2490,11 @@ pub const Core = struct {
                 node.label_dirty = true;
             },
             .haptic => |h| try items.append(self.alloc, .{ .haptic = h }),
+            .key_capture => |cmd| {
+                if (self.getNode(cmd.id) == null) return;
+                try items.append(self.alloc, .{ .key_capture = cmd });
+                op.key_capture.strokes = &.{};
+            },
             .ref_command => |cmd| {
                 if (self.getNode(cmd.id) != null) try items.append(self.alloc, .{ .ref_command = cmd });
             },

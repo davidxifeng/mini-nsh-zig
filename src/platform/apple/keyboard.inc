@@ -5,10 +5,36 @@ extern void nsh_macos_key_transition(void *,const NshKeyTransition *);
 void macos_key_listeners(NshMacSurface *s,uint32_t node,uint8_t mask) {
     NshHostView *v = s->views[@(node)];
     if (!v || v.keyEvents == mask) return;
-    if (!v.keyEvents) s->keyObservers++;
-    if (!mask) s->keyObservers--;
+    if (!v.keyEvents && !v.keyCapture) s->keyObservers++;
+    if (!mask && !v.keyCapture) s->keyObservers--;
     v.keyEvents = mask;
     macos_set_key_handler(s,s->on_key);
+}
+
+extern bool nsh_macos_key_matches(uint8_t,uint8_t,const uint16_t *,size_t);
+
+void macos_capture_keys(NshMacSurface *s,uint32_t node,uint8_t mode,const uint16_t *keys,size_t count) {
+    NshHostView *v = s->views[@(node)];
+    if (!v || (!mode && !v.keyCapture)) return;
+    if (!v.keyEvents && !v.keyCapture) s->keyObservers++;
+    if (!mode && !v.keyEvents) s->keyObservers--;
+    v.keyCapture=mode;
+    v.capturedStrokes=count ? [NSData dataWithBytes:keys length:count*sizeof(*keys)] : nil;
+    macos_set_key_handler(s,s->on_key);
+}
+
+static NshHostView *first_key_input(NSView *parent) {
+    for (NSView *child in parent.subviews) {
+        if (child.hidden) continue;
+        if ([child isKindOfClass:NshHostView.class]) {
+            NshHostView *v=(NshHostView *)child;
+            if (v.disabled) continue;
+            if (v.textField || v.inputArea) return v;
+        }
+        NshHostView *field=first_key_input(child);
+        if (field) return field;
+    }
+    return nil;
 }
 
 static const char *special_key_code(uint16_t c) {
@@ -114,7 +140,7 @@ static BOOL key_names(NSEvent *event,NshKeyTransition *out) {
     return YES;
 }
 
-static BOOL raw_key(NshMacSurface *s, NshHostView *root, NSView *focus, NSEvent *event, BOOL composing, NshKeyTransition *test) {
+static BOOL raw_key(NshMacSurface *s, NshHostView *root, NSView *focus, NSEvent *event, BOOL composing, NshKeyTransition *test, uint32_t *typed) {
     if (!s->keyObservers) return NO;
     if (!focus && (!event.window.firstResponder || event.window.firstResponder==event.window)) focus=root;
     if (focus==root) {
@@ -136,21 +162,47 @@ static BOOL raw_key(NshMacSurface *s, NshHostView *root, NSView *focus, NSEvent 
             !(event.modifierFlags & (NSEventModifierFlagControl|NSEventModifierFlagCommand|NSEventModifierFlagOption));
         if (!tab && (key<=160 || key>184)) return NO;
     }
-    uint8_t mask=0;
+    uint8_t mask=0,mods=modifier_bits(event.modifierFlags);
+    BOOL captured=NO;
+    NshHostView *textRoot=nil;
+    uint8_t stroke=event.type==NSEventTypeFlagsChanged ? 0 : shortcutKey(event);
     for (NSView *v=focus;v;) {
         if (![v isKindOfClass:NshHostView.class]) { v=v.superview; continue; }
         NshHostView *view=(NshHostView *)v;
-        if (!view.disabled) mask |= view.keyEvents;
+        if (!view.disabled) {
+            mask |= view.keyEvents;
+            if (view.keyCapture==2) {
+                if (!textRoot) textRoot=view;
+            } else if (view.keyCapture && !captured) {
+                NSData *keys=view.capturedStrokes;
+                captured=nsh_macos_key_matches(stroke,mods,keys.bytes,keys.length/sizeof(uint16_t));
+            }
+        }
         if (view==root) break;
         v=view.tagKind==10 ? view.popupOwner : v.superview;
     }
-    if (!mask) return NO;
+    if (!mask && !captured && !textRoot) return NO;
     NshKeyTransition t={.id=target.nodeId,.timestamp=event.timestamp*1000,
         .modifiers=modifier_bits(event.modifierFlags),.composing=composing};
     if (!key_names(event,&t)) return NO;
+    BOOL moved=NO;
+    if (!captured && textRoot && event.type==NSEventTypeKeyDown && !(mods&9) &&
+        stroke<128 && stroke!=' ' && (t.key[0] || (!event.characters.length && event.charactersIgnoringModifiers.length))) {
+        NshHostView *input=first_key_input(textRoot);
+        if (input && test) {
+            if (typed) *typed=input.nodeId;
+            moved=YES;
+        } else if (input && !s->offscreen && input.window==event.window) {
+            NSView *field=(NSView *)input.inputArea ?: input.textField;
+            moved=[input.window makeFirstResponder:field] && [responder_view(input.window) isDescendantOf:input];
+        }
+    }
+    t.prevented=captured || moved;
+    if (test) { *test=t; test->id=0; }
     if (mask & (t.up ? 2 : 1)) {
         if (test) *test=t;
         else nsh_macos_key_transition(s->userdata,&t);
     }
-    return NO;
+    if (moved && !test) [event.window.firstResponder keyDown:event];
+    return t.prevented;
 }

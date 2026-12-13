@@ -55,6 +55,7 @@ pub const TextEngine = struct {
 };
 
 pub const MountItem = union(enum) {
+    key_capture: ops.KeyCapture,
     key_listeners: struct { id: ops.NodeId, mask: u8 },
     hit_slop: ops.HitSlop,
     hit_overflow: struct { id: ops.NodeId, rect: Rect },
@@ -214,6 +215,7 @@ pub const MountBatch = struct {
             .text => |t| if (text_engine) |te| {
                 if (t.layout != null) te.release(t.layout);
             },
+            .key_capture => |cmd| self.alloc.free(cmd.strokes),
             .scroll_policy => |sc| self.alloc.free(sc.points),
             .visual_style => |vs| {
                 if (vs.shadows) |layers| self.alloc.free(layers);

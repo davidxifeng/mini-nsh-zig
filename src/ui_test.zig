@@ -551,10 +551,24 @@ pub const Plan = struct {
                 }
                 const binding = core.keymap.find(eng.core.keys.entries.items, stroke, focus, step == .repeat_key);
                 var raw: [2]ops.KeyTransition = @splat(.{ .id = 0 });
-                if (native) |surface| try surface.testKey(stroke, focus, step == .repeat_key, binding, focused, &raw);
+                var typed: u32 = 0;
+                if (native) |surface| try surface.testKey(stroke, focus, step == .repeat_key, binding, focused, &raw, &typed);
                 for (raw) |event| if (event.id != 0) {
                     _ = try eng.stepEvent(.{ .key_transition = event });
                 };
+                if (raw[0].prevented != 0) {
+                    if (typed != 0 and eng.core.getNode(typed) != null) {
+                        try editInput(eng, .{ .focus_id = "" }, typed, "", "");
+                        if (eng.core.getNode(typed)) |field| if (!field.event_mask.input.read_only) {
+                            const value = try std.mem.concat(eng.alloc, u8, &.{ field.input_value, std.mem.sliceTo(&raw[0].key, 0) });
+                            defer eng.alloc.free(value);
+                            try editInput(eng, .{ .fill_id = value }, typed, "", value);
+                        };
+                    }
+                    if (binding.id != 0) _ = try eng.stepEvent(.{ .key_command = .{ .id = binding.id, .key = stroke.key } });
+                    if (runtime) |rt| try rt.checkCallbacks();
+                    continue;
+                }
                 if (native) |surface| if (!binding.consume and surface.desktop.menuKey(stroke, focus.editing)) {
                     try eng.stepPending(core.trace.now() + std.time.ns_per_s);
                     if (runtime) |rt| try rt.checkCallbacks();
