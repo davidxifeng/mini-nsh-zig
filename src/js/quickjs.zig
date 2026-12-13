@@ -325,6 +325,13 @@ export fn nsh_http_setup(userdata: ?*anyopaque, id: *u64, test_port: *i32) ?*con
     return &store.network;
 }
 
+export fn nsh_tcp_granted(rules: ?*const NetworkRules, host: [*:0]const u8, port: u16) bool {
+    // NSH requires an explicit socket grant even for legacy workspaces
+    // without a capabilities table.
+    const policy = rules orelse return false;
+    return policy.allowsSocket(std.mem.span(host), port);
+}
+
 export fn nsh_http_granted(rules: ?*const NetworkRules, method: [*:0]const u8, scheme: [*:0]const u8, host: [*:0]const u8, port: u16, path: [*:0]const u8) bool {
     const policy = rules orelse return true;
     return policy.allows(.{

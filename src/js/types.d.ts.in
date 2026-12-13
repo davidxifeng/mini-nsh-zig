@@ -173,6 +173,18 @@ declare var WebSocket: typeof globalThis extends {onmessage: any; WebSocket: inf
   prototype: WebSocket;
   new(url: string | URL, protocols?: string | string[]): WebSocket;
 };
+declare module "net" {
+  export interface ConnectOptions { host: string; port: number }
+  export class Socket {
+    private constructor();
+    read(size?: number): Promise<Uint8Array | null>;
+    write(data: string): Promise<void>;
+    close(): void;
+  }
+  export function connect(options: ConnectOptions): Promise<Socket>;
+  const net: { connect: typeof connect };
+  export default net;
+}
 declare module "websocket" {
   export interface WebSocketConnectOptions { headers?: Record<string,string> }
   export function connect(url: string, options?: WebSocketConnectOptions | null): Promise<WebSocketConnection>;

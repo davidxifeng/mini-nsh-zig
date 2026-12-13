@@ -6,12 +6,13 @@ static void http_receive(void *context, uint32_t token, int event, const void *d
     NshQjsRuntime *rt = context;
     JSContext *ctx = rt->ctx;
     JSValue args[] = {JS_NewUint32(ctx, token), JS_NewInt32(ctx, event),
-                      event == HttpData || event == SocketBinary ? JS_NewUint8ArrayCopy(ctx, data ? data : "", size) :
+                      event == HttpData || event == SocketBinary || event == TcpRead ? JS_NewUint8ArrayCopy(ctx, data ? data : "", size) :
                       size ? JS_NewStringLen(ctx, data, size) : JS_UNDEFINED, JS_NewInt64(ctx, size)};
     JSValue ret = JS_IsException(args[2]) ? JS_EXCEPTION :
-                  JS_Call(ctx, rt->http_handler, JS_UNDEFINED, 4, args);
+                  JS_Call(ctx, event >= TcpReady ? rt->tcp_handler : rt->http_handler, JS_UNDEFINED, 4, args);
     if (JS_IsException(ret)) {
-        nsh_http_cancel(rt->http, token);
+        if (event >= TcpReady) nsh_tcp_io(rt->http, token, 3, NULL, 0);
+        else nsh_http_cancel(rt->http, token);
         report_callback_error(ctx, "fetch");
     }
     JS_FreeValue(ctx, ret);
@@ -90,8 +91,8 @@ static JSValue js_http(JSContext *ctx, JSValue self, int argc, JSValue *argv) {
     }
     const char *json = JS_ToCStringLen(ctx, &len, argv[1]);
     if (!json) return JS_EXCEPTION;
+    if (JS_IsUndefined(rt->http_handler)) rt->http_handler = JS_DupValue(ctx, argv[3]);
     if (!rt->http) {
-        rt->http_handler = JS_DupValue(ctx, argv[3]);
         rt->http = nsh_http_create(rt->userdata, rt->cbs.native_wake, &rt->http_wake);
     }
     int result = nsh_http_start(rt->http, token, json, len, body, size);
@@ -99,6 +100,42 @@ static JSValue js_http(JSContext *ctx, JSValue self, int argc, JSValue *argv) {
     return JS_NewInt32(ctx, result);
 #else
     return JS_ThrowTypeError(ctx, "HTTP unavailable");
+#endif
+}
+
+static JSValue js_tcp(JSContext *ctx, JSValue self, int argc, JSValue *argv) {
+#if TARGET_OS_OSX
+    NshQjsRuntime *rt = get_rt(ctx);
+    uint32_t token, op, n;
+    if (argc < 2 || JS_ToUint32(ctx, &token, argv[0]) || JS_ToUint32(ctx, &op, argv[1]))
+        return JS_ThrowTypeError(ctx, "Invalid socket request");
+    if (op == 0) {
+        if (argc != 5 || !JS_IsFunction(ctx, argv[4]) || JS_ToUint32(ctx, &n, argv[3]) || !n || n > 65535)
+            return JS_ThrowTypeError(ctx, "Invalid connect options");
+        size_t len;
+        const char *host = JS_ToCStringLen(ctx, &len, argv[2]);
+        if (!host) return JS_EXCEPTION;
+        if (JS_IsUndefined(rt->tcp_handler)) rt->tcp_handler = JS_DupValue(ctx, argv[4]);
+        if (!rt->http) rt->http = nsh_http_create(rt->userdata, rt->cbs.native_wake, &rt->http_wake);
+        int status = !len || strlen(host) != len ? HttpDenied : nsh_tcp_open(rt->http, token, host, n);
+        JS_FreeCString(ctx, host);
+        return JS_NewInt32(ctx, status);
+    }
+    if (!rt->http) return JS_FALSE;
+    if (op == 3) return JS_NewBool(ctx, nsh_tcp_io(rt->http, token, op, NULL, 0));
+    if (argc != 3) return JS_FALSE;
+    if (op == 1) {
+        if (JS_ToUint32(ctx, &n, argv[2])) return JS_EXCEPTION;
+        return JS_NewBool(ctx, nsh_tcp_io(rt->http, token, op, NULL, n));
+    }
+    size_t len;
+    const char *text = JS_ToCStringLen(ctx, &len, argv[2]);
+    if (!text) return JS_EXCEPTION;
+    bool ok = nsh_tcp_io(rt->http, token, op, text, len);
+    JS_FreeCString(ctx, text);
+    return JS_NewBool(ctx, ok);
+#else
+    return JS_ThrowTypeError(ctx, "TCP unavailable");
 #endif
 }
 
@@ -123,7 +160,7 @@ static JSValue js_parse_url(JSContext *ctx, JSValue self, int argc, JSValue *arg
 // Inspect the private factory result before destroying the VM. A successful
 // hot replacement can cancel work that was still live at this boundary.
 static void trace_http(NshQjsRuntime *rt) {
-    if (!rt->trace_native || !rt->http) return;
+    if (!rt->trace_native || !rt->http || JS_IsUndefined(rt->http_api)) return;
     JSContext *ctx = rt->ctx;
     JSValue stats = JS_GetPropertyStr(ctx, rt->http_api, "fetchStats");
     if (JS_IsObject(stats)) {

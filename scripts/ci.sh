@@ -105,6 +105,7 @@ echo "== subprocess grants, streaming and cancellation =="
 python3 scripts/process_checks.py
 echo "== local HTTP streaming and cancellation =="
 python3 scripts/http_checks.py
+python3 scripts/tcp_checks.py
 echo "== local WebSocket events and pull reads =="
 python3 scripts/ws_checks.py
 

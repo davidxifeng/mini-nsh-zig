@@ -2,6 +2,8 @@
 // engine wake. The lock also protects the engine pointer during hot reload.
 #import <Foundation/Foundation.h>
 #import "http.h"
+#import <Network/Network.h>
+@class MiniTCP;
 
 static const NSUInteger highWater = 1024 * 1024;
 
@@ -42,6 +44,8 @@ static const NSUInteger socketLimit = 8 * 1024 * 1024;
 @property uint64_t wakeID;
 @property int32_t testPort;
 @property NSUInteger socketCount;
+@property NSMutableDictionary<NSNumber *, MiniTCP *> *tcp;
+@property dispatch_queue_t tcpQueue;
 - (void)readSocket:(MiniSocket *)socket;
 @end
 
@@ -153,6 +157,8 @@ static const NSUInteger socketLimit = 8 * 1024 * 1024;
 }
 @end
 
+#include "tcp.inc"
+
 void *nsh_http_create(void *user, HttpWake wake, uint64_t *id) {
     MiniTransport *bank = [MiniTransport new];
     int32_t port;
@@ -170,6 +176,8 @@ void nsh_http_destroy(void *ptr) {
     MiniTransport *bank = (__bridge_transfer MiniTransport *)ptr;
     @synchronized (bank) {
         bank.user = NULL;
+        for (MiniTCP *socket in bank.tcp.objectEnumerator) [socket stop];
+        [bank.tcp removeAllObjects];
         bank.rules = NULL;
         for (MiniExchange *exchange in bank.active.objectEnumerator) [exchange closeUpload];
         [bank.active removeAllObjects];
@@ -306,7 +314,13 @@ void nsh_http_consumed(void *ptr, uint32_t token, size_t count) {
 
 bool nsh_http_pending(void *ptr) {
     MiniTransport *bank = (__bridge MiniTransport *)ptr;
-    @synchronized (bank) { return bank.active.count || bank.events.count; }
+    @synchronized (bank) {
+        if (bank.active.count || bank.events.count) return true;
+        for (MiniTCP *socket in bank.tcp.objectEnumerator) {
+            if (socket.connecting || socket.reading || socket.writing) return true;
+        }
+        return false;
+    }
 }
 
 void nsh_http_drain(void *ptr, HttpReceive receive, void *ctx) {

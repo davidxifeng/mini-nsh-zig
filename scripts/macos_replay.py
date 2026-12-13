@@ -27,13 +27,13 @@ INTERACTION = ("macos/base-select-cover", "desktop/tray-click")
 WINDOW_PROPS = ("macos/desktop-props", "desktop/window-props")
 LINKED = PILOT + FOCUS + INTERACTION + WINDOW_PROPS + ("macos/material-composition", "macos/mod-access-denied")
 LINKED += ("macos/mod-standard-system",)
+LINKED += ("macos/mod-standard-files",)
 LOADERS = ("tsx", "bytecode")
 ASSERTIONS = ("expect", "absent", "frame", "prop", "noprop", "style", "nostyle", "log")
 
 # Pin first diagnostics independently of the checker. Unsupported modules
 # stop the resolver before it can enumerate any exports from that module.
 BLOCKERS = {
-    "macos/mod-standard-files": ("net", ()),
     "desktop/link-hover": ("nsh/base", ("Link",)),
     "desktop/scrollbar-hover": ("nsh/base", ("Scrollbar",)),
     "macos/base-split-view-widths": ("nsh/base", ("NavPage", "NavStack", "SplitView", "createNavStack")),

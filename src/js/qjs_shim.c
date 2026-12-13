@@ -71,7 +71,7 @@ struct NshQjsRuntime {
     JSValue audio_ready;
     void *http;
     uint64_t http_wake;
-    JSValue http_api, http_handler;
+    JSValue http_api, http_handler, tcp_handler;
     MiniSet *native_sets;
     bool trace_native;
     JSClassID native_class_id;
@@ -3032,6 +3032,7 @@ static JSValue js_system_info(JSContext *ctx, JSValue self, int argc, JSValue *a
 #include "qjs_editor.inc"
 #include "qjs_markdown.inc"
 
+static JSValue js_tcp(JSContext *, JSValue, int, JSValue *);
 static JSValue js_socket_api(JSContext *, JSValue, int, JSValue *);
 static const JSCFunctionListEntry nsh_rt_module_funcs[] = {
     JS_CFUNC_DEF("parseMarkdown", 2, js_parse_markdown),
@@ -3042,6 +3043,7 @@ static const JSCFunctionListEntry nsh_rt_module_funcs[] = {
     JS_CFUNC_DEF("richText", 3, js_rich_text),
     JS_CFUNC_DEF("sha256", 0, js_sha256),
     JS_CFUNC_DEF("randomUUID", 0, js_random_uuid),
+    JS_CFUNC_DEF("tcp", 3, js_tcp),
     JS_CFUNC_DEF("socketApi", 0, js_socket_api),
     JS_CFUNC_DEF("fileOp", 4, js_file_op),
     JS_CFUNC_DEF("systemInfo", 1, js_system_info),
@@ -3254,7 +3256,7 @@ NshQjsRuntime* qjs_rt_create(const NshJsHostCallbacks* cbs, void* userdata, size
     rt->locale_tag[0] = 0;
     rt->resource = rt->images = rt->log_formatter = JS_UNDEFINED;
     rt->audio_ready = JS_UNDEFINED;
-    rt->http_api = rt->http_handler = JS_UNDEFINED;
+    rt->http_api = rt->http_handler = rt->tcp_handler = JS_UNDEFINED;
     rt->process = rt->codecs = JS_UNDEFINED;
     rt->picker = JS_UNDEFINED;
     for (int i = 0; i < 4; i++) rt->image_handlers[i] = JS_UNDEFINED;
@@ -3344,6 +3346,7 @@ void qjs_rt_destroy(NshQjsRuntime* rt) {
     JS_FreeValue(rt->ctx, rt->locale);
     JS_FreeValue(rt->ctx, rt->audio_ready);
     JS_FreeValue(rt->ctx, rt->http_handler);
+    JS_FreeValue(rt->ctx, rt->tcp_handler);
     JS_FreeValue(rt->ctx, rt->http_api);
     JS_FreeValue(rt->ctx, rt->process);
     JS_FreeValue(rt->ctx, rt->codecs);

@@ -91,16 +91,55 @@ fn list(alloc: Allocator, object: Value, keys: []const Bytes) ![]const Bytes {
     return items.items;
 }
 
+const SocketGrant = struct {
+    host: Bytes,
+    port: u16,
+
+    fn parse(raw: Bytes) !SocketGrant {
+        const value = std.mem.trim(u8, raw, " \t\n\r");
+        const i = std.mem.lastIndexOfScalar(u8, value, ':') orelse return invalid;
+        const digits = value[i + 1 ..];
+        for (digits) |ch| if (!std.ascii.isDigit(ch)) return invalid;
+        const port = std.fmt.parseInt(u16, digits, 10) catch return invalid;
+        if (port == 0) return invalid;
+        var host = value[0..i];
+        if (host.len >= 2 and host[0] == '[' and host[host.len - 1] == ']') {
+            host = host[1 .. host.len - 1];
+            for (host) |ch| if (!std.ascii.isHex(ch) and ch != ':' and ch != '.') return invalid;
+        } else {
+            host = std.mem.trimEnd(u8, host, ".");
+            for (host) |ch| if (!std.ascii.isAlphanumeric(ch) and ch != '-' and ch != '.') return invalid;
+        }
+        if (host.len == 0) return invalid;
+        return .{ .host = host, .port = port };
+    }
+};
+
 pub const Rules = struct {
     hosts: []const Bytes = &.{},
     http: []const Grant = &.{},
+    sockets: []const SocketGrant = &.{},
+
+    pub fn allowsSocket(self: Rules, input: Bytes, port: u16) bool {
+        var host = input;
+        if (host.len >= 2 and host[0] == '[' and host[host.len - 1] == ']')
+            host = host[1 .. host.len - 1];
+        host = std.mem.trimEnd(u8, host, ".");
+        for (self.sockets) |g| {
+            if (port == g.port and std.ascii.eqlIgnoreCase(host, g.host)) return true;
+        }
+        return false;
+    }
 
     // Both the compiler and archive loader supply their own arena.
     pub fn parse(alloc: Allocator, obj: Value) !Rules {
         if (obj != .object) return invalid;
         const hosts = try list(alloc, obj, &.{"hosts"});
         for (hosts) |host| try validateHost(host);
-        const http = obj.object.get("http") orelse return .{ .hosts = hosts };
+        const addresses = try list(alloc, obj, &.{"sockets"});
+        const sockets = try alloc.alloc(SocketGrant, addresses.len);
+        for (addresses, sockets) |address, *grant| grant.* = try SocketGrant.parse(address);
+        const http = obj.object.get("http") orelse return .{ .hosts = hosts, .sockets = sockets };
         if (http != .array) return invalid;
         const rules = try alloc.alloc(Grant, http.array.items.len);
         for (http.array.items, rules) |item, *rule| {
@@ -131,7 +170,7 @@ pub const Rules = struct {
             for (rule.paths) |path| if (!safePath(path)) return invalid;
             for (rule.prefixes) |path| if (!safePath(path)) return invalid;
         }
-        return .{ .hosts = hosts, .http = rules };
+        return .{ .hosts = hosts, .http = rules, .sockets = sockets };
     }
 
     pub fn allows(self: Rules, target: Target) bool {
@@ -194,4 +233,22 @@ test "WebSocket handshakes use GET and preserve scheme, host, port and path cons
     req.scheme = "ws";
     req.method = "POST";
     try std.testing.expect(!rules.allows(req));
+}
+
+test "raw sockets require exact endpoints independent of HTTP" {
+    const t = std.testing;
+    var arena = std.heap.ArenaAllocator.init(t.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const rules = try Rules.parse(a, try std.json.parseFromSliceLeaky(Value, a,
+        \\{"hosts":["*"],"sockets":["Api.example:8080","[::1]:9000"]}
+    , .{}));
+    try t.expect(rules.allowsSocket("api.EXAMPLE.", 8080));
+    try t.expect(rules.allowsSocket("::1", 9000));
+    try t.expect(rules.allowsSocket("[::1]", 9000));
+    try t.expect(!rules.allowsSocket("other.example", 8080));
+    try t.expect(!rules.allowsSocket("api.example", 80));
+    try t.expect(!rules.allowsSocket("api.example\x00other", 8080));
+    for ([_]Bytes{ "*.example:80", "api.example", "api:0", "[::1]:99999", "::1:80" }) |bad|
+        try t.expectError(invalid, SocketGrant.parse(bad));
 }
