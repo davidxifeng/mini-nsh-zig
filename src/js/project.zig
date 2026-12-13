@@ -421,7 +421,7 @@ const Graph = struct {
             .{ "net", "standard/net" },             .{ "console", "standard/console" },                 .{ "process", "standard/process" },
             .{ "websocket", "standard/websocket" }, .{ "nsh/mobile", "standard/mobile" },               .{ "nsh/web", "standard/web" },
             .{ "nsh/ios", "standard/ios" },         .{ "nsh/android", "standard/android" },             .{ "nsh/extensions", "standard/extensions" },
-            .{ "nsh/updater", "standard/updater" }, .{ "nsh/i18n", "standard/i18n" },
+            .{ "nsh/updater", "standard/updater" }, .{ "nsh/i18n", "standard/i18n" },                   .{ "nsh/base/plot", "plot" },
         }) |spec| {
             const name = spec[0];
             const module = spec[1];

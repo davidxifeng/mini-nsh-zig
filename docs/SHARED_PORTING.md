@@ -415,3 +415,7 @@ As in nsh-base/src/emoji_picker/{mod,grid}.rs the picker maintains a reading ord
 ### Plot series recorder
 
 nsh-base/src/plot/line.rs (piece, reduce, trace_back) and area.rs reduce a series in device columns. src/core/plot.zig emits paths through the Canvas recorder's native SVG sink. The VM hands over one interleaved typed array for the duration of the call. The reducer needs only six indices to retain the first, last and both edges' extrema per column. The reverse pass uses the same decisions and reverses the step direction or cubic controls. Nonmonotonic x and sparse series keep every point. Unit tests exercise all three cases. Canvas and CanvasPath still pass under both loaders. This step alone does not provide the public plot module.
+
+### Plot scales and Cartesian series
+
+The graph resolves nsh/base/plot only for importing projects. Its context owns mark registration and unregistration, model accessors and extents as in nsh-base/src/plot/{mod,series,bar,scale}.rs. Resizing recomputes projected geometry from cached columns. The x scale defaults to point unless bars run across. Grouped bands honor reversed order, maximum width and padding. Stacks are keyed by value axis and stack ID and accumulate from the first member's base. PlotSeries.tsx checks Canvas paths, native recorder paint, stacked and horizontal geometry and the number of accessor calls across layout and data changes. Hover, motion and other marks are separate checks.

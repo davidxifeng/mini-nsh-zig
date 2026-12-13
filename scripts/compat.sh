@@ -1290,6 +1290,11 @@ run_case tests/compat/SizeLimits.tsx --viewport 800x400 \
   --expect-frame "percent 0 100 624 32" --expect-frame "named 0 132 448 32" \
   --expect-frame "toggle 0 164 640 32" --press-id toggle --expect-frame "toggle 0 164 800 10" \
   --expect-frame "restore 0 174 96 32"
+run_case tests/compat/PlotSeries.tsx --expect-drawing 'price moveTo 0 80' --expect-drawing 'price lineTo 50 80' \
+  --expect-drawing 'price strokeStyle #ff0000ff' --expect-drawing 'band lineTo 100 90' \
+  --expect-drawing 'band fillStyle #123456ff' --expect-drawing 'stack rect 80 80 40 10' --expect-drawing 'across rect 0 0 25 20' \
+  --press-id resize --expect-drawing 'price lineTo 100 20' --press-id count --expect-text 'Reads 3' \
+  --press-id grow --expect-drawing 'price lineTo 200 30' --press-id count --expect-text 'Reads 7'
 run_case tests/compat/CanvasPath.tsx --press-id query --expect-text 'Checks 12' \
   --expect-drawing 'panel fill path(moveTo 0 0, lineTo 100 0, lineTo 100 100, closePath)' \
   --expect-drawing 'panel setLineDash 4 2 1' --expect-drawing 'panel roundRect 100 70 40 40 4 8 6 8' --screenshot "$tmp/path.png"

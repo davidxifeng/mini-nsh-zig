@@ -1630,6 +1630,60 @@ declare module "*.m4v" { const asset: string; export default asset; }
 declare module "*.webm" { const asset: string; export default asset; }
 declare module "*?url" { const asset: string; export default asset; }
 
+declare module "nsh/base/plot" {
+  import type { JSX, Color, Style, ViewProps, TimingConfig, SpringConfig } from "nsh";
+  export type RowAccessor<D = any> = string | ((row:D,index:number)=>number | null | undefined);
+  export type RowText<D = any> = string | ((row:D,index:number)=>string | null | undefined);
+  export type Curve = "linear" | "natural" | "stepAfter";
+  export type ValueScale = "y" | "y2";
+  export interface LinearScale { type?: "linear"; domain?: readonly [number,number]; reverse?:boolean; }
+  export interface BandScale {
+    type:"band"; domain?: readonly string[]; reverse?:boolean; paddingInner?:number;
+    paddingOuter?:number; maxBandWidth?:number; bandCount?:number; groupPadding?:number;
+  }
+  export type Scale = LinearScale | BandScale | { type:"point"; reverse?:boolean };
+  export interface OrdinalScale { type:"ordinal"; domain?:readonly string[]; range:readonly Color[]; unknown?:Color; }
+  export type ColorScale = OrdinalScale;
+  export interface PlotMotion {
+    appear?:TimingConfig; enter?:TimingConfig; exit?:TimingConfig; update?:TimingConfig;
+    pointer?:Omit<SpringConfig,"toValue">;
+  }
+  export interface PaintStyle extends Style {
+    fill?:Color; stroke?:Color; strokeWidth?:number; strokeDasharray?:string;
+    strokeLinecap?:"butt"|"round"|"square"; strokeLinejoin?:"miter"|"round"|"bevel";
+  }
+  export interface MarkProps { testID?:string; class?:string; className?:string; style?:PaintStyle; }
+  export interface PlotProps<D = any> extends MarkProps {
+    data:readonly D[]; x?:RowAccessor<D>; y?:RowAccessor<D>;
+    xScale?:Scale; yScale?:Scale; y2Scale?:LinearScale; alignTicks?:boolean; colorScale?:ColorScale;
+    interactive?:boolean; accessibilityLabel?:string; accessibilityValue?:ViewProps["accessibilityValue"];
+    focusStyle?:Style; motion?:PlotMotion; appearGeneration?:number|string;
+    crossLineClass?:string; crossLineStyle?:Style; dotClass?:string; dotStyle?:Style;
+    tooltipContent?:JSX.Element; tooltipPlacement?:"pointer"|"top"; tooltipOffset?:number;
+    onHoverChange?:(event:{index:number|null})=>void; children?:JSX.Element;
+  }
+  export function Plot<D = any>(props:PlotProps<D>):JSX.Element;
+  export interface SeriesProps<D = any> extends MarkProps {
+    data?:readonly D[]; x?:RowAccessor<D>; scale?:ValueScale; color?:RowText<D>; curve?:Curve;
+    hoverDotClass?:string; hoverDotStyle?:Style;
+  }
+  export interface LineProps<D = any> extends SeriesProps<D> {
+    y?:RowAccessor<D>; dot?:boolean; dotClass?:string; dotStyle?:Style;
+  }
+  export function Line<D = any>(props:LineProps<D>):JSX.Element;
+  export interface AreaProps<D = any> extends SeriesProps<D> {
+    y1?:RowAccessor<D>; y0?:RowAccessor<D>|number; backgroundClass?:string; backgroundStyle?:Style;
+  }
+  export function Area<D = any>(props:AreaProps<D>):JSX.Element;
+  export type CornerRadii = number | {topLeft?:number; topRight?:number; bottomLeft?:number; bottomRight?:number};
+  export interface BarProps<D = any> extends MarkProps {
+    value?:RowAccessor<D>; base?:RowAccessor<D>|number; stack?:string; scale?:ValueScale; color?:RowText<D>;
+    label?:RowText<D>; labelClass?:string; labelStyle?:Style; backgroundClass?:string; backgroundStyle?:Style;
+    cornerRadii?:CornerRadii; stagger?:number; inactiveOpacity?:number;
+  }
+  export function Bar<D = any>(props:BarProps<D>):JSX.Element;
+}
+
 declare module "nsh/base" {
   export type { Edges } from "nsh";
   import type { JSX, Style, ViewProps, NodeRef } from "nsh";
