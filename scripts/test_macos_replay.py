@@ -71,11 +71,13 @@ def negative(root, script, lines, index, replacement, status, case="desktop/wind
     changed[index] = replacement
     script.write_text("\n".join(changed) + "\n")
     target = root / "negative.json"
+    # A runner error can also exit 1. Never reuse the preceding control's report.
+    target.unlink(missing_ok=True)
     result = subprocess.run([sys.executable, Path(__file__).with_name("macos_replay.py"),
                              "--root", root, "--bin", args.bin, "--case", case,
                              "--compare", args.report, "--json", target],
                             capture_output=True, text=True, timeout=60)
-    assert result.returncode == 1, result
+    assert result.returncode == 1 and target.is_file(), result
     failure = json.loads(target.read_text())
     assert failure["outcomes"] == {status: 2}, failure["outcomes"]
     assert all(d["transition"] == "regression" and d["inputs_changed"] for d in failure["diff"]["rows"])
