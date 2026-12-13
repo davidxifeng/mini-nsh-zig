@@ -372,6 +372,12 @@ pub const Timeline = struct {
         return true;
     }
 
+    pub fn valueOf(self: *const Timeline, id: u32) f32 {
+        const value = self.values.get(id) orelse return 0;
+        const n: f32 = @floatCast(value.read());
+        return if (std.math.isFinite(n)) n else 0;
+    }
+
     pub fn hasBindings(self: *const Timeline) bool {
         return self.bindings.count() != 0 or self.uniforms.count() != 0 or self.canvases.count() != 0;
     }

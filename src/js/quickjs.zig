@@ -1636,6 +1636,17 @@ pub const QuickJsRuntime = struct {
         } }) catch {};
     }
 
+    export fn nsh_sticky_indices(userdata: ?*anyopaque, id: u32, data: ?[*]const u32, len: usize) bool {
+        const indices = if (data) |ptr| ptr[0..len] else &.{};
+        fromPtr(userdata).core.pushOp(.{ .list_sticky = .{ .id = id, .indices = indices } }) catch return false;
+        return true;
+    }
+
+    export fn nsh_sticky_offset(userdata: ?*anyopaque, id: u32, value: f32, binding: u32) bool {
+        fromPtr(userdata).core.pushOp(.{ .list_sticky_offset = .{ .id = id, .value = value, .binding = binding } }) catch return false;
+        return true;
+    }
+
     export fn nsh_list_inverted(userdata: ?*anyopaque, id: u32, enabled: bool) void {
         fromPtr(userdata).core.pushOp(.{ .list_inverted = .{ .id = id, .enabled = enabled } }) catch {};
     }

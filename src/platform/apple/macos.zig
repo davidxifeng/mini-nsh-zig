@@ -256,6 +256,8 @@ const macos_c = struct {
     extern fn macos_choice_value(surface: *NshMacSurface, id: u32, text: [*]const u8, len: usize) void;
     extern fn macos_request_focus(surface: *NshMacSurface, node_id: u32) void;
     extern fn macos_view_set_scroll_offset(surface: *NshMacSurface, node_id: u32, y: f32) void;
+    extern fn macos_sticky(surface: *NshMacSurface, id: u32, range: ?*const core.list.Sticky) void;
+    extern fn macos_update_pins(surface: *NshMacSurface, after_mount: bool) void;
     extern fn macos_scroll_policy(surface: *NshMacSurface, id: u32, policy: *const core.scroll.Policy, points: [*]const f32, count: usize) void;
     extern fn macos_view_set_scroll_content_size(surface: *NshMacSurface, node_id: u32, width: f32, height: f32) void;
     extern fn macos_view_set_hidden(surface: *NshMacSurface, node_id: u32, hidden: u8) void;
@@ -427,6 +429,7 @@ pub const MacosBackend = struct {
     }
 
     fn drawAnimations(self: *MacosBackend, timeline: *core.animation.Timeline, batch: ?*const mount.MountBatch) void {
+        macos_c.macos_update_pins(self.surface, batch != null);
         if (!timeline.hasBindings()) return;
         if (batch) |updates| {
             for (updates.items) |item| {
@@ -947,6 +950,7 @@ pub const MacosBackend = struct {
                         is.padding.bottom + is.border,
                         is.padding.left + is.border,
                     ),
+                    .sticky => |*cmd| macos_c.macos_sticky(self.surface, cmd.id, if (cmd.range) |*r| r else null),
                     .scroll_policy => |*cmd| macos_c.macos_scroll_policy(self.surface, cmd.id, &cmd.value, cmd.points.ptr, cmd.points.len),
                     .scroll_offset => |offset| macos_c.macos_view_set_scroll_offset(self.surface, offset.id, offset.y),
                     .scroll_content_size => |scs| if (scs.zoom) |*view| macos_c.macos_view_set_zoom(self.surface, scs.id, scs.size.w, scs.size.h, view) else macos_c.macos_view_set_scroll_content_size(
@@ -1304,6 +1308,12 @@ pub const MacosBackend = struct {
 
     export fn nsh_pull_release(pull: *core.scroll.Pull, config: *const core.scroll.Settings) bool {
         return pull.release(config.*);
+    }
+
+    export fn nsh_sticky_shift(userdata: ?*anyopaque, range: *const core.list.Sticky, offset: f32) f32 {
+        const self: *MacosBackend = @ptrCast(@alignCast(userdata.?));
+        const timeline = if (self.offscreen and self.engine_ptr != null) &self.engine_ptr.?.test_timeline else &self.timeline;
+        return range.shift(offset, if (range.binding != 0) timeline.valueOf(range.binding) else 0);
     }
 
     export fn nsh_drive_scroll(userdata: ?*anyopaque, id: u32, value: f32) void {

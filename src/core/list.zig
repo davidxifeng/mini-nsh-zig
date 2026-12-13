@@ -14,6 +14,18 @@ pub const CellBind = struct {
     index: u32,
 };
 
+pub const Sticky = extern struct {
+    owner: ops.NodeId,
+    binding: u32,
+    base: f32,
+    start: f32,
+    end: f32,
+
+    pub fn shift(self: Sticky, offset: f32, animated: f32) f32 {
+        return std.math.clamp(offset + animated - self.start, 0, self.end - self.start);
+    }
+};
+
 pub const ListCell = struct {
     slot_id: u32,
     node_id: ops.NodeId = 0,
@@ -24,6 +36,7 @@ pub const ListCell = struct {
     just_repositioned: bool = false,
     hidden: bool = true,
     last_hidden_emitted: ?bool = null,
+    sticky: ?Sticky = null,
 
     fn bind(self: *ListCell, list_id: ops.NodeId, index: u32, out: *std.ArrayList(CellBind)) void {
         self.bound_index = index;
@@ -62,6 +75,10 @@ pub const ListState = struct {
     occupied: std.ArrayList(bool) = .empty,
     item_count: u32 = 0,
     columns: u32 = 1,
+    sticky_indices: std.ArrayList(u32) = .empty,
+    sticky_offset: f32 = 0,
+    sticky_binding: u32 = 0,
+    pinned: ?u32 = null,
     column_anchor: ?u32 = null,
     measured_rows: std.ArrayList(f32) = .empty,
     variable: bool = false,
@@ -161,6 +178,7 @@ pub const ListState = struct {
         self.deltas.deinit(alloc);
         self.occupied.deinit(alloc);
         self.measured_rows.deinit(alloc);
+        self.sticky_indices.deinit(alloc);
         self.cells.deinit(alloc);
     }
 
@@ -554,8 +572,65 @@ pub const ListState = struct {
         return win;
     }
 
+    pub fn setSticky(self: *ListState, alloc: std.mem.Allocator, indices: []const u32) !void {
+        const items = &self.sticky_indices;
+        try items.ensureTotalCapacity(alloc, indices.len);
+        items.clearRetainingCapacity();
+        items.appendSliceAssumeCapacity(indices);
+        std.mem.sort(u32, items.items, {}, std.sort.asc(u32));
+        var count: usize = 0;
+        for (items.items) |index| {
+            if (count != 0 and items.items[count - 1] == index) continue;
+            items.items[count] = index;
+            count += 1;
+        }
+        items.items.len = count;
+    }
+
+    fn stickyEnabled(self: *const ListState) bool {
+        return self.sticky_indices.items.len != 0 and self.columns == 1 and !self.inverted;
+    }
+
+    // At most one pinned row outside the ordinary render window. In
+    // particular a far jump must never expand the window back to a header.
+    fn outsideHeader(self: *const ListState, win: Window) ?u32 {
+        if (!self.stickyEnabled() or win.end <= win.start) return null;
+        const at = self.naturalOffset() + self.sticky_offset;
+        const items = self.sticky_indices.items;
+        var low: usize = 0;
+        var high = items.len;
+        while (low < high) {
+            const mid = low + (high - low) / 2;
+            const index = items[mid];
+            if (index < self.item_count and self.itemTop(index) <= at) low = mid + 1 else high = mid;
+        }
+        if (low == 0) return null;
+        const index = items[low - 1];
+        return if (index >= win.start and index < win.end) null else index;
+    }
+
+    pub fn stickyRange(self: *const ListState, owner: u32, index: u32, base: f32) ?Sticky {
+        if (!self.stickyEnabled()) return null;
+        const items = self.sticky_indices.items;
+        var low: usize = 0;
+        var high = items.len;
+        while (low < high) {
+            const mid = low + (high - low) / 2;
+            if (items[mid] < index) low = mid + 1 else high = mid;
+        }
+        if (low == items.len or items[low] != index) return null;
+        const start = base - self.sticky_offset;
+        var end = std.math.inf(f32);
+        if (low + 1 < items.len and items[low + 1] < self.item_count) {
+            const travel = self.itemTop(items[low + 1]) - self.itemTop(index) - self.rowHeight(index);
+            end = start + @as(f32, @floatCast(@max(0, travel)));
+        }
+        return .{ .owner = owner, .binding = self.sticky_binding, .base = base, .start = start, .end = end };
+    }
+
     pub fn windowChanged(self: *const ListState) bool {
-        return !std.meta.eql(self.window, self.computeWindow());
+        const win = self.computeWindow();
+        return !std.meta.eql(self.window, win) or self.outsideHeader(win) != self.pinned;
     }
 
     // Reconcile the pool in O(pool + window), independent of the dataset.
@@ -567,16 +642,17 @@ pub const ListState = struct {
         out_binds: *std.ArrayList(CellBind),
     ) !bool {
         const win = self.computeWindow();
-        if (std.meta.eql(self.window, win)) return false;
-        const count = win.end - win.start;
+        const extra = self.outsideHeader(win);
+        if (std.meta.eql(self.window, win) and extra == self.pinned) return false;
+        const count = win.end - win.start + @as(u32, @intFromBool(extra != null));
         try self.occupied.resize(alloc, count);
         try self.cells.ensureTotalCapacity(alloc, count);
         try out_binds.ensureUnusedCapacity(alloc, count);
         @memset(self.occupied.items, false);
         for (self.cells.items) |*cell| {
             const idx = cell.last_bound_index orelse continue;
-            if (idx >= win.start and idx < win.end) {
-                self.occupied.items[idx - win.start] = true;
+            if (idx == extra or (idx >= win.start and idx < win.end)) {
+                self.occupied.items[if (idx == extra) count - 1 else idx - win.start] = true;
                 if (cell.bound_index == null) cell.bind(list_id, idx, out_binds);
             } else {
                 cell.bound_index = null;
@@ -588,10 +664,12 @@ pub const ListState = struct {
             if (used) continue;
             while (spare < self.cells.items.len and !self.cells.items[spare].hidden) spare += 1;
             if (spare == self.cells.items.len) self.cells.appendAssumeCapacity(.{ .slot_id = @intCast(spare) });
-            self.cells.items[spare].bind(list_id, win.start + @as(u32, @intCast(i)), out_binds);
+            const index = if (i == win.end - win.start) extra.? else win.start + @as(u32, @intCast(i));
+            self.cells.items[spare].bind(list_id, index, out_binds);
             spare += 1;
         }
         self.window = win;
+        self.pinned = extra;
         return true;
     }
 
@@ -648,4 +726,27 @@ test "automatic overscan transfers idle space and prefetch only reports new item
     list.scroll_offset_y = 3800;
     try expect(Window{ .start = 85, .end = 100 }, list.computeWindow());
     try expect(Window{ .start = 79, .end = 85 }, list.takePrefetch()[0]);
+}
+
+test "sticky handoff retains only one distant row and reuses the bounded pool" {
+    const alloc = std.testing.allocator;
+    var ls = ListState{ .item_height = 40, .viewport_h = 120, .overscan = 0, .item_count = 1_000_000 };
+    defer ls.deinit(alloc);
+    var binds: std.ArrayList(CellBind) = .empty;
+    defer binds.deinit(alloc);
+    try ls.setSticky(alloc, &.{ 10, 0, 10 });
+    try std.testing.expectEqualSlices(u32, &.{ 0, 10 }, ls.sticky_indices.items);
+    const first = ls.stickyRange(1, 0, 0).?;
+    try std.testing.expectEqual(24, first.shift(0, 24));
+    try std.testing.expectEqual(360, first.shift(380, 24));
+    ls.scroll_offset_y = 240;
+    try std.testing.expect(try ls.updateWindow(alloc, 1, &binds));
+    try std.testing.expectEqual(0, ls.pinned.?);
+    ls.scroll_offset_y = 200000;
+    try std.testing.expect(try ls.updateWindow(alloc, 1, &binds));
+    try std.testing.expectEqual(10, ls.pinned.?);
+    try std.testing.expectEqual(4, ls.cells.items.len);
+    try ls.setSticky(alloc, &.{});
+    try std.testing.expect(try ls.updateWindow(alloc, 1, &binds));
+    try std.testing.expect(ls.pinned == null);
 }

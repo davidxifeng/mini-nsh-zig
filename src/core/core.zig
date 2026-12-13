@@ -632,6 +632,7 @@ pub const Core = struct {
             for (self.pending_ops.items) |op| switch (op) {
                 .create_template => |t| t.template.release(),
                 .set_style => |st| st.style.freeLayers(self.alloc),
+                .list_sticky => |cmd| self.alloc.free(cmd.indices),
                 .scroll_config => |sc| self.alloc.free(sc.offsets),
                 .set_text => |st| self.alloc.free(st.runs),
                 else => {},
@@ -643,6 +644,12 @@ pub const Core = struct {
 
     pub fn pushOp(self: *Core, op: ops.Op) !void {
         switch (op) {
+            .list_sticky => |cmd| {
+                const indices = try self.alloc.dupe(u32, cmd.indices);
+                errdefer self.alloc.free(indices);
+                try self.pending_ops.append(self.alloc, .{ .list_sticky = .{ .id = cmd.id, .indices = indices } });
+                self.has_owned_ops = true;
+            },
             .scroll_config => |sc| {
                 var cmd = sc;
                 if (sc.offsets.len != 0) {
@@ -2350,6 +2357,19 @@ pub const Core = struct {
                     self.list_cells_dirty = true;
                 }
             },
+            .list_sticky => |cmd| {
+                const node = self.getNodeMut(cmd.id) orelse return;
+                const ls = node.list_state orelse return;
+                try ls.setSticky(self.alloc, cmd.indices);
+                self.list_cells_dirty = true;
+            },
+            .list_sticky_offset => |cmd| {
+                const node = self.getNodeMut(cmd.id) orelse return;
+                const ls = node.list_state orelse return;
+                ls.sticky_offset = cmd.value;
+                ls.sticky_binding = cmd.binding;
+                self.list_cells_dirty = true;
+            },
             .list_inverted => |cmd| {
                 const node = self.getNodeMut(cmd.id) orelse return;
                 const ls = node.list_state orelse return;
@@ -3142,9 +3162,20 @@ pub const Core = struct {
                         cell.last_hidden_emitted = cell.hidden;
                         try items.append(self.alloc, .{ .hidden = .{ .id = cell.node_id, .hidden = cell.hidden } });
                     }
-                    if (cell.hidden) continue;
+                    if (cell.hidden) {
+                        if (cell.sticky != null) {
+                            try items.append(self.alloc, .{ .sticky = .{ .id = cell.node_id, .range = null } });
+                            cell.sticky = null;
+                        }
+                        continue;
+                    }
                     if (cell.bound_index) |bidx| {
                         const placed_y = pad_t + @as(f32, @floatCast(ls.cellTop(bidx)));
+                        const range = ls.stickyRange(id, bidx, placed_y);
+                        if (!std.meta.eql(range, cell.sticky)) {
+                            try items.append(self.alloc, .{ .sticky = .{ .id = cell.node_id, .range = range } });
+                            cell.sticky = range;
+                        }
                         const no_trans = cell.just_repositioned;
                         cell.just_repositioned = false;
                         try self.emitSubtreeDiffs(

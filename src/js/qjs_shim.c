@@ -1295,6 +1295,19 @@ static JSValue js_set_input_placeholder(JSContext* ctx, JSValue this_val, int ar
     return JS_UNDEFINED;
 }
 
+static uint32_t animated_input(JSContext *ctx, JSValue value) {
+    if (!JS_IsObject(value)) return 0;
+    uint32_t binding = 0;
+    JSValue expr = JS_GetPropertyStr(ctx,value,"_expr");
+    if (JS_IsObject(expr)) {
+        JSValue node = JS_GetPropertyStr(ctx,expr,"node");
+        if (JS_IsNumber(node)) JS_ToUint32(ctx,&binding,node);
+        JS_FreeValue(ctx,node);
+    }
+    JS_FreeValue(ctx,expr);
+    return binding;
+}
+
 // core/scroll.zig Field. Policy is decoded only when a prop changes.
 enum {
     ScRefreshing, ScIndicator, ScPullValue, ScScrollValue, ScThrottle,
@@ -2109,6 +2122,30 @@ static void apply_rt_prop(JSContext* ctx, NshQjsRuntime* rt, uint32_t id, const 
     } else if ((strcmp(name, "onChange") == 0 || strcmp(name, "onInputChange") == 0) && JS_IsFunction(ctx, val)) {
         register_handler(rt, id, 1, val);
         rt->cbs.listen(rt->userdata, id, 1, 1);
+    } else if (!strcmp(name,"stickyHeaderIndices")) {
+        extern bool nsh_sticky_indices(void *,uint32_t,const uint32_t *,size_t);
+        int64_t len = 0;
+        if (JS_IsArray(val) && JS_GetLength(ctx,val,&len)<0) return;
+        if (len < 0 || len > UINT32_MAX) { JS_ThrowRangeError(ctx,"invalid header indices"); return; }
+        uint32_t *indices = len ? js_malloc(ctx,len*sizeof(uint32_t)) : NULL;
+        if (len && !indices) return;
+        size_t count = 0;
+        for (uint32_t i=0;i<len;i++) {
+            JSValue entry = JS_GetPropertyUint32(ctx,val,i);
+            if (JS_IsException(entry)) { js_free(ctx,indices); return; }
+            double n;
+            if (JS_IsNumber(entry) && !JS_ToFloat64(ctx,&n,entry) && n >= 0 && n <= UINT32_MAX && n == floor(n))
+                indices[count++] = (uint32_t)n;
+            JS_FreeValue(ctx,entry);
+        }
+        if (!nsh_sticky_indices(rt->userdata,id,indices,count)) JS_ThrowOutOfMemory(ctx);
+        js_free(ctx,indices);
+    } else if (!strcmp(name,"stickyHeaderOffset")) {
+        extern bool nsh_sticky_offset(void *,uint32_t,float,uint32_t);
+        double value = 0;
+        if (JS_IsNumber(val)) JS_ToFloat64(ctx,&value,val);
+        uint32_t binding = animated_input(ctx,val);
+        if (!JS_HasException(ctx) && !nsh_sticky_offset(rt->userdata,id,isfinite((float)value)?value:0,binding)) JS_ThrowOutOfMemory(ctx);
     } else if (!strcmp(name,"inverted")) {
         extern void nsh_list_inverted(void*,uint32_t,bool);
         nsh_list_inverted(rt->userdata,id,JS_ToBool(ctx,val)>0);
@@ -2183,15 +2220,7 @@ static void apply_rt_prop(JSContext* ctx, NshQjsRuntime* rt, uint32_t id, const 
         uint32_t binding = 0;
         if (!field) value = JS_ToBool(ctx,val) > 0;
         else if (field == ScIndicator && JS_IsObject(val)) shadow_number(ctx,val,"height",&value,false);
-        else if (field >= ScPullValue && JS_IsObject(val)) {
-            JSValue expr = JS_GetPropertyStr(ctx,val,"_expr");
-            if (JS_IsObject(expr)) {
-                JSValue node = JS_GetPropertyStr(ctx,expr,"node");
-                if (JS_IsNumber(node)) JS_ToUint32(ctx,&binding,node);
-                JS_FreeValue(ctx,node);
-            }
-            JS_FreeValue(ctx,expr);
-        }
+        else if (field >= ScPullValue) binding = animated_input(ctx,val);
         if (JS_HasException(ctx)) return;
         if (!nsh_scroll_config(rt->userdata,id,field,value,binding)) JS_ThrowOutOfMemory(ctx);
     } else if (!strcmp(name,"zoomable") || !strcmp(name,"bouncesZoom") || !strcmp(name,"centerContent")) {

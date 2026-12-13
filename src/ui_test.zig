@@ -1563,6 +1563,21 @@ fn viewField(tree: *const core.Core, surface: *macos.MacosBackend, id: ops.NodeI
             }
             return if (writer.buffered().len == 0) "{}" else std.mem.trimEnd(u8, writer.buffered(), " ");
         }
+        if (eq(u8, name, "stickyHeaderIndices")) {
+            const list = n.list_state orelse return null;
+            var writer = std.Io.Writer.fixed(buf);
+            for (list.sticky_indices.items) |idx| {
+                for (list.cells.items) |cell| {
+                    const range = cell.sticky orelse continue;
+                    if (cell.bound_index != idx) continue;
+                    if (writer.buffered().len != 0) try writer.writeAll(", ");
+                    try writer.print("start={d} end=", .{range.start});
+                    if (std.math.isInf(range.end)) try writer.writeAll("Infinity") else try writer.print("{d}", .{range.end});
+                    break;
+                }
+            }
+            return writer.buffered();
+        }
         const settings = if (n.scroll_config) |config| config.ui else core.scroll.Settings{};
         if (eq(u8, name, "refreshing")) return if (settings.refreshing) "true" else "false";
         if (eq(u8, name, "refreshIndicator")) return if (settings.indicator > 0) try std.fmt.bufPrint(buf, "height={d}", .{settings.indicator}) else null;

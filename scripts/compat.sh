@@ -1302,6 +1302,12 @@ run_case tests/compat/ListPaced.tsx --expect-text 'Row 2' --expect-label 'cell-2
   --scroll-id 'feed 400' --expect-text 'Row 10' --expect-label 'cell-10 Item 10' --expect-absent 'Row 9' \
   --next-frame --expect-text 'Row 6' --expect-absent 'Row 13' \
   --next-frame --next-frame --expect-text 'Row 4' --expect-text 'Row 18'
+run_case tests/compat/ListSticky.tsx --viewport 300x400 --scroll-id 'feed 250' \
+  --expect-text 'Item 0' --expect-absent 'Item 3' --expect-hit 'row-0 210 5' --click '210 5' --expect-text 'Pressed 0' \
+  --press-id move --expect-hit 'row-6 210 5' --expect-hit 'row-0 210 30' --press-id reset \
+  --scroll-id 'feed 380' --expect-hit 'row-0 210 5' --expect-hit 'row-10 210 25' \
+  --wheel-id 'feed drag 0 50' --expect-hit 'row-10 210 5' --scroll-id 'feed 200000' \
+  --expect-absent 'Item 0' --expect-hit 'row-10 210 5' --press-id off --expect-hit 'row-5000 210 5'
 run_case tests/compat/ListInverted.tsx --viewport 300x400 --expect-offset 'log 1900' \
   --expect-origin 'msg-0 0 1980' --expect-text 'Message 4' --expect-absent 'Message 5' --expect-text 'Starts 0' \
   --expect-origin 'short-0 0 180' --expect-origin 'short-1 0 160' --scroll-id 'log 1500' \

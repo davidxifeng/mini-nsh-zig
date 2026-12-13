@@ -32,8 +32,10 @@ static NSDictionary<NSString *, Class> *componentClasses;
 @property (nonatomic, weak) NshHostView* hostView;
 @end
 
+@class NshPin;
 @interface NshScrollContainerView : NSView {
 @public
+    NSMutableArray<NshPin *> *pins;
     NshZoom zoom;
     BOOL horizontal;
     uint8_t phaseMask, wheel;
@@ -202,6 +204,8 @@ struct NshMacSurface {
     NSMutableDictionary<NSNumber*, CALayer*> *exits;
     NSMutableSet<NshHostView*>* animatingViews;
     uint64_t visualTestNs;
+    NSMutableDictionary<NSNumber *,NshPin *> *pins;
+    NSMutableSet<NshPin *> *animatedPins;
     NSMutableSet<NshHostView*>* activeScrollViews;
     NSMutableSet<NshEditor*> *dirtyEditors;
     NSMutableSet<NshHostView*> *dirtyInputs;
@@ -493,6 +497,8 @@ static void stop_app_loop_cleanly(void) {
 }
 @end
 
+#include "sticky.inc"
+
 @implementation NshScrollContainerView
 - (BOOL)isFlipped { return YES; }
 - (BOOL)wantsUpdateLayer { return YES; }
@@ -505,6 +511,13 @@ static void stop_app_loop_cleanly(void) {
         point.x - self.frame.origin.x + self.bounds.origin.x,
         point.y - self.frame.origin.y + offsetY - pull.visible
     );
+    // Layer zPosition does not change AppKit's hit-test order.
+    for (NshPin *pin in pins) {
+        NSView *cell = pin.cell;
+        if (cell.superview != self || cell.hidden) continue;
+        NSView *hit = [cell hitTest:local];
+        if (hit) return hit;
+    }
     NSArray<NSView*>* subs = self.subviews;
     for (NSInteger i = (NSInteger)subs.count - 1; i >= 0; i--) {
         NSView* sub = subs[(NSUInteger)i];
@@ -1122,6 +1135,8 @@ void macos_surface_destroy(NshMacSurface* surface) {
     surface->mouse = nil;
     surface->held = nil;
     surface->preparedInput = nil;
+    surface->animatedPins = nil;
+    surface->pins = nil;
     [surface->selection clear];
     surface->selection = nil;
     if (surface->on_displays) {
@@ -1384,6 +1399,7 @@ void macos_view_remove(NshMacSurface* surface, uint32_t node_id) {
 void macos_view_delete(NshMacSurface* surface, uint32_t node_id) {
     if (!surface || node_id == 1) return;
     if (surface->gpuViews) gpu_remove(surface, node_id);
+    if (surface->pins) macos_sticky(surface,node_id,NULL);
     NshHostView* v = surface->views[@(node_id)];
     if (v) {
         component_remove(v);
@@ -1456,6 +1472,7 @@ static void apply_scroll_offset_fast(NshMacSurface* surface, NshHostView* v, CGF
 
     [CATransaction begin];
     [CATransaction setDisableActions:YES];
+    pin_sticky(surface,v.scrollContainer);
     CGFloat deltaY = clamped - v.scrollContainer.bounds.origin.y;
     v.scrollContainer.layer.sublayerTransform = CATransform3DMakeTranslation(0.0, -deltaY, 0.0);
     update_scrollbar_geometry(v, YES);
@@ -2446,6 +2463,7 @@ void macos_view_set_scroll_offset(NshMacSurface* surface, uint32_t node_id, floa
     }
     v.scrollOffsetY = MIN(MAX(-v.scrollContainer->policy.inset.top, y),scroll_max(v));
     drive_scroll(v);
+    pin_sticky(surface,v.scrollContainer);
     // Core already knows this offset. A wheel return to the old origin is
     // still a real event, even if it happens before the next display tick.
     v.lastReportedOffsetY = v.scrollOffsetY;

@@ -1023,6 +1023,8 @@ declare module "nsh" {
     separator?: ListSlot;
     inverted?: boolean;
     numColumns?: number;
+    stickyHeaderIndices?: readonly number[];
+    stickyHeaderOffset?: number | AnimatedValue;
     itemHeight?: number;
     estimatedItemSize?: number;
     alignment?: "top" | "bottom";
