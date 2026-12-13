@@ -14,7 +14,7 @@ root = args.root.resolve() / "tests/compat/cases"
 suites, index = inventory(root)
 assert "base/base-nav-page" in index["nsh/base.NavPage"]
 assert "base/base-nav-transition" in index["events.onGestureCancel"]
-assert len(index["@reload"]) == 227
+assert len(index["@reload"]) == 227 + int("base-token-steps" in suites["base"]["cases"])
 
 
 def negative(name, before, after, expected):

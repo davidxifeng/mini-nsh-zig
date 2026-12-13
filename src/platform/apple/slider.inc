@@ -21,8 +21,13 @@ extern void nsh_slider_preview(NshSliderSpec *, NshSliderDrag *, const NshSlider
         r.origin.x = (vertical ? 0.5 : f[i]) * size.width - NSWidth(r) / 2;
         r.origin.y = (vertical ? 1 - f[i] : 0.5) * size.height - NSHeight(r) / 2;
         apply_frame_immediate(thumb, r);
-        if (!drag.active || (self.root.surfacePtr && (self.root.surfacePtr->accessibility & 2)))
-            thumb.accessibilityValue = @(i ? spec.end : spec.start);
+        if (!drag.active || (self.root.surfacePtr && (self.root.surfacePtr->accessibility & 2))) {
+            NSNumber *now = @(i ? spec.end : spec.start);
+            thumb.accessibilityValue = now;
+            thumb.accessibilityValueDescription = now.stringValue;
+            thumb.accessibilityMinValue = @(pair && i ? spec.start : spec.min);
+            thumb.accessibilityMaxValue = @(pair && !i ? spec.end : spec.max);
+        }
     }
     [CATransaction commit];
 }
@@ -91,8 +96,6 @@ void macos_set_slider(NshMacSurface *surface, uint32_t id, const NshSliderSpec *
         thumb.accessibilityElement = !thumb.hidden;
         thumb.accessibilityRole = NSAccessibilitySliderRole;
         thumb.accessibilityEnabled = !root.disabled;
-        thumb.accessibilityMinValue = @(value->min);
-        thumb.accessibilityMaxValue = @(value->max);
         thumb.accessibilityOrientation = (value->flags & 2) ? NSAccessibilityOrientationVertical : NSAccessibilityOrientationHorizontal;
     }
     [s paint:NULL];

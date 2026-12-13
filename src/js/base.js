@@ -261,7 +261,21 @@ export function RadioGroup(props) { return group(props, false); }
 export function Radio(props) { return option(props, false); }
 
 export function Slider(props) {
-  const node = root(props);
+  const host = Object.getOwnPropertyDescriptors(props);
+  delete host.accessibilityLabel;
+  const pair = () => Array.isArray(props.value ?? props.defaultValue);
+  let live = true;
+  if ("ref" in props) {
+    host.ref = {value:ref => {
+      if (ref) ref.focus = thumb => {
+        if (live && !props.disabled) prop(thumb !== "end" && pair() ? start : end,"__focus",true);
+      };
+      if (props.ref?.set) props.ref.set(ref);
+      else props.ref?.(ref);
+    }};
+    cleanup(() => {live=false;});
+  }
+  const node = root(Object.defineProperties({},host));
   const make = (parent, name, role) => {
     const child = createView();
     if (role) prop(child, "__sliderPart", role);
@@ -278,7 +292,7 @@ export function Slider(props) {
   const start = make(rail, "thumb", 2);
   const end = make(rail, "thumb", 3);
   if ("accessibilityLabel" in props || "startAccessibilityLabel" in props) {
-    bindProp(start, "accessibilityLabel", () => props.startAccessibilityLabel ?? props.accessibilityLabel);
+    bindProp(start, "accessibilityLabel", () => pair() ? props.startAccessibilityLabel ?? props.accessibilityLabel : null);
     forward(end, props, "accessibilityLabel");
   }
   const initial = props.defaultValue ?? 0;

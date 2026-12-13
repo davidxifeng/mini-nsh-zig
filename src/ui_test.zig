@@ -223,9 +223,20 @@ pub const Plan = struct {
     fn drainSurfaceEvents(eng: *core.engine.Engine, surface: *macos.MacosBackend, runtime: ?*mini.js.quickjs.QuickJsRuntime) !void {
         var rounds: usize = 0;
         surface.pumpComponents();
-        while (surface.test_surface_events) {
+        while (surface.test_surface_events or surface.test_focus_request != null) {
             if (rounds >= 100) return error.SurfaceEventLoop;
             rounds += 1;
+            // Complete programmatic focus after mounting. Offscreen surfaces
+            // never make an AppKit window key or change first responder.
+            if (surface.test_focus_request) |id| {
+                surface.test_focus_request = null;
+                const n = eng.core.getNode(id) orelse continue;
+                if (n.interaction.disabled or n.access.focusable == 2 or n.interaction.focused or surface.focusCovered(id)) continue;
+                if (eng.core.focus_id) |old| _ = try eng.stepEvent(.{ .focus = .{ .id = old, .focused = false } });
+                if (eng.core.getNode(id) != null) _ = try eng.stepEvent(.{ .focus = .{ .id = id, .focused = true } });
+                if (runtime) |rt| try rt.checkCallbacks();
+                continue;
+            }
             surface.test_surface_events = false;
             _ = try eng.stepReady();
             if (runtime) |rt| try rt.checkCallbacks();
@@ -473,6 +484,7 @@ pub const Plan = struct {
                 var focus = core.keymap.Focus{ .root = root };
                 const stroke = try core.keymap.Stroke.parse(label);
                 var slider_id: ops.NodeId = 0;
+                var start_thumb = false;
                 var choice: ops.NodeId = 0;
                 var focused: ops.NodeId = 0;
                 for (eng.core.slots.items) |slot| {
@@ -489,6 +501,10 @@ pub const Plan = struct {
                         !node.interaction.disabled and node.slider_state == null) choice = node.id;
                     focus.editing = node.tag == .input or node.tag == .editor;
                     if (node.slider_state != null) slider_id = node.id;
+                    if (node.slider_part == .start or node.slider_part == .end) {
+                        start_thumb = node.slider_part == .start;
+                        slider_id = sliderOwner(&eng.core, node.id) orelse return error.ExpectedSlider;
+                    }
                     focus.control = !focus.editing and (node.event_mask.press or slider_id != 0);
                     break;
                 }
@@ -519,7 +535,7 @@ pub const Plan = struct {
                     }
                 }
                 if (slider_id != 0 and !binding.consume and stroke.mods == 0)
-                    _ = try eng.stepEvent(.{ .slider = .{ .id = slider_id, .input = .{ .phase = .key_end, .key = stroke.key } } });
+                    _ = try eng.stepEvent(.{ .slider = .{ .id = slider_id, .input = .{ .phase = if (start_thumb) .key_start else .key_end, .key = stroke.key } } });
                 if (target != 0 and eng.core.getNode(target) != null) {
                     if (target != choice) {
                         _ = try eng.stepEvent(.{ .focus = .{ .id = choice, .focused = false } });
@@ -1297,6 +1313,12 @@ const ViewEvent = enum {
         return true;
     }
 };
+
+fn sliderOwner(tree: *const core.Core, id: ops.NodeId) ?ops.NodeId {
+    var n = tree.getNode(id) orelse return null;
+    while (n.slider_state == null) n = tree.getNode(n.parent orelse return null) orelse return null;
+    return n.id;
+}
 
 fn viewField(tree: *const core.Core, surface: *macos.MacosBackend, id: ops.NodeId, name: []const u8, buf: []u8) !?[]const u8 {
     const n = tree.getNode(id) orelse return error.TestTargetMissing;

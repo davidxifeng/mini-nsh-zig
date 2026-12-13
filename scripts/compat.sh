@@ -1147,7 +1147,7 @@ run_case tests/compat/Each.tsx --expect-text 'Row 1 A 0' --press-id swap \
 run_case tests/compat/Branch.tsx --expect-text 'Instance 1 A' --press-id replace --expect-text 'Instance 1 B' \
   --expect-text 'Removed 0' --press-id clear --expect-text Empty --expect-text 'Removed 1' \
   --press-id replace --expect-text 'Instance 2 B' --expect-absent Empty
-run_case tests/compat/Slider.tsx --expect-frame 'end:seek 34 -4 12 12' --expect-label 'seek Seek' \
+run_case tests/compat/Slider.tsx --expect-frame 'end:seek 34 -4 12 12' --expect-label 'label:Seek Seek' \
   --slide 'seek track 0.3 move 0.5 move 0.51 release' --expect-text 'Seek 50 changes 2' --expect-text 'End 50 count 1' \
   --focus-id seek --key right --expect-text 'Seek 55 changes 3' --expect-text 'End 55 count 2' \
   --slide 'pair end 0.52 move 0.42 release' --expect-text 'End 40,50 count 3' --expect-frame 'fill:pair 80 0 20 4' \

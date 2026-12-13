@@ -3,6 +3,7 @@ import argparse
 from collections import Counter, defaultdict
 from concurrent.futures import ThreadPoolExecutor
 from fnmatch import fnmatchcase
+import hashlib
 import json
 from pathlib import Path
 import platform
@@ -161,7 +162,14 @@ def main():
         all_cases = [c for s in suites.values() for c in s["cases"].values()]
         totals = (len(names), sum(len(c["covers"]) for c in all_cases),
                   sum(step["text"].split()[0] in ASSERTIONS for c in all_cases for step in c["steps"]))
-        if totals != (227, 1773, 4466):
+        # 0ebec9123 adds base-token-steps and the lineInfo check in base-diff.
+        # Check the full base input fingerprint before accepting the new counts.
+        reviewed = {
+            "d9beb66e610df2ca207138c1e039d2728305bdb5162cb494d9c8715ef26243e0": (227, 1773, 4466),
+            "4e837ad5c64c7218701de8ffbf3eb0b44286597857e72bb525649d68830655cb": (228, 1773, 4482),
+        }
+        payload = json.dumps(suites["base"]["files_sha256"], sort_keys=True).encode()
+        if totals != reviewed.get(hashlib.sha256(payload).hexdigest()):
             raise ValueError(f"review changes in shared coverage: {totals}")
     for pat in args.case or ():
         matches = {n for n in names if fnmatchcase(n, pat)}

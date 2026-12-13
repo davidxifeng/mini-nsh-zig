@@ -285,6 +285,7 @@ pub const MacosBackend = struct {
     test_splitter: ?core.resizable.Event = null,
     test_cancel: ?core.touch.Event = null,
     test_surface_events: bool = false,
+    test_focus_request: ?u32 = null,
     test_ready: bool = false,
     test_wait_shader: bool = false,
     keys: []core.keymap.Binding = &.{},
@@ -903,7 +904,11 @@ pub const MacosBackend = struct {
                     },
                     .accessibility_data => |v| macos_c.macos_accessibility_data(self.surface, v.id, v.actions, v.json.ptr, v.json.len),
                     .choice_value => |v| macos_c.macos_choice_value(self.surface, v.id, v.text.ptr, v.text.len),
-                    .request_focus => |id| macos_c.macos_request_focus(self.surface, id),
+                    .request_focus => |id| {
+                        if (self.offscreen) {
+                            self.test_focus_request = id;
+                        } else macos_c.macos_request_focus(self.surface, id);
+                    },
                     .editor => |ed| macos_c.macos_editor_update(self.surface, ed.id, ed.value, ed.data.ptr, ed.data.len),
                     .input_value => |iv| {
                         const p: ?[*]const u8 = if (iv.value.len > 0) iv.value.ptr else null;

@@ -19,24 +19,29 @@ parser.add_argument("--gallery", type=Path, required=True)
 args = parser.parse_args()
 report = json.loads(args.report.read_text())
 suites = report["mac_suites"]
-assert {d: len(s["cases"]) for d, s in suites.items()} == {"desktop": 10, "macos": 16}
-assert sum(len(c["covers"]) for s in suites.values() for c in s["cases"].values()) == 79
-# Native Shell e6c09eac4. Pin the full inputs (including assets), even
+# The second reviewed corpus adds one case switch, four taps and
+# five assertions. Both corpora retain their complete asset fingerprints.
+slider = int("base-slider-focus" in suites["macos"]["cases"])
+linked = LINKED + (("macos/base-slider-focus",) if slider else ())
+assert {d: len(s["cases"]) for d, s in suites.items()} == {"desktop": 10, "macos": 16 + slider}
+assert sum(len(c["covers"]) for s in suites.values() for c in s["cases"].values()) == 79 + slider
+# Native Shell e6c09eac4 and 0ebec9123. Pin the full inputs (including assets), even
 # for CI checkouts without Git metadata. Review upstream changes separately.
 fingerprints = {
-    "macos": "b810865b7743d021a7316f94ff095d274eafca15bb1378fb7b39f28488b6d0c9",
+    "macos": "0627f4586d6e6878e5264d691b93ba83a43112e97187334cb89d5fbc919e33c9" if slider else
+             "b810865b7743d021a7316f94ff095d274eafca15bb1378fb7b39f28488b6d0c9",
     "desktop": "099062f875e028dfa95bf58b471deef20204b69c4a9b72e3de55c91b95cc9e33",
 }
 for domain, suite in suites.items():
     payload = json.dumps(suite["files_sha256"], sort_keys=True).encode()
     assert hashlib.sha256(payload).hexdigest() == fingerprints[domain], f"{domain} inputs changed"
-assert report["outcomes"] == {"pass": 52}
+assert report["outcomes"] == {"pass": 52 + 2 * slider}
 galleries = json.loads(args.gallery.read_text())
 for key in ("binary_sha256", "mac_suites", "reference"):
     assert galleries[key] == report[key]
 assert galleries["outcomes"] == {"pass": 4}
-assert galleries["assertions"] == {"pass": 392}
-assert galleries["steps"] == {"pass": 596}
+assert galleries["assertions"] == {"pass": 392 + 10 * slider}
+assert galleries["steps"] == {"pass": 596 + 20 * slider}
 assert {(row["id"],row["loader"]) for row in galleries["results"]} == {
     (domain + "/App", loader) for domain in suites for loader in LOADERS
 }
@@ -54,11 +59,11 @@ for row in galleries["results"]:
                 and not line.lstrip().startswith(("#", "platform ", "viewport ", "covers "))]
     assert [(s["line"],s["text"]) for s in row["steps"]] == expected
     assert all(s["status"] == "pass" and (not s["assertion"] or "observed" in s) for s in row["steps"])
-assert sum(report["steps"].values()) == 2 * 272
-assert sum(report["assertions"].values()) == 2 * 196
+assert sum(report["steps"].values()) == 2 * (272 + 9 * slider)
+assert sum(report["assertions"].values()) == 2 * (196 + 5 * slider)
 for loader in LOADERS:
     runs = [r for r in report["results"] if r["loader"] == loader]
-    assert len(runs) == 26 and {r["id"] for r in runs} == set(LINKED)
+    assert len(runs) == 26 + slider and {r["id"] for r in runs} == set(linked)
     counts = Counter()
     claims = 0
     for row in runs:
@@ -73,14 +78,14 @@ for loader in LOADERS:
         assert loader == "tsx" or row["detached"]
         assert all(s["status"] == "pass" and (not s["assertion"] or "observed" in s) for s in row["steps"])
         counts.update(s["text"].split()[0] for s in row["steps"])
-    assert counts == {"expect": 141, "absent": 13, "tap": 36, "wait": 5, "key": 23,
-                                  "frame": 5, "touch": 8, "tray": 2, "prop": 12, "noprop": 1,
-                                  "style": 18, "nostyle": 1, "log": 5, "event": 2}
+    assert counts == {"expect": 141, "absent": 13, "tap": 36 + 4 * slider, "wait": 5, "key": 23,
+                                  "frame": 5, "touch": 8, "tray": 2, "prop": 12 + slider, "noprop": 1,
+                                  "style": 18 + 4 * slider, "nostyle": 1, "log": 5, "event": 2}
     assert report["steps"].get("pass") == sum(counts.values()) * len(LOADERS)
     assert report["assertions"].get("pass") == sum(
         count for op, count in counts.items() if op not in {"tap", "wait", "key", "touch", "tray", "event"}
     ) * len(LOADERS)
-    assert claims == sum(len(suites[d]["cases"][n]["covers"]) for d, n in (key.split("/") for key in LINKED))
+    assert claims == sum(len(suites[d]["cases"][n]["covers"]) for d, n in (key.split("/") for key in linked))
 
 
 def presentation(binary, root):
