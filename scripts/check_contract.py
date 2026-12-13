@@ -116,6 +116,16 @@ const invalid: string = token("gap");
     theme.write_text(json.dumps({"cssVars": palette}))
     assert check(root, ok=False)[0]["code"] == "nsh-error"
     assert generated.read_bytes() == original
+    # Inline palettes in upstream's base/nsh.json share declarations,
+    # diagnostics and the detached archive format with file palettes.
+    manifest.write_text(json.dumps({"theme": {"cssVars": {"theme": {"gap": "var(--gap)"}}}}))
+    assert check(root, ok=False)[0]["code"] == "nsh-error"
+    assert generated.read_bytes() == original
+    palette["theme"]["gap"] = "1rem"
+    manifest.write_text(json.dumps({"theme": {"cssVars": palette}, "appearance": "dark"}))
+    theme.unlink()
+    check(root)
+    assert generated.read_bytes() == original
     manifest.unlink()
     (root / "App.tsx").write_text('import { token } from "nsh"; token("gap");')
     assert check(root, ok=False)[0]["code"] == "TS2345"

@@ -144,13 +144,23 @@ const Graph = struct {
         return .{ .url = url, .bytes = bytes };
     }
 
+    // Both forms go through the same token validation, declarations and
+    // archive record. File references still use the project's read boundary.
+    fn readTheme(self: *Graph, value: std.json.Value) ![]const u8 {
+        return switch (value) {
+            .string => |file| self.readResource(file, 1024 * 1024),
+            .object => std.json.Stringify.valueAlloc(self.arena, value, .{}),
+            else => error.InvalidTheme,
+        };
+    }
+
     fn settings(self: *Graph) !void {
         const raw = self.readResource("nsh.json", 1024 * 1024) catch |err| switch (err) {
             error.FileNotFound => return,
             else => return err,
         };
         const Manifest = struct {
-            theme: ?[]const u8 = null,
+            theme: ?std.json.Value = null,
             capabilities: ?struct { windows: ?std.json.Value = null, clipboard: bool = false, picker: bool = false, openUrl: ?std.json.Value = null, process: ?@import("../core/process.zig").Rules = null, fs: ?@import("../core/file_access.zig").Rules = null, network: ?std.json.Value = null, homeDir: bool = false, audio: bool = false, host: ?std.json.Value = null } = null,
             appearance: ?theme.Scheme = null,
             dependencies: ?std.json.Value = null,
@@ -206,8 +216,9 @@ const Graph = struct {
                 self.asset_bytes += 8 + "nsh:host".len + rules.items.len;
             }
         };
-        if (config.theme) |file| {
-            const bytes = try self.readResource(file, 1024 * 1024);
+        if (config.theme) |value| {
+            const bytes = try self.readTheme(value);
+            const file = if (value == .string) value.string else "nsh.json (theme)";
             var check = theme.Theme{};
             defer check.deinit();
             var bad: []const u8 = "";
@@ -477,9 +488,9 @@ pub fn tokenDeclarations(arena: Allocator, io: std.Io, dir: []const u8) ![]const
         error.FileNotFound => return palette.declarations(arena),
         else => return err,
     };
-    const config = try std.json.parseFromSliceLeaky(struct { theme: ?[]const u8 = null }, arena, raw, .{ .ignore_unknown_fields = true });
-    if (config.theme) |file| {
-        const bytes = try graph.readResource(file, 1024 * 1024);
+    const config = try std.json.parseFromSliceLeaky(struct { theme: ?std.json.Value = null }, arena, raw, .{ .ignore_unknown_fields = true });
+    if (config.theme) |value| {
+        const bytes = try graph.readTheme(value);
         var bad: []const u8 = "";
         try palette.install(arena, bytes, &bad);
     }

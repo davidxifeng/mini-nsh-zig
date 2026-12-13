@@ -1057,6 +1057,12 @@ fi
 run_case tests/compat/Theme/App.tsx --expect-text 'dark #bbeeeedd 8' --press-id toggle \
   --expect-text 'light #330000ff 8' --press-id set --expect-text 'light #a0b1c2ff 13' \
   --expect-text '#bbeeeedd true' --press-id restore --expect-text 'light #330000ff 8'
+mkdir "$tmp/inline"
+cp tests/compat/Theme/App.tsx "$tmp/inline/App.tsx"
+printf '{"theme":%s,"appearance":"dark"}\n' "$(cat tests/compat/Theme/colors.json)" > "$tmp/inline/nsh.json"
+run_case "$tmp/inline/App.tsx" --expect-text 'dark #bbeeeedd 8' --press-id toggle \
+  --expect-text 'light #330000ff 8' --press-id set --expect-text 'light #a0b1c2ff 13' \
+  --expect-text '#bbeeeedd true' --press-id restore --expect-text 'light #330000ff 8'
 run_case tests/compat/Each.tsx --expect-text 'Row 1 A 0' --press-id swap \
   --expect-text 'Row 2 Bee 0' --expect-text 'Row 1 Ay 1' --expect-text 'Slot 1 Bee 0' --expect-text 'Removed 0' \
   --expect-frame 'parent:text:"Row 2 Bee 0" 0 0 560 20' --expect-frame 'parent:text:"Row 1 Ay 1" 0 20 560 20' \
