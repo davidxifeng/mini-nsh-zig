@@ -642,28 +642,62 @@ export function Dialog(props) {
       insert(layer, shade);
     }
     const popup = root(props);
+    const animation = props.animation ?? "slide";
+    const backdrop = "backdropClass" in props || "backdropStyle" in props;
+    const slidePanel = animation==="slide" && backdrop && !reduceMotion() && props.style?.translate==null &&
+      !props.style?.transform?.some(t=>"translateY" in t);
+    // A presenting host delivers its own lifecycle notifications. Offscreen
+    // mounts and desktop layers synthesize them from layout and completion.
+    let live = true, opened = false, closed = false, presented = false;
+    function appeared() {
+      if (live && !opened && !closed) {
+        opened = true;
+        props.onOpen?.();
+      }
+    }
+    function disappeared() {
+      if (closed) return;
+      closed = true;
+      props.onClose?.();
+    }
+    hostControl(popup,{
+      get role(){return props.role??"dialog";},
+      get animation(){return slidePanel?"fade":animation;},
+      get presentation(){return props.presentation??"fullScreen";},
+      get closeOnEscape(){return props.closeOnEscape!==false;},
+      get closeOnBackdropPress(){return props.closeOnBackdropPress!==false;},
+      get closeOnSwipe(){return props.closeOnSwipe!==false;},
+      get supportedOrientations(){return props.supportedOrientations?.join(", ");},
+      get "ios.supportedOrientations"(){return props.ios?.supportedOrientations?.join(", ");}
+    },{
+      get onOpen(){return props.onOpen && (()=>{presented=true;appeared();});},
+      get onClose(){return props.onClose && disappeared;},
+      get onDetentChange(){return props.onDetentChange;},
+      onCancel({reason}) {
+        if (reason==="swipe") attempt(reason,"closeOnSwipe");
+        else if (reason==="backdropPress") attempt(reason,"closeOnBackdropPress");
+        else attempt("cancel","closeOnEscape");
+      }
+    });
     content(popup, props.children);
     insert(layer, popup);
 
-    let live = true;
     cleanup(() => {
       live = false;
-      props.onClose?.();
+      if (!presented) disappeared();
     });
-    const animation = props.animation ?? "slide";
     if (animation !== "none" && !reduceMotion()) {
       const slide = animation === "slide";
-      const value = createAnimatedValue(slide ? 24 : 0);
-      prop(layer, "style", slide ? {transform:[{translateY:value}]} : {opacity:value});
-      value.timing(slide ? 0 : 1, {duration:180, easing:"easeOut"})
-        .then(result => { if (live && result.finished) props.onOpen?.(); });
+      const distance=slidePanel?Math.max(1,windowSize().height):24;
+      const value = createAnimatedValue(slide ? distance : 0);
+      if (slidePanel) {
+        prop(layer,"style",{opacity:value.mul(-1/distance).add(1)});
+        bindProp(popup,"style",()=>({...props.style,transform:[...(props.style?.transform??[]),{translateY:value}]}));
+      } else prop(layer, "style", slide ? {transform:[{translateY:value}]} : {opacity:value});
+      value.timing(slide ? 0 : 1, slidePanel ? {duration:320,easing:[0.2,0.8,0.2,1]} : {duration:180, easing:"easeOut"})
+        .then(result => { if (result.finished) appeared(); });
     } else if ("onOpen" in props) {
-      let opened = false;
-      prop(layer, "onLayout", () => {
-        if (!live || opened) return;
-        opened = true;
-        props.onOpen?.();
-      });
+      prop(layer, "onLayout", appeared);
     }
   });
   return owner;
@@ -738,6 +772,7 @@ export function Sheet(props) {
     prop(layer, "autoFocus", props.autoFocus !== false);
     forward(layer, props, "accessibilityLabel");
     dismissOnEscape(state);
+    hostControl(layer,{}, {onCancel:()=>state.cancel("cancel","closeOnEscape")});
 
     const shade = createView(), panel = createView();
     const side = () => props.side ?? "bottom";
@@ -1039,7 +1074,9 @@ function mountAnchored(owner,trigger,props,state,menu,select,renderPanel) {
     if (!menu && !select && !renderPanel) forward(box,props,"testID");
     popupAppearance(box,props,state,mounted);
     if (!menu) dismissOnEscape(state);
-    prop(box,"__outside",() => state.cancel("pressOutside","closeOnPressOutside"));
+    const outside=() => state.cancel("pressOutside","closeOnPressOutside");
+    prop(box,"__outside",outside);
+    hostControl(box,{}, {onCancel:()=>state.cancel("cancel","closeOnEscape"),onPressOutside:outside});
     effect(() => {
       const point = state.point;
       popup(box,trigger ?? 0,props.anchor?.id ?? trigger ?? 0,

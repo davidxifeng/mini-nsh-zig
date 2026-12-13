@@ -2063,8 +2063,20 @@ declare module "nsh/base" {
   }
   export function Sheet(props: SheetProps): JSX.Element;
   export type DialogChangeReason = "cancel" | "backdropPress" | "swipe";
+  export type SheetDetent = "medium" | "large" | {height:number} | {fraction:number};
+  export type DialogOrientation = "portrait" | "portrait-upside-down" | "landscape" | "landscape-left" | "landscape-right";
   export interface DialogProps {
     autoFocus?: boolean;
+    presentation?: "fullScreen" | "pageSheet" | "formSheet";
+    closeOnSwipe?: boolean;
+    supportedOrientations?: readonly DialogOrientation[];
+    ios?: {supportedOrientations?: readonly DialogOrientation[]};
+    detents?: readonly SheetDetent[];
+    detent?: SheetDetent;
+    defaultDetent?: SheetDetent;
+    largestUndimmedDetent?: SheetDetent;
+    grabber?: boolean;
+    onDetentChange?:(event:{detent:SheetDetent})=>void;
     testID?: string;
     open?: boolean;
     class?: string;

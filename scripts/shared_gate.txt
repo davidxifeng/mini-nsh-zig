@@ -17,6 +17,7 @@ base/base-data-table-props
 base/base-data-table-rows
 base/base-date-picker
 base/base-date-picker-parts
+base/base-dialog
 base/base-dialog-backdrop
 base/base-dock
 base/base-dock-render-handle

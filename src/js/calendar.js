@@ -455,7 +455,6 @@ export function DatePicker(props) {
   const state=popupState(panel);
   const open=()=>!props.disabled && state.open();
   const toggle=()=>{if (!props.disabled) state.request(!open(),"triggerPress");};
-  const cancel=()=>state.cancel("cancel","closeOnEscape");
   function report(v) {
     if (props.value===undefined) own.set(v);
     props.onChange?.({value:v});
@@ -514,7 +513,6 @@ export function DatePicker(props) {
     return clearButton;
   });
   function render(box) {
-    hostControl(box,{}, {onCancel:cancel});
     if ("header" in props) content(box,props.header);
     const body=datePart(box,props,"content");
     if ("presets" in props) cond(body,()=>!!props.presets?.length,()=>{
