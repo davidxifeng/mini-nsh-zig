@@ -221,8 +221,21 @@ pub fn parseVariants(class_str: []const u8, theme: *const Theme, flags: u64) Par
 }
 
 pub fn parseForWidth(class_str: []const u8, theme: *const Theme, flags: u64, width: f32) ParsedClasses {
+    return resolve(class_str, theme, flags, width, null);
+}
+
+// Keep the paint declaration separate from inline images. Templates own
+// parsed stops in their arena and instances copy just the winning image.
+pub fn parseForNode(alloc: std.mem.Allocator, class_str: []const u8, theme: *const Theme, flags: u64, width: f32) !ParsedClasses {
+    var image: []const u8 = "";
+    var parsed = resolve(class_str, theme, flags, width, &image);
+    if (image.len != 0) parsed.style.gradients = try @import("gradient.zig").parseClass(alloc, image);
+    return parsed;
+}
+
+fn resolve(class_str: []const u8, theme: *const Theme, flags: u64, width: f32, image: ?*[]const u8) ParsedClasses {
     var out = ParsedClasses{};
-    const resolver = Resolver{ .theme = theme, .used = &out.uses_theme };
+    const resolver = Resolver{ .theme = theme, .used = &out.uses_theme, .image = image };
     // Scan ordinary classes once. Replay the conditional suffix only
     // for ranks actually active on this node. No token array or sorting.
     var pass: u64 = 0;
@@ -900,6 +913,17 @@ fn applyBaseToken(resolver: Resolver, out: *ParsedClasses, tok: []const u8) void
     } else if (std.mem.cutPrefix(u8, tok, "placeholder:text-")) |color| {
         if (resolver.color(color)) |c| out.style.edit_colors.set(.placeholderColor, c);
     } else if (std.mem.startsWith(u8, tok, "bg-")) {
+        if (resolver.image) |image| {
+            if (std.mem.eql(u8, tok, "bg-none")) {
+                image.* = "";
+                return;
+            }
+            if (std.mem.startsWith(u8, tok, "bg-[") and tok[tok.len - 1] == ']' and std.mem.indexOf(u8, tok, "gradient(") != null) {
+                const value = tok[4 .. tok.len - 1];
+                image.* = std.mem.cutPrefix(u8, value, "image:") orelse value;
+                return;
+            }
+        }
         if (currentColor(tok[3..])) |c| {
             out.style.bg = null;
             out.style.current_bg = c;
@@ -927,6 +951,7 @@ fn applyBaseToken(resolver: Resolver, out: *ParsedClasses, tok: []const u8) void
 const Resolver = struct {
     theme: *const Theme,
     used: *bool,
+    image: ?*[]const u8,
 
     fn number(self: Resolver, name: []const u8) ?f32 {
         self.used.* = true;
@@ -1140,3 +1165,17 @@ const palette = std.StaticStringMap([11]u24).initComptime(.{
     .{ "mist", .{ 0xf9fbfb, 0xf1f3f3, 0xe3e7e8, 0xd0d6d8, 0x9ca8ab, 0x67787c, 0x4b585b, 0x394447, 0x22292b, 0x161b1d, 0x090b0c } },
     .{ "taupe", .{ 0xfbfaf9, 0xf3f1f1, 0xe8e4e3, 0xd8d2d0, 0xaba09c, 0x7c6d67, 0x5b4f4b, 0x473c39, 0x2b2422, 0x1d1816, 0x0c0a09 } },
 });
+
+test "a responsive image wins independently of its background color" {
+    const alloc = std.testing.allocator;
+    const css = "bg-white bg-[conic-gradient(red,blue)] md:bg-[image:linear-gradient(to_right,currentColor,black)]";
+    const cp = try parseForNode(alloc, css, &.{}, 0, 1000);
+    defer alloc.free(cp.style.gradients);
+    try std.testing.expect(cp.style.bg != null);
+    try std.testing.expectEqual(2, cp.style.gradients.len);
+    const first = cp.style.gradients[0];
+    try std.testing.expect(first.kind == .linear and first.current == 1 and first.degrees == 90);
+    const cleared = try parseForNode(alloc, "bg-[linear-gradient(red,blue)] hover:bg-none", &.{}, Variant.bit(.hover), 0);
+    defer alloc.free(cleared.style.gradients);
+    try std.testing.expect(cleared.style.gradients.len == 0);
+}

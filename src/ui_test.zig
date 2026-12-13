@@ -1366,10 +1366,9 @@ pub const Plan = struct {
                         const expected = std.mem.trim(u8, selector[sep + 1 ..][args.index..], " ");
                         if ((expected.len == 0) != (step == .expect_no_style)) return error.InvalidStyleCheck;
                         const v = eng.core.getNode(node).?;
-                        const n = v.style.gradients.len - v.style.mask_count;
                         var buf: [4096]u8 = undefined;
                         var writer = std.Io.Writer.fixed(&buf);
-                        try core.gradient.print(if (name[0] == 'm') v.style.gradients[n..] else v.style.gradients[0..n], v.last_text_color.rgba(), &writer);
+                        try core.gradient.print(if (name[0] == 'm') v.maskStops() else v.backgroundStops(), v.last_text_color.rgba(), &writer);
                         if (!std.mem.eql(u8, expected, writer.buffered())) {
                             std.debug.print("[test] expected {s}, got '{s}'\n", .{ label, writer.buffered() });
                             return error.StyleMismatch;

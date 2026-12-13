@@ -19,6 +19,10 @@ mount(() => <View style={{width:200,height:260,backgroundColor:"white"}}>
   <View style={{position:"absolute",color:stage()?"#ff0000":"#00ff00"}}>
     <View testID="current" class="size-4 bg-[currentColor] border border-[currentColor]/50"/>
     <View testID="mixed" class="size-4 bg-[color-mix(in_srgb,currentColor_50%,#0000ff)]"/>
+    <View testID="stripe" class={stage()===2?"size-4 bg-none":"size-4 bg-[image:linear-gradient(to_right,currentColor,blue)]"}
+      style={{maskImage:"linear-gradient(transparent,black)"}}/>
+    <View testID="override" class="size-4 bg-[radial-gradient(red,blue)]"
+      style={stage()?{}:{backgroundImage:"none"}}/>
     <View testID="ink" style={{width:12,height:12,backgroundColor:"currentColor"}}/>
   </View>
   <View testID="next" onPress={() => stage.set(stage()+1)}/>

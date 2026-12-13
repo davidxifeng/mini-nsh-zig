@@ -182,6 +182,8 @@ run_case tests/compat/Filters.tsx --reduce-motion off --viewport 240x180 \
   --press-id next --expect-layer 'tile filterCount 1' --expect-layer 'tile blur 4' \
   --press-id next --advance-ms 100 --expect-layer 'tile blur 2' --reduce-motion on --expect-layer 'tile filterCount 0'
 run_case tests/compat/Gradients.tsx --viewport 200x260 \
+  --expect-layer 'stripe gradientEndX 1' --expect-layer 'stripe maskStops 2' \
+  --expect-layer 'stripe gradientRed 0' --expect-layer 'override gradients 0' \
   --expect-layer 'wash gradients 1' --expect-layer 'wash gradientEndY 1' --expect-layer 'wash gradientRed 1' \
   --expect-layer 'line gradientStops 3' --expect-layer 'line gradientEndX 1' --expect-layer 'line gradientRed 0' \
   --expect-layer 'stack gradients 2' --expect-layer 'stack gradientStops 3' \
@@ -190,10 +192,12 @@ run_case tests/compat/Gradients.tsx --viewport 200x260 \
   --expect-layer 'current backgroundRed 0' --expect-style 'current borderColor #00ff0080' \
   --expect-style 'mixed backgroundColor #008080ff' --expect-style 'ink backgroundColor #00ff00ff' \
   --press-id next --expect-layer 'current backgroundRed 1' --expect-style 'current borderColor #ff000080' \
+  --expect-layer 'stripe gradientRed 1' --expect-layer 'override radial 1' \
   --expect-style 'mixed backgroundColor #800080ff' --expect-style 'ink backgroundColor #ff0000ff' \
   --expect-layer 'line gradientWidth 100' --expect-layer 'line gradientRed 1' \
   --expect-layer 'tiles radial 1' --expect-layer 'tiles gradientEndX 0.8' --expect-layer 'tiles maskStops 2' --expect-layer 'tiles clipWidth 90' \
   --press-id next --expect-layer 'wash gradients 0' --expect-layer 'stack gradients 2' \
+  --expect-layer 'stripe gradients 0' --expect-layer 'stripe maskStops 2' \
   --expect-layer 'tiles conic 1' --expect-layer 'tiles gradientEndX 0.75' --expect-layer 'tiles gradientEndY 0.75' \
   --expect-layer 'tiles maskStops 0' --expect-layer 'tiles clipWidth -1'
 run_case tests/compat/ClipPath.tsx --reduce-motion off --viewport 240x180 \

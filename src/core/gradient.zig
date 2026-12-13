@@ -139,6 +139,18 @@ fn parseLayer(s: []const u8, out: []Stop) ?usize {
     return n;
 }
 
+pub fn parseClass(alloc: std.mem.Allocator, value: []const u8) ![]const Stop {
+    var local: [256]u8 = undefined;
+    const css = if (value.len <= local.len) local[0..value.len] else try alloc.alloc(u8, value.len);
+    defer if (value.len > local.len) alloc.free(css);
+    for (css, value) |*dest, src| dest.* = if (src == '_') ' ' else src;
+    // A color with two positions contributes two stops.
+    const buf = try alloc.alloc(Stop, 2 * (1 + std.mem.countScalar(u8, css, ',')));
+    errdefer alloc.free(buf);
+    const n = parse(css, buf) orelse 0;
+    return try alloc.realloc(buf, n);
+}
+
 pub fn parse(text: []const u8, out: []Stop) ?usize {
     const s = std.mem.trim(u8, text, ws);
     if (eq(u8, s, "none") or s.len == 0) return 0;

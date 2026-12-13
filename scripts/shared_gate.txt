@@ -134,6 +134,7 @@ paint/paint-misc
 paint/paint-motion
 paint/paint-object-position
 paint/paint-shadows
+paint/paint-tailwind
 paint/state-checked
 paint/state-expanded
 paint/state-focus-visible

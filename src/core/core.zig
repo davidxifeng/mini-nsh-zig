@@ -231,13 +231,35 @@ const Node = struct {
     }
 
     const Shadow = @import("shadow.zig");
-    fn setClasses(self: *Node, parsed: tailwind.ParsedClasses) void {
+    fn setClasses(self: *Node, alloc: std.mem.Allocator, parsed: tailwind.ParsedClasses) void {
+        const prior = if (self.class_parsed) |*c| c.style.gradients else &.{};
+        if (!self.style.has_gradients and !std.mem.eql(u8, std.mem.sliceAsBytes(prior), std.mem.sliceAsBytes(parsed.style.gradients))) self.gradients_dirty = true;
+        alloc.free(prior);
         const old = if (self.class_parsed) |*c| &c.shadows else &Shadow.Classes{};
         if (!self.style.has_shadows and (old.active() or parsed.shadows.active()) and
             !std.meta.eql(old.*, parsed.shadows)) self.shadows_dirty = true;
         const drop = if (self.class_parsed) |*c| c.drop_shadow else Shadow.Preset{};
         if (!self.style.has_filters and !std.meta.eql(drop, parsed.drop_shadow)) self.filters_dirty = true;
         self.class_parsed = parsed;
+    }
+
+    const Stop = @import("gradient.zig").Stop;
+    pub fn backgroundStops(self: *const Node) []const Stop {
+        if (!self.style.has_gradients) if (self.class_parsed) |*c| {
+            if (c.style.gradients.len != 0) return c.style.gradients;
+        };
+        return self.style.gradients[0 .. self.style.gradients.len - self.style.mask_count];
+    }
+
+    pub fn maskStops(self: *const Node) []const Stop {
+        return self.style.gradients[self.style.gradients.len - self.style.mask_count ..];
+    }
+
+    fn copyGradients(self: *const Node, alloc: std.mem.Allocator) ![]Stop {
+        const bg = self.backgroundStops();
+        const mask = self.maskStops();
+        if (mask.len == 0) return alloc.dupe(Stop, bg);
+        return std.mem.concat(alloc, Stop, &.{ bg, mask });
     }
 
     const Filter = @import("filter.zig").Filter;
@@ -364,6 +386,7 @@ const Node = struct {
             alloc.destroy(ls);
         }
         if (self.last_transform) |spec| alloc.destroy(spec);
+        if (self.class_parsed) |*c| alloc.free(c.style.gradients);
         if (self.inline_style) |style| style.freeLayers(alloc);
         alloc.free(self.label);
         alloc.free(self.text_runs);
@@ -705,7 +728,7 @@ pub const Core = struct {
             }
             if (value & mask == parsed.variant_value and width >= parsed.min_width and width < parsed.max_width) continue;
             const old_space = parsed.space;
-            node.setClasses(tailwind.parseForWidth(binding.value_ptr.*, &self.theme, value, width));
+            node.setClasses(self.alloc, try tailwind.parseForNode(self.alloc, binding.value_ptr.*, &self.theme, value, width));
             try self.applyEffectiveStyle(node.id, items);
             if (!std.meta.eql(old_space, node.class_parsed.?.space)) {
                 try self.spaceChildren(node, node.class_parsed.?.space.set != 0, true, items);
@@ -720,7 +743,7 @@ pub const Core = struct {
             const id = binding.key_ptr.*;
             const node = self.getNodeMut(id) orelse continue;
             const old_space = node.class_parsed.?.space;
-            node.setClasses(tailwind.parseForWidth(binding.value_ptr.*, &self.theme, 0, self.viewportOf(node).w));
+            node.setClasses(self.alloc, try tailwind.parseForNode(self.alloc, binding.value_ptr.*, &self.theme, 0, self.viewportOf(node).w));
             if (!std.meta.eql(old_space, node.class_parsed.?.space)) {
                 node.children_dirty = true;
                 node.space_dirty = true;
@@ -1990,12 +2013,17 @@ pub const Core = struct {
             const id = base + @as(u32, @intCast(i));
             const tag: ops.Tag = if (as_span) .span else if (src.text != null) .text else .view;
             var classes = if (src.classes) |cp| cp.* else null;
-            if (src.theme_classes) |source| {
-                try self.bindTheme(id, source);
-                if (src.theme_revision != self.theme_revision) classes = tailwind.parseForWidth(source, &self.theme, 0, self.viewport.w);
+            if (src.theme_classes) |source| try self.bindTheme(id, source);
+            if (src.theme_classes != null and src.theme_revision != self.theme_revision) {
+                classes = try tailwind.parseForNode(self.alloc, src.theme_classes.?, &self.theme, 0, self.viewport.w);
+            } else if (classes) |*cp| {
+                if (cp.style.gradients.len != 0) cp.style.gradients = try self.alloc.dupe(Node.Stop, cp.style.gradients);
             }
             var inl = if (src.style) |style| style.* else null;
-            if (inl) |*decl| try decl.copyLayers(self.alloc);
+            if (inl) |*decl| {
+                errdefer if (classes) |*c| self.alloc.free(c.style.gradients);
+                try decl.copyLayers(self.alloc);
+            }
             const style = effectiveStyle(classes, inl, if (src.parent) |p| self.getNode(base + p).?.style.rtl else false);
             self.slots.items[id] = .{
                 .id = id,
@@ -2006,7 +2034,7 @@ pub const Core = struct {
                 .inline_style = inl,
                 .shadows_dirty = style.shadows.len != 0 or (!style.has_shadows and classes != null and classes.?.shadows.active()),
                 .filters_dirty = style.filter_count != 0 or (classes != null and classes.?.drop_shadow.size != .none),
-                .gradients_dirty = style.gradients.len != 0,
+                .gradients_dirty = style.gradients.len != 0 or (classes != null and classes.?.style.gradients.len != 0),
                 .class_parsed = classes,
                 .interaction = .{ .disabled = src.disabled },
                 .events_dirty = inl != null or classes != null or src.disabled,
@@ -2391,15 +2419,17 @@ pub const Core = struct {
             },
             .set_class => |sc| {
                 const node = self.getNodeMut(sc.id) orelse return;
-                const parsed = tailwind.parseForWidth(sc.class_name, &self.theme, 0, self.viewport.w);
-                if (parsed.uses_theme or self.themed.count() != 0)
+                const parsed = try tailwind.parseForNode(self.alloc, sc.class_name, &self.theme, 0, self.viewport.w);
+                if (parsed.uses_theme or self.themed.count() != 0) {
+                    errdefer self.alloc.free(parsed.style.gradients);
                     try self.bindTheme(sc.id, if (parsed.uses_theme) sc.class_name else null);
+                }
                 const old_space = if (node.class_parsed) |*c| c.space else tailwind.Space{};
                 if (!std.meta.eql(old_space, parsed.space)) {
                     node.children_dirty = true;
                     node.space_dirty = true;
                 }
-                node.setClasses(parsed);
+                node.setClasses(self.alloc, parsed);
                 try self.applyEffectiveStyle(sc.id, items);
             },
             .set_state_style => |st_op| {
@@ -3710,7 +3740,7 @@ pub const Core = struct {
                     break;
                 };
             } else if (!node.style.has_shadows and node.class_parsed != null and node.class_parsed.?.shadows.active()) node.shadows_dirty = true;
-            for (node.style.gradients) |stop| if (stop.current != 0) {
+            for ([_][]const Node.Stop{ node.backgroundStops(), node.maskStops() }) |stops| for (stops) |stop| if (stop.current != 0) {
                 node.gradients_dirty = true;
                 break;
             };
@@ -3773,7 +3803,7 @@ pub const Core = struct {
                 var buffer: @import("shadow.zig").Classes.Buffer = undefined;
                 const layers = if (node.shadows_dirty) try self.alloc.dupe(@import("shadow.zig").Layer, node.shadowLayers(&buffer)) else null;
                 errdefer if (layers) |list| self.alloc.free(list);
-                const stops = if (node.gradients_dirty) try self.alloc.dupe(@import("gradient.zig").Stop, node.style.gradients) else null;
+                const stops = if (node.gradients_dirty) try node.copyGradients(self.alloc) else null;
                 if (stops != null or layers != null) {
                     const c = color;
                     var rgba: [4]u8 = undefined;
@@ -4090,7 +4120,9 @@ pub const Core = struct {
         }
     }
     fn effectiveStyle(classes: ?tailwind.ParsedClasses, inl: ?ops.Style, inherited_rtl: bool) ops.Style {
-        const base = if (classes) |cp| cp.style else ops.Style{};
+        var base = if (classes) |cp| cp.style else ops.Style{};
+        // Only inline declarations own the mask tail. Class images stay in class_parsed.
+        base.gradients = &.{};
         var style = if (inl) |decl| mergeInlineStyle(base, decl) else base;
         style.rtl = style.direction orelse inherited_rtl;
         if (style.logical) |logical| logical.apply(&style);
