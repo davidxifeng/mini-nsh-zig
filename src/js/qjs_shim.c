@@ -1887,10 +1887,16 @@ static void apply_rt_prop(JSContext* ctx, NshQjsRuntime* rt, uint32_t id, const 
     } else if (strcmp(name, "onSubmit") == 0 && JS_IsFunction(ctx, val)) {
         register_handler(rt, id, 3, val);
         rt->cbs.listen(rt->userdata, id, 3, 1);
+    } else if (!strcmp(name, "onPressDown") || !strcmp(name, "onPressUp")) {
+        int event = name[7] == 'D' ? NshPressDown : NshPressUp;
+        bool enabled = bind_indexed(ctx, &rt->input_events[event - NshFileEnter], id, val);
+        rt->cbs.listen(rt->userdata, id, event == NshPressDown ? 27 : 28, enabled);
     } else if (strcmp(name, "onFocus") == 0 && JS_IsFunction(ctx, val)) {
         register_handler(rt, id, 4, val);
+        rt->cbs.listen(rt->userdata, id, 29, 1);
     } else if (strcmp(name, "onBlur") == 0 && JS_IsFunction(ctx, val)) {
         register_handler(rt, id, 5, val);
+        rt->cbs.listen(rt->userdata, id, 30, 1);
     } else if (strcmp(name, "maxLength") == 0) {
         uint32_t ml = 0;
         if (JS_ToUint32(ctx, &ml, val) == 0) {

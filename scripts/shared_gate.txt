@@ -1,4 +1,5 @@
 base/base-alert-dialog
+base/base-button
 base/base-dialog-backdrop
 base/base-link
 base/base-nav-header-items
@@ -8,6 +9,7 @@ base/base-nav-stack-change
 base/base-nav-transition
 base/base-radio
 base/base-rich-editor-paste-hooks
+base/base-switch
 base/base-tabs
 base/base-tabs-orientation
 core/asset-imports
@@ -22,6 +24,7 @@ core/core-templates
 core/web-available
 core/web-evaluate
 core/web-load
+events/events-context-menu
 layout/layout-sibling-classes
 modules/mod-app-settings
 modules/mod-audio

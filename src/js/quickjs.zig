@@ -1796,35 +1796,7 @@ pub const QuickJsRuntime = struct {
 
     fn cbListen(userdata: ?*anyopaque, id: u32, event_kind: u8, enabled: u8) callconv(.c) void {
         const self = fromPtr(userdata);
-        const ev: ops.EventKind = switch (event_kind) {
-            1 => .input_change,
-            2 => .scroll,
-            3 => .submit,
-            4 => .keep_focus,
-            5 => .auto_focus,
-            6 => .layout,
-            7 => .touch,
-            8 => .hint,
-            9 => .context_menu,
-            10 => .image_load,
-            11 => .file_drop,
-            12 => .composition,
-            13 => .read_only,
-            14 => .paste,
-            15 => .report_paste,
-            16 => .multiline,
-            17 => .input_size,
-            18 => .no_correct,
-            19 => .blur_submit,
-            20 => .mouse_enter,
-            21 => .mouse_move,
-            22 => .mouse_leave,
-            23 => .mouse_up,
-            24 => .horizontal,
-            25 => .hide_bar,
-            26 => .observe_scroll,
-            else => .press,
-        };
+        const ev = std.enums.fromInt(ops.EventKind, event_kind) orelse return;
         self.core.pushOp(.{ .listen = .{ .id = id, .event = ev, .enabled = enabled != 0 } }) catch return;
         if (ev == .multiline and enabled != 0) {
             if (self.sink) |sink| if (sink.vtable.prepare_multiline) |prepare| prepare(sink.ptr);

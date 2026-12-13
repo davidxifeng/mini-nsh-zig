@@ -40,7 +40,7 @@ export function Input(props) {
 function root(props, classes, style, state) {
   const node = createView();
   if ("tooltip" in props) __tooltip(node,() => props.tooltip,props);
-  for (const key of ["testID", "hitSlop", "desktop", "macos", "selectable", "role","accessible","focusable","onFocus","onBlur","accessibilityState","accessibilityElementsHidden","accessibilityDescription","accessibilityHint","accessibilityDescribedBy","accessibilityLabel", "onMouseEnter","onMouseMove","onMouseLeave","onMouseUp","onContextMenu", "onFileDragEnter", "onFileDragLeave", "onFileDrop", "disabled", "hoverStyle", "activeStyle", "focusStyle", "disabledStyle", "selectedStyle", "checkedStyle", "indeterminateStyle", "expandedStyle", "pressedStyle", "focusWithinStyle", "focusVisibleStyle", "ref"])
+  for (const key of ["testID", "hitSlop", "onPressDown", "onPressUp", "desktop", "macos", "selectable", "role","accessible","focusable","onFocus","onBlur","accessibilityState","accessibilityElementsHidden","accessibilityDescription","accessibilityHint","accessibilityDescribedBy","accessibilityLabel", "onMouseEnter","onMouseMove","onMouseLeave","onMouseUp","onContextMenu", "onFileDragEnter", "onFileDragLeave", "onFileDrop", "disabled", "hoverStyle", "activeStyle", "focusStyle", "disabledStyle", "selectedStyle", "checkedStyle", "indeterminateStyle", "expandedStyle", "pressedStyle", "focusWithinStyle", "focusVisibleStyle", "ref"])
     if (!state || key !== "accessibilityState") forward(node, props, key);
   if (state) bindProp(node, "accessibilityState", state);
   if (classes) bindProp(node, "class", classes);
@@ -76,10 +76,11 @@ export function Button(props) {
   const classes = () => project(__nsh_classes(props), "selected:", selected());
   const override = "selectedStyle" in props ? () => selected()
     ? {...props.style, ...props.selectedStyle} : props.style : null;
-  const node = root(props, "selected" in props ? classes : null, override);
+  const state = "selected" in props || "busy" in props || "expanded" in props || "hasPopup" in props
+    ? () => ({selected:props.selected, busy:props.busy, expanded:props.expanded,
+               hasPopup:props.hasPopup, ...props.accessibilityState}) : null;
+  const node = root(props, "selected" in props ? classes : null, override, state);
   if (!("role" in props)) prop(node,"role","button");
-  if ("selected" in props && !("accessibilityState" in props))
-    bindProp(node,"accessibilityState",() => ({selected:props.selected}));
   forward(node, props, "onPress");
   content(node, props.children, classes);
   return node;

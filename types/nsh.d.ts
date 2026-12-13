@@ -745,6 +745,8 @@ declare module "nsh" {
     onFileDrop?: (event: FileDropEvent) => void;
     onLayout?: (event: LayoutEvent) => void;
     onPress?: PressHandler;
+    onPressDown?: () => void;
+    onPressUp?: () => void;
   }
 
   export interface ViewProps extends CommonProps {
@@ -1671,6 +1673,8 @@ declare module "nsh/base" {
     selected?: boolean;
     selectedStyle?: Style;
     busy?: boolean;
+    expanded?: boolean;
+    hasPopup?: boolean;
   }
   export function Button(props: ButtonProps): JSX.Element;
   export interface TabsProps extends ControlProps {

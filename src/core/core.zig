@@ -66,6 +66,7 @@ const Node = struct {
     input_placeholder: []u8 = &.{},
     input_max_length: u32 = 0,
     event_mask: ops.EventMask = .{},
+    actions: ops.ActionMask = .{},
     scroll_flags: ops.ScrollFlags = .{},
 
     // Last committed state (for incremental diffing).
@@ -1945,6 +1946,7 @@ pub const Core = struct {
                 const node = self.getNodeMut(li.id) orelse return;
                 switch (li.event) {
                     .press => node.event_mask.press = li.enabled,
+                    inline .press_down, .press_up, .focus, .blur => |kind| @field(node.actions, @tagName(kind)) = li.enabled,
                     .input_change => node.event_mask.input_change = li.enabled,
                     .scroll => node.event_mask.scroll = li.enabled,
                     .observe_scroll => {
@@ -2645,8 +2647,8 @@ pub const Core = struct {
 
         const c_states: [4]?ops.StateStyle = if (node.class_parsed) |cp| cp.states else .{ null, null, null, null };
         const track_hover = node.event_mask.hint or node.choice.isMenuItem() or node.choice.isOption() or (node.style.hover_bg != null or node.style.hover_style != null or node.state_mask & Node.stateBit(.hover) != 0 or c_states[0] != null);
-        const track_active = (node.style.active_bg != null or node.style.active_style != null or node.state_mask & Node.stateBit(.active) != 0 or c_states[1] != null) or node.event_mask.press;
-        const track_focus = (node.style.focus_style != null or node.state_mask & (Node.stateBit(.focus) | Node.stateBit(.focus_visible) | Node.stateBit(.focus_within)) != 0 or c_states[2] != null) or (node.tag == .input);
+        const track_active = node.actions.press_down or node.actions.press_up or (node.style.active_bg != null or node.style.active_style != null or node.state_mask & Node.stateBit(.active) != 0 or c_states[1] != null) or node.event_mask.press;
+        const track_focus = node.actions.focus or node.actions.blur or (node.style.focus_style != null or node.state_mask & (Node.stateBit(.focus) | Node.stateBit(.focus_visible) | Node.stateBit(.focus_within)) != 0 or c_states[2] != null) or (node.tag == .input);
         const disabled = node.interaction.disabled;
         const events_changed = node.events_dirty or
             (if (node.last_events) |le| !le.eql(node.event_mask) else false) or

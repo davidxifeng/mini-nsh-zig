@@ -808,7 +808,14 @@ pub const Engine = struct {
                     if (self.core.input_action) |hook| hook.run(hook.ptr, h.id, .menu_hover, if (h.entered) "enter" else "");
                 }
             },
-            .active => |a| self.core.setInteractionState(a.id, null, a.pressed, null),
+            .active => |a| {
+                const node = self.core.getNode(a.id) orelse return;
+                if (node.interaction.disabled or node.interaction.active == a.pressed) return;
+                self.core.setInteractionState(a.id, null, a.pressed, null);
+                if (if (a.pressed) node.actions.press_down else node.actions.press_up) {
+                    if (self.core.input_action) |hook| hook.run(hook.ptr, a.id, if (a.pressed) .press_down else .press_up, "");
+                }
+            },
             .focus => |f| {
                 const node = self.core.getNode(f.id) orelse return;
                 if (node.interaction.focused == f.focused) return;

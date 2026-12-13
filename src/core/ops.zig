@@ -597,6 +597,10 @@ pub const EventKind = enum(u8) {
     horizontal = 24,
     hide_bar = 25,
     observe_scroll = 26,
+    press_down,
+    press_up,
+    focus,
+    blur,
 };
 
 pub const ImageLoad = struct {
@@ -607,7 +611,17 @@ pub const ImageLoad = struct {
     height: f64 = 0,
 };
 
-pub const InputAction = enum(u8) { submit = 3, focus = 4, blur = 5, press_outside = 7, menu_hover = 8, hint = 9, file_enter = 10, file_leave = 11, file_drop = 12, composition = 13, content_size = 15 };
+pub const InputAction = enum(u8) { submit = 3, focus = 4, blur = 5, press_outside = 7, menu_hover = 8, hint = 9, file_enter = 10, file_leave = 11, file_drop = 12, composition = 13, content_size = 15, press_down, press_up };
+
+// Only the engine needs these individual listener bits. The platform
+// already tracks active and focus transitions for the same views.
+pub const ActionMask = packed struct(u8) {
+    press_down: bool = false,
+    press_up: bool = false,
+    focus: bool = false,
+    blur: bool = false,
+    _pad: u4 = 0,
+};
 
 pub const InputFlags = packed struct(u8) {
     composition: bool = false,

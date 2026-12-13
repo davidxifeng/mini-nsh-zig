@@ -286,8 +286,7 @@ pub const Plan = struct {
                 } else {
                     const rt = runtime orelse return error.NoRuntime;
                     if (step == .expect_listener) {
-                        const mask = eng.core.getNode(target).?.event_mask;
-                        const found = if (std.mem.eql(u8, args, "onPress")) mask.press else if (std.mem.eql(u8, args, "onScroll")) mask.scroll else if (std.mem.eql(u8, args, "onLayout")) mask.layout else false;
+                        const found = if (std.meta.stringToEnum(ViewEvent, args)) |kind| kind.listens(eng.core.getNode(target).?) else false;
                         if (!found) {
                             var buf: [32]u8 = undefined;
                             const field = try rt.hostField(target, args, &buf);
@@ -296,15 +295,11 @@ pub const Plan = struct {
                         continue;
                     }
                     const name, const data = std.mem.cut(u8, args, "\t") orelse return error.InvalidHostEvent;
-                    if (eng.core.getNode(target).?.choice.isMember() and std.mem.eql(u8, name, "onFocus")) {
-                        for (eng.core.slots.items) |slot| {
-                            const old = slot orelse continue;
-                            if (old.id != target and old.interaction.focused)
-                                _ = try eng.stepEvent(.{ .focus = .{ .id = old.id, .focused = false } });
+                    if (std.meta.stringToEnum(ViewEvent, name)) |kind| {
+                        if (try kind.dispatch(eng, target, data)) {
+                            try rt.checkCallbacks();
+                            continue;
                         }
-                        _ = try eng.stepEvent(.{ .focus = .{ .id = target, .focused = true } });
-                        try rt.checkCallbacks();
-                        continue;
                     }
                     while (!try rt.dispatchHostEvent(target, name, data)) {
                         target = eng.core.getNode(target).?.parent orelse return error.MissingListener;
@@ -1138,6 +1133,101 @@ pub const Plan = struct {
         if (eng.core.getNode(ops.ROOT_ID).?.children.items.len == 0) return error.EmptyMount;
         if (native) |surface| try drainSurfaceEvents(eng, surface, runtime);
         return initial;
+    }
+};
+
+// Use the same engine events as AppKit. The shared script supplies
+// position in the receiving view, including when its child was hit.
+const ViewEvent = enum {
+    onPress,
+    onPressDown,
+    onPressUp,
+    onFocus,
+    onBlur,
+    onLayout,
+    onScroll,
+    onMouseEnter,
+    onMouseMove,
+    onMouseLeave,
+    onMouseUp,
+    onContextMenu,
+
+    fn listens(self: ViewEvent, node: anytype) bool {
+        const mask = node.event_mask;
+        return switch (self) {
+            .onPress => mask.press,
+            .onPressDown => node.actions.press_down,
+            .onPressUp => node.actions.press_up,
+            .onFocus => node.actions.focus or node.choice.isMember(),
+            .onBlur => node.actions.blur or node.choice.isMember(),
+            .onScroll => mask.scroll,
+            .onLayout => mask.layout,
+            .onMouseEnter => mask.mouse.enter,
+            .onMouseMove => mask.mouse.move,
+            .onMouseLeave => mask.mouse.leave,
+            .onMouseUp => mask.mouse.up,
+            .onContextMenu => mask.context_menu,
+        };
+    }
+
+    const Button = enum(u8) { left = 1, right, middle, back, forward };
+    const Mouse = struct {
+        position: struct { x: f32 = 0, y: f32 = 0 } = .{},
+        modifiers: struct { control: bool = false, alt: bool = false, shift: bool = false, platform: bool = false } = .{},
+        pointerType: ?enum { mouse } = .mouse,
+        pressedButton: ?Button = null,
+        button: ?Button = null,
+    };
+
+    fn dispatch(self: ViewEvent, eng: *core.engine.Engine, target: ops.NodeId, data: []const u8) !bool {
+        if (self == .onScroll or self == .onLayout) return false;
+        var node = eng.core.getNode(target) orelse return error.TestTargetMissing;
+        while (!self.listens(node)) node = eng.core.getNode(node.parent orelse return false) orelse return false;
+        if (node.interaction.disabled) return error.DisabledTarget;
+        const id = node.id;
+        switch (self) {
+            .onPress => _ = try eng.stepEvent(.{ .press = id }),
+            .onPressDown, .onPressUp => _ = try eng.stepEvent(.{ .active = .{ .id = id, .pressed = self == .onPressDown } }),
+            .onFocus, .onBlur => {
+                if (self == .onFocus) {
+                    if (eng.core.focus_id) |old| if (old != id) {
+                        _ = try eng.stepEvent(.{ .focus = .{ .id = old, .focused = false } });
+                    };
+                }
+                _ = try eng.stepEvent(.{ .focus = .{ .id = id, .focused = self == .onFocus } });
+            },
+            else => {
+                const parsed = try std.json.parseFromSlice(Mouse, eng.alloc, data, .{});
+                defer parsed.deinit();
+                const event = parsed.value;
+                const mods = event.modifiers;
+                var frame: [6]f32 = undefined;
+                if (!eng.core.measureFrame(id, &frame)) return error.MissingFrame;
+                _ = try eng.stepEvent(.{ .touch = .{
+                    .phase = switch (self) {
+                        .onMouseEnter => .mouse_enter,
+                        .onMouseMove => .mouse_move,
+                        .onMouseLeave => .mouse_leave,
+                        .onMouseUp => .mouse_up,
+                        .onContextMenu => .context,
+                        else => unreachable,
+                    },
+                    .target = id,
+                    .identifier = 1,
+                    .timestamp = @as(f64, @floatFromInt(eng.core.tasks.now())) / std.time.ns_per_ms,
+                    .page_x = frame[4] + event.position.x,
+                    .page_y = frame[5] + event.position.y,
+                    .local_x = event.position.x,
+                    .local_y = event.position.y,
+                    .mods = @as(u8, @intFromBool(mods.control)) | @as(u8, @intFromBool(mods.alt)) << 1 |
+                        @as(u8, @intFromBool(mods.shift)) << 2 | @as(u8, @intFromBool(mods.platform)) << 3,
+                    .no_pointer = @intFromBool(event.pointerType == null),
+                    .pressed_button = if (event.pressedButton) |button| @backingInt(button) else 0,
+                    .button = if (event.button) |button| @backingInt(button) else 0,
+                } });
+            },
+        }
+        return true;
     }
 };
 
