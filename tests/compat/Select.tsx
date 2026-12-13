@@ -9,7 +9,7 @@ const items = [
 ];
 mount(() => <View style={{paddingTop:140}}>
   <Select items={items} value={value()} testID="picker" accessibilityLabel="Choose"
-    trigger={<View style={{width:180,height:32}}><Text>Choose</Text></View>}
+    trigger={<View accessibilityState={{invalid:true,busy:true}} style={{width:180,height:32}}><Text>Choose</Text></View>}
     onOpenChange={({open,reason})=>event.set(String(open)+" "+reason)}
     onChange={e=>{changes.set(changes()+1); value.set(e.value ?? "");}}
     itemClass="h-[32px] focus:bg-[#ff0000] disabled:bg-[#888888]"

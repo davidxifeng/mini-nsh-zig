@@ -25,7 +25,19 @@ EXCLUSIONS = {
 }
 # Keep both expectations in every result. Only the desktop branch of the
 # upstream implementation can justify a macOS-specific assertion.
+DROPDOWN = "nsh-base/src/popup.rs::dropdown presents an anchored desktop list and handles an outside press"
 PLATFORM_ASSERTIONS = {
+    "base/base-select": {
+        "style below:parent:scroll:label:Apple backgroundColor #000000ff": (
+            "prop parent:scroll:label:Apple placement bottom", DROPDOWN),
+        "style below:parent:scroll:label:Apple opacity 0.5": (
+            "prop parent:scroll:label:Apple align start", DROPDOWN),
+        "expect Open: false backdropPress": ("expect Open: false pressOutside", DROPDOWN),
+        "expect Find: false backdropPress": ("expect Find: false pressOutside", DROPDOWN),
+        "prop below:scroll:label:Apple autoFocus false": (
+            "prop below:scroll:label:Apple autoFocus true",
+            "nsh-base/src/listbox.rs sets auto_focus(!sheet) on a search field"),
+    },
     "base/base-date-picker-parts": {
         "style below:parent:parent:parent:label:Launch backgroundColor #050505ff": (
             "prop parent:parent:parent:label:Launch placement bottom",
@@ -123,6 +135,14 @@ def consumers(root, index):
 
 def desktop_actions(case):
     """Keep the source inventory and counts independent of extra macOS interactions."""
+    if case["id"] == "base/base-select":
+        steps = [dict(s) for s in case["steps"]]
+        outside = [s for s in steps if s["text"].startswith("tap below:parent:scroll:label:")]
+        if [s["text"].split(":")[-1] for s in outside] != ["Cherry", "Apple", "Apple"]:
+            raise ValueError("review select outside presses")
+        for s in outside:
+            s.update(macos="event " + s["text"].removeprefix("tap below:") + " onPressOutside", platform_reason=DROPDOWN)
+        return dict(case, steps=steps)
     if case["id"] != "base/base-date-picker":
         return case
     steps = case["steps"].copy()
@@ -237,7 +257,8 @@ def main():
         for rows in pool.map(execute, cases):
             for row in rows:
                 row["desktop_steps"] = [s["text"] for s in row["steps"] if s.get("desktop_only")]
-                row["platform_assertions"] = [s["line"] for s in row["steps"] if "macos" in s]
+                row["platform_assertions"] = [s["line"] for s in row["steps"] if "macos" in s and s["assertion"]]
+                row["platform_actions"] = [s["line"] for s in row["steps"] if "macos" in s and not s["assertion"]]
                 row["step_counts"] = dict(Counter(s["status"] for s in row["steps"]))
                 row["assertion_counts"] = dict(Counter(s["status"] for s in row["steps"] if s["assertion"]))
                 report["results"].append(row)

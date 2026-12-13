@@ -1384,9 +1384,10 @@ fn sendSlide(eng: *core.engine.Engine, surface: *macos.MacosBackend, id: ops.Nod
 
 fn viewField(tree: *const core.Core, surface: *macos.MacosBackend, id: ops.NodeId, name: []const u8, buf: []u8) !?[]const u8 {
     const n = tree.getNode(id) orelse return error.TestTargetMissing;
-    const ax = n.access.effective();
+    const ax = n.accessibility();
     const eq = std.mem.eql;
     if (n.tag == .input and eq(u8, name, "value")) return n.input_value;
+    if (eq(u8, name, "autoFocus")) return if (n.event_mask.auto_focus) "true" else "false";
     if (n.tag == .input and eq(u8, name, "placeholder")) return n.input_placeholder;
     if (n.tag == .popup) {
         const popup = tree.popups.get(id) orelse return null;
@@ -1449,6 +1450,7 @@ fn viewField(tree: *const core.Core, surface: *macos.MacosBackend, id: ops.NodeI
         };
     }
     var out = std.Io.Writer.fixed(buf);
+    if (eq(u8, name, "accessibilityState.invalid")) return if (ax.state & 8 != 0) "true" else "false";
     if (eq(u8, name, "accessibilityState")) {
         if (ax.state & 4 != 0 or n.interaction.disabled) try out.writeAll("disabled=true ");
         if (ax.state & 1 != 0 or n.choice == .checked_radio or n.choice == .selected_tab or n.choice == .option_selected) try out.writeAll("selected=true ");
@@ -1464,7 +1466,7 @@ fn viewField(tree: *const core.Core, surface: *macos.MacosBackend, id: ops.NodeI
         if (ax.details & 8 != 0) try out.writeAll("hasPopup=true ");
         // The shared script format omits pressed on toggle buttons.
         // The offscreen AX probe checks both pressed values separately.
-        if (ax.state & 8 != 0) try out.writeAll("invalid=true ");
+        // Invalid is exposed separately from the script's compact state list.
         if (ax.state & 64 != 0) try out.writeAll("current=page ");
     } else if (eq(u8, name, "hitSlop")) {
         for (try surface.hitSlop(id), [_][]const u8{ "top", "right", "bottom", "left" }) |side, key| {
@@ -1661,7 +1663,12 @@ fn visualTarget(tree: *const core.Core, label: []const u8) !ops.NodeId {
         const ref = try visualTarget(tree, child);
         const parent = tree.getNode(ref).?.parent orelse return error.TestTargetMissing;
         const siblings = tree.getNode(parent).?.children.items;
-        const index = std.mem.indexOfScalar(ops.NodeId, siblings, ref) orelse return error.TestTargetMissing;
+        var index = std.mem.indexOfScalar(ops.NodeId, siblings, ref) orelse return error.TestTargetMissing;
+        // Conditional insertion anchors are absent from the public tree.
+        while (index != 0) : (index -= 1) {
+            const sibling = tree.getNode(siblings[index - 1]) orelse return error.TestTargetMissing;
+            if (sibling.tag != .region or sibling.children.items.len != 0) break;
+        }
         if (index == 0) return error.TestTargetMissing;
         var target = siblings[index - 1];
         if (index >= 2 and tree.getNode(target).?.slider_part == .start) {

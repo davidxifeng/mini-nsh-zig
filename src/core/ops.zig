@@ -935,7 +935,7 @@ pub const Op = union(enum) {
     popup: @import("popup.zig").Config,
     splitter: @import("resizable.zig").Handle,
     slider: @import("slider.zig").Update,
-    data_flags: struct { id: NodeId, flags: u8 },
+    data_flags: struct { id: NodeId, flags: u16 },
     slider_part: struct { id: NodeId, role: @import("slider.zig").Role },
     set_label: struct { id: NodeId, text: []const u8, kind: LabelKind = .label },
     describe_by: struct { id: NodeId, target: NodeId },

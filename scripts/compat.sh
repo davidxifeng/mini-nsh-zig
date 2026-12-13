@@ -1330,6 +1330,8 @@ run_case tests/compat/ListAnchor.tsx --expect-text '0 starts 0 ends' --scroll-id
   --scroll-id 'messages 500' --scroll-id 'messages 500' --expect-text '1 starts 1 ends' \
   --scroll-id 'messages 0' --expect-text '2 starts 1 ends'
 run_case tests/compat/Select.tsx --viewport 380x500 --expect-label "picker Choose" --expect-text "b/0" \
+  --expect-prop 'picker accessibilityState.invalid true' --expect-prop 'picker accessibilityState busy=true expanded=false hasPopup=true' \
+  --expect-accessibility 'picker {"role":"AXPopUpButton","value":"Berry","expanded":false}' \
   --focus-id picker --key down --expect-text "true triggerPress" --expect-text Apple \
   --expect-style "label:Berry backgroundColor #ff0000ff" --expect-style "label:Locked backgroundColor #888888ff" \
   --click "30 156" --expect-text "b/0" --expect-absent Apple --key down --key up --key enter --expect-text "a/1" --expect-text 'false select' \

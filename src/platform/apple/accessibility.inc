@@ -224,6 +224,8 @@ size_t macos_test_accessibility_data(NshMacSurface *s,uint32_t node,bool actions
             NSString *label = action[@"label"], *name = action[@"name"];
             [parts addObject:label.length ? [NSString stringWithFormat:@"%@:%@",name,label] : name];
         }
+    } else if ((v.choice == 19 || v.choice == 20) && [v.accessibilityValue isKindOfClass:NSString.class]) {
+        [parts addObject:[NSString stringWithFormat:@"text=%@",v.accessibilityValue]];
     } else if (v.isSliderThumb) {
         [parts addObject:[NSString stringWithFormat:@"min=%@ max=%@ now=%@ text=%@",
             v.accessibilityMinValue,v.accessibilityMaxValue,v.accessibilityValue,v.accessibilityValueDescription]];

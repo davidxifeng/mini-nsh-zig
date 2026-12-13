@@ -1629,7 +1629,7 @@ static JSValue js_settle_ms(JSContext *ctx, JSValue self, int argc, JSValue *arg
 }
 
 extern uint32_t nsh_month_dates(uint32_t, uint32_t, uint32_t *);
-extern void nsh_data_flags(void *, uint32_t, uint8_t);
+extern void nsh_data_flags(void *, uint32_t, uint16_t);
 static JSValue js_month_dates(JSContext *ctx, JSValue self, int argc, JSValue *argv) {
     uint32_t page, weekday;
     if (argc!=3 || !JS_IsNumber(argv[0]) || !JS_IsNumber(argv[1]))
@@ -1773,7 +1773,7 @@ static void apply_rt_prop(JSContext* ctx, NshQjsRuntime* rt, uint32_t id, const 
         bind_indexed(ctx, &rt->host_fields, id, val);
     } else if (!strcmp(name, "__dataFlags") && JS_IsNumber(val)) {
         uint32_t flags;
-        if (!JS_ToUint32(ctx, &flags, val)) nsh_data_flags(rt->userdata, id, (uint8_t)flags);
+        if (!JS_ToUint32(ctx, &flags, val)) nsh_data_flags(rt->userdata, id, (uint16_t)flags);
     } else if (!strcmp(name, "__sliderPart") && JS_IsNumber(val)) {
         uint32_t role;
         if (!JS_ToUint32(ctx, &role, val)) nsh_slider_part(rt->userdata, id, role);

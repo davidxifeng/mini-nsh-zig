@@ -17,10 +17,12 @@ assert "base/base-nav-transition" in index["events.onGestureCancel"]
 assert len(index["@reload"]) == 227 + int("base-token-steps" in suites["base"]["cases"])
 
 
-def negative(name, before, after, expected):
+def negative(name, before, after, expected, desktop=False):
     domain, key = name.split("/")
     suite = suites[domain]
     case = deepcopy(suite["cases"][key])
+    if desktop:
+        case = desktop_actions(case)
     changed = next(s for s in case["steps"] if s["text"] == before)
     changed["macos" if "macos" in changed else "text"] = after
     results = run(args.bin.resolve(), root / domain, suite, case, LOADERS, False)
@@ -40,6 +42,9 @@ negative("base/base-nav-stack", "expect Depth: 1", "unknown action", "blocked")
 negative("events/events-pointer", "event id:action onAccessibilityAction actionName=activate",
          "event id:action onAccessibilityAction actionName=undeclared", "fail")
 negative("base/base-command", "absent NoCommands", "absent text:FindCommand", "fail")
+negative("base/base-select", "expect Open: false backdropPress", "expect Open: false backdropPress", "fail", desktop=True)
+negative("base/base-select", "prop below:scroll:label:Apple autoFocus false",
+         "prop below:scroll:label:Apple autoFocus false", "fail", desktop=True)
 negative("base/base-scrollbar", "style label:Feed pointerEvents box-none",
          "style label:Feed pointerEvents box-none", "fail")
 

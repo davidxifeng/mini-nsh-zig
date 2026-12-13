@@ -174,6 +174,7 @@ function optionPanel(parent, props, select) {
     const selected = () => command ? !!entry.checked : select.value() === id;
     bindProp(node,"__choice",() => selected() ? (command ? 24 : 23) : 22);
     prop(node,"accessibilityLabel",title);
+    if (props.renderItem) bindProp(node,"__dataFlags",()=>cell.lit()?256:0);
     if (entry.disabled) prop(node,"disabled",true);
     const classes = () => project(project(project(props.itemClass,
       command ? "checked:" : "selected:",selected()),"disabled:",entry.disabled),"focus:",cell.lit());
@@ -202,7 +203,7 @@ function optionPanel(parent, props, select) {
     prop(node,"onLayout",({bounds}) => {viewport = bounds.size.height; if (!large) reveal(active);});
     prop(node,"onScroll",e=>{offset=e.offset.y;});
     bindProp(node,"__choice",()=>props.loading ? 27 : 21);
-    bindProp(node,"accessibilityLabel",()=>props.accessibilityLabel);
+    if (command) bindProp(node,"accessibilityLabel",()=>props.accessibilityLabel);
     bindProp(node,"class",()=>props.listClass);
     bindProp(node,"style",()=>({flexShrink:1,minHeight:0,...(large ? {height:288} : {maxHeight:360}),...props.listStyle}));
     if (large) {
@@ -240,7 +241,7 @@ function optionPanel(parent, props, select) {
       get style(){return props.searchStyle;},
       get testID(){return props.searchTestID;},
       get placeholder(){return command ? props.placeholder : props.searchPlaceholder;},
-      get accessibilityLabel(){return props.searchAccessibilityLabel ?? props.accessibilityLabel;},
+      get accessibilityLabel(){return props.searchAccessibilityLabel ?? (command?props.accessibilityLabel:undefined);},
       get autoFocus(){return !command || props.autoFocus;},
       get value(){return query();},
       onFocus:()=>focused.set(true),onBlur:()=>focused.set(false),
@@ -313,7 +314,7 @@ export function Select(props) {
   const current = computed(()=>index().find(item=>item.id === value()));
   const width = signal(0), focused = signal(false);
   const panel = Object.create(props,{
-    popupStyle:{get:()=>({minWidth:width(),...props.popupStyle})},
+    popupStyle:{get:()=>({width:width()||undefined,...props.popupStyle})},
     open:{get:()=>props.disabled ? false : props.open}
   });
   const state = popupState(panel);
@@ -346,8 +347,9 @@ export function Select(props) {
   forward(trigger,props,"testID");
   forward(trigger,props,"disabled");
   forward(trigger,props,"accessibilityLabel");
+  forward(trigger,props,"accessibilityDescribedBy");
   bindProp(trigger,"__choice",()=>open() ? 20 : 19);
-  bindProp(trigger,"__choiceValue",()=>current()?.title ?? "");
+  bindProp(trigger,"__choiceValue",()=>current()?.title ?? props.placeholder ?? "");
   prop(trigger,"onLayout",e=>width.set(e.bounds.size.width));
   prop(trigger,"onFocus",()=>focused.set(true));
   prop(trigger,"onBlur",()=>focused.set(false));
@@ -360,6 +362,8 @@ export function Select(props) {
   },null,true);
   if ("cleanable" in props) cond(owner,()=>props.cleanable && value()!=null,()=>{
     const clear = createView();
+    prop(clear,"role","button");
+    prop(clear,"focusable",false);
     bindProp(clear,"class",()=>props.clearButtonClass);
     bindProp(clear,"style",()=>props.clearButtonStyle);
     bindProp(clear,"accessibilityLabel",()=>props.clearButtonAccessibilityLabel ?? "Clear");

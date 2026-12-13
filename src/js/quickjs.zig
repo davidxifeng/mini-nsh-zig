@@ -275,7 +275,7 @@ export fn nsh_month_dates(page: u32, weekday: u32, data: *[42]u32) u32 {
     return core.calendar.grid(page, weekday, data);
 }
 
-export fn nsh_data_flags(ptr: ?*anyopaque, id: u32, flags: u8) void {
+export fn nsh_data_flags(ptr: ?*anyopaque, id: u32, flags: u16) void {
     QuickJsRuntime.fromPtr(ptr).core.pushOp(.{ .data_flags = .{ .id = id, .flags = flags } }) catch {};
 }
 

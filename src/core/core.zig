@@ -50,7 +50,9 @@ const Node = struct {
     style: ops.Style = .{},
     class_parsed: ?tailwind.ParsedClasses = null,
     sibling_flags: u8 = 0,
-    data_flags: u8 = 0,
+    // Low byte: calendar properties. Bit 8: projected focus (an
+    // active listbox option while the trigger owns keyboard focus).
+    data_flags: u16 = 0,
     inline_style: ?ops.Style = null,
     // Dense nodes pay only for the slice. Rank the populated slots by
     // counting lower bits, including when a reactive style is cleared.
@@ -216,6 +218,16 @@ const Node = struct {
             }
         }
         return out;
+    }
+
+    pub fn accessibility(self: *const Node) ops.Accessibility {
+        var result = self.access.effective();
+        if (self.choice == .combo or self.choice == .combo_open) {
+            result.role = 30;
+            result.details |= 2 | 8;
+            if (self.choice == .combo_open) result.state |= 2 else result.state &= ~@as(u8, 2);
+        }
+        return result;
     }
 
     fn setLinks(self: *Node, links: ops.ChoiceLinks) void {
@@ -473,17 +485,17 @@ pub const Core = struct {
 
     fn variantState(node: *const Node) u64 {
         const bit = tailwind.Variant.bit;
-        var flags: u64 = node.sibling_flags | (@as(u64, node.data_flags) * bit(.@"data-range-start"));
+        var flags: u64 = node.sibling_flags | (@as(u64, node.data_flags & 255) * bit(.@"data-range-start"));
         if (node.interaction.disabled or node.access.state & 4 != 0) flags |= bit(.disabled);
         if (node.interaction.hovered) flags |= bit(.hover);
         if (node.interaction.active) flags |= bit(.active);
-        if (node.interaction.focused) flags |= bit(.focus);
+        if (node.interaction.focused or node.data_flags & 256 != 0) flags |= bit(.focus);
         if (node.interaction.focused and node.focus_visible) flags |= bit(.@"focus-visible");
         if (node.focus_within) flags |= bit(.@"focus-within");
         if (node.access.state & 1 != 0 or node.choice == .selected_tab or node.choice == .option_selected or node.choice == .checked_radio) flags |= bit(.selected);
         if (node.access.state & 16 != 0 or node.choice == .checked_radio or node.choice == .checked_checkbox) flags |= bit(.checked);
         if (node.access.state & 32 != 0) flags |= bit(.indeterminate);
-        if (node.access.state & 2 != 0) flags |= bit(.expanded);
+        if (node.accessibility().state & 2 != 0) flags |= bit(.expanded);
         if (node.access.state & 8 != 0) flags |= bit(.invalid);
         if (node.access.details & 4 != 0 or node.choice == .listbox_busy) flags |= bit(.busy);
         if (node.access.details & 16 != 0) flags |= bit(.pressed);
@@ -2943,7 +2955,7 @@ pub const Core = struct {
                 .label = label,
                 .description = description,
                 .choice = node.choice,
-                .access = node.access.effective(),
+                .access = node.accessibility(),
                 .links = node.links,
             } });
         }
