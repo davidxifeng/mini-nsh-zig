@@ -209,12 +209,12 @@ run_case tests/compat/FlexLines.tsx --viewport 320x240 \
   --press-id next --expect-frame 'third 0 24 48 20'
 run_case tests/compat/ClassList.tsx --viewport 360x320 \
   --expect-frame 'toggled 0 0 40 20' --expect-style 'toggled opacity 0.5' --expect-style 'toggled backgroundColor #00000000' \
-  --expect-frame 'spread 0 20 40 20' --expect-style 'spread backgroundColor #ef4444ff' \
-  --expect-style 'inline backgroundColor #123456ff' --expect-style 'inline opacity 1' --expect-style 'trigger backgroundColor #ef4444ff' \
-  --hover 'trigger enter' --expect-style 'trigger backgroundColor #3b82f6ff' --hover 'trigger leave' \
-  --expect-style 'field opacity 0.5' --expect-style 'toggle backgroundColor #ef4444ff' --press-id toggle \
-  --expect-style 'toggled opacity 1' --expect-no-style 'toggled opacity' --expect-style 'toggled backgroundColor #3b82f6ff' \
-  --expect-frame 'spread 0 20 80 20' --expect-style 'spread backgroundColor #3b82f6ff' \
+  --expect-frame 'spread 0 20 40 20' --expect-style 'spread backgroundColor #fb2c36ff' \
+  --expect-style 'inline backgroundColor #123456ff' --expect-style 'inline opacity 1' --expect-style 'trigger backgroundColor #fb2c36ff' \
+  --hover 'trigger enter' --expect-style 'trigger backgroundColor #2b7fffff' --hover 'trigger leave' \
+  --expect-style 'field opacity 0.5' --expect-style 'toggle backgroundColor #fb2c36ff' --press-id toggle \
+  --expect-style 'toggled opacity 1' --expect-no-style 'toggled opacity' --expect-style 'toggled backgroundColor #2b7fffff' \
+  --expect-frame 'spread 0 20 80 20' --expect-style 'spread backgroundColor #2b7fffff' \
   --expect-style 'inline backgroundColor #123456ff' --expect-frame 'trigger 0 60 80 20' \
   --expect-style 'trigger backgroundColor #ffffffff' \
   --expect-style 'field opacity 1' --expect-style 'toggle backgroundColor #00000000' --press-id toggle \
