@@ -116,7 +116,7 @@ void qjs_rt_after_layout(NshQjsRuntime* rt, const NshLayoutEvent* events, size_t
     qjs_rt_drain_jobs(rt);
 }
 
-extern bool nsh_scroll_to(void*, uint32_t, bool, uint32_t, float, float, bool);
+extern bool nsh_scroll_to(void*, uint32_t, uint8_t, uint32_t, float, float, bool);
 
 static bool scroll_number(JSContext *ctx, JSValue options, const char *name, double *out, bool required) {
     JSValue value = JS_GetPropertyStr(ctx, options, name);
@@ -139,8 +139,6 @@ static JSValue js_scroll_to(JSContext *ctx, JSValue self, int argc, JSValue *arg
             !scroll_number(ctx, argv[0], "viewOffset", &offset, false)) return JS_EXCEPTION;
         if (index < 0 || index > UINT32_MAX || floor(index) != index)
             return JS_ThrowRangeError(ctx, "invalid scroll index");
-    } else if (mode == 3) {
-        offset = FLT_MAX;
     } else if (mode == 4) {
         position = offset = NAN;
         if (!scroll_number(ctx,argv[0],"scale",&scale,true) ||
@@ -148,7 +146,7 @@ static JSValue js_scroll_to(JSContext *ctx, JSValue self, int argc, JSValue *arg
             !scroll_number(ctx,argv[0],"y",&offset,false)) return JS_EXCEPTION;
         if (scale <= 0) return JS_ThrowRangeError(ctx,"zoom scale must be positive");
     } else if (mode == 0 && !scroll_number(ctx,argv[0],"x",&position,false)) return JS_EXCEPTION;
-    else if (!scroll_number(ctx, argv[0], mode == 2 ? "offset" : "y", &offset, mode == 2)) return JS_EXCEPTION;
+    else if (mode != 3 && !scroll_number(ctx, argv[0], mode == 2 ? "offset" : "y", &offset, mode == 2)) return JS_EXCEPTION;
     bool animated = false;
     if (argc && JS_IsObject(argv[0])) {
         JSValue flag = JS_GetPropertyStr(ctx, argv[0], "animated");
@@ -161,7 +159,7 @@ static JSValue js_scroll_to(JSContext *ctx, JSValue self, int argc, JSValue *arg
             return JS_ThrowOutOfMemory(ctx);
         return JS_UNDEFINED;
     }
-    if (!nsh_scroll_to(get_rt(ctx)->userdata, id, mode == 1, (uint32_t)index, (float)position, (float)offset, animated))
+    if (!nsh_scroll_to(get_rt(ctx)->userdata, id, (uint8_t)mode, (uint32_t)index, (float)position, (float)offset, animated))
         return JS_ThrowOutOfMemory(ctx);
     return JS_UNDEFINED;
 }

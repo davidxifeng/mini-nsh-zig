@@ -1021,6 +1021,7 @@ declare module "nsh" {
     footer?: ListSlot;
     empty?: ListSlot;
     separator?: ListSlot;
+    inverted?: boolean;
     numColumns?: number;
     itemHeight?: number;
     estimatedItemSize?: number;

@@ -876,7 +876,7 @@ pub const Core = struct {
             if (!self.theme.reduce_motion) {
                 const now = self.scrollTime();
                 const y = motion.sample(now, ls.baseline, ls.scroll_offset_y);
-                ls.scroll_offset_y = std.math.clamp(y, 0, @max(0, ls.contentHeight(0, 0) - ls.viewport_h));
+                ls.scroll_offset_y = std.math.clamp(y, -ls.inset.top, ls.inset.end(ls.contentHeight(0, 0), ls.viewport_h));
             }
         } else if (ls.settleOffset(ls.initial) and !self.instant_scroll and !self.theme.reduce_motion) {
             try self.scroll_motions.put(self.alloc, id, ScrollMotion.init(.end, self.scrollTime()));
@@ -977,7 +977,7 @@ pub const Core = struct {
                 ls.step = @abs(offset_y - ls.scroll_offset_y);
                 if (ls.step > 0) {
                     ls.user_scrolled = true;
-                    ls.forward = offset_y > ls.scroll_offset_y;
+                    ls.forward = (offset_y > ls.scroll_offset_y) != ls.inverted;
                 }
                 ls.scroll_offset_y = @max(offset_y, -ls.inset.top);
                 if (viewport_h > 0.0) {
@@ -2303,6 +2303,7 @@ pub const Core = struct {
                     // during mount, without invalidating the outer Taffy tree.
                     ls.initial = cmd.target;
                     ls.commanded = true;
+                    ls.user_scrolled = true;
                     self.list_cells_dirty = true;
                 } else if (node.tag == .scroll and cmd.target == .pixel) {
                     if (node.zoom_state) |z| z.pending_x = cmd.x;
@@ -2348,6 +2349,16 @@ pub const Core = struct {
                     if (old.left + old.right != pad.left + pad.right) self.layout_dirty = true;
                     self.list_cells_dirty = true;
                 }
+            },
+            .list_inverted => |cmd| {
+                const node = self.getNodeMut(cmd.id) orelse return;
+                const ls = node.list_state orelse return;
+                if (ls.inverted == cmd.enabled) return;
+                ls.inverted = cmd.enabled;
+                ls.last_end = null;
+                ls.reading = null;
+                ls.prefetched = .{};
+                self.list_cells_dirty = true;
             },
             .list_columns => |cmd| {
                 const node = self.getNodeMut(cmd.id) orelse return;
@@ -2656,7 +2667,7 @@ pub const Core = struct {
             for (list.cells.items) |cell| {
                 const i = cell.bound_index orelse continue;
                 const wrapper = self.getNode(cell.node_id) orelse continue;
-                if (self.selectedCenter(wrapper)) |y| return top + @as(f32, @floatCast(list.itemTop(i))) + y;
+                if (self.selectedCenter(wrapper)) |y| return top + @as(f32, @floatCast(list.cellTop(i))) + y;
             }
             return null;
         }
@@ -3112,11 +3123,12 @@ pub const Core = struct {
                 }
                 inline for ([_]list_mod.ListState.Extra{ .header, .empty, .footer }) |role| {
                     if (ls.extras.get(role).node) |wrapper| {
-                        const y: f64 = switch (role) {
+                        const top: f64 = switch (role) {
                             .header => ls.leading + ls.content.padding.top,
                             .empty => ls.itemTop(0),
                             .footer => ls.footerTop(),
                         };
+                        const y = ls.toContent(top, ls.extras.get(role).height);
                         try self.emitSubtreeDiffs(wrapper, text_engine, items, owned_strings, .{ .x = pad_l, .y = pad_t + @as(f32, @floatCast(y)) }, false);
                     }
                 }
@@ -3132,7 +3144,7 @@ pub const Core = struct {
                     }
                     if (cell.hidden) continue;
                     if (cell.bound_index) |bidx| {
-                        const placed_y = pad_t + @as(f32, @floatCast(ls.itemTop(bidx)));
+                        const placed_y = pad_t + @as(f32, @floatCast(ls.cellTop(bidx)));
                         const no_trans = cell.just_repositioned;
                         cell.just_repositioned = false;
                         try self.emitSubtreeDiffs(

@@ -71,6 +71,7 @@ pub const ListState = struct {
     commanded: bool = false,
     inset: @import("scroll.zig").Insets = .{},
     bottom: bool = false,
+    inverted: bool = false,
     leading: f32 = 0,
     follow_end: ?f32 = null,
     follow_animated: bool = false,
@@ -110,7 +111,7 @@ pub const ListState = struct {
     pub fn setColumns(self: *ListState, count: u32) void {
         const columns = @max(1, count);
         if (columns == self.columns) return;
-        if (self.initial == null) if (self.position()) |pos| {
+        if (!self.inverted and self.initial == null) if (self.position()) |pos| {
             var anchor = pos;
             if (self.column_anchor) |kept| {
                 if (kept < self.item_count and kept / self.columns == pos.index / self.columns) anchor.index = kept;
@@ -256,7 +257,9 @@ pub const ListState = struct {
         const anchor = if (self.initial) |cmd| switch (cmd) {
             .anchor => |p| p,
             else => null,
-        } else if (self.scroll_offset_y > 0 or self.start_threshold != null or self.bottom or self.follow_end != null) self.position() else null;
+        } else if (self.inverted)
+            (if (self.start_threshold != null and self.naturalOffset() > 0) self.position() else null)
+        else if (self.scroll_offset_y > 0 or self.start_threshold != null or self.bottom or self.follow_end != null) self.position() else null;
         if (anchor) |pos| {
             if (pos.index >= after) {
                 self.initial = .{ .anchor = .{ .index = pos.index - removed + inserted, .offset = pos.offset } };
@@ -308,14 +311,35 @@ pub const ListState = struct {
     }
 
     fn totalHeight(self: *const ListState) f64 {
-        return self.footerTop() + self.extras.get(.footer).height + self.content.padding.bottom;
+        const total = self.footerTop() + self.extras.get(.footer).height + self.content.padding.bottom;
+        return if (self.inverted) @max(total, self.viewport_h - self.inset.top - self.inset.bottom) else total;
+    }
+
+    // The index, measurements and recycling all stay in source order. Only
+    // frame placement and physical scroll commands change coordinates.
+    pub fn toContent(self: *const ListState, top: f64, size: f64) f64 {
+        return if (self.inverted) self.totalHeight() - top - size else top;
+    }
+
+    pub fn cellTop(self: *const ListState, index: u32) f64 {
+        const top = self.itemTop(index);
+        return if (self.inverted) self.toContent(top, self.rowHeight(index / self.columns)) else top;
+    }
+
+    fn naturalOffset(self: *const ListState) f64 {
+        return self.toContent(self.scroll_offset_y, self.viewport_h);
+    }
+
+    fn fromNatural(self: *const ListState, value: f64) f64 {
+        return self.toContent(value, self.viewport_h);
     }
 
     pub fn loadEdges(self: *ListState) u8 {
         if (self.item_count == 0 or self.viewport_h <= 0) return 0;
         var flags: u8 = 0;
+        const at = self.naturalOffset();
         if (self.start_threshold) |threshold| {
-            if (self.scroll_offset_y > self.viewport_h * threshold) {
+            if (at > self.viewport_h * threshold) {
                 self.loaded_start = null;
             } else if (self.user_scrolled and self.loaded_start != self.item_count) {
                 self.loaded_start = self.item_count;
@@ -323,7 +347,7 @@ pub const ListState = struct {
             }
         }
         if (self.end_threshold) |threshold| {
-            if (self.loaded_end != self.item_count and self.scroll_offset_y + self.viewport_h * (1 + threshold) >= self.totalHeight()) {
+            if (self.loaded_end != self.item_count and at + self.viewport_h * (1 + threshold) >= self.totalHeight()) {
                 self.loaded_end = self.item_count;
                 flags |= 2;
             }
@@ -341,8 +365,8 @@ pub const ListState = struct {
     // Hold the same row through successive measurement passes. The previous
     // committed end and offset are the only stable reference for following.
     pub fn keepPosition(self: *ListState) void {
-        if ((self.bottom or self.follow_end != null) and self.last_end != null and
-            self.initial == null and self.reading == null and self.scroll_offset_y > 0)
+        const keep = if (self.inverted) self.start_threshold != null else self.bottom or self.follow_end != null;
+        if (keep and self.last_end != null and self.initial == null and self.reading == null and self.naturalOffset() > 0)
             self.reading = self.position();
     }
 
@@ -366,23 +390,25 @@ pub const ListState = struct {
     pub fn settleOffset(self: *ListState, command: ?ops.ScrollTarget) bool {
         if (self.viewport_h <= 0) return false;
         self.leading = 0;
-        if (self.bottom) self.leading = @floatCast(@max(0, self.viewport_h - self.totalHeight()));
+        if (self.bottom and !self.inverted) self.leading = @floatCast(@max(0, self.viewport_h - self.totalHeight()));
         const limit = @max(-self.inset.top, self.totalHeight() - self.viewport_h + self.inset.bottom);
-        const follow = command == null and self.shouldFollow(limit);
+        const follow = !self.inverted and command == null and self.shouldFollow(limit);
         const target: f64 = if (command) |start| switch (start) {
-            .end => limit,
+            .end => if (self.inverted) -self.inset.top else limit,
             .pixel => |px| px,
             .aligned => |a| blk: {
                 if (self.item_count == 0) break :blk 0;
                 const index = @min(a.index, self.item_count - 1);
                 const top = self.itemTop(index);
                 const height = self.rowHeight(index / self.columns);
-                break :blk top - (self.viewport_h - height) * a.position - a.offset;
+                break :blk self.fromNatural(top - (self.viewport_h - height) * a.position - a.offset);
             },
-            .anchor => |a| self.itemTop(@min(a.index, self.item_count)) + a.offset,
-            .index => |i| self.itemTop(@min(i, self.item_count)),
+            .anchor => |a| self.fromNatural(self.itemTop(@min(a.index, self.item_count)) + a.offset),
+            .index => |i| self.fromNatural(self.itemTop(@min(i, self.item_count))),
         } else if (follow) limit else if (self.reading) |a|
-            self.itemTop(@min(a.index, self.item_count)) + a.offset
+            self.fromNatural(self.itemTop(@min(a.index, self.item_count)) + a.offset)
+        else if (self.inverted)
+            limit - (if (self.last_end) |old| old - self.baseline else 0)
         else
             self.baseline;
         self.scroll_offset_y = @floatCast(@min(limit, @max(-self.inset.top, target)));
@@ -392,15 +418,15 @@ pub const ListState = struct {
 
     pub fn position(self: *const ListState) ?ops.ScrollAnchor {
         if (self.item_count == 0 or self.viewport_h <= 0) return null;
-        const index = @min(self.rowCount() - 1, self.boundary(self.scroll_offset_y - self.itemTop(0), false)) * self.columns;
-        return .{ .index = index, .offset = @floatCast(self.scroll_offset_y - self.itemTop(index)) };
+        const index = @min(self.rowCount() - 1, self.boundary(self.naturalOffset() - self.itemTop(0), false)) * self.columns;
+        return .{ .index = index, .offset = @floatCast(self.naturalOffset() - self.itemTop(index)) };
     }
 
     fn visibleWindow(self: *const ListState) Window {
         if (self.item_count == 0 or self.item_height <= 0.0 or self.viewport_h <= 0.0) {
             return .{ .start = 0, .end = 0 };
         }
-        const offset: f64 = @max(0, self.scroll_offset_y) - self.itemTop(0);
+        const offset: f64 = self.naturalOffset() - self.itemTop(0);
         if (offset + self.viewport_h <= 0) return .{};
         var first = self.boundary(offset, false);
         if (self.content.gap > 0 and first < self.rowCount() and offset >= self.rowsHeight(first) + self.rowHeight(first)) first += 1;
@@ -418,7 +444,7 @@ pub const ListState = struct {
         const rule = self.viewability.?;
         const start = self.itemTop(index);
         const stop = start + self.rowHeight(index / self.columns);
-        const top: f64 = self.scroll_offset_y;
+        const top = self.naturalOffset();
         const bottom = top + self.viewport_h;
         const px = @min(stop, bottom) - @max(start, top);
         if (px <= 0) return false;
@@ -446,7 +472,7 @@ pub const ListState = struct {
         if (self.viewport_h <= 0 or self.item_count == 0) return .{};
         const h: f64 = self.viewport_h;
         const body = self.rowsHeight(self.rowCount());
-        const y = self.scroll_offset_y - self.itemTop(0);
+        const y = self.naturalOffset() - self.itemTop(0);
         var start = y - h;
         var end = y + 2 * h;
         if (end < 0 or start > body) return .{};

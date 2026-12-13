@@ -1302,6 +1302,13 @@ run_case tests/compat/ListPaced.tsx --expect-text 'Row 2' --expect-label 'cell-2
   --scroll-id 'feed 400' --expect-text 'Row 10' --expect-label 'cell-10 Item 10' --expect-absent 'Row 9' \
   --next-frame --expect-text 'Row 6' --expect-absent 'Row 13' \
   --next-frame --next-frame --expect-text 'Row 4' --expect-text 'Row 18'
+run_case tests/compat/ListInverted.tsx --viewport 300x400 --expect-offset 'log 1900' \
+  --expect-origin 'msg-0 0 1980' --expect-text 'Message 4' --expect-absent 'Message 5' --expect-text 'Starts 0' \
+  --expect-origin 'short-0 0 180' --expect-origin 'short-1 0 160' --scroll-id 'log 1500' \
+  --expect-text 'Message 20' --press-id add --expect-offset 'log 1540' --expect-text 'Message 20' \
+  --press-id new --expect-offset 'log 1540' --expect-text 'Message 20' --scroll-id 'log 1950' \
+  --expect-text 'Starts 1' --press-id jump --expect-offset 'log 1760' --press-id end --expect-offset 'log 0' \
+  --expect-text 'Message 101'
 run_case tests/compat/ListColumns.tsx --viewport 360x400 --expect-frame 'cell-1 0 0 100 60' \
   --expect-origin 'cell-1 120 0' --expect-origin 'cell-2 0 70' --expect-origin 'cell-4 0 120' \
   --press-id shrink --expect-origin 'cell-2 0 50' --expect-origin 'cell-4 0 100' \

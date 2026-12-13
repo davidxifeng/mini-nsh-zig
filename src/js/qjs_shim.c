@@ -2109,6 +2109,9 @@ static void apply_rt_prop(JSContext* ctx, NshQjsRuntime* rt, uint32_t id, const 
     } else if ((strcmp(name, "onChange") == 0 || strcmp(name, "onInputChange") == 0) && JS_IsFunction(ctx, val)) {
         register_handler(rt, id, 1, val);
         rt->cbs.listen(rt->userdata, id, 1, 1);
+    } else if (!strcmp(name,"inverted")) {
+        extern void nsh_list_inverted(void*,uint32_t,bool);
+        nsh_list_inverted(rt->userdata,id,JS_ToBool(ctx,val)>0);
     } else if (!strcmp(name,"numColumns")) {
         extern void nsh_list_columns(void*,uint32_t,uint32_t);
         double n = 1;

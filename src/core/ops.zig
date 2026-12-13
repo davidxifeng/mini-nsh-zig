@@ -1013,6 +1013,7 @@ pub const Op = union(enum) {
     list_alignment: struct { id: NodeId, bottom: bool },
     list_follow: struct { id: NodeId, threshold: ?f32, animated: bool },
     observe_list: struct { id: NodeId, item: f32, area: f32 },
+    list_inverted: struct { id: NodeId, enabled: bool },
     list_columns: struct { id: NodeId, count: u32 },
     set_list_content: struct { id: NodeId, classes: bool, value: ListContent },
     set_list_config: struct { id: NodeId, item_count: u32, item_height: f32, overscan: u32, variable: bool = false, fixed_separator: bool = false, initial_end: bool = false, initial_index: ?u32 = null, at: u32 = 0, removed: ?u32 = null, start_threshold: ?f32 = null, end_threshold: ?f32 = null },

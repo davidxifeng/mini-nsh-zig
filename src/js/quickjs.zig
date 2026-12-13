@@ -139,12 +139,13 @@ export fn nsh_scroll_zoom(userdata: ?*anyopaque, id: u32, field: u8, scale: f32,
     return true;
 }
 
-export fn nsh_scroll_to(userdata: ?*anyopaque, id: u32, by_index: bool, index: u32, position: f32, offset: f32, animated: bool) bool {
-    const target: ops.ScrollTarget = if (by_index)
-        .{ .aligned = .{ .index = index, .position = std.math.clamp(position, 0, 1), .offset = offset } }
-    else
-        .{ .pixel = offset };
-    QuickJsRuntime.fromPtr(userdata).core.pushOp(.{ .scroll_to = .{ .id = id, .target = target, .x = if (by_index) null else position, .animated = animated } }) catch return false;
+export fn nsh_scroll_to(userdata: ?*anyopaque, id: u32, mode: u8, index: u32, position: f32, offset: f32, animated: bool) bool {
+    const target: ops.ScrollTarget = switch (mode) {
+        1 => .{ .aligned = .{ .index = index, .position = std.math.clamp(position, 0, 1), .offset = offset } },
+        3 => .end,
+        else => .{ .pixel = offset },
+    };
+    QuickJsRuntime.fromPtr(userdata).core.pushOp(.{ .scroll_to = .{ .id = id, .target = target, .x = if (mode == 0) position else null, .animated = animated } }) catch return false;
     return true;
 }
 
@@ -1633,6 +1634,10 @@ pub const QuickJsRuntime = struct {
             .threshold = if (threshold >= 0) threshold else null,
             .animated = animated,
         } }) catch {};
+    }
+
+    export fn nsh_list_inverted(userdata: ?*anyopaque, id: u32, enabled: bool) void {
+        fromPtr(userdata).core.pushOp(.{ .list_inverted = .{ .id = id, .enabled = enabled } }) catch {};
     }
 
     export fn nsh_list_columns(userdata: ?*anyopaque, id: u32, count: u32) void {
