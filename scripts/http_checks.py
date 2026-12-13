@@ -78,8 +78,13 @@ def exercise(server, root):
         run(*flags, "--host-params", json.dumps(params), "--expect-text", "offline")
         assert not server.requests
         params["online"] = True
-        run(*flags, "--test-http-port", port, "--host-params", json.dumps(params),
-            "--await-text", "11000 network passed", "--await-native", "1000", "--expect-text", "network passed")
+        result = subprocess.run([binary, *flags, "--trace", "--test-http-port", port, "--host-params", json.dumps(params),
+                                 "--await-text", "11000 network passed", "--await-native", "1000", "--expect-text", "network passed"],
+                                capture_output=True, text=True, timeout=20)
+        assert result.returncode == 0, result.stderr
+        # Redirects are part of the original fetch. Refused grants and an
+        # already-aborted signal never install an in-flight listener.
+        assert "[trace] fetch_started=9 finished=9 aborted=1 listeners=0 transport_pending=0" in result.stderr, result.stderr
         assert server.aborted.wait(2)
         assert server.requests == ["/echo", "/api/deny", "/api/deny", "/api/redirect", "/api/ok",
                                    "/api/error", "/api/stream", "/api/release", "/api/big", "/api/abort"], server.requests

@@ -1,5 +1,5 @@
 // Loaded on first use. Network events arrive in batches on the engine thread.
-((forms, sockets, events) => function(transport, assetFetch, parse, uuid) {
+((forms, sockets, events) => function(transport, assetFetch, parse, uuid, trace) {
   "use strict";
   const internal = Symbol();
   const encoder = new TextEncoder();
@@ -9,12 +9,18 @@
   // Internal cancellation runs independently of synthetic abort events
   // and of listeners that call stopImmediatePropagation().
   const abortSteps = new WeakMap();
-  function onAbort(signal,fn) {
+  // Private VM counters. No retained signals or work on the response-data path.
+  const fetchStats = trace ? {started:0, finished:0, aborted:0, listeners:0} : null;
+  function onAbort(signal,fn,fetchListener = false) {
     if (!(signal instanceof AbortSignal)) throw TypeError("Expected AbortSignal");
     let steps = abortSteps.get(signal);
     if (!steps) abortSteps.set(signal,steps = new Set());
     steps.add(fn);
-    return () => steps.delete(fn);
+    if (!fetchStats || !fetchListener) return () => steps.delete(fn);
+    fetchStats.listeners++;
+    return () => {
+      if (steps.delete(fn)) fetchStats.listeners--;
+    };
   }
   const {Event,CustomEvent,EventTarget,DOMException,emit,handlers} = events(onAbort);
   class AbortSignal extends EventTarget {
@@ -137,6 +143,7 @@
   }
   function finish(entry, error) {
     pending.delete(entry.id);
+    if (fetchStats) fetchStats.finished++;
     entry.unsubscribe();
     if (entry.reject) entry.reject(error ?? TypeError("No HTTP response"));
     for (const handle of entry.streams) handle.ref.deref()?.finish(error);
@@ -472,10 +479,15 @@
       const error = transport(id,meta,body,receive);
       if (error) throw error === 4 ? denied(url) : TypeError("invalid HTTP request");
       pending.set(id,entry);
-      entry.unsubscribe = onAbort(signal, () => { transport(id); finish(entry,signal.reason); });
+      if (fetchStats) fetchStats.started++;
+      entry.unsubscribe = onAbort(signal, () => {
+        if (fetchStats) fetchStats.aborted++;
+        transport(id);
+        finish(entry,signal.reason);
+      }, true);
     });
   }
-  return {URL, URLSearchParams, FormData, ReadableStream, fetch,Headers,Request,Response,AbortController,AbortSignal,DOMException,Event,CustomEvent,EventTarget,
+  return {fetchStats, URL, URLSearchParams, FormData, ReadableStream, fetch,Headers,Request,Response,AbortController,AbortSignal,DOMException,Event,CustomEvent,EventTarget,
     get WebSocket() { return socketApi().WebSocket; },
     get socketModule() { return socketApi(); }
   };

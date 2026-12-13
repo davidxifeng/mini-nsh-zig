@@ -3255,6 +3255,7 @@ NshQjsRuntime* qjs_rt_create(const NshJsHostCallbacks* cbs, void* userdata, size
 void qjs_rt_destroy(NshQjsRuntime* rt) {
     if (!rt) return;
 #if TARGET_OS_OSX
+    trace_http(rt);
     if (rt->http) nsh_http_destroy(rt->http);
     if (rt->audio) nsh_audio_destroy(rt->audio);
 #endif

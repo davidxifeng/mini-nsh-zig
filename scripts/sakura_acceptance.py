@@ -35,9 +35,18 @@ class Target:
             env["NSH_ZIG_LIB"] = str(self.library)
         return args, dict(cwd=home, env=env)
 
-    def run(self, home, server, *steps):
+    def run(self, home, server, *steps, trace=False):
         args, opts = self.launch(home, server)
-        subprocess.run([*args, *READY, *steps], **opts, check=True, timeout=60)
+        if not trace:
+            subprocess.run([*args, *READY, *steps], **opts, check=True, timeout=60)
+            return
+        result = subprocess.run([*args, "--trace", *READY, *steps], **opts, text=True, timeout=60,
+                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        for line in result.stdout.splitlines():
+            if not line.startswith("[trace]") or "fetch_started=" in line:
+                print(line)
+        result.check_returncode()
+        return result.stdout
 
 
 def targets(root, args):
@@ -200,14 +209,15 @@ class StreamGateway(Kikyo):
 def stream(home, target, project):
     with local_gateway(StreamGateway) as server:
         configure(home, server)
-        target.run(home, server, *send("Start"), *SETTLE, "--expect-text", "Hello 🌸",
+        output = target.run(home, server, *send("Start"), *SETTLE, "--expect-text", "Hello 🌸",
                    *send("Pause"), "--await-text", "10000 Partial 桜",
                    "--press-id", "stop-button", "--expect-text", "Stopped", "--expect-no-id", "stop-button",
                    *send("Continue"), *SETTLE, "--expect-text", "Resumed 🌸",
                    *send("Break"), *SETTLE, "--expect-text-contains", "Temporary gateway failure",
                    *send("Retry"), *SETTLE, "--expect-text", "Recovered 🌸",
-                   "--expect-text", "Partial 桜", "--expect-text", "Stopped", "--expect-no-id", "stop-button")
+                   "--expect-text", "Partial 桜", "--expect-text", "Stopped", "--expect-no-id", "stop-button", trace=True)
         assert server.stopped.is_set()
+        assert "[trace] fetch_started=7 finished=7 aborted=1 listeners=0 transport_pending=0" in output
         assert [p["messages"][-1]["content"] for p in server.chats] == ["Start", "Pause", "Continue", "Break", "Retry"]
         assert all(p["stream"] and p["model"] == "local-test" for p in server.chats)
         assert [m["content"] for m in server.chats[2]["messages"] if m["role"] != "system"] == [

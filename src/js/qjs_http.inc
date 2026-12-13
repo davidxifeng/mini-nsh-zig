@@ -111,6 +111,26 @@ static JSValue js_parse_url(JSContext *ctx, JSValue self, int argc, JSValue *arg
 #endif
 }
 
+// Inspect the private factory result before destroying the VM. A successful
+// hot replacement can cancel work that was still live at this boundary.
+static void trace_http(NshQjsRuntime *rt) {
+    if (!rt->trace_native || !rt->http) return;
+    JSContext *ctx = rt->ctx;
+    JSValue stats = JS_GetPropertyStr(ctx, rt->http_api, "fetchStats");
+    if (JS_IsObject(stats)) {
+        const char *keys[] = {"started", "finished", "aborted", "listeners"};
+        uint32_t totals[4] = {0};
+        for (size_t i = 0; i < 4; ++i) {
+            JSValue value = JS_GetPropertyStr(ctx, stats, keys[i]);
+            JS_ToUint32(ctx, &totals[i], value);
+            JS_FreeValue(ctx, value);
+        }
+        fprintf(stderr, "[trace] fetch_started=%u finished=%u aborted=%u listeners=%u transport_pending=%d\n",
+                totals[0], totals[1], totals[2], totals[3], qjs_http_pending(rt));
+    }
+    JS_FreeValue(ctx, stats);
+}
+
 static JSValue js_http_global(JSContext *ctx, JSValue self, int index) {
     static const char *const names[] = {"fetch", "AbortController", "AbortSignal", "Headers", "Request", "Response", "DOMException", "URL", "URLSearchParams", "FormData", "ReadableStream", "WebSocket", "socketModule", "Event", "CustomEvent", "EventTarget"};
     NshQjsRuntime *rt = get_rt(ctx);
@@ -121,12 +141,13 @@ static JSValue js_http_global(JSContext *ctx, JSValue self, int index) {
         if (JS_IsException(factory)) return JS_EXCEPTION;
         JSValue args[] = { JS_NewCFunction(ctx, js_http, "transport", 4), js_codec(ctx, self, 6),
                            JS_NewCFunction(ctx, js_parse_url, "parseURL", 2),
-                           JS_NewCFunction(ctx, js_random_uuid, "uuid", 0) };
+                           JS_NewCFunction(ctx, js_random_uuid, "uuid", 0), JS_NewBool(ctx, rt->trace_native) };
         bool ok = true;
-        for (int i = 0; i < 4; ++i) ok &= !JS_IsException(args[i]);
-        JSValue api = ok ? JS_Call(ctx, factory, JS_UNDEFINED, 4, args) : JS_EXCEPTION;
+        const int count = sizeof(args) / sizeof(args[0]);
+        for (int i = 0; i < count; ++i) ok &= !JS_IsException(args[i]);
+        JSValue api = ok ? JS_Call(ctx, factory, JS_UNDEFINED, count, args) : JS_EXCEPTION;
         JS_FreeValue(ctx, factory);
-        for (int i = 0; i < 4; ++i) JS_FreeValue(ctx, args[i]);
+        for (int i = 0; i < count; ++i) JS_FreeValue(ctx, args[i]);
         if (JS_IsException(api)) return JS_EXCEPTION;
         rt->http_api = api;
     }
