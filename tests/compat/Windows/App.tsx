@@ -20,7 +20,7 @@ function panel() {
   </View>;
 }
 function open() {
-  const w = Window.open(panel, {id:"pop",kind:"popup",title:"Sample",closeOnBlur:true,closeOnEscape:true,
+  const w = Window.open(panel, {id:"pop",kind:"popup",title:"Sample",
     defaultSize:{width:300,height:180},level:"floating"});
   w.focus();
   w.on("close", () => closes.update(n => n + 1));

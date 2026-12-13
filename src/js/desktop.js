@@ -249,6 +249,18 @@ function setAttributes(w, patch) {
   command(w,"set",{attrs});
 }
 
+// NSH WindowAttributes::for_kind. Apply only the differences from normal
+// after checking explicit grants: each kind already grants its default level.
+const kindDefaults = {
+  normal: {},
+  dialog: {minimizable:false,closeOnEscape:true},
+  panel: {minimizable:false,level:"floating",activate:false},
+  popup: {frame:"none",resizable:false,minimizable:false,closeOnEscape:true,
+    closeOnBlur:true,level:"floating",workspaces:"all"},
+  overlay: {frame:"none",resizable:false,movable:false,minimizable:false,closable:false,
+    focusable:false,activate:false,level:"aboveDock",workspaces:"all",
+    pointerEvents:"none",transparent:true,shadow:false},
+};
 function openWindow(render, options) {
   if (typeof render !== "function" || typeof options?.id !== "string" || !options.id)
     throw TypeError("Window.open requires a component and id");
@@ -257,9 +269,10 @@ function openWindow(render, options) {
   if (existing) { existing.focus(); return existing; }
   const kind = options.kind ?? "normal";
   if (!["normal","dialog","popup","panel","overlay"].includes(kind)) throw TypeError("Invalid window kind");
-  const attrs = normalize(options);
-  if (!windowAllowed(kind, attrs.level ?? "", passes(attrs.pointerEvents)))
+  const explicit = normalize(options);
+  if (!windowAllowed(kind, explicit.level ?? "", passes(explicit.pointerEvents)))
     throw Object.assign(Error("Window access denied"),{code:"ERR_ACCESS_DENIED",permission:"windows",resource:key});
+  const attrs = {...kindDefaults[kind], ...explicit};
   const parentID = typeof options.parent === "string" ? options.parent : options.parent?.id;
   const parent = byID.get(parentID);
   if (parentID === id) observeMain();

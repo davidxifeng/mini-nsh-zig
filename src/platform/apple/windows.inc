@@ -9,13 +9,14 @@
 @interface NshScene : NSObject <NSWindowDelegate>
 @property(nonatomic,weak) NshShell *shell;
 @property(nonatomic,strong) NSWindow *window;
-@property(nonatomic,weak) NSWindow *modalParent;
+@property(nonatomic,weak) NSWindow *modalParent, *ownerWindow;
+@property(nonatomic,copy) NSString *kind;
 @property(nonatomic,strong) NSNumber *root;
 @property(nonatomic,copy) NSString *key;
 @property(nonatomic,strong) NSMutableDictionary *attrs;
 @property(nonatomic,strong) NSDictionary *last;
 @property(nonatomic,strong) NSTimer *pointerTimer;
-@property(nonatomic) BOOL shown, queued, detached;
+@property(nonatomic) BOOL shown, queued, detached, blurQueued;
 - (void)report;
 - (void)dismiss:(NSString *)reason;
 - (void)dispose;
@@ -125,6 +126,14 @@ static NSString *window_close_reason(NSWindow *window) {
     [self schedule];
     if ([_window.contentView isKindOfClass:NshHostView.class]) modal_focus((NshHostView *)_window.contentView, NO, YES);
 }
+// AppKit resigns the previous key window before announcing its successor.
+// Resolve only after that transition, including a popup opening a child.
+- (void)settleBlur:(NSWindow *)next {
+    if (_detached || !_shown || ![_attrs[@"closeOnBlur"] boolValue] ||
+        (!_shell.offscreen && !_window.visible) || next == _window) return;
+    if ([next isKindOfClass:NshScenePanel.class] && ((NshScenePanel *)next).scene.ownerWindow == _window) return;
+    [self dismiss:@"blur"];
+}
 - (void)windowDidResignKey:(NSNotification *)note {
     NshHostView *root = (NshHostView *)_window.contentView;
     if ([root isKindOfClass:NshHostView.class]) {
@@ -132,7 +141,15 @@ static NSString *window_close_reason(NSWindow *window) {
         cancel_touch(root.surfacePtr, root);
     }
     [self schedule];
-    if (_shown && [_attrs[@"closeOnBlur"] boolValue]) [self dismiss:@"blur"];
+    if (_shown && !_blurQueued && [_attrs[@"closeOnBlur"] boolValue]) {
+        _blurQueued = YES;
+        __weak NshScene *weak = self;
+        dispatch_async(dispatch_get_main_queue(), ^{
+            NshScene *scene = weak;
+            scene.blurQueued = NO;
+            [scene settleBlur:NSApp.keyWindow];
+        });
+    }
 }
 - (void)windowDidResize:(NSNotification *)note { [self schedule]; }
 - (void)windowDidMove:(NSNotification *)note { [self schedule]; }
@@ -166,6 +183,21 @@ static NSString *window_close_reason(NSWindow *window) {
     BOOL ignore = hit == nil || hit == root;
     if (_window.ignoresMouseEvents != ignore) _window.ignoresMouseEvents = ignore;
 }
+- (void)syncPointerTimer {
+    if (_shell.offscreen) return;
+    if (!_shown || ![_attrs[@"pointerEvents"] isEqual:@"box-none"]) {
+        [_pointerTimer invalidate];
+        _pointerTimer = nil;
+        return;
+    }
+    if (_pointerTimer) return;
+    // Click-through windows otherwise stop receiving mouse movement.
+    __weak NshScene *weak = self;
+    _pointerTimer = [NSTimer scheduledTimerWithTimeInterval:1.0/30 repeats:YES block:^(NSTimer *timer) {
+        [weak updatePointer];
+    }];
+    [self updatePointer];
+}
 - (void)apply:(NSDictionary *)patch {
     [_attrs addEntriesFromDictionary:patch];
     NSWindow *w = _window;
@@ -183,18 +215,8 @@ static NSString *window_close_reason(NSWindow *window) {
     if (patch[@"maxSize"]) w.contentMaxSize = sceneFrame(@{@"size":patch[@"maxSize"]}).size;
     if (_shell.offscreen) return;
     if (patch[@"pointerEvents"]) {
-        [_pointerTimer invalidate];
-        _pointerTimer = nil;
         w.ignoresMouseEvents = [patch[@"pointerEvents"] isEqual:@"none"];
-        if ([patch[@"pointerEvents"] isEqual:@"box-none"]) {
-            // AppKit normally stops delivering mouse movement to click-through
-            // windows. Sample only this opt-in mode, including over other apps.
-            __weak NshScene *weak = self;
-            _pointerTimer = [NSTimer scheduledTimerWithTimeInterval:1.0/30 repeats:YES block:^(NSTimer *timer) {
-                [weak updatePointer];
-            }];
-            [self updatePointer];
-        }
+        [self syncPointerTimer];
     }
     if (patch[@"level"]) {
         NSString *level = patch[@"level"];
@@ -209,13 +231,19 @@ static NSString *window_close_reason(NSWindow *window) {
             : NSWindowCollectionBehaviorDefault;
     }
     NSWindowStyleMask style = w.styleMask;
-    if (patch[@"frame"]) {
-        if ([patch[@"frame"] isEqual:@"none"]) style &= ~(NSWindowStyleMaskTitled|NSWindowStyleMaskClosable|NSWindowStyleMaskMiniaturizable);
-        else style |= NSWindowStyleMaskTitled;
+    if (patch[@"activate"] && ([_kind isEqual:@"panel"] || [_kind isEqual:@"overlay"])) {
+        if ([patch[@"activate"] boolValue]) style &= ~NSWindowStyleMaskNonactivatingPanel;
+        else style |= NSWindowStyleMaskNonactivatingPanel;
+    }
+    if (patch[@"frame"] || patch[@"closable"] || patch[@"minimizable"]) {
+        style &= ~(NSWindowStyleMaskTitled|NSWindowStyleMaskClosable|NSWindowStyleMaskMiniaturizable);
+        if (![_attrs[@"frame"] isEqual:@"none"]) {
+            style |= NSWindowStyleMaskTitled;
+            if (![_attrs[@"closable"] isEqual:@NO]) style |= NSWindowStyleMaskClosable;
+            if (![_attrs[@"minimizable"] isEqual:@NO]) style |= NSWindowStyleMaskMiniaturizable;
+        }
     }
     if (patch[@"resizable"]) style = [patch[@"resizable"] boolValue] ? style | NSWindowStyleMaskResizable : style & ~NSWindowStyleMaskResizable;
-    if (patch[@"closable"]) style = [patch[@"closable"] boolValue] ? style | NSWindowStyleMaskClosable : style & ~NSWindowStyleMaskClosable;
-    if (patch[@"minimizable"]) style = [patch[@"minimizable"] boolValue] ? style | NSWindowStyleMaskMiniaturizable : style & ~NSWindowStyleMaskMiniaturizable;
     if (patch[@"barHeight"]) {
         BOOL hidden = [patch[@"barHeight"] doubleValue] > 0;
         style = hidden ? style | NSWindowStyleMaskFullSizeContentView : style & ~NSWindowStyleMaskFullSizeContentView;
@@ -233,10 +261,12 @@ static NSString *window_close_reason(NSWindow *window) {
     else if ([action isEqual:@"center"]) [w center];
     else if ([action isEqual:@"hide"]) {
         _shown = NO;
+        [self syncPointerTimer];
         if (live && w.sheetParent) [w.sheetParent endSheet:w];
         if (live) [w orderOut:nil];
     } else if ([action isEqual:@"show"] || [action isEqual:@"focus"]) {
         _shown = YES;
+        [self syncPointerTimer];
         if (live) {
             if (w.miniaturized) [w deminiaturize:nil];
             if (_modalParent) {
@@ -304,16 +334,24 @@ static void scene_command(NshShell *shell, NshMacSurface *surface, NSDictionary 
     NshHostView *view = surface->views[root];
     if (!view || scene || view.window) return; // open and close can share a commit
     NSRect frame = sceneFrame(cmd[@"bounds"]);
-    BOOL popup = [cmd[@"kind"] isEqual:@"popup"] || [cmd[@"kind"] isEqual:@"overlay"];
+    NSString *kind = cmd[@"kind"];
+    BOOL popup = [kind isEqual:@"popup"];
     NSDictionary *attrs = cmd[@"attrs"];
     NSWindowStyleMask style = NSWindowStyleMaskBorderless;
-    if (!shell.offscreen && !popup && ![attrs[@"frame"] isEqual:@"none"])
-        style = NSWindowStyleMaskTitled | NSWindowStyleMaskClosable | NSWindowStyleMaskMiniaturizable | NSWindowStyleMaskResizable;
-    if (shell.offscreen || [attrs[@"focusable"] isEqual:@NO]) style |= NSWindowStyleMaskNonactivatingPanel;
+    BOOL titled = ![attrs[@"frame"] isEqual:@"none"];
+    if (!shell.offscreen) {
+        if (titled) {
+            style |= NSWindowStyleMaskTitled | NSWindowStyleMaskClosable | NSWindowStyleMaskMiniaturizable;
+            if ([kind isEqual:@"panel"]) style |= NSWindowStyleMaskUtilityWindow;
+        }
+        if (![attrs[@"resizable"] isEqual:@NO]) style |= NSWindowStyleMaskResizable;
+    }
+    if (shell.offscreen || popup || (([kind isEqual:@"panel"] || [kind isEqual:@"overlay"]) &&
+        [attrs[@"activate"] isEqual:@NO])) style |= NSWindowStyleMaskNonactivatingPanel;
     NshScenePanel *panel = [[NshScenePanel alloc] initWithContentRect:frame styleMask:style backing:NSBackingStoreBuffered defer:NO];
     panel.appearance = surface->window.appearance;
     panel.releasedWhenClosed = NO;
-    if (shell.offscreen) panel.testTitled = !popup && ![attrs[@"frame"] isEqual:@"none"];
+    if (shell.offscreen) panel.testTitled = titled;
     panel.hidesOnDeactivate = NO;
     panel.ignoresMouseEvents = shell.offscreen;
     panel.becomesKeyOnlyIfNeeded = [attrs[@"focusable"] isEqual:@NO];
@@ -323,15 +361,16 @@ static void scene_command(NshShell *shell, NshMacSurface *surface, NSDictionary 
     scene.root = root;
     scene.shown = YES;
     scene.key = cmd[@"key"];
+    scene.kind = kind;
     scene.attrs = [NSMutableDictionary new];
     shell.scenes[root] = scene;
     panel.scene = scene;
     view.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
     panel.contentView = view;
-    if (popup && !shell.offscreen) panel.level = NSFloatingWindowLevel;
     [scene apply:attrs];
     [panel setContentSize:frame.size];
     NSWindow *parent = [cmd[@"parent"] unsignedIntValue] == 1 ? surface->window : shell.scenes[cmd[@"parent"]].window;
+    scene.ownerWindow = parent;
     if ([cmd[@"modal"] boolValue]) scene.modalParent = parent;
     if ([cmd[@"center"] boolValue]) {
         if (parent) [panel setFrameOrigin:NSMakePoint(NSMidX(parent.frame)-NSWidth(panel.frame)/2,NSMidY(parent.frame)-NSHeight(panel.frame)/2)];

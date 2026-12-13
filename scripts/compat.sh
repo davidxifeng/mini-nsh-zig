@@ -1195,6 +1195,7 @@ run_case tests/compat/Windows/App.tsx --viewport 800x600 --press Open \
   --press Hide --expect-desktop '{"window":"pop","shown":false}' --expect-absent Increment \
   --press Show --expect-desktop '{"window":"pop","shown":true}' --expect-text Increment \
   --press "Child window" --expect-desktop '{"windows":2}' --expect-text Child \
+  --desktop-event '{"window":"pop","event":"blur","to":"nested"}' --expect-desktop '{"windows":2}' \
   --desktop-event '{"window":"pop","event":"escape"}' --expect-desktop '{"windows":0}' \
   --expect-absent Child --expect-text "1/1/1" --press Recover --expect-desktop '{"windows":1}' \
   --desktop-event '{"window":"pop","event":"blur"}' --expect-text "1/2/2" \

@@ -313,7 +313,15 @@ uint8_t macos_shell_test(void **owner, NshMacSurface *s, const NshMacRequest *ct
         if (emit) {
             if ([test[@"event"] isEqual:@"closePress"]) [found pressClose:reason];
             else if ([test[@"event"] isEqual:@"escape"] && [found.attrs[@"closeOnEscape"] boolValue]) [found dismiss:@"escape"];
-            else if ([test[@"event"] isEqual:@"blur"] && [found.attrs[@"closeOnBlur"] boolValue]) [found dismiss:@"blur"];
+            else if ([test[@"event"] isEqual:@"blur"]) {
+                NSWindow *next = nil;
+                if (test[@"to"]) {
+                    for (NshScene *candidate in shell.scenes.objectEnumerator)
+                        if ([candidate.key isEqual:test[@"to"]]) next = candidate.window;
+                    if (!next) return 0;
+                }
+                [found settleBlur:next];
+            }
             else return 0;
             return before == shell.sent ? 1 : 2;
         }
