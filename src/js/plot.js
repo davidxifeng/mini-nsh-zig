@@ -140,6 +140,7 @@ export function Plot(props) {
   const root=createView(),size=signal(),marks=signal([]);
   const rows=computed(()=>props.data??[]);
   const p={size,marks,rows,props,xValues:computed(()=>column(rows(),props.x)),hover:signal(null)};
+  p.appear=appear(p);
   p.layout=computed(()=>size() && project(p,size(),marks()));
   for (const k of ["style","testID","focusStyle","accessibilityLabel","accessibilityValue"]) {
     if (k in props) bindProp(root,k,()=>props[k]);
@@ -272,6 +273,13 @@ function series(props,area) {
     if (!points) return;
     const style=paintOf(mark),curve=props.curve==="linear"?1:props.curve==="stepAfter"?2:0;
     ctx.beginPath();
+    const progress=growth(mark,0,1);
+    if (progress) {
+      const lead=s.x.reverse?s.width+8:-8;
+      const edge=s.x.reverse?progress.mul(-s.width).add(s.width):progress.mul(s.width);
+      ctx.moveTo(lead,-8);ctx.lineTo(edge,-8);ctx.lineTo(edge,s.height+8);
+      ctx.lineTo(lead,s.height+8);ctx.closePath();ctx.clip();ctx.beginPath();
+    }
     ops.plotTrace(points.samples.buffer,curve,area,pixelRatio());
     if (area) {
       const bg=paintStyle(props.backgroundClass,props.backgroundStyle);
@@ -313,6 +321,13 @@ export function Bar(props) {
       if (!rect) continue;
       ctx.beginPath();
       if (opacity) ctx.globalAlpha=opacity(i);
+      const q=growth(mark,i,m.values.length);
+      if (q) {
+        const data=s.positions.get(mark),axis=s.across?s.x:s[m.axis],v=axis.tick(data.v[i]),a=axis.tick(data.base[i]);
+        const length=s.across?2:3,at=s.across?0:1;
+        rect[length]=q.mul(rect[length]);
+        if (v<a) rect[at]=q.mul(v-a).add(a);
+      }
       rounded(ctx,...rect,props.cornerRadii);
       fill(ctx,style,m.colors?.[i],bg,rect);
       stroke(ctx,style,m.colors?.[i],"none");
@@ -447,8 +462,9 @@ function radial(props,pie) {
   if (pie) effect(()=>hovered.set(p.hover()??-1));
   const drawing=canvas(mark,(ctx,m,s)=>{
     const style=paintOf(mark),r=ring(props,s),anim=moving(),poses=next().poses;
+    const sweep=growth(mark,0,1),zero=props.startAngle??0;
     for (const [i,to] of poses) {
-      const from=anim?.previous.get(i)??to;
+      const from=sweep?[zero,zero,to[2],to[3]]:anim?.previous.get(i)??to;
       let lift,paint=style;
       if (pie) {
         const cls=partClass(props.sliceClass,s.rows[i],i);
@@ -456,7 +472,7 @@ function radial(props,pie) {
         if (props.hoverLift) lift=hovered.interpolate({inputRange:[i-1,i,i+1],outputRange:[0,props.hoverLift,0],extrapolate:"clamp"});
         if (props.hoverDim) ctx.globalAlpha=hoverAlpha(hovered,i,1-props.hoverDim);
       }
-      if (!drawSector(ctx,r,from,to,props,lift,from===to?null:progress)) continue;
+      if (!drawSector(ctx,r,from,to,props,lift,from===to?null:sweep??progress)) continue;
       fill(ctx,paint,m.colors?.[i]);
       stroke(ctx,paint,m.colors?.[i],"none");
     }
@@ -972,8 +988,9 @@ export function Rule(props) {
       if (!Number.isFinite(c)) continue;
       if (opacity) ctx.globalAlpha=opacity(i);
       ctx.beginPath();
-      if (s.across) {ctx.moveTo(a,c);ctx.lineTo(b,c);}
-      else {ctx.moveTo(c,a);ctx.lineTo(c,b);}
+      const q=growth(mark,i,m.values.length),end=q?q.mul(b-a).add(a):b;
+      if (s.across) {ctx.moveTo(a,c);ctx.lineTo(end,c);}
+      else {ctx.moveTo(c,a);ctx.lineTo(c,end);}
       stroke(ctx,style,m.colors?.[i]);
     }
   });
@@ -1027,7 +1044,8 @@ export function Dot(props) {
     for (const d of geometry().drawn) {
       ctx.beginPath();
       if (opacity) ctx.globalAlpha=opacity(d.i);
-      ctx.arc(d.x,d.y,d.r,0,tau);
+      const q=growth(mark,d.i,m.values.length);
+      ctx.arc(d.x,d.y,q?q.mul(d.r):d.r,0,tau);
       fill(ctx,style,m.colors?.[d.i]);
       stroke(ctx,style,m.colors?.[d.i],"none");
     }
@@ -1158,7 +1176,9 @@ export function Cell(props) {
     for (const v of cells) {
       if (opacity) ctx.globalAlpha=opacity(v.i);
       ctx.beginPath();
-      rounded(ctx,v.x-width/2,v.y-height/2,width,height,props.cornerRadii);
+      const q=growth(mark,v.i,s.rows.length);
+      if (q) rounded(ctx,q.mul(-width/2).add(v.x),q.mul(-height/2).add(v.y),q.mul(width),q.mul(height),props.cornerRadii);
+      else rounded(ctx,v.x-width/2,v.y-height/2,width,height,props.cornerRadii);
       fill(ctx,style,v.color);
       stroke(ctx,style,v.color,"none");
     }
@@ -1297,4 +1317,64 @@ export function RadialLine(props) {
     stroke(ctx,style);
   });
   return "dot" in props?pointDots(props,drawing,()=>geometry()?.positions??[]):drawing;
+}
+
+const appearanceScope=context(null);
+export function PlotAppearScope(props) {
+  const root=createView();
+  for (const key of ["style","class","testID"]) if (key in props) bindProp(root,key,()=>props[key]);
+  const id=computed(()=>props.id);
+  const memory=computed(()=>({id:id(),finished:new Set(),replaces:new Map()}));
+  child(root,()=>appearanceScope.Provider({value:memory,get children(){return props.children;}}),true);
+  return root;
+}
+function appear(p) {
+  if (!("appearGeneration" in p.props)) return;
+  const scope=appearanceScope(),time=createAnimatedValue(1),current=signal(null);
+  const sized=computed(()=>!!p.size());
+  let last,held,live=true,epoch=0;
+  cleanup(()=>{live=false;});
+  effect(()=>{
+    const generation=p.props.appearGeneration;
+    if (!sized()) return;
+    const memory=scope?.(),id=++epoch;
+    if (last!==memory) {last=memory;held=undefined;}
+    const seen=memory?.finished.has(generation);
+    function finish() {
+      if (!memory || generation==null) return;
+      const replaced=memory.replaces.get(generation);
+      memory.replaces.delete(generation);
+      if (replaced!==generation) memory.finished.delete(replaced);
+      if (held!==generation) memory.finished.delete(held);
+      held=generation;
+      memory.finished.add(generation);
+    }
+    const timing=untracked(()=>p.props.motion?.appear);
+    if (generation==null || seen || !timing?.duration || reduceMotion()) {
+      time.set(1);
+      current.set(null);
+      if (seen) held=generation;
+      else finish();
+      return;
+    }
+    if (held!=null && memory) memory.replaces.set(generation,held);
+    const state={time,easing:timing.easing??"easeInOut",finished:false};
+    time.set(0);
+    current.set(state);
+    time.timing(1,{...timing,easing:"linear"}).then(result=>{
+      if (!live || epoch!==id || !result.finished) return;
+      // Keep the final recording until the next data or geometry change.
+      // Completion itself needs no second traversal of the series.
+      state.finished=true;
+      finish();
+    });
+  });
+  return current;
+}
+function growth(mark,index,n) {
+  const a=mark.p.appear?.();
+  if (!a || a.finished) return;
+  const spread=n>1?clamp(mark.props.stagger??0,0,.95):0;
+  const start=n>1?spread*index/(n-1):0;
+  return a.time.interpolate({inputRange:[start,start+1-spread],outputRange:[0,1],extrapolate:"clamp",easing:a.easing});
 }

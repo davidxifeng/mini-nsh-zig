@@ -1663,11 +1663,16 @@ declare module "nsh/base/plot" {
     strokeLinecap?:"butt"|"round"|"square"; strokeLinejoin?:"miter"|"round"|"bevel";
   }
   export interface MarkProps { testID?:string; class?:string; className?:string; style?:PaintStyle; }
+  export type AppearKey = string | number;
+  export interface PlotAppearScopeProps extends Pick<ViewProps,"testID"|"class"|"style"|"children"> {
+    id?:AppearKey;
+  }
+  export function PlotAppearScope(props:PlotAppearScopeProps):JSX.Element;
   export interface PlotProps<D = any> extends MarkProps {
     data:readonly D[]; x?:RowAccessor<D>; y?:RowAccessor<D>;
     xScale?:Scale; yScale?:Scale; y2Scale?:LinearScale; alignTicks?:boolean; colorScale?:ColorScale;
     interactive?:boolean; accessibilityLabel?:string; accessibilityValue?:ViewProps["accessibilityValue"];
-    focusStyle?:Style; motion?:PlotMotion; appearGeneration?:number|string;
+    focusStyle?:Style; motion?:PlotMotion; appearGeneration?:AppearKey;
     crossLineClass?:string; crossLineStyle?:Style; dotClass?:string; dotStyle?:Style;
     tooltipContent?:JSX.Element; tooltipPlacement?:"pointer"|"top"; tooltipOffset?:number;
     onHoverChange?:(event:{index:number|null})=>void; children?:JSX.Element;

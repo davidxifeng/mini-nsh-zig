@@ -1290,6 +1290,11 @@ run_case tests/compat/SizeLimits.tsx --viewport 800x400 \
   --expect-frame "percent 0 100 624 32" --expect-frame "named 0 132 448 32" \
   --expect-frame "toggle 0 164 640 32" --press-id toggle --expect-frame "toggle 0 164 800 10" \
   --expect-frame "restore 0 174 96 32"
+run_case tests/compat/PlotAppear.tsx --expect-drawing 'series clip' --expect-animated 'series slot.0 0' \
+  --advance-ms 50 --expect-animated 'series slot.0 50' --press-id toggle --press-id toggle \
+  --expect-animated 'series slot.0 0' --sample-animated 'series slot.0 100' --press-id toggle --press-id toggle \
+  --expect-no-drawing 'series clip' --press-id forget --expect-animated 'series slot.0 0' \
+  --reduce-motion on --expect-no-drawing 'series clip'
 run_case tests/compat/PlotAxes.tsx --expect-drawing 'prices moveTo 50 86' --expect-drawing 'prices lineTo 150 18.5' \
   --expect-drawing 'grid moveTo 0 27.5' --expect-text 'price 10' --expect-text 'price 30' \
   --expect-text '−1,500' --expect-absent '−2,000' --expect-frame 'parent:parent:parent:text:"1,500" 0 -5 0 200' \

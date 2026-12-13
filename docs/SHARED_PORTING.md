@@ -453,3 +453,7 @@ RadialGrid and RadialLine use the polar convention, wrapped tangents and nearest
 ### Long animations in scripted replay
 
 nsh-testing/src/headless/mod.rs uses a two-second SETTLE budget for a step while timers and animations can continue. A shared animated assertion now uses --sample-animated to run the native graph for at most 120 frames at 16,667 μs before comparing the bound value. It never advances until the expected value appears. --expect-animated still reads immediately and --settled-animated still requires completion. Canvas.tsx checks the midpoint of a four-second timing followed by completion. Both core motion scripts and base-popups still pass with this timing.
+
+### First appearance and generation ownership
+
+PlotAppearScope stores completed generations in its owner. Replacing the scope ID drops the history and an interrupted animation cannot complete a newer generation. PlotAppear.tsx checks remount and reset through both loaders. As in nsh-base plot, each plot starts one clock after measurement, shares it between marks and records interpolated clip, size, sweep or endpoint commands. Completion keeps the recording until a change requires a redraw. Reduced motion bypasses the clock. The reduced upstream script including actions 357–380 passed with treemap and Sankey omitted.
