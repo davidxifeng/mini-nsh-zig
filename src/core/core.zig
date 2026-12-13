@@ -1318,7 +1318,8 @@ pub const Core = struct {
                 if (slot.*) |*lnode| {
                     if (lnode.tag == .list) {
                         if (lnode.list_state) |ls| {
-                            const avail_w = ls.viewport_w;
+                            const avail_w = ls.cellWidth();
+                            var measure_grid = false;
                             for (ls.cells.items) |*cell| {
                                 if (cell.bound_index != null and cell.node_id != 0 and cell.dirty) {
                                     cell.dirty = false;
@@ -1333,12 +1334,16 @@ pub const Core = struct {
                                         self.taffy.computeLayout(cnode.taffy_id, avail_w, ls.item_height, &mctx, measureNode);
                                         if (ls.variable or ls.fixed_separator) {
                                             const height = self.taffy.getLayout(cnode.taffy_id).h;
-                                            try ls.setMeasured(self.alloc, cell.bound_index.?, height);
+                                            if (ls.columns > 1) {
+                                                cell.extent = height;
+                                                measure_grid = true;
+                                            } else try ls.setMeasured(self.alloc, cell.bound_index.?, height);
                                         }
                                         list_cell_layouts += 1;
                                     }
                                 }
                             }
+                            if (measure_grid) try ls.measureGrid(self.alloc);
                             // Measured heights may expose another row in this batch.
                             try self.settleList(lnode.id, ls);
                             self.deferred_rows += ls.deferredRows();
@@ -2344,6 +2349,12 @@ pub const Core = struct {
                     self.list_cells_dirty = true;
                 }
             },
+            .list_columns => |cmd| {
+                const node = self.getNodeMut(cmd.id) orelse return;
+                const ls = node.list_state orelse return;
+                ls.setColumns(cmd.count);
+                self.list_cells_dirty = true;
+            },
             .set_list_config => |lc| {
                 const node = self.getNodeMut(lc.id) orelse return;
                 if (node.list_state) |ls| {
@@ -3129,7 +3140,7 @@ pub const Core = struct {
                             text_engine,
                             items,
                             owned_strings,
-                            .{ .x = pad_l, .y = placed_y },
+                            .{ .x = pad_l + ls.columnStart(bidx), .y = placed_y },
                             no_trans,
                         );
                     }

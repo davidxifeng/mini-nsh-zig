@@ -18,6 +18,7 @@ pub const ListCell = struct {
     slot_id: u32,
     node_id: ops.NodeId = 0,
     bound_index: ?u32 = null,
+    extent: f32 = 0,
     last_bound_index: ?u32 = null,
     dirty: bool = true,
     just_repositioned: bool = false,
@@ -60,6 +61,9 @@ pub const ListState = struct {
     budget: u32 = 0,
     occupied: std.ArrayList(bool) = .empty,
     item_count: u32 = 0,
+    columns: u32 = 1,
+    column_anchor: ?u32 = null,
+    measured_rows: std.ArrayList(f32) = .empty,
     variable: bool = false,
     fixed_separator: bool = false,
     separator_height: f32 = 0,
@@ -87,13 +91,64 @@ pub const ListState = struct {
     viewport_h: f32 = 0.0,
     cells: std.ArrayList(ListCell) = .empty,
 
+    fn rowCount(self: *const ListState) u32 {
+        if (self.columns == 1) return self.item_count;
+        return if (self.item_count == 0) 0 else 1 + (self.item_count - 1) / self.columns;
+    }
+
+    pub fn cellWidth(self: *const ListState) f32 {
+        if (self.columns == 1) return self.viewport_w;
+        const n: f32 = @floatFromInt(self.columns);
+        return @max(0, (self.viewport_w - self.content.cross_gap * (n - 1)) / n);
+    }
+
+    pub fn columnStart(self: *const ListState, index: u32) f32 {
+        if (self.columns == 1) return 0;
+        return @as(f32, @floatFromInt(index % self.columns)) * (self.cellWidth() + self.content.cross_gap);
+    }
+
+    pub fn setColumns(self: *ListState, count: u32) void {
+        const columns = @max(1, count);
+        if (columns == self.columns) return;
+        if (self.initial == null) if (self.position()) |pos| {
+            var anchor = pos;
+            if (self.column_anchor) |kept| {
+                if (kept < self.item_count and kept / self.columns == pos.index / self.columns) anchor.index = kept;
+            }
+            self.column_anchor = anchor.index;
+            self.initial = .{ .anchor = anchor };
+        };
+        self.columns = columns;
+        self.prefetched = .{};
+        self.deltas.clearRetainingCapacity();
+        self.markAllDirty();
+    }
+
+    // Aggregate only rows in the recycled pool. Recompute a row maximum
+    // even when the old tallest item shrinks. No per-source-item array.
+    pub fn measureGrid(self: *ListState, alloc: std.mem.Allocator) !void {
+        if (self.window.end <= self.window.start) return;
+        const first = self.window.start / self.columns;
+        const count = 1 + (self.window.end - 1) / self.columns - first;
+        try self.measured_rows.resize(alloc, count);
+        @memset(self.measured_rows.items, 0);
+        for (self.cells.items) |cell| {
+            const row = (cell.bound_index orelse continue) / self.columns;
+            const slot = &self.measured_rows.items[row - first];
+            slot.* = @max(slot.*, cell.extent);
+        }
+        for (self.measured_rows.items, first..) |height, row| {
+            try self.setMeasured(alloc, @intCast(row), height);
+        }
+    }
+
     pub fn setContent(self: *ListState, classes: bool, value: ops.ListContent) bool {
         const d = &self.declarations;
         if (classes) d.classes = value else d.style = value;
         const next = ops.ListContent.resolve(d.classes, d.style);
         if (std.meta.eql(self.content, next)) return false;
         self.keepPosition();
-        if (self.content.align_items != next.align_items) {
+        if (self.content.align_items != next.align_items or self.content.cross_gap != next.cross_gap) {
             self.markAllDirty();
             self.deltas.clearRetainingCapacity();
         }
@@ -104,6 +159,7 @@ pub const ListState = struct {
     pub fn deinit(self: *ListState, alloc: std.mem.Allocator) void {
         self.deltas.deinit(alloc);
         self.occupied.deinit(alloc);
+        self.measured_rows.deinit(alloc);
         self.cells.deinit(alloc);
     }
 
@@ -112,7 +168,7 @@ pub const ListState = struct {
     pub fn rowTop(self: *const ListState, index: u32) f64 {
         var total = @as(f64, @floatFromInt(index)) * self.item_height;
         if (self.fixed_separator) {
-            return total + @as(f64, @floatFromInt(@min(index, self.item_count -| 1))) * self.separator_height;
+            return total + @as(f64, @floatFromInt(@min(index, self.rowCount() -| 1))) * self.separator_height;
         }
         if (!self.variable or self.deltas.count() == 0) return total;
         var i = index;
@@ -123,18 +179,18 @@ pub const ListState = struct {
     pub fn setMeasured(self: *ListState, alloc: std.mem.Allocator, index: u32, height: f32) !void {
         // One uniform divider per gap, including gaps outside the measured
         // window. Appending a row adds a gap after the previous last row.
-        if (self.fixed_separator and index + 1 < self.item_count and std.math.isFinite(height)) {
+        if (self.fixed_separator and index + 1 < self.rowCount() and std.math.isFinite(height)) {
             const next = @max(0, height - self.item_height);
             if (self.separator_height != next) self.keepPosition();
             self.separator_height = next;
             return;
         }
-        if (!self.variable or index >= self.item_count or !std.math.isFinite(height) or height <= 0) return;
+        if (!self.variable or index >= self.rowCount() or !std.math.isFinite(height) or height <= 0) return;
         const delta = height - (self.rowTop(index + 1) - self.rowTop(index));
         if (delta == 0) return;
         self.keepPosition();
         var i = index + 1;
-        while (i != 0 and i <= self.item_count) : (i +%= i & (0 -% i)) {
+        while (i != 0 and i <= self.rowCount()) : (i +%= i & (0 -% i)) {
             const entry = try self.deltas.getOrPut(alloc, i);
             if (!entry.found_existing) entry.value_ptr.* = 0;
             entry.value_ptr.* += delta;
@@ -143,22 +199,22 @@ pub const ListState = struct {
 
     // Count complete rows at y, or strictly before y at a half-open end.
     fn boundary(self: *const ListState, y: f64, strict: bool) u32 {
-        if (self.item_count == 0 or y <= 0) return 0;
+        if (self.rowCount() == 0 or y <= 0) return 0;
         const stride = @as(f64, self.item_height) + self.separator_height + self.content.gap;
         if (self.content.gap > 0 or self.fixed_separator) {
-            const bottom = self.rowsHeight(self.item_count);
-            if (if (strict) y > bottom else y >= bottom) return self.item_count;
+            const bottom = self.rowsHeight(self.rowCount());
+            if (if (strict) y > bottom else y >= bottom) return self.rowCount();
         }
         if (self.deltas.count() == 0) {
             const n = if (strict) @ceil(y / stride) - 1 else @floor(y / stride);
-            return @intFromFloat(@min(@as(f64, @floatFromInt(self.item_count)), n));
+            return @intFromFloat(@min(@as(f64, @floatFromInt(self.rowCount())), n));
         }
         var i: u32 = 0;
         var sum: f64 = 0;
-        var bit: u32 = @as(u32, 1) << @intCast(31 - @clz(self.item_count));
+        var bit: u32 = @as(u32, 1) << @intCast(31 - @clz(self.rowCount()));
         while (bit != 0) : (bit >>= 1) {
             const next = i | bit;
-            if (next > self.item_count) continue;
+            if (next > self.rowCount()) continue;
             const candidate = sum + @as(f64, @floatFromInt(bit)) * stride + (self.deltas.get(next) orelse 0);
             if (candidate < y or (!strict and candidate == y)) {
                 i = next;
@@ -172,12 +228,13 @@ pub const ListState = struct {
     // measured suffix into each new ancestor without visiting every row.
     fn extend(self: *ListState, alloc: std.mem.Allocator, count: u32) !void {
         if (self.deltas.count() != 0) {
-            var parent = self.item_count;
+            const rows = if (count == 0) 0 else 1 + (count - 1) / self.columns;
+            var parent = self.rowCount();
             var i = parent;
             var carry: f64 = 0;
             while (parent != 0) {
                 parent +%= parent & (0 -% parent);
-                if (parent == 0 or parent > count) break;
+                if (parent == 0 or parent > rows) break;
                 const first = parent & (parent - 1);
                 while (i > first) : (i &= i - 1) carry += self.deltas.get(i) orelse 0;
                 if (carry != 0) try self.deltas.put(alloc, parent, carry);
@@ -189,7 +246,11 @@ pub const ListState = struct {
     pub fn splice(self: *ListState, alloc: std.mem.Allocator, at: u32, removed: u32, count: u32) !void {
         std.debug.assert(at <= self.item_count and removed <= self.item_count - at and count >= self.item_count - removed);
         self.prefetched = .{};
-        if (at == self.item_count) return self.extend(alloc, count);
+        if (at == self.item_count and (self.columns == 1 or self.item_count % self.columns == 0)) return self.extend(alloc, count);
+        if (self.columns > 1) {
+            self.deltas.clearRetainingCapacity();
+            self.markAllDirty();
+        }
         const inserted = count - (self.item_count - removed);
         const after = at + removed;
         const anchor = if (self.initial) |cmd| switch (cmd) {
@@ -231,7 +292,7 @@ pub const ListState = struct {
     // Keep gaps out of the measured height tree. A spacing change never
     // invalidates the sparse measurements and there is no trailing gap.
     fn rowsHeight(self: *const ListState, index: u32) f64 {
-        return self.rowTop(index) + @as(f64, @floatFromInt(@min(index, self.item_count -| 1))) * self.content.gap;
+        return self.rowTop(index) + @as(f64, @floatFromInt(@min(index, self.rowCount() -| 1))) * self.content.gap;
     }
 
     fn rowHeight(self: *const ListState, index: u32) f64 {
@@ -239,7 +300,7 @@ pub const ListState = struct {
     }
 
     pub fn itemTop(self: *const ListState, index: u32) f64 {
-        return self.leading + self.content.padding.top + self.extras.get(.header).height + self.rowsHeight(index);
+        return self.leading + self.content.padding.top + self.extras.get(.header).height + self.rowsHeight(if (index >= self.item_count) self.rowCount() else index / self.columns);
     }
 
     pub fn footerTop(self: *const ListState) f64 {
@@ -315,7 +376,7 @@ pub const ListState = struct {
                 if (self.item_count == 0) break :blk 0;
                 const index = @min(a.index, self.item_count - 1);
                 const top = self.itemTop(index);
-                const height = self.rowHeight(index);
+                const height = self.rowHeight(index / self.columns);
                 break :blk top - (self.viewport_h - height) * a.position - a.offset;
             },
             .anchor => |a| self.itemTop(@min(a.index, self.item_count)) + a.offset,
@@ -331,7 +392,7 @@ pub const ListState = struct {
 
     pub fn position(self: *const ListState) ?ops.ScrollAnchor {
         if (self.item_count == 0 or self.viewport_h <= 0) return null;
-        const index = @min(self.item_count - 1, self.boundary(self.scroll_offset_y - self.itemTop(0), false));
+        const index = @min(self.rowCount() - 1, self.boundary(self.scroll_offset_y - self.itemTop(0), false)) * self.columns;
         return .{ .index = index, .offset = @floatCast(self.scroll_offset_y - self.itemTop(index)) };
     }
 
@@ -342,9 +403,13 @@ pub const ListState = struct {
         const offset: f64 = @max(0, self.scroll_offset_y) - self.itemTop(0);
         if (offset + self.viewport_h <= 0) return .{};
         var first = self.boundary(offset, false);
-        if (self.content.gap > 0 and first < self.item_count and offset >= self.rowsHeight(first) + self.rowHeight(first)) first += 1;
+        if (self.content.gap > 0 and first < self.rowCount() and offset >= self.rowsHeight(first) + self.rowHeight(first)) first += 1;
         const end = self.boundary(offset + self.viewport_h, true) +| 1;
-        return .{ .start = first, .end = @min(self.item_count, end) };
+        return self.rowWindow(first, end);
+    }
+
+    fn rowWindow(self: *const ListState, first: u32, end: u32) Window {
+        return .{ .start = @min(self.item_count, first *| self.columns), .end = @min(self.item_count, end *| self.columns) };
     }
 
     // Only the two boundary rows can be partially visible. Use the same
@@ -352,7 +417,7 @@ pub const ListState = struct {
     fn qualifies(self: *const ListState, index: u32) bool {
         const rule = self.viewability.?;
         const start = self.itemTop(index);
-        const stop = start + self.rowHeight(index);
+        const stop = start + self.rowHeight(index / self.columns);
         const top: f64 = self.scroll_offset_y;
         const bottom = top + self.viewport_h;
         const px = @min(stop, bottom) - @max(start, top);
@@ -364,8 +429,8 @@ pub const ListState = struct {
 
     fn viewable(self: *const ListState) Window {
         var visible = self.visibleWindow();
-        if (visible.start < visible.end and !self.qualifies(visible.start)) visible.start += 1;
-        if (visible.start < visible.end and !self.qualifies(visible.end - 1)) visible.end -= 1;
+        if (visible.start < visible.end and !self.qualifies(visible.start)) visible.start +|= self.columns;
+        if (visible.start < visible.end and !self.qualifies(visible.end - 1)) visible.end = (visible.end - 1) / self.columns * self.columns;
         return if (visible.start < visible.end) visible else .{};
     }
 
@@ -380,7 +445,7 @@ pub const ListState = struct {
     fn itemWindow(self: *const ListState) Window {
         if (self.viewport_h <= 0 or self.item_count == 0) return .{};
         const h: f64 = self.viewport_h;
-        const body = self.rowsHeight(self.item_count);
+        const body = self.rowsHeight(self.rowCount());
         const y = self.scroll_offset_y - self.itemTop(0);
         var start = y - h;
         var end = y + 2 * h;
@@ -389,7 +454,7 @@ pub const ListState = struct {
         const after = std.math.clamp(end - body, 0, 3 * h);
         end += before;
         start -= after;
-        return .{ .start = self.boundary(start, false), .end = @min(self.item_count, self.boundary(end, false) +| 1) };
+        return self.rowWindow(self.boundary(start, false), self.boundary(end, false) +| 1);
     }
 
     /// Six rows outside the fully populated window, independent of the
@@ -425,7 +490,8 @@ pub const ListState = struct {
     fn padded(self: *const ListState, visible: Window) Window {
         if (self.overscan == std.math.maxInt(u32)) return self.itemWindow();
         if (self.viewport_h <= 0 or self.item_height <= 0) return .{};
-        return .{ .start = visible.start -| self.overscan, .end = @min(self.item_count, visible.end +| self.overscan) };
+        const extra = self.overscan *| self.columns;
+        return .{ .start = visible.start -| extra, .end = @min(self.item_count, visible.end +| extra) };
     }
 
     pub fn deferredRows(self: *const ListState) u32 {
@@ -458,6 +524,7 @@ pub const ListState = struct {
         const rest = self.budget - lead;
         win.start = @max(full.start, win.start -| (if (self.forward) rest else lead));
         win.end = @min(full.end, win.end +| (if (self.forward) lead else rest));
+        if (self.columns > 1 and win.end > win.start) return self.rowWindow(win.start / self.columns, 1 + (win.end - 1) / self.columns);
         return win;
     }
 

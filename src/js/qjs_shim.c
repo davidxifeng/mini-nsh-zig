@@ -2109,6 +2109,11 @@ static void apply_rt_prop(JSContext* ctx, NshQjsRuntime* rt, uint32_t id, const 
     } else if ((strcmp(name, "onChange") == 0 || strcmp(name, "onInputChange") == 0) && JS_IsFunction(ctx, val)) {
         register_handler(rt, id, 1, val);
         rt->cbs.listen(rt->userdata, id, 1, 1);
+    } else if (!strcmp(name,"numColumns")) {
+        extern void nsh_list_columns(void*,uint32_t,uint32_t);
+        double n = 1;
+        if (JS_IsNumber(val)) JS_ToFloat64(ctx,&n,val);
+        nsh_list_columns(rt->userdata,id,n >= 1 && n <= UINT32_MAX ? (uint32_t)n : 1);
     } else if (!strcmp(name,"snapToOffsets")) {
         int64_t len = 0;
         if (JS_IsArray(val) && JS_GetLength(ctx,val,&len) < 0) return;

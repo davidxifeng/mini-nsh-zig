@@ -1635,14 +1635,18 @@ pub const QuickJsRuntime = struct {
         } }) catch {};
     }
 
+    export fn nsh_list_columns(userdata: ?*anyopaque, id: u32, count: u32) void {
+        fromPtr(userdata).core.pushOp(.{ .list_columns = .{ .id = id, .count = count } }) catch {};
+    }
+
     export fn nsh_list_content(userdata: ?*anyopaque, id: u32, decl: ?*const NshJsStyle, ptr: [*]const u8, len: usize) void {
         const self = fromPtr(userdata);
         const style = if (decl) |st| decodeStyle(.{}, st) else core.tailwind.parse(ptr[0..len]).style;
-        const mask: u8 = if (decl) |st| st.has_padding | ((st.has_gap & 2) << 3) | (st.has_align_items << 5) else 0;
+        const mask: u8 = if (decl) |st| st.has_padding | ((st.has_gap & 2) << 3) | ((st.has_gap & 1) << 6) | (st.has_align_items << 5) else 0;
         self.core.pushOp(.{ .set_list_content = .{
             .id = id,
             .classes = decl == null,
-            .value = .{ .padding = style.padding, .gap = style.gap_h, .align_items = style.align_items, .mask = mask },
+            .value = .{ .padding = style.padding, .gap = style.gap_h, .cross_gap = style.gap_w, .align_items = style.align_items, .mask = mask },
         } }) catch {};
     }
 

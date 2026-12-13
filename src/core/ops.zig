@@ -103,6 +103,7 @@ pub const Dim = union(enum) {
 pub const ListContent = struct {
     padding: Edges = .{},
     gap: f32 = 0,
+    cross_gap: f32 = 0,
     align_items: AlignItems = .stretch,
     mask: u8 = 0,
 
@@ -113,6 +114,7 @@ pub const ListContent = struct {
             @field(result.padding, side) = @max(0, @field(result.padding, side));
         }
         result.gap = @max(0, if (style.mask & 16 != 0) style.gap else classes.gap);
+        result.cross_gap = @max(0, if (style.mask & 64 != 0) style.cross_gap else classes.cross_gap);
         if (style.mask & 32 != 0) result.align_items = style.align_items;
         return result;
     }
@@ -1011,6 +1013,7 @@ pub const Op = union(enum) {
     list_alignment: struct { id: NodeId, bottom: bool },
     list_follow: struct { id: NodeId, threshold: ?f32, animated: bool },
     observe_list: struct { id: NodeId, item: f32, area: f32 },
+    list_columns: struct { id: NodeId, count: u32 },
     set_list_content: struct { id: NodeId, classes: bool, value: ListContent },
     set_list_config: struct { id: NodeId, item_count: u32, item_height: f32, overscan: u32, variable: bool = false, fixed_separator: bool = false, initial_end: bool = false, initial_index: ?u32 = null, at: u32 = 0, removed: ?u32 = null, start_threshold: ?f32 = null, end_threshold: ?f32 = null },
     set_list_extra: struct { list_id: NodeId, role: u8, node_id: NodeId },

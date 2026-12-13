@@ -1302,6 +1302,12 @@ run_case tests/compat/ListPaced.tsx --expect-text 'Row 2' --expect-label 'cell-2
   --scroll-id 'feed 400' --expect-text 'Row 10' --expect-label 'cell-10 Item 10' --expect-absent 'Row 9' \
   --next-frame --expect-text 'Row 6' --expect-absent 'Row 13' \
   --next-frame --next-frame --expect-text 'Row 4' --expect-text 'Row 18'
+run_case tests/compat/ListColumns.tsx --viewport 360x400 --expect-frame 'cell-1 0 0 100 60' \
+  --expect-origin 'cell-1 120 0' --expect-origin 'cell-2 0 70' --expect-origin 'cell-4 0 120' \
+  --press-id shrink --expect-origin 'cell-2 0 50' --expect-origin 'cell-4 0 100' \
+  --expect-text 'Row 9' --expect-absent 'Row 10' --scroll-id 'feed 1040' --expect-text 'Row 104' \
+  --press-id three --expect-offset 'feed 680' --expect-text 'Row 104' --press-id two --expect-offset 'feed 1040' \
+  --press-id end --expect-offset 'feed 9999900' --expect-text 'Row 999999'
 run_case tests/compat/Wheel.tsx --reduce-motion off --wheel-id 'snap drag 0 40' --wheel-id 'snap release 0 0' \
   --expect-text 'Events DM' --advance-ms 150 --expect-offset 'snap 66.25' --advance-ms 150 \
   --expect-offset 'snap 70' --expect-text 'Events DMFE70' \
