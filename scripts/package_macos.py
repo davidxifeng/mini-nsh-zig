@@ -60,6 +60,10 @@ def package(args):
         "CFBundleVersion": build, "NSHighResolutionCapable": True,
         "NSPrincipalClass": "NSApplication",
     }
+    if manifest.get("schemes"):
+        # The compiler validates claims before publishing the bundle.
+        schemes = list(dict.fromkeys(s.lower() for s in manifest["schemes"]))
+        info["CFBundleURLTypes"] = [{"CFBundleURLName": identifier, "CFBundleURLSchemes": schemes}]
     if args.microphone:
         info["NSMicrophoneUsageDescription"] = args.microphone
     destination.parent.mkdir(parents=True, exist_ok=True)

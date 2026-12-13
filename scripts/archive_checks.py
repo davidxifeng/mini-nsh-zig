@@ -22,6 +22,9 @@ def verify_archive(root, data):
         info["build"] = number if type(number) is int and 0 <= number < 2**64 else None
         if any(v is not None for v in info.values()):
             permissions["nsh:appInfo"] = dict(info, development=True)
+        if config.get("schemes") or config.get("links"):
+            permissions["nsh:links"] = dict(schemes=config.get("schemes", []),
+                links=[dict(host=link["host"], paths=link.get("paths", [])) for link in config.get("links", [])])
         if config.get("tailwind") is not None:
             permissions["nsh:tailwind"] = config["tailwind"]
         if "capabilities" in config:
@@ -90,6 +93,23 @@ def verify_archive(root, data):
         assert quit_mode is None, "missing application quit mode"
         assert seen == expected, seen ^ expected
         print(f"checked {len(seen)} bundled assets", flush=True)
+
+
+def check_link_claims(binary):
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp).resolve()
+        entry = root / "App.tsx"
+        entry.write_text('import { Text, mount } from "nsh"; mount(() => <Text>Links</Text>);')
+        manifest = root / "nsh.json"
+        archive = root / "links.nshbc"
+        claims = dict(schemes=["Store+app"], links=[{"host":"*.shop.example","paths":["/orders/*"]}])
+        manifest.write_text(json.dumps(claims))
+        command = [binary, "--compile", entry, "-o", archive]
+        subprocess.run(command, check=True)
+        verify_archive(root, archive.read_bytes())
+        for config in [dict(schemes=["https"]), dict(links=[dict(host="*.example.com",paths=["*"])])]:
+            manifest.write_text(json.dumps(config))
+            assert subprocess.run(command, stderr=subprocess.PIPE).returncode != 0
 
 
 def check_application_grants(binary):
@@ -207,6 +227,7 @@ def check_module_urls(binary):
 if __name__ == "__main__":
     binary = Path(__file__).resolve().parents[1] / "zig-out/bin/mini-nsh-zig"
     check_application_grants(binary)
+    check_link_claims(binary)
     check_app_info(binary)
     check_module_urls(binary)
     check_invalid_fonts(binary)

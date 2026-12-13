@@ -110,6 +110,7 @@ pub const Store = struct {
     home_dir: bool = false,
     host_rules: ?[]const u8 = null,
     app_info: ?std.json.Parsed(AppInfo) = null,
+    links: ?std.json.Parsed(@import("links.zig").Claims) = null,
     utilities: ?std.json.Parsed(@import("theme.zig").Utilities) = null,
     theme: ?[]const u8 = null,
     appearance: ?[]const u8 = null,
@@ -131,6 +132,7 @@ pub const Store = struct {
         store.* = .{ .alloc = alloc, .backing = backing };
         errdefer if (store.desktop) |rules| rules.deinit();
         errdefer if (store.utilities) |config| config.deinit();
+        errdefer if (store.links) |claims| claims.deinit();
         errdefer if (store.app_info) |info| info.deinit();
         errdefer if (store.network_config) |config| config.deinit();
         errdefer if (store.file_rules) |rules| rules.deinit();
@@ -162,6 +164,13 @@ pub const Store = struct {
                 arena.* = .init(alloc);
                 store.utilities = .{ .arena = arena, .value = .{} };
                 store.utilities.?.value = @import("theme.zig").Utilities.init(arena.allocator(), rest[n..][0..len]) catch return error.InvalidArchive;
+                rest = rest[n + len ..];
+                continue;
+            }
+            if (std.mem.eql(u8, name, "nsh:links")) {
+                if (store.links != null or len > 2 * 1024 * 1024) return error.InvalidArchive;
+                store.links = std.json.parseFromSlice(@import("links.zig").Claims, alloc, rest[n..][0..len], .{}) catch return error.InvalidArchive;
+                store.links.?.value.validate() catch return error.InvalidArchive;
                 rest = rest[n + len ..];
                 continue;
             }
@@ -295,6 +304,7 @@ pub const Store = struct {
         if (self.refs.fetchSub(1, .acq_rel) != 1) return;
         if (self.desktop) |rules| rules.deinit();
         if (self.utilities) |config| config.deinit();
+        if (self.links) |claims| claims.deinit();
         if (self.app_info) |info| info.deinit();
         if (self.network_config) |config| config.deinit();
         if (self.file_rules) |rules| rules.deinit();

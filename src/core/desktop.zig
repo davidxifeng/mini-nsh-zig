@@ -158,7 +158,7 @@ pub const Rules = struct {
     }
 };
 
-pub fn urlScheme(url: Bytes) !Bytes {
+pub fn checkAddress(url: Bytes) !void {
     if (url.len > 16 * 1024) return error.InvalidUrl;
     const utf8 = std.unicode.Utf8View.init(url) catch return error.InvalidUrl;
     var it = utf8.iterator();
@@ -166,6 +166,10 @@ pub fn urlScheme(url: Bytes) !Bytes {
         0...0x20, 0x7f...0xa0, 0x1680, 0x2000...0x200a, 0x2028, 0x2029, 0x202f, 0x205f, 0x3000 => return error.InvalidUrl,
         else => {},
     };
+}
+
+pub fn urlScheme(url: Bytes) !Bytes {
+    try checkAddress(url);
     const uri = std.Uri.parse(url) catch return error.InvalidUrl;
     if (uri.scheme.len <= 1) return error.InvalidUrl;
     for ([_]Bytes{ "javascript", "vbscript", "file", "blob", "asset", "data", "about" }) |bad|

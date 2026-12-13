@@ -166,6 +166,8 @@ const Graph = struct {
             name: std.json.Value = .null,
             version: std.json.Value = .null,
             build: std.json.Value = .null,
+            schemes: []const []const u8 = &.{},
+            links: []const @import("../core/links.zig").Web = &.{},
             tailwind: ?std.json.Value = null,
             theme: ?std.json.Value = null,
             capabilities: ?struct { application: bool = false, webview: ?std.json.Value = null, windows: ?std.json.Value = null, clipboard: bool = false, picker: bool = false, openUrl: ?std.json.Value = null, process: ?@import("../core/process.zig").Rules = null, fs: ?@import("../core/file_access.zig").Rules = null, network: ?std.json.Value = null, homeDir: bool = false, audio: bool = false, host: ?std.json.Value = null } = null,
@@ -175,6 +177,13 @@ const Graph = struct {
         };
         const config = try std.json.parseFromSliceLeaky(Manifest, self.arena, raw, .{ .ignore_unknown_fields = true });
         self.dependencies = config.dependencies;
+        if (config.schemes.len != 0 or config.links.len != 0) {
+            const claims = @import("../core/links.zig").Claims{ .schemes = config.schemes, .links = config.links };
+            try claims.validate();
+            const data = try std.json.Stringify.valueAlloc(self.arena, claims, .{});
+            try self.files.put(self.arena, "nsh:links", data);
+            self.asset_bytes += 8 + "nsh:links".len + data.len;
+        }
         var info = @import("../core/assets.zig").AppInfo{ .development = development };
         inline for (.{ "id", "name", "version" }) |field| {
             const item = @field(config, field);
