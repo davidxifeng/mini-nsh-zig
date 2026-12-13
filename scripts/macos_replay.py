@@ -314,7 +314,7 @@ def replay(binary, domain, suite, case, loaders, full=False, shared=False):
                     if loader == "tsx":
                         command.insert(2, "--release")
                     row["development"] = False
-                    command[2:2] = ["--test-approx-text","--test-instant-scroll"]
+                    command[2:2] = ["--test-approx-text","--test-instant-scroll","--test-native-order"]
                     row["scroll_commands"] = "instant"
                     row["text_metrics"] = "ApproxTextEngine"
                 result = invoke(command, work)

@@ -87,6 +87,8 @@ typedef struct TaffyStyle {
     uint8_t overflow_y; /* 0=Visible, 1=Hidden, 2=Scroll, 3=Clip both axes */
     float flex_grow;
     float flex_shrink;
+    float aspect_ratio;
+    uint8_t content_box;
     TaffyDim flex_basis;
     TaffyDim width;
     TaffyDim height;
@@ -143,6 +145,7 @@ void taffy_compute_layout(
     TaffyMeasureFn measure_fn,
     void* userdata
 );
+void taffy_get_padding(const TaffyTreeHandle* tree, TaffyNodeId node, float out[4]);
 TaffyLayout taffy_get_layout(const TaffyTreeHandle* tree, TaffyNodeId node);
 
 #ifdef __cplusplus

@@ -397,6 +397,11 @@ pub const Style = struct {
     inset: [4]?Dim = @splat(null),
     flex_basis: ?Dim = null,
     display: Display = .flex,
+    explicit_display: bool = false,
+    aspect_ratio: ?f32 = null,
+    content_box: ?bool = null,
+    explicit_padding: u8 = 0,
+    percent_padding: u8 = 0,
     flex_direction: FlexDirection = .column,
     justify_content: JustifyContent = .flex_start,
     align_items: AlignItems = .stretch,
@@ -489,7 +494,8 @@ pub const Style = struct {
     }
 
     pub fn layoutEql(a: Style, b: Style) bool {
-        return a.display == b.display and (a.overflow == .hidden) == (b.overflow == .hidden) and
+        return a.display == b.display and a.aspect_ratio == b.aspect_ratio and a.content_box == b.content_box and
+            a.percent_padding == b.percent_padding and (a.overflow == .hidden) == (b.overflow == .hidden) and
             a.absolute == b.absolute and std.meta.eql(a.inset, b.inset) and
             std.meta.eql(a.flex_basis, b.flex_basis) and
             a.flex_direction == b.flex_direction and

@@ -180,6 +180,12 @@ run_case tests/compat/Borders.tsx --viewport 220x320 \
   --press-id change --expect-layer 'panel borderParts 2' --expect-frame 'inside 0 4 134 12' \
   --expect-layer 'quote contentX 8' --expect-layer 'quote contentWidth 150' \
   --press-id change --expect-layer 'panel borderParts 3'
+run_case tests/compat/BoxSizing.tsx --viewport 240x240 \
+  --expect-frame 'box 0 100 100 70' --expect-frame 'second 5 23 10 10' \
+  --expect-layer 'line contentX 16' --expect-layer 'line contentWidth 124' \
+  --expect-layer 'field contentX 9' --expect-layer 'field contentWidth 123' \
+  --press-id resize --expect-layer 'line contentX 20' --expect-layer 'line contentWidth 120' \
+  --expect-layer 'field contentX 11' --expect-layer 'field contentWidth 119'
 run_case tests/compat/Shadows.tsx --viewport 300x340 \
   --expect-layer 'card shadows 2' --expect-layer 'card insets 1' --expect-layer 'card shadowAttached 1' \
   --expect-layer 'card shadowBlur 6' --expect-layer 'card shadowRed 1' --expect-layer 'card shadowOpacity 0.502' \

@@ -30,6 +30,8 @@ pub struct TaffyStyle {
     pub overflow_y: u8,
     pub flex_grow: f32,
     pub flex_shrink: f32,
+    pub aspect_ratio: f32,
+    pub content_box: u8,
     pub flex_basis: TaffyDim,
     pub width: TaffyDim,
     pub height: TaffyDim,
@@ -207,6 +209,8 @@ fn to_style(s: &TaffyStyle) -> Style {
         flex_wrap,
         flex_grow: s.flex_grow,
         flex_shrink: s.flex_shrink,
+        aspect_ratio: (s.aspect_ratio > 0.0).then_some(s.aspect_ratio),
+        box_sizing: if s.content_box != 0 { taffy::BoxSizing::ContentBox } else { taffy::BoxSizing::BorderBox },
         flex_basis: to_dim(s.flex_basis),
         size: Size {
             width: to_dim(s.width),
@@ -390,6 +394,19 @@ pub unsafe extern "C" fn taffy_compute_layout(
             })
         },
     );
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn taffy_get_padding(
+    tree: *const TaffyTreeHandle,
+    node: u64,
+    out: *mut [f32; 4],
+) {
+    let handle = unsafe { &*tree };
+    if let Ok(layout) = handle.tree.layout(to_node_id(node)) {
+        let p = layout.padding;
+        unsafe { *out = [p.top, p.right, p.bottom, p.left] };
+    }
 }
 
 #[unsafe(no_mangle)]

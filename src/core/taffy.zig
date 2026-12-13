@@ -45,6 +45,8 @@ pub const TaffyStyle = extern struct {
     overflow_y: u8,
     flex_grow: f32,
     flex_shrink: f32,
+    aspect_ratio: f32,
+    content_box: u8,
     flex_basis: TaffyDim,
     width: TaffyDim,
     height: TaffyDim,
@@ -100,6 +102,7 @@ extern fn taffy_compute_layout(
     measure_fn: ?TaffyMeasureFn,
     userdata: ?*anyopaque,
 ) void;
+extern fn taffy_get_padding(tree: *const TaffyTreeHandle, node: TaffyNodeId, out: *[4]f32) void;
 extern fn taffy_get_layout(tree: *const TaffyTreeHandle, node: TaffyNodeId) TaffyLayout;
 
 pub const MeasureCallback = *const fn (
@@ -194,6 +197,12 @@ pub const TaffyTree = struct {
         taffy_compute_layout(self.handle, root, avail_w, avail_h, measureTrampoline, &tctx);
     }
 
+    pub fn getPadding(self: *const TaffyTree, node: TaffyNodeId) [4]f32 {
+        var out: [4]f32 = @splat(0);
+        taffy_get_padding(self.handle, node, &out);
+        return out;
+    }
+
     pub fn getLayout(self: *const TaffyTree, node: TaffyNodeId) mount.Rect {
         const l = taffy_get_layout(self.handle, node);
         return .{ .x = l.x, .y = l.y, .w = l.width, .h = l.height };
@@ -242,6 +251,8 @@ fn toTaffyStyle(s: ops.Style) TaffyStyle {
         .overflow_y = if (s.overflow == .hidden) 3 else 0,
         .flex_grow = s.flex_grow,
         .flex_shrink = s.flex_shrink,
+        .aspect_ratio = s.aspect_ratio orelse 0,
+        .content_box = @intFromBool(s.content_box orelse false),
         .flex_basis = toDim(s.flex_basis orelse .auto),
         .width = toDim(s.width),
         .height = toDim(s.height),
@@ -249,7 +260,13 @@ fn toTaffyStyle(s: ops.Style) TaffyStyle {
         .min_height = toDim(if (s.min_height == .auto and s.explicit_auto & 8 == 0) .{ .px = 0 } else s.min_height),
         .max_width = toDim(s.max_width),
         .max_height = toDim(s.max_height),
-        .padding = toEdges(s.padding),
+        .padding = blk: {
+            var values = toEdges(s.padding);
+            inline for (0..4) |i| if (s.percent_padding & (1 << i) != 0) {
+                values[i].kind = TAFFY_DIM_PERCENT;
+            };
+            break :blk values;
+        },
         .margin = blk: {
             var values = toEdges(s.margin);
             for (s.margin_kind, &values) |unit, *v| switch (unit) {

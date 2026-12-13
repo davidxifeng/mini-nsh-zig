@@ -177,6 +177,7 @@ pub const Plan = struct {
     test_http_port: u16 = 0,
     test_audio: bool = false,
     instant_scroll: bool = false,
+    native_order: bool = false,
     test_process: std.ArrayList([]const u8) = .empty,
     headless: bool = false,
     smoke: bool = false,
@@ -1233,7 +1234,10 @@ pub const Plan = struct {
                 const indicator = std.mem.startsWith(u8, selector, "indicator:");
                 if (indicator) selector = selector["indicator:".len..];
                 const sep = try selectorEnd(selector);
-                var node = try visualTarget(&eng.core, selector[0..sep]);
+                var node = visualTarget(&eng.core, selector[0..sep]) catch |err| blk: {
+                    if (!self.native_order or err != error.AmbiguousFrame or step != .expect_frame) return err;
+                    break :blk try findTarget(&eng.core, selector[0..sep], false, .first_id) orelse return err;
+                };
                 while (parents > 0) : (parents -= 1) node = eng.core.getNode(node).?.parent orelse return error.TestTargetMissing;
                 if (part != .none) {
                     if (eng.core.getNode(node).?.slider_state == null) return error.ExpectedSlider;
@@ -1315,6 +1319,11 @@ pub const Plan = struct {
                     }
                     const value = std.mem.trim(u8, selector[sep + 1 ..][args.index..], " ");
                     if (value.len == 0) return error.InvalidStyleCheck;
+                    if (std.mem.eql(u8, name, "overflow")) {
+                        const mode = eng.core.getNode(node).?.style.overflow;
+                        if (!std.mem.eql(u8, value, @tagName(mode))) return error.StyleMismatch;
+                        continue;
+                    }
                     if (std.mem.eql(u8, name, "pointerEvents")) {
                         const mode = eng.core.getNode(node).?.style.pointer_events;
                         const expected = switch (mode) {
@@ -2178,7 +2187,24 @@ fn findTarget(tree: *const core.Core, label: []const u8, press: bool, kind: enum
             node = parent;
         }
         if (target) |id| {
-            if (!press and (!by_id or kind == .first_id)) return id;
+            if (!press and !by_id) return id;
+            if (!press and kind == .first_id) {
+                // As in stackBefore, equal ranks preserve insertion order.
+                // Leave strict CLI selectors and ambiguous presses unchanged.
+                if (match) |old| {
+                    const prior = tree.getNode(old).?;
+                    if (prior.parent != candidate.parent or candidate.parent == null) continue;
+                    const z = candidate.style.z_index orelse 0;
+                    const previous = prior.style.z_index orelse 0;
+                    if (z > previous) continue;
+                    if (z == previous) for (tree.getNode(candidate.parent.?).?.children.items) |sibling| {
+                        if (sibling == old) continue :outer;
+                        if (sibling == id) break;
+                    };
+                }
+                match = id;
+                continue;
+            }
             if (!press and match != null) return error.AmbiguousFrame;
             if (match != null and match.? != id) {
                 std.debug.print("[test] ambiguous press target '{s}'\n", .{label});

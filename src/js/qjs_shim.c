@@ -657,14 +657,6 @@ static int read_f32_prop(JSContext* ctx, JSValue obj, const char* name, float* o
         JS_FreeValue(ctx, v);
         return 0;
     }
-    if (JS_IsString(v) && !strncmp(name, "padding", 7)) {
-        size_t len;
-        const char *s = JS_ToCStringLen(ctx, &len, v);
-        bool valid = s && nsh_parse_spacing(s, len, out);
-        if (s) JS_FreeCString(ctx, s);
-        JS_FreeValue(ctx, v);
-        return valid;
-    }
     double d = 0;
     int ok = JS_ToFloat64(ctx, &d, v) == 0 && isfinite((float)d);
     JS_FreeValue(ctx, v);
@@ -706,7 +698,7 @@ static int read_dim_prop(JSContext* ctx, JSValue obj, const char* name, uint8_t*
                     *val = value / 100.0f;
                     ok = 1;
                 }
-            } else if (!strncmp(name, "margin", 6) && nsh_parse_spacing(s, len, val)) {
+            } else if ((!strncmp(name, "margin", 6) || !strncmp(name,"padding",7)) && nsh_parse_spacing(s, len, val)) {
                 *kind = 1;
                 ok = 1;
             }
@@ -954,6 +946,7 @@ static void parse_shadows(JSContext *ctx, JSValue v,NshJsStyle *st) {
     }
 }
 
+extern bool nsh_parse_ratio(const char *,size_t,float *);
 extern bool nsh_parse_flex(const char *,size_t,float *,float *,uint8_t *,float *);
 static void parse_style_obj(JSContext* ctx, JSValue obj, NshJsStyle* st) {
     memset(st, 0, sizeof(*st));
@@ -1100,6 +1093,24 @@ static void parse_style_obj(JSContext* ctx, JSValue obj, NshJsStyle* st) {
         }
         JS_FreeValue(ctx, v);
     }
+    static const char *const sizing[] = {"border-box","content-box",NULL};
+    if (style_enum(ctx,obj,"boxSizing",sizing,&option)) st->box_sizing=option+1;
+    JSValue ratio = JS_GetPropertyStr(ctx,obj,"aspectRatio");
+    if (JS_IsNumber(ratio)) {
+        double n;
+        if (!JS_ToFloat64(ctx,&n,ratio) && isfinite((float)n) && n>0) {
+            st->aspect_ratio = n;
+            st->has_ratio = 1;
+        }
+    } else if (JS_IsString(ratio)) {
+        size_t len;
+        const char *s = JS_ToCStringLen(ctx,&len,ratio);
+        if (s) {
+            st->has_ratio = nsh_parse_ratio(s,len,&st->aspect_ratio);
+            JS_FreeCString(ctx,s);
+        }
+    }
+    JS_FreeValue(ctx,ratio);
     static const char *const content[] = {"normal","flex-start","flex-end","center","space-between",
                                           "space-around","space-evenly","stretch","start","end",NULL};
     if (style_enum(ctx,obj,"alignContent",content,&option)) st->align_content = option+1;
@@ -1160,30 +1171,18 @@ static void parse_style_obj(JSContext* ctx, JSValue obj, NshJsStyle* st) {
         if (read_dim_prop(ctx, obj, sizes[i], &kind, &st->sizes[i])) st->size_kind[i] = kind + 1;
     }
 
-    float pad_all = 0;
-    if (read_f32_prop(ctx, obj, "padding", &pad_all)) {
-        st->has_padding |= 15;
-        st->pad_t = st->pad_r = st->pad_b = st->pad_l = pad_all;
-    }
-    float pad_x = 0, pad_y = 0;
-    if (read_f32_prop(ctx, obj, "paddingHorizontal", &pad_x)) {
-        st->has_padding |= 10;
-        st->pad_l = st->pad_r = pad_x;
-    }
-    if (read_f32_prop(ctx, obj, "paddingVertical", &pad_y)) {
-        st->has_padding |= 5;
-        st->pad_t = st->pad_b = pad_y;
-    }
-    if (read_f32_prop(ctx, obj, "paddingLeft", &st->pad_l)) st->has_padding |= 8;
-    if (read_f32_prop(ctx, obj, "paddingTop", &st->pad_t)) st->has_padding |= 1;
-    if (read_f32_prop(ctx, obj, "paddingRight", &st->pad_r)) st->has_padding |= 2;
-    if (read_f32_prop(ctx, obj, "paddingBottom", &st->pad_b)) st->has_padding |= 4;
-
+    static const char *const padding[] = {"padding", "paddingHorizontal", "paddingVertical",
+        "paddingTop", "paddingRight", "paddingBottom", "paddingLeft"};
     static const char *const margins[] = {"margin", "marginHorizontal", "marginVertical",
         "marginTop", "marginRight", "marginBottom", "marginLeft"};
     static const uint8_t masks[] = {15,10,5,1,2,4,8};
     for (int i = 0; i < 7; ++i) {
         float value;
+        if (read_dim_prop(ctx,obj,padding[i],&kind,&value) && kind!=0 && value>=0) {
+            st->has_padding |= masks[i];
+            st->percent_padding = (st->percent_padding & ~masks[i]) | (kind==2 ? masks[i] : 0);
+            for (int edge=0;edge<4;edge++) if (masks[i] & (1<<edge)) st->padding[edge] = value;
+        }
         if (!read_dim_prop(ctx, obj, margins[i], &kind, &value)) continue;
         for (int edge = 0; edge < 4; ++edge) if (masks[i] & (1 << edge)) {
             st->margin_kind[edge] = kind + 1;

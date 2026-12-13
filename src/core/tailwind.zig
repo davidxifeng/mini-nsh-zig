@@ -484,6 +484,11 @@ fn applyBaseToken(resolver: Resolver, out: *ParsedClasses, tok: []const u8) void
             out.has_gap_w = true;
             out.has_gap_h = true;
         }
+    } else if (std.mem.eql(u8, tok, "box-border") or std.mem.eql(u8, tok, "box-content")) {
+        out.style.content_box = tok[4] == 'c';
+    } else if (std.mem.cutPrefix(u8, tok, "aspect-")) |value| {
+        const raw = if (value.len >= 2 and value[0] == '[' and value[value.len - 1] == ']') value[1 .. value.len - 1] else value;
+        out.style.aspect_ratio = if (std.mem.eql(u8, raw, "square")) 1 else if (std.mem.eql(u8, raw, "video")) 16.0 / 9.0 else if (std.mem.eql(u8, raw, "auto")) 0 else @import("css_flex.zig").ratio(raw) orelse return;
     } else if (std.mem.eql(u8, tok, "absolute") or std.mem.eql(u8, tok, "relative")) {
         out.style.absolute = tok[0] == 'a';
     } else if (std.mem.eql(u8, tok, "pointer-events-none")) {

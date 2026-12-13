@@ -344,6 +344,12 @@ export fn nsh_parse_shadows(src: [*]const u8, len: usize, out: [*]core.shadow.La
     return core.shadow.parse(src[0..len], out[0..cap]) orelse 0;
 }
 
+export fn nsh_parse_ratio(src: [*]const u8, len: usize, out: *f32) bool {
+    const s = std.mem.trim(u8, src[0..len], " \t\r\n");
+    out.* = if (std.mem.eql(u8, s, "auto")) 0 else @import("../core/css_flex.zig").ratio(s) orelse return false;
+    return true;
+}
+
 export fn nsh_parse_flex(src: [*]const u8, len: usize, grow: *f32, shrink: *f32, kind: *u8, basis: *f32) bool {
     const value = @import("../core/css_flex.zig").parse(src[0..len]) orelse return false;
     grow.* = value.grow;
@@ -753,10 +759,11 @@ const NshJsStyle = extern struct {
     size_kind: [6]u8,
     sizes: [6]f32,
     has_padding: u8,
-    pad_t: f32,
-    pad_r: f32,
-    pad_b: f32,
-    pad_l: f32,
+    percent_padding: u8,
+    box_sizing: u8,
+    has_ratio: u8,
+    padding: [4]f32,
+    aspect_ratio: f32,
     align_self: u8,
     flex_wrap: u8,
     overflow: u8,
@@ -1854,6 +1861,7 @@ pub const QuickJsRuntime = struct {
         var style = base;
 
         if (js_st.has_display != 0) {
+            style.explicit_display = true;
             style.display = switch (js_st.display) {
                 1 => .block,
                 2 => .none,
@@ -1908,8 +1916,12 @@ pub const QuickJsRuntime = struct {
             if (kind != 0) @field(style, key) = toDim(kind - 1, js_st.sizes[i]);
             if (kind == 1) style.explicit_auto |= 1 << i;
         }
+        if (js_st.has_ratio != 0) style.aspect_ratio = js_st.aspect_ratio;
+        if (js_st.box_sizing != 0) style.content_box = js_st.box_sizing == 2;
         if (js_st.has_padding != 0) {
-            style.padding = .{ .top = js_st.pad_t, .right = js_st.pad_r, .bottom = js_st.pad_b, .left = js_st.pad_l };
+            style.explicit_padding = js_st.has_padding;
+            style.percent_padding = js_st.percent_padding;
+            inline for (ops.Style.edges, 0..) |edge, i| @field(style.padding, edge) = js_st.padding[i];
         }
         if (js_st.align_self != 0) {
             style.align_self = @fromBackingInt(@intCast(js_st.align_self - 1));

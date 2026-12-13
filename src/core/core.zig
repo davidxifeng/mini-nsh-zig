@@ -61,6 +61,7 @@ const Node = struct {
     state_overrides: []ops.StateStyle = &.{},
     focus_within: bool = false,
     focus_visible: bool = false,
+    last_percent_insets: ops.Edges = .{},
     last_text_color: ops.Color = .black,
     slider_state: ?*slider.State = null,
     slider_part: slider.Role = .none,
@@ -1280,11 +1281,21 @@ pub const Core = struct {
         return changed;
     }
 
+    // Percentages use the containing block, even for a fixed-width leaf.
+    // Read Taffy's final edges only on the percentage path.
+    fn resolvedInsets(self: *const Core, node: *const Node) ops.Edges {
+        if (node.style.percent_padding == 0) return node.style.contentInsets();
+        var insets = node.style.borders();
+        const padding = self.taffy.getPadding(node.scroll_content_taffy_id orelse node.taffy_id);
+        inline for (ops.Style.edges, 0..) |edge, i| @field(insets, edge) += padding[i];
+        return insets;
+    }
+
     // See nsh-core parent_viewport::outer_input. Coordinates include all
     // intervening layout frames but exclude the page's own origin.
     fn readOuter(self: *Core, child: *const Node, ls: *list_mod.ListState, outer: *list_mod.ListState.Outer) void {
         const x = ls.horizontal;
-        outer.inset = ls.orient(child.style.contentInsets()).top;
+        outer.inset = ls.orient(self.resolvedInsets(child)).top;
         var start = outer.inset;
         var node = child;
         var owner: ops.NodeId = 0;
@@ -1328,7 +1339,7 @@ pub const Core = struct {
                 for (page.cells.items) |cell| {
                     if (cell.node_id != node.id) continue;
                     if (cell.bound_index) |index| {
-                        const pad = page.orient(parent.style.contentInsets());
+                        const pad = page.orient(self.resolvedInsets(parent));
                         start += if (x == page.horizontal) pad.top + @as(f32, @floatCast(page.cellTop(index))) else pad.left + page.content.padding.left + page.columnStart(index);
                     }
                     break;
@@ -1380,7 +1391,7 @@ pub const Core = struct {
                 if (lnode.tag == .list) {
                     if (lnode.list_state) |ls| {
                         const f = self.taffy.getLayout(lnode.taffy_id);
-                        const insets = ls.orient(lnode.style.contentInsets());
+                        const insets = ls.orient(self.resolvedInsets(lnode));
                         const pad_l = insets.left + ls.content.padding.left;
                         const pad_r = insets.right + ls.content.padding.right;
                         const pad_t = insets.top;
@@ -1748,9 +1759,9 @@ pub const Core = struct {
             // NSH's FIELD_SAMPLE fixes the intrinsic width at twenty
             // digits. One entry per font, independent of the edit stream.
             const text = if (field) "00000000000000000000" else node.text_content;
-            const edges = node.style.contentInsets();
-            const inset = edges.left + edges.right;
-            const max_w = if (field) null else if (known_w) |width| @max(0, width - inset) else avail_w;
+            // compute_leaf_layout already subtracts resolved border and
+            // padding from definite space, including when width is known.
+            const max_w = if (field) null else avail_w;
             const key = textMeasureCacheKey(text, node.text_runs, node.style.font_size, node.style.font_bold, node.style.paragraph, max_w);
             if (mctx.core.text_measure_cache.get(key)) |cached| {
                 mctx.cache_hits += 1;
@@ -2955,7 +2966,7 @@ pub const Core = struct {
         if (parent.list_state) |list| {
             // Recycled cells are independent layout roots. Their taffy
             // origin is zero even when they are far down the document.
-            const top = parent.style.contentInsets().top;
+            const top = self.resolvedInsets(parent).top;
             for (list.cells.items) |cell| {
                 const i = cell.bound_index orelse continue;
                 const wrapper = self.getNode(cell.node_id) orelse continue;
@@ -3348,9 +3359,16 @@ pub const Core = struct {
             }
         }
 
+        if ((node.tag == .text or node.tag == .input) and node.style.percent_padding != 0) {
+            const insets = self.resolvedInsets(node);
+            if (!insets.eql(node.last_percent_insets)) {
+                node.last_percent_insets = insets;
+                if (node.tag == .text) node.text_dirty = true else node.input_style_dirty = true;
+            }
+        }
         if (node.tag == .text and (node.text_dirty or size_changed)) {
             node.text_dirty = false;
-            const insets = node.style.contentInsets();
+            const insets = if (node.style.percent_padding == 0) node.style.contentInsets() else node.last_percent_insets;
             const pad_l = insets.left;
             const pad_t = insets.top;
             const pad_r = insets.right;
@@ -3440,7 +3458,7 @@ pub const Core = struct {
                     .bold = node.style.font_bold,
                     .mono = node.style.paragraph.mono != 0,
                     .family = node.style.paragraph.family,
-                    .padding = node.style.contentInsets(),
+                    .padding = if (node.style.percent_padding == 0) node.style.contentInsets() else node.last_percent_insets,
                     .border = 0,
                 } });
             }
@@ -3501,7 +3519,7 @@ pub const Core = struct {
 
         if (node.tag == .list) {
             if (node.list_state) |ls| {
-                const insets = ls.orient(node.style.contentInsets());
+                const insets = ls.orient(self.resolvedInsets(node));
                 const pad_l = insets.left + ls.content.padding.left;
                 const pad_t = insets.top;
                 const pad_b = insets.bottom;
@@ -3606,6 +3624,8 @@ pub const Core = struct {
     fn effectiveStyle(classes: ?tailwind.ParsedClasses, inl: ?ops.Style) ops.Style {
         const base = if (classes) |cp| cp.style else ops.Style{};
         var style = if (inl) |decl| mergeInlineStyle(base, decl) else base;
+        if (style.explicit_display and style.display == .flex and !style.explicit_direction and
+            (classes == null or !classes.?.has_flex_direction)) style.flex_direction = .row;
         if (style.tracking_em) style.paragraph.tracking *= style.font_size;
         return style;
     }
@@ -3622,6 +3642,8 @@ pub const Core = struct {
             .flex_shrink = merged.flex_shrink,
             .width = merged.width,
             .height = merged.height,
+            .aspect_ratio = merged.aspect_ratio,
+            .content_box = merged.content_box,
             .explicit_auto = merged.explicit_auto,
             .min_width = merged.min_width,
             .min_height = merged.min_height,
@@ -3646,6 +3668,7 @@ pub const Core = struct {
             .flex_shrink = 0,
             .width = if (node.scroll_flags.horizontal) .auto else .{ .percent = 1.0 },
             .height = if (node.scroll_flags.horizontal) .{ .percent = 1.0 } else .auto,
+            .percent_padding = merged.percent_padding,
             .padding = merged.padding,
             .gap_w = merged.gap_w,
             .gap_h = merged.gap_h,
@@ -3723,7 +3746,7 @@ pub const Core = struct {
         // independently. A stacking change needs no listener refresh.
         node.visual_dirty = true;
         if (node.tag == .text) {
-            if (!old_style.contentInsets().eql(merged.contentInsets())) node.text_dirty = true;
+            if (old_style.percent_padding != merged.percent_padding or !old_style.contentInsets().eql(merged.contentInsets())) node.text_dirty = true;
             if (!old_style.text_color.eql(merged.text_color) or
                 old_style.font_size != merged.font_size or
                 old_style.font_bold != merged.font_bold or
@@ -3739,7 +3762,7 @@ pub const Core = struct {
         if (node.tag == .input) {
             if (!old_style.text_color.eql(merged.text_color) or old_style.font_size != merged.font_size or
                 old_style.font_bold != merged.font_bold or old_style.paragraph.mono != merged.paragraph.mono or old_style.paragraph.family != merged.paragraph.family or
-                !old_style.contentInsets().eql(merged.contentInsets()))
+                old_style.percent_padding != merged.percent_padding or !old_style.contentInsets().eql(merged.contentInsets()))
             {
                 node.input_style_dirty = true;
             }
@@ -3767,7 +3790,11 @@ fn mergeInlineStyle(base: ops.Style, inl: ops.Style) ops.Style {
     for (inl.inset, 0..) |edge, i| if (edge) |dim| {
         out.inset[i] = dim;
     };
-    if (inl.display != def.display) out.display = inl.display;
+    if (inl.aspect_ratio) |value| out.aspect_ratio = value;
+    if (inl.content_box) |value| out.content_box = value;
+    if (inl.explicit_display or inl.display != def.display) out.display = inl.display;
+    out.explicit_display = inl.explicit_display;
+    out.explicit_direction = inl.explicit_direction;
     if (inl.explicit_direction or inl.flex_direction != def.flex_direction) out.flex_direction = inl.flex_direction;
     if (inl.justify_content != def.justify_content) out.justify_content = inl.justify_content;
     if (inl.explicit_align_items or inl.align_items != def.align_items) out.align_items = inl.align_items;
@@ -3786,8 +3813,12 @@ fn mergeInlineStyle(base: ops.Style, inl: ops.Style) ops.Style {
             out.explicit_auto = (out.explicit_auto & ~bit) | (inl.explicit_auto & bit);
         }
     }
-    if (!inl.padding.eql(def.padding)) out.padding = inl.padding;
     inline for (ops.Style.edges, 0..) |edge, i| {
+        const bit: u8 = 1 << i;
+        if (inl.explicit_padding & bit != 0 or @field(inl.padding, edge) != 0) {
+            @field(out.padding, edge) = @field(inl.padding, edge);
+            out.percent_padding = (out.percent_padding & ~bit) | (inl.percent_padding & bit);
+        }
         if (inl.margin_kind[i] != .unset or @field(inl.margin, edge) != 0) {
             out.margin_kind[i] = inl.margin_kind[i];
             @field(out.margin, edge) = @field(inl.margin, edge);
