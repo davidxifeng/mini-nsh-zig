@@ -2,14 +2,14 @@
 
 Build a Zig-first implementation of Native Shell for macOS. The first product milestone is the ability to **develop, debug, run and package Sakura, LivLiv Studio and mymd** from their original TSX and declared native extensions. The longer-term goal is compatibility across the macOS framework, including capabilities those three applications never use. Web and iOS backend work is deferred. A WebView hosted by macOS is in scope.
 
-**M0 is complete.** See the [acceptance report](MACOS_PORTING.md#m0-results). M1 remains unstarted. Each milestone below can be assigned and reviewed independently. [Porting and verification](MACOS_PORTING.md) defines how to select an issue, compare implementations and count results. [Application evidence](MACOS_PARITY.md) has the workflows, limitations and reproduction commands. The [import audit](UPSTREAM_IMPORTS.md) measures names and linking.
+**M0 and M1 are complete.** See the [M0 baseline](MACOS_PORTING.md#m0-results) and [M1 acceptance report](MACOS_PORTING.md#m1-results). M2 has not started. Each milestone below can be assigned and reviewed independently. [Porting and verification](MACOS_PORTING.md) defines how to select an issue, compare implementations and count results. [Application evidence](MACOS_PARITY.md) has the workflows, limitations and reproduction commands. The [import audit](UPSTREAM_IMPORTS.md) measures names and linking.
 
 ## Milestones
 
 | Order | Deliverable | Exit check |
 | --- | --- | --- |
 | M0 (complete) | Restore a trustworthy baseline and pilot upstream replay | Three independent application reports, six upstream cases with 43 assertions accounted for per loader, and a failing negative control. See the [first assignment](MACOS_PORTING.md#first-assignment). |
-| M1 | Measure macOS behavior and protect shared contracts | Account for every step of the 26 explicit Mac cases. Run all linkable cases through both loaders, identify the first blocker for every other case, and protect passing results in CI. Reproduce every high-risk failure in isolation. |
+| M1 (complete) | Measure macOS behavior and protect shared contracts | Account for every step of the 26 explicit Mac cases. Run all linkable cases through both loaders, identify the first blocker for every other case, and protect passing results in CI. Reproduce every high-risk failure in isolation. |
 | M2 | Make the three apps usable for daily development | Complete the [three app checks](#application-acceptance) below, including reload, fault recovery and relocated bundles. Report framework readiness and unmodified app readiness separately. |
 | M3 | Close the remaining macOS-specific gaps | Pass both complete upstream `macos` and `desktop` scripts in their original domain apps, with TSX and detached NSHB. At the pinned revision this is 26 cases, including the eight initial link failures. Verify native presentation separately. |
 | M4 | Extend coverage to the shared framework | Classify the other 227 sampled cases against macOS. Pass each applicable script and test uncovered public contracts from the registry, declarations, examples and app usage. Publish exclusions and remaining gaps by subsystem. |
@@ -34,6 +34,8 @@ A framework milestone can close with an independently reproduced app defect docu
 The existing [mymd quit](MACOS_PARITY.md#mymd-quit-requests), [Sakura tray](MACOS_PARITY.md#macos-menu-bar-tray-and-application-lifecycle) and [avatar selection](MACOS_PARITY.md#overlapping-sakura-avatar-selections) probes are starting points for attribution. Compare the original app on both runtimes before assigning a cause. Keep temporary fixes as separate experiments.
 
 ### M3 and M4 delivery order
+
+Keep the [eight M1 link blockers](MACOS_PORTING.md#m13-dependencies) visible through M2. Rerun dependent cases after each shared fix. Change a baseline entry only after reviewing both loaders.
 
 1. **Common behavior first.** Close remaining compiler and binding gaps, owner cleanup, cancellation, window and focus rules, keyboard routing, filesystem grants, app lifecycle and `Application.restart`. Exercise failure and teardown first. Check the macOS behavior of mixed imports such as `nsh/mobile.AppSettings` in `macos/mod-access-denied`.
 2. **Reusable controls and services.** Implement `Link` and `Scrollbar` on shared hover and scrolling primitives. Build navigation and selection state before `NavStack`, `SplitView` and `DockArea`. Cover the standard modules needed by the macOS scripts, including `console` and `net`, with their positive and refusal paths. Complete the macOS WebView input and permission contract.

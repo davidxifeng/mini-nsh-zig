@@ -1617,8 +1617,8 @@ if [[ -n "${NSH_ROOT:-}" ]]; then
   run_reference base-dialog-backdrop App 9 "$NSH_ROOT/tests/compat/cases/base"
   run_reference base-alert-dialog App 15 "$NSH_ROOT/tests/compat/cases/base"
   run_reference base-resizable App 66 "$NSH_ROOT/tests/compat/cases/base"
-  # The Mac pilot carries the four window cases into a line-aware
-  # dual-loader run with the original domain manifest and no staged sources.
+  # Replay the full Mac inventory. A known link error must reproduce in
+  # isolation. Any other blocker, failed step or changed input breaks CI.
   python3 scripts/macos_replay.py --allow-known-blockers --root "$NSH_ROOT" --bin "$app" --json .cache/macos-replay.json
   python3 scripts/test_macos_replay.py --root "$NSH_ROOT" --bin "$app" --report .cache/macos-replay.json
 fi
