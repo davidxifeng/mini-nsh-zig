@@ -1,5 +1,7 @@
 //! Borrowed markdown-rs cursor. No Node layout or Rust-owned string crosses the ABI
 //! by value. Views are valid until nsh_md_free. Zig builds the public document.
+#[path = "markdown_cjk.rs"]
+mod cjk;
 use markdown::{
     ParseOptions,
     mdast::{AlignKind, Node},
@@ -47,7 +49,7 @@ pub unsafe extern "C" fn nsh_md_parse(p: *const u8, n: usize, flags: u32) -> *mu
         opts.constructs.math_flow = flags & 1 != 0;
         opts.constructs.math_text = flags & 1 != 0;
         opts.constructs.frontmatter = flags & 2 != 0;
-        Some(Box::into_raw(Box::new(markdown::to_mdast(s, &opts).ok()?)))
+        Some(Box::into_raw(Box::new(cjk::parse(s, &opts)?)))
     })
     .ok()
     .flatten()
