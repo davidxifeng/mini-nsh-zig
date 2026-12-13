@@ -1893,7 +1893,9 @@ pub const QuickJsRuntime = struct {
         tree.window = next;
         tree.window_dirty = true;
         if (next.size) |size| tree.setViewport(size);
-        return 0;
+        // A fixed headless viewport has no native geometry reports. In
+        // auto-sized tests, simulate the configured window dimensions.
+        return @intFromBool(!tree.fixed_viewport or tree.tasks.virtual_ns == null);
     }
 
     // Failed staged reloads can reuse a generation, so IDs never restart per VM.

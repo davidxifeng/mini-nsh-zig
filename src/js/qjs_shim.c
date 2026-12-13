@@ -1435,8 +1435,19 @@ static JSValue js_rt_element(JSContext* ctx, JSValue this_val, int argc, JSValue
     return JS_NewUint32(ctx, rt->cbs.create_node(rt->userdata, tag));
 }
 
+static JSValue js_rt_region(JSContext*, int, JSValue*, int, uint32_t);
+
 static void rt_insert_one(JSContext* ctx, NshQjsRuntime* rt, uint32_t parent, JSValue child, uint32_t before, uint8_t has_before) {
     if (JS_IsUndefined(child) || JS_IsNull(child) || JS_IsBool(child)) return;
+    // A fragment can contain reactive factories alongside concrete siblings.
+    // Give each one its own owner and anchor at the current insertion point.
+    if (JS_IsFunction(ctx, child)) {
+        JSValue args[] = {JS_NewUint32(ctx, parent), child, JS_FALSE};
+        JSValue result = js_rt_region(ctx, 3, args, 1, has_before ? before : 0);
+        if (JS_IsException(result)) report_callback_error(ctx, "fragment child");
+        JS_FreeValue(ctx, result);
+        return;
+    }
     if (JS_IsString(child)) {
         JSValue text = js_create_text(ctx, JS_UNDEFINED, 1, &child);
         rt_insert_one(ctx, rt, parent, text, before, has_before);
@@ -2385,7 +2396,7 @@ static JSValue js_rt_child_cb(JSContext* ctx, JSValue self, int argc, JSValue* a
     return JS_UNDEFINED;
 }
 
-static JSValue js_rt_region(JSContext* ctx, int argc, JSValue* argv, int dynamic) {
+static JSValue js_rt_region(JSContext* ctx, int argc, JSValue* argv, int dynamic, uint32_t before) {
     NshQjsRuntime* rt = get_rt(ctx);
     uint32_t parent = 0;
     if (argc < 3 || JS_ToUint32(ctx, &parent, argv[0])) return JS_EXCEPTION;
@@ -2400,7 +2411,7 @@ static JSValue js_rt_region(JSContext* ctx, int argc, JSValue* argv, int dynamic
         anchor_st.has_display = 1;
         anchor_st.display = 2; /* display: none */
         rt->cbs.set_style(rt->userdata, anchor, &anchor_st);
-        rt->cbs.insert_node(rt->userdata, parent, anchor, 0, 0);
+        rt->cbs.insert_node(rt->userdata, parent, anchor, before, before != 0);
     }
 
     JSValue state_obj = JS_NewObject(ctx);
@@ -2426,13 +2437,13 @@ static JSValue js_rt_region(JSContext* ctx, int argc, JSValue* argv, int dynamic
 }
 
 static JSValue js_rt_cond(JSContext* ctx, JSValue self, int argc, JSValue* argv) {
-    return js_rt_region(ctx, argc, argv, 0);
+    return js_rt_region(ctx, argc, argv, 0, 0);
 }
 
 static JSValue js_rt_child(JSContext* ctx, JSValue self, int argc, JSValue* argv) {
     if (argc < 2 || !JS_IsFunction(ctx, argv[1])) return JS_ThrowTypeError(ctx, "child(parent, factory)");
     JSValue args[] = {argv[0], argv[1], argc >= 3 ? argv[2] : JS_FALSE};
-    return js_rt_region(ctx, 3, args, 1);
+    return js_rt_region(ctx, 3, args, 1, 0);
 }
 
 #include "qjs_boundary.inc"
@@ -3014,7 +3025,7 @@ static JSValue js_configure_window(JSContext* ctx, JSValue self, int argc, JSVal
     if (key) JS_FreeCString(ctx, key);
     if (title) JS_FreeCString(ctx, title);
     if (rc < 0) return JS_ThrowOutOfMemory(ctx);
-    return JS_UNDEFINED;
+    return JS_NewBool(ctx, rc != 0);
 }
 
 #include "qjs_files.inc"

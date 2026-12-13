@@ -69,7 +69,7 @@ function apply(patch, initial) {
   const hidden = next.titleBar?.style === "hidden";
   const height = hidden ? dimension(next.titleBar.height, 28) : 0;
   const size = initial ? next.defaultSize : undefined;
-  configureWindow(next.title ?? null,
+  const reportsGeometry = configureWindow(next.title ?? null,
       dimension(size?.width, 0), dimension(size?.height, 0),
       dimension(next.minSize?.width, 0), dimension(next.minSize?.height, 0),
       height, next.activate !== false, next.restoreBounds ? id : "");
@@ -78,7 +78,7 @@ function apply(patch, initial) {
     observingMain = true;
   }
   attributes = next;
-  if (height !== bar.peek().height)
+  if (reportsGeometry && height !== bar.peek().height)
     bar.set({height, left: hidden ? untracked(titleBarInset) : 0, right: 0});
 }
 
