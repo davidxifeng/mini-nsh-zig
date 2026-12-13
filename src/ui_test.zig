@@ -514,6 +514,8 @@ pub const Plan = struct {
             if (step == .key or step == .repeat_key) {
                 var focus = core.keymap.Focus{ .root = root };
                 const stroke = try core.keymap.Stroke.parse(label);
+                if (stroke.mods & (core.keymap.ctrl | core.keymap.alt | core.keymap.cmd) == 0 and eng.core.modality != .keyboard)
+                    _ = try eng.stepEvent(.{ .modality = .keyboard });
                 var slider_id: ops.NodeId = 0;
                 var start_thumb = false;
                 var choice: ops.NodeId = 0;
@@ -672,6 +674,7 @@ pub const Plan = struct {
                 continue;
             }
             if (step == .type_id) {
+                if (eng.core.modality != .keyboard) _ = try eng.stepEvent(.{ .modality = .keyboard });
                 const sep = try selectorEnd(label);
                 const selector = label[0..sep];
                 var chars = (try std.unicode.Utf8View.init(label[sep + 1 ..])).iterator();
@@ -1057,6 +1060,7 @@ pub const Plan = struct {
                     continue;
                 }
                 if (step != .expect_hit) {
+                    if (eng.core.modality != .pointer) _ = try eng.stepEvent(.{ .modality = .pointer });
                     var outside: u32 = 0;
                     var link: u32 = 0;
                     var hint: u32 = 0;

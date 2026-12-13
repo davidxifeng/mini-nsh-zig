@@ -369,7 +369,31 @@ static BOOL route_window_drag(NshMacSurface *s, NshHostView *root, NSEvent *even
     return YES;
 }
 
+// The key monitor may consume an event before sendEvent. Both paths
+// converge here and only a change crosses the thread boundary.
+extern void nsh_macos_modality(void *,uint8_t);
+static void report_modality(NshMacSurface *s, NSEvent *event) {
+    if (!s || s->offscreen) return;
+    uint8_t next;
+    switch (event.type) {
+        case NSEventTypeKeyDown:
+            if (event.modifierFlags & (NSEventModifierFlagCommand|NSEventModifierFlagControl|NSEventModifierFlagOption)) return;
+            next = 1;
+            break;
+        case NSEventTypeLeftMouseDown:
+        case NSEventTypeRightMouseDown:
+        case NSEventTypeOtherMouseDown:
+            next = 2;
+            break;
+        default: return;
+    }
+    if (next == s->modality) return;
+    s->modality = next;
+    nsh_macos_modality(s->userdata,next);
+}
+
 static BOOL route_pointer(NshMacSurface *s, NshHostView *root, NSEvent *event) {
+    report_modality(s,event);
     if (s && s->mouseListeners && event.type != NSEventTypeMouseEntered && event.type != NSEventTypeMouseExited)
         route_mouse(s,root,event);
     BOOL down = event.type == NSEventTypeLeftMouseDown || event.type == NSEventTypeRightMouseDown;

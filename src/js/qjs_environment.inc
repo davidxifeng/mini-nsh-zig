@@ -56,6 +56,12 @@ static JSValue js_perf_stats(JSContext *ctx, JSValue self, int argc, JSValue *ar
     return out;
 }
 
+extern uint8_t nsh_input_modality(void *);
+static JSValue js_input_modality(JSContext *ctx, JSValue self, int argc, JSValue *argv) {
+    uint8_t mode = nsh_input_modality(get_rt(ctx)->userdata);
+    return mode ? JS_NewString(ctx,mode == 1 ? "keyboard" : "pointer") : JS_NULL;
+}
+
 extern bool nsh_accessibility(void *userdata, uint8_t reader);
 
 static JSValue js_reduce_motion(JSContext *ctx, JSValue self, int argc, JSValue *argv) {

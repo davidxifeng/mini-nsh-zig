@@ -593,6 +593,7 @@ declare module "nsh" {
   }
 
   export type NodeId = number;
+  export type InputModality = "keyboard" | "pointer";
   export type FpsMode = "expanded" | "collapsed" | "hidden";
   export interface PerfStats {
     readonly fps: number;
@@ -1271,6 +1272,7 @@ declare module "nsh" {
     dispose(): void;
   }
   export function split<T extends object, K extends readonly (keyof T)[]>(props: T, keys: K): [Pick<T, K[number]>, Omit<T, K[number]>];
+  export function inputModality(): InputModality | null;
   export function fpsEnabled(): boolean;
   export function perfStats(): PerfStats | null;
   export function setFpsEnabled(enabled: boolean): void;

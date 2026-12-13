@@ -221,7 +221,7 @@ struct NshMacSurface {
     BOOL playing;
     void* userdata;
     id keyMonitor;
-    uint8_t accessibility;
+    uint8_t accessibility, modality;
     NshMacDisplaysCb on_displays;
     NshMacPreferencesCb on_preferences;
     NshMacAccessibilityCb on_accessibility;
@@ -1076,6 +1076,7 @@ void macos_set_key_handler(NshMacSurface *surface, NshMacKeyCb handler) {
                 [(NshEditor *)hit pointerMoved:[hit convertPoint:p fromView:nil] flags:event.modifierFlags];
             return event;
         }
+        report_modality(s,event);
         NSResponder *responder = window.firstResponder;
         if ([responder conformsToProtocol:@protocol(NSTextInputClient)] &&
             [(id<NSTextInputClient>)responder hasMarkedText]) return event;

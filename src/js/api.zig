@@ -24,6 +24,7 @@ fn tag(comptime name: []const u8, host: ?[]const u8, comptime generic: bool) Fun
 
 pub const functions = [_]Function{
     entry("split", 2, "js_nsh_split", "<T extends object, K extends readonly (keyof T)[]>(props: T, keys: K): [Pick<T, K[number]>, Omit<T, K[number]>]"),
+    entry("inputModality", 0, "js_input_modality", "(): InputModality | null"),
     entry("fpsEnabled", 0, "js_fps_enabled", "(): boolean"),
     entry("perfStats", 0, "js_perf_stats", "(): PerfStats | null"),
     entry("setFpsEnabled", 1, "js_set_fps", "(enabled: boolean): void"),

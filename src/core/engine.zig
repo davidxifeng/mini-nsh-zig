@@ -32,6 +32,7 @@ pub const UiEvent = union(enum) {
     system_locale: []const u8,
     displays: []const u8,
     accessibility: u8,
+    modality: ops.Modality,
     performance: @import("perf.zig").State,
     image_load: ops.ImageLoad,
     component_size: struct { id: ops.NodeId, width: f32, height: f32 },
@@ -603,6 +604,7 @@ pub const Engine = struct {
             next.core.render_canvas = driver.core.render_canvas;
             try next.core.setDisplays(self.engine.core.displays);
             next.core.setAccessibility(self.engine.core.accessibilityFlags());
+            next.core.modality = self.engine.core.modality;
             next.core.perf.current = self.engine.core.perf.current;
             next.core.perf.begin();
             next.core.titlebar_inset = driver.core.titlebar_inset;
@@ -790,6 +792,7 @@ pub const Engine = struct {
             .host_delivery => |message| if (self.core.host_delivery) |hook| hook.run(hook.ptr, message),
             .desktop_reply => |reply| if (self.core.desktop_reply) |hook| hook.run(hook.ptr, reply),
             .displays => |json| self.core.setDisplays(json) catch {},
+            .modality => |kind| self.core.setModality(kind),
             .accessibility => |flags| self.core.setAccessibility(flags),
             .performance => |reading| self.core.perf.update(reading),
             .system_scheme => |dark| if (self.core.preferences) |hook| hook.run(hook.ptr, dark, null),
@@ -815,6 +818,7 @@ pub const Engine = struct {
             .shader_ready => |event| if (self.core.shader_ready) |hook| hook.run(hook.ptr, event.id, event.token),
             .hint_press => |id| self.dismissHints(id),
             .touch => |event| {
+                if (event.phase == .start or event.phase == .context) self.core.setModality(.pointer);
                 if (event.phase == .start) self.dismissHints(event.target);
                 if (self.core.touch_action) |hook| hook.run(hook.ptr, event, self.touch_history.items);
                 self.touch_history.clearRetainingCapacity();
@@ -827,6 +831,7 @@ pub const Engine = struct {
                 if (self.core.input_action) |hook| hook.run(hook.ptr, id, .press_outside, "");
             },
             .press => |event| {
+                if (event.clicks > 0) self.core.setModality(.pointer);
                 const id = event.id;
                 const node = self.core.getNode(id) orelse return;
                 if (node.interaction.disabled) return;
@@ -859,10 +864,10 @@ pub const Engine = struct {
                 }
             },
             .focus => |f| {
+                if (f.pointer) self.core.setModality(.pointer);
                 const node = self.core.getNode(f.id) orelse return;
                 if (node.interaction.focused == f.focused) return;
                 self.core.setInteractionState(f.id, null, null, f.focused);
-                if (f.pointer) self.core.setFocusVisible(f.id, false);
                 if (self.core.input_action) |hook| hook.run(hook.ptr, f.id, if (f.focused) .focus else .blur, "");
             },
             .input_paste => |paste| {

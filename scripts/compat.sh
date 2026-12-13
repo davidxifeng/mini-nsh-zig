@@ -926,6 +926,13 @@ run_case tests/compat/LayoutAnimation.tsx \
   --advance-ms 100 --expect-text "Layout 40 ends 2" --expect-layer "new opacity 1" \
   --press-id toggle --expect-absent New --expect-layer "box exits 1" --advance-ms 200 --expect-layer "box exits 0" \
   --reduce-motion on --press-id grow --expect-layer "box width 140" --expect-text "Layout 140 ends 4"
+run_case tests/compat/Modality.tsx --expect-text "Last none" --hover "button enter" --expect-text "Last none" \
+  --click-id button --expect-text "Handler pointer" --focus-id button --expect-layer "button opacity 0.75" \
+  --key mod+k --expect-text "Last pointer" --expect-layer "button opacity 0.75" \
+  --key space --expect-text "Last keyboard" --expect-text "Handler keyboard" --expect-layer "button opacity 1" \
+  --press-id pointer --expect-text "Last pointer" --expect-layer "button opacity 1" \
+  --focus-id entry --expect-layer "entry opacity 1" --type-id "entry x" --expect-text "Last keyboard" \
+  --press-id pointer --focus-id button --expect-layer "button opacity 0.75" --key shift+a --expect-layer "button opacity 1"
 run_case tests/compat/Perf.tsx --fps --expect-text Stopped --press-id on --expect-text Stopped --expect-text "No sample" \
   --monitor attach --press-id pill --monitor off --press-id on --monitor collapsed --expect-text Measuring \
   --expect-text "No sample" --monitor click --monitor expanded --press-id hide --monitor hidden --monitor sample \

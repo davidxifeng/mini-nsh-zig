@@ -415,6 +415,8 @@ pub const Core = struct {
     list_cells_dirty: bool = false,
     interaction_dirty: bool = false,
     focus_id: ?ops.NodeId = null,
+    modality: ops.Modality = .unknown,
+    modality_signal: ?@import("reactive.zig").Signal(ops.Modality) = null,
     test_focus_request: ?ops.NodeId = null,
     focus_path: std.ArrayList(ops.NodeId) = .empty,
 
@@ -832,7 +834,8 @@ pub const Core = struct {
             if (node.interaction.focused != f) {
                 node.interaction.focused = f;
                 if (node.choice.isBarItem()) self.choices_dirty = true;
-                node.focus_visible = f;
+                node.focus_visible = f and (self.modality != .pointer or
+                    (node.tag == .input and !node.event_mask.input.read_only) or node.tag == .editor);
                 if (f) {
                     self.focus_id = id;
                 } else if (self.focus_id == id) self.focus_id = null;
@@ -845,12 +848,24 @@ pub const Core = struct {
         }
     }
 
+    pub fn setModality(self: *Core, value: ops.Modality) void {
+        if (self.modality == value) return;
+        self.modality = value;
+        // Keyboard input reveals the current focus. Pointer input only
+        // affects the next move, leaving a visible focus ring intact.
+        if (value == .keyboard) {
+            if (self.focus_id) |id| self.setFocusVisible(id, true);
+        }
+        if (self.modality_signal) |sig| sig.set(value);
+    }
+
     pub fn setFocusVisible(self: *Core, id: ops.NodeId, visible: bool) void {
         const node = self.getNodeMut(id) orelse return;
         if (!node.interaction.focused) return;
         const show = visible or (node.tag == .input and !node.event_mask.input.read_only) or node.tag == .editor;
         if (show == node.focus_visible) return;
         node.focus_visible = show;
+        node.visual_dirty = true;
         self.interaction_dirty = true;
     }
 
@@ -3308,7 +3323,9 @@ pub const Core = struct {
         const c_states: [4]?ops.StateStyle = if (node.class_parsed) |cp| cp.states else .{ null, null, null, null };
         const track_hover = node.event_mask.hint or node.choice.isMenuItem() or node.choice.isOption() or (node.style.hover_bg != null or node.style.hover_style != null or node.state_mask & Node.stateBit(.hover) != 0 or c_states[0] != null);
         const track_active = node.actions.long_press or node.actions.press_down or node.actions.press_up or (node.style.active_bg != null or node.style.active_style != null or node.state_mask & Node.stateBit(.active) != 0 or c_states[1] != null) or node.event_mask.press;
-        const track_focus = node.actions.focus or node.actions.blur or (node.style.focus_style != null or node.state_mask & (Node.stateBit(.focus) | Node.stateBit(.focus_visible) | Node.stateBit(.focus_within)) != 0 or c_states[2] != null) or (node.tag == .input);
+        const class_focus = if (node.class_parsed) |*cp| cp.variant_mask &
+            (tailwind.Variant.bit(.focus) | tailwind.Variant.bit(.@"focus-visible")) != 0 else false;
+        const track_focus = class_focus or node.actions.focus or node.actions.blur or (node.style.focus_style != null or node.state_mask & (Node.stateBit(.focus) | Node.stateBit(.focus_visible) | Node.stateBit(.focus_within)) != 0 or c_states[2] != null) or (node.tag == .input);
         const disabled = node.interaction.disabled;
         const events_changed = node.events_dirty or
             (if (node.last_events) |le| !le.eql(node.event_mask) else false) or

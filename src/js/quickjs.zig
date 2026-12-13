@@ -993,6 +993,7 @@ pub const QuickJsRuntime = struct {
         };
         // 32 MiB VM memory cap (matches NSH sandbox discipline).
         self.core.display_signal = try self.graph.createSignal(u64, 0);
+        self.core.modality_signal = try self.graph.createSignal(ops.Modality, self.core.modality);
         self.core.perf.enabled = try self.graph.createSignal(bool, self.core.perf.current.enabled);
         self.core.perf.stats = try self.graph.createSignal(core.perf.Reading, self.core.perf.current.reading);
         self.core.motion_signal = try self.graph.createSignal(bool, self.core.theme.reduce_motion);
@@ -1033,6 +1034,7 @@ pub const QuickJsRuntime = struct {
 
     pub fn deinit(self: *QuickJsRuntime) void {
         self.core.display_signal = null;
+        self.core.modality_signal = null;
         self.core.perf.enabled = null;
         self.core.perf.stats = null;
         self.core.motion_signal = null;
@@ -2138,6 +2140,10 @@ pub const QuickJsRuntime = struct {
         const bytes = if (tree.displays.len > 0) tree.displays else "[]";
         len.* = bytes.len;
         return bytes.ptr;
+    }
+
+    export fn nsh_input_modality(userdata: ?*anyopaque) u8 {
+        return @backingInt(fromPtr(userdata).core.modality_signal.?.get());
     }
 
     export fn nsh_fps_query(userdata: ?*anyopaque, stats: ?*core.perf.Reading) bool {

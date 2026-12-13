@@ -1173,6 +1173,11 @@ pub const MacosBackend = struct {
         } else engine.postEvent(.{ .system_scheme = dark != 0 });
     }
 
+    export fn nsh_macos_modality(userdata: *anyopaque, mode: u8) void {
+        const self: *MacosBackend = @ptrCast(@alignCast(userdata));
+        if (self.engine_ptr) |engine| engine.postEvent(.{ .modality = @fromBackingInt(mode) });
+    }
+
     fn onAccessibility(userdata: ?*anyopaque, flags: u8) callconv(.c) void {
         const self: *MacosBackend = @ptrCast(@alignCast(userdata.?));
         if (self.engine_ptr) |engine| engine.postEvent(.{ .accessibility = flags });

@@ -592,6 +592,7 @@ declare module "nsh" {
   }
 
   export type NodeId = number;
+  export type InputModality = "keyboard" | "pointer";
   export type FpsMode = "expanded" | "collapsed" | "hidden";
   export interface PerfStats {
     readonly fps: number;

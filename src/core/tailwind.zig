@@ -169,6 +169,10 @@ pub fn parseVariants(class_str: []const u8, theme: *const Theme, flags: u64) Par
                         out.variant_mask |= flag;
                         if (flags & flag == 0) continue :tokens;
                         out.variant_value |= flag;
+                        // Once visible, fold its higher-ranked paint into
+                        // the same slot as focus. Otherwise the fast focus
+                        // pass would overwrite focus-visible at draw time.
+                        if (group == null and variant == .@"focus-visible" and state == null) state = 2;
                         const order = variantRank(variant, attr.len != name.len);
                         rank = @max(rank, if (group == null) order + 26 else order);
                     }
