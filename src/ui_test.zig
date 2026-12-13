@@ -1480,6 +1480,10 @@ const ViewEvent = enum {
     onPress,
     onAccessibilityAction,
     onSelectionChange,
+    onChange,
+    onSubmit,
+    onCompositionChange,
+    onPaste,
     onLongPress,
     onPressDown,
     onPressUp,
@@ -1507,6 +1511,10 @@ const ViewEvent = enum {
             .onPress => mask.press,
             .onAccessibilityAction => node.actions.ax_action,
             .onSelectionChange => node.selection_listener,
+            .onCompositionChange => mask.input.composition,
+            .onPaste => mask.input.paste,
+            .onChange => mask.input_change,
+            .onSubmit => mask.submit,
             .onLongPress => node.actions.long_press,
             .onPressDown => node.actions.press_down,
             .onPressUp => node.actions.press_up,
@@ -1576,8 +1584,22 @@ const ViewEvent = enum {
         const id = node.id;
         switch (self) {
             .onKeyDown, .onKeyUp => unreachable,
-            .onSelectionChange => {
-                _ = try eng.stepEvent(.{ .input_change = .{ .id = id, .action = .selection_change, .text = data } });
+            .onChange, .onSubmit => {
+                const parsed = try std.json.parseFromSlice(struct { text: []const u8 }, eng.alloc, data, .{});
+                defer parsed.deinit();
+                if (self == .onChange) {
+                    try editInput(eng, .{ .fill_id = parsed.value.text }, id, "", parsed.value.text);
+                } else {
+                    _ = try eng.stepEvent(.{ .input_change = .{ .id = id, .action = .submit, .text = parsed.value.text } });
+                }
+            },
+            .onSelectionChange, .onCompositionChange, .onPaste => {
+                const action: ops.InputAction = switch (self) {
+                    .onCompositionChange => .composition,
+                    .onPaste => .paste,
+                    else => .selection_change,
+                };
+                _ = try eng.stepEvent(.{ .input_change = .{ .id = id, .action = action, .text = data } });
             },
             .onScrollDragStart, .onScrollDragEnd, .onMomentumStart, .onMomentumEnd, .onScrollEnd, .onRefresh => {
                 const parsed = try std.json.parseFromSlice(Point, eng.alloc, data, .{});

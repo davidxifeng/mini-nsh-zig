@@ -125,6 +125,9 @@ def view_action(step, op, value):
                 if (name_ in data or key not in data or type(data.get(offset)) is not int or data[offset] < 0):
                     raise Unsupported(step)
                 data[name_] = {"key": str(data.pop(key)), "offset": data.pop(offset)}
+    if event == "onPaste":
+        for name_, default in (("text", ""), ("html", ""), ("files", []), ("uris", []), ("tooLarge", [])):
+            data.setdefault(name_, default)
     if event == "onDownload":
         data.setdefault("source", "transfer")
     if drag:
