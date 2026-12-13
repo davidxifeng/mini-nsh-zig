@@ -87,12 +87,24 @@ pub fn parse(alloc: std.mem.Allocator, builder: *anyopaque, src: Str, flags: u32
     defer doc.ext.deinit();
     if (flags & 128 != 0) return @import("html.zig").parse(&doc, src);
     const text = if (std.mem.findScalar(u8, src, '\r') == null) src else try normalize(alloc, src);
-    const raw = nsh_md_parse(text.ptr, text.len, flags) orelse return error.InvalidDocument;
-    defer nsh_md_free(raw);
-    const root = read(raw, 0);
-    try doc.index(root, 0);
-    try doc.blocks("blocks", root, null);
-    if (flags & 64 != 0) try doc.streamBoundary(root, src);
+    defer for (doc.fragments.items) |raw| nsh_md_free(raw);
+    if (doc.ext.has_containers and std.mem.find(u8, text, ":::") != null) {
+        try doc.push("blocks", true);
+        try doc.ext.containers(&doc, text);
+        doc.pop();
+    } else {
+        const raw = nsh_md_parse(text.ptr, text.len, flags) orelse return error.InvalidDocument;
+        defer nsh_md_free(raw);
+        const root = read(raw, 0);
+        try doc.index(root, 0);
+        try doc.blocks("blocks", root, null);
+        if (flags & 64 != 0) try doc.streamBoundary(root, src);
+        return writeNotes(&doc);
+    }
+    try writeNotes(&doc);
+}
+
+fn writeNotes(doc: *Document) Error!void {
     if (doc.notes.items.len > 0) {
         try doc.push("footnotes", true);
         defer doc.pop();
@@ -152,6 +164,17 @@ pub const Document = struct {
     in_heading: bool = false,
     in_link: bool = false,
     ext: Ext = .{},
+    fragments: std.ArrayList(*Raw) = .empty,
+
+    pub fn fragment(d: *Document, s: Str) Error!void {
+        if (std.mem.trim(u8, s, " \n\t").len == 0) return;
+        try d.fragments.ensureUnusedCapacity(d.a, 1);
+        const raw = nsh_md_parse(s.ptr, s.len, d.flags) orelse return error.InvalidDocument;
+        d.fragments.appendAssumeCapacity(raw);
+        const root = read(raw, 0);
+        try d.index(root, 0);
+        try d.blockContents(root, null);
+    }
 
     // Internal metadata for an append-only TextView. No blank-line guesses
     // within lists, quotes, code or math. Only freeze through a completed
@@ -228,6 +251,9 @@ pub const Document = struct {
     fn blocks(d: *Document, key: Key, parent: View, marker: ?Alert) Error!void {
         try d.push(key, true);
         defer d.pop();
+        try d.blockContents(parent, marker);
+    }
+    fn blockContents(d: *Document, parent: View, marker: ?Alert) Error!void {
         for (0..parent.count) |i| {
             const v = parent.child(i);
             const prefix = if (i == 0) marker else null;

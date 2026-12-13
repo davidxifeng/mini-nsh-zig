@@ -19,4 +19,11 @@ if (hits.join(" ")!=="mention:李:李 topic:-:zig mention:x:x" || TextView.plain
 const repeated=TextView.parse("xx @name ".repeat(500),{},ext).blocks[0];
 if(repeated.type!=="paragraph" || repeated.content.filter(n=>n.type==="custom").length!==1000)
   throw Error("match count");
+const containers=TextView.parse("before\n::::NOTE[Hi]{.a #anchor .b kind='tip one'}\n**ok**\n:::note\n~~~\n:::\n~~~\n:::\n::::\nafter",{},[{name:"aside",container:"note"}]);
+const aside=containers.blocks[1];
+if (containers.blocks.length!==3 || aside.type!=="custom" || aside.name!=="aside" || aside.attributes?.id!=="anchor"
+    || aside.attributes?.class!=="a b" || aside.attributes?.label!=="Hi" || aside.attributes?.kind!=="tip one"
+    || aside.children?.[0]?.type!=="paragraph" || aside.children[0].content[0].type!=="strong"
+    || aside.children[1].type!=="custom" || aside.children[1].children?.[0]?.type!=="codeBlock"
+    || aside.children[1].children[0].code!==":::") throw Error(JSON.stringify(containers));
 mount(()=><Text>{hits.join(" ")}</Text>);
