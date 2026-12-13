@@ -1303,6 +1303,12 @@ pub const QuickJsRuntime = struct {
         self.dispatchScrollMetrics(node_id, offset_y, viewport_h, false);
     }
 
+    fn sendThrottled(ptr: *anyopaque, id: u32, metrics: *const [7]f32) void {
+        const rt = fromPtr(ptr);
+        const node = rt.core.getNode(id) orelse return;
+        if (node.event_mask.scroll) qjs_rt_dispatch_scroll(rt.qjs, id, true, false, metrics);
+    }
+
     fn dispatchScrollMetrics(self: *QuickJsRuntime, node_id: ops.NodeId, offset_y: f32, viewport_h: f32, metrics_only: bool) void {
         const node = self.core.getNode(node_id) orelse return;
         const notify = node.event_mask.scroll and !metrics_only;
@@ -1310,7 +1316,10 @@ pub const QuickJsRuntime = struct {
         const frame = node.last_frame orelse return;
         const size = node.last_scroll_content_size orelse return;
         const view = if (node.zoom_state) |z| z.view else core.zoom.View{};
-        qjs_rt_dispatch_scroll(self.qjs, node_id, notify, node.scroll_flags.observed, &.{ view.x, offset_y, frame.w, viewport_h, size.w * view.scale, size.h * view.scale, view.scale });
+        const metrics = [7]f32{ view.x, offset_y, frame.w, viewport_h, size.w * view.scale, size.h * view.scale, view.scale };
+        const throttle = if (node.scroll_config) |config| config.throttle else null;
+        const send = notify and (throttle == null or throttle.?.offer(self.alloc, &self.core.tasks, metrics, self, sendThrottled));
+        if (send or node.scroll_flags.observed) qjs_rt_dispatch_scroll(self.qjs, node_id, send, node.scroll_flags.observed, &metrics);
     }
 
     pub fn bindListCells(self: *QuickJsRuntime, binds: []const core.list.CellBind) void {

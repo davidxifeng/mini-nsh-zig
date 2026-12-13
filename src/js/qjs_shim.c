@@ -2100,6 +2100,10 @@ static void apply_rt_prop(JSContext* ctx, NshQjsRuntime* rt, uint32_t id, const 
     } else if ((strcmp(name, "onChange") == 0 || strcmp(name, "onInputChange") == 0) && JS_IsFunction(ctx, val)) {
         register_handler(rt, id, 1, val);
         rt->cbs.listen(rt->userdata, id, 1, 1);
+    } else if (!strcmp(name,"scrollEventThrottle")) {
+        double ms = 0;
+        if (JS_IsNumber(val)) JS_ToFloat64(ctx,&ms,val);
+        if (!nsh_scroll_config(rt->userdata,id,4,ms,0)) JS_ThrowOutOfMemory(ctx);
     } else if (!strcmp(name,"refreshing") || !strcmp(name,"refreshIndicator") ||
                !strcmp(name,"pullValue") || !strcmp(name,"scrollValue")) {
         uint8_t field = !strcmp(name,"refreshing") ? 0 : !strcmp(name,"refreshIndicator") ? 1 : !strcmp(name,"pullValue") ? 2 : 3;

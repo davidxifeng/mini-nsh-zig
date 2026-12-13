@@ -1527,7 +1527,7 @@ fn viewField(tree: *const core.Core, surface: *macos.MacosBackend, id: ops.NodeI
         if (eq(u8, name, "centerContent")) return if (z.center) "true" else "false";
         if (eq(u8, name, "zoomable")) return if (z.pinch) "true" else "false";
         if (eq(u8, name, "bouncesZoom")) return if (z.bounce) "true" else "false";
-        const settings = if (n.scroll_config) |config| config.* else core.scroll.Settings{};
+        const settings = if (n.scroll_config) |config| config.ui else core.scroll.Settings{};
         if (eq(u8, name, "refreshing")) return if (settings.refreshing) "true" else "false";
         if (eq(u8, name, "refreshIndicator")) return if (settings.indicator > 0) try std.fmt.bufPrint(buf, "height={d}", .{settings.indicator}) else null;
         if (eq(u8, name, "pullValue") or eq(u8, name, "scrollValue")) {

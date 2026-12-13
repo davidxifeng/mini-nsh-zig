@@ -1302,6 +1302,13 @@ run_case tests/compat/ListPaced.tsx --expect-text 'Row 2' --expect-label 'cell-2
   --scroll-id 'feed 400' --expect-text 'Row 10' --expect-label 'cell-10 Item 10' --expect-absent 'Row 9' \
   --next-frame --expect-text 'Row 6' --expect-absent 'Row 13' \
   --next-frame --next-frame --expect-text 'Row 4' --expect-text 'Row 18'
+run_case tests/compat/ScrollThrottle.tsx --wheel-id 'pane notch 0 100' --expect-text 'Sent/100' \
+  --advance-ms 1000 --wheel-id 'pane notch 0 100' --wheel-id 'pane notch 0 40' \
+  --advance-ms 1999 --expect-text 'Sent/100' --expect-layer 'mirror y 240' \
+  --advance-ms 1 --expect-text 'Sent/100/240' --advance-ms 5000 --expect-text 'Sent/100/240' \
+  --scroll-id 'pane 275' --scroll-id 'pane 300' --press-id invalid --scroll-id 'pane 340' \
+  --advance-ms 5000 --expect-text 'Sent/100/240/275/340' --press-id enable --scroll-id 'pane 380' \
+  --scroll-id 'pane 400' --press-id drop --advance-ms 200 --expect-text 'Sent/100/240/275/340/380'
 run_case tests/compat/Pull.tsx --expect-layer 'arrow y 3' --wheel-id 'custom drag 0 -279' \
   --wheel-id 'custom release 0 0' --expect-text 'Requests 0' --expect-layer 'arrow y 0' \
   --wheel-id 'custom drag 0 -280' --expect-layer 'arrow y 50' --expect-layer 'custom spinner 0' \

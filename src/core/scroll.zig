@@ -65,7 +65,9 @@ test "wheel idle ends notches, never a held drag, interruption ends momentum bef
     try std.testing.expectEqual(Phase.onScrollDragEnd.mask() | Phase.onScrollEnd.mask(), w.transition(.finish));
 }
 
-pub const Field = enum(u8) { refreshing, indicator, pull_value, scroll_value };
+const Scheduler = @import("tasks.zig").Scheduler;
+const Allocator = std.mem.Allocator;
+pub const Field = enum(u8) { refreshing, indicator, pull_value, scroll_value, throttle };
 pub const Update = struct {
     id: u32,
     field: Field,
@@ -79,21 +81,102 @@ pub const Settings = extern struct {
     indicator: f32 = 0,
     refreshing: bool = false,
 
-    pub fn set(self: *Settings, update: Update) void {
-        switch (update.field) {
-            .pull_value => self.pull_value = update.binding,
-            .scroll_value => self.scroll_value = update.binding,
-            .indicator => self.indicator = if (std.math.isFinite(update.value)) @max(0, update.value) else 0,
-            .refreshing => self.refreshing = update.value != 0,
-        }
-    }
-
     pub fn threshold(self: Settings) f32 {
         return if (self.indicator > 0) self.indicator else 64;
     }
 
     pub fn space(self: Settings) f32 {
         return if (self.indicator > 0) self.indicator else 56;
+    }
+};
+
+/// Allocated only for a configured scroll. Timer state is engine-only and
+/// never crosses the mount queue.
+pub const Config = struct {
+    ui: Settings = .{},
+    throttle: ?*Throttle = null,
+
+    pub fn set(self: *Config, alloc: Allocator, tasks: *Scheduler, update: Update) !void {
+        switch (update.field) {
+            .pull_value => self.ui.pull_value = update.binding,
+            .scroll_value => self.ui.scroll_value = update.binding,
+            .indicator => self.ui.indicator = if (std.math.isFinite(update.value)) @max(0, update.value) else 0,
+            .refreshing => self.ui.refreshing = update.value != 0,
+            .throttle => {
+                const ms = update.value;
+                if (!std.math.isFinite(ms) or ms <= 0) {
+                    self.cancel(tasks);
+                    if (self.throttle) |t| alloc.destroy(t);
+                    self.throttle = null;
+                    return;
+                }
+                if (self.throttle == null) {
+                    const t = try alloc.create(Throttle);
+                    t.* = .{ .id = update.id, .ms = ms };
+                    self.throttle = t;
+                }
+                self.throttle.?.ms = ms;
+            },
+        }
+    }
+
+    pub fn cancel(self: *Config, tasks: *Scheduler) void {
+        if (self.throttle) |t| {
+            if (t.timer != 0) tasks.cancelInternal(t.timer);
+            t.timer = 0;
+            t.last = null;
+        }
+    }
+};
+
+/// The first offset is immediate. While the deadline is pending, replace
+/// the sample in place. The timer owns no JS references and cannot keep
+/// a deleted view alive.
+pub const Throttle = struct {
+    id: u32,
+    ms: f32,
+    timer: u32 = 0,
+    last: ?u64 = null,
+    due: u64 = 0,
+    metrics: [7]f32 = undefined,
+    ptr: *anyopaque = undefined,
+    send: *const fn (*anyopaque, u32, *const [7]f32) void = undefined,
+    clock: *Scheduler = undefined,
+
+    pub fn offer(self: *Throttle, alloc: Allocator, tasks: *Scheduler, sample: [7]f32, ptr: *anyopaque, send: *const fn (*anyopaque, u32, *const [7]f32) void) bool {
+        const now = tasks.now();
+        if (self.last) |last| {
+            const ns = @as(f64, self.ms) * std.time.ns_per_ms;
+            const due = if (ns >= 0x1p64) null else std.math.add(u64, last, @intFromFloat(ns)) catch null;
+            if (self.timer != 0 and self.due != due) {
+                tasks.cancelInternal(self.timer);
+                self.timer = 0;
+            }
+            const at = due orelse return false;
+            if (at > now) {
+                self.metrics = sample;
+                if (self.timer == 0) {
+                    self.ptr = ptr;
+                    self.send = send;
+                    self.clock = tasks;
+                    self.due = at;
+                    self.timer = tasks.scheduleInternalAt(alloc, at, self, deliver) catch return true;
+                }
+                return false;
+            }
+        }
+        if (self.timer != 0) tasks.cancelInternal(self.timer);
+        self.timer = 0;
+        self.last = now;
+        return true;
+    }
+
+    fn deliver(ptr: *anyopaque, _: ?f64) void {
+        const self: *Throttle = @ptrCast(@alignCast(ptr));
+        self.timer = 0;
+        self.last = self.clock.now();
+        const sample = self.metrics;
+        self.send(self.ptr, self.id, &sample);
     }
 };
 

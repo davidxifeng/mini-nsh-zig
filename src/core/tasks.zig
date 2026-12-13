@@ -152,6 +152,12 @@ pub const Scheduler = struct {
         if (queue.remove(id)) |cb| cb.release(cb.ptr);
     }
 
+    pub fn scheduleInternalAt(self: *Scheduler, alloc: Allocator, at: u64, ptr: *anyopaque, invoke: *const fn (*anyopaque, ?f64) void) !u32 {
+        return self.timers.add(alloc, at, null, .{ .internal = true, .ptr = ptr, .invoke = invoke, .release = struct {
+            fn release(_: *anyopaque) void {}
+        }.release });
+    }
+
     pub fn cancelInternal(self: *Scheduler, id: u32) void {
         if (self.timers.remove(id)) |cb| {
             std.debug.assert(cb.internal);

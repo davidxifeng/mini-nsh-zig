@@ -896,6 +896,7 @@ declare module "nsh" {
     onInputChange?: InputChangeHandler;
   }
   export interface ScrollLifecycle {
+    scrollEventThrottle?: number;
     onScrollDragStart?: (event:{offset:Point}) => void;
     onScrollDragEnd?: (event:{offset:Point}) => void;
     onMomentumStart?: (event:{offset:Point}) => void;
