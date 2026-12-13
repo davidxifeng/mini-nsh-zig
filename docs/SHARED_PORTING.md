@@ -489,3 +489,7 @@ nsh-base editor/view.rs mounts row text as views. Here the editor owns its TextK
 ### Decorated editor rows
 
 editor/state.rs::face_font scales the line height for enlarged decorations and display.rs::row_height uses the tallest intersecting face. Record that height on the decorated run and expand the actual TextKit fragment, including its baseline. Plain and batched rows avoid the attribute walk. The unmodified base-editor-fonts case now reads 40, 20 and 40 points in both loaders. Local folding, batch, geometry, annotation and editing cases passed.
+
+### Offscreen editor interaction
+
+Read font family, point size and decorated spans from the visible TextKit attributes. Resolve a gutter press from the laid out line fragments and completion taps through the mounted suggestion list. Script typing uses the text input client, with one commit per Unicode scalar. Unconsumed Return, Tab, Shift-Tab and Backspace follow the editor's command path after key observers and shortcuts. The editor-props and editor-fonts scripts passed in both modes without changing first responder.

@@ -651,6 +651,26 @@ pub const Plan = struct {
                     0;
                 if (native) |surface| if (choice != 0 and !binding.consume and stroke.mods == 0) try surface.testChoice(choice, stroke.key, target);
                 if (binding.id != 0) _ = try eng.stepEvent(.{ .key_command = .{ .id = binding.id, .key = stroke.key } });
+                if (!binding.consume and focused != 0 and !focus.covered) {
+                    if (eng.core.getNode(focused)) |field| if (field.tag == .editor and !field.interaction.disabled) {
+                        const key: ?[]const u8 = if (stroke.key == core.keymap.named("tab") and stroke.mods == core.keymap.shift)
+                            "shiftTab"
+                        else if (stroke.mods != 0)
+                            null
+                        else if (stroke.key == core.keymap.named("enter"))
+                            "enter"
+                        else if (stroke.key == core.keymap.named("tab"))
+                            "tab"
+                        else if (stroke.key == core.keymap.named("backspace"))
+                            "backspace"
+                        else
+                            null;
+                        if (key) |k| if (try editorCommand(eng, native, focused, .{ .key = k })) {
+                            try drainSurfaceEvents(eng, native, runtime);
+                            continue;
+                        };
+                    };
+                }
                 // Let pass-through callbacks settle before resolving the next mounted stop.
                 // Dispatch engine events only. Never ask AppKit to change the responder.
                 if (!binding.consume and stroke.key == core.keymap.named("tab") and (stroke.mods == 0 or stroke.mods == core.keymap.shift)) {
@@ -781,6 +801,11 @@ pub const Plan = struct {
                 const target = try inputTarget(&eng.core, selector);
                 while (chars.nextCodepointSlice()) |ch| {
                     const input = eng.core.getNode(target) orelse return error.TestTargetMissing;
+                    if (input.tag == .editor) {
+                        if (!try editorCommand(eng, native, target, .{ .insert = ch })) return error.EditorMismatch;
+                        try drainSurfaceEvents(eng, native, runtime);
+                        continue;
+                    }
                     if (input.tag != .input) return error.ExpectedInput;
                     if (input.event_mask.input.read_only) return error.ReadOnlyInput;
                     const selected = input.selection_listener;
@@ -1407,6 +1432,14 @@ pub const Plan = struct {
                 var args = std.mem.tokenizeScalar(u8, selector[sep + 1 ..], ' ');
                 if (step == .expect_style or step == .expect_no_style) {
                     const name = args.next() orelse return error.InvalidStyleCheck;
+                    if (step == .expect_style and eng.core.getNode(node).?.tag == .editor and
+                        (std.mem.startsWith(u8, selector, "text:\"") or std.mem.startsWith(u8, selector, "span:\"")))
+                    {
+                        const expected = std.mem.trim(u8, selector[sep + 1 ..][args.index..], " ");
+                        if (!try editorCommand(eng, native, node, .{ .textStyle = .{ selector[6 .. sep - 1], selector[0] == 's', name, expected } }))
+                            return error.StyleMismatch;
+                        continue;
+                    }
                     if (try spanText(label[0..try selectorEnd(label)])) |needle| {
                         const expected = std.mem.trim(u8, selector[sep + 1 ..][args.index..], " ");
                         if ((expected.len == 0) != (step == .expect_no_style)) return error.InvalidStyleCheck;
@@ -1744,6 +1777,14 @@ pub const Plan = struct {
                 }
                 continue;
             }
+            if (match == null and step == .tap_text) {
+                if (try findTargetOn(native, &eng.core, label, false, .text)) |id| {
+                    if (eng.core.getNode(id).?.tag == .editor and try editorCommand(eng, native, id, .{ .tapText = label })) {
+                        try drainSurfaceEvents(eng, native, runtime);
+                        continue;
+                    }
+                }
+            }
             const target = match orelse {
                 std.debug.print("[test] {s} target missing or disabled: '{s}'\n", .{ @tagName(step), label });
                 return error.TestTargetMissing;
@@ -1766,6 +1807,13 @@ pub const Plan = struct {
         return initial;
     }
 };
+
+fn editorCommand(eng: *core.engine.Engine, native: ?*macos.MacosBackend, id: ops.NodeId, payload: anytype) !bool {
+    const surface = native orelse return error.OffscreenRequired;
+    const bytes = try std.json.Stringify.valueAlloc(eng.alloc, payload, .{});
+    defer eng.alloc.free(bytes);
+    return surface.testEditor(id, bytes);
+}
 
 // A composite mark owns a group of recordings. Keep a direct canvas
 // assertion local, and search only the selected subtree for a group.
@@ -1861,8 +1909,8 @@ const ViewEvent = enum {
             .onPressUp => node.actions.press_up,
             .onFocusIn => node.focus_in,
             .onFocusOut => node.focus_out,
-            .onFocus => node.actions.focus or node.choice.isMember(),
-            .onBlur => node.actions.blur or node.choice.isMember(),
+            .onFocus => node.tag == .editor or node.actions.focus or node.choice.isMember(),
+            .onBlur => node.tag == .editor or node.actions.blur or node.choice.isMember(),
             inline .onScrollDragStart, .onScrollDragEnd, .onMomentumStart, .onMomentumEnd, .onScrollEnd, .onRefresh => |kind| node.scroll_flags.phases & @field(ops.ScrollPhase, @tagName(kind)).mask() != 0,
             .onScroll => mask.scroll,
             .onLayout => mask.layout,

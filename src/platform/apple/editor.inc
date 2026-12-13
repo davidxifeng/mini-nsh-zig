@@ -1013,6 +1013,14 @@ static BOOL editor_check_span(NSTextView<NshSyntaxClient> *v, NSDictionary *spec
         if ([key isEqual:@"token"]) {
             NSUInteger kind = [attrs[@"NshSyntax"] unsignedIntegerValue];
             if (kind >= syntax_names().count || ![syntax_names()[kind] isEqual:expected]) return NO;
+        } else if ([key isEqual:@"fontFamily"]) {
+            NSFont *font = attrs[NSFontAttributeName];
+            if (![font.familyName isEqual:expected] && ![font.fontName isEqual:expected]) return NO;
+        } else if ([key isEqual:@"textDecorationLine"]) {
+            NSMutableArray *lines=[NSMutableArray array];
+            if ([attrs[NSUnderlineStyleAttributeName] integerValue]) [lines addObject:@"underline"];
+            if ([attrs[NSStrikethroughStyleAttributeName] integerValue]) [lines addObject:@"line-through"];
+            if (![[lines componentsJoinedByString:@" "] isEqual:expected]) return NO;
         } else if ([key isEqual:@"fontSize"]) {
             if (![expected isKindOfClass:NSNumber.class] ||
                 fabs([attrs[NSFontAttributeName] pointSize] - [expected doubleValue]) > 0.001) return NO;
@@ -1108,12 +1116,32 @@ static NSRange editor_find_line(NshEditor *v, NSString *needle, BOOL trim, BOOL 
     }
     return NSMakeRange(NSNotFound,0);
 }
+// Match only the mounted completion rows and first fragments actually
+// visited by the gutter. A tap goes through the same controls as a click.
+static BOOL editor_part(NshEditor *v,NSString *text,BOOL tap) {
+    if (!text.length || !v) return NO;
+    if (v.suggestions.superview && !v.suggestions.hidden) {
+        NSInteger i=0;
+        for (NSArray *row in v.suggestions.model[@"rows"]) {
+            if ([row[0] isEqual:text]) return !tap || [v.suggestions chooseRow:i];
+            ++i;
+        }
+    }
+    if (!tap && [v.ghost isEqual:text]) return YES;
+    if (!v.numbers || text.integerValue<=0 || ![@(text.integerValue).stringValue isEqual:text]) return NO;
+    __block CGFloat y=-1;
+    [v visitRows:v.visibleRect block:^(NSUInteger row,NSRect line,BOOL first,BOOL active) {
+        if (first && row+1==(NSUInteger)text.integerValue)
+            y=[v convertPoint:NSMakePoint(0,NSMidY(line)) toView:v.gutter].y;
+    }];
+    return y>=0 && (!tap || [v clickGutter:NSMakePoint(2,y)]);
+}
 bool macos_editor_text(NshMacSurface *s, uint32_t node_id, const char *bytes, size_t len, bool trim, bool span) {
     if (!s || !s->offscreen) return false;
     @autoreleasepool {
         NshEditor *v = s->views[@(node_id)].editor;
         NSString *needle = [[NSString alloc] initWithBytes:bytes length:len encoding:NSUTF8StringEncoding];
-        return editor_find_line(v,needle,trim,span).location != NSNotFound;
+        return editor_find_line(v,needle,trim,span).location != NSNotFound || (!span && editor_part(v,needle,NO));
     }
 }
 
@@ -1147,6 +1175,23 @@ bool macos_test_editor(NshMacSurface *s, uint32_t node_id, const char *bytes, si
             } else return false;
         }
         return !s->window.isKeyWindow;
+    }
+    if (cmd.count==1 && [cmd[@"tapText"] isKindOfClass:NSString.class])
+        return editor_part(v,cmd[@"tapText"],YES);
+    if (cmd.count==1 && [cmd[@"textStyle"] isKindOfClass:NSArray.class]) {
+        NSArray *spec=cmd[@"textStyle"];
+        if (spec.count!=4 || ![spec[0] isKindOfClass:NSString.class] || ![spec[1] isKindOfClass:NSNumber.class] ||
+            ![spec[2] isKindOfClass:NSString.class] || ![spec[3] isKindOfClass:NSString.class]) return false;
+        NSRange r=editor_find_line(v,spec[0],NO,[spec[1] boolValue]);
+        if (r.location==NSNotFound || [spec[2] isEqual:@"at"]) return false;
+        id expected=spec[3];
+        if ([spec[2] isEqual:@"fontSize"] || [spec[2] isEqual:@"fontWeight"]) {
+            NSScanner *scan=[NSScanner scannerWithString:expected];
+            double number;
+            if (![scan scanDouble:&number] || !scan.isAtEnd || !isfinite(number)) return false;
+            expected=@(number);
+        }
+        return editor_check_span(v,@{@"at":@(r.location),spec[2]:expected});
     }
     for (NSString *key in cmd) {
         id arg = cmd[key];
