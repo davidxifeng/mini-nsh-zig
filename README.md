@@ -4,7 +4,7 @@ A Zig-first UI framework inspired by [Native Shell](https://github.com/longbridg
 
 ## Run on macOS
 
-The examples use `mise exec --` so local Zig cache routing also applies to child processes. Use Zig 0.17.1, Rust with Cargo and the macOS SDK. QuickJS-NG is vendored. The build runs Cargo offline for a static library containing Taffy 0.16.1 and, on macOS, markdown-rs 1.0.0 and regex 1.13.2, so populate Cargo's cache once on a new machine.
+The examples use `mise exec --` so local Zig cache routing also applies to child processes. Use Zig 0.17.1, Rust with Cargo and the macOS SDK. QuickJS-NG is vendored. The build runs Cargo offline for a static library containing Taffy 0.16.1 and, on macOS, markdown-rs 1.0.0, html5ever 0.27.0 and regex 1.13.2, so populate Cargo's cache once on a new machine.
 
 ```sh
 cargo fetch --manifest-path vendor/taffy_ffi/Cargo.toml
@@ -399,7 +399,7 @@ Use `Editor` from `nsh/base` with `defaultValue` or a controlled `value` and `on
 
 Fenced code and `codeBlock` records with a language use the same macOS syntax highlighter as Editor. The [code block example](tests/compat/CodeSyntax.tsx) exercises incremental updates. Supplying matching styled inline content overrides the built-in grammar. Omit the language to show plain code.
 
-Use `TextView` from `nsh/base` with either `markdown` or a `document`. `TextView.parse(source)` returns the public block and inline model. `TextView.plainText(document)` extracts searchable text. For a long article, parse once and pass the blocks to a variable-height `List` so only visible rows and overscan need native layout.
+Use `TextView` from `nsh/base` with `markdown`, `html` or a `document`. Both `TextView.parse(source)` and `TextView.parseHtml(source)` return the public block and inline model. `TextView.plainText(document)` extracts searchable text. For a long article, parse once and pass the blocks to a variable-height `List` so only visible rows and overscan need native layout.
 
 ```tsx
 import { List, mount } from "nsh";

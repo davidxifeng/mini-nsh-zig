@@ -523,6 +523,9 @@ run_case tests/compat/TextViewParts.tsx --viewport 240x300 \
   --press-id change --expect-text "• " --expect-absent Pear --expect-text Plum --expect-frame 'article 0 0 200 124' \
   --expect-style 'parent:text:"Fruit" backgroundColor #456789ff' --press-id change --expect-absent Plum \
   --expect-frame 'article 0 0 200 112'
+run_case tests/compat/TextViewHTML.tsx --viewport 300x260 \
+  --editor 'html {"expect":"A green","span":{"at":3,"alignment":"right","bold":true,"color":"#11aa22"}}' \
+  --expect-text "hidden link fallback" --press-id change --expect-text "new body" --expect-absent "A green"
 run_case tests/compat/TextViewCopy.tsx --viewport 300x260 \
   --select-text 'doc 0 repeat' --expect-text '["*repeat*","<p><em>repeat</em></p>"]' \
   --select-text 'doc 11 repeat' --expect-text '["**repeat**","<p><strong>repeat</strong></p>"]' \

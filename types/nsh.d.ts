@@ -1768,6 +1768,7 @@ declare module "nsh/base" {
     currentSearchMatch?: number;
     document?: TextViewDocument;
     markdown?: string;
+    html?: string;
     options?: MarkdownOptions;
     styles?: TextViewStyles;
     selectable?: boolean;
@@ -1782,6 +1783,7 @@ declare module "nsh/base" {
   export function TextView(props: TextViewProps): JSX.Element;
   export namespace TextView {
     function parse(source: string, options?: MarkdownOptions): TextViewDocument;
+    function parseHtml(source: string): TextViewDocument;
     function plainText(document: TextViewDocument): string;
   }
 

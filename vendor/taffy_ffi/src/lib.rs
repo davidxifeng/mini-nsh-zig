@@ -404,6 +404,9 @@ pub unsafe extern "C" fn taffy_get_layout(
 mod markdown_bridge;
 
 #[cfg(target_os = "macos")]
+mod html_bridge;
+
+#[cfg(target_os = "macos")]
 mod editor_search;
 
 #[cfg(target_os = "macos")]

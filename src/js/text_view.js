@@ -254,6 +254,7 @@ function textBlock(props, current, defaults) {
     bindProp(outer,"class",() => props.classes?.[part()] ?? "");
     bindProp(outer,"style",() => ({
       ...(!wrap && textSelectionStyle(props)),
+      ...(current().align && {textAlign:current().align}),
       ...(type === "codeBlock" ? {padding:10,backgroundColor:"#80808014",borderRadius:6} :
           type === "blockquote" ? {paddingLeft:12,backgroundColor:"#8080800c"} : {}),
       ...props.styles?.[part()]
@@ -376,15 +377,17 @@ function streamingTail(source) {
 function blockReader(props) {
   let previous, flags, offset = 0, prefix = [];
   return () => {
-    const doc = props.document;
     const options = props.options;
+    const markdown=props.markdown;
+    const doc=markdown!=null ? undefined : props.html!=null
+      ? parseMarkdown(props.html,markdownFlags(options)|128) : props.document;
     if (doc || !options?.streaming) {
       previous = undefined;
       offset = 0;
       prefix = [];
-      return displayBlocks(doc ?? TextView.parse(props.markdown ?? "",options));
+      return displayBlocks(doc ?? TextView.parse(markdown ?? "",options));
     }
-    const source = props.markdown ?? "", next = markdownFlags(options);
+    const source = markdown ?? "", next = markdownFlags(options);
     if (flags !== next || previous === undefined || !source.startsWith(previous)) {
       offset = 0;
       prefix = [];
@@ -601,6 +604,8 @@ export function TextView(props) {
 
 TextView.parse = (source, options) =>
   parseMarkdown(options?.streaming ? streamingTail(source) : source, markdownFlags(options));
+
+TextView.parseHtml = source => parseMarkdown(source,markdownFlags()|128);
 
 TextView.plainText = doc => {
   let result = "";

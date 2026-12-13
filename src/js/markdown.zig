@@ -5,10 +5,10 @@ const Str = []const u8;
 const Raw = opaque {};
 const Key = ?[*:0]const u8;
 const Error = error{ OutOfMemory, InvalidDocument };
-const Span = extern struct {
+pub const Span = extern struct {
     ptr: ?[*]const u8,
     len: usize,
-    fn slice(self: Span) Str {
+    pub fn slice(self: Span) Str {
         return if (self.ptr) |p| p[0..self.len] else "";
     }
 };
@@ -80,11 +80,12 @@ extern fn nsh_md_number(*anyopaque, Key, u32) bool;
 extern fn nsh_md_bool(*anyopaque, Key, bool) bool;
 
 pub fn parse(alloc: std.mem.Allocator, builder: *anyopaque, src: Str, flags: u32) Error!void {
+    var doc = Document{ .a = alloc, .b = builder, .flags = flags };
+    if (flags & 128 != 0) return @import("html.zig").parse(&doc, src);
     const text = if (std.mem.findScalar(u8, src, '\r') == null) src else try normalize(alloc, src);
     const raw = nsh_md_parse(text.ptr, text.len, flags) orelse return error.InvalidDocument;
     defer nsh_md_free(raw);
     const root = read(raw, 0);
-    var doc = Document{ .a = alloc, .b = builder, .flags = flags };
     try doc.index(root, 0);
     try doc.blocks("blocks", root, null);
     if (flags & 64 != 0) try doc.streamBoundary(root, src);
@@ -134,7 +135,7 @@ fn alert(v: View) ?Alert {
     return null;
 }
 
-const Document = struct {
+pub const Document = struct {
     a: std.mem.Allocator,
     b: *anyopaque,
     flags: u32,
@@ -167,26 +168,26 @@ const Document = struct {
             return;
         }
     }
-    fn push(d: *Document, key: Key, array: bool) Error!void {
+    pub fn push(d: *Document, key: Key, array: bool) Error!void {
         if (!nsh_md_push(d.b, key, array)) return error.InvalidDocument;
     }
-    fn pop(d: *Document) void {
+    pub fn pop(d: *Document) void {
         nsh_md_pop(d.b);
     }
-    fn string(d: *Document, key: Key, s: Str) Error!void {
+    pub fn string(d: *Document, key: Key, s: Str) Error!void {
         if (!nsh_md_string(d.b, key, s.ptr, s.len)) return error.OutOfMemory;
     }
-    fn number(d: *Document, key: Key, n: u32) Error!void {
+    pub fn number(d: *Document, key: Key, n: u32) Error!void {
         if (!nsh_md_number(d.b, key, n)) return error.OutOfMemory;
     }
-    fn boolean(d: *Document, key: Key, v: bool) Error!void {
+    pub fn boolean(d: *Document, key: Key, v: bool) Error!void {
         if (!nsh_md_bool(d.b, key, v)) return error.OutOfMemory;
     }
-    fn object(d: *Document, kind: Str) Error!void {
+    pub fn object(d: *Document, kind: Str) Error!void {
         try d.push(null, false);
         try d.string("type", kind);
     }
-    fn visible(d: *Document, key: Key, s: Str) Error!void {
+    pub fn visible(d: *Document, key: Key, s: Str) Error!void {
         if (d.in_heading) try d.heading.appendSlice(d.a, s);
         try d.string(key, s);
     }
@@ -202,7 +203,7 @@ const Document = struct {
             if (ch.count > 0 or ch.kind == .definition or ch.kind == .footnote) try d.index(ch, depth + 1);
         }
     }
-    fn anchor(d: *Document) Error!void {
+    pub fn anchor(d: *Document) Error!void {
         const label = d.heading.items;
         const buf = try d.a.alloc(u8, label.len * 3);
         const base = buf[0..nsh_md_slug(label.ptr, label.len, buf.ptr, buf.len)];
@@ -308,7 +309,7 @@ const Document = struct {
         if (marker) |m| try d.text(m.rest);
         try d.inlines(v, if (marker) |m| m.start else 0);
     }
-    fn textNode(d: *Document, s: Str) Error!void {
+    pub fn textNode(d: *Document, s: Str) Error!void {
         if (s.len == 0) return;
         try d.object("text");
         defer d.pop();

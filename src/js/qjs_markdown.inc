@@ -48,7 +48,8 @@ static JSValue js_parse_markdown(JSContext *ctx, JSValue self, int argc, JSValue
     JS_FreeCString(ctx, s);
     if (ok) return doc;
     JS_FreeValue(ctx, doc);
-    return JS_HasException(ctx) ? JS_EXCEPTION : JS_ThrowRangeError(ctx, "Cannot parse Markdown or nesting limit exceeded");
+    return JS_HasException(ctx) ? JS_EXCEPTION :
+        JS_ThrowRangeError(ctx,"Cannot parse %s or nesting limit exceeded", flags & 128 ? "HTML" : "Markdown");
 }
 
 #include "../core/text_run.h"
