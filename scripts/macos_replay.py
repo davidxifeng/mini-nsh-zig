@@ -153,6 +153,35 @@ def show(row):
             print(row["diagnostic"][:500])
 
 
+def compare(before, after):
+    """Track verdicts independently of changes to the reference inputs."""
+    if before.get("version") != after["version"]:
+        raise ValueError("incompatible replay report version")
+    previous = {(r["id"], r["loader"], r["mode"]): r for r in before["results"]}
+    changes = []
+    for row in after["results"]:
+        key = (row["id"], row["loader"], row["mode"])
+        domain = row["id"].split("/")[0]
+        old = previous.get(key)
+        change = dict(id=row["id"], loader=row["loader"], status=row["status"])
+        if old is None:
+            change["transition"] = "new"
+        else:
+            change["previous"] = old["status"]
+            change["inputs_changed"] = (before["mac_suites"][domain]["files_sha256"] !=
+                                        after["mac_suites"][domain]["files_sha256"])
+            if old["status"] == row["status"]:
+                change["transition"] = "unchanged"
+            elif old["status"] == "pass":
+                change["transition"] = "regression"
+            elif row["status"] == "pass":
+                change["transition"] = "recovered"
+            else:
+                change["transition"] = "changed"
+        changes.append(change)
+    return {"reference_changed": before["reference"] != after["reference"], "rows": changes}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=Path, default=REPO.parent / "native-shell")
@@ -160,6 +189,7 @@ def main():
     parser.add_argument("--case", choices=PILOT)
     parser.add_argument("--loader", choices=LOADERS)
     parser.add_argument("--json", type=Path)
+    parser.add_argument("--compare", type=Path, help="compare selected cases to an earlier JSON report")
     args = parser.parse_args()
     cases = args.root.resolve() / "tests/compat/cases"
     binary = args.bin.resolve(strict=True)
@@ -182,6 +212,11 @@ def main():
     statuses = Counter(row["status"] for row in report["results"])
     assertions = Counter(s["status"] for r in report["results"] for s in r["steps"] if s["assertion"])
     report.update(outcomes=dict(statuses), assertions=dict(assertions))
+    if args.compare:
+        diff = compare(json.loads(args.compare.read_text()), report)
+        report["diff"] = diff
+        print("Compared", dict(Counter(row["transition"] for row in diff["rows"])),
+              "changed domain inputs", sum(row.get("inputs_changed", False) for row in diff["rows"]))
     if args.json:
         args.json.parent.mkdir(parents=True, exist_ok=True)
         args.json.write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n")

@@ -1604,4 +1604,5 @@ if [[ -n "${NSH_ROOT:-}" ]]; then
   # The Mac pilot carries the four window cases into a line-aware
   # dual-loader run with the original domain manifest and no staged sources.
   python3 scripts/macos_replay.py --root "$NSH_ROOT" --bin "$app" --json .cache/macos-replay.json
+  python3 scripts/test_macos_replay.py --root "$NSH_ROOT" --bin "$app" --report .cache/macos-replay.json
 fi
