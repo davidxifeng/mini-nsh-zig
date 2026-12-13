@@ -1479,6 +1479,20 @@ static void parse_style_obj(JSContext* ctx, JSValue obj, NshJsStyle* st) {
     }
     static const char *const transforms[] = {"none","uppercase","lowercase","capitalize",NULL};
     if (style_enum(ctx,obj,"textTransform",transforms,&option)) st->text_transform = option + 1;
+    extern void nsh_vertical_align(void *, const char *, size_t, float);
+    JSValue align = JS_GetPropertyStr(ctx,obj,"verticalAlign");
+    if (JS_IsString(align)) {
+        size_t len;
+        const char *s = JS_ToCStringLen(ctx,&len,align);
+        if (s) {
+            nsh_vertical_align(&st->vertical_align,s,len,0);
+            JS_FreeCString(ctx,s);
+        }
+    } else if (JS_IsNumber(align)) {
+        double offset;
+        if (!JS_ToFloat64(ctx,&offset,align)) nsh_vertical_align(&st->vertical_align,NULL,0,offset);
+    } else if (JS_IsNull(align)) nsh_vertical_align(&st->vertical_align,"baseline",8,0);
+    JS_FreeValue(ctx,align);
     static const char *const font_styles[] = {"normal","italic",NULL};
     static const char *const decorations[] = {"none","underline","line-through","underline line-through","line-through underline",NULL};
     static const char *const decoration_patterns[] = {"solid","double","dotted","dashed","wavy",NULL};

@@ -868,6 +868,9 @@ fn applyBaseToken(resolver: Resolver, out: *ParsedClasses, tok: []const u8) void
         out.style.paragraph_mask |= ops.Paragraph.features_bit;
     } else if (@import("font_features.zig").utility(tok, &out.style.paragraph.variant)) {
         out.style.paragraph_mask |= ops.Paragraph.variant_bit;
+    } else if (std.mem.cutPrefix(u8, tok, "align-")) |tail| {
+        const value = if (std.mem.cutPrefix(u8, tail, "[")) |raw| std.mem.cutSuffix(u8, raw, "]") orelse return else tail;
+        out.style.vertical_align = @import("inline_box.zig").Align.parse(value, resolver.theme.utilities.rem) orelse return;
     } else if (std.mem.eql(u8, tok, "normal-case")) {
         out.style.text_transform = .none;
     } else if (std.mem.eql(u8, tok, "uppercase") or std.mem.eql(u8, tok, "lowercase") or std.mem.eql(u8, tok, "capitalize")) {

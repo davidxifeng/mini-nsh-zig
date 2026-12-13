@@ -345,6 +345,12 @@ export fn nsh_parse_font_arg(src: [*]const u8, len: usize, variant: bool) i32 {
     return core.font_features.parse(src[0..len]) orelse return -1;
 }
 
+export fn nsh_vertical_align(out: *core.inline_box.Align, src: ?[*]const u8, len: usize, number: f32) void {
+    if (src) |bytes| {
+        out.* = core.inline_box.Align.parse(bytes[0..len], 16) orelse return;
+    } else if (std.math.isFinite(number)) out.* = .{ .kind = .points, .value = number };
+}
+
 export fn nsh_font_no_kern(key: u16) bool {
     return core.font_features.noKern(key);
 }
@@ -900,6 +906,7 @@ const NshJsStyle = extern struct {
     italic: u8,
     text_transform: ops.TextTransform,
     decoration: ops.Decoration,
+    vertical_align: core.inline_box.Align,
     paragraph_mask: u16,
     tracking_em: u8,
     indent_em: u8,
@@ -2162,6 +2169,7 @@ pub const QuickJsRuntime = struct {
         if (js_st.object_fit != 0) style.object_fit = @fromBackingInt(@intCast(js_st.object_fit - 1));
         style.text_mask = .{ .color = js_st.has_text_color != 0, .size = js_st.has_font_size != 0, .weight = js_st.has_font_bold != 0 };
         if (js_st.italic != 0) style.italic = js_st.italic == 2;
+        if (js_st.vertical_align.kind != .unset) style.vertical_align = js_st.vertical_align;
         if (js_st.text_transform != .inherit) style.text_transform = js_st.text_transform;
         style.decoration.merge(js_st.decoration);
         if (js_st.has_text_color != 0) style.text_color = toColor(js_st.text_rgba);

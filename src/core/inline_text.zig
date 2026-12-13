@@ -28,6 +28,7 @@ const Format = struct {
     decoration: ops.Decoration,
     transform: ops.TextTransform,
     variant: u8,
+    shift: f32 = 0,
 
     fn cascade(self: Format, s: *const ops.Style) Format {
         var f = self;
@@ -50,6 +51,7 @@ const Format = struct {
             f.tracking = s.paragraph.tracking;
             if (s.tracking_em and s.font_size > 0) f.tracking *= f.size / s.font_size;
         }
+        f.shift += s.vertical_align.shift(self.size, f.size, f.height);
         return f;
     }
 
@@ -60,7 +62,7 @@ const Format = struct {
     fn run(self: Format, end: u32) Run {
         const c = self.color;
         const b = self.bg orelse ops.Color.transparent;
-        return .{ .end = end, .link = 0, .family = self.family, .decoration = self.decoration, .text_transform = self.transform, .features = self.features, .variant = self.variant, .size = self.size, .tracking = self.tracking, .line_height = self.height, .flags = self.flags | resolved | foreground | @as(u32, if (self.bg != null) background else 0), .color = .{ c.r, c.g, c.b, c.a * self.opacity }, .background = .{ b.r, b.g, b.b, b.a * self.opacity } };
+        return .{ .end = end, .link = 0, .family = self.family, .decoration = self.decoration, .text_transform = self.transform, .features = self.features, .variant = self.variant, .size = self.size, .tracking = self.tracking, .baseline_shift = self.shift, .line_height = self.height, .flags = self.flags | resolved | foreground | @as(u32, if (self.bg != null) background else 0), .color = .{ c.r, c.g, c.b, c.a * self.opacity }, .background = .{ b.r, b.g, b.b, b.a * self.opacity } };
     }
 };
 
@@ -72,7 +74,7 @@ fn sameMetrics(old: []const Run, next: []const Run) bool {
     while (i < old.len and j < next.len) {
         const a = old[i];
         const b = next[j];
-        if (a.size != b.size or a.family != b.family or a.features != b.features or a.variant != b.variant or a.tracking != b.tracking or a.line_height != b.line_height or
+        if (a.size != b.size or a.baseline_shift != b.baseline_shift or a.family != b.family or a.features != b.features or a.variant != b.variant or a.tracking != b.tracking or a.line_height != b.line_height or
             (a.flags ^ b.flags) & (bold | italic | mono | 512) != 0) return false;
         if (a.end <= b.end) i += 1;
         if (b.end <= a.end) j += 1;

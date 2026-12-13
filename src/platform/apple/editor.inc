@@ -1037,6 +1037,9 @@ static BOOL editor_check_span(NSTextView<NshSyntaxClient> *v, NSDictionary *spec
             NSFont *ref = [NSFont systemFontOfSize:actual.pointSize weight:weight];
             NSNumber *traitsWeight = [actual.fontDescriptor objectForKey:NSFontTraitsAttribute][NSFontWeightTrait];
             if (![traitsWeight isEqual:[ref.fontDescriptor objectForKey:NSFontTraitsAttribute][NSFontWeightTrait]]) return NO;
+        } else if ([key isEqual:@"baselineShift"]) {
+            if (![expected isKindOfClass:NSNumber.class] ||
+                fabs([attrs[NSBaselineOffsetAttributeName] doubleValue] - [expected doubleValue]) > 0.001) return NO;
         } else if ([key isEqual:@"alignment"]) {
             NSTextAlignment alignment = [attrs[NSParagraphStyleAttributeName] alignment];
             NSString *name = alignment == NSTextAlignmentCenter ? @"center" : alignment == NSTextAlignmentRight ?

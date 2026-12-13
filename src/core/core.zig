@@ -1905,6 +1905,7 @@ pub const Core = struct {
             h0.update(std.mem.asBytes(&run.size));
             h0.update(std.mem.asBytes(&run.line_height));
             h0.update(std.mem.asBytes(&run.tracking));
+            h0.update(std.mem.asBytes(&run.baseline_shift));
         }
         if (paragraph.hasLayout()) {
             h0.update(std.mem.asBytes(&paragraph.family));
@@ -4477,6 +4478,7 @@ fn mergeInlineStyle(base: ops.Style, inl: ops.Style) ops.Style {
     if (inl.text_mask.weight or inl.font_bold != def.font_bold) out.font_bold = inl.font_bold;
     out.text_mask = @bitCast(@as(u8, @bitCast(inl.text_mask)) | @as(u8, @bitCast(base.text_mask)));
     if (inl.italic) |v| out.italic = v;
+    if (inl.vertical_align.kind != .unset) out.vertical_align = inl.vertical_align;
     if (inl.text_transform != .inherit) out.text_transform = inl.text_transform;
     out.decoration.merge(inl.decoration);
     out.paragraph.overlay(inl.paragraph, inl.paragraph_mask);

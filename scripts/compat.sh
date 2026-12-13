@@ -318,6 +318,9 @@ run_case tests/compat/Windows/Drag.tsx --viewport 320x260 \
   --press-id launch --expect-id pet --expect-drag "id:pet no 210 20" --expect-drag "id:pet yes 15 90" \
   --expect-drag "id:pet no 80 130" --press-id inherit --expect-drag "yes 30 60" --expect-drag "id:pet yes 110 60" \
   --expect-prop "pet-close desktop.windowControl none" --expect-drag "id:pet yes 80 130" --expect-drag "yes 80 130"
+run_case tests/compat/TextBaseline.tsx --editor 'line {"span":{"at":1,"baselineShift":5}}' \
+  --editor 'line {"span":{"at":2,"baselineShift":0}}' --editor 'line {"span":{"at":3,"baselineShift":-2}}' \
+  --editor 'line {"span":{"at":4,"baselineShift":-3}}' --press-id reset --editor 'line {"span":{"at":2,"baselineShift":5}}'
 run_case tests/compat/TextDirection.tsx --expect-style 'logical textAlign left' --expect-text 'left aligned' \
   --expect-style 'fixed writingDirection rtl' --editor 'mixed {"span":{"at":1,"alignment":"right"}}' \
   --press-id flip --expect-style 'logical textAlign right' --expect-text 'right aligned' \

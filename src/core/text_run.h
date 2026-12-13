@@ -13,7 +13,7 @@ enum { NshLineColor=1,NshLineWeight=2,NshLineOffset=4,NshLineAutoOffset=8 };
 // Links are opaque per-render tokens, never URLs for AppKit to open.
 typedef struct {
     uint32_t end, flags, link, family;
-    float size, line_height, tracking, color[4], background[4];
+    float size, line_height, tracking, baseline_shift, color[4], background[4];
     uint16_t features;
     uint8_t variant, text_transform;
     NshDecoration decoration;
