@@ -389,6 +389,10 @@ export fn nsh_picker_source(len: *usize) [*:0]const u8 {
     return source.ptr;
 }
 
+export fn nsh_audio_wake_id() u64 {
+    return QuickJsRuntime.next_task.fetchAdd(1, .monotonic);
+}
+
 export fn nsh_audio_source(len: *usize) [*:0]const u8 {
     const source = @embedFile("audio.js");
     len.* = source.len;
@@ -674,6 +678,8 @@ extern fn qjs_rt_take_callback_failure(rt: *NshQjsRuntime) c_int;
 extern fn qjs_rt_shell(rt: *NshQjsRuntime, data: [*]const u8, len: usize) void;
 extern fn qjs_rt_menu(rt: *NshQjsRuntime, popup: bool, tag: u32) void;
 extern fn qjs_rt_drain_jobs(rt: *NshQjsRuntime) void;
+extern fn qjs_audio_pending(rt: *NshQjsRuntime) bool;
+extern fn qjs_audio_poll(rt: *NshQjsRuntime, id: u64) bool;
 extern fn qjs_http_pending(rt: *NshQjsRuntime) bool;
 extern fn qjs_http_poll(rt: *NshQjsRuntime, id: u64) bool;
 extern fn qjs_rt_trace_native(rt: *NshQjsRuntime) void;
@@ -1827,7 +1833,7 @@ pub const QuickJsRuntime = struct {
     var next_task = std.atomic.Value(u64).init(1);
 
     pub fn hasPendingNative(self: *QuickJsRuntime) bool {
-        return self.host_calls.count() != 0 or qjs_http_pending(self.qjs) or self.native_waiting != 0 or self.children.pending.count() != 0 or self.file_service.pending.count() != 0 or self.desktop.tasks.count() != 0 or self.popup_id != 0;
+        return self.host_calls.count() != 0 or qjs_http_pending(self.qjs) or qjs_audio_pending(self.qjs) or self.native_waiting != 0 or self.children.pending.count() != 0 or self.file_service.pending.count() != 0 or self.desktop.tasks.count() != 0 or self.popup_id != 0;
     }
 
     fn desktopReply(ptr: *anyopaque, reply: core.desktop.Reply) void {
@@ -1953,7 +1959,7 @@ pub const QuickJsRuntime = struct {
 
     fn pollNative(ptr: *anyopaque, id: u64) void {
         const self = fromPtr(ptr);
-        if (qjs_http_poll(self.qjs, id) or self.children.poll(id) or self.file_service.poll(self, id)) {
+        if (qjs_http_poll(self.qjs, id) or qjs_audio_poll(self.qjs, id) or self.children.poll(id) or self.file_service.poll(self, id)) {
             qjs_rt_drain_jobs(self.qjs);
             return;
         }

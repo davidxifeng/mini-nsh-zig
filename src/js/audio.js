@@ -1,10 +1,11 @@
-(function(audio, cleanup, asset, fileOp) {
+(function(audio, cleanup, asset) {
   "use strict";
   // Keep operation numbers in sync with platform/apple/audio.h.
-  const SOUND = 0, PLAYER = 1, DURATION = 2, PLAY = 3, PAUSE = 4, SEEK = 5, SETTINGS = 6, POSITION = 7, RELEASE = 8;
+  const SOUND = 0, PLAYER = 1, PLAY = 3, PAUSE = 4, SEEK = 5, SETTINGS = 6, POSITION = 7, RELEASE = 8;
   // A paused player may be dropped without an explicit dispose (e.g.
   // VoxLoom switching tracks). Owner cleanup remains deterministic.
   const handles = new FinalizationRegistry(ref => close(ref));
+  const loads = new Map();
   const maxSound = 8 << 20;
   let next = 1;
 
@@ -32,7 +33,7 @@
     }
   }
 
-  function bytes(src, limit, type) {
+  function bytes(src, limit) {
     if (src instanceof Uint8Array) return src;
     if (src.startsWith("asset:/")) {
       const length = asset(src);
@@ -42,7 +43,7 @@
     if (src.startsWith("file:/")) {
       const match = /^file:(?:\/\/(?:localhost)?)?(\/[^?#]*)/.exec(src);
       if (match && !match[1].startsWith("//"))
-        return type === PLAYER ? decodeURIComponent(match[1]) : fileOp(0, decodeURIComponent(match[1]), undefined, 0);
+        return decodeURIComponent(match[1]);
     }
     if (src.startsWith("data:")) {
       const i = src.indexOf(",");
@@ -78,40 +79,43 @@
     ref.dead = true;
     ref.listeners?.deref()?.clear();
     clearInterval(ref.timer);
-    if (ref.id) audio(RELEASE, ref.id);
-    ref.id = 0;
+    if (ref.id) {
+      audio(RELEASE, ref.id);
+      ready(ref.id, 0);
+      ref.id = 0;
+    }
   }
   function live(ref) {
     if (ref.dead) throw failure("ERR_INVALID_STATE", "Audio disposed");
+  }
+  // Native completion runs on the engine. Cancellation settles waiters
+  // immediately, even if the file worker has not returned yet.
+  function ready(id, duration, error) {
+    const pending = loads.get(id);
+    if (!pending) return;
+    loads.delete(id);
+    if (duration > 0) return pending.resolve(duration);
+    if (!pending.ref.dead) {
+      audio(RELEASE, id);
+      pending.ref.id = 0;
+    }
+    pending.reject(error ?? (pending.ref.dead ? failure("ERR_INVALID_STATE", "Audio disposed") :
+      duration === -2 ? quota() : failure("ERR_AUDIO_DECODE", "Cannot decode audio")));
   }
   async function open(ref, type, src) {
     live(ref);
     if (!audio()) throw failure("ERR_FEATURE_UNAVAILABLE_ON_PLATFORM", "Audio unavailable");
     const limit = type === SOUND ? maxSound : 64 << 20;
-    let data = bytes(src, limit, type);
-    if (data instanceof Promise) data = await data;
-    live(ref);
+    const data = bytes(src, limit);
     if (data.byteLength > limit) throw quota();
-    const id = next++;
-    if (typeof data === "string") {
-      // The file service checks grants and hands bytes directly to the bank.
-      await audio(type, id, data);
-      if (ref.dead) { audio(RELEASE, id); live(ref); }
-    } else audio(type, id, data);
-    data = null;
-    ref.id = id;
-    for (;;) {
-      live(ref);
-      const duration = audio(DURATION, id);
-      if (duration > 0) return duration;
-      if (duration < 0) {
-        audio(RELEASE, id);
-        ref.id = 0;
-        if (duration === -2) throw quota();
-        throw failure("ERR_AUDIO_DECODE", "Cannot decode audio");
-      }
-      await new Promise(resolve => setTimeout(resolve, 10));
-    }
+    const id = ref.id = next++;
+    return new Promise((resolve,reject) => {
+      loads.set(id, {ref,resolve,reject});
+      try {
+        // File sources go directly from the granted read to the decoder.
+        audio(type, id, data)?.catch(error => ready(id, 0, error));
+      } catch (error) { ready(id, 0, error); }
+    });
   }
 
   class Sound {
@@ -292,5 +296,5 @@
       this.#src = "";
     }
   }
-  return {Sound,AudioPlayer};
+  return {Sound,AudioPlayer,ready};
 })

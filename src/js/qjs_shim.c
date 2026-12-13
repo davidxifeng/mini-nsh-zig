@@ -67,6 +67,8 @@ struct NshQjsRuntime {
 
     JSValue process;
     void *audio;
+    uint64_t audio_wake;
+    JSValue audio_ready;
     void *http;
     uint64_t http_wake;
     JSValue http_api, http_handler;
@@ -3191,6 +3193,7 @@ NshQjsRuntime* qjs_rt_create(const NshJsHostCallbacks* cbs, void* userdata, size
     rt->channel = JS_UNDEFINED;
     rt->locale = JS_UNDEFINED;
     rt->locale_tag[0] = 0;
+    rt->audio_ready = JS_UNDEFINED;
     rt->http_api = rt->http_handler = JS_UNDEFINED;
     rt->process = rt->codecs = JS_UNDEFINED;
     rt->picker = JS_UNDEFINED;
@@ -3259,6 +3262,7 @@ void qjs_rt_destroy(NshQjsRuntime* rt) {
     trace_http(rt);
     if (rt->http) nsh_http_destroy(rt->http);
     if (rt->audio) nsh_audio_destroy(rt->audio);
+    rt->audio = NULL;
 #endif
     for (size_t i = 0; i < rt->lists_len; i++) {
         free_list_state_fields(rt->ctx, &rt->lists[i]);
@@ -3276,6 +3280,7 @@ void qjs_rt_destroy(NshQjsRuntime* rt) {
     JS_FreeValue(rt->ctx, rt->storage_api);
     JS_FreeValue(rt->ctx, rt->channel);
     JS_FreeValue(rt->ctx, rt->locale);
+    JS_FreeValue(rt->ctx, rt->audio_ready);
     JS_FreeValue(rt->ctx, rt->http_handler);
     JS_FreeValue(rt->ctx, rt->http_api);
     JS_FreeValue(rt->ctx, rt->process);

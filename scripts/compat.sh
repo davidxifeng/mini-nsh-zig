@@ -18,7 +18,7 @@ run_case() {
 }
 
 run_case tests/compat/AudioDenied/App.tsx --test-audio --expect-text 'denied 2'
-run_case tests/compat/Audio/App.tsx --test-audio --expect-text 'playing/0/2' --expect-text '+-L2' \
+run_case tests/compat/Audio/App.tsx --test-audio --await-native 3000 --expect-text 'playing/0/2' --expect-text '+-L2' \
   --advance-ms 250 --expect-text 'playing/0.25/2' --expect-text 'owned 0.25' --expect-text 'attached 1' --press-id unmount --press-id pause --advance-ms 1000 --expect-text 'paused/0.25/2' \
   --press-id seek --expect-text 'paused/1/2' --press-id play --advance-ms 250 --expect-text 'playing/1.5/2' \
   --advance-ms 250 --expect-text 'ended/2/2' --expect-text '+-L2E' --press-id loop --advance-ms 1250 \
@@ -1524,7 +1524,7 @@ if [[ -n "${NSH_ROOT:-}" ]]; then
     --expect-text 'Sound: rejected ERR_FEATURE_UNAVAILABLE_ON_PLATFORM' \
     --expect-text 'Bytes: rejected ERR_FEATURE_UNAVAILABLE_ON_PLATFORM' \
     --expect-text 'Player: rejected, error unavailable, idle true 1.5'
-  run_case "$tmp/audio.tsx" --test-audio --expect-text 'Available: true' --press-id play \
+  run_case "$tmp/audio.tsx" --test-audio --expect-text 'Available: true' --press-id play --await-native 3000 \
     --expect-text 'Sound: loaded 0.1' --expect-text 'Bytes: rejected ERR_AUDIO_DECODE'
   run_editor_reference
   for fixture in command command-parts select; do

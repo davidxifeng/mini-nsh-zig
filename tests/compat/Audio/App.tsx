@@ -41,8 +41,14 @@ const off = player.on("load", () => fail.set("leak"));
 off();
 async function run() {
   assert(await AudioPlayer.available() && await Sound.available(), "no audio");
-  const sounds: Sound[] = [];
-  for (let n = 0; n < 65; n++) sounds.push(await Sound.load(wav(1)));
+  const abandoned = new AudioPlayer(url(wav(2)));
+  abandoned.on("load", () => fail.set("leak"));
+  abandoned.on("error", () => fail.set("leak"));
+  const first = abandoned.play(), second = abandoned.play();
+  abandoned.dispose();
+  await Promise.all([rejected(first, "ERR_INVALID_STATE"),rejected(second, "ERR_INVALID_STATE")]);
+  assert(abandoned.state === "idle", "disposed while decoding");
+  const sounds = await Promise.all(Array.from({length:65}, () => Sound.load(wav(1))));
   assert(sounds[0].duration === 1, "duration");
   for (const sound of sounds) { sound.play({rate:2}); sound.stop(); sound.dispose(); }
   await rejected(Sound.load(wav(6)), "ERR_NSH_QUOTA_EXCEEDED");
