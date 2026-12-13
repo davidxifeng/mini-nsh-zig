@@ -696,6 +696,9 @@ run_case tests/compat/StyleList.tsx --viewport 200x180 --expect-frame 'row 0 0 6
   --expect-frame 'bar 0 20 100 32' --expect-style 'row opacity 0.5' \
   --hover 'row enter' --expect-style 'row opacity 0.75' --hover 'row leave' \
   --press-id row --expect-frame 'row 0 0 77 20'
+run_case tests/compat/DeviceGeometry.tsx --viewport 599x600 --expect-text 'compact regular 1' \
+  --resize 550x610 --pixel-ratio 2 --expect-text 'compact regular 2' --resize 600x599 \
+  --expect-text 'regular compact 2' --press Read --expect-text '2 horizontal changes'
 run_case tests/compat/PlatformModules.tsx --viewport 200x180 --expect-absent accessory --expect-frame "after 0 30 200 25"
 run_case tests/compat/Exports.tsx --expect-text 'Exports checked' \
   --press 'Exports checked' --expect-text 'Native handler checked'

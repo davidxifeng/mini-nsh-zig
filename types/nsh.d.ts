@@ -667,6 +667,12 @@ declare module "nsh" {
     readonly dropped: number;
     readonly memory: number | null;
   }
+  export type SizeClass = "compact" | "regular";
+  export interface Bounds extends Point, Size {}
+  export interface ReservedRegion {
+    readonly kind: "occlusion" | "division";
+    readonly bounds: Bounds;
+  }
   export interface Size { width: number; height: number }
   export type PointerType = "mouse" | "touch" | "pen";
   export interface PanActivation {
@@ -1500,6 +1506,10 @@ declare module "nsh" {
   export function openUrl(url: string): Promise<OpenUrlResult>;
   export function nativeModule<T extends object = Record<string, unknown>>(specifier: string): T;
   export function setSnapToWindowMargin(points: number): void;
+  export function horizontalSizeClass(): SizeClass;
+  export function verticalSizeClass(): SizeClass;
+  export function pixelRatio(): number;
+  export function reservedRegions(): readonly ReservedRegion[];
   export function windowSize(): Size;
   export function colorScheme(): ColorScheme;
   export function setColorScheme(scheme: ColorScheme | "system"): void;
@@ -3036,7 +3046,14 @@ declare module "nsh/mobile" {
     open(): Promise<AppSettingsResult>;
   };
 }
-declare module "nsh/device" { export { openUrl, OpenUrlResult, platform, PlatformInfo, PlatformSelectSpec, OS } from "nsh"; }
+declare module "nsh/device" {
+  export {
+    openUrl, OpenUrlResult, platform, PlatformInfo, PlatformSelectSpec, OS, Size, SizeClass, Bounds,
+    ReservedRegion, horizontalSizeClass, verticalSizeClass, windowSize, pixelRatio, reservedRegions,
+    colorScheme, setColorScheme, ColorScheme, fpsEnabled, perfStats, PerfStats, inputModality,
+    InputModality, locale, shadersAvailable
+  } from "nsh";
+}
 declare module "nsh/keymap" {
   export { keymap, Keymap, KeyBindingOptions, ActionEvent, KeymapSection } from "nsh";
 }

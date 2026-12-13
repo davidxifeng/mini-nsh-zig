@@ -1279,6 +1279,11 @@ pub const QuickJsRuntime = struct {
         self.core.motion_signal = try self.graph.createSignal(bool, self.core.theme.reduce_motion);
         self.core.reader_signal = try self.graph.createSignal(bool, self.core.screen_reader);
         self.core.size_signal = try self.graph.createSignal(u64, 0);
+        self.core.class_signals = .{
+            try self.graph.createSignal(bool, self.core.viewport.w < 600),
+            try self.graph.createSignal(bool, self.core.viewport.h < 600),
+        };
+        self.core.pixel_signal = try self.graph.createSignal(f32, self.core.pixel_ratio);
         self.system_dark = qjs_system_dark();
         self.core.theme.dark = self.system_dark;
         self.core.tasks.origin = self.core.tasks.now();
@@ -1323,6 +1328,8 @@ pub const QuickJsRuntime = struct {
         self.core.motion_signal = null;
         self.core.reader_signal = null;
         self.core.size_signal = null;
+        self.core.class_signals = .{ null, null };
+        self.core.pixel_signal = null;
         self.graph.disposeOwner(0);
         if (self.core.after_layout) |hook| {
             if (hook.ptr == @as(*anyopaque, @ptrCast(self))) self.core.after_layout = null;
@@ -2495,6 +2502,17 @@ pub const QuickJsRuntime = struct {
         tree.setSurfaceSize(id, .{ .w = w, .h = h }) catch return false;
         tree.surfaces.getPtr(id).?.visible = visible != 0;
         return true;
+    }
+
+    export fn nsh_pixel_ratio(userdata: ?*anyopaque) f32 {
+        const tree = fromPtr(userdata).core;
+        return if (tree.pixel_signal) |signal| signal.get() else tree.pixel_ratio;
+    }
+
+    export fn nsh_compact(userdata: ?*anyopaque, vertical: bool) bool {
+        const tree = fromPtr(userdata).core;
+        if (tree.class_signals[@intFromBool(vertical)]) |signal| return signal.get();
+        return (if (vertical) tree.viewport.h else tree.viewport.w) < 600;
     }
 
     fn cbViewport(userdata: ?*anyopaque, values: [*]f32) callconv(.c) void {

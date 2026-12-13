@@ -4038,6 +4038,8 @@ static JSValue js_primary_size(JSContext* ctx, JSValue self, int argc, JSValue* 
     return size;
 }
 
+#include "qjs_device.inc"
+
 static JSValue js_title_bar_inset(JSContext* ctx, JSValue self, int argc, JSValue* argv) {
     NshQjsRuntime* rt = get_rt(ctx);
     float data[3];

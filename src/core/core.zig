@@ -507,6 +507,8 @@ pub const Core = struct {
     choices_dirty: bool = false,
     members: std.ArrayList(ops.NodeId) = .empty,
     size_signal: ?@import("reactive.zig").Signal(u64) = null,
+    class_signals: [2]?@import("reactive.zig").Signal(bool) = .{ null, null },
+    pixel_signal: ?@import("reactive.zig").Signal(f32) = null,
     assets: ?*@import("assets.zig").Store = null,
     render_canvas: ?*const fn ([*]const u8, usize, u32, u32, f32, *usize) callconv(.c) ?[*]u8 = null,
     pixel_ratio: f32 = 1,
@@ -955,6 +957,8 @@ pub const Core = struct {
     pub fn setViewport(self: *Core, size: mount.Size) void {
         if (self.viewport.w == size.w and self.viewport.h == size.h) return;
         self.viewport = size;
+        if (self.class_signals[0]) |sig| sig.set(size.w < 600);
+        if (self.class_signals[1]) |sig| sig.set(size.h < 600);
         if (self.size_signal) |sig| sig.set(sig.getUntracked() +% 1);
         if (self.getNodeMut(ops.ROOT_ID)) |root| {
             root.style.width = .{ .px = size.w };
@@ -1192,6 +1196,7 @@ pub const Core = struct {
         if (self.pixel_ratio == ratio or !(ratio > 0) or !std.math.isFinite(ratio)) return;
         const old = self.pixel_ratio;
         self.pixel_ratio = ratio;
+        if (self.pixel_signal) |sig| sig.set(ratio);
         const store = self.assets orelse return;
         for (self.slots.items) |*slot| {
             const node = if (slot.*) |*n| n else continue;
