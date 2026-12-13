@@ -1317,7 +1317,7 @@ pub const Plan = struct {
                         const text = eng.core.getNode(node).?;
                         // Screen::span_style resolves the first character.
                         // Link taps still require one token across the range.
-                        try checkRun(text, (try spanRuns(text, needle))[0], name, expected);
+                        try checkRun(eng.core.fontMultiplier(text), text, (try spanRuns(text, needle))[0], name, expected);
                         continue;
                     }
                     if (std.mem.eql(u8, name, "fontWeight") and step == .expect_style) {
@@ -1325,7 +1325,7 @@ pub const Plan = struct {
                         const expected = args.next() orelse return error.InvalidStyleCheck;
                         if (text.tag != .text or args.next() != null) return error.InvalidStyleCheck;
                         if (text.text_runs.len > 0) {
-                            try checkRun(text, text.text_runs[0], name, expected);
+                            try checkRun(eng.core.fontMultiplier(text), text, text.text_runs[0], name, expected);
                         } else if (!std.mem.eql(u8, if (text.style.font_bold) "700" else "400", expected)) return error.StyleMismatch;
                         continue;
                     }
@@ -1508,10 +1508,11 @@ pub const Plan = struct {
                         const text = eng.core.getNode(node).?;
                         const p = text.style.paragraph;
                         const scale = if (text.fit) |fit| fit.scale else 1;
+                        const multiplier = eng.core.fontMultiplier(text);
                         const actual: f32 = switch (field) {
-                            .fontSize => text.style.font_size * scale,
+                            .fontSize => text.style.font_size * multiplier * scale,
                             .numberOfLines => @floatFromInt(p.lines),
-                            .lineHeight => p.line_height * scale,
+                            .lineHeight => p.line_height * multiplier * scale,
                             .letterSpacing => p.tracking * scale,
                             .textIndent => p.indent * scale,
                             .textOverflow => {
@@ -2459,7 +2460,7 @@ fn checkFeatures(name: []const u8, value: []const u8, features: u16, variant: u8
     return true;
 }
 
-fn checkRun(text: anytype, run: ops.TextRun, name: []const u8, value: []const u8) !void {
+fn checkRun(multiplier: f32, text: anytype, run: ops.TextRun, name: []const u8, value: []const u8) !void {
     const eq = std.mem.eql;
     const f = run.flags;
     if (try checkFeatures(name, value, run.features, run.variant)) return;
@@ -2488,7 +2489,7 @@ fn checkRun(text: anytype, run: ops.TextRun, name: []const u8, value: []const u8
         return;
     }
     if (eq(u8, name, "fontSize") or eq(u8, name, "letterSpacing") or eq(u8, name, "lineHeight")) {
-        const actual = if (eq(u8, name, "letterSpacing")) run.tracking else if (eq(u8, name, "lineHeight")) run.line_height else if (run.size > 0) run.size else text.style.font_size;
+        const actual = if (eq(u8, name, "letterSpacing")) run.tracking else if (eq(u8, name, "lineHeight")) run.line_height * multiplier else (if (run.size > 0) run.size else text.style.font_size) * multiplier;
         const expected = try std.fmt.parseFloat(f32, value);
         if (!std.math.isFinite(expected) or @abs(expected - actual) > 0.001) return error.StyleMismatch;
         return;

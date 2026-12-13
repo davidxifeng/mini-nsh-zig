@@ -738,8 +738,20 @@ export fn nsh_gesture_config(userdata: ?*anyopaque, id: u32, field: u8, config: 
     return true;
 }
 
-export fn nsh_text_fit(userdata: ?*anyopaque, id: u32, minimum: bool, value: f32) bool {
-    QuickJsRuntime.fromPtr(userdata).core.pushOp(.{ .text_fit = .{ .id = id, .minimum = minimum, .value = if (std.math.isFinite(value)) value else 0 } }) catch return false;
+export fn nsh_font_scale(userdata: ?*anyopaque) f64 {
+    return QuickJsRuntime.fromPtr(userdata).font_scale.get();
+}
+
+export fn nsh_set_font_scale(userdata: ?*anyopaque, scale: f64) bool {
+    const rt = QuickJsRuntime.fromPtr(userdata);
+    if (rt.font_scale.getUntracked() == scale) return true;
+    rt.core.pushOp(.{ .font_scale = @floatCast(scale) }) catch return false;
+    rt.font_scale.set(scale);
+    return true;
+}
+
+export fn nsh_text_fit(userdata: ?*anyopaque, id: u32, field: u8, value: f32) bool {
+    QuickJsRuntime.fromPtr(userdata).core.pushOp(.{ .text_fit = .{ .id = id, .field = @fromBackingInt(@intCast(field)), .value = if (std.math.isFinite(value)) value else 0 } }) catch return false;
     return true;
 }
 
@@ -1177,6 +1189,7 @@ pub const QuickJsRuntime = struct {
     theme_version: reactive.Signal(u64),
     scheme_version: reactive.Signal(u64),
     locale_version: reactive.Signal(u64),
+    font_scale: reactive.Signal(f64),
     system_dark: bool = false,
     file_service: files.Service = .{},
     renders: @import("render_jobs.zig").Service = .{},
@@ -1213,6 +1226,7 @@ pub const QuickJsRuntime = struct {
             .theme_version = try ui.graph.createSignal(u64, 0),
             .scheme_version = try ui.graph.createSignal(u64, 0),
             .locale_version = try ui.graph.createSignal(u64, 0),
+            .font_scale = try ui.graph.createSignal(f64, 1),
         };
         const cbs = NshJsHostCallbacks{
             .schedule = cbSchedule,

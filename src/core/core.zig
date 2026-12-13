@@ -563,6 +563,8 @@ pub const Core = struct {
     pending_strings: std.ArrayList([]u8) = .empty,
     parent_lists: std.ArrayList(ops.NodeId) = .empty,
     pending_list_binds: std.ArrayList(list_mod.CellBind) = .empty,
+    font_scale: f32 = 1,
+    scaled_runs: std.ArrayList(ops.TextRun) = .empty,
     text_measure_cache: std.AutoHashMapUnmanaged(u128, mount.Size) = .empty,
     layout_dirty: bool = true,
     paced_lists: bool = false,
@@ -820,6 +822,7 @@ pub const Core = struct {
         self.pending_strings.deinit(self.alloc);
         self.parent_lists.deinit(self.alloc);
         self.pending_list_binds.deinit(self.alloc);
+        self.scaled_runs.deinit(self.alloc);
         self.text_measure_cache.deinit(self.alloc);
         for (self.slots.items) |*slot| {
             if (slot.*) |*node| {
@@ -1408,6 +1411,36 @@ pub const Core = struct {
         return true;
     }
 
+    pub fn fontMultiplier(self: *const Core, node: *const Node) f32 {
+        return if (node.fit) |fit| fit.multiplier(self.font_scale) else self.font_scale;
+    }
+
+    fn invalidateTextMetrics(self: *Core, node: *Node) void {
+        if (node.tag == .text) node.text_dirty = true else node.input_style_dirty = true;
+        self.taffy.markDirty(node.taffy_id);
+        self.markLayoutDirtyForNode(node.id);
+    }
+
+    // Scale resolved styles only. Raw spans remain reusable on reset and
+    // font fitting sees the same sizes as measurement and baseline layout.
+    fn measuredText(self: *Core, node: *const Node) !text_fit.Text {
+        var text = text_fit.Text{ .bytes = node.text_content, .runs = node.text_runs, .size = node.style.font_size, .bold = node.style.font_bold, .paragraph = self.paragraphOf(node) };
+        const scale = self.fontMultiplier(node);
+        if (scale == 1) return text;
+        text.size *= scale;
+        text.paragraph.line_height *= scale;
+        if (text.runs.len > 0) {
+            try self.scaled_runs.resize(self.alloc, text.runs.len);
+            for (text.runs, self.scaled_runs.items) |run, *dest| {
+                dest.* = run;
+                dest.size *= scale;
+                dest.line_height *= scale;
+            }
+            text.runs = self.scaled_runs.items;
+        }
+        return text;
+    }
+
     fn paragraphOf(self: *Core, node: *const Node) ops.Paragraph {
         var p = node.style.paragraph.directed();
         if (node.has_boxes) p.boxes = &self.inline_blocks.getPtr(node.id).?.pass;
@@ -1417,15 +1450,16 @@ pub const Core = struct {
     fn firstBaseline(self: *Core, node: *const Node, engine: mount.TextEngine) ?f32 {
         const frame = self.taffy.getLayout(node.taffy_id);
         if (node.tag == .text) {
-            const p = self.paragraphOf(node);
+            const text = self.measuredText(node) catch return null;
+            const p = text.paragraph;
             const insets = self.resolvedInsets(node);
             if (engine.vtable.measure == &mount.approximateMeasure) {
-                return insets.top + inline_box.Metrics.init(node.text_runs, node.style.font_size, p.line_height).baseline;
+                return insets.top + inline_box.Metrics.init(text.runs, text.size, p.line_height).baseline;
             }
             const lines = engine.vtable.lines orelse return null;
             const w = @max(0, frame.w - insets.left - insets.right);
             const h = @max(0, frame.h - insets.top - insets.bottom);
-            const handle = engine.layout(node.text_content, node.text_runs, node.style.font_size, node.style.font_bold, p, .black, w, h) orelse return null;
+            const handle = engine.layout(text.bytes, text.runs, text.size, text.bold, p, .black, w, h) orelse return null;
             defer engine.release(handle);
             var baseline: ?f32 = null;
             const First = struct {
@@ -2175,15 +2209,15 @@ pub const Core = struct {
             // compute_leaf_layout already subtracts resolved border and
             // padding from definite space, including when width is known.
             const max_w = if (field) null else avail_w;
-            const p = mctx.core.paragraphOf(node);
-            const key = textMeasureCacheKey(text, node.text_runs, node.style.font_size, node.style.font_bold, p, max_w);
+            const styled = mctx.core.measuredText(node) catch return .{};
+            const key = textMeasureCacheKey(text, styled.runs, styled.size, styled.bold, styled.paragraph, max_w);
             if (mctx.core.text_measure_cache.get(key)) |cached| {
                 mctx.cache_hits += 1;
                 return if (field) fieldSize(cached, known_w, avail_w) else cached;
             }
             mctx.measure_count += 1;
             const measure_start = if (mctx.core.timing != null) trace.now() else 0;
-            const sz = mctx.text_engine.measure(text, node.text_runs, node.style.font_size, node.style.font_bold, p, max_w);
+            const sz = mctx.text_engine.measure(text, styled.runs, styled.size, styled.bold, styled.paragraph, max_w);
             if (mctx.core.timing) |t| t.measure += trace.now() -| measure_start;
             if (mctx.core.text_measure_cache.count() >= 4096) {
                 mctx.core.text_measure_cache.clearRetainingCapacity();
@@ -2764,9 +2798,20 @@ pub const Core = struct {
                 }
                 if (node.gestures.?.update(change)) node.gestures_dirty = true;
             },
+            .font_scale => |scale| {
+                if (scale == self.font_scale) return;
+                const before = self.font_scale;
+                self.font_scale = scale;
+                for (self.slots.items) |*slot| {
+                    const node = if (slot.*) |*n| n else continue;
+                    if (node.tag != .text and node.tag != .input) continue;
+                    if (node.fit) |fit| if (fit.multiplier(before) == fit.multiplier(scale)) continue;
+                    self.invalidateTextMetrics(node);
+                }
+            },
             .text_fit => |setting| {
                 const node = self.getNodeMut(setting.id) orelse return;
-                if (node.tag != .text) return;
+                if (node.tag != .text and node.tag != .input) return;
                 if (node.fit == null) {
                     if (setting.value <= 0) return;
                     node.fit = try self.alloc.create(text_fit.Fit);
@@ -2774,7 +2819,13 @@ pub const Core = struct {
                 }
                 const fit = node.fit.?;
                 const prev = fit.*;
-                if (setting.minimum) fit.minimum = std.math.clamp(setting.value, 0, 1) else fit.enabled = setting.value != 0;
+                switch (setting.field) {
+                    .minimum => fit.minimum = std.math.clamp(setting.value, 0, 1),
+                    .enabled => fit.enabled = setting.value != 0,
+                    .fixed => fit.fixed = setting.value != 0,
+                    .maximum => fit.maximum = @max(0, setting.value),
+                }
+                if (fit.multiplier(self.font_scale) != prev.multiplier(self.font_scale)) self.invalidateTextMetrics(node);
                 if (fit.enabled != prev.enabled or (fit.enabled and fit.minimum != prev.minimum)) node.text_dirty = true;
             },
             .input_config => |update| {
@@ -4063,7 +4114,7 @@ pub const Core = struct {
             const cw = @max(new_frame.w - pad_l - pad_r, 0);
             const ch = @max(new_frame.h - pad_t - pad_b, 0);
             const text_start = if (self.timing != null) trace.now() else 0;
-            var text = text_fit.Text{ .bytes = node.text_content, .runs = node.text_runs, .size = node.style.font_size, .bold = node.style.font_bold, .paragraph = self.paragraphOf(node) };
+            var text = try self.measuredText(node);
             var scratch: []ops.TextRun = &.{};
             defer if (scratch.len != 0) self.alloc.free(scratch);
             if (node.fit) |fit| text = try text.fit(self.alloc, text_engine, cw, ch, fit, &scratch);
@@ -4171,7 +4222,7 @@ pub const Core = struct {
                 try items.append(self.alloc, .{ .input_style = .{
                     .id = id,
                     .text_color = color,
-                    .font_size = node.style.font_size,
+                    .font_size = node.style.font_size * self.fontMultiplier(node),
                     .bold = node.style.font_bold,
                     .mono = node.style.paragraph.mono != 0,
                     .family = node.style.paragraph.family,

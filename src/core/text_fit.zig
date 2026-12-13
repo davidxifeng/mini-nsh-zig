@@ -4,7 +4,18 @@ const std = @import("std");
 const ops = @import("ops.zig");
 const mount = @import("mount.zig");
 
-pub const Fit = struct { enabled: bool = false, minimum: f32 = 0, scale: f32 = 1 };
+pub const Fit = struct {
+    enabled: bool = false,
+    minimum: f32 = 0,
+    scale: f32 = 1,
+    fixed: bool = false,
+    maximum: f32 = 0,
+
+    pub fn multiplier(self: *const Fit, preferred: f32) f32 {
+        if (self.fixed) return 1;
+        return if (self.maximum >= 1) @min(self.maximum, preferred) else preferred;
+    }
+};
 
 pub const Text = struct {
     bytes: []const u8,

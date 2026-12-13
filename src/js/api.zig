@@ -40,6 +40,8 @@ pub const functions = [_]Function{
     entry("setSnapToWindowMargin", 1, "js_snap_margin", "(points: number): void"),
     entry("horizontalSizeClass", 0, "js_horizontal_class", "(): SizeClass"),
     entry("verticalSizeClass", 0, "js_vertical_class", "(): SizeClass"),
+    entry("fontScale", 0, "js_font_scale", "(): number"),
+    entry("setFontScale", 1, "js_set_font_scale", "(scale: number | \"system\"): void"),
     entry("pixelRatio", 0, "js_pixel_ratio", "(): number"),
     entry("reservedRegions", 0, "js_reserved_regions", "(): readonly ReservedRegion[]"),
     entry("windowSize", 0, "js_window_size", "(): Size"),

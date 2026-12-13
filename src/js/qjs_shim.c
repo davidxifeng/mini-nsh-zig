@@ -2696,12 +2696,16 @@ static void apply_rt_prop(JSContext* ctx, NshQjsRuntime* rt, uint32_t id, const 
         int slot = !strcmp(name,"onLoadStart") ? 0 : !strcmp(name,"onLoad") ? 1 : !strcmp(name,"onError") ? 2 : 3;
         if (bind_indexed(ctx, &rt->image_handlers[slot], id, val))
             rt->cbs.listen(rt->userdata, id, 10, 1);
-    } else if (!strcmp(name,"adjustsFontSizeToFit") || !strcmp(name,"minimumFontScale")) {
-        extern bool nsh_text_fit(void *,uint32_t,bool,float);
-        bool minimum=name[0]=='m';
-        double value=minimum ? 0 : JS_ToBool(ctx,val)>0;
-        if (minimum && JS_IsNumber(val) && JS_ToFloat64(ctx,&value,val)<0) return;
-        if (!nsh_text_fit(rt->userdata,id,minimum,value)) JS_ThrowOutOfMemory(ctx);
+    } else if (!strcmp(name,"adjustsFontSizeToFit") || !strcmp(name,"minimumFontScale") ||
+               !strcmp(name,"allowFontScaling") || !strcmp(name,"maxFontSizeMultiplier")) {
+        extern bool nsh_text_fit(void *,uint32_t,uint8_t,float);
+        uint8_t field = !strcmp(name,"adjustsFontSizeToFit") ? 0 : !strcmp(name,"minimumFontScale") ? 1 :
+                        !strcmp(name,"allowFontScaling") ? 2 : 3;
+        double value = 0;
+        if (field == 0) value = JS_ToBool(ctx,val)>0;
+        else if (field == 2) value = !JS_IsNull(val) && !JS_IsUndefined(val) && !JS_ToBool(ctx,val);
+        else if (JS_IsNumber(val) && JS_ToFloat64(ctx,&value,val)<0) return;
+        if (!nsh_text_fit(rt->userdata,id,field,value)) JS_ThrowOutOfMemory(ctx);
     } else if (!strcmp(name,"onTextLayout")) {
         rt->cbs.listen(rt->userdata,id,45,bind_indexed(ctx,&rt->input_events[NshTextLayout-NshFileEnter],id,val));
     } else if (!strcmp(name, "onLayout")) {

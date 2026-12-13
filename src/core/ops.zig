@@ -1308,7 +1308,8 @@ pub const input = @import("input.zig");
 pub const Op = union(enum) {
     gesture: @import("gesture.zig").Update,
     input_config: input.Update,
-    text_fit: struct { id: NodeId, minimum: bool, value: f32 },
+    font_scale: f32,
+    text_fit: struct { id: NodeId, field: enum(u8) { enabled, minimum, fixed, maximum }, value: f32 },
     key_capture: KeyCapture,
     scroll_config: @import("scroll.zig").Update,
     zoom: @import("zoom.zig").Command,

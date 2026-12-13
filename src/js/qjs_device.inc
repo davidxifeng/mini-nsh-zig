@@ -37,3 +37,27 @@ static JSValue js_reserved_regions(JSContext *ctx, JSValue self, int argc, JSVal
     // macOS supplies a rectangular content surface, with no embedded occlusions.
     return JS_NewArray(ctx);
 }
+
+extern double nsh_font_scale(void *);
+extern bool nsh_set_font_scale(void *, double);
+
+static JSValue js_font_scale(JSContext *ctx, JSValue self, int argc, JSValue *argv) {
+    return JS_NewFloat64(ctx, nsh_font_scale(get_rt(ctx)->userdata));
+}
+
+static JSValue js_set_font_scale(JSContext *ctx, JSValue self, int argc, JSValue *argv) {
+    double scale = 0;
+    if (argc && JS_IsString(argv[0])) {
+        size_t n;
+        const char *value = JS_ToCStringLen(ctx, &n, argv[0]);
+        if (!value) return JS_EXCEPTION;
+        if (n == 6 && !memcmp(value, "system", 6)) scale = 1;
+        JS_FreeCString(ctx, value);
+    } else if (argc && JS_IsNumber(argv[0]) && JS_ToFloat64(ctx, &scale, argv[0]) < 0) {
+        return JS_EXCEPTION;
+    }
+    if (!(scale > 0) || scale > FLT_MAX || (float)scale == 0)
+        return JS_ThrowTypeError(ctx, "setFontScale: expected a finite number above 0 or \"system\"");
+    if (!nsh_set_font_scale(get_rt(ctx)->userdata, scale)) return JS_ThrowOutOfMemory(ctx);
+    return JS_UNDEFINED;
+}

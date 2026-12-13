@@ -1098,6 +1098,8 @@ declare module "nsh" {
     ascender: number; descender: number; capHeight: number; xHeight: number;
   }
   export interface TextProps extends CommonProps<TextStyle, TextRef> {
+    allowFontScaling?: boolean;
+    maxFontSizeMultiplier?: number;
     adjustsFontSizeToFit?: boolean;
     minimumFontScale?: number;
     onTextLayout?: (event: { lines: TextLayoutLine[] }) => void;
@@ -1116,6 +1118,8 @@ declare module "nsh" {
   export interface IOSInputProps { keyboardAppearance?: "default" | "dark" | "light"; inputAccessoryViewID?: string; textContentType?: TextContentType }
   export interface CaretEvent { bounds: Measurement["bounds"]; pageBounds: Measurement["bounds"] }
   export interface InputProps extends CommonProps<InputStyle, InputRef> {
+    allowFontScaling?: boolean;
+    maxFontSizeMultiplier?: number;
     onKeyPress?: (event:{key:string})=>void;
     onSelectionChange?: (event:{start:number;end:number})=>void;
     onCaretMove?: (event:CaretEvent)=>void;
@@ -1508,6 +1512,8 @@ declare module "nsh" {
   export function setSnapToWindowMargin(points: number): void;
   export function horizontalSizeClass(): SizeClass;
   export function verticalSizeClass(): SizeClass;
+  export function fontScale(): number;
+  export function setFontScale(scale: number | "system"): void;
   export function pixelRatio(): number;
   export function reservedRegions(): readonly ReservedRegion[];
   export function windowSize(): Size;
@@ -3051,7 +3057,7 @@ declare module "nsh/device" {
     openUrl, OpenUrlResult, platform, PlatformInfo, PlatformSelectSpec, OS, Size, SizeClass, Bounds,
     ReservedRegion, horizontalSizeClass, verticalSizeClass, windowSize, pixelRatio, reservedRegions,
     colorScheme, setColorScheme, ColorScheme, fpsEnabled, perfStats, PerfStats, inputModality,
-    InputModality, locale, shadersAvailable
+    InputModality, locale, fontScale, setFontScale, shadersAvailable
   } from "nsh";
 }
 declare module "nsh/keymap" {
