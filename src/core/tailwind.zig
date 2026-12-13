@@ -70,6 +70,7 @@ pub const ParsedClasses = struct {
     has_border_color: bool = false,
     has_border_width: bool = false,
     has_corner_radius: bool = false,
+    default_line_height: f32 = 0,
     has_opacity: bool = false,
     has_text_color: bool = false,
     has_font_size: bool = false,
@@ -152,6 +153,7 @@ pub fn parseVariants(class_str: []const u8, theme: *const Theme, flags: u64) Par
             }
         }
     }
+    if (out.style.paragraph.line_height == 0) out.style.paragraph.line_height = out.default_line_height;
     out.style.text_mask = .{ .color = out.has_text_color, .size = out.has_font_size, .weight = out.has_font_bold };
     return out;
 }
@@ -208,7 +210,8 @@ fn applyStateToken(resolver: Resolver, slot: *?ops.StateStyle, tok: []const u8) 
     } else if (std.mem.eql(u8, tok, "border")) {
         ss.border_width = 1;
     } else if (resolver.radius(tok)) |r| {
-        ss.corner_radius = r;
+        if (r.mask != 0) return false;
+        ss.corner_radius = r.size;
     } else if (parseOpacity(tok)) |op| {
         ss.opacity = op;
     } else {
@@ -482,7 +485,10 @@ fn applyBaseToken(resolver: Resolver, out: *ParsedClasses, tok: []const u8) void
     }
     // Radius & Border & Opacity
     else if (resolver.radius(tok)) |r| {
-        out.style.corner_radius = r;
+        if (out.has_corner_radius and r.mask != 0 and out.style.corner_radius == r.size) {
+            if (out.style.sides.corner_mask != 0) out.style.sides.corner_mask |= r.mask;
+        } else out.style.sides.corner_mask = r.mask;
+        out.style.corner_radius = r.size;
         out.has_corner_radius = true;
     } else if (std.mem.eql(u8, tok, "border")) {
         out.style.border_width = 1;
@@ -551,29 +557,11 @@ fn applyBaseToken(resolver: Resolver, out: *ParsedClasses, tok: []const u8) void
         if (!std.math.isFinite(tracking)) return;
         out.style.tracking_em = em or v[0] != '[';
         out.style.paragraph.tracking = tracking;
-    } else if (std.mem.startsWith(u8, tok, "text-[") and std.mem.endsWith(u8, tok, "px]")) {
-        if (parseSpace(tok[5..])) |v| {
-            out.style.font_size = v;
-            out.has_font_size = true;
-        }
-    } else if (std.mem.eql(u8, tok, "text-xs")) {
-        out.style.font_size = 12;
+    } else if (resolver.textStep(tok)) |step| {
+        out.style.font_size = step.size;
         out.has_font_size = true;
-    } else if (std.mem.eql(u8, tok, "text-sm")) {
-        out.style.font_size = 13;
-        out.has_font_size = true;
-    } else if (std.mem.eql(u8, tok, "text-base")) {
-        out.style.font_size = 14;
-        out.has_font_size = true;
-    } else if (std.mem.eql(u8, tok, "text-lg")) {
-        out.style.font_size = 16;
-        out.has_font_size = true;
-    } else if (std.mem.eql(u8, tok, "text-xl")) {
-        out.style.font_size = 18;
-        out.has_font_size = true;
-    } else if (std.mem.eql(u8, tok, "text-2xl")) {
-        out.style.font_size = 20;
-        out.has_font_size = true;
+        out.default_line_height = step.height;
+        if (step.leading) |line| out.style.paragraph.line_height = line;
     } else if (std.mem.eql(u8, tok, "font-bold") or std.mem.eql(u8, tok, "font-semibold")) {
         out.style.font_bold = true;
         out.has_font_bold = true;
@@ -612,12 +600,67 @@ const Resolver = struct {
     theme: *const Theme,
     used: *bool,
 
-    fn radius(self: Resolver, tok: []const u8) ?f32 {
-        const prefix = "rounded-(--";
-        if (!std.mem.startsWith(u8, tok, prefix) or !std.mem.endsWith(u8, tok, ")")) return parseRadius(tok);
+    fn number(self: Resolver, name: []const u8) ?f32 {
         self.used.* = true;
-        const token = self.theme.get(tok[prefix.len .. tok.len - 1]) orelse return null;
-        return if (token == .number) @max(0, token.number) else null;
+        const token = self.theme.get(name) orelse return null;
+        return if (token == .number) token.number else null;
+    }
+
+    fn length(self: Resolver, arg: []const u8) ?f32 {
+        if (std.mem.cutPrefix(u8, arg, "(")) |body| {
+            const key = std.mem.cutSuffix(u8, body, ")") orelse return null;
+            const name = std.mem.cutPrefix(u8, key, "length:") orelse key;
+            return self.number(std.mem.cutPrefix(u8, name, "--") orelse return null);
+        }
+        if (arg.len < 3 or arg[0] != '[' or arg[arg.len - 1] != ']') return null;
+        const val = arg[1 .. arg.len - 1];
+        if (std.mem.indexOf(u8, val, "var(") != null) self.used.* = true;
+        return @import("theme.zig").classLength(self.theme, std.mem.cutPrefix(u8, val, "length:") orelse val);
+    }
+
+    const TextStep = struct { size: f32, height: f32 = 0, leading: ?f32 = null };
+    fn textStep(self: Resolver, tok: []const u8) ?TextStep {
+        const value = std.mem.cutPrefix(u8, tok, "text-") orelse return null;
+        const sep = if (value.len > 0 and value[0] == '[')
+            if (std.mem.indexOf(u8, value, "]/")) |i| i + 1 else value.len
+        else
+            std.mem.indexOfScalar(u8, value, '/') orelse value.len;
+        const base = value[0..sep];
+        const line = if (sep < value.len) parseSpace(value[sep + 1 ..]) orelse return null else null;
+        const sizes = std.StaticStringMap([2]f32).initComptime(.{
+            .{ "xs", .{ 12, 16 } },    .{ "sm", .{ 14, 20 } },  .{ "base", .{ 16, 24 } }, .{ "lg", .{ 18, 28 } },
+            .{ "xl", .{ 20, 28 } },    .{ "2xl", .{ 24, 32 } }, .{ "3xl", .{ 30, 36 } },  .{ "4xl", .{ 36, 40 } },
+            .{ "5xl", .{ 48, 48 } },   .{ "6xl", .{ 60, 60 } }, .{ "7xl", .{ 72, 72 } },  .{ "8xl", .{ 96, 96 } },
+            .{ "9xl", .{ 128, 128 } },
+        });
+        if (sizes.get(base)) |pair| {
+            const size = self.number(tok[0 .. 5 + sep]) orelse pair[0];
+            return .{ .size = size, .height = size * pair[1] / pair[0], .leading = line };
+        }
+        return .{ .size = self.length(base) orelse return null, .leading = line };
+    }
+
+    const Radius = struct { size: f32, mask: u8 };
+    fn radius(self: Resolver, tok: []const u8) ?Radius {
+        if (std.mem.eql(u8, tok, "rounded")) return .{ .size = self.number("radius-sm") orelse 4, .mask = 0 };
+        var step = std.mem.cutPrefix(u8, tok, "rounded-") orelse return null;
+        // Corner mask order follows CALayer on a flipped geometry host.
+        const sides = std.StaticStringMap(u8).initComptime(.{
+            .{ "t", 3 }, .{ "r", 10 }, .{ "b", 12 }, .{ "l", 5 },  .{ "tl", 1 }, .{ "tr", 2 }, .{ "bl", 4 }, .{ "br", 8 },
+            .{ "s", 5 }, .{ "e", 10 }, .{ "ss", 1 }, .{ "se", 2 }, .{ "es", 4 }, .{ "ee", 8 },
+        });
+        const end = std.mem.indexOfScalar(u8, step, '-') orelse step.len;
+        const mask = sides.get(step[0..end]) orelse 0;
+        if (mask != 0) step = if (end < step.len) step[end + 1 ..] else "sm";
+        const steps = std.StaticStringMap(f32).initComptime(.{
+            .{ "xs", 2 }, .{ "sm", 4 }, .{ "md", 6 }, .{ "lg", 8 }, .{ "xl", 12 }, .{ "2xl", 16 }, .{ "3xl", 24 }, .{ "4xl", 32 },
+        });
+        const size: f32 = if (steps.get(step)) |fallback| blk: {
+            var buf: [12]u8 = undefined;
+            const name = std.fmt.bufPrint(&buf, "radius-{s}", .{step}) catch unreachable;
+            break :blk self.number(name) orelse fallback;
+        } else if (std.mem.eql(u8, step, "none")) 0 else if (std.mem.eql(u8, step, "full")) 9999 else self.length(step) orelse return null;
+        return .{ .size = @max(0, size), .mask = mask };
     }
 
     fn color(self: Resolver, value: []const u8) ?ops.Color {
@@ -640,18 +683,6 @@ const Resolver = struct {
         return result;
     }
 };
-
-fn parseRadius(tok: []const u8) ?f32 {
-    if (std.mem.eql(u8, tok, "rounded-none")) return 0;
-    if (std.mem.eql(u8, tok, "rounded-sm")) return 4;
-    if (std.mem.eql(u8, tok, "rounded")) return 6;
-    if (std.mem.eql(u8, tok, "rounded-md")) return 8;
-    if (std.mem.eql(u8, tok, "rounded-lg")) return 10;
-    if (std.mem.eql(u8, tok, "rounded-xl")) return 12;
-    if (std.mem.eql(u8, tok, "rounded-2xl")) return 16;
-    if (std.mem.eql(u8, tok, "rounded-full")) return 9999;
-    return null;
-}
 
 fn parseOpacity(tok: []const u8) ?f32 {
     if (!std.mem.startsWith(u8, tok, "opacity-")) return null;

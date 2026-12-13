@@ -1759,6 +1759,8 @@ void macos_view_set_visual(
         [CATransaction commit];
     }
     if (backdrop->material || backdrop->glass || backdrop->blur > 0 || v.backdrop) set_backdrop(v,*backdrop);
+    CACornerMask corners = sides->corner_mask ?: 15;
+    if (v.layer.maskedCorners != corners) v.layer.maskedCorners = corners;
     if (sides->width_mask || sides->color_mask || v.borderLayer) set_border_sides(v,sides);
     if (outline->width > 0 || v.outlineLayer) set_outline(v,outline);
     NshPaint target = { {bg_r,bg_g,bg_b,bg_a}, {bc_r,bc_g,bc_b,bc_a},

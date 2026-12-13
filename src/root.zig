@@ -1240,10 +1240,11 @@ test "tailwind: parses layout, spacing, colors, arbitrary hex, and state prefixe
     try testing.expectEqual(@as(f32, 16), p.style.padding.left);
     try testing.expectEqual(@as(f32, 8), p.style.padding.top);
     try testing.expectEqual(@as(f32, 12), p.style.gap_w);
-    try testing.expectEqual(@as(f32, 10), p.style.corner_radius);
+    try testing.expectEqual(@as(f32, 8), p.style.corner_radius);
     try testing.expect(p.style.bg.?.eql(core.ops.Color.fromHex(0x2563EB, 1.0)));
     try testing.expect(p.style.text_color.eql(core.ops.Color.white));
-    try testing.expectEqual(@as(f32, 13), p.style.font_size);
+    try testing.expectEqual(@as(f32, 14), p.style.font_size);
+    try testing.expectEqual(@as(f32, 20), p.style.paragraph.line_height);
     try testing.expect(p.style.font_bold);
     try testing.expectEqual(@as(f32, 1), p.style.border_width);
     try testing.expect(p.style.border_color.?.eql(core.ops.Color.fromHex(0x1E40AF, 1.0)));
@@ -1298,7 +1299,7 @@ test "tsx: class prop lowers natively with hover/disabled state prefixes" {
     _ = try eng.commitAndSubmit();
     const box = eng.core.getNode(2).?;
     try testing.expectEqual(@as(f32, 16), box.style.padding.left);
-    try testing.expectEqual(@as(f32, 10), box.last_visual.?.corner_radius);
+    try testing.expectEqual(@as(f32, 8), box.last_visual.?.corner_radius);
     try testing.expectEqual(@as(f32, 0.9), box.last_visual.?.opacity);
     try testing.expect(box.last_visual.?.bg.?.eql(core.ops.Color.fromHex(0x2563EB, 1.0)));
 

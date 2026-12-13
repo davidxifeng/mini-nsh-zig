@@ -3170,7 +3170,10 @@ fn mergeInlineStyle(base: ops.Style, inl: ops.Style) ops.Style {
         out.sides.width_mask = 0;
     }
     out.sides.merge(inl.sides);
-    if (inl.corner_radius != def.corner_radius) out.corner_radius = inl.corner_radius;
+    if (inl.corner_radius != def.corner_radius) {
+        out.corner_radius = inl.corner_radius;
+        out.sides.corner_mask = 0;
+    }
     if (inl.opacity != def.opacity) out.opacity = inl.opacity;
     if (inl.transition.specified != 0) out.transition = inl.transition;
     if (inl.transition_ms != def.transition_ms) out.transition_ms = inl.transition_ms;

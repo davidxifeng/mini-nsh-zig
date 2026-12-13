@@ -1181,7 +1181,15 @@ pub const Plan = struct {
                         continue;
                     }
                     const visual = eng.core.getNode(node).?.last_visual orelse return error.MissingVisual;
-                    if (std.mem.eql(u8, name, "borderWidth") or std.mem.eql(u8, name, "borderRadius")) {
+                    const corners = std.StaticStringMap(u8).initComptime(.{
+                        .{ "borderTopLeftRadius", 1 }, .{ "borderTopRightRadius", 2 }, .{ "borderBottomLeftRadius", 4 }, .{ "borderBottomRightRadius", 8 },
+                    });
+                    if (corners.get(name)) |corner| {
+                        const expected = try std.fmt.parseFloat(f32, value);
+                        const mask = visual.sides.corner_mask;
+                        const actual = if (mask == 0 or mask & corner != 0) visual.corner_radius else 0;
+                        if (!std.math.isFinite(expected) or @abs(actual - expected) > 0.001) return error.StyleMismatch;
+                    } else if (std.mem.eql(u8, name, "borderWidth") or std.mem.eql(u8, name, "borderRadius")) {
                         const expected = try std.fmt.parseFloat(f32, value);
                         const actual = if (name[6] == 'W') visual.border_width else visual.corner_radius;
                         if (!std.math.isFinite(expected) or @abs(actual - expected) > 0.001) return error.StyleMismatch;

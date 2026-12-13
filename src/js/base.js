@@ -1,7 +1,7 @@
 // Behavior lives here. Applications supply labels, colors and dimensions.
 // Bind only host properties a control actually uses. Never spread children
 // into the view or read their getters twice.
-import { computed, untracked, windowSize, ROOT_ID, createView, createText, effect, context, signal, cleanup, batch, keymap, createAnimatedValue, reduceMotion } from "nsh";
+import { token as themeToken, computed, untracked, windowSize, ROOT_ID, createView, createText, effect, context, signal, cleanup, batch, keymap, createAnimatedValue, reduceMotion } from "nsh";
 import { bindProp, element, prop, insert, slider, each, cond, popup, popupInfo, menuMove, menuTypeahead, resizePanels, splitter, showAlert, scrollbars } from "nsh:rt";
 
 function forward(node, props, key) {
@@ -1462,7 +1462,11 @@ function headerColors(props) {
   const colors = {};
   for (const cls of (props.headerClass ?? "").split(/\s+/)) {
     const match = /^(bg|text|tint)-\[(#[a-f\d]{6}(?:[a-f\d]{2})?)\]$/i.exec(cls);
-    if (match) colors[{bg:"backgroundColor",text:"color",tint:"tintColor"}[match[1]]] = match[2];
+    const token = match ?? /^(bg|text|tint)-([a-z][\w-]*)$/i.exec(cls);
+    if (!token) continue;
+    const value = match ? match[2] : themeToken(token[2]);
+    if (typeof value === "string" && value.startsWith("#"))
+      colors[{bg:"backgroundColor",text:"color",tint:"tintColor"}[token[1]]] = value;
   }
   Object.assign(colors,props.headerStyle);
   return ["backgroundColor","color","tintColor"].filter(k => colors[k] != null)
@@ -1498,7 +1502,7 @@ export function NavPage(props) {
   // Slot nodes belong to the page and retain their reactive owners. The
   // desktop header occupies its own row outside the content coordinate space.
   if (slots.length) {
-    const bar = part(node,null,() => ({flexDirection:"row",justifyContent:"space-between"}));
+    const bar = part(node,() => props.headerClass,() => ({flexDirection:"row",justifyContent:"space-between",...props.headerStyle}));
     for (const key of slots) content(bar,() => props[key]);
   }
   if (split) {

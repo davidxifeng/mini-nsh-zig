@@ -157,6 +157,10 @@ def main():
         if args.gallery or args.loader or args.case or args.dependency or args.original:
             parser.error("the gate always runs every recorded case through both loaders")
         selected = set(Path(__file__).with_name("shared_gate.txt").read_text().split())
+        # Only the original reviewed corpus lacks this script. Its
+        # complete fingerprint and counts are verified below.
+        if "base/base-token-steps" not in names:
+            selected.discard("base/base-token-steps")
         if not selected or selected - set(names) or selected.intersection(EXCLUSIONS):
             raise ValueError("missing or inapplicable gate cases")
         all_cases = [c for s in suites.values() for c in s["cases"].values()]

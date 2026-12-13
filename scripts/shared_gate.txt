@@ -20,6 +20,7 @@ base/base-radio
 base/base-resizable
 base/base-rich-editor-paste-hooks
 base/base-scrollbar
+base/base-set-theme
 base/base-slider
 base/base-switch
 base/base-table
@@ -27,6 +28,7 @@ base/base-tabs
 base/base-tabs-orientation
 base/base-time-field
 base/base-time-field-parts
+base/base-token-steps
 core/asset-imports
 core/context
 core/core-error-boundary

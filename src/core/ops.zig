@@ -219,6 +219,7 @@ pub const BorderSides = extern struct {
     colors: [4][4]u8 = @splat(@splat(0)),
     width_mask: u8 = 0,
     color_mask: u8 = 0,
+    corner_mask: u8 = 0,
 
     pub fn merge(self: *BorderSides, other: BorderSides) void {
         if (other.width_mask | other.color_mask == 0) return;
@@ -231,7 +232,7 @@ pub const BorderSides = extern struct {
     }
 
     fn eql(a: BorderSides, b: BorderSides) bool {
-        if (a.width_mask != b.width_mask or a.color_mask != b.color_mask) return false;
+        if (a.width_mask != b.width_mask or a.color_mask != b.color_mask or a.corner_mask != b.corner_mask) return false;
         return (a.width_mask == 0 or std.meta.eql(a.widths, b.widths)) and
             (a.color_mask == 0 or std.meta.eql(a.colors, b.colors));
     }
