@@ -19,6 +19,7 @@ const std = @import("std");
 
 test {
     _ = core.svg_path;
+    _ = core.emoji;
 }
 const testing = std.testing;
 
