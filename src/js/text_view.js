@@ -47,7 +47,11 @@ function formatText(block, styles, selectable, register, hold) {
   function append(value, style, flags, link) {
     if (!value) return;
     text += value;
-    if (style.fontWeight === "bold" || +style.fontWeight >= 600) flags |= 1;
+    if (style.fontWeight != null) {
+      flags &= ~(512|1);
+      if (style.fontWeight === "bold" || +style.fontWeight >= 700) flags |= 1;
+      else if (+style.fontWeight >= 600) flags |= 512;
+    }
     if (style.textDecorationLine === "underline") flags |= 16;
     if (style.textDecorationLine === "line-through") flags |= 4;
     if (style.fontFamily?.includes("Mono")) flags |= 8;
@@ -65,7 +69,7 @@ function formatText(block, styles, selectable, register, hold) {
           ...styles[hit.active?"currentSearchMatch":"searchMatch"]};
       }
       switch (node.type) {
-        case "strong": bits |= 1; break;
+        case "strong": local = {fontWeight:600}; break;
         case "emphasis": bits |= 2; break;
         case "strikethrough": bits |= 4; break;
         case "code": case "keyboard": bits |= 8; local = {backgroundColor:"#80808020"}; break;
@@ -91,7 +95,9 @@ function formatText(block, styles, selectable, register, hold) {
       ...styles[kind === "math" ? "mathBlock" : kind]};
     if (kind === "tableHeaderCell" && style.fontWeight == null) style.fontWeight = "bold";
     if (b.type === "heading") {
-      Object.assign(style, {fontSize:[0,28,24,21,18,16,14][b.level],fontWeight:"bold"},
+      const size=[0,27,20,17,15,15,15][b.level]??15;
+      Object.assign(style, {fontSize:size,fontWeight:600,lineHeight:size*(b.level===1?1.25:1.35),
+                            letterSpacing:size*(b.level===1?-0.02:-0.012)},
                     styles.heading, styles["heading"+b.level]);
     }
     const newline = () => append("\n",style,0,0);
@@ -243,6 +249,10 @@ function textBlock(props, current, defaults) {
     return rule;
   }
   const node = createText();
+  if (type==="heading") {
+    prop(node,"role","header");
+    bindProp(node,"accessibilityLevel",()=>current().level);
+  }
   const wrap = type === "codeBlock" || type === "blockquote";
   const outer = wrap ? createView() : node;
   const part = () => current().alert ? "alert" : type;
@@ -251,13 +261,18 @@ function textBlock(props, current, defaults) {
   else if (type === "math")
     textPart(node,props,"mathBlock",null,() => ({textAlign:"center"}));
   else {
-    bindProp(outer,"class",() => props.classes?.[part()] ?? "");
+    bindProp(outer,"class",() => {
+      const classes=props.classes;
+      const inherited=classes?.root?.split(/\s+/).filter(t=>/^(text-|font-|leading-|tracking-)/.test(t)).join(" ");
+      return [inherited,classes?.[part()],type==="heading"?classes?.["heading"+current().level]:""].join(" ");
+    });
     bindProp(outer,"style",() => ({
       ...(!wrap && textSelectionStyle(props)),
       ...(current().align && {textAlign:current().align}),
       ...(type === "codeBlock" ? {padding:10,backgroundColor:"#80808014",borderRadius:6} :
           type === "blockquote" ? {paddingLeft:12,backgroundColor:"#8080800c"} : {}),
-      ...props.styles?.[part()]
+      ...props.styles?.[part()],
+      ...(type==="heading" && props.styles?.["heading"+current().level])
     }));
   }
   if (wrap) {

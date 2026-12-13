@@ -145,6 +145,8 @@ def translate(step):
         return "--hover", hover[1] + " " + hover[2].lower()
     if op in ("event", "listens", "state"):
         return view_action(step, op, value)
+    if op == "tap" and value.startswith("span:") and value[5:]:
+        return "--press-target", 'span:"' + value[5:].strip('"') + '"'
     if op == "tap" and value.startswith("label:"):
         return "--press-id", "label:" + value[6:].strip('"')
     if op == "log" and value:
@@ -155,7 +157,7 @@ def translate(step):
         return "--press-id", value[3:]
     if op == "tap" and value.startswith("text:") and value[5:]:
         return "--press", value[5:]
-    target = re.fullmatch(r'((?:(?:parent|below|scroll):)*)(id|text|label):("[^"]*"|\S+) (.+)', value)
+    target = re.fullmatch(r'((?:(?:parent|below|scroll):)*)(id|text|label|span):("[^"]*"|\S+) (.+)', value)
     if target and op in ("animated", "frame", "origin", "prop", "style", "noprop", "nostyle", "drawing", "nodrawing"):
         prefix, kind, key, fields = target.groups()
         if kind == "id":

@@ -509,7 +509,8 @@ run_case tests/compat/CodeSyntax.tsx --viewport 420x210 \
   --editor 'preview {"holdSyntax":true}' --press-id append --press-id replace \
   --editor 'preview {"parsed":2}' --editor 'preview {"holdSyntax":false}' \
   --editor 'preview {"parsed":3,"expect":"const value = 9;","span":{"at":14,"token":"number"}}'
-run_case tests/compat/RichText.tsx --viewport 360x240 --select-text "article 1 🍎 Open here bold" --click "70 14" --expect-text "#one false" \
+run_case tests/compat/RichText.tsx --viewport 360x240 --select-text "article 1 🍎 Open here bold" --expect-style 'span:"bold" fontWeight 700' --press-target 'span:"Open here"' --expect-text "#one false" \
+  --click "70 14" --expect-text "#one false" \
   --press-id change --click "70 14" --expect-text "#two false" --press Execute --expect-text 'run const y = 2;'
 run_case tests/compat/TextViewParts.tsx --viewport 240x300 \
   --expect-text "1. " --expect-text "2. " --expect-frame 'article 0 0 200 112' \
@@ -524,7 +525,8 @@ run_case tests/compat/TextViewParts.tsx --viewport 240x300 \
   --expect-style 'parent:text:"Fruit" backgroundColor #456789ff' --press-id change --expect-absent Plum \
   --expect-frame 'article 0 0 200 112'
 run_case tests/compat/TextViewHTML.tsx --viewport 300x260 \
-  --editor 'html {"expect":"A green","span":{"at":3,"alignment":"right","bold":true,"color":"#11aa22"}}' \
+  --editor 'html {"expect":"A green","span":{"at":3,"alignment":"right","fontWeight":600,"color":"#11aa22"}}' \
+  --expect-style 'span:"green" color #11aa22ff' --expect-style 'span:"green" fontWeight 600' \
   --expect-text "hidden link fallback" --press-id change --expect-text "new body" --expect-absent "A green"
 run_case tests/compat/TextViewCopy.tsx --viewport 300x260 \
   --select-text 'doc 0 repeat' --expect-text '["*repeat*","<p><em>repeat</em></p>"]' \
@@ -533,7 +535,7 @@ run_case tests/compat/TextViewCopy.tsx --viewport 300x260 \
   --press-id all --expect-text '["*repeat* and **repeat**\n\nx & y","<p><em>repeat</em> and <strong>repeat</strong></p>\n<p>x &amp; y</p>"]' \
   --press-id clear --expect-text '["",""]'
 run_case tests/compat/TextViewSearch.tsx --viewport 240x200 --reduce-motion on \
-  --editor 'doc {"expect":"a🌸bc","span":{"at":1,"backgroundColor":"#ee0011","bold":true}}' \
+  --editor 'doc {"expect":"a🌸bc","span":{"at":1,"backgroundColor":"#ee0011","fontWeight":600}}' \
   --editor 'doc {"span":{"at":3,"backgroundColor":"#ee0011"}}' --editor 'doc {"span":{"at":4,"backgroundColor":"#0022ee"}}' \
   --press-id find --next-frame --expect-text retained --expect-offset "pane 100" \
   --editor 'doc {"span":{"at":1,"backgroundColor":"#0022ee"}}' \
@@ -541,7 +543,8 @@ run_case tests/compat/TextViewSearch.tsx --viewport 240x200 --reduce-motion on \
   --press-id invalid --expect-text "invalid range" --press-id change \
   --editor 'doc {"expect":"a🌸bd","span":{"at":1,"backgroundColor":"#cccccc"}}'
 run_case tests/compat/TextViewTracking.tsx --viewport 240x190 \
-  --editor 'preview {"span":{"at":0,"letterSpacing":-0.3}}' --editor 'preview {"span":{"at":5,"letterSpacing":-0.2}}' \
+  --expect-style 'text:"ABCD EFGH" fontWeight 600' --expect-style 'span:"EFGH" letterSpacing -0.2' \
+  --expect-prop 'text:"ABCD EFGH" role header' --editor 'preview {"span":{"at":0,"letterSpacing":-0.3}}' --editor 'preview {"span":{"at":5,"letterSpacing":-0.2}}' \
   --expect-frame 'preview 0 0 124 24' --press-id change --editor 'preview {"span":{"at":2,"letterSpacing":12}}' \
   --editor 'preview {"span":{"at":6,"letterSpacing":-0.2}}' --expect-frame 'preview 0 0 124 48' \
   --press-id change --expect-frame 'preview 0 0 124 24' --editor 'preview {"span":{"at":1,"letterSpacing":-0.3}}'

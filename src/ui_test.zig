@@ -297,6 +297,18 @@ pub const Plan = struct {
             if (step == .press_target) {
                 const target = try visualTarget(&eng.core, label);
                 const n = eng.core.getNode(target).?;
+                if (try spanText(label)) |needle| {
+                    if (!n.event_mask.input_change or n.interaction.disabled) return error.TestTargetMissing;
+                    const runs = try spanRuns(n, needle);
+                    const token = runs[0].link;
+                    if (token == 0) return error.TestTargetMissing;
+                    for (runs[1..]) |segment| if (segment.link != token) return error.AmbiguousPress;
+                    var buf: [10]u8 = undefined;
+                    const data = try std.fmt.bufPrint(&buf, "{d}", .{token});
+                    _ = try eng.stepEvent(.{ .input_change = .{ .id = target, .text = data } });
+                    if (runtime) |rt| try rt.checkCallbacks();
+                    continue;
+                }
                 if (!n.event_mask.press or n.interaction.disabled) return error.TestTargetMissing;
                 _ = try eng.stepEvent(.{ .press = .{ .id = target, .clicks = 1 } });
                 if (runtime) |rt| try rt.checkCallbacks();
@@ -1248,6 +1260,22 @@ pub const Plan = struct {
                 var args = std.mem.tokenizeScalar(u8, selector[sep + 1 ..], ' ');
                 if (step == .expect_style or step == .expect_no_style) {
                     const name = args.next() orelse return error.InvalidStyleCheck;
+                    if (try spanText(label[0..try selectorEnd(label)])) |needle| {
+                        const expected = std.mem.trim(u8, selector[sep + 1 ..][args.index..], " ");
+                        if ((expected.len == 0) != (step == .expect_no_style)) return error.InvalidStyleCheck;
+                        const text = eng.core.getNode(node).?;
+                        for (try spanRuns(text, needle)) |segment| try checkRun(text, segment, name, expected);
+                        continue;
+                    }
+                    if (std.mem.eql(u8, name, "fontWeight") and step == .expect_style) {
+                        const text = eng.core.getNode(node).?;
+                        const expected = args.next() orelse return error.InvalidStyleCheck;
+                        if (text.tag != .text or args.next() != null) return error.InvalidStyleCheck;
+                        if (text.text_runs.len > 0) {
+                            try checkRun(text, text.text_runs[0], name, expected);
+                        } else if (!std.mem.eql(u8, if (text.style.font_bold) "700" else "400", expected)) return error.StyleMismatch;
+                        continue;
+                    }
                     if (std.mem.eql(u8, name, "userSelect")) {
                         const mode = eng.core.getNode(node).?.style.user_select;
                         if (step == .expect_no_style) {
@@ -1500,7 +1528,7 @@ const ViewEvent = enum {
         const id = node.id;
         switch (self) {
             .onSelectionChange => {
-                _ = try eng.stepEvent(.{ .input_change = .{ .id = id, .action = .selection_change, .text = try eng.alloc.dupe(u8, data) } });
+                _ = try eng.stepEvent(.{ .input_change = .{ .id = id, .action = .selection_change, .text = data } });
             },
             .onScrollDragStart, .onScrollDragEnd, .onMomentumStart, .onMomentumEnd, .onScrollEnd, .onRefresh => {
                 const parsed = try std.json.parseFromSlice(Point, eng.alloc, data, .{});
@@ -1954,6 +1982,54 @@ fn selectorEnd(value: []const u8) !usize {
     return error.InvalidSelector;
 }
 
+fn spanText(selector: []const u8) !?[]const u8 {
+    const s = std.mem.cutPrefix(u8, selector, "span:\"") orelse return null;
+    const needle = std.mem.cutSuffix(u8, s, "\"") orelse return error.InvalidSelector;
+    if (needle.len == 0) return error.InvalidSelector;
+    return needle;
+}
+
+// Rich paragraphs are one native node. Resolve the whole requested range,
+// including nested formatting, in the same UTF-16 units as TextKit.
+fn spanRuns(text: anytype, needle: []const u8) ![]const ops.TextRun {
+    const i = std.mem.indexOf(u8, text.text_content, needle) orelse return error.TestTargetMissing;
+    const start = try std.unicode.calcUtf16LeLen(text.text_content[0..i]);
+    const end = start + try std.unicode.calcUtf16LeLen(needle);
+    var first: usize = 0;
+    for (text.text_runs, 0..) |run, j| {
+        if (run.end <= start) first = j + 1;
+        if (run.end >= end) return text.text_runs[first .. j + 1];
+    }
+    return error.TestTargetMissing;
+}
+
+fn checkRun(text: anytype, run: ops.TextRun, name: []const u8, value: []const u8) !void {
+    const eq = std.mem.eql;
+    const f = run.flags;
+    if (eq(u8, name, "color") or eq(u8, name, "backgroundColor")) {
+        const bg = name[0] == 'b';
+        if (value.len != 9 or value[0] != '#') return error.InvalidStyleCheck;
+        const hex = try std.fmt.parseInt(u32, value[1..], 16);
+        const expected = ops.Color.fromHex(@intCast(hex >> 8), @as(f32, @floatFromInt(hex & 255)) / 255);
+        const vals = if (bg) run.background else run.color;
+        const actual: ops.Color = if (f & @as(u32, if (bg) 128 else 64) != 0)
+            .{ .r = vals[0], .g = vals[1], .b = vals[2], .a = vals[3] }
+        else if (bg) ops.Color.transparent else text.last_text_color;
+        if (!actual.eql(expected)) return error.StyleMismatch;
+        return;
+    }
+    if (eq(u8, name, "fontSize") or eq(u8, name, "letterSpacing") or eq(u8, name, "lineHeight")) {
+        const actual = if (eq(u8, name, "letterSpacing")) run.tracking else if (eq(u8, name, "lineHeight")) run.line_height else if (run.size > 0) run.size else text.style.font_size;
+        const expected = try std.fmt.parseFloat(f32, value);
+        if (!std.math.isFinite(expected) or @abs(expected - actual) > 0.001) return error.StyleMismatch;
+        return;
+    }
+    const result: []const u8 = if (eq(u8, name, "fontWeight"))
+        (if (f & 512 != 0) "600" else if (f & 1 != 0 or (f & 256 == 0 and text.style.font_bold)) "700" else "400")
+    else if (eq(u8, name, "fontStyle")) (if (f & 2 != 0) "italic" else "normal") else if (eq(u8, name, "fontFamily")) (if (f & 8 != 0) "Menlo" else "") else if (eq(u8, name, "textDecorationLine")) (if (f & 16 != 0) "underline" else if (f & 4 != 0) "line-through" else "none") else return error.InvalidStyleCheck;
+    if (!eq(u8, result, value)) return error.StyleMismatch;
+}
+
 fn visualTarget(tree: *const core.Core, label: []const u8) !ops.NodeId {
     var selector = label;
     var parents: usize = 0;
@@ -1987,7 +2063,9 @@ fn visualTarget(tree: *const core.Core, label: []const u8) !ops.NodeId {
     defer if (by_label) tree.alloc.free(label_key);
     const exact = std.mem.cutPrefix(u8, selector, "text:\"");
     const name = if (exact) |s| std.mem.cutSuffix(u8, s, "\"") orelse return error.TestTargetMissing else label_key;
-    var id = try find(tree, name, false, exact == null) orelse blk: {
+    const span = try spanText(selector);
+    var id = (if (span) |needle| try findTarget(tree, needle, false, .span) else try find(tree, name, false, exact == null)) orelse blk: {
+        if (span != null) return error.TestTargetMissing;
         // Covered navigation pages stay mounted with their native options.
         // Never use this fallback for a press or a text visibility assertion.
         if (exact == null and tree.test_ids != null) {
@@ -2030,7 +2108,7 @@ fn trimShown(raw: []const u8) []const u8 {
     return s;
 }
 
-fn findTarget(tree: *const core.Core, label: []const u8, press: bool, kind: enum { text, shown, visible_text, contains, id, input, first_id }) !?ops.NodeId {
+fn findTarget(tree: *const core.Core, label: []const u8, press: bool, kind: enum { text, shown, visible_text, contains, span, id, input, first_id }) !?ops.NodeId {
     if (kind == .contains and label.len == 0) return error.EmptyTextPattern;
     const input = kind == .input;
     const by_id = kind == .id or input or kind == .first_id;
@@ -2055,7 +2133,8 @@ fn findTarget(tree: *const core.Core, label: []const u8, press: bool, kind: enum
             if (!std.mem.eql(u8, label, shown)) continue;
         } else {
             if (candidate.tag != .text) continue;
-            if (kind == .contains) {
+            if (kind == .contains or kind == .span) {
+                if (kind == .span and candidate.text_runs.len == 0) continue;
                 if (std.mem.indexOf(u8, candidate.text_content, label) == null) continue;
             } else if (kind == .shown) {
                 if (!std.mem.eql(u8, label, trimShown(candidate.text_content))) continue;

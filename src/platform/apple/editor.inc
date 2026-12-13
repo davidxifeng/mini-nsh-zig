@@ -1029,6 +1029,14 @@ static BOOL editor_check_span(NSTextView<NshSyntaxClient> *v, NSDictionary *spec
         } else if ([key isEqual:@"fontSize"]) {
             if (![expected isKindOfClass:NSNumber.class] ||
                 fabs([attrs[NSFontAttributeName] pointSize] - [expected doubleValue]) > 0.001) return NO;
+        } else if ([key isEqual:@"fontWeight"]) {
+            NSFont *actual = attrs[NSFontAttributeName];
+            if (!actual || ![@[@400,@600,@700] containsObject:expected]) return NO;
+            CGFloat weight = [expected isEqual:@600] ? NSFontWeightSemibold :
+                [expected isEqual:@700] ? NSFontWeightBold : NSFontWeightRegular;
+            NSFont *ref = [NSFont systemFontOfSize:actual.pointSize weight:weight];
+            NSNumber *traitsWeight = [actual.fontDescriptor objectForKey:NSFontTraitsAttribute][NSFontWeightTrait];
+            if (![traitsWeight isEqual:[ref.fontDescriptor objectForKey:NSFontTraitsAttribute][NSFontWeightTrait]]) return NO;
         } else if ([key isEqual:@"alignment"]) {
             NSTextAlignment alignment = [attrs[NSParagraphStyleAttributeName] alignment];
             NSString *name = alignment == NSTextAlignmentCenter ? @"center" : alignment == NSTextAlignmentRight ?
