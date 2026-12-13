@@ -93,6 +93,13 @@ static JSValue js_accessibility_focus(JSContext *ctx, JSValue self, int argc, JS
     return JS_UNDEFINED;
 }
 
+static JSValue js_dismiss_keyboard(JSContext *ctx, JSValue self, int argc, JSValue *argv) {
+    return nsh_request_blur(get_rt(ctx)->userdata,1) ? JS_UNDEFINED : JS_ThrowOutOfMemory(ctx);
+}
+static const JSCFunctionListEntry keyboard_funcs[] = {
+    JS_CFUNC_DEF("dismiss", 0, js_dismiss_keyboard),
+};
+
 extern bool nsh_accessibility(void *userdata, uint8_t reader);
 
 static JSValue js_reduce_motion(JSContext *ctx, JSValue self, int argc, JSValue *argv) {

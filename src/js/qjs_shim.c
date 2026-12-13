@@ -2263,6 +2263,7 @@ extern void nsh_described_by(void *, uint32_t, uint32_t);
 extern void nsh_accessibility_label(void *, uint32_t, const char *, size_t, uint8_t);
 extern bool nsh_editor_update(void *, uint32_t, bool, const char *, size_t);
 extern void nsh_request_focus(void *, uint32_t);
+extern bool nsh_request_blur(void *, uint32_t);
 #include "../core/accessibility.h"
 extern void nsh_set_accessibility(void *,uint32_t,uint8_t,uint8_t);
 
@@ -3012,6 +3013,7 @@ static JSValue js_input_ref(JSContext* ctx, JSValue self, int argc, JSValue* arg
         nsh_request_focus(rt->userdata,id);
         return JS_UNDEFINED;
     }
+    if (magic == 4) return nsh_request_blur(rt->userdata,id) ? JS_UNDEFINED : JS_ThrowOutOfMemory(ctx);
     if (magic == 2) {
         const char cmd[] = "{\"commitComposition\":true}";
         if (!nsh_editor_update(rt->userdata,id,false,cmd,sizeof(cmd)-1)) return JS_ThrowOutOfMemory(ctx);
@@ -3082,8 +3084,8 @@ static JSValue set_node_ref(JSContext* ctx, uint32_t id, JSValue target, bool li
         return JS_EXCEPTION;
     }
     if (input) {
-        const char *methods[] = {"focus","setSelection","commitComposition","insertText"};
-        for (int i = 0; i < 4; ++i) {
+        const char *methods[] = {"focus","setSelection","commitComposition","insertText","blur"};
+        for (int i = 0; i < 5; ++i) {
             JSValue fn = JS_NewCFunctionData(ctx, js_input_ref, i == 1 || i == 3, i, 1, &key);
             if (JS_IsException(fn) || JS_DefinePropertyValueStr(ctx, node, methods[i], fn, 0) < 0) {
                 JS_FreeValue(ctx, node);

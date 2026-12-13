@@ -2431,7 +2431,12 @@ pub const QuickJsRuntime = struct {
     }
 
     export fn nsh_request_focus(userdata: ?*anyopaque, id: u32) void {
-        fromPtr(userdata).core.pushOp(.{ .request_focus = id }) catch {};
+        fromPtr(userdata).core.pushOp(.{ .request_focus = .{ .id = id } }) catch {};
+    }
+
+    export fn nsh_request_blur(userdata: ?*anyopaque, id: u32) bool {
+        fromPtr(userdata).core.pushOp(.{ .request_focus = .{ .id = id, .focused = false } }) catch return false;
+        return true;
     }
 
     export fn nsh_press_delay(userdata: ?*anyopaque, id: u32, ms: f32) void {

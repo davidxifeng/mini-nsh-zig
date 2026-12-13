@@ -1293,6 +1293,8 @@ pub const LabelKind = enum(u8) { label, description, choice_value, hint, ax_acti
 /// through commit so each platform can select its closest feedback.
 pub const Haptic = enum(u8) { selection, light, medium, heavy, soft, rigid, success, warning, @"error" };
 
+pub const FocusRequest = struct { id: NodeId, focused: bool = true };
+
 pub const RefCommand = struct {
     id: NodeId,
     action: enum(u8) { accessibility_focus, select_all, clear_selection },
@@ -1328,7 +1330,7 @@ pub const Op = union(enum) {
     slider_part: struct { id: NodeId, role: @import("slider.zig").Role },
     set_label: struct { id: NodeId, text: []const u8, kind: LabelKind = .label },
     describe_by: struct { id: NodeId, target: NodeId },
-    request_focus: NodeId,
+    request_focus: FocusRequest,
     ref_command: RefCommand,
     haptic: Haptic,
     set_hit_slop: HitSlop,

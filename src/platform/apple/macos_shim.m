@@ -2824,11 +2824,27 @@ void macos_ref_command(NshMacSurface *surface, uint32_t node_id, uint8_t action)
         @{ NSAccessibilityUIElementsKey: @[element] });
 }
 
-void macos_request_focus(NshMacSurface *surface, uint32_t node_id) {
+void macos_request_focus(NshMacSurface *surface, uint32_t node_id, bool focused) {
     if (!surface || surface->offscreen) return;
     __weak NshHostView *target = surface->views[@(node_id)];
+    __weak NshWindowDelegate *owner = surface->delegate;
     dispatch_async(dispatch_get_main_queue(), ^{
         NshHostView *v = target;
+        if (!focused) {
+            // Run in the same queue as focus. A delayed ref.blur() cannot
+            // end a different field's editing, even with a shared field editor.
+            NSWindow *window = NSApp.keyWindow;
+            NshMacSurface *s = owner.surface;
+            if (!s || !window || !key_root(s, window) || s->errorOverlay) return;
+            NSView *editor = responder_view(window);
+            if (!editor) return;
+            if (node_id == 1) {
+                if (![window.firstResponder isKindOfClass:NSTextView.class] &&
+                    ![window.firstResponder isKindOfClass:NSTextField.class]) return;
+            } else if (!v || (editor != v.textField && editor != v.inputArea)) return;
+            [window makeFirstResponder:nil];
+            return;
+        }
         if (v && v.window.isKeyWindow && !v.disabled && v.access.focusable != 2 && !v.isHiddenOrHasHiddenAncestor)
             [v.window makeFirstResponder:(NSView *)v.inputArea ?: v.textField ?: (NSView *)v];
     });

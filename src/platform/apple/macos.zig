@@ -78,7 +78,6 @@ const MountWork = struct {
             self.slowest = kind;
             self.node = switch (item.*) {
                 .insert => |v| v.child,
-                .request_focus => |id| id,
                 .haptic => ops.ROOT_ID,
                 inline else => |v| v.id,
             };
@@ -300,7 +299,7 @@ const macos_c = struct {
     extern fn macos_choice_value(surface: *NshMacSurface, id: u32, text: [*]const u8, len: usize) void;
     extern fn macos_haptic(surface: *NshMacSurface, pattern: u8) void;
     extern fn macos_ref_command(surface: *NshMacSurface, node_id: u32, action: u8) void;
-    extern fn macos_request_focus(surface: *NshMacSurface, node_id: u32) void;
+    extern fn macos_request_focus(surface: *NshMacSurface, node_id: u32, focused: bool) void;
     extern fn macos_view_set_scroll_offset(surface: *NshMacSurface, node_id: u32, y: f32) void;
     extern fn macos_sticky(surface: *NshMacSurface, id: u32, range: ?*const core.list.Sticky) void;
     extern fn macos_update_pins(surface: *NshMacSurface, after_mount: bool) void;
@@ -1115,7 +1114,7 @@ pub const MacosBackend = struct {
                         else => 0,
                     }),
                     .ref_command => has_refs = true,
-                    .request_focus => |id| macos_c.macos_request_focus(self.surface, id),
+                    .request_focus => |req| macos_c.macos_request_focus(self.surface, req.id, req.focused),
                     .editor => |ed| macos_c.macos_editor_update(self.surface, ed.id, ed.value, ed.data.ptr, ed.data.len),
                     .gesture => |*g| macos_c.macos_gestures(self.surface, g.id, &g.config),
                     .edit_colors => |*v| macos_c.macos_edit_colors(self.surface, v.id, &v.colors),

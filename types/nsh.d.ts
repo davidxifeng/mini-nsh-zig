@@ -811,6 +811,7 @@ declare module "nsh" {
   export interface TextRef extends ViewRef {}
   export interface InputRef extends ViewRef {
     focus(): void;
+    blur(): void;
     setSelection(start:number,end?:number): void;
     commitComposition(): void;
     insertText(text: string): void;
@@ -1428,6 +1429,7 @@ declare module "nsh" {
     file: File | null; name: string; type: string; size: number; status: "read" | "tooLarge";
   }
   export interface PickedImage { file: File; size: Size }
+  export const Keyboard: { dismiss(): void };
   export const Picker: {
     pickFiles(options?: PickFilesOptions): Promise<PickedFile[]>;
     pickImages(options?: PickImagesOptions): Promise<PickedImage[]>;

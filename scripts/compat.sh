@@ -721,6 +721,10 @@ run_case tests/compat/DeviceGeometry.tsx --viewport 599x600 --expect-text 'compa
   --resize 550x610 --pixel-ratio 2 --expect-text 'compact regular 2' --resize 600x599 \
   --expect-text 'regular compact 2' --press Read --expect-text '2 horizontal changes'
 run_case tests/compat/PlatformModules.tsx --viewport 200x180 --expect-absent accessory --expect-frame "after 0 30 200 25"
+run_case tests/compat/Keyboard.tsx --press-id first --expect-text "Changes A." \
+  --press-id second --press-id blur --expect-text "Changes AaB." \
+  --press-id dismiss --press-id dismiss --expect-text "Changes AaBb." \
+  --press-id first --press-id blur --expect-text "Changes AaBbAa."
 run_case tests/compat/Exports.tsx --expect-text 'Exports checked' \
   --press 'Exports checked' --expect-text 'Native handler checked'
 run_case tests/compat/Fetch/App.tsx --expect-text "asset fetch passed"

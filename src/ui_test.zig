@@ -264,8 +264,16 @@ pub const Plan = struct {
             rounds += 1;
             // Complete programmatic focus after mounting. Offscreen surfaces
             // never make an AppKit window key or change first responder.
-            if (eng.core.test_focus_request) |id| {
+            if (eng.core.test_focus_request) |request| {
                 eng.core.test_focus_request = null;
+                const id = request.id;
+                if (!request.focused) {
+                    const old = eng.core.focus_id orelse continue;
+                    if ((eng.core.getNode(old) orelse continue).tag != .input) continue;
+                    _ = try eng.stepEvent(.{ .focus = .{ .id = old, .focused = false } });
+                    if (runtime) |rt| try rt.checkCallbacks();
+                    continue;
+                }
                 const n = eng.core.getNode(id) orelse continue;
                 if (n.interaction.disabled or n.access.focusable == 2 or n.interaction.focused or (native != null and native.?.focusCovered(id))) continue;
                 if (eng.core.focus_id) |old| _ = try eng.stepEvent(.{ .focus = .{ .id = old, .focused = false } });

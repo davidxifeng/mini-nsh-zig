@@ -584,7 +584,7 @@ pub const Core = struct {
     focus_id: ?ops.NodeId = null,
     modality: ops.Modality = .unknown,
     modality_signal: ?@import("reactive.zig").Signal(ops.Modality) = null,
-    test_focus_request: ?ops.NodeId = null,
+    test_focus_request: ?ops.FocusRequest = null,
     focus_path: std.ArrayList(ops.NodeId) = .empty,
 
     pub fn init(alloc: std.mem.Allocator, initial_viewport: mount.Size) !Core {
@@ -3016,11 +3016,16 @@ pub const Core = struct {
             .ref_command => |cmd| {
                 if (self.getNode(cmd.id) != null) try items.append(self.alloc, .{ .ref_command = cmd });
             },
-            .request_focus => |id| {
-                if (self.getNode(id) == null) return;
+            .request_focus => |req| {
+                if (self.getNode(req.id) == null) return;
                 if (self.test_ids != null) {
-                    self.test_focus_request = id;
-                } else try items.append(self.alloc, .{ .request_focus = id });
+                    if (!req.focused) {
+                        const focused = if (self.test_focus_request) |pending| pending.id else self.focus_id orelse return;
+                        if (req.id != ops.ROOT_ID and req.id != focused) return;
+                        if ((self.getNode(focused) orelse return).tag != .input) return;
+                    }
+                    self.test_focus_request = req;
+                } else try items.append(self.alloc, .{ .request_focus = req });
             },
             .press_delay => |delay| {
                 const node = self.getNodeMut(delay.id) orelse return;
@@ -3495,8 +3500,8 @@ pub const Core = struct {
                 const next = ids[@min(at, ids.len - 1)];
                 selected = next;
                 if (self.test_ids != null) {
-                    self.test_focus_request = next;
-                } else try items.append(self.alloc, .{ .request_focus = next });
+                    self.test_focus_request = .{ .id = next };
+                } else try items.append(self.alloc, .{ .request_focus = .{ .id = next } });
             };
             // A toolbar has no own keyboard target. Reuse its first link
             // to remember the last focused stop, checking live membership.
