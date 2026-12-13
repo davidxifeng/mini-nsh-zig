@@ -671,8 +671,11 @@ run_case tests/compat/TextViewCopy.tsx --viewport 300x260 \
   --select-text $'doc 14 eat\n\nx & y' --expect-text '["**eat**\n\nx & y","<p><strong>eat</strong></p>\n<p>x &amp; y</p>"]' \
   --press-id all --expect-text '["*repeat* and **repeat**\n\nx & y","<p><em>repeat</em> and <strong>repeat</strong></p>\n<p>x &amp; y</p>"]' \
   --press-id clear --expect-text '["",""]'
+# TextKit can substitute Apple Color Emoji, which has no semibold face.
+# Check the styled UTF-16 range and the actual font on the adjoining letter.
 run_case tests/compat/TextViewSearch.tsx --viewport 240x200 --reduce-motion on \
-  --editor 'doc {"expect":"a🌸bc","span":{"at":1,"backgroundColor":"#ee0011","fontWeight":600}}' \
+  --expect-style 'span:"🌸" fontWeight 600' --editor 'doc {"span":{"at":0,"fontWeight":600}}' \
+  --editor 'doc {"expect":"a🌸bc","span":{"at":1,"backgroundColor":"#ee0011"}}' \
   --editor 'doc {"span":{"at":3,"backgroundColor":"#ee0011"}}' --editor 'doc {"span":{"at":4,"backgroundColor":"#0022ee"}}' \
   --press-id find --next-frame --expect-text retained --expect-offset "pane 100" \
   --editor 'doc {"span":{"at":1,"backgroundColor":"#0022ee"}}' \

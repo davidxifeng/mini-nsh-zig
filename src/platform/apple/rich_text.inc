@@ -23,6 +23,45 @@ static NSColor *run_color(const float *rgba) {
     return [NSColor colorWithSRGBRed:rgba[0] green:rgba[1] blue:rgba[2] alpha:rgba[3]];
 }
 
+static BOOL rich_slanted(CTFontRef font) {
+    return (CTFontGetSymbolicTraits(font) & kCTFontItalicTrait) != 0 || CTFontGetMatrix(font).c != 0;
+}
+
+// A CJK fallback can be upright even when the requested font is italic.
+// Probe coverage in bounded chunks. Only ask CoreText to shape a run again
+// if it needs fallback, and only shear glyphs whose actual face is upright.
+static void rich_slant(NSMutableAttributedString *s, NSRange range, NSFont *requested) {
+    CTFontRef font = (__bridge CTFontRef)requested;
+    const double shear = tan(14.0*M_PI/180.0);
+    if (!rich_slanted(font)) {
+        [s addAttribute:NSObliquenessAttributeName value:@(shear) range:range];
+        return;
+    }
+    unichar chars[128];
+    CGGlyph glyphs[128];
+    NSUInteger start = range.location;
+    while (start < NSMaxRange(range)) {
+        NSUInteger n = MIN(128, NSMaxRange(range)-start);
+        [s.string getCharacters:chars range:NSMakeRange(start,n)];
+        if (!CTFontGetGlyphsForCharacters(font,chars,glyphs,n)) break;
+        start += n;
+    }
+    if (start == NSMaxRange(range)) return;
+    NSAttributedString *part = [s attributedSubstringFromRange:range];
+    CTLineRef line = CTLineCreateWithAttributedString((__bridge CFAttributedStringRef)part);
+    if (!line) return;
+    CFArrayRef runs = CTLineGetGlyphRuns(line);
+    for (CFIndex i=0;i<CFArrayGetCount(runs);++i) {
+        CTRunRef run = CFArrayGetValueAtIndex(runs,i);
+        CTFontRef actual = CFDictionaryGetValue(CTRunGetAttributes(run),kCTFontAttributeName);
+        if (!actual || rich_slanted(actual)) continue;
+        CFRange r = CTRunGetStringRange(run);
+        if (r.location >= 0 && r.length > 0 && (NSUInteger)(r.location+r.length) <= range.length)
+            [s addAttribute:NSObliquenessAttributeName value:@(shear) range:NSMakeRange(range.location+r.location,r.length)];
+    }
+    CFRelease(line);
+}
+
 static NSAttributedString *rich_string(const char *bytes, size_t len, const NshTextRun *runs,
                                        size_t count, float size, bool bold, NSColor *color, const NshParagraph *paragraph) {
     NSString *text = [[NSString alloc] initWithBytes:bytes length:len encoding:NSUTF8StringEncoding] ?: @"";
@@ -114,6 +153,7 @@ static NSAttributedString *rich_string(const char *bytes, size_t len, const NshT
             attrs[NSParagraphStyleAttributeName] = para;
         }
         [str setAttributes:attrs range:NSMakeRange(start,end-start)];
+        if ((flags & (NSH_ITALIC|NSH_ATTACHMENT)) == NSH_ITALIC) rich_slant(str,NSMakeRange(start,end-start),font);
         start = end;
     }
     if (paragraph->boxes && paragraph->lines && str.length)
