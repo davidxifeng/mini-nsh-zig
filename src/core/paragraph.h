@@ -1,6 +1,19 @@
 #pragma once
 #include <stdint.h>
 #include <stdbool.h>
+#include <stddef.h>
+
+typedef struct {
+    uint32_t id,index;
+    float width,height,baseline,shift;
+    uint8_t edge;
+    float x,y;
+} NshInlineBox;
+typedef struct {
+    NshInlineBox *ptr;
+    size_t len;
+    float offset;
+} NshInlinePass;
 
 // UTF-16 ranges of displayed lines and metrics in the content box.
 typedef struct {
@@ -20,6 +33,7 @@ typedef struct {
     uint16_t features;
     uint8_t variant, italic, writing;
     bool layout_rtl;
+    NshInlinePass *boxes;
 } NshParagraph;
 enum { NSH_NATURAL, NSH_LEFT, NSH_CENTER, NSH_RIGHT, NSH_JUSTIFY, NSH_START, NSH_END };
 enum { NSH_TOP, NSH_MIDDLE, NSH_BOTTOM };

@@ -418,6 +418,8 @@ pub const Paragraph = extern struct {
 
     writing: enum(u8) { auto, ltr, rtl } = .auto,
     layout_rtl: bool = false,
+    // Borrowed only for a synchronous measure or layout.
+    boxes: ?*@import("inline_box.zig").Pass = null,
 
     // start/end follow the surrounding layout. writingDirection controls
     // the Unicode paragraph itself and does not swap physical alignments.

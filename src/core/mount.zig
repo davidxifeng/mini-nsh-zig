@@ -319,12 +319,10 @@ pub const MountSink = struct {
 /// Keep layout handles and release on the real backend. Only measurement
 /// changes, before the engine creates its per-session measure cache.
 pub fn approximateMeasure(_: *anyopaque, text: []const u8, runs: []const ops.TextRun, font_size: f32, _: bool, paragraph: ops.Paragraph, max_width: ?f32) Size {
-    var font = @max(1, font_size);
-    var height = if (paragraph.line_height > 0) paragraph.line_height else font * 1.2;
-    for (runs) |run| {
-        font = @max(font, run.size);
-        height = @max(height, if (run.line_height > 0) run.line_height else if (run.size > 0) run.size * 1.2 else 0);
-    }
+    const metrics = @import("inline_box.zig").Metrics.init(runs, font_size, paragraph.line_height);
+    if (paragraph.boxes != null) return metrics.flow(text, paragraph, max_width, null);
+    const font = metrics.font;
+    const height = metrics.line;
     const limit = if ((max_width orelse 0) > 0) max_width.? else std.math.inf(f32);
     var widest: f32 = 0;
     var rows: f32 = 0;
