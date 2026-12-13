@@ -167,7 +167,7 @@ const Node = struct {
         self.state_mask ^= bit;
     }
 
-    fn resolveVisual(self: *const Node, color: *ops.Color) ops.VisualStyle {
+    pub fn resolveVisual(self: *const Node, color: *ops.Color) ops.VisualStyle {
         var out = ops.VisualStyle{
             .backdrop = self.style.backdrop,
             .bg = self.style.bg,
@@ -177,6 +177,7 @@ const Node = struct {
             .outline = self.style.outline,
             .corner_radius = self.style.corner_radius,
             .opacity = self.style.opacity,
+            .has_opacity = self.style.has_opacity or self.style.opacity != 1,
             .pointer_events = self.style.pointer_events,
             .overflow = self.style.overflow,
             .selectable = self.selectable,
@@ -3251,7 +3252,10 @@ fn mergeInlineStyle(base: ops.Style, inl: ops.Style) ops.Style {
         out.corner_radius = inl.corner_radius;
         out.sides.corner_mask = 0;
     }
-    if (inl.opacity != def.opacity) out.opacity = inl.opacity;
+    if (inl.has_opacity or inl.opacity != def.opacity) {
+        out.has_opacity = true;
+        out.opacity = inl.opacity;
+    }
     if (inl.transition.specified != 0) out.transition = inl.transition;
     if (inl.transition_ms != def.transition_ms) out.transition_ms = inl.transition_ms;
     out.tint_color = inl.tint_color;

@@ -1703,7 +1703,10 @@ pub const QuickJsRuntime = struct {
         }
         style.sides.merge(js_st.sides);
         if (js_st.has_corner_radius != 0) style.corner_radius = js_st.corner_radius;
-        if (js_st.has_opacity != 0) style.opacity = js_st.opacity;
+        if (js_st.has_opacity != 0) {
+            style.has_opacity = true;
+            style.opacity = js_st.opacity;
+        }
         if (js_st.has_transition_ms != 0) style.transition_ms = js_st.transition_ms;
         style.backdrop.merge(js_st.backdrop);
         if (js_st.transition.specified != 0) style.transition = js_st.transition;

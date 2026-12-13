@@ -189,10 +189,10 @@ run_case tests/compat/FlexLines.tsx --viewport 320x240 \
 run_case tests/compat/ClassList.tsx --viewport 360x320 \
   --expect-frame 'toggled 0 0 40 20' --expect-style 'toggled opacity 0.5' --expect-style 'toggled backgroundColor #00000000' \
   --expect-frame 'spread 0 20 40 20' --expect-style 'spread backgroundColor #ef4444ff' \
-  --expect-style 'inline backgroundColor #123456ff' --expect-style 'trigger backgroundColor #ef4444ff' \
+  --expect-style 'inline backgroundColor #123456ff' --expect-style 'inline opacity 1' --expect-style 'trigger backgroundColor #ef4444ff' \
   --hover 'trigger enter' --expect-style 'trigger backgroundColor #3b82f6ff' --hover 'trigger leave' \
   --expect-style 'field opacity 0.5' --expect-style 'toggle backgroundColor #ef4444ff' --press-id toggle \
-  --expect-style 'toggled opacity 1' --expect-style 'toggled backgroundColor #3b82f6ff' \
+  --expect-style 'toggled opacity 1' --expect-no-style 'toggled opacity' --expect-style 'toggled backgroundColor #3b82f6ff' \
   --expect-frame 'spread 0 20 80 20' --expect-style 'spread backgroundColor #3b82f6ff' \
   --expect-style 'inline backgroundColor #123456ff' --expect-frame 'trigger 0 60 80 20' \
   --expect-style 'trigger backgroundColor #ffffffff' \

@@ -80,7 +80,6 @@ pub const ParsedClasses = struct {
     has_border_width: bool = false,
     has_corner_radius: bool = false,
     default_line_height: f32 = 0,
-    has_opacity: bool = false,
     has_text_color: bool = false,
     has_font_size: bool = false,
     has_font_bold: bool = false,
@@ -567,7 +566,7 @@ fn applyBaseToken(resolver: Resolver, out: *ParsedClasses, tok: []const u8) void
         }
     } else if (parseOpacity(tok)) |op| {
         out.style.opacity = op;
-        out.has_opacity = true;
+        out.style.has_opacity = true;
     }
     // Typography
     else if (std.mem.cutPrefix(u8, tok, "line-clamp-")) |count| {

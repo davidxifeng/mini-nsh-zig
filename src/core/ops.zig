@@ -259,7 +259,10 @@ pub const StateStyle = struct {
             base.sides.width_mask = 0;
         }
         if (self.corner_radius) |v| base.corner_radius = v;
-        if (self.opacity) |v| base.opacity = v;
+        if (self.opacity) |v| {
+            base.opacity = v;
+            base.has_opacity = true;
+        }
     }
 
     pub fn isEmpty(self: StateStyle) bool {
@@ -428,6 +431,7 @@ pub const Style = struct {
     border_color: ?Color = null,
     border_width: f32 = 0,
     has_border_width: bool = false,
+    has_opacity: bool = false,
     sides: BorderSides = .{},
     outline: Outline = .{},
     corner_radius: f32 = 0,
@@ -520,6 +524,7 @@ pub const Style = struct {
             .outline = self.outline,
             .corner_radius = self.corner_radius,
             .opacity = self.opacity,
+            .has_opacity = self.has_opacity or self.opacity != 1,
             .pointer_events = self.pointer_events,
             .overflow = self.overflow,
             .user_select = self.user_select,
@@ -560,6 +565,7 @@ pub const VisualStyle = struct {
     transition: @import("transition.zig").Spec = .{},
 
     selectable: bool = false,
+    has_opacity: bool = false,
 
     pub fn eql(a: VisualStyle, b: VisualStyle) bool {
         const bg_eq = if (a.bg) |ca| (if (b.bg) |cb| ca.eql(cb) else false) else b.bg == null;

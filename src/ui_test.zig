@@ -1174,6 +1174,11 @@ pub const Plan = struct {
                     const name = args.next() orelse return error.InvalidStyleCheck;
                     if (step == .expect_no_style) {
                         if (args.next() != null) return error.InvalidStyleCheck;
+                        if (std.mem.eql(u8, name, "opacity")) {
+                            var color: ops.Color = undefined;
+                            if (eng.core.getNode(node).?.resolveVisual(&color).has_opacity) return error.StyleMismatch;
+                            continue;
+                        }
                         if (std.mem.eql(u8, name, "backgroundColor")) {
                             const visual = eng.core.getNode(node).?.last_visual orelse return error.MissingVisual;
                             if (visual.bg != null) return error.StyleMismatch;
@@ -1188,7 +1193,13 @@ pub const Plan = struct {
                     if (value.len == 0) return error.InvalidStyleCheck;
                     if (std.mem.eql(u8, name, "pointerEvents")) {
                         const mode = eng.core.getNode(node).?.style.pointer_events;
-                        if (!std.mem.eql(u8, value, @tagName(mode))) return error.StyleMismatch;
+                        const expected = switch (mode) {
+                            .box_none => "box-none",
+                            .box_only => "box-only",
+                            .inherit => "auto",
+                            else => @tagName(mode),
+                        };
+                        if (!std.mem.eql(u8, value, expected)) return error.StyleMismatch;
                         continue;
                     }
                     if (std.mem.eql(u8, name, "fontSize")) {

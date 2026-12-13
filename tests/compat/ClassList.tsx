@@ -11,8 +11,8 @@ mount(() => <View>
   <View testID="toggled" class="h-5 w-10"
     classList={{"opacity-50":busy(), "bg-blue-500":!busy(), "opacity-25":null}}/>
   <View testID="spread" {...overrides}/>
-  <View testID="inline" classList={{"bg-red-500":busy()}} class="h-5 w-10 bg-blue-500"
-    style={{backgroundColor:"#123456"}}/>
+  <View testID="inline" classList={{"bg-red-500":busy()}} class="h-5 w-10 bg-blue-500 opacity-25"
+    style={{backgroundColor:"#123456",opacity:1}}/>
   <View testID="trigger" classList={{"bg-red-500 hover:bg-blue-500":busy()}}
     class={busy() ? "w-10 h-5" : "w-20 h-5 bg-white"}/>
   <Input testID="field" class="w-20 h-10" classList={{"opacity-50":busy()}}/>
