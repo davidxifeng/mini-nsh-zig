@@ -376,6 +376,79 @@ export class RichEditorSession {
     this.past.length = this.future.length = 0;
   }
   focus() { this.emit("focus"); }
+  coordsAtPos(pos) {
+    this.position(pos);
+    if (!this.fragments?.length) return null;
+    const offset = richOffset(this.index,pos);
+    const row = richRow(this.index.rows,pos);
+    for (let i=this.fragments.length-1; i>=0; i--) {
+      const line = this.fragments[i];
+      if (offset < line[2]) continue;
+      if (line[2] < row.offset || offset > line.at(-1)) return null;
+      for (let j=line.length-1; j>=4; j-=2)
+        if (line[j] <= offset) return {x:line[j-1],y:line[0],width:0,height:line[1]-line[0]};
+    }
+    return null;
+  }
+  nodeRect(pos) {
+    const {child} = this.position(pos);
+    if (!child || !this.fragments?.length) return null;
+    const extent = this.index.containers.get(child);
+    if (!extent && !this.index.byPos.has(pos)) return null;
+    const start = richOffset(this.index,pos+Number(!!extent));
+    const end = richOffset(this.index,extent?.end ?? pos);
+    const lines = this.fragments.filter(l => l[2] >= start && l[2] <= end);
+    if (!lines.length) return null;
+    return {x:0,y:lines[0][0],width:this.placement.width,height:lines.at(-1)[1]-lines[0][0]};
+  }
+  pageRect(rect) {
+    const page = this.placement?.page;
+    return page && rect ? {...rect,x:rect.x+page[0],y:rect.y+page[1]} : null;
+  }
+  pageCoordsAtPos(pos) { return this.pageRect(this.coordsAtPos(pos)); }
+  pageNodeRect(pos) { return this.pageRect(this.nodeRect(pos)); }
+  selectionRect() {
+    const {from,to,type} = this.selection;
+    if (type === "node") return this.nodeRect(from);
+    const a = this.coordsAtPos(from), b = this.coordsAtPos(to);
+    if (!a || !b) return null;
+    return a.y === b.y ? {...a,x:Math.min(a.x,b.x),width:Math.abs(a.x-b.x)} :
+      {x:0,y:a.y,width:this.placement.width,height:b.y+b.height-a.y};
+  }
+  posAtPageCoords({x,y}) {
+    const page = this.placement?.page;
+    return page ? this.posAtCoords({x:x-page[0],y:y-page[1]}) : null;
+  }
+  dragBlock(pos,page) {
+    const {depth,index} = this.position(pos);
+    if (!depth && this.pageNodeRect(pos) && this.run(setNodeSelection(pos)))
+      this.drag = {index,page,doc:this._doc};
+  }
+  dragTo(page) {
+    const drag = this.drag;
+    if (!drag || drag.doc !== this._doc || drag.page.x === page.x && drag.page.y === page.y) return;
+    const pos = this.posAtPageCoords(page);
+    if (pos == null) return;
+    let node = richRow(this.index.rows,pos).node;
+    while (this.index.containers.has(node) && this.index.containers.get(node).depth > 1)
+      node = this.index.containers.get(node).parent;
+    const index = this._doc.content.indexOf(node);
+    if (index < 0) return;
+    const box = this.pageNodeRect(this.index.containers.get(node)?.pos ?? pos);
+    if (box) drag.target = index+Number(page.y >= box.y+box.height/2);
+  }
+  endDrag() {
+    const drag = this.drag;
+    this.drag = null;
+    if (!drag || drag.target == null || drag.doc !== this._doc || !this.isEditable) return;
+    const {target,index} = drag;
+    const to = target > index ? target-1 : target;
+    if (index === to) return;
+    const content = this._doc.content.slice();
+    content.splice(to,0,...content.splice(index,1));
+    const pos = content.slice(0,to).reduce((n,c)=>n+richNodeSize(c,this.atomTypes),0);
+    this.run({type:"document",doc:{...this._doc,content},selection:{...richSelection(pos,pos+richNodeSize(content[to],this.atomTypes)),type:"node",kind:"node"}});
+  }
   posAtCoords({x,y}) {
     const lines = this.fragments;
     if (!lines?.length) return null;
@@ -434,7 +507,10 @@ export class RichEditorSession {
     const {from,to,empty} = cmd.range ?? this.selection;
     let doc = this._doc, selection = this.selection, stored;
     let pop, push, prepared;
-    if (type === "first") {
+    if (type === "document") {
+      doc = cmd.doc;
+      selection = cmd.selection ?? selection;
+    } else if (type === "first") {
       for (const part of cmd.commands) if (this.applyCommand(part,commit)) return true;
       return false;
     } else if (type === "setContent" || (type === "insertText" && selection.type === "all")) {
@@ -865,7 +941,8 @@ export function RichEditor(props) {
   }
   const adapter = {
     attach(api) { host = api; },
-    geometry(fragments,x,y) {
+    geometry(fragments,x,y,width,page) {
+      session.placement = {width,page};
       layoutText = session.index.text;
       session.fragments = fragments;
       scrollX = x;
@@ -970,6 +1047,7 @@ export function RichEditor(props) {
   cleanup(session.on("selectionChange",tr => props.onSelectionChange?.({selection:tr.selection})));
   cleanup(() => {
     alive = false;
+    session.placement = session.drag = session.fragments = null;
     if (!props.editor) session.dispose();
   });
   sync({docChanged:false});

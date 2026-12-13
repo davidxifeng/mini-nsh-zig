@@ -1962,6 +1962,7 @@ declare module "nsh/base" {
   export function undo(): RichCommand;
   export function redo(): RichCommand;
   export function createRichEditor(options?:RichEditorOptions): RichEditorSession;
+  export interface RichRect {x:number;y:number;width:number;height:number}
   export class RichEditorSession {
     constructor(options?:RichEditorOptions);
     readonly doc: RichNodeJSON;
@@ -1989,6 +1990,15 @@ declare module "nsh/base" {
     can(command: RichCommand): boolean;
     isActive(name:string,attrs?:Record<string,unknown>): boolean;
     posAtCoords(point:{x:number;y:number}): number | null;
+    posAtPageCoords(point:{x:number;y:number}): number | null;
+    coordsAtPos(pos:number): RichRect | null;
+    pageCoordsAtPos(pos:number): RichRect | null;
+    nodeRect(pos:number): RichRect | null;
+    pageNodeRect(pos:number): RichRect | null;
+    selectionRect(): RichRect | null;
+    dragBlock(pos:number,page:{x:number;y:number}): void;
+    dragTo(page:{x:number;y:number}): void;
+    endDrag(): void;
     textBetween(from?:number,to?:number,separator?:string): string;
     on(event:"transaction"|"change"|"selectionChange"|"revision",fn:(event:RichChange) => void): () => void;
     setDecorations(key:string,decorations:{from:number;to:number;kind:"inline";attrs:{class?:string}}[]): void;

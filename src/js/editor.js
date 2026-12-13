@@ -400,7 +400,7 @@ export function Editor(props) {
     } else if (event.metrics) {
       const [x,y,w,h,cw,ch,rowsHeight] = event.metrics;
       if (props.minRows || props.maxRows) natural.set(rowsHeight);
-      adapter?.geometry(event.fragments,x,y);
+      adapter?.geometry(event.fragments,x,y,w,event.page);
       if (event.blocks) blocks?.show(event.blocks,event.gutter,y,h);
       props.onScroll?.({zoomScale:1,offset:{x,y},size:{width:w,height:h},contentSize:{width:cw,height:ch}});
     } else if (event.command) run(event.command);

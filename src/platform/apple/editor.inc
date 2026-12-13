@@ -611,9 +611,14 @@ static void editor_fill_paths(NSArray *paths) {
                 [row addObject:@([lm locationForGlyphAtIndex:i].x+origin.x)];
                 [row addObject:@([lm characterIndexForGlyphAtIndex:i])];
             }
+            if (NSMaxRange(range) == lm.numberOfGlyphs && ![self.string hasSuffix:@"\n"]) {
+                [row addObject:@(NSMaxX(used)+origin.x)];
+                [row addObject:@(self.string.length)];
+            }
             [rows addObject:row];
         }];
-    [self send:@{@"metrics":metrics,@"fragments":rows}];
+    NSPoint page = [self convertPoint:NSZeroPoint toView:self.host.surfacePtr->root_view];
+    [self send:@{@"metrics":metrics,@"fragments":rows,@"page":@[@(page.x),@(page.y)]}];
 }
 - (NSRect)caretRect:(NSUInteger)index {
     NSLayoutManager *manager = self.layoutManager;
