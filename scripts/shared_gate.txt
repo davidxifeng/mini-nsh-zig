@@ -42,6 +42,7 @@ base/base-progress
 base/base-radio
 base/base-resizable
 base/base-rich-editor-paste-hooks
+base/base-safe-area-keyboard
 base/base-scrollbar
 base/base-select
 base/base-selectable-view

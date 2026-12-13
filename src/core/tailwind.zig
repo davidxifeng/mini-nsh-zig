@@ -88,6 +88,7 @@ pub const Space = struct {
                 const reverse = (self.reverse & bit != 0) != (axis == 0 and style.rtl);
                 const active = (i == 1 or i == 2) != reverse;
                 @field(style.margin, edge) = if (active) self.values[axis] else 0;
+                style.environment.set(i + 4, .none);
                 style.margin_kind[i] = if (active and self.percent & bit != 0) .percent else .px;
             }
         }
@@ -665,57 +666,13 @@ fn applyBaseToken(resolver: Resolver, out: *ParsedClasses, tok: []const u8) void
     } else if (std.mem.eql(u8, tok, "justify-evenly")) {
         out.style.justify_content = .space_evenly;
         out.has_justify = true;
-    }
-    // Padding
-    else if (std.mem.startsWith(u8, tok, "p-")) {
-        if (parseEdgeSpace(resolver, tok[2..])) |v| {
-            out.style.padding = ops.Edges.all(v);
-            out.has_pad_t = true;
-            out.has_pad_r = true;
-            out.has_pad_b = true;
-            out.has_pad_l = true;
-        }
-    } else if (std.mem.startsWith(u8, tok, "px-")) {
-        if (parseEdgeSpace(resolver, tok[3..])) |v| {
-            out.style.padding.left = v;
-            out.style.padding.right = v;
-            out.has_pad_l = true;
-            out.has_pad_r = true;
-        }
-    } else if (std.mem.startsWith(u8, tok, "py-")) {
-        if (parseEdgeSpace(resolver, tok[3..])) |v| {
-            out.style.padding.top = v;
-            out.style.padding.bottom = v;
-            out.has_pad_t = true;
-            out.has_pad_b = true;
-        }
-    } else if (std.mem.startsWith(u8, tok, "pt-")) {
-        if (parseEdgeSpace(resolver, tok[3..])) |v| {
-            out.style.padding.top = v;
-            out.has_pad_t = true;
-        }
-    } else if (std.mem.startsWith(u8, tok, "pr-")) {
-        if (parseEdgeSpace(resolver, tok[3..])) |v| {
-            out.style.padding.right = v;
-            out.has_pad_r = true;
-        }
-    } else if (std.mem.startsWith(u8, tok, "pb-")) {
-        if (parseEdgeSpace(resolver, tok[3..])) |v| {
-            out.style.padding.bottom = v;
-            out.has_pad_b = true;
-        }
-    } else if (std.mem.startsWith(u8, tok, "pl-")) {
-        if (parseEdgeSpace(resolver, tok[3..])) |v| {
-            out.style.padding.left = v;
-            out.has_pad_l = true;
-        }
     } else if (std.mem.startsWith(u8, tok, "self-")) {
         const values = std.StaticStringMap(ops.AlignItems).initComptime(.{
             .{ "auto", .auto },     .{ "start", .flex_start }, .{ "end", .flex_end },
             .{ "center", .center }, .{ "stretch", .stretch },  .{ "baseline", .baseline },
         });
         out.style.align_self = values.get(tok[5..]) orelse return;
-    } else if (tok.len >= 3 and tok[0] == 'm' and (tok[1] == '-' or tok[2] == '-')) {
+    } else if (tok.len >= 3 and (tok[0] == 'p' or tok[0] == 'm') and (tok[1] == '-' or tok[2] == '-')) {
         const mask: u4 = switch (tok[1]) {
             '-' => 15,
             'x' => 10,
@@ -727,12 +684,20 @@ fn applyBaseToken(resolver: Resolver, out: *ParsedClasses, tok: []const u8) void
             else => return,
         };
         const raw = tok[if (tok[1] == '-') @as(usize, 2) else 3..];
-        const auto = std.mem.eql(u8, raw, "auto");
-        const value = if (auto) 0 else parseEdgeSpace(resolver, raw) orelse return;
+        const margin = tok[0] == 'm';
+        const auto = margin and std.mem.eql(u8, raw, "auto");
+        const term = if (auto) spacing.Term{ .value = 0 } else edgeTerm(resolver, raw) orelse return;
         inline for (ops.Style.edges, 0..) |edge, i| {
             if (mask & (1 << i) != 0) {
-                @field(out.style.margin, edge) = value;
-                out.style.margin_kind[i] = if (auto) .auto else .px;
+                if (margin) {
+                    @field(out.style.margin, edge) = term.value;
+                    out.style.margin_kind[i] = if (auto) .auto else .px;
+                    out.style.environment.set(i + 4, term.variable);
+                } else {
+                    @field(out.style.padding, edge) = term.value;
+                    @field(out, "has_pad_" ++ edge[0..1]) = true;
+                    out.style.environment.set(i, term.variable);
+                }
             }
         }
     }
@@ -1139,10 +1104,16 @@ fn parseSize(resolver: Resolver, s: []const u8) ?ops.Dim {
     return if (std.math.isFinite(px) and px >= 0) .{ .px = px } else null;
 }
 
+const spacing = @import("css_space.zig");
+
 fn parseEdgeSpace(resolver: Resolver, s: []const u8) ?f32 {
+    return (edgeTerm(resolver, s) orelse return null).value;
+}
+
+fn edgeTerm(resolver: Resolver, s: []const u8) ?spacing.Term {
     if (s.len > 2 and s[0] == '[' and s[s.len - 1] == ']')
-        return @import("css_space.zig").parseScaled(s[1 .. s.len - 1], true, resolver.theme.utilities.rem);
-    return parseSpace(resolver, s);
+        return spacing.parseTerm(s[1 .. s.len - 1], true, resolver.theme.utilities.rem);
+    return .{ .value = parseSpace(resolver, s) orelse return null };
 }
 
 fn parseSpace(resolver: Resolver, s: []const u8) ?f32 {

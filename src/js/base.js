@@ -627,9 +627,10 @@ export function ResizablePanelGroup(props) {
 
 // A page initially reserves its header. A modal inherits the surface
 // directly, even if it is created inside a page with reported insets.
-function screenInsets(page) {
+function screenInsets(node,page) {
   const reported = signal(null);
   const value = computed(() => reported() ?? (page ? {...safeArea(),top:0} : safeArea()));
+  bindProp(node,"__safeInsets",value);
   return {
     onInsets({top,right,bottom,left}) { reported.set({top,right,bottom,left}); },
     render(render) { return insetsContext().Provider({value,get children(){return render();}}); },
@@ -701,7 +702,7 @@ export function Dialog(props) {
       closed = true;
       props.onClose?.();
     }
-    const area = screenInsets(false);
+    const area = screenInsets(popup,false);
     hostControl(popup,{
       get role(){return props.role??"dialog";},
       get animation(){return slidePanel?"fade":animation;},
@@ -1616,7 +1617,7 @@ export function NavPage(props) {
   const fields = Object.create(null);
   for (const name in pageDefaults) Object.defineProperty(fields,name,{get:() => options()[name]});
   Object.defineProperty(fields,"headerStyle",{get:() => headerColors(props)});
-  const area = screenInsets(true);
+  const area = screenInsets(node,true);
   hostControl(node,fields,{
     onInsets:area.onInsets,
     get onBackPress() { return props.onBackPress; },

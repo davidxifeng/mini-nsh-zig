@@ -523,6 +523,9 @@ pub const Core = struct {
     sticky_ranges: std.array_hash_map.Auto(ops.NodeId, list_mod.Sticky) = .empty,
     popups: std.array_hash_map.Auto(ops.NodeId, popup.State) = .empty,
     popups_scrolled: bool = false,
+    safe_roots: std.AutoHashMapUnmanaged(ops.NodeId, ops.Edges) = .empty,
+    env_bindings: std.array_hash_map.Auto(ops.NodeId, Environment) = .empty,
+    env_dirty: bool = false,
     status_bars: @import("status_bar.zig").Layers = .{},
     title_bars: std.array_hash_map.Auto(ops.NodeId, TitleBar) = .empty,
     snap_margin: f32 = 8,
@@ -721,6 +724,61 @@ pub const Core = struct {
             flags;
     }
 
+    // Like nsh-core's EnvEdges, preserve offsets in the declarations,
+    // store only resolved numbers in Taffy, and revisit only env() users.
+    const Environment = struct {
+        area: ops.Edges,
+        keyboard: f32,
+
+        fn value(self: Environment, key: @import("css_space.zig").Var) f32 {
+            return switch (key) {
+                .none => 0,
+                .keyboard => self.keyboard,
+                inline else => |name| @field(self.area, @tagName(name)),
+            };
+        }
+
+        fn differs(self: Environment, previous: Environment, vars: @import("css_space.zig").Variables) bool {
+            if (std.meta.eql(previous, self)) return false;
+            inline for (0..8) |index| {
+                const key = vars.get(index);
+                if (self.value(key) != previous.value(key)) return true;
+            }
+            return false;
+        }
+
+        fn apply(self: Environment, style: *ops.Style) void {
+            inline for (ops.Style.edges, 0..) |edge, i| {
+                @field(style.padding, edge) += self.value(style.environment.get(i));
+                @field(style.margin, edge) += self.value(style.environment.get(i + 4));
+            }
+        }
+    };
+
+    fn environmentFor(self: *const Core, node: *const Node) Environment {
+        var env = Environment{ .area = self.device.current.safe_area, .keyboard = @max(0, self.device.current.keyboard.height) };
+        if (self.safe_roots.count() != 0) {
+            var parent: ?ops.NodeId = node.id;
+            while (parent) |id| {
+                if (self.safe_roots.get(id)) |area| {
+                    env.area = area;
+                    break;
+                }
+                parent = (self.getNode(id) orelse break).parent;
+            }
+        }
+        return env;
+    }
+
+    fn refreshEnvironment(self: *Core, items: *std.ArrayList(mount.MountItem)) !void {
+        if (!self.env_dirty) return;
+        self.env_dirty = false;
+        for (self.env_bindings.keys(), self.env_bindings.values()) |id, prev| {
+            const node = self.getNodeMut(id) orelse continue;
+            if (self.environmentFor(node).differs(prev, node.style.environment)) try self.applyOneStyle(node, items);
+        }
+    }
+
     // Reuse the sparse source table for classes depending on the tree.
     // Ordinary nodes never enter it. Resolve only after all moves and state
     // changes are applied and before measuring the new layout.
@@ -795,6 +853,8 @@ pub const Core = struct {
         self.inline_blocks.deinit(self.alloc);
         self.fixed_views.deinit(self.alloc);
         self.sticky_ranges.deinit(self.alloc);
+        self.safe_roots.deinit(self.alloc);
+        self.env_bindings.deinit(self.alloc);
         self.status_bars.nodes.deinit(self.alloc);
         self.title_bars.deinit(self.alloc);
         self.popups.deinit(self.alloc);
@@ -1897,7 +1957,7 @@ pub const Core = struct {
         self.scroll_time = null;
         defer self.deferred_scrolls.clearRetainingCapacity();
         self.advanceScrolls();
-        const unchanged = self.pending_ops.items.len == 0 and !self.layout_dirty and !self.list_cells_dirty and !self.interaction_dirty and !self.theme_dirty;
+        const unchanged = self.pending_ops.items.len == 0 and !self.layout_dirty and !self.list_cells_dirty and !self.interaction_dirty and !self.theme_dirty and !self.env_dirty and !self.status_bars.dirty;
         if (unchanged and !self.popups_scrolled) {
             return .{ .alloc = self.alloc, .items = &.{}, .owned_strings = &.{}, .stats = .{ .deferred_rows = self.deferred_rows } };
         }
@@ -1933,6 +1993,7 @@ pub const Core = struct {
         self.clearPendingOps();
         try self.syncChildrenToTaffy(&items);
         try self.refreshVariants(&items);
+        try self.refreshEnvironment(&items);
 
         if (self.timing) |t| t.apply = t.lap();
         var mctx = MeasureCtx{
@@ -1999,6 +2060,7 @@ pub const Core = struct {
                     self.clearPendingOps();
                     try self.syncChildrenToTaffy(&items);
                     try self.refreshVariants(&items);
+                    try self.refreshEnvironment(&items);
                     self.updateBoxes(&mctx);
                 }
             }
@@ -2335,6 +2397,10 @@ pub const Core = struct {
                 .children_dirty = src.children != 0,
             };
             const node = &self.slots.items[id].?;
+            if (!as_span and style.environment.bits != 0) {
+                try self.env_bindings.put(self.alloc, id, .{ .area = .{}, .keyboard = 0 });
+                self.env_dirty = true;
+            }
             if (!as_span and style.position == .fixed) try self.addFixed(id);
             if (src.text) |text| {
                 node.text_content = try self.alloc.dupe(u8, text);
@@ -2582,6 +2648,7 @@ pub const Core = struct {
                 try items.append(self.alloc, .{ .create = .{ .id = c.id, .tag = c.tag } });
             },
             .insert => |ins| {
+                if (self.env_bindings.count() != 0 and self.safe_roots.count() != 0) self.env_dirty = true;
                 if (self.status_bars.nodes.count() != 0) self.status_bars.dirty = true;
                 self.choices_dirty = true;
                 const child = self.getNodeMut(ins.child) orelse return;
@@ -2639,6 +2706,7 @@ pub const Core = struct {
                 try items.append(self.alloc, .{ .insert = .{ .parent = ins.parent, .child = ins.child, .before = if (parent.ranked_children == 0) ins.before else self.stackBefore(parent, child, ins.before) } });
             },
             .remove => |rem| {
+                if (self.env_bindings.count() != 0 and self.safe_roots.count() != 0) self.env_dirty = true;
                 if (self.status_bars.nodes.count() != 0) self.status_bars.dirty = true;
                 self.choices_dirty = true;
                 const node = self.getNodeMut(rem.id) orelse return;
@@ -2699,6 +2767,8 @@ pub const Core = struct {
                     if (n.tag == .list) self.list_cells_dirty = true;
                     if (n.scroll_config) |config| config.cancel(&self.tasks);
                     _ = self.scroll_motions.swapRemove(del.id);
+                    if (self.safe_roots.count() != 0 and self.safe_roots.remove(del.id)) self.env_dirty = true;
+                    if (n.style.environment.bits != 0) _ = self.env_bindings.swapRemove(del.id);
                     if (self.status_bars.nodes.count() != 0) try self.status_bars.set(self.alloc, del.id, null);
                     if (self.title_bars.count() != 0) _ = self.title_bars.swapRemove(del.id);
                     if (n.tag == .popup or n.tag == .overlay) _ = self.popups.orderedRemove(del.id);
@@ -2908,6 +2978,14 @@ pub const Core = struct {
                 if (node.input_max_length != ml.max_length) {
                     node.input_max_length = ml.max_length;
                     node.input_max_length_dirty = true;
+                }
+            },
+            .safe_insets => |update| {
+                if (self.getNode(update.id) == null) return;
+                const entry = try self.safe_roots.getOrPut(self.alloc, update.id);
+                if (!entry.found_existing or !std.meta.eql(entry.value_ptr.*, update.edges)) {
+                    entry.value_ptr.* = update.edges;
+                    self.env_dirty = true;
                 }
             },
             .status_bar => |update| {
@@ -4619,6 +4697,13 @@ pub const Core = struct {
                 break;
             }
         }
+        if (merged.environment.bits != 0 and node.tag != .span) {
+            const env = self.environmentFor(node);
+            if (self.env_bindings.getPtr(id)) |slot| {
+                slot.* = env;
+            } else try self.env_bindings.put(self.alloc, id, env);
+            env.apply(&merged);
+        } else if (old_style.environment.bits != 0) _ = self.env_bindings.swapRemove(id);
         if (id == ops.ROOT_ID) {
             if (merged.width == .auto) merged.width = .{ .px = self.viewport.w };
             if (merged.height == .auto) merged.height = .{ .px = self.viewport.h };
@@ -4787,10 +4872,12 @@ fn mergeInlineStyle(base: ops.Style, inl: ops.Style) ops.Style {
     inline for (ops.Style.edges, 0..) |edge, i| {
         const bit: u8 = 1 << i;
         if (inl.explicit_padding & bit != 0 or @field(inl.padding, edge) != 0) {
+            out.environment.set(i, inl.environment.get(i));
             @field(out.padding, edge) = @field(inl.padding, edge);
             out.percent_padding = (out.percent_padding & ~bit) | (inl.percent_padding & bit);
         }
         if (inl.margin_kind[i] != .unset or @field(inl.margin, edge) != 0) {
+            out.environment.set(i + 4, inl.environment.get(i + 4));
             out.margin_kind[i] = inl.margin_kind[i];
             @field(out.margin, edge) = @field(inl.margin, edge);
         }

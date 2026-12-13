@@ -543,11 +543,13 @@ pub const Logical = extern struct {
                 else => .auto,
             };
             if (self.kinds[i + 2] != 0) {
+                style.environment.set(4 + side, .none);
                 style.margin_kind[side] = @fromBackingInt(self.kinds[i + 2]);
                 @field(style.margin, name) = self.values[i + 2];
             }
             if (self.kinds[i + 4] != 0) {
                 const bit: u8 = 1 << side;
+                style.environment.set(side, .none);
                 style.percent_padding &= ~bit;
                 if (self.kinds[i + 4] == 3) style.percent_padding |= bit;
                 @field(style.padding, name) = self.values[i + 4];
@@ -616,6 +618,7 @@ pub const Style = struct {
     justify_self: AlignItems = .auto,
     aspect_ratio: ?f32 = null,
     content_box: ?bool = null,
+    environment: @import("css_space.zig").Variables = .{},
     explicit_padding: u8 = 0,
     percent_padding: u8 = 0,
     flex_direction: FlexDirection = .column,
@@ -1320,6 +1323,7 @@ pub const Op = union(enum) {
     editor: EditorUpdate,
     component: ComponentUpdate,
     component_size: struct { id: NodeId, width: f32, height: f32 },
+    safe_insets: struct { id: NodeId, edges: Edges },
     status_bar: struct { id: NodeId, value: ?@import("status_bar.zig").Setting },
     title_bar: struct { id: NodeId, area: Edges },
     snap_margin: f32,

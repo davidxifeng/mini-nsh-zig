@@ -799,7 +799,15 @@ pub const Engine = struct {
             .desktop_reply => |reply| if (self.core.desktop_reply) |hook| hook.run(hook.ptr, reply),
             .displays => |json| self.core.setDisplays(json) catch {},
             .modality => |kind| self.core.setModality(kind),
-            .device => |change| self.core.device.apply(change),
+            .device => |change| {
+                if (self.core.env_bindings.count() != 0) {
+                    const old = self.core.device.current;
+                    if ((change == .safe_area and !std.meta.eql(old.safe_area, change.safe_area)) or
+                        (change == .keyboard and change.keyboard.height != old.keyboard.height))
+                        self.core.env_dirty = true;
+                }
+                self.core.device.apply(change);
+            },
             .accessibility => |flags| self.core.setAccessibility(flags),
             .performance => |reading| self.core.perf.update(reading),
             .system_scheme => |dark| if (self.core.preferences) |hook| hook.run(hook.ptr, dark, null),

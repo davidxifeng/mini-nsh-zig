@@ -454,9 +454,10 @@ export fn nsh_parse_flex(src: [*]const u8, len: usize, grow: *f32, shrink: *f32,
     return true;
 }
 
-export fn nsh_parse_spacing(src: [*]const u8, len: usize, out: *f32) bool {
-    out.* = core.css_space.parse(src[0..len], false) orelse return false;
-    return true;
+export fn nsh_parse_spacing(src: [*]const u8, len: usize, out: *f32) u8 {
+    const term = core.css_space.parseTerm(src[0..len], false, 16) orelse return 0;
+    out.* = term.value;
+    return if (term.variable == .none) 1 else 2 + @as(u8, @backingInt(term.variable));
 }
 
 export fn nsh_parse_current(src: [*]const u8, len: usize, out: *core.css_color.Current) bool {
@@ -906,6 +907,7 @@ const NshJsStyle = extern struct {
     inset: [4]f32,
     size_kind: [6]u8,
     sizes: [6]f32,
+    environment: u32,
     has_padding: u8,
     percent_padding: u8,
     box_sizing: u8,
@@ -1581,6 +1583,11 @@ pub const QuickJsRuntime = struct {
         return fromPtr(userdata).core.menuMove(group, current, action, hover);
     }
 
+    export fn nsh_safe_insets(userdata: ?*anyopaque, id: u32, top: f32, right: f32, bottom: f32, left: f32) bool {
+        fromPtr(userdata).core.pushOp(.{ .safe_insets = .{ .id = id, .edges = .{ .top = top, .right = right, .bottom = bottom, .left = left } } }) catch return false;
+        return true;
+    }
+
     export fn nsh_status_bar(userdata: ?*anyopaque, id: u32, present: bool, fg: u8, hidden: u8, animated: u8) bool {
         fromPtr(userdata).core.pushOp(.{ .status_bar = .{ .id = id, .value = if (present) .{
             .foreground = if (fg == 0) null else @fromBackingInt(@intCast(fg - 1)),
@@ -2228,6 +2235,7 @@ pub const QuickJsRuntime = struct {
         }
         if (js_st.has_ratio != 0) style.aspect_ratio = js_st.aspect_ratio;
         if (js_st.box_sizing != 0) style.content_box = js_st.box_sizing == 2;
+        style.environment.bits = js_st.environment;
         if (js_st.has_padding != 0) {
             style.explicit_padding = js_st.has_padding;
             style.percent_padding = js_st.percent_padding;

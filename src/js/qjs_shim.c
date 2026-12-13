@@ -722,7 +722,12 @@ static int parse_color(JSContext* ctx, JSValue v, float out_rgba[4]) {
     return 0;
 }
 
-extern bool nsh_parse_spacing(const char *, size_t, float *);
+static void set_env_edge(NshJsStyle *style, unsigned edge, uint8_t kind) {
+    unsigned shift = 4*edge;
+    style->environment = (style->environment & ~(15u<<shift)) | ((kind>2 ? kind-2u : 0)<<shift);
+}
+
+extern uint8_t nsh_parse_spacing(const char *, size_t, float *);
 
 static int read_f32_prop(JSContext* ctx, JSValue obj, const char* name, float* out) {
     JSValue v = JS_GetPropertyStr(ctx, obj, name);
@@ -773,8 +778,9 @@ static int read_dimension(JSContext* ctx, JSValue obj, const char* name, uint8_t
                     *val = value / 100.0f;
                     ok = 1;
                 }
-            } else if ((!strncmp(name, "margin", 6) || !strncmp(name,"padding",7)) && nsh_parse_spacing(s, len, val)) {
-                *kind = 1;
+            } else if ((!strncmp(name, "margin", 6) || !strncmp(name,"padding",7)) && (*kind = nsh_parse_spacing(s, len, val))) {
+                // 0 auto, 1 points, 2 percent, 3..7 a physical env() term.
+                if (*kind > 2 && (strstr(name,"Start") || strstr(name,"End"))) *kind = 1;
                 ok = 1;
             }
             JS_FreeCString(ctx, s);
@@ -1458,11 +1464,15 @@ static void parse_style_obj(JSContext* ctx, JSValue obj, NshJsStyle* st) {
         if (read_dim_prop(ctx,obj,padding[i],&kind,&value) && kind!=0 && value>=0) {
             st->has_padding |= masks[i];
             st->percent_padding = (st->percent_padding & ~masks[i]) | (kind==2 ? masks[i] : 0);
-            for (int edge=0;edge<4;edge++) if (masks[i] & (1<<edge)) st->padding[edge] = value;
+            for (int edge=0;edge<4;edge++) if (masks[i] & (1<<edge)) {
+                st->padding[edge] = value;
+                set_env_edge(st,edge,kind);
+            }
         }
         if (!read_dim_prop(ctx, obj, margins[i], &kind, &value)) continue;
         for (int edge = 0; edge < 4; ++edge) if (masks[i] & (1 << edge)) {
-            st->margin_kind[edge] = kind + 1;
+            set_env_edge(st,edge+4,kind);
+            st->margin_kind[edge] = kind > 2 ? 2 : kind + 1;
             st->margin[edge] = value;
         }
     }
@@ -2370,6 +2380,7 @@ static void gesture_prop(JSContext *ctx,NshQjsRuntime *rt,uint32_t id,const char
     if (!JS_HasException(ctx) && !nsh_gesture_config(rt->userdata,id,field,&cfg)) JS_ThrowOutOfMemory(ctx);
 }
 
+extern bool nsh_safe_insets(void *, uint32_t, float, float, float, float);
 extern bool nsh_status_bar(void *, uint32_t, bool, uint8_t, uint8_t, uint8_t);
 
 static uint8_t status_flag(JSContext *ctx, JSValue obj, const char *key) {
@@ -2383,6 +2394,14 @@ static void apply_rt_prop(JSContext* ctx, NshQjsRuntime* rt, uint32_t id, const 
     int slot;
     if (!strcmp(name, "__host")) {
         bind_indexed(ctx, &rt->host_fields, id, val);
+    } else if (!strcmp(name, "__safeInsets") && JS_IsObject(val)) {
+        float top = 0, right = 0, bottom = 0, left = 0;
+        read_f32_prop(ctx,val,"top",&top);
+        read_f32_prop(ctx,val,"right",&right);
+        read_f32_prop(ctx,val,"bottom",&bottom);
+        read_f32_prop(ctx,val,"left",&left);
+        if (!JS_HasException(ctx) && !nsh_safe_insets(rt->userdata,id,top,right,bottom,left))
+            JS_ThrowOutOfMemory(ctx);
     } else if (!strcmp(name, "statusBar")) {
         static const char *const names[] = {"auto","light","dark",NULL};
         uint8_t foreground = 0, hidden = 0, animated = 0;
