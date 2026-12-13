@@ -219,6 +219,9 @@ pub fn main(init: std.process.Init) !void {
         } else if (std.mem.eql(u8, args[i], "--test-native-order")) {
             plan.headless = true;
             plan.native_order = true;
+        } else if (std.mem.eql(u8, args[i], "--test-scripted-images")) {
+            plan.headless = true;
+            plan.scripted_images = true;
         } else if (std.mem.eql(u8, args[i], "--test-instant-scroll")) {
             plan.headless = true;
             plan.instant_scroll = true;

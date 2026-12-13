@@ -320,6 +320,12 @@ def replay(binary, domain, suite, case, loaders, full=False, shared=False):
                         command.insert(2, "--release")
                     row["development"] = False
                     command[2:2] = ["--test-approx-text","--test-instant-scroll","--test-native-order"]
+                    # A scripted image load supplies its own phases. A gallery
+                    # with pointer steps needs an AppKit backend, which would
+                    # otherwise emit a second sequence for the same source.
+                    if any(re.match(r"event [^ ]+ onLoad (?:width|height)=", s["text"]) for s in case["steps"]):
+                        command.insert(2, "--test-scripted-images")
+                        row["image_events"] = "scripted"
                     row["scroll_commands"] = "instant"
                     row["text_metrics"] = "ApproxTextEngine"
                 result = invoke(command, work)

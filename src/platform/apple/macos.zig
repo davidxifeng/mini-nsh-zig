@@ -333,6 +333,7 @@ pub const MacosBackend = struct {
     test_splitter: ?core.resizable.Event = null,
     test_cancel: ?core.touch.Event = null,
     test_surface_events: bool = false,
+    test_scripted_images: bool = false,
     test_ready: bool = false,
     test_wait_shader: bool = false,
     keys: []core.keymap.Binding = &.{},
@@ -1041,7 +1042,7 @@ pub const MacosBackend = struct {
                         const preview = if (im.preview) |entry| entry.asset else if (im.placeholder.len > 0 and batch.assets != null) batch.assets.?.files.get(im.placeholder) else null;
                         const tint: ?[4]f32 = if (im.tint) |t| .{ t.r, t.g, t.b, t.a } else null;
                         var pixels = [2]f64{ 0, 0 };
-                        const observe = im.request != 0 and self.engine_ptr != null;
+                        const observe = im.request != 0 and self.engine_ptr != null and !(self.offscreen and self.test_scripted_images);
                         if (observe and self.offscreen) self.test_surface_events = true;
                         if (observe and !im.settled) {
                             self.engine_ptr.?.postSurfaceEvent(self.generation, .{ .image_load = .{
@@ -1345,7 +1346,7 @@ pub const MacosBackend = struct {
         if (!macos_c.macos_test_mouse(self.surface, root, event, pending)) return error.InvalidMouseTarget;
     }
 
-    pub fn testTouch(self: *MacosBackend, root: u32, phase: core.touch.Phase, x: f32, y: f32, mods: u8, now: u64, target: u32, outside: *u32) !core.engine.UiEvent {
+    pub fn testTouch(self: *MacosBackend, root: u32, phase: core.touch.Phase, x: f32, y: f32, mods: u8, now: u64, target: u32, finger: bool, outside: *u32) !core.engine.UiEvent {
         var event = std.mem.zeroes(core.touch.Event);
         event.phase = phase;
         event.page_x = x;
@@ -1353,6 +1354,9 @@ pub const MacosBackend = struct {
         event.mods = mods;
         event.timestamp = @as(f64, @floatFromInt(now)) / std.time.ns_per_ms;
         event.target = target;
+        // nsh-testing Headless::finger_touch uses slot one for a single
+        // finger. Native mouse sequences allocate fresh contact IDs.
+        if (finger and phase == .start) event.identifier = 1;
         return switch (macos_c.macos_test_touch(self.surface, root, &event, outside)) {
             1 => .{ .touch = event },
             2 => .{ .press_outside = event.target },

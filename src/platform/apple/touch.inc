@@ -83,7 +83,7 @@ static BOOL sample_touch(NshMacSurface *s, NshHostView *root, NshTouchEvent *e) 
             }
         }
         if (!capture && !hint && !named && !pan) return NO;
-        e->identifier = s->touch.identifier + 1;
+        if (!s->offscreen || !e->identifier) e->identifier = s->touch.identifier + 1;
         e->target = hit.nodeId;
     } else {
         if (!s->touch.target) return NO;

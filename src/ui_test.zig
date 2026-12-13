@@ -178,6 +178,7 @@ pub const Plan = struct {
     host: ?*@import("test_host.zig") = null,
     test_http_port: u16 = 0,
     test_audio: bool = false,
+    scripted_images: bool = false,
     instant_scroll: bool = false,
     native_order: bool = false,
     test_process: std.ArrayList([]const u8) = .empty,
@@ -259,6 +260,7 @@ pub const Plan = struct {
     }
 
     pub fn execute(self: Plan, eng: *core.engine.Engine, native: ?*macos.MacosBackend, runtime: ?*mini.js.quickjs.QuickJsRuntime, steps: []const Step) !core.mount.CommitStats {
+        if (native) |surface| surface.test_scripted_images = self.scripted_images;
         eng.core.instant_scroll = self.instant_scroll;
         if (eng.test_components == null) {
             for (self.steps.items) |step| if (step == .native_event or step == .expect_native_props) {
@@ -905,7 +907,8 @@ pub const Plan = struct {
                 var args = std.mem.tokenizeScalar(u8, label, ' ');
                 var kind = args.next() orelse return error.InvalidTouch;
                 const mouse = step == .mouse;
-                if (!mouse and std.mem.eql(u8, kind, "tick")) {
+                const tick = !mouse and std.mem.eql(u8, kind, "tick");
+                if (tick) {
                     // A scripted touch advances by one reference test tick.
                     try advance(eng, native, runtime, 16 * std.time.ns_per_ms);
                     kind = args.next() orelse return error.InvalidTouch;
@@ -1009,7 +1012,7 @@ pub const Plan = struct {
                     continue;
                 }
                 var outside: ops.NodeId = 0;
-                const touch = try surface.testTouch(root, phase, x, y, mods, eng.core.tasks.now(), named_target, &outside);
+                const touch = try surface.testTouch(root, phase, x, y, mods, eng.core.tasks.now(), named_target, tick, &outside);
                 if (outside != 0) _ = try eng.stepEvent(.{ .press_outside = outside });
                 _ = try eng.stepEvent(touch);
                 try drainSurfaceEvents(eng, surface, runtime);
