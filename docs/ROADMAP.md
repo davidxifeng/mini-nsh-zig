@@ -1,8 +1,44 @@
 # Roadmap
 
-Build a full-featured, Zig-first UI framework inspired by [Native Shell](https://github.com/longbridge/nsh). An application should be able to share its components, state and behavior across macOS, Web and iOS, own its visual design and use platform-specific capabilities explicitly. The framework should support standalone apps and embedding in existing hosts.
+Build a Zig-first implementation of Native Shell for macOS. The first product milestone is the ability to **develop, debug, run and package Sakura, LivLiv Studio and mymd** from their original TSX and declared native extensions. The longer-term goal is compatibility across the macOS framework, including capabilities those three applications never use. Web and iOS backend work is deferred. A WebView hosted by macOS is in scope.
 
-**macOS is the active target.** Web and iOS backend work is deferred. The [macOS acceptance projects](MACOS_PARITY.md) are Sakura, LivLiv Studio and mymd. Check their real entry modules, assets, native extensions and interactive workflows against NSH on macOS. A successful compile alone cannot establish compatibility. The phases below describe priorities and acceptance criteria, without release dates.
+Start with **M0**. Each milestone below can be assigned and reviewed independently. [Porting and verification](MACOS_PORTING.md) defines how to select an issue, compare implementations and count results. [Application evidence](MACOS_PARITY.md) has the workflows, limitations and reproduction commands. The [import audit](UPSTREAM_IMPORTS.md) measures names and linking.
+
+## Milestones
+
+| Order | Deliverable | Exit check |
+| --- | --- | --- |
+| M0 | Restore a trustworthy baseline and pilot upstream replay | Three independent application reports, six upstream cases with 43 assertions accounted for per loader, and a failing negative control. See the [first assignment](MACOS_PORTING.md#first-assignment). |
+| M1 | Measure macOS behavior and protect shared contracts | Account for every step of the 26 explicit Mac cases. Run all linkable cases through both loaders, identify the first blocker for every other case, and protect passing results in CI. Reproduce every high-risk failure in isolation. |
+| M2 | Make the three apps usable for daily development | Complete the [three app checks](#application-acceptance) below, including reload, fault recovery and relocated bundles. Report framework readiness and unmodified app readiness separately. |
+| M3 | Close the remaining macOS-specific gaps | Pass both complete upstream `macos` and `desktop` scripts in their original domain apps, with TSX and detached NSHB. At the pinned revision this is 26 cases, including the eight initial link failures. Verify native presentation separately. |
+| M4 | Extend coverage to the shared framework | Classify the other 227 sampled cases against macOS. Pass each applicable script and test uncovered public contracts from the registry, declarations, examples and app usage. Publish exclusions and remaining gaps by subsystem. |
+| M5 | Qualify a macOS release | Repeat the app workflows on a second Mac with clean, signed bundles, verify deployment and embedding, and close the [interactive checks](MACOS_PORTING.md#native-and-performance-checks). Publish reproducible performance comparisons and limitations. |
+
+**Priority during every milestone.** A regression involving data loss, permission escape, crash, stalled shutdown or unexpected window activation takes precedence. Pull forward the smallest shared dependency that blocks a real workflow. Measure performance with each relevant change. A missing component used by neither a target app nor a current dependency can wait.
+
+### Application acceptance
+
+First establish one short smoke test for each app. Then work in the following order, carrying previous checks forward. Retain real native adapters and allow private fixture data, loopback services and synthetic input. Track which external systems each test replaces.
+
+| Order | Exercise through the original entry | Required independent observation |
+| --- | --- | --- |
+| 1. mymd | Open a vault, compose Unicode text, edit Markdown and preview, handle external edits, save conflicts and write failures, switch notes, reopen settings, close and quit during a pending edit. | Compare file bytes and the restored note in a fresh process. An error must preserve the recoverable draft. Check that each settings window and watcher is disposed. |
+| 2. Sakura | Restore a conversation, search, stream and cancel a response, reload during pending work, open Quick Ask, hide, reopen and quit from the tray. Exercise voice clients on loopback and overlap avatar loads. | Read SQLite independently, check cancellation and listener cleanup, compare selected model to the displayed frame, and verify termination rather than only tray disappearance. |
+| 3. LivLiv Studio | Load and replace a model, orbit, drag, pause, resume and open and close the desktop pet. Repeat after a failed load and reload. | Check paused Metal frames, camera and input state, stale completions, released surfaces and memory over repeated cycles. Reuse the model tests from Sakura. |
+
+For each app, check strict types, compile and link its entry, edit a dependency, recover from a broken edit, and rerun its critical path from source, detached bytecode and a relocated development bundle without access to staged sources. Track clean setup and build commands as part of this milestone. No hand-editing generated code or app-specific branches in the runtime.
+
+A framework milestone can close with an independently reproduced app defect documented against both runtimes. The affected product workflow stays open until it passes with the unmodified app.
+
+The existing [mymd quit](MACOS_PARITY.md#mymd-quit-requests), [Sakura tray](MACOS_PARITY.md#macos-menu-bar-tray-and-application-lifecycle) and [avatar selection](MACOS_PARITY.md#overlapping-sakura-avatar-selections) probes are starting points for attribution. Compare the original app on both runtimes before assigning a cause. Keep temporary fixes as separate experiments.
+
+### M3 and M4 delivery order
+
+1. **Common behavior first.** Close remaining compiler and binding gaps, owner cleanup, cancellation, window and focus rules, keyboard routing, filesystem grants, app lifecycle and `Application.restart`. Exercise failure and teardown first. Check the macOS behavior of mixed imports such as `nsh/mobile.AppSettings` in `macos/mod-access-denied`.
+2. **Reusable controls and services.** Implement `Link` and `Scrollbar` on shared hover and scrolling primitives. Build navigation and selection state before `NavStack`, `SplitView` and `DockArea`. Cover the standard modules needed by the macOS scripts, including `console` and `net`, with their positive and refusal paths. Complete the macOS WebView input and permission contract.
+3. **Shared use cases.** Expand to forms, collections, tables, text and fonts, media, Canvas, plot, standard modules, extensions and the remaining host services. Group work by common state, layout and disposal rules. Recompute dependencies after each group. The current audit finds the same three navigation exports in 11 failed cases, and `WebView` in eight. These counts overlap and a single fix may uncover further errors.
+4. **Beyond the sampled cases.** Compare globals, methods, declarations, events and payloads, styles, Tailwind, assets, diagnostics, resource limits, plugin and host interfaces and CLI workflows. Keep a separate decision and test plan for upstream binary/package interchange. Source compatibility and working Zig NSHB archives alone do not establish it.
 
 ## Architecture commitments
 
@@ -11,6 +47,10 @@ Build a full-featured, Zig-first UI framework inspired by [Native Shell](https:/
 - On native platforms, run application logic, layout and text preparation on the engine thread. Send one incremental mount batch per turn. Immediate input decisions use mounted state.
 - Keep shared primitives in `nsh`, behavioral components in `nsh/base` and visual design in applications. Use NSH as the reference for semantics. Record intentional differences and test compatibility before promising it.
 - Measure changed hot paths with repeatable workloads. Record commit counts and layout work separately from native frame timing.
+
+## Implementation inventory
+
+The earlier phases below preserve the engineering checklist. Use M0–M5 above for scheduling. A checked task records prior work at its original scope. Consult the current evidence before assuming it still passes.
 
 ## Baseline from phases 1–4
 
@@ -23,7 +63,7 @@ Build a full-featured, Zig-first UI framework inspired by [Native Shell](https:/
 | Components | Zig Button and controlled Switch, native text input |
 | iOS prototype | UIKit simulator binary with an embedded Showcase entry and shared Apple text code |
 
-## Phase 5 · Build and debug real macOS projects (active)
+## Phase 5 · Build and debug real macOS projects
 
 - [x] Resolve static relative TSX, TS and JS imports and re-exports, including shared modules and directory indexes.
 - [x] Compile a self-contained multi-module NSHB archive and continue loading single-module v1 files.
@@ -99,7 +139,7 @@ Build a full-featured, Zig-first UI framework inspired by [Native Shell](https:/
 - [x] Launch one independent macOS child engine on demand and keep it alive across close and reopen. Test both engine threads offscreen.
 - [x] Extend watch mode to the independent child and isolate native channels across reloads.
 - [ ] Verify frame restoration on visible windows.
-- [ ] Verify interactive Dock, tray, system shortcut conflicts, window close policies and live focus restoration. Add keyboard submenus in `nsh/base` and sheet detents.
+- [ ] Verify interactive Dock, tray, system shortcut conflicts, window close policies and live focus restoration. Verify keyboard submenus in live windows and add sheet detents.
 - [x] Parse Markdown into shared TextView documents and render selectable blocks, links, local images and code actions on macOS. Check the original mymd models and Sakura MarkdownView.
 - [x] Reuse stable paragraphs across streaming updates. Trace parsed bytes and verify scrolling through 2,000 blocks without further parsing.
 - [ ] Extend TextView to cross-block selection, full HTML, math typesetting, table grids and Markdown extensions.
@@ -124,7 +164,7 @@ Build a full-featured, Zig-first UI framework inspired by [Native Shell](https:/
 
 **Exit check** — Package and embed a multi-window application with persistent state. Exercise keyboard-only navigation, VoiceOver, text composition and two independent surfaces.
 
-## Phase 8 · Web
+## Phase 8 · Web (deferred)
 
 - Separate the platform-neutral scheduler from the native event queue. Prototype a browser runtime using the browser JS engine, DOM, CSS and a narrow Zig/Wasm boundary.
 - Reuse TSX lowering and application-facing contracts. Check layout, text, focus, input and list behavior against macOS fixtures. Expose unsupported features explicitly.
@@ -132,7 +172,7 @@ Build a full-featured, Zig-first UI framework inspired by [Native Shell](https:/
 
 **Exit check** — Run Counter, Tasks and a virtual list in a browser from shared source. Test keyboard, accessibility, resizing and browser navigation.
 
-## Phase 9 · iOS
+## Phase 9 · iOS (deferred)
 
 - Replace the fixed simulator entry with the project packaging path. Handle safe areas, keyboard avoidance, touch gestures, dynamic type, VoiceOver and app lifecycle.
 - Deliver a standalone app and an embeddable UIKit surface with Swift integration. Reuse the Apple text layer and native runtime.

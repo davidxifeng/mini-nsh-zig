@@ -2,7 +2,9 @@
 
 The acceptance targets are the sibling checkouts of Sakura, LivLiv Studio and mymd. The goal is to develop, run, debug and package the actual applications with mini-nsh-zig on macOS. The Web and iOS backends are deferred.
 
-With [the native adapter](../README.md#native-macos-extensions) loaded, mymd’s full entry compiles. The headless probe runs its original Rust Vault against a temporary directory from source and a detached archive. Coverage includes type declarations, class identity, text and binary I/O, stale writes, errors and disposal. The async probe combines the app’s actual librarySearch.ts and Rust background full-text search with 200 ms of virtual debounce time. It checks concurrent reads, conflict-aware writes, rejection and pending-task teardown. The engine drops stale generations before looking up a task by ID. Native JS callbacks and general native view registration remain pending.
+Use the [roadmap](ROADMAP.md) to choose the next milestone. These notes collect results from multiple revisions. The [current baseline](MACOS_PORTING.md#baseline) records which checks were rerun and the combined app probe failure at `8d6a0c4`.
+
+With [the native adapter](../README.md#native-macos-extensions) loaded, mymd’s full entry compiles. The headless probe runs its original Rust Vault against a temporary directory from source and a detached archive. Coverage includes type declarations, class identity, text and binary I/O, stale writes, errors and disposal. The async probe combines the app’s actual librarySearch.ts and Rust background full-text search with 200 ms of virtual debounce time. It checks concurrent reads, conflict-aware writes, rejection and pending-task teardown. The engine drops stale generations before looking up a task by ID. See the callback and [AppKit component](#native-appkit-components) probes below for separate coverage.
 
 The [combined extension probe](../scripts/extensions.py) type-checks all three generated declaration files together, switches the LivLiv NeDO mesh preset, queries idle recording state, loads Sakura’s Zig library, checks the data directory and echoes a binary slice asynchronously. It runs from source and detached bytecode. It opens no recording device or GPU surface. Each adapter has a VM-local reactive runtime. Explicit System arguments get the host data directory. NSH's separate ambient data_dir() helper still has no public setter on that runtime.
 
@@ -136,7 +138,7 @@ The [compatibility suite](../scripts/compat.sh) runs NSH's 12-step motion and 27
 - [The desktop service probe](../scripts/macos_apps.py) loads Sakura’s original `desktopWindows.ts`. It exercises its actual SVG and title, tray menu, shortcut replacement, closing and reopening with and without the tray, quit mode and cleanup in 30 steps. Quick Ask and pet actions use test callbacks. The separate full workspace probe exercises both real windows.
 - The relocated Sakura bundle uses the original AppRoot handlers. The test preserves a chat draft across close and reopen, uses Quick Ask while the main window is hidden, then checks cleanup on a regular quit request. The original **Quit Sakura** tray item removes the tray and shortcuts but leaves the hidden app running. Run `python3 scripts/sakura_quit.py "$bridge" "$sakura" "$liv"` to reproduce. Add `--with-fix` to apply the [proposed tray patch](patches/sakura-tray-quit.patch) only to the temporary copy. It calls `Application.quit()` and leaves resource cleanup to the existing quit listener.
 - [Compatibility tests](../scripts/compat.sh) replay the nsh menu shortcut fixture with each loader. The AppKit test backend uses detached menus and a button. It synthesizes desktop events and keeps shortcut registration private. A Zig test injects late selections from an obsolete menu and another engine generation.
-- Live checks remain for OS shortcut conflicts and layout changes, status item placement, native menu tracking and responder validation, Dock reopen, startup file events and termination. Restart, launch at login and second-instance handling are pending.
+- Live checks remain for OS shortcut conflicts and layout changes, status item placement, native menu tracking and responder validation, Dock reopen, startup file events and termination. The login item API is implemented for packaged macOS apps. Headless tests check permission and availability without registering a login item. Live login behavior needs an interactive check. Restart and second-instance handling remain pending.
 
 ## Secondary windows
 
@@ -395,7 +397,9 @@ Run `python3 scripts/quit_save.py "$plugin"` with the mymd adapter. The current 
 
 Add `--with-fix` to test the [proposed quit handler](patches/mymd-quit-save.patch) in a temporary project. The handler uses the application's own save and conflict logic. It sets `closeOnPress: false` on the primary window. Once the note is clean, it calls `win.close()` for a window close or `Application.quit()` for a quit request. The patch also opts into system quit requests and cancels a pending request on save failure. Both loaders exercise all three routes before autosave, during an outstanding save with a later edit, and with a write error that must keep the draft visible. Forced termination and power loss are separate cases. The original checkout and bundles remain unchanged.
 
-## Next acceptance checks
+## Outstanding acceptance checks
+
+These items feed the [milestones](ROADMAP.md#milestones). The original app and a temporary patched copy always receive separate results.
 
 1. **Native modules and application services.** Check live delivery of appearance and locale changes on an interactive Mac. The offscreen appearance and callback probes inject the same engine events and check that resetting overrides recovers the latest system preferences.
 2. **Project capabilities.** Extend the existing filesystem tests to cover cancellation and reload. Connect the remaining ambient services used by Sakura. Verify frame restoration and focus when reloading visible windows.

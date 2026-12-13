@@ -15,8 +15,8 @@ The base and plot rows use the component lists pinned in nsh-base. The desktop r
 | --- | ---: | ---: | --- |
 | nsh/base | 24 | 80 | `Accordion`, `AccordionHeader`, `AccordionItem`, `AccordionPanel`, `AccordionTrigger`, `Avatar`, `AvatarGroup`, `Calendar`, `Carousel`, `CarouselContent`, `CarouselItem`, `CarouselNext`, `CarouselPagination`, `CarouselPaginationItem`, `CarouselPrevious`, `Checkbox`, `Collapsible`, `ColorArea`, `ColorEyeDropper`, `ColorField`, `ColorPicker`, `ColorSlider`, `ColorSwatch`, `Combobox`, `DataTable`, `DatePicker`, `DiffView`, `DockArea`, `EmojiPicker`, `HoverCard`, `Link`, `MenuBar`, `MenuButton`, `NumberInput`, `OtpInput`, `Pagination`, `Scrollbar`, `SplitView`, `Table`, `TableBody`, `TableCaption`, `TableCell`, `TableFooter`, `TableHead`, `TableHeader`, `TableRow`, `Terminal`, `TimeField`, `TitleBar`, `Toast`, `ToastStack`, `Toggle`, `ToggleGroup`, `ToolbarGroup`, `ToolbarSeparator`, `Tree` |
 | nsh/base/plot | 0 | 17 | `Arc`, `Area`, `Bar`, `Cell`, `Dot`, `Grid`, `Line`, `Pie`, `Plot`, `PlotAppearScope`, `PlotAxis`, `PlotLabel`, `RadialGrid`, `RadialLine`, `Rule`, `Sankey`, `Treemap` |
-| nsh/desktop | 12 | 16 | `moveToTrash`, `openPath`, `pickSavePath`, `revealPath` |
-| Application | 5 | 8 | `launchAtLogin`, `restart`, `setLaunchAtLogin` |
+| nsh/desktop | 16 | 16 | None |
+| Application | 7 | 8 | `restart` |
 | standard modules | 7 | 11 | `console`, `net`, `url`, `zlib` |
 
 ## Upstream cases
