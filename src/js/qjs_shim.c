@@ -2122,6 +2122,11 @@ static void apply_rt_prop(JSContext* ctx, NshQjsRuntime* rt, uint32_t id, const 
     } else if ((strcmp(name, "onChange") == 0 || strcmp(name, "onInputChange") == 0) && JS_IsFunction(ctx, val)) {
         register_handler(rt, id, 1, val);
         rt->cbs.listen(rt->userdata, id, 1, 1);
+    } else if (!strcmp(name,"viewport")) {
+        extern bool nsh_list_parent(void *,uint32_t,bool);
+        const char *mode = JS_IsString(val) ? JS_ToCString(ctx,val) : NULL;
+        if (!nsh_list_parent(rt->userdata,id,mode && !strcmp(mode,"parent"))) JS_ThrowOutOfMemory(ctx);
+        if (mode) JS_FreeCString(ctx,mode);
     } else if (!strcmp(name,"stickyHeaderIndices")) {
         extern bool nsh_sticky_indices(void *,uint32_t,const uint32_t *,size_t);
         int64_t len = 0;

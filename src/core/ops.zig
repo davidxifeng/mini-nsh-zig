@@ -603,7 +603,8 @@ pub const ScrollFlags = packed struct(u16) {
     hide_bar: bool = false,
     observed: bool = false,
     phases: u8 = 0,
-    _pad: u5 = 0,
+    dependents: bool = false,
+    _pad: u4 = 0,
 };
 
 pub const EventKind = enum(u8) {
@@ -1013,6 +1014,7 @@ pub const Op = union(enum) {
     list_alignment: struct { id: NodeId, bottom: bool },
     list_follow: struct { id: NodeId, threshold: ?f32, animated: bool },
     observe_list: struct { id: NodeId, item: f32, area: f32 },
+    list_parent: struct { id: NodeId, enabled: bool },
     list_sticky: struct { id: NodeId, indices: []const u32 },
     list_sticky_offset: struct { id: NodeId, value: f32, binding: u32 },
     list_inverted: struct { id: NodeId, enabled: bool },

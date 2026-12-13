@@ -1022,6 +1022,7 @@ declare module "nsh" {
     empty?: ListSlot;
     separator?: ListSlot;
     horizontal?: boolean;
+    viewport?: "own" | "parent";
     inverted?: boolean;
     numColumns?: number;
     stickyHeaderIndices?: readonly number[];

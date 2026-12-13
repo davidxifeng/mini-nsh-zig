@@ -95,6 +95,7 @@ props/props-list-layout
 props/props-list-prefetch
 props/props-list-start
 props/props-list-sticky-offset
+props/props-list-viewport
 props/props-media-image
 props/props-media-image-inline
 props/props-media-image-variants

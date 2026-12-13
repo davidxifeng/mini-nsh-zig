@@ -51,6 +51,16 @@ pub const ListCell = struct {
 };
 
 pub const ListState = struct {
+    pub const Outer = struct {
+        spacer: u64,
+        length: f32 = -1,
+        horizontal: bool = false,
+        owner: ops.NodeId = 0,
+        start: f32 = 0,
+        min: f32 = 0,
+        max: f32 = 0,
+        inset: f32 = 0,
+    };
     pub const Window = struct { start: u32 = 0, end: u32 = 0 };
     // Stable wrappers are laid out independently of the recycled cell pool.
     pub const Extra = enum(u8) { header, footer, empty };
@@ -78,6 +88,7 @@ pub const ListState = struct {
     // The recycled window and sparse prefix index always operate on the
     // main axis (height / y) and cross axis (width / x). Only layout,
     // mount and scroll delivery convert back to physical dimensions.
+    outer: ?*Outer = null,
     horizontal: bool = false,
     initial_offset: ?@import("scroll.zig").Insets = null,
     columns: u32 = 1,
@@ -207,6 +218,7 @@ pub const ListState = struct {
         self.deltas.deinit(alloc);
         self.occupied.deinit(alloc);
         self.measured_rows.deinit(alloc);
+        if (self.outer) |outer| alloc.destroy(outer);
         self.sticky_indices.deinit(alloc);
         self.cells.deinit(alloc);
     }
@@ -440,7 +452,7 @@ pub const ListState = struct {
         self.leading = 0;
         if (self.bottom and !self.inverted) self.leading = @floatCast(@max(0, self.viewport_h - self.totalHeight()));
         const limit = @max(-self.inset.top, self.totalHeight() - self.viewport_h + self.inset.bottom);
-        const follow = !self.inverted and command == null and self.shouldFollow(limit);
+        const follow = self.outer == null and !self.inverted and command == null and self.shouldFollow(limit);
         const target: f64 = if (command) |start| switch (start) {
             .end => if (self.inverted) -self.inset.top else limit,
             .pixel => |px| px,
@@ -459,7 +471,10 @@ pub const ListState = struct {
             limit - (if (self.last_end) |old| old - self.baseline else 0)
         else
             self.baseline;
-        self.scroll_offset_y = @floatCast(@min(limit, @max(-self.inset.top, target)));
+        self.scroll_offset_y = if (self.outer) |outer|
+            std.math.clamp(if (command != null and command.? == .end) @as(f32, @floatCast(self.totalHeight())) - self.viewport_h else @as(f32, @floatCast(target)), outer.min, outer.max)
+        else
+            @floatCast(@min(limit, @max(-self.inset.top, target)));
         return follow and self.last_end != null and self.follow_end != null and
             self.follow_animated and !self.resized and limit - self.baseline >= self.viewport_h * 0.25;
     }
@@ -524,6 +539,9 @@ pub const ListState = struct {
         var start = y - h;
         var end = y + 2 * h;
         if (end < 0 or start > body) return .{};
+        // Space before and after a parent list belongs to the page. Do not
+        // transfer it to the far side of the list as idle overscan.
+        if (self.outer != null) return self.rowWindow(self.boundary(start, false), self.boundary(end, false) +| 1);
         const before = std.math.clamp(-start, 0, 3 * h);
         const after = std.math.clamp(end - body, 0, 3 * h);
         end += before;
@@ -649,13 +667,16 @@ pub const ListState = struct {
             if (items[mid] < index) low = mid + 1 else high = mid;
         }
         if (low == items.len or items[low] != index) return null;
-        const start = base - self.sticky_offset;
+        const origin = if (self.outer) |outer| outer.start - outer.inset else 0;
+        const start = origin + base - self.sticky_offset;
         var end = std.math.inf(f32);
         if (low + 1 < items.len and items[low + 1] < self.item_count) {
             const travel = self.itemTop(items[low + 1]) - self.itemTop(index) - self.rowHeight(index);
             end = start + @as(f32, @floatCast(@max(0, travel)));
+        } else if (self.outer) |outer| {
+            end = @max(start, outer.start + @as(f32, @floatCast(self.totalHeight() - self.rowHeight(index))) - self.content.padding.bottom - self.sticky_offset);
         }
-        return .{ .owner = owner, .binding = self.sticky_binding, .horizontal = @intFromBool(self.horizontal), .base = base, .start = start, .end = end };
+        return .{ .owner = if (self.outer) |outer| outer.owner else owner, .binding = self.sticky_binding, .horizontal = @intFromBool(self.horizontal), .base = base, .start = start, .end = end };
     }
 
     pub fn windowChanged(self: *const ListState) bool {

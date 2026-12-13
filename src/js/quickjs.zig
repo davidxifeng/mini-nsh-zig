@@ -1636,6 +1636,11 @@ pub const QuickJsRuntime = struct {
         } }) catch {};
     }
 
+    export fn nsh_list_parent(userdata: ?*anyopaque, id: u32, enabled: bool) bool {
+        fromPtr(userdata).core.pushOp(.{ .list_parent = .{ .id = id, .enabled = enabled } }) catch return false;
+        return true;
+    }
+
     export fn nsh_sticky_indices(userdata: ?*anyopaque, id: u32, data: ?[*]const u32, len: usize) bool {
         const indices = if (data) |ptr| ptr[0..len] else &.{};
         fromPtr(userdata).core.pushOp(.{ .list_sticky = .{ .id = id, .indices = indices } }) catch return false;

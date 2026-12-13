@@ -514,8 +514,11 @@ static void stop_app_loop_cleanly(void) {
     // Layer zPosition does not change AppKit's hit-test order.
     for (NshPin *pin in pins) {
         NSView *cell = pin.cell;
-        if (cell.superview != self || cell.hidden) continue;
-        NSView *hit = [cell hitTest:local];
+        NSView *parent = cell.superview;
+        if (!parent || cell.hiddenOrHasHiddenAncestor) continue;
+        NSPoint pointInParent = parent == self ? local : [parent convertPoint:local fromView:self];
+        if (parent != self && !NSPointInRect(pointInParent,parent.bounds)) continue;
+        NSView *hit = [cell hitTest:pointInParent];
         if (hit) return hit;
     }
     NSArray<NSView*>* subs = self.subviews;

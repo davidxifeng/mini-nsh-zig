@@ -1302,6 +1302,13 @@ run_case tests/compat/ListPaced.tsx --expect-text 'Row 2' --expect-label 'cell-2
   --scroll-id 'feed 400' --expect-text 'Row 10' --expect-label 'cell-10 Item 10' --expect-absent 'Row 9' \
   --next-frame --expect-text 'Row 6' --expect-absent 'Row 13' \
   --next-frame --next-frame --expect-text 'Row 4' --expect-text 'Row 18'
+run_case tests/compat/ListViewport.tsx --viewport 300x400 --expect-frame 'feed 0 20 300 400000' \
+  --expect-text 'Row 0' --expect-absent 'Row 2' --wheel-id 'page drag 0 100' --expect-hit 'item-0 230 5' \
+  --expect-text 'Row 3' --press-id grow --expect-frame 'feed 0 20 300 400030' --expect-origin 'item-2 0 190' \
+  --press-id jump --expect-offset 'page 6110' --expect-hit 'item-100 230 5' --expect-absent 'Row 95' \
+  --press-id header --expect-offset 'page 6110' --expect-origin 'item-151 0 6110' --press-id end --expect-offset 'page 399950' \
+  --expect-text 'Row 9999' --press-id down --expect-hit 'tail 230 5' --expect-absent 'Row 9999' \
+  --press-id close --expect-offset 'page 60' --expect-hit 'tail 230 10'
 run_case tests/compat/HorizontalList.tsx --viewport 300x400 --expect-origin 'item-1 55 35' \
   --expect-absent 'Cell 4' --wheel-id 'strip drag 90 0' --expect-text '90/0/450005' \
   --expect-text 'Cell 4' --expect-absent 'Cell 0' --press-id jump --expect-layer 'strip offsetX 9010' \

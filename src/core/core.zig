@@ -395,6 +395,7 @@ pub const Core = struct {
     has_owned_ops: bool = false,
     markdown_bytes: usize = 0,
     pending_strings: std.ArrayList([]u8) = .empty,
+    parent_lists: std.ArrayList(ops.NodeId) = .empty,
     pending_list_binds: std.ArrayList(list_mod.CellBind) = .empty,
     text_measure_cache: std.AutoHashMapUnmanaged(u128, mount.Size) = .empty,
     layout_dirty: bool = true,
@@ -611,6 +612,7 @@ pub const Core = struct {
         self.clearPendingOps();
         self.pending_ops.deinit(self.alloc);
         self.pending_strings.deinit(self.alloc);
+        self.parent_lists.deinit(self.alloc);
         self.pending_list_binds.deinit(self.alloc);
         self.text_measure_cache.deinit(self.alloc);
         for (self.slots.items) |*slot| {
@@ -865,7 +867,7 @@ pub const Core = struct {
         self.interaction_dirty = true;
         for (self.scroll_motions.keys()) |id| {
             const node = self.getNode(id) orelse continue;
-            if (node.tag == .list) {
+            if (node.tag == .list or node.scroll_flags.dependents) {
                 self.list_cells_dirty = true;
                 break;
             }
@@ -883,11 +885,25 @@ pub const Core = struct {
             if (!self.theme.reduce_motion) {
                 const now = self.scrollTime();
                 const y = motion.sample(now, ls.baseline, ls.scroll_offset_y);
-                ls.scroll_offset_y = std.math.clamp(y, -ls.inset.top, ls.inset.end(ls.contentHeight(0, 0), ls.viewport_h));
+                ls.scroll_offset_y = if (ls.outer) |outer| std.math.clamp(y, outer.min, outer.max) else std.math.clamp(y, -ls.inset.top, ls.inset.end(ls.contentHeight(0, 0), ls.viewport_h));
             }
         } else if (ls.settleOffset(ls.initial) and !self.instant_scroll and !self.theme.reduce_motion) {
             try self.scroll_motions.put(self.alloc, id, ScrollMotion.init(.end, self.scrollTime()));
             ls.scroll_offset_y = ls.baseline;
+        }
+        if (ls.outer) |outer| {
+            if (ls.initial == null and !self.scroll_motions.contains(id)) return;
+            const owner = self.getNodeMut(outer.owner) orelse return;
+            const at = ls.scroll_offset_y + outer.start;
+            if (owner.list_state) |page| {
+                if (page.scroll_offset_y != at) {
+                    page.initial = .{ .pixel = at };
+                    page.commanded = true;
+                    self.list_cells_dirty = true;
+                }
+            } else if (ls.horizontal) {
+                if (owner.zoom_state) |z| z.pending_x = at;
+            } else owner.pending_y = at;
         }
     }
 
@@ -979,6 +995,25 @@ pub const Core = struct {
         node.requested_y = null;
         if (node.scroll_y != offset_y and self.popups.count() != 0) self.popups_scrolled = true;
         node.scroll_y = offset_y;
+        if (node.scroll_flags.dependents) {
+            for (self.parent_lists.items) |key| {
+                const child = self.getNode(key) orelse continue;
+                const ls = child.list_state orelse continue;
+                const outer = ls.outer orelse continue;
+                if (outer.owner != id) continue;
+                _ = self.scroll_motions.swapRemove(key);
+                const at = if (ls.horizontal) node.zoom_state.?.view.x else offset_y;
+                const next = at - outer.start;
+                if (ls.scroll_offset_y == next) continue;
+                ls.user_scrolled = true;
+                ls.forward = next > ls.scroll_offset_y;
+                ls.step = @abs(next - ls.scroll_offset_y);
+                ls.scroll_offset_y = next;
+                if (ls.windowChanged() or ls.deferredRows() != 0 or ls.start_threshold != null or ls.end_threshold != null)
+                    self.list_cells_dirty = true
+                else if (ls.viewabilityChanged() or ls.prefetchChanged()) self.interaction_dirty = true;
+            }
+        }
         if (node.tag == .list) {
             if (node.list_state) |ls| {
                 const offset = if (ls.horizontal) node.zoom_state.?.view.x else offset_y;
@@ -1148,6 +1183,175 @@ pub const Core = struct {
         return true;
     }
 
+    fn detachParentList(self: *Core, id: ops.NodeId, ls: *list_mod.ListState) void {
+        const outer = ls.outer orelse return;
+        removeFromList(&self.parent_lists, id);
+        self.setListOwner(outer, 0);
+        self.taffy.remove(outer.spacer);
+        self.alloc.destroy(outer);
+        ls.outer = null;
+    }
+
+    fn setListOwner(self: *Core, outer: *list_mod.ListState.Outer, next: ops.NodeId) void {
+        const prev = outer.owner;
+        if (prev == next) return;
+        outer.owner = next;
+        if (self.getNodeMut(next)) |node| {
+            node.scroll_flags.dependents = true;
+            node.events_dirty = true;
+        }
+        if (self.getNodeMut(prev)) |node| {
+            for (self.parent_lists.items) |id| {
+                if (self.getNode(id).?.list_state.?.outer.?.owner == prev) return;
+            }
+            node.scroll_flags.dependents = false;
+            node.events_dirty = true;
+        }
+    }
+
+    // A single layout-only spacer lets Taffy apply the surrounding document's
+    // constraints. Recompute roots only if measuring rows changed its extent.
+    fn syncListSpacers(self: *Core) bool {
+        var changed = false;
+        for (self.parent_lists.items) |id| {
+            const ls = self.getNode(id).?.list_state.?;
+            const outer = ls.outer.?;
+            ls.inverted = false;
+            ls.bottom = false;
+            ls.follow_end = null;
+            ls.inset = .{};
+            const len = ls.contentHeight(0, 0);
+            if (outer.length == len and outer.horizontal == ls.horizontal) continue;
+            outer.length = len;
+            outer.horizontal = ls.horizontal;
+            self.taffy.setStyle(outer.spacer, if (ls.horizontal) .{ .width = .{ .px = len } } else .{ .height = .{ .px = len } });
+            changed = true;
+        }
+        return changed;
+    }
+
+    // See nsh-core parent_viewport::outer_input. Coordinates include all
+    // intervening layout frames but exclude the page's own origin.
+    fn readOuter(self: *Core, child: *const Node, ls: *list_mod.ListState, outer: *list_mod.ListState.Outer) void {
+        const x = ls.horizontal;
+        outer.inset = ls.orient(child.style.contentInsets()).top;
+        var start = outer.inset;
+        var node = child;
+        var owner: ops.NodeId = 0;
+        var at: f32 = 0;
+        var low: f32 = 0;
+        var high: f32 = 0;
+        var extent: f32 = 0;
+        while (true) {
+            const f = self.taffy.getLayout(node.taffy_id);
+            if (node.parent == null or node.tag.isOverlay()) {
+                extent = if (x) f.w else f.h;
+                break;
+            }
+            if (node.id != child.id and node.scroll_flags.horizontal == x) {
+                if (node.scroll_content_taffy_id) |inner| {
+                    const size = self.taffy.getLayout(inner);
+                    const inset = if (node.scroll_config) |cfg| ls.orient(cfg.policy.inset) else scroll.Insets{};
+                    extent = if (x) f.w else f.h;
+                    low = -inset.top;
+                    high = inset.end(if (x) size.w else size.h, extent);
+                    at = if (x) node.zoom_state.?.pending_x orelse node.zoom_state.?.view.x else node.pending_y orelse node.scroll_y;
+                    if (self.scroll_motions.get(node.id)) |motion| {
+                        const target = if (x) motion.x orelse at else motion.target.pixel;
+                        at = motion.sample(self.scrollTime(), at, std.math.clamp(target, low, high));
+                    }
+                    owner = node.id;
+                    break;
+                }
+                if (node.list_state) |page| if (page.outer == null) {
+                    extent = page.viewport_h;
+                    low = -page.inset.top;
+                    high = page.inset.end(page.contentHeight(0, 0), extent);
+                    at = page.scroll_offset_y;
+                    owner = node.id;
+                    break;
+                };
+            }
+            start += if (x) f.x else f.y;
+            const parent = self.getNode(node.parent.?) orelse break;
+            if (parent.list_state) |page| {
+                for (page.cells.items) |cell| {
+                    if (cell.node_id != node.id) continue;
+                    if (cell.bound_index) |index| {
+                        const pad = page.orient(parent.style.contentInsets());
+                        start += if (x == page.horizontal) pad.top + @as(f32, @floatCast(page.cellTop(index))) else pad.left + page.content.padding.left + page.columnStart(index);
+                    }
+                    break;
+                }
+            }
+            node = parent;
+        }
+        self.setListOwner(outer, owner);
+        outer.start = start;
+        outer.min = low - start;
+        outer.max = high - start;
+        ls.viewport_h = extent;
+        ls.scroll_offset_y = std.math.clamp(at, low, high) - start;
+    }
+
+    fn layoutRoots(self: *Core, mctx: *MeasureCtx) void {
+        self.layout_dirty = false;
+        if (self.getNode(ops.ROOT_ID)) |root| {
+            self.taffy.computeLayout(root.taffy_id, self.viewport.w, self.viewport.h, mctx, measureNode);
+            for (self.surfaces.keys(), self.surfaces.values()) |id, surface| {
+                const secondary = self.getNode(id) orelse continue;
+                self.taffy.computeLayout(secondary.taffy_id, surface.size.w, surface.size.h, mctx, measureNode);
+            }
+            for (self.slots.items) |*slot| {
+                if (slot.*) |*onode| {
+                    if (onode.tag.isOverlay() and onode.parent != null) {
+                        // Menu height depends on the final anchor, which can
+                        // itself be inside another popup. Lay it out below.
+                        if (onode.choice == .menu and self.popups.contains(onode.id)) continue;
+                        const viewport = self.viewportOf(onode);
+                        var ost = onode.style;
+                        if (onode.tag != .popup) {
+                            if (ost.width == .auto or ost.width == .percent) ost.width = .{ .px = viewport.w };
+                            if (ost.height == .auto or ost.height == .percent) ost.height = .{ .px = viewport.h };
+                        } else {
+                            if (ost.max_width == .auto) ost.max_width = .{ .px = viewport.w };
+                            if (ost.max_height == .auto) ost.max_height = .{ .px = viewport.h };
+                        }
+                        self.taffy.setStyle(onode.taffy_id, ost);
+                        self.taffy.computeLayout(onode.taffy_id, viewport.w, viewport.h, mctx, measureNode);
+                    }
+                }
+            }
+        }
+
+        // Update list viewports from their laid-out outer frame.
+        for (self.slots.items) |*slot| {
+            if (slot.*) |*lnode| {
+                if (lnode.tag == .list) {
+                    if (lnode.list_state) |ls| {
+                        const f = self.taffy.getLayout(lnode.taffy_id);
+                        const insets = ls.orient(lnode.style.contentInsets());
+                        const pad_l = insets.left + ls.content.padding.left;
+                        const pad_r = insets.right + ls.content.padding.right;
+                        const pad_t = insets.top;
+                        const pad_b = insets.bottom;
+                        const avail_w = @max((if (ls.horizontal) f.h else f.w) - pad_l - pad_r, 0.0);
+                        const avail_h = if (ls.outer != null) ls.viewport_h else @max((if (ls.horizontal) f.w else f.h) - pad_t - pad_b, 0.0);
+                        if (ls.viewport_w != avail_w or ls.viewport_h != avail_h) ls.resized = true;
+                        if (ls.viewport_w != avail_w) {
+                            ls.keepPosition();
+                            ls.markAllDirty();
+                            ls.deltas.clearRetainingCapacity();
+                        }
+                        ls.viewport_w = avail_w;
+                        ls.viewport_h = avail_h;
+                        self.list_cells_dirty = true;
+                    }
+                }
+            }
+        }
+    }
+
     pub fn commit(self: *Core, text_engine: mount.TextEngine) !mount.MountBatch {
         return self.commitWithBinder(text_engine, null, null);
     }
@@ -1202,63 +1406,9 @@ pub const Core = struct {
         };
 
         var layout_ran = false;
-        if (self.layout_dirty) {
-            self.layout_dirty = false;
+        if (self.syncListSpacers() or self.layout_dirty) {
+            self.layoutRoots(&mctx);
             layout_ran = true;
-            if (self.getNode(ops.ROOT_ID)) |root| {
-                self.taffy.computeLayout(root.taffy_id, self.viewport.w, self.viewport.h, &mctx, measureNode);
-                for (self.surfaces.keys(), self.surfaces.values()) |id, surface| {
-                    const secondary = self.getNode(id) orelse continue;
-                    self.taffy.computeLayout(secondary.taffy_id, surface.size.w, surface.size.h, &mctx, measureNode);
-                }
-                for (self.slots.items) |*slot| {
-                    if (slot.*) |*onode| {
-                        if (onode.tag.isOverlay() and onode.parent != null) {
-                            // Menu height depends on the final anchor, which can
-                            // itself be inside another popup. Lay it out below.
-                            if (onode.choice == .menu and self.popups.contains(onode.id)) continue;
-                            const viewport = self.viewportOf(onode);
-                            var ost = onode.style;
-                            if (onode.tag != .popup) {
-                                if (ost.width == .auto or ost.width == .percent) ost.width = .{ .px = viewport.w };
-                                if (ost.height == .auto or ost.height == .percent) ost.height = .{ .px = viewport.h };
-                            } else {
-                                if (ost.max_width == .auto) ost.max_width = .{ .px = viewport.w };
-                                if (ost.max_height == .auto) ost.max_height = .{ .px = viewport.h };
-                            }
-                            self.taffy.setStyle(onode.taffy_id, ost);
-                            self.taffy.computeLayout(onode.taffy_id, viewport.w, viewport.h, &mctx, measureNode);
-                        }
-                    }
-                }
-            }
-
-            // Update list viewports from their laid-out outer frame.
-            for (self.slots.items) |*slot| {
-                if (slot.*) |*lnode| {
-                    if (lnode.tag == .list) {
-                        if (lnode.list_state) |ls| {
-                            const f = self.taffy.getLayout(lnode.taffy_id);
-                            const insets = ls.orient(lnode.style.contentInsets());
-                            const pad_l = insets.left + ls.content.padding.left;
-                            const pad_r = insets.right + ls.content.padding.right;
-                            const pad_t = insets.top;
-                            const pad_b = insets.bottom;
-                            const avail_w = @max((if (ls.horizontal) f.h else f.w) - pad_l - pad_r, 0.0);
-                            const avail_h = @max((if (ls.horizontal) f.w else f.h) - pad_t - pad_b, 0.0);
-                            if (ls.viewport_w != avail_w or ls.viewport_h != avail_h) ls.resized = true;
-                            if (ls.viewport_w != avail_w) {
-                                ls.keepPosition();
-                                ls.markAllDirty();
-                                ls.deltas.clearRetainingCapacity();
-                            }
-                            ls.viewport_w = avail_w;
-                            ls.viewport_h = avail_h;
-                            self.list_cells_dirty = true;
-                        }
-                    }
-                }
-            }
         }
 
         if (self.timing) |t| t.layout = t.lap();
@@ -1274,7 +1424,8 @@ pub const Core = struct {
                 if (slot.*) |*lnode| {
                     if (lnode.tag == .list) {
                         if (lnode.list_state) |ls| {
-                            if (round == 0) ls.baseline = ls.scroll_offset_y;
+                            if (ls.outer) |outer| self.readOuter(lnode, ls, outer);
+                            if (round == 0 or ls.outer != null) ls.baseline = ls.scroll_offset_y;
                             if (ls.extras_dirty) {
                                 ls.keepPosition();
                                 ls.extras_dirty = false;
@@ -1347,6 +1498,10 @@ pub const Core = struct {
                         }
                     }
                 }
+            }
+            if (self.syncListSpacers()) {
+                self.layoutRoots(&mctx);
+                layout_ran = true;
             }
             if (self.timing) |t| t.cells += t.lap();
         }
@@ -1884,6 +2039,7 @@ pub const Core = struct {
                         if (parent_id_opt) |pid| self.dirtyParagraph(pid);
                         return;
                     }
+                    if (n.list_state) |ls| self.detachParentList(del.id, ls);
                     self.taffy.remove(n.taffy_id);
                     if (n.tag == .list) self.list_cells_dirty = true;
                     if (n.scroll_config) |config| config.cancel(&self.tasks);
@@ -2299,6 +2455,7 @@ pub const Core = struct {
                     .{ .pixel = cmd.x.? }
                 else
                     cmd.target;
+                if (node.scroll_flags.dependents) self.list_cells_dirty = true;
                 if (cmd.animated and !self.instant_scroll and !self.theme.reduce_motion) {
                     var motion = ScrollMotion.init(target, self.scrollTime());
                     motion.x = cmd.x;
@@ -2355,6 +2512,29 @@ pub const Core = struct {
                     const pad = ls.content.padding;
                     if (old.left + old.right != pad.left + pad.right) self.layout_dirty = true;
                     self.list_cells_dirty = true;
+                }
+            },
+            .list_parent => |cmd| {
+                const node = self.getNodeMut(cmd.id) orelse return;
+                const ls = node.list_state orelse return;
+                if ((ls.outer != null) == cmd.enabled) return;
+                // The native role is immutable once the creation batch ships.
+                for (items.items) |*item| {
+                    if (item.* != .create or item.create.id != cmd.id) continue;
+                    if (cmd.enabled) {
+                        try self.parent_lists.ensureUnusedCapacity(self.alloc, 1);
+                        const outer = try self.alloc.create(list_mod.ListState.Outer);
+                        outer.* = .{ .spacer = self.taffy.newLeaf(.{}, 0, false) };
+                        ls.outer = outer;
+                        self.taffy.setChildren(node.taffy_id, &.{outer.spacer});
+                        self.parent_lists.appendAssumeCapacity(cmd.id);
+                        item.create.tag = .view;
+                    } else {
+                        self.detachParentList(cmd.id, ls);
+                        item.create.tag = .list;
+                    }
+                    self.layout_dirty = true;
+                    break;
                 }
             },
             .list_sticky => |cmd| {
@@ -2957,6 +3137,9 @@ pub const Core = struct {
 
         var color: ops.Color = undefined;
         var resolved_visual = node.resolveVisual(&color);
+        if (node.list_state) |ls| {
+            if (ls.outer != null) resolved_visual.overflow = .hidden;
+        }
         if (!node.last_text_color.eql(color)) {
             node.last_text_color = color;
             if (node.tag == .text) node.text_dirty = true;
@@ -3147,12 +3330,14 @@ pub const Core = struct {
                 const main = ls.contentHeight(pad_t, pad_b);
                 const c_sz = if (ls.horizontal) mount.Size{ .w = main, .h = cross } else mount.Size{ .w = cross, .h = main };
                 const sz_changed = if (node.last_scroll_content_size) |lcs| (lcs.w != c_sz.w or lcs.h != c_sz.h) else true;
-                if (sz_changed or size_changed) try self.queueMetrics(node);
+                if (ls.outer == null and (sz_changed or size_changed)) try self.queueMetrics(node);
                 const commanded = ls.commanded or self.scroll_motions.contains(id);
                 ls.commanded = false;
                 ls.finishLayout();
                 node.last_scroll_content_size = c_sz;
-                if (ls.horizontal) {
+                if (ls.outer != null) {
+                    // The page owns scrolling and publishes the only offset.
+                } else if (ls.horizontal) {
                     const z = node.zoom_state.?;
                     const moved = z.view.x != ls.scroll_offset_y;
                     z.view.x = ls.scroll_offset_y;
@@ -3175,7 +3360,7 @@ pub const Core = struct {
                     } else if (sz_changed) try items.append(self.alloc, .{ .scroll_content_size = .{ .id = id, .size = c_sz } });
                     try self.commitScroll(node, ls.scroll_offset_y, items, commanded);
                 }
-                if (commanded) try self.scrollSettled(node);
+                if (commanded and ls.outer == null) try self.scrollSettled(node);
                 if (self.list_edge) |hook| {
                     const flags = ls.loadEdges() | @as(u8, if (ls.prefetchChanged()) 8 else 0);
                     if (flags != 0) try hook.queue(hook.ptr, id, flags);
