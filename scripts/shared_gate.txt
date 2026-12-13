@@ -10,6 +10,7 @@ base/base-carousel
 base/base-checkbox
 base/base-collapsible
 base/base-collapsible-reveal
+base/base-color-picker
 base/base-combobox
 base/base-combobox-parts
 base/base-command

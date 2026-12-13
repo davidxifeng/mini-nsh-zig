@@ -2424,6 +2424,16 @@ declare module "nsh/base" {
     color?: import("nsh").Color;
     onPress?: (event:{color:string})=>void;
   }
+  interface ColorThumbProps extends ControlProps {
+    thumbClass?: string; thumbStyle?: Style; fillThumb?: boolean;
+  }
+  export interface ColorAreaProps extends ColorThumbProps { panelClass?: string; panelStyle?: Style; }
+  export interface ColorSliderProps extends ColorThumbProps, CheckerboardProps {
+    colorSpace?: ColorSpace; channel?: ColorChannel;
+    axis?: "horizontal" | "vertical"; trackClass?: string; trackStyle?: Style;
+  }
+  export function ColorArea(props: ColorAreaProps): JSX.Element;
+  export function ColorSlider(props: ColorSliderProps): JSX.Element;
   export interface ColorEyeDropperProps extends ControlProps { onPick?: (event:{color:string})=>void; }
   export function ColorEyeDropper(props:ColorEyeDropperProps): JSX.Element;
   export function ColorPicker(props:ColorPickerProps): JSX.Element;

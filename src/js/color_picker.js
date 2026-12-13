@@ -1,5 +1,5 @@
 import { Canvas } from "nsh";
-import { pickerColor, canSampleColor, sampleColor } from "nsh:rt";
+import { layoutRtl, pickerColor, canSampleColor, sampleColor } from "nsh:rt";
 
 const pickers = context(null);
 const pickerChannels = {
@@ -198,3 +198,160 @@ export function ColorEyeDropper(props) {
   content(node,props.children);
   return node;
 }
+
+// The hue track is independent of the edited color. The other tracks
+// only change with the channels perpendicular to the slider.
+function sliderPaint(p,channel,direction) {
+  let key, image;
+  return ()=>{
+    const i = channel(), dir = direction();
+    if (i===4 || i===7)
+      return "linear-gradient("+dir+",#f00,#ff0,#0f0,#0ff,#00f,#f0f,#f00)";
+    const m = p.model();
+    const start = i<4 ? 0 : i<7 ? 4 : i<10 ? 7 : 10;
+    const next = [i,dir];
+    for (let k=start;k<start+3;k++) if (k!==i) next.push(m[k]);
+    if (key && key.length===next.length && next.every((v,j)=>key[j]===v)) return image;
+    key = next;
+    const n = i>=10 ? 12 : i===9 ? 2 : 1;
+    const stops = [];
+    for (let j=0;j<=n;j++) {
+      const c = editColor(m,i,pickerMax[i]*j/n);
+      stops.push(i===3 ? c.hex : c.hex.slice(0,7));
+    }
+    return image = "linear-gradient("+dir+","+stops.join(",")+")";
+  };
+}
+
+function pickerDrag(node,disabled,begin,move,finish) {
+  let start, x, y;
+  prop(node,"onStartShouldSetResponder",()=>!disabled());
+  prop(node,"onResponderTerminationRequest",()=>false);
+  prop(node,"onResponderGrant",e=>{
+    if (disabled()) return;
+    x=e.pageX; y=e.pageY;
+    start=begin(e);
+  });
+  // Page coordinates remain stable when the thumb moves under the finger.
+  prop(node,"onResponderMove",e=>{
+    if (start!=null && !disabled()) move(start,e.pageX-x,e.pageY-y);
+  });
+  function release() {
+    if (start==null) return;
+    start = null;
+    finish();
+  }
+  prop(node,"onResponderRelease",release);
+  prop(node,"onResponderTerminate",release);
+}
+
+function colorAdjustable(props,area) {
+  const p = pickers()??makePicker({}), vertical = !area && props.axis==="vertical";
+  const disabled = ()=>!!props.disabled || p.disabled();
+  const channel = ()=>area?6:pickerChannel(props);
+  const host = Object.getOwnPropertyDescriptors(props);
+  for (const key of ["disabled","accessibilityLabel","onFocus","onBlur"]) delete host[key];
+  const node = root(Object.defineProperties({},host));
+  bindProp(node,"disabled",disabled);
+  const rail = createView(), thumb = createView();
+  const bounds = signal({origin:{x:0,y:0},size:{width:0,height:0}});
+  const mirrored = signal(false), focused = signal(false);
+  const part = area?"panel":"track";
+  if (part+"Class" in props) bindProp(rail,"class",()=>props[part+"Class"]);
+  if ("thumbClass" in props) bindProp(thumb,"class",()=>props.thumbClass);
+  prop(rail,"onLayout",e=>{
+    bounds.set(e.bounds);
+    if (!vertical) mirrored.set(layoutRtl(rail));
+  });
+  bindProp(rail,"__dataFlags",()=>disabled()?1024:0);
+  const length = ()=>vertical?bounds().size.height:bounds().size.width;
+  const fraction = ()=>p.model()[channel()]/pickerMax[channel()];
+  function set(v) {
+    if (disabled()) return;
+    const i = channel(), scale = colorDigits(i);
+    p.set(editColor(p.model.peek(),i,colorRound(v,scale)));
+  }
+  if (area) {
+    bindProp(rail,"style",()=>({
+      ...colorCover,overflow:"hidden",backgroundColor:"hsl("+p.model()[4]+" 100% 50%)",
+      backgroundImage:"linear-gradient(to bottom,#0000,#000),linear-gradient("+
+        (mirrored()?"to left":"to right")+",#fff,#fff0)",...flattenStyle(props.panelStyle)
+    }));
+    function place(x,y) {
+      const {width,height} = bounds().size;
+      if (!(width>0 && height>0)) return;
+      const sat = (mirrored()?1-x/width:x/width)*100;
+      p.set(editColor(p.model.peek(),13,Math.round(sat),Math.round((1-y/height)*100)));
+    }
+    pickerDrag(node,disabled,e=>{
+      place(e.locationX,e.locationY);
+      return {x:e.locationX,y:e.locationY};
+    },(start,dx,dy)=>place(start.x+dx,start.y+dy),p.end);
+  } else {
+    bindProp(rail,"style",()=>({overflow:"hidden",pointerEvents:"none",...flattenStyle(props.trackStyle)}));
+    checkerboard(rail,props);
+    const fill = createView();
+    const paint = sliderPaint(p,channel,()=>vertical?"to top":mirrored()?"to left":"to right");
+    bindProp(fill,"style",()=>({...colorCover,backgroundImage:paint()}));
+    insert(rail,fill);
+    function place(distance) {
+      if (length()>0) set(pickerMax[channel()]*distance/length());
+    }
+    const move = (start,dx,dy)=>place(start+(vertical?-dy:mirrored()?-dx:dx));
+    pickerDrag(node,disabled,e=>{
+      const {origin,size} = bounds();
+      const x = e.locationX-origin.x;
+      const start = vertical ? origin.y+size.height-e.locationY : mirrored() ? size.width-x : x;
+      place(start);
+      return start;
+    },move,p.end);
+    pickerDrag(thumb,disabled,()=>fraction()*length(),move,p.end);
+  }
+  const transform = [{translateX:"-50%"},{translateY:"-50%"}];
+  bindProp(thumb,"style",()=>{
+    const {origin,size} = bounds(), m = p.model();
+    const x = area?m[5]/100:vertical?0.5:fraction();
+    const y = !area && !vertical ? 0.5 : 1-fraction();
+    const style = {position:"absolute",transform,
+      left:origin.x+size.width*(mirrored()?1-x:x),top:origin.y+size.height*y};
+    if (area) style.pointerEvents = "none";
+    if (props.fillThumb) style.backgroundColor = channel()===3 ? m.hex : m.hex.slice(0,7);
+    return {...style,...flattenStyle(props.thumbStyle)};
+  });
+  bindProp(thumb,"disabled",disabled);
+  prop(thumb,"accessible",true);
+  prop(thumb,"focusable",true);
+  prop(thumb,"role","adjustable");
+  forward(thumb,props,"accessibilityLabel");
+  bindProp(thumb,"accessibilityValue",()=>{
+    const i=channel(), m=p.model();
+    return {min:0,max:pickerMax[i],now:m[i],text:area?colorText(m,"hex"):String(colorRound(m[i],colorDigits(i)))};
+  });
+  function nudge(dx,dy,edge) {
+    if (disabled()) return;
+    const i=channel(), m=p.model.peek();
+    if (area && dx) p.set(editColor(m,5,Math.round(m[5]+dx)));
+    else set(edge??m[i]+(dx+dy)/colorDigits(i));
+    p.end();
+  }
+  prop(thumb,"accessibilityActions",[{name:"increment"},{name:"decrement"}]);
+  prop(thumb,"onAccessibilityAction",({actionName})=>{
+    if (actionName==="increment") nudge(0,1);
+    if (actionName==="decrement") nudge(0,-1);
+  });
+  prop(thumb,"onPress",()=>{});
+  prop(thumb,"onFocus",()=>focused.set(true));
+  prop(thumb,"onBlur",()=>focused.set(false));
+  insert(node,rail);
+  insert(node,thumb);
+  cond(thumb,()=>focused()&&!disabled(),()=>{
+    const x = n=>()=>nudge(mirrored()?-n:n,0), y = n=>()=>nudge(0,n);
+    keymap.bind({left:x(-1),right:x(1),up:y(1),down:y(-1),pageup:y(10),pagedown:y(-10),
+      "shift+left":x(-10),"shift+right":x(10),"shift+up":y(10),"shift+down":y(-10)},
+      {repeat:true,overFocused:true});
+    if (!area) keymap.bind({home:()=>nudge(0,0,0),end:()=>nudge(0,0,pickerMax[channel()])},{overFocused:true});
+  },null,true);
+  return node;
+}
+export function ColorArea(props) { return colorAdjustable(props,true); }
+export function ColorSlider(props) { return colorAdjustable(props,false); }

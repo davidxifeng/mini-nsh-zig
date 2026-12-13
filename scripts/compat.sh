@@ -1060,6 +1060,14 @@ run_case tests/compat/ToastManager.tsx --advance-ms 99 --press Step --expect-tex
   --advance-ms 1 --press Step --expect-text 'true + -b removed  count 3' --press Replace --expect-text 'Limited abc old 1 order bca' \
   --advance-ms 50 --press Step --expect-text 'true + - removed b=2 count 2' --press Close --expect-text 'All ca ending 2' \
   --advance-ms 50 --press Step --expect-text 'true + - removed c=3,a=4 count 0'
+run_case tests/compat/ColorRail.tsx --viewport 300x400 \
+  --expect-frame 'label:Area 200 0 8 8' --expect-frame 'label:Value 200 10 8 8' \
+  --expect-layer 'below:label:Area gradients 2' --focus-id label:Value --key shift+left \
+  --expect-text 'Edit hsb(0 100% 90%)' --expect-frame 'label:Value 180 10 8 8' \
+  --press-id mirror --expect-frame 'label:Value 20 10 8 8' --expect-frame 'label:Area 0 10 8 8' \
+  --key left --expect-text 'Edit hsb(0 100% 91%)' --key home --expect-text 'Edit hsb(0 100% 0%)' \
+  --key end --focus-id label:Area --key right --expect-text 'Edit hsb(0 99% 100%)' \
+  --focus-id label:LCH --key end --expect-prop 'label:LCH accessibilityValue min=0 max=0.4 now=0.4 text=0.4'
 run_case tests/compat/PickerColor.tsx \
   --expect-prop 'eye role button' --expect-prop 'eye accessibilityState disabled=true' \
   --expect-no-style 'chip borderWidth' --expect-drawing 'below:below:mark fillRect 4 4 4 4' --expect-input 'hex #808080' \

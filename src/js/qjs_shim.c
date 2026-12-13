@@ -2260,6 +2260,13 @@ static JSValue js_page_slots(JSContext *ctx, JSValue self, int argc, JSValue *ar
     return JS_NewInt32(ctx,n);
 }
 
+extern bool nsh_layout_rtl(void *, uint32_t);
+static JSValue js_layout_rtl(JSContext *ctx, JSValue self, int argc, JSValue *argv) {
+    uint32_t id;
+    if (JS_ToUint32(ctx,&id,argv[0])) return JS_EXCEPTION;
+    return JS_NewBool(ctx,nsh_layout_rtl(get_rt(ctx)->userdata,id));
+}
+
 extern bool nsh_picker_color(double *,const char *,size_t,uint32_t,double,double,uint32_t *);
 static JSValue js_picker_color(JSContext *ctx, JSValue self, int argc, JSValue *argv) {
     uint32_t index=0, rgba;
@@ -4371,6 +4378,7 @@ static const JSCFunctionListEntry nsh_rt_module_funcs[] = {
     JS_CFUNC_DEF("tableWidth", 3, js_table_width),
     JS_CFUNC_DEF("navigationShader", 4, js_navigation_shader),
     JS_CFUNC_DEF("pageSlots", 4, js_page_slots),
+    JS_CFUNC_DEF("layoutRtl", 1, js_layout_rtl),
     JS_CFUNC_DEF("pickerColor", 4, js_picker_color),
     JS_CFUNC_DEF("carouselLayout", 3, js_carousel_layout),
     JS_CFUNC_DEF("toastLayout", 7, js_toast_layout),

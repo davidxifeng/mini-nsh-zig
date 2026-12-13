@@ -116,6 +116,7 @@ const Node = struct {
     pending_y: ?f32 = null,
     pinned: bool = false,
     last_frame: ?mount.Rect = null,
+    observed_direction: ?bool = null,
     last_scroll_content_size: ?mount.Size = null,
     last_visual: ?ops.VisualStyle = null,
     last_events: ?ops.EventMask = null,
@@ -1202,6 +1203,14 @@ pub const Core = struct {
     pub fn getNode(self: *const Core, id: ops.NodeId) ?*const Node {
         if (id >= self.slots.items.len) return null;
         return if (self.slots.items[id]) |*n| n else null;
+    }
+
+    // A layout listener that reads the resolved direction needs one
+    // fresh layout report on a mirror, even with unchanged bounds.
+    pub fn layoutRtl(self: *Core, id: u32) bool {
+        const node = self.getNodeMut(id) orelse return false;
+        node.observed_direction = node.style.rtl;
+        return node.style.rtl;
     }
 
     fn getNodeMut(self: *Core, id: ops.NodeId) ?*Node {
@@ -4208,7 +4217,9 @@ pub const Core = struct {
 
         // Notify only after publication. The diff is already walking the
         // final frames, including recycled cells and translated positions.
-        if (node.event_mask.layout and (frame_changed or (origin_override != null and origin_override.?.notify) or node.last_events == null or !node.last_events.?.layout)) {
+        const mirrored = if (node.observed_direction) |rtl| rtl != node.style.rtl else false;
+        if (mirrored) node.observed_direction = null;
+        if (node.event_mask.layout and (frame_changed or mirrored or (origin_override != null and origin_override.?.notify) or node.last_events == null or !node.last_events.?.layout)) {
             if (self.layout_event) |hook| try hook.queue(hook.ptr, id, new_frame);
         }
         if (frame_changed) {

@@ -2588,6 +2588,10 @@ pub const QuickJsRuntime = struct {
         return fromPtr(userdata).graph.current_owner != 0;
     }
 
+    export fn nsh_layout_rtl(userdata: ?*anyopaque, id: u32) bool {
+        return fromPtr(userdata).core.layoutRtl(id);
+    }
+
     export fn nsh_can_sample_color(userdata: ?*anyopaque) bool {
         const rt = fromPtr(userdata);
         return @import("builtin").os.tag == .macos and !rt.isolated and rt.core.tasks.virtual_ns == null and

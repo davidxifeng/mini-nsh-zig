@@ -397,3 +397,9 @@ The newly runnable base-field-described-by script failed on the first radio. As 
 ### User-selected screen color
 
 ColorEyeDropper uses NSColorSampler on the main thread, as in nsh-platform-macos/src/screen_color.rs. Only the color explicitly selected by the user travels back through the generation-tagged desktop promise. The picker session drops the sampler on reload and shutdown, checks identity before replying and ignores overlapping requests. A disposed button no longer publishes a result. The engine disables the button for isolated or virtual time runs and the AppKit bridge independently refuses offscreen calls. PickerColor.tsx tests unavailability under both loaders. Real sampling and cancellation remain interactive checks.
+
+### Adjustable colors
+
+ColorArea and ColorSlider follow nsh-base/src/color_picker/mod.rs. The rail derives its stops from perpendicular channels and keeps the gradient when only the edited channel changed. The two-dimensional area composes the white and black gradients over a pure hue. The thumb owns keyboard and accessibility actions. A gesture tracks page deltas relative to the original grab, including when its thumb moves. An internal layout reader can observe inherited direction changes even if bounds stay constant. ColorRail.tsx verifies mirroring, layer count, arrow and endpoint keys and chroma precision. The shared script adds swatch, keyboard field commit, drag, disabled and AX event checks.
+
+An explicit driver event can deliver blur without a preceding focus event. For a disabled adjustable control it first checks AppKit's refusal and then independently exercises the listener guard. Raw native input still suppresses duplicate transitions. Width declarations carry presence through class parsing and active overrides. As with opacity, the driver can distinguish an absent declaration from a rendered default without dirtying a layer solely for presence.
