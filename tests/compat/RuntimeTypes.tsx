@@ -16,7 +16,7 @@ export namespace Data {
     const verify = () => {
       type Options = { enabled: boolean | null };
       const settings: Options = { enabled: true };
-      const item: Extra = { type : "live", value: count, label: prefix };
+      const item: Extra = { type : "live", value: count, label: String(prefix) };
       if (!settings.enabled || item.type !== "live") throw Error("local types");
     };
     verify();
