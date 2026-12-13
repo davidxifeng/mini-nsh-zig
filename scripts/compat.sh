@@ -540,10 +540,11 @@ run_case tests/compat/EditorDecorations.tsx --viewport 380x180 \
   --editor 'md {"select":[12,13],"insert":"!"}' --press-id refresh --editor 'md {"refreshedRuns":0,"span":{"at":11,"bold":false}}' \
   --press-id undo --press-id refresh --editor 'md {"refreshedRuns":1,"span":{"at":11,"bold":true}}'
 run_case tests/compat/EditorAnnotations.tsx --viewport 340x160 \
+  --expect-prop 'ed scrollbarInset top=5 right=1 bottom=4' --editor 'ed {"edgePaths":[2,1,12]}' \
   --editor 'ed {"labels":["耳语","·","[breath]"],"match":9,"diagnostics":[],"span":{"at":9,"bold":true,"italic":true}}' \
   --editor 'ed {"select":[3,3]}' --editor 'ed {"labels":["·","[breath]"]}' \
   --editor 'ed {"select":[3,19]}' --editor 'ed {"labels":["[breath]"],"expect":"🍎 <tag>Hello</tag> [breath]!"}' \
-  --editor 'ed {"select":[0,0]}' --press-id toggle --editor 'ed {"labels":[],"match":9,"diagnostics":["warning","error","hint"]}' \
+  --editor 'ed {"select":[0,0]}' --press-id toggle --editor 'ed {"edgePaths":[0,0,0]}' --editor 'ed {"labels":[],"match":9,"diagnostics":["warning","error","hint"]}' \
   --press-id toggle --editor 'ed {"labels":["耳语","·","[breath]"],"diagnostics":[]}' \
   --editor 'ed {"select":[8,13]}' --editor 'ed {"insert":"world"}' --press-id undo \
   --editor 'ed {"expect":"🍎 <tag>Hello</tag> [breath]!","selection":[8,13],"match":9}'

@@ -505,3 +505,9 @@ Follow editor/controller.rs::context_menu. Map the hit in the document to a UTF-
 ### Editor carets and visible whitespace
 
 Follow editor/view.rs::carets and editor/state.rs::whitespace_marks. Use the editor's two-point caret geometry and color with AppKit blink timing, retaining native insertion handling while composing. Query the text container's line limit and insertion mode in replay. Paint space runs and tabs only in the dirty visible area, skipping marked and folded text, without changing selection offsets. The local EditorLines toggle passed both loaders. The upstream editor script now reaches step 51 (gutter geometry).
+
+### Editor gutter, decoration strip and overview ruler
+
+Use the 13-point default from editor/mod.rs. As in editor/view.rs::gutter and editor/controller.rs::text_width, measure a repeated zero once per configuration and round up the combined width. The folding lane uses the row height. A separate document clip keeps the gutter vertically aligned while text scrolls horizontally. Only active edge decorations carry UTF-16 offsets through edits. Rebuild their batched paths at layout, keep the ruler fixed when scrolling and honor the native scroller insets. Follow editor/layout.rs for the three lanes, full-width marks and six-point minimum. The native bridge reads the actual gutter frame and scroll view insets for the two-axis script selectors.
+
+All four shared editor cases passed (143 actions, 84 assertions per loader). Local EditorAnnotations checks the number of native paths, track width, insets and removal. Folded ranges project to the header. Bars spanning blocks remain continuous across the space between their endpoints. Pixel-level comparison of these marks and live insertion-point blinking is outstanding.

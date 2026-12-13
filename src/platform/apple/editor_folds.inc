@@ -51,7 +51,8 @@
 }
 - (BOOL)clickGutter:(NSPoint)point {
     if (!self.lines || self.host.disabled || self.hasMarkedText) return NO;
-    BOOL marker = self.folding && point.x >= self.gutter.bounds.size.width-18;
+    if (point.x<self.numberX || point.x>=self.gutter.bounds.size.width-4) return NO;
+    BOOL marker = self.folding && point.x >= self.gutter.bounds.size.width-4-self.foldWidth;
     if (!marker && !self.numbers) return NO;
     __block NSUInteger target = NSNotFound;
     [self visitRows:self.visibleRect block:^(NSUInteger row,NSRect line,BOOL first,BOOL active) {

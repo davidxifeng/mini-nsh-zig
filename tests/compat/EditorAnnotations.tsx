@@ -8,9 +8,10 @@ const enabled = signal(true);
 mount(() => <View style={{backgroundColor:"#ffffff"}}>
   <Editor testID="ed" ref={r => { if (r) editor = r; }} defaultValue="🍎 <tag>Hello</tag> [breath]!"
     fontSize={16} lineHeight={24} style={{height:96,width:320,padding:8,color:"#000000"}}
+    scrollbarInset={{top:5,right:1,bottom:4}} classes={{overviewRuler:"w-[12px]"}}
     search={{query:"Hello"}} decorations={enabled() ? [
-      {range:range(3,8),label:"耳语",labelClass:"px-1 rounded bg-blue-500 text-white"},
-      {range:range(3,5),label:"overlap"},
+      {range:range(3,8),gutter:{class:"bg-green-500"},overviewRuler:{lane:"left"},label:"耳语",labelClass:"px-1 rounded bg-blue-500 text-white"},
+      {range:range(3,5),gutter:{placement:"before",style:{backgroundColor:"#ff0000"}},label:"overlap"},
       {range:range(8,13),class:"text-blue-500",style:{fontWeight:"650",fontStyle:"italic"}},
       {range:range(13,19),label:"·",labelStyle:{backgroundColor:"#dddddd",paddingHorizontal:4}},
       {range:range(20,28),label:"[breath]",labelClass:"rounded bg-green-500 px-1"},

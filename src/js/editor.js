@@ -2,7 +2,7 @@
 // synchronous edit ordering even when a mount is still waiting for the main
 // thread. Positions, edits and selections use UTF-16 throughout.
 import { computed as editorComputed, colorScheme } from "nsh";
-import { child as editorChild, editorUpdate, editorSearch, editorStyle } from "nsh:rt";
+import { child as editorChild, editorUpdate, editorSearch, editorStyle, tableWidth as editorWidth } from "nsh:rt";
 
 function editorText(value) {
   return String(value ?? "").replace(/\r\n?/g,"\n");
@@ -260,6 +260,14 @@ export function Editor(props) {
     if (!native) send({patch:edits.slice().reverse(),selection});
     carry?.();
     shiftBlocks?.();
+    if (edgeMarks.length) {
+      let shifted=false;
+      for (const m of edgeMarks) {
+        const a=moved(m.start), b=moved(m.end);
+        if (a!==m.start || b!==m.end) {m.start=a;m.end=b;shifted=true;}
+      }
+      if (shifted) send({edgeMarks});
+    }
     if (changed) {
       adapter?.edited(edits,pasting);
       props.onChange?.({value:buffer.value});
@@ -287,6 +295,13 @@ export function Editor(props) {
     send(next);
     carry?.();
     blocks?.reset();
+    if (edgeMarks.length) {
+      for (const m of edgeMarks) {
+        m.start=buffer.offset(m.range.start);
+        m.end=buffer.offset(m.range.end);
+      }
+      send({edgeMarks});
+    }
     if (query) refreshSearch();
     select(selection);
   }
@@ -415,19 +430,20 @@ export function Editor(props) {
     const height = Math.min(max*lineHeight(),Math.max(min*lineHeight(),natural())) + pad("Vertical")*2;
     return {...("blocks" in props?{overflow:"hidden"}:{}),backgroundColor:props.styles?.content?.backgroundColor,...(rows ? {height} : style().height == null ? {flex:1} : {}),...style()};
   });
-  let blocks;
+  let blocks, edgeMarks=[];
   buffer.reset(editorText(props.value ?? props.defaultValue));
   adapter?.attach({send,buffer,setValue,select,primary,measureEditor});
   effect(() => {
     if (completion && (!props.completion || props.readOnly || props.disabled)) completion.close();
     const parts = {};
-    for (const k of ["gutter","lineNumber","activeLineNumber","activeLine","indentGuide","foldMarker","foldPlaceholder","definitionLink","whitespace","caret"]) {
+    for (const k of ["gutter","lineNumber","activeLineNumber","activeLine","indentGuide","foldMarker","foldPlaceholder","definitionLink","whitespace","caret","overviewRuler"]) {
       const name = props.classes?.[k], style = props.styles?.[k];
       if (name || style) parts[k] = {...(name ? editorStyle(name) : null),...style};
     }
     const language = editorLanguageFor(props.language);
     const tab = Math.max(1,Math.min(256,Math.trunc(props.tabSize ?? language.tab) || 1));
     editing = {language,tab,hard:props.hardTabs ?? language.hard,autoIndent:props.autoIndent !== false};
+    const size=props.fontSize || (adapter ? 14 : 13);
     const config = {
       context:!!props.onContextMenu,hover:!!(props.onHover || props.onHoverEnd),press:!!props.onTextPress,
       definitions:!!props.onDefinitionRequest,actions:!!props.onCodeActionRequest,
@@ -437,7 +453,9 @@ export function Editor(props) {
       whitespaces:!!props.showWhitespaces,
       numbers:props.lineNumbers !== false, guides:props.indentGuides !== false, highlightRow:props.activeLine !== false, parts, tab,
       hasBlocks:"blocks" in props,rich:!!adapter,metrics:!!(props.minRows || props.maxRows || props.onScroll || "blocks" in props),
-      size: props.fontSize || 14, lineHeight:lineHeight(), family:props.fontFamily || "",
+      digit:props.lineNumbers===false || props.fontFamily ? 0 : editorWidth("0".repeat(32),size,true)/32,
+      strip:props.gutterDecorationsWidth??3,inset:props.scrollbarInset,
+      size, lineHeight:lineHeight(), family:props.fontFamily || "",
       readOnly:!!props.readOnly, placeholder:props.placeholder || "", wrap:!!props.softWrap,
       padX:pad("Horizontal"), padY:pad("Vertical"), color:style().color ?? props.styles?.content?.color ?? baseStyle()?.color
     };
@@ -465,8 +483,15 @@ export function Editor(props) {
       return style ? {...classes.get(name),...style} : classes.get(name);
     }
     const offsets = r => [buffer.offset(r.start),buffer.offset(r.end)];
-    const annotations = [];
+    const annotations = [], edges=[];
     for (const d of props.decorations ?? []) {
+      if (d.gutter || d.overviewRuler) {
+        const [start,end]=offsets(d.range);
+        const color=mark=>resolve(mark.class,mark.style).backgroundColor;
+        edges.push({range:d.range,start,end,
+          gutter:d.gutter && {before:d.gutter.placement==="before",color:color(d.gutter)},
+          ruler:d.overviewRuler && {lane:d.overviewRuler.lane,color:color(d.overviewRuler)}});
+      }
       // A range alone has no visual effect. Some apps insert one across
       // the document to force a cache refresh when switching palettes.
       if (!d.style && !d.class && !d.token && !d.fontFamily && !d.fontSize && !d.label) continue;
@@ -491,6 +516,8 @@ export function Editor(props) {
       annotations.push({range:[start,end],severity:d.severity ?? "error",unnecessary,deprecated,
         message:[d.source,d.code,d.message].filter(Boolean).join(" · "),style:style ?? {}});
     }
+    if (edgeMarks.length || edges.length) send({edgeMarks:edges});
+    edgeMarks=edges;
     send({annotations});
   });
   if (props.autoFocus) send({focus:true});

@@ -79,7 +79,7 @@ static JSValue js_editor_style(JSContext *ctx, JSValue self, int argc, JSValue *
     const char *text = JS_ToCStringLen(ctx,&len,argv[0]);
     if (!text) return JS_EXCEPTION;
     uint32_t colors[2];
-    float metrics[4];
+    float metrics[5];
     uint8_t mask = nsh_editor_style(get_rt(ctx)->userdata,text,len,colors,metrics);
     JS_FreeCString(ctx,text);
     JSValue obj = JS_NewObject(ctx);
@@ -89,8 +89,8 @@ static JSValue js_editor_style(JSContext *ctx, JSValue self, int argc, JSValue *
         snprintf(hex,sizeof(hex),"#%08x",colors[i]);
         JS_SetPropertyStr(ctx,obj,i ? "backgroundColor" : "color",JS_NewString(ctx,hex));
     }
-    const char *names[] = {"paddingHorizontal","paddingVertical","borderRadius","bold"};
-    for (int i = 0; i < 4; ++i)
+    const char *names[] = {"paddingHorizontal","paddingVertical","borderRadius","bold","width"};
+    for (int i = 0; i < 5; ++i)
         if (metrics[i]) JS_SetPropertyStr(ctx,obj,names[i],JS_NewFloat64(ctx,metrics[i]));
     return obj;
 }

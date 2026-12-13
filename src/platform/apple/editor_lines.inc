@@ -14,27 +14,54 @@
     }
     [self.gutter setNeedsDisplay:YES];
 }
+- (void)updateLineIndex:(BOOL)blocks {
+    if (self.numbers || self.guides || self.highlightRow || self.folding || blocks || self.edgeMarks.count) {
+        if (!self.lines) {
+            self.lines = nsh_lines_create();
+            [self indexRange:NSMakeRange(0,self.string.length) removed:0];
+        }
+    } else {
+        nsh_lines_free(self.lines);
+        self.lines = NULL;
+    }
+}
+- (CGFloat)strip { return self.hasStrip ? self.stripWidth : 0; }
+- (CGFloat)numberX { return 12+self.strip; }
+- (CGFloat)foldWidth { return self.folding ? self.defaultParagraphStyle.minimumLineHeight : 0; }
 - (CGFloat)gutterWidth {
-    if (!self.lines) return 0;
-    CGFloat marker = self.folding ? 18 : 0;
-    if (!self.numbers) return marker;
+    if (!self.lines || !(self.numbers || self.folding || self.strip>0)) return 0;
+    CGFloat width=self.numberX+4+self.foldWidth;
+    if (!self.numbers) return width;
     NSUInteger digits = 2;
     for (NSUInteger n = nsh_lines_count(self.lines); n >= 100; n /= 10) digits++;
-    return ceil(digits*[@"0" sizeWithAttributes:self.baseAttributes].width)+14+marker;
+    CGFloat zero=self.digitWidth>0 ? self.digitWidth : [@"0" sizeWithAttributes:self.baseAttributes].width;
+    return ceil(digits*zero)+width;
+}
+- (void)syncGutter {
+    if (!self.gutter || self.gutterClip.hidden) return;
+    NSPoint p=NSMakePoint(0,self.enclosingScrollView.contentView.bounds.origin.y);
+    if (!NSEqualPoints(p,self.gutterClip.bounds.origin)) [self.gutterClip scrollToPoint:p];
 }
 - (void)updateGutter {
     CGFloat w = MIN([self gutterWidth],MAX(0,self.host.bounds.size.width-1));
     if (w > 0 && !self.gutter) {
         self.gutter = [NshGutter new];
         self.gutter.editor = self;
-        [self.host addSubview:self.gutter];
+        self.gutterClip = [NSClipView new];
+        self.gutterClip.drawsBackground=NO;
+        self.gutterClip.documentView=self.gutter;
+        [self.host addSubview:self.gutterClip];
     }
-    self.gutter.frame = NSMakeRect(0,0,w,self.host.bounds.size.height);
-    self.gutter.hidden = w == 0;
+    self.gutterClip.frame = NSMakeRect(0,0,w,self.host.bounds.size.height);
+    self.gutterClip.hidden = w == 0;
     NSRect frame = self.host.bounds;
     frame.origin.x += w;
     frame.size.width -= w;
-    if (!NSEqualRects(self.enclosingScrollView.frame,frame)) self.enclosingScrollView.frame = frame;
+    NSScrollView *scroll=self.enclosingScrollView;
+    NSEdgeInsets bar=self.barInsets;
+    bar.left=MAX(0,bar.left-w);
+    if (!NSEdgeInsetsEqual(scroll.scrollerInsets,bar)) scroll.scrollerInsets=bar;
+    if (!NSEqualRects(scroll.frame,frame)) scroll.frame=frame;
     [self.gutter setNeedsDisplay:YES];
 }
 - (NSUInteger)indentAt:(NSUInteger)row {
@@ -109,6 +136,7 @@
     NSView *g = self.gutter;
     NSColor *bg = editor_color(self.parts[@"gutter"][@"backgroundColor"]);
     if (bg) { [bg setFill]; NSRectFill(g.bounds); }
+    editor_fill_paths(self.stripPaths);
     NSFont *font = self.baseAttributes[NSFontAttributeName];
     NSColor *muted = editor_color(self.parts[@"lineNumber"][@"color"]) ?: NSColor.secondaryLabelColor;
     NSColor *ink = editor_color(self.parts[@"activeLineNumber"][@"color"]) ?: self.baseAttributes[NSForegroundColorAttributeName];
@@ -118,14 +146,14 @@
         if ([self canFold:row]) {
             NSString *marker = [self.foldHeaders containsIndex:row] ? @"›" : @"⌄";
             NSColor *tint = editor_color(self.parts[@"foldMarker"][@"color"]) ?: muted;
-            [marker drawAtPoint:NSMakePoint(g.bounds.size.width-14,y)
+            [marker drawAtPoint:NSMakePoint(g.bounds.size.width-4-(self.foldWidth+[marker sizeWithAttributes:self.baseAttributes].width)/2,y)
                  withAttributes:@{NSFontAttributeName:font,NSForegroundColorAttributeName:tint}];
         }
         if (!self.numbers) return;
         NSString *s = [NSString stringWithFormat:@"%lu",(unsigned long)row+1];
         NSDictionary *attrs = @{NSFontAttributeName:font,NSForegroundColorAttributeName:active ? ink : muted};
         NSSize size = [s sizeWithAttributes:attrs];
-        [s drawAtPoint:NSMakePoint(g.bounds.size.width-size.width-7-(self.folding ? 18 : 0),y+floor((line.size.height-size.height)/2)) withAttributes:attrs];
+        [s drawAtPoint:NSMakePoint(g.bounds.size.width-size.width-4-self.foldWidth,y+floor((line.size.height-size.height)/2)) withAttributes:attrs];
     }];
 }
 

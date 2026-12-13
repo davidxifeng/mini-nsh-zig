@@ -1311,7 +1311,8 @@ pub const Plan = struct {
                 const end = try selectorEnd(label);
                 const selector = label[0..end];
                 const check = label[end + 1 ..];
-                const id = try visualTargetOn(native, &eng.core, selector);
+                const scroll = try nestedEditor(native, &eng.core, selector, "scroll:scroll:");
+                const id = scroll orelse try visualTargetOn(native, &eng.core, selector);
                 if (!std.mem.startsWith(u8, check, "webview ")) {
                     if (surface.mediaProperty(id, check)) |ok| {
                         if (!ok) return error.PropMismatch;
@@ -1422,7 +1423,8 @@ pub const Plan = struct {
                 const indicator = std.mem.startsWith(u8, selector, "indicator:");
                 if (indicator) selector = selector["indicator:".len..];
                 const sep = try selectorEnd(selector);
-                var node = visualTargetOn(native, &eng.core, selector[0..sep]) catch |err| blk: {
+                const gutter = if (step == .expect_frame and parents == 0) try nestedEditor(native, &eng.core, selector[0..sep], "below:scroll:") else null;
+                var node = gutter orelse visualTargetOn(native, &eng.core, selector[0..sep]) catch |err| blk: {
                     if (!self.native_order or err != error.AmbiguousFrame or step != .expect_frame) return err;
                     break :blk try findTarget(&eng.core, selector[0..sep], false, .first_id) orelse return err;
                 };
@@ -1738,7 +1740,7 @@ pub const Plan = struct {
                     continue;
                 }
                 const measured = eng.core.getNode(node).?;
-                var f = measured.last_frame orelse return error.MissingFrame;
+                var f = if (gutter) |id| (try native.?.editorParts(id)).gutter else measured.last_frame orelse return error.MissingFrame;
                 // NSH reports layout before the -50% transform. The explicit
                 // start:/end: probe still checks the final painted rectangle.
                 if (part == .none and (measured.slider_part == .start or measured.slider_part == .end)) {
@@ -2138,11 +2140,21 @@ fn sendSlide(eng: *core.engine.Engine, surface: *macos.MacosBackend, id: ops.Nod
     _ = try eng.stepEvent(.{ .slider = .{ .id = id, .input = input } });
 }
 
+fn formatInsets(inset: core.scroll.Insets, buf: []u8) ![]const u8 {
+    var writer = std.Io.Writer.fixed(buf);
+    inline for (@typeInfo(core.scroll.Insets).@"struct".field_names) |f| {
+        const value = @field(inset, f);
+        if (value != 0) try writer.print("{s}={d} ", .{ f, value });
+    }
+    return if (writer.buffered().len == 0) "{}" else std.mem.trimEnd(u8, writer.buffered(), " ");
+}
+
 fn viewField(tree: *const core.Core, surface: *macos.MacosBackend, id: ops.NodeId, name: []const u8, buf: []u8) !?[]const u8 {
     const n = tree.getNode(id) orelse return error.TestTargetMissing;
     const ax = n.accessibility();
     const eq = std.mem.eql;
     if (eq(u8, name, "tag")) return @tagName(n.tag);
+    if (n.tag == .editor and eq(u8, name, "scrollbarInset")) return try formatInsets((try surface.editorParts(id)).inset, buf);
     if (std.meta.stringToEnum(core.gesture.Field, name)) |kind| {
         const g = surface.testGestures(id);
         var out = std.Io.Writer.fixed(buf);
@@ -2240,12 +2252,7 @@ fn viewField(tree: *const core.Core, surface: *macos.MacosBackend, id: ops.NodeI
         if (eq(u8, name, "keyboardShouldPersistTaps")) return @tagName(policy.taps);
         if (eq(u8, name, "contentInset") or eq(u8, name, "scrollbarInset")) {
             const inset = if (name[0] == 'c') policy.inset else policy.bar;
-            var writer = std.Io.Writer.fixed(buf);
-            inline for (@typeInfo(core.scroll.Insets).@"struct".field_names) |f| {
-                const value = @field(inset, f);
-                if (value != 0) try writer.print("{s}={d} ", .{ f, value });
-            }
-            return if (writer.buffered().len == 0) "{}" else std.mem.trimEnd(u8, writer.buffered(), " ");
+            return try formatInsets(inset, buf);
         }
         if (eq(u8, name, "stickyHeaderIndices")) {
             var writer = std.Io.Writer.fixed(buf);
@@ -2704,6 +2711,13 @@ fn checkRun(multiplier: f32, text: anytype, run: ops.TextRun, name: []const u8, 
         (if (f & 512 != 0 or (f & 257 == 0 and text.style.paragraph.semibold)) "600" else if (f & 1 != 0 or (f & 256 == 0 and text.style.font_bold)) "700" else "400")
     else if (eq(u8, name, "fontStyle")) (if (f & 2 != 0) "italic" else "normal") else return error.InvalidStyleCheck;
     if (!eq(u8, result, value)) return error.StyleMismatch;
+}
+
+fn nestedEditor(native: ?*macos.MacosBackend, tree: *const core.Core, selector: []const u8, prefix: []const u8) !?ops.NodeId {
+    const inner = std.mem.cutPrefix(u8, selector, prefix) orelse return null;
+    if (native == null or !std.mem.startsWith(u8, inner, "span:")) return null;
+    const id = try visualTargetOn(native, tree, inner);
+    return if (tree.getNode(id).?.tag == .editor) id else null;
 }
 
 fn visualTarget(tree: *const core.Core, label: []const u8) !ops.NodeId {

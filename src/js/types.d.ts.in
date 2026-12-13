@@ -1858,7 +1858,16 @@ declare module "nsh/base" {
     relatedInformation?: EditorDiagnosticRelatedInformation[];
   }
   export type EditorToken = "comment" | "keyword" | "string" | "number" | "title" | "attr" | "built" | "deletion";
+  export type EditorGutterPlacement = "lines" | "before";
+  export type EditorOverviewRulerLane = "left" | "center" | "right" | "full";
+  export interface EditorGutterMark {
+    placement?: EditorGutterPlacement; class?:string; style?:import("nsh").Style;
+  }
+  export interface EditorOverviewRulerMark {
+    lane?: EditorOverviewRulerLane; class?:string; style?:import("nsh").Style;
+  }
   export interface EditorDecoration {
+    gutter?: EditorGutterMark; overviewRuler?: EditorOverviewRulerMark;
     token?: EditorToken;
     range: EditorRange; class?: string; style?: import("nsh").TextStyle; fontFamily?: string; fontSize?: number;
     label?: string; labelClass?: string; labelStyle?: import("nsh").Style;
@@ -1942,7 +1951,7 @@ declare module "nsh/base" {
     focus(): void;
   }
   export type EditorStyles = Partial<Record<"content" | "unnecessaryText" | "deprecatedText" | "gutter" |
-    "whitespace" | "caret" | "definitionLink" | "foldMarker" | "foldPlaceholder" | "lineNumber" | "activeLineNumber" | "activeLine" | "indentGuide", import("nsh").TextStyle>>;
+    "overviewRuler" | "whitespace" | "caret" | "definitionLink" | "foldMarker" | "foldPlaceholder" | "lineNumber" | "activeLineNumber" | "activeLine" | "indentGuide", import("nsh").TextStyle>>;
   export type EditorClasses = Partial<Record<keyof EditorStyles,string>>;
   export type EditorBlockPlacement = "above" | "below";
   export interface EditorBlock {
@@ -1989,6 +1998,8 @@ declare module "nsh/base" {
     folding?: boolean;
     foldRanges?: EditorFoldRange[] | null;
     onFoldChange?: (event: {folds: EditorFoldRange[]}) => void;
+    gutterDecorationsWidth?: number;
+    scrollbarInset?: Partial<Record<"top"|"right"|"bottom"|"left",number>>;
     showWhitespaces?: boolean;
     indentGuides?: boolean;
     activeLine?: boolean;

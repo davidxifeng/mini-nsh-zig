@@ -285,6 +285,7 @@ const macos_c = struct {
     extern fn macos_editor_flush(surface: *NshMacSurface) void;
     extern fn macos_editor_update(surface: *NshMacSurface, id: u32, value: bool, src: [*]const u8, len: usize) void;
     extern fn macos_find_test_editor(surface: *NshMacSurface, text: ?[*]const u8, len: usize, overlay: bool, label: ?[*:0]const u8, showing: ?[*:0]const u8) u32;
+    extern fn macos_editor_parts(surface: *NshMacSurface, id: u32, out: *[8]f32) bool;
     extern fn macos_editor_text(surface: *NshMacSurface, id: u32, src: [*]const u8, len: usize, trim: bool, span: bool) bool;
     extern fn macos_test_editor(surface: *NshMacSurface, id: u32, src: [*]const u8, len: usize) bool;
     extern fn macos_view_set_input_value(surface: *NshMacSurface, node_id: u32, text: ?[*]const u8, len: usize) void;
@@ -1482,6 +1483,14 @@ pub const MacosBackend = struct {
 
     export fn nsh_choice_key(links: *const ops.ChoiceLinks, id: u32, key: u8, rtl: u8) u32 {
         return links.target(id, key, rtl != 0);
+    }
+
+    pub const EditorParts = struct { gutter: core.mount.Rect, inset: core.scroll.Insets };
+
+    pub fn editorParts(self: *MacosBackend, id: u32) !EditorParts {
+        var data: [8]f32 = undefined;
+        if (!macos_c.macos_editor_parts(self.surface, id, &data)) return error.ExpectedEditor;
+        return .{ .gutter = .{ .x = data[0], .y = data[1], .w = data[2], .h = data[3] }, .inset = .{ .top = data[4], .right = data[5], .bottom = data[6], .left = data[7] } };
     }
 
     pub fn editorText(self: *MacosBackend, id: u32, text: []const u8, trim: bool, span: bool) bool {

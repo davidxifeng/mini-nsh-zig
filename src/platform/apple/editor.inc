@@ -1,6 +1,6 @@
 // A single TextKit store per editor. Ordinary typing sends a UTF-16 range
 // and its replacement. Marked text stays local to AppKit until committed.
-@class NshCompletionList, NshSyntaxSession, NshGutter;
+@class NshCompletionList, NshSyntaxSession, NshGutter, NshOverview;
 typedef struct { double scroll, viewport, at, size; } NshEditorAxis;
 extern double nsh_editor_past_end(int64_t,double,double);
 extern double nsh_editor_reveal_y(NshEditorAxis,double,int64_t,bool);
@@ -16,6 +16,12 @@ extern bool nsh_lines_edit(NshLines *,NSUInteger,NSUInteger,const unichar *,NSUI
 @property(nonatomic,weak) NshHostView *host;
 @property(nonatomic) NshLines *lines;
 @property(nonatomic,strong) NshGutter *gutter;
+@property(nonatomic,strong) NSClipView *gutterClip;
+@property(nonatomic,strong) NshOverview *overview;
+@property(nonatomic,copy) NSArray *edgeMarks, *stripPaths;
+@property(nonatomic) CGFloat digitWidth, stripWidth;
+@property(nonatomic) BOOL hasStrip, hasOverview;
+@property(nonatomic) NSEdgeInsets barInsets;
 @property(nonatomic) BOOL numbers, guides, highlightRow, whitespaces;
 @property(nonatomic) NSUInteger tabSize;
 @property(nonatomic) BOOL pairs, closerIndent, pasting;
@@ -150,11 +156,31 @@ static NSRange editor_range(NSArray *pair, NSUInteger length) {
 - (void)scrollWheel:(NSEvent *)event { [self.editor.enclosingScrollView scrollWheel:event]; }
 @end
 
+@interface NshOverview : NSView
+@property(nonatomic,copy) NSArray *paths;
+@property(nonatomic,strong) NSColor *background;
+@end
+static void editor_fill_paths(NSArray *paths) {
+    for (NSArray *entry in paths) {
+        [entry[0] setFill];
+        [(NSBezierPath *)entry[1] fill];
+    }
+}
+@implementation NshOverview
+- (BOOL)isFlipped { return YES; }
+- (NSView *)hitTest:(NSPoint)point { return nil; }
+- (void)drawRect:(NSRect)dirty {
+    if (self.background) { [self.background setFill]; NSRectFill(dirty); }
+    editor_fill_paths(self.paths);
+}
+@end
+
 #include "editor_layout.inc"
 
 @implementation NshEditor
 #include "editor_annotations.inc"
 #include "editor_lines.inc"
+#include "editor_marks.inc"
 #include "editor_blocks.inc"
 #include "editor_folds.inc"
 #include "editor_pointer.inc"
@@ -538,6 +564,7 @@ static NSRange editor_range(NSArray *pair, NSUInteger length) {
     self.textContainer.containerSize = NSMakeSize(self.wrapLines ? MAX(1,area.width-2*self.textContainerInset.width) : CGFLOAT_MAX,CGFLOAT_MAX);
 }
 - (void)scrolled:(NSNotification *)note {
+    [self syncGutter];
     [self endHover];
     [self.gutter setNeedsDisplay:YES];
     if (!self.needsMetrics && !self.applying) {
@@ -680,7 +707,7 @@ static NSRange editor_range(NSArray *pair, NSUInteger length) {
     if (!self.host) return;
     NSScrollView *scroll = self.enclosingScrollView;
     NSClipView *clip = scroll.contentView;
-    if (self.needsMetrics && (self.numbers || self.folding) && self.host.bounds.size.width > [self gutterWidth] &&
+    if (self.needsMetrics && self.host.bounds.size.width > [self gutterWidth] &&
         self.gutter.frame.size.width != [self gutterWidth]) [self layoutEditor];
     if (self.needsMetrics && clip.bounds.size.width > 0) {
         NSLayoutManager *manager = self.layoutManager;
@@ -698,6 +725,9 @@ static NSRange editor_range(NSArray *pair, NSUInteger length) {
         CGFloat beyond = nsh_editor_past_end(self.pastEnd,area.height,self.defaultParagraphStyle.minimumLineHeight);
         [self setFrameSize:NSMakeSize(width,MAX(area.height,self.naturalHeight+2*self.textContainerInset.height+beyond))];
         if (!NSEqualPoints(self.frame.origin,NSZeroPoint)) [self setFrameOrigin:NSZeroPoint];
+        [self.gutter setFrameSize:NSMakeSize(self.gutterClip.frame.size.width,self.frame.size.height)];
+        [self syncGutter];
+        if (self.edgeMarks.count) [self layoutMarks];
     }
     // Insets or a resize can leave a short document at a negative origin.
     // Clamp only during layout, preserving normal trackpad overscroll.
@@ -764,20 +794,17 @@ static NSRange editor_range(NSArray *pair, NSUInteger length) {
     typesetter.baseline = [self.layoutManager defaultBaselineOffsetForFont:font]+typesetter.rowHeight-natural;
     self.folding = [spec[@"folding"] boolValue];
     if (!self.folding && self.hiddenRows.count) [self showFolds:@[]];
+    self.digitWidth = [spec[@"digit"] doubleValue];
+    self.stripWidth = MAX(0,[spec[@"strip"] doubleValue]);
+    NSDictionary *bar=[spec[@"inset"] isKindOfClass:NSDictionary.class] ? spec[@"inset"] : nil;
+    self.barInsets=NSEdgeInsetsMake(MAX(0,[bar[@"top"] doubleValue]),MAX(0,[bar[@"left"] doubleValue]),
+                                    MAX(0,[bar[@"bottom"] doubleValue]),MAX(0,[bar[@"right"] doubleValue]));
     self.whitespaces = [spec[@"whitespaces"] boolValue];
     self.numbers = [spec[@"numbers"] boolValue];
     self.guides = [spec[@"guides"] boolValue];
     self.highlightRow = [spec[@"highlightRow"] boolValue];
     self.parts = spec[@"parts"];
-    if (self.numbers || self.guides || self.highlightRow || self.folding || [spec[@"hasBlocks"] boolValue]) {
-        if (!self.lines) {
-            self.lines = nsh_lines_create();
-            [self indexRange:NSMakeRange(0,self.string.length) removed:0];
-        }
-    } else {
-        nsh_lines_free(self.lines);
-        self.lines = NULL;
-    }
+    [self updateLineIndex:[spec[@"hasBlocks"] boolValue]];
     self.textContainerInset = NSMakeSize([spec[@"padX"] doubleValue],[spec[@"padY"] doubleValue]);
     NSColor *ink = editor_color(spec[@"color"]) ?: NSColor.textColor;
     NSDictionary *old = self.baseAttributes;
@@ -816,6 +843,7 @@ static NSRange editor_range(NSArray *pair, NSUInteger length) {
     if (cmd[@"link"]) [self presentLink:cmd[@"link"]];
     if (cmd[@"config"]) [self configure:cmd[@"config"]];
     if (cmd[@"blocks"]) [self setBlocks:cmd[@"blocks"]];
+    if (cmd[@"edgeMarks"]) [self setMarks:cmd[@"edgeMarks"]];
     if (cmd[@"foldStarts"]) {
         NSMutableIndexSet *starts = nil;
         if ([cmd[@"foldStarts"] isKindOfClass:NSArray.class]) {
@@ -1180,7 +1208,21 @@ static BOOL editor_part(NshEditor *v,NSString *text,BOOL tap) {
         if (first && row+1==(NSUInteger)text.integerValue)
             y=[v convertPoint:NSMakePoint(0,NSMidY(line)) toView:v.gutter].y;
     }];
-    return y>=0 && (!tap || [v clickGutter:NSMakePoint(2,y)]);
+    return y>=0 && (!tap || [v clickGutter:NSMakePoint(v.numberX,y)]);
+}
+// The shared scripts refer to the editor's two scroll axes separately.
+// AppKit owns both axes in one scroll view, beside a vertical gutter clip.
+bool macos_editor_parts(NshMacSurface *s,uint32_t id,float *out) {
+    if (!s || !s->offscreen) return false;
+    NshEditor *v=s->views[@(id)].editor;
+    NSScrollView *scroll=v.enclosingScrollView;
+    if (!scroll) return false;
+    NSRect gutter=v.gutterClip.hidden ? NSZeroRect : v.gutter.frame;
+    NSEdgeInsets bar=scroll.scrollerInsets;
+    out[0]=gutter.origin.x; out[1]=gutter.origin.y;
+    out[2]=gutter.size.width; out[3]=gutter.size.height;
+    out[4]=bar.top; out[5]=bar.right; out[6]=bar.bottom; out[7]=bar.left;
+    return true;
 }
 bool macos_editor_text(NshMacSurface *s, uint32_t node_id, const char *bytes, size_t len, bool trim, bool span) {
     if (!s || !s->offscreen) return false;
@@ -1221,6 +1263,10 @@ bool macos_test_editor(NshMacSurface *s, uint32_t node_id, const char *bytes, si
             } else return false;
         }
         return !s->window.isKeyWindow;
+    }
+    if (cmd.count==1 && cmd[@"edgePaths"]) {
+        NSArray *p=cmd[@"edgePaths"];
+        return [p isEqual:@[@(v.stripPaths.count),@(v.overview.paths.count),@(v.overview.frame.size.width)]];
     }
     if (cmd.count==1 && cmd[@"multiline"]) return [cmd[@"multiline"] isEqual:@(v.textContainer.maximumNumberOfLines != 1)];
     if (cmd.count==1 && cmd[@"caret"]) return [cmd[@"caret"] isEqual:@(v.nativeCaret)];
@@ -1341,8 +1387,8 @@ bool macos_test_editor(NshMacSurface *s, uint32_t node_id, const char *bytes, si
     }
     if (cmd[@"simpleRows"] && [cmd[@"simpleRows"] boolValue] != (((NshEditorTypesetter *)v.layoutManager.typesetter).simpleRows > 0))
         return false;
-    if (cmd[@"numberY"] && (!v.numbers || ![v clickGutter:NSMakePoint(2,[cmd[@"numberY"] doubleValue])])) return false;
-    if (cmd[@"gutterY"] && ![v clickGutter:NSMakePoint(v.gutter.bounds.size.width-8,[cmd[@"gutterY"] doubleValue])]) return false;
+    if (cmd[@"numberY"] && (!v.numbers || ![v clickGutter:NSMakePoint(v.numberX,v.gutterClip.bounds.origin.y+[cmd[@"numberY"] doubleValue])])) return false;
+    if (cmd[@"gutterY"] && ![v clickGutter:NSMakePoint(v.gutter.bounds.size.width-8,v.gutterClip.bounds.origin.y+[cmd[@"gutterY"] doubleValue])]) return false;
     if (cmd[@"lines"] || cmd[@"guides"] || cmd[@"activeLines"]) {
         NSMutableArray *lines = [NSMutableArray array], *guides = [NSMutableArray array], *activeRows = [NSMutableArray array];
         [v visitRows:v.visibleRect block:^(NSUInteger row,NSRect line,BOOL first,BOOL active) {

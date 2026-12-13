@@ -166,8 +166,8 @@ export fn nsh_scroll_to(userdata: ?*anyopaque, id: u32, mode: u8, index: u32, po
 }
 
 // Share the host's utility parser and theme dependencies with TextKit.
-// Only fields used for inline text / badges cross this boundary.
-export fn nsh_editor_style(userdata: ?*anyopaque, bytes: [*]const u8, len: usize, colors: *[2]u32, metrics: *[4]f32) u8 {
+// Only fields used for editor parts, inline text and badges cross this boundary.
+export fn nsh_editor_style(userdata: ?*anyopaque, bytes: [*]const u8, len: usize, colors: *[2]u32, metrics: *[5]f32) u8 {
     const rt = QuickJsRuntime.fromPtr(userdata);
     const parsed = core.tailwind.parseWithTheme(bytes[0..len], &rt.core.theme);
     if (parsed.uses_theme) {
@@ -184,7 +184,7 @@ export fn nsh_editor_style(userdata: ?*anyopaque, bytes: [*]const u8, len: usize
         colors[i] = rgba;
         mask |= @as(u8, 1) << @intCast(i);
     }
-    metrics.* = .{ style.padding.left, style.padding.top, style.corner_radius, @floatFromInt(@intFromBool(style.font_bold)) };
+    metrics.* = .{ style.padding.left, style.padding.top, style.corner_radius, @floatFromInt(@intFromBool(style.font_bold)), if (style.width == .px) style.width.px else 0 };
     return mask;
 }
 
