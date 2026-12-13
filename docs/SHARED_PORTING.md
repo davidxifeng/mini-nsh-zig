@@ -529,3 +529,7 @@ Use diff/patch.rs and files.rs as the reference. Parse file metadata, header cou
 ### Wrapped DiffView rows
 
 Apply diff/geometry.rs and controller.rs::wrap_columns to the text area after gutters and padding. Zig computes the width and sparse break and tab maps once per side and column count. ASCII lines avoid segmentation. For non-ASCII lines use the reference's Unicode width and break libraries and reuse one scratch buffer for clusters. A split pair takes the taller side, inline attributes are split in UTF-16 coordinates and following headers and hunk bounds use the updated offsets. The 195 Zig tests and both full DiffView scripts passed (76 steps, 53 assertions per loader).
+
+### Terminal emulator
+
+Follow term/vt.rs. Keep the vte 0.15 streaming parser behind a narrow adapter. Zig owns the grid, palette, main and alternate buffers, scroll margins, cursor and history ring. When the ring fills, recycle cells and rotate row descriptors. A feed queues replies, bells and titles in order, with no call into application code from the parser. The view runs no subprocess. One grid is limited to 16,777,216 cells as a guard against pathological layout sizes. Tests cover split UTF-8 and control sequences, indexed and RGB colors, history reuse, screen switches, resize, scroll regions and editing across both halves of a wide cell. All 199 Zig tests passed. Before this addition the 206 isolated scripts passed both loaders with 4,240 assertions each, along with the M3 gate and controls.

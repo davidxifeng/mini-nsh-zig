@@ -482,3 +482,6 @@ mod font_bridge;
 
 #[cfg(target_os = "macos")]
 mod i18n;
+
+#[cfg(target_os = "macos")]
+mod vt_bridge;
