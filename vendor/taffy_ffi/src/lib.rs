@@ -472,6 +472,9 @@ mod html_bridge;
 mod editor_search;
 
 #[cfg(target_os = "macos")]
+mod diff_bridge;
+
+#[cfg(target_os = "macos")]
 mod syntax;
 
 #[cfg(target_os = "macos")]

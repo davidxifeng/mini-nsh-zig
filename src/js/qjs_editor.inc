@@ -94,3 +94,31 @@ static JSValue js_editor_style(JSContext *ctx, JSValue self, int argc, JSValue *
         if (metrics[i]) JS_SetPropertyStr(ctx,obj,names[i],JS_NewFloat64(ctx,metrics[i]));
     return obj;
 }
+
+#if TARGET_OS_OSX
+typedef struct { JSContext *ctx; JSValue value; } DiffRanges;
+extern bool nsh_diff_ranges(const char *,size_t,const char *,size_t,uint32_t,DiffRanges *,
+                            void (*)(DiffRanges *,const uint32_t *,size_t));
+static void diff_result(DiffRanges *dest,const uint32_t *data,size_t count) {
+    dest->value=JS_NewArrayBufferCopy(dest->ctx,(const uint8_t *)data,count*sizeof(uint32_t));
+}
+#endif
+static JSValue js_diff_ranges(JSContext *ctx,JSValue self,int argc,JSValue *argv) {
+#if TARGET_OS_OSX
+    uint32_t mode;
+    if (argc<3 || !JS_IsString(argv[0]) || !JS_IsString(argv[1]))
+        return JS_ThrowTypeError(ctx,"expected two diff inputs");
+    if (JS_ToUint32(ctx,&mode,argv[2])) return JS_EXCEPTION;
+    size_t n=0,m=0;
+    const char *before=JS_ToCStringLen(ctx,&n,argv[0]);
+    const char *after=before ? JS_ToCStringLen(ctx,&m,argv[1]) : NULL;
+    DiffRanges dest={ctx,JS_UNDEFINED};
+    bool ok=after && nsh_diff_ranges(before,n,after,m,mode,&dest,diff_result);
+    JS_FreeCString(ctx,before);
+    JS_FreeCString(ctx,after);
+    if (ok) return dest.value;
+    return JS_HasException(ctx) ? JS_EXCEPTION : JS_ThrowTypeError(ctx,"invalid diff input");
+#else
+    return JS_ThrowInternalError(ctx,"diff requires macOS");
+#endif
+}

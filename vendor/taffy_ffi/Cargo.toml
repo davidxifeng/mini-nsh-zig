@@ -13,6 +13,9 @@ taffy = { version = "0.16.1", default-features = false, features = ["std", "taff
 
 # Keep one Rust archive (one copy of std) for the macOS host.
 [target.'cfg(target_os = "macos")'.dependencies]
+# The same line and intra-line diff engines as nsh-base.
+imara-diff = { version = "=0.2.0", default-features = false }
+unicode-segmentation = "=1.13.3"
 markdown = "=1.0.0"
 html5ever = "=0.27.0"
 markup5ever_rcdom = "=0.3.0"

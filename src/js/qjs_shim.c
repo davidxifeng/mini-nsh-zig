@@ -4337,6 +4337,7 @@ static const JSCFunctionListEntry nsh_rt_module_funcs[] = {
     JS_CFUNC_DEF("inlineSpan", 1, js_inline_span),
     JS_CFUNC_DEF("parseMarkdown", 2, js_parse_markdown),
     JS_CFUNC_DEF("documentSize", 1, js_document_size),
+    JS_CFUNC_DEF("diffRanges", 3, js_diff_ranges),
     JS_CFUNC_DEF("editorSearch", 3, js_editor_search),
     JS_CFUNC_DEF("editorStyle", 1, js_editor_style),
     JS_CFUNC_DEF("editorUpdate", 2, js_editor_update),
