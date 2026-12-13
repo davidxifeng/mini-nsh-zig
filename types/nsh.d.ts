@@ -2120,6 +2120,18 @@ declare module "nsh/base" {
   export type TimePrecision = "minute" | "second";
   export type HourCycle = "h12" | "h23";
   export type TimeSegment = "hour" | "minute" | "second" | "period";
+  export type PaginationItemKind = "previous" | "next" | "page" | "ellipsis";
+  export interface PaginationItemState {
+    kind:PaginationItemKind; page:number; start?:number; end?:number; current:boolean; disabled:boolean;
+  }
+  export interface PaginationProps extends Omit<ControlProps,"onChange"> {
+    page:number; totalPages:number; visiblePages?:number; compact?:boolean;
+    previousAccessibilityLabel?:string; nextAccessibilityLabel?:string;
+    itemClass?:string; itemStyle?:import("nsh").StyleProp;
+    renderItem?:(item:PaginationItemState)=>JSX.Element;
+    onChange?:(event:{page:number})=>void;
+  }
+  export function Pagination(props:PaginationProps): JSX.Element;
   export type OtpInputValidationType = "numeric" | "alphanumeric";
   export interface OtpInputCompleteEvent { value:string }
   export interface OtpInputRef extends NodeRef { focus():void }
@@ -2131,7 +2143,7 @@ declare module "nsh/base" {
     caretClass?:string; caretStyle?:import("nsh").StyleProp;
     onChange?:(event:{value:string})=>void;
     onComplete?:(event:OtpInputCompleteEvent)=>void;
-    ref?:OtpInputRef | import("nsh").Signal<OtpInputRef | null> | import("nsh").Signal<OtpInputRef | undefined> | ((ref:OtpInputRef)=>void);
+    ref?:import("nsh").Ref<OtpInputRef>;
   }
   export function OtpInput(props:OtpInputProps): JSX.Element;
   export interface TimeFieldSegmentEntry { segment:TimeSegment; value:number; label:string }

@@ -2244,6 +2244,21 @@ static JSValue js_table_width(JSContext *ctx, JSValue self, int argc, JSValue *a
 }
 
 // Buffer layout matches resizable.Panel, owned by JS for the gesture.
+extern int32_t nsh_page_slots(uint32_t *, size_t, uint32_t, uint32_t, uint32_t);
+static JSValue js_page_slots(JSContext *ctx, JSValue self, int argc, JSValue *argv) {
+    uint32_t page, total, visible;
+    if (argc != 4 || JS_ToUint32(ctx,&page,argv[1]) || JS_ToUint32(ctx,&total,argv[2]) || JS_ToUint32(ctx,&visible,argv[3]))
+        return JS_ThrowTypeError(ctx,"expected page buffer, current page, total and visible pages");
+    size_t len;
+    uint8_t *data = JS_GetArrayBuffer(ctx,&len,argv[0]);
+    if (!data) return JS_EXCEPTION;
+    if (len > 4098*sizeof(uint32_t) || (uintptr_t)data%_Alignof(uint32_t))
+        return JS_ThrowRangeError(ctx,"invalid page buffer");
+    int32_t n = nsh_page_slots((uint32_t *)data,len/sizeof(uint32_t),page,total,visible);
+    if (n < 0) return JS_ThrowRangeError(ctx,"too few pagination slots");
+    return JS_NewInt32(ctx,n);
+}
+
 extern const char *nsh_otp_edit(const char *, size_t, const char *, size_t, uint32_t, bool, char *, size_t *);
 static JSValue js_otp_edit(JSContext *ctx, JSValue self, int argc, JSValue *argv) {
     uint32_t limit;
@@ -4271,6 +4286,7 @@ static const JSCFunctionListEntry nsh_rt_module_funcs[] = {
     JS_CFUNC_DEF("tableAxis", 2, js_table_axis),
     JS_CFUNC_DEF("tableWidth", 3, js_table_width),
     JS_CFUNC_DEF("navigationShader", 4, js_navigation_shader),
+    JS_CFUNC_DEF("pageSlots", 4, js_page_slots),
     JS_CFUNC_DEF("otpEdit", 4, js_otp_edit),
     JS_CFUNC_DEF("sheetSettle", 5, js_sheet_settle),
     JS_CFUNC_DEF("resizePanels", 3, js_resize_panels),

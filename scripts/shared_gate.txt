@@ -38,6 +38,7 @@ base/base-nav-stack
 base/base-nav-stack-change
 base/base-nav-transition
 base/base-otp-input
+base/base-pagination
 base/base-popups
 base/base-progress
 base/base-radio

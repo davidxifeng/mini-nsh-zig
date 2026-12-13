@@ -500,6 +500,10 @@ export fn nsh_table_width(userdata: ?*anyopaque, text: [*]const u8, len: usize, 
     return metrics.measure(text[0..len], &.{}, font, false, .{ .mono = @intFromBool(mono), .lines = 1 }, null).w;
 }
 
+export fn nsh_page_slots(data: [*]u32, len: usize, page: u32, total: u32, visible: u32) i32 {
+    return @intCast(core.pagination.fill(data[0..len], page, total, visible) orelse return -1);
+}
+
 export fn nsh_otp_edit(before: [*]const u8, n: usize, after: [*]const u8, m: usize, limit: u32, alpha: bool, storage: [*]u8, size: *usize) ?[*]const u8 {
     const result = core.otp.edit(before[0..n], after[0..m], limit, alpha, storage[0 .. n + @min(m, limit)]) orelse return null;
     size.* = result.len;

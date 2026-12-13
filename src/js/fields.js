@@ -1,5 +1,16 @@
 import { Animated } from "nsh";
-import { otpEdit } from "nsh:rt";
+import { otpEdit, pageSlots } from "nsh:rt";
+
+function bindFieldText(text,props,prefix) {
+  const cls = prefix+"Class", style = prefix+"Style";
+  if (cls in props) bindProp(text,"class",() => (props[cls]??"").split(/\s+/).filter(t=>/^(text-|font-|leading-|tracking-)/.test(t)).join(" "));
+  if (style in props) bindProp(text,"style",() => {
+    const src = flattenStyle(props[style])??{}, out = {};
+    for (const k of ["color","fontSize","fontFamily","fontWeight","fontStyle","letterSpacing","lineHeight","textAlign"])
+      if (k in src) out[k] = src[k];
+    return out;
+  });
+}
 
 // A single field owns selection, autofill and accessibility. Its last
 // accepted edit can be ahead of the code the app is currently showing.
@@ -56,13 +67,7 @@ export function OtpInput(props) {
     cond(item,filled,() => {
       const text = createText();
       effect(() => setText(text,props.masked ? "•" : digit() ?? ""));
-      if ("cellClass" in props) bindProp(text,"class",() => (props.cellClass??"").split(/\s+/).filter(t=>/^(text-|font-|leading-|tracking-)/.test(t)).join(" "));
-      if ("cellStyle" in props) bindProp(text,"style",() => {
-        const src = flattenStyle(props.cellStyle)??{}, out = {};
-        for (const k of ["color","fontSize","fontFamily","fontWeight","fontStyle","letterSpacing","lineHeight","textAlign"])
-          if (k in src) out[k] = src[k];
-        return out;
-      });
+      bindFieldText(text,props,"cell");
       insert(item,text);
     });
     cond(item,() => !filled() && active()===i,() => {
@@ -139,5 +144,95 @@ export function OtpInput(props) {
     if (props.disabled && focused.peek()) untracked(() => { input?.blur(); blur(); });
   });
   optionRef(node,props.ref,{focus(){if (!props.disabled) input?.focus();}});
+  return node;
+}
+
+// Reuse the numbered places when the page moves. Only a custom renderer
+// that received a different state needs a fresh owner.
+export function Pagination(props) {
+  const node = root(props,null,() => ({flexDirection:"row",...flattenStyle(props.style)}));
+  prop(node,"role","navigation");
+  const positive = n => Math.min(0xffffffff,Math.max(1,Math.trunc(n)||1));
+  const total = computed(() => positive(props.totalPages));
+  const current = computed(() => Math.min(total(),positive(props.page)));
+  const visible = computed(() => Math.max(5,positive(props.visiblePages)));
+  const places = computed(() => {
+    const n = total()<=1 ? 0 : Math.min(total(),visible()+2);
+    if (n>4098) throw RangeError("too many visible pagination items");
+    return Array.from({length:n},(_,i)=>i);
+  });
+  const table = computed(() => {
+    if (props.compact || !places().length) return null;
+    const out = new Uint32Array(places().length);
+    return out.subarray(0,pageSlots(out.buffer,current(),total(),visible()));
+  });
+  let focused;
+  const follow = signal(null);
+  effect(() => {
+    const from = current(), pending = follow.peek();
+    if (pending && pending.from!==from && pending.page!==from) follow.set(null);
+  });
+  function item(kind,at) {
+    const box = createView();
+    const page = kind==="page", gap = kind==="ellipsis", previous = kind==="previous";
+    const step = !page && !gap;
+    const label = () => previous ? props.previousAccessibilityLabel : props.nextAccessibilityLabel;
+    const number = computed(() => step ? (previous ? Math.max(1,current()-1) : Math.min(total(),current()+1)) : table()?.[at]);
+    const shown = computed(() => step || (gap ? number()===0 : !!number()));
+    const selected = computed(() => page && number()===current());
+    const disabled = computed(() => !!props.disabled || (step && number()===current()));
+    if ("itemClass" in props) bindProp(box,"class",() => shown() ? props.itemClass : "");
+    bindProp(box,"style",() => shown() ? props.itemStyle : {display:"none"});
+    if (!gap) {
+      prop(box,"role","button");
+      if (step) bindProp(box,"accessibilityLabel",label);
+      bindProp(box,"disabled",disabled);
+      if (page) {
+        bindProp(box,"accessibilityState",()=>selected()?{selected:true,current:"page"}:{});
+        effect(() => {
+          const pending = follow();
+          if (!pending || !shown() || number()!==pending.page || current()!==pending.page) return;
+          follow.set(null);
+          if (focused && focused!==box) prop(box,"__focus",true);
+        });
+      }
+      prop(box,"onFocus",()=>{focused=box;});
+      prop(box,"onBlur",()=>{if (focused===box) focused=undefined;});
+      cleanup(()=>{if (focused===box) focused=undefined;});
+      prop(box,"onPress",() => {
+        const target = number();
+        if (!shown() || disabled() || target===current()) return;
+        if (focused===box && (page || target===1 || target===total()))
+          follow.set({from:current(),page:target});
+        props.onChange?.({page:target});
+      });
+    } else bindProp(box,"__dataFlags",() => disabled()?1024:0);
+    if ("renderItem" in props) {
+      each(box,() => {
+        if (!shown()) return [];
+        const state = {kind,page:number(),current:selected(),disabled:disabled()};
+        if (gap) {
+          state.start = state.page = table()[at-1]+1;
+          state.end = table()[at+1];
+        }
+        return [state];
+      }, s => [s.page,s.end,s.disabled,s.current].join("/"), s => props.renderItem(s));
+    } else {
+      const text = createText();
+      bindFieldText(text,props,"item");
+      effect(() => setText(text,!shown() ? "" : gap ? "…" : page ? String(number()) : label() ?? (previous?"‹":"›")));
+      insert(box,text);
+    }
+    return box;
+  }
+  insert(node,item("previous"));
+  each(node,places,i=>i,i=>{
+    const slot = element("region");
+    insert(slot,item("page",i));
+    if (i) insert(slot,item("ellipsis",i));
+    return slot;
+  });
+  content(node,props.children);
+  insert(node,item("next"));
   return node;
 }

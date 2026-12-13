@@ -699,7 +699,7 @@ pub const Core = struct {
     fn variantState(node: *const Node) u64 {
         const bit = tailwind.Variant.bit;
         var flags: u64 = node.sibling_flags | (@as(u64, node.data_flags & 255) * bit(.@"data-range-start"));
-        if (node.interaction.disabled or node.access.state & 4 != 0) flags |= bit(.disabled);
+        if (node.interaction.disabled or node.access.state & 4 != 0 or node.data_flags & 1024 != 0) flags |= bit(.disabled);
         if (node.interaction.hovered) flags |= bit(.hover);
         if (node.interaction.active) flags |= bit(.active);
         if (node.data_flags & 512 != 0) flags |= bit(.@"data-filled");

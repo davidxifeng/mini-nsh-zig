@@ -721,6 +721,15 @@ run_case tests/compat/DeviceGeometry.tsx --viewport 599x600 --expect-text 'compa
   --resize 550x610 --pixel-ratio 2 --expect-text 'compact regular 2' --resize 600x599 \
   --expect-text 'regular compact 2' --press Read --expect-text '2 horizontal changes'
 run_case tests/compat/PlatformModules.tsx --viewport 200x180 --expect-absent accessory --expect-frame "after 0 30 200 25"
+run_case tests/compat/Pagination.tsx --expect-text 4294967295 \
+  --expect-accessibility 'parent:text:"5" {"role":"AXButton","selected":true}' \
+  --expect-prop 'parent:text:"5" accessibilityState.current page' --press 5 --expect-text "Visits 0 last 0" \
+  --focus-id 'parent:text:"6"' --press 6 --expect-text 'Visits 1 last 6' \
+  --expect-no-prop 'parent:text:"5" accessibilityState.current' --expect-prop 'parent:text:"6" accessibilityState.current page' \
+  --expect-style 'parent:text:"6" opacity 0.5' --expect-accessibility 'parent:text:"5" {"selected":false}' \
+  --press 4294967295 --expect-text 'Visits 2 last 4294967295' --expect-text 4294967293 --expect-absent 6 \
+  --press-id one --expect-absent 4294967295 --expect-absent 1 \
+  --expect-accessibility 'label:Back {"enabled":false}' --expect-accessibility 'label:Forward {"enabled":false}'
 run_case tests/compat/Otp.tsx --press-id focus --expect-text 'Focus +.' \
   --type-id 'label:Passcode ａb!' --expect-input 'label:Passcode AB' \
   --press-id echo --expect-input 'label:Passcode AB' --type-id 'label:Passcode １' --expect-input 'label:Passcode AB1' \

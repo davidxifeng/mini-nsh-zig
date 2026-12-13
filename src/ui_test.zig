@@ -695,8 +695,9 @@ pub const Plan = struct {
             }
             if (step == .expect_accessibility) {
                 const surface = native orelse return error.OffscreenRequired;
-                const name, const json = std.mem.cut(u8, label, " ") orelse return error.InvalidSelector;
-                const id = try find(&eng.core, name, false, true) orelse return error.TestTargetMissing;
+                const end = try selectorEnd(label);
+                const json = label[end + 1 ..];
+                const id = try visualTarget(&eng.core, label[0..end]);
                 if (!surface.testAccessibility(id, json)) {
                     std.debug.print("[test] accessibility mismatch for {s}\n", .{label});
                     return error.AccessibilityMismatch;
@@ -2189,6 +2190,7 @@ fn viewField(tree: *const core.Core, surface: *macos.MacosBackend, id: ops.NodeI
         };
     }
     var out = std.Io.Writer.fixed(buf);
+    if (eq(u8, name, "accessibilityState.current")) return if (ax.state & 64 != 0) "page" else "unset";
     if (eq(u8, name, "accessibilityState.invalid")) return if (ax.state & 8 != 0) "true" else "false";
     if (eq(u8, name, "accessibilityState")) {
         if (ax.state & 4 != 0 or n.interaction.disabled) try out.writeAll("disabled=true ");
@@ -2205,8 +2207,7 @@ fn viewField(tree: *const core.Core, surface: *macos.MacosBackend, id: ops.NodeI
         if (ax.details & 8 != 0) try out.writeAll("hasPopup=true ");
         // The shared script format omits pressed on toggle buttons.
         // The offscreen AX probe checks both pressed values separately.
-        // Invalid is exposed separately from the script's compact state list.
-        if (ax.state & 64 != 0) try out.writeAll("current=page ");
+        // Invalid and current are checked separately from the compact state list.
     } else if (eq(u8, name, "hitSlop")) {
         for (try surface.hitSlop(id), [_][]const u8{ "top", "right", "bottom", "left" }) |side, key| {
             if (side != 0) try out.print("{s}={d} ", .{ key, side });
