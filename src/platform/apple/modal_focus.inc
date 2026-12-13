@@ -8,6 +8,7 @@ static BOOL modal_button(NshHostView *v) {
 }
 
 typedef struct {
+    BOOL inDialog;
     __unsafe_unretained NshHostView *from, *first, *last, *before, *after;
 } NshFocusWalk;
 
@@ -17,7 +18,8 @@ static void modal_visit(NSView *view, NshFocusWalk *walk) {
         NshHostView *v = (NshHostView *)view;
         if (v.disabled) return;
         if (!NSIsEmptyRect(v.bounds) && v.access.focusable != 2 && !(v.access.state & NshAxDisabled) &&
-            (v.access.focusable == 1 || v.textField || v.links.entry || v.isSliderThumb || modal_button(v))) {
+            (v.access.focusable == 1 || v.textField || v.links.entry || v.isSliderThumb ||
+             (walk->inDialog ? modal_button(v) : (!v.choice && v.acceptsFirstResponder)))) {
             if (!walk->first) walk->first = v;
             if (v == walk->from) walk->before = walk->last;
             if (walk->last == walk->from && walk->from) walk->after = v;
@@ -30,7 +32,7 @@ static void modal_visit(NSView *view, NshFocusWalk *walk) {
 
 static NshHostView *modal_stop(NshHostView *dialog, NshHostView *from, BOOL reverse) {
     if (!dialog) return nil;
-    NshFocusWalk walk = {.from = from};
+    NshFocusWalk walk = {.inDialog = is_dialog(dialog), .from = from};
     modal_visit(dialog, &walk);
     return reverse ? (walk.before ?: walk.last) : (walk.after ?: walk.first);
 }
@@ -73,8 +75,9 @@ uint8_t macos_test_covered(NshMacSurface *s, uint32_t node) {
 
 uint32_t macos_test_modal_stop(NshMacSurface *s, uint32_t root, uint32_t from, uint8_t reverse, uint8_t initial) {
     if (!s || !s->offscreen) return UINT32_MAX;
-    NshHostView *dialog = s->views[@(root)].activeDialog;
-    if (!dialog || (from && s->views[@(from)].window != dialog.window)) return UINT32_MAX;
-    if (initial && !dialog.autoFocus) return 0;
-    return modal_stop(dialog, s->views[@(from)], reverse).nodeId;
+    NshHostView *host = s->views[@(root)];
+    if (!host || (from && s->views[@(from)].window != host.window)) return UINT32_MAX;
+    if (initial && !host.activeDialog) return UINT32_MAX;
+    if (initial && !host.activeDialog.autoFocus) return 0;
+    return modal_stop(host.activeDialog ?: host, s->views[@(from)], reverse).nodeId;
 }

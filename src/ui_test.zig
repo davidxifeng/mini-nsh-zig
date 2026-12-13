@@ -153,6 +153,12 @@ pub const Plan = struct {
     pub fn backend(self: Plan, alloc: std.mem.Allocator, title: [*:0]const u8, width: f32, height: f32) !?*macos.MacosBackend {
         if (self.enabled() and self.screenshot == null and !self.smoke) {
             for (self.steps.items) |step| {
+                if (step == .key or step == .repeat_key) {
+                    const label = if (step == .key) step.key else step.repeat_key;
+                    const key = if (std.mem.lastIndexOfScalar(u8, label, ' ')) |i| label[i + 1 ..] else label;
+                    const stroke = core.keymap.Stroke.parse(key) catch continue;
+                    if (stroke.key == core.keymap.named("tab")) break;
+                }
                 if (step == .zoom_id or step == .file_drag or step == .show_menu_id or step == .expect_accessibility or step == .editor or step == .select_text or step == .expect_desktop or step == .desktop_event or step == .expect_menu or step == .choose_menu or step == .hover or step == .click or step == .click_id or step == .expect_drag or step == .expect_hit or step == .mouse or step == .touch or step == .adjust or step == .answer_alert or step == .await_alert or step == .expect_tab or step == .expect_dialog or step == .expect_layer or step == .sample_gpu) break;
             } else return null;
         }
@@ -382,9 +388,11 @@ pub const Plan = struct {
                 const stroke = try core.keymap.Stroke.parse(label);
                 var slider_id: ops.NodeId = 0;
                 var choice: ops.NodeId = 0;
+                var focused: ops.NodeId = 0;
                 for (eng.core.slots.items) |slot| {
                     const node = slot orelse continue;
                     if (!node.interaction.focused or eng.core.windowRoot(&node) != focus.root) continue;
+                    focused = node.id;
                     if (native) |surface| if (surface.focusCovered(node.id)) {
                         focus.covered = true;
                         break;
@@ -411,6 +419,19 @@ pub const Plan = struct {
                     0;
                 if (native) |surface| if (choice != 0 and !binding.consume and stroke.mods == 0) try surface.testChoice(choice, stroke.key, target);
                 if (binding.id != 0) _ = try eng.stepEvent(.{ .key_command = .{ .id = binding.id, .key = stroke.key } });
+                // Let pass-through callbacks settle before resolving the next mounted stop.
+                // Dispatch engine events only. Never ask AppKit to change the responder.
+                if (!binding.consume and stroke.key == core.keymap.named("tab") and (stroke.mods == 0 or stroke.mods == core.keymap.shift)) {
+                    const surface = native orelse return error.OffscreenRequired;
+                    if (eng.core.getNode(focused) == null) focused = 0;
+                    const next = surface.modalStop(root, focused, stroke.mods != 0, false);
+                    if (next == std.math.maxInt(u32)) return error.InvalidTab;
+                    if (next != focused) {
+                        if (focused != 0) _ = try eng.stepEvent(.{ .focus = .{ .id = focused, .focused = false } });
+                        if (next != 0 and eng.core.getNode(next) != null)
+                            _ = try eng.stepEvent(.{ .focus = .{ .id = next, .focused = true } });
+                    }
+                }
                 if (slider_id != 0 and !binding.consume and stroke.mods == 0)
                     _ = try eng.stepEvent(.{ .slider = .{ .id = slider_id, .input = .{ .phase = .key_end, .key = stroke.key } } });
                 if (target != 0 and eng.core.getNode(target) != null) {

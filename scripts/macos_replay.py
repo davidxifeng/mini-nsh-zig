@@ -1,4 +1,4 @@
-"""Replay the M0 Native Shell pilot in isolated, windowless VMs.
+"""Replay Native Shell macOS cases in isolated, windowless VMs.
 
 Like compat.sh's run_reference/run_case, mount a single case and pass its steps
 to the native UI test driver. Keep the project intact for TSX, then remove it
@@ -20,6 +20,10 @@ from upstream_cases import mac_inventory, revision, sha256
 REPO = Path(__file__).resolve().parents[1]
 PILOT = ("desktop/window-open", "desktop/window-element", "desktop/window-ref",
          "desktop/window-access", "desktop/launch-at-login", "macos/application-refused")
+FOCUS = ("desktop/home-dir-access", "macos/mod-keymap-pass", "macos/mod-keymap-focus",
+         "macos/mod-keymap-for-focus", "macos/mod-keymap-over-focused",
+         "macos/base-dialog-focus", "macos/base-sheet-focus")
+LINKED = PILOT + FOCUS
 LOADERS = ("tsx", "bytecode")
 ASSERTIONS = ("expect", "absent")
 
@@ -52,6 +56,8 @@ def translate(step):
         return "--expect-absent", value
     if op == "tap" and re.fullmatch(r"id:\S+", value):
         return "--press-id", value[3:]
+    if op == "key" and value:
+        return "--key", value
     if op == "wait" and value.isdigit():
         return "--advance-ms", value
     raise Unsupported(step)
@@ -65,9 +71,10 @@ def outcome(row, result):
     steps = row["steps"]
     log = result.stderr
     if result.returncode == 0:
-        marker = re.search(r"^\[headless\] initial_items=\d+ steps=(\d+) passed$", log, re.M)
-        if not marker or int(marker[1]) != len(steps):
+        marker = re.search(r"^\[(headless|offscreen)\] initial_items=\d+ steps=(\d+) passed$", log, re.M)
+        if not marker or int(marker[2]) != len(steps):
             raise ValueError("driver did not acknowledge the complete headless plan")
+        row["backend"] = marker[1]
         row["status"] = "pass"
         completed = len(steps)
     else:
@@ -186,7 +193,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=Path, default=REPO.parent / "native-shell")
     parser.add_argument("--bin", type=Path, default=REPO / "zig-out/bin/mini-nsh-zig")
-    parser.add_argument("--case", choices=PILOT)
+    select = parser.add_mutually_exclusive_group()
+    select.add_argument("--case", choices=LINKED)
+    select.add_argument("--suite", choices=("pilot", "linked"), default="linked")
     parser.add_argument("--loader", choices=LOADERS)
     parser.add_argument("--json", type=Path)
     parser.add_argument("--compare", type=Path, help="compare selected cases to an earlier JSON report")
@@ -194,7 +203,7 @@ def main():
     cases = args.root.resolve() / "tests/compat/cases"
     binary = args.bin.resolve(strict=True)
     suites = mac_inventory(cases)
-    selected = [args.case] if args.case else PILOT
+    selected = [args.case] if args.case else (PILOT if args.suite == "pilot" else LINKED)
     loaders = [args.loader] if args.loader else LOADERS
     report = dict(version=1, revision=revision(REPO), reference=revision(args.root),
                   platform=platform.platform(), machine=platform.machine(), command=sys.argv,

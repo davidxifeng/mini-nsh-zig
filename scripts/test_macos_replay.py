@@ -1,4 +1,4 @@
-"""Check the complete pilot, then prove two failures in private script copies."""
+"""Check all linked Mac cases, then prove two failures in private script copies."""
 import argparse
 from collections import Counter
 import json
@@ -8,21 +8,21 @@ import subprocess
 import sys
 import tempfile
 
-from macos_replay import LOADERS, PILOT, REPO
+from macos_replay import LOADERS, LINKED, REPO
 
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--root", type=Path, default=REPO.parent / "native-shell")
 parser.add_argument("--bin", type=Path, default=REPO / "zig-out/bin/mini-nsh-zig")
-parser.add_argument("--report", type=Path, required=True, help="fresh full pilot JSON")
+parser.add_argument("--report", type=Path, required=True, help="fresh full replay JSON")
 args = parser.parse_args()
 report = json.loads(args.report.read_text())
 suites = report["mac_suites"]
 assert {d: len(s["cases"]) for d, s in suites.items()} == {"desktop": 10, "macos": 16}
 assert sum(len(c["covers"]) for s in suites.values() for c in s["cases"].values()) == 79
-assert report["outcomes"] == {"pass": 12}
+assert report["outcomes"] == {"pass": 2 * len(LINKED)}
 for loader in LOADERS:
     runs = [r for r in report["results"] if r["loader"] == loader]
-    assert [r["id"] for r in runs] == list(PILOT)
+    assert [r["id"] for r in runs] == list(LINKED)
     counts = Counter()
     claims = 0
     for row in runs:
@@ -30,12 +30,14 @@ for loader in LOADERS:
         case = suites[domain]["cases"][name]
         claims += len(case["covers"])
         assert row["viewport"] == ("1200x800" if domain == "macos" else "390x844")
+        if any(s["text"] == "key tab" for s in row["steps"]):
+            assert row["backend"] == "offscreen"
         assert loader == "tsx" or row["detached"]
         assert [(s["line"], s["text"]) for s in row["steps"]] == [(s["line"], s["text"]) for s in case["steps"]]
         assert all(s["status"] == "pass" for s in row["steps"])
         counts.update(s["text"].partition(" ")[0] for s in row["steps"])
-    assert counts == {"expect": 37, "absent": 6, "tap": 17, "wait": 1} and claims == 10
-assert report["assertions"] == {"pass": 86}
+    assert counts == {"expect": 57, "absent": 7, "tap": 17, "wait": 3, "key": 23} and claims == 19
+assert report["assertions"] == {"pass": 128}
 
 
 def negative(root, script, lines, index, replacement, status):
