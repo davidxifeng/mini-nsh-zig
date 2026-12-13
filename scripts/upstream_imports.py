@@ -12,6 +12,8 @@ import re
 import subprocess
 import tempfile
 
+from upstream_cases import mac_inventory, read_script
+
 repo = Path(__file__).resolve().parents[1]
 domains = ("macos", "desktop", "base", "core", "events", "layout", "modules", "paint", "props")
 parser = argparse.ArgumentParser(description=__doc__)
@@ -36,18 +38,12 @@ def inspect(path):
                 detail="" if ok else output.splitlines()[0] if output else "no diagnostics")
 
 
-def sources():
+def sources(suites):
     for domain in domains:
         root = cases / domain
-        steps = (root / "script.txt").read_text()
-        names = sorted(set(re.findall(r"^tap id:case-(\S+)", steps, re.MULTILINE)))
-        if not names:
-            raise ValueError(f"no cases selected in {root}")
-        for name in names:
-            path = root / f"{name}.tsx"
-            if not path.is_file():
-                raise FileNotFoundError(path)
-            yield path
+        suite = suites[domain] if domain in suites else read_script(root)
+        for name in sorted(suite["cases"]):
+            yield root / suite["cases"][name]["source"]
 
 
 def report(label, rows):
@@ -119,15 +115,16 @@ def surface():
 revision = subprocess.check_output(["git", "-C", args.root, "rev-parse", "HEAD"], text=True).strip()
 print(f"Native Shell {revision}")
 inventory = list(surface())
+suites = mac_inventory(cases)
 with ThreadPoolExecutor(max_workers=4) as pool:
-    rows = list(pool.map(inspect, sources()))
+    rows = list(pool.map(inspect, sources(suites)))
 for domain in domains:
     report(domain, [r for r in rows if r["domain"] == domain])
 report("mac targets", [r for r in rows if r["domain"] in ("macos", "desktop")])
 report("all sampled", rows)
 print(dict(Counter(r["reason"] for r in rows if not r["ok"])))
 if args.json:
-    args.json.write_text(json.dumps(dict(revision=revision, inventory=inventory, cases=rows), indent=2) + "\n")
+    args.json.write_text(json.dumps(dict(revision=revision, inventory=inventory, cases=rows, mac_suites=suites), indent=2) + "\n")
 if args.markdown:
     lines = [
         "# Native Shell import audit", "",

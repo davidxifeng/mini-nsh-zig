@@ -4,7 +4,6 @@ Use --entries for an additional strict check of the real App.tsx graphs.
 Only the isolated fixtures run, never application startup or external services.
 """
 import argparse
-import hashlib
 import json
 import re
 import sys
@@ -18,6 +17,7 @@ import tempfile
 import wave
 
 from archive_checks import verify_archive
+from upstream_cases import sha256
 
 repo = Path(__file__).resolve().parents[1]
 projects = ("sakura", "livliv-nsh", "mymd")
@@ -809,16 +809,6 @@ def revision(path):
     return p.stdout.strip() if p.returncode == 0 else None
 
 
-def digest(path):
-    if not path.is_file():
-        return None
-    with path.open("rb") as f:
-        h = hashlib.sha256()
-        for chunk in iter(lambda: f.read(1024 * 1024), b""):
-            h.update(chunk)
-        return h.hexdigest()
-
-
 def main():
     workflows = {"sakura": sakura_workflows, "mymd": mymd_workflows, "livliv-nsh": livliv_workflows}
     selected = [args.project] if args.project else projects
@@ -856,9 +846,9 @@ def main():
 
     if args.json:
         plugins = dict.fromkeys([*args.native, *(args.types or [])])
-        report = dict(version=1, revision=revision(repo), binary_sha256=digest(app),
+        report = dict(version=1, revision=revision(repo), binary_sha256=sha256(app) if app.is_file() else None,
                       projects={name: revision(apps / name) for name in selected},
-                      adapters={str(p): digest(p) for p in plugins}, command=sys.argv, results=rows)
+                      adapters={str(p): sha256(p) if p.is_file() else None for p in plugins}, command=sys.argv, results=rows)
         args.json.parent.mkdir(parents=True, exist_ok=True)
         args.json.write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n")
     for row in rows:
