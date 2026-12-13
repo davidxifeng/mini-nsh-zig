@@ -318,6 +318,15 @@ run_case tests/compat/Windows/Drag.tsx --viewport 320x260 \
   --press-id launch --expect-id pet --expect-drag "id:pet no 210 20" --expect-drag "id:pet yes 15 90" \
   --expect-drag "id:pet no 80 130" --press-id inherit --expect-drag "yes 30 60" --expect-drag "id:pet yes 110 60" \
   --expect-prop "pet-close desktop.windowControl none" --expect-drag "id:pet yes 80 130" --expect-drag "yes 80 130"
+run_case tests/compat/InlineBoxes.tsx --expect-frame 'chip 17~2 20~2 20 16' \
+  --expect-hit 'chip 24 30' --click '24 30' --expect-text 'Count 1' \
+  --expect-frame 'after 37~2 28~2 8 8' --expect-frame 'tail 22~3 6~2 6 8' \
+  --expect-frame 'half 20~4 4~3 100 10' --expect-frame 'clip -100000 0 30 8' \
+  --expect-frame 'static 9~2 2~2 10 12' --press-id wider \
+  --expect-frame 'after 61~2 28~2 8 8' --expect-frame 'tail 82~7 6~2 6 8' \
+  --press-id resize --expect-frame 'half 20~4 4~3 60 10' --press-id toggle --expect-no-id chip \
+  --expect-frame 'after 17~2 28~2 8 8' --press-id toggle --expect-hit 'chip 50 30' \
+  --click '50 30' --expect-text 'Count 2'
 run_case tests/compat/TextBaseline.tsx --editor 'line {"span":{"at":1,"baselineShift":5}}' \
   --editor 'line {"span":{"at":2,"baselineShift":0}}' --editor 'line {"span":{"at":3,"baselineShift":-2}}' \
   --editor 'line {"span":{"at":4,"baselineShift":-3}}' --press-id reset --editor 'line {"span":{"at":2,"baselineShift":5}}'
@@ -2155,5 +2164,5 @@ if [[ -n "${NSH_ROOT:-}" ]]; then
   python3 scripts/test_macos_replay.py --root "$NSH_ROOT" --bin "$app" --report .cache/macos-replay.json --gallery .cache/macos-gallery.json
   python3 scripts/test_shared_replay.py --root "$NSH_ROOT" --bin "$app"
   python3 scripts/shared_replay.py --root "$NSH_ROOT" --bin "$app" --gate --json .cache/shared-gate.json
-  python3 scripts/shared_replay.py --root "$NSH_ROOT" --bin "$app" --gallery --case 'layout/*' --case 'events/*' --case 'props/*' --json .cache/shared-gallery.json
+  python3 scripts/shared_replay.py --root "$NSH_ROOT" --bin "$app" --gallery --case 'layout/*' --case 'events/*' --case 'props/*' --case 'paint/*' --json .cache/shared-gallery.json
 fi

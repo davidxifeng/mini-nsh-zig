@@ -8,9 +8,9 @@ typedef struct {
     float width,height,baseline,shift;
     uint8_t edge;
     float x,y;
-} NshInlineBox;
+} NshInlineMetrics;
 typedef struct {
-    NshInlineBox *ptr;
+    NshInlineMetrics *ptr;
     size_t len;
     float offset;
 } NshInlinePass;

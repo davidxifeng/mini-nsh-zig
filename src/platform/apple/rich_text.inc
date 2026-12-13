@@ -1,6 +1,22 @@
 #include "../../core/text_run.h"
 #include "font_names.h"
 
+// TextKit reserves an attachment glyph. The app's node view is rendered
+// in its sibling surface and provides its own image loading and fallback.
+@interface NshInlineBox : NSTextAttachmentCell
+@property(nonatomic) NSSize extent;
+@property(nonatomic) CGFloat shift;
+@end
+@implementation NshInlineBox
+- (NSSize)cellSize { return _extent; }
+- (NSPoint)cellBaselineOffset { return NSMakePoint(0,_shift); }
+- (void)drawWithFrame:(NSRect)frame inView:(NSView *)view {}
+- (void)drawWithFrame:(NSRect)frame inView:(NSView *)view characterIndex:(NSUInteger)index {}
+- (void)drawWithFrame:(NSRect)frame inView:(NSView *)view characterIndex:(NSUInteger)index layoutManager:(NSLayoutManager *)manager {}
+@end
+
+extern float nsh_inline_ascent(const NshInlineMetrics *, float, float, float);
+
 // TextKit measurement uses a detached, thread-confined layout manager. Only the
 // immutable attributed string crosses from Engine to AppKit, never a text view.
 static NSColor *run_color(const float *rgba) {
@@ -12,7 +28,7 @@ static NSAttributedString *rich_string(const char *bytes, size_t len, const NshT
     NSString *text = [[NSString alloc] initWithBytes:bytes length:len encoding:NSUTF8StringEncoding] ?: @"";
     NSMutableAttributedString *str = [[NSMutableAttributedString alloc] initWithString:text];
     BOOL customLines = NO;
-    NSUInteger start = 0;
+    NSUInteger start = 0, nextBox = 0;
     for (size_t i = 0; i < count && start < text.length; ++i) {
         const NshTextRun *run = runs + i;
         NSUInteger end = MIN(run->end, text.length);
@@ -71,6 +87,16 @@ static NSAttributedString *rich_string(const char *bytes, size_t len, const NshT
             if (run->link) attrs[NSLinkAttributeName] = @(run->link);
             if (flags & NSH_SELECTABLE) attrs[@"nsh.selectable"] = @YES;
         }
+        if ((flags & NSH_ATTACHMENT) && paragraph->boxes && nextBox < paragraph->boxes->len) {
+            const NshInlineMetrics *box = &paragraph->boxes->ptr[nextBox++];
+            CGFloat ascent = nsh_inline_ascent(box,font.ascender,-font.descender,font.xHeight);
+            NshInlineBox *cell = [NshInlineBox new];
+            cell.extent = NSMakeSize(box->width,box->height);
+            cell.shift = ascent-box->height;
+            NSTextAttachment *attachment = [[NSTextAttachment alloc] initWithFileWrapper:nil];
+            attachment.attachmentCell = cell;
+            attrs[NSAttachmentAttributeName] = attachment;
+        }
         if (run->baseline_shift != 0) attrs[NSBaselineOffsetAttributeName] = @(run->baseline_shift);
         if (run->tracking != 0 || (features && nsh_font_no_kern(features))) attrs[NSKernAttributeName] = @(run->tracking);
         if (run->line_height > 0 || paragraph->horizontal || paragraph->indent || paragraph->writing) {
@@ -90,33 +116,69 @@ static NSAttributedString *rich_string(const char *bytes, size_t len, const NshT
         [str setAttributes:attrs range:NSMakeRange(start,end-start)];
         start = end;
     }
+    if (paragraph->boxes && paragraph->lines && str.length)
+        [str addAttribute:@"nsh.lines" value:@(paragraph->lines) range:NSMakeRange(0,1)];
     if (customLines) [str addAttribute:@"nsh.customLines" value:@YES range:NSMakeRange(0,1)];
     return [str copy];
+}
+
+static void rich_line_limit(NSTextContainer *container, NSAttributedString *s) {
+    container.maximumNumberOfLines = s.length ? [[s attribute:@"nsh.lines" atIndex:0 effectiveRange:NULL] unsignedIntegerValue] : 0;
+}
+
+// Use the same text container for intrinsic measurement and glyph positions.
+// The main thread gets the attributed string and the final child frames.
+static AppleTextSize rich_geometry(NSAttributedString *s, float width, float height, const NshParagraph *p, bool place) {
+    NSTextStorage *storage = [[NSTextStorage alloc] initWithAttributedString:s];
+    NSLayoutManager *manager = [[NSLayoutManager alloc] init];
+    manager.backgroundLayoutEnabled = NO;
+    [storage addLayoutManager:manager];
+    NSTextContainer *container = [[NSTextContainer alloc] initWithSize:
+        NSMakeSize(width > 0 ? width : CGFLOAT_MAX, CGFLOAT_MAX)];
+    container.lineFragmentPadding = 0;
+    rich_line_limit(container,s);
+    [manager addTextContainer:container];
+    [manager ensureLayoutForTextContainer:container];
+    NSRect rect = [manager usedRectForTextContainer:container];
+    if (place) {
+        NSRange visible = [manager glyphRangeForTextContainer:container];
+        CGFloat room = MAX(0,height-ceil(rect.size.height));
+        p->boxes->offset = p->vertical==NSH_MIDDLE ? room/2 : p->vertical==NSH_BOTTOM ? room : 0;
+        for (size_t i=0;i<p->boxes->len;++i) {
+            NshInlineMetrics *box = p->boxes->ptr+i;
+            box->x = -100000;
+            box->y = 0;
+            if (box->index >= s.length) continue;
+            NSUInteger glyph = [manager glyphIndexForCharacterAtIndex:box->index];
+            if (!NSLocationInRange(glyph,visible)) continue;
+            NSRange truncated = [manager truncatedGlyphRangeInLineFragmentForGlyphAtIndex:glyph];
+            if (truncated.location != NSNotFound && NSLocationInRange(glyph,truncated)) continue;
+            NSRect line = [manager lineFragmentRectForGlyphAtIndex:glyph effectiveRange:NULL];
+            NSPoint point = [manager locationForGlyphAtIndex:glyph];
+            NSTextAttachment *attachment = [s attribute:NSAttachmentAttributeName atIndex:box->index effectiveRange:NULL];
+            NshInlineBox *cell = (NshInlineBox *)attachment.attachmentCell;
+            box->x = line.origin.x + point.x;
+            box->y = line.origin.y + point.y - box->height - cell.shift;
+        }
+    }
+    return (AppleTextSize){ceil(rect.size.width),ceil(rect.size.height)};
 }
 
 AppleTextSize macos_rich_measure(const char *bytes, size_t len, const NshTextRun *runs, size_t count,
                                  float size, bool bold, float width, const NshParagraph *paragraph) {
     @autoreleasepool {
         NSAttributedString *s = rich_string(bytes,len,runs,count,size,bold,nil,paragraph);
-        NSTextStorage *storage = [[NSTextStorage alloc] initWithAttributedString:s];
-        NSLayoutManager *manager = [[NSLayoutManager alloc] init];
-        manager.backgroundLayoutEnabled = NO;
-        [storage addLayoutManager:manager];
-        NSTextContainer *container = [[NSTextContainer alloc] initWithSize:
-            NSMakeSize(width > 0 ? width : CGFLOAT_MAX, CGFLOAT_MAX)];
-        container.lineFragmentPadding = 0;
-        [manager addTextContainer:container];
-        [manager ensureLayoutForTextContainer:container];
-        NSRect rect = [manager usedRectForTextContainer:container];
-        return (AppleTextSize){ceil(rect.size.width),ceil(rect.size.height)};
+        return rich_geometry(s,width,0,paragraph,false);
     }
 }
 
 void *macos_rich_layout(const char *bytes, size_t len, const NshTextRun *runs, size_t count,
-                        float size, bool bold, float r, float g, float b, float a, const NshParagraph *paragraph) {
+                        float size, bool bold, float r, float g, float b, float a, float width, float height,
+                        const NshParagraph *paragraph) {
     @autoreleasepool {
         const float rgba[] = {r,g,b,a};
         NSAttributedString *s = rich_string(bytes,len,runs,count,size,bold,run_color(rgba),paragraph);
+        if (paragraph->boxes) rich_geometry(s,width,height,paragraph,true);
         return (void *)CFBridgingRetain(s);
     }
 }
@@ -133,6 +195,7 @@ bool macos_text_lines(void *handle,bool rich,float width,float height,void *cont
         [storage addLayoutManager:manager];
         NSTextContainer *container=[[NSTextContainer alloc] initWithSize:NSMakeSize(width,height)];
         container.lineFragmentPadding=0;
+        rich_line_limit(container,s);
         [manager addTextContainer:container];
         NSRange glyphs=[manager glyphRangeForTextContainer:container];
         for (NSUInteger i=glyphs.location; i<NSMaxRange(glyphs);) {
@@ -280,10 +343,11 @@ static void set_rich_text(NshHostView *host, NSAttributedString *str, NSRect rec
         view.textContainerInset = NSZeroSize;
         view.textContainer.lineFragmentPadding = 0;
         view.linkTextAttributes = @{};
-        [host addSubview:view];
+        [host addSubview:view positioned:NSWindowBelow relativeTo:nil];
         host.richView = view;
     }
     view.frame = rect;
+    rich_line_limit(view.textContainer,str);
     view.textContainer.containerSize = NSMakeSize(rect.size.width,CGFLOAT_MAX);
     view.selectable = str.length && [str attribute:@"nsh.selectable" atIndex:0 effectiveRange:NULL] != nil;
     NSRange old = view.selectedRange;

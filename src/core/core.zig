@@ -23,6 +23,13 @@ const zoom = @import("zoom.zig");
 const slider = @import("slider.zig");
 const list_mod = @import("list.zig");
 
+const inline_box = @import("inline_box.zig");
+const InlineBlock = struct {
+    pass: inline_box.Pass,
+    width: ?f32 = null,
+    dirty: bool = true,
+};
+
 const ImageEntry = @import("assets.zig").ImageCache.Entry;
 
 const ImageRead = struct {
@@ -122,6 +129,8 @@ const Node = struct {
     shadows_dirty: bool = false,
     gradients_dirty: bool = false,
     text_dirty: bool = false,
+    has_boxes: bool = false,
+    attached_to: ops.NodeId = 0,
     text_listener: bool = false,
     gestures: ?*@import("gesture.zig").Config = null,
     gestures_dirty: bool = false,
@@ -504,6 +513,7 @@ pub const Core = struct {
     text_metrics: ?mount.TextEngine = null,
 
     images: @import("assets.zig").ImageCache = .{},
+    inline_blocks: std.array_hash_map.Auto(ops.NodeId, InlineBlock) = .empty,
     fixed_views: std.array_hash_map.Auto(ops.NodeId, ops.NodeId) = .empty,
     fixed_changed: bool = false,
     pins_detached: bool = false,
@@ -773,6 +783,8 @@ pub const Core = struct {
         self.alloc.free(self.displays);
         self.scroll_motions.deinit(self.alloc);
         self.deferred_scrolls.deinit(self.alloc);
+        for (self.inline_blocks.values()) |block| self.alloc.free(block.pass.items());
+        self.inline_blocks.deinit(self.alloc);
         self.fixed_views.deinit(self.alloc);
         self.sticky_ranges.deinit(self.alloc);
         self.popups.deinit(self.alloc);
@@ -1258,6 +1270,7 @@ pub const Core = struct {
                 return;
             }
             const node = self.getNode(nid) orelse return;
+            if (nid != id and node.has_boxes) self.inline_blocks.getPtr(nid).?.dirty = true;
             if (node.parent == null and self.surfaces.contains(nid)) {
                 self.layout_dirty = true;
                 return;
@@ -1337,6 +1350,160 @@ pub const Core = struct {
         }
     }
 
+    fn freeBoxes(self: *Core, node: *Node) void {
+        const old = self.inline_blocks.fetchSwapRemove(node.id).?;
+        self.alloc.free(old.value.pass.items());
+        node.has_boxes = false;
+    }
+
+    // The logical tree retains the owning spans. AppKit mounts each box
+    // directly under the label, including spans built before their parent.
+    fn syncBoxes(self: *Core, node: *Node, boxes: []inline_box.Box, items: *std.ArrayList(mount.MountItem)) !bool {
+        const old = self.inline_blocks.get(node.id);
+        const prev: []inline_box.Box = if (old) |block| block.pass.items() else &.{};
+        if (prev.len == boxes.len) {
+            for (prev, boxes) |a, b| {
+                if (a.id != b.id or a.index != b.index or a.shift != b.shift or a.edge != b.edge) break;
+            } else return false;
+        }
+        // Clear and re-mark for a linear membership diff, even if the
+        // application swaps spans or moves children between paragraphs.
+        for (prev) |box| if (self.getNodeMut(box.id)) |c| {
+            if (c.attached_to == node.id) c.attached_to = 0;
+        };
+        for (boxes, 0..) |box, i| {
+            const child = self.getNodeMut(box.id) orelse continue;
+            if (i >= prev.len or prev[i].id != box.id) {
+                try items.append(self.alloc, .{ .insert = .{ .parent = node.id, .child = box.id, .before = null } });
+            }
+            child.attached_to = node.id;
+        }
+        for (prev) |box| {
+            const child = self.getNode(box.id) orelse continue;
+            if (child.attached_to != 0) continue;
+            if (child.parent) |pid| if (self.getNode(pid)) |parent| {
+                if (parent.tag != .span and parent.tag != .text) continue;
+            };
+            try items.append(self.alloc, .{ .remove = .{ .id = box.id, .parent = node.id } });
+        }
+        if (boxes.len == 0) {
+            self.freeBoxes(node);
+        } else {
+            const list = try self.alloc.dupe(inline_box.Box, boxes);
+            errdefer self.alloc.free(list);
+            try self.inline_blocks.put(self.alloc, node.id, .{
+                .pass = .{ .ptr = list.ptr, .len = list.len },
+                .width = if (old) |block| block.width else null,
+            });
+            self.alloc.free(prev);
+            node.has_boxes = true;
+        }
+        node.text_dirty = true;
+        return true;
+    }
+
+    fn paragraphOf(self: *Core, node: *const Node) ops.Paragraph {
+        var p = node.style.paragraph.directed();
+        if (node.has_boxes) p.boxes = &self.inline_blocks.getPtr(node.id).?.pass;
+        return p;
+    }
+
+    fn firstBaseline(self: *Core, node: *const Node, engine: mount.TextEngine) ?f32 {
+        const frame = self.taffy.getLayout(node.taffy_id);
+        if (node.tag == .text) {
+            const p = self.paragraphOf(node);
+            const insets = self.resolvedInsets(node);
+            if (engine.vtable.measure == &mount.approximateMeasure) {
+                return insets.top + inline_box.Metrics.init(node.text_runs, node.style.font_size, p.line_height).baseline;
+            }
+            const lines = engine.vtable.lines orelse return null;
+            const w = @max(0, frame.w - insets.left - insets.right);
+            const h = @max(0, frame.h - insets.top - insets.bottom);
+            const handle = engine.layout(node.text_content, node.text_runs, node.style.font_size, node.style.font_bold, p, .black, w, h) orelse return null;
+            defer engine.release(handle);
+            var baseline: ?f32 = null;
+            const First = struct {
+                fn read(context: *anyopaque, line: *const mount.TextLine) callconv(.c) bool {
+                    const out: *?f32 = @ptrCast(@alignCast(context));
+                    out.* = line.frame[1] + line.ascent;
+                    return false;
+                }
+            };
+            _ = lines(handle, node.text_runs.len != 0, w, h, &baseline, First.read);
+            return insets.top + (baseline orelse return null);
+        }
+        for (node.children.items) |id| {
+            const child = self.getNode(id) orelse continue;
+            if (child.tag.isOverlay() or child.tag == .span or child.style.display == .none or child.style.position == .absolute or child.style.position == .fixed) continue;
+            if (self.firstBaseline(child, engine)) |base| return self.taffy.getLayout(child.taffy_id).y + base;
+        }
+        return null;
+    }
+
+    fn layoutBoxes(self: *Core, node: *Node, block: *InlineBlock, ctx: *MeasureCtx) bool {
+        block.dirty = false;
+        const intrinsic = std.math.inf(f32);
+        var changed = false;
+        for (block.pass.items()) |*box| {
+            const child = self.getNode(box.id) orelse continue;
+            const auto = child.style.width == .auto;
+            self.taffy.computeLayout(child.taffy_id, if (auto) intrinsic else block.width orelse intrinsic, intrinsic, ctx, measureNode);
+            var frame = self.taffy.getLayout(child.taffy_id);
+            if (auto and block.width != null and frame.w > block.width.?) {
+                self.taffy.computeLayout(child.taffy_id, block.width.?, intrinsic, ctx, measureNode);
+                frame = self.taffy.getLayout(child.taffy_id);
+            }
+            const baseline = switch (box.edge) {
+                .middle, .top, .bottom => -1,
+                else => self.firstBaseline(child, ctx.text_engine) orelse -1,
+            };
+            if (frame.w == box.width and frame.h == box.height and baseline == box.baseline) continue;
+            box.width = frame.w;
+            box.height = frame.h;
+            box.baseline = baseline;
+            changed = true;
+        }
+        if (changed) {
+            node.text_dirty = true;
+            self.taffy.markDirty(node.taffy_id);
+            self.markLayoutDirtyForNode(node.id);
+        }
+        return changed;
+    }
+
+    // Descendant changes can invalidate an enclosing box. The sparse
+    // table is empty for text-only workloads. Never walk the whole tree.
+    fn updateBoxes(self: *Core, ctx: *MeasureCtx) void {
+        var rounds = self.inline_blocks.count();
+        while (rounds != 0) : (rounds -= 1) {
+            var changed = false;
+            var i = self.inline_blocks.count();
+            while (i > 0) {
+                i -= 1;
+                const block = &self.inline_blocks.values()[i];
+                if (!block.dirty) continue;
+                const node = self.getNodeMut(self.inline_blocks.keys()[i]).?;
+                if (self.layoutBoxes(node, block, ctx)) changed = true;
+            }
+            if (!changed) break;
+        }
+    }
+
+    fn fitBoxes(self: *Core, ctx: *MeasureCtx) bool {
+        var changed = false;
+        for (self.inline_blocks.keys(), self.inline_blocks.values()) |id, *block| {
+            const node = self.getNodeMut(id).?;
+            const frame = self.taffy.getLayout(node.taffy_id);
+            const pad = self.resolvedInsets(node);
+            const width = @max(0, frame.w - pad.left - pad.right);
+            if (block.width == width) continue;
+            block.width = width;
+            if (self.layoutBoxes(node, block, ctx)) changed = true;
+        }
+        if (changed) self.updateBoxes(ctx);
+        return changed;
+    }
+
     fn syncChildrenToTaffy(self: *Core, items: *std.ArrayList(mount.MountItem)) !void {
         var paragraph = @import("inline_text.zig").Builder{};
         defer paragraph.deinit(self.alloc);
@@ -1346,9 +1513,16 @@ pub const Core = struct {
             var node = if (slot.*) |*n| n else continue;
             if (!node.children_dirty) continue;
             if (node.tag == .span or node.tag == .text) {
-                if (node.tag == .text and try paragraph.update(self, node)) {
-                    self.taffy.markDirty(node.taffy_id);
-                    self.markLayoutDirtyForNode(node.id);
+                if (node.tag == .text) {
+                    const reflow = try paragraph.update(self, node);
+                    const changed = if (node.has_boxes or paragraph.boxes.items.len != 0)
+                        try self.syncBoxes(node, paragraph.boxes.items, items)
+                    else
+                        false;
+                    if (reflow or changed) {
+                        self.taffy.markDirty(node.taffy_id);
+                        self.markLayoutDirtyForNode(node.id);
+                    }
                 }
                 node.children_dirty = false;
                 continue;
@@ -1546,6 +1720,13 @@ pub const Core = struct {
     }
 
     fn layoutRoots(self: *Core, mctx: *MeasureCtx) void {
+        self.layoutRootPass(mctx);
+        // Bound shrink-to-fit feedback. A percentage inside an auto-width
+        // label uses the first definite content width once in this commit.
+        if (self.inline_blocks.count() != 0 and self.fitBoxes(mctx)) self.layoutRootPass(mctx);
+    }
+
+    fn layoutRootPass(self: *Core, mctx: *MeasureCtx) void {
         self.layout_dirty = false;
         if (self.getNode(ops.ROOT_ID)) |root| {
             self.taffy.computeLayout(root.taffy_id, self.viewport.w, self.viewport.h, mctx, measureNode);
@@ -1661,6 +1842,7 @@ pub const Core = struct {
             .text_engine = text_engine,
         };
 
+        self.updateBoxes(&mctx);
         var layout_ran = false;
         if (self.syncListSpacers() or self.layout_dirty) {
             self.layoutRoots(&mctx);
@@ -1719,6 +1901,7 @@ pub const Core = struct {
                     self.clearPendingOps();
                     try self.syncChildrenToTaffy(&items);
                     try self.refreshVariants(&items);
+                    self.updateBoxes(&mctx);
                 }
             }
             self.pending_list_binds.clearRetainingCapacity();
@@ -1907,6 +2090,7 @@ pub const Core = struct {
             h0.update(std.mem.asBytes(&run.tracking));
             h0.update(std.mem.asBytes(&run.baseline_shift));
         }
+        if (paragraph.boxes) |pass| for (pass.items()) |*box| box.hash(&h0);
         if (paragraph.hasLayout()) {
             h0.update(std.mem.asBytes(&paragraph.family));
             h0.update(std.mem.asBytes(&paragraph.lines));
@@ -1944,6 +2128,7 @@ pub const Core = struct {
             const child = node.id;
             const fixed = node.tag == .viewport;
             node = tree.getNode(node.parent orelse return false) orelse return false;
+            if (node.tag == .span) continue;
             if (fixed) {
                 const bounds = node.last_frame orelse return false;
                 result[4] += bounds.x;
@@ -1982,14 +2167,15 @@ pub const Core = struct {
             // compute_leaf_layout already subtracts resolved border and
             // padding from definite space, including when width is known.
             const max_w = if (field) null else avail_w;
-            const key = textMeasureCacheKey(text, node.text_runs, node.style.font_size, node.style.font_bold, node.style.paragraph, max_w);
+            const p = mctx.core.paragraphOf(node);
+            const key = textMeasureCacheKey(text, node.text_runs, node.style.font_size, node.style.font_bold, p, max_w);
             if (mctx.core.text_measure_cache.get(key)) |cached| {
                 mctx.cache_hits += 1;
                 return if (field) fieldSize(cached, known_w, avail_w) else cached;
             }
             mctx.measure_count += 1;
             const measure_start = if (mctx.core.timing != null) trace.now() else 0;
-            const sz = mctx.text_engine.measure(text, node.text_runs, node.style.font_size, node.style.font_bold, node.style.paragraph.directed(), max_w);
+            const sz = mctx.text_engine.measure(text, node.text_runs, node.style.font_size, node.style.font_bold, p, max_w);
             if (mctx.core.timing) |t| t.measure += trace.now() -| measure_start;
             if (mctx.core.text_measure_cache.count() >= 4096) {
                 mctx.core.text_measure_cache.clearRetainingCapacity();
@@ -2298,12 +2484,14 @@ pub const Core = struct {
                 self.choices_dirty = true;
                 const child = self.getNodeMut(ins.child) orelse return;
                 const parent = self.getNodeMut(ins.parent) orelse return;
-                if ((child.tag == .span) != (parent.tag == .text or parent.tag == .span)) return;
+                const in_text = parent.tag == .text or parent.tag == .span;
+                if (child.tag == .span and !in_text) return;
+                if (in_text and child.tag != .span and child.tag != .view and child.tag != .image) return;
                 // Detach from old parent if already mounted.
                 if (child.parent) |old_pid| {
                     if (self.getNodeMut(old_pid)) |old_p| {
                         old_p.unlink(child);
-                        if (child.tag == .span) self.dirtyParagraph(old_pid);
+                        if (old_p.tag == .span or old_p.tag == .text) self.dirtyParagraph(old_pid);
                     }
                 }
                 if (child.parent != ins.parent and (child.spaced or child.tag == .region)) {
@@ -2338,7 +2526,11 @@ pub const Core = struct {
                 } else {
                     try parent.children.append(self.alloc, ins.child);
                 }
-                if (child.tag == .span) return self.dirtyParagraph(ins.parent);
+                if (in_text) {
+                    if (child.rank() != 0) parent.ranked_children += 1;
+                    return self.dirtyParagraph(ins.parent);
+                }
+                child.attached_to = 0;
                 parent.children_dirty = true;
                 self.markLayoutDirtyForNode(ins.parent);
                 if (child.rank() != 0) parent.ranked_children += 1;
@@ -2355,7 +2547,9 @@ pub const Core = struct {
                     if (self.fixed_views.count() != 0) self.fixed_changed = true;
                     if (self.sticky_ranges.count() != 0) self.pins_detached = true;
                     if (inheritsChange(node, null)) try self.applyEffectiveStyle(rem.id, items);
-                    if (node.tag == .span) return self.dirtyParagraph(pid);
+                    if (self.getNode(pid)) |parent| {
+                        if (parent.tag == .text or parent.tag == .span) return self.dirtyParagraph(pid);
+                    }
                     self.markLayoutDirtyForNode(pid);
                     try items.append(self.alloc, .{ .remove = .{ .id = rem.id, .parent = pid } });
                 }
@@ -2393,6 +2587,10 @@ pub const Core = struct {
                         if (parent_id_opt) |pid| self.dirtyParagraph(pid);
                         return;
                     }
+                    if (n.has_boxes) self.freeBoxes(n);
+                    if (parent_id_opt) |pid| if (self.getNode(pid)) |parent| {
+                        if (parent.tag == .span or parent.tag == .text) self.dirtyParagraph(pid);
+                    };
                     if (n.list_state) |ls| self.detachParentList(del.id, ls);
                     self.taffy.remove(n.taffy_id);
                     if (n.tag == .list) self.list_cells_dirty = true;
@@ -3856,7 +4054,7 @@ pub const Core = struct {
             const cw = @max(new_frame.w - pad_l - pad_r, 0);
             const ch = @max(new_frame.h - pad_t - pad_b, 0);
             const text_start = if (self.timing != null) trace.now() else 0;
-            var text = text_fit.Text{ .bytes = node.text_content, .runs = node.text_runs, .size = node.style.font_size, .bold = node.style.font_bold, .paragraph = node.style.paragraph.directed() };
+            var text = text_fit.Text{ .bytes = node.text_content, .runs = node.text_runs, .size = node.style.font_size, .bold = node.style.font_bold, .paragraph = self.paragraphOf(node) };
             var scratch: []ops.TextRun = &.{};
             defer if (scratch.len != 0) self.alloc.free(scratch);
             if (node.fit) |fit| text = try text.fit(self.alloc, text_engine, cw, ch, fit, &scratch);
@@ -3870,6 +4068,10 @@ pub const Core = struct {
                 cw,
                 ch,
             );
+            if (node.has_boxes and text_engine.vtable.measure == &mount.approximateMeasure) {
+                const metrics = inline_box.Metrics.init(text.runs, text.size, text.paragraph.line_height);
+                _ = metrics.flow(text.bytes, text.paragraph, cw, ch);
+            }
             if (self.timing) |t| t.text += trace.now() -| text_start;
             errdefer if (handle != null) text_engine.release(handle);
             if (node.text_listener) if (self.text_event) |hook| try hook.queue(hook.ptr, id, text_engine, handle, node.text_runs.len != 0, cw, ch);
@@ -3886,7 +4088,7 @@ pub const Core = struct {
                 },
                 .layout = handle,
                 .rich = node.text_runs.len > 0,
-                .content_rect = .{ .x = pad_l, .y = pad_t, .w = cw, .h = ch },
+                .content_rect = .{ .x = pad_l, .y = pad_t + if (text.paragraph.boxes) |pass| pass.offset else 0, .w = cw, .h = ch },
                 .font_size = text.size,
                 .bold = text.bold,
                 .color = color,
@@ -4120,10 +4322,20 @@ pub const Core = struct {
             return;
         }
 
-        if (node.tag == .text) return;
-        const children_len = node.children.items.len;
+        if (node.tag == .text and !node.has_boxes) return;
+        const children_len = if (node.has_boxes) 0 else node.children.items.len;
         const visible = node.parent != null and node.tag != .scroll and node.style.overflow != .hidden;
         var extent = mount.Rect{ .w = new_frame.w, .h = new_frame.h };
+        if (node.has_boxes) {
+            const pass = self.inline_blocks.getPtr(id).?.pass;
+            const pad = self.resolvedInsets(node);
+            for (pass.items()) |box| {
+                const shown = box.x != inline_box.Box.hidden;
+                const origin = if (shown) OriginOverride{ .x = pad.left + box.x, .y = pad.top + pass.offset + box.y } else OriginOverride{ .x = inline_box.Box.hidden, .y = 0 };
+                try self.emitSubtreeDiffs(box.id, text_engine, items, owned_strings, origin, false);
+                if (shown and visible) if (self.getNode(box.id)) |child| child.extendBounds(&extent);
+            }
+        }
         var i: usize = 0;
         while (i < children_len) : (i += 1) {
             const cid = self.slots.items[id].?.children.items[i];
@@ -4310,12 +4522,16 @@ pub const Core = struct {
                 }
                 // When the last ranked child returns to zero, recover its
                 // logical successor even though future inserts are unranked.
-                const next = self.stackBefore(parent, node, null);
-                try items.append(self.alloc, .{ .insert = .{ .parent = pid, .child = id, .before = next } });
+                if (parent.tag != .span and parent.tag != .text) {
+                    const next = self.stackBefore(parent, node, null);
+                    try items.append(self.alloc, .{ .insert = .{ .parent = pid, .child = id, .before = next } });
+                }
             }
         }
         if (old_style.text_transform != merged.text_transform and self.descriptions.count() != 0) self.descriptions_dirty = true;
         if (node.tag == .span) return self.dirtyParagraph(id);
+        if ((old_style.display != merged.display or !std.meta.eql(old_style.vertical_align, merged.vertical_align)) and node.parent != null)
+            self.dirtyParagraph(node.parent.?);
         if (node.tag == .text and node.children.items.len != 0) node.children_dirty = true;
         if (!old_style.layoutEql(merged)) {
             if (node.scroll_content_taffy_id) |ctid| {

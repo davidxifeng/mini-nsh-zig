@@ -1312,7 +1312,9 @@ pub const Plan = struct {
                         const expected = std.mem.trim(u8, selector[sep + 1 ..][args.index..], " ");
                         if ((expected.len == 0) != (step == .expect_no_style)) return error.InvalidStyleCheck;
                         const text = eng.core.getNode(node).?;
-                        for (try spanRuns(text, needle)) |segment| try checkRun(text, segment, name, expected);
+                        // Screen::span_style resolves the first character.
+                        // Link taps still require one token across the range.
+                        try checkRun(text, (try spanRuns(text, needle))[0], name, expected);
                         continue;
                     }
                     if (std.mem.eql(u8, name, "fontWeight") and step == .expect_style) {
@@ -1590,6 +1592,7 @@ pub const Plan = struct {
                     var ancestor = measured;
                     while (!ancestor.tag.isOverlay()) {
                         ancestor = eng.core.getNode(ancestor.parent orelse break) orelse return error.MissingFrame;
+                        if (ancestor.tag == .span) continue;
                         const parent_frame = ancestor.last_frame orelse return error.MissingFrame;
                         f.x += parent_frame.x;
                         f.y += parent_frame.y;

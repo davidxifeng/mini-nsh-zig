@@ -77,19 +77,6 @@ static NSRange editor_range(NSArray *pair, NSUInteger length) {
     return NSMakeRange(MIN(a,b),MAX(a,b)-MIN(a,b));
 }
 
-// TextKit reserves an attachment glyph. The app's node view is rendered
-// in its sibling surface and provides its own image loading and fallback.
-@interface NshInlineBox : NSTextAttachmentCell
-@property(nonatomic) NSSize extent;
-@end
-@implementation NshInlineBox
-- (NSSize)cellSize { return _extent; }
-- (NSPoint)cellBaselineOffset { return NSZeroPoint; }
-- (void)drawWithFrame:(NSRect)frame inView:(NSView *)view {}
-- (void)drawWithFrame:(NSRect)frame inView:(NSView *)view characterIndex:(NSUInteger)index {}
-- (void)drawWithFrame:(NSRect)frame inView:(NSView *)view characterIndex:(NSUInteger)index layoutManager:(NSLayoutManager *)manager {}
-@end
-
 // Draw rows in the existing surface. No child panel, event tracking loop,
 // or responder change (including while accepting by mouse).
 @interface NshCompletionList : NSView

@@ -3,6 +3,8 @@
 const std = @import("std");
 const ops = @import("ops.zig");
 const Run = ops.TextRun;
+const Box = @import("inline_box.zig").Box;
+const attachment = 1024;
 const Allocator = std.mem.Allocator;
 
 // Keep in sync with text_run.h.
@@ -155,10 +157,12 @@ pub fn appendCase(dest: *std.ArrayList(u8), alloc: Allocator, bytes: []const u8,
 pub const Builder = struct {
     bytes: std.ArrayList(u8) = .empty,
     runs: std.ArrayList(Run) = .empty,
+    boxes: std.ArrayList(Box) = .empty,
 
     pub fn deinit(self: *Builder, alloc: Allocator) void {
         self.bytes.deinit(alloc);
         self.runs.deinit(alloc);
+        self.boxes.deinit(alloc);
     }
 
     // Preserve link tokens and move UTF-16 run boundaries with expansions
@@ -192,7 +196,19 @@ pub const Builder = struct {
     fn append(self: *Builder, tree: anytype, node: anytype, format: Format) !void {
         for (node.children.items) |id| {
             const span = tree.getNode(id) orelse continue;
-            if (span.tag != .span or span.style.display == .none) continue;
+            if (span.style.display == .none) continue;
+            const offset = if (self.runs.getLastOrNull()) |last| last.end else 0;
+            if (span.tag != .span) {
+                if (offset == std.math.maxInt(u32)) return error.TextTooLong;
+                const a = span.style.vertical_align;
+                try self.boxes.append(tree.alloc, .{ .id = id, .index = offset, .edge = a.kind, .shift = format.shift + a.shift(format.size, format.size, format.height) });
+                try self.bytes.appendSlice(tree.alloc, "\u{fffc}");
+                var run = format.run(offset + 1);
+                run.flags |= attachment;
+                run.baseline_shift = 0;
+                try self.runs.append(tree.alloc, run);
+                continue;
+            }
             const f = format.cascade(&span.style);
             if (span.children.items.len != 0) {
                 try self.append(tree, span, f);
@@ -200,7 +216,6 @@ pub const Builder = struct {
             }
             const text = span.text_content;
             if (text.len == 0) continue;
-            const offset = if (self.runs.getLastOrNull()) |last| last.end else 0;
             if (f.transform.active() and span.text_runs.len != 0) {
                 try self.transformed(tree.alloc, text, span.text_runs, f.transform, offset);
                 continue;
@@ -238,6 +253,7 @@ pub const Builder = struct {
         Source.restore(tree.alloc, node);
         self.bytes.clearRetainingCapacity();
         self.runs.clearRetainingCapacity();
+        self.boxes.clearRetainingCapacity();
         const style = &node.style;
         var base = Format{ .family = style.paragraph.family, .decoration = style.decoration, .transform = style.text_transform, .variant = style.paragraph.variant, .features = style.paragraph.features, .color = style.text_color, .size = style.font_size, .flags = 0, .tracking = style.paragraph.tracking, .height = style.paragraph.line_height };
         base.set(bold, style.font_bold);

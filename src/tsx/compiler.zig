@@ -990,7 +990,7 @@ const Parser = struct {
                 self.pos = start;
                 if (generic and self.tryStripCallTypeArgs()) continue;
                 if (fragment or (name.len > 0 and (isUpper(name[0]) or member))) {
-                    const span = self.text_expr and std.mem.eql(u8, self.tagBinding(name), "Text");
+                    const span = self.text_expr and !fragment;
                     if (span) {
                         self.inline_expressions += 1;
                         // Distinguish a node from a numeric child of a ternary.
@@ -1931,9 +1931,15 @@ const Parser = struct {
     fn emitParagraph(self: *Parser, id: u32, children: []const ChildNode, out: *std.ArrayList(u8)) CompileError!void {
         var start: usize = 0;
         for (children, 0..) |child, i| {
-            if (child != .span) continue;
+            if (child != .span and child != .tree and child != .jsx) continue;
             try self.emitRawSpan(id, children[start..i], out);
-            try out.print(self.alloc, "  __rt.insert(_el{d}, {s});\n", .{ id, child.span });
+            try out.print(self.alloc, "  __rt.insert(_el{d}, ", .{id});
+            switch (child) {
+                .tree => |tree| try self.cloneTree(out, tree),
+                .span, .jsx => |code| try out.appendSlice(self.alloc, code),
+                else => unreachable,
+            }
+            try out.appendSlice(self.alloc, ");\n");
             start = i + 1;
         }
         if (start == 0) return self.emitTextChildren(id, children, out);

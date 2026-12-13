@@ -130,11 +130,13 @@ paint/paint-clip-path
 paint/paint-current-color
 paint/paint-effects
 paint/paint-image-rendering
+paint/paint-inline-align
 paint/paint-misc
 paint/paint-motion
 paint/paint-object-position
 paint/paint-shadows
 paint/paint-tailwind
+paint/paint-text
 paint/paint-text-indent
 paint/state-checked
 paint/state-expanded

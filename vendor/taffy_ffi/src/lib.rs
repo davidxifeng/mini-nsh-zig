@@ -360,14 +360,21 @@ pub unsafe extern "C" fn taffy_compute_layout(
 ) {
     let handle = unsafe { &mut *tree };
     let avail = Size {
-        width: AvailableSpace::Definite(avail_w),
-        height: AvailableSpace::Definite(avail_h),
+        // A separate inline layout root can request its intrinsic size
+        // before shrink-to-fit. A zero-sized viewport is still definite.
+        width: if avail_w.is_infinite() { AvailableSpace::MaxContent } else { AvailableSpace::Definite(avail_w) },
+        height: if avail_h.is_infinite() { AvailableSpace::MaxContent } else { AvailableSpace::Definite(avail_h) },
     };
     let _ = handle.tree.compute_layout_with_measure(
         to_node_id(root),
         avail,
         |inputs, _node_id, node_context, style| {
             let Some(Some(ctx)) = node_context else {
+                if avail_h.is_infinite() {
+                    // A shrink-wrapped box still has its own dimensions,
+                    // padding and minimums when the parent is indefinite.
+                    return taffy::compute_leaf_layout(inputs, style, |_, _| 0.0, |_, _| Size::ZERO);
+                }
                 use taffy::MaybeResolve;
                 let w = inputs.known_dimensions.width.unwrap_or_else(|| {
                     match inputs.available_space.width {
