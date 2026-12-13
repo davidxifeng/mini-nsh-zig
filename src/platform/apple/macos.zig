@@ -177,7 +177,7 @@ const macos_c = struct {
         transition_ms: u16,
     ) void;
     extern fn macos_surface_scale(surface: *NshMacSurface) f32;
-    extern fn macos_view_set_image(surface: *NshMacSurface, node_id: u32, src: ?[*]const u8, len: usize, fit: u8, bytes: ?[*]const u8, count: usize, hash: u64, tint: ?*const [4]f32, pixels: ?*[2]f64) void;
+    extern fn macos_view_set_image(surface: *NshMacSurface, node_id: u32, src: ?[*]const u8, len: usize, fit: u8, bytes: ?[*]const u8, count: usize, hash: u64, tint: ?*const [4]f32, pixels: ?*[2]f64, fallback: [*]const u8, fallback_len: usize, preview: ?[*]const u8, preview_len: usize, preview_hash: u64, blur: f32, fade: f32) void;
     extern fn macos_view_set_text(
         surface: *NshMacSurface,
         node_id: u32,
@@ -367,6 +367,7 @@ pub const MacosBackend = struct {
 
     pub fn attachEngine(self: *MacosBackend, eng: *Engine) void {
         eng.core.paced_lists = !self.offscreen;
+        if (!self.offscreen) eng.core.setPixelRatio(macos_c.macos_surface_scale(self.surface));
         eng.core.titlebar_inset = macos_c.macos_titlebar_inset(self.surface);
         self.engine_ptr = eng;
         macos_c.macos_observe_displays(self.surface, onDisplays);
@@ -405,7 +406,7 @@ pub const MacosBackend = struct {
     }
 
     pub fn testLayer(self: *MacosBackend, id: u32, field: []const u8) !f64 {
-        for ([_][]const u8{ "opacity", "x", "y", "scaleX", "scaleY", "width", "height", "exits", "outlineWidth", "outlineX", "outlineSize", "outlineRed", "outlineDash", "clipped", "shadows", "insets", "shadowBlur", "shadowX", "shadowY", "shadowRed", "shadowOpacity", "shadowWidth", "shadowMask", "shadowAttached", "insetBlur", "borderParts", "borderTop", "borderRight", "borderBottom", "borderLeft", "contentX", "contentWidth", "backgroundRed", "backgroundAlpha", "radius", "transitioning", "gradients", "gradientStops", "gradientEndX", "gradientEndY", "gradientWidth", "gradientRed", "material", "glass", "glassTintRed", "glassInteractive", "backdropWidth", "backdropRadius", "backdropChanges", "zoomScale", "offsetX", "offsetY", "imageWidth", "materialRole", "materialBehind", "materialState", "blendMode" }, 0..) |name, i| {
+        for ([_][]const u8{ "opacity", "x", "y", "scaleX", "scaleY", "width", "height", "exits", "outlineWidth", "outlineX", "outlineSize", "outlineRed", "outlineDash", "clipped", "shadows", "insets", "shadowBlur", "shadowX", "shadowY", "shadowRed", "shadowOpacity", "shadowWidth", "shadowMask", "shadowAttached", "insetBlur", "borderParts", "borderTop", "borderRight", "borderBottom", "borderLeft", "contentX", "contentWidth", "backgroundRed", "backgroundAlpha", "radius", "transitioning", "gradients", "gradientStops", "gradientEndX", "gradientEndY", "gradientWidth", "gradientRed", "material", "glass", "glassTintRed", "glassInteractive", "backdropWidth", "backdropRadius", "backdropChanges", "zoomScale", "offsetX", "offsetY", "imageWidth", "materialRole", "materialBehind", "materialState", "blendMode", "imageCentered", "imageBlur" }, 0..) |name, i| {
             if (std.mem.eql(u8, name, field)) return macos_c.macos_animation_read(self.surface, id, @intCast(i));
         }
         return error.InvalidLayerField;
@@ -876,7 +877,8 @@ pub const MacosBackend = struct {
                     },
                     .image => |im| {
                         const p: ?[*]const u8 = if (im.src.len > 0) im.src.ptr else null;
-                        const asset = if (im.cached) |entry| entry.asset else if (batch.assets) |store| store.image(im.src, macos_c.macos_surface_scale(self.surface)) else null;
+                        const asset = if (im.cached) |entry| entry.asset else if (batch.assets) |store| store.files.get(im.src) else null;
+                        const preview = if (im.placeholder.len > 0 and batch.assets != null) batch.assets.?.files.get(im.placeholder) else null;
                         const tint: ?[4]f32 = if (im.tint) |t| .{ t.r, t.g, t.b, t.a } else null;
                         var pixels = [2]f64{ 0, 0 };
                         const observe = im.request != 0 and self.engine_ptr != null;
@@ -888,7 +890,7 @@ pub const MacosBackend = struct {
                                 .phase = .start,
                             } });
                         }
-                        macos_c.macos_view_set_image(self.surface, im.id, p, im.src.len, @backingInt(im.fit), if (asset) |a| a.bytes.ptr else null, if (asset) |a| a.bytes.len else 0, if (asset) |a| a.hash else 0, if (tint) |*rgba| rgba else null, if (observe) &pixels else null);
+                        macos_c.macos_view_set_image(self.surface, im.id, p, im.src.len, @backingInt(im.fit), if (asset) |a| a.bytes.ptr else null, if (asset) |a| a.bytes.len else 0, if (asset) |a| a.hash else 0, if (tint) |*rgba| rgba else null, if (observe) &pixels else null, im.placeholder.ptr, im.placeholder.len, if (preview) |a| a.bytes.ptr else null, if (preview) |a| a.bytes.len else 0, if (preview) |a| a.hash else 0, im.blur, im.fade);
                         if (observe) {
                             const remote = std.mem.startsWith(u8, im.src, "https://") or std.mem.startsWith(u8, im.src, "http://");
                             self.engine_ptr.?.postSurfaceEvent(self.generation, .{ .image_load = .{
@@ -1276,6 +1278,11 @@ pub const MacosBackend = struct {
     fn onScrollCb(userdata: ?*anyopaque, node_id: u32, offset_y: f32, viewport_h: f32, x: f32, scale: f32) callconv(.c) void {
         const self: *MacosBackend = @ptrCast(@alignCast(userdata.?));
         if (self.engine_ptr) |eng| eng.postSurfaceEvent(self.generation, .{ .scroll = .{ .id = node_id, .offset_y = offset_y, .viewport_h = viewport_h, .offset_x = x, .scale = scale } });
+    }
+
+    export fn nsh_macos_backing_scale(userdata: ?*anyopaque, ratio: f32) void {
+        const self: *MacosBackend = @ptrCast(@alignCast(userdata.?));
+        if (!self.offscreen) if (self.engine_ptr) |eng| eng.postSurfaceEvent(self.generation, .{ .pixel_ratio = ratio });
     }
 
     fn onResizeCb(userdata: ?*anyopaque, w: f32, h: f32) callconv(.c) void {

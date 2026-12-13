@@ -231,14 +231,21 @@ pub const Store = struct {
     }
 
     pub fn image(self: *const Store, url: []const u8, scale: f32) ?Asset {
-        var best = self.files.get(url) orelse return null;
+        return self.files.get(self.imageName(url, scale));
+    }
+
+    // Return the immutable archive key so sources and placeholders select
+    // the same density without allocating path strings on every mount.
+    pub fn imageName(self: *const Store, url: []const u8, scale: f32) []const u8 {
+        if (!std.mem.startsWith(u8, url, "asset:/")) return url;
+        var best = self.files.getKey(url) orelse return url;
         const ext = std.fs.path.extension(url);
         if (scale <= 1 or std.ascii.eqlIgnoreCase(ext, ".svg")) return best;
         const stem = url[0 .. url.len - ext.len];
         var buf: [std.fs.max_path_bytes + 32]u8 = undefined;
         for ([_]f32{ 1.5, 2, 3, 4 }) |ratio| {
             const variant = std.fmt.bufPrint(&buf, "{s}@{d}x{s}", .{ stem, ratio, ext }) catch break;
-            best = self.files.get(variant) orelse continue;
+            best = self.files.getKey(variant) orelse continue;
             if (ratio >= scale) break;
         }
         return best;

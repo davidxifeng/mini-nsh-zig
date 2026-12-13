@@ -6,6 +6,8 @@ const fit = signal<"contain" | "cover">("contain");
 const record = (step:string) => events.set(events.peek() + step);
 
 mount(() => <View>
+  <Image testID="preview" src={src()} placeholder={uri} blurRadius={src() === uri ? 3 : 0}
+    class="object-scale-down" style={{width:96,height:48}}/>
   <Image src={src()} fit={fit()} style={{width:96,height:48}}
     onLoadStart={() => record("[")}
     onLoad={({size}) => record(size.width + "x" + size.height)}

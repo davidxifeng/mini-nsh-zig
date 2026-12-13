@@ -119,7 +119,7 @@ typedef struct NshJsStyle {
     NshTransition transition;
     uint8_t has_tint;
     float tint_rgba[4];
-    uint8_t object_fit; /* 0=unset, 1=contain, 2=cover, 3=fill */
+    uint8_t object_fit; /* 0=unset, 1=contain, 2=cover, 3=fill, 4=center, 5=scale-down */
     uint8_t has_text_color;
     float text_rgba[4];
     uint8_t has_font_size;
@@ -186,6 +186,7 @@ typedef struct NshJsHostCallbacks {
     void (*delete_node)(void* userdata, uint32_t id);
     void (*set_test_id)(void* userdata, uint32_t id, const char* ptr, size_t len);
     void (*set_text)(void* userdata, uint32_t id, const char* ptr, size_t len);
+    void (*image_effect)(void*, uint32_t, bool, bool, float);
     void (*set_image)(void* userdata, uint32_t id, const char* src_ptr, size_t src_len, uint8_t fit, float width, float height);
     void (*set_input_value)(void* userdata, uint32_t id, const char* ptr, size_t len);
     void (*set_input_placeholder)(void* userdata, uint32_t id, const char* ptr, size_t len);

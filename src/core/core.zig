@@ -59,9 +59,8 @@ const Node = struct {
     description_dirty: bool = false,
     text_content: []u8 = &.{},
     text_runs: []ops.TextRun = &.{},
-    image_src: []u8 = &.{},
+    image: ?*Image = null,
     intrinsic_size: mount.Size = .{ .w = 0, .h = 0 },
-    image_fit: ops.ImageFit = .contain,
     input_value: []u8 = &.{},
     input_placeholder: []u8 = &.{},
     input_max_length: u32 = 0,
@@ -97,6 +96,14 @@ const Node = struct {
     input_placeholder_dirty: bool = false,
     input_max_length_dirty: bool = false,
     input_style_dirty: bool = false,
+
+    pub const Image = struct {
+        src: []u8 = &.{},
+        placeholder: []u8 = &.{},
+        fit: ops.ImageFit = .cover,
+        blur: f32 = 0,
+        fade: ?f32 = null,
+    };
 
     fn rank(self: *const Node) i32 {
         return if (self.tag.isOverlay() or self.tag == .span) 0 else self.style.z_index orelse 0;
@@ -213,7 +220,11 @@ const Node = struct {
         alloc.free(self.label);
         alloc.free(self.text_runs);
         if (self.text_content.len > 0) alloc.free(self.text_content);
-        if (self.image_src.len > 0) alloc.free(self.image_src);
+        if (self.image) |image| {
+            alloc.free(image.src);
+            alloc.free(image.placeholder);
+            alloc.destroy(image);
+        }
         if (self.input_value.len > 0) alloc.free(self.input_value);
         if (self.input_placeholder.len > 0) alloc.free(self.input_placeholder);
     }
@@ -303,6 +314,8 @@ pub const Core = struct {
     members: std.ArrayList(ops.NodeId) = .empty,
     size_signal: ?@import("reactive.zig").Signal(u64) = null,
     assets: ?*@import("assets.zig").Store = null,
+    pixel_ratio: f32 = 1,
+
     images: @import("assets.zig").ImageCache = .{},
     popups: std.array_hash_map.Auto(ops.NodeId, popup.State) = .empty,
     popups_scrolled: bool = false,
@@ -815,6 +828,30 @@ pub const Core = struct {
         state.view.scale = state.view.limit(scale);
         state.view.x = x;
         state.view.y = y;
+    }
+
+    pub fn imageName(self: *const Core, url: []const u8) []const u8 {
+        return if (self.assets) |store| store.imageName(url, self.pixel_ratio) else url;
+    }
+
+    pub fn setPixelRatio(self: *Core, ratio: f32) void {
+        if (self.pixel_ratio == ratio or !(ratio > 0) or !std.math.isFinite(ratio)) return;
+        const old = self.pixel_ratio;
+        self.pixel_ratio = ratio;
+        const store = self.assets orelse return;
+        for (self.slots.items) |*slot| {
+            const node = if (slot.*) |*n| n else continue;
+            const image = node.image orelse continue;
+            const changed = !std.mem.eql(u8, store.imageName(image.src, old), self.imageName(image.src));
+            if (!changed and std.mem.eql(u8, store.imageName(image.placeholder, old), self.imageName(image.placeholder))) continue;
+            node.image_dirty = true;
+            self.interaction_dirty = true;
+            if (changed) {
+                node.image_revision +%= 1;
+                if (node.image_revision == 0) node.image_revision = 1;
+                node.image_pending = true;
+            }
+        }
     }
 
     pub fn onInputScrollSize(self: *Core, id: ops.NodeId, height: f32) void {
@@ -1649,6 +1686,11 @@ pub const Core = struct {
                         .input_style_dirty = (c.tag == .input),
                     };
                 }
+                if (c.tag == .image) {
+                    const image = try self.alloc.create(Node.Image);
+                    image.* = .{};
+                    self.slots.items[c.id].?.image = image;
+                }
                 try items.append(self.alloc, .{ .create = .{ .id = c.id, .tag = c.tag } });
             },
             .insert => |ins| {
@@ -1801,8 +1843,25 @@ pub const Core = struct {
                 node.intrinsic_size = next;
                 try self.applyEffectiveStyle(size.id, items);
             },
+            .image_effect => |effect| {
+                const node = self.getNodeMut(effect.id) orelse return;
+                const image = node.image orelse return;
+                const value = if (effect.value) |v| if (std.math.isFinite(v)) @max(0, v) else null else null;
+                switch (effect.kind) {
+                    .blur => {
+                        if (image.blur == (value orelse 0)) return;
+                        image.blur = value orelse 0;
+                    },
+                    .fade => {
+                        if (image.fade == value) return;
+                        image.fade = value;
+                    },
+                }
+                node.image_dirty = true;
+            },
             .set_image => |si| {
                 const node = self.getNodeMut(si.id) orelse return;
+                const image = node.image orelse return;
                 if (si.src) |src| {
                     const w = if (std.math.isFinite(si.width)) @max(0, si.width) else 0;
                     const h = if (std.math.isFinite(si.height)) @max(0, si.height) else 0;
@@ -1810,9 +1869,10 @@ pub const Core = struct {
                         node.intrinsic_size = .{ .w = w, .h = h };
                         try self.applyEffectiveStyle(si.id, items);
                     }
-                    if (!std.mem.eql(u8, node.image_src, src)) {
-                        if (node.image_src.len > 0) self.alloc.free(node.image_src);
-                        node.image_src = try self.alloc.dupe(u8, src);
+                    if (!std.mem.eql(u8, image.src, src)) {
+                        const next = try self.alloc.dupe(u8, src);
+                        self.alloc.free(image.src);
+                        image.src = next;
                         node.image_revision +%= 1;
                         if (node.image_revision == 0) node.image_revision = 1;
                         node.image_pending = src.len != 0;
@@ -1820,8 +1880,8 @@ pub const Core = struct {
                     }
                 }
                 if (si.fit) |fit| {
-                    if (node.image_fit != fit) {
-                        node.image_fit = fit;
+                    if (image.fit != fit) {
+                        image.fit = fit;
                         node.image_dirty = true;
                     }
                 }
@@ -1835,6 +1895,14 @@ pub const Core = struct {
             },
             .set_input_placeholder => |sp| {
                 const node = self.getNodeMut(sp.id) orelse return;
+                if (node.image) |image| {
+                    if (std.mem.eql(u8, image.placeholder, sp.text)) return;
+                    const next = try self.alloc.dupe(u8, sp.text);
+                    self.alloc.free(image.placeholder);
+                    image.placeholder = next;
+                    node.image_dirty = true;
+                    return;
+                }
                 if (std.mem.eql(u8, node.input_placeholder, sp.text)) return;
                 if (node.input_placeholder.len > 0) self.alloc.free(node.input_placeholder);
                 node.input_placeholder = try self.alloc.dupe(u8, sp.text);
@@ -2648,15 +2716,21 @@ pub const Core = struct {
 
         if (node.tag == .image and node.image_dirty) {
             node.image_dirty = false;
-            const src_dup = try self.alloc.dupe(u8, node.image_src);
+            const image = node.image.?;
+            const src_dup = try self.alloc.dupe(u8, self.imageName(image.src));
             try owned_strings.append(self.alloc, src_dup);
+            const fallback = try self.alloc.dupe(u8, self.imageName(image.placeholder));
+            try owned_strings.append(self.alloc, fallback);
             try items.ensureUnusedCapacity(self.alloc, 1);
             items.appendAssumeCapacity(.{ .image = .{
-                .cached = if (self.images.get(node.image_src)) |entry| entry.retain() else null,
+                .cached = if (self.images.get(image.src)) |entry| entry.retain() else null,
                 .id = id,
                 .src = src_dup,
+                .placeholder = fallback,
+                .blur = image.blur,
+                .fade = if (self.theme.reduce_motion or !node.image_pending) 0 else image.fade orelse 0,
                 .request = if (node.image_pending and node.event_mask.image_load) node.image_revision else 0,
-                .fit = node.style.object_fit orelse node.image_fit,
+                .fit = node.style.object_fit orelse image.fit,
                 .tint = node.style.tint_color,
             } });
             node.image_pending = false;
@@ -3014,7 +3088,7 @@ fn mergeInlineStyle(base: ops.Style, inl: ops.Style) ops.Style {
     if (inl.transition.specified != 0) out.transition = inl.transition;
     if (inl.transition_ms != def.transition_ms) out.transition_ms = inl.transition_ms;
     out.tint_color = inl.tint_color;
-    out.object_fit = inl.object_fit;
+    out.object_fit = inl.object_fit orelse out.object_fit;
     if (inl.text_mask.color or !inl.text_color.eql(def.text_color)) out.text_color = inl.text_color;
     if (inl.text_mask.size or inl.font_size != def.font_size) out.font_size = inl.font_size;
     if (inl.text_mask.weight or inl.font_bold != def.font_bold) out.font_bold = inl.font_bold;

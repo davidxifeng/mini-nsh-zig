@@ -153,6 +153,8 @@ def translate(step):
         return "--press-target", re.sub(r'(^|:)id:', r'\1', value)
     if op == "frame" and value:
         return "--expect-frame", value
+    if op == "pixelratio" and re.fullmatch(r"[0-9]+(?:\.[0-9]+)?", value):
+        return "--pixel-ratio", value
     if op == "scroll" and (scroll := re.fullmatch(r"id:(\S+) 0 (\d+(?:\.\d+)?)", value)):
         return "--scroll-id", f"{scroll[1]} {scroll[2]}"
     if op == "touch" and (value == "end" or re.fullmatch(r"(?:start (?:text|id|label):\S+|move) -?\d+ -?\d+", value)):

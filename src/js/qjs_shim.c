@@ -1139,6 +1139,8 @@ static void parse_style_obj(JSContext* ctx, JSValue obj, NshJsStyle* st) {
                 if (!strcmp(fit, "contain")) st->object_fit = 1;
                 else if (!strcmp(fit, "cover")) st->object_fit = 2;
                 else if (!strcmp(fit, "fill")) st->object_fit = 3;
+                else if (!strcmp(fit, "none")) st->object_fit = 4;
+                else if (!strcmp(fit, "scale-down")) st->object_fit = 5;
                 JS_FreeCString(ctx, fit);
             }
         }
@@ -1938,11 +1940,15 @@ static void apply_rt_prop(JSContext* ctx, NshQjsRuntime* rt, uint32_t id, const 
         }
     } else if (strcmp(name, "placeholder") == 0) {
         size_t len = 0;
-        const char* s = JS_ToCStringLen(ctx, &len, val);
-        if (s) {
-            rt->cbs.set_input_placeholder(rt->userdata, id, s, len);
-            JS_FreeCString(ctx, s);
-        }
+        JSValue path = JS_IsObject(val) ? JS_GetPropertyStr(ctx,val,"url") : JS_DupValue(ctx,val);
+        const char* s = JS_IsString(path) ? JS_ToCStringLen(ctx, &len, path) : NULL;
+        rt->cbs.set_input_placeholder(rt->userdata, id, s ? s : "", s ? len : 0);
+        if (s) JS_FreeCString(ctx, s);
+        JS_FreeValue(ctx,path);
+    } else if (!strcmp(name, "blurRadius") || !strcmp(name,"fadeDuration")) {
+        double value = 0;
+        bool present = JS_IsNumber(val) && JS_ToFloat64(ctx,&value,val) == 0;
+        rt->cbs.image_effect(rt->userdata,id,name[0] == 'f',present,(float)value);
     } else if (strcmp(name, "src") == 0) {
         size_t len = 0;
         float width = 0, height = 0;

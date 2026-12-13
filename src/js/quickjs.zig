@@ -679,6 +679,7 @@ const NshJsHostCallbacks = extern struct {
     delete_node: *const fn (?*anyopaque, u32) callconv(.c) void,
     set_test_id: ?*const fn (?*anyopaque, u32, [*]const u8, usize) callconv(.c) void,
     set_text: *const fn (?*anyopaque, u32, [*]const u8, usize) callconv(.c) void,
+    image_effect: *const fn (?*anyopaque, u32, bool, bool, f32) callconv(.c) void,
     set_image: *const fn (?*anyopaque, u32, ?[*]const u8, usize, u8, f32, f32) callconv(.c) void,
     set_input_value: *const fn (?*anyopaque, u32, [*]const u8, usize) callconv(.c) void,
     set_input_placeholder: *const fn (?*anyopaque, u32, [*]const u8, usize) callconv(.c) void,
@@ -855,6 +856,7 @@ pub const QuickJsRuntime = struct {
             .delete_node = cbDeleteNode,
             .set_test_id = if (ui.core.test_ids != null) cbSetTestId else null,
             .set_text = cbSetText,
+            .image_effect = cbImageEffect,
             .set_image = cbSetImage,
             .set_input_value = cbSetInputValue,
             .set_input_placeholder = cbSetInputPlaceholder,
@@ -1453,6 +1455,10 @@ pub const QuickJsRuntime = struct {
     fn cbSetText(userdata: ?*anyopaque, id: u32, ptr: [*]const u8, len: usize) callconv(.c) void {
         const self = fromPtr(userdata);
         self.core.pushOp(.{ .set_text = .{ .id = id, .text = ptr[0..len] } }) catch {};
+    }
+
+    fn cbImageEffect(userdata: ?*anyopaque, id: u32, fade: bool, present: bool, value: f32) callconv(.c) void {
+        fromPtr(userdata).core.pushOp(.{ .image_effect = .{ .id = id, .kind = if (fade) .fade else .blur, .value = if (present) value else null } }) catch {};
     }
 
     fn cbSetImage(userdata: ?*anyopaque, id: u32, src_ptr: ?[*]const u8, src_len: usize, fit_raw: u8, width: f32, height: f32) callconv(.c) void {

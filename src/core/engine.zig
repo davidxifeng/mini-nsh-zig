@@ -49,6 +49,7 @@ pub const UiEvent = union(enum) {
     input_paste: struct { id: ops.NodeId, packet: @import("desktop.zig").Pick },
     input_change: struct { id: ops.NodeId, text: []const u8, action: ?ops.InputAction = null },
     scroll: struct { id: ops.NodeId, offset_y: f32, viewport_h: f32, offset_x: f32 = 0, scale: f32 = 1, content_height: ?f32 = null },
+    pixel_ratio: f32,
     resize: mount.Size,
     checked_reload: *CheckedReload,
     reload_script: struct { code: []u8, sources: Sources = .{} },
@@ -853,6 +854,7 @@ pub const Engine = struct {
                 self.core.tasks.runFrame(timestamp);
                 self.core.advanceFrame();
             },
+            .pixel_ratio => |ratio| self.core.setPixelRatio(ratio),
             .resize => |sz| self.core.setViewport(sz),
             .reload_script, .checked_reload, .build_error, .shutdown => {},
         }

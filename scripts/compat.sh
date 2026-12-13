@@ -454,7 +454,9 @@ run_case tests/compat/Editor.tsx --viewport 360x300 --expect-label "ed Body" \
   --press-id external --editor 'ed {"expect":"new\nbody"}' --expect-text 'edits 7' \
   --press-id close --press-id check --expect-text released
 run_case tests/compat/ImageLoad.tsx --viewport 300x260 --expect-text '[48x24]' --press-id fit \
-  --press-id broken --expect-text '[48x24][error]' --press-id clear --press-id denied \
+  --expect-layer 'preview imageBlur 3' --expect-layer 'preview imageCentered 1' \
+  --press-id broken --expect-text '[48x24][error]' --expect-layer 'preview imageWidth 48' \
+  --expect-layer 'preview imageBlur 0' --press-id clear --press-id denied \
   --expect-text '[48x24][error][ERR_ACCESS_DENIED]' --press-id reload \
   --expect-text '[48x24][error][ERR_ACCESS_DENIED][48x24]' --screenshot "$tmp/image.png"
 run_case tests/compat/MarkdownImages.tsx --viewport 240x160 --expect-frame "label:cover 0 0 48 24" \
@@ -1576,6 +1578,14 @@ if [[ -n "${NSH_ROOT:-}" ]]; then
   local_web="$NSH_ROOT/tests/compat/cases/web"
   mkdir "$tmp/images"
   cp "$local_web/images/flag.png" "$tmp/images/"
+  mkdir -p "$tmp/density/images"
+  cp "$NSH_ROOT/tests/compat/cases/props/images/"flag*.png "$tmp/density/images/"
+  cp "$NSH_ROOT/tests/compat/cases/props/props-media-image-variants.tsx" "$tmp/density/variant.tsx"
+  printf '\nimport { mount } from "nsh"; mount(App);\n' >> "$tmp/density/variant.tsx"
+  run_case "$tmp/density/variant.tsx" --expect-layer 'flag imageWidth 4' --expect-layer 'remote imageWidth 4' \
+    --pixel-ratio 3 --expect-layer 'flag imageWidth 12' --expect-layer 'remote imageWidth 12' \
+    --pixel-ratio 2 --expect-layer 'flag imageWidth 8' --expect-layer 'remote imageWidth 8' \
+    --pixel-ratio 1 --expect-layer 'flag imageWidth 4' --expect-layer 'remote imageWidth 4'
   run_reference mod-storage App 12 "$NSH_ROOT/tests/compat/cases/modules"
   run_reference web-url App 58 "$local_web"
   run_reference web-blob App 38 "$local_web"

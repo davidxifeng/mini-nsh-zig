@@ -263,6 +263,8 @@ fn applyBaseToken(resolver: Resolver, out: *ParsedClasses, tok: []const u8) void
         }
         const z = std.fmt.parseInt(i32, raw, 10) catch return;
         out.style.z_index = if (negative) 0 -| z else z;
+    } else if (std.mem.cutPrefix(u8, tok, "object-")) |mode| {
+        out.style.object_fit = if (std.mem.eql(u8, mode, "none")) .center else if (std.mem.eql(u8, mode, "scale-down")) .scale_down else std.meta.stringToEnum(ops.ImageFit, mode) orelse return;
     } else if (std.mem.cutPrefix(u8, tok, "select-")) |mode| {
         out.style.user_select = std.meta.stringToEnum(ops.UserSelect, mode) orelse return;
     } else if (std.mem.eql(u8, tok, "overflow-hidden") or std.mem.eql(u8, tok, "overflow-clip")) {

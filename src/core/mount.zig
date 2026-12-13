@@ -88,7 +88,7 @@ pub const MountItem = union(enum) {
         access: ops.Accessibility = .{},
         links: ops.ChoiceLinks = .{},
     },
-    image: struct { id: ops.NodeId, src: []const u8, cached: ?*@import("assets.zig").ImageCache.Entry = null, request: u32 = 0, fit: ops.ImageFit, tint: ?ops.Color = null },
+    image: struct { id: ops.NodeId, src: []const u8, placeholder: []const u8 = "", blur: f32 = 0, fade: f32 = 0, cached: ?*@import("assets.zig").ImageCache.Entry = null, request: u32 = 0, fit: ops.ImageFit, tint: ?ops.Color = null },
     input_value: struct { id: ops.NodeId, value: []const u8 },
     input_placeholder: struct { id: ops.NodeId, text: []const u8 },
     input_max_length: struct { id: ops.NodeId, max_length: u32 },

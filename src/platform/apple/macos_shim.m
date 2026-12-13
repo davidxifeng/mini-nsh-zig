@@ -11,6 +11,7 @@ static NSDictionary<NSString *, Class> *componentClasses;
 #import <CoreText/CoreText.h>
 #import <CoreVideo/CoreVideo.h>
 #import <QuartzCore/QuartzCore.h>
+#import <CoreImage/CoreImage.h>
 
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wdeprecated-declarations"
@@ -143,6 +144,7 @@ static NSDictionary<NSString *, Class> *componentClasses;
 static void shell_press_close(NshShell *shell, NSString *reason);
 static NSString *window_close_reason(NSWindow *window);
 static void ensure_display_link_running(NshMacSurface* surface);
+static void fit_image(NshHostView *v);
 void macos_gpu_revisit(NshMacSurface* surface);
 struct NshMacSurface {
     NshWindowDelegate* delegate;
@@ -296,6 +298,7 @@ static uint8_t accessibilityFlags(void) {
            (workspace.isVoiceOverEnabled ? 2 : 0);
 }
 
+extern void nsh_macos_backing_scale(void *, float);
 @implementation NshWindowDelegate
 - (void)windowDidBecomeKey:(NSNotification *)note { if (self.surface) modal_focus(self.surface->root_view, NO, YES); }
 - (void)windowDidResignKey:(NSNotification *)note {
@@ -342,7 +345,11 @@ static uint8_t accessibilityFlags(void) {
 }
 
 - (void)windowDidChangeOcclusionState:(NSNotification*)note { macos_gpu_revisit(self.surface); }
-- (void)windowDidChangeBackingProperties:(NSNotification*)note { macos_gpu_revisit(self.surface); }
+- (void)windowDidChangeBackingProperties:(NSNotification*)note {
+    if (!self.surface) return;
+    macos_gpu_revisit(self.surface);
+    nsh_macos_backing_scale(self.surface->userdata, macos_surface_scale(self.surface));
+}
 - (void)windowDidResize:(NSNotification*)notification {
     (void)notification;
     if (!self.surface) return;
@@ -1426,6 +1433,7 @@ static void apply_frame_immediate(NshHostView* v, NSRect rect) {
             !NSEqualSizes(v.imageLayer.bounds.size, v.bounds.size)) v.imageLayer.contents = nil;
         v.imageLayer.frame = v.bounds;
         v.imageLayer.mask.frame = v.imageLayer.bounds;
+        if (v.tagKind == 4 && v.imageFit == 4) fit_image(v);
         [CATransaction commit];
     }
     if (v.scrollContainer != nil) {
@@ -1793,11 +1801,21 @@ float macos_surface_scale(NshMacSurface* surface) {
     return (float)(surface->window.backingScaleFactor ?: 1.0);
 }
 
-void macos_view_set_image(NshMacSurface* surface, uint32_t node_id, const char* src, size_t len, uint8_t fit, const uint8_t* bytes, size_t count, uint64_t hash, const float* tint, double* pixels) {
-    if (!surface) return;
-    NshHostView* v = surface->views[@(node_id)];
-    if (!v || v.tagKind != 4) return;
+static void fit_image(NshHostView *v) {
+    CALayer *layer = v.imageLayer.mask ?: v.imageLayer;
+    CGSize natural = v.imageObj.size;
+    BOOL fits = natural.width <= NSWidth(v.bounds) && natural.height <= NSHeight(v.bounds);
+    switch (v.imageFit) {
+        case 1: layer.contentsGravity = kCAGravityResizeAspectFill; break;
+        case 2: layer.contentsGravity = kCAGravityResize; break;
+        case 3: layer.contentsGravity = kCAGravityCenter; break;
+        case 4: layer.contentsGravity = fits ? kCAGravityCenter : kCAGravityResizeAspect; break;
+        default: layer.contentsGravity = kCAGravityResizeAspect; break;
+    }
+}
 
+static NSImage *resolve_image(NshMacSurface *surface, const char *src, size_t len,
+                              const uint8_t *bytes, size_t count, uint64_t hash) {
     NSString* key = (src && len > 0) ? [[NSString alloc] initWithBytes:src length:len encoding:NSUTF8StringEncoding] : @"";
     NSImage* img = nil;
     if (key.length > 0) {
@@ -1832,7 +1850,18 @@ void macos_view_set_image(NshMacSurface* surface, uint32_t node_id, const char* 
             }
         }
     }
-    if (pixels && img) {
+    return img;
+}
+
+void macos_view_set_image(NshMacSurface* surface, uint32_t node_id, const char* src, size_t len, uint8_t fit, const uint8_t* bytes, size_t count, uint64_t hash, const float* tint, double* pixels, const char *fallback, size_t fallbackLen, const uint8_t *preview, size_t previewLen, uint64_t previewHash, float blur, float fade) {
+    if (!surface) return;
+    NshHostView* v = surface->views[@(node_id)];
+    if (!v || v.tagKind != 4) return;
+
+    NSImage *img = resolve_image(surface, src, len, bytes, count, hash);
+    BOOL loaded = img != nil;
+    if (!loaded && fallbackLen) img = resolve_image(surface, fallback, fallbackLen, preview, previewLen, previewHash);
+    if (pixels && loaded) {
         // Raster dimensions describe the variant actually loaded. Keep SVG
         // and system vector symbols in points, independent of display scale.
         pixels[0] = img.size.width;
@@ -1879,8 +1908,20 @@ void macos_view_set_image(NshMacSurface* surface, uint32_t node_id, const char* 
             v.imageLayer.backgroundColor = nil;
         }
         target.contents = img ? [img layerContentsForContentsScale:scale] : nil;
-        target.contentsGravity = fit == 1 ? kCAGravityResizeAspectFill :
-                                 fit == 2 ? kCAGravityResize : kCAGravityResizeAspect;
+        fit_image(v);
+        if (blur > 0 && img) {
+            CIFilter *filter = [CIFilter filterWithName:@"CIGaussianBlur"];
+            [filter setValue:@(blur) forKey:kCIInputRadiusKey];
+            v.imageLayer.filters = filter ? @[filter] : nil;
+        } else v.imageLayer.filters = nil;
+        [v.imageLayer removeAnimationForKey:@"nshImageFade"];
+        if (loaded && fade > 0 && !surface->offscreen) {
+            CABasicAnimation *in = [CABasicAnimation animationWithKeyPath:@"opacity"];
+            in.fromValue = @0;
+            in.toValue = @1;
+            in.duration = fade / 1000.0;
+            [v.imageLayer addAnimation:in forKey:@"nshImageFade"];
+        }
         [CATransaction commit];
     }
 }

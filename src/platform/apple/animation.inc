@@ -72,6 +72,11 @@ double macos_animation_read(NshMacSurface *surface, uint32_t id, uint8_t field) 
         case 53: case 54: case 55: case 56:
         case 42: case 43: case 44: case 45: case 46: case 47: case 48:
             return backdrop_test(surface->views[@(id)],field);
+        case 57: {
+            CALayer *layer = surface->views[@(id)].imageLayer;
+            return [(layer.mask ?: layer).contentsGravity isEqual:kCAGravityCenter];
+        }
+        case 58: return [[surface->views[@(id)].imageLayer.filters.firstObject valueForKey:kCIInputRadiusKey] doubleValue];
         case 52: {
             NSImage *image = surface->views[@(id)].imageObj;
             CGImageRef pixels = [image CGImageForProposedRect:NULL context:nil hints:nil];

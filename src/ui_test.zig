@@ -53,6 +53,7 @@ pub const Step = union(enum) {
     advance_ms: []const u8,
     next_frame: []const u8,
     zoom_id: []const u8,
+    pixel_ratio: []const u8,
     scroll_id: []const u8,
     expect_log: []const u8,
     expect_text: []const u8,
@@ -123,6 +124,7 @@ pub const Step = union(enum) {
         if (std.mem.eql(u8, arg, "--repeat-key")) return .repeat_key;
         if (std.mem.eql(u8, arg, "--press")) return .press;
         if (std.mem.eql(u8, arg, "--zoom-id")) return .zoom_id;
+        if (std.mem.eql(u8, arg, "--pixel-ratio")) return .pixel_ratio;
         if (std.mem.eql(u8, arg, "--scroll-id")) return .scroll_id;
         if (std.mem.eql(u8, arg, "--press-id")) return .press_id;
         if (std.mem.eql(u8, arg, "--expect-offset")) return .expect_offset;
@@ -719,6 +721,12 @@ pub const Plan = struct {
                 if (runtime) |rt| try rt.checkCallbacks();
                 continue;
             }
+            if (step == .pixel_ratio) {
+                const ratio = try std.fmt.parseFloat(f32, label);
+                if (!std.math.isFinite(ratio) or ratio <= 0) return error.InvalidPixelRatio;
+                _ = try eng.stepEvent(.{ .pixel_ratio = ratio });
+                continue;
+            }
             if (step == .scroll_id) {
                 const sep = std.mem.lastIndexOfScalar(u8, label, ' ') orelse return error.InvalidScroll;
                 const offset = try std.fmt.parseFloat(f32, label[sep + 1 ..]);
@@ -956,6 +964,11 @@ pub const Plan = struct {
                     }
                 }
                 if (step == .expect_no_prop) {
+                    if (eng.core.getNode(id).?.image != null and (std.mem.eql(u8, check, "placeholder") or std.mem.eql(u8, check, "fadeDuration") or std.mem.eql(u8, check, "src"))) {
+                        var buf: [128]u8 = undefined;
+                        if (try viewField(&eng.core, surface, id, check, &buf) != null) return error.PropMismatch;
+                        continue;
+                    }
                     if (std.mem.startsWith(u8, check, "accessib") or std.mem.eql(u8, check, "focusable")) {
                         var field_buf: [512]u8 = undefined;
                         const field = try viewField(&eng.core, surface, id, check, &field_buf) orelse return error.InvalidPropCheck;
@@ -1255,6 +1268,13 @@ fn viewField(tree: *const core.Core, surface: *macos.MacosBackend, id: ops.NodeI
     const n = tree.getNode(id) orelse return error.TestTargetMissing;
     const ax = n.access.effective();
     const eq = std.mem.eql;
+    if (n.image) |image| {
+        if (eq(u8, name, "src")) return if (image.src.len != 0) tree.imageName(image.src) else null;
+        if (eq(u8, name, "placeholder")) return if (image.placeholder.len != 0) tree.imageName(image.placeholder) else null;
+        if (eq(u8, name, "resizeMode")) return (n.style.object_fit orelse image.fit).resizeMode();
+        if (eq(u8, name, "blurRadius")) return try std.fmt.bufPrint(buf, "{d}", .{image.blur});
+        if (eq(u8, name, "fadeDuration")) return if (image.fade) |v| try std.fmt.bufPrint(buf, "{d}", .{v}) else null;
+    }
     if (eq(u8, name, "contentOffset") and (n.tag == .scroll or n.tag == .list)) {
         var writer = std.Io.Writer.fixed(buf);
         if (n.zoom_state) |state| if (state.view.x != 0) {

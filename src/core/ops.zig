@@ -37,6 +37,16 @@ pub const ImageFit = enum(u8) {
     contain = 0,
     cover = 1,
     fill = 2,
+    center = 3,
+    scale_down = 4,
+
+    pub fn resizeMode(self: ImageFit) []const u8 {
+        return switch (self) {
+            .fill => "stretch",
+            .scale_down => "scale-down",
+            else => @tagName(self),
+        };
+    }
 };
 
 /// Contiguous UTF-16 ranges. See text_run.h. No pointers or padding.
@@ -923,6 +933,7 @@ pub const Op = union(enum) {
     set_class: struct { id: NodeId, class_name: []const u8 },
     set_state_style: struct { id: NodeId, slot: StateSlot, state_style: ?StateStyle },
     set_text: struct { id: NodeId, text: []const u8, runs: []const TextRun = &.{} },
+    image_effect: struct { id: NodeId, kind: enum { blur, fade }, value: ?f32 },
     set_image: struct { id: NodeId, src: ?[]const u8 = null, fit: ?ImageFit = null, width: f32 = 0, height: f32 = 0 },
     set_input_value: struct { id: NodeId, value: []const u8 },
     set_input_placeholder: struct { id: NodeId, text: []const u8 },

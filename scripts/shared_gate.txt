@@ -47,6 +47,9 @@ paint/state-focus-within
 paint/state-indeterminate
 paint/state-pressed
 paint/state-styles
+props/props-media-image
+props/props-media-image-variants
+props/props-media-svg
 props/props-media-webview
 props/props-scroll-edge-element
 props/props-text-copy
