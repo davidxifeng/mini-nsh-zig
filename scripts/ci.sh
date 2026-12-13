@@ -252,6 +252,7 @@ fi
 if [[ -n "${LIVLIV_PLUGIN:-}" ]]; then
   echo "== overlapping model resources and offscreen GPU release =="
   python3 scripts/avatar_selection.py --framework "$LIVLIV_PLUGIN" --studio "${LIVLIV_ROOT:-../livliv-nsh}"
+  python3 scripts/studio_reload.py "$LIVLIV_PLUGIN" --studio "${LIVLIV_ROOT:-../livliv-nsh}"
 fi
 
 if [[ -n "${SAKURA_PLUGIN:-}" ]]; then

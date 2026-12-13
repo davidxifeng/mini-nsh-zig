@@ -230,7 +230,7 @@ const macos_c = struct {
     ) void;
     extern fn macos_editor_flush(surface: *NshMacSurface) void;
     extern fn macos_editor_update(surface: *NshMacSurface, id: u32, value: bool, src: [*]const u8, len: usize) void;
-    extern fn macos_find_test_editor(surface: *NshMacSurface, text: [*]const u8, len: usize, overlay: bool, label: ?[*:0]const u8, showing: ?[*:0]const u8) u32;
+    extern fn macos_find_test_editor(surface: *NshMacSurface, text: ?[*]const u8, len: usize, overlay: bool, label: ?[*:0]const u8, showing: ?[*:0]const u8) u32;
     extern fn macos_test_editor(surface: *NshMacSurface, id: u32, src: [*]const u8, len: usize) bool;
     extern fn macos_view_set_input_value(surface: *NshMacSurface, node_id: u32, text: ?[*]const u8, len: usize) void;
     extern fn macos_view_set_input_placeholder(surface: *NshMacSurface, node_id: u32, text: ?[*]const u8, len: usize) void;
@@ -616,7 +616,8 @@ pub const MacosBackend = struct {
     }
 
     pub const EditorStep = struct {
-        text: []const u8,
+        // A showing-only step can observe an app with no text editor.
+        text: ?[]const u8 = null,
         inputLabel: ?[:0]const u8 = null,
         showing: ?[:0]const u8 = null,
         overlay: bool = false,
@@ -630,11 +631,13 @@ pub const MacosBackend = struct {
         if (!self.offscreen or !self.threaded_test) return error.OffscreenRequired;
         var generation = self.generation;
         for (steps, 1..) |step, index| {
+            if (step.text == null and (step.showing == null or step.inputLabel != null or step.edit != null))
+                return error.InvalidWatchStep;
             const end = core.trace.now() + 10 * std.time.ns_per_s;
             while (core.trace.now() < end) {
                 self.pumpTest();
                 if ((generation != self.generation) == step.replaced) {
-                    const id = macos_c.macos_find_test_editor(self.surface, step.text.ptr, step.text.len, step.overlay, if (step.inputLabel) |s| s.ptr else null, if (step.showing) |s| s.ptr else null);
+                    const id = macos_c.macos_find_test_editor(self.surface, if (step.text) |t| t.ptr else null, if (step.text) |t| t.len else 0, step.overlay, if (step.inputLabel) |s| s.ptr else null, if (step.showing) |s| s.ptr else null);
                     if (id != 0) {
                         try self.finishTest(null);
                         if (step.edit) |edit| {
