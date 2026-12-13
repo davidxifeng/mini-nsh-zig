@@ -1530,6 +1530,24 @@ declare module "nsh/base" {
     selectedStyle?: Style;
     children?: JSX.Element | string | readonly (JSX.Element | string)[];
   }
+  export interface CollapsibleProps extends ControlProps {
+    open?:boolean; reveal?:boolean; revealSpring?:import("nsh").MotionSpring; content?:JSX.Element;
+  }
+  export function Collapsible(props:CollapsibleProps): JSX.Element;
+  export interface AccordionProps extends Omit<ControlProps, "onChange"> {
+    value?:readonly string[]; multiple?:boolean; onChange?:(event:{value:string[]})=>void;
+  }
+  export interface AccordionItemProps extends ControlProps { value:string }
+  export interface AccordionHeaderProps extends ControlProps { level?:number }
+  export interface AccordionTriggerProps extends ControlProps {}
+  export interface AccordionPanelProps extends ControlProps {
+    reveal?:boolean; revealSpring?:import("nsh").MotionSpring; keepMounted?:boolean;
+  }
+  export function Accordion(props:AccordionProps): JSX.Element;
+  export function AccordionItem(props:AccordionItemProps): JSX.Element;
+  export function AccordionHeader(props:AccordionHeaderProps): JSX.Element;
+  export function AccordionTrigger(props:AccordionTriggerProps): JSX.Element;
+  export function AccordionPanel(props:AccordionPanelProps): JSX.Element;
   export type CalendarValue = string | [string | null, string | null] | null;
   export type DateMatcher = readonly number[] | {before?:string|null; after?:string|null} |
     {from?:string|null; to?:string|null} | ((date:string)=>boolean);

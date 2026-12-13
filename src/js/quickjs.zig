@@ -1625,7 +1625,10 @@ pub const QuickJsRuntime = struct {
             style.explicit_align_items = true;
         }
         if (js_st.has_flex_grow != 0) style.flex_grow = js_st.flex_grow;
-        if (js_st.has_flex_shrink != 0) style.flex_shrink = js_st.flex_shrink;
+        if (js_st.has_flex_shrink != 0) {
+            style.flex_shrink = js_st.flex_shrink;
+            style.explicit_shrink = true;
+        }
         if (js_st.has_gradients != 0) style.gradients = if (js_st.gradients) |ptr| ptr[0..js_st.gradient_count] else &.{};
         if (js_st.has_shadows != 0) style.shadows = if (js_st.shadows) |ptr| ptr[0..js_st.shadow_count] else &.{};
         if (js_st.has_z_index != 0) style.z_index = js_st.z_index;

@@ -398,7 +398,8 @@ pub const Style = struct {
     explicit_direction: bool = false,
     explicit_align_items: bool = false,
     flex_grow: f32 = 0,
-    flex_shrink: f32 = 1,
+    flex_shrink: f32 = 0,
+    explicit_shrink: bool = false,
     // Explicit auto clears a utility class dimension in inline styles.
     explicit_auto: u8 = 0,
     width: Dim = .auto,

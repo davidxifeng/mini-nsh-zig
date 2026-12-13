@@ -1,9 +1,12 @@
+base/base-accordion
 base/base-alert-dialog
 base/base-button
 base/base-calendar
 base/base-calendar-default-month
 base/base-calendar-parts
 base/base-calendar-years
+base/base-collapsible
+base/base-collapsible-reveal
 base/base-data-table
 base/base-data-table-activate
 base/base-data-table-fit-grow
@@ -16,6 +19,7 @@ base/base-dock
 base/base-dock-render-handle
 base/base-dock-tab-scroll
 base/base-dock-toolbar
+base/base-host-accessibility
 base/base-link
 base/base-nav-header-items
 base/base-nav-page

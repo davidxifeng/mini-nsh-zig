@@ -291,6 +291,7 @@ pub const Core = struct {
         own: []u8 = &.{},
         hint: []u8 = &.{},
         resolved: []u8 = &.{},
+        description_len: usize = 0,
 
         fn deinit(self: Description, alloc: std.mem.Allocator) void {
             alloc.free(self.own);
@@ -1625,6 +1626,9 @@ pub const Core = struct {
             }
             const text = std.mem.trimEnd(u8, scratch.items, &std.ascii.whitespace);
             const body = if (text.len > 0) text else desc.own;
+            // AXHelp joins the two strings. Keep the split point for
+            // consumers of the individual semantic properties.
+            const body_len = body.len;
             const next = if (desc.hint.len == 0) body else if (body.len == 0) desc.hint else combined: {
                 const separator = helpSeparator(body);
                 scratch.items.len = text.len;
@@ -1634,10 +1638,12 @@ pub const Core = struct {
                 break :combined scratch.items;
             };
             if (std.mem.eql(u8, desc.resolved, next)) {
+                desc.description_len = body_len;
                 desc.dirty = false;
                 continue;
             }
             const copy = try self.alloc.dupe(u8, next);
+            desc.description_len = body_len;
             self.alloc.free(desc.resolved);
             desc.resolved = copy;
             desc.dirty = false;
@@ -3149,7 +3155,7 @@ fn mergeInlineStyle(base: ops.Style, inl: ops.Style) ops.Style {
         out.wrap_reverse = inl.wrap_reverse;
     }
     if (inl.flex_grow != def.flex_grow) out.flex_grow = inl.flex_grow;
-    if (inl.flex_shrink != def.flex_shrink) out.flex_shrink = inl.flex_shrink;
+    if (inl.explicit_shrink or inl.flex_shrink != def.flex_shrink) out.flex_shrink = inl.flex_shrink;
     inline for (ops.Style.size_fields, 0..) |key, i| {
         if (inl.explicit_auto & (1 << i) != 0 or @field(inl, key) != .auto) @field(out, key) = @field(inl, key);
     }

@@ -314,8 +314,8 @@ fn applyBaseToken(resolver: Resolver, out: *ParsedClasses, tok: []const u8) void
         out.style.flex_shrink = 1;
         out.has_flex_grow = true;
         out.has_flex_shrink = true;
-    } else if (std.mem.eql(u8, tok, "shrink-0")) {
-        out.style.flex_shrink = 0;
+    } else if (std.mem.eql(u8, tok, "shrink-0") or std.mem.eql(u8, tok, "shrink")) {
+        out.style.flex_shrink = if (tok.len == 6) 1 else 0;
         out.has_flex_shrink = true;
     } else if (std.mem.eql(u8, tok, "grow")) {
         out.style.flex_grow = 1;

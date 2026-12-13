@@ -889,6 +889,11 @@ run_case tests/compat/SizeLimits.tsx --viewport 800x400 \
 run_case tests/compat/Canvas.tsx --viewport 180x160 --expect-text "Draw 1 width 140" \
   --advance-ms 100 --expect-text "Draw 1 width 140" --press-id paint --expect-text "Draw 2 width 140" \
   --press-id resize --expect-text "Draw 3 width 160" --screenshot "$tmp/canvas.png"
+run_case tests/compat/Reveal.tsx --press-id toggle --expect-layer 'box height 20' \
+  --advance-ms 1200 --expect-layer 'box height 50' --press-id toggle --expect-layer 'box height 50' \
+  --advance-ms 700 --expect-frame 'content 0 0 560 30' --expect-absent Content --press-id toggle \
+  --advance-ms 1200 --expect-text Content --press-id toggle --advance-ms 1200 --expect-no-id content \
+  --reduce-motion on --press-id toggle --expect-layer 'box height 50' --press-id toggle --expect-no-id content
 run_case tests/compat/LayoutScope.tsx --press-id move --expect-frame 'content 0 0 120 20' \
   --expect-layer 'rest width 200' --expect-layer 'content width 200' --expect-layer 'independent width 90' \
   --advance-ms 50 --expect-layer 'content width 160' --press-id move --expect-layer 'independent width 20' \

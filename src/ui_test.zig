@@ -1429,7 +1429,7 @@ fn viewField(tree: *const core.Core, surface: *macos.MacosBackend, id: ops.NodeI
         return try surface.accessibilityData(id, eq(u8, name, "accessibilityActions"), buf);
     if (eq(u8, name, "accessibilityLabel")) return n.label;
     if (eq(u8, name, "accessibilityHint")) return if (tree.descriptions.get(id)) |d| d.hint else "";
-    if (eq(u8, name, "accessibilityDescription")) return if (tree.descriptions.get(id)) |d| d.resolved else "";
+    if (eq(u8, name, "accessibilityDescription")) return if (tree.descriptions.get(id)) |d| d.resolved[0..d.description_len] else "";
     if (eq(u8, name, "accessibilityElementsHidden")) return if (ax.hidden != 0) "true" else "false";
     if (eq(u8, name, "accessible") or eq(u8, name, "focusable")) {
         const flag = if (name[0] == 'a') ax.accessible else ax.focusable;
@@ -1720,6 +1720,12 @@ fn findTarget(tree: *const core.Core, label: []const u8, press: bool, kind: enum
             if (node.id == candidate.id and hidden) {
                 if (node.style.display != .none) continue :outer;
             } else if (node.style.display == .none) continue :outer;
+            // A clipped, closing subtree can stay mounted for its exit
+            // motion. Text queries observe the committed visible region.
+            // Frame and listener checks still address its mounted ids.
+            if (!by_id and node.style.overflow == .hidden and !node.tag.isOverlay()) {
+                if (node.last_frame) |f| if (f.w <= 0 or f.h <= 0) continue :outer;
+            }
             if (press and node.interaction.disabled) {
                 target = null;
             } else if (target == null and node.event_mask.press) target = node.id;
