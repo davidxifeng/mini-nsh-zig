@@ -327,7 +327,7 @@ static void scene_command(NshShell *shell, NshMacSurface *surface, NSDictionary 
     if ([action isEqual:@"close"]) {
         [scene dispose];
         [shell.scenes removeObjectForKey:root];
-        if (scene && shell.mainClosed && !shell.scenes.count) [shell lastClosed];
+        if (scene && shell.mainClosed && !shell.scenes.count) [shell windowClosed:NO];
         return;
     }
     if (![action isEqual:@"open"]) { [scene perform:cmd]; return; }

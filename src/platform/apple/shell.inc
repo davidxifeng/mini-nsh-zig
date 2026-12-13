@@ -11,8 +11,8 @@ typedef NS_ENUM(NSUInteger, NshQuitRequest) { NshQuitNone, NshQuitUser, NshQuitS
 @property(nonatomic,copy) NSString *mode;
 @property(nonatomic) BOOL modeSelected;
 @property(nonatomic) BOOL offscreen, closed, quitting, finished, hidden, mainClosed;
-@property(nonatomic) BOOL applying, pendingLastClose;
-- (void)lastClosed;
+@property(nonatomic) BOOL applying, pendingLastClose, pendingMainClose;
+- (void)windowClosed:(BOOL)main;
 @property(nonatomic) NSUInteger sent, closeSerial, pendingClose;
 @property(nonatomic) BOOL closeAfterPress, askMainClose, askSystem, approveSystem;
 @property(nonatomic) NshQuitRequest pendingQuit;
@@ -39,7 +39,7 @@ static void shell_close_window(NshShell *shell) {
     if (!shell.offscreen) [shell.window orderOut:nil];
     shell.primary.shown = NO;
     [shell.primary report];
-    if (!shell.scenes.count) [shell lastClosed];
+    [shell windowClosed:YES];
 }
 
 static void shell_finish_close(NshShell *shell, NSUInteger serial) {
@@ -76,14 +76,20 @@ static void shell_press_close(NshShell *shell, NSString *reason) {
 }
 
 @implementation NshShell
-- (void)lastClosed {
+- (void)windowClosed:(BOOL)main {
     // Match Core::flush_windows: replacing the last scene within a commit
     // must not terminate the app. Native close events outside a commit and
     // the unresponsive-VM fallback still take effect immediately.
-    if (_applying) { _pendingLastClose = YES; return; }
+    if (_applying) {
+        _pendingLastClose = YES;
+        _pendingMainClose |= main;
+        return;
+    }
     if (!_mainClosed || _scenes.count || _quitting || _closed) return;
     if ([_listeners containsObject:@"lastWindowClosed"]) [self emit:@{@"event":@"lastWindowClosed"}];
-    if ([_mode isEqual:@"lastWindowClosed"]) [self quit];
+    // The implicit root's default applies only when it disappeared in
+    // this commit. A later close of a secondary scene uses macOS policy.
+    if ((_modeSelected || main) && [_mode isEqual:@"lastWindowClosed"]) [self quit];
 }
 - (void)emit:(NSDictionary *)message {
     if (_closed) return;
@@ -304,8 +310,10 @@ void macos_shell_flush(void *owner) {
     NshShell *shell = (__bridge NshShell *)owner;
     shell.applying = NO;
     if (shell.pendingLastClose) {
+        BOOL main = shell.pendingMainClose;
         shell.pendingLastClose = NO;
-        [shell lastClosed];
+        shell.pendingMainClose = NO;
+        [shell windowClosed:main];
     }
 }
 
