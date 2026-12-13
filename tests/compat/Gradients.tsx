@@ -2,6 +2,8 @@ import { mount, signal, View } from "nsh";
 
 const stage = signal(0);
 mount(() => <View style={{width:200,height:260,backgroundColor:"white"}}>
+  <View testID="polar" style={{position:"absolute",color:"blue",backgroundColor:"oklch(0.7 0.1 30 / 0.5)",
+    borderColor:"color-mix(in hsl increasing hue, red, currentColor)"}}/>
   <View testID="wash" style={{width:200,height:80,borderRadius:20,backgroundColor:"blue",
       backgroundImage:stage()===2?"none":"linear-gradient(180deg, rgba(255,255,255,1), transparent)"}}>
     <View style={{width:30,height:20,marginLeft:80,marginTop:16,backgroundColor:"red"}}/>

@@ -182,6 +182,7 @@ run_case tests/compat/Filters.tsx --reduce-motion off --viewport 240x180 \
   --press-id next --expect-layer 'tile filterCount 1' --expect-layer 'tile blur 4' \
   --press-id next --advance-ms 100 --expect-layer 'tile blur 2' --reduce-motion on --expect-layer 'tile filterCount 0'
 run_case tests/compat/Gradients.tsx --viewport 200x260 \
+  --expect-style 'polar backgroundColor #d5867980' --expect-style 'polar borderColor #00ff00ff' \
   --expect-layer 'stripe gradientEndX 1' --expect-layer 'stripe maskStops 2' \
   --expect-layer 'stripe gradientRed 0' --expect-layer 'override gradients 0' \
   --expect-layer 'wash gradients 1' --expect-layer 'wash gradientEndY 1' --expect-layer 'wash gradientRed 1' \

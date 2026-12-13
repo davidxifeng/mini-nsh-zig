@@ -65,7 +65,7 @@ typedef struct NshJsStateStyle {
     uint16_t transition_ms;
 } NshJsStateStyle;
 
-typedef struct {uint32_t other;float weight, alpha;} NshCurrentColor;
+typedef struct {uint32_t other;float weight, alpha;uint8_t space, arc, reverse, reserved;} NshCurrentColor;
 typedef struct NshJsStyle {
     struct { uint8_t kinds[6]; float values[6]; NshBorderSides borders; } logical;
     void *grid;
