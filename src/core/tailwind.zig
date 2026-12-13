@@ -140,8 +140,7 @@ pub const ParsedClasses = struct {
     variant_value: u64 = 0,
     group: bool = false,
     uses_theme: bool = false,
-    translate_x: f32 = 0,
-    translate_y: f32 = 0,
+    transforms: @import("transform.zig").Classes = .{},
     style: ops.Style = .{},
     states: [4]?ops.StateStyle = .{ null, null, null, null },
 
@@ -404,9 +403,80 @@ fn sideBorder(resolver: Resolver, sides: *ops.BorderSides, token: []const u8) bo
     return true;
 }
 
+fn transformToken(r: Resolver, out: *@import("transform.zig").Classes, token: []const u8) bool {
+    const negative = token[0] == '-';
+    const key = if (negative) token[1..] else token;
+    const prop, const value = std.mem.cut(u8, key, "-") orelse return false;
+    const op = std.meta.stringToEnum(enum { translate, scale, rotate, skew, transform, perspective, origin, backface }, prop) orelse return false;
+    const eq = std.mem.eql;
+    const none = eq(u8, value, "none");
+    const axis: u8 = if (value.len > 2 and value[1] == '-' and value[0] >= 'x' and value[0] <= 'z') value[0] else 0;
+    const amount = if (axis != 0) value[2..] else value;
+    const arbitrary = if (std.mem.cutPrefix(u8, amount, "[")) |tail| std.mem.cutSuffix(u8, tail, "]") else null;
+    const sign: f32 = if (negative) -1 else 1;
+    switch (op) {
+        .translate => {
+            const pct = if (arbitrary) |a| std.mem.cutSuffix(u8, a, "%") else null;
+            const fraction = std.mem.cut(u8, amount, "/");
+            const full = eq(u8, amount, "full");
+            const n: f32 = if (none) 0 else if (full) 100 else if (pct) |s| std.fmt.parseFloat(f32, s) catch return false else if (fraction) |pair| blk: {
+                const a = std.fmt.parseFloat(f32, pair[0]) catch return false;
+                const b = std.fmt.parseFloat(f32, pair[1]) catch return false;
+                if (b == 0) return false;
+                break :blk 100 * a / b;
+            } else parseSpace(r, amount) orelse return false;
+            if (!std.math.isFinite(n)) return false;
+            for (0..2) |i| if (axis == 0 or axis == 'x' + i) {
+                out.translation[i] = n * sign;
+                out.fraction[i] = full or pct != null or fraction != null;
+            };
+        },
+        .scale => {
+            const factor: f32 = if (none) 1 else if (arbitrary) |s| std.fmt.parseFloat(f32, s) catch return false else if (std.mem.cutPrefix(u8, amount, "(")) |tail| blk: {
+                const name = std.mem.cutSuffix(u8, tail, ")") orelse return false;
+                break :blk r.number(std.mem.cutPrefix(u8, name, "number:--") orelse std.mem.cutPrefix(u8, name, "--") orelse return false) orelse return false;
+            } else (std.fmt.parseFloat(f32, amount) catch return false) / 100;
+            if (!std.math.isFinite(factor)) return false;
+            if (axis == 0 or axis == 'x') out.scale[0] = factor * sign;
+            if (axis == 0 or axis == 'y') out.scale[1] = factor * sign;
+        },
+        .rotate, .skew => {
+            const raw = arbitrary orelse amount;
+            const angle = if (none) 0 else (std.fmt.parseFloat(f32, std.mem.cutSuffix(u8, raw, "deg") orelse raw) catch return false) * sign;
+            if (!std.math.isFinite(angle)) return false;
+            if (op == .skew) {
+                if (axis == 0 or axis == 'x') out.functions[3] = angle;
+                if (axis == 0 or axis == 'y') out.functions[4] = angle;
+            } else if (axis == 0) out.rotate = angle else out.functions[axis - 'x'] = angle;
+        },
+        .transform => if (none) {
+            out.functions = @splat(0);
+        } else return false,
+        .origin => {
+            var buf: [96]u8 = undefined;
+            const s = arbitrary orelse value;
+            if (s.len > buf.len) return false;
+            for (s, 0..) |ch, i| buf[i] = if (ch == '_' or (arbitrary == null and ch == '-')) ' ' else ch;
+            out.origin = @import("transform.zig").Origin.parse(buf[0..s.len]) orelse return false;
+        },
+        .perspective => {
+            const distances = std.StaticStringMap(f32).initComptime(.{ .{ "none", 0 }, .{ "dramatic", 100 }, .{ "near", 300 }, .{ "normal", 500 }, .{ "midrange", 800 }, .{ "distant", 1200 } });
+            out.perspective = distances.get(value) orelse r.length(value) orelse return false;
+            return true;
+        },
+        .backface => out.back = if (eq(u8, value, "hidden")) 2 else if (eq(u8, value, "visible")) 1 else return false,
+    }
+    out.used = true;
+    return true;
+}
+
 fn applyBaseToken(resolver: Resolver, out: *ParsedClasses, tok: []const u8) void {
     if (tok.len > 7 and (tok[0] == 's' or tok[0] == '-') and out.space.parse(resolver, tok)) return;
     if (outlineToken(resolver, &out.style.outline, tok)) return;
+    if (tok.len >= 6 and switch (tok[0]) {
+        '-', 't', 'r', 's', 'o', 'p', 'b' => true,
+        else => false,
+    } and transformToken(resolver, &out.transforms, tok)) return;
     // Display & Flex
     if (std.mem.eql(u8, tok, "flex")) {
         out.style.display = .flex;
@@ -599,19 +669,6 @@ fn applyBaseToken(resolver: Resolver, out: *ParsedClasses, tok: []const u8) void
         out.style.pointer_events = .auto;
     } else if (applyInset(resolver, &out.style, tok)) {
         return;
-    }
-    // Keep translations out of the flex layout. The mount diff applies
-    // them after list positioning and reuses the previous measured size.
-    else if (std.mem.startsWith(u8, tok, "translate-") or std.mem.startsWith(u8, tok, "-translate-")) {
-        const negative = tok[0] == '-';
-        const axis = tok[if (negative) @as(usize, 11) else 10..];
-        if (axis.len > 2 and axis[1] == '-') {
-            const amount = parseSpace(resolver, axis[2..]) orelse return;
-            if (!std.math.isFinite(amount)) return;
-            const shift = if (negative) -amount else amount;
-            if (axis[0] == 'x') out.translate_x = shift;
-            if (axis[0] == 'y') out.translate_y = shift;
-        }
     }
     // Sizing
     else if (std.mem.startsWith(u8, tok, "size-")) {

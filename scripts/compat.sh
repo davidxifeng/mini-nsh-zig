@@ -1066,7 +1066,9 @@ run_case tests/compat/Transforms.tsx --expect-style "fixed transform translateX(
   --expect-style "fixed transformOrigin 0% 0% 0" --expect-style "fixed backfaceVisibility hidden" \
   --expect-layer "fixed x 5" --expect-layer "fixed scaleY 2" --expect-style "mixed transformOrigin 0 0% 0" \
   --expect-layer "mixed x 26" --expect-layer "mixed y 9" --press-id move --expect-layer "mixed x 40" \
-  --press-id resize --expect-layer "mixed x 80" --expect-layer "mixed y 9"
+  --expect-style "tilt transform translateX(50) translateY(50) perspective(400) translateX(-50) translateY(-50) rotateY(45deg)" \
+  --expect-style "groups transform translateX(8) rotate(12deg) scale(2)" --expect-style "reset transform rotateX(45deg)" \
+  --press-id resize --expect-layer "mixed x 80" --expect-layer "mixed y 9" --expect-style "tilt transform rotateY(45deg)"
 run_case tests/compat/Keyframes.tsx --reduce-motion off --expect-frame-rate 24 \
   --expect-layer "bounce y -10" --advance-ms 250 --expect-layer "spin scaleX 0" \
   --expect-layer "ping opacity 1" --press-id resize --advance-ms 250 --expect-layer "spin scaleX -1" \
@@ -1325,7 +1327,7 @@ run_case tests/compat/Base.tsx --expect-frame 'bar 0 0 200 8' --expect-text Off 
   --expect-accessibility 'power {"role":"AXCheckBox","subrole":"AXSwitch","label":"Off","value":0,"focusable":true}' \
   --expect-accessibility 'frozen {"label":"Alerts","enabled":false,"focusable":false,"value":1,"expanded":false}' \
   --expect-frame 'parent:mark 0 0 8 8' --expect-frame 'hit 0 45 560 24' --expect-frame 'parent:dot 2 2 16 16' --press-id hit --expect-text 'Hits 1' \
-  --press-id power --expect-text On --expect-frame 'hit 0 45 560 32' --expect-frame 'parent:dot 18 2 16 16' --press-id locked \
+  --press-id power --expect-text On --expect-frame 'hit 0 45 560 32' --expect-frame 'parent:dot 2 2 16 16' --expect-layer 'parent:dot x 16' --press-id locked \
   --expect-text 'Hits 100' --expect-accessibility 'power {"label":"On","value":1}' \
   --expect-accessibility 'frozen {"enabled":true,"value":1,"expanded":true}' --expect-frame 'parent:mark 0 0 16 16' \
   --focus-id power --key space --expect-text Off --key enter --expect-text On --press-id power --expect-text Off

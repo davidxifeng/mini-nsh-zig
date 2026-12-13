@@ -1450,7 +1450,11 @@ pub const Plan = struct {
                         const hex = try std.fmt.parseInt(u32, value[1..], 16);
                         const expected = ops.Color.fromHex(@intCast(hex >> 8), @as(f32, @floatFromInt(hex & 255)) / 255);
                         const actual = if (name[0] == 'c') eng.core.getNode(node).?.last_text_color else if (name[1] == 'o') visual.border_color orelse ops.Color.transparent else visual.bg orelse ops.Color.transparent;
-                        if (!actual.eql(expected)) return error.StyleMismatch;
+                        // Screen comparisons use the serialized 8-bit color.
+                        // 50% opacity and #80 are equal at this boundary.
+                        inline for (.{ "r", "g", "b", "a" }) |ch| {
+                            if (@round(@field(actual, ch) * 255) != @round(@field(expected, ch) * 255)) return error.StyleMismatch;
+                        }
                     } else try checkEffect(visual.backdrop, name, value);
                     continue;
                 }

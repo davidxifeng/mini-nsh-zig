@@ -3593,10 +3593,6 @@ pub const Core = struct {
             new_frame.x = ov.x;
             new_frame.y = ov.y;
         }
-        if (node.class_parsed) |*classes| {
-            new_frame.x += classes.translate_x;
-            new_frame.y += classes.translate_y;
-        }
         if (node.style.position == .sticky or node.pinned) try self.updatePin(node, new_frame, items);
         const frame_changed = if (node.last_frame) |lf| !lf.eql(new_frame) else true;
         const size_changed = if (node.last_frame) |lf| !lf.sizeEql(new_frame) else true;
@@ -3660,11 +3656,15 @@ pub const Core = struct {
             resolved_visual.transition_ms = 0;
             resolved_visual.transition = .{};
         }
-        if (node.style.transform != null or node.last_transform != null) {
-            const Spec = @import("transform.zig").Spec;
-            var spec = if (node.style.transform) |t| t.* else Spec{};
+        if (node.style.transform != null or node.last_transform != null or (node.class_parsed != null and node.class_parsed.?.transforms.used)) {
+            const transform = @import("transform.zig");
+            const Spec = transform.Spec;
+            var spec = if (node.class_parsed) |*c| c.transforms.compose(node.style.transform) else if (node.style.transform) |t| t.* else Spec{};
             spec.resolve(new_frame.w, new_frame.h);
-            if (size_changed or node.last_transform == null or !std.meta.eql(node.last_transform.?.*, spec)) {
+            if (node.parent) |pid| if (self.getNode(pid)) |parent| if (parent.class_parsed) |*cl| if (parent.last_frame) |f| {
+                transform.addPerspective(&spec, cl.transforms.perspective, f, new_frame);
+            };
+            if (if (node.last_transform) |old| size_changed or !std.meta.eql(old.*, spec) else !spec.empty()) {
                 try items.append(self.alloc, .{ .transform = .{ .id = id, .spec = spec } });
                 if (spec.empty()) {
                     if (node.last_transform) |old| self.alloc.destroy(old);
