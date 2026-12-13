@@ -27,6 +27,7 @@ echo "== test =="
 
 echo "== TypeScript examples and public contracts =="
 python3 scripts/check_contract.py
+python3 scripts/archive_checks.py
 
 echo "== CoreText measurement parity =="
 mkdir -p .cache

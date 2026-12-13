@@ -1,0 +1,109 @@
+"""Independent NSHB v3 asset and capability checks for the macOS probes."""
+import json
+from pathlib import Path
+import struct
+import subprocess
+import tempfile
+
+
+def verify_archive(root, data):
+    manifest = root / "nsh.json"
+    config = json.loads(manifest.read_text()) if manifest.exists() else {}
+    if "capabilities" in config and data[:5] != b"NSHB\x03":
+        raise AssertionError("missing capability table")
+    if data[:5] == b"NSHB\x03":
+        offset = 12 + struct.unpack_from("<I", data, 8)[0]
+        seen = set()
+        caps = config.get("capabilities", {})
+        permissions = {}
+        if "capabilities" in config:
+            links = caps.get("openUrl") or {}
+            schemes = ["*"] if links is True else links.get("schemes", [])
+            grant = caps.get("windows", False)
+            windows = None
+            if grant is not False:
+                windows = dict(kinds=[], levels=[], max=None, overlay=False)
+                if grant is not True:
+                    windows.update(grant)
+            permissions["nsh:desktop"] = dict(
+                windows=windows, application=caps.get("application", False),
+                clipboard=caps.get("clipboard", False), picker=caps.get("picker", False), schemes=schemes,
+            )
+        if "fs" in caps:
+            permissions["nsh:fs"] = {"read": [], "write": [], **caps["fs"]}
+        if "process" in caps:
+            permissions["nsh:process"] = {"execute": [], "env": [], "exit": False, **caps["process"]}
+        if "network" in caps:
+            permissions["nsh:network"] = caps["network"]
+        if caps.get("audio"):
+            permissions["nsh:audio"] = 1
+        if caps.get("homeDir"):
+            permissions["nsh:homeDir"] = 1
+        while offset < len(data):
+            n, size = struct.unpack_from("<II", data, offset)
+            offset += 8
+            url = data[offset:offset+n].decode()
+            offset += n
+            if url in permissions:
+                expected = permissions.pop(url)
+                actual = json.loads(data[offset:offset+size])
+                if actual != expected:
+                    raise AssertionError(f"{url} expected {expected!r}, found {actual!r}")
+                offset += size
+                continue
+            if url == "nsh:desktop":
+                raise AssertionError("unexpected or duplicate nsh:desktop")
+            if url == "nsh:host":
+                assert data[offset:offset+size] == b"settings"
+                offset += size
+                continue
+            if url in ("nsh:theme", "nsh:appearance"):
+                expected = (root / "theme.json").read_bytes() if url == "nsh:theme" else b"light"
+                assert data[offset:offset+size] == expected
+                offset += size
+                continue
+            assert url.startswith("asset:/") and url not in seen
+            seen.add(url)
+            path = (root / url[7:]).resolve()
+            assert path.is_relative_to(root) and path.read_bytes() == data[offset:offset+size], url
+            offset += size
+        expected = {"asset:/" + str(p.relative_to(root)) for p in (root / "assets").rglob("*") if p.is_file()}
+        if permissions:
+            raise AssertionError(f"missing permissions {list(permissions)}")
+        assert seen == expected, seen ^ expected
+        print(f"checked {len(seen)} bundled assets", flush=True)
+
+
+def check_application_grants(binary):
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp).resolve()
+        entry = root / "App.tsx"
+        entry.write_text('import { Text, mount } from "nsh"; mount(() => <Text>ready</Text>);')
+        archive = root / "test.nshbc"
+        manifest = root / "nsh.json"
+        for caps in (None, {}, {"application": False}, {"application": True}):
+            # Appearance forces the resource table even for standalone apps.
+            config = {"appearance": "light"}
+            if caps is not None:
+                config["capabilities"] = caps
+            manifest.write_text(json.dumps(config))
+            subprocess.run([binary, "--compile", entry, "-o", archive], check=True, timeout=30)
+            data = archive.read_bytes()
+            if not data.startswith(b"NSHB\x03"):
+                raise AssertionError("test requires an NSHB v3 resource table")
+            verify_archive(root, data)
+
+        # A valid archive granting more than the manifest permits must fail.
+        manifest.write_text(json.dumps({"appearance": "light", "capabilities": {"application": False}}))
+        try:
+            verify_archive(root, data)
+        except AssertionError as error:
+            if not str(error).startswith("nsh:desktop expected"):
+                raise
+        else:
+            raise AssertionError("unexpected application grant escaped detection")
+        print("NSHB application grants and negative control passed")
+
+
+if __name__ == "__main__":
+    check_application_grants(Path(__file__).resolve().parents[1] / "zig-out/bin/mini-nsh-zig")

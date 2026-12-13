@@ -15,6 +15,8 @@ import wave
 
 from PIL import Image
 
+from archive_checks import verify_archive
+
 repo = Path(__file__).resolve().parents[1]
 parser = argparse.ArgumentParser()
 parser.add_argument("--apps", type=Path, default=repo.parent)
@@ -56,62 +58,7 @@ def probe(directory, name, source, steps, setup, verify=None):
     print(f"== {name} ==", flush=True)
     run("--headless", "--tsx", entry, *steps)
     run("--compile", entry, "-o", archive)
-    data = archive.read_bytes()
-    if data[:5] == b"NSHB\x03":
-        offset = 12 + struct.unpack_from("<I", data, 8)[0]
-        seen = set()
-        manifest = root / "nsh.json"
-        config = json.loads(manifest.read_text()) if manifest.exists() else {}
-        caps = config.get("capabilities", {})
-        permissions = {}
-        if "capabilities" in config:
-            links = caps.get("openUrl") or {}
-            schemes = ["*"] if links is True else links.get("schemes", [])
-            grant = caps.get("windows", False)
-            windows = None
-            if grant is not False:
-                windows = dict(kinds=[], levels=[], max=None, overlay=False)
-                if grant is not True:
-                    windows.update(grant)
-            permissions["nsh:desktop"] = dict(windows=windows, clipboard=caps.get("clipboard", False),
-                                             picker=caps.get("picker", False), schemes=schemes)
-        if "fs" in caps:
-            permissions["nsh:fs"] = {"read": [], "write": [], **caps["fs"]}
-        if "process" in caps:
-            permissions["nsh:process"] = {"execute": [], "env": [], "exit": False, **caps["process"]}
-        if "network" in caps:
-            permissions["nsh:network"] = caps["network"]
-        if caps.get("audio"):
-            permissions["nsh:audio"] = 1
-        if caps.get("homeDir"):
-            permissions["nsh:homeDir"] = 1
-        while offset < len(data):
-            n, size = struct.unpack_from("<II", data, offset)
-            offset += 8
-            url = data[offset:offset+n].decode()
-            offset += n
-            if url in permissions:
-                assert json.loads(data[offset:offset+size]) == permissions.pop(url), url
-                offset += size
-                continue
-            if url == "nsh:host":
-                assert data[offset:offset+size] == b"settings"
-                offset += size
-                continue
-            if url in ("nsh:theme", "nsh:appearance"):
-                expected = (root / "theme.json").read_bytes() if url == "nsh:theme" else b"light"
-                assert data[offset:offset+size] == expected
-                offset += size
-                continue
-            assert url.startswith("asset:/") and url not in seen
-            seen.add(url)
-            path = (root / url[7:]).resolve()
-            assert path.is_relative_to(root) and path.read_bytes() == data[offset:offset+size], url
-            offset += size
-        expected = {"asset:/" + str(p.relative_to(root)) for p in (root / "assets").rglob("*") if p.is_file()}
-        assert not permissions, permissions
-        assert seen == expected, seen ^ expected
-        print(f"checked {len(seen)} bundled assets", flush=True)
+    verify_archive(root, archive.read_bytes())
     shutil.rmtree(root)
     run("--headless", "--bytecode", archive, *steps)
     if verify:
