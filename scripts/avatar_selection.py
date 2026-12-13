@@ -111,4 +111,10 @@ with tempfile.TemporaryDirectory() as tmp:
             for kind, count in [("VrmBody", 3), ("Player", 3 + REPLACEMENTS)]:
                 expected = f"native_class=livliv-nsh-native.{kind} created={count} dropped={count} peak=2"
                 assert "[trace] " + expected in proc.stderr.splitlines(), proc.stderr
-        print(mode, fixture, "selection, recovery and unload passed", frames, flush=True)
+            footprint = re.findall(rf"gpu_sample={node} footprint_bytes=(\d+)", proc.stderr)
+            if footprint:
+                assert len(footprint) == 2 + REPLACEMENTS, footprint
+                print(mode, "swap process footprint (MiB)", [round(int(n) / 2**20, 1) for n in footprint[2:]])
+            print(mode, fixture, REPLACEMENTS, "swaps, one layer, all handles released", flush=True)
+        else:
+            print(mode, fixture, "selection, recovery and unload passed", frames, flush=True)

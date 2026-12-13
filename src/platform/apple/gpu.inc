@@ -17,6 +17,7 @@ bool macos_gpu_available(void) {
 }
 
 #include <stdatomic.h>
+#include <mach/mach.h>
 
 // The worker sees only an atomic flag. Resolve the surface on the main
 // thread, where close can detach it even after a wake has been queued.
@@ -383,6 +384,15 @@ uint8_t macos_gpu_sample(NshMacSurface *s, uint32_t parent, uint8_t frames, bool
     }
     CFRelease(data);
     if (!samples) return 0;
+    // Explicit test samples only. Physical footprint includes process and
+    // driver allocations charged to this task, not just live model handles.
+    if (s->traceId) {
+        task_vm_info_data_t info;
+        mach_msg_type_number_t count = TASK_VM_INFO_COUNT;
+        if (task_info(mach_task_self(), TASK_VM_INFO, (task_info_t)&info, &count) == KERN_SUCCESS)
+            fprintf(stderr, "[trace] gpu_sample=%u footprint_bytes=%llu\n", target.nodeId,
+                    (unsigned long long)info.phys_footprint);
+    }
     result[0] = target.nodeId;
     result[1] = visible * 10000 / samples;
     result[2] = visible ? totalX * 10000 / (visible * width) : 0;
