@@ -1274,6 +1274,8 @@ void macos_observe_preferences(NshMacSurface *surface, NshMacPreferencesCb handl
     [NSApp addObserver:surface->delegate forKeyPath:@"effectiveAppearance" options:0 context:&appearanceContext];
     [NSNotificationCenter.defaultCenter addObserver:surface->delegate selector:@selector(localeChanged:)
         name:NSCurrentLocaleDidChangeNotification object:nil];
+    [NSNotificationCenter.defaultCenter addObserver:surface->delegate selector:@selector(localeChanged:)
+        name:NSSystemTimeZoneDidChangeNotification object:nil];
 }
 
 uint8_t macos_observe_accessibility(NshMacSurface* surface, NshMacAccessibilityCb handler) {
@@ -1314,6 +1316,7 @@ void macos_surface_destroy(NshMacSurface* surface) {
     }
     if (surface->on_preferences) {
         [NSNotificationCenter.defaultCenter removeObserver:surface->delegate name:NSCurrentLocaleDidChangeNotification object:nil];
+        [NSNotificationCenter.defaultCenter removeObserver:surface->delegate name:NSSystemTimeZoneDidChangeNotification object:nil];
         [NSApp removeObserver:surface->delegate forKeyPath:@"effectiveAppearance" context:&appearanceContext];
         surface->on_preferences = NULL;
     }

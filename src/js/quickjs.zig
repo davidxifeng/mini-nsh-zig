@@ -1189,6 +1189,7 @@ pub const QuickJsRuntime = struct {
     theme_version: reactive.Signal(u64),
     scheme_version: reactive.Signal(u64),
     locale_version: reactive.Signal(u64),
+    region_version: reactive.Signal(u64),
     font_scale: reactive.Signal(f64),
     system_dark: bool = false,
     file_service: files.Service = .{},
@@ -1226,6 +1227,7 @@ pub const QuickJsRuntime = struct {
             .theme_version = try ui.graph.createSignal(u64, 0),
             .scheme_version = try ui.graph.createSignal(u64, 0),
             .locale_version = try ui.graph.createSignal(u64, 0),
+            .region_version = try ui.graph.createSignal(u64, 0),
             .font_scale = try ui.graph.createSignal(f64, 1),
         };
         const cbs = NshJsHostCallbacks{
@@ -2292,6 +2294,15 @@ pub const QuickJsRuntime = struct {
             .dark => 1,
             .system => 2,
         };
+    }
+
+    export fn nsh_region(tag: [*:0]const u8, result: *core.device.Region) void {
+        result.* = core.device.Region.of(std.mem.span(tag));
+    }
+
+    export fn nsh_region_dependency(userdata: ?*anyopaque, changed: bool) void {
+        const version = &fromPtr(userdata).region_version;
+        if (changed) version.set(version.getUntracked() +% 1) else _ = version.get();
     }
 
     export fn nsh_locale_dependency(userdata: ?*anyopaque, tag: ?[*:0]const u8) void {

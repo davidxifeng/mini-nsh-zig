@@ -85,7 +85,7 @@ struct NshQjsRuntime {
     JSValue scope, menu_handler, popup_handler, shell_handler, url_scheme, notifications;
     JSValue storage_api;
     JSValue channel;
-    JSValue locale, i18n, intl;
+    JSValue locale, locale_settings, i18n, intl;
     JSValue perf_snapshot;
     uint32_t perf_revision;
     char locale_tag[256], locale_override[16];
@@ -381,6 +381,7 @@ static const JSCFunctionListEntry signal_methods[] = {
 // Resolve lazily per VM. Foundation locale identifiers use underscores
 // and can carry calendar or currency preferences after the tag.
 extern bool nsh_test_device(void *);
+extern void nsh_region_dependency(void *, bool);
 extern void nsh_locale_dependency(void *, const char *);
 static void normalize_locale(char *tag) {
     tag[strcspn(tag, "@.")] = 0;
@@ -411,17 +412,22 @@ static const char *current_locale(NshQjsRuntime *rt) {
 static void update_locale(NshQjsRuntime *rt, const char *tag, size_t len, bool system) {
     if (len >= (system ? sizeof(rt->locale_tag) : sizeof(rt->locale_override))) return;
     char *slot = system ? rt->locale_tag : rt->locale_override;
-    if (strlen(slot) == len && !memcmp(slot,tag,len)) return;
+    if (!system && strlen(slot) == len && !memcmp(slot,tag,len)) return;
     const bool first = !rt->locale_tag[0] && !rt->locale_override[0];
     char before[sizeof(rt->locale_tag)];
     strcpy(before, current_locale(rt));
     memcpy(slot,tag,len);
     slot[len] = 0;
     const char *after = current_locale(rt);
-    if (!first && !strcmp(before,after)) return;
-    JS_FreeValue(rt->ctx, rt->locale);
-    rt->locale = JS_UNDEFINED;
-    nsh_locale_dependency(rt->userdata, after);
+    const bool changed = first || strcmp(before, after);
+    if (changed) {
+        JS_FreeValue(rt->ctx, rt->locale);
+        rt->locale = JS_UNDEFINED;
+    }
+    JS_FreeValue(rt->ctx, rt->locale_settings);
+    rt->locale_settings = JS_UNDEFINED;
+    nsh_region_dependency(rt->userdata, true);
+    if (changed) nsh_locale_dependency(rt->userdata, after);
 }
 
 void qjs_system_locale(NshQjsRuntime *rt, const char *tag, size_t len) {
@@ -469,6 +475,7 @@ static JSValue js_i18n_data(JSContext *ctx, JSValue self, int argc, JSValue *arg
 
 static JSValue js_languages(JSContext *ctx, JSValue self, int argc, JSValue *argv) {
     NshQjsRuntime *rt = get_rt(ctx);
+    nsh_region_dependency(rt->userdata, false);
     JSValue list = JS_NewArray(ctx);
     if (JS_IsException(list)) return JS_EXCEPTION;
     unsigned count = 0;
@@ -478,7 +485,7 @@ static JSValue js_languages(JSContext *ctx, JSValue self, int argc, JSValue *arg
     if (!nsh_test_device(rt->userdata)) {
         CFArrayRef prefs = CFLocaleCopyPreferredLanguages();
         if (prefs) {
-            for (CFIndex i = 0; i < CFArrayGetCount(prefs); ++i) {
+            for (CFIndex i = 0; i < CFArrayGetCount(prefs) && count < 8; ++i) {
                 char tag[256];
                 if (!CFStringGetCString(CFArrayGetValueAtIndex(prefs, i), tag, sizeof(tag), kCFStringEncodingUTF8)) continue;
                 normalize_locale(tag);
@@ -4413,7 +4420,7 @@ NshQjsRuntime* qjs_rt_create(const NshJsHostCallbacks* cbs, void* userdata, size
     rt->perf_snapshot = JS_UNDEFINED;
     rt->storage_api = JS_UNDEFINED;
     rt->channel = JS_UNDEFINED;
-    rt->locale = rt->i18n = rt->intl = JS_UNDEFINED;
+    rt->locale_settings = rt->locale = rt->i18n = rt->intl = JS_UNDEFINED;
     rt->locale_tag[0] = 0;
     rt->resource = rt->images = rt->fonts = rt->log_formatter = JS_UNDEFINED;
     rt->audio_ready = JS_UNDEFINED;
@@ -4508,6 +4515,7 @@ void qjs_rt_destroy(NshQjsRuntime* rt) {
     JS_FreeValue(rt->ctx, rt->storage_api);
     JS_FreeValue(rt->ctx, rt->channel);
     JS_FreeValue(rt->ctx, rt->perf_snapshot);
+    JS_FreeValue(rt->ctx, rt->locale_settings);
     JS_FreeValue(rt->ctx, rt->intl);
     JS_FreeValue(rt->ctx, rt->i18n);
     JS_FreeValue(rt->ctx, rt->locale);

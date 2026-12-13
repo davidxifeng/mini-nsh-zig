@@ -667,6 +667,14 @@ declare module "nsh" {
     readonly dropped: number;
     readonly memory: number | null;
   }
+  export interface LocaleSettings {
+    readonly languages: readonly string[];
+    readonly timeZone: string;
+    readonly firstDayOfWeek: 1 | 2 | 3 | 4 | 5 | 6 | 7;
+    readonly hourCycle: "h11" | "h12" | "h23" | "h24";
+    readonly measurementSystem: "metric" | "us" | "uk";
+    readonly temperatureUnit: "celsius" | "fahrenheit";
+  }
   export type SizeClass = "compact" | "regular";
   export interface Bounds extends Point, Size {}
   export interface ReservedRegion {
@@ -1521,6 +1529,7 @@ declare module "nsh" {
   export function setColorScheme(scheme: ColorScheme | "system"): void;
   export function token<K extends keyof Tokens>(name: K): Tokens[K];
   export function setTheme(theme: Theme | null): void;
+  export function localeSettings(): LocaleSettings;
   export function locale(): string;
   export function signal<T>(initial: T): Signal<T>;
   export function effect(fn: () => void): void;
@@ -3057,7 +3066,7 @@ declare module "nsh/device" {
     openUrl, OpenUrlResult, platform, PlatformInfo, PlatformSelectSpec, OS, Size, SizeClass, Bounds,
     ReservedRegion, horizontalSizeClass, verticalSizeClass, windowSize, pixelRatio, reservedRegions,
     colorScheme, setColorScheme, ColorScheme, fpsEnabled, perfStats, PerfStats, inputModality,
-    InputModality, locale, fontScale, setFontScale, shadersAvailable
+    InputModality, locale, localeSettings, LocaleSettings, fontScale, setFontScale, shadersAvailable
   } from "nsh";
 }
 declare module "nsh/keymap" {

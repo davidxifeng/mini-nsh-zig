@@ -49,6 +49,7 @@ pub const functions = [_]Function{
     entry("setColorScheme", 1, "js_nsh_set_scheme", "(scheme: ColorScheme | \"system\"): void"),
     entry("token", 1, "js_nsh_token", "<K extends keyof Tokens>(name: K): Tokens[K]"),
     entry("setTheme", 1, "js_nsh_set_theme", "(theme: Theme | null): void"),
+    entry("localeSettings", 0, "js_locale_settings", "(): LocaleSettings"),
     entry("locale", 0, "js_nsh_locale", "(): string"),
     entry("signal", 1, "js_nsh_signal", "<T>(initial: T): Signal<T>"),
     entry("effect", 1, "js_nsh_effect", "(fn: () => void): void"),

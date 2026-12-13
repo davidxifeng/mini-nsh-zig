@@ -696,6 +696,10 @@ run_case tests/compat/StyleList.tsx --viewport 200x180 --expect-frame 'row 0 0 6
   --expect-frame 'bar 0 20 100 32' --expect-style 'row opacity 0.5' \
   --hover 'row enter' --expect-style 'row opacity 0.75' --hover 'row leave' \
   --press-id row --expect-frame 'row 0 0 77 20'
+run_case tests/compat/DeviceRegion.tsx --expect-text 'en-US en-US UTC h12 7 us fahrenheit' \
+  --system-locale 'fr_CA' --expect-text 'fr-CA fr-CA UTC h23 7 metric celsius' \
+  --press Japanese --system-locale 'en_GB' --expect-text 'ja-JP ja-JP UTC h23 1 uk celsius' \
+  --press Reset --expect-text 'en-GB en-GB UTC h23 1 uk celsius'
 run_case tests/compat/DeviceText.tsx --test-approx-text --viewport 600x400 \
   --expect-frame 'field 0 0 110 12' --expect-frame 'plain 0 12 22 14' --expect-text '1 rejected 7' \
   --press Zoom --expect-text '2 rejected 7' --expect-frame 'field 0 0 220 24' \

@@ -61,3 +61,71 @@ static JSValue js_set_font_scale(JSContext *ctx, JSValue self, int argc, JSValue
     if (!nsh_set_font_scale(get_rt(ctx)->userdata, scale)) return JS_ThrowOutOfMemory(ctx);
     return JS_UNDEFINED;
 }
+
+typedef struct { uint8_t hour, weekday, units; bool fahrenheit; } NshRegion;
+extern void nsh_region(const char *, NshRegion *);
+
+#ifdef __APPLE__
+#include <CoreFoundation/CFCalendar.h>
+
+static void region_preferences(NshRegion *region) {
+    if (CFPreferencesGetAppBooleanValue(CFSTR("AppleICUForce24HourTime"), kCFPreferencesCurrentApplication, NULL))
+        region->hour = 23;
+    else if (CFPreferencesGetAppBooleanValue(CFSTR("AppleICUForce12HourTime"), kCFPreferencesCurrentApplication, NULL))
+        region->hour = 12;
+    CFCalendarRef calendar = CFCalendarCopyCurrent();
+    if (calendar) {
+        CFIndex first = CFCalendarGetFirstWeekday(calendar);
+        if (first > 0 && first <= 7) region->weekday = first == 1 ? 7 : first - 1;
+        CFRelease(calendar);
+    }
+    CFLocaleRef locale = CFLocaleCopyCurrent();
+    if (locale) {
+        CFTypeRef units = CFLocaleGetValue(locale, kCFLocaleMeasurementSystem);
+        if (units && CFEqual(units, CFSTR("Metric"))) region->units = 0;
+        if (units && CFEqual(units, CFSTR("U.S."))) region->units = 1;
+        if (units && CFEqual(units, CFSTR("U.K."))) region->units = 2;
+        CFRelease(locale);
+    }
+    CFTypeRef temp = CFPreferencesCopyAppValue(CFSTR("AppleTemperatureUnit"), kCFPreferencesCurrentApplication);
+    if (temp) {
+        if (CFEqual(temp, CFSTR("Celsius"))) region->fahrenheit = false;
+        if (CFEqual(temp, CFSTR("Fahrenheit"))) region->fahrenheit = true;
+        CFRelease(temp);
+    }
+}
+#endif
+
+static JSValue js_locale_settings(JSContext *ctx, JSValue self, int argc, JSValue *argv) {
+    NshQjsRuntime *rt = get_rt(ctx);
+    nsh_region_dependency(rt->userdata, false);
+    if (JS_IsUndefined(rt->locale_settings)) {
+        current_locale(rt);
+        NshRegion region;
+        nsh_region(rt->locale_tag, &region);
+        bool test = nsh_test_device(rt->userdata);
+#ifdef __APPLE__
+        if (!test) region_preferences(&region);
+#endif
+        JSValue value = JS_NewObject(ctx);
+        if (JS_IsException(value)) return value;
+        JSValue languages = js_languages(ctx, self, argc, argv);
+        if (JS_IsException(languages) || JS_FreezeObject(ctx, languages) < 0) {
+            JS_FreeValue(ctx, languages);
+            JS_FreeValue(ctx, value);
+            return JS_EXCEPTION;
+        }
+        JS_SetPropertyStr(ctx, value, "languages", languages);
+        JS_SetPropertyStr(ctx, value, "timeZone", test ? JS_NewString(ctx, "UTC") : intl_zone(ctx,self,0,NULL));
+        JS_SetPropertyStr(ctx, value, "hourCycle", JS_NewString(ctx, region.hour == 12 ? "h12" : "h23"));
+        JS_SetPropertyStr(ctx, value, "firstDayOfWeek", JS_NewInt32(ctx, region.weekday));
+        JS_SetPropertyStr(ctx, value, "measurementSystem", JS_NewString(ctx, region.units == 1 ? "us" : region.units == 2 ? "uk" : "metric"));
+        JS_SetPropertyStr(ctx, value, "temperatureUnit", JS_NewString(ctx, region.fahrenheit ? "fahrenheit" : "celsius"));
+        if (JS_FreezeObject(ctx, value) < 0) {
+            JS_FreeValue(ctx, value);
+            return JS_EXCEPTION;
+        }
+        rt->locale_settings = value;
+    }
+    return JS_DupValue(ctx, rt->locale_settings);
+}
