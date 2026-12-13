@@ -485,3 +485,7 @@ Sankey preserves ribbon identity by endpoints and occurrence, recording backgrou
 ### Editor row queries
 
 nsh-base editor/view.rs mounts row text as views. Here the editor owns its TextKit storage. Replay that imports Editor or RichEditor now uses the offscreen surface even for text-only scripts. Resolve rows directly in that storage, skipping folded rows and retaining the distinction between trimmed display queries and exact text. Do not copy editor content through JS or maintain a second tree. EditorFolds.tsx covers whitespace, whole rows and folding. The font case now reaches the measurement and reports a 30-point heading instead of 40.
+
+### Decorated editor rows
+
+editor/state.rs::face_font scales the line height for enlarged decorations and display.rs::row_height uses the tallest intersecting face. Record that height on the decorated run and expand the actual TextKit fragment, including its baseline. Plain and batched rows avoid the attribute walk. The unmodified base-editor-fonts case now reads 40, 20 and 40 points in both loaders. Local folding, batch, geometry, annotation and editing cases passed.

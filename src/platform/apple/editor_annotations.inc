@@ -142,6 +142,7 @@ static BOOL editor_same_mark(NSDictionary *a,NSDictionary *b) {
         }];
     }
     self.annotations = runs;
+    if (clear.length == store.length) self.scaledRows = NO;
     BOOL badges = NO;
     NSMutableDictionary *styles = [NSMutableDictionary dictionary];
     for (NSUInteger i = slice.location; i < NSMaxRange(slice); i++) {
@@ -205,6 +206,10 @@ static BOOL editor_same_mark(NSDictionary *a,NSDictionary *b) {
                 if (!([manager traitsOfFont:font] & NSItalicFontMask)) attrs[NSObliquenessAttributeName] = @0.2;
             }
             attrs[NSFontAttributeName] = font;
+            if (size > base.pointSize && base.pointSize > 0) {
+                attrs[@"NshRowHeight"] = @(ceil(self.defaultParagraphStyle.minimumLineHeight*size/base.pointSize));
+                self.scaledRows = YES;
+            }
         }
         if (run[@"label"] && [store.string rangeOfString:@"\n" options:0 range:r].location == NSNotFound) {
             NSRange clear;

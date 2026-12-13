@@ -10,6 +10,25 @@ extern NSUInteger nsh_editor_fragments(const unichar *,NSUInteger,double,double,
 @end
 
 @implementation NshEditorTypesetter
+// Match Editor's face_font for each displayed row. Wrapped fragments of
+// the same paragraph can contain different decoration sizes.
+- (void)willSetLineFragmentRect:(NSRect *)line forGlyphRange:(NSRange)glyphs usedRect:(NSRect *)used
+                 baselineOffset:(CGFloat *)baseline {
+    if (!self.editor.scaledRows || !glyphs.length || !line->size.height) return;
+    NSLayoutManager *lm = self.layoutManager;
+    NSRange chars = [lm characterRangeForGlyphRange:glyphs actualGlyphRange:NULL];
+    __block CGFloat height = line->size.height;
+    [lm.textStorage enumerateAttribute:@"NshRowHeight" inRange:chars options:NSAttributedStringEnumerationLongestEffectiveRangeNotRequired
+                            usingBlock:^(NSNumber *value,NSRange range,BOOL *stop) {
+        if (value) height = MAX(height,value.doubleValue);
+    }];
+    CGFloat extra = height-line->size.height;
+    if (extra <= 0) return;
+    line->size.height = height;
+    used->size.height += extra;
+    *baseline += extra/2;
+}
+
 // A single TextKit request can cover many paragraphs. Use a bounded stack
 // buffer and stop at the first incomplete, wrapped or complex line. Let the
 // native paragraph path handle the final line and extra caret fragment.

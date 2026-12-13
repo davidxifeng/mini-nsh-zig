@@ -53,7 +53,7 @@ extern bool nsh_lines_edit(NshLines *,NSUInteger,NSUInteger,const unichar *,NSUI
 @property(nonatomic,strong) NshCompletionList *suggestions;
 @property(nonatomic,copy) NSString *ghost;
 @property(nonatomic,copy) NSArray *annotations, *revealedSelections;
-@property(nonatomic) BOOL annotationEdited, paintOverrides, baseOverride;
+@property(nonatomic) BOOL annotationEdited, paintOverrides, baseOverride, scaledRows;
 @property(nonatomic) NSInteger annotationDelta;
 @property(nonatomic) NSRange annotationChange;
 @property(nonatomic) NSUInteger refreshedRuns;
