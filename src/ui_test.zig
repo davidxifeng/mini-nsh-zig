@@ -64,6 +64,7 @@ pub const Step = union(enum) {
     expect_offset: []const u8,
     mouse: []const u8,
     touch: []const u8,
+    expect_frame_rate: []const u8,
     expect_animated: []const u8,
     settled_animated: []const u8,
     expect_layer: []const u8,
@@ -141,6 +142,7 @@ pub const Step = union(enum) {
         if (std.mem.eql(u8, arg, "--mouse")) return .mouse;
         if (std.mem.eql(u8, arg, "--touch")) return .touch;
         if (std.mem.eql(u8, arg, "--settled-animated")) return .settled_animated;
+        if (std.mem.eql(u8, arg, "--expect-frame-rate")) return .expect_frame_rate;
         if (std.mem.eql(u8, arg, "--expect-animated")) return .expect_animated;
         if (std.mem.eql(u8, arg, "--sample-gpu")) return .sample_gpu;
         if (std.mem.eql(u8, arg, "--expect-layer")) return .expect_layer;
@@ -193,7 +195,7 @@ pub const Plan = struct {
                     if (stroke.key == core.keymap.named("tab")) break;
                 }
                 if (step == .view_event and std.mem.indexOf(u8, step.view_event, "\tonAccessibilityAction\t") != null) break;
-                if (step == .wheel_id or step == .zoom_id or step == .file_drag or step == .show_menu_id or step == .expect_accessibility or step == .editor or step == .select_text or step == .expect_desktop or step == .desktop_event or step == .expect_menu or step == .choose_menu or step == .hover or step == .click or step == .click_id or step == .expect_drag or step == .expect_hit or step == .mouse or step == .touch or step == .adjust or step == .answer_alert or step == .await_alert or step == .expect_tab or step == .expect_dialog or step == .expect_layer or step == .expect_prop or step == .expect_no_prop or step == .sample_gpu) break;
+                if (step == .wheel_id or step == .zoom_id or step == .file_drag or step == .show_menu_id or step == .expect_accessibility or step == .editor or step == .select_text or step == .expect_desktop or step == .desktop_event or step == .expect_menu or step == .choose_menu or step == .hover or step == .click or step == .click_id or step == .expect_drag or step == .expect_hit or step == .mouse or step == .touch or step == .adjust or step == .answer_alert or step == .await_alert or step == .expect_tab or step == .expect_dialog or step == .expect_frame_rate or step == .expect_layer or step == .expect_prop or step == .expect_no_prop or step == .sample_gpu) break;
             } else return null;
         }
         return try macos.MacosBackend.init(alloc, title, width, height, self.enabled());
@@ -977,6 +979,12 @@ pub const Plan = struct {
                 const id = try find(&eng.core, selector, false, true) orelse return error.TestTargetMissing;
                 try surface.testGpuFrame();
                 try surface.sampleGpu(id, name, frames, idle);
+                continue;
+            }
+            if (step == .expect_frame_rate) {
+                const surface = native orelse return error.OffscreenRequired;
+                const rate = eng.test_timeline.frameRate();
+                if (rate != try std.fmt.parseFloat(f32, label) or !surface.testFrameRate(rate)) return error.FrameRateMismatch;
                 continue;
             }
             if (step == .expect_animated or step == .settled_animated or step == .expect_layer) {

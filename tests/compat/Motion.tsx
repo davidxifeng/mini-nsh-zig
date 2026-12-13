@@ -1,5 +1,5 @@
 import { createMotion, mount, signal, Text, View, type MotionSpec } from "nsh";
-const m = createMotion({enter:"fadeInUp",delay:50,duration:200,easing:"linear"});
+const m = createMotion({enter:"fadeInUp",frameRate:30,delay:50,duration:200,easing:"linear"});
 const done = signal(false);
 const turn: MotionSpec = {keyframes:[{rotate:"0deg"},{rotate:"0.5turn"}],duration:100,easing:"linear"};
 mount(() => <View>

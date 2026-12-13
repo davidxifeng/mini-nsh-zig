@@ -90,6 +90,7 @@ pub const Easing = struct {
 pub const State = struct { value: f64, velocity: f64 = 0, done: bool = false };
 
 pub const Driver = struct {
+    frameRate: f32 = 0,
     kind: enum { timing, spring, decay } = .timing,
     to: f64 = 0,
     duration: f64 = 300,

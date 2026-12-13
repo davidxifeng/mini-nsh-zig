@@ -129,6 +129,7 @@
   }
   function driver(kind, c) {
     return {kind, to:c.toValue, duration:c.duration, easing:easing(c.easing),
+      frameRate:Number.isFinite(c.frameRate) && c.frameRate > 0 ? c.frameRate : undefined,
       stiffness:c.stiffness, damping:c.damping, mass:c.mass, velocity:c.velocity,
       deceleration:c.deceleration, clamp:c.clamp, bounce:c.bounce};
   }
@@ -269,7 +270,7 @@
         if (!Object.hasOwn(rest,name) || !list.length) continue;
         const toValue = endpoint(config,list,true);
         if (reduced) parts.push(Animated.timing(m[name],{toValue,duration:0}));
-        else if (config.spring) parts.push(Animated.spring(m[name],{...config.spring,toValue,delay:config.delay}));
+        else if (config.spring) parts.push(Animated.spring(m[name],{...config.spring,toValue,delay:config.delay,frameRate:config.frameRate}));
         else parts.push(Animated.keyframes(m[name],{...config,keyframes:list}));
       }
       return Animated.parallel(parts);

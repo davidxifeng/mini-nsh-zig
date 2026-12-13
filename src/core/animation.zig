@@ -49,6 +49,27 @@ const Plan = struct {
         return .cancelled;
     }
 
+    // A sequence requests the highest rate of all its steps for its
+    // whole lifetime. A delay has no vote. Zero means full refresh.
+    fn rate(self: *const Plan) ?f32 {
+        switch (self.kind) {
+            .delay => return null,
+            .drive, .keys => {
+                const hz = self.driver.frameRate;
+                return if (hz > 0 and std.math.isFinite(hz)) hz else 0;
+            },
+            else => {
+                var highest: ?f32 = null;
+                for (self.children) |*child| {
+                    const hz = child.rate() orelse continue;
+                    if (hz == 0) return 0;
+                    highest = @max(highest orelse 0, hz);
+                }
+                return highest;
+            },
+        }
+    }
+
     fn finiteWork(self: *const Plan) bool {
         if (self.finished or self.iterations < 0) return false;
         if (self.children.len == 0) return true;
@@ -353,6 +374,7 @@ pub const Timeline = struct {
     running: std.ArrayList(std.json.Parsed(Command)) = .empty,
     replies: std.ArrayList(Reply) = .empty,
     last: ?u64 = null,
+    cached_rate: ?f32 = null,
 
     pub fn deinit(self: *Timeline, alloc: Allocator) void {
         for (self.running.items) |entry| entry.deinit();
@@ -422,11 +444,28 @@ pub const Timeline = struct {
         return null;
     }
 
+    pub fn frameRate(self: *Timeline) f32 {
+        if (self.layouts.playing) return 0;
+        if (self.cached_rate) |hz| return hz;
+        var highest: f32 = 0;
+        for (self.running.items) |*entry| {
+            const hz = entry.value.plan.?.rate() orelse 0;
+            if (hz == 0) {
+                highest = 0;
+                break;
+            }
+            highest = @max(highest, hz);
+        }
+        self.cached_rate = highest;
+        return highest;
+    }
+
     pub fn active(self: *const Timeline) bool {
         return self.running.items.len != 0 or self.layouts.playing;
     }
 
     fn finish(self: *Timeline, i: usize, finished: bool) void {
+        self.cached_rate = null;
         const old = self.running.orderedRemove(i);
         self.replies.appendAssumeCapacity(.{ .token = old.value.token, .value = 0, .finished = finished });
         old.deinit();
@@ -500,6 +539,7 @@ pub const Timeline = struct {
                     if (plan.advance(self, 0) != null) {
                         self.replies.appendAssumeCapacity(.{ .token = cmd.token, .value = 0, .finished = true });
                     } else {
+                        self.cached_rate = null;
                         try self.running.append(alloc, packet.data.?);
                         packet.data = null;
                     }
@@ -543,6 +583,38 @@ pub const Timeline = struct {
         }
     }
 };
+
+test "frame rate follows composites, full-speed interruptions and completion" {
+    const alloc = std.testing.allocator;
+    var t = Timeline{};
+    defer t.deinit(alloc);
+    var packets = [_]Packet{
+        try Packet.parse(alloc, "{\"op\":\"create\",\"node\":1}"),
+        try Packet.parse(alloc, "{\"op\":\"create\",\"node\":2}"),
+        try Packet.parse(alloc,
+            \\{"op":"start","token":1,"plan":{"kind":"sequence","children":[{"kind":"delay","delay":30},{"kind":"drive","node":1,"driver":{"frameRate":20,"duration":100,"to":1}},{"kind":"drive","node":1,"driver":{"frameRate":30,"duration":100,"to":2}}]}}
+        ),
+        try Packet.parse(alloc,
+            \\{"op":"start","token":2,"plan":{"kind":"drive","node":2,"driver":{"to":2,"duration":100,"frameRate":60}}}
+        ),
+        try Packet.parse(alloc,
+            \\{"op":"start","token":3,"plan":{"kind":"drive","node":2,"driver":{"to":3,"duration":100}}}
+        ),
+    };
+    defer for (&packets) |packet| packet.deinit();
+    try t.apply(alloc, packets[0..3], 0);
+    try std.testing.expectEqual(30, t.frameRate());
+    try t.apply(alloc, packets[3..4], 0);
+    try std.testing.expectEqual(60, t.frameRate());
+    try t.apply(alloc, packets[4..], 0);
+    try std.testing.expectEqual(0, t.frameRate());
+    t.tick(100 * std.time.ns_per_ms);
+    try std.testing.expectEqual(30, t.frameRate());
+    t.tick(230 * std.time.ns_per_ms);
+    try std.testing.expect(!t.active());
+    try std.testing.expectEqual(0, t.frameRate());
+    try std.testing.expectEqual(2, t.valueOf(1));
+}
 
 test "native sequence carries excess frame time and interruption preserves the current position" {
     const alloc = std.testing.allocator;

@@ -159,7 +159,8 @@ const macos_c = struct {
     extern fn macos_appearance(surface: *NshMacSurface, id: u32, leaving: bool, scale: bool, amount: f64, done: bool) void;
     extern fn macos_animation_apply(surface: *NshMacSurface, id: u32, samples: [*]const core.animation.Sample, len: usize) void;
     extern fn macos_animation_read(surface: *NshMacSurface, id: u32, field: u8) f64;
-    extern fn macos_start_animation(surface: *NshMacSurface) void;
+    extern fn macos_test_frame_rate(surface: *NshMacSurface, rate: f32) bool;
+    extern fn macos_start_animation(surface: *NshMacSurface, rate: f32) void;
     extern fn macos_gpu_revisit(surface: *NshMacSurface) void;
     extern fn macos_gpu_clear(surface: *NshMacSurface) void;
     extern fn macos_view_delete(surface: *NshMacSurface, node_id: u32) void;
@@ -437,6 +438,10 @@ pub const MacosBackend = struct {
         if (delta_ns != 0 and !macos_c.macos_test_advance_visual(self.surface, delta_ns)) return error.OffscreenRequired;
     }
 
+    pub fn testFrameRate(self: *MacosBackend, rate: f32) bool {
+        return macos_c.macos_test_frame_rate(self.surface, rate);
+    }
+
     pub fn testLayer(self: *MacosBackend, id: u32, field: []const u8) !f64 {
         for ([_][]const u8{ "opacity", "x", "y", "scaleX", "scaleY", "width", "height", "exits", "outlineWidth", "outlineX", "outlineSize", "outlineRed", "outlineDash", "clipped", "shadows", "insets", "shadowBlur", "shadowX", "shadowY", "shadowRed", "shadowOpacity", "shadowWidth", "shadowMask", "shadowAttached", "insetBlur", "borderParts", "borderTop", "borderRight", "borderBottom", "borderLeft", "contentX", "contentWidth", "backgroundRed", "backgroundAlpha", "radius", "transitioning", "gradients", "gradientStops", "gradientEndX", "gradientEndY", "gradientWidth", "gradientRed", "material", "glass", "glassTintRed", "glassInteractive", "backdropWidth", "backdropRadius", "backdropChanges", "zoomScale", "offsetX", "offsetY", "imageWidth", "materialRole", "materialBehind", "materialState", "blendMode", "imageCentered", "imageBlur", "pull", "spinner" }, 0..) |name, i| {
             if (std.mem.eql(u8, name, field)) return macos_c.macos_animation_read(self.surface, id, @intCast(i));
@@ -509,12 +514,13 @@ pub const MacosBackend = struct {
         self.timeline.replies.clearRetainingCapacity();
     }
 
-    export fn nsh_macos_tick(userdata: ?*anyopaque) bool {
+    export fn nsh_macos_tick(userdata: ?*anyopaque, rate: *f32) bool {
         const self: *MacosBackend = @ptrCast(@alignCast(userdata.?));
         self.timeline.tick(core.trace.now());
         self.drawAnimations(&self.timeline, null);
         self.drawLayout(&self.timeline);
         self.animationReplies();
+        rate.* = self.timeline.frameRate();
         return self.timeline.active();
     }
 
@@ -1003,7 +1009,7 @@ pub const MacosBackend = struct {
             self.drawLayout(timeline);
             if (!self.offscreen) {
                 self.animationReplies();
-                if (self.timeline.active()) macos_c.macos_start_animation(self.surface);
+                if (self.timeline.active()) macos_c.macos_start_animation(self.surface, self.timeline.frameRate());
             }
             const desktop_start = if (trace_draw) core.trace.now() else 0;
             if (self.engine_ptr) |eng| self.desktop.apply(eng, batch);

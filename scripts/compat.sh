@@ -924,9 +924,9 @@ run_case tests/compat/LayoutAnimation.tsx \
   --advance-ms 100 --expect-text "Layout 40 ends 2" --expect-layer "new opacity 1" \
   --press-id toggle --expect-absent New --expect-layer "box exits 1" --advance-ms 200 --expect-layer "box exits 0" \
   --reduce-motion on --press-id grow --expect-layer "box width 140" --expect-text "Layout 140 ends 4"
-run_case tests/compat/Motion.tsx --expect-layer "card opacity 0" --advance-ms 50 --expect-layer "card y 24" \
+run_case tests/compat/Motion.tsx --expect-frame-rate 30 --expect-layer "card opacity 0" --advance-ms 50 --expect-layer "card y 24" \
   --advance-ms 100 --expect-layer "card opacity 0.5" --expect-layer "card y 12" --advance-ms 100 --expect-layer "card opacity 1" \
-  --press-id turn --advance-ms 50 --expect-animated "card rotate 90" --expect-layer "card scaleX 0" \
+  --press-id turn --expect-frame-rate 0 --advance-ms 50 --expect-animated "card rotate 90" --expect-layer "card scaleX 0" \
   --reduce-motion on --press-id hide --expect-text Finished --expect-layer "card opacity 0" --expect-animated "card translateY 24" \
   --press-id reset --expect-layer "card opacity 1" --expect-layer "card y 0" --expect-layer "card scaleX 1"
 run_case tests/compat/AnimatedStyle.tsx \

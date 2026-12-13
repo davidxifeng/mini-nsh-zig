@@ -212,6 +212,9 @@ struct NshMacSurface {
     NSScrollView *preparedInput;
     NSMutableSet<NshRichView*> *dirtyCode;
     CVDisplayLinkRef displayLink;
+    CADisplayLink *windowLink;
+    float graphRate, preferredRate;
+    BOOL gpuPending;
     BOOL displayLinkRunning;
     BOOL playing;
     void* userdata;
@@ -384,8 +387,12 @@ static uint8_t accessibilityFlags(void) {
            (workspace.isVoiceOverEnabled ? 2 : 0);
 }
 
+static void step_surface_animations(NshMacSurface *, CFTimeInterval);
 extern void nsh_macos_backing_scale(void *, float);
 @implementation NshWindowDelegate
+- (void)displayTick:(CADisplayLink *)link API_AVAILABLE(macos(14.0)) {
+    step_surface_animations(self.surface,link.timestamp);
+}
 - (void)windowDidBecomeKey:(NSNotification *)note { if (self.surface) modal_focus(self.surface->root_view, NO, YES); }
 - (void)windowDidResignKey:(NSNotification *)note {
     if (!self.surface) return;
@@ -1162,6 +1169,10 @@ void macos_surface_destroy(NshMacSurface* surface) {
     }
     macos_set_key_handler(surface, NULL);
     surface->displayLinkRunning = NO;
+    if (@available(macOS 14.0,*)) {
+        [surface->windowLink invalidate];
+        surface->windowLink = nil;
+    }
     if (surface->displayLink != NULL) {
         CVDisplayLinkStop(surface->displayLink);
         CVDisplayLinkRelease(surface->displayLink);
@@ -1660,10 +1671,50 @@ static float lerpf(float a, float b, float t) {
 }
 
 #include "animation.inc"
-extern bool nsh_macos_tick(void *userdata);
+extern bool nsh_macos_tick(void *userdata,float *rate);
 
-void macos_start_animation(NshMacSurface *surface) {
+// The link follows the window. Scroll, mouse, JS frames, GPU rendering
+// and native transitions have no cap. Reevaluate when the display changes.
+static void update_surface_rate(NshMacSurface *s) API_AVAILABLE(macos(14.0)) {
+    if (!s->windowLink) return;
+    float maximum = (s->window.screen ?: NSScreen.mainScreen).maximumFramesPerSecond;
+    if (maximum <= 0) maximum = 60;
+    float target = maximum;
+    if (s->playing && s->graphRate > 0 && !s->on_frame && !s->mouse.pending && !s->gpuPending &&
+        !s->activeScrollViews.count && !s->animatingViews.count && !s->tracePending)
+        target = MIN(maximum,MAX(1,s->graphRate));
+    if (s->preferredRate == target) return;
+    s->preferredRate = target;
+    s->windowLink.preferredFrameRateRange = CAFrameRateRangeMake(MIN(80,target),target,target);
+}
+
+// Inspect an unscheduled link. No AppKit run loop, key window or
+// display callback is needed to verify the actual range setter.
+bool macos_test_frame_rate(NshMacSurface *surface, float rate) {
+    if (!surface || !surface->offscreen || surface->window.visible || surface->window.keyWindow ||
+        surface->displayLinkRunning || surface->windowLink) return false;
+    if (@available(macOS 14.0,*)) {
+        surface->windowLink = [surface->window displayLinkWithTarget:surface->delegate selector:@selector(displayTick:)];
+        if (!surface->windowLink) return false;
+        surface->windowLink.paused = YES;
+        surface->playing = YES;
+        surface->graphRate = rate;
+        update_surface_rate(surface);
+        CAFrameRateRange actual = surface->windowLink.preferredFrameRateRange;
+        float expected = surface->preferredRate;
+        [surface->windowLink invalidate];
+        surface->windowLink = nil;
+        surface->playing = NO;
+        surface->graphRate = surface->preferredRate = 0;
+        return actual.preferred == expected && actual.maximum == expected && actual.minimum == MIN(80,expected)
+            && !surface->window.visible && !surface->window.keyWindow;
+    }
+    return true;
+}
+
+void macos_start_animation(NshMacSurface *surface,float rate) {
     if (!surface || surface->offscreen) return;
+    surface->graphRate = rate;
     surface->playing = YES;
     ensure_display_link_running(surface);
 }
@@ -1737,8 +1788,9 @@ static void step_surface_animations(NshMacSurface* surface, CFTimeInterval tick)
     // Allow the next move to share this link during continuous motion.
     BOOL moved = surface->mouse.pending;
     if (moved) flush_mouse(surface);
-    if (surface->playing) surface->playing = nsh_macos_tick(surface->userdata);
-    BOOL gpuPending = surface->gpuViews.count && gpu_tick(surface);
+    if (surface->playing) surface->playing = nsh_macos_tick(surface->userdata,&surface->graphRate);
+    surface->gpuPending = surface->gpuViews.count && gpu_tick(surface);
+    if (@available(macOS 14.0,*)) update_surface_rate(surface);
     if (surface->on_frame) {
         NshMacMainFn frame = surface->on_frame;
         surface->on_frame = NULL;
@@ -1747,12 +1799,12 @@ static void step_surface_animations(NshMacSurface* surface, CFTimeInterval tick)
         // restarting CoreVideo between consecutive overscan batches.
         return;
     }
-    if (!moved && !surface->playing && !gpuPending && surface->animatingViews.count == 0 &&
+    if (!moved && !surface->playing && !surface->gpuPending && surface->animatingViews.count == 0 &&
         surface->activeScrollViews.count == 0 && surface->tracePending == 0 &&
-        surface->displayLink != NULL &&
         surface->displayLinkRunning) {
         surface->displayLinkRunning = NO;
-        CVDisplayLinkStop(surface->displayLink);
+        if (@available(macOS 14.0,*)) surface->windowLink.paused = YES;
+        if (surface->displayLink) CVDisplayLinkStop(surface->displayLink);
     }
 }
 
@@ -1775,6 +1827,20 @@ static CVReturn macos_display_link_cb(
 
 static void ensure_display_link_running(NshMacSurface* surface) {
     if (!surface || surface->offscreen) return;
+    if (@available(macOS 14.0,*)) {
+        if (!surface->windowLink && !surface->displayLink) {
+            surface->windowLink = [surface->window displayLinkWithTarget:surface->delegate selector:@selector(displayTick:)];
+            [surface->windowLink addToRunLoop:NSRunLoop.mainRunLoop forMode:NSRunLoopCommonModes];
+        }
+        if (surface->windowLink) {
+            update_surface_rate(surface);
+            if (!surface->displayLinkRunning) {
+                surface->displayLinkRunning = YES;
+                surface->windowLink.paused = NO;
+            }
+            return;
+        }
+    }
     if (surface->displayLink == NULL) {
         CVDisplayLinkCreateWithActiveCGDisplays(&surface->displayLink);
         if (surface->displayLink != NULL) {
