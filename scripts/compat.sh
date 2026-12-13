@@ -1302,6 +1302,14 @@ run_case tests/compat/ListPaced.tsx --expect-text 'Row 2' --expect-label 'cell-2
   --scroll-id 'feed 400' --expect-text 'Row 10' --expect-label 'cell-10 Item 10' --expect-absent 'Row 9' \
   --next-frame --expect-text 'Row 6' --expect-absent 'Row 13' \
   --next-frame --next-frame --expect-text 'Row 4' --expect-text 'Row 18'
+run_case tests/compat/Wheel.tsx --reduce-motion off --wheel-id 'snap drag 0 40' --wheel-id 'snap release 0 0' \
+  --expect-text 'Events DM' --advance-ms 150 --expect-offset 'snap 66.25' --advance-ms 150 \
+  --expect-offset 'snap 70' --expect-text 'Events DMFE70' \
+  --wheel-id 'pages line 0 1' --expect-offset 'pages 10' --advance-ms 150 --advance-ms 300 --expect-offset 'pages 100' \
+  --wheel-id 'points drag 0 5' --wheel-id 'points release 0 0' --advance-ms 300 --expect-offset 'points 150' \
+  --press-id update --wheel-id 'points drag 0 5' --wheel-id 'points release 0 0' --advance-ms 300 --expect-offset 'points 200' \
+  --wheel-id 'glide line 0 1' --advance-ms 50 --expect-offset 'glide 9.27' --wheel-id 'glide line 0 1' \
+  --advance-ms 250 --expect-offset 'glide 80' --reduce-motion on --wheel-id 'glide line 0 1' --expect-offset 'glide 120'
 run_case tests/compat/ScrollPolicy.tsx --expect-layer 'top offsetY -8' --expect-layer 'top offsetX -12' \
   --expect-hit 'hot 32 17' --expect-prop 'pane scrollable false' --expect-prop 'pane bounces false' \
   --expect-prop 'pane keyboardShouldPersistTaps handled' --expect-prop 'pane keyboardDismissMode on-drag' \

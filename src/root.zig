@@ -24,6 +24,7 @@ comptime {
         _ = @import("core/editor_lines.zig");
         _ = @import("core/editor_scroll.zig");
         _ = core.scroll;
+        _ = core.wheel;
         _ = @import("core/editor_pairs.zig");
     }
 }

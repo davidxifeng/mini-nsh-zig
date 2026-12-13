@@ -244,6 +244,7 @@ const Node = struct {
         alloc.free(self.state_overrides);
         if (self.zoom_state) |state| alloc.destroy(state);
         if (self.scroll_config) |config| {
+            alloc.free(config.points);
             if (config.throttle) |t| alloc.destroy(t);
             alloc.destroy(config);
         }
@@ -631,6 +632,7 @@ pub const Core = struct {
             for (self.pending_ops.items) |op| switch (op) {
                 .create_template => |t| t.template.release(),
                 .set_style => |st| st.style.freeLayers(self.alloc),
+                .scroll_config => |sc| self.alloc.free(sc.offsets),
                 .set_text => |st| self.alloc.free(st.runs),
                 else => {},
             };
@@ -641,6 +643,15 @@ pub const Core = struct {
 
     pub fn pushOp(self: *Core, op: ops.Op) !void {
         switch (op) {
+            .scroll_config => |sc| {
+                var cmd = sc;
+                if (sc.offsets.len != 0) {
+                    cmd.offsets = try self.alloc.dupe(f32, sc.offsets);
+                    self.has_owned_ops = true;
+                }
+                errdefer self.alloc.free(cmd.offsets);
+                try self.pending_ops.append(self.alloc, .{ .scroll_config = cmd });
+            },
             .create_template => |t| {
                 try self.pending_ops.append(self.alloc, op);
                 t.template.refs += 1;
@@ -1153,6 +1164,8 @@ pub const Core = struct {
             for (items.items) |item| if (item == .image) {
                 if (item.image.cached) |entry| entry.release(self.alloc);
                 if (item.image.preview) |entry| entry.release(self.alloc);
+            } else if (item == .scroll_policy) {
+                self.alloc.free(item.scroll_policy.points);
             } else if (item == .visual_style) {
                 if (item.visual_style.shadows) |layers| self.alloc.free(layers);
                 if (item.visual_style.gradients) |stops| self.alloc.free(stops);
@@ -2786,7 +2799,9 @@ pub const Core = struct {
             node.choice_seen = false;
         }
         if (node.scroll_config) |config| if (config.dirty) {
-            try items.append(self.alloc, .{ .scroll_policy = .{ .id = id, .value = config.policy } });
+            const points = try self.alloc.dupe(f32, config.points);
+            errdefer self.alloc.free(points);
+            try items.append(self.alloc, .{ .scroll_policy = .{ .id = id, .value = config.policy, .points = points } });
             config.dirty = false;
         };
         if (node.slider_state) |state| if (state.dirty) {

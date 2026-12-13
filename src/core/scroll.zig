@@ -67,13 +67,14 @@ test "wheel idle ends notches, never a held drag, interruption ends momentum bef
 
 const Scheduler = @import("tasks.zig").Scheduler;
 const Allocator = std.mem.Allocator;
-pub const Field = enum(u8) { refreshing, indicator, pull_value, scroll_value, throttle, scrollable, bounces, wheelLineHeight, keyboardShouldPersistTaps, keyboardDismissMode, contentInset, scrollbarInset, contentOffset, scrollsToTop };
+pub const Field = enum(u8) { refreshing, indicator, pull_value, scroll_value, throttle, scrollable, bounces, wheelLineHeight, keyboardShouldPersistTaps, keyboardDismissMode, contentInset, scrollbarInset, contentOffset, scrollsToTop, pagingEnabled, snapToInterval, snapToAlignment, decelerationRate, disableIntervalMomentum, smoothWheel, snapToOffsets };
 pub const Update = struct {
     id: u32,
     field: Field,
     value: f32,
     binding: u32 = 0,
     vector: Insets = .{},
+    offsets: []const f32 = &.{},
 };
 
 pub const Insets = extern struct {
@@ -90,6 +91,7 @@ pub const Insets = extern struct {
 pub const Policy = extern struct {
     inset: Insets = .{},
     bar: Insets = .{},
+    snap: @import("wheel.zig").Snap = .{},
     line: f32 = 0,
     taps: enum(u8) { never, always, handled } = .never,
     dismiss: enum(u8) { none, @"on-drag", interactive } = .none,
@@ -99,6 +101,12 @@ pub const Policy = extern struct {
 
     fn set(self: *Policy, cmd: Update) void {
         switch (cmd.field) {
+            .pagingEnabled => self.snap.paging = cmd.value != 0,
+            .snapToInterval => self.snap.interval = if (std.math.isFinite(cmd.value)) @max(0, cmd.value) else 0,
+            .snapToAlignment => self.snap.alignment = @fromBackingInt(@as(u8, @intFromFloat(cmd.value))),
+            .decelerationRate => self.snap.rate = if (std.math.isFinite(cmd.value)) cmd.value else 0,
+            .disableIntervalMomentum => self.snap.single = cmd.value != 0,
+            .smoothWheel => self.snap.smooth = cmd.value != 0,
             .scrollable => self.disabled = cmd.value == 0,
             .bounces => self.rigid = cmd.value == 0,
             .wheelLineHeight => self.line = if (std.math.isFinite(cmd.value)) @max(0, cmd.value) else 0,
@@ -134,6 +142,7 @@ pub const Settings = extern struct {
 pub const Config = struct {
     ui: Settings = .{},
     policy: Policy = .{},
+    points: []const f32 = &.{},
     dirty: bool = false,
     initial: bool = false,
     throttle: ?*Throttle = null,
@@ -160,6 +169,12 @@ pub const Config = struct {
                 self.throttle.?.ms = ms;
             },
             .contentOffset => unreachable,
+            .snapToOffsets => {
+                const points = try alloc.dupe(f32, update.offsets);
+                alloc.free(self.points);
+                self.points = points;
+                self.dirty = true;
+            },
             else => {
                 self.policy.set(update);
                 self.dirty = true;

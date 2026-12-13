@@ -99,6 +99,7 @@ props/props-media-image-variants
 props/props-media-svg
 props/props-media-webview
 props/props-refresh-indicator
+props/props-scroll-behavior
 props/props-scroll-edge-element
 props/props-scroll-zoom
 props/props-text-copy

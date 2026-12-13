@@ -125,7 +125,8 @@ def translate(step):
     # asynchronous text, 'absent' checks immediately and 'wait' uses VM time.
     op, _, value = step.get("macos", step["text"]).partition(" ")
     if op == "expect" and value:
-        return "--await-shown", "1500 " + value
+        # A trailing onScroll delivery can intentionally take several seconds.
+        return "--await-shown", "5000 " + value
     if op == "event" and (hover := re.fullmatch(r"id:(\S+) onMouse(Enter|Leave)", value)):
         return "--hover", hover[1] + " " + hover[2].lower()
     if op in ("event", "listens", "state"):

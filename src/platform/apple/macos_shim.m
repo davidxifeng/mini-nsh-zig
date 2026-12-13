@@ -39,6 +39,10 @@ static NSDictionary<NSString *, Class> *componentClasses;
     uint8_t phaseMask, wheel;
     NshScrollConfig config;
     NshScrollPolicy policy;
+    NshWheelTrack motion;
+    NSData *snapPoints;
+    float travel, speed;
+    double movedAt, inputTime;
     NshPull pull;
     float drivenOffset, pinchRaw, recoverFrom;
     NSPoint pinchPoint;
@@ -516,95 +520,7 @@ static void ensure_display_link_running(NshMacSurface* surface);
 static void apply_scroll_offset_fast(NshMacSurface* surface, NshHostView* v, CGFloat nextY);
 static BOOL zoom_gesture(NshHostView *v,float factor,float x,float y);
 static BOOL pinch_zoom(NshHostView *v,float factor,NSPoint at,BOOL ended);
-// Keep in sync with core/scroll.zig Input.
-enum { WheelDrag, WheelRelease, WheelCoast, WheelFinish, WheelNotch, WheelIdle, WheelLine };
-extern uint8_t nsh_wheel_update(uint8_t *state,uint8_t input);
-extern void nsh_scroll_phases(void *userdata,uint32_t id,uint8_t mask,float x,float y);
-#include "pull.inc"
-static CGFloat scroll_max(NshHostView *v) {
-    NshInsets inset = v.scrollContainer->policy.inset;
-    return MAX(-inset.top,v.scrollContentSize.height-v.bounds.size.height+inset.bottom);
-}
-static CGFloat wheel_line(NshScrollContainerView *c) {
-    return c->policy.line > 0 ? c->policy.line : 10;
-}
-static void report_scroll(NshMacSurface *surface, NshHostView *v) {
-    NshZoom zoom = v.scrollContainer->zoom;
-    BOOL zoomable = v.scrollContainer->horizontal || zoom.max > zoom.min;
-    if (v.scrollDirtyReport && (zoomable || v.listenScroll || v.tagKind == 6 || surface->popupCount) && surface->on_scroll) {
-        v.scrollDirtyReport = NO;
-        if (zoomable || fabs(v.scrollOffsetY - v.lastReportedOffsetY) >= 0.5 ||
-            fabs(v.bounds.size.height - v.lastReportedViewportH) >= 0.5) {
-            v.lastReportedOffsetY = v.scrollOffsetY;
-            v.lastReportedViewportH = v.bounds.size.height;
-            surface->on_scroll(surface->userdata, v.nodeId, (float)v.scrollOffsetY, (float)v.bounds.size.height,zoom.x,zoom.scale ?: 1);
-        }
-    }
-}
-
-static void wheel_phase(NshHostView *v,uint8_t input) {
-    NshScrollContainerView *c = v.scrollContainer;
-    if (!c->phaseMask) return;
-    uint8_t mask = nsh_wheel_update(&c->wheel,input) & c->phaseMask;
-    if (!mask) return;
-    NshMacSurface *surface = v.surfacePtr;
-    if (v.scrollDirtyReport) report_scroll(surface,v);
-    nsh_scroll_phases(surface->userdata,v.nodeId,mask,c->zoom.x,v.scrollOffsetY);
-}
-
-static void wheel_move(NshHostView *v,uint8_t input,CGFloat dx,CGFloat dy) {
-    NshScrollContainerView *c = v.scrollContainer;
-    if (c->policy.disabled) return;
-    if (input == WheelLine) {
-        CGFloat k = wheel_line(c);
-        dx *= k;
-        dy *= k;
-        input = WheelNotch;
-    }
-    BOOL last = input == WheelRelease || input == WheelFinish || input == WheelIdle;
-    if (!last) wheel_phase(v,input);
-    if (dx || dy) {
-        if (c->zoom.max > c->zoom.min || c->horizontal) {
-            zoom_gesture(v,0,c->horizontal && !dx ? dy : dx,c->horizontal ? 0 : dy);
-            if (v.surfacePtr->offscreen) v.scrollDirtyReport = YES;
-        } else {
-            CGFloat next = v.scrollOffsetY + dy + c->policy.inset.top;
-            if (!c->policy.rigid && (c->phaseMask & NshRefreshMask) && !c->pull.active && (input == WheelDrag || input == WheelRelease) &&
-                (next < 0 || c->pull.force > 0)) {
-                next = nsh_pull_drag(&c->pull,&c->config,next);
-                paint_pull(v);
-            } else if (c->pull.visible > 0 && next > 0) {
-                CGFloat used = MIN(next,c->pull.visible);
-                next -= used;
-                c->pull.visible -= used;
-                c->pull.force = 0;
-                paint_pull(v);
-            }
-            next = MAX(0,next)-c->policy.inset.top;
-            if (v.scrollOffsetY != next) apply_scroll_offset_fast(v.surfacePtr,v,next);
-        }
-    }
-    if (last) wheel_phase(v,input);
-    if (input == WheelRelease && c->pull.force > 0) {
-        bool refresh = nsh_pull_release(&c->pull,&c->config);
-        paint_pull(v);
-        if (refresh) nsh_scroll_phases(v.surfacePtr->userdata,v.nodeId,NshRefreshMask,0,0);
-    }
-    if (c->wheel && !v.surfacePtr->offscreen) {
-        v.lastScrollEventTime = CACurrentMediaTime();
-        [v.surfacePtr->activeScrollViews addObject:v];
-        ensure_display_link_running(v.surfacePtr);
-    }
-}
-
-bool macos_test_wheel(NshMacSurface *surface,uint32_t id,uint8_t input,float dx,float dy) {
-    if (!surface || !surface->offscreen || surface->window.visible || surface->window.keyWindow) return false;
-    NshHostView *v = surface->views[@(id)];
-    if (!v.scrollContainer) return false;
-    wheel_move(v,input,dx,dy);
-    report_scroll(surface,v);
-    return true;
-}
+#include "wheel.inc"
 
 static uint8_t shortcutKey(NSEvent *event);
 extern uint32_t nsh_choice_key(const NshChoiceLinks *, uint32_t, uint8_t, uint8_t);
@@ -1695,10 +1611,12 @@ bool macos_test_advance_visual(NshMacSurface *surface,uint64_t delta_ns) {
     if (!surface || !surface->offscreen || surface->window.visible || surface->window.keyWindow) return false;
     surface->visualTestNs += delta_ns;
     for (NshHostView *v in [surface->activeScrollViews copy]) {
-        if (!v.scrollContainer->recoverFrom) continue;
-        sample_zoom(v,surface->visualTestNs / 1e6);
+        double now = surface->visualTestNs / 1e6;
+        if (v.scrollContainer->recoverFrom) sample_zoom(v,now);
+        wheel_tick(v,now);
         report_scroll(surface,v);
-        if (!v.scrollContainer->recoverFrom) [surface->activeScrollViews removeObject:v];
+        if (!v.scrollContainer->recoverFrom && !v.scrollContainer->motion.kind && !v.scrollContainer->wheel)
+            [surface->activeScrollViews removeObject:v];
     }
     if (surface->animatingViews.count) {
         for (NshHostView *v in [surface->animatingViews copy]) {
@@ -1706,6 +1624,13 @@ bool macos_test_advance_visual(NshMacSurface *surface,uint64_t delta_ns) {
             if (!v.motion && !v.animFrameActive) [surface->animatingViews removeObject:v];
         }
     }
+    return true;
+}
+
+bool macos_test_preferences(NshMacSurface *surface,uint8_t flags) {
+    if (!surface || !surface->offscreen || surface->window.visible || surface->window.keyWindow) return false;
+    surface->accessibility = flags;
+    if (flags & 1) return macos_test_advance_visual(surface,0);
     return true;
 }
 
@@ -1768,9 +1693,8 @@ static void step_surface_animations(NshMacSurface* surface, CFTimeInterval tick)
     NSMutableArray<NshHostView*>* idleScrolls = nil;
     for (NshHostView* v in [surface->activeScrollViews copy]) {
         if (v.scrollContainer->recoverFrom) sample_zoom(v,now * 1000);
+        wheel_tick(v,now*1000);
         report_scroll(surface,v);
-        if (v.scrollContainer->wheel && (now - v.lastScrollEventTime) >= 0.15)
-            wheel_phase(v, WheelIdle);
         if (!v.scrollBoundsCommitted && (now - v.lastScrollEventTime) >= 0.12) {
             commit_scroll_bounds(v);
         }
@@ -2349,7 +2273,7 @@ void macos_view_set_events(
     if (v.scrollContainer) {
         v.scrollContainer->horizontal = (listen_scroll & 2) != 0;
         v.scrollContainer->phaseMask = scroll_phases;
-        if (!scroll_phases) v.scrollContainer->wheel = 0;
+        if (!scroll_phases && !v.scrollContainer->motion.kind) v.scrollContainer->wheel = 0;
         configure_pull(v,config);
         v.scrollbarLayer.hidden = (listen_scroll & 4) != 0;
     }
@@ -2484,12 +2408,15 @@ void macos_request_focus(NshMacSurface *surface, uint32_t node_id) {
     });
 }
 
-void macos_scroll_policy(NshMacSurface *surface,uint32_t id,const NshScrollPolicy *policy) {
+void macos_scroll_policy(NshMacSurface *surface,uint32_t id,const NshScrollPolicy *policy,const float *points,size_t count) {
     NshHostView *v = surface->views[@(id)];
     NshScrollContainerView *c = v.scrollContainer;
     if (!c) return;
     CGFloat previous = c->policy.inset.top;
     c->policy = *policy;
+    c->snapPoints = count ? [NSData dataWithBytes:points length:count*sizeof(float)] : nil;
+    c->motion.kind = 0;
+    c->travel = c->speed = 0;
     if (policy->disabled) c->wheel = 0;
     if (!c->horizontal && c->zoom.max <= c->zoom.min) {
         if (v.scrollOffsetY == -previous && !v.scrollContentSize.height) v.scrollOffsetY = -policy->inset.top;
@@ -2508,6 +2435,10 @@ void macos_view_set_scroll_offset(NshMacSurface* surface, uint32_t node_id, floa
         return;
     }
     if (!v.scrollContainer) return;
+    if (v.scrollContainer->motion.kind) {
+        v.scrollContainer->motion.kind = 0;
+        wheel_phase(v,WheelFinish);
+    }
     if (v.scrollContainer->horizontal || v.scrollContainer->zoom.max > v.scrollContainer->zoom.min) {
         v.scrollContainer->zoom.y = y;
         apply_zoom_bounds(v,NO);

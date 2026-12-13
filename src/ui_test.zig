@@ -389,7 +389,9 @@ pub const Plan = struct {
             if (step == .reduce_motion or step == .screen_reader) {
                 const bit: u8 = if (step == .reduce_motion) 1 else 2;
                 const value: u8 = if (std.mem.eql(u8, label, "on")) bit else if (std.mem.eql(u8, label, "off")) 0 else return error.InvalidAccessibilitySetting;
-                _ = try eng.stepEvent(.{ .accessibility = (eng.core.accessibilityFlags() & ~bit) | value });
+                const flags = (eng.core.accessibilityFlags() & ~bit) | value;
+                if (native) |surface| try surface.testPreferences(flags);
+                _ = try eng.stepEvent(.{ .accessibility = flags });
                 if (runtime) |rt| try rt.checkCallbacks();
                 continue;
             }
@@ -1530,6 +1532,20 @@ fn viewField(tree: *const core.Core, surface: *macos.MacosBackend, id: ops.NodeI
         if (eq(u8, name, "zoomable")) return if (z.pinch) "true" else "false";
         if (eq(u8, name, "bouncesZoom")) return if (z.bounce) "true" else "false";
         const policy = if (n.scroll_config) |config| config.policy else core.scroll.Policy{};
+        if (eq(u8, name, "pagingEnabled")) return if (policy.snap.paging) "true" else "false";
+        if (eq(u8, name, "disableIntervalMomentum")) return if (policy.snap.single) "true" else "false";
+        if (eq(u8, name, "smoothWheel")) return if (policy.snap.smooth) "true" else "false";
+        if (eq(u8, name, "decelerationRate")) return try std.fmt.bufPrint(buf, "{d}", .{policy.snap.rate});
+        if (eq(u8, name, "snapToInterval")) return try std.fmt.bufPrint(buf, "{d}", .{policy.snap.interval});
+        if (eq(u8, name, "snapToAlignment")) return @tagName(policy.snap.alignment);
+        if (eq(u8, name, "snapToOffsets")) {
+            var writer = std.Io.Writer.fixed(buf);
+            if (n.scroll_config) |config| for (config.points, 0..) |point, i| {
+                if (i > 0) try writer.writeAll(", ");
+                try writer.print("{d}", .{point});
+            };
+            return writer.buffered();
+        }
         if (eq(u8, name, "scrollable")) return if (policy.disabled) "false" else "true";
         if (eq(u8, name, "bounces")) return if (policy.rigid) "false" else "true";
         if (eq(u8, name, "scrollbar")) return if (n.scroll_flags.hide_bar) "false" else "true";

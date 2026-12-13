@@ -105,6 +105,12 @@ export fn nsh_observe_list(userdata: ?*anyopaque, id: u32, item: f32, area: f32)
     return true;
 }
 
+export fn nsh_snap_offsets(userdata: ?*anyopaque, id: u32, data: ?[*]const f32, len: usize) bool {
+    const offsets = if (data) |ptr| ptr[0..len] else &.{};
+    QuickJsRuntime.fromPtr(userdata).core.pushOp(.{ .scroll_config = .{ .id = id, .field = .snapToOffsets, .value = 0, .offsets = offsets } }) catch return false;
+    return true;
+}
+
 export fn nsh_scroll_vector(userdata: ?*anyopaque, id: u32, field: core.scroll.Field, vector: *const core.scroll.Insets) bool {
     QuickJsRuntime.fromPtr(userdata).core.pushOp(.{ .scroll_config = .{ .id = id, .field = field, .value = 0, .vector = vector.* } }) catch return false;
     return true;

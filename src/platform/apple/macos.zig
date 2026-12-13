@@ -97,6 +97,7 @@ const macos_c = struct {
     extern fn macos_view_set_zoom(surface: *NshMacSurface, id: u32, w: f32, h: f32, view: *const core.zoom.View) void;
     extern fn macos_test_wheel(surface: *NshMacSurface, id: u32, input: u8, x: f32, y: f32) bool;
     extern fn macos_test_zoom(surface: *NshMacSurface, id: u32, phase: u8, factor: f32, x: f32, y: f32, view: *core.zoom.View) bool;
+    extern fn macos_test_preferences(surface: *NshMacSurface, flags: u8) bool;
     extern fn macos_finish_transitions(surface: *NshMacSurface) void;
     extern fn macos_test_advance_visual(surface: *NshMacSurface, delta_ns: u64) bool;
     const NshMacSurface = opaque {};
@@ -255,7 +256,7 @@ const macos_c = struct {
     extern fn macos_choice_value(surface: *NshMacSurface, id: u32, text: [*]const u8, len: usize) void;
     extern fn macos_request_focus(surface: *NshMacSurface, node_id: u32) void;
     extern fn macos_view_set_scroll_offset(surface: *NshMacSurface, node_id: u32, y: f32) void;
-    extern fn macos_scroll_policy(surface: *NshMacSurface, id: u32, policy: *const core.scroll.Policy) void;
+    extern fn macos_scroll_policy(surface: *NshMacSurface, id: u32, policy: *const core.scroll.Policy, points: [*]const f32, count: usize) void;
     extern fn macos_view_set_scroll_content_size(surface: *NshMacSurface, node_id: u32, width: f32, height: f32) void;
     extern fn macos_view_set_hidden(surface: *NshMacSurface, node_id: u32, hidden: u8) void;
     extern fn macos_trace_begin(surface: *NshMacSurface, id: u64) void;
@@ -408,6 +409,10 @@ pub const MacosBackend = struct {
 
     pub fn titleMatches(self: *MacosBackend, title: []const u8) bool {
         return macos_c.macos_title_matches(self.surface, title.ptr, title.len) != 0;
+    }
+
+    pub fn testPreferences(self: *MacosBackend, flags: u8) !void {
+        if (!macos_c.macos_test_preferences(self.surface, flags)) return error.OffscreenRequired;
     }
 
     pub fn advanceVisual(self: *MacosBackend, delta_ns: u64) !void {
@@ -942,7 +947,7 @@ pub const MacosBackend = struct {
                         is.padding.bottom + is.border,
                         is.padding.left + is.border,
                     ),
-                    .scroll_policy => |*cmd| macos_c.macos_scroll_policy(self.surface, cmd.id, &cmd.value),
+                    .scroll_policy => |*cmd| macos_c.macos_scroll_policy(self.surface, cmd.id, &cmd.value, cmd.points.ptr, cmd.points.len),
                     .scroll_offset => |offset| macos_c.macos_view_set_scroll_offset(self.surface, offset.id, offset.y),
                     .scroll_content_size => |scs| if (scs.zoom) |*view| macos_c.macos_view_set_zoom(self.surface, scs.id, scs.size.w, scs.size.h, view) else macos_c.macos_view_set_scroll_content_size(
                         self.surface,
@@ -1307,6 +1312,20 @@ pub const MacosBackend = struct {
         if (!timeline.drive(id, value)) return;
         self.drawAnimations(timeline, null);
         if (!self.offscreen) self.animationReplies();
+    }
+
+    export fn nsh_wheel_glide(track: *core.wheel.Track, now: f64, pos: f32, target: f32) void {
+        track.glide(now, pos, target);
+    }
+
+    export fn nsh_wheel_sample(track: *core.wheel.Track, now: f64) f32 {
+        return track.sample(now);
+    }
+
+    export fn nsh_wheel_snap(track: *core.wheel.Track, snap: *const core.wheel.Snap, points: ?[*]const f32, len: usize, now: f64, offset: f32, velocity: f32, total: f32, viewport: f32, maximum: f32) void {
+        const direction: f32 = if (@abs(total) >= 1) std.math.copysign(@as(f32, 0.6), total) else 0;
+        const target = snap.target(if (points) |ptr| ptr[0..len] else &.{}, offset, velocity, direction, viewport, maximum);
+        track.snap(now, offset, target, velocity);
     }
 
     export fn nsh_wheel_update(state: *core.scroll.Wheel, input: core.scroll.Input) u8 {

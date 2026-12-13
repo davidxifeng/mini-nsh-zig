@@ -2,6 +2,7 @@ pub const animation = @import("animation.zig");
 pub const transition = @import("transition.zig");
 pub const gradient = @import("gradient.zig");
 pub const scroll = @import("scroll.zig");
+pub const wheel = @import("wheel.zig");
 pub const zoom = @import("zoom.zig");
 pub const shadow = @import("shadow.zig");
 pub const css_space = @import("css_space.zig");

@@ -899,6 +899,13 @@ declare module "nsh" {
     scrollable?: boolean;
     bounces?: boolean;
     scrollsToTop?: boolean;
+    pagingEnabled?: boolean;
+    snapToInterval?: number;
+    snapToAlignment?: "start" | "center" | "end";
+    snapToOffsets?: readonly number[];
+    decelerationRate?: "normal" | "fast" | number;
+    disableIntervalMomentum?: boolean;
+    smoothWheel?: boolean;
     wheelLineHeight?: number;
     contentOffset?: Partial<Point>;
     contentInset?: Partial<Record<"top" | "right" | "bottom" | "left", number>>;

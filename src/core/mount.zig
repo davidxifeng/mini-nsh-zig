@@ -100,7 +100,7 @@ pub const MountItem = union(enum) {
     choice_value: struct { id: ops.NodeId, text: []const u8 },
     request_focus: ops.NodeId,
     scroll_offset: struct { id: ops.NodeId, y: f32 },
-    scroll_policy: struct { id: ops.NodeId, value: @import("scroll.zig").Policy },
+    scroll_policy: struct { id: ops.NodeId, value: @import("scroll.zig").Policy, points: []const f32 },
     scroll_content_size: struct { id: ops.NodeId, size: Size, zoom: ?@import("zoom.zig").View = null },
     hidden: struct { id: ops.NodeId, hidden: bool },
 };
@@ -205,6 +205,7 @@ pub const MountBatch = struct {
             .text => |t| if (text_engine) |te| {
                 if (t.layout != null) te.release(t.layout);
             },
+            .scroll_policy => |sc| self.alloc.free(sc.points),
             .visual_style => |vs| {
                 if (vs.shadows) |layers| self.alloc.free(layers);
                 if (vs.gradients) |stops| self.alloc.free(stops);
