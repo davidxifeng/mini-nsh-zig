@@ -1247,7 +1247,7 @@ test "tailwind: parses layout, spacing, colors, arbitrary hex, and state prefixe
     try testing.expectEqual(@as(f32, 8), p.style.padding.top);
     try testing.expectEqual(@as(f32, 12), p.style.gap_w);
     try testing.expectEqual(@as(f32, 8), p.style.corner_radius);
-    try testing.expect(p.style.bg.?.eql(core.ops.Color.fromHex(0x2563EB, 1.0)));
+    try testing.expect(p.style.bg.?.eql(core.ops.Color.fromHex(0x155DFC, 1.0)));
     try testing.expect(p.style.text_color.eql(core.ops.Color.white));
     try testing.expectEqual(@as(f32, 14), p.style.font_size);
     try testing.expectEqual(@as(f32, 20), p.style.paragraph.line_height);
@@ -1255,7 +1255,7 @@ test "tailwind: parses layout, spacing, colors, arbitrary hex, and state prefixe
     try testing.expectEqual(@as(f32, 1), p.style.border_width);
     try testing.expect(p.style.border_color.?.eql(core.ops.Color.fromHex(0x1E40AF, 1.0)));
 
-    try testing.expect(p.states[0].?.bg.?.eql(core.ops.Color.fromHex(0x1D4ED8, 1.0)));
+    try testing.expect(p.states[0].?.bg.?.eql(core.ops.Color.fromHex(0x1447E6, 1.0)));
     try testing.expectEqual(@as(f32, 0.4), p.states[3].?.opacity.?);
 }
 
@@ -1316,12 +1316,12 @@ test "tsx: class prop lowers natively with hover/disabled state prefixes" {
     try testing.expectEqual(@as(f32, 16), box.style.padding.left);
     try testing.expectEqual(@as(f32, 8), box.last_visual.?.corner_radius);
     try testing.expectEqual(@as(f32, 0.9), box.last_visual.?.opacity);
-    try testing.expect(box.last_visual.?.bg.?.eql(core.ops.Color.fromHex(0x2563EB, 1.0)));
+    try testing.expect(box.last_visual.?.bg.?.eql(core.ops.Color.fromHex(0x155DFC, 1.0)));
 
     // Hover state from Tailwind `hover:bg-blue-700` applies with ZERO relayout.
     const hs = try eng.stepEvent(.{ .hover = .{ .id = 2, .entered = true } });
     try testing.expect(!hs.layout_ran);
-    try testing.expect(rec.lastBatch().items[0].visual_style.style.bg.?.eql(core.ops.Color.fromHex(0x1D4ED8, 1.0)));
+    try testing.expect(rec.lastBatch().items[0].visual_style.style.bg.?.eql(core.ops.Color.fromHex(0x1447E6, 1.0)));
 }
 
 test "scroll: Taffy content_taffy_id computes unbounded content size" {
