@@ -22,6 +22,15 @@ pub const ImageCache = struct {
         size: [2]f64,
         asset: Asset,
 
+        pub fn copy(alloc: Allocator, bytes: []const u8, size: [2]f64) !*Entry {
+            if (bytes.len > 48 * 1024 * 1024) return error.ImageTooLarge;
+            const entry = try alloc.create(Entry);
+            errdefer alloc.destroy(entry);
+            const data = try alloc.dupe(u8, bytes);
+            entry.* = .{ .used = 0, .size = size, .asset = .{ .bytes = data, .hash = std.hash.Wyhash.hash(0, data) } };
+            return entry;
+        }
+
         pub fn retain(self: *Entry) *Entry {
             _ = self.refs.fetchAdd(1, .monotonic);
             return self;
@@ -46,10 +55,8 @@ pub const ImageCache = struct {
         if (cost > limit or self.get(url) != null) return;
         const key = try alloc.dupe(u8, url);
         errdefer alloc.free(key);
-        const entry = try alloc.create(Entry);
-        errdefer alloc.destroy(entry);
-        const data = try alloc.dupe(u8, bytes);
-        errdefer alloc.free(data);
+        const entry = try Entry.copy(alloc, bytes, size);
+        errdefer entry.release(alloc);
         while (self.bytes + cost > limit or self.entries.count() >= 128) {
             var it = self.entries.iterator();
             var oldest = it.next().?;
@@ -62,7 +69,7 @@ pub const ImageCache = struct {
             evicted.value.release(alloc);
         }
         self.stamp += 1;
-        entry.* = .{ .used = self.stamp, .size = size, .asset = .{ .bytes = data, .hash = std.hash.Wyhash.hash(0, bytes) } };
+        entry.used = self.stamp;
         try self.entries.put(alloc, key, entry);
         self.bytes += cost;
     }

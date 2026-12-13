@@ -73,6 +73,17 @@ class Gateway(BaseHTTPRequestHandler):
         elif self.path == "/api/release":
             self.server.release.set()
             self.reply(b"yes")
+        elif self.path == "/api/started":
+            self.reply(b"both reading" if all(e.wait(3) for e in self.server.reading.values()) else b"not yet")
+        elif self.path in ("/api/stalled", "/api/superseded"):
+            self.send_response(200)
+            self.send_header("Content-Type", "image/png")
+            self.end_headers()
+            self.wfile.write(b"partial")
+            self.server.reading[self.path].set()
+            self.connection.settimeout(5)
+            if self.connection.recv(1) == b"":
+                self.server.aborted[self.path].set()
         elif self.path == "/api/image":
             self.reply(base64.b64decode(
                 "iVBORw0KGgoAAAANSUhEUgAAADAAAAAYCAIAAAAzn+mLAAAAQ0lEQVR4nM3OQQEAIBCAMKSFxY1oDv9X"
@@ -127,10 +138,28 @@ def exercise(server, root):
                                    "/upload", "/api/seen", "/stop", "/api/seen", "/api/image"], server.requests
 
 
+def image_lifecycle(server, root):
+    entry = repo / "tests/compat/Http/Images.tsx"
+    packed = root / "images.nshbc"
+    run("--compile", entry, "-o", packed)
+    for mode, source in [("--tsx", entry), ("--bytecode", packed)]:
+        server.requests = []
+        server.reading = {path: threading.Event() for path in ("/api/stalled", "/api/superseded")}
+        server.aborted = {path: threading.Event() for path in server.reading}
+        port = str(server.server_port)
+        run("--headless", "--smoke-test", mode, source, "--test-http-port", port, "--host-params",
+            json.dumps({"base": "http://127.0.0.1:" + port}), "--await-text", "5000 both reading",
+            "--press-id", "switch", "--await-text", "4000 copy 24", "--await-native", "1000",
+            "--expect-text", "[[48]", "--expect-layer", "primary imageWidth 48", "--expect-layer", "copy imageWidth 48")
+        assert all(event.wait(2) for event in server.aborted.values())
+        assert sorted(server.requests) == sorted([*server.reading, "/api/started", "/api/image"]), server.requests
+
+
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as folder, ThreadingHTTPServer(("127.0.0.1", 0), Gateway) as gateway:
         threading.Thread(target=gateway.serve_forever, daemon=True).start()
         try:
             exercise(gateway, Path(folder))
+            image_lifecycle(gateway, Path(folder))
         finally:
             gateway.shutdown()

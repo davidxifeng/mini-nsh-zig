@@ -21,6 +21,19 @@ const zoom = @import("zoom.zig");
 const slider = @import("slider.zig");
 const list_mod = @import("list.zig");
 
+const ImageEntry = @import("assets.zig").ImageCache.Entry;
+
+const ImageRead = struct {
+    revision: u32 = 0,
+    state: enum { idle, loading, loaded, failed, denied } = .idle,
+    lease: ?*ImageEntry = null,
+
+    fn clear(self: *ImageRead, alloc: std.mem.Allocator) void {
+        if (self.lease) |entry| entry.release(alloc);
+        self.* = .{ .revision = self.revision +% 1 };
+    }
+};
+
 const Node = struct {
     id: ops.NodeId,
     tag: ops.Tag,
@@ -100,6 +113,9 @@ const Node = struct {
     pub const Image = struct {
         src: []u8 = &.{},
         placeholder: []u8 = &.{},
+        source: ImageRead = .{},
+        preview: ImageRead = .{},
+        settled: bool = false,
         fit: ops.ImageFit = .cover,
         blur: f32 = 0,
         fade: ?f32 = null,
@@ -221,6 +237,8 @@ const Node = struct {
         alloc.free(self.text_runs);
         if (self.text_content.len > 0) alloc.free(self.text_content);
         if (self.image) |image| {
+            image.source.clear(alloc);
+            image.preview.clear(alloc);
             alloc.free(image.src);
             alloc.free(image.placeholder);
             alloc.destroy(image);
@@ -330,6 +348,7 @@ pub const Core = struct {
     native_poll: ?struct { ptr: *anyopaque, run: *const fn (*anyopaque, u64) void } = null,
     tasks: @import("tasks.zig").Scheduler = .{},
     timing: ?*trace.Phases = null,
+    image_read: ?struct { ptr: *anyopaque, queue: *const fn (*anyopaque, u32, bool) anyerror!void } = null,
     image_load: ?struct { ptr: *anyopaque, run: *const fn (*anyopaque, ops.ImageLoad) void } = null,
     component_event: ?struct { ptr: *anyopaque, run: *const fn (*anyopaque, ops.NodeId, [:0]const u8) void } = null,
     shader_ready: ?struct { ptr: *anyopaque, run: *const fn (*anyopaque, ops.NodeId, u32) void } = null,
@@ -830,6 +849,39 @@ pub const Core = struct {
         state.view.y = y;
     }
 
+    // Reads are scheduled after the mount so no VM callback can invalidate
+    // slots during commit. A source and its placeholder have separate leases.
+    fn beginImage(self: *Core, node: *Node, preview: bool) !void {
+        const image = node.image.?;
+        const url = if (preview) image.placeholder else image.src;
+        const read = if (preview) &image.preview else &image.source;
+        const cancel = read.state == .loading;
+        read.clear(self.alloc);
+        if (self.images.get(url)) |cached| {
+            read.lease = cached.retain();
+        } else if (url.len != 0 and !std.mem.startsWith(u8, url, "asset:/") and !std.mem.startsWith(u8, url, "data:") and !std.mem.startsWith(u8, url, "sf:")) {
+            if (self.image_read != null) read.state = .loading;
+        }
+        if (cancel or read.state == .loading) {
+            if (self.image_read) |hook| try hook.queue(hook.ptr, node.id, preview);
+        }
+    }
+
+    pub fn finishImage(self: *Core, id: u32, preview: bool, revision: u32, denied: bool, data: []const u8, size: [2]f64) void {
+        const node = self.getNodeMut(id) orelse return;
+        const image = node.image orelse return;
+        const read = if (preview) &image.preview else &image.source;
+        if (read.state != .loading or read.revision != revision) return;
+        const url = if (preview) image.placeholder else image.src;
+        if (data.len != 0) {
+            read.lease = if (self.images.get(url)) |entry| entry.retain() else ImageEntry.copy(self.alloc, data, size) catch null;
+        }
+        read.state = if (read.lease != null) .loaded else if (denied) .denied else .failed;
+        if (!preview) image.settled = true;
+        node.image_dirty = true;
+        self.interaction_dirty = true;
+    }
+
     pub fn imageName(self: *const Core, url: []const u8) []const u8 {
         return if (self.assets) |store| store.imageName(url, self.pixel_ratio) else url;
     }
@@ -1058,6 +1110,7 @@ pub const Core = struct {
         errdefer {
             for (items.items) |item| if (item == .image) {
                 if (item.image.cached) |entry| entry.release(self.alloc);
+                if (item.image.preview) |entry| entry.release(self.alloc);
             } else if (item == .visual_style) {
                 if (item.visual_style.shadows) |layers| self.alloc.free(layers);
                 if (item.visual_style.gradients) |stops| self.alloc.free(stops);
@@ -1873,6 +1926,8 @@ pub const Core = struct {
                         const next = try self.alloc.dupe(u8, src);
                         self.alloc.free(image.src);
                         image.src = next;
+                        image.settled = false;
+                        try self.beginImage(node, false);
                         node.image_revision +%= 1;
                         if (node.image_revision == 0) node.image_revision = 1;
                         node.image_pending = src.len != 0;
@@ -1900,6 +1955,7 @@ pub const Core = struct {
                     const next = try self.alloc.dupe(u8, sp.text);
                     self.alloc.free(image.placeholder);
                     image.placeholder = next;
+                    try self.beginImage(node, true);
                     node.image_dirty = true;
                     return;
                 }
@@ -2723,17 +2779,22 @@ pub const Core = struct {
             try owned_strings.append(self.alloc, fallback);
             try items.ensureUnusedCapacity(self.alloc, 1);
             items.appendAssumeCapacity(.{ .image = .{
-                .cached = if (self.images.get(image.src)) |entry| entry.retain() else null,
+                .cached = if (image.source.lease) |entry| entry.retain() else null,
+                .preview = if (image.preview.lease) |entry| entry.retain() else null,
+                .loading = image.source.state == .loading,
+                .settled = image.settled,
+                .denied = image.source.state == .denied,
                 .id = id,
                 .src = src_dup,
                 .placeholder = fallback,
                 .blur = image.blur,
-                .fade = if (self.theme.reduce_motion or !node.image_pending) 0 else image.fade orelse 0,
-                .request = if (node.image_pending and node.event_mask.image_load) node.image_revision else 0,
+                .fade = if (self.theme.reduce_motion or (!node.image_pending and !image.settled)) 0 else image.fade orelse 0,
+                .request = if ((node.image_pending or image.settled) and node.event_mask.image_load) node.image_revision else 0,
                 .fit = node.style.object_fit orelse image.fit,
                 .tint = node.style.tint_color,
             } });
             node.image_pending = false;
+            image.settled = false;
         }
 
         if (node.tag == .input) {

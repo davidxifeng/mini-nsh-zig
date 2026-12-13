@@ -1578,6 +1578,10 @@ if [[ -n "${NSH_ROOT:-}" ]]; then
   local_web="$NSH_ROOT/tests/compat/cases/web"
   mkdir "$tmp/images"
   cp "$local_web/images/flag.png" "$tmp/images/"
+  cp "$NSH_ROOT/tests/compat/cases/props/props-media-image-inline.tsx" "$tmp/inline.tsx"
+  printf '\nimport { mount } from "nsh"; mount(App);\n' >> "$tmp/inline.tsx"
+  run_case "$tmp/inline.tsx" --expect-layer 'data imageWidth 1' --expect-layer 'preview imageWidth 1' \
+    --press-id uploaded --expect-layer 'preview imageWidth 0'
   mkdir -p "$tmp/density/images"
   cp "$NSH_ROOT/tests/compat/cases/props/images/"flag*.png "$tmp/density/images/"
   cp "$NSH_ROOT/tests/compat/cases/props/props-media-image-variants.tsx" "$tmp/density/variant.tsx"

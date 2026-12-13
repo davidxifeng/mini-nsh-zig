@@ -1841,8 +1841,6 @@ static NSImage *resolve_image(NshMacSurface *surface, const char *src, size_t le
                         img = [img imageWithSymbolConfiguration:cfg] ?: img;
                     }
                 }
-            } else if (![key hasPrefix:@"asset:/"] && ![key hasPrefix:@"https://"] && ![key hasPrefix:@"http://"]) {
-                img = [[NSImage alloc] initWithContentsOfFile:key];
             }
             if (img) {
                 NSUInteger cost = (NSUInteger)(MAX(1, img.size.width) * MAX(1, img.size.height) * 4);

@@ -13,8 +13,24 @@ static JSValue image_info(JSContext *ctx, JSValue self, int argc, JSValue *argv)
     return valid ? image_dimensions(ctx, dims) : JS_NULL;
 }
 
-// Only parse the loader when a static method is actually used.
-static JSValue image_call(JSContext *ctx, JSValue self, int argc, JSValue *argv, int prefetch) {
+extern void nsh_image_ready(void *,uint32_t,bool,uint32_t,bool,const uint8_t *,size_t,double,double);
+
+static JSValue image_complete(JSContext *ctx, JSValue self, int argc, JSValue *argv) {
+    uint32_t id, revision;
+    size_t count = 0;
+    double w = 0, h = 0;
+    if (argc != 7 || JS_ToUint32(ctx,&id,argv[0]) || JS_ToUint32(ctx,&revision,argv[2])) return JS_EXCEPTION;
+    uint8_t *data = NULL;
+    if (!JS_IsUndefined(argv[4])) {
+        data = JS_GetUint8Array(ctx,&count,argv[4]);
+        if ((!data && JS_HasException(ctx)) || JS_ToFloat64(ctx,&w,argv[5]) || JS_ToFloat64(ctx,&h,argv[6])) return JS_EXCEPTION;
+    }
+    nsh_image_ready(get_rt(ctx)->userdata,id,JS_ToBool(ctx,argv[1]),revision,JS_ToBool(ctx,argv[3]),data,count,w,h);
+    return JS_UNDEFINED;
+}
+
+// Local assets and embedded symbols don't load the network or file bindings.
+static JSValue ensure_image_loader(JSContext *ctx) {
     NshQjsRuntime *rt = get_rt(ctx);
     if (JS_IsUndefined(rt->images)) {
         size_t len;
@@ -22,15 +38,48 @@ static JSValue image_call(JSContext *ctx, JSValue self, int argc, JSValue *argv,
         JSValue factory = JS_Eval(ctx, src, len, "nsh:image", JS_EVAL_TYPE_GLOBAL);
         if (JS_IsException(factory)) return factory;
         JSValue args[] = {JS_NewCFunction(ctx, image_info, "info", 1),
-                          JS_NewCFunction(ctx, js_file_op, "fileOp", 4)};
-        JSValue loader = JS_IsException(args[0]) || JS_IsException(args[1]) ? JS_EXCEPTION :
-            JS_Call(ctx, factory, JS_UNDEFINED, 2, args);
+                          JS_NewCFunction(ctx, js_file_op, "fileOp", 4),
+                          JS_NewCFunction(ctx, image_complete, "complete", 7)};
+        JSValue loader = JS_IsException(args[0]) || JS_IsException(args[1]) || JS_IsException(args[2]) ? JS_EXCEPTION :
+            JS_Call(ctx, factory, JS_UNDEFINED, 3, args);
+        JS_FreeValue(ctx, args[2]);
         JS_FreeValue(ctx, args[0]);
         JS_FreeValue(ctx, args[1]);
         JS_FreeValue(ctx, factory);
         if (JS_IsException(loader)) return loader;
         rt->images = loader;
     }
+    return JS_UNDEFINED;
+}
+
+void qjs_rt_image_read(NshQjsRuntime *rt, uint32_t id, bool preview, uint32_t revision, const char *url, size_t len) {
+    JSContext *ctx = rt->ctx;
+    if (!len && JS_IsUndefined(rt->images)) return;
+    if (JS_IsException(ensure_image_loader(ctx))) { report_callback_error(ctx,"image loader"); return; }
+    JSValue args[] = {JS_NewUint32(ctx,id), JS_NewBool(ctx,preview), JS_NewUint32(ctx,revision),
+                      len ? JS_NewStringLen(ctx,url,len) : JS_UNDEFINED};
+    JSAtom fn = JS_NewAtom(ctx,"read");
+    JSValue result = JS_IsException(args[3]) ? JS_EXCEPTION : JS_Invoke(ctx,rt->images,fn,4,args);
+    JS_FreeAtom(ctx,fn);
+    JS_FreeValue(ctx,args[3]);
+    if (JS_IsException(result)) report_callback_error(ctx,"image request");
+    JS_FreeValue(ctx,result);
+}
+
+void qjs_rt_cancel_image(NshQjsRuntime *rt, uint32_t id) {
+    if (JS_IsUndefined(rt->images)) return;
+    JSContext *ctx = rt->ctx;
+    JSValue arg = JS_NewUint32(ctx,id);
+    JSAtom fn = JS_NewAtom(ctx,"remove");
+    JSValue result = JS_Invoke(ctx,rt->images,fn,1,&arg);
+    JS_FreeAtom(ctx,fn);
+    if (JS_IsException(result)) report_callback_error(ctx,"image cancellation");
+    JS_FreeValue(ctx,result);
+}
+
+static JSValue image_call(JSContext *ctx, JSValue self, int argc, JSValue *argv, int prefetch) {
+    NshQjsRuntime *rt = get_rt(ctx);
+    if (JS_IsException(ensure_image_loader(ctx))) return JS_EXCEPTION;
     JSValue args[] = {argc ? argv[0] : JS_UNDEFINED, JS_NewBool(ctx, prefetch)};
     return JS_Call(ctx, rt->images, JS_UNDEFINED, 2, args);
 }

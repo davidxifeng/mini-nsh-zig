@@ -172,6 +172,11 @@ export fn nsh_image_source(len: *usize) [*:0]const u8 {
     return source.ptr;
 }
 
+export fn nsh_image_ready(userdata: ?*anyopaque, id: u32, preview: bool, revision: u32, denied: bool, data: ?[*]const u8, count: usize, w: f64, h: f64) void {
+    const rt = QuickJsRuntime.fromPtr(userdata);
+    rt.core.finishImage(id, preview, revision, denied, if (data) |bytes| bytes[0..count] else &.{}, .{ w, h });
+}
+
 export fn nsh_image_info(userdata: ?*anyopaque, src: [*]const u8, len: usize, bytes: ?[*]const u8, count: usize, result: *[2]f64) bool {
     const rt = QuickJsRuntime.fromPtr(userdata);
     const url = src[0..len];
@@ -764,6 +769,8 @@ extern fn qjs_rt_release_effect(rt: *NshQjsRuntime, handle: u32) void;
 extern fn qjs_rt_remove_handlers(rt: *NshQjsRuntime, node_id: u32) void;
 extern fn qjs_rt_dispatch_press(rt: *NshQjsRuntime, node_id: u32) void;
 extern fn qjs_rt_animation_reply(rt: *NshQjsRuntime, token: u32, value: f64, finished: bool) void;
+extern fn qjs_rt_cancel_image(rt: *NshQjsRuntime, id: u32) void;
+extern fn qjs_rt_image_read(rt: *NshQjsRuntime, id: u32, preview: bool, revision: u32, url: [*]const u8, len: usize) void;
 extern fn qjs_rt_image_load(rt: *NshQjsRuntime, id: u32, phase: u8, width: f64, height: f64) void;
 extern fn qjs_rt_host_field(rt: *NshQjsRuntime, id: u32, key: [*]const u8, n: usize, payload: ?[*]const u8, len: usize, out: ?[*]u8, capacity: usize) c_int;
 extern fn qjs_rt_component_event(rt: *NshQjsRuntime, id: u32, json: [*:0]const u8, len: usize) void;
@@ -784,6 +791,7 @@ pub const QuickJsRuntime = struct {
     core: *Core,
     touch_path: std.ArrayList(u32) = .empty,
     layouts: std.ArrayList(LayoutEvent) = .empty,
+    image_reads: std.ArrayList(struct { id: u32, preview: bool }) = .empty,
     scrolls: std.ArrayList(struct { id: u32, metrics_only: bool }) = .empty,
     edges: std.ArrayList(struct { id: u32, flags: u8 }) = .empty,
     ui: *UiContext,
@@ -903,6 +911,7 @@ pub const QuickJsRuntime = struct {
         self.core.desktop_reply = .{ .ptr = self, .run = desktopReply };
         self.core.key_command = .{ .ptr = self, .run = keyCommand };
         self.core.animation_reply = .{ .ptr = self, .run = animationReply };
+        self.core.image_read = .{ .ptr = self, .queue = queueImage };
         self.core.image_load = .{ .ptr = self, .run = imageLoad };
         self.core.component_event = .{ .ptr = self, .run = componentEvent };
         self.core.shader_ready = .{ .ptr = self, .run = shaderReady };
@@ -950,6 +959,8 @@ pub const QuickJsRuntime = struct {
         self.desktop.deinit(self.alloc);
         self.core.key_command = null;
         self.core.animation_reply = null;
+        self.core.image_read = null;
+        self.image_reads.deinit(self.alloc);
         self.core.image_load = null;
         self.core.component_event = null;
         self.core.shader_ready = null;
@@ -1292,6 +1303,12 @@ pub const QuickJsRuntime = struct {
         cbRequestLayout(ptr);
     }
 
+    fn queueImage(ptr: *anyopaque, id: u32, preview: bool) anyerror!void {
+        const self = fromPtr(ptr);
+        try self.image_reads.append(self.alloc, .{ .id = id, .preview = preview });
+        cbRequestLayout(ptr);
+    }
+
     fn queueScroll(ptr: *anyopaque, id: u32, metrics_only: bool) anyerror!void {
         const self = fromPtr(ptr);
         try self.scrolls.append(self.alloc, .{ .id = id, .metrics_only = metrics_only });
@@ -1300,6 +1317,14 @@ pub const QuickJsRuntime = struct {
 
     fn afterLayout(ptr: *anyopaque) void {
         const self = fromPtr(ptr);
+        for (self.image_reads.items) |item| {
+            const node = self.core.getNode(item.id) orelse continue;
+            const image = node.image orelse continue;
+            const read = if (item.preview) image.preview else image.source;
+            const url = if (read.state != .loading) "" else if (item.preview) image.placeholder else image.src;
+            qjs_rt_image_read(self.qjs, item.id, item.preview, read.revision, url.ptr, url.len);
+        }
+        self.image_reads.clearRetainingCapacity();
         for (self.scrolls.items) |event| {
             const id = event.id;
             const node = self.core.getNode(id) orelse continue;
@@ -2344,6 +2369,9 @@ pub const QuickJsRuntime = struct {
         if (self.ui.owner_nodes.fetchRemove(oid)) |kv| {
             var list = kv.value;
             for (list.items) |nid| {
+                if (self.core.getNode(nid)) |node| {
+                    if (node.image != null) qjs_rt_cancel_image(self.qjs, nid);
+                }
                 qjs_rt_remove_handlers(self.qjs, nid);
                 self.core.pushOp(.{ .delete = .{ .id = nid } }) catch {};
             }

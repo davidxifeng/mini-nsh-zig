@@ -88,7 +88,7 @@ pub const MountItem = union(enum) {
         access: ops.Accessibility = .{},
         links: ops.ChoiceLinks = .{},
     },
-    image: struct { id: ops.NodeId, src: []const u8, placeholder: []const u8 = "", blur: f32 = 0, fade: f32 = 0, cached: ?*@import("assets.zig").ImageCache.Entry = null, request: u32 = 0, fit: ops.ImageFit, tint: ?ops.Color = null },
+    image: struct { id: ops.NodeId, src: []const u8, placeholder: []const u8 = "", blur: f32 = 0, fade: f32 = 0, cached: ?*@import("assets.zig").ImageCache.Entry = null, preview: ?*@import("assets.zig").ImageCache.Entry = null, loading: bool = false, settled: bool = false, denied: bool = false, request: u32 = 0, fit: ops.ImageFit, tint: ?ops.Color = null },
     input_value: struct { id: ops.NodeId, value: []const u8 },
     input_placeholder: struct { id: ops.NodeId, text: []const u8 },
     input_max_length: struct { id: ops.NodeId, max_length: u32 },
@@ -194,7 +194,10 @@ pub const MountBatch = struct {
 
     pub fn deinit(self: *MountBatch, text_engine: ?TextEngine) void {
         for (self.items) |item| switch (item) {
-            .image => |im| if (im.cached) |entry| entry.release(self.alloc),
+            .image => |im| {
+                if (im.cached) |entry| entry.release(self.alloc);
+                if (im.preview) |entry| entry.release(self.alloc);
+            },
             .text => |t| if (text_engine) |te| {
                 if (t.layout != null) te.release(t.layout);
             },

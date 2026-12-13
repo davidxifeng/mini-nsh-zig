@@ -878,12 +878,12 @@ pub const MacosBackend = struct {
                     .image => |im| {
                         const p: ?[*]const u8 = if (im.src.len > 0) im.src.ptr else null;
                         const asset = if (im.cached) |entry| entry.asset else if (batch.assets) |store| store.files.get(im.src) else null;
-                        const preview = if (im.placeholder.len > 0 and batch.assets != null) batch.assets.?.files.get(im.placeholder) else null;
+                        const preview = if (im.preview) |entry| entry.asset else if (im.placeholder.len > 0 and batch.assets != null) batch.assets.?.files.get(im.placeholder) else null;
                         const tint: ?[4]f32 = if (im.tint) |t| .{ t.r, t.g, t.b, t.a } else null;
                         var pixels = [2]f64{ 0, 0 };
                         const observe = im.request != 0 and self.engine_ptr != null;
-                        if (observe) {
-                            if (self.offscreen) self.test_surface_events = true;
+                        if (observe and self.offscreen) self.test_surface_events = true;
+                        if (observe and !im.settled) {
                             self.engine_ptr.?.postSurfaceEvent(self.generation, .{ .image_load = .{
                                 .id = im.id,
                                 .revision = im.request,
@@ -891,12 +891,11 @@ pub const MacosBackend = struct {
                             } });
                         }
                         macos_c.macos_view_set_image(self.surface, im.id, p, im.src.len, @backingInt(im.fit), if (asset) |a| a.bytes.ptr else null, if (asset) |a| a.bytes.len else 0, if (asset) |a| a.hash else 0, if (tint) |*rgba| rgba else null, if (observe) &pixels else null, im.placeholder.ptr, im.placeholder.len, if (preview) |a| a.bytes.ptr else null, if (preview) |a| a.bytes.len else 0, if (preview) |a| a.hash else 0, im.blur, im.fade);
-                        if (observe) {
-                            const remote = std.mem.startsWith(u8, im.src, "https://") or std.mem.startsWith(u8, im.src, "http://");
+                        if (observe and !im.loading) {
                             self.engine_ptr.?.postSurfaceEvent(self.generation, .{ .image_load = .{
                                 .id = im.id,
                                 .revision = im.request,
-                                .phase = if (pixels[0] > 0 and pixels[1] > 0) .loaded else if (remote) .denied else .failed,
+                                .phase = if (pixels[0] > 0 and pixels[1] > 0) .loaded else if (im.denied) .denied else .failed,
                                 .width = pixels[0],
                                 .height = pixels[1],
                             } });

@@ -234,7 +234,7 @@ pub const Engine = struct {
                 for (self.test_timeline.replies.items) |reply| self.handleEvent(.{ .animation_reply = reply });
                 self.test_timeline.replies.clearRetainingCapacity();
             }
-            if (self.core.animations.items.len != 0 or self.core.pending_ops.items.len != 0 or self.core.theme_dirty or self.core.window_dirty or self.core.keys.dirty or self.core.commands.items.len > 0 or self.core.main_tasks.items.len > 0 or self.core.tasks.wantsFrame()) {
+            if (self.core.animations.items.len != 0 or self.core.pending_ops.items.len != 0 or self.core.interaction_dirty or self.core.theme_dirty or self.core.window_dirty or self.core.keys.dirty or self.core.commands.items.len > 0 or self.core.main_tasks.items.len > 0 or self.core.tasks.wantsFrame()) {
                 if (self.trace) |trace| trace.begin("measure", 0);
                 self.publish(try self.prepare(script));
             }
