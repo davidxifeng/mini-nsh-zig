@@ -1,0 +1,51 @@
+--- a/src/store/runtime.ts
++++ b/src/store/runtime.ts
+@@ -899,12 +899,25 @@
+     }));
+   };
+
++  // Keep the existing 32 ms UI batch. Only the first visible batch and
++  // occasional later batches need a recovery snapshot. Skip overlapping saves.
++  let checkpoint: Promise<void> | undefined;
++  let nextCheckpointAt = 0;
+   const scheduleFlush = () => {
+     if (flushTimer !== undefined) return;
+-    flushTimer = setTimeout(flushBufferedDeltas, 32);
++    flushTimer = setTimeout(() => {
++      flushBufferedDeltas();
++      if (checkpoint || controller.signal.aborted || Date.now() < nextCheckpointAt) return;
++      nextCheckpointAt = Date.now() + 2000;
++      checkpoint = persistConversationById(conversationId).finally(() => {
++        checkpoint = undefined;
++      });
++    }, 32);
+   };
+
+   try {
++    // Save the user turn even if the gateway never returns a first chunk.
++    await persistConversationById(conversationId);
+     const result = await streamChatCompletion({
+       baseUrl: current.baseUrl,
+       model: current.model,
+@@ -1014,6 +1027,8 @@
+     if (activeAbortController === controller) {
+       activeAbortController = null;
+     }
+-    void persistConversationById(conversationId);
++    // A slow snapshot must not be the last writer after a terminal event.
++    if (checkpoint) await checkpoint;
++    await persistConversationById(conversationId);
+   }
+ }
+--- a/src/components/MessageList.tsx
++++ b/src/components/MessageList.tsx
+@@ -577,7 +577,8 @@
+                         when={
+                           !streaming() &&
+                           msg().status !== "error" &&
+-                          (msg().content.length > 0 ||
++                          (msg().status === "stopped" ||
++                            msg().content.length > 0 ||
+                             hasToolCalls() ||
+                             generatedImages().length > 0 ||
+                             generatedAudios().length > 0 ||

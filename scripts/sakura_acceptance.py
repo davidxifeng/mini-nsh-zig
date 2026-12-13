@@ -18,6 +18,7 @@ from sakura_http import Kikyo, local_gateway
 from upstream_cases import revision, sha256
 
 REPO = Path(__file__).resolve().parents[1]
+PATCH = REPO / "docs/patches/sakura-stream-checkpoint.patch"
 READY = ("--await-native", "10000", "--expect-window-title", "Sakura", "--expect-text", "local-test")
 SETTLE = ("--await-native", "10000", "--advance-ms", "150", "--await-native", "10000")
 
@@ -57,6 +58,8 @@ def targets(root, args):
     for name in ("App.tsx", "nsh.json", "theme.json"):
         shutil.copyfile(args.sakura / name, project / name)
     shutil.copytree(args.sakura / "src", project / "src")
+    if args.with_fix:
+        subprocess.run(["git", "apply", "--no-index", PATCH], cwd=project, check=True)
     # Keep all original manifest paths, including the sibling TSX package.
     (project / "ext").symlink_to((args.sakura / "ext").resolve(), target_is_directory=True)
     dependency = (args.livliv / "ext/livliv-nsh-native").resolve(strict=True)
@@ -198,8 +201,11 @@ class StreamGateway(Kikyo):
 
     def reply(self, payload):
         prompt = payload["messages"][-1]["content"]
-        if prompt == "Pause":
-            self.event("Partial 桜")
+        if prompt in ("Pause", "Await"):
+            if prompt == "Pause":
+                self.event("Partial 桜")
+            else:
+                self.server.awaiting.set()
             # Do not finish this response. Require cancellation on the wire,
             # before the *same* process can receive the next completed reply.
             wait_for_disconnect(self)
@@ -389,11 +395,19 @@ def reload_stream(home, target, project):
 
 
 def interrupted(home, target, project):
+    return replace_during_chat(home, target, project, "Pause", "Partial 桜")
+
+
+def pending_prompt(home, target, project):
+    return replace_during_chat(home, target, project, "Await", "")
+
+
+def replace_during_chat(home, target, project, prompt, partial):
     """A successful replacement must not discard the submitted user turn."""
     steps = [
-        composer(showing="local-test", edit={"insert": "Pause"}),
-        composer("Pause", edit={"return": True}),
-        composer(showing="Partial 桜"),
+        composer(showing="local-test", edit={"insert": prompt}),
+        composer(prompt, edit={"return": True}),
+        composer(showing=partial or prompt),
         composer(showing="Hello 🌸", replaced=True),
         composer(showing="local-test"),
     ]
@@ -401,15 +415,19 @@ def interrupted(home, target, project):
         configure(home, server)
         target.run(home, server, *send("Start"), *SETTLE, "--expect-text", "Hello 🌸")
         original, seed = snapshot(home)
+        server.awaiting = threading.Event()
         with watch_dependency(home, target, project, server, steps) as (wait, replace, log):
             wait("watch_editor=3 ")
+            if not partial:
+                assert server.awaiting.wait(5), "prompt never reached the gateway"
             assert len(server.chats) == 2 and not server.stopped.is_set()
             # Give a checkpoint time to reach the independent connection.
             # Always replace the VM, even when no checkpoint was written.
             deadline = time.monotonic() + 2
             while time.monotonic() < deadline:
                 with open_db(home) as db:
-                    if db.execute("SELECT 1 FROM conversation_payloads WHERE payload_json LIKE '%Partial 桜%'").fetchone():
+                    if db.execute("SELECT 1 FROM conversation_payloads WHERE instr(payload_json,?)",
+                                  (partial or prompt,)).fetchone():
                         break
                 time.sleep(0.025)
             replace("export const revision = 2;")
@@ -421,16 +439,21 @@ def interrupted(home, target, project):
         assert current == original and saved[current]["messages"][:2] == seed[original]["messages"]
         tail = [(m["content"], m["status"]) for m in saved[current]["messages"][2:]]
         checks = ["--expect-text", "Hello 🌸", "--expect-no-id", "stop-button"]
-        if tail == [("Pause", "done"), ("Partial 桜", "stopped")]:
-            checks.extend(["--expect-text", "Partial 桜", "--expect-text", "Stopped"])
+        expected = [(prompt, "done"), (partial, "stopped")]
+        if tail == expected:
+            checks.extend(["--expect-text", prompt, "--expect-text", "Stopped",
+                           "--expect-id", "regen-" + saved[current]["messages"][-1]["id"]])
+            if partial:
+                checks.extend(["--expect-text", partial])
         target.run(home, server, *checks)
         assert snapshot(home) == (current, saved) and len(server.chats) == 2
-        assert tail == [("Pause", "done"), ("Partial 桜", "stopped")], f"interrupted turn after restart: {tail!r}"
-        return dict(replaced=1, messages=4, partial_recovered=True, restarts=1)
+        assert tail == expected, f"interrupted turn after restart: {tail!r}, expected {expected!r}"
+        return dict(replaced=1, messages=4, partial_recovered=bool(partial), restarts=1)
 
 
-CHECKS = (history, stream, reload_stream, interrupted)
-SOURCE_ONLY = (reload_stream, interrupted)
+PRODUCT = (pending_prompt, interrupted)
+CHECKS = (history, stream, reload_stream, *PRODUCT)
+SOURCE_ONLY = (reload_stream, *PRODUCT)
 
 
 def main():
@@ -445,6 +468,7 @@ def main():
     selection = parser.add_mutually_exclusive_group()
     selection.add_argument("--case", choices=[f.__name__ for f in CHECKS])
     selection.add_argument("--framework", action="store_true", help="omit the interrupted-turn product gate")
+    parser.add_argument("--with-fix", action="store_true", help="apply the draft checkpoint patch to the temporary copy only")
     parser.add_argument("--json", type=Path)
     args = parser.parse_args()
     args.bin, args.library = args.bin.resolve(strict=True), args.library.resolve(strict=True)
@@ -453,11 +477,12 @@ def main():
     report = dict(version=1, revision=revision(REPO), sakura=revision(args.sakura), dependency=revision(args.livliv),
                   binary_sha256=sha256(args.bin), entry_sha256=sha256(args.sakura / "App.tsx"),
                   adapters=[sha256(path) for path in [*args.plugins, args.library]], results=rows)
+    report["checkpoint_patch_sha256"] = sha256(PATCH) if args.with_fix else None
     with tempfile.TemporaryDirectory() as folder:
         root = Path(folder).resolve()
         for target in targets(root, args):
             for check in CHECKS:
-                if args.framework and check is interrupted:
+                if args.framework and check in PRODUCT:
                     continue
                 if check in SOURCE_ONLY and target.name != "tsx":
                     continue
