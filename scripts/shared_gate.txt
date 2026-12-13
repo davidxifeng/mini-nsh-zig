@@ -57,6 +57,7 @@ core/asset-imports
 core/context
 core/core-animated
 core/core-canvas
+core/core-clear-selection
 core/core-elements
 core/core-error-boundary
 core/core-frame-rate
@@ -71,6 +72,7 @@ core/core-primitives
 core/core-reactive
 core/core-ref
 core/core-resource
+core/core-select-all
 core/core-templates
 core/module-url
 core/web-available
@@ -84,6 +86,7 @@ events/events-pointer
 events/events-scroll
 events/events-touch
 layout/layout-sibling-classes
+modules/mod-accessibility
 modules/mod-app-settings
 modules/mod-audio
 modules/mod-clipboard

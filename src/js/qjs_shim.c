@@ -2442,6 +2442,14 @@ static JSValue js_input_ref(JSContext* ctx, JSValue self, int argc, JSValue* arg
     return JS_UNDEFINED;
 }
 
+extern bool nsh_ref_command(void *, uint32_t, uint8_t);
+static JSValue js_ref_command(JSContext *ctx, JSValue self, int argc, JSValue *argv, int magic, JSValue *data) {
+    uint32_t id;
+    if (JS_ToUint32(ctx,&id,data[0])) return JS_EXCEPTION;
+    if (!nsh_ref_command(get_rt(ctx)->userdata,id,magic)) return JS_ThrowOutOfMemory(ctx);
+    return JS_UNDEFINED;
+}
+
 static JSValue set_node_ref(JSContext* ctx, uint32_t id, JSValue target, bool list, bool scroll, bool input, JSValue command) {
     if (JS_IsUndefined(target) || JS_IsNull(target)) return JS_UNDEFINED;
     NshQjsRuntime* rt = get_rt(ctx);
@@ -2493,6 +2501,14 @@ static JSValue set_node_ref(JSContext* ctx, uint32_t id, JSValue target, bool li
         JSValue position = JS_NewCFunctionData(ctx, js_measure, 0, 1, 1, &key);
         if (JS_IsException(position) || JS_DefinePropertyValueStr(ctx, node, "measureScrollPosition", position, 0) < 0) {
             JS_FreeValue(ctx, node);
+            return JS_EXCEPTION;
+        }
+    }
+    const char *actions[] = { "selectAll","clearSelection" };
+    for (int i=0;i<2;i++) {
+        JSValue fn = JS_NewCFunctionData(ctx,js_ref_command,0,i+1,1,&key);
+        if (JS_IsException(fn) || JS_DefinePropertyValueStr(ctx,node,actions[i],fn,0)<0) {
+            JS_FreeValue(ctx,node);
             return JS_EXCEPTION;
         }
     }

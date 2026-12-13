@@ -82,6 +82,9 @@ run_case tests/compat/AccessibleGroups.tsx --viewport 340x260 \
   --expect-accessibility 'details {"element":false}' --press-id disable \
   --expect-accessibility 'details {"element":true,"children":1}' --expect-accessibility 'orb {"focusable":true}'
 run_case tests/compat/SelectionArea.tsx --viewport 320x360 \
+  --press-id all --editor 'card {"selectionText":"one🌸\n\n桜two\nalpha\tbeta"}' \
+  --press-id otherClear --editor 'card {"selectionText":"one🌸\n\n桜two\nalpha\tbeta"}' \
+  --press-id clear --editor 'card {"selectionText":""}' \
   --editor 'card {"selectionEnabled":true,"selectAll":true,"selectionText":"one🌸\n\n桜two\nalpha\tbeta"}' \
   --editor 'skip {"selectionEnabled":false}' --select-text $'card 3 🌸\n\n桜' \
   --editor 'card {"dragText":[-5,12,315,43],"selectionText":"one🌸\n\n桜two"}' \

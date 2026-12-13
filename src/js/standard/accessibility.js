@@ -1,1 +1,1 @@
-export { reduceMotion, screenReaderEnabled } from "nsh";
+export { announce, setAccessibilityFocus, reduceMotion, screenReaderEnabled } from "nsh";

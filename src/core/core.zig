@@ -2291,6 +2291,9 @@ pub const Core = struct {
                 node.events_dirty = true;
                 node.label_dirty = true;
             },
+            .ref_command => |cmd| {
+                if (self.getNode(cmd.id) != null) try items.append(self.alloc, .{ .ref_command = cmd });
+            },
             .request_focus => |id| {
                 if (self.getNode(id) == null) return;
                 if (self.test_ids != null) {

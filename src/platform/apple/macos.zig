@@ -273,6 +273,7 @@ const macos_c = struct {
     extern fn macos_view_set_input_max_length(surface: *NshMacSurface, node_id: u32, max_length: u32) void;
     extern fn macos_view_set_input_style(surface: *NshMacSurface, node_id: u32, r: f32, g: f32, b: f32, a: f32, font_size: f32, bold: bool, mono: bool, top: f32, right: f32, bottom: f32, left: f32) void;
     extern fn macos_choice_value(surface: *NshMacSurface, id: u32, text: [*]const u8, len: usize) void;
+    extern fn macos_ref_command(surface: *NshMacSurface, node_id: u32, action: u8) void;
     extern fn macos_request_focus(surface: *NshMacSurface, node_id: u32) void;
     extern fn macos_view_set_scroll_offset(surface: *NshMacSurface, node_id: u32, y: f32) void;
     extern fn macos_sticky(surface: *NshMacSurface, id: u32, range: ?*const core.list.Sticky) void;
@@ -897,6 +898,7 @@ pub const MacosBackend = struct {
             }
             var work: MountWork = undefined;
             if (trace_draw) work = MountWork.begin(mount_start);
+            var has_refs = false;
             for (batch.items) |*item| {
                 switch (item.*) {
                     .create => |c| macos_c.macos_view_create(self.surface, c.id, @backingInt(c.tag)),
@@ -1043,6 +1045,7 @@ pub const MacosBackend = struct {
                     },
                     .accessibility_data => |v| macos_c.macos_accessibility_data(self.surface, v.id, v.actions, v.json.ptr, v.json.len),
                     .choice_value => |v| macos_c.macos_choice_value(self.surface, v.id, v.text.ptr, v.text.len),
+                    .ref_command => has_refs = true,
                     .request_focus => |id| macos_c.macos_request_focus(self.surface, id),
                     .editor => |ed| macos_c.macos_editor_update(self.surface, ed.id, ed.value, ed.data.ptr, ed.data.len),
                     .input_value => |iv| {
@@ -1097,6 +1100,14 @@ pub const MacosBackend = struct {
             }
             self.generation = batch.generation;
             macos_c.macos_editor_flush(self.surface);
+            // Ref callbacks can run before their own first layout. Text,
+            // accessibility and the native parent must all be installed.
+            if (has_refs) for (batch.items) |item| {
+                if (item == .ref_command) {
+                    const cmd = item.ref_command;
+                    macos_c.macos_ref_command(self.surface, cmd.id, @backingInt(cmd.action));
+                }
+            };
             self.drawAnimations(timeline, batch);
             self.drawLayout(timeline);
             if (!self.offscreen) {

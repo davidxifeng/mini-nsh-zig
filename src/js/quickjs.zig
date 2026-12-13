@@ -1975,6 +1975,12 @@ pub const QuickJsRuntime = struct {
         fromPtr(userdata).core.pushOp(.{ .set_label = .{ .id = id, .text = value[0..len], .kind = std.enums.fromInt(ops.LabelKind, kind) orelse return } }) catch {};
     }
 
+    export fn nsh_ref_command(userdata: ?*anyopaque, id: u32, action: u8) bool {
+        const kind = std.enums.fromInt(@FieldType(ops.RefCommand, "action"), action) orelse return false;
+        fromPtr(userdata).core.pushOp(.{ .ref_command = .{ .id = id, .action = kind } }) catch return false;
+        return true;
+    }
+
     export fn nsh_request_focus(userdata: ?*anyopaque, id: u32) void {
         fromPtr(userdata).core.pushOp(.{ .request_focus = id }) catch {};
     }

@@ -989,6 +989,11 @@ pub const ScrollTarget = union(enum) {
 // Discriminants are shared with nsh_accessibility_label in qjs_shim.c.
 pub const LabelKind = enum(u8) { label, description, choice_value, hint, ax_actions, ax_value };
 
+pub const RefCommand = struct {
+    id: NodeId,
+    action: enum(u8) { accessibility_focus, select_all, clear_selection },
+};
+
 pub const Op = union(enum) {
     scroll_config: @import("scroll.zig").Update,
     zoom: @import("zoom.zig").Command,
@@ -1004,6 +1009,7 @@ pub const Op = union(enum) {
     set_label: struct { id: NodeId, text: []const u8, kind: LabelKind = .label },
     describe_by: struct { id: NodeId, target: NodeId },
     request_focus: NodeId,
+    ref_command: RefCommand,
     set_hit_slop: HitSlop,
     press_delay: struct { id: NodeId, ms: f32 },
     set_accessibility: struct { id: NodeId, field: Accessibility.Field, value: u8 },

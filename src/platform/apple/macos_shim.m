@@ -2490,9 +2490,36 @@ void macos_module_action(NshMacSurface *surface, bool announce, const uint8_t *t
         return;
     }
     NSString *message = [[NSString alloc] initWithBytes:text length:len encoding:NSUTF8StringEncoding];
-    if (message.length) NSAccessibilityPostNotificationWithUserInfo(window,
+    if (message.length) NSAccessibilityPostNotificationWithUserInfo(NSApp,
         NSAccessibilityAnnouncementRequestedNotification,
         @{NSAccessibilityAnnouncementKey: message, NSAccessibilityPriorityKey: @(NSAccessibilityPriorityMedium)});
+}
+
+void macos_ref_command(NshMacSurface *surface, uint32_t node_id, uint8_t action) {
+    NshHostView *v = surface->views[@(node_id)];
+    if (!v || !v.window) return;
+    if (action == 2) {
+        NshHostView *area = surface->selection.area;
+        if (area && (area == v || [area isDescendantOf:v] || [v isDescendantOf:area]))
+            [surface->selection clear];
+        return;
+    }
+    if (v.isHiddenOrHasHiddenAncestor) return;
+    if (action == 1) {
+        NshHostView *area = nil;
+        for (NSView *p=v; p; p=p.superview) {
+            if ([p isKindOfClass:NshHostView.class] && ((NshHostView *)p).selectableArea)
+                area = (NshHostView *)p;
+        }
+        if (area) [selection_begin(area) selectAll:nil];
+        return;
+    }
+    if (surface->offscreen || !v.window.isKeyWindow || !modal_allows(v.window,v)) return;
+    NSView *element = (NSView *)v.inputArea ?: v.textField ?: (NSView *)v.editor ?: v;
+    if (!v.disabled && v.access.focusable != 2 && element.acceptsFirstResponder)
+        [v.window makeFirstResponder:element];
+    NSAccessibilityPostNotificationWithUserInfo(v,NSAccessibilityLayoutChangedNotification,
+        @{ NSAccessibilityUIElementsKey: @[element] });
 }
 
 void macos_request_focus(NshMacSurface *surface, uint32_t node_id) {

@@ -691,6 +691,8 @@ declare module "nsh" {
   }
   export interface NodeRef {
     readonly id: NodeId;
+    selectAll(): void;
+    clearSelection(): void;
     measure(): Promise<Measurement | null>;
     animateLayout(config?: LayoutAnimationAnimation): void;
   }
@@ -1290,6 +1292,8 @@ declare module "nsh" {
   export function perfStats(): PerfStats | null;
   export function setFpsEnabled(enabled: boolean): void;
   export function setFpsMode(mode: FpsMode): void;
+  export function announce(message: string): void;
+  export function setAccessibilityFocus(node: NodeRef): void;
   export function reduceMotion(): boolean;
   export function screenReaderEnabled(): boolean;
   export function openUrl(url: string): Promise<OpenUrlResult>;
@@ -2728,7 +2732,7 @@ declare module "nsh/picker" {
 declare module "nsh/clipboard" {
   export { Clipboard, ClipboardItem, ClipboardImage, ClipboardWrite } from "nsh";
 }
-declare module "nsh/accessibility" { export { reduceMotion, screenReaderEnabled } from "nsh"; }
+declare module "nsh/accessibility" { export { announce, setAccessibilityFocus, reduceMotion, screenReaderEnabled } from "nsh"; }
 declare module "nsh/mobile" {
   export interface AppSettingsResult { opened: boolean }
   export const AppSettings: {

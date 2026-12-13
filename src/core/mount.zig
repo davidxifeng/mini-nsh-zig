@@ -101,6 +101,7 @@ pub const MountItem = union(enum) {
     accessibility_data: struct { id: ops.NodeId, actions: bool, json: []const u8 },
     choice_value: struct { id: ops.NodeId, text: []const u8 },
     request_focus: ops.NodeId,
+    ref_command: ops.RefCommand,
     scroll_offset: struct { id: ops.NodeId, y: f32 },
     sticky: struct { id: ops.NodeId, range: ?@import("list.zig").Sticky },
     scroll_policy: struct { id: ops.NodeId, value: @import("scroll.zig").Policy, points: []const f32 },

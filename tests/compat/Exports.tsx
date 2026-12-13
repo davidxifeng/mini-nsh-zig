@@ -4,7 +4,7 @@ import * as NSH from "nsh";
 
 const functions = {
   inputModality: 0, fpsEnabled: 0, setFpsEnabled: 1, setFpsMode: 1, perfStats: 0,
-  reduceMotion: 0, screenReaderEnabled: 0, openUrl: 1, nativeModule: 1, token: 1, colorScheme: 0, setTheme: 1, setColorScheme: 1,
+  announce: 1, setAccessibilityFocus: 1, reduceMotion: 0, screenReaderEnabled: 0, openUrl: 1, nativeModule: 1, token: 1, colorScheme: 0, setTheme: 1, setColorScheme: 1,
   windowSize: 0, locale: 0, signal: 1, computed: 1, resource: 3, effect: 1, context: 1, batch: 1, untracked: 1,
   createMotion: 1, AnimatedNode: 1, AnimatedValue: 1, createAnimatedValue: 1, ErrorBoundary: 1, cleanup: 1, onCleanup: 1, split: 2, mount: 1,
   Sound: 0, AudioPlayer: 1, Canvas: 1, CanvasRenderingContext2D: 0, CanvasGradient: 0, Path2D: 1, OffscreenCanvas: 2, Shader: 1, nativeComponent: 2, gpuView: 2, shadersAvailable: 0,

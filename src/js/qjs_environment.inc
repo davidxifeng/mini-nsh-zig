@@ -62,6 +62,29 @@ static JSValue js_input_modality(JSContext *ctx, JSValue self, int argc, JSValue
     return mode ? JS_NewString(ctx,mode == 1 ? "keyboard" : "pointer") : JS_NULL;
 }
 
+extern bool nsh_native_action(void *, uint32_t, const uint8_t *, size_t, const uint8_t *, size_t);
+static JSValue js_announce(JSContext *ctx, JSValue self, int argc, JSValue *argv) {
+    if (!argc || !JS_IsString(argv[0])) return JS_ThrowTypeError(ctx,"announce expects text");
+    size_t len;
+    const char *s = JS_ToCStringLen(ctx,&len,argv[0]);
+    if (!s) return JS_EXCEPTION;
+    if (len) nsh_native_action(get_rt(ctx)->userdata,4,(const uint8_t *)s,len,(const uint8_t *)"",0);
+    JS_FreeCString(ctx,s);
+    return JS_UNDEFINED;
+}
+
+static JSValue js_accessibility_focus(JSContext *ctx, JSValue self, int argc, JSValue *argv) {
+    if (!argc || !JS_IsObject(argv[0])) return JS_ThrowTypeError(ctx,"expected a node ref");
+    JSValue key = JS_GetPropertyStr(ctx,argv[0],"id");
+    if (JS_IsException(key)) return key;
+    double n = 0;
+    if (JS_IsNumber(key)) JS_ToFloat64(ctx,&n,key);
+    JS_FreeValue(ctx,key);
+    if (!(n > 0 && n <= UINT32_MAX && n == (uint32_t)n)) return JS_ThrowTypeError(ctx,"invalid node ref");
+    if (!nsh_ref_command(get_rt(ctx)->userdata,(uint32_t)n,0)) return JS_ThrowOutOfMemory(ctx);
+    return JS_UNDEFINED;
+}
+
 extern bool nsh_accessibility(void *userdata, uint8_t reader);
 
 static JSValue js_reduce_motion(JSContext *ctx, JSValue self, int argc, JSValue *argv) {

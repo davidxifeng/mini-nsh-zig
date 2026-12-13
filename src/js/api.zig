@@ -29,6 +29,8 @@ pub const functions = [_]Function{
     entry("perfStats", 0, "js_perf_stats", "(): PerfStats | null"),
     entry("setFpsEnabled", 1, "js_set_fps", "(enabled: boolean): void"),
     entry("setFpsMode", 1, "js_fps_mode", "(mode: FpsMode): void"),
+    entry("announce", 1, "js_announce", "(message: string): void"),
+    entry("setAccessibilityFocus", 1, "js_accessibility_focus", "(node: NodeRef): void"),
     entry("reduceMotion", 0, "js_reduce_motion", "(): boolean"),
     entry("screenReaderEnabled", 0, "js_screen_reader", "(): boolean"),
     entry("openUrl", 1, "js_open_url", "(url: string): Promise<OpenUrlResult>"),

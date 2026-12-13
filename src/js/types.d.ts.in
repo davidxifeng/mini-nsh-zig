@@ -690,6 +690,8 @@ declare module "nsh" {
   }
   export interface NodeRef {
     readonly id: NodeId;
+    selectAll(): void;
+    clearSelection(): void;
     measure(): Promise<Measurement | null>;
     animateLayout(config?: LayoutAnimationAnimation): void;
   }
@@ -2669,7 +2671,7 @@ declare module "nsh/picker" {
 declare module "nsh/clipboard" {
   export { Clipboard, ClipboardItem, ClipboardImage, ClipboardWrite } from "nsh";
 }
-declare module "nsh/accessibility" { export { reduceMotion, screenReaderEnabled } from "nsh"; }
+declare module "nsh/accessibility" { export { announce, setAccessibilityFocus, reduceMotion, screenReaderEnabled } from "nsh"; }
 declare module "nsh/mobile" {
   export interface AppSettingsResult { opened: boolean }
   export const AppSettings: {
