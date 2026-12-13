@@ -31,21 +31,24 @@ def validate_window(value):
     return window
 
 
-def notification_sounds(resources):
+def package_resources(resources, sounds, locales):
     # Only package sounds already included in the archive. Stream past
     # unrelated files (including potentially large model assets).
     with (resources / "App.nshbc").open("rb") as archive:
         if archive.read(8) != b"NSHB\x03\x00\x00\x00":
-            return
+            return locales
         archive.seek(struct.unpack("<I", archive.read(4))[0], 1)
         while header := archive.read(8):
             size, length = struct.unpack("<II", header)
             name = archive.read(size).decode()
             path = Path(name)
-            if name.startswith("asset:/") and path.suffix.lower() in {".caf", ".aiff", ".aif", ".wav"}:
+            if name == "nsh:i18n" and locales is None:
+                locales = sorted(json.loads(archive.read(length))["translations"])
+            elif sounds and name.startswith("asset:/") and path.suffix.lower() in {".caf", ".aiff", ".aif", ".wav"}:
                 (resources / path.name).write_bytes(archive.read(length))
             else:
                 archive.seek(length, 1)
+    return locales
 
 
 def package(args):
@@ -96,7 +99,6 @@ def package(args):
         resources.mkdir()
         shutil.copyfile(runtime, executable)
         executable.chmod(0o755)
-        (contents / "Info.plist").write_bytes(plistlib.dumps(info))
         (resources / "Runtime.json").write_text(json.dumps(config, ensure_ascii=False))
         command = [runtime]
         for path in args.dependency_root:
@@ -110,8 +112,11 @@ def package(args):
             libraries.append((args.zig_lib.resolve(strict=True), "bridge.dylib"))
         subprocess.run([*command, "--check-imports", entry], check=True)
         subprocess.run([*command, "--compile", entry, "-o", resources / "App.nshbc"], check=True)
-        if manifest.get("capabilities", {}).get("notifications", "capabilities" not in manifest):
-            notification_sounds(resources)
+        sounds = manifest.get("capabilities", {}).get("notifications", "capabilities" not in manifest)
+        locales = package_resources(resources, sounds, manifest.get("locales"))
+        if locales:
+            info["CFBundleLocalizations"] = locales
+        (contents / "Info.plist").write_bytes(plistlib.dumps(info))
         for source, filename in libraries:
             frameworks.mkdir(exist_ok=True)
             target = frameworks / filename

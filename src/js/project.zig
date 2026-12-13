@@ -156,9 +156,59 @@ const Graph = struct {
         };
     }
 
+    extern fn nsh_pack_i18n([*]const u8, usize, *Graph, *const fn (*Graph, bool, [*]const u8, usize) callconv(.c) bool) bool;
+
+    fn receiveLocales(self: *Graph, ok: bool, ptr: [*]const u8, len: usize) callconv(.c) bool {
+        if (!ok) {
+            self.source.?.report.append("locales: {s}", .{ptr[0..len]});
+            return false;
+        }
+        if (len > Store.locale_limit) return false;
+        const key = "nsh:i18n";
+        const data = self.arena.dupe(u8, ptr[0..len]) catch return false;
+        self.files.put(self.arena, key, data) catch return false;
+        self.asset_bytes += 8 + key.len + len;
+        return true;
+    }
+
+    fn packLocales(self: *Graph, locales: ?[]const []const u8, zones: []const []const u8) !void {
+        if (@import("builtin").os.tag != .macos) return;
+        const src = self.source.?;
+        const folder = try path.join(self.arena, &.{ src.root, "locales" });
+        if (src.watch) |w| try w.record(src.io, folder);
+        var names: std.ArrayList([]const u8) = .empty;
+        if (cwd().openDir(src.io, folder, .{ .iterate = true, .follow_symlinks = false })) |dir| {
+            defer dir.close(src.io);
+            var entries = try dir.walk(self.arena);
+            defer entries.deinit();
+            var remaining: u64 = Store.locale_limit;
+            while (try entries.next(src.io)) |item| {
+                if (item.kind == .sym_link) return error.OutsideProject;
+                const file = try path.join(self.arena, &.{ folder, item.path });
+                if (src.watch) |w| try w.record(src.io, file);
+                if (item.kind != .file) continue;
+                const ext = path.extension(item.basename);
+                for ([_][]const u8{ ".yml", ".yaml", ".json", ".toml" }) |format| {
+                    if (!std.mem.eql(u8, ext, format)) continue;
+                    const stat = try item.dir.statFile(src.io, item.basename, .{ .follow_symlinks = false });
+                    if (stat.kind != .file or stat.size > remaining) return error.ProjectTooLarge;
+                    remaining -= stat.size;
+                    try names.append(self.arena, file);
+                    break;
+                }
+            }
+        } else |err| switch (err) {
+            error.FileNotFound => {},
+            else => return err,
+        }
+        if (names.items.len == 0 and (locales == null or locales.?.len == 0) and zones.len == 0) return;
+        const request = try std.json.Stringify.valueAlloc(self.arena, .{ folder, names.items, locales, zones }, .{});
+        if (!nsh_pack_i18n(request.ptr, request.len, self, receiveLocales)) return error.InvalidLocales;
+    }
+
     fn settings(self: *Graph, development: bool) !void {
         const raw = self.readResource("nsh.json", 1024 * 1024) catch |err| switch (err) {
-            error.FileNotFound => if (development) return else "{}",
+            error.FileNotFound => "{}",
             else => return err,
         };
         const Manifest = struct {
@@ -166,6 +216,8 @@ const Graph = struct {
             name: std.json.Value = .null,
             version: std.json.Value = .null,
             build: std.json.Value = .null,
+            locales: ?[]const []const u8 = null,
+            timeZones: []const []const u8 = &.{},
             schemes: []const []const u8 = &.{},
             links: []const @import("../core/links.zig").Web = &.{},
             tailwind: ?std.json.Value = null,
@@ -177,6 +229,7 @@ const Graph = struct {
         };
         const config = try std.json.parseFromSliceLeaky(Manifest, self.arena, raw, .{ .ignore_unknown_fields = true });
         self.dependencies = config.dependencies;
+        try self.packLocales(config.locales, config.timeZones);
         if (config.schemes.len != 0 or config.links.len != 0) {
             const claims = @import("../core/links.zig").Claims{ .schemes = config.schemes, .links = config.links };
             try claims.validate();

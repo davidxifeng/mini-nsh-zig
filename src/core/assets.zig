@@ -95,7 +95,9 @@ pub const AppInfo = struct {
 };
 
 pub const Store = struct {
+    pub const locale_limit = 16 * 1024 * 1024;
     pub const alias_prefix = "nsh:export/";
+    i18n: ?[]const u8 = null,
     refs: std.atomic.Value(usize) = .init(1),
     alloc: Allocator,
     backing: []const u8,
@@ -164,6 +166,14 @@ pub const Store = struct {
                 arena.* = .init(alloc);
                 store.utilities = .{ .arena = arena, .value = .{} };
                 store.utilities.?.value = @import("theme.zig").Utilities.init(arena.allocator(), rest[n..][0..len]) catch return error.InvalidArchive;
+                rest = rest[n + len ..];
+                continue;
+            }
+            if (std.mem.eql(u8, name, "nsh:i18n")) {
+                const content = rest[n..][0..len];
+                if (store.i18n != null or len == 0 or len > locale_limit or content[0] != '{' or
+                    !try std.json.Scanner.validate(alloc, content)) return error.InvalidArchive;
+                store.i18n = content;
                 rest = rest[n + len ..];
                 continue;
             }

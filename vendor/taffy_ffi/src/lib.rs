@@ -476,3 +476,6 @@ mod syntax;
 
 #[cfg(target_os = "macos")]
 mod font_bridge;
+
+#[cfg(target_os = "macos")]
+mod i18n;

@@ -4,7 +4,7 @@ A Zig-first UI framework inspired by [Native Shell](https://github.com/longbridg
 
 ## Run on macOS
 
-The examples use `mise exec --` so local Zig cache routing also applies to child processes. Use Zig 0.17.1, Rust with Cargo and the macOS SDK. QuickJS-NG is vendored. The build runs Cargo offline for a static library containing Taffy 0.16.1 and, on macOS, markdown-rs 1.0.0, html5ever 0.27.0 and regex 1.13.2, so populate Cargo's cache once on a new machine.
+The examples use `mise exec --` so local Zig cache routing also applies to child processes. Use Zig 0.17.1, Rust with Cargo and the macOS SDK. QuickJS-NG is vendored. The build runs Cargo offline for a static library containing Taffy 0.16.1 and, on macOS, markdown-rs 1.0.0, html5ever 0.27.0, regex 1.13.2 and the nsh-i18n 0.9.0 locale packer, so populate Cargo's cache once on a new machine.
 
 ```sh
 cargo fetch --manifest-path vendor/taffy_ffi/Cargo.toml

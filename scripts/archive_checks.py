@@ -15,6 +15,7 @@ def verify_archive(root, data):
     if data[:5] == b"NSHB\x03":
         offset = 12 + struct.unpack_from("<I", data, 8)[0]
         seen = set()
+        locale_data = None
         caps = config.get("capabilities", {})
         permissions = {}
         info = {k: config[k] if isinstance(config.get(k), str) else None for k in ("name","version","id")}
@@ -67,6 +68,18 @@ def verify_archive(root, data):
                     raise AssertionError(f"{url} expected {expected!r}, found {actual!r}")
                 offset += size
                 continue
+            if url == "nsh:i18n":
+                assert locale_data is None
+                locale_data = json.loads(data[offset:offset+size])
+                tables = locale_data["translations"]
+                for file in (root / "locales").glob("*.json"):
+                    for key, value in json.loads(file.read_text()).items():
+                        if isinstance(value, str):
+                            assert tables[file.stem.split(".")[-1]][key] == value
+                allowed = config.get("locales", list(tables))
+                assert set(locale_data["languages"]) <= {s.split("-")[0].lower() for s in allowed}
+                offset += size
+                continue
             if url == "nsh:quitMode":
                 assert quit_mode is not None and data[offset:offset+size] == quit_mode.encode()
                 quit_mode = None
@@ -92,8 +105,40 @@ def verify_archive(root, data):
         if permissions:
             raise AssertionError(f"missing permissions {list(permissions)}")
         assert quit_mode is None, "missing application quit mode"
+        if any((root / "locales").glob("*.json")):
+            assert locale_data is not None
         assert seen == expected, seen ^ expected
         print(f"checked {len(seen)} bundled assets", flush=True)
+        return locale_data
+
+
+def check_locales(binary):
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp).resolve()
+        entry = root / "App.tsx"
+        entry.write_text('import { Text, mount } from "nsh"; mount(() => <Text>Languages</Text>);')
+        locales = root / "locales"
+        locales.mkdir()
+        (locales / "en.json").write_text('{"message":"Welcome"}')
+        (locales / "other.yml").write_text("_version: 2\nmessage:\n  de: Willkommen\n")
+        archive = root / "app.nshbc"
+        command = [binary, "--compile", entry, "-o", archive]
+        for declared in (False, True):
+            if declared:
+                (root / "nsh.json").write_text('{"locales":["ja"],"timeZones":["Asia/Tokyo"]}')
+            subprocess.run(command, check=True)
+            payload = archive.read_bytes()
+            assert str(root).encode() not in payload
+            data = verify_archive(root, payload)
+            assert set(data["languages"]) == ({"ja"} if declared else {"de"})
+            assert data["translations"]["de"]["message"] == "Willkommen"
+            if declared:
+                assert data["zones"][0]["name"] == "Asia/Tokyo"
+        (locales / "bad.json").symlink_to(root / "nsh.json")
+        assert subprocess.run(command, capture_output=True).returncode != 0
+        (locales / "bad.json").unlink()
+        (locales / "bad.json").write_text("{")
+        assert subprocess.run(command, capture_output=True).returncode != 0
 
 
 def check_link_claims(binary):
@@ -229,6 +274,7 @@ if __name__ == "__main__":
     binary = Path(__file__).resolve().parents[1] / "zig-out/bin/mini-nsh-zig"
     check_application_grants(binary)
     check_link_claims(binary)
+    check_locales(binary)
     check_app_info(binary)
     check_module_urls(binary)
     check_invalid_fonts(binary)
