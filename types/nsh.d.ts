@@ -1754,10 +1754,15 @@ declare module "nsh/base" {
     "tableRow" | "tableHead" | "tableCell" | "tableHeaderCell" | "searchMatch" | "currentSearchMatch", TextViewStyle>>;
   /** Half-open offsets in the UTF-16 string returned by TextView.plainText. */
   export interface TextViewRange { start: number; end: number }
+  export type TextSelectionFormat = "plain" | "markdown" | "html";
+  export interface TextSelectionOptions { format?: TextSelectionFormat }
+  export type TextViewSelectionEvent = Omit<import("nsh").TextSelectionEvent,"anchor"|"focus">;
   export interface TextViewRef extends NodeRef {
+    selectedText(options?: TextSelectionOptions): Promise<string>;
     revealRange(range: TextViewRange): void;
   }
-  export interface TextViewProps extends Omit<ViewProps, "children" | "ref"> {
+  export interface TextViewProps extends Omit<ViewProps, "children" | "ref" | "onSelectionChange"> {
+    onSelectionChange?: (event:TextViewSelectionEvent) => void;
     ref?: import("nsh").Ref<TextViewRef>;
     searchMatches?: readonly TextViewRange[];
     currentSearchMatch?: number;

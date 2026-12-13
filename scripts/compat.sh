@@ -523,6 +523,12 @@ run_case tests/compat/TextViewParts.tsx --viewport 240x300 \
   --press-id change --expect-text "• " --expect-absent Pear --expect-text Plum --expect-frame 'article 0 0 200 124' \
   --expect-style 'parent:text:"Fruit" backgroundColor #456789ff' --press-id change --expect-absent Plum \
   --expect-frame 'article 0 0 200 112'
+run_case tests/compat/TextViewCopy.tsx --viewport 300x260 \
+  --select-text 'doc 0 repeat' --expect-text '["*repeat*","<p><em>repeat</em></p>"]' \
+  --select-text 'doc 11 repeat' --expect-text '["**repeat**","<p><strong>repeat</strong></p>"]' \
+  --select-text $'doc 14 eat\n\nx & y' --expect-text '["**eat**\n\nx & y","<p><strong>eat</strong></p>\n<p>x &amp; y</p>"]' \
+  --press-id all --expect-text '["*repeat* and **repeat**\n\nx & y","<p><em>repeat</em> and <strong>repeat</strong></p>\n<p>x &amp; y</p>"]' \
+  --press-id clear --expect-text '["",""]'
 run_case tests/compat/TextViewSearch.tsx --viewport 240x200 --reduce-motion on \
   --editor 'doc {"expect":"a🌸bc","span":{"at":1,"backgroundColor":"#ee0011","bold":true}}' \
   --editor 'doc {"span":{"at":3,"backgroundColor":"#ee0011"}}' --editor 'doc {"span":{"at":4,"backgroundColor":"#0022ee"}}' \

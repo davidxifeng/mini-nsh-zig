@@ -181,9 +181,7 @@ function textBlockKey(b,i) {
   return i + ":" + b.type + (b.link ? ":link" : "");
 }
 
-// Retain the compact single-run layout for unstyled lists and tables.
-// Styled documents need real row boxes so padding, borders and background
-// colors do not get flattened into text attributes.
+// List markers and their bodies have separate selection and layout boxes.
 function textPart(node,props,base,override,defaults) {
   bindProp(node,"class",() => {
     const classes = props.classes;
@@ -191,7 +189,7 @@ function textPart(node,props,base,override,defaults) {
   });
   bindProp(node,"style",() => {
     const styles = props.styles;
-    return {...defaults?.(), ...styles?.[base], ...(override && styles?.[override])};
+    return {...(base==="tableCell" || base==="mathBlock" ? textSelectionStyle(props) : null), ...defaults?.(), ...styles?.[base], ...(override && styles?.[override])};
   });
   return node;
 }
@@ -229,13 +227,16 @@ function textTable(props,current) {
   return table;
 }
 
+function textSelectionStyle(props) {
+  return props.selectable ? {userSelect:"text"} : null;
+}
+
 function textBlock(props, current, defaults) {
   const type = current().type;
   if (type === "picture") return picture(props,current);
-  if ("styles" in props || "classes" in props || "searchMatches" in props) {
-    if (type === "list") return textList(props,current);
-    if (type === "table") return textTable(props,current);
-  }
+  if (type === "list") return textList(props,current);
+  if (type === "table" && ("styles" in props || "classes" in props || "searchMatches" in props))
+    return textTable(props,current);
   if (type === "rule") {
     const rule = createView();
     bindProp(rule,"style",() => ({height:1,backgroundColor:props.styles?.rule?.borderTopColor ?? "#80808060",...props.styles?.rule}));
@@ -252,12 +253,16 @@ function textBlock(props, current, defaults) {
   else {
     bindProp(outer,"class",() => props.classes?.[part()] ?? "");
     bindProp(outer,"style",() => ({
+      ...(!wrap && textSelectionStyle(props)),
       ...(type === "codeBlock" ? {padding:10,backgroundColor:"#80808014",borderRadius:6} :
           type === "blockquote" ? {paddingLeft:12,backgroundColor:"#8080800c"} : {}),
       ...props.styles?.[part()]
     }));
   }
-  if (wrap) insert(outer,node);
+  if (wrap) {
+    if ("selectable" in props) bindProp(node,"style",()=>textSelectionStyle(props)??{});
+    insert(outer,node);
+  }
 
   // Moving the current hit invalidates only the native texts containing
   // its old or new range, without rebuilding the document or the other rows.
@@ -525,7 +530,7 @@ function textSearch(props,read) {
   return {shown,ranges:()=>ranges};
 }
 
-function textRows(search) {
+function textRows(props,search) {
   const rows=[], pending=new Set();
   let alive=true;
   cleanup(()=>{
@@ -554,16 +559,29 @@ function textRows(search) {
     });
     pending.add(frame);
   }
-  return {rows,methods:{revealRange}};
+  let reported;
+  async function selectedText(options) {
+    if (!alive || !reported?.text) return "";
+    const format=options?.format??"plain";
+    if (format==="plain") return reported.text;
+    if (format!=="html" && format!=="markdown") throw new TypeError("unknown selection format");
+    return untracked(()=>formatSelection(props,search.shown(),reported,format));
+  }
+  return {rows,methods:{revealRange,selectedText},record:e=>reported={text:e.text,start:e.start}};
 }
 
 export function TextView(props) {
   const read=blockReader(props);
   const search="searchMatches" in props ? textSearch(props,read)
     : {shown:props.ref ? computed(read) : read,ranges:()=>[]};
-  const refs=props.ref ? textRows(search) : null;
+  const refs=props.ref ? textRows(props,search) : null;
   const view = root(props, () => [__nsh_classes(props), props.classes?.root].join(" "),
     () => ({gap:8, ...props.styles?.root, ...props.style}),null,null,null,refs?.methods);
+  if (refs || "onSelectionChange" in props) prop(view,"onSelectionChange",({text,start,bounds,pageBounds,dragging})=>{
+    const event={text,start,bounds,pageBounds,dragging};
+    refs?.record(event);
+    props.onSelectionChange?.(event);
+  });
   each(view, search.shown, textBlockKey, (block,index) => {
     const node=textBlock(props,block);
     if (refs) {

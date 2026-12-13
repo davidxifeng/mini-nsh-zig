@@ -1144,7 +1144,7 @@ pub const Plan = struct {
                     }
                 }
                 if (step == .expect_no_prop) {
-                    if (std.mem.eql(u8, check, "delayLongPress") or std.mem.eql(u8, check, "refreshIndicator") or
+                    if (std.mem.eql(u8, check, "selectableView") or std.mem.eql(u8, check, "delayLongPress") or std.mem.eql(u8, check, "refreshIndicator") or
                         (eng.core.getNode(id).?.image != null and (std.mem.eql(u8, check, "placeholder") or std.mem.eql(u8, check, "fadeDuration") or std.mem.eql(u8, check, "src"))))
                     {
                         var buf: [128]u8 = undefined;
