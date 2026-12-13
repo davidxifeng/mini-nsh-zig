@@ -81,6 +81,15 @@ run_case tests/compat/AccessibleGroups.tsx --viewport 340x260 \
   --press-id disable --expect-accessibility 'orb {"focusable":false}' \
   --expect-accessibility 'details {"element":false}' --press-id disable \
   --expect-accessibility 'details {"element":true,"children":1}' --expect-accessibility 'orb {"focusable":true}'
+run_case tests/compat/RevealRef.tsx --viewport 320x400 --reduce-motion off \
+  --press-id animate --expect-layer "inner offsetY 0" --advance-ms 150 --expect-layer "inner offsetY 140" \
+  --advance-ms 150 --expect-offset "inner 160" --expect-offset "outer 130" --expect-hit "item 10 10" \
+  --press-id center --expect-offset "inner 130" --expect-offset "outer 140" --expect-hit "item 10 60" \
+  --press-id end --expect-offset "inner 250" --expect-offset "outer 210" \
+  --press-id order --expect-offset "inner 160" --expect-offset "outer 160" \
+  --press-id side --expect-layer "strip offsetX 100" --press-id align --expect-layer "strip offsetX 135" \
+  --press-id zoomed --expect-layer "zoom offsetY 100" \
+  --reduce-motion on --press-id end --press-id animate --expect-layer "outer offsetY 160" --expect-layer "inner offsetY 160"
 run_case tests/compat/SelectionArea.tsx --viewport 320x360 \
   --press-id all --editor 'card {"selectionText":"one🌸\n\n桜two\nalpha\tbeta"}' \
   --press-id otherClear --editor 'card {"selectionText":"one🌸\n\n桜two\nalpha\tbeta"}' \

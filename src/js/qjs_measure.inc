@@ -116,6 +116,51 @@ void qjs_rt_after_layout(NshQjsRuntime* rt, const NshLayoutEvent* events, size_t
     qjs_rt_drain_jobs(rt);
 }
 
+extern bool nsh_reveal(void *, uint32_t, uint8_t, uint8_t, bool);
+static bool reveal_axis(JSContext *ctx, JSValue options, const char *field, uint8_t *axis) {
+    JSValue value = JS_GetPropertyStr(ctx,options,field);
+    if (JS_IsException(value)) return false;
+    if (JS_IsUndefined(value)) return true;
+    int result = -1;
+    if (JS_IsString(value)) {
+        const char *names[] = {"start","center","end","nearest"};
+        size_t len;
+        const char *s = JS_ToCStringLen(ctx,&len,value);
+        if (!s) { JS_FreeValue(ctx,value); return false; }
+        for (int i=0;i<4;i++) {
+            if (len == strlen(names[i]) && !memcmp(s,names[i],len)) result = i;
+        }
+        JS_FreeCString(ctx,s);
+    }
+    JS_FreeValue(ctx,value);
+    if (result < 0) {
+        JS_ThrowTypeError(ctx,"reveal: invalid %s alignment",field);
+        return false;
+    }
+    *axis = result;
+    return true;
+}
+static JSValue js_reveal(JSContext *ctx, JSValue self, int argc, JSValue *argv, int magic, JSValue *key) {
+    uint32_t id;
+    if (JS_ToUint32(ctx,&id,key[0])) return JS_EXCEPTION;
+    uint8_t v = 0, h = 3;
+    bool animated = true;
+    if (argc && !JS_IsUndefined(argv[0])) {
+        if (!JS_IsObject(argv[0])) return JS_ThrowTypeError(ctx,"expected reveal options");
+        if (!reveal_axis(ctx,argv[0],"vertical",&v) || !reveal_axis(ctx,argv[0],"horizontal",&h)) return JS_EXCEPTION;
+        JSValue flag = JS_GetPropertyStr(ctx,argv[0],"animated");
+        if (JS_IsException(flag)) return flag;
+        if (!JS_IsUndefined(flag) && !JS_IsBool(flag)) {
+            JS_FreeValue(ctx,flag);
+            return JS_ThrowTypeError(ctx,"reveal: expected boolean animated");
+        }
+        if (JS_IsBool(flag)) animated = JS_ToBool(ctx,flag);
+        JS_FreeValue(ctx,flag);
+    }
+    if (!nsh_reveal(get_rt(ctx)->userdata,id,v,h,animated)) return JS_ThrowOutOfMemory(ctx);
+    return JS_UNDEFINED;
+}
+
 extern bool nsh_scroll_to(void*, uint32_t, uint8_t, uint32_t, float, float, bool);
 
 static bool scroll_number(JSContext *ctx, JSValue options, const char *name, double *out, bool required) {

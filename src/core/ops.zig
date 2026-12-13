@@ -997,6 +997,7 @@ pub const RefCommand = struct {
 pub const Op = union(enum) {
     scroll_config: @import("scroll.zig").Update,
     zoom: @import("zoom.zig").Command,
+    reveal: @import("scroll.zig").Reveal,
     scroll_to: struct { id: NodeId, target: ScrollTarget, x: ?f32 = null, animated: bool = false },
     editor: EditorUpdate,
     component: ComponentUpdate,

@@ -2504,6 +2504,11 @@ static JSValue set_node_ref(JSContext* ctx, uint32_t id, JSValue target, bool li
             return JS_EXCEPTION;
         }
     }
+    JSValue reveal = JS_NewCFunctionData(ctx,js_reveal,1,0,1,&key);
+    if (JS_IsException(reveal) || JS_DefinePropertyValueStr(ctx,node,"reveal",reveal,0)<0) {
+        JS_FreeValue(ctx,node);
+        return JS_EXCEPTION;
+    }
     const char *actions[] = { "selectAll","clearSelection" };
     for (int i=0;i<2;i++) {
         JSValue fn = JS_NewCFunctionData(ctx,js_ref_command,0,i+1,1,&key);

@@ -308,6 +308,11 @@ const ScrollMotion = struct {
 };
 
 pub const Core = struct {
+    // Only turns with reveal need to defer subsequent Scroll commands.
+    const DeferredScroll = union(enum) {
+        reveal: scroll.Reveal,
+        to: struct { id: ops.NodeId, x: ?f32, y: f32, animated: bool },
+    };
     // Keep fallback and resolved help only on controls that use descriptions.
     const Description = struct {
         target: ops.NodeId = 0,
@@ -410,6 +415,7 @@ pub const Core = struct {
     instant_scroll: bool = false,
     frame_budget: u32 = 0,
     deferred_rows: usize = 0,
+    deferred_scrolls: std.ArrayList(DeferredScroll) = .empty,
     scroll_motions: std.array_hash_map.Auto(ops.NodeId, ScrollMotion) = .empty,
     scroll_time: ?u64 = null,
     list_cells_dirty: bool = false,
@@ -594,6 +600,7 @@ pub const Core = struct {
         self.descriptions.deinit(self.alloc);
         self.alloc.free(self.displays);
         self.scroll_motions.deinit(self.alloc);
+        self.deferred_scrolls.deinit(self.alloc);
         self.popups.deinit(self.alloc);
         self.splitter_updates.deinit(self.alloc);
         self.slider_updates.deinit(self.alloc);
@@ -1388,6 +1395,7 @@ pub const Core = struct {
         // Scrolling within one window is handled by the native transform.
         // Still publish the empty batch for trace and synchronous callers.
         self.scroll_time = null;
+        defer self.deferred_scrolls.clearRetainingCapacity();
         self.advanceScrolls();
         const unchanged = self.pending_ops.items.len == 0 and !self.layout_dirty and !self.list_cells_dirty and !self.interaction_dirty and !self.theme_dirty;
         if (unchanged and !self.popups_scrolled) {
@@ -1537,6 +1545,13 @@ pub const Core = struct {
             try self.emitSubtreeDiffs(ops.ROOT_ID, text_engine, &items, &owned_strings, null, false);
             for (self.surfaces.keys()) |id| try self.emitSubtreeDiffs(id, text_engine, &items, &owned_strings, null, false);
         }
+        for (self.deferred_scrolls.items) |cmd| switch (cmd) {
+            .reveal => |request| try self.revealScrolls(request, &items),
+            .to => |to| {
+                const node = self.getNodeMut(to.id) orelse continue;
+                if (node.tag == .scroll) try self.scrollAfterLayout(node, to.x, to.y, to.animated, &items);
+            },
+        };
         // Resolve after the anchor's frame is final, including anchors
         // declared later in the tree. Parents register before nested popups.
         self.popups_scrolled = false;
@@ -2486,6 +2501,7 @@ pub const Core = struct {
                     }
                 }
             },
+            .reveal => |request| try self.deferred_scrolls.append(self.alloc, .{ .reveal = request }),
             .scroll_to => |cmd| {
                 const node = self.getNodeMut(cmd.id) orelse return;
                 if (node.tag == .input and node.event_mask.input.multiline and cmd.target == .pixel) {
@@ -2493,6 +2509,10 @@ pub const Core = struct {
                     return;
                 }
                 if (node.tag != .list and (node.tag != .scroll or cmd.target != .pixel)) return;
+                if (node.tag == .scroll and self.deferred_scrolls.items.len > 0) {
+                    try self.deferred_scrolls.append(self.alloc, .{ .to = .{ .id = cmd.id, .x = cmd.x, .y = cmd.target.pixel, .animated = cmd.animated } });
+                    return;
+                }
                 const target: ops.ScrollTarget = if (node.list_state != null and node.scroll_flags.horizontal and cmd.x != null)
                     .{ .pixel = cmd.x.? }
                 else
@@ -2986,6 +3006,78 @@ pub const Core = struct {
     fn queueMetrics(self: *Core, node: *Node) !void {
         if (!node.scroll_flags.observed) return;
         if (self.scroll_event) |hook| try hook.queue(hook.ptr, node.id, .metrics);
+    }
+
+    // Expand a ref against this turn's layout, inner scrolls first.
+    // A projected destination is also the baseline of the next reveal
+    // in this turn, including while the first animation is still running.
+    fn revealScrolls(self: *Core, request: scroll.Reveal, items: *std.ArrayList(mount.MountItem)) !void {
+        var measured: [6]f32 = undefined;
+        if (!self.measureFrame(request.id, &measured)) return;
+        var rect = mount.Rect{ .x = 0, .y = 0, .w = measured[2], .h = measured[3] };
+        var node = self.getNodeMut(request.id) orelse return;
+        while (!node.tag.isOverlay()) {
+            const frame = node.last_frame orelse return;
+            rect.x += frame.x;
+            rect.y += frame.y;
+            const fixed = node.tag == .viewport;
+            node = self.getNodeMut(node.parent orelse break) orelse break;
+            if (fixed or (node.tag != .scroll and node.tag != .list)) continue;
+            const port = node.last_frame orelse return;
+            const size = node.last_scroll_content_size orelse return;
+            const inset = if (node.scroll_config) |config| config.policy.inset else scroll.Insets{};
+            var view = if (node.zoom_state) |z| z.view else zoom.View{ .x = -inset.left, .inset = inset };
+            view.y = node.scroll_y;
+            rect.x = rect.x * view.scale + view.pad_x;
+            rect.y = rect.y * view.scale + view.pad_y;
+            rect.w *= view.scale;
+            rect.h *= view.scale;
+            // Lists have their own indexed window. Translate through a
+            // visible cell without moving the List itself.
+            if (node.tag == .scroll) {
+                const box = zoom.Box{ .w = port.w, .h = port.h, .cw = size.w, .ch = size.h };
+                if (self.scroll_motions.get(node.id)) |motion| {
+                    if (motion.zoom_to == null and motion.target == .pixel) {
+                        view.x = motion.x orelse view.x;
+                        view.y = motion.target.pixel;
+                        view.clamp(box);
+                    }
+                }
+                const x = view.x;
+                const y = view.y;
+                if (node.scroll_flags.horizontal) {
+                    view.x = request.horizontal.aligned(rect.x, rect.w, port.w, x);
+                } else {
+                    view.y = request.vertical.aligned(rect.y, rect.h, port.h, y);
+                }
+                view.clamp(box);
+                if (view.x != x or view.y != y) try self.scrollAfterLayout(node, view.x, view.y, request.animated, items);
+            }
+            rect.x -= view.x;
+            rect.y -= view.y;
+        }
+    }
+
+    fn scrollAfterLayout(self: *Core, node: *Node, x: ?f32, y: f32, animated: bool, items: *std.ArrayList(mount.MountItem)) !void {
+        const port = node.last_frame orelse return;
+        const size = node.last_scroll_content_size orelse return;
+        if (animated and !self.instant_scroll and !self.theme.reduce_motion) {
+            var motion = ScrollMotion.init(.{ .pixel = y }, self.scrollTime());
+            motion.x = x;
+            try self.scroll_motions.put(self.alloc, node.id, motion);
+            return;
+        }
+        _ = self.scroll_motions.swapRemove(node.id);
+        if (node.zoom_state) |z| {
+            node.pending_y = y;
+            z.pending_x = x;
+            try self.emitZoom(node, z, port, size, false, items);
+        } else {
+            const inset = if (node.scroll_config) |config| config.policy.inset else scroll.Insets{};
+            try self.commitScroll(node, std.math.clamp(y, -inset.top, inset.end(size.h, port.h)), items, true);
+        }
+        if (node.scroll_flags.dependents) self.list_cells_dirty = true;
+        try self.scrollSettled(node);
     }
 
     fn scrollSettled(self: *Core, node: *Node) !void {

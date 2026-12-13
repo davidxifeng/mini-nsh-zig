@@ -139,6 +139,16 @@ export fn nsh_scroll_zoom(userdata: ?*anyopaque, id: u32, field: u8, scale: f32,
     return true;
 }
 
+export fn nsh_reveal(userdata: ?*anyopaque, id: u32, vertical: u8, horizontal: u8, animated: bool) bool {
+    QuickJsRuntime.fromPtr(userdata).core.pushOp(.{ .reveal = .{
+        .id = id,
+        .vertical = @fromBackingInt(vertical),
+        .horizontal = @fromBackingInt(horizontal),
+        .animated = animated,
+    } }) catch return false;
+    return true;
+}
+
 export fn nsh_scroll_to(userdata: ?*anyopaque, id: u32, mode: u8, index: u32, position: f32, offset: f32, animated: bool) bool {
     const target: ops.ScrollTarget = switch (mode) {
         1 => .{ .aligned = .{ .index = index, .position = std.math.clamp(position, 0, 1), .offset = offset } },

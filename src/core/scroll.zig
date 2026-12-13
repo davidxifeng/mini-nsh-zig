@@ -2,6 +2,45 @@
 //! momentum boundaries. A mouse wheel only supplies notches and an idle gap.
 const std = @import("std");
 const Phase = @import("ops.zig").ScrollPhase;
+pub const Alignment = enum(u8) {
+    start,
+    center,
+    end,
+    nearest,
+
+    pub fn aligned(self: Alignment, origin: f32, length: f32, viewport: f32, offset: f32) f32 {
+        return switch (self) {
+            .start => origin,
+            .center => origin + (length - viewport) / 2,
+            .end => origin + length - viewport,
+            .nearest => blk: {
+                const before = origin < offset;
+                const after = origin + length > offset + viewport;
+                // Fully visible, or covering both edges of the viewport.
+                if (before == after) break :blk offset;
+                break :blk if (before == (length <= viewport)) origin else origin + length - viewport;
+            },
+        };
+    }
+};
+
+pub const Reveal = struct {
+    id: u32,
+    vertical: Alignment = .start,
+    horizontal: Alignment = .nearest,
+    animated: bool = true,
+};
+
+test "nearest reveal preserves a spanning view and moves the closer edge for an oversized target" {
+    const align_nearest = Alignment.nearest;
+    try std.testing.expectEqual(30, align_nearest.aligned(40, 20, 100, 30));
+    try std.testing.expectEqual(30, align_nearest.aligned(10, 180, 100, 30));
+    try std.testing.expectEqual(20, align_nearest.aligned(0, 120, 100, 30));
+    try std.testing.expectEqual(60, align_nearest.aligned(60, 120, 100, 30));
+    try std.testing.expectEqual(60, align_nearest.aligned(140, 20, 100, 30));
+    try std.testing.expectEqual(10, align_nearest.aligned(10, 20, 100, 30));
+}
+
 pub const Input = enum(u8) { drag, release, coast, finish, notch, idle, line };
 pub const Wheel = enum(u8) {
     still,

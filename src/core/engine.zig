@@ -389,7 +389,8 @@ pub const Engine = struct {
         self.core.keys.dirty = false;
         batch.scheme = self.core.scheme;
         batch.generation = self.generation;
-        batch.wants_frame = self.core.tasks.wantsFrame() or self.core.scroll_motions.count() != 0;
+        // A post-layout reveal can move a viewport shared by virtual lists.
+        batch.wants_frame = self.core.tasks.wantsFrame() or self.core.scroll_motions.count() != 0 or self.core.list_cells_dirty;
         return batch;
     }
 

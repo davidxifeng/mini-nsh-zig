@@ -689,10 +689,17 @@ declare module "nsh" {
     bounds: { origin: { x: number; y: number }; size: { width: number; height: number } };
     pagePosition: { x: number; y: number };
   }
+  export type ScrollAlignment = "start" | "center" | "end" | "nearest";
+  export interface RevealOptions {
+    vertical?: ScrollAlignment;
+    horizontal?: ScrollAlignment;
+    animated?: boolean;
+  }
   export interface NodeRef {
     readonly id: NodeId;
     selectAll(): void;
     clearSelection(): void;
+    reveal(options?: RevealOptions): void;
     measure(): Promise<Measurement | null>;
     animateLayout(config?: LayoutAnimationAnimation): void;
   }
