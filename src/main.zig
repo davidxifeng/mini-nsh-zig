@@ -535,6 +535,7 @@ pub fn main(init: std.process.Init) !void {
         eng.sources = sources;
         sources = .{};
         if (backend) |b| {
+            b.desktop.packaged = bundle != null and !plan.enabled();
             b.project_id = project_id;
             b.attachEngine(eng);
         }

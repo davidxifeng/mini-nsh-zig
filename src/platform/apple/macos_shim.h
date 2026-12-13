@@ -171,7 +171,7 @@ typedef struct {
     uint64_t generation, id;
     uint32_t width, height;
 } NshMacRequest;
-void macos_finish_image_reads(void *queue);
+void macos_drain_queue(void *queue);
 typedef void (*NshMacAnswer)(const NshMacRequest *context, int32_t status, const uint8_t *data, size_t len);
 void macos_desktop_command(void **test, void **queue, uint8_t op, const uint8_t *data, size_t len,
                            const uint8_t *html, size_t hlen, const NshMacRequest *context, NshMacAnswer answer);

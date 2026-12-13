@@ -1,7 +1,7 @@
 // Compiled into the project graph only when an app imports nsh/desktop.
 // The main window exists implicitly for mount(() => <View .../>).
 import { cleanup, computed, context, effect, signal, untracked } from "nsh";
-import { fileOp, requestSavePath, registerShortcut, menuStroke, publishMenu, displaySnapshot, configureWindow, titleBarInset, withPrimaryWindow, mountWindow, resizeWindow, windowAllowed, hasWindowOwner, renderingWindow, primarySize } from "nsh:rt";
+import { loginStatus, setLoginItem, fileOp, requestSavePath, registerShortcut, menuStroke, publishMenu, displaySnapshot, configureWindow, titleBarInset, withPrimaryWindow, mountWindow, resizeWindow, windowAllowed, hasWindowOwner, renderingWindow, primarySize } from "nsh:rt";
 
 export const isAvailable = true;
 // Match the operation numbers of the filesystem worker in files.zig.
@@ -474,6 +474,11 @@ export const Application = Object.freeze({
     shell("quitRequestOptions",{mainWindowClose,system});
   },
   cancelQuitRequest() { shell("cancelQuitRequest"); },
+  launchAtLogin() { return loginStatus(); },
+  async setLaunchAtLogin(enabled) {
+    if (typeof enabled !== "boolean") throw TypeError("Expected a boolean");
+    return setLoginItem(enabled ? "1" : "0");
+  },
   quit() { shell("quit"); }
 });
 

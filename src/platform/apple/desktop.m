@@ -1,5 +1,6 @@
 #import "macos_shim.h"
 #import <AppKit/AppKit.h>
+#import <ServiceManagement/ServiceManagement.h>
 #import <ImageIO/ImageIO.h>
 
 // A test holds one private item. No system pasteboard access, URL dispatch,
@@ -90,7 +91,38 @@ static void readImage(NSData *data, int index, NshMacRequest req, NshMacAnswer a
     answer(&req, 1, uri.bytes, uri.length);
 }
 
-void macos_finish_image_reads(void *queue) {
+// Keep reads and writes ordered without blocking the main or engine thread.
+// Status requiresApproval means registration succeeded but startup is off.
+static int32_t loginItem(int32_t action) {
+    if (@available(macOS 13, *)) {
+        SMAppService *service = SMAppService.mainAppService;
+        if (!service) return action < 0 ? 0 : -3;
+        if (action < 0) return service.status == SMAppServiceStatusEnabled;
+        NSError *error = nil;
+        BOOL ok = action ? [service registerAndReturnError:&error] : [service unregisterAndReturnError:&error];
+        if (ok) return 1;
+        SMAppServiceStatus status = service.status;
+        BOOL appError = [error.domain isEqualToString:@"SMAppServiceErrorDomain"];
+        if (action && (status == SMAppServiceStatusEnabled || status == SMAppServiceStatusRequiresApproval)) return 1;
+        if (!action && (status == SMAppServiceStatusNotRegistered ||
+            (status == SMAppServiceStatusNotFound && appError && error.code == 6))) return 1;
+        // NSH maps not permitted, invalid signature, authorization failure
+        // and denial by the user to EACCES, preserving capability denial separately.
+        if (appError && (error.code == 1 || error.code == 3 || error.code == 4 || error.code == 11)) return -4;
+        return -1;
+    }
+    return action < 0 ? 0 : -3;
+}
+
+void macos_login_item(void **queue, int32_t action, const NshMacRequest *ctx, NshMacAnswer answer) {
+    if (!*queue) *queue = (__bridge_retained void *)dispatch_queue_create("mini-nsh.login-item", DISPATCH_QUEUE_SERIAL);
+    NshMacRequest request = *ctx;
+    dispatch_async((__bridge dispatch_queue_t)*queue, ^{
+        @autoreleasepool { answer(&request, loginItem(action), NULL, 0); }
+    });
+}
+
+void macos_drain_queue(void *queue) {
     if (!queue) return;
     dispatch_queue_t reads = (__bridge_transfer dispatch_queue_t)queue;
     dispatch_sync(reads, ^{});

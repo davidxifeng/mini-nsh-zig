@@ -443,6 +443,8 @@ Use `--resize 900x600` to change the logical viewport in a headless test and `--
 
 ## macOS application services
 
+`Application.launchAtLogin()` queries a packaged app's Login Items status on macOS 13 or newer. Call `Application.setLaunchAtLogin(enabled)` only when the user changes the preference. Manifests with a capabilities section need `"application": true` to change it. Without permission, reads report false and changes reject with `ERR_ACCESS_DENIED`. Headless, offscreen and development runs never access Login Items. With permission they report false and reject changes with `ERR_FEATURE_UNAVAILABLE_ON_PLATFORM`.
+
 The following APIs are in `nsh/desktop`. [Application](tests/compat/Application.tsx) delivers `reopen`, `openFiles`, `lastWindowClosed`, `quitRequest` and `quit`. `Application.on` returns an unsubscribe function. Use `setQuitMode("explicit")` to keep an app running when its window closes and `Application.quit()` to finish. An explicit `"platform"` mode also keeps the app running on macOS. Use a retained `WindowRef` to show, hide, center, focus or close the corresponding window.
 
 [Menu.setApplicationMenu](tests/compat/DesktopMenu.tsx) accepts a tree of items. Use `submenu`, `checked`, `disabled`, `shortcut` and `onSelect`. Standard roles such as `copy` use the AppKit responder chain. Pass `null` to restore the original menu. [Menu.popup](tests/compat/DesktopPopup.tsx) returns a promise that resolves on dismissal or selection. Attach it to a row as follows.

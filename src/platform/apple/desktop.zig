@@ -52,7 +52,8 @@ extern fn macos_module_action(surface: *anyopaque, announce: bool, text: [*]cons
 extern fn macos_desktop_command(test_item: ?*?*anyopaque, queue: *?*anyopaque, op: u8, data: [*]const u8, len: usize, html: [*]const u8, hlen: usize, ctx: *Context, callback: Answer) void;
 extern fn macos_private_clipboard_release(item: ?*anyopaque) void;
 
-extern fn macos_finish_image_reads(queue: ?*anyopaque) void;
+extern fn macos_login_item(queue: *?*anyopaque, action: i32, ctx: *const Context, callback: Answer) void;
+extern fn macos_drain_queue(queue: ?*anyopaque) void;
 
 const Context = extern struct {
     engine: *core.engine.Engine,
@@ -73,6 +74,8 @@ const Context = extern struct {
 
 pub const Service = struct {
     private: bool,
+    packaged: bool = false,
+    login_queue: ?*anyopaque = null,
     surface: ?*anyopaque = null,
     picker: ?*anyopaque = null,
     alerts: ?*anyopaque = null,
@@ -129,7 +132,9 @@ pub const Service = struct {
         self.closePresentation();
         if (self.picker) |picker| macos_picker_close(picker);
         self.picker = null;
-        macos_finish_image_reads(self.queue);
+        macos_drain_queue(self.login_queue);
+        self.login_queue = null;
+        macos_drain_queue(self.queue);
         self.queue = null;
     }
 
@@ -181,6 +186,17 @@ pub const Service = struct {
                 // A windowless engine has no user to answer. Keep the
                 // promise pending until runtime teardown as in NSH.
                 if (self.surface) |surface| macos_alert(&self.alerts, surface, cmd.value.ptr, cmd.value.len, &ctx, Context.reply);
+                continue;
+            }
+            if (cmd.op == .login_status or cmd.op == .login_set) {
+                const read = cmd.op == .login_status;
+                if (self.private or !self.packaged or self.surface == null) {
+                    Context.reply(&ctx, if (read) 0 else -3, null, 0);
+                } else if (!read and (cmd.value.len != 1 or (cmd.value[0] != '0' and cmd.value[0] != '1'))) {
+                    Context.reply(&ctx, -1, null, 0);
+                } else {
+                    macos_login_item(&self.login_queue, if (read) -1 else cmd.value[0] - '0', &ctx, Context.reply);
+                }
                 continue;
             }
             if (cmd.op == .open_path or cmd.op == .reveal_path or cmd.op == .move_to_trash) {

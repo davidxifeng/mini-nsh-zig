@@ -71,6 +71,7 @@ pub const Pending = struct {
             const allowed = switch (op) {
                 .alert, .register_shortcut, .dismiss_keyboard, .announce => true,
                 .pick_files, .pick_images, .pick_save_path => rules.value.picker,
+                .login_status, .login_set => rules.value.application,
                 .open_url => rules.value.allows(scheme.?),
                 else => rules.value.clipboard,
             };

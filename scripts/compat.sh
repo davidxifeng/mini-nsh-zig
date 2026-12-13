@@ -963,6 +963,7 @@ run_case tests/compat/Picker/App.tsx --await-native 2500 --expect-text cancelled
 run_case tests/compat/Picker/App.tsx --pick-file tests/compat/Picker/samples/資料.txt \
   --pick-file tests/compat/Picker/samples/image.tif --await-native 4000 --expect-text "picker passed"
 run_case tests/compat/DesktopServices/App.tsx --expect-text waiting --await-native 2500 --expect-text "services passed"
+run_case tests/compat/LoginItem/App.tsx --await-native 2500 --expect-text "login unavailable"
 run_case tests/compat/DesktopServices/Denied/App.tsx --expect-text "permissions passed"
 run_case tests/compat/Keymap.tsx --key mod+b --key mod+x --expect-text idle \
   --key 1 --repeat-key 1 --expect-text 1 --key alt+down --repeat-key alt+down --expect-text 3 \

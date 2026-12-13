@@ -1776,6 +1776,10 @@ declare module "nsh/desktop" {
     setQuitRequestOptions(options: QuitRequestOptions): void;
     /** Decline a pending request, including an intercepted system logout. Use quit() to approve. */
     cancelQuitRequest(): void;
+    /** Returns false when unsupported, ungranted or awaiting user approval. */
+    launchAtLogin(): Promise<boolean>;
+    /** For packaged applications. Only call in response to a user preference change. */
+    setLaunchAtLogin(enabled: boolean): Promise<void>;
     quit(): void;
   }
   export const Application: ApplicationModule;
