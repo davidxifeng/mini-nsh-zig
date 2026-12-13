@@ -172,6 +172,7 @@ pub fn main(init: std.process.Init) !void {
     var mount_timeout: ?u32 = null;
     var plan = ui_test.Plan{};
     var approximate_text = false;
+    var test_no_canvas_renderer = false;
     var explicit_viewport = false;
     var viewport_w: f32 = 560;
     var viewport_h: f32 = 520;
@@ -219,6 +220,9 @@ pub fn main(init: std.process.Init) !void {
         } else if (std.mem.eql(u8, args[i], "--test-native-order")) {
             plan.headless = true;
             plan.native_order = true;
+        } else if (std.mem.eql(u8, args[i], "--test-no-canvas-renderer")) {
+            plan.headless = true;
+            test_no_canvas_renderer = true;
         } else if (std.mem.eql(u8, args[i], "--test-scripted-images")) {
             plan.headless = true;
             plan.scripted_images = true;
@@ -575,6 +579,9 @@ pub fn main(init: std.process.Init) !void {
             b.desktop.packaged = bundle != null and !plan.enabled();
             b.project_id = project_id;
             b.attachEngine(eng);
+            // A mixed test suite can need AppKit hit testing but still
+            // target the headless backend's optional canvas capability.
+            if (test_no_canvas_renderer) eng.core.render_canvas = null;
             if (core.perf.launch(fps, init.environ_map.get("NSH_FPS"))) |mode|
                 b.configureMonitor(.{ .enabled = true, .mode = mode }, true);
         }

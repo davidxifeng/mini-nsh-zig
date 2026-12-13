@@ -2167,5 +2167,5 @@ if [[ -n "${NSH_ROOT:-}" ]]; then
   python3 scripts/test_macos_replay.py --root "$NSH_ROOT" --bin "$app" --report .cache/macos-replay.json --gallery .cache/macos-gallery.json
   python3 scripts/test_shared_replay.py --root "$NSH_ROOT" --bin "$app"
   python3 scripts/shared_replay.py --root "$NSH_ROOT" --bin "$app" --gate --json .cache/shared-gate.json
-  python3 scripts/shared_replay.py --root "$NSH_ROOT" --bin "$app" --gallery --case 'layout/*' --case 'events/*' --case 'props/*' --case 'paint/*' --json .cache/shared-gallery.json
+  python3 scripts/shared_replay.py --root "$NSH_ROOT" --bin "$app" --gallery --case 'layout/*' --case 'events/*' --case 'props/*' --case 'paint/*' --case 'core/*' --json .cache/shared-gallery.json
 fi

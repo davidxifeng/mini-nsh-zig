@@ -331,6 +331,11 @@ def replay(binary, domain, suite, case, loaders, full=False, shared=False):
                         row["shader_provider"] = "readback probe"
                     row["development"] = False
                     command[2:2] = ["--test-approx-text","--test-instant-scroll","--test-native-order"]
+                    if full and any("nsh.OffscreenCanvas" in c["dependencies"] for c in subjects):
+                        # Keep NSH headless capabilities even when a later
+                        # action in the same gallery requires an NSWindow.
+                        command.insert(2, "--test-no-canvas-renderer")
+                        row["canvas_renderer"] = "unavailable"
                     # A scripted image load supplies its own phases. A gallery
                     # with pointer steps needs an AppKit backend, which would
                     # otherwise emit a second sequence for the same source.
