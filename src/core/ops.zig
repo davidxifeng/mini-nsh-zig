@@ -1262,7 +1262,7 @@ pub const ChoiceLinks = extern struct {
 };
 
 pub const ComponentUpdate = struct {
-    pub const Kind = enum(u8) { renderer, shader, props, animated_props = 4, native, command, shader_config, shader_clear };
+    pub const Kind = enum(u8) { renderer, shader, props, animated_props = 4, native, command, shader_config, shader_clear, shader_transition };
     id: NodeId,
     kind: Kind,
     ready_token: u32 = 0,

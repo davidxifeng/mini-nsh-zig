@@ -1047,6 +1047,16 @@ declare module "nsh" {
   export interface ShaderEffectProps extends ViewProps, ScreenEffectProps {
     onReady?: () => void;
   }
+  export interface ShaderTransitionHostProps {
+    value?: string | number | boolean;
+    duration?: number;
+    fallback?: "fade" | "none";
+    maxSampleOffset?: number;
+  }
+  export interface ScreenTransitionProps extends ShaderHostProps, ShaderTransitionHostProps {
+    source?: string;
+  }
+  export interface ShaderTransitionProps extends ViewProps, ScreenTransitionProps {}
   export interface ShaderProps extends ViewProps, ShaderHostProps {
     source: string;
     /** Fraction of the device scale used for drawing, independent of layout. */

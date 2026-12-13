@@ -133,8 +133,14 @@ static JSValue js_shader(JSContext *ctx, JSValue self, int argc, JSValue *argv) 
 static JSValue js_shader_effect(JSContext *ctx, JSValue self, int argc, JSValue *argv) {
     return gpu_call(ctx, "ShaderEffect", argc, argv);
 }
+static JSValue js_shader_transition(JSContext *ctx, JSValue self, int argc, JSValue *argv) {
+    return gpu_call(ctx, "ShaderTransition", argc, argv);
+}
 static JSValue js_screen_effect(JSContext *ctx, JSValue self, int argc, JSValue *argv) {
     return gpu_call(ctx, "ScreenEffect", argc, argv);
+}
+static JSValue js_screen_transition(JSContext *ctx, JSValue self, int argc, JSValue *argv) {
+    return gpu_call(ctx, "ScreenTransition", argc, argv);
 }
 static JSValue js_native_component(JSContext *ctx, JSValue self, int argc, JSValue *argv) {
     return gpu_call(ctx, "nativeComponent", argc, argv);

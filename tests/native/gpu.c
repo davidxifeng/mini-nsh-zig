@@ -19,7 +19,12 @@ static void ready(void *ptr, bool release) {
     else atomic_fetch_add(&token->frames, 1);
 }
 
-static bool readback;
+static bool readback, cleared;
+static void transition(void *ctx, uint32_t id, const void *io, const uint8_t *pixels,
+                       uint32_t w, uint32_t h, uint32_t stride) {
+    assert(id == 3 && !cleared);
+    if (!io && !pixels) cleared = true;
+}
 static uint32_t frames, width;
 static uint8_t red;
 static void present(void *ctx, uint32_t id, const void *io, const uint8_t *pixels,
@@ -79,6 +84,21 @@ int main(int argc, char **argv) {
         wait_frame(api, s, 2);
         api->remove(s, 1);
         assert(!api->tick(s, NULL, present, unexpected_event));
+        // The first value shows live children. A finite transition must
+        // clear its last frame once, then let the display link stop.
+        assert(SET(3, 1, "fn shade(uv:vec2f)->vec4f{return vec4f(nsh.progress);}"));
+        assert(SET(3, 2, "{\"role\":2}"));
+        api->resize(s, 3, 16, 12, 2, false);
+        wait_frame(api, s, 0);
+        float ms = 25;
+        cleared = false;
+        assert(api->set(s,3,10,(const char *)&ms,sizeof(ms)));
+        for (int i=0;i<1000 && !cleared;i++) {
+            api->tick(s,NULL,transition,unexpected_event);
+            usleep(2000);
+        }
+        assert(cleared && !api->tick(s,NULL,transition,unexpected_event));
+        api->remove(s,3);
         api->close(s);
         for (int i = 0; i < 1000 && !atomic_load(&token.released); ++i) usleep(1000);
         assert(atomic_load(&token.released));

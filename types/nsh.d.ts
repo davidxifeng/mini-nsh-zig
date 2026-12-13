@@ -1048,6 +1048,16 @@ declare module "nsh" {
   export interface ShaderEffectProps extends ViewProps, ScreenEffectProps {
     onReady?: () => void;
   }
+  export interface ShaderTransitionHostProps {
+    value?: string | number | boolean;
+    duration?: number;
+    fallback?: "fade" | "none";
+    maxSampleOffset?: number;
+  }
+  export interface ScreenTransitionProps extends ShaderHostProps, ShaderTransitionHostProps {
+    source?: string;
+  }
+  export interface ShaderTransitionProps extends ViewProps, ScreenTransitionProps {}
   export interface ShaderProps extends ViewProps, ShaderHostProps {
     source: string;
     /** Fraction of the device scale used for drawing, independent of layout. */
@@ -1487,7 +1497,9 @@ declare module "nsh" {
   export function Canvas(props: CanvasProps): JSX.Element;
   export function Shader(props: ShaderProps): JSX.Element;
   export function ShaderEffect(props: ShaderEffectProps): JSX.Element;
+  export function ShaderTransition(props: ShaderTransitionProps): JSX.Element;
   export function ScreenEffect(props: ScreenEffectProps): JSX.Element;
+  export function ScreenTransition(props: ScreenTransitionProps): JSX.Element;
   export function nativeComponent<P extends object = {}, E extends object = {}>(name: string, spec: NativeComponentSpec<P, E>): Component<NativeComponentProps<P, E>>;
   export function gpuView<P extends object = {}, E extends object = {}>(name: string, spec: NativeComponentSpec<P, E>): Component<GpuViewProps<P, E>>;
   export function shadersAvailable(): boolean;

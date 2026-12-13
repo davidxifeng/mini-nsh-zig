@@ -80,6 +80,7 @@ core/core-resource
 core/core-reveal
 core/core-select-all
 core/core-shader
+core/core-shader-effects
 core/core-templates
 core/module-url
 core/shaders-available

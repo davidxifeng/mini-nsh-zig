@@ -55,16 +55,25 @@ canvas => (function (create, spread, insert, effect, update, bindUniforms, signa
     return node;
   }
 
+  const fade = "fn shade(uv:vec2f)->vec4f{return mix(sample_from(uv),sample_to(uv),nsh.progress);}";
   function shaderSurface(props,role) {
-    const screen = role === 3;
-    const node = screen ? create() : host(props, ["source","uniforms","paused","progress","maxSampleOffset","onReady"]);
+    const screen = role >= 3, transition = role === 2 || role === 4;
+    const node = screen ? create() : host(props, ["source","uniforms","paused","progress","maxSampleOffset","onReady","value","duration","fallback"]);
     if (screen) spread(node,{style:{position:"absolute",width:0,height:0},pointerEvents:"none"});
     let version = 0, previous, config, source, reads, bound = false;
-    const ready = !screen && "onReady" in props ? (token,refused) => {
+    let shown;
+    const ready = role === 1 && "onReady" in props ? (token,refused) => {
       if (!refused && version === token) props.onReady?.();
     } : undefined;
     effect(()=>{
-      const next = props.source;
+      let next = props.source;
+      let duration = 0;
+      if (transition) {
+        const value = props.value;
+        if (shown != null && value !== shown) duration = props.duration ?? 300;
+        shown = value;
+        if (!next && props.fallback !== "none") next = fade;
+      }
       if (next != null && typeof next !== "string") throw TypeError("Expected WGSL source");
       if (!next) {
         if (source) {
@@ -80,7 +89,7 @@ canvas => (function (create, spread, insert, effect, update, bindUniforms, signa
         if (ready) update(node,1,next,++version,ready);
         else update(node,1,next);
         source = next;
-        reads = /\bsample_content\s*\(/.test(next);
+        reads = transition ? /\bsample_to\s*\(/.test(next) : /\bsample_content\s*\(/.test(next);
         config = previous = undefined;
       }
       const overflow = Number.isFinite(props.maxSampleOffset) ? Math.max(0,props.maxSampleOffset) : 0;
@@ -92,13 +101,16 @@ canvas => (function (create, spread, insert, effect, update, bindUniforms, signa
       const data = JSON.stringify({...values,role,overflow,paused:props.paused});
       if (data !== previous) update(node,2,data);
       previous = data;
+      if (duration > 0 && Number.isFinite(duration)) update(node,9,String(duration));
     });
     if (!screen) insert(node,props.children);
     return node;
   }
 
   function ShaderEffect(props) {return shaderSurface(props,1)}
+  function ShaderTransition(props) {return shaderSurface(props,2)}
   function ScreenEffect(props) {return shaderSurface(props,3)}
+  function ScreenTransition(props) {return shaderSurface(props,4)}
 
   function component(name, spec, native) {
     const api = native ? "nativeComponent" : "gpuView";
@@ -294,5 +306,5 @@ canvas => (function (create, spread, insert, effect, update, bindUniforms, signa
       Promise.resolve().then(() => { if (!disposed) props.onError?.({code:"ERR_ACCESS_DENIED",message:"Web view access denied"}); });
     return page(Object.create(null,descriptors));
   }
-  return {Video, WebView, ...canvas(host,spread,insert,effect,signal,draw,color,record,prototypes), Shader, ShaderEffect, ScreenEffect, gpuView, nativeComponent};
+  return {Video, WebView, ...canvas(host,spread,insert,effect,signal,draw,color,record,prototypes), Shader, ShaderEffect, ShaderTransition, ScreenEffect, ScreenTransition, gpuView, nativeComponent};
 })

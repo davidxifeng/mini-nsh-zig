@@ -16,7 +16,7 @@ use std::{
     collections::HashMap,
     ptr::null,
     sync::{Arc, OnceLock, Weak, mpsc},
-    time::Instant,
+    time::{Duration, Instant},
 };
 
 type Ready = extern "C" fn(Ptr, bool);
@@ -150,6 +150,9 @@ struct Fill {
     dirty: bool,
     samples: Vec<f32>,
     samples_dirty: bool,
+    start: Option<Duration>,
+    running: bool,
+    transition: bool,
     // Slot order follows the WGSL layout, not JS property order.
     nodes: Vec<u32>,
 }
@@ -237,9 +240,12 @@ impl Fill {
         let mut warnings = Vec::new();
         let role = match self.props.get("role").and_then(Value::as_u64) {
             Some(1) => ShaderRole::Effect,
+            Some(2) => ShaderRole::Transition,
             Some(3) => ShaderRole::Screen,
+            Some(4) => ShaderRole::ScreenTransition,
             _ => ShaderRole::Fill,
         };
+        self.transition = matches!(role, ShaderRole::Transition | ShaderRole::ScreenTransition);
         let num = |k: &str| {
             self.props
                 .get(k)
@@ -310,6 +316,8 @@ impl Surface {
             // A readback submitted before replacement must not count as
             // the first frame of the next source. Retire its queue without
             // tearing down the device, the worker or other mounted views.
+            fill.running = false;
+            fill.start = None;
             fill.view = ShaderView::default();
             fill.sync_size();
         }
@@ -327,7 +335,7 @@ impl Surface {
 
 unsafe extern "C" fn set(s: &mut Surface, id: u32, kind: u8, bytes: *const u8, len: usize) -> bool {
     let data = unsafe { std::slice::from_raw_parts(bytes, len) };
-    if kind == 7 {
+    if (7..=10).contains(&kind) {
         let Some(fill) = s.shaders.get_mut(&id) else {
             return false;
         };
@@ -335,7 +343,24 @@ unsafe extern "C" fn set(s: &mut Surface, id: u32, kind: u8, bytes: *const u8, l
             return false;
         };
         let Some(device) = device else { return true };
+        if kind == 10 {
+            let Ok(bytes) = data.try_into() else {
+                return false;
+            };
+            let Ok(duration) = Duration::try_from_secs_f32(f32::from_ne_bytes(bytes) / 1000.)
+            else {
+                return false;
+            };
+            fill.start = Some(duration);
+            return true;
+        }
+        if kind == 8 && fill.running && fill.view.set_input_from_frame(device, ShaderInput::From) {
+            return true;
+        }
         if data.is_empty() {
+            if kind == 8 {
+                return false;
+            }
             return true; // Host can now capture without redoing work during device startup.
         }
         if data.len() < 12 {
@@ -343,8 +368,12 @@ unsafe extern "C" fn set(s: &mut Surface, id: u32, kind: u8, bytes: *const u8, l
         }
         let word = |i: usize| u32::from_ne_bytes(data[i..i + 4].try_into().unwrap());
         let picture = (&data[12..], word(0), word(4), word(8));
-        fill.view
-            .set_input(device, ShaderInput::Content, Some(picture));
+        let input = match kind {
+            8 => ShaderInput::From,
+            9 => ShaderInput::To,
+            _ => ShaderInput::Content,
+        };
+        fill.view.set_input(device, input, Some(picture));
         return true;
     }
     if kind == 3 {
@@ -509,6 +538,21 @@ extern "C" fn tick(s: &mut Surface, ctx: Ptr, present: Present, emit: Event) -> 
                 }
             }
             fill.samples_dirty = false;
+        }
+        if fill.transition {
+            if let Some(duration) = fill.start.take() {
+                fill.view.start_transition(duration, now);
+                fill.running = true;
+            }
+            if !fill.running {
+                continue;
+            }
+            if !fill.view.transitioning(now) {
+                fill.running = false;
+                fill.view.set_input(device, ShaderInput::To, None);
+                present(ctx, id, null(), null(), 0, 0, 0);
+                continue;
+            }
         }
         if !fill.view.wants_frame() {
             continue;

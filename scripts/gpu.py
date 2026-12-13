@@ -98,6 +98,25 @@ with tempfile.TemporaryDirectory() as temp:
             # AppKit encodes the PNG using the current display profile.
             r,g,b = image.convert("RGB").getpixel((20, 20))
             assert g > 215 and g > max(r,b) + 90, (r,g,b)
+    transitions = repo / "tests/native/ShaderTransition.tsx"
+    transition_bc = root / "transition.nshbc"
+    run("--compile", transitions, "-o", transition_bc)
+    for mode, entry in [("--tsx", transitions), ("--bytecode", transition_bc)]:
+        sequence = subprocess.run([*app, "--headless", "--trace", mode, entry, "--viewport", "80x40",
+                                   "--expect-frame", "child 0 0 80 40", "--click", "10 10",
+                                   "--sample-gpu", "swap first live", "--click", "10 10",
+                                   "--sample-gpu", "swap again live", "--click", "10 10",
+                                   "--click", "10 10", "--sample-gpu", "root screen live"],
+                                  timeout=35, text=True, stderr=subprocess.PIPE)
+        rgb = re.findall(r"coverage=10000 .*rgb=(\d+),(\d+),(\d+)", sequence.stderr)
+        assert sequence.returncode == 0 and len(rgb) == 3, sequence.stderr
+        first, again, screen = [tuple(map(int, row)) for row in rgb]
+        # From red + to green. Interruption keeps the displayed red
+        # channel even though the previous child's own red was zero.
+        assert first[:2] == (255,255) and again[:2] == (255,0), rgb
+        assert screen[0]+screen[1] in range(254,257) and screen[2] == 0, rgb
+        assert sequence.stderr.count("gpu_transition=") == 3, sequence.stderr
+        assert sequence.stderr.count("gpu_picture=") == 5, sequence.stderr
     animated = repo / "tests/native/AnimatedShader.tsx"
     animated_bc = root / "animated.nshbc"
     run("--compile", animated, "-o", animated_bc)

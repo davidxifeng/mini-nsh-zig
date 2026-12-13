@@ -112,6 +112,9 @@ static void gpu_container(NshHostView *host) {
     CGFloat overflow;
     BOOL screen, reads, stale, covered;
     NSMutableData *picture;
+    BOOL transition, running;
+    float duration;
+    NSData *before;
 }
 @end
 @implementation NshGpuMount
@@ -138,10 +141,18 @@ static void gpu_cover(NshGpuMount *mount, BOOL hide) {
 }
 
 // No ancestry walks in apps without a shader reading child pixels.
-bool macos_gpu_reads(NshMacSurface *s) {
-    for (NSNumber *key in s->gpuViews)
-        if (s->gpuViews[key]->reads) return true;
-    return false;
+static BOOL gpu_reading(NshGpuMount *mount) {
+    return mount->reads && (!mount->transition || mount->running);
+}
+
+uint8_t macos_gpu_tracking(NshMacSurface *s) {
+    uint8_t mask = 0;
+    for (NSNumber *key in s->gpuViews) {
+        NshGpuMount *mount = s->gpuViews[key];
+        if (gpu_reading(mount)) mask |= 1;
+        if (mount->transition) mask |= 2;
+    }
+    return mask;
 }
 
 void macos_gpu_changed(NshMacSurface *s, uint32_t id) {
@@ -149,7 +160,7 @@ void macos_gpu_changed(NshMacSurface *s, uint32_t id) {
     if (!child) return;
     for (NSNumber *key in s->gpuViews) {
         NshGpuMount *mount = s->gpuViews[key];
-        if (!mount->reads || mount->stale || mount->view == child) continue;
+        if (!gpu_reading(mount) || mount->stale || mount->view == child) continue;
         if (mount->target && [child isDescendantOf:mount->target.gpuContent]) mount->stale = YES;
     }
 }
@@ -213,7 +224,9 @@ void macos_component_set(NshMacSurface *s, uint64_t generation, uint32_t node, u
         NSArray *config = [NSJSONSerialization JSONObjectWithData:[NSData dataWithBytesNoCopy:(void *)data
             length:len freeWhenDone:NO] options:0 error:nil];
         if (![config isKindOfClass:NSArray.class] || config.count != 3) return;
-        mount->screen = [config[0] intValue] == 3;
+        int role = [config[0] intValue];
+        mount->screen = role >= 3;
+        mount->transition = role == 2 || role == 4;
         mount->overflow = [config[1] doubleValue];
         mount->reads = [config[2] boolValue];
         mount->synced = NO;
@@ -285,6 +298,11 @@ static void gpu_present(void *ptr, uint32_t node, const void *io, const uint8_t 
         fprintf(stderr, "[trace] gpu_first_frame=%u width=%u height=%u\n", node, width, height);
     if (!pixels) {
         layer.contents = (__bridge id)io;
+        if (mount->transition && !io) {
+            mount->running = mount->stale = NO;
+            mount->picture = nil;
+            if (s->traceId) fprintf(stderr,"[trace] gpu_transition_done=%u\n",node);
+        }
         if (v.gpuEffect) gpu_cover(mount, io != NULL);
         gpu_ready(s, v);
         return;
@@ -334,24 +352,23 @@ static void gpu_display_tree(CALayer *layer) {
 
 // Only content-dependent effects need a bitmap. Reuse its storage and
 // skip both the layer walk and the upload on uniform-only frames.
-static BOOL gpu_capture(NshMacSurface *s, NshGpuMount *mount) {
-    NshHostView *target = mount->target;
-    CGFloat scale = mount->scale, pad = mount->overflow;
-    CGFloat boxW = mount->size.width + 2 * pad, boxH = mount->size.height + 2 * pad;
+static NSData *gpu_capture(NshMacSurface *s, NshGpuMount *mount, NshHostView *target, CGFloat scale) {
+    CGFloat pad = mount->overflow;
+    CGFloat boxW = NSWidth(target.bounds) + 2 * pad, boxH = NSHeight(target.bounds) + 2 * pad;
     scale = MIN(scale,4096.0 / MAX(boxW,boxH));
     CGFloat w = MAX(1,round(boxW * scale)), h = MAX(1,round(boxH * scale));
-    if (!(w <= 4096 && h <= 4096)) return YES;
+    if (!(w <= 4096 && h <= 4096)) return nil;
     uint32_t width = w, height = h, stride = width * 4;
     NSUInteger length = 12 + stride * height;
     if (mount->picture.length != length) mount->picture = [NSMutableData dataWithLength:length];
     uint32_t *words = mount->picture.mutableBytes;
-    if (!words) return YES;
+    if (!words) return nil;
     words[0] = width; words[1] = height; words[2] = stride;
     CGColorSpaceRef space = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
     CGContextRef c = CGBitmapContextCreate(words + 3, width, height, 8, stride, space,
         kCGImageAlphaPremultipliedLast | kCGBitmapByteOrder32Big);
     CGColorSpaceRelease(space);
-    if (!c) return YES;
+    if (!c) return nil;
     CGContextClearRect(c, CGRectMake(0,0,w,h));
     CGContextTranslateCTM(c,0,h);
     CGContextScaleCTM(c,scale,-scale);
@@ -373,8 +390,39 @@ static BOOL gpu_capture(NshMacSurface *s, NshGpuMount *mount) {
     if (mask) content.mask = mask;
     CGContextRelease(c);
     if (s->traceId) fprintf(stderr, "[trace] gpu_picture=%u width=%u height=%u\n",mount->view.nodeId,width,height);
+    return mount->picture;
+}
+
+// Called before applying *any* item in the changing batch. Children can
+// be updated or deleted before the transition value reaches the mount.
+void macos_gpu_transition(NshMacSurface *s, uint32_t id, float ms) {
+    NshGpuMount *mount = s->gpuViews[@(id)];
+    if (!mount || !mount->transition || !(ms > 0) || !isfinite(ms)) return;
+    NshHostView *v = mount->view;
+    NshHostView *target = mount->screen ? key_root(s,v.window) : v;
+    if (!gpu_visible(s,target) || v.isHiddenOrHasHiddenAncestor) return;
     NshGpuDriver *driver = mount->driver;
-    return driver->api->set(driver->context,mount->view.nodeId,7,(const char *)words,length);
+    if (mount->running && v.imageLayer.contents && driver->api->set(driver->context,id,8,"",0)) {
+        // Interrupt from the actual displayed frame, keeping a live
+        // IOSurface on the GPU instead of reading it back through AppKit.
+        mount->before = nil;
+    } else {
+        if (s->offscreen) {
+            [target layoutSubtreeIfNeeded];
+            [CATransaction flush];
+            [target displayIfNeeded];
+        }
+        [CATransaction begin];
+        [CATransaction setDisableActions:YES];
+        mount->before = gpu_capture(s,mount,target,v.window.backingScaleFactor);
+        mount->picture = nil;
+        [CATransaction commit];
+        if (!mount->before) return;
+    }
+    mount->duration = ms;
+    mount->stale = mount->reads;
+    mount->running = YES;
+    if (s->traceId) fprintf(stderr,"[trace] gpu_transition=%u duration_ms=%g\n",id,ms);
 }
 
 static BOOL gpu_tick(NshMacSurface *s) {
@@ -408,22 +456,33 @@ static BOOL gpu_tick(NshMacSurface *s) {
                 v.imageLayer.hidden = hidden;
                 gpu_cover(mount, !hidden && v.imageLayer.contents != nil);
                 v.imageLayer.frame = NSInsetRect(target.bounds,-mount->overflow,-mount->overflow);
-                mount->stale = mount->reads;
+                mount->stale = gpu_reading(mount);
                 if (s->offscreen) v.imageLayer.contents = nil;
             }
             if (v.imageLayer.contentsScale != scale) v.imageLayer.contentsScale = scale;
             NshGpuDriver *driver = mount->driver;
             driver->api->resize(driver->context, v.nodeId, size.width, size.height, scale, hidden);
         }
-        if (!hidden && mount->stale) {
+        if (!hidden && (mount->stale || mount->duration > 0)) {
             NshGpuDriver *driver = mount->driver;
             if (!driver->api->set(driver->context,v.nodeId,7,"",0)) {
                 pending = YES;
                 continue;
             }
             if (s->offscreen) v.imageLayer.contents = nil;
-            mount->stale = !gpu_capture(s,mount);
-            pending |= mount->stale;
+            if (mount->before) {
+                driver->api->set(driver->context,v.nodeId,8,mount->before.bytes,mount->before.length);
+                mount->before = nil;
+            }
+            if (mount->stale) {
+                NSData *pixels = gpu_capture(s,mount,target,scale);
+                if (pixels) driver->api->set(driver->context,v.nodeId,mount->transition ? 9 : 7,pixels.bytes,pixels.length);
+                mount->stale = NO;
+            }
+            if (mount->duration > 0) {
+                driver->api->set(driver->context,v.nodeId,10,(const char *)&mount->duration,sizeof(float));
+                mount->duration = 0;
+            }
         }
     }
     for (NSValue *key in s->gpuDrivers) {
@@ -456,7 +515,7 @@ bool macos_gpu_snapshot(NshMacSurface *s) {
     for (NshHostView *view in s->views.allValues) commit_scroll_bounds(view);
     [s->root_view layoutSubtreeIfNeeded];
     // Hidden windows do not automatically attach AppKit's sublayers.
-    if (macos_gpu_reads(s)) {
+    if (macos_gpu_tracking(s)) {
         [CATransaction flush];
         [s->root_view displayIfNeeded];
     }
@@ -470,7 +529,9 @@ bool macos_gpu_snapshot(NshMacSurface *s) {
         BOOL ready = YES;
         for (NSNumber *key in s->gpuViews) {
             NshHostView *v = s->views[key];
-            if (!s->gpuViews[key]->hidden && (s->gpuViews[key]->stale || !v.imageLayer.contents)) { ready = NO; break; }
+            NshGpuMount *mount = s->gpuViews[key];
+            if (mount->transition && !mount->running) continue;
+            if (!mount->hidden && (mount->stale || !v.imageLayer.contents)) { ready = NO; break; }
         }
         if (ready) break;
         if (CACurrentMediaTime() >= deadline) {
@@ -490,6 +551,7 @@ uint8_t macos_gpu_sample(NshMacSurface *s, uint32_t parent, uint8_t frames, bool
     if (!root) return 0;
     for (NSNumber *key in s->gpuViews) {
         NshHostView *view = s->views[key];
+        if (s->gpuViews[key]->transition && !s->gpuViews[key]->running) continue;
         if (!(view == root || [view isDescendantOf:root]) || !gpu_visible(s, s->gpuViews[key]->screen ? key_root(s,view.window) : view)) continue;
         if (target) return 2;
         target = view;
