@@ -557,6 +557,7 @@ pub fn main(init: std.process.Init) !void {
             defer channel.deinit();
             const runtime = try mini_nsh.js.quickjs.QuickJsRuntime.init(alloc, &eng.ui);
             defer runtime.deinit();
+            if (trace != null) runtime.traceNative();
             ui_test.attach(eng, runtime);
             runtime.dirs = dirs;
             runtime.channel.params = host_params;

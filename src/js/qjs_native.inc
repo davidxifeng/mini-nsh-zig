@@ -7,6 +7,7 @@ typedef struct {
     const MiniExport *desc;
     JSValue proto;
     void *adapter;
+    size_t created, dropped, peak;
 } MiniType;
 typedef struct MiniRef MiniRef;
 struct MiniSet {
@@ -22,6 +23,17 @@ typedef struct {
     const MiniPlugin *plugin;
     void *instance;
 } MiniObject;
+
+// Keep the ordinary wrapper and its GC callbacks unchanged. Traced classes
+// also retain the VM-local descriptor until JS_FreeRuntime has finalized them.
+typedef struct {
+    MiniObject object;
+    MiniType *type;
+} TracedObject;
+
+void qjs_rt_trace_native(NshQjsRuntime *rt) {
+    rt->trace_native = true;
+}
 
 static const MiniPlugin **plugins;
 static size_t plugin_count;
@@ -188,6 +200,14 @@ static void native_finalizer(JSRuntime *vm, JSValue value) {
     }
 }
 
+static void native_traced_finalizer(JSRuntime *vm, JSValue value) {
+    TracedObject *handle = JS_GetOpaque(value, JS_GetClassID(value));
+    if (!handle) return;
+    MiniType *type = handle->type;
+    native_finalizer(vm, value);
+    type->dropped++;
+}
+
 static void *native_instance(MiniSet *set, JSValue value) {
     MiniObject *object = JS_GetOpaque(value, get_rt(set->ctx)->native_class_id);
     return object && object->plugin == set->plugin ? object->instance : NULL;
@@ -200,9 +220,15 @@ static JSValue native_wrap(MiniSet *set, const char *name, size_t len, void *ins
         if (type->desc->kind != 1 || strlen(type->desc->name) != len || memcmp(type->desc->name, name, len)) continue;
         JSValue obj = JS_NewObjectProtoClass(ctx, type->proto, get_rt(ctx)->native_class_id);
         if (JS_IsException(obj)) break;
-        MiniObject *handle = js_malloc(ctx, sizeof(*handle));
+        bool trace = get_rt(ctx)->trace_native;
+        MiniObject *handle = js_malloc(ctx, trace ? sizeof(TracedObject) : sizeof(*handle));
         if (!handle) { JS_FreeValue(ctx, obj); break; }
         *handle = (MiniObject){set->plugin, instance};
+        if (trace) {
+            ((TracedObject *)handle)->type = type;
+            size_t live = ++type->created - type->dropped;
+            if (live > type->peak) type->peak = live;
+        }
         JS_SetOpaque(obj, handle);
         return obj;
     }
@@ -481,6 +507,7 @@ static JSValue native_values(JSContext *ctx, const MiniPlugin *p) {
     if (!rt->native_class_id) {
         JS_NewClassID(rt->js_rt, &rt->native_class_id);
         JSClassDef def = {.class_name = "NativeInstance", .finalizer = native_finalizer, .gc_mark = native_mark};
+        if (rt->trace_native) def.finalizer = native_traced_finalizer;
         if (JS_NewClass(rt->js_rt, rt->native_class_id, &def) < 0) return JS_ThrowOutOfMemory(ctx);
     }
     MiniSet *s = calloc(1, sizeof(*s) + sizeof(MiniType) * p->count);
@@ -501,7 +528,7 @@ static JSValue native_values(JSContext *ctx, const MiniPlugin *p) {
     s->values = JS_NewObjectProto(ctx, JS_NULL);
     if (JS_IsException(s->values)) goto fail;
     for (size_t i = 0; i < p->count; ++i) {
-        s->types[i] = (MiniType){s, &p->exports[i], p->exports[i].kind == 1 ? JS_NewObject(ctx) : JS_UNDEFINED, NULL};
+        s->types[i] = (MiniType){s, &p->exports[i], p->exports[i].kind == 1 ? JS_NewObject(ctx) : JS_UNDEFINED, NULL, 0, 0, 0};
         if (JS_IsException(s->types[i].proto)) goto fail;
     }
     for (size_t i = 0; i < p->count; ++i) {

@@ -2404,9 +2404,16 @@ uint32_t macos_test_hit(NshMacSurface *surface, uint32_t id, float x, float y) {
 }
 
 uint8_t macos_finish_test(NshMacSurface* surface, const char* screenshot_path) {
-    if (!surface || !surface->offscreen || (surface->views.count <= 1 && !surface->errorOverlay)) return 0;
+    if (!surface || !surface->offscreen) return 0;
+    if (surface->views.count <= 1 && !surface->errorOverlay) {
+        fprintf(stderr, "[offscreen] no mounted content\n");
+        return 0;
+    }
     @autoreleasepool {
-        if (!macos_gpu_snapshot(surface)) return 0;
+        if (!macos_gpu_snapshot(surface)) {
+            fprintf(stderr, "[offscreen] GPU snapshot failed\n");
+            return 0;
+        }
         if (screenshot_path) {
             const BOOL trace = surface->traceId != 0;
             CFTimeInterval start = trace ? CACurrentMediaTime() : 0;
@@ -2432,11 +2439,20 @@ uint8_t macos_finish_test(NshMacSurface* surface, const char* screenshot_path) {
         for (NshScene *scene in surface->shell.scenes.allValues) {
             NSWindow *panel = scene.window;
             if (panel.visible || panel.mainWindow || panel.keyWindow || !panel.ignoresMouseEvents ||
-                !(panel.styleMask & NSWindowStyleMaskNonactivatingPanel)) return 0;
+                !(panel.styleMask & NSWindowStyleMaskNonactivatingPanel)) {
+                fprintf(stderr, "[offscreen] secondary panel is visible or can take input\n");
+                return 0;
+            }
         }
-        return NSApp.activationPolicy == NSApplicationActivationPolicyProhibited &&
-               !NSApp.active && !NSApp.keyWindow && !surface->window.visible &&
-               !surface->window.keyWindow && !surface->window.mainWindow;
+        if (NSApp.activationPolicy != NSApplicationActivationPolicyProhibited ||
+            NSApp.active || NSApp.keyWindow || surface->window.visible ||
+            surface->window.keyWindow || surface->window.mainWindow) {
+            fprintf(stderr, "[offscreen] policy=%ld active=%d appKey=%d visible=%d key=%d main=%d\n",
+                    (long)NSApp.activationPolicy, NSApp.active, NSApp.keyWindow != nil,
+                    surface->window.visible, surface->window.keyWindow, surface->window.mainWindow);
+            return 0;
+        }
+        return 1;
     }
 }
 

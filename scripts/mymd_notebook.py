@@ -27,6 +27,27 @@ class Target:
     def run(self, root, *steps):
         subprocess.run([*self.command(root), *steps], check=True, timeout=45, **self.options(root))
 
+    def settings_trace(self, root, *steps):
+        result = subprocess.run([*self.command(root), "--trace", *steps], timeout=45, text=True,
+                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, **self.options(root))
+        for line in result.stdout.splitlines():
+            if not line.startswith("[trace]") or "native_class=" in line or "child_disposed" in line:
+                print(line)
+        result.check_returncode()
+        check_vaults(result.stdout, 2)
+        assert result.stdout.count("[trace] child_disposed pending=0 queued=0 open=false") == 1
+
+
+def check_vaults(output, count):
+    handles = [line for line in output.splitlines() if "native_class=stoatmd/native.Vault " in line]
+    assert len(handles) == count, handles
+    for line in handles:
+        counts = dict(field.split("=") for field in line.split()[2:])
+        assert int(counts["created"]) > 0 and counts["created"] == counts["dropped"], line
+        # One long-lived vault plus the temporary reader preference handle.
+        assert 1 <= int(counts["peak"]) <= 2, line
+    assert "leaked" not in output and "[QuickJS timer error]" not in output
+
 
 def failed_save(root, target):
     """Force an atomic save to fail, then retry without replacing the editor."""
@@ -192,7 +213,9 @@ def paired_settings(root, target):
     child = ["--switch-engine", "child", "--await-native", "5000"]
     parent = ["--switch-engine", "main", "--advance-ms", "55", "--await-native", "5000"]
     mono = ["--expect-menu", '{"path":["View","Document colors","Monochrome"],"checked":true}']
-    target.run(root, *ready, *choose, *child,
+    dismiss = ["--key", "escape", *child, "--expect-no-id", "settings-window", *parent]
+    cycle = [*choose, *child, "--expect-id", "settings-window", "--expect-no-id", "ui-font-size", *dismiss]
+    target.settings_trace(root, *ready, *choose, *child,
         "--expect-id", "settings-window", "--expect-style", 'text:"Monochrome" fontBold false',
         "--press-id", "render-mode-monochrome", "--press-id", "settings-tab-font",
         "--press-id", "ui-font-size-inc", *parent, *mono,
@@ -202,10 +225,11 @@ def paired_settings(root, target):
         *child, "--expect-style", 'text:"Monochrome" fontBold false',
         "--press-id", "settings-tab-font", "--key", "escape", *child, "--expect-no-id", "settings-window",
         *parent, *choose, *child, "--expect-id", "settings-window", "--expect-no-id", "ui-font-size",
-        "--press-id", "render-mode-monochrome", *parent, *mono, *child)
+        "--press-id", "render-mode-monochrome", *parent, *mono, *child, *dismiss, *cycle, *cycle)
     saved = json.loads(prefs.read_text())
     assert saved["prefs.uiFontSize"] == "15" and saved["prefs.renderMode"] == "monochrome"
-    target.run(root, *ready, *mono, *choose, *child,
+    # Also tear down with the child open. The owner's cleanup must close it.
+    target.settings_trace(root, *ready, *mono, *choose, *child,
         "--expect-style", 'text:"Monochrome" fontBold true',
         "--press-id", "settings-tab-font", "--expect-id", "ui-font-size", "--expect-text", "15")
 

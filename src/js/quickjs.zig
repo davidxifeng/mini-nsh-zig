@@ -676,6 +676,7 @@ extern fn qjs_rt_menu(rt: *NshQjsRuntime, popup: bool, tag: u32) void;
 extern fn qjs_rt_drain_jobs(rt: *NshQjsRuntime) void;
 extern fn qjs_http_pending(rt: *NshQjsRuntime) bool;
 extern fn qjs_http_poll(rt: *NshQjsRuntime, id: u64) bool;
+extern fn qjs_rt_trace_native(rt: *NshQjsRuntime) void;
 extern fn qjs_rt_destroy(rt: *NshQjsRuntime) void;
 extern fn qjs_rt_eval_module(
     rt: *NshQjsRuntime,
@@ -861,6 +862,10 @@ pub const QuickJsRuntime = struct {
         self.core.scroll_event = .{ .ptr = self, .queue = queueScroll };
         self.core.list_edge = .{ .ptr = self, .queue = queueEdge };
         return self;
+    }
+
+    pub fn traceNative(self: *QuickJsRuntime) void {
+        qjs_rt_trace_native(self.qjs);
     }
 
     pub fn deinit(self: *QuickJsRuntime) void {

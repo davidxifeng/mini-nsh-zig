@@ -51,6 +51,7 @@ fn load(c: *Launch, e: *core.engine.Engine, input: Input) anyerror!?*anyopaque {
     e.assertEngineThread();
     const qjs = try Runtime.init(c.alloc, &e.ui);
     errdefer qjs.deinit();
+    if (e.trace != null) qjs.traceNative();
     qjs.isolated = c.isolated;
     qjs.dirs = c.dirs;
     qjs.channel.params = c.host_params;

@@ -38,6 +38,7 @@ const Instance = struct {
         const rt = try Runtime.init(alloc, &engine.ui);
         errdefer rt.deinit();
         errdefer surface.desktop.drain();
+        if (main.engine.trace != null) rt.traceNative();
         ui.attach(engine, rt);
         rt.dirs = main.runtime.dirs;
         rt.storage = main.runtime.storage;
@@ -101,5 +102,13 @@ pub fn run(plan: ui.Plan, engine: *Engine, surface: *Surface, runtime: *Runtime,
     try surface.finishTest(plan.screenshot);
     engine.graph.disposeOwner(0);
     try runtime.checkCallbacks();
-    std.debug.print("[offscreen] engines={d} steps={d} passed\n", .{ @as(usize, if (child == null) 1 else 2), steps.len });
+    const count: usize = if (child == null) 1 else 2;
+    if (child) |c| {
+        c.destroy(channel);
+        child = null;
+        if (channel.port != null or channel.pending.count() != 0 or channel.queue.items.len != 0)
+            return error.ChildWindowNotDrained;
+        if (engine.trace != null) std.debug.print("[trace] child_disposed pending=0 queued=0 open={}\n", .{channel.open});
+    }
+    std.debug.print("[offscreen] engines={d} steps={d} passed\n", .{ count, steps.len });
 }

@@ -71,6 +71,7 @@ struct NshQjsRuntime {
     uint64_t http_wake;
     JSValue http_api, http_handler;
     MiniSet *native_sets;
+    bool trace_native;
     JSClassID native_class_id;
     JSClassID hash_class_id;
     JSClassID signal_class_id;
@@ -3310,6 +3311,15 @@ void qjs_rt_destroy(NshQjsRuntime* rt) {
     JS_FreeRuntime(rt->js_rt);
     while (rt->native_sets) {
         MiniSet *next = rt->native_sets->next;
+        if (rt->trace_native) {
+            const MiniSet *set = rt->native_sets;
+            for (size_t i = 0; i < set->plugin->count; ++i) {
+                const MiniType *type = &set->types[i];
+                if (type->created)
+                    fprintf(stderr, "[trace] native_class=%s.%s created=%zu dropped=%zu peak=%zu\n",
+                            set->plugin->specifier, type->desc->name, type->created, type->dropped, type->peak);
+            }
+        }
         if (rt->native_sets->context)
             rt->native_sets->plugin->close_context(rt->native_sets->context);
         free(rt->native_sets);
