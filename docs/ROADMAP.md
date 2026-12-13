@@ -2,7 +2,7 @@
 
 Build a Zig-first implementation of Native Shell for macOS. The first product milestone is the ability to **develop, debug, run and package Sakura, LivLiv Studio and mymd** from their original TSX and declared native extensions. The longer-term goal is compatibility across the macOS framework, including capabilities those three applications never use. Web and iOS backend work is deferred. A WebView hosted by macOS is in scope.
 
-**M0 and M1 are complete.** See the [M0 baseline](MACOS_PORTING.md#m0-results) and [M1 acceptance report](MACOS_PORTING.md#m1-results). M2 has not started. Each milestone below can be assigned and reviewed independently. [Porting and verification](MACOS_PORTING.md) defines how to select an issue, compare implementations and count results. [Application evidence](MACOS_PARITY.md) has the workflows, limitations and reproduction commands. The [import audit](UPSTREAM_IMPORTS.md) measures names and linking.
+**M0, M1 and the framework work for M2.1 are complete.** See the [M0 baseline](MACOS_PORTING.md#m0-results), [M1 report](MACOS_PORTING.md#m1-results) and [M2.1 acceptance](MACOS_PORTING.md#m21-results). Original mymd remains blocked by two draft-loss paths. The temporary guard passed both runtime checks. M2.2 has not started. Each milestone below can be assigned and reviewed independently. [Porting and verification](MACOS_PORTING.md) defines how to select an issue, compare implementations and count results. [Application evidence](MACOS_PARITY.md) has the workflows, limitations and reproduction commands. The [import audit](UPSTREAM_IMPORTS.md) measures names and linking.
 
 ## Milestones
 
@@ -23,13 +23,15 @@ First establish one short smoke test for each app. Then work in the following or
 
 | Order | Exercise through the original entry | Required independent observation |
 | --- | --- | --- |
-| 1. mymd | Open a vault, compose Unicode text, edit Markdown and preview, handle external edits, save conflicts and write failures, switch notes, reopen settings, close and quit during a pending edit. | Compare file bytes and the restored note in a fresh process. An error must preserve the recoverable draft. Check that each settings window and watcher is disposed. |
-| 2. Sakura | Restore a conversation, search, stream and cancel a response, reload during pending work, open Quick Ask, hide, reopen and quit from the tray. Exercise voice clients on loopback and overlap avatar loads. | Read SQLite independently, check cancellation and listener cleanup, compare selected model to the displayed frame, and verify termination rather than only tray disappearance. |
-| 3. LivLiv Studio | Load and replace a model, orbit, drag, pause, resume and open and close the desktop pet. Repeat after a failed load and reload. | Check paused Metal frames, camera and input state, stale completions, released surfaces and memory over repeated cycles. Reuse the model tests from Sakura. |
+| M2.1 mymd | Open a vault, compose Unicode text, edit Markdown and preview, handle external edits, save conflicts and write failures, switch notes, reopen settings, close and quit during a pending edit. | Compare file bytes and the restored note in a fresh process. An error must preserve the recoverable draft. Check that each settings window and watcher is disposed. |
+| M2.2 Sakura | Restore a conversation, search, stream and cancel a response, reload during pending work, open Quick Ask, hide, reopen and quit from the tray. Exercise voice clients on loopback and overlap avatar loads. | Read SQLite independently, check cancellation and listener cleanup, compare selected model to the displayed frame, and verify termination rather than only tray disappearance. |
+| M2.3 LivLiv Studio | Load and replace a model, orbit, drag, pause, resume and open and close the desktop pet. Repeat after a failed load and reload. | Check paused Metal frames, camera and input state, stale completions, released surfaces and memory over repeated cycles. Reuse the model tests from Sakura. |
 
 For each app, check strict types, compile and link its entry, edit a dependency, recover from a broken edit, and rerun its critical path from source, detached bytecode and a relocated development bundle without access to staged sources. Track clean setup and build commands as part of this milestone. No hand-editing generated code or app-specific branches in the runtime.
 
 A framework milestone can close with an independently reproduced app defect documented against both runtimes. The affected product workflow stays open until it passes with the unmodified app.
+
+M2.1 retains the [original data-safety matrix](MACOS_PARITY.md#mymd-data-safety) as a product gate. All 22 notebook and reload checks pass. The 30 failures in the full 52-check run are repeated instances of two app defects. A failed save permits note replacement. Closing or quitting bypasses a pending save. Rerun without `--with-fix` after the app changes.
 
 The existing [mymd quit](MACOS_PARITY.md#mymd-quit-requests), [Sakura tray](MACOS_PARITY.md#macos-menu-bar-tray-and-application-lifecycle) and [avatar selection](MACOS_PARITY.md#overlapping-sakura-avatar-selections) probes are starting points for attribution. Compare the original app on both runtimes before assigning a cause. Keep temporary fixes as separate experiments.
 

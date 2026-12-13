@@ -2,6 +2,68 @@
 
 The [roadmap](ROADMAP.md) sets the order. Use the same application input and user action to compare an observable result with a pinned Native Shell checkout. Keep the reference checkout and the application checkouts read-only. M0 covers isolated replay and per-project checks. M1 accounts for every step of the two Mac scripts. Full domain application runs remain part of M3.
 
+## M2.1 results
+
+**M2.1 passed framework acceptance. Original mymd still loses drafts.** The [application matrix](MACOS_PARITY.md#mymd-data-safety) runs the original entry, real Rust Vault and independent main and settings engines in private homes. The proposed application changes are a separate opt-in experiment. No change was made to mymd or Native Shell. The primary product risk remains unsaved work leaving the editor.
+
+Measured on 2026-12-13 with mymd `aca9c9f`, the entry SHA-256 prefix `8bbca13365ce` and the trusted adapter `5be31be94445`. The two Zig runs used the same ReleaseFast binary `5da841f7ea80`. The proposed patch digest was `b37b02ad9539` on both runtimes.
+
+| Application | Source | Detached NSHB | Moved .app | Total |
+| --- | ---: | ---: | ---: | ---: |
+| Original | 8/18 | 7/17 | 7/17 | **22/52** |
+| Temporary guard | 18/18 | 17/17 | 17/17 | **52/52** |
+
+Only source can rebuild a dependency, so its denominator includes one additional check. The original notebook and reload subset passed **22/22**. The full original command correctly returned 1. For every failed case, Python checked the bytes on disk and the persisted note selection. The cases count executions, including three forms of the same app.
+
+| Check | Independent observation |
+| --- | --- |
+| Composition, Markdown and preview | Commit marked text, retain combining accents, render split preview, compare UTF-8 bytes and restore the Unicode filename with a newer sibling present. |
+| External edits and conflicts | Check clean reload and both answers to the conflict dialog. A competing write immediately after a local save must trigger conflict on the next local save even when mymd filters its own watcher events. |
+| Failed and interrupted writes | Remove directory write permission, check the error, editor and original bytes and restore permission for same-session retry. Limit the child to 4096-byte files to interrupt a staging write inside a multibyte sequence. Check that an orphaned staging file stays separate. |
+| Busy switch | While the first save awaits acknowledgement, edit again and select another note. Verify both files and reopen the selected note and the previous draft in a fresh process. |
+| Settings and teardown | Four open/close cycles and a fresh process ending with settings open. The child reused its engine, reset tab state and persisted the font and palette. Its four-cycle run created and dropped 11 Vault handles with one live at peak. The main VM created and dropped two with a peak of two. No pending or queued child requests survived. |
+| Source reload | Edit `src/ui/readerWidth.ts`. Observe the actual error overlay after syntax failure and confirm the edit reaches disk. Reject a throwing dependency without replacing the previous editor. Observe an external write in that editor. Accept two repaired builds, clearing the overlay, and observe another write between them. Generations 0, 2 and 3 each released both Vault handles. |
+
+The two product defects explain ten failing cases per loader.
+
+1. After the local write fails, `doSave` records the error but `flushSave` never communicates failure. `openNote` replaces the dirty editor and persists `other.md`. The original bytes are intact but the new draft is inaccessible.
+2. No main-window close guard or quit handler flushes the pending save. Three routes (window close, ordinary quit, system quit) each cover three states. At 200 ms the note still has the old bytes. During an outstanding save only the earlier edit reaches disk. With writes denied the request proceeds instead of keeping the editor available.
+
+The application pins nsh 0.9.0. Compare its actual test runner (`24aaed6`) with the pinned gallery checkout (`e6c09eac4`) separately. The [comparison](MACOS_PARITY.md#native-shell-comparison) checks a normal autosave first, then a close with pending changes, a close with writes denied, a failed switch and a quit notification. Pause the test clock before typing. Merely enabling a manual clock allows animation settling to advance the timer past autosave. The original passed autosave, failed both close checks and the switch, and received the quit notification without terminating. The last observation does not decide OS termination. With the patch all five outcomes passed. Busy writes and system termination were injected on Zig. The three directly matched failures and the missing guard establish the application cause. The Rust headless driver did not exercise a real system quit.
+
+The [experimental patch](patches/mymd-quit-save.patch) checks for a clean document after flushing, waits for an in-progress save and preserves explicit conflict reload. A failed quit cancels the request. Retrying after permission repair saves the exact draft without restarting. The Zig runtime leaves application save policy, conflict decisions and debounce timing with the app. Normal native wrappers retain their size. Trace adds per-class high-water marks and reports completed drops only after the VM finalizers run.
+
+### Regression checks
+
+`mise exec -- zig build`, `mise exec -- zig build test` (122/122) and `MYMD_PLUGIN="$plugin" NSH_ROOT=../native-shell mise exec -- scripts/ci.sh` passed. CI repeated the 22 original notebook checks and both Mac replay loaders. The Mac result was unchanged at 36 passed executions and 16 blocked executions across 26 cases. Each loader reached 100 assertions and left 96 unreached. On `e160b3b`, all 15 existing application checks plus the shared resource fixture passed. The mymd entry had 46/46 files parsed, 86 modules, zero binding errors and no strict TypeScript errors or warnings. The temporary application copy also had zero strict diagnostics. The original native callback and application suites passed, including the two-engine rejection and recovery fixture. The independent upstream import check remained 143/253 overall and 18/26 on macOS. Only existing regression checks ran for Sakura and LivLiv.
+
+An early concurrent run reported one `OffscreenRenderFailed` during a fresh launch. The original check did not identify the predicate. The host now reports separate missing-content, GPU snapshot, panel and activation failures without relaxing any condition. Serial matrix runs did not reproduce it. Treat the cause as unknown.
+
+### M2.1 performance
+
+Compare M1 `fdb63b362802` to M2.1 `5da841f7ea80` on the same Mac with ReleaseFast. Alternate the order in each pair and discard one warmup per binary per series. Wall-clock results varied substantially. Keep the small median increases visible without inferring a consistent speedup or slowdown.
+
+| Offscreen metric | First series, M1 → M2.1 | Repeat | Longer repeat |
+| --- | ---: | ---: | ---: |
+| Original mymd threaded startup, median ms | 70.04 → 88.14 | 69.95 → 71.89 | 68.50 → 71.12 |
+| Decorated Markdown fixture, median initial mount ms | 235.84 → 187.25 | 324.21 → 379.93 | 240.24 → 239.78 |
+| Heading edit, median dispatch ms | 19.11 → 14.18 | 22.47 → 21.55 | 19.41 → 18.81 |
+| Heading edit, median mount ms | 12.82 → 10.78 | 14.75 → 13.87 | 13.80 → 14.19 |
+| Two-engine archive fixture, median peak RSS in MiB | 78.0 → 78.2 | 77.8 → 78.1 | — |
+
+- Use `measure` in [bench_bundles.py](../scripts/bench_bundles.py) for `StoatMD` with a fixed archive and adapter, a new private vault per launch, and each CLI binary in turn. The 10, 10 and 30 measured pairs mounted 288 initial items every time, with tracing off. In the last series M2.1 was slower in 16/30 pairs. The nearest-rank p95 was 126.56 → 91.74 ms. This measures time to the first nonempty mount. It excludes presentation and completion of later asynchronous reads.
+- Run `scripts/bench_editor.py --mymd ../mymd` with `--baseline`, `--bin` and `--runs` set to 7, 7 and 14. The fixture uses the app's original decorations and synthetic input with trace enabled. Run `scripts/bench_archive.py "$plugin"` with the same two binaries twice for seven pairs each. Peak RSS is for that synthetic two-window archive. Neither benchmark measures retained OS watcher memory or interactive frames.
+
+### Reproduce M2.1
+
+Run [verification](#verification-cadence), the [app matrix](../README.md#macos-application-checks) and the [reference runner](MACOS_PARITY.md#native-shell-comparison). Set `MYMD_PLUGIN` to the trusted adapter path for CI to include the original `--notebook` subset. Run the complete original and `--with-fix` reports separately. The complete original returns nonzero until the product fixes land. The normal CI gate includes a threaded editor input check and rejects `--watch-editor` without `--watch`.
+
+Do not infer protection against an abrupt process kill, power loss, equal-millisecond external writes or replacement of a dirty editor by a successful developer reload. The test saves before accepting a replacement. A foreign write during mymd's four-second self-write filter can go unnoticed in a clean editor. The conflict check covers the next local write. Immediate refresh remains unverified in that interval. Physical IME candidate interaction, system logout and interactive presentation remain unverified.
+
+### Recommended next assignment
+
+M2.2 is still pending. Start Sakura with a disposable SQLite database and deterministic loopback service. Compare a completed response to cancellation after the first chunk, then a rejected reload with a request outstanding. Observe the database from another connection and count active callbacks before adding Quick Ask, tray hide/reopen and actual process termination. Test voice on loopback and overlapping avatar loads after cancellation and window ownership are reliable. Carry the original mymd checks forward and keep any app-only fix separate.
+
 ## M1 results
 
 Verified on 2026-12-13 with Zig project `b4050bc`, Zig 0.17.1, Python 3.14.3 and macOS 27.0.1 on arm64. The reference remains Native Shell `e6c09eac4`. Both domain directories, application revisions and adapter hashes match M0.
@@ -76,10 +138,6 @@ python3 scripts/macos_replay.py --case macos/mod-standard-system --json .cache/s
 ```
 
 Use `--compare` with a previous JSON file to separate verdict changes from input changes. Update the blocker list only after reviewing the new behavior and its tests. The acceptance matrix and the [source import audit](UPSTREAM_IMPORTS.md) measure different things.
-
-### Next milestone
-
-Start [M2](ROADMAP.md#application-acceptance) with a private vault opened by the original mymd entry. Verify bytes and recoverable drafts independently after a save conflict, write failure, reload or pending quit. Carry those checks into Sakura's stream cancellation, window and tray lifecycle, then LivLiv's model replacement and Metal surface disposal. Repeat each workflow with relocated bundles and detached archives. Record application and framework failures separately.
 
 ## M0 results
 
