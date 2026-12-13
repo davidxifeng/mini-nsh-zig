@@ -1,8 +1,7 @@
-"""Replay Native Shell macOS cases in isolated, windowless VMs.
+"""Run the original Native Shell macOS galleries or individual cases.
 
-Like compat.sh's run_reference/run_case, mount a single case and pass its steps
-to the native UI test driver. Keep the project intact for TSX, then remove it
-before loading NSHB. This suite never dispatches OS input or runs the gallery.
+Both modes stage the whole domain, keep its inputs intact for TSX and
+delete the project before starting the detached NSHB process.
 """
 import argparse
 from collections import Counter
@@ -26,35 +25,17 @@ FOCUS = ("desktop/home-dir-access", "macos/mod-keymap-pass", "macos/mod-keymap-f
 INTERACTION = ("macos/base-select-cover", "desktop/tray-click")
 WINDOW_PROPS = ("macos/desktop-props", "desktop/window-props")
 LINKED = PILOT + FOCUS + INTERACTION + WINDOW_PROPS + ("macos/material-composition", "macos/mod-access-denied")
-LINKED += ("macos/mod-standard-system",)
-LINKED += ("macos/mod-standard-files",)
-LINKED += ("desktop/link-hover",)
-LINKED += ("desktop/scrollbar-hover",)
-LINKED += ("macos/base-split-view-widths",)
-LINKED += ("macos/base-dock",)
-LINKED += ("macos/web-send-input",)
+LINKED += ("macos/mod-standard-system", "macos/mod-standard-files", "desktop/link-hover",
+           "desktop/scrollbar-hover", "macos/base-split-view-widths", "macos/base-dock", "macos/web-send-input")
 LOADERS = ("tsx", "bytecode")
 ASSERTIONS = ("expect", "absent", "frame", "prop", "noprop", "style", "nostyle", "log")
 
-# Pin first diagnostics independently of the checker. Unsupported modules
-# stop the resolver before it can enumerate any exports from that module.
-BLOCKERS = {
-}
-
-
-def known_blocker(key, check):
-    if key not in BLOCKERS or check["ok"]:
-        return False
-    module, names = BLOCKERS[key]
-    source = key.split("/")[1] + ".tsx"
-    if names:
-        first = f"[imports] {source}: missing export '{names[0]}' from '{module}'"
-        reason = "error: InvalidImports"
-    else:
-        first = f"[imports] Cannot resolve '{module}' from '{source}'"
-        reason = "error: UnsupportedModule"
-    return (check["reason"] == reason and check["detail"] == first and
-            check["missing"] == [f"{module}.{name}" for name in names])
+def gallery(domain, suite):
+    steps = []
+    for name, case in suite["cases"].items():
+        steps.append(dict(line=case["tap_line"], text="tap id:case-" + name))
+        steps.extend(case["steps"])
+    return dict(id=domain + "/App", source="App.tsx", steps=steps, tap_line=steps[0]["line"])
 
 
 def isolate_imports(binary, path):
@@ -165,10 +146,10 @@ def outcome(row, result):
                                 else step["text"].partition(" ")[2])
 
 
-def replay(binary, domain, suite, case, loaders):
+def replay(binary, domain, suite, case, loaders, full=False):
     rows = []
     for loader in loaders:
-        rows.append(dict(id=case["id"], loader=loader, mode="isolated", status="blocked",
+        rows.append(dict(id=case["id"], loader=loader, mode="gallery" if full else "isolated", status="blocked",
                          source_sha256=suite["files_sha256"][case["source"]],
                          manifest_sha256=suite["files_sha256"]["nsh.json"],
                          steps=[dict(s, assertion=s["text"].partition(" ")[0] in ASSERTIONS,
@@ -180,12 +161,9 @@ def replay(binary, domain, suite, case, loaders):
         source = domain / case["source"]
         check = inspect_imports(binary, source)
         if not check["ok"]:
-            probes = isolate_imports(binary, source)
-            failures = [p for p in probes if not p["ok"]]
-            known = (known_blocker(case["id"], check) and len(failures) == 1 and
-                     known_blocker(case["id"], failures[0]))
+            probes = [] if full else isolate_imports(binary, source)
             for row in rows:
-                row.update(layer="link", viewport=size, known_blocker=known,
+                row.update(layer="link", viewport=size,
                            first_line=case["tap_line"], reason=check["reason"], diagnostic=check["detail"],
                            missing=check["missing"], import_probes=probes)
             return rows
@@ -207,14 +185,20 @@ def replay(binary, domain, suite, case, loaders):
         work = Path(tmp).resolve()
         staged = work / "project"
         shutil.copytree(domain, staged)
-        entry = staged / "Pilot.tsx"
-        if entry.exists():
-            raise ValueError(f"reserved pilot entry exists in {domain}")
-        # Keep the domain's main window and the original, possibly anonymous,
-        # default export. Only the gallery selector is replaced.
-        entry.write_text('import { mount } from "nsh";\nimport { Window } from "nsh/desktop";\n'
-                         f'import Subject from "./{Path(case["source"]).stem}";\n'
-                         'mount(() => <Window id="main"><Subject /></Window>);\n')
+        if full:
+            entry = staged / "App.tsx"
+            for name, digest in suite["files_sha256"].items():
+                if sha256(staged / name) != digest:
+                    raise ValueError(f"modified staged input {domain.name}/{name}")
+        else:
+            entry = staged / "Pilot.tsx"
+            if entry.exists():
+                raise ValueError(f"reserved pilot entry exists in {domain}")
+            # Keep the domain's main window and the original, possibly anonymous,
+            # default export. Only the gallery selector is replaced.
+            entry.write_text('import { mount } from "nsh";\nimport { Window } from "nsh/desktop";\n'
+                             f'import Subject from "./{Path(case["source"]).stem}";\n'
+                             'mount(() => <Window id="main"><Subject /></Window>);\n')
         archive = work / "pilot.nshbc"
         for row in rows:
             loader = row["loader"]
@@ -286,8 +270,7 @@ def main():
     select = parser.add_mutually_exclusive_group()
     select.add_argument("--case", metavar="DOMAIN/NAME")
     select.add_argument("--suite", choices=("pilot", "linked", "all"), default="all")
-    parser.add_argument("--allow-known-blockers", action="store_true",
-                        help="CI only: accept exactly the M1 link baseline for the full two-loader run")
+    select.add_argument("--gallery", action="store_true", help="replay the original apps including every case switch")
     parser.add_argument("--loader", choices=LOADERS)
     parser.add_argument("--json", type=Path)
     parser.add_argument("--compare", type=Path, help="compare selected cases to an earlier JSON report")
@@ -298,9 +281,11 @@ def main():
     discovered = [c["id"] for s in suites.values() for c in s["cases"].values()]
     if args.case and args.case not in discovered:
         parser.error(f"case not selected by upstream scripts: {args.case}")
-    if args.allow_known_blockers and (args.case or args.suite != "all" or args.loader):
-        parser.error("--allow-known-blockers requires all cases and both loaders")
-    selected = [args.case] if args.case else {"pilot": PILOT, "linked": LINKED, "all": discovered}[args.suite]
+    if args.gallery:
+        selected = [gallery(domain, suite) for domain, suite in suites.items()]
+    else:
+        keys = [args.case] if args.case else {"pilot": PILOT, "linked": LINKED, "all": discovered}[args.suite]
+        selected = [suites[d]["cases"][n] for d, n in (k.split("/") for k in keys)]
     loaders = [args.loader] if args.loader else LOADERS
     report = dict(version=1, revision=revision(REPO), reference=revision(args.root),
                   platform=platform.platform(), machine=platform.machine(), command=sys.argv,
@@ -308,11 +293,9 @@ def main():
                   zig=subprocess.check_output(["mise", "exec", "--", "zig", "version"], cwd=REPO, text=True).strip(),
                   binary_sha256=sha256(binary), evidence="upstream script expectations",
                   mac_suites=suites, results=[])
-    for key in selected:
-        domain, name = key.split("/")
-        suite = suites[domain]
-        case = suite["cases"][name]
-        for row in replay(binary, cases / domain, suite, case, loaders):
+    for case in selected:
+        domain = case["id"].split("/")[0]
+        for row in replay(binary, cases / domain, suites[domain], case, loaders, full=args.gallery):
             row["step_counts"] = dict(Counter(s["status"] for s in row["steps"]))
             row["assertion_counts"] = dict(Counter(s["status"] for s in row["steps"] if s["assertion"]))
             report["results"].append(row)
@@ -330,12 +313,6 @@ def main():
         args.json.parent.mkdir(parents=True, exist_ok=True)
         args.json.write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n")
     print("Outcomes", dict(statuses), "assertions", dict(assertions), "steps", dict(steps))
-    if args.allow_known_blockers:
-        if set(selected) != set(LINKED) | set(BLOCKERS):
-            print("Case inventory changed, review the M1 baseline", file=sys.stderr)
-            return 1
-        return int(any(not (r["status"] == "pass" if r["id"] in LINKED else r.get("known_blocker"))
-                       for r in report["results"]))
     return int(statuses["pass"] != len(selected) * len(loaders))
 
 

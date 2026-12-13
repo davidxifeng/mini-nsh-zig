@@ -1,4 +1,4 @@
-"""Verify the M1 matrix and exercise negative controls on private copies."""
+"""Verify the M3 galleries, isolated matrix and exercise negative controls on private copies."""
 import argparse
 from collections import Counter
 import hashlib
@@ -9,12 +9,13 @@ import subprocess
 import sys
 import tempfile
 
-from macos_replay import BLOCKERS, LINKED, LOADERS, REPO, known_blocker
+from macos_replay import LINKED, LOADERS, REPO
 
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--root", type=Path, default=REPO.parent / "native-shell")
 parser.add_argument("--bin", type=Path, default=REPO / "zig-out/bin/mini-nsh-zig")
 parser.add_argument("--report", type=Path, required=True, help="fresh full replay JSON")
+parser.add_argument("--gallery", type=Path, required=True)
 args = parser.parse_args()
 report = json.loads(args.report.read_text())
 suites = report["mac_suites"]
@@ -29,29 +30,42 @@ fingerprints = {
 for domain, suite in suites.items():
     payload = json.dumps(suite["files_sha256"], sort_keys=True).encode()
     assert hashlib.sha256(payload).hexdigest() == fingerprints[domain], f"{domain} inputs changed"
-assert Counter(report["outcomes"]) == Counter({"pass": 2 * len(LINKED), "blocked": 2 * len(BLOCKERS)})
+assert report["outcomes"] == {"pass": 52}
+galleries = json.loads(args.gallery.read_text())
+for key in ("binary_sha256", "mac_suites", "reference"):
+    assert galleries[key] == report[key]
+assert galleries["outcomes"] == {"pass": 4}
+assert galleries["assertions"] == {"pass": 392}
+assert galleries["steps"] == {"pass": 596}
+assert {(row["id"],row["loader"]) for row in galleries["results"]} == {
+    (domain + "/App", loader) for domain in suites for loader in LOADERS
+}
+for row in galleries["results"]:
+    domain = row["id"].split("/")[0]
+    suite = suites[domain]
+    assert row["mode"] == "gallery" and row["backend"] == "offscreen" and row["status"] == "pass"
+    assert row["source_sha256"] == suite["files_sha256"]["App.tsx"]
+    assert row["manifest_sha256"] == suite["files_sha256"]["nsh.json"]
+    assert row["loader"] == "tsx" or row["detached"]
+    assert row["viewport"] == ("1200x800" if domain == "macos" else "390x844")
+    # Compare directly with the physical script, independent of the replay parser.
+    lines = (args.root / "tests/compat/cases" / domain / "script.txt").read_text().splitlines()
+    expected = [(i,line.lstrip()) for i,line in enumerate(lines,1) if line.strip()
+                and not line.lstrip().startswith(("#", "platform ", "viewport ", "covers "))]
+    assert [(s["line"],s["text"]) for s in row["steps"]] == expected
+    assert all(s["status"] == "pass" and (not s["assertion"] or "observed" in s) for s in row["steps"])
 assert sum(report["steps"].values()) == 2 * 272
 assert sum(report["assertions"].values()) == 2 * 196
 for loader in LOADERS:
     runs = [r for r in report["results"] if r["loader"] == loader]
-    assert len(runs) == 26 and {r["id"] for r in runs} == set(LINKED) | set(BLOCKERS)
-    counts, unreached = Counter(), Counter()
+    assert len(runs) == 26 and {r["id"] for r in runs} == set(LINKED)
+    counts = Counter()
     claims = 0
     for row in runs:
         domain, name = row["id"].split("/")
         case = suites[domain]["cases"][name]
         assert row["viewport"] == ("1200x800" if domain == "macos" else "390x844")
         assert [(s["line"], s["text"]) for s in row["steps"]] == [(s["line"], s["text"]) for s in case["steps"]]
-        if row["id"] in BLOCKERS:
-            assert row["status"] == "blocked" and row["layer"] == "link" and row["known_blocker"]
-            assert row["first_line"] == case["tap_line"] and "backend" not in row and "detached" not in row
-            probe, = [p for p in row["import_probes"] if not p["ok"]]
-            assert row["diagnostic"] == probe["detail"] and probe["line"] > 0
-            assert not known_blocker(row["id"], dict(probe, detail="different module"))
-            assert not known_blocker(row["id"], dict(probe, missing=probe["missing"] + ["extra"]))
-            assert all(s["status"] == "unreached" and "observed" not in s for s in row["steps"])
-            unreached.update(s["text"].split()[0] for s in row["steps"])
-            continue
         assert row["status"] == "pass"
         claims += len(case["covers"])
         if any(s["text"].startswith(("key tab", "touch ", "tray ", "prop ")) for s in row["steps"]):
@@ -59,9 +73,7 @@ for loader in LOADERS:
         assert loader == "tsx" or row["detached"]
         assert all(s["status"] == "pass" and (not s["assertion"] or "observed" in s) for s in row["steps"])
         counts.update(s["text"].split()[0] for s in row["steps"])
-    # Pin the distribution across both sides of the link boundary. Membership,
-    # exact input lines and each pass/unreached verdict are checked above.
-    assert counts + unreached == {"expect": 141, "absent": 13, "tap": 36, "wait": 5, "key": 23,
+    assert counts == {"expect": 141, "absent": 13, "tap": 36, "wait": 5, "key": 23,
                                   "frame": 5, "touch": 8, "tray": 2, "prop": 12, "noprop": 1,
                                   "style": 18, "nostyle": 1, "log": 5, "event": 2}
     assert report["steps"].get("pass") == sum(counts.values()) * len(LOADERS)
