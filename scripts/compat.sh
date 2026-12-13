@@ -1137,7 +1137,8 @@ run_case tests/compat/Syntax.tsx --expect-text '(draft)' --expect-text ready --p
   --expect-text updated --expect-text 'Count 2' --expect-absent ready
 run_case tests/compat/Patterns/App.tsx --expect-text 'value 8' --press-id update --expect-text 'value 6'
 run_case tests/compat/Assertions.tsx --expect-text READY --press-id assertions --expect-text ready
-run_case tests/compat/Generics.tsx --expect-text ready5 --press-id generic --expect-text ready6
+# A single PressEvent reaches the rest parameter. The fixture adds args.length + 1.
+run_case tests/compat/Generics.tsx --expect-text ready5 --press-id generic --expect-text ready7
 run_case tests/compat/Declarations.tsx --expect-text "Count 4!/5"
 run_case tests/compat/RuntimeTypes.tsx --expect-text Increment --expect-text ready/Next/6/1/undefined --expect-text 1 \
   --press-id next --expect-text ready/Next/6/2/undefined --expect-text 2
