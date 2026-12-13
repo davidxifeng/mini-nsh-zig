@@ -4354,6 +4354,8 @@ static const JSCFunctionListEntry nsh_rt_module_funcs[] = {
     JS_CFUNC_MAGIC_DEF("setLoginItem", 1, desktop_call, LOGIN_SET),
     JS_CFUNC_MAGIC_DEF("requestSavePath", 1, desktop_call, PICK_SAVE_PATH),
     JS_CFUNC_MAGIC_DEF("registerShortcut", 2, desktop_call, REGISTER_SHORTCUT),
+    JS_CFUNC_DEF("canSampleColor", 0, js_can_sample_color),
+    JS_CFUNC_MAGIC_DEF("sampleColor", 0, desktop_call, SCREEN_COLOR),
     JS_CFUNC_MAGIC_DEF("showAlert", 1, desktop_call, SHOW_ALERT),
     JS_CFUNC_DEF("bindTypeahead", 1, js_bind_typeahead),
     JS_CFUNC_DEF("menuTypeahead", 4, js_menu_typeahead),

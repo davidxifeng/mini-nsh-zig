@@ -2588,6 +2588,12 @@ pub const QuickJsRuntime = struct {
         return fromPtr(userdata).graph.current_owner != 0;
     }
 
+    export fn nsh_can_sample_color(userdata: ?*anyopaque) bool {
+        const rt = fromPtr(userdata);
+        return @import("builtin").os.tag == .macos and !rt.isolated and rt.core.tasks.virtual_ns == null and
+            rt.sink != null and rt.sink.?.vtable.desktop;
+    }
+
     export fn nsh_web_access(userdata: ?*anyopaque) u8 {
         const rt = fromPtr(userdata);
         const headless = rt.isolated or rt.core.tasks.virtual_ns != null or @import("builtin").os.tag != .macos;

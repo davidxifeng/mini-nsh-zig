@@ -69,7 +69,7 @@ pub const Pending = struct {
             if (recipient != .file) return error.AccessDenied;
         } else if (rt.core.assets) |assets| if (assets.desktop) |rules| {
             const allowed = switch (op) {
-                .alert, .dismiss_keyboard, .announce => true,
+                .alert, .dismiss_keyboard, .announce, .screen_color => true,
                 .pick_files, .pick_images, .pick_save_path => rules.value.picker,
                 .login_status, .login_set, .register_shortcut => rules.value.application,
                 .open_url => rules.value.allows(scheme.?),

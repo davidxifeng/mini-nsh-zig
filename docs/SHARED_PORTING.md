@@ -393,3 +393,7 @@ The Zig model in core/color_picker.zig follows nsh-base/src/color_picker/model.r
 ### Field descriptions
 
 The newly runnable base-field-described-by script failed on the first radio. As in nsh-base/src/{radio,slider}.rs, the group provides its description target through context and the slider binds the target to each thumb. Radio groups without a target shadow an outer description and explicit item targets take precedence. The shared script checks 12 focus targets, including the trigger or field of each compound control.
+
+### User-selected screen color
+
+ColorEyeDropper uses NSColorSampler on the main thread, as in nsh-platform-macos/src/screen_color.rs. Only the color explicitly selected by the user travels back through the generation-tagged desktop promise. The picker session drops the sampler on reload and shutdown, checks identity before replying and ignores overlapping requests. A disposed button no longer publishes a result. The engine disables the button for isolated or virtual time runs and the AppKit bridge independently refuses offscreen calls. PickerColor.tsx tests unavailability under both loaders. Real sampling and cancellation remain interactive checks.

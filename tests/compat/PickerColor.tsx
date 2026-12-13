@@ -1,5 +1,5 @@
 import { mount, signal, View, Text } from "nsh";
-import { ColorField, ColorPicker, ColorSwatch } from "nsh/base";
+import { ColorEyeDropper, ColorField, ColorPicker, ColorSwatch } from "nsh/base";
 
 const value = signal("#808080");
 const changes = signal(0);
@@ -17,6 +17,7 @@ mount(() => <View>
     <ColorSwatch testID="chip" color="#2563eb" checkerboardColor="silver" style={{width:8,height:8}}>
       <View testID="mark" />
     </ColorSwatch>
+    <ColorEyeDropper testID="eye" onPick={()=>{throw Error("unexpected selection");}}/>
   </ColorPicker>
   <Text>Edits{changes()}-{ends()}.</Text>
 </View>);

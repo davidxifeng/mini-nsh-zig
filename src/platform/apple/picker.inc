@@ -10,6 +10,7 @@ extern void nsh_picked(const NshMacRequest *context, void *rows);
 @property (nonatomic, strong) dispatch_queue_t worker;
 @property (nonatomic, strong) NSMutableSet<NSSavePanel *> *panels;
 @property (nonatomic) BOOL closed;
+@property (nonatomic, strong) NSColorSampler *sampler API_AVAILABLE(macos(10.15));
 @end
 @implementation NshPickerSession
 @end
@@ -18,6 +19,7 @@ void macos_picker_release(void *rows) { CFRelease(rows); }
 
 void macos_picker_cancel(void *ptr) {
     NshPickerSession *session = (__bridge NshPickerSession *)ptr;
+    if (@available(macOS 10.15, *)) session.sampler = nil;
     for (NSSavePanel *panel in session.panels.allObjects) [panel cancel:nil];
 }
 
@@ -139,6 +141,39 @@ static NshPickerSession *pickerSession(void **owner) {
         *owner = (__bridge_retained void *)session;
     }
     return session;
+}
+
+// AppKit delivers the one user-selected pixel to this main-thread
+// handler. A reload drops the sampler and invalidates its callback.
+void macos_sample_color(void **owner, NshMacSurface *surface, bool privateMode,
+                        const NshMacRequest *context, NshMacAnswer answer) {
+    if (privateMode || !surface || surface->offscreen) return answer(context, 0, NULL, 0);
+    if (@available(macOS 10.15, *)) {
+        NshPickerSession *session = pickerSession(owner);
+        if (session.closed || session.sampler) return answer(context, 0, NULL, 0);
+        session.sampler = [NSColorSampler new];
+        if (!session.sampler) return answer(context, 0, NULL, 0);
+        __weak NshPickerSession *weakSession = session;
+        __weak NSColorSampler *weakSampler = session.sampler;
+        NshMacRequest request = *context;
+        [session.sampler showSamplerWithSelectionHandler:^(NSColor *picked) {
+            NshPickerSession *live = weakSession;
+            if (live.closed || !live.sampler || live.sampler != weakSampler) return;
+            live.sampler = nil;
+            NSColor *rgb = [picked colorUsingColorSpace:NSColorSpace.sRGBColorSpace];
+            if (!rgb) return answer(&request, 0, NULL, 0);
+            CGFloat components[4];
+            [rgb getRed:&components[0] green:&components[1] blue:&components[2] alpha:&components[3]];
+            const char *hex = "0123456789abcdef";
+            uint8_t text[9] = {'#'};
+            for (int i=0;i<4;i++) {
+                unsigned v = (unsigned)round(fmin(1,fmax(0,components[i]))*255);
+                text[1+i*2] = hex[v >> 4];
+                text[2+i*2] = hex[v & 15];
+            }
+            answer(&request, 1, text, sizeof(text));
+        }];
+    } else answer(context, 0, NULL, 0);
 }
 
 // Only the live backend may dispatch to Finder, launch an application

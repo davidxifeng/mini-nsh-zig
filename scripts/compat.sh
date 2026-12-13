@@ -1061,6 +1061,7 @@ run_case tests/compat/ToastManager.tsx --advance-ms 99 --press Step --expect-tex
   --advance-ms 50 --press Step --expect-text 'true + - removed b=2 count 2' --press Close --expect-text 'All ca ending 2' \
   --advance-ms 50 --press Step --expect-text 'true + - removed c=3,a=4 count 0'
 run_case tests/compat/PickerColor.tsx \
+  --expect-prop 'eye role button' --expect-prop 'eye accessibilityState disabled=true' \
   --expect-drawing 'below:below:mark fillRect 4 4 4 4' --expect-input 'hex #808080' \
   --fill-id 'hue 240' --submit-id hue --expect-input 'hue 240' --expect-text Edits1-1. \
   --focus-id sat --fill-id 'sat 100' --expect-input 'hex #000080' --blur-id sat --expect-text Edits2-2. \

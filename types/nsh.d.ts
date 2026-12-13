@@ -2424,6 +2424,8 @@ declare module "nsh/base" {
     color?: import("nsh").Color;
     onPress?: (event:{color:string})=>void;
   }
+  export interface ColorEyeDropperProps extends ControlProps { onPick?: (event:{color:string})=>void; }
+  export function ColorEyeDropper(props:ColorEyeDropperProps): JSX.Element;
   export function ColorPicker(props:ColorPickerProps): JSX.Element;
   export function ColorField(props:ColorFieldProps): JSX.Element;
   export function ColorSwatch(props:ColorSwatchProps): JSX.Element;

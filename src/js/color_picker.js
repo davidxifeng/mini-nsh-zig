@@ -1,5 +1,5 @@
 import { Canvas } from "nsh";
-import { pickerColor } from "nsh:rt";
+import { pickerColor, canSampleColor, sampleColor } from "nsh:rt";
 
 const pickers = context(null);
 const pickerChannels = {
@@ -167,6 +167,34 @@ export function ColorSwatch(props) {
   const cover = createView();
   bindProp(cover,"style",()=>({...colorCover,backgroundColor:shown().hex}));
   insert(node,cover);
+  content(node,props.children);
+  return node;
+}
+
+export function ColorEyeDropper(props) {
+  const p = pickers(), available = canSampleColor();
+  const disabled = ()=>!available || !!props.disabled || !!p?.disabled();
+  const host = Object.getOwnPropertyDescriptors(props);
+  delete host.disabled;
+  const node = root(Object.defineProperties({},host));
+  prop(node,"role","button");
+  prop(node,"accessible",true);
+  bindProp(node,"disabled",disabled);
+  let live = true, picking = false;
+  cleanup(()=>{live=false;});
+  prop(node,"onPress",()=>{
+    if (picking || disabled()) return;
+    picking = true;
+    sampleColor().then(color=>{
+      picking = false;
+      if (!live || !color) return;
+      if (p && !p.disabled()) {
+        p.set(readColor(p.model.peek(),color));
+        p.end();
+      }
+      props.onPick?.({color});
+    },()=>{picking=false;});
+  });
   content(node,props.children);
   return node;
 }
