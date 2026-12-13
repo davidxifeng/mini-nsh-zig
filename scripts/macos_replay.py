@@ -26,6 +26,7 @@ FOCUS = ("desktop/home-dir-access", "macos/mod-keymap-pass", "macos/mod-keymap-f
 INTERACTION = ("macos/base-select-cover", "desktop/tray-click")
 WINDOW_PROPS = ("macos/desktop-props", "desktop/window-props")
 LINKED = PILOT + FOCUS + INTERACTION + WINDOW_PROPS + ("macos/material-composition", "macos/mod-access-denied")
+LINKED += ("macos/mod-standard-system",)
 LOADERS = ("tsx", "bytecode")
 ASSERTIONS = ("expect", "absent", "frame", "prop", "noprop", "style", "nostyle", "log")
 
@@ -33,7 +34,6 @@ ASSERTIONS = ("expect", "absent", "frame", "prop", "noprop", "style", "nostyle",
 # stop the resolver before it can enumerate any exports from that module.
 BLOCKERS = {
     "macos/mod-standard-files": ("net", ()),
-    "macos/mod-standard-system": ("console", ()),
     "desktop/link-hover": ("nsh/base", ("Link",)),
     "desktop/scrollbar-hover": ("nsh/base", ("Scrollbar",)),
     "macos/base-split-view-widths": ("nsh/base", ("NavPage", "NavStack", "SplitView", "createNavStack")),
@@ -98,6 +98,8 @@ def translate(step):
     op, _, value = step["text"].partition(" ")
     if op == "expect" and value:
         return "--await-text", "1500 " + value
+    if op == "log" and value:
+        return "--expect-log", value
     if op == "absent" and value:
         return "--expect-absent", value
     if op == "tap" and re.fullmatch(r"id:\S+", value):

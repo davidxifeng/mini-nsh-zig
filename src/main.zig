@@ -569,6 +569,9 @@ pub fn main(init: std.process.Init) !void {
             const runtime = try mini_nsh.js.quickjs.QuickJsRuntime.init(alloc, &eng.ui);
             defer runtime.deinit();
             if (trace != null) runtime.traceNative();
+            for (plan.steps.items) |step| {
+                if (step == .expect_log) try runtime.logs.put(runtime.alloc, step.expect_log, false);
+            }
             ui_test.attach(eng, runtime);
             runtime.dirs = dirs;
             runtime.channel.params = host_params;

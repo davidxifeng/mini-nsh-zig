@@ -87,7 +87,7 @@ struct NshQjsRuntime {
     JSValue codecs;
     JSValue picker;
     struct CanvasRecorder *recording;
-    JSValue keymap, gpu, resource, images;
+    JSValue keymap, gpu, resource, images, log_formatter;
     JSValue splitter_handlers, scroll_handlers, legacy_scroll_handlers, layout_handlers, component_event_handlers, ready_handlers, animation_replies, animate_style, animate_uniforms, animate_layout, animated_views;
     JSValue image_handlers[4];
     JSValue input_events[NshInputEventCount];
@@ -1375,15 +1375,35 @@ static JSValue js_on_input_change(JSContext* ctx, JSValue this_val, int argc, JS
     return JS_UNDEFINED;
 }
 
-static JSValue js_console_log(JSContext* ctx, JSValue this_val, int argc, JSValue* argv) {
-    for (int i = 0; i < argc; i++) {
-        const char* s = JS_ToCString(ctx, argv[i]);
-        if (s) {
-            fprintf(stderr, "%s%s", i > 0 ? " " : "", s);
-            JS_FreeCString(ctx, s);
+extern void nsh_console_log(void *, const char *, size_t);
+static JSValue js_console_log(JSContext* ctx, JSValue self, int argc, JSValue* argv, int level) {
+    NshQjsRuntime *rt = get_rt(ctx);
+    JSValue line;
+    if (argc == 1 && JS_IsString(argv[0])) {
+        line = JS_DupValue(ctx, argv[0]);
+    } else {
+        if (JS_IsUndefined(rt->log_formatter)) {
+            static const char src[] =
+                "((...args) => args.map(v => { try {"
+                " if (typeof v === 'function') return '[Function ' + (v.name || '(anonymous)') + ']';"
+                " if (v instanceof Error) return String(v) + (v.stack ? '\\n' + v.stack : '');"
+                " if (v && typeof v === 'object') { const s = JSON.stringify(v); if (s !== undefined) return s; }"
+                " } catch {} try { return String(v); } catch { return ''; } }).join(' '))";
+            JSValue format = JS_Eval(ctx, src, sizeof(src)-1, "nsh:console", JS_EVAL_TYPE_GLOBAL);
+            if (JS_IsException(format)) return format;
+            rt->log_formatter = format;
         }
+        line = JS_Call(ctx, rt->log_formatter, JS_UNDEFINED, argc, argv);
+        if (JS_IsException(line)) return line;
     }
-    fprintf(stderr, "\n");
+    size_t len;
+    const char *bytes = JS_ToCStringLen(ctx, &len, line);
+    JS_FreeValue(ctx, line);
+    if (!bytes) return JS_EXCEPTION;
+    static const char *prefix[] = {"", "", "[debug] ", "[warn] ", "[error] "};
+    fprintf(stderr, "%s%s\n", prefix[level], bytes);
+    nsh_console_log(rt->userdata, bytes, len);
+    JS_FreeCString(ctx, bytes);
     return JS_UNDEFINED;
 }
 
@@ -3232,7 +3252,7 @@ NshQjsRuntime* qjs_rt_create(const NshJsHostCallbacks* cbs, void* userdata, size
     rt->channel = JS_UNDEFINED;
     rt->locale = JS_UNDEFINED;
     rt->locale_tag[0] = 0;
-    rt->resource = rt->images = JS_UNDEFINED;
+    rt->resource = rt->images = rt->log_formatter = JS_UNDEFINED;
     rt->audio_ready = JS_UNDEFINED;
     rt->http_api = rt->http_handler = JS_UNDEFINED;
     rt->process = rt->codecs = JS_UNDEFINED;
@@ -3288,8 +3308,10 @@ NshQjsRuntime* qjs_rt_create(const NshJsHostCallbacks* cbs, void* userdata, size
     JS_SetPropertyStr(rt->ctx, perf, "now", JS_NewCFunction(rt->ctx, js_clock_now, "now", 0));
     JS_SetPropertyStr(rt->ctx, global, "performance", perf);
     JSValue console = JS_NewObject(rt->ctx);
-    JS_SetPropertyStr(rt->ctx, console, "log", JS_NewCFunction(rt->ctx, js_console_log, "log", 1));
-    JS_SetPropertyStr(rt->ctx, console, "warn", JS_NewCFunction(rt->ctx, js_console_log, "warn", 1));
+    static const char *levels[] = {"log", "info", "debug", "warn", "error"};
+    for (int i = 0; i < 5; ++i)
+        JS_SetPropertyStr(rt->ctx, console, levels[i],
+            JS_NewCFunctionMagic(rt->ctx, js_console_log, levels[i], 0, JS_CFUNC_generic_magic, i));
     JS_SetPropertyStr(rt->ctx, global, "console", console);
     JS_FreeValue(rt->ctx, global);
 
@@ -3347,6 +3369,7 @@ void qjs_rt_destroy(NshQjsRuntime* rt) {
     JS_FreeValue(rt->ctx, rt->gpu);
     JS_FreeValue(rt->ctx, rt->resource);
     JS_FreeValue(rt->ctx, rt->images);
+    JS_FreeValue(rt->ctx, rt->log_formatter);
     JS_FreeValue(rt->ctx, rt->keymap);
     for (MiniSet *set = rt->native_sets; set; set = set->next) {
         native_detach(set);

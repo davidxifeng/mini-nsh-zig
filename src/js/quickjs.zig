@@ -792,6 +792,10 @@ pub const QuickJsRuntime = struct {
     dirs: Directories = .{},
     // Threaded offscreen runs use real timers but isolate network and audio.
     isolated: bool = false,
+    // Borrow expected strings from the headless plan. Unrelated console
+    // output is never retained and diagnostics cannot match an assertion.
+    logs: std.StringHashMapUnmanaged(bool) = .empty,
+
     channel: core.host.Channel = .{},
     host_calls: std.AutoHashMapUnmanaged(u64, *HostCall) = .empty,
     storage: ?*Storage = null,
@@ -959,6 +963,7 @@ pub const QuickJsRuntime = struct {
         qjs_rt_destroy(self.qjs);
         self.local_storage.deinit();
         self.signals.deinit(self.alloc);
+        self.logs.deinit(self.alloc);
         self.alloc.destroy(self);
     }
 
@@ -1223,6 +1228,12 @@ pub const QuickJsRuntime = struct {
             };
         }
         qjs_rt_bind_list_cells(self.qjs, slice.ptr, slice.len);
+    }
+
+    export fn nsh_console_log(userdata: ?*anyopaque, msg: [*]const u8, len: usize) void {
+        const rt = fromPtr(userdata);
+        if (rt.logs.count() == 0) return;
+        if (rt.logs.getPtr(msg[0..len])) |seen| seen.* = true;
     }
 
     fn fromPtr(userdata: ?*anyopaque) *QuickJsRuntime {

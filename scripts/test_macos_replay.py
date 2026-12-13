@@ -116,6 +116,8 @@ with tempfile.TemporaryDirectory() as tmp:
              "prop id:close desktop.windowControl maximize", "fail", "desktop/window-props", "PropMismatch")
     script = root / cases / "macos/script.txt"
     lines = script.read_text().splitlines()
+    negative(root, script, lines, lines.index("log standard-system debug"),
+             "log standard-system missing", "fail", "macos/mod-standard-system", "MissingLog")
     negative(root, script, lines, lines.index("style id:material-surface glassEffect regular interactive"),
              "style id:material-surface glassEffect regular", "fail", "macos/material-composition", "StyleMismatch")
     negative(root, script, lines, lines.index("frame parent:scroll:label:Kiwi 20 368 150 30"),

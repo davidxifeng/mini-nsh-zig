@@ -50,6 +50,7 @@ pub const Step = union(enum) {
     next_frame: []const u8,
     zoom_id: []const u8,
     scroll_id: []const u8,
+    expect_log: []const u8,
     expect_text: []const u8,
     expect_text_contains: []const u8,
     expect_offset: []const u8,
@@ -135,6 +136,7 @@ pub const Step = union(enum) {
         if (std.mem.eql(u8, arg, "--expect-prop")) return .expect_prop;
         if (std.mem.eql(u8, arg, "--expect-style")) return .expect_style;
         if (std.mem.eql(u8, arg, "--expect-frame")) return .expect_frame;
+        if (std.mem.eql(u8, arg, "--expect-log")) return .expect_log;
         if (std.mem.eql(u8, arg, "--expect-text")) return .expect_text;
         if (std.mem.eql(u8, arg, "--expect-text-contains")) return .expect_text_contains;
         if (std.mem.eql(u8, arg, "--expect-absent")) return .expect_absent;
@@ -249,6 +251,14 @@ pub const Plan = struct {
             var label = switch (step) {
                 inline else => |s| s,
             };
+            if (step == .expect_log) {
+                const rt = runtime orelse return error.NoRuntime;
+                if (!(rt.logs.get(label) orelse false)) {
+                    std.debug.print("[test] missing console message '{s}'\n", .{label});
+                    return error.MissingLog;
+                }
+                continue;
+            }
             var root: ops.NodeId = ops.ROOT_ID;
             if ((step == .key or step == .repeat_key or step == .expect_tab or step == .expect_dialog or step == .click or step == .expect_drag or step == .expect_hit or step == .expect_menu or step == .choose_menu or step == .answer_alert or step == .await_alert) and
                 std.mem.startsWith(u8, label, "id:"))
