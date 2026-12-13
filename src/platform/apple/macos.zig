@@ -191,7 +191,7 @@ const macos_c = struct {
     extern fn macos_test_file_drag(surface: *NshMacSurface, id: u32, json: [*]const u8, len: usize) bool;
     extern fn macos_test_mouse(surface: *NshMacSurface, root: u32, event: core.touch.Event, pending: bool) bool;
     extern fn macos_test_touch(surface: *NshMacSurface, root: u32, event: *core.touch.Event, outside: *u32) u8;
-    extern fn macos_test_click(surface: *NshMacSurface, root: u32, x: f32, y: f32, outside: *u32, link: *u32, hint: *u32, press: *ops.Press) u32;
+    extern fn macos_test_click(surface: *NshMacSurface, root: u32, x: f32, y: f32, outside: *u32, link: *u32, hint: *u32, press: *ops.Press, duration: u32, hold: *ops.Press) u32;
     extern fn macos_test_show_menu(surface: *NshMacSurface, id: u32) bool;
     extern fn macos_accessibility_data(surface: *NshMacSurface, id: u32, actions: bool, json: [*]const u8, len: usize) void;
     extern fn macos_test_accessibility_data(surface: *NshMacSurface, id: u32, actions: bool, buf: [*]u8, len: usize) usize;
@@ -226,6 +226,8 @@ const macos_c = struct {
         listen_scroll: u8,
         track_hover: u8,
         track_active: u8,
+        tap: bool,
+        long_delay: f32,
         track_focus: u8,
         disabled: u8,
         choice: u8,
@@ -864,6 +866,8 @@ pub const MacosBackend = struct {
                                 (@as(u8, @intFromBool(ev.scroll_flags.hide_bar)) << 2),
                             @intFromBool(ev.track_hover),
                             @intFromBool(ev.track_active),
+                            ev.tap,
+                            ev.long_delay,
                             @intFromBool(ev.track_focus),
                             @intFromBool(ev.disabled),
                             @backingInt(ev.choice),
@@ -1100,8 +1104,8 @@ pub const MacosBackend = struct {
         if (self.engine_ptr) |eng| eng.postSurfaceEvent(self.generation, .{ .press_outside = id });
     }
 
-    pub fn testClick(self: *MacosBackend, root: u32, x: f32, y: f32, outside: *u32, link: *u32, hint: *u32, press: *ops.Press) u32 {
-        return macos_c.macos_test_click(self.surface, root, x, y, outside, link, hint, press);
+    pub fn testClick(self: *MacosBackend, root: u32, x: f32, y: f32, outside: *u32, link: *u32, hint: *u32, press: *ops.Press, duration: u32, hold: *ops.Press) u32 {
+        return macos_c.macos_test_click(self.surface, root, x, y, outside, link, hint, press, duration, hold);
     }
 
     export fn nsh_macos_splitter(userdata: ?*anyopaque, id: u32, action: u8) void {

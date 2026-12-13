@@ -138,6 +138,8 @@ void macos_view_set_events(
     uint8_t listen_scroll,
     uint8_t track_hover,
     uint8_t track_active,
+    bool tap,
+    float long_delay,
     uint8_t track_focus,
     uint8_t disabled,
     uint8_t choice,

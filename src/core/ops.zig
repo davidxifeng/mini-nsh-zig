@@ -615,6 +615,7 @@ pub const EventKind = enum(u8) {
     focus,
     blur,
     ax_action,
+    long_press,
 };
 
 pub const ImageLoad = struct {
@@ -648,7 +649,8 @@ pub const ActionMask = packed struct(u8) {
     focus: bool = false,
     blur: bool = false,
     ax_action: bool = false,
-    _pad: u3 = 0,
+    long_press: bool = false,
+    _pad: u2 = 0,
 };
 
 pub const InputFlags = packed struct(u8) {
@@ -954,6 +956,7 @@ pub const Op = union(enum) {
     describe_by: struct { id: NodeId, target: NodeId },
     request_focus: NodeId,
     set_hit_slop: HitSlop,
+    press_delay: struct { id: NodeId, ms: f32 },
     set_accessibility: struct { id: NodeId, field: Accessibility.Field, value: u8 },
     set_selectable: struct { id: NodeId, enabled: bool },
     set_macos_backdrop: struct { id: NodeId, spec: MacBackdrop },

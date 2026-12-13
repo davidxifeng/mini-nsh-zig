@@ -66,6 +66,7 @@ core/web-available
 core/web-evaluate
 core/web-load
 events/events-context-menu
+events/events-held-drag
 events/events-pointer
 layout/layout-sibling-classes
 modules/mod-app-settings

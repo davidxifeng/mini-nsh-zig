@@ -963,6 +963,7 @@ pub const Plan = struct {
                 var args = std.mem.tokenizeScalar(u8, label, ' ');
                 const id = if (step == .expect_drag or step == .expect_hit) args.next() orelse return error.InvalidHit else label;
                 var expected_press: ?ops.NodeId = null;
+                var duration: u32 = 0;
                 var x: f32 = undefined;
                 var y: f32 = undefined;
                 if (step == .click_id) {
@@ -976,6 +977,9 @@ pub const Plan = struct {
                 } else {
                     x = try std.fmt.parseFloat(f32, args.next() orelse return error.InvalidHit);
                     y = try std.fmt.parseFloat(f32, args.next() orelse return error.InvalidHit);
+                    if (step == .click) {
+                        if (args.next()) |ms| duration = try std.fmt.parseInt(u32, ms, 10);
+                    }
                     if (args.next() != null or !std.math.isFinite(x) or !std.math.isFinite(y)) return error.InvalidHit;
                 }
                 if (step == .expect_drag) {
@@ -992,7 +996,8 @@ pub const Plan = struct {
                     var link: u32 = 0;
                     var hint: u32 = 0;
                     var event: ops.Press = undefined;
-                    const target = surface.testClick(root, x, y, &outside, &link, &hint, &event);
+                    var hold: ops.Press = .{ .id = 0 };
+                    const target = surface.testClick(root, x, y, &outside, &link, &hint, &event, duration, &hold);
                     if (expected_press) |wanted| if (target != wanted) {
                         std.debug.print("[test] click '{s}' at {d},{d} expected {d}, hit {d}\n", .{ label, x, y, wanted, target });
                         return error.HitMismatch;
@@ -1005,8 +1010,13 @@ pub const Plan = struct {
                             const token = try std.fmt.bufPrint(&buf, "{d}", .{link});
                             _ = try eng.stepEvent(.{ .input_change = .{ .id = target, .text = token } });
                         } else {
-                            inline for (.{ ops.Press.Kind.down, ops.Press.Kind.up, ops.Press.Kind.activate }) |kind| {
-                                event.kind = kind;
+                            event.kind = .down;
+                            _ = try eng.stepEvent(.{ .press = event });
+                            if (hold.id != 0) _ = try eng.stepEvent(.{ .press = hold });
+                            event.kind = .up;
+                            _ = try eng.stepEvent(.{ .press = event });
+                            if (hold.id == 0) {
+                                event.kind = .activate;
                                 _ = try eng.stepEvent(.{ .press = event });
                             }
                         }
@@ -1051,7 +1061,9 @@ pub const Plan = struct {
                     }
                 }
                 if (step == .expect_no_prop) {
-                    if (eng.core.getNode(id).?.image != null and (std.mem.eql(u8, check, "placeholder") or std.mem.eql(u8, check, "fadeDuration") or std.mem.eql(u8, check, "src"))) {
+                    if (std.mem.eql(u8, check, "delayLongPress") or
+                        (eng.core.getNode(id).?.image != null and (std.mem.eql(u8, check, "placeholder") or std.mem.eql(u8, check, "fadeDuration") or std.mem.eql(u8, check, "src"))))
+                    {
                         var buf: [128]u8 = undefined;
                         if (try viewField(&eng.core, surface, id, check, &buf) != null) return error.PropMismatch;
                         continue;
@@ -1288,6 +1300,7 @@ fn adjust(eng: *core.engine.Engine, surface: *macos.MacosBackend, id: ops.NodeId
 const ViewEvent = enum {
     onPress,
     onAccessibilityAction,
+    onLongPress,
     onPressDown,
     onPressUp,
     onFocus,
@@ -1305,6 +1318,7 @@ const ViewEvent = enum {
         return switch (self) {
             .onPress => mask.press,
             .onAccessibilityAction => node.actions.ax_action,
+            .onLongPress => node.actions.long_press,
             .onPressDown => node.actions.press_down,
             .onPressUp => node.actions.press_up,
             .onFocus => node.actions.focus or node.choice.isMember(),
@@ -1349,7 +1363,7 @@ const ViewEvent = enum {
         if (node.interaction.disabled) return error.DisabledTarget;
         const id = node.id;
         switch (self) {
-            .onPress, .onPressDown, .onPressUp => {
+            .onPress, .onLongPress, .onPressDown, .onPressUp => {
                 const parsed = try std.json.parseFromSlice(struct {
                     position: Point = .{},
                     pagePosition: ?Point = null,
@@ -1369,7 +1383,7 @@ const ViewEvent = enum {
                     .y = e.position.y,
                     .page_x = page.x,
                     .page_y = page.y,
-                    .kind = if (self == .onPressDown) .down else if (self == .onPressUp) .up else .activate,
+                    .kind = if (self == .onPressDown) .down else if (self == .onPressUp) .up else if (self == .onLongPress) .long else .activate,
                 } });
             },
             .onFocus, .onBlur => {
@@ -1427,6 +1441,7 @@ fn viewField(tree: *const core.Core, surface: *macos.MacosBackend, id: ops.NodeI
     const ax = n.accessibility();
     const eq = std.mem.eql;
     if (n.tag == .input and eq(u8, name, "value")) return n.input_value;
+    if (eq(u8, name, "delayLongPress")) return if (n.press_delay < 0) null else try std.fmt.bufPrint(buf, "{d}", .{n.press_delay});
     if (eq(u8, name, "autoFocus")) return if (n.event_mask.auto_focus) "true" else "false";
     if (n.tag == .input and eq(u8, name, "placeholder")) return n.input_placeholder;
     if (n.tag == .popup) {

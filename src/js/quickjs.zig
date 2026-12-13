@@ -1814,6 +1814,10 @@ pub const QuickJsRuntime = struct {
         fromPtr(userdata).core.pushOp(.{ .request_focus = id }) catch {};
     }
 
+    export fn nsh_press_delay(userdata: ?*anyopaque, id: u32, ms: f32) void {
+        fromPtr(userdata).core.pushOp(.{ .press_delay = .{ .id = id, .ms = ms } }) catch {};
+    }
+
     export fn nsh_set_hit_slop(userdata: ?*anyopaque, id: u32, sides: *const [4]f32) void {
         fromPtr(userdata).core.pushOp(.{ .set_hit_slop = .{ .id = id, .sides = sides.* } }) catch {};
     }

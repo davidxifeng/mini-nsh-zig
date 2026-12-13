@@ -91,7 +91,8 @@ static NSDictionary<NSString *, Class> *componentClasses;
 - (BOOL)isSliderThumb;
 @property (nonatomic, assign) BOOL listenScroll;
 @property (nonatomic, assign) BOOL trackHover;
-@property (nonatomic, assign) BOOL trackActive;
+@property (nonatomic, assign) BOOL trackActive, listenTap, listenLong;
+@property (nonatomic, assign) float longDelay;
 @property (nonatomic, assign) BOOL trackFocus;
 @property (nonatomic, assign) BOOL disabled;
 @property (nonatomic, assign) uint8_t choice, windowParts, axRole, blendMode;
@@ -142,6 +143,13 @@ static NSDictionary<NSString *, Class> *componentClasses;
 @property (nonatomic, assign) NshPaint paint;
 @end
 
+@interface NshHeldPress : NSObject
+@property (nonatomic,weak) NshHostView *source, *tap;
+@property (nonatomic,assign) BOOL fired;
+@end
+@implementation NshHeldPress
+@end
+
 @class NshGpuDriver, NshGpuMount, NshWindowDelegate, NshShell, NshMenus;
 static void shell_press_close(NshShell *shell, NSString *reason);
 static NSString *window_close_reason(NSWindow *window);
@@ -163,6 +171,7 @@ struct NshMacSurface {
     CGFloat barHeight;
     uint32_t touchListeners, mouseListeners, popupCount;
     NshMouseTracker *mouse;
+    NshHeldPress *held;
     NshTouchEvent touch;
     NSWindow* window;
     NshSelection *selection;
@@ -245,6 +254,44 @@ static void send_press(NshHostView *view, NSEvent *event, uint8_t kind) {
     NSPoint page = event ? [root convertPoint:event.locationInWindow fromView:nil] : s->lastPointer;
     NshPress press = press_at(view,root,page,kind);
     s->on_press(s->userdata,&press);
+}
+
+// A long-only child borrows its nearest tap ancestor for ordinary clicks.
+// Only an actual hold candidate needs state or a delayed main-queue block.
+static NshHostView *tap_owner(NshHostView *source) {
+    if (!source.listenLong || source.listenTap) return source;
+    for (NSView *v=source.superview; v; v=v.superview) {
+        if (![v isKindOfClass:NshHostView.class]) continue;
+        NshHostView *parent = (NshHostView *)v;
+        if (parent.listenTap && !parent.disabled) return parent;
+    }
+    return source;
+}
+
+static void cancel_hold(NshMacSurface *s, NshHostView *subtree) {
+    NshHeldPress *held = s->held;
+    if (!held || (subtree && ![held.source isDescendantOf:subtree])) return;
+    s->held = nil;
+    if (held.source.isPressed) {
+        held.source.isPressed = NO;
+        if (held.tap.trackActive) send_press(held.tap,nil,NshUp);
+    }
+}
+
+static void begin_hold(NshHostView *source, NshHostView *tap) {
+    NshHeldPress *held = [NshHeldPress new];
+    source.surfacePtr->held = held;
+    held.source = source;
+    held.tap = tap;
+    __weak NshHeldPress *pending = held;
+    int64_t delay = (int64_t)(MIN(source.longDelay,UINT32_MAX) * (double)NSEC_PER_MSEC);
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW,delay),dispatch_get_main_queue(),^{
+        NshHeldPress *live = pending;
+        NshHostView *v = live.source;
+        if (!v.isPressed || !v.window || v.disabled || !v.listenLong || v.surfacePtr->held != live) return;
+        live.fired = YES;
+        send_press(v,nil,NshHold);
+    });
 }
 
 #include "selection.inc"
@@ -762,9 +809,13 @@ static NSDictionary *alert_json(const uint8_t *bytes, size_t len);
         [super mouseDown:event];
         return;
     }
+    if (self.surfacePtr) cancel_hold(self.surfacePtr,nil);
     self.isPressed = YES;
+    NshHostView *tap = tap_owner(self);
     press_begin(self,event);
-    if (self.trackActive) send_press(self,event,NshDown);
+    if (tap != self) press_begin(tap,event);
+    if (self.listenLong && self.surfacePtr) begin_hold(self,tap);
+    if (tap.trackActive) send_press(tap,event,NshDown);
 }
 
 - (void)mouseUp:(NSEvent*)event {
@@ -779,9 +830,16 @@ static NSDictionary *alert_json(const uint8_t *bytes, size_t len);
     }
     BOOL wasPressed = self.isPressed;
     self.isPressed = NO;
-    if (wasPressed && self.trackActive) send_press(self,event,NshUp);
-    if (wasPressed && self.listenPress && NSPointInRect([self convertPoint:event.locationInWindow fromView:nil], self.bounds))
-        send_press(self,event,NshActivate);
+    NshHeldPress *held = self.surfacePtr ? self.surfacePtr->held : nil;
+    NshHostView *tap = self;
+    if (held.source == self) {
+        tap = held.tap;
+        self.surfacePtr->held = nil;
+    }
+    if (wasPressed && tap.trackActive) send_press(tap,event,NshUp);
+    if (wasPressed && !held.fired && tap.listenPress && !tap.disabled &&
+        NSPointInRect([tap convertPoint:event.locationInWindow fromView:nil],tap.bounds))
+        send_press(tap,event,NshActivate);
 }
 
 - (void)textDidChange:(NSNotification *)note {
@@ -1055,6 +1113,7 @@ uint8_t macos_observe_accessibility(NshMacSurface* surface, NshMacAccessibilityC
 void macos_surface_destroy(NshMacSurface* surface) {
     if (!surface) return;
     surface->mouse = nil;
+    surface->held = nil;
     surface->preparedInput = nil;
     [surface->selection clear];
     surface->selection = nil;
@@ -2137,6 +2196,8 @@ void macos_view_set_events(
     uint8_t listen_scroll,
     uint8_t track_hover,
     uint8_t track_active,
+    bool tap,
+    float long_delay,
     uint8_t track_focus,
     uint8_t disabled,
     uint8_t choice,
@@ -2193,6 +2254,10 @@ void macos_view_set_events(
     }
     v.trackHover = (track_hover != 0);
     v.trackActive = (track_active != 0);
+    v.listenTap = tap;
+    v.listenLong = long_delay >= 0;
+    v.longDelay = long_delay;
+    if (surface->held.source == v && (!v.listenLong || disabled)) cancel_hold(surface,v);
     v.trackFocus = (track_focus != 0);
     v.disabled = (disabled != 0);
     if (v.editor) v.editor.editable = !v.disabled && !v.editor.readOnly;

@@ -2,7 +2,9 @@
 
 extern const char *nsh_touch_source(size_t *);
 static const char *touch_names[] = {"onTouchStart", "onTouchMove", "onTouchEnd", "onTouchCancel", "onContextMenu",
-    "onMouseEnter", "onMouseMove", "onMouseLeave", "onMouseUp"};
+    "onMouseEnter", "onMouseMove", "onMouseLeave", "onMouseUp",
+    "onTouchStartCapture","onTouchMoveCapture","onTouchEndCapture","onTouchCancelCapture"};
+_Static_assert(sizeof(touch_names)/sizeof(*touch_names) == NshTouchHandlerCount, "touch handler slots");
 
 static void bind_touch(NshQjsRuntime *rt, uint32_t id, const char *name, JSValue val) {
     JSContext *ctx = rt->ctx;
@@ -17,10 +19,12 @@ static void bind_touch(NshQjsRuntime *rt, uint32_t id, const char *name, JSValue
         rt->cbs.listen(rt->userdata, id, 9, enabled);
         return;
     }
-    for (int phase = 0; phase < NshContextMenu; phase++) {
+    for (int phase = 0; phase < NshTouchHandlerCount; phase++) {
+        if (phase >= NshContextMenu && phase < NshPointerPhaseCount) continue;
         if (strcmp(name, touch_names[phase])) continue;
         bool enabled = bind_indexed(ctx, &rt->touch_handlers[phase], id, val);
-        for (int i = 0; !enabled && i < NshContextMenu; i++) {
+        for (int i = 0; !enabled && i < NshTouchHandlerCount; i++) {
+            if (i >= NshContextMenu && i < NshPointerPhaseCount) continue;
             if (i == phase || JS_IsUndefined(rt->touch_handlers[i])) continue;
             JSValue other = JS_GetPropertyUint32(ctx, rt->touch_handlers[i], id);
             enabled = JS_IsFunction(ctx, other);
@@ -62,7 +66,8 @@ void qjs_rt_touch(NshQjsRuntime *rt, const NshTouchEvent *e, const NshTouchEvent
                   size_t count, const uint32_t *path, size_t len) {
     JSContext *ctx = rt->ctx;
     JSValue handlers = rt->touch_handlers[e->phase];
-    if (JS_IsUndefined(handlers)) return;
+    JSValue capture = e->phase < NshContextMenu ? rt->touch_handlers[NshCapture + e->phase] : JS_UNDEFINED;
+    if (JS_IsUndefined(handlers) && JS_IsUndefined(capture)) return;
     if (JS_IsUndefined(rt->touch_dispatch)) {
         size_t size;
         const char *source = nsh_touch_source(&size);
@@ -74,8 +79,11 @@ void qjs_rt_touch(NshQjsRuntime *rt, const NshTouchEvent *e, const NshTouchEvent
     // Construct one event lazily, only when this phase has a live listener.
     JSValue event = JS_UNDEFINED;
     rt->cbs.batch_begin(rt->userdata);
-    for (size_t i = 0; i < len; i++) {
-        JSValue fn = JS_GetPropertyUint32(ctx, handlers, path[i]);
+    // The stored path runs from the original target to its ancestors.
+    for (size_t i = JS_IsUndefined(capture) ? len : 0; i < 2*len; i++) {
+        if (i >= len && JS_IsUndefined(handlers)) break;
+        JSValue fn = i < len ? JS_GetPropertyUint32(ctx,capture,path[len-1-i])
+                             : JS_GetPropertyUint32(ctx,handlers,path[i-len]);
         if (JS_IsUndefined(fn)) continue;
         if (JS_IsUndefined(event)) {
             JSValue samples = e->phase >= NshContextMenu ? JS_NULL : touch_history(ctx, history, count);
@@ -98,7 +106,7 @@ void qjs_rt_touch(NshQjsRuntime *rt, const NshTouchEvent *e, const NshTouchEvent
         if (JS_IsException(result)) report_callback_error(ctx, touch_names[e->phase]);
         JS_FreeValue(ctx, result);
         JS_FreeValue(ctx, fn);
-        if (i+1 < len) {
+        if (i+1 < 2*len) {
             JSValue stopped = JS_GetPropertyStr(ctx, event, "cancelBubble");
             int stop = JS_ToBool(ctx, stopped);
             JS_FreeValue(ctx, stopped);

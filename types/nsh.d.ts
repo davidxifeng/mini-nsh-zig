@@ -629,6 +629,10 @@ declare module "nsh" {
     onTouchMove?: (event: GestureResponderEvent) => void;
     onTouchEnd?: (event: GestureResponderEvent) => void;
     onTouchCancel?: (event: GestureResponderEvent) => void;
+    onTouchStartCapture?: (event: GestureResponderEvent) => void;
+    onTouchMoveCapture?: (event: GestureResponderEvent) => void;
+    onTouchEndCapture?: (event: GestureResponderEvent) => void;
+    onTouchCancelCapture?: (event: GestureResponderEvent) => void;
   }
   export interface LayoutEvent { bounds: Measurement["bounds"] }
   export interface Measurement {
@@ -762,6 +766,8 @@ declare module "nsh" {
     onPress?: PressHandler;
     onPressDown?: PressHandler;
     onPressUp?: PressHandler;
+    onLongPress?: PressHandler;
+    delayLongPress?: number;
   }
 
   export interface ViewProps extends CommonProps {

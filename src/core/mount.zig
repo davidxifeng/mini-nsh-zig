@@ -80,6 +80,8 @@ pub const MountItem = union(enum) {
         scroll_flags: ops.ScrollFlags = .{},
         track_hover: bool,
         track_active: bool,
+        tap: bool = false,
+        long_delay: f32 = -1,
         track_focus: bool,
         disabled: bool,
         label: ?[]const u8 = null,

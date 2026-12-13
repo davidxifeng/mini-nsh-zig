@@ -723,7 +723,9 @@ run_case tests/compat/DesktopMenu.tsx \
 run_case tests/compat/Press.tsx --click '33 34' --expect-text dup --expect-text '13/14/33/34/0/0/0/0/0/1' \
   --view-event $'go\tonPress\t{"clickCount":2,"position":{"x":3.5,"y":9},"modifiers":{"control":true,"platform":true}}' \
   --expect-text dupp --expect-text '3.5/9/23.5/29/1/0/0/1/0/2' \
-  --focus-id go --key space --expect-text duppp --expect-text '0/0/0/0/0/0/0/0/0/0'
+  --focus-id go --key space --expect-text duppp --expect-text '0/0/0/0/0/0/0/0/0/0' \
+  --expect-prop 'child delayLongPress 800' --expect-no-prop 'go delayLongPress' \
+  --click '35 76 799' --expect-text dupppdup --click '35 76 800' --expect-text dupppdupdh10u
 run_case tests/compat/HitSlop.tsx --expect-frame 'target 30 30 50 20' --expect-hit 'target 24 38' \
   --click '24 38' --expect-text Narrow --expect-hit 'parent 24 38' --expect-hit 'target 29 38'
 run_case tests/compat/Link.tsx --expect-accessibility 'go {"role":"AXLink","value":"page"}' --focus-id go --key space --expect-text '/route!' \

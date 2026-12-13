@@ -93,7 +93,7 @@ struct NshQjsRuntime {
     JSValue host_fields;
     JSValue image_handlers[4];
     JSValue input_events[NshInputEventCount];
-    JSValue touch_dispatch, touch_handlers[NshPointerPhaseCount];
+    JSValue touch_dispatch, touch_handlers[NshTouchHandlerCount];
     uint32_t render_depth;
     uint32_t next_context;
     int callback_failed;
@@ -1745,6 +1745,7 @@ static void apply_accessibility_state(JSContext *ctx,NshQjsRuntime *rt,uint32_t 
     nsh_set_accessibility(rt->userdata,id,5,details);
 }
 
+extern void nsh_press_delay(void *, uint32_t, float);
 extern void nsh_set_hit_slop(void *, uint32_t, const float *);
 extern void nsh_selectable(void *, uint32_t, bool);
 extern void nsh_macos_backdrop(void *,uint32_t,uint8_t,uint8_t,uint8_t);
@@ -1790,6 +1791,12 @@ static void apply_rt_prop(JSContext* ctx, NshQjsRuntime* rt, uint32_t id, const 
         register_handler(rt, id, 6, val);
     } else if (!strcmp(name, "__focus") && JS_ToBool(ctx, val)) {
         nsh_request_focus(rt->userdata, id);
+    } else if (!strcmp(name,"delayLongPress")) {
+        double ms;
+        bool valid = JS_IsNumber(val) && !JS_ToFloat64(ctx,&ms,val) && isfinite((float)ms);
+        nsh_press_delay(rt->userdata,id,valid ? fmax(0,ms) : -1);
+    } else if (!strcmp(name,"onLongPress")) {
+        rt->cbs.listen(rt->userdata,id,32,bind_indexed(ctx,&rt->input_events[NshPressLong - NshFileEnter],id,val));
     } else if (!strcmp(name,"hitSlop")) {
         static const char *const keys[] = {"top","right","bottom","left"};
         float sides[4] = {0};
@@ -3489,7 +3496,7 @@ NshQjsRuntime* qjs_rt_create(const NshJsHostCallbacks* cbs, void* userdata, size
     rt->process = rt->codecs = JS_UNDEFINED;
     rt->picker = JS_UNDEFINED;
     for (int i = 0; i < 4; i++) rt->image_handlers[i] = JS_UNDEFINED;
-    for (int i = 0; i < NshPointerPhaseCount; i++) rt->touch_handlers[i] = JS_UNDEFINED;
+    for (int i = 0; i < NshTouchHandlerCount; i++) rt->touch_handlers[i] = JS_UNDEFINED;
     for (int i = 0; i < NshInputEventCount; i++) rt->input_events[i] = JS_UNDEFINED;
     rt->host_fields = JS_UNDEFINED;
     rt->mount_scrollbars = JS_UNDEFINED;
@@ -3582,7 +3589,7 @@ void qjs_rt_destroy(NshQjsRuntime* rt) {
     JS_FreeValue(rt->ctx, rt->process);
     JS_FreeValue(rt->ctx, rt->codecs);
     JS_FreeValue(rt->ctx, rt->picker);
-    for (int i = 0; i < NshPointerPhaseCount; i++) JS_FreeValue(rt->ctx, rt->touch_handlers[i]);
+    for (int i = 0; i < NshTouchHandlerCount; i++) JS_FreeValue(rt->ctx, rt->touch_handlers[i]);
     for (int i = 0; i < NshInputEventCount; i++) JS_FreeValue(rt->ctx, rt->input_events[i]);
     JS_FreeValue(rt->ctx, rt->touch_dispatch);
     JS_FreeValue(rt->ctx, rt->animate_layout);
@@ -3790,7 +3797,7 @@ void qjs_rt_release_effect(NshQjsRuntime* rt, uint32_t handle) {
 void qjs_rt_remove_handlers(NshQjsRuntime* rt, uint32_t node_id) {
     if (!rt) return;
     size_t i = 0;
-    for (int i = 0; i < NshPointerPhaseCount; i++) remove_indexed(rt->ctx, rt->touch_handlers[i], node_id);
+    for (int i = 0; i < NshTouchHandlerCount; i++) remove_indexed(rt->ctx, rt->touch_handlers[i], node_id);
     for (int i = 0; i < NshInputEventCount; i++) remove_indexed(rt->ctx, rt->input_events[i], node_id);
     remove_indexed(rt->ctx, rt->animated_views, node_id);
     remove_indexed(rt->ctx, rt->splitter_handlers, node_id);
