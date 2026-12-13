@@ -1294,6 +1294,13 @@ run_case tests/compat/SizeLimits.tsx --viewport 800x400 \
   --expect-frame "percent 0 100 624 32" --expect-frame "named 0 132 448 32" \
   --expect-frame "toggle 0 164 640 32" --press-id toggle --expect-frame "toggle 0 164 800 10" \
   --expect-frame "restore 0 174 96 32"
+run_case tests/compat/PlotTree.tsx --expect-id tiles --expect-absent Cycle --expect-absent Lost --expect-absent Zero \
+  --expect-frame 'parent:parent:text:"One" 0 12 100 68' --expect-style 'text:"One" color #ffffffff' \
+  --view-event $'root\tonMouseMove\t{"position":{"x":40,"y":6}}' --expect-text 'Hover 2' \
+  --expect-animated 'parent:parent:text:"One" opacity 1' --expect-animated 'parent:parent:text:"Orphan" opacity 0.2' \
+  --view-event $'root\tonMouseLeave\t{}' --press-id swap --expect-frame 'parent:parent:text:"One" 200 12 100 68' \
+  --advance-ms 50 --expect-animated 'parent:parent:text:"One" translateX -100' \
+  --advance-ms 60 --expect-drawing 'below:parent:parent:text:"Orphan" rect 200 12 100 68'
 run_case tests/compat/PlotAppear.tsx --expect-drawing 'series clip' --expect-animated 'series slot.0 0' \
   --advance-ms 50 --expect-animated 'series slot.0 50' --press-id toggle --press-id toggle \
   --expect-animated 'series slot.0 0' --sample-animated 'series slot.0 100' --press-id toggle --press-id toggle \

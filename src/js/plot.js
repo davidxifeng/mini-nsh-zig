@@ -2,7 +2,7 @@
 // row accessors independent of the viewport, pointer and drawing schedule.
 import { context, computed, effect, untracked, signal, createView, cleanup, createText,
   createAnimatedValue, pixelRatio, keymap, reduceMotion, batch } from "nsh";
-import { plotCanvas, child, prop, bindProp, insert, flattenStyle, cond, each, plotColor, plotSector, plotShades } from "nsh:rt";
+import { plotCanvas, child, prop, bindProp, insert, flattenStyle, cond, each, plotColor, plotSector, plotTiles, plotShades } from "nsh:rt";
 
 const plots=context(null), tau=2*Math.PI;
 const cover={position:"absolute",left:0,top:0,width:"100%",height:"100%"};
@@ -164,7 +164,7 @@ function classColor(token) {
   const m=/^(\[[^\]]+\]|[a-z-]+)(?:\/(\d+))?$/.exec(token);
   if (!m) return;
   const color=m[1].startsWith("[")?m[1].slice(1,-1):m[1];
-  if (!m[2]) return color;
+  if (!m[2]) return /^#[0-9a-f]{6}$/i.test(color)?color+"ff":color;
   const rgba=plotColor(color);
   if (!rgba) return;
   rgba[3]*=+m[2]/100;
@@ -405,26 +405,7 @@ function drawSector(ctx,r,from,to,props,lift,t) {
 }
 function partClass(spec,d,i) { return typeof spec==="function"?spec(d,i):spec; }
 
-function radial(props,pie) {
-  const mark=add(pie?"pie":"arc",props,(p,q,rows)=>sectors(p,q,rows,pie));
-  if (pie) {
-    mark.hit=(s,x,y)=>polarHit(mark,s,x,y);
-    mark.center=(s,i)=>{
-      const v=s.data.get(mark).slices.find(v=>v.i===i);
-      if (!v) return;
-      const r=ring(props,s),a=(v.start+v.end)/2,d=(r.inner+r.outer)/2;
-      return [r.x+Math.sin(a)*d,r.y-Math.cos(a)*d];
-    };
-  }
-  const p=mark.p;
-  const next=computed(()=>{
-    const s=p.layout(),m=s?.data.get(mark);
-    if (!m) return;
-    const r=ring(props,s);
-    const poses=new Map();
-    for (const v of m.slices) poses.set(v.i,[v.start,v.end,r.inner,r.outer]);
-    return {width:s.width,height:s.height,poses};
-  });
+function movePoses(p,next) {
   const moving=signal(null);
   const progress=createAnimatedValue(1);
   let last,serial=0,live=true;
@@ -458,6 +439,29 @@ function radial(props,pie) {
       go(mid);
     });
   });
+  return {moving,progress};
+}
+function radial(props,pie) {
+  const mark=add(pie?"pie":"arc",props,(p,q,rows)=>sectors(p,q,rows,pie));
+  if (pie) {
+    mark.hit=(s,x,y)=>polarHit(mark,s,x,y);
+    mark.center=(s,i)=>{
+      const v=s.data.get(mark).slices.find(v=>v.i===i);
+      if (!v) return;
+      const r=ring(props,s),a=(v.start+v.end)/2,d=(r.inner+r.outer)/2;
+      return [r.x+Math.sin(a)*d,r.y-Math.cos(a)*d];
+    };
+  }
+  const p=mark.p;
+  const next=computed(()=>{
+    const s=p.layout(),m=s?.data.get(mark);
+    if (!m) return;
+    const r=ring(props,s);
+    const poses=new Map();
+    for (const v of m.slices) poses.set(v.i,[v.start,v.end,r.inner,r.outer]);
+    return {width:s.width,height:s.height,poses};
+  });
+  const {moving,progress}=movePoses(p,next);
   const hovered=createAnimatedValue(-1);
   if (pie) effect(()=>hovered.set(p.hover()??-1));
   const drawing=canvas(mark,(ctx,m,s)=>{
@@ -956,23 +960,31 @@ export function PlotAxis(q) {
 
 // Bind opacity once per row. Mouse movement updates only the two shared
 // animation values, never the recorded paths.
-function rowOpacity(mark) {
+function rowOpacity(mark,span) {
   const p=mark.p,q=mark.props;
   if (!("inactiveOpacity" in q) || p.props.interactive===false) return;
-  const index=createAnimatedValue(-1),fade=createAnimatedValue(0);
+  const index=createAnimatedValue(-1),end=span && createAnimatedValue(-1),fade=createAnimatedValue(0);
   let visible=false;
   effect(()=>{
-    const i=p.hover();
-    if (i!=null) index.set(i);
+    const i=span?span(p.hover()):p.hover();
+    if (i!=null) {
+      index.set(span?i.first:i);
+      if (span) end.set(i.last);
+    }
     if ((i!=null)===visible) return;
     visible=i!=null;
     const motion=visible?p.props.motion?.enter:p.props.motion?.exit;
     if (motion?.duration && !reduceMotion()) fade.timing(+visible,motion);
     else fade.set(+visible);
   });
-  return i=>{
+  return (i,last=i)=>{
     const other=clamp(q.inactiveOpacity??1);
     if (other===1) return 1;
+    if (span) {
+      const a=end.interpolate({inputRange:[i-1,i],outputRange:[0,1],extrapolate:"clamp"});
+      const b=index.interpolate({inputRange:[last,last+1],outputRange:[1,0],extrapolate:"clamp"});
+      return a.mul(b).add(-1).mul(1-other).mul(fade).add(1);
+    }
     const weight=index.interpolate({inputRange:[i-1,i,i+1],outputRange:[other-1,0,other-1],extrapolate:"clamp"});
     return weight.mul(fade).add(1);
   };
@@ -1377,4 +1389,230 @@ function growth(mark,index,n) {
   const spread=n>1?clamp(mark.props.stagger??0,0,.95):0;
   const start=n>1?spread*index/(n-1):0;
   return a.time.interpolate({inputRange:[start,start+1-spread],outputRange:[0,1],extrapolate:"clamp",easing:a.easing});
+}
+
+// A forest is built once per dataset. Walking from the roots drops
+// cycles and their descendants, without recursion on user-supplied depth.
+function forest(p,q,rows) {
+  const ids=texts(rows,q.id),parents=texts(rows,q.parent),values=column(rows,q.value);
+  const byId=new Map(),roots=[];
+  const nodes=rows.map((d,i)=>{
+    const id=ids?(ids[i]??""):String(i);
+    const node={id,i,children:[],sum:0};
+    if (!byId.has(id)) byId.set(id,node);
+    return node;
+  });
+  for (const n of nodes) {
+    const key=parents?.[n.i],parent=key?byId.get(key):null;
+    (parent?parent.children:roots).push(n);
+  }
+  const reachable=roots.slice();
+  for (const n of reachable) for (const c of n.children) reachable.push(c);
+  const order=list=>{
+    const shown=list.filter(n=>n.sum>0);
+    if (q.sort!=="data") shown.sort((a,b)=>b.sum-a.sum);
+    return shown;
+  };
+  for (let i=reachable.length-1;i>=0;i--) {
+    const n=reachable[i],v=values?.[n.i];
+    if (!n.children.length) n.sum=v>0?v:0;
+    else {
+      n.children=order(n.children);
+      for (const c of n.children) n.sum=Math.min(Number.MAX_VALUE,n.sum+c.sum);
+    }
+  }
+  const scale=p.props.colorScale,ramp=scale && scale.type!=="ordinal";
+  const levels=ramp && column(rows,q.colorValue);
+  let shades;
+  if (levels) shades=shadePositions(scale,levels,extent(null,levels));
+  else {
+    const inks=colors(p,q,rows);
+    if (inks?.length) {
+      shades=Float64Array.from(inks,packed);
+      plotShades(shades.buffer,null);
+    }
+  }
+  return {roots:order(roots),shades,rows,labels:texts(rows,q.label),groupLabels:texts(rows,q.groupLabel)};
+}
+function level(p,depth) {
+  return Math.max(0,(Array.isArray(p)?p[Math.min(depth,p.length-1)]:p)??0);
+}
+function tileSiblings(q,rows,depth,area,parent) {
+  const gap=level(q.paddingInner,depth)/2;
+  const buf=new Float64Array(5*(1+rows.length));
+  buf.set([q.ratio??1.61803398875,area[0]-gap,area[1]-gap,area[2]+gap,area[3]+gap]);
+  for (let i=0;i<rows.length;i++) buf[5*(i+1)]=rows[i].sum;
+  plotTiles(buf.buffer);
+  const placed=[];
+  let header=level(q.paddingTop,depth);
+  for (let j=0;j<rows.length;j++) {
+    const k=5*j+6,n=rows[j];
+    const x=buf[k]+gap,y=buf[k+1]+gap,r=buf[k+2]-gap,b=buf[k+3]-gap;
+    if (n.children.length && (r-x<2*header || b-y<2*header)) header=0;
+    const left=Math.round(x),top=Math.round(y),w=Math.round(r)-left,h=Math.round(b)-top;
+    if (w<1 || h<1) continue;
+    placed.push({n,i:n.i,rect:[left,top,w,h],depth,root:parent?.root??placed.length});
+  }
+  for (const v of placed) v.header=header;
+  return placed;
+}
+function treeLayout(q,m,size) {
+  if (!size) return;
+  const {width,height}=size;
+  const roots=tileSiblings(q,m.roots,0,[0,0,width,height]);
+  const stack=roots.slice().reverse(),spots=[],poses=new Map(),byRow=[];
+  const groups=new Map(),leaves=new Map();
+  while (stack.length) {
+    const v=stack.pop();
+    if (v.end) {v.end.last=spots.length-1;continue;}
+    const {rect,i,depth,n}=v;
+    const [x,y,w,h]=rect;
+    if (n.children.length) {
+      const pad=level(q.paddingOuter,depth);
+      v.content=[x+pad,y+pad+v.header,x+w-pad,y+h-pad];
+      if (v.content[2]>v.content[0] && v.content[3]>v.content[1]) {
+        v.children=tileSiblings(q,n.children,depth+1,v.content,v);
+      }
+    }
+    v.group=!!v.children?.length;
+    v.first=v.last=spots.length;
+    if (v.group) {
+      stack.push({end:v});
+      for (let k=v.children.length-1;k>=0;k--) stack.push(v.children[k]);
+    }
+    v.key=n.id;
+    poses.set(v.key,rect);
+    byRow[i]=v;
+    spots.push(v);
+    const rgba=m.shades?.[i];
+    if (Number.isFinite(rgba)) v.color="#"+(rgba>>>0).toString(16).padStart(8,"0");
+    v.dark=rgba>=4294967296;
+    v.label=v.group?(v.header?m.groupLabels?.[i]:null):m.labels?.[i];
+    if (!v.group && v.label && q.valueLabel) v.value=q.valueLabel(m.rows[i],n.sum);
+    const classes=partClass(v.group?q.groupClass:q.leafClass,m.rows[i],i)??"";
+    const layers=v.group?groups:leaves;
+    if (!layers.has(classes)) layers.set(classes,{classes,group:v.group,items:[]});
+    layers.get(classes).items.push(v);
+  }
+  return {width,height,poses,spots,byRow,roots,layers:[...groups.values(),...leaves.values()]};
+}
+function boxDistance([x,y,w,h],px,py) {
+  const dx=Math.max(0,x-px,px-x-w),dy=Math.max(0,y-py,py-y-h);
+  return dx*dx+dy*dy;
+}
+function treeHit(roots,x,y,reach) {
+  let best=null;
+  for (let rows=roots;rows.length;) {
+    let d=Infinity,near;
+    for (const v of rows) {
+      const dist=boxDistance(v.rect,x,y);
+      if (dist<d) {near=v;d=dist;}
+      if (!dist) break;
+    }
+    if (!near || d>reach*reach) break;
+    best=near.i;
+    if (!near.group) break;
+    const [l,t,r,b]=near.content;
+    if (x<l || x>r || y<t || y>b) break;
+    reach=Infinity;
+    rows=near.children;
+  }
+  return best;
+}
+
+function interpolatePose(a,b,t) {
+  return a && t?b.map((v,i)=>v===a[i]?v:t.mul(v-a[i]).add(a[i])):b;
+}
+function boxStyle([left,top,width,height]) {
+  return {...anchor,left,top,width,height};
+}
+function hoverBox(root,props,p,spot) {
+  if (!("hoverClass" in props || "hoverStyle" in props)) return;
+  const over=computed(()=>spot(p.hover()));
+  cond(root,over,()=>{
+    const el=createView();
+    bindProp(el,"class",()=>props.hoverClass);
+    bindProp(el,"style",()=>over()?{...boxStyle(over().rect),...flattenStyle(props.hoverStyle)}:{display:"none"});
+    return el;
+  });
+}
+function treeLabel(q,v,alpha,moving,progress) {
+  const box=createView(),inner=createView(),name=createText(v.label);
+  const [left,top,width,h]=v.rect,height=v.group?v.header:h;
+  const center=!v.group && q.labelPlacement==="center";
+  bindProp(box,"style",()=>{
+    const state=moving(),a=state?.previous.get(v.key);
+    const style={...anchor,left,top,width,height,overflow:"hidden"};
+    if (a) {
+      const dx=a[0]-left,dy=a[1]-top;
+      style.transform=[{translateX:progress.mul(-dx).add(dx)},{translateY:progress.mul(-dy).add(dy)}];
+    }
+    if (state && !a) style.opacity=alpha==null?progress:progress.mul(alpha);
+    else if (alpha!=null) style.opacity=alpha;
+    return style;
+  });
+  const cls=contrastClass(v.group?q.groupLabelClass:q.labelClass,v.dark);
+  const style=flattenStyle(v.group?q.groupLabelStyle:q.labelStyle);
+  const padding={},font={};
+  for (const k in style) (k.startsWith("padding")?padding:font)[k]=style[k];
+  if (cls) {
+    const pad=[],text=[];
+    for (const token of cls.split(/\s+/)) (/^p[xytrblse]?-/.test(token)?pad:text).push(token);
+    prop(inner,"class",pad.join(" "));
+    prop(name,"class",text.join(" "));
+  }
+  prop(inner,"style",{flex:1,overflow:"hidden",...(center?{justifyContent:"center",alignItems:"center"}:{alignItems:"flex-start"}),...padding});
+  const room=signal(),line=signal();
+  atSize(inner,v=>room.set(v));
+  atSize(name,v=>line.set(v));
+  const fits=computed(()=>room() && line() && line().height<=room().height+.5 && 2*line().height<=room().width);
+  prop(name,"numberOfLines",1);
+  bindProp(name,"style",()=>({flexShrink:0,maxWidth:"100%",...font,...(fits()?{}:{opacity:0})}));
+  insert(inner,name);
+  if (v.value) {
+    const value=createText(String(v.value)),measured=signal();
+    atSize(value,v=>measured.set(v));
+    if (q.valueLabelClass) prop(value,"class",contrastClass(q.valueLabelClass,v.dark));
+    bindProp(value,"style",()=>{
+      const size=measured(),show=fits() && size && line().height+size.height<=room().height+.5 && size.width<=room().width+.5;
+      return {flexShrink:0,...flattenStyle(q.valueLabelStyle),...(show?{}:{opacity:0,position:"absolute"})};
+    });
+    insert(inner,value);
+  }
+  insert(box,inner);
+  return box;
+}
+export function Treemap(q) {
+  const mark=add("treemap",q,forest),p=mark.p,root=layer();
+  bindProp(root,"testID",()=>q.testID);
+  const layout=computed(()=>treeLayout(q,mark.data(),p.size()));
+  const {moving,progress}=movePoses(p,layout);
+  const alpha=rowOpacity(mark,i=>layout()?.byRow[i]);
+  mark.hit=(_,x,y)=>treeHit(layout().roots,x,y,level(q.paddingInner,0)+1);
+  mark.center=(_,i)=>{
+    const box=layout()?.byRow[i]?.rect;
+    return box && [box[0]+box[2]/2,box[1]+box[3]/2];
+  };
+  register(mark);
+  each(root,()=>layout()?.layers??[],v=>v,layer=>{
+    const style=paintStyle(layer.classes,layer.group?q.groupStyle:q.leafStyle);
+    return plotCanvas({style:{...cover,opacity:style.opacity??1},draw(ctx) {
+      const anim=moving(),scene=layout();
+      for (const v of layer.items) {
+        const [x,y,w,h]=v.rect;
+        let rect=v.rect;
+        const t=growth(mark,v.root,scene.roots.length);
+        if (t) rect=[t.mul(-w/2).add(x+w/2),t.mul(-h/2).add(y+h/2),t.mul(w),t.mul(h)];
+        else if (anim) rect=interpolatePose(anim.previous.get(v.key)??[x+w/2,y+h/2,0,0],v.rect,progress);
+        if (alpha) ctx.globalAlpha=alpha(v.first,v.last);
+        ctx.beginPath();
+        rounded(ctx,...rect,q.cornerRadii);
+        fill(ctx,style,v.color);
+        stroke(ctx,style,v.color,"none");
+      }
+    }});
+  });
+  each(root,()=>layout()?.spots.filter(v=>v.label)??[],v=>v,v=>treeLabel(q,v,alpha?.(v.first,v.last),moving,progress));
+  hoverBox(root,q,p,i=>layout()?.byRow[i]);
+  return root;
 }

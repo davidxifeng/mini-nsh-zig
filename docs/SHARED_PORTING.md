@@ -465,3 +465,7 @@ The plot/treemap/layout.rs strip algorithm runs on a borrowed, aligned buffer of
 ### Semibold text
 
 The chart value label exposed a shared font mismatch. nsh-core element/style.rs and tailwind/tests.rs distinguish 600 from 700. Keep that distinction through style overlays, inline runs, metric keys, system font lookup and macOS input styling. TextBaseline.tsx checks class, numeric and dynamically overridden weights, including the native attributed string. The 199-case gate passed through both loaders. Named-family fallback still requests a bold trait. Other weights outside regular, semibold and bold remain a typography gap.
+
+### Treemap
+
+Following plot/treemap, build a forest once per dataset, sort siblings, reserve headers only when they all fit and resolve the nearest child inside group content. The iterative walk omits cycles and their dependents. Partition recordings by level type and class. Two animated endpoints compare nested preorder intervals without rebuilding tiles on hover. Share keyed pose interpolation and interruption handling with polar series. PlotTree.tsx covers orphans, cyclic input, contrast, nested hover, reordering and halfway label position. All 36 corresponding upstream actions passed in a reduced script. Removed tiles disappear immediately and colors change at the new pose. No parity claim for exit fades or warning text.

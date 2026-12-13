@@ -1572,6 +1572,20 @@ declare module "nsh/base/plot" {
     inactiveOpacity?:number; stagger?:number; cornerRadii?:CornerRadii;
   }
   export function Cell<D = any>(props:CellProps<D>):JSX.Element;
+  export type TreemapPadding = number | readonly number[];
+  export type TreemapSort = "value" | "data";
+  export type TreemapLabelPlacement = "start" | "center";
+  export type TreemapValueLabel<D = any> = (row:D,value:number)=>string;
+  export interface TreemapProps<D = any> {
+    testID?:string; id?:RowText<D>; parent?:RowText<D>; value?:RowAccessor<D>; sort?:TreemapSort; ratio?:number;
+    paddingInner?:TreemapPadding; paddingOuter?:TreemapPadding; paddingTop?:TreemapPadding; cornerRadii?:CornerRadii;
+    color?:RowText<D>; colorValue?:RowAccessor<D>; leafClass?:RowClass<D>; leafStyle?:PaintStyle;
+    groupClass?:RowClass<D>; groupStyle?:PaintStyle; inactiveOpacity?:number; stagger?:number;
+    label?:RowText<D>; valueLabel?:TreemapValueLabel<D>; labelPlacement?:TreemapLabelPlacement;
+    labelClass?:string; labelStyle?:Style; valueLabelClass?:string; valueLabelStyle?:Style;
+    groupLabel?:RowText<D>; groupLabelClass?:string; groupLabelStyle?:Style; hoverClass?:string; hoverStyle?:Style;
+  }
+  export function Treemap<D = any>(props:TreemapProps<D>):JSX.Element;
   export interface PlotMotion {
     appear?:TimingConfig; enter?:TimingConfig; exit?:TimingConfig; update?:TimingConfig;
     pointer?:Omit<SpringConfig,"toValue">;
