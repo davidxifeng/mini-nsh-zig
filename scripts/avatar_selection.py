@@ -1,4 +1,4 @@
-"""Exercise overlapping model loads with Sakura's store and real LivLiv renderers."""
+"""Exercise overlapping model loads with the framework or Sakura's store and real LivLiv renderers."""
 import argparse
 import json
 from pathlib import Path
@@ -13,7 +13,9 @@ parser.add_argument("plugins", type=Path, nargs="+")
 parser.add_argument("--bin", type=Path, default=repo / "zig-out/bin/mini-nsh-zig")
 parser.add_argument("--sakura", type=Path, default=repo.parent / "sakura")
 parser.add_argument("--studio", type=Path, default=repo.parent / "livliv-nsh")
-parser.add_argument("--with-fix", action="store_true", help="apply the proposed Sakura fix only to the temporary copy")
+group = parser.add_mutually_exclusive_group()
+group.add_argument("--framework", action="store_true", help="exercise nsh.resource without the Sakura store")
+group.add_argument("--with-fix", action="store_true", help="apply the proposed Sakura fix only to the temporary copy")
 args = parser.parse_args()
 studio = args.studio.resolve()
 app = [args.bin.resolve()]
@@ -22,16 +24,50 @@ for plugin in args.plugins:
 dependency = studio / "ext/livliv-nsh-native"
 app.extend(["--dependency-root", dependency])
 
+
+def sakura_steps():
+    steps = []
+    for button, label in [("vrm", "VRM selected"), ("livliv", "LivLiv selected"),
+                          ("recover", "recovered"), ("cancel", "unloaded")]:
+        steps += ["--press-id", button, "--await-native", "30000", "--expect-text", label]
+        if button != "cancel":
+            steps += ["--next-frame", "--sample-gpu", "stage " + button]
+    return steps
+
+
+def framework_steps():
+    steps = ["--trace"]
+    for number, (old, new) in enumerate([("livliv", "vrm"), ("vrm", "livliv")], 1):
+        steps += ["--press-id", "hold-" + old, "--press-id", new, "--await-native", "30000",
+                  "--expect-text", new + " ready", "--press-id", "finish",
+                  "--expect-text", f"live 1 cancelled {number}", "--expect-text", new + " ready",
+                  "--next-frame", "--sample-gpu", "stage " + new, "--press-id", "verify"]
+    return steps + [
+        "--press-id", "invalid", "--await-native", "30000", "--expect-text", "livliv errored",
+        "--expect-text", "live 1 cancelled 2", "--next-frame", "--sample-gpu", "stage retained", "--press-id", "verify",
+        "--press-id", "livliv", "--await-native", "30000", "--expect-text", "livliv ready",
+        # The same animated layer can have a readback in flight from the old handle.
+        "--expect-text", "live 1 cancelled 2", "--next-frame", "--sample-gpu", "stage recover live 3",
+        "--press-id", "verify",
+        "--press-id", "hold-vrm", "--press-id", "remove", "--press-id", "finish",
+        "--await-native", "30000", "--expect-text", "live 0 cancelled 3",
+    ]
+
+
 with tempfile.TemporaryDirectory() as tmp:
     root = Path(tmp).resolve()
     project = root / "project"
-    shutil.copytree(args.sakura / "src", project / "src")
+    if args.framework:
+        project.mkdir()
+    else:
+        shutil.copytree(args.sakura / "src", project / "src")
     if args.with_fix:
         subprocess.run(["git", "apply", "--no-index", repo / "docs/patches/sakura-avatar-selection.patch"],
                        cwd=project, check=True)
     entry = project / "App.tsx"
     archive = root / "avatar.nshbc"
-    shutil.copyfile(repo / "tests/native/AvatarSelection.tsx", entry)
+    fixture = "ModelResource.tsx" if args.framework else "AvatarSelection.tsx"
+    shutil.copyfile(repo / "tests/native" / fixture, entry)
     rules = dict(homeDir=True, fs=dict(read=["${homeDir}"]))
     dependencies = {"livliv-nsh-native": {"path": str(dependency)}}
     (project / "nsh.json").write_text(json.dumps(dict(capabilities=rules, dependencies=dependencies)))
@@ -47,19 +83,20 @@ with tempfile.TemporaryDirectory() as tmp:
             shutil.rmtree(project)
         data = root / mode
         data.mkdir()
-        steps = []
-        for button, label in [("vrm", "VRM selected"), ("livliv", "LivLiv selected"),
-                              ("recover", "recovered"), ("cancel", "unloaded")]:
-            steps += ["--press-id", button, "--await-native", "30000", "--expect-text", label]
-            if button != "cancel":
-                steps += ["--next-frame", "--sample-gpu", "stage " + button]
+        steps = framework_steps() if args.framework else sakura_steps()
         proc = subprocess.run([*app, "--headless", mode, source, "--home-dir", home, "--data-dir", data,
                                "--storage-dir", data / "prefs", "--host-params", json.dumps(params), *steps],
                               timeout=100, stderr=subprocess.PIPE, text=True)
         if proc.returncode:
             raise RuntimeError(proc.stderr)
         frames = re.findall(r"sample=(\w+) node=(\d+) coverage=(\d+)", proc.stderr)
-        assert [s[0] for s in frames] == ["vrm", "livliv", "recover"], proc.stderr
+        samples = ["vrm", "livliv", "retained", "recover"] if args.framework else ["vrm", "livliv", "recover"]
+        assert [s[0] for s in frames] == samples, proc.stderr
         assert all(int(s[2]) > 100 for s in frames), frames
         assert frames[0][1] != frames[1][1] == frames[2][1], frames
-        print(mode, "Sakura selection, recovery and unload passed", frames, flush=True)
+        if args.framework:
+            assert frames[2][1] == frames[3][1], frames
+            assert f"gpu_remove={frames[3][1]} remaining=0" in proc.stderr, proc.stderr
+            for kind, count in [("VrmBody", 3), ("Player", 4)]:
+                assert f"native_class=livliv-nsh-native.{kind} created={count} dropped={count} " in proc.stderr, proc.stderr
+        print(mode, fixture, "selection, recovery and unload passed", frames, flush=True)

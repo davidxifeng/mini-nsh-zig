@@ -248,6 +248,11 @@ if [[ -n "${MYMD_PLUGIN:-}" ]]; then
   python3 scripts/mymd_safety.py "$MYMD_PLUGIN" --notebook --json .cache/mymd-notebook.json
 fi
 
+if [[ -n "${LIVLIV_PLUGIN:-}" ]]; then
+  echo "== overlapping model resources and offscreen GPU release =="
+  python3 scripts/avatar_selection.py --framework "$LIVLIV_PLUGIN" --studio "${LIVLIV_ROOT:-../livliv-nsh}"
+fi
+
 if [[ -n "${SAKURA_PLUGIN:-}" ]]; then
   echo "== original Sakura history, live reload and streaming =="
   python3 scripts/sakura_acceptance.py "${NSH_ZIG_PLUGIN:?set NSH_ZIG_PLUGIN}" "$SAKURA_PLUGIN" \
