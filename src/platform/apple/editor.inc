@@ -27,7 +27,7 @@ extern bool nsh_lines_edit(NshLines *,NSUInteger,NSUInteger,const unichar *,NSUI
 @property(nonatomic) NSRange hoverWord;
 @property(nonatomic) NSPoint hoverPoint;
 @property(nonatomic) NSEventModifierFlags hoverFlags;
-@property(nonatomic) BOOL wantsHover, wantsPress, wantsDefinitions, wantsActions;
+@property(nonatomic) BOOL wantsHover, wantsPress, wantsDefinitions, wantsActions, wantsContext;
 @property(nonatomic) NSRange definitionWord, definitionLink;
 - (void)endHover;
 @property(nonatomic) BOOL folding;
@@ -225,18 +225,19 @@ static NSRange editor_range(NSArray *pair, NSUInteger length) {
     CGFloat below = NSMaxY(root.bounds)-NSMaxY(caret)-4, above = NSMinY(caret)-4;
     CGFloat width = MIN(348,root.bounds.size.width-8);
     CGFloat height = 6+list.rowHeight*([list.model[@"rows"] count]+([list.model[@"documentation"] length] ? 1 : 0));
-    list.hidden = self.isHiddenOrHasHiddenAncestor || !NSIntersectsRect(NSInsetRect(local,-1,0),self.visibleRect)
+    list.hidden = self.isHiddenOrHasHiddenAncestor || !NSIntersectsRect(NSInsetRect(local,-1,0),self.interactionRect)
         || width < 40 || MAX(above,below) < list.rowHeight;
     if (list.hidden) return;
     BOOL down = height <= below || below >= above;
     CGFloat room = down ? below : above;
-    CGFloat visible = MIN(room,height);
+    CGFloat visible = MIN(root.bounds.size.height-4,MIN(room,height));
     CGFloat y = down ? NSMaxY(caret)+2 : NSMinY(caret)-visible-2;
+    y=MAX(2,MIN(y,NSMaxY(root.bounds)-visible-2));
     CGFloat offset = 0;
     // In small windows keep the selected row visible even when the list is clipped.
-    if (height > room) {
+    if (height > visible) {
         CGFloat active = 3+[list.model[@"index"] unsignedIntegerValue]*list.rowHeight;
-        offset = MIN(height-room,MAX(0,active+list.rowHeight-room));
+        offset = MIN(height-visible,MAX(0,active+list.rowHeight-visible));
     }
     list.frame = NSMakeRect(MAX(4,MIN(caret.origin.x,root.bounds.size.width-width-4)),y,width,visible);
     list.clipsToBounds = YES;
@@ -1141,6 +1142,14 @@ static BOOL editor_part(NshEditor *v,NSString *text,BOOL tap) {
         }
     }
     if (!tap && [v.ghost isEqual:text]) return YES;
+    if (!tap && v.hasBadges) {
+        __block BOOL found=NO;
+        [v.textStorage enumerateAttribute:@"NshBadge" inRange:NSMakeRange(0,v.string.length) options:0
+                                usingBlock:^(NSDictionary *badge,NSRange r,BOOL *stop) {
+            if ([[badge[@"text"] string] isEqual:text] && ![v hiddenAt:r.location]) *stop=found=YES;
+        }];
+        if (found) return YES;
+    }
     if (!v.numbers || text.integerValue<=0 || ![@(text.integerValue).stringValue isEqual:text]) return NO;
     __block CGFloat y=-1;
     [v visitRows:v.visibleRect block:^(NSUInteger row,NSRect line,BOOL first,BOOL active) {
@@ -1188,6 +1197,28 @@ bool macos_test_editor(NshMacSurface *s, uint32_t node_id, const char *bytes, si
             } else return false;
         }
         return !s->window.isKeyWindow;
+    }
+    if (cmd.count==1 && [cmd[@"rowEvent"] isKindOfClass:NSArray.class]) {
+        NSArray *spec=cmd[@"rowEvent"];
+        if (spec.count!=5 || ![spec[0] isKindOfClass:NSString.class] || ![spec[1] isKindOfClass:NSString.class] ||
+            ![spec[2] isKindOfClass:NSNumber.class] || ![spec[3] isKindOfClass:NSNumber.class] ||
+            ![spec[4] isKindOfClass:NSNumber.class]) return false;
+        NSRange row=editor_find_line(v,spec[0],NO,NO);
+        if (row.location==NSNotFound) return false;
+        NSPoint p=[v caretRect:row.location].origin;
+        p.x+=[spec[2] doubleValue];
+        p.y+=[spec[3] doubleValue];
+        if ([spec[1] isEqual:@"onContextMenu"]) return [v requestContextAt:p];
+        if (![spec[1] isEqual:@"onMouseMove"] && ![spec[1] isEqual:@"onMouseLeave"]) return false;
+        if (!v.wantsHover && !v.wantsDefinitions) return false;
+        if ([spec[1] isEqual:@"onMouseLeave"]) { [v endHover]; return true; }
+        uint8_t m=[spec[4] unsignedCharValue];
+        [v pointerMoved:p flags:((m&1)?NSEventModifierFlagControl:0)|((m&2)?NSEventModifierFlagOption:0)|
+            ((m&4)?NSEventModifierFlagShift:0)|((m&8)?NSEventModifierFlagCommand:0)];
+        NSDate *deadline=[NSDate dateWithTimeIntervalSinceNow:.5];
+        while (v.hoverTimer && deadline.timeIntervalSinceNow>0)
+            [NSRunLoop.currentRunLoop runMode:NSDefaultRunLoopMode beforeDate:deadline];
+        return !v.hoverTimer;
     }
     if (cmd.count==1 && [cmd[@"tapText"] isKindOfClass:NSString.class])
         return editor_part(v,cmd[@"tapText"],YES);

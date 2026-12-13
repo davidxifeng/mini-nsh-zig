@@ -1,6 +1,7 @@
 // Only install a tracker for an editor with pointer callbacks. Hit testing
 // is in the document, while popups anchor in the surface's root view.
 - (void)configurePointer:(NSDictionary *)spec {
+    self.wantsContext = [spec[@"context"] boolValue];
     self.wantsActions = [spec[@"actions"] boolValue];
     self.wantsDefinitions = [spec[@"definitions"] boolValue];
     if (!self.wantsDefinitions) [self clearDefinition];
@@ -40,8 +41,14 @@ static int editor_char_kind(NSString *text,NSRange r) {
     }
     return NSMakeRange(a,b-a);
 }
+// Offscreen scripts can target an editor outside its ancestor's viewport.
+// A live window must also clip interactions and popups to the ancestor.
+- (NSRect)interactionRect {
+    NshMacSurface *s=self.host.surfacePtr;
+    return s && s->offscreen ? self.enclosingScrollView.contentView.bounds : self.visibleRect;
+}
 - (NSUInteger)characterUnder:(NSPoint)p {
-    if (!self.host || self.host.disabled || self.hasMarkedText || !NSPointInRect(p,self.visibleRect) || !self.string.length) return NSNotFound;
+    if (!self.host || self.host.disabled || self.hasMarkedText || !NSPointInRect(p,self.interactionRect) || !self.string.length) return NSNotFound;
     NSPoint origin = self.textContainerOrigin;
     NSPoint local = NSMakePoint(p.x-origin.x,p.y-origin.y);
     NSLayoutManager *lm = self.layoutManager;
@@ -154,6 +161,18 @@ static int editor_char_kind(NSString *text,NSRange r) {
             [weak reportHover];
         }];
     }
+}
+- (BOOL)requestContextAt:(NSPoint)p {
+    if (!self.host.surfacePtr || !self.wantsContext || self.host.disabled || self.hasMarkedText) return NO;
+    NSUInteger offset=[self characterIndexForInsertionAtPoint:p];
+    if (offset==NSNotFound) return NO;
+    NSPoint page=[self convertPoint:p toView:self.host.surfacePtr->root_view];
+    [self send:@{@"context":@{@"offset":@(offset),@"x":@(page.x),@"y":@(page.y)}}];
+    return YES;
+}
+- (NSMenu *)menuForEvent:(NSEvent *)event {
+    if ([self requestContextAt:[self convertPoint:event.locationInWindow fromView:nil]]) return nil;
+    return [super menuForEvent:event];
 }
 - (void)mouseMoved:(NSEvent *)event {
     [super mouseMoved:event];

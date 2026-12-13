@@ -391,6 +391,10 @@ export function Editor(props) {
     } else if (event.command) run(event.command);
     else if (event.definition) requestDefinition("hover",event.definition.offset,event.definition.word);
     else if (event.cancelDefinition) pendingLink = 0;
+    else if (event.context) {
+      const {offset,x,y}=event.context;
+      props.onContextMenu?.({position:buffer.position(offset),x,y});
+    }
     else if (event.hover || event.press) pointer(event.hover ?? event.press,event.clicks);
     else if (event.leave) props.onHoverEnd?.();
     else if (event.lineNumber != null) props.onLineNumberPress?.({line:event.lineNumber});
@@ -401,7 +405,7 @@ export function Editor(props) {
     else if (event.selection) select(event.selection,true);
   }
 
-  for (const k of ["testID","role","accessibilityState","accessibilityElementsHidden","accessibilityDescription","accessibilityHint","accessibilityDescribedBy","accessibilityLabel","disabled","onFocus","onBlur","onLayout","focusStyle","onMouseEnter","onMouseMove","onMouseLeave","onMouseUp","onContextMenu"])
+  for (const k of ["testID","role","accessibilityState","accessibilityElementsHidden","accessibilityDescription","accessibilityHint","accessibilityDescribedBy","accessibilityLabel","disabled","onFocus","onBlur","onLayout","focusStyle","onMouseEnter","onMouseMove","onMouseLeave","onMouseUp"])
     forward(node,props,k);
   forwardClasses(node, props);
   prop(node,"onInputChange",receive);
@@ -425,7 +429,7 @@ export function Editor(props) {
     const tab = Math.max(1,Math.min(256,Math.trunc(props.tabSize ?? language.tab) || 1));
     editing = {language,tab,hard:props.hardTabs ?? language.hard,autoIndent:props.autoIndent !== false};
     const config = {
-      hover:!!(props.onHover || props.onHoverEnd),press:!!props.onTextPress,
+      context:!!props.onContextMenu,hover:!!(props.onHover || props.onHoverEnd),press:!!props.onTextPress,
       definitions:!!props.onDefinitionRequest,actions:!!props.onCodeActionRequest,
       pairs:language.rule !== "diff" && props.autoClose !== false,
       closerIndent:language.rule !== "diff" && editing.autoIndent,quotes:language.quotes,word:language.word,

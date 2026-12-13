@@ -375,6 +375,17 @@ pub const Plan = struct {
                         continue;
                     }
                     const name, const data = std.mem.cut(u8, args, "\t") orelse return error.InvalidHostEvent;
+                    if (eng.core.getNode(target).?.tag == .editor and std.mem.startsWith(u8, selector, "text:\"") and
+                        (std.mem.eql(u8, name, "onMouseMove") or std.mem.eql(u8, name, "onMouseLeave") or std.mem.eql(u8, name, "onContextMenu")))
+                    {
+                        const mouse = try std.json.parseFromSlice(ViewEvent.Mouse, eng.alloc, data, .{});
+                        defer mouse.deinit();
+                        const e = mouse.value;
+                        if (!try editorCommand(eng, native, target, .{ .rowEvent = .{ selector[6 .. selector.len - 1], name, e.position.x, e.position.y, e.modifiers.bits() } }))
+                            return error.EditorMismatch;
+                        try drainSurfaceEvents(eng, native, runtime);
+                        continue;
+                    }
                     if (std.mem.eql(u8, name, "onAccessibilityAction")) {
                         const surface = native orelse return error.OffscreenRequired;
                         const thumb = eng.core.getNode(target).?.slider_part;

@@ -18,6 +18,8 @@ mount(() => <View style={{padding:10}}>
       state.set([e.offset,e.range.start.column,e.range.end.column,anchored,e.modifiers.platform,
         ...e.diagnostics.map(d => d.message+d.range.start.column)].join("/"));
     }}
+    onContextMenu={({position,x,y,selection}) =>
+      state.set(["menu",position.line,position.column,x>10,y>=10,!!selection].join("/"))}
     onHoverEnd={() => state.set("ended")}
     onTextPress={e => state.set(["press",e.offset,e.clicks,e.modifiers.platform].join("/"))}/>
   <Text>{count()+":"+state()}</Text>

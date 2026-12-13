@@ -431,6 +431,7 @@ run_case tests/compat/EditorLarge.tsx --viewport 480x300 \
   --press-id all --press-id clear --press-id end --editor 'editor {"selection":[90112,90112]}' \
   --editor 'editor {"insert":"tail\n  body"}' --press-id all --expect-text '4097/81900'
 run_case tests/compat/EditorHover.tsx --viewport 340x200 \
+  --editor 'code {"rowEvent":["alpha 🍎!","onContextMenu",1,5,0]}' --expect-text '0:menu/0/0/true/true/false' \
   --editor 'code {"hover":[1,6]}' --expect-text '1:0/0/5/true/false/first0/second0' \
   --editor 'code {"hover":[10,6]}' --expect-text '1:0/0/5/true/false/first0/second0' \
   --editor 'code {"hover":[10,6],"platform":true}' --expect-text '2:1/0/5/true/true/first0/second0' \

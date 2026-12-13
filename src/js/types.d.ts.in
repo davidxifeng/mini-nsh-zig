@@ -1948,7 +1948,12 @@ declare module "nsh/base" {
   export interface EditorBlock {
     id:string; line:number; height:number; placement?:EditorBlockPlacement;
   }
-  export interface EditorProps extends Omit<ViewProps, "children" | "ref"|"onSelectionChange"> {
+  export interface EditorContextMenuEvent {
+    position:EditorPosition; x:number; y:number;
+    selection?:{x:number;y:number;width:number;height:number};
+  }
+  export interface EditorProps extends Omit<ViewProps, "children" | "ref"|"onSelectionChange"|"onContextMenu"> {
+    onContextMenu?: (event:EditorContextMenuEvent)=>void;
     /** NSH contextually types the mount callback with EditorRef. At teardown this runtime
      * also calls it with null. Guard the argument before dereferencing it. */
     ref?: EditorRef | import("nsh").Signal<EditorRef | null> | import("nsh").Signal<EditorRef | undefined> |
