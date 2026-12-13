@@ -226,19 +226,20 @@ function richMarksAt(row,pos) {
 
 export class RichEditorSession {
   constructor(options={}) {
+    this.schema = options.schema && (options.schema instanceof RichSchema ? options.schema : defineSchema(options.schema));
     this.plugins = options.plugins ?? [];
     this.extensions = options.extensions ?? [];
     this.inputRules = this.extensions.some(e => e.name === "starterKit") || options.extensions == null;
     const starter = options.extensions?.find(e => e.name === "starterKit")?.options;
     this.keys = new WeakMap();
     this.lastKey = 0;
-    this.atomTypes = new Map([["image",{}]]);
+    this.atomTypes = new Map(this.schema?.atoms ?? [["image",{}]]);
     for (const e of this.extensions) {
       if (e.addNodeView && e.node?.content) throw Error("Node views require atoms without content");
       if (e.node && !e.node.content) this.atomTypes.set(e.name,e.node);
     }
     this.snapshot = options.doc != null;
-    this._doc = richDocument(options.doc ?? options.content,options.format,starter?.textAlign !== false || this.extensions.some(e => e.name === "textAlign"),this.atomTypes);
+    this._doc = this.schema ? this.schema.parse(options.doc ?? options.content,options.format) : richDocument(options.doc ?? options.content,options.format,starter?.textAlign !== false || this.extensions.some(e => e.name === "textAlign"),this.atomTypes);
     this.prepareNodes(this._doc);
     this.composing = false;
     this.isEditable = options.editable !== false;
@@ -269,11 +270,42 @@ export class RichEditorSession {
       defaults(doc);
     }
   }
+  // Walk a single root-to-leaf path, using the index for subtree sizes.
+  position(pos) {
+    if (!Number.isInteger(pos) || pos < 0 || pos > this.index.size) throw RangeError("Invalid document position "+pos);
+    const {containers} = this.index;
+    let parent = this._doc, start = 0, end = this.index.size, depth = 0;
+    for (;;) {
+      let at = start, index = 0;
+      const nodes = parent.content ?? [];
+      for (; index < nodes.length; ++index) {
+        const n = nodes[index], entry = containers.get(n);
+        const next = entry ? entry.end+1 : at+richLength(n);
+        if (pos < next) break;
+        at = next;
+      }
+      const child = nodes[index];
+      if (pos === at || !containers.has(child))
+        return {parent,child,index,start,end,depth,at};
+      parent = child;
+      start = at+1;
+      end = containers.get(child).end;
+      ++depth;
+    }
+  }
+  nodeAt(pos) {
+    const {child} = this.position(pos);
+    return child ? JSON.parse(JSON.stringify(child)) : null;
+  }
+  resolve(pos) {
+    const {parent,index,start,end,depth} = this.position(pos);
+    const marks = richTextBlock(parent) ? richMarksAt({node:parent,from:start},pos) : [];
+    return {pos,index,start,end,depth,parent:parent.type,parentOffset:pos-start,marks:JSON.parse(JSON.stringify(marks))};
+  }
   findParentNode(name,pos=this.selection.from) {
     const {rows,size,containers} = this.index;
     if (!Number.isInteger(pos) || pos < 0 || pos > size) throw RangeError("findParentNode: invalid position");
-    const row = richRow(rows,pos);
-    let node = row?.atom ? row.parent : row?.node;
+    let node = this.position(pos).parent;
     while (containers.has(node)) {
       const entry = containers.get(node);
       if (entry.pos < pos && pos <= entry.end && node.type === name)
@@ -316,6 +348,7 @@ export class RichEditorSession {
   }
   // Explicit document input follows nsh's JSON snapshot contract. Model
   // consumers can patch a draft without writing through to the undo stack.
+  getMarkdown() { return richMarkdown(this._doc.content,this.atomTypes); }
   getHTML() { return richHTML(this._doc.content,this.atomTypes); }
   getText() { return this.index.atoms.size ? richPlain(this._doc.content,this.atomTypes) : this.index.text; }
   getJSON() { return JSON.parse(JSON.stringify(this._doc)); }

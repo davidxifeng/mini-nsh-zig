@@ -537,3 +537,7 @@ Follow term/vt.rs. Keep the vte 0.15 streaming parser behind a narrow adapter. Z
 ### Terminal binding and view
 
 Follow term/mod.rs and keys.rs. A VM-owned native object releases its parser and rows on owner cleanup, with a finalizer as fallback. Read runs in UTF-16 only when a mounted row's revision changes. An indexed bottom-aligned List follows the end. The keyboard sink alone carries the label, at the cursor, with commands installed in its focus scope. Defer repeated resizes for 80 ms after the first layout. Handle live and deferred composition, bracketed paste and application cursor mode. The 200th Zig test checks runs, event offsets and unchanged rows. Terminal.tsx exercised 28 headless steps per loader including focus, Ctrl+C, paste boundaries, delayed resize and stale writes. Both original scripts passed in both modes. Font fallbacks for wide glyphs and inverse theme colors still need visual comparison.
+
+### Rich document model
+
+Follow nsh-base rich_editor/js/mod.rs RichSchema and resolve. Compile child expressions per schema, normalize attributes at the JSON boundary and reuse the session's subtree extents for position queries. RichSchema.tsx checks a reference link, UTF-16 offsets in a nested block, rejects an empty document and an unknown mark and checks end positions in both loaders. The formatters target the starter vocabulary. Custom DOM parsers and arbitrary schema fitting need separate coverage.

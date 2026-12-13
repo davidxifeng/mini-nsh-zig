@@ -1913,7 +1913,27 @@ declare module "nsh/base" {
   export function markdown(options?: {paste?: boolean;copyAsMarkdown?: boolean}): RichEditorPlugin;
   export function link(options?: {autolink?: boolean}): RichEditorPlugin;
   export function history(options?: {depth?: number}): RichEditorPlugin;
+  export type RichFormat = "markdown" | "text" | "html" | "json";
+  export type RichContent = string | RichNodeJSON | RichNodeJSON[];
+  export interface RichSchemaSpec {
+    topNode?:string;
+    nodes: Record<string,NonNullable<RichExtensionConfig["node"]> & {marks?:string}>;
+    marks?: Record<string,{attrs?:Record<string,{default?:unknown}>}>;
+  }
+  export class RichSchema {
+    private constructor();
+    readonly topNode:string;
+    readonly nodes:string[];
+    readonly marks:string[];
+    check(doc:RichNodeJSON): RichNodeJSON;
+    parse(content:RichContent,format?:RichFormat): RichNodeJSON;
+    parseMarkdown(text:string): RichNodeJSON;
+    serialize(doc:RichNodeJSON,format?:RichFormat): string;
+  }
+  export function starterSchema(): RichSchema;
+  export function defineSchema(spec:RichSchemaSpec): RichSchema;
   export interface RichEditorOptions {
+    schema?: RichSchema | RichSchemaSpec;
     plugins?: RichEditorPlugin[]; extensions?: RichExtension[];
     editable?: boolean;
     doc?: RichNodeJSON;
@@ -1946,6 +1966,9 @@ declare module "nsh/base" {
     pasteHTML(html:string): boolean;
     getText(): string;
     getHTML(): string;
+    getMarkdown(): string;
+    nodeAt(pos:number): RichNodeJSON | null;
+    resolve(pos:number): {pos:number;parent:string;index:number;parentOffset:number;start:number;end:number;depth:number;marks:NonNullable<RichNodeJSON["marks"]>};
     insertContent(content:string | RichNodeJSON | RichNodeJSON[],format?:"markdown"|"text"|"json"|"html"): boolean;
     readonly selection: RichSelection;
     readonly state: {doc:RichNodeJSON;selection:RichSelection};
