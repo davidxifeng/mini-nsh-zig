@@ -7,6 +7,7 @@ function refresh() {
   busy.set(true);
 }
 mount(() => <View>
+  <View testID="follow" style={{height:10, transform:[{translateY:position}]}}/>
   <View testID="arrow" style={{height:10, transform:[{translateY:distance}]}}/>
   <Scroll testID="custom" style={{height:100}} refreshIndicator={{height:50}}
     pullValue={distance} scrollValue={position} refreshing={busy()} onRefresh={refresh}>

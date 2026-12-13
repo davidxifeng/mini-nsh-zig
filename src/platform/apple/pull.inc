@@ -8,7 +8,7 @@ extern void nsh_drive_scroll(void *userdata,uint32_t id,float value);
 static void drive_scroll(NshHostView *v) {
     NshScrollContainerView *c = v.scrollContainer;
     if (!c->config.scrollValue) return;
-    float offset = c->horizontal ? c->zoom.x : v.scrollOffsetY-c->pull.visible;
+    float offset = c->horizontal ? c->zoom.x : v.scrollOffsetY;
     if (c->drivenOffset == offset) return;
     c->drivenOffset = offset;
     nsh_drive_scroll(v.surfacePtr->userdata,c->config.scrollValue,offset);

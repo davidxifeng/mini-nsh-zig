@@ -1309,7 +1309,7 @@ run_case tests/compat/Pull.tsx --expect-layer 'arrow y 3' --wheel-id 'custom dra
   --expect-layer 'custom pull 50' --expect-layer 'feed pull 56' --expect-layer 'feed spinner 1' \
   --wheel-id 'custom drag 0 -600' --wheel-id 'custom release 0 0' --expect-text 'Requests 1' \
   --press-id stop --expect-layer 'custom pull 0' --expect-layer 'arrow y 0' --expect-layer 'feed spinner 0' \
-  --wheel-id 'custom notch 0 90' --expect-prop 'custom scrollValue 90' \
+  --wheel-id 'custom notch 0 90' --expect-layer 'follow y 90' \
   --wheel-id 'feed drag 0 -360' --wheel-id 'feed release 0 0' --expect-text 'Requests 2' \
   --expect-layer 'feed spinner 1' --expect-layer 'custom pull 0' --press-id hide --press-id stop
 run_case tests/compat/ScrollLifecycle.tsx --reduce-motion off \
@@ -1457,6 +1457,15 @@ run_case tests/compat/ListScrollbar.tsx --viewport 320x320 --expect-frame 'label
   --touch 'start 295 9' --touch end --expect-layer 'rows offsetY 0' --expect-id row-0
 run_case tests/compat/HorizontalScroll.tsx --viewport 320x240 --expect-text initial --press-id jump --expect-text "300/500" --expect-layer "strip offsetX 300" \
   --zoom-id "strip pan -80 0" --expect-text "220/500" --press-id shrink --expect-layer "strip offsetX 0"
+run_case tests/compat/ZoomPolicy.tsx --viewport 320x240 --reduce-motion off \
+  --expect-layer 'sheet offsetX -50' --expect-layer 'sheet offsetY -25' --expect-hit 'target 55 30' \
+  --zoom-id 'sheet pinch 2 100 50' --expect-layer 'sheet zoomScale 0.5' \
+  --press-id command --expect-layer 'sheet zoomScale 2' --expect-layer 'follow y 50' --expect-prop 'sheet scrollValue 7' \
+  --press-id enable --zoom-id 'sheet pinch 2 100 50' --expect-layer 'sheet zoomScale 2' \
+  --zoom-id 'sheet release 100 50' --press-id bounce --zoom-id 'sheet pinch 2 100 50' \
+  --expect-layer 'sheet zoomScale 2.46229' --zoom-id 'sheet release 100 50' \
+  --advance-ms 150 --expect-layer 'sheet zoomScale 2.05779' --advance-ms 150 \
+  --expect-layer 'sheet zoomScale 2' --expect-layer 'follow y 50'
 run_case tests/compat/Zoom.tsx --viewport 320x240 --reduce-motion off \
   --expect-layer "photo zoomScale 1" --expect-hit "spot 50 25" --zoom-id "photo 2 50 25" \
   --expect-layer "photo zoomScale 2" --expect-layer "photo offsetX 50" --expect-layer "photo offsetY 25" \

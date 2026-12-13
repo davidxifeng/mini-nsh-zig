@@ -39,7 +39,9 @@ static NSDictionary<NSString *, Class> *componentClasses;
     uint8_t phaseMask, wheel;
     NshScrollConfig config;
     NshPull pull;
-    float drivenOffset;
+    float drivenOffset, pinchRaw, recoverFrom;
+    NSPoint pinchPoint;
+    double recoverStart;
     CAShapeLayer *spinner;
 }
 @property (nonatomic, weak) NshHostView* scrollOwner;
@@ -512,6 +514,7 @@ static void stop_app_loop_cleanly(void) {
 static void ensure_display_link_running(NshMacSurface* surface);
 static void apply_scroll_offset_fast(NshMacSurface* surface, NshHostView* v, CGFloat nextY);
 static BOOL zoom_gesture(NshHostView *v,float factor,float x,float y);
+static BOOL pinch_zoom(NshHostView *v,float factor,NSPoint at,BOOL ended);
 // Keep in sync with core/scroll.zig Input.
 enum { WheelDrag, WheelRelease, WheelCoast, WheelFinish, WheelNotch, WheelIdle };
 extern uint8_t nsh_wheel_update(uint8_t *state,uint8_t input);
@@ -538,7 +541,7 @@ static void wheel_phase(NshHostView *v,uint8_t input) {
     if (!mask) return;
     NshMacSurface *surface = v.surfacePtr;
     if (v.scrollDirtyReport) report_scroll(surface,v);
-    nsh_scroll_phases(surface->userdata,v.nodeId,mask,c->zoom.x,v.scrollOffsetY-c->pull.visible);
+    nsh_scroll_phases(surface->userdata,v.nodeId,mask,c->zoom.x,v.scrollOffsetY);
 }
 
 static void wheel_move(NshHostView *v,uint8_t input,CGFloat dx,CGFloat dy) {
@@ -760,7 +763,8 @@ static NSDictionary *alert_json(const uint8_t *bytes, size_t len);
 
 - (void)magnifyWithEvent:(NSEvent *)event {
     NSPoint at = [self convertPoint:event.locationInWindow fromView:nil];
-    if (!zoom_gesture(self,MAX(0.01,1+event.magnification),at.x,at.y)) [super magnifyWithEvent:event];
+    BOOL ended = (event.phase & (NSEventPhaseEnded | NSEventPhaseCancelled)) != 0;
+    if (!pinch_zoom(self,MAX(0.01,1+event.magnification),at,ended)) [super magnifyWithEvent:event];
 }
 
 - (void)scrollWheel:(NSEvent*)event {
@@ -772,7 +776,7 @@ static NSDictionary *alert_json(const uint8_t *bytes, size_t len);
     }
     CGFloat k = event.hasPreciseScrollingDeltas ? 1 : 18;
     CGFloat dx = -event.scrollingDeltaX * k, dy = -event.scrollingDeltaY * k;
-    if (c->zoom.max > c->zoom.min && (event.modifierFlags & NSEventModifierFlagControl)) {
+    if (c->zoom.pinch && c->zoom.max > c->zoom.min && (event.modifierFlags & NSEventModifierFlagControl)) {
         NSPoint at = [self convertPoint:event.locationInWindow fromView:nil];
         zoom_gesture(self,pow(1.1,MAX(-100,MIN(100,-dy/18.0))),at.x,at.y);
         return;
@@ -1671,6 +1675,12 @@ void macos_finish_transitions(NshMacSurface *surface) {
 bool macos_test_advance_visual(NshMacSurface *surface,uint64_t delta_ns) {
     if (!surface || !surface->offscreen || surface->window.visible || surface->window.keyWindow) return false;
     surface->visualTestNs += delta_ns;
+    for (NshHostView *v in [surface->activeScrollViews copy]) {
+        if (!v.scrollContainer->recoverFrom) continue;
+        sample_zoom(v,surface->visualTestNs / 1e6);
+        report_scroll(surface,v);
+        if (!v.scrollContainer->recoverFrom) [surface->activeScrollViews removeObject:v];
+    }
     if (surface->animatingViews.count) {
         for (NshHostView *v in [surface->animatingViews copy]) {
             sample_visual(v,surface->visualTestNs / 1e6,surface->accessibility & 1);
@@ -1738,6 +1748,7 @@ static void step_surface_animations(NshMacSurface* surface, CFTimeInterval tick)
 
     NSMutableArray<NshHostView*>* idleScrolls = nil;
     for (NshHostView* v in [surface->activeScrollViews copy]) {
+        if (v.scrollContainer->recoverFrom) sample_zoom(v,now * 1000);
         report_scroll(surface,v);
         if (v.scrollContainer->wheel && (now - v.lastScrollEventTime) >= 0.15)
             wheel_phase(v, WheelIdle);

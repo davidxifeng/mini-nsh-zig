@@ -372,11 +372,6 @@ pub const Timeline = struct {
         return true;
     }
 
-    pub fn current(self: *const Timeline, id: u32) ?f64 {
-        const v = self.values.get(id) orelse return null;
-        return v.read();
-    }
-
     pub fn hasBindings(self: *const Timeline) bool {
         return self.bindings.count() != 0 or self.uniforms.count() != 0 or self.canvases.count() != 0;
     }

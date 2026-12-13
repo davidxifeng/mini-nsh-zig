@@ -778,12 +778,14 @@ pub const Plan = struct {
                 const id = try scrollTarget(&eng.core, args.next() orelse return error.InvalidZoom, false);
                 const kind = args.next() orelse return error.InvalidZoom;
                 const pan = std.mem.eql(u8, kind, "pan");
-                const factor = if (pan) 0 else try std.fmt.parseFloat(f32, kind);
+                const phase: u8 = if (std.mem.eql(u8, kind, "pinch")) 1 else if (std.mem.eql(u8, kind, "release")) 2 else 0;
+                const factor: f32 = if (pan) 0 else if (phase == 2) 1 else try std.fmt.parseFloat(f32, if (phase == 1) args.next() orelse return error.InvalidZoom else kind);
                 if (!pan and factor <= 0) return error.InvalidZoom;
                 const x = try std.fmt.parseFloat(f32, args.next() orelse return error.InvalidZoom);
                 const y = try std.fmt.parseFloat(f32, args.next() orelse return error.InvalidZoom);
                 if (args.next() != null) return error.InvalidZoom;
-                const state = try surface.testZoom(id, factor, x, y);
+                const state = try surface.testZoom(id, phase, factor, x, y);
+                if (phase != 0 and !state.pinch) continue;
                 const frame = eng.core.getNode(id).?.last_frame orelse return error.MissingFrame;
                 _ = try eng.stepEvent(.{ .scroll = .{ .id = id, .offset_x = state.x, .offset_y = state.y, .viewport_h = frame.h, .scale = state.scale } });
                 if (runtime) |rt| try rt.checkCallbacks();
@@ -1518,13 +1520,20 @@ fn viewField(tree: *const core.Core, surface: *macos.MacosBackend, id: ops.NodeI
         if (eq(u8, name, "fadeDuration")) return if (image.fade) |v| try std.fmt.bufPrint(buf, "{d}", .{v}) else null;
     }
     if (n.tag == .scroll or n.tag == .list) {
+        const z = if (n.zoom_state) |state| state.view else core.zoom.View{};
+        if (eq(u8, name, "minimumZoomScale")) return try std.fmt.bufPrint(buf, "{d}", .{z.min});
+        if (eq(u8, name, "maximumZoomScale")) return try std.fmt.bufPrint(buf, "{d}", .{z.max});
+        if (eq(u8, name, "zoomScale")) return try std.fmt.bufPrint(buf, "{d}", .{z.scale});
+        if (eq(u8, name, "centerContent")) return if (z.center) "true" else "false";
+        if (eq(u8, name, "zoomable")) return if (z.pinch) "true" else "false";
+        if (eq(u8, name, "bouncesZoom")) return if (z.bounce) "true" else "false";
         const settings = if (n.scroll_config) |config| config.* else core.scroll.Settings{};
         if (eq(u8, name, "refreshing")) return if (settings.refreshing) "true" else "false";
         if (eq(u8, name, "refreshIndicator")) return if (settings.indicator > 0) try std.fmt.bufPrint(buf, "height={d}", .{settings.indicator}) else null;
         if (eq(u8, name, "pullValue") or eq(u8, name, "scrollValue")) {
             const binding = if (name[0] == 'p') settings.pull_value else settings.scroll_value;
             const engine = surface.engine_ptr orelse return null;
-            return try std.fmt.bufPrint(buf, "{d}", .{engine.test_timeline.current(binding) orelse return null});
+            return try std.fmt.bufPrint(buf, "{d}", .{engine.test_animated_inputs.get(binding) orelse return null});
         }
     }
     if (eq(u8, name, "contentOffset") and (n.tag == .scroll or n.tag == .list)) {

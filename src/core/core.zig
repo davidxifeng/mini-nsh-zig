@@ -883,6 +883,9 @@ pub const Core = struct {
         state.view.scale = state.view.limit(scale);
         state.view.x = x;
         state.view.y = y;
+        if (node.last_frame) |frame| if (node.last_scroll_content_size) |size| {
+            state.view.clamp(.{ .w = frame.w, .h = frame.h, .cw = size.w, .ch = size.h });
+        };
     }
 
     // Reads are scheduled after the mount so no VM callback can invalidate

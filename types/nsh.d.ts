@@ -912,6 +912,9 @@ declare module "nsh" {
     horizontal?: boolean;
     scrollbar?: boolean | import("nsh/base").ScrollbarTheme;
     children?: JSX.Element;
+    zoomable?: boolean;
+    bouncesZoom?: boolean;
+    centerContent?: boolean;
     minimumZoomScale?: number;
     maximumZoomScale?: number;
     zoomScale?: number;

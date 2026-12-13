@@ -110,6 +110,9 @@ pub const TestComponent = struct {
 pub const Engine = struct {
     // The interactive timeline lives on the UI thread. Only virtual time is stepped here.
     test_timeline: animation.Timeline = .{},
+    // A script prop identifies the value created by the app. Its live UI
+    // samples, including offsets from zoom commands, are tested separately.
+    test_animated_inputs: std.AutoHashMapUnmanaged(u32, f64) = .empty,
     // Test drivers can opt into retaining the last native props. Production
     // mounts and normal benchmarks never copy component data here.
     test_components: ?std.AutoHashMapUnmanaged(ops.NodeId, TestComponent) = null,
@@ -184,6 +187,7 @@ pub const Engine = struct {
         _ = std.c.pthread_mutex_unlock(&self.mu);
 
         self.test_timeline.deinit(self.alloc);
+        self.test_animated_inputs.deinit(self.alloc);
         if (self.test_components) |*components| {
             var it = components.valueIterator();
             while (it.next()) |c| c.deinit(self.alloc);
@@ -320,6 +324,14 @@ pub const Engine = struct {
             try @import("layout_animation.zig").scopeFrames(self.alloc, &self.core, self.core.animations.items, batch.items);
         if (self.core.tasks.virtual_ns) |now| {
             if (self.core.animations.items.len != 0 or self.test_timeline.layouts.tracks.count() != 0) {
+                for (self.core.animations.items) |packet| {
+                    const cmd = &packet.data.?.value;
+                    switch (cmd.op) {
+                        .create => try self.test_animated_inputs.put(self.alloc, cmd.node, cmd.value),
+                        .drop => _ = self.test_animated_inputs.remove(cmd.node),
+                        else => {},
+                    }
+                }
                 try self.test_timeline.applyMount(self.alloc, self.core.animations.items, now, batch.items, batch.reduce_motion);
                 for (self.core.animations.items) |packet| packet.deinit();
                 self.core.animations.clearRetainingCapacity();

@@ -31,6 +31,12 @@ export fn nsh_zoom_gesture(view: *core.zoom.View, w: f32, h: f32, cw: f32, ch: f
     view.gesture(.{ .w = w, .h = h, .cw = cw, .ch = ch }, factor, .{ .x = x, .y = y });
 }
 
+export fn nsh_magnify(view: *core.zoom.View, w: f32, h: f32, cw: f32, ch: f32, scale: f32, x: f32, y: f32, elapsed: f32) void {
+    const box = core.zoom.Box{ .w = w, .h = h, .cw = cw, .ch = ch };
+    const at = core.zoom.Point{ .x = x, .y = y };
+    if (elapsed < 0) view.magnify(box, scale, at, true) else view.recover(box, scale, at, elapsed);
+}
+
 // A trace uses fixed stack storage per batch. The normal mount path skips
 // both the per-item clock and the report. Match it to commit/mount by ID.
 const MountWork = struct {
@@ -90,7 +96,7 @@ const macos_c = struct {
     extern fn macos_discard_multiline(surface: *NshMacSurface) bool;
     extern fn macos_view_set_zoom(surface: *NshMacSurface, id: u32, w: f32, h: f32, view: *const core.zoom.View) void;
     extern fn macos_test_wheel(surface: *NshMacSurface, id: u32, input: u8, x: f32, y: f32) bool;
-    extern fn macos_test_zoom(surface: *NshMacSurface, id: u32, factor: f32, x: f32, y: f32, view: *core.zoom.View) bool;
+    extern fn macos_test_zoom(surface: *NshMacSurface, id: u32, phase: u8, factor: f32, x: f32, y: f32, view: *core.zoom.View) bool;
     extern fn macos_finish_transitions(surface: *NshMacSurface) void;
     extern fn macos_test_advance_visual(surface: *NshMacSurface, delta_ns: u64) bool;
     const NshMacSurface = opaque {};
@@ -1073,9 +1079,9 @@ pub const MacosBackend = struct {
         if (!macos_c.macos_test_wheel(self.surface, id, @backingInt(input), x, y)) return error.InvalidScroll;
     }
 
-    pub fn testZoom(self: *MacosBackend, id: u32, factor: f32, x: f32, y: f32) !core.zoom.View {
+    pub fn testZoom(self: *MacosBackend, id: u32, phase: u8, factor: f32, x: f32, y: f32) !core.zoom.View {
         var view: core.zoom.View = undefined;
-        if (!macos_c.macos_test_zoom(self.surface, id, factor, x, y, &view)) return error.InvalidZoom;
+        if (!macos_c.macos_test_zoom(self.surface, id, phase, factor, x, y, &view)) return error.InvalidZoom;
         return view;
     }
 

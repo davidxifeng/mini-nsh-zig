@@ -2118,6 +2118,10 @@ static void apply_rt_prop(JSContext* ctx, NshQjsRuntime* rt, uint32_t id, const 
         }
         if (JS_HasException(ctx)) return;
         if (!nsh_scroll_config(rt->userdata,id,field,value,binding)) JS_ThrowOutOfMemory(ctx);
+    } else if (!strcmp(name,"zoomable") || !strcmp(name,"bouncesZoom") || !strcmp(name,"centerContent")) {
+        uint8_t field = name[0]=='z' ? 4 : name[0]=='b' ? 5 : 6;
+        bool enabled = JS_IsBool(val) ? JS_ToBool(ctx,val) : field != 6;
+        if (!nsh_scroll_zoom(rt->userdata,id,field,enabled,NAN,NAN,false)) JS_ThrowOutOfMemory(ctx);
     } else if (!strcmp(name,"minimumZoomScale") || !strcmp(name,"maximumZoomScale") || !strcmp(name,"zoomScale")) {
         double scale = 1;
         if (JS_IsNumber(val)) JS_ToFloat64(ctx,&scale,val);
