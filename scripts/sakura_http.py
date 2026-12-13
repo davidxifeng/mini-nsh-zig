@@ -64,6 +64,9 @@ class Kikyo(BaseHTTPRequestHandler):
         self.send_header("Content-Type", "text/event-stream; charset=utf-8")
         self.send_header("x-kikyo-route", "local-gateway")
         self.end_headers()
+        self.reply(payload)
+
+    def reply(self, payload):
         if len(self.server.chats) == 1:
             self.event("桜の")
             self.event("返信", done=True)
@@ -113,8 +116,9 @@ uploadFileToKikyo(base,file,"桜.bin","application/octet-stream","audio").then(r
 
 
 @contextmanager
-def local_gateway():
-    with ThreadingHTTPServer(("127.0.0.1", 0), Kikyo) as server:
+def local_gateway(handler=Kikyo):
+    with ThreadingHTTPServer(("127.0.0.1", 0), handler) as server:
+        server.paths, server.chats, server.stopped = [], [], threading.Event()
         worker = threading.Thread(target=server.serve_forever, daemon=True)
         worker.start()
         try:

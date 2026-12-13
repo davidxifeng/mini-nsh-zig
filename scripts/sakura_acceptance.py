@@ -1,0 +1,212 @@
+"""Drive the original Sakura workspace with private storage and loopback-only HTTP."""
+import argparse
+from contextlib import closing
+from dataclasses import dataclass
+import json
+import os
+from pathlib import Path
+import shutil
+import sqlite3
+import subprocess
+import sys
+import tempfile
+import traceback
+
+from sakura_http import Kikyo, local_gateway
+from upstream_cases import revision, sha256
+
+REPO = Path(__file__).resolve().parents[1]
+READY = ("--await-native", "10000", "--expect-window-title", "Sakura", "--expect-text", "local-test")
+SETTLE = ("--await-native", "10000", "--advance-ms", "150", "--await-native", "10000")
+
+
+@dataclass(frozen=True)
+class Target:
+    name: str
+    command: tuple
+    library: Path | None
+
+    def launch(self, home, server):
+        args = [*self.command, "--headless", "--smoke-test", "--home-dir", home, "--data-dir", home / "data",
+                "--plugin-dir", home, "--viewport", "1180x780", "--test-http-port", str(server.server_port)]
+        env = dict(os.environ, HOME=str(home))
+        env.pop("NSH_ZIG_LIB", None)
+        if self.library:
+            env["NSH_ZIG_LIB"] = str(self.library)
+        return args, dict(cwd=home, env=env)
+
+    def run(self, home, server, *steps):
+        args, opts = self.launch(home, server)
+        subprocess.run([*args, *READY, *steps], **opts, check=True, timeout=60)
+
+
+def targets(root, args):
+    project = root / "sakura"
+    project.mkdir()
+    for name in ("App.tsx", "nsh.json", "theme.json"):
+        shutil.copyfile(args.sakura / name, project / name)
+    shutil.copytree(args.sakura / "src", project / "src")
+    # Keep all original manifest paths, including the sibling TSX package.
+    (project / "ext").symlink_to((args.sakura / "ext").resolve(), target_is_directory=True)
+    dependency = (args.livliv / "ext/livliv-nsh-native").resolve(strict=True)
+    (root / "livliv-nsh").symlink_to(args.livliv.resolve(), target_is_directory=True)
+    entry = project / "App.tsx"
+    native = [opt for lib in args.plugins for opt in ("--native", lib)]
+    yield Target("tsx", (args.bin, *native, "--dependency-root", dependency, "--tsx", entry), args.library)
+    original = root / "build/Sakura.app"
+    subprocess.run([sys.executable, REPO / "scripts/package_macos.py", entry, "--bin", args.bin, *native,
+                    "--zig-lib", args.library, "--dependency-root", dependency, "-o", original],
+                   check=True, timeout=90)
+    moved = root / "移動 先/Sakura.app"
+    moved.parent.mkdir()
+    original.rename(moved)
+    archive = root / "detached.nshbc"
+    shutil.copyfile(moved / "Contents/Resources/App.nshbc", archive)
+    shutil.rmtree(project)
+    (root / "livliv-nsh").unlink()
+    yield Target("bytecode", (args.bin, *native, "--bytecode", archive), args.library)
+    archive.unlink()
+    subprocess.run(["/usr/bin/codesign", "--verify", "--deep", "--strict", moved], check=True)
+    yield Target("bundle", (moved / "Contents/MacOS/mini-nsh-app",), None)
+
+
+def configure(home, server):
+    data = home / "data"
+    data.mkdir(parents=True)
+    settings = dict(baseUrl=f"http://127.0.0.1:{server.server_port}", runtimeMode="direct",
+                    voiceAutoRead=False, avatarEnabled=False, trayEnabled=False)
+    (data / "storage.json").write_text(json.dumps({"sakura.settings.v1": json.dumps(settings)}))
+
+
+def open_db(home, readonly=True):
+    path = home / "data/sakura.sqlite"
+    return closing(sqlite3.connect(path.as_uri() + ("?mode=ro" if readonly else "?mode=rw"), uri=True))
+
+
+def snapshot(home):
+    """Take a consistent read-only snapshot independently of Sakura's Zig bridge."""
+    with open_db(home) as db:
+        db.execute("BEGIN")
+        assert db.execute("PRAGMA integrity_check").fetchall() == [("ok",)]
+        assert not db.execute("PRAGMA foreign_key_check").fetchall()
+        active, = db.execute("SELECT value FROM app_kv WHERE key='active_conversation_id'").fetchone()
+        rows = db.execute("SELECT conversation_id,sort_order,payload_json FROM conversation_payloads ORDER BY sort_order").fetchall()
+        ids = [row[0] for row in rows]
+        assert active in ids and [r[1] for r in rows] == list(range(len(rows))), (active, ids)
+        chats = {cid: json.loads(payload) for cid, _, payload in rows}
+        assert all(cid == c["id"] for cid, c in chats.items())
+        assert sorted((cid, c["title"]) for cid, c in chats.items()) == db.execute(
+            "SELECT id,title FROM conversations ORDER BY id").fetchall()
+        messages = sorted((m["id"], cid, m["role"], m["content"], m["status"])
+                          for cid, c in chats.items() for m in c["messages"])
+        assert db.execute("SELECT id,conversation_id,role,content,status FROM messages ORDER BY id").fetchall() == messages
+        assert db.execute("SELECT message_id,conversation_id,role,content FROM messages_fts ORDER BY message_id").fetchall() == [
+            m[:4] for m in messages]
+        return active, chats
+
+
+def send(prompt):
+    return ["--fill-id", "chat-input " + prompt, "--press-id", "send-button"]
+
+
+class ArchiveGateway(Kikyo):
+    def reply(self, payload):
+        text = {"Trip 京都": "Maple 紅葉 京都", "Lunch 上海": "Dumplings 上海"}[payload["messages"][-1]["content"]]
+        self.event(text, done=True)
+        self.wfile.write(b"data: [DONE]\n\n")
+
+
+def history(home, target, project):
+    with local_gateway(ArchiveGateway) as server:
+        configure(home, server)
+        target.run(home, server, *send("Trip 京都"), *SETTLE, "--expect-text", "Maple 紅葉 京都",
+                   "--press-id", "sidebar-new-chat", *SETTLE, *send("Lunch 上海"), *SETTLE,
+                   "--expect-text", "Dumplings 上海", "--expect-absent", "Maple 紅葉 京都")
+        active, chats = snapshot(home)
+        second, first = chats
+        assert active == second
+        assert [[(m["content"], m["status"]) for m in chats[key]["messages"]] for key in (first, second)] == [
+            [("Trip 京都", "done"), ("Maple 紅葉 京都", "done")],
+            [("Lunch 上海", "done"), ("Dumplings 上海", "done")]]
+        first_hit = chats[first]["messages"][1]["id"]
+        second_hit = chats[second]["messages"][1]["id"]
+        with open_db(home) as db:
+            assert db.execute("SELECT message_id FROM messages_fts WHERE messages_fts MATCH ?", ("maple",)).fetchall() == [(first_hit,)]
+        # Submit competing searches before pumping native replies. Only the
+        # latest matches may be actionable, and the choice must survive restart.
+        target.run(home, server, "--expect-text", "Dumplings 上海", "--expect-absent", "Maple 紅葉 京都",
+                   "--fill-id", "sidebar-search Dumplings", "--fill-id", "sidebar-search maple", *SETTLE,
+                   "--expect-text", "Message matches (FTS5)", "--expect-no-id", "fts-hit-" + second_hit,
+                   "--press-id", "fts-hit-" + first_hit, *SETTLE, "--fill-id", "sidebar-search", *SETTLE,
+                   "--expect-absent", "Message matches (FTS5)", "--expect-text", "Maple 紅葉 京都",
+                   "--press-id", "header-chat-search", "--fill-id", "chat-search-input 京都",
+                   "--expect-text", "1 / 2", "--press-id", "chat-search-next", "--expect-text", "2 / 2",
+                   "--press-id", "chat-search-next", "--expect-text", "1 / 2",
+                   "--fill-id", "chat-search-input missing", "--expect-text", "0 matches", "--press-id", "chat-search-close")
+        assert snapshot(home) == (first, chats)
+        target.run(home, server, "--expect-text", "Maple 紅葉 京都", "--expect-absent", "Dumplings 上海")
+        assert snapshot(home) == (first, chats) and len(server.chats) == 2
+        # Simulate one damaged payload. The remaining chat must open without
+        # silently overwriting the corrupt row or the saved active preference.
+        with open_db(home, False) as db:
+            original, = db.execute("SELECT payload_json FROM conversation_payloads WHERE conversation_id=?", (first,)).fetchone()
+            db.execute("UPDATE conversation_payloads SET payload_json='{' WHERE conversation_id=?", (first,))
+            db.commit()
+        target.run(home, server, "--expect-text", "Dumplings 上海", "--expect-no-id", "conv-item-" + first)
+        with open_db(home) as db:
+            assert db.execute("SELECT payload_json FROM conversation_payloads WHERE conversation_id=?", (first,)).fetchone() == ("{",)
+            assert db.execute("SELECT value FROM app_kv WHERE key='active_conversation_id'").fetchone() == (first,)
+        with open_db(home, False) as db:
+            db.execute("UPDATE conversation_payloads SET payload_json=? WHERE conversation_id=?", (original, first))
+            db.commit()
+        target.run(home, server, "--expect-text", "Maple 紅葉 京都", "--expect-absent", "Dumplings 上海")
+        assert snapshot(home) == (first, chats) and len(server.chats) == 2
+        return dict(conversations=2, messages=4, restarts=4, malformed_row_preserved=True)
+
+
+CHECKS = (history,)
+
+
+def main():
+    if not __debug__:
+        raise RuntimeError("run acceptance checks with Python assertions enabled")
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("plugins", type=Path, nargs=3)
+    parser.add_argument("library", type=Path)
+    parser.add_argument("--sakura", type=Path, default=REPO.parent / "sakura")
+    parser.add_argument("--livliv", type=Path, default=REPO.parent / "livliv-nsh")
+    parser.add_argument("--bin", type=Path, default=REPO / "zig-out/bin/mini-nsh-zig")
+    parser.add_argument("--case", choices=[f.__name__ for f in CHECKS])
+    parser.add_argument("--json", type=Path)
+    args = parser.parse_args()
+    args.bin, args.library = args.bin.resolve(strict=True), args.library.resolve(strict=True)
+    args.plugins = [lib.resolve(strict=True) for lib in args.plugins]
+    rows = []
+    report = dict(version=1, revision=revision(REPO), sakura=revision(args.sakura), dependency=revision(args.livliv),
+                  binary_sha256=sha256(args.bin), entry_sha256=sha256(args.sakura / "App.tsx"),
+                  adapters=[sha256(path) for path in [*args.plugins, args.library]], results=rows)
+    with tempfile.TemporaryDirectory() as folder:
+        root = Path(folder).resolve()
+        for target in targets(root, args):
+            for check in CHECKS:
+                if args.case and check.__name__ != args.case:
+                    continue
+                print(f"== {target.name} / {check.__name__} ==", flush=True)
+                row = dict(case=check.__name__, mode=target.name)
+                try:
+                    details = check(root / target.name / check.__name__, target, root / "sakura")
+                    row.update(status="pass", details=details)
+                except (AssertionError, OSError, RuntimeError, ValueError, sqlite3.Error, subprocess.SubprocessError) as err:
+                    traceback.print_exc()
+                    row.update(status="fail", reason=str(err) or type(err).__name__)
+                rows.append(row)
+    if args.json:
+        args.json.parent.mkdir(parents=True, exist_ok=True)
+        args.json.write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n")
+    passed = sum(r["status"] == "pass" for r in rows)
+    print(f"Sakura {passed}/{len(rows)} passed")
+    return int(not rows or passed != len(rows))
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
