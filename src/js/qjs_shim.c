@@ -1620,6 +1620,21 @@ void qjs_rt_splitter(NshQjsRuntime *rt, uint32_t id, uint8_t action) {
     JS_FreeValue(ctx, fn);
 }
 
+extern uint32_t nsh_month_dates(uint32_t, uint32_t, uint32_t *);
+extern void nsh_data_flags(void *, uint32_t, uint8_t);
+static JSValue js_month_dates(JSContext *ctx, JSValue self, int argc, JSValue *argv) {
+    uint32_t page, weekday;
+    if (argc!=3 || !JS_IsNumber(argv[0]) || !JS_IsNumber(argv[1]))
+        return JS_ThrowTypeError(ctx,"expected month, weekday and dates buffer");
+    if (JS_ToUint32(ctx,&page,argv[0]) || JS_ToUint32(ctx,&weekday,argv[1])) return JS_EXCEPTION;
+    size_t len;
+    uint8_t *data = JS_GetArrayBuffer(ctx,&len,argv[2]);
+    if (!data) return JS_EXCEPTION;
+    if (len!=42*sizeof(uint32_t) || (uintptr_t)data%_Alignof(uint32_t))
+        return JS_ThrowTypeError(ctx,"invalid date buffer");
+    return JS_NewUint32(ctx,nsh_month_dates(page,weekday,(uint32_t *)data));
+}
+
 extern void nsh_time_edit(uint32_t *,uint32_t);
 static JSValue js_time_edit(JSContext *ctx, JSValue self, int argc, JSValue *argv) {
     uint32_t action;
@@ -1748,6 +1763,9 @@ static void apply_rt_prop(JSContext* ctx, NshQjsRuntime* rt, uint32_t id, const 
     int slot;
     if (!strcmp(name, "__host")) {
         bind_indexed(ctx, &rt->host_fields, id, val);
+    } else if (!strcmp(name, "__dataFlags") && JS_IsNumber(val)) {
+        uint32_t flags;
+        if (!JS_ToUint32(ctx, &flags, val)) nsh_data_flags(rt->userdata, id, (uint8_t)flags);
     } else if (!strcmp(name, "__sliderPart") && JS_IsNumber(val)) {
         uint32_t role;
         if (!JS_ToUint32(ctx, &role, val)) nsh_slider_part(rt->userdata, id, role);
@@ -3267,6 +3285,7 @@ static const JSCFunctionListEntry nsh_rt_module_funcs[] = {
     JS_CFUNC_DEF("popup", 7, js_popup),
     JS_CFUNC_DEF("popupInfo", 1, js_popup_info),
     JS_CFUNC_DEF("splitter", 5, js_splitter),
+    JS_CFUNC_DEF("monthDates", 3, js_month_dates),
     JS_CFUNC_DEF("timeEdit", 2, js_time_edit),
     JS_CFUNC_DEF("tableAxis", 2, js_table_axis),
     JS_CFUNC_DEF("tableWidth", 3, js_table_width),

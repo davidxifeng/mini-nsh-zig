@@ -31,6 +31,15 @@ pub const Variant = enum(u5) {
     @"focus-visible",
     @"focus-within",
     @"data-dragging",
+    // One byte per node, in the same bit order as calendar.js.
+    @"data-range-start",
+    @"data-range-end",
+    @"data-range-middle",
+    @"data-range-preview-start",
+    @"data-range-preview-end",
+    @"data-range-preview-middle",
+    @"data-today",
+    @"data-outside",
 
     pub fn bit(self: Variant) u64 {
         return @as(u64, 1) << @backingInt(self);

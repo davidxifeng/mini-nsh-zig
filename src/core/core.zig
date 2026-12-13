@@ -50,6 +50,7 @@ const Node = struct {
     style: ops.Style = .{},
     class_parsed: ?tailwind.ParsedClasses = null,
     sibling_flags: u8 = 0,
+    data_flags: u8 = 0,
     inline_style: ?ops.Style = null,
     // Dense nodes pay only for the slice. Rank the populated slots by
     // counting lower bits, including when a reactive style is cleared.
@@ -470,7 +471,7 @@ pub const Core = struct {
 
     fn variantState(node: *const Node) u64 {
         const bit = tailwind.Variant.bit;
-        var flags: u64 = node.sibling_flags;
+        var flags: u64 = node.sibling_flags | (@as(u64, node.data_flags) * bit(.@"data-range-start"));
         if (node.interaction.disabled or node.access.state & 4 != 0) flags |= bit(.disabled);
         if (node.interaction.hovered) flags |= bit(.hover);
         if (node.interaction.active) flags |= bit(.active);
@@ -1999,6 +2000,10 @@ pub const Core = struct {
                     state.* = slider.State.init(update.spec);
                     node.slider_state = state;
                 }
+            },
+            .data_flags => |update| {
+                const node = self.getNodeMut(update.id) orelse return;
+                node.data_flags = update.flags;
             },
             .slider_part => |part| {
                 const node = self.getNodeMut(part.id) orelse return;

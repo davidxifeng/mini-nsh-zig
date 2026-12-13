@@ -267,6 +267,14 @@ export fn nsh_parse_color(src: [*]const u8, len: usize, out: *[4]f32) bool {
     return true;
 }
 
+export fn nsh_month_dates(page: u32, weekday: u32, data: *[42]u32) u32 {
+    return core.calendar.grid(page, weekday, data);
+}
+
+export fn nsh_data_flags(ptr: ?*anyopaque, id: u32, flags: u8) void {
+    QuickJsRuntime.fromPtr(ptr).core.pushOp(.{ .data_flags = .{ .id = id, .flags = flags } }) catch {};
+}
+
 export fn nsh_time_edit(editor: *core.time_field.Editor, action: u32) void {
     editor.edit(action);
 }
