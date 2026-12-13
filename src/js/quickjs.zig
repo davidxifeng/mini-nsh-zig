@@ -267,6 +267,10 @@ export fn nsh_parse_color(src: [*]const u8, len: usize, out: *[4]f32) bool {
     return true;
 }
 
+export fn nsh_settle_ms(k: f64, damping: f64, mass: f64) f64 {
+    return core.layout_animation.settleMs(k, damping, mass);
+}
+
 export fn nsh_month_dates(page: u32, weekday: u32, data: *[42]u32) u32 {
     return core.calendar.grid(page, weekday, data);
 }

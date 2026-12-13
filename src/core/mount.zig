@@ -60,9 +60,9 @@ pub const MountItem = union(enum) {
     component: ops.ComponentUpdate,
     create: struct { id: ops.NodeId, tag: ops.Tag },
     insert: struct { parent: ops.NodeId, child: ops.NodeId, before: ?ops.NodeId, portal_root: ops.NodeId = ops.ROOT_ID },
-    remove: struct { id: ops.NodeId },
+    remove: struct { id: ops.NodeId, parent: ops.NodeId = 0 },
     delete: struct { id: ops.NodeId },
-    frame: struct { id: ops.NodeId, rect: Rect, previous: ?Rect = null, transition_ms: u16 = 0 },
+    frame: struct { id: ops.NodeId, rect: Rect, previous: ?Rect = null, transition_ms: u16 = 0, scope: ops.NodeId = 0 },
     visual_style: struct { id: ops.NodeId, style: ops.VisualStyle, shadows: ?[]const @import("shadow.zig").Layer = null, gradients: ?[]const @import("gradient.zig").Stop = null },
     text: struct {
         id: ops.NodeId,

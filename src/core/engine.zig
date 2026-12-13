@@ -316,6 +316,8 @@ pub const Engine = struct {
             self.core.window.size = null;
         }
         batch.reduce_motion = self.core.theme.reduce_motion;
+        if (!batch.reduce_motion and self.core.animations.items.len != 0)
+            try @import("layout_animation.zig").scopeFrames(self.alloc, &self.core, self.core.animations.items, batch.items);
         if (self.core.tasks.virtual_ns) |now| {
             if (self.core.animations.items.len != 0 or self.test_timeline.layouts.tracks.count() != 0) {
                 try self.test_timeline.applyMount(self.alloc, self.core.animations.items, now, batch.items, batch.reduce_motion);

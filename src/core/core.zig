@@ -1804,7 +1804,7 @@ pub const Core = struct {
                     node.parent = null;
                     if (node.tag == .span) return self.dirtyParagraph(pid);
                     self.markLayoutDirtyForNode(pid);
-                    try items.append(self.alloc, .{ .remove = .{ .id = rem.id } });
+                    try items.append(self.alloc, .{ .remove = .{ .id = rem.id, .parent = pid } });
                 }
             },
             .delete => |del| {

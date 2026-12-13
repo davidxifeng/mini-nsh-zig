@@ -37,9 +37,11 @@ base/base-time-field-parts
 base/base-token-steps
 core/asset-imports
 core/context
+core/core-animated
 core/core-error-boundary
 core/core-gpu-view
 core/core-list-initial-end
+core/core-list-position
 core/core-reactive
 core/core-ref
 core/core-resource

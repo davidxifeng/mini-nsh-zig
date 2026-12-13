@@ -1620,6 +1620,14 @@ void qjs_rt_splitter(NshQjsRuntime *rt, uint32_t id, uint8_t action) {
     JS_FreeValue(ctx, fn);
 }
 
+extern double nsh_settle_ms(double, double, double);
+static JSValue js_settle_ms(JSContext *ctx, JSValue self, int argc, JSValue *argv) {
+    double k,d,m;
+    if (argc!=3) return JS_ThrowTypeError(ctx,"expected spring coefficients");
+    if (JS_ToFloat64(ctx,&k,argv[0]) || JS_ToFloat64(ctx,&d,argv[1]) || JS_ToFloat64(ctx,&m,argv[2])) return JS_EXCEPTION;
+    return JS_NewFloat64(ctx,nsh_settle_ms(k,d,m));
+}
+
 extern uint32_t nsh_month_dates(uint32_t, uint32_t, uint32_t *);
 extern void nsh_data_flags(void *, uint32_t, uint8_t);
 static JSValue js_month_dates(JSContext *ctx, JSValue self, int argc, JSValue *argv) {
@@ -3285,6 +3293,7 @@ static const JSCFunctionListEntry nsh_rt_module_funcs[] = {
     JS_CFUNC_DEF("popup", 7, js_popup),
     JS_CFUNC_DEF("popupInfo", 1, js_popup_info),
     JS_CFUNC_DEF("splitter", 5, js_splitter),
+    JS_CFUNC_DEF("settleMs", 3, js_settle_ms),
     JS_CFUNC_DEF("monthDates", 3, js_month_dates),
     JS_CFUNC_DEF("timeEdit", 2, js_time_edit),
     JS_CFUNC_DEF("tableAxis", 2, js_table_axis),
