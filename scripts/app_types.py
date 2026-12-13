@@ -12,16 +12,13 @@ import subprocess
 import tempfile
 
 repo = Path(__file__).resolve().parents[1]
-parser = argparse.ArgumentParser(description=__doc__)
-parser.add_argument("mymd", type=Path, help="mymd native adapter")
-parser.add_argument("bridge", type=Path, help="nsh-zig adapter")
-parser.add_argument("sakura", type=Path, help="sakura-native adapter")
-parser.add_argument("livliv", type=Path, help="livliv-nsh-native adapter")
-parser.add_argument("--apps", type=Path, default=repo.parent)
-parser.add_argument("--bin", type=Path, default=repo / "zig-out/bin/mini-nsh-zig")
-parser.add_argument("--project", choices=["sakura", "livliv-nsh", "mymd"])
-parser.add_argument("--details", action="store_true", help="print file and source locations")
-args = parser.parse_args()
+PROJECTS = ("sakura", "livliv-nsh", "mymd")
+
+
+def adapters_for(name, paths):
+    # Match each application's declared dependencies and bundle recipe.
+    mymd, bridge, sakura, livliv = paths
+    return {"mymd": [mymd], "sakura": [bridge, sakura, livliv], "livliv-nsh": [livliv]}[name]
 
 
 def sources(source, target):
@@ -33,8 +30,8 @@ def sources(source, target):
         shutil.copyfile(path, dest)
 
 
-def stage(name, root):
-    app = args.apps / name
+def stage(name, root, apps, adapters):
+    app = apps / name
     shutil.copyfile(app / "App.tsx", root / "App.tsx")
     for folder in ("src", "locales"):
         sources(app / folder, root / folder)
@@ -48,14 +45,13 @@ def stage(name, root):
                 raise ValueError(f"External theme {theme}")
             dest.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(app / theme, dest)
-    adapters = [args.mymd] if name == "mymd" else [args.bridge, args.sakura, args.livliv]
     for adapter in adapters:
         shutil.copy(adapter.with_suffix(".d.ts"), root)
     if name == "mymd":
         return
     # TypeScript replaces the entire inherited paths table when adding a
     # package mapping. Keep the CLI's generated bindings for the JSX runtime.
-    package = args.apps / "livliv-nsh/ext/livliv-nsh-native"
+    package = apps / "livliv-nsh/ext/livliv-nsh-native"
     sources(package / "tsx", root / "tsx")
     exports = json.loads((package / "nsh.json").read_text())["exports"]
     paths = {"nsh": ["./.nsh/types/nsh/index.d.ts"], "nsh/jsx-runtime": ["./.nsh/types/nsh/jsx-runtime.d.ts"]}
@@ -67,12 +63,10 @@ def stage(name, root):
     (root / "tsconfig.json").write_text(json.dumps(config))
 
 
-errors = 0
-projects = [args.project] if args.project else ["sakura", "livliv-nsh", "mymd"]
-for name in projects:
+def check_project(name, apps, binary, paths, details=False):
     with tempfile.TemporaryDirectory() as tmp:
-        stage(name, Path(tmp))
-        check = subprocess.run([args.bin.resolve(), "check", tmp, "--format", "json", "--", "--skipLibCheck", "false"],
+        stage(name, Path(tmp), apps, adapters_for(name, paths))
+        check = subprocess.run([binary.resolve(), "check", tmp, "--format", "json", "--", "--skipLibCheck", "false"],
                                stdout=subprocess.PIPE, text=True, timeout=60)
         if check.returncode not in (0, 1):
             check.check_returncode()
@@ -82,8 +76,31 @@ for name in projects:
         diagnostics = report["diagnostics"]
         counts = Counter(d["code"] for d in diagnostics)
         print(f'{name}  {report["errors"]} errors  {report["warnings"]} warnings', *[f"{k}={v}" for k, v in counts.most_common()])
-        if args.details:
+        if details:
             for d in diagnostics:
                 print(f'{d.get("file", name)}({d.get("line", 0)},{d.get("column", 0)}) {d["code"]} {d["message"]}')
-        errors += report["errors"]
-raise SystemExit(1 if errors else 0)
+        return dict(errors=report["errors"], warnings=report["warnings"], codes=dict(counts))
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("mymd", type=Path, help="mymd native adapter")
+    parser.add_argument("bridge", type=Path, help="nsh-zig adapter")
+    parser.add_argument("sakura", type=Path, help="sakura-native adapter")
+    parser.add_argument("livliv", type=Path, help="livliv-nsh-native adapter")
+    parser.add_argument("--apps", type=Path, default=repo.parent)
+    parser.add_argument("--bin", type=Path, default=repo / "zig-out/bin/mini-nsh-zig")
+    parser.add_argument("--project", choices=PROJECTS)
+    parser.add_argument("--details", action="store_true", help="print file and source locations")
+    args = parser.parse_args()
+    failed = False
+    for project in [args.project] if args.project else PROJECTS:
+        try:
+            result = check_project(project, args.apps, args.bin,
+                                   [args.mymd, args.bridge, args.sakura, args.livliv], args.details)
+            if result["errors"]:
+                failed = True
+        except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
+            print(f"{project} type check failed: {error}")
+            failed = True
+    raise SystemExit(int(failed))

@@ -16,13 +16,13 @@ import subprocess
 import tempfile
 import wave
 
+from app_types import PROJECTS, adapters_for, check_project
 from archive_checks import verify_archive
 from upstream_cases import revision, sha256
 
 repo = Path(__file__).resolve().parents[1]
-projects = ("sakura", "livliv-nsh", "mymd")
 parser = argparse.ArgumentParser(description=__doc__)
-parser.add_argument("--project", choices=projects)
+parser.add_argument("--project", choices=PROJECTS)
 parser.add_argument("--no-workflows", action="store_true", help="only run the explicitly selected static checks")
 parser.add_argument("--types", type=Path, nargs=4, metavar=("MYMD", "BRIDGE", "SAKURA", "LIVLIV"),
                     help="check strict types and use these adapters for entries unless --native overrides them")
@@ -232,7 +232,7 @@ def entry_check(name, directory, imports):
     command = [app]
     plugins = args.native
     if not plugins and args.types:
-        plugins = args.types[:1] if name == "mymd" else args.types[1:]
+        plugins = adapters_for(name, args.types)
     for plugin in plugins:
         command.extend(["--native", plugin.resolve(strict=True)])
     for root in args.dependency_root:
@@ -248,16 +248,6 @@ def entry_check(name, directory, imports):
     archive = directory / (name + ".nshbc")
     subprocess.run([*command, "--compile", entry, "-o", archive], check=True, timeout=120)
     return {"bytes": archive.stat().st_size}
-
-
-def strict_types(name):
-    result = subprocess.run([sys.executable, repo / "scripts/app_types.py", *args.types,
-                             "--bin", app, "--apps", apps, "--project", name, "--details"],
-                            stdout=subprocess.PIPE, text=True, timeout=120)
-    print(result.stdout, end="", flush=True)
-    if result.returncode:
-        raise AssertionError(result.stdout[:2000] or f"type checker exited {result.returncode}")
-    return {"summary": result.stdout.splitlines()[0]}
 
 
 def sakura_workflows(directory):
@@ -806,7 +796,7 @@ mount(() => <View>
 
 def main():
     workflows = {"sakura": sakura_workflows, "mymd": mymd_workflows, "livliv-nsh": livliv_workflows}
-    selected = [args.project] if args.project else projects
+    selected = [args.project] if args.project else PROJECTS
     rows = []
 
     def collect(project, check, fn, *params):
@@ -814,7 +804,7 @@ def main():
         row = {"project": project, "check": check}
         try:
             row.update(fn(*params) or {})
-            row["status"] = "pass"
+            row["status"] = "fail" if row.get("errors") else "pass"
         except Exception as error:
             # Isolate the failure to this project and check. Retain the full
             # traceback in the human log and keep the summary machine-readable.
@@ -832,7 +822,7 @@ def main():
             if args.imports:
                 collect(name, "imports", entry_check, name, directory, True)
             if args.types:
-                collect(name, "types", strict_types, name)
+                collect(name, "types", check_project, name, apps, app, args.types, True)
             if not args.no_workflows:
                 collect(name, "workflows", workflows[name], directory)
     if not args.project and not args.no_workflows:
@@ -840,7 +830,10 @@ def main():
             collect("shared", "resources", shared_resources, Path(tmp).resolve())
 
     if args.json:
-        plugins = dict.fromkeys([*args.native, *(args.types or [])])
+        plugins = dict.fromkeys(args.native)
+        if args.types:
+            for name in selected:
+                plugins.update(dict.fromkeys(adapters_for(name, args.types)))
         report = dict(version=1, revision=revision(repo), binary_sha256=sha256(app) if app.is_file() else None,
                       projects={name: revision(apps / name) for name in selected},
                       adapters={str(p): sha256(p) if p.is_file() else None for p in plugins}, command=sys.argv, results=rows)
