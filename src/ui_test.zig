@@ -1012,6 +1012,7 @@ pub const Plan = struct {
                 const touch = try surface.testTouch(root, phase, x, y, mods, eng.core.tasks.now(), named_target, &outside);
                 if (outside != 0) _ = try eng.stepEvent(.{ .press_outside = outside });
                 _ = try eng.stepEvent(touch);
+                try drainSurfaceEvents(eng, surface, runtime);
                 if (runtime) |rt| try rt.checkCallbacks();
                 continue;
             }

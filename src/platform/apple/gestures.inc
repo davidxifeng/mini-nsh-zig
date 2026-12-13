@@ -1,9 +1,14 @@
 // Config snapshots are immutable and sparse. A native gesture never
 // reads engine state, constructs bindings, or waits for JS.
+static void cancel_gestures(NshMacSurface *,NshHostView *);
 void macos_gestures(NshMacSurface *s,uint32_t node,const NshGestures *cfg) {
     NshHostView *v=s->views[@(node)];
     if (!v) return;
     BOOL active=cfg->listeners || cfg->x || cfg->y || cfg->scale || cfg->angle || cfg->gated;
+    const NshGestures *old=v.gestures.bytes;
+    if (old && (!active || old->x!=cfg->x || old->y!=cfg->y ||
+                old->angle!=cfg->angle || old->scale!=cfg->scale))
+        cancel_gestures(s,v);
     if (!v.gestures && active) ++s->gestureCount;
     if (v.gestures && !active) --s->gestureCount;
     v.gestures=active ? [NSData dataWithBytes:cfg length:sizeof(*cfg)] : nil;
@@ -48,7 +53,60 @@ static void finish_transform(NshMacSurface *s,NshTransformState *t) {
     *t=(NshTransformState){};
 }
 
+extern bool nsh_pan_candidate(void *,bool,double,float,float,float,float,uint32_t,const NshGestures *);
+extern bool nsh_pan_step(void *,double,float,float,uint8_t);
+
+static void cancel_pan(NshMacSurface *s) {
+    if (s->panStarted) nsh_pan_step(s->userdata,s->panTime,s->panPoint.x,s->panPoint.y,NshTouchCancel);
+    s->panStarted=NO;
+    s->panHit=0;
+}
+
+// Cache the hit chain once. Between start and release the UI thread only
+// advances the Zig recognizer and writes both axes in one presentation pass.
+static BOOL route_pan(NshMacSurface *s,NshHostView *root,NshHostView *hit,NSPoint page,double time,uint8_t phase) {
+    if (phase==NshTouchStart) {
+        cancel_pan(s);
+        if (!s->gestureCount || s->errorOverlay) return NO;
+        if (!hit) hit=host_at_root(s,root,page);
+        for (NSView *p=hit;p;p=p.superview) {
+            if (![p isKindOfClass:NshHostView.class]) continue;
+            NshHostView *v=(NshHostView *)p;
+            if (v.textField || v.inputArea || v.editor || v.slider) break;
+            const NshGestures *g=v.gestures.bytes;
+            if (!v.disabled && !v.hidden && g && (g->x || g->y || (g->listeners&3)) &&
+                nsh_pan_candidate(s->userdata,!s->panHit,time,page.x,page.y,
+                    root.bounds.size.width,root.bounds.size.height,v.nodeId,g)) s->panHit=hit.nodeId;
+            if (v==root) break;
+        }
+        return NO;
+    }
+    if (!s->panHit) return NO;
+    NshHostView *down=s->views[@(s->panHit)];
+    if (down.window!=root.window) return NO;
+    s->panPoint=page;
+    s->panTime=time;
+    BOOL captured=nsh_pan_step(s->userdata,time,page.x,page.y,phase);
+    if (captured && !s->panStarted) {
+        s->panStarted=YES;
+        cancel_hold(s,nil);
+        for (NSView *p=down;p;p=p.superview) {
+            if (![p isKindOfClass:NshHostView.class]) continue;
+            NshHostView *v=(NshHostView *)p;
+            if (!v.isPressed) continue;
+            v.isPressed=NO;
+            if (v.trackActive) send_press(v,nil,NshUp);
+        }
+    }
+    if (phase>=NshTouchEnd) {
+        s->panHit=0;
+        s->panStarted=NO;
+    }
+    return captured;
+}
+
 static void cancel_gestures(NshMacSurface *s,NshHostView *subtree) {
+    if (s->panHit && [s->views[@(s->panHit)] isDescendantOf:subtree]) cancel_pan(s);
     NshTransformState *states[]={&s->rotationState,&s->pinchState};
     for (int i=0;i<2;++i) {
         NshTransformState *t=states[i];

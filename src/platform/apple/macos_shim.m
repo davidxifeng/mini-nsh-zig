@@ -183,6 +183,10 @@ typedef struct {
 
 struct NshMacSurface {
     NshTransformState pinchState,rotationState;
+    uint32_t panHit;
+    BOOL panStarted;
+    NSPoint panPoint;
+    double panTime;
     NshWindowDelegate* delegate;
     uint64_t projectID;
     NshPerfPanel *perf;

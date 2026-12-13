@@ -84,6 +84,7 @@ core/web-evaluate
 core/web-load
 events/events-composition
 events/events-context-menu
+events/events-gestures
 events/events-held-drag
 events/events-input
 events/events-keyboard

@@ -328,6 +328,7 @@ pub const MacosBackend = struct {
     generation: u64 = 0,
     scheme: @FieldType(mount.MountBatch, "scheme") = .system,
     timeline: core.animation.Timeline = .{},
+    pan: core.gesture.Pan = .{},
     test_hover: ?u32 = null,
     test_splitter: ?core.resizable.Event = null,
     test_cancel: ?core.touch.Event = null,
@@ -407,6 +408,7 @@ pub const MacosBackend = struct {
         self.desktop.deinit();
         macos_c.macos_surface_destroy(self.surface);
         if (self.sampler) |sampler| self.alloc.destroy(sampler);
+        self.pan.candidates.deinit(self.alloc);
         self.timeline.deinit(self.alloc);
         self.alloc.free(self.keys);
         self.alloc.destroy(self);
@@ -1260,6 +1262,31 @@ pub const MacosBackend = struct {
         const self: *MacosBackend = @ptrCast(@alignCast(userdata.?));
         if (self.offscreen) self.test_surface_events = true;
         if (self.engine_ptr) |eng| eng.postSurfaceEvent(self.generation, .{ .gesture = sample.* });
+    }
+
+    export fn nsh_pan_candidate(userdata: ?*anyopaque, first: bool, time: f64, x: f32, y: f32, w: f32, h: f32, id: u32, g: *const core.gesture.Config) bool {
+        const self: *MacosBackend = @ptrCast(@alignCast(userdata.?));
+        if (first) self.pan.begin(time, x, y);
+        self.pan.add(self.alloc, id, g.*, w, h) catch return false;
+        return self.pan.candidates.items.len != 0;
+    }
+
+    export fn nsh_pan_step(userdata: ?*anyopaque, time: f64, x: f32, y: f32, phase: core.touch.Phase) bool {
+        const self: *MacosBackend = @ptrCast(@alignCast(userdata.?));
+        const pan = &self.pan;
+        const end = phase == .end or phase == .cancel;
+        const started = pan.step(time, x, y, end);
+        const g = (pan.active orelse return false).config;
+        if (started) {
+            pan.base = .{ if (g.x != 0) self.gestureValue(g.x) else 0, if (g.y != 0) self.gestureValue(g.y) else 0 };
+            if (g.listeners & core.gesture.Event.onPanStart.mask() != 0) nsh_macos_gesture(userdata, &pan.sample(false, false));
+        }
+        if (g.x != 0 or g.y != 0) nsh_drive_pair(userdata, g.x, g.y, pan.base[0] + (x - pan.start.x), pan.base[1] + (y - pan.start.y));
+        if (end) {
+            if (g.listeners & core.gesture.Event.onPanEnd.mask() != 0) nsh_macos_gesture(userdata, &pan.sample(true, phase == .cancel));
+            pan.active = null;
+        }
+        return true;
     }
 
     export fn nsh_gesture_value(userdata: ?*anyopaque, id: u32) f32 {

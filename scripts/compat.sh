@@ -80,6 +80,13 @@ run_case tests/compat/NativeGestures.tsx --trackpad-id "photo pinch start 0.5 20
   --trackpad-id 'child pinch start 0.25 10 8' --expect-text 'raw start 0.25 10,98' \
   --trackpad-id 'child pinch end 0 20 6' --expect-text 'raw end 0 20,96' \
   --trackpad-id 'photo rotation start 5 0 0' --press-id stop --expect-text 'values p1P2.25r0R15r0R5'
+run_case tests/compat/NativeGestures.tsx --touch "tick start id:drag 10 20" --touch "tick move 18 20" \
+  --expect-prop 'drag pan x=2 y=5' --touch "tick move 26 24" --expect-text 'pan start 0 10 5' \
+  --expect-animated 'drag translateX 18' --expect-animated 'drag translateY 9' --touch "tick end 34 28" \
+  --expect-text 'pan end 24 26 13 500' --expect-prop 'drag pan x=26 y=13'
+run_case tests/compat/NativeGestures.tsx --touch "tick start id:drag 30 20" --touch "tick move 56 20" --touch "tick end" \
+  --touch "tick start id:drag 10 20" --touch "tick move 16 36" --touch "tick end" --expect-prop 'drag pan x=2 y=5' \
+  --touch "tick start id:drag 10 20" --touch "tick move 26 20" --touch "tick cancel" --expect-text 'pan cancel 16 18 5 500'
 run_case tests/compat/HardwareKeys.tsx --key left --expect-text 'keys DU' \
   --focus-id target --key shift+a --expect-text 'keys DUA/KeyA+DApU' \
   --repeat-key enter --expect-text 'keys DUA/KeyA+DApUEnter/EnterR' \

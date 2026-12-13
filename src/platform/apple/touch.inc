@@ -68,17 +68,21 @@ static BOOL sample_touch(NshMacSurface *s, NshHostView *root, NshTouchEvent *e) 
         // A scripted touch names a view, even if a popup covers the point.
         // Native input and coordinate probes always use the actual hit path.
         BOOL named = s->offscreen && e->target;
-        if (s->touch.target || (!named && !s->touchListeners) || s->errorOverlay) return NO;
+        if (s->touch.target || (!named && !s->touchListeners && !(s->offscreen && s->gestureCount)) || s->errorOverlay) return NO;
         NshHostView *hit = named ? s->views[@(e->target)] : host_at_root(s,root,page);
-        BOOL hint = NO;
+        BOOL hint = NO, pan = NO;
         capture = NO;
         for (NSView *v = hit; v; v = v.superview) {
             if (![v isKindOfClass:NshHostView.class]) continue;
             NshHostView *host = (NshHostView *)v;
             if (host.listenTouch) { capture = YES; break; }
             if (host.listenHint) hint = YES;
+            if (s->offscreen && !host.disabled) {
+                const NshGestures *g=host.gestures.bytes;
+                if (g && (g->x || g->y || (g->listeners&3))) pan=YES;
+            }
         }
-        if (!capture && !hint && !named) return NO;
+        if (!capture && !hint && !named && !pan) return NO;
         e->identifier = s->touch.identifier + 1;
         e->target = hit.nodeId;
     } else {
@@ -129,6 +133,8 @@ uint8_t macos_test_touch(NshMacSurface *surface, uint32_t id, NshTouchEvent *eve
     remember_pointer(surface,root,NSMakePoint(event->page_x,event->page_y));
     if (event->phase != NshContextMenu) {
         if (!sample_touch(surface,root,event)) return 0;
+        if (surface->gestureCount || surface->panHit)
+            route_pan(surface,root,surface->views[@(event->target)],surface->lastPointer,event->timestamp,event->phase);
         if (event->phase == NshTouchStart)
             *outside = outside_popup(surface,root,surface->views[@(event->target)]);
         return 1;
@@ -425,7 +431,8 @@ static BOOL route_pointer(NshMacSurface *s, NshHostView *root, NSEvent *event) {
     }
     if (s && route_selection(s,root,event)) return YES;
     if (s && (event.type == NSEventTypeLeftMouseDown || root.windowPress) && route_window_drag(s,root,event)) return YES;
-    if (s && (s->touchListeners || s->touch.target)) {
+    BOOL captured=NO;
+    if (s && (s->touchListeners || s->touch.target || s->gestureCount || s->panHit)) {
         switch (event.type) {
             case NSEventTypeLeftMouseDown:
             case NSEventTypeLeftMouseDragged:
@@ -438,7 +445,9 @@ static BOOL route_pointer(NshMacSurface *s, NshHostView *root, NSEvent *event) {
                     .page_x = page.x, .page_y = page.y, .timestamp = event.timestamp * 1000,
                     .mods = modifier_bits(event.modifierFlags),
                 };
-                if (sample_touch(s, root, &e)) nsh_macos_touch(s->userdata, &e);
+                if ((s->touchListeners || s->touch.target) && sample_touch(s, root, &e))
+                    nsh_macos_touch(s->userdata, &e);
+                if (s->gestureCount || s->panHit) captured=route_pan(s,root,nil,page,e.timestamp,e.phase);
                 break;
             }
             case NSEventTypeKeyDown:
@@ -447,7 +456,7 @@ static BOOL route_pointer(NshMacSurface *s, NshHostView *root, NSEvent *event) {
             default: break;
         }
     }
-    return NO;
+    return captured;
 }
 
 @interface NshWindow : NSWindow
