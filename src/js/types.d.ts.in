@@ -1701,6 +1701,19 @@ declare module "nsh/base/plot" {
 declare module "nsh/base" {
   export type { Edges } from "nsh";
   import type { JSX, Style, ViewProps, NodeRef } from "nsh";
+  export interface TerminalRef extends NodeRef {
+    write(data:string):void; reset():void; text():Promise<string>; focus():void; clearInput():void;
+  }
+  export interface TerminalProps extends Omit<ViewProps, "ref"|"children"> {
+    ref?: TerminalRef | import("nsh").Signal<TerminalRef|null> | import("nsh").Signal<TerminalRef|undefined> |
+      (((ref:TerminalRef)=>void) & {readonly set?:never});
+    scrollback?:number; fontFamily?:string; fontSize?:number; lineHeight?:number;
+    cursorClass?:string; cursorStyle?:Style; sendComposing?:boolean;
+    onData?:(event:{data:string})=>void; onBell?:()=>void;
+    onTitleChange?:(event:{title:string})=>void; onResize?:(event:{cols:number;rows:number})=>void;
+  }
+  export function Terminal(props:TerminalProps): JSX.Element;
+
   export type DiffLayout = "split" | "unified";
   export type DiffInline = "wordAlt" | "word" | "char" | "none";
   export type DiffIndicators = "bars" | "classic" | "none";

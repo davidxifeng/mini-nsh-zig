@@ -29,7 +29,7 @@ const Cursor = struct {
 };
 const Row = struct {
     cells: []Cell = &.{},
-    stamp: u32 = 0,
+    stamp: u32 = 1,
 
     fn deinit(self: Row) void {
         alloc.free(self.cells);
@@ -93,6 +93,8 @@ const Terminal = struct {
     failed: bool = false,
     serial: u32 = 1,
     events: std.ArrayList(Event) = .empty,
+    scratch: std.ArrayList(u32) = .empty,
+    text: std.ArrayList(u8) = .empty,
     payload: std.ArrayList(u8) = .empty,
 
     fn init(cols: usize, rows: usize, limit: usize) !Terminal {
@@ -103,6 +105,8 @@ const Terminal = struct {
         self.clearHistory();
         self.history.deinit(alloc);
         self.events.deinit(alloc);
+        self.scratch.deinit(alloc);
+        self.text.deinit(alloc);
         self.payload.deinit(alloc);
         self.screen.deinit();
         if (self.primary) |p| p.deinit();
@@ -547,4 +551,122 @@ test "terminal scroll margins keep surrounding lines and erase with active backg
     try std.testing.expectEqual(0x1ff0000, t.line(2).?.cells[0].style.bg);
     try std.testing.expectEqual('D', t.line(3).?.cells[0].char);
     try std.testing.expectEqual(0, t.history.items.len);
+}
+
+// The VM copies a borrowed snapshot before calling any app listener.
+// Event strings and the last rendered line use separate reusable buffers.
+const Result = extern struct {
+    data: [*]const u32,
+    count: usize,
+    bytes: [*]const u8,
+    len: usize,
+};
+
+export fn nsh_terminal_create(history: u32) ?*Terminal {
+    const t = alloc.create(Terminal) catch return null;
+    t.* = Terminal.init(80, 24, history) catch {
+        alloc.destroy(t);
+        return null;
+    };
+    return t;
+}
+export fn nsh_terminal_drop(t: *Terminal) void {
+    t.deinit();
+    alloc.destroy(t);
+}
+
+fn terminalSnapshot(t: *Terminal, result: *Result) !void {
+    const cursor = t.screen.cursor;
+    const flags = @as(u32, @intFromBool(t.visible)) | @as(u32, @intFromBool(t.application)) << 1 |
+        @as(u32, @intFromBool(t.bracketed)) << 2;
+    try t.scratch.appendSlice(alloc, &.{ @intCast(t.history.items.len + t.screen.rows.len), @intCast(cursor.x), @intCast(cursor.y), flags, @intCast(t.cols), @intCast(t.screen.rows.len) });
+    var offset: u32 = 0;
+    for (t.events.items) |e| {
+        const size = try std.unicode.calcUtf16LeLen(t.payload.items[e.start..e.end]);
+        offset += @intCast(size);
+        try t.scratch.appendSlice(alloc, &.{ e.kind, offset });
+    }
+    result.* = .{ .data = t.scratch.items.ptr, .count = t.scratch.items.len, .bytes = t.payload.items.ptr, .len = t.payload.items.len };
+}
+
+fn isBlank(c: u21) bool {
+    return switch (c) {
+        9...13, 32, 0x85, 0xa0, 0x1680, 0x2000...0x200a, 0x2028, 0x2029, 0x202f, 0x205f, 0x3000 => true,
+        else => false,
+    };
+}
+fn emitLine(t: *Terminal, r: Row, styled: bool) !void {
+    var end = r.cells.len;
+    while (end > 0) {
+        const last = r.cells[end - 1];
+        if (styled) {
+            if (!std.meta.eql(last.style, Style{}) or last.char != ' ') break;
+        } else if (last.width != .tail and !isBlank(last.char)) break;
+        end -= 1;
+    }
+    var units: u32 = 0;
+    for (r.cells[0..end], 0..) |cell, i| {
+        if (cell.width == .tail) continue;
+        var bytes: [4]u8 = undefined;
+        const len = try std.unicode.utf8Encode(cell.char, &bytes);
+        try t.text.appendSlice(alloc, bytes[0..len]);
+        if (!styled) continue;
+        units += if (cell.char > 65535) @as(u32, 2) else 1;
+        const next = i + @as(usize, if (cell.width == .wide) 2 else 1);
+        if (next >= end or !std.meta.eql(cell.style, r.cells[next].style)) {
+            try t.scratch.appendSlice(alloc, &.{ units, cell.style.flags, cell.style.fg, cell.style.bg, @intCast(next) });
+        }
+    }
+}
+fn query(t: *Terminal, cmd: u32, a: u32, b: u32, bytes: [*]const u8, len: usize, result: *Result) !bool {
+    if (t.failed) return error.OutOfMemory;
+    t.scratch.clearRetainingCapacity();
+    t.text.clearRetainingCapacity();
+    switch (cmd) {
+        1, 2 => {
+            if (cmd == 1) try t.feed(bytes[0..len]) else {
+                t.events.clearRetainingCapacity();
+                t.payload.clearRetainingCapacity();
+                try t.resize(a, b);
+            }
+            try terminalSnapshot(t, result);
+            return true;
+        },
+        3 => {
+            const row = t.line(a) orelse return false;
+            if (b != 0 and row.stamp == b) return false;
+            try t.scratch.append(alloc, row.stamp);
+            try emitLine(t, row, true);
+        },
+        4 => {
+            for (0..t.history.items.len + t.screen.rows.len) |i| {
+                if (i > 0) try t.text.append(alloc, '\n');
+                try emitLine(t, t.line(i).?, false);
+            }
+        },
+        else => return error.InvalidCommand,
+    }
+    result.* = .{ .data = t.scratch.items.ptr, .count = t.scratch.items.len, .bytes = t.text.items.ptr, .len = t.text.items.len };
+    return true;
+}
+export fn nsh_terminal_query(t: *Terminal, cmd: u32, a: u32, b: u32, bytes: [*]const u8, len: usize, result: *Result) i32 {
+    return @intFromBool(query(t, cmd, a, b, bytes, len, result) catch return -1);
+}
+test "terminal snapshots skip unchanged rows, trim trailing cells and never replay events" {
+    const t = nsh_terminal_create(0).?;
+    defer nsh_terminal_drop(t);
+    var r: Result = undefined;
+    try std.testing.expect(try query(t, 2, 10, 2, "", 0, &r));
+    const input = "\x1b]2;🍎\x07\x1b[31m中\x1b[m!!   \r\nhi";
+    try std.testing.expect(try query(t, 1, 0, 0, input, input.len, &r));
+    try std.testing.expectEqualSlices(u32, &.{ 2, 2, 1, 1, 10, 2, 1, 2 }, r.data[0..r.count]);
+    try std.testing.expect(try query(t, 3, 0, 0, "", 0, &r));
+    const stamp = r.data[0];
+    try std.testing.expectEqualStrings("中!!", r.bytes[0..r.len]);
+    try std.testing.expectEqualSlices(u32, &.{ 1, 0, 0x1cd3131, 0, 2, 3, 0, 0, 0, 4 }, r.data[1..r.count]);
+    try std.testing.expect(!try query(t, 3, 0, stamp, "", 0, &r));
+    try std.testing.expect(try query(t, 4, 0, 0, "", 0, &r));
+    try std.testing.expectEqualStrings("中!!\nhi", r.bytes[0..r.len]);
+    try std.testing.expect(try query(t, 2, 9, 2, "", 0, &r));
+    try std.testing.expectEqual(6, r.count);
 }

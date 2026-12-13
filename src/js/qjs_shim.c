@@ -78,7 +78,7 @@ struct NshQjsRuntime {
     JSModuleDef *base_module; // borrowed from the QuickJS loaded module table
     bool trace_native;
     JSClassID native_class_id;
-    JSClassID hash_class_id;
+    JSClassID hash_class_id, terminal_class_id;
     JSClassID signal_class_id;
     JSClassID template_class_id;
     // Borrowed from a provider or captured callback during its synchronous call.
@@ -4316,6 +4316,7 @@ static JSValue js_system_info(JSContext *ctx, JSValue self, int argc, JSValue *a
 
 #include "qjs_process.inc"
 #include "qjs_editor.inc"
+#include "qjs_terminal.inc"
 #include "qjs_markdown.inc"
 
 static JSValue js_tcp(JSContext *, JSValue, int, JSValue *);
@@ -4337,6 +4338,7 @@ static const JSCFunctionListEntry nsh_rt_module_funcs[] = {
     JS_CFUNC_DEF("inlineSpan", 1, js_inline_span),
     JS_CFUNC_DEF("parseMarkdown", 2, js_parse_markdown),
     JS_CFUNC_DEF("documentSize", 1, js_document_size),
+    JS_CFUNC_DEF("terminal", 2, js_terminal),
     JS_CFUNC_DEF("diffMeasure", 2, js_diff_measure),
     JS_CFUNC_DEF("diffRanges", 3, js_diff_ranges),
     JS_CFUNC_DEF("editorSearch", 3, js_editor_search),

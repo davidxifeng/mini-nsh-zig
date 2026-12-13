@@ -403,6 +403,16 @@ run_case tests/compat/RichImage.tsx --viewport 420x310 --editor 'rich {"expect":
   --press-id resize --press-id measure --expect-text 'at50 4' \
   --editor 'rich {"select":[0,1]}' --editor 'rich {"insert":"x"}' --expect-no-id figure \
   --editor 'rich {"expect":"x\ntail","key":"undo"}' --expect-id figure --expect-text Fig/a.png
+run_case tests/compat/Terminal.tsx --viewport 340x250 \
+  --expect-text 'resize 1' --press-id write --await-shown '80 warning!' --expect-style 'span:"warning" color #cd3131ff' \
+  --expect-text 'bytes 27,91,50,59,51,82' --press-id clear --focus-id label:VT --key up --key ctrl+c --expect-text 'bytes 27,79,65,3' \
+  --press-id clear --view-event $'label:VT\tonCompositionChange\t{"composing":true,"text":"n"}' \
+  --view-event $'label:VT\tonChange\t{"text":"n"}' --expect-text 'bytes ' \
+  --view-event $'label:VT\tonChange\t{"text":"你"}' --view-event $'label:VT\tonCompositionChange\t{"composing":false,"text":""}' --expect-text 'bytes 20320' \
+  --press-id clear --view-event $'label:VT\tonPaste\t{"text":"a\\n\\u001b[201~b"}' \
+  --expect-text 'bytes 27,91,50,48,48,126,97,13,98,27,91,50,48,49,126' \
+  --press-id grow --advance-ms 79 --expect-text 'resize 1' --advance-ms 1 --expect-text 'resize 2' \
+  --press-id close --press-id write --await-gone '80 warning!'
 run_case tests/compat/Diff.tsx --viewport 360x240 \
   --expect-text 'hidden 4996' --press-id inspect --expect-text '0,5001/2/2/0/0' \
   --press-id all --await-shown '90 row 30' --await-gone '90 row 4000' \
