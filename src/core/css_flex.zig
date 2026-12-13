@@ -5,7 +5,7 @@ const ops = @import("ops.zig");
 const eq = std.mem.eql;
 const ws = " \t\r\n";
 
-fn factor(s: []const u8) ?f32 {
+pub fn factor(s: []const u8) ?f32 {
     if (s.len == 0) return null;
     for (s) |c| switch (c) {
         '0'...'9', '+', '-', '.', 'e', 'E' => {},

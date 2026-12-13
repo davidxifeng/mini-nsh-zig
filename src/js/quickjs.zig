@@ -344,6 +344,16 @@ export fn nsh_parse_shadows(src: [*]const u8, len: usize, out: [*]core.shadow.La
     return core.shadow.parse(src[0..len], out[0..cap]) orelse 0;
 }
 
+const grid = @import("../core/grid.zig");
+
+export fn nsh_grid_parse(input: *const grid.Input) ?*grid.Spec {
+    return grid.Spec.init(std.heap.c_allocator, input) catch null;
+}
+
+export fn nsh_grid_release(spec: *grid.Spec) void {
+    spec.release();
+}
+
 export fn nsh_parse_ratio(src: [*]const u8, len: usize, out: *f32) bool {
     const s = std.mem.trim(u8, src[0..len], " \t\r\n");
     out.* = if (std.mem.eql(u8, s, "auto")) 0 else @import("../core/css_flex.zig").ratio(s) orelse return false;
@@ -735,6 +745,9 @@ const NshJsStateStyle = extern struct {
 
 const NshJsStyle = extern struct {
     logical: ops.Logical,
+    grid: ?*grid.Spec,
+    justify_items: u8,
+    justify_self: u8,
     direction: u8,
     has_logical: u8,
     has_display: u8,
@@ -1650,7 +1663,9 @@ pub const QuickJsRuntime = struct {
                 .style = if (src.style) |raw| blk: {
                     const style = try arena.create(ops.Style);
                     style.* = decodeStyle(.{}, raw);
+                    if (style.grid != null) try tree.grids.ensureUnusedCapacity(arena, 1);
                     try style.copyLayers(arena);
+                    if (style.grid) |spec| tree.grids.appendAssumeCapacity(spec);
                     break :blk style;
                 } else null,
                 .classes = if (src.classes.bytes()) |classes| blk: {
@@ -1863,6 +1878,9 @@ pub const QuickJsRuntime = struct {
     fn decodeStyle(base: ops.Style, js_st: *const NshJsStyle) ops.Style {
         var style = base;
 
+        if (js_st.grid) |spec| style.grid = spec;
+        if (js_st.justify_items != 0) style.justify_items = @fromBackingInt(js_st.justify_items);
+        if (js_st.justify_self != 0) style.justify_self = @fromBackingInt(js_st.justify_self);
         if (js_st.direction != 0) style.direction = if (js_st.direction == 1) null else js_st.direction == 3;
         if (js_st.has_logical != 0) style.logical = &js_st.logical;
         if (js_st.has_display != 0) {
@@ -1870,6 +1888,7 @@ pub const QuickJsRuntime = struct {
             style.display = switch (js_st.display) {
                 1 => .block,
                 2 => .none,
+                3 => .grid,
                 else => .flex,
             };
         }
@@ -1883,14 +1902,7 @@ pub const QuickJsRuntime = struct {
             style.explicit_wrap = true;
         }
         if (js_st.has_justify_content != 0) {
-            style.justify_content = switch (js_st.justify_content) {
-                1 => .flex_end,
-                2 => .center,
-                3 => .space_between,
-                4 => .space_around,
-                5 => .space_evenly,
-                else => .flex_start,
-            };
+            style.justify_content = @fromBackingInt(js_st.justify_content);
         }
         if (js_st.has_align_items != 0) {
             style.align_items = @fromBackingInt(js_st.align_items);

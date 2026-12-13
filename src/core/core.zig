@@ -730,7 +730,7 @@ pub const Core = struct {
             },
             .set_style => |st| {
                 var copy = st;
-                if (st.style.shadows.len != 0 or st.style.gradients.len != 0 or st.style.keyframes != null or st.style.logical != null) {
+                if (st.style.shadows.len != 0 or st.style.gradients.len != 0 or st.style.keyframes != null or st.style.logical != null or st.style.grid != null) {
                     try copy.style.copyLayers(self.alloc);
                     self.has_owned_ops = true;
                 }
@@ -3794,6 +3794,9 @@ fn mergeInlineStyle(base: ops.Style, inl: ops.Style) ops.Style {
     out.gradients = inl.gradients;
     out.keyframes = inl.keyframes;
     out.logical = inl.logical;
+    out.grid = inl.grid;
+    out.justify_items = inl.justify_items;
+    out.justify_self = inl.justify_self;
     out.direction = inl.direction;
     if (inl.z_index) |z| out.z_index = z;
     if (inl.user_select != .unspecified) out.user_select = inl.user_select;

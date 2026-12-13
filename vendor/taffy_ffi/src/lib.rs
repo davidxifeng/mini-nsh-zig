@@ -1,3 +1,4 @@
+mod grid;
 use std::ffi::c_void;
 use taffy::{
     AlignItems, AlignSelf, AvailableSpace, Dimension, Display, FlexDirection, FlexWrap,
@@ -19,6 +20,9 @@ pub struct TaffyDim {
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct TaffyStyle {
+    pub grid: *const grid::Layout,
+    pub justify_items: u8,
+    pub justify_self: u8,
     pub rtl: u8,
     pub display: u8,
     pub flex_direction: u8,
@@ -125,6 +129,7 @@ fn to_style(s: &TaffyStyle) -> Style {
     let display = match s.display {
         1 => Display::Block,
         2 => Display::None,
+        3 => Display::Grid,
         _ => Display::Flex,
     };
     let flex_direction = match s.flex_direction {
@@ -139,9 +144,13 @@ fn to_style(s: &TaffyStyle) -> Style {
         3 => JustifyContent::SPACE_BETWEEN,
         4 => JustifyContent::SPACE_AROUND,
         5 => JustifyContent::SPACE_EVENLY,
+        6 | 10 => JustifyContent::NORMAL,
+        7 => JustifyContent::STRETCH,
+        8 => JustifyContent::START,
+        9 => JustifyContent::END,
         _ => JustifyContent::FLEX_START,
     };
-    let align_items = match s.align_items {
+    let item_alignment = |value: u8| match value {
         1 => AlignItems::FLEX_START,
         2 => AlignItems::FLEX_END,
         3 => AlignItems::CENTER,
@@ -153,7 +162,8 @@ fn to_style(s: &TaffyStyle) -> Style {
         9 => AlignItems::SELF_END,
         _ => AlignItems::NORMAL,
     };
-    let align_self = match s.align_self {
+    let align_items = item_alignment(s.align_items);
+    let self_alignment = |value: u8| match value {
         1 => Some(AlignSelf::FLEX_START),
         2 => Some(AlignSelf::FLEX_END),
         3 => Some(AlignSelf::CENTER),
@@ -166,8 +176,10 @@ fn to_style(s: &TaffyStyle) -> Style {
         10 => Some(AlignSelf::NORMAL),
         _ => None,
     };
+    let align_self = self_alignment(s.align_self);
     use taffy::AlignContent;
     let align_content = match s.align_content {
+        0 | 1 if display == Display::Grid => AlignContent::NORMAL,
         3 => AlignContent::FLEX_END,
         4 => AlignContent::CENTER,
         5 => AlignContent::SPACE_BETWEEN,
@@ -195,8 +207,10 @@ fn to_style(s: &TaffyStyle) -> Style {
         _ => Overflow::Visible,
     };
 
-    Style {
+    let mut result = Style {
         display,
+        justify_items: item_alignment(s.justify_items),
+        justify_self: self_alignment(s.justify_self),
         position,
         overflow: taffy::Point {
             x: if s.overflow_y == 3 { Overflow::Clip } else { Overflow::Visible },
@@ -235,7 +249,11 @@ fn to_style(s: &TaffyStyle) -> Style {
             height: to_lp(s.gap_h),
         },
         ..Default::default()
+    };
+    if let Some(grid) = unsafe { s.grid.as_ref() } {
+        grid.apply(&mut result);
     }
+    result
 }
 
 #[inline]

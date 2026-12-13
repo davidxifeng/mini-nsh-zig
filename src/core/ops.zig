@@ -144,6 +144,7 @@ pub const Display = enum(u8) {
     flex = 0,
     block = 1,
     none = 2,
+    grid = 3,
 };
 
 pub const FlexDirection = enum(u8) {
@@ -160,6 +161,11 @@ pub const JustifyContent = enum(u8) {
     space_between = 3,
     space_around = 4,
     space_evenly = 5,
+    normal = 6,
+    stretch = 7,
+    start = 8,
+    end = 9,
+    unset = 10,
 };
 
 pub const AlignContent = enum(u8) { unset, normal, flex_start, flex_end, center, space_between, space_around, space_evenly, stretch, start, end };
@@ -429,12 +435,15 @@ pub const Style = struct {
     direction: ?bool = null,
     rtl: bool = false,
     logical: ?*const Logical = null,
+    grid: ?*@import("grid.zig").Spec = null,
+    justify_items: AlignItems = .auto,
+    justify_self: AlignItems = .auto,
     aspect_ratio: ?f32 = null,
     content_box: ?bool = null,
     explicit_padding: u8 = 0,
     percent_padding: u8 = 0,
     flex_direction: FlexDirection = .column,
-    justify_content: JustifyContent = .flex_start,
+    justify_content: JustifyContent = .unset,
     align_items: AlignItems = .stretch,
     align_self: AlignItems = .auto,
     flex_wrap: bool = false,
@@ -525,7 +534,9 @@ pub const Style = struct {
     }
 
     pub fn layoutEql(a: Style, b: Style) bool {
-        return a.display == b.display and a.rtl == b.rtl and a.aspect_ratio == b.aspect_ratio and a.content_box == b.content_box and
+        return a.display == b.display and a.rtl == b.rtl and
+            a.justify_items == b.justify_items and a.justify_self == b.justify_self and
+            @import("grid.zig").Spec.eql(a.grid, b.grid) and a.aspect_ratio == b.aspect_ratio and a.content_box == b.content_box and
             a.percent_padding == b.percent_padding and (a.overflow == .hidden) == (b.overflow == .hidden) and
             a.absolute == b.absolute and std.meta.eql(a.inset, b.inset) and
             std.meta.eql(a.flex_basis, b.flex_basis) and
@@ -570,6 +581,7 @@ pub const Style = struct {
             decl.* = spec.*;
             self.keyframes = decl;
         }
+        if (self.grid) |spec| spec.retain();
         self.gradients = gradients;
         self.shadows = layers;
     }
@@ -577,6 +589,7 @@ pub const Style = struct {
     pub fn freeLayers(self: *const Style, alloc: std.mem.Allocator) void {
         alloc.free(self.shadows);
         alloc.free(self.gradients);
+        if (self.grid) |spec| spec.release();
         if (self.logical) |decl| alloc.destroy(decl);
         if (self.keyframes) |spec| alloc.destroy(spec);
     }
@@ -858,6 +871,7 @@ pub const Template = struct {
 
     arena: std.heap.ArenaAllocator,
     nodes: []Node,
+    grids: std.ArrayList(*@import("grid.zig").Spec) = .empty,
     refs: usize = 1,
 
     pub fn init(alloc: std.mem.Allocator, count: usize) !*Template {
@@ -872,6 +886,7 @@ pub const Template = struct {
         self.refs -= 1;
         if (self.refs != 0) return;
         const alloc = self.arena.child_allocator;
+        for (self.grids.items) |spec| spec.release();
         self.arena.deinit();
         alloc.destroy(self);
     }

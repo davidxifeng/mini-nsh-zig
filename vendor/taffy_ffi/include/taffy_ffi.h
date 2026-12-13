@@ -20,7 +20,8 @@ enum {
 enum {
     TAFFY_DISPLAY_FLEX = 0,
     TAFFY_DISPLAY_BLOCK = 1,
-    TAFFY_DISPLAY_NONE = 2
+    TAFFY_DISPLAY_NONE = 2,
+    TAFFY_DISPLAY_GRID = 3
 };
 
 enum {
@@ -36,7 +37,12 @@ enum {
     TAFFY_JUSTIFY_CENTER = 2,
     TAFFY_JUSTIFY_SPACE_BETWEEN = 3,
     TAFFY_JUSTIFY_SPACE_AROUND = 4,
-    TAFFY_JUSTIFY_SPACE_EVENLY = 5
+    TAFFY_JUSTIFY_SPACE_EVENLY = 5,
+    TAFFY_JUSTIFY_NORMAL = 6,
+    TAFFY_JUSTIFY_STRETCH = 7,
+    TAFFY_JUSTIFY_START = 8,
+    TAFFY_JUSTIFY_END = 9,
+    TAFFY_JUSTIFY_UNSET = 10
 };
 
 enum {
@@ -76,6 +82,9 @@ typedef struct TaffyDim {
 } TaffyDim;
 
 typedef struct TaffyStyle {
+    const struct GridLayout *grid;
+    uint8_t justify_items;
+    uint8_t justify_self;
     uint8_t rtl;
     uint8_t display;
     uint8_t flex_direction;

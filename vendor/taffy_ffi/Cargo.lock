@@ -589,6 +589,7 @@ dependencies = [
  "rustc-hash",
  "serde",
  "slotmap",
+ "smallvec",
 ]
 
 [[package]]

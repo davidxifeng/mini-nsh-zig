@@ -946,6 +946,31 @@ static void parse_shadows(JSContext *ctx, JSValue v,NshJsStyle *st) {
     }
 }
 
+typedef struct { const char *ptr; size_t len; } GridString;
+extern void *nsh_grid_parse(const GridString *);
+extern void nsh_grid_release(void *);
+static void *grid_style(JSContext *ctx, JSValue obj) {
+    static const char *const keys[] = {
+        "gridTemplateColumns","gridTemplateRows","gridAutoColumns","gridAutoRows","gridAutoFlow",
+        "gridColumn","gridColumnStart","gridColumnEnd","gridRow","gridRowStart","gridRowEnd"
+    };
+    GridString values[11] = {0};
+    bool any = false;
+    for (unsigned i=0; i<11; ++i) {
+        JSValue v = JS_GetPropertyStr(ctx,obj,keys[i]);
+        if (JS_IsString(v) || (i>=5 && JS_IsNumber(v))) {
+            values[i].ptr = JS_ToCStringLen(ctx,&values[i].len,v);
+            any |= values[i].ptr != NULL;
+        }
+        JS_FreeValue(ctx,v);
+    }
+    if (!any) return NULL;
+    void *result = nsh_grid_parse(values);
+    for (unsigned i=0; i<11; ++i) if (values[i].ptr) JS_FreeCString(ctx,values[i].ptr);
+    if (!result) JS_ThrowOutOfMemory(ctx);
+    return result;
+}
+
 extern bool nsh_parse_ratio(const char *,size_t,float *);
 extern bool nsh_parse_flex(const char *,size_t,float *,float *,uint8_t *,float *);
 static void parse_style_obj(JSContext* ctx, JSValue obj, NshJsStyle* st) {
@@ -959,6 +984,7 @@ static void parse_style_obj(JSContext* ctx, JSValue obj, NshJsStyle* st) {
             if (s) {
                 st->has_display = 1;
                 if (strcmp(s, "none") == 0) st->display = 2;
+                else if (strcmp(s, "grid") == 0) st->display = 3;
                 else if (strcmp(s, "block") == 0) st->display = 1;
                 else st->display = 0;
                 JS_FreeCString(ctx, s);
@@ -973,6 +999,9 @@ static void parse_style_obj(JSContext* ctx, JSValue obj, NshJsStyle* st) {
     static const char *const alignments[] = {"auto","flex-start","flex-end","center","stretch","baseline",
                                              "start","end","self-start","self-end","normal",NULL};
     uint8_t option;
+    st->grid = grid_style(ctx,obj);
+    style_enum(ctx,obj,"justifyItems",alignments,&st->justify_items);
+    style_enum(ctx,obj,"justifySelf",alignments,&st->justify_self);
     if (style_enum(ctx,obj,"flexDirection",directions,&st->flex_direction)) st->has_flex_direction = 1;
     static const char *const widths[] = {"borderTopWidth","borderRightWidth","borderBottomWidth","borderLeftWidth"};
     static const char *const colors[] = {"borderTopColor","borderRightColor","borderBottomColor","borderLeftColor"};
@@ -1076,23 +1105,9 @@ static void parse_style_obj(JSContext* ctx, JSValue obj, NshJsStyle* st) {
     if (style_enum(ctx,obj,"flexWrap",wraps,&option)) st->flex_wrap = option + 1;
     if (style_enum(ctx,obj,"alignItems",alignments,&st->align_items)) st->has_align_items = 1;
     if (style_enum(ctx,obj,"alignSelf",alignments,&option)) st->align_self = option + 1;
-    {
-        JSValue v = JS_GetPropertyStr(ctx, obj, "justifyContent");
-        if (JS_IsString(v)) {
-            const char* s = JS_ToCString(ctx, v);
-            if (s) {
-                st->has_justify_content = 1;
-                if (strcmp(s, "flex-end") == 0) st->justify_content = 1;
-                else if (strcmp(s, "center") == 0) st->justify_content = 2;
-                else if (strcmp(s, "space-between") == 0) st->justify_content = 3;
-                else if (strcmp(s, "space-around") == 0) st->justify_content = 4;
-                else if (strcmp(s, "space-evenly") == 0) st->justify_content = 5;
-                else st->justify_content = 0;
-                JS_FreeCString(ctx, s);
-            }
-        }
-        JS_FreeValue(ctx, v);
-    }
+    static const char *const justify[] = {"flex-start","flex-end","center","space-between","space-around",
+                                           "space-evenly","normal","stretch","start","end",NULL};
+    st->has_justify_content = style_enum(ctx,obj,"justifyContent",justify,&st->justify_content);
     static const char *const sizing[] = {"border-box","content-box",NULL};
     if (style_enum(ctx,obj,"boxSizing",sizing,&option)) st->box_sizing=option+1;
     JSValue ratio = JS_GetPropertyStr(ctx,obj,"aspectRatio");
@@ -1446,6 +1461,7 @@ static void apply_style(JSContext *ctx, NshQjsRuntime *rt, uint32_t id, JSValue 
             rt->cbs.set_style(rt->userdata,id,&st);
         }
     }
+    if (st.grid) nsh_grid_release(st.grid);
     js_free(ctx,st.shadows);
     js_free(ctx,st.gradients);
     JS_FreeValue(ctx,obj);

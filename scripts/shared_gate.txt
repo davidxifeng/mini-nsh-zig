@@ -94,6 +94,7 @@ layout/core-theme
 layout/layout-box
 layout/layout-direction
 layout/layout-flex
+layout/layout-grid
 layout/layout-sibling-classes
 modules/mod-accessibility
 modules/mod-android

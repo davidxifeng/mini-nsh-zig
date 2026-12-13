@@ -180,6 +180,9 @@ run_case tests/compat/Borders.tsx --viewport 220x320 \
   --press-id change --expect-layer 'panel borderParts 2' --expect-frame 'inside 0 4 134 12' \
   --expect-layer 'quote contentX 8' --expect-layer 'quote contentWidth 150' \
   --press-id change --expect-layer 'panel borderParts 3'
+run_case tests/compat/Grid.tsx --viewport 260x200 \
+  --expect-frame 'span 40 0 200 30' --expect-frame 'wide 0 30 260 30' --expect-frame 'middle 80 0 80 40' \
+  --press-id toggle --expect-frame 'span 60 0 180 30' --press-id toggle --expect-frame 'span 40 0 200 30'
 run_case tests/compat/Direction.tsx --viewport 220x120 \
   --expect-frame 'flow 10 0 30 20' --expect-frame 'edge 10 0 20 20' --expect-frame 'pinned 4 0 30 20' \
   --press-id flip --expect-frame 'flow 160 0 30 20' --expect-frame 'edge 170 0 20 20' \

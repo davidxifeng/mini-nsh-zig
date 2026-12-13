@@ -14,13 +14,6 @@ const TAFFY_DISPLAY_FLEX: u8 = 0;
 const TAFFY_DISPLAY_BLOCK: u8 = 1;
 const TAFFY_DISPLAY_NONE: u8 = 2;
 
-const TAFFY_JUSTIFY_FLEX_START: u8 = 0;
-const TAFFY_JUSTIFY_FLEX_END: u8 = 1;
-const TAFFY_JUSTIFY_CENTER: u8 = 2;
-const TAFFY_JUSTIFY_SPACE_BETWEEN: u8 = 3;
-const TAFFY_JUSTIFY_SPACE_AROUND: u8 = 4;
-const TAFFY_JUSTIFY_SPACE_EVENLY: u8 = 5;
-
 const TAFFY_WRAP_NO_WRAP: u8 = 0;
 const TAFFY_WRAP_WRAP: u8 = 1;
 const TAFFY_WRAP_REVERSE: u8 = 2;
@@ -34,6 +27,9 @@ pub const TaffyDim = extern struct {
 };
 
 pub const TaffyStyle = extern struct {
+    grid: ?*const @import("grid.zig").Layout,
+    justify_items: u8,
+    justify_self: u8,
     rtl: u8,
     display: u8,
     flex_direction: u8,
@@ -229,22 +225,19 @@ fn toEdges(e: ops.Edges) [4]TaffyDim {
 
 fn toTaffyStyle(s: ops.Style) TaffyStyle {
     return .{
+        .grid = if (s.grid) |spec| &spec.layout else null,
+        .justify_items = @backingInt(s.justify_items),
+        .justify_self = @backingInt(s.justify_self),
         .rtl = @intFromBool(s.rtl),
         .display = switch (s.display) {
             .flex => TAFFY_DISPLAY_FLEX,
             .block => TAFFY_DISPLAY_BLOCK,
             .none => TAFFY_DISPLAY_NONE,
+            .grid => 3,
         },
         // Direction and alignment discriminants mirror taffy_ffi.h.
         .flex_direction = @backingInt(s.flex_direction),
-        .justify_content = switch (s.justify_content) {
-            .flex_start => TAFFY_JUSTIFY_FLEX_START,
-            .flex_end => TAFFY_JUSTIFY_FLEX_END,
-            .center => TAFFY_JUSTIFY_CENTER,
-            .space_between => TAFFY_JUSTIFY_SPACE_BETWEEN,
-            .space_around => TAFFY_JUSTIFY_SPACE_AROUND,
-            .space_evenly => TAFFY_JUSTIFY_SPACE_EVENLY,
-        },
+        .justify_content = @backingInt(s.justify_content),
         .align_items = @backingInt(s.align_items),
         .align_self = @backingInt(s.align_self),
         .align_content = @backingInt(s.align_content),
