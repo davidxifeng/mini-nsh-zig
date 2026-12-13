@@ -229,6 +229,7 @@ const macos_c = struct {
     ) void;
     extern fn macos_editor_flush(surface: *NshMacSurface) void;
     extern fn macos_editor_update(surface: *NshMacSurface, id: u32, value: bool, src: [*]const u8, len: usize) void;
+    extern fn macos_find_test_editor(surface: *NshMacSurface, text: [*]const u8, len: usize, overlay: bool) u32;
     extern fn macos_test_editor(surface: *NshMacSurface, id: u32, src: [*]const u8, len: usize) bool;
     extern fn macos_view_set_input_value(surface: *NshMacSurface, node_id: u32, text: ?[*]const u8, len: usize) void;
     extern fn macos_view_set_input_placeholder(surface: *NshMacSurface, node_id: u32, text: ?[*]const u8, len: usize) void;
@@ -611,6 +612,42 @@ pub const MacosBackend = struct {
         const ready = self.drain_scheduled;
         _ = std.c.pthread_mutex_unlock(&self.pending_mu);
         if (ready) drainOnMainThread(self);
+    }
+
+    pub const EditorStep = struct {
+        text: []const u8,
+        overlay: bool = false,
+        replaced: bool = false,
+        edit: ?std.json.Value = null,
+    };
+
+    /// Observe AppKit, never the live engine tree on its worker thread.
+    /// Match before editing so a delayed mount cannot receive duplicate input.
+    pub fn waitForEditor(self: *MacosBackend, steps: []const EditorStep) !void {
+        if (!self.offscreen or !self.threaded_test) return error.OffscreenRequired;
+        var generation = self.generation;
+        for (steps, 1..) |step, index| {
+            const end = core.trace.now() + 10 * std.time.ns_per_s;
+            while (core.trace.now() < end) {
+                self.pumpTest();
+                if ((generation != self.generation) == step.replaced) {
+                    const id = macos_c.macos_find_test_editor(self.surface, step.text.ptr, step.text.len, step.overlay);
+                    if (id != 0) {
+                        try self.finishTest(null);
+                        if (step.edit) |edit| {
+                            const cmd = try std.json.Stringify.valueAlloc(self.alloc, edit, .{});
+                            defer self.alloc.free(cmd);
+                            if (!self.testEditor(id, cmd)) return error.EditorMismatch;
+                        }
+                        generation = self.generation;
+                        std.debug.print("[offscreen] watch_editor={d} generation={d} overlay={}\n", .{ index, generation, step.overlay });
+                        break;
+                    }
+                }
+                var pause = std.c.timespec{ .sec = 0, .nsec = 5 * std.time.ns_per_ms };
+                _ = std.c.nanosleep(&pause, null);
+            } else return error.EditorTimeout;
+        }
     }
 
     /// Exercise the actual engine thread with offscreen AppKit and no OS

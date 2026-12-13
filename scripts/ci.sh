@@ -228,6 +228,19 @@ if grep -Eq 'display_tick=|ca_complete=' .cache/first-mount.log; then exit 1; fi
 if "$app" --headless --tsx examples/Counter.tsx --await-first-mount 5000 --press Invalid 2>.cache/first-conflict.log; then exit 1; fi
 grep -q 'ConflictingTestOptions' .cache/first-conflict.log
 
+echo "== observe the offscreen editor on the watcher thread =="
+"$app" --headless --tsx tests/compat/Editor.tsx --watch \
+  --watch-editor '[{"text":"A🍎\n行","edit":{"select":[0,0],"insert":"晚安 "}},{"text":"晚安 A🍎\n行"}]' \
+  2>.cache/watch-editor.log
+grep -q 'watch_editor=2 generation=0 overlay=false' .cache/watch-editor.log
+if "$app" --headless --tsx tests/compat/Editor.tsx --watch-editor '[{"text":"x"}]' 2>.cache/watch-conflict.log; then exit 1; fi
+grep -q 'ConflictingTestOptions' .cache/watch-conflict.log
+
+if [[ -n "${MYMD_PLUGIN:-}" ]]; then
+  echo "== original mymd notebook and reload =="
+  python3 scripts/mymd_safety.py "$MYMD_PLUGIN" --notebook --json .cache/mymd-notebook.json
+fi
+
 echo "== smoke (Bytecode) =="
 mkdir -p .cache
 ./zig-out/bin/mini-nsh-zig --compile examples/Counter.tsx -o .cache/counter.nshbc

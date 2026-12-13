@@ -10,6 +10,7 @@ import tempfile
 
 from mymd_notebook import (Target, WINDOW, composition, external_change, failed_save, interrupted_save,
                            paired_settings, save_boundary, switch_during_save)
+from mymd_reload import reload_source
 from upstream_cases import revision, sha256
 
 REPO = Path(__file__).resolve().parents[1]
@@ -57,16 +58,22 @@ def main(quit_only=False):
     for route in ROUTES:
         for case in ("pending", "busy", "failed"):
             checks[route + "_" + case] = partial(save_boundary, route=route, case=case)
+    if not quit_only:
+        checks["reload_source"] = reload_source
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("plugin", type=Path)
     parser.add_argument("--mymd", type=Path, default=REPO.parent / "mymd")
     parser.add_argument("--bin", type=Path, default=REPO / "zig-out/bin/mini-nsh-zig")
     select = parser.add_mutually_exclusive_group()
+    if not quit_only:
+        select.add_argument("--notebook", action="store_true", help="run the six notebook workflows and source reload")
     select.add_argument("--case", choices=checks)
     select.add_argument("--event", choices=ROUTES)
     parser.add_argument("--with-fix", action="store_true", help="patch the temporary application copy only")
     parser.add_argument("--json", type=Path)
     args = parser.parse_args()
+    if not quit_only and args.notebook:
+        checks = {name: f for name, f in checks.items() if f in (*CHECKS, reload_source)}
     binary, plugin = args.bin.resolve(strict=True), args.plugin.resolve(strict=True)
     results = []
     report = dict(version=2, patch_sha256=sha256(PATCH) if args.with_fix else None,
@@ -79,12 +86,16 @@ def main(quit_only=False):
         stage(args.mymd, project, args.with_fix)
         for target in targets(root, project, binary, plugin):
             for name, check in checks.items():
+                if check is reload_source and target.name != "tsx":
+                    continue
                 if (args.case and args.case != name) or (args.event and not name.startswith(args.event + "_")):
                     continue
                 row = dict(mode=target.name, case=name, status="pass")
                 print(f"== {target.name} / {name} ==", flush=True)
                 try:
-                    if name.startswith(ROUTES):
+                    if check is reload_source:
+                        check(root / target.name / name, target, project)
+                    elif name.startswith(ROUTES):
                         check(root / target.name / name, target, guarded=args.with_fix)
                     else:
                         check(root / target.name / name, target)
@@ -98,6 +109,8 @@ def main(quit_only=False):
                             "vault.lastNote:" + str(case_root / "vault"))
                     print("FAIL", row["reason"], flush=True)
                 results.append(row)
+            if args.case == "reload_source":
+                break
     if args.json:
         args.json.parent.mkdir(parents=True, exist_ok=True)
         args.json.write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n")

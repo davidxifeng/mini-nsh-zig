@@ -1049,6 +1049,22 @@ static BOOL editor_check_span(NSTextView<NshSyntaxClient> *v, NSDictionary *spec
     return YES;
 }
 
+// The engine owns test IDs. Threaded tests can instead identify a unique
+// mounted editor by its visible value and check the overlay on the UI thread.
+uint32_t macos_find_test_editor(NshMacSurface *s, const uint8_t *bytes, size_t len, bool overlay) {
+    if (!s || !s->offscreen || (s->errorOverlay != nil) != overlay) return 0;
+    @autoreleasepool {
+        NSString *expected = [[NSString alloc] initWithBytes:bytes length:len encoding:NSUTF8StringEncoding];
+        uint32_t match = 0;
+        for (NshHostView *view in s->views.objectEnumerator) {
+            if (!view.editor.editable || ![view.editor.string isEqualToString:expected]) continue;
+            if (match) return 0;
+            match = view.nodeId;
+        }
+        return match;
+    }
+}
+
 // Drive the same NSTextInputClient entry points used by the IME. No event
 // posting, key window, first responder request or system pasteboard access.
 bool macos_test_editor(NshMacSurface *s, uint32_t node_id, const char *bytes, size_t len) {

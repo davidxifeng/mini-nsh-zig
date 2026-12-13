@@ -168,6 +168,7 @@ pub fn main(init: std.process.Init) !void {
     const js_launch = @import("js_launch.zig");
     var window_options: ?js_launch.Options = if (bundle) |app| app.window else null;
     var child_timeout: ?u32 = null;
+    var watch_editor: ?[]const macos.MacosBackend.EditorStep = null;
     var mount_timeout: ?u32 = null;
     var plan = ui_test.Plan{};
     var explicit_viewport = false;
@@ -248,6 +249,12 @@ pub fn main(init: std.process.Init) !void {
                 dirs.home = z;
                 dirs.home_files = true;
             } else if (plugin) dirs.plugin = z else dirs.data = z;
+        } else if (std.mem.eql(u8, args[i], "--watch-editor")) {
+            i += 1;
+            if (i >= args.len) return error.MissingTestArgument;
+            plan.smoke = true;
+            watch_editor = try std.json.parseFromSliceLeaky([]const macos.MacosBackend.EditorStep, init.arena.allocator(), args[i], .{});
+            if (watch_editor.?.len == 0) return error.MissingTestArgument;
         } else if (std.mem.eql(u8, args[i], "--await-first-mount")) {
             i += 1;
             if (i >= args.len) return error.MissingTestArgument;
@@ -327,7 +334,9 @@ pub fn main(init: std.process.Init) !void {
             viewport_h = 760;
         }
     }
-    const threaded = child_timeout != null or mount_timeout != null;
+    if (watch_editor != null and (!watch_mode or js_path == null or bytecode_path != null or child_timeout != null or mount_timeout != null))
+        return error.ConflictingTestOptions;
+    const threaded = child_timeout != null or mount_timeout != null or watch_editor != null;
     if (mount_timeout != null and js_path == null and bytecode_path == null) return error.NativeRuntimeRequired;
     if (child_timeout != null and (window_options == null or mount_timeout != null)) return error.ConflictingTestOptions;
     if (threaded and (plan.steps.items.len != 0 or plan.host != null or plan.screenshot != null or plan.test_audio or plan.test_process.items.len != 0 or plan.test_http_port != 0 or samples.items.len != 0))
@@ -339,7 +348,7 @@ pub fn main(init: std.process.Init) !void {
         if (watch_mode and bytecode_path != null) return error.WatchRequiresSource;
         if (plan.enabled()) plan.smoke = true;
     }
-    if (plan.enabled() and ((watch_mode and child_timeout == null) or bench_path != null or compile_in != null or dump_js))
+    if (plan.enabled() and ((watch_mode and child_timeout == null and watch_editor == null) or bench_path != null or compile_in != null or dump_js))
         return error.ConflictingTestOptions;
 
     const project_options = project.Options{ .dependency_roots = dependency_roots.items };
@@ -591,7 +600,7 @@ pub fn main(init: std.process.Init) !void {
             archive_transferred = true;
         }
         defer if (pair) |*windows| windows.deinit();
-        if (mount_timeout != null) backend.?.threaded_test = true;
+        if (threaded) backend.?.threaded_test = true;
         const start_ns = if (mount_timeout != null) core.trace.now() else 0;
         try eng.startThreadWithScript(hooks);
         var shutdown = Shutdown{ .backend = backend.?, .engine = eng, .pair = if (pair) |*p| p else null };
@@ -599,6 +608,7 @@ pub fn main(init: std.process.Init) !void {
         if (watching) {
             shutdown.watch_thread = try std.Thread.spawn(.{}, watchProject, .{ project_options, &watch, init.io, jsp, is_tsx, eng, shutdown.pair, &shutdown.watch_stop });
         }
+        if (watch_editor) |steps| return backend.?.waitForEditor(steps);
         if (mount_timeout) |ms| return backend.?.waitForMount(start_ns, ms);
         if (child_timeout) |ms| return pair.?.waitForClose(ms, watching);
         backend.?.runLoop(Shutdown.stop, &shutdown);
