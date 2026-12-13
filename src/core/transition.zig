@@ -197,6 +197,7 @@ pub const Paint = extern struct {
     has_bg: u8 = 0,
     has_bc: u8 = 0,
     inset: @import("clip.zig").Inset = .{},
+    blur: f32 = 0, // negative when a fixed filter list owns the layer
 
     fn same(a: Paint, b: Paint, comptime group: u8) bool {
         return switch (group) {
@@ -205,6 +206,7 @@ pub const Paint = extern struct {
             shape => a.width == b.width and a.radius == b.radius,
             opacity => a.opacity == b.opacity,
             clip => std.meta.eql(a.inset, b.inset),
+            filter => a.blur == b.blur,
             else => unreachable,
         };
     }
@@ -224,7 +226,7 @@ fn color(a: [4]f32, has_a: u8, b: [4]f32, has_b: u8, t: f32) [4]f32 {
 }
 
 pub const Track = extern struct {
-    starts: [4]f64 = @splat(0),
+    starts: [5]f64 = @splat(0),
     from: Paint = .{},
     to: Paint = .{},
     spec: Spec = .{},
@@ -232,11 +234,11 @@ pub const Track = extern struct {
 
     pub fn start(self: *Track, spec: Spec, current: Paint, target: Paint, now: f64) void {
         const keep = self.active != 0 and std.meta.eql(self.spec, spec);
-        inline for (.{ colors, shape, opacity, clip }, 0..) |bit, i| {
+        inline for (.{ colors, shape, opacity, clip, filter }, 0..) |bit, i| {
             if (!(keep and self.active & bit != 0 and self.to.same(target, bit))) {
                 self.active &= ~@as(u8, bit);
                 // An inset can only interpolate to another inset.
-                if (spec.mask & bit != 0 and (bit != clip or (current.inset.enabled and target.inset.enabled)) and !current.same(target, bit)) {
+                if (spec.mask & bit != 0 and (bit != clip or (current.inset.enabled and target.inset.enabled)) and (bit != filter or (current.blur >= 0 and target.blur >= 0)) and !current.same(target, bit)) {
                     self.starts[i] = now + spec.delay;
                     self.active |= bit;
                     switch (bit) {
@@ -252,6 +254,7 @@ pub const Track = extern struct {
                         },
                         opacity => self.from.opacity = current.opacity,
                         clip => self.from.inset = current.inset,
+                        filter => self.from.blur = current.blur,
                         else => unreachable,
                     }
                 }
@@ -267,7 +270,7 @@ pub const Track = extern struct {
         const b = self.to;
         var last: ?f64 = null;
         var state: curve.State = undefined;
-        inline for (.{ colors, shape, opacity, clip }, 0..) |bit, i| {
+        inline for (.{ colors, shape, opacity, clip, filter }, 0..) |bit, i| {
             if (self.active & bit != 0) {
                 if (last != self.starts[i]) {
                     last = self.starts[i];
@@ -288,6 +291,7 @@ pub const Track = extern struct {
                             out.width = @max(0, mix(a.width, b.width, t));
                             out.radius = @max(0, mix(a.radius, b.radius, t));
                         },
+                        filter => out.blur = @max(0, mix(a.blur, b.blur, t)),
                         clip => out.inset = @import("clip.zig").Inset.sample(a.inset, b.inset, t),
                         opacity => out.opacity = std.math.clamp(mix(a.opacity, b.opacity, t), 0, 1),
                         else => unreachable,

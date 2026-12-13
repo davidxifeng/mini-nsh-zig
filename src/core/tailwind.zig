@@ -141,6 +141,7 @@ pub const ParsedClasses = struct {
     variant_value: u64 = 0,
     group: bool = false,
     uses_theme: bool = false,
+    drop_shadow: shadow.Preset = .{},
     text_shadow: shadow.Preset = .{},
     shadows: shadow.Classes = .{},
     transforms: @import("transform.zig").Classes = .{},
@@ -534,6 +535,11 @@ fn transformToken(r: Resolver, out: *@import("transform.zig").Classes, token: []
 fn applyBaseToken(resolver: Resolver, out: *ParsedClasses, tok: []const u8) void {
     if (tok.len > 7 and (tok[0] == 's' or tok[0] == '-') and out.space.parse(resolver, tok)) return;
     if (outlineToken(resolver, &out.style.outline, tok)) return;
+    if (std.mem.eql(u8, tok, "drop-shadow")) {
+        out.drop_shadow.size = .default;
+        return;
+    }
+    if (std.mem.cutPrefix(u8, tok, "drop-shadow-")) |s| return presetToken(resolver, &out.drop_shadow, s, false);
     if (std.mem.cutPrefix(u8, tok, "text-shadow-")) |s| return presetToken(resolver, &out.text_shadow, s, false);
     if (tok.len >= 4 and (tok[0] == 'r' or tok[0] == 's' or tok[0] == 'i') and shadowToken(resolver, &out.shadows, tok)) return;
     if (tok.len >= 6 and switch (tok[0]) {

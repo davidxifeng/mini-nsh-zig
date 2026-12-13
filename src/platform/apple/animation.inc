@@ -143,6 +143,15 @@ double macos_animation_read(NshMacSurface *surface, uint32_t id, uint8_t field) 
         }
         case 72: return surface->views[@(id)].gradientMask.colors.count;
         case 73: return [surface->views[@(id)].gradients.firstObject.type isEqual:kCAGradientLayerRadial];
+        case 75: return layer.filters.count;
+        case 76: {
+            for (CIFilter *op in layer.filters)
+                if ([op.name isEqual:@"CIGaussianBlur"]) return [[op valueForKey:kCIInputRadiusKey] doubleValue];
+            return 0;
+        }
+        case 77: return layer.shadowRadius;
+        case 78: return layer.shadowOpacity;
+        case 79: return layer.shadowColor ? CGColorGetComponents(layer.shadowColor)[0] : -1;
         case 74: return [surface->views[@(id)].gradients.firstObject.type isEqual:kCAGradientLayerConic];
         case 59: return surface->views[@(id)].scrollContainer ? surface->views[@(id)].scrollContainer->pull.visible : NAN;
         case 60: return surface->views[@(id)].scrollContainer && surface->views[@(id)].scrollContainer->spinner != nil;

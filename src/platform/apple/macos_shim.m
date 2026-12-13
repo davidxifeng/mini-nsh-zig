@@ -1680,6 +1680,7 @@ static CGFloat cornerRadiusForSize(CGFloat radius, NSSize size) {
 #include "outline.inc"
 #include "borders.inc"
 #include "clip.inc"
+#include "filters.inc"
 #include "gradients.inc"
 #include "backdrop.inc"
 
@@ -1752,10 +1753,16 @@ static void apply_visual_immediate(NshHostView* v, NshPaint paint) {
         NshClipInset before=v.paint.inset;
         clipChanged=memcmp(&before,&paint.inset,sizeof(paint.inset))!=0;
     }
+    float priorBlur = v.paint.blur;
     v.paint = paint;
     if (!v.layer) return;
     [CATransaction begin];
     [CATransaction setDisableActions:YES];
+    if (paint.blur >= 0 && priorBlur != paint.blur) {
+        CIFilter *blur = foreground_blur(paint.blur);
+        v.layer.filters = blur ? @[blur] : nil;
+        if (priorBlur < 0) set_content_shadow(v, NULL);
+    }
     CALayer *fill = v.backdrop ? v.backdrop.fill : v.layer;
     if (paint.has_bg) {
         NSColor* c = [NSColor colorWithSRGBRed:paint.bg[0] green:paint.bg[1] blue:paint.bg[2] alpha:paint.bg[3]];
@@ -2094,6 +2101,7 @@ void macos_view_set_visual(
     const NshBorderSides *sides,
     const NshOutline *outline,
     const NshBackdrop *backdrop,
+    float blur,const NshFilter *filters,size_t filterCount,
     const NshClipInset *inset,
     const NshTransition *transition,
     uint16_t transition_ms
@@ -2159,7 +2167,8 @@ void macos_view_set_visual(
         set_border_sides(v,sides);
     if (outline->width > 0 || v.outlineLayer) set_outline(v,outline);
     NshPaint target = { {bg_r,bg_g,bg_b,bg_a}, {bc_r,bc_g,bc_b,bc_a},
-                        border_width,corner_radius,opacity,has_bg,has_border,*inset };
+                        border_width,corner_radius,opacity,has_bg,has_border,*inset,blur };
+    if (filterCount) set_chain(v,filters,filterCount);
     // The older transitionMs shorthand also drives frame changes. Its
     // offscreen contract is synchronous, unlike timed NSH paint changes.
     NshTransition spec = *transition;

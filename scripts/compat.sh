@@ -171,6 +171,16 @@ run_case tests/compat/Backdrop.tsx --viewport 300x230 \
   --press-id next --expect-layer "plain material 0" --expect-layer "panel material 0" \
   --expect-layer "panel backdropWidth 0" --expect-layer "panel backgroundRed 1" \
   --press-id next --expect-layer "panel glass $glass" --expect-layer "panel backdropChanges 1"
+run_case tests/compat/Filters.tsx --reduce-motion off --viewport 240x180 \
+  --press-id back --expect-style 'panel backdropFilter blur(10)' --expect-layer 'panel blur 6' \
+  --press-id front --expect-style 'panel backdropFilter blur(10)' --expect-layer 'panel filterCount 0' \
+  --expect-layer 'tile filterCount 0' --press-id next --advance-ms 100 --expect-layer 'tile blur 4' \
+  --press-id next --expect-layer 'tile filterCount 7' --expect-layer 'tile blur 2' \
+  --expect-layer 'tile dropRadius 4' --expect-layer 'tile dropRed 0' --expect-layer 'tile dropAlpha 1' \
+  --press-id color --expect-layer 'tile dropRed 1' --expect-layer 'tile dropAlpha 0.50196' \
+  --press-id next --expect-layer 'tile filterCount 8' --expect-layer 'tile dropAlpha 0' \
+  --press-id next --expect-layer 'tile filterCount 1' --expect-layer 'tile blur 4' \
+  --press-id next --advance-ms 100 --expect-layer 'tile blur 2' --reduce-motion on --expect-layer 'tile filterCount 0'
 run_case tests/compat/Gradients.tsx --viewport 200x260 \
   --expect-layer 'wash gradients 1' --expect-layer 'wash gradientEndY 1' --expect-layer 'wash gradientRed 1' \
   --expect-layer 'line gradientStops 3' --expect-layer 'line gradientEndX 1' --expect-layer 'line gradientRed 0' \

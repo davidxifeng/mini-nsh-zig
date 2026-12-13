@@ -127,6 +127,8 @@ modules/mod-storage
 modules/mod-web
 paint/paint-borders
 paint/paint-clip-path
+paint/paint-current-color
+paint/paint-effects
 paint/paint-image-rendering
 paint/paint-misc
 paint/paint-motion

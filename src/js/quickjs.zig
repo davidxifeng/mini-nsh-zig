@@ -324,8 +324,8 @@ export fn nsh_sample(userdata: ?*anyopaque, bytes: [*]const u8, len: usize, from
     return @intCast(n);
 }
 
-export fn nsh_backdrop_parse(spec: *ops.Backdrop, field: u8, str: [*]const u8, len: usize) void {
-    spec.parse(field, str[0..len]);
+export fn nsh_glass_parse(spec: *ops.Backdrop, str: [*]const u8, len: usize) void {
+    spec.parseGlass(str[0..len]);
 }
 
 export fn nsh_keyframes_parse(spec: *core.keyframes.Spec, field: u8, str: [*]const u8, len: usize) void {
@@ -340,6 +340,9 @@ export fn nsh_transition_parse(spec: *core.transition.Spec, field: u8, str: [*]c
     spec.parse(field, str[0..len]);
 }
 
+export fn nsh_parse_filters(src: [*]const u8, len: usize, out: [*]core.filter.Filter, cap: usize) usize {
+    return core.filter.parse(src[0..len], out[0..cap]) orelse 0;
+}
 export fn nsh_parse_gradients(src: [*]const u8, len: usize, out: [*]core.gradient.Stop, cap: usize) usize {
     return core.gradient.parse(src[0..len], out[0..cap]) orelse 0;
 }
@@ -891,6 +894,10 @@ const NshJsStyle = extern struct {
     active_style: NshJsStateStyle,
     focus_style: NshJsStateStyle,
     disabled_style: NshJsStateStyle,
+    filters: ?[*]const core.filter.Filter,
+    filter_count: usize,
+    filter_total: usize,
+    has_filters: u8,
     gradients: ?[*]const core.gradient.Stop,
     gradient_count: usize,
     mask_count: usize,
@@ -1985,7 +1992,25 @@ pub const QuickJsRuntime = struct {
         // from the rendered style would retain removed properties and
         // turn a previous class value into a permanent inline override.
         const base = if (js_st.patch != 0) if (self.core.getNode(id)) |node| node.inline_style orelse ops.Style{} else ops.Style{} else ops.Style{};
-        const style = decodeStyle(base, js_st);
+        var style = decodeStyle(base, js_st);
+        // setStyle patches the two halves independently. JSX never needs
+        // to concatenate buffers because its binding replaces both.
+        var combined: ?[]core.filter.Filter = null;
+        defer if (combined) |list| self.alloc.free(list);
+        if (js_st.patch != 0) {
+            const front = if (style.has_filters) style.filters[0..style.filter_count] else base.filters[0..base.filter_count];
+            const back = if (js_st.backdrop.specified & 1 != 0) style.filters[style.filter_count..] else base.filters[base.filter_count..];
+            style.has_filters = style.has_filters or base.has_filters;
+            style.filter_count = @intCast(front.len);
+            if (back.len == 0) {
+                style.filters = front;
+            } else if (front.len == 0) {
+                style.filters = back;
+            } else {
+                combined = std.mem.concat(self.alloc, core.filter.Filter, &.{ front, back }) catch return;
+                style.filters = combined.?;
+            }
+        }
         self.core.pushOp(.{ .set_style = .{ .id = id, .style = style } }) catch {};
     }
 
@@ -2032,6 +2057,11 @@ pub const QuickJsRuntime = struct {
         if (js_st.has_flex_shrink != 0) {
             style.flex_shrink = js_st.flex_shrink;
             style.explicit_shrink = true;
+        }
+        style.has_filters = js_st.has_filters != 0;
+        style.filter_count = @intCast(js_st.filter_count);
+        if (js_st.filters) |ptr| {
+            style.filters = ptr[0..js_st.filter_total];
         }
         style.has_gradients = js_st.has_gradients != 0;
         style.mask_count = @intCast(js_st.mask_count);
@@ -2102,6 +2132,9 @@ pub const QuickJsRuntime = struct {
         }
         if (js_st.has_transition_ms != 0) style.transition_ms = js_st.transition_ms;
         style.backdrop.merge(js_st.backdrop);
+        for (style.filters[style.filter_count..]) |f| if (f.kind == .blur) {
+            style.backdrop.blur = @max(style.backdrop.blur, f.value);
+        };
         if (js_st.animation.fields != 0) style.keyframes = &js_st.animation;
         if (js_st.transition.specified != 0) style.transition = js_st.transition;
         if (js_st.edit_mask != 0) {

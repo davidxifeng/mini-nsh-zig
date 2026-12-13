@@ -7,6 +7,7 @@ pub const clip = @import("clip.zig");
 pub const transition = @import("transition.zig");
 pub const canvas_font = @import("canvas_font.zig");
 pub const svg_path = @import("svg_path.zig");
+pub const filter = @import("filter.zig");
 pub const gradient = @import("gradient.zig");
 pub const scroll = @import("scroll.zig");
 pub const wheel = @import("wheel.zig");

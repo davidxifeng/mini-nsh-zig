@@ -116,6 +116,7 @@ const Node = struct {
     // Dirty flags.
     children_dirty: bool = false,
     visual_dirty: bool = true,
+    filters_dirty: bool = false,
     clip_dirty: bool = false,
     shadows_dirty: bool = false,
     gradients_dirty: bool = false,
@@ -234,7 +235,16 @@ const Node = struct {
         const old = if (self.class_parsed) |*c| &c.shadows else &Shadow.Classes{};
         if (!self.style.has_shadows and (old.active() or parsed.shadows.active()) and
             !std.meta.eql(old.*, parsed.shadows)) self.shadows_dirty = true;
+        const drop = if (self.class_parsed) |*c| c.drop_shadow else Shadow.Preset{};
+        if (!self.style.has_filters and !std.meta.eql(drop, parsed.drop_shadow)) self.filters_dirty = true;
         self.class_parsed = parsed;
+    }
+
+    const Filter = @import("filter.zig").Filter;
+    pub fn foregroundFilters(self: *const Node, buf: *[2]Filter) []const Filter {
+        if (self.style.has_filters) return self.style.filters[0..self.style.filter_count];
+        if (self.class_parsed) |*c| return @import("filter.zig").dropShadows(c.drop_shadow, self.last_text_color.rgba(), buf);
+        return &.{};
     }
 
     pub fn textShadow(self: *const Node) ?Shadow.Layer {
@@ -857,7 +867,7 @@ pub const Core = struct {
             },
             .set_style => |st| {
                 var copy = st;
-                if (st.style.shadows.len != 0 or st.style.gradients.len != 0 or st.style.keyframes != null or st.style.logical != null or st.style.clip_path != null or st.style.transform != null or st.style.grid != null) {
+                if (st.style.filters.len != 0 or st.style.shadows.len != 0 or st.style.gradients.len != 0 or st.style.keyframes != null or st.style.logical != null or st.style.clip_path != null or st.style.transform != null or st.style.grid != null) {
                     try copy.style.copyLayers(self.alloc);
                     self.has_owned_ops = true;
                 }
@@ -1599,6 +1609,7 @@ pub const Core = struct {
             } else if (item == .scroll_policy) {
                 self.alloc.free(item.scroll_policy.points);
             } else if (item == .visual_style) {
+                if (item.visual_style.filters) |f| self.alloc.free(f);
                 if (item.visual_style.shadows) |layers| self.alloc.free(layers);
                 if (item.visual_style.gradients) |stops| self.alloc.free(stops);
             };
@@ -1994,6 +2005,7 @@ pub const Core = struct {
                 .style = style,
                 .inline_style = inl,
                 .shadows_dirty = style.shadows.len != 0 or (!style.has_shadows and classes != null and classes.?.shadows.active()),
+                .filters_dirty = style.filter_count != 0 or (classes != null and classes.?.drop_shadow.size != .none),
                 .gradients_dirty = style.gradients.len != 0,
                 .class_parsed = classes,
                 .interaction = .{ .disabled = src.disabled },
@@ -2365,6 +2377,8 @@ pub const Core = struct {
                 defer if (prior) |old| old.freeLayers(self.alloc);
                 const clip = if (prior) |old| old.clip_path else null;
                 if (clip != ss.style.clip_path and (clip == null or ss.style.clip_path == null or !std.meta.eql(clip.?.*, ss.style.clip_path.?.*))) node.clip_dirty = true;
+                if (node.style.has_filters != ss.style.has_filters or node.style.filter_count != ss.style.filter_count or
+                    !std.mem.eql(u8, std.mem.sliceAsBytes(node.style.filters[0..node.style.filter_count]), std.mem.sliceAsBytes(ss.style.filters[0..ss.style.filter_count]))) node.filters_dirty = true;
                 const layers = if (prior) |old| old.shadows else &.{};
                 const stops = if (prior) |old| old.gradients else &.{};
                 if (node.style.has_shadows != ss.style.has_shadows or !std.mem.eql(u8, std.mem.sliceAsBytes(layers), std.mem.sliceAsBytes(ss.style.shadows)))
@@ -3700,6 +3714,12 @@ pub const Core = struct {
                 node.gradients_dirty = true;
                 break;
             };
+            if (node.style.has_filters) {
+                for (node.style.filters[0..node.style.filter_count]) |f| if (f.current) {
+                    node.filters_dirty = true;
+                    break;
+                };
+            } else if (node.class_parsed != null and node.class_parsed.?.drop_shadow.tint.mode == .current) node.filters_dirty = true;
             node.last_text_color = color;
             if (node.tag == .text) node.text_dirty = true;
             if (node.tag == .input) node.input_style_dirty = true;
@@ -3735,13 +3755,21 @@ pub const Core = struct {
             node.animation_set = play;
             node.animation_dirty = false;
         }
-        const visual_changed = node.gradients_dirty or node.shadows_dirty or node.visual_dirty or (if (node.last_visual) |lv| !lv.eql(resolved_visual) else true);
+        const visual_changed = node.filters_dirty or node.gradients_dirty or node.shadows_dirty or node.visual_dirty or (if (node.last_visual) |lv| !lv.eql(resolved_visual) else true);
         if (visual_changed) {
             node.visual_dirty = false;
-            if (node.clip_dirty or node.gradients_dirty or node.shadows_dirty or node.last_visual == null or !node.last_visual.?.eql(resolved_visual)) {
+            if (node.filters_dirty or node.clip_dirty or node.gradients_dirty or node.shadows_dirty or node.last_visual == null or !node.last_visual.?.eql(resolved_visual)) {
                 // The mount batch crosses threads. Copy layers only on a
                 // changed declaration, independent of hover and opacity.
                 try items.ensureUnusedCapacity(self.alloc, 1);
+                var drops: [2]Node.Filter = undefined;
+                const chain = node.foregroundFilters(&drops);
+                const blur: f32 = if (chain.len == 0) 0 else if (chain.len == 1 and chain[0].kind == .blur) chain[0].value else -1;
+                const filters = if (node.filters_dirty and blur < 0) try self.alloc.dupe(Node.Filter, chain) else null;
+                errdefer if (filters) |f| self.alloc.free(f);
+                if (filters) |list| for (list) |*f| {
+                    if (f.current) f.rgba = color.rgba();
+                };
                 var buffer: @import("shadow.zig").Classes.Buffer = undefined;
                 const layers = if (node.shadows_dirty) try self.alloc.dupe(@import("shadow.zig").Layer, node.shadowLayers(&buffer)) else null;
                 errdefer if (layers) |list| self.alloc.free(list);
@@ -3758,9 +3786,10 @@ pub const Core = struct {
                 }
                 node.gradients_dirty = false;
                 node.shadows_dirty = false;
+                node.filters_dirty = false;
                 node.clip_dirty = false;
                 node.last_visual = resolved_visual;
-                items.appendAssumeCapacity(.{ .visual_style = .{ .id = id, .style = resolved_visual, .inset = if (node.style.clip_path) |d| d.* else .{}, .shadows = layers, .mask_count = node.style.mask_count, .gradients = stops } });
+                items.appendAssumeCapacity(.{ .visual_style = .{ .id = id, .style = resolved_visual, .filters = filters, .blur = blur, .inset = if (node.style.clip_path) |d| d.* else .{}, .shadows = layers, .mask_count = node.style.mask_count, .gradients = stops } });
             }
         }
 
@@ -4260,6 +4289,9 @@ fn mergeInlineStyle(base: ops.Style, inl: ops.Style) ops.Style {
     }
     out.has_shadows = inl.has_shadows;
     out.shadows = inl.shadows;
+    out.filters = inl.filters;
+    out.has_filters = inl.has_filters;
+    out.filter_count = inl.filter_count;
     out.has_gradients = inl.has_gradients;
     out.mask_count = inl.mask_count;
     out.gradients = inl.gradients;

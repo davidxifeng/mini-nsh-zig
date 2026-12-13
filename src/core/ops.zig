@@ -397,32 +397,16 @@ pub const Backdrop = extern struct {
     macos: MacBackdrop = .{},
     blend: enum(u8) { normal, multiply, screen, overlay, darken, lighten, @"color-dodge", @"color-burn", @"hard-light", @"soft-light", difference, exclusion, hue, saturation, color, luminosity, @"plus-darker", @"plus-lighter" } = .normal,
 
-    pub fn parse(self: *Backdrop, field: u8, raw: []const u8) void {
-        const ws = " \t\r\n";
-        const text = std.mem.trim(u8, raw, ws);
-        if (field == 1) {
-            self.specified |= 1;
-            self.blur = 0;
-            if (!std.mem.startsWith(u8, text, "blur(") or !std.mem.endsWith(u8, text, ")")) return;
-            const arg = std.mem.trim(u8, text[5 .. text.len - 1], ws);
-            inline for (.{ "px", "pt", "rem", "" }, .{ 1, 4.0 / 3.0, 16, 1 }) |suffix, scale| {
-                if (std.mem.endsWith(u8, arg, suffix)) {
-                    const n = (std.fmt.parseFloat(f32, arg[0 .. arg.len - suffix.len]) catch return) * @as(f32, scale);
-                    if (std.math.isFinite(n)) self.blur = @max(0, n);
-                    return;
-                }
-            }
-        } else if (field == 2) {
-            self.specified |= 2;
-            self.glass = 0;
-            self.interactive = 0;
-            var it = std.mem.tokenizeAny(u8, text, ws);
-            const style = it.next() orelse return;
-            const interactive = it.next();
-            if (interactive) |flag| if (!std.mem.eql(u8, flag, "interactive") or it.next() != null) return;
-            self.glass = if (std.mem.eql(u8, style, "regular")) 1 else if (std.mem.eql(u8, style, "clear")) 2 else return;
-            self.interactive = @intFromBool(interactive != null);
-        }
+    pub fn parseGlass(self: *Backdrop, raw: []const u8) void {
+        self.specified |= 2;
+        self.glass = 0;
+        self.interactive = 0;
+        var it = std.mem.tokenizeAny(u8, raw, " \t\r\n");
+        const style = it.next() orelse return;
+        const interactive = it.next();
+        if (interactive) |flag| if (!std.mem.eql(u8, flag, "interactive") or it.next() != null) return;
+        self.glass = if (std.mem.eql(u8, style, "regular")) 1 else if (std.mem.eql(u8, style, "clear")) 2 else return;
+        self.interactive = @intFromBool(interactive != null);
     }
 
     pub fn merge(self: *Backdrop, patch: Backdrop) void {
@@ -441,17 +425,14 @@ pub const Backdrop = extern struct {
 };
 
 test "backdrop patches reset glass and blur independently" {
-    var spec = Backdrop{};
-    spec.parse(1, "blur(1rem)");
-    spec.parse(2, "clear interactive");
+    var spec = Backdrop{ .specified = 1, .blur = 16 };
+    spec.parseGlass("clear interactive");
     try std.testing.expect(spec.glass == 2 and spec.interactive == 1 and spec.blur == 16);
     var patch = Backdrop{};
-    patch.parse(2, "none");
+    patch.parseGlass("none");
     spec.merge(patch);
     try std.testing.expect(spec.glass == 0 and spec.interactive == 0 and spec.blur == 16);
-    spec.parse(1, "blur(-2px)");
-    try std.testing.expect(spec.blur == 0);
-    spec.parse(1, "blur(1e50px)");
+    spec.merge(.{ .specified = 1 });
     try std.testing.expect(spec.blur == 0);
 }
 
@@ -536,6 +517,9 @@ pub const Style = struct {
     text_shadow: ?@import("shadow.zig").Layer = null,
     has_shadows: bool = false,
     shadows: []const @import("shadow.zig").Layer = &.{},
+    filters: []const @import("filter.zig").Filter = &.{},
+    filter_count: u32 = 0,
+    has_filters: bool = false,
     has_gradients: bool = false,
     mask_count: u32 = 0,
     gradients: []const @import("gradient.zig").Stop = &.{},
@@ -689,6 +673,8 @@ pub const Style = struct {
     pub fn copyLayers(self: *Style, alloc: std.mem.Allocator) !void {
         const layers = try alloc.dupe(@import("shadow.zig").Layer, self.shadows);
         errdefer alloc.free(layers);
+        const filters = try alloc.dupe(@import("filter.zig").Filter, self.filters);
+        errdefer alloc.free(filters);
         const gradients = try alloc.dupe(@import("gradient.zig").Stop, self.gradients);
         errdefer alloc.free(gradients);
         if (self.logical) |src| {
@@ -715,12 +701,14 @@ pub const Style = struct {
             self.keyframes = decl;
         }
         if (self.grid) |spec| spec.retain();
+        self.filters = filters;
         self.gradients = gradients;
         self.shadows = layers;
     }
 
     pub fn freeLayers(self: *const Style, alloc: std.mem.Allocator) void {
         alloc.free(self.shadows);
+        alloc.free(self.filters);
         alloc.free(self.gradients);
         if (self.grid) |spec| spec.release();
         if (self.logical) |decl| alloc.destroy(decl);

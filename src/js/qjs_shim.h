@@ -8,6 +8,7 @@
 #include "../core/input.h"
 #include "../core/shadow.h"
 #include "../core/gradient.h"
+#include "../core/filter.h"
 #include "../core/borders.h"
 #include "../core/object_position.h"
 #include "../core/backdrop.h"
@@ -151,6 +152,9 @@ typedef struct NshJsStyle {
     NshJsStateStyle active_style;
     NshJsStateStyle focus_style;
     NshJsStateStyle disabled_style;
+    NshFilter *filters;
+    size_t filter_count,filter_total;
+    uint8_t has_filters;
     NshGradientStop *gradients;
     size_t gradient_count, mask_count;
     uint8_t has_gradients;

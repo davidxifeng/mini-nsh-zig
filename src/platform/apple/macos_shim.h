@@ -8,6 +8,7 @@
 #include "../../core/outline.h"
 #include "../../core/shadow.h"
 #include "../../core/gradient.h"
+#include "../../core/filter.h"
 #include "../../core/borders.h"
 #include "../../core/object_position.h"
 #include "../../core/backdrop.h"
@@ -109,6 +110,7 @@ void macos_view_set_visual(
     const NshBorderSides *sides,
     const NshOutline *outline,
     const NshBackdrop *backdrop,
+    float blur,const NshFilter *filters,size_t filterCount,
     const NshClipInset *inset,
     const NshTransition *transition,
     uint16_t transition_ms

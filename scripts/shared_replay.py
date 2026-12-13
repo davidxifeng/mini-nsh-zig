@@ -29,6 +29,16 @@ DROPDOWN = "nsh-base/src/popup.rs::dropdown presents an anchored desktop list an
 ACCESSORY = ("nsh-js/src/platform_modules.rs::nothing mounts no accessory on macOS, "
              "dom.rs::platform_props ignores ios. Check both ordinary input frames and native element kinds.")
 PLATFORM_ASSERTIONS = {
+    "paint/paint-effects": {
+        f"prop id:{node} ios.backdropMaterial {material}": (
+            f"noprop id:{node} macos.backdrop",
+            "nsh-js/src/dom.rs::platform_props ignores iOS materials on macOS. "
+            "Backdrop blur does not set an explicit macos.backdrop role.")
+        for node, material in (
+            ("material", "regular"), ("material-chrome", "chrome"), ("no-material", "ultraThin"),
+            ("material-thin", "thin"), ("material-thick", "thick"), ("material-change", "regular"),
+            ("material-change", "chrome"), ("material-change", "ultraThin"))
+    },
     "core/steps": {
         "prop id:field ios.keyboardAppearance dark": (
             "prop id:field keyboardType default",

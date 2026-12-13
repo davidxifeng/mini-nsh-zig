@@ -81,7 +81,7 @@ pub const MountItem = union(enum) {
     remove: struct { id: ops.NodeId, parent: ops.NodeId = 0 },
     delete: struct { id: ops.NodeId },
     frame: struct { id: ops.NodeId, rect: Rect, previous: ?Rect = null, transition_ms: u16 = 0, scope: ops.NodeId = 0 },
-    visual_style: struct { id: ops.NodeId, style: ops.VisualStyle, inset: @import("clip.zig").Inset = .{}, shadows: ?[]const @import("shadow.zig").Layer = null, mask_count: u32 = 0, gradients: ?[]const @import("gradient.zig").Stop = null },
+    visual_style: struct { id: ops.NodeId, style: ops.VisualStyle, blur: f32 = 0, filters: ?[]const @import("filter.zig").Filter = null, inset: @import("clip.zig").Inset = .{}, shadows: ?[]const @import("shadow.zig").Layer = null, mask_count: u32 = 0, gradients: ?[]const @import("gradient.zig").Stop = null },
     text: struct {
         id: ops.NodeId,
         content: []const u8,
@@ -236,6 +236,7 @@ pub const MountBatch = struct {
             .key_capture => |cmd| self.alloc.free(cmd.strokes),
             .scroll_policy => |sc| self.alloc.free(sc.points),
             .visual_style => |vs| {
+                if (vs.filters) |f| self.alloc.free(f);
                 if (vs.shadows) |layers| self.alloc.free(layers);
                 if (vs.gradients) |stops| self.alloc.free(stops);
             },

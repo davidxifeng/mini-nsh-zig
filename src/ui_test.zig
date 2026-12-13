@@ -1344,6 +1344,24 @@ pub const Plan = struct {
                         if (!std.mem.eql(u8, expected, actual)) return error.StyleMismatch;
                         continue;
                     }
+                    if (std.mem.eql(u8, name, "filter") or std.mem.eql(u8, name, "backdropFilter")) {
+                        const expected = std.mem.trim(u8, selector[sep + 1 ..][args.index..], " ");
+                        if ((expected.len == 0) != (step == .expect_no_style)) return error.InvalidStyleCheck;
+                        const view = eng.core.getNode(node).?;
+                        var drops: [2]core.filter.Filter = undefined;
+                        const list = if (name[0] == 'b') view.style.filters[view.style.filter_count..] else view.foregroundFilters(&drops);
+                        var buf: [4096]u8 = undefined;
+                        var writer = std.Io.Writer.fixed(&buf);
+                        for (list, 0..) |f, i| {
+                            if (i != 0) try writer.writeByte(' ');
+                            try f.write(view.last_text_color.rgba(), &writer);
+                        }
+                        if (!std.mem.eql(u8, expected, writer.buffered())) {
+                            std.debug.print("[test] expected {s}, got '{s}'\n", .{ label, writer.buffered() });
+                            return error.StyleMismatch;
+                        }
+                        continue;
+                    }
                     if (std.mem.eql(u8, name, "backgroundImage") or std.mem.eql(u8, name, "maskImage")) {
                         const expected = std.mem.trim(u8, selector[sep + 1 ..][args.index..], " ");
                         if ((expected.len == 0) != (step == .expect_no_style)) return error.InvalidStyleCheck;
@@ -1455,8 +1473,12 @@ pub const Plan = struct {
                             if (visual.bg != null) return error.StyleMismatch;
                             continue;
                         }
-                        if (!std.mem.eql(u8, name, "glassTintColor")) return error.InvalidStyleCheck;
                         const visual = eng.core.getNode(node).?.last_visual orelse return error.MissingVisual;
+                        if (std.mem.eql(u8, name, "glassEffect")) {
+                            if (visual.backdrop.glass != 0) return error.StyleMismatch;
+                            continue;
+                        }
+                        if (!std.mem.eql(u8, name, "glassTintColor")) return error.InvalidStyleCheck;
                         if (visual.backdrop.has_tint != 0) return error.StyleMismatch;
                         continue;
                     }
@@ -2165,8 +2187,6 @@ fn checkEffect(spec: ops.Backdrop, name: []const u8, value: []const u8) !void {
         try std.fmt.bufPrint(&buf, "{s}{s}", .{ ([_][]const u8{ "none", "regular", "clear" })[spec.glass], if (spec.interactive != 0) " interactive" else "" })
     else if (std.mem.eql(u8, name, "mixBlendMode"))
         @tagName(spec.blend)
-    else if (std.mem.eql(u8, name, "backdropFilter"))
-        try std.fmt.bufPrint(&buf, "blur({d})", .{spec.blur})
     else
         return error.InvalidStyleCheck;
     if (!std.mem.eql(u8, actual, value)) {

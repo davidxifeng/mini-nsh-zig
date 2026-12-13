@@ -1070,17 +1070,33 @@ static void parse_style_obj(JSContext* ctx, JSValue obj, NshJsStyle* st) {
         JS_FreeValue(ctx,value);
     }
     if (edges->width_mask || edges->color_mask || edges->corner_mask) st->has_logical=1;
-    static const char *const effects[] = {"backdropFilter","glassEffect"};
-    for (uint8_t i=0;i<2;i++) {
+    static const char *const effects[] = {"filter","backdropFilter","glassEffect"};
+    for (uint8_t i=0;i<3;i++) {
         JSValue value = JS_GetPropertyStr(ctx,obj,effects[i]);
+        if (i==0 && !JS_IsUndefined(value)) st->has_filters=1;
         if (JS_IsString(value)) {
             size_t len;
             const char *s = JS_ToCStringLen(ctx,&len,value);
             if (s) {
-                nsh_backdrop_parse(&st->backdrop,i+1,s,len);
+                if (i==2) nsh_glass_parse(&st->backdrop,s,len);
+                else {
+                    extern size_t nsh_parse_filters(const char *,size_t,NshFilter *,size_t);
+                    if (i==1) st->backdrop.specified|=1;
+                    size_t cap=0;
+                    for (size_t j=0;j<len;j++) if (s[j]=='(') ++cap;
+                    if (cap) {
+                        NshFilter *ptr=js_realloc(ctx,st->filters,sizeof(*ptr)*(st->filter_total+cap));
+                        if (ptr) {
+                            st->filters=ptr;
+                            size_t n=nsh_parse_filters(s,len,ptr+st->filter_total,cap);
+                            if (i==0) st->filter_count=n;
+                            st->filter_total+=n;
+                        }
+                    }
+                }
                 JS_FreeCString(ctx,s);
             }
-        } else if (JS_IsNull(value)) st->backdrop.specified |= i+1;
+        } else if (JS_IsNull(value)) st->backdrop.specified |= i;
         JS_FreeValue(ctx,value);
     }
     static const char *const modes[] = {"normal","multiply","screen","overlay","darken","lighten",
@@ -1587,6 +1603,7 @@ static void apply_style(JSContext *ctx, NshQjsRuntime *rt, uint32_t id, JSValue 
     }
     if (st.grid) nsh_grid_release(st.grid);
     js_free(ctx,st.shadows);
+    js_free(ctx,st.filters);
     js_free(ctx,st.gradients);
     JS_FreeValue(ctx,obj);
 }

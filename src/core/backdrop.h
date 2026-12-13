@@ -10,4 +10,4 @@ typedef struct {
     uint8_t material, blending, state, blend;
 } NshBackdrop;
 
-void nsh_backdrop_parse(NshBackdrop *,uint8_t,const char *,size_t);
+void nsh_glass_parse(NshBackdrop *,const char *,size_t);

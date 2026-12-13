@@ -17,9 +17,10 @@ typedef struct {
     float bg[4], bc[4], width, radius, opacity;
     uint8_t has_bg, has_bc;
     NshClipInset inset;
+    float blur;
 } NshPaint;
 typedef struct {
-    double starts[4];
+    double starts[5];
     NshPaint from, to;
     NshTransition spec;
     uint8_t active;

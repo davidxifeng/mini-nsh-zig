@@ -35,6 +35,8 @@ def negative(name, before, after, expected, desktop=False):
     print(name, changed["line"], expected, "on both loaders")
 
 
+negative("paint/paint-effects", "prop id:material-change ios.backdropMaterial chrome",
+         "prop id:material-change macos.backdrop material=popover", "fail")
 negative("core/core-motion", "animated id:sprung opacity 0", "animated id:sprung opacity 0.5", "fail")
 negative("core/core-list", "drawing id:sep-0 fillStyle #0000ffff", "drawing id:sep-0 fillStyle #ff0000ff", "fail")
 negative("core/core-list", "drawing id:sep-1 fillStyle #ff0000ff", "nodrawing id:sep-1 fillStyle #ff...", "fail")
