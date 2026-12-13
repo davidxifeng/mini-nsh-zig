@@ -91,7 +91,7 @@ function project(p,size,marks) {
   const domains={};
   for (const [mark,m] of data) {
     if (!m.axis) continue;
-    const axis=across && (mark.kind==="bar" || mark.kind==="rule")?"x":m.axis;
+    const axis=across && (mark.kind==="bar" || mark.kind==="rule" || mark.kind==="dot")?"x":m.axis;
     const bar=positions.get(mark);
     domains[axis]=extent(extent(domains[axis],bar?.v??m.values),bar?.base??m.base);
   }
@@ -293,12 +293,14 @@ function barRect(s,mark,i) {
 }
 export function Bar(props) {
   const mark=add("bar",props,barData);
+  const opacity=rowOpacity(mark);
   const drawing=canvas(mark,(ctx,m,s)=>{
     const style=paintOf(mark),bg=paintStyle(props.backgroundClass,props.backgroundStyle);
     for (let i=0;i<m.values.length;i++) {
       const rect=barRect(s,mark,i);
       if (!rect) continue;
       ctx.beginPath();
+      if (opacity) ctx.globalAlpha=opacity(i);
       rounded(ctx,...rect,props.cornerRadii);
       fill(ctx,style,m.colors?.[i],bg,rect);
       stroke(ctx,style,m.colors?.[i],"none");
@@ -602,7 +604,7 @@ function installHover(p,root) {
     insert(box,line);
     insert(root,box);
   }
-  each(root,()=>p.marks().filter(m=>m.points && (q.dotClass || q.dotStyle || m.props.hoverDotClass || m.props.hoverDotStyle)),m=>m,m=>{
+  each(root,()=>p.marks().filter(m=>(m.points || m.kind==="dot") && (q.dotClass || q.dotStyle || m.props.hoverDotClass || m.props.hoverDotStyle)),m=>m,m=>{
     const box=createView(),dot=createView(),dx=createAnimatedValue(0),dy=createAnimatedValue(0);
     const index=computed(()=>{
       const a=m.points()?.samples;
@@ -610,12 +612,15 @@ function installHover(p,root) {
     });
     let w=0,h=0;
     function position() {
-      const at=point(),a=m.points()?.samples;
-      if (!at || !a) return;
-      const j=3*index().nearest(at[0]);
+      const at=point();
+      if (!at) return;
+      const a=m.points?.()?.samples;
+      const j=a?3*index().nearest(at[0]):0;
+      const pos=a?[a[j],a[j+1]]:m.center(p.layout(),p.hover());
+      if (!pos) return;
       const glide=!pointer() && !!q.motion?.pointer;
-      move(dx,a[j]-w/2,glide);
-      move(dy,a[j+1]-h/2,glide);
+      move(dx,pos[0]-w/2,glide);
+      move(dy,pos[1]-h/2,glide);
     }
     effect(position);
     atSize(box,size=>{w=size.width;h=size.height;position();});
@@ -908,4 +913,100 @@ export function PlotAxis(q) {
     return a;
   });
   return box;
+}
+
+// Bind opacity once per row. Mouse movement updates only the two shared
+// animation values, never the recorded paths.
+function rowOpacity(mark) {
+  const p=mark.p,q=mark.props;
+  if (!("inactiveOpacity" in q) || p.props.interactive===false) return;
+  const index=createAnimatedValue(-1),fade=createAnimatedValue(0);
+  let visible=false;
+  effect(()=>{
+    const i=p.hover();
+    if (i!=null) index.set(i);
+    if ((i!=null)===visible) return;
+    visible=i!=null;
+    const motion=visible?p.props.motion?.enter:p.props.motion?.exit;
+    if (motion?.duration && !reduceMotion()) fade.timing(+visible,motion);
+    else fade.set(+visible);
+  });
+  return i=>{
+    const other=clamp(q.inactiveOpacity??1);
+    if (other===1) return 1;
+    const weight=index.interpolate({inputRange:[i-1,i,i+1],outputRange:[other-1,0,other-1],extrapolate:"clamp"});
+    return weight.mul(fade).add(1);
+  };
+}
+export function Rule(props) {
+  const mark=add("rule",props,barData),opacity=rowOpacity(mark);
+  return canvas(mark,(ctx,m,s)=>{
+    const style=paintOf(mark),axis=s.across?s.x:s[m.axis];
+    for (let i=0;i<m.values.length;i++) {
+      if (!Number.isFinite(m.values[i]) || !Number.isFinite(m.base[i])) continue;
+      const a=axis.tick(m.base[i]),b=axis.tick(m.values[i]);
+      const c=s.across?s.y.tick(i):s.x.tick(s.xValues?.[i]??i,i);
+      if (!Number.isFinite(c)) continue;
+      if (opacity) ctx.globalAlpha=opacity(i);
+      ctx.beginPath();
+      if (s.across) {ctx.moveTo(a,c);ctx.lineTo(b,c);}
+      else {ctx.moveTo(c,a);ctx.lineTo(c,b);}
+      stroke(ctx,style,m.colors?.[i]);
+    }
+  });
+}
+function radii(rows,q) {
+  const sizes=column(rows,q.r??3),scale=q.rScale;
+  if (typeof q.r==="number" || !scale) return sizes;
+  const root=v=>Math.sign(v)*Math.sqrt(Math.abs(v));
+  const [lo,hi]=(scale.domain??[0,extent(null,sizes)?.[1]??0]).map(root);
+  const [a,b]=scale.range;
+  return sizes.map(v=>!Number.isFinite(v)?NaN:Math.max(0,a+(b-a)*(lo===hi ? 0.5 : clamp((root(v)-lo)/(hi-lo)))));
+}
+export function Dot(props) {
+  const mark=add("dot",props,(p,q,rows)=>({
+    axis:q.scale??"y",values:column(rows,q.value??p.props.y),colors:colors(p,q,rows),r:radii(rows,q)
+  }));
+  const opacity=rowOpacity(mark);
+  const geometry=computed(()=>{
+    const s=mark.p.layout(),m=s?.data.get(mark);
+    const drawn=[],at=[];
+    if (m?.values) for (let i=0;i<m.values.length;i++) {
+      const v=m.values[i],r=m.r[i];
+      if (!Number.isFinite(v) || !(r>0)) continue;
+      const raw=s.xValues?.[i],x=s.x.tick(s.across?v:Number.isFinite(raw)?raw:i,i);
+      const y=s.across?s.y.tick(i):s[m.axis].tick(v);
+      if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
+      drawn.push(at[i]={i,x,y,r});
+    }
+    drawn.sort((a,b)=>b.r-a.r);
+    return {drawn,at};
+  });
+  mark.hit=(s,x,y)=>{
+    const {drawn}=geometry(),reach=props.hitRadius??8;
+    let found=null,best=Infinity;
+    for (let i=drawn.length-1;i>=0;i--) {
+      const d=drawn[i],dx=d.x-x,dy=d.y-y,r=d.r+reach;
+      const distance=dx*dx+dy*dy;
+      if (r>=0 && distance<=r*r && distance<best) {
+        best=distance;
+        found=d.i;
+      }
+    }
+    return found;
+  };
+  mark.center=(_,i)=>{
+    const d=geometry().at[i];
+    return d && [d.x,d.y];
+  };
+  return canvas(mark,(ctx,m)=>{
+    const style=paintOf(mark);
+    for (const d of geometry().drawn) {
+      ctx.beginPath();
+      if (opacity) ctx.globalAlpha=opacity(d.i);
+      ctx.arc(d.x,d.y,d.r,0,tau);
+      fill(ctx,style,m.colors?.[d.i]);
+      stroke(ctx,style,m.colors?.[d.i],"none");
+    }
+  });
 }

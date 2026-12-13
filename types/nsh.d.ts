@@ -1686,6 +1686,17 @@ declare module "nsh/base/plot" {
     startAngle?:number; endAngle?:number; innerRadius?:number|`${number}%`;
     outerRadius?:number|`${number}%`; cornerRadius?:number;
   }
+  export interface RuleProps<D = any> extends MarkProps {
+    value?:RowAccessor<D>; base?:RowAccessor<D>|number; color?:RowText<D>; scale?:ValueScale;
+    stagger?:number; inactiveOpacity?:number;
+  }
+  export function Rule<D = any>(props:RuleProps<D>):JSX.Element;
+  export interface RadiusScale { type:"sqrt"; domain?:readonly [number,number]; range:readonly [number,number]; }
+  export interface DotProps<D = any> extends Omit<RuleProps<D>,"base"> {
+    r?:number|RowAccessor<D>; rScale?:RadiusScale; hitRadius?:number;
+    hoverDotClass?:string; hoverDotStyle?:Style;
+  }
+  export function Dot<D = any>(props:DotProps<D>):JSX.Element;
   export interface GridProps extends MarkProps {
     x?:readonly number[]; y?:readonly number[]; scale?:ValueScale; ticks?:number;
   }

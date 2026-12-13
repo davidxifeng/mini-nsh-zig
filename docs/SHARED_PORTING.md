@@ -437,3 +437,7 @@ Bar, Pie and PlotLabel place ordinary text through zero-size flex anchors (plot/
 ### Axes and grids
 
 Following plot/{scale,axis,grid}.rs, Grid and PlotAxis share tick generation, automatic dual-domain alignment and the measured range of linear axes. Tick labels report height after flex layout. Four bounded inset iterations use their fractions in the unpadded domain and ignore subpixel height feedback. The grid centers strokes on device pixels. PlotAxes.tsx covers aligned and independent axes, reversed ticks, thousands formatting and out-of-domain values. Automatic tick requests are capped at 10,000 in this port.
+
+### Rules and dots
+
+Rule records stems between projected values and their per-row bases. Dot resolves square-root radius scales, draws large bubbles first and picks the closest center within the edge tolerance, resolving ties by the topmost mark (plot/{rule,dot}.rs). Bar, Rule and Dot share animated row opacity without re-recording on pointer movement. PlotHover.tsx covers overlapping bubbles and sampled animation slots. The reduced Plot subject reached action 196 including both aligned and independent dual-axis scales.

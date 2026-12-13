@@ -1,5 +1,5 @@
 import { mount, View, Text, signal } from "nsh";
-import { Plot, Line, Pie } from "nsh/base/plot";
+import { Plot, Line, Pie, Dot, Rule } from "nsh/base/plot";
 const value=signal<number|null>(null),log=signal("");
 function report({index}:{index:number|null}) {
   value.set(index);
@@ -15,6 +15,11 @@ mount(()=><View>
   </Plot>
   <Plot testID="pie" data={rows} style={{width:100,height:100}} onHoverChange={report}>
     <Pie value="y" innerRadius="40%" outerRadius="80%" cornerRadius={2} padAngle={0.1}/>
+  </Plot>
+  <Plot testID="overlap" data={[{v:1,r:25},{v:1,r:10}]} y="v" x={()=>0}
+    xScale={{type:"linear"}} onHoverChange={report} style={{width:100,height:100}}>
+    <Rule testID="rule" base={0} inactiveOpacity={0.4}/>
+    <Dot testID="dots" r="r" hitRadius={0} inactiveOpacity={0.3}/>
   </Plot>
   <Text>{log()}</Text>
   <Text>Index {String(value())}</Text>
