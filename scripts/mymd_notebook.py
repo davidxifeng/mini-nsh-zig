@@ -40,7 +40,6 @@ def failed_save(root, target):
     note = vault / "note.md"
     note.write_text("# Local\n")
     (vault / "sync").mkdir()
-    flags = target.command(root)
     ready = ["--await-native", "5000", "--expect-window-title", "StoatMD — vault", "--expect-text", "note"]
     saved = r'document-editor {"expect":"# Local\n草稿 桜"}'
     steps = [*ready, "--editor", r'document-editor {"expect":"# Local\n","select":[8,8]}',
@@ -50,28 +49,7 @@ def failed_save(root, target):
              "--editor", r'document-editor {"expect":"# Local\n草稿"}', "--press-id", "sidebar-row-sync",
              "--await-text", "10000 writable", "--editor", r'document-editor {"insert":" 桜"}',
              "--advance-ms", "700", "--await-native", "5000", "--expect-text", "Saved", "--editor", saved]
-    # The native vault creates its temporary file beside the original note.
-    vault.chmod(0o500)
-    try:
-        with subprocess.Popen(flags + steps, **target.options(root)) as proc:
-            try:
-                # Expanding sync persists a preference after the failure checks.
-                # Only then restore writes and wake the app via its own watcher.
-                end = time.monotonic() + 10
-                while "vault.expandedFolders:" + str(vault) not in json.loads(prefs.read_text()):
-                    if proc.poll() is not None or time.monotonic() >= end:
-                        raise RuntimeError("save failure recovery did not reach retry")
-                    time.sleep(0.01)
-                assert note.read_text() == "# Local\n"
-                vault.chmod(0o700)
-                (vault / "writable.md").write_text("# Ready\n")
-                if proc.wait(timeout=15):
-                    raise RuntimeError("retry failed")
-            finally:
-                if proc.poll() is None:
-                    proc.kill()
-    finally:
-        vault.chmod(0o700)
+    retry_write(root, target, steps, b"# Local\n")
     assert note.read_bytes() == "# Local\n草稿 桜".encode()
     assert not list(vault.glob(".stoatmd-write-*"))
     target.run(root, *ready, "--editor", saved)
@@ -259,3 +237,84 @@ def composition(root, target):
     assert json.loads(prefs.read_text())["vault.lastNote:" + str(vault)] == note.name
     (vault / "newer.md").write_bytes(b"# Do not select\n")
     target.run(root, *ready, "--expect-text", "newer", *editor(expect=draft))
+
+def retry_write(root, target, steps, original):
+    vault = root / "vault"
+    note = vault / "note.md"
+    prefs = root / "data/storage.json"
+    # The native vault creates its temporary file beside the original note.
+    vault.chmod(0o500)
+    try:
+        with subprocess.Popen([*target.command(root), *steps], **target.options(root)) as proc:
+            try:
+                # Expanding sync persists a preference after the failure checks.
+                # Only then restore writes and wake the app via its own watcher.
+                end = time.monotonic() + 10
+                while "vault.expandedFolders:" + str(vault) not in json.loads(prefs.read_text()):
+                    if proc.poll() is not None or time.monotonic() >= end:
+                        raise RuntimeError("save failure recovery did not reach retry")
+                    time.sleep(0.01)
+                assert note.read_bytes() == original and not list(vault.glob(".stoatmd-write-*"))
+                assert json.loads(prefs.read_text())["vault.lastNote:" + str(vault)] == note.name
+                vault.chmod(0o700)
+                (vault / "writable.md").write_text("# Ready\n")
+                if proc.wait(timeout=15):
+                    raise RuntimeError("retry failed")
+            finally:
+                if proc.poll() is None:
+                    proc.kill()
+    finally:
+        vault.chmod(0o700)
+
+def save_boundary(root, target, route, case, guarded=False):
+    """Require the latest bytes before allowing a destructive transition."""
+    vault, data = root / "vault", root / "data"
+    vault.mkdir(parents=True)
+    data.mkdir()
+    note, other = vault / "note.md", vault / "other.md"
+    original = b"# Note\n"
+    note.write_bytes(original)
+    other.write_bytes(b"# Other\n")
+    (vault / "sync").mkdir()
+    prefs = data / "storage.json"
+    key = "vault.lastNote:" + str(vault)
+    prefs.write_text(json.dumps({"vault.root": str(vault), "prefs.locale": "en", key: note.name}))
+    ready = ["--await-native", "5000", "--expect-window-title", "StoatMD — vault"]
+    draft = "晚安# Note\n"
+
+    def editor(**state):
+        return ["--editor", "document-editor " + json.dumps(state)]
+
+    steps = [*ready, *editor(expect=original.decode(), select=[0, 0]), *editor(insert="晚安", expect=draft)]
+    if case == "busy":
+        draft = "晚安 🍎# Note\n"
+        steps.extend(["--advance-ms", "700", "--expect-text", "Saving…", *editor(insert=" 🍎", expect=draft)])
+    else:
+        steps.extend(["--advance-ms", "200"])
+    switch = route == "switch"
+    if switch:
+        action = ["--press-id", "sidebar-row-other.md"]
+        accepted = editor(expect="# Other\n")
+    else:
+        request = {"event": "quitRequest", "system": True} if route == "system" else {"event": route}
+        action = ["--desktop-event", json.dumps(request)]
+        state = dict(quit=True, hidden=route == "closePress", pendingQuit="none")
+        if guarded:
+            state["approvedSystemQuit"] = route == "system"
+        accepted = ["--expect-desktop", json.dumps(state)]
+    action.extend(["--await-native", "5000", "--advance-ms", "20", "--await-native", "5000"])
+    steps.extend(action)
+    if case == "failed":
+        steps.extend(["--expect-desktop", '{"quit":false,"hidden":false,"pendingQuit":"none"}',
+                      *editor(expect=draft), "--expect-text-contains", f"os error {errno.EACCES}",
+                      "--press-id", "sidebar-row-sync", "--await-text", "10000 writable",
+                      *editor(expect=draft), *action, *accepted])
+        retry_write(root, target, steps, original)
+    else:
+        target.run(root, *steps, *accepted)
+    actual = note.read_bytes()
+    assert actual == draft.encode(), f"disk has {actual!r}, expected {draft.encode()!r}"
+    assert other.read_bytes() == b"# Other\n" and not list(vault.glob(".stoatmd-write-*"))
+    assert json.loads(prefs.read_text())[key] == (other.name if switch else note.name)
+    reopen = [*editor(expect="# Other\n"), "--press-id", "sidebar-row-note.md", "--await-native", "5000"] if switch else []
+    target.run(root, *ready, *reopen, *editor(expect=draft))
