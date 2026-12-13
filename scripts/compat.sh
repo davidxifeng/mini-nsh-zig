@@ -524,6 +524,14 @@ run_case tests/compat/Alerts/App.tsx --press-id queue --advance-ms 300 --expect-
   --press-id discard --answer-alert '{"key":"return","expectDisabled":true}' --answer-alert '{"action":"discard"}' \
   --expect-text "Ready rename/Trip stop/null keep/null rename/大切なメモ cancel/ safe/null discard/null" \
   --press-id queue
+run_case tests/compat/DockDrawer.tsx --viewport 720x420 \
+  --expect-absent 'files 0' --press-id left --press-id files --expect-text 'files 1' \
+  --press-id bottom --expect-text 'logs 0' --expect-absent 'files 1' --key escape --expect-absent 'logs 0' \
+  --press-id width --expect-text 'files 1' --expect-text 'Edits 0' \
+  --expect-frame 'parent:parent:parent:parent:body 160 24 560 216' \
+  --press-id shrink --expect-frame 'parent:parent:parent:parent:body 100 24 620 216' \
+  --press-id left --expect-absent 'files 1' --expect-text 'Edits 2' \
+  --press-id width --press-id left --expect-text 'files 1' --expect-text 'Edits 2'
 run_case tests/compat/DockLifecycle.tsx --viewport 500x300 \
   --adjust "label:Resize preview 250" --adjust "label:Resize preview increment" \
   --expect-text "1 changes, split 260" --adjust "label:Resize preview 260" \

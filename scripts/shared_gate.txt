@@ -1,6 +1,7 @@
 base/base-alert-dialog
 base/base-button
 base/base-dialog-backdrop
+base/base-dock
 base/base-dock-render-handle
 base/base-dock-tab-scroll
 base/base-dock-toolbar

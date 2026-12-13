@@ -1582,7 +1582,9 @@ declare module "nsh/base" {
   export type DockNode =
     | {type:"tabs"; id?:number; panels:string[]; activeIndex?:number}
     | {type:"split"; id?:number; axis:"horizontal"|"vertical"; children:DockNode[]; sizes?:(number|null)[]};
-  export interface DockAreaLayout { center:DockNode }
+  export type DockPlacement = "center" | "left" | "right" | "bottom";
+  export interface DockRegion { layout:DockNode; size?:number; open?:boolean; collapsible?:boolean }
+  export interface DockAreaLayout { center:DockNode; left?:DockRegion; right?:DockRegion; bottom?:DockRegion }
   export interface DockTab { panel:string; active:boolean; index:number; group:number; closable:boolean; zoomed:boolean }
   export interface DockAreaRef extends NodeRef {
     groupOf(key:string):Promise<number|null>;
@@ -1591,6 +1593,9 @@ declare module "nsh/base" {
     toggleZoom(group?:number|null):void;
     closePanel(panel:string):void;
     selectTab(group:number,index:number):void;
+    setDockOpen(placement:DockPlacement,open:boolean):void;
+    toggleDock(placement:DockPlacement):void;
+    setDockSize(placement:DockPlacement,size:number):void;
     selectPanel(panel:string):void;
     removePanel(panel:string):void;
     splitAt(group:number,panel:string,side:DockSide):void;
@@ -1601,6 +1606,11 @@ declare module "nsh/base" {
     compact?:boolean; locked?:boolean;
     panels?: {id:string;closable?:boolean}[];
     onLayoutChange?:(event:{layout:DockAreaLayout})=>void;
+    onDockOpenChange?:(event:{placement:DockPlacement;open:boolean})=>void;
+    dockClass?:string; dockStyle?:Style;
+    drawerClass?:string; drawerStyle?:Style;
+    sheetClass?:string; sheetStyle?:Style;
+    backdropClass?:string; backdropStyle?:Style;
     onPanelActiveChange?:(event:{panel:string;active:boolean})=>void;
     onPanelRemove?:(event:{panel:string})=>void;
     onZoomChange?:(event:{group:number|null;panel:string|null})=>void;
