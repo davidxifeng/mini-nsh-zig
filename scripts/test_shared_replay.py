@@ -4,7 +4,7 @@ from copy import deepcopy
 from pathlib import Path
 
 from macos_replay import LOADERS, REPO, translate
-from shared_replay import inventory, run
+from shared_replay import desktop_actions, inventory, run
 
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--root", type=Path, default=REPO.parent / "native-shell")
@@ -41,3 +41,11 @@ negative("events/events-pointer", "event id:action onAccessibilityAction actionN
          "event id:action onAccessibilityAction actionName=undeclared", "fail")
 negative("base/base-scrollbar", "style label:Feed pointerEvents box-none",
          "style label:Feed pointerEvents box-none", "fail")
+
+# The original phone script closes after one press. Its unmodified
+# expectation must fail on the desktop through both loaders.
+picker = suites["base"]["cases"]["base-date-picker"]
+assert sum(bool(s.get("desktop_only")) for s in desktop_actions(picker)["steps"]) == 2
+negative("base/base-date-picker", "absent TimeLabel", "absent TimeLabel", "fail")
+negative("base/base-date-picker-parts", "style below:parent:parent:parent:label:Launch opacity 0.4",
+         "prop parent:parent:parent:label:Launch align end", "fail")

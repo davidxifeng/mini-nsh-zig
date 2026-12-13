@@ -635,7 +635,7 @@ export const AlertDialog = {
 function popupState(props) {
   const own = signal(!!props.defaultOpen);
   const open = () => props.open ?? own();
-  const state = {open, request, cancel};
+  const state = {open, request, cancel, reset:()=>own.set(false)};
   function request(next, reason) {
     if (open() === next) return;
     batch(() => {
@@ -962,12 +962,12 @@ function anchored(props,menu) {
   return mountAnchored(owner,trigger,props,state,menu);
 }
 
-function mountAnchored(owner,trigger,props,state,menu,select) {
+function mountAnchored(owner,trigger,props,state,menu,select,renderPanel) {
   const mounted = signal(false);
   cond(owner, () => state.open() || mounted(), () => {
     const box = element("popup");
     insert(owner,box);
-    if (!menu && !select) forward(box,props,"testID");
+    if (!menu && !select && !renderPanel) forward(box,props,"testID");
     popupAppearance(box,props,state,mounted);
     if (!menu) dismissOnEscape(state);
     prop(box,"__outside",() => state.cancel("pressOutside","closeOnPressOutside"));
@@ -990,7 +990,8 @@ function mountAnchored(owner,trigger,props,state,menu,select) {
       });
       cleanup(() => { if (opened) props.onClose?.(); });
     }
-    if (select) optionPanel(box,props,select);
+    if (renderPanel) renderPanel(box);
+    else if (select) optionPanel(box,props,select);
     else if (menu) level = menuContent(box,props,state);
     else content(box,props.children);
   });

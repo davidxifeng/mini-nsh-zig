@@ -1381,6 +1381,11 @@ fn viewField(tree: *const core.Core, surface: *macos.MacosBackend, id: ops.NodeI
     const ax = n.access.effective();
     const eq = std.mem.eql;
     if (n.tag == .input and eq(u8, name, "value")) return n.input_value;
+    if (n.tag == .popup) {
+        const popup = tree.popups.get(id) orelse return null;
+        if (eq(u8, name, "placement")) return @tagName((popup.position orelse return null).side);
+        if (eq(u8, name, "align")) return @tagName(popup.config.alignment);
+    }
     if (n.image) |image| {
         if (eq(u8, name, "src")) return if (image.src.len != 0) tree.imageName(image.src) else null;
         if (eq(u8, name, "placeholder")) return if (image.placeholder.len != 0) tree.imageName(image.placeholder) else null;

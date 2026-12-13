@@ -26,6 +26,16 @@ EXCLUSIONS = {
 # Keep both expectations in every result. Only the desktop branch of the
 # upstream implementation can justify a macOS-specific assertion.
 PLATFORM_ASSERTIONS = {
+    "base/base-date-picker-parts": {
+        "style below:parent:parent:parent:label:Launch backgroundColor #050505ff": (
+            "prop parent:parent:parent:label:Launch placement bottom",
+            "nsh-base/src/popup.rs::dropdown uses an anchored desktop popup without a sheet backdrop",
+        ),
+        "style below:parent:parent:parent:label:Launch opacity 0.4": (
+            "prop parent:parent:parent:label:Launch align start",
+            "nsh-base/src/date_picker.rs::DatePicker aligns this popup to the trigger start on desktop",
+        ),
+    },
     "base/base-scrollbar": {
         f"style label:{label} pointerEvents box-none": (
             f"style label:{label} pointerEvents auto",
@@ -111,6 +121,22 @@ def consumers(root, index):
     return apps
 
 
+def desktop_actions(case):
+    """Keep the source inventory and counts independent of extra macOS interactions."""
+    if case["id"] != "base/base-date-picker":
+        return case
+    steps = case["steps"].copy()
+    anchor = next(i for i, s in enumerate(steps) if s["text"] == "expect Meet: 2026-10-12T09:30")
+    if steps[anchor+1]["text"] != "absent TimeLabel" or steps[anchor-1]["text"] != "tap label:2026-10-12":
+        raise ValueError("review desktop date picker confirmation")
+    reason = "nsh-base/src/date_picker.rs::DatePicker keeps a timed pick open on desktop until a second press"
+    steps[anchor+1:anchor+1] = [
+        dict(line=steps[anchor]["line"], text=text, desktop_only=True, platform_reason=reason)
+        for text in ("expect TimeLabel", steps[anchor-1]["text"])
+    ]
+    return dict(case, steps=steps)
+
+
 def run(binary, root, suite, case, loaders, full):
     if case.get("target") == "excluded":
         return [dict(id=case["id"], loader=loader, mode="isolated", status="excluded",
@@ -189,11 +215,12 @@ def main():
         group = [c for c in suite["cases"].values() if not selected or c["id"] in selected]
         if not group:
             continue
+        adapt = (lambda c: c) if args.original else desktop_actions
         if args.gallery:
-            applicable = {k: c for k, c in suite["cases"].items() if c["target"] == "shared"}
+            applicable = {k: adapt(c) for k, c in suite["cases"].items() if c["target"] == "shared"}
             cases.append(gallery(domain, dict(cases=applicable)))
         else:
-            cases.extend(group)
+            cases.extend(map(adapt, group))
     loaders = [args.loader] if args.loader else LOADERS
     report = dict(version=1, revision=revision(REPO), reference=revision(args.root),
                   platform=platform.platform(), machine=platform.machine(), command=sys.argv,
@@ -209,6 +236,7 @@ def main():
     with ThreadPoolExecutor(args.jobs) as pool:
         for rows in pool.map(execute, cases):
             for row in rows:
+                row["desktop_steps"] = [s["text"] for s in row["steps"] if s.get("desktop_only")]
                 row["platform_assertions"] = [s["line"] for s in row["steps"] if "macos" in s]
                 row["step_counts"] = dict(Counter(s["status"] for s in row["steps"]))
                 row["assertion_counts"] = dict(Counter(s["status"] for s in row["steps"] if s["assertion"]))

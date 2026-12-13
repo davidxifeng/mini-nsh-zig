@@ -1548,6 +1548,24 @@ declare module "nsh/base" {
     onChangeStart?:(event:{value:CalendarValue})=>void;
   }
   export function Calendar(props: CalendarProps): JSX.Element;
+  export type DatePickerValue = CalendarValue;
+  export interface DateRangePreset { label:string; value:DatePickerValue; description?:string }
+  export interface DatePickerProps extends CalendarProps,
+      Omit<PopoverProps, "children" | "testID" | "anchor"> {
+    dateFormat?:string; timePrecision?:TimePrecision; hourCycle?:HourCycle;
+    defaultTime?:string; cleanable?:boolean; presets?:readonly DateRangePreset[];
+    header?:JSX.Element; footer?:JSX.Element;
+    backdropClass?:string; backdropStyle?:Style; contentClass?:string; contentStyle?:Style;
+    presetsClass?:string; presetsStyle?:Style; presetClass?:string; presetStyle?:Style;
+    presetDescriptionClass?:string; presetDescriptionStyle?:Style;
+    calendarClass?:string; calendarStyle?:Style; timeClass?:string; timeStyle?:Style;
+    timeLabel?:JSX.Element; timeFieldClass?:string; timeFieldStyle?:Style; timeAccessibilityLabel?:string;
+    segmentClass?:string; segmentStyle?:Style; separatorClass?:string; separatorStyle?:Style;
+    renderSegment?:(entry:TimeFieldSegmentEntry)=>JSX.Element;
+    clearButtonClass?:string; clearButtonStyle?:Style; clearButton?:JSX.Element;
+    clearButtonAccessibilityLabel?:string;
+  }
+  export function DatePicker(props: DatePickerProps): JSX.Element;
   export type TimePrecision = "minute" | "second";
   export type HourCycle = "h12" | "h23";
   export type TimeSegment = "hour" | "minute" | "second" | "period";

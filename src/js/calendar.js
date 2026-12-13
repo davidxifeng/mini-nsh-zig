@@ -126,7 +126,7 @@ const dateLabel = (y,m,d)=>String(y).padStart(4,"0")+"-"+padTime(m)+"-"+padTime(
 const monthIndex = date=>Number(date.slice(0,4))*12+Number(date.slice(5,7))-1;
 const firstDate = value=>Array.isArray(value)?value[0]:value;
 function dateOnly(value) {
-  if (typeof value!=="string" || !/^\d{4}-\d{2}-\d{2}(?:T|$)/.test(value)) return null;
+  if (typeof value!=="string" || !/^\d{4}-\d{2}-\d{2}(?:[T ]|$)/.test(value)) return null;
   const date=value.slice(0,10), stamp=Date.parse(date+"T00:00:00Z");
   return Number.isFinite(stamp) && new Date(stamp).toISOString().slice(0,10)===date && monthIndex(date)>=12 ? date : null;
 }
@@ -398,10 +398,180 @@ function dateGrid(node,props,initial,change) {
       "shift+pageup":()=>step(0,-12),"shift+pagedown":()=>step(0,12)},
       {when:"notEditing",repeat:true});
   },null,true);
+  return ()=>{const day=stop(); if(day) pendingFocus.set(day);};
 }
 export function Calendar(props) {
   const node=root(props);
   dateGrid(node,props,props.value===undefined?props.defaultValue:props.value,
     (value,half)=>(half?props.onChangeStart:props.onChange)?.({value}));
   return node;
+}
+
+function pickerDateText(date,time,props) {
+  if (!date) return "";
+  const twelve=props.hourCycle==="h12", seconds=props.timePrecision==="second";
+  if (props.dateFormat==null)
+    return date.replaceAll("-","/")+(props.timePrecision?" "+clockLabel(time,seconds,twelve):"");
+  const h=clockPart(time,0,false).label, m=clockPart(time,1,false).label, s=clockPart(time,2,false).label;
+  const map={"%":"%",F:date,Y:date.slice(0,4),y:date.slice(2,4),m:date.slice(5,7),d:date.slice(8),
+    H:h,M:m,S:s,I:clockPart(time,0,true).label,p:time<43200?"AM":"PM",R:h+":"+m,T:h+":"+m+":"+s};
+  let invalid=false;
+  const label=props.dateFormat.replace(/%(.?)/g,(_,key)=>{
+    if (!Object.hasOwn(map,key)) invalid=true;
+    return map[key]??"";
+  });
+  return invalid?"":label;
+}
+
+export function DatePicker(props) {
+  const own=signal(props.defaultValue??null), edited=signal(null);
+  const value=()=>props.value===undefined?own():props.value;
+  const current=computed(()=>dateValue(value(),props.range));
+  const times=computed(()=>{
+    const edit=edited();
+    if(edit && edit.value===value()) return edit.times;
+    const raw=value();
+    const a=readTime(firstDate(raw)?.slice(11),readTime(props.defaultTime));
+    const b=Array.isArray(raw)?readTime(raw[1]?.slice(11),a):a;
+    return [a,b];
+  });
+  const editsTime=()=>!!props.timePrecision && !props.range;
+  const time=i=>clockLabel(times()[i],props.timePrecision==="second",false);
+  function timed(v) {
+    const stamp=(d,i)=>d && props.timePrecision?d+"T"+time(i):d;
+    return Array.isArray(v)?[stamp(v[0],0),stamp(v[1],1)]:stamp(v,0);
+  }
+  const shown=computed(()=>{
+    const v=current(), stamp=(d,i)=>pickerDateText(d,times()[i],props);
+    if (!Array.isArray(v)) return stamp(v,0);
+    return v[0]&&v[1]?[stamp(v[0],0),stamp(v[1],1)].join(" - "):"";
+  });
+  const owner=createView(), trigger=props.trigger??createView();
+  const width=signal(0), focused=signal(false);
+  const panel=Object.create(props,{
+    align:{get:()=>props.align??"start"},
+    popupStyle:{get:()=>({minWidth:width(),...props.popupStyle})}
+  });
+  const state=popupState(panel);
+  const open=()=>!props.disabled && state.open();
+  const toggle=()=>{if (!props.disabled) state.request(!open(),"triggerPress");};
+  const cancel=()=>state.cancel("cancel","closeOnEscape");
+  function report(v) {
+    if (props.value===undefined) own.set(v);
+    props.onChange?.({value:v});
+  }
+  function clear() {
+    if (!props.cleanable || props.disabled || !firstDate(current())) return;
+    batch(()=>{
+      edited.set(null);
+      report(props.range?[null,null]:null);
+      state.request(false,"select");
+    });
+  }
+  function pick(v,half) {
+    if (props.disabled) return;
+    if (half) { props.onChangeStart?.({value:timed(v)}); return; }
+    // Desktop keeps the popup open for the time. Picking the same
+    // day a second time confirms it without reporting a duplicate edit.
+    if (editsTime()) {
+      if (v===current()) state.request(false,"select");
+      else report(timed(v));
+    } else {
+      report(timed(v));
+      state.request(false,"select");
+    }
+  }
+  effect(()=>{if(props.disabled) {state.reset();focused.set(false);}});
+  forwardClasses(owner,props);
+  forward(owner,props,"style");
+  for (const k of ["accessibilityLabel","accessibilityDescribedBy","disabled","testID"]) forward(trigger,props,k);
+  prop(trigger,"role","combobox");
+  bindProp(trigger,"accessibilityValue",()=>shown()?{text:shown()}:null);
+  bindProp(trigger,"accessibilityState",()=>({expanded:open(),hasPopup:true}));
+  prop(trigger,"onLayout",e=>width.set(e.bounds.size.width));
+  prop(trigger,"onFocus",()=>focused.set(true));
+  prop(trigger,"onBlur",()=>focused.set(false));
+  prop(trigger,"onPress",toggle);
+  if (!("trigger" in props)) {
+    const text=createText("");
+    bindText(text,shown);
+    insert(trigger,text);
+  }
+  insert(owner,trigger);
+  cond(owner,()=>focused()&&!props.disabled,()=>{
+    keymap.bind({enter:toggle,backspace:clear,delete:clear},{when:"notEditing",overFocused:true});
+  },null,true);
+  if ("cleanable" in props) cond(owner,()=>props.cleanable&&!!firstDate(current()),()=>{
+    const clearButton=createView();
+    prop(clearButton,"role","button");
+    prop(clearButton,"focusable",false);
+    forward(clearButton,props,"disabled");
+    bindProp(clearButton,"accessibilityLabel",()=>props.clearButtonAccessibilityLabel);
+    bindProp(clearButton,"class",()=>props.clearButtonClass);
+    bindProp(clearButton,"style",()=>props.clearButtonStyle);
+    prop(clearButton,"onPress",clear);
+    content(clearButton,props.clearButton??"×");
+    return clearButton;
+  });
+  function render(box) {
+    hostControl(box,{}, {onCancel:cancel});
+    if ("header" in props) content(box,props.header);
+    const body=datePart(box,props,"content");
+    if ("presets" in props) cond(body,()=>!!props.presets?.length,()=>{
+      const choices=createView();
+      bindProp(choices,"class",()=>props.presetsClass);
+      bindProp(choices,"style",()=>props.presetsStyle);
+      each(choices,()=>props.presets,p=>p,p=>{
+        const button=createView();
+        prop(button,"role","button");
+        prop(button,"focusable",false);
+        prop(button,"accessibilityLabel",p.label);
+        if (p.description) prop(button,"accessibilityDescription",p.description);
+        bindProp(button,"class",()=>props.presetClass);
+        bindProp(button,"style",()=>props.presetStyle);
+        prop(button,"onPress",()=>{
+          if (props.disabled) return;
+          const fallback=readTime(props.defaultTime);
+          const a=readTime(firstDate(p.value)?.slice(11),fallback);
+          const b=Array.isArray(p.value)?readTime(p.value[1]?.slice(11),fallback):a;
+          batch(()=>{
+            edited.set({value:value(),times:[a,b]});
+            report(timed(dateValue(p.value,props.range)));
+            state.request(false,"select");
+          });
+        });
+        content(button,p.label);
+        if(p.description) {
+          const desc=createText(p.description);
+          bindProp(desc,"class",()=>props.presetDescriptionClass);
+          bindProp(desc,"style",()=>props.presetDescriptionStyle);
+          insert(button,desc);
+        }
+        return button;
+      });
+      return choices;
+    });
+    const main=part(body), grid=datePart(main,props,"calendar");
+    const focusDay=dateGrid(grid,Object.create(props,{value:{get:current}}),current(),pick);
+    cond(main,editsTime,()=>{
+      const line=createView();
+      bindProp(line,"class",()=>props.timeClass);
+      bindProp(line,"style",()=>({flexDirection:"row",alignItems:"center",justifyContent:"space-between",...props.timeStyle}));
+      if ("timeLabel" in props) content(line,props.timeLabel);
+      const field=datePart(line,props,"timeField",{flexDirection:"row"});
+      timeSegments(field,Object.create(props,{
+        value:{get:()=>time(0)},precision:{get:()=>props.timePrecision},
+        accessibilityLabel:{get:()=>props.timeAccessibilityLabel},
+        onChange:{value:e=>{
+          if (props.disabled) return;
+          edited.set({value:value(),times:[readTime(e.value),times()[1]]});
+          if(current()) report(timed(current()));
+        }}
+      }));
+      return line;
+    });
+    if ("footer" in props) content(box,props.footer);
+    focusDay();
+  }
+  return mountAnchored(owner,trigger,panel,{...state,open},false,null,render);
 }
