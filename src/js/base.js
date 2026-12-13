@@ -38,11 +38,12 @@ export function Input(props) {
   return node;
 }
 
-function root(props, classes, style, state) {
+function root(props, classes, style, state, value) {
   const node = createView();
   if ("tooltip" in props) __tooltip(node,() => props.tooltip,props);
   for (const key of ["testID", "hitSlop", "onPressDown", "onPressUp", "desktop", "macos", "selectable", "role","accessible","focusable","onFocus","onBlur","accessibilityState","accessibilityActions","onAccessibilityAction","importantForAccessibility","accessibilityLevel","accessibilityLiveRegion","accessibilityValue","accessibilityElementsHidden","accessibilityDescription","accessibilityHint","accessibilityDescribedBy","accessibilityLabel", "onMouseEnter","onMouseMove","onMouseLeave","onMouseUp","onContextMenu", "onFileDragEnter", "onFileDragLeave", "onFileDrop", "disabled", "hoverStyle", "activeStyle", "focusStyle", "disabledStyle", "selectedStyle", "checkedStyle", "indeterminateStyle", "expandedStyle", "pressedStyle", "focusWithinStyle", "focusVisibleStyle", "ref"])
-    if (!state || key !== "accessibilityState") forward(node, props, key);
+    if ((!state || key !== "accessibilityState") && (!value || key !== "accessibilityValue")) forward(node, props, key);
+  if (value) bindProp(node,"accessibilityValue",()=>props.accessibilityValue??value());
   if (state) bindProp(node, "accessibilityState", state);
   if (classes) bindProp(node, "class", classes);
   else forwardClasses(node, props);
@@ -205,11 +206,39 @@ export function Switch(props) {
   return node;
 }
 
+// A slot keeps its logical parent for replacement. Regions add no
+// layout box or platform view.
+function placeSlot(node,child) {
+  if (child == null || child === false) return;
+  const slot=element("region");
+  content(slot,child);
+  insert(node,slot);
+}
+
+export function Checkbox(props) {
+  const state=()=>props.indeterminate?"mixed":!!props.checked;
+  const node=root(props,null,null,()=>({...props.accessibilityState,checked:state(),invalid:props.invalid}));
+  bindProp(node,"role",()=>props.role??"checkbox");
+  prop(node,"onPress",()=>{
+    if (!props.disabled) props.onChange?.({checked:state()!==true});
+  });
+  // The mark projects visual state only. The host owns the single AX value.
+  const mark=part(node,()=>project(project(project(props.indicatorClass,
+    "checked:",state()===true),"indeterminate:",state()==="mixed"),"disabled:",props.disabled),
+    "indicatorStyle" in props?()=>props.indicatorStyle:null);
+  placeSlot(mark,props.indicator);
+  content(node,props.children);
+  return node;
+}
+
 export function Progress(props) {
-  const node = root(props);
+  const progress=()=>Math.min(100,Math.max(0,Number(props.value)||0));
+  const node=root(props,null,null,null,()=>({min:0,max:100,now:props.indeterminate?undefined:progress()}));
+  prop(node,"role","progressbar");
+  prop(node,"accessible",true);
   const track = part(node, () => props.trackClass, "trackStyle" in props ? () => props.trackStyle : null);
   part(track, () => props.indicatorClass, () => {
-    const width = props.indeterminate ? undefined : Math.min(100, Math.max(0, props.value ?? 0)) + "%";
+    const width = props.indeterminate ? undefined : progress() + "%";
     return {width, ...props.indicatorStyle};
   });
   content(node, props.children);
@@ -1197,7 +1226,7 @@ export function MenuItem(props) {
   const indicator = props.indicator;
   if (indicator != null && indicator !== false) {
     const mark = part(node,()=>classes(props.indicatorClass),()=>props.indicatorStyle);
-    content(mark,indicator);
+    placeSlot(mark,indicator);
   }
   content(node,props.children);
   return node;

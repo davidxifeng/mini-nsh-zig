@@ -5,6 +5,7 @@ base/base-calendar
 base/base-calendar-default-month
 base/base-calendar-parts
 base/base-calendar-years
+base/base-checkbox
 base/base-collapsible
 base/base-collapsible-reveal
 base/base-data-table
@@ -20,12 +21,15 @@ base/base-dock-render-handle
 base/base-dock-tab-scroll
 base/base-dock-toolbar
 base/base-host-accessibility
+base/base-host-props
 base/base-link
+base/base-menu-checked
 base/base-nav-header-items
 base/base-nav-page
 base/base-nav-stack
 base/base-nav-stack-change
 base/base-nav-transition
+base/base-progress
 base/base-radio
 base/base-resizable
 base/base-rich-editor-paste-hooks

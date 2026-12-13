@@ -2179,6 +2179,12 @@ declare module "nsh/base" {
     thumb?: JSX.Element;
   }
   export function Switch(props: SwitchProps): JSX.Element;
+  export interface CheckboxProps extends Omit<ControlProps,"onChange"> {
+    checked?:boolean; indeterminate?:boolean; invalid?:boolean;
+    indicator?:JSX.Element; indicatorClass?:string; indicatorStyle?:Style;
+    onChange?:(event:{checked:boolean})=>void;
+  }
+  export function Checkbox(props:CheckboxProps): JSX.Element;
   export interface ProgressProps extends ControlProps {
     value?: number;
     indeterminate?: boolean;

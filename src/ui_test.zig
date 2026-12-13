@@ -1444,7 +1444,11 @@ fn viewField(tree: *const core.Core, surface: *macos.MacosBackend, id: ops.NodeI
     if (eq(u8, name, "accessibilityState")) {
         if (ax.state & 4 != 0 or n.interaction.disabled) try out.writeAll("disabled=true ");
         if (ax.state & 1 != 0 or n.choice == .checked_radio or n.choice == .selected_tab or n.choice == .option_selected) try out.writeAll("selected=true ");
-        if (n.choice == .checked_radio or n.choice == .radio) try out.print("checked={} ", .{n.choice == .checked_radio});
+        if (ax.details & 1 == 0) switch (n.choice) {
+            .checked_radio, .menu_selected, .menu_checked, .option_checked, .checked_checkbox => try out.writeAll("checked=true "),
+            .radio, .menu_radio, .menu_checkbox, .checkbox => try out.writeAll("checked=false "),
+            else => {},
+        };
         if (ax.state & 32 != 0) try out.writeAll("checked=mixed ") else if (ax.details & 1 != 0)
             try out.print("checked={} ", .{ax.state & 16 != 0});
         if (ax.details & 4 != 0) try out.writeAll("busy=true ");
