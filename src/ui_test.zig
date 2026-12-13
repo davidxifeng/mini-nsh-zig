@@ -7,6 +7,9 @@ const ops = core.ops;
 const macos = @import("platform/apple/macos.zig");
 
 pub const Step = union(enum) {
+    view_event: []const u8,
+    expect_listener: []const u8,
+    view_state: []const u8,
     expect_desktop: []const u8,
     desktop_event: []const u8,
     show_menu_id: []const u8,
@@ -98,6 +101,9 @@ pub const Step = union(enum) {
         if (std.mem.eql(u8, arg, "--hover")) return .hover;
         if (std.mem.eql(u8, arg, "--expect-tab")) return .expect_tab;
         if (std.mem.eql(u8, arg, "--expect-dialog")) return .expect_dialog;
+        if (std.mem.eql(u8, arg, "--view-event")) return .view_event;
+        if (std.mem.eql(u8, arg, "--expect-listener")) return .expect_listener;
+        if (std.mem.eql(u8, arg, "--view-state")) return .view_state;
         if (std.mem.eql(u8, arg, "--expect-desktop")) return .expect_desktop;
         if (std.mem.eql(u8, arg, "--desktop-event")) return .desktop_event;
         if (std.mem.eql(u8, arg, "--show-menu-id")) return .show_menu_id;
@@ -251,6 +257,33 @@ pub const Plan = struct {
             var label = switch (step) {
                 inline else => |s| s,
             };
+            if (step == .view_event or step == .expect_listener or step == .view_state) {
+                const selector, const args = std.mem.cut(u8, label, "\t") orelse return error.InvalidHostEvent;
+                var target = try visualTarget(&eng.core, selector);
+                if (step == .view_state) {
+                    const state = std.meta.stringToEnum(enum { none, hovered, pressed, focused }, args) orelse return error.InvalidState;
+                    eng.core.setInteractionState(target, state == .hovered, state == .pressed, state == .focused);
+                } else {
+                    const rt = runtime orelse return error.NoRuntime;
+                    if (step == .expect_listener) {
+                        const mask = eng.core.getNode(target).?.event_mask;
+                        const found = if (std.mem.eql(u8, args, "onPress")) mask.press else if (std.mem.eql(u8, args, "onScroll")) mask.scroll else if (std.mem.eql(u8, args, "onLayout")) mask.layout else false;
+                        if (!found) {
+                            var buf: [32]u8 = undefined;
+                            const field = try rt.hostField(target, args, &buf);
+                            if (field != .value or !std.mem.eql(u8, field.value, "true")) return error.MissingListener;
+                        }
+                        continue;
+                    }
+                    const name, const data = std.mem.cut(u8, args, "\t") orelse return error.InvalidHostEvent;
+                    while (!try rt.dispatchHostEvent(target, name, data)) {
+                        target = eng.core.getNode(target).?.parent orelse return error.MissingListener;
+                    }
+                }
+                _ = try eng.commitAndSubmit();
+                if (runtime) |rt| try rt.checkCallbacks();
+                continue;
+            }
             if (step == .expect_log) {
                 const rt = runtime orelse return error.NoRuntime;
                 if (!(rt.logs.get(label) orelse false)) {
@@ -872,6 +905,21 @@ pub const Plan = struct {
                         continue;
                     }
                 }
+                if (runtime) |rt| {
+                    const key, const expected = std.mem.cut(u8, check, " ") orelse .{ check, "" };
+                    var buf: [4096]u8 = undefined;
+                    switch (try rt.hostField(id, key, &buf)) {
+                        .unknown => {},
+                        .absent => if (step == .expect_no_prop) continue else return error.PropMismatch,
+                        .value => |actual| {
+                            if (step == .expect_no_prop or !std.mem.eql(u8, actual, expected)) {
+                                std.debug.print("[test] expected {s}, got {s}\n", .{ label, actual });
+                                return error.PropMismatch;
+                            }
+                            continue;
+                        },
+                    }
+                }
                 if (step == .expect_no_prop) {
                     if (!std.mem.eql(u8, check, "macos.backdrop")) return error.InvalidPropCheck;
                     const visual = eng.core.getNode(id).?.last_visual orelse return error.MissingVisual;
@@ -1220,7 +1268,21 @@ fn visualTarget(tree: *const core.Core, label: []const u8) !ops.NodeId {
     }
     const exact = std.mem.cutPrefix(u8, selector, "text:\"");
     const name = if (exact) |s| std.mem.cutSuffix(u8, s, "\"") orelse return error.TestTargetMissing else selector;
-    var id = try find(tree, name, false, exact == null) orelse return error.TestTargetMissing;
+    var id = try find(tree, name, false, exact == null) orelse blk: {
+        // Covered navigation pages stay mounted with their native options.
+        // Never use this fallback for a press or a text visibility assertion.
+        if (exact == null and tree.test_ids != null) {
+            var it = tree.test_ids.?.iterator();
+            var matched: ?ops.NodeId = null;
+            while (it.next()) |entry| {
+                if (!std.mem.eql(u8, entry.value_ptr.*, name)) continue;
+                if (matched != null) return error.AmbiguousFrame;
+                matched = entry.key_ptr.*;
+            }
+            if (matched) |found| break :blk found;
+        }
+        return error.TestTargetMissing;
+    };
     while (parents > 0) : (parents -= 1) id = tree.getNode(id).?.parent orelse return error.TestTargetMissing;
     return id;
 }

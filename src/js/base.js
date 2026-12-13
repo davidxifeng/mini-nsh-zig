@@ -1305,6 +1305,22 @@ export function createNavStack(routes) {
   return state;
 }
 
+// Controls with additional platform events use one sparse binding. Resolve
+// handler getters only for the event being delivered, in the owning scope.
+function hostControl(node, fields, events) {
+  prop(node,"__host",function(name, payload) {
+    if (Object.hasOwn(events,name)) {
+      const fn = events[name];
+      if (arguments.length === 1) return typeof fn === "function";
+      if (typeof fn !== "function") return false;
+      untracked(() => fn(payload));
+      return true;
+    }
+    if (arguments.length === 1 && Object.hasOwn(fields,name)) return fields[name] ?? null;
+  });
+}
+
+const dismissPage = context(null);
 export function NavStack(props) {
   const node = root(props,null,() => {
     const style = props.style;
@@ -1314,7 +1330,12 @@ export function NavStack(props) {
   each(node,entries,item => item.key,(item,index) => {
     const page = createView();
     bindProp(page,"style",() => ({flex:1,display:index() === entries().length-1 ? "flex" : "none"}));
-    content(page,props.children(item().route,index));
+    const entry = item();
+    const dismiss = () => {
+      const state = navEntries.get(props.state);
+      state.update(items => items.filter(current => current.key !== entry.key));
+    };
+    content(page,dismissPage.Provider({value:dismiss,get children() { return props.children(entry.route,index); }}));
     return page;
   },true);
   if ("onChange" in props) {
@@ -1328,10 +1349,60 @@ export function NavStack(props) {
   return node;
 }
 
+const pageDefaults = {
+  title:"", headerVisible:true,headerLargeTitle:false,headerTransparent:false,headerShadowVisible:true,
+  headerTitleAlign:"left",headerBackgroundOnScroll:false,headerBackVisible:true,headerBackTitle:null,
+  popOnSwipe:true,popOnBack:true,animation:"default",
+};
+function headerColors(props) {
+  const colors = {};
+  for (const cls of (props.headerClass ?? "").split(/\s+/)) {
+    const match = /^(bg|text|tint)-\[(#[a-f\d]{6}(?:[a-f\d]{2})?)\]$/i.exec(cls);
+    if (match) colors[{bg:"backgroundColor",text:"color",tint:"tintColor"}[match[1]]] = match[2];
+  }
+  Object.assign(colors,props.headerStyle);
+  return ["backgroundColor","color","tintColor"].filter(k => colors[k] != null)
+    .map(k => k+"="+colors[k].replace(/^(#[0-9a-f]{6})$/i,"$1ff")).join(" ");
+}
+
 export function NavPage(props) {
-  const node = root(props,null,() => ({flex:1,...props.style}));
-  if ("header" in props) content(node,props.header);
-  content(node,props.children);
+  const slots = ["headerLeft","headerTitle","headerRight"].filter(key => key in props);
+  const split = slots.length || "header" in props;
+  const node = root(props,null,() => split ? {flex:1} : {flex:1,...props.style});
+  const dismiss = dismissPage();
+  const options = computed(() => {
+    const result = {};
+    for (const name in pageDefaults) result[name] = props[name] ?? pageDefaults[name];
+    if (result.animation === "slide") result.animation = "default";
+    return result;
+  });
+  const fields = Object.create(null);
+  for (const name in pageDefaults) Object.defineProperty(fields,name,{get:() => options()[name]});
+  Object.defineProperty(fields,"headerStyle",{get:() => headerColors(props)});
+  hostControl(node,fields,{
+    get onBackPress() { return props.onBackPress; },
+    get onTransitionStart() { return props.onTransitionStart; },
+    get onTransitionEnd() { return props.onTransitionEnd; },
+    get onGestureCancel() { return props.onGestureCancel; },
+    onDismiss(event) {
+      const notify = props.onDismiss;
+      dismiss?.();
+      notify?.(event);
+    },
+  });
+  if ("header" in props) content(node,() => props.header);
+  // Slot nodes belong to the page and retain their reactive owners. The
+  // desktop header occupies its own row outside the content coordinate space.
+  if (slots.length) {
+    const bar = part(node,null,() => ({flexDirection:"row",justifyContent:"space-between"}));
+    for (const key of slots) content(bar,() => props[key]);
+  }
+  if (split) {
+    const body = createView();
+    bindProp(body,"style",() => ({flex:1,...props.style}));
+    content(body,props.children);
+    insert(node,body);
+  } else content(node,props.children);
   return node;
 }
 

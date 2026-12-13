@@ -762,6 +762,7 @@ extern fn qjs_rt_remove_handlers(rt: *NshQjsRuntime, node_id: u32) void;
 extern fn qjs_rt_dispatch_press(rt: *NshQjsRuntime, node_id: u32) void;
 extern fn qjs_rt_animation_reply(rt: *NshQjsRuntime, token: u32, value: f64, finished: bool) void;
 extern fn qjs_rt_image_load(rt: *NshQjsRuntime, id: u32, phase: u8, width: f64, height: f64) void;
+extern fn qjs_rt_host_field(rt: *NshQjsRuntime, id: u32, key: [*]const u8, n: usize, payload: ?[*]const u8, len: usize, out: ?[*]u8, capacity: usize) c_int;
 extern fn qjs_rt_component_event(rt: *NshQjsRuntime, id: u32, json: [*:0]const u8, len: usize) void;
 extern fn qjs_rt_shader_ready(rt: *NshQjsRuntime, id: u32, token: u32) void;
 extern fn qjs_rt_touch(rt: *NshQjsRuntime, event: *const core.touch.Event, history: [*]const core.touch.Event, count: usize, path: [*]const u32, len: usize) void;
@@ -1036,6 +1037,24 @@ pub const QuickJsRuntime = struct {
 
     pub fn checkCallbacks(self: *QuickJsRuntime) !void {
         if (qjs_rt_take_callback_failure(self.qjs) != 0) return error.JsCallbackFailed;
+    }
+
+    pub const HostField = union(enum) { unknown, absent, value: []const u8 };
+    pub fn hostField(self: *QuickJsRuntime, id: ops.NodeId, key: []const u8, out: []u8) !HostField {
+        const size = qjs_rt_host_field(self.qjs, id, key.ptr, key.len, null, 0, out.ptr, out.len);
+        return switch (size) {
+            -1 => .unknown,
+            -3 => .absent,
+            0...std.math.maxInt(c_int) => .{ .value = out[0..@intCast(size)] },
+            else => error.InvalidHostField,
+        };
+    }
+
+    pub fn dispatchHostEvent(self: *QuickJsRuntime, id: ops.NodeId, name: []const u8, json: []const u8) !bool {
+        const result = qjs_rt_host_field(self.qjs, id, name.ptr, name.len, json.ptr, json.len, null, 0);
+        try self.checkCallbacks();
+        if (result == -2) return error.InvalidHostEvent;
+        return result == 1;
     }
 
     pub fn dispatchPress(self: *QuickJsRuntime, node_id: ops.NodeId) void {

@@ -1560,6 +1560,15 @@ declare module "nsh/base" {
   export function NavStack<R>(props:NavStackProps<R>): JSX.Element;
   export interface NavPageProps extends ControlProps {
     title?: string; header?: JSX.Element; children?: JSX.Element;
+    headerLeft?: JSX.Element; headerRight?: JSX.Element; headerTitle?: JSX.Element;
+    headerClass?: string; headerStyle?: {backgroundColor?:string; color?:string; tintColor?:string};
+    headerVisible?: boolean; headerLargeTitle?: boolean; headerTransparent?: boolean;
+    headerShadowVisible?: boolean; headerTitleAlign?: "left"|"center";
+    headerBackgroundOnScroll?: boolean; headerBackVisible?: boolean; headerBackTitle?: string;
+    popOnSwipe?: boolean; popOnBack?: boolean; animation?: "none"|"slide"|"default"|"fade"|"shared";
+    onBackPress?: () => void; onDismiss?: () => void;
+    onTransitionStart?: (e:{closing:boolean})=>void; onTransitionEnd?: (e:{closing:boolean})=>void;
+    onGestureCancel?: (e:{closing:boolean})=>void;
   }
   export function NavPage(props:NavPageProps): JSX.Element;
   export type SplitColumnWidth = number | { min?: number; ideal?: number; max?: number };

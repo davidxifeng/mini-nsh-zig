@@ -89,6 +89,7 @@ struct NshQjsRuntime {
     struct CanvasRecorder *recording;
     JSValue keymap, gpu, resource, images, log_formatter;
     JSValue splitter_handlers, scroll_handlers, scroll_observers, legacy_scroll_handlers, layout_handlers, component_event_handlers, ready_handlers, animation_replies, animate_style, animate_uniforms, animate_layout, animated_views;
+    JSValue host_fields;
     JSValue image_handlers[4];
     JSValue input_events[NshInputEventCount];
     JSValue touch_dispatch, touch_handlers[NshPointerPhaseCount];
@@ -1512,6 +1513,43 @@ static bool bind_indexed(JSContext *ctx, JSValue *table, uint32_t id, JSValue va
     return true;
 }
 
+// Rare host controls expose a read/dispatch function. Its scope and lifetime
+// follow the mounted node, just like scroll and input listeners. Do not copy
+// a property dictionary per view or resolve any JS on the platform thread.
+int qjs_rt_host_field(NshQjsRuntime *rt, uint32_t id, const char *key, size_t n,
+                      const char *payload, size_t length, char *out, size_t capacity) {
+    if (JS_IsUndefined(rt->host_fields)) return -1;
+    JSContext *ctx = rt->ctx;
+    JSValue fn = JS_GetPropertyUint32(ctx, rt->host_fields, id);
+    if (!JS_IsFunction(ctx, fn)) { JS_FreeValue(ctx, fn); return -1; }
+    JSValue args[] = { JS_NewStringLen(ctx,key,n),
+        payload ? JS_ParseJSON(ctx,payload,length,"<host event>") : JS_UNDEFINED };
+    JSValue result = JS_IsException(args[0]) || JS_IsException(args[1]) ? JS_EXCEPTION :
+        invoke_callback(ctx,fn,payload ? 2 : 1,args);
+    JS_FreeValue(ctx,fn);
+    JS_FreeValue(ctx,args[0]);
+    JS_FreeValue(ctx,args[1]);
+    int status = -1;
+    if (JS_IsException(result)) {
+        report_callback_error(ctx,"host field");
+        status = -2;
+    } else if (payload) {
+        if (JS_ToBool(ctx,result) > 0) status = 1;
+    } else if (JS_IsNull(result)) {
+        status = -3; // known and absent
+    } else if (!JS_IsUndefined(result)) {
+        size_t size;
+        const char *s = JS_ToCStringLen(ctx,&size,result);
+        if (!s) { report_callback_error(ctx,"host field"); status = -2; }
+        else if (size > capacity) status = -2;
+        else { memcpy(out,s,size); status = (int)size; }
+        JS_FreeCString(ctx,s);
+    }
+    JS_FreeValue(ctx,result);
+    if (payload) qjs_rt_drain_jobs(rt);
+    return status;
+}
+
 // The engine has already discarded completions for removed nodes or
 // superseded sources. Read handlers at delivery time, including onLoadEnd.
 void qjs_rt_image_load(NshQjsRuntime *rt, uint32_t id, uint8_t phase, double w, double h) {
@@ -1626,7 +1664,9 @@ extern void nsh_choice(void *, uint32_t, int);
 #include "qjs_touch.inc"
 
 static void apply_rt_prop(JSContext* ctx, NshQjsRuntime* rt, uint32_t id, const char* name, JSValue val) {
-    if (!strcmp(name, "__sliderPart") && JS_IsNumber(val)) {
+    if (!strcmp(name, "__host")) {
+        bind_indexed(ctx, &rt->host_fields, id, val);
+    } else if (!strcmp(name, "__sliderPart") && JS_IsNumber(val)) {
         uint32_t role;
         if (!JS_ToUint32(ctx, &role, val)) nsh_slider_part(rt->userdata, id, role);
     } else if (!strcmp(name, "__hint") && JS_IsFunction(ctx,val)) {
@@ -3281,6 +3321,7 @@ NshQjsRuntime* qjs_rt_create(const NshJsHostCallbacks* cbs, void* userdata, size
     for (int i = 0; i < 4; i++) rt->image_handlers[i] = JS_UNDEFINED;
     for (int i = 0; i < NshPointerPhaseCount; i++) rt->touch_handlers[i] = JS_UNDEFINED;
     for (int i = 0; i < NshInputEventCount; i++) rt->input_events[i] = JS_UNDEFINED;
+    rt->host_fields = JS_UNDEFINED;
     rt->shell_handler = rt->popup_handler = rt->menu_handler = rt->splitter_handlers = rt->scroll_handlers = rt->scroll_observers = rt->legacy_scroll_handlers = rt->animate_uniforms = rt->animate_layout = rt->animate_style = rt->animated_views = rt->animation_replies = rt->touch_dispatch = rt->component_event_handlers = rt->ready_handlers = rt->layout_handlers = rt->keymap = rt->gpu = JS_UNDEFINED;
     rt->cbs = *cbs;
     rt->userdata = userdata;
@@ -3383,6 +3424,7 @@ void qjs_rt_destroy(NshQjsRuntime* rt) {
     JS_FreeValue(rt->ctx, rt->menu_handler);
     JS_FreeValue(rt->ctx, rt->splitter_handlers);
     for (int i = 0; i < 4; i++) JS_FreeValue(rt->ctx, rt->image_handlers[i]);
+    JS_FreeValue(rt->ctx, rt->host_fields);
     JS_FreeValue(rt->ctx, rt->component_event_handlers);
     JS_FreeValue(rt->ctx, rt->ready_handlers);
     JS_FreeValue(rt->ctx, rt->scroll_handlers);
@@ -3581,6 +3623,7 @@ void qjs_rt_remove_handlers(NshQjsRuntime* rt, uint32_t node_id) {
     remove_indexed(rt->ctx, rt->animated_views, node_id);
     remove_indexed(rt->ctx, rt->splitter_handlers, node_id);
     for (int i = 0; i < 4; i++) remove_indexed(rt->ctx, rt->image_handlers[i], node_id);
+    remove_indexed(rt->ctx, rt->host_fields, node_id);
     remove_indexed(rt->ctx, rt->component_event_handlers, node_id);
     remove_indexed(rt->ctx, rt->ready_handlers, node_id);
     remove_indexed(rt->ctx, rt->scroll_handlers, node_id);

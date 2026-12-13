@@ -1,10 +1,13 @@
 base/base-alert-dialog
 base/base-dialog-backdrop
+base/base-nav-header-items
+base/base-nav-page
 base/base-nav-stack
 base/base-nav-stack-change
-core/context
+base/base-nav-transition
 base/base-rich-editor-paste-hooks
 core/asset-imports
+core/context
 core/core-error-boundary
 core/core-gpu-view
 core/core-list-initial-end

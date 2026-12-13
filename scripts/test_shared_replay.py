@@ -1,0 +1,39 @@
+"""Check that the shared driver detects wrong values and never accepts a prefix."""
+import argparse
+from copy import deepcopy
+from pathlib import Path
+
+from macos_replay import LOADERS, REPO, translate
+from shared_replay import inventory, run
+
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument("--root", type=Path, default=REPO.parent / "native-shell")
+parser.add_argument("--bin", type=Path, default=REPO / "zig-out/bin/mini-nsh-zig")
+args = parser.parse_args()
+root = args.root.resolve() / "tests/compat/cases"
+suites, index = inventory(root)
+assert "base/base-nav-page" in index["nsh/base.NavPage"]
+assert "base/base-nav-transition" in index["events.onGestureCancel"]
+assert len(index["@reload"]) == 227
+
+
+def negative(name, before, after, expected):
+    domain, key = name.split("/")
+    suite = suites[domain]
+    case = deepcopy(suite["cases"][key])
+    changed = next(s for s in case["steps"] if s["text"] == before)
+    changed["text"] = after
+    results = run(args.bin.resolve(), root / domain, suite, case, LOADERS, False)
+    assert [r["loader"] for r in results] == list(LOADERS)
+    for row in results:
+        assert row["status"] == expected, row
+        assert row["first_line"] == changed["line"], row
+        assert row["steps"][-1]["status"] == "unreached"
+        assert any(s["status"] == "pass" for s in row["steps"])
+    print(name, changed["line"], expected, "on both loaders")
+
+
+negative("base/base-nav-page", "prop id:first headerVisible true", "prop id:first headerVisible false", "fail")
+negative("base/base-nav-transition", "listens id:detail onTransitionStart", "listens id:detail onDismissed", "fail")
+negative("base/base-nav-transition", "expect Heard: start false", "expect Heard: start true", "fail")
+negative("base/base-nav-stack", "expect Depth: 1", "unknown action", "blocked")

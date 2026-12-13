@@ -76,6 +76,36 @@ def viewport(suite):
     return size
 
 
+def view_action(step, op, value):
+    match = re.fullmatch(r'((?:(?:parent|below|scroll):)*)(id|text|label):("[^"]*"|\S+) (.+)', value)
+    if not match:
+        raise Unsupported(step)
+    prefix, kind, target, rest = match.groups()
+    name = target.strip('"')
+    selector = prefix + (name if kind == "id" else "label:" + name if kind == "label" else f'text:"{name}"')
+    if op == "state":
+        return "--view-state", selector + "\t" + rest
+    if op == "listens":
+        return "--expect-listener", selector + "\t" + rest
+    event, _, args = rest.partition(" ")
+    data = {}
+    while args:
+        field = re.match(r'([\w.]+)=("(?:\\.|[^"\\])*"|[^\s"]*)(?: +|$)', args)
+        if not field:
+            raise Unsupported(step)
+        path, raw = field.groups()
+        *parts, key = path.split(".")
+        dest = data
+        for part in parts:
+            dest = dest.setdefault(part, {})
+        try:
+            dest[key] = json.loads(raw)
+        except ValueError:
+            dest[key] = raw
+        args = args[field.end():]
+    return "--view-event", "\t".join((selector, event, json.dumps(data, ensure_ascii=False)))
+
+
 def translate(step):
     # Exactly one CLI action for each step. Upstream 'expect' waits for
     # asynchronous text, 'absent' checks immediately and 'wait' uses VM time.
@@ -84,6 +114,10 @@ def translate(step):
         return "--await-text", "1500 " + value
     if op == "event" and (hover := re.fullmatch(r"id:(\S+) onMouse(Enter|Leave)", value)):
         return "--hover", hover[1] + " " + hover[2].lower()
+    if op in ("event", "listens", "state"):
+        return view_action(step, op, value)
+    if op == "tap" and value.startswith("label:"):
+        return "--press-id", "label:" + value[6:].strip('"')
     if op == "log" and value:
         return "--expect-log", value
     if op == "absent" and value:
