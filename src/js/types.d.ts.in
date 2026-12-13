@@ -1407,6 +1407,20 @@ declare module "nsh" {
   export interface ClipboardImage { url: string; size: Size }
   export interface ClipboardItem { text: string; html?: string }
   export type ClipboardWrite = "written" | "failed" | "requested";
+  export type NotificationPermission = "default" | "granted" | "denied" | "unavailable";
+  export interface ShowNotificationOptions {
+    id: string; title: string; body?: string; silent?: boolean; sound?: string;
+  }
+  export interface NotificationPress { id: string }
+  export const Notifications: {
+    permission(): Promise<NotificationPermission>;
+    requestPermission(): Promise<NotificationPermission>;
+    show(options: ShowNotificationOptions): Promise<boolean>;
+    close(id: string): Promise<void>;
+    closeAll(): Promise<void>;
+    setBadge(count: number): Promise<void>;
+    on(event: "press", listener: (press: NotificationPress) => void): () => void;
+  };
   export interface UrlSchemeOpen { url: string }
   export interface UrlSchemeChange { url: string; reason: "back" | "forward" | "address" }
   export interface SetUrlOptions { history?: "replace" | "push" }
@@ -1489,6 +1503,9 @@ declare module "*.ttf" { const family: string; export default family; }
 declare module "*.otf" { const family: string; export default family; }
 declare module "*.woff" { const family: string; export default family; }
 declare module "*.woff2" { const family: string; export default family; }
+declare module "*.caf" { const asset: string; export default asset; }
+declare module "*.aif" { const asset: string; export default asset; }
+declare module "*.aiff" { const asset: string; export default asset; }
 declare module "*.wav" { const asset: string; export default asset; }
 declare module "*.m4a" { const asset: string; export default asset; }
 declare module "*.aac" { const asset: string; export default asset; }

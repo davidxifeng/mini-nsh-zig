@@ -73,6 +73,7 @@ pub const Pending = struct {
                 .pick_files, .pick_images, .pick_save_path => rules.value.picker,
                 .login_status, .login_set, .register_shortcut => rules.value.application,
                 .open_url => rules.value.allows(scheme.?),
+                .notification => rules.value.notifications,
                 else => rules.value.clipboard,
             };
             if (!allowed) return error.AccessDenied;

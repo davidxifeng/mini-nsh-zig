@@ -21,7 +21,7 @@ pub fn classify(name: []const u8) ?Kind {
     for ([_][]const u8{ ".png", ".jpg", ".jpeg", ".gif", ".webp", ".heic", ".svg" }) |image| {
         if (std.ascii.eqlIgnoreCase(ext, image)) return .image;
     }
-    for ([_][]const u8{ ".wav", ".m4a", ".aac", ".mp3", ".mp4", ".mov", ".m4v", ".webm" }) |media| {
+    for ([_][]const u8{ ".wav", ".caf", ".aif", ".aiff", ".m4a", ".aac", ".mp3", ".mp4", ".mov", ".m4v", ".webm" }) |media| {
         if (std.ascii.eqlIgnoreCase(ext, media)) return .url;
     }
     return null;

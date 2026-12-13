@@ -202,6 +202,12 @@ export fn nsh_editor_update(userdata: ?*anyopaque, id: u32, value: bool, bytes: 
     return true;
 }
 
+export fn nsh_notifications_source(len: *usize) [*:0]const u8 {
+    const source = @embedFile("notifications.js");
+    len.* = source.len;
+    return source.ptr;
+}
+
 export fn nsh_links_source(len: *usize) [*:0]const u8 {
     const source = @embedFile("links.js");
     len.* = source.len;
@@ -1038,6 +1044,7 @@ const TextEvent = extern struct { id: u32, start: usize, len: usize, text: [*]co
 extern fn qjs_rt_after_layout(rt: *NshQjsRuntime, events: [*]const LayoutEvent, count: usize, texts: [*]const TextEvent, text_count: usize, lines: [*]const core.mount.TextLine) void;
 extern fn qjs_rt_create(cbs: *const NshJsHostCallbacks, userdata: ?*anyopaque, mem_limit_bytes: usize) ?*NshQjsRuntime;
 extern fn qjs_rt_take_callback_failure(rt: *NshQjsRuntime) c_int;
+extern fn qjs_rt_notification(rt: *NshQjsRuntime, data: [*]const u8, len: usize) void;
 extern fn qjs_rt_link(rt: *NshQjsRuntime, data: [*]const u8, len: usize) void;
 extern fn qjs_rt_shell(rt: *NshQjsRuntime, data: [*]const u8, len: usize) void;
 extern fn qjs_rt_menu(rt: *NshQjsRuntime, popup: bool, tag: u32) void;
@@ -2413,6 +2420,14 @@ pub const QuickJsRuntime = struct {
         return assets.webAccess(headless);
     }
 
+    export fn nsh_notifications_mode(userdata: ?*anyopaque) u8 {
+        const tree = fromPtr(userdata).core;
+        if (tree.assets) |store| if (store.desktop) |rules| {
+            if (!rules.value.notifications) return 0;
+        };
+        return if (tree.tasks.virtual_ns != null) 1 else 2;
+    }
+
     export fn nsh_application_allowed(userdata: ?*anyopaque) bool {
         const assets = fromPtr(userdata).core.assets orelse return true;
         return assets.allowsApplication();
@@ -2479,7 +2494,10 @@ pub const QuickJsRuntime = struct {
     fn desktopReply(ptr: *anyopaque, reply: core.desktop.Reply) void {
         const self = fromPtr(ptr);
         if (reply.id == 0) {
-            if (reply.status == 2) {
+            if (reply.status == 3) {
+                if (nsh_notifications_mode(self) == 0) return;
+                qjs_rt_notification(self.qjs, reply.value.ptr, reply.value.len);
+            } else if (reply.status == 2) {
                 const store = self.core.assets orelse return;
                 const claims = store.links orelse return;
                 if (!claims.value.accepts(reply.value)) return;

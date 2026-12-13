@@ -832,6 +832,12 @@ run_case tests/compat/WindowHandoff.tsx --press Begin --expect-text First \
   --expect-desktop '{"hidden":true,"windows":1,"quit":false}' --expect-text app \
   --desktop-event '{"event":"closePress","window":"second"}' \
   --expect-desktop '{"windows":0,"quit":true}' --expect-text "app closed quit"
+run_case tests/compat/NotificationsDenied/App.tsx --expect-text 'Denied 7'
+run_case tests/compat/Notifications/App.tsx --expect-text 'checked 5 false unavailable' \
+  --desktop-event '{"event":"notificationPress","id":"a"}' --press Listen --expect-text "Pressed a" \
+  --desktop-event '{"event":"notificationPress","id":"b"}' --expect-text "Pressed a,b" --press Stop \
+  --desktop-event '{"event":"notificationPress","id":"c"}' --expect-text "Pressed a,b" \
+  --press Listen --expect-text "Pressed a,b,c"
 links=()
 for i in {1..17}; do
   links+=(--desktop-event "{\"event\":\"openURL\",\"url\":\"studio://order/$i\"}")

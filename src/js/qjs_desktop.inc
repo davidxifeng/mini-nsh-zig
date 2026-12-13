@@ -1,6 +1,6 @@
 // Operation numbers match core/desktop.zig. All JS references stay on the
 // engine thread, including while waiting for AppKit to answer.
-enum { CLIP_TEXT, CLIP_ITEM, CLIP_READ, CLIP_HAS, CLIP_FILES, OPEN_URL, CLIP_WRITE_IMAGE, CLIP_HAS_IMAGE, CLIP_IMAGE, PICK_FILES, PICK_IMAGES, SHOW_ALERT, REGISTER_SHORTCUT = 16, PICK_SAVE_PATH = 22, LOGIN_STATUS = 26, LOGIN_SET };
+enum { CLIP_TEXT, CLIP_ITEM, CLIP_READ, CLIP_HAS, CLIP_FILES, OPEN_URL, CLIP_WRITE_IMAGE, CLIP_HAS_IMAGE, CLIP_IMAGE, PICK_FILES, PICK_IMAGES, SHOW_ALERT, REGISTER_SHORTCUT = 16, PICK_SAVE_PATH = 22, LOGIN_STATUS = 26, LOGIN_SET, NOTIFICATION = 29 };
 static JSValue picker_result(JSContext *ctx, void *pick);
 typedef struct {
     JSContext *ctx;
@@ -26,7 +26,7 @@ static JSValue desktop_error(JSContext *ctx, int op, const char *code, JSValue r
         return JS_ThrowTypeError(ctx, op == OPEN_URL ? "openUrl requires an absolute external URL" : "invalid clipboard argument");
     JSValue err = JS_NewError(ctx);
     if (JS_IsException(err)) return err;
-    const char *permission = (op == LOGIN_SET || op == REGISTER_SHORTCUT) ? "application" : op == OPEN_URL ? "openUrl" : op >= PICK_FILES ? "picker" : "clipboard";
+    const char *permission = op == NOTIFICATION ? "notifications" : (op == LOGIN_SET || op == REGISTER_SHORTCUT) ? "application" : op == OPEN_URL ? "openUrl" : op >= PICK_FILES ? "picker" : "clipboard";
     JS_DefinePropertyValueStr(ctx, err, "message", JS_NewString(ctx, code), JS_PROP_C_W_E);
     JS_DefinePropertyValueStr(ctx, err, "code", JS_NewString(ctx, code), JS_PROP_C_W_E);
     if (!strcmp(code, "ERR_ACCESS_DENIED")) {
@@ -53,6 +53,7 @@ void qjs_desktop_finish(DesktopPromise *p, int status, const char *data, size_t 
             case PICK_FILES: case PICK_IMAGES: value = picker_result(ctx, pick); break;
             case CLIP_TEXT: case CLIP_ITEM: value = JS_NewString(ctx, status ? "written" : "failed"); break;
             case CLIP_READ: value = JS_NewStringLen(ctx, data, len); break;
+            case NOTIFICATION: value = JS_NewStringLen(ctx,data,len); break;
             case LOGIN_SET: break;
             case LOGIN_STATUS: case REGISTER_SHORTCUT: case CLIP_HAS: case CLIP_HAS_IMAGE: value = JS_NewBool(ctx, status); break;
             case SHOW_ALERT: case CLIP_FILES: {
@@ -191,6 +192,50 @@ static JSValue js_publish_menu(JSContext *ctx, JSValue self, int argc, JSValue *
         JS_FreeValue(ctx, previous);
     }
     return JS_UNDEFINED;
+}
+
+extern const char *nsh_notifications_source(size_t *);
+extern uint8_t nsh_notifications_mode(void *);
+
+static JSValue notification_method(JSContext *ctx, JSValue self, int argc, JSValue *argv, int op) {
+    NshQjsRuntime *rt = get_rt(ctx);
+    if (JS_IsUndefined(rt->notifications)) {
+        size_t len;
+        const char *source = nsh_notifications_source(&len);
+        JSValue init = JS_Eval(ctx,source,len,"nsh:notifications",JS_EVAL_TYPE_GLOBAL);
+        if (JS_IsException(init)) return init;
+        JSValue args[] = {JS_NewCFunctionMagic(ctx,desktop_call,"notify",1,JS_CFUNC_generic_magic,NOTIFICATION),
+                          JS_NewInt32(ctx,nsh_notifications_mode(rt->userdata))};
+        JSValue methods = JS_Call(ctx,init,JS_UNDEFINED,2,args);
+        JS_FreeValue(ctx,args[0]);
+        JS_FreeValue(ctx,init);
+        if (JS_IsException(methods)) return methods;
+        rt->notifications = methods;
+    }
+    JSValue fn = JS_GetPropertyUint32(ctx,rt->notifications,op);
+    if (JS_IsException(fn)) return fn;
+    JSValue result = JS_Call(ctx,fn,JS_UNDEFINED,argc,argv);
+    JS_FreeValue(ctx,fn);
+    return result;
+}
+
+static const JSCFunctionListEntry notification_funcs[] = {
+    JS_CFUNC_MAGIC_DEF("permission",0,notification_method,0),
+    JS_CFUNC_MAGIC_DEF("requestPermission",0,notification_method,1),
+    JS_CFUNC_MAGIC_DEF("show",1,notification_method,2),
+    JS_CFUNC_MAGIC_DEF("close",1,notification_method,3),
+    JS_CFUNC_MAGIC_DEF("closeAll",0,notification_method,4),
+    JS_CFUNC_MAGIC_DEF("setBadge",1,notification_method,5),
+    JS_CFUNC_MAGIC_DEF("on",2,notification_method,6),
+};
+
+void qjs_rt_notification(NshQjsRuntime *rt, const char *data, size_t len) {
+    JSContext *ctx = rt->ctx;
+    JSValue id = JS_NewStringLen(ctx,data,len);
+    JSValue result = JS_IsException(id) ? JS_EXCEPTION : notification_method(ctx,JS_UNDEFINED,1,&id,7);
+    if (JS_IsException(result)) report_callback_error(ctx,"notification press");
+    JS_FreeValue(ctx,result);
+    JS_FreeValue(ctx,id);
 }
 
 extern const char *nsh_links_source(size_t *);

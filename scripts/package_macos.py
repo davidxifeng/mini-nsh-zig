@@ -10,6 +10,7 @@ from pathlib import Path
 import plistlib
 import re
 import shutil
+import struct
 import subprocess
 import tempfile
 
@@ -28,6 +29,23 @@ def validate_window(value):
         if key in window and (type(window[key]) is not int or not 1 <= window[key] <= 65535):
             raise ValueError(f"invalid window {key}")
     return window
+
+
+def notification_sounds(resources):
+    # Only package sounds already included in the archive. Stream past
+    # unrelated files (including potentially large model assets).
+    with (resources / "App.nshbc").open("rb") as archive:
+        if archive.read(8) != b"NSHB\x03\x00\x00\x00":
+            return
+        archive.seek(struct.unpack("<I", archive.read(4))[0], 1)
+        while header := archive.read(8):
+            size, length = struct.unpack("<II", header)
+            name = archive.read(size).decode()
+            path = Path(name)
+            if name.startswith("asset:/") and path.suffix.lower() in {".caf", ".aiff", ".aif", ".wav"}:
+                (resources / path.name).write_bytes(archive.read(length))
+            else:
+                archive.seek(length, 1)
 
 
 def package(args):
@@ -92,6 +110,8 @@ def package(args):
             libraries.append((args.zig_lib.resolve(strict=True), "bridge.dylib"))
         subprocess.run([*command, "--check-imports", entry], check=True)
         subprocess.run([*command, "--compile", entry, "-o", resources / "App.nshbc"], check=True)
+        if manifest.get("capabilities", {}).get("notifications", "capabilities" not in manifest):
+            notification_sounds(resources)
         for source, filename in libraries:
             frameworks.mkdir(exist_ok=True)
             target = frameworks / filename

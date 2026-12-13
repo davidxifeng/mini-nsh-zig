@@ -81,7 +81,7 @@ struct NshQjsRuntime {
     JSClassID signal_class_id;
     JSClassID template_class_id;
     // Borrowed from a provider or captured callback during its synchronous call.
-    JSValue scope, menu_handler, popup_handler, shell_handler, url_scheme;
+    JSValue scope, menu_handler, popup_handler, shell_handler, url_scheme, notifications;
     JSValue storage_api;
     JSValue channel;
     JSValue locale;
@@ -4332,7 +4332,7 @@ NshQjsRuntime* qjs_rt_create(const NshJsHostCallbacks* cbs, void* userdata, size
     for (int i = 0; i < NshInputEventCount; i++) rt->input_events[i] = JS_UNDEFINED;
     rt->host_fields = JS_UNDEFINED;
     rt->mount_scrollbars = JS_UNDEFINED;
-    rt->url_scheme = rt->shell_handler = rt->popup_handler = rt->menu_handler = rt->splitter_handlers = rt->scroll_handlers = rt->scroll_observers = rt->legacy_scroll_handlers = rt->animate_uniforms = rt->animate_layout = rt->animate_style = rt->animated_views = rt->animation_replies = rt->touch_dispatch = rt->pan_factory = rt->component_event_handlers = rt->ready_handlers = rt->layout_handlers = rt->keymap = rt->gpu = rt->canvas_protos = JS_UNDEFINED;
+    rt->notifications = rt->url_scheme = rt->shell_handler = rt->popup_handler = rt->menu_handler = rt->splitter_handlers = rt->scroll_handlers = rt->scroll_observers = rt->legacy_scroll_handlers = rt->animate_uniforms = rt->animate_layout = rt->animate_style = rt->animated_views = rt->animation_replies = rt->touch_dispatch = rt->pan_factory = rt->component_event_handlers = rt->ready_handlers = rt->layout_handlers = rt->keymap = rt->gpu = rt->canvas_protos = JS_UNDEFINED;
     rt->cbs = *cbs;
     rt->userdata = userdata;
 
@@ -4431,6 +4431,7 @@ void qjs_rt_destroy(NshQjsRuntime* rt) {
     JS_FreeValue(rt->ctx, rt->animate_uniforms);
     JS_FreeValue(rt->ctx, rt->animated_views);
     JS_FreeValue(rt->ctx, rt->animation_replies);
+    JS_FreeValue(rt->ctx, rt->notifications);
     JS_FreeValue(rt->ctx, rt->url_scheme);
     JS_FreeValue(rt->ctx, rt->shell_handler);
     JS_FreeValue(rt->ctx, rt->popup_handler);

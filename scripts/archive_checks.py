@@ -42,6 +42,7 @@ def verify_archive(root, data):
                     hosts=web.get("hosts", []), input=web.get("input", False),
                     runtimeOrigin=web.get("runtimeOrigin", False)),
                 windows=windows, application=caps.get("application", False),
+                notifications=caps.get("notifications", False),
                 clipboard=caps.get("clipboard", False), picker=caps.get("picker", False), schemes=schemes,
             )
         if "fs" in caps:

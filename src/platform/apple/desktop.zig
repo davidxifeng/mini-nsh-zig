@@ -15,6 +15,8 @@ export fn nsh_desktop_image(batch: *const core.mount.MountBatch, url: [*]const u
 }
 
 extern fn macos_shell_command(session: *?*anyopaque, surface: *anyopaque, data: [*]const u8, len: usize, ctx: *const Context, answer: Answer, batch: *const core.mount.MountBatch, application: bool) void;
+extern fn macos_notifications_install(session: *?*anyopaque, surface: *anyopaque, ctx: *const Context, answer: Answer) void;
+extern fn macos_notification(session: ?*anyopaque, data: [*]const u8, len: usize, ctx: *const Context, answer: Answer) void;
 extern fn macos_shell_flush(session: *anyopaque) void;
 extern fn macos_shell_close(session: *anyopaque) void;
 extern fn macos_shell_test(session: *?*anyopaque, surface: ?*anyopaque, ctx: *const Context, answer: Answer, data: [*]const u8, len: usize, emit: bool) u8;
@@ -155,6 +157,13 @@ pub const Service = struct {
         // Install the host's mode once per published generation, even if
         // this VM never imports nsh/desktop. Later JS commands take priority.
         if (self.shell == null) {
+            if (self.packaged and !self.private) {
+                const allowed = if (batch.assets) |assets| (assets.desktop == null or assets.desktop.?.value.notifications) else true;
+                if (allowed) if (self.surface) |surface| {
+                    const ctx = Context{ .engine = engine, .generation = batch.generation, .id = 0 };
+                    macos_notifications_install(&self.shell, surface, &ctx, Context.reply);
+                };
+            }
             if (self.surface) |surface| if (batch.assets) |assets| if (assets.quit_mode != null or assets.links != null) {
                 const ctx = Context{ .engine = engine, .generation = batch.generation, .id = 0 };
                 const launch: []const u8 = if (assets.quit_mode) |mode| switch (mode) {
@@ -166,6 +175,10 @@ pub const Service = struct {
         }
         for (batch.commands) |cmd| {
             var ctx = Context{ .engine = engine, .generation = batch.generation, .id = cmd.id };
+            if (cmd.op == .notification) {
+                macos_notification(if (self.packaged and !self.private) self.shell else null, cmd.value.ptr, cmd.value.len, &ctx, Context.reply);
+                continue;
+            }
             if (cmd.op == .dismiss_keyboard or cmd.op == .announce) {
                 if (!self.private) {
                     if (self.surface) |surface| macos_module_action(surface, cmd.op == .announce, cmd.value.ptr, cmd.value.len);

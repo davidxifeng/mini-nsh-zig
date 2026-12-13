@@ -1,6 +1,6 @@
 // A session belongs to one published engine generation. In tests it uses
 // detached controls and has no application delegate or global resources.
-@class NshScene;
+@class NshScene, NshNotifications;
 typedef NS_ENUM(NSUInteger, NshQuitRequest) { NshQuitNone, NshQuitUser, NshQuitSystem };
 @interface NshShell : NSObject <NSApplicationDelegate>
 @property(nonatomic) NshMacRequest context;
@@ -8,6 +8,7 @@ typedef NS_ENUM(NSUInteger, NshQuitRequest) { NshQuitNone, NshQuitUser, NshQuitS
 @property(nonatomic,weak) NSWindow *window;
 @property(nonatomic,weak) id<NSApplicationDelegate> originalDelegate;
 @property(nonatomic,strong) NSMutableSet<NSString *> *listeners;
+@property(nonatomic,strong) NshNotifications *notifications;
 @property(nonatomic,copy) NSString *mode;
 @property(nonatomic) BOOL modeSelected;
 @property(nonatomic) BOOL offscreen, closed, quitting, restarting, finished, hidden, mainClosed;
@@ -181,6 +182,12 @@ static void shell_press_close(NshShell *shell, NSString *reason) {
     return NO;
 }
 
+- (void)notificationPressed:(NSString *)identifier {
+    if (_closed || !identifier.length) return;
+    _sent++;
+    _answer(&_context,3,(const uint8_t *)identifier.UTF8String,[identifier lengthOfBytesUsingEncoding:NSUTF8StringEncoding]);
+}
+
 // Deliver untrusted input through the generation-bound engine queue.
 // The engine validates the URL against that generation's manifest.
 - (BOOL)receiveLink:(NSString *)url {
@@ -287,6 +294,8 @@ static NshShell *ensure_shell(void **owner, NshMacSurface *s, const NshMacReques
     return shell;
 }
 
+#include "notifications.inc"
+
 void macos_shell_command(void **owner, NshMacSurface *s, const uint8_t *bytes, size_t len,
                          const NshMacRequest *ctx, NshMacAnswer answer, const void *batch, bool application) {
     NSDictionary *cmd = alert_json(bytes,len);
@@ -379,6 +388,8 @@ bool macos_relaunch(void) {
 void macos_shell_close(void *owner) {
     NshShell *shell = (__bridge_transfer NshShell *)owner;
     shell.closed = YES;
+    [shell.notifications detach];
+    shell.notifications = nil;
     if (shell.approveSystem) shell.pendingQuit = NshQuitSystem;
     [shell cancelQuitRequest];
     [shell.primary dispose];
@@ -459,6 +470,8 @@ uint8_t macos_shell_test(void **owner, NshMacSurface *s, const NshMacRequest *ct
         else if ([name isEqual:@"quitRequest"]) [shell requestQuit:[test[@"system"] isEqual:@YES]];
         else if ([name isEqual:@"quitTimeout"] && [test[@"serial"] isKindOfClass:NSNumber.class])
             [shell expireQuitRequest:[test[@"serial"] unsignedIntegerValue]];
+        else if ([name isEqual:@"notificationPress"] && [test[@"id"] isKindOfClass:NSString.class])
+            [shell notificationPressed:test[@"id"]];
         else if ([name isEqual:@"openURL"] && [test[@"url"] isKindOfClass:NSString.class])
             [shell receiveLink:test[@"url"]];
         else if ([name isEqual:@"openFiles"] && [test[@"paths"] isKindOfClass:NSArray.class])

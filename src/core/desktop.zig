@@ -20,7 +20,7 @@ pub const QuitMode = enum {
     }
 };
 
-pub const Op = enum(u8) { write_text, write_item, read_text, has_text, read_files, open_url, write_image, has_image, read_image, pick_files, pick_images, alert, app_menu, popup_menu, menu_role, shell, register_shortcut, dismiss_keyboard, announce, module_op, close_alert, menu_locale, pick_save_path, open_path, reveal_path, move_to_trash, login_status, login_set, tray };
+pub const Op = enum(u8) { write_text, write_item, read_text, has_text, read_files, open_url, write_image, has_image, read_image, pick_files, pick_images, alert, app_menu, popup_menu, menu_role, shell, register_shortcut, dismiss_keyboard, announce, module_op, close_alert, menu_locale, pick_save_path, open_path, reveal_path, move_to_trash, login_status, login_set, tray, notification };
 pub const Request = struct {
     id: u64,
     op: Op,
@@ -117,6 +117,7 @@ pub const Rules = struct {
     windows: ?WindowGrant = null,
     application: bool = false,
     clipboard: bool = false,
+    notifications: bool = false,
     picker: bool = false,
     schemes: []const Bytes = &.{},
 
