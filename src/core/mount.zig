@@ -82,6 +82,7 @@ pub const MountItem = union(enum) {
     events: struct {
         id: ops.NodeId,
         mask: ops.EventMask,
+        input_observers: ops.InputObservers = .{},
         scroll_flags: ops.ScrollFlags = .{},
         scroll_config: @import("scroll.zig").Settings = .{},
         track_hover: bool,

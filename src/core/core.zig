@@ -76,6 +76,7 @@ const Node = struct {
     label: []u8 = &.{},
     label_dirty: bool = false,
     selectable: bool = false,
+    input_observers: ops.InputObservers = .{},
     selection_listener: bool = false,
     macos_backdrop: ops.MacBackdrop = .{},
     description_dirty: bool = false,
@@ -2639,6 +2640,7 @@ pub const Core = struct {
                     .mouse_up => node.event_mask.mouse.up = li.enabled,
                     .image_load => node.event_mask.image_load = li.enabled,
                     .file_drop => node.event_mask.file_drop = li.enabled,
+                    inline .key_press, .caret_move => |kind| @field(node.input_observers, @tagName(kind)) = li.enabled,
                     .composition => node.event_mask.input.composition = li.enabled,
                     .read_only => node.event_mask.input.read_only = li.enabled,
                     .paste => node.event_mask.input.paste = li.enabled,
@@ -3747,6 +3749,7 @@ pub const Core = struct {
             try items.append(self.alloc, .{ .events = .{
                 .id = id,
                 .mask = node.event_mask,
+                .input_observers = node.input_observers,
                 .scroll_flags = node.scroll_flags,
                 .scroll_config = if (node.scroll_config) |config| config.ui else .{},
                 .track_hover = track_hover,

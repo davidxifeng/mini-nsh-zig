@@ -96,7 +96,8 @@ static NSDictionary<NSString *, Class> *componentClasses;
 @property (nonatomic, assign) BOOL listenDrop;
 @property (nonatomic, weak) NshHostView *dragTarget;
 @property (nonatomic, strong) NSDictionary *dragOffer;
-@property (nonatomic, assign) uint8_t inputFlags, keyEvents, keyCapture;
+@property (nonatomic, assign) uint16_t inputFlags;
+@property (nonatomic, assign) uint8_t keyEvents, keyCapture;
 @property (nonatomic, strong) NSData *capturedStrokes;
 @property (nonatomic, strong) NSNumber *pasteMaxSize;
 @property (nonatomic, assign) BOOL listenInput;
@@ -913,9 +914,19 @@ static NSDictionary *alert_json(const uint8_t *bytes, size_t len);
 }
 
 - (BOOL)control:(NSControl*)control textView:(NSTextView*)editor doCommandBySelector:(SEL)command {
-    if (command != @selector(insertNewline:) || editor.hasMarkedText || self.disabled) return NO;
+    if (editor.hasMarkedText || self.disabled) return NO;
+    if (command != @selector(insertNewline:)) {
+        if (self.inputFlags & NshObserveKey) {
+            if (command==@selector(deleteBackward:) && !editor.string.length && editor.editable) input_key(self,@"Backspace");
+            if (command==@selector(moveUp:)) input_key(self,@"ArrowUp");
+            if (command==@selector(moveDown:)) input_key(self,@"ArrowDown");
+            if (command==@selector(cancelOperation:)) input_key(self,@"Escape");
+        }
+        return NO;
+    }
     if (editor == self.inputArea && ((!self.keepFocus && !(self.inputFlags & NshBlurSubmit)) ||
         (self.surfacePtr && !self.surfacePtr->offscreen && (NSApp.currentEvent.modifierFlags & (NSEventModifierFlagShift | NSEventModifierFlagOption))))) return NO;
+    input_key(self,@"Enter");
     if (self.listenSubmit && self.surfacePtr && self.surfacePtr->on_input) {
         NSString *value = editor.string ?: @"";
         self.surfacePtr->on_input(self.surfacePtr->userdata, self.nodeId, value.UTF8String,
@@ -2359,7 +2370,7 @@ void macos_view_set_events(
     uint8_t listen_context,
     uint8_t listen_mouse,
     uint8_t file_drop,
-    uint8_t input_flags,
+    uint16_t input_flags,
     uint8_t listen_input,
     uint8_t submit,
     uint8_t keep_focus,

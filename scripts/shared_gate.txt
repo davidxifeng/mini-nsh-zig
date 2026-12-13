@@ -82,6 +82,7 @@ core/module-url
 core/web-available
 core/web-evaluate
 core/web-load
+events/events-composition
 events/events-context-menu
 events/events-held-drag
 events/events-keyboard

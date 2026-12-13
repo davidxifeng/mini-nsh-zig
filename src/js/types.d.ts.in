@@ -1007,7 +1007,11 @@ declare module "nsh" {
     uris: string[];
   }
   export interface IOSInputProps { inputAccessoryViewID?: string }
+  export interface CaretEvent { bounds: Measurement["bounds"]; pageBounds: Measurement["bounds"] }
   export interface InputProps extends CommonProps<InputStyle, InputRef> {
+    onKeyPress?: (event:{key:string})=>void;
+    onSelectionChange?: (event:{start:number;end:number})=>void;
+    onCaretMove?: (event:CaretEvent)=>void;
     ios?: IOSInputProps;
     scrollbar?: boolean | import("nsh/base").ScrollbarTheme;
     multiline?: boolean;

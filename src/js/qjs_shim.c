@@ -2250,6 +2250,10 @@ static void apply_rt_prop(JSContext* ctx, NshQjsRuntime* rt, uint32_t id, const 
         char json[64];
         int len = snprintf(json,sizeof(json),"{\"pasteMaxSize\":%.0f}", n >= 0 && n <= 9007199254740991.0 ? floor(n) : -1);
         nsh_editor_update(rt->userdata, id, false, json, len);
+    } else if (!strcmp(name,"onKeyPress") || !strcmp(name,"onCaretMove")) {
+        bool caret=name[2]=='C';
+        rt->cbs.listen(rt->userdata,id,caret ? 44 : 43,
+            bind_indexed(ctx,&rt->input_events[(caret ? NshCaretMove : NshKeyPress)-NshFileEnter],id,val));
     } else if (!strcmp(name, "onCompositionChange")) {
         rt->cbs.listen(rt->userdata, id, 12, bind_indexed(ctx, &rt->input_events[NshComposition - NshFileEnter], id, val));
     } else if (!strcmp(name, "readonly")) {

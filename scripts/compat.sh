@@ -1087,6 +1087,9 @@ run_case tests/compat/InputScrollbar.tsx --viewport 320x320 --expect-frame 'labe
   --press-id reset --expect-no-id label:Notes --editor 'notes {"scroller":true}' \
   --press-id install --touch 'start 294 10' --touch end --editor 'notes {"scrollEdge":"top"}' \
   --press-id shrink --expect-style 'label:Notes pointerEvents none'
+run_case tests/compat/EditingEvents.tsx --editor 'notes {"insert":"a🦊"}' \
+  --expect-text 'keys a🦊' --expect-text 'range 3-3' --expect-text 'caret true' \
+  --editor 'notes {"return":true}' --expect-text 'keys a🦊Enter' --expect-text 'range 4-4'
 run_case tests/compat/InputArea.tsx --editor 'notes {"multiline":true,"autoCorrect":false}' \
   --expect-text "single lines 1 sends 0" --editor 'notes {"insert":"A sentence that wraps in this box."}' \
   --expect-text "wrapped lines 1 sends 0" --press-id wide --expect-text "single lines 1 sends 0" \

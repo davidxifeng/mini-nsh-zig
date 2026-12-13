@@ -710,9 +710,16 @@ pub const Plan = struct {
                 while (chars.nextCodepointSlice()) |ch| {
                     const input = eng.core.getNode(target) orelse return error.TestTargetMissing;
                     if (input.tag != .input) return error.ExpectedInput;
+                    if (input.event_mask.input.read_only) return error.ReadOnlyInput;
+                    const selected = input.selection_listener;
                     const value = try std.mem.concat(eng.alloc, u8, &.{ input.input_value, ch });
                     defer eng.alloc.free(value);
+                    if (input.input_observers.key_press) try inputPayload(eng, target, .key_press, .{ .key = ch });
                     try editInput(eng, .{ .fill_id = value }, target, selector, value);
+                    if (selected) if (eng.core.getNode(target)) |current| {
+                        const end = try std.unicode.calcUtf16LeLen(current.input_value);
+                        try inputPayload(eng, target, .selection_change, .{ .start = end, .end = end });
+                    };
                     if (runtime) |rt| try rt.checkCallbacks();
                 }
                 continue;
@@ -1483,6 +1490,8 @@ const ViewEvent = enum {
     onChange,
     onSubmit,
     onCompositionChange,
+    onKeyPress,
+    onCaretMove,
     onPaste,
     onLongPress,
     onPressDown,
@@ -1511,6 +1520,8 @@ const ViewEvent = enum {
             .onPress => mask.press,
             .onAccessibilityAction => node.actions.ax_action,
             .onSelectionChange => node.selection_listener,
+            .onKeyPress => node.input_observers.key_press,
+            .onCaretMove => node.input_observers.caret_move,
             .onCompositionChange => mask.input.composition,
             .onPaste => mask.input.paste,
             .onChange => mask.input_change,
@@ -1593,8 +1604,20 @@ const ViewEvent = enum {
                     _ = try eng.stepEvent(.{ .input_change = .{ .id = id, .action = .submit, .text = parsed.value.text } });
                 }
             },
-            .onSelectionChange, .onCompositionChange, .onPaste => {
+            .onCaretMove => {
+                const bounds = struct { origin: Point = .{}, size: struct { width: f32 = 0, height: f32 = 0 } = .{} };
+                const parsed = try std.json.parseFromSlice(bounds, eng.alloc, data, .{});
+                defer parsed.deinit();
+                var frame: [6]f32 = undefined;
+                if (!eng.core.measureFrame(id, &frame)) return error.MissingFrame;
+                var page = parsed.value;
+                page.origin.x += frame[4];
+                page.origin.y += frame[5];
+                try inputPayload(eng, id, .caret_move, .{ .bounds = parsed.value, .pageBounds = page });
+            },
+            .onKeyPress, .onSelectionChange, .onCompositionChange, .onPaste => {
                 const action: ops.InputAction = switch (self) {
+                    .onKeyPress => .key_press,
                     .onCompositionChange => .composition,
                     .onPaste => .paste,
                     else => .selection_change,
@@ -1947,6 +1970,12 @@ fn inputTarget(tree: *const core.Core, selector: []const u8) !ops.NodeId {
     const key = if (quoted) try std.mem.concat(tree.alloc, u8, &.{ "label:", selector[7 .. selector.len - 1] }) else selector;
     defer if (quoted) tree.alloc.free(key);
     return try findTarget(tree, key, false, .input) orelse error.TestTargetMissing;
+}
+
+fn inputPayload(eng: *core.engine.Engine, id: ops.NodeId, action: ops.InputAction, payload: anytype) !void {
+    const json = try std.json.Stringify.valueAlloc(eng.alloc, payload, .{});
+    defer eng.alloc.free(json);
+    _ = try eng.stepEvent(.{ .input_change = .{ .id = id, .action = action, .text = json } });
 }
 
 fn editInput(eng: *core.engine.Engine, step: Step, id: ops.NodeId, selector: []const u8, value: []const u8) !void {

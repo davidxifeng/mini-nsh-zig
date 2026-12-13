@@ -191,6 +191,8 @@ def translate(step):
         if value != "click":
             event["frame"] = list(map(int, value.split()[1:]))
         return "--desktop-event", json.dumps(event)
+    if op == "key" and (typed := re.fullmatch(r"id:(\S+) (Backspace|Enter|Escape|ArrowUp|ArrowDown)", value)):
+        return "--view-event", "\t".join((typed[1], "onKeyPress", json.dumps({"key": typed[2]})))
     if op == "key" and value:
         return "--key", value
     if op == "wait" and value.isdigit():

@@ -7,9 +7,77 @@ static void report_input_size(NshHostView *host);
 @property(nonatomic) NSUInteger changingMark;
 @property(nonatomic, copy) NSString *lastMark, *pendingValue, *beforeMark;
 @property(nonatomic) NSUInteger markStart;
+@property(nonatomic) NSRange reportedSelection;
+@property(nonatomic) NSRect reportedCaret, reportedPageCaret;
+@property(nonatomic) BOOL reportingCaret, applyingLimit;
+- (void)reportInputSelection;
 @end
 
+static NSDictionary *input_bounds(NSRect rect) {
+    return @{@"origin":@{@"x":@(NSMinX(rect)),@"y":@(NSMinY(rect))},
+        @"size":@{@"width":@(NSWidth(rect)),@"height":@(NSHeight(rect))}};
+}
+
+static void input_key(NshHostView *v,NSString *text) {
+    if (v.inputFlags & NshObserveKey)
+        send_input_event(v,NshKeyPress,@{@"key":text});
+}
+
 @implementation NshFieldEditor
+- (void)reportInputSelection {
+    NshHostView *v=self.host;
+    if ((!v.listenSelection && !(v.inputFlags & NshObserveCaret)) ||
+        v.updatingInputFromCore || !v.surfacePtr || self.reportingCaret) return;
+    BOOL offscreen=v.surfacePtr->offscreen;
+    if (!offscreen && self.window.firstResponder!=self) return;
+    NSRange range=self.selectedRange;
+    if (range.location==NSNotFound || NSMaxRange(range)>self.string.length) return;
+    if (v.listenSelection && !NSEqualRanges(range,_reportedSelection)) {
+        _reportedSelection=range;
+        send_input_event(v,NshSelectionChange,@{@"start":@(range.location),@"end":@(NSMaxRange(range))});
+    }
+    if (!(v.inputFlags & NshObserveCaret) || !self.window || (offscreen && self!=v.inputArea)) return;
+    _reportingCaret=YES;
+    NSRect screen=[self firstRectForCharacterRange:NSMakeRange(NSMaxRange(range),0) actualRange:NULL];
+    _reportingCaret=NO;
+    if (NSHeight(screen)<=0) return;
+    NSRect window=[self.window convertRectFromScreen:screen];
+    NSRect bounds=[v convertRect:window fromView:nil], page=[drop_root(v) convertRect:window fromView:nil];
+    if (NSEqualRects(bounds,_reportedCaret) && NSEqualRects(page,_reportedPageCaret)) return;
+    _reportedCaret=bounds;
+    _reportedPageCaret=page;
+    send_input_event(v,NshCaretMove,@{@"bounds":input_bounds(bounds),@"pageBounds":input_bounds(page)});
+}
+- (void)setSelectedRange:(NSRange)range affinity:(NSSelectionAffinity)affinity stillSelecting:(BOOL)flag {
+    [super setSelectedRange:range affinity:affinity stillSelecting:flag];
+    if (!flag && !_changingMark) [self reportInputSelection];
+}
+- (BOOL)shouldChangeTextInRange:(NSRange)range replacementString:(NSString *)replacement {
+    NshHostView *v=self.host;
+    if (!_applyingLimit && replacement && v && !v.updatingInputFromCore && NSMaxRange(range)<=self.string.length) {
+        if (!replacement.length && range.length) input_key(v,@"Backspace");
+        if (replacement.length) {
+            NSString *fit=replacement;
+            if (!v.inputArea && [replacement rangeOfCharacterFromSet:NSCharacterSet.newlineCharacterSet].location!=NSNotFound)
+                fit=[[[fit stringByReplacingOccurrencesOfString:@"\r\n" withString:@" "] stringByReplacingOccurrencesOfString:@"\n" withString:@" "] stringByReplacingOccurrencesOfString:@"\r" withString:@" "];
+            if (v.maxLength && !_changingMark && !self.hasMarkedText) {
+                NSUInteger rest=self.string.length-range.length, room=v.maxLength>rest ? v.maxLength-rest : 0;
+                if (fit.length>room) {
+                    if (room && CFStringIsSurrogateHighCharacter([fit characterAtIndex:room-1])) --room;
+                    fit=[fit substringToIndex:room];
+                }
+            }
+            if (fit.length) input_key(v,[fit isEqual:@"\n"] || [fit isEqual:@"\r"] ? @"Enter" : fit);
+            if (fit!=replacement) {
+                _applyingLimit=YES;
+                if (fit.length) [self insertText:fit replacementRange:range];
+                _applyingLimit=NO;
+                return NO;
+            }
+        }
+    }
+    return [super shouldChangeTextInRange:range replacementString:replacement];
+}
 - (BOOL)becomeFirstResponder {
     if (![super becomeFirstResponder]) return NO;
     if (self.host.inputArea == self) [self.host controlTextDidBeginEditing:nil];
@@ -57,6 +125,7 @@ static void report_input_size(NshHostView *host);
     }
     self.pendingValue = nil;
     self.beforeMark = nil;
+    [self reportInputSelection];
     if (hadMark && (v.inputFlags & NshObserveComposition))
         send_input_event(v,NshComposition,@{@"composing":@NO,@"text":@""});
 }
@@ -255,7 +324,10 @@ static void report_input_scroll(NshHostView *v) {
 - (void)reflectScrolledClipView:(NSClipView *)clip {
     [super reflectScrolledClipView:clip];
     NshFieldEditor *area = self.documentView;
-    if (area && area.host.inputArea == area) report_input_scroll(area.host);
+    if (area && area.host.inputArea == area) {
+        report_input_scroll(area.host);
+        if (area.host.inputFlags & NshObserveCaret) [area reportInputSelection];
+    }
 }
 @end
 
@@ -316,6 +388,7 @@ static void layout_input(NshHostView *v) {
         v.textField.frame = NSMakeRect(pad.left,pad.top+MAX(0,(h-fieldHeight)*0.5),w,fieldHeight);
     }
     queue_input_layout(v);
+    if (v.inputFlags & NshObserveCaret) [field_editor(v) reportInputSelection];
 }
 
 static NSScrollView *new_input_area(NSRect bounds) {
