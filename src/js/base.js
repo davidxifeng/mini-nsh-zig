@@ -2,7 +2,7 @@
 // Bind only host properties a control actually uses. Never spread children
 // into the view or read their getters twice.
 import { token as themeToken, computed, untracked, windowSize, ROOT_ID, createView, createText, effect, context, signal, cleanup, batch, keymap, createAnimatedValue, reduceMotion } from "nsh";
-import { bindProp, element, prop, insert, slider, each, cond, popup, popupInfo, menuMove, menuTypeahead, resizePanels, splitter, showAlert, scrollbars } from "nsh:rt";
+import { flattenStyle, bindProp, element, prop, insert, slider, each, cond, popup, popupInfo, menuMove, menuTypeahead, resizePanels, splitter, showAlert, scrollbars } from "nsh:rt";
 
 function forward(node, props, key) {
   const d = Object.getOwnPropertyDescriptor(props, key);
@@ -86,7 +86,7 @@ function makeBar(props,kind) {
   const axis=outer?outer.axis:kind==="toolbar"?props.axis??"horizontal":null;
   const bar={axis,disabled:()=>!!(props.disabled||outer?.disabled())};
   const horizontal=axis==="horizontal" && kind!=="toggles";
-  const node=root(props,null,horizontal?()=>({flexDirection:"row",...props.style}):null);
+  const node=root(props,null,horizontal?()=>({flexDirection:"row",...flattenStyle(props.style)}):null);
   const group=kind==="group"||outer;
   prop(node,"role",group?"group":"toolbar");
   if (!group) prop(node,"__choice",kind==="toolbar"?(horizontal?33:34):
@@ -118,7 +118,7 @@ export function Button(props) {
   const selected = () => !props.disabled && !!props.selected;
   const classes = () => project(__nsh_classes(props), "selected:", selected());
   const override = "selectedStyle" in props ? () => selected()
-    ? {...props.style, ...props.selectedStyle} : props.style : null;
+    ? {...flattenStyle(props.style), ...flattenStyle(props.selectedStyle)} : props.style : null;
   const state = "selected" in props || "busy" in props || "expanded" in props || "hasPopup" in props
     ? () => ({selected:props.selected, busy:props.busy, expanded:props.expanded,
                hasPopup:props.hasPopup, ...props.accessibilityState}) : null;
@@ -209,7 +209,7 @@ function part(parent, classes, style) {
 // Static tables are semantic views. Row groups lay out vertically and
 // obtain their accessible name independently of caption content.
 function tablePart(props, role) {
-  const node = root(props, null, role === "row" ? () => ({flexDirection:"row", ...props.style}) : null);
+  const node = root(props, null, role === "row" ? () => ({flexDirection:"row", ...flattenStyle(props.style)}) : null);
   if (role) prop(node,"role",role);
   if ("onPress" in props) forward(node, props, "onPress");
   content(node, props.children);
@@ -234,7 +234,7 @@ export function Switch(props) {
   // A disabled switch still reports its value, even when checked styles
   // give way to disabled styles.
   const node = root(props, classes("class"), "checkedStyle" in props ?
-    () => checked() ? {...props.style, ...props.checkedStyle} : props.style : null,
+    () => checked() ? {...flattenStyle(props.style), ...flattenStyle(props.checkedStyle)} : props.style : null,
     () => ({...props.accessibilityState, checked: !!props.checked}));
   if (!("role" in props)) prop(node, "role", "switch");
   prop(node, "onPress", () => {
@@ -314,7 +314,7 @@ function option(props, tab) {
   const active = () => !props.disabled && !!props[key];
   const classes = () => project(__nsh_classes(props), key + ":", active());
   const node = root(props, classes, state in props ? () =>
-    active() ? {...props.style, ...props[state]} : props.style : null);
+    active() ? {...flattenStyle(props.style), ...flattenStyle(props[state])} : props.style : null);
   bindProp(node, "__choice", () => (tab ? 4 : 10) + (props[key] ? 1 : 0));
   prop(node, "onPress", event => {
     if (props.disabled) return;
@@ -405,7 +405,7 @@ export function ResizablePanel(props) {
   const group = panels();
   if (!group) throw TypeError("ResizablePanel requires a ResizablePanelGroup");
   const style = signal({minWidth:0,minHeight:0});
-  const node = root(props, null, () => ({...props.style,...style()}));
+  const node = root(props, null, () => ({...flattenStyle(props.style),...style()}));
   const entry = {props, style, frame:signal(null)};
   prop(node, "onLayout", e => {
     entry.frame.set(e.bounds);
@@ -602,7 +602,7 @@ function panelGroup(props) {
 export function ResizablePanelGroup(props) {
   const group = panelGroup(props);
   const node = root(props,null,() => ({width:"100%",height:"100%",gap:1,
-    flexDirection:props.axis === "vertical" ? "column" : "row",...props.style}));
+    flexDirection:props.axis === "vertical" ? "column" : "row",...flattenStyle(props.style)}));
   content(node, panels.Provider({value:group,get children() { return props.children; }}));
   group.mount(node);
   return node;
@@ -645,8 +645,9 @@ export function Dialog(props) {
     const popup = root(props);
     const animation = props.animation ?? "slide";
     const backdrop = "backdropClass" in props || "backdropStyle" in props;
-    const slidePanel = animation==="slide" && backdrop && !reduceMotion() && props.style?.translate==null &&
-      !props.style?.transform?.some(t=>"translateY" in t);
+    const canSlide = animation==="slide" && backdrop && !reduceMotion();
+    const panelStyle = canSlide && flattenStyle(props.style);
+    const slidePanel = canSlide && panelStyle?.translate==null && !panelStyle?.transform?.some(t=>"translateY" in t);
     // A presenting host delivers its own lifecycle notifications. Offscreen
     // mounts and desktop layers synthesize them from layout and completion.
     let live = true, opened = false, closed = false, presented = false;
@@ -693,7 +694,10 @@ export function Dialog(props) {
       const value = createAnimatedValue(slide ? distance : 0);
       if (slidePanel) {
         prop(layer,"style",{opacity:value.mul(-1/distance).add(1)});
-        bindProp(popup,"style",()=>({...props.style,transform:[...(props.style?.transform??[]),{translateY:value}]}));
+        bindProp(popup,"style",()=>{
+          const style=flattenStyle(props.style);
+          return {...style,transform:[...(style?.transform??[]),{translateY:value}]};
+        });
       } else prop(layer, "style", slide ? {transform:[{translateY:value}]} : {opacity:value});
       value.timing(slide ? 0 : 1, slidePanel ? {duration:320,easing:[0.2,0.8,0.2,1]} : {duration:180, easing:"easeOut"})
         .then(result => { if (result.finished) appeared(); });
@@ -1009,7 +1013,7 @@ export function __tooltip(host,read,control) {
       get popupClass() { return props.class; },
       get popupStyle() {
         return label ? {backgroundColor:"#242427f5",borderRadius:5,paddingVertical:4,paddingHorizontal:7,
-          maxWidth:320,pointerEvents:"none"} : {...props.style,pointerEvents:"none"};
+          maxWidth:320,pointerEvents:"none"} : {...flattenStyle(props.style),pointerEvents:"none"};
       },
       popupStartingClass: instant ? undefined : props.startingClass,
       popupStartingStyle: instant ? undefined : props.startingStyle,
@@ -1284,7 +1288,7 @@ export function MenuItem(props) {
   const classes = value => project(project(project(value,"data-destructive:",props.destructive),
     "checked:",props.checked),"disabled:",props.disabled);
   const node = root(props, () => classes(__nsh_classes(props)),
-    "checkedStyle" in props ? () => props.checked ? {...props.style,...props.checkedStyle} : props.style : null);
+    "checkedStyle" in props ? () => props.checked ? {...flattenStyle(props.style),...flattenStyle(props.checkedStyle)} : props.style : null);
   bindProp(node,"__choice",() => {
     if (props.role === "menuitemradio") return props.checked ? 17 : 16;
     if (props.checked != null || props.role === "menuitemcheckbox") return props.checked ? 15 : 14;
@@ -1414,7 +1418,7 @@ export function Scrollbar(props) {
     else fade.set(to);
   });
   const takes = () => range() > 0 && (props.mode === "hover" || visible());
-  const node = root(props,() => "group " + __nsh_classes(props),() => ({overflow:"hidden",...props.style,
+  const node = root(props,() => "group " + __nsh_classes(props),() => ({overflow:"hidden",...flattenStyle(props.style),
     pointerEvents:takes() ? "auto" : "none"
   }));
   const width = signal(0), overThumb = signal(false);
@@ -1537,7 +1541,7 @@ function hostControl(node, fields, events) {
 const dismissPage = context(null);
 export function NavStack(props) {
   const node = root(props,null,() => {
-    const style = props.style;
+    const style = flattenStyle(props.style);
     return style?.height != null ? style : {flex:1,...style};
   });
   const entries = () => navEntries.get(props.state)();
@@ -1586,7 +1590,7 @@ function headerColors(props) {
 export function NavPage(props) {
   const slots = ["headerLeft","headerTitle","headerRight"].filter(key => key in props);
   const split = slots.length || "header" in props;
-  const node = root(props,null,() => split ? {flex:1} : {flex:1,...props.style});
+  const node = root(props,null,() => split ? {flex:1} : {flex:1,...flattenStyle(props.style)});
   const dismiss = dismissPage();
   const options = computed(() => {
     const result = {};
@@ -1617,7 +1621,7 @@ export function NavPage(props) {
   }
   if (split) {
     const body = createView();
-    bindProp(body,"style",() => ({flex:1,...props.style}));
+    bindProp(body,"style",() => ({flex:1,...flattenStyle(props.style)}));
     content(body,props.children);
     insert(node,body);
   } else content(node,props.children);

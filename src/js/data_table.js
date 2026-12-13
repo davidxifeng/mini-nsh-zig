@@ -206,7 +206,7 @@ export function DataTable(props) {
   }};
   const node=root(Object.defineProperties({},host),
     ()=>[__nsh_classes(props),props.classes?.root].join(" "),
-    ()=>({overflow:"hidden",...props.style,...props.styles?.root}));
+    ()=>({overflow:"hidden",...flattenStyle(props.style),...props.styles?.root}));
   cleanup(()=>{live=false; vertical=horizontal=null;});
   prop(node,"role","grid");
   prop(node,"focusable",true);

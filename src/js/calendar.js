@@ -114,7 +114,7 @@ export function TimeField(props) {
   const host=Object.getOwnPropertyDescriptors(props);
   delete host.accessibilityLabel;
   delete host.accessibilityDescribedBy;
-  const node=root(Object.defineProperties({},host),null,()=>({flexDirection:"row",...props.style}));
+  const node=root(Object.defineProperties({},host),null,()=>({flexDirection:"row",...flattenStyle(props.style)}));
   timeSegments(node,props);
   return node;
 }

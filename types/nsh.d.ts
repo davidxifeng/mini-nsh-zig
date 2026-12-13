@@ -436,6 +436,7 @@ declare module "nsh" {
   export type Dim = number | "auto" | `${number}%`;
   export type Color = string | number;
 
+  export type StyleProp<T = Style> = T | false | null | undefined | readonly StyleProp<T>[];
   export interface StateStyle {
     color?: Color;
     backgroundColor?: Color;
@@ -554,10 +555,10 @@ declare module "nsh" {
     fontWeight?: "normal" | "bold" | `${number}`;
     hoverBg?: Color;
     activeBg?: Color;
-    hoverStyle?: StateStyle;
-    activeStyle?: StateStyle;
-    focusStyle?: StateStyle;
-    disabledStyle?: StateStyle;
+    hoverStyle?: StyleProp<StateStyle>;
+    activeStyle?: StyleProp<StateStyle>;
+    focusStyle?: StyleProp<StateStyle>;
+    disabledStyle?: StyleProp<StateStyle>;
   }
 
   export interface Signal<T> {
@@ -812,18 +813,18 @@ declare module "nsh" {
     class?: string;
     className?: string;
     classList?: Record<string, boolean | null | undefined>;
-    style?: S;
-    hoverStyle?: StateStyle;
-    activeStyle?: StateStyle;
-    focusStyle?: StateStyle;
-    disabledStyle?: StateStyle;
-    selectedStyle?: StateStyle;
-    checkedStyle?: StateStyle;
-    indeterminateStyle?: StateStyle;
-    expandedStyle?: StateStyle;
-    pressedStyle?: StateStyle;
-    focusWithinStyle?: StateStyle;
-    focusVisibleStyle?: StateStyle;
+    style?: StyleProp<S>;
+    hoverStyle?: StyleProp<StateStyle>;
+    activeStyle?: StyleProp<StateStyle>;
+    focusStyle?: StyleProp<StateStyle>;
+    disabledStyle?: StyleProp<StateStyle>;
+    selectedStyle?: StyleProp<StateStyle>;
+    checkedStyle?: StyleProp<StateStyle>;
+    indeterminateStyle?: StyleProp<StateStyle>;
+    expandedStyle?: StyleProp<StateStyle>;
+    pressedStyle?: StyleProp<StateStyle>;
+    focusWithinStyle?: StyleProp<StateStyle>;
+    focusVisibleStyle?: StyleProp<StateStyle>;
     disabled?: boolean;
     onFileDragEnter?: (event: FileDragEvent) => void;
     onFileDragLeave?: () => void;
@@ -1037,7 +1038,7 @@ declare module "nsh" {
     minimumZoomScale?: number;
     maximumZoomScale?: number;
     zoomScale?: number;
-    contentStyle?: ViewStyle;
+    contentStyle?: StyleProp<ViewStyle>;
     contentClass?: string;
     onScroll?: Handler;
   }
@@ -1141,7 +1142,7 @@ declare module "nsh" {
     { of: Source; each?: never } | { each: Source; of?: never }
   ) & {
     scrollbar?: boolean | import("nsh/base").ScrollbarTheme;
-    contentStyle?: ListContentStyle;
+    contentStyle?: StyleProp<ListContentStyle>;
     contentClass?: string;
     header?: ListSlot;
     footer?: ListSlot;
@@ -1370,7 +1371,7 @@ declare module "nsh" {
   export function setInputPlaceholder(id: NodeId, placeholder: string): void;
   export function setInputMaxLength(id: NodeId, length: number): void;
   export function setDisabled(id: NodeId, disabled: boolean): void;
-  export function setStyle(id: NodeId, style: Style): void;
+  export function setStyle(id: NodeId, style: StyleProp): void;
   export function setClass(id: NodeId, classes: string): void;
   export function onPress(id: NodeId, handler: () => void): void;
   export function onInputChange(id: NodeId, handler: (value: string) => void): void;

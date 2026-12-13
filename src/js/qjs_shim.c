@@ -749,9 +749,71 @@ static void parse_outline(JSContext *ctx, JSValue obj, NshOutline *out) {
     JS_FreeValue(ctx,style);
 }
 
+// NSH protocol::style_entries. Only lists need a merge table. Use atom keys
+// and an object without a prototype so "__proto__" is a normal declaration.
+static int style_entries(JSContext *ctx, JSValue out, JSValue value, unsigned depth, int64_t *left) {
+    if (!JS_IsObject(value)) return 0;
+    if (JS_IsArray(value)) {
+        if (depth > 64) {
+            JS_ThrowTypeError(ctx,"nsh: styles nested too deeply");
+            return -1;
+        }
+        int64_t len;
+        if (JS_GetLength(ctx,value,&len) < 0) return -1;
+        if (len < 0 || len > *left) {
+            JS_ThrowRangeError(ctx,"nsh: too many style array items");
+            return -1;
+        }
+        *left -= len;
+        for (uint32_t i=0;i<len;i++) {
+            JSValue v = JS_GetPropertyUint32(ctx,value,i);
+            if (JS_IsException(v)) return -1;
+            int result = style_entries(ctx,out,v,depth+1,left);
+            JS_FreeValue(ctx,v);
+            if (result < 0) return -1;
+        }
+        return 0;
+    }
+    JSPropertyEnum *names;
+    uint32_t count;
+    if (JS_GetOwnPropertyNames(ctx,&names,&count,value,JS_GPN_STRING_MASK|JS_GPN_ENUM_ONLY) < 0) return -1;
+    int result = 0;
+    for (uint32_t i=0;i<count;i++) {
+        JSAtom key = names[i].atom;
+        JSValue v = JS_GetProperty(ctx,value,key);
+        if (JS_IsException(v) || JS_DefinePropertyValue(ctx,out,key,v,JS_PROP_C_W_E|JS_PROP_THROW) < 0) {
+            result = -1;
+            break;
+        }
+    }
+    JS_FreePropertyEnum(ctx,names,count);
+    return result;
+}
+
+static JSValue style_object(JSContext *ctx, JSValue value) {
+    if (!JS_IsArray(value)) return JS_DupValue(ctx,value);
+    JSValue out = JS_NewObjectProto(ctx,JS_NULL);
+    int64_t left = 1 << 20;
+    if (!JS_IsException(out) && style_entries(ctx,out,value,0,&left) < 0) {
+        JS_FreeValue(ctx,out);
+        return JS_EXCEPTION;
+    }
+    return out;
+}
+
+static JSValue js_flatten_style(JSContext *ctx, JSValue self, int argc, JSValue *argv) {
+    return argc ? style_object(ctx,argv[0]) : JS_UNDEFINED;
+}
+
 static void parse_state_style_obj(JSContext* ctx, JSValue obj, NshJsStateStyle* st) {
     memset(st, 0, sizeof(*st));
     if (!JS_IsObject(obj)) return;
+    if (JS_IsArray(obj)) {
+        JSValue merged = style_object(ctx,obj);
+        if (!JS_IsException(merged)) parse_state_style_obj(ctx,merged,st);
+        JS_FreeValue(ctx,merged);
+        return;
+    }
     st->present = 1;
     {
         JSValue v = JS_GetPropertyStr(ctx, obj, "color");
@@ -1341,18 +1403,30 @@ extern bool nsh_scroll_config(void*,uint32_t,uint8_t,float,uint32_t);
 extern bool nsh_scroll_zoom(void*,uint32_t,uint8_t,float,float,float,bool);
 static void bind_animated_style(NshQjsRuntime *, uint32_t, JSValue);
 
-static JSValue js_set_style(JSContext* ctx, JSValue this_val, int argc, JSValue* argv) {
-    NshQjsRuntime* rt = get_rt(ctx);
-    uint32_t id = 0;
-    if (argc < 2 || JS_ToUint32(ctx, &id, argv[0])) return JS_EXCEPTION;
+extern void nsh_list_content(void *, uint32_t, const NshJsStyle *, const char *, size_t);
+static void apply_style(JSContext *ctx, NshQjsRuntime *rt, uint32_t id, JSValue value, bool patch, bool content) {
+    JSValue obj = style_object(ctx,value);
+    if (JS_IsException(obj)) return;
     NshJsStyle st;
-    parse_style_obj(ctx, argv[1], &st);
-    st.patch = 1;
-    bind_animated_style(rt, id, argv[1]);
-    rt->cbs.set_style(rt->userdata, id, &st);
+    parse_style_obj(ctx,obj,&st);
+    st.patch = patch;
+    if (!JS_HasException(ctx)) {
+        if (content) nsh_list_content(rt->userdata,id,&st,"",0);
+        else {
+            bind_animated_style(rt,id,obj);
+            rt->cbs.set_style(rt->userdata,id,&st);
+        }
+    }
     js_free(ctx,st.shadows);
     js_free(ctx,st.gradients);
-    return JS_UNDEFINED;
+    JS_FreeValue(ctx,obj);
+}
+
+static JSValue js_set_style(JSContext* ctx, JSValue this_val, int argc, JSValue* argv) {
+    uint32_t id;
+    if (argc < 2 || JS_ToUint32(ctx,&id,argv[0])) return JS_EXCEPTION;
+    apply_style(ctx,get_rt(ctx),id,argv[1],true,false);
+    return JS_HasException(ctx) ? JS_EXCEPTION : JS_UNDEFINED;
 }
 
 static JSValue js_set_class(JSContext* ctx, JSValue this_val, int argc, JSValue* argv) {
@@ -1865,7 +1939,6 @@ extern void nsh_macos_backdrop(void *,uint32_t,uint8_t,uint8_t,uint8_t);
 extern void nsh_window_parts(void *, uint32_t, uint8_t);
 extern void nsh_list_alignment(void *, uint32_t, bool);
 extern void nsh_list_follow(void *, uint32_t, float, bool);
-extern void nsh_list_content(void *, uint32_t, const NshJsStyle *, const char *, size_t);
 extern void nsh_choice(void *, uint32_t, int);
 #include "qjs_touch.inc"
 
@@ -2040,18 +2113,9 @@ static void apply_rt_prop(JSContext* ctx, NshQjsRuntime* rt, uint32_t id, const 
         nsh_list_content(rt->userdata, id, NULL, s ? s : "", len);
         if (s) JS_FreeCString(ctx, s);
     } else if (!strcmp(name, "contentStyle")) {
-        NshJsStyle st;
-        parse_style_obj(ctx, val, &st);
-        nsh_list_content(rt->userdata, id, &st, "", 0);
-        js_free(ctx,st.shadows);
-        js_free(ctx,st.gradients);
-    } else if (strcmp(name, "style") == 0) {
-        NshJsStyle st;
-        parse_style_obj(ctx, val, &st);
-        bind_animated_style(rt, id, val);
-        rt->cbs.set_style(rt->userdata, id, &st);
-        js_free(ctx,st.shadows);
-        js_free(ctx,st.gradients);
+        apply_style(ctx,rt,id,val,false,true);
+    } else if (!strcmp(name, "style")) {
+        apply_style(ctx,rt,id,val,false,false);
     } else if (!strcmp(name, "accessibilityLabel") || !strcmp(name, "accessibilityDescription") ||
                !strcmp(name, "accessibilityHint") || !strcmp(name, "__choiceValue")) {
         size_t len = 0;
@@ -2077,7 +2141,7 @@ static void apply_rt_prop(JSContext* ctx, NshQjsRuntime* rt, uint32_t id, const 
     } else if ((slot = state_slot(name)) >= 0) {
         NshJsStateStyle ss;
         parse_state_style_obj(ctx, val, &ss);
-        rt->cbs.set_state_style(rt->userdata, id, (uint8_t)slot, &ss);
+        if (!JS_HasException(ctx)) rt->cbs.set_state_style(rt->userdata, id, (uint8_t)slot, &ss);
     } else if (strcmp(name, "disabled") == 0) {
         int b = JS_ToBool(ctx, val);
         rt->cbs.set_disabled(rt->userdata, id, b > 0 ? 1 : 0);
@@ -2548,7 +2612,7 @@ static JSValue js_rt_prop(JSContext* ctx, JSValue this_val, int argc, JSValue* a
     }
     apply_rt_prop(ctx, rt, id, name, argv[2]);
     JS_FreeCString(ctx, name);
-    return JS_UNDEFINED;
+    return JS_HasException(ctx) ? JS_EXCEPTION : JS_UNDEFINED;
 }
 
 static JSValue js_rt_bind_prop_cb(JSContext* ctx, JSValue this_val, int argc, JSValue* argv, int magic, JSValue* func_data) {
@@ -2566,7 +2630,7 @@ static JSValue js_rt_bind_prop_cb(JSContext* ctx, JSValue this_val, int argc, JS
     apply_rt_prop(ctx, rt, id, magic == 2 ? "class" : magic == 3 ? "style" : name, val);
     JS_FreeValue(ctx, val);
     JS_FreeCString(ctx, name);
-    return JS_UNDEFINED;
+    return JS_HasException(ctx) ? JS_EXCEPTION : JS_UNDEFINED;
 }
 
 static JSValue js_rt_bind_prop(JSContext* ctx, JSValue this_val, int argc, JSValue* argv) {
@@ -3597,6 +3661,7 @@ static const JSCFunctionListEntry nsh_rt_module_funcs[] = {
     JS_CFUNC_DEF("scrollbars", 2, js_rt_scrollbars),
     JS_CFUNC_DEF("insert", 3, js_rt_insert),
     JS_CFUNC_DEF("prop", 3, js_rt_prop),
+    JS_CFUNC_DEF("flattenStyle", 1, js_flatten_style),
     JS_CFUNC_DEF("bindProp", 3, js_rt_bind_prop),
     JS_CFUNC_DEF("setText", 2, js_set_text),
     JS_CFUNC_DEF("bindText", 2, js_rt_bind_text),

@@ -744,7 +744,7 @@ export function RichEditor(props) {
   const revision = signal(0), menu = signal(null);
   const contentStyle = () => props.styles?.content ?? {};
   const parent = createView(), markers = signal([]), hasLists = signal(session.index.hasLists);
-  bindProp(parent,"style",() => ({flex:1,position:"relative",overflow:"hidden",...props.style}));
+  bindProp(parent,"style",() => ({flex:1,position:"relative",overflow:"hidden",...flattenStyle(props.style)}));
   const factories = new Map(), mounted = new Map();
   for (const extension of session.extensions) {
     const render = extension.addNodeView?.();

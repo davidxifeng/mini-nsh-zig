@@ -11,7 +11,7 @@ function disclosure(node,props,open,contentSlot) {
   cleanup(()=>{clearTimeout(timer);ref=null;});
   bindProp(node,"accessibilityElementsHidden",()=>!open());
   bindProp(node,"style",()=>{
-    const style=props.style;
+    const style=flattenStyle(props.style);
     if (!props.reveal) return open()?style:{...style,display:"none"};
     if (open()) return {...style,overflow:"hidden"};
     return {...style,overflow:"hidden",height:0,pointerEvents:"none",...(mounted()?{}:{opacity:0})};

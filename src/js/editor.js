@@ -89,7 +89,7 @@ export function Editor(props) {
   const natural = signal(0);
   const baseStyle = "class" in props || "className" in props || "classList" in props ?
     editorComputed(() => editorStyle(__nsh_classes(props))) : () => undefined;
-  const style = () => props.style ?? {};
+  const style = () => flattenStyle(props.style) ?? {};
   const pad = axis => Math.max(0, style()["padding"+axis] ?? style().padding ?? baseStyle()?.["padding"+axis] ?? 0);
 
   let query = "", flags = 0, scope, matches = [], lastSearch;

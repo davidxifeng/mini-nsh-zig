@@ -80,7 +80,7 @@ pub const functions = [_]Function{
     entry("setInputPlaceholder", 2, "js_set_input_placeholder", "(id: NodeId, placeholder: string): void"),
     entry("setInputMaxLength", 2, "js_set_input_max_length", "(id: NodeId, length: number): void"),
     entry("setDisabled", 2, "js_set_disabled", "(id: NodeId, disabled: boolean): void"),
-    entry("setStyle", 2, "js_set_style", "(id: NodeId, style: Style): void"),
+    entry("setStyle", 2, "js_set_style", "(id: NodeId, style: StyleProp): void"),
     entry("setClass", 2, "js_set_class", "(id: NodeId, classes: string): void"),
     entry("onPress", 2, "js_on_press", "(id: NodeId, handler: () => void): void"),
     entry("onInputChange", 2, "js_on_input_change", "(id: NodeId, handler: (value: string) => void): void"),

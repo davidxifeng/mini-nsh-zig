@@ -380,7 +380,7 @@ export function Combobox(props) {
   const owner=createView();
   forwardClasses(owner,props);
   forward(owner,props,"testID");
-  bindProp(owner,"style",()=>({flexDirection:"row",...props.style}));
+  bindProp(owner,"style",()=>({flexDirection:"row",...flattenStyle(props.style)}));
   const index=computed(()=>optionIndex(props.items,false));
   const own=signal(props.defaultValue??[]);
   const current=computed(()=>props.value??own());

@@ -577,6 +577,10 @@ run_case tests/compat/TextView.tsx --expect-text "Hello Zig" --expect-text "Seco
   --expect-text Next --press-id next --expect-text Updated
 run_case tests/compat/TextGetter.tsx --expect-text "value 0" --expect-text "read 0 and 1" \
   --press-id next --expect-text "value 1" --expect-text "read 1 and 2"
+run_case tests/compat/StyleList.tsx --viewport 200x180 --expect-frame 'row 0 0 64 20' \
+  --expect-frame 'bar 0 20 100 32' --expect-style 'row opacity 0.5' \
+  --hover 'row enter' --expect-style 'row opacity 0.75' --hover 'row leave' \
+  --press-id row --expect-frame 'row 0 0 77 20'
 run_case tests/compat/PlatformModules.tsx --viewport 200x180 --expect-absent accessory --expect-frame "after 0 30 200 25"
 run_case tests/compat/Exports.tsx --expect-text 'Exports checked' \
   --press 'Exports checked' --expect-text 'Native handler checked'

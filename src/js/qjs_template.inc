@@ -58,10 +58,14 @@ static bool template_props(JSContext* ctx, TemplateNode* n, JSValue props) {
         switch (kind) {
         case T_STYLE:
             if (JS_IsObject(value)) {
-                n->style = js_malloc(ctx, sizeof(*n->style));
-                if (n->style) {
-                    parse_style_obj(ctx, value, n->style);
-                    ok = !JS_HasException(ctx);
+                JSValue obj = style_object(ctx,value);
+                if (!JS_IsException(obj)) {
+                    n->style = js_malloc(ctx, sizeof(*n->style));
+                    if (n->style) {
+                        parse_style_obj(ctx,obj,n->style);
+                        ok = !JS_HasException(ctx);
+                    }
+                    JS_FreeValue(ctx,obj);
                 }
             }
             break;

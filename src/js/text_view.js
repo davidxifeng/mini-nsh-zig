@@ -857,7 +857,7 @@ export function TextView(props) {
     : {shown:props.ref ? computed(read) : read,ranges:()=>[]};
   const refs=props.ref ? textRows(props,search) : null;
   const view = root(props, () => [__nsh_classes(props), props.classes?.root].join(" "),
-    () => ({gap:8, ...props.styles?.root, ...props.style}),null,null,null,refs?.methods);
+    () => ({gap:8, ...props.styles?.root, ...flattenStyle(props.style)}),null,null,null,refs?.methods);
   if (props.contextMenu?.some(item=>item.id!=="openLink" && item.id!=="copyLink")) textMenu(props,view);
   if (refs || "onSelectionChange" in props) prop(view,"onSelectionChange",({text,start,bounds,pageBounds,dragging})=>{
     const event={text,start,bounds,pageBounds,dragging};
