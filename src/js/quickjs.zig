@@ -889,6 +889,7 @@ const NshJsStyle = extern struct {
     disabled_style: NshJsStateStyle,
     gradients: ?[*]const core.gradient.Stop,
     gradient_count: usize,
+    mask_count: usize,
     has_gradients: u8,
     shadows: ?[*]const core.shadow.Layer,
     shadow_count: usize,
@@ -2026,7 +2027,9 @@ pub const QuickJsRuntime = struct {
             style.flex_shrink = js_st.flex_shrink;
             style.explicit_shrink = true;
         }
-        if (js_st.has_gradients != 0) style.gradients = if (js_st.gradients) |ptr| ptr[0..js_st.gradient_count] else &.{};
+        style.has_gradients = js_st.has_gradients != 0;
+        style.mask_count = @intCast(js_st.mask_count);
+        style.gradients = if (js_st.gradients) |ptr| ptr[0..js_st.gradient_count] else &.{};
         style.has_text_shadow = js_st.text_shadow_state != 0;
         if (js_st.text_shadow_state == 2) style.text_shadow = js_st.text_shadow;
         style.has_shadows = js_st.has_shadows != 0;

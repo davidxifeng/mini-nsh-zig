@@ -1128,27 +1128,29 @@ static void parse_style_obj(JSContext* ctx, JSValue obj, NshJsStyle* st) {
         }
     } else if (JS_IsNull(clip)) st->inset_clip.enabled=0;
     JS_FreeValue(ctx,clip);
-    JSValue image = JS_GetPropertyStr(ctx,obj,"backgroundImage");
-    if (!JS_IsUndefined(image)) {
-        js_free(ctx,st->gradients);
-        st->gradients = NULL;
-        st->gradient_count = 0;
-        st->has_gradients = 1;
-    }
-    if (JS_IsString(image)) {
-        size_t len;
-        const char *s = JS_ToCStringLen(ctx,&len,image);
-        if (s && len && strcmp(s,"none")) {
-            // At most two positions per color. Functional colors can add
-            // extra commas, so this remains an upper bound.
-            size_t cap = 2;
-            for (size_t i=0;i<len;i++) if (s[i] == ',') cap+=2;
-            st->gradients = js_malloc(ctx,sizeof(NshGradientStop)*cap);
-            if (st->gradients) st->gradient_count = nsh_parse_gradients(s,len,st->gradients,cap);
+    // One owned stop buffer. Masks follow paint layers and share their
+    // color resolution and lifetime in templates and mount batches.
+    for (unsigned mask=0;mask<2;mask++) {
+        JSValue image = JS_GetPropertyStr(ctx,obj,mask?"maskImage":"backgroundImage");
+        if (!mask && !JS_IsUndefined(image)) st->has_gradients=1;
+        if (JS_IsString(image)) {
+            size_t len;
+            const char *s = JS_ToCStringLen(ctx,&len,image);
+            if (s && len && strcmp(s,"none")) {
+                size_t cap = 2;
+                for (size_t i=0;i<len;i++) if (s[i] == ',') cap+=2;
+                NshGradientStop *stops=js_realloc(ctx,st->gradients,sizeof(*stops)*(st->gradient_count+cap));
+                if (stops) {
+                    st->gradients=stops;
+                    size_t n=nsh_parse_gradients(s,len,stops+st->gradient_count,cap);
+                    if (mask) st->mask_count=n;
+                    st->gradient_count+=n;
+                }
+            }
+            if (s) JS_FreeCString(ctx,s);
         }
-        if (s) JS_FreeCString(ctx,s);
+        JS_FreeValue(ctx,image);
     }
-    JS_FreeValue(ctx,image);
     JSValue shadows = JS_GetPropertyStr(ctx,obj,"boxShadow");
     if (!JS_IsUndefined(shadows)) {
         js_free(ctx,st->shadows);

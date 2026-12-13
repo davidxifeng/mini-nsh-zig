@@ -141,6 +141,9 @@ double macos_animation_read(NshMacSurface *surface, uint32_t id, uint8_t field) 
             if (!path) return -1;
             return CGPathIsEmpty(path) ? 0 : CGRectGetWidth(CGPathGetBoundingBox(path));
         }
+        case 72: return surface->views[@(id)].gradientMask.colors.count;
+        case 73: return [surface->views[@(id)].gradients.firstObject.type isEqual:kCAGradientLayerRadial];
+        case 74: return [surface->views[@(id)].gradients.firstObject.type isEqual:kCAGradientLayerConic];
         case 59: return surface->views[@(id)].scrollContainer ? surface->views[@(id)].scrollContainer->pull.visible : NAN;
         case 60: return surface->views[@(id)].scrollContainer && surface->views[@(id)].scrollContainer->spinner != nil;
         case 58: return [[surface->views[@(id)].imageLayer.filters.firstObject valueForKey:kCIInputRadiusKey] doubleValue];

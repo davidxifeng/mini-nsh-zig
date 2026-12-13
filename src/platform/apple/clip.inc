@@ -3,7 +3,11 @@
 static void attach_inset_mask(NshHostView *v) {
     CALayer *owner=v.layer;
     if (v.borderLayer && owner.mask && owner.mask==v.borderLayer->clip) owner=owner.mask;
-    if (owner.mask!=v.insetMask) owner.mask=v.insetMask;
+    if (v.insetMask) {
+        if (owner.mask!=v.insetMask) owner.mask=v.insetMask;
+        owner=v.insetMask;
+    }
+    if (owner.mask!=v.gradientMask) owner.mask=v.gradientMask;
 }
 
 static void inset_geometry(NshHostView *v) {
@@ -13,7 +17,9 @@ static void inset_geometry(NshHostView *v) {
     if (!c.enabled) {
         if (v.layer.mask==v.insetMask) v.layer.mask=nil;
         else if (v.layer.mask.mask==v.insetMask) v.layer.mask.mask=nil;
+        v.insetMask.mask=nil;
         v.insetMask=nil;
+        attach_inset_mask(v);
     } else {
         CGSize size=v.layer.bounds.size;
         CGFloat d[4];

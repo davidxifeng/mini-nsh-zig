@@ -11,7 +11,12 @@ pub const Stop = extern struct {
     current: u8 = 0,
     corner_x: i8 = 0,
     corner_y: i8 = 0,
-    reserved: u8 = 0,
+    kind: enum(u8) { linear, radial, conic } = .linear,
+    center: [2]f32 = .{ 50, 50 },
+    extent: enum(u8) { @"farthest-corner", @"closest-corner", @"farthest-side", @"closest-side" } = .@"farthest-corner",
+    circle: bool = false,
+    repeating: bool = false,
+    explicit: bool = false,
 };
 
 // Split CSS functions without treating rgba's arguments as separate stops.
@@ -68,23 +73,47 @@ fn position(s: []const u8) ?f32 {
     return std.math.clamp((number(s[0 .. s.len - 1]) orelse return null) / 100, 0, 1);
 }
 
-fn linear(s: []const u8, out: []Stop) ?usize {
-    const prefix = "linear-gradient(";
-    if (!std.mem.startsWith(u8, s, prefix) or !std.mem.endsWith(u8, s, ")")) return null;
-    var args: ?[]const u8 = std.mem.trim(u8, s[prefix.len .. s.len - 1], ws);
-    var header = Stop{};
+fn geometry(arg: []const u8, out: *Stop) bool {
+    if (out.kind == .linear) return direction(arg, out);
+    var h = out.*;
+    var it = std.mem.tokenizeAny(u8, arg, ws);
+    while (it.next()) |word| {
+        if (eq(u8, word, "at")) {
+            const p = @import("object_position.zig").Position.parse(arg[it.index..]) orelse return false;
+            if (p.percent != 3 or p.from_end != 0) return false;
+            h.center = p.xy;
+            break;
+        }
+        if (h.kind == .conic) {
+            if (!eq(u8, word, "from") or !direction(it.next() orelse return false, &h)) return false;
+        } else if (eq(u8, word, "circle") or eq(u8, word, "ellipse")) {
+            h.circle = word[0] == 'c';
+        } else h.extent = std.meta.stringToEnum(@TypeOf(h.extent), word) orelse return false;
+    }
+    out.* = h;
+    return true;
+}
+
+fn parseLayer(s: []const u8, out: []Stop) ?usize {
+    const raw = std.mem.cutPrefix(u8, s, "repeating-") orelse s;
+    const kind, const tail = std.mem.cut(u8, raw, "-gradient(") orelse return null;
+    var header = Stop{ .repeating = raw.len != s.len };
+    header.kind = std.meta.stringToEnum(@TypeOf(header.kind), kind) orelse return null;
+    if (header.kind == .conic) header.degrees = 0;
+    var args: ?[]const u8 = std.mem.trim(u8, std.mem.cutSuffix(u8, tail, ")") orelse return null, ws);
     var first = true;
     var n: usize = 0;
     while (part(&args, false)) |arg| {
         if (arg.len == 0 or n >= out.len) return null;
-        const geometry = first and direction(arg, &header);
+        const is_header = first and geometry(arg, &header);
         first = false;
-        if (geometry) continue;
+        if (is_header) continue;
         var words: ?[]const u8 = arg;
         const name = part(&words, true) orelse return null;
-        var stop = Stop{};
+        var stop = if (n == 0) header else Stop{};
         if (std.ascii.eqlIgnoreCase(name, "currentColor")) stop.current = 1 else std.mem.writeInt(u32, &stop.rgba, color.parse(name) orelse return null, .big);
         if (part(&words, true)) |p| stop.position = position(p) orelse return null;
+        stop.explicit = stop.position >= 0;
         out[n] = stop;
         n += 1;
         if (part(&words, true)) |p| {
@@ -96,9 +125,6 @@ fn linear(s: []const u8, out: []Stop) ?usize {
     }
     if (n < 2 or n > std.math.maxInt(u32)) return null;
     out[0].count = @intCast(n);
-    out[0].degrees = header.degrees;
-    out[0].corner_x = header.corner_x;
-    out[0].corner_y = header.corner_y;
     if (out[0].position < 0) out[0].position = 0;
     if (out[n - 1].position < 0) out[n - 1].position = 1;
     var prev: usize = 0;
@@ -118,8 +144,33 @@ pub fn parse(text: []const u8, out: []Stop) ?usize {
     if (eq(u8, s, "none") or s.len == 0) return 0;
     var layers: ?[]const u8 = s;
     var n: usize = 0;
-    while (part(&layers, false)) |layer| n += linear(layer, out[n..]) orelse return null;
+    while (part(&layers, false)) |layer| n += parseLayer(layer, out[n..]) orelse return null;
     return n;
+}
+
+pub fn print(stops: []const Stop, current: u32, w: *std.Io.Writer) !void {
+    var rest = stops;
+    while (rest.len != 0) {
+        const h = rest[0];
+        if (h.count < 2 or h.count > rest.len) return error.InvalidStyleCheck;
+        if (rest.len != stops.len) try w.writeAll(", ");
+        if (h.repeating) try w.writeAll("repeating-");
+        try w.print("{s}-gradient(", .{@tagName(h.kind)});
+        switch (h.kind) {
+            .linear => if (h.corner_x != 0) {
+                try w.print("to {s} {s}", .{ if (h.corner_y > 0) "bottom" else "top", if (h.corner_x > 0) "right" else "left" });
+            } else try w.print("{d}deg", .{h.degrees}),
+            .radial => try w.print("{s} {s} at {d}% {d}%", .{ if (h.circle) "circle" else "ellipse", @tagName(h.extent), h.center[0], h.center[1] }),
+            .conic => try w.print("from {d}deg at {d}% {d}%", .{ h.degrees, h.center[0], h.center[1] }),
+        }
+        for (rest[0..h.count]) |s| {
+            const rgba = if (s.current != 0) current else std.mem.readInt(u32, &s.rgba, .big);
+            try w.print(", #{x:0>8}", .{rgba});
+            if (s.explicit) try w.print(" {d}%", .{s.position * 100});
+        }
+        try w.writeByte(')');
+        rest = rest[h.count..];
+    }
 }
 
 // Core Animation interpolates straight RGB. Match NSH by borrowing a

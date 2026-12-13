@@ -176,8 +176,12 @@ run_case tests/compat/Gradients.tsx --viewport 200x260 \
   --expect-layer 'line gradientStops 3' --expect-layer 'line gradientEndX 1' --expect-layer 'line gradientRed 0' \
   --expect-layer 'stack gradients 2' --expect-layer 'stack gradientStops 3' \
   --expect-layer 'angle gradientEndX 0.58257' --expect-layer 'angle gradientEndY 1.41743' \
+  --expect-layer 'tiles gradientStops 8' --expect-layer 'tiles maskStops 2' --expect-layer 'tiles clipWidth -1' \
   --press-id next --expect-layer 'line gradientWidth 100' --expect-layer 'line gradientRed 1' \
-  --press-id next --expect-layer 'wash gradients 0' --expect-layer 'stack gradients 2'
+  --expect-layer 'tiles radial 1' --expect-layer 'tiles gradientEndX 0.8' --expect-layer 'tiles maskStops 2' --expect-layer 'tiles clipWidth 90' \
+  --press-id next --expect-layer 'wash gradients 0' --expect-layer 'stack gradients 2' \
+  --expect-layer 'tiles conic 1' --expect-layer 'tiles gradientEndX 0.75' --expect-layer 'tiles gradientEndY 0.75' \
+  --expect-layer 'tiles maskStops 0' --expect-layer 'tiles clipWidth -1'
 run_case tests/compat/ClipPath.tsx --reduce-motion off --viewport 240x180 \
   --expect-layer "panel clipWidth 20" --expect-hit "behind 1 1" --expect-hit "child 10 20" --expect-hit "behind 30 20" \
   --press-id next --advance-ms 100 --expect-layer "panel clipWidth 60" --expect-hit "child 30 20" --expect-hit "behind 70 20" \

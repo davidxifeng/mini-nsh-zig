@@ -91,7 +91,7 @@ typedef struct { double offset; uint8_t active, low, undecided, moved; } NshSlid
 void macos_set_slider(NshMacSurface *, uint32_t id, const NshSliderSpec *);
 uint8_t macos_test_slide(NshMacSurface *, uint32_t id, const NshSliderInput *, double *fractions);
 void macos_view_set_frame(NshMacSurface* surface, uint32_t node_id, float x, float y, float w, float h, uint16_t transition_ms);
-void macos_view_set_gradients(NshMacSurface *surface,uint32_t id,const NshGradientStop *stops,size_t count);
+void macos_view_set_gradients(NshMacSurface *surface,uint32_t id,const NshGradientStop *stops,size_t count,size_t maskCount);
 void macos_view_set_shadows(NshMacSurface *surface,uint32_t id,const NshShadow *layers,size_t count);
 void macos_finish_transitions(NshMacSurface *surface);
 bool macos_test_advance_visual(NshMacSurface *surface,uint64_t delta_ns);

@@ -151,7 +151,7 @@ typedef struct NshJsStyle {
     NshJsStateStyle focus_style;
     NshJsStateStyle disabled_style;
     NshGradientStop *gradients;
-    size_t gradient_count;
+    size_t gradient_count, mask_count;
     uint8_t has_gradients;
     NshShadow *shadows;
     size_t shadow_count;

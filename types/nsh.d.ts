@@ -473,6 +473,7 @@ declare module "nsh" {
       "color" | "luminosity" | "plus-darker" | "plus-lighter";
     clipPath?: string;
     backgroundImage?: string;
+    maskImage?: string;
     backdropFilter?: string;
     glassEffect?: "none" | "regular" | "clear" | "regular interactive" | "clear interactive";
     glassTintColor?: Color | null;

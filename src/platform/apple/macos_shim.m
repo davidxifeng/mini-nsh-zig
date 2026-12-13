@@ -118,6 +118,7 @@ static NSDictionary<NSString *, Class> *componentClasses;
 @property (nonatomic,strong) NshOutlineLayer *outlineLayer;
 @property (nonatomic,strong) NshBorderLayer *borderLayer;
 @property (nonatomic,strong) CAShapeLayer *insetMask;
+@property (nonatomic,strong) CAGradientLayer *gradientMask;
 @property (nonatomic,strong) NshShadows *shadows;
 @property (nonatomic,strong) NshBackdropHost *backdrop;
 @property (nonatomic,strong) NSMutableArray<NshGradientLayer *> *gradients;
@@ -1694,7 +1695,7 @@ static void apply_frame_immediate(NshHostView* v, NSRect rect) {
     if (v.borderLayer) border_geometry(v);
     if (v.insetMask) inset_geometry(v);
     if (v.backdrop) backdrop_geometry(v);
-    if (v.gradients) gradient_geometry(v);
+    if (v.gradients || v.gradientMask) gradient_geometry(v);
     if (v.shadows) shadow_geometry(v);
     CGFloat w = rect.size.width;
     CGFloat h = rect.size.height;
@@ -1780,7 +1781,7 @@ static void apply_visual_immediate(NshHostView* v, NshPaint paint) {
         corner_layers(v,v.borderLayer);
     }
     if (clipChanged) inset_geometry(v);
-    else if (v.insetMask) attach_inset_mask(v);
+    else if (v.insetMask || v.gradientMask) attach_inset_mask(v);
     outline_clip(v);
     v.layer.opacity = paint.opacity;
     if (v.shadows) shadow_geometry(v);

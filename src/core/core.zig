@@ -2365,7 +2365,7 @@ pub const Core = struct {
                 const stops = if (prior) |old| old.gradients else &.{};
                 if (node.style.has_shadows != ss.style.has_shadows or !std.mem.eql(u8, std.mem.sliceAsBytes(layers), std.mem.sliceAsBytes(ss.style.shadows)))
                     node.shadows_dirty = true;
-                if (!std.mem.eql(u8, std.mem.sliceAsBytes(stops), std.mem.sliceAsBytes(ss.style.gradients)))
+                if (node.style.mask_count != ss.style.mask_count or node.style.has_gradients != ss.style.has_gradients or !std.mem.eql(u8, std.mem.sliceAsBytes(stops), std.mem.sliceAsBytes(ss.style.gradients)))
                     node.gradients_dirty = true;
                 node.inline_style = ss.style;
                 ss.style = .{};
@@ -3692,6 +3692,10 @@ pub const Core = struct {
                     break;
                 };
             } else if (!node.style.has_shadows and node.class_parsed != null and node.class_parsed.?.shadows.active()) node.shadows_dirty = true;
+            for (node.style.gradients) |stop| if (stop.current != 0) {
+                node.gradients_dirty = true;
+                break;
+            };
             node.last_text_color = color;
             if (node.tag == .text) node.text_dirty = true;
             if (node.tag == .input) node.input_style_dirty = true;
@@ -3727,7 +3731,7 @@ pub const Core = struct {
             node.animation_set = play;
             node.animation_dirty = false;
         }
-        const visual_changed = node.shadows_dirty or node.visual_dirty or (if (node.last_visual) |lv| !lv.eql(resolved_visual) else true);
+        const visual_changed = node.gradients_dirty or node.shadows_dirty or node.visual_dirty or (if (node.last_visual) |lv| !lv.eql(resolved_visual) else true);
         if (visual_changed) {
             node.visual_dirty = false;
             if (node.clip_dirty or node.gradients_dirty or node.shadows_dirty or node.last_visual == null or !node.last_visual.?.eql(resolved_visual)) {
@@ -3752,7 +3756,7 @@ pub const Core = struct {
                 node.shadows_dirty = false;
                 node.clip_dirty = false;
                 node.last_visual = resolved_visual;
-                items.appendAssumeCapacity(.{ .visual_style = .{ .id = id, .style = resolved_visual, .inset = if (node.style.clip_path) |d| d.* else .{}, .shadows = layers, .gradients = stops } });
+                items.appendAssumeCapacity(.{ .visual_style = .{ .id = id, .style = resolved_visual, .inset = if (node.style.clip_path) |d| d.* else .{}, .shadows = layers, .mask_count = node.style.mask_count, .gradients = stops } });
             }
         }
 
@@ -4171,12 +4175,6 @@ pub const Core = struct {
                 if (merged.height == .auto) merged.height = .{ .px = if (merged.width == .px) merged.width.px * size.h / size.w else size.h };
             }
         }
-        if (merged.gradients.len != 0 and !merged.text_color.eql(old_style.text_color)) {
-            for (merged.gradients) |stop| if (stop.current != 0) {
-                node.gradients_dirty = true;
-                break;
-            };
-        }
         if (old_style.animation_preset != merged.animation_preset or
             (old_style.keyframes != merged.keyframes and (old_style.keyframes == null or merged.keyframes == null or
                 !std.meta.eql(old_style.keyframes.?.*, merged.keyframes.?.*))))
@@ -4258,6 +4256,8 @@ fn mergeInlineStyle(base: ops.Style, inl: ops.Style) ops.Style {
     }
     out.has_shadows = inl.has_shadows;
     out.shadows = inl.shadows;
+    out.has_gradients = inl.has_gradients;
+    out.mask_count = inl.mask_count;
     out.gradients = inl.gradients;
     out.keyframes = inl.keyframes;
     out.logical = inl.logical;

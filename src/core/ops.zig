@@ -533,6 +533,8 @@ pub const Style = struct {
     text_shadow: ?@import("shadow.zig").Layer = null,
     has_shadows: bool = false,
     shadows: []const @import("shadow.zig").Layer = &.{},
+    has_gradients: bool = false,
+    mask_count: u32 = 0,
     gradients: []const @import("gradient.zig").Stop = &.{},
     // Layout
     position: ?Position = null,

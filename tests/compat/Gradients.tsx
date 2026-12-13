@@ -11,5 +11,10 @@ mount(() => <View style={{width:200,height:260,backgroundColor:"white"}}>
   <View testID="stack" style={{width:200,height:60,
     backgroundImage:"linear-gradient(to right, red 0% 50%, transparent 50%), linear-gradient(blue, blue)"}}/>
   <View testID="angle" style={{width:200,height:60,backgroundImage:"linear-gradient(to bottom right, black, white)"}}/>
+  <View testID="tiles" style={{position:"absolute",width:100,height:60,
+      backgroundImage:stage()===0?"repeating-linear-gradient(90deg,red 0%,blue 25%)":stage()===1?
+        "radial-gradient(circle closest-side,red,blue)":"conic-gradient(from 90deg at 25% 75%,red,blue)",
+      clipPath:stage()===1?"inset(5px round 4px)":"none",
+      maskImage:stage()===2?"none":"linear-gradient(black 70%,transparent)"}}/>
   <View testID="next" onPress={() => stage.set(stage()+1)}/>
 </View>);
