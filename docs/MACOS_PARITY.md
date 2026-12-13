@@ -265,6 +265,8 @@ Sakura’s VoxLoom transport switches between two temporary recordings, seeks, c
 
 ## Entry compilation and runtime imports
 
+The [upstream import audit](UPSTREAM_IMPORTS.md) lists name-level differences for the reference checkout and each failing link probe. Run [upstream_imports.py](../scripts/upstream_imports.py) after rebuilding to refresh it. Use `--json` with an output path for a machine-readable inventory. These checks have a wider scope than the three application graphs below. Test behavior separately with the original components and offscreen workflows.
+
 After [building the native adapters](../README.md#native-macos-extensions), pass their paths explicitly. The options apply only to the full entry checks. Add `--imports` to require every named runtime binding.
 
 ```sh
