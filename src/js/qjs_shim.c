@@ -3564,6 +3564,7 @@ static const JSCFunctionListEntry nsh_rt_module_funcs[] = {
     JS_CFUNC_DEF("renderingWindow", 0, js_rendering_window),
     JS_CFUNC_DEF("hasWindowOwner", 0, js_window_owned),
     JS_CFUNC_DEF("primarySize", 0, js_primary_size),
+    JS_CFUNC_DEF("haptic", 1, js_haptic),
     JS_CFUNC_DEF("applicationAllowed", 0, js_application_allowed),
     JS_CFUNC_DEF("windowAllowed", 3, js_window_allowed),
     JS_CFUNC_DEF("withPrimaryWindow", 1, js_primary_window),

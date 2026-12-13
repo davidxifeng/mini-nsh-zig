@@ -63,6 +63,14 @@ static JSValue js_input_modality(JSContext *ctx, JSValue self, int argc, JSValue
 }
 
 extern bool nsh_native_action(void *, uint32_t, const uint8_t *, size_t, const uint8_t *, size_t);
+extern bool nsh_haptic(void *,uint32_t);
+static JSValue js_haptic(JSContext *ctx, JSValue self, int argc, JSValue *argv) {
+    uint32_t kind;
+    if (!argc || JS_ToUint32(ctx,&kind,argv[0]) || kind>8) return JS_ThrowTypeError(ctx,"invalid haptic kind");
+    if (!nsh_haptic(get_rt(ctx)->userdata,kind)) return JS_ThrowOutOfMemory(ctx);
+    return JS_UNDEFINED;
+}
+
 static JSValue js_announce(JSContext *ctx, JSValue self, int argc, JSValue *argv) {
     if (!argc || !JS_IsString(argv[0])) return JS_ThrowTypeError(ctx,"announce expects text");
     size_t len;

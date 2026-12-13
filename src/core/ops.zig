@@ -991,6 +991,10 @@ pub const ScrollTarget = union(enum) {
 // Discriminants are shared with nsh_accessibility_label in qjs_shim.c.
 pub const LabelKind = enum(u8) { label, description, choice_value, hint, ax_actions, ax_value };
 
+/// Shared with nsh/mobile. Keep the original impact or notification kind
+/// through commit so each platform can select its closest feedback.
+pub const Haptic = enum(u8) { selection, light, medium, heavy, soft, rigid, success, warning, @"error" };
+
 pub const RefCommand = struct {
     id: NodeId,
     action: enum(u8) { accessibility_focus, select_all, clear_selection },
@@ -1013,6 +1017,7 @@ pub const Op = union(enum) {
     describe_by: struct { id: NodeId, target: NodeId },
     request_focus: NodeId,
     ref_command: RefCommand,
+    haptic: Haptic,
     set_hit_slop: HitSlop,
     press_delay: struct { id: NodeId, ms: f32 },
     set_accessibility: struct { id: NodeId, field: Accessibility.Field, value: u8 },

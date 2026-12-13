@@ -72,6 +72,12 @@ export fn nsh_native_main_task(userdata: ?*anyopaque, ptr: *anyopaque, finish: *
     return true;
 }
 
+export fn nsh_haptic(userdata: ?*anyopaque, kind: u32) bool {
+    if (kind >= @typeInfo(ops.Haptic).@"enum".field_names.len) return false;
+    QuickJsRuntime.fromPtr(userdata).core.pushOp(.{ .haptic = @fromBackingInt(@intCast(kind)) }) catch return false;
+    return true;
+}
+
 export fn nsh_native_action(userdata: ?*anyopaque, raw: u32, data: [*]const u8, len: usize, extra: [*]const u8, extra_len: usize) bool {
     return nativeCommand(userdata, raw, data[0..len], extra[0..extra_len], .discard);
 }

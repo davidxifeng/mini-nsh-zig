@@ -2499,6 +2499,14 @@ void macos_module_action(NshMacSurface *surface, bool announce, const uint8_t *t
         @{NSAccessibilityAnnouncementKey: message, NSAccessibilityPriorityKey: @(NSAccessibilityPriorityMedium)});
 }
 
+void macos_haptic(NshMacSurface *surface, uint8_t pattern) {
+    if (!surface || surface->offscreen || !surface->window) return;
+    NSHapticFeedbackPattern feedback = pattern == 1 ? NSHapticFeedbackPatternAlignment :
+        pattern == 2 ? NSHapticFeedbackPatternLevelChange : NSHapticFeedbackPatternGeneric;
+    [NSHapticFeedbackManager.defaultPerformer performFeedbackPattern:feedback
+        performanceTime:NSHapticFeedbackPerformanceTimeNow];
+}
+
 void macos_ref_command(NshMacSurface *surface, uint32_t node_id, uint8_t action) {
     NshHostView *v = surface->views[@(node_id)];
     if (!v || !v.window) return;

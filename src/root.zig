@@ -2892,6 +2892,36 @@ test "local NSH package exports are explicit, watched and link from bytecode wit
     try testing.expectEqual(@as(usize, 2), eng.core.assets.?.aliases.count());
 }
 
+test "mobile haptics preserve feedback order through a single mount batch" {
+    const alloc = testing.allocator;
+    var mock = core.mount.MockTextEngine{};
+    var sink = RecordingSink.init(alloc);
+    defer sink.deinit(mock.engine());
+    const eng = try core.engine.Engine.init(alloc, .{ .w = 100, .h = 100 }, mock.engine(), sink.sink());
+    defer eng.deinit();
+    const rt = try js.quickjs.QuickJsRuntime.init(alloc, &eng.ui);
+    defer rt.deinit();
+    try rt.evalModule("nsh/mobile", @embedFile("js/standard/mobile.js") ++
+        \\
+        \\Haptics.selection();
+        \\Haptics.impact();
+        \\Haptics.impact("rigid");
+        \\Haptics.notification();
+        \\Haptics.notification("error");
+        \\try { Haptics.notification("loud"); throw Error("accepted loud"); }
+        \\catch(e){ if(!(e instanceof TypeError)) throw e; }
+    );
+    _ = try eng.commitAndSubmit();
+    const expected = [_]core.ops.Haptic{ .selection, .medium, .rigid, .success, .@"error" };
+    var seen: usize = 0;
+    for (sink.lastBatch().items) |item| if (item == .haptic) {
+        try testing.expect(seen < expected.len);
+        try testing.expectEqual(expected[seen], item.haptic);
+        seen += 1;
+    };
+    try testing.expectEqual(expected.len, seen);
+}
+
 test "host: only granted calls and posts reach the embedding application" {
     const Handler = struct {
         events: u8 = 0,

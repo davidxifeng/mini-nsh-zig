@@ -2794,6 +2794,14 @@ declare module "nsh/clipboard" {
 }
 declare module "nsh/accessibility" { export { announce, setAccessibilityFocus, reduceMotion, screenReaderEnabled } from "nsh"; }
 declare module "nsh/mobile" {
+  export type HapticImpact = "light" | "medium" | "heavy" | "soft" | "rigid";
+  export type HapticNotification = "success" | "warning" | "error";
+  export interface HapticsModule {
+    selection(): void;
+    impact(style?: HapticImpact): void;
+    notification(kind?: HapticNotification): void;
+  }
+  export const Haptics: HapticsModule;
   export interface AppSettingsResult { opened: boolean }
   export const AppSettings: {
     available(): Promise<boolean>;

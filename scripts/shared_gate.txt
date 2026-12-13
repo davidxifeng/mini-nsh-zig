@@ -97,6 +97,7 @@ modules/mod-audio
 modules/mod-clipboard
 modules/mod-fps
 modules/mod-fps-mode
+modules/mod-haptics
 modules/mod-host
 modules/mod-host-channel
 modules/mod-input-modality
