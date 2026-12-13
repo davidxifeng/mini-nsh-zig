@@ -782,9 +782,9 @@ pub const Engine = struct {
                 if (self.core.getNode(h.id)) |node| {
                     if (node.event_mask.hint) if (self.core.input_action) |hook| hook.run(hook.ptr, h.id, .hint, if (h.entered) "enter" else "leave");
                 }
-                if (h.entered) {
-                    const node = self.core.getNode(h.id) orelse return;
-                    if (node.choice.isMenuItem() or node.choice.isOption()) if (self.core.input_action) |hook| hook.run(hook.ptr, h.id, .menu_hover, "");
+                const node = self.core.getNode(h.id) orelse return;
+                if (node.choice.isMenuItem() or (h.entered and node.choice.isOption())) {
+                    if (self.core.input_action) |hook| hook.run(hook.ptr, h.id, .menu_hover, if (h.entered) "enter" else "");
                 }
             },
             .active => |a| self.core.setInteractionState(a.id, null, a.pressed, null),

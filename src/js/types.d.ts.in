@@ -1589,6 +1589,13 @@ declare module "nsh/base" {
     indicatorClass?: string;
     indicatorStyle?: Style;
   }
+  export interface SubmenuProps extends Pick<PopupProps, "open" | "onOpenChange" | "children"> {
+    trigger?: JSX.Element;
+    disabled?: boolean;
+    offset?: number;
+    back?: JSX.Element;
+  }
+  export function Submenu(props: SubmenuProps): JSX.Element;
   export function Menu(props: MenuProps): JSX.Element;
   export function MenuItem(props: MenuItemProps): JSX.Element;
   export function MenuSeparator(props: ViewProps): JSX.Element;

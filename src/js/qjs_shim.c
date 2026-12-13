@@ -3517,9 +3517,10 @@ void qjs_rt_input_action(NshQjsRuntime* rt, uint32_t node_id, uint8_t kind, cons
     for (size_t i = 0; i < rt->handlers_len; i++) {
         if (rt->handlers[i].node_id == node_id && rt->handlers[i].event_kind == kind) {
             bool has_text = kind == 1 || kind == 3 || kind == 9;
-            JSValue arg = has_text ? JS_NewStringLen(rt->ctx, text ? text : "", len) : JS_UNDEFINED;
+            JSValue arg = has_text ? JS_NewStringLen(rt->ctx, text ? text : "", len) :
+                kind == 8 ? JS_NewBool(rt->ctx, len != 0) : JS_UNDEFINED;
             JSValue res = JS_IsException(arg) ? JS_EXCEPTION :
-                invoke_callback(rt->ctx, rt->handlers[i].fn, has_text ? 1 : 0, &arg);
+                invoke_callback(rt->ctx, rt->handlers[i].fn, has_text || kind == 8 ? 1 : 0, &arg);
             JS_FreeValue(rt->ctx, arg);
             if (JS_IsException(res)) {
                 report_callback_error(rt->ctx, kind == 7 ? "press outside" : kind == 8 ? "menu hover" : "input");

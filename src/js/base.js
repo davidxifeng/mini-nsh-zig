@@ -510,9 +510,11 @@ export const AlertDialog = {
 function popupState(props) {
   const own = signal(!!props.defaultOpen);
   const open = () => props.open ?? own();
+  const state = {open, request, cancel};
   function request(next, reason) {
     if (open() === next) return;
     batch(() => {
+      if (!next) state.beforeClose?.(reason);
       props.onOpenChange?.({open:next,reason});
       if (props.open == null) own.set(next);
     });
@@ -524,7 +526,7 @@ function popupState(props) {
       if (props[permission] !== false) request(false, reason);
     });
   }
-  return {open, request, cancel};
+  return state;
 }
 
 function dismissOnEscape(state) {
@@ -814,7 +816,7 @@ function mountAnchored(owner,trigger,props,state,menu,select) {
     insert(owner,box);
     if (!menu && !select) forward(box,props,"testID");
     popupAppearance(box,props,state,mounted);
-    dismissOnEscape(state);
+    if (!menu) dismissOnEscape(state);
     prop(box,"__outside",() => state.cancel("pressOutside","closeOnPressOutside"));
     effect(() => popup(box,trigger ?? 0,props.anchor?.id ?? trigger ?? 0,
       sides.indexOf(props.placement ?? "bottom"),alignments.indexOf(props.align ?? (menu || select ? "start" : "center")),
@@ -840,26 +842,164 @@ function mountAnchored(owner,trigger,props,state,menu,select) {
 // Roles 12..18 match ops.Choice. Core maintains links in display order
 // through keyed moves and disabled-state changes.
 const menus = context(null);
+// A cascade owns one set of key bindings. Pointer-opened levels leave
+// navigation on the trigger until the pointer or keyboard enters them.
 function menuContent(box,props,state) {
+  const tree = {props, state, current:null, intent:null};
+  const root = menuLevel(tree,box,state.open,null);
+  tree.current = root;
+  function stop() {
+    if (tree.intent) clearTimeout(tree.intent.timer);
+    tree.intent = null;
+  }
+  tree.stop = stop;
+  cleanup(stop);
+  tree.schedule = (node,delay,run) => {
+    stop();
+    tree.intent = {node,timer:setTimeout(() => {
+      tree.intent = null;
+      if (state.open()) run();
+    },delay)};
+  };
+  const choose = () => tree.current.choose(false);
+  const options = {when:"always",overFocused:true};
+  keymap.bind({down:()=>tree.current.move(1),up:()=>tree.current.move(2),
+    home:()=>tree.current.move(3),end:()=>tree.current.move(4)}, {...options,repeat:true});
+  keymap.bind({enter:choose,right:()=>tree.current.choose(true),
+    left:()=>tree.current.parent?.leave(),
+    escape:()=>{
+      let level = root;
+      while (level.child?.open() && level.child.level) level = level.child.level;
+      if (level.parent) level.parent.leave();
+      else state.cancel("cancel","closeOnEscape");
+    }},options);
+  tree.clear = bindPrefix((prefix,cycle) => tree.current.type(prefix,cycle),choose);
+  state.beforeClose = reason => {
+    stop();
+    root.closeChild(reason);
+  };
+  cleanup(() => { state.beforeClose = null; });
+  effect(() => {
+    if (!state.open()) { stop(); tree.clear(); }
+  });
+  content(box,menus.Provider({value:root,get children() { return props.children; }}));
+}
+
+function menuLevel(tree,box,open,parent) {
   prop(box,"__choice",12);
   let active = 0;
-  const actions = new Map();
+  const actions = new Map(), branches = new Map();
+  function focus() {
+    tree.stop();
+    if (tree.current !== level) {
+      tree.clear();
+      tree.current = level;
+    }
+  }
+  function closeChild(reason,except) {
+    const child = level.child;
+    if (child && child !== except && child.open()) child.request(false,reason);
+  }
   function move(command,id) {
-    if (state.open()) active = menuMove(box,active,command,id ?? 0);
+    if (!open()) return;
+    focus();
+    active = menuMove(box,active,command,id ?? 0);
+    if (command !== 5) closeChild("focus",branches.get(active));
   }
-  function choose() {
+  function type(prefix,cycle) {
+    if (!open()) return;
+    focus();
+    active = menuTypeahead(box,active,prefix,cycle);
+    closeChild("focus",branches.get(active));
+  }
+  function choose(right) {
+    if (!open()) return;
     move(0);
-    if (active && state.open()) actions.get(active)?.();
+    const branch = branches.get(active);
+    if (branch) branch.enter(true);
+    else if (!right) actions.get(active)?.();
   }
-  const options = {when:"always",overFocused:true};
-  keymap.bind({down:()=>move(1),up:()=>move(2),home:()=>move(3),end:()=>move(4)}, {...options,repeat:true});
-  keymap.bind("enter",choose,options);
-  const clear = bindPrefix((prefix,cycle) => {
-    if (state.open()) active = menuTypeahead(box,active,prefix,cycle);
-  },choose);
-  effect(() => { if (!state.open()) clear(); });
-  const value = {state,actions,hover:id=>move(5,id)};
-  content(box,menus.Provider({value,get children() { return props.children; }}));
+  function hover(node,entered) {
+    if (!entered) {
+      if (tree.intent?.node === node) tree.stop();
+      return;
+    }
+    move(5,node);
+    const branch = branches.get(node);
+    if (branch && !branch.open()) tree.schedule(node,120,() => branch.enter(false,"hover"));
+    else if (!branch && level.child?.open()) tree.schedule(null,300,() => closeChild("hover"));
+  }
+  const level = {tree,box,open,parent,actions,branches,closeChild,move,type,choose,hover,child:null};
+  return level;
+}
+
+export function Submenu(props) {
+  const menu = menus();
+  const trigger = props.trigger ?? createView();
+  if (!menu) return trigger;
+  const {tree} = menu;
+  const own = signal(false), mounted = signal(false);
+  const open = () => menu.open() && !props.disabled && (props.open ?? own());
+  let focusFirst = false;
+  function request(next,reason) {
+    if (next === open() || props.disabled) return;
+    batch(() => {
+      if (!next) branch.level?.closeChild(reason);
+      props.onOpenChange?.({open:next,reason});
+      if (props.open == null) own.set(next);
+    });
+  }
+  function first() {
+    if (!focusFirst || !open() || !branch.level) return;
+    focusFirst = false;
+    branch.level.move(3);
+  }
+  function enter(keyboard,reason = "triggerPress") {
+    if (props.disabled || !menu.open()) return;
+    menu.move(5,trigger);
+    menu.closeChild(reason,branch);
+    // A newly mounted level acquires its navigation links at commit.
+    // A level already shown by hover can be entered immediately.
+    const shown = open();
+    focusFirst = keyboard;
+    if (shown) first();
+    else {
+      request(true,reason);
+      if (!open()) focusFirst = false;
+    }
+  }
+  function leave() {
+    request(false,"cancel");
+    if (!open()) menu.move(5,trigger);
+  }
+  const branch = {open,request,enter,leave,level:null};
+  menu.branches.set(trigger,branch);
+  cleanup(() => {
+    if (tree.intent?.node === trigger) tree.stop();
+    menu.branches.delete(trigger);
+  });
+  prop(trigger,"__choice",13);
+  forward(trigger,props,"disabled");
+  bindProp(trigger,"accessibilityState",() => ({expanded:open()}));
+  prop(trigger,"onPress",() => enter(false));
+  prop(trigger,"__menuHover",entered => menu.hover(trigger,entered));
+  cond(menu.box,() => open() || mounted(),() => {
+    const box = element("popup");
+    insert(menu.box,box);
+    popupAppearance(box,tree.props,{open},mounted);
+    effect(() => popup(box,trigger,trigger,3,0,props.offset ?? 0,tree.props.margin ?? 0,false));
+    const child = menuLevel(tree,box,open,branch);
+    branch.level = child;
+    menu.child = branch;
+    prop(box,"onLayout",first);
+    cleanup(() => {
+      if (tree.current === child) { tree.current = menu; tree.clear(); }
+      if (menu.child === branch) menu.child = null;
+      branch.level = null;
+    });
+    content(box,menus.Provider({value:child,get children() { return props.children; }}));
+  });
+  return trigger;
 }
 
 export function MenuItem(props) {
@@ -874,17 +1014,17 @@ export function MenuItem(props) {
     return 13;
   });
   const select = () => {
-    if (props.disabled || (menu && !menu.state.open())) return;
+    if (props.disabled || (menu && !menu.open())) return;
     batch(() => {
       props.onSelect?.();
-      if (props.closeOnSelect !== false) menu?.state.request(false,"select");
+      if (props.closeOnSelect !== false) menu?.tree.state.request(false,"select");
     });
   };
   prop(node,"onPress",select);
   if (menu) {
     menu.actions.set(node,select);
     cleanup(() => menu.actions.delete(node));
-    prop(node,"__menuHover",() => menu.hover(node));
+    prop(node,"__menuHover",entered => menu.hover(node,entered));
   }
   const indicator = props.indicator;
   if (indicator != null && indicator !== false) {

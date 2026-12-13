@@ -2068,6 +2068,7 @@ void macos_view_set_events(
         v.accessibilityRole = choice == 12 ? NSAccessibilityMenuRole :
             choice == 18 ? NSAccessibilitySplitterRole : NSAccessibilityMenuItemRole;
         v.accessibilityEnabled = !disabled && choice != 18;
+        if (choice == 13) v.accessibilityExpanded = (access->state & NshAxExpanded) != 0;
         v.accessibilityValue = choice >= 14 && choice <= 17 ? @(choice == 15 || choice == 17) : nil;
     } else if (choice || v.choice) {
         // Roles mirror ops.Choice. AppKit represents tabs as radio buttons in a tab group.

@@ -671,6 +671,29 @@ run_case tests/compat/Tooltip.tsx --viewport 400x400 \
   --focus-id c --hover "model enter" --press-id update --advance-ms 499 --expect-absent "Voice model" \
   --advance-ms 1 --expect-text "Voice model" --expect-style "c opacity 0.8" --press-id update --expect-text "Voice model 2" \
   --hover "model leave" --expect-absent "Voice model 2"
+run_case tests/compat/Submenu.tsx --viewport 600x400 --press-id file --key s --key right --next-frame \
+  --expect-style 'mail backgroundColor #ff0000ff' --expect-accessibility 'share {"role":"AXMenuItem","expanded":true}' \
+  --key down --key right --expect-text Copy --key escape --expect-absent Copy --expect-text Mail \
+  --key left --expect-absent Mail --expect-accessibility 'share {"expanded":false}' \
+  --key enter --expect-text Mail --key enter --expect-absent Share \
+  --expect-text 'start M+triggerPress S+triggerPress D+triggerPress D-cancel S-cancel S+triggerPress mail S-select M-select'
+run_case tests/compat/Submenu.tsx --viewport 600x400 --press-id file --key s --key right \
+  --key down --key right --expect-text Copy --key enter --expect-absent Share \
+  --expect-text 'start M+triggerPress S+triggerPress D+triggerPress copy D-select S-select M-select'
+run_case tests/compat/Submenu.tsx --viewport 600x400 --press-id file \
+  --hover 'share enter' --advance-ms 110 --hover 'share leave' --advance-ms 50 --expect-absent Mail \
+  --hover 'share enter' --advance-ms 120 --expect-text Mail --hover 'new enter' --advance-ms 299 --expect-text Mail \
+  --hover 'mail enter' --advance-ms 300 --expect-text Mail --hover 'new enter' --advance-ms 300 --expect-absent Mail \
+  --hover 'share enter' --advance-ms 120 --click '135 108' --expect-absent Share \
+  --expect-text 'start M+triggerPress S+hover S-hover S+hover mail S-select M-select'
+run_case tests/compat/Submenu.tsx --viewport 600x400 --press-id file --hover 'share enter' --advance-ms 120 \
+  --key down --expect-absent Mail --key space --expect-absent Edit --press-id allow --key right --expect-text Edit \
+  --key escape --expect-absent Edit --key escape --expect-absent Share \
+  --expect-text 'start M+triggerPress S+hover S-focus T+triggerPress T+triggerPress T-cancel M-cancel'
+run_case tests/compat/Submenu.tsx --viewport 600x400 --press-id file --press-id share --press-id more \
+  --expect-text Copy --click '570 360' --expect-absent Share \
+  --expect-text 'start M+triggerPress S+triggerPress D+triggerPress D-pressOutside S-pressOutside M-pressOutside'
+
 run_case tests/compat/MenuTypeahead.tsx --press-id menu --key shift+f --key enter --expect-text 'ready File' \
   --key f --key enter --key f --key enter --expect-text 'ready File Folder Find' \
   --press-id change --key f --key enter --expect-text 'ready File Folder Find Folder' \
