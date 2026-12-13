@@ -1527,6 +1527,43 @@ declare module "nsh/base" {
   interface ControlProps extends Omit<ViewProps, "children"> {
     children?: JSX.Element | string | readonly (JSX.Element | string)[];
   }
+  export type DockSide = "left" | "right" | "top" | "bottom";
+  export type DockNode =
+    | {type:"tabs"; id?:number; panels:string[]; activeIndex?:number}
+    | {type:"split"; id?:number; axis:"horizontal"|"vertical"; children:DockNode[]; sizes?:(number|null)[]};
+  export interface DockAreaLayout { center:DockNode }
+  export interface DockTab { panel:string; active:boolean; index:number; group:number }
+  export interface DockAreaRef extends NodeRef {
+    groupOf(key:string):Promise<number|null>;
+    layout():Promise<DockAreaLayout>;
+    zoomedGroup():Promise<number|null>;
+    toggleZoom(group?:number|null):void;
+    closePanel(panel:string):void;
+    selectTab(group:number,index:number):void;
+    selectPanel(panel:string):void;
+    removePanel(panel:string):void;
+    splitAt(group:number,panel:string,side:DockSide):void;
+  }
+  export interface DockAreaProps extends Omit<ControlProps,"ref"|"children"> {
+    ref?: (ref:DockAreaRef | undefined) => void;
+    layout?:DockAreaLayout; defaultLayout?:DockAreaLayout;
+    compact?:boolean; locked?:boolean;
+    panels?: {id:string;closable?:boolean}[];
+    onLayoutChange?:(event:{layout:DockAreaLayout})=>void;
+    onPanelActiveChange?:(event:{panel:string;active:boolean})=>void;
+    onPanelRemove?:(event:{panel:string})=>void;
+    onZoomChange?:(event:{group:number|null;panel:string|null})=>void;
+    renderTab?:(tab:DockTab)=>JSX.Element;
+    renderPanel?:(panel:{id:string})=>JSX.Element;
+    renderDragPreview?:(tab:DockTab)=>JSX.Element;
+    renderDropIndicator?:(drop:{group:number;side:DockSide|null})=>JSX.Element;
+    groupClass?:string; groupStyle?:Style;
+    tabClass?:string; tabStyle?:Style;
+    tabBarClass?:string; tabBarStyle?:Style;
+    contentClass?:string; contentStyle?:Style;
+    dropIndicatorClass?:string; dropIndicatorStyle?:Style;
+  }
+  export function DockArea(props:DockAreaProps): JSX.Element;
   export interface NavStackState<R> {
     routes(): readonly R[];
     push(route:R):void;

@@ -31,13 +31,13 @@ LINKED += ("macos/mod-standard-files",)
 LINKED += ("desktop/link-hover",)
 LINKED += ("desktop/scrollbar-hover",)
 LINKED += ("macos/base-split-view-widths",)
+LINKED += ("macos/base-dock",)
 LOADERS = ("tsx", "bytecode")
 ASSERTIONS = ("expect", "absent", "frame", "prop", "noprop", "style", "nostyle", "log")
 
 # Pin first diagnostics independently of the checker. Unsupported modules
 # stop the resolver before it can enumerate any exports from that module.
 BLOCKERS = {
-    "macos/base-dock": ("nsh/base", ("DockArea",)),
     "macos/web-send-input": ("nsh", ("WebView",)),
 }
 
@@ -117,7 +117,7 @@ def translate(step):
         return "--expect-" + op, target[1] + target[2]
     if op == "frame" and value:
         return "--expect-frame", value
-    if op == "touch" and (value == "end" or re.fullmatch(r"start (?:text|id):\S+ -?\d+ -?\d+", value)):
+    if op == "touch" and (value == "end" or re.fullmatch(r"(?:start (?:text|id):\S+|move) -?\d+ -?\d+", value)):
         return "--touch", value
     if op == "tray" and re.fullmatch(r"click(?: -?\d+ -?\d+ \d+ \d+)?", value):
         event = {"event": "trayClick"}

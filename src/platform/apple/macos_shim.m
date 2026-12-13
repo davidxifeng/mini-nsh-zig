@@ -2123,6 +2123,8 @@ void macos_view_set_events(
         v.accessibilityElement = choice && choice != 6;
         if (member) {
             v.accessibilityRole = NSAccessibilityRadioButtonRole;
+            v.accessibilitySubrole = choice <= 5 ? NSAccessibilityTabButtonSubrole : nil;
+            v.accessibilitySelected = choice == 5;
             v.accessibilityValue = @(choice == 5 || choice == 11);
             v.accessibilityEnabled = !disabled;
         } else if (choice && choice != 6) {

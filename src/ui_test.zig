@@ -873,6 +873,10 @@ pub const Plan = struct {
                     continue;
                 }
                 const name, const value = std.mem.cut(u8, check, " ") orelse return error.InvalidPropCheck;
+                if (std.mem.eql(u8, name, "role") and std.mem.eql(u8, value, "tab")) {
+                    if (!surface.testAccessibility(id, "{\"subrole\":\"AXTabButton\"}")) return error.PropMismatch;
+                    continue;
+                }
                 if (std.mem.eql(u8, name, "macos.backdrop")) {
                     const visual = eng.core.getNode(id).?.last_visual orelse return error.MissingVisual;
                     try checkMaterial(surface, id, visual.backdrop.macos, value);
