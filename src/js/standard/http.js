@@ -145,7 +145,9 @@
     pending.delete(entry.id);
     if (fetchStats) fetchStats.finished++;
     entry.unsubscribe();
-    if (entry.reject) entry.reject(error ?? TypeError("No HTTP response"));
+    // A caller may explicitly abort with null. Only a missing reason on
+    // a headerless completion needs a synthesized transport error.
+    if (entry.reject) entry.reject(error === undefined ? TypeError("No HTTP response") : error);
     for (const handle of entry.streams) handle.ref.deref()?.finish(error);
     entry.streams.clear();
   }
