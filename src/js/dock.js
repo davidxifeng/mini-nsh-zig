@@ -53,10 +53,11 @@ export function DockArea(props) {
     return {layout:{...layout,center},groups,panels};
   });
   const focus = signal(null);
+  const compact = () => props.compact ?? ((size() ?? windowSize()).width < 600);
   const single = computed(() => {
     const groups = model().groups, focused = zoom();
     if (groups.some(g => g.id === focused)) return focused;
-    if (props.compact ?? (size() != null && size().width < 600))
+    if (compact())
       return groups.find(g => g.id === focus())?.id ?? groups[0]?.id;
   });
   const frames = computed(() => {
@@ -191,28 +192,66 @@ export function DockArea(props) {
     content(body,children);
   }
   const heights = signal(new Map());
-  each(node,() => model().groups,g => g.id,(read) => {
-    const id = read().id;
+  const displayed = computed(() => {
+    const groups = model().groups, target = single();
+    return target == null ? groups : groups.filter(g => g.id === target);
+  });
+  const tabOf = (group,index,shown) => {
+    const panel = group.panels[index];
+    return {panel,index,group:group.id,active:panel === shown,
+      closable:props.panels?.find(p => p.id === panel)?.closable !== false,zoomed:zoom() === group.id};
+  };
+  each(node,displayed,g => compact() ? "compact" : g.id,read => {
     const group = createView();
     bindProp(group,"class",() => props.groupClass);
-    bindProp(group,"style",() => ({...props.groupStyle,position:"absolute",...(frames().get(id) ?? {display:"none"})}));
-    const bar = Tabs({get class(){return props.tabBarClass;},get style(){return {flexDirection:"row",...props.tabBarStyle};}});
-    prop(bar,"onLayout",e => {
-      const h = e.bounds.size.height;
-      if (heights().get(id) !== h) heights.set(new Map(heights()).set(id,h));
+    bindProp(group,"style",() => ({...props.groupStyle,position:"absolute",...(frames().get(read().id) ?? {display:"none"})}));
+    const bar = part(group,() => props.tabBarClass,() => ({flexDirection:"row",...props.tabBarStyle}));
+    const height = signal(0);
+    prop(bar,"onLayout",e => height.set(e.bounds.size.height));
+    effect(() => {
+      const id = read().id, h = height();
+      if (h && heights().get(id) !== h) heights.set(new Map(heights()).set(id,h));
     });
-    insert(group,bar);
-    each(bar,() => read().panels.map((panel,index) => ({panel,index,group:id,active:index === read().activeIndex})),
-      tab => JSON.stringify([tab.panel,tab.active]),tab => {
-        const item = Tab({role:"tab",selected:tab.active,get class(){return props.tabClass;},
-          get style(){return props.tabStyle;},onPress:() => selectPanel(tab.panel)});
-        slot(item,props.renderTab ? props.renderTab(tab) : tab.panel);
-        prop(item,"onTouchStart",e => start(tab,e));
-        prop(item,"onTouchMove",hover);
-        prop(item,"onTouchEnd",() => finish(true));
-        prop(item,"onTouchCancel",() => finish(false));
-        return item;
-      });
+    const current = () => tabOf(read(),read().activeIndex,selected(read()));
+    function accessory(name) {
+      if (!(name in props)) return;
+      each(bar,() => current().panel == null ? [] : [current()], tab => JSON.stringify(tab),
+        tab => props[name]?.(tab));
+    }
+    accessory("renderTabBarPrefix");
+    const port = element("scroll");
+    prop(port,"horizontal",true);
+    prop(port,"scrollbar",false);
+    prop(port,"style",{flex:1,minWidth:0});
+    const strip = Tabs({style:{flexDirection:"row",height:"100%",flexShrink:0}});
+    insert(port,strip);
+    insert(bar,port);
+    let scroll, width = 0, offset = 0, activeBounds;
+    function reveal() {
+      if (!activeBounds || !width || !scroll) return;
+      const left = activeBounds.origin.x, right = left + activeBounds.size.width;
+      const next = Math.max(0,left < offset ? left : right > offset + width ? Math.min(left,right-width) : offset);
+      if (next !== offset) scroll.scrollTo({x:offset = next,animated:false});
+    }
+    prop(port,"ref",value => { scroll = value; },"scroll");
+    prop(port,"onLayout",e => { width = e.bounds.size.width; reveal(); });
+    prop(port,"onScroll",e => { offset = e.offset.x; });
+    each(strip,() => {
+      const shown = selected(read());
+      const groups = compact() ? model().groups : [read()];
+      return groups.flatMap(g => g.panels.map((_,i) => tabOf(g,i,shown)));
+    },tab => JSON.stringify(tab),tab => {
+      const item = Tab({role:"tab",selected:tab.active,get class(){return props.tabClass;},
+        get style(){return {flexShrink:0,...props.tabStyle};},onPress:() => selectPanel(tab.panel)});
+      slot(item,props.renderTab ? props.renderTab(tab) : tab.panel);
+      if (tab.active) prop(item,"onLayout",e => { activeBounds = e.bounds; reveal(); });
+      prop(item,"onTouchStart",e => start(tab,e));
+      prop(item,"onTouchMove",hover);
+      prop(item,"onTouchEnd",() => finish(true));
+      prop(item,"onTouchCancel",() => finish(false));
+      return item;
+    });
+    accessory("renderToolbar");
     return group;
   },true);
   each(node,() => [...model().panels.keys()],key => key,key => {
@@ -225,7 +264,9 @@ export function DockArea(props) {
       const header = heights().get(group.id) ?? 0;
       return {...props.contentStyle,position:"absolute",...rect,top:rect.top+header,height:Math.max(0,rect.height-header)};
     });
-    content(panel,props.renderPanel?.({id:key}));
+    prop(panel,"role","tabpanel");
+    const placed = part(panel,null,() => ({position:"absolute",top:0,right:0,bottom:0,left:0}));
+    slot(placed,props.renderPanel?.({id:key}));
     return panel;
   });
   each(node,() => drop() ? [drop()] : [], d => d, d => {

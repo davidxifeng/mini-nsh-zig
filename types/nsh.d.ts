@@ -1583,7 +1583,7 @@ declare module "nsh/base" {
     | {type:"tabs"; id?:number; panels:string[]; activeIndex?:number}
     | {type:"split"; id?:number; axis:"horizontal"|"vertical"; children:DockNode[]; sizes?:(number|null)[]};
   export interface DockAreaLayout { center:DockNode }
-  export interface DockTab { panel:string; active:boolean; index:number; group:number }
+  export interface DockTab { panel:string; active:boolean; index:number; group:number; closable:boolean; zoomed:boolean }
   export interface DockAreaRef extends NodeRef {
     groupOf(key:string):Promise<number|null>;
     layout():Promise<DockAreaLayout>;
@@ -1605,6 +1605,8 @@ declare module "nsh/base" {
     onPanelRemove?:(event:{panel:string})=>void;
     onZoomChange?:(event:{group:number|null;panel:string|null})=>void;
     renderTab?:(tab:DockTab)=>JSX.Element;
+    renderTabBarPrefix?:(tab:DockTab)=>JSX.Element;
+    renderToolbar?:(tab:DockTab)=>JSX.Element;
     renderPanel?:(panel:{id:string})=>JSX.Element;
     renderDragPreview?:(tab:DockTab)=>JSX.Element;
     renderDropIndicator?:(drop:{group:number;side:DockSide|null})=>JSX.Element;
