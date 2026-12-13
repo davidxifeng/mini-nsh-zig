@@ -61,7 +61,7 @@ async function run() {
   const same = () => {};
   const stops = Array.from({length:64}, () => shared.on("end", same));
   let full = false;
-  try { shared.on("end", same); } catch (err) { full = err.code === "ERR_NSH_QUOTA_EXCEEDED"; }
+  try { shared.on("end", same); } catch (err) { full = (err as {code?:string}).code === "ERR_NSH_QUOTA_EXCEEDED"; }
   assert(full, "listener quota");
   stops[0](); stops[0]();
   shared.on("end", same);

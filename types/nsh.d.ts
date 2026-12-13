@@ -237,8 +237,10 @@ interface Body {
   formData(): Promise<FormData>;
 }
 type NshBodyInit = string | ArrayBuffer | ArrayBufferView | Blob | FormData | URLSearchParams | ReadableStream<Uint8Array>;
+// Augment the DOM constructor as well as the standalone NSH signature.
+interface RequestInit { duplex?: "half" }
 interface NshRequestInit {
-  duplex?: "half";
+  duplex?: RequestInit["duplex"];
   method?: string;
   body?: NshBodyInit | null;
   headers?: NshHeadersInit;
