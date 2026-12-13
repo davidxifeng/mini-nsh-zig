@@ -82,7 +82,7 @@ def view_action(step, op, value):
         raise Unsupported(step)
     prefix, kind, target, rest = match.groups()
     name = target.strip('"')
-    selector = prefix + (name if kind == "id" else "label:" + name if kind == "label" else f'text:"{name}"')
+    selector = prefix + (name if kind == "id" else "label:" + target if kind == "label" else f'text:"{name}"')
     if op == "state":
         return "--view-state", selector + "\t" + rest
     if op == "listens":
@@ -159,7 +159,8 @@ def translate(step):
         return "--pixel-ratio", value
     if op == "scroll" and (scroll := re.fullmatch(r"id:(\S+) 0 (\d+(?:\.\d+)?)", value)):
         return "--scroll-id", f"{scroll[1]} {scroll[2]}"
-    if op == "touch" and (value == "end" or re.fullmatch(r"(?:start (?:text|id|label):\S+|move|end|cancel) -?\d+ -?\d+", value)):
+    if op == "touch" and (value == "end" or re.fullmatch(
+            r'(?:start (?:parent:)*(?:text|id|label):(?:"[^"]*"|\S+)|move|end|cancel) -?\d+ -?\d+', value)):
         return "--touch", value
     if op == "tray" and re.fullmatch(r"click(?: -?\d+ -?\d+ \d+ \d+)?", value):
         event = {"event": "trayClick"}

@@ -30,6 +30,7 @@ pub const Variant = enum(u5) {
 
     @"focus-visible",
     @"focus-within",
+    @"data-dragging",
 
     pub fn bit(self: Variant) u64 {
         return @as(u64, 1) << @backingInt(self);
@@ -135,7 +136,17 @@ pub fn parseVariants(class_str: []const u8, theme: *const Theme, flags: u64) Par
                 continue;
             }
             if (state) |index| {
-                applyStateToken(resolver, &out.states[index], tok);
+                // Keep the visual-only fast path. Layout utilities need
+                // normal style resolution, but only when their bit changes.
+                if (applyStateToken(resolver, &out.states[index], tok)) continue;
+                const states = [_]Variant{ .hover, .active, .focus, .disabled };
+                const flag = states[index].bit();
+                out.uses_theme = true;
+                out.variant_mask |= flag;
+                if (flags & flag != 0) {
+                    out.variant_value |= flag;
+                    applyBaseToken(resolver, &out, tok);
+                }
             } else {
                 applyBaseToken(resolver, &out, tok);
             }
@@ -180,11 +191,11 @@ fn outlineToken(resolver: Resolver, out: *ops.Outline, tok: []const u8) bool {
     return true;
 }
 
-fn applyStateToken(resolver: Resolver, slot: *?ops.StateStyle, tok: []const u8) void {
+fn applyStateToken(resolver: Resolver, slot: *?ops.StateStyle, tok: []const u8) bool {
     var ss = slot.* orelse ops.StateStyle{};
     if (outlineToken(resolver, &ss.outline, tok)) {
         slot.* = ss;
-        return;
+        return true;
     }
     var matched = true;
     if (std.mem.startsWith(u8, tok, "bg-")) {
@@ -204,6 +215,7 @@ fn applyStateToken(resolver: Resolver, slot: *?ops.StateStyle, tok: []const u8) 
         matched = false;
     }
     if (matched) slot.* = ss;
+    return matched;
 }
 
 fn sideBorder(resolver: Resolver, sides: *ops.BorderSides, token: []const u8) bool {

@@ -487,6 +487,17 @@ pub const Core = struct {
         return flags;
     }
 
+    fn variantFlags(self: *Core, node: *const Node) u64 {
+        const flags = variantState(node);
+        if (node.slider_part != .start and node.slider_part != .end) return flags;
+        const owner = self.sliderOwner(node.id) orelse return flags;
+        const drag = self.getNode(owner).?.slider_state.?.drag;
+        return if (drag.active and drag.low == (node.slider_part == .start))
+            flags | tailwind.Variant.bit(.@"data-dragging")
+        else
+            flags;
+    }
+
     // Reuse the sparse source table for classes depending on the tree.
     // Ordinary nodes never enter it. Resolve only after all moves and state
     // changes are applied and before measuring the new layout.
@@ -498,13 +509,13 @@ pub const Core = struct {
             const node = self.getNodeMut(binding.key_ptr.*) orelse continue;
             const mask = node.class_parsed.?.variant_mask;
             if (mask == 0) continue;
-            var value = variantState(node);
+            var value = self.variantFlags(node);
             if (mask >> 32 != 0) {
                 var ancestor = node.parent;
                 while (ancestor) |id| {
                     const parent = self.getNode(id) orelse break;
                     if (parent.class_parsed != null and parent.class_parsed.?.group) {
-                        value |= variantState(parent) << 32;
+                        value |= self.variantFlags(parent) << 32;
                         break;
                     }
                     ancestor = parent.parent;
@@ -2276,12 +2287,19 @@ pub const Core = struct {
         }
     }
 
+    pub fn sliderOwner(tree: *const Core, id: ops.NodeId) ?ops.NodeId {
+        var n = tree.getNode(id) orelse return null;
+        while (n.slider_state == null) n = tree.getNode(n.parent orelse return null) orelse return null;
+        return n.id;
+    }
+
     pub fn sliderInput(self: *Core, event: slider.Event) void {
         const node = self.getNode(event.id) orelse return;
         const state = node.slider_state orelse return;
         if (node.interaction.disabled) return;
+        const was_dragging = state.drag.active;
         const request = state.apply(event.input);
-        if (state.dirty) self.interaction_dirty = true;
+        if (state.dirty or was_dragging != state.drag.active) self.interaction_dirty = true;
         if (request) |r| if (self.slider_action) |hook| hook.run(hook.ptr, event.id, r.value, r.result);
     }
 
@@ -2621,6 +2639,13 @@ pub const Core = struct {
             try self.slider_updates.append(self.alloc, .{ .id = id, .spec = state.shown });
             state.dirty = false;
         };
+        if ((node.slider_part == .start or node.slider_part == .end) and node.children.items.len != 0) {
+            // Thumbs do not participate in rail layout. Measure their content
+            // independently. Taffy caches the subtree across pointer moves.
+            const rect = self.sliderFrame(node);
+            var ctx = MeasureCtx{ .core = self, .text_engine = text_engine };
+            self.taffy.computeLayout(node.taffy_id, rect.w, rect.h, &ctx, measureNode);
+        }
         if (node.tag == .viewport) {
             const parent = self.getNode(node.parent orelse return) orelse return;
             const rect = parent.last_frame orelse return;

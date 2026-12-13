@@ -281,7 +281,8 @@ export function Slider(props) {
     if (role) prop(child, "__sliderPart", role);
     forward(child, props, "disabled");
     const classes = name + "Class", style = name + "Style";
-    if (classes in props) bindProp(child, "class", () => props[classes]);
+    if (role >= 2) bindProp(child, "class", () => "group " + (props[classes] ?? ""));
+    else if (classes in props) bindProp(child, "class", () => props[classes]);
     if (style in props) bindProp(child, "style", () => props[style]);
     insert(parent, child);
     return child;
@@ -294,6 +295,15 @@ export function Slider(props) {
   if ("accessibilityLabel" in props || "startAccessibilityLabel" in props) {
     bindProp(start, "accessibilityLabel", () => pair() ? props.startAccessibilityLabel ?? props.accessibilityLabel : null);
     forward(end, props, "accessibilityLabel");
+  }
+  if (props.renderThumb) {
+    const render = (node, start) => {
+      const layer = part(node,null,() => ({position:"absolute",left:0,top:0,right:0,bottom:0,pointerEvents:"none"}));
+      prop(layer,"accessibilityElementsHidden",true);
+      content(layer,props.renderThumb({start}));
+    };
+    cond(start,pair,() => render(start,true),null,true);
+    render(end,false);
   }
   const initial = props.defaultValue ?? 0;
   const axis = props.axis === "vertical" ? 2 : 0;

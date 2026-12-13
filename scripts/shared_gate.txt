@@ -20,6 +20,7 @@ base/base-radio
 base/base-resizable
 base/base-rich-editor-paste-hooks
 base/base-scrollbar
+base/base-slider
 base/base-switch
 base/base-table
 base/base-tabs

@@ -254,6 +254,7 @@ pub const Plan = struct {
             if (step == .switch_engine) return error.HostWindowRequired;
             if (step == .next_frame) eng.core.paced_lists = true;
         }
+        var touch_slider: ?ops.NodeId = null;
         var touch_root: ops.NodeId = ops.ROOT_ID;
         var anchor: [2]f32 = .{ 0, 0 };
         var last: ?[2]f32 = null;
@@ -313,6 +314,17 @@ pub const Plan = struct {
                     const name, const data = std.mem.cut(u8, args, "\t") orelse return error.InvalidHostEvent;
                     if (std.mem.eql(u8, name, "onAccessibilityAction")) {
                         const surface = native orelse return error.OffscreenRequired;
+                        const thumb = eng.core.getNode(target).?.slider_part;
+                        if (thumb == .start or thumb == .end) {
+                            const payload = try std.json.parseFromSlice(struct { actionName: enum { increment, decrement } }, eng.alloc, data, .{});
+                            defer payload.deinit();
+                            try sendSlide(eng, surface, eng.core.sliderOwner(target) orelse return error.ExpectedSlider, .{
+                                .phase = if (thumb == .start) .key_start else .key_end,
+                                .key = if (payload.value.actionName == .increment) core.keymap.named("up") else core.keymap.named("down"),
+                            });
+                            try rt.checkCallbacks();
+                            continue;
+                        }
                         if (!eng.core.getNode(target).?.actions.ax_action and (surface.testSplitter(target, null) catch null) != null) {
                             const payload = try std.json.parseFromSlice(struct { actionName: enum { increment, decrement } }, eng.alloc, data, .{});
                             defer payload.deinit();
@@ -469,11 +481,10 @@ pub const Plan = struct {
                             if (!std.math.isFinite(input.position)) return error.InvalidSlide;
                         },
                     }
-                    if (native) |surface| {
-                        const node = eng.core.getNode(id) orelse return error.TestTargetMissing;
-                        if (!node.interaction.disabled) try surface.testSlide(id, input, (node.slider_state orelse return error.ExpectedSlider).*);
-                    }
-                    _ = try eng.stepEvent(.{ .slider = .{ .id = id, .input = input } });
+                    if (native) |surface|
+                        try sendSlide(eng, surface, id, input)
+                    else
+                        _ = try eng.stepEvent(.{ .slider = .{ .id = id, .input = input } });
                     if (runtime) |rt| try rt.checkCallbacks();
                     count += 1;
                 }
@@ -503,7 +514,7 @@ pub const Plan = struct {
                     if (node.slider_state != null) slider_id = node.id;
                     if (node.slider_part == .start or node.slider_part == .end) {
                         start_thumb = node.slider_part == .start;
-                        slider_id = sliderOwner(&eng.core, node.id) orelse return error.ExpectedSlider;
+                        slider_id = eng.core.sliderOwner(node.id) orelse return error.ExpectedSlider;
                     }
                     focus.control = !focus.editing and (node.event_mask.press or slider_id != 0);
                     break;
@@ -810,16 +821,21 @@ pub const Plan = struct {
                 var named_target: ops.NodeId = 0;
                 if (mouse or phase == .start or phase == .context) {
                     origin = .{ 0, 0 };
-                    if (arg) |target| if (std.mem.startsWith(u8, target, "label:") or std.mem.startsWith(u8, target, "id:") or std.mem.startsWith(u8, target, "text:")) {
+                    if (arg) |first| if (std.mem.startsWith(u8, first, "label:") or std.mem.startsWith(u8, first, "id:") or std.mem.startsWith(u8, first, "text:") or std.mem.startsWith(u8, first, "parent:")) {
+                        const rest = label[args.index - first.len ..];
+                        const target = rest[0..try selectorEnd(rest)];
+                        args = std.mem.tokenizeScalar(u8, rest[target.len..], ' ');
                         const text = std.mem.cutPrefix(u8, target, "text:");
                         const selector = text orelse std.mem.cutPrefix(u8, target, "id:") orelse target;
                         // A named touch starts on the first matching control in
                         // shared scripts, e.g. identically keyed columns in two grids.
                         const node = if (!mouse and phase == .start and std.mem.startsWith(u8, target, "id:"))
                             try findTarget(&eng.core, selector, false, .first_id) orelse return error.TestTargetMissing
+                        else if (std.mem.startsWith(u8, target, "parent:") or std.mem.indexOfScalar(u8, selector, '"') != null)
+                            try visualTarget(&eng.core, target)
                         else
                             try find(&eng.core, selector, false, text == null) orelse return error.TestTargetMissing;
-                        if ((text != null or std.mem.startsWith(u8, target, "label:")) and phase == .start) named_target = node;
+                        if (phase == .start and !std.mem.startsWith(u8, target, "id:")) named_target = node;
                         var rect: [6]f32 = undefined;
                         if (!eng.core.measureFrame(node, &rect)) return error.MissingFrame;
                         root = eng.core.windowRoot(eng.core.getNode(node).?);
@@ -868,6 +884,29 @@ pub const Plan = struct {
                     if (phase == .mouse_up) event.button = button else event.pressed_button = button;
                     try surface.testMouse(root, event, pending);
                     try drainSurfaceEvents(eng, surface, runtime);
+                    continue;
+                }
+                if (phase == .start) touch_slider = if (named_target != 0) eng.core.sliderOwner(named_target) else null;
+                if (touch_slider) |id| {
+                    const n = eng.core.getNode(id) orelse return error.TestTargetMissing;
+                    const track = eng.core.getNode(n.children.items[0]) orelse return error.ExpectedSlider;
+                    var rect: [6]f32 = undefined;
+                    if (!eng.core.measureFrame(track.children.items[0], &rect) or rect[2] <= 0 or rect[3] <= 0) return error.MissingFrame;
+                    const vertical = n.slider_state.?.shown.flags & core.slider.vertical != 0;
+                    const pos = if (vertical) 1 - (y - rect[5]) / rect[3] else (x - rect[4]) / rect[2];
+                    const action: core.slider.Phase = switch (phase) {
+                        .start => switch (eng.core.getNode(named_target).?.slider_part) {
+                            .start => .start,
+                            .end => .end,
+                            else => .track,
+                        },
+                        .move => .move,
+                        .end, .cancel => .release,
+                        else => return error.InvalidTouch,
+                    };
+                    try sendSlide(eng, surface, id, .{ .phase = action, .position = pos });
+                    if (action == .release) touch_slider = null;
+                    if (runtime) |rt| try rt.checkCallbacks();
                     continue;
                 }
                 var outside: ops.NodeId = 0;
@@ -1157,7 +1196,14 @@ pub const Plan = struct {
                     } else try checkEffect(visual.backdrop, name, value);
                     continue;
                 }
-                const f = eng.core.getNode(node).?.last_frame orelse return error.MissingFrame;
+                const measured = eng.core.getNode(node).?;
+                var f = measured.last_frame orelse return error.MissingFrame;
+                // NSH reports layout before the -50% transform. The explicit
+                // start:/end: probe still checks the final painted rectangle.
+                if (part == .none and (measured.slider_part == .start or measured.slider_part == .end)) {
+                    f.x += f.w / 2;
+                    f.y += f.h / 2;
+                }
                 for ([_]f32{ f.x, f.y, f.w, f.h }) |actual| {
                     const field = args.next() orelse return error.InvalidFrame;
                     var parts = std.mem.splitScalar(u8, field, '~');
@@ -1314,10 +1360,12 @@ const ViewEvent = enum {
     }
 };
 
-fn sliderOwner(tree: *const core.Core, id: ops.NodeId) ?ops.NodeId {
-    var n = tree.getNode(id) orelse return null;
-    while (n.slider_state == null) n = tree.getNode(n.parent orelse return null) orelse return null;
-    return n.id;
+// Match AppKit's native drag path, including its immediate frame preview.
+// The named touch target identifies the track or one of its thumbs.
+fn sendSlide(eng: *core.engine.Engine, surface: *macos.MacosBackend, id: ops.NodeId, input: core.slider.Input) !void {
+    const node = eng.core.getNode(id) orelse return error.TestTargetMissing;
+    if (!node.interaction.disabled) try surface.testSlide(id, input, (node.slider_state orelse return error.ExpectedSlider).*);
+    _ = try eng.stepEvent(.{ .slider = .{ .id = id, .input = input } });
 }
 
 fn viewField(tree: *const core.Core, surface: *macos.MacosBackend, id: ops.NodeId, name: []const u8, buf: []u8) !?[]const u8 {
@@ -1342,6 +1390,7 @@ fn viewField(tree: *const core.Core, surface: *macos.MacosBackend, id: ops.NodeI
     }
     if (eq(u8, name, "role")) {
         const names = [_][]const u8{ "none", "button", "header", "tab", "image", "text", "link", "checkbox", "radio", "group", "switch", "listbox", "option", "region", "navigation", "tree", "treeitem", "menuitemcheckbox", "menuitemradio", "dialog", "alertdialog", "textbox", "tabpanel", "status", "toolbar", "radiogroup", "tablist", "slider", "menu", "menuitem", "combobox", "spinbutton", "alert", "progressbar", "grid", "row", "cell", "table", "rowgroup", "columnheader" };
+        if (n.slider_part == .start or n.slider_part == .end) return "adjustable";
         if (ax.role != 0) return names[ax.role];
         if ((surface.testSplitter(id, null) catch null) != null) return "adjustable";
         return switch (n.choice) {
@@ -1585,6 +1634,10 @@ fn visualTarget(tree: *const core.Core, label: []const u8) !ops.NodeId {
         const index = std.mem.indexOfScalar(ops.NodeId, siblings, ref) orelse return error.TestTargetMissing;
         if (index == 0) return error.TestTargetMissing;
         var target = siblings[index - 1];
+        if (index >= 2 and tree.getNode(target).?.slider_part == .start) {
+            const owner = tree.sliderOwner(target) orelse return error.ExpectedSlider;
+            if (tree.getNode(owner).?.slider_state.?.shown.flags & core.slider.range == 0) target = siblings[index - 2];
+        }
         while (parents > 0) : (parents -= 1) target = tree.getNode(target).?.parent orelse return error.TestTargetMissing;
         return target;
     }

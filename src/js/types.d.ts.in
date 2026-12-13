@@ -2035,10 +2035,12 @@ declare module "nsh/base" {
   export function ResizablePanel(props: ResizablePanelProps): JSX.Element;
   export type SliderValue = number | [number, number];
   export type SliderScale = "linear" | "logarithmic";
+  export interface SliderThumbContext { start:boolean }
   export type SliderThumb = "start" | "end";
   export interface SliderRef extends NodeRef { focus(thumb?:SliderThumb):void }
   export interface SliderProps extends Omit<ControlProps, "onPress" | "ref"> {
     ref?:import("nsh").Ref<SliderRef>;
+    renderThumb?:(thumb:SliderThumbContext)=>JSX.Element;
     value?: SliderValue;
     defaultValue?: SliderValue;
     min?: number;
