@@ -1051,17 +1051,26 @@ static BOOL editor_check_span(NSTextView<NshSyntaxClient> *v, NSDictionary *spec
 
 // The engine owns test IDs. Threaded tests can instead identify a unique
 // mounted editor by its visible value and check the overlay on the UI thread.
-uint32_t macos_find_test_editor(NshMacSurface *s, const uint8_t *bytes, size_t len, bool overlay) {
+uint32_t macos_find_test_editor(NshMacSurface *s, const uint8_t *bytes, size_t len, bool overlay,
+                                const char *label, const char *showing) {
     if (!s || !s->offscreen || (s->errorOverlay != nil) != overlay) return 0;
     @autoreleasepool {
         NSString *expected = [[NSString alloc] initWithBytes:bytes length:len encoding:NSUTF8StringEncoding];
+        NSString *input = label ? @(label) : nil, *required = showing ? @(showing) : nil;
+        BOOL present = !required;
         uint32_t match = 0;
         for (NshHostView *view in s->views.objectEnumerator) {
-            if (!view.editor.editable || ![view.editor.string isEqualToString:expected]) continue;
+            if (!present && ([view.axText isEqualToString:required] || [view.richView.string isEqualToString:required]))
+                present = YES;
+            if (input) {
+                if (!view.textField.editable || !view.textField.enabled ||
+                    ![view.textField.accessibilityLabel isEqualToString:input] ||
+                    ![(view.inputArea ? view.inputArea.string : view.textField.stringValue) isEqualToString:expected]) continue;
+            } else if (!view.editor.editable || ![view.editor.string isEqualToString:expected]) continue;
             if (match) return 0;
             match = view.nodeId;
         }
-        return match;
+        return present ? match : 0;
     }
 }
 

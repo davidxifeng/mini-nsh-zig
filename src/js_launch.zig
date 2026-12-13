@@ -29,6 +29,7 @@ storage: *mini.js.quickjs.Storage,
 alloc: std.mem.Allocator,
 archive: ?*mini.js.project.Archive,
 isolated: bool = false,
+test_http_port: u16 = 0,
 shared_sources: ?*const core.diagnostic.Sources = null,
 child_params: ?[:0]u8 = null,
 window: ?struct { channel: *Channel, options: Options, role: Channel.Role } = null,
@@ -53,6 +54,8 @@ fn load(c: *Launch, e: *core.engine.Engine, input: Input) anyerror!?*anyopaque {
     errdefer qjs.deinit();
     if (e.trace != null) qjs.traceNative();
     qjs.isolated = c.isolated;
+    // Reapply the isolated loopback grant to each new core before evaluation.
+    if (c.isolated) e.core.test_http_port = c.test_http_port;
     qjs.dirs = c.dirs;
     qjs.channel.params = c.host_params;
     qjs.storage = c.storage;

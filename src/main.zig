@@ -339,7 +339,9 @@ pub fn main(init: std.process.Init) !void {
     const threaded = child_timeout != null or mount_timeout != null or watch_editor != null;
     if (mount_timeout != null and js_path == null and bytecode_path == null) return error.NativeRuntimeRequired;
     if (child_timeout != null and (window_options == null or mount_timeout != null)) return error.ConflictingTestOptions;
-    if (threaded and (plan.steps.items.len != 0 or plan.host != null or plan.screenshot != null or plan.test_audio or plan.test_process.items.len != 0 or plan.test_http_port != 0 or samples.items.len != 0))
+    if (threaded and (plan.steps.items.len != 0 or plan.host != null or plan.screenshot != null or
+        plan.test_audio or plan.test_process.items.len != 0 or samples.items.len != 0 or
+        (plan.test_http_port != 0 and (watch_editor == null or window_options != null))))
         return error.ConflictingTestOptions;
     if (window_options == null) {
         for (plan.steps.items) |step| if (step == .switch_engine) return error.HostWindowRequired;
@@ -586,6 +588,7 @@ pub fn main(init: std.process.Init) !void {
 
         var launch_ctx = js_launch{
             .isolated = plan.enabled(),
+            .test_http_port = plan.test_http_port,
             .dirs = dirs,
             .host_params = host_params,
             .storage = &storage,

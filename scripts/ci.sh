@@ -236,6 +236,13 @@ grep -q 'watch_editor=2 generation=0 overlay=false' .cache/watch-editor.log
 if "$app" --headless --tsx tests/compat/Editor.tsx --watch-editor '[{"text":"x"}]' 2>.cache/watch-conflict.log; then exit 1; fi
 grep -q 'ConflictingTestOptions' .cache/watch-conflict.log
 
+"$app" --headless --tsx tests/compat/Accessibility.tsx --watch --test-http-port 12345 \
+  --watch-editor '[{"inputLabel":"Name","text":"","showing":"Closed","edit":{"insert":"桜"}},{"inputLabel":"Name","text":"桜"}]' \
+  2>.cache/watch-input.log
+grep -q 'watch_editor=2 generation=0 overlay=false' .cache/watch-input.log
+if "$app" --headless --tsx examples/Counter.tsx --await-first-mount 5000 --test-http-port 12345 2>.cache/port-conflict.log; then exit 1; fi
+grep -q 'ConflictingTestOptions' .cache/port-conflict.log
+
 if [[ -n "${MYMD_PLUGIN:-}" ]]; then
   echo "== original mymd notebook and reload =="
   python3 scripts/mymd_safety.py "$MYMD_PLUGIN" --notebook --json .cache/mymd-notebook.json
