@@ -4029,7 +4029,16 @@ static JSValue js_system_info(JSContext *ctx, JSValue self, int argc, JSValue *a
 
 static JSValue js_tcp(JSContext *, JSValue, int, JSValue *);
 static JSValue js_socket_api(JSContext *, JSValue, int, JSValue *);
+extern const char *nsh_extension_data(void *, const char *, size_t *);
+
+static JSValue js_extension_records(JSContext *ctx, JSValueConst this_val, int argc, JSValueConst *argv) {
+    size_t size;
+    const char *json = nsh_extension_data(get_rt(ctx)->userdata, NULL, &size);
+    return JS_ParseJSON(ctx, json, size, "extensions");
+}
+
 static const JSCFunctionListEntry nsh_rt_module_funcs[] = {
+    JS_CFUNC_DEF("extensionRecords", 0, js_extension_records),
     JS_CFUNC_DEF("inlineSpan", 1, js_inline_span),
     JS_CFUNC_DEF("parseMarkdown", 2, js_parse_markdown),
     JS_CFUNC_DEF("documentSize", 1, js_document_size),
@@ -4125,7 +4134,7 @@ static int nsh_module_init(JSContext* ctx, JSModuleDef* m) {
 }
 
 static char* project_normalize(JSContext* ctx, const char* base, const char* request, void* opaque) {
-    if (!strcmp(request, "nsh") || !strcmp(request, "nsh:rt") || native_lookup(request)) return js_strdup(ctx, request);
+    if ((!strncmp(request, "nsh:ext/", 8) && get_rt(ctx)) || !strcmp(request, "nsh") || !strcmp(request, "nsh:rt") || native_lookup(request)) return js_strdup(ctx, request);
     NshModules* modules = opaque;
     const char* name = modules->resolve(modules->userdata, base, request);
     if (name) return js_strdup(ctx, name);
@@ -4231,8 +4240,20 @@ static JSModuleDef* nsh_module_loader(JSContext* ctx, const char* module_name, v
         if (!m || native_link(ctx, m, plugin, JS_UNDEFINED) < 0) return NULL;
         return m;
     }
-    if (opaque) {
-        JSValue obj = project_module(ctx, opaque, module_name);
+    const bool extension = !strncmp(module_name, "nsh:ext/", 8) && get_rt(ctx);
+    if (opaque || extension) {
+        JSValue obj;
+        if (extension) {
+            size_t size;
+            const char *src = nsh_extension_data(get_rt(ctx)->userdata, module_name, &size);
+            if (!src) {
+                JS_ThrowReferenceError(ctx, "Unknown extension '%s'", module_name);
+                return NULL;
+            }
+            obj = JS_Eval(ctx, src, size, module_name, JS_EVAL_TYPE_MODULE | JS_EVAL_FLAG_COMPILE_ONLY);
+        } else {
+            obj = project_module(ctx, opaque, module_name);
+        }
         if (JS_IsException(obj)) return NULL;
         if (JS_VALUE_GET_TAG(obj) != JS_TAG_MODULE) {
             JS_FreeValue(ctx,obj);

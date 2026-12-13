@@ -361,7 +361,7 @@ const Graph = struct {
             .{ "buffer", "standard/buffer" },       .{ "crypto", "standard/crypto" },                   .{ "os", "standard/os" },
             .{ "net", "standard/net" },             .{ "console", "standard/console" },                 .{ "process", "standard/process" },
             .{ "websocket", "standard/websocket" }, .{ "nsh/mobile", "standard/mobile" },               .{ "nsh/web", "standard/web" },
-            .{ "nsh/ios", "standard/ios" },         .{ "nsh/android", "standard/android" },
+            .{ "nsh/ios", "standard/ios" },         .{ "nsh/android", "standard/android" },             .{ "nsh/extensions", "standard/extensions" },
         }) |spec| {
             const name = spec[0];
             const module = spec[1];

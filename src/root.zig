@@ -3505,3 +3505,50 @@ test "Storage.on delivers only other engines' changes to listeners active at wri
     try testing.expect(!try b.stepReady());
     try writer.checkCallbacks();
 }
+
+test "verified extensions activate once in order and isolate a failed trial" {
+    const alloc = testing.allocator;
+    var te = core.mount.MockTextEngine{};
+    var sink = RecordingSink.init(alloc);
+    defer sink.deinit(te.engine());
+    var eng = try core.engine.Engine.init(alloc, .{ .w = 400, .h = 300 }, te.engine(), sink.sink());
+    defer eng.deinit();
+    const rt = try js.quickjs.QuickJsRuntime.init(alloc, &eng.ui);
+    defer rt.deinit();
+    const first = @import("js/extensions.zig").Package{
+        .info = .{ .id = "test.a", .version = "1", .build = 3, .api = "1.0" },
+        .source =
+        \\import { signal } from "nsh";
+        \\export default async api => {
+        \\  await Promise.resolve();
+        \\  if (api.signal !== signal) throw Error("module identity");
+        \\  api.calls.push("a");
+        \\}
+        ,
+    };
+    var invalid = first;
+    invalid.info.id = "../test";
+    try testing.expectError(error.InvalidExtension, rt.setExtensions(&.{invalid}));
+    try testing.expectError(error.DuplicateExtension, rt.setExtensions(&.{ first, first }));
+    try rt.setExtensions(&.{
+        .{ .info = .{ .id = "test.z", .version = "1", .build = 1, .api = "1.0" }, .source = "export default api => api.calls.push('z')" },
+        .{ .info = .{ .id = "test.c", .version = "1", .build = 2, .api = "2.0", .state = .incompatible } },
+        .{ .info = .{ .id = "test.b", .version = "2", .build = 8, .api = "1.0", .state = .trial }, .source = "export default async api => {api.calls.push('b'); throw api.failure}" },
+        first,
+    });
+    try testing.expectError(error.ExtensionsAlreadySet, rt.setExtensions(&.{}));
+    try rt.evalModule("extensions.js", @embedFile("js/standard/extensions.js") ++
+        \\import {signal} from "nsh";
+        \\const api = { signal, calls: [], failure: { toString() { throw 0 } } };
+        \\Extensions.list()[0].id = "changed";
+        \\const p = Extensions.activate(api);
+        \\if (p !== Extensions.activate({})) throw Error("promise changed");
+        \\const results = await p;
+        \\if (api.calls.join("") !== "abz" || results.length !== 3 || !results[0].ok ||
+        \\    results[1].ok || results[1].error !== api.failure || !results[2].ok ||
+        \\    Extensions.list()[1].state !== "failed" || Extensions.list()[0].build !== 3)
+        \\  throw Error("extension results");
+        \\globalThis.finished = true;
+    );
+    try rt.evalModule("done.js", "if (!globalThis.finished) throw Error('activation pending')");
+}

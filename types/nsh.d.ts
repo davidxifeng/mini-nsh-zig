@@ -3153,3 +3153,23 @@ declare module "crypto" {
   const crypto: { createHash: typeof createHash; randomUUID: typeof randomUUID };
   export default crypto;
 }
+
+declare module "nsh/extensions" {
+  export interface ExtensionInfo {
+    readonly id: string;
+    readonly version: string;
+    readonly build: number;
+    readonly api: string;
+    readonly state: "running" | "trial" | "incompatible" | "failed";
+  }
+  export interface ExtensionActivation {
+    readonly id: string;
+    readonly ok: boolean;
+    readonly error?: unknown;
+  }
+  export interface ExtensionsModule {
+    list(): ExtensionInfo[];
+    activate(api: unknown): Promise<ExtensionActivation[]>;
+  }
+  export const Extensions: ExtensionsModule;
+}

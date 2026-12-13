@@ -117,6 +117,7 @@ modules/mod-app-info
 modules/mod-app-settings
 modules/mod-audio
 modules/mod-clipboard
+modules/mod-extensions
 modules/mod-fps
 modules/mod-fps-mode
 modules/mod-haptics

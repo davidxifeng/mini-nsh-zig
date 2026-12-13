@@ -1110,8 +1110,30 @@ extern fn qjs_rt_dispatch_input(rt: *NshQjsRuntime, node_id: u32, text: ?[*]cons
 extern fn qjs_rt_dispatch_scroll(rt: *NshQjsRuntime, node_id: u32, notify: bool, observed: bool, metrics: *const [7]f32) void;
 extern fn qjs_rt_bind_list_cells(rt: *NshQjsRuntime, binds: [*]const NshJsListBind, count: usize) void;
 
+const extensions = @import("extensions.zig");
+
+export fn nsh_extension_data(userdata: ?*anyopaque, name: ?[*:0]const u8, len: *usize) ?[*:0]const u8 {
+    const rt = QuickJsRuntime.fromPtr(userdata);
+    rt.extensions_started = true;
+    const data: [:0]const u8 = if (name) |key| blk: {
+        const registry = if (rt.extension_registry) |*r| r else return null;
+        break :blk (registry.chunks.get(std.mem.span(key)) orelse return null) orelse return null;
+    } else if (rt.extension_registry) |*registry| registry.list else "[]";
+    len.* = data.len;
+    return data.ptr;
+}
+
 pub const QuickJsRuntime = struct {
+    /// Supply verified, self-contained extension modules before loading the app.
+    pub fn setExtensions(self: *QuickJsRuntime, packages: []const extensions.Package) !void {
+        if (self.extensions_started or self.extension_registry != null) return error.ExtensionsAlreadySet;
+        self.extension_registry = try extensions.Registry.init(self.alloc, packages);
+    }
+
     const NativeTask = struct { ptr: *anyopaque, waiting: bool = true };
+    extension_registry: ?extensions.Registry = null,
+    extensions_started: bool = false,
+
     alloc: std.mem.Allocator,
     graph: *reactive.Graph,
     core: *Core,
@@ -1331,6 +1353,7 @@ pub const QuickJsRuntime = struct {
         self.core.scroll_event = null;
         self.scrolls.deinit(self.alloc);
         qjs_rt_destroy(self.qjs);
+        if (self.extension_registry) |*registry| registry.deinit();
         self.local_storage.deinit();
         self.signals.deinit(self.alloc);
         self.logs.deinit(self.alloc);
