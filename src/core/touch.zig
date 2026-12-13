@@ -15,6 +15,7 @@ pub const Event = extern struct {
     pressed_button: u8 = 0,
     button: u8 = 0,
     no_pointer: u8 = 0,
+    finger: bool = false,
 };
 
 // The mouse supplies a single contact. Keep the last centroid for release,

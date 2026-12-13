@@ -28,7 +28,31 @@ EXCLUSIONS = {
 DROPDOWN = "nsh-base/src/popup.rs::dropdown presents an anchored desktop list and handles an outside press"
 ACCESSORY = ("nsh-js/src/platform_modules.rs::nothing mounts no accessory on macOS, "
              "dom.rs::platform_props ignores ios. Check both ordinary input frames and native element kinds.")
+MENU_POPOVER = ("nsh-base/src/menu.rs::as_sheet uses cascading popovers on macOS. "
+                "The popup fits its longest item, with no sheet backdrop or back row.")
 PLATFORM_ASSERTIONS = {
+    "base/base-menu-button": {
+        "absent DrawnPin": ("expect DrawnPin",
+            "nsh-base/src/menu.rs::ContextMenu routes items to a system menu only on iOS and Android. "
+            "A finger hold on desktop opens the drawn children."),
+    },
+    "base/base-popups": {
+        # ApproxTextEngine at 14 points, ceil(0.55 * 14 * length):
+        # LockedItem is longest in the first menu and CopyItem in the second.
+        "frame parent:text:NewItem 0 0 382 17": ("frame parent:text:NewItem 0 0 77 17", MENU_POPOVER),
+        "frame id:separator 0 51 382 1": ("frame id:separator 0 50.5~0.5 77 1", MENU_POPOVER +
+            " Three 16.8-point lines snap to 50 together or 51 separately."),
+        "style below:parent:parent:parent:text:NewItem backgroundColor #000000ff": (
+            "prop parent:parent:parent:text:NewItem placement bottom", MENU_POPOVER),
+        "style below:parent:parent:parent:text:NewItem opacity 0.5": (
+            "prop parent:parent:parent:text:NewItem align start", MENU_POPOVER),
+        "expect BackRow": ("absent BackRow", MENU_POPOVER),
+        "frame parent:text:CopyItem 0 0 386 17": ("frame parent:text:CopyItem 0 0 62 17", MENU_POPOVER),
+        "style below:parent:parent:parent:text:CopyItem backgroundColor #0000ffff": (
+            "prop parent:parent:parent:text:CopyItem placement bottom", MENU_POPOVER),
+        "style below:parent:parent:parent:text:CopyItem opacity 0.25": (
+            "prop parent:parent:parent:text:CopyItem align start", MENU_POPOVER),
+    },
     "paint/paint-effects": {
         f"prop id:{node} ios.backdropMaterial {material}": (
             f"noprop id:{node} macos.backdrop",
@@ -172,6 +196,19 @@ def consumers(root, index):
 
 def desktop_actions(case):
     """Keep the source inventory and counts independent of extra macOS interactions."""
+    if case["id"] == "base/base-popups":
+        steps = [dict(s) for s in case["steps"]]
+        changes = 0
+        for i, step in enumerate(steps):
+            if step["text"] == "absent NewItem" and steps[i-1]["text"] in ("expect BackRow", "expect RulerItem"):
+                step.update(macos="expect NewItem", platform_reason=MENU_POPOVER)
+                changes += 1
+            if step["text"] in ("tap text:BackRow", "tap text:ToolsBack"):
+                step.update(macos="key escape", platform_reason=MENU_POPOVER)
+                changes += 1
+        if changes != 4:
+            raise ValueError("review platform menu navigation")
+        return dict(case, steps=steps)
     if case["id"] in ("base/base-select", "base/base-combobox-parts"):
         steps = [dict(s) for s in case["steps"]]
         outside = [s for s in steps if s["text"].startswith("tap below:parent:scroll:label:")]

@@ -1756,7 +1756,7 @@ extern bool nsh_snap_offsets(void*,uint32_t,const float*,size_t);
 extern bool nsh_scroll_vector(void*,uint32_t,uint8_t,const float*);
 extern bool nsh_scroll_config(void*,uint32_t,uint8_t,float,uint32_t);
 extern bool nsh_scroll_zoom(void*,uint32_t,uint8_t,float,float,float,bool);
-static void bind_animated_style(NshQjsRuntime *, uint32_t, JSValue, const NshTransform *);
+static void bind_animated_style(NshQjsRuntime *, uint32_t, JSValue, NshJsStyle *);
 
 extern void nsh_list_content(void *, uint32_t, const NshJsStyle *, const char *, size_t);
 static void apply_style(JSContext *ctx, NshQjsRuntime *rt, uint32_t id, JSValue value, bool patch, bool content) {
@@ -1768,7 +1768,7 @@ static void apply_style(JSContext *ctx, NshQjsRuntime *rt, uint32_t id, JSValue 
     if (!JS_HasException(ctx)) {
         if (content) nsh_list_content(rt->userdata,id,&st,"",0);
         else {
-            bind_animated_style(rt,id,obj,&st.transform);
+            bind_animated_style(rt,id,obj,&st);
             rt->cbs.set_style(rt->userdata,id,&st);
         }
     }

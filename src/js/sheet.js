@@ -128,7 +128,10 @@ function mountSheet(owner,props,state,menu=false) {
     if ("backdropClass" in props) bindProp(shade, "class", () => props.backdropClass);
     bindProp(shade, "style", () => {
       const style = flattenStyle(props.backdropStyle);
-      return {position:"absolute",inset:0,...style,opacity:motion.fade.mul(style?.opacity ?? 1)};
+      const opacity = motion.fade.mul(style?.opacity ?? 1);
+      // Keep the app's resting paint separate from the presentation graph.
+      if (typeof style?.opacity === "number") opacity.__baseOpacity = style.opacity;
+      return {position:"absolute",inset:0,...style,opacity};
     });
     prop(shade, "onPress", () => state.cancel("backdropPress","closeOnBackdropPress"));
     insert(layer, shade);

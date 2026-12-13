@@ -7,6 +7,7 @@ const ops = core.ops;
 const macos = @import("platform/apple/macos.zig");
 
 pub const Step = union(enum) {
+    tap_text: []const u8,
     press_target: []const u8,
     view_event: []const u8,
     expect_listener: []const u8,
@@ -139,6 +140,7 @@ pub const Step = union(enum) {
         if (std.mem.eql(u8, arg, "--display")) return .display;
         if (std.mem.eql(u8, arg, "--screen-reader")) return .screen_reader;
         if (std.mem.eql(u8, arg, "--repeat-key")) return .repeat_key;
+        if (std.mem.eql(u8, arg, "--tap-text")) return .tap_text;
         if (std.mem.eql(u8, arg, "--press")) return .press;
         if (std.mem.eql(u8, arg, "--wheel-id")) return .wheel_id;
         if (std.mem.eql(u8, arg, "--trackpad-id")) return .trackpad_id;
@@ -1653,9 +1655,11 @@ pub const Plan = struct {
                 if (args.next() != null) return error.InvalidFrame;
                 continue;
             }
-            const press = step == .press or step == .press_id;
+            const press = step == .press or step == .press_id or step == .tap_text;
             const match = if (step == .expect_absent and std.mem.startsWith(u8, label, "text:"))
                 try findTarget(&eng.core, label[5..], false, .visible_text)
+            else if (step == .tap_text)
+                try findTarget(&eng.core, label, true, .tap_text)
             else if (step == .expect_text_contains)
                 try findTarget(&eng.core, label, false, .contains)
             else
@@ -2111,6 +2115,8 @@ fn viewField(tree: *const core.Core, surface: *macos.MacosBackend, id: ops.NodeI
         const names = [_][]const u8{ "none", "button", "header", "tab", "image", "text", "link", "checkbox", "radio", "group", "switch", "listbox", "option", "region", "navigation", "tree", "treeitem", "menuitemcheckbox", "menuitemradio", "dialog", "alertdialog", "textbox", "tabpanel", "status", "toolbar", "radiogroup", "tablist", "slider", "menu", "menuitem", "combobox", "spinbutton", "alert", "progressbar", "grid", "row", "cell", "table", "rowgroup", "columnheader", "adjustable" };
         if (n.slider_part == .start or n.slider_part == .end) return "adjustable";
         if (ax.role != 0) return names[ax.role];
+        if (n.tag == .dialog) return "dialog";
+        if (n.tag == .alert_dialog) return "alertdialog";
         if ((surface.testSplitter(id, null) catch null) != null) return "adjustable";
         return switch (n.choice) {
             .tabs, .tabs_horizontal, .tabs_vertical => "tablist",
@@ -2605,7 +2611,7 @@ fn trimShown(raw: []const u8) []const u8 {
     return s;
 }
 
-fn findTarget(tree: *const core.Core, label: []const u8, press: bool, kind: enum { text, shown, visible_text, contains, span, id, input, first_id }) !?ops.NodeId {
+fn findTarget(tree: *const core.Core, label: []const u8, press: bool, kind: enum { text, shown, visible_text, contains, span, id, input, first_id, tap_text }) !?ops.NodeId {
     if (kind == .contains and label.len == 0) return error.EmptyTextPattern;
     const input = kind == .input;
     const by_id = kind == .id or input or kind == .first_id;
@@ -2651,7 +2657,10 @@ fn findTarget(tree: *const core.Core, label: []const u8, press: bool, kind: enum
                 if (node.last_frame) |f| if (f.w <= 0 or f.h <= 0) continue :outer;
             }
             if (press and node.interaction.disabled) {
-                target = null;
+                // A tap can hit a disabled control. Deliver to the engine
+                // so its disabled guard decides, never a pressable parent.
+                // The local --press contract still requires activation.
+                target = if (kind == .tap_text and node.event_mask.press) node.id else null;
             } else if (target == null and node.event_mask.press) target = node.id;
             if (node.parent == null and tree.visibleRoot(node.id)) break;
             const parent = tree.getNode(node.parent orelse continue :outer) orelse continue :outer;

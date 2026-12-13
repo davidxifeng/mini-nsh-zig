@@ -962,6 +962,37 @@ export function MenuButton(props) {
   content(node,props.children);
   return node;
 }
+// A nested trigger has first refusal. Observe the same event without
+// claiming the responder or overwriting the trigger's own handlers.
+const menuHolds = new WeakSet();
+function contextHold(owner,state,props) {
+  let hold;
+  const cancel = () => {
+    if (hold) clearTimeout(hold.timer);
+    hold = null;
+  };
+  cleanup(cancel);
+  prop(owner,"onTouchStart",event => {
+    cancel();
+    if (event.pointerType==="mouse" || event.touches.length!==1 ||
+        props.disabled || state.open() || menuHolds.has(event)) return;
+    menuHolds.add(event);
+    const point = {x:event.pageX,y:event.pageY};
+    hold = {point,timer:setTimeout(() => {
+      hold = null;
+      if (state.open() || props.disabled) return;
+      state.point = point;
+      state.request(true,"longPress");
+      if (!state.open()) state.point = null;
+    },400)};
+  });
+  prop(owner,"onTouchMove",event => {
+    if (hold && (event.pageX-hold.point.x)**2 + (event.pageY-hold.point.y)**2 > 100) cancel();
+  });
+  prop(owner,"onTouchEnd",cancel);
+  prop(owner,"onTouchCancel",cancel);
+}
+
 export function ContextMenu(props) {
   const trigger = props.trigger;
   if (!trigger) return null;
@@ -972,6 +1003,7 @@ export function ContextMenu(props) {
   insert(owner,portal);
   const state = popupState(props);
   state.context = true;
+  contextHold(owner,state,props);
   function contextRequest(event) {
     if (props.disabled || state.open()) return;
     state.point = event.pointerType == null ? null : event.pagePosition;
@@ -1208,7 +1240,7 @@ export function Submenu(props) {
   });
   prop(trigger,"__choice",13);
   forward(trigger,props,"disabled");
-  bindProp(trigger,"accessibilityState",() => ({expanded:open()}));
+  bindProp(trigger,"accessibilityState",() => ({expanded:open(),hasPopup:true}));
   prop(trigger,"onPress",() => enter(false));
   prop(trigger,"__menuHover",entered => menu.hover(trigger,entered));
   cond(menu.box,() => open() || mounted(),() => {

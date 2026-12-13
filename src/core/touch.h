@@ -10,5 +10,5 @@ typedef struct {
     double timestamp;
     uint32_t target, identifier; // For context requests: a local link token, or zero.
     float page_x, page_y, local_x, local_y;
-    uint8_t phase, mods, pressed_button, button, no_pointer;
+    uint8_t phase, mods, pressed_button, button, no_pointer, finger;
 } NshTouchEvent;

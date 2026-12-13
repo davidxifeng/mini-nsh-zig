@@ -1414,7 +1414,10 @@ pub const MacosBackend = struct {
         event.target = target;
         // nsh-testing Headless::finger_touch uses slot one for a single
         // finger. Native mouse sequences allocate fresh contact IDs.
-        if (finger and phase == .start) event.identifier = 1;
+        if (finger and phase == .start) {
+            event.identifier = 1;
+            event.finger = true;
+        }
         return switch (macos_c.macos_test_touch(self.surface, root, &event, outside)) {
             1 => .{ .touch = event },
             2 => .{ .press_outside = event.target },

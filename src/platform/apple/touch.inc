@@ -88,6 +88,7 @@ static BOOL sample_touch(NshMacSurface *s, NshHostView *root, NshTouchEvent *e) 
     } else {
         if (!s->touch.target) return NO;
         e->identifier = s->touch.identifier;
+        e->finger = s->touch.finger;
         e->target = s->touch.target;
         e->mods = s->touch.mods;
     }

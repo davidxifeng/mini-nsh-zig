@@ -1,4 +1,4 @@
-((identifier, target, pageX, pageY, locationX, locationY, timestamp, lifted, mods, coalesced, pressed, released) => {
+((identifier, target, pageX, pageY, locationX, locationY, timestamp, lifted, mods, coalesced, finger, pressed, released) => {
   const modifiers = {control: !!(mods & 1), alt: !!(mods & 2), shift: !!(mods & 4),
     platform: !!(mods & 8), altGraph: false};
   if (pressed !== undefined) {
@@ -11,7 +11,7 @@
     position: {x:locationX,y:locationY}, pagePosition: {x:pageX,y:pageY}, pointerType:identifier === null ? null : "mouse", modifiers
   };
   const point = {identifier, target, pageX, pageY, locationX, locationY, timestamp,
-    pointerType: "mouse", pressure: lifted ? 0 : 0.5, tiltX: 0, tiltY: 0,
+    pointerType: finger ? "touch" : "mouse", pressure: lifted ? 0 : 0.5, tiltX: 0, tiltY: 0,
     eraser: false, barrel: false, coalesced};
   return {
     ...point, touches: lifted ? [] : [point], changedTouches: [point],

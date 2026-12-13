@@ -37,6 +37,7 @@ base/base-nav-page
 base/base-nav-stack
 base/base-nav-stack-change
 base/base-nav-transition
+base/base-popups
 base/base-progress
 base/base-radio
 base/base-resizable

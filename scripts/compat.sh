@@ -934,7 +934,11 @@ run_case tests/compat/MenuSheet.tsx --press Options --advance-ms 300 --expect-te
   --key escape --expect-text First --expect-absent Previous --press-id change \
   --expect-text First --expect-absent Grip --press First --expect-text select --expect-absent First \
   --touch 'context id:context 3 5' --advance-ms 300 --expect-text 'Context grip' \
-  --press Delete --expect-text Delete --await-gone '1000 Delete' --expect-absent 'Context grip'
+  --press Delete --expect-text Delete --await-gone '1000 Delete' --expect-absent 'Context grip' \
+  --touch 'start text:Notes 3 5' --advance-ms 550 --touch end --expect-absent Delete \
+  --touch 'tick start text:Notes 3 5' --advance-ms 250 --touch 'tick move 20 5' --advance-ms 250 \
+  --touch 'tick end' --expect-absent Delete --touch 'tick start text:Notes 3 5' \
+  --advance-ms 399 --expect-absent Delete --advance-ms 1 --expect-text Delete --touch 'tick end'
 run_case tests/compat/MenuButton.tsx --expect-prop "button role button" \
   --press-id button --expect-menu '{"popup":true,"path":[],"count":5}' \
   --expect-menu '{"popup":true,"path":["Name"],"subtitle":"Account"}' \
