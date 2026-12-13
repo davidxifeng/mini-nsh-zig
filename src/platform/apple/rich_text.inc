@@ -41,8 +41,9 @@ static NSAttributedString *rich_string(const char *bytes, size_t len, const NshT
             if (flags & NSH_SELECTABLE) attrs[@"nsh.selectable"] = @YES;
         }
         if (run->tracking != 0) attrs[NSKernAttributeName] = @(run->tracking);
-        if (run->line_height > 0 || paragraph->horizontal) {
+        if (run->line_height > 0 || paragraph->horizontal || paragraph->indent) {
             NSMutableParagraphStyle *para = [[NSMutableParagraphStyle alloc] init];
+            para.firstLineHeadIndent = paragraph->indent;
             para.minimumLineHeight = run->line_height;
             switch (paragraph->horizontal) {
                 case NSH_CENTER: para.alignment = NSTextAlignmentCenter; break;

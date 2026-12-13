@@ -323,6 +323,12 @@ run_case tests/compat/FittedText.tsx --expect-style 'title fontSize 10' --expect
   --press-id wide --expect-style 'title fontSize 10' --press-id fit --expect-style 'title fontSize 20'
 run_case tests/compat/TextLayout.tsx --expect-text 'plain 1 Fox🦊|尾' --expect-text 'styled Two|lines' \
   --expect-text 'rich AB' --press-id change --expect-text 'plain 2 桜|尾'
+run_case tests/compat/Indent.tsx --expect-style 'inherited textIndent 12' --expect-text 'start 12' \
+  --expect-style 'relative textIndent 24' --expect-style 'relative letterSpacing -1.5' \
+  --expect-style 'absolute textIndent 16' --expect-style 'zero textIndent 0' \
+  --press-id toggle --expect-text 'start 20' --expect-style 'inherited textIndent 20' \
+  --expect-style 'relative textIndent 40' --expect-style 'relative letterSpacing -2.5' \
+  --expect-style 'absolute textIndent 16' --expect-style 'zero textIndent 0'
 run_case tests/compat/TextLines.tsx --viewport 360x310 --expect-frame 'title 0 0 112 20' \
   --expect-accessibility 'title {"role":"AXStaticText","label":"長いファイル名 😀 这是很长的文件名 with an extension.md"}' \
   --expect-frame 'plain 0 20 112 22' --expect-frame 'reset 0 42 112 48' --press-id align \

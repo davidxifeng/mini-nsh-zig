@@ -871,6 +871,32 @@ static int style_enum(JSContext *ctx, JSValue obj, const char *key, const char *
     return found;
 }
 
+// Absolute points or em units relative to the final cascaded font size.
+static bool text_length(JSContext *ctx, JSValue obj, const char *key, float *out, uint8_t *em) {
+    JSValue value = JS_GetPropertyStr(ctx,obj,key);
+    bool valid = false;
+    double number = 0;
+    if (JS_IsNumber(value)) {
+        valid = !JS_ToFloat64(ctx,&number,value);
+    } else if (JS_IsString(value)) {
+        size_t len;
+        const char *s = JS_ToCStringLen(ctx,&len,value);
+        if (s) {
+            char *end;
+            number = strtod(s,&end);
+            if (len>2 && end == s+len-2 && !memcmp(end,"em",2)) {
+                *em = 1;
+                valid = true;
+            }
+            JS_FreeCString(ctx,s);
+        }
+    }
+    JS_FreeValue(ctx,value);
+    if (!valid || !isfinite((float)number)) return false;
+    *out = (float)number;
+    return true;
+}
+
 static void parse_paragraph(JSContext *ctx, JSValue obj, NshJsStyle *st) {
     static const char *const horizontal[] = {"auto","left","center","right","justify","start","end",NULL};
     static const char *const vertical[] = {"top","center","bottom","auto",NULL};
@@ -885,10 +911,8 @@ static void parse_paragraph(JSContext *ctx, JSValue obj, NshJsStyle *st) {
         p->line_height = fmaxf(0,v);
         st->paragraph_mask |= 2;
     }
-    if (read_f32_prop(ctx,obj,"letterSpacing",&v) && isfinite(v)) {
-        p->tracking = v;
-        st->paragraph_mask |= 4;
-    }
+    if (text_length(ctx,obj,"letterSpacing",&p->tracking,&st->tracking_em)) st->paragraph_mask |= 4;
+    if (text_length(ctx,obj,"textIndent",&p->indent,&st->indent_em)) st->paragraph_mask |= 256;
     if (style_enum(ctx,obj,"textAlign",horizontal,&p->horizontal)) st->paragraph_mask |= 8;
     if (style_enum(ctx,obj,"textAlignVertical",vertical,&p->vertical)) {
         if (p->vertical == 3) p->vertical = NSH_TOP;

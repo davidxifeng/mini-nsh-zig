@@ -16,6 +16,7 @@ typedef struct {
     float line_height, tracking;
     uint8_t horizontal, vertical, overflow, mono;
     uint32_t family;
+    float indent;
 } NshParagraph;
 enum { NSH_NATURAL, NSH_LEFT, NSH_CENTER, NSH_RIGHT, NSH_JUSTIFY, NSH_START, NSH_END };
 enum { NSH_TOP, NSH_MIDDLE, NSH_BOTTOM };

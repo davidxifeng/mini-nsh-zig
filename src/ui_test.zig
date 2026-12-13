@@ -1499,7 +1499,7 @@ pub const Plan = struct {
                         if (!std.mem.eql(u8, value, expected)) return error.StyleMismatch;
                         continue;
                     }
-                    if (std.meta.stringToEnum(enum { fontSize, numberOfLines, lineHeight, letterSpacing, textOverflow }, name)) |field| {
+                    if (std.meta.stringToEnum(enum { fontSize, numberOfLines, lineHeight, letterSpacing, textIndent, textOverflow }, name)) |field| {
                         const text = eng.core.getNode(node).?;
                         const p = text.style.paragraph;
                         const scale = if (text.fit) |fit| fit.scale else 1;
@@ -1508,6 +1508,7 @@ pub const Plan = struct {
                             .numberOfLines => @floatFromInt(p.lines),
                             .lineHeight => p.line_height * scale,
                             .letterSpacing => p.tracking * scale,
+                            .textIndent => p.indent * scale,
                             .textOverflow => {
                                 const names = [_][]const u8{ "ellipsis", "clip", "ellipsis-start", "ellipsis-middle" };
                                 if (!std.mem.eql(u8, names[@backingInt(p.overflow)], value)) return error.StyleMismatch;
@@ -1578,10 +1579,18 @@ pub const Plan = struct {
                 }
                 const fields = [_]f32{ f.x, f.y, f.w, f.h };
                 const field_count: usize = if (step == .expect_origin) 2 else 4;
-                for (fields[0..field_count]) |actual| {
+                // ApproxTextEngine scripts can express a Text frame in
+                // fractional points. NSH and Taffy both snap the two edges
+                // to the headless pixel grid. Inline attachments retain
+                // their offsets inside the shaped line.
+                const snap = step == .expect_frame and measured.tag == .text and eng.text_engine.vtable.measure == &core.mount.approximateMeasure;
+                var origin: [2]f32 = undefined;
+                for (fields[0..field_count], 0..) |actual, i| {
                     const field = args.next() orelse return error.InvalidFrame;
                     var parts = std.mem.splitScalar(u8, field, '~');
-                    const expected = try std.fmt.parseFloat(f32, parts.first());
+                    const raw = try std.fmt.parseFloat(f32, parts.first());
+                    if (i < 2) origin[i] = raw;
+                    const expected = if (!snap) raw else if (i < 2) @round(raw) else @round(origin[i - 2] + raw) - @round(origin[i - 2]);
                     const tolerance = if (parts.next()) |epsilon| try std.fmt.parseFloat(f32, epsilon) else 0.01;
                     if (parts.next() != null or !std.math.isFinite(tolerance) or tolerance < 0) return error.InvalidFrame;
                     if (!std.math.isFinite(expected) or !std.math.isFinite(actual) or @abs(actual - expected) > tolerance) {

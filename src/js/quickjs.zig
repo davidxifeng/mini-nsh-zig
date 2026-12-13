@@ -887,7 +887,9 @@ const NshJsStyle = extern struct {
     font_bold: u8,
     italic: u8,
     decoration: u8,
-    paragraph_mask: u8,
+    paragraph_mask: u16,
+    tracking_em: u8,
+    indent_em: u8,
     paragraph: ops.Paragraph,
 
     hover_style: NshJsStateStyle,
@@ -2153,6 +2155,8 @@ pub const QuickJsRuntime = struct {
         if (js_st.paragraph_mask != 0) {
             style.paragraph.overlay(js_st.paragraph, js_st.paragraph_mask);
             style.paragraph_mask |= js_st.paragraph_mask;
+            if (js_st.paragraph_mask & 4 != 0) style.tracking_em = js_st.tracking_em != 0;
+            if (js_st.paragraph_mask & ops.Paragraph.indent_bit != 0) style.indent_em = js_st.indent_em != 0;
         }
         if (js_st.has_font_bold != 0) style.font_bold = (js_st.font_bold != 0);
         if (toStateStyle(js_st.hover_style)) |hs| style.hover_style = hs;

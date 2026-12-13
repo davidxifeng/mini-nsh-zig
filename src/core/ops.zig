@@ -362,16 +362,19 @@ pub const Paragraph = extern struct {
     overflow: enum(u8) { ellipsis, clip, start, middle } = .ellipsis,
     mono: u8 = 0,
     family: u32 = 0,
+    indent: f32 = 0,
+
+    pub const indent_bit: u16 = 256;
 
     pub fn metricsEqual(a: Paragraph, b: Paragraph) bool {
-        return a.hasLayout() == b.hasLayout() and a.lines == b.lines and a.line_height == b.line_height and a.tracking == b.tracking and a.mono == b.mono and a.family == b.family and a.overflow == b.overflow;
+        return a.hasLayout() == b.hasLayout() and a.lines == b.lines and a.line_height == b.line_height and a.tracking == b.tracking and a.indent == b.indent and a.mono == b.mono and a.family == b.family and a.overflow == b.overflow;
     }
 
     pub fn hasLayout(self: Paragraph) bool {
-        return self.lines != 0 or self.line_height != 0 or self.tracking != 0 or self.mono != 0 or self.family != 0 or self.horizontal != .natural or self.vertical != .top;
+        return self.lines != 0 or self.line_height != 0 or self.tracking != 0 or self.indent != 0 or self.mono != 0 or self.family != 0 or self.horizontal != .natural or self.vertical != .top;
     }
 
-    pub fn overlay(self: *Paragraph, extra: Paragraph, mask: u8) void {
+    pub fn overlay(self: *Paragraph, extra: Paragraph, mask: u16) void {
         inline for (@typeInfo(Paragraph).@"struct".field_names, 0..) |f, i| {
             if (mask & (1 << i) != 0 or @field(extra, f) != @field(Paragraph{}, f))
                 @field(self, f) = @field(extra, f);
@@ -615,7 +618,8 @@ pub const Style = struct {
     italic: ?bool = null,
     decoration: ?enum { none, underline, strike } = null,
     paragraph: Paragraph = .{},
-    paragraph_mask: u8 = 0,
+    paragraph_mask: u16 = 0,
+    indent_em: bool = false,
     tracking_em: bool = false,
 
     pub const MarginKind = enum(u8) { unset, auto, px, percent };

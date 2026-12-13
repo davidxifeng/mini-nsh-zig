@@ -38,12 +38,15 @@ static AppleTextSize layout_lines(const char *bytes, size_t len, float pt, uint8
     CGFloat y = 0, widest = 0;
     uint32_t count = 0;
     CFStringRef string = CFAttributedStringGetString(text);
+    bool first = true;
     for (CFIndex at = 0; at < length && (height <= 0 || y < height); ) {
-        CFIndex n = CTTypesetterSuggestLineBreak(setter, at, width);
+        CGFloat indent = first ? fmin(p->indent, width) : 0;
+        CGFloat available = fmax(0.01, width - indent);
+        CFIndex n = CTTypesetterSuggestLineBreak(setter, at, available);
         if (n <= 0) n = CFStringGetRangeOfComposedCharactersAtIndex(string, at).length;
         const bool last = ++count == p->lines;
         const bool truncated = last && at+n < length;
-        CTLineRef line = truncated ? cut_line(setter, text, at, width, p->overflow)
+        CTLineRef line = truncated ? cut_line(setter, text, at, available, p->overflow)
                                    : CTTypesetterCreateLine(setter, CFRangeMake(at,n));
         if (!line) break;
         CGFloat ascent, descent, leading;
@@ -53,21 +56,25 @@ static AppleTextSize layout_lines(const char *bytes, size_t len, float pt, uint8
         // Reserve the full width at a soft wrap. Measuring at a word
         // boundary and then shrinking to the prefix would change the wrap.
         UniChar end = CFStringGetCharacterAtIndex(string, at+n-1);
-        bool soft = at+n < length && end != '\n' && end != '\r' && end != 0x2028 && end != 0x2029;
+        first = end == '\n' || end == '\r' || end == 0x2029;
+        bool soft = at+n < length && !first && end != 0x2028;
+        w += indent;
         if (soft && width < CGFLOAT_MAX) w = width;
         widest = fmax(widest, fmin(width, w));
         if (lines) {
             if (p->horizontal == NSH_JUSTIFY && soft && !last) {
-                CTLineRef justified = CTLineCreateJustifiedLine(line, 1, width);
+                CTLineRef justified = CTLineCreateJustifiedLine(line, 1, available);
                 if (justified) { CFRelease(line); line = justified; }
             }
             CGFloat flush = p->horizontal == NSH_CENTER ? 0.5 : p->horizontal == NSH_RIGHT ? 1 : 0;
-            if (p->horizontal == NSH_NATURAL || p->horizontal >= NSH_JUSTIFY) {
+            bool directional = p->horizontal == NSH_NATURAL || p->horizontal >= NSH_JUSTIFY;
+            bool rtl = false;
+            if (indent || directional) {
                 CFArrayRef runs = CTLineGetGlyphRuns(line);
-                bool rtl = CFArrayGetCount(runs) && (CTRunGetStatus(CFArrayGetValueAtIndex(runs, 0)) & kCTRunStatusRightToLeft);
-                flush = rtl != (p->horizontal == NSH_END);
+                rtl = CFArrayGetCount(runs) && (CTRunGetStatus(CFArrayGetValueAtIndex(runs, 0)) & kCTRunStatusRightToLeft);
+                if (directional) flush = rtl != (p->horizontal == NSH_END);
             }
-            CGPoint origin = {flush ? CTLineGetPenOffsetForFlush(line,flush,width) : 0,
+            CGPoint origin = {(rtl ? 0 : indent) + (flush ? CTLineGetPenOffsetForFlush(line,flush,available) : 0),
                 height - y - (advance + ascent - descent) * 0.5};
             CFArrayAppendValue(lines,line);
             CFDataAppendBytes(positions,(const UInt8 *)&origin,sizeof(origin));

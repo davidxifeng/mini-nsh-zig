@@ -1907,6 +1907,7 @@ pub const Core = struct {
             h0.update(std.mem.asBytes(&paragraph.lines));
             h0.update(std.mem.asBytes(&paragraph.line_height));
             h0.update(std.mem.asBytes(&paragraph.tracking));
+            h0.update(std.mem.asBytes(&paragraph.indent));
             h0.update(&.{ paragraph.mono, @backingInt(paragraph.overflow) });
         }
         h0.update(std.mem.asBytes(&fs_bits));
@@ -2024,7 +2025,7 @@ pub const Core = struct {
                 errdefer if (classes) |*c| self.alloc.free(c.style.gradients);
                 try decl.copyLayers(self.alloc);
             }
-            const style = effectiveStyle(classes, inl, if (src.parent) |p| self.getNode(base + p).?.style.rtl else false);
+            const style = effectiveStyle(classes, inl, if (src.parent) |p| self.getNode(base + p) else null);
             self.slots.items[id] = .{
                 .id = id,
                 .tag = tag,
@@ -2308,7 +2309,7 @@ pub const Core = struct {
                         };
                     }
                 }
-                if (child.style.direction == null and child.style.rtl != parent.style.rtl)
+                if (inheritsChange(child, parent))
                     try self.applyEffectiveStyle(ins.child, items);
                 if (parent.list_state) |ls| {
                     if (child.tag == .viewport) ls.scrollbar = child.id;
@@ -2341,7 +2342,7 @@ pub const Core = struct {
                     node.parent = null;
                     if (self.fixed_views.count() != 0) self.fixed_changed = true;
                     if (self.sticky_ranges.count() != 0) self.pins_detached = true;
-                    if (node.style.direction == null and node.style.rtl) try self.applyEffectiveStyle(rem.id, items);
+                    if (inheritsChange(node, null)) try self.applyEffectiveStyle(rem.id, items);
                     if (node.tag == .span) return self.dirtyParagraph(pid);
                     self.markLayoutDirtyForNode(pid);
                     try items.append(self.alloc, .{ .remove = .{ .id = rem.id, .parent = pid } });
@@ -4119,12 +4120,25 @@ pub const Core = struct {
             }
         }
     }
-    fn effectiveStyle(classes: ?tailwind.ParsedClasses, inl: ?ops.Style, inherited_rtl: bool) ops.Style {
+    fn inheritsChange(child: *const Node, parent: ?*const Node) bool {
+        const s = &child.style;
+        return (s.direction == null and s.rtl != (parent != null and parent.?.style.rtl)) or
+            (s.paragraph_mask & ops.Paragraph.indent_bit == 0 and s.paragraph.indent != (if (parent) |p| p.style.paragraph.indent else 0));
+    }
+
+    fn effectiveStyle(classes: ?tailwind.ParsedClasses, inl: ?ops.Style, parent: ?*const Node) ops.Style {
         var base = if (classes) |cp| cp.style else ops.Style{};
         // Only inline declarations own the mask tail. Class images stay in class_parsed.
         base.gradients = &.{};
         var style = if (inl) |decl| mergeInlineStyle(base, decl) else base;
-        style.rtl = style.direction orelse inherited_rtl;
+        style.rtl = style.direction orelse (parent != null and parent.?.style.rtl);
+        if (style.paragraph.indent != 0) style.paragraph_mask |= ops.Paragraph.indent_bit;
+        if (style.paragraph_mask & ops.Paragraph.indent_bit == 0) {
+            if (parent) |p| style.paragraph.indent = p.style.paragraph.indent;
+        } else {
+            const indent = style.paragraph.indent * (if (style.indent_em) style.font_size else @as(f32, 1));
+            style.paragraph.indent = if (std.math.isFinite(indent)) @max(0, indent) else 0;
+        }
         if (style.logical) |logical| logical.apply(&style);
         if (style.sides.suppressed()) {
             style.border_width = 0;
@@ -4132,7 +4146,10 @@ pub const Core = struct {
         }
         if (style.explicit_display and style.display == .flex and !style.explicit_direction and
             (classes == null or !classes.?.has_flex_direction)) style.flex_direction = .row;
-        if (style.tracking_em) style.paragraph.tracking *= style.font_size;
+        if (style.tracking_em) {
+            style.paragraph.tracking *= style.font_size;
+            if (!std.math.isFinite(style.paragraph.tracking)) style.paragraph.tracking = 0;
+        }
         return style;
     }
 
@@ -4190,13 +4207,14 @@ pub const Core = struct {
     fn applyEffectiveStyle(self: *Core, id: ops.NodeId, items: *std.ArrayList(mount.MountItem)) !void {
         const node = self.getNodeMut(id) orelse return;
         const previous_rtl = node.style.rtl;
+        const previous_indent = node.style.paragraph.indent;
         try self.applyOneStyle(node, items);
         // Like nsh-core update_direction, stop at unchanged directions
         // and explicit descendants. The usual style edit visits no children.
-        if (previous_rtl != node.style.rtl) {
+        if (previous_rtl != node.style.rtl or previous_indent != node.style.paragraph.indent) {
             for (node.children.items) |child| {
                 const c = self.getNode(child) orelse continue;
-                if (c.style.direction == null and c.style.rtl != node.style.rtl)
+                if (inheritsChange(c, node))
                     try self.applyEffectiveStyle(child, items);
             }
         }
@@ -4205,7 +4223,7 @@ pub const Core = struct {
     fn applyOneStyle(self: *Core, node: *Node, items: *std.ArrayList(mount.MountItem)) !void {
         const id = node.id;
         const old_style = node.style;
-        const inherited = if (node.parent) |pid| self.getNode(pid).?.style.rtl else false;
+        const inherited = if (node.parent) |pid| self.getNode(pid) else null;
         var merged = effectiveStyle(node.class_parsed, node.inline_style, inherited);
         if (node.spaced) {
             var ancestor = node.parent;
@@ -4425,6 +4443,8 @@ fn mergeInlineStyle(base: ops.Style, inl: ops.Style) ops.Style {
     if (inl.italic) |v| out.italic = v;
     if (inl.decoration) |v| out.decoration = v;
     out.paragraph.overlay(inl.paragraph, inl.paragraph_mask);
+    out.paragraph_mask |= inl.paragraph_mask;
+    if (inl.paragraph_mask & ops.Paragraph.indent_bit != 0 or inl.paragraph.indent != 0) out.indent_em = inl.indent_em;
     if (inl.paragraph_mask & 4 != 0 or inl.paragraph.tracking != 0) out.tracking_em = inl.tracking_em;
     return out;
 }

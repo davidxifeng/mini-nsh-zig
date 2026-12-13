@@ -145,7 +145,8 @@ typedef struct NshJsStyle {
     uint8_t has_font_bold;
     uint8_t font_bold;
     uint8_t italic, decoration;
-    uint8_t paragraph_mask;
+    uint16_t paragraph_mask;
+    uint8_t tracking_em,indent_em;
     NshParagraph paragraph;
 
     NshJsStateStyle hover_style;

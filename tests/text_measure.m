@@ -57,6 +57,16 @@ static void test_paragraph(void) {
     CFArrayRef layout = apple_lines_layout(wide,strlen(wide),14,0,rgba,71,42,&p);
     assert(CFArrayGetCount(layout)==3);
     CFRelease(layout);
+    p.indent = 12;
+    p.lines = 0;
+    const char *paragraphs = "Wrap this long paragraph onto lines\nEnd";
+    layout = apple_lines_layout(paragraphs,strlen(paragraphs),14,0,rgba,100,300,&p);
+    CFIndex rows = CFArrayGetCount(layout)-1;
+    assert(rows >= 3);
+    const CGPoint *starts = (const CGPoint*)CFDataGetBytePtr(CFArrayGetValueAtIndex(layout,rows));
+    assert(starts[0].x == 12 && starts[1].x == 0 && starts[rows-1].x == 12);
+    CFRelease(layout);
+    p.indent = 0;
     p.horizontal = NSH_RIGHT;
     p.vertical = NSH_BOTTOM;
     layout = apple_lines_layout("Hi",2,14,0,rgba,80,80,&p);

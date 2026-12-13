@@ -17,6 +17,7 @@ pub const Text = struct {
         var out = self;
         out.size *= scale;
         out.paragraph.tracking *= scale;
+        out.paragraph.indent *= scale;
         out.paragraph.line_height *= scale;
         for (self.runs, scratch) |run, *dest| {
             dest.* = run;

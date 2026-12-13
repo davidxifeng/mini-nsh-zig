@@ -135,6 +135,7 @@ paint/paint-motion
 paint/paint-object-position
 paint/paint-shadows
 paint/paint-tailwind
+paint/paint-text-indent
 paint/state-checked
 paint/state-expanded
 paint/state-focus-visible

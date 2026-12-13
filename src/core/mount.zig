@@ -332,7 +332,7 @@ pub fn approximateMeasure(_: *anyopaque, text: []const u8, runs: []const ops.Tex
         var count: usize = 0;
         for (line) |c| count += @intFromBool(c & 0xc0 != 0x80);
         count -= std.mem.count(u8, line, "\u{2060}");
-        const width = @as(f32, @floatFromInt(count)) * font * 0.55;
+        const width = paragraph.indent + @as(f32, @floatFromInt(count)) * font * 0.55;
         widest = @max(widest, @min(limit, width));
         rows += @max(1, @ceil(width / limit));
     }

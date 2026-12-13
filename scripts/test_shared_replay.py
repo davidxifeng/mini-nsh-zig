@@ -35,6 +35,7 @@ def negative(name, before, after, expected, desktop=False):
     print(name, changed["line"], expected, "on both loaders")
 
 
+negative("paint/paint-text-indent", "frame id:indent 0 64 73.6 16.8", "frame id:indent 0 64 72.6 16.8", "fail")
 negative("paint/paint-effects", "prop id:material-change ios.backdropMaterial chrome",
          "prop id:material-change macos.backdrop material=popover", "fail")
 negative("core/core-motion", "animated id:sprung opacity 0", "animated id:sprung opacity 0.5", "fail")

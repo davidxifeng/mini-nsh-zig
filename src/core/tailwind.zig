@@ -882,6 +882,13 @@ fn applyBaseToken(resolver: Resolver, out: *ParsedClasses, tok: []const u8) void
         if (parseSpace(resolver, v)) |n| if (std.math.isFinite(n) and n > 0) {
             out.style.paragraph.line_height = n;
         };
+    } else if (std.mem.cutPrefix(u8, tok, "indent-")) |v| {
+        const em = v.len > 4 and v[0] == '[' and std.mem.endsWith(u8, v, "em]");
+        const n = if (em) std.fmt.parseFloat(f32, v[1 .. v.len - 3]) catch return else parseSpace(resolver, v) orelse return;
+        if (!std.math.isFinite(n)) return;
+        out.style.paragraph.indent = n;
+        out.style.paragraph_mask |= ops.Paragraph.indent_bit;
+        out.style.indent_em = em;
     } else if (std.mem.cutPrefix(u8, tok, "tracking-")) |v| {
         const em = std.mem.endsWith(u8, v, "em]");
         const tracking = if (std.mem.startsWith(u8, v, "[") and (em or std.mem.endsWith(u8, v, "px]")) and v.len > 4)
