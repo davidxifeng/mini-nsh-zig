@@ -222,7 +222,10 @@ pub const Plan = struct {
         const initial = try eng.commitAndSubmit();
         if (runtime) |rt| try rt.checkCallbacks();
 
-        for (steps) |step| {
+        for (steps, 1..) |step, index| {
+            // Labels and actions can repeat. Report the exact one-based index
+            // so external script drivers can map a failure to its source line.
+            errdefer std.debug.print("[test] failed step={d} action={s}\n", .{ index, @tagName(step) });
             if (native) |surface| try drainSurfaceEvents(eng, surface, runtime);
             if (native) |surface| if (surface.test_cancel) |cancel| {
                 surface.test_cancel = null;

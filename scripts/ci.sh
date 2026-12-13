@@ -79,6 +79,7 @@ reject_selector EmptyTextPattern --expect-text-contains ""
 reject_selector TestTargetMissing --press-id disabled
 reject_selector TestTargetMissing --press-id start --press-id branch
 reject_selector TestTargetMissing --press-id start --press-id start
+grep -Fq '[test] failed step=2 action=press_id' .cache/selector.log
 
 if "$app" --headless --tsx tests/ThrowOnPress.tsx --press Try 2>.cache/throw-on-press.log; then
   echo "An exception in a press handler passed the UI test" >&2
