@@ -74,7 +74,17 @@ pub fn contains(bytes: []const u8, expected: []const u8) !bool {
         var buf: [4096]u8 = undefined;
         var w = std.Io.Writer.fixed(&buf);
         try w.writeAll(property);
-        if (color) {
+        if (eq(u8, name, "setLineDash")) {
+            var j = i + 1;
+            while (j < bytes.len / @sizeOf(Op)) : (j += 1) {
+                const segment = instruction(bytes, j);
+                var count: u8 = 0;
+                const method = std.mem.span(nsh_canvas_op_name(segment.code, &count) orelse return error.InvalidDrawing);
+                if (!eq(u8, method, "dash")) break;
+                try w.writeByte(' ');
+                try segment.number(&w, 0);
+            }
+        } else if (color) {
             try w.writeAll(" #");
             for (op.args[0..4]) |v| try w.print("{x:0>2}", .{@as(u8, @intFromFloat(@round(std.math.clamp(v, 0, 1) * 255)))});
         } else if (paint) {

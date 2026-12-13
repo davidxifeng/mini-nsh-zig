@@ -20,6 +20,11 @@ mount(() => <View>
     c.fill(circle);
     c.fill();
     c.lineWidth=4;
+    const dash=[4,2,1];
+    c.setLineDash(dash);
+    dash[0]=50;
+    c.save(); c.lineDashOffset=3; c.setLineDash([2]); c.restore();
+    if (c.getLineDash().join(",")!=="4,2,1,4,2,1" || c.lineDashOffset!==0) throw Error("dash state");
     c.stroke(copy);
     c.save(); c.translate(80,50); c.lineWidth=1; c.restore();
   }}/>

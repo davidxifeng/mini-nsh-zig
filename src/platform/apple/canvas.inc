@@ -2,8 +2,24 @@
 
 typedef struct {
     CGAffineTransform matrix;
-    const NshCanvasOp *fill, *stroke;
+    const NshCanvasOp *fill, *stroke, *dash;
+    size_t dashCount;
+    CGFloat dashOffset;
 } CanvasState;
+
+static void apply_dash(CGContextRef c,const CanvasState *state) {
+    size_t count = state->dashCount;
+    CGFloat local[16], *values = count <= 16 ? local : malloc(count*sizeof(CGFloat));
+    if (!values) return;
+    BOOL nonzero = NO;
+    for (size_t i=0;i<count;++i) {
+        CGFloat value = state->dash[i].args[0];
+        if (value > 0) nonzero = YES;
+        values[i] = value;
+    }
+    CGContextSetLineDash(c,state->dashOffset,nonzero ? values : NULL,nonzero ? count : 0);
+    if (values != local) free(values);
+}
 
 static const float *canvas_args(const NshCanvasOp *op, float *out, const float *samples, size_t count) {
     if (!count) return op->args;
@@ -158,6 +174,15 @@ static id canvas_gradient(const NshCanvasOp *stops, size_t count) {
         case Canvas_alpha: if (a[0]>=0 && a[0]<=1) CGContextSetAlpha(c,a[0]); break;
         case Canvas_lineWidth: if (a[0]>0) CGContextSetLineWidth(c,a[0]); break;
         case Canvas_miterLimit: if (a[0]>0) CGContextSetMiterLimit(c,a[0]); break;
+        case Canvas_setLineDash:
+            s.dash = op+1;
+            s.dashCount = 0;
+            while (s.dashCount<n-i-1 && s.dash[s.dashCount].code==Canvas_dash) s.dashCount++;
+            i += s.dashCount;
+            apply_dash(c,&s);
+            break;
+        case Canvas_dash: break;
+        case Canvas_lineDashOffset: s.dashOffset = a[0]; apply_dash(c,&s); break;
         case Canvas_lineCap: CGContextSetLineCap(c,(CGLineCap)a[0]); break;
         case Canvas_lineJoin: CGContextSetLineJoin(c,(CGLineJoin)a[0]); break;
         case Canvas_fillColor: s.fill = NULL; CGContextSetRGBFillColor(c,a[0],a[1],a[2],a[3]); break;

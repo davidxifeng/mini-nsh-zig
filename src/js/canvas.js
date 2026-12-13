@@ -38,11 +38,22 @@ prototypes.CanvasGradient.addColorStop = function(at,value) {
 function context(ops, size) {
   const stack = [], colors = new Map();
   let state = {fillStyle:"#000000", strokeStyle:"#000000", globalAlpha:1,
-    lineWidth:1, lineCap:"butt", lineJoin:"miter", miterLimit:10};
+    lineWidth:1, lineDash:[], lineDashOffset:0, lineCap:"butt", lineJoin:"miter", miterLimit:10};
   const cx = {
     canvas: {...size, getContext: id => id === "2d" ? cx : null},
     save() { stack.push({...state}); ops.save(); },
     restore() { if (stack.length) { state = stack.pop(); ops.restore(); } },
+    setLineDash(segments) {
+      const d = Array.from(segments,Number);
+      if (d.some(x => !Number.isFinite(Math.fround(x)) || x < 0)) return;
+      state.lineDash = d;
+      ops.setLineDash(d.length);
+      for (const x of d) ops.dash(x);
+    },
+    getLineDash() {
+      const d = state.lineDash;
+      return d.length % 2 ? d.concat(d) : d.slice();
+    },
     fill(path,rule) {
       if (paths.has(path)) ops.append(paths.get(path),1,rule === "evenodd");
       else ops.fill(path === "evenodd" || rule === "evenodd");
@@ -89,7 +100,7 @@ function context(ops, size) {
       state[key] = v;
     }
   });
-  for (const key of ["globalAlpha","lineWidth","miterLimit","lineCap","lineJoin"]) {
+  for (const key of ["globalAlpha","lineWidth","lineDashOffset","miterLimit","lineCap","lineJoin"]) {
     const choices = key === "lineCap" ? ["butt","round","square"] :
       key === "lineJoin" ? ["miter","round","bevel"] : null;
     Object.defineProperty(cx,key,{

@@ -11,7 +11,8 @@
     X(translate,2) X(scale,2) X(rotate,1) X(transform,6) X(setTransform,6) X(resetTransform,0) \
     X(alpha,1) X(lineWidth,1) X(lineCap,1) X(lineJoin,1) X(miterLimit,1) \
     X(fillColor,4) X(strokeColor,4) X(stop,5) X(linear,4) X(radial,6) X(gradient,1) \
-    X(pathStart,0) X(pathEnd,0) X(roundRect,4) X(radii,4)
+    X(pathStart,0) X(pathEnd,0) X(roundRect,4) X(radii,4) \
+    X(setLineDash,1) X(dash,1) X(lineDashOffset,1)
 
 #define NSH_ENUM(name, arity) Canvas_##name,
 typedef enum { NSH_CANVAS_METHODS(NSH_ENUM) } NshCanvasCode;

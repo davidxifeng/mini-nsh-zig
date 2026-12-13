@@ -894,7 +894,7 @@ run_case tests/compat/SizeLimits.tsx --viewport 800x400 \
   --expect-frame "restore 0 174 96 32"
 run_case tests/compat/CanvasPath.tsx --press-id query --expect-text 'Checks 12' \
   --expect-drawing 'panel fill path(moveTo 0 0, lineTo 100 0, lineTo 100 100, closePath)' \
-  --expect-drawing 'panel roundRect 100 70 40 40 4 8 6 8' --screenshot "$tmp/path.png"
+  --expect-drawing 'panel setLineDash 4 2 1' --expect-drawing 'panel roundRect 100 70 40 40 4 8 6 8' --screenshot "$tmp/path.png"
 run_case tests/compat/Canvas.tsx --viewport 180x160 --expect-text "Draw 1 width 140" \
   --expect-drawing 'canvas fillRect animated 4 20 20' --expect-no-drawing 'canvas fillRect 10 4...' \
   --expect-drawing 'canvas fillStyle createRadialGradient(0, 0, 0, 0, 0, 22)...' \

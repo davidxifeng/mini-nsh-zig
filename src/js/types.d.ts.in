@@ -827,6 +827,9 @@ declare module "nsh" {
     strokeStyle: string | number | CanvasGradient;
     globalAlpha: CanvasNumber;
     lineWidth: CanvasNumber;
+    lineDashOffset: number;
+    setLineDash(segments: number[]): void;
+    getLineDash(): number[];
     lineCap: "butt" | "round" | "square";
     lineJoin: "miter" | "round" | "bevel";
     miterLimit: CanvasNumber;
