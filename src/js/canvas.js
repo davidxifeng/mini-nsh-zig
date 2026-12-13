@@ -1,15 +1,40 @@
-(function (host, spread, insert, effect, signal, draw, color) {
+(function (host, spread, insert, effect, signal, draw, color, record, prototypes) {
 // Included in the lazy graphics factory. Static path coordinates go straight
 // into the native recorder, alongside indices for animated arguments.
-class Gradient {
-  constructor(kind, args) { this.kind = kind; this.args = args; this.stops = []; }
-  addColorStop(at, value) {
-    const rgba = color(value);
-    if (!(at >= 0 && at <= 1) || !rgba) throw TypeError("Invalid color stop");
-    this.stops.push([at, ...rgba]);
-    this.stops.sort((a,b) => a[0]-b[0]);
-  }
+const paths = new WeakMap();
+const gradients = new WeakMap();
+const pathMethods = ["closePath","moveTo","lineTo","quadraticCurveTo","bezierCurveTo","rect","arc","arcTo"];
+for (const name of pathMethods) {
+  prototypes.Path2D[name] = function(...args) { paths.get(this)[name](...args); };
 }
+function roundRect(ops,x,y,w,h,radii) {
+  const [a=0,b=a,c=a,d=b] = Array.isArray(radii) ? radii : [radii];
+  ops.roundRect(x,y,w,h);
+  ops.radii(a,b,c,d);
+}
+prototypes.Path2D.roundRect = function(...args) { roundRect(paths.get(this), ...args); };
+prototypes.Path2D.addPath = function(path) {
+  if (paths.has(path)) paths.get(this).append(paths.get(path));
+};
+function makePath(source) {
+  const obj = Object.create(prototypes.Path2D);
+  const ops = record(source);
+  paths.set(obj,ops);
+  if (paths.has(source)) ops.append(paths.get(source));
+  return obj;
+}
+function gradient(kind, args) {
+  const obj = Object.create(prototypes.CanvasGradient);
+  gradients.set(obj, {kind,args,stops:[]});
+  return obj;
+}
+prototypes.CanvasGradient.addColorStop = function(at,value) {
+  const rgba = color(value);
+  if (!(at >= 0 && at <= 1) || !rgba) throw TypeError("Invalid color stop");
+  const {stops} = gradients.get(this);
+  stops.push([at, ...rgba]);
+  stops.sort((a,b) => a[0]-b[0]);
+};
 function context(ops, size) {
   const stack = [], colors = new Map();
   let state = {fillStyle:"#000000", strokeStyle:"#000000", globalAlpha:1,
@@ -18,21 +43,39 @@ function context(ops, size) {
     canvas: {...size, getContext: id => id === "2d" ? cx : null},
     save() { stack.push({...state}); ops.save(); },
     restore() { if (stack.length) { state = stack.pop(); ops.restore(); } },
-    fill(rule) { ops.fill(rule === "evenodd"); },
-    clip(rule) { ops.clip(rule === "evenodd"); },
-    createLinearGradient(...args) { return new Gradient("linear", args); },
-    createRadialGradient(...args) { return new Gradient("radial", args); }
+    fill(path,rule) {
+      if (paths.has(path)) ops.append(paths.get(path),1,rule === "evenodd");
+      else ops.fill(path === "evenodd" || rule === "evenodd");
+    },
+    stroke(path) {
+      if (paths.has(path)) ops.append(paths.get(path),2);
+      else ops.stroke();
+    },
+    clip(path,rule) {
+      if (paths.has(path)) ops.append(paths.get(path),3,rule === "evenodd");
+      else ops.clip(path === "evenodd" || rule === "evenodd");
+    },
+    isPointInPath(a,b,c,d) {
+      return paths.has(a) ? ops.hit(paths.get(a),b,c,false,d==="evenodd") : ops.hit(undefined,a,b,false,c==="evenodd");
+    },
+    isPointInStroke(a,b,c) {
+      return paths.has(a) ? ops.hit(paths.get(a),b,c,true,false) : ops.hit(undefined,a,b,true,false);
+    },
+    roundRect(...args) { roundRect(ops, ...args); },
+    createLinearGradient(...args) { return gradient("linear", args); },
+    createRadialGradient(...args) { return gradient("radial", args); }
   };
-  for (const key of ["beginPath","closePath","moveTo","lineTo","quadraticCurveTo","bezierCurveTo",
-      "rect","arc","arcTo","stroke","fillRect","strokeRect","clearRect","translate","scale",
+  Object.setPrototypeOf(cx,prototypes.CanvasRenderingContext2D);
+  for (const key of [...pathMethods,"beginPath","fillRect","strokeRect","clearRect","translate","scale",
       "rotate","transform","setTransform","resetTransform"]) cx[key] = ops[key].bind(ops);
   for (const key of ["fillStyle","strokeStyle"]) Object.defineProperty(cx,key,{
     get: () => state[key],
     set(v) {
       if (state[key] === v) return;
-      if (v instanceof Gradient) {
-        ops[v.kind](...v.args);
-        for (const stop of v.stops) ops.stop(...stop);
+      if (gradients.has(v)) {
+        const g = gradients.get(v);
+        ops[g.kind](...g.args);
+        for (const stop of g.stops) ops.stop(...stop);
         ops.gradient(key === "strokeStyle");
       } else {
         let rgba = colors.get(v);
@@ -85,5 +128,5 @@ function Canvas(props) {
   insert(node,props.children);
   return node;
 }
-return Canvas;
+return {Canvas, makePath};
 })

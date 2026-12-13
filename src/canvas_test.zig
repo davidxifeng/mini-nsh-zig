@@ -16,6 +16,30 @@ const Op = extern struct {
 
 extern fn nsh_canvas_op_name(code: u32, arity: *u8) ?[*:0]const u8;
 
+fn instruction(bytes: []const u8, index: usize) Op {
+    return std.mem.bytesToValue(Op, bytes[index * @sizeOf(Op) ..][0..@sizeOf(Op)]);
+}
+
+fn arguments(bytes: []const u8, index: usize, name: []const u8, arity: u8, w: *std.Io.Writer) !void {
+    const op = instruction(bytes, index);
+    for (0..arity) |j| {
+        if (j == 5 and eq(u8, name, "arc")) {
+            if (op.args[j] != 0) try w.writeAll(" true");
+        } else {
+            try w.writeByte(' ');
+            try op.number(w, j);
+        }
+    }
+    if (eq(u8, name, "roundRect")) {
+        if (index + 1 >= bytes.len / @sizeOf(Op)) return error.InvalidDrawing;
+        const radii = instruction(bytes, index + 1);
+        for (0..4) |j| {
+            try w.writeByte(' ');
+            try radii.number(w, j);
+        }
+    }
+}
+
 pub fn contains(bytes: []const u8, expected: []const u8) !bool {
     if (bytes.len % @sizeOf(Op) != 0 or expected.len == 0) return error.InvalidDrawing;
     const prefix = std.mem.cutSuffix(u8, expected, "...");
@@ -23,10 +47,20 @@ pub fn contains(bytes: []const u8, expected: []const u8) !bool {
     var supported = false;
     var gradient: ?Op = null;
     var linear = false;
+    var path: ?usize = null;
     for (0..bytes.len / @sizeOf(Op)) |i| {
-        const op = std.mem.bytesToValue(Op, bytes[i * @sizeOf(Op) ..][0..@sizeOf(Op)]);
+        const op = instruction(bytes, i);
         var arity: u8 = 0;
         const name = std.mem.span(nsh_canvas_op_name(op.code, &arity) orelse return error.InvalidDrawing);
+        if (eq(u8, name, "pathStart")) {
+            path = i + 1;
+            continue;
+        }
+        if (eq(u8, name, "pathEnd")) {
+            path = null;
+            continue;
+        }
+        if (path != null and !eq(u8, name, "fill") and !eq(u8, name, "clip") and !eq(u8, name, "stroke")) continue;
         if (eq(u8, name, "linear") or eq(u8, name, "radial")) {
             gradient = op;
             linear = name[0] == 'l';
@@ -37,7 +71,7 @@ pub fn contains(bytes: []const u8, expected: []const u8) !bool {
         const property = if (color) (if (name[0] == 'f') "fillStyle" else "strokeStyle") else if (paint) (if (op.args[0] != 0) "strokeStyle" else "fillStyle") else name;
         if (!eq(u8, key, property)) continue;
         supported = true;
-        var buf: [512]u8 = undefined;
+        var buf: [4096]u8 = undefined;
         var w = std.Io.Writer.fixed(&buf);
         try w.writeAll(property);
         if (color) {
@@ -51,18 +85,22 @@ pub fn contains(bytes: []const u8, expected: []const u8) !bool {
                 try g.number(&w, j);
             }
             try w.writeAll(")");
-        } else if (eq(u8, name, "fill") or eq(u8, name, "clip")) {
-            if (op.args[0] != 0) try w.writeAll(" evenodd");
-        } else {
-            for (0..arity) |j| {
-                if (j == 5 and eq(u8, name, "arc")) {
-                    if (op.args[j] != 0) try w.writeAll(" true");
-                } else {
-                    try w.writeByte(' ');
-                    try op.number(&w, j);
+        } else if (eq(u8, name, "fill") or eq(u8, name, "clip") or eq(u8, name, "stroke")) {
+            if (path) |first| {
+                try w.writeAll(" path(");
+                for (first..i) |n| {
+                    const cmd = instruction(bytes, n);
+                    var count: u8 = 0;
+                    const method = std.mem.span(nsh_canvas_op_name(cmd.code, &count) orelse return error.InvalidDrawing);
+                    if (eq(u8, method, "radii")) continue;
+                    if (n > first) try w.writeAll(", ");
+                    try w.writeAll(method);
+                    try arguments(bytes, n, method, count, &w);
                 }
+                try w.writeByte(')');
             }
-        }
+            if (op.args[0] != 0) try w.writeAll(" evenodd");
+        } else try arguments(bytes, i, name, arity, &w);
         if (if (prefix) |p| std.mem.startsWith(u8, w.buffered(), p) else eq(u8, w.buffered(), expected)) return true;
     }
     if (!supported) {

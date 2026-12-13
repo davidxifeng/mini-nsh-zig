@@ -1,4 +1,4 @@
-#include "../../core/canvas.h"
+#include "canvas_path.h"
 
 typedef struct {
     CGAffineTransform matrix;
@@ -66,7 +66,7 @@ static id canvas_gradient(const NshCanvasOp *stops, size_t count) {
         CGContextScaleCTM(c, 1, -1);
     }
     // Keep the path in canvas coordinates, outside the graphics state.
-    CGMutablePathRef path = CGPathCreateMutable();
+    CGMutablePathRef path = CGPathCreateMutable(), retained = NULL;
     CanvasState s = {.matrix = CGAffineTransformIdentity};
     NSMutableData *stack = nil;
     for (size_t i = 0; i < n; ++i) {
@@ -87,20 +87,25 @@ static id canvas_gradient(const NshCanvasOp *stops, size_t count) {
             }
             break;
         case Canvas_beginPath: CGPathRelease(path); path = CGPathCreateMutable(); break;
-        case Canvas_closePath: CGPathCloseSubpath(path); break;
-        case Canvas_moveTo: CGPathMoveToPoint(path,&s.matrix,a[0],a[1]); break;
-        case Canvas_lineTo:
-            if (CGPathIsEmpty(path)) CGPathMoveToPoint(path,&s.matrix,a[0],a[1]);
-            else CGPathAddLineToPoint(path,&s.matrix,a[0],a[1]);
+        case Canvas_pathStart:
+            retained = path;
+            path = CGPathCreateMutable();
             break;
-        case Canvas_quadraticCurveTo: CGPathAddQuadCurveToPoint(path,&s.matrix,a[0],a[1],a[2],a[3]); break;
-        case Canvas_bezierCurveTo: CGPathAddCurveToPoint(path,&s.matrix,a[0],a[1],a[2],a[3],a[4],a[5]); break;
-        case Canvas_rect: CGPathAddRect(path,&s.matrix,CGRectMake(a[0],a[1],a[2],a[3])); break;
-        case Canvas_arc:
-            if (a[2] >= 0) CGPathAddArc(path,&s.matrix,a[0],a[1],a[2],a[3],a[4],a[5]!=0);
+        case Canvas_pathEnd:
+            CGPathRelease(path);
+            path = retained;
+            retained = NULL;
             break;
-        case Canvas_arcTo:
-            if (a[4] >= 0) CGPathAddArcToPoint(path,&s.matrix,a[0],a[1],a[2],a[3],a[4]);
+        case Canvas_roundRect: {
+            float radii[6];
+            if (i+1 < n && ops[i+1].code == Canvas_radii)
+                canvas_path_add(path,s.matrix,op->code,a,canvas_args(ops+(++i),radii,samples,slots));
+            break;
+        }
+        case Canvas_radii: break;
+        case Canvas_closePath: case Canvas_moveTo: case Canvas_lineTo: case Canvas_rect:
+        case Canvas_quadraticCurveTo: case Canvas_bezierCurveTo: case Canvas_arc: case Canvas_arcTo:
+            canvas_path_add(path,s.matrix,op->code,a,NULL);
             break;
         case Canvas_clip:
             CGContextAddPath(c,path);
@@ -146,15 +151,10 @@ static id canvas_gradient(const NshCanvasOp *stops, size_t count) {
             CGContextRestoreGState(c);
             break;
         }
-        case Canvas_translate: s.matrix = CGAffineTransformTranslate(s.matrix,a[0],a[1]); break;
-        case Canvas_scale: s.matrix = CGAffineTransformScale(s.matrix,a[0],a[1]); break;
-        case Canvas_rotate: s.matrix = CGAffineTransformRotate(s.matrix,a[0]); break;
-        case Canvas_transform: case Canvas_setTransform: {
-            CGAffineTransform m = CGAffineTransformMake(a[0],a[1],a[2],a[3],a[4],a[5]);
-            s.matrix = op->code == Canvas_setTransform ? m : CGAffineTransformConcat(m,s.matrix);
+        case Canvas_translate: case Canvas_scale: case Canvas_rotate: case Canvas_transform:
+        case Canvas_setTransform: case Canvas_resetTransform:
+            s.matrix = canvas_transform(s.matrix,op->code,a);
             break;
-        }
-        case Canvas_resetTransform: s.matrix = CGAffineTransformIdentity; break;
         case Canvas_alpha: if (a[0]>=0 && a[0]<=1) CGContextSetAlpha(c,a[0]); break;
         case Canvas_lineWidth: if (a[0]>0) CGContextSetLineWidth(c,a[0]); break;
         case Canvas_miterLimit: if (a[0]>0) CGContextSetMiterLimit(c,a[0]); break;
@@ -172,6 +172,16 @@ static id canvas_gradient(const NshCanvasOp *stops, size_t count) {
     CGContextRestoreGState(c);
 }
 @end
+
+// Borrowed only for a synchronous test assertion on the main thread.
+// Static drawings have already left the animation timeline at this point.
+const uint8_t *macos_test_drawing(NshMacSurface *surface,uint32_t id,size_t *size) {
+    if (!surface || !surface->offscreen) return NULL;
+    NshCanvasLayer *layer = (NshCanvasLayer *)surface->views[@(id)].imageLayer;
+    if (![layer isKindOfClass:NshCanvasLayer.class]) return NULL;
+    *size = layer.commands.length;
+    return *size ? layer.commands.bytes : (const uint8_t *)"";
+}
 
 void macos_canvas(NshMacSurface *surface, uint32_t node, bool replace, const void *bytes, size_t size,
                   const float *values, size_t len) {

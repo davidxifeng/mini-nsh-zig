@@ -15,7 +15,7 @@ static JSValue js_canvas_color(JSContext *ctx, JSValue self, int argc, JSValue *
 }
 
 typedef struct CanvasRecorder {
-    JSValue methods, inputs;
+    JSValue source, inputs;
     NshCanvasOp *ops;
     size_t len, cap;
     uint32_t slots;
@@ -35,12 +35,73 @@ const char *nsh_canvas_op_name(uint32_t code, uint8_t *arity) {
 }
 #undef NSH_CANVAS_NAME
 
+static void canvas_mark(JSRuntime *vm, JSValue value, JS_MarkFunc *mark) {
+    CanvasRecorder *r = JS_GetOpaque(value, JS_GetClassID(value));
+    if (!r) return;
+    JS_MarkValue(vm,r->inputs,mark);
+    JS_MarkValue(vm,r->source,mark);
+}
+
+static void canvas_finalize(JSRuntime *vm, JSValue value) {
+    CanvasRecorder *r = JS_GetOpaque(value, JS_GetClassID(value));
+    if (!r) return;
+    JS_FreeValueRT(vm,r->inputs);
+    JS_FreeValueRT(vm,r->source);
+    js_free_rt(vm,r->ops);
+    js_free_rt(vm,r);
+}
+
+static bool canvas_reserve(JSContext *ctx,CanvasRecorder *r,size_t extra) {
+    if (r->cap-r->len >= extra) return true;
+    size_t cap = r->cap ? r->cap*2 : 8;
+    if (cap < r->len+extra) cap = r->len+extra;
+    if (cap > UINT32_MAX / sizeof(NshCanvasOp)) {
+        JS_ThrowOutOfMemory(ctx);
+        return false;
+    }
+    NshCanvasOp *ops = js_realloc(ctx,r->ops,cap*sizeof(*ops));
+    if (!ops) return false;
+    r->ops = ops;
+    r->cap = cap;
+    return true;
+}
+
+typedef struct { JSContext *ctx; CanvasRecorder *r; } PathSink;
+extern bool nsh_svg_path(const char *,size_t,void *,bool (*)(void *,uint8_t,const float *));
+static bool path_emit(void *context, uint8_t kind, const float *args) {
+    static const NshCanvasCode code[] = {Canvas_moveTo,Canvas_lineTo,Canvas_quadraticCurveTo,
+                                         Canvas_bezierCurveTo,Canvas_closePath};
+    PathSink *sink = context;
+    CanvasRecorder *r = sink->r;
+    if (!canvas_reserve(sink->ctx,r,1)) return false;
+    NshCanvasOp *op = &r->ops[r->len++];
+    *op = (NshCanvasOp){.code=code[kind]};
+    memcpy(op->args,args,sizeof(op->args));
+    return true;
+}
+
+// Delay parsing until a path is inspected, extended or painted. The
+// recording belongs to the context, so a retained context can be queried
+// after layout without holding the view or its animation packet alive.
+static CanvasRecorder *canvas_get(JSContext *ctx,JSValue obj) {
+    CanvasRecorder *r = JS_GetOpaque2(ctx,obj,get_rt(ctx)->canvas_class_id);
+    if (!r || JS_IsUndefined(r->source)) return r;
+    size_t len;
+    const char *src = JS_ToCStringLen(ctx,&len,r->source);
+    if (!src) return NULL;
+    bool ok = nsh_svg_path(src,len,&(PathSink){ctx,r},path_emit);
+    JS_FreeCString(ctx,src);
+    if (!ok) { r->len = 0; return NULL; }
+    JS_FreeValue(ctx,r->source);
+    r->source = JS_UNDEFINED;
+    return r;
+}
+
 // Record directly into a flat native list. Only animated expressions pass
 // through the animation descriptor decoder, never paths or ordinary numbers.
 static JSValue canvas_record(JSContext *ctx, JSValue self, int argc, JSValue *argv, int code) {
-    CanvasRecorder *r = get_rt(ctx)->recording;
-    if (!r || !JS_IsStrictEqual(ctx, self, r->methods))
-        return JS_ThrowTypeError(ctx, "Canvas commands require an active draw");
+    CanvasRecorder *r = canvas_get(ctx,self);
+    if (!r) return JS_EXCEPTION;
     NshCanvasOp op = {.code = code};
     for (int i = 0; i < argc && i < canvas_arity[code]; ++i) {
         if (JS_IsObject(argv[i])) {
@@ -57,32 +118,172 @@ static JSValue canvas_record(JSContext *ctx, JSValue self, int argc, JSValue *ar
         op.args[i] = (float)x;
         if (!isfinite(op.args[i])) return JS_UNDEFINED;
     }
-    if (r->len == r->cap) {
-        size_t next = r->cap ? r->cap * 2 : 64;
-        NshCanvasOp *ops = js_realloc(ctx, r->ops, next * sizeof(*ops));
-        if (!ops) return JS_EXCEPTION;
-        r->ops = ops;
-        r->cap = next;
-    }
+    if (!canvas_reserve(ctx,r,1)) return JS_EXCEPTION;
     r->ops[r->len++] = op;
     return JS_UNDEFINED;
 }
 
+// A path overload saves the current path independently of save/restore.
+// Paths without animated arguments take one contiguous copy.
+static JSValue canvas_append(JSContext *ctx,JSValue self,int argc,JSValue *argv) {
+    CanvasRecorder *dst = canvas_get(ctx,self), *src = argc ? canvas_get(ctx,argv[0]) : NULL;
+    if (!src || !dst) return JS_EXCEPTION;
+    int32_t paint = 0;
+    if (argc > 1 && JS_ToInt32(ctx,&paint,argv[1])) return JS_EXCEPTION;
+    const size_t len = src->len;
+    if (!canvas_reserve(ctx,dst,len+(paint ? 3 : 0))) return JS_EXCEPTION;
+    const uint32_t base = dst->slots, count = src->slots;
+    for (uint32_t i=0; i<count; ++i) {
+        JSValue expr = JS_GetPropertyUint32(ctx,src->inputs,i);
+        if (JS_IsException(expr) || JS_SetPropertyUint32(ctx,dst->inputs,dst->slots++,expr)<0) return JS_EXCEPTION;
+    }
+    if (paint) dst->ops[dst->len++] = (NshCanvasOp){.code=Canvas_pathStart};
+    NshCanvasOp *to = len ? dst->ops+dst->len : NULL;
+    if (len) memcpy(to,src->ops,len*sizeof(*to));
+    if (count && base) for (size_t i=0;i<len;i++) for (int j=0;j<6;j++)
+        if (to[i].slots[j]) to[i].slots[j] += base;
+    dst->len += len;
+    if (paint) {
+        dst->ops[dst->len++] = (NshCanvasOp){.code=paint==1 ? Canvas_fill : paint==2 ? Canvas_stroke : Canvas_clip,
+            .args={argc>2 && JS_ToBool(ctx,argv[2])>0}};
+        dst->ops[dst->len++] = (NshCanvasOp){.code=Canvas_pathEnd};
+    }
+    return JS_UNDEFINED;
+}
+
+#ifdef __APPLE__
+#include "../platform/apple/canvas_path.h"
+#endif
+
+static JSValue canvas_hit(JSContext *ctx,JSValue self,int argc,JSValue *argv) {
+    CanvasRecorder *r = canvas_get(ctx,self);
+    if (!r || argc < 5) return JS_EXCEPTION;
+    CanvasRecorder *other = !JS_IsUndefined(argv[0]) ? canvas_get(ctx,argv[0]) : NULL;
+    if (!other && !JS_IsUndefined(argv[0])) return JS_EXCEPTION;
+    double x,y;
+    if (JS_ToFloat64(ctx,&x,argv[1]) || JS_ToFloat64(ctx,&y,argv[2])) return JS_EXCEPTION;
+    if (!isfinite(x) || !isfinite(y)) return JS_FALSE;
+#ifdef __APPLE__
+    typedef struct { CGAffineTransform m; CGFloat width; CGLineCap cap; } HitState;
+    HitState s = {.m=CGAffineTransformIdentity,.width=1};
+    HitState *stack = NULL;
+    size_t depth = 0,cap = 0;
+    CGMutablePathRef path = CGPathCreateMutable();
+    for (size_t pass=0;pass<(other ? 2 : 1);pass++) {
+        const CanvasRecorder *source = pass ? other : r;
+        bool skip = false;
+        for (size_t i=0; i<source->len; ++i) {
+            const NshCanvasOp *op = source->ops+i;
+            const float *a = op->args;
+            if (op->code==Canvas_pathStart) skip = true;
+            if (op->code==Canvas_pathEnd) skip = false;
+            if (skip) continue;
+            switch(op->code) {
+            case Canvas_save:
+                if (depth==cap) {
+                    cap = cap ? 2*cap : 8;
+                    HitState *next = js_realloc(ctx,stack,cap*sizeof(*stack));
+                    if (!next) { js_free(ctx,stack); CGPathRelease(path); return JS_EXCEPTION; }
+                    stack = next;
+                }
+                stack[depth++] = s;
+                break;
+            case Canvas_restore: if (depth) s = stack[--depth]; break;
+            case Canvas_lineWidth: if (a[0]>0) s.width = a[0]; break;
+            case Canvas_lineCap: s.cap = (CGLineCap)a[0]; break;
+            case Canvas_translate: case Canvas_rotate: case Canvas_scale: case Canvas_transform:
+            case Canvas_setTransform: case Canvas_resetTransform:
+                s.m = canvas_transform(s.m,op->code,a);
+                break;
+            case Canvas_beginPath:
+                if (!other) { CGPathRelease(path); path = CGPathCreateMutable(); }
+                break;
+            default:
+                if (!other || pass) canvas_path_add(path,s.m,op->code,a,
+                    i+1<source->len && op[1].code==Canvas_radii ? op[1].args : NULL);
+                break;
+            }
+        }
+    }
+    js_free(ctx,stack);
+    bool stroke = JS_ToBool(ctx,argv[3]) > 0;
+    CGPathRef shape = stroke ? CGPathCreateCopyByStrokingPath(path,NULL,s.width,s.cap,kCGLineJoinRound,10) : path;
+    bool hit = shape && CGPathContainsPoint(shape,NULL,CGPointMake(x,y),!stroke && JS_ToBool(ctx,argv[4])>0);
+    if (stroke && shape) CGPathRelease(shape);
+    CGPathRelease(path);
+    return JS_NewBool(ctx,hit);
+#else
+    return JS_FALSE;
+#endif
+}
+
 #define NSH_METHOD(name, arity) JS_CFUNC_MAGIC_DEF(#name, arity, canvas_record, Canvas_##name),
-static const JSCFunctionListEntry canvas_methods[] = { NSH_CANVAS_METHODS(NSH_METHOD) };
+static const JSCFunctionListEntry canvas_methods[] = {
+    NSH_CANVAS_METHODS(NSH_METHOD)
+    JS_CFUNC_DEF("append",3,canvas_append),
+    JS_CFUNC_DEF("hit",5,canvas_hit),
+};
 #undef NSH_METHOD
+
+static JSValue canvas_recorder(JSContext *ctx,JSValue self,int argc,JSValue *argv) {
+    NshQjsRuntime *rt = get_rt(ctx);
+    if (!rt->canvas_class_id) {
+        JSClassID id = 0;
+        JS_NewClassID(rt->js_rt,&id);
+        JSClassDef def = {.class_name="CanvasRecorder",.finalizer=canvas_finalize,.gc_mark=canvas_mark};
+        JSValue proto = JS_NewObject(ctx);
+        if (JS_IsException(proto) || JS_SetPropertyFunctionList(ctx,proto,canvas_methods,sizeof(canvas_methods)/sizeof(*canvas_methods))<0
+            || JS_NewClass(rt->js_rt,id,&def)<0) {
+            JS_FreeValue(ctx,proto);
+            return JS_ThrowOutOfMemory(ctx);
+        }
+        JS_SetClassProto(ctx,id,proto);
+        rt->canvas_class_id = id;
+    }
+    JSValue obj = JS_NewObjectClass(ctx,rt->canvas_class_id);
+    if (JS_IsException(obj)) return obj;
+    CanvasRecorder *r = js_mallocz(ctx,sizeof(*r));
+    if (!r) { JS_FreeValue(ctx,obj); return JS_EXCEPTION; }
+    r->inputs = JS_NewArray(ctx);
+    r->source = argc && JS_IsString(argv[0]) ? JS_DupValue(ctx,argv[0]) : JS_UNDEFINED;
+    JS_SetOpaque(obj,r);
+    if (JS_IsException(r->inputs)) { JS_FreeValue(ctx,obj); return JS_EXCEPTION; }
+    return obj;
+}
+
+static const char *canvas_exports[] = {"CanvasGradient","CanvasRenderingContext2D","Path2D"};
+static JSValue canvas_construct(JSContext *ctx, JSValue target, int argc, JSValue *argv, int magic) {
+    if (magic == 2) return gpu_call(ctx,"makePath",argc,argv);
+    return JS_ThrowTypeError(ctx,"Illegal constructor");
+}
+
+// Stable instanceof identity without loading the graphics factory in
+// applications that never construct a path or draw a canvas.
+static int init_canvas(JSContext *ctx, JSModuleDef *m) {
+    NshQjsRuntime *rt = get_rt(ctx);
+    rt->canvas_protos = JS_NewObject(ctx);
+    if (JS_IsException(rt->canvas_protos)) return -1;
+    for (size_t i=0;i<sizeof(canvas_exports)/sizeof(*canvas_exports);i++) {
+        const char *name = canvas_exports[i];
+        JSValue fn = JS_NewCFunctionMagic(ctx,canvas_construct,name,i==2,JS_CFUNC_constructor_magic,(int)i);
+        JSValue proto = JS_NewObject(ctx);
+        if (JS_IsException(fn) || JS_IsException(proto) || JS_SetConstructor(ctx,fn,proto)<0) {
+            JS_FreeValue(ctx,fn); JS_FreeValue(ctx,proto); return -1;
+        }
+        if (JS_SetPropertyStr(ctx,rt->canvas_protos,name,proto)<0) { JS_FreeValue(ctx,fn); return -1; }
+        if (JS_SetModuleExport(ctx,m,name,fn)<0) return -1;
+    }
+    return 0;
+}
 
 extern bool nsh_canvas(void *, const char *, size_t, const NshCanvasOp *, size_t);
 static JSValue js_canvas_draw(JSContext *ctx, JSValue self, int argc, JSValue *argv) {
     NshQjsRuntime *rt = get_rt(ctx);
-    CanvasRecorder r = {.methods = JS_NewObject(ctx), .inputs = JS_NewArray(ctx)};
+    JSValue methods = canvas_recorder(ctx,self,0,NULL);
+    if (JS_IsException(methods)) return methods;
+    CanvasRecorder *r = canvas_get(ctx,methods);
     JSValue result = JS_EXCEPTION;
-    if (JS_IsException(r.methods) || JS_IsException(r.inputs) ||
-        JS_SetPropertyFunctionList(ctx, r.methods, canvas_methods, sizeof(canvas_arity)) < 0) goto done;
-    CanvasRecorder *previous = rt->recording;
-    rt->recording = &r;
-    JSValue descriptor = JS_Call(ctx, argv[0], JS_UNDEFINED, 2, (JSValue[]){r.methods, r.inputs});
-    rt->recording = previous;
+    JSValue descriptor = JS_Call(ctx, argv[0], JS_UNDEFINED, 2, (JSValue[]){methods, r->inputs});
     if (JS_IsException(descriptor)) goto done;
     JSValue json = JS_JSONStringify(ctx, descriptor, JS_UNDEFINED, JS_UNDEFINED);
     JS_FreeValue(ctx, descriptor);
@@ -91,14 +292,12 @@ static JSValue js_canvas_draw(JSContext *ctx, JSValue self, int argc, JSValue *a
     const char *src = JS_ToCStringLen(ctx, &len, json);
     JS_FreeValue(ctx, json);
     if (src) {
-        result = nsh_canvas(rt->userdata, src, len, r.ops, r.len * sizeof(*r.ops))
+        result = nsh_canvas(rt->userdata, src, len, r->ops, r->len * sizeof(*r->ops))
             ? JS_UNDEFINED : JS_ThrowTypeError(ctx, "invalid Canvas drawing");
         JS_FreeCString(ctx, src);
     }
 done:
-    js_free(ctx, r.ops);
-    JS_FreeValue(ctx, r.methods);
-    JS_FreeValue(ctx, r.inputs);
+    JS_FreeValue(ctx,methods);
     return result;
 }
 

@@ -110,7 +110,10 @@ pub fn build(b: *std.Build) void {
         .strip = true,
         .link_libc = true,
     });
-    if (target.result.os.tag.isDarwin()) quickjs_mod.linkFramework("CoreFoundation", .{});
+    if (target.result.os.tag.isDarwin()) {
+        quickjs_mod.linkFramework("CoreFoundation", .{});
+        quickjs_mod.linkFramework("CoreGraphics", .{});
+    }
     if (target.result.os.tag == .macos) {
         quickjs_mod.linkFramework("ImageIO", .{});
         quickjs_mod.addCSourceFile(.{ .file = b.path("src/platform/apple/http.m"), .flags = &.{ "-fobjc-arc", "-fblocks" } });

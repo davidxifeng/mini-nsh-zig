@@ -86,7 +86,8 @@ struct NshQjsRuntime {
     char locale_tag[256], locale_override[16];
     JSValue codecs;
     JSValue picker;
-    struct CanvasRecorder *recording;
+    JSClassID canvas_class_id;
+    JSValue canvas_protos;
     JSValue keymap, gpu, resource, images, log_formatter;
     JSValue mount_scrollbars;
     JSValue splitter_handlers, scroll_handlers, scroll_observers, legacy_scroll_handlers, layout_handlers, component_event_handlers, ready_handlers, animation_replies, animate_style, animate_uniforms, animate_layout, animated_views;
@@ -3534,7 +3535,7 @@ static const JSCFunctionListEntry nsh_module_funcs[] = {
 static int nsh_module_init(JSContext* ctx, JSModuleDef* m) {
     if (init_image(ctx, m) < 0 || init_webview(ctx, m) < 0) return -1;
     if (init_audio(ctx, m) < 0) return -1;
-    if (init_animation(ctx, m) < 0) return -1;
+    if (init_animation(ctx, m) < 0 || init_canvas(ctx, m) < 0) return -1;
     return JS_SetModuleExportList(ctx, m, nsh_module_funcs, sizeof(nsh_module_funcs) / sizeof(nsh_module_funcs[0]));
 }
 
@@ -3578,6 +3579,8 @@ static JSModuleDef* nsh_module_loader(JSContext* ctx, const char* module_name, v
         if (!m) return NULL;
         JS_AddModuleExport(ctx, m, "Image");
         JS_AddModuleExport(ctx, m, "WebView");
+        for (size_t i=0; i<sizeof(canvas_exports)/sizeof(*canvas_exports); ++i)
+            JS_AddModuleExport(ctx,m,canvas_exports[i]);
         JS_AddModuleExport(ctx, m, "Sound");
         JS_AddModuleExport(ctx, m, "AudioPlayer");
         for (size_t i = 0; i < sizeof(animation_exports)/sizeof(*animation_exports); i++)
@@ -3688,7 +3691,7 @@ NshQjsRuntime* qjs_rt_create(const NshJsHostCallbacks* cbs, void* userdata, size
     for (int i = 0; i < NshInputEventCount; i++) rt->input_events[i] = JS_UNDEFINED;
     rt->host_fields = JS_UNDEFINED;
     rt->mount_scrollbars = JS_UNDEFINED;
-    rt->shell_handler = rt->popup_handler = rt->menu_handler = rt->splitter_handlers = rt->scroll_handlers = rt->scroll_observers = rt->legacy_scroll_handlers = rt->animate_uniforms = rt->animate_layout = rt->animate_style = rt->animated_views = rt->animation_replies = rt->touch_dispatch = rt->component_event_handlers = rt->ready_handlers = rt->layout_handlers = rt->keymap = rt->gpu = JS_UNDEFINED;
+    rt->shell_handler = rt->popup_handler = rt->menu_handler = rt->splitter_handlers = rt->scroll_handlers = rt->scroll_observers = rt->legacy_scroll_handlers = rt->animate_uniforms = rt->animate_layout = rt->animate_style = rt->animated_views = rt->animation_replies = rt->touch_dispatch = rt->component_event_handlers = rt->ready_handlers = rt->layout_handlers = rt->keymap = rt->gpu = rt->canvas_protos = JS_UNDEFINED;
     rt->cbs = *cbs;
     rt->userdata = userdata;
 
@@ -3799,6 +3802,7 @@ void qjs_rt_destroy(NshQjsRuntime* rt) {
     JS_FreeValue(rt->ctx, rt->legacy_scroll_handlers);
     JS_FreeValue(rt->ctx, rt->layout_handlers);
     JS_FreeValue(rt->ctx, rt->gpu);
+    JS_FreeValue(rt->ctx, rt->canvas_protos);
     JS_FreeValue(rt->ctx, rt->resource);
     JS_FreeValue(rt->ctx, rt->images);
     JS_FreeValue(rt->ctx, rt->log_formatter);

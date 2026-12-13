@@ -801,8 +801,28 @@ declare module "nsh" {
     draw: (cx: CanvasRenderingContext2D, size: CanvasSize) => void;
   }
   export type CanvasNumber = number | AnimatedNode;
-  export interface CanvasGradient { addColorStop(offset: number, color: string): void }
-  export interface CanvasRenderingContext2D {
+  export interface CanvasPath {
+    closePath(): void;
+    moveTo(x: CanvasNumber, y: CanvasNumber): void;
+    lineTo(x: CanvasNumber, y: CanvasNumber): void;
+    quadraticCurveTo(cx: CanvasNumber, cy: CanvasNumber, x: CanvasNumber, y: CanvasNumber): void;
+    bezierCurveTo(cx1: CanvasNumber, cy1: CanvasNumber, cx2: CanvasNumber, cy2: CanvasNumber, x: CanvasNumber, y: CanvasNumber): void;
+    rect(x: CanvasNumber, y: CanvasNumber, w: CanvasNumber, h: CanvasNumber): void;
+    arc(x: CanvasNumber, y: CanvasNumber, radius: CanvasNumber, start: CanvasNumber, end: CanvasNumber, counterclockwise?: boolean): void;
+    arcTo(x1: CanvasNumber, y1: CanvasNumber, x2: CanvasNumber, y2: CanvasNumber, radius: CanvasNumber): void;
+    roundRect(x: CanvasNumber, y: CanvasNumber, width: CanvasNumber, height: CanvasNumber, radii?: CanvasNumber | CanvasNumber[]): void;
+  }
+  export class Path2D {
+    constructor(path?: string | Path2D);
+    addPath(path: Path2D): void;
+  }
+  export interface Path2D extends CanvasPath {}
+  export class CanvasGradient {
+    private constructor();
+    addColorStop(offset: number, color: string): void;
+  }
+  export class CanvasRenderingContext2D { private constructor(); }
+  export interface CanvasRenderingContext2D extends CanvasPath {
     readonly canvas: CanvasSize & { getContext(id: "2d"): CanvasRenderingContext2D };
     fillStyle: string | number | CanvasGradient;
     strokeStyle: string | number | CanvasGradient;
@@ -814,17 +834,13 @@ declare module "nsh" {
     save(): void;
     restore(): void;
     beginPath(): void;
-    closePath(): void;
-    moveTo(x: CanvasNumber, y: CanvasNumber): void;
-    lineTo(x: CanvasNumber, y: CanvasNumber): void;
-    quadraticCurveTo(cx: CanvasNumber, cy: CanvasNumber, x: CanvasNumber, y: CanvasNumber): void;
-    bezierCurveTo(cx1: CanvasNumber, cy1: CanvasNumber, cx2: CanvasNumber, cy2: CanvasNumber, x: CanvasNumber, y: CanvasNumber): void;
-    rect(x: CanvasNumber, y: CanvasNumber, w: CanvasNumber, h: CanvasNumber): void;
-    arc(x: CanvasNumber, y: CanvasNumber, radius: CanvasNumber, start: CanvasNumber, end: CanvasNumber, counterclockwise?: boolean): void;
-    arcTo(x1: CanvasNumber, y1: CanvasNumber, x2: CanvasNumber, y2: CanvasNumber, radius: CanvasNumber): void;
-    fill(rule?: "nonzero" | "evenodd"): void;
-    stroke(): void;
-    clip(rule?: "nonzero" | "evenodd"): void;
+    fill(path?: Path2D | "nonzero" | "evenodd", rule?: "nonzero" | "evenodd"): void;
+    stroke(path?: Path2D): void;
+    clip(path?: Path2D | "nonzero" | "evenodd", rule?: "nonzero" | "evenodd"): void;
+    isPointInPath(x: number, y: number, rule?: "nonzero" | "evenodd"): boolean;
+    isPointInPath(path: Path2D, x: number, y: number, rule?: "nonzero" | "evenodd"): boolean;
+    isPointInStroke(x: number, y: number): boolean;
+    isPointInStroke(path: Path2D, x: number, y: number): boolean;
     fillRect(x: CanvasNumber, y: CanvasNumber, w: CanvasNumber, h: CanvasNumber): void;
     strokeRect(x: CanvasNumber, y: CanvasNumber, w: CanvasNumber, h: CanvasNumber): void;
     clearRect(x: CanvasNumber, y: CanvasNumber, w: CanvasNumber, h: CanvasNumber): void;

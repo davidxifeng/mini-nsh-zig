@@ -133,6 +133,7 @@ const macos_c = struct {
     extern fn macos_view_create(surface: *NshMacSurface, node_id: u32, tag: u8) void;
     extern fn macos_view_insert(surface: *NshMacSurface, parent_id: u32, child_id: u32, before_id: u32, has_before: u8, portal_root: u32) void;
     extern fn macos_view_remove(surface: *NshMacSurface, node_id: u32) void;
+    extern fn macos_test_drawing(surface: *NshMacSurface, id: u32, size: *usize) ?[*]const u8;
     extern fn macos_canvas(surface: *NshMacSurface, id: u32, replace: bool, data: [*]const u8, size: usize, samples: [*]const f32, len: usize) void;
     extern fn macos_pump_components(surface: *NshMacSurface) void;
     extern fn macos_web_mount(surface: *NshMacSurface, generation: u64, node_id: u32, listen: bool, rules: [*]const u8, len: usize) void;
@@ -1094,6 +1095,12 @@ pub const MacosBackend = struct {
         var view: core.zoom.View = undefined;
         if (!macos_c.macos_test_zoom(self.surface, id, phase, factor, x, y, &view)) return error.InvalidZoom;
         return view;
+    }
+
+    pub fn testDrawing(self: *MacosBackend, id: u32) ?[]const u8 {
+        var size: usize = 0;
+        const data = macos_c.macos_test_drawing(self.surface, id, &size) orelse return null;
+        return data[0..size];
     }
 
     pub fn testScroll(self: *MacosBackend, id: u32, offset: f32) void {

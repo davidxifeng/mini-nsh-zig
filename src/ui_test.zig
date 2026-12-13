@@ -1071,8 +1071,11 @@ pub const Plan = struct {
             if (step == .expect_drawing or step == .expect_no_drawing) {
                 const end = try selectorEnd(label);
                 const id = try visualTarget(&eng.core, label[0..end]);
-                const canvas = eng.test_timeline.canvases.get(id) orelse return error.MissingDrawing;
-                const found = try @import("canvas_test.zig").contains(canvas.drawing, label[end + 1 ..]);
+                const drawing = if (native) |surface|
+                    surface.testDrawing(id) orelse return error.MissingDrawing
+                else
+                    (eng.test_timeline.canvases.get(id) orelse return error.MissingDrawing).drawing;
+                const found = try @import("canvas_test.zig").contains(drawing, label[end + 1 ..]);
                 if (found != (step == .expect_drawing)) {
                     std.debug.print("[test] {s} drawing operation {s}\n", .{ if (found) "unexpected" else "missing", label });
                     return error.DrawingMismatch;

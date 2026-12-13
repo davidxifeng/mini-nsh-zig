@@ -74,7 +74,9 @@ static JSValue gpu_call(JSContext *ctx, const char *name, int argc, JSValue *arg
                           JS_NewCFunction(ctx, js_canvas_draw, "draw", 1),
                           JS_NewCFunction(ctx, js_canvas_color, "color", 1),
                           JS_NewUint32(ctx,nsh_web_access(rt->userdata)),
-                          JS_NewCFunction(ctx, js_nsh_cleanup, "cleanup", 1)};
+                          JS_NewCFunction(ctx, js_nsh_cleanup, "cleanup", 1),
+                          JS_NewCFunction(ctx, canvas_recorder, "record", 1),
+                          JS_DupValue(ctx,rt->canvas_protos)};
         const int count = sizeof(args) / sizeof(args[0]);
         bool ok = true;
         for (int i = 0; i < count; ++i) ok &= !JS_IsException(args[i]);

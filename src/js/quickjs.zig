@@ -326,6 +326,23 @@ export fn nsh_touch_source(len: *usize) [*:0]const u8 {
     return source.ptr;
 }
 
+export fn nsh_svg_path(ptr: [*]const u8, len: usize, context: *anyopaque, write: *const fn (*anyopaque, u8, *const [6]f32) callconv(.c) bool) bool {
+    const Sink = struct {
+        ctx: *anyopaque,
+        send: @TypeOf(write),
+        pub fn emit(self: @This(), kind: core.svg_path.Kind, args: []const f64) !void {
+            var values: [6]f32 = @splat(0);
+            for (args, 0..) |n, i| {
+                values[i] = @floatCast(n);
+                if (!std.math.isFinite(values[i])) return error.InvalidPath;
+            }
+            if (!self.send(self.ctx, @backingInt(kind), &values)) return error.OutOfMemory;
+        }
+    };
+    core.svg_path.parse(ptr[0..len], Sink{ .ctx = context, .send = write }) catch |err| return err != error.OutOfMemory;
+    return true;
+}
+
 export fn nsh_gpu_source(len: *usize) [*:0]const u8 {
     const source = "(() => {" ++ @embedFile("classes.js") ++ "return (" ++ @embedFile("gpu.js") ++ ")(" ++ @embedFile("canvas.js") ++ ")})()";
     len.* = source.len;
