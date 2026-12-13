@@ -290,16 +290,18 @@ static JSValue canvas_measure(JSContext *ctx,JSValue self,int argc,JSValue *argv
     return result;
 }
 
-typedef struct { JSContext *ctx; JSValue callback; } CanvasRequest;
+typedef struct { JSContext *ctx; JSValue callback; bool font; } RenderRequest;
 extern const char *nsh_canvas_render(void *,void *,const void *,size_t,float,float,bool,float);
 
-void qjs_canvas_finish(void *task,const char *code,const uint8_t *data,size_t len) {
-    CanvasRequest *req = task;
+void qjs_render_finish(void *task,const char *code,const uint8_t *data,size_t len) {
+    RenderRequest *req = task;
     JSContext *ctx = req->ctx;
     if (data || code) {
-        JSValue arg = code ? JS_NewString(ctx,code) : JS_NewUint8ArrayCopy(ctx,data,len);
-        JSValue result = JS_IsException(arg) ? JS_EXCEPTION : JS_Call(ctx,req->callback,JS_UNDEFINED,1,&arg);
-        if (JS_IsException(result)) report_callback_error(ctx,"OffscreenCanvas");
+        JSValue arg = code ? JS_NewString(ctx,code) :
+            req->font ? JS_NewStringLen(ctx,(const char *)data,len) : JS_NewUint8ArrayCopy(ctx,data,len);
+        JSValue args[] = {arg, JS_NewBool(ctx,code!=NULL)};
+        JSValue result = JS_IsException(arg) ? JS_EXCEPTION : JS_Call(ctx,req->callback,JS_UNDEFINED,req->font ? 2 : 1,args);
+        if (JS_IsException(result)) report_callback_error(ctx,req->font ? "registerFont" : "OffscreenCanvas");
         JS_FreeValue(ctx,result);
         JS_FreeValue(ctx,arg);
     }
@@ -314,11 +316,11 @@ static JSValue canvas_render(JSContext *ctx,JSValue self,int argc,JSValue *argv)
     bool scaled = !JS_IsUndefined(argv[2]);
     if (JS_ToFloat64(ctx,&w,argv[0]) || JS_ToFloat64(ctx,&h,argv[1]) ||
         (scaled && JS_ToFloat64(ctx,&scale,argv[2]))) return JS_EXCEPTION;
-    CanvasRequest *req = js_malloc(ctx,sizeof(*req));
+    RenderRequest *req = js_malloc(ctx,sizeof(*req));
     if (!req) return JS_EXCEPTION;
-    *req = (CanvasRequest){ctx,JS_DupValue(ctx,argv[3])};
+    *req = (RenderRequest){ctx,JS_DupValue(ctx,argv[3]),false};
     const char *error = nsh_canvas_render(get_rt(ctx)->userdata,req,r->ops,r->len*sizeof(*r->ops),w,h,scaled,scale);
-    if (error) qjs_canvas_finish(req,error,NULL,0);
+    if (error) qjs_render_finish(req,error,NULL,0);
     return JS_UNDEFINED;
 }
 

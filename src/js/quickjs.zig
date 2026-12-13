@@ -585,6 +585,12 @@ export fn nsh_audio_wake_id() u64 {
     return QuickJsRuntime.next_task.fetchAdd(1, .monotonic);
 }
 
+export fn nsh_font_source(len: *usize) [*:0]const u8 {
+    const source = @embedFile("fonts.js");
+    len.* = source.len;
+    return source.ptr;
+}
+
 export fn nsh_resource_source(len: *usize) [*:0]const u8 {
     const source = @embedFile("resource.js");
     len.* = source.len;
@@ -971,7 +977,7 @@ pub const QuickJsRuntime = struct {
     locale_version: reactive.Signal(u64),
     system_dark: bool = false,
     file_service: files.Service = .{},
-    renders: @import("canvas_render.zig").Service = .{},
+    renders: @import("render_jobs.zig").Service = .{},
     children: children.Service = .{},
     menu_id: u64 = 0,
     popup_id: u64 = 0,
@@ -1363,6 +1369,16 @@ pub const QuickJsRuntime = struct {
         const entry = store.files.get(key) orelse return null;
         size.* = entry.bytes.len;
         return entry.bytes.ptr;
+    }
+
+    export fn nsh_register_font(userdata: ?*anyopaque, handle: *anyopaque, bytes: [*]const u8, len: usize) ?[*:0]const u8 {
+        const self = fromPtr(userdata);
+        self.renders.font(self.alloc, self.core, next_task.fetchAdd(1, .monotonic), handle, bytes[0..len]) catch |err| return switch (err) {
+            error.Quota => "ERR_NSH_QUOTA_EXCEEDED",
+            error.Unavailable => "ERR_FEATURE_UNAVAILABLE_ON_PLATFORM",
+            else => "EIO",
+        };
+        return null;
     }
 
     export fn nsh_canvas_render(userdata: ?*anyopaque, handle: *anyopaque, data: ?[*]const u8, bytes: usize, w: f32, h: f32, scaled: bool, scale: f32) ?[*:0]const u8 {

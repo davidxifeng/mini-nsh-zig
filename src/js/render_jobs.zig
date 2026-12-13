@@ -1,4 +1,4 @@
-//! OffscreenCanvas. The worker owns one bitmap at a time. Only IDs go
+//! Canvas and font jobs use one serial worker per active VM. Only IDs go
 //! through the engine queue. Releasing the VM stops queued work, joins the
 //! active render and drops every remaining promise on the engine thread.
 const std = @import("std");
@@ -7,7 +7,7 @@ const Allocator = std.mem.Allocator;
 const Scheduler = @import("../core/tasks.zig").Scheduler;
 const Core = @import("../core/core.zig").Core;
 
-extern fn qjs_canvas_finish(handle: *anyopaque, code: ?[*:0]const u8, data: ?[*]const u8, len: usize) void;
+extern fn qjs_render_finish(handle: *anyopaque, code: ?[*:0]const u8, data: ?[*]const u8, len: usize) void;
 
 const Size = struct { w: u32, h: u32 };
 fn dimensions(width: f32, height: f32, scale: f32) !Size {
@@ -18,15 +18,24 @@ fn dimensions(width: f32, height: f32, scale: f32) !Size {
     return .{ .w = @intFromFloat(w), .h = @intFromFloat(h) };
 }
 
+extern fn nsh_install_font([*]const u8, usize, [*]u8) usize;
+extern fn nsh_font_name([*]const u8, usize) u32;
+const Work = union(enum) {
+    canvas: struct {
+        render: std.meta.Child(@TypeOf(@as(Core, undefined).render_canvas)),
+        pixels: Size,
+        scale: f32,
+    },
+    font: *Core,
+};
+
 const Job = struct {
     id: u64,
     handle: ?*anyopaque,
     timer: u32 = 0,
     clock: *Scheduler,
-    render: std.meta.Child(@TypeOf(@as(Core, undefined).render_canvas)),
+    work: Work,
     wake: std.meta.Child(@TypeOf(@as(Core, undefined).native_wake)),
-    pixels: Size,
-    scale: f32,
     bytes: []const u8,
     next: ?*Job = null,
     cancelled: std.atomic.Value(bool) = .init(false),
@@ -39,15 +48,19 @@ const Job = struct {
         job.timer = 0;
         job.handle = null;
         job.cancelled.store(true, .release);
-        qjs_canvas_finish(handle, "ETIMEDOUT", null, 0);
+        qjs_render_finish(handle, "ETIMEDOUT", null, 0);
     }
 
     fn finish(job: *Job, alloc: Allocator, deliver: bool) void {
         if (job.timer != 0) job.clock.cancelInternal(job.timer);
         if (job.handle) |handle| {
             if (deliver) {
-                qjs_canvas_finish(handle, if (job.output == null) "EIO" else null, job.output, job.size);
-            } else qjs_canvas_finish(handle, null, null, 0);
+                if (comptime @import("builtin").os.tag == .macos) {
+                    if (job.work == .font and job.output != null)
+                        job.work.font.fontsChanged(nsh_font_name(job.output.?, job.size));
+                }
+                qjs_render_finish(handle, if (job.output == null) "EIO" else null, job.output, job.size);
+            } else qjs_render_finish(handle, null, null, 0);
         }
         if (job.output) |bytes| c.free(bytes);
         alloc.free(job.bytes);
@@ -63,12 +76,24 @@ pub const Service = struct {
     stop: bool = false,
     head: ?*Job = null,
     tail: ?*Job = null,
+    font_bytes: usize = 0,
 
     pub fn submit(self: *Service, alloc: Allocator, tree: *Core, id: u64, handle: *anyopaque, bytes: []const u8, width: f32, height: f32, ratio: ?f32) !void {
         const scale = ratio orelse tree.pixel_ratio;
         const size = try dimensions(width, height, scale);
-        if (self.pending.count() >= 16) return error.Quota;
         const render = tree.render_canvas orelse return error.Unavailable;
+        return self.enqueue(alloc, tree, id, handle, bytes, .{ .canvas = .{ .render = render, .pixels = size, .scale = scale } });
+    }
+
+    pub fn font(self: *Service, alloc: Allocator, tree: *Core, id: u64, handle: *anyopaque, bytes: []const u8) !void {
+        if (@import("builtin").os.tag != .macos) return error.Unavailable;
+        if (bytes.len > 128 * 1024 * 1024 - self.font_bytes) return error.Quota;
+        try self.enqueue(alloc, tree, id, handle, bytes, .{ .font = tree });
+        self.font_bytes += bytes.len;
+    }
+
+    fn enqueue(self: *Service, alloc: Allocator, tree: *Core, id: u64, handle: *anyopaque, bytes: []const u8, work: Work) !void {
+        if (self.pending.count() >= 16) return error.Quota;
         const wake = tree.native_wake orelse return error.Unavailable;
         const job = try alloc.create(Job);
         errdefer alloc.destroy(job);
@@ -76,10 +101,8 @@ pub const Service = struct {
             .id = id,
             .handle = handle,
             .clock = &tree.tasks,
-            .render = render,
+            .work = work,
             .wake = wake,
-            .pixels = size,
-            .scale = scale,
             .bytes = try alloc.dupe(u8, bytes),
         };
         errdefer alloc.free(job.bytes);
@@ -108,7 +131,15 @@ pub const Service = struct {
             if (self.head == null) self.tail = null;
             _ = c.pthread_mutex_unlock(&self.mu);
             if (!job.cancelled.load(.acquire)) {
-                job.output = job.render(job.bytes.ptr, job.bytes.len, job.pixels.w, job.pixels.h, job.scale, &job.size);
+                switch (job.work) {
+                    .canvas => |canvas| job.output = canvas.render(job.bytes.ptr, job.bytes.len, canvas.pixels.w, canvas.pixels.h, canvas.scale, &job.size),
+                    .font => if (comptime @import("builtin").os.tag == .macos) {
+                        if (c.malloc(1024)) |out| {
+                            job.size = nsh_install_font(job.bytes.ptr, job.bytes.len, @ptrCast(out));
+                            if (job.size != 0) job.output = @ptrCast(out) else c.free(out);
+                        }
+                    },
+                }
             }
             job.wake.send(job.wake.ptr, job.id);
         }
@@ -116,6 +147,7 @@ pub const Service = struct {
 
     pub fn poll(self: *Service, alloc: Allocator, id: u64) bool {
         const job = (self.pending.fetchRemove(id) orelse return false).value;
+        if (job.work == .font) self.font_bytes -= job.bytes.len;
         job.finish(alloc, true);
         return true;
     }

@@ -477,6 +477,24 @@ pub const Core = struct {
         if (self.reader_signal) |sig| sig.set(self.screen_reader);
     }
 
+    /// Registration is infrequent. Visit the live tree only on completion
+    /// and invalidate layout only for text that may have used a fallback.
+    pub fn fontsChanged(self: *Core, family: u32) void {
+        self.text_measure_cache.clearRetainingCapacity();
+        for (self.slots.items) |*slot| {
+            const node = if (slot.*) |*n| n else continue;
+            if (node.tag != .text and node.tag != .input) continue;
+            if (node.style.paragraph.family != family) {
+                for (node.text_runs) |run| {
+                    if (run.family == family) break;
+                } else continue;
+            }
+            if (node.tag == .text) node.text_dirty = true else node.input_style_dirty = true;
+            self.taffy.markDirty(node.taffy_id);
+            self.markLayoutDirtyForNode(node.id);
+        }
+    }
+
     pub fn invalidateTheme(self: *Core) void {
         self.theme_revision +%= 1;
         self.theme_dirty = self.themed.count() != 0;

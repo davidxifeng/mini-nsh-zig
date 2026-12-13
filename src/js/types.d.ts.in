@@ -436,6 +436,7 @@ declare module "nsh" {
   export type Color = string | number;
 
   export type StyleProp<T = Style> = T | false | null | undefined | readonly StyleProp<T>[];
+  export interface RegisteredFont { family: string }
   export interface StateStyle {
     color?: Color;
     backgroundColor?: Color;

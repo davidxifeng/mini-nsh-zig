@@ -92,7 +92,7 @@ struct NshQjsRuntime {
     JSValue picker;
     JSClassID canvas_class_id;
     JSValue canvas_protos;
-    JSValue keymap, gpu, resource, images, log_formatter;
+    JSValue keymap, gpu, resource, images, fonts, log_formatter;
     JSValue mount_scrollbars;
     JSValue splitter_handlers, scroll_handlers, scroll_observers, legacy_scroll_handlers, layout_handlers, component_event_handlers, ready_handlers, animation_replies, animate_style, animate_uniforms, animate_layout, animated_views;
     JSValue host_fields;
@@ -3602,8 +3602,8 @@ static JSValue js_configure_window(JSContext* ctx, JSValue self, int argc, JSVal
 
 #include "qjs_files.inc"
 #include "qjs_codecs.inc"
-#include "qjs_fonts.inc"
 #include "qjs_gpu.inc"
+#include "qjs_fonts.inc"
 #include "qjs_keymap.inc"
 #include "qjs_environment.inc"
 #include "qjs_animation.inc"
@@ -3917,7 +3917,7 @@ NshQjsRuntime* qjs_rt_create(const NshJsHostCallbacks* cbs, void* userdata, size
     rt->channel = JS_UNDEFINED;
     rt->locale = JS_UNDEFINED;
     rt->locale_tag[0] = 0;
-    rt->resource = rt->images = rt->log_formatter = JS_UNDEFINED;
+    rt->resource = rt->images = rt->fonts = rt->log_formatter = JS_UNDEFINED;
     rt->audio_ready = JS_UNDEFINED;
     rt->http_api = rt->http_handler = rt->tcp_handler = JS_UNDEFINED;
     rt->process = rt->codecs = JS_UNDEFINED;
@@ -4042,6 +4042,7 @@ void qjs_rt_destroy(NshQjsRuntime* rt) {
     JS_FreeValue(rt->ctx, rt->gpu);
     JS_FreeValue(rt->ctx, rt->canvas_protos);
     JS_FreeValue(rt->ctx, rt->resource);
+    JS_FreeValue(rt->ctx, rt->fonts);
     JS_FreeValue(rt->ctx, rt->images);
     JS_FreeValue(rt->ctx, rt->log_formatter);
     JS_FreeValue(rt->ctx, rt->keymap);

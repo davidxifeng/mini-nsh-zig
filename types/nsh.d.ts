@@ -437,6 +437,7 @@ declare module "nsh" {
   export type Color = string | number;
 
   export type StyleProp<T = Style> = T | false | null | undefined | readonly StyleProp<T>[];
+  export interface RegisteredFont { family: string }
   export interface StateStyle {
     color?: Color;
     backgroundColor?: Color;
@@ -1315,6 +1316,7 @@ declare module "nsh" {
     dispose(): void;
   }
   export function split<T extends object, K extends readonly (keyof T)[]>(props: T, keys: K): [Pick<T, K[number]>, Omit<T, K[number]>];
+  export function registerFont(source: string | Uint8Array): Promise<RegisteredFont>;
   export function appInfo(): AppInfo;
   export function inputModality(): InputModality | null;
   export function fpsEnabled(): boolean;

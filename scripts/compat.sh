@@ -1852,6 +1852,11 @@ run_editor_reference() {
 }
 
 if [[ -n "${NSH_ROOT:-}" ]]; then
+  mkdir "$tmp/fonts"
+  cp "$NSH_ROOT/tests/compat/cases/layout/fonts/Pacifico-Regular.woff2" "$tmp/fonts/face.woff2"
+  cp tests/compat/RegisterFont.tsx "$tmp/fonts/App.tsx"
+  run_case "$tmp/fonts/App.tsx" --viewport 400x180 --press-id run \
+    --await-text "5000 Pacifico reflowed and denied" --press-id pending
   cat "$NSH_ROOT/tests/compat/cases/macos/desktop-props.tsx" > "$tmp/desktop-props.tsx"
   printf '\nimport {mount} from "nsh"; mount(App);\n' >> "$tmp/desktop-props.tsx"
   run_case "$tmp/desktop-props.tsx" --viewport 360x240 --expect-text 'Desktop: true desktop desktop' \
