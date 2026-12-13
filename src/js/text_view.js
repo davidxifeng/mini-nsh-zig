@@ -560,13 +560,14 @@ function blockReader(props) {
   return () => {
     const options = props.options;
     const markdown=props.markdown;
+    const ext=props.extensions;
     const doc=markdown!=null ? undefined : props.html!=null
-      ? parseMarkdown(props.html,markdownFlags(options)|128) : props.document;
-    if (doc || !options?.streaming) {
+      ? parseMarkdown(props.html,markdownFlags(options)|128,ext?.length ? JSON.stringify(ext):undefined) : props.document;
+    if (doc || !options?.streaming || ext?.length) {
       previous = undefined;
       offset = 0;
       prefix = [];
-      return displayBlocks(doc ?? TextView.parse(markdown ?? "",options));
+      return displayBlocks(doc ?? TextView.parse(markdown ?? "",options,ext));
     }
     const source = markdown ?? "", next = markdownFlags(options);
     if (flags !== next || previous === undefined || !source.startsWith(previous)) {
@@ -785,8 +786,8 @@ export function TextView(props) {
   return view;
 }
 
-TextView.parse = (source, options) =>
-  parseMarkdown(options?.streaming ? streamingTail(source) : source, markdownFlags(options));
+TextView.parse = (source, options, extensions) =>
+  parseMarkdown(options?.streaming ? streamingTail(source) : source, markdownFlags(options),extensions?.length ? JSON.stringify(extensions):undefined);
 
 TextView.parseHtml = source => parseMarkdown(source,markdownFlags()|128);
 

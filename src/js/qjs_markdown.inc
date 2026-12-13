@@ -7,7 +7,7 @@ typedef struct {
     unsigned depth;
 } MdBuilder;
 
-extern bool nsh_markdown(void *, MdBuilder *, const char *, size_t, uint32_t);
+extern bool nsh_markdown(void *, MdBuilder *, const char *, size_t, uint32_t, const char *, size_t);
 
 static bool md_put(MdBuilder *b, const char *key, JSValue value) {
     if (JS_IsException(value)) return false;
@@ -42,9 +42,16 @@ static JSValue js_parse_markdown(JSContext *ctx, JSValue self, int argc, JSValue
     size_t n;
     const char *s = JS_ToCStringLen(ctx, &n, argv[0]);
     if (!s) return JS_EXCEPTION;
+    const char *ext = NULL;
+    size_t ext_len = 0;
+    if (argc > 2 && JS_IsString(argv[2])) {
+        ext = JS_ToCStringLen(ctx,&ext_len,argv[2]);
+        if (!ext) { JS_FreeCString(ctx,s); return JS_EXCEPTION; }
+    }
     MdBuilder b = { .ctx = ctx };
     JSValue doc = b.nodes[0] = JS_NewObject(ctx);
-    bool ok = !JS_IsException(doc) && nsh_markdown(get_rt(ctx)->userdata, &b, s, n, flags);
+    bool ok = !JS_IsException(doc) && nsh_markdown(get_rt(ctx)->userdata, &b, s, n, flags, ext, ext_len);
+    if (ext) JS_FreeCString(ctx,ext);
     JS_FreeCString(ctx, s);
     if (ok) return doc;
     JS_FreeValue(ctx, doc);

@@ -1733,6 +1733,7 @@ declare module "nsh/base" {
     | {type: "break"}
     | {type: "footnoteReference"; label: string; index: number}
     | ({type: "custom"} & TextViewCustomNode);
+  export interface MarkdownExtension { name:string; pattern?:string; language?:string; tag?:string; container?:string }
   export interface MarkdownOptions {
     math?: boolean; alerts?: boolean; links?: boolean; images?: boolean;
     frontmatter?: boolean; preserveLineBreaks?: boolean; streaming?: boolean;
@@ -1773,6 +1774,7 @@ declare module "nsh/base" {
     markdown?: string;
     html?: string;
     options?: MarkdownOptions;
+    extensions?: readonly MarkdownExtension[];
     styles?: TextViewStyles;
     selectable?: boolean;
     links?: "open" | "report";
@@ -1793,7 +1795,7 @@ declare module "nsh/base" {
   }
   export function TextView(props: TextViewProps): JSX.Element;
   export namespace TextView {
-    function parse(source: string, options?: MarkdownOptions): TextViewDocument;
+    function parse(source: string, options?: MarkdownOptions, extensions?: readonly MarkdownExtension[]): TextViewDocument;
     function parseHtml(source: string): TextViewDocument;
     function plainText(document: TextViewDocument): string;
   }

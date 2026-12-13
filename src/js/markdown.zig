@@ -79,8 +79,12 @@ extern fn nsh_md_string(*anyopaque, Key, [*]const u8, usize) bool;
 extern fn nsh_md_number(*anyopaque, Key, u32) bool;
 extern fn nsh_md_bool(*anyopaque, Key, bool) bool;
 
-pub fn parse(alloc: std.mem.Allocator, builder: *anyopaque, src: Str, flags: u32) Error!void {
+const Ext = @import("markdown_extensions.zig");
+
+pub fn parse(alloc: std.mem.Allocator, builder: *anyopaque, src: Str, flags: u32, extensions: Str) Error!void {
     var doc = Document{ .a = alloc, .b = builder, .flags = flags };
+    if (extensions.len != 0) doc.ext = try Ext.init(alloc, extensions);
+    defer doc.ext.deinit();
     if (flags & 128 != 0) return @import("html.zig").parse(&doc, src);
     const text = if (std.mem.findScalar(u8, src, '\r') == null) src else try normalize(alloc, src);
     const raw = nsh_md_parse(text.ptr, text.len, flags) orelse return error.InvalidDocument;
@@ -146,6 +150,8 @@ pub const Document = struct {
     anchors: std.StringHashMapUnmanaged(u32) = .empty,
     heading: std.ArrayList(u8) = .empty,
     in_heading: bool = false,
+    in_link: bool = false,
+    ext: Ext = .{},
 
     // Internal metadata for an append-only TextView. No blank-line guesses
     // within lists, quotes, code or math. Only freeze through a completed
@@ -226,6 +232,20 @@ pub const Document = struct {
             const v = parent.child(i);
             const prefix = if (i == 0) marker else null;
             if (prefix) |m| if (m.rest.len == 0 and m.start >= v.count) continue;
+            if (v.kind == .codeBlock and v.extra.len > 0) {
+                if (d.ext.lookup("language", v.extra.slice())) |name| {
+                    try d.object("custom");
+                    defer d.pop();
+                    try d.string("name", name);
+                    try d.string("text", v.text.slice());
+                    if (v.title.len != 0) {
+                        try d.push("attributes", false);
+                        try d.string("meta", v.title.slice());
+                        d.pop();
+                    }
+                    continue;
+                }
+            }
             switch (v.kind) {
                 .skip, .footnote, .definition => continue,
                 .html => try d.object("paragraph"),
@@ -309,7 +329,11 @@ pub const Document = struct {
         if (marker) |m| try d.text(m.rest);
         try d.inlines(v, if (marker) |m| m.start else 0);
     }
-    pub fn textNode(d: *Document, s: Str) Error!void {
+    fn textNode(d: *Document, s: Str) Error!void {
+        if (!d.in_link and d.ext.patterns.len != 0 and s.len != 0) return d.ext.split(d, s);
+        return d.literal(s);
+    }
+    pub fn literal(d: *Document, s: Str) Error!void {
         if (s.len == 0) return;
         try d.object("text");
         defer d.pop();
@@ -359,7 +383,12 @@ pub const Document = struct {
                     defer d.pop();
                     try d.string(if (image) "src" else "url", if (ref) target.extra.slice() else s);
                     if (target.title.len > 0) try d.string("title", target.title.slice());
-                    if (image) try d.visible("alt", v.extra.slice()) else try d.content(v, null);
+                    if (image) try d.visible("alt", v.extra.slice()) else {
+                        const prior = d.in_link;
+                        d.in_link = true;
+                        try d.content(v, null);
+                        d.in_link = prior;
+                    }
                 },
                 .footnoteReference => {
                     const g = try d.numbers.getOrPut(d.a, s);

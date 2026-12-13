@@ -483,6 +483,7 @@ run_case tests/compat/ImageLoad.tsx --viewport 300x260 --expect-text '[48x24]' -
 run_case tests/compat/MarkdownImages.tsx --viewport 240x160 --expect-frame "label:cover 0 0 48 24" \
   --expect-text unresolved --expect-text invalid --click "18 10" --expect-text "image cover" \
   --click "18 10" --expect-text "link #target"
+run_case tests/compat/MarkdownExtensions.tsx --expect-text 'mention:李:李 topic:-:zig mention:x:x'
 run_case tests/compat/MarkdownCJK.tsx --expect-text "涨幅：5%" --expect-style 'span:"涨幅：" fontWeight 600' \
   --press-id change --expect-text "https://example.com。🍎" --expect-text line --expect-text finished
 run_case tests/compat/MarkdownStream.tsx --expect-text par --press-id advance --expect-text partial \

@@ -239,13 +239,13 @@ export fn nsh_rich_text(userdata: ?*anyopaque, id: u32, ptr: [*]const u8, len: u
     return true;
 }
 
-export fn nsh_markdown(userdata: ?*anyopaque, builder: *anyopaque, text: [*]const u8, len: usize, flags: u32) bool {
+export fn nsh_markdown(userdata: ?*anyopaque, builder: *anyopaque, text: [*]const u8, len: usize, flags: u32, ext: ?[*]const u8, n: usize) bool {
     if (@import("builtin").os.tag != .macos) return false;
     const rt = QuickJsRuntime.fromPtr(userdata);
     rt.core.markdown_bytes +|= len;
     var arena = std.heap.ArenaAllocator.init(rt.alloc);
     defer arena.deinit();
-    @import("markdown.zig").parse(arena.allocator(), builder, text[0..len], flags) catch return false;
+    @import("markdown.zig").parse(arena.allocator(), builder, text[0..len], flags, if (ext) |p| p[0..n] else "") catch return false;
     return true;
 }
 

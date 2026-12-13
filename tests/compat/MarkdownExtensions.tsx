@@ -1,0 +1,22 @@
+import { mount, Text } from "nsh";
+import { TextView, type MarkdownExtension } from "nsh/base";
+
+const ext:MarkdownExtension[]=[
+  {name:"bad",pattern:"("},
+  {name:"empty",pattern:"x*"},
+  {name:"mention",pattern:"@(?<person>\\w+)"},
+  {name:"later",pattern:"@."},
+  {name:"topic",pattern:"#(\\w+)"},
+  {name:"chart",language:"chart"}
+];
+const doc=TextView.parse("Hi @李 #zig @x! `@code` [@link](#top)\n\n~~~chart info here\n1 2 3\n~~~",{},ext);
+const p=doc.blocks[0],code=doc.blocks[1];
+if (p.type!=="paragraph" || code.type!=="custom" || code.name!=="chart" || code.text!=="1 2 3"
+    || code.attributes?.meta!=="info here") throw Error(JSON.stringify(doc));
+const hits=p.content.filter(n=>n.type==="custom").map(n=>n.name+":"+(n.attributes?.person??"-")+":"+n.attributes?.["1"]);
+if (hits.join(" ")!=="mention:李:李 topic:-:zig mention:x:x" || TextView.plainText(doc)!=="Hi @李 #zig @x! @code @link\n\n1 2 3")
+  throw Error(JSON.stringify(p));
+const repeated=TextView.parse("xx @name ".repeat(500),{},ext).blocks[0];
+if(repeated.type!=="paragraph" || repeated.content.filter(n=>n.type==="custom").length!==1000)
+  throw Error("match count");
+mount(()=><Text>{hits.join(" ")}</Text>);

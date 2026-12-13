@@ -2,6 +2,8 @@
 //! by value. Views are valid until nsh_md_free. Zig builds the public document.
 #[path = "markdown_cjk.rs"]
 mod cjk;
+#[path = "markdown_pattern.rs"]
+mod pattern;
 use markdown::{
     ParseOptions,
     mdast::{AlignKind, Node},
