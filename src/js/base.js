@@ -1306,7 +1306,10 @@ export function createNavStack(routes) {
 }
 
 export function NavStack(props) {
-  const node = root(props,null,() => ({flex:1,...props.style}));
+  const node = root(props,null,() => {
+    const style = props.style;
+    return style?.height != null ? style : {flex:1,...style};
+  });
   const entries = () => navEntries.get(props.state)();
   each(node,entries,item => item.key,(item,index) => {
     const page = createView();

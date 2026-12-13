@@ -1,6 +1,8 @@
 base/base-alert-dialog
 base/base-dialog-backdrop
+base/base-nav-stack
 base/base-nav-stack-change
+core/context
 base/base-rich-editor-paste-hooks
 core/asset-imports
 core/core-error-boundary

@@ -171,6 +171,7 @@ pub fn main(init: std.process.Init) !void {
     var watch_editor: ?[]const macos.MacosBackend.EditorStep = null;
     var mount_timeout: ?u32 = null;
     var plan = ui_test.Plan{};
+    var approximate_text = false;
     var explicit_viewport = false;
     var viewport_w: f32 = 560;
     var viewport_h: f32 = 520;
@@ -211,6 +212,9 @@ pub fn main(init: std.process.Init) !void {
             if (i >= args.len) return error.MissingTestArgument;
             try plan.test_process.append(alloc, args[i]);
             plan.headless = true;
+        } else if (std.mem.eql(u8, args[i], "--test-approx-text")) {
+            plan.headless = true;
+            approximate_text = true;
         } else if (std.mem.eql(u8, args[i], "--test-audio")) {
             plan.headless = true;
             plan.test_audio = true;
@@ -535,7 +539,9 @@ pub fn main(init: std.process.Init) !void {
         var headless = ui_test.Headless{};
         defer headless.desktop.deinit();
         const sink = if (backend) |b| b.sink() else headless.sink();
-        const eng = try core.engine.Engine.init(alloc, .{ .w = width, .h = height }, apple_te.engine(), sink);
+        var metrics = apple_te.engine().vtable.*;
+        if (approximate_text) metrics.measure = core.mount.approximateMeasure;
+        const eng = try core.engine.Engine.init(alloc, .{ .w = width, .h = height }, .{ .ptr = &apple_te, .vtable = &metrics }, sink);
         defer eng.deinit();
         eng.trace = trace;
         if (backend) |b| b.desktop.samples = samples.items else headless.desktop.samples = samples.items;

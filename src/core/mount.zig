@@ -274,6 +274,43 @@ pub const MountSink = struct {
     }
 };
 
+/// Native Shell ApproxTextEngine geometry for portable headless scripts.
+/// Keep layout handles and release on the real backend. Only measurement
+/// changes, before the engine creates its per-session measure cache.
+pub fn approximateMeasure(_: *anyopaque, text: []const u8, runs: []const ops.TextRun, font_size: f32, _: bool, paragraph: ops.Paragraph, max_width: ?f32) Size {
+    var font = @max(1, font_size);
+    var height = if (paragraph.line_height > 0) paragraph.line_height else font * 1.2;
+    for (runs) |run| {
+        font = @max(font, run.size);
+        height = @max(height, if (run.line_height > 0) run.line_height else if (run.size > 0) run.size * 1.2 else 0);
+    }
+    const limit = if ((max_width orelse 0) > 0) max_width.? else std.math.inf(f32);
+    var widest: f32 = 0;
+    var rows: f32 = 0;
+    var lines = std.mem.splitScalar(u8, text, '\n');
+    while (lines.next()) |line| {
+        var count: usize = 0;
+        for (line) |c| count += @intFromBool(c & 0xc0 != 0x80);
+        count -= std.mem.count(u8, line, "\u{2060}");
+        const width = @as(f32, @floatFromInt(count)) * font * 0.55;
+        widest = @max(widest, @min(limit, width));
+        rows += @max(1, @ceil(width / limit));
+    }
+    if (paragraph.lines != 0) rows = @min(rows, @as(f32, @floatFromInt(paragraph.lines)));
+    return .{ .w = widest, .h = height * rows };
+}
+
+test "approximate text measures scalars, breaks and span struts before pixel rounding" {
+    var dummy: u8 = 0;
+    const size = approximateMeasure(&dummy, "界\u{2060}🍒\nabc", &.{}, 10, false, .{}, 11);
+    try std.testing.expectEqual(@as(f32, 11), size.w);
+    try std.testing.expectEqual(@as(f32, 36), size.h);
+    var run = std.mem.zeroes(ops.TextRun);
+    run.size = 20;
+    const large = approximateMeasure(&dummy, "A\nB", &.{run}, 10, false, .{ .lines = 1 }, null);
+    try std.testing.expectEqual(@as(f32, 24), large.h);
+}
+
 /// Deterministic headless TextEngine used in unit tests (monospace ~0.58 * font_size per char).
 pub const MockTextEngine = struct {
     measure_calls: usize = 0,

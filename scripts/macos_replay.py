@@ -228,6 +228,9 @@ def replay(binary, domain, suite, case, loaders, full=False, shared=False):
                     row["detached"] = True
                 command = [binary, "--headless", "--" + loader, entry if loader == "tsx" else archive,
                            "--viewport", size, "--data-dir", directory, *options]
+                if shared:
+                    command.insert(2, "--test-approx-text")
+                    row["text_metrics"] = "ApproxTextEngine"
                 result = invoke(command, work)
                 outcome(row, result, len(options) // 2)
                 if unsupported and row["status"] == "pass":
