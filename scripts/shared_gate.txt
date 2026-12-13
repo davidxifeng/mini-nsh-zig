@@ -91,6 +91,7 @@ events/events-scroll
 events/events-touch
 layout/layout-sibling-classes
 modules/mod-accessibility
+modules/mod-android
 modules/mod-app-info
 modules/mod-app-settings
 modules/mod-audio
@@ -106,6 +107,7 @@ modules/mod-perf-stats
 modules/mod-picker
 modules/mod-standard-access
 modules/mod-storage
+modules/mod-web
 paint/paint-image-rendering
 paint/paint-motion
 paint/state-checked

@@ -975,7 +975,9 @@ declare module "nsh" {
     tooLarge: UnreadFile[];
     uris: string[];
   }
+  export interface IOSInputProps { inputAccessoryViewID?: string }
   export interface InputProps extends CommonProps<InputStyle, InputRef> {
+    ios?: IOSInputProps;
     scrollbar?: boolean | import("nsh/base").ScrollbarTheme;
     multiline?: boolean;
     autoCorrect?: boolean;
@@ -2793,7 +2795,41 @@ declare module "nsh/clipboard" {
   export { Clipboard, ClipboardItem, ClipboardImage, ClipboardWrite } from "nsh";
 }
 declare module "nsh/accessibility" { export { announce, setAccessibilityFocus, reduceMotion, screenReaderEnabled } from "nsh"; }
+declare module "nsh/web" {
+  export interface HeadMeta { name?: string; property?: string; content: string }
+  export interface HeadProps {
+    title?: string; description?: string; canonical?: string; lang?: string;
+    meta?: HeadMeta[]; jsonLd?: object;
+  }
+  export function Head(props: HeadProps): JSX.Element;
+}
+declare module "nsh/ios" { export { InputAccessoryView, InputAccessoryViewProps } from "nsh/mobile" }
+declare module "nsh/android" { export { BackHandler, BackHandlerModule, BackListeners, BackProgressEvent } from "nsh/mobile" }
 declare module "nsh/mobile" {
+  export const isAvailable: boolean;
+  export interface InputAccessoryViewProps {
+    nativeID: string; class?: string; style?: import("nsh").ViewProps["style"]; children?: JSX.Element;
+  }
+  export function InputAccessoryView(props: InputAccessoryViewProps): JSX.Element;
+  export interface BackProgressEvent {
+    phase: "start" | "move" | "end" | "cancel"; progress: number; edge?: "left" | "right";
+  }
+  export interface BackListeners {
+    on(event: "press", listener: () => boolean | void): () => void;
+    on(event: "progress", listener: (event: BackProgressEvent) => void): () => void;
+  }
+  export interface BackHandlerModule { exitApp(): void }
+  export const BackHandler: BackHandlerModule & BackListeners;
+  export type TabIcon = JSX.Element;
+  export function Icon(props: {symbol: string; svg?: string} | {svg: string; symbol?: string}): TabIcon;
+  export interface TabBarItem {
+    title: string; icon?: string | TabIcon; selectedIcon?: string | TabIcon; badge?: string;
+  }
+  export interface TabBarProps extends Omit<import("nsh").ViewProps,"children"> {
+    items?: TabBarItem[]; selectedIndex?: number; hidden?: boolean;
+    onChange?: (event: {index:number}) => void;
+  }
+  export function TabBar(props: TabBarProps): JSX.Element;
   export type HapticImpact = "light" | "medium" | "heavy" | "soft" | "rigid";
   export type HapticNotification = "success" | "warning" | "error";
   export interface HapticsModule {
