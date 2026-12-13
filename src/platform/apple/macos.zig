@@ -257,6 +257,8 @@ const macos_c = struct {
     extern fn macos_show_initial_window(surface: *NshMacSurface) void;
     extern fn macos_set_scheme(surface: *NshMacSurface, mode: u8) void;
     extern fn macos_configure_window(surface: *NshMacSurface, title: ?[*]const u8, len: usize, w: f32, h: f32, min_w: f32, min_h: f32, bar_height: f32, activate: u8, project: u64, restore: [*]const u8, restore_len: usize) void;
+    extern fn macos_shell_restarting(owner: ?*anyopaque) bool;
+    extern fn macos_relaunch() bool;
     extern fn macos_run_loop(surface: *NshMacSurface, before_termination: ?NshMacMainFn, ctx: ?*anyopaque) void;
 };
 
@@ -379,6 +381,14 @@ pub const MacosBackend = struct {
     pub fn runLoop(self: *MacosBackend, before_termination: ?macos_c.NshMacMainFn, ctx: ?*anyopaque) void {
         macos_c.macos_run_loop(self.surface, before_termination, ctx);
         self.beginShutdown();
+    }
+
+    pub fn restartRequested(self: *MacosBackend) bool {
+        return !self.offscreen and macos_c.macos_shell_restarting(self.desktop.shell);
+    }
+
+    pub fn relaunch() !void {
+        if (!macos_c.macos_relaunch()) return error.RelaunchFailed;
     }
 
     pub fn titleMatches(self: *MacosBackend, title: []const u8) bool {

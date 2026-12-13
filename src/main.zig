@@ -618,6 +618,10 @@ pub fn main(init: std.process.Init) !void {
         if (mount_timeout) |ms| return backend.?.waitForMount(start_ns, ms);
         if (child_timeout) |ms| return pair.?.waitForClose(ms, watching);
         backend.?.runLoop(Shutdown.stop, &shutdown);
+        if (backend.?.restartRequested()) {
+            Shutdown.stop(&shutdown);
+            try macos.MacosBackend.relaunch();
+        }
         return;
     }
 

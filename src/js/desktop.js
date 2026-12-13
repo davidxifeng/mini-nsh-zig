@@ -499,6 +499,7 @@ export const Application = Object.freeze({
     if (typeof enabled !== "boolean") throw TypeError("Expected a boolean");
     return setLoginItem(enabled ? "1" : "0");
   },
+  restart() { shell("restart"); },
   quit() { shell("quit"); }
 });
 

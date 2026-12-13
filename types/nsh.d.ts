@@ -2002,6 +2002,8 @@ declare module "nsh/desktop" {
     launchAtLogin(): Promise<boolean>;
     /** For packaged applications. Only call in response to a user preference change. */
     setLaunchAtLogin(enabled: boolean): Promise<void>;
+    /** Standalone app only. Relaunches with its original arguments after quit cleanup. */
+    restart(): void;
     quit(): void;
   }
   export const Application: ApplicationModule;

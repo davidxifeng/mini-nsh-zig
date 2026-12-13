@@ -581,6 +581,14 @@ run_case tests/compat/ClosePress.tsx --expect-desktop '{"windows":1,"hidden":fal
   --desktop-event '{"event":"closePress"}' --expect-text-contains 'last closeButton-shown' \
   --expect-desktop '{"hidden":false}' --press Force --expect-desktop '{"hidden":true,"quit":false}' \
   --expect-text-contains 'last closeButton-shown last'
+run_case tests/compat/Restart.tsx --press Restart --expect-desktop '{"quit":false,"restart":false}' \
+  --expect-text "cleaning" --advance-ms 40 --expect-text "done" \
+  --expect-desktop '{"quit":true,"restart":true}'
+mkdir "$tmp/no-restart"
+cp tests/compat/Restart.tsx "$tmp/no-restart/App.tsx"
+echo '{"capabilities":{"windows":true}}' > "$tmp/no-restart/nsh.json"
+run_case "$tmp/no-restart/App.tsx" --press Restart --advance-ms 300 --expect-text "ready" \
+  --expect-desktop '{"quit":false,"restart":false}'
 run_case tests/compat/QuitRequest.tsx --desktop-event '{"event":"closePress"}' \
   --expect-desktop '{"pendingQuit":"user","quitSerial":1,"hidden":false}' \
   --desktop-event '{"event":"quitRequest"}' --desktop-event '{"event":"quitRequest","system":true}' \

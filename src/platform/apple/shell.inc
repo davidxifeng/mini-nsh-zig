@@ -10,7 +10,7 @@ typedef NS_ENUM(NSUInteger, NshQuitRequest) { NshQuitNone, NshQuitUser, NshQuitS
 @property(nonatomic,strong) NSMutableSet<NSString *> *listeners;
 @property(nonatomic,copy) NSString *mode;
 @property(nonatomic) BOOL modeSelected;
-@property(nonatomic) BOOL offscreen, closed, quitting, finished, hidden, mainClosed;
+@property(nonatomic) BOOL offscreen, closed, quitting, restarting, finished, hidden, mainClosed;
 @property(nonatomic) BOOL applying, pendingLastClose, pendingMainClose;
 - (void)windowClosed:(BOOL)main;
 @property(nonatomic) NSUInteger sent, closeSerial, pendingClose;
@@ -283,6 +283,12 @@ void macos_shell_command(void **owner, NshMacSurface *s, const uint8_t *bytes, s
         BOOL ok = [cmd[@"stroke"] isKindOfClass:NSNumber.class] &&
             [shell.keys registerStroke:[cmd[@"stroke"] unsignedShortValue] version:cmd[@"version"]];
         answer(ctx,ok ? 1 : 0,NULL,0);
+    } else if ([cmd[@"op"] isEqual:@"restart"]) {
+        if (!shell.quitting && !shell.closed && shell.pendingQuit != NshQuitSystem &&
+            !s->childClose && (s->offscreen || s->beforeTermination)) {
+            shell.restarting = YES;
+            [shell quit];
+        }
     } else if (s->childClose && [cmd[@"op"] isEqual:@"close"]) {
         s->childClose(s->userdata);
     } else if ([cmd[@"op"] isEqual:@"window"]) {
@@ -314,6 +320,30 @@ void macos_shell_flush(void *owner) {
         shell.pendingLastClose = NO;
         shell.pendingMainClose = NO;
         [shell windowClosed:main];
+    }
+}
+
+bool macos_shell_restarting(void *owner) {
+    NshShell *shell = (__bridge NshShell *)owner;
+    return shell.restarting && shell.finished && !shell.closed && !shell.offscreen;
+}
+
+// As in NSH, keep argv out of the script. The helper waits for teardown,
+// including adapter finalizers, before starting a replacement executable.
+bool macos_relaunch(void) {
+    @autoreleasepool {
+        NSURL *exe = NSBundle.mainBundle.executableURL;
+        if (!exe.fileSystemRepresentation) return false;
+        NSMutableArray *args = [NSMutableArray arrayWithObjects:@"-c",
+            @"i=0; while kill -0 \"$0\" 2>/dev/null && [ \"$i\" -lt 100 ]; do /bin/sleep 0.1; i=$((i+1)); done; exec \"$@\"",
+            @(getpid()).stringValue,exe.path,nil];
+        NSArray *original = NSProcessInfo.processInfo.arguments;
+        if (original.count > 1) [args addObjectsFromArray:[original subarrayWithRange:NSMakeRange(1,original.count-1)]];
+        NSTask *task = [NSTask new];
+        task.executableURL = [NSURL fileURLWithPath:@"/bin/sh"];
+        task.arguments = args;
+        task.standardInput = task.standardOutput = task.standardError = NSFileHandle.fileHandleWithNullDevice;
+        return [task launchAndReturnError:NULL];
     }
 }
 
@@ -377,7 +407,7 @@ uint8_t macos_shell_test(void **owner, NshMacSurface *s, const NshMacRequest *ct
     if (!emit) {
         NSDictionary *state = @{@"appearance":scene_scheme(shell.window), @"quitMode":shell.mode,
             @"pendingQuit":@[@"none",@"user",@"system"][shell.pendingQuit],@"quitSerial":@(shell.quitSerial),
-            @"approvedSystemQuit":@(shell.approveSystem && shell.finished),@"hidden":@(shell.hidden),@"quit":@(shell.finished),@"shortcuts":@(shell.keys.byStroke.count),@"windows":@(shell.scenes.count)};
+            @"restart":@(shell.restarting && shell.finished),@"approvedSystemQuit":@(shell.approveSystem && shell.finished),@"hidden":@(shell.hidden),@"quit":@(shell.finished),@"shortcuts":@(shell.keys.byStroke.count),@"windows":@(shell.scenes.count)};
         for (NSString *key in test) if (![state[key] isEqual:test[key]]) return 0;
     } else {
         NSString *name = test[@"event"];
