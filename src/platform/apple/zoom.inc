@@ -48,7 +48,7 @@ static void sample_zoom(NshHostView *v,double now) {
 static BOOL pinch_zoom(NshHostView *v,float factor,NSPoint at,BOOL ended) {
     NshScrollContainerView *c = v.scrollContainer;
     NshMacSurface *s = v.surfacePtr;
-    if (!s || !c || !c->zoom.pinch || c->zoom.max <= c->zoom.min ||
+    if (!s || !c || c->policy.disabled || !c->zoom.pinch || c->zoom.max <= c->zoom.min ||
         !isfinite(factor) || !isfinite(at.x) || !isfinite(at.y)) return NO;
     c->recoverFrom = 0;
     c->pinchPoint = at;

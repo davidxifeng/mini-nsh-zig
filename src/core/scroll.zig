@@ -2,7 +2,7 @@
 //! momentum boundaries. A mouse wheel only supplies notches and an idle gap.
 const std = @import("std");
 const Phase = @import("ops.zig").ScrollPhase;
-pub const Input = enum(u8) { drag, release, coast, finish, notch, idle };
+pub const Input = enum(u8) { drag, release, coast, finish, notch, idle, line };
 pub const Wheel = enum(u8) {
     still,
     dragging,
@@ -30,7 +30,7 @@ pub const Wheel = enum(u8) {
                 self.* = .coasting;
                 return Phase.onMomentumStart.mask() | previous.interrupt();
             },
-            .notch => {
+            .notch, .line => {
                 self.* = .rolling;
                 return previous.interrupt();
             },
@@ -67,12 +67,51 @@ test "wheel idle ends notches, never a held drag, interruption ends momentum bef
 
 const Scheduler = @import("tasks.zig").Scheduler;
 const Allocator = std.mem.Allocator;
-pub const Field = enum(u8) { refreshing, indicator, pull_value, scroll_value, throttle };
+pub const Field = enum(u8) { refreshing, indicator, pull_value, scroll_value, throttle, scrollable, bounces, wheelLineHeight, keyboardShouldPersistTaps, keyboardDismissMode, contentInset, scrollbarInset, contentOffset, scrollsToTop };
 pub const Update = struct {
     id: u32,
     field: Field,
     value: f32,
-    binding: u32,
+    binding: u32 = 0,
+    vector: Insets = .{},
+};
+
+pub const Insets = extern struct {
+    top: f32 = 0,
+    right: f32 = 0,
+    bottom: f32 = 0,
+    left: f32 = 0,
+
+    pub fn end(self: Insets, content: f32, viewport: f32) f32 {
+        return @max(-self.top, content - viewport + self.bottom);
+    }
+};
+
+pub const Policy = extern struct {
+    inset: Insets = .{},
+    bar: Insets = .{},
+    line: f32 = 0,
+    taps: enum(u8) { never, always, handled } = .never,
+    dismiss: enum(u8) { none, @"on-drag", interactive } = .none,
+    disabled: bool = false,
+    rigid: bool = false,
+    scrolls_to_top: bool = true,
+
+    fn set(self: *Policy, cmd: Update) void {
+        switch (cmd.field) {
+            .scrollable => self.disabled = cmd.value == 0,
+            .bounces => self.rigid = cmd.value == 0,
+            .wheelLineHeight => self.line = if (std.math.isFinite(cmd.value)) @max(0, cmd.value) else 0,
+            .keyboardShouldPersistTaps => self.taps = @fromBackingInt(@as(u8, @intFromFloat(cmd.value))),
+            .keyboardDismissMode => self.dismiss = @fromBackingInt(@as(u8, @intFromFloat(cmd.value))),
+            .scrollsToTop => self.scrolls_to_top = cmd.value != 0,
+            .contentInset => self.inset = cmd.vector,
+            .scrollbarInset => {
+                inline for (@typeInfo(Insets).@"struct".field_names) |field| @field(self.bar, field) = @max(0, @field(cmd.vector, field));
+            },
+            else => unreachable,
+        }
+    }
 };
 
 pub const Settings = extern struct {
@@ -94,6 +133,9 @@ pub const Settings = extern struct {
 /// never crosses the mount queue.
 pub const Config = struct {
     ui: Settings = .{},
+    policy: Policy = .{},
+    dirty: bool = false,
+    initial: bool = false,
     throttle: ?*Throttle = null,
 
     pub fn set(self: *Config, alloc: Allocator, tasks: *Scheduler, update: Update) !void {
@@ -116,6 +158,11 @@ pub const Config = struct {
                     self.throttle = t;
                 }
                 self.throttle.?.ms = ms;
+            },
+            .contentOffset => unreachable,
+            else => {
+                self.policy.set(update);
+                self.dirty = true;
             },
         }
     }

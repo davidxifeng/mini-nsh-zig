@@ -897,6 +897,15 @@ declare module "nsh" {
   }
   export interface ScrollLifecycle {
     scrollEventThrottle?: number;
+    scrollable?: boolean;
+    bounces?: boolean;
+    scrollsToTop?: boolean;
+    wheelLineHeight?: number;
+    contentOffset?: Partial<Point>;
+    contentInset?: Partial<Record<"top" | "right" | "bottom" | "left", number>>;
+    scrollbarInset?: Partial<Record<"top" | "right" | "bottom" | "left", number>>;
+    keyboardShouldPersistTaps?: "never" | "always" | "handled" | boolean;
+    keyboardDismissMode?: "none" | "on-drag" | "interactive";
     onScrollDragStart?: (event:{offset:Point}) => void;
     onScrollDragEnd?: (event:{offset:Point}) => void;
     onMomentumStart?: (event:{offset:Point}) => void;

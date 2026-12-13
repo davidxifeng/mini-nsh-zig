@@ -278,6 +278,7 @@ pub const IosBackend = struct {
                         is.text_color.a,
                         is.font_size,
                     ),
+                    .scroll_policy => {},
                     .scroll_offset => |offset| ios_c.ios_view_set_scroll_offset(surface, offset.id, offset.y),
                     .scroll_content_size => |scs| ios_c.ios_view_set_scroll_content_size(
                         surface,

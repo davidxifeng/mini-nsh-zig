@@ -38,6 +38,7 @@ static NSDictionary<NSString *, Class> *componentClasses;
     BOOL horizontal;
     uint8_t phaseMask, wheel;
     NshScrollConfig config;
+    NshScrollPolicy policy;
     NshPull pull;
     float drivenOffset, pinchRaw, recoverFrom;
     NSPoint pinchPoint;
@@ -516,10 +517,17 @@ static void apply_scroll_offset_fast(NshMacSurface* surface, NshHostView* v, CGF
 static BOOL zoom_gesture(NshHostView *v,float factor,float x,float y);
 static BOOL pinch_zoom(NshHostView *v,float factor,NSPoint at,BOOL ended);
 // Keep in sync with core/scroll.zig Input.
-enum { WheelDrag, WheelRelease, WheelCoast, WheelFinish, WheelNotch, WheelIdle };
+enum { WheelDrag, WheelRelease, WheelCoast, WheelFinish, WheelNotch, WheelIdle, WheelLine };
 extern uint8_t nsh_wheel_update(uint8_t *state,uint8_t input);
 extern void nsh_scroll_phases(void *userdata,uint32_t id,uint8_t mask,float x,float y);
 #include "pull.inc"
+static CGFloat scroll_max(NshHostView *v) {
+    NshInsets inset = v.scrollContainer->policy.inset;
+    return MAX(-inset.top,v.scrollContentSize.height-v.bounds.size.height+inset.bottom);
+}
+static CGFloat wheel_line(NshScrollContainerView *c) {
+    return c->policy.line > 0 ? c->policy.line : 10;
+}
 static void report_scroll(NshMacSurface *surface, NshHostView *v) {
     NshZoom zoom = v.scrollContainer->zoom;
     BOOL zoomable = v.scrollContainer->horizontal || zoom.max > zoom.min;
@@ -546,6 +554,13 @@ static void wheel_phase(NshHostView *v,uint8_t input) {
 
 static void wheel_move(NshHostView *v,uint8_t input,CGFloat dx,CGFloat dy) {
     NshScrollContainerView *c = v.scrollContainer;
+    if (c->policy.disabled) return;
+    if (input == WheelLine) {
+        CGFloat k = wheel_line(c);
+        dx *= k;
+        dy *= k;
+        input = WheelNotch;
+    }
     BOOL last = input == WheelRelease || input == WheelFinish || input == WheelIdle;
     if (!last) wheel_phase(v,input);
     if (dx || dy) {
@@ -553,8 +568,8 @@ static void wheel_move(NshHostView *v,uint8_t input,CGFloat dx,CGFloat dy) {
             zoom_gesture(v,0,c->horizontal && !dx ? dy : dx,c->horizontal ? 0 : dy);
             if (v.surfacePtr->offscreen) v.scrollDirtyReport = YES;
         } else {
-            CGFloat next = v.scrollOffsetY + dy;
-            if ((c->phaseMask & NshRefreshMask) && !c->pull.active && (input == WheelDrag || input == WheelRelease) &&
+            CGFloat next = v.scrollOffsetY + dy + c->policy.inset.top;
+            if (!c->policy.rigid && (c->phaseMask & NshRefreshMask) && !c->pull.active && (input == WheelDrag || input == WheelRelease) &&
                 (next < 0 || c->pull.force > 0)) {
                 next = nsh_pull_drag(&c->pull,&c->config,next);
                 paint_pull(v);
@@ -565,7 +580,8 @@ static void wheel_move(NshHostView *v,uint8_t input,CGFloat dx,CGFloat dy) {
                 c->pull.force = 0;
                 paint_pull(v);
             }
-            if (v.scrollOffsetY != MAX(0,next)) apply_scroll_offset_fast(v.surfacePtr,v,next);
+            next = MAX(0,next)-c->policy.inset.top;
+            if (v.scrollOffsetY != next) apply_scroll_offset_fast(v.surfacePtr,v,next);
         }
     }
     if (last) wheel_phase(v,input);
@@ -769,22 +785,21 @@ static NSDictionary *alert_json(const uint8_t *bytes, size_t len);
 
 - (void)scrollWheel:(NSEvent*)event {
     NshScrollContainerView *c = self.scrollContainer;
-    if (!c || (!c->horizontal && c->zoom.max <= c->zoom.min &&
-               self.scrollContentSize.height <= self.bounds.size.height && !(c->phaseMask & NshRefreshMask))) {
+    if (!c || c->policy.disabled || (!c->horizontal && c->zoom.max <= c->zoom.min &&
+               scroll_max(self) <= -c->policy.inset.top && !(c->phaseMask & NshRefreshMask))) {
         [super scrollWheel:event];
         return;
     }
-    CGFloat k = event.hasPreciseScrollingDeltas ? 1 : 18;
-    CGFloat dx = -event.scrollingDeltaX * k, dy = -event.scrollingDeltaY * k;
+    CGFloat dx = -event.scrollingDeltaX, dy = -event.scrollingDeltaY;
     if (c->zoom.pinch && c->zoom.max > c->zoom.min && (event.modifierFlags & NSEventModifierFlagControl)) {
         NSPoint at = [self convertPoint:event.locationInWindow fromView:nil];
-        zoom_gesture(self,pow(1.1,MAX(-100,MIN(100,-dy/18.0))),at.x,at.y);
+        zoom_gesture(self,pow(1.1,MAX(-100,MIN(100,event.hasPreciseScrollingDeltas ? -dy/10.0 : -dy))),at.x,at.y);
         return;
     }
     NSEventPhase ended = NSEventPhaseEnded | NSEventPhaseCancelled;
     uint8_t input = event.momentumPhase ? (event.momentumPhase & ended ? WheelFinish : WheelCoast)
         : event.phase ? (event.phase & ended ? WheelRelease : WheelDrag) : WheelNotch;
-    wheel_move(self,input,dx,dy);
+    wheel_move(self,input == WheelNotch && !event.hasPreciseScrollingDeltas ? WheelLine : input,dx,dy);
 }
 
 - (void)resetCursorRects {
@@ -1494,16 +1509,21 @@ static void update_scrollbar_geometry(NshHostView* v, BOOL show_now) {
     BOOL horizontal = v.scrollContainer->horizontal;
     CGFloat visible = horizontal ? viewW : viewH;
     CGFloat content = (horizontal ? v.scrollContentSize.width : v.scrollContentSize.height) * (v.scrollContainer->zoom.scale ?: 1);
+    NshScrollPolicy policy = v.scrollContainer->policy;
+    content += horizontal ? policy.inset.left+policy.inset.right : policy.inset.top+policy.inset.bottom;
     CGFloat range = content - visible;
     if (range <= 0.5 || viewW < 12.0 || viewH < 12.0) {
         v.scrollbarLayer.opacity = 0.0f;
         return;
     }
-    CGFloat track = MAX(12.0, visible - 8.0);
+    CGFloat start = horizontal ? policy.bar.left : policy.bar.top;
+    CGFloat end = horizontal ? policy.bar.right : policy.bar.bottom;
+    CGFloat track = MAX(0.0, visible - start - end - 8.0);
     CGFloat thumb = MIN(track, MAX(24.0, (visible / content) * track));
     CGFloat offset = horizontal ? v.scrollContainer->zoom.x : v.scrollOffsetY;
-    CGFloat pos = 4.0 + MIN(1.0, MAX(0.0, offset / range)) * (track - thumb);
-    v.scrollbarLayer.frame = horizontal ? CGRectMake(pos,viewH-9,thumb,5) : CGRectMake(viewW-9,pos,5,thumb);
+    offset += horizontal ? policy.inset.left : policy.inset.top;
+    CGFloat pos = start + 4.0 + MIN(1.0, MAX(0.0, offset / range)) * (track - thumb);
+    v.scrollbarLayer.frame = horizontal ? CGRectMake(pos,viewH-9-policy.bar.bottom,thumb,5) : CGRectMake(viewW-9-policy.bar.right,pos,5,thumb);
     if (show_now) {
         v.scrollbarLayer.opacity = 1.0f;
     }
@@ -1513,8 +1533,7 @@ static void update_scrollbar_geometry(NshHostView* v, BOOL show_now) {
 
 static void apply_scroll_offset_fast(NshMacSurface* surface, NshHostView* v, CGFloat nextY) {
     if (!v || !v.scrollContainer) return;
-    CGFloat maxScroll = MAX(0.0, v.scrollContentSize.height - v.bounds.size.height);
-    CGFloat clamped = MIN(maxScroll, MAX(0.0, nextY));
+    CGFloat clamped = MIN(scroll_max(v), MAX(-v.scrollContainer->policy.inset.top, nextY));
     v.scrollOffsetY = clamped;
     drive_scroll(v);
     v.lastScrollEventTime = CACurrentMediaTime();
@@ -1539,7 +1558,7 @@ static void commit_scroll_bounds(NshHostView* v) {
     [CATransaction begin];
     [CATransaction setDisableActions:YES];
     v.scrollContainer.layer.sublayerTransform = CATransform3DIdentity;
-    [v.scrollContainer setBoundsOrigin:NSMakePoint(0.0, v.scrollOffsetY)];
+    [v.scrollContainer setBoundsOrigin:NSMakePoint(-v.scrollContainer->policy.inset.left, v.scrollOffsetY)];
     [CATransaction commit];
     v.scrollBoundsCommitted = YES;
 }
@@ -1595,7 +1614,7 @@ static void apply_frame_immediate(NshHostView* v, NSRect rect) {
             apply_zoom_bounds(v,NO);
             return;
         }
-        CGFloat maxScroll = MAX(0.0, v.scrollContentSize.height - h);
+        CGFloat maxScroll = scroll_max(v);
         if (v.scrollOffsetY > maxScroll) {
             v.scrollOffsetY = maxScroll;
             v.scrollDirtyReport = YES;
@@ -1607,7 +1626,7 @@ static void apply_frame_immediate(NshHostView* v, NSRect rect) {
         [CATransaction begin];
         [CATransaction setDisableActions:YES];
         if (v.scrollBoundsCommitted) {
-            [v.scrollContainer setBoundsOrigin:NSMakePoint(0.0, v.scrollOffsetY)];
+            [v.scrollContainer setBoundsOrigin:NSMakePoint(-v.scrollContainer->policy.inset.left, v.scrollOffsetY)];
         } else {
             CGFloat deltaY = v.scrollOffsetY - v.scrollContainer.bounds.origin.y;
             v.scrollContainer.layer.sublayerTransform = CATransform3DMakeTranslation(0.0, -deltaY, 0.0);
@@ -2465,6 +2484,21 @@ void macos_request_focus(NshMacSurface *surface, uint32_t node_id) {
     });
 }
 
+void macos_scroll_policy(NshMacSurface *surface,uint32_t id,const NshScrollPolicy *policy) {
+    NshHostView *v = surface->views[@(id)];
+    NshScrollContainerView *c = v.scrollContainer;
+    if (!c) return;
+    CGFloat previous = c->policy.inset.top;
+    c->policy = *policy;
+    if (policy->disabled) c->wheel = 0;
+    if (!c->horizontal && c->zoom.max <= c->zoom.min) {
+        if (v.scrollOffsetY == -previous && !v.scrollContentSize.height) v.scrollOffsetY = -policy->inset.top;
+        v.scrollBoundsCommitted = NO;
+        commit_scroll_bounds(v);
+    }
+    update_scrollbar_geometry(v,NO);
+}
+
 void macos_view_set_scroll_offset(NshMacSurface* surface, uint32_t node_id, float y) {
     if (!surface) return;
     NshHostView* v = surface->views[@(node_id)];
@@ -2479,7 +2513,7 @@ void macos_view_set_scroll_offset(NshMacSurface* surface, uint32_t node_id, floa
         apply_zoom_bounds(v,NO);
         return;
     }
-    v.scrollOffsetY = MIN(MAX(0, y), MAX(0, v.scrollContentSize.height - v.bounds.size.height));
+    v.scrollOffsetY = MIN(MAX(-v.scrollContainer->policy.inset.top, y),scroll_max(v));
     drive_scroll(v);
     // Core already knows this offset. A wheel return to the old origin is
     // still a real event, even if it happens before the next display tick.
@@ -2496,7 +2530,7 @@ void macos_view_set_scroll_content_size(NshMacSurface* surface, uint32_t node_id
     NshHostView* v = surface->views[@(node_id)];
     if (!v || !v.scrollContainer) return;
     v.scrollContentSize = NSMakeSize((CGFloat)w, (CGFloat)h);
-    CGFloat maxScroll = MAX(0.0, (CGFloat)h - v.bounds.size.height);
+    CGFloat maxScroll = scroll_max(v);
     if (v.scrollOffsetY > maxScroll) {
         v.scrollOffsetY = maxScroll;
         v.scrollDirtyReport = YES;
@@ -2506,7 +2540,7 @@ void macos_view_set_scroll_content_size(NshMacSurface* surface, uint32_t node_id
     [CATransaction begin];
     [CATransaction setDisableActions:YES];
     if (v.scrollBoundsCommitted) {
-        [v.scrollContainer setBoundsOrigin:NSMakePoint(0.0, v.scrollOffsetY)];
+        [v.scrollContainer setBoundsOrigin:NSMakePoint(-v.scrollContainer->policy.inset.left, v.scrollOffsetY)];
     } else {
         CGFloat deltaY = v.scrollOffsetY - v.scrollContainer.bounds.origin.y;
         v.scrollContainer.layer.sublayerTransform = CATransform3DMakeTranslation(0.0, -deltaY, 0.0);

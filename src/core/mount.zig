@@ -100,6 +100,7 @@ pub const MountItem = union(enum) {
     choice_value: struct { id: ops.NodeId, text: []const u8 },
     request_focus: ops.NodeId,
     scroll_offset: struct { id: ops.NodeId, y: f32 },
+    scroll_policy: struct { id: ops.NodeId, value: @import("scroll.zig").Policy },
     scroll_content_size: struct { id: ops.NodeId, size: Size, zoom: ?@import("zoom.zig").View = null },
     hidden: struct { id: ops.NodeId, hidden: bool },
 };

@@ -1295,6 +1295,7 @@ static JSValue js_set_input_placeholder(JSContext* ctx, JSValue this_val, int ar
     return JS_UNDEFINED;
 }
 
+extern bool nsh_scroll_vector(void*,uint32_t,uint8_t,const float*);
 extern bool nsh_scroll_config(void*,uint32_t,uint8_t,float,uint32_t);
 extern bool nsh_scroll_zoom(void*,uint32_t,uint8_t,float,float,float,bool);
 static void bind_animated_style(NshQjsRuntime *, uint32_t, JSValue);
@@ -2100,10 +2101,35 @@ static void apply_rt_prop(JSContext* ctx, NshQjsRuntime* rt, uint32_t id, const 
     } else if ((strcmp(name, "onChange") == 0 || strcmp(name, "onInputChange") == 0) && JS_IsFunction(ctx, val)) {
         register_handler(rt, id, 1, val);
         rt->cbs.listen(rt->userdata, id, 1, 1);
-    } else if (!strcmp(name,"scrollEventThrottle")) {
+    } else if (!strcmp(name,"contentInset") || !strcmp(name,"scrollbarInset") || !strcmp(name,"contentOffset")) {
+        uint8_t field = !strcmp(name,"contentOffset") ? 12 : name[0] == 's' ? 11 : 10;
+        float points[4] = {0};
+        if (JS_IsObject(val)) {
+            const char *keys[4] = {"top","right","bottom","left"};
+            if (field == 12) {
+                shadow_number(ctx,val,"y",&points[0],true);
+                shadow_number(ctx,val,"x",&points[3],true);
+            } else for (int k=0;k<4;k++) shadow_number(ctx,val,keys[k],&points[k],true);
+        }
+        if (JS_HasException(ctx)) return;
+        if (!nsh_scroll_vector(rt->userdata,id,field,points)) JS_ThrowOutOfMemory(ctx);
+    } else if (!strcmp(name,"scrollable") || !strcmp(name,"bounces") || !strcmp(name,"scrollsToTop")) {
+        uint8_t field = !strcmp(name,"scrollable") ? 5 : name[0] == 'b' ? 6 : 13;
+        if (!nsh_scroll_config(rt->userdata,id,field,!JS_IsBool(val) || JS_ToBool(ctx,val),0)) JS_ThrowOutOfMemory(ctx);
+    } else if (!strcmp(name,"keyboardShouldPersistTaps") || !strcmp(name,"keyboardDismissMode")) {
+        bool tap = name[8] == 'S';
+        const char *word = JS_IsString(val) ? JS_ToCString(ctx,val) : NULL;
+        int policy = tap && JS_IsBool(val) && JS_ToBool(ctx,val);
+        if (word) {
+            if (!strcmp(word,tap ? "always" : "on-drag")) policy = 1;
+            if (!strcmp(word,tap ? "handled" : "interactive")) policy = 2;
+            JS_FreeCString(ctx,word);
+        }
+        if (!nsh_scroll_config(rt->userdata,id,tap ? 8 : 9,policy,0)) JS_ThrowOutOfMemory(ctx);
+    } else if (!strcmp(name,"scrollEventThrottle") || !strcmp(name,"wheelLineHeight")) {
         double ms = 0;
         if (JS_IsNumber(val)) JS_ToFloat64(ctx,&ms,val);
-        if (!nsh_scroll_config(rt->userdata,id,4,ms,0)) JS_ThrowOutOfMemory(ctx);
+        if (!nsh_scroll_config(rt->userdata,id,name[0] == 'w' ? 7 : 4,ms,0)) JS_ThrowOutOfMemory(ctx);
     } else if (!strcmp(name,"refreshing") || !strcmp(name,"refreshIndicator") ||
                !strcmp(name,"pullValue") || !strcmp(name,"scrollValue")) {
         uint8_t field = !strcmp(name,"refreshing") ? 0 : !strcmp(name,"refreshIndicator") ? 1 : !strcmp(name,"pullValue") ? 2 : 3;

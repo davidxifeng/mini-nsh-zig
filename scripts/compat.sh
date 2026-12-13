@@ -1302,6 +1302,14 @@ run_case tests/compat/ListPaced.tsx --expect-text 'Row 2' --expect-label 'cell-2
   --scroll-id 'feed 400' --expect-text 'Row 10' --expect-label 'cell-10 Item 10' --expect-absent 'Row 9' \
   --next-frame --expect-text 'Row 6' --expect-absent 'Row 13' \
   --next-frame --next-frame --expect-text 'Row 4' --expect-text 'Row 18'
+run_case tests/compat/ScrollPolicy.tsx --expect-layer 'top offsetY -8' --expect-layer 'top offsetX -12' \
+  --expect-hit 'hot 32 17' --expect-prop 'pane scrollable false' --expect-prop 'pane bounces false' \
+  --expect-prop 'pane keyboardShouldPersistTaps handled' --expect-prop 'pane keyboardDismissMode on-drag' \
+  --expect-prop 'pane scrollbarInset top=4 bottom=40' --expect-prop 'pane contentInset top=8 bottom=16' \
+  --wheel-id 'pane line 0 1' --expect-offset 'pane 40' --expect-layer 'pane offsetY 40' \
+  --press-id move --expect-offset 'pane 160' --press-id enable --expect-offset 'pane 160' \
+  --wheel-id 'pane line 0 2' --expect-text 'Y 240' --wheel-id 'pane notch 0 500' --expect-text 'Y 516' \
+  --wheel-id 'pane notch 0 -900' --expect-text 'Y -8'
 run_case tests/compat/ScrollThrottle.tsx --wheel-id 'pane notch 0 100' --expect-text 'Sent/100' \
   --advance-ms 1000 --wheel-id 'pane notch 0 100' --wheel-id 'pane notch 0 40' \
   --advance-ms 1999 --expect-text 'Sent/100' --expect-layer 'mirror y 240' \

@@ -255,6 +255,7 @@ const macos_c = struct {
     extern fn macos_choice_value(surface: *NshMacSurface, id: u32, text: [*]const u8, len: usize) void;
     extern fn macos_request_focus(surface: *NshMacSurface, node_id: u32) void;
     extern fn macos_view_set_scroll_offset(surface: *NshMacSurface, node_id: u32, y: f32) void;
+    extern fn macos_scroll_policy(surface: *NshMacSurface, id: u32, policy: *const core.scroll.Policy) void;
     extern fn macos_view_set_scroll_content_size(surface: *NshMacSurface, node_id: u32, width: f32, height: f32) void;
     extern fn macos_view_set_hidden(surface: *NshMacSurface, node_id: u32, hidden: u8) void;
     extern fn macos_trace_begin(surface: *NshMacSurface, id: u64) void;
@@ -941,6 +942,7 @@ pub const MacosBackend = struct {
                         is.padding.bottom + is.border,
                         is.padding.left + is.border,
                     ),
+                    .scroll_policy => |*cmd| macos_c.macos_scroll_policy(self.surface, cmd.id, &cmd.value),
                     .scroll_offset => |offset| macos_c.macos_view_set_scroll_offset(self.surface, offset.id, offset.y),
                     .scroll_content_size => |scs| if (scs.zoom) |*view| macos_c.macos_view_set_zoom(self.surface, scs.id, scs.size.w, scs.size.h, view) else macos_c.macos_view_set_scroll_content_size(
                         self.surface,

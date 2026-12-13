@@ -806,7 +806,8 @@ pub const Plan = struct {
                 const frame = node.last_frame orelse return error.MissingFrame;
                 const content = node.last_scroll_content_size orelse return error.MissingFrame;
                 const zoom = if (node.zoom_state) |z| z.view else core.zoom.View{};
-                const y = @min(offset, @max(0, content.h * zoom.scale - frame.h));
+                const inset = if (node.scroll_config) |config| config.policy.inset else core.scroll.Insets{};
+                const y = std.math.clamp(offset, -inset.top, inset.end(content.h * zoom.scale, frame.h));
                 // A real scroll is already applied by AppKit before its
                 // event reaches the engine. Keep subsequent hit tests aligned.
                 if (native) |surface| surface.testScroll(target, y);
@@ -824,7 +825,8 @@ pub const Plan = struct {
                     const expected = if (std.mem.eql(u8, value, "end")) blk: {
                         const frame = node.last_frame orelse return error.MissingFrame;
                         const content = node.last_scroll_content_size orelse return error.MissingFrame;
-                        break :blk @max(0, content.h * (if (node.zoom_state) |z| z.view.scale else 1) - frame.h);
+                        const inset = if (node.scroll_config) |config| config.policy.inset else core.scroll.Insets{};
+                        break :blk inset.end(content.h * (if (node.zoom_state) |z| z.view.scale else 1), frame.h);
                     } else try std.fmt.parseFloat(f32, value);
                     if (!std.math.isFinite(expected) or @abs(node.scroll_y - expected) > 0.01) {
                         std.debug.print("[test] expected offset {s}, got {d}\n", .{ label, node.scroll_y });
@@ -1527,6 +1529,24 @@ fn viewField(tree: *const core.Core, surface: *macos.MacosBackend, id: ops.NodeI
         if (eq(u8, name, "centerContent")) return if (z.center) "true" else "false";
         if (eq(u8, name, "zoomable")) return if (z.pinch) "true" else "false";
         if (eq(u8, name, "bouncesZoom")) return if (z.bounce) "true" else "false";
+        const policy = if (n.scroll_config) |config| config.policy else core.scroll.Policy{};
+        if (eq(u8, name, "scrollable")) return if (policy.disabled) "false" else "true";
+        if (eq(u8, name, "bounces")) return if (policy.rigid) "false" else "true";
+        if (eq(u8, name, "scrollbar")) return if (n.scroll_flags.hide_bar) "false" else "true";
+        if (eq(u8, name, "horizontal")) return if (n.scroll_flags.horizontal) "true" else "false";
+        if (eq(u8, name, "scrollsToTop")) return if (policy.scrolls_to_top) "true" else "false";
+        if (eq(u8, name, "wheelLineHeight")) return try std.fmt.bufPrint(buf, "{d}", .{policy.line});
+        if (eq(u8, name, "keyboardDismissMode")) return @tagName(policy.dismiss);
+        if (eq(u8, name, "keyboardShouldPersistTaps")) return @tagName(policy.taps);
+        if (eq(u8, name, "contentInset") or eq(u8, name, "scrollbarInset")) {
+            const inset = if (name[0] == 'c') policy.inset else policy.bar;
+            var writer = std.Io.Writer.fixed(buf);
+            inline for (@typeInfo(core.scroll.Insets).@"struct".field_names) |f| {
+                const value = @field(inset, f);
+                if (value != 0) try writer.print("{s}={d} ", .{ f, value });
+            }
+            return if (writer.buffered().len == 0) "{}" else std.mem.trimEnd(u8, writer.buffered(), " ");
+        }
         const settings = if (n.scroll_config) |config| config.ui else core.scroll.Settings{};
         if (eq(u8, name, "refreshing")) return if (settings.refreshing) "true" else "false";
         if (eq(u8, name, "refreshIndicator")) return if (settings.indicator > 0) try std.fmt.bufPrint(buf, "height={d}", .{settings.indicator}) else null;

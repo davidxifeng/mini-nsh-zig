@@ -27,16 +27,17 @@ pub const View = extern struct {
     y: f32 = 0,
     pad_x: f32 = 0,
     pad_y: f32 = 0,
+    inset: @import("scroll.zig").Insets = .{},
     pinch: bool = true,
     bounce: bool = true,
     center: bool = false,
 
     pub fn clamp(s: *View, b: Box) void {
         const centered = s.center and s.max > s.min;
-        s.pad_x = if (centered) @max(0, (b.w - b.cw * s.scale) * 0.5) else 0;
-        s.pad_y = if (centered) @max(0, (b.h - b.ch * s.scale) * 0.5) else 0;
-        s.x = std.math.clamp(s.x, 0, @max(0, b.cw * s.scale - b.w));
-        s.y = std.math.clamp(s.y, 0, @max(0, b.ch * s.scale - b.h));
+        s.pad_x = if (centered) @max(0, (b.w - s.inset.left - s.inset.right - b.cw * s.scale) * 0.5) else 0;
+        s.pad_y = if (centered) @max(0, (b.h - s.inset.top - s.inset.bottom - b.ch * s.scale) * 0.5) else 0;
+        s.x = std.math.clamp(s.x, -s.inset.left, @max(-s.inset.left, b.cw * s.scale - b.w + s.inset.right));
+        s.y = std.math.clamp(s.y, -s.inset.top, s.inset.end(b.ch * s.scale, b.h));
     }
     pub fn limit(s: View, k: f32) f32 {
         return if (s.max > s.min) std.math.clamp(k, s.min, s.max) else 1;
@@ -83,6 +84,7 @@ pub const Controller = struct {
     pending: ?Target = null,
     pending_x: ?f32 = null,
     dirty: bool = true,
+    initialized: bool = false,
 
     pub fn configure(self: *Controller, cmd: Command) void {
         const value = if (std.math.isFinite(cmd.target.scale) and cmd.target.scale > 0) cmd.target.scale else 1;

@@ -105,6 +105,11 @@ export fn nsh_observe_list(userdata: ?*anyopaque, id: u32, item: f32, area: f32)
     return true;
 }
 
+export fn nsh_scroll_vector(userdata: ?*anyopaque, id: u32, field: core.scroll.Field, vector: *const core.scroll.Insets) bool {
+    QuickJsRuntime.fromPtr(userdata).core.pushOp(.{ .scroll_config = .{ .id = id, .field = field, .value = 0, .vector = vector.* } }) catch return false;
+    return true;
+}
+
 export fn nsh_scroll_config(userdata: ?*anyopaque, id: u32, field: core.scroll.Field, value: f32, binding: u32) bool {
     QuickJsRuntime.fromPtr(userdata).core.pushOp(.{ .scroll_config = .{ .id = id, .field = field, .value = value, .binding = binding } }) catch return false;
     return true;

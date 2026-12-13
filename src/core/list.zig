@@ -65,6 +65,7 @@ pub const ListState = struct {
     separator_height: f32 = 0,
     initial: ?ops.ScrollTarget = null,
     commanded: bool = false,
+    inset: @import("scroll.zig").Insets = .{},
     bottom: bool = false,
     leading: f32 = 0,
     follow_end: ?f32 = null,
@@ -286,7 +287,7 @@ pub const ListState = struct {
 
     pub fn finishLayout(self: *ListState) void {
         if (self.viewport_h <= 0) return;
-        self.last_end = @floatCast(@max(0, self.totalHeight() - self.viewport_h));
+        self.last_end = @floatCast(@max(-self.inset.top, self.totalHeight() - self.viewport_h + self.inset.bottom));
         self.reading = null;
         self.resized = false;
         if (self.item_count > 0) self.initial = null;
@@ -305,7 +306,7 @@ pub const ListState = struct {
         if (self.viewport_h <= 0) return false;
         self.leading = 0;
         if (self.bottom) self.leading = @floatCast(@max(0, self.viewport_h - self.totalHeight()));
-        const limit = @max(0, self.totalHeight() - self.viewport_h);
+        const limit = @max(-self.inset.top, self.totalHeight() - self.viewport_h + self.inset.bottom);
         const follow = command == null and self.shouldFollow(limit);
         const target: f64 = if (command) |start| switch (start) {
             .end => limit,
@@ -323,7 +324,7 @@ pub const ListState = struct {
             self.itemTop(@min(a.index, self.item_count)) + a.offset
         else
             self.baseline;
-        self.scroll_offset_y = @floatCast(@min(limit, @max(0, target)));
+        self.scroll_offset_y = @floatCast(@min(limit, @max(-self.inset.top, target)));
         return follow and self.last_end != null and self.follow_end != null and
             self.follow_animated and !self.resized and limit - self.baseline >= self.viewport_h * 0.25;
     }

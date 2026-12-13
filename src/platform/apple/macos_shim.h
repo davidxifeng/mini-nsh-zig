@@ -25,7 +25,15 @@ typedef void (*NshMacHoverCb)(void* userdata, uint32_t node_id, uint8_t entered)
 enum { NshBlurred, NshFocused, NshPointerFocused };
 typedef void (*NshMacFocusCb)(void* userdata, uint32_t node_id, uint8_t focused);
 typedef void (*NshMacInputCb)(void* userdata, uint32_t node_id, const char* text, size_t len, uint8_t kind);
-typedef struct { float min, max, scale, x, y, padX, padY; bool pinch, bounce, center; } NshZoom;
+typedef struct { float top,right,bottom,left; } NshInsets;
+typedef struct {
+    NshInsets inset, bar;
+    float line;
+    uint8_t taps,dismiss;
+    bool disabled, rigid, scrollsToTop;
+} NshScrollPolicy;
+void macos_scroll_policy(NshMacSurface *,uint32_t,const NshScrollPolicy *);
+typedef struct { float min, max, scale, x, y, padX, padY; NshInsets inset; bool pinch, bounce, center; } NshZoom;
 typedef void (*NshMacScrollCb)(void* userdata, uint32_t node_id, float offset_y, float viewport_h,float x,float scale);
 void nsh_zoom_gesture(NshZoom *,float,float,float,float,float,float,float);
 void macos_view_set_zoom(NshMacSurface *,uint32_t,float,float,const NshZoom *);
