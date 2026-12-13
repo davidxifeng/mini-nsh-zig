@@ -1538,6 +1538,11 @@ pub const Plan = struct {
                         continue;
                     }
                     const para_style = eng.core.getNode(node).?.style.paragraph;
+                    if (std.mem.eql(u8, name, "textAlign") or std.mem.eql(u8, name, "writingDirection")) {
+                        const actual: []const u8 = if (name[0] == 'w') @tagName(para_style.writing) else if (para_style.horizontal == .natural) "auto" else @tagName(para_style.directed().horizontal);
+                        if (!std.mem.eql(u8, value, actual)) return error.StyleMismatch;
+                        continue;
+                    }
                     if (try checkFeatures(name, value, para_style.features, para_style.variant)) continue;
                     if (std.mem.eql(u8, name, "fontFamily")) {
                         const text = eng.core.getNode(node).?;

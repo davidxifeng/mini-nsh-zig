@@ -1913,7 +1913,7 @@ pub const Core = struct {
             h0.update(std.mem.asBytes(&paragraph.tracking));
             h0.update(std.mem.asBytes(&paragraph.indent));
             h0.update(std.mem.asBytes(&paragraph.features));
-            h0.update(&.{ paragraph.mono, @backingInt(paragraph.overflow), paragraph.variant, paragraph.italic });
+            h0.update(&.{ paragraph.mono, @backingInt(paragraph.overflow), paragraph.variant, paragraph.italic, @backingInt(paragraph.writing) });
         }
         h0.update(std.mem.asBytes(&fs_bits));
         h0.update(&.{ bold_byte, has_mw });
@@ -1988,7 +1988,7 @@ pub const Core = struct {
             }
             mctx.measure_count += 1;
             const measure_start = if (mctx.core.timing != null) trace.now() else 0;
-            const sz = mctx.text_engine.measure(text, node.text_runs, node.style.font_size, node.style.font_bold, node.style.paragraph, max_w);
+            const sz = mctx.text_engine.measure(text, node.text_runs, node.style.font_size, node.style.font_bold, node.style.paragraph.directed(), max_w);
             if (mctx.core.timing) |t| t.measure += trace.now() -| measure_start;
             if (mctx.core.text_measure_cache.count() >= 4096) {
                 mctx.core.text_measure_cache.clearRetainingCapacity();
@@ -3855,7 +3855,7 @@ pub const Core = struct {
             const cw = @max(new_frame.w - pad_l - pad_r, 0);
             const ch = @max(new_frame.h - pad_t - pad_b, 0);
             const text_start = if (self.timing != null) trace.now() else 0;
-            var text = text_fit.Text{ .bytes = node.text_content, .runs = node.text_runs, .size = node.style.font_size, .bold = node.style.font_bold, .paragraph = node.style.paragraph };
+            var text = text_fit.Text{ .bytes = node.text_content, .runs = node.text_runs, .size = node.style.font_size, .bold = node.style.font_bold, .paragraph = node.style.paragraph.directed() };
             var scratch: []ops.TextRun = &.{};
             defer if (scratch.len != 0) self.alloc.free(scratch);
             if (node.fit) |fit| text = try text.fit(self.alloc, text_engine, cw, ch, fit, &scratch);
@@ -4142,6 +4142,7 @@ pub const Core = struct {
     fn inheritsChange(child: *const Node, parent: ?*const Node) bool {
         const s = &child.style;
         return (s.direction == null and s.rtl != (parent != null and parent.?.style.rtl)) or
+            (s.paragraph_mask & 8 == 0 and s.paragraph.horizontal != (if (parent) |p| p.style.paragraph.horizontal else .natural)) or
             (!s.text_mask.transform and s.text_transform != (if (parent) |p| p.style.text_transform else .inherit)) or
             (s.paragraph_mask & ops.Paragraph.indent_bit == 0 and s.paragraph.indent != (if (parent) |p| p.style.paragraph.indent else 0));
     }
@@ -4152,6 +4153,9 @@ pub const Core = struct {
         base.gradients = &.{};
         var style = if (inl) |decl| mergeInlineStyle(base, decl) else base;
         style.rtl = style.direction orelse (parent != null and parent.?.style.rtl);
+        style.paragraph.layout_rtl = style.rtl;
+        if (style.paragraph.horizontal != .natural) style.paragraph_mask |= 8;
+        if (style.paragraph_mask & 8 == 0 and parent != null) style.paragraph.horizontal = parent.?.style.paragraph.horizontal;
         style.text_mask.transform = style.text_transform != .inherit;
         if (!style.text_mask.transform and parent != null) style.text_transform = parent.?.style.text_transform;
         if (style.paragraph.indent != 0) style.paragraph_mask |= ops.Paragraph.indent_bit;
@@ -4231,11 +4235,12 @@ pub const Core = struct {
         const node = self.getNodeMut(id) orelse return;
         const previous_rtl = node.style.rtl;
         const previous_indent = node.style.paragraph.indent;
+        const previous_align = node.style.paragraph.horizontal;
         const previous_transform = node.style.text_transform;
         try self.applyOneStyle(node, items);
         // Like nsh-core update_direction, stop at unchanged directions
         // and explicit descendants. The usual style edit visits no children.
-        if (previous_rtl != node.style.rtl or previous_indent != node.style.paragraph.indent or previous_transform != node.style.text_transform) {
+        if (previous_align != node.style.paragraph.horizontal or previous_rtl != node.style.rtl or previous_indent != node.style.paragraph.indent or previous_transform != node.style.text_transform) {
             for (node.children.items) |child| {
                 const c = self.getNode(child) orelse continue;
                 if (inheritsChange(c, node))

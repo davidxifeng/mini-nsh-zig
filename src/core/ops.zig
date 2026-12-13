@@ -415,16 +415,32 @@ pub const Paragraph = extern struct {
     variant: u8 = 0,
     italic: u8 = 0,
 
+    writing: enum(u8) { auto, ltr, rtl } = .auto,
+    layout_rtl: bool = false,
+
+    // start/end follow the surrounding layout. writingDirection controls
+    // the Unicode paragraph itself and does not swap physical alignments.
+    pub fn directed(self: Paragraph) Paragraph {
+        var out = self;
+        out.horizontal = switch (self.horizontal) {
+            .start => if (self.layout_rtl) .right else .left,
+            .end => if (self.layout_rtl) .left else .right,
+            .natural => if (self.layout_rtl) .right else .natural,
+            else => self.horizontal,
+        };
+        return out;
+    }
+
     pub const features_bit: u16 = 512;
     pub const variant_bit: u16 = 1024;
     pub const indent_bit: u16 = 256;
 
     pub fn metricsEqual(a: Paragraph, b: Paragraph) bool {
-        return a.hasLayout() == b.hasLayout() and a.lines == b.lines and a.line_height == b.line_height and a.tracking == b.tracking and a.indent == b.indent and a.mono == b.mono and a.family == b.family and a.variant == b.variant and a.features == b.features and a.italic == b.italic and a.overflow == b.overflow;
+        return a.hasLayout() == b.hasLayout() and a.lines == b.lines and a.line_height == b.line_height and a.tracking == b.tracking and a.indent == b.indent and a.mono == b.mono and a.family == b.family and a.variant == b.variant and a.features == b.features and a.italic == b.italic and a.writing == b.writing and a.overflow == b.overflow;
     }
 
     pub fn hasLayout(self: Paragraph) bool {
-        return self.lines != 0 or self.line_height != 0 or self.tracking != 0 or self.indent != 0 or self.mono != 0 or self.family != 0 or self.variant != 0 or self.features != 0 or self.italic != 0 or self.horizontal != .natural or self.vertical != .top;
+        return self.lines != 0 or self.line_height != 0 or self.tracking != 0 or self.indent != 0 or self.mono != 0 or self.family != 0 or self.variant != 0 or self.features != 0 or self.italic != 0 or self.writing != .auto or self.layout_rtl or self.horizontal != .natural or self.vertical != .top;
     }
 
     pub fn overlay(self: *Paragraph, extra: Paragraph, mask: u16) void {

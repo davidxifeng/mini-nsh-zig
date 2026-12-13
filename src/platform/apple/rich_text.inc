@@ -72,8 +72,10 @@ static NSAttributedString *rich_string(const char *bytes, size_t len, const NshT
             if (flags & NSH_SELECTABLE) attrs[@"nsh.selectable"] = @YES;
         }
         if (run->tracking != 0 || (features && nsh_font_no_kern(features))) attrs[NSKernAttributeName] = @(run->tracking);
-        if (run->line_height > 0 || paragraph->horizontal || paragraph->indent) {
+        if (run->line_height > 0 || paragraph->horizontal || paragraph->indent || paragraph->writing) {
             NSMutableParagraphStyle *para = [[NSMutableParagraphStyle alloc] init];
+            if (paragraph->writing)
+                para.baseWritingDirection = paragraph->writing == 2 ? NSWritingDirectionRightToLeft : NSWritingDirectionLeftToRight;
             para.firstLineHeadIndent = paragraph->indent;
             para.minimumLineHeight = run->line_height;
             switch (paragraph->horizontal) {

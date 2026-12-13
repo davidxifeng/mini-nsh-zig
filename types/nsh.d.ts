@@ -824,6 +824,7 @@ declare module "nsh" {
     fontStyle?: "normal" | "italic"; fontFamily?: string; lineHeight?: number;
     letterSpacing?: number | `${number}em`; numberOfLines?: number;
     textAlign?: "auto" | "left" | "right" | "center" | "justify" | "start" | "end";
+    writingDirection?: "auto" | "ltr" | "rtl";
     textAlignVertical?: "auto" | "top" | "center" | "bottom";
     textOverflow?: "ellipsis" | "clip" | "ellipsis-start" | "ellipsis-middle";
     textDecorationLine?: "none" | "underline" | "line-through" | "underline line-through";

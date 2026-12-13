@@ -938,6 +938,8 @@ static void parse_paragraph(JSContext *ctx, JSValue obj, NshJsStyle *st) {
     }
     if (text_length(ctx,obj,"letterSpacing",&p->tracking,&st->tracking_em)) st->paragraph_mask |= 4;
     if (text_length(ctx,obj,"textIndent",&p->indent,&st->indent_em)) st->paragraph_mask |= 256;
+    static const char *const direction[] = {"auto","ltr","rtl",NULL};
+    if (style_enum(ctx,obj,"writingDirection",direction,&p->writing)) st->paragraph_mask |= 4096;
     if (style_enum(ctx,obj,"textAlign",horizontal,&p->horizontal)) st->paragraph_mask |= 8;
     if (style_enum(ctx,obj,"textAlignVertical",vertical,&p->vertical)) {
         if (p->vertical == 3) p->vertical = NSH_TOP;

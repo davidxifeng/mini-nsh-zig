@@ -318,6 +318,10 @@ run_case tests/compat/Windows/Drag.tsx --viewport 320x260 \
   --press-id launch --expect-id pet --expect-drag "id:pet no 210 20" --expect-drag "id:pet yes 15 90" \
   --expect-drag "id:pet no 80 130" --press-id inherit --expect-drag "yes 30 60" --expect-drag "id:pet yes 110 60" \
   --expect-prop "pet-close desktop.windowControl none" --expect-drag "id:pet yes 80 130" --expect-drag "yes 80 130"
+run_case tests/compat/TextDirection.tsx --expect-style 'logical textAlign left' --expect-text 'left aligned' \
+  --expect-style 'fixed writingDirection rtl' --editor 'mixed {"span":{"at":1,"alignment":"right"}}' \
+  --press-id flip --expect-style 'logical textAlign right' --expect-text 'right aligned' \
+  --expect-style 'fixed textAlign left' --editor 'mixed {"span":{"at":1,"alignment":"left"}}'
 run_case tests/compat/TextCase.tsx --expect-text STRASSE --expect-text 'Hello Wörld-x  Ünd' \
   --expect-text ος --expect-text SSQuietÜ --expect-text FIXED \
   --expect-style 'span:"Quiet" textTransform none' --expect-style 'span:"Ü" textTransform uppercase' \

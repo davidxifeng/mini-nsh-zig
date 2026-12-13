@@ -25,11 +25,21 @@ static AppleTextSize layout_lines(const char *bytes, size_t len, float pt, uint8
     if (!len) return (AppleTextSize){0, p->line_height > 0 ? p->line_height : ceilf(pt*1.25f)};
     CFAttributedStringRef text = create_attr_string(bytes, len, pt, bold | (p->mono ? 2 : 0) | (p->italic ? 4 : 0), color, p);
     CFIndex length = CFAttributedStringGetLength(text);
-    if (p->tracking || (p->features && nsh_font_no_kern(p->features))) {
+    bool kerned = p->tracking || (p->features && nsh_font_no_kern(p->features));
+    if (kerned || p->writing) {
         CFMutableAttributedStringRef spaced = CFAttributedStringCreateMutableCopy(NULL, 0, text);
-        CFNumberRef kern = CFNumberCreate(NULL, kCFNumberFloatType, &p->tracking);
-        CFAttributedStringSetAttribute(spaced, CFRangeMake(0,length), kCTKernAttributeName, kern);
-        CFRelease(kern);
+        if (kerned) {
+            CFNumberRef kern = CFNumberCreate(NULL, kCFNumberFloatType, &p->tracking);
+            CFAttributedStringSetAttribute(spaced, CFRangeMake(0,length), kCTKernAttributeName, kern);
+            CFRelease(kern);
+        }
+        if (p->writing) {
+            CTWritingDirection dir = p->writing == 2 ? kCTWritingDirectionRightToLeft : kCTWritingDirectionLeftToRight;
+            CTParagraphStyleSetting setting = { kCTParagraphStyleSpecifierBaseWritingDirection,sizeof(dir),&dir };
+            CTParagraphStyleRef para = CTParagraphStyleCreate(&setting,1);
+            CFAttributedStringSetAttribute(spaced,CFRangeMake(0,length),kCTParagraphStyleAttributeName,para);
+            CFRelease(para);
+        }
         CFRelease(text);
         text = spaced;
     }
@@ -70,8 +80,11 @@ static AppleTextSize layout_lines(const char *bytes, size_t len, float pt, uint8
             bool directional = p->horizontal == NSH_NATURAL || p->horizontal >= NSH_JUSTIFY;
             bool rtl = false;
             if (indent || directional) {
-                CFArrayRef runs = CTLineGetGlyphRuns(line);
-                rtl = CFArrayGetCount(runs) && (CTRunGetStatus(CFArrayGetValueAtIndex(runs, 0)) & kCTRunStatusRightToLeft);
+                if (p->writing) rtl = p->writing == 2;
+                else {
+                    CFArrayRef runs = CTLineGetGlyphRuns(line);
+                    rtl = CFArrayGetCount(runs) && (CTRunGetStatus(CFArrayGetValueAtIndex(runs, 0)) & kCTRunStatusRightToLeft);
+                }
                 if (directional) flush = rtl != (p->horizontal == NSH_END);
             }
             CGPoint origin = {(rtl ? 0 : indent) + (flush ? CTLineGetPenOffsetForFlush(line,flush,available) : 0),
