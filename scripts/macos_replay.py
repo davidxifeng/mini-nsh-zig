@@ -126,13 +126,17 @@ def translate(step):
         return "--press-id", value[3:]
     if op == "tap" and value.startswith("text:") and value[5:]:
         return "--press", value[5:]
-    if op == "style" and re.fullmatch(r'label:"[^"]+" \S+ .+', value):
-        return "--expect-style", value
-    if op in ("noprop", "nostyle") and re.fullmatch(r"id:\S+ \S+", value):
-        return "--expect-no-" + op[2:], value[3:]
-    target = re.fullmatch(r"((?:parent:)*)id:(\S+ .+)", value)
-    if target and op in ("frame", "prop", "style"):
-        return "--expect-" + op, target[1] + target[2]
+    target = re.fullmatch(r'((?:(?:parent|below|scroll):)*)(id|text|label):("[^"]*"|\S+) (.+)', value)
+    if target and op in ("frame", "prop", "style", "noprop", "nostyle"):
+        prefix, kind, key, fields = target.groups()
+        if kind == "id":
+            selector = key
+        else:
+            selector = kind + ':"' + key.strip('"') + '"'
+        option = "no-" + op[2:] if op.startswith("no") else op
+        return "--expect-" + option, prefix + selector + " " + fields
+    if op == "tap" and value.startswith(("below:", "parent:")):
+        return "--press-target", re.sub(r'(^|:)id:', r'\1', value)
     if op == "frame" and value:
         return "--expect-frame", value
     if op == "touch" and (value == "end" or re.fullmatch(r"(?:start (?:text|id):\S+|move) -?\d+ -?\d+", value)):

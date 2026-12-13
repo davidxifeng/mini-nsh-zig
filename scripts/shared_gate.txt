@@ -7,6 +7,7 @@ base/base-nav-stack
 base/base-nav-stack-change
 base/base-nav-transition
 base/base-rich-editor-paste-hooks
+base/base-tabs-orientation
 core/asset-imports
 core/context
 core/core-error-boundary

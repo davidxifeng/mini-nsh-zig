@@ -7,6 +7,7 @@ const ops = core.ops;
 const macos = @import("platform/apple/macos.zig");
 
 pub const Step = union(enum) {
+    press_target: []const u8,
     view_event: []const u8,
     expect_listener: []const u8,
     view_state: []const u8,
@@ -101,6 +102,7 @@ pub const Step = union(enum) {
         if (std.mem.eql(u8, arg, "--hover")) return .hover;
         if (std.mem.eql(u8, arg, "--expect-tab")) return .expect_tab;
         if (std.mem.eql(u8, arg, "--expect-dialog")) return .expect_dialog;
+        if (std.mem.eql(u8, arg, "--press-target")) return .press_target;
         if (std.mem.eql(u8, arg, "--view-event")) return .view_event;
         if (std.mem.eql(u8, arg, "--expect-listener")) return .expect_listener;
         if (std.mem.eql(u8, arg, "--view-state")) return .view_state;
@@ -257,6 +259,14 @@ pub const Plan = struct {
             var label = switch (step) {
                 inline else => |s| s,
             };
+            if (step == .press_target) {
+                const target = try visualTarget(&eng.core, label);
+                const n = eng.core.getNode(target).?;
+                if (!n.event_mask.press or n.interaction.disabled) return error.TestTargetMissing;
+                _ = try eng.stepEvent(.{ .press = target });
+                if (runtime) |rt| try rt.checkCallbacks();
+                continue;
+            }
             if (step == .view_event or step == .expect_listener or step == .view_state) {
                 const selector, const args = std.mem.cut(u8, label, "\t") orelse return error.InvalidHostEvent;
                 var target = try visualTarget(&eng.core, selector);
@@ -276,6 +286,16 @@ pub const Plan = struct {
                         continue;
                     }
                     const name, const data = std.mem.cut(u8, args, "\t") orelse return error.InvalidHostEvent;
+                    if (eng.core.getNode(target).?.choice.isMember() and std.mem.eql(u8, name, "onFocus")) {
+                        for (eng.core.slots.items) |slot| {
+                            const old = slot orelse continue;
+                            if (old.id != target and old.interaction.focused)
+                                _ = try eng.stepEvent(.{ .focus = .{ .id = old.id, .focused = false } });
+                        }
+                        _ = try eng.stepEvent(.{ .focus = .{ .id = target, .focused = true } });
+                        try rt.checkCallbacks();
+                        continue;
+                    }
                     while (!try rt.dispatchHostEvent(target, name, data)) {
                         target = eng.core.getNode(target).?.parent orelse return error.MissingListener;
                     }
@@ -897,7 +917,9 @@ pub const Plan = struct {
             }
             if (step == .expect_prop or step == .expect_no_prop) {
                 const surface = native orelse return error.OffscreenRequired;
-                const selector, const check = std.mem.cut(u8, label, " ") orelse return error.InvalidPropCheck;
+                const end = try selectorEnd(label);
+                const selector = label[0..end];
+                const check = label[end + 1 ..];
                 const id = try visualTarget(&eng.core, selector);
                 if (!std.mem.startsWith(u8, check, "webview ")) {
                     if (surface.webProperty(id, check)) |ok| {
@@ -921,6 +943,12 @@ pub const Plan = struct {
                     }
                 }
                 if (step == .expect_no_prop) {
+                    if (std.mem.startsWith(u8, check, "accessib") or std.mem.eql(u8, check, "focusable")) {
+                        var field_buf: [512]u8 = undefined;
+                        const field = try viewField(&eng.core, surface, id, check, &field_buf) orelse return error.InvalidPropCheck;
+                        if (field.len != 0 and !std.mem.eql(u8, field, "unset")) return error.PropMismatch;
+                        continue;
+                    }
                     if (!std.mem.eql(u8, check, "macos.backdrop")) return error.InvalidPropCheck;
                     const visual = eng.core.getNode(id).?.last_visual orelse return error.MissingVisual;
                     if (visual.backdrop.macos.material != .none) return error.PropMismatch;
@@ -984,19 +1012,8 @@ pub const Plan = struct {
                 }
                 const indicator = std.mem.startsWith(u8, selector, "indicator:");
                 if (indicator) selector = selector["indicator:".len..];
-                const by_text = std.mem.startsWith(u8, selector, "text:\"");
-                if (by_text) selector = selector["text:\"".len..];
-                const by_label = std.mem.startsWith(u8, selector, "label:\"");
-                const sep = if (by_label)
-                    std.mem.indexOfScalarPos(u8, selector, 7, '"') orelse return error.InvalidFrame
-                else
-                    std.mem.indexOfScalar(u8, selector, if (by_text) '"' else ' ') orelse return error.InvalidFrame;
-                const key = if (by_label) try std.mem.concat(eng.alloc, u8, &.{ "label:", selector[7..sep] }) else selector[0..sep];
-                defer if (by_label) eng.alloc.free(key);
-                var node = if (std.mem.cutPrefix(u8, selector[0..sep], "scroll:")) |child|
-                    try scrollTarget(&eng.core, child, true)
-                else
-                    try find(&eng.core, key, false, !by_text) orelse return error.TestTargetMissing;
+                const sep = try selectorEnd(selector);
+                var node = try visualTarget(&eng.core, selector[0..sep]);
                 while (parents > 0) : (parents -= 1) node = eng.core.getNode(node).?.parent orelse return error.TestTargetMissing;
                 if (part != .none) {
                     if (eng.core.getNode(node).?.slider_state == null) return error.ExpectedSlider;
@@ -1115,7 +1132,20 @@ fn viewField(tree: *const core.Core, surface: *macos.MacosBackend, id: ops.NodeI
     const eq = std.mem.eql;
     if (eq(u8, name, "role")) {
         const names = [_][]const u8{ "none", "button", "header", "tab", "image", "text", "link", "checkbox", "radio", "group", "switch" };
-        return names[ax.role];
+        if (ax.role != 0) return names[ax.role];
+        return switch (n.choice) {
+            .tabs, .tabs_horizontal, .tabs_vertical => "tablist",
+            .tab, .selected_tab => "tab",
+            .radio_group, .radios_horizontal, .radios_vertical => "radiogroup",
+            .radio, .checked_radio => "radio",
+            .menu_item => "menuitem",
+            .menu_checkbox, .menu_checked => "menuitemcheckbox",
+            .menu_radio, .menu_selected => "menuitemradio",
+            .option, .option_selected, .option_checked => "option",
+            .combo, .combo_open => "combobox",
+            .listbox, .listbox_busy => "listbox",
+            else => "none",
+        };
     }
     if (eq(u8, name, "accessibilityLabel")) return n.label;
     if (eq(u8, name, "accessibilityHint")) return if (tree.descriptions.get(id)) |d| d.hint else "";
@@ -1123,6 +1153,7 @@ fn viewField(tree: *const core.Core, surface: *macos.MacosBackend, id: ops.NodeI
     if (eq(u8, name, "accessibilityElementsHidden")) return if (ax.hidden != 0) "true" else "false";
     if (eq(u8, name, "accessible") or eq(u8, name, "focusable")) {
         const flag = if (name[0] == 'a') ax.accessible else ax.focusable;
+        if (name[0] == 'f' and n.choice.isMember()) return if (n.links.entry != 0) "true" else "false";
         return switch (flag) {
             1 => "true",
             2 => "false",
@@ -1132,7 +1163,8 @@ fn viewField(tree: *const core.Core, surface: *macos.MacosBackend, id: ops.NodeI
     var out = std.Io.Writer.fixed(buf);
     if (eq(u8, name, "accessibilityState")) {
         if (ax.state & 4 != 0 or n.interaction.disabled) try out.writeAll("disabled=true ");
-        if (ax.state & 1 != 0) try out.writeAll("selected=true ");
+        if (ax.state & 1 != 0 or n.choice == .checked_radio or n.choice == .selected_tab or n.choice == .option_selected) try out.writeAll("selected=true ");
+        if (n.choice == .checked_radio or n.choice == .radio) try out.print("checked={} ", .{n.choice == .checked_radio});
         if (ax.state & 32 != 0) try out.writeAll("checked=mixed ") else if (ax.details & 1 != 0)
             try out.print("checked={} ", .{ax.state & 16 != 0});
         if (ax.details & 4 != 0) try out.writeAll("busy=true ");
@@ -1312,6 +1344,15 @@ fn scrollTarget(tree: *const core.Core, selector: []const u8, allow_child: bool)
     return node.id;
 }
 
+fn selectorEnd(value: []const u8) !usize {
+    var quoted = false;
+    for (value, 0..) |c, i| {
+        if (c == '"') quoted = !quoted;
+        if (c == ' ' and !quoted) return i;
+    }
+    return error.InvalidSelector;
+}
+
 fn visualTarget(tree: *const core.Core, label: []const u8) !ops.NodeId {
     var selector = label;
     var parents: usize = 0;
@@ -1319,8 +1360,23 @@ fn visualTarget(tree: *const core.Core, label: []const u8) !ops.NodeId {
         selector = rest;
         parents += 1;
     }
+    if (std.mem.cutPrefix(u8, selector, "below:")) |child| {
+        const ref = try visualTarget(tree, child);
+        const parent = tree.getNode(ref).?.parent orelse return error.TestTargetMissing;
+        const siblings = tree.getNode(parent).?.children.items;
+        const index = std.mem.indexOfScalar(ops.NodeId, siblings, ref) orelse return error.TestTargetMissing;
+        if (index == 0) return error.TestTargetMissing;
+        var target = siblings[index - 1];
+        while (parents > 0) : (parents -= 1) target = tree.getNode(target).?.parent orelse return error.TestTargetMissing;
+        return target;
+    }
+    const scroll = std.mem.cutPrefix(u8, selector, "scroll:");
+    if (scroll) |child| selector = child;
+    const by_label = std.mem.startsWith(u8, selector, "label:\"") and std.mem.endsWith(u8, selector, "\"");
+    const label_key = if (by_label) try std.mem.concat(tree.alloc, u8, &.{ "label:", selector[7 .. selector.len - 1] }) else selector;
+    defer if (by_label) tree.alloc.free(label_key);
     const exact = std.mem.cutPrefix(u8, selector, "text:\"");
-    const name = if (exact) |s| std.mem.cutSuffix(u8, s, "\"") orelse return error.TestTargetMissing else selector;
+    const name = if (exact) |s| std.mem.cutSuffix(u8, s, "\"") orelse return error.TestTargetMissing else label_key;
     var id = try find(tree, name, false, exact == null) orelse blk: {
         // Covered navigation pages stay mounted with their native options.
         // Never use this fallback for a press or a text visibility assertion.
@@ -1336,6 +1392,10 @@ fn visualTarget(tree: *const core.Core, label: []const u8) !ops.NodeId {
         }
         return error.TestTargetMissing;
     };
+    if (scroll != null) {
+        while (tree.getNode(id).?.tag != .scroll and tree.getNode(id).?.tag != .list)
+            id = tree.getNode(id).?.parent orelse return error.NotScrollable;
+    }
     while (parents > 0) : (parents -= 1) id = tree.getNode(id).?.parent orelse return error.TestTargetMissing;
     return id;
 }
