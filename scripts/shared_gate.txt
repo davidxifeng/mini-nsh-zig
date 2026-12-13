@@ -148,5 +148,6 @@ props/props-scroll-behavior
 props/props-scroll-edge-element
 props/props-scroll-zoom
 props/props-text-copy
+props/props-text-lines
 props/props-view-accessibility
 props/props-view-styling

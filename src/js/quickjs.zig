@@ -651,6 +651,11 @@ export fn nsh_keys_source(len: *usize) [*:0]const u8 {
     return source.ptr;
 }
 
+export fn nsh_text_fit(userdata: ?*anyopaque, id: u32, minimum: bool, value: f32) bool {
+    QuickJsRuntime.fromPtr(userdata).core.pushOp(.{ .text_fit = .{ .id = id, .minimum = minimum, .value = if (std.math.isFinite(value)) value else 0 } }) catch return false;
+    return true;
+}
+
 export fn nsh_input_config(userdata: ?*anyopaque, id: u32, name: [*:0]const u8, text: ?[*:0]const u8, flag: bool, start: u32, end: u32) bool {
     const field = std.meta.stringToEnum(ops.input.Field, std.mem.span(name)) orelse return true;
     const value = ops.input.Config.parse(field, if (text) |s| std.mem.span(s) else "", flag, start, end);

@@ -1004,6 +1004,8 @@ declare module "nsh" {
     ascender: number; descender: number; capHeight: number; xHeight: number;
   }
   export interface TextProps extends CommonProps<TextStyle, TextRef> {
+    adjustsFontSizeToFit?: boolean;
+    minimumFontScale?: number;
     onTextLayout?: (event: { lines: TextLayoutLine[] }) => void;
     children?: TextChild | readonly TextChild[];
   }

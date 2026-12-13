@@ -1357,10 +1357,23 @@ pub const Plan = struct {
                         if (!std.mem.eql(u8, value, expected)) return error.StyleMismatch;
                         continue;
                     }
-                    if (std.mem.eql(u8, name, "fontSize")) {
-                        const expected = try std.fmt.parseFloat(f32, value);
+                    if (std.meta.stringToEnum(enum { fontSize, numberOfLines, lineHeight, letterSpacing, textOverflow }, name)) |field| {
                         const text = eng.core.getNode(node).?;
-                        if (!std.math.isFinite(expected) or @abs(text.style.font_size - expected) > 0.001) return error.StyleMismatch;
+                        const p = text.style.paragraph;
+                        const scale = if (text.fit) |fit| fit.scale else 1;
+                        const actual: f32 = switch (field) {
+                            .fontSize => text.style.font_size * scale,
+                            .numberOfLines => @floatFromInt(p.lines),
+                            .lineHeight => p.line_height * scale,
+                            .letterSpacing => p.tracking * scale,
+                            .textOverflow => {
+                                const names = [_][]const u8{ "ellipsis", "clip", "ellipsis-start", "ellipsis-middle" };
+                                if (!std.mem.eql(u8, names[@backingInt(p.overflow)], value)) return error.StyleMismatch;
+                                continue;
+                            },
+                        };
+                        const expected = try std.fmt.parseFloat(f32, value);
+                        if (!std.math.isFinite(expected) or @abs(actual - expected) > 0.001) return error.StyleMismatch;
                         continue;
                     }
                     if (std.mem.eql(u8, name, "fontFamily")) {

@@ -1133,6 +1133,7 @@ pub const KeyCapture = struct {
 pub const input = @import("input.zig");
 pub const Op = union(enum) {
     input_config: input.Update,
+    text_fit: struct { id: NodeId, minimum: bool, value: f32 },
     key_capture: KeyCapture,
     scroll_config: @import("scroll.zig").Update,
     zoom: @import("zoom.zig").Command,

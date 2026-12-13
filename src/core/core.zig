@@ -14,6 +14,7 @@ const tailwind = @import("tailwind.zig");
 const mount = @import("mount.zig");
 const taffy_mod = @import("taffy.zig");
 const animation = @import("animation.zig");
+const text_fit = @import("text_fit.zig");
 const Touch = @import("touch.zig").Event;
 const popup = @import("popup.zig");
 const resizable = @import("resizable.zig");
@@ -118,6 +119,7 @@ const Node = struct {
     gradients_dirty: bool = false,
     text_dirty: bool = false,
     text_listener: bool = false,
+    fit: ?*text_fit.Fit = null,
     animation_set: bool = false,
     animation_dirty: bool = false,
     video: bool = false,
@@ -320,6 +322,7 @@ const Node = struct {
             alloc.free(image.placeholder);
             alloc.destroy(image);
         }
+        if (self.fit) |state| alloc.destroy(state);
         if (self.input_config) |config| alloc.destroy(config);
         if (self.input_value.len > 0) alloc.free(self.input_value);
         if (self.input_placeholder.len > 0) alloc.free(self.input_placeholder);
@@ -2427,6 +2430,19 @@ pub const Core = struct {
                 node.input_placeholder = try self.alloc.dupe(u8, sp.text);
                 node.input_placeholder_dirty = true;
             },
+            .text_fit => |setting| {
+                const node = self.getNodeMut(setting.id) orelse return;
+                if (node.tag != .text) return;
+                if (node.fit == null) {
+                    if (setting.value <= 0) return;
+                    node.fit = try self.alloc.create(text_fit.Fit);
+                    node.fit.?.* = .{};
+                }
+                const fit = node.fit.?;
+                const prev = fit.*;
+                if (setting.minimum) fit.minimum = std.math.clamp(setting.value, 0, 1) else fit.enabled = setting.value != 0;
+                if (fit.enabled != prev.enabled or (fit.enabled and fit.minimum != prev.minimum)) node.text_dirty = true;
+            },
             .input_config => |update| {
                 const node = self.getNodeMut(update.id) orelse return;
                 if (node.tag != .input) return;
@@ -3651,12 +3667,16 @@ pub const Core = struct {
             const cw = @max(new_frame.w - pad_l - pad_r, 0);
             const ch = @max(new_frame.h - pad_t - pad_b, 0);
             const text_start = if (self.timing != null) trace.now() else 0;
+            var text = text_fit.Text{ .bytes = node.text_content, .runs = node.text_runs, .size = node.style.font_size, .bold = node.style.font_bold, .paragraph = node.style.paragraph };
+            var scratch: []ops.TextRun = &.{};
+            defer if (scratch.len != 0) self.alloc.free(scratch);
+            if (node.fit) |fit| text = try text.fit(self.alloc, text_engine, cw, ch, fit, &scratch);
             const handle = text_engine.layout(
-                node.text_content,
-                node.text_runs,
-                node.style.font_size,
-                node.style.font_bold,
-                node.style.paragraph,
+                text.bytes,
+                text.runs,
+                text.size,
+                text.bold,
+                text.paragraph,
                 color,
                 cw,
                 ch,
@@ -3672,8 +3692,8 @@ pub const Core = struct {
                 .layout = handle,
                 .rich = node.text_runs.len > 0,
                 .content_rect = .{ .x = pad_l, .y = pad_t, .w = cw, .h = ch },
-                .font_size = node.style.font_size,
-                .bold = node.style.font_bold,
+                .font_size = text.size,
+                .bold = text.bold,
                 .color = color,
             } });
         }

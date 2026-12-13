@@ -270,6 +270,9 @@ run_case tests/compat/Windows/Drag.tsx --viewport 320x260 \
   --press-id launch --expect-id pet --expect-drag "id:pet no 210 20" --expect-drag "id:pet yes 15 90" \
   --expect-drag "id:pet no 80 130" --press-id inherit --expect-drag "yes 30 60" --expect-drag "id:pet yes 110 60" \
   --expect-prop "pet-close desktop.windowControl none" --expect-drag "id:pet yes 80 130" --expect-drag "yes 80 130"
+run_case tests/compat/FittedText.tsx --expect-style 'title fontSize 10' --expect-text 'small true' \
+  --press-id wide --expect-style 'title fontSize 20' --expect-text 'small false' \
+  --press-id wide --expect-style 'title fontSize 10' --press-id fit --expect-style 'title fontSize 20'
 run_case tests/compat/TextLayout.tsx --expect-text 'plain 1 Fox🦊|尾' --expect-text 'styled Two|lines' \
   --expect-text 'rich AB' --press-id change --expect-text 'plain 2 桜|尾'
 run_case tests/compat/TextLines.tsx --viewport 360x310 --expect-frame 'title 0 0 112 20' \
