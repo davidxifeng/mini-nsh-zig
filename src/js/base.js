@@ -649,6 +649,7 @@ export function Dialog(props) {
     // modal and must be above us in both the key stack and AppKit.
     insert(owner, layer);
     prop(layer, "autoFocus", props.autoFocus !== false);
+    forward(layer, props, "statusBar");
     forward(layer, props, "accessibilityLabel");
     forward(layer, props, "accessibilityDescription");
     forward(layer, props, "accessibilityHint");
@@ -1589,6 +1590,7 @@ export function NavPage(props) {
   const slots = ["headerLeft","headerTitle","headerRight"].filter(key => key in props);
   const split = slots.length || "header" in props;
   const node = root(props,null,() => split ? {flex:1} : {flex:1,...flattenStyle(props.style)});
+  forward(node, props, "statusBar");
   const page = dismissPage();
   const dismiss = page?.dismiss;
   if (page && "transitionShader" in props) effect(()=>{page.entry.shader = props.transitionShader;});

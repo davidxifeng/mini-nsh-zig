@@ -48,6 +48,7 @@ base/base-selectable-view
 base/base-set-theme
 base/base-slider
 base/base-split-view
+base/base-status-bar
 base/base-switch
 base/base-table
 base/base-tabs

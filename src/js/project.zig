@@ -220,6 +220,7 @@ const Graph = struct {
             timeZones: []const []const u8 = &.{},
             schemes: []const []const u8 = &.{},
             links: []const @import("../core/links.zig").Web = &.{},
+            statusBar: std.json.Value = .null,
             tailwind: ?std.json.Value = null,
             theme: ?std.json.Value = null,
             capabilities: ?struct { application: bool = false, webview: ?std.json.Value = null, windows: ?std.json.Value = null, clipboard: bool = false, notifications: bool = false, picker: bool = false, openUrl: ?std.json.Value = null, process: ?@import("../core/process.zig").Rules = null, fs: ?@import("../core/file_access.zig").Rules = null, network: ?std.json.Value = null, homeDir: bool = false, audio: bool = false, host: ?std.json.Value = null } = null,
@@ -236,6 +237,11 @@ const Graph = struct {
             const data = try std.json.Stringify.valueAlloc(self.arena, claims, .{});
             try self.files.put(self.arena, "nsh:links", data);
             self.asset_bytes += 8 + "nsh:links".len + data.len;
+        }
+        if (@import("../core/status_bar.zig").Setting.manifest(config.statusBar)) |setting| {
+            const data = try std.json.Stringify.valueAlloc(self.arena, setting, .{ .emit_null_optional_fields = false });
+            try self.files.put(self.arena, "nsh:statusBar", data);
+            self.asset_bytes += 8 + "nsh:statusBar".len + data.len;
         }
         var info = @import("../core/assets.zig").AppInfo{ .development = development };
         inline for (.{ "id", "name", "version" }) |field| {
@@ -739,6 +745,10 @@ const Index = struct {
             }
             core.theme.utilities = if (next.utilities) |*cfg| &cfg.value else &.{};
             if (core.assets) |old| old.release();
+            if (next.status_bar) |setting| {
+                core.status_bars.base = setting;
+                core.status_bars.dirty = true;
+            }
             core.assets = next;
             graph.archive = next;
         }

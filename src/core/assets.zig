@@ -111,6 +111,7 @@ pub const Store = struct {
     audio: bool = false,
     home_dir: bool = false,
     host_rules: ?[]const u8 = null,
+    status_bar: ?@import("status_bar.zig").Setting = null,
     app_info: ?std.json.Parsed(AppInfo) = null,
     links: ?std.json.Parsed(@import("links.zig").Claims) = null,
     utilities: ?std.json.Parsed(@import("theme.zig").Utilities) = null,
@@ -181,6 +182,15 @@ pub const Store = struct {
                 if (store.links != null or len > 2 * 1024 * 1024) return error.InvalidArchive;
                 store.links = std.json.parseFromSlice(@import("links.zig").Claims, alloc, rest[n..][0..len], .{}) catch return error.InvalidArchive;
                 store.links.?.value.validate() catch return error.InvalidArchive;
+                rest = rest[n + len ..];
+                continue;
+            }
+            if (std.mem.eql(u8, name, "nsh:statusBar")) {
+                if (store.status_bar != null or len > 256) return error.InvalidArchive;
+                const config = std.json.parseFromSlice(@import("status_bar.zig").Setting, alloc, rest[n..][0..len], .{}) catch return error.InvalidArchive;
+                defer config.deinit();
+                if (config.value.animated != null) return error.InvalidArchive;
+                store.status_bar = config.value;
                 rest = rest[n + len ..];
                 continue;
             }

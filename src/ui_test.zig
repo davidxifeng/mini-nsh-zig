@@ -83,6 +83,7 @@ pub const Step = union(enum) {
     expect_drag: []const u8,
     click: []const u8,
     click_id: []const u8,
+    expect_statusbar: []const u8,
     expect_drawing: []const u8,
     expect_no_drawing: []const u8,
     expect_prop: []const u8,
@@ -167,6 +168,7 @@ pub const Step = union(enum) {
         if (std.mem.eql(u8, arg, "--expect-hit")) return .expect_hit;
         if (std.mem.eql(u8, arg, "--expect-no-prop")) return .expect_no_prop;
         if (std.mem.eql(u8, arg, "--expect-no-style")) return .expect_no_style;
+        if (std.mem.eql(u8, arg, "--expect-statusbar")) return .expect_statusbar;
         if (std.mem.eql(u8, arg, "--expect-drawing")) return .expect_drawing;
         if (std.mem.eql(u8, arg, "--expect-no-drawing")) return .expect_no_drawing;
         if (std.mem.eql(u8, arg, "--expect-prop")) return .expect_prop;
@@ -204,7 +206,7 @@ pub const Plan = struct {
             for (self.steps.items) |step| {
                 if (step == .key or step == .repeat_key) break;
                 if (step == .view_event and std.mem.indexOf(u8, step.view_event, "\tonAccessibilityAction\t") != null) break;
-                if (step == .wheel_id or step == .trackpad_id or step == .zoom_id or step == .file_drag or step == .show_menu_id or step == .expect_accessibility or step == .editor or step == .select_text or step == .expect_desktop or step == .desktop_event or step == .expect_menu or step == .choose_menu or step == .hover or step == .click or step == .click_id or step == .expect_drag or step == .expect_hit or step == .mouse or step == .touch or step == .adjust or step == .answer_alert or step == .await_alert or step == .expect_tab or step == .expect_dialog or step == .monitor or step == .expect_frame_rate or step == .expect_layer or step == .expect_prop or step == .expect_no_prop or step == .sample_gpu) break;
+                if (step == .wheel_id or step == .trackpad_id or step == .zoom_id or step == .file_drag or step == .show_menu_id or step == .expect_accessibility or step == .editor or step == .select_text or step == .expect_desktop or step == .desktop_event or step == .expect_menu or step == .choose_menu or step == .hover or step == .click or step == .click_id or step == .expect_drag or step == .expect_hit or step == .mouse or step == .touch or step == .adjust or step == .answer_alert or step == .await_alert or step == .expect_tab or step == .expect_dialog or step == .monitor or step == .expect_frame_rate or step == .expect_layer or step == .expect_statusbar or step == .expect_prop or step == .expect_no_prop or step == .sample_gpu) break;
             } else return null;
         }
         return try macos.MacosBackend.init(alloc, title, width, height, self.enabled());
@@ -1187,6 +1189,31 @@ pub const Plan = struct {
                     std.debug.print("[test] expected hit {s} ({d}), got node {d}\n", .{ label, expected, actual });
                     return error.HitMismatch;
                 }
+                continue;
+            }
+            if (step == .expect_statusbar) {
+                const surface = native orelse return error.OffscreenRequired;
+                const config = surface.status_bar orelse return error.NoStatusBarRequest;
+                var fields = std.mem.tokenizeScalar(u8, label, ' ');
+                var checked: usize = 0;
+                while (fields.next()) |pair| {
+                    const eq = std.mem.indexOfScalar(u8, pair, '=') orelse return error.InvalidStatusBarCheck;
+                    const key = pair[0..eq];
+                    const actual: []const u8 = if (std.mem.eql(u8, key, "foreground"))
+                        @tagName(config.foreground)
+                    else if (std.mem.eql(u8, key, "hidden"))
+                        (if (config.hidden) "true" else "false")
+                    else if (std.mem.eql(u8, key, "animated"))
+                        (if (config.animated) "true" else "false")
+                    else
+                        return error.InvalidStatusBarCheck;
+                    if (!std.mem.eql(u8, actual, pair[eq + 1 ..])) {
+                        std.debug.print("[test] expected {s}, got {s}={s}\n", .{ pair, key, actual });
+                        return error.StatusBarMismatch;
+                    }
+                    checked += 1;
+                }
+                if (checked == 0) return error.InvalidStatusBarCheck;
                 continue;
             }
             if (step == .expect_drawing or step == .expect_no_drawing) {

@@ -1863,6 +1863,10 @@ echo '{"capabilities":{"webview":{"hosts":[],"runtimeOrigin":true}}}' >"$tmp/web
 run_case "$tmp/web/App.tsx" --expect-prop 'page allowOrigin https://pages.example.com'
 echo '{"capabilities":{}}' >"$tmp/web/nsh.json"
 run_case "$tmp/web/App.tsx" --expect-text false/false --expect-prop 'page webview denied' --press-id send
+run_case tests/compat/StatusBar/App.tsx --expect-statusbar 'foreground=light hidden=true animated=true' \
+  --press-id under --expect-statusbar 'foreground=light hidden=false animated=true' \
+  --press-id close --expect-statusbar 'foreground=auto hidden=false animated=false' \
+  --press-id unset --expect-statusbar 'foreground=auto hidden=true animated=false'
 run_case tests/compat/NavStack.tsx --viewport 900x400 --expect-text 'home:0=0' --press-id count --press-id push --press-id push \
   --expect-text 'copy:2=0' --press-id count --press-id pop --expect-text 'copy:1=0' \
   --press-id root --expect-text 'home:0=1' --expect-text 'Changed home'

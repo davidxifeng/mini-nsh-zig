@@ -2367,10 +2367,30 @@ static void gesture_prop(JSContext *ctx,NshQjsRuntime *rt,uint32_t id,const char
     if (!JS_HasException(ctx) && !nsh_gesture_config(rt->userdata,id,field,&cfg)) JS_ThrowOutOfMemory(ctx);
 }
 
+extern bool nsh_status_bar(void *, uint32_t, bool, uint8_t, uint8_t, uint8_t);
+
+static uint8_t status_flag(JSContext *ctx, JSValue obj, const char *key) {
+    JSValue value = JS_GetPropertyStr(ctx,obj,key);
+    uint8_t state = !JS_IsBool(value) ? 0 : JS_ToBool(ctx,value) ? 1 : 2;
+    JS_FreeValue(ctx,value);
+    return state;
+}
+
 static void apply_rt_prop(JSContext* ctx, NshQjsRuntime* rt, uint32_t id, const char* name, JSValue val) {
     int slot;
     if (!strcmp(name, "__host")) {
         bind_indexed(ctx, &rt->host_fields, id, val);
+    } else if (!strcmp(name, "statusBar")) {
+        static const char *const names[] = {"auto","light","dark",NULL};
+        uint8_t foreground = 0, hidden = 0, animated = 0;
+        bool present = JS_IsObject(val);
+        if (present) {
+            if (style_enum(ctx,val,"foreground",names,&foreground)) foreground++;
+            if (!JS_HasException(ctx)) hidden = status_flag(ctx,val,"hidden");
+            if (!JS_HasException(ctx)) animated = status_flag(ctx,val,"animated");
+        }
+        if (!JS_HasException(ctx) && !nsh_status_bar(rt->userdata,id,present,foreground,hidden,animated))
+            JS_ThrowOutOfMemory(ctx);
     } else if (!strcmp(name, "__dataFlags") && JS_IsNumber(val)) {
         uint32_t flags;
         if (!JS_ToUint32(ctx, &flags, val)) nsh_data_flags(rt->userdata, id, (uint16_t)flags);

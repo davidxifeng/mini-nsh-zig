@@ -2280,7 +2280,15 @@ declare module "nsh/base" {
     uniforms?: import("nsh").ShaderHostProps["uniforms"];
     duration?: number;
   }
+  export type StatusBarForeground = "auto" | "light" | "dark";
+  /** An attached page or dialog overrides only the fields it sets. */
+  export interface StatusBar {
+    foreground?: StatusBarForeground;
+    hidden?: boolean;
+    animated?: boolean;
+  }
   export interface NavPageProps extends ControlProps {
+    statusBar?: StatusBar;
     transitionShader?: NavigationShader;
     title?: string; header?: JSX.Element; children?: JSX.Element;
     headerLeft?: JSX.Element; headerRight?: JSX.Element; headerTitle?: JSX.Element;
@@ -2645,6 +2653,7 @@ declare module "nsh/base" {
   export type SheetDetent = "medium" | "large" | {height:number} | {fraction:number};
   export type DialogOrientation = "portrait" | "portrait-upside-down" | "landscape" | "landscape-left" | "landscape-right";
   export interface DialogProps {
+    statusBar?: StatusBar;
     transitionShader?: NavigationShader;
     autoFocus?: boolean;
     presentation?: "fullScreen" | "pageSheet" | "formSheet";

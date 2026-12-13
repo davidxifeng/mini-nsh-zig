@@ -23,6 +23,15 @@ def verify_archive(root, data):
         info["build"] = number if type(number) is int and 0 <= number < 2**64 else None
         if any(v is not None for v in info.values()):
             permissions["nsh:appInfo"] = dict(info, development=True)
+        bar = config.get("statusBar")
+        if isinstance(bar, dict):
+            status = {}
+            if bar.get("foreground") in ("light", "dark", "auto"):
+                status["foreground"] = bar["foreground"]
+            if type(bar.get("hidden")) is bool:
+                status["hidden"] = bar["hidden"]
+            if status:
+                permissions["nsh:statusBar"] = status
         if config.get("schemes") or config.get("links"):
             permissions["nsh:links"] = dict(schemes=config.get("schemes", []),
                 links=[dict(host=link["host"], paths=link.get("paths", [])) for link in config.get("links", [])])

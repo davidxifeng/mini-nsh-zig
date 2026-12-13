@@ -523,6 +523,7 @@ pub const Core = struct {
     sticky_ranges: std.array_hash_map.Auto(ops.NodeId, list_mod.Sticky) = .empty,
     popups: std.array_hash_map.Auto(ops.NodeId, popup.State) = .empty,
     popups_scrolled: bool = false,
+    status_bars: @import("status_bar.zig").Layers = .{},
     title_bars: std.array_hash_map.Auto(ops.NodeId, TitleBar) = .empty,
     snap_margin: f32 = 8,
     splitter_updates: std.ArrayList(resizable.Handle) = .empty,
@@ -794,6 +795,7 @@ pub const Core = struct {
         self.inline_blocks.deinit(self.alloc);
         self.fixed_views.deinit(self.alloc);
         self.sticky_ranges.deinit(self.alloc);
+        self.status_bars.nodes.deinit(self.alloc);
         self.title_bars.deinit(self.alloc);
         self.popups.deinit(self.alloc);
         self.splitter_updates.deinit(self.alloc);
@@ -2148,6 +2150,7 @@ pub const Core = struct {
         return .{
             .alloc = self.alloc,
             .items = items_slice,
+            .status_bar = self.status_bars.changed(self),
             .shader_starts = self.shader_starts,
             .splitters = splitters,
             .sliders = slider_updates,
@@ -2579,6 +2582,7 @@ pub const Core = struct {
                 try items.append(self.alloc, .{ .create = .{ .id = c.id, .tag = c.tag } });
             },
             .insert => |ins| {
+                if (self.status_bars.nodes.count() != 0) self.status_bars.dirty = true;
                 self.choices_dirty = true;
                 const child = self.getNodeMut(ins.child) orelse return;
                 const parent = self.getNodeMut(ins.parent) orelse return;
@@ -2635,6 +2639,7 @@ pub const Core = struct {
                 try items.append(self.alloc, .{ .insert = .{ .parent = ins.parent, .child = ins.child, .before = if (parent.ranked_children == 0) ins.before else self.stackBefore(parent, child, ins.before) } });
             },
             .remove => |rem| {
+                if (self.status_bars.nodes.count() != 0) self.status_bars.dirty = true;
                 self.choices_dirty = true;
                 const node = self.getNodeMut(rem.id) orelse return;
                 if (node.parent) |pid| {
@@ -2694,6 +2699,7 @@ pub const Core = struct {
                     if (n.tag == .list) self.list_cells_dirty = true;
                     if (n.scroll_config) |config| config.cancel(&self.tasks);
                     _ = self.scroll_motions.swapRemove(del.id);
+                    if (self.status_bars.nodes.count() != 0) try self.status_bars.set(self.alloc, del.id, null);
                     if (self.title_bars.count() != 0) _ = self.title_bars.swapRemove(del.id);
                     if (n.tag == .popup or n.tag == .overlay) _ = self.popups.orderedRemove(del.id);
                     n.deinit(self.alloc);
@@ -2903,6 +2909,9 @@ pub const Core = struct {
                     node.input_max_length = ml.max_length;
                     node.input_max_length_dirty = true;
                 }
+            },
+            .status_bar => |update| {
+                if (self.getNode(update.id) != null) try self.status_bars.set(self.alloc, update.id, update.value);
             },
             .title_bar => |update| {
                 const node = self.getNode(update.id) orelse return;

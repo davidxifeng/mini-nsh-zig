@@ -331,6 +331,7 @@ pub const MacosBackend = struct {
     surface: *macos_c.NshMacSurface,
     engine_ptr: ?*Engine = null,
     offscreen: bool,
+    status_bar: ?core.status_bar.Config = null,
     threaded_test: bool = false,
     sampler: ?*core.perf.Sampler = null,
     perf_test: bool = false,
@@ -904,6 +905,7 @@ pub const MacosBackend = struct {
                 macos_c.macos_configure_window(self.surface, if (config.title) |title| title.ptr else null, if (config.title) |title| title.len else 0, size.w, size.h, config.min_size.w, config.min_size.h, config.bar_height, @intFromBool(config.activate), self.project_id, config.restore_id.ptr, config.restore_id.len);
             }
             if (self.generation != batch.generation) {
+                self.status_bar = null;
                 self.timeline.deinit(self.alloc);
                 macos_c.macos_clear_exits(self.surface);
                 macos_c.macos_gpu_clear(self.surface);
@@ -929,6 +931,7 @@ pub const MacosBackend = struct {
             var work: MountWork = undefined;
             if (trace_draw) work = MountWork.begin(mount_start);
             var has_refs = false;
+            if (batch.status_bar) |config| self.status_bar = config;
             if (batch.shader_starts) {
                 for (batch.items) |*item| {
                     if (item.* != .component) continue;

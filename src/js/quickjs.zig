@@ -1581,6 +1581,15 @@ pub const QuickJsRuntime = struct {
         return fromPtr(userdata).core.menuMove(group, current, action, hover);
     }
 
+    export fn nsh_status_bar(userdata: ?*anyopaque, id: u32, present: bool, fg: u8, hidden: u8, animated: u8) bool {
+        fromPtr(userdata).core.pushOp(.{ .status_bar = .{ .id = id, .value = if (present) .{
+            .foreground = if (fg == 0) null else @fromBackingInt(@intCast(fg - 1)),
+            .hidden = if (hidden == 0) null else hidden == 1,
+            .animated = if (animated == 0) null else animated == 1,
+        } else null } }) catch return false;
+        return true;
+    }
+
     export fn nsh_title_bar(userdata: ?*anyopaque, id: u32, height: f32, left: f32, right: f32) bool {
         fromPtr(userdata).core.pushOp(.{ .title_bar = .{ .id = id, .area = .{ .top = height, .left = left, .right = right } } }) catch return false;
         return true;

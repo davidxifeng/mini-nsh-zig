@@ -1,3 +1,4 @@
+pub const status_bar = @import("status_bar.zig");
 pub const device = @import("device.zig");
 pub const inline_box = @import("inline_box.zig");
 pub const font_features = @import("font_features.zig");

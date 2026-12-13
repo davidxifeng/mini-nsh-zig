@@ -141,6 +141,12 @@ def translate(step):
     # One CLI action per step. Headless::wait_for_gone also polls frames
     # during exit animations. Local --expect-absent remains instantaneous.
     op, _, value = step.get("macos", step["text"]).partition(" ")
+    if op == "statusbar" and value:
+        fields = value.split()
+        if (all(re.fullmatch(r"foreground=(?:light|dark|auto)|(?:hidden|animated)=(?:true|false)", f) for f in fields)
+                and len({f.partition("=")[0] for f in fields}) == len(fields)):
+            return "--expect-statusbar", value
+        raise Unsupported(step)
     if op == "expect" and value:
         # A trailing onScroll delivery can intentionally take several seconds.
         return "--await-shown", "5000 " + value
