@@ -34,6 +34,7 @@ static NSDictionary<NSString *, Class> *componentClasses;
 @interface NshScrollContainerView : NSView {
 @public
     NshZoom zoom;
+    BOOL horizontal;
 }
 @property (nonatomic, weak) NshHostView* scrollOwner;
 @end
@@ -406,7 +407,7 @@ static void stop_app_loop_cleanly(void) {
 
 - (NSView*)hitTest:(NSPoint)point {
     if (self.isHidden || !NSPointInRect(point, self.frame)) return nil;
-    if (zoom.max > zoom.min) return [super hitTest:point];
+    if (horizontal || zoom.max > zoom.min) return [super hitTest:point];
     CGFloat offsetY = self.scrollOwner ? self.scrollOwner.scrollOffsetY : self.bounds.origin.y;
     NSPoint local = NSMakePoint(
         point.x - self.frame.origin.x + self.bounds.origin.x,
@@ -595,13 +596,15 @@ static NSDictionary *alert_json(const uint8_t *bytes, size_t len);
         return;
     }
     CGFloat dy = event.hasPreciseScrollingDeltas ? event.scrollingDeltaY : (event.scrollingDeltaY * 18.0);
-    if (self.scrollContainer->zoom.max > self.scrollContainer->zoom.min) {
-        if (event.modifierFlags & NSEventModifierFlagControl) {
+    BOOL canZoom = self.scrollContainer->zoom.max > self.scrollContainer->zoom.min;
+    if (self.scrollContainer->horizontal || canZoom) {
+        if (canZoom && (event.modifierFlags & NSEventModifierFlagControl)) {
             NSPoint at = [self convertPoint:event.locationInWindow fromView:nil];
             zoom_gesture(self,pow(1.1,MAX(-100,MIN(100,dy/18.0))),at.x,at.y);
         } else {
             CGFloat dx = event.scrollingDeltaX * (event.hasPreciseScrollingDeltas ? 1 : 18);
-            zoom_gesture(self,0,-dx,-dy);
+            if (!canZoom) zoom_gesture(self,0,dx ? -dx : -dy,0);
+            else zoom_gesture(self,0,-dx,-dy);
         }
         return;
     }
@@ -1296,21 +1299,23 @@ void macos_view_delete(NshMacSurface* surface, uint32_t node_id) {
 }
 
 static void update_scrollbar_geometry(NshHostView* v, BOOL show_now) {
-    if (!v.scrollbarLayer) return;
+    if (!v.scrollbarLayer || v.scrollbarLayer.hidden) return;
     if ([v.superview isKindOfClass:NshHostView.class] && ((NshHostView *)v.superview).choice == 12) return;
     CGFloat viewW = v.bounds.size.width;
     CGFloat viewH = v.bounds.size.height;
-    CGFloat contentH = MAX(viewH, v.scrollContentSize.height * (v.scrollContainer->zoom.scale ?: 1));
-    CGFloat maxScroll = MAX(0.0, contentH - viewH);
-    if (maxScroll <= 0.5 || viewW < 12.0 || viewH < 12.0) {
+    BOOL horizontal = v.scrollContainer->horizontal;
+    CGFloat visible = horizontal ? viewW : viewH;
+    CGFloat content = (horizontal ? v.scrollContentSize.width : v.scrollContentSize.height) * (v.scrollContainer->zoom.scale ?: 1);
+    CGFloat range = content - visible;
+    if (range <= 0.5 || viewW < 12.0 || viewH < 12.0) {
         v.scrollbarLayer.opacity = 0.0f;
         return;
     }
-    CGFloat trackH = MAX(12.0, viewH - 8.0);
-    CGFloat thumbH = MAX(24.0, (viewH / contentH) * trackH);
-    CGFloat ratio = MIN(1.0, MAX(0.0, v.scrollOffsetY / maxScroll));
-    CGFloat thumbY = 4.0 + ratio * (trackH - thumbH);
-    v.scrollbarLayer.frame = CGRectMake(viewW - 9.0, thumbY, 5.0, thumbH);
+    CGFloat track = MAX(12.0, visible - 8.0);
+    CGFloat thumb = MIN(track, MAX(24.0, (visible / content) * track));
+    CGFloat offset = horizontal ? v.scrollContainer->zoom.x : v.scrollOffsetY;
+    CGFloat pos = 4.0 + MIN(1.0, MAX(0.0, offset / range)) * (track - thumb);
+    v.scrollbarLayer.frame = horizontal ? CGRectMake(pos,viewH-9,thumb,5) : CGRectMake(viewW-9,pos,5,thumb);
     if (show_now) {
         v.scrollbarLayer.opacity = 1.0f;
     }
@@ -1395,7 +1400,7 @@ static void apply_frame_immediate(NshHostView* v, NSRect rect) {
     }
     if (v.scrollContainer != nil) {
         v.scrollContainer.frame = v.bounds;
-        if (v.scrollContainer->zoom.max > v.scrollContainer->zoom.min) {
+        if (v.scrollContainer->horizontal || v.scrollContainer->zoom.max > v.scrollContainer->zoom.min) {
             apply_zoom_bounds(v,NO);
             return;
         }
@@ -1547,7 +1552,7 @@ static void step_surface_animations(NshMacSurface* surface, CFTimeInterval tick)
     NSMutableArray<NshHostView*>* idleScrolls = nil;
     for (NshHostView* v in [surface->activeScrollViews copy]) {
         NshZoom zoom = v.scrollContainer->zoom;
-        BOOL zoomable = zoom.max > zoom.min;
+        BOOL zoomable = v.scrollContainer->horizontal || zoom.max > zoom.min;
         if (v.scrollDirtyReport && (zoomable || v.listenScroll || v.tagKind == 6 || surface->popupCount) && surface->on_scroll) {
             v.scrollDirtyReport = NO;
             if (zoomable || fabs(v.scrollOffsetY - v.lastReportedOffsetY) >= 0.5 ||
@@ -2070,7 +2075,11 @@ void macos_view_set_events(
         });
     }
     v.autoFocus = auto_focus != 0;
-    v.listenScroll = (listen_scroll != 0);
+    v.listenScroll = (listen_scroll & 1) != 0;
+    if (v.scrollContainer) {
+        v.scrollContainer->horizontal = (listen_scroll & 2) != 0;
+        v.scrollbarLayer.hidden = (listen_scroll & 4) != 0;
+    }
     v.trackHover = (track_hover != 0);
     v.trackActive = (track_active != 0);
     v.trackFocus = (track_focus != 0);
@@ -2192,7 +2201,7 @@ void macos_view_set_scroll_offset(NshMacSurface* surface, uint32_t node_id, floa
     if (!surface) return;
     NshHostView* v = surface->views[@(node_id)];
     if (!v.scrollContainer) return;
-    if (v.scrollContainer->zoom.max > v.scrollContainer->zoom.min) {
+    if (v.scrollContainer->horizontal || v.scrollContainer->zoom.max > v.scrollContainer->zoom.min) {
         v.scrollContainer->zoom.y = y;
         apply_zoom_bounds(v,NO);
         return;

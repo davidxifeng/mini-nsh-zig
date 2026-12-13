@@ -59,6 +59,7 @@ const Node = struct {
     input_placeholder: []u8 = &.{},
     input_max_length: u32 = 0,
     event_mask: ops.EventMask = .{},
+    scroll_flags: ops.ScrollFlags = .{},
 
     // Last committed state (for incremental diffing).
     scroll_y: f32 = 0,
@@ -266,7 +267,7 @@ pub const Core = struct {
     shader_ready: ?struct { ptr: *anyopaque, run: *const fn (*anyopaque, ops.NodeId, u32) void } = null,
     touch_action: ?struct { ptr: *anyopaque, run: *const fn (*anyopaque, Touch, []const Touch) void } = null,
     layout_event: ?struct { ptr: *anyopaque, queue: *const fn (*anyopaque, u32, mount.Rect) anyerror!void } = null,
-    scroll_event: ?struct { ptr: *anyopaque, queue: *const fn (*anyopaque, u32) anyerror!void } = null,
+    scroll_event: ?struct { ptr: *anyopaque, queue: *const fn (*anyopaque, u32, bool) anyerror!void } = null,
     list_edge: ?struct { ptr: *anyopaque, queue: *const fn (*anyopaque, u32, u8) anyerror!void } = null,
     after_layout: ?struct { ptr: *anyopaque, run: *const fn (*anyopaque) void } = null,
     alloc: std.mem.Allocator,
@@ -1791,6 +1792,23 @@ pub const Core = struct {
                     .press => node.event_mask.press = li.enabled,
                     .input_change => node.event_mask.input_change = li.enabled,
                     .scroll => node.event_mask.scroll = li.enabled,
+                    .observe_scroll => {
+                        node.scroll_flags.observed = li.enabled;
+                        if (li.enabled and node.last_frame != null) try self.queueMetrics(node);
+                    },
+                    .hide_bar => node.scroll_flags.hide_bar = li.enabled,
+                    .horizontal => {
+                        const inner = node.scroll_content_taffy_id orelse return;
+                        if (node.scroll_flags.horizontal == li.enabled) return;
+                        node.scroll_flags.horizontal = li.enabled;
+                        if (node.zoom_state == null) {
+                            node.zoom_state = try self.alloc.create(zoom.Controller);
+                            node.zoom_state.?.* = .{ .view = .{ .y = node.scroll_y } };
+                        }
+                        node.zoom_state.?.dirty = true;
+                        self.styleScroll(node, inner, node.style);
+                        self.markLayoutDirtyForNode(node.id);
+                    },
                     .submit => node.event_mask.submit = li.enabled,
                     .keep_focus => node.event_mask.keep_focus = li.enabled,
                     .auto_focus => node.event_mask.auto_focus = li.enabled,
@@ -2201,14 +2219,19 @@ pub const Core = struct {
 
     const OriginOverride = struct { x: f32, y: f32, notify: bool = false };
 
+    fn queueMetrics(self: *Core, node: *Node) !void {
+        if (!node.scroll_flags.observed) return;
+        if (self.scroll_event) |hook| try hook.queue(hook.ptr, node.id, true);
+    }
+
     fn commitScroll(self: *Core, node: *Node, y: f32, items: *std.ArrayList(mount.MountItem), notify: bool) !void {
         if (node.scroll_y == y) return;
         if (self.popups.count() != 0) self.popups_scrolled = true;
         node.requested_y = y;
         node.scroll_y = y;
         try items.append(self.alloc, .{ .scroll_offset = .{ .id = node.id, .y = y } });
-        if (notify and node.event_mask.scroll) {
-            if (self.scroll_event) |hook| try hook.queue(hook.ptr, node.id);
+        if (notify and (node.event_mask.scroll or node.scroll_flags.observed)) {
+            if (self.scroll_event) |hook| try hook.queue(hook.ptr, node.id, false);
         }
     }
 
@@ -2257,8 +2280,8 @@ pub const Core = struct {
             node.requested_y = s.y;
             node.scroll_y = s.y;
             if (self.popups.count() != 0) self.popups_scrolled = true;
-            if (node.event_mask.scroll) {
-                if (self.scroll_event) |hook| try hook.queue(hook.ptr, node.id);
+            if ((node.event_mask.scroll or node.scroll_flags.observed)) {
+                if (self.scroll_event) |hook| try hook.queue(hook.ptr, node.id, false);
             }
         }
     }
@@ -2325,6 +2348,7 @@ pub const Core = struct {
             const c_rect = self.taffy.getLayout(ctid);
             const c_sz = mount.Size{ .w = c_rect.w, .h = c_rect.h };
             const sz_changed = if (node.last_scroll_content_size) |ls| (ls.w != c_sz.w or ls.h != c_sz.h) else true;
+            if (sz_changed or size_changed) try self.queueMetrics(node);
             if (node.zoom_state) |z| {
                 node.last_scroll_content_size = c_sz;
                 try self.emitZoom(node, z, new_frame, c_sz, sz_changed or size_changed, items);
@@ -2493,6 +2517,7 @@ pub const Core = struct {
             try items.append(self.alloc, .{ .events = .{
                 .id = id,
                 .mask = node.event_mask,
+                .scroll_flags = node.scroll_flags,
                 .track_hover = track_hover,
                 .track_active = track_active,
                 .track_focus = track_focus,
@@ -2513,6 +2538,7 @@ pub const Core = struct {
                 const pad_b = insets.bottom;
                 const c_sz = mount.Size{ .w = ls.viewport_w + ls.content.padding.left + ls.content.padding.right, .h = ls.contentHeight(pad_t, pad_b) };
                 const sz_changed = if (node.last_scroll_content_size) |lcs| (lcs.w != c_sz.w or lcs.h != c_sz.h) else true;
+                if (sz_changed or size_changed) try self.queueMetrics(node);
                 if (sz_changed) {
                     node.last_scroll_content_size = c_sz;
                     try items.append(self.alloc, .{ .scroll_content_size = .{ .id = id, .size = c_sz } });
@@ -2580,6 +2606,50 @@ pub const Core = struct {
         return style;
     }
 
+    fn styleScroll(self: *Core, node: *Node, ctid: taffy_mod.TaffyNodeId, merged: ops.Style) void {
+        var outer = ops.Style{
+            .flex_direction = if (node.scroll_flags.horizontal) .row else .column,
+            .absolute = merged.absolute,
+            .inset = merged.inset,
+            .flex_basis = merged.flex_basis,
+            .display = merged.display,
+            .align_self = merged.align_self,
+            .flex_grow = merged.flex_grow,
+            .flex_shrink = merged.flex_shrink,
+            .width = merged.width,
+            .height = merged.height,
+            .min_width = merged.min_width,
+            .min_height = merged.min_height,
+            .max_width = merged.max_width,
+            .max_height = merged.max_height,
+            .margin = merged.margin,
+            .margin_kind = merged.margin_kind,
+            .border_width = merged.border_width,
+            .sides = merged.sides,
+        };
+        if (outer.height == .auto and outer.flex_grow == 0) {
+            outer.flex_shrink = 1;
+        }
+        const inner = ops.Style{
+            .flex_grow = 1,
+            .flex_direction = if (node.scroll_flags.horizontal) .row else merged.flex_direction,
+            .justify_content = merged.justify_content,
+            .align_items = merged.align_items,
+            .flex_wrap = merged.flex_wrap,
+            .wrap_reverse = merged.wrap_reverse,
+            .flex_shrink = 0,
+            .width = if (node.scroll_flags.horizontal) .auto else .{ .percent = 1.0 },
+            .height = if (node.scroll_flags.horizontal) .{ .percent = 1.0 } else .auto,
+            .padding = merged.padding,
+            .gap_w = merged.gap_w,
+            .gap_h = merged.gap_h,
+        };
+        self.taffy.setStyleWithOverflowY(node.taffy_id, outer, 2);
+        self.taffy.setStyle(ctid, inner);
+        self.taffy.markDirty(ctid);
+        self.taffy.markDirty(node.taffy_id);
+    }
+
     fn applyEffectiveStyle(self: *Core, id: ops.NodeId, items: *std.ArrayList(mount.MountItem)) !void {
         const node = self.getNodeMut(id) orelse return;
         const old_style = node.style;
@@ -2632,45 +2702,7 @@ pub const Core = struct {
         if (node.tag == .text and node.children.items.len != 0) node.children_dirty = true;
         if (!old_style.layoutEql(merged)) {
             if (node.scroll_content_taffy_id) |ctid| {
-                var outer = ops.Style{
-                    .absolute = merged.absolute,
-                    .inset = merged.inset,
-                    .flex_basis = merged.flex_basis,
-                    .display = merged.display,
-                    .align_self = merged.align_self,
-                    .flex_grow = merged.flex_grow,
-                    .flex_shrink = merged.flex_shrink,
-                    .width = merged.width,
-                    .height = merged.height,
-                    .min_width = merged.min_width,
-                    .min_height = merged.min_height,
-                    .max_width = merged.max_width,
-                    .max_height = merged.max_height,
-                    .margin = merged.margin,
-                    .margin_kind = merged.margin_kind,
-                    .border_width = merged.border_width,
-                    .sides = merged.sides,
-                };
-                if (outer.height == .auto and outer.flex_grow == 0) {
-                    outer.flex_shrink = 1;
-                }
-                const inner = ops.Style{
-                    .flex_grow = 1,
-                    .flex_direction = merged.flex_direction,
-                    .justify_content = merged.justify_content,
-                    .align_items = merged.align_items,
-                    .flex_wrap = merged.flex_wrap,
-                    .wrap_reverse = merged.wrap_reverse,
-                    .flex_shrink = 0,
-                    .width = .{ .percent = 1.0 },
-                    .padding = merged.padding,
-                    .gap_w = merged.gap_w,
-                    .gap_h = merged.gap_h,
-                };
-                self.taffy.setStyleWithOverflowY(node.taffy_id, outer, 2);
-                self.taffy.setStyle(ctid, inner);
-                self.taffy.markDirty(ctid);
-                self.taffy.markDirty(node.taffy_id);
+                self.styleScroll(node, ctid, merged);
             } else {
                 self.taffy.setStyle(node.taffy_id, merged);
                 self.taffy.markDirty(node.taffy_id);

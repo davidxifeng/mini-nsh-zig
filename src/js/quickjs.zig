@@ -770,7 +770,7 @@ extern fn qjs_rt_slider(rt: *NshQjsRuntime, id: u32, value: *const core.slider.S
 extern fn qjs_rt_paste(rt: *NshQjsRuntime, id: u32, packet: *anyopaque) void;
 extern fn qjs_rt_input_action(rt: *NshQjsRuntime, node_id: u32, kind: u8, text: [*]const u8, len: usize) void;
 extern fn qjs_rt_dispatch_input(rt: *NshQjsRuntime, node_id: u32, text: ?[*]const u8, len: usize) void;
-extern fn qjs_rt_dispatch_scroll(rt: *NshQjsRuntime, node_id: u32, metrics: *const [7]f32) void;
+extern fn qjs_rt_dispatch_scroll(rt: *NshQjsRuntime, node_id: u32, notify: bool, observed: bool, metrics: *const [7]f32) void;
 extern fn qjs_rt_bind_list_cells(rt: *NshQjsRuntime, binds: [*]const NshJsListBind, count: usize) void;
 
 pub const QuickJsRuntime = struct {
@@ -780,7 +780,7 @@ pub const QuickJsRuntime = struct {
     core: *Core,
     touch_path: std.ArrayList(u32) = .empty,
     layouts: std.ArrayList(LayoutEvent) = .empty,
-    scrolls: std.ArrayList(u32) = .empty,
+    scrolls: std.ArrayList(struct { id: u32, metrics_only: bool }) = .empty,
     edges: std.ArrayList(struct { id: u32, flags: u8 }) = .empty,
     ui: *UiContext,
     qjs: *NshQjsRuntime,
@@ -1206,12 +1206,17 @@ pub const QuickJsRuntime = struct {
     }
 
     pub fn dispatchScroll(self: *QuickJsRuntime, node_id: ops.NodeId, offset_y: f32, viewport_h: f32) void {
+        self.dispatchScrollMetrics(node_id, offset_y, viewport_h, false);
+    }
+
+    fn dispatchScrollMetrics(self: *QuickJsRuntime, node_id: ops.NodeId, offset_y: f32, viewport_h: f32, metrics_only: bool) void {
         const node = self.core.getNode(node_id) orelse return;
-        if (!node.event_mask.scroll) return;
+        const notify = node.event_mask.scroll and !metrics_only;
+        if (!notify and !node.scroll_flags.observed) return;
         const frame = node.last_frame orelse return;
         const size = node.last_scroll_content_size orelse return;
         const view = if (node.zoom_state) |z| z.view else core.zoom.View{};
-        qjs_rt_dispatch_scroll(self.qjs, node_id, &.{ view.x, offset_y, frame.w, viewport_h, size.w * view.scale, size.h * view.scale, view.scale });
+        qjs_rt_dispatch_scroll(self.qjs, node_id, notify, node.scroll_flags.observed, &.{ view.x, offset_y, frame.w, viewport_h, size.w * view.scale, size.h * view.scale, view.scale });
     }
 
     pub fn bindListCells(self: *QuickJsRuntime, binds: []const core.list.CellBind) void {
@@ -1264,17 +1269,18 @@ pub const QuickJsRuntime = struct {
         cbRequestLayout(ptr);
     }
 
-    fn queueScroll(ptr: *anyopaque, id: u32) anyerror!void {
+    fn queueScroll(ptr: *anyopaque, id: u32, metrics_only: bool) anyerror!void {
         const self = fromPtr(ptr);
-        try self.scrolls.append(self.alloc, id);
+        try self.scrolls.append(self.alloc, .{ .id = id, .metrics_only = metrics_only });
         cbRequestLayout(ptr);
     }
 
     fn afterLayout(ptr: *anyopaque) void {
         const self = fromPtr(ptr);
-        for (self.scrolls.items) |id| {
+        for (self.scrolls.items) |event| {
+            const id = event.id;
             const node = self.core.getNode(id) orelse continue;
-            self.dispatchScroll(id, node.scroll_y, (node.last_frame orelse continue).h);
+            self.dispatchScrollMetrics(id, node.scroll_y, (node.last_frame orelse continue).h, event.metrics_only);
         }
         self.scrolls.clearRetainingCapacity();
         for (self.edges.items) |edge| {
@@ -1793,6 +1799,9 @@ pub const QuickJsRuntime = struct {
             21 => .mouse_move,
             22 => .mouse_leave,
             23 => .mouse_up,
+            24 => .horizontal,
+            25 => .hide_bar,
+            26 => .observe_scroll,
             else => .press,
         };
         self.core.pushOp(.{ .listen = .{ .id = id, .event = ev, .enabled = enabled != 0 } }) catch return;

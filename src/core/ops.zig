@@ -554,6 +554,13 @@ pub const VisualStyle = struct {
     }
 };
 
+pub const ScrollFlags = packed struct(u8) {
+    horizontal: bool = false,
+    hide_bar: bool = false,
+    observed: bool = false,
+    _pad: u5 = 0,
+};
+
 pub const EventKind = enum(u8) {
     press = 0,
     input_change = 1,
@@ -579,6 +586,9 @@ pub const EventKind = enum(u8) {
     mouse_move = 21,
     mouse_leave = 22,
     mouse_up = 23,
+    horizontal = 24,
+    hide_bar = 25,
+    observe_scroll = 26,
 };
 
 pub const ImageLoad = struct {

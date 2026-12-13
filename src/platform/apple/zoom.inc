@@ -29,7 +29,7 @@ void macos_view_set_zoom(NshMacSurface *surface,uint32_t node,float w,float h,co
 static BOOL zoom_gesture(NshHostView *v,float factor,float x,float y) {
     if (!v.scrollContainer || !v.surfacePtr || !isfinite(factor) || factor < 0 || !isfinite(x) || !isfinite(y)) return NO;
     NshZoom *z = &v.scrollContainer->zoom;
-    if (z->max <= z->min) return NO;
+    if (z->max <= z->min && (!v.scrollContainer->horizontal || factor != 0)) return NO;
     NshZoom before = *z;
     nsh_zoom_gesture(z,v.bounds.size.width,v.bounds.size.height,v.scrollContentSize.width,v.scrollContentSize.height,factor,x,y);
     if (z->scale == before.scale && z->x == before.x && z->y == before.y) return YES;

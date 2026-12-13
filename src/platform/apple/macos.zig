@@ -837,7 +837,9 @@ pub const MacosBackend = struct {
                             @intFromBool(ev.mask.submit),
                             @intFromBool(ev.mask.keep_focus),
                             @intFromBool(ev.mask.auto_focus),
-                            @intFromBool(ev.mask.scroll),
+                            @as(u8, @intFromBool(ev.mask.scroll or ev.scroll_flags.observed)) |
+                                (@as(u8, @intFromBool(ev.scroll_flags.horizontal)) << 1) |
+                                (@as(u8, @intFromBool(ev.scroll_flags.hide_bar)) << 2),
                             @intFromBool(ev.track_hover),
                             @intFromBool(ev.track_active),
                             @intFromBool(ev.track_focus),

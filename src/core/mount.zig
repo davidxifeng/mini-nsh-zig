@@ -76,6 +76,7 @@ pub const MountItem = union(enum) {
     events: struct {
         id: ops.NodeId,
         mask: ops.EventMask,
+        scroll_flags: ops.ScrollFlags = .{},
         track_hover: bool,
         track_active: bool,
         track_focus: bool,

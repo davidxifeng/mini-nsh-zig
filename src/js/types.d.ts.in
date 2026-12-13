@@ -846,6 +846,8 @@ declare module "nsh" {
   }
   type ScrollListener = (event: ScrollEvent) => void;
   export interface ScrollProps<Handler = ScrollListener | ScrollHandler> extends CommonProps<ViewStyle, ScrollRef> {
+    horizontal?: boolean;
+    scrollbar?: boolean;
     children?: JSX.Element;
     minimumZoomScale?: number;
     maximumZoomScale?: number;

@@ -1311,6 +1311,8 @@ run_case tests/compat/ScrollContent.tsx --viewport 390x480 --expect-frame 'inner
   --expect-frame 'inner2 8 8 374 20' --expect-frame 'center 8 40 374 20' --press-id toggle \
   --expect-frame 'inner2 16 16 358 20' --expect-frame 'center 4 4 382 20' --expect-frame 'tail 4 30 382 150' \
   --press-id end --expect-text '84/184' --press-id toggle --expect-no-id tail --expect-frame 'center 8 40 374 20'
+run_case tests/compat/HorizontalScroll.tsx --viewport 320x240 --expect-text initial --press-id jump --expect-text "300/500" --expect-layer "strip offsetX 300" \
+  --zoom-id "strip pan -80 0" --expect-text "220/500" --press-id shrink --expect-layer "strip offsetX 0"
 run_case tests/compat/Zoom.tsx --viewport 320x240 --reduce-motion off \
   --expect-layer "photo zoomScale 1" --expect-hit "spot 50 25" --zoom-id "photo 2 50 25" \
   --expect-layer "photo zoomScale 2" --expect-layer "photo offsetX 50" --expect-layer "photo offsetY 25" \
