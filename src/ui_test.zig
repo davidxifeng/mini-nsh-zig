@@ -264,7 +264,7 @@ pub const Plan = struct {
             if (step == .hover) {
                 const surface = native orelse return error.OffscreenRequired;
                 const sep = std.mem.lastIndexOfScalar(u8, label, ' ') orelse return error.InvalidHover;
-                const id = try find(&eng.core, label[0..sep], false, true) orelse return error.TestTargetMissing;
+                const id = try visualTarget(&eng.core, label[0..sep]);
                 const action = label[sep + 1 ..];
                 const entered = std.mem.eql(u8, action, "enter");
                 if (!entered and !std.mem.eql(u8, action, "leave")) return error.InvalidHover;
@@ -744,14 +744,7 @@ pub const Plan = struct {
             }
             if (step == .expect_animated or step == .expect_layer) {
                 var args = std.mem.tokenizeScalar(u8, label, ' ');
-                var selector = args.next() orelse return error.InvalidAnimationCheck;
-                var parents: usize = 0;
-                while (std.mem.cutPrefix(u8, selector, "parent:")) |rest| {
-                    selector = rest;
-                    parents += 1;
-                }
-                var id = try find(&eng.core, selector, false, true) orelse return error.TestTargetMissing;
-                while (parents > 0) : (parents -= 1) id = eng.core.getNode(id).?.parent orelse return error.TestTargetMissing;
+                const id = try visualTarget(&eng.core, args.next() orelse return error.InvalidAnimationCheck);
                 const key = args.next() orelse return error.InvalidAnimationCheck;
                 const expected = try std.fmt.parseFloat(f64, args.next() orelse return error.InvalidAnimationCheck);
                 if (args.next() != null or !std.math.isFinite(expected)) return error.InvalidAnimationCheck;
@@ -797,12 +790,14 @@ pub const Plan = struct {
                 if (step != .expect_hit) {
                     var outside: u32 = 0;
                     var link: u32 = 0;
-                    const target = surface.testClick(root, x, y, &outside, &link);
+                    var hint: u32 = 0;
+                    const target = surface.testClick(root, x, y, &outside, &link, &hint);
                     if (expected_press) |wanted| if (target != wanted) {
                         std.debug.print("[test] click '{s}' at {d},{d} expected {d}, hit {d}\n", .{ label, x, y, wanted, target });
                         return error.HitMismatch;
                     };
                     if (outside != 0) _ = try eng.stepEvent(.{ .press_outside = outside });
+                    if (hint != 0) _ = try eng.stepEvent(.{ .hint_press = hint });
                     if (target != 0 and eng.core.getNode(target) != null) {
                         if (link != 0) {
                             var buf: [12]u8 = undefined;
@@ -810,7 +805,7 @@ pub const Plan = struct {
                             _ = try eng.stepEvent(.{ .input_change = .{ .id = target, .text = token } });
                         } else _ = try eng.stepEvent(.{ .press = target });
                     }
-                    if (target == 0 and outside == 0) return error.TestTargetMissing;
+                    if (target == 0 and outside == 0 and hint == 0) return error.TestTargetMissing;
                     if (runtime) |rt| try rt.checkCallbacks();
                     continue;
                 }
@@ -1055,6 +1050,20 @@ fn scrollTarget(tree: *const core.Core, selector: []const u8, allow_child: bool)
         node = tree.getNode(node.parent orelse return error.NotScrollable) orelse return error.NotScrollable;
     }
     return node.id;
+}
+
+fn visualTarget(tree: *const core.Core, label: []const u8) !ops.NodeId {
+    var selector = label;
+    var parents: usize = 0;
+    while (std.mem.cutPrefix(u8, selector, "parent:")) |rest| {
+        selector = rest;
+        parents += 1;
+    }
+    const exact = std.mem.cutPrefix(u8, selector, "text:\"");
+    const name = if (exact) |s| std.mem.cutSuffix(u8, s, "\"") orelse return error.TestTargetMissing else selector;
+    var id = try find(tree, name, false, exact == null) orelse return error.TestTargetMissing;
+    while (parents > 0) : (parents -= 1) id = tree.getNode(id).?.parent orelse return error.TestTargetMissing;
+    return id;
 }
 
 fn find(tree: *const core.Core, label: []const u8, press: bool, by_id: bool) !?ops.NodeId {

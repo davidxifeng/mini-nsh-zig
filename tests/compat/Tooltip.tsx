@@ -3,7 +3,7 @@ import { Tooltip, Button } from "nsh/base";
 
 const model = signal("Before");
 const enabled = signal(true), pinned = signal(false), attached = signal(true);
-const events = signal("");
+const events = signal(""), touches = signal("");
 const record = (event:string) => events.update(s => s + event);
 mount(() => <View style={{width:400,height:400,padding:40}}>
   <Button testID="a" style={{width:100,height:40}} onPress={() => record("!")}
@@ -23,4 +23,9 @@ mount(() => <View style={{width:400,height:400,padding:40}}>
   <Text testID="model" tooltip={model()}>Model</Text>
   <View testID="update" onPress={() => model.set(model()==="Before"?"Voice model":"Voice model 2")}/>
   <Text>History{events()}</Text>
+  <View testID="outer-tip" style={{height:30}} tooltip={<Text>Outer</Text>}
+    onTouchStart={() => touches.set("down")} onTouchEnd={() => touches.update(s => s + " up")}>
+    <View testID="inner-tip" style={{height:25}} tooltip={<Text>Inner</Text>}/>
+  </View>
+  <Text>Touch {touches()}</Text>
 </View>);

@@ -747,6 +747,10 @@ export function __tooltip(host,read,control) {
   function cancel() { clearTimeout(timer); timer = undefined; }
   cleanup(cancel);
   prop(host,"__hint",action => {
+    if (action === "press") {
+      if (timer === undefined && !byHover) return;
+      hintGraceUntil = -Infinity;
+    }
     cancel();
     if (action !== "enter") {
       if (action === "leave" && byHover && open()) hintGraceUntil = performance.now() + 300;

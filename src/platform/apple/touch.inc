@@ -60,17 +60,19 @@ static BOOL sample_context(NshMacSurface *s, NshHostView *root, NshTouchEvent *e
 
 static BOOL sample_touch(NshMacSurface *s, NshHostView *root, NshTouchEvent *e) {
     NSPoint page = NSMakePoint(e->page_x, e->page_y);
+    BOOL capture = YES;
     if (e->phase == NshTouchStart) {
         if (s->touch.target || !s->touchListeners || s->errorOverlay) return NO;
         NshHostView *hit = host_at_root(s,root, page);
-        BOOL listens = NO;
+        BOOL hint = NO;
+        capture = NO;
         for (NSView *v = hit; v; v = v.superview) {
-            if ([v isKindOfClass:NshHostView.class] && ((NshHostView *)v).listenTouch) {
-                listens = YES;
-                break;
-            }
+            if (![v isKindOfClass:NshHostView.class]) continue;
+            NshHostView *host = (NshHostView *)v;
+            if (host.listenTouch) { capture = YES; break; }
+            if (host.listenHint) hint = YES;
         }
-        if (!listens) return NO;
+        if (!capture && !hint) return NO;
         e->identifier = s->touch.identifier + 1;
         e->target = hit.nodeId;
     } else {
@@ -84,6 +86,9 @@ static BOOL sample_touch(NshMacSurface *s, NshHostView *root, NshTouchEvent *e) 
     NSPoint local = [hit convertPoint:page fromView:root];
     e->local_x = local.x;
     e->local_y = local.y;
+    // Hints observe down only. Keep a synthetic sequence for the headless
+    // driver, which also checks the matching up/cancel explicitly.
+    if (!capture && !s->offscreen) return YES;
     s->touch = *e;
     if (e->phase >= NshTouchEnd) s->touch.target = 0;
     return YES;
@@ -147,12 +152,18 @@ static uint32_t outside_popup(NshMacSurface *s, NshHostView *content, NshHostVie
 }
 extern void nsh_macos_outside(void *,uint32_t);
 
-uint32_t macos_test_click(NshMacSurface *s,uint32_t id,float x,float y,uint32_t *outside,uint32_t *link) {
+uint32_t macos_test_click(NshMacSurface *s,uint32_t id,float x,float y,uint32_t *outside,uint32_t *link,uint32_t *hint) {
     NshHostView *root = test_root(s,id);
     if (!root) return 0;
     remember_pointer(s,root,NSMakePoint(x,y));
     NshHostView *hit = host_at_root(s, root, NSMakePoint(x,y));
     *outside = outside_popup(s,root,hit);
+    for (NSView *v = hit; v; v = v.superview) {
+        if ([v isKindOfClass:NshHostView.class] && ((NshHostView *)v).listenHint) {
+            *hint = hit.nodeId;
+            break;
+        }
+    }
     for (NSView *view = hit; view; view = view.superview) {
         if (![view isKindOfClass:NshHostView.class]) continue;
         NshHostView *v = (NshHostView *)view;

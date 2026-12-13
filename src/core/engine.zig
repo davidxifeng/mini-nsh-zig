@@ -42,6 +42,7 @@ pub const UiEvent = union(enum) {
     key_command: struct { id: u32, key: u8 },
     press: ops.NodeId,
     press_outside: ops.NodeId,
+    hint_press: ops.NodeId,
     hover: struct { id: ops.NodeId, entered: bool },
     active: struct { id: ops.NodeId, pressed: bool },
     focus: struct { id: ops.NodeId, focused: bool },
@@ -727,6 +728,16 @@ pub const Engine = struct {
         if (dirty) _ = try self.commitAndSubmitWithHooks(script);
     }
 
+    fn dismissHints(self: *Engine, target: ops.NodeId) void {
+        const hook = self.core.input_action orelse return;
+        var id = target;
+        while (self.core.getNode(id)) |node| {
+            const parent = node.parent;
+            if (node.event_mask.hint) hook.run(hook.ptr, id, .hint, "press");
+            id = parent orelse break;
+        }
+    }
+
     fn handleEventWithHooks(self: *Engine, ev: UiEvent, hook_script_ptr: ?*anyopaque, timestamp: u64) void {
         switch (ev) {
             .animation_reply => |reply| if (self.core.animation_reply) |hook| hook.run(hook.ptr, reply),
@@ -756,7 +767,9 @@ pub const Engine = struct {
                 if (self.core.component_event) |hook| hook.run(hook.ptr, event.id, event.json);
             },
             .shader_ready => |event| if (self.core.shader_ready) |hook| hook.run(hook.ptr, event.id, event.token),
+            .hint_press => |id| self.dismissHints(id),
             .touch => |event| {
+                if (event.phase == .start) self.dismissHints(event.target);
                 if (self.core.touch_action) |hook| hook.run(hook.ptr, event, self.touch_history.items);
                 self.touch_history.clearRetainingCapacity();
             },

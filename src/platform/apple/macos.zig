@@ -184,7 +184,7 @@ const macos_c = struct {
     extern fn macos_test_file_drag(surface: *NshMacSurface, id: u32, json: [*]const u8, len: usize) bool;
     extern fn macos_test_mouse(surface: *NshMacSurface, root: u32, event: core.touch.Event, pending: bool) bool;
     extern fn macos_test_touch(surface: *NshMacSurface, root: u32, event: *core.touch.Event) u8;
-    extern fn macos_test_click(surface: *NshMacSurface, root: u32, x: f32, y: f32, outside: *u32, link: *u32) u32;
+    extern fn macos_test_click(surface: *NshMacSurface, root: u32, x: f32, y: f32, outside: *u32, link: *u32, hint: *u32) u32;
     extern fn macos_test_show_menu(surface: *NshMacSurface, id: u32) bool;
     extern fn macos_test_accessibility(surface: *NshMacSurface, id: u32, json: [*]const u8, len: usize) bool;
     extern fn macos_test_drag(surface: *NshMacSurface, root: u32, x: f32, y: f32) i8;
@@ -202,6 +202,7 @@ const macos_c = struct {
         node_id: u32,
         listen_press: u8,
         listen_touch: u8,
+        listen_hint: u8,
         listen_context: u8,
         mouse: u8,
         file_drop: u8,
@@ -774,6 +775,7 @@ pub const MacosBackend = struct {
                             ev.id,
                             @intFromBool(ev.mask.press),
                             @intFromBool(ev.mask.touch),
+                            @intFromBool(ev.mask.hint),
                             @intFromBool(ev.mask.context_menu),
                             @bitCast(ev.mask.mouse),
                             @intFromBool(ev.mask.file_drop),
@@ -1024,8 +1026,8 @@ pub const MacosBackend = struct {
         if (self.engine_ptr) |eng| eng.postSurfaceEvent(self.generation, .{ .press_outside = id });
     }
 
-    pub fn testClick(self: *MacosBackend, root: u32, x: f32, y: f32, outside: *u32, link: *u32) u32 {
-        return macos_c.macos_test_click(self.surface, root, x, y, outside, link);
+    pub fn testClick(self: *MacosBackend, root: u32, x: f32, y: f32, outside: *u32, link: *u32, hint: *u32) u32 {
+        return macos_c.macos_test_click(self.surface, root, x, y, outside, link, hint);
     }
 
     export fn nsh_macos_splitter(userdata: ?*anyopaque, id: u32, action: u8) void {

@@ -686,7 +686,15 @@ run_case tests/compat/Tooltip.tsx --viewport 400x400 \
   --hover "pending enter" --press-id remove --advance-ms 500 --expect-absent Pending --expect-text "Historyhover+hover-hover+hover-!" \
   --focus-id c --hover "model enter" --press-id update --advance-ms 499 --expect-absent "Voice model" \
   --advance-ms 1 --expect-text "Voice model" --expect-style "c opacity 0.8" --press-id update --expect-text "Voice model 2" \
-  --hover "model leave" --expect-absent "Voice model 2"
+  --hover "model leave" --expect-absent "Voice model 2" \
+  --hover "b enter" --expect-text Second --touch "start id:b 10 5" --expect-absent Second --touch end \
+  --hover "a enter" --advance-ms 499 --expect-absent First --advance-ms 1 --expect-text First \
+  --click-id a --expect-absent First --expect-text "Historyhover+hover-hover+hover-!hover+hover-!" \
+  --hover "b enter" --advance-ms 200 --touch "start id:b 3 4" --touch end --advance-ms 500 --expect-absent Second \
+  --hover "b enter" --advance-ms 500 --expect-text Second --click "50 85" --expect-absent Second \
+  --hover "outer-tip enter" --hover "inner-tip enter" --advance-ms 500 --expect-text Outer --expect-text Inner \
+  --touch "start id:inner-tip 5 5" --expect-absent Outer --expect-absent Inner --expect-text "Touch down" \
+  --touch "move 2 3" --touch end --expect-text "Touch down up"
 run_case tests/compat/Submenu.tsx --viewport 600x400 --press-id file --key s --key right --next-frame \
   --expect-style 'mail backgroundColor #ff0000ff' --expect-accessibility 'share {"role":"AXMenuItem","expanded":true}' \
   --key down --key right --expect-text Copy --key escape --expect-absent Copy --expect-text Mail \
@@ -1553,7 +1561,14 @@ if [[ -n "${NSH_ROOT:-}" ]]; then
     --expect-text 'Log: chose DeskItem' --expect-absent DeskItem --touch 'context 385 450' \
     --expect-text DeskCopy --expect-frame 'parent:parent:text:"DeskCopy" 291 453 90 40' \
     --key escape --expect-absent DeskCopy --press ShowAppMenu --expect-text ShownCopy \
-    --expect-frame 'parent:parent:text:"ShownCopy" 200 130 90 40' --key enter --expect-absent ShownCopy
+    --expect-frame 'parent:parent:text:"ShownCopy" 200 130 90 40' --key enter --expect-absent ShownCopy \
+    --hover 'parent:text:"SlowTrigger" enter' --advance-ms 1000 --expect-absent SlowTip \
+    --advance-ms 1500 --expect-text SlowTip --expect-text 'Log: tooltip true hover' --expect-text 'Tip: open' \
+    --hover 'parent:text:"SlowTrigger" leave' --expect-absent SlowTip --expect-text 'Log: tooltip false hover' \
+    --expect-text 'Tip: closed' --hover 'prop-tip enter' --advance-ms 700 --expect-text PropTip \
+    --touch 'start id:prop-tip 5 5' --touch end --expect-absent PropTip \
+    --hover 'parent:text:"ElementTrigger" enter' --advance-ms 700 --expect-text ElementTip \
+    --hover 'parent:text:"ElementTrigger" leave' --expect-absent ElementTip
   run_reference base-dialog-backdrop App 9 "$NSH_ROOT/tests/compat/cases/base"
   run_reference base-alert-dialog App 15 "$NSH_ROOT/tests/compat/cases/base"
   run_reference base-resizable App 66 "$NSH_ROOT/tests/compat/cases/base"

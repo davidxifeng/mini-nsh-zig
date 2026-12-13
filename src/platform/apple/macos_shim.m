@@ -73,7 +73,7 @@ static NSDictionary<NSString *, Class> *componentClasses;
 
 @property (nonatomic, assign) BOOL listenPress;
 @property (nonatomic, assign) uint8_t listenMouse;
-@property (nonatomic, assign) BOOL listenTouch, listenContext;
+@property (nonatomic, assign) BOOL listenTouch, listenHint, listenContext;
 @property (nonatomic, assign) uint8_t splitterAxis;
 @property (nonatomic, assign) BOOL listenDrop;
 @property (nonatomic, weak) NshHostView *dragTarget;
@@ -1271,7 +1271,7 @@ void macos_view_delete(NshMacSurface* surface, uint32_t node_id) {
         v.editor.host = nil;
         v.richView.host = nil;
         if (v.tagKind == 10) surface->popupCount--;
-        if (v.listenTouch) surface->touchListeners--;
+        if (v.listenTouch || v.listenHint) surface->touchListeners--;
         if (v.listenMouse) {
             [surface->mouse.path removeObjectIdenticalTo:v];
             if (!--surface->mouseListeners) surface->mouse = nil;
@@ -2001,6 +2001,7 @@ void macos_view_set_events(
     uint32_t node_id,
     uint8_t listen_press,
     uint8_t listen_touch,
+    uint8_t listen_hint,
     uint8_t listen_context,
     uint8_t listen_mouse,
     uint8_t file_drop,
@@ -2039,10 +2040,12 @@ void macos_view_set_events(
         if (file_drop) [v registerForDraggedTypes:@[NSPasteboardTypeFileURL, NSPasteboardTypeURL]];
         else [v unregisterDraggedTypes];
     }
-    if (v.listenTouch != (listen_touch != 0)) {
-        v.listenTouch = listen_touch != 0;
-        if (v.listenTouch) surface->touchListeners++;
-        else surface->touchListeners--;
+    BOOL wasListening = v.listenTouch || v.listenHint;
+    v.listenTouch = listen_touch != 0;
+    v.listenHint = listen_hint != 0;
+    if (wasListening != (v.listenTouch || v.listenHint)) {
+        if (wasListening) surface->touchListeners--;
+        else surface->touchListeners++;
     }
     v.listenInput = (listen_input != 0);
     v.listenSubmit = submit != 0;

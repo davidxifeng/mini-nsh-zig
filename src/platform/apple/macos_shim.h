@@ -122,6 +122,7 @@ void macos_view_set_events(
     uint32_t node_id,
     uint8_t listen_press,
     uint8_t listen_touch,
+    uint8_t listen_hint,
     uint8_t listen_context,
     uint8_t listen_mouse,
     uint8_t file_drop,
