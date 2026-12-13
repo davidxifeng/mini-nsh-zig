@@ -1577,6 +1577,11 @@ pub const QuickJsRuntime = struct {
         return fromPtr(userdata).core.menuMove(group, current, action, hover);
     }
 
+    export fn nsh_title_bar(userdata: ?*anyopaque, id: u32, height: f32, left: f32, right: f32) bool {
+        fromPtr(userdata).core.pushOp(.{ .title_bar = .{ .id = id, .area = .{ .top = height, .left = left, .right = right } } }) catch return false;
+        return true;
+    }
+
     export fn nsh_snap_margin(userdata: ?*anyopaque, value: f32) bool {
         fromPtr(userdata).core.pushOp(.{ .snap_margin = value }) catch return false;
         return true;

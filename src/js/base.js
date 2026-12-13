@@ -2,7 +2,7 @@
 // Bind only host properties a control actually uses. Never spread children
 // into the view or read their getters twice.
 import { shadersAvailable, token as themeToken, computed, untracked, windowSize, ROOT_ID, createView, createText, effect, context, signal, cleanup, batch, keymap, createAnimatedValue, reduceMotion } from "nsh";
-import { navigationShader, publishRef, flattenStyle, bindProp, element, prop, insert, slider, each, cond, popup, popupInfo, menuMove, menuTypeahead, resizePanels, splitter, showAlert, scrollbars } from "nsh:rt";
+import { titleArea, titleRow, navigationShader, publishRef, flattenStyle, bindProp, element, prop, insert, slider, each, cond, popup, popupInfo, menuMove, menuTypeahead, resizePanels, splitter, showAlert, scrollbars } from "nsh:rt";
 
 function forward(node, props, key) {
   const d = Object.getOwnPropertyDescriptor(props, key);
@@ -77,6 +77,27 @@ function project(value, prefix, enabled) {
 
 // Bar items use the same ordered links as tabs and radios. The engine
 // tracks focus without registering key handlers for individual items.
+export function TitleBar(props) {
+  const area = computed(() => titleArea() ?? {height:0,left:0,right:0});
+  const node = root(props,null,() => ({
+    flexDirection:"row",alignItems:"center",flexShrink:0,minHeight:area().height,...flattenStyle(props.style)
+  }));
+  bindProp(node,"desktop",() => ({windowDrag:true,...props.desktop}));
+  forward(node,props,"onLayout");
+  let ref, previous;
+  prop(node,"ref",value => { ref=value; });
+  effect(() => {
+    const next = area();
+    if (previous?.height===next.height && (previous.left!==next.left || previous.right!==next.right) && !reduceMotion())
+      ref?.animateLayout({type:"easeOut",duration:180});
+    if (next.left || next.right || previous?.left || previous?.right)
+      titleRow(node,next.height,next.left,next.right);
+    previous = next;
+  });
+  content(node,props.children);
+  return node;
+}
+
 const bars=context(null);
 function makeBar(props,kind) {
   const outer=kind==="toolbar"?null:bars();

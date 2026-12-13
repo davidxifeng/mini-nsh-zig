@@ -96,6 +96,7 @@ struct NshQjsRuntime {
     JSValue canvas_protos;
     JSValue keymap, gpu, resource, images, fonts, log_formatter;
     JSValue mount_scrollbars;
+    JSValue title_area;
     JSValue splitter_handlers, scroll_handlers, scroll_observers, legacy_scroll_handlers, layout_handlers, component_event_handlers, ready_handlers, animation_replies, animate_style, animate_uniforms, animate_layout, animated_views;
     JSValue host_fields;
     JSValue image_handlers[5];
@@ -4052,6 +4053,29 @@ static JSValue js_primary_size(JSContext* ctx, JSValue self, int argc, JSValue* 
 
 #include "qjs_device.inc"
 
+// nsh/base can be loaded on its own. Keep the desktop scope reader
+// optional, and invoke it under the rendering branch's window context.
+static JSValue js_title_area(JSContext *ctx, JSValue self, int argc, JSValue *argv) {
+    NshQjsRuntime *rt = get_rt(ctx);
+    if (argc && JS_IsFunction(ctx,argv[0])) {
+        JS_FreeValue(ctx,rt->title_area);
+        rt->title_area = JS_DupValue(ctx,argv[0]);
+        return JS_UNDEFINED;
+    }
+    if (JS_IsUndefined(rt->title_area)) return JS_UNDEFINED;
+    return JS_Call(ctx,rt->title_area,JS_UNDEFINED,0,NULL);
+}
+
+extern bool nsh_title_bar(void *, uint32_t, float, float, float);
+static JSValue js_title_row(JSContext *ctx, JSValue self, int argc, JSValue *argv) {
+    uint32_t id;
+    double height,left,right;
+    if (JS_ToUint32(ctx,&id,argv[0]) || JS_ToFloat64(ctx,&height,argv[1]) ||
+        JS_ToFloat64(ctx,&left,argv[2]) || JS_ToFloat64(ctx,&right,argv[3])) return JS_EXCEPTION;
+    if (!nsh_title_bar(get_rt(ctx)->userdata,id,height,left,right)) return JS_ThrowOutOfMemory(ctx);
+    return JS_UNDEFINED;
+}
+
 static JSValue js_title_bar_inset(JSContext* ctx, JSValue self, int argc, JSValue* argv) {
     NshQjsRuntime* rt = get_rt(ctx);
     float data[3];
@@ -4165,6 +4189,8 @@ static const JSCFunctionListEntry nsh_rt_module_funcs[] = {
     JS_CFUNC_DEF("navigationShader", 4, js_navigation_shader),
     JS_CFUNC_DEF("resizePanels", 3, js_resize_panels),
     JS_CFUNC_DEF("displaySnapshot", 0, js_display_snapshot),
+    JS_CFUNC_DEF("titleArea", 0, js_title_area),
+    JS_CFUNC_DEF("titleRow", 4, js_title_row),
     JS_CFUNC_DEF("titleBarInset", 0, js_title_bar_inset),
     JS_CFUNC_DEF("template", 1, js_rt_template),
     JS_CFUNC_DEF("clone", 1, js_rt_clone),
@@ -4433,7 +4459,7 @@ NshQjsRuntime* qjs_rt_create(const NshJsHostCallbacks* cbs, void* userdata, size
     for (int i = 0; i < NshInputEventCount; i++) rt->input_events[i] = JS_UNDEFINED;
     rt->host_fields = JS_UNDEFINED;
     rt->mount_scrollbars = JS_UNDEFINED;
-    rt->notifications = rt->url_scheme = rt->shell_handler = rt->popup_handler = rt->menu_handler = rt->splitter_handlers = rt->scroll_handlers = rt->scroll_observers = rt->legacy_scroll_handlers = rt->animate_uniforms = rt->animate_layout = rt->animate_style = rt->animated_views = rt->animation_replies = rt->touch_dispatch = rt->pan_factory = rt->component_event_handlers = rt->ready_handlers = rt->layout_handlers = rt->keymap = rt->gpu = rt->canvas_protos = JS_UNDEFINED;
+    rt->title_area = rt->notifications = rt->url_scheme = rt->shell_handler = rt->popup_handler = rt->menu_handler = rt->splitter_handlers = rt->scroll_handlers = rt->scroll_observers = rt->legacy_scroll_handlers = rt->animate_uniforms = rt->animate_layout = rt->animate_style = rt->animated_views = rt->animation_replies = rt->touch_dispatch = rt->pan_factory = rt->component_event_handlers = rt->ready_handlers = rt->layout_handlers = rt->keymap = rt->gpu = rt->canvas_protos = JS_UNDEFINED;
     rt->cbs = *cbs;
     rt->userdata = userdata;
 
@@ -4551,6 +4577,7 @@ void qjs_rt_destroy(NshQjsRuntime* rt) {
     JS_FreeValue(rt->ctx, rt->mount_scrollbars);
     JS_FreeValue(rt->ctx, rt->scroll_observers);
     JS_FreeValue(rt->ctx, rt->legacy_scroll_handlers);
+    JS_FreeValue(rt->ctx, rt->title_area);
     JS_FreeValue(rt->ctx, rt->layout_handlers);
     JS_FreeValue(rt->ctx, rt->gpu);
     JS_FreeValue(rt->ctx, rt->canvas_protos);

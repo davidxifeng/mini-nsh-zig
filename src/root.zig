@@ -3220,6 +3220,29 @@ test "quickjs: a late shader frame cannot signal readiness for replacement sourc
     try qjs.evalModule("ready-check.js", "if (ready.join(',') !== 'new') throw Error('stale frame');");
 }
 
+test "title bars avoid only overlapping controls before publication" {
+    const alloc = testing.allocator;
+    var te = core.mount.MockTextEngine{};
+    var rec = RecordingSink.init(alloc);
+    defer rec.deinit(te.engine());
+    const eng = try core.engine.Engine.init(alloc, .{ .w = 500, .h = 400 }, te.engine(), rec.sink());
+    defer eng.deinit();
+    const tree = &eng.core;
+    const parent = try eng.ui.view(core.ops.ROOT_ID, .{ .width = .{ .px = 450 }, .margin = .{ .left = 50 } });
+    const bar = try eng.ui.view(parent, .{ .height = .{ .px = 40 }, .padding = .{ .left = 2 } });
+    const child = try eng.ui.view(bar, .{ .height = .{ .px = 10 } });
+    try tree.pushOp(.{ .title_bar = .{ .id = bar, .area = .{ .top = 28, .left = 78, .right = 80 } } });
+    _ = try eng.commitAndSubmit();
+    try testing.expectEqualDeep(core.mount.Rect{ .x = 30, .y = 0, .w = 340, .h = 10 }, tree.getNode(child).?.last_frame.?);
+    // Same bar dimensions. Only its ancestor moved.
+    try tree.pushOp(.{ .set_style = .{ .id = parent, .style = .{ .width = .{ .px = 450 }, .margin = .{ .top = 28 } } } });
+    _ = try eng.commitAndSubmit();
+    try testing.expectEqualDeep(core.mount.Rect{ .x = 2, .y = 0, .w = 448, .h = 10 }, tree.getNode(child).?.last_frame.?);
+    try tree.pushOp(.{ .delete = .{ .id = parent } });
+    _ = try eng.commitAndSubmit();
+    try testing.expectEqual(0, tree.title_bars.count());
+}
+
 test "popup anchors resolve after flex layout and track scrolling without another layout pass" {
     const alloc = testing.allocator;
     var te = core.mount.MockTextEngine{};

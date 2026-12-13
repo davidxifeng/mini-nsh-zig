@@ -1,7 +1,7 @@
 // Compiled into the project graph only when an app imports nsh/desktop.
 // The main window exists implicitly for mount(() => <View .../>).
 import { cleanup, computed, context, effect, signal, untracked } from "nsh";
-import { loginStatus, setLoginItem, fileOp, requestSavePath, registerShortcut, menuStroke, publishMenu, displaySnapshot, configureWindow, titleBarInset, withPrimaryWindow, mountWindow, resizeWindow, applicationAllowed, windowAllowed, hasWindowOwner, renderingWindow, primarySize } from "nsh:rt";
+import { loginStatus, setLoginItem, fileOp, requestSavePath, registerShortcut, menuStroke, publishMenu, displaySnapshot, configureWindow, titleBarInset, titleArea, withPrimaryWindow, mountWindow, resizeWindow, applicationAllowed, windowAllowed, hasWindowOwner, renderingWindow, primarySize } from "nsh:rt";
 
 export const isAvailable = true;
 // Match the operation numbers of the filesystem worker in files.zig.
@@ -124,6 +124,7 @@ const byRoot = new Map();
 const revision = signal(0);
 const changed = () => revision.update(n => n + 1);
 export function titleBar() { return scope().titleBar(); }
+titleArea(titleBar);
 export function currentWindow() {
   if (!renderingWindow()) throw TypeError("Read currentWindow() during render and keep its WindowRef");
   return scope();

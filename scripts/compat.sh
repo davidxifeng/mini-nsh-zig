@@ -1593,6 +1593,10 @@ run_case tests/compat/Windows/App.tsx --viewport 800x600 --press Open \
   --press Open --desktop-event '{"window":"pop","event":"closePress"}' --expect-text "1/3/3" \
   --press Open --expect-desktop '{"windows":1}' --expect-text "2/3/3"
 
+run_case tests/compat/TitleBar.tsx --viewport 320x260 \
+  --expect-frame "top 0 0 320 40" --expect-frame "button 0 10 50 20" \
+  --expect-drag "yes 170 60" --expect-drag "no 25 60" --click "25 60" \
+  --expect-frame "top 0 0 320 24" --expect-frame "lower 0 24 320 24"
 run_case tests/compat/DesktopWindow.tsx --expect-window-title Studio --expect-text 'main 1180x760 48' \
   --resize 900x600 --expect-text 'main 900x600 48' --press-id rename --expect-window-title Project \
   --press-id system --expect-text 'main 900x600 0' --expect-window-title Editor

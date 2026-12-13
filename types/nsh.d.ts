@@ -2735,6 +2735,8 @@ declare module "nsh/base" {
     thumb?: JSX.Element;
   }
   export function Switch(props: SwitchProps): JSX.Element;
+  export interface TitleBarProps extends ControlProps {}
+  export function TitleBar(props:TitleBarProps): JSX.Element;
   export interface ToolbarProps extends ControlProps { axis?:"horizontal"|"vertical" }
   export interface ToolbarGroupProps extends ControlProps {}
   export interface ToolbarSeparatorProps extends ControlProps {}

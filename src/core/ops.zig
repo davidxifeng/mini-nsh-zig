@@ -1318,6 +1318,7 @@ pub const Op = union(enum) {
     editor: EditorUpdate,
     component: ComponentUpdate,
     component_size: struct { id: NodeId, width: f32, height: f32 },
+    title_bar: struct { id: NodeId, area: Edges },
     snap_margin: f32,
     popup: @import("popup.zig").Config,
     splitter: @import("resizable.zig").Handle,

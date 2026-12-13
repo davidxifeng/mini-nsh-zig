@@ -523,6 +523,7 @@ pub const Core = struct {
     sticky_ranges: std.array_hash_map.Auto(ops.NodeId, list_mod.Sticky) = .empty,
     popups: std.array_hash_map.Auto(ops.NodeId, popup.State) = .empty,
     popups_scrolled: bool = false,
+    title_bars: std.array_hash_map.Auto(ops.NodeId, TitleBar) = .empty,
     snap_margin: f32 = 8,
     splitter_updates: std.ArrayList(resizable.Handle) = .empty,
     splitter_action: ?struct { ptr: *anyopaque, run: *const fn (*anyopaque, resizable.Event) void } = null,
@@ -793,6 +794,7 @@ pub const Core = struct {
         self.inline_blocks.deinit(self.alloc);
         self.fixed_views.deinit(self.alloc);
         self.sticky_ranges.deinit(self.alloc);
+        self.title_bars.deinit(self.alloc);
         self.popups.deinit(self.alloc);
         self.splitter_updates.deinit(self.alloc);
         self.slider_updates.deinit(self.alloc);
@@ -1760,11 +1762,63 @@ pub const Core = struct {
         ls.scroll_offset_y = std.math.clamp(at, low, high) - start;
     }
 
+    const TitleBar = struct {
+        area: ops.Edges = .{},
+        left: f32 = 0,
+        right: f32 = 0,
+
+        fn inset(area: ops.Edges, frame: mount.Rect, width: f32) [2]f32 {
+            if (frame.y >= area.top or frame.y + frame.h <= 0) return .{ 0, 0 };
+            return .{ @max(0, area.left - frame.x), @max(0, area.right - (width - frame.x - frame.w)) };
+        }
+
+        fn style(bar: TitleBar, base: ops.Style) ops.Style {
+            var result = base;
+            // An explicit percentage remains relative to the containing
+            // block. Never add a point value to a fraction.
+            if (base.percent_padding & 8 == 0) result.padding.left += bar.left;
+            if (base.percent_padding & 2 == 0) result.padding.right += bar.right;
+            return result;
+        }
+    };
+
+    // Like watch_measure in nsh-base/title_bar.rs, resolve the physical
+    // overlap from this layout, before publishing any frames. Walk only
+    // registered rows, including when just an ancestor changed position.
+    fn fitTitleBars(self: *Core) bool {
+        var changed = false;
+        for (self.title_bars.keys(), self.title_bars.values()) |id, *bar| {
+            const node = self.getNode(id) orelse continue;
+            var frame = self.taffy.getLayout(node.taffy_id);
+            var current = node;
+            while (current.style.position != .fixed and !current.tag.isOverlay()) {
+                const absolute = current.style.position == .absolute;
+                current = self.getNode(current.parent orelse break) orelse break;
+                if (current.tag == .region) continue;
+                if (absolute and current.style.position == .static and current.parent != null) {
+                    while (current.style.position == .static and current.parent != null)
+                        current = self.getNode(current.parent.?) orelse break;
+                }
+                const parent = self.taffy.getLayout(current.taffy_id);
+                frame.x += parent.x;
+                frame.y += parent.y - current.scroll_y;
+            }
+            const pad = TitleBar.inset(bar.area, frame, self.viewportOf(node).w);
+            if (pad[0] == bar.left and pad[1] == bar.right) continue;
+            bar.left = pad[0];
+            bar.right = pad[1];
+            self.taffy.setStyle(node.taffy_id, bar.style(node.style));
+            changed = true;
+        }
+        return changed;
+    }
+
     fn layoutRoots(self: *Core, mctx: *MeasureCtx) void {
         self.layoutRootPass(mctx);
         // Bound shrink-to-fit feedback. A percentage inside an auto-width
         // label uses the first definite content width once in this commit.
         if (self.inline_blocks.count() != 0 and self.fitBoxes(mctx)) self.layoutRootPass(mctx);
+        if (self.title_bars.count() != 0 and self.fitTitleBars()) self.layoutRootPass(mctx);
     }
 
     fn layoutRootPass(self: *Core, mctx: *MeasureCtx) void {
@@ -2640,6 +2694,7 @@ pub const Core = struct {
                     if (n.tag == .list) self.list_cells_dirty = true;
                     if (n.scroll_config) |config| config.cancel(&self.tasks);
                     _ = self.scroll_motions.swapRemove(del.id);
+                    if (self.title_bars.count() != 0) _ = self.title_bars.swapRemove(del.id);
                     if (n.tag == .popup or n.tag == .overlay) _ = self.popups.orderedRemove(del.id);
                     n.deinit(self.alloc);
                     self.slots.items[del.id] = null;
@@ -2848,6 +2903,18 @@ pub const Core = struct {
                     node.input_max_length = ml.max_length;
                     node.input_max_length_dirty = true;
                 }
+            },
+            .title_bar => |update| {
+                const node = self.getNode(update.id) orelse return;
+                if (update.area.left == 0 and update.area.right == 0) {
+                    if (!self.title_bars.swapRemove(update.id)) return;
+                    self.taffy.setStyle(node.taffy_id, node.style);
+                } else {
+                    const slot = try self.title_bars.getOrPut(self.alloc, update.id);
+                    if (!slot.found_existing) slot.value_ptr.* = .{};
+                    slot.value_ptr.area = update.area;
+                }
+                self.layout_dirty = true;
             },
             .snap_margin => |value| {
                 if (self.snap_margin == value) return;
@@ -4598,7 +4665,8 @@ pub const Core = struct {
             if (node.scroll_content_taffy_id) |ctid| {
                 self.styleScroll(node, ctid, merged);
             } else {
-                self.taffy.setStyle(node.taffy_id, merged);
+                const bar = if (self.title_bars.count() != 0) self.title_bars.get(id) else null;
+                self.taffy.setStyle(node.taffy_id, if (bar) |b| b.style(merged) else merged);
                 self.taffy.markDirty(node.taffy_id);
             }
             // A list's own style participates in its parent's layout.
