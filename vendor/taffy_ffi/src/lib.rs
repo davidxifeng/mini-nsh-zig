@@ -19,6 +19,7 @@ pub struct TaffyDim {
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct TaffyStyle {
+    pub rtl: u8,
     pub display: u8,
     pub flex_direction: u8,
     pub justify_content: u8,
@@ -201,6 +202,7 @@ fn to_style(s: &TaffyStyle) -> Style {
             x: if s.overflow_y == 3 { Overflow::Clip } else { Overflow::Visible },
             y: overflow_y,
         },
+        direction: if s.rtl == 0 { taffy::Direction::Ltr } else { taffy::Direction::Rtl },
         flex_direction,
         justify_content,
         align_items,

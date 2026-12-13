@@ -734,6 +734,9 @@ const NshJsStateStyle = extern struct {
 };
 
 const NshJsStyle = extern struct {
+    logical: ops.Logical,
+    direction: u8,
+    has_logical: u8,
     has_display: u8,
     display: u8,
     has_flex_direction: u8,
@@ -1860,6 +1863,8 @@ pub const QuickJsRuntime = struct {
     fn decodeStyle(base: ops.Style, js_st: *const NshJsStyle) ops.Style {
         var style = base;
 
+        if (js_st.direction != 0) style.direction = if (js_st.direction == 1) null else js_st.direction == 3;
+        if (js_st.has_logical != 0) style.logical = &js_st.logical;
         if (js_st.has_display != 0) {
             style.explicit_display = true;
             style.display = switch (js_st.display) {

@@ -730,7 +730,7 @@ pub const Core = struct {
             },
             .set_style => |st| {
                 var copy = st;
-                if (st.style.shadows.len != 0 or st.style.gradients.len != 0 or st.style.keyframes != null) {
+                if (st.style.shadows.len != 0 or st.style.gradients.len != 0 or st.style.keyframes != null or st.style.logical != null) {
                     try copy.style.copyLayers(self.alloc);
                     self.has_owned_ops = true;
                 }
@@ -1454,7 +1454,7 @@ pub const Core = struct {
 
         try self.refreshTheme(&items);
         var ops_applied = self.pending_ops.items.len;
-        for (self.pending_ops.items) |op| {
+        for (self.pending_ops.items) |*op| {
             try self.applyOp(op, &items, &owned_strings);
         }
         self.clearPendingOps();
@@ -1519,7 +1519,7 @@ pub const Core = struct {
                     self.pending_list_binds.clearRetainingCapacity();
                     try self.refreshTheme(&items);
                     ops_applied += self.pending_ops.items.len;
-                    for (self.pending_ops.items) |op| {
+                    for (self.pending_ops.items) |*op| {
                         try self.applyOp(op, &items, &owned_strings);
                     }
                     self.clearPendingOps();
@@ -1806,7 +1806,7 @@ pub const Core = struct {
             }
             var inl = if (src.style) |style| style.* else null;
             if (inl) |*decl| try decl.copyLayers(self.alloc);
-            const style = effectiveStyle(classes, inl);
+            const style = effectiveStyle(classes, inl, if (src.parent) |p| self.getNode(base + p).?.style.rtl else false);
             self.slots.items[id] = .{
                 .id = id,
                 .tag = tag,
@@ -1947,15 +1947,15 @@ pub const Core = struct {
         return candidate;
     }
 
-    fn applyOp(self: *Core, op: ops.Op, items: *std.ArrayList(mount.MountItem), owned_strings: *std.ArrayList([]u8)) !void {
-        if (self.descriptions.count() != 0) switch (op) {
+    fn applyOp(self: *Core, op: *ops.Op, items: *std.ArrayList(mount.MountItem), owned_strings: *std.ArrayList([]u8)) !void {
+        if (self.descriptions.count() != 0) switch (op.*) {
             .insert, .remove, .delete, .set_text, .set_label => self.descriptions_dirty = true,
             .set_accessibility => |a| if (a.field == .hidden or a.field == .importance) {
                 self.descriptions_dirty = true;
             },
             else => {},
         };
-        switch (op) {
+        switch (op.*) {
             .editor => |update| {
                 const node = self.getNode(update.id) orelse return;
                 // TextKit clients share ordered commands. Only editors accept replacement text.
@@ -2051,6 +2051,8 @@ pub const Core = struct {
                     }
                 }
                 child.parent = ins.parent;
+                if (child.style.direction == null and child.style.rtl != parent.style.rtl)
+                    try self.applyEffectiveStyle(ins.child, items);
                 if (parent.list_state) |ls| {
                     if (child.tag == .viewport) ls.scrollbar = child.id;
                 }
@@ -2080,6 +2082,7 @@ pub const Core = struct {
                         p.unlink(node);
                     }
                     node.parent = null;
+                    if (node.style.direction == null and node.style.rtl) try self.applyEffectiveStyle(rem.id, items);
                     if (node.tag == .span) return self.dirtyParagraph(pid);
                     self.markLayoutDirtyForNode(pid);
                     try items.append(self.alloc, .{ .remove = .{ .id = rem.id, .parent = pid } });
@@ -2097,7 +2100,8 @@ pub const Core = struct {
                 const children_copy = try self.alloc.dupe(ops.NodeId, node.children.items);
                 defer self.alloc.free(children_copy);
                 for (children_copy) |cid| {
-                    try self.applyOp(.{ .delete = .{ .id = cid } }, items, owned_strings);
+                    var remove = ops.Op{ .delete = .{ .id = cid } };
+                    try self.applyOp(&remove, items, owned_strings);
                 }
                 if (self.getNodeMut(del.id)) |n| {
                     const parent_id_opt = n.parent;
@@ -2131,35 +2135,21 @@ pub const Core = struct {
                     try items.append(self.alloc, .{ .delete = .{ .id = del.id } });
                 }
             },
-            .set_style => |ss| {
+            .set_style => |*ss| {
                 const node = self.getNodeMut(ss.id) orelse return;
-                var next = ss.style;
-                const prior = if (node.inline_style) |decl| decl.keyframes else null;
-                const keep = if (next.keyframes) |spec| prior != null and std.meta.eql(prior.?.*, spec.*) else prior == null;
-                var installed = false;
-                if (keep) next.keyframes = prior else if (next.keyframes) |spec| {
-                    const copy = try self.alloc.create(@import("keyframes.zig").Spec);
-                    copy.* = spec.*;
-                    next.keyframes = copy;
-                }
-                defer if (!keep) {
-                    if (if (installed) prior else next.keyframes) |ptr| self.alloc.destroy(ptr);
-                };
-                const old = if (node.inline_style) |decl| decl.shadows else &.{};
-                const changed = !std.mem.eql(u8, std.mem.sliceAsBytes(old), std.mem.sliceAsBytes(next.shadows));
-                next.shadows = if (changed) try self.alloc.dupe(@import("shadow.zig").Layer, next.shadows) else old;
-                const prev = if (node.inline_style) |decl| decl.gradients else &.{};
-                const new_stops = !std.mem.eql(u8, std.mem.sliceAsBytes(prev), std.mem.sliceAsBytes(next.gradients));
-                if (new_stops) {
-                    errdefer if (changed) self.alloc.free(next.shadows);
-                    next.gradients = try self.alloc.dupe(@import("gradient.zig").Stop, next.gradients);
+                // pushOp already took an owned copy of the borrowed JS style.
+                // Move its sparse data into the node once. Keep the previous
+                // declaration alive until the effective diff has read it.
+                const prior = node.inline_style;
+                defer if (prior) |old| old.freeLayers(self.alloc);
+                const layers = if (prior) |old| old.shadows else &.{};
+                const stops = if (prior) |old| old.gradients else &.{};
+                if (!std.mem.eql(u8, std.mem.sliceAsBytes(layers), std.mem.sliceAsBytes(ss.style.shadows)))
+                    node.shadows_dirty = true;
+                if (!std.mem.eql(u8, std.mem.sliceAsBytes(stops), std.mem.sliceAsBytes(ss.style.gradients)))
                     node.gradients_dirty = true;
-                } else next.gradients = prev;
-                defer if (new_stops) self.alloc.free(prev);
-                defer if (changed) self.alloc.free(old);
-                if (changed) node.shadows_dirty = true;
-                node.inline_style = next;
-                installed = true;
+                node.inline_style = ss.style;
+                ss.style = .{};
                 try self.applyEffectiveStyle(ss.id, items);
             },
             .set_class => |sc| {
@@ -3621,9 +3611,11 @@ pub const Core = struct {
             try self.emitSubtreeDiffs(cid, text_engine, items, owned_strings, null, false);
         }
     }
-    fn effectiveStyle(classes: ?tailwind.ParsedClasses, inl: ?ops.Style) ops.Style {
+    fn effectiveStyle(classes: ?tailwind.ParsedClasses, inl: ?ops.Style, inherited_rtl: bool) ops.Style {
         const base = if (classes) |cp| cp.style else ops.Style{};
         var style = if (inl) |decl| mergeInlineStyle(base, decl) else base;
+        style.rtl = style.direction orelse inherited_rtl;
+        if (style.logical) |logical| logical.apply(&style);
         if (style.explicit_display and style.display == .flex and !style.explicit_direction and
             (classes == null or !classes.?.has_flex_direction)) style.flex_direction = .row;
         if (style.tracking_em) style.paragraph.tracking *= style.font_size;
@@ -3632,6 +3624,7 @@ pub const Core = struct {
 
     fn styleScroll(self: *Core, node: *Node, ctid: taffy_mod.TaffyNodeId, merged: ops.Style) void {
         var outer = ops.Style{
+            .rtl = merged.rtl,
             .flex_direction = if (node.scroll_flags.horizontal) .row else .column,
             .absolute = merged.absolute,
             .inset = merged.inset,
@@ -3658,6 +3651,7 @@ pub const Core = struct {
             outer.flex_shrink = 1;
         }
         const inner = ops.Style{
+            .rtl = merged.rtl,
             .flex_grow = 1,
             .flex_direction = if (node.scroll_flags.horizontal) .row else merged.flex_direction,
             .align_content = merged.align_content,
@@ -3681,8 +3675,24 @@ pub const Core = struct {
 
     fn applyEffectiveStyle(self: *Core, id: ops.NodeId, items: *std.ArrayList(mount.MountItem)) !void {
         const node = self.getNodeMut(id) orelse return;
+        const previous_rtl = node.style.rtl;
+        try self.applyOneStyle(node, items);
+        // Like nsh-core update_direction, stop at unchanged directions
+        // and explicit descendants. The usual style edit visits no children.
+        if (previous_rtl != node.style.rtl) {
+            for (node.children.items) |child| {
+                const c = self.getNode(child) orelse continue;
+                if (c.style.direction == null and c.style.rtl != node.style.rtl)
+                    try self.applyEffectiveStyle(child, items);
+            }
+        }
+    }
+
+    fn applyOneStyle(self: *Core, node: *Node, items: *std.ArrayList(mount.MountItem)) !void {
+        const id = node.id;
         const old_style = node.style;
-        var merged = effectiveStyle(node.class_parsed, node.inline_style);
+        const inherited = if (node.parent) |pid| self.getNode(pid).?.style.rtl else false;
+        var merged = effectiveStyle(node.class_parsed, node.inline_style, inherited);
         if (id == ops.ROOT_ID) {
             if (merged.width == .auto) merged.width = .{ .px = self.viewport.w };
             if (merged.height == .auto) merged.height = .{ .px = self.viewport.h };
@@ -3715,7 +3725,9 @@ pub const Core = struct {
                 break;
             };
         }
-        if (old_style.animation_preset != merged.animation_preset or old_style.keyframes != merged.keyframes)
+        if (old_style.animation_preset != merged.animation_preset or
+            (old_style.keyframes != merged.keyframes and (old_style.keyframes == null or merged.keyframes == null or
+                !std.meta.eql(old_style.keyframes.?.*, merged.keyframes.?.*))))
             node.animation_dirty = true;
         const previous = node.rank();
         node.style = merged;
@@ -3781,6 +3793,8 @@ fn mergeInlineStyle(base: ops.Style, inl: ops.Style) ops.Style {
     out.shadows = inl.shadows;
     out.gradients = inl.gradients;
     out.keyframes = inl.keyframes;
+    out.logical = inl.logical;
+    out.direction = inl.direction;
     if (inl.z_index) |z| out.z_index = z;
     if (inl.user_select != .unspecified) out.user_select = inl.user_select;
     if (inl.overflow != .unspecified) out.overflow = inl.overflow;

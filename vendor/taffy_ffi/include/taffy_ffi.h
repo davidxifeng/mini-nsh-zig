@@ -76,6 +76,7 @@ typedef struct TaffyDim {
 } TaffyDim;
 
 typedef struct TaffyStyle {
+    uint8_t rtl;
     uint8_t display;
     uint8_t flex_direction;
     uint8_t justify_content;

@@ -92,6 +92,7 @@ events/events-touch
 layout/core-register-font
 layout/core-theme
 layout/layout-box
+layout/layout-direction
 layout/layout-flex
 layout/layout-sibling-classes
 modules/mod-accessibility

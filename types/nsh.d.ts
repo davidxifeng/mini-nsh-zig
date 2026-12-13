@@ -495,6 +495,9 @@ declare module "nsh" {
     alignItems?: "auto" | "flex-start" | "flex-end" | "center" | "stretch" | "baseline" | "start" | "end" | "self-start" | "self-end" | "normal";
     pointerEvents?: "auto" | "none" | "box-only" | "box-none";
     position?: "absolute" | "relative";
+    direction?: "ltr" | "rtl" | "inherit";
+    start?: Dim;
+    end?: Dim;
     inset?: Dim;
     top?: Dim;
     right?: Dim;
@@ -519,6 +522,8 @@ declare module "nsh" {
     paddingTop?: number | EnvValue | `${number}%`;
     paddingRight?: number | EnvValue | `${number}%`;
     paddingBottom?: number | EnvValue | `${number}%`;
+    paddingStart?: number | EnvValue | `${number}%`;
+    paddingEnd?: number | EnvValue | `${number}%`;
     paddingLeft?: number | EnvValue | `${number}%`;
     margin?: Dim | EnvValue;
     marginHorizontal?: Dim | EnvValue;
@@ -526,6 +531,8 @@ declare module "nsh" {
     marginTop?: Dim | EnvValue;
     marginRight?: Dim | EnvValue;
     marginBottom?: Dim | EnvValue;
+    marginStart?: Dim | EnvValue;
+    marginEnd?: Dim | EnvValue;
     marginLeft?: Dim | EnvValue;
     gap?: number;
     rowGap?: number;

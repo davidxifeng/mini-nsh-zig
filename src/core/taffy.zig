@@ -34,6 +34,7 @@ pub const TaffyDim = extern struct {
 };
 
 pub const TaffyStyle = extern struct {
+    rtl: u8,
     display: u8,
     flex_direction: u8,
     justify_content: u8,
@@ -228,6 +229,7 @@ fn toEdges(e: ops.Edges) [4]TaffyDim {
 
 fn toTaffyStyle(s: ops.Style) TaffyStyle {
     return .{
+        .rtl = @intFromBool(s.rtl),
         .display = switch (s.display) {
             .flex => TAFFY_DISPLAY_FLEX,
             .block => TAFFY_DISPLAY_BLOCK,

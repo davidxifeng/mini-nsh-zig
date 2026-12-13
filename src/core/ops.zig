@@ -383,6 +383,34 @@ test "backdrop patches reset glass and blur independently" {
     try std.testing.expect(spec.blur == 0);
 }
 
+// Rare inline declarations remain logical until the parent is known.
+// Start/end pairs in inset, margin, padding order. Same tags as NshJsStyle.
+pub const Logical = extern struct {
+    kinds: [6]u8,
+    values: [6]f32,
+
+    pub fn apply(self: *const Logical, style: *Style) void {
+        inline for (.{ "left", "right" }, .{ 3, 1 }) |name, side| {
+            const i: usize = @intFromBool(style.rtl == (side == 3));
+            if (self.kinds[i] != 0) style.inset[side] = switch (self.kinds[i]) {
+                2 => .{ .px = self.values[i] },
+                3 => .{ .percent = self.values[i] },
+                else => .auto,
+            };
+            if (self.kinds[i + 2] != 0) {
+                style.margin_kind[side] = @fromBackingInt(self.kinds[i + 2]);
+                @field(style.margin, name) = self.values[i + 2];
+            }
+            if (self.kinds[i + 4] != 0) {
+                const bit: u8 = 1 << side;
+                style.percent_padding &= ~bit;
+                if (self.kinds[i + 4] == 3) style.percent_padding |= bit;
+                @field(style.padding, name) = self.values[i + 4];
+            }
+        }
+    }
+};
+
 pub const Style = struct {
     backdrop: Backdrop = .{},
     pointer_events: PointerEvents = .inherit,
@@ -398,6 +426,9 @@ pub const Style = struct {
     flex_basis: ?Dim = null,
     display: Display = .flex,
     explicit_display: bool = false,
+    direction: ?bool = null,
+    rtl: bool = false,
+    logical: ?*const Logical = null,
     aspect_ratio: ?f32 = null,
     content_box: ?bool = null,
     explicit_padding: u8 = 0,
@@ -494,7 +525,7 @@ pub const Style = struct {
     }
 
     pub fn layoutEql(a: Style, b: Style) bool {
-        return a.display == b.display and a.aspect_ratio == b.aspect_ratio and a.content_box == b.content_box and
+        return a.display == b.display and a.rtl == b.rtl and a.aspect_ratio == b.aspect_ratio and a.content_box == b.content_box and
             a.percent_padding == b.percent_padding and (a.overflow == .hidden) == (b.overflow == .hidden) and
             a.absolute == b.absolute and std.meta.eql(a.inset, b.inset) and
             std.meta.eql(a.flex_basis, b.flex_basis) and
@@ -528,6 +559,12 @@ pub const Style = struct {
         errdefer alloc.free(layers);
         const gradients = try alloc.dupe(@import("gradient.zig").Stop, self.gradients);
         errdefer alloc.free(gradients);
+        if (self.logical) |src| {
+            const decl = try alloc.create(Logical);
+            decl.* = src.*;
+            self.logical = decl;
+        }
+        errdefer if (self.logical) |decl| alloc.destroy(decl);
         if (self.keyframes) |spec| {
             const decl = try alloc.create(@import("keyframes.zig").Spec);
             decl.* = spec.*;
@@ -540,6 +577,7 @@ pub const Style = struct {
     pub fn freeLayers(self: *const Style, alloc: std.mem.Allocator) void {
         alloc.free(self.shadows);
         alloc.free(self.gradients);
+        if (self.logical) |decl| alloc.destroy(decl);
         if (self.keyframes) |spec| alloc.destroy(spec);
     }
 

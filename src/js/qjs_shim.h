@@ -62,6 +62,8 @@ typedef struct NshJsStateStyle {
 } NshJsStateStyle;
 
 typedef struct NshJsStyle {
+    struct { uint8_t kinds[6]; float values[6]; } logical;
+    uint8_t direction, has_logical;
     uint8_t has_display;
     uint8_t display;
     uint8_t has_flex_direction;

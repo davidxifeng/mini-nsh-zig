@@ -1132,6 +1132,16 @@ static void parse_style_obj(JSContext* ctx, JSValue obj, NshJsStyle* st) {
     }
     JS_FreeValue(ctx,flex);
     uint8_t kind;
+    static const char *const layout_directions[] = {"inherit","ltr","rtl",NULL};
+    if (style_enum(ctx,obj,"direction",layout_directions,&option)) st->direction = option + 1;
+    static const char *const logical[] = {"start","end","marginStart","marginEnd","paddingStart","paddingEnd"};
+    for (int i = 0; i < 6; i++) {
+        if (read_dim_prop(ctx,obj,logical[i],&kind,&st->logical.values[i]) &&
+            (i < 4 || (kind != 0 && st->logical.values[i] >= 0))) {
+            st->logical.kinds[i] = kind + 1;
+            st->has_logical = 1;
+        }
+    }
     if (read_dim_prop(ctx, obj, "flexBasis", &kind, &st->basis)) st->basis_kind = kind + 1;
     JSValue pointer = JS_GetPropertyStr(ctx, obj, "pointerEvents");
     if (JS_IsString(pointer)) {
