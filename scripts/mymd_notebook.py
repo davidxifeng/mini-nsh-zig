@@ -342,3 +342,46 @@ def save_boundary(root, target, route, case, guarded=False):
     assert json.loads(prefs.read_text())[key] == (other.name if switch else note.name)
     reopen = [*editor(expect="# Other\n"), "--press-id", "sidebar-row-note.md", "--await-native", "5000"] if switch else []
     target.run(root, *ready, *reopen, *editor(expect=draft))
+
+
+def recent_external_write(root, target):
+    """Race another writer inside MacShell's 4 s self-notification filter."""
+    vault, data = root / "vault", root / "data"
+    vault.mkdir(parents=True)
+    data.mkdir()
+    note = vault / "note.md"
+    note.write_bytes(b"# Note\n")
+    (vault / "sync").mkdir()
+    prefs = data / "storage.json"
+    prefs.write_text(json.dumps({"vault.root": str(vault), "prefs.locale": "en"}))
+    ready = ["--await-native", "5000", "--expect-window-title", "StoatMD — vault"]
+    remote = "# External 桜\n"
+    restored = "document-editor " + json.dumps({"expect": remote})
+    steps = [*ready, "--editor", 'document-editor {"select":[0,0],"insert":"甲"}',
+             "--advance-ms", "700", "--await-native", "5000", "--expect-text", "Saved",
+             "--editor", r'document-editor {"insert":"乙","expect":"甲乙# Note\n"}',
+             "--press-id", "sidebar-row-sync", "--await-alert", "5000 File changed on disk",
+             "--editor", r'document-editor {"expect":"甲乙# Note\n"}',
+             "--answer-alert", '{"title":"File changed on disk","action":"reload"}',
+             "--await-native", "5000", "--editor", restored]
+    with subprocess.Popen([*target.command(root), *steps], **target.options(root)) as proc:
+        try:
+            # Expanding the folder acknowledges both the save result (including
+            # its mtime) and the second editor input before another writer races.
+            end = time.monotonic() + 30
+            while "vault.expandedFolders:" + str(vault) not in json.loads(prefs.read_text()):
+                if proc.poll() is not None or time.monotonic() >= end:
+                    raise RuntimeError("first atomic save not observed")
+                time.sleep(0.01)
+            assert note.read_bytes() == "甲# Note\n".encode()
+            first = note.stat().st_mtime_ns
+            note.write_bytes(remote.encode())
+            if first // 1_000_000 == note.stat().st_mtime_ns // 1_000_000:
+                os.utime(note, ns=(first, first + 1_000_000))
+            if proc.wait(timeout=30):
+                raise RuntimeError("external overwrite conflict was not resolved")
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+    assert note.read_bytes() == remote.encode() and not list(vault.glob(".stoatmd-write-*"))
+    target.run(root, *ready, "--editor", restored)

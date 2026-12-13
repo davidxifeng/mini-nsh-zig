@@ -9,13 +9,13 @@ import sys
 import tempfile
 
 from mymd_notebook import (Target, WINDOW, composition, external_change, failed_save, interrupted_save,
-                           paired_settings, save_boundary, switch_during_save)
+                           paired_settings, recent_external_write, save_boundary, switch_during_save)
 from mymd_reload import reload_source
 from upstream_cases import revision, sha256
 
 REPO = Path(__file__).resolve().parents[1]
-CHECKS = (composition, external_change, failed_save, interrupted_save, switch_during_save, paired_settings)
-
+CHECKS = (composition, external_change, failed_save, interrupted_save, switch_during_save, paired_settings,
+          recent_external_write)
 
 PATCH = REPO / "docs/patches/mymd-quit-save.patch"
 ROUTES = ("quitRequest", "closePress", "system")
@@ -66,7 +66,7 @@ def main(quit_only=False):
     parser.add_argument("--bin", type=Path, default=REPO / "zig-out/bin/mini-nsh-zig")
     select = parser.add_mutually_exclusive_group()
     if not quit_only:
-        select.add_argument("--notebook", action="store_true", help="run the six notebook workflows and source reload")
+        select.add_argument("--notebook", action="store_true", help="run the notebook workflows and source reload")
     select.add_argument("--case", choices=checks)
     select.add_argument("--event", choices=ROUTES)
     parser.add_argument("--with-fix", action="store_true", help="patch the temporary application copy only")
