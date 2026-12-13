@@ -1,6 +1,6 @@
 // Center tree geometry is independent of panel ownership. Like NSH, keep the
 // panels in one keyed collection so moving a tab never disposes its contents.
-function dockFrames(node, rect, frames) {
+function dockFrames(node, rect, frames, handles, resize) {
   if (node.type === "tabs") {
     frames.set(node.id,rect);
     return;
@@ -9,7 +9,7 @@ function dockFrames(node, rect, frames) {
   const along = row ? "width" : "height", origin = row ? "left" : "top";
   let fixed = 0, flexible = 0;
   const lengths = node.children.map((_,i) => {
-    const size = node.sizes?.[i];
+    const size = resize?.id === node.id ? resize.sizes[i] : node.sizes?.[i];
     if (size == null) { flexible++; return null; }
     fixed += Math.max(0,size);
     return Math.max(0,size);
@@ -19,8 +19,11 @@ function dockFrames(node, rect, frames) {
   let offset = rect[origin];
   node.children.forEach((child,i) => {
     const length = lengths[i] == null ? Math.max(0,space-fixed)/flexible : lengths[i]*scale;
-    dockFrames(child,{...rect,[origin]:offset,[along]:length},frames);
+    lengths[i] = length;
+    dockFrames(child,{...rect,[origin]:offset,[along]:length},frames,handles,resize);
     offset += length;
+    if (i+1 < node.children.length)
+      handles.push({id:node.id,index:i,axis:node.axis,lengths,space,rect:{...rect,[origin]:offset-4.5,[along]:9}});
   });
 }
 
@@ -60,12 +63,15 @@ export function DockArea(props) {
     if (compact())
       return groups.find(g => g.id === focus())?.id ?? groups[0]?.id;
   });
-  const frames = computed(() => {
+  const resizing = signal(null);
+  const geometry = computed(() => {
+    const handles = [];
     const result = new Map(), rect = {left:0,top:0,...size()};
     if (single() != null) result.set(single(),rect);
-    else if (size()) dockFrames(model().layout.center,rect,result);
-    return result;
+    else if (size()) dockFrames(model().layout.center,rect,result,handles,resizing());
+    return {frames:result,handles};
   });
+  const frames = () => geometry().frames;
   const selected = g => g.panels[g.activeIndex];
   let active = new Set();
   effect(() => {
@@ -79,10 +85,11 @@ export function DockArea(props) {
     });
   });
 
-  function edit(transform) {
+  function edit(transform,resize) {
     const {layout} = model();
     function walk(node) {
       if (node.type === "tabs") return transform(node);
+      if (resize?.id === node.id) return {...node,sizes:resize.sizes};
       const children = [], sizes = [];
       node.children.forEach((child,i) => {
         const next = walk(child);
@@ -269,6 +276,67 @@ export function DockArea(props) {
     slot(placed,props.renderPanel?.({id:key}));
     return panel;
   });
+  // The same splitter event path and Zig sizing kernel as ResizablePanelGroup.
+  // Snapshot once on down. During a drag update geometry, never rebuild the
+  // panel model or send a layout edit for each pointer sample.
+  each(node,() => geometry().handles,h => h.id+":"+h.axis+":"+h.index,read => {
+    const {id,index,axis} = read(), vertical = () => axis === "vertical";
+    const state = signal("idle"), band = createView();
+    bindProp(band,"style",() => ({position:"absolute",pointerEvents:"box-only",
+      alignItems:"center",justifyContent:"center",...read().rect}));
+    bindProp(band,"disabled",() => !!props.locked);
+    bindProp(band,"accessibilityLabel",() => props.handleAccessibilityLabel);
+    effect(() => {
+      const h = read(), length = h.lengths[index];
+      splitter(band,vertical(),Math.min(length,100),h.space,length);
+    });
+    let snapshot;
+    function begin(position) {
+      if (props.locked || snapshot) return;
+      const {lengths,space} = read();
+      const sizes = new Float64Array(lengths.length * 5);
+      lengths.forEach((n,i) => {
+        sizes[5*i] = sizes[5*i+4] = n;
+        sizes[5*i+1] = Math.min(n,100);
+        sizes[5*i+2] = space;
+      });
+      snapshot = {position,sizes,lengths};
+      state.set("pressed");
+    }
+    function adjust(position) {
+      if (!snapshot || props.locked) return;
+      state.set("dragging");
+      const data = snapshot.sizes;
+      resizePanels(data.buffer,index,position-snapshot.position);
+      const sizes = snapshot.lengths.map((_,i) => data[i*5+4]);
+      resizing.set({id,sizes});
+    }
+    function end(commit) {
+      if (!snapshot) return;
+      const last = snapshot, final = resizing();
+      snapshot = undefined;
+      state.set("idle");
+      if (final?.id !== id) return;
+      batch(() => {
+        resizing.set(null);
+        if (commit && !props.locked && final.sizes.some((v,i) => v !== last.lengths[i]))
+          edit(g => g,final);
+      });
+    }
+    prop(band,"__onSplitter",action => {
+      if (snapshot || props.locked) return;
+      if (action >= 2) state.set(action === 2 ? "hovered" : "idle");
+      else { begin(0); adjust(action === 0 ? 10 : -10); end(true); }
+    });
+    const position = e => vertical() ? e.pageY : e.pageX;
+    prop(band,"onTouchStart",e => { e.stopPropagation(); begin(position(e)); });
+    prop(band,"onTouchMove",e => { e.stopPropagation(); adjust(position(e)); });
+    prop(band,"onTouchEnd",e => { e.stopPropagation(); end(true); });
+    prop(band,"onTouchCancel",e => { e.stopPropagation(); end(false); });
+    cleanup(() => end(false));
+    handleGrip(band,props,vertical,index,state);
+    return band;
+  },true);
   each(node,() => drop() ? [drop()] : [], d => d, d => {
     const overlay = createView();
     prop(overlay,"class",props.dropIndicatorClass);

@@ -153,7 +153,7 @@ def translate(step):
         return "--press-target", re.sub(r'(^|:)id:', r'\1', value)
     if op == "frame" and value:
         return "--expect-frame", value
-    if op == "touch" and (value == "end" or re.fullmatch(r"(?:start (?:text|id):\S+|move) -?\d+ -?\d+", value)):
+    if op == "touch" and (value == "end" or re.fullmatch(r"(?:start (?:text|id|label):\S+|move) -?\d+ -?\d+", value)):
         return "--touch", value
     if op == "tray" and re.fullmatch(r"click(?: -?\d+ -?\d+ \d+ \d+)?", value):
         event = {"event": "trayClick"}

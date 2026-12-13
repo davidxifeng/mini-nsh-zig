@@ -1607,6 +1607,10 @@ declare module "nsh/base" {
     renderTab?:(tab:DockTab)=>JSX.Element;
     renderTabBarPrefix?:(tab:DockTab)=>JSX.Element;
     renderToolbar?:(tab:DockTab)=>JSX.Element;
+    renderHandle?:(handle:ResizeHandleContext)=>JSX.Element;
+    handleClass?:string; handleStyle?:Style;
+    handleThumbClass?:string; handleThumbStyle?:Style;
+    handleAccessibilityLabel?:string;
     renderPanel?:(panel:{id:string})=>JSX.Element;
     renderDragPreview?:(tab:DockTab)=>JSX.Element;
     renderDropIndicator?:(drop:{group:number;side:DockSide|null})=>JSX.Element;

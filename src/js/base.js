@@ -304,6 +304,28 @@ export function ResizablePanel(props) {
   return node;
 }
 
+function handleGrip(band,props,vertical,index,state) {
+  const line = createView();
+  bindProp(line,"class",() => (vertical() ? "h-px w-full " : "w-px h-full ") + (props.handleClass ?? ""));
+  bindProp(line,"style",() => ({alignItems:"center",justifyContent:"center",flexShrink:0,...props.handleStyle}));
+  if ("handleThumbStyle" in props || "handleThumbClass" in props) {
+    const thumb = createView();
+    bindProp(thumb,"class",() => props.handleThumbClass ?? "");
+    bindProp(thumb,"style",() => ({flexShrink:0,...props.handleThumbStyle,
+      ...(vertical() ? {transform:[{rotate:"90deg"}]} : {})}));
+    insert(line,thumb);
+  }
+  if ("renderHandle" in props) {
+    // Center freely sized app content independently of the indicator's
+    // thickness. The band alone handles pointer and accessibility actions.
+    const center = part(line,null,() => ({position:"absolute",alignItems:"center",justifyContent:"center",pointerEvents:"none"}));
+    const body = part(center,null,() => ({flexShrink:0}));
+    each(body, () => [state()], v => v, current =>
+      props.renderHandle?.({index,axis:vertical() ? "vertical" : "horizontal",state:current}));
+  }
+  insert(band,line);
+}
+
 function panelGroup(props) {
   const members = signal([]), visible = signal([]), bounds = signal(null);
   const vertical = () => props.axis === "vertical";
@@ -412,7 +434,7 @@ function panelGroup(props) {
     if (changed) props.onResize?.({sizes});
   }
   function handle(index) {
-    const band = createView(), line = createView(), state = signal("idle");
+    const band = createView(), state = signal("idle");
     const position = e => vertical() ? e.pageY : e.pageX;
     bindProp(band, "style", () => {
       const list = visible(), before = list[index]?.frame(), after = list[index+1]?.frame();
@@ -445,20 +467,7 @@ function panelGroup(props) {
     const finish = e => { if (drag?.state === state) { e.stopPropagation(); end(); } };
     prop(band,"onTouchEnd",finish);
     prop(band,"onTouchCancel",finish);
-    bindProp(line,"class",() => (vertical() ? "h-px w-full " : "w-px h-full ") + (props.handleClass ?? ""));
-    bindProp(line,"style",() => ({alignItems:"center",justifyContent:"center",flexShrink:0,...props.handleStyle}));
-    if ("handleThumbStyle" in props || "handleThumbClass" in props) {
-      const thumb = createView();
-      bindProp(thumb,"class",() => props.handleThumbClass ?? "");
-      bindProp(thumb,"style",() => ({flexShrink:0,...props.handleThumbStyle,
-        ...(vertical() ? {transform:[{rotate:"90deg"}]} : {})}));
-      insert(line,thumb);
-    }
-    if ("renderHandle" in props) {
-      each(line, () => [state()], v => v, current =>
-        props.renderHandle?.({index,axis:vertical() ? "vertical" : "horizontal",state:current}));
-    }
-    insert(band,line);
+    handleGrip(band,props,vertical,index,state);
     return band;
   }
   return {

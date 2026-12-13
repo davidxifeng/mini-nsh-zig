@@ -524,6 +524,12 @@ run_case tests/compat/Alerts/App.tsx --press-id queue --advance-ms 300 --expect-
   --press-id discard --answer-alert '{"key":"return","expectDisabled":true}' --answer-alert '{"action":"discard"}' \
   --expect-text "Ready rename/Trip stop/null keep/null rename/大切なメモ cancel/ safe/null discard/null" \
   --press-id queue
+run_case tests/compat/DockLifecycle.tsx --viewport 500x300 \
+  --adjust "label:Resize preview 250" --adjust "label:Resize preview increment" \
+  --expect-text "1 changes, split 260" --adjust "label:Resize preview 260" \
+  --touch "start 260 70" --touch "move 295 70" --expect-text "dragging" \
+  --adjust "label:Resize preview 295" --expect-text "1 changes, split 260" \
+  --touch "end 295 70" --expect-text "2 changes, split 295"
 run_case tests/compat/Resizable.tsx --viewport 801x360 \
   --adjust "label:Adjust sidebar width 200" --adjust "label:Resize editor and preview 300" \
   --expect-frame "nav 0 0 200 309" --expect-frame "workspace 201 0 600 309" \
@@ -1427,8 +1433,7 @@ run_reference() {
       'frame label:'*) steps+=(--expect-frame "${line#frame }") ;;
       'frame id:aside 0 0 0 0') steps+=(--expect-frame "hidden:aside 0 0 0 0") ;;
       'style parent:parent:parent:text:"Grip '*)
-        # Our Each renderer inserts the grip directly in the indicator.
-        steps+=(--expect-style "${line#style parent:parent:}") ;;
+        steps+=(--expect-style "${line#style }") ;;
       'frame parent:'*) steps+=(--expect-frame "${line#frame }") ;;
       'frame id:'*)
         local frame=${line#frame id:}

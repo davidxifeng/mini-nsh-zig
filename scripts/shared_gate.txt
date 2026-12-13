@@ -1,6 +1,7 @@
 base/base-alert-dialog
 base/base-button
 base/base-dialog-backdrop
+base/base-dock-render-handle
 base/base-dock-tab-scroll
 base/base-dock-toolbar
 base/base-link
@@ -10,6 +11,7 @@ base/base-nav-stack
 base/base-nav-stack-change
 base/base-nav-transition
 base/base-radio
+base/base-resizable
 base/base-rich-editor-paste-hooks
 base/base-switch
 base/base-tabs

@@ -298,6 +298,13 @@ pub const Plan = struct {
                     const name, const data = std.mem.cut(u8, args, "\t") orelse return error.InvalidHostEvent;
                     if (std.mem.eql(u8, name, "onAccessibilityAction")) {
                         const surface = native orelse return error.OffscreenRequired;
+                        if (!eng.core.getNode(target).?.actions.ax_action and (surface.testSplitter(target, null) catch null) != null) {
+                            const payload = try std.json.parseFromSlice(struct { actionName: enum { increment, decrement } }, eng.alloc, data, .{});
+                            defer payload.deinit();
+                            try adjust(eng, surface, target, if (payload.value.actionName == .increment) .increment else .decrement);
+                            try rt.checkCallbacks();
+                            continue;
+                        }
                         if (!surface.performAccessibilityAction(target, data)) return error.MissingAction;
                         try drainSurfaceEvents(eng, surface, runtime);
                         continue;
@@ -421,14 +428,8 @@ pub const Plan = struct {
                 const command = label[sep + 1 ..];
                 const surface = native orelse return error.OffscreenRequired;
                 if (std.meta.stringToEnum(core.resizable.Action, command)) |action| {
-                    _ = try surface.testSplitter(id, action);
-                    const disabled = eng.core.getNode(id).?.interaction.disabled;
-                    if (disabled != (surface.test_splitter == null)) return error.NativeAdjustmentMismatch;
-                    if (surface.test_splitter) |ev| {
-                        if (ev.id != id or ev.action != action) return error.NativeAdjustmentMismatch;
-                        _ = try eng.stepEvent(.{ .splitter = ev });
-                        if (runtime) |rt| try rt.checkCallbacks();
-                    }
+                    try adjust(eng, surface, id, action);
+                    if (runtime) |rt| try rt.checkCallbacks();
                 } else {
                     const value = try surface.testSplitter(id, null);
                     if (!std.mem.eql(u8, command, "check")) {
@@ -1143,6 +1144,16 @@ pub const Plan = struct {
     }
 };
 
+fn adjust(eng: *core.engine.Engine, surface: *macos.MacosBackend, id: ops.NodeId, action: core.resizable.Action) !void {
+    _ = try surface.testSplitter(id, action);
+    const disabled = eng.core.getNode(id).?.interaction.disabled;
+    if (disabled != (surface.test_splitter == null)) return error.NativeAdjustmentMismatch;
+    if (surface.test_splitter) |ev| {
+        if (ev.id != id or ev.action != action) return error.NativeAdjustmentMismatch;
+        _ = try eng.stepEvent(.{ .splitter = ev });
+    }
+}
+
 // Use the same engine events as AppKit. The shared script supplies
 // position in the receiving view, including when its child was hit.
 const ViewEvent = enum {
@@ -1247,6 +1258,7 @@ fn viewField(tree: *const core.Core, surface: *macos.MacosBackend, id: ops.NodeI
     if (eq(u8, name, "role")) {
         const names = [_][]const u8{ "none", "button", "header", "tab", "image", "text", "link", "checkbox", "radio", "group", "switch", "listbox", "option", "region", "navigation", "tree", "treeitem", "menuitemcheckbox", "menuitemradio", "dialog", "alertdialog", "textbox", "tabpanel", "status", "toolbar", "radiogroup", "tablist", "slider", "menu", "menuitem", "combobox", "spinbutton", "alert", "progressbar", "grid", "row", "cell" };
         if (ax.role != 0) return names[ax.role];
+        if ((surface.testSplitter(id, null) catch null) != null) return "adjustable";
         return switch (n.choice) {
             .tabs, .tabs_horizontal, .tabs_vertical => "tablist",
             .tab, .selected_tab => "tab",
