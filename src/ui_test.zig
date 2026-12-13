@@ -1526,6 +1526,11 @@ pub const Plan = struct {
                         if (!std.mem.eql(u8, value, writer.buffered())) return error.StyleMismatch;
                         continue;
                     }
+                    if (std.mem.eql(u8, name, "textTransform")) {
+                        const t = eng.core.getNode(node).?.style.text_transform;
+                        if (!std.mem.eql(u8, value, if (t.active()) @tagName(t) else "none")) return error.StyleMismatch;
+                        continue;
+                    }
                     if (try checkDecoration(name, value, eng.core.getNode(node).?.style.decoration)) continue;
                     if (std.mem.eql(u8, name, "fontStyle")) {
                         const s = eng.core.getNode(node).?.style;
@@ -2447,6 +2452,10 @@ fn checkRun(text: anytype, run: ops.TextRun, name: []const u8, value: []const u8
     const eq = std.mem.eql;
     const f = run.flags;
     if (try checkFeatures(name, value, run.features, run.variant)) return;
+    if (eq(u8, name, "textTransform")) {
+        if (!eq(u8, value, if (run.text_transform.active()) @tagName(run.text_transform) else "none")) return error.StyleMismatch;
+        return;
+    }
     var d = run.decoration;
     d.lines = if (f & 16 != 0) (if (f & 4 != 0) .both else .underline) else if (f & 4 != 0) .strike else .none;
     if (try checkDecoration(name, value, d)) return;

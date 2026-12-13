@@ -145,7 +145,7 @@ typedef struct NshJsStyle {
     float font_size;
     uint8_t has_font_bold;
     uint8_t font_bold;
-    uint8_t italic;
+    uint8_t italic, text_transform;
     NshDecoration decoration;
     uint16_t paragraph_mask;
     uint8_t tracking_em,indent_em;

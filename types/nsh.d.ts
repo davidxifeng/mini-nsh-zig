@@ -828,6 +828,7 @@ declare module "nsh" {
     textOverflow?: "ellipsis" | "clip" | "ellipsis-start" | "ellipsis-middle";
     textDecorationLine?: "none" | "underline" | "line-through" | "underline line-through";
     textDecorationColor?: Style["color"];
+    textTransform?: "none" | "uppercase" | "lowercase" | "capitalize";
     textDecorationStyle?: "solid" | "double" | "dotted" | "dashed" | "wavy";
     textDecorationThickness?: number | "auto" | "from-font";
     textUnderlineOffset?: number | "auto";

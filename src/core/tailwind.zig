@@ -868,6 +868,10 @@ fn applyBaseToken(resolver: Resolver, out: *ParsedClasses, tok: []const u8) void
         out.style.paragraph_mask |= ops.Paragraph.features_bit;
     } else if (@import("font_features.zig").utility(tok, &out.style.paragraph.variant)) {
         out.style.paragraph_mask |= ops.Paragraph.variant_bit;
+    } else if (std.mem.eql(u8, tok, "normal-case")) {
+        out.style.text_transform = .none;
+    } else if (std.mem.eql(u8, tok, "uppercase") or std.mem.eql(u8, tok, "lowercase") or std.mem.eql(u8, tok, "capitalize")) {
+        out.style.text_transform = std.meta.stringToEnum(ops.TextTransform, tok).?;
     } else if (std.mem.eql(u8, tok, "italic") or std.mem.eql(u8, tok, "not-italic")) {
         out.style.italic = tok[0] == 'i';
     } else if (std.mem.cutPrefix(u8, tok, "decoration-")) |v| {

@@ -318,6 +318,12 @@ run_case tests/compat/Windows/Drag.tsx --viewport 320x260 \
   --press-id launch --expect-id pet --expect-drag "id:pet no 210 20" --expect-drag "id:pet yes 15 90" \
   --expect-drag "id:pet no 80 130" --press-id inherit --expect-drag "yes 30 60" --expect-drag "id:pet yes 110 60" \
   --expect-prop "pet-close desktop.windowControl none" --expect-drag "id:pet yes 80 130" --expect-drag "yes 80 130"
+run_case tests/compat/TextCase.tsx --expect-text STRASSE --expect-text 'Hello Wörld-x  Ünd' \
+  --expect-text ος --expect-text SSQuietÜ --expect-text FIXED \
+  --expect-style 'span:"Quiet" textTransform none' --expect-style 'span:"Ü" textTransform uppercase' \
+  --expect-text INHERITEDWord --press-id replace --expect-text MASSE --press-id lower --expect-text maße \
+  --expect-text inheritedWord \
+  --press-id clear --expect-text InheritedWord --expect-text Maße --expect-style 'word textTransform none'
 run_case tests/compat/Decorations.tsx --expect-style 'test textDecorationLine underline line-through' \
   --expect-style 'test textDecorationThickness 2' --expect-style 'test textDecorationStyle wavy' \
   --expect-style 'test textUnderlineOffset 4' --expect-style 'span:"dash" textDecorationColor #0000ffff' \

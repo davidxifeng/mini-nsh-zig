@@ -83,6 +83,7 @@ const Node = struct {
     macos_backdrop: ops.MacBackdrop = .{},
     description_dirty: bool = false,
     text_content: []u8 = &.{},
+    untransformed: ?*@import("inline_text.zig").Source = null,
     text_runs: []ops.TextRun = &.{},
     image: ?*Image = null,
     intrinsic_size: mount.Size = .{ .w = 0, .h = 0 },
@@ -389,6 +390,7 @@ const Node = struct {
         if (self.class_parsed) |*c| alloc.free(c.style.gradients);
         if (self.inline_style) |style| style.freeLayers(alloc);
         alloc.free(self.label);
+        @import("inline_text.zig").Source.restore(alloc, self);
         alloc.free(self.text_runs);
         if (self.text_content.len > 0) alloc.free(self.text_content);
         if (self.image) |image| {
@@ -2047,7 +2049,10 @@ pub const Core = struct {
             };
             const node = &self.slots.items[id].?;
             if (!as_span and style.position == .fixed) try self.addFixed(id);
-            if (src.text) |text| node.text_content = try self.alloc.dupe(u8, text);
+            if (src.text) |text| {
+                node.text_content = try self.alloc.dupe(u8, text);
+                if (tag == .text and style.text_transform.active()) try @import("inline_text.zig").Source.apply(self.alloc, node);
+            }
             if (src.test_id) |name| try self.setTestId(id, name);
             if (as_span) continue;
             try node.children.ensureTotalCapacityPrecise(self.alloc, src.children);
@@ -2083,7 +2088,10 @@ pub const Core = struct {
         if (!in_text and (labelled or node.tag == .text) and out.items.len != 0 and !std.ascii.isWhitespace(out.items[out.items.len - 1]))
             try out.append(self.alloc, ' ');
         if (labelled) return out.appendSlice(self.alloc, node.label);
-        if ((node.tag == .text or node.tag == .span) and node.children.items.len == 0) try out.appendSlice(self.alloc, node.text_content);
+        if (node.children.items.len == 0) {
+            if (node.tag == .text) try out.appendSlice(self.alloc, node.text_content);
+            if (node.tag == .span) try @import("inline_text.zig").appendCase(out, self.alloc, node.text_content, node.style.text_transform);
+        }
         for (node.children.items) |id| {
             const child = self.getNode(id) orelse continue;
             try self.appendDescription(child, in_text or node.tag == .text, include_hidden, out);
@@ -2444,11 +2452,13 @@ pub const Core = struct {
             },
             .set_text => |st| {
                 const node = self.getNodeMut(st.id) orelse return;
-                const changed = !std.mem.eql(u8, node.text_content, st.text);
-                if (!changed and std.mem.eql(u8, std.mem.sliceAsBytes(node.text_runs), std.mem.sliceAsBytes(st.runs))) return;
+                const raw = node.untransformed;
+                const changed = !std.mem.eql(u8, if (raw) |s| s.bytes else node.text_content, st.text);
+                if (!changed and std.mem.eql(u8, std.mem.sliceAsBytes(if (raw) |s| s.runs else node.text_runs), std.mem.sliceAsBytes(st.runs))) return;
+                if (raw != null) @import("inline_text.zig").Source.restore(self.alloc, node);
                 const runs = try self.alloc.dupe(ops.TextRun, st.runs);
-                errdefer self.alloc.free(runs);
                 if (changed) {
+                    errdefer self.alloc.free(runs);
                     const content = try self.alloc.dupe(u8, st.text);
                     self.alloc.free(node.text_content);
                     node.text_content = content;
@@ -2456,6 +2466,7 @@ pub const Core = struct {
                 self.alloc.free(node.text_runs);
                 node.text_runs = runs;
                 if (node.tag == .span) return self.dirtyParagraph(st.id);
+                if (node.style.text_transform.active()) try @import("inline_text.zig").Source.apply(self.alloc, node);
                 node.text_dirty = true;
                 self.taffy.markDirty(node.taffy_id);
                 self.markLayoutDirtyForNode(st.id);
@@ -4131,6 +4142,7 @@ pub const Core = struct {
     fn inheritsChange(child: *const Node, parent: ?*const Node) bool {
         const s = &child.style;
         return (s.direction == null and s.rtl != (parent != null and parent.?.style.rtl)) or
+            (!s.text_mask.transform and s.text_transform != (if (parent) |p| p.style.text_transform else .inherit)) or
             (s.paragraph_mask & ops.Paragraph.indent_bit == 0 and s.paragraph.indent != (if (parent) |p| p.style.paragraph.indent else 0));
     }
 
@@ -4140,6 +4152,8 @@ pub const Core = struct {
         base.gradients = &.{};
         var style = if (inl) |decl| mergeInlineStyle(base, decl) else base;
         style.rtl = style.direction orelse (parent != null and parent.?.style.rtl);
+        style.text_mask.transform = style.text_transform != .inherit;
+        if (!style.text_mask.transform and parent != null) style.text_transform = parent.?.style.text_transform;
         if (style.paragraph.indent != 0) style.paragraph_mask |= ops.Paragraph.indent_bit;
         if (style.paragraph_mask & ops.Paragraph.indent_bit == 0) {
             if (parent) |p| style.paragraph.indent = p.style.paragraph.indent;
@@ -4217,10 +4231,11 @@ pub const Core = struct {
         const node = self.getNodeMut(id) orelse return;
         const previous_rtl = node.style.rtl;
         const previous_indent = node.style.paragraph.indent;
+        const previous_transform = node.style.text_transform;
         try self.applyOneStyle(node, items);
         // Like nsh-core update_direction, stop at unchanged directions
         // and explicit descendants. The usual style edit visits no children.
-        if (previous_rtl != node.style.rtl or previous_indent != node.style.paragraph.indent) {
+        if (previous_rtl != node.style.rtl or previous_indent != node.style.paragraph.indent or previous_transform != node.style.text_transform) {
             for (node.children.items) |child| {
                 const c = self.getNode(child) orelse continue;
                 if (inheritsChange(c, node))
@@ -4293,6 +4308,7 @@ pub const Core = struct {
                 try items.append(self.alloc, .{ .insert = .{ .parent = pid, .child = id, .before = next } });
             }
         }
+        if (old_style.text_transform != merged.text_transform and self.descriptions.count() != 0) self.descriptions_dirty = true;
         if (node.tag == .span) return self.dirtyParagraph(id);
         if (node.tag == .text and node.children.items.len != 0) node.children_dirty = true;
         if (!old_style.layoutEql(merged)) {
@@ -4309,6 +4325,12 @@ pub const Core = struct {
         // independently. A stacking change needs no listener refresh.
         node.visual_dirty = true;
         if (node.tag == .text) {
+            if (node.children.items.len == 0 and old_style.text_transform != merged.text_transform) {
+                try @import("inline_text.zig").Source.apply(self.alloc, node);
+                node.text_dirty = true;
+                self.taffy.markDirty(node.taffy_id);
+                self.markLayoutDirtyForNode(node.id);
+            }
             if (!std.meta.eql(old_style.text_shadow, merged.text_shadow) or !std.meta.eql(old_style.decoration, merged.decoration)) node.text_dirty = true;
             if (old_style.percent_padding != merged.percent_padding or !old_style.contentInsets().eql(merged.contentInsets())) node.text_dirty = true;
             if (!old_style.text_color.eql(merged.text_color) or
@@ -4450,6 +4472,7 @@ fn mergeInlineStyle(base: ops.Style, inl: ops.Style) ops.Style {
     if (inl.text_mask.weight or inl.font_bold != def.font_bold) out.font_bold = inl.font_bold;
     out.text_mask = @bitCast(@as(u8, @bitCast(inl.text_mask)) | @as(u8, @bitCast(base.text_mask)));
     if (inl.italic) |v| out.italic = v;
+    if (inl.text_transform != .inherit) out.text_transform = inl.text_transform;
     out.decoration.merge(inl.decoration);
     out.paragraph.overlay(inl.paragraph, inl.paragraph_mask);
     out.paragraph_mask |= inl.paragraph_mask;

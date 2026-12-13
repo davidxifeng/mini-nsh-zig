@@ -1475,6 +1475,8 @@ static void parse_style_obj(JSContext* ctx, JSValue obj, NshJsStyle* st) {
         if (parse_color(ctx, v, st->text_rgba)) st->has_text_color = 1;
         JS_FreeValue(ctx, v);
     }
+    static const char *const transforms[] = {"none","uppercase","lowercase","capitalize",NULL};
+    if (style_enum(ctx,obj,"textTransform",transforms,&option)) st->text_transform = option + 1;
     static const char *const font_styles[] = {"normal","italic",NULL};
     static const char *const decorations[] = {"none","underline","line-through","underline line-through","line-through underline",NULL};
     static const char *const decoration_patterns[] = {"solid","double","dotted","dashed","wavy",NULL};

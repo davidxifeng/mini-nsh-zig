@@ -84,6 +84,17 @@ pub const Decoration = extern struct {
     }
 };
 
+pub const TextTransform = enum(u8) {
+    inherit,
+    none,
+    uppercase,
+    lowercase,
+    capitalize,
+    pub fn active(self: TextTransform) bool {
+        return self != .none and self != .inherit;
+    }
+};
+
 /// Contiguous UTF-16 ranges. See text_run.h. No pointers or padding.
 pub const TextRun = extern struct {
     end: u32,
@@ -97,7 +108,7 @@ pub const TextRun = extern struct {
     background: [4]f32,
     features: u16 = 0,
     variant: u8 = 0,
-    reserved: u8 = 0,
+    text_transform: TextTransform = .inherit,
     decoration: Decoration = .{},
 };
 
@@ -655,9 +666,11 @@ pub const Style = struct {
         color: bool = false,
         size: bool = false,
         weight: bool = false,
-        rest: u5 = 0,
+        transform: bool = false,
+        rest: u4 = 0,
     } = .{},
     italic: ?bool = null,
+    text_transform: TextTransform = .inherit,
     decoration: Decoration = .{},
     paragraph: Paragraph = .{},
     paragraph_mask: u16 = 0,

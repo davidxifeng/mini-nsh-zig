@@ -898,6 +898,7 @@ const NshJsStyle = extern struct {
     has_font_bold: u8,
     font_bold: u8,
     italic: u8,
+    text_transform: ops.TextTransform,
     decoration: ops.Decoration,
     paragraph_mask: u16,
     tracking_em: u8,
@@ -2161,6 +2162,7 @@ pub const QuickJsRuntime = struct {
         if (js_st.object_fit != 0) style.object_fit = @fromBackingInt(@intCast(js_st.object_fit - 1));
         style.text_mask = .{ .color = js_st.has_text_color != 0, .size = js_st.has_font_size != 0, .weight = js_st.has_font_bold != 0 };
         if (js_st.italic != 0) style.italic = js_st.italic == 2;
+        if (js_st.text_transform != .inherit) style.text_transform = js_st.text_transform;
         style.decoration.merge(js_st.decoration);
         if (js_st.has_text_color != 0) style.text_color = toColor(js_st.text_rgba);
         if (js_st.has_font_size != 0) style.font_size = js_st.font_size;

@@ -15,7 +15,7 @@ typedef struct {
     uint32_t end, flags, link, family;
     float size, line_height, tracking, color[4], background[4];
     uint16_t features;
-    uint8_t variant, reserved;
+    uint8_t variant, text_transform;
     NshDecoration decoration;
 } NshTextRun;
 enum {

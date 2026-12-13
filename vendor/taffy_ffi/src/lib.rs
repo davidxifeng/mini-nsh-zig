@@ -1,4 +1,5 @@
 mod grid;
+mod text_case;
 use std::ffi::c_void;
 use taffy::{
     AlignItems, AlignSelf, AvailableSpace, Dimension, Display, FlexDirection, FlexWrap,
