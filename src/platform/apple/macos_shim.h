@@ -113,6 +113,7 @@ uint8_t macos_test_label(NshMacSurface*, uint32_t node_id, const char* label, si
 uint32_t macos_test_choice(NshMacSurface*, uint32_t node_id, uint8_t key);
 bool macos_test_show_menu(NshMacSurface *s, uint32_t id);
 bool macos_test_accessibility(NshMacSurface*, uint32_t id, const uint8_t*, size_t len);
+int16_t macos_test_window_parts(NshMacSurface*, uint32_t id);
 int8_t macos_test_drag(NshMacSurface*, uint32_t root, float x, float y);
 bool macos_test_file_drag(NshMacSurface *surface, uint32_t id, const uint8_t *json, size_t len);
 bool macos_test_mouse(NshMacSurface *s, uint32_t id, NshTouchEvent event, bool pending);
@@ -137,7 +138,7 @@ void macos_view_set_events(
     uint8_t track_focus,
     uint8_t disabled,
     uint8_t choice,
-    uint8_t window_drag,
+    uint8_t window_parts,
     const NshAccessibility *access,
     const NshChoiceLinks *links
 );

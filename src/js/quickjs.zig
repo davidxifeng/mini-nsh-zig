@@ -1677,8 +1677,8 @@ pub const QuickJsRuntime = struct {
         fromPtr(userdata).core.pushOp(.{ .set_selectable = .{ .id = id, .enabled = value } }) catch {};
     }
 
-    export fn nsh_window_drag(userdata: ?*anyopaque, id: u32, value: i8) void {
-        fromPtr(userdata).core.pushOp(.{ .set_window_drag = .{ .id = id, .enabled = if (value < 0) null else value != 0 } }) catch {};
+    export fn nsh_window_parts(userdata: ?*anyopaque, id: u32, parts: u8) void {
+        fromPtr(userdata).core.pushOp(.{ .set_window_parts = .{ .id = id, .parts = @bitCast(parts) } }) catch {};
     }
 
     export fn nsh_choice(userdata: ?*anyopaque, id: u32, value: c_int) void {

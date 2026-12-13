@@ -22,6 +22,11 @@ export fn nsh_transition_sample(track: *transition.Track, now: f64, out: *transi
     out.* = track.sample(now);
 }
 
+export fn nsh_resize_frame(parts: u8, frame: *[4]f64, dx: f64, dy: f64, min_w: f64, min_h: f64, max_w: f64, max_h: f64) void {
+    const window: ops.WindowParts = @bitCast(parts);
+    window.resizeFrame(frame, dx, dy, .{ min_w, min_h }, .{ max_w, max_h });
+}
+
 export fn nsh_zoom_gesture(view: *core.zoom.View, w: f32, h: f32, cw: f32, ch: f32, factor: f32, x: f32, y: f32) void {
     view.gesture(.{ .w = w, .h = h, .cw = cw, .ch = ch }, factor, .{ .x = x, .y = y });
 }
@@ -187,6 +192,7 @@ const macos_c = struct {
     extern fn macos_test_click(surface: *NshMacSurface, root: u32, x: f32, y: f32, outside: *u32, link: *u32, hint: *u32) u32;
     extern fn macos_test_show_menu(surface: *NshMacSurface, id: u32) bool;
     extern fn macos_test_accessibility(surface: *NshMacSurface, id: u32, json: [*]const u8, len: usize) bool;
+    extern fn macos_test_window_parts(surface: *NshMacSurface, id: u32) i16;
     extern fn macos_test_drag(surface: *NshMacSurface, root: u32, x: f32, y: f32) i8;
     extern fn macos_test_hit(surface: *NshMacSurface, root: u32, x: f32, y: f32) u32;
     extern fn macos_test_covered(surface: *NshMacSurface, node: u32) u8;
@@ -217,7 +223,7 @@ const macos_c = struct {
         track_focus: u8,
         disabled: u8,
         choice: u8,
-        window_drag: u8,
+        window_parts: u8,
         access: *const ops.Accessibility,
         links: *const ops.ChoiceLinks,
     ) void;
@@ -777,7 +783,7 @@ pub const MacosBackend = struct {
                             @intFromBool(ev.mask.touch),
                             @intFromBool(ev.mask.hint),
                             @intFromBool(ev.mask.context_menu),
-                            @bitCast(ev.mask.mouse),
+                            @as(u4, @bitCast(ev.mask.mouse)),
                             @intFromBool(ev.mask.file_drop),
                             @bitCast(ev.mask.input),
                             @intFromBool(ev.mask.input_change),
@@ -790,7 +796,7 @@ pub const MacosBackend = struct {
                             @intFromBool(ev.track_focus),
                             @intFromBool(ev.disabled),
                             @backingInt(ev.choice),
-                            @backingInt(ev.mask.window_drag),
+                            @bitCast(ev.mask.window),
                             &ev.access,
                             &ev.links,
                         );
@@ -1091,6 +1097,12 @@ pub const MacosBackend = struct {
 
     pub fn testAccessibility(self: *MacosBackend, id: u32, json: []const u8) bool {
         return macos_c.macos_test_accessibility(self.surface, id, json.ptr, json.len);
+    }
+
+    pub fn testWindowParts(self: *MacosBackend, id: u32) !ops.WindowParts {
+        const value = macos_c.macos_test_window_parts(self.surface, id);
+        if (value < 0) return error.TestTargetMissing;
+        return @bitCast(@as(u8, @intCast(value)));
     }
 
     pub fn testDrag(self: *MacosBackend, root: u32, x: f32, y: f32) ?bool {

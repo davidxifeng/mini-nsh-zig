@@ -66,6 +66,7 @@ pub const Step = union(enum) {
     expect_drag: []const u8,
     click: []const u8,
     click_id: []const u8,
+    expect_prop: []const u8,
     expect_style: []const u8,
     expect_frame: []const u8,
     expect_absent: []const u8,
@@ -127,6 +128,7 @@ pub const Step = union(enum) {
         if (std.mem.eql(u8, arg, "--file-drag")) return .file_drag;
         if (std.mem.eql(u8, arg, "--expect-drag")) return .expect_drag;
         if (std.mem.eql(u8, arg, "--expect-hit")) return .expect_hit;
+        if (std.mem.eql(u8, arg, "--expect-prop")) return .expect_prop;
         if (std.mem.eql(u8, arg, "--expect-style")) return .expect_style;
         if (std.mem.eql(u8, arg, "--expect-frame")) return .expect_frame;
         if (std.mem.eql(u8, arg, "--expect-text")) return .expect_text;
@@ -159,7 +161,7 @@ pub const Plan = struct {
                     const stroke = core.keymap.Stroke.parse(key) catch continue;
                     if (stroke.key == core.keymap.named("tab")) break;
                 }
-                if (step == .zoom_id or step == .file_drag or step == .show_menu_id or step == .expect_accessibility or step == .editor or step == .select_text or step == .expect_desktop or step == .desktop_event or step == .expect_menu or step == .choose_menu or step == .hover or step == .click or step == .click_id or step == .expect_drag or step == .expect_hit or step == .mouse or step == .touch or step == .adjust or step == .answer_alert or step == .await_alert or step == .expect_tab or step == .expect_dialog or step == .expect_layer or step == .sample_gpu) break;
+                if (step == .zoom_id or step == .file_drag or step == .show_menu_id or step == .expect_accessibility or step == .editor or step == .select_text or step == .expect_desktop or step == .desktop_event or step == .expect_menu or step == .choose_menu or step == .hover or step == .click or step == .click_id or step == .expect_drag or step == .expect_hit or step == .mouse or step == .touch or step == .adjust or step == .answer_alert or step == .await_alert or step == .expect_tab or step == .expect_dialog or step == .expect_layer or step == .expect_prop or step == .sample_gpu) break;
             } else return null;
         }
         return try macos.MacosBackend.init(alloc, title, width, height, self.enabled());
@@ -843,6 +845,28 @@ pub const Plan = struct {
                 if (actual != expected) {
                     std.debug.print("[test] expected hit {s} ({d}), got node {d}\n", .{ label, expected, actual });
                     return error.HitMismatch;
+                }
+                continue;
+            }
+            if (step == .expect_prop) {
+                const surface = native orelse return error.OffscreenRequired;
+                const selector, const check = std.mem.cut(u8, label, " ") orelse return error.InvalidPropCheck;
+                const id = try visualTarget(&eng.core, selector);
+                const name, const value = std.mem.cut(u8, check, " ") orelse return error.InvalidPropCheck;
+                const mounted = try surface.testWindowParts(id);
+                const key = std.mem.cutPrefix(u8, name, "desktop.") orelse name;
+                const actual: []const u8 = if (std.mem.eql(u8, key, "windowControl"))
+                    @tagName(mounted.control)
+                else if (std.mem.eql(u8, key, "windowResize"))
+                    @tagName(mounted.resize)
+                else if (std.mem.eql(u8, key, "windowDrag")) switch (mounted.drag) {
+                    .allow => "true",
+                    .prevent => "false",
+                    .inherit => "inherit",
+                } else return error.InvalidPropCheck;
+                if (!std.mem.eql(u8, value, actual)) {
+                    std.debug.print("[test] expected prop {s}, got {s}\n", .{ label, actual });
+                    return error.PropMismatch;
                 }
                 continue;
             }

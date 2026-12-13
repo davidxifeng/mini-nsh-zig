@@ -591,6 +591,47 @@ pub const InputFlags = packed struct(u8) {
     blur_submit: bool = false,
 };
 
+// Shared with NshHostView. Fits in the old drag byte and the six unused
+// bits of EventMask. No new mount item or extra per-view allocation.
+pub const WindowParts = packed struct(u8) {
+    drag: enum(u2) { inherit, prevent, allow } = .inherit,
+    control: enum(u2) { none, minimize, maximize, close } = .none,
+    resize: enum(u4) { none, top, bottom, left, right, topLeft, topRight, bottomLeft, bottomRight } = .none,
+
+    // AppKit screen coordinates grow upwards. Clamp the moving edges
+    // independently, holding their opposite edges fixed at the initial frame.
+    pub fn resizeFrame(self: WindowParts, frame: *[4]f64, dx: f64, dy: f64, min: [2]f64, max: [2]f64) void {
+        const left = self.resize == .left or self.resize == .topLeft or self.resize == .bottomLeft;
+        const bottom = self.resize == .bottom or self.resize == .bottomLeft or self.resize == .bottomRight;
+        if (left or self.resize == .right or self.resize == .topRight or self.resize == .bottomRight) {
+            const w = @max(min[0], @min(max[0], frame[2] + if (left) -dx else dx));
+            if (left) frame[0] += frame[2] - w;
+            frame[2] = w;
+        }
+        if (bottom or self.resize == .top or self.resize == .topLeft or self.resize == .topRight) {
+            const h = @max(min[1], @min(max[1], frame[3] + if (bottom) -dy else dy));
+            if (bottom) frame[1] += frame[3] - h;
+            frame[3] = h;
+        }
+    }
+};
+
+test "window edges clamp from the original frame and preserve opposite corners" {
+    const cases = [_]struct { WindowParts, [4]f64 }{
+        .{ .{ .resize = .bottomLeft }, .{ 30, -10, 80, 130 } },
+        .{ .{ .resize = .topRight }, .{ 10, 20, 130, 80 } },
+        .{ .{ .resize = .right }, .{ 10, 20, 130, 100 } },
+        .{ .{ .resize = .topLeft }, .{ 30, 20, 80, 80 } },
+        .{ .{ .resize = .bottomRight }, .{ 10, -10, 130, 130 } },
+        .{ .{}, .{ 10, 20, 100, 100 } },
+    };
+    for (cases) |c| {
+        var frame = [4]f64{ 10, 20, 100, 100 };
+        c[0].resizeFrame(&frame, 50, -60, .{ 80, 80 }, .{ 130, 130 });
+        try std.testing.expectEqual(c[1], frame);
+    }
+}
+
 pub const EventMask = packed struct(u32) {
     press: bool = false,
     input_change: bool = false,
@@ -603,17 +644,15 @@ pub const EventMask = packed struct(u32) {
     hint: bool = false,
     context_menu: bool = false,
     image_load: bool = false,
-    window_drag: enum(u2) { inherit, prevent, allow } = .inherit,
+    window: WindowParts = .{},
     file_drop: bool = false,
     input: InputFlags = .{},
-    mouse: packed struct(u8) {
+    mouse: packed struct(u4) {
         enter: bool = false,
         move: bool = false,
         leave: bool = false,
         up: bool = false,
-        reserved: u4 = 0,
     } = .{},
-    reserved: u2 = 0,
 
     pub fn eql(a: EventMask, b: EventMask) bool {
         return @as(u32, @bitCast(a)) == @as(u32, @bitCast(b));
@@ -811,7 +850,7 @@ pub const Op = union(enum) {
     request_focus: NodeId,
     set_accessibility: struct { id: NodeId, field: Accessibility.Field, value: u8 },
     set_selectable: struct { id: NodeId, enabled: bool },
-    set_window_drag: struct { id: NodeId, enabled: ?bool },
+    set_window_parts: struct { id: NodeId, parts: WindowParts },
     set_choice: struct { id: NodeId, role: Choice },
     create_template: struct { id: NodeId, template: *Template },
     create: struct { id: NodeId, tag: Tag },

@@ -24,9 +24,10 @@ FOCUS = ("desktop/home-dir-access", "macos/mod-keymap-pass", "macos/mod-keymap-f
          "macos/mod-keymap-for-focus", "macos/mod-keymap-over-focused",
          "macos/base-dialog-focus", "macos/base-sheet-focus")
 INTERACTION = ("macos/base-select-cover", "desktop/tray-click")
-LINKED = PILOT + FOCUS + INTERACTION
+WINDOW_PROPS = ("macos/desktop-props", "desktop/window-props")
+LINKED = PILOT + FOCUS + INTERACTION + WINDOW_PROPS
 LOADERS = ("tsx", "bytecode")
-ASSERTIONS = ("expect", "absent", "frame")
+ASSERTIONS = ("expect", "absent", "frame", "prop")
 
 
 class Unsupported(ValueError):
@@ -59,6 +60,8 @@ def translate(step):
         return "--press-id", value[3:]
     if op == "tap" and value.startswith("text:") and value[5:]:
         return "--press", value[5:]
+    if op == "prop" and re.fullmatch(r"id:\S+ \S+ .+", value):
+        return "--expect-prop", value[3:]
     if op == "frame" and value:
         return "--expect-frame", value
     if op == "touch" and (value == "end" or re.fullmatch(r"start (?:text|id):\S+ -?\d+ -?\d+", value)):

@@ -1734,9 +1734,10 @@ pub const Core = struct {
                 node.selectable = opt.enabled;
                 node.visual_dirty = true;
             },
-            .set_window_drag => |opt| {
+            .set_window_parts => |opt| {
                 const node = self.getNodeMut(opt.id) orelse return;
-                node.event_mask.window_drag = if (opt.enabled) |enabled| if (enabled) .allow else .prevent else .inherit;
+                if (node.event_mask.window == opt.parts) return;
+                node.event_mask.window = opt.parts;
                 node.events_dirty = true;
             },
             .set_choice => |opt| {

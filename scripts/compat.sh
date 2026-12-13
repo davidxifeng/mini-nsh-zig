@@ -213,11 +213,14 @@ run_case tests/compat/Accessibility.tsx --viewport 360x320 \
   --press-id trigger --expect-accessibility 'hint {"hidden":false}' --expect-accessibility 'row {"enabled":true}'
 run_case tests/compat/Windows/Drag.tsx --viewport 320x260 \
   --expect-drag "no 30 20" --expect-drag "no 110 20" --expect-drag "yes 210 20" --expect-drag "no 210 60" \
+  --expect-prop "main-close desktop.windowControl close" --expect-prop "main-corner desktop.windowResize topLeft" \
+  --expect-accessibility 'main-close {"role":"AXButton"}' --expect-drag "no 110 60" \
   --expect-drag "yes 15 90" --expect-drag "yes 80 90" --expect-drag "no 80 130" \
   --expect-drag "no 150 120" --expect-drag "no 210 95" --expect-drag "no 270 120" \
   --click "110 20" --click "270 120" --expect-text "Clicks 2" \
   --press-id launch --expect-id pet --expect-drag "id:pet no 210 20" --expect-drag "id:pet yes 15 90" \
-  --expect-drag "id:pet no 80 130" --press-id inherit --expect-drag "id:pet yes 80 130" --expect-drag "yes 80 130"
+  --expect-drag "id:pet no 80 130" --press-id inherit --expect-drag "yes 30 60" --expect-drag "id:pet yes 110 60" \
+  --expect-prop "pet-close desktop.windowControl none" --expect-drag "id:pet yes 80 130" --expect-drag "yes 80 130"
 run_case tests/compat/TextLines.tsx --viewport 360x310 --expect-frame 'title 0 0 112 20' \
   --expect-accessibility 'title {"role":"AXStaticText","label":"長いファイル名 😀 这是很长的文件名 with an extension.md"}' \
   --expect-frame 'plain 0 20 112 22' --expect-frame 'reset 0 42 112 48' --press-id align \

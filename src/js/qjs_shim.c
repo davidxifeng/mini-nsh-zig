@@ -1542,7 +1542,7 @@ static void apply_accessibility_state(JSContext *ctx,NshQjsRuntime *rt,uint32_t 
 }
 
 extern void nsh_selectable(void *, uint32_t, bool);
-extern void nsh_window_drag(void *, uint32_t, int8_t);
+extern void nsh_window_parts(void *, uint32_t, uint8_t);
 extern void nsh_list_alignment(void *, uint32_t, bool);
 extern void nsh_list_follow(void *, uint32_t, float, bool);
 extern void nsh_list_content(void *, uint32_t, const NshJsStyle *, const char *, size_t);
@@ -1592,10 +1592,19 @@ static void apply_rt_prop(JSContext* ctx, NshQjsRuntime* rt, uint32_t id, const 
     } else if (!strcmp(name, "selectable")) {
         nsh_selectable(rt->userdata,id,JS_ToBool(ctx,val) > 0);
     } else if (!strcmp(name, "desktop")) {
-        JSValue drag = JS_IsObject(val) ? JS_GetPropertyStr(ctx,val,"windowDrag") : JS_UNDEFINED;
-        if (JS_IsException(drag)) report_callback_error(ctx,"windowDrag");
-        else nsh_window_drag(rt->userdata,id,JS_IsBool(drag) ? JS_ToBool(ctx,drag) : -1);
-        JS_FreeValue(ctx,drag);
+        static const char *const controls[] = {"none","minimize","maximize","close",NULL};
+        static const char *const edges[] = {"none","top","bottom","left","right",
+                                            "topLeft","topRight","bottomLeft","bottomRight",NULL};
+        uint8_t drag = 0, control = 0, edge = 0;
+        if (JS_IsObject(val)) {
+            JSValue value = JS_GetPropertyStr(ctx,val,"windowDrag");
+            if (JS_IsException(value)) report_callback_error(ctx,"windowDrag");
+            if (JS_IsBool(value)) drag = JS_ToBool(ctx,value) ? 2 : 1;
+            JS_FreeValue(ctx,value);
+            style_enum(ctx,val,"windowControl",controls,&control);
+            style_enum(ctx,val,"windowResize",edges,&edge);
+        }
+        nsh_window_parts(rt->userdata,id,drag | (control << 2) | (edge << 4));
     } else if (!strcmp(name, "__choice") && JS_IsNumber(val)) {
         int32_t role;
         if (!JS_ToInt32(ctx, &role, val)) nsh_choice(rt->userdata, id, role);

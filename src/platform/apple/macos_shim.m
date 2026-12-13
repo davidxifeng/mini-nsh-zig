@@ -91,7 +91,7 @@ static NSDictionary<NSString *, Class> *componentClasses;
 @property (nonatomic, assign) BOOL trackActive;
 @property (nonatomic, assign) BOOL trackFocus;
 @property (nonatomic, assign) BOOL disabled;
-@property (nonatomic, assign) uint8_t choice, windowDrag, axRole;
+@property (nonatomic, assign) uint8_t choice, windowParts, axRole;
 @property (nonatomic) NshAccessibility access;
 @property (nonatomic,strong) NshOutlineLayer *outlineLayer;
 @property (nonatomic,strong) NshBorderLayer *borderLayer;
@@ -545,6 +545,7 @@ static NSDictionary *alert_json(const uint8_t *bytes, size_t len);
 - (BOOL)accessibilityPerformPress {
     BOOL menuItem = ((self.choice >= 13 && self.choice <= 17) || (self.choice >= 22 && self.choice <= 24)) && !self.disabled;
     if (self.disabled || self.access.state & NshAxDisabled) return NO;
+    if (window_control(self)) return perform_window_control(self, 0);
     BOOL button = self.listenPress;
     if (self.isSliderThumb || (!button && !menuItem && !self.acceptsFirstResponder) || !self.surfacePtr || self.surfacePtr->offscreen || !self.surfacePtr->on_press) return NO;
     self.surfacePtr->on_press(self.surfacePtr->userdata, self.nodeId);
@@ -2017,14 +2018,14 @@ void macos_view_set_events(
     uint8_t track_focus,
     uint8_t disabled,
     uint8_t choice,
-    uint8_t window_drag,
+    uint8_t window_parts,
     const NshAccessibility *access,
     const NshChoiceLinks *links
 ) {
     if (!surface) return;
     NshHostView* v = surface->views[@(node_id)];
     if (!v) return;
-    v.windowDrag = window_drag;
+    v.windowParts = window_parts;
     v.listenPress = (listen_press != 0);
     v.listenContext = listen_context != 0;
     if (v.listenMouse != listen_mouse) {

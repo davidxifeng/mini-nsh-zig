@@ -685,7 +685,11 @@ declare module "nsh" {
 
   export interface ViewProps extends CommonProps {
     selectable?: boolean;
-    desktop?: {windowDrag?:boolean};
+    desktop?: {
+      windowDrag?: boolean;
+      windowControl?: "minimize" | "maximize" | "close";
+      windowResize?: "top" | "bottom" | "left" | "right" | "topLeft" | "topRight" | "bottomLeft" | "bottomRight";
+    };
     children?: JSX.Element | (() => JSX.Element);
   }
   export interface CanvasSize { width: number; height: number }

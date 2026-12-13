@@ -97,7 +97,7 @@ static void apply_access(NshHostView *v,NshAccessibility access) {
     if (!role && v.tagKind == 1 && !v.richView) role = NshAxText;
     if (!role && v.tagKind == 4 && v.accessibilityLabel.length) role = NshAxImage;
     if (!role && access.accessible != 2) {
-        if (v.listenPress) role = NshAxButton;
+        if (v.listenPress || window_control(v)) role = NshAxButton;
         else if (access.accessible == 1 || v.listenContext) role = NshAxGroup;
     }
     if (!role && !old.role && !old.state && !access.state && !old.hidden && !access.hidden && !v.axRole) return;

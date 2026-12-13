@@ -186,15 +186,50 @@ uint32_t macos_test_click(NshMacSurface *s,uint32_t id,float x,float y,uint32_t 
     return 0;
 }
 
+// WindowParts is packed by the JS bridge and diffed with the event mask.
+static uint8_t window_control(NshHostView *v) { return (v.windowParts >> 2) & 3; }
+static uint8_t resize_edge(NshHostView *v) { return v.windowParts >> 4; }
+
+int16_t macos_test_window_parts(NshMacSurface *s, uint32_t id) {
+    NshHostView *v = s && s->offscreen ? s->views[@(id)] : nil;
+    return v.window && !v.window.visible && !v.window.keyWindow ? v.windowParts : -1;
+}
+
+static BOOL perform_window_control(NshHostView *view, NSEventModifierFlags mods) {
+    NSWindow *w = view.window;
+    if (!w || !view.surfacePtr || view.surfacePtr->offscreen || view.disabled ||
+        (view.access.state & NshAxDisabled) || w.attachedSheet || view.isHiddenOrHasHiddenAncestor) return NO;
+    switch (window_control(view)) {
+        case 1: [w miniaturize:nil]; break;
+        case 2:
+            if ((mods & NSEventModifierFlagOption) || (w.collectionBehavior & NSWindowCollectionBehaviorFullScreenNone))
+                [w zoom:nil];
+            else [w toggleFullScreen:nil];
+            break;
+        case 3:
+            // A custom bar may have no standard close button. Respect the
+            // same delegate veto and closeOnPress callback as a system press.
+            if (![w.delegate respondsToSelector:@selector(windowShouldClose:)] ||
+                [w.delegate windowShouldClose:w]) [w close];
+            break;
+        default: return NO;
+    }
+    return YES;
+}
+
 // A drag can start on any descendant of a marked region. Resolve only
 // the hit path. A nearer control owns the press, including inside a bar.
-static BOOL window_drag(NshHostView *root, NshHostView *hit, NSPoint page) {
+static BOOL window_drag(NshHostView *root, NshHostView *hit, NSPoint page, NshHostView **part) {
     if (!hit || root.activeDialog || root.surfacePtr->errorOverlay) return NO;
     for (NSView *v = hit; v; v = v.superview) {
         if (![v isKindOfClass:NshHostView.class]) continue;
         NshHostView *host = (NshHostView *)v;
         if (host.textField || host.editor || host.richView || host.slider || host.splitterAxis) return NO;
-        if (host.windowDrag) return host.windowDrag == 2;
+        if (window_control(host) || resize_edge(host)) {
+            if (part && !host.disabled && !(host.access.state & NshAxDisabled)) *part = host;
+            return NO;
+        }
+        if (host.windowParts & 3) return (host.windowParts & 3) == 2;
         if (host.listenPress || host.listenTouch || host.tagKind == 10) return NO;
         if (host == root) break;
     }
@@ -205,7 +240,7 @@ int8_t macos_test_drag(NshMacSurface *s,uint32_t id,float x,float y) {
     NshHostView *root = test_root(s,id);
     NSPoint p = NSMakePoint(x,y);
     if (!root || !NSPointInRect(p,root.bounds)) return -1;
-    return window_drag(root,host_at_root(s,root,p),p);
+    return window_drag(root,host_at_root(s,root,p),p,NULL);
 }
 
 @interface NshWindowPress : NSObject
@@ -213,6 +248,8 @@ int8_t macos_test_drag(NshMacSurface *s,uint32_t id,float x,float y) {
 @property(nonatomic,strong) NSEvent *down;
 @property(nonatomic) NSPoint page, screen, origin;
 @property(nonatomic) BOOL following;
+@property(nonatomic) uint8_t parts;
+@property(nonatomic) NSRect frame;
 @end
 @implementation NshWindowPress
 @end
@@ -224,7 +261,19 @@ static BOOL route_window_drag(NshMacSurface *s, NshHostView *root, NSEvent *even
     if (event.type == NSEventTypeLeftMouseDown) {
         root.windowPress = nil;
         NshHostView *hit = host_at_root(s,root,page);
-        if (!window_drag(root,hit,page)) return NO;
+        NshHostView *part = nil;
+        if (!window_drag(root,hit,page,&part)) {
+            if (!part) return NO;
+            NshWindowPress *press = [NshWindowPress new];
+            press.hit = part;
+            press.parts = part.windowParts;
+            root.windowPress = press;
+            if (window_control(part)) return NO; // also deliver pressed state to the app
+            cancel_touch(s,nil);
+            press.screen = NSEvent.mouseLocation;
+            press.frame = window.frame;
+            return YES;
+        }
         cancel_touch(s,nil);
         if (event.clickCount == 2) {
             NSString *action = [NSUserDefaults.standardUserDefaults stringForKey:@"AppleActionOnDoubleClick"];
@@ -241,12 +290,35 @@ static BOOL route_window_drag(NshMacSurface *s, NshHostView *root, NSEvent *even
     }
     NshWindowPress *press = root.windowPress;
     if (!press) return NO;
+    if (press.parts) {
+        NshHostView *part = press.hit;
+        BOOL control = (press.parts & 12) != 0;
+        if (!part || part.window != window || part.windowParts != press.parts || root.activeDialog ||
+            s->errorOverlay || part.disabled || (part.access.state & NshAxDisabled)) {
+            root.windowPress = nil;
+            return !control;
+        }
+        if (event.type == NSEventTypeLeftMouseUp) {
+            root.windowPress = nil;
+            if (control && [host_at_root(s,root,page) isDescendantOf:part])
+                perform_window_control(part,event.modifierFlags);
+        } else if (!control && event.type == NSEventTypeLeftMouseDragged) {
+            NSPoint mouse = NSEvent.mouseLocation;
+            extern void nsh_resize_frame(uint8_t,double *,double,double,double,double,double,double);
+            double bounds[] = {NSMinX(press.frame),NSMinY(press.frame),NSWidth(press.frame),NSHeight(press.frame)};
+            nsh_resize_frame(press.parts,bounds,mouse.x-press.screen.x,mouse.y-press.screen.y,
+                             window.minSize.width,window.minSize.height,window.maxSize.width,window.maxSize.height);
+            NSRect frame = NSMakeRect(bounds[0],bounds[1],bounds[2],bounds[3]);
+            if (!NSEqualRects(frame,window.frame)) [window setFrame:frame display:YES];
+        }
+        return !control;
+    }
     BOOL close = hypot(page.x-press.page.x,page.y-press.page.y) < 3;
     if (event.type == NSEventTypeLeftMouseUp) {
         root.windowPress = nil;
         // A stationary click still belongs to the originally pressed view.
         NshHostView *hit = press.hit;
-        if (!press.following && close && hit && host_at_root(s,root,press.page) == hit && window_drag(root,hit,press.page)) {
+        if (!press.following && close && hit && host_at_root(s,root,press.page) == hit && window_drag(root,hit,press.page,NULL)) {
             NshTouchEvent e = {.phase=NshTouchStart,.page_x=press.page.x,.page_y=press.page.y,
                 .timestamp=press.down.timestamp*1000,.mods=modifier_bits(press.down.modifierFlags)};
             if (sample_touch(s,root,&e)) {
