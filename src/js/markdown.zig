@@ -361,8 +361,10 @@ pub const Document = struct {
     fn content(d: *Document, v: View, marker: ?Alert) Error!void {
         try d.push("content", true);
         defer d.pop();
-        if (marker) |m| try d.text(m.rest);
-        try d.inlines(v, if (marker) |m| m.start else 0);
+        var pending = Pending{};
+        if (marker) |m| try pending.add(d, m.rest);
+        try d.inlines(v, if (marker) |m| m.start else 0, &pending);
+        try pending.flush(d);
     }
     pub fn textNode(d: *Document, s: Str) Error!void {
         if (!d.in_link and d.ext.patterns.len != 0 and s.len != 0) return d.ext.split(d, s);
@@ -386,19 +388,49 @@ pub const Document = struct {
             }
         }
     }
-    fn inlines(d: *Document, parent: View, start: usize) Error!void {
+    // Disabling a link splices its contents into the surrounding paragraph.
+    // Borrow the first fragment. Only allocate when another piece joins it.
+    const Pending = struct {
+        first: Str = "",
+        joined: std.ArrayList(u8) = .empty,
+        fn add(p: *Pending, d: *Document, s: Str) Error!void {
+            if (s.len == 0) return;
+            if (p.first.len == 0) {
+                p.first = s;
+                return;
+            }
+            if (p.joined.items.len == 0) try p.joined.appendSlice(d.a, p.first);
+            try p.joined.appendSlice(d.a, s);
+        }
+        fn flush(p: *Pending, d: *Document) Error!void {
+            if (p.first.len == 0) return;
+            try d.text(if (p.joined.items.len == 0) p.first else p.joined.items);
+            p.first = "";
+            p.joined.clearRetainingCapacity();
+        }
+    };
+    fn inlines(d: *Document, parent: View, start: usize, pending: *Pending) Error!void {
         var i = start;
         var budget = parent.count * 2;
         while (i < parent.count) : (i += 1) {
             const v = parent.child(i);
             const s = v.text.slice();
+            if (v.kind == .text or (v.kind == .html and html.recognized(d, s) == null)) {
+                try pending.add(d, s);
+                continue;
+            }
+            if (d.flags & 32 == 0 and (v.kind == .image or v.kind == .imageRef)) {
+                try pending.add(d, v.extra.slice());
+                continue;
+            }
+            if (d.flags & 16 == 0 and (v.kind == .link or v.kind == .linkRef)) {
+                try d.inlines(v, 0, pending);
+                continue;
+            }
+            try pending.flush(d);
             switch (v.kind) {
-                .text => try d.text(s),
                 .html => {
-                    const name = html.recognized(d, s) orelse {
-                        try d.text(s);
-                        continue;
-                    };
+                    const name = html.recognized(d, s).?;
                     const single = std.mem.endsWith(u8, s, "/>") or std.mem.eql(u8, name, "img") or std.mem.eql(u8, name, "br");
                     if (single) {
                         try html.fragment(d, s, true);
@@ -438,14 +470,6 @@ pub const Document = struct {
                 },
                 .link, .image, .linkRef, .imageRef => {
                     const image = v.kind == .image or v.kind == .imageRef;
-                    if (image and d.flags & 32 == 0) {
-                        try d.textNode(v.extra.slice());
-                        continue;
-                    }
-                    if (!image and d.flags & 16 == 0) {
-                        try d.inlines(v, 0);
-                        continue;
-                    }
                     const ref = v.kind == .imageRef or v.kind == .linkRef;
                     const target = if (ref) d.definitions.get(s) orelse return error.InvalidDocument else v;
                     try d.object(if (image) "image" else "link");

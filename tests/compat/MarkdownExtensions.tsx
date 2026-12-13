@@ -38,4 +38,7 @@ const row=TextView.parse("Hi <callout>@李</callout>!",{},tags).blocks[0];
 if(row.type!=="paragraph" || row.content[1].type!=="custom" || row.content[1].content?.[0]?.type!=="custom"
   || TextView.plainText(TextView.parse("<p>Raw</p>",{html:false}))!=="<p>Raw</p>"
   || TextView.plainText(TextView.parse("<US tech> up"))!=="<US tech> up") throw Error(JSON.stringify(row));
+const flat=TextView.parse("[a**b**c](url) ![alt](x)",{links:false,images:false}).blocks[0];
+if(flat.type!=="paragraph" || flat.content.length!==3 || flat.content[1].type!=="strong" ||
+    flat.content[2].type!=="text" || flat.content[2].text!=="c alt") throw Error(JSON.stringify(flat));
 mount(()=><Text>{hits.join(" ")}</Text>);
