@@ -1007,13 +1007,20 @@ declare module "nsh" {
     tooLarge: UnreadFile[];
     uris: string[];
   }
-  export interface IOSInputProps { inputAccessoryViewID?: string }
+  export type AutoComplete = "off" | "username" | "password" | "current-password" | "new-password" | "one-time-code" | "sms-otp" | "email" | "tel" | "name" | "given-name" | "family-name" | "additional-name" | "nickname" | "organization" | "street-address" | "address-line1" | "address-line2" | "address-level1" | "address-level2" | "postal-code" | "country" | "cc-number" | "cc-exp" | "cc-csc" | "cc-name" | "url" | "birthdate-full";
+  export type TextContentType = "none" | "username" | "password" | "newPassword" | "oneTimeCode" | "emailAddress" | "telephoneNumber" | "name" | "givenName" | "middleName" | "familyName" | "nickname" | "organizationName" | "fullStreetAddress" | "streetAddressLine1" | "streetAddressLine2" | "addressCity" | "addressState" | "postalCode" | "countryName" | "creditCardNumber" | "creditCardExpiration" | "creditCardSecurityCode" | "creditCardName" | "URL" | "birthdate";
+  export interface IOSInputProps { inputAccessoryViewID?: string; textContentType?: TextContentType }
   export interface CaretEvent { bounds: Measurement["bounds"]; pageBounds: Measurement["bounds"] }
   export interface InputProps extends CommonProps<InputStyle, InputRef> {
     onKeyPress?: (event:{key:string})=>void;
     onSelectionChange?: (event:{start:number;end:number})=>void;
     onCaretMove?: (event:CaretEvent)=>void;
     ios?: IOSInputProps;
+    masked?:boolean;
+    caret?:boolean;
+    selectTextOnFocus?:boolean;
+    selectedRange?:{ start:number; end:number };
+    autoComplete?: AutoComplete;
     scrollbar?: boolean | import("nsh/base").ScrollbarTheme;
     multiline?: boolean;
     autoCorrect?: boolean;

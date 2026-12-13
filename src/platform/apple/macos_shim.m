@@ -563,6 +563,50 @@ static NSDictionary *alert_json(const uint8_t *bytes, size_t len);
 #include "input_field.inc"
 #include "accessibility.inc"
 
+void macos_input_options(NshMacSurface *s,uint32_t node,uint8_t flags,uint32_t start,uint32_t end) {
+    NshHostView *host=s->views[@(node)];
+    NSTextField *field=host.textField;
+    if (!field) return;
+    BOOL secure=(flags & InputMasked)!=0;
+    NshInputCell *cell=(NshInputCell *)field.cell;
+    BOOL focused=NO;
+    if ([field isKindOfClass:NSSecureTextField.class]!=secure) {
+        // Only a change of security mode needs a new field. Never substitute
+        // our general-purpose field editor into an NSSecureTextField.
+        NSText *editor=field.currentEditor;
+        focused=editor && !s->offscreen && field.window.isKeyWindow;
+        NSString *text=[(editor.string ?: field.stringValue) copy];
+        if (editor) [field abortEditing];
+        NSTextField *replacement=secure ? [[NshSecureField alloc] initWithFrame:field.frame] :
+                                          [[NshInputField alloc] initWithFrame:field.frame];
+        replacement.font=field.font;
+        replacement.textColor=field.textColor;
+        replacement.autoresizingMask=field.autoresizingMask;
+        replacement.bordered=NO;
+        replacement.drawsBackground=NO;
+        replacement.focusRingType=NSFocusRingTypeNone;
+        replacement.hidden=field.hidden;
+        replacement.enabled=field.enabled;
+        replacement.editable=field.editable;
+        replacement.selectable=field.selectable;
+        replacement.stringValue=text;
+        replacement.placeholderString=field.placeholderString;
+        replacement.accessibilityLabel=field.accessibilityLabel;
+        replacement.accessibilityHelp=field.accessibilityHelp;
+        replacement.delegate=host;
+        ((NshInputField *)replacement).invalid=((NshInputField *)field).invalid;
+        [(NshInputCell *)replacement.cell setPadding:cell.padding];
+        field.delegate=nil;
+        [host replaceSubview:field with:replacement];
+        host.textField=field=replacement;
+        cell=(NshInputCell *)field.cell;
+    }
+    cell.options=flags;
+    cell.requested=NSMakeRange(MIN(start,end),MAX(start,end)-MIN(start,end));
+    if (focused && field.enabled) [field.window makeFirstResponder:field];
+    apply_input_range(host,host.inputArea ?: (NSTextView *)field.currentEditor,NO);
+}
+
 @implementation NshHostView
 - (NSArray *)accessibilityChildren {
     if (self.access.hidden) return @[];
@@ -900,7 +944,7 @@ static NSDictionary *alert_json(const uint8_t *bytes, size_t len);
     return [self control:self.textField textView:editor doCommandBySelector:command];
 }
 - (void)controlTextDidBeginEditing:(NSNotification*)obj {
-    (void)obj;
+    if (obj) apply_input_range(self,(NSTextView *)self.textField.currentEditor,YES);
     if (self.trackFocus && self.surfacePtr && self.surfacePtr->on_focus) {
         self.surfacePtr->on_focus(self.surfacePtr->userdata, self.nodeId, 1);
     }
@@ -2704,6 +2748,7 @@ void macos_view_set_input_value(NshMacSurface* surface, uint32_t node_id, const 
         editor.string = s;
         v.updatingInputFromCore = NO;
     }
+    if (editor && ([(NshInputCell *)v.textField.cell options]&InputSelectedRange)) apply_input_range(v,editor,NO);
     queue_input_layout(v);
     if (![v.textField.stringValue isEqualToString:s]) {
         v.updatingInputFromCore = YES;

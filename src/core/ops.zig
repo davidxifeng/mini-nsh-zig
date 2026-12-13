@@ -1100,7 +1100,9 @@ pub const KeyCapture = struct {
     strokes: []const u16,
 };
 
+pub const input = @import("input.zig");
 pub const Op = union(enum) {
+    input_config: input.Update,
     key_capture: KeyCapture,
     scroll_config: @import("scroll.zig").Update,
     zoom: @import("zoom.zig").Command,

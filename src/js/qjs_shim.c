@@ -2227,8 +2227,20 @@ static void apply_rt_prop(JSContext* ctx, NshQjsRuntime* rt, uint32_t id, const 
         rt->cbs.set_disabled(rt->userdata, id, b > 0 ? 1 : 0);
     } else if (strcmp(name, "autoFocus") == 0) {
         rt->cbs.listen(rt->userdata, id, 5, JS_ToBool(ctx, val) > 0);
-    } else if (strcmp(name, "submitBehavior") == 0) {
+    } else if (!strcmp(name,"keyboardType") || !strcmp(name,"returnKeyType") || !strcmp(name,"autoCapitalize") ||
+               !strcmp(name,"autoComplete") || !strcmp(name,"masked") || !strcmp(name,"selectTextOnFocus") ||
+               !strcmp(name,"caret") || !strcmp(name,"selectedRange") || !strcmp(name,"submitBehavior")) {
+        extern bool nsh_input_config(void *,uint32_t,const char *,const char *,bool,uint32_t,uint32_t);
+        bool flag=JS_IsBool(val) ? JS_ToBool(ctx,val)>0 : !strcmp(name,"caret");
+        uint32_t start=0,end=0;
+        if (!strcmp(name,"selectedRange") && JS_IsObject(val)) {
+            JSValue a=JS_GetPropertyStr(ctx,val,"start"),b=JS_GetPropertyStr(ctx,val,"end");
+            flag=JS_IsNumber(a) && JS_IsNumber(b) && !JS_ToUint32(ctx,&start,a) && !JS_ToUint32(ctx,&end,b);
+            JS_FreeValue(ctx,a); JS_FreeValue(ctx,b);
+        }
         const char *behavior = JS_IsString(val) ? JS_ToCString(ctx, val) : NULL;
+        if (!nsh_input_config(rt->userdata,id,name,behavior,flag,start,end)) JS_ThrowOutOfMemory(ctx);
+        if (strcmp(name,"submitBehavior")) { JS_FreeCString(ctx,behavior); return; }
         rt->cbs.listen(rt->userdata, id, 4, behavior && !strcmp(behavior, "submit"));
         rt->cbs.listen(rt->userdata, id, 19, behavior && !strcmp(behavior, "blurAndSubmit"));
         if (behavior) JS_FreeCString(ctx, behavior);

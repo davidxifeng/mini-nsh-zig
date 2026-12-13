@@ -1177,7 +1177,9 @@ pub const Plan = struct {
                     }
                 }
                 if (step == .expect_no_prop) {
-                    if (std.mem.eql(u8, check, "selectableView") or std.mem.eql(u8, check, "delayLongPress") or std.mem.eql(u8, check, "refreshIndicator") or
+                    if ((eng.core.getNode(id).?.tag == .input and (std.mem.eql(u8, check, "masked") or std.mem.eql(u8, check, "value") or
+                        std.mem.eql(u8, check, "readonly") or std.mem.eql(u8, check, "maxLength") or std.mem.eql(u8, check, "submitBehavior") or std.mem.eql(u8, check, "selectedRange"))) or
+                        std.mem.eql(u8, check, "selectableView") or std.mem.eql(u8, check, "delayLongPress") or std.mem.eql(u8, check, "refreshIndicator") or
                         (eng.core.getNode(id).?.image != null and (std.mem.eql(u8, check, "placeholder") or std.mem.eql(u8, check, "fadeDuration") or std.mem.eql(u8, check, "src"))))
                     {
                         var buf: [128]u8 = undefined;
@@ -1707,7 +1709,24 @@ fn viewField(tree: *const core.Core, surface: *macos.MacosBackend, id: ops.NodeI
     const ax = n.accessibility();
     const eq = std.mem.eql;
     if (eq(u8, name, "tag")) return @tagName(n.tag);
-    if (n.tag == .input and eq(u8, name, "value")) return n.input_value;
+    if (n.tag == .input) {
+        const cfg = if (n.input_config) |c| c.* else ops.input.Config{};
+        const flags = n.event_mask.input;
+        if (eq(u8, name, "value")) return if (n.input_has_value) n.input_value else null;
+        if (eq(u8, name, "readonly")) return if (flags.read_only) "true" else null;
+        if (eq(u8, name, "multiline")) return if (flags.multiline) "true" else null;
+        if (eq(u8, name, "maxLength")) return if (n.input_max_length == 0) null else try std.fmt.bufPrint(buf, "{d}", .{n.input_max_length});
+        if (eq(u8, name, "pasteBehavior")) return if (flags.report_paste) "report" else "insert";
+        if (eq(u8, name, "autoCorrect")) return if (flags.no_correct) "false" else "true";
+        if (std.meta.stringToEnum(ops.input.Field, name)) |field| return switch (field) {
+            inline .keyboardType, .returnKeyType, .autoCapitalize, .autoComplete => |k| @tagName(@field(cfg, @tagName(k))),
+            .submitBehavior => if (cfg.submitBehavior) |s| @tagName(s) else null,
+            .masked => if (cfg.masked) "true" else null,
+            .selectTextOnFocus => if (cfg.selectTextOnFocus) "true" else "false",
+            .caret => if (cfg.caret) "true" else "false",
+            .selectedRange => if (cfg.selectedRange) |r| try std.fmt.bufPrint(buf, "start={d} end={d}", .{ r.start, r.end }) else null,
+        };
+    }
     if (eq(u8, name, "selectableView")) return if (n.selectable) "true" else null;
     if (eq(u8, name, "delayLongPress")) return if (n.press_delay < 0) null else try std.fmt.bufPrint(buf, "{d}", .{n.press_delay});
     if (eq(u8, name, "autoFocus")) return if (n.event_mask.auto_focus) "true" else "false";

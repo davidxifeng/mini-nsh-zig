@@ -1087,6 +1087,9 @@ run_case tests/compat/InputScrollbar.tsx --viewport 320x320 --expect-frame 'labe
   --press-id reset --expect-no-id label:Notes --editor 'notes {"scroller":true}' \
   --press-id install --touch 'start 294 10' --touch end --editor 'notes {"scrollEdge":"top"}' \
   --press-id shrink --expect-style 'label:Notes pointerEvents none'
+run_case tests/compat/InputOptions.tsx --editor 'pass {"secure":true}' --expect-prop "pass autoComplete password" \
+  --editor 'email {"focusOptions":[0,4,true]}' --press-id toggle --editor 'pass {"secure":false}' \
+  --editor 'pass {"expect":"a🦊b","focusOptions":[1,3,false]}' --press-id toggle --editor 'pass {"secure":true}'
 run_case tests/compat/EditingEvents.tsx --editor 'notes {"insert":"a🦊"}' \
   --expect-text 'keys a🦊' --expect-text 'range 3-3' --expect-text 'caret true' \
   --editor 'notes {"return":true}' --expect-text 'keys a🦊Enter' --expect-text 'range 4-4'

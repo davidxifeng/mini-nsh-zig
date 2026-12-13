@@ -275,6 +275,7 @@ const macos_c = struct {
     extern fn macos_test_editor(surface: *NshMacSurface, id: u32, src: [*]const u8, len: usize) bool;
     extern fn macos_view_set_input_value(surface: *NshMacSurface, node_id: u32, text: ?[*]const u8, len: usize) void;
     extern fn macos_view_set_input_placeholder(surface: *NshMacSurface, node_id: u32, text: ?[*]const u8, len: usize) void;
+    extern fn macos_input_options(surface: *NshMacSurface, id: u32, flags: u8, start: u32, end: u32) void;
     extern fn macos_view_set_input_max_length(surface: *NshMacSurface, node_id: u32, max_length: u32) void;
     extern fn macos_view_set_input_style(surface: *NshMacSurface, node_id: u32, r: f32, g: f32, b: f32, a: f32, font_size: f32, bold: bool, mono: bool, family: u32, top: f32, right: f32, bottom: f32, left: f32) void;
     extern fn macos_choice_value(surface: *NshMacSurface, id: u32, text: [*]const u8, len: usize) void;
@@ -1063,6 +1064,7 @@ pub const MacosBackend = struct {
                     .ref_command => has_refs = true,
                     .request_focus => |id| macos_c.macos_request_focus(self.surface, id),
                     .editor => |ed| macos_c.macos_editor_update(self.surface, ed.id, ed.value, ed.data.ptr, ed.data.len),
+                    .input_options => |v| macos_c.macos_input_options(self.surface, v.id, v.flags, v.start, v.end),
                     .input_value => |iv| {
                         const p: ?[*]const u8 = if (iv.value.len > 0) iv.value.ptr else null;
                         macos_c.macos_view_set_input_value(self.surface, iv.id, p, iv.value.len);

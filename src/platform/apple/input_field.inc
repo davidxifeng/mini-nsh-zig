@@ -1,6 +1,22 @@
 // AppKit gives the deepest registered view first refusal. A field editor
 // handles text drags, but Finder URLs over a composer belong to its host.
 static void report_input_size(NshHostView *host);
+enum { InputMasked=1, InputSelectAll=2, InputHideCaret=4, InputSelectedRange=8 };
+@interface NshSecureCell : NSSecureTextFieldCell
+@property(nonatomic) NSEdgeInsets padding;
+@property(nonatomic) NSSize reportedSize;
+@property(nonatomic) uint8_t options;
+@property(nonatomic) NSRange requested;
+@end
+@implementation NshSecureCell
+@end
+@interface NshSecureField : NSSecureTextField
+@property(nonatomic) BOOL invalid;
+@end
+@implementation NshSecureField
++ (Class)cellClass {return NshSecureCell.class;}
+@end
+static void apply_input_range(NshHostView *host,NSTextView *editor,BOOL focus);
 @interface NshFieldEditor : NSTextView
 @property(nonatomic, weak) NshHostView *host;
 @property(nonatomic) BOOL routingDrop;
@@ -81,6 +97,7 @@ static void input_key(NshHostView *v,NSString *text) {
 - (BOOL)becomeFirstResponder {
     if (![super becomeFirstResponder]) return NO;
     if (self.host.inputArea == self) [self.host controlTextDidBeginEditing:nil];
+    apply_input_range(self.host,self,YES);
     return YES;
 }
 - (BOOL)resignFirstResponder {
@@ -217,6 +234,8 @@ static void apply_corrections(NshHostView *host, NSTextView *editor) {
 
 @interface NshInputCell : NSTextFieldCell
 @property(nonatomic, strong) NshFieldEditor *editor;
+@property(nonatomic) uint8_t options;
+@property(nonatomic) NSRange requested;
 @property(nonatomic) NSEdgeInsets padding;
 @property(nonatomic) NSSize reportedSize;
 @end
@@ -228,6 +247,13 @@ static void apply_corrections(NshHostView *host, NSTextView *editor) {
         _editor = [[NshFieldEditor alloc] initWithFrame:NSZeroRect];
         _editor.fieldEditor = YES;
         _editor.richText = NO;
+        // AppKit may query the editor while attaching a replacement field.
+        // An offscreen field never starts editing, so AppKit will not seed it.
+        NshMacSurface *s=((NshHostView *)view.superview).surfacePtr;
+        if(s && s->offscreen){
+            _editor.string=[(NSTextField *)view stringValue];
+            _editor.selectedRange=NSMakeRange(_editor.string.length,0);
+        }
     }
     _editor.host = (NshHostView *)view.superview;
     apply_corrections(_editor.host,_editor);
@@ -237,10 +263,29 @@ static void apply_corrections(NshHostView *host, NSTextView *editor) {
 
 static NshFieldEditor *field_editor(NshHostView *v) {
     if (v.inputArea) return (NshFieldEditor *)v.inputArea;
+    if ([v.textField isKindOfClass:NSSecureTextField.class]) return nil;
     if (v.surfacePtr && v.surfacePtr->offscreen)
         return [(NshInputCell *)v.textField.cell editor];
     NSTextView *editor = (NSTextView *)v.textField.currentEditor;
     return [editor isKindOfClass:NshFieldEditor.class] ? (NshFieldEditor *)editor : nil;
+}
+
+// Both cell classes retain the same sparse editing options. A secure
+// field always keeps AppKit's own editor, including secure keyboard entry.
+static void apply_input_range(NshHostView *host,NSTextView *editor,BOOL focus) {
+    if (!editor || editor.hasMarkedText) return;
+    NshInputCell *cell=(NshInputCell *)host.textField.cell;
+    editor.insertionPointColor=(cell.options & InputHideCaret) ? NSColor.clearColor : NSColor.textColor;
+    if (focus && (cell.options & InputSelectAll)) {
+        [editor selectAll:nil];
+    } else if (cell.options & InputSelectedRange) {
+        NSString *s=editor.string;
+        NSRange range=cell.requested;
+        NSUInteger start=MIN(range.location,s.length),end=MIN(NSMaxRange(range),s.length);
+        if (start && start<s.length && CFStringIsSurrogateLowCharacter([s characterAtIndex:start])) --start;
+        if (end && end<s.length && CFStringIsSurrogateLowCharacter([s characterAtIndex:end])) --end;
+        editor.selectedRange=NSMakeRange(start,end-start);
+    }
 }
 
 static void insert_input_text(NshHostView *host, NSString *text) {
@@ -259,6 +304,10 @@ static void commit_input_composition(NshHostView *host) {
 static BOOL test_input(NshHostView *host, NSDictionary *cmd) {
     if (!test_root(host.surfacePtr,drop_root(host).nodeId)) return NO;
     NSTextField *field = host.textField;
+    if (cmd[@"secure"]) {
+        if (![cmd[@"secure"] isEqual:@([field isKindOfClass:NSSecureTextField.class])] || cmd.count!=1) return NO;
+        return YES;
+    }
     if (![field.cell isKindOfClass:NshInputCell.class]) return NO;
     NshFieldEditor *v = field_editor(host);
     if (!v) {
@@ -270,7 +319,10 @@ static BOOL test_input(NshHostView *host, NSDictionary *cmd) {
     NSRange automatic = NSMakeRange(NSNotFound,0);
     for (NSString *key in cmd) {
         id value = cmd[key];
-        if ([key isEqual:@"multiline"]) {
+        if ([key isEqual:@"focusOptions"]) {
+            apply_input_range(host,v,YES);
+            if (![value isEqual:@[@(v.selectedRange.location),@(NSMaxRange(v.selectedRange)),@(v.insertionPointColor.alphaComponent>0)]]) return NO;
+        } else if ([key isEqual:@"multiline"]) {
             if (![value isEqual:@(v == host.inputArea)]) return NO;
         } else if ([key isEqual:@"scrollEdge"]) {
             NSClipView *clip = v.enclosingScrollView.contentView;

@@ -651,6 +651,13 @@ export fn nsh_keys_source(len: *usize) [*:0]const u8 {
     return source.ptr;
 }
 
+export fn nsh_input_config(userdata: ?*anyopaque, id: u32, name: [*:0]const u8, text: ?[*:0]const u8, flag: bool, start: u32, end: u32) bool {
+    const field = std.meta.stringToEnum(ops.input.Field, std.mem.span(name)) orelse return true;
+    const value = ops.input.Config.parse(field, if (text) |s| std.mem.span(s) else "", flag, start, end);
+    QuickJsRuntime.fromPtr(userdata).core.pushOp(.{ .input_config = .{ .id = id, .field = field, .value = value } }) catch return false;
+    return true;
+}
+
 export fn nsh_key_stroke(text: [*]const u8, len: usize) u16 {
     return @bitCast(core.keymap.Stroke.parse(text[0..len]) catch return 0);
 }

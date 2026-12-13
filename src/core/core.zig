@@ -84,6 +84,9 @@ const Node = struct {
     text_runs: []ops.TextRun = &.{},
     image: ?*Image = null,
     intrinsic_size: mount.Size = .{ .w = 0, .h = 0 },
+    input_config: ?*ops.input.Config = null,
+    input_config_dirty: bool = false,
+    input_has_value: bool = false,
     input_value: []u8 = &.{},
     input_placeholder: []u8 = &.{},
     input_max_length: u32 = 0,
@@ -316,6 +319,7 @@ const Node = struct {
             alloc.free(image.placeholder);
             alloc.destroy(image);
         }
+        if (self.input_config) |config| alloc.destroy(config);
         if (self.input_value.len > 0) alloc.free(self.input_value);
         if (self.input_placeholder.len > 0) alloc.free(self.input_placeholder);
     }
@@ -2399,6 +2403,7 @@ pub const Core = struct {
             },
             .set_input_value => |sv| {
                 const node = self.getNodeMut(sv.id) orelse return;
+                node.input_has_value = true;
                 if (std.mem.eql(u8, node.input_value, sv.value)) return;
                 if (node.input_value.len > 0) self.alloc.free(node.input_value);
                 node.input_value = try self.alloc.dupe(u8, sv.value);
@@ -2419,6 +2424,19 @@ pub const Core = struct {
                 if (node.input_placeholder.len > 0) self.alloc.free(node.input_placeholder);
                 node.input_placeholder = try self.alloc.dupe(u8, sp.text);
                 node.input_placeholder_dirty = true;
+            },
+            .input_config => |update| {
+                const node = self.getNodeMut(update.id) orelse return;
+                if (node.tag != .input) return;
+                if (node.input_config == null) {
+                    if (std.meta.eql(update.value, ops.input.Config{})) return;
+                    node.input_config = try self.alloc.create(ops.input.Config);
+                    node.input_config.?.* = .{};
+                }
+                if (node.input_config.?.set(update)) switch (update.field) {
+                    .masked, .caret, .selectTextOnFocus, .selectedRange => node.input_config_dirty = true,
+                    else => {},
+                };
             },
             .set_input_max_length => |ml| {
                 const node = self.getNodeMut(ml.id) orelse return;
@@ -3681,6 +3699,11 @@ pub const Core = struct {
         }
 
         if (node.tag == .input) {
+            if (node.input_config_dirty) {
+                node.input_config_dirty = false;
+                const cfg = node.input_config.?.*;
+                try items.append(self.alloc, .{ .input_options = .{ .id = id, .flags = cfg.options(), .start = if (cfg.selectedRange) |r| r.start else 0, .end = if (cfg.selectedRange) |r| r.end else 0 } });
+            }
             if (node.input_value_dirty) {
                 node.input_value_dirty = false;
                 const val_dup = try self.alloc.dupe(u8, node.input_value);
