@@ -614,7 +614,7 @@ run_case tests/compat/ShowMenu.tsx --viewport 400x400 \
   --expect-accessibility 'area {"showMenu":true,"element":true}' --expect-accessibility 'enable {"showMenu":false}' \
   --show-menu-id area --expect-text 0/40/20/60 --expect-accessibility 'target {"showMenu":false}' \
   --press-id enable --expect-accessibility 'target {"showMenu":true}' --show-menu-id target \
-  --expect-frame 'parent:parent:text:"First action" 20 84 120 80' --key enter --expect-text selected \
+  --expect-frame 'parent:parent:parent:text:"First action" 20 84 120 80' --key enter --expect-text selected \
   --press-id modal --expect-accessibility 'area {"showMenu":false}' --expect-accessibility 'inside {"showMenu":true}' \
   --show-menu-id inside --expect-text 'Inside action' --key enter --expect-text inside --key escape \
   --expect-accessibility 'area {"showMenu":true}'
@@ -718,6 +718,18 @@ run_case tests/compat/Submenu.tsx --viewport 600x400 --press-id file --press-id 
   --expect-text Copy --click '570 360' --expect-absent Share \
   --expect-text 'start M+triggerPress S+triggerPress D+triggerPress D-pressOutside S-pressOutside M-pressOutside'
 
+run_case tests/compat/MenuScroll.tsx --viewport 400x140 --press-id open \
+  --expect-frame 'parent:parent:branch 5 35 120 100' --expect-frame 'parent:branch 5 5 110 90' \
+  --expect-frame 'mainC 0 54 110 20' --key pagedown --expect-style 'mainC backgroundColor #ff0000ff' \
+  --expect-offset 'mainA 0' --key pagedown --expect-offset 'mainA 72' --expect-style 'mainG backgroundColor #ff0000ff' \
+  --key pageup --expect-style 'mainD backgroundColor #ff0000ff' --key pageup --expect-offset 'mainA 0' \
+  --key end --expect-offset 'branch 204' --key pagedown --expect-offset 'branch 204' \
+  --key right --next-frame --expect-style 'childA backgroundColor #ff0000ff' \
+  --key end --expect-offset 'childA 162' --expect-offset 'branch 204' --key left --expect-offset 'branch 204' \
+  --key a --expect-offset 'branch 0' --resize 400x220 --expect-frame 'parent:branch 5 5 110 110' \
+  --scroll-id 'ancestor:branch 20' --hover 'mainC enter' --expect-offset 'branch 20' --resize 400x140 \
+  --advance-ms 1000 --key l --expect-offset 'branch 182' \
+  --click-id mainL --expect-text 'Picked mainL'
 run_case tests/compat/MenuTypeahead.tsx --press-id menu --key shift+f --key enter --expect-text 'ready File' \
   --key f --key enter --key f --key enter --expect-text 'ready File Folder Find' \
   --press-id change --key f --key enter --expect-text 'ready File Folder Find Folder' \
@@ -1557,11 +1569,11 @@ if [[ -n "${NSH_ROOT:-}" ]]; then
   printf '\nimport {mount} from "nsh"; mount(App);\n' >> "$tmp/base-popups-desktop.tsx"
   run_case "$tmp/base-popups-desktop.tsx" --viewport 390x800 --expect-text StayBody --press Elsewhere \
     --expect-text StayBody --press DeskMenu --expect-text DeskItem \
-    --expect-frame 'parent:parent:text:"DeskItem" 127 5 90 600' --key d --key enter \
+    --expect-frame 'parent:parent:parent:text:"DeskItem" 127 5 90 600' --key d --key enter \
     --expect-text 'Log: chose DeskItem' --expect-absent DeskItem --touch 'context 385 450' \
-    --expect-text DeskCopy --expect-frame 'parent:parent:text:"DeskCopy" 291 453 90 40' \
+    --expect-text DeskCopy --expect-frame 'parent:parent:parent:text:"DeskCopy" 291 453 90 40' \
     --key escape --expect-absent DeskCopy --press ShowAppMenu --expect-text ShownCopy \
-    --expect-frame 'parent:parent:text:"ShownCopy" 200 130 90 40' --key enter --expect-absent ShownCopy \
+    --expect-frame 'parent:parent:parent:text:"ShownCopy" 200 130 90 40' --key enter --expect-absent ShownCopy \
     --hover 'parent:text:"SlowTrigger" enter' --advance-ms 1000 --expect-absent SlowTip \
     --advance-ms 1500 --expect-text SlowTip --expect-text 'Log: tooltip true hover' --expect-text 'Tip: open' \
     --hover 'parent:text:"SlowTrigger" leave' --expect-absent SlowTip --expect-text 'Log: tooltip false hover' \

@@ -1297,6 +1297,7 @@ void macos_view_delete(NshMacSurface* surface, uint32_t node_id) {
 
 static void update_scrollbar_geometry(NshHostView* v, BOOL show_now) {
     if (!v.scrollbarLayer) return;
+    if ([v.superview isKindOfClass:NshHostView.class] && ((NshHostView *)v.superview).choice == 12) return;
     CGFloat viewW = v.bounds.size.width;
     CGFloat viewH = v.bounds.size.height;
     CGFloat contentH = MAX(viewH, v.scrollContentSize.height * (v.scrollContainer->zoom.scale ?: 1));

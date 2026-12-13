@@ -25,6 +25,7 @@ pub const State = struct {
     position: ?Placement = null,
     hidden: bool = false,
     cover_center: ?f32 = null,
+    menu_room: ?f32 = null,
 };
 
 pub fn place(config: Config, anchor: Rect, size: Size, viewport: Size, rtl: bool) Placement {

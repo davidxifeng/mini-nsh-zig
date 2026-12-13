@@ -896,7 +896,8 @@ function menuContent(box,props,state) {
   const choose = () => tree.current.choose(false);
   const options = {when:"always",overFocused:true};
   keymap.bind({down:()=>tree.current.move(1),up:()=>tree.current.move(2),
-    home:()=>tree.current.move(3),end:()=>tree.current.move(4)}, {...options,repeat:true});
+    home:()=>tree.current.move(3),end:()=>tree.current.move(4),
+    pageup:()=>tree.current.move(6),pagedown:()=>tree.current.move(7)}, {...options,repeat:true});
   keymap.bind({enter:choose,right:()=>tree.current.choose(true),
     left:()=>tree.current.parent?.leave(),
     escape:()=>{
@@ -914,8 +915,15 @@ function menuContent(box,props,state) {
   effect(() => {
     if (!state.open()) { stop(); tree.clear(); }
   });
-  content(box,menus.Provider({value:root,get children() { return props.children; }}));
+  menuItems(root,props);
   return root;
+}
+
+function menuItems(level,props) {
+  const port = element("scroll");
+  prop(port,"style",{flexShrink:1,minHeight:0});
+  insert(level.box,port);
+  content(port,menus.Provider({value:level,get children() { return props.children; }}));
 }
 
 function menuLevel(tree,box,open,parent) {
@@ -1030,7 +1038,7 @@ export function Submenu(props) {
       if (menu.child === branch) menu.child = null;
       branch.level = null;
     });
-    content(box,menus.Provider({value:child,get children() { return props.children; }}));
+    menuItems(child,props);
   });
   return trigger;
 }

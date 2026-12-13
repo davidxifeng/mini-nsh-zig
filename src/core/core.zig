@@ -783,6 +783,49 @@ pub const Core = struct {
         }
     }
 
+    fn layoutMenu(self: *Core, node: *const Node, entry: *popup.State, anchor: mount.Rect, viewport: mount.Size, ctx: *MeasureCtx, dirty: bool) bool {
+        // A viewport-sized probe chooses the larger side. Short menus
+        // still prefer the requested side after intrinsic measurement.
+        const room = popup.place(entry.config, anchor, viewport, viewport, false).available.h;
+        var style = node.style;
+        const limit = switch (style.max_height) {
+            .auto => room,
+            .px => |h| h,
+            .percent => |h| h * viewport.h,
+        };
+        const cap = @min(room, limit);
+        if (!dirty) {
+            if (entry.menu_room) |previous| {
+                if (previous == cap) return false;
+                // A moving anchor can change the available height without
+                // changing the size of a menu that already fit completely.
+                if (node.last_frame) |rect| {
+                    if (rect.h < previous and rect.h <= cap) return false;
+                }
+            }
+        }
+        if (style.max_width == .auto) style.max_width = .{ .px = viewport.w };
+        style.max_height = .{ .px = cap };
+        // Keep popup padding and border stationary. Gaps move with the
+        // items, including gaps supplied by popupClass.
+        if (node.children.items.len != 0) {
+            const port = self.getNode(node.children.items[0]).?;
+            if (port.scroll_content_taffy_id) |inner| {
+                self.taffy.setStyle(inner, .{
+                    .flex_grow = 1,
+                    .flex_shrink = 0,
+                    .width = .{ .percent = 1 },
+                    .gap_h = style.gap_h,
+                    .gap_w = style.gap_w,
+                });
+            }
+        }
+        self.taffy.setStyle(node.taffy_id, style);
+        self.taffy.computeLayout(node.taffy_id, viewport.w, viewport.h, ctx, measureNode);
+        entry.menu_room = cap;
+        return true;
+    }
+
     pub fn commit(self: *Core, text_engine: mount.TextEngine) !mount.MountBatch {
         return self.commitWithBinder(text_engine, null, null);
     }
@@ -843,6 +886,9 @@ pub const Core = struct {
                 for (self.slots.items) |*slot| {
                     if (slot.*) |*onode| {
                         if (onode.tag.isOverlay() and onode.parent != null) {
+                            // Menu height depends on the final anchor, which can
+                            // itself be inside another popup. Lay it out below.
+                            if (onode.choice == .menu and self.popups.contains(onode.id)) continue;
                             const viewport = self.viewportOf(onode);
                             var ost = onode.style;
                             if (onode.tag != .popup) {
@@ -994,6 +1040,7 @@ pub const Core = struct {
         // Resolve after the anchor's frame is final, including anchors
         // declared later in the tree. Parents register before nested popups.
         self.popups_scrolled = false;
+        const tree_layout = layout_ran;
         for (self.popups.values()) |*entry| {
             const id = entry.config.id;
             const node = self.getNode(id) orelse continue;
@@ -1003,13 +1050,19 @@ pub const Core = struct {
                 entry.hidden = hidden;
                 try items.append(self.alloc, .{ .hidden = .{ .id = id, .hidden = hidden } });
             }
-            if (hidden) continue;
-            const rect = self.taffy.getLayout(node.taffy_id);
+            if (hidden) {
+                entry.menu_room = null;
+                continue;
+            }
             const anchor: mount.Rect = if (entry.config.point) |at|
                 .{ .x = at[0], .y = at[1] }
             else
                 .{ .x = frame[4], .y = frame[5], .w = frame[2], .h = frame[3] };
-            var result = popup.place(entry.config, anchor, .{ .w = rect.w, .h = rect.h }, self.viewportOf(node), false);
+            const viewport = self.viewportOf(node);
+            const menu_layout = node.choice == .menu and self.layoutMenu(node, entry, anchor, viewport, &mctx, tree_layout);
+            if (menu_layout) layout_ran = true;
+            const rect = self.taffy.getLayout(node.taffy_id);
+            var result = popup.place(entry.config, anchor, .{ .w = rect.w, .h = rect.h }, viewport, false);
             if (entry.config.cover) {
                 // Keep the opening alignment stable as the user scrolls or
                 // filters the menu. The selected row is a mounted child.
@@ -1020,7 +1073,7 @@ pub const Core = struct {
                 }
             }
             const changed = entry.position == null or !std.meta.eql(result, entry.position.?);
-            if (unchanged and !changed) continue;
+            if (unchanged and !changed and !menu_layout) continue;
             entry.position = result;
             try self.emitSubtreeDiffs(id, text_engine, &items, &owned_strings, .{ .x = result.x, .y = result.y, .notify = changed }, true);
         }
@@ -1993,15 +2046,70 @@ pub const Core = struct {
         while (self.getNode(id)) |item| {
             var match = MenuPrefix{ .bytes = prefix };
             const ok = if (item.label.len != 0) match.consume(item.label) else match.visit(self, item);
-            if (ok and match.at == prefix.len) return self.menuMove(group, current, 5, id);
+            if (ok and match.at == prefix.len) return self.menuMove(group, current, 8, id);
             id = item.links.next;
             if (id == start or id == 0) break;
         }
         return self.menuMove(group, current, 0, 0);
     }
 
+    const MenuSpan = struct { port: ops.NodeId, top: f32, bottom: f32, height: f32, offset: f32 };
+
+    fn menuSpan(self: *const Core, id: ops.NodeId) ?MenuSpan {
+        var node = self.getNode(id) orelse return null;
+        const item = node.last_frame orelse return null;
+        var top = item.y;
+        while (node.parent) |parent| {
+            node = self.getNode(parent) orelse return null;
+            if (node.tag.isOverlay()) break;
+            const frame = node.last_frame orelse return null;
+            if (node.tag == .scroll) return .{
+                .port = parent,
+                .top = top,
+                .bottom = top + item.h,
+                .height = frame.h,
+                .offset = node.pending_y orelse node.scroll_y,
+            };
+            top += frame.y;
+        }
+        return null;
+    }
+
+    // Follow enabled siblings only as far as the measured page edge.
+    // A page starts at the next row if it is already outside the port.
+    fn menuPage(self: *const Core, menu: *const Node, current: ops.NodeId, down: bool) ops.NodeId {
+        const edge = if (down) menu.links.last else menu.links.first;
+        if (current == edge) return current;
+        var target = if (down) menu.links.first else menu.links.last;
+        if (self.getNode(current)) |item| target = if (down) item.links.next else item.links.previous;
+        const start = self.menuSpan(target) orelse return target;
+        const visible = start.top >= start.offset - 0.5 and start.bottom <= start.offset + start.height + 0.5;
+        const origin = if (visible) start.offset else if (down) start.top else start.bottom - start.height;
+        while (target != edge) {
+            const item = self.getNode(target) orelse break;
+            const next = if (down) item.links.next else item.links.previous;
+            const span = self.menuSpan(next) orelse break;
+            if (span.port != start.port or span.top < origin - 0.5 or span.bottom > origin + start.height + 0.5) break;
+            target = next;
+        }
+        return target;
+    }
+
+    fn revealMenuItem(self: *Core, id: ops.NodeId) void {
+        const span = self.menuSpan(id) orelse return;
+        const y = if (span.top < span.offset) span.top else if (span.bottom > span.offset + span.height)
+            @min(span.top, span.bottom - span.height)
+        else
+            return;
+        if (y == span.offset) return;
+        self.getNodeMut(span.port).?.pending_y = y;
+        self.interaction_dirty = true;
+    }
+
     // Menu navigation follows the committed order. Moving the highlight
     // dirties only the old and new visuals, with no flex work.
+    // base.js passes 0 to validate, 1..4 for down/up/home/end, 5 for
+    // pointer hover and 6..7 for page up/down. 8 is a prefix match.
     pub fn menuMove(self: *Core, group: ops.NodeId, current: ops.NodeId, action: u32, hover: ops.NodeId) ops.NodeId {
         const menu = self.getNode(group) orelse return 0;
         if (menu.choice != .menu) return 0;
@@ -2014,9 +2122,11 @@ pub const Core = struct {
             2 => if (valid) old.?.links.previous else last,
             3 => first,
             4 => last,
-            5 => if (self.getNode(hover)) |v| (if (first != 0 and v.links.first == first) hover else 0) else 0,
+            6, 7 => self.menuPage(menu, if (valid) current else 0, action == 7),
+            5, 8 => if (self.getNode(hover)) |v| (if (first != 0 and v.links.first == first) hover else 0) else 0,
             else => if (valid) current else 0,
         };
+        if (target != 0 and action != 0 and action != 5) self.revealMenuItem(target);
         if (target != current) {
             if (current != 0) self.setInteractionState(current, null, null, false);
             if (target != 0) self.setInteractionState(target, null, null, true);

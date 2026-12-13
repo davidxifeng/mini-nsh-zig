@@ -3140,6 +3140,16 @@ test "popup anchors resolve after flex layout and track scrolling without anothe
     try testing.expect(!rec.lastBatch().stats.layout_ran);
     try testing.expectEqual(1, rec.lastBatch().items.len);
     try testing.expectEqual(2, rec.lastBatch().items[0].frame.id);
+
+    // The anchor has more room after scrolling. A menu that already
+    // fits should keep the same one-frame-update path as a popover.
+    try tree.pushOp(.{ .set_choice = .{ .id = 2, .role = .menu } });
+    _ = try eng.commitAndSubmit();
+    tree.onScroll(4, 80, 200);
+    _ = try eng.commitAndSubmit();
+    try testing.expectEqual(76, tree.getNode(2).?.last_frame.?.y);
+    try testing.expect(!rec.lastBatch().stats.layout_ran);
+    try testing.expectEqual(1, rec.lastBatch().items.len);
     try tree.pushOp(.{ .delete = .{ .id = 2 } });
     _ = try eng.commitAndSubmit();
     try testing.expectEqual(0, tree.popups.count());
