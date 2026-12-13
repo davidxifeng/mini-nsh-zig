@@ -377,6 +377,8 @@ run_case tests/compat/DynamicChild.tsx --press-id split --press-id tick --expect
   --press-id switch --expect-no-id edit --expect-absent active --expect-text 'disposed/splitedit' \
   --press-id switch --expect-text 'split/0/1' --expect-text tail
 run_case tests/compat/RichSession.tsx --expect-text "rich 12"
+run_case tests/compat/RichRules.tsx --viewport 340x260 --editor 'doc {"insert":"!!"}' --editor 'doc {"expect":"‼"}' \
+  --focus-id doc --key mod+k --expect-text 'Captured Mod-k'
 run_case tests/compat/RichBlocks.tsx --expect-text "blocks passed"
 run_case tests/compat/RichGeometry.tsx --viewport 380x300 --press-id check --expect-text "boxes passed" \
   --editor 'doc {"expect":"B\nA"}' --press-id remove --press-id check --expect-text "detached"

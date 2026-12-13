@@ -75,3 +75,79 @@ function richStructural(session,{type,name,attrs}) {
   }
   return liftRange(list,ordinal,b.ordinal,range.flatMap(i=>i.content),2);
 }
+
+const richPlugin = (key,options={}) => Object.assign(new RichEditorPlugin(key),{options});
+const richKeymap = bindings => richPlugin("keymap",{bindings});
+export {richKeymap as keymap};
+export const baseKeymap = () => richPlugin("baseKeymap",{bindings:{"Mod-a":selectAll()}});
+export const starterKeymap = () => richPlugin("starterKeymap",{bindings:{
+  "Mod-b":toggleMark("bold"),"Mod-i":toggleMark("italic"),"Mod-u":toggleMark("underline"),
+  "Mod-e":toggleMark("code"),"Mod-Shift-s":toggleMark("strike"),"Mod-a":selectAll(),
+  "Mod-z":undo(),"Mod-Shift-z":redo()
+}});
+export const starterKit = () => richPlugin("starterKit",starterKeymap().options);
+export const inputRules = rules => richPlugin("inputRules",{rules});
+export const textRule = (pattern,replacement) => ({rule:"text",pattern,replacement});
+export const markRule = (pattern,name,attrs) => ({rule:"mark",pattern,name,attrs});
+export const wrappingRule = (pattern,name,attrs) => ({rule:"wrapping",pattern,name,attrs});
+export const textblockRule = (pattern,name,attrs) => ({rule:"textblock",pattern,name,attrs});
+export const markdownRules = () => [
+  wrappingRule("^>\\s$","blockquote"),wrappingRule("^[-*+]\\s$","bulletList"),
+  wrappingRule("^1\\.\\s$","orderedList"),
+  ...Array.from({length:6},(_,i)=>textblockRule("^#{"+(i+1)+"}\\s$","heading",{level:i+1})),
+  textblockRule("^\x60\x60\x60$","codeBlock"),markRule("\\*\\*([^*]+)\\*\\*$","bold"),
+  markRule("~~([^~]+)~~$","strike"),markRule("\x60([^\x60]+)\x60$","code"),markRule("\\*([^*]+)\\*$","italic")
+];
+export const typographyRules = () => [
+  textRule('(^|[\\s(])"$',"$1“"),textRule('"$',"”"),textRule("(^|[\\s(])'$","$1‘"),textRule("'$","’"),
+  textRule("\\.\\.\\.$","…"),textRule("--$","—")
+];
+function richTransform(block,tail,rules) {
+  for (const {pattern,rule,name,attrs,replacement} of rules) {
+    const match = pattern.exec(tail.text);
+    if (!match || match.index+match[0].length !== tail.text.length) continue;
+    if (rule === "text" || rule === "mark") {
+      const prefix = tail.text.slice(0,match.index);
+      const s = rule === "text" ? tail.text.replace(pattern,replacement).slice(prefix.length) : match.at(-1);
+      block.content.pop();
+      richAppend(block.content,richTextNode(prefix));
+      richAppend(block.content,richTextNode(s,rule === "text" ? null : [{type:name,...(attrs && {attrs})}]));
+      return {block,delta:s.length-match[0].length};
+    }
+    if (block.type !== "paragraph" || block.content.length !== 1 || match.index) continue;
+    const list = name === "bulletList" || name === "orderedList";
+    const content = rule === "textblock" ? [] : list ? [richContainer("listItem",[{type:"paragraph"}])] : [{type:"paragraph"}];
+    return {block:richContainer(name,content,attrs),delta:(rule === "textblock" ? 0 : list ? 2 : 1)-tail.text.length};
+  }
+}
+function richShortcuts(node,session) {
+  const active = session.plugins.filter(p=>p.options?.bindings || p.keys);
+  if (!active.length) return;
+  const normalize = name => name.toLowerCase().replace(/^arrow/,"").replace(/-/g,"+").split("+").sort().join("+");
+  const commands = new Map();
+  const captures = () => {
+    commands.clear();
+    const keys = [];
+    for (const p of active) {
+      const bindings = p.options?.bindings;
+      const names = bindings ? Object.keys(bindings) : p.capturing ? p.keys : [];
+      for (const name of names) {
+        const k = normalize(name);
+        if (commands.has(k)) continue;
+        keys.push(name.replace(/^Arrow/,"").replace(/-/g,"+"));
+        commands.set(k,bindings ? () => session.isEditable && session.run(bindings[name]) : () => p.handler(name));
+      }
+    }
+    return keys;
+  };
+  bindProp(node,"captureKeys",captures);
+  prop(node,"onKeyDown",e => {
+    if (e.isComposing) return;
+    const mods = e.modifiers, parts = [normalize(e.key)];
+    if (mods.platform) parts.push("mod");
+    if (mods.alt) parts.push("alt");
+    if (mods.control) parts.push("ctrl");
+    if (mods.shift) parts.push("shift");
+    commands.get(parts.sort().join("+"))?.();
+  });
+}

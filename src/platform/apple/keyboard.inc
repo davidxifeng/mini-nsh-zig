@@ -160,7 +160,13 @@ static BOOL raw_key(NshMacSurface *s, NshHostView *root, NSView *focus, NSEvent 
         uint8_t key=shortcutKey(event);
         BOOL tab=key==130 && !target.inputArea && !target.editor &&
             !(event.modifierFlags & (NSEventModifierFlagControl|NSEventModifierFlagCommand|NSEventModifierFlagOption));
-        if (!tab && (key<=160 || key>184)) return NO;
+        // A rich session installs only its explicit bindings on the editor.
+        // Do not divert ordinary typing to a capturing ancestor.
+        if (!tab && (key<=160 || key>184)) {
+            if (!target.editor || !target.keyCapture) return NO;
+            NSData *keys=target.capturedStrokes;
+            if (!nsh_macos_key_matches(key,modifier_bits(event.modifierFlags),keys.bytes,keys.length/sizeof(uint16_t))) return NO;
+        }
     }
     uint8_t mask=0,mods=modifier_bits(event.modifierFlags);
     BOOL captured=NO;

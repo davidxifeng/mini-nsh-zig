@@ -58,7 +58,10 @@ base/base-popups
 base/base-progress
 base/base-radio
 base/base-resizable
+base/base-rich-editor-node-view
 base/base-rich-editor-paste-hooks
+base/base-rich-editor-session
+base/base-rich-editor-task-checkmark
 base/base-safe-area-keyboard
 base/base-scrollbar
 base/base-select

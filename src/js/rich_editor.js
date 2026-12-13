@@ -184,6 +184,15 @@ export const setNodeSelection = pos => ({type:"nodeSelection",pos});
 export const RichImage = {extend:spec => ({name:"image",...spec})};
 export class RichEditorPlugin {
   constructor(key) { this.key = key; }
+  appendTransaction(fn) { this.append = fn; return this; }
+  captureKeys(keys,handler) {
+    this.keys = keys;
+    this.handler = handler;
+    this.capture ??= signal(false);
+    return this;
+  }
+  get capturing() { return this.capture?.() ?? false; }
+  set capturing(value) { (this.capture ??= signal(false)).set(!!value); }
   handlePaste(fn) { this.paste = fn; return this; }
   transformPasted(fn) { this.transform = fn; return this; }
   filterTransaction(fn) { this.filter = fn; return this; }
@@ -238,6 +247,10 @@ export class RichEditorSession {
       if (e.addNodeView && e.node?.content) throw Error("Node views require atoms without content");
       if (e.node && !e.node.content) this.atomTypes.set(e.name,e.node);
     }
+    this.rules = this.plugins.flatMap(p => p.options?.rules ?? []).map(r=>({...r,pattern:new RegExp(r.pattern)}));
+    this.trailing = this.plugins.some(p=>p.key === "starterKit");
+    for (const p of this.plugins)
+      for (const binding of Object.values(p.options?.bindings ?? {})) this.validateCommand(binding);
     this.snapshot = options.doc != null;
     this._doc = this.schema ? this.schema.parse(options.doc ?? options.content,options.format) : richDocument(options.doc ?? options.content,options.format,starter?.textAlign !== false || this.extensions.some(e => e.name === "textAlign"),this.atomTypes);
     this.prepareNodes(this._doc);
@@ -318,7 +331,29 @@ export class RichEditorSession {
     this.run({type:"setContent",content,format});
   }
   insertContent(content,format) { return this.run(insertContent(content,format)); }
-  dispatch(tr) {
+  validateCommand(cmd) {
+    if (cmd.commands) for (const part of cmd.commands) this.validateCommand(part);
+    if (cmd.name && (this.schema || this.disabledTypes)) {
+      const mark = ["toggleMark","setMark","unsetMark"].includes(cmd.type);
+      if (this.disabledTypes?.has(cmd.name) || this.schema && !(mark ? this.schema.marks : this.schema.nodes).includes(cmd.name))
+        throw TypeError("Unknown "+(mark ? "mark " : "node ")+cmd.name);
+    }
+  }
+  get dispatchTransaction() { return this.dispatcher ?? null; }
+  set dispatchTransaction(fn) {
+    this.dispatcher = fn;
+    this.pending?.clear();
+  }
+  applyTransaction(tr) {
+    if (tr.id != null) {
+      const entry = this.pending?.get(tr.id);
+      if (!entry || entry.revision !== this.revision) throw Error("Stale transaction");
+      this.pending.delete(tr.id);
+      return this.commit(entry);
+    }
+    return this.dispatch(tr,true);
+  }
+  dispatch(tr,bypass=false) {
     const parts = (tr.steps ?? []).map(step => {
       if (step.stepType !== "replace" || step.slice?.openStart || step.slice?.openEnd)
         throw Error("Unsupported rich transaction step "+step.stepType);
@@ -328,7 +363,7 @@ export class RichEditorSession {
       const s = tr.selection;
       parts.push(s.type === "all" ? selectAll() : s.type === "node" ? setNodeSelection(s.anchor) : setTextSelection(s.anchor,s.head));
     }
-    if (parts.length && !this.run(chain(parts))) throw Error("Cannot apply rich transaction");
+    return this.run({...chain(parts),strict:true,steps:tr.steps,meta:tr.meta,bypass});
   }
   pasteHTML(html) {
     if (!this.isEditable || this.disposed || !html) return false;
@@ -371,6 +406,7 @@ export class RichEditorSession {
   }
   dispose() {
     this.disposed = true;
+    this.dispatchTransaction = null;
     this.listeners.clear();
     this.decorations.clear();
     this.past.length = this.future.length = 0;
@@ -503,6 +539,7 @@ export class RichEditorSession {
   run(command) { return this.applyCommand(command,true); }
   applyCommand(cmd,commit) {
     if (this.disposed || !cmd) return false;
+    this.validateCommand(cmd);
     const {type,name,attrs} = cmd, {rows,size} = this.index;
     const {from,to,empty} = cmd.range ?? this.selection;
     let doc = this._doc, selection = this.selection, stored;
@@ -529,10 +566,13 @@ export class RichEditorSession {
       // Stage edits on the same persistent tree. Only the resulting
       // transaction reaches filters, listeners and the real undo stack.
       const draft = Object.assign(Object.create(RichEditorSession.prototype),this,{
-        plugins:[],listeners:new Map(),past:[],future:[],depth:0
+        plugins:[],listeners:new Map(),past:[],future:[],depth:0,dispatcher:null,trailing:false
       });
       for (const part of cmd.commands) {
-        if (!draft.run(part)) return false;
+        if (!draft.run(part)) {
+          if (cmd.strict) throw Error("Cannot apply rich transaction");
+          return false;
+        }
       }
       this.lastKey = draft.lastKey;
       prepared = draft.index;
@@ -657,14 +697,19 @@ export class RichEditorSession {
         changes.set(a.node,blocks);
         for (let i=a.index+1; i<=b.index; i++) changes.set(a.parent.content[i],[]);
         let cursor = from+text.length+lines.length-1;
-        if (cmd.typing && this.inputRules && lines.length === 1 && text && to === a.to &&
+        if (cmd.typing && (this.inputRules || this.rules.length) && lines.length === 1 && text && to === a.to &&
             a === b && a.node.type !== "codeBlock") {
           const block = blocks[0], tail = block.content?.at(-1);
           if (tail?.type === "text" && !tail.marks?.length) {
             const atStart = block.type === "paragraph" && block.content.length === 1;
             const title = atStart && /^(#{1,6}) /.exec(tail.text);
             const fence = atStart && /^\x60{3}([\w+#.-]*)\s$/.exec(tail.text);
-            if (fence) {
+            const transformed = this.rules.length && richTransform(block,tail,this.rules);
+            if (transformed) {
+              blocks[0] = transformed.block;
+              cursor += transformed.delta;
+              stored = [];
+            } else if (fence) {
               blocks[0] = richContainer("codeBlock",[],fence[1] ? {language:fence[1]} : null);
               cursor -= tail.text.length;
               stored = [];
@@ -690,7 +735,7 @@ export class RichEditorSession {
       } else if (type === "toggleNode" || type === "setBlockType") {
         const off = type === "toggleNode" && this.isActive(name,attrs);
         const target = off ? cmd.fallback : name;
-        if (!richTextBlock({type:target})) return false;
+        if (!richTextBlock({type:target})) throw TypeError("Unknown textblock "+target);
         for (const row of rows) if (!row.atom && row.to >= from && row.from <= to)
           changes.set(row.node,richContainer(target,row.node.content ?? [],off ? null : attrs));
       } else if (type === "toggleMark" || type === "setMark" || type === "unsetMark") {
@@ -708,16 +753,33 @@ export class RichEditorSession {
           richSlice(row,to,row.to,nodes);
           changes.set(row.node,{...row.node,content:nodes});
         }
-      } else return false;
+      } else throw TypeError("Unknown command "+type);
       if (!changes.size && !stored) return false;
       doc = richRewrite(doc,changes);
     }
     if (!commit) return true;
+    if (this.trailing && !pop && doc !== this._doc && doc.content.at(-1)?.type !== "paragraph" && !cmd.meta?.skipTrailingNode) {
+      doc = {...doc,content:doc.content.concat({type:"paragraph"})};
+      prepared = null;
+    }
     const changed = doc !== this._doc;
     const moved = selection.kind !== this.selection.kind || selection.anchor !== this.selection.anchor || selection.head !== this.selection.head;
     if (!changed && !moved && !stored && !this.storedMarks) return true;
-    const tr = {doc,selection,docChanged:changed,origin:cmd.origin ?? (cmd.typing ? "user" : type === "undo" || type === "redo" ? type : "api")};
-    if (this.plugins.some(p => p.filter?.(tr) === false)) return false;
+    const tr = {doc,selection,docChanged:changed,steps:cmd.steps,meta:cmd.meta,origin:cmd.origin ?? (cmd.typing ? "user" : type === "undo" || type === "redo" ? type : "api")};
+    const entry = {tr,prepared,moved,stored,pop,push,revision:this.revision};
+    if (this.dispatcher && !cmd.bypass) {
+      this.pending ??= new Map();
+      this.nextId = (this.nextId ?? 0)+1;
+      this.pending.set(this.nextId,entry);
+      if (this.pending.size > 32) this.pending.delete(this.pending.keys().next().value);
+      this.dispatcher({...tr,id:this.nextId});
+      return true;
+    }
+    return this.commit(entry);
+  }
+  commit({tr,prepared,moved,stored,pop,push}) {
+    const {doc,selection,docChanged:changed} = tr;
+    if (this.disposed || this.plugins.some(p => p.filter?.(tr) === false)) return false;
     if (changed) {
       const before = {doc:this._doc,selection:this.selection};
       if (pop) { pop.pop(); push.push(before); }
@@ -735,7 +797,18 @@ export class RichEditorSession {
     this.emit("transaction",tr);
     if (changed) this.emit("change",tr);
     if (moved) this.emit("selectionChange",tr);
-    this.emit("revision",tr);
+    if (this.listeners.get("revision")?.size)
+      Promise.resolve().then(() => this.emit("revision",{revision:tr.revision}));
+    if (!this.appending) {
+      this.appending = true;
+      try {
+        const applied = [tr];
+        for (const p of this.plugins) if (p.append) {
+          const next = p.append(applied,this.state);
+          if (next && this.applyTransaction(next)) applied.push(next);
+        }
+      } finally { this.appending = false; }
+    }
     return true;
   }
 }
@@ -1010,6 +1083,7 @@ export function RichEditor(props) {
       else props.ref?.(node);
     }
   });
+  richShortcuts(editor,session);
   insert(parent,editor);
   if (viewSizes) each(parent,views,item => item.key.id,current => {
     const {key,type} = current(), box = createView();

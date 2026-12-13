@@ -1896,10 +1896,11 @@ declare module "nsh/base" {
     extend(spec:{addKeyboardShortcuts:() => Record<string,RichCommand>}): RichExtension;
   };
   export function command(name:string,args?:Record<string,unknown>): RichCommand;
-  export interface RichTransaction { doc: RichNodeJSON; selection: RichSelection; docChanged: boolean }
+  export interface RichTransaction { meta?:Record<string,unknown>; doc: RichNodeJSON; selection: RichSelection; docChanged: boolean }
   export interface RichChange extends RichTransaction { revision: number; origin: string }
   export interface RichSliceJSON { content?: RichNodeJSON[]; openStart?: number; openEnd?: number }
   export interface RichTransactionJSON {
+    meta?:Record<string,unknown>;
     steps?: {stepType:"replace";from:number;to:number;slice?:RichSliceJSON}[];
     selection?: {type:"text"|"node";anchor:number;head?:number} | {type:"all"};
   }
@@ -1909,10 +1910,25 @@ declare module "nsh/base" {
     handlePaste(fn:(slice:RichSliceJSON,clipboard:{text:string;html:string}) => boolean): this;
     transformPasted(fn:(slice:RichSliceJSON) => RichSliceJSON): this;
     filterTransaction(filter: (tr: RichTransaction) => boolean): this;
+    appendTransaction(fn:(transactions:RichTransactionJSON[],state:RichEditorSession["state"]) => RichTransactionJSON|null): this;
+    captureKeys(keys:string[],handler:(key:string)=>void): this;
+    capturing:boolean;
   }
   export function markdown(options?: {paste?: boolean;copyAsMarkdown?: boolean}): RichEditorPlugin;
   export function link(options?: {autolink?: boolean}): RichEditorPlugin;
-  export function history(options?: {depth?: number}): RichEditorPlugin;
+  export function history(options?: {depth?: number;newGroupDelay?:number}): RichEditorPlugin;
+  export function keymap(bindings:Record<string,RichCommand>): RichEditorPlugin;
+  export function baseKeymap(): RichEditorPlugin;
+  export function starterKeymap(): RichEditorPlugin;
+  export function starterKit(): RichEditorPlugin;
+  export interface RichInputRule {rule:string;pattern:string;name?:string;attrs?:Record<string,unknown>;replacement?:string}
+  export function inputRules(rules:RichInputRule[]): RichEditorPlugin;
+  export function textRule(pattern:string,replacement:string): RichInputRule;
+  export function markRule(pattern:string,name:string,attrs?:Record<string,unknown>): RichInputRule;
+  export function wrappingRule(pattern:string,name:string,attrs?:Record<string,unknown>): RichInputRule;
+  export function textblockRule(pattern:string,name:string,attrs?:Record<string,unknown>): RichInputRule;
+  export function typographyRules(): RichInputRule[];
+  export function markdownRules(): RichInputRule[];
   export type RichFormat = "markdown" | "text" | "html" | "json";
   export type RichContent = string | RichNodeJSON | RichNodeJSON[];
   export interface RichSchemaSpec {
@@ -1971,6 +1987,8 @@ declare module "nsh/base" {
     readonly isEditable: boolean;
     findParentNode(name:string,pos?:number): {pos:number;start:number;depth:number;node:RichNodeJSON} | null;
     dispatch(tr:RichTransactionJSON): void;
+    dispatchTransaction: ((tr:RichTransactionJSON)=>void) | null;
+    applyTransaction(tr:RichTransactionJSON): void;
     pasteText(text:string): boolean;
     pasteHTML(html:string): boolean;
     getText(): string;
