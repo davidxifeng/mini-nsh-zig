@@ -93,6 +93,7 @@ pub const MountItem = union(enum) {
     input_placeholder: struct { id: ops.NodeId, text: []const u8 },
     input_max_length: struct { id: ops.NodeId, max_length: u32 },
     input_style: struct { id: ops.NodeId, text_color: ops.Color, font_size: f32, bold: bool, mono: bool, padding: ops.Edges, border: f32 },
+    accessibility_data: struct { id: ops.NodeId, actions: bool, json: []const u8 },
     choice_value: struct { id: ops.NodeId, text: []const u8 },
     request_focus: ops.NodeId,
     scroll_offset: struct { id: ops.NodeId, y: f32 },

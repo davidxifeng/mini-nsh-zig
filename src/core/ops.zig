@@ -601,6 +601,7 @@ pub const EventKind = enum(u8) {
     press_up,
     focus,
     blur,
+    ax_action,
 };
 
 pub const ImageLoad = struct {
@@ -611,7 +612,7 @@ pub const ImageLoad = struct {
     height: f64 = 0,
 };
 
-pub const InputAction = enum(u8) { submit = 3, focus = 4, blur = 5, press_outside = 7, menu_hover = 8, hint = 9, file_enter = 10, file_leave = 11, file_drop = 12, composition = 13, content_size = 15, press_down, press_up };
+pub const InputAction = enum(u8) { submit = 3, focus = 4, blur = 5, press_outside = 7, menu_hover = 8, hint = 9, file_enter = 10, file_leave = 11, file_drop = 12, composition = 13, content_size = 15, press_down, press_up, ax_action };
 
 // Only the engine needs these individual listener bits. The platform
 // already tracks active and focus transitions for the same views.
@@ -620,7 +621,8 @@ pub const ActionMask = packed struct(u8) {
     press_up: bool = false,
     focus: bool = false,
     blur: bool = false,
-    _pad: u4 = 0,
+    ax_action: bool = false,
+    _pad: u3 = 0,
 };
 
 pub const InputFlags = packed struct(u8) {
@@ -759,7 +761,17 @@ pub const Accessibility = extern struct {
 
     // Explicit false differs from an unspecified checked/expanded state.
     details: u8 = 0,
-    pub const Field = enum(u8) { role, state, hidden, accessible, focusable, details };
+    importance: u8 = 0,
+    live_region: u8 = 0,
+    level: u8 = 0,
+    pub const Field = enum(u8) { role, state, hidden, accessible, focusable, details, importance, live_region, level };
+
+    pub fn effective(self: Accessibility) Accessibility {
+        var result = self;
+        if (self.importance != 0) result.accessible = @min(self.importance, 2);
+        if (self.importance == 3) result.hidden = 1;
+        return result;
+    }
 
     pub fn canFocus(self: Accessibility, pressable: bool) bool {
         return (self.focusable == 1 or (self.focusable == 0 and pressable)) and self.state & 4 == 0;
@@ -880,7 +892,7 @@ pub const ScrollTarget = union(enum) {
 };
 
 // Discriminants are shared with nsh_accessibility_label in qjs_shim.c.
-pub const LabelKind = enum(u8) { label, description, choice_value, hint };
+pub const LabelKind = enum(u8) { label, description, choice_value, hint, ax_actions, ax_value };
 
 pub const Op = union(enum) {
     zoom: @import("zoom.zig").Command,

@@ -175,6 +175,7 @@ pub const Plan = struct {
                     const stroke = core.keymap.Stroke.parse(key) catch continue;
                     if (stroke.key == core.keymap.named("tab")) break;
                 }
+                if (step == .view_event and std.mem.indexOf(u8, step.view_event, "\tonAccessibilityAction\t") != null) break;
                 if (step == .zoom_id or step == .file_drag or step == .show_menu_id or step == .expect_accessibility or step == .editor or step == .select_text or step == .expect_desktop or step == .desktop_event or step == .expect_menu or step == .choose_menu or step == .hover or step == .click or step == .click_id or step == .expect_drag or step == .expect_hit or step == .mouse or step == .touch or step == .adjust or step == .answer_alert or step == .await_alert or step == .expect_tab or step == .expect_dialog or step == .expect_layer or step == .expect_prop or step == .expect_no_prop or step == .sample_gpu) break;
             } else return null;
         }
@@ -295,6 +296,12 @@ pub const Plan = struct {
                         continue;
                     }
                     const name, const data = std.mem.cut(u8, args, "\t") orelse return error.InvalidHostEvent;
+                    if (std.mem.eql(u8, name, "onAccessibilityAction")) {
+                        const surface = native orelse return error.OffscreenRequired;
+                        if (!surface.performAccessibilityAction(target, data)) return error.MissingAction;
+                        try drainSurfaceEvents(eng, surface, runtime);
+                        continue;
+                    }
                     if (std.meta.stringToEnum(ViewEvent, name)) |kind| {
                         if (try kind.dispatch(eng, target, data)) {
                             try rt.checkCallbacks();
@@ -1140,6 +1147,7 @@ pub const Plan = struct {
 // position in the receiving view, including when its child was hit.
 const ViewEvent = enum {
     onPress,
+    onAccessibilityAction,
     onPressDown,
     onPressUp,
     onFocus,
@@ -1156,6 +1164,7 @@ const ViewEvent = enum {
         const mask = node.event_mask;
         return switch (self) {
             .onPress => mask.press,
+            .onAccessibilityAction => node.actions.ax_action,
             .onPressDown => node.actions.press_down,
             .onPressUp => node.actions.press_up,
             .onFocus => node.actions.focus or node.choice.isMember(),
@@ -1233,10 +1242,10 @@ const ViewEvent = enum {
 
 fn viewField(tree: *const core.Core, surface: *macos.MacosBackend, id: ops.NodeId, name: []const u8, buf: []u8) !?[]const u8 {
     const n = tree.getNode(id) orelse return error.TestTargetMissing;
-    const ax = n.access;
+    const ax = n.access.effective();
     const eq = std.mem.eql;
     if (eq(u8, name, "role")) {
-        const names = [_][]const u8{ "none", "button", "header", "tab", "image", "text", "link", "checkbox", "radio", "group", "switch" };
+        const names = [_][]const u8{ "none", "button", "header", "tab", "image", "text", "link", "checkbox", "radio", "group", "switch", "listbox", "option", "region", "navigation", "tree", "treeitem", "menuitemcheckbox", "menuitemradio", "dialog", "alertdialog", "textbox", "tabpanel", "status", "toolbar", "radiogroup", "tablist", "slider", "menu", "menuitem", "combobox", "spinbutton", "alert", "progressbar", "grid", "row", "cell" };
         if (ax.role != 0) return names[ax.role];
         return switch (n.choice) {
             .tabs, .tabs_horizontal, .tabs_vertical => "tablist",
@@ -1252,6 +1261,13 @@ fn viewField(tree: *const core.Core, surface: *macos.MacosBackend, id: ops.NodeI
             else => "none",
         };
     }
+    if (eq(u8, name, "accessibilityLiveRegion")) return switch (ax.live_region) {
+        1 => "polite",
+        2 => "assertive",
+        else => "none",
+    };
+    if (eq(u8, name, "accessibilityActions") or eq(u8, name, "accessibilityValue"))
+        return try surface.accessibilityData(id, eq(u8, name, "accessibilityActions"), buf);
     if (eq(u8, name, "accessibilityLabel")) return n.label;
     if (eq(u8, name, "accessibilityHint")) return if (tree.descriptions.get(id)) |d| d.hint else "";
     if (eq(u8, name, "accessibilityDescription")) return if (tree.descriptions.get(id)) |d| d.resolved else "";

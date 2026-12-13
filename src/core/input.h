@@ -3,7 +3,7 @@ enum { NshObserveComposition = 1, NshReadOnly = 2, NshObservePaste = 4, NshRepor
 // Structured payloads on the input callback, mirrored by ops.InputAction.
 enum {
     NshFileEnter = 10, NshFileLeave, NshFileDrop, NshComposition, NshPaste, NshContentSize,
-    NshPressDown, NshPressUp,
+    NshPressDown, NshPressUp, NshAxAction,
     NshInputEventEnd,
     NshInputEventCount = NshInputEventEnd - NshFileEnter,
 };

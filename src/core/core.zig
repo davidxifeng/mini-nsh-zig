@@ -1458,7 +1458,7 @@ pub const Core = struct {
     }
 
     fn appendDescription(self: *const Core, node: *const Node, in_text: bool, include_hidden: bool, out: *std.ArrayList(u8)) !void {
-        if (node.tag.isOverlay() or (!include_hidden and node.access.hidden != 0)) return;
+        if (node.tag.isOverlay() or (!include_hidden and node.access.effective().hidden != 0)) return;
         const labelled = node.label.len != 0;
         if (!in_text and (labelled or node.tag == .text) and out.items.len != 0 and !std.ascii.isWhitespace(out.items[out.items.len - 1]))
             try out.append(self.alloc, ' ');
@@ -1494,7 +1494,7 @@ pub const Core = struct {
                 var root = target;
                 while (root.parent) |pid| root = self.getNode(pid) orelse break;
                 if (root.id == ops.ROOT_ID or self.surfaces.contains(root.id))
-                    try self.appendDescription(target, false, target.access.hidden != 0, &scratch);
+                    try self.appendDescription(target, false, target.access.effective().hidden != 0, &scratch);
             }
             const text = std.mem.trimEnd(u8, scratch.items, &std.ascii.whitespace);
             const body = if (text.len > 0) text else desc.own;
@@ -1549,7 +1549,7 @@ pub const Core = struct {
     fn applyOp(self: *Core, op: ops.Op, items: *std.ArrayList(mount.MountItem), owned_strings: *std.ArrayList([]u8)) !void {
         if (self.descriptions.count() != 0) switch (op) {
             .insert, .remove, .delete, .set_text, .set_label => self.descriptions_dirty = true,
-            .set_accessibility => |a| if (a.field == .hidden) {
+            .set_accessibility => |a| if (a.field == .hidden or a.field == .importance) {
                 self.descriptions_dirty = true;
             },
             else => {},
@@ -1852,13 +1852,16 @@ pub const Core = struct {
             },
             .set_label => |op_label| {
                 const node = self.getNodeMut(op_label.id) orelse return;
-                if (op_label.kind == .choice_value) {
+                if (op_label.kind == .choice_value or op_label.kind == .ax_actions or op_label.kind == .ax_value) {
                     const value = try self.alloc.dupe(u8, op_label.text);
                     owned_strings.append(self.alloc, value) catch |err| {
                         self.alloc.free(value);
                         return err;
                     };
-                    try items.append(self.alloc, .{ .choice_value = .{ .id = op_label.id, .text = value } });
+                    try items.append(self.alloc, if (op_label.kind == .choice_value)
+                        .{ .choice_value = .{ .id = op_label.id, .text = value } }
+                    else
+                        .{ .accessibility_data = .{ .id = op_label.id, .actions = op_label.kind == .ax_actions, .json = value } });
                     return;
                 }
                 if (op_label.kind == .description or op_label.kind == .hint) {
@@ -1946,7 +1949,7 @@ pub const Core = struct {
                 const node = self.getNodeMut(li.id) orelse return;
                 switch (li.event) {
                     .press => node.event_mask.press = li.enabled,
-                    inline .press_down, .press_up, .focus, .blur => |kind| @field(node.actions, @tagName(kind)) = li.enabled,
+                    inline .press_down, .press_up, .focus, .blur, .ax_action => |kind| @field(node.actions, @tagName(kind)) = li.enabled,
                     .input_change => node.event_mask.input_change = li.enabled,
                     .scroll => node.event_mask.scroll = li.enabled,
                     .observe_scroll => {
@@ -2688,7 +2691,7 @@ pub const Core = struct {
                 .label = label,
                 .description = description,
                 .choice = node.choice,
-                .access = node.access,
+                .access = node.access.effective(),
                 .links = node.links,
             } });
         }

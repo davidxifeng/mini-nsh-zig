@@ -16,10 +16,16 @@ static NSDictionary *drag_offer(NSArray<NSPasteboardItem *> *items) {
     for (NSPasteboardItem *item in items) {
         NSString *local = [item stringForType:NSPasteboardTypeFileURL];
         NSString *other = [item stringForType:NSPasteboardTypeURL];
-        NSURL *url = local.length ? [NSURL URLWithString:local] : nil;
-        if (!url.isFileURL) url = other.length ? [NSURL URLWithString:other] : nil;
+        // Inspect the decoded path for validity and MIME lookup. Keep the
+        // caller's URI spelling (including spaces or escapes) in the event.
+        NSString *source = local;
+        NSURL *url = local.length ? [NSURL URLWithString:[local stringByReplacingOccurrencesOfString:@" " withString:@"%20"]] : nil;
+        if (!url.isFileURL) {
+            source = other;
+            url = other.length ? [NSURL URLWithString:other] : nil;
+        }
         if (url.isFileURL && url.path.isAbsolutePath) {
-            [uris addObject:url.absoluteString];
+            [uris addObject:source];
             NSString *ext = url.pathExtension.lowercaseString;
             NSString *mime = nil;
             if (@available(macOS 11.0, *)) {
@@ -61,15 +67,17 @@ static void clear_drop(NshHostView *root) {
     root.dragOffer = nil;
 }
 
+static void send_drop(NshHostView *target, NSDictionary *offer, NSPoint point) {
+    NSMutableDictionary *payload = offer.mutableCopy;
+    payload[@"files"] = @[];
+    payload[@"pagePosition"] = @{@"x":@(point.x), @"y":@(point.y)};
+    send_input_event(target,NshFileDrop,payload);
+}
+
 static BOOL perform_drop(NshHostView *root, NSPoint point) {
     NshHostView *target = root.dragOffer ? drop_target(root,point) : nil;
     hover_drop(root,target);
-    if (target) {
-        NSMutableDictionary *payload = root.dragOffer.mutableCopy;
-        payload[@"files"] = @[];
-        payload[@"pagePosition"] = @{@"x":@(point.x), @"y":@(point.y)};
-        send_input_event(target,NshFileDrop,payload);
-    }
+    if (target) send_drop(target, root.dragOffer, point);
     clear_drop(root);
     return target != nil;
 }
@@ -123,7 +131,16 @@ bool macos_test_file_drag(NshMacSurface *s, uint32_t id, const uint8_t *json, si
         root.dragOffer = drag_offer(items);
     }
     NSPoint point = [root convertPoint:NSMakePoint(NSMidX(view.bounds),NSMidY(view.bounds)) fromView:view];
-    if ([phase isEqual:@"drop"]) return perform_drop(root,point);
+    if ([phase isEqual:@"drop"]) {
+        if (![spec[@"single"] boolValue]) return perform_drop(root,point);
+        // A shared "event onFileDrop" requests one delivery. Native drag
+        // tests still exercise enter and leave around a complete operation.
+        NshHostView *target = root.dragOffer ? drop_target(root,point) : nil;
+        if (target) send_drop(target, root.dragOffer, point);
+        root.dragOffer = nil;
+        root.dragTarget = nil;
+        return target != nil;
+    }
     if (![phase isEqual:@"move"]) return false;
     hover_drop(root,root.dragOffer ? drop_target(root,point) : nil);
     return true;

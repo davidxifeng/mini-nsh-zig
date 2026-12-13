@@ -37,3 +37,5 @@ negative("base/base-nav-page", "prop id:first headerVisible true", "prop id:firs
 negative("base/base-nav-transition", "listens id:detail onTransitionStart", "listens id:detail onDismissed", "fail")
 negative("base/base-nav-transition", "expect Heard: start false", "expect Heard: start true", "fail")
 negative("base/base-nav-stack", "expect Depth: 1", "unknown action", "blocked")
+negative("events/events-pointer", "event id:action onAccessibilityAction actionName=activate",
+         "event id:action onAccessibilityAction actionName=undeclared", "fail")

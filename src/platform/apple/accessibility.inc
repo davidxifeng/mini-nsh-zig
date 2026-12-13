@@ -27,9 +27,93 @@ static NSString *ax_role(uint8_t role) {
         case NshAxText: return NSAccessibilityStaticTextRole;
         case NshAxLink: return NSAccessibilityLinkRole;
         case NshAxCheckbox: case NshAxSwitch: return NSAccessibilityCheckBoxRole;
-        case NshAxGroup: return NSAccessibilityGroupRole;
+        case NshAxListbox: case NshAxTree: return NSAccessibilityListRole;
+        case NshAxTreeitem: case NshAxOption: return NSAccessibilityStaticTextRole;
+        case NshAxMenuitem: case NshAxMenuitemcheckbox: case NshAxMenuitemradio: return NSAccessibilityMenuItemRole;
+        case NshAxMenu: return NSAccessibilityMenuRole;
+        case NshAxTextbox: return NSAccessibilityTextFieldRole;
+        case NshAxToolbar: return NSAccessibilityToolbarRole;
+        case NshAxRadiogroup: return NSAccessibilityRadioGroupRole;
+        case NshAxTablist: return NSAccessibilityTabGroupRole;
+        case NshAxSlider: return NSAccessibilitySliderRole;
+        case NshAxCombobox: return NSAccessibilityComboBoxRole;
+        case NshAxSpinbutton: return NSAccessibilityIncrementorRole;
+        case NshAxProgressbar: return NSAccessibilityProgressIndicatorRole;
+        case NshAxGrid: return NSAccessibilityTableRole;
+        case NshAxRow: return NSAccessibilityRowRole;
+        case NshAxCell: return NSAccessibilityCellRole;
+        case NshAxNavigation: case NshAxRegion: case NshAxDialog: case NshAxAlertdialog:
+        case NshAxTabpanel: case NshAxStatus: case NshAxAlert: case NshAxGroup: return NSAccessibilityGroupRole;
         default: return nil;
     }
+}
+
+static NSString *ax_subrole(uint8_t role) {
+    switch (role) {
+        case NshAxTab: return NSAccessibilityTabButtonSubrole;
+        case NshAxSwitch: return NSAccessibilitySwitchSubrole;
+        case NshAxRegion: return @"AXLandmarkRegion";
+        case NshAxNavigation: return @"AXLandmarkNavigation";
+        case NshAxDialog: return @"AXApplicationDialog";
+        case NshAxAlertdialog: return @"AXApplicationAlertDialog";
+        case NshAxTabpanel: return @"AXTabPanel";
+        case NshAxAlert: return @"AXApplicationAlert";
+        case NshAxStatus: return @"AXApplicationStatus";
+        default: return nil;
+    }
+}
+
+static BOOL ax_offers(NshHostView *v, NSString *name) {
+    if (!v.surfacePtr || v.disabled || v.access.state & NshAxDisabled || v.access.hidden) return NO;
+    for (NSDictionary *item in v.axActions) if ([item[@"name"] isEqual:name]) return YES;
+    return NO;
+}
+
+static BOOL ax_send(NshHostView *v, NSString *name) {
+    if (!ax_offers(v,name)) return NO;
+    send_input_event(v,NshAxAction,@{@"actionName":name});
+    return YES;
+}
+
+static void ax_apply_value(NshHostView *v) {
+    NSDictionary *value = v.axValue;
+    v.accessibilityMinValue = value[@"min"];
+    v.accessibilityMaxValue = value[@"max"];
+    v.accessibilityValue = value[@"now"] ?: value[@"text"];
+    v.accessibilityValueDescription = value[@"text"];
+}
+
+// Variable-size values travel only when declared. Keep the action handler
+// on the UI side weak and recheck the current declaration on invocation.
+void macos_accessibility_data(NshMacSurface *s,uint32_t node,bool actions,const uint8_t *bytes,size_t len) {
+    NshHostView *v = s->views[@(node)];
+    if (!v) return;
+    id raw = len ? [NSJSONSerialization JSONObjectWithData:[NSData dataWithBytes:bytes length:len] options:0 error:nil] : nil;
+    if (!actions) {
+        NSMutableDictionary *value = nil;
+        if ([raw isKindOfClass:NSDictionary.class]) {
+            value = [NSMutableDictionary dictionary];
+            for (NSString *key in @[@"min",@"max",@"now"]) if ([raw[key] isKindOfClass:NSNumber.class]) value[key] = raw[key];
+            if ([raw[@"text"] isKindOfClass:NSString.class]) value[@"text"] = raw[@"text"];
+        }
+        v.axValue = value;
+        ax_apply_value(v);
+        return;
+    }
+    NSMutableArray *items = [NSMutableArray array], *custom = [NSMutableArray array];
+    if ([raw isKindOfClass:NSArray.class]) for (id item in raw) {
+        if (![item isKindOfClass:NSDictionary.class]) continue;
+        NSString *name = item[@"name"];
+        if (![name isKindOfClass:NSString.class] || !name.length) continue;
+        NSString *label = [item[@"label"] isKindOfClass:NSString.class] ? item[@"label"] : @"";
+        [items addObject:@{@"name":name,@"label":label}];
+        if ([name isEqual:@"activate"] || [name isEqual:@"increment"] || [name isEqual:@"decrement"]) continue;
+        __weak NshHostView *weak = v;
+        [custom addObject:[[NSAccessibilityCustomAction alloc] initWithName:label.length ? label : name
+            handler:^BOOL { return ax_send(weak,name); }]];
+    }
+    v.axActions = items.count ? items : nil;
+    v.accessibilityCustomActions = custom.count ? custom : nil;
 }
 
 static BOOL ax_folds(NshHostView *host) {
@@ -104,18 +188,49 @@ static void apply_access(NshHostView *v,NshAccessibility access) {
     if (v.axRole != role || old.hidden != access.hidden) {
         v.axRole = role;
         v.accessibilityRole = ax_role(role);
-        v.accessibilitySubrole = role == NshAxTab ? NSAccessibilityTabButtonSubrole :
-            role == NshAxSwitch ? NSAccessibilitySwitchSubrole : nil;
+        v.accessibilitySubrole = ax_subrole(role);
         v.accessibilityElement = role != NshAxAuto && !access.hidden;
     }
     v.accessibilityEnabled = enabled;
     v.accessibilitySelected = (access.state & NshAxSelected) != 0;
     v.accessibilityExpanded = (access.state & NshAxExpanded) != 0;
-    if (role == NshAxLink) v.accessibilityValue = access.state & NshAxCurrent ? @"page" : nil;
+    if (v.axValue) ax_apply_value(v);
+    else if (role == NshAxLink) v.accessibilityValue = access.state & NshAxCurrent ? @"page" : nil;
     else if (role == NshAxTab) v.accessibilityValue = @(v.isAccessibilitySelected);
     else if (role == NshAxCheckbox || role == NshAxSwitch || role == NshAxRadio)
         v.accessibilityValue = access.state & NshAxMixed ? @2 : @((access.state & NshAxChecked) != 0);
     else if (old.role != access.role) v.accessibilityValue = nil;
+}
+
+bool macos_test_accessibility_action(NshMacSurface *s,uint32_t node,const uint8_t *bytes,size_t len) {
+    if (!s || !s->offscreen) return false;
+    NshHostView *v = s->views[@(node)];
+    NSString *name = alert_json(bytes,len)[@"actionName"];
+    if (!v || !v.window || v.window.visible || v.window.keyWindow || ![name isKindOfClass:NSString.class]) return false;
+    if ([name isEqual:@"activate"]) return [v accessibilityPerformPress];
+    if ([name isEqual:@"increment"]) return [v accessibilityPerformIncrement];
+    if ([name isEqual:@"decrement"]) return [v accessibilityPerformDecrement];
+    return ax_send(v,name);
+}
+
+size_t macos_test_accessibility_data(NshMacSurface *s,uint32_t node,bool actions,uint8_t *buf,size_t len) {
+    if (!s || !s->offscreen) return SIZE_MAX;
+    NshHostView *v = s->views[@(node)];
+    if (!v || !v.window || v.window.visible || v.window.keyWindow) return SIZE_MAX;
+    NSMutableArray *parts = [NSMutableArray array];
+    if (actions) {
+        for (NSDictionary *action in v.axActions) {
+            NSString *label = action[@"label"], *name = action[@"name"];
+            [parts addObject:label.length ? [NSString stringWithFormat:@"%@:%@",name,label] : name];
+        }
+    } else {
+        for (NSString *key in @[@"min",@"max",@"now",@"text"]) {
+            if (v.axValue[key]) [parts addObject:[NSString stringWithFormat:@"%@=%@",key,v.axValue[key]]];
+        }
+    }
+    NSData *bytes = [[parts componentsJoinedByString:actions ? @", " : @" "] dataUsingEncoding:NSUTF8StringEncoding];
+    if (bytes.length <= len && bytes.length) memcpy(buf,bytes.bytes,bytes.length);
+    return bytes.length;
 }
 
 bool macos_test_show_menu(NshMacSurface *s, uint32_t id) {

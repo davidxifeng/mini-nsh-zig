@@ -25,6 +25,7 @@ core/web-available
 core/web-evaluate
 core/web-load
 events/events-context-menu
+events/events-pointer
 layout/layout-sibling-classes
 modules/mod-app-settings
 modules/mod-audio
@@ -43,3 +44,4 @@ paint/state-styles
 props/props-media-webview
 props/props-scroll-edge-element
 props/props-text-copy
+props/props-view-accessibility

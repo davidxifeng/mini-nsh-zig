@@ -101,6 +101,8 @@ static NSDictionary<NSString *, Class> *componentClasses;
 @property (nonatomic,strong) NshBackdropHost *backdrop;
 @property (nonatomic,strong) NSMutableArray<NshGradientLayer *> *gradients;
 @property (nonatomic,copy) NSString *axText;
+@property (nonatomic,copy) NSArray<NSDictionary *> *axActions;
+@property (nonatomic,copy) NSDictionary *axValue;
 @property (nonatomic) CGFloat dragStripHeight;
 @property (nonatomic,strong) NshWindowPress *windowPress;
 @property (nonatomic, assign) NshChoiceLinks links;
@@ -467,9 +469,11 @@ static NSDictionary *alert_json(const uint8_t *bytes, size_t len);
     return s && (self == s.high || (self == s.low && (s->spec.flags & 1)));
 }
 - (BOOL)accessibilityPerformIncrement {
+    if (ax_send(self,@"increment")) return YES;
     return self.splitterAxis ? [self splitterAction:0] : [self.sliderPart key:134 thumb:self];
 }
 - (BOOL)accessibilityPerformDecrement {
+    if (ax_send(self,@"decrement")) return YES;
     return self.splitterAxis ? [self splitterAction:1] : [self.sliderPart key:135 thumb:self];
 }
 - (BOOL)acceptsFirstResponder {
@@ -524,6 +528,11 @@ static NSDictionary *alert_json(const uint8_t *bytes, size_t len);
     [super keyDown:event];
 }
 - (BOOL)isAccessibilitySelectorAllowed:(SEL)selector {
+    if (self.axActions.count) {
+        if (selector == @selector(accessibilityPerformPress) && ax_offers(self,@"activate")) return YES;
+        if (selector == @selector(accessibilityPerformIncrement) && ax_offers(self,@"increment")) return YES;
+        if (selector == @selector(accessibilityPerformDecrement) && ax_offers(self,@"decrement")) return YES;
+    }
     if (selector == @selector(accessibilityPerformShowMenu)) {
         if (!self.listenContext || !self.surfacePtr || !self.window || self.disabled ||
             (self.access.state & NshAxDisabled) || self.surfacePtr->errorOverlay ||
@@ -549,6 +558,7 @@ static NSDictionary *alert_json(const uint8_t *bytes, size_t len);
 }
 
 - (BOOL)accessibilityPerformPress {
+    if (ax_send(self,@"activate")) return YES;
     BOOL menuItem = ((self.choice >= 13 && self.choice <= 17) || (self.choice >= 22 && self.choice <= 24)) && !self.disabled;
     if (self.disabled || self.access.state & NshAxDisabled) return NO;
     if (window_control(self)) return perform_window_control(self, 0);
@@ -1904,8 +1914,21 @@ void macos_view_set_text(
     v.contentRect = CGRectMake(content_x, content_y, content_w, content_h);
     if (rich) v.axText = nil;
     else {
+        NSString *previous = v.axText;
         v.axText = len ? [[NSString alloc] initWithBytes:content length:len encoding:NSUTF8StringEncoding] : nil;
         if (!v.axRole) apply_access(v,v.access);
+        if (previous && ![previous isEqual:v.axText] && !surface->offscreen && v.axText.length && !v.isHiddenOrHasHiddenAncestor) {
+            for (NSView *view = v; view; view = view.superview) {
+                if (![view isKindOfClass:NshHostView.class]) continue;
+                NshAccessibility access = ((NshHostView *)view).access;
+                if (access.hidden) break;
+                if (!access.live_region) continue;
+                NSAccessibilityPostNotificationWithUserInfo(v.window, NSAccessibilityAnnouncementRequestedNotification,
+                    @{NSAccessibilityAnnouncementKey:v.axText, NSAccessibilityPriorityKey:
+                        @(access.live_region == 2 ? NSAccessibilityPriorityHigh : NSAccessibilityPriorityMedium)});
+                break;
+            }
+        }
     }
     if (rich) {
         v.contentLayer.contents = nil;

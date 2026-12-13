@@ -688,7 +688,8 @@ declare module "nsh" {
   export type InputChangeHandler = (value: string) => void;
   export type ScrollHandler = (offsetY: number, viewportHeight: number) => void;
 
-  export type AccessibilityRole = "button" | "header" | "tab" | "image" | "text" | "link" | "checkbox" | "radio" | "group" | "switch";
+  export type AccessibilityRole = "button" | "header" | "tab" | "image" | "text" | "link" | "checkbox" | "radio" | "group" | "switch" |
+    "listbox" | "option" | "region" | "navigation" | "tree" | "treeitem" | "menuitemcheckbox" | "menuitemradio" | "dialog" | "alertdialog" | "textbox" | "tabpanel" | "status" | "toolbar" | "radiogroup" | "tablist" | "slider" | "menu" | "menuitem" | "combobox" | "spinbutton" | "alert" | "progressbar" | "grid" | "row" | "cell";
   export interface AccessibilityState {
     current?: "page" | boolean;
     selected?: boolean;
@@ -720,6 +721,12 @@ declare module "nsh" {
     onFocus?: () => void;
     onBlur?: () => void;
     accessibilityElementsHidden?: boolean;
+    accessibilityActions?: readonly { name: string; label?: string }[];
+    onAccessibilityAction?: (event: { actionName: string }) => void;
+    accessibilityValue?: { min?: number; max?: number; now?: number; text?: string };
+    accessibilityLevel?: number;
+    accessibilityLiveRegion?: "none" | "polite" | "assertive";
+    importantForAccessibility?: "auto" | "yes" | "no" | "no-hide-descendants";
     accessibilityState?: AccessibilityState;
     role?: AccessibilityRole;
     hitSlop?: number | {top?:number;right?:number;bottom?:number;left?:number};

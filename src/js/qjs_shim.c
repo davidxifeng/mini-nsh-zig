@@ -1728,7 +1728,8 @@ static void apply_rt_prop(JSContext* ctx, NshQjsRuntime* rt, uint32_t id, const 
         }
         nsh_set_hit_slop(rt->userdata,id,sides);
     } else if (!strcmp(name,"role")) {
-        static const char *const roles[] = {NULL,"button","header","tab","image","text","link","checkbox","radio","group","switch"};
+        static const char *const roles[] = {NULL,"button","header","tab","image","text","link","checkbox","radio","group","switch",
+            "listbox","option","region","navigation","tree","treeitem","menuitemcheckbox","menuitemradio","dialog","alertdialog","textbox","tabpanel","status","toolbar","radiogroup","tablist","slider","menu","menuitem","combobox","spinbutton","alert","progressbar","grid","row","cell"};
         const char *role = JS_IsString(val) ? JS_ToCString(ctx,val) : NULL;
         uint8_t code = NshAxAuto;
         if (role) for (uint8_t i=1; i<sizeof(roles)/sizeof(roles[0]); ++i) {
@@ -1736,6 +1737,30 @@ static void apply_rt_prop(JSContext* ctx, NshQjsRuntime* rt, uint32_t id, const 
         }
         JS_FreeCString(ctx,role);
         nsh_set_accessibility(rt->userdata,id,0,code);
+    } else if (!strcmp(name,"importantForAccessibility") || !strcmp(name,"accessibilityLiveRegion")) {
+        bool importance = name[0] == 'i';
+        const char *key = JS_IsString(val) ? JS_ToCString(ctx,val) : NULL;
+        uint8_t code = 0;
+        if (key && importance)
+            code = !strcmp(key,"yes") ? 1 : !strcmp(key,"no") ? 2 : !strcmp(key,"no-hide-descendants") ? 3 : 0;
+        else if (key)
+            code = !strcmp(key,"polite") ? 1 : !strcmp(key,"assertive") ? 2 : 0;
+        JS_FreeCString(ctx,key);
+        nsh_set_accessibility(rt->userdata,id,importance ? 6 : 7,code);
+    } else if (!strcmp(name,"accessibilityLevel")) {
+        int32_t level = 0;
+        if (JS_IsNumber(val)) JS_ToInt32(ctx,&level,val);
+        nsh_set_accessibility(rt->userdata,id,8,level > 0 && level <= 255 ? level : 0);
+    } else if (!strcmp(name,"accessibilityActions") || !strcmp(name,"accessibilityValue")) {
+        JSValue json = JS_IsObject(val) ? JS_JSONStringify(ctx,val,JS_UNDEFINED,JS_UNDEFINED) : JS_UNDEFINED;
+        if (JS_IsException(json)) { report_callback_error(ctx,name); return; }
+        size_t len = 0;
+        const char *bytes = JS_IsString(json) ? JS_ToCStringLen(ctx,&len,json) : NULL;
+        nsh_accessibility_label(rt->userdata,id,bytes ? bytes : "",len,!strcmp(name,"accessibilityActions") ? 4 : 5);
+        JS_FreeCString(ctx,bytes);
+        JS_FreeValue(ctx,json);
+    } else if (!strcmp(name,"onAccessibilityAction")) {
+        rt->cbs.listen(rt->userdata,id,31,bind_indexed(ctx,&rt->input_events[NshAxAction - NshFileEnter],id,val));
     } else if (!strcmp(name,"accessibilityState")) {
         apply_accessibility_state(ctx,rt,id,val);
     } else if (!strcmp(name,"accessible") || !strcmp(name,"focusable")) {

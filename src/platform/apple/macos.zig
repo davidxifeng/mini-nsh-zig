@@ -195,6 +195,9 @@ const macos_c = struct {
     extern fn macos_test_touch(surface: *NshMacSurface, root: u32, event: *core.touch.Event, outside: *u32) u8;
     extern fn macos_test_click(surface: *NshMacSurface, root: u32, x: f32, y: f32, outside: *u32, link: *u32, hint: *u32) u32;
     extern fn macos_test_show_menu(surface: *NshMacSurface, id: u32) bool;
+    extern fn macos_accessibility_data(surface: *NshMacSurface, id: u32, actions: bool, json: [*]const u8, len: usize) void;
+    extern fn macos_test_accessibility_data(surface: *NshMacSurface, id: u32, actions: bool, buf: [*]u8, len: usize) usize;
+    extern fn macos_test_accessibility_action(surface: *NshMacSurface, id: u32, json: [*]const u8, len: usize) bool;
     extern fn macos_test_accessibility(surface: *NshMacSurface, id: u32, json: [*]const u8, len: usize) bool;
     extern fn macos_test_window_parts(surface: *NshMacSurface, id: u32) i16;
     extern fn macos_test_drag(surface: *NshMacSurface, root: u32, x: f32, y: f32) i8;
@@ -897,6 +900,7 @@ pub const MacosBackend = struct {
                             } });
                         }
                     },
+                    .accessibility_data => |v| macos_c.macos_accessibility_data(self.surface, v.id, v.actions, v.json.ptr, v.json.len),
                     .choice_value => |v| macos_c.macos_choice_value(self.surface, v.id, v.text.ptr, v.text.len),
                     .request_focus => |id| macos_c.macos_request_focus(self.surface, id),
                     .editor => |ed| macos_c.macos_editor_update(self.surface, ed.id, ed.value, ed.data.ptr, ed.data.len),
@@ -1181,6 +1185,16 @@ pub const MacosBackend = struct {
 
     pub fn testWebView(self: *MacosBackend, id: u32, grant: u8) bool {
         return macos_c.macos_web_test(self.surface, id, grant);
+    }
+
+    pub fn accessibilityData(self: *MacosBackend, id: u32, actions: bool, buf: []u8) ![]const u8 {
+        const n = macos_c.macos_test_accessibility_data(self.surface, id, actions, buf.ptr, buf.len);
+        if (n > buf.len) return error.InvalidAccessibilityData;
+        return buf[0..n];
+    }
+
+    pub fn performAccessibilityAction(self: *MacosBackend, id: u32, json: []const u8) bool {
+        return macos_c.macos_test_accessibility_action(self.surface, id, json.ptr, json.len);
     }
 
     pub fn testAccessibility(self: *MacosBackend, id: u32, json: []const u8) bool {

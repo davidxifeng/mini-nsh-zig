@@ -88,6 +88,8 @@ def view_action(step, op, value):
     if op == "listens":
         return "--expect-listener", selector + "\t" + rest
     event, _, args = rest.partition(" ")
+    drag = {"onFileDragEnter": "move", "onFileDragLeave": "leave", "onFileDrop": "drop"}.get(event)
+    items = []
     data = {}
     while args:
         field = re.match(r'([\w.]+)=("(?:\\.|[^"\\])*"|[^\s"]*)(?: +|$)', args)
@@ -99,10 +101,22 @@ def view_action(step, op, value):
         for part in parts:
             dest = dest.setdefault(part, {})
         try:
-            dest[key] = json.loads(raw)
+            value = json.loads(raw)
         except ValueError:
-            dest[key] = raw
+            value = raw
+        if drag:
+            if path not in ("uris", "links") or not isinstance(value, str):
+                raise Unsupported(step)
+            items.append({"file" if path == "uris" else "url": value})
+        elif key in dest:
+            raise Unsupported(step)
+        else:
+            dest[key] = value
         args = args[field.end():]
+    if drag:
+        if kind != "id" or prefix or " " in name or bool(items) != (drag != "leave"):
+            raise Unsupported(step)
+        return "--file-drag", name + " " + json.dumps({"phase": drag, "items": items, "single": True})
     return "--view-event", "\t".join((selector, event, json.dumps(data, ensure_ascii=False)))
 
 

@@ -6,6 +6,12 @@
 enum {
     NshAxAuto, NshAxButton, NshAxHeader, NshAxTab, NshAxImage,
     NshAxText, NshAxLink, NshAxCheckbox, NshAxRadio, NshAxGroup, NshAxSwitch,
+    NshAxListbox, NshAxOption, NshAxRegion, NshAxNavigation, NshAxTree,
+    NshAxTreeitem, NshAxMenuitemcheckbox, NshAxMenuitemradio, NshAxDialog, NshAxAlertdialog,
+    NshAxTextbox, NshAxTabpanel, NshAxStatus, NshAxToolbar, NshAxRadiogroup,
+    NshAxTablist, NshAxSlider, NshAxMenu, NshAxMenuitem, NshAxCombobox,
+    NshAxSpinbutton, NshAxAlert, NshAxProgressbar, NshAxGrid, NshAxRow,
+    NshAxCell,
 };
 enum {
     NshAxSelected = 1, NshAxExpanded = 2, NshAxDisabled = 4,
@@ -13,5 +19,5 @@ enum {
 };
 typedef struct {
     // Optional booleans use 0 (unspecified), 1 (true), 2 (false).
-    uint8_t role, state, hidden, accessible, focusable, details;
+    uint8_t role, state, hidden, accessible, focusable, details, importance, live_region, level;
 } NshAccessibility;
