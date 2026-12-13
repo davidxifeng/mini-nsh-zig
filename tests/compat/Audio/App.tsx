@@ -51,21 +51,35 @@ async function run() {
   const sound = await Sound.load(url(wav(1)));
   try { sound.play({rate:0}); throw Error("rate"); } catch (err) { assert(err instanceof RangeError,"range"); }
   sound.dispose();
-  assert(player.state === "idle" && player.duration === 0 && player.volume === 0.4, "not lazy");
+  const shared = new AudioPlayer(url(wav(1)));
+  const same = () => {};
+  const stops = Array.from({length:64}, () => shared.on("end", same));
+  let full = false;
+  try { shared.on("end", same); } catch (err) { full = err.code === "ERR_NSH_QUOTA_EXCEEDED"; }
+  assert(full, "listener quota");
+  stops[0](); stops[0]();
+  shared.on("end", same);
+  shared.dispose();
+  assert(player.state === "idle" && Number.isNaN(player.duration) && player.volume === 0.4, "not lazy");
   player.preload();
   await player.play();
   snapshot();
 }
 const visible = signal(true), ownedTime = signal(0);
+const attached = signal(0);
+function tick() { attached.update(n => n+1); }
 let owned: AudioPlayer;
 mount(() => <View>
   <If when={visible()}>{() => {
+    player.on("progress", tick);
+    const stop = player.on("progress", tick);
+    stop();
     owned = new AudioPlayer(url(wav(2)));
     owned.on("progress", ({currentTime}) => ownedTime.set(currentTime));
     void owned.play();
     return <Text>mounted</Text>;
   }}</If>
-  <Text>owned {ownedTime()}</Text>
+  <Text>owned {ownedTime()}</Text><Text>attached {attached()}</Text>
   <View testID="unmount" onPress={() => visible.set(false)}/>
   <View testID="inspect" onPress={() => status.set("owner " + owned.state)}/>
   <Text>{status()}</Text><Text>{events()}</Text><Text>{fail()}</Text>

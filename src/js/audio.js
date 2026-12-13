@@ -4,7 +4,7 @@
   const SOUND = 0, PLAYER = 1, DURATION = 2, PLAY = 3, PAUSE = 4, SEEK = 5, SETTINGS = 6, POSITION = 7, RELEASE = 8;
   // A paused player may be dropped without an explicit dispose (e.g.
   // VoxLoom switching tracks). Owner cleanup remains deterministic.
-  const players = new FinalizationRegistry(ref => close(ref));
+  const handles = new FinalizationRegistry(ref => close(ref));
   const maxSound = 8 << 20;
   let next = 1;
 
@@ -74,7 +74,9 @@
     return ref;
   }
   function close(ref) {
+    if (ref.dead) return;
     ref.dead = true;
+    ref.listeners?.deref()?.clear();
     clearInterval(ref.timer);
     if (ref.id) audio(RELEASE, ref.id);
     ref.id = 0;
@@ -127,19 +129,20 @@
       if (key !== lease) throw new TypeError("Use Sound.load()");
       this.#ref = ref;
       this.#duration = duration;
+      handles.register(this, ref, this);
     }
-    get duration() { return this.#duration; }
+    get duration() { return this.#ref.dead ? 0 : this.#duration; }
     play({volume=1,rate=1}={}) {
       if (this.#ref.id) audio(PLAY, this.#ref.id, range(volume,0,1), range(rate,0.5,2));
     }
     stop() { if (this.#ref.id) audio(PAUSE, this.#ref.id); }
-    dispose() { close(this.#ref); }
+    dispose() { handles.unregister(this); close(this.#ref); }
   }
 
   class AudioPlayer {
     #ref; #src; #volume; #rate; #loop; #pending;
     #state = "idle"; #time = 0; #duration = 0; #at = 0;
-    #listeners = new Map(); #wanted = false;
+    #listeners = new Map(); #nextListener = 0; #wanted = false;
     static async available() { return audio() > 0; }
     constructor(src, {volume=1,rate=1,loop=false}={}) {
       if (typeof src !== "string") throw new TypeError("Expected audio URL");
@@ -149,10 +152,11 @@
       this.#loop = !!loop;
       this.#src = src;
       this.#ref = lease();
-      players.register(this, this.#ref, this);
+      this.#ref.listeners = new WeakRef(this.#listeners);
+      handles.register(this, this.#ref, this);
     }
     get currentTime() { return this.#time; }
-    get duration() { return this.#duration; }
+    get duration() { return this.#duration || NaN; }
     get state() { return this.#ref.dead ? "idle" : this.#state; }
     get volume() { return this.#volume; }
     set volume(v) { this.#volume = range(v,0,1); this.#settings(); }
@@ -170,15 +174,26 @@
     }
     on(event, fn) {
       if (typeof fn !== "function") throw new TypeError("Expected event listener");
-      if (!this.#listeners.has(event)) this.#listeners.set(event, new Set());
-      const set = this.#listeners.get(event);
-      set.add(fn);
-      return () => set.delete(fn);
+      if (this.#ref.dead) return () => {};
+      if (!["load","buffer","progress","end","error"].includes(event)) throw new TypeError("Unknown audio event");
+      let list = this.#listeners.get(event);
+      if (!list) this.#listeners.set(event, list = new Map());
+      if (list.size >= 64) throw quota();
+      // Each registration belongs to its caller, even for a shared player
+      // and repeated registrations of the very same function.
+      const id = ++this.#nextListener;
+      list.set(id, fn);
+      const weak = new WeakRef(list);
+      const stop = () => { weak.deref()?.delete(id); };
+      cleanup(stop);
+      return stop;
     }
     #emit(event, value) {
-      const set = this.#listeners.get(event);
-      if (!set || this.#ref.dead) return;
-      for (const fn of [...set]) {
+      const list = this.#listeners.get(event);
+      if (!list || this.#ref.dead) return;
+      const last = this.#nextListener;
+      for (const [id,fn] of list) {
+        if (id > last || this.#ref.dead) break;
         try { fn(value); } catch (err) { queueMicrotask(() => { throw err; }); }
       }
     }
@@ -273,8 +288,7 @@
     }
     dispose() {
       close(this.#ref);
-      players.unregister(this);
-      this.#listeners.clear();
+      handles.unregister(this);
       this.#src = "";
     }
   }
