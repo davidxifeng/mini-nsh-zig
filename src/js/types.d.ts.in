@@ -2382,6 +2382,26 @@ declare module "nsh/base" {
     closeOnPressOutside?: boolean;
     onPosition?: (event: {placement: Placement; bounds: import("nsh").Measurement["bounds"]; available: import("nsh").Size}) => void;
   }
+  export type ToastTransitionStatus = "starting"|"present"|"ending";
+  export interface ToastMotion {
+    duration?:number; exitDuration?:number; collapsedPeek?:number; expandedGap?:number;
+    collapsedScaleStep?:number; collapsedVisible?:number;
+  }
+  export interface ToastOptions { timeout?:number|null }
+  export interface ToastEntry { id:string; value:unknown; status:ToastTransitionStatus }
+  export interface ToastAdvance { changed:boolean; presented:string[]; ending:string[]; removed:ToastEntry[] }
+  export class ToastManager {
+    constructor(motion?:ToastMotion);
+    push(id:string,value:unknown,options?:ToastOptions):unknown|null;
+    dismiss(id:string):boolean;
+    dismissAll():string[];
+    advance(paused?:boolean):ToastAdvance;
+    entries():ToastEntry[];
+    visible(limit:number):ToastEntry[];
+    get(id:string):unknown|null;
+    len():number;
+    isEmpty():boolean;
+  }
   export interface HoverCardProps extends Omit<PopoverProps,"anchor"|"testID"|"closeOnEscape"|"closeOnPressOutside"|"onCancel"> {
     openDelay?:number; closeDelay?:number;
   }

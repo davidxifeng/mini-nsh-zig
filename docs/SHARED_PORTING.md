@@ -357,3 +357,7 @@ The prefix and suffix also exercise nsh-core/src/core/layout_tree.rs::set_holder
 ### Hover cards
 
 nsh-base/src/hover_card.rs::HoverCard branches on is_desktop. The mobile script fails at its first trigger tap on macOS. In desktop replay, pointer entry and exit on the trigger's slot replace four taps and the two triggerPress reasons become hover. The card retains the original placement, outside, cancel, lifecycle and appearance assertions. The trigger keeps its own listeners. The trigger and popup share one cancellable timer, so crossing the gap within 300 ms keeps the popup open. HoverCard.tsx checks 599/600 ms, 299/300 ms, manual infinite delays, interactive content, Escape and unmount while waiting.
+
+### Toast lifecycle
+
+ToastManager follows nsh-base/src/toast/{manager,js}.rs. A clock sample advances the current phase of each entry once. Pausing affects present time alone. Ending entries stay visible alongside the newest active items. An ordered map indexes replacements and keeps JSON snapshots private. Only a query or removal decodes values. The application drives time with advance, with no timers installed by the manager. ToastManager.tsx steps the engine clock through pause, expiration, replacement during exit, a zero limit and batch removal.

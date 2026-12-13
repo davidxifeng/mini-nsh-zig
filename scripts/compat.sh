@@ -1043,6 +1043,12 @@ run_case tests/compat/Overlay.tsx --viewport 200x150 --expect-text 'rejected 4' 
   --press-id edge --expect-frame 'outer 160 134 40 16' --press-id inset \
   --expect-frame 'outer 144 118 40 16' --expect-frame 'own 2 2 40 16' \
   --key escape --expect-no-id outer
+run_case tests/compat/ToastManager.tsx --advance-ms 99 --press Step --expect-text 'false + - removed  count 3' \
+  --advance-ms 1 --press Step --expect-text 'true +abc - removed  count 3' \
+  --advance-ms 500 --press Pause --advance-ms 19 --press Step --expect-text 'false + - removed  count 3' \
+  --advance-ms 1 --press Step --expect-text 'true + -b removed  count 3' --press Replace --expect-text 'Limited abc old 1 order bca' \
+  --advance-ms 50 --press Step --expect-text 'true + - removed b=2 count 2' --press Close --expect-text 'All ca ending 2' \
+  --advance-ms 50 --press Step --expect-text 'true + - removed c=3,a=4 count 0'
 run_case tests/compat/HoverCard.tsx --press-id who --expect-text 'History!.' --expect-absent Preview \
   --hover 'parent:who enter' --advance-ms 599 --expect-absent Preview --hover 'parent:who leave' \
   --advance-ms 600 --expect-absent Preview --hover 'parent:who enter' --advance-ms 600 --expect-text Preview \
