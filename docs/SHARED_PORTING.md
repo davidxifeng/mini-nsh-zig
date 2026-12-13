@@ -449,3 +449,7 @@ Cell follows plot/{cell,scale,keys}.rs. Both band maps honor explicit category o
 ### Radial plots and mark ownership
 
 RadialGrid and RadialLine use the polar convention, wrapped tangents and nearest-spoke hit ordering from plot/radial_line.rs. Radial and Cartesian lines can place styled views at their samples. Register a mark only once all its callbacks exist. Plot mounts its children through the runtime's tracked child owner (see nsh-js/src/components.rs and dom.rs). PlotHover.tsx adds and removes a mark through If and a second through a JavaScript expression, checks that the earlier layer wins hits again, and exercises the curve recorder. The reduced sample passed through action 278.
+
+### Long animations in scripted replay
+
+nsh-testing/src/headless/mod.rs uses a two-second SETTLE budget for a step while timers and animations can continue. A shared animated assertion now uses --sample-animated to run the native graph for at most 120 frames at 16,667 μs before comparing the bound value. It never advances until the expected value appears. --expect-animated still reads immediately and --settled-animated still requires completion. Canvas.tsx checks the midpoint of a four-second timing followed by completion. Both core motion scripts and base-popups still pass with this timing.

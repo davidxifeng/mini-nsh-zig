@@ -73,6 +73,7 @@ pub const Step = union(enum) {
     expect_frame_rate: []const u8,
     expect_animated: []const u8,
     settled_animated: []const u8,
+    sample_animated: []const u8,
     expect_layer: []const u8,
     sample_gpu: []const u8,
     expect_hit: []const u8,
@@ -152,6 +153,7 @@ pub const Step = union(enum) {
         if (std.mem.eql(u8, arg, "--expect-offset")) return .expect_offset;
         if (std.mem.eql(u8, arg, "--mouse")) return .mouse;
         if (std.mem.eql(u8, arg, "--touch")) return .touch;
+        if (std.mem.eql(u8, arg, "--sample-animated")) return .sample_animated;
         if (std.mem.eql(u8, arg, "--settled-animated")) return .settled_animated;
         if (std.mem.eql(u8, arg, "--monitor")) return .monitor;
         if (std.mem.eql(u8, arg, "--expect-frame-rate")) return .expect_frame_rate;
@@ -1124,12 +1126,16 @@ pub const Plan = struct {
                 if (rate != try std.fmt.parseFloat(f32, label) or !surface.testFrameRate(rate)) return error.FrameRateMismatch;
                 continue;
             }
-            if (step == .expect_animated or step == .settled_animated or step == .expect_layer) {
-                if (step == .settled_animated) {
+            if (step == .expect_animated or step == .settled_animated or step == .sample_animated or step == .expect_layer) {
+                if (step == .settled_animated or step == .sample_animated) {
                     // Advance the actual graph at NSH's headless display
                     // cadence, never polling for a particular numeric match.
                     var frames: usize = 0;
                     while (eng.test_timeline.pending()) : (frames += 1) {
+                        // nsh-testing stops waiting for a quiet frame after
+                        // SETTLE (2s). The animation stays live for the next
+                        // action. Explicit settlement still requires an end.
+                        if (step == .sample_animated and frames >= 120) break;
                         if (frames >= 600) return error.AnimationTimeout;
                         try advance(eng, native, runtime, 16_667 * std.time.ns_per_us);
                         _ = try eng.commitAndSubmit();

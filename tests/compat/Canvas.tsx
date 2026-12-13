@@ -31,6 +31,7 @@ mount(() => <View style={{width:180,height:160,backgroundColor:"#ffffff"}}>
     cx.fillRect(115,30,40,40);
   }}/>
   <Text>{draws()}</Text>
+  <View testID="slow" onPress={()=>{x.timing(30,{duration:4000,easing:"linear"});}}/>
   <Text testID="paint" onPress={() => green.set(true)}>Paint</Text>
   <Text testID="resize" onPress={() => width.set(160)}>Resize</Text>
 </View>);

@@ -178,7 +178,7 @@ def translate(step):
         else:
             selector = kind + ':"' + key.strip('"') + '"'
         if op == "animated":
-            return "--settled-animated", prefix + selector + " " + fields
+            return "--sample-animated", prefix + selector + " " + fields
         option = "no-" + op[2:] if op.startswith("no") else op
         return "--expect-" + option, prefix + selector + " " + fields
     if op == "tap" and value.startswith(("below:", "parent:")):
