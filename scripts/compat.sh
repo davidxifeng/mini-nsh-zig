@@ -1593,6 +1593,14 @@ run_case tests/compat/Windows/App.tsx --viewport 800x600 --press Open \
   --press Open --desktop-event '{"window":"pop","event":"closePress"}' --expect-text "1/3/3" \
   --press Open --expect-desktop '{"windows":1}' --expect-text "2/3/3"
 
+run_case tests/compat/Avatar.tsx --test-scripted-images \
+  --expect-text /loading --expect-text ZO --expect-text more --expect-absent JQ \
+  --expect-prop 'decorative accessibilityElementsHidden true' \
+  --advance-ms 60 --press-id swap --advance-ms 60 --expect-absent 林 \
+  --view-event $'below:mark\tonLoad\t{"width":40,"height":40}' --advance-ms 100 \
+  --expect-text /loading/loaded --expect-absent 林 --press-id clear --expect-text 林 \
+  --press-id toggle --expect-text JQ --expect-absent more --press-id toggle \
+  --expect-text /loading/loaded/idle+loading --expect-absent JQ --expect-text more
 run_case tests/compat/TitleBar.tsx --viewport 320x260 \
   --expect-frame "top 0 0 320 40" --expect-frame "button 0 10 50 20" \
   --expect-drag "yes 170 60" --expect-drag "no 25 60" --click "25 60" \

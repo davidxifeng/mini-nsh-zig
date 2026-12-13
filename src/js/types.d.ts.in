@@ -2656,6 +2656,28 @@ declare module "nsh/base" {
     thumb?: JSX.Element;
   }
   export function Switch(props: SwitchProps): JSX.Element;
+  export type AvatarStatus = "idle" | "loading" | "loaded" | "error";
+  export interface AvatarProps extends ControlProps {
+    src?: string | import("nsh").ImageAsset;
+    name?: string;
+    fallback?: JSX.Element;
+    fallbackDelay?: number;
+    imageClass?: string;
+    imageStyle?: Style;
+    fallbackClass?: string;
+    fallbackStyle?: Style;
+    onStatusChange?: (event:{status:AvatarStatus}) => void;
+  }
+  export interface AvatarGroupProps extends ControlProps {
+    limit?: number;
+    total?: number;
+    overflow?: JSX.Element;
+    overflowClass?: string;
+    overflowStyle?: Style;
+    overflowAccessibilityLabel?: string;
+  }
+  export function Avatar(props:AvatarProps): JSX.Element;
+  export function AvatarGroup(props:AvatarGroupProps): JSX.Element;
   export interface TitleBarProps extends ControlProps {}
   export function TitleBar(props:TitleBarProps): JSX.Element;
   export interface ToolbarProps extends ControlProps { axis?:"horizontal"|"vertical" }

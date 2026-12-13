@@ -15,7 +15,7 @@ pub const max_bytes = 512 * 1024 * 1024;
 const bundled = "NSHB\x03\x00\x00\x00";
 const magic = "NSHB\x02\x00\x00\x00";
 
-pub const base_source = @embedFile("classes.js") ++ @embedFile("base.js") ++ "\n" ++ @embedFile("dock.js") ++ "\n" ++ @embedFile("data_table.js") ++ "\n" ++ @embedFile("calendar.js") ++ "\n" ++ @embedFile("disclosure.js") ++ "\n" ++ @embedFile("text_view.js") ++ "\n" ++ @embedFile("text_selection.js") ++ "\n" ++ @embedFile("editor_completion.js") ++ "\n" ++ @embedFile("editor_folds.js") ++ "\n" ++ @embedFile("editor_indent.js") ++ "\n" ++ @embedFile("editor.js") ++ "\n" ++ @embedFile("rich_html.js") ++ "\n" ++ @embedFile("rich_editor.js") ++ "\n" ++ @embedFile("options.js") ++ "\n" ++ @embedFile("tree.js");
+pub const base_source = @embedFile("classes.js") ++ @embedFile("base.js") ++ "\n" ++ @embedFile("avatar.js") ++ "\n" ++ @embedFile("dock.js") ++ "\n" ++ @embedFile("data_table.js") ++ "\n" ++ @embedFile("calendar.js") ++ "\n" ++ @embedFile("disclosure.js") ++ "\n" ++ @embedFile("text_view.js") ++ "\n" ++ @embedFile("text_selection.js") ++ "\n" ++ @embedFile("editor_completion.js") ++ "\n" ++ @embedFile("editor_folds.js") ++ "\n" ++ @embedFile("editor_indent.js") ++ "\n" ++ @embedFile("editor.js") ++ "\n" ++ @embedFile("rich_html.js") ++ "\n" ++ @embedFile("rich_editor.js") ++ "\n" ++ @embedFile("options.js") ++ "\n" ++ @embedFile("tree.js");
 
 const Hooks = extern struct {
     ctx: *Graph,

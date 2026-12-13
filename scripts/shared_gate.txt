@@ -1,5 +1,6 @@
 base/base-accordion
 base/base-alert-dialog
+base/base-avatar
 base/base-button
 base/base-calendar
 base/base-calendar-default-month

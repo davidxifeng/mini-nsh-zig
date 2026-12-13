@@ -305,3 +305,7 @@ Both reviewed revisions now run all 23 applicable modules in their original App.
 ### Window chrome
 
 TitleBar follows nsh-base/src/title_bar.rs. The window's reactive area comes through its scoped WindowRef. A sparse table in the Zig core resolves physical control overlap against each window's current layout, including moves by an ancestor. Only a change in padding repeats layout before the batch goes to AppKit. Deleting the row removes its entry. The row reuses desktop drag routing, so buttons still take clicks. Explicit percentage padding keeps its own unit. The Zig test exercises both edges and moves a container, TitleBar.tsx checks hit testing and switching to system chrome offscreen. Full-screen traffic-light transitions still need live system geometry updates.
+
+### Avatar
+
+As in nsh-base/src/avatar.rs, a source change replaces the image owner, while phase changes update the image and fallback alone. The underlying image pipeline owns decoding and cancellation. The engine's timer restarts on a new pending source even if the status stays loading. AvatarGroup defers construction of direct Avatar children outside its limit. Avatar.tsx covers a replacement during the delay, source removal, initials in different scripts, a decorative avatar and changing the limit. The replay supplies the original load and error events without external traffic.
