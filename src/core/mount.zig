@@ -81,7 +81,7 @@ pub const MountItem = union(enum) {
     remove: struct { id: ops.NodeId, parent: ops.NodeId = 0 },
     delete: struct { id: ops.NodeId },
     frame: struct { id: ops.NodeId, rect: Rect, previous: ?Rect = null, transition_ms: u16 = 0, scope: ops.NodeId = 0 },
-    visual_style: struct { id: ops.NodeId, style: ops.VisualStyle, shadows: ?[]const @import("shadow.zig").Layer = null, gradients: ?[]const @import("gradient.zig").Stop = null },
+    visual_style: struct { id: ops.NodeId, style: ops.VisualStyle, inset: @import("clip.zig").Inset = .{}, shadows: ?[]const @import("shadow.zig").Layer = null, gradients: ?[]const @import("gradient.zig").Stop = null },
     text: struct {
         id: ops.NodeId,
         content: []const u8,

@@ -15,7 +15,7 @@ pub const Layer = extern struct {
     reserved: u16 = 0,
 };
 
-fn length(word: []const u8) ?f32 {
+pub fn length(word: []const u8) ?f32 {
     inline for (.{ "px", "pt", "rem", "" }, .{ 1, 4.0 / 3.0, 16, 1 }) |suffix, scale| {
         if (std.mem.endsWith(u8, word, suffix)) {
             const raw = word[0 .. word.len - suffix.len];

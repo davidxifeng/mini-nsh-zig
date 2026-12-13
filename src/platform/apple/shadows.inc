@@ -3,6 +3,7 @@
 @interface NshShadows : NSObject
 @property(nonatomic,strong) NSData *spec;
 @property(nonatomic,strong) CALayer *outer, *inner;
+@property(nonatomic,strong) CAShapeLayer *insetMask;
 @property(nonatomic) CGSize size;
 @property(nonatomic) CGFloat radius, border;
 @property(nonatomic) BOOL covered, dirty;
@@ -59,6 +60,25 @@ static CAShapeLayer *shadow_caster(CALayer *holder, NSUInteger index) {
     caster.fillRule = kCAFillRuleEvenOdd;
     [holder addSublayer:caster];
     return caster;
+}
+
+// Keep the sibling in the same local clip as the view. Its existing
+// cutout mask must survive a clip transition and a translucent background.
+static void shadow_clip(NshHostView *v) {
+    NshShadows *s=v.shadows;
+    CALayer *holder=s.outer;
+    if (!holder) return;
+    if (s.insetMask && holder.mask==s.insetMask) holder.mask=nil;
+    CALayer *target=holder.mask ?: holder;
+    if (!v.insetMask) {
+        if (s.insetMask && target.mask==s.insetMask) target.mask=nil;
+        s.insetMask=nil;
+        return;
+    }
+    if (!s.insetMask) s.insetMask=[CAShapeLayer layer];
+    s.insetMask.frame=v.layer.bounds;
+    s.insetMask.path=v.insetMask.path;
+    target.mask=s.insetMask;
 }
 
 static void shadow_geometry(NshHostView *v) {
@@ -155,6 +175,7 @@ static void shadow_geometry(NshHostView *v) {
     if (!inner) { [state.inner removeFromSuperlayer]; state.inner = nil; }
     if (outer) {
         place_shadows(v,NO);
+        if (state.insetMask && state.outer.mask==state.insetMask) state.outer.mask=nil;
         if (covered) state.outer.mask = nil;
         else {
             CAShapeLayer *mask = (CAShapeLayer *)state.outer.mask ?: [CAShapeLayer layer];
@@ -169,6 +190,7 @@ static void shadow_geometry(NshHostView *v) {
             state.outer.mask = mask;
             CGPathRelease(path);
         }
+        if (v.insetMask) shadow_clip(v);
     }
     [CATransaction commit];
 }

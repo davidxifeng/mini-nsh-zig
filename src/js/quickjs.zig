@@ -332,6 +332,10 @@ export fn nsh_keyframes_parse(spec: *core.keyframes.Spec, field: u8, str: [*]con
     spec.parse(field, str[0..len]);
 }
 
+export fn nsh_parse_clip(spec: *core.clip.Inset, raw: [*]const u8, len: usize) void {
+    spec.* = core.clip.Inset.parse(raw[0..len]) orelse .{};
+}
+
 export fn nsh_transition_parse(spec: *core.transition.Spec, field: u8, str: [*]const u8, len: usize) void {
     spec.parse(field, str[0..len]);
 }
@@ -860,6 +864,7 @@ const NshJsStyle = extern struct {
 
     backdrop: ops.Backdrop,
     transition: core.transition.Spec,
+    inset_clip: core.clip.Inset,
     animation: core.keyframes.Spec,
     has_tint: u8,
     tint_rgba: [4]f32,
@@ -1980,6 +1985,7 @@ pub const QuickJsRuntime = struct {
     fn decodeStyle(base: ops.Style, js_st: *const NshJsStyle) ops.Style {
         var style = base;
 
+        if (js_st.inset_clip.enabled) style.clip_path = &js_st.inset_clip;
         if (!js_st.transform.empty()) style.transform = &js_st.transform;
         if (js_st.grid) |spec| style.grid = spec;
         if (js_st.justify_items != 0) style.justify_items = @fromBackingInt(js_st.justify_items);

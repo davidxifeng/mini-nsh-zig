@@ -1117,6 +1117,17 @@ static void parse_style_obj(JSContext* ctx, JSValue obj, NshJsStyle* st) {
         }
         JS_FreeValue(ctx,value);
     }
+    JSValue clip = JS_GetPropertyStr(ctx,obj,"clipPath");
+    if (JS_IsString(clip)) {
+        extern void nsh_parse_clip(NshClipInset *, const char *,size_t);
+        size_t len;
+        const char *raw=JS_ToCStringLen(ctx,&len,clip);
+        if (raw) {
+            nsh_parse_clip(&st->inset_clip,raw,len);
+            JS_FreeCString(ctx,raw);
+        }
+    } else if (JS_IsNull(clip)) st->inset_clip.enabled=0;
+    JS_FreeValue(ctx,clip);
     JSValue image = JS_GetPropertyStr(ctx,obj,"backgroundImage");
     if (!JS_IsUndefined(image)) {
         js_free(ctx,st->gradients);

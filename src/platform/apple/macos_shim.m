@@ -117,6 +117,7 @@ static NSDictionary<NSString *, Class> *componentClasses;
 @property (nonatomic) NshAccessibility access;
 @property (nonatomic,strong) NshOutlineLayer *outlineLayer;
 @property (nonatomic,strong) NshBorderLayer *borderLayer;
+@property (nonatomic,strong) CAShapeLayer *insetMask;
 @property (nonatomic,strong) NshShadows *shadows;
 @property (nonatomic,strong) NshBackdropHost *backdrop;
 @property (nonatomic,strong) NSMutableArray<NshGradientLayer *> *gradients;
@@ -886,6 +887,10 @@ void macos_input_options(NshMacSurface *s,uint32_t node,uint8_t flags,uint32_t s
 
 - (NSView*)hitTest:(NSPoint)point {
     if (self.tagKind == 10 && self.pointerEvents == 2) return nil;
+    if (_insetMask) {
+        NSPoint local = [self convertPoint:point fromView:self.superview];
+        if (!_insetMask.path || !CGPathContainsPoint(_insetMask.path,NULL,local,false)) return nil;
+    }
     NSView *hit = [super hitTest:point];
     // AppKit skips children outside the parent. Descend only inside the
     // extent computed by the shadow tree and preserve native sibling order.
@@ -1673,6 +1678,7 @@ static CGFloat cornerRadiusForSize(CGFloat radius, NSSize size) {
 
 #include "outline.inc"
 #include "borders.inc"
+#include "clip.inc"
 #include "gradients.inc"
 #include "backdrop.inc"
 
@@ -1686,6 +1692,7 @@ static void apply_frame_immediate(NshHostView* v, NSRect rect) {
     if (v.paint.radius > 0 && !(v.borderLayer && v.borderLayer->spec.corner_mask)) v.layer.cornerRadius = cornerRadiusForSize(v.paint.radius, rect.size);
     if (v.outlineLayer) outline_geometry(v);
     if (v.borderLayer) border_geometry(v);
+    if (v.insetMask) inset_geometry(v);
     if (v.backdrop) backdrop_geometry(v);
     if (v.gradients) gradient_geometry(v);
     if (v.shadows) shadow_geometry(v);
@@ -1739,6 +1746,11 @@ static void apply_frame_immediate(NshHostView* v, NSRect rect) {
 }
 
 static void apply_visual_immediate(NshHostView* v, NshPaint paint) {
+    BOOL clipChanged=NO;
+    if (v.insetMask || paint.inset.enabled) {
+        NshClipInset before=v.paint.inset;
+        clipChanged=memcmp(&before,&paint.inset,sizeof(paint.inset))!=0;
+    }
     v.paint = paint;
     if (!v.layer) return;
     [CATransaction begin];
@@ -1767,6 +1779,8 @@ static void apply_visual_immediate(NshHostView* v, NshPaint paint) {
         border_geometry(v);
         corner_layers(v,v.borderLayer);
     }
+    if (clipChanged) inset_geometry(v);
+    else if (v.insetMask) attach_inset_mask(v);
     outline_clip(v);
     v.layer.opacity = paint.opacity;
     if (v.shadows) shadow_geometry(v);
@@ -2079,6 +2093,7 @@ void macos_view_set_visual(
     const NshBorderSides *sides,
     const NshOutline *outline,
     const NshBackdrop *backdrop,
+    const NshClipInset *inset,
     const NshTransition *transition,
     uint16_t transition_ms
 ) {
@@ -2143,7 +2158,7 @@ void macos_view_set_visual(
         set_border_sides(v,sides);
     if (outline->width > 0 || v.outlineLayer) set_outline(v,outline);
     NshPaint target = { {bg_r,bg_g,bg_b,bg_a}, {bc_r,bc_g,bc_b,bc_a},
-                        border_width,corner_radius,opacity,has_bg,has_border };
+                        border_width,corner_radius,opacity,has_bg,has_border,*inset };
     // The older transitionMs shorthand also drives frame changes. Its
     // offscreen contract is synchronous, unlike timed NSH paint changes.
     NshTransition spec = *transition;

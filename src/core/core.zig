@@ -116,6 +116,7 @@ const Node = struct {
     // Dirty flags.
     children_dirty: bool = false,
     visual_dirty: bool = true,
+    clip_dirty: bool = false,
     shadows_dirty: bool = false,
     gradients_dirty: bool = false,
     text_dirty: bool = false,
@@ -852,7 +853,7 @@ pub const Core = struct {
             },
             .set_style => |st| {
                 var copy = st;
-                if (st.style.shadows.len != 0 or st.style.gradients.len != 0 or st.style.keyframes != null or st.style.logical != null or st.style.transform != null or st.style.grid != null) {
+                if (st.style.shadows.len != 0 or st.style.gradients.len != 0 or st.style.keyframes != null or st.style.logical != null or st.style.clip_path != null or st.style.transform != null or st.style.grid != null) {
                     try copy.style.copyLayers(self.alloc);
                     self.has_owned_ops = true;
                 }
@@ -2358,6 +2359,8 @@ pub const Core = struct {
                 // declaration alive until the effective diff has read it.
                 const prior = node.inline_style;
                 defer if (prior) |old| old.freeLayers(self.alloc);
+                const clip = if (prior) |old| old.clip_path else null;
+                if (clip != ss.style.clip_path and (clip == null or ss.style.clip_path == null or !std.meta.eql(clip.?.*, ss.style.clip_path.?.*))) node.clip_dirty = true;
                 const layers = if (prior) |old| old.shadows else &.{};
                 const stops = if (prior) |old| old.gradients else &.{};
                 if (node.style.has_shadows != ss.style.has_shadows or !std.mem.eql(u8, std.mem.sliceAsBytes(layers), std.mem.sliceAsBytes(ss.style.shadows)))
@@ -3727,7 +3730,7 @@ pub const Core = struct {
         const visual_changed = node.shadows_dirty or node.visual_dirty or (if (node.last_visual) |lv| !lv.eql(resolved_visual) else true);
         if (visual_changed) {
             node.visual_dirty = false;
-            if (node.gradients_dirty or node.shadows_dirty or node.last_visual == null or !node.last_visual.?.eql(resolved_visual)) {
+            if (node.clip_dirty or node.gradients_dirty or node.shadows_dirty or node.last_visual == null or !node.last_visual.?.eql(resolved_visual)) {
                 // The mount batch crosses threads. Copy layers only on a
                 // changed declaration, independent of hover and opacity.
                 try items.ensureUnusedCapacity(self.alloc, 1);
@@ -3747,8 +3750,9 @@ pub const Core = struct {
                 }
                 node.gradients_dirty = false;
                 node.shadows_dirty = false;
+                node.clip_dirty = false;
                 node.last_visual = resolved_visual;
-                items.appendAssumeCapacity(.{ .visual_style = .{ .id = id, .style = resolved_visual, .shadows = layers, .gradients = stops } });
+                items.appendAssumeCapacity(.{ .visual_style = .{ .id = id, .style = resolved_visual, .inset = if (node.style.clip_path) |d| d.* else .{}, .shadows = layers, .gradients = stops } });
             }
         }
 
@@ -4258,6 +4262,7 @@ fn mergeInlineStyle(base: ops.Style, inl: ops.Style) ops.Style {
     out.keyframes = inl.keyframes;
     out.logical = inl.logical;
     out.grid = inl.grid;
+    out.clip_path = inl.clip_path;
     out.transform = inl.transform;
     out.justify_items = inl.justify_items;
     out.justify_self = inl.justify_self;

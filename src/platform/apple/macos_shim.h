@@ -109,6 +109,7 @@ void macos_view_set_visual(
     const NshBorderSides *sides,
     const NshOutline *outline,
     const NshBackdrop *backdrop,
+    const NshClipInset *inset,
     const NshTransition *transition,
     uint16_t transition_ms
 );

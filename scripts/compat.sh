@@ -178,6 +178,12 @@ run_case tests/compat/Gradients.tsx --viewport 200x260 \
   --expect-layer 'angle gradientEndX 0.58257' --expect-layer 'angle gradientEndY 1.41743' \
   --press-id next --expect-layer 'line gradientWidth 100' --expect-layer 'line gradientRed 1' \
   --press-id next --expect-layer 'wash gradients 0' --expect-layer 'stack gradients 2'
+run_case tests/compat/ClipPath.tsx --reduce-motion off --viewport 240x180 \
+  --expect-layer "panel clipWidth 20" --expect-hit "behind 1 1" --expect-hit "child 10 20" --expect-hit "behind 30 20" \
+  --press-id next --advance-ms 100 --expect-layer "panel clipWidth 60" --expect-hit "child 30 20" --expect-hit "behind 70 20" \
+  --press-id resize --expect-layer "panel clipWidth 96" --advance-ms 100 --expect-layer "panel clipWidth 160" \
+  --press-id next --expect-layer "panel clipWidth -1" --expect-hit "child 1 1" --press-id next --expect-layer "panel clipWidth 32" \
+  --press-id next --advance-ms 40 --reduce-motion on --expect-layer "panel clipWidth 160"
 run_case tests/compat/Transitions.tsx --reduce-motion off \
   --expect-style "classSpring transitionTimingFunction spring(200, 15, 2)" --expect-style "classSpring transitionProperty shape" \
   --expect-layer "fade transitioning 0" --press-id change --expect-layer "fade opacity 1" \

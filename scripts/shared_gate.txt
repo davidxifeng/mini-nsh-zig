@@ -126,6 +126,7 @@ modules/mod-standard-access
 modules/mod-storage
 modules/mod-web
 paint/paint-borders
+paint/paint-clip-path
 paint/paint-image-rendering
 paint/paint-misc
 paint/paint-motion

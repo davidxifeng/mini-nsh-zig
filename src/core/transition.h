@@ -10,11 +10,16 @@ typedef struct {
     uint8_t mask, mode, specified;
 } NshTransition;
 typedef struct {
+    float offsets[4], fractions[4], radii[4];
+    uint8_t enabled;
+} NshClipInset;
+typedef struct {
     float bg[4], bc[4], width, radius, opacity;
     uint8_t has_bg, has_bc;
+    NshClipInset inset;
 } NshPaint;
 typedef struct {
-    double starts[3];
+    double starts[4];
     NshPaint from, to;
     NshTransition spec;
     uint8_t active;

@@ -1344,6 +1344,15 @@ pub const Plan = struct {
                         if (!std.mem.eql(u8, expected, actual)) return error.StyleMismatch;
                         continue;
                     }
+                    if (std.mem.eql(u8, name, "clipPath")) {
+                        const expected = std.mem.trim(u8, selector[sep + 1 ..][args.index..], " ");
+                        if ((expected.len == 0) != (step == .expect_no_style)) return error.InvalidStyleCheck;
+                        var buf: [512]u8 = undefined;
+                        var writer = std.Io.Writer.fixed(&buf);
+                        if (eng.core.getNode(node).?.style.clip_path) |d| try d.print(&writer);
+                        if (!std.mem.eql(u8, expected, writer.buffered())) return error.StyleMismatch;
+                        continue;
+                    }
                     if (std.mem.eql(u8, name, "boxShadow")) {
                         const expected = std.mem.trim(u8, selector[sep + 1 ..][args.index..], " ");
                         if ((expected.len == 0) != (step == .expect_no_style)) return error.InvalidStyleCheck;
