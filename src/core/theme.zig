@@ -106,10 +106,12 @@ pub const Theme = struct {
                         try raw.put(a, kv.key_ptr.*, kv.value_ptr.string);
                     }
                 }
+                try palette.ensureTotalCapacity(a, raw.count());
+                var source = Source{ .raw = &raw, .cache = palette, .dark = i == 1 };
                 var keys = raw.keyIterator();
                 while (keys.next()) |ptr| {
                     const name = ptr.*;
-                    const token = resolve(raw, name, i == 1) orelse {
+                    const token = source.resolve(name) orelse {
                         // Keep the diagnostic valid after the temporary arena is dropped.
                         bad.* = try alloc.dupe(u8, name);
                         return error.InvalidToken;
@@ -119,7 +121,6 @@ pub const Theme = struct {
                         bad.* = try alloc.dupe(u8, name);
                         return error.InconsistentToken;
                     };
-                    try palette.put(a, name, token);
                 }
             }
         }
@@ -128,26 +129,148 @@ pub const Theme = struct {
     }
 };
 
-fn resolve(raw: std.StringHashMapUnmanaged([]const u8), key: []const u8, dark: bool) ?Token {
-    var name = key;
-    for (0..64) |_| {
-        const value = std.mem.trim(u8, raw.get(name) orelse return fallback(name, dark), " \t\n\r");
-        if (std.mem.startsWith(u8, value, "var(--") and std.mem.endsWith(u8, value, ")")) {
-            name = value[6 .. value.len - 1];
-            continue;
-        }
+// A palette is compiled once per appearance, including forward
+// references. Resolve each token at most once, never expand strings.
+const Source = struct {
+    raw: *const std.StringHashMapUnmanaged([]const u8),
+    cache: *std.StringHashMapUnmanaged(Token),
+    dark: bool,
+    depth: usize = 0,
+
+    fn resolve(self: *Source, name: []const u8) ?Token {
+        if (self.cache.get(name)) |found| return found;
+        const entry = self.raw.getEntry(name) orelse return fallback(name, self.dark);
+        if (self.depth >= 64) return null;
+        self.depth += 1;
+        defer self.depth -= 1;
+        const token = self.evaluate(name, std.mem.trim(u8, entry.value_ptr.*, " \t\n\r")) orelse return null;
+        self.cache.putAssumeCapacity(entry.key_ptr.*, token);
+        return token;
+    }
+
+    fn evaluate(self: *Source, name: []const u8, value: []const u8) ?Token {
+        if (value.len == 0) return null;
+        if (std.mem.startsWith(u8, value, "var(--") and std.mem.endsWith(u8, value, ")"))
+            return self.resolve(value[6 .. value.len - 1]);
         if (std.mem.startsWith(u8, name, "font-") and !std.mem.startsWith(u8, name, "font-weight-")) {
             const first = value[0 .. std.mem.indexOfScalar(u8, value, ',') orelse value.len];
             return .{ .font = std.mem.trim(u8, first, " \t\"'") };
         }
-        if (value.len == 0) return null;
         if (@import("css_color.zig").parse(value)) |color| return .{ .color = color };
-        const rem = std.mem.endsWith(u8, value, "rem");
-        const end = if (rem) value.len - 3 else if (std.mem.endsWith(u8, value, "px")) value.len - 2 else value.len;
-        const points = (std.fmt.parseFloat(f32, value[0..end]) catch return null) * @as(f32, if (rem) 16 else 1);
-        return if (std.math.isFinite(points)) .{ .number = points } else null;
+        return .{ .number = expression(value, .{ .source = self }, false) orelse return null };
     }
-    return null;
+};
+
+const Lookup = union(enum) {
+    source: *Source,
+    palette: *const Theme,
+    fn read(self: Lookup, name: []const u8) ?f32 {
+        const token = (switch (self) {
+            .source => |s| s.resolve(name),
+            .palette => |p| p.get(name),
+        }) orelse return null;
+        return if (token == .number) token.number else null;
+    }
+};
+
+pub fn classLength(palette: *const Theme, value: []const u8) ?f32 {
+    return expression(value, .{ .palette = palette }, true);
+}
+
+const Quantity = struct { n: f32, length: bool };
+const Expression = struct {
+    rest: []const u8,
+    lookup: Lookup,
+    fn take(self: *Expression, needle: []const u8) bool {
+        self.rest = std.mem.cutPrefix(u8, self.rest, needle) orelse return false;
+        return true;
+    }
+    fn space(self: *Expression) bool {
+        const before = self.rest.len;
+        self.rest = std.mem.trimStart(u8, self.rest, " \t\n\r_");
+        return self.rest.len != before;
+    }
+    fn atom(self: *Expression) ?Quantity {
+        _ = self.space();
+        if (self.take("var(--")) {
+            const key, const suffix = std.mem.cut(u8, self.rest, ")") orelse return null;
+            self.rest = suffix;
+            return .{ .n = self.lookup.read(key) orelse return null, .length = true };
+        }
+        var end: usize = 0;
+        if (self.rest.len > 0 and (self.rest[0] == '-' or self.rest[0] == '+')) end += 1;
+        while (end < self.rest.len and (std.ascii.isDigit(self.rest[end]) or self.rest[end] == '.')) end += 1;
+        const n = std.fmt.parseFloat(f32, self.rest[0..end]) catch return null;
+        self.rest = self.rest[end..];
+        if (self.take("rem")) return .{ .n = n * 16, .length = true };
+        return .{ .n = n, .length = self.take("px") };
+    }
+    fn term(self: *Expression) ?Quantity {
+        var q = self.atom() orelse return null;
+        var scaled = false;
+        while (true) {
+            const left = self.space();
+            if (self.rest.len == 0 or self.rest[0] == ',' or self.rest[0] == ')') return q;
+            const op = self.rest[0];
+            self.rest = self.rest[1..];
+            const right = self.space();
+            const rhs = self.atom() orelse return null;
+            switch (op) {
+                '+', '-' => {
+                    if (scaled or left != right or !q.length or !rhs.length) return null;
+                    q.n += if (op == '+') rhs.n else -rhs.n;
+                    _ = self.space();
+                    return q;
+                },
+                '*' => {
+                    if (q.length == rhs.length) return null;
+                    q.n *= rhs.n;
+                    q.length = true;
+                },
+                '/' => {
+                    if (!q.length or rhs.length or rhs.n == 0) return null;
+                    q.n /= rhs.n;
+                },
+                else => return null,
+            }
+            if (!std.math.isFinite(q.n)) return null;
+            scaled = true;
+        }
+    }
+};
+
+fn expression(value: []const u8, lookup: Lookup, length: bool) ?f32 {
+    var parser = Expression{ .rest = value, .lookup = lookup };
+    const clamp = parser.take("clamp(");
+    const calc = !clamp and parser.take("calc(");
+    var q = if (clamp or calc) parser.term() orelse return null else parser.atom() orelse return null;
+    if (clamp) {
+        if (!parser.take(",")) return null;
+        const preferred = parser.term() orelse return null;
+        if (!parser.take(",")) return null;
+        const hi = parser.term() orelse return null;
+        if (q.length != preferred.length or q.length != hi.length) return null;
+        q.n = @max(q.n, @min(preferred.n, hi.n));
+    }
+    if ((clamp or calc) and !parser.take(")")) return null;
+    if (parser.rest.len != 0 or (length and !q.length) or !std.math.isFinite(q.n)) return null;
+    return q.n;
+}
+
+test "derived numbers are resolved per appearance and class arithmetic is dimension checked" {
+    var palette = Theme{};
+    defer palette.deinit();
+    var bad: []const u8 = "";
+    try palette.install(std.testing.allocator,
+        \\{"cssVars":{"theme":{"radius-sm":"calc(var(--radius) - 4px)","floor":"clamp(0px, var(--radius) - 16px, 4px)","radius":"0.625rem"},"dark":{"radius":"12px"}}}
+    , &bad);
+    try std.testing.expectEqual(6, palette.get("radius-sm").?.number);
+    try std.testing.expectEqual(0, palette.get("floor").?.number);
+    palette.dark = true;
+    try std.testing.expectEqual(8, palette.get("radius-sm").?.number);
+    try std.testing.expectEqual(9, classLength(&palette, "calc(var(--radius)*3/4)").?);
+    for ([_][]const u8{ "calc(3px / 0)", "calc(1px*2px)", "calc(100% - 3px)", "calc(3px -1px)", "calc(2px+3)", "var(--missing)" }) |v|
+        try std.testing.expectEqual(null, classLength(&palette, v));
 }
 
 test "themes resolve per scheme and failed replacements keep previous tokens" {
