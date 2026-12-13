@@ -542,6 +542,25 @@ declare module "nsh" {
   }
 
   export type Accessor<T> = () => T;
+  export type ResourceState = "unresolved" | "pending" | "ready" | "refreshing" | "errored";
+  export type ResourceSource<S> = S | false | null | undefined | (() => S | false | null | undefined);
+  export interface ResourceInfo {
+    signal: AbortSignal;
+    refetching: boolean;
+  }
+  export interface ResourceOptions<T> { initialValue?: T }
+  export interface ResourceControls<T> {
+    loading(): boolean;
+    error(): unknown;
+    state(): ResourceState;
+    refetch(): void;
+    mutate(value: T): T;
+  }
+  export interface Resource<T> extends Accessor<T | undefined>, ResourceControls<T> {}
+  export interface InitializedResource<T> extends Accessor<T>, ResourceControls<T> {}
+  export function resource<T>(fetcher: (info: ResourceInfo) => T | Promise<T>, options: ResourceOptions<T> & {initialValue: T}): InitializedResource<T>;
+  export function resource<T>(fetcher: (info: ResourceInfo) => T | Promise<T>, options?: ResourceOptions<T>): Resource<T>;
+  export function resource<S, T>(source: ResourceSource<S>, fetcher: (source: S, info: ResourceInfo) => T | Promise<T>, options: ResourceOptions<T> & {initialValue: T}): InitializedResource<T>;
   export interface Context<T> extends Accessor<T> {
     Provider(props: { value: T; children?: JSX.Element }): JSX.Element;
   }
@@ -1020,6 +1039,7 @@ declare module "nsh" {
   export function locale(): string;
   export function signal<T>(initial: T): Signal<T>;
   export function effect(fn: () => void): void;
+  export function resource<S, T>(source: ResourceSource<S>, fetcher: (source: S, info: ResourceInfo) => T | Promise<T>, options?: ResourceOptions<T>): Resource<T>;
   export function computed<T>(fn: (previous: T | undefined) => T): Accessor<T>;
   export function ErrorBoundary(props: { fallback: JSX.Element | ((error: unknown, reset: () => void) => JSX.Element); children?: JSX.Element }): JSX.Element;
   export function context<T>(defaultValue: T): Context<T>;

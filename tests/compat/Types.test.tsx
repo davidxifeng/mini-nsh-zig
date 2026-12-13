@@ -1,7 +1,7 @@
 // Type-check only. Each expected error must stay an error under strict checking.
 import {
   Each, Image, Input, List, Storage, Text, View, ROOT_ID, batch, computed, context,
-  createText, createView, insert, onInputChange, setStyle, signal, split,
+  createText, createView, insert, onInputChange, resource, setStyle, signal, split,
   type Accessor, type Component, type JSX, type NodeRef, type ViewProps,
 } from "nsh";
 
@@ -9,6 +9,19 @@ import {
 declare module "nsh" {
   interface Tokens { title: string }
 }
+
+const fresh = resource(async ({signal}) => signal.aborted ? 0 : 1);
+const optional: number | undefined = fresh();
+// @ts-expect-error no initial value
+const required: number = fresh();
+const initialized = resource(signal<number | null>(1), async (id, {refetching}) =>
+  refetching ? String(id) : id.toFixed(0), {initialValue: ""});
+const current: string = initialized();
+// @ts-expect-error mutation must preserve the inferred return type
+initialized.mutate(123);
+const optimistic: string = initialized.mutate("new");
+const upload = new Request("http://localhost/", {method:"POST", duplex:"half",body:new ReadableStream<Uint8Array>()});
+const duplex: "half" = upload.duplex;
 
 const stopStorage: () => void = Storage.on("change", ({ key, value }) => {
   const changed: string | null = key;

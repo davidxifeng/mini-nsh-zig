@@ -87,7 +87,7 @@ struct NshQjsRuntime {
     JSValue codecs;
     JSValue picker;
     struct CanvasRecorder *recording;
-    JSValue keymap, gpu;
+    JSValue keymap, gpu, resource;
     JSValue splitter_handlers, scroll_handlers, legacy_scroll_handlers, layout_handlers, component_event_handlers, ready_handlers, animation_replies, animate_style, animate_uniforms, animate_layout, animated_views;
     JSValue image_handlers[4];
     JSValue input_events[NshInputEventCount];
@@ -578,6 +578,42 @@ static JSValue js_nsh_batch(JSContext* ctx, JSValue this_val, int argc, JSValue*
     JSValue res = JS_Call(ctx, argv[0], JS_UNDEFINED, 0, NULL);
     rt->cbs.batch_end(rt->userdata);
     return res;
+}
+
+// Compile the helper once, only in VMs that actually construct resources.
+// Signals and effect ownership stay in the same Zig graph as JSX bindings.
+extern const char *nsh_resource_source(size_t *);
+static JSValue resource_source(JSContext *ctx, JSValue self, int argc, JSValue *argv) {
+    if (argc && JS_GetOpaque(argv[0], get_rt(ctx)->signal_class_id))
+        return JS_DupValue(ctx, argv[0]);
+    return js_nsh_computed(ctx, self, argc, argv);
+}
+
+static JSValue js_nsh_resource(JSContext *ctx, JSValue self, int argc, JSValue *argv) {
+    NshQjsRuntime *rt = get_rt(ctx);
+    if (JS_IsUndefined(rt->resource)) {
+        size_t len;
+        const char *src = nsh_resource_source(&len);
+        JSValue factory = JS_Eval(ctx, src, len, "nsh:resource", JS_EVAL_TYPE_GLOBAL);
+        if (JS_IsException(factory)) return factory;
+        JSValue args[] = {
+            JS_NewCFunction(ctx, js_nsh_signal, "signal", 1),
+            JS_NewCFunction(ctx, resource_source, "source", 1),
+            JS_NewCFunction(ctx, js_nsh_effect, "effect", 1),
+            JS_NewCFunction(ctx, js_nsh_cleanup, "cleanup", 1),
+            JS_NewCFunction(ctx, js_nsh_untracked, "untracked", 1),
+            JS_NewCFunction(ctx, js_nsh_batch, "batch", 1),
+        };
+        const int count = sizeof(args) / sizeof(args[0]);
+        bool ok = true;
+        for (int i = 0; i < count; ++i) ok &= !JS_IsException(args[i]);
+        JSValue fn = ok ? JS_Call(ctx, factory, JS_UNDEFINED, count, args) : JS_EXCEPTION;
+        for (int i = 0; i < count; ++i) JS_FreeValue(ctx, args[i]);
+        JS_FreeValue(ctx, factory);
+        if (JS_IsException(fn)) return fn;
+        rt->resource = fn;
+    }
+    return JS_Call(ctx, rt->resource, JS_UNDEFINED, argc, argv);
 }
 
 /* ---- Style Parsing (Zero-JSON C decoding directly from JSObject) ---- */
@@ -3193,6 +3229,7 @@ NshQjsRuntime* qjs_rt_create(const NshJsHostCallbacks* cbs, void* userdata, size
     rt->channel = JS_UNDEFINED;
     rt->locale = JS_UNDEFINED;
     rt->locale_tag[0] = 0;
+    rt->resource = JS_UNDEFINED;
     rt->audio_ready = JS_UNDEFINED;
     rt->http_api = rt->http_handler = JS_UNDEFINED;
     rt->process = rt->codecs = JS_UNDEFINED;
@@ -3305,6 +3342,7 @@ void qjs_rt_destroy(NshQjsRuntime* rt) {
     JS_FreeValue(rt->ctx, rt->legacy_scroll_handlers);
     JS_FreeValue(rt->ctx, rt->layout_handlers);
     JS_FreeValue(rt->ctx, rt->gpu);
+    JS_FreeValue(rt->ctx, rt->resource);
     JS_FreeValue(rt->ctx, rt->keymap);
     for (MiniSet *set = rt->native_sets; set; set = set->next) {
         native_detach(set);

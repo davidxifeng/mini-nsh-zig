@@ -1342,6 +1342,10 @@ run_case tests/compat/Measure.tsx --expect-text 5/5/80/20/15/15 --press-id updat
   --expect-text 5/5/100/20/15/15 --press-id update --expect-text removed
 run_case tests/compat/Refs.tsx --expect-text Ready --press-id verify --expect-text Attached \
   --press-id verify --expect-text Released --press-id verify --expect-text Attached
+run_case tests/compat/Resource.tsx --press Equivalent --expect-text "old refreshing 1 0" \
+  --press Replace --expect-text "old refreshing 2 1" --press Optimistic --expect-text "local refreshing 2 1" \
+  --press Retry --expect-text "local refreshing 3 2" --press Finish --expect-text "latest ready 3 2" \
+  --press Retry --expect-text "latest refreshing 4 2"
 run_case tests/compat/Reactive.tsx \
   --expect-text 'Total 5 snapshot 5 runs 1' --expect-text 'Mode outside' --expect-text 'Mode inside' \
   --press-id second --expect-text 'Total 6 snapshot 5 runs 2' --expect-text 'Second 4' \
@@ -1408,7 +1412,7 @@ run_reference() {
         steps+=(--expect-frame "$frame") ;;
       *) echo "Unknown reference step $line" >&2; exit 1 ;;
     esac
-  done < <(awk -v name="$name" '$0=="# "name { active=1; next } /^# (core-|base-|web-|window-|mod-|context$)/ { active=0 } active' "$cases/script.txt")
+  done < <(awk -v name="$name" '$0=="# "name { active=1; next } /^# (core-|base-|web-|window-|mod-|asset-imports$|context$)/ { active=0 } active' "$cases/script.txt")
   if (( ${#steps[@]} < count * 2 )); then
     echo "Incomplete $name case in $core/script.txt" >&2
     exit 1
@@ -1606,6 +1610,7 @@ if [[ -n "${NSH_ROOT:-}" ]]; then
     --key mod+n --expect-text "Chosen: New" --blur-id field --key mod+e --expect-text "Chosen: Find"
   core="$NSH_ROOT/tests/compat/cases/core"
   run_reference core-reactive App 23
+  run_reference core-resource App 51
   run_reference core-templates CoreTemplates 8
   run_reference context App 10
   run_reference core-ref App 6

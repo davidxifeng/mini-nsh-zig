@@ -36,6 +36,7 @@ pub const functions = [_]Function{
     entry("locale", 0, "js_nsh_locale", "(): string"),
     entry("signal", 1, "js_nsh_signal", "<T>(initial: T): Signal<T>"),
     entry("effect", 1, "js_nsh_effect", "(fn: () => void): void"),
+    entry("resource", 3, "js_nsh_resource", "<S, T>(source: ResourceSource<S>, fetcher: (source: S, info: ResourceInfo) => T | Promise<T>, options?: ResourceOptions<T>): Resource<T>"),
     entry("computed", 1, "js_nsh_computed", "<T>(fn: (previous: T | undefined) => T): Accessor<T>"),
     entry("ErrorBoundary", 1, "js_error_boundary", "(props: { fallback: JSX.Element | ((error: unknown, reset: () => void) => JSX.Element); children?: JSX.Element }): JSX.Element"),
     entry("context", 1, "js_nsh_context", "<T>(defaultValue: T): Context<T>"),

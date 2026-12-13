@@ -393,6 +393,12 @@ export fn nsh_audio_wake_id() u64 {
     return QuickJsRuntime.next_task.fetchAdd(1, .monotonic);
 }
 
+export fn nsh_resource_source(len: *usize) [*:0]const u8 {
+    const source = @embedFile("resource.js");
+    len.* = source.len;
+    return source.ptr;
+}
+
 export fn nsh_audio_source(len: *usize) [*:0]const u8 {
     const source = @embedFile("audio.js");
     len.* = source.len;
