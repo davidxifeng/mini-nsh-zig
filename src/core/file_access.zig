@@ -46,6 +46,8 @@ pub const Directories = struct {
     home: ?Path = null,
     cache: ?Path = null,
     plugin: ?Path = null,
+    // A source location for import.meta, never a filesystem grant.
+    module_root: ?Bytes = null,
     home_files: bool = false,
     cwd: Path = "/",
     io: ?std.Io = null,

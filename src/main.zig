@@ -534,6 +534,7 @@ pub fn main(init: std.process.Init) !void {
             }
         }
         dirs.io = init.io;
+        if (bytecode_path == null) dirs.module_root = std.fs.path.dirname(source_path);
         if (plan.enabled() and dirs.data != null) dirs.cwd = dirs.data.?;
         var storage = mini_nsh.js.quickjs.Storage{ .alloc = alloc };
         defer storage.deinit();

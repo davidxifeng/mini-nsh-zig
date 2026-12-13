@@ -70,6 +70,7 @@ core/core-reactive
 core/core-ref
 core/core-resource
 core/core-templates
+core/module-url
 core/web-available
 core/web-evaluate
 core/web-load

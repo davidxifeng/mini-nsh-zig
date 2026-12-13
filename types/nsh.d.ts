@@ -9,6 +9,7 @@ declare function setTimeout(handler: (...args: any[]) => void, timeout?: number,
 declare function setInterval(handler: (...args: any[]) => void, timeout?: number, ...args: any[]): number;
 declare function clearTimeout(id: number | undefined): void;
 declare function clearInterval(id: number | undefined): void;
+interface ImportMeta { url:string; }
 interface Console {
   log(...values: unknown[]): void;
   info(...values: unknown[]): void;

@@ -121,5 +121,33 @@ def check_application_grants(binary):
         print("NSHB application grants and negative control passed")
 
 
+def check_module_urls(binary):
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp).resolve()
+        app = root / "source #100% 東京"
+        lib = app / "sub"
+        lib.mkdir(parents=True)
+        entry, helper = app / "App.tsx", lib / "helper.js"
+        helper.write_text("export const sibling = new URL('./logo.png', import.meta.url).href;")
+        entry.write_text('import { Text, mount } from "nsh"; import { sibling } from "./sub/helper.js"; '
+                         'mount(() => <Text>{import.meta.url + "|" + sibling}</Text>);')
+        archive = root / "app.nshbc"
+
+        def verify(mode, path, base, *args):
+            expected = f"{base}/App.tsx|{base}/sub/logo.png"
+            subprocess.run([binary, "--headless", mode, path, *args, "--expect-text", expected],
+                           check=True, timeout=30)
+
+        verify("--tsx", entry, app.as_uri())
+        subprocess.run([binary, "--compile", entry, "-o", archive], check=True, timeout=30)
+        assert bytes(str(app), "utf8") not in archive.read_bytes()
+        entry.unlink()
+        helper.unlink()
+        verify("--bytecode", archive, "asset:")
+        verify("--bytecode", archive, root.as_uri(), "--plugin-dir", root)
+
+
 if __name__ == "__main__":
-    check_application_grants(Path(__file__).resolve().parents[1] / "zig-out/bin/mini-nsh-zig")
+    binary = Path(__file__).resolve().parents[1] / "zig-out/bin/mini-nsh-zig"
+    check_application_grants(binary)
+    check_module_urls(binary)

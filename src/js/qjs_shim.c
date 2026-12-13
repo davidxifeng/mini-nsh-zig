@@ -3596,6 +3596,52 @@ static char* project_normalize(JSContext* ctx, const char* base, const char* req
     return NULL;
 }
 
+// Resolve against the runtime location. Archives contain only portable
+// project-relative names, so moving an NSHB cannot leak a build path.
+extern const char *nsh_module_root(void *,size_t *);
+
+static char *url_path(char *dest, const char *src, size_t n) {
+    static const char hex[] = "0123456789ABCDEF";
+    for (size_t i = 0; i < n; ++i) {
+        unsigned char c = src[i];
+        if ((c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+            c == '/' || c == '-' || c == '_' || c == '.' || c == '~') {
+            *dest++ = c;
+        } else {
+            *dest++ = '%';
+            *dest++ = hex[c >> 4];
+            *dest++ = hex[c & 15];
+        }
+    }
+    return dest;
+}
+
+static int module_meta(JSContext *ctx, JSModuleDef *m, const char *name) {
+    size_t size = 0;
+    const char *root = nsh_module_root(get_rt(ctx)->userdata,&size);
+    if (root && root[0] != '/') root = NULL;
+    if (root && name[0] == '/') size = 0;
+    size_t n = strlen(name), capacity = 9 + 3 * (size + n);
+    char local[512], *url = capacity <= sizeof(local) ? local : js_malloc(ctx,capacity);
+    if (!url) return -1;
+    memcpy(url,root ? "file://" : "asset:/",7);
+    char *end = url + 7;
+    if (root && size) {
+        end = url_path(end,root,size);
+        if (end[-1] != '/') *end++ = '/';
+    }
+    if (!root && name[0] == '/') { name++; n--; }
+    end = url_path(end,name,n);
+    JSValue value = JS_NewStringLen(ctx,url,end-url);
+    if (url != local) js_free(ctx,url);
+    if (JS_IsException(value)) return -1;
+    JSValue meta = JS_GetImportMeta(ctx,m);
+    if (JS_IsException(meta)) { JS_FreeValue(ctx,value); return -1; }
+    int result = JS_SetPropertyStr(ctx,meta,"url",value);
+    JS_FreeValue(ctx,meta);
+    return result;
+}
+
 // QuickJS discovers static imports and re-exports recursively and caches by normalized name.
 // Serialize every module separately because JS_WriteObject only writes one module.
 static JSValue project_module(JSContext* ctx, NshModules* modules, const char* name) {
@@ -3651,9 +3697,17 @@ static JSModuleDef* nsh_module_loader(JSContext* ctx, const char* module_name, v
     if (opaque) {
         JSValue obj = project_module(ctx, opaque, module_name);
         if (JS_IsException(obj)) return NULL;
+        if (JS_VALUE_GET_TAG(obj) != JS_TAG_MODULE) {
+            JS_FreeValue(ctx,obj);
+            JS_ThrowTypeError(ctx,"Expected an ES module");
+            return NULL;
+        }
         // The context retains a reference in its loaded module table.
         JSModuleDef* m = JS_VALUE_GET_PTR(obj);
-        if (get_rt(ctx) && !strcmp(module_name,"nsh/base")) get_rt(ctx)->base_module = m;
+        if (get_rt(ctx)) {
+            if (!strcmp(module_name,"nsh/base")) get_rt(ctx)->base_module = m;
+            else if (module_meta(ctx,m,module_name) < 0) m = NULL;
+        }
         JS_FreeValue(ctx, obj);
         return m;
     }
@@ -3904,6 +3958,8 @@ static int finish_module(NshQjsRuntime* rt, JSValue res, char* err_buf, size_t e
     return 0;
 }
 
+static int eval_object(NshQjsRuntime*, JSValue, char*, size_t);
+
 int qjs_rt_eval_module(
     NshQjsRuntime* rt,
     const char* filename,
@@ -3916,9 +3972,9 @@ int qjs_rt_eval_module(
     if (!nul_code) return -1;
     if (code_len > 0 && code) memcpy(nul_code, code, code_len);
     nul_code[code_len] = '\0';
-    JSValue val = JS_Eval(rt->ctx, nul_code, code_len, filename, JS_EVAL_TYPE_MODULE);
+    JSValue val = JS_Eval(rt->ctx, nul_code, code_len, filename, JS_EVAL_TYPE_MODULE | JS_EVAL_FLAG_COMPILE_ONLY);
     free(nul_code);
-    return finish_module(rt, val, err_buf, err_buf_len);
+    return eval_object(rt, val, err_buf, err_buf_len);
 }
 
 static const uint8_t NSHB_MAGIC[4] = { 'N', 'S', 'H', 'B' };
@@ -3978,7 +4034,13 @@ static int eval_object(NshQjsRuntime* rt, JSValue obj, char* err_buf, size_t err
         return -1;
     }
     if (JS_VALUE_GET_TAG(obj) == JS_TAG_MODULE) {
-        if (JS_ResolveModule(rt->ctx, obj) < 0) {
+        JSModuleDef *m = JS_VALUE_GET_PTR(obj);
+        JSAtom atom = JS_GetModuleName(rt->ctx,m);
+        const char *name = JS_AtomToCString(rt->ctx,atom);
+        int status = name ? module_meta(rt->ctx,m,name) : -1;
+        JS_FreeCString(rt->ctx,name);
+        JS_FreeAtom(rt->ctx,atom);
+        if (status < 0 || JS_ResolveModule(rt->ctx, obj) < 0) {
             JS_FreeValue(rt->ctx, obj);
             write_err(rt->ctx, err_buf, err_buf_len);
             return -1;

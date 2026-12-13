@@ -320,6 +320,13 @@ export fn nsh_resize_panels(data: [*]core.resizable.Panel, count: usize, index: 
     core.resizable.resize(data[0..count], index, delta);
 }
 
+export fn nsh_module_root(userdata: ?*anyopaque, len: *usize) ?[*]const u8 {
+    const dirs = QuickJsRuntime.fromPtr(userdata).dirs;
+    const root: []const u8 = dirs.plugin orelse dirs.module_root orelse return null;
+    len.* = root.len;
+    return root.ptr;
+}
+
 export fn nsh_base_source(len: *usize) [*:0]const u8 {
     len.* = project.base_source.len;
     return project.base_source.ptr;
