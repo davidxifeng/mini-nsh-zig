@@ -327,6 +327,20 @@ static JSValue canvas_render(JSContext *ctx,JSValue self,int argc,JSValue *argv)
 // A series crosses the VM in one interleaved typed array. The native
 // sink writes to this recorder and cannot execute script during the borrow.
 extern bool nsh_plot_trace(const float *,size_t,uint32_t,bool,float,void *,bool (*)(void *,uint8_t,const float *));
+extern bool nsh_plot_flows(const double *,double *,size_t,double *,size_t);
+static JSValue js_plot_flows(JSContext *ctx,JSValue self,int argc,JSValue *argv) {
+    double *v[3];
+    size_t bytes[3], stride=6*sizeof(double);
+    for (int i=0;i<3;i++) {
+        v[i]=(double *)JS_GetArrayBuffer(ctx,&bytes[i],argv[i]);
+        if (!v[i]) return JS_EXCEPTION;
+        if ((uintptr_t)v[i]%_Alignof(double) || (i ? bytes[i]%stride : bytes[i]!=8*sizeof(double)))
+            return JS_ThrowRangeError(ctx,"invalid flow layout");
+    }
+    if (v[0]==v[1] || v[0]==v[2] || v[1]==v[2]) return JS_ThrowRangeError(ctx,"aliased flow buffers");
+    return JS_NewBool(ctx,nsh_plot_flows(v[0],v[1],bytes[1]/stride,v[2],bytes[2]/stride));
+}
+
 extern void nsh_plot_tiles(void *,size_t);
 static JSValue js_plot_tiles(JSContext *ctx,JSValue self,int argc,JSValue *argv) {
     size_t n;

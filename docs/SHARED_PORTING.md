@@ -469,3 +469,7 @@ The chart value label exposed a shared font mismatch. nsh-core element/style.rs 
 ### Treemap
 
 Following plot/treemap, build a forest once per dataset, sort siblings, reserve headers only when they all fit and resolve the nearest child inside group content. The iterative walk omits cycles and their dependents. Partition recordings by level type and class. Two animated endpoints compare nested preorder intervals without rebuilding tiles on hover. Share keyed pose interpolation and interruption handling with polar series. PlotTree.tsx covers orphans, cyclic input, contrast, nested hover, reordering and halfway label position. All 36 corresponding upstream actions passed in a reduced script. Removed tiles disappear immediately and colors change at the new pose. No parity claim for exit fades or warning text.
+
+### Flow geometry
+
+The Zig Sankey pass follows plot/sankey/layout.rs. A queue and reverse order rank a directed acyclic graph. Edge lists and columns share flat scratch buffers. Preserve source order for tied positions, support four alignments, alternate relaxation directions, center columns and stagger flat chains. Raw throughput is independent of the selected area scale. Reject circular graphs and non-integral or missing endpoints before publishing any rectangles. Clamp relaxation to 256 iterations per layout. Zig tests cover invalid inputs, the unrelaxed sample and the square-root example with minimum ribbon width.

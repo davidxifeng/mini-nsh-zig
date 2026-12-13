@@ -4382,6 +4382,7 @@ static const JSCFunctionListEntry nsh_rt_module_funcs[] = {
     JS_CFUNC_DEF("navigationShader", 4, js_navigation_shader),
     JS_CFUNC_DEF("pageSlots", 4, js_page_slots),
     JS_CFUNC_DEF("layoutRtl", 1, js_layout_rtl),
+    JS_CFUNC_DEF("plotFlows",3,js_plot_flows),
     JS_CFUNC_DEF("plotTiles",1,js_plot_tiles),
     JS_CFUNC_DEF("plotShades",2,js_plot_shades),
     JS_CFUNC_DEF("plotSector",2,js_plot_sector),

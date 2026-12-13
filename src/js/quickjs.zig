@@ -617,6 +617,12 @@ const PathSink = struct {
     }
 };
 
+const sankey = core.plot.sankey;
+export fn nsh_plot_flows(opt: *const sankey.Options, nodes: [*]sankey.Row, n: usize, links: [*]sankey.Row, count: usize) bool {
+    sankey.layout(std.heap.c_allocator, opt.*, nodes[0..n], links[0..count]) catch return false;
+    return true;
+}
+
 export fn nsh_plot_tiles(ptr: [*]core.plot.Tile, n: usize) void {
     core.plot.squarify(ptr[0], ptr[1..n]);
 }

@@ -1,6 +1,7 @@
 //! Shared plot geometry. A single pass emits a curve into the same sink as
 //! SVG paths. Never allocate a JS object or cross the VM per segment.
 const std = @import("std");
+pub const sankey = @import("sankey.zig");
 const Kind = @import("svg_path.zig").Kind;
 pub const Curve = enum(u8) { natural, linear, step_after };
 pub const Sample = extern struct {
