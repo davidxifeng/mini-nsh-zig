@@ -290,12 +290,45 @@ static JSValue canvas_measure(JSContext *ctx,JSValue self,int argc,JSValue *argv
     return result;
 }
 
+typedef struct { JSContext *ctx; JSValue callback; } CanvasRequest;
+extern const char *nsh_canvas_render(void *,void *,const void *,size_t,float,float,bool,float);
+
+void qjs_canvas_finish(void *task,const char *code,const uint8_t *data,size_t len) {
+    CanvasRequest *req = task;
+    JSContext *ctx = req->ctx;
+    if (data || code) {
+        JSValue arg = code ? JS_NewString(ctx,code) : JS_NewUint8ArrayCopy(ctx,data,len);
+        JSValue result = JS_IsException(arg) ? JS_EXCEPTION : JS_Call(ctx,req->callback,JS_UNDEFINED,1,&arg);
+        if (JS_IsException(result)) report_callback_error(ctx,"OffscreenCanvas");
+        JS_FreeValue(ctx,result);
+        JS_FreeValue(ctx,arg);
+    }
+    JS_FreeValue(ctx,req->callback);
+    js_free(ctx,req);
+}
+
+static JSValue canvas_render(JSContext *ctx,JSValue self,int argc,JSValue *argv) {
+    CanvasRecorder *r = canvas_get(ctx,self);
+    if (!r || argc<4) return JS_EXCEPTION;
+    double w,h,scale=0;
+    bool scaled = !JS_IsUndefined(argv[2]);
+    if (JS_ToFloat64(ctx,&w,argv[0]) || JS_ToFloat64(ctx,&h,argv[1]) ||
+        (scaled && JS_ToFloat64(ctx,&scale,argv[2]))) return JS_EXCEPTION;
+    CanvasRequest *req = js_malloc(ctx,sizeof(*req));
+    if (!req) return JS_EXCEPTION;
+    *req = (CanvasRequest){ctx,JS_DupValue(ctx,argv[3])};
+    const char *error = nsh_canvas_render(get_rt(ctx)->userdata,req,r->ops,r->len*sizeof(*r->ops),w,h,scaled,scale);
+    if (error) qjs_canvas_finish(req,error,NULL,0);
+    return JS_UNDEFINED;
+}
+
 #define NSH_METHOD(name, arity) JS_CFUNC_MAGIC_DEF(#name, arity, canvas_record, Canvas_##name),
 static const JSCFunctionListEntry canvas_methods[] = {
     NSH_CANVAS_METHODS(NSH_METHOD)
     JS_CFUNC_DEF("append",3,canvas_append),
     JS_CFUNC_DEF("hit",5,canvas_hit),
     JS_CFUNC_DEF("measure",2,canvas_measure),
+    JS_CFUNC_DEF("render",4,canvas_render),
 };
 #undef NSH_METHOD
 
@@ -325,9 +358,10 @@ static JSValue canvas_recorder(JSContext *ctx,JSValue self,int argc,JSValue *arg
     return obj;
 }
 
-static const char *canvas_exports[] = {"CanvasGradient","CanvasRenderingContext2D","Path2D"};
+static const char *canvas_exports[] = {"CanvasGradient","CanvasRenderingContext2D","Path2D","OffscreenCanvas"};
 static JSValue canvas_construct(JSContext *ctx, JSValue target, int argc, JSValue *argv, int magic) {
     if (magic == 2) return gpu_call(ctx,"makePath",argc,argv);
+    if (magic == 3) return gpu_call(ctx,"makeOffscreen",argc,argv);
     return JS_ThrowTypeError(ctx,"Illegal constructor");
 }
 
@@ -339,7 +373,7 @@ static int init_canvas(JSContext *ctx, JSModuleDef *m) {
     if (JS_IsException(rt->canvas_protos)) return -1;
     for (size_t i=0;i<sizeof(canvas_exports)/sizeof(*canvas_exports);i++) {
         const char *name = canvas_exports[i];
-        JSValue fn = JS_NewCFunctionMagic(ctx,canvas_construct,name,i==2,JS_CFUNC_constructor_magic,(int)i);
+        JSValue fn = JS_NewCFunctionMagic(ctx,canvas_construct,name,i==3 ? 2 : i==2,JS_CFUNC_constructor_magic,(int)i);
         JSValue proto = JS_NewObject(ctx);
         if (JS_IsException(fn) || JS_IsException(proto) || JS_SetConstructor(ctx,fn,proto)<0) {
             JS_FreeValue(ctx,fn); JS_FreeValue(ctx,proto); return -1;

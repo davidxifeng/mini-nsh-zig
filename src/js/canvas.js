@@ -147,5 +147,44 @@ function Canvas(props) {
   insert(node,props.children);
   return node;
 }
-return {Canvas, makePath};
+const offscreens = new WeakMap();
+function makeOffscreen(width,height) {
+  width = Number(width);
+  height = Number(height);
+  if (!Number.isFinite(width) || !Number.isFinite(height) || width<0 || height<0) throw TypeError("Invalid canvas dimensions");
+  const obj = Object.create(prototypes.OffscreenCanvas);
+  Object.defineProperties(obj,{
+    width:{value:Math.trunc(width),enumerable:true},
+    height:{value:Math.trunc(height),enumerable:true}
+  });
+  offscreens.set(obj,{});
+  return obj;
+}
+prototypes.OffscreenCanvas.getContext = function(name) {
+  const state = offscreens.get(this);
+  if (!state) throw TypeError("Illegal invocation");
+  if (name !== "2d") return null;
+  if (!state.cx) state.cx = context(state.ops ??= record(), {width:this.width,height:this.height});
+  return state.cx;
+};
+prototypes.OffscreenCanvas.convertToBlob = function(options) {
+  return new Promise((resolve,reject) => {
+    const state = offscreens.get(this);
+    if (!state) throw TypeError("Illegal invocation");
+    // PNG is also the fallback for any unrecognized MIME type.
+    const type = options?.type;
+    if (type !== undefined) String(type);
+    const scale = options?.scale;
+    (state.ops ??= record()).render(this.width,this.height,scale,result=>{
+      if (typeof result === "string") {
+        reject(result==="RangeError" ? RangeError("Canvas size and scale must be positive") :
+          Object.assign(Error("Canvas render failed"),{code:result}));
+      } else {
+        try { resolve(new Blob([result],{type:"image/png"})); }
+        catch (e) { reject(e); }
+      }
+    });
+  });
+};
+return {Canvas, makePath, makeOffscreen};
 })

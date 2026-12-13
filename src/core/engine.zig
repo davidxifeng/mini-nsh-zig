@@ -585,6 +585,7 @@ pub const Engine = struct {
             const next = try Engine.init(driver.alloc, self.engine.core.viewport, driver.text_engine, driver.sink);
             errdefer next.deinit();
             next.core.paced_lists = driver.core.paced_lists;
+            next.core.render_canvas = driver.core.render_canvas;
             try next.core.setDisplays(self.engine.core.displays);
             next.core.setAccessibility(self.engine.core.accessibilityFlags());
             next.core.titlebar_inset = driver.core.titlebar_inset;

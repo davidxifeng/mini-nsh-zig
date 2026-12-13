@@ -355,6 +355,7 @@ pub const Core = struct {
     members: std.ArrayList(ops.NodeId) = .empty,
     size_signal: ?@import("reactive.zig").Signal(u64) = null,
     assets: ?*@import("assets.zig").Store = null,
+    render_canvas: ?*const fn ([*]const u8, usize, u32, u32, f32, *usize) callconv(.c) ?[*]u8 = null,
     pixel_ratio: f32 = 1,
     text_metrics: ?mount.TextEngine = null,
 

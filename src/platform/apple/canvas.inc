@@ -1,5 +1,6 @@
 #include "canvas_path.h"
 #include "canvas_text.h"
+#import <ImageIO/ImageIO.h>
 
 typedef struct {
     CGAffineTransform matrix;
@@ -93,15 +94,16 @@ static NSDictionary *canvas_lines(const NshCanvasOp *ops,size_t count) {
     return lines;
 }
 
-@interface NshCanvasLayer : CALayer
+@interface NshCanvasDrawing : NSObject
 @property (nonatomic, strong) NSData *commands;
 @property (nonatomic, strong) NSMutableData *samples;
 @property (nonatomic, strong) NSDictionary<NSNumber *, id> *gradients, *lines;
 @end
 
-@implementation NshCanvasLayer
-- (void)install:(const void *)data size:(size_t)size slots:(size_t)slots {
-    self.commands = size ? [NSData dataWithBytes:data length:size] : nil;
+@implementation NshCanvasDrawing
+- (void)install:(NSData *)commands slots:(size_t)slots {
+    self.commands = commands;
+    const size_t size = commands.length;
     self.samples = [NSMutableData dataWithLength:slots * sizeof(float)];
     const NshCanvasOp *ops = _commands.bytes;
     const size_t n = size / sizeof(*ops);
@@ -120,15 +122,15 @@ static NSDictionary *canvas_lines(const NshCanvasOp *ops,size_t count) {
     self.gradients = gradients;
 }
 
-- (void)drawInContext:(CGContextRef)c {
+- (void)paint:(CGContextRef)c flipHeight:(CGFloat)flipHeight {
     const NshCanvasOp *ops = _commands.bytes, *paint = NULL;
     const size_t n = _commands.length / sizeof(*ops);
     const float *samples = _samples.bytes;
     const size_t slots = _samples.length / sizeof(float);
     if (!n) return;
     CGContextSaveGState(c);
-    if (!self.contentsAreFlipped) {
-        CGContextTranslateCTM(c, 0, self.bounds.size.height);
+    if (flipHeight != 0) {
+        CGContextTranslateCTM(c, 0, flipHeight);
         CGContextScaleCTM(c, 1, -1);
     }
     // Keep the path in canvas coordinates, outside the graphics state.
@@ -285,14 +287,56 @@ static NSDictionary *canvas_lines(const NshCanvasOp *ops,size_t count) {
 }
 @end
 
+@interface NshCanvasLayer : CALayer
+@property (nonatomic,strong) NshCanvasDrawing *drawing;
+@end
+@implementation NshCanvasLayer
+- (void)drawInContext:(CGContextRef)c {
+    [_drawing paint:c flipHeight:self.contentsAreFlipped ? 0 : self.bounds.size.height];
+}
+@end
+
+// A job owns immutable command bytes. No AppKit, CALayer or QuickJS state
+// crosses the worker boundary. ImageIO can release the bitmap on return.
+uint8_t *macos_render_canvas(const uint8_t *bytes,size_t len,uint32_t w,uint32_t h,float scale,size_t *size) {
+    @autoreleasepool {
+        CGColorSpaceRef rgb = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+        CGContextRef c = CGBitmapContextCreate(NULL,w,h,8,0,rgb,(CGBitmapInfo)kCGImageAlphaPremultipliedLast);
+        CGColorSpaceRelease(rgb);
+        if (!c) return NULL;
+        CGContextTranslateCTM(c,0,h);
+        CGContextScaleCTM(c,scale,-scale);
+        if (len) {
+            NshCanvasDrawing *drawing = [NshCanvasDrawing new];
+            [drawing install:[NSData dataWithBytesNoCopy:(void *)bytes length:len freeWhenDone:NO] slots:0];
+            [drawing paint:c flipHeight:0];
+        }
+        CGImageRef image = CGBitmapContextCreateImage(c);
+        CGContextRelease(c);
+        if (!image) return NULL;
+        NSMutableData *out = [NSMutableData data];
+        CGImageDestinationRef dest = CGImageDestinationCreateWithData((__bridge CFMutableDataRef)out,CFSTR("public.png"),1,NULL);
+        if (dest) CGImageDestinationAddImage(dest,image,NULL);
+        BOOL ok = dest && CGImageDestinationFinalize(dest);
+        if (dest) CFRelease(dest);
+        CGImageRelease(image);
+        if (!ok) return NULL;
+        uint8_t *copy = malloc(out.length);
+        if (!copy) return NULL;
+        *size = out.length;
+        memcpy(copy,out.bytes,*size);
+        return copy;
+    }
+}
+
 // Borrowed only for a synchronous test assertion on the main thread.
 // Static drawings have already left the animation timeline at this point.
 const uint8_t *macos_test_drawing(NshMacSurface *surface,uint32_t id,size_t *size) {
     if (!surface || !surface->offscreen) return NULL;
     NshCanvasLayer *layer = (NshCanvasLayer *)surface->views[@(id)].imageLayer;
     if (![layer isKindOfClass:NshCanvasLayer.class]) return NULL;
-    *size = layer.commands.length;
-    return *size ? layer.commands.bytes : (const uint8_t *)"";
+    *size = layer.drawing.commands.length;
+    return *size ? layer.drawing.commands.bytes : (const uint8_t *)"";
 }
 
 void macos_canvas(NshMacSurface *surface, uint32_t node, bool replace, const void *bytes, size_t size,
@@ -310,9 +354,13 @@ void macos_canvas(NshMacSurface *surface, uint32_t node, bool replace, const voi
         replace = true;
     }
     if (![layer isKindOfClass:NshCanvasLayer.class]) return;
-    if (replace) [layer install:bytes size:size slots:len];
-    if (len && layer.samples.length == len * sizeof(float))
-        memcpy(layer.samples.mutableBytes, values, len * sizeof(float));
+    if (replace) {
+        NshCanvasDrawing *drawing = [NshCanvasDrawing new];
+        [drawing install:size ? [NSData dataWithBytes:bytes length:size] : nil slots:len];
+        layer.drawing = drawing;
+    }
+    if (len && layer.drawing.samples.length == len * sizeof(float))
+        memcpy(layer.drawing.samples.mutableBytes, values, len * sizeof(float));
     layer.contentsScale = surface->window.backingScaleFactor;
     [layer setNeedsDisplay];
 }

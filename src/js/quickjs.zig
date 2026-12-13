@@ -877,6 +877,7 @@ pub const QuickJsRuntime = struct {
     locale_version: reactive.Signal(u64),
     system_dark: bool = false,
     file_service: files.Service = .{},
+    renders: @import("canvas_render.zig").Service = .{},
     children: children.Service = .{},
     menu_id: u64 = 0,
     popup_id: u64 = 0,
@@ -1046,6 +1047,7 @@ pub const QuickJsRuntime = struct {
         self.core.after_batch = null;
         self.core.native_poll = null;
         self.children.shutdown(self.alloc);
+        self.renders.shutdown(self.alloc);
         self.file_service.shutdown(self.alloc);
         var tasks = self.native_tasks.valueIterator();
         while (tasks.next()) |task| qjs_native_drop(task.ptr);
@@ -1261,6 +1263,18 @@ pub const QuickJsRuntime = struct {
         const entry = store.files.get(key) orelse return null;
         size.* = entry.bytes.len;
         return entry.bytes.ptr;
+    }
+
+    export fn nsh_canvas_render(userdata: ?*anyopaque, handle: *anyopaque, data: ?[*]const u8, bytes: usize, w: f32, h: f32, scaled: bool, scale: f32) ?[*:0]const u8 {
+        const self = fromPtr(userdata);
+        const ops_bytes = if (data) |d| d[0..bytes] else "";
+        self.renders.submit(self.alloc, self.core, next_task.fetchAdd(1, .monotonic), handle, ops_bytes, w, h, if (scaled) scale else null) catch |err| return switch (err) {
+            error.Quota => "ERR_NSH_QUOTA_EXCEEDED",
+            error.Unavailable => "ERR_FEATURE_UNAVAILABLE_ON_PLATFORM",
+            error.InvalidSize => "RangeError",
+            else => "EIO",
+        };
+        return null;
     }
 
     export fn nsh_canvas(userdata: ?*anyopaque, json: [*]const u8, len: usize, data: ?[*]const u8, bytes: usize) bool {
@@ -2074,7 +2088,7 @@ pub const QuickJsRuntime = struct {
     var next_task = std.atomic.Value(u64).init(1);
 
     pub fn hasPendingNative(self: *QuickJsRuntime) bool {
-        return self.host_calls.count() != 0 or qjs_http_pending(self.qjs) or qjs_audio_pending(self.qjs) or self.native_waiting != 0 or self.children.pending.count() != 0 or self.file_service.pending.count() != 0 or self.desktop.tasks.count() != 0 or self.popup_id != 0;
+        return self.host_calls.count() != 0 or qjs_http_pending(self.qjs) or qjs_audio_pending(self.qjs) or self.native_waiting != 0 or self.children.pending.count() != 0 or self.renders.pending.count() != 0 or self.file_service.pending.count() != 0 or self.desktop.tasks.count() != 0 or self.popup_id != 0;
     }
 
     fn desktopReply(ptr: *anyopaque, reply: core.desktop.Reply) void {
@@ -2204,7 +2218,7 @@ pub const QuickJsRuntime = struct {
 
     fn pollNative(ptr: *anyopaque, id: u64) void {
         const self = fromPtr(ptr);
-        if (qjs_http_poll(self.qjs, id) or qjs_audio_poll(self.qjs, id) or self.children.poll(id) or self.file_service.poll(self, id)) {
+        if (qjs_http_poll(self.qjs, id) or qjs_audio_poll(self.qjs, id) or self.children.poll(id) or self.renders.poll(self.alloc, id) or self.file_service.poll(self, id)) {
             qjs_rt_drain_jobs(self.qjs);
             return;
         }

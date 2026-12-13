@@ -817,6 +817,15 @@ declare module "nsh" {
     arcTo(x1: CanvasNumber, y1: CanvasNumber, x2: CanvasNumber, y2: CanvasNumber, radius: CanvasNumber): void;
     roundRect(x: CanvasNumber, y: CanvasNumber, width: CanvasNumber, height: CanvasNumber, radii?: CanvasNumber | CanvasNumber[]): void;
   }
+  export interface ImageEncodeOptions { type?: string; scale?: number }
+  export class OffscreenCanvas {
+    constructor(width: number, height: number);
+    readonly width: number;
+    readonly height: number;
+    getContext(id: "2d"): CanvasRenderingContext2D;
+    getContext(id: string): CanvasRenderingContext2D | null;
+    convertToBlob(options?: ImageEncodeOptions): Promise<Blob>;
+  }
   export class Path2D {
     constructor(path?: string | Path2D);
     addPath(path: Path2D): void;

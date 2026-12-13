@@ -63,6 +63,7 @@ core/core-list
 core/core-list-anchor
 core/core-list-initial-end
 core/core-list-position
+core/core-offscreen-canvas
 core/core-reactive
 core/core-ref
 core/core-resource

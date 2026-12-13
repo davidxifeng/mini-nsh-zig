@@ -133,6 +133,7 @@ const macos_c = struct {
     extern fn macos_view_create(surface: *NshMacSurface, node_id: u32, tag: u8) void;
     extern fn macos_view_insert(surface: *NshMacSurface, parent_id: u32, child_id: u32, before_id: u32, has_before: u8, portal_root: u32) void;
     extern fn macos_view_remove(surface: *NshMacSurface, node_id: u32) void;
+    extern fn macos_render_canvas(bytes: [*]const u8, len: usize, width: u32, height: u32, scale: f32, size: *usize) ?[*]u8;
     extern fn macos_test_drawing(surface: *NshMacSurface, id: u32, size: *usize) ?[*]const u8;
     extern fn macos_canvas(surface: *NshMacSurface, id: u32, replace: bool, data: [*]const u8, size: usize, samples: [*]const f32, len: usize) void;
     extern fn macos_pump_components(surface: *NshMacSurface) void;
@@ -380,6 +381,7 @@ pub const MacosBackend = struct {
 
     pub fn attachEngine(self: *MacosBackend, eng: *Engine) void {
         eng.core.paced_lists = !self.offscreen;
+        eng.core.render_canvas = macos_c.macos_render_canvas;
         if (!self.offscreen) eng.core.setPixelRatio(macos_c.macos_surface_scale(self.surface));
         eng.core.titlebar_inset = macos_c.macos_titlebar_inset(self.surface);
         self.engine_ptr = eng;

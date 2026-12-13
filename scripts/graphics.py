@@ -104,6 +104,17 @@ def canvas(mode, entry, shot):
         pixel(image, 134, 44, (255, 255, 255))
 
 
+def offscreen(mode, entry, shot):
+    run("--headless", mode, entry, "--viewport", "180x160", "--press-id", "render",
+        "--await-native", "5000", "--expect-text", "PNG 30x25", "--screenshot", shot)
+    with Image.open(shot) as png:
+        image = srgb(png).resize((180, 160))
+    pixel(image, 50, 20, (255, 0, 0))
+    pixel(image, 50, 80, (0, 0, 255))
+    # Destroy the context with queued renders and no promise poll.
+    run("--headless", mode, entry, "--press-id", "queue", "--screenshot", shot)
+
+
 def caption(mode, entry, shot):
     run("--headless", mode, entry, "--viewport", "200x130", "--expect-text", "Measured",
         "--expect-drawing", 'caption fillText "UTF-8 below the clip 日本語テスト a long string split across records" 5 120',
@@ -144,7 +155,7 @@ def sakura(mode, entry, shot):
 with tempfile.TemporaryDirectory() as tmp:
     root = Path(tmp)
     shot = root / "frame.png"
-    for test in [zoom, gradients, borders, shadows, canvas, caption] + ([sakura] if args.sakura else []):
+    for test in [zoom, gradients, borders, shadows, canvas, caption, offscreen] + ([sakura] if args.sakura else []):
         entry = repo / "tests/compat" / (test.__name__.capitalize() + ".tsx")
         if test == sakura:
             for path in ("nsh.json", "theme.json", "src/ui/motion.ts", "src/ui/Primitives.tsx",
