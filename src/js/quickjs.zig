@@ -301,6 +301,18 @@ export fn nsh_markdown(userdata: ?*anyopaque, builder: *anyopaque, text: [*]cons
     return true;
 }
 
+export fn nsh_decimal_round(digits: [*]const u8, n: usize, point: i32, min: i32, max: i32, out: [*]u8, capacity: usize) usize {
+    const result = @import("decimal.zig").round(out[0..capacity], digits[0..n], point, min, max) orelse return 0;
+    if (result.ptr != out) @memmove(out[0..result.len], result);
+    return result.len;
+}
+
+export fn nsh_intl_source(len: *usize) [*:0]const u8 {
+    const source = @embedFile("intl.js");
+    len.* = source.len;
+    return source.ptr;
+}
+
 export fn nsh_i18n_bundle(userdata: ?*anyopaque, len: *usize) ?[*]const u8 {
     const store = QuickJsRuntime.fromPtr(userdata).core.assets orelse return null;
     const bytes = store.i18n orelse return null;

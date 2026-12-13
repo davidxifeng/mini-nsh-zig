@@ -85,7 +85,7 @@ struct NshQjsRuntime {
     JSValue scope, menu_handler, popup_handler, shell_handler, url_scheme, notifications;
     JSValue storage_api;
     JSValue channel;
-    JSValue locale, i18n;
+    JSValue locale, i18n, intl;
     JSValue perf_snapshot;
     uint32_t perf_revision;
     char locale_tag[256], locale_override[16];
@@ -464,6 +464,8 @@ static JSValue js_i18n_data(JSContext *ctx, JSValue self, int argc, JSValue *arg
     }
     return JS_DupValue(ctx, rt->i18n);
 }
+
+#include "qjs_intl.inc"
 
 static JSValue js_languages(JSContext *ctx, JSValue self, int argc, JSValue *argv) {
     NshQjsRuntime *rt = get_rt(ctx);
@@ -4405,7 +4407,7 @@ NshQjsRuntime* qjs_rt_create(const NshJsHostCallbacks* cbs, void* userdata, size
     rt->perf_snapshot = JS_UNDEFINED;
     rt->storage_api = JS_UNDEFINED;
     rt->channel = JS_UNDEFINED;
-    rt->locale = rt->i18n = JS_UNDEFINED;
+    rt->locale = rt->i18n = rt->intl = JS_UNDEFINED;
     rt->locale_tag[0] = 0;
     rt->resource = rt->images = rt->fonts = rt->log_formatter = JS_UNDEFINED;
     rt->audio_ready = JS_UNDEFINED;
@@ -4454,6 +4456,7 @@ NshQjsRuntime* qjs_rt_create(const NshJsHostCallbacks* cbs, void* userdata, size
     JS_SetHostPromiseRejectionTracker(rt->js_rt, track_rejection, rt);
 
     JSValue global = JS_GetGlobalObject(rt->ctx);
+    intl_install(rt->ctx, global);
     JS_SetPropertyFunctionList(rt->ctx, global, http_globals, sizeof(http_globals) / sizeof(http_globals[0]));
     JS_SetPropertyFunctionList(rt->ctx, global, process_globals, 1);
     JS_SetPropertyFunctionList(rt->ctx, global, codec_globals, sizeof(codec_globals) / sizeof(codec_globals[0]));
@@ -4499,6 +4502,7 @@ void qjs_rt_destroy(NshQjsRuntime* rt) {
     JS_FreeValue(rt->ctx, rt->storage_api);
     JS_FreeValue(rt->ctx, rt->channel);
     JS_FreeValue(rt->ctx, rt->perf_snapshot);
+    JS_FreeValue(rt->ctx, rt->intl);
     JS_FreeValue(rt->ctx, rt->i18n);
     JS_FreeValue(rt->ctx, rt->locale);
     JS_FreeValue(rt->ctx, rt->audio_ready);
