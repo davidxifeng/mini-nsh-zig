@@ -3,8 +3,16 @@ import hashlib
 import json
 from pathlib import Path
 import re
+import subprocess
 
 MAC_DOMAINS = ("macos", "desktop")
+
+
+def revision(path):
+    # A temporary copy may live inside a different project's working tree.
+    if not (path / ".git").exists():
+        return None
+    return subprocess.check_output(["git", "-C", path, "rev-parse", "HEAD"], text=True).strip()
 
 
 def sha256(path):

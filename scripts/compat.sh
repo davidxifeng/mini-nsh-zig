@@ -1601,10 +1601,7 @@ if [[ -n "${NSH_ROOT:-}" ]]; then
   run_reference base-dialog-backdrop App 9 "$NSH_ROOT/tests/compat/cases/base"
   run_reference base-alert-dialog App 15 "$NSH_ROOT/tests/compat/cases/base"
   run_reference base-resizable App 66 "$NSH_ROOT/tests/compat/cases/base"
-  desktop="$NSH_ROOT/tests/compat/cases/desktop"
-  cp "$desktop/nsh.json" "$tmp/nsh.json"
-  run_reference window-open App 15 "$desktop"
-  run_reference window-element App 17 "$desktop"
-  run_reference window-access App 14 "$desktop"
-  run_reference window-ref App 7 "$desktop"
+  # The Mac pilot carries the four window cases into a line-aware
+  # dual-loader run with the original domain manifest and no staged sources.
+  python3 scripts/macos_replay.py --root "$NSH_ROOT" --bin "$app" --json .cache/macos-replay.json
 fi

@@ -17,7 +17,7 @@ import tempfile
 import wave
 
 from archive_checks import verify_archive
-from upstream_cases import sha256
+from upstream_cases import revision, sha256
 
 repo = Path(__file__).resolve().parents[1]
 projects = ("sakura", "livliv-nsh", "mymd")
@@ -802,11 +802,6 @@ mount(() => <View>
       "--advance-ms", "149", "--expect-text", "Line 🌸Zig 100",
       "--advance-ms", "1", "--expect-text", "Line  0"],
           lambda root: copy(root, "livliv-nsh", "ext/livliv-nsh-native/tsx/stage/director.ts"))
-
-
-def revision(path):
-    p = subprocess.run(["git", "-C", path, "rev-parse", "HEAD"], capture_output=True, text=True)
-    return p.stdout.strip() if p.returncode == 0 else None
 
 
 def main():

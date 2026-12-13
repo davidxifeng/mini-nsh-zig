@@ -1,0 +1,193 @@
+"""Replay the M0 Native Shell pilot in isolated, windowless VMs.
+
+Like compat.sh's run_reference/run_case, mount a single case and pass its steps
+to the native UI test driver. Keep the project intact for TSX, then remove it
+before loading NSHB. This suite never dispatches OS input or runs the gallery.
+"""
+import argparse
+from collections import Counter
+import json
+from pathlib import Path
+import platform
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+
+from upstream_cases import mac_inventory, revision, sha256
+
+REPO = Path(__file__).resolve().parents[1]
+PILOT = ("desktop/window-open", "desktop/window-element", "desktop/window-ref",
+         "desktop/window-access", "desktop/launch-at-login", "macos/application-refused")
+LOADERS = ("tsx", "bytecode")
+ASSERTIONS = ("expect", "absent")
+
+
+class Unsupported(ValueError):
+    def __init__(self, instruction):
+        self.instruction = instruction
+        super().__init__(f"unsupported instruction at line {instruction['line']}: {instruction['text']}")
+
+
+def viewport(suite):
+    size = "390x844"  # run_reference default unless the domain overrides it
+    for step in suite["preamble"]:
+        if step["text"] == "platform macos":
+            continue
+        match = re.fullmatch(r"viewport ([1-9][0-9]*) ([1-9][0-9]*)", step["text"])
+        if not match:
+            raise Unsupported(step)
+        size = "x".join(match.groups())
+    return size
+
+
+def translate(step):
+    # Exactly one CLI action for each step. Upstream 'expect' waits for
+    # asynchronous text, 'absent' checks immediately and 'wait' uses VM time.
+    op, _, value = step["text"].partition(" ")
+    if op == "expect" and value:
+        return "--await-text", "1500 " + value
+    if op == "absent" and value:
+        return "--expect-absent", value
+    if op == "tap" and re.fullmatch(r"id:\S+", value):
+        return "--press-id", value[3:]
+    if op == "wait" and value.isdigit():
+        return "--advance-ms", value
+    raise Unsupported(step)
+
+
+def invoke(command, cwd):
+    return subprocess.run(command, cwd=cwd, capture_output=True, text=True, errors="replace", timeout=45)
+
+
+def outcome(row, result):
+    steps = row["steps"]
+    log = result.stderr
+    if result.returncode == 0:
+        marker = re.search(r"^\[headless\] initial_items=\d+ steps=(\d+) passed$", log, re.M)
+        if not marker or int(marker[1]) != len(steps):
+            raise ValueError("driver did not acknowledge the complete headless plan")
+        row["status"] = "pass"
+        completed = len(steps)
+    else:
+        error = re.search(r"^error: (\w+)", log, re.M)
+        where = re.search(r"^\[test\] failed step=(\d+) action=(\w+)$", log, re.M)
+        row["diagnostic"] = log[:1200]
+        if not where or not error or not 1 <= int(where[1]) <= len(steps):
+            row.update(status="blocked", reason="driver, startup or teardown failure")
+            return
+        completed = int(where[1]) - 1
+        step = steps[completed]
+        if where[2] != translate(step)[0][2:].replace("-", "_"):
+            raise ValueError("driver reported a different action for the failing step")
+        row.update(status="fail", first_line=step["line"], reason=error[1])
+        step.update(status="fail", observed=error[1])
+    for step in steps[:completed]:
+        step["status"] = "pass"
+        if step["assertion"]:
+            step["observed"] = step["text"][7:] if step["text"].startswith("expect ") else "absent"
+
+
+def replay(binary, domain, suite, case, loaders):
+    rows = []
+    for loader in loaders:
+        rows.append(dict(id=case["id"], loader=loader, mode="isolated", status="blocked",
+                         source_sha256=suite["files_sha256"][case["source"]],
+                         manifest_sha256=suite["files_sha256"]["nsh.json"],
+                         steps=[dict(s, assertion=s["text"].partition(" ")[0] in ASSERTIONS,
+                                     status="unreached") for s in case["steps"]]))
+    try:
+        size = viewport(suite)
+        options = [arg for step in case["steps"] for arg in translate(step)]
+        if not any(s["assertion"] for s in rows[0]["steps"]):
+            for row in rows:
+                row["reason"] = "case has no assertions"
+            return rows
+    except Unsupported as error:
+        for row in rows:
+            row.update(first_line=error.instruction["line"], reason=str(error))
+        return rows
+
+    with tempfile.TemporaryDirectory() as tmp:
+        work = Path(tmp).resolve()
+        staged = work / "project"
+        shutil.copytree(domain, staged)
+        entry = staged / "Pilot.tsx"
+        if entry.exists():
+            raise ValueError(f"reserved pilot entry exists in {domain}")
+        # Keep the domain's main window and the original, possibly anonymous,
+        # default export. Only the gallery selector is replaced.
+        entry.write_text('import { mount } from "nsh";\nimport { Window } from "nsh/desktop";\n'
+                         f'import Subject from "./{Path(case["source"]).stem}";\n'
+                         'mount(() => <Window id="main"><Subject /></Window>);\n')
+        archive = work / "pilot.nshbc"
+        for row in rows:
+            loader = row["loader"]
+            row["viewport"] = size
+            directory = work / loader
+            directory.mkdir()
+            try:
+                if loader == "bytecode":
+                    build = invoke([binary, "--compile", entry, "-o", archive], work)
+                    if build.returncode:
+                        row.update(reason="compile failed", diagnostic=build.stderr[:1200])
+                        continue
+                    shutil.rmtree(staged)
+                    row["detached"] = True
+                command = [binary, "--headless", "--" + loader, entry if loader == "tsx" else archive,
+                           "--viewport", size, "--data-dir", directory, *options]
+                outcome(row, invoke(command, work))
+            except (OSError, ValueError, subprocess.TimeoutExpired) as error:
+                row.update(status="blocked", reason=str(error))
+    return rows
+
+
+def show(row):
+    assertions = [s for s in row["steps"] if s["assertion"]]
+    passed = sum(s["status"] == "pass" for s in assertions)
+    print(f"{row['id']:30} {row['loader']:9} {row['status']:7} {passed:2}/{len(assertions):2} assertions", flush=True)
+    if row["status"] != "pass":
+        print(f"  {row['id'].split('/')[0]}/script.txt:{row.get('first_line', '?')} {row['reason']}")
+        if row.get("diagnostic"):
+            print(row["diagnostic"][:500])
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--root", type=Path, default=REPO.parent / "native-shell")
+    parser.add_argument("--bin", type=Path, default=REPO / "zig-out/bin/mini-nsh-zig")
+    parser.add_argument("--case", choices=PILOT)
+    parser.add_argument("--loader", choices=LOADERS)
+    parser.add_argument("--json", type=Path)
+    args = parser.parse_args()
+    cases = args.root.resolve() / "tests/compat/cases"
+    binary = args.bin.resolve(strict=True)
+    suites = mac_inventory(cases)
+    selected = [args.case] if args.case else PILOT
+    loaders = [args.loader] if args.loader else LOADERS
+    report = dict(version=1, revision=revision(REPO), reference=revision(args.root),
+                  platform=platform.platform(), machine=platform.machine(), command=sys.argv,
+                  python=platform.python_version(), adapters=[],
+                  zig=subprocess.check_output(["mise", "exec", "--", "zig", "version"], cwd=REPO, text=True).strip(),
+                  binary_sha256=sha256(binary), evidence="upstream script expectations",
+                  mac_suites=suites, results=[])
+    for key in selected:
+        domain, name = key.split("/")
+        suite = suites[domain]
+        case = suite["cases"][name]
+        for row in replay(binary, cases / domain, suite, case, loaders):
+            report["results"].append(row)
+            show(row)
+    statuses = Counter(row["status"] for row in report["results"])
+    assertions = Counter(s["status"] for r in report["results"] for s in r["steps"] if s["assertion"])
+    report.update(outcomes=dict(statuses), assertions=dict(assertions))
+    if args.json:
+        args.json.parent.mkdir(parents=True, exist_ok=True)
+        args.json.write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n")
+    print("Outcomes", dict(statuses), "assertions", dict(assertions))
+    return int(statuses["pass"] != len(selected) * len(loaders))
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
