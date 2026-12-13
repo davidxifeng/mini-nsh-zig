@@ -10,6 +10,8 @@ import sqlite3
 import subprocess
 import sys
 import tempfile
+import threading
+import time
 import traceback
 
 from sakura_http import Kikyo, local_gateway
@@ -173,6 +175,16 @@ def history(home, target, project):
         return dict(conversations=2, messages=4, restarts=4, malformed_row_preserved=True)
 
 
+def wait_for_disconnect(handler):
+    handler.connection.settimeout(15)
+    try:
+        closed = handler.connection.recv(1) == b""
+    except ConnectionResetError:
+        closed = True
+    if closed:
+        handler.server.stopped.set()
+
+
 class StreamGateway(Kikyo):
     def chat_response(self, payload):
         prompt = payload["messages"][-1]["content"]
@@ -190,13 +202,7 @@ class StreamGateway(Kikyo):
             self.event("Partial 桜")
             # Do not finish this response. Require cancellation on the wire,
             # before the *same* process can receive the next completed reply.
-            self.connection.settimeout(12)
-            try:
-                closed = self.connection.recv(1) == b""
-            except ConnectionResetError:
-                closed = True
-            if closed:
-                self.server.stopped.set()
+            wait_for_disconnect(self)
             return
         if prompt == "Continue" and not self.server.stopped.wait(8):
             self.event("Old stream is still connected", done=True)
@@ -241,7 +247,139 @@ def stream(home, target, project):
         return dict(requests=5, messages=10, stopped_before_next_reply=True, restarts=1)
 
 
-CHECKS = (history, stream)
+class ReloadGateway(Kikyo):
+    def do_GET(self):
+        # Hold discovery in the first successful replacement. The following
+        # replacement must release this connection while the app is still live.
+        if self.path == "/v1/models/capabilities" and self.server.hold.is_set():
+            self.server.hold.clear()
+            self.server.paths.append(self.path)
+            self.server.pending.set()
+            wait_for_disconnect(self)
+            return
+        super().do_GET()
+
+    def reply(self, payload):
+        if payload["messages"][-1]["content"] == "Survive":
+            self.event("Before")
+            if not self.server.resume.wait(18):
+                return
+            self.event(" rejection")
+            if not self.server.finish.wait(12):
+                return
+            self.event(" recovered", done=True)
+        else:
+            if not self.server.stopped.wait(5):
+                return
+            self.event("New answer", done=True)
+        self.wfile.write(b"data: [DONE]\n\n")
+
+
+def reload_stream(home, target, project):
+    # Only the staged dependency changes. Synchronize on mounted AppKit content
+    # and real HTTP events so a fast reload cannot skip a pending operation.
+    def composer(text="", **kwargs):
+        return dict(inputLabel="Message input", text=text, **kwargs)
+
+    submit = {"return": True}
+    answer = "Before rejection recovered"
+    steps = [
+        composer(showing="local-test", edit={"insert": "Survive"}),
+        composer("Survive", edit=submit),
+        composer(showing="Before"),
+        composer(showing="Before", overlay=True),
+        composer(showing="Before rejection", overlay=True),
+        composer(showing=answer, overlay=True),
+        composer(showing=answer, replaced=True),
+        composer(showing=answer, replaced=True),
+        composer(showing="local-test", edit={"insert": "Fresh"}),
+        composer("Fresh", edit=submit),
+        composer(showing="New answer"),
+    ]
+    dependency = project / "src/services/kikyo.ts"
+    source = dependency.read_bytes()
+    log = home / "reload.log"
+
+    def replace(value):
+        staged = dependency.with_suffix(".new")
+        staged.write_bytes(source + b"\n" + value.encode() + b"\n")
+        staged.replace(dependency)
+
+    with local_gateway(ReloadGateway) as server:
+        configure(home, server)
+        server.resume, server.finish = threading.Event(), threading.Event()
+        server.hold, server.pending = threading.Event(), threading.Event()
+        args, opts = target.launch(home, server)
+        flags = [*args, "--trace", "--watch", "--watch-editor", json.dumps(steps)]
+        with log.open("w") as out, subprocess.Popen(flags, stdout=out, stderr=out, **opts) as proc:
+            def wait(marker):
+                deadline = time.monotonic() + 15
+                while marker not in log.read_text():
+                    if proc.poll() is not None or time.monotonic() >= deadline:
+                        raise RuntimeError(f"reload did not reach {marker}")
+                    time.sleep(0.01)
+
+            try:
+                wait("watch_editor=3 ")
+                replace("export const broken = ;")
+                wait("Keeping the current UI.")
+                wait("watch_editor=4 ")
+                replace('throw new Error("rejected stream dependency");')
+                wait("[Engine] reload error: JsEvalFailed")
+                server.resume.set()
+                wait("watch_editor=5 ")
+                server.finish.set()
+                wait("watch_editor=6 ")
+                deadline = time.monotonic() + 5
+                while True:
+                    with open_db(home) as db:
+                        if db.execute("SELECT count(*) FROM messages WHERE content=? AND status='done'", (answer,)).fetchone() == (1,):
+                            break
+                    if time.monotonic() >= deadline:
+                        raise RuntimeError("completed response never reached SQLite")
+                    time.sleep(0.01)
+                active, chats = snapshot(home)
+                server.hold.set()
+                replace("export const revision = 2;")
+                wait("watch_editor=7 ")
+                assert server.pending.wait(5), server.paths
+                assert not server.stopped.is_set()
+                replace("export const revision = 3;")
+                assert proc.wait(timeout=20) == 0
+            finally:
+                if proc.poll() is None:
+                    proc.kill()
+                proc.wait(timeout=5)
+                server.resume.set()
+                server.finish.set()
+                dependency.write_bytes(source)
+                output = log.read_text()
+                for line in output.splitlines():
+                    if not line.startswith("[trace]") or "fetch_started=" in line:
+                        print(line[:240])
+        # These are pre-destruction counts. In the middle VM a pending
+        # listener is expected. Peer EOF is the independent teardown check.
+        clean = "[trace] fetch_started=3 finished=3 aborted=0 listeners=0 transport_pending=0"
+        held = "[trace] fetch_started=2 finished=1 aborted=0 listeners=1 transport_pending=1"
+        assert [line for line in output.splitlines() if line.startswith("[trace] fetch_started=")] == [clean, held, clean]
+        assert server.paths.count("/health") == server.paths.count("/v1/models/capabilities") == 3
+        assert "rejected stream dependency" in output and "kikyo.ts:" in output
+        assert "watch_editor=5 generation=0 overlay=true" in output
+        assert "watch_editor=7 generation=2 overlay=false" in output
+        assert "watch_editor=11 generation=3 overlay=false" in output
+        assert server.stopped.is_set() and len(server.chats) == 2
+        assert [m["content"] for m in server.chats[-1]["messages"] if m["role"] != "system"] == ["Survive", answer, "Fresh"]
+        current, saved = snapshot(home)
+        assert current == active and list(saved) == [active]
+        assert saved[active]["messages"][:2] == chats[active]["messages"]
+        assert all(m["status"] == "done" for m in saved[active]["messages"])
+        assert [m["content"] for m in saved[active]["messages"]] == ["Survive", answer, "Fresh", "New answer"]
+        target.run(home, server, "--expect-text", answer, "--expect-text", "New answer")
+        assert snapshot(home) == (current, saved) and len(server.chats) == 2
+        return dict(rejected=2, replaced=2, messages=4, pending_cancelled=True, restarts=1)
+
+
+CHECKS = (history, stream, reload_stream)
 
 
 def main():
@@ -266,6 +404,8 @@ def main():
         root = Path(folder).resolve()
         for target in targets(root, args):
             for check in CHECKS:
+                if check is reload_stream and target.name != "tsx":
+                    continue
                 if args.case and check.__name__ != args.case:
                     continue
                 print(f"== {target.name} / {check.__name__} ==", flush=True)
@@ -277,6 +417,8 @@ def main():
                     traceback.print_exc()
                     row.update(status="fail", reason=str(err) or type(err).__name__)
                 rows.append(row)
+            if args.case == "reload_stream":
+                break
     if args.json:
         args.json.parent.mkdir(parents=True, exist_ok=True)
         args.json.write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n")
