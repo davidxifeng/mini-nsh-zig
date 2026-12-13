@@ -164,7 +164,74 @@ def history(home, target, project):
         return dict(conversations=2, messages=4, restarts=4, malformed_row_preserved=True)
 
 
-CHECKS = (history,)
+class StreamGateway(Kikyo):
+    def chat_response(self, payload):
+        prompt = payload["messages"][-1]["content"]
+        if prompt == "Break":
+            self.send_response(503)
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            self.wfile.write(b'{"error":{"message":"Temporary gateway failure"}}')
+            return
+        super().chat_response(payload)
+
+    def reply(self, payload):
+        prompt = payload["messages"][-1]["content"]
+        if prompt == "Pause":
+            self.event("Partial 桜")
+            # Do not finish this response. Require cancellation on the wire,
+            # before the *same* process can receive the next completed reply.
+            self.connection.settimeout(12)
+            try:
+                closed = self.connection.recv(1) == b""
+            except ConnectionResetError:
+                closed = True
+            if closed:
+                self.server.stopped.set()
+            return
+        if prompt == "Continue" and not self.server.stopped.wait(8):
+            self.event("Old stream is still connected", done=True)
+            return
+        self.event({"Start": "Hello ", "Continue": "Resumed ", "Retry": "Recovered "}[prompt])
+        self.event("🌸", done=True)
+        self.wfile.write(b"data: [DONE]\n\n")
+
+
+def stream(home, target, project):
+    with local_gateway(StreamGateway) as server:
+        configure(home, server)
+        target.run(home, server, *send("Start"), *SETTLE, "--expect-text", "Hello 🌸",
+                   *send("Pause"), "--await-text", "10000 Partial 桜",
+                   "--press-id", "stop-button", "--expect-text", "Stopped", "--expect-no-id", "stop-button",
+                   *send("Continue"), *SETTLE, "--expect-text", "Resumed 🌸",
+                   *send("Break"), *SETTLE, "--expect-text-contains", "Temporary gateway failure",
+                   *send("Retry"), *SETTLE, "--expect-text", "Recovered 🌸",
+                   "--expect-text", "Partial 桜", "--expect-text", "Stopped", "--expect-no-id", "stop-button")
+        assert server.stopped.is_set()
+        assert [p["messages"][-1]["content"] for p in server.chats] == ["Start", "Pause", "Continue", "Break", "Retry"]
+        assert all(p["stream"] and p["model"] == "local-test" for p in server.chats)
+        assert [m["content"] for m in server.chats[2]["messages"] if m["role"] != "system"] == [
+            "Start", "Hello 🌸", "Pause", "Partial 桜", "Continue"]
+        assert not any("Temporary gateway failure" in str(m) for m in server.chats[4]["messages"])
+        active, chats = snapshot(home)
+        assert list(chats) == [active]
+        messages = chats[active]["messages"]
+        assert [m["content"] for m in messages[::2]] == ["Start", "Pause", "Continue", "Break", "Retry"]
+        assert [(m["content"], m["status"]) for m in messages[1::2]] == [
+            ("Hello 🌸", "done"), ("Partial 桜", "stopped"), ("Resumed 🌸", "done"),
+            ("", "error"), ("Recovered 🌸", "done")]
+        assert messages[7]["errorMessage"] == "Temporary gateway failure"
+        for i in (1, 5, 9):
+            metrics = messages[i]["metrics"]
+            assert metrics["completionTokens"] == 5 and metrics["route"] == "local-gateway"
+        target.run(home, server, "--expect-text", "Partial 桜", "--expect-text", "Stopped",
+                   "--expect-text", "Resumed 🌸", "--expect-text-contains", "Temporary gateway failure",
+                   "--expect-text", "Recovered 🌸", "--expect-no-id", "stop-button")
+        assert len(server.chats) == 5 and snapshot(home) == (active, chats)
+        return dict(requests=5, messages=10, stopped_before_next_reply=True, restarts=1)
+
+
+CHECKS = (history, stream)
 
 
 def main():

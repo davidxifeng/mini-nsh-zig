@@ -60,6 +60,9 @@ class Kikyo(BaseHTTPRequestHandler):
             return self.send_error(404)
         payload = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         self.server.chats.append(payload)
+        self.chat_response(payload)
+
+    def chat_response(self, payload):
         self.send_response(200)
         self.send_header("Content-Type", "text/event-stream; charset=utf-8")
         self.send_header("x-kikyo-route", "local-gateway")
