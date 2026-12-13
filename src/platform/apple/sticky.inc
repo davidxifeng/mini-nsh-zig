@@ -66,7 +66,9 @@ void macos_sticky(NshMacSurface *s,uint32_t id,const NshSticky *range) {
     pin->range = *range;
     pin.cell = cell;
     pin.container = c;
-    cell.layer.zPosition = 1;
+    // Sticky views already use the ordinary z-index mount order. Only
+    // recycled rows need a temporary layer rank independent of insertion.
+    cell.layer.zPosition = range->stacked ? 0 : 1;
     if (!c->pins) c->pins = [NSMutableArray array];
     [c->pins addObject:pin];
     if (!s->pins) s->pins = [NSMutableDictionary dictionary];

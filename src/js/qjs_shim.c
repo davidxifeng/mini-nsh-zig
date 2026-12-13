@@ -664,8 +664,10 @@ static int read_f32_prop(JSContext* ctx, JSValue obj, const char* name, float* o
     return ok;
 }
 
-static int read_dim_prop(JSContext* ctx, JSValue obj, const char* name, uint8_t* kind, float* val) {
+static uint32_t animated_input(JSContext *,JSValue);
+static int read_dimension(JSContext* ctx, JSValue obj, const char* name, uint8_t* kind, float* val, uint32_t *binding) {
     JSValue v = JS_GetPropertyStr(ctx, obj, name);
+    if (binding && JS_IsObject(v)) *binding = animated_input(ctx,v);
     if (JS_IsUndefined(v) || JS_IsNull(v)) {
         JS_FreeValue(ctx, v);
         return 0;
@@ -709,6 +711,10 @@ static int read_dim_prop(JSContext* ctx, JSValue obj, const char* name, uint8_t*
     }
     JS_FreeValue(ctx, v);
     return 0;
+}
+
+static int read_dim_prop(JSContext* ctx, JSValue obj, const char* name, uint8_t* kind, float* val) {
+    return read_dimension(ctx,obj,name,kind,val,NULL);
 }
 
 static void parse_outline(JSContext *ctx, JSValue obj, NshOutline *out) {
@@ -1170,23 +1176,18 @@ static void parse_style_obj(JSContext* ctx, JSValue obj, NshJsStyle* st) {
         }
     }
     JS_FreeValue(ctx, pointer);
-    JSValue position = JS_GetPropertyStr(ctx, obj, "position");
-    if (JS_IsString(position)) {
-        const char *value = JS_ToCString(ctx, position);
-        if (value) {
-            if (!strcmp(value, "absolute")) st->position = 2;
-            if (!strcmp(value, "relative")) st->position = 1;
-            JS_FreeCString(ctx, value);
-        }
-    }
-    JS_FreeValue(ctx, position);
+    static const char *const positions[] = {"relative","absolute","sticky",NULL};
+    if (style_enum(ctx,obj,"position",positions,&option)) st->position = option + 1;
     static const char *const sides[] = {"top", "right", "bottom", "left"};
     float inset;
     if (read_dim_prop(ctx, obj, "inset", &kind, &inset)) {
         for (int i = 0; i < 4; ++i) { st->inset_kind[i] = kind + 1; st->inset[i] = inset; }
     }
     for (int i = 0; i < 4; ++i) {
-        if (read_dim_prop(ctx, obj, sides[i], &kind, &st->inset[i])) st->inset_kind[i] = kind + 1;
+        uint32_t *binding = i == 0 || i == 3 ? &st->sticky_binding[i == 3] : NULL;
+        if (read_dimension(ctx,obj,sides[i],&kind,&st->inset[i],binding))
+            st->inset_kind[i] = kind + 1;
+        else if (binding && *binding) st->inset_kind[i] = 1;
     }
     float factor;
     if (read_f32_prop(ctx,obj,"flexGrow",&factor) && factor>=0) { st->flex_grow = factor; st->has_flex_grow = 1; }

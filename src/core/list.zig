@@ -18,12 +18,14 @@ pub const Sticky = extern struct {
     owner: ops.NodeId,
     binding: u32,
     horizontal: u32,
+    stacked: u32 = 0,
     base: f32,
     start: f32,
     end: f32,
 
     pub fn shift(self: Sticky, offset: f32, animated: f32) f32 {
-        return std.math.clamp(offset + animated - self.start, 0, self.end - self.start);
+        const travel = self.end - self.start;
+        return std.math.clamp(offset + animated - self.start, @min(0, travel), @max(0, travel));
     }
 };
 

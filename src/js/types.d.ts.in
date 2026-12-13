@@ -506,15 +506,15 @@ declare module "nsh" {
     alignSelf?: "auto" | "flex-start" | "flex-end" | "center" | "stretch" | "baseline" | "start" | "end" | "self-start" | "self-end" | "normal";
     alignItems?: "auto" | "flex-start" | "flex-end" | "center" | "stretch" | "baseline" | "start" | "end" | "self-start" | "self-end" | "normal";
     pointerEvents?: "auto" | "none" | "box-only" | "box-none";
-    position?: "absolute" | "relative";
+    position?: "absolute" | "relative" | "sticky";
     direction?: "ltr" | "rtl" | "inherit";
     start?: Dim;
     end?: Dim;
     inset?: Dim;
-    top?: Dim;
+    top?: Dim | AnimatedNode;
     right?: Dim;
     bottom?: Dim;
-    left?: Dim;
+    left?: Dim | AnimatedNode;
     flexBasis?: Dim;
     boxSizing?: "border-box" | "content-box";
     aspectRatio?: number | string;

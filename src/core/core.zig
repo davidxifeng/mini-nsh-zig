@@ -94,6 +94,7 @@ const Node = struct {
     zoom_state: ?*zoom.Controller = null,
     requested_y: ?f32 = null,
     pending_y: ?f32 = null,
+    pinned: bool = false,
     last_frame: ?mount.Rect = null,
     last_scroll_content_size: ?mount.Size = null,
     last_visual: ?ops.VisualStyle = null,
@@ -132,8 +133,9 @@ const Node = struct {
         fade: ?f32 = null,
     };
 
-    fn rank(self: *const Node) i32 {
-        return if (self.tag.isOverlay() or self.tag == .span) 0 else self.style.z_index orelse 0;
+    fn rank(self: *const Node) i64 {
+        if (self.tag.isOverlay() or self.tag == .span) return 0;
+        return @as(i64, self.style.z_index orelse 0) * 2 + @as(i64, @intFromBool(self.style.position == .sticky));
     }
 
     fn unlink(self: *Node, child: *const Node) void {
@@ -372,6 +374,8 @@ pub const Core = struct {
     text_metrics: ?mount.TextEngine = null,
 
     images: @import("assets.zig").ImageCache = .{},
+    pins_detached: bool = false,
+    sticky_ranges: std.array_hash_map.Auto(ops.NodeId, list_mod.Sticky) = .empty,
     popups: std.array_hash_map.Auto(ops.NodeId, popup.State) = .empty,
     popups_scrolled: bool = false,
     splitter_updates: std.ArrayList(resizable.Handle) = .empty,
@@ -622,6 +626,7 @@ pub const Core = struct {
         self.alloc.free(self.displays);
         self.scroll_motions.deinit(self.alloc);
         self.deferred_scrolls.deinit(self.alloc);
+        self.sticky_ranges.deinit(self.alloc);
         self.popups.deinit(self.alloc);
         self.splitter_updates.deinit(self.alloc);
         self.slider_updates.deinit(self.alloc);
@@ -1624,6 +1629,24 @@ pub const Core = struct {
             try self.emitSubtreeDiffs(id, text_engine, &items, &owned_strings, .{ .x = result.x, .y = result.y, .notify = changed }, true);
         }
 
+        if (self.pins_detached) {
+            // Conditional regions can remain alive off-tree. Check only
+            // mounted pins once after all moves, including keyed reorders.
+            var index = self.sticky_ranges.count();
+            while (index > 0) {
+                index -= 1;
+                const id = self.sticky_ranges.keys()[index];
+                const node = self.getNodeMut(id) orelse continue;
+                var root = node;
+                while (root.parent) |pid| root = self.getNodeMut(pid) orelse break;
+                if (root.id == ops.ROOT_ID or self.surfaces.contains(root.id)) continue;
+                try items.append(self.alloc, .{ .sticky = .{ .id = id, .range = null } });
+                node.pinned = false;
+                _ = self.sticky_ranges.swapRemove(id);
+            }
+            self.pins_detached = false;
+        }
+
         // Portal inserts may precede insertion of their own logical parents.
         // Resolve their window only once the application tree is complete.
         if (self.surfaces.count() != 0) for (items.items) |*item| {
@@ -1928,7 +1951,7 @@ pub const Core = struct {
         if (child.tag.isOverlay()) return before;
         const z = child.rank();
         var candidate: ?ops.NodeId = null;
-        var best: i32 = std.math.maxInt(i32);
+        var best: i64 = std.math.maxInt(i64);
         var after = false;
         for (parent.children.items) |id| {
             if (id == child.id) {
@@ -2082,6 +2105,7 @@ pub const Core = struct {
                         p.unlink(node);
                     }
                     node.parent = null;
+                    if (self.sticky_ranges.count() != 0) self.pins_detached = true;
                     if (node.style.direction == null and node.style.rtl) try self.applyEffectiveStyle(rem.id, items);
                     if (node.tag == .span) return self.dirtyParagraph(pid);
                     self.markLayoutDirtyForNode(pid);
@@ -2091,6 +2115,7 @@ pub const Core = struct {
             .delete => |del| {
                 self.choices_dirty = true;
                 const node = self.getNodeMut(del.id) orelse return;
+                if (node.pinned) _ = self.sticky_ranges.swapRemove(del.id);
                 if (self.focus_id == del.id) self.focus_id = null;
                 if (self.descriptions.fetchSwapRemove(del.id)) |entry| entry.value.deinit(self.alloc);
                 if (node.parent == null) _ = self.surfaces.swapRemove(del.id);
@@ -3187,6 +3212,73 @@ pub const Core = struct {
         }
     }
 
+    // See nsh-core/core/sticky.rs. Only natural frames enter layout. Send
+    // the bounded travel to the native scroller, never per-pixel offsets.
+    fn pinRange(self: *const Core, node: *const Node, rect: mount.Rect) ?list_mod.Sticky {
+        if (node.style.position != .sticky or node.style.display == .none) return null;
+        var parent = self.getNode(node.parent orelse return null) orelse return null;
+        while (parent.tag == .region) parent = self.getNode(parent.parent orelse return null) orelse return null;
+        var owner = parent;
+        var origin = mount.Rect{ .x = 0, .y = 0, .w = 0, .h = 0 };
+        while (owner.tag != .scroll and !(owner.list_state != null and owner.list_state.?.outer == null)) {
+            if (owner.tag.isOverlay() or owner.style.display == .none) return null;
+            const frame = owner.last_frame orelse return null;
+            origin.x += frame.x;
+            origin.y += frame.y;
+            owner = self.getNode(owner.parent orelse return null) orelse return null;
+        }
+        if (owner.zoom_state) |z| if (z.view.max > z.view.min) return null;
+        const port = owner.last_frame orelse return null;
+        const horizontal = if (owner.list_state) |ls| ls.horizontal else owner.scroll_flags.horizontal;
+        const viewport = if (horizontal) port.w else port.h;
+        const lead = node.style.inset[if (horizontal) @as(usize, 3) else 0] orelse .auto;
+        const binding = node.style.sticky_binding[@intFromBool(horizontal)];
+        const from_end = lead == .auto and binding == 0;
+        const edge = if (from_end) node.style.inset[if (horizontal) @as(usize, 1) else 2] orelse return null else lead;
+        const inset: f32 = switch (edge) {
+            .px => |v| v,
+            .percent => |v| v * viewport,
+            .auto => if (binding != 0) 0 else return null,
+        };
+        const base = if (horizontal) rect.x else rect.y;
+        const extent = if (horizontal) rect.w else rect.h;
+        const block = if (horizontal) origin.x else origin.y;
+        const at = base + block;
+        var low: f32 = 0;
+        var high: f32 = undefined;
+        if (parent == owner) {
+            const content = owner.last_scroll_content_size orelse return null;
+            high = if (horizontal) content.w else content.h;
+        } else {
+            const box = parent.last_frame orelse return null;
+            const pad = self.resolvedInsets(parent);
+            low = block + if (horizontal) pad.left else pad.top;
+            high = block + if (horizontal) box.w - pad.right else box.h - pad.bottom;
+        }
+        const start = if (from_end) at + extent + inset - viewport else at - inset;
+        return .{
+            .owner = owner.id,
+            .binding = binding,
+            .horizontal = @intFromBool(horizontal),
+            .stacked = 1,
+            .base = base,
+            .start = start,
+            .end = if (from_end) start + @min(0, low - at) else start + @max(0, high - at - extent),
+        };
+    }
+
+    fn updatePin(self: *Core, node: *Node, rect: mount.Rect, items: *std.ArrayList(mount.MountItem)) !void {
+        const next = self.pinRange(node, rect);
+        const old = if (node.pinned) self.sticky_ranges.get(node.id) else null;
+        if (std.meta.eql(next, old)) return;
+        try items.ensureUnusedCapacity(self.alloc, 1);
+        if (next) |range| {
+            try self.sticky_ranges.put(self.alloc, node.id, range);
+        } else _ = self.sticky_ranges.swapRemove(node.id);
+        node.pinned = next != null;
+        items.appendAssumeCapacity(.{ .sticky = .{ .id = node.id, .range = next } });
+    }
+
     fn emitSubtreeDiffs(
         self: *Core,
         id: ops.NodeId,
@@ -3252,6 +3344,7 @@ pub const Core = struct {
             new_frame.x += classes.translate_x;
             new_frame.y += classes.translate_y;
         }
+        if (node.style.position == .sticky or node.pinned) try self.updatePin(node, new_frame, items);
         const frame_changed = if (node.last_frame) |lf| !lf.eql(new_frame) else true;
         const size_changed = if (node.last_frame) |lf| !lf.sizeEql(new_frame) else true;
 
@@ -3626,7 +3719,7 @@ pub const Core = struct {
         var outer = ops.Style{
             .rtl = merged.rtl,
             .flex_direction = if (node.scroll_flags.horizontal) .row else .column,
-            .absolute = merged.absolute,
+            .position = merged.position,
             .inset = merged.inset,
             .flex_basis = merged.flex_basis,
             .display = merged.display,
@@ -3802,7 +3895,8 @@ fn mergeInlineStyle(base: ops.Style, inl: ops.Style) ops.Style {
     if (inl.user_select != .unspecified) out.user_select = inl.user_select;
     if (inl.overflow != .unspecified) out.overflow = inl.overflow;
     if (inl.pointer_events != .inherit) out.pointer_events = inl.pointer_events;
-    if (inl.absolute) |value| out.absolute = value;
+    if (inl.position) |value| out.position = value;
+    out.sticky_binding = inl.sticky_binding;
     if (inl.flex_basis) |dim| out.flex_basis = dim;
     for (inl.inset, 0..) |edge, i| if (edge) |dim| {
         out.inset[i] = dim;

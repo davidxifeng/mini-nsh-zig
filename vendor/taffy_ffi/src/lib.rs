@@ -197,6 +197,7 @@ fn to_style(s: &TaffyStyle) -> Style {
     };
     let position = match s.position {
         1 => Position::Absolute,
+        2 => Position::Sticky,
         _ => Position::Relative,
     };
 

@@ -67,7 +67,8 @@ enum {
 
 enum {
     TAFFY_POS_RELATIVE = 0,
-    TAFFY_POS_ABSOLUTE = 1
+    TAFFY_POS_ABSOLUTE = 1,
+    TAFFY_POS_STICKY = 2
 };
 
 enum {

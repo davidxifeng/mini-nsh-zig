@@ -1680,8 +1680,13 @@ fn viewField(tree: *const core.Core, surface: *macos.MacosBackend, id: ops.NodeI
             return if (writer.buffered().len == 0) "{}" else std.mem.trimEnd(u8, writer.buffered(), " ");
         }
         if (eq(u8, name, "stickyHeaderIndices")) {
-            const list = n.list_state orelse return null;
             var writer = std.Io.Writer.fixed(buf);
+            for (tree.sticky_ranges.values()) |range| {
+                if (range.owner != id) continue;
+                if (writer.buffered().len != 0) try writer.writeAll(", ");
+                try writer.print("start={d} end={d}", .{ range.start, range.end });
+            }
+            const list = n.list_state orelse return writer.buffered();
             for (list.sticky_indices.items) |idx| {
                 for (list.cells.items) |cell| {
                     const range = cell.sticky orelse continue;

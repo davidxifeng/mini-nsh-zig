@@ -140,6 +140,8 @@ pub const Edges = struct {
     }
 };
 
+pub const Position = enum(u8) { relative, absolute, sticky };
+
 pub const Display = enum(u8) {
     flex = 0,
     block = 1,
@@ -426,7 +428,8 @@ pub const Style = struct {
     shadows: []const @import("shadow.zig").Layer = &.{},
     gradients: []const @import("gradient.zig").Stop = &.{},
     // Layout
-    absolute: ?bool = null,
+    position: ?Position = null,
+    sticky_binding: [2]u32 = .{ 0, 0 },
     // Clockwise from top. Distinguish an unspecified edge from explicit auto.
     inset: [4]?Dim = @splat(null),
     flex_basis: ?Dim = null,
@@ -538,7 +541,7 @@ pub const Style = struct {
             a.justify_items == b.justify_items and a.justify_self == b.justify_self and
             @import("grid.zig").Spec.eql(a.grid, b.grid) and a.aspect_ratio == b.aspect_ratio and a.content_box == b.content_box and
             a.percent_padding == b.percent_padding and (a.overflow == .hidden) == (b.overflow == .hidden) and
-            a.absolute == b.absolute and std.meta.eql(a.inset, b.inset) and
+            a.position == b.position and std.meta.eql(a.inset, b.inset) and
             std.meta.eql(a.flex_basis, b.flex_basis) and
             a.flex_direction == b.flex_direction and
             a.justify_content == b.justify_content and

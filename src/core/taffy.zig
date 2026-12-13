@@ -242,7 +242,7 @@ fn toTaffyStyle(s: ops.Style) TaffyStyle {
         .align_self = @backingInt(s.align_self),
         .align_content = @backingInt(s.align_content),
         .flex_wrap = if (!s.flex_wrap) TAFFY_WRAP_NO_WRAP else if (s.wrap_reverse) TAFFY_WRAP_REVERSE else TAFFY_WRAP_WRAP,
-        .position = if (s.absolute orelse false) 1 else TAFFY_POS_RELATIVE,
+        .position = if (s.position) |pos| @backingInt(pos) else TAFFY_POS_RELATIVE,
         .overflow_y = if (s.overflow == .hidden) 3 else 0,
         .flex_grow = s.flex_grow,
         .flex_shrink = s.flex_shrink,

@@ -84,6 +84,7 @@ typedef struct NshJsStyle {
 
     uint8_t pointer_events;
     uint8_t position;
+    uint32_t sticky_binding[2];
     uint8_t basis_kind;
     float basis;
     uint8_t inset_kind[4];

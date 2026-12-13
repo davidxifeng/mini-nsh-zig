@@ -523,6 +523,7 @@ static void stop_app_loop_cleanly(void) {
     );
     // Layer zPosition does not change AppKit's hit-test order.
     for (NshPin *pin in pins) {
+        if (pin->range.stacked) continue;
         NSView *cell = pin.cell;
         NSView *parent = cell.superview;
         if (!parent || cell.hiddenOrHasHiddenAncestor) continue;

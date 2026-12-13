@@ -768,6 +768,7 @@ const NshJsStyle = extern struct {
 
     pointer_events: u8,
     position: u8,
+    sticky_binding: [2]u32,
     basis_kind: u8,
     basis: f32,
     inset_kind: [4]u8,
@@ -1923,7 +1924,8 @@ pub const QuickJsRuntime = struct {
         if (js_st.user_select != 0) style.user_select = @fromBackingInt(js_st.user_select);
         if (js_st.overflow != 0) style.overflow = @fromBackingInt(js_st.overflow);
         style.pointer_events = std.enums.fromInt(ops.PointerEvents, js_st.pointer_events) orelse .inherit;
-        if (js_st.position != 0) style.absolute = js_st.position == 2;
+        if (js_st.position != 0) style.position = @fromBackingInt(js_st.position - 1);
+        style.sticky_binding = js_st.sticky_binding;
         if (js_st.basis_kind != 0) style.flex_basis = toDim(js_st.basis_kind - 1, js_st.basis);
         for (js_st.inset_kind, 0..) |kind, i| if (kind != 0) {
             style.inset[i] = toDim(kind - 1, js_st.inset[i]);
