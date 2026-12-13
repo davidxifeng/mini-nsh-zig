@@ -869,6 +869,7 @@ pub const QuickJsRuntime = struct {
         self.core.slider_action = .{ .ptr = self, .run = sliderAction };
         self.core.input_paste = .{ .ptr = self, .run = inputPaste };
         self.core.input_action = .{ .ptr = self, .run = inputAction };
+        self.core.after_batch = .{ .ptr = self, .run = drainBatch };
         self.core.native_poll = .{ .ptr = self, .run = pollNative };
         self.core.layout_event = .{ .ptr = self, .queue = queueLayout };
         self.core.scroll_event = .{ .ptr = self, .queue = queueScroll };
@@ -916,6 +917,7 @@ pub const QuickJsRuntime = struct {
         self.core.slider_action = null;
         self.core.input_paste = null;
         self.core.input_action = null;
+        self.core.after_batch = null;
         self.core.native_poll = null;
         self.children.shutdown(self.alloc);
         self.file_service.shutdown(self.alloc);
@@ -1961,6 +1963,10 @@ pub const QuickJsRuntime = struct {
     fn cbNativeWake(userdata: ?*anyopaque, id: u64) callconv(.c) void {
         const wake = fromPtr(userdata).core.native_wake orelse return;
         wake.send(wake.ptr, id);
+    }
+
+    fn drainBatch(ptr: *anyopaque) void {
+        qjs_rt_drain_jobs(fromPtr(ptr).qjs);
     }
 
     fn pollNative(ptr: *anyopaque, id: u64) void {

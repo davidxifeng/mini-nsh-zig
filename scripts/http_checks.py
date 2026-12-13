@@ -74,15 +74,15 @@ class Gateway(BaseHTTPRequestHandler):
             self.reply(b"yes")
         elif self.path == "/api/big":
             self.reply(b"Q" * (3 << 20))
-        elif self.path in ("/api/stream", "/api/abort"):
+        elif self.path in ("/api/stream", "/api/abort", "/api/resource"):
             self.send_response(200)
             self.send_header("Content-Type", "text/event-stream")
             self.end_headers()
             self.wfile.write(b"start\xe8")
-            if self.path == "/api/abort":
+            if self.path != "/api/stream":
                 self.connection.settimeout(5)
                 if self.connection.recv(1) == b"":
-                    self.server.aborted.set()
+                    self.server.aborted[self.path].set()
             elif self.server.release.wait(5):
                 self.wfile.write(b"\x8a\xb1end")
         else:
@@ -101,7 +101,7 @@ def exercise(server, root):
     for mode, source in [("--tsx", entry), ("--bytecode", packed)]:
         server.requests = []
         server.release = threading.Event()
-        server.aborted = threading.Event()
+        server.aborted = {path: threading.Event() for path in ("/api/abort", "/api/resource")}
         server.seen = threading.Event()
         server.upload_stopped = threading.Event()
         flags = ["--headless", mode, source]
@@ -115,10 +115,10 @@ def exercise(server, root):
         assert result.returncode == 0, result.stderr
         # Redirects are part of the original fetch. Refused grants and an
         # already-aborted signal never install an in-flight listener.
-        assert "[trace] fetch_started=13 finished=13 aborted=2 listeners=0 transport_pending=0" in result.stderr, result.stderr
-        assert server.aborted.wait(2) and server.upload_stopped.wait(2)
+        assert "[trace] fetch_started=14 finished=14 aborted=3 listeners=0 transport_pending=0" in result.stderr, result.stderr
+        assert all(event.wait(2) for event in server.aborted.values()) and server.upload_stopped.wait(2)
         assert server.requests == ["/echo", "/api/deny", "/api/deny", "/api/redirect", "/api/ok",
-                                   "/api/error", "/api/stream", "/api/release", "/api/big", "/api/abort",
+                                   "/api/error", "/api/stream", "/api/release", "/api/big", "/api/abort", "/api/resource",
                                    "/upload", "/api/seen", "/stop", "/api/seen"], server.requests
 
 

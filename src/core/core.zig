@@ -256,6 +256,7 @@ pub const Core = struct {
     input_paste: ?struct { ptr: *anyopaque, run: *const fn (*anyopaque, ops.NodeId, *anyopaque) void } = null,
     input_action: ?struct { ptr: *anyopaque, run: *const fn (*anyopaque, ops.NodeId, ops.InputAction, []const u8) void } = null,
     native_wake: ?struct { ptr: *anyopaque, send: *const fn (*anyopaque, u64) void } = null,
+    after_batch: ?struct { ptr: *anyopaque, run: *const fn (*anyopaque) void } = null,
     native_poll: ?struct { ptr: *anyopaque, run: *const fn (*anyopaque, u64) void } = null,
     tasks: @import("tasks.zig").Scheduler = .{},
     timing: ?*trace.Phases = null,

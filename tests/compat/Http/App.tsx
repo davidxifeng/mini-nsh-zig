@@ -1,4 +1,4 @@
-import { host, mount, signal, Text } from "nsh";
+import { host, mount, resource, signal, Text } from "nsh";
 const base = String(host.params.base);
 const status = signal("waiting");
 mount(() => <Text>{status()}</Text>);
@@ -107,6 +107,27 @@ async function test() {
   stop.abort();
   check(await waiting.then(() => false,e => e.name === "AbortError"),"abort body");
   check(await fetch(base + "/api/never",{signal:stop.signal}).then(() => false,e => e === stop.signal.reason),"pre-abort");
+  // Superseding a resource must cancel the underlying response, including
+  // a read already pending in a parser that has not seen EOF.
+  const enabled = signal(true);
+  let received!: () => void;
+  const started = new Promise<void>(resolve => received = resolve);
+  let stopped!: (reason:unknown) => void;
+  const ended = new Promise<unknown>(resolve => stopped = resolve);
+  const model = resource(enabled, async (_, {signal}) => {
+    const reply = await fetch(base + "/api/resource", {signal});
+    const source = reply.body!.getReader();
+    await source.read();
+    received();
+    await source.read().catch(stopped);
+    return "stale";
+  }, {initialValue:"current"});
+  await started;
+  enabled.set(false);
+  const reason = await ended;
+  check(reason instanceof Error && reason.name === "AbortError", "pending resource read");
+  check(model() === "current" && model.state() === "ready", "resource supersession");
+
   await upload(false);
   await upload(true);
   status.set("network passed");

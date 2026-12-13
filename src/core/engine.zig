@@ -281,7 +281,7 @@ pub const Engine = struct {
             fn call(ctx_ptr: ?*anyopaque, binds: []const list_mod.CellBind) void {
                 const a: *@This() = @ptrCast(@alignCast(ctx_ptr.?));
                 a.eng.graph.beginBatch();
-                defer a.eng.graph.endBatch();
+                defer a.eng.endScriptBatch();
                 if (a.hook_sp) |sp| {
                     if (a.eng.script_hooks) |hooks| {
                         if (hooks.on_bind_list_cells) |bf| {
@@ -724,8 +724,16 @@ pub const Engine = struct {
             self.handleEventWithHooks(q.event, script, q.timestamp);
             dirty = true;
         }
-        self.graph.endBatch();
+        self.endScriptBatch();
         if (dirty) _ = try self.commitAndSubmitWithHooks(script);
+    }
+
+    fn endScriptBatch(self: *Engine) void {
+        self.graph.endBatch();
+        // Effects and owner cleanup can settle promises after the last
+        // event handler drained its jobs. Continue in this turn even when
+        // cancellation removed the final source of native wakeups.
+        if (self.core.after_batch) |hook| hook.run(hook.ptr);
     }
 
     fn dismissHints(self: *Engine, target: ops.NodeId) void {

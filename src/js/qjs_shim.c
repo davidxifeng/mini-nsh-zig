@@ -3668,7 +3668,7 @@ done:
 }
 
 void qjs_rt_drain_jobs(NshQjsRuntime* rt) {
-    if (!rt) return;
+    if (!rt || (!rt->rejections && !JS_IsJobPending(rt->js_rt))) return;
     JSContext* pctx = NULL;
     int status;
     do {
