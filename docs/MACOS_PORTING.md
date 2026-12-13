@@ -1,6 +1,45 @@
 # Porting and verifying Native Shell on macOS
 
-The [roadmap](ROADMAP.md) sets the order. Use the same application input and user action to compare an observable result with a pinned Native Shell checkout. Keep the reference checkout read-only. Stage application experiments in temporary copies. Commit explicitly requested application fixes in their own repositories. M0 covers isolated replay and per-project checks. M1 accounts for every step of the two Mac scripts. Full domain application runs remain part of M3.
+The [roadmap](ROADMAP.md) sets the order. Use the same application input and user action to compare an observable result with a pinned Native Shell checkout. Keep the reference checkout read-only. Stage application experiments in temporary copies. Commit explicitly requested application fixes in their own repositories. M0 covers isolated replay and per-project checks. M1 accounts for every step of the two Mac scripts. M3 also runs the complete, unmodified domain applications.
+
+## M3 results
+
+**M3 passed for Native Shell `e6c09eac4`.** The [runner](../scripts/macos_replay.py) stages both original applications with their manifests, assets and entry files. It sends every case tap and subsequent command in order to a single VM per domain and loader. The TSX and NSHB processes have separate private data directories. The staged sources are removed before running the archive.
+
+| Original app | Cases | Switches | Other steps | Assertions included | TSX | Detached NSHB |
+| --- | ---: | ---: | ---: | ---: | --- | --- |
+| `macos/App.tsx` at 1200 × 800 | 16 | 16 | 182 | 131 | 198/198 | 198/198 |
+| `desktop/App.tsx` at 390 × 844 | 10 | 10 | 90 | 65 | 100/100 | 100/100 |
+| Both | 26 | 26 | 272 | 196 | 298/298 | 298/298 |
+
+CI also runs all 26 isolated cases with both loaders. The eight [M1 blockers](#m13-dependencies) now pass. There is no accepted blocker list. The [verification script](../scripts/test_macos_replay.py) checks domain fingerprints, the actual executable lines in each script, the complete driver step count, source detachment and six negative controls. `platform` and `viewport` configure the run. The 79 `covers` annotations are metadata.
+
+### Changes and independent observations
+
+- **Shared state.** The first full run found a missing reactive owner for functions in fragments. Switching cases now replaces the branch at its original insertion point. The desktop app also revealed title-bar geometry leaking from one case to the next. A declarative bar reserves space immediately. A headless `WindowRef.set` cannot manufacture a platform inset.
+- **Views.** `Link` shares the hover scheduler and supports keyboard activation. Horizontal `Scroll` reuses native bounds and coalesced pan reporting. Only observed targets send extra size notifications, without firing public scroll callbacks on layout. `Scrollbar` follows both axes, responds to drag and releases the hit area after content shrinks. Navigation keeps a distinct page per push. `SplitView` uses the panel sizing code. `DockArea` keeps panel ownership independent of group geometry so a counter survives a cross-group drag.
+- **Native presentation.** In addition to script assertions, both loaders pass 14 macOS and nine desktop steps against offscreen AppKit views. They inspect actual layer sizes, selected tab color, native tab and link roles, material precedence and window resize handles, and exercise coordinate-based clicks. The horizontal fixture checks the native offset after pan, track click, drag and content shrink.
+- **Services.** `Image.getSize` reads headers. `prefetch` shares loads with mounted images in a bounded cache. The HTTP fixture counts requests. `console` logging and the log assertions share the live sink. `net.connect` checks socket grants separately from HTTP and exercises ordered loopback I/O, shutdown and VM disposal. Mixed imports of `nsh/mobile.AppSettings` follow desktop refusal semantics.
+- **Host boundary.** The lazily created WebKit host uses the existing native component lifetime. Its input grant comes from the mounted archive. Headless `inputAvailable()` resolves false, including for the granted app. Separate checks attach an empty WKWebView and inspect geometry, removal, remount and denied grants. `Application.restart()` uses the quit cleanup deadline, suppresses duplicates and hands the original arguments to a standalone relaunch helper. Tests cover authorization and restart intent without launching a replacement process.
+- **Limits.** Real webpage input, actual process relaunch, foreground focus, VoiceOver output and display timing remain interactive checks. The M3 contract covers the two pinned scripts. Shared APIs such as WebView evaluation, dock regions, toolbar slots, animation variants and other controls still need independent M4 coverage.
+
+### Measurements and scope
+
+The upstream-enabled ReleaseFast CI passed with 124 Zig tests. Sakura, LivLiv Studio and mymd passed original entry compilation, import checking and strict types. The [import audit](UPSTREAM_IMPORTS.md) rose from 144 to 173 of 253 linked cases with all earlier passes retained. This includes the 26 explicit Mac cases. Among the other 227 cases, 147 link and 80 fail to link. There are 72 invalid imports, six unsupported modules and two unresolved assets. These are link results only. The [mymd product issues](#m21-results) remain open.
+
+On the same Mac with Zig 0.17.1, compare the M2 ReleaseFast runtime from the staged bundles against `4ebd7cc` using [bench_bundles.py](../scripts/bench_bundles.py) with `--compare`. Hold the M2 NSHB and adapter binaries constant. After one warmup per build, alternate launch order over nine fresh processes per build and application. Median engine startup through first offscreen mount in milliseconds was 37.97 → 38.16 for Sakura, 32.97 → 32.93 for LivLiv Studio and 19.56 → 19.77 for StoatMD. Mount item counts were unchanged at 1,488, 2,388 and 288. These small differences do not establish a speedup. They exclude display latency and any cost of recompiling applications with new framework JS.
+
+With [bench_editor.py](../scripts/bench_editor.py), seven alternating runs per build after warmup gave 21.615 → 21.456 ms median initial mount and 58.45 → 58.69 MiB median peak RSS. The [paced list](LIST_PERFORMANCE.md#prepending-and-prefetching) jump to offset 800 kept three binds, 12 deferred rows, zero creates or deletes and no outer layout on both builds.
+
+### Reproduce M3
+
+Run the [milestone commands](#verification-cadence). The following commands also work separately after building the CLI.
+
+```sh
+python3 scripts/macos_replay.py --json .cache/macos-replay.json
+python3 scripts/macos_replay.py --gallery --json .cache/macos-gallery.json
+python3 scripts/test_macos_replay.py --report .cache/macos-replay.json --gallery .cache/macos-gallery.json
+```
 
 ## M2.3 results
 
@@ -242,20 +281,9 @@ Each row below has an independent failure from a single original `import` statem
 
 The 253-case audit reports each navigation export in 11 failing cases, WebView in eight and DockArea in five. These sets overlap. Recheck the affected cases after each fix. Log capture, hover event translation, quoted label selectors and nested property checks in blocked scripts still lack replay evidence. M3 requires both entire galleries and separate native observations.
 
-### Reproduce M1
+### Reproduce isolated cases
 
-Run the [verification commands](#verification-cadence) and [application checks](../README.md#macos-application-checks) from the repository root. The full matrix is strict by default. CI explicitly accepts the eight pinned blockers only for a complete run with both loaders.
-
-```sh
-python3 scripts/macos_replay.py --allow-known-blockers --json .cache/macos-replay.json
-python3 scripts/test_macos_replay.py --report .cache/macos-replay.json
-python3 scripts/macos_replay.py --suite linked
-python3 scripts/macos_replay.py --case macos/base-select-cover --loader bytecode
-# Reproduce the isolated link blocker and exit 1.
-python3 scripts/macos_replay.py --case macos/mod-standard-system --json .cache/system.json
-```
-
-Use `--compare` with a previous JSON file to separate verdict changes from input changes. Update the blocker list only after reviewing the new behavior and its tests. The acceptance matrix and the [source import audit](UPSTREAM_IMPORTS.md) measure different things.
+The M1 results above are historical. The [current gate](#reproduce-m3) is strict across all cases. To examine a single case, use `python3 scripts/macos_replay.py --case macos/base-select-cover --loader bytecode`. Use `--compare` with a previous JSON report to separate verdict changes from input changes.
 
 ## M0 results
 
