@@ -156,7 +156,7 @@ function optionPanel(parent, props, select) {
     }
   }
 
-  function render(row) {
+  function render(row, slot) {
     const node = createView();
     if (!row.entry) {
       const part = row.separator ? "separator" : "group";
@@ -179,7 +179,7 @@ function optionPanel(parent, props, select) {
       command ? "checked:" : "selected:",selected()),"disabled:",entry.disabled),"focus:",cell.lit());
     bindProp(node,"class",classes);
     if ("itemStyle" in props) bindProp(node,"style",()=>props.itemStyle);
-    if (!virtual) prop(node,"onLayout",({bounds}) => {
+    if (!virtual) prop(slot,"onLayout",({bounds}) => {
       cell.bounds = bounds;
       if (id === active) reveal(id);
     });
@@ -219,7 +219,13 @@ function optionPanel(parent, props, select) {
       // A dependent effect may run before the virtual branch replaces this one.
       const rows = results().rows;
       return rows.length > 48 ? [] : rows;
-    },row=>row,render);
+    },row=>row,row=>{
+      // Match List's local row coordinates. The wrapper owns the
+      // scroll-relative position and includes the row's margins.
+      const slot=createView();
+      insert(slot,render(row,slot));
+      return slot;
+    });
     return node;
   }
   cond(parent,searchable,()=>{

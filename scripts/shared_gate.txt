@@ -8,6 +8,8 @@ base/base-calendar-years
 base/base-checkbox
 base/base-collapsible
 base/base-collapsible-reveal
+base/base-command
+base/base-command-parts
 base/base-data-table
 base/base-data-table-activate
 base/base-data-table-fit-grow

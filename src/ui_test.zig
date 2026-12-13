@@ -655,13 +655,15 @@ pub const Plan = struct {
                 const sep = try selectorEnd(label);
                 const selector = label[0..sep];
                 var chars = (try std.unicode.Utf8View.init(label[sep + 1 ..])).iterator();
+                // Resolve once. Typing may filter out the row used to
+                // locate a search field, or unmount the input entirely.
+                const target = try inputTarget(&eng.core, selector);
                 while (chars.nextCodepointSlice()) |ch| {
-                    const target = try visualTarget(&eng.core, selector);
                     const input = eng.core.getNode(target) orelse return error.TestTargetMissing;
                     if (input.tag != .input) return error.ExpectedInput;
-                    const event = try std.mem.concat(eng.alloc, u8, &.{ selector, " ", input.input_value, ch });
-                    defer eng.alloc.free(event);
-                    try inputStep(eng, .{ .fill_id = event }, event);
+                    const value = try std.mem.concat(eng.alloc, u8, &.{ input.input_value, ch });
+                    defer eng.alloc.free(value);
+                    try editInput(eng, .{ .fill_id = value }, target, selector, value);
                     if (runtime) |rt| try rt.checkCallbacks();
                 }
                 continue;
@@ -1229,7 +1231,9 @@ pub const Plan = struct {
                 continue;
             }
             const press = step == .press or step == .press_id;
-            const match = if (step == .expect_text_contains)
+            const match = if (step == .expect_absent and std.mem.startsWith(u8, label, "text:"))
+                try findTarget(&eng.core, label[5..], false, .visible_text)
+            else if (step == .expect_text_contains)
                 try findTarget(&eng.core, label, false, .contains)
             else
                 try find(&eng.core, label, press, step == .press_id);
@@ -1383,6 +1387,7 @@ fn viewField(tree: *const core.Core, surface: *macos.MacosBackend, id: ops.NodeI
     const ax = n.access.effective();
     const eq = std.mem.eql;
     if (n.tag == .input and eq(u8, name, "value")) return n.input_value;
+    if (n.tag == .input and eq(u8, name, "placeholder")) return n.input_placeholder;
     if (n.tag == .popup) {
         const popup = tree.popups.get(id) orelse return null;
         if (eq(u8, name, "placement")) return @tagName((popup.position orelse return null).side);
@@ -1417,6 +1422,7 @@ fn viewField(tree: *const core.Core, surface: *macos.MacosBackend, id: ops.NodeI
             .menu_checkbox, .menu_checked => "menuitemcheckbox",
             .menu_radio, .menu_selected => "menuitemradio",
             .option, .option_selected, .option_checked => "option",
+            .section_heading => "header",
             .combo, .combo_open => "combobox",
             .listbox, .listbox_busy => "listbox",
             else => "none",
@@ -1453,7 +1459,7 @@ fn viewField(tree: *const core.Core, surface: *macos.MacosBackend, id: ops.NodeI
         };
         if (ax.state & 32 != 0) try out.writeAll("checked=mixed ") else if (ax.details & 1 != 0)
             try out.print("checked={} ", .{ax.state & 16 != 0});
-        if (ax.details & 4 != 0) try out.writeAll("busy=true ");
+        if (ax.details & 4 != 0 or n.choice == .listbox_busy) try out.writeAll("busy=true ");
         if (ax.details & 2 != 0) try out.print("expanded={} ", .{ax.state & 2 != 0});
         if (ax.details & 8 != 0) try out.writeAll("hasPopup=true ");
         // The shared script format omits pressed on toggle buttons.
@@ -1558,23 +1564,26 @@ fn componentStep(eng: *core.engine.Engine, step: Step, label: []const u8) !void 
 // Model editing on the engine thread. Never ask AppKit for a first responder.
 fn inputStep(eng: *core.engine.Engine, step: Step, label: []const u8) !void {
     const text_arg = step == .fill_id or step == .expect_input;
-    // A quoted accessibility label may contain spaces, independently of
-    // the edit text that follows. Leave single-word selectors unchanged.
-    const quoted = text_arg and std.mem.startsWith(u8, label, "label:\"");
-    const sep = if (quoted) blk: {
-        const end = std.mem.indexOfScalarPos(u8, label, 7, '"') orelse return error.InvalidSelector;
-        if (end + 1 < label.len and label[end + 1] != ' ') return error.InvalidSelector;
-        break :blk end + 1;
-    } else if (text_arg) std.mem.indexOfScalar(u8, label, ' ') orelse label.len else label.len;
-    const selector = if (quoted) try std.mem.concat(eng.alloc, u8, &.{ "label:", label[7 .. sep - 1] }) else label[0..sep];
-    defer if (quoted) eng.alloc.free(selector);
-    const id = try findTarget(&eng.core, selector, false, .input) orelse return error.TestTargetMissing;
+    const sep = if (text_arg) selectorEnd(label) catch label.len else label.len;
+    const selector = label[0..sep];
+    const value = if (sep == label.len) "" else label[sep + 1 ..];
+    return editInput(eng, step, try inputTarget(&eng.core, selector), selector, value);
+}
+
+fn inputTarget(tree: *const core.Core, selector: []const u8) !ops.NodeId {
+    if (std.mem.startsWith(u8, selector, "below:") or std.mem.startsWith(u8, selector, "parent:")) return visualTarget(tree, selector);
+    const quoted = std.mem.startsWith(u8, selector, "label:\"") and selector.len > 7 and selector[selector.len - 1] == '"';
+    const key = if (quoted) try std.mem.concat(tree.alloc, u8, &.{ "label:", selector[7 .. selector.len - 1] }) else selector;
+    defer if (quoted) tree.alloc.free(key);
+    return try findTarget(tree, key, false, .input) orelse error.TestTargetMissing;
+}
+
+fn editInput(eng: *core.engine.Engine, step: Step, id: ops.NodeId, selector: []const u8, value: []const u8) !void {
     const node = eng.core.getNode(id) orelse return error.TestTargetMissing;
     if (node.tag != .input and !((step == .focus_id or step == .blur_id) and (node.tag == .editor or node.choice.focusable() or node.choice.isMember() or node.access.canFocus(node.event_mask.press) or node.slider_state != null))) return error.ExpectedInput;
-    const value = if (sep == label.len) "" else label[sep + 1 ..];
     if (step == .expect_input) {
         if (!std.mem.eql(u8, value, node.input_value)) {
-            std.debug.print("[test] input '{s}' expected '{s}', got '{s}'\n", .{ label[0..sep], value, node.input_value });
+            std.debug.print("[test] input '{s}' expected '{s}', got '{s}'\n", .{ selector, value, node.input_value });
             return error.InputMismatch;
         }
         return;
@@ -1696,7 +1705,7 @@ fn find(tree: *const core.Core, label: []const u8, press: bool, by_id: bool) !?o
     return findTarget(tree, label, press, if (by_id) .id else .text);
 }
 
-fn findTarget(tree: *const core.Core, label: []const u8, press: bool, kind: enum { text, contains, id, input, first_id }) !?ops.NodeId {
+fn findTarget(tree: *const core.Core, label: []const u8, press: bool, kind: enum { text, visible_text, contains, id, input, first_id }) !?ops.NodeId {
     if (kind == .contains and label.len == 0) return error.EmptyTextPattern;
     const input = kind == .input;
     const by_id = kind == .id or input or kind == .first_id;
@@ -1716,6 +1725,9 @@ fn findTarget(tree: *const core.Core, label: []const u8, press: bool, kind: enum
         } else if (by_id) {
             const ids = if (tree.test_ids) |*ids| ids else continue;
             if (!std.mem.eql(u8, if (hidden) label[7..] else label, ids.get(candidate.id) orelse continue)) continue;
+        } else if (kind == .visible_text and candidate.tag == .input) {
+            const shown = if (candidate.input_value.len > 0) candidate.input_value else candidate.input_placeholder;
+            if (!std.mem.eql(u8, label, shown)) continue;
         } else {
             if (candidate.tag != .text) continue;
             if (kind == .contains) {

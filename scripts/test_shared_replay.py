@@ -39,6 +39,7 @@ negative("base/base-nav-transition", "expect Heard: start false", "expect Heard:
 negative("base/base-nav-stack", "expect Depth: 1", "unknown action", "blocked")
 negative("events/events-pointer", "event id:action onAccessibilityAction actionName=activate",
          "event id:action onAccessibilityAction actionName=undeclared", "fail")
+negative("base/base-command", "absent NoCommands", "absent text:FindCommand", "fail")
 negative("base/base-scrollbar", "style label:Feed pointerEvents box-none",
          "style label:Feed pointerEvents box-none", "fail")
 

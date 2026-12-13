@@ -153,7 +153,7 @@ def translate(step):
         return "--press-target", re.sub(r'(^|:)id:', r'\1', value)
     if op == "frame" and value:
         return "--expect-frame", value
-    if op == "type" and (typed := re.fullmatch(r'(id:\S+|label:(?:"[^"]+"|\S+)) (.+)', value)):
+    if op == "type" and (typed := re.fullmatch(r'((?:below:scroll:)?(?:id:\S+|label:(?:"[^"]+"|\S+))) (.+)', value)):
         return "--type-id", typed[1].removeprefix("id:") + " " + typed[2]
     if op == "pixelratio" and re.fullmatch(r"[0-9]+(?:\.[0-9]+)?", value):
         return "--pixel-ratio", value
