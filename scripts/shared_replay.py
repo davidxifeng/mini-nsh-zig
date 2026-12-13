@@ -30,7 +30,12 @@ ACCESSORY = ("nsh-js/src/platform_modules.rs::nothing mounts no accessory on mac
              "dom.rs::platform_props ignores ios. Check both ordinary input frames and native element kinds.")
 MENU_POPOVER = ("nsh-base/src/menu.rs::as_sheet uses cascading popovers on macOS. "
                 "The popup fits its longest item, with no sheet backdrop or back row.")
+COMPACT_SPLIT = ("nsh-base/src/split_view.rs::dock_columns uses compact_column below 600 points on macOS. "
+                 "At 390 points all shows just the sidebar and detailOnly shows just the detail.")
 PLATFORM_ASSERTIONS = {
+    "base/base-split-view": {
+        "expect Detail column": ("absent Detail column", COMPACT_SPLIT),
+    },
     "base/base-menu-button": {
         "absent DrawnPin": ("expect DrawnPin",
             "nsh-base/src/menu.rs::ContextMenu routes items to a system menu only on iOS and Android. "
@@ -196,6 +201,14 @@ def consumers(root, index):
 
 def desktop_actions(case):
     """Keep the source inventory and counts independent of extra macOS interactions."""
+    if case["id"] == "base/base-split-view":
+        steps = case["steps"].copy()
+        if steps[-2]["text"] != "tap id:detail-only" or steps[-1]["text"] != "expect Visibility detailOnly reported none":
+            raise ValueError("review compact split navigation")
+        anchor = steps[-2]["line"]
+        steps.extend(dict(line=anchor, text=text, desktop_only=True, platform_reason=COMPACT_SPLIT)
+                     for text in ("expect Detail column", "absent Sidebar column"))
+        return dict(case, steps=steps)
     if case["id"] == "base/base-popups":
         steps = [dict(s) for s in case["steps"]]
         changes = 0
