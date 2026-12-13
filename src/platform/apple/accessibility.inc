@@ -45,7 +45,7 @@ static NSString *ax_role(uint8_t role) {
         case NshAxToolbar: return NSAccessibilityToolbarRole;
         case NshAxRadiogroup: return NSAccessibilityRadioGroupRole;
         case NshAxTablist: return NSAccessibilityTabGroupRole;
-        case NshAxSlider: return NSAccessibilitySliderRole;
+        case NshAxSlider: case NshAxAdjustable: return NSAccessibilitySliderRole;
         case NshAxCombobox: return NSAccessibilityComboBoxRole;
         case NshAxSpinbutton: return NSAccessibilityIncrementorRole;
         case NshAxProgressbar: return NSAccessibilityProgressIndicatorRole;

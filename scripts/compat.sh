@@ -1108,6 +1108,18 @@ run_case tests/compat/ModalFocus.tsx --expect-tab "none initial first" \
   --press-id more --advance-ms 300 --expect-tab "none initial none" --expect-tab "none next inner" \
   --expect-tab "inner previous inner" --expect-tab "inner next inner" \
   --key escape --advance-ms 200 --expect-tab "none next first"
+run_case tests/compat/Detents.tsx --viewport 400x600 --advance-ms 400 \
+  --expect-frame 'panel 0 0 400 600' --expect-animated 'panel transform.1 300' \
+  --expect-animated 'parent:parent:text:"Footer" transform.0 -300' \
+  --expect-prop 'label:Resize role adjustable' --expect-frame 'pill 0 0 16 4' \
+  --view-event $'label:Resize\tonAccessibilityAction\t{"actionName":"increment"}' \
+  --expect-text "Requests 1" --advance-ms 400 --expect-animated 'panel translateY 300' \
+  --press-id allow --press-id label:Resize --advance-ms 400 --expect-animated 'panel translateY 0' \
+  --press-id label:Resize --advance-ms 400 --expect-animated 'panel translateY 520' \
+  --view-event $'label:Resize\tonAccessibilityAction\t{"actionName":"increment"}' \
+  --resize 440x800 --advance-ms 400 --expect-animated 'panel translateY 400' \
+  --touch "tick start id:panel 30 430" --touch "tick move 30 330" --touch "tick end 30 310" \
+  --advance-ms 400 --expect-animated 'panel translateY 0' --expect-text 'Requests 5'
 run_case tests/compat/Sheet.tsx --viewport 600x400 \
   --advance-ms 280 --press-id guard --expect-text Guarded --key escape --advance-ms 200 --expect-absent Guarded \
   --expect-absent Footer --press-id open --expect-dialog '{"role":"dialog","label":"Settings"}' \

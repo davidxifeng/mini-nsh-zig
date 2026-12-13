@@ -872,7 +872,7 @@ declare module "nsh" {
   export type ScrollHandler = (offsetY: number, viewportHeight: number) => void;
 
   export type AccessibilityRole = "button" | "header" | "tab" | "image" | "text" | "link" | "checkbox" | "radio" | "group" | "switch" |
-    "listbox" | "option" | "region" | "navigation" | "tree" | "treeitem" | "menuitemcheckbox" | "menuitemradio" | "dialog" | "alertdialog" | "textbox" | "tabpanel" | "status" | "toolbar" | "radiogroup" | "tablist" | "slider" | "menu" | "menuitem" | "combobox" | "spinbutton" | "alert" | "progressbar" | "grid" | "row" | "cell" | "table" | "rowgroup" | "columnheader";
+    "listbox" | "option" | "region" | "navigation" | "tree" | "treeitem" | "menuitemcheckbox" | "menuitemradio" | "dialog" | "alertdialog" | "textbox" | "tabpanel" | "status" | "toolbar" | "radiogroup" | "tablist" | "slider" | "menu" | "menuitem" | "combobox" | "spinbutton" | "alert" | "progressbar" | "grid" | "row" | "cell" | "table" | "rowgroup" | "columnheader" | "adjustable";
   export interface AccessibilityState {
     current?: "page" | boolean;
     selected?: boolean;
@@ -2613,7 +2613,18 @@ declare module "nsh/base" {
   export function Menu(props: MenuProps): JSX.Element;
   export function MenuItem(props: MenuItemProps): JSX.Element;
   export function MenuSeparator(props: ViewProps): JSX.Element;
-  export interface SheetProps extends PopupProps {
+  interface SheetGrabberProps {
+    grabber?: boolean;
+    grabberClass?: string;
+    grabberStyle?: Style;
+    grabberContent?: JSX.Element;
+    grabberAccessibilityLabel?: string;
+  }
+  export interface SheetProps extends PopupProps, SheetGrabberProps {
+    detents?: readonly SheetDetent[];
+    detent?: SheetDetent;
+    defaultDetent?: SheetDetent;
+    onDetentChange?: (event:{detent:SheetDetent}) => void;
     autoFocus?: boolean;
     testID?: string;
     side?: Placement;

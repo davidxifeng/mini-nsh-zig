@@ -313,3 +313,7 @@ As in nsh-base/src/avatar.rs, a source change replaces the image owner, while ph
 ### Native menu buttons
 
 The desktop branch of nsh-base/src/menu_button.rs::desktop_entries maps sections to trimmed separators, submenus to native children and checked actions to ids. MenuButton shares the desktop menu encoder, with a dedicated item-data mode that cannot introduce responder roles or shortcuts. The VM holds the ids at open time. AppKit receives a bounded snapshot and tags, including action subtitles from macOS 14.4. The detached owner's reply is ignored. MenuButton.tsx selects from actual hidden NSMenu instances after replacing the data and after removal. ContextMenu with items keeps its drawn children on macOS as in nsh-base/src/menu.rs.
+
+### Sheet detents
+
+nsh-base/src/sheet.rs::Detents and settle define the stop heights, nearest release, flick and close rules. The engine builds an ordered table only when the viewport or detents change. A native pan drives the shared translation, footer and backdrop graph. The Zig solver borrows the offsets for one release. A declined controlled change returns to the owner's current stop. The adjustable grabber uses the same request path for a click and accessibility actions. Detents.tsx and Sheet.tsx cover rejection, resize, pan, dismissal, interrupted exit and owner cleanup. Scroll-to-panel handoff remains separate from direct dragging.

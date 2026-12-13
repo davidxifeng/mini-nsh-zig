@@ -2232,6 +2232,19 @@ static JSValue js_table_width(JSContext *ctx, JSValue self, int argc, JSValue *a
 }
 
 // Buffer layout matches resizable.Panel, owned by JS for the gesture.
+extern int32_t nsh_sheet_settle(const double *, size_t, double, double, double, bool);
+static JSValue js_sheet_settle(JSContext *ctx, JSValue self, int argc, JSValue *argv) {
+    double height,at,velocity;
+    if (JS_ToFloat64(ctx,&height,argv[1]) || JS_ToFloat64(ctx,&at,argv[2]) ||
+        JS_ToFloat64(ctx,&velocity,argv[3])) return JS_EXCEPTION;
+    size_t len;
+    uint8_t *data = JS_GetArrayBuffer(ctx,&len,argv[0]);
+    if (!data) return JS_EXCEPTION;
+    if (len % sizeof(double) || (uintptr_t)data % _Alignof(double) || len / sizeof(double) > INT32_MAX)
+        return JS_ThrowTypeError(ctx,"invalid sheet offsets");
+    return JS_NewInt32(ctx,nsh_sheet_settle((const double *)data,len/sizeof(double),height,at,velocity,JS_ToBool(ctx,argv[4])));
+}
+
 extern void nsh_resize_panels(double *, size_t, uint32_t, double);
 static JSValue js_resize_panels(JSContext *ctx, JSValue self, int argc, JSValue *argv) {
     uint32_t index;
@@ -2406,7 +2419,7 @@ static void apply_rt_prop(JSContext* ctx, NshQjsRuntime* rt, uint32_t id, const 
         nsh_set_hit_slop(rt->userdata,id,sides);
     } else if (!strcmp(name,"role")) {
         static const char *const roles[] = {NULL,"button","header","tab","image","text","link","checkbox","radio","group","switch",
-            "listbox","option","region","navigation","tree","treeitem","menuitemcheckbox","menuitemradio","dialog","alertdialog","textbox","tabpanel","status","toolbar","radiogroup","tablist","slider","menu","menuitem","combobox","spinbutton","alert","progressbar","grid","row","cell","table","rowgroup","columnheader"};
+            "listbox","option","region","navigation","tree","treeitem","menuitemcheckbox","menuitemradio","dialog","alertdialog","textbox","tabpanel","status","toolbar","radiogroup","tablist","slider","menu","menuitem","combobox","spinbutton","alert","progressbar","grid","row","cell","table","rowgroup","columnheader","adjustable"};
         const char *role = JS_IsString(val) ? JS_ToCString(ctx,val) : NULL;
         uint8_t code = NshAxAuto;
         if (role) for (uint8_t i=1; i<sizeof(roles)/sizeof(roles[0]); ++i) {
@@ -4187,6 +4200,7 @@ static const JSCFunctionListEntry nsh_rt_module_funcs[] = {
     JS_CFUNC_DEF("tableAxis", 2, js_table_axis),
     JS_CFUNC_DEF("tableWidth", 3, js_table_width),
     JS_CFUNC_DEF("navigationShader", 4, js_navigation_shader),
+    JS_CFUNC_DEF("sheetSettle", 5, js_sheet_settle),
     JS_CFUNC_DEF("resizePanels", 3, js_resize_panels),
     JS_CFUNC_DEF("displaySnapshot", 0, js_display_snapshot),
     JS_CFUNC_DEF("titleArea", 0, js_title_area),

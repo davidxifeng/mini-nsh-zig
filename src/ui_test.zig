@@ -2090,7 +2090,7 @@ fn viewField(tree: *const core.Core, surface: *macos.MacosBackend, id: ops.NodeI
         return std.mem.trimEnd(u8, writer.buffered(), " ");
     }
     if (eq(u8, name, "role")) {
-        const names = [_][]const u8{ "none", "button", "header", "tab", "image", "text", "link", "checkbox", "radio", "group", "switch", "listbox", "option", "region", "navigation", "tree", "treeitem", "menuitemcheckbox", "menuitemradio", "dialog", "alertdialog", "textbox", "tabpanel", "status", "toolbar", "radiogroup", "tablist", "slider", "menu", "menuitem", "combobox", "spinbutton", "alert", "progressbar", "grid", "row", "cell", "table", "rowgroup", "columnheader" };
+        const names = [_][]const u8{ "none", "button", "header", "tab", "image", "text", "link", "checkbox", "radio", "group", "switch", "listbox", "option", "region", "navigation", "tree", "treeitem", "menuitemcheckbox", "menuitemradio", "dialog", "alertdialog", "textbox", "tabpanel", "status", "toolbar", "radiogroup", "tablist", "slider", "menu", "menuitem", "combobox", "spinbutton", "alert", "progressbar", "grid", "row", "cell", "table", "rowgroup", "columnheader", "adjustable" };
         if (n.slider_part == .start or n.slider_part == .end) return "adjustable";
         if (ax.role != 0) return names[ax.role];
         if ((surface.testSplitter(id, null) catch null) != null) return "adjustable";
