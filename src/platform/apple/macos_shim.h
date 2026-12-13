@@ -103,7 +103,7 @@ void macos_view_set_visual(
     float border_width,
     float corner_radius,
     float opacity,
-    uint8_t pointer_events,
+    uint8_t pointer_events, uint8_t cursor, bool hidden,
     uint8_t overflow,
     uint8_t user_select, bool selectable, bool selection_listener,
     const NshBorderSides *sides,

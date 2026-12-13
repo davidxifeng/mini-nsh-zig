@@ -309,6 +309,44 @@ pub const StateStyle = struct {
 
 pub const UserSelect = enum(u8) { unspecified, auto, none, text };
 pub const Overflow = enum(u8) { unspecified, visible, hidden };
+// Matches NshCursor in cursor.h.
+pub const Cursor = enum(u8) {
+    unset,
+    auto,
+    default,
+    pointer,
+    text,
+    wait,
+    progress,
+    help,
+    crosshair,
+    move,
+    grab,
+    grabbing,
+    @"not-allowed",
+    @"zoom-in",
+    @"zoom-out",
+    @"col-resize",
+    @"row-resize",
+    @"nwse-resize",
+    @"nesw-resize",
+    @"nw-resize",
+    @"se-resize",
+    @"ne-resize",
+    @"sw-resize",
+    @"ew-resize",
+    @"ns-resize",
+    @"n-resize",
+    @"e-resize",
+    @"s-resize",
+    @"w-resize",
+    none,
+    pub fn parse(key: []const u8) Cursor {
+        return std.meta.stringToEnum(Cursor, key) orelse .unset;
+    }
+};
+pub const Visibility = enum(u8) { unset, visible, hidden };
+
 pub const PointerEvents = enum(u8) { inherit, auto, none, box_none, box_only };
 
 /// Matches paragraph.h. Positioning changes only invalidate painting.
@@ -486,6 +524,8 @@ pub const Style = struct {
     edit_colors: EditColors = .{},
     backdrop: Backdrop = .{},
     pointer_events: PointerEvents = .inherit,
+    cursor: Cursor = .unset,
+    visibility: Visibility = .unset,
     overflow: Overflow = .unspecified,
     user_select: UserSelect = .unspecified,
     z_index: ?i32 = null,
@@ -686,6 +726,8 @@ pub const Style = struct {
             .opacity = self.opacity,
             .has_opacity = self.has_opacity or self.opacity != 1,
             .pointer_events = self.pointer_events,
+            .cursor = self.cursor,
+            .visibility = self.visibility,
             .overflow = self.overflow,
             .user_select = self.user_select,
             .transition_ms = self.transition_ms,
@@ -713,6 +755,8 @@ pub const VisualStyle = struct {
     backdrop: Backdrop = .{},
     sides: BorderSides = .{},
     pointer_events: PointerEvents = .inherit,
+    cursor: Cursor = .unset,
+    visibility: Visibility = .unset,
     overflow: Overflow = .unspecified,
     user_select: UserSelect = .unspecified,
     bg: ?Color = null,
@@ -736,7 +780,7 @@ pub const VisualStyle = struct {
             a.border_width == b.border_width and a.sides.eql(b.sides) and
             a.corner_radius == b.corner_radius and
             a.selectable == b.selectable and a.selection_listener == b.selection_listener and a.user_select == b.user_select and
-            a.pointer_events == b.pointer_events and a.overflow == b.overflow and
+            a.cursor == b.cursor and a.visibility == b.visibility and a.pointer_events == b.pointer_events and a.overflow == b.overflow and
             a.opacity == b.opacity and
             a.transition_ms == b.transition_ms and std.meta.eql(a.transition, b.transition);
     }

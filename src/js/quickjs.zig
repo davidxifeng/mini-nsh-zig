@@ -340,6 +340,10 @@ export fn nsh_parse_gradients(src: [*]const u8, len: usize, out: [*]core.gradien
     return core.gradient.parse(src[0..len], out[0..cap]) orelse 0;
 }
 
+export fn nsh_cursor_key(src: [*]const u8, len: usize) u8 {
+    return @backingInt(ops.Cursor.parse(src[0..len]));
+}
+
 export fn nsh_object_position(p: *ops.ObjectPosition, src: [*]const u8, len: usize) void {
     p.merge(ops.ObjectPosition.parse(src[0..len]) orelse return);
 }
@@ -806,6 +810,8 @@ const NshJsStyle = extern struct {
     flex_shrink: f32,
 
     pointer_events: u8,
+    cursor: u8,
+    visibility: u8,
     position: u8,
     sticky_binding: [2]u32,
     basis_kind: u8,
@@ -2022,6 +2028,8 @@ pub const QuickJsRuntime = struct {
         if (js_st.has_z_index != 0) style.z_index = js_st.z_index;
         if (js_st.user_select != 0) style.user_select = @fromBackingInt(js_st.user_select);
         if (js_st.overflow != 0) style.overflow = @fromBackingInt(js_st.overflow);
+        style.cursor = @fromBackingInt(js_st.cursor);
+        style.visibility = @fromBackingInt(js_st.visibility);
         style.pointer_events = std.enums.fromInt(ops.PointerEvents, js_st.pointer_events) orelse .inherit;
         if (js_st.position != 0) style.position = @fromBackingInt(js_st.position - 1);
         style.sticky_binding = js_st.sticky_binding;

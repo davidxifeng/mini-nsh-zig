@@ -147,6 +147,8 @@ static NSDictionary<NSString *, Class> *componentClasses;
 @property (nonatomic, assign) CGFloat lastReportedOffsetY;
 @property (nonatomic, assign) CGFloat lastReportedViewportH;
 @property (nonatomic, strong) NSImage* imageObj;
+@property (nonatomic, assign) uint8_t styleCursor;
+@property (nonatomic, assign) BOOL styleHidden, mountHidden;
 @property (nonatomic, assign) uint8_t imageFit;
 @property (nonatomic) NshObjectPosition imagePosition;
 @property (nonatomic, strong) CALayer *imagePicture;
@@ -643,6 +645,9 @@ void macos_input_options(NshMacSurface *s,uint32_t node,uint8_t flags,uint32_t s
     apply_input_range(host,host.inputArea ?: (NSTextView *)field.currentEditor,NO);
 }
 
+#include "../../core/cursor.h"
+#include "cursor.inc"
+
 @implementation NshHostView
 - (NSArray *)accessibilityChildren {
     if (self.access.hidden) return @[];
@@ -831,7 +836,9 @@ void macos_input_options(NshMacSurface *s,uint32_t node,uint8_t flags,uint32_t s
 
 - (void)resetCursorRects {
     [super resetCursorRects];
-    if (self.splitterAxis && !self.disabled) {
+    if (self.styleCursor>NshCursorAuto) {
+        [self addCursorRect:self.bounds cursor:style_cursor(self.styleCursor)];
+    } else if (self.splitterAxis && !self.disabled) {
         [self addCursorRect:self.bounds cursor:self.splitterAxis == 2 ? NSCursor.resizeUpDownCursor : NSCursor.resizeLeftRightCursor];
     } else if (self.listenPress && !self.disabled) {
         [self addCursorRect:self.bounds cursor:[NSCursor pointingHandCursor]];
@@ -2066,7 +2073,7 @@ void macos_view_set_visual(
     float border_width,
     float corner_radius,
     float opacity,
-    uint8_t pointer_events,
+    uint8_t pointer_events, uint8_t cursor, bool hidden,
     uint8_t overflow,
     uint8_t user_select, bool selectable, bool selection_listener,
     const NshBorderSides *sides,
@@ -2079,6 +2086,14 @@ void macos_view_set_visual(
     NshHostView* v = surface->views[@(node_id)];
     if (!v || !v.layer) return;
 
+    if (v.styleCursor != cursor) {
+        v.styleCursor=cursor;
+        [v.window invalidateCursorRectsForView:v];
+    }
+    if (v.styleHidden != hidden) {
+        v.styleHidden=hidden;
+        macos_view_set_hidden(surface,node_id,v.mountHidden);
+    }
     v.pointerEvents = pointer_events;
     if (surface->selection && (v.userSelect != user_select || v.selectableArea != selectable))
         selection_changed(surface,v);
@@ -2856,8 +2871,11 @@ void macos_view_set_hidden(NshMacSurface* surface, uint32_t node_id, uint8_t hid
     NshHostView* v = surface->views[@(node_id)];
     if (!v) return;
     if (surface->selection) selection_changed(surface,v);
-    if (hidden) cancel_touch(surface, v);
-    v.hidden = (hidden != 0);
+    // Pool recycling and portal placement are independent of CSS visibility.
+    v.mountHidden=hidden;
+    BOOL next=v.styleHidden || v.mountHidden;
+    if (next) cancel_touch(surface,v);
+    v.hidden=next;
     if (v.shadows) place_shadows(v,NO);
 }
 

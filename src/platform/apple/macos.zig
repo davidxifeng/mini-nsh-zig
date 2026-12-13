@@ -196,6 +196,8 @@ const macos_c = struct {
         corner_radius: f32,
         opacity: f32,
         pointer_events: u8,
+        cursor: u8,
+        hidden: bool,
         overflow: u8,
         user_select: u8,
         selectable: bool,
@@ -531,7 +533,7 @@ pub const MacosBackend = struct {
     }
 
     pub fn testLayer(self: *MacosBackend, id: u32, field: []const u8) !f64 {
-        for ([_][]const u8{ "opacity", "x", "y", "scaleX", "scaleY", "width", "height", "exits", "outlineWidth", "outlineX", "outlineSize", "outlineRed", "outlineDash", "clipped", "shadows", "insets", "shadowBlur", "shadowX", "shadowY", "shadowRed", "shadowOpacity", "shadowWidth", "shadowMask", "shadowAttached", "insetBlur", "borderParts", "borderTop", "borderRight", "borderBottom", "borderLeft", "contentX", "contentWidth", "backgroundRed", "backgroundAlpha", "radius", "transitioning", "gradients", "gradientStops", "gradientEndX", "gradientEndY", "gradientWidth", "gradientRed", "material", "glass", "glassTintRed", "glassInteractive", "backdropWidth", "backdropRadius", "backdropChanges", "zoomScale", "offsetX", "offsetY", "imageWidth", "materialRole", "materialBehind", "materialState", "blendMode", "imageCentered", "imageBlur", "pull", "spinner", "textShadowRadius", "textShadowAlpha", "borderDash", "cornerFill", "continuous", "pictureX", "pictureY", "pixelated" }, 0..) |name, i| {
+        for ([_][]const u8{ "opacity", "x", "y", "scaleX", "scaleY", "width", "height", "exits", "outlineWidth", "outlineX", "outlineSize", "outlineRed", "outlineDash", "clipped", "shadows", "insets", "shadowBlur", "shadowX", "shadowY", "shadowRed", "shadowOpacity", "shadowWidth", "shadowMask", "shadowAttached", "insetBlur", "borderParts", "borderTop", "borderRight", "borderBottom", "borderLeft", "contentX", "contentWidth", "backgroundRed", "backgroundAlpha", "radius", "transitioning", "gradients", "gradientStops", "gradientEndX", "gradientEndY", "gradientWidth", "gradientRed", "material", "glass", "glassTintRed", "glassInteractive", "backdropWidth", "backdropRadius", "backdropChanges", "zoomScale", "offsetX", "offsetY", "imageWidth", "materialRole", "materialBehind", "materialState", "blendMode", "imageCentered", "imageBlur", "pull", "spinner", "textShadowRadius", "textShadowAlpha", "borderDash", "cornerFill", "continuous", "pictureX", "pictureY", "pixelated", "hidden", "crosshair" }, 0..) |name, i| {
             if (std.mem.eql(u8, name, field)) return macos_c.macos_animation_read(self.surface, id, @intCast(i));
         }
         return error.InvalidLayerField;
@@ -971,6 +973,8 @@ pub const MacosBackend = struct {
                             vs.style.corner_radius,
                             vs.style.opacity,
                             @backingInt(vs.style.pointer_events),
+                            @backingInt(vs.style.cursor),
+                            vs.style.visibility == .hidden,
                             @backingInt(vs.style.overflow),
                             @backingInt(vs.style.user_select),
                             vs.style.selectable,

@@ -239,7 +239,8 @@ run_case tests/compat/Stacking.tsx --viewport 240x240 \
 run_case tests/compat/Overflow.tsx --viewport 240x240 \
   --expect-layer 'box clipped 1' --expect-frame 'child 0 0 120 40' --expect-layer 'rounded clipped 0' \
   --expect-layer 'static clipped 1' --expect-layer 'utility clipped 1' --expect-layer 'viewport clipped 1' \
-  --press-id toggle --expect-layer 'box clipped 0' --expect-layer 'utility clipped 0' \
+  --expect-layer 'hidden hidden 1' --expect-layer 'cursor crosshair 0' --press-id toggle \
+  --expect-layer 'hidden hidden 0' --expect-layer 'cursor crosshair 1' --expect-layer 'box clipped 0' --expect-layer 'utility clipped 0' \
   --expect-frame 'child 0 0 120 40' --press-id toggle --expect-layer 'box clipped 1' --expect-layer 'utility clipped 1'
 run_case tests/compat/FlexLines.tsx --viewport 320x240 \
   --expect-frame 'first 0 0 48 20' --expect-frame 'second 52 0 48 20' --expect-frame 'third 0 24 48 20' \

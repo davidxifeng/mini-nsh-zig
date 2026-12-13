@@ -134,6 +134,8 @@ double macos_animation_read(NshMacSurface *surface, uint32_t id, uint8_t field) 
         case 66: return surface->views[@(id)].imagePicture.frame.origin.x;
         case 67: return surface->views[@(id)].imagePicture.frame.origin.y;
         case 68: return [surface->views[@(id)].imagePicture.magnificationFilter isEqual:kCAFilterNearest];
+        case 69: return surface->views[@(id)].isHidden;
+        case 70: return style_cursor(surface->views[@(id)].styleCursor)==NSCursor.crosshairCursor;
         case 59: return surface->views[@(id)].scrollContainer ? surface->views[@(id)].scrollContainer->pull.visible : NAN;
         case 60: return surface->views[@(id)].scrollContainer && surface->views[@(id)].scrollContainer->spinner != nil;
         case 58: return [[surface->views[@(id)].imageLayer.filters.firstObject valueForKey:kCIInputRadiusKey] doubleValue];

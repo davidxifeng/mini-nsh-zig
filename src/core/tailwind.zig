@@ -321,7 +321,7 @@ fn outlineToken(resolver: Resolver, out: *ops.Outline, tok: []const u8) bool {
     }
     const negative = std.mem.startsWith(u8, tok, "-outline-offset-");
     const value = std.mem.cutPrefix(u8, if (negative) tok[1..] else tok, "outline-") orelse return false;
-    if (std.meta.stringToEnum(@TypeOf(out.style), value)) |style| {
+    if (std.meta.stringToEnum(@TypeOf(out.style), if (std.mem.eql(u8, value, "hidden")) "none" else value)) |style| {
         out.style = style;
         out.mask |= 8;
         return true;
@@ -548,6 +548,13 @@ fn applyBaseToken(resolver: Resolver, out: *ParsedClasses, tok: []const u8) void
         }
         const z = std.fmt.parseInt(i32, raw, 10) catch return;
         out.style.z_index = if (negative) 0 -| z else z;
+    } else if (std.mem.cutPrefix(u8, tok, "cursor-")) |name| {
+        const cursor = ops.Cursor.parse(name);
+        if (cursor != .unset) out.style.cursor = cursor;
+    } else if (std.mem.eql(u8, tok, "visible")) {
+        out.style.visibility = .visible;
+    } else if (std.mem.eql(u8, tok, "invisible") or std.mem.eql(u8, tok, "collapse")) {
+        out.style.visibility = .hidden;
     } else if (std.mem.cutPrefix(u8, tok, "object-")) |mode| {
         if (std.mem.eql(u8, mode, "none")) out.style.object_fit = .center else if (std.mem.eql(u8, mode, "scale-down")) out.style.object_fit = .scale_down else if (!std.mem.eql(u8, mode, "center") and std.meta.stringToEnum(ops.ImageFit, mode) != null) {
             out.style.object_fit = std.meta.stringToEnum(ops.ImageFit, mode);

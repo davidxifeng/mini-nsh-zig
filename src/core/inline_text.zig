@@ -36,7 +36,7 @@ const Format = struct {
             f.set(strike, v == .strike);
         }
         if (s.bg) |v| f.bg = v;
-        f.opacity *= std.math.clamp(s.opacity, 0, 1);
+        f.opacity *= if (s.visibility == .hidden) 0 else std.math.clamp(s.opacity, 0, 1);
         if (s.paragraph.mono != 0 or s.paragraph_mask & 64 != 0) f.set(mono, s.paragraph.mono != 0);
         if (s.paragraph.family != 0 or s.paragraph_mask & 128 != 0) f.family = s.paragraph.family;
         if (s.paragraph.line_height != 0 or s.paragraph_mask & 2 != 0) f.height = s.paragraph.line_height;

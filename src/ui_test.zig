@@ -1392,11 +1392,27 @@ pub const Plan = struct {
                         }
                         continue;
                     }
+                    if (std.mem.eql(u8, name, "visibility") or std.mem.eql(u8, name, "cursor") or std.mem.eql(u8, name, "tintColor")) {
+                        const view = eng.core.getNode(node).?;
+                        const expected = args.next() orelse return error.InvalidStyleCheck;
+                        if (args.next() != null) return error.InvalidStyleCheck;
+                        if (name[0] == 't') {
+                            const tint = view.style.tint_color orelse return error.StyleMismatch;
+                            if (expected.len != 9 or expected[0] != '#' or tint.rgba() != try std.fmt.parseInt(u32, expected[1..], 16)) return error.StyleMismatch;
+                        } else {
+                            const visual = view.last_visual orelse return error.MissingVisual;
+                            const actual = if (name[0] == 'c') (if (visual.cursor == .unset) "auto" else @tagName(visual.cursor)) else (if (visual.visibility == .hidden) "hidden" else "visible");
+                            if (!std.mem.eql(u8, expected, actual)) return error.StyleMismatch;
+                        }
+                        continue;
+                    }
                     if (std.mem.startsWith(u8, name, "border") or std.mem.startsWith(u8, name, "outline")) {
                         const expected = std.mem.trim(u8, selector[sep + 1 ..][args.index..], " ");
                         if ((expected.len == 0) != (step == .expect_no_style)) return error.InvalidStyleCheck;
                         const visual = eng.core.getNode(node).?.last_visual orelse return error.MissingVisual;
                         var buf: [80]u8 = undefined;
+                        // A suppressed outline has no mounted stroke and its computed width is zero.
+                        if (step == .expect_no_style and std.mem.eql(u8, name, "outlineWidth") and visual.outline.style == .none and visual.outline.width == 0) continue;
                         const actual = try borderField(visual, name, &buf);
                         if (!std.mem.eql(u8, expected, actual)) {
                             std.debug.print("[test] expected {s}, got '{s}'\n", .{ label, actual });
@@ -2486,6 +2502,7 @@ fn findTarget(tree: *const core.Core, label: []const u8, press: bool, kind: enum
             if (node.id == candidate.id and hidden) {
                 if (node.style.display != .none) continue :outer;
             } else if (node.style.display == .none) continue :outer;
+            if ((press or !by_id) and node.style.visibility == .hidden) continue :outer;
             // A clipped, closing subtree can stay mounted for its exit
             // motion. Text queries observe the committed visible region.
             // Frame and listener checks still address its mounted ids.

@@ -446,7 +446,7 @@ declare module "nsh" {
     outlineWidth?: number;
     outlineOffset?: number;
     outlineColor?: Color;
-    outlineStyle?: "solid" | "dashed" | "dotted" | "none";
+    outlineStyle?: "solid" | "dashed" | "dotted" | "none" | "hidden";
     borderRadius?: number;
     opacity?: number;
     transitionMs?: number;
@@ -521,6 +521,12 @@ declare module "nsh" {
     justifyContent?: ViewStyle["alignContent"];
     alignSelf?: "auto" | "flex-start" | "flex-end" | "center" | "stretch" | "baseline" | "start" | "end" | "self-start" | "self-end" | "normal";
     alignItems?: "auto" | "flex-start" | "flex-end" | "center" | "stretch" | "baseline" | "start" | "end" | "self-start" | "self-end" | "normal";
+    visibility?: "visible" | "hidden" | "collapse";
+    cursor?: "auto" | "default" | "pointer" | "text" | "wait" | "progress" |
+      "help" | "crosshair" | "move" | "grab" | "grabbing" | "not-allowed" |
+      "zoom-in" | "zoom-out" | "col-resize" | "row-resize" | "nwse-resize" | "nesw-resize" |
+      "nw-resize" | "se-resize" | "ne-resize" | "sw-resize" | "ew-resize" | "ns-resize" |
+      "n-resize" | "e-resize" | "s-resize" | "w-resize" | "none";
     pointerEvents?: "auto" | "none" | "box-only" | "box-none";
     position?: "absolute" | "relative" | "sticky" | "static" | "fixed";
     direction?: "ltr" | "rtl" | "inherit";
@@ -571,7 +577,7 @@ declare module "nsh" {
     outlineWidth?: number;
     outlineOffset?: number;
     outlineColor?: Color;
-    outlineStyle?: "solid" | "dashed" | "dotted" | "none";
+    outlineStyle?: "solid" | "dashed" | "dotted" | "none" | "hidden";
     borderRadius?: number;
     opacity?: number | AnimatedNode;
     translate?: number | string | AnimatedNode | readonly [number | string | AnimatedNode, number | string | AnimatedNode];

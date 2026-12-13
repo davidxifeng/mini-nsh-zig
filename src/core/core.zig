@@ -264,6 +264,8 @@ const Node = struct {
             .opacity = self.style.opacity,
             .has_opacity = self.style.has_opacity or self.style.opacity != 1,
             .pointer_events = self.style.pointer_events,
+            .cursor = self.style.cursor,
+            .visibility = self.style.visibility,
             .overflow = self.style.overflow,
             .selectable = self.selectable,
             .selection_listener = self.selection_listener,
@@ -4263,6 +4265,8 @@ fn mergeInlineStyle(base: ops.Style, inl: ops.Style) ops.Style {
     if (inl.z_index) |z| out.z_index = z;
     if (inl.user_select != .unspecified) out.user_select = inl.user_select;
     if (inl.overflow != .unspecified) out.overflow = inl.overflow;
+    if (inl.cursor != .unset) out.cursor = inl.cursor;
+    if (inl.visibility != .unset) out.visibility = inl.visibility;
     if (inl.pointer_events != .inherit) out.pointer_events = inl.pointer_events;
     if (inl.position) |value| out.position = value;
     out.sticky_binding = inl.sticky_binding;

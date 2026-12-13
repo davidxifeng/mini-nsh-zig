@@ -737,6 +737,10 @@ static void parse_outline(JSContext *ctx, JSValue obj, NshOutline *out) {
     JSValue style = JS_GetPropertyStr(ctx, obj, "outlineStyle");
     if (JS_IsString(style)) {
         const char *name = JS_ToCString(ctx,style);
+        if (name && !strcmp(name,"hidden")) {
+            out->style = NshOutlineNone;
+            out->mask |= NshOutlineStyle;
+        }
         const char *const names[] = {"solid","dashed","dotted","none"};
         for (int i=0; name && i<4; ++i) if (!strcmp(name,names[i])) {
             out->style = i;
@@ -1225,6 +1229,20 @@ static void parse_style_obj(JSContext* ctx, JSValue obj, NshJsStyle* st) {
         }
     }
     if (read_dim_prop(ctx, obj, "flexBasis", &kind, &st->basis)) st->basis_kind = kind + 1;
+    static const char *const visibility[]={"visible","hidden","collapse",NULL};
+    uint8_t shown;
+    if (style_enum(ctx,obj,"visibility",visibility,&shown)) st->visibility=shown?2:1;
+    JSValue cursor = JS_GetPropertyStr(ctx,obj,"cursor");
+    if (JS_IsString(cursor)) {
+        extern uint8_t nsh_cursor_key(const char *,size_t);
+        size_t len;
+        const char *raw=JS_ToCStringLen(ctx,&len,cursor);
+        if (raw) {
+            st->cursor=nsh_cursor_key(raw,len);
+            JS_FreeCString(ctx,raw);
+        }
+    }
+    JS_FreeValue(ctx,cursor);
     JSValue pointer = JS_GetPropertyStr(ctx, obj, "pointerEvents");
     if (JS_IsString(pointer)) {
         const char *value = JS_ToCString(ctx, pointer);
