@@ -40,6 +40,7 @@ pub const Utilities = struct {
     rem: f32 = 16,
     colors: std.StringHashMapUnmanaged(u32) = .empty,
     container: std.StringHashMapUnmanaged(f32) = .empty,
+    breakpoints: std.StringHashMapUnmanaged(f32) = .empty,
     radius: std.StringHashMapUnmanaged(f32) = .empty,
     tracking: std.StringHashMapUnmanaged(f32) = .empty,
     fontSize: std.StringHashMapUnmanaged([2]f32) = .empty,
@@ -82,7 +83,7 @@ pub const Utilities = struct {
                 }
             }
             if (v == .object) {
-                inline for (.{ "colors", "radius", "container", "tracking", "fontSize", "fontFamily" }) |k| {
+                inline for (.{ "colors", "radius", "container", "breakpoints", "tracking", "fontSize", "fontFamily" }) |k| {
                     if (eq(u8, key, k)) {
                         var entries = v.object.iterator();
                         while (entries.next()) |entry| {

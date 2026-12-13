@@ -97,6 +97,7 @@ layout/layout-flex
 layout/layout-grid
 layout/layout-sibling-classes
 layout/layout-sticky
+layout/layout-tailwind
 modules/mod-accessibility
 modules/mod-android
 modules/mod-app-info

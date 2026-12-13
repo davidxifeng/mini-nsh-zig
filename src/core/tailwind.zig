@@ -46,7 +46,96 @@ pub const Variant = enum(u5) {
     }
 };
 
+// nsh-core tailwind::Space applies to every element except the last.
+// A normal rule sits below the child's margins. An important one overrides.
+pub const Space = struct {
+    values: [2]f32 = .{ 0, 0 },
+    set: u8 = 0,
+    reverse: u8 = 0,
+    important: u8 = 0,
+    percent: u8 = 0,
+
+    fn parse(self: *Space, resolver: Resolver, raw: []const u8) bool {
+        const negative = raw[0] == '-';
+        const key = std.mem.cutPrefix(u8, raw[@intFromBool(negative)..], "space-") orelse return false;
+        if (key.len < 3 or (key[0] != 'x' and key[0] != 'y') or key[1] != '-') return false;
+        const axis: usize = @intFromBool(key[0] == 'y');
+        const mask: u8 = if (axis == 0) 1 else 2;
+        const important = key[key.len - 1] == '!';
+        const s = key[2 .. key.len - @as(usize, @intFromBool(important))];
+        if (std.mem.eql(u8, s, "reverse")) {
+            self.reverse |= mask;
+            return true;
+        }
+        if (self.important & mask != 0 and !important) return true;
+        const pct = if (s.len > 3 and s[0] == '[' and std.mem.endsWith(u8, s, "%]")) std.fmt.parseFloat(f32, s[1 .. s.len - 2]) catch return true else null;
+        const v = if (pct) |n| n / 100 else parseEdgeSpace(resolver, s) orelse return true;
+        if (!std.math.isFinite(v)) return true;
+        self.values[axis] = if (negative) -v else v;
+        self.set |= mask;
+        self.percent &= ~mask;
+        if (pct != null) self.percent |= mask;
+        if (important) self.important |= mask;
+        return true;
+    }
+
+    pub fn apply(self: Space, style: *ops.Style) void {
+        inline for (ops.Style.edges, 0..) |edge, i| {
+            const axis = if (i % 2 == 0) 1 else 0;
+            const bit: u8 = 1 << axis;
+            if (self.set & bit != 0 and (self.important & bit != 0 or style.margin_kind[i] == .unset)) {
+                const reverse = (self.reverse & bit != 0) != (axis == 0 and style.rtl);
+                const active = (i == 1 or i == 2) != reverse;
+                @field(style.margin, edge) = if (active) self.values[axis] else 0;
+                style.margin_kind[i] = if (active and self.percent & bit != 0) .percent else .px;
+            }
+        }
+    }
+};
+
+const Query = struct {
+    width: f32,
+    maximum: bool,
+    rank: u64,
+
+    fn parse(theme: *const Theme, prefix: []const u8) ?Query {
+        const upper = std.mem.cutPrefix(u8, prefix, "max-");
+        const name = upper orelse std.mem.cutPrefix(u8, prefix, "min-") orelse prefix;
+        const defaults = std.StaticStringMap(u8).initComptime(.{
+            .{ "sm", 40 }, .{ "md", 48 }, .{ "lg", 64 }, .{ "xl", 80 }, .{ "2xl", 96 },
+        });
+        var unit: u64 = 0;
+        const n: f32 = if (theme.utilities.breakpoints.get(name)) |v| v else if (defaults.get(name)) |rem| blk: {
+            unit = 3;
+            break :blk @floatFromInt(rem);
+        } else if (name.len > 2 and name[0] == '[' and name[name.len - 1] == ']') blk: {
+            var arg = name[1 .. name.len - 1];
+            inline for (.{ "pt", "px", "rem" }, 1..) |suffix, i| {
+                if (std.mem.cutSuffix(u8, arg, suffix)) |raw| {
+                    unit = i;
+                    arg = raw;
+                }
+            }
+            break :blk @import("css_flex.zig").factor(arg) orelse return null;
+        } else return null;
+        const width = n * switch (unit) {
+            1 => @as(f32, 4.0 / 3.0),
+            3 => theme.utilities.rem,
+            else => 1,
+        };
+        if (width < 0 or !std.math.isFinite(width)) return null;
+        // CSS unit order, then descending max widths and ascending min widths.
+        const bits: u32 = @bitCast(n);
+        const rank = (@as(u64, if (upper != null) 52 else 53) << 40) | (unit << 32) | (if (upper != null) ~bits else bits);
+        return .{ .width = width, .maximum = upper != null, .rank = rank };
+    }
+};
+
 pub const ParsedClasses = struct {
+    space: Space = .{},
+    responsive: bool = false,
+    min_width: f32 = 0,
+    max_width: f32 = std.math.inf(f32),
     variant_mask: u64 = 0,
     variant_value: u64 = 0,
     group: bool = false,
@@ -125,15 +214,19 @@ fn variantRank(variant: Variant, aria: bool) u6 {
 }
 
 pub fn parseVariants(class_str: []const u8, theme: *const Theme, flags: u64) ParsedClasses {
+    return parseForWidth(class_str, theme, flags, 0);
+}
+
+pub fn parseForWidth(class_str: []const u8, theme: *const Theme, flags: u64, width: f32) ParsedClasses {
     var out = ParsedClasses{};
     const resolver = Resolver{ .theme = theme, .used = &out.uses_theme };
     // Scan ordinary classes once. Replay the conditional suffix only
     // for ranks actually active on this node. No token array or sorting.
-    var pending: u64 = 1;
+    var pass: u64 = 0;
     var start = class_str.len;
-    while (pending != 0) {
-        const pass: u6 = @intCast(@ctz(pending));
-        pending &= pending - 1;
+    while (pass != std.math.maxInt(u64)) {
+        var next: u64 = std.math.maxInt(u64);
+        defer pass = next;
         const offset = if (pass == 0) 0 else start;
         var it = std.mem.tokenizeAny(u8, class_str[offset..], " \t\r\n");
         tokens: while (it.next()) |raw| {
@@ -143,17 +236,27 @@ pub fn parseVariants(class_str: []const u8, theme: *const Theme, flags: u64) Par
             }
             var tok = raw;
             var state: ?usize = null;
-            var rank: u6 = 0;
+            var rank: u64 = 0;
             while (std.mem.cut(u8, tok, ":")) |pair| {
                 const prefix, const rest = pair;
                 if (std.mem.eql(u8, prefix, "dark")) {
                     out.uses_theme = true;
                     if (!theme.dark) continue :tokens;
-                    rank = 63;
+                    rank = 63 << 40;
                 } else if (std.mem.eql(u8, prefix, "motion-reduce") or std.mem.eql(u8, prefix, "motion-safe")) {
                     out.uses_theme = true;
                     if (theme.reduce_motion != std.mem.eql(u8, prefix, "motion-reduce")) continue :tokens;
                 } else {
+                    if (Query.parse(theme, prefix)) |query| {
+                        out.uses_theme = true;
+                        out.responsive = true;
+                        const above = width >= query.width;
+                        if (above) out.min_width = @max(out.min_width, query.width) else out.max_width = @min(out.max_width, query.width);
+                        if (query.maximum == above) continue :tokens;
+                        rank = @max(rank, query.rank);
+                        tok = rest;
+                        continue;
+                    }
                     const State = enum { hover, active, focus, disabled };
                     if (std.meta.stringToEnum(State, prefix)) |key| {
                         const index = @backingInt(key);
@@ -174,16 +277,14 @@ pub fn parseVariants(class_str: []const u8, theme: *const Theme, flags: u64) Par
                         // pass would overwrite focus-visible at draw time.
                         if (group == null and variant == .@"focus-visible" and state == null) state = 2;
                         const order = variantRank(variant, attr.len != name.len);
-                        rank = @max(rank, if (group == null) order + 26 else order);
+                        rank = @max(rank, @as(u64, if (group == null) order + 26 else order) << 40);
                     }
                 }
                 tok = rest;
             }
             if (rank != pass) {
-                if (pass == 0) {
-                    pending |= @as(u64, 1) << rank;
-                    start = @min(start, it.index - raw.len);
-                }
+                if (rank > pass) next = @min(next, rank);
+                if (pass == 0) start = @min(start, it.index - raw.len);
                 continue;
             }
             if (state) |index| {
@@ -304,6 +405,7 @@ fn sideBorder(resolver: Resolver, sides: *ops.BorderSides, token: []const u8) bo
 }
 
 fn applyBaseToken(resolver: Resolver, out: *ParsedClasses, tok: []const u8) void {
+    if (tok.len > 7 and (tok[0] == 's' or tok[0] == '-') and out.space.parse(resolver, tok)) return;
     if (outlineToken(resolver, &out.style.outline, tok)) return;
     // Display & Flex
     if (std.mem.eql(u8, tok, "flex")) {

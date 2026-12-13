@@ -1671,7 +1671,7 @@ pub const QuickJsRuntime = struct {
                 } else null,
                 .classes = if (src.classes.bytes()) |classes| blk: {
                     const parsed = try arena.create(core.tailwind.ParsedClasses);
-                    parsed.* = core.tailwind.parseWithTheme(classes, &self.core.theme);
+                    parsed.* = core.tailwind.parseForWidth(classes, &self.core.theme, 0, self.core.viewport.w);
                     break :blk parsed;
                 } else null,
             };

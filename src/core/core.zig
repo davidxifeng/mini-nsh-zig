@@ -51,6 +51,8 @@ const Node = struct {
     style: ops.Style = .{},
     class_parsed: ?tailwind.ParsedClasses = null,
     sibling_flags: u8 = 0,
+    spaced: bool = false,
+    space_dirty: bool = false,
     // Low byte: calendar properties. Bit 8: projected focus (an
     // active listbox option while the trigger owns keyboard focus).
     data_flags: u16 = 0,
@@ -618,9 +620,11 @@ pub const Core = struct {
         var it = self.themed.iterator();
         while (it.next()) |binding| {
             const node = self.getNodeMut(binding.key_ptr.*) orelse continue;
-            const mask = node.class_parsed.?.variant_mask;
-            if (mask == 0) continue;
-            var value = self.variantFlags(node);
+            const parsed = &node.class_parsed.?;
+            const mask = parsed.variant_mask;
+            if (mask == 0 and !parsed.responsive) continue;
+            const width = if (parsed.responsive) self.viewportOf(node).w else 0;
+            var value = if (mask == 0) @as(u64, 0) else self.variantFlags(node);
             if (mask >> 32 != 0) {
                 var ancestor = node.parent;
                 while (ancestor) |id| {
@@ -632,9 +636,13 @@ pub const Core = struct {
                     ancestor = parent.parent;
                 }
             }
-            if (value & mask == node.class_parsed.?.variant_value) continue;
-            node.class_parsed = tailwind.parseVariants(binding.value_ptr.*, &self.theme, value);
+            if (value & mask == parsed.variant_value and width >= parsed.min_width and width < parsed.max_width) continue;
+            const old_space = parsed.space;
+            node.class_parsed = tailwind.parseForWidth(binding.value_ptr.*, &self.theme, value, width);
             try self.applyEffectiveStyle(node.id, items);
+            if (!std.meta.eql(old_space, node.class_parsed.?.space)) {
+                try self.spaceChildren(node, node.class_parsed.?.space.set != 0, true, items);
+            }
         }
     }
 
@@ -644,7 +652,12 @@ pub const Core = struct {
         while (it.next()) |binding| {
             const id = binding.key_ptr.*;
             const node = self.getNodeMut(id) orelse continue;
-            node.class_parsed = tailwind.parseWithTheme(binding.value_ptr.*, &self.theme);
+            const old_space = node.class_parsed.?.space;
+            node.class_parsed = tailwind.parseForWidth(binding.value_ptr.*, &self.theme, 0, self.viewportOf(node).w);
+            if (!std.meta.eql(old_space, node.class_parsed.?.space)) {
+                node.children_dirty = true;
+                node.space_dirty = true;
+            }
             try self.applyEffectiveStyle(id, items);
         }
         self.theme_dirty = false;
@@ -1206,7 +1219,24 @@ pub const Core = struct {
         if (node.tag == .text) node.children_dirty = true;
     }
 
-    fn syncChildrenToTaffy(self: *Core) !void {
+    // Structural changes already compute :last-child on the flattened
+    // children. Share that definition with space-x/space-y. Never create a
+    // native spacer, which would affect selectors, focus order and recycling.
+    fn spaceChildren(self: *Core, node: *Node, enabled: bool, force: bool, items: *std.ArrayList(mount.MountItem)) !void {
+        for (node.children.items) |id| {
+            const child = self.getNodeMut(id) orelse continue;
+            if (child.tag == .region) {
+                try self.spaceChildren(child, enabled, force, items);
+                continue;
+            }
+            const next = enabled and child.sibling_flags != 0 and (child.sibling_flags & tailwind.Variant.bit(.last)) == 0;
+            if (next == child.spaced and (!force or !next)) continue;
+            child.spaced = next;
+            try self.applyOneStyle(child, items);
+        }
+    }
+
+    fn syncChildrenToTaffy(self: *Core, items: *std.ArrayList(mount.MountItem)) !void {
         var paragraph = @import("inline_text.zig").Builder{};
         defer paragraph.deinit(self.alloc);
         var children: std.ArrayList(taffy_mod.TaffyNodeId) = .empty;
@@ -1235,6 +1265,9 @@ pub const Core = struct {
                 const bit = tailwind.Variant.bit;
                 self.getNodeMut(id).?.sibling_flags |= @intCast(if (children.items.len == 1) bit(.last) | bit(.only) else bit(.last));
             }
+            const space = node.class_parsed != null and node.class_parsed.?.space.set != 0;
+            if (space or node.space_dirty) try self.spaceChildren(node, space, node.space_dirty, items);
+            node.space_dirty = false;
             self.taffy.setChildren(node.scroll_content_taffy_id orelse node.taffy_id, children.items);
         }
     }
@@ -1506,7 +1539,7 @@ pub const Core = struct {
             try self.applyOp(op, &items, &owned_strings);
         }
         self.clearPendingOps();
-        try self.syncChildrenToTaffy();
+        try self.syncChildrenToTaffy(&items);
         try self.refreshVariants(&items);
 
         if (self.timing) |t| t.apply = t.lap();
@@ -1571,7 +1604,7 @@ pub const Core = struct {
                         try self.applyOp(op, &items, &owned_strings);
                     }
                     self.clearPendingOps();
-                    try self.syncChildrenToTaffy();
+                    try self.syncChildrenToTaffy(&items);
                     try self.refreshVariants(&items);
                 }
             }
@@ -1869,7 +1902,7 @@ pub const Core = struct {
             var classes = if (src.classes) |cp| cp.* else null;
             if (src.theme_classes) |source| {
                 try self.bindTheme(id, source);
-                if (src.theme_revision != self.theme_revision) classes = tailwind.parseWithTheme(source, &self.theme);
+                if (src.theme_revision != self.theme_revision) classes = tailwind.parseForWidth(source, &self.theme, 0, self.viewport.w);
             }
             var inl = if (src.style) |style| style.* else null;
             if (inl) |*decl| try decl.copyLayers(self.alloc);
@@ -2141,6 +2174,11 @@ pub const Core = struct {
                         if (child.tag == .span) self.dirtyParagraph(old_pid);
                     }
                 }
+                if (child.parent != ins.parent and (child.spaced or child.tag == .region)) {
+                    var owner = parent;
+                    while (owner.tag == .region) owner = self.getNodeMut(owner.parent orelse break) orelse break;
+                    owner.space_dirty = true;
+                }
                 child.parent = ins.parent;
                 if (self.fixed_views.count() != 0) {
                     self.fixed_changed = true;
@@ -2258,9 +2296,14 @@ pub const Core = struct {
             },
             .set_class => |sc| {
                 const node = self.getNodeMut(sc.id) orelse return;
-                const parsed = tailwind.parseWithTheme(sc.class_name, &self.theme);
+                const parsed = tailwind.parseForWidth(sc.class_name, &self.theme, 0, self.viewport.w);
                 if (parsed.uses_theme or self.themed.count() != 0)
                     try self.bindTheme(sc.id, if (parsed.uses_theme) sc.class_name else null);
+                const old_space = if (node.class_parsed) |*c| c.space else tailwind.Space{};
+                if (!std.meta.eql(old_space, parsed.space)) {
+                    node.children_dirty = true;
+                    node.space_dirty = true;
+                }
                 node.class_parsed = parsed;
                 try self.applyEffectiveStyle(sc.id, items);
             },
@@ -3893,6 +3936,16 @@ pub const Core = struct {
         const old_style = node.style;
         const inherited = if (node.parent) |pid| self.getNode(pid).?.style.rtl else false;
         var merged = effectiveStyle(node.class_parsed, node.inline_style, inherited);
+        if (node.spaced) {
+            var ancestor = node.parent;
+            while (ancestor) |pid| {
+                const parent = self.getNode(pid) orelse break;
+                ancestor = parent.parent;
+                if (parent.tag == .region) continue;
+                if (parent.class_parsed) |*classes| classes.space.apply(&merged);
+                break;
+            }
+        }
         if (id == ops.ROOT_ID) {
             if (merged.width == .auto) merged.width = .{ .px = self.viewport.w };
             if (merged.height == .auto) merged.height = .{ .px = self.viewport.h };

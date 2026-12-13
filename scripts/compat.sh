@@ -1452,6 +1452,12 @@ run_case tests/compat/HorizontalList.tsx --viewport 300x400 --expect-origin 'ite
   --expect-text 'Cell 200' --press-id end --expect-layer 'strip offsetX 449885' --expect-text 'Cell 9999' \
   --press-id direct --expect-origin 'item-1 55 35' --expect-layer 'strip offsetX 55' \
   --press-id vertical --expect-layer 'strip offsetX 0' --expect-offset 'strip 55' --expect-origin 'item-1 80 40'
+run_case tests/compat/ResponsiveSpace.tsx --viewport 390x240 \
+  --expect-frame 'card 0 0 25 20' --expect-frame 'b 60 0 50 30' --press-id third \
+  --expect-frame 'a 60 0 50 30' --expect-frame 'c 120 0 50 30' --resize 640x240 \
+  --expect-frame 'c 140 0 50 30' --resize 768x240 --expect-frame 'card 0 0 45 20' \
+  --resize 1100x240 --expect-frame 'card 0 0 55 20' --press-id single --expect-frame 'c 0 0 50 30' \
+  --resize 390x240 --expect-frame 'card 0 0 25 20'
 run_case tests/compat/FixedBox.tsx --viewport 260x200 \
   --expect-frame 'abs -20 -20 10 10' --expect-frame 'badge 210 5 40 30' --expect-hit 'badge 230 15' \
   --scroll-id 'doc 50' --expect-hit 'badge 230 15' --click '230 15' --scroll-id 'doc 0' \
@@ -2039,4 +2045,5 @@ if [[ -n "${NSH_ROOT:-}" ]]; then
   python3 scripts/test_macos_replay.py --root "$NSH_ROOT" --bin "$app" --report .cache/macos-replay.json --gallery .cache/macos-gallery.json
   python3 scripts/test_shared_replay.py --root "$NSH_ROOT" --bin "$app"
   python3 scripts/shared_replay.py --root "$NSH_ROOT" --bin "$app" --gate --json .cache/shared-gate.json
+  python3 scripts/shared_replay.py --root "$NSH_ROOT" --bin "$app" --gallery --case 'layout/*' --json .cache/shared-gallery.json
 fi
