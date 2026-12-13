@@ -12,7 +12,7 @@ import re
 import subprocess
 import tempfile
 
-from upstream_cases import mac_inventory, read_script
+from upstream_cases import inspect_imports, mac_inventory, read_script
 
 repo = Path(__file__).resolve().parents[1]
 domains = ("macos", "desktop", "base", "core", "events", "layout", "modules", "paint", "props")
@@ -26,16 +26,7 @@ cases = args.root.resolve() / "tests/compat/cases"
 
 
 def inspect(path):
-    result = subprocess.run([args.bin, "--check-imports", path], capture_output=True, text=True, timeout=30)
-    output = result.stderr
-    exports = sorted(set(re.findall(r"\[imports\] .*?: missing export '([^']+)' from '([^']+)'", output)))
-    ok = result.returncode == 0 and ", 0 binding errors" in output
-    if result.returncode not in (0, 1) or (not ok and "error:" not in output):
-        raise RuntimeError(f"unexpected checker result for {path}: {output[:500]}")
-    reason = "" if ok else next((s for s in output.splitlines() if s.startswith("error:")), "unknown")
-    return dict(case=path.stem, domain=path.parent.name, ok=ok, reason=reason,
-                missing=[f"{module}.{name}" for name, module in exports],
-                detail="" if ok else output.splitlines()[0] if output else "no diagnostics")
+    return inspect_imports(args.bin, path)
 
 
 def sources(suites):

@@ -1,6 +1,7 @@
-"""Check all linked Mac cases, then prove two failures in private script copies."""
+"""Verify the M1 matrix and exercise negative controls on private copies."""
 import argparse
 from collections import Counter
+import hashlib
 import json
 from pathlib import Path
 import shutil
@@ -8,7 +9,7 @@ import subprocess
 import sys
 import tempfile
 
-from macos_replay import LOADERS, LINKED, REPO
+from macos_replay import BLOCKERS, LINKED, LOADERS, REPO, known_blocker
 
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--root", type=Path, default=REPO.parent / "native-shell")
@@ -19,36 +20,59 @@ report = json.loads(args.report.read_text())
 suites = report["mac_suites"]
 assert {d: len(s["cases"]) for d, s in suites.items()} == {"desktop": 10, "macos": 16}
 assert sum(len(c["covers"]) for s in suites.values() for c in s["cases"].values()) == 79
-assert report["outcomes"] == {"pass": 2 * len(LINKED)}
+# Native Shell e6c09eac4. Pin the full inputs (including assets), even
+# for CI checkouts without Git metadata. Review upstream changes separately.
+fingerprints = {
+    "macos": "b810865b7743d021a7316f94ff095d274eafca15bb1378fb7b39f28488b6d0c9",
+    "desktop": "099062f875e028dfa95bf58b471deef20204b69c4a9b72e3de55c91b95cc9e33",
+}
+for domain, suite in suites.items():
+    payload = json.dumps(suite["files_sha256"], sort_keys=True).encode()
+    assert hashlib.sha256(payload).hexdigest() == fingerprints[domain], f"{domain} inputs changed"
+assert report["outcomes"] == {"pass": 36, "blocked": 16}
+assert report["steps"] == {"pass": 316, "unreached": 228}
+assert report["assertions"] == {"pass": 200, "unreached": 192}
 for loader in LOADERS:
     runs = [r for r in report["results"] if r["loader"] == loader]
-    assert [r["id"] for r in runs] == list(LINKED)
-    counts = Counter()
+    assert len(runs) == 26 and {r["id"] for r in runs} == set(LINKED) | set(BLOCKERS)
+    counts, unreached = Counter(), Counter()
     claims = 0
     for row in runs:
         domain, name = row["id"].split("/")
         case = suites[domain]["cases"][name]
-        claims += len(case["covers"])
         assert row["viewport"] == ("1200x800" if domain == "macos" else "390x844")
+        assert [(s["line"], s["text"]) for s in row["steps"]] == [(s["line"], s["text"]) for s in case["steps"]]
+        if row["id"] in BLOCKERS:
+            assert row["status"] == "blocked" and row["layer"] == "link" and row["known_blocker"]
+            assert row["first_line"] == case["tap_line"] and "backend" not in row and "detached" not in row
+            probe, = [p for p in row["import_probes"] if not p["ok"]]
+            assert row["diagnostic"] == probe["detail"] and probe["line"] > 0
+            assert not known_blocker(row["id"], dict(probe, detail="different module"))
+            assert not known_blocker(row["id"], dict(probe, missing=probe["missing"] + ["extra"]))
+            assert all(s["status"] == "unreached" and "observed" not in s for s in row["steps"])
+            unreached.update(s["text"].split()[0] for s in row["steps"])
+            continue
+        assert row["status"] == "pass"
+        claims += len(case["covers"])
         if any(s["text"].startswith(("key tab", "touch ", "tray ", "prop ")) for s in row["steps"]):
             assert row["backend"] == "offscreen"
         assert loader == "tsx" or row["detached"]
-        assert [(s["line"], s["text"]) for s in row["steps"]] == [(s["line"], s["text"]) for s in case["steps"]]
-        assert all(s["status"] == "pass" for s in row["steps"])
-        counts.update(s["text"].partition(" ")[0] for s in row["steps"])
+        assert all(s["status"] == "pass" and (not s["assertion"] or "observed" in s) for s in row["steps"])
+        counts.update(s["text"].split()[0] for s in row["steps"])
     assert counts == {"expect": 66, "absent": 9, "tap": 26, "wait": 3, "key": 23,
                       "frame": 2, "touch": 4, "tray": 2, "prop": 11, "noprop": 1,
                       "style": 10, "nostyle": 1} and claims == 28
-assert report["assertions"] == {"pass": 200}
+    assert unreached == {"expect": 75, "tap": 10, "style": 8, "log": 5, "absent": 4,
+                         "touch": 4, "frame": 3, "event": 2, "wait": 2, "prop": 1}
 
 
-def negative(root, script, lines, index, replacement, status):
+def negative(root, script, lines, index, replacement, status, case="desktop/window-open", reason="TextTimeout"):
     changed = lines.copy()
     changed[index] = replacement
     script.write_text("\n".join(changed) + "\n")
     target = root / "negative.json"
     result = subprocess.run([sys.executable, Path(__file__).with_name("macos_replay.py"),
-                             "--root", root, "--bin", args.bin, "--case", "desktop/window-open",
+                             "--root", root, "--bin", args.bin, "--case", case,
                              "--compare", args.report, "--json", target],
                             capture_output=True, text=True, timeout=60)
     assert result.returncode == 1, result
@@ -58,13 +82,14 @@ def negative(root, script, lines, index, replacement, status):
     for row in failure["results"]:
         assert row["first_line"] == index + 1, row
         if status == "fail":
-            assert row["reason"] == "TextTimeout"
+            assert row["reason"] == reason, row["reason"]
             failed, = [s for s in row["steps"] if s["status"] == "fail"]
             assert failed["line"] == index + 1 and failed["text"] == replacement
-            assert failure["assertions"] == {"pass": 18, "fail": 2, "unreached": 4}
+            if case == "desktop/window-open":
+                assert failure["assertions"] == {"pass": 18, "fail": 2, "unreached": 4}
         else:
             assert replacement in row["reason"] and failure["assertions"] == {"unreached": 24}
-    print(f"negative control: {status} at desktop/script.txt:{index + 1}, both loaders, exit 1")
+    print(f"negative control: {status} at {script.parent.name}/script.txt:{index + 1}, both loaders, exit 1")
 
 
 with tempfile.TemporaryDirectory() as tmp:
@@ -80,3 +105,11 @@ with tempfile.TemporaryDirectory() as tmp:
     second = lines.index("expect Windows: main", first + 1)
     negative(root, script, lines, second, "expect Windows: intentionally-wrong", "fail")
     negative(root, script, lines, lines.index("tap id:open", start), "unmapped id:open", "blocked")
+    negative(root, script, lines, lines.index("prop id:close desktop.windowControl close"),
+             "prop id:close desktop.windowControl maximize", "fail", "desktop/window-props", "PropMismatch")
+    script = root / cases / "macos/script.txt"
+    lines = script.read_text().splitlines()
+    negative(root, script, lines, lines.index("style id:material-surface glassEffect regular interactive"),
+             "style id:material-surface glassEffect regular", "fail", "macos/material-composition", "StyleMismatch")
+    negative(root, script, lines, lines.index("frame parent:scroll:label:Kiwi 20 368 150 30"),
+             "frame parent:scroll:label:Kiwi 20 367 150 30", "fail", "macos/base-select-cover", "FrameMismatch")

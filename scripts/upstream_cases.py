@@ -23,6 +23,19 @@ def sha256(path):
     return h.hexdigest()
 
 
+def inspect_imports(binary, path):
+    result = subprocess.run([binary, "--check-imports", path], capture_output=True, text=True, timeout=30)
+    output = result.stderr
+    exports = sorted(set(re.findall(r"\[imports\] .*?: missing export '([^']+)' from '([^']+)'", output)))
+    ok = result.returncode == 0 and ", 0 binding errors" in output
+    if result.returncode not in (0, 1) or (not ok and "error:" not in output):
+        raise RuntimeError(f"unexpected checker result for {path}: {output[:500]}")
+    reason = "" if ok else next((s for s in output.splitlines() if s.startswith("error:")), "unknown")
+    return dict(case=path.stem, domain=path.parent.name, ok=ok, reason=reason,
+                missing=[f"{module}.{name}" for name, module in exports],
+                detail="" if ok else output.splitlines()[0] if output else "no diagnostics")
+
+
 def read_script(domain):
     """Only a gallery tap starts a case. Comments and blank lines never end one."""
     script = domain / "script.txt"
