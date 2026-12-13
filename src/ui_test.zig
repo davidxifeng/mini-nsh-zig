@@ -79,6 +79,7 @@ pub const Step = union(enum) {
     expect_no_style: []const u8,
     expect_style: []const u8,
     expect_frame: []const u8,
+    expect_origin: []const u8,
     expect_absent: []const u8,
 
     pub fn option(arg: []const u8) ?std.meta.Tag(Step) {
@@ -150,6 +151,7 @@ pub const Step = union(enum) {
         if (std.mem.eql(u8, arg, "--expect-prop")) return .expect_prop;
         if (std.mem.eql(u8, arg, "--expect-style")) return .expect_style;
         if (std.mem.eql(u8, arg, "--expect-frame")) return .expect_frame;
+        if (std.mem.eql(u8, arg, "--expect-origin")) return .expect_origin;
         if (std.mem.eql(u8, arg, "--expect-log")) return .expect_log;
         if (std.mem.eql(u8, arg, "--expect-text")) return .expect_text;
         if (std.mem.eql(u8, arg, "--expect-text-contains")) return .expect_text_contains;
@@ -1075,7 +1077,7 @@ pub const Plan = struct {
                         if (try viewField(&eng.core, surface, id, check, &buf) != null) return error.PropMismatch;
                         continue;
                     }
-                    if (std.mem.startsWith(u8, check, "accessib") or std.mem.eql(u8, check, "focusable")) {
+                    if (std.mem.startsWith(u8, check, "accessib") or std.mem.eql(u8, check, "focusable") or std.mem.eql(u8, check, "contentOffset")) {
                         var field_buf: [512]u8 = undefined;
                         const field = try viewField(&eng.core, surface, id, check, &field_buf) orelse return error.InvalidPropCheck;
                         if (field.len != 0 and !std.mem.eql(u8, field, "unset")) return error.PropMismatch;
@@ -1126,7 +1128,7 @@ pub const Plan = struct {
                 }
                 continue;
             }
-            if (step == .expect_frame or step == .expect_style or step == .expect_no_style) {
+            if (step == .expect_frame or step == .expect_origin or step == .expect_style or step == .expect_no_style) {
                 var selector = label;
                 var parents: usize = 0;
                 while (std.mem.startsWith(u8, selector, "parent:")) {
@@ -1252,7 +1254,20 @@ pub const Plan = struct {
                     f.x += f.w / 2;
                     f.y += f.h / 2;
                 }
-                for ([_]f32{ f.x, f.y, f.w, f.h }) |actual| {
+                if (step == .expect_origin) {
+                    // Absolute layout origin in document space. The scroll
+                    // offset and presentation transforms apply after layout.
+                    var ancestor = measured;
+                    while (!ancestor.tag.isOverlay()) {
+                        ancestor = eng.core.getNode(ancestor.parent orelse break) orelse return error.MissingFrame;
+                        const parent_frame = ancestor.last_frame orelse return error.MissingFrame;
+                        f.x += parent_frame.x;
+                        f.y += parent_frame.y;
+                    }
+                }
+                const fields = [_]f32{ f.x, f.y, f.w, f.h };
+                const field_count: usize = if (step == .expect_origin) 2 else 4;
+                for (fields[0..field_count]) |actual| {
                     const field = args.next() orelse return error.InvalidFrame;
                     var parts = std.mem.splitScalar(u8, field, '~');
                     const expected = try std.fmt.parseFloat(f32, parts.first());

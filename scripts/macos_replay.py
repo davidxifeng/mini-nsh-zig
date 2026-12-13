@@ -141,7 +141,7 @@ def translate(step):
     if op == "tap" and value.startswith("text:") and value[5:]:
         return "--press", value[5:]
     target = re.fullmatch(r'((?:(?:parent|below|scroll):)*)(id|text|label):("[^"]*"|\S+) (.+)', value)
-    if target and op in ("frame", "prop", "style", "noprop", "nostyle"):
+    if target and op in ("frame", "origin", "prop", "style", "noprop", "nostyle"):
         prefix, kind, key, fields = target.groups()
         if kind == "id":
             selector = key
@@ -157,6 +157,8 @@ def translate(step):
         return "--type-id", typed[1].removeprefix("id:") + " " + typed[2]
     if op == "pixelratio" and re.fullmatch(r"[0-9]+(?:\.[0-9]+)?", value):
         return "--pixel-ratio", value
+    if op == "scroll" and (scroll := re.fullmatch(r'scroll:(text:"[^"]+") 0 (\d+(?:\.\d+)?)', value)):
+        return "--scroll-id", f"{scroll[1]} {scroll[2]}"
     if op == "scroll" and (scroll := re.fullmatch(r"id:(\S+) 0 (\d+(?:\.\d+)?)", value)):
         return "--scroll-id", f"{scroll[1]} {scroll[2]}"
     if op == "touch" and (value in ("end","cancel") or re.fullmatch(
