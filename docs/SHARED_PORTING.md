@@ -457,3 +457,7 @@ nsh-testing/src/headless/mod.rs uses a two-second SETTLE budget for a step while
 ### First appearance and generation ownership
 
 PlotAppearScope stores completed generations in its owner. Replacing the scope ID drops the history and an interrupted animation cannot complete a newer generation. PlotAppear.tsx checks remount and reset through both loaders. As in nsh-base plot, each plot starts one clock after measurement, shares it between marks and records interpolated clip, size, sweep or endpoint commands. Completion keeps the recording until a change requires a redraw. Reduced motion bypasses the clock. The reduced upstream script including actions 357–380 passed with treemap and Sankey omitted.
+
+### Squarified layout
+
+The plot/treemap/layout.rs strip algorithm runs on a borrowed, aligned buffer of sibling weights and bounds, with no per-tile VM crossing or allocation in the Zig pass. The last strip and last tile use their parent's boundary. Unit tests check both orientations, the sample's non-default aspect ratio, shared edges and large finite inputs whose unscaled sum overflows.

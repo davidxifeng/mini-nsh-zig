@@ -617,6 +617,10 @@ const PathSink = struct {
     }
 };
 
+export fn nsh_plot_tiles(ptr: [*]core.plot.Tile, n: usize) void {
+    core.plot.squarify(ptr[0], ptr[1..n]);
+}
+
 export fn nsh_plot_shades(values: [*]f64, n: usize, stops: ?[*]const u32, count: usize) void {
     core.plot.shades(values[0..n], if (stops) |s| s[0..count] else &.{});
 }

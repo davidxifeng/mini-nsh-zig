@@ -252,3 +252,75 @@ test "plot ramp keeps exact stops and uses OKLab lightness for contrasting label
     try std.testing.expectEqual(levels[2], levels[3]);
     try std.testing.expect(std.math.isNan(levels[4]));
 }
+
+// A sibling list and its result occupy the same ArrayBuffer. Normalize
+// before summing so a valid list of finite weights cannot overflow.
+pub const Tile = extern struct {
+    weight: f64,
+    box: [4]f64 = @splat(0),
+};
+
+pub fn squarify(params: Tile, tiles: []Tile) void {
+    var unit: f64 = 0;
+    for (tiles) |*t| {
+        t.box = @splat(0);
+        if (!std.math.isFinite(t.weight) or t.weight <= 0) return;
+        unit = @max(unit, t.weight);
+    }
+    for (params.box) |v| if (!std.math.isFinite(v)) return;
+    var lo = params.box[0..2].*;
+    const hi = params.box[2..4].*;
+    const ratio = @max(1, params.weight);
+    var left: f64 = 0;
+    for (tiles) |t| left += t.weight / unit;
+    var at: usize = 0;
+    while (at < tiles.len and left > 0) {
+        const dim = [2]f64{ hi[0] - lo[0], hi[1] - lo[1] };
+        if (dim[0] <= 0 or dim[1] <= 0) break;
+        const long: usize = @intFromBool(dim[1] > dim[0]);
+        const short = 1 - long;
+        const k = dim[long] / dim[short] / (left * ratio);
+        var best = std.math.inf(f64);
+        var sum: f64 = 0;
+        var biggest: f64 = 0;
+        var smallest = std.math.inf(f64);
+        var end = at;
+        while (end < tiles.len) : (end += 1) {
+            const w = tiles[end].weight / unit;
+            biggest = @max(w, biggest);
+            smallest = @min(w, smallest);
+            const beta = (sum + w) * (sum + w) * k;
+            const worst = @max(biggest / beta, beta / smallest);
+            if (worst > best) break;
+            sum += w;
+            best = worst;
+        }
+        if (sum > 0) {
+            const boundary = if (end == tiles.len) hi[long] else @min(hi[long], lo[long] + dim[long] * (sum / left));
+            var pos = lo[short];
+            for (tiles[at..end], at..) |*t, i| {
+                const next = if (i + 1 == end) hi[short] else pos + dim[short] * (t.weight / unit / sum);
+                t.box[long] = lo[long];
+                t.box[long + 2] = boundary;
+                t.box[short] = pos;
+                t.box[short + 2] = next;
+                pos = next;
+            }
+            lo[long] = boundary;
+            left -= sum;
+        }
+        at = end;
+    }
+}
+
+test "squarify balances strips by ratio, shares edges and scales extreme weights" {
+    var a = [_]Tile{ .{ .weight = 80 }, .{ .weight = 20 } };
+    squarify(.{ .weight = 4, .box = .{ -2, -2, 302, 102 } }, &a);
+    try std.testing.expectApproxEqAbs(@as(f64, 241.2), a[0].box[2], 0.00001);
+    try std.testing.expectEqual(a[0].box[2], a[1].box[0]);
+    a[0].weight = 1.5e308;
+    a[1].weight = 9e307;
+    squarify(.{ .weight = 4, .box = .{ 0, 20, 239, 100 } }, &a);
+    try std.testing.expectEqual([4]f64{ 0, 20, 239, 70 }, a[0].box);
+    try std.testing.expectEqual([4]f64{ 0, 70, 239, 100 }, a[1].box);
+}

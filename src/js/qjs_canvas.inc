@@ -327,6 +327,18 @@ static JSValue canvas_render(JSContext *ctx,JSValue self,int argc,JSValue *argv)
 // A series crosses the VM in one interleaved typed array. The native
 // sink writes to this recorder and cannot execute script during the borrow.
 extern bool nsh_plot_trace(const float *,size_t,uint32_t,bool,float,void *,bool (*)(void *,uint8_t,const float *));
+extern void nsh_plot_tiles(void *,size_t);
+static JSValue js_plot_tiles(JSContext *ctx,JSValue self,int argc,JSValue *argv) {
+    size_t n;
+    uint8_t *bytes=JS_GetArrayBuffer(ctx,&n,argv[0]);
+    if (!bytes) return JS_EXCEPTION;
+    const size_t stride=5*sizeof(double);
+    if ((uintptr_t)bytes%_Alignof(double) || n<stride || n%stride)
+        return JS_ThrowRangeError(ctx,"invalid plot tiles");
+    nsh_plot_tiles(bytes,n/stride);
+    return JS_UNDEFINED;
+}
+
 extern void nsh_plot_shades(double *,size_t,const uint32_t *,size_t);
 static JSValue js_plot_shades(JSContext *ctx,JSValue self,int argc,JSValue *argv) {
     size_t n,m=0;
