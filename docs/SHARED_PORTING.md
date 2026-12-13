@@ -481,3 +481,7 @@ A mark can own several canvases (plot/sankey/mod.rs). For an enclosing view, sea
 ### Sankey and plot gate
 
 Sankey preserves ribbon identity by endpoints and occurrence, recording background, ribbon and node layers separately as in plot/sankey/mod.rs. Gradient axes pass through the ribbon bounds center. Labels follow node poses and report unscaled throughput. PlotFlows.tsx checks invalid, cyclic, empty and reordered links and a sampled transition. The entire upstream base-plot script now runs unchanged through TSX and detached NSHB. That brings the shared isolated gate to 200 scripts per loader (4,103 assertions each). Exit geometry and warning parity remain unmeasured.
+
+### Editor row queries
+
+nsh-base editor/view.rs mounts row text as views. Here the editor owns its TextKit storage. Replay that imports Editor or RichEditor now uses the offscreen surface even for text-only scripts. Resolve rows directly in that storage, skipping folded rows and retaining the distinction between trimmed display queries and exact text. Do not copy editor content through JS or maintain a second tree. EditorFolds.tsx covers whitespace, whole rows and folding. The font case now reaches the measurement and reports a 30-point heading instead of 40.

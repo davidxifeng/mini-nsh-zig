@@ -342,6 +342,10 @@ def replay(binary, domain, suite, case, loaders, full=False, shared=False):
                         row["shader_provider"] = "readback probe"
                     row["development"] = False
                     command[2:2] = ["--test-approx-text","--test-instant-scroll","--test-native-order"]
+                    if any({"nsh/base.Editor", "nsh/base.RichEditor"}.intersection(c["dependencies"]) for c in subjects):
+                        # TextKit geometry and callbacks need the offscreen backend
+                        # even when the only script action is a text query.
+                        command.insert(2, "--smoke-test")
                     if full and any("nsh.OffscreenCanvas" in c["dependencies"] for c in subjects):
                         # Keep NSH headless capabilities even when a later
                         # action in the same gallery requires an NSWindow.

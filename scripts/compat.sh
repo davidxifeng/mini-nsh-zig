@@ -411,7 +411,7 @@ run_case tests/compat/EditorLines.tsx --viewport 340x300 \
   --editor 'lines {"lines":[],"activeLines":[]}' --editor 'lines {"select":[0,3],"insert":""}' \
   --press-id toggle --editor 'lines {"lines":[1,2,3,4,5]}'
 run_case tests/compat/EditorFolds.tsx --viewport 340x260 \
-  --editor 'code {"select":[19,19]}' --press-id fold --expect-text 'folds 1-6 2-5' \
+  --await-shown '50 x' --await-gone '50 if' --editor 'code {"select":[19,19]}' --press-id fold --await-gone '50     x' --expect-text 'folds 1-6 2-5' \
   --editor 'code {"lines":[1,2,8,9],"selection":[7,7]}' --press-id measure --expect-text '0/40/1-6 2-5' \
   --editor 'code {"gutterY":30}' --expect-text 'folds 2-5' --editor 'code {"lines":[1,2,3,7,8,9]}' \
   --editor 'code {"gutterY":30}' --press-id reveal --expect-text 'folds -' \

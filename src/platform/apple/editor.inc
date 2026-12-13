@@ -1084,6 +1084,39 @@ uint32_t macos_find_test_editor(NshMacSurface *s, const uint8_t *bytes, size_t l
     }
 }
 
+// The native editor owns its rendered lines. Query the offscreen storage
+// directly instead of maintaining a duplicate text tree for test selectors.
+static NSRange editor_find_line(NshEditor *v, NSString *needle, BOOL trim, BOOL span) {
+    NSString *text = v.string;
+    if (text && needle.length) {
+        NSRange search = NSMakeRange(0,text.length);
+        while (search.length) {
+            NSRange found = [text rangeOfString:needle options:NSLiteralSearch range:search];
+            if (found.location == NSNotFound) break;
+            NSUInteger start,end,contents;
+            [text getLineStart:&start end:&end contentsEnd:&contents forRange:found];
+            if (![v hiddenAt:found.location]) {
+                if (span || (found.location == start && NSMaxRange(found) == contents)) return found;
+                if (trim) {
+                    NSString *line = [text substringWithRange:NSMakeRange(start,contents-start)];
+                    if ([[line stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet] isEqual:needle])
+                        return found;
+                }
+            }
+            search = NSMakeRange(end,text.length-end);
+        }
+    }
+    return NSMakeRange(NSNotFound,0);
+}
+bool macos_editor_text(NshMacSurface *s, uint32_t node_id, const char *bytes, size_t len, bool trim, bool span) {
+    if (!s || !s->offscreen) return false;
+    @autoreleasepool {
+        NshEditor *v = s->views[@(node_id)].editor;
+        NSString *needle = [[NSString alloc] initWithBytes:bytes length:len encoding:NSUTF8StringEncoding];
+        return editor_find_line(v,needle,trim,span).location != NSNotFound;
+    }
+}
+
 // Drive the same NSTextInputClient entry points used by the IME. No event
 // posting, key window, first responder request or system pasteboard access.
 bool macos_test_editor(NshMacSurface *s, uint32_t node_id, const char *bytes, size_t len) {

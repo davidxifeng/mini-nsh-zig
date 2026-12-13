@@ -328,7 +328,7 @@ pub const Plan = struct {
                 inline else => |s| s,
             };
             if (step == .press_target) {
-                const target = try visualTarget(&eng.core, label);
+                const target = try visualTargetOn(native, &eng.core, label);
                 const n = eng.core.getNode(target).?;
                 if (try spanText(label)) |needle| {
                     if (!n.event_mask.input_change or n.interaction.disabled) return error.TestTargetMissing;
@@ -349,7 +349,7 @@ pub const Plan = struct {
             }
             if (step == .view_event or step == .expect_listener or step == .view_state) {
                 const selector, const args = std.mem.cut(u8, label, "\t") orelse return error.InvalidHostEvent;
-                var target = try visualTarget(&eng.core, selector);
+                var target = try visualTargetOn(native, &eng.core, selector);
                 if (step == .view_state) {
                     var words = std.mem.tokenizeScalar(u8, args, ' ');
                     var flags = ops.InteractionState{};
@@ -477,7 +477,7 @@ pub const Plan = struct {
             if (step == .hover) {
                 const surface = native orelse return error.OffscreenRequired;
                 const sep = std.mem.lastIndexOfScalar(u8, label, ' ') orelse return error.InvalidHover;
-                const id = try visualTarget(&eng.core, label[0..sep]);
+                const id = try visualTargetOn(native, &eng.core, label[0..sep]);
                 const action = label[sep + 1 ..];
                 const entered = std.mem.eql(u8, action, "enter");
                 if (!entered and !std.mem.eql(u8, action, "leave")) return error.InvalidHover;
@@ -728,7 +728,7 @@ pub const Plan = struct {
                 const surface = native orelse return error.OffscreenRequired;
                 const end = try selectorEnd(label);
                 const json = label[end + 1 ..];
-                const id = try visualTarget(&eng.core, label[0..end]);
+                const id = try visualTargetOn(native, &eng.core, label[0..end]);
                 if (!surface.testAccessibility(id, json)) {
                     std.debug.print("[test] accessibility mismatch for {s}\n", .{label});
                     return error.AccessibilityMismatch;
@@ -841,13 +841,13 @@ pub const Plan = struct {
                         const visible = if (std.mem.cutPrefix(u8, text, "text:")) |label_text|
                             try findTarget(&eng.core, label_text, false, .visible_text)
                         else
-                            try findTarget(&eng.core, text, false, .text);
+                            try findTargetOn(native, &eng.core, text, false, .text);
                         if (visible == null) break;
                         if (core.trace.now() >= end) {
                             std.debug.print("[test] still mounted after {d}ms: '{s}'\n", .{ ms, text });
                             return error.TestTargetPresent;
                         }
-                    } else if (try findTarget(&eng.core, text, false, if (step == .await_shown) .shown else .text) != null) break;
+                    } else if (try findTargetOn(native, &eng.core, text, false, if (step == .await_shown) .shown else .text) != null) break;
                     if (core.trace.now() >= end) {
                         std.debug.print("[test] timeout waiting for '{s}'\n", .{text});
                         return if (step == .await_alert) error.AlertTimeout else error.TextTimeout;
@@ -901,7 +901,7 @@ pub const Plan = struct {
             if (step == .trackpad_id) {
                 const surface = native orelse return error.OffscreenRequired;
                 var args = std.mem.tokenizeScalar(u8, label, ' ');
-                const id = try visualTarget(&eng.core, args.next() orelse return error.InvalidGesture);
+                const id = try visualTargetOn(native, &eng.core, args.next() orelse return error.InvalidGesture);
                 const kind = std.meta.stringToEnum(enum { pinch, rotation }, args.next() orelse return error.InvalidGesture) orelse return error.InvalidGesture;
                 const phase = std.meta.stringToEnum(enum(u8) { start, move, end }, args.next() orelse return error.InvalidGesture) orelse return error.InvalidGesture;
                 var values: [3]f32 = undefined;
@@ -1008,7 +1008,7 @@ pub const Plan = struct {
                         const node = if (!mouse and phase == .start and std.mem.startsWith(u8, target, "id:"))
                             try findTarget(&eng.core, selector, false, .first_id) orelse return error.TestTargetMissing
                         else if (std.mem.startsWith(u8, target, "parent:") or std.mem.indexOfScalar(u8, selector, '"') != null)
-                            try visualTarget(&eng.core, target)
+                            try visualTargetOn(native, &eng.core, target)
                         else
                             try find(&eng.core, selector, false, text == null) orelse return error.TestTargetMissing;
                         if (phase == .start and !std.mem.startsWith(u8, target, "id:")) named_target = node;
@@ -1145,7 +1145,7 @@ pub const Plan = struct {
                 }
                 const end = try selectorEnd(label);
                 var args = std.mem.tokenizeScalar(u8, label[end + 1 ..], ' ');
-                const id = try visualTarget(&eng.core, label[0..end]);
+                const id = try visualTargetOn(native, &eng.core, label[0..end]);
                 const key = args.next() orelse return error.InvalidAnimationCheck;
                 const expected = try std.fmt.parseFloat(f64, args.next() orelse return error.InvalidAnimationCheck);
                 if (args.next() != null or !std.math.isFinite(expected)) return error.InvalidAnimationCheck;
@@ -1262,7 +1262,7 @@ pub const Plan = struct {
             }
             if (step == .expect_drawing or step == .expect_no_drawing) {
                 const end = try selectorEnd(label);
-                const id = try visualTarget(&eng.core, label[0..end]);
+                const id = try visualTargetOn(native, &eng.core, label[0..end]);
                 const found = try drawingContains(eng, native, id, label[end + 1 ..]);
                 if (found != (step == .expect_drawing)) {
                     std.debug.print("[test] {s} drawing operation {s}\n", .{ if (found) "unexpected" else "missing", label });
@@ -1275,7 +1275,7 @@ pub const Plan = struct {
                 const end = try selectorEnd(label);
                 const selector = label[0..end];
                 const check = label[end + 1 ..];
-                const id = try visualTarget(&eng.core, selector);
+                const id = try visualTargetOn(native, &eng.core, selector);
                 if (!std.mem.startsWith(u8, check, "webview ")) {
                     if (surface.mediaProperty(id, check)) |ok| {
                         if (!ok) return error.PropMismatch;
@@ -1377,7 +1377,7 @@ pub const Plan = struct {
                 const indicator = std.mem.startsWith(u8, selector, "indicator:");
                 if (indicator) selector = selector["indicator:".len..];
                 const sep = try selectorEnd(selector);
-                var node = visualTarget(&eng.core, selector[0..sep]) catch |err| blk: {
+                var node = visualTargetOn(native, &eng.core, selector[0..sep]) catch |err| blk: {
                     if (!self.native_order or err != error.AmbiguousFrame or step != .expect_frame) return err;
                     break :blk try findTarget(&eng.core, selector[0..sep], false, .first_id) orelse return err;
                 };
@@ -2639,6 +2639,10 @@ fn checkRun(multiplier: f32, text: anytype, run: ops.TextRun, name: []const u8, 
 }
 
 fn visualTarget(tree: *const core.Core, label: []const u8) !ops.NodeId {
+    return visualTargetOn(null, tree, label);
+}
+
+fn visualTargetOn(native: ?*macos.MacosBackend, tree: *const core.Core, label: []const u8) !ops.NodeId {
     var selector = label;
     var parents: usize = 0;
     while (std.mem.cutPrefix(u8, selector, "parent:")) |rest| {
@@ -2646,7 +2650,7 @@ fn visualTarget(tree: *const core.Core, label: []const u8) !ops.NodeId {
         parents += 1;
     }
     if (std.mem.cutPrefix(u8, selector, "below:")) |child| {
-        const ref = try visualTarget(tree, child);
+        const ref = try visualTargetOn(native, tree, child);
         const parent = tree.getNode(ref).?.parent orelse return error.TestTargetMissing;
         const siblings = tree.getNode(parent).?.children.items;
         var index = std.mem.indexOfScalar(ops.NodeId, siblings, ref) orelse return error.TestTargetMissing;
@@ -2672,7 +2676,7 @@ fn visualTarget(tree: *const core.Core, label: []const u8) !ops.NodeId {
     const exact = std.mem.cutPrefix(u8, selector, "text:\"");
     const name = if (exact) |s| std.mem.cutSuffix(u8, s, "\"") orelse return error.TestTargetMissing else label_key;
     const span = try spanText(selector);
-    var id = (if (span) |needle| try findTarget(tree, needle, false, .span) else try find(tree, name, false, exact == null)) orelse blk: {
+    var id = (if (span) |needle| try findTargetOn(native, tree, needle, false, .span) else try findTargetOn(native, tree, name, false, if (exact == null) .id else .text)) orelse blk: {
         if (span != null) return error.TestTargetMissing;
         // Covered navigation pages stay mounted with their native options.
         // Never use this fallback for a press or a text visibility assertion.
@@ -2716,7 +2720,13 @@ fn trimShown(raw: []const u8) []const u8 {
     return s;
 }
 
-fn findTarget(tree: *const core.Core, label: []const u8, press: bool, kind: enum { text, shown, visible_text, contains, span, id, input, first_id, tap_text }) !?ops.NodeId {
+const Query = enum { text, shown, visible_text, contains, span, id, input, first_id, tap_text };
+
+fn findTarget(tree: *const core.Core, label: []const u8, press: bool, kind: Query) !?ops.NodeId {
+    return findTargetOn(null, tree, label, press, kind);
+}
+
+fn findTargetOn(native: ?*macos.MacosBackend, tree: *const core.Core, label: []const u8, press: bool, kind: Query) !?ops.NodeId {
     if (kind == .contains and label.len == 0) return error.EmptyTextPattern;
     const input = kind == .input;
     const by_id = kind == .id or input or kind == .first_id;
@@ -2739,6 +2749,8 @@ fn findTarget(tree: *const core.Core, label: []const u8, press: bool, kind: enum
         } else if (kind == .visible_text and candidate.tag == .input) {
             const shown = if (candidate.input_value.len > 0) candidate.input_value else candidate.input_placeholder;
             if (!std.mem.eql(u8, label, shown)) continue;
+        } else if (candidate.tag == .editor and native != null and !press) {
+            if (!native.?.editorText(candidate.id, label, kind == .shown, kind == .span)) continue;
         } else {
             if (candidate.tag != .text) continue;
             if (kind == .contains or kind == .span) {
