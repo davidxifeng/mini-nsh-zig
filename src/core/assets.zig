@@ -84,6 +84,7 @@ pub const Store = struct {
     alloc: Allocator,
     backing: []const u8,
     aliases: std.StringHashMapUnmanaged([]const u8) = .empty,
+    desktop_bytes: []const u8 = "",
     desktop: ?std.json.Parsed(@import("desktop.zig").Rules) = null,
     file_rules: ?std.json.Parsed(@import("file_access.zig").Rules) = null,
     process_rules: ?std.json.Parsed(@import("process.zig").Rules) = null,
@@ -145,6 +146,7 @@ pub const Store = struct {
                 if (store.desktop != null or len > 1024 * 1024) return error.InvalidArchive;
                 store.desktop = try std.json.parseFromSlice(@import("desktop.zig").Rules, alloc, rest[n..][0..len], .{});
                 try store.desktop.?.value.validate();
+                store.desktop_bytes = rest[n..][0..len];
                 rest = rest[n + len ..];
                 continue;
             }
@@ -213,6 +215,12 @@ pub const Store = struct {
     }
 
     // A project without a capabilities table is a standalone application.
+    pub fn webAccess(self: *const Store, headless: bool) u8 {
+        const rules = self.desktop orelse return 1;
+        const web = rules.value.webview orelse return 0;
+        return if (web.input and !headless) 3 else 1;
+    }
+
     pub fn allowsApplication(self: *const Store) bool {
         return if (self.desktop) |rules| rules.value.application else true;
     }

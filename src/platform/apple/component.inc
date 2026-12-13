@@ -134,9 +134,8 @@ static void component_remove(NshHostView *v) {
     [mounted.control removeFromSuperview];
 }
 
-static void component_create(NshMacSurface *s, NshHostView *v, NSString *name, BOOL listens, uint64_t generation) {
+static void component_install(NshMacSurface *s, NshHostView *v, Class cls, BOOL listens, uint64_t generation) {
     component_remove(v);
-    Class cls = s->componentRegistry[name];
     if (!cls) return;
     NshComponentContext *context = [NshComponentContext new];
     context.node = v.nodeId;

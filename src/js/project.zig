@@ -161,7 +161,7 @@ const Graph = struct {
         };
         const Manifest = struct {
             theme: ?std.json.Value = null,
-            capabilities: ?struct { application: bool = false, windows: ?std.json.Value = null, clipboard: bool = false, picker: bool = false, openUrl: ?std.json.Value = null, process: ?@import("../core/process.zig").Rules = null, fs: ?@import("../core/file_access.zig").Rules = null, network: ?std.json.Value = null, homeDir: bool = false, audio: bool = false, host: ?std.json.Value = null } = null,
+            capabilities: ?struct { application: bool = false, webview: ?std.json.Value = null, windows: ?std.json.Value = null, clipboard: bool = false, picker: bool = false, openUrl: ?std.json.Value = null, process: ?@import("../core/process.zig").Rules = null, fs: ?@import("../core/file_access.zig").Rules = null, network: ?std.json.Value = null, homeDir: bool = false, audio: bool = false, host: ?std.json.Value = null } = null,
             application: std.json.Value = .{ .object = .empty },
             appearance: ?theme.Scheme = null,
             dependencies: ?std.json.Value = null,
@@ -175,6 +175,7 @@ const Graph = struct {
         if (config.capabilities) |caps| {
             var rules = try @import("../core/desktop.zig").Rules.fromManifest(caps.clipboard, caps.picker, caps.openUrl, self.arena);
             rules.application = caps.application;
+            if (caps.webview) |web| rules.webview = try @import("../core/desktop.zig").WebGrant.parse(self.arena, web);
             if (caps.windows) |windows| rules.windows = try @import("../core/desktop.zig").WindowGrant.parse(self.arena, windows);
             const bytes = try std.json.Stringify.valueAlloc(self.arena, rules, .{});
             try self.files.put(self.arena, "nsh:desktop", bytes);

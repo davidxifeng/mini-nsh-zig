@@ -1835,6 +1835,12 @@ pub const QuickJsRuntime = struct {
         return fromPtr(userdata).graph.current_owner != 0;
     }
 
+    export fn nsh_web_access(userdata: ?*anyopaque) u8 {
+        const rt = fromPtr(userdata);
+        const assets = rt.core.assets orelse return 1;
+        return assets.webAccess(rt.isolated or rt.core.tasks.virtual_ns != null or @import("builtin").os.tag != .macos);
+    }
+
     export fn nsh_application_allowed(userdata: ?*anyopaque) bool {
         const assets = fromPtr(userdata).core.assets orelse return true;
         return assets.allowsApplication();

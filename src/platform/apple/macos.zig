@@ -129,6 +129,8 @@ const macos_c = struct {
     extern fn macos_view_remove(surface: *NshMacSurface, node_id: u32) void;
     extern fn macos_canvas(surface: *NshMacSurface, id: u32, replace: bool, data: [*]const u8, size: usize, samples: [*]const f32, len: usize) void;
     extern fn macos_pump_components(surface: *NshMacSurface) void;
+    extern fn macos_web_mount(surface: *NshMacSurface, generation: u64, node_id: u32, listen: bool, rules: [*]const u8, len: usize) void;
+    extern fn macos_web_test(surface: *NshMacSurface, node_id: u32, grant: u8) bool;
     extern fn macos_component_set(surface: *NshMacSurface, generation: u64, node_id: u32, kind: u8, token: u32, data: [*]const u8, len: usize) void;
     extern fn macos_capture_exit(surface: *NshMacSurface, id: u32) void;
     extern fn macos_clear_exits(surface: *NshMacSurface) void;
@@ -767,7 +769,10 @@ pub const MacosBackend = struct {
                     .remove => |rem| macos_c.macos_view_remove(self.surface, rem.id),
                     .component => |g| {
                         if (self.offscreen and g.ready_token != 0 and g.kind != .native) self.test_wait_shader = true;
-                        macos_c.macos_component_set(self.surface, batch.generation, g.id, @backingInt(g.kind), g.ready_token, g.data.ptr, g.data.len);
+                        if (g.kind == .native and std.mem.eql(u8, g.data, "nsh/WebView")) {
+                            const rules: []const u8 = if (batch.assets) |a| a.desktop_bytes else "";
+                            macos_c.macos_web_mount(self.surface, batch.generation, g.id, g.ready_token != 0, rules.ptr, rules.len);
+                        } else macos_c.macos_component_set(self.surface, batch.generation, g.id, @backingInt(g.kind), g.ready_token, g.data.ptr, g.data.len);
                     },
                     .delete => |del| macos_c.macos_view_delete(self.surface, del.id),
                     .frame => |f| macos_c.macos_view_set_frame(self.surface, f.id, f.rect.x, f.rect.y, f.rect.w, f.rect.h, f.transition_ms),
@@ -1142,6 +1147,10 @@ pub const MacosBackend = struct {
 
     pub fn testShowMenu(self: *MacosBackend, id: u32) bool {
         return macos_c.macos_test_show_menu(self.surface, id);
+    }
+
+    pub fn testWebView(self: *MacosBackend, id: u32, grant: u8) bool {
+        return macos_c.macos_web_test(self.surface, id, grant);
     }
 
     pub fn testAccessibility(self: *MacosBackend, id: u32, json: []const u8) bool {

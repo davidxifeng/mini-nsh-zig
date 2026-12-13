@@ -1,6 +1,6 @@
 // Lazily installed. Keep WGSL separate from uniform changes so a slider
 // update never resends or recompiles the source.
-canvas => (function (create, spread, insert, effect, update, bindUniforms, signal, draw, color) {
+canvas => (function (create, spread, insert, effect, update, bindUniforms, signal, draw, color, webAccess) {
   function host(props, keys) {
     const node = create();
     const descriptors = Object.getOwnPropertyDescriptors(props);
@@ -92,5 +92,33 @@ canvas => (function (create, spread, insert, effect, update, bindUniforms, signa
   }
   const gpuView = (name, spec) => component(name, spec, false);
   const nativeComponent = (name, spec) => component(name, spec, true);
-  return {Canvas: canvas(host,spread,insert,effect,signal,draw,color), Shader, gpuView, nativeComponent};
+  const page = nativeComponent("nsh/WebView",{props:["html","src"],events:["error","load"]});
+  function WebView(props) {
+    const descriptors = Object.getOwnPropertyDescriptors(props);
+    const ref = props.ref;
+    if (ref) descriptors.ref = {enumerable:true,value:view => {
+      if (view) {
+        const command = view.command;
+        Object.assign(view,{
+          reload:() => command("reload"), goBack:() => command("goBack"),
+          goForward:() => command("goForward"), stopLoading:() => command("stopLoading"),
+          sendInput(input) {
+            if (!(webAccess & 2)) return;
+            if (input?.type === "click" && Number.isFinite(input.x) && Number.isFinite(input.y))
+              command("click",[input.x,input.y]);
+            else if (input?.type === "text" && typeof input.text === "string") command("text",input.text);
+            else if (input?.type === "key" && ["Enter","Tab","Escape","Backspace"].includes(input.key))
+              command("key",input.key);
+            else throw TypeError("Invalid WebView input");
+          }
+        });
+      }
+      if (ref.set) ref.set(view);
+      else ref(view);
+    }};
+    if (!webAccess && props.onError)
+      Promise.resolve().then(() => props.onError?.({code:"ERR_ACCESS_DENIED"}));
+    return page(Object.create(null,descriptors));
+  }
+  return {WebView, Canvas: canvas(host,spread,insert,effect,signal,draw,color), Shader, gpuView, nativeComponent};
 })

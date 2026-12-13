@@ -91,7 +91,28 @@ test "secondary window grants constrain opens and later pointer or level changes
     try std.testing.expect((WindowGrant{ .overlay = true }).allows("overlay", "", true, 2));
 }
 
+pub const WebGrant = struct {
+    hosts: []const Bytes = &.{},
+    input: bool = false,
+
+    pub fn parse(alloc: std.mem.Allocator, value: std.json.Value) !WebGrant {
+        if (value != .object) return error.InvalidWebGrant;
+        const grant = try std.json.parseFromValueLeaky(WebGrant, alloc, value, .{ .ignore_unknown_fields = true });
+        try grant.validate();
+        return grant;
+    }
+
+    fn validate(self: WebGrant) !void {
+        for (self.hosts) |pattern| {
+            if (std.mem.eql(u8, pattern, "*")) continue;
+            const host = std.mem.cutPrefix(u8, pattern, "*.") orelse pattern;
+            if (host.len == 0 or std.mem.indexOfAny(u8, host, "*/@?# \t\r\n") != null) return error.InvalidWebGrant;
+        }
+    }
+};
+
 pub const Rules = struct {
+    webview: ?WebGrant = null,
     windows: ?WindowGrant = null,
     application: bool = false,
     clipboard: bool = false,
@@ -99,6 +120,7 @@ pub const Rules = struct {
     schemes: []const Bytes = &.{},
 
     pub fn validate(self: Rules) !void {
+        if (self.webview) |grant| try grant.validate();
         if (self.windows) |windows| try windows.validate();
         for (self.schemes) |name| {
             if (std.mem.eql(u8, name, "*")) continue;

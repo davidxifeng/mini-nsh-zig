@@ -996,6 +996,7 @@ uint8_t macos_observe_accessibility(NshMacSurface* surface, NshMacAccessibilityC
 }
 
 #include "component.inc"
+#include "webview.inc"
 #include "gpu.inc"
 #include "canvas.inc"
 

@@ -857,6 +857,22 @@ declare module "nsh" {
     contentClass?: string;
     onScroll?: Handler;
   }
+  export type WebInput = {type:"click";x:number;y:number} | {type:"text";text:string} |
+    {type:"key";key:"Enter"|"Tab"|"Escape"|"Backspace"};
+  export interface WebViewRef extends ViewRef {
+    reload():void; goBack():void; goForward():void; stopLoading():void;
+    sendInput(input:WebInput):void;
+  }
+  export interface WebViewProps extends Omit<ViewProps,"children"|"ref"|"onLoad"|"onError"> {
+    ref?: WebViewRef | ((view:WebViewRef)=>void);
+    html?:string; src?:string;
+    onLoad?:(event:{url:string})=>void;
+    onError?:(event:{code:string})=>void;
+  }
+  export namespace WebView {
+    function available(): Promise<boolean>;
+    function inputAvailable(): Promise<boolean>;
+  }
   export interface ImageAsset {
     url: string;
     size: { width: number; height: number };
@@ -1083,6 +1099,7 @@ declare module "nsh" {
   export function Text(props: TextProps): JSX.Element;
   export function Input(props: InputProps): JSX.Element;
   export function Scroll(props: ScrollProps): JSX.Element;
+  export function WebView(props: WebViewProps): JSX.Element;
   export function Image(props: ImageProps): JSX.Element;
   export function Overlay(props: OverlayProps): JSX.Element;
   export function If<T>(props: IfProps<T>): JSX.Element;

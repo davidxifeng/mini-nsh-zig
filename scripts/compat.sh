@@ -1311,6 +1311,14 @@ run_case tests/compat/ScrollContent.tsx --viewport 390x480 --expect-frame 'inner
   --expect-frame 'inner2 8 8 374 20' --expect-frame 'center 8 40 374 20' --press-id toggle \
   --expect-frame 'inner2 16 16 358 20' --expect-frame 'center 4 4 382 20' --expect-frame 'tail 4 30 382 150' \
   --press-id end --expect-text '84/184' --press-id toggle --expect-no-id tail --expect-frame 'center 8 40 374 20'
+run_case tests/compat/WebView/App.tsx --expect-text true/false --expect-prop 'page webview input' \
+  --press-id send --press-id toggle --expect-no-id page --press-id toggle --expect-prop 'page webview input'
+mkdir "$tmp/web"
+cp tests/compat/WebView/App.tsx "$tmp/web/"
+echo '{"capabilities":{"webview":{"hosts":[]}}}' >"$tmp/web/nsh.json"
+run_case "$tmp/web/App.tsx" --expect-text true/false --expect-prop 'page webview view' --press-id send
+echo '{"capabilities":{}}' >"$tmp/web/nsh.json"
+run_case "$tmp/web/App.tsx" --expect-text false/false --expect-prop 'page webview denied' --press-id send
 run_case tests/compat/NavStack.tsx --viewport 900x400 --expect-text 'home:0=0' --press-id count --press-id push --press-id push \
   --expect-text 'copy:2=0' --press-id count --press-id pop --expect-text 'copy:1=0' \
   --press-id root --expect-text 'home:0=1' --expect-text 'Changed home'

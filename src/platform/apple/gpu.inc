@@ -117,7 +117,7 @@ void macos_component_set(NshMacSurface *s, uint64_t generation, uint32_t node, u
     if (!v) return;
     if (kind == 5) {
         NSString *name = [[NSString alloc] initWithBytes:data length:len encoding:NSUTF8StringEncoding];
-        if (name) component_create(s, v, name, token != 0, generation);
+        if (name) component_install(s, v, s->componentRegistry[name], token != 0, generation);
         return;
     }
     if (v.component) {

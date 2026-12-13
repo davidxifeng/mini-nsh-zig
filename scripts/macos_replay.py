@@ -32,13 +32,13 @@ LINKED += ("desktop/link-hover",)
 LINKED += ("desktop/scrollbar-hover",)
 LINKED += ("macos/base-split-view-widths",)
 LINKED += ("macos/base-dock",)
+LINKED += ("macos/web-send-input",)
 LOADERS = ("tsx", "bytecode")
 ASSERTIONS = ("expect", "absent", "frame", "prop", "noprop", "style", "nostyle", "log")
 
 # Pin first diagnostics independently of the checker. Unsupported modules
 # stop the resolver before it can enumerate any exports from that module.
 BLOCKERS = {
-    "macos/web-send-input": ("nsh", ("WebView",)),
 }
 
 

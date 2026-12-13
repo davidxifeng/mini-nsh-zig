@@ -1,4 +1,5 @@
 extern const char *nsh_gpu_source(size_t *);
+extern uint8_t nsh_web_access(void *);
 extern bool nsh_shaders_available(void);
 extern bool nsh_component_update(void *, uint32_t, uint8_t, uint32_t, const char *, size_t);
 
@@ -71,7 +72,8 @@ static JSValue gpu_call(JSContext *ctx, const char *name, int argc, JSValue *arg
                           JS_DupValue(ctx, rt->animate_uniforms),
                           JS_NewCFunction(ctx, js_nsh_signal, "signal", 1),
                           JS_NewCFunction(ctx, js_canvas_draw, "draw", 1),
-                          JS_NewCFunction(ctx, js_canvas_color, "color", 1)};
+                          JS_NewCFunction(ctx, js_canvas_color, "color", 1),
+                          JS_NewUint32(ctx,nsh_web_access(rt->userdata))};
         const int count = sizeof(args) / sizeof(args[0]);
         bool ok = true;
         for (int i = 0; i < count; ++i) ok &= !JS_IsException(args[i]);
@@ -86,6 +88,34 @@ static JSValue gpu_call(JSContext *ctx, const char *name, int argc, JSValue *arg
     JSValue result = JS_Call(ctx, fn, JS_UNDEFINED, argc, argv);
     JS_FreeValue(ctx, fn);
     return result;
+}
+
+static JSValue js_webview(JSContext *ctx, JSValue self, int argc, JSValue *argv) {
+    return gpu_call(ctx, "WebView", argc, argv);
+}
+
+static JSValue web_available(JSContext *ctx, JSValue self, int argc, JSValue *argv, int flag) {
+    JSValue pair[2];
+    JSValue result = JS_NewPromiseCapability(ctx, pair);
+    if (JS_IsException(result)) return result;
+    JSValue value = JS_NewBool(ctx, (nsh_web_access(get_rt(ctx)->userdata) & flag) != 0);
+    JSValue done = JS_Call(ctx, pair[0], JS_UNDEFINED, 1, &value);
+    JS_FreeValue(ctx,pair[0]);
+    JS_FreeValue(ctx,pair[1]);
+    if (JS_IsException(done)) { JS_FreeValue(ctx,result); return done; }
+    JS_FreeValue(ctx,done);
+    return result;
+}
+
+static int init_webview(JSContext *ctx, JSModuleDef *m) {
+    static const JSCFunctionListEntry methods[] = {
+        JS_CFUNC_MAGIC_DEF("available", 0, web_available, 1),
+        JS_CFUNC_MAGIC_DEF("inputAvailable", 0, web_available, 2),
+    };
+    JSValue fn = JS_NewCFunction(ctx, js_webview, "WebView", 1);
+    if (JS_IsException(fn)) return -1;
+    if (JS_SetPropertyFunctionList(ctx, fn, methods, 2) < 0) { JS_FreeValue(ctx,fn); return -1; }
+    return JS_SetModuleExport(ctx,m,"WebView",fn);
 }
 
 static JSValue js_shader(JSContext *ctx, JSValue self, int argc, JSValue *argv) {

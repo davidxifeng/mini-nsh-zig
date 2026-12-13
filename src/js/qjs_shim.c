@@ -3116,7 +3116,7 @@ static const JSCFunctionListEntry nsh_module_funcs[] = {
 };
 
 static int nsh_module_init(JSContext* ctx, JSModuleDef* m) {
-    if (init_image(ctx, m) < 0) return -1;
+    if (init_image(ctx, m) < 0 || init_webview(ctx, m) < 0) return -1;
     if (init_audio(ctx, m) < 0) return -1;
     if (init_animation(ctx, m) < 0) return -1;
     return JS_SetModuleExportList(ctx, m, nsh_module_funcs, sizeof(nsh_module_funcs) / sizeof(nsh_module_funcs[0]));
@@ -3161,6 +3161,7 @@ static JSModuleDef* nsh_module_loader(JSContext* ctx, const char* module_name, v
         JSModuleDef* m = JS_NewCModule(ctx, "nsh", nsh_module_init);
         if (!m) return NULL;
         JS_AddModuleExport(ctx, m, "Image");
+        JS_AddModuleExport(ctx, m, "WebView");
         JS_AddModuleExport(ctx, m, "Sound");
         JS_AddModuleExport(ctx, m, "AudioPlayer");
         for (size_t i = 0; i < sizeof(animation_exports)/sizeof(*animation_exports); i++)
