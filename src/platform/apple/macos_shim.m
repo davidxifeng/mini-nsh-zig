@@ -148,6 +148,8 @@ static NSDictionary<NSString *, Class> *componentClasses;
 @property (nonatomic, assign) CGFloat lastReportedViewportH;
 @property (nonatomic, strong) NSImage* imageObj;
 @property (nonatomic, assign) uint8_t imageFit;
+@property (nonatomic) NshObjectPosition imagePosition;
+@property (nonatomic, strong) CALayer *imagePicture;
 
 @property (nonatomic, assign) BOOL hasInitialFrame;
 @property (nonatomic, assign) BOOL animFrameActive;
@@ -1697,7 +1699,7 @@ static void apply_frame_immediate(NshHostView* v, NSRect rect) {
             !NSEqualSizes(v.imageLayer.bounds.size, v.bounds.size)) v.imageLayer.contents = nil;
         v.imageLayer.frame = v.bounds;
         v.imageLayer.mask.frame = v.imageLayer.bounds;
-        if (v.tagKind == 4 && v.imageFit == 4) fit_image(v);
+        if (v.tagKind == 4) fit_image(v);
         [CATransaction commit];
     }
     if (v.scrollContainer != nil) {
@@ -2165,17 +2167,50 @@ float macos_surface_scale(NshMacSurface* surface) {
     return (float)(surface->window.backingScaleFactor ?: 1.0);
 }
 
+// nsh-platform-macos decor::fit_contents uses a clipping layer and a
+// fitted picture. Position, sampling and resize never touch the decoder.
+static CGFloat image_origin(NshObjectPosition p, int axis, CGFloat space) {
+    if (!p.specified) return space/2;
+    CGFloat n=p.xy[axis];
+    if (p.percent & (1<<axis)) n=space*(n/100);
+    return p.from_end & (1<<axis) ? space-n : n;
+}
+
 static void fit_image(NshHostView *v) {
-    CALayer *layer = v.imageLayer.mask ?: v.imageLayer;
-    CGSize natural = v.imageObj.size;
-    BOOL fits = natural.width <= NSWidth(v.bounds) && natural.height <= NSHeight(v.bounds);
-    switch (v.imageFit) {
-        case 1: layer.contentsGravity = kCAGravityResizeAspectFill; break;
-        case 2: layer.contentsGravity = kCAGravityResize; break;
-        case 3: layer.contentsGravity = kCAGravityCenter; break;
-        case 4: layer.contentsGravity = fits ? kCAGravityCenter : kCAGravityResizeAspect; break;
-        default: layer.contentsGravity = kCAGravityResizeAspect; break;
+    CALayer *picture=v.imagePicture;
+    if (!picture) return;
+    CGSize box=v.imageLayer.bounds.size, natural=v.imageObj.size;
+    CGFloat w=box.width, h=box.height;
+    if (v.imageFit!=2 && natural.width>0 && natural.height>0) {
+        CGFloat sx=w/natural.width, sy=h/natural.height;
+        CGFloat k=MIN(sx,sy);
+        switch (v.imageFit) {
+            case 1: k=MAX(sx,sy); break;
+            case 3: k=1; break;
+            case 4: k=MIN(1,k); break;
+        }
+        w=natural.width*k;
+        h=natural.height*k;
     }
+    NshObjectPosition p=v.imagePosition;
+    CGRect frame=CGRectMake(image_origin(p,0,box.width-w),image_origin(p,1,box.height-h),w,h);
+    if (!CGRectEqualToRect(picture.frame,frame)) picture.frame=frame;
+    if (picture.mask) picture.mask.frame=picture.bounds;
+    CALayerContentsFilter filter=p.rendering==2 ? kCAFilterNearest : kCAFilterLinear;
+    if (picture.magnificationFilter!=filter) picture.magnificationFilter=filter;
+    if (picture.mask) picture.mask.magnificationFilter=filter;
+}
+
+void macos_image_position(NshMacSurface *surface,uint32_t id,uint8_t fit,const NshObjectPosition *spec) {
+    NshHostView *v=surface->views[@(id)];
+    if (!v || v.tagKind!=4) return;
+    v.imageFit=fit;
+    v.imagePosition=*spec;
+    if (!v.imagePicture) return;
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
+    fit_image(v);
+    [CATransaction commit];
 }
 
 static NSImage *resolve_image(NshMacSurface *surface, const char *src, size_t len,
@@ -2249,25 +2284,28 @@ void macos_view_set_image(NshMacSurface* surface, uint32_t node_id, const char* 
             [v.layer addSublayer:il];
             v.imageLayerDelegate = del;
             v.imageLayer = il;
+            v.imagePicture = [CALayer layer];
+            [il addSublayer:v.imagePicture];
         }
         CGFloat scale = v.window ? v.window.backingScaleFactor : ([NSScreen mainScreen] ? [NSScreen mainScreen].backingScaleFactor : 2.0);
         [CATransaction begin];
         [CATransaction setDisableActions:YES];
         v.imageLayer.frame = v.bounds;
         v.imageLayer.contentsScale = scale;
-        CALayer* target = v.imageLayer;
+        v.imagePicture.contentsScale = scale;
+        CALayer* target = v.imagePicture;
         if (img && tint) {
             // Keep one source image across theme changes and tint only
             // its alpha mask, including SVG icons and transparent PNGs.
-            v.imageLayer.contents = nil;
-            if (!v.imageLayer.mask) v.imageLayer.mask = [CALayer layer];
-            target = v.imageLayer.mask;
-            target.frame = v.imageLayer.bounds;
+            v.imagePicture.contents = nil;
+            if (!v.imagePicture.mask) v.imagePicture.mask = [CALayer layer];
+            target = v.imagePicture.mask;
+            target.frame = v.imagePicture.bounds;
             target.contentsScale = scale;
-            v.imageLayer.backgroundColor = [NSColor colorWithSRGBRed:tint[0] green:tint[1] blue:tint[2] alpha:tint[3]].CGColor;
+            v.imagePicture.backgroundColor = [NSColor colorWithSRGBRed:tint[0] green:tint[1] blue:tint[2] alpha:tint[3]].CGColor;
         } else {
-            v.imageLayer.mask = nil;
-            v.imageLayer.backgroundColor = nil;
+            v.imagePicture.mask = nil;
+            v.imagePicture.backgroundColor = nil;
         }
         target.contents = img ? [img layerContentsForContentsScale:scale] : nil;
         fit_image(v);

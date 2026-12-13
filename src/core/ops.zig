@@ -33,6 +33,8 @@ pub const Tag = enum(u8) {
     }
 };
 
+pub const ObjectPosition = @import("object_position.zig").Position;
+
 pub const ImageFit = enum(u8) {
     contain = 0,
     cover = 1,
@@ -566,6 +568,7 @@ pub const Style = struct {
 
     // Text
     tint_color: ?Color = null,
+    image_position: ObjectPosition = .{},
     object_fit: ?ImageFit = null,
     text_color: Color = Color.fromHex(0x111827, 1.0),
     font_size: f32 = 14,

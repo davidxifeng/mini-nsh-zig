@@ -112,8 +112,11 @@ double macos_animation_read(NshMacSurface *surface, uint32_t id, uint8_t field) 
         case 42: case 43: case 44: case 45: case 46: case 47: case 48:
             return backdrop_test(surface->views[@(id)],field);
         case 57: {
-            CALayer *layer = surface->views[@(id)].imageLayer;
-            return [(layer.mask ?: layer).contentsGravity isEqual:kCAGravityCenter];
+            NshHostView *v=surface->views[@(id)];
+            CGRect frame=v.imagePicture.frame;
+            return CGSizeEqualToSize(frame.size,v.imageObj.size) &&
+                fabs(CGRectGetMidX(frame)-CGRectGetMidX(v.bounds))<0.001 &&
+                fabs(CGRectGetMidY(frame)-CGRectGetMidY(v.bounds))<0.001;
         }
         case 61: case 62: {
             NshHostView *host = surface->views[@(id)];
@@ -128,6 +131,9 @@ double macos_animation_read(NshMacSurface *surface, uint32_t id, uint8_t field) 
         case 65:
             if (@available(macOS 10.15,*)) return [layer.cornerCurve isEqual:kCACornerCurveContinuous];
             return 0;
+        case 66: return surface->views[@(id)].imagePicture.frame.origin.x;
+        case 67: return surface->views[@(id)].imagePicture.frame.origin.y;
+        case 68: return [surface->views[@(id)].imagePicture.magnificationFilter isEqual:kCAFilterNearest];
         case 59: return surface->views[@(id)].scrollContainer ? surface->views[@(id)].scrollContainer->pull.visible : NAN;
         case 60: return surface->views[@(id)].scrollContainer && surface->views[@(id)].scrollContainer->spinner != nil;
         case 58: return [[surface->views[@(id)].imageLayer.filters.firstObject valueForKey:kCIInputRadiusKey] doubleValue];

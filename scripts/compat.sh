@@ -519,7 +519,9 @@ run_case tests/compat/Editor.tsx --viewport 360x300 --expect-label "ed Body" \
   --press-id lock --press-id insert --editor 'ed {"insert":"Q","expect":"A你好\n行🍏Z"}' \
   --press-id external --editor 'ed {"expect":"new\nbody"}' --expect-text 'edits 7' \
   --press-id close --press-id check --expect-text released
-run_case tests/compat/ImageLoad.tsx --viewport 300x260 --expect-text '[48x24]' --press-id fit \
+run_case tests/compat/ImageLoad.tsx --viewport 300x300 --expect-text '[48x24]' \
+  --expect-layer 'position pictureY 40' --expect-layer 'position pixelated 1' --press-id fit \
+  --expect-layer 'position pictureX -84' --expect-layer 'position pictureY 0' --expect-layer 'position pixelated 0' \
   --expect-layer 'preview imageBlur 3' --expect-layer 'preview imageCentered 1' \
   --press-id broken --expect-text '[48x24][error]' --expect-layer 'preview imageWidth 48' \
   --expect-layer 'preview imageBlur 0' --press-id clear --press-id denied \

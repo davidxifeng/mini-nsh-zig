@@ -549,7 +549,16 @@ fn applyBaseToken(resolver: Resolver, out: *ParsedClasses, tok: []const u8) void
         const z = std.fmt.parseInt(i32, raw, 10) catch return;
         out.style.z_index = if (negative) 0 -| z else z;
     } else if (std.mem.cutPrefix(u8, tok, "object-")) |mode| {
-        out.style.object_fit = if (std.mem.eql(u8, mode, "none")) .center else if (std.mem.eql(u8, mode, "scale-down")) .scale_down else std.meta.stringToEnum(ops.ImageFit, mode) orelse return;
+        if (std.mem.eql(u8, mode, "none")) out.style.object_fit = .center else if (std.mem.eql(u8, mode, "scale-down")) out.style.object_fit = .scale_down else if (!std.mem.eql(u8, mode, "center") and std.meta.stringToEnum(ops.ImageFit, mode) != null) {
+            out.style.object_fit = std.meta.stringToEnum(ops.ImageFit, mode);
+        } else {
+            const arbitrary = mode.len > 2 and mode[0] == '[' and mode[mode.len - 1] == ']';
+            const arg = if (arbitrary) mode[1 .. mode.len - 1] else mode;
+            var buf: [128]u8 = undefined;
+            if (arg.len > buf.len) return;
+            for (arg, 0..) |ch, i| buf[i] = if (ch == '-' and !arbitrary) ' ' else ch;
+            out.style.image_position.merge(ops.ObjectPosition.parse(buf[0..arg.len]) orelse return);
+        }
     } else if (std.mem.cutPrefix(u8, tok, "select-")) |mode| {
         out.style.user_select = std.meta.stringToEnum(ops.UserSelect, mode) orelse return;
     } else if (std.mem.eql(u8, tok, "overflow-hidden") or std.mem.eql(u8, tok, "overflow-clip")) {

@@ -1327,6 +1327,20 @@ static void parse_style_obj(JSContext* ctx, JSValue obj, NshJsStyle* st) {
             if (parse_color(ctx,v,st->edit_colors[i])) st->edit_mask |= 1<<i;
             JS_FreeValue(ctx,v);
         }
+        v = JS_GetPropertyStr(ctx, obj, "objectPosition");
+        if (JS_IsString(v)) {
+            extern void nsh_object_position(NshObjectPosition *,const char *,size_t);
+            size_t len;
+            const char *raw=JS_ToCStringLen(ctx,&len,v);
+            if (raw) {
+                nsh_object_position(&st->image_position,raw,len);
+                JS_FreeCString(ctx,raw);
+            }
+        }
+        JS_FreeValue(ctx,v);
+        static const char *const rendering[]={"auto","pixelated",NULL};
+        uint8_t render;
+        if (style_enum(ctx,obj,"imageRendering",rendering,&render)) st->image_position.rendering=render+1;
         v = JS_GetPropertyStr(ctx, obj, "objectFit");
         if (JS_IsString(v)) {
             const char* fit = JS_ToCString(ctx, v);

@@ -594,6 +594,8 @@ declare module "nsh" {
     selectionColor?: Color;
     caretColor?: Color;
     placeholderColor?: Color;
+    imageRendering?: "auto" | "pixelated";
+    objectPosition?: string;
     objectFit?: "contain" | "cover" | "fill" | "none" | "scale-down";
     color?: Color;
     fontSize?: number;

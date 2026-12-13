@@ -340,6 +340,10 @@ export fn nsh_parse_gradients(src: [*]const u8, len: usize, out: [*]core.gradien
     return core.gradient.parse(src[0..len], out[0..cap]) orelse 0;
 }
 
+export fn nsh_object_position(p: *ops.ObjectPosition, src: [*]const u8, len: usize) void {
+    p.merge(ops.ObjectPosition.parse(src[0..len]) orelse return);
+}
+
 export fn nsh_parse_shadows(src: [*]const u8, len: usize, out: [*]core.shadow.Layer, cap: usize) usize {
     return core.shadow.parse(src[0..len], out[0..cap]) orelse 0;
 }
@@ -855,6 +859,7 @@ const NshJsStyle = extern struct {
     tint_rgba: [4]f32,
     edit_mask: u8,
     edit_colors: [3][4]f32,
+    image_position: ops.ObjectPosition,
     object_fit: u8,
     has_text_color: u8,
     text_rgba: [4]f32,
@@ -2082,6 +2087,7 @@ pub const QuickJsRuntime = struct {
             };
         }
         if (js_st.has_tint != 0) style.tint_color = toColor(js_st.tint_rgba);
+        style.image_position.merge(js_st.image_position);
         if (js_st.object_fit != 0) style.object_fit = @fromBackingInt(@intCast(js_st.object_fit - 1));
         style.text_mask = .{ .color = js_st.has_text_color != 0, .size = js_st.has_font_size != 0, .weight = js_st.has_font_bold != 0 };
         if (js_st.italic != 0) style.italic = js_st.italic == 2;

@@ -1458,6 +1458,13 @@ pub const Plan = struct {
                         if (!std.math.isFinite(expected) or @abs(actual - expected) > 0.001) return error.StyleMismatch;
                         continue;
                     }
+                    if (std.mem.eql(u8, name, "objectPosition")) {
+                        var buf: [160]u8 = undefined;
+                        var writer = std.Io.Writer.fixed(&buf);
+                        try eng.core.getNode(node).?.style.image_position.print(&writer);
+                        if (!std.mem.eql(u8, value, writer.buffered())) return error.StyleMismatch;
+                        continue;
+                    }
                     if (std.mem.eql(u8, name, "fontFamily")) {
                         const text = eng.core.getNode(node).?;
                         const para = text.style.paragraph;

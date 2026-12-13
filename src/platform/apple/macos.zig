@@ -207,6 +207,7 @@ const macos_c = struct {
         transition_ms: u16,
     ) void;
     extern fn macos_surface_scale(surface: *NshMacSurface) f32;
+    extern fn macos_image_position(surface: *NshMacSurface, id: u32, fit: u8, spec: *const ops.ObjectPosition) void;
     extern fn macos_view_set_image(surface: *NshMacSurface, node_id: u32, src: ?[*]const u8, len: usize, fit: u8, bytes: ?[*]const u8, count: usize, hash: u64, tint: ?*const [4]f32, pixels: ?*[2]f64, fallback: [*]const u8, fallback_len: usize, preview: ?[*]const u8, preview_len: usize, preview_hash: u64, blur: f32, fade: f32) void;
     extern fn macos_view_set_text(
         surface: *NshMacSurface,
@@ -530,7 +531,7 @@ pub const MacosBackend = struct {
     }
 
     pub fn testLayer(self: *MacosBackend, id: u32, field: []const u8) !f64 {
-        for ([_][]const u8{ "opacity", "x", "y", "scaleX", "scaleY", "width", "height", "exits", "outlineWidth", "outlineX", "outlineSize", "outlineRed", "outlineDash", "clipped", "shadows", "insets", "shadowBlur", "shadowX", "shadowY", "shadowRed", "shadowOpacity", "shadowWidth", "shadowMask", "shadowAttached", "insetBlur", "borderParts", "borderTop", "borderRight", "borderBottom", "borderLeft", "contentX", "contentWidth", "backgroundRed", "backgroundAlpha", "radius", "transitioning", "gradients", "gradientStops", "gradientEndX", "gradientEndY", "gradientWidth", "gradientRed", "material", "glass", "glassTintRed", "glassInteractive", "backdropWidth", "backdropRadius", "backdropChanges", "zoomScale", "offsetX", "offsetY", "imageWidth", "materialRole", "materialBehind", "materialState", "blendMode", "imageCentered", "imageBlur", "pull", "spinner", "textShadowRadius", "textShadowAlpha", "borderDash", "cornerFill", "continuous" }, 0..) |name, i| {
+        for ([_][]const u8{ "opacity", "x", "y", "scaleX", "scaleY", "width", "height", "exits", "outlineWidth", "outlineX", "outlineSize", "outlineRed", "outlineDash", "clipped", "shadows", "insets", "shadowBlur", "shadowX", "shadowY", "shadowRed", "shadowOpacity", "shadowWidth", "shadowMask", "shadowAttached", "insetBlur", "borderParts", "borderTop", "borderRight", "borderBottom", "borderLeft", "contentX", "contentWidth", "backgroundRed", "backgroundAlpha", "radius", "transitioning", "gradients", "gradientStops", "gradientEndX", "gradientEndY", "gradientWidth", "gradientRed", "material", "glass", "glassTintRed", "glassInteractive", "backdropWidth", "backdropRadius", "backdropChanges", "zoomScale", "offsetX", "offsetY", "imageWidth", "materialRole", "materialBehind", "materialState", "blendMode", "imageCentered", "imageBlur", "pull", "spinner", "textShadowRadius", "textShadowAlpha", "borderDash", "cornerFill", "continuous", "pictureX", "pictureY", "pixelated" }, 0..) |name, i| {
             if (std.mem.eql(u8, name, field)) return macos_c.macos_animation_read(self.surface, id, @intCast(i));
         }
         return error.InvalidLayerField;
@@ -935,6 +936,7 @@ pub const MacosBackend = struct {
                         timeline.setKeyframes(self.alloc, v.id, v.spec, now) catch |err|
                             std.debug.print("[keyframes] {s}\n", .{@errorName(err)});
                     },
+                    .image_position => |*v| macos_c.macos_image_position(self.surface, v.id, @backingInt(v.fit), &v.spec),
                     .video_fit => |v| macos_c.macos_video_fit(self.surface, v.id, @backingInt(v.fit)),
                     .component => |g| {
                         if (self.offscreen and g.ready_token != 0 and g.kind != .native) self.test_wait_shader = true;

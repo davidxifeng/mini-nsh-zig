@@ -9,6 +9,7 @@
 #include "../../core/shadow.h"
 #include "../../core/gradient.h"
 #include "../../core/borders.h"
+#include "../../core/object_position.h"
 #include "../../core/backdrop.h"
 #include "../../core/transition.h"
 #include "../../core/accessibility.h"

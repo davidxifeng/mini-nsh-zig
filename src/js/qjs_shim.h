@@ -9,6 +9,7 @@
 #include "../core/shadow.h"
 #include "../core/gradient.h"
 #include "../core/borders.h"
+#include "../core/object_position.h"
 #include "../core/backdrop.h"
 #include "../core/transition.h"
 #include "../core/transform.h"
@@ -132,6 +133,7 @@ typedef struct NshJsStyle {
     float tint_rgba[4];
     uint8_t edit_mask;
     float edit_colors[3][4];
+    NshObjectPosition image_position;
     uint8_t object_fit; /* 0=unset, 1=contain, 2=cover, 3=fill, 4=center, 5=scale-down */
     uint8_t has_text_color;
     float text_rgba[4];

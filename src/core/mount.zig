@@ -74,6 +74,7 @@ pub const MountItem = union(enum) {
     component: ops.ComponentUpdate,
     transform: struct { id: ops.NodeId, spec: @import("transform.zig").Spec },
     keyframes: struct { id: ops.NodeId, spec: @import("keyframes.zig").Spec },
+    image_position: struct { id: ops.NodeId, spec: ops.ObjectPosition, fit: ops.ImageFit },
     video_fit: struct { id: ops.NodeId, fit: ops.ImageFit },
     create: struct { id: ops.NodeId, tag: ops.Tag },
     insert: struct { parent: ops.NodeId, child: ops.NodeId, before: ?ops.NodeId, portal_root: ops.NodeId = ops.ROOT_ID },

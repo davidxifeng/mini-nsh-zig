@@ -8,7 +8,9 @@ const record = (step:string) => events.set(events.peek() + step);
 mount(() => <View>
   <Image testID="preview" src={src()} placeholder={uri} blurRadius={src() === uri ? 3 : 0}
     class="object-scale-down" style={{width:96,height:48}}/>
-  <Image src={src()} fit={fit()} style={{width:96,height:48}}
+  <Image testID="position" src={src()} fit={fit()} style={{width:80,height:80,
+    objectPosition:fit()==="contain"?"left bottom":"right 4px top 50%",
+    imageRendering:fit()==="contain"?"pixelated":"auto"}}
     onLoadStart={() => record("[")}
     onLoad={({size}) => record(size.width + "x" + size.height)}
     onError={e => record(e.code ?? (e.message ? "error" : "?"))}

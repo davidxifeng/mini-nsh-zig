@@ -127,6 +127,7 @@ const Node = struct {
     animation_dirty: bool = false,
     video: bool = false,
     image_dirty: bool = false,
+    image_position_dirty: bool = false,
     image_revision: u32 = 0,
     image_pending: bool = false,
     events_dirty: bool = false,
@@ -2451,7 +2452,7 @@ pub const Core = struct {
                 if (si.fit) |fit| {
                     if (image.fit != fit) {
                         image.fit = fit;
-                        node.image_dirty = true;
+                        node.image_position_dirty = true;
                     }
                 }
             },
@@ -3807,6 +3808,10 @@ pub const Core = struct {
             node.image_dirty = false;
             try items.append(self.alloc, .{ .video_fit = .{ .id = id, .fit = node.style.object_fit orelse .contain } });
         }
+        if (node.tag == .image and node.image_position_dirty) {
+            node.image_position_dirty = false;
+            try items.append(self.alloc, .{ .image_position = .{ .id = id, .spec = node.style.image_position, .fit = node.style.object_fit orelse node.image.?.fit } });
+        }
         if (node.tag == .image and node.image_dirty) {
             node.image_dirty = false;
             const image = node.image.?;
@@ -4152,7 +4157,8 @@ pub const Core = struct {
             try items.append(self.alloc, .{ .edit_colors = .{ .id = id, .colors = merged.edit_colors } });
         if (node.video and merged.object_fit != old_style.object_fit) node.image_dirty = true;
         if (node.tag == .image) {
-            if (!std.meta.eql(merged.tint_color, old_style.tint_color) or merged.object_fit != old_style.object_fit) node.image_dirty = true;
+            if (!std.meta.eql(merged.tint_color, old_style.tint_color)) node.image_dirty = true;
+            if (!std.meta.eql(merged.image_position, old_style.image_position) or merged.object_fit != old_style.object_fit) node.image_position_dirty = true;
             const size = node.intrinsic_size;
             if (size.w > 0 and size.h > 0) {
                 if (merged.width == .auto) merged.width = .{ .px = if (merged.height == .px) merged.height.px * size.w / size.h else size.w };
@@ -4329,6 +4335,7 @@ fn mergeInlineStyle(base: ops.Style, inl: ops.Style) ops.Style {
     if (inl.transition_ms != def.transition_ms) out.transition_ms = inl.transition_ms;
     out.edit_colors.merge(inl.edit_colors);
     out.tint_color = inl.tint_color;
+    out.image_position.merge(inl.image_position);
     out.object_fit = inl.object_fit orelse out.object_fit;
     if (inl.text_mask.color or !inl.text_color.eql(def.text_color)) out.text_color = inl.text_color;
     if (inl.text_mask.size or inl.font_size != def.font_size) out.font_size = inl.font_size;

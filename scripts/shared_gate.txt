@@ -128,6 +128,7 @@ modules/mod-web
 paint/paint-borders
 paint/paint-image-rendering
 paint/paint-motion
+paint/paint-object-position
 paint/paint-shadows
 paint/state-checked
 paint/state-expanded
