@@ -39,7 +39,81 @@ fn hue(s: []const u8) ?f32 {
     return null;
 }
 
+// Keep the contribution of currentColor until the inherited color and
+// interaction state are known. Interpolate premultiplied channels.
+pub const Current = extern struct {
+    other: u32 = 0,
+    weight: f32 = -1,
+    alpha: f32 = 1,
+
+    pub fn resolve(c: Current, foreground: u32) u32 {
+        const a = @as(f32, @floatFromInt(foreground & 255)) * c.weight;
+        const b = @as(f32, @floatFromInt(c.other & 255)) * (1 - c.weight);
+        if (a + b <= 0) return 0;
+        var result: u32 = @intFromFloat(@round(std.math.clamp((a + b) * c.alpha, 0, 255)));
+        inline for (.{ 8, 16, 24 }) |shift| {
+            const x: f32 = @floatFromInt(foreground >> shift & 255);
+            const y: f32 = @floatFromInt(c.other >> shift & 255);
+            result |= @as(u32, @intFromFloat(@round((a * x + b * y) / (a + b)))) << shift;
+        }
+        return result;
+    }
+
+    pub fn parseDynamic(s: []const u8) ?Current {
+        if (std.ascii.eqlIgnoreCase(s, "currentColor")) return .{ .weight = 1 };
+        const pair = mixPair(s) orelse return null;
+        if (pair.a.color == null and pair.b.color == null) return .{ .weight = 1, .alpha = pair.alpha };
+        if (pair.a.color != null and pair.b.color != null) return null;
+        return .{ .weight = if (pair.a.color == null) pair.weight else 1 - pair.weight, .other = pair.a.color orelse pair.b.color.?, .alpha = pair.alpha };
+    }
+};
+const Part = struct { color: ?u32, share: ?f32 };
+fn part(input: []const u8) ?Part {
+    var s = std.mem.trim(u8, input, ws);
+    var share: ?f32 = null;
+    if (std.mem.cutSuffix(u8, s, "%")) |prefix| {
+        const i = std.mem.lastIndexOfAny(u8, prefix, ws) orelse return null;
+        const pct = number(prefix[i + 1 ..]) orelse return null;
+        if (pct < 0 or pct > 100) return null;
+        share = pct / 100;
+        s = std.mem.trim(u8, s[0..i], ws);
+    }
+    return .{ .share = share, .color = if (std.ascii.eqlIgnoreCase(s, "currentColor")) null else simple(s) orelse return null };
+}
+fn mixPair(input: []const u8) ?struct { a: Part, b: Part, weight: f32, alpha: f32 } {
+    const raw = std.mem.cutPrefix(u8, input, "color-mix(") orelse return null;
+    const args = std.mem.cutSuffix(u8, raw, ")") orelse return null;
+    const space, const colors = std.mem.cut(u8, args, ",") orelse return null;
+    if (!std.ascii.eqlIgnoreCase(std.mem.trim(u8, space, ws), "in srgb")) return null;
+    var depth: usize = 0;
+    for (colors, 0..) |ch, i| switch (ch) {
+        '(' => depth += 1,
+        ')' => if (depth == 0) return null else {
+            depth -= 1;
+        },
+        ',' => if (depth == 0) {
+            const a = part(colors[0..i]) orelse return null;
+            const b = part(colors[i + 1 ..]) orelse return null;
+            const x = a.share orelse (1 - (b.share orelse 0.5));
+            const y = b.share orelse (1 - x);
+            if (x + y == 0) return null;
+            return .{ .a = a, .b = b, .weight = x / (x + y), .alpha = @min(1, x + y) };
+        },
+        else => {},
+    };
+    return null;
+}
+
 pub fn parse(raw: []const u8) ?u32 {
+    const s = std.mem.trim(u8, raw, ws);
+    if (std.mem.startsWith(u8, s, "color-mix(")) {
+        const p = mixPair(s) orelse return null;
+        return (Current{ .other = p.b.color orelse return null, .weight = p.weight, .alpha = p.alpha }).resolve(p.a.color orelse return null);
+    }
+    return simple(s);
+}
+
+fn simple(raw: []const u8) ?u32 {
     const s = std.mem.trim(u8, raw, ws);
     if (s.len == 0) return null;
     if (s[0] == '#') {
@@ -103,4 +177,13 @@ test "CSS channels use NSH byte rounding and reject malformed literals" {
         try std.testing.expectEqual(@as(?u32, v), parse(s));
     }
     for ([_][]const u8{ "#12", "nope", "rgb(0,,1)", "rgb(1,2,3,4,5)", "rgb(0 0 0 / 1 / 2)", "rgba(0,0,0,NaN)", "rgb(2 3 4px)", "hsl(1e400 1 1)" }) |s| try std.testing.expect(parse(s) == null);
+}
+
+test "sRGB color mixes preserve alpha and defer the current text color" {
+    try std.testing.expectEqual(@as(?u32, 0x800080ff), parse("color-mix(in srgb, rgb(255,0,0), blue)"));
+    try std.testing.expectEqual(@as(?u32, 0xff000040), parse("color-mix(in srgb, red 25%, transparent 25%)"));
+    const mix = Current.parseDynamic("color-mix(in srgb, #0000ff 50%, currentColor)").?;
+    try std.testing.expectEqual(@as(u32, 0x008080ff), mix.resolve(0x00ff00ff));
+    try std.testing.expectEqual(@as(u32, 0x800080ff), mix.resolve(0xff0000ff));
+    try std.testing.expect(parse("color-mix(in srgb, red 0%, blue 0%)") == null);
 }

@@ -397,6 +397,10 @@ export fn nsh_parse_spacing(src: [*]const u8, len: usize, out: *f32) bool {
     return true;
 }
 
+export fn nsh_parse_current(src: [*]const u8, len: usize, out: *core.css_color.Current) bool {
+    out.* = core.css_color.Current.parseDynamic(src[0..len]) orelse return false;
+    return true;
+}
 export fn nsh_parse_color(src: [*]const u8, len: usize, out: *[4]f32) bool {
     const rgba = core.css_color.parse(src[0..len]) orelse return false;
     const c = ops.Color.fromHex(@intCast(rgba >> 8), @as(f32, @floatFromInt(rgba & 255)) / 255);
@@ -896,6 +900,8 @@ const NshJsStyle = extern struct {
     has_shadows: u8,
     text_shadow_state: u8,
     text_shadow: core.shadow.Layer,
+    current_bg: core.css_color.Current,
+    current_border: core.css_color.Current,
     sides: ops.BorderSides,
 };
 
@@ -2072,11 +2078,11 @@ pub const QuickJsRuntime = struct {
             style.gap_w = js_st.gap_w;
             style.gap_h = js_st.gap_h;
         }
-        if (js_st.has_bg != 0) style.bg = toColor(js_st.bg_rgba);
+        if (js_st.has_bg == 2) style.current_bg = js_st.current_bg else if (js_st.has_bg != 0) style.bg = toColor(js_st.bg_rgba);
         if (js_st.has_hover_bg != 0) style.hover_bg = toColor(js_st.hover_bg_rgba);
         if (js_st.has_active_bg != 0) style.active_bg = toColor(js_st.active_bg_rgba);
         if (js_st.has_border_color != 0) {
-            style.border_color = toColor(js_st.border_rgba);
+            if (js_st.has_border_color == 2) style.current_border = js_st.current_border else style.border_color = toColor(js_st.border_rgba);
             style.sides.color_mask = 0;
         }
         style.outline.merge(js_st.outline);

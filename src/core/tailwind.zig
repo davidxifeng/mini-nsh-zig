@@ -415,6 +415,22 @@ fn alphaModifier(s: []const u8) ?u8 {
     if (!std.math.isFinite(value) or value < 0 or value > 1) return null;
     return @intFromFloat(@round(value * 255));
 }
+fn currentColor(name: []const u8) ?@import("css_color.zig").Current {
+    const Current = @import("css_color.zig").Current;
+    if (name.len < 7) return null;
+    const i = std.mem.lastIndexOfScalar(u8, name, '/') orelse name.len;
+    const base = name[0..i];
+    var result: Current = if (std.mem.eql(u8, base, "current")) .{ .weight = 1 } else blk: {
+        if (base.len < 3 or base[0] != '[' or base[base.len - 1] != ']') return null;
+        var buf: [512]u8 = undefined;
+        const s = base[1 .. base.len - 1];
+        if (s.len > buf.len) return null;
+        for (s, 0..) |ch, j| buf[j] = if (ch == '_') ' ' else ch;
+        break :blk Current.parseDynamic(buf[0..s.len]) orelse return null;
+    };
+    if (i < name.len) result.alpha *= @as(f32, @floatFromInt(alphaModifier(name[i + 1 ..]) orelse return null)) / 255;
+    return result;
+}
 fn tint(r: Resolver, name: []const u8) ?shadow.Tint {
     if (std.mem.eql(u8, name, "current")) return .{ .mode = .current, .rgba = 255 };
     if (std.mem.cutPrefix(u8, name, "current/")) |alpha| return .{ .mode = .current, .rgba = alphaModifier(alpha) orelse return null };
@@ -802,7 +818,13 @@ fn applyBaseToken(resolver: Resolver, out: *ParsedClasses, tok: []const u8) void
             out.style.sides.width_mask = 0;
             out.style.border_width = 8;
             out.has_border_width = true;
+        } else if (currentColor(rest)) |c| {
+            out.style.current_border = c;
+            out.style.border_color = null;
+            out.has_border_color = true;
+            out.style.sides.color_mask = 0;
         } else if (resolver.color(rest)) |c| {
+            out.style.current_border = .{};
             out.style.sides.color_mask = 0;
             out.style.border_color = c;
             out.has_border_color = true;
@@ -872,7 +894,12 @@ fn applyBaseToken(resolver: Resolver, out: *ParsedClasses, tok: []const u8) void
     } else if (std.mem.cutPrefix(u8, tok, "placeholder:text-")) |color| {
         if (resolver.color(color)) |c| out.style.edit_colors.set(.placeholderColor, c);
     } else if (std.mem.startsWith(u8, tok, "bg-")) {
-        if (resolver.color(tok[3..])) |c| {
+        if (currentColor(tok[3..])) |c| {
+            out.style.bg = null;
+            out.style.current_bg = c;
+            out.has_bg = true;
+        } else if (resolver.color(tok[3..])) |c| {
+            out.style.current_bg = .{};
             out.style.bg = c;
             out.has_bg = true;
         }

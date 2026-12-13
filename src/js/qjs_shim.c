@@ -846,6 +846,17 @@ static void parse_state_style_obj(JSContext* ctx, JSValue obj, NshJsStateStyle* 
     }
 }
 
+static int paint_color(JSContext *ctx,JSValue value,float rgba[4],NshCurrentColor *dynamic) {
+    if (!JS_IsString(value)) return parse_color(ctx,value,rgba);
+    extern bool nsh_parse_current(const char *,size_t,NshCurrentColor *);
+    size_t len;
+    const char *str=JS_ToCStringLen(ctx,&len,value);
+    if (!str) return 0;
+    int result=nsh_parse_color(str,len,rgba) ? 1 : nsh_parse_current(str,len,dynamic) ? 2 : 0;
+    JS_FreeCString(ctx,str);
+    return result;
+}
+
 static int style_enum(JSContext *ctx, JSValue obj, const char *key, const char *const *names, uint8_t *out) {
     JSValue value = JS_GetPropertyStr(ctx, obj, key);
     const char *s = JS_IsString(value) ? JS_ToCString(ctx, value) : NULL;
@@ -1318,7 +1329,7 @@ static void parse_style_obj(JSContext* ctx, JSValue obj, NshJsStyle* st) {
 
     {
         JSValue v = JS_GetPropertyStr(ctx, obj, "backgroundColor");
-        if (parse_color(ctx, v, st->bg_rgba)) st->has_bg = 1;
+        st->has_bg = paint_color(ctx,v,st->bg_rgba,&st->current_bg);
         JS_FreeValue(ctx, v);
     }
     {
@@ -1333,7 +1344,7 @@ static void parse_style_obj(JSContext* ctx, JSValue obj, NshJsStyle* st) {
     }
     {
         JSValue v = JS_GetPropertyStr(ctx, obj, "borderColor");
-        if (parse_color(ctx, v, st->border_rgba)) st->has_border_color = 1;
+        st->has_border_color = paint_color(ctx,v,st->border_rgba,&st->current_border);
         JS_FreeValue(ctx, v);
     }
     parse_outline(ctx,obj,&st->outline);

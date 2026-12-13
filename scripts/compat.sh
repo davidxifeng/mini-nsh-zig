@@ -177,7 +177,11 @@ run_case tests/compat/Gradients.tsx --viewport 200x260 \
   --expect-layer 'stack gradients 2' --expect-layer 'stack gradientStops 3' \
   --expect-layer 'angle gradientEndX 0.58257' --expect-layer 'angle gradientEndY 1.41743' \
   --expect-layer 'tiles gradientStops 8' --expect-layer 'tiles maskStops 2' --expect-layer 'tiles clipWidth -1' \
-  --press-id next --expect-layer 'line gradientWidth 100' --expect-layer 'line gradientRed 1' \
+  --expect-layer 'current backgroundRed 0' --expect-style 'current borderColor #00ff0080' \
+  --expect-style 'mixed backgroundColor #008080ff' --expect-style 'ink backgroundColor #00ff00ff' \
+  --press-id next --expect-layer 'current backgroundRed 1' --expect-style 'current borderColor #ff000080' \
+  --expect-style 'mixed backgroundColor #800080ff' --expect-style 'ink backgroundColor #ff0000ff' \
+  --expect-layer 'line gradientWidth 100' --expect-layer 'line gradientRed 1' \
   --expect-layer 'tiles radial 1' --expect-layer 'tiles gradientEndX 0.8' --expect-layer 'tiles maskStops 2' --expect-layer 'tiles clipWidth 90' \
   --press-id next --expect-layer 'wash gradients 0' --expect-layer 'stack gradients 2' \
   --expect-layer 'tiles conic 1' --expect-layer 'tiles gradientEndX 0.75' --expect-layer 'tiles gradientEndY 0.75' \

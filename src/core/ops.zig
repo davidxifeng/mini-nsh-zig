@@ -74,6 +74,9 @@ pub const Color = struct {
     pub const black: Color = .{ .r = 0, .g = 0, .b = 0, .a = 1 };
     pub const white: Color = .{ .r = 1, .g = 1, .b = 1, .a = 1 };
 
+    pub fn fromRgba(value: u32) Color {
+        return fromHex(@intCast(value >> 8), @as(f32, @floatFromInt(value & 255)) / 255);
+    }
     pub fn fromHex(hex: u24, alpha: f32) Color {
         const r: f32 = @floatFromInt((hex >> 16) & 0xFF);
         const g: f32 = @floatFromInt((hex >> 8) & 0xFF);
@@ -589,6 +592,8 @@ pub const Style = struct {
 
     // Visual
     bg: ?Color = null,
+    current_bg: @import("css_color.zig").Current = .{},
+    current_border: @import("css_color.zig").Current = .{},
     hover_bg: ?Color = null,
     active_bg: ?Color = null,
     hover_style: ?StateStyle = null,

@@ -312,6 +312,10 @@ const Node = struct {
             out.border_width = 0;
             out.sides.width_mask = 0;
         }
+        if (out.bg == null and self.style.current_bg.weight >= 0)
+            out.bg = ops.Color.fromRgba(self.style.current_bg.resolve(color.rgba()));
+        if (out.border_color == null and self.style.current_border.weight >= 0)
+            out.border_color = ops.Color.fromRgba(self.style.current_border.resolve(color.rgba()));
         if (out.border_color == null and (out.border_width > 0 or out.sides.width_mask != 0)) out.border_color = color.*;
         if (out.outline.style == .none) out.outline.width = 0 else if (out.outline.mask & 9 == 8) out.outline.width = 3;
         if (out.outline.width > 0 and out.outline.mask & 4 == 0) out.outline.setColor(color.*);
@@ -4315,7 +4319,10 @@ fn mergeInlineStyle(base: ops.Style, inl: ops.Style) ops.Style {
     }
     if (inl.gap_w != def.gap_w) out.gap_w = inl.gap_w;
     if (inl.gap_h != def.gap_h) out.gap_h = inl.gap_h;
-    if (inl.bg) |v| out.bg = v;
+    if (inl.bg != null or inl.current_bg.weight >= 0) {
+        out.bg = inl.bg;
+        out.current_bg = inl.current_bg;
+    }
     if (inl.hover_bg) |v| out.hover_bg = v;
     if (inl.active_bg) |v| out.active_bg = v;
     if (inl.hover_style) |v| out.hover_style = v;
@@ -4323,8 +4330,9 @@ fn mergeInlineStyle(base: ops.Style, inl: ops.Style) ops.Style {
     if (inl.focus_style) |v| out.focus_style = v;
     if (inl.disabled_style) |v| out.disabled_style = v;
     out.outline.merge(inl.outline);
-    if (inl.border_color) |v| {
-        out.border_color = v;
+    if (inl.border_color != null or inl.current_border.weight >= 0) {
+        out.border_color = inl.border_color;
+        out.current_border = inl.current_border;
         out.sides.color_mask = 0;
     }
     if (inl.has_border_width or inl.border_width != def.border_width) {

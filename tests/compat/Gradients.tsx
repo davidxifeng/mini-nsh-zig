@@ -16,5 +16,10 @@ mount(() => <View style={{width:200,height:260,backgroundColor:"white"}}>
         "radial-gradient(circle closest-side,red,blue)":"conic-gradient(from 90deg at 25% 75%,red,blue)",
       clipPath:stage()===1?"inset(5px round 4px)":"none",
       maskImage:stage()===2?"none":"linear-gradient(black 70%,transparent)"}}/>
+  <View style={{position:"absolute",color:stage()?"#ff0000":"#00ff00"}}>
+    <View testID="current" class="size-4 bg-[currentColor] border border-[currentColor]/50"/>
+    <View testID="mixed" class="size-4 bg-[color-mix(in_srgb,currentColor_50%,#0000ff)]"/>
+    <View testID="ink" style={{width:12,height:12,backgroundColor:"currentColor"}}/>
+  </View>
   <View testID="next" onPress={() => stage.set(stage()+1)}/>
 </View>);
