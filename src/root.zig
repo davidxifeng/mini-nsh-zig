@@ -2158,6 +2158,23 @@ test "tsx: assertions erase only in value and declaration positions" {
         try testing.expect(std.mem.indexOf(u8, code, part) != null);
 }
 
+test "tsx: block type declarations keep closing braces and runtime type keys" {
+    const code = try tsx.compile(testing.allocator,
+        \\function test() {
+        \\  type Pair<T> = { left: T; right: T };
+        \\  interface Fields extends Pair<number> { type: string }
+        \\  const obj = { type : "note", interface : 4 };
+        \\  if (obj.type) { type Hidden = string }
+        \\  return () => { type Options = { id: number }; return obj.type; };
+        \\}
+    );
+    defer testing.allocator.free(code);
+    for ([_][]const u8{ "Pair", "Fields", "Hidden", "Options" }) |name|
+        try testing.expect(std.mem.indexOf(u8, code, name) == null);
+    for ([_][]const u8{ "type : \"note\"", "interface : 4", "if (obj.type) { }", "return obj.type;" }) |part|
+        try testing.expect(std.mem.indexOf(u8, code, part) != null);
+}
+
 test "tsx: erase the TypeScript receiver without erasing runtime this" {
     const code = try tsx.compile(testing.allocator,
         \\function f(this: Map<string, number>,...xs: number[]) { return call(this, xs); }

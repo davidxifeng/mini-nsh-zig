@@ -304,6 +304,25 @@ const Parser = struct {
         }
     }
 
+    // A block and an object literal both use '{'. Check the declaration
+    // header before consuming a contextual keyword such as `type`.
+    fn localTypeDeclaration(self: *Parser) CompileError!bool {
+        var probe = self.*;
+        const alias = probe.takeKeyword("type");
+        if (!alias and !probe.takeKeyword("interface")) return false;
+        if (!isIdentStart(probe.peek() orelse return false)) return false;
+        _ = probe.word();
+        try probe.skipWsAndComments(null);
+        if (probe.peek() == '<') {
+            if (!probe.skipTypeArgs()) return false;
+            try probe.skipWsAndComments(null);
+        }
+        if (alias) {
+            if (probe.peek() != '=') return false;
+        } else if (probe.peek() != '{' and !probe.looksLikeTypeDecl("extends")) return false;
+        return self.skipInterfaceOrTypeDecl();
+    }
+
     fn skipInterfaceOrTypeDecl(self: *Parser) bool {
         const start = self.pos;
         if (self.looksLikeTypeDecl("export")) {
@@ -334,6 +353,7 @@ const Parser = struct {
                         continue;
                     },
                     '<' => if (self.skipTypeArgs()) continue,
+                    '}' => break,
                     '"', '\'', '`' => {
                         self.skipQuoted();
                         continue;
@@ -877,6 +897,15 @@ const Parser = struct {
                 continue;
             }
 
+            if (scope == '{' and prev != '.' and (c == 't' or c == 'i') and
+                (prev == '{' or prev == ';' or prev == '}' or std.mem.indexOfAny(u8, self.src[gap..self.pos], "\r\n") != null) and
+                try self.localTypeDeclaration())
+            {
+                previous = ';';
+                declaring.* = false;
+                self.jsx_allowed = true;
+                continue;
+            }
             if (prev != '.' and self.nesting.items.len == base and (c == 'i' or c == 'e' or c == 't')) {
                 if (try self.namedBindings(out)) continue;
                 if (self.skipInterfaceOrTypeDecl()) {
