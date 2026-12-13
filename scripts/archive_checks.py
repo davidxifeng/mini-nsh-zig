@@ -159,6 +159,25 @@ mount(()=><Text>{[info.name ?? "-", info.id ?? "-", info.version ?? "-", first.b
         print("Development and release appInfo with detached bytecode passed")
 
 
+def check_invalid_fonts(binary):
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        entry = root / "App.tsx"
+        archive = root / "bad.nshbc"
+        # Both compressed and unpacked sizes count, even with no payload.
+        header = bytearray(64)
+        header[:4] = b"wOFF"
+        struct.pack_into(">H", header, 12, 1)
+        struct.pack_into(">II", header, 52, 1, 134217729)
+        for ext, data in (("ttf", b"invalid"), ("woff", header), ("woff2", b"wOF2"*12)):
+            (root / f"font.{ext}").write_bytes(data)
+            entry.write_text(f'import font from "./font.{ext}"; console.log(font);')
+            run = subprocess.run([binary, "--compile", entry, "-o", archive],
+                                 capture_output=True, timeout=20)
+            assert run.returncode > 0 and b"InvalidFont" in run.stderr and not archive.exists(), run
+        print("Malformed fonts refused before archiving")
+
+
 def check_module_urls(binary):
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp).resolve()
@@ -190,3 +209,4 @@ if __name__ == "__main__":
     check_application_grants(binary)
     check_app_info(binary)
     check_module_urls(binary)
+    check_invalid_fonts(binary)

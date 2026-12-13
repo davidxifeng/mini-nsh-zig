@@ -124,6 +124,7 @@ pub fn build(b: *std.Build) void {
         quickjs_mod.linkFramework("Network", .{});
         quickjs_mod.linkFramework("AudioToolbox", .{});
         quickjs_mod.linkFramework("Foundation", .{});
+        quickjs_mod.addCSourceFile(.{ .file = b.path("src/platform/apple/fonts.m"), .flags = &.{ "-fobjc-arc", "-fblocks" } });
         quickjs_mod.addCSourceFile(.{ .file = b.path("src/platform/apple/audio.m"), .flags = &.{ "-fobjc-arc", "-fblocks" } });
         quickjs_mod.addCSourceFile(.{ .file = b.path("src/platform/apple/image_metadata.c") });
     }

@@ -3602,6 +3602,7 @@ static JSValue js_configure_window(JSContext* ctx, JSValue self, int argc, JSVal
 
 #include "qjs_files.inc"
 #include "qjs_codecs.inc"
+#include "qjs_fonts.inc"
 #include "qjs_gpu.inc"
 #include "qjs_keymap.inc"
 #include "qjs_environment.inc"
@@ -3677,6 +3678,7 @@ static const JSCFunctionListEntry nsh_rt_module_funcs[] = {
     JS_CFUNC_DEF("scrollbars", 2, js_rt_scrollbars),
     JS_CFUNC_DEF("insert", 3, js_rt_insert),
     JS_CFUNC_DEF("prop", 3, js_rt_prop),
+    JS_CFUNC_DEF("font", 2, js_rt_font),
     JS_CFUNC_DEF("publishRef", 2, js_publish_ref),
     JS_CFUNC_DEF("cleanup", 1, js_nsh_cleanup),
     JS_CFUNC_DEF("flattenStyle", 1, js_flatten_style),

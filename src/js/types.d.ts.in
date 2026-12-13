@@ -1328,6 +1328,10 @@ declare module "*.gif" { const asset: import("nsh").ImageAsset; export default a
 declare module "*.webp" { const asset: import("nsh").ImageAsset; export default asset; }
 declare module "*.heic" { const asset: import("nsh").ImageAsset; export default asset; }
 declare module "*.svg" { const asset: import("nsh").ImageAsset; export default asset; }
+declare module "*.ttf" { const family: string; export default family; }
+declare module "*.otf" { const family: string; export default family; }
+declare module "*.woff" { const family: string; export default family; }
+declare module "*.woff2" { const family: string; export default family; }
 declare module "*.wav" { const asset: string; export default asset; }
 declare module "*.m4a" { const asset: string; export default asset; }
 declare module "*.aac" { const asset: string; export default asset; }

@@ -89,6 +89,7 @@ events/events-multi-touch
 events/events-pointer
 events/events-scroll
 events/events-touch
+layout/core-theme
 layout/layout-sibling-classes
 modules/mod-accessibility
 modules/mod-android

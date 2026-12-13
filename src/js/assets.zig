@@ -8,11 +8,16 @@ const jsonString = std.json.Stringify.valueAlloc;
 const Size = struct { width: f64, height: f64 };
 extern fn nsh_image_dimensions(data: [*]const u8, len: usize, width: *f64, height: *f64) bool;
 
-pub const Kind = enum { json, image, url };
+extern fn nsh_decode_font([*]const u8, usize, ?*const fn ([*]const u8, usize) callconv(.c) bool, *[1024]u8) usize;
+
+pub const Kind = enum { json, image, url, font };
 pub fn classify(name: []const u8) ?Kind {
     if (std.mem.endsWith(u8, name, "?url")) return .url;
     const ext = path.extension(name);
     if (std.ascii.eqlIgnoreCase(ext, ".json")) return .json;
+    for ([_][]const u8{ ".ttf", ".otf", ".woff", ".woff2" }) |font| {
+        if (std.ascii.eqlIgnoreCase(ext, font)) return .font;
+    }
     for ([_][]const u8{ ".png", ".jpg", ".jpeg", ".gif", ".webp", ".heic", ".svg" }) |image| {
         if (std.ascii.eqlIgnoreCase(ext, image)) return .image;
     }
@@ -82,6 +87,13 @@ pub fn module(graph: anytype, key: []const u8, kind: Kind) ![:0]const u8 {
     }
     const asset = try graph.ship(name);
     const url = try jsonString(a, asset.url, .{});
+    if (kind == .font) {
+        if (@import("builtin").os.tag != .macos) return error.UnsupportedModule;
+        var family: [1024]u8 = undefined;
+        const count = nsh_decode_font(asset.bytes.ptr, asset.bytes.len, null, &family);
+        if (count == 0) return error.InvalidFont;
+        return std.fmt.allocPrintSentinel(a, "import {{font}} from \"nsh:rt\";export default font({s},{s});", .{ url, try jsonString(a, family[0..count], .{}) }, 0);
+    }
     if (kind == .url) return std.fmt.allocPrintSentinel(a, "export default {s};", .{url}, 0);
     const ext = path.extension(name);
     const stem = name[0 .. name.len - ext.len];
