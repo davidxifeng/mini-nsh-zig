@@ -4,7 +4,11 @@ Use --entries for an additional strict check of the real App.tsx graphs.
 Only the isolated fixtures run, never application startup or external services.
 """
 import argparse
+import hashlib
 import json
+import re
+import sys
+import traceback
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 import shutil
@@ -13,12 +17,16 @@ import subprocess
 import tempfile
 import wave
 
-from PIL import Image
-
 from archive_checks import verify_archive
 
 repo = Path(__file__).resolve().parents[1]
-parser = argparse.ArgumentParser()
+projects = ("sakura", "livliv-nsh", "mymd")
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument("--project", choices=projects)
+parser.add_argument("--no-workflows", action="store_true", help="only run the explicitly selected static checks")
+parser.add_argument("--types", type=Path, nargs=4, metavar=("MYMD", "BRIDGE", "SAKURA", "LIVLIV"),
+                    help="check strict types and use these adapters for entries unless --native overrides them")
+parser.add_argument("--json", type=Path, help="write all project results, including failures")
 parser.add_argument("--apps", type=Path, default=repo.parent)
 parser.add_argument("--syntax", action="store_true", help="check emitted JS of each application source with Node")
 parser.add_argument("--entries", action="store_true")
@@ -29,6 +37,8 @@ parser.add_argument("--bin", type=Path, default=repo / "zig-out/bin/mini-nsh-zig
 args = parser.parse_args()
 if (args.native or args.dependency_root) and not (args.entries or args.imports):
     parser.error("entry dependencies require --entries or --imports")
+if args.no_workflows and not (args.syntax or args.entries or args.imports or args.types):
+    parser.error("--no-workflows requires a static check")
 apps = args.apps.resolve()
 app = args.bin.resolve()
 
@@ -110,6 +120,7 @@ def resources(root):
 
 
 def pixels(archive):
+    from PIL import Image
     shot = archive.with_suffix(".png")
     for toggle in (False, True):
         steps = ["--press-id", "toggle"] if toggle else []
@@ -124,6 +135,7 @@ def pixels(archive):
 
 
 def markdown_pixels(archive):
+    from PIL import Image
     shot = archive.with_suffix(".png")
     run("--headless", "--bytecode", archive, "--viewport", "120x100", "--screenshot", shot)
     with Image.open(shot) as png:
@@ -133,6 +145,7 @@ def markdown_pixels(archive):
 
 
 def slider_pixels(archive):
+    from PIL import Image
     shot = archive.with_suffix(".png")
     for fraction in (0.25, 0.75):
         run("--smoke-test", "--bytecode", archive, "--viewport", "260x100",
@@ -150,6 +163,7 @@ def slider_pixels(archive):
 
 
 def icon_pixels(archive):
+    from PIL import Image
     shot = archive.with_suffix(".png")
     for dark in (False, True):
         steps = ["--press-id", "dark"] if dark else []
@@ -189,7 +203,7 @@ def stage_package(directory):
     print("LivLiv stage and views packaged (compile only)", flush=True)
 
 
-def syntax():
+def syntax(name):
     # Parse only. No application module or native dependency is executed.
     # Keep the check separate from the full entry graph to show all failures.
     def check(path):
@@ -200,47 +214,53 @@ def syntax():
                                capture_output=True, timeout=30)
         return parse.stderr if parse.returncode else None
 
-    failed = 0
+    base = apps / name
+    paths = [base / "App.tsx", *sorted(p for p in (base / "src").rglob("*")
+             if p.suffix in (".ts", ".tsx") and not p.name.endswith((".test.ts", ".test.tsx", ".d.ts")))]
+    failures = {}
     with ThreadPoolExecutor(max_workers=4) as pool:
-        for name in ("sakura", "livliv-nsh", "mymd"):
-            base = apps / name
-            paths = [base / "App.tsx", *sorted(p for p in (base / "src").rglob("*")
-                    if p.suffix in (".ts", ".tsx") and not p.name.endswith((".test.ts", ".test.tsx", ".d.ts")))]
-            errors = 0
-            for path, error in zip(paths, pool.map(check, paths)):
-                if error is not None:
-                    print(path, error.decode(errors="replace")[:800])
-                    errors += 1
-            print(f"{name} syntax {len(paths) - errors}/{len(paths)}", flush=True)
-            failed += errors
-    if failed:
-        raise SystemExit(f"invalid emitted modules: {failed}")
+        for path, error in zip(paths, pool.map(check, paths)):
+            if error is not None:
+                failures[str(path.relative_to(base))] = error.decode(errors="replace")[:800]
+    print(f"{name} syntax {len(paths)-len(failures)}/{len(paths)}", flush=True)
+    if failures:
+        raise AssertionError(failures)
+    return {"files": len(paths)}
 
 
-def entries(directory):
-    failed = []
+def entry_check(name, directory, imports):
     command = [app]
-    for plugin in args.native:
+    plugins = args.native
+    if not plugins and args.types:
+        plugins = args.types[:1] if name == "mymd" else args.types[1:]
+    for plugin in plugins:
         command.extend(["--native", plugin.resolve(strict=True)])
     for root in args.dependency_root:
         command.extend(["--dependency-root", root.resolve(strict=True)])
-    for name in ("sakura", "livliv-nsh", "mymd"):
-        entry = apps / name / "App.tsx"
-        checks = []
-        if args.entries:
-            checks.append(["--compile", entry, "-o", directory / (name + ".nshbc")])
-        if args.imports:
-            checks.append(["--check-imports", entry])
-        for options in checks:
-            result = subprocess.run([*command, *options], timeout=120)
-            if result.returncode:
-                failed.append(f"{name} {options[0]}")
-    if failed:
-        raise SystemExit("entry checks incomplete: " + ", ".join(failed))
+    entry = apps / name / "App.tsx"
+    if imports:
+        result = subprocess.run([*command, "--check-imports", entry], capture_output=True, text=True, timeout=120)
+        print(result.stderr, end="", flush=True)
+        match = re.search(r"(\d+) modules?, 0 binding errors\b", result.stderr)
+        if result.returncode or not match:
+            raise AssertionError(result.stderr[:2000])
+        return {"modules": int(match[1])}
+    archive = directory / (name + ".nshbc")
+    subprocess.run([*command, "--compile", entry, "-o", archive], check=True, timeout=120)
+    return {"bytes": archive.stat().st_size}
 
 
-with tempfile.TemporaryDirectory() as tmp:
-    directory = Path(tmp).resolve()
+def strict_types(name):
+    result = subprocess.run([sys.executable, repo / "scripts/app_types.py", *args.types,
+                             "--bin", app, "--apps", apps, "--project", name, "--details"],
+                            stdout=subprocess.PIPE, text=True, timeout=120)
+    print(result.stdout, end="", flush=True)
+    if result.returncode:
+        raise AssertionError(result.stdout[:2000] or f"type checker exited {result.returncode}")
+    return {"summary": result.stdout.splitlines()[0]}
+
+
+def sakura_workflows(directory):
     # The original duplex logger should flush only after its 250 ms debounce.
     # Its advertised home and data roots both point inside the temporary tree.
     logger = directory / "logger"
@@ -265,145 +285,6 @@ mount(() => <Text>{getDuplexDebugLogPath() ? "scheduled" : "memory"}</Text>);
         if source == entry:
             shutil.rmtree(logger)
     print("Sakura duplex log source and archive OK", flush=True)
-    probe(directory, "preferences", """
-import { host, mount, signal, Text, Storage } from "nsh";
-import { saveTheme, loadSavedTheme, saveRoot, clearRoot, loadSavedRoot } from "./src/ui/prefs";
-const output = signal("initial");
-mount(() => <Text>{output()}</Text>);
-async function main() {
-  await saveRoot("/test");
-  await saveTheme(String(host.params.theme));
-  if (await loadSavedRoot() !== "/test") throw Error("root");
-  await clearRoot();
-  output.set((await loadSavedTheme()) + ":" + (await loadSavedRoot()));
-}
-main();
-""", ["--host-params", '{"theme":"merino-light"}', "--expect-text", "merino-light:null"],
-          lambda root: copy(root, "mymd", "src/ui/prefs.ts", "nsh.json", "theme.json"))
-    probe(directory, "search", """
-import { mount, signal, Text, View } from "nsh";
-import { librarySearch } from "./src/ui/librarySearch";
-const query = signal("old"), calls = signal(0);
-const vault = { async searchContent(q:string) { calls.set(calls()+1); return [q]; } };
-const state = librarySearch(() => vault, query, () => 0);
-mount(() => <View onPress={() => query.set("final")} testID="update">
-  <Text>{calls()}:{String(state.pending())}:{state.matches().join(",")}</Text>
-</View>);
-""", ["--expect-text", "0:true:", "--advance-ms", "150", "--press-id", "update",
-      "--advance-ms", "199", "--expect-text", "0:true:", "--advance-ms", "1", "--expect-text", "1:false:final"],
-          lambda root: copy(root, "mymd", "src/ui/librarySearch.ts"))
-    probe(directory, "resources", """
-import { mount, signal, View, Text, Image } from "nsh";
-import { Icon } from "./src/ui/Icon";
-import { KUJIRA_VOICES } from "./src/kujiraPerformances";
-import theme from "./theme.json";
-import logo from "./assets/app-logos/thread.png";
-const blue = signal(false);
-mount(() => <View testID="toggle" onPress={() => blue.set(true)} style={{backgroundColor:"#ffffff",width:260,height:180}}>
-  <Icon name="star" size={48} color={blue() ? "#1629de" : "#e01b24"} />
-  <Image src={logo} testID="logo" style={{width:64}}/>
-  <Text>{KUJIRA_VOICES[0].url}</Text>
-  <Text>{theme.cssVars.theme.radius} {logo.size.width}</Text>
-</View>);
-""", ["--viewport", "260x180", "--expect-frame", "logo 0 48 64 64",
-      "--expect-text", "asset:/assets/voices/kujira_greeting.wav", "--expect-text", "8px 1024"], resources, pixels)
-    probe(directory, "mymd-preview", """
-import { mount, Text } from "nsh";
-import "./src/ui/previewModel.test.tsx";
-import "./src/ui/articleModel.test.tsx";
-import "./src/ui/previewImages.test.tsx";
-import { bytesToDataUri } from "./src/ui/previewImages";
-if (bytesToDataUri(new Uint8Array([0,128,255]), "image/png") !== "data:image/png;base64,AID/")
-  throw Error("vault image encoding");
-import { passed } from "./src/ui/probe";
-mount(() => <Text>preview {passed}</Text>);
-""", ["--expect-text", "preview 18"], preview_fixture)
-    # Keep the original model, keying and one-TextView-per-cell strategy.
-    # The fixture pins only the line metrics to make pointer coordinates stable.
-    probe(directory, "mymd-preview-list", r"""
-import { List, mount, signal, Text, View } from "nsh";
-import { TextView } from "nsh/base";
-import { previewModel } from "./src/ui/previewModel";
-const source = Array.from({length:2000}, (_,i) => "[Page " + i + "](#page-" + i + ") **中文🍎**").join("\n\n");
-const model = previewModel(source);
-const height = 52;
-const url = signal("");
-mount(() => <View>
-  <List each={model.blocks} keyExtractor={(_,i) => String(i)}
-    estimatedItemSize={height} testID="preview" overscan={0} style={{height:120}}>
-    {(block,index) => <View style={{height:height}}>
-      <TextView testID={"block-"+index()} document={{blocks:[block()]}} selectable links="report"
-        styles={{root:{fontSize:16,lineHeight:24}}} onLinkPress={e => url.set(e.url)} />
-    </View>}
-  </List>
-  <Text>{url()}</Text>
-</View>);
-""", ["--viewport", "360x240", "--select-text", "block-0 7 中文🍎", "--click", "15 12",
-      "--expect-text", "#page-0", "--expect-absent", "Page 1000 中文🍎",
-      "--scroll-id", "preview 52000", "--expect-absent", "Page 0 中文🍎",
-      "--select-text", "block-1000 10 中文🍎", "--click", "15 12", "--expect-text", "#page-1000",
-      "--scroll-id", "preview 0", "--click", "15 12", "--expect-text", "#page-0"],
-          lambda root: copy(root, "mymd", "src/ui/previewModel.ts"), preview_scroll)
-    probe(directory, "mymd-theme", """
-import { mount, colorScheme, setColorScheme, token, View, Text } from "nsh";
-mount(() => <View testID="dark" onPress={() => setColorScheme("dark")}>
-  <Text>{colorScheme()} {token("foreground")} {token("radius")}</Text>
-</View>);
-""", ["--expect-text", "light #1a1a1aff 8", "--press-id", "dark", "--expect-text", "dark #e5e9f0ff 8"],
-          lambda root: copy(root, "mymd", "nsh.json", "theme.json"))
-    probe(directory, "mymd-markdown-image", """
-import { mount } from "nsh";
-import { TextView } from "nsh/base";
-import logo from "./assets/app-logos/thread.png";
-mount(() => <TextView markdown={"![Thread](" + logo.url + ")"} styles={{image:{width:64}}}/>);
-""", ["--viewport", "120x100", "--expect-frame", "label:Thread 0 0 64 64"],
-          lambda root: copy(root, "mymd", "assets/app-logos/thread.png"), markdown_pixels)
-    probe(directory, "mymd-markdown-decorations", r"""
-import { mount, signal, View } from "nsh";
-import { Editor } from "nsh/base";
-import { markdownDecorations } from "./src/ui/markdownDecorations";
-import { themePreset } from "./src/ui/theme";
-const palette = themePreset("merino-light").palette;
-const mode = signal("color");
-const text = signal("🍎 **bold** *em* `code` [link](x)\n~~~\n**raw**\n~~~");
-mount(() => <View>
-  <Editor testID="md" style={{height:180,color:palette.ink}} value={text()} onChange={e => text.set(e.value)}
-    language="markdown" highlighting={mode() === "color"}
-    decorations={markdownDecorations(text(),palette,mode())}/>
-  <View testID="mono" onPress={() => mode.set("monochrome")}/>
-</View>);
-""", ["--viewport", "420x240",
-      "--editor", 'md {"parsed":4,"span":{"at":3,"color":"#878A8E","bold":false}}',
-      "--editor", 'md {"span":{"at":5,"bold":true}}',
-      "--editor", 'md {"span":{"at":13,"italic":true}}',
-      "--editor", 'md {"span":{"at":18,"backgroundColor":"#F1F3F5"}}',
-      "--editor", 'md {"span":{"at":25,"color":"#0969DA"}}',
-      "--editor", 'md {"span":{"at":40,"bold":false}}',
-      "--press-id", "mono", "--editor", 'md {"parsed":0,"span":{"at":25,"color":"#1F2328","token":""}}',
-      "--editor", 'md {"select":[3,5]}', "--editor", 'md {"insert":" "}',
-      "--editor", 'md {"span":{"at":4,"bold":false}}', "--editor", 'md {"span":{"at":12,"italic":true}}'],
-          lambda root: copy(root, "mymd", "src/ui/markdownDecorations.ts", "src/ui/documentAppearance.ts",
-                            "src/ui/theme.ts", "src/ui/prefs.ts"))
-    probe(directory, "mymd-editor-refresh", (repo / "tests/native/EditorMarkdown.tsx").read_text(), [
-        "--viewport", "560x380",
-        "--editor", 'md {"refreshedRuns":3150,"span":{"at":3,"bold":true}}',
-        "--editor", 'md {"select":[0,0],"insert":"#"}', "--press-id", "refresh",
-        "--editor", 'md {"refreshedRuns":1,"span":{"at":3,"bold":true}}',
-        "--editor", 'md {"span":{"at":16,"bold":true}}',
-        "--editor", 'md {"span":{"at":29,"color":"#696D71","backgroundColor":"#F1F3F5"}}',
-        "--editor", 'md {"select":[11,13]}', "--press-id", "mono",
-        "--editor", 'md {"selection":[11,13],"refreshedRuns":0,"span":{"at":36,"color":"#1F2328"}}',
-        "--press-id", "theme",
-        "--editor", 'md {"selection":[11,13],"refreshedRuns":0,"span":{"at":11,"color":"#E6EDF3"}}',
-        "--editor", 'md {"span":{"at":29,"color":"#E6EDF3","backgroundColor":"#1E2329"}}',
-        "--press-id", "theme",
-        "--editor", 'md {"refreshedRuns":0,"span":{"at":29,"color":"#1F2328","backgroundColor":"#F1F3F5"}}',
-        "--editor", 'md {"select":[3,3],"insert":"new"}', "--press-id", "refresh",
-        "--editor", 'md {"refreshedRuns":0,"span":{"at":3,"bold":false}}',
-        "--editor", 'md {"span":{"at":19,"bold":true}}',
-        "--editor", 'md {"span":{"at":39,"color":"#1F2328"}}',
-    ], lambda root: copy(root, "mymd", "src/ui/markdownDecorations.ts", "src/ui/documentAppearance.ts",
-                        "src/ui/theme.ts", "src/ui/prefs.ts"))
     # Check the public editor types independently of the rest of Sakura's imports.
     script_types = directory / "script-types"
     copy(script_types, "sakura", "src/ui/ScriptEditor.tsx")
@@ -501,19 +382,6 @@ mount(() => <View style={{width:200}}>
 """, ["--expect-label", "gain Gain", "--slide", "gain track 0.75", "--expect-text", "Gain 8.5 saved 0",
       "--slide", "gain release", "--expect-text", "Gain 8.5 saved 8.5", "--expect-frame", "end:gain 143 -4 14 14"],
           lambda root: copy(root, "sakura", "nsh.json", "theme.json", "src/ui/Slider.tsx"), slider_pixels)
-    probe(directory, "livliv-controls", """
-import { mount, signal, Text, View } from "nsh";
-import { SliderRow, SegmentedControl } from "./src/ui/Controls";
-const gain = signal(0.2), mode = signal("a");
-const options = [{value:"a", label:"A", testID:"a"}, {value:"b", label:"B", testID:"b"}];
-mount(() => <View>
-  <SliderRow label="Gain" min={0} max={1} value={gain()} testID="row" onChange={v => gain.set(v)}/>
-  <SegmentedControl options={options} value={mode()} onChange={v => mode.set(v)}/>
-  <Text>Mode {mode()}</Text>
-</View>);
-""", ["--expect-text", "0.20", "--focus-id", "row", "--key", "right", "--expect-text", "0.21",
-      "--slide", "row track 0.62 release", "--expect-text", "0.62", "--press-id", "b", "--expect-text", "Mode b"],
-          lambda root: copy(root, "livliv-nsh", "nsh.json", "theme.json", "src/ui/Controls.tsx", "src/ui/Icon.tsx"))
     probe(directory, "sakura-segments", """
 import { mount, signal, Text, View } from "nsh";
 import { SegmentedControl } from "./src/ui/SegmentedControl";
@@ -736,6 +604,167 @@ mount(() => <View>
 """, ["--expect-text", "#05070fff #18181bff", "--press-id", "pop", "--expect-text", "#f8f0e0ff #18181bff",
       "--press-id", "reset", "--expect-text", "#05070fff #18181bff"],
           lambda root: copy(root, "sakura", "nsh.json", "theme.json", "src/data/asistHoloThemes.ts"))
+
+
+def mymd_workflows(directory):
+    probe(directory, "preferences", """
+import { host, mount, signal, Text, Storage } from "nsh";
+import { saveTheme, loadSavedTheme, saveRoot, clearRoot, loadSavedRoot } from "./src/ui/prefs";
+const output = signal("initial");
+mount(() => <Text>{output()}</Text>);
+async function main() {
+  await saveRoot("/test");
+  await saveTheme(String(host.params.theme));
+  if (await loadSavedRoot() !== "/test") throw Error("root");
+  await clearRoot();
+  output.set((await loadSavedTheme()) + ":" + (await loadSavedRoot()));
+}
+main();
+""", ["--host-params", '{"theme":"merino-light"}', "--expect-text", "merino-light:null"],
+          lambda root: copy(root, "mymd", "src/ui/prefs.ts", "nsh.json", "theme.json"))
+    probe(directory, "search", """
+import { mount, signal, Text, View } from "nsh";
+import { librarySearch } from "./src/ui/librarySearch";
+const query = signal("old"), calls = signal(0);
+const vault = { async searchContent(q:string) { calls.set(calls()+1); return [q]; } };
+const state = librarySearch(() => vault, query, () => 0);
+mount(() => <View onPress={() => query.set("final")} testID="update">
+  <Text>{calls()}:{String(state.pending())}:{state.matches().join(",")}</Text>
+</View>);
+""", ["--expect-text", "0:true:", "--advance-ms", "150", "--press-id", "update",
+      "--advance-ms", "199", "--expect-text", "0:true:", "--advance-ms", "1", "--expect-text", "1:false:final"],
+          lambda root: copy(root, "mymd", "src/ui/librarySearch.ts"))
+    probe(directory, "mymd-preview", """
+import { mount, Text } from "nsh";
+import "./src/ui/previewModel.test.tsx";
+import "./src/ui/articleModel.test.tsx";
+import "./src/ui/previewImages.test.tsx";
+import { bytesToDataUri } from "./src/ui/previewImages";
+if (bytesToDataUri(new Uint8Array([0,128,255]), "image/png") !== "data:image/png;base64,AID/")
+  throw Error("vault image encoding");
+import { passed } from "./src/ui/probe";
+mount(() => <Text>preview {passed}</Text>);
+""", ["--expect-text", "preview 18"], preview_fixture)
+    # Keep the original model, keying and one-TextView-per-cell strategy.
+    # The fixture pins only the line metrics to make pointer coordinates stable.
+    probe(directory, "mymd-preview-list", r"""
+import { List, mount, signal, Text, View } from "nsh";
+import { TextView } from "nsh/base";
+import { previewModel } from "./src/ui/previewModel";
+const source = Array.from({length:2000}, (_,i) => "[Page " + i + "](#page-" + i + ") **中文🍎**").join("\n\n");
+const model = previewModel(source);
+const height = 52;
+const url = signal("");
+mount(() => <View>
+  <List each={model.blocks} keyExtractor={(_,i) => String(i)}
+    estimatedItemSize={height} testID="preview" overscan={0} style={{height:120}}>
+    {(block,index) => <View style={{height:height}}>
+      <TextView testID={"block-"+index()} document={{blocks:[block()]}} selectable links="report"
+        styles={{root:{fontSize:16,lineHeight:24}}} onLinkPress={e => url.set(e.url)} />
+    </View>}
+  </List>
+  <Text>{url()}</Text>
+</View>);
+""", ["--viewport", "360x240", "--select-text", "block-0 7 中文🍎", "--click", "15 12",
+      "--expect-text", "#page-0", "--expect-absent", "Page 1000 中文🍎",
+      "--scroll-id", "preview 52000", "--expect-absent", "Page 0 中文🍎",
+      "--select-text", "block-1000 10 中文🍎", "--click", "15 12", "--expect-text", "#page-1000",
+      "--scroll-id", "preview 0", "--click", "15 12", "--expect-text", "#page-0"],
+          lambda root: copy(root, "mymd", "src/ui/previewModel.ts"), preview_scroll)
+    probe(directory, "mymd-theme", """
+import { mount, colorScheme, setColorScheme, token, View, Text } from "nsh";
+mount(() => <View testID="dark" onPress={() => setColorScheme("dark")}>
+  <Text>{colorScheme()} {token("foreground")} {token("radius")}</Text>
+</View>);
+""", ["--expect-text", "light #1a1a1aff 8", "--press-id", "dark", "--expect-text", "dark #e5e9f0ff 8"],
+          lambda root: copy(root, "mymd", "nsh.json", "theme.json"))
+    probe(directory, "mymd-markdown-image", """
+import { mount } from "nsh";
+import { TextView } from "nsh/base";
+import logo from "./assets/app-logos/thread.png";
+mount(() => <TextView markdown={"![Thread](" + logo.url + ")"} styles={{image:{width:64}}}/>);
+""", ["--viewport", "120x100", "--expect-frame", "label:Thread 0 0 64 64"],
+          lambda root: copy(root, "mymd", "assets/app-logos/thread.png"), markdown_pixels)
+    probe(directory, "mymd-markdown-decorations", r"""
+import { mount, signal, View } from "nsh";
+import { Editor } from "nsh/base";
+import { markdownDecorations } from "./src/ui/markdownDecorations";
+import { themePreset } from "./src/ui/theme";
+const palette = themePreset("merino-light").palette;
+const mode = signal("color");
+const text = signal("🍎 **bold** *em* `code` [link](x)\n~~~\n**raw**\n~~~");
+mount(() => <View>
+  <Editor testID="md" style={{height:180,color:palette.ink}} value={text()} onChange={e => text.set(e.value)}
+    language="markdown" highlighting={mode() === "color"}
+    decorations={markdownDecorations(text(),palette,mode())}/>
+  <View testID="mono" onPress={() => mode.set("monochrome")}/>
+</View>);
+""", ["--viewport", "420x240",
+      "--editor", 'md {"parsed":4,"span":{"at":3,"color":"#878A8E","bold":false}}',
+      "--editor", 'md {"span":{"at":5,"bold":true}}',
+      "--editor", 'md {"span":{"at":13,"italic":true}}',
+      "--editor", 'md {"span":{"at":18,"backgroundColor":"#F1F3F5"}}',
+      "--editor", 'md {"span":{"at":25,"color":"#0969DA"}}',
+      "--editor", 'md {"span":{"at":40,"bold":false}}',
+      "--press-id", "mono", "--editor", 'md {"parsed":0,"span":{"at":25,"color":"#1F2328","token":""}}',
+      "--editor", 'md {"select":[3,5]}', "--editor", 'md {"insert":" "}',
+      "--editor", 'md {"span":{"at":4,"bold":false}}', "--editor", 'md {"span":{"at":12,"italic":true}}'],
+          lambda root: copy(root, "mymd", "src/ui/markdownDecorations.ts", "src/ui/documentAppearance.ts",
+                            "src/ui/theme.ts", "src/ui/prefs.ts"))
+    probe(directory, "mymd-editor-refresh", (repo / "tests/native/EditorMarkdown.tsx").read_text(), [
+        "--viewport", "560x380",
+        "--editor", 'md {"refreshedRuns":3150,"span":{"at":3,"bold":true}}',
+        "--editor", 'md {"select":[0,0],"insert":"#"}', "--press-id", "refresh",
+        "--editor", 'md {"refreshedRuns":1,"span":{"at":3,"bold":true}}',
+        "--editor", 'md {"span":{"at":16,"bold":true}}',
+        "--editor", 'md {"span":{"at":29,"color":"#696D71","backgroundColor":"#F1F3F5"}}',
+        "--editor", 'md {"select":[11,13]}', "--press-id", "mono",
+        "--editor", 'md {"selection":[11,13],"refreshedRuns":0,"span":{"at":36,"color":"#1F2328"}}',
+        "--press-id", "theme",
+        "--editor", 'md {"selection":[11,13],"refreshedRuns":0,"span":{"at":11,"color":"#E6EDF3"}}',
+        "--editor", 'md {"span":{"at":29,"color":"#E6EDF3","backgroundColor":"#1E2329"}}',
+        "--press-id", "theme",
+        "--editor", 'md {"refreshedRuns":0,"span":{"at":29,"color":"#1F2328","backgroundColor":"#F1F3F5"}}',
+        "--editor", 'md {"select":[3,3],"insert":"new"}', "--press-id", "refresh",
+        "--editor", 'md {"refreshedRuns":0,"span":{"at":3,"bold":false}}',
+        "--editor", 'md {"span":{"at":19,"bold":true}}',
+        "--editor", 'md {"span":{"at":39,"color":"#1F2328"}}',
+    ], lambda root: copy(root, "mymd", "src/ui/markdownDecorations.ts", "src/ui/documentAppearance.ts",
+                        "src/ui/theme.ts", "src/ui/prefs.ts"))
+
+
+def shared_resources(directory):
+    probe(directory, "resources", """
+import { mount, signal, View, Text, Image } from "nsh";
+import { Icon } from "./src/ui/Icon";
+import { KUJIRA_VOICES } from "./src/kujiraPerformances";
+import theme from "./theme.json";
+import logo from "./assets/app-logos/thread.png";
+const blue = signal(false);
+mount(() => <View testID="toggle" onPress={() => blue.set(true)} style={{backgroundColor:"#ffffff",width:260,height:180}}>
+  <Icon name="star" size={48} color={blue() ? "#1629de" : "#e01b24"} />
+  <Image src={logo} testID="logo" style={{width:64}}/>
+  <Text>{KUJIRA_VOICES[0].url}</Text>
+  <Text>{theme.cssVars.theme.radius} {logo.size.width}</Text>
+</View>);
+""", ["--viewport", "260x180", "--expect-frame", "logo 0 48 64 64",
+      "--expect-text", "asset:/assets/voices/kujira_greeting.wav", "--expect-text", "8px 1024"], resources, pixels)
+
+
+def livliv_workflows(directory):
+    probe(directory, "livliv-controls", """
+import { mount, signal, Text, View } from "nsh";
+import { SliderRow, SegmentedControl } from "./src/ui/Controls";
+const gain = signal(0.2), mode = signal("a");
+const options = [{value:"a", label:"A", testID:"a"}, {value:"b", label:"B", testID:"b"}];
+mount(() => <View>
+  <SliderRow label="Gain" min={0} max={1} value={gain()} testID="row" onChange={v => gain.set(v)}/>
+  <SegmentedControl options={options} value={mode()} onChange={v => mode.set(v)}/>
+  <Text>Mode {mode()}</Text>
+</View>);
+""", ["--expect-text", "0.20", "--focus-id", "row", "--key", "right", "--expect-text", "0.21",
+      "--slide", "row track 0.62 release", "--expect-text", "0.62", "--press-id", "b", "--expect-text", "Mode b"],
+          lambda root: copy(root, "livliv-nsh", "nsh.json", "theme.json", "src/ui/Controls.tsx", "src/ui/Icon.tsx"))
     probe(directory, "livliv-icon", """
 import { mount, setColorScheme, token, View, Text } from "nsh";
 import { Icon } from "./src/ui/Icon";
@@ -773,7 +802,69 @@ mount(() => <View>
       "--advance-ms", "149", "--expect-text", "Line 🌸Zig 100",
       "--advance-ms", "1", "--expect-text", "Line  0"],
           lambda root: copy(root, "livliv-nsh", "ext/livliv-nsh-native/tsx/stage/director.ts"))
-    if args.syntax:
-        syntax()
-    if args.entries or args.imports:
-        entries(directory)
+
+
+def revision(path):
+    p = subprocess.run(["git", "-C", path, "rev-parse", "HEAD"], capture_output=True, text=True)
+    return p.stdout.strip() if p.returncode == 0 else None
+
+
+def digest(path):
+    if not path.is_file():
+        return None
+    with path.open("rb") as f:
+        h = hashlib.sha256()
+        for chunk in iter(lambda: f.read(1024 * 1024), b""):
+            h.update(chunk)
+        return h.hexdigest()
+
+
+def main():
+    workflows = {"sakura": sakura_workflows, "mymd": mymd_workflows, "livliv-nsh": livliv_workflows}
+    selected = [args.project] if args.project else projects
+    rows = []
+
+    def collect(project, check, fn, *params):
+        print(f"== {project} / {check} ==", flush=True)
+        row = {"project": project, "check": check}
+        try:
+            row.update(fn(*params) or {})
+            row["status"] = "pass"
+        except Exception as error:
+            # Isolate the failure to this project and check. Retain the full
+            # traceback in the human log and keep the summary machine-readable.
+            traceback.print_exc()
+            row.update(status="fail", error=f"{type(error).__name__}: {error}")
+        rows.append(row)
+
+    for name in selected:
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = Path(tmp).resolve()
+            if args.syntax:
+                collect(name, "syntax", syntax, name)
+            if args.entries:
+                collect(name, "entries", entry_check, name, directory, False)
+            if args.imports:
+                collect(name, "imports", entry_check, name, directory, True)
+            if args.types:
+                collect(name, "types", strict_types, name)
+            if not args.no_workflows:
+                collect(name, "workflows", workflows[name], directory)
+    if not args.project and not args.no_workflows:
+        with tempfile.TemporaryDirectory() as tmp:
+            collect("shared", "resources", shared_resources, Path(tmp).resolve())
+
+    if args.json:
+        plugins = dict.fromkeys([*args.native, *(args.types or [])])
+        report = dict(version=1, revision=revision(repo), binary_sha256=digest(app),
+                      projects={name: revision(apps / name) for name in selected},
+                      adapters={str(p): digest(p) for p in plugins}, command=sys.argv, results=rows)
+        args.json.parent.mkdir(parents=True, exist_ok=True)
+        args.json.write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n")
+    for row in rows:
+        print(f"{row['project']:12} {row['check']:12} {row['status']}")
+    return int(any(r["status"] != "pass" for r in rows))
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

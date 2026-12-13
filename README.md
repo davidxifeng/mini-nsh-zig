@@ -437,6 +437,14 @@ Use `--resize 900x600` to change the logical viewport in a headless test and `--
 
 ## macOS application checks
 
+Use `--project sakura`, `--project livliv-nsh` or `--project mymd` to select a single project. By default the runner exercises each project's isolated workflows and, when running all three, a shared resource fixture. Add `--no-workflows` to run just the selected static checks. `--types` takes the same four trusted paths as `scripts/app_types.py` and supplies the default entry adapters. Each project and check has a separate verdict. The command finishes the matrix before exiting nonzero on failure.
+
+```sh
+python3 scripts/macos_apps.py --syntax --entries --imports \
+  --types "$plugin" "$bridge" "$sakura" "$livliv" \
+  --dependency-root ../livliv-nsh/ext/livliv-nsh-native --json .cache/macos-apps.json
+```
+
 [The application probes](scripts/macos_apps.py) use sibling checkouts of `sakura`, `livliv-nsh` and `mymd`. Run `python3 scripts/macos_apps.py` with Pillow installed. The probes stage copies in a temporary directory, replay a debounced search with virtual time, compare bundled assets to disk, remove the copies and test the archive alone. Offscreen checks read the rendered logo and tint change from the screenshot. Pass `--syntax` to lower each entry and each non-test TS/TSX module under `src` independently and parse the output with Node. This check runs no application code and needs no native extensions. Pass `--entries` to additionally require successful compilation of all three real entry points. Supply the four trusted adapters and the sibling dependency as described in [macOS parity](docs/MACOS_PARITY.md). Use `--imports` for a separate check of missing runtime exports.
 
 `Image` accepts imported images, project asset URLs, base64 image data URLs, UTF-8 SVG data URLs (including percent encoding), file paths and SF Symbols. Imported images have intrinsic dimensions and preserve aspect ratio when given only a point width or height. AppKit selects an available scale and uses the source alpha as a mask for `tintColor`. `objectFit` accepts `contain`, `cover` and `fill`. On macOS, [load callbacks](tests/compat/ImageLoad.tsx) report the source's pixel dimensions through `onLoad` or a failure through `onError`, between `onLoadStart` and `onLoadEnd`. Remote image URLs report `ERR_ACCESS_DENIED`.
