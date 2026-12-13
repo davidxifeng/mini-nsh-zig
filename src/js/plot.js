@@ -2,7 +2,7 @@
 // row accessors independent of the viewport, pointer and drawing schedule.
 import { context, computed, effect, untracked, signal, createView, cleanup, createText,
   createAnimatedValue, pixelRatio, keymap, reduceMotion, batch } from "nsh";
-import { plotCanvas, prop, bindProp, insert, flattenStyle, cond, each, plotColor, plotSector } from "nsh:rt";
+import { plotCanvas, prop, bindProp, insert, flattenStyle, cond, each, plotColor, plotSector, plotShades } from "nsh:rt";
 
 const plots=context(null), tau=2*Math.PI;
 const cover={position:"absolute",left:0,top:0,width:"100%",height:"100%"};
@@ -96,7 +96,7 @@ function project(p,size,marks) {
     domains[axis]=extent(extent(domains[axis],bar?.v??m.values),bar?.base??m.base);
   }
   const xValues=p.xValues();
-  const x=scale(xs,rows.length,width,extent(null,xValues)??domains.x??[0,Math.max(0,rows.length-1)],false);
+  const x=scale(categories(xs,data,"columns"),rows.length,width,extent(null,xValues)??domains.x??[0,Math.max(0,rows.length-1)],false);
   const inset=[0,0];
   for (const mark of marks) if (mark.inset) {
     const [a,b]=mark.inset();
@@ -104,7 +104,7 @@ function project(p,size,marks) {
   }
   const auto=props.alignTicks!==false && !ys.domain && !y2s.domain && (ys.type??"linear")==="linear";
   const aligned=auto && alignTicks(domains.y,domains.y2,clamp(Math.floor((height-inset[0]-inset[1])/32),2,10));
-  const y=scale(ys,rows.length,height,aligned?aligned.a:domains.y,true,inset);
+  const y=scale(categories(ys,data,"lines"),rows.length,height,aligned?aligned.a:domains.y,true,inset);
   const y2=scale(y2s,rows.length,height,aligned?aligned.b:domains.y2,true,inset);
   if (aligned) {y.interval=aligned.sa;y2.interval=aligned.sb;}
   const bands=across?y:x;
@@ -500,6 +500,7 @@ function installHover(p,root) {
     if (!s) return;
     return places(s.rows.length,i=>s.across?s.y.tick(i,i):s.x.tick(s.xValues?.[i]??i,i));
   });
+  const grid=computed(()=>hitMarks().find(m=>m.grid));
   const pointer=signal(null),focused=signal(false);
   function select(i,pt) {
     const changed=p.hover.peek()!==i;
@@ -521,6 +522,11 @@ function installHover(p,root) {
     }
     const at=nearest().positions[i];
     if (Number.isFinite(at)) return s.across?[s.width/2,at]:[at,s.height/2];
+  }
+  function arrow(dir,edge=false,vertical=false) {
+    const cells=grid();
+    if (cells) return select(cells.grid(p.hover.peek(),dir,edge,vertical),null);
+    step(dir,edge,true);
   }
   function step(dir,edge=false,keyboard=false) {
     const s=p.layout();
@@ -558,8 +564,11 @@ function installHover(p,root) {
     if (e.actionName==="decrement") step(-1);
   });
   cond(root,()=>focused() && active(),()=>{
-    keymap.bind({left:()=>step(-1,false,true),right:()=>step(1,false,true),
-      home:()=>step(1,true),end:()=>step(-1,true)},{repeat:true});
+    keymap.bind({left:()=>arrow(-1),right:()=>arrow(1),
+      home:()=>arrow(1,true),end:()=>arrow(-1,true)},{repeat:true});
+    cond(root,grid,()=>{
+      keymap.bind({up:()=>arrow(-1,false,true),down:()=>arrow(1,false,true)},{repeat:true});
+    },null,true);
     cond(root,()=>p.hover()!=null,()=>{keymap.bind("escape",()=>select(null,null));},null,true);
   },null,true);
   if (!["dotClass","dotStyle","crossLineClass","crossLineStyle","tooltipContent"].some(k=>k in q) &&
@@ -681,7 +690,8 @@ function labels(mark,drawing,positions) {
     const s=mark.p.layout(),strings=names();
     return s?.data.has(mark) && strings?positions(s,mark,strings):[];
   },v=>v,v=>{
-    const pin=anchoredText(v,q.labelClass,q.labelStyle);
+    const cls=v.dark==null?q.labelClass:contrastClass(q.labelClass,v.dark);
+    const pin=anchoredText(v,cls,q.labelStyle);
     if (!v.rim) return pin;
     const group=layer();
     if (q.labelLineClass || q.labelLineStyle) {
@@ -1009,4 +1019,152 @@ export function Dot(props) {
       stroke(ctx,style,m.colors?.[d.i],"none");
     }
   });
+}
+
+function categories(scale,data,field) {
+  if (scale.type!=="band" || scale.domain) return scale;
+  let domain;
+  for (const m of data.values()) if (m[field]) {
+    domain??=new Set();
+    for (const name of m[field]) if (name) domain.add(name);
+  }
+  return domain?{...scale,domain:[...domain]}:scale;
+}
+function packed(color) {
+  const v=plotColor(color);
+  if (!v) return NaN;
+  let n=0;
+  for (const c of v) n=n*256+Math.round(c*255);
+  return n;
+}
+function shadePositions(scale,values,extent) {
+  const pivot=scale.pivot??0,diverge=scale.type==="diverging";
+  const [a,b]=extent??[0,0];
+  const span=Math.max(Math.abs(a-pivot),Math.abs(b-pivot));
+  const [lo,hi]=scale.domain??(diverge?[pivot-span,pivot+span]:[a,b]);
+  const positions=values.map(v=>{
+    if (!Number.isFinite(v)) return NaN;
+    if (!diverge) return lo===hi?0.5:(v-lo)/(hi-lo);
+    const d=v<pivot?pivot-lo:hi-pivot;
+    return d===0?0.5:0.5+(v-pivot)/d/2;
+  });
+  if (positions.length && scale.range.length) {
+    plotShades(positions.buffer,Uint32Array.from(scale.range,packed).buffer);
+  } else positions.fill(NaN);
+  if (scale.unknown!=null) {
+    const unknown=Float64Array.of(packed(scale.unknown));
+    plotShades(unknown.buffer,null);
+    for (let i=0;i<positions.length;i++) if (!Number.isFinite(positions[i])) positions[i]=unknown[0];
+  }
+  return positions;
+}
+function contrastClass(cls,dark) {
+  if (!cls) return cls;
+  const base=[],active=[];
+  for (const part of cls.split(/\s+/)) {
+    if (part.startsWith("data-dark:")) {
+      if (dark) active.push(part.slice(10));
+    } else base.push(part);
+  }
+  return base.concat(active).join(" ");
+}
+function gridStep({cells,byRow},index,dir,edge,vertical) {
+  const here=byRow[index];
+  let best;
+  if (!here) {
+    for (const v of cells) {
+      if (!best || dir*(v.y-best.y || v.x-best.x)<0) best=v;
+    }
+    return best?.i??null;
+  }
+  const axis=vertical?"y":"x",fixed=vertical?"x":"y";
+  let score=Infinity;
+  for (const v of cells) {
+    if (v[fixed]!==here[fixed]) continue;
+    const delta=dir*(v[axis]-here[axis]);
+    if ((edge || delta>0) && delta<score) {best=v;score=delta;}
+  }
+  return best?.i??index;
+}
+function cellGeometry(s,m,shades) {
+  const cells=[],byRow=[];
+  if (!s?.x.categories || !s.y.categories || !m?.columns || !m.lines) return {cells,byRow};
+  const xs=new Map(s.x.categories.map((k,i)=>[k,s.x.center(i)]));
+  const ys=new Map(s.y.categories.map((k,i)=>[k,s.y.center(i)]));
+  const width=s.x.width,height=s.y.width;
+  const reach=Math.max(s.x.step-width,s.y.step-height,0)+1;
+  if (width>0 && height>0) for (let i=0;i<m.columns.length;i++) {
+    const x=xs.get(m.columns[i]),y=ys.get(m.lines[i]),rgba=shades?.[i];
+    if (x==null || y==null || (m.ramp && !Number.isFinite(rgba))) continue;
+    const color=Number.isFinite(rgba)?"#"+(rgba>>>0).toString(16).padStart(8,"0"):undefined;
+    cells.push(byRow[i]={i,x,y,color,dark:rgba>=4294967296});
+  }
+  return {cells,byRow,width,height,reach};
+}
+export function Cell(props) {
+  const mark=add("cell",props,(p,q,rows)=>{
+    const scale=p.props.colorScale,ramp=scale!=null && scale.type!=="ordinal";
+    return {columns:texts(rows,q.x),lines:texts(rows,q.y),scale,ramp,
+      levels:ramp?column(rows,q.value):null,colors:ramp?null:colors(p,q,rows)};
+  });
+  const opacity=rowOpacity(mark);
+  const shades=computed(()=>{
+    const m=mark.data();
+    if (m.ramp) {
+      if (!m.levels) return;
+      let domain;
+      if (!m.scale.domain) for (const other of mark.p.marks()) {
+        if (other.kind==="cell") domain=extent(domain,other.data().levels);
+      }
+      return shadePositions(m.scale,m.levels,domain);
+    }
+    if (!m.colors?.length) return;
+    const colors=Float64Array.from(m.colors,packed);
+    plotShades(colors.buffer,null);
+    return colors;
+  });
+  const geometry=computed(()=>cellGeometry(mark.p.layout(),mark.data(),shades()));
+  mark.hit=(s,x,y)=>{
+    const {cells,width,height,reach}=geometry();
+    let best=Infinity,result=null;
+    for (const v of cells) {
+      const dx=Math.max(0,Math.abs(v.x-x)-width/2),dy=Math.max(0,Math.abs(v.y-y)-height/2);
+      const d=dx*dx+dy*dy;
+      if (d===0) return v.i;
+      if (d<best && d<=reach*reach) {best=d;result=v.i;}
+    }
+    return result;
+  };
+  mark.grid=(...args)=>gridStep(geometry(),...args);
+  mark.center=(_,i)=>{
+    const cell=geometry().byRow[i];
+    return cell && [cell.x,cell.y];
+  };
+  const drawing=canvas(mark,(ctx,m,s)=>{
+    const style=paintOf(mark),{cells,width,height}=geometry();
+    for (const v of cells) {
+      if (opacity) ctx.globalAlpha=opacity(v.i);
+      ctx.beginPath();
+      rounded(ctx,v.x-width/2,v.y-height/2,width,height,props.cornerRadii);
+      fill(ctx,style,v.color);
+      stroke(ctx,style,v.color,"none");
+    }
+  });
+  const group=labels(mark,drawing,(_,mark,names)=>geometry().cells.filter(v=>names[v.i]).map(v=>({
+    ...v,label:names[v.i],opacity:opacity?.(v.i)
+  })));
+  if (!("hoverCellClass" in props || "hoverCellStyle" in props)) return group;
+  const box=layer();
+  insert(box,group);
+  cond(box,()=>geometry().byRow[mark.p.hover()],()=>{
+    const el=createView();
+    bindProp(el,"class",()=>props.hoverCellClass);
+    bindProp(el,"style",()=>{
+      const {byRow,width,height}=geometry(),v=byRow[mark.p.hover()];
+      if (!v) return {display:"none"};
+      return {...anchor,width,height,left:v.x-width/2,top:v.y-height/2,...flattenStyle(props.hoverCellStyle)};
+    });
+    return el;
+  });
+  return box;
 }

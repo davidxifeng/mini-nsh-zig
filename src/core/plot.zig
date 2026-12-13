@@ -221,3 +221,34 @@ test "plot sector corners are tangent, gaps keep width and a sliver collapses" {
     p.end = 0.1;
     try std.testing.expectEqual(0, sector(p, 0.2, 2, &out));
 }
+
+// Replace each normalized ramp coordinate with its exact 32-bit RGBA
+// plus a bit for light text. Without a ramp the input is already RGBA.
+pub fn shades(values: []f64, stops: []const u32) void {
+    const color = @import("color_space.zig");
+    const method = color.Method{ .space = .oklab };
+    for (values) |*value| {
+        if (!std.math.isFinite(value.*)) continue;
+        const rgba: u32 = if (stops.len == 0)
+            @intFromFloat(std.math.clamp(value.*, 0, 4294967295))
+        else blk: {
+            const at = std.math.clamp(value.*, 0, 1) * @as(f64, @floatFromInt(stops.len - 1));
+            const first: usize = @intFromFloat(at);
+            const t = at - @floor(at);
+            if (t == 0 or first + 1 == stops.len) break :blk stops[first];
+            break :blk method.mix(stops[first], stops[first + 1], 1 - t, 1);
+        };
+        const dark = color.lab(color.unpack(rgba))[0] < 0.65;
+        value.* = @as(f64, @floatFromInt(rgba)) + @as(f64, if (dark) 4294967296.0 else 0.0);
+    }
+}
+
+test "plot ramp keeps exact stops and uses OKLab lightness for contrasting labels" {
+    var levels = [_]f64{ -1, 0.5, 1, 2, std.math.nan(f64) };
+    shades(&levels, &.{ 0x000000ff, 0xffffffff });
+    try std.testing.expectEqual(4294967296.0 + 0xff, levels[0]);
+    try std.testing.expectEqual(4294967296.0 + 0x636363ff, levels[1]);
+    try std.testing.expectEqual(4294967295.0, levels[2]);
+    try std.testing.expectEqual(levels[2], levels[3]);
+    try std.testing.expect(std.math.isNan(levels[4]));
+}

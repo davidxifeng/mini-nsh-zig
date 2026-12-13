@@ -1561,7 +1561,17 @@ declare module "nsh/base/plot" {
   }
   export type Scale = LinearScale | BandScale | { type:"point"; reverse?:boolean };
   export interface OrdinalScale { type:"ordinal"; domain?:readonly string[]; range:readonly Color[]; unknown?:Color; }
-  export type ColorScale = OrdinalScale;
+  export interface SequentialScale {
+    type:"sequential"; domain?:readonly [number,number]; range:readonly Color[]; unknown?:Color;
+  }
+  export interface DivergingScale extends Omit<SequentialScale,"type"> { type:"diverging"; pivot?:number; }
+  export type ColorScale = OrdinalScale | SequentialScale | DivergingScale;
+  export interface CellProps<D = any> extends MarkProps {
+    x?:RowText<D>; y?:RowText<D>; value?:RowAccessor<D>; color?:RowText<D>;
+    label?:RowText<D>; labelClass?:string; labelStyle?:Style; hoverCellClass?:string; hoverCellStyle?:Style;
+    inactiveOpacity?:number; stagger?:number; cornerRadii?:CornerRadii;
+  }
+  export function Cell<D = any>(props:CellProps<D>):JSX.Element;
   export interface PlotMotion {
     appear?:TimingConfig; enter?:TimingConfig; exit?:TimingConfig; update?:TimingConfig;
     pointer?:Omit<SpringConfig,"toValue">;

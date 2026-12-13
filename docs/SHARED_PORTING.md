@@ -441,3 +441,7 @@ Following plot/{scale,axis,grid}.rs, Grid and PlotAxis share tick generation, au
 ### Rules and dots
 
 Rule records stems between projected values and their per-row bases. Dot resolves square-root radius scales, draws large bubbles first and picks the closest center within the edge tolerance, resolving ties by the topmost mark (plot/{rule,dot}.rs). Bar, Rule and Dot share animated row opacity without re-recording on pointer movement. PlotHover.tsx covers overlapping bubbles and sampled animation slots. The reduced Plot subject reached action 196 including both aligned and independent dual-axis scales.
+
+### Heatmaps
+
+Cell follows plot/{cell,scale,keys}.rs. Both band maps honor explicit category order and infer missing domains from registered cells. The native batch pass maps ramp coordinates through the shared OKLab conversion and returns RGBA and a contrast bit in the same buffer. Missing values with no unknown color have no cell. Keyboard navigation follows actual adjacent cells on screen while accessibility steps retain source order. PlotAxes.tsx tests a sparse grid, label contrast, a mid-ramp color and bound opacity. Zig tests cover exact endpoints, an intermediate shade and missing values.

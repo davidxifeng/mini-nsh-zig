@@ -617,6 +617,10 @@ const PathSink = struct {
     }
 };
 
+export fn nsh_plot_shades(values: [*]f64, n: usize, stops: ?[*]const u32, count: usize) void {
+    core.plot.shades(values[0..n], if (stops) |s| s[0..count] else &.{});
+}
+
 export fn nsh_plot_sector(params: *const [10]f64, samples: [*]core.plot.Outline, n: usize) u8 {
     return core.plot.sampleSector(params, samples[0..n]);
 }

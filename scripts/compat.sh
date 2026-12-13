@@ -1293,7 +1293,11 @@ run_case tests/compat/SizeLimits.tsx --viewport 800x400 \
 run_case tests/compat/PlotAxes.tsx --expect-drawing 'prices moveTo 50 86' --expect-drawing 'prices lineTo 150 18.5' \
   --expect-drawing 'grid moveTo 0 27.5' --expect-text 'price 10' --expect-text 'price 30' \
   --expect-text '−1,500' --expect-absent '−2,000' --expect-frame 'parent:parent:parent:text:"1,500" 0 -5 0 200' \
-  --press-id align --expect-absent 'price 30'
+  --press-id align --expect-absent 'price 30' --expect-absent Bblue --expect-drawing 'squares fillStyle #636363ff' \
+  --expect-style 'text:"Ablue" color #ffffffff' --expect-style 'text:"Ared" color #000000ff' \
+  --focus-id map --key home --expect-text 'Selected 1' --key right --expect-text 'Selected 0' \
+  --key down --expect-text 'Selected 0' --key left --key down --expect-text 'Selected 2' \
+  --expect-animated 'parent:text:"Bred" opacity 0.2' --key escape --expect-text 'Selected null'
 run_case tests/compat/PlotHover.tsx --expect-prop 'graph role image' --focus-id graph \
   --key home --key left --key right --key end --key escape --expect-text '0103-' \
   --view-event $'graph\tonMouseMove\t{"position":{"x":125,"y":15}}' --expect-text 'Index 0' \

@@ -327,6 +327,20 @@ static JSValue canvas_render(JSContext *ctx,JSValue self,int argc,JSValue *argv)
 // A series crosses the VM in one interleaved typed array. The native
 // sink writes to this recorder and cannot execute script during the borrow.
 extern bool nsh_plot_trace(const float *,size_t,uint32_t,bool,float,void *,bool (*)(void *,uint8_t,const float *));
+extern void nsh_plot_shades(double *,size_t,const uint32_t *,size_t);
+static JSValue js_plot_shades(JSContext *ctx,JSValue self,int argc,JSValue *argv) {
+    size_t n,m=0;
+    uint8_t *values=JS_GetArrayBuffer(ctx,&n,argv[0]);
+    if (!values) return JS_EXCEPTION;
+    uint8_t *stops=NULL;
+    if (!JS_IsNull(argv[1]) && !(stops=JS_GetArrayBuffer(ctx,&m,argv[1]))) return JS_EXCEPTION;
+    if (stops==values || (uintptr_t)values%_Alignof(double) || (uintptr_t)stops%_Alignof(uint32_t)
+        || n%sizeof(double) || m%sizeof(uint32_t))
+        return JS_ThrowRangeError(ctx,"invalid plot colors");
+    nsh_plot_shades((double *)values,n/sizeof(double),(const uint32_t *)stops,m/sizeof(uint32_t));
+    return JS_UNDEFINED;
+}
+
 extern uint8_t nsh_plot_sector(const double *,float *,size_t);
 static JSValue js_plot_sector(JSContext *ctx,JSValue self,int argc,JSValue *argv) {
     size_t src,dst;
