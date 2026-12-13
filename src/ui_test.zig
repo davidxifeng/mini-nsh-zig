@@ -1355,6 +1355,15 @@ pub const Plan = struct {
                     continue;
                 }
                 const name, const value = std.mem.cut(u8, check, " ") orelse return error.InvalidPropCheck;
+                if (eng.core.getNode(id).?.tag == .editor and (std.mem.eql(u8, name, "multiline") or std.mem.eql(u8, name, "caret"))) {
+                    const expected = if (std.mem.eql(u8, value, "true")) true else if (std.mem.eql(u8, value, "false")) false else return error.InvalidPropCheck;
+                    const pass = if (std.mem.eql(u8, name, "caret"))
+                        try editorCommand(eng, native, id, .{ .caret = expected })
+                    else
+                        try editorCommand(eng, native, id, .{ .multiline = expected });
+                    if (!pass) return error.PropMismatch;
+                    continue;
+                }
                 if (std.mem.eql(u8, name, "webview")) {
                     const grant = std.StaticStringMap(u8).initComptime(.{ .{ "denied", 0 }, .{ "view", 1 }, .{ "input", 3 } }).get(value) orelse return error.InvalidPropCheck;
                     if (!surface.testWebView(id, grant)) return error.PropMismatch;

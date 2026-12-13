@@ -421,7 +421,7 @@ export function Editor(props) {
   effect(() => {
     if (completion && (!props.completion || props.readOnly || props.disabled)) completion.close();
     const parts = {};
-    for (const k of ["gutter","lineNumber","activeLineNumber","activeLine","indentGuide","foldMarker","foldPlaceholder","definitionLink"]) {
+    for (const k of ["gutter","lineNumber","activeLineNumber","activeLine","indentGuide","foldMarker","foldPlaceholder","definitionLink","whitespace","caret"]) {
       const name = props.classes?.[k], style = props.styles?.[k];
       if (name || style) parts[k] = {...(name ? editorStyle(name) : null),...style};
     }
@@ -434,6 +434,7 @@ export function Editor(props) {
       pairs:language.rule !== "diff" && props.autoClose !== false,
       closerIndent:language.rule !== "diff" && editing.autoIndent,quotes:language.quotes,word:language.word,
       folding:props.folding !== false,
+      whitespaces:!!props.showWhitespaces,
       numbers:props.lineNumbers !== false, guides:props.indentGuides !== false, highlightRow:props.activeLine !== false, parts, tab,
       hasBlocks:"blocks" in props,rich:!!adapter,metrics:!!(props.minRows || props.maxRows || props.onScroll || "blocks" in props),
       size: props.fontSize || 14, lineHeight:lineHeight(), family:props.fontFamily || "",

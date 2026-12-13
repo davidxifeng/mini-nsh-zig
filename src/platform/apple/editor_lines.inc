@@ -128,3 +128,48 @@
         [s drawAtPoint:NSMakePoint(g.bounds.size.width-size.width-7-(self.folding ? 18 : 0),y+floor((line.size.height-size.height)/2)) withAttributes:attrs];
     }];
 }
+
+// Enumerate the laid out portion only. Tabs occupy the width TextKit
+// assigned at this stop. Never insert the display glyphs into storage.
+- (BOOL)visitWhitespace:(NSRect)area block:(BOOL (^)(NSString *,NSRect))visit {
+    if (NSIsEmptyRect(area) || !self.string.length) return NO;
+    NSLayoutManager *lm=self.layoutManager;
+    NSPoint origin=self.textContainerOrigin;
+    NSRect local=NSOffsetRect(area,-origin.x,-origin.y);
+    NSRange glyphs=[lm glyphRangeForBoundingRect:local inTextContainer:self.textContainer];
+    NSString *text=self.string;
+    NSRange marked=self.markedRange;
+    for (NSUInteger g=glyphs.location;g<NSMaxRange(glyphs);) {
+        NSRange row;
+        NSRect line=[lm lineFragmentRectForGlyphAtIndex:g effectiveRange:&row];
+        NSUInteger end=MIN(NSMaxRange(row),NSMaxRange(glyphs));
+        if (!NSIntersectsRect(local,line) || [self hiddenAt:[lm characterIndexForGlyphAtIndex:g]]) {
+            g=end;
+            continue;
+        }
+        while (g<end) {
+            NSUInteger first=g, at=[lm characterIndexForGlyphAtIndex:g++];
+            unichar c=[text characterAtIndex:at];
+            if ((c!=' ' && c!='\t') || NSLocationInRange(at,marked)) continue;
+            if (c==' ') while (g<end) {
+                NSUInteger next=[lm characterIndexForGlyphAtIndex:g];
+                if ([text characterAtIndex:next]!=' ' || NSLocationInRange(next,marked)) break;
+                ++g;
+            }
+            NSRange run=NSMakeRange(first,g-first);
+            NSRect box=[lm boundingRectForGlyphRange:run inTextContainer:self.textContainer];
+            if (!NSIntersectsRect(box,local)) continue;
+            NSString *mark=c=='\t' ? @"→" : [@"" stringByPaddingToLength:run.length withString:@"·" startingAtIndex:0];
+            if (visit(mark,NSOffsetRect(box,origin.x,origin.y))) return YES;
+        }
+    }
+    return NO;
+}
+- (void)drawWhitespaces:(NSRect)dirty {
+    NSColor *ink=editor_color(self.parts[@"whitespace"][@"color"]) ?: [NSColor.secondaryLabelColor colorWithAlphaComponent:.6];
+    NSDictionary *attrs=@{NSFontAttributeName:self.baseAttributes[NSFontAttributeName],NSForegroundColorAttributeName:ink};
+    [self visitWhitespace:NSIntersectionRect(self.visibleRect,dirty) block:^BOOL(NSString *mark,NSRect rect) {
+        [mark drawWithRect:rect options:0 attributes:attrs];
+        return NO;
+    }];
+}

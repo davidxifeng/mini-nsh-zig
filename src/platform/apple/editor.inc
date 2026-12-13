@@ -16,7 +16,7 @@ extern bool nsh_lines_edit(NshLines *,NSUInteger,NSUInteger,const unichar *,NSUI
 @property(nonatomic,weak) NshHostView *host;
 @property(nonatomic) NshLines *lines;
 @property(nonatomic,strong) NshGutter *gutter;
-@property(nonatomic) BOOL numbers, guides, highlightRow;
+@property(nonatomic) BOOL numbers, guides, highlightRow, whitespaces;
 @property(nonatomic) NSUInteger tabSize;
 @property(nonatomic) BOOL pairs, closerIndent, pasting;
 @property(nonatomic) uint8_t quotes;
@@ -471,18 +471,36 @@ static NSRange editor_range(NSArray *pair, NSUInteger length) {
     }
     return [super performKeyEquivalent:event];
 }
+// Keep AppKit's blink timer and IME insertion point. Code editor carets
+// use the same two-point geometry for every selection.
+- (BOOL)nativeCaret { return self.richGeometry || self.hasMarkedText; }
+- (NSColor *)caretInk {
+    return editor_color(self.parts[@"caret"][@"backgroundColor"]) ?: self.insertionPointColor;
+}
+- (NSRect)editorCaret:(NSRect)r {
+    r.origin.x=MAX(0,r.origin.x-1);
+    r.size.width=2;
+    return r;
+}
+- (void)drawInsertionPointInRect:(NSRect)rect color:(NSColor *)color turnedOn:(BOOL)on {
+    if (!self.nativeCaret) {
+        rect=[self editorCaret:rect];
+        if (on) color=self.caretInk;
+    }
+    [super drawInsertionPointInRect:rect color:color turnedOn:on];
+}
 - (void)drawRect:(NSRect)dirty {
     [self drawRowBackgrounds:dirty];
     [self drawDefinition];
     [super drawRect:dirty];
+    if (self.whitespaces) [self drawWhitespaces:dirty];
     [self drawBadges:dirty];
     if (self.caretRanges && self.window.firstResponder == self) {
-        [self.insertionPointColor setFill];
+        [self.caretInk setFill];
         for (NSValue *v in self.caretRanges) {
             NSRange r = v.rangeValue;
             if (r.length || NSEqualRanges(r,self.selectedRange) || r.location > self.string.length) continue;
-            NSRect caret = [self caretRect:r.location];
-            caret.size.width = 1;
+            NSRect caret = [self editorCaret:[self caretRect:r.location]];
             if (NSIntersectsRect(dirty,caret)) NSRectFill(caret);
         }
     }
@@ -746,6 +764,7 @@ static NSRange editor_range(NSArray *pair, NSUInteger length) {
     typesetter.baseline = [self.layoutManager defaultBaselineOffsetForFont:font]+typesetter.rowHeight-natural;
     self.folding = [spec[@"folding"] boolValue];
     if (!self.folding && self.hiddenRows.count) [self showFolds:@[]];
+    self.whitespaces = [spec[@"whitespaces"] boolValue];
     self.numbers = [spec[@"numbers"] boolValue];
     self.guides = [spec[@"guides"] boolValue];
     self.highlightRow = [spec[@"highlightRow"] boolValue];
@@ -1142,6 +1161,11 @@ static BOOL editor_part(NshEditor *v,NSString *text,BOOL tap) {
         }
     }
     if (!tap && [v.ghost isEqual:text]) return YES;
+    if (!tap && v.whitespaces && ([text isEqual:@"→"] || [text hasPrefix:@"·"])) {
+        return [v visitWhitespace:v.interactionRect block:^BOOL(NSString *mark, NSRect rect) {
+            return [mark isEqual:text];
+        }];
+    }
     if (!tap && v.hasBadges) {
         __block BOOL found=NO;
         [v.textStorage enumerateAttribute:@"NshBadge" inRange:NSMakeRange(0,v.string.length) options:0
@@ -1198,6 +1222,8 @@ bool macos_test_editor(NshMacSurface *s, uint32_t node_id, const char *bytes, si
         }
         return !s->window.isKeyWindow;
     }
+    if (cmd.count==1 && cmd[@"multiline"]) return [cmd[@"multiline"] isEqual:@(v.textContainer.maximumNumberOfLines != 1)];
+    if (cmd.count==1 && cmd[@"caret"]) return [cmd[@"caret"] isEqual:@(v.nativeCaret)];
     if (cmd.count==1 && [cmd[@"rowEvent"] isKindOfClass:NSArray.class]) {
         NSArray *spec=cmd[@"rowEvent"];
         if (spec.count!=5 || ![spec[0] isKindOfClass:NSString.class] || ![spec[1] isKindOfClass:NSString.class] ||

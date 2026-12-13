@@ -501,3 +501,7 @@ editor/display.rs anchors room to logical lines and editor/view.rs owns a keyed,
 ### Editor pointer and completion
 
 Follow editor/controller.rs::context_menu. Map the hit in the document to a UTF-16 position and convert the point to the root for the popup. AppKit keeps its default menu when no callback is provided. On macOS a pointer event omits the optional touch selection. The offscreen driver routes row events to the same native handlers and lets the hover timer run. Use the editor's own viewport for offscreen row targeting and retain ancestor clipping for live windows. EditorHover.tsx checks the coordinates and payload. A reduced base-editor script passed 106 steps including diagnostics, hover cancellation, keyboard definition requests, context menus and completion filtering.
+
+### Editor carets and visible whitespace
+
+Follow editor/view.rs::carets and editor/state.rs::whitespace_marks. Use the editor's two-point caret geometry and color with AppKit blink timing, retaining native insertion handling while composing. Query the text container's line limit and insertion mode in replay. Paint space runs and tabs only in the dirty visible area, skipping marked and folded text, without changing selection offsets. The local EditorLines toggle passed both loaders. The upstream editor script now reaches step 51 (gutter geometry).

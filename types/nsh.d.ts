@@ -2024,7 +2024,7 @@ declare module "nsh/base" {
     focus(): void;
   }
   export type EditorStyles = Partial<Record<"content" | "unnecessaryText" | "deprecatedText" | "gutter" |
-    "definitionLink" | "foldMarker" | "foldPlaceholder" | "lineNumber" | "activeLineNumber" | "activeLine" | "indentGuide", import("nsh").TextStyle>>;
+    "whitespace" | "caret" | "definitionLink" | "foldMarker" | "foldPlaceholder" | "lineNumber" | "activeLineNumber" | "activeLine" | "indentGuide", import("nsh").TextStyle>>;
   export type EditorClasses = Partial<Record<keyof EditorStyles,string>>;
   export type EditorBlockPlacement = "above" | "below";
   export interface EditorBlock {
@@ -2071,6 +2071,7 @@ declare module "nsh/base" {
     folding?: boolean;
     foldRanges?: EditorFoldRange[] | null;
     onFoldChange?: (event: {folds: EditorFoldRange[]}) => void;
+    showWhitespaces?: boolean;
     indentGuides?: boolean;
     activeLine?: boolean;
     autoClose?: boolean;

@@ -409,11 +409,12 @@ run_case tests/compat/EditorBlocks.tsx --editor 'doc {"batchRows":6}' --expect-t
   --press-id move --expect-no-id top --expect-text 'bottom 2' --expect-frame 'parent:bottom 0 20 240 20' \
   --press-id unmount --expect-no-id bottom --expect-text '160/260'
 run_case tests/compat/EditorLines.tsx --viewport 340x300 \
+  --expect-prop 'lines multiline true' --expect-prop 'lines caret false' --await-shown '80 →' --await-shown '80 ··' \
   --editor 'lines {"lines":[1,2,3,4,5,6],"guides":[0,1,1,2,0,0],"activeLines":[1]}' \
   --editor 'wrap {"lines":[1,2],"guides":[1,0]}' --editor 'lines {"select":[3,3],"mark":"字\n"}' \
   --editor 'lines {"lines":[1,2,3,4,5,6,7],"activeLines":[3]}' --editor 'lines {"insert":"文"}' \
   --editor 'lines {"lines":[1,2,3,4,5,6],"activeLines":[2]}' --press-id toggle \
-  --editor 'lines {"lines":[],"activeLines":[]}' --editor 'lines {"select":[0,3],"insert":""}' \
+  --await-gone '80 →' --editor 'lines {"lines":[],"activeLines":[]}' --editor 'lines {"select":[0,3],"insert":""}' \
   --press-id toggle --editor 'lines {"lines":[1,2,3,4,5]}'
 run_case tests/compat/EditorFolds.tsx --viewport 340x260 \
   --await-shown '50 x' --await-gone '50 if' --editor 'code {"select":[19,19]}' --press-id fold --await-gone '50     x' --expect-text 'folds 1-6 2-5' \
