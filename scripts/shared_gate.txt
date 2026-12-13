@@ -1,5 +1,8 @@
 base/base-alert-dialog
 base/base-button
+base/base-calendar
+base/base-calendar-parts
+base/base-calendar-years
 base/base-data-table
 base/base-data-table-activate
 base/base-data-table-fit-grow

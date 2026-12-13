@@ -118,3 +118,290 @@ export function TimeField(props) {
   timeSegments(node,props);
   return node;
 }
+
+// Civil months use year * 12 + month - 1. Keep a keyed owner per
+// displayed month so navigating retains overlapping pages and their slots.
+import { monthDates } from "nsh:rt";
+const dateLabel = (y,m,d)=>String(y).padStart(4,"0")+"-"+padTime(m)+"-"+padTime(d);
+const monthIndex = date=>Number(date.slice(0,4))*12+Number(date.slice(5,7))-1;
+const firstDate = value=>Array.isArray(value)?value[0]:value;
+function dateOnly(value) {
+  if (typeof value!=="string" || !/^\d{4}-\d{2}-\d{2}(?:T|$)/.test(value)) return null;
+  const date=value.slice(0,10), stamp=Date.parse(date+"T00:00:00Z");
+  return Number.isFinite(stamp) && new Date(stamp).toISOString().slice(0,10)===date && monthIndex(date)>=12 ? date : null;
+}
+function dateValue(value,range) {
+  if (!range) return dateOnly(firstDate(value));
+  return [dateOnly(firstDate(value)),dateOnly(Array.isArray(value)?value[1]:null)];
+}
+function isDateDisabled(rule,date,weekday) {
+  if (!rule) return false;
+  if (Array.isArray(rule)) return rule.includes(weekday);
+  if (typeof rule==="function") return !!rule(date);
+  if ("from" in rule || "to" in rule) return (!rule.from||date>=rule.from) && (!rule.to||date<=rule.to);
+  return !!((rule.before&&date<rule.before)||(rule.after&&date>rule.after));
+}
+function dateSpan(date,start,end) {
+  return (date===start?1:0)|(date===end?2:0)|(start<date&&date<end?4:0);
+}
+function dateEntry(kind,value,year=0,month=0) {
+  return {kind,value,year,month,today:false,outside:false};
+}
+function datePart(parent,props,key,style) {
+  return part(parent,()=>props[key+"Class"],()=>({...style,...props[key+"Style"]}));
+}
+function dateGrid(node,props,initial,change) {
+  const now=new Date(), today=dateLabel(now.getFullYear(),now.getMonth()+1,now.getDate());
+  const shown=signal(dateValue(initial,props.range)), reach=signal(null);
+  const page=signal(monthIndex(firstDate(shown())||dateOnly(props.defaultMonth)||today));
+  const mode=signal("day"), yearPage=signal(0);
+  const months=computed(()=>Math.max(1,Math.trunc(props.numberOfMonths)||1));
+  const years=computed(()=>props.yearRange??[now.getFullYear()-50,now.getFullYear()+50]);
+  const firstDay=computed(()=>((Math.trunc(props.firstDayOfWeek)||0)%7+7)%7);
+  const focus=signal(null), cursor=signal(null), cells=new Map();
+  // Ask a pure matcher only once for a date, even where adjacent
+  // pages overlap. Ignore a queued batch after disposal or replacement.
+  const matcher=computed(()=>({rule:props.disabledMatcher,answers:new Map(),pending:new Set(),revision:signal(0)}));
+  let live=true;
+  cleanup(()=>{live=false;});
+  function blocked(date,weekday) {
+    const request=matcher();
+    const {rule,answers,pending,revision}=request;
+    if (typeof rule!=="function") return isDateDisabled(rule,date,weekday);
+    if (answers.has(date)) return answers.get(date);
+    revision();
+    if (!pending.size) queueMicrotask(()=>{
+      if (!live || untracked(matcher)!==request) return;
+      for (const day of pending) answers.set(day,!!rule(day));
+      pending.clear();
+      revision.update(v=>v+1);
+    });
+    pending.add(date);
+    return false;
+  }
+  const dates=new Uint32Array(42);
+  const rows={flexDirection:"row"};
+  const state=()=>{
+    const val=shown();
+    return Array.isArray(val)?val:[val,null];
+  };
+  function show(value) {
+    const start=firstDate(value);
+    batch(()=>{
+      reach.set(null);
+      shown.set(value);
+      if (start) page.set(monthIndex(start));
+    });
+  }
+  effect(()=>{
+    const value=props.value, range=props.range;
+    if (value!==undefined) show(dateValue(value,range));
+  });
+  function select(date) {
+    const [start,end]=state();
+    const half=props.range && (!start || !!end || date<start);
+    const next=props.range?(half?[date,null]:[start,date]):date;
+    batch(()=>{show(next);change(next,half);});
+  }
+  function move(dir) {
+    reach.set(null);
+    if (mode()==="year") yearPage.update(p=>p+20*dir);
+    else if (mode()==="day") page.update(p=>Math.min(120000-months(),Math.max(12,p+dir)));
+  }
+  function toggle(next) {
+    if (mode()===next) mode.set("day");
+    else {
+      const [from,to]=years();
+      const year=Math.max(from,Math.min(to-1,Math.floor(page()/12)));
+      yearPage.set(from+Math.floor((year-from)/20)*20);
+      mode.set(next);
+    }
+  }
+  function item(parent,entry,label,press,selected,disabled,column=false) {
+    const box=createView();
+    if ("itemClass" in props) bindProp(box,"class",()=>props.itemClass);
+    if (column || "itemStyle" in props) bindProp(box,"style",()=>column?
+      {...props.itemStyle,flex:1,minWidth:0}:props.itemStyle);
+    prop(box,"role",press?"button":entry.kind==="weekday"?"columnheader":"header");
+    if (typeof label==="function") bindProp(box,"accessibilityLabel",label);
+    else prop(box,"accessibilityLabel",label);
+    if (disabled) bindProp(box,"disabled",disabled);
+    if (selected || disabled) {
+      const flags=computed(()=>(selected?.()?1:0)|(disabled?.()?2:0));
+      bindProp(box,"accessibilityState",()=>{
+        const v=flags();
+        return {...(v&1?{selected:true}:{}),...(v&2?{disabled:true}:{})};
+      });
+    }
+    if (press) prop(box,"onPress",()=>{if (!disabled?.()) press();});
+    content(box,props.renderItem?props.renderItem(entry):String(typeof label==="function"?label():entry.value));
+    if (parent) insert(parent,box);
+    return box;
+  }
+
+  const head=datePart(node,props,"header",rows);
+  function arrow(previous) {
+    const key=previous?"previous":"next";
+    item(head,dateEntry(key,0),()=>props[key+"AccessibilityLabel"]??(previous?"‹":"›"),
+      ()=>move(previous?-1:1),null,()=>mode()==="month"||mode()==="year"&&
+        (previous?yearPage()<=years()[0]:yearPage()+20>=years()[1]));
+  }
+  arrow(true);
+  each(head,()=>Array.from({length:months()},(_,i)=>page()+i),p=>months()>1?-p:p,p=>{
+    const year=Math.floor(p/12), month=p%12+1;
+    const multi=months()>1;
+    const title=createView();
+    prop(title,"style",{flexDirection:"row",flex:1,justifyContent:"center"});
+    item(title,dateEntry("monthToggle",month,year,month),String(month),multi?null:()=>toggle("month"),()=>mode()==="month");
+    if (!multi) item(title,dateEntry("yearToggle",year,year),String(year),()=>toggle("year"),()=>mode()==="year");
+    return title;
+  });
+  arrow(false);
+  const body=datePart(node,props,"body",rows);
+  function dayCell(row,month,year,code,weekday) {
+    const m=Math.floor(code/100)%100, d=code%100;
+    const date=dateLabel(Math.floor(code/10000),m,d);
+    const entry={...dateEntry("day",d,year,month),date,today:date===today,outside:month!==m};
+    const disabled=computed(()=>blocked(date,weekday));
+    // Bits 0..7 match the core data mask. The high bit here is an
+    // independent selection bit: a preview is never an AX selection.
+    const marks=computed(()=>{
+      const value=shown(), start=firstDate(value), end=Array.isArray(value)?value[1]:null;
+      let flags=(entry.today?64:0)|(entry.outside?128:0);
+      if (!start) return flags;
+      if (end) flags|=dateSpan(date,start,end);
+      else if (Array.isArray(value)) {
+        const hover=reach();
+        if (hover && hover>=start) flags|=dateSpan(date,start,hover)<<3;
+      }
+      if (date===start || end && date>=start && date<=end) flags|=256;
+      return flags;
+    });
+    const cell=item(row,entry,date,()=>select(date),()=>!!(marks()&256),disabled,true);
+    bindProp(cell,"__dataFlags",()=>marks()&255);
+    const hover=()=>{if (!disabled() && reach.peek()!==date) reach.set(date);};
+    prop(cell,"onMouseMove",hover);
+    prop(cell,"onMouseLeave",()=>{if(reach.peek()===date) reach.set(null);});
+    if (entry.outside) { prop(cell,"focusable",false); return; }
+    const slot={cell,disabled};
+    cells.set(date,slot);
+    cleanup(()=>{if (cells.get(date)===slot) cells.delete(date);});
+    bindProp(cell,"focusable",()=>date===stop() && !disabled());
+    prop(cell,"onFocus",()=>{focus.set(date);cursor.set(date);hover();});
+    prop(cell,"onBlur",()=>{if (focus.peek()===date) focus.set(null);});
+  }
+  const revision=signal(0);
+  const stop=computed(()=>{
+    revision();
+    const enabled=d=>cells.has(d)&&!cells.get(d).disabled();
+    const start=firstDate(shown());
+    for(const d of [cursor(),start,today]) if(enabled(d)) return d;
+    let first=null;
+    for(const [d,cell] of cells) if((first==null||d<first)&&!cell.disabled()) first=d;
+    return first;
+  });
+  function drawMonth(p,first) {
+    const year=Math.floor(p/12), month=p%12+1;
+    const panel=createView();
+    bindProp(panel,"class",()=>props.monthClass);
+    bindProp(panel,"style",()=>({flex:1,...props.monthStyle}));
+    const weekdays=datePart(panel,props,"row",rows);
+    for (let i=0;i<7;i++) {
+      const day=(first+i)%7;
+      item(weekdays,dateEntry("weekday",day),String(day),null,null,null,true);
+    }
+    const count=monthDates(p,first,dates.buffer);
+    for (let i=0;i<count;i+=7) {
+      const week=datePart(panel,props,"row",rows);
+      for (let j=0;j<7;j++) dayCell(week,month,year,dates[i+j],(first+j)%7);
+    }
+    revision.update(n=>n+1);
+    return panel;
+  }
+  each(body,()=>{
+    if(mode()==="day") return Array.from({length:months()},(_,i)=>(page()+i)*7+firstDay());
+    return [mode()==="month"?-1:-(yearPage()+2)];
+  },key=>key,key=>{
+    if (key>=0) return drawMonth(Math.floor(key/7),key%7);
+    const panel=createView();
+    prop(panel,"style",{flex:1});
+    const byMonth=key===-1, year=Math.floor(page()/12);
+    const start=byMonth?1:yearPage(), end=byMonth?13:Math.min(start+20,years()[1]);
+    let row;
+    for(let n=start;n<end;n++) {
+      if ((n-start)%(byMonth?3:5)===0) row=datePart(panel,props,"row",rows);
+      const entry=byMonth?dateEntry("month",n,year,n):dateEntry("year",n,n);
+      item(row,entry,String(n),()=>{
+        page.set(byMonth?year*12+n-1:n*12+page()%12);
+        mode.set("day");
+      },()=>byMonth?n===page()%12+1:n===Math.floor(page()/12),null,true);
+    }
+    return panel;
+  });
+  const pendingFocus=signal(null);
+  effect(()=>{
+    const key=pendingFocus();
+    if(!key) return;
+    revision();
+    const next=cells.get(key);
+    if (next) {
+      pendingFocus.set(null);
+      if (!next.disabled()) prop(next.cell,"__focus",true);
+    }
+  });
+  function step(days,months=0) {
+    const original=days;
+    const current=focus.peek();
+    if (!current) return;
+    const d=new Date(current+"T00:00:00Z");
+    let skip=days;
+    if(months) {
+      const day=d.getUTCDate();
+      d.setUTCMonth(d.getUTCMonth()+months+1,0);
+      d.setUTCDate(Math.min(day,d.getUTCDate()));
+      skip=Math.sign(months);
+    } else {
+      if(days==="home" || days==="end") {
+        const back=(d.getUTCDay()+7-firstDay())%7;
+        skip=days==="home"?1:-1;
+        days=skip===1?-back:6-back;
+      }
+      d.setUTCDate(d.getUTCDate()+days);
+    }
+    for(let i=0;i<=366;i+=Math.abs(skip)) {
+      if(d.getUTCFullYear()<=0 || d.getUTCFullYear()>9999) return;
+      const date=d.toISOString().slice(0,10);
+      if (date===current) return;
+      const request=matcher();
+      const disabled=blocked(date,d.getUTCDay());
+      if (request.pending.has(date)) {
+        queueMicrotask(()=>{
+          if (live && focus.peek()===current && request===untracked(matcher) && request.answers.has(date))
+            step(original,months);
+        });
+        return;
+      }
+      if(!disabled) {
+        batch(()=>{
+          cursor.set(date);
+          if(!cells.has(date)) page.set(monthIndex(date));
+          pendingFocus.set(date);
+        });
+        return;
+      }
+      d.setUTCDate(d.getUTCDate()+skip);
+    }
+  }
+  cond(node,()=>!!focus(),()=>{
+    keymap.bind({left:()=>step(-1),right:()=>step(1),up:()=>step(-7),down:()=>step(7),
+      home:()=>step("home"),end:()=>step("end"),pageup:()=>step(0,-1),pagedown:()=>step(0,1),
+      "shift+pageup":()=>step(0,-12),"shift+pagedown":()=>step(0,12)},
+      {when:"notEditing",repeat:true});
+  },null,true);
+}
+export function Calendar(props) {
+  const node=root(props);
+  dateGrid(node,props,props.value===undefined?props.defaultValue:props.value,
+    (value,half)=>(half?props.onChangeStart:props.onChange)?.({value}));
+  return node;
+}

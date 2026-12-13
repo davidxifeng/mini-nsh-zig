@@ -1530,6 +1530,24 @@ declare module "nsh/base" {
     selectedStyle?: Style;
     children?: JSX.Element | string | readonly (JSX.Element | string)[];
   }
+  export type CalendarValue = string | [string | null, string | null] | null;
+  export type DateMatcher = readonly number[] | {before?:string|null; after?:string|null} |
+    {from?:string|null; to?:string|null} | ((date:string)=>boolean);
+  export type CalendarItemKind = "previous" | "monthToggle" | "yearToggle" | "next" | "weekday" | "day" | "month" | "year";
+  export interface CalendarEntry {
+    kind:CalendarItemKind; value:number; date?:string; year:number; month:number; today:boolean; outside:boolean;
+  }
+  export interface CalendarProps extends Omit<ControlProps, "onChange" | "children"> {
+    value?:CalendarValue; defaultValue?:CalendarValue; defaultMonth?:string; range?:boolean;
+    numberOfMonths?:number; firstDayOfWeek?:number; yearRange?:readonly [number,number];
+    disabledMatcher?:DateMatcher; previousAccessibilityLabel?:string; nextAccessibilityLabel?:string;
+    headerClass?:string; headerStyle?:Style; bodyClass?:string; bodyStyle?:Style;
+    monthClass?:string; monthStyle?:Style; rowClass?:string; rowStyle?:Style;
+    itemClass?:string; itemStyle?:Style; renderItem?:(entry:CalendarEntry)=>JSX.Element;
+    onChange?:(event:{value:CalendarValue})=>void;
+    onChangeStart?:(event:{value:CalendarValue})=>void;
+  }
+  export function Calendar(props: CalendarProps): JSX.Element;
   export type TimePrecision = "minute" | "second";
   export type HourCycle = "h12" | "h23";
   export type TimeSegment = "hour" | "minute" | "second" | "period";

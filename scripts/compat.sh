@@ -1368,6 +1368,10 @@ run_case tests/compat/ScrollbarTheme.tsx --viewport 320x320 --expect-frame 'labe
   --touch 'start 295 190' --touch end --expect-layer 'pages offsetY 800' \
   --press-id reset --expect-no-id label:Rail --press-id install --expect-frame 'label:Rail 290 0 10 200' \
   --touch 'start 295 100' --touch end --expect-layer 'pages offsetY 400'
+run_case tests/compat/CalendarKeys.tsx --viewport 390x440 --press-id read --expect-text 'draws 35 matches 35' \
+  --focus-id label:2026-10-30 --key right --expect-style 'label:2026-11-02 opacity 0.5' \
+  --key left --expect-style 'label:2026-10-30 opacity 0.5' \
+  --press-id label:2026-10-29 --press-id read --expect-text 'draws 105 matches 70'
 run_case tests/compat/DataTableWindow.tsx --viewport 390x440 --expect-accessibility 'large {"role":"AXTable"}' \
   --press-id read --expect-text '0/5/0/3/36/true' --expect-text '0:0' \
   --expect-frame 'parent:parent:parent:text:"0:0" 0 0 100000 20' \
