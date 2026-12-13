@@ -927,6 +927,12 @@ run_case tests/compat/Boundary.tsx \
   --press-id press --expect-text "outer caught Error: listener" --press-id retry-body --expect-text "outer caught body" \
   --expect-text "cleaned 3" --press-id retry --expect-text "inner attempt 4" --press-id effect --expect-text "outer caught 0" \
   --press-id retry --press-id escalate --press-id press --expect-text "outer caught Error: inner fallback" --expect-text "cleaned 5"
+run_case tests/compat/InputScrollbar.tsx --viewport 320x320 --expect-frame 'label:Notes 288 0 12 100' \
+  --expect-style 'label:Notes pointerEvents auto' --editor 'notes {"scroller":false}' \
+  --touch 'start 294 85' --touch end --editor 'notes {"scrollEdge":"bottom"}' \
+  --press-id reset --expect-no-id label:Notes --editor 'notes {"scroller":true}' \
+  --press-id install --touch 'start 294 10' --touch end --editor 'notes {"scrollEdge":"top"}' \
+  --press-id shrink --expect-style 'label:Notes pointerEvents none'
 run_case tests/compat/InputArea.tsx --editor 'notes {"multiline":true,"autoCorrect":false}' \
   --expect-text "single lines 1 sends 0" --editor 'notes {"insert":"A sentence that wraps in this box."}' \
   --expect-text "wrapped lines 1 sends 0" --press-id wide --expect-text "single lines 1 sends 0" \

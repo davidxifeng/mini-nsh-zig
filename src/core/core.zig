@@ -814,6 +814,13 @@ pub const Core = struct {
         state.view.y = y;
     }
 
+    pub fn onInputScrollSize(self: *Core, id: ops.NodeId, height: f32) void {
+        const node = self.getNodeMut(id) orelse return;
+        if (node.tag == .input and node.event_mask.input.multiline) {
+            node.last_scroll_content_size = .{ .w = (node.last_frame orelse return).w, .h = height };
+        }
+    }
+
     pub fn onScroll(self: *Core, id: ops.NodeId, offset_y: f32, viewport_h: f32) void {
         const node = self.getNodeMut(id) orelse return;
         _ = self.scroll_motions.swapRemove(id);
@@ -2031,6 +2038,10 @@ pub const Core = struct {
             },
             .scroll_to => |cmd| {
                 const node = self.getNodeMut(cmd.id) orelse return;
+                if (node.tag == .input and node.event_mask.input.multiline and cmd.target == .pixel) {
+                    try items.append(self.alloc, .{ .scroll_offset = .{ .id = cmd.id, .y = cmd.target.pixel } });
+                    return;
+                }
                 if (node.tag != .list and (node.tag != .scroll or cmd.target != .pixel)) return;
                 if (cmd.animated and !self.theme.reduce_motion) {
                     var motion = ScrollMotion.init(cmd.target, self.scrollTime());

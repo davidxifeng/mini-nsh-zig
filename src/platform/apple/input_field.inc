@@ -203,6 +203,13 @@ static BOOL test_input(NshHostView *host, NSDictionary *cmd) {
         id value = cmd[key];
         if ([key isEqual:@"multiline"]) {
             if (![value isEqual:@(v == host.inputArea)]) return NO;
+        } else if ([key isEqual:@"scrollEdge"]) {
+            NSClipView *clip = v.enclosingScrollView.contentView;
+            CGFloat last = NSHeight(v.frame) - NSHeight(clip.bounds);
+            if (v != host.inputArea || last <= 0 || !([value isEqual:@"bottom"] || [value isEqual:@"top"])) return NO;
+            if (fabs(NSMinY(clip.bounds) - ([value isEqual:@"bottom"] ? last : 0)) > 1) return NO;
+        } else if ([key isEqual:@"scroller"]) {
+            if (v != host.inputArea || ![value isEqual:@(v.enclosingScrollView.hasVerticalScroller)]) return NO;
         } else if ([key isEqual:@"autoCorrect"]) {
             if (![value isEqual:@(v.automaticSpellingCorrectionEnabled)]) return NO;
         } else if ([key isEqual:@"paste"]) {
@@ -225,17 +232,44 @@ static BOOL test_input(NshHostView *host, NSDictionary *cmd) {
     return YES;
 }
 
-// Only inputs with a size observer pay for explicit text measurement.
+extern void nsh_input_scroll(void *, uint32_t, float, float, float);
+
+static void report_input_scroll(NshHostView *v) {
+    if (!v.listenScroll || !v.surfacePtr || !v.inputArea) return;
+    NSClipView *clip = v.inputArea.enclosingScrollView.contentView;
+    CGFloat height = NSHeight(clip.bounds);
+    if (height <= 0) return;
+    CGFloat content = MAX(height, NSHeight(v.inputArea.frame));
+    CGFloat y = MIN(content-height, MAX(0, NSMinY(clip.bounds)));
+    if (v.lastReportedViewportH == height && v.lastReportedOffsetY == y &&
+        v.scrollContentSize.height == content) return;
+    v.lastReportedOffsetY = y;
+    v.lastReportedViewportH = height;
+    v.scrollContentSize = NSMakeSize(NSWidth(clip.bounds),content);
+    nsh_input_scroll(v.surfacePtr->userdata, v.nodeId, y, height, content);
+}
+
+@interface NshInputScroll : NshEditorScroll
+@end
+@implementation NshInputScroll
+- (void)reflectScrolledClipView:(NSClipView *)clip {
+    [super reflectScrolledClipView:clip];
+    NshFieldEditor *area = self.documentView;
+    if (area && area.host.inputArea == area) report_input_scroll(area.host);
+}
+@end
+
+// Size observers and themed multiline scrollbars share one text measurement.
 // Coalesce changes to font, value, mode and width within the mount batch.
 static void queue_input_layout(NshHostView *v) {
     NshMacSurface *s = v.surfacePtr;
-    if (!s || !(v.inputFlags & NshObserveSize)) return;
+    if (!s || (!(v.inputFlags & NshObserveSize) && !(v.listenScroll && v.inputArea))) return;
     if (!s->dirtyInputs) s->dirtyInputs = [NSMutableSet set];
     [s->dirtyInputs addObject:v];
 }
 
 static void report_input_size(NshHostView *v) {
-    if (!(v.inputFlags & NshObserveSize)) return;
+    if (!(v.inputFlags & NshObserveSize) && !(v.listenScroll && v.inputArea)) return;
     NshInputCell *cell = (NshInputCell *)v.textField.cell;
     NSTextView *area = v.inputArea;
     NSSize size;
@@ -243,6 +277,8 @@ static void report_input_size(NshHostView *v) {
         NSTextContainer *container = area.textContainer;
         NSLayoutManager *manager = area.layoutManager;
         [manager ensureLayoutForTextContainer:container];
+        report_input_scroll(v);
+        if (!(v.inputFlags & NshObserveSize)) return;
         NSRect used = [manager usedRectForTextContainer:container];
         CGFloat bottom = MAX(NSMaxY(used), NSMaxY(manager.extraLineFragmentRect));
         size = NSMakeSize(ceil(NSWidth(used)), ceil(MAX(bottom,[manager defaultLineHeightForFont:area.font])));
@@ -283,7 +319,7 @@ static void layout_input(NshHostView *v) {
 }
 
 static NSScrollView *new_input_area(NSRect bounds) {
-    NSScrollView *scroll = [[NshEditorScroll alloc] initWithFrame:bounds];
+    NSScrollView *scroll = [[NshInputScroll alloc] initWithFrame:bounds];
     scroll.drawsBackground = NO;
     scroll.borderType = NSNoBorder;
     scroll.automaticallyAdjustsContentInsets = NO;
@@ -339,7 +375,7 @@ static void configure_input_area(NshHostView *v) {
         area.delegate = v;
         field.hidden = YES;
         v.inputArea = area;
-        [v addSubview:scroll];
+        [v addSubview:scroll positioned:NSWindowBelow relativeTo:nil];
     } else if (!multi && v.inputArea) {
         field.stringValue = v.inputArea.string;
         field.accessibilityHelp = v.inputArea.accessibilityHelp;

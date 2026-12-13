@@ -2191,6 +2191,8 @@ void macos_view_set_events(
         v.textField.editable = !(input_flags & NshReadOnly);
         v.textField.selectable = YES;
         configure_input_area(v);
+        v.inputArea.enclosingScrollView.hasVerticalScroller = !(listen_scroll & 4);
+        if (!v.listenScroll || !v.inputArea) v.lastReportedViewportH = 0;
     }
     BOOL mayLoseFocus = v.access.focusable != access->focusable || v.access.state != access->state;
     apply_access(v,*access);
@@ -2256,6 +2258,11 @@ void macos_request_focus(NshMacSurface *surface, uint32_t node_id) {
 void macos_view_set_scroll_offset(NshMacSurface* surface, uint32_t node_id, float y) {
     if (!surface) return;
     NshHostView* v = surface->views[@(node_id)];
+    if (v.inputArea) {
+        CGFloat maxY = MAX(0, NSHeight(v.inputArea.frame) - NSHeight(v.inputArea.enclosingScrollView.contentView.bounds));
+        [v.inputArea scrollPoint:NSMakePoint(0, MIN(maxY, MAX(0,y)))];
+        return;
+    }
     if (!v.scrollContainer) return;
     if (v.scrollContainer->horizontal || v.scrollContainer->zoom.max > v.scrollContainer->zoom.min) {
         v.scrollContainer->zoom.y = y;

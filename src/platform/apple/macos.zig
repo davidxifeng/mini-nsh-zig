@@ -1265,6 +1265,14 @@ pub const MacosBackend = struct {
         if (self.engine_ptr) |eng| eng.postSurfaceEvent(self.generation, .frame);
     }
 
+    export fn nsh_input_scroll(userdata: ?*anyopaque, id: u32, y: f32, viewport: f32, content: f32) void {
+        const self: *MacosBackend = @ptrCast(@alignCast(userdata.?));
+        if (self.engine_ptr) |eng| {
+            eng.postSurfaceEvent(self.generation, .{ .scroll = .{ .id = id, .offset_y = y, .viewport_h = viewport, .content_height = content } });
+            if (self.offscreen) self.test_surface_events = true;
+        }
+    }
+
     fn onScrollCb(userdata: ?*anyopaque, node_id: u32, offset_y: f32, viewport_h: f32, x: f32, scale: f32) callconv(.c) void {
         const self: *MacosBackend = @ptrCast(@alignCast(userdata.?));
         if (self.engine_ptr) |eng| eng.postSurfaceEvent(self.generation, .{ .scroll = .{ .id = node_id, .offset_y = offset_y, .viewport_h = viewport_h, .offset_x = x, .scale = scale } });
