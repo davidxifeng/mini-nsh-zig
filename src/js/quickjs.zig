@@ -504,6 +504,29 @@ export fn nsh_page_slots(data: [*]u32, len: usize, page: u32, total: u32, visibl
     return @intCast(core.pagination.fill(data[0..len], page, total, visible) orelse return -1);
 }
 
+export fn nsh_emoji_count() usize {
+    return core.emoji.count();
+}
+
+export fn nsh_emoji_record(id: u32, len: *usize) ?[*]const u8 {
+    const text = core.emoji.record(id) orelse return null;
+    len.* = text.len;
+    return text.ptr;
+}
+
+export fn nsh_emoji_find(s: [*]const u8, len: usize, max: u32) i32 {
+    return core.emoji.find(s[0..len], max) orelse return -1;
+}
+
+export fn nsh_emoji_rank(s: [*]const u8, len: usize, ranks: [*]u8, narrow: bool) void {
+    core.emoji.rank(s[0..len], ranks[0..core.emoji.count()], narrow);
+}
+
+export fn nsh_emoji_collect(ranks: ?[*]const u8, mask: u32, max: u32, out: [*]u16) usize {
+    const n = core.emoji.count();
+    return core.emoji.collect(if (ranks) |r| r[0..n] else null, mask, max, out[0..n]);
+}
+
 export fn nsh_picker_color(model: *core.color_picker.Model, input: ?[*]const u8, len: usize, index: u32, a: f64, b: f64, result: *u32) bool {
     // Reject foreign or non-finite state before it can reach a byte cast.
     const values: *const [13]f64 = @ptrCast(model);

@@ -2317,6 +2317,42 @@ declare module "nsh/base" {
     hasPopup?: boolean;
   }
   export function Button(props: ButtonProps): JSX.Element;
+  export type EmojiGroupId = "recent" | "smileysEmotion" | "peopleBody" | "animalsNature" | "foodDrink" |
+    "travelPlaces" | "activities" | "objects" | "symbols" | "flags";
+  export type EmojiSkinTone = "none" | "light" | "mediumLight" | "medium" | "mediumDark" | "dark";
+  export interface EmojiAnnotation { emoji:string; label:string; keywords?: readonly string[]; }
+  export type EmojiGroupLabels = Partial<Record<EmojiGroupId,string>>;
+  export interface EmojiEntry {
+    emoji:string; base:string; label:string; keywords:string[];
+    group:EmojiGroupId; version:string; hasSkinTones:boolean;
+  }
+  export interface EmojiGroup { id:EmojiGroupId; label:string; first:string; }
+  export interface EmojiPickerRef extends NodeRef {
+    focus():void;
+    highlight(emoji:string):void;
+    scrollToGroup(group:EmojiGroupId,animated?:boolean):void;
+    entry(emoji:string):Promise<EmojiEntry|null>;
+    matchedCount():Promise<number>;
+  }
+  export interface EmojiPickerProps extends Omit<ControlProps,"ref" | "onSelect"> {
+    ref?: ((ref:EmojiPickerRef)=>void) | import("nsh").Signal<EmojiPickerRef|null> | import("nsh").Signal<EmojiPickerRef|undefined>;
+    query?: string; defaultQuery?: string; searchable?: boolean; placeholder?: string; autoFocus?: boolean;
+    skinTone?: EmojiSkinTone; columns?: number; groups?: readonly EmojiGroupId[];
+    recent?: readonly string[]; groupLabels?: EmojiGroupLabels; annotations?: readonly EmojiAnnotation[];
+    emojiVersion?: string; searchAccessibilityLabel?: string;
+    header?: JSX.Element; footer?: JSX.Element; empty?: JSX.Element; loading?: JSX.Element;
+    searchPrefix?: JSX.Element; searchSuffix?: JSX.Element;
+    searchBarClass?:string; searchBarStyle?:Style; searchClass?:string; searchStyle?:Style;
+    listClass?:string; listStyle?:Style; rowClass?:string; rowStyle?:Style; itemClass?:string; itemStyle?:Style;
+    groupClass?:string; groupStyle?:Style;
+    renderItem?: (entry:EmojiEntry)=>JSX.Element; renderGroup?: (group:EmojiGroup)=>JSX.Element;
+    onQueryChange?: (e:{query:string})=>void;
+    onHighlightChange?: (e:{highlighted:EmojiEntry|null})=>void;
+    onGroupChange?: (e:{group:EmojiGroupId})=>void;
+    onSelect?: (e:{emoji:string;base:string;skinTone:EmojiSkinTone;label:string})=>void;
+    onCancel?: ()=>void;
+  }
+  export function EmojiPicker(props:EmojiPickerProps): JSX.Element;
   export type ColorSpace = "rgb" | "hsb" | "hsl" | "oklch";
   export type ColorChannel = "red" | "green" | "blue" | "hue" | "saturation" | "lightness" | "brightness" | "chroma" | "alpha";
   export type ColorFormat = "hex" | ColorSpace;

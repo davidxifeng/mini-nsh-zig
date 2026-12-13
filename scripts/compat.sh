@@ -1937,6 +1937,14 @@ run_case tests/compat/Command.tsx --viewport 360x480 --expect-text 'lit 0' --foc
   --expect-text 'No results' --key escape --expect-input search --expect-text 'lit 0' \
   --key escape --expect-text cancelled --blur-id search --key down --expect-text 'lit 0' \
   --press-id inspect --expect-text '10000/true'
+run_case tests/compat/EmojiPicker.tsx --viewport 360x480 --press-id inspect --expect-text '1923/👍🏾/賛成/true/true' \
+  --focus-id picker --key home --expect-text 'lit 賛成' --key space --expect-text '👍/👍🏾/mediumDark/賛成' \
+  --key right --expect-text 'lit grinning face' --key pagedown --key pageup --expect-text 'lit grinning face' \
+  --key end --expect-text 'lit flag: Wales' --press-id jump --expect-text 'lit chequered flag' --expect-text 🏁 \
+  --press-id search-on --focus-id label:search --fill-id 'label:search いいね' --press-id inspect \
+  --expect-text '1/👍🏾/賛成/true/true' --key enter --expect-text '👍/👍🏾/mediumDark/賛成' \
+  --fill-id 'label:search zzzzzz' --expect-text Empty --key escape --expect-input label:search \
+  --key escape --expect-text cancelled --press-id remove --press-id inspect --expect-text '0///true/true'
 run_case tests/compat/ListVisibility.tsx --expect-text '1/r0,r1/+r0,+r1' \
   --scroll-id 'view 10' --expect-text '2/r0,r1,r2/+r2' --scroll-id 'view 11' --expect-text '3/r1,r2/-r0' \
   --scroll-id 'view 18' --expect-text '3/r1,r2/-r0' --advance-ms 40 --scroll-id 'delay 15' \

@@ -2131,6 +2131,7 @@ void qjs_rt_image_load(NshQjsRuntime *rt, uint32_t id, uint8_t phase, double w, 
 }
 
 #include "qjs_slider.inc"
+#include "qjs_emoji.inc"
 
 extern void nsh_splitter(void *, uint32_t, bool, double, double, double);
 static JSValue js_splitter(JSContext *ctx, JSValue self, int argc, JSValue *argv) {
@@ -4379,6 +4380,11 @@ static const JSCFunctionListEntry nsh_rt_module_funcs[] = {
     JS_CFUNC_DEF("navigationShader", 4, js_navigation_shader),
     JS_CFUNC_DEF("pageSlots", 4, js_page_slots),
     JS_CFUNC_DEF("layoutRtl", 1, js_layout_rtl),
+    JS_CFUNC_DEF("emojiCount",0,js_emoji_count),
+    JS_CFUNC_DEF("emojiFind",2,js_emoji_find),
+    JS_CFUNC_DEF("emojiRecord",1,js_emoji_record),
+    JS_CFUNC_DEF("emojiRank",3,js_emoji_rank),
+    JS_CFUNC_DEF("emojiCollect",4,js_emoji_collect),
     JS_CFUNC_DEF("pickerColor", 4, js_picker_color),
     JS_CFUNC_DEF("carouselLayout", 3, js_carousel_layout),
     JS_CFUNC_DEF("toastLayout", 7, js_toast_layout),

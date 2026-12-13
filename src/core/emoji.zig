@@ -76,6 +76,9 @@ fn normalize(s: []const u8, out: *[64]u8, tones: bool) ?[]const u8 {
 var entries: [limit]Entry = undefined;
 var index: [limit * 2]u16 = @splat(0);
 var folded: [data.len]u8 = undefined;
+// The embedded catalogue is ordered by group. Browsing each group in
+// app order should visit each of its entries just once.
+var bounds: [11]usize = @splat(0);
 var used: usize = 0;
 var ready = std.atomic.Value(bool).init(false);
 var lock: std.atomic.Mutex = .unlocked;
@@ -116,7 +119,10 @@ fn load() void {
         };
         var buf: [64]u8 = undefined;
         index[slot(normalize(glyph, &buf, false).?)] = @intCast(used + 1);
+        const g = entries[used].group;
+        std.debug.assert(g < bounds.len - 1 and (used == 0 or entries[used - 1].group <= g));
         used += 1;
+        bounds[g + 1] = used;
     }
 }
 
@@ -161,14 +167,17 @@ pub fn rank(query: []const u8, ranks: []u8, narrow: bool) void {
 pub fn collect(ranks: ?[]const u8, mask: u32, max: u32, output: []u16) usize {
     if (output.len < count() or (ranks != null and ranks.?.len != used)) return 0;
     var sizes = [_]usize{ 0, 0, 0 };
-    const rows = entries[0..used];
+    const group = @ctz(mask);
+    const single = group < bounds.len - 1 and @popCount(mask) == 1 and ranks == null;
+    const start = if (single) bounds[group] else 0;
+    const rows = entries[start..if (single) bounds[group + 1] else used];
     if (ranks) |scores| {
         for (rows, scores) |e, r| {
             if (r < 3 and e.version <= max and mask & (@as(u32, 1) << @intCast(e.group)) != 0) sizes[r] += 1;
         }
     }
     var at = [_]usize{ 0, sizes[0], sizes[0] + sizes[1] };
-    for (rows, 0..) |e, i| {
+    for (rows, start..) |e, i| {
         const r = if (ranks) |scores| scores[i] else 0;
         if (r >= 3 or e.version > max or mask & (@as(u32, 1) << @intCast(e.group)) == 0) continue;
         output[at[r]] = (@as(u16, e.group) << 12) | @as(u16, @intCast(i));
