@@ -138,6 +138,7 @@ function mountSheet(owner,props,state,menu=false) {
 
     if (!menu) forward(panel, props, "testID");
     if ("popupClass" in props) bindProp(panel, "class", () => props.popupClass);
+    bindProp(panel,"__clearsKeyboard",() => side() !== "top");
     bindProp(panel, "style", () => {
       const edge = side();
       const vertical = edge === "top" || edge === "bottom";
@@ -148,7 +149,21 @@ function mountSheet(owner,props,state,menu=false) {
       const largest = stops?.list()[0];
       if (menu) pin.maxHeight = windowSize().height;
       if (largest) pin.height = largest.height;
-      return {position:"absolute",...pin,[edge]:0,...flattenStyle(props.popupStyle),transform};
+      const style = {position:"absolute",...pin,[edge]:0,...flattenStyle(props.popupStyle),transform};
+      if (edge !== "top") {
+        const lift = Math.max(0,keyboardFrame().height-safeArea().bottom);
+        if (lift > 0) {
+          style.bottom = lift;
+          if (edge === "bottom") {
+            const height = windowSize().height;
+            const room = Math.max(0,height-lift-safeArea().top);
+            const max = style.maxHeight;
+            const limit = typeof max === "string" && max.endsWith("%") ? height*parseFloat(max)/100 : max;
+            style.maxHeight = Number.isFinite(limit) ? Math.min(room,limit) : room;
+          }
+        }
+      }
+      return style;
     });
     prop(panel, "onLayout", ({bounds:{size}}) => {
       laid.set(size.height);

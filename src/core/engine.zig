@@ -288,6 +288,18 @@ pub const Engine = struct {
         }
     }
 
+    fn keyboardTransition(self: *Engine, items: []const mount.MountItem, duration: f32) !void {
+        for (self.core.animations.items) |packet| {
+            if (packet.data.?.value.op == .layout) return;
+        }
+        for (items) |item| {
+            if (item != .frame or item.frame.previous == null) continue;
+            try self.core.animations.ensureUnusedCapacity(self.alloc, 1);
+            self.core.animations.appendAssumeCapacity(try animation.Packet.keyboard(self.alloc, duration));
+            return;
+        }
+    }
+
     fn prepare(self: *Engine, hook_script_ptr: ?*anyopaque) !mount.MountBatch {
         const BindAdapter = struct {
             eng: *Engine,
@@ -338,6 +350,12 @@ pub const Engine = struct {
             self.core.window.size = null;
         }
         batch.reduce_motion = self.core.theme.reduce_motion;
+        if (self.core.keyboard_moved) {
+            self.core.keyboard_moved = false;
+            const duration = self.core.device.current.keyboard.duration;
+            if (!batch.reduce_motion and duration > 0 and std.math.isFinite(duration))
+                try self.keyboardTransition(batch.items, duration);
+        }
         if (!batch.reduce_motion and self.core.animations.items.len != 0)
             try @import("layout_animation.zig").scopeFrames(self.alloc, &self.core, self.core.animations.items, batch.items);
         if (self.core.tasks.virtual_ns) |now| {
@@ -800,8 +818,9 @@ pub const Engine = struct {
             .displays => |json| self.core.setDisplays(json) catch {},
             .modality => |kind| self.core.setModality(kind),
             .device => |change| {
+                const old = self.core.device.current;
+                if (change == .keyboard and change.keyboard.height != old.keyboard.height) self.core.keyboard_moved = true;
                 if (self.core.env_bindings.count() != 0) {
-                    const old = self.core.device.current;
                     if ((change == .safe_area and !std.meta.eql(old.safe_area, change.safe_area)) or
                         (change == .keyboard and change.keyboard.height != old.keyboard.height))
                         self.core.env_dirty = true;

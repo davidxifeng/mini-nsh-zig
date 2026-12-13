@@ -1583,6 +1583,11 @@ pub const QuickJsRuntime = struct {
         return fromPtr(userdata).core.menuMove(group, current, action, hover);
     }
 
+    export fn nsh_clears_keyboard(userdata: ?*anyopaque, id: u32, enabled: bool) bool {
+        fromPtr(userdata).core.pushOp(.{ .clears_keyboard = .{ .id = id, .enabled = enabled } }) catch return false;
+        return true;
+    }
+
     export fn nsh_safe_insets(userdata: ?*anyopaque, id: u32, top: f32, right: f32, bottom: f32, left: f32) bool {
         fromPtr(userdata).core.pushOp(.{ .safe_insets = .{ .id = id, .edges = .{ .top = top, .right = right, .bottom = bottom, .left = left } } }) catch return false;
         return true;

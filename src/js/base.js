@@ -1,7 +1,7 @@
 // Behavior lives here. Applications supply labels, colors and dimensions.
 // Bind only host properties a control actually uses. Never spread children
 // into the view or read their getters twice.
-import { safeArea, shadersAvailable, token as themeToken, computed, untracked, windowSize, ROOT_ID, createView, createText, effect, context, signal, cleanup, batch, keymap, createAnimatedValue, reduceMotion } from "nsh";
+import { keyboardFrame, safeArea, shadersAvailable, token as themeToken, computed, untracked, windowSize, ROOT_ID, createView, createText, effect, context, signal, cleanup, batch, keymap, createAnimatedValue, reduceMotion } from "nsh";
 import { insetsContext, menuStroke, titleArea, titleRow, navigationShader, publishRef, flattenStyle, bindProp, element, prop, insert, slider, each, cond, popup, popupInfo, menuMove, menuTypeahead, resizePanels, splitter, showAlert, scrollbars } from "nsh:rt";
 
 function forward(node, props, key) {

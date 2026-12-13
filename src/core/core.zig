@@ -523,6 +523,8 @@ pub const Core = struct {
     sticky_ranges: std.array_hash_map.Auto(ops.NodeId, list_mod.Sticky) = .empty,
     popups: std.array_hash_map.Auto(ops.NodeId, popup.State) = .empty,
     popups_scrolled: bool = false,
+    clears_keyboard: std.AutoHashMapUnmanaged(ops.NodeId, void) = .empty,
+    keyboard_moved: bool = false,
     safe_roots: std.AutoHashMapUnmanaged(ops.NodeId, ops.Edges) = .empty,
     env_bindings: std.array_hash_map.Auto(ops.NodeId, Environment) = .empty,
     env_dirty: bool = false,
@@ -757,15 +759,22 @@ pub const Core = struct {
 
     fn environmentFor(self: *const Core, node: *const Node) Environment {
         var env = Environment{ .area = self.device.current.safe_area, .keyboard = @max(0, self.device.current.keyboard.height) };
-        if (self.safe_roots.count() != 0) {
-            var parent: ?ops.NodeId = node.id;
-            while (parent) |id| {
-                if (self.safe_roots.get(id)) |area| {
-                    env.area = area;
-                    break;
+        var area = self.safe_roots.count() != 0;
+        var keyboard = env.keyboard > 0 and self.clears_keyboard.count() != 0;
+        var parent: ?ops.NodeId = node.id;
+        while (area or keyboard) {
+            const id = parent orelse break;
+            if (area) {
+                if (self.safe_roots.get(id)) |value| {
+                    env.area = value;
+                    area = false;
                 }
-                parent = (self.getNode(id) orelse break).parent;
             }
+            if (keyboard and self.clears_keyboard.contains(id)) {
+                env.keyboard = 0;
+                keyboard = false;
+            }
+            parent = (self.getNode(id) orelse break).parent;
         }
         return env;
     }
@@ -775,7 +784,14 @@ pub const Core = struct {
         self.env_dirty = false;
         for (self.env_bindings.keys(), self.env_bindings.values()) |id, prev| {
             const node = self.getNodeMut(id) orelse continue;
-            if (self.environmentFor(node).differs(prev, node.style.environment)) try self.applyOneStyle(node, items);
+            const next = self.environmentFor(node);
+            if (!next.differs(prev, node.style.environment)) continue;
+            if (next.keyboard != prev.keyboard) {
+                inline for (0..8) |index| {
+                    if (node.style.environment.get(index) == .keyboard) self.keyboard_moved = true;
+                }
+            }
+            try self.applyOneStyle(node, items);
         }
     }
 
@@ -853,6 +869,7 @@ pub const Core = struct {
         self.inline_blocks.deinit(self.alloc);
         self.fixed_views.deinit(self.alloc);
         self.sticky_ranges.deinit(self.alloc);
+        self.clears_keyboard.deinit(self.alloc);
         self.safe_roots.deinit(self.alloc);
         self.env_bindings.deinit(self.alloc);
         self.status_bars.nodes.deinit(self.alloc);
@@ -2648,7 +2665,7 @@ pub const Core = struct {
                 try items.append(self.alloc, .{ .create = .{ .id = c.id, .tag = c.tag } });
             },
             .insert => |ins| {
-                if (self.env_bindings.count() != 0 and self.safe_roots.count() != 0) self.env_dirty = true;
+                if (self.env_bindings.count() != 0 and (self.safe_roots.count() != 0 or self.clears_keyboard.count() != 0)) self.env_dirty = true;
                 if (self.status_bars.nodes.count() != 0) self.status_bars.dirty = true;
                 self.choices_dirty = true;
                 const child = self.getNodeMut(ins.child) orelse return;
@@ -2706,7 +2723,7 @@ pub const Core = struct {
                 try items.append(self.alloc, .{ .insert = .{ .parent = ins.parent, .child = ins.child, .before = if (parent.ranked_children == 0) ins.before else self.stackBefore(parent, child, ins.before) } });
             },
             .remove => |rem| {
-                if (self.env_bindings.count() != 0 and self.safe_roots.count() != 0) self.env_dirty = true;
+                if (self.env_bindings.count() != 0 and (self.safe_roots.count() != 0 or self.clears_keyboard.count() != 0)) self.env_dirty = true;
                 if (self.status_bars.nodes.count() != 0) self.status_bars.dirty = true;
                 self.choices_dirty = true;
                 const node = self.getNodeMut(rem.id) orelse return;
@@ -2767,6 +2784,7 @@ pub const Core = struct {
                     if (n.tag == .list) self.list_cells_dirty = true;
                     if (n.scroll_config) |config| config.cancel(&self.tasks);
                     _ = self.scroll_motions.swapRemove(del.id);
+                    if (self.clears_keyboard.count() != 0 and self.clears_keyboard.remove(del.id)) self.env_dirty = true;
                     if (self.safe_roots.count() != 0 and self.safe_roots.remove(del.id)) self.env_dirty = true;
                     if (n.style.environment.bits != 0) _ = self.env_bindings.swapRemove(del.id);
                     if (self.status_bars.nodes.count() != 0) try self.status_bars.set(self.alloc, del.id, null);
@@ -2979,6 +2997,13 @@ pub const Core = struct {
                     node.input_max_length = ml.max_length;
                     node.input_max_length_dirty = true;
                 }
+            },
+            .clears_keyboard => |cmd| {
+                if (self.getNode(cmd.id) == null) return;
+                if (cmd.enabled) {
+                    const entry = try self.clears_keyboard.getOrPut(self.alloc, cmd.id);
+                    if (!entry.found_existing) self.env_dirty = true;
+                } else if (self.clears_keyboard.remove(cmd.id)) self.env_dirty = true;
             },
             .safe_insets => |update| {
                 if (self.getNode(update.id) == null) return;

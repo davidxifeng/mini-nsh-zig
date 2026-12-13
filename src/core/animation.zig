@@ -357,6 +357,17 @@ pub const Packet = struct {
     data: ?std.json.Parsed(Command),
     drawing: []const u8 = &.{},
 
+    // This layout run originates in the engine. Reuse normal packet
+    // ownership without encoding or reparsing a JSON animation command.
+    pub fn keyboard(alloc: Allocator, duration: f32) !Packet {
+        const arena = try alloc.create(std.heap.ArenaAllocator);
+        arena.* = .init(alloc);
+        return .{ .data = .{ .arena = arena, .value = .{
+            .op = .layout,
+            .layout = .{ .update = .{ .driver = .{ .to = 1, .duration = duration, .easing = .{ .kind = .easeInOut } } } },
+        } } };
+    }
+
     pub fn parse(alloc: Allocator, json: []const u8) !Packet {
         return .{ .data = try std.json.parseFromSlice(Command, alloc, json, .{ .allocate = .alloc_always }) };
     }

@@ -1323,6 +1323,7 @@ pub const Op = union(enum) {
     editor: EditorUpdate,
     component: ComponentUpdate,
     component_size: struct { id: NodeId, width: f32, height: f32 },
+    clears_keyboard: struct { id: NodeId, enabled: bool },
     safe_insets: struct { id: NodeId, edges: Edges },
     status_bar: struct { id: NodeId, value: ?@import("status_bar.zig").Setting },
     title_bar: struct { id: NodeId, area: Edges },

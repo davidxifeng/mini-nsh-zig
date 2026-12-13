@@ -1132,6 +1132,17 @@ run_case tests/compat/ModalFocus.tsx --expect-tab "none initial first" \
   --press-id more --advance-ms 300 --expect-tab "none initial none" --expect-tab "none next inner" \
   --expect-tab "inner previous inner" --expect-tab "inner next inner" \
   --key escape --advance-ms 200 --expect-tab "none next first"
+run_case tests/compat/KeyboardLayout.tsx --viewport 300x400 --advance-ms 400 \
+  --device-event '{"safe_area":{"top":20,"bottom":10}}' --expect-frame 'sheet 0 20 300 380' \
+  --device-event '{"keyboard":{"height":80,"duration":200}}' \
+  --expect-frame 'sheet 0 20 300 310' --expect-frame 'body 0 0 300 80' --expect-layer 'body height 160' \
+  --advance-ms 100 --expect-layer 'body height 120' --expect-layer 'derived height 80' --expect-layer 'sheet height 345' \
+  --advance-ms 100 --expect-layer 'body height 80' --expect-layer 'inside height 120' \
+  --device-event '{"keyboard":{"height":40,"duration":200}}' --advance-ms 50 --expect-layer 'body height 100' \
+  --advance-ms 50 --expect-layer 'body height 120' --expect-frame 'sheet 0 20 300 350' \
+  --reduce-motion on --press-id top --expect-frame 'sheet 0 0 300 380' --expect-layer 'inside height 80' \
+  --press-id side --expect-frame 'sheet 0 0 140 370' --expect-layer 'inside height 120' \
+  --device-event '{"keyboard":{"height":0,"duration":200}}' --expect-layer 'body height 160' --expect-frame 'sheet 0 0 140 400'
 run_case tests/compat/Detents.tsx --viewport 400x600 --advance-ms 400 \
   --expect-frame 'panel 0 0 400 600' --expect-animated 'panel transform.1 300' \
   --expect-animated 'parent:parent:text:"Footer" transform.0 -300' \

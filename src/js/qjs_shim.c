@@ -2380,6 +2380,7 @@ static void gesture_prop(JSContext *ctx,NshQjsRuntime *rt,uint32_t id,const char
     if (!JS_HasException(ctx) && !nsh_gesture_config(rt->userdata,id,field,&cfg)) JS_ThrowOutOfMemory(ctx);
 }
 
+extern bool nsh_clears_keyboard(void *, uint32_t, bool);
 extern bool nsh_safe_insets(void *, uint32_t, float, float, float, float);
 extern bool nsh_status_bar(void *, uint32_t, bool, uint8_t, uint8_t, uint8_t);
 
@@ -2394,6 +2395,8 @@ static void apply_rt_prop(JSContext* ctx, NshQjsRuntime* rt, uint32_t id, const 
     int slot;
     if (!strcmp(name, "__host")) {
         bind_indexed(ctx, &rt->host_fields, id, val);
+    } else if (!strcmp(name, "__clearsKeyboard")) {
+        if (!nsh_clears_keyboard(rt->userdata,id,JS_ToBool(ctx,val)>0)) JS_ThrowOutOfMemory(ctx);
     } else if (!strcmp(name, "__safeInsets") && JS_IsObject(val)) {
         float top = 0, right = 0, bottom = 0, left = 0;
         read_f32_prop(ctx,val,"top",&top);
