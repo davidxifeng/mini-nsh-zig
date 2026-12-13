@@ -108,11 +108,21 @@ static void cancel_touch(NshMacSurface *s, NshHostView *subtree) {
     }
 }
 
+static uint32_t outside_popup(NshMacSurface *, NshHostView *, NshHostView *);
+
 uint8_t macos_test_touch(NshMacSurface *surface, uint32_t id, NshTouchEvent *event) {
     NshHostView *root = test_root(surface,id);
     if (!root) return 0;
     remember_pointer(surface,root,NSMakePoint(event->page_x,event->page_y));
-    return (event->phase == NshContextMenu ? sample_context(surface,root,event) : sample_touch(surface,root,event));
+    if (event->phase != NshContextMenu) return sample_touch(surface,root,event);
+    if (surface->popupCount) {
+        uint32_t outside = outside_popup(surface,root,host_at_root(surface,root,surface->lastPointer));
+        if (outside && surface->views[@(outside)].choice == 12) {
+            event->target = outside;
+            return 2;
+        }
+    }
+    return sample_context(surface,root,event);
 }
 
 // A desktop popup has no transparent click catcher. Inspect the same
@@ -267,7 +277,8 @@ static BOOL route_pointer(NshMacSurface *s, NshHostView *root, NSEvent *event) {
         uint32_t outside = outside_popup(s, root, host_at_root(s,root,point));
         if (outside) {
             nsh_macos_outside(s->userdata,outside);
-            if (event.type == NSEventTypeRightMouseDown) return YES;
+            if (s->views[@(outside)].choice == 12 && (event.type == NSEventTypeRightMouseDown ||
+                (event.modifierFlags & NSEventModifierFlagControl))) return YES;
         }
     }
     if (s && (event.type == NSEventTypeRightMouseDown ||

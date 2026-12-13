@@ -707,7 +707,7 @@ pub const Plan = struct {
                     continue;
                 }
                 const touch = try surface.testTouch(root, phase, x, y, mods, eng.core.tasks.now());
-                _ = try eng.stepEvent(.{ .touch = touch });
+                _ = try eng.stepEvent(touch);
                 if (runtime) |rt| try rt.checkCallbacks();
                 continue;
             }

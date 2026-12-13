@@ -1037,7 +1037,7 @@ pub const QuickJsRuntime = struct {
         return fromPtr(userdata).core.menuMove(group, current, action, hover);
     }
 
-    export fn nsh_popup(userdata: ?*anyopaque, id: u32, trigger: u32, anchor: u32, side: u8, alignment: u8, offset: f32, margin: f32, cover: bool) void {
+    export fn nsh_popup(userdata: ?*anyopaque, id: u32, trigger: u32, anchor: u32, side: u8, alignment: u8, offset: f32, margin: f32, cover: bool, point: ?*const [2]f32) void {
         const cfg: core.popup.Config = .{
             .id = id,
             .trigger = trigger,
@@ -1046,6 +1046,7 @@ pub const QuickJsRuntime = struct {
             .alignment = std.enums.fromInt(core.popup.Align, alignment) orelse .center,
             .gap = if (std.math.isFinite(offset)) offset else 0,
             .cover = cover,
+            .point = if (point) |at| at.* else null,
             .margin = if (std.math.isFinite(margin)) margin else 0,
         };
         fromPtr(userdata).core.pushOp(.{ .popup = cfg }) catch {};

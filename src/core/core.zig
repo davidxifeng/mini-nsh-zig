@@ -1005,7 +1005,11 @@ pub const Core = struct {
             }
             if (hidden) continue;
             const rect = self.taffy.getLayout(node.taffy_id);
-            var result = popup.place(entry.config, .{ .x = frame[4], .y = frame[5], .w = frame[2], .h = frame[3] }, .{ .w = rect.w, .h = rect.h }, self.viewportOf(node), false);
+            const anchor: mount.Rect = if (entry.config.point) |at|
+                .{ .x = at[0], .y = at[1] }
+            else
+                .{ .x = frame[4], .y = frame[5], .w = frame[2], .h = frame[3] };
+            var result = popup.place(entry.config, anchor, .{ .w = rect.w, .h = rect.h }, self.viewportOf(node), false);
             if (entry.config.cover) {
                 // Keep the opening alignment stable as the user scrolls or
                 // filters the menu. The selected row is a mounted child.

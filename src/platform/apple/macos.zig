@@ -1004,15 +1004,18 @@ pub const MacosBackend = struct {
         if (!macos_c.macos_test_mouse(self.surface, root, event, pending)) return error.InvalidMouseTarget;
     }
 
-    pub fn testTouch(self: *MacosBackend, root: u32, phase: core.touch.Phase, x: f32, y: f32, mods: u8, now: u64) !core.touch.Event {
+    pub fn testTouch(self: *MacosBackend, root: u32, phase: core.touch.Phase, x: f32, y: f32, mods: u8, now: u64) !core.engine.UiEvent {
         var event = std.mem.zeroes(core.touch.Event);
         event.phase = phase;
         event.page_x = x;
         event.page_y = y;
         event.mods = mods;
         event.timestamp = @as(f64, @floatFromInt(now)) / std.time.ns_per_ms;
-        if (macos_c.macos_test_touch(self.surface, root, &event) == 0) return error.TouchNotCaptured;
-        return event;
+        return switch (macos_c.macos_test_touch(self.surface, root, &event)) {
+            1 => .{ .touch = event },
+            2 => .{ .press_outside = event.target },
+            else => error.TouchNotCaptured,
+        };
     }
 
     export fn nsh_macos_outside(userdata: ?*anyopaque, id: u32) void {

@@ -610,6 +610,14 @@ run_case tests/compat/Application.tsx \
   --expect-desktop '{"quitMode":"platform","hidden":false}' --expect-text "app closed reopen 日本語.md|two.md ask closed" \
   --desktop-event '{"event":"quitRequest"}' --expect-desktop '{"quit":true}' \
   --expect-text "app closed reopen 日本語.md|two.md ask closed quit"
+run_case tests/compat/BaseContext.tsx --viewport 400x400 --click '12 12' --touch 'context id:surface 390 20' \
+  --expect-text Copy --expect-text 'bottom 301 23' --expect-text 'start primary contextMenu open' \
+  --touch 'context id:second 2 2' --expect-absent Copy --expect-absent Paste \
+  --expect-text 'start primary contextMenu open cancel pressOutside close' \
+  --press-id open --expect-text Paste --key enter --expect-absent Paste \
+  --expect-text 'start primary contextMenu open cancel pressOutside close paste' \
+  --touch 'context 20 17 ctrl' --expect-text 'bottom 20 20' --key s --key right --expect-text Mail --key enter \
+  --expect-absent Copy --expect-text 'start primary contextMenu open cancel pressOutside close paste contextMenu open mail select close'
 run_case tests/compat/ContextMenu.tsx --viewport 400x400 \
   --touch "context 230 200" --expect-text "start outer" \
   --touch "start id:inner 3 5" --touch "context id:inner 17 15 ctrl shift" \
@@ -1527,6 +1535,17 @@ if [[ -n "${NSH_ROOT:-}" ]]; then
   run_reference core-list-anchor App 9
   run_reference core-list-position App 6
   run_reference core-list-initial-end App 7
+  # Same upstream component tree, including the anchored and pointer-opened
+  # menus. Send the secondary press inside the actual trigger's frame.
+  cp "$NSH_ROOT/tests/compat/cases/browser/base-popups-desktop.tsx" "$tmp/base-popups-desktop.tsx"
+  printf '\nimport {mount} from "nsh"; mount(App);\n' >> "$tmp/base-popups-desktop.tsx"
+  run_case "$tmp/base-popups-desktop.tsx" --viewport 390x800 --expect-text StayBody --press Elsewhere \
+    --expect-text StayBody --press DeskMenu --expect-text DeskItem \
+    --expect-frame 'parent:parent:text:"DeskItem" 127 5 90 600' --key d --key enter \
+    --expect-text 'Log: chose DeskItem' --expect-absent DeskItem --touch 'context 385 450' \
+    --expect-text DeskCopy --expect-frame 'parent:parent:text:"DeskCopy" 291 453 90 40' \
+    --key escape --expect-absent DeskCopy --press ShowAppMenu --expect-text ShownCopy \
+    --expect-frame 'parent:parent:text:"ShownCopy" 200 130 90 40' --key enter --expect-absent ShownCopy
   run_reference base-dialog-backdrop App 9 "$NSH_ROOT/tests/compat/cases/base"
   run_reference base-alert-dialog App 15 "$NSH_ROOT/tests/compat/cases/base"
   run_reference base-resizable App 66 "$NSH_ROOT/tests/compat/cases/base"

@@ -1820,7 +1820,7 @@ static JSValue js_menu_move(JSContext *ctx, JSValue self, int argc, JSValue *arg
     return JS_NewUint32(ctx,nsh_menu_move(get_rt(ctx)->userdata,args[0],args[1],args[2],args[3]));
 }
 
-extern void nsh_popup(void *, uint32_t, uint32_t, uint32_t, uint8_t, uint8_t, float, float, bool);
+extern void nsh_popup(void *, uint32_t, uint32_t, uint32_t, uint8_t, uint8_t, float, float, bool, const float *);
 extern uint8_t nsh_popup_info(void *, uint32_t, float *);
 static JSValue js_popup(JSContext *ctx, JSValue self, int argc, JSValue *argv) {
     uint32_t id, trigger, anchor, side, align;
@@ -1830,7 +1830,15 @@ static JSValue js_popup(JSContext *ctx, JSValue self, int argc, JSValue *argv) {
         JS_ToUint32(ctx,&anchor,argv[2]) || JS_ToUint32(ctx,&side,argv[3]) ||
         JS_ToUint32(ctx,&align,argv[4]) || JS_ToFloat64(ctx,&gap,argv[5]) ||
         JS_ToFloat64(ctx,&margin,argv[6])) return JS_EXCEPTION;
-    nsh_popup(get_rt(ctx)->userdata,id,trigger,anchor,side,align,gap,margin,argc > 7 && JS_ToBool(ctx,argv[7]));
+    float point[2], *at = NULL;
+    if (argc >= 10 && JS_IsNumber(argv[8]) && JS_IsNumber(argv[9])) {
+        double x, y;
+        if (JS_ToFloat64(ctx,&x,argv[8]) || JS_ToFloat64(ctx,&y,argv[9])) return JS_EXCEPTION;
+        point[0] = x;
+        point[1] = y;
+        if (isfinite(point[0]) && isfinite(point[1])) at = point;
+    }
+    nsh_popup(get_rt(ctx)->userdata,id,trigger,anchor,side,align,gap,margin,argc > 7 && JS_ToBool(ctx,argv[7]),at);
     return JS_UNDEFINED;
 }
 

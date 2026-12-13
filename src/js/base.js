@@ -798,6 +798,27 @@ export function __tooltip(host,read,control) {
 // recreated when opened. Geometry follows the anchor in Core.
 export function Popover(props) { return anchored(props,false); }
 export function Menu(props) { return anchored(props,true); }
+export function ContextMenu(props) {
+  const trigger = props.trigger;
+  if (!trigger) return null;
+  const owner = element("region"), portal = element("region");
+  insert(owner,trigger);
+  // The trigger is outside a context menu. Clicking it while open
+  // dismisses the menu without opening another one on the same press.
+  insert(owner,portal);
+  const state = popupState(props);
+  state.context = true;
+  prop(trigger,"onContextMenu",event => {
+    if (props.disabled || state.open()) return;
+    state.point = event.pointerType == null ? null : event.pagePosition;
+    state.request(true,"contextMenu");
+    if (!state.open()) state.point = null;
+  });
+  effect(() => { if (!state.open()) state.point = null; });
+  mountAnchored(portal,trigger,props,state,true);
+  return owner;
+}
+
 function anchored(props,menu) {
   const owner = menu ? root(props) : element("region");
   const state = popupState(props);
@@ -818,14 +839,19 @@ function mountAnchored(owner,trigger,props,state,menu,select) {
     popupAppearance(box,props,state,mounted);
     if (!menu) dismissOnEscape(state);
     prop(box,"__outside",() => state.cancel("pressOutside","closeOnPressOutside"));
-    effect(() => popup(box,trigger ?? 0,props.anchor?.id ?? trigger ?? 0,
-      sides.indexOf(props.placement ?? "bottom"),alignments.indexOf(props.align ?? (menu || select ? "start" : "center")),
-      props.offset ?? 0,props.margin ?? 0,!!select && props.cover !== false && select.value() != null));
-    let opened = false;
-    if ("onOpen" in props || "onClose" in props || "onPosition" in props) {
+    effect(() => {
+      const point = state.point;
+      popup(box,trigger ?? 0,props.anchor?.id ?? trigger ?? 0,
+        sides.indexOf(props.placement ?? "bottom"),alignments.indexOf(props.align ?? (menu || select ? "start" : "center")),
+        props.offset ?? 0,props.margin ?? 0,!!select && props.cover !== false && select.value() != null,
+        point?.x,point?.y);
+    });
+    let opened = false, level;
+    if (state.context || "onOpen" in props || "onClose" in props || "onPosition" in props) {
       prop(box,"onLayout",({bounds}) => {
         if (!opened) {
           opened = true;
+          if (state.context && !state.point) level.move(3);
           props.onOpen?.();
         }
         if (props.onPosition) props.onPosition({bounds,...popupInfo(box)});
@@ -833,7 +859,7 @@ function mountAnchored(owner,trigger,props,state,menu,select) {
       cleanup(() => { if (opened) props.onClose?.(); });
     }
     if (select) optionPanel(box,props,select);
-    else if (menu) menuContent(box,props,state);
+    else if (menu) level = menuContent(box,props,state);
     else content(box,props.children);
   });
   return owner;
@@ -883,6 +909,7 @@ function menuContent(box,props,state) {
     if (!state.open()) { stop(); tree.clear(); }
   });
   content(box,menus.Provider({value:root,get children() { return props.children; }}));
+  return root;
 }
 
 function menuLevel(tree,box,open,parent) {
