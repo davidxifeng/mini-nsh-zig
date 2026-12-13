@@ -832,6 +832,21 @@ run_case tests/compat/WindowHandoff.tsx --press Begin --expect-text First \
   --expect-desktop '{"hidden":true,"windows":1,"quit":false}' --expect-text app \
   --desktop-event '{"event":"closePress","window":"second"}' \
   --expect-desktop '{"windows":0,"quit":true}' --expect-text "app closed quit"
+links=()
+for i in {1..17}; do
+  links+=(--desktop-event "{\"event\":\"openURL\",\"url\":\"studio://order/$i\"}")
+done
+run_case tests/compat/Links/App.tsx "${links[@]}" --press Listen \
+  --expect-text 'Seen 16 studio://order/2 studio://order/17' \
+  --desktop-event '{"event":"openURL","url":"other://order/42"}' \
+  --desktop-event '{"event":"openURL","url":"https://shop.example/orders/1"}' \
+  --desktop-event '{"event":"openURL","url":"https://e.shop.example/private"}' \
+  --press Read --expect-text 'Seen 17 studio://order/2 at studio://order/17' \
+  --desktop-event '{"event":"openURL","url":"https://e.shop.example/orders/1"}' \
+  --expect-text 'Seen 18 studio://order/2 https://e.shop.example/orders/1' \
+  --press Stop --desktop-event '{"event":"openURL","url":"studio://order/18"}' \
+  --press Read --expect-text 'Seen 19 studio://order/2 at studio://order/18' \
+  --press Listen --expect-text 'Seen 20 studio://order/2 studio://order/18'
 run_case tests/compat/Application.tsx \
   --expect-desktop '{"quitMode":"explicit","hidden":false,"quit":false}' \
   --desktop-event '{"event":"lastWindowClosed"}' --expect-desktop '{"hidden":true,"quit":false}' \

@@ -1408,6 +1408,15 @@ declare module "nsh" {
   export interface ClipboardImage { url: string; size: Size }
   export interface ClipboardItem { text: string; html?: string }
   export type ClipboardWrite = "written" | "failed" | "requested";
+  export interface UrlSchemeOpen { url: string }
+  export interface UrlSchemeChange { url: string; reason: "back" | "forward" | "address" }
+  export interface SetUrlOptions { history?: "replace" | "push" }
+  export const UrlScheme: {
+    on(event: "open", listener: (open: UrlSchemeOpen) => void): () => void;
+    on(event: "change", listener: (change: UrlSchemeChange) => void): () => void;
+    url(): string | null;
+    setUrl(url: string, options?: SetUrlOptions): void;
+  };
   export const Clipboard: {
     writeText(text: string): Promise<ClipboardWrite>;
     write(item: ClipboardItem): Promise<ClipboardWrite>;

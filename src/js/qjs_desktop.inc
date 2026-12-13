@@ -193,6 +193,49 @@ static JSValue js_publish_menu(JSContext *ctx, JSValue self, int argc, JSValue *
     return JS_UNDEFINED;
 }
 
+extern const char *nsh_links_source(size_t *);
+extern bool nsh_address_valid(const uint8_t *,size_t);
+
+static JSValue url_method(JSContext *ctx, JSValue self, int argc, JSValue *argv, int op) {
+    NshQjsRuntime *rt = get_rt(ctx);
+    if (op == 2) {
+        if (!argc || !JS_IsString(argv[0])) return JS_ThrowTypeError(ctx,"Expected an address string");
+        size_t len;
+        const char *text = JS_ToCStringLen(ctx,&len,argv[0]);
+        if (!text) return JS_EXCEPTION;
+        bool valid = nsh_address_valid((const uint8_t *)text,len);
+        JS_FreeCString(ctx,text);
+        if (!valid) return JS_ThrowTypeError(ctx,"Invalid URL address");
+    }
+    if (JS_IsUndefined(rt->url_scheme)) {
+        size_t len;
+        const char *source = nsh_links_source(&len);
+        JSValue methods = JS_Eval(ctx,source,len,"nsh:links",JS_EVAL_TYPE_GLOBAL);
+        if (JS_IsException(methods)) return methods;
+        rt->url_scheme = methods;
+    }
+    JSValue fn = JS_GetPropertyUint32(ctx,rt->url_scheme,op);
+    if (JS_IsException(fn)) return fn;
+    JSValue value = JS_Call(ctx,fn,JS_UNDEFINED,argc,argv);
+    JS_FreeValue(ctx,fn);
+    return value;
+}
+
+static const JSCFunctionListEntry url_scheme_funcs[] = {
+    JS_CFUNC_MAGIC_DEF("on",2,url_method,0),
+    JS_CFUNC_MAGIC_DEF("url",0,url_method,1),
+    JS_CFUNC_MAGIC_DEF("setUrl",2,url_method,2),
+};
+
+void qjs_rt_link(NshQjsRuntime *rt, const char *data, size_t len) {
+    JSContext *ctx = rt->ctx;
+    JSValue url = JS_NewStringLen(ctx,data,len);
+    JSValue result = JS_IsException(url) ? JS_EXCEPTION : url_method(ctx,JS_UNDEFINED,1,&url,3);
+    if (JS_IsException(result)) report_callback_error(ctx,"open URL");
+    JS_FreeValue(ctx,result);
+    JS_FreeValue(ctx,url);
+}
+
 void qjs_rt_shell(NshQjsRuntime *rt, const char *data, size_t len) {
     JSContext *ctx = rt->ctx;
     if (!JS_IsFunction(ctx,rt->shell_handler)) return;

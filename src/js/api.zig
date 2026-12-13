@@ -112,6 +112,7 @@ pub const registration = blk: {
     out = out ++ "JS_OBJECT_DEF(\"PanResponder\", pan_funcs, sizeof(pan_funcs) / sizeof(pan_funcs[0]), JS_PROP_ENUMERABLE),\n";
     out = out ++ "JS_OBJECT_DEF(\"platform\", platform_funcs, sizeof(platform_funcs) / sizeof(platform_funcs[0]), JS_PROP_ENUMERABLE),\n";
     out = out ++ "JS_OBJECT_DEF(\"Picker\", picker_funcs, sizeof(picker_funcs) / sizeof(picker_funcs[0]), JS_PROP_ENUMERABLE),\n";
+    out = out ++ "JS_OBJECT_DEF(\"UrlScheme\", url_scheme_funcs, sizeof(url_scheme_funcs) / sizeof(url_scheme_funcs[0]), JS_PROP_ENUMERABLE),\n";
     out = out ++ "JS_OBJECT_DEF(\"Clipboard\", clipboard_funcs, sizeof(clipboard_funcs) / sizeof(clipboard_funcs[0]), JS_PROP_ENUMERABLE),\n";
     out = out ++ "JS_OBJECT_DEF(\"keymap\", keymap_funcs, sizeof(keymap_funcs) / sizeof(keymap_funcs[0]), JS_PROP_ENUMERABLE),\n";
     out = out ++ "JS_OBJECT_DEF(\"host\", host_funcs, sizeof(host_funcs) / sizeof(host_funcs[0]), JS_PROP_ENUMERABLE),\n";

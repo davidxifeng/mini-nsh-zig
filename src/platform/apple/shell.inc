@@ -181,6 +181,35 @@ static void shell_press_close(NshShell *shell, NSString *reason) {
     return NO;
 }
 
+// Deliver untrusted input through the generation-bound engine queue.
+// The engine validates the URL against that generation's manifest.
+- (BOOL)receiveLink:(NSString *)url {
+    NSUInteger len = [url lengthOfBytesUsingEncoding:NSUTF8StringEncoding];
+    if (_closed || !len || len > 16 * 1024) return NO;
+    _sent++;
+    _answer(&_context,2,(const uint8_t *)url.UTF8String,len);
+    return YES;
+}
+
+- (void)application:(NSApplication *)sender openURLs:(NSArray<NSURL *> *)urls {
+    // AppKit can use openURLs for documents once this delegate implements
+    // it. Retain the existing batched file delivery for those URLs.
+    NSMutableArray *paths = nil;
+    for (NSURL *url in urls) {
+        if (!url.isFileURL) [self receiveLink:url.absoluteString];
+        else if (url.path && [_listeners containsObject:@"openFiles"]) {
+            if (!paths) paths = [NSMutableArray array];
+            [paths addObject:url.path];
+        }
+    }
+    if (paths.count) [self emit:@{@"event":@"openFiles",@"paths":paths}];
+}
+
+- (BOOL)application:(NSApplication *)sender continueUserActivity:(NSUserActivity *)activity
+        restorationHandler:(void (^)(NSArray<id<NSUserActivityRestoring>> *))restore {
+    return [activity.activityType isEqual:NSUserActivityTypeBrowsingWeb] && [self receiveLink:activity.webpageURL.absoluteString];
+}
+
 - (void)application:(NSApplication *)sender openFiles:(NSArray<NSString *> *)paths {
     BOOL handled = [_listeners containsObject:@"openFiles"];
     if (handled) [self emit:@{@"event":@"openFiles",@"paths":paths}];
@@ -430,6 +459,8 @@ uint8_t macos_shell_test(void **owner, NshMacSurface *s, const NshMacRequest *ct
         else if ([name isEqual:@"quitRequest"]) [shell requestQuit:[test[@"system"] isEqual:@YES]];
         else if ([name isEqual:@"quitTimeout"] && [test[@"serial"] isKindOfClass:NSNumber.class])
             [shell expireQuitRequest:[test[@"serial"] unsignedIntegerValue]];
+        else if ([name isEqual:@"openURL"] && [test[@"url"] isKindOfClass:NSString.class])
+            [shell receiveLink:test[@"url"]];
         else if ([name isEqual:@"openFiles"] && [test[@"paths"] isKindOfClass:NSArray.class])
             [shell application:nil openFiles:test[@"paths"]];
         else return 0;

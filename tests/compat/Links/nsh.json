@@ -1,0 +1,5 @@
+{
+  "schemes": ["studio"],
+  "links": [{"host": "*.shop.example", "paths": ["/orders/*"]}],
+  "capabilities": {}
+}

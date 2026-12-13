@@ -155,11 +155,11 @@ pub const Service = struct {
         // Install the host's mode once per published generation, even if
         // this VM never imports nsh/desktop. Later JS commands take priority.
         if (self.shell == null) {
-            if (self.surface) |surface| if (batch.assets) |assets| if (assets.quit_mode) |mode| {
+            if (self.surface) |surface| if (batch.assets) |assets| if (assets.quit_mode != null or assets.links != null) {
                 const ctx = Context{ .engine = engine, .generation = batch.generation, .id = 0 };
-                const launch: []const u8 = switch (mode) {
+                const launch: []const u8 = if (assets.quit_mode) |mode| switch (mode) {
                     inline else => |m| "{\"op\":\"quitMode\",\"mode\":\"" ++ @tagName(m) ++ "\"}",
-                };
+                } else "{\"op\":\"listen\",\"name\":\"url\",\"enabled\":true}";
                 macos_shell_command(&self.shell, surface, launch.ptr, launch.len, &ctx, Context.reply, batch, true);
                 applied_shell = true;
             };
