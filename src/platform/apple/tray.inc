@@ -25,6 +25,21 @@ extern bool nsh_parse_color(const char *,size_t,float *);
     _target = nil;
 }
 
+- (void)emitClick:(id)bounds {
+    _emit(@{@"event":@"tray",@"tag":@0,@"version":_version,@"bounds":bounds});
+}
+
+- (BOOL)testClick:(NSArray *)frame {
+    if (!_offscreen || !_clicks || !_button || _status) return NO;
+    if (!frame) { [self click:nil]; return YES; }
+    if (![frame isKindOfClass:NSArray.class] || frame.count != 4) return NO;
+    for (id n in frame) if (![n isKindOfClass:NSNumber.class] || !isfinite([n doubleValue])) return NO;
+    if ([frame[2] doubleValue] < 0 || [frame[3] doubleValue] < 0) return NO;
+    [self emitClick:@{@"origin":@{@"x":frame[0],@"y":frame[1]},
+                      @"size":@{@"width":frame[2],@"height":frame[3]}}];
+    return YES;
+}
+
 - (void)click:(NSButton *)sender {
     NSEvent *event = _offscreen ? nil : NSApp.currentEvent;
     if (!_clicks || event.type == NSEventTypeRightMouseUp || (event.modifierFlags & NSEventModifierFlagControl)) {
@@ -37,7 +52,7 @@ extern bool nsh_parse_color(const char *,size_t,float *);
         NSRect window = [sender convertRect:sender.bounds toView:nil];
         bounds = screenBounds([sender.window convertRectToScreen:window],NSHeight(NSScreen.screens.firstObject.frame));
     }
-    _emit(@{@"event":@"tray",@"tag":@0,@"version":_version,@"bounds":bounds});
+    [self emitClick:bounds];
 }
 
 - (void)configure:(NSDictionary *)cmd batch:(const void *)batch texts:(NSDictionary *)texts {

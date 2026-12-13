@@ -30,14 +30,15 @@ for loader in LOADERS:
         case = suites[domain]["cases"][name]
         claims += len(case["covers"])
         assert row["viewport"] == ("1200x800" if domain == "macos" else "390x844")
-        if any(s["text"] == "key tab" for s in row["steps"]):
+        if any(s["text"].startswith(("key tab", "touch ", "tray ")) for s in row["steps"]):
             assert row["backend"] == "offscreen"
         assert loader == "tsx" or row["detached"]
         assert [(s["line"], s["text"]) for s in row["steps"]] == [(s["line"], s["text"]) for s in case["steps"]]
         assert all(s["status"] == "pass" for s in row["steps"])
         counts.update(s["text"].partition(" ")[0] for s in row["steps"])
-    assert counts == {"expect": 57, "absent": 7, "tap": 17, "wait": 3, "key": 23} and claims == 19
-assert report["assertions"] == {"pass": 128}
+    assert counts == {"expect": 62, "absent": 9, "tap": 19, "wait": 3, "key": 23,
+                      "frame": 2, "touch": 4, "tray": 2} and claims == 21
+assert report["assertions"] == {"pass": 146}
 
 
 def negative(root, script, lines, index, replacement, status):

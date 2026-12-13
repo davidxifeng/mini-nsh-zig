@@ -23,7 +23,7 @@ mount(() => <View style={{width:"100%",height:"100%"}}>
     </View>
   </Scroll>
   <View ref={anchor} style={{width:125,height:40,marginLeft:80}}/>
-  <View testID="outside" style={{height:40}} onPress={() => note("outside")}/>
+  <View testID="outside" style={{height:40}} onPress={() => note("outside")}><Text>Elsewhere</Text></View>
   <Text>{position()}</Text><Text>{state()}</Text><Text>{log()}</Text>
   <Text testID="allow" onPress={() => allowed.set(true)}>Allow</Text>
   <Text testID="external" onPress={() => external.set(true)}>Anchor</Text>

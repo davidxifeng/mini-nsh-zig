@@ -116,7 +116,7 @@ bool macos_test_accessibility(NshMacSurface*, uint32_t id, const uint8_t*, size_
 int8_t macos_test_drag(NshMacSurface*, uint32_t root, float x, float y);
 bool macos_test_file_drag(NshMacSurface *surface, uint32_t id, const uint8_t *json, size_t len);
 bool macos_test_mouse(NshMacSurface *s, uint32_t id, NshTouchEvent event, bool pending);
-uint8_t macos_test_touch(NshMacSurface *surface, uint32_t id, NshTouchEvent *event);
+uint8_t macos_test_touch(NshMacSurface *surface, uint32_t id, NshTouchEvent *event, uint32_t *outside);
 void macos_view_set_events(
     NshMacSurface* surface,
     uint32_t node_id,

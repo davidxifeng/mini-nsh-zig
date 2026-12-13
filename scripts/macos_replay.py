@@ -23,9 +23,10 @@ PILOT = ("desktop/window-open", "desktop/window-element", "desktop/window-ref",
 FOCUS = ("desktop/home-dir-access", "macos/mod-keymap-pass", "macos/mod-keymap-focus",
          "macos/mod-keymap-for-focus", "macos/mod-keymap-over-focused",
          "macos/base-dialog-focus", "macos/base-sheet-focus")
-LINKED = PILOT + FOCUS
+INTERACTION = ("macos/base-select-cover", "desktop/tray-click")
+LINKED = PILOT + FOCUS + INTERACTION
 LOADERS = ("tsx", "bytecode")
-ASSERTIONS = ("expect", "absent")
+ASSERTIONS = ("expect", "absent", "frame")
 
 
 class Unsupported(ValueError):
@@ -56,6 +57,17 @@ def translate(step):
         return "--expect-absent", value
     if op == "tap" and re.fullmatch(r"id:\S+", value):
         return "--press-id", value[3:]
+    if op == "tap" and value.startswith("text:") and value[5:]:
+        return "--press", value[5:]
+    if op == "frame" and value:
+        return "--expect-frame", value
+    if op == "touch" and (value == "end" or re.fullmatch(r"start (?:text|id):\S+ -?\d+ -?\d+", value)):
+        return "--touch", value
+    if op == "tray" and re.fullmatch(r"click(?: -?\d+ -?\d+ \d+ \d+)?", value):
+        event = {"event": "trayClick"}
+        if value != "click":
+            event["frame"] = list(map(int, value.split()[1:]))
+        return "--desktop-event", json.dumps(event)
     if op == "key" and value:
         return "--key", value
     if op == "wait" and value.isdigit():
@@ -93,7 +105,7 @@ def outcome(row, result):
     for step in steps[:completed]:
         step["status"] = "pass"
         if step["assertion"]:
-            step["observed"] = step["text"][7:] if step["text"].startswith("expect ") else "absent"
+            step["observed"] = ("absent" if step["text"].startswith("absent ") else step["text"].partition(" ")[2])
 
 
 def replay(binary, domain, suite, case, loaders):

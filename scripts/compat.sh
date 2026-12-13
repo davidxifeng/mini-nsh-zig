@@ -773,6 +773,9 @@ run_case tests/compat/Popover.tsx --viewport 390x500 \
   --press-id dialog --click "165 130" --expect-text Menu --expect-frame "nested 150 160 100 70" \
   --expect-hit "nested 230 220" --key escape --expect-absent Menu --expect-text Nested \
   --key escape --expect-absent Nested
+run_case tests/compat/Popover.tsx --press-id allow --press-id trigger --expect-text Body \
+  --touch "start text:Elsewhere 4 4" --expect-absent Body --touch end \
+  --expect-text "events open cancel close"
 run_case tests/compat/TabRouting.tsx --key tab --expect-text 'Tab:!' \
   --key tab --key enter --expect-text 'Tab:!aA' \
   --key shift+tab --key space --expect-text 'Tab:!aA<-bB'

@@ -342,8 +342,9 @@ uint8_t macos_shell_test(void **owner, NshMacSurface *s, const NshMacRequest *ct
             NshShortcut *entry = shell.keys.byStroke[@(stroke)];
             if ([test[@"absent"] isEqual:@YES]) return entry ? 0 : 1;
             if (![shell.keys fire:entry]) return 0;
-        } else if ([name isEqual:@"trayClick"] && shell.tray.clicks) [shell.tray click:nil];
-        else if ([name isEqual:@"trayMenu"] && shell.tray.menu) {
+        } else if ([name isEqual:@"trayClick"]) {
+            if (![shell.tray testClick:test[@"frame"]]) return 0;
+        } else if ([name isEqual:@"trayMenu"] && shell.tray.menu) {
             if (!test_menu_item(shell.tray.menu,test,true)) return 0;
         } else if ([name isEqual:@"reopen"]) [shell applicationShouldHandleReopen:nil hasVisibleWindows:!shell.hidden];
         else if ([name isEqual:@"closePress"]) shell_press_close(shell,reason);

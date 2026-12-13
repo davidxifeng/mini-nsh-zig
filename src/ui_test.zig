@@ -684,11 +684,14 @@ pub const Plan = struct {
                 if (!mouse and @backingInt(phase) > @backingInt(core.touch.Phase.context)) return error.InvalidTouch;
                 var arg = args.next();
                 var origin = anchor;
+                var named_target: ops.NodeId = 0;
                 if (mouse or phase == .start or phase == .context) {
                     origin = .{ 0, 0 };
-                    if (arg) |target| if (std.mem.startsWith(u8, target, "label:") or std.mem.startsWith(u8, target, "id:")) {
-                        const selector = if (std.mem.startsWith(u8, target, "id:")) target[3..] else target;
-                        const node = try find(&eng.core, selector, false, true) orelse return error.TestTargetMissing;
+                    if (arg) |target| if (std.mem.startsWith(u8, target, "label:") or std.mem.startsWith(u8, target, "id:") or std.mem.startsWith(u8, target, "text:")) {
+                        const text = std.mem.cutPrefix(u8, target, "text:");
+                        const selector = text orelse std.mem.cutPrefix(u8, target, "id:") orelse target;
+                        const node = try find(&eng.core, selector, false, text == null) orelse return error.TestTargetMissing;
+                        if (text != null and phase == .start) named_target = node;
                         var rect: [6]f32 = undefined;
                         if (!eng.core.measureFrame(node, &rect)) return error.MissingFrame;
                         root = eng.core.windowRoot(eng.core.getNode(node).?);
@@ -739,7 +742,9 @@ pub const Plan = struct {
                     try drainSurfaceEvents(eng, surface, runtime);
                     continue;
                 }
-                const touch = try surface.testTouch(root, phase, x, y, mods, eng.core.tasks.now());
+                var outside: ops.NodeId = 0;
+                const touch = try surface.testTouch(root, phase, x, y, mods, eng.core.tasks.now(), named_target, &outside);
+                if (outside != 0) _ = try eng.stepEvent(.{ .press_outside = outside });
                 _ = try eng.stepEvent(touch);
                 if (runtime) |rt| try rt.checkCallbacks();
                 continue;
@@ -862,7 +867,10 @@ pub const Plan = struct {
                 const by_text = std.mem.startsWith(u8, selector, "text:\"");
                 if (by_text) selector = selector["text:\"".len..];
                 const sep = std.mem.indexOfScalar(u8, selector, if (by_text) '"' else ' ') orelse return error.InvalidFrame;
-                var node = try find(&eng.core, selector[0..sep], false, !by_text) orelse return error.TestTargetMissing;
+                var node = if (std.mem.cutPrefix(u8, selector[0..sep], "scroll:")) |child|
+                    try scrollTarget(&eng.core, child, true)
+                else
+                    try find(&eng.core, selector[0..sep], false, !by_text) orelse return error.TestTargetMissing;
                 while (parents > 0) : (parents -= 1) node = eng.core.getNode(node).?.parent orelse return error.TestTargetMissing;
                 if (part != .none) {
                     if (eng.core.getNode(node).?.slider_state == null) return error.ExpectedSlider;

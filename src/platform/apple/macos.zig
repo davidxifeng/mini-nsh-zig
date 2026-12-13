@@ -183,7 +183,7 @@ const macos_c = struct {
     ) void;
     extern fn macos_test_file_drag(surface: *NshMacSurface, id: u32, json: [*]const u8, len: usize) bool;
     extern fn macos_test_mouse(surface: *NshMacSurface, root: u32, event: core.touch.Event, pending: bool) bool;
-    extern fn macos_test_touch(surface: *NshMacSurface, root: u32, event: *core.touch.Event) u8;
+    extern fn macos_test_touch(surface: *NshMacSurface, root: u32, event: *core.touch.Event, outside: *u32) u8;
     extern fn macos_test_click(surface: *NshMacSurface, root: u32, x: f32, y: f32, outside: *u32, link: *u32, hint: *u32) u32;
     extern fn macos_test_show_menu(surface: *NshMacSurface, id: u32) bool;
     extern fn macos_test_accessibility(surface: *NshMacSurface, id: u32, json: [*]const u8, len: usize) bool;
@@ -1007,14 +1007,15 @@ pub const MacosBackend = struct {
         if (!macos_c.macos_test_mouse(self.surface, root, event, pending)) return error.InvalidMouseTarget;
     }
 
-    pub fn testTouch(self: *MacosBackend, root: u32, phase: core.touch.Phase, x: f32, y: f32, mods: u8, now: u64) !core.engine.UiEvent {
+    pub fn testTouch(self: *MacosBackend, root: u32, phase: core.touch.Phase, x: f32, y: f32, mods: u8, now: u64, target: u32, outside: *u32) !core.engine.UiEvent {
         var event = std.mem.zeroes(core.touch.Event);
         event.phase = phase;
         event.page_x = x;
         event.page_y = y;
         event.mods = mods;
         event.timestamp = @as(f64, @floatFromInt(now)) / std.time.ns_per_ms;
-        return switch (macos_c.macos_test_touch(self.surface, root, &event)) {
+        event.target = target;
+        return switch (macos_c.macos_test_touch(self.surface, root, &event, outside)) {
             1 => .{ .touch = event },
             2 => .{ .press_outside = event.target },
             else => error.TouchNotCaptured,

@@ -62,8 +62,11 @@ static BOOL sample_touch(NshMacSurface *s, NshHostView *root, NshTouchEvent *e) 
     NSPoint page = NSMakePoint(e->page_x, e->page_y);
     BOOL capture = YES;
     if (e->phase == NshTouchStart) {
-        if (s->touch.target || !s->touchListeners || s->errorOverlay) return NO;
-        NshHostView *hit = host_at_root(s,root, page);
+        // A scripted touch names a view, even if a popup covers the point.
+        // Native input and coordinate probes always use the actual hit path.
+        BOOL named = s->offscreen && e->target;
+        if (s->touch.target || (!named && !s->touchListeners) || s->errorOverlay) return NO;
+        NshHostView *hit = named ? s->views[@(e->target)] : host_at_root(s,root,page);
         BOOL hint = NO;
         capture = NO;
         for (NSView *v = hit; v; v = v.superview) {
@@ -72,7 +75,7 @@ static BOOL sample_touch(NshMacSurface *s, NshHostView *root, NshTouchEvent *e) 
             if (host.listenTouch) { capture = YES; break; }
             if (host.listenHint) hint = YES;
         }
-        if (!capture && !hint) return NO;
+        if (!capture && !hint && !named) return NO;
         e->identifier = s->touch.identifier + 1;
         e->target = hit.nodeId;
     } else {
@@ -115,11 +118,16 @@ static void cancel_touch(NshMacSurface *s, NshHostView *subtree) {
 
 static uint32_t outside_popup(NshMacSurface *, NshHostView *, NshHostView *);
 
-uint8_t macos_test_touch(NshMacSurface *surface, uint32_t id, NshTouchEvent *event) {
+uint8_t macos_test_touch(NshMacSurface *surface, uint32_t id, NshTouchEvent *event, uint32_t *outside) {
     NshHostView *root = test_root(surface,id);
     if (!root) return 0;
     remember_pointer(surface,root,NSMakePoint(event->page_x,event->page_y));
-    if (event->phase != NshContextMenu) return sample_touch(surface,root,event);
+    if (event->phase != NshContextMenu) {
+        if (!sample_touch(surface,root,event)) return 0;
+        if (event->phase == NshTouchStart)
+            *outside = outside_popup(surface,root,surface->views[@(event->target)]);
+        return 1;
+    }
     if (surface->popupCount) {
         uint32_t outside = outside_popup(surface,root,host_at_root(surface,root,surface->lastPointer));
         if (outside && surface->views[@(outside)].choice == 12) {
