@@ -1175,7 +1175,20 @@ declare module "nsh" {
     forFocus?: boolean;
     overFocused?: boolean | "pointer";
   }
+  export interface KeymapSection {
+    context?: string;
+    bindings: Record<string, string | [string, unknown] | null>;
+  }
+  export interface ActionEvent {
+    action: string;
+    args?: any;
+    keystroke: string;
+  }
   export interface Keymap {
+    bind(keystroke: string, action: string | null, options?: { context?: string }): void;
+    load(table: string | KeymapSection[]): void;
+    onAction(name: string, handler: (e: ActionEvent) => void): () => void;
+    keystrokesFor(name: string): string[];
     bind(keystroke: string, handler: (e: { keystroke: string }) => void, options?: KeyBindingOptions): () => void;
     bind(bindings: Record<string, (e: { keystroke: string }) => void>, options?: KeyBindingOptions): () => void;
     label(keystroke: string): string;
@@ -2725,7 +2738,7 @@ declare module "nsh/mobile" {
 }
 declare module "nsh/device" { export { openUrl, OpenUrlResult, platform, PlatformInfo, PlatformSelectSpec, OS } from "nsh"; }
 declare module "nsh/keymap" {
-  export { keymap, Keymap, KeyBindingOptions } from "nsh";
+  export { keymap, Keymap, KeyBindingOptions, ActionEvent, KeymapSection } from "nsh";
 }
 declare module "fs/promises" {
   export class Stats {

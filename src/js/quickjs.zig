@@ -553,9 +553,15 @@ export fn nsh_keys_label(text: [*]const u8, len: usize, buf: *[24]u8) usize {
     return stroke.label(buf).len;
 }
 
-export fn nsh_keys_add(userdata: ?*anyopaque, text: [*]const u8, len: usize, flags: u8, root: u32) i64 {
+export fn nsh_keys_canonical(text: [*]const u8, len: usize, buf: *[32]u8) usize {
+    const stroke = core.keymap.Stroke.parse(text[0..len]) catch return 0;
+    return stroke.canonical(buf).len;
+}
+
+export fn nsh_keys_add(userdata: ?*anyopaque, text: [*]const u8, len: usize, flags: u8, root: u32, action: bool) i64 {
     const tree = QuickJsRuntime.fromPtr(userdata).core;
     const stroke = if (flags & 128 != 0) core.keymap.Stroke.typeahead else core.keymap.Stroke.parse(text[0..len]) catch return 0;
+    if (action) return tree.keys.addAction(tree.alloc, stroke) catch return -1;
     return tree.keys.add(tree.alloc, stroke, flags, root) catch |err| switch (err) {
         error.ReservedShortcut => return 0,
         else => return -1,

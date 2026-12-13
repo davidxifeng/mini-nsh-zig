@@ -90,6 +90,7 @@ modules/mod-clipboard
 modules/mod-fps
 modules/mod-fps-mode
 modules/mod-input-modality
+modules/mod-keymap
 modules/mod-perf-stats
 modules/mod-picker
 modules/mod-standard-access

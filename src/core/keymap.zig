@@ -81,6 +81,22 @@ pub const Stroke = packed struct(u16) {
         return s.key >= named_base or s.mods & (cmd | ctrl) == 0 or std.mem.indexOfScalar(u8, "acvxyz", s.key) != null;
     }
 
+    pub fn canonical(s: Stroke, buf: *[32]u8) []const u8 {
+        var out: std.Io.Writer = .fixed(buf);
+        for ([_][]const u8{ "ctrl+", "alt+", "shift+", "cmd+" }, 0..) |part, i| {
+            if (s.mods & (@as(u8, 1) << @intCast(i)) != 0) out.writeAll(part) catch unreachable;
+        }
+        if (s.key > function_base)
+            out.print("f{d}", .{s.key - function_base}) catch unreachable
+        else if (s.key >= named_base)
+            out.writeAll(names[s.key - named_base]) catch unreachable
+        else if (s.key == ' ')
+            out.writeAll("space") catch unreachable
+        else
+            out.writeByte(s.key) catch unreachable;
+        return out.buffered();
+    }
+
     pub fn label(s: Stroke, buf: *[24]u8) []const u8 {
         var len: usize = 0;
         for ([_][]const u8{ "⌃", "⌥", "⇧", "⌘" }, 0..) |glyph, i| {
@@ -159,8 +175,18 @@ pub const Table = struct {
 
     pub fn add(self: *Table, a: std.mem.Allocator, stroke: Stroke, flags: u8, root: u32) !u32 {
         if (stroke.reserved()) return error.ReservedShortcut;
+        return self.register(a, stroke, flags, root, false);
+    }
+
+    pub fn addAction(self: *Table, a: std.mem.Allocator, stroke: Stroke) !u32 {
+        return self.register(a, stroke, 0, 0, true);
+    }
+
+    fn register(self: *Table, a: std.mem.Allocator, stroke: Stroke, flags: u8, root: u32, action: bool) !u32 {
         const id = std.math.add(u32, self.last_id, 1) catch return error.TooManyBindings;
-        try self.entries.append(a, .{
+        // Reverse lookup gives direct callbacks priority even when
+        // the named action was installed later.
+        try self.entries.insert(a, if (action) 0 else self.entries.items.len, .{
             .root = root,
             .id = id,
             .stroke = stroke,
@@ -193,6 +219,9 @@ test "macOS shortcuts preserve editing, focus, composition and held keys" {
     var table: Table = .{};
     defer table.entries.deinit(t.allocator);
     const copy = try Stroke.parse("Mod+C");
+    var text: [32]u8 = undefined;
+    try t.expectEqualStrings("ctrl+alt+shift+cmd+backspace", (try Stroke.parse("mod+opt+shift+ctrl+backspace")).canonical(&text));
+    try t.expectEqualStrings("shift+cmd+enter", (try Stroke.parse("mod+shift+return")).canonical(&text));
     var buf: [24]u8 = undefined;
     try t.expectEqualStrings("⌃⌥⇧⌘↩", (try Stroke.parse("commandorcontrol+opt+control+shift+return")).label(&buf));
     try t.expectEqualStrings("F24", (try Stroke.parse("F24")).label(&buf));
