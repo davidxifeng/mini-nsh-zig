@@ -1475,6 +1475,21 @@ declare module "nsh/base" {
   interface ControlProps extends Omit<ViewProps, "children"> {
     children?: JSX.Element | string | readonly (JSX.Element | string)[];
   }
+  export interface ScrollbarMotion {
+    idle?: number; enter?: number; exit?: number;
+    entrance?: "fade" | "slideAndFade";
+    thumbHoverEntrance?: "fade" | "slideAndFade";
+  }
+  export interface ScrollbarProps extends ControlProps {
+    scroll: import("nsh").ViewRef | undefined;
+    axis?: "vertical" | "horizontal";
+    mode?: "always" | "hover" | "scrolling";
+    motion?: ScrollbarMotion;
+    minThumbLength?: number;
+    thumbClass?: string;
+    thumbStyle?: Style;
+  }
+  export function Scrollbar(props: ScrollbarProps): JSX.Element;
   export interface LinkProps extends ControlProps {
     href?: string;
     title?: string;

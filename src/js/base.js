@@ -1151,3 +1151,121 @@ export function MenuSeparator(props) {
   content(node,props.children);
   return node;
 }
+
+// Share one listener per target without taking over the application's onScroll.
+const scrollObservers = new Map();
+function watchScroll(id, listener) {
+  let group = scrollObservers.get(id);
+  if (!group) {
+    group = {listeners:new Set()};
+    scrollObservers.set(id,group);
+  }
+  group.listeners.add(listener);
+  prop(id,"__scrollObserver",(x,y,w,h,cw,ch) => {
+    for (const update of group.listeners) update(x,y,w,h,cw,ch);
+  });
+  cleanup(() => {
+    group.listeners.delete(listener);
+    if (!group.listeners.size) {
+      scrollObservers.delete(id);
+      prop(id,"__scrollObserver",undefined);
+    }
+  });
+}
+
+export function Scrollbar(props) {
+  const horizontal = () => props.axis === "horizontal";
+  const rail = signal(0), range = signal(0), fraction = signal(1), offset = signal(0);
+  const length = () => Math.min(rail(), Math.max(props.minThumbLength ?? 48,rail()*fraction()));
+  const travel = () => rail() - length();
+  const position = () => range() ? offset() * travel() / range() : 0;
+  const active = signal(false), over = signal(false), dragging = signal(false);
+  const visible = () => range() > 0 && (props.mode === "always" || active() || over() || dragging());
+  const fade = createAnimatedValue(0);
+  let timer, deadline, drag;
+  function idle() {
+    const left = deadline - performance.now();
+    if (left > 0) timer = setTimeout(idle,left);
+    else { timer = undefined; active.set(false); }
+  }
+  function show() {
+    if (props.mode === "always") return;
+    const delay = props.motion?.idle ?? 2000;
+    deadline = performance.now() + delay;
+    active.set(true);
+    if (timer === undefined) timer = setTimeout(idle,delay);
+  }
+  cleanup(() => clearTimeout(timer));
+  effect(() => {
+    const target = props.scroll, alongX = horizontal();
+    let last;
+    range.set(0);
+    if (!target) return;
+    watchScroll(target.id,(x,y,w,h,cw,ch) => {
+      const view = alongX ? w : h, size = alongX ? cw : ch, value = alongX ? x : y;
+      batch(() => {
+        if (last !== undefined && value !== last) show();
+        last = value;
+        range.set(Math.max(0,size-view));
+        fraction.set(size > 0 ? view/size : 1);
+        offset.set(value);
+      });
+    });
+  });
+  effect(() => {
+    const shown = visible(), to = shown ? 1 : 0;
+    const duration = shown ? props.motion?.enter : props.motion?.exit;
+    if (duration > 0 && !reduceMotion() && props.mode !== "always")
+      fade.timing(to,{duration,easing:shown ? "linear" : "easeIn"});
+    else fade.set(to);
+  });
+  const node = root(props,null,() => ({...props.style,
+    pointerEvents:range() && (props.mode === "hover" || visible()) ? "auto" : "none"
+  }));
+  prop(node,"onLayout",e => {
+    const {width,height} = e.bounds.size;
+    rail.set(horizontal() ? width : height);
+    props.onLayout?.(e);
+  });
+  prop(node,"__hint",action => {
+    if (action === "enter") over.set(true);
+    if (action === "leave") { show(); over.set(false); }
+  });
+  const slide = fade.interpolate({inputRange:[0,1],outputRange:[10,0]});
+  part(node,() => props.thumbClass,() => {
+    const entrance = over() ? props.motion?.thumbHoverEntrance : props.motion?.entrance;
+    const style = {...props.thumbStyle,position:"absolute",pointerEvents:"none",opacity:fade};
+    if (entrance === "slideAndFade") style.transform = [horizontal() ? {translateY:slide} : {translateX:slide}];
+    if (horizontal()) return {...style,left:position(),width:length()};
+    return {...style,top:position(),height:length()};
+  });
+  function seek(at) {
+    if (!(travel() > 0)) return;
+    const value = Math.max(0,Math.min(1,at/travel())) * range();
+    props.scroll?.scrollTo(horizontal() ? {x:value,animated:false} : {y:value,animated:false});
+  }
+  const page = e => horizontal() ? e.pageX : e.pageY;
+  prop(node,"onTouchStart",e => {
+    if (!range()) return;
+    e.stopPropagation();
+    const at = horizontal() ? e.locationX : e.locationY;
+    let start = position();
+    if (at < start || at > start + length()) {
+      start = Math.max(0,Math.min(travel(),at - length()/2));
+      seek(start);
+    }
+    drag = start - page(e);
+    dragging.set(true);
+  });
+  prop(node,"onTouchMove",e => {
+    if (drag !== undefined) { e.stopPropagation(); seek(page(e) + drag); }
+  });
+  function finish() {
+    drag = undefined;
+    show();
+    dragging.set(false);
+  }
+  prop(node,"onTouchEnd",finish);
+  prop(node,"onTouchCancel",finish);
+  return node;
+}

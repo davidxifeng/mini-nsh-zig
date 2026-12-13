@@ -915,11 +915,17 @@ pub const Plan = struct {
                 if (indicator) selector = selector["indicator:".len..];
                 const by_text = std.mem.startsWith(u8, selector, "text:\"");
                 if (by_text) selector = selector["text:\"".len..];
-                const sep = std.mem.indexOfScalar(u8, selector, if (by_text) '"' else ' ') orelse return error.InvalidFrame;
+                const by_label = std.mem.startsWith(u8, selector, "label:\"");
+                const sep = if (by_label)
+                    std.mem.indexOfScalarPos(u8, selector, 7, '"') orelse return error.InvalidFrame
+                else
+                    std.mem.indexOfScalar(u8, selector, if (by_text) '"' else ' ') orelse return error.InvalidFrame;
+                const key = if (by_label) try std.mem.concat(eng.alloc, u8, &.{ "label:", selector[7..sep] }) else selector[0..sep];
+                defer if (by_label) eng.alloc.free(key);
                 var node = if (std.mem.cutPrefix(u8, selector[0..sep], "scroll:")) |child|
                     try scrollTarget(&eng.core, child, true)
                 else
-                    try find(&eng.core, selector[0..sep], false, !by_text) orelse return error.TestTargetMissing;
+                    try find(&eng.core, key, false, !by_text) orelse return error.TestTargetMissing;
                 while (parents > 0) : (parents -= 1) node = eng.core.getNode(node).?.parent orelse return error.TestTargetMissing;
                 if (part != .none) {
                     if (eng.core.getNode(node).?.slider_state == null) return error.ExpectedSlider;
@@ -954,6 +960,11 @@ pub const Plan = struct {
                     }
                     const value = std.mem.trim(u8, selector[sep + 1 ..][args.index..], " ");
                     if (value.len == 0) return error.InvalidStyleCheck;
+                    if (std.mem.eql(u8, name, "pointerEvents")) {
+                        const mode = eng.core.getNode(node).?.style.pointer_events;
+                        if (!std.mem.eql(u8, value, @tagName(mode))) return error.StyleMismatch;
+                        continue;
+                    }
                     if (std.mem.eql(u8, name, "fontBold")) {
                         const text = eng.core.getNode(node).?;
                         if (text.tag != .text or !(std.mem.eql(u8, value, "true") or std.mem.eql(u8, value, "false"))) return error.InvalidStyleCheck;
