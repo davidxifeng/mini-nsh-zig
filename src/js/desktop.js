@@ -63,7 +63,7 @@ function dimension(value, fallback) {
   return value;
 }
 
-function apply(patch, initial) {
+function apply(patch, initial, declarative = false) {
   if (!canControlApp) return;
   const next = {...attributes, ...patch};
   const hidden = next.titleBar?.style === "hidden";
@@ -78,7 +78,9 @@ function apply(patch, initial) {
     observingMain = true;
   }
   attributes = next;
-  if (reportsGeometry && height !== bar.peek().height)
+  // A declarative bar reserves layout space immediately. A WindowRef
+  // request alone cannot synthesize an inset in a headless app.
+  if ((reportsGeometry || declarative || !height) && height !== bar.peek().height)
     bar.set({height, left: hidden ? untracked(titleBarInset) : 0, right: 0});
 }
 
@@ -400,7 +402,7 @@ export function Window(props) {
       patch.activate = props.activate;
       patch.restoreBounds = props.restoreBounds;
     }
-    apply(patch, first);
+    apply(patch, first, true);
     first = false;
   });
   bindWindowEvents(main, props);
