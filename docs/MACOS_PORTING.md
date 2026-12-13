@@ -1,10 +1,44 @@
 # Porting and verifying Native Shell on macOS
 
-The [roadmap](ROADMAP.md) sets the order. Use the same application input and user action to compare an observable result with a pinned Native Shell checkout. Keep the reference checkout and the application checkouts read-only. M0 covers isolated replay and per-project checks. M1 accounts for every step of the two Mac scripts. Full domain application runs remain part of M3.
+The [roadmap](ROADMAP.md) sets the order. Use the same application input and user action to compare an observable result with a pinned Native Shell checkout. Keep the reference checkout read-only. Stage application experiments in temporary copies. Commit explicitly requested application fixes in their own repositories. M0 covers isolated replay and per-project checks. M1 accounts for every step of the two Mac scripts. Full domain application runs remain part of M3.
+
+## M2.3 results
+
+The framework checks use LivLiv Studio `fe8fed4` and the render thread from its native extension's `nsh-engine` 0.8.1. The reference for lifecycle and scheduling is Native Shell `e6c09eac4`, especially `nsh-platform-macos/src/gpu_view.rs` and `nsh-engine/src/gpu.rs`.
+
+- **Mount and shutdown.** Cache geometry and visibility per mounted GPU view. Leave the device warm across ordinary model changes. Retire the bindings before closing the provider on reload or surface destruction. In [the provider probe](../scripts/gpu_mount.py), the same 111 ticks on `b248e49` and the new host required 111 and 5 resize calls respectively, including collapse and restore. Both mounts now receive an explicit removal. This measures provider calls only.
+- **Scheduling.** The worker can wake an idle display link. Coalesce notifications while ticking and detach the weak surface before closing. The [adapter test](../tests/native/gpu.c) checks real worker notifications and final callback release with IOSurface and readback. Offscreen tests advance explicitly. Actual display timing and live sleep/wake are still interactive checks. The private GPU ABI has one entry. Rebuild previously generated GPU adapters.
+- **Replacement.** The [model probe](../tests/native/ModelResource.tsx) overlaps loads, retries a failed one, alternates paused and animated models ten times on one mount, and removes it with a load pending. The former 100 ms quiet heuristic could report a paused frame with zero draws on the new handle. A lone layer now waits for the driver's idle flag. Shared layers retain a local quiet interval. Animated samples advance beyond the two readback slots. Both loaders showed a bound new model, zero views on each retired one, 13/13 Players and 3/3 VrmBodies released and a peak of two handles per class.
+- **Memory.** One ten-swap run sampled process `phys_footprint` just before disposing the previous handle. TSX ranged from 375.6 to 491.5 MiB and detached NSHB from 357.2 to 488.4 MiB. These short runs include GPU and allocator caches. Use the deterministic binding and handle counts as the regression check.
+- **Studio.** Both loaders exercised pet opening, closing, pause, resume and drag. The original entry also passed the mode and orbit checks. [Reload](../scripts/studio_reload.py) kept generation 0 and the live stage on a broken dependency, removed the old stage before generation 1 drew, and retired the final view on shutdown. The relocated development bundle passed 34 steps. The three app entries compiled, linked and passed strict types, and all three relocated bundles passed the standard smoke checks.
+
+Run these from the repository root in addition to the [verification commands](#verification-cadence). Supply `LIVLIV_PLUGIN` to CI to include model replacement and reload.
+
+```sh
+livliv=$(mise exec -- python3 scripts/build_native.py ../livliv-nsh/ext/livliv-nsh-native)
+probe=$(mise exec -- python3 scripts/build_native.py tests/native/gpu-events)
+python3 scripts/gpu_mount.py
+python3 scripts/gpu_events.py "$probe"
+python3 scripts/avatar_selection.py --framework "$livliv"
+python3 scripts/studio_reload.py "$livliv"
+python3 scripts/gpu.py "$livliv" --studio ../livliv-nsh
+```
+
+### Sakura follow-up
+
+The three failures at `0bad07a` also reproduced in reduced headless NSH 0.9.0 (`24aaed6`) cases using Sakura's callbacks and controlled I/O. The tray callback did not request termination, no turn was saved before completion and a late LivLiv load could replace the requested VRM. Replaying the corrected callbacks reversed each result. NSH's native runner also passed the existing avatar-loading case and the three regeneration cases. These probes do not exercise a physical tray click or a live remote service.
+
+Sakura `bed4cf0` requests termination through `Application.quit()`. `ea86687` serializes conversation writes, saves the user turn before the request and checkpoints visible partial responses. Subsequent checkpoints are spaced by two seconds. Abrupt termination can lose unsaved deltas and storage errors can still prevent persistence. `ddbbf23` stages independent handles and rejects superseded selections. On Zig, the actual tray handler and model controller passed with both loaders. The pending-prompt and interrupted-turn probes inspected SQLite after reload. Run without the old `--with-fix` patches.
+
+```sh
+python3 scripts/sakura_quit.py "$bridge" "$sakura" "$livliv"
+python3 scripts/avatar_selection.py "$bridge" "$sakura" "$livliv"
+python3 scripts/sakura_acceptance.py "$bridge" "$sakura" "$livliv" ../sakura/native-zig/zig-out/lib/libsakura_native.dylib
+```
 
 ## M2.2 results
 
-**M2.2 passed framework acceptance.** The original Sakura app still has open product checks. The reference implementation and fixtures are from Native Shell `e6c09eac4`. Timings compare Zig builds on the same Mac.
+**M2.2 passed framework acceptance.** The three product failures at Sakura `0bad07a` have since been corrected upstream in the application. See [Sakura follow-up](#sakura-follow-up). The reference implementation and fixtures are from Native Shell `e6c09eac4`. Timings compare Zig builds on the same Mac.
 
 ### M2.2 desktop framework
 
@@ -60,7 +94,7 @@ Discard one warmup per binary and alternate order for 11 pairs on the same Mac. 
 - [Sakura framework checks](../scripts/sakura_acceptance.py) passed 7/7 at `0bad07a` with the original SQLite and Zig adapters. History and streaming ran from TSX, detached NSHB and a relocated bundle. The source-only reload check rejected two broken edits, installed two replacements and observed the old connection close. Each streaming run finished all seven requests, including one abort, with zero registered fetch listeners and zero pending transports. The reload trace intentionally captures one pending request in the outgoing VM.
 - Original ASR, duplex and speech clients used a loopback peer and 80 ms of synthetic PCM. [VoxLoom](MACOS_PARITY.md#command-select-and-audio) passed 26 steps with both loaders and a silent clock. The framework model test used the LivLiv extension and assets from `fe8fed4`. Every run released seven handles and the last GPU layer. No app checkout was changed.
 - All three app entries compiled with zero binding errors and passed strict types. The [import audit](UPSTREAM_IMPORTS.md) gained `core/core-resource`, moving from 143 to 144 of 253 linkable cases. There are 197 distinct missing module/export pairs. The Mac subset remains 18/26.
-- Product checks outside this result include losing a [pending or interrupted turn](patches/sakura-stream-checkpoint.patch) on successful reload, [tray quit](MACOS_PARITY.md#macos-menu-bar-tray-and-application-lifecycle) leaving the app hidden and [an older selection replacing the current renderer](MACOS_PARITY.md#overlapping-sakura-avatar-selections). Temporary patches remain separate experiments. Framework cancellation cannot undo writes a producer has already made to a shared renderer.
+- At `0bad07a`, product failures included losing a [pending or interrupted turn](patches/sakura-stream-checkpoint.patch) on successful reload, [tray quit](MACOS_PARITY.md#macos-menu-bar-tray-and-application-lifecycle) leaving the app hidden and [an older selection replacing the current renderer](MACOS_PARITY.md#overlapping-sakura-avatar-selections). The historical patches apply to `0bad07a` only. Framework cancellation cannot undo writes a producer has already made to a shared renderer.
 - Live audio devices, remote streams, long-running external sessions, key-window transitions, menu tracking, OS shortcut conflicts and actual application termination remain unverified. `Application.restart` stays in M3.
 
 ### Reproduce M2.2
