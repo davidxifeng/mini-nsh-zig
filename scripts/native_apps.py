@@ -525,7 +525,14 @@ mount(() => <View style={{width:320,height:520}}>
              "--expect-text", "root/", "--expect-absent", "/temporary/Example",
              "--press-id", "sidebar-vault-menu", "--key", "o", "--key", "p", "--key", "enter",
              "--expect-text", "choose", "--expect-absent", "/temporary/Example",
-             "--press-id", "sidebar-vault-menu", "--click", "700 550", "--expect-absent", "/temporary/Example"]
+             "--press-id", "sidebar-vault-menu", "--click", "700 550", "--expect-absent", "/temporary/Example",
+             # Give the original menu room for just the first row. The next page
+             # must reveal Open Folder and move its native hit target too.
+             "--press-id", "sidebar-vault-menu", "--press-id", "sidebar-vault-root", "--expect-text", "root/",
+             "--resize", "400x130", "--press-id", "sidebar-vault-menu", "--expect-offset", "sidebar-open 0",
+             "--key", "pagedown", "--expect-offset", "sidebar-open 0", "--key", "pagedown",
+             "--expect-offset", "sidebar-open end", "--click-id", "sidebar-open", "--expect-text", "choose",
+             "--expect-absent", "/temporary/Example"]
     packed = directory / "sidebar.nshbc"
     run("--check-imports", entry)
     run("--headless", "--tsx", entry, *steps)
