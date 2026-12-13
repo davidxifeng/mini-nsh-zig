@@ -1086,7 +1086,7 @@ pub const Plan = struct {
                     }
                 }
                 if (step == .expect_no_prop) {
-                    if (std.mem.eql(u8, check, "delayLongPress") or
+                    if (std.mem.eql(u8, check, "delayLongPress") or std.mem.eql(u8, check, "refreshIndicator") or
                         (eng.core.getNode(id).?.image != null and (std.mem.eql(u8, check, "placeholder") or std.mem.eql(u8, check, "fadeDuration") or std.mem.eql(u8, check, "src"))))
                     {
                         var buf: [128]u8 = undefined;
@@ -1516,6 +1516,16 @@ fn viewField(tree: *const core.Core, surface: *macos.MacosBackend, id: ops.NodeI
         if (eq(u8, name, "resizeMode")) return (n.style.object_fit orelse image.fit).resizeMode();
         if (eq(u8, name, "blurRadius")) return try std.fmt.bufPrint(buf, "{d}", .{image.blur});
         if (eq(u8, name, "fadeDuration")) return if (image.fade) |v| try std.fmt.bufPrint(buf, "{d}", .{v}) else null;
+    }
+    if (n.tag == .scroll or n.tag == .list) {
+        const settings = if (n.scroll_config) |config| config.* else core.scroll.Settings{};
+        if (eq(u8, name, "refreshing")) return if (settings.refreshing) "true" else "false";
+        if (eq(u8, name, "refreshIndicator")) return if (settings.indicator > 0) try std.fmt.bufPrint(buf, "height={d}", .{settings.indicator}) else null;
+        if (eq(u8, name, "pullValue") or eq(u8, name, "scrollValue")) {
+            const binding = if (name[0] == 'p') settings.pull_value else settings.scroll_value;
+            const engine = surface.engine_ptr orelse return null;
+            return try std.fmt.bufPrint(buf, "{d}", .{engine.test_timeline.current(binding) orelse return null});
+        }
     }
     if (eq(u8, name, "contentOffset") and (n.tag == .scroll or n.tag == .list)) {
         var writer = std.Io.Writer.fixed(buf);

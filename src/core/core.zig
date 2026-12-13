@@ -17,6 +17,7 @@ const animation = @import("animation.zig");
 const Touch = @import("touch.zig").Event;
 const popup = @import("popup.zig");
 const resizable = @import("resizable.zig");
+const scroll = @import("scroll.zig");
 const zoom = @import("zoom.zig");
 const slider = @import("slider.zig");
 const list_mod = @import("list.zig");
@@ -87,6 +88,7 @@ const Node = struct {
 
     // Last committed state (for incremental diffing).
     scroll_y: f32 = 0,
+    scroll_config: ?*scroll.Settings = null,
     zoom_state: ?*zoom.Controller = null,
     requested_y: ?f32 = null,
     pending_y: ?f32 = null,
@@ -241,6 +243,7 @@ const Node = struct {
     fn deinit(self: *Node, alloc: std.mem.Allocator) void {
         alloc.free(self.state_overrides);
         if (self.zoom_state) |state| alloc.destroy(state);
+        if (self.scroll_config) |config| alloc.destroy(config);
         if (self.slider_state) |state| alloc.destroy(state);
         self.children.deinit(alloc);
         if (self.list_state) |ls| {
@@ -2201,6 +2204,16 @@ pub const Core = struct {
                 }
                 node.events_dirty = true;
             },
+            .scroll_config => |cmd| {
+                const node = self.getNodeMut(cmd.id) orelse return;
+                if (node.tag != .scroll and node.tag != .list) return;
+                if (node.scroll_config == null) {
+                    node.scroll_config = try self.alloc.create(scroll.Settings);
+                    node.scroll_config.?.* = .{};
+                }
+                node.scroll_config.?.set(cmd);
+                node.events_dirty = true;
+            },
             .zoom => |cmd| {
                 const node = self.getNodeMut(cmd.id) orelse return;
                 if (node.tag != .scroll) return;
@@ -2988,6 +3001,7 @@ pub const Core = struct {
                 .id = id,
                 .mask = node.event_mask,
                 .scroll_flags = node.scroll_flags,
+                .scroll_config = if (node.scroll_config) |config| config.* else .{},
                 .track_hover = track_hover,
                 .track_active = track_active,
                 .tap = node.event_mask.press or node.actions.press_down or node.actions.press_up,

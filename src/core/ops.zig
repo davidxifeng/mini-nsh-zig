@@ -971,6 +971,7 @@ pub const ScrollTarget = union(enum) {
 pub const LabelKind = enum(u8) { label, description, choice_value, hint, ax_actions, ax_value };
 
 pub const Op = union(enum) {
+    scroll_config: @import("scroll.zig").Update,
     zoom: @import("zoom.zig").Command,
     scroll_to: struct { id: NodeId, target: ScrollTarget, x: ?f32 = null, animated: bool = false },
     editor: EditorUpdate,

@@ -121,6 +121,9 @@ int8_t macos_test_drag(NshMacSurface*, uint32_t root, float x, float y);
 bool macos_test_file_drag(NshMacSurface *surface, uint32_t id, const uint8_t *json, size_t len);
 bool macos_test_mouse(NshMacSurface *s, uint32_t id, NshTouchEvent event, bool pending);
 uint8_t macos_test_touch(NshMacSurface *surface, uint32_t id, NshTouchEvent *event, uint32_t *outside);
+// core/scroll.zig Settings and Pull.
+typedef struct { uint32_t pullValue, scrollValue; float indicator; bool refreshing; } NshScrollConfig;
+typedef struct { float force, visible; bool active; } NshPull;
 void macos_view_set_events(
     NshMacSurface* surface,
     uint32_t node_id,
@@ -137,6 +140,7 @@ void macos_view_set_events(
     uint8_t auto_focus,
     uint8_t listen_scroll,
     uint8_t scroll_phases,
+    const NshScrollConfig *config,
     uint8_t track_hover,
     uint8_t track_active,
     bool tap,

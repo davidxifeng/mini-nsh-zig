@@ -226,6 +226,7 @@ const macos_c = struct {
         auto_focus: u8,
         listen_scroll: u8,
         scroll_phases: u8,
+        config: *const core.scroll.Settings,
         track_hover: u8,
         track_active: u8,
         tap: bool,
@@ -407,7 +408,7 @@ pub const MacosBackend = struct {
     }
 
     pub fn testLayer(self: *MacosBackend, id: u32, field: []const u8) !f64 {
-        for ([_][]const u8{ "opacity", "x", "y", "scaleX", "scaleY", "width", "height", "exits", "outlineWidth", "outlineX", "outlineSize", "outlineRed", "outlineDash", "clipped", "shadows", "insets", "shadowBlur", "shadowX", "shadowY", "shadowRed", "shadowOpacity", "shadowWidth", "shadowMask", "shadowAttached", "insetBlur", "borderParts", "borderTop", "borderRight", "borderBottom", "borderLeft", "contentX", "contentWidth", "backgroundRed", "backgroundAlpha", "radius", "transitioning", "gradients", "gradientStops", "gradientEndX", "gradientEndY", "gradientWidth", "gradientRed", "material", "glass", "glassTintRed", "glassInteractive", "backdropWidth", "backdropRadius", "backdropChanges", "zoomScale", "offsetX", "offsetY", "imageWidth", "materialRole", "materialBehind", "materialState", "blendMode", "imageCentered", "imageBlur" }, 0..) |name, i| {
+        for ([_][]const u8{ "opacity", "x", "y", "scaleX", "scaleY", "width", "height", "exits", "outlineWidth", "outlineX", "outlineSize", "outlineRed", "outlineDash", "clipped", "shadows", "insets", "shadowBlur", "shadowX", "shadowY", "shadowRed", "shadowOpacity", "shadowWidth", "shadowMask", "shadowAttached", "insetBlur", "borderParts", "borderTop", "borderRight", "borderBottom", "borderLeft", "contentX", "contentWidth", "backgroundRed", "backgroundAlpha", "radius", "transitioning", "gradients", "gradientStops", "gradientEndX", "gradientEndY", "gradientWidth", "gradientRed", "material", "glass", "glassTintRed", "glassInteractive", "backdropWidth", "backdropRadius", "backdropChanges", "zoomScale", "offsetX", "offsetY", "imageWidth", "materialRole", "materialBehind", "materialState", "blendMode", "imageCentered", "imageBlur", "pull", "spinner" }, 0..) |name, i| {
             if (std.mem.eql(u8, name, field)) return macos_c.macos_animation_read(self.surface, id, @intCast(i));
         }
         return error.InvalidLayerField;
@@ -867,6 +868,7 @@ pub const MacosBackend = struct {
                                 (@as(u8, @intFromBool(ev.scroll_flags.horizontal)) << 1) |
                                 (@as(u8, @intFromBool(ev.scroll_flags.hide_bar)) << 2),
                             ev.scroll_flags.phases,
+                            &ev.scroll_config,
                             @intFromBool(ev.track_hover),
                             @intFromBool(ev.track_active),
                             ev.tap,
@@ -1281,6 +1283,22 @@ pub const MacosBackend = struct {
         const self: *MacosBackend = @ptrCast(@alignCast(userdata.?));
         if (self.offscreen) self.test_surface_events = true;
         if (self.engine_ptr) |eng| eng.postSurfaceEvent(self.generation, .{ .scroll = .{ .id = node_id, .offset_y = offset_y, .viewport_h = viewport_h, .offset_x = x, .scale = scale } });
+    }
+
+    export fn nsh_pull_drag(pull: *core.scroll.Pull, config: *const core.scroll.Settings, y: f32) f32 {
+        return pull.drag(config.*, y);
+    }
+
+    export fn nsh_pull_release(pull: *core.scroll.Pull, config: *const core.scroll.Settings) bool {
+        return pull.release(config.*);
+    }
+
+    export fn nsh_drive_scroll(userdata: ?*anyopaque, id: u32, value: f32) void {
+        const self: *MacosBackend = @ptrCast(@alignCast(userdata.?));
+        const timeline = if (self.offscreen and self.engine_ptr != null) &self.engine_ptr.?.test_timeline else &self.timeline;
+        if (!timeline.drive(id, value)) return;
+        self.drawAnimations(timeline, null);
+        if (!self.offscreen) self.animationReplies();
     }
 
     export fn nsh_wheel_update(state: *core.scroll.Wheel, input: core.scroll.Input) u8 {

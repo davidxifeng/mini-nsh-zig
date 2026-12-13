@@ -363,6 +363,20 @@ pub const Timeline = struct {
         self.* = .{};
     }
 
+    /// Direct UI-thread feeds never call JS or allocate a packet.
+    pub fn drive(self: *Timeline, id: u32, value: f32) bool {
+        const v = self.values.getPtr(id) orelse return false;
+        if (v.state.value == value) return false;
+        self.interrupt(id);
+        v.state = .{ .value = value };
+        return true;
+    }
+
+    pub fn current(self: *const Timeline, id: u32) ?f64 {
+        const v = self.values.get(id) orelse return null;
+        return v.read();
+    }
+
     pub fn hasBindings(self: *const Timeline) bool {
         return self.bindings.count() != 0 or self.uniforms.count() != 0 or self.canvases.count() != 0;
     }

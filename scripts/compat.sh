@@ -1302,6 +1302,16 @@ run_case tests/compat/ListPaced.tsx --expect-text 'Row 2' --expect-label 'cell-2
   --scroll-id 'feed 400' --expect-text 'Row 10' --expect-label 'cell-10 Item 10' --expect-absent 'Row 9' \
   --next-frame --expect-text 'Row 6' --expect-absent 'Row 13' \
   --next-frame --next-frame --expect-text 'Row 4' --expect-text 'Row 18'
+run_case tests/compat/Pull.tsx --expect-layer 'arrow y 3' --wheel-id 'custom drag 0 -279' \
+  --wheel-id 'custom release 0 0' --expect-text 'Requests 0' --expect-layer 'arrow y 0' \
+  --wheel-id 'custom drag 0 -280' --expect-layer 'arrow y 50' --expect-layer 'custom spinner 0' \
+  --expect-text 'Requests 0' --wheel-id 'custom release 0 0' --expect-text 'Requests 1' \
+  --expect-layer 'custom pull 50' --expect-layer 'feed pull 56' --expect-layer 'feed spinner 1' \
+  --wheel-id 'custom drag 0 -600' --wheel-id 'custom release 0 0' --expect-text 'Requests 1' \
+  --press-id stop --expect-layer 'custom pull 0' --expect-layer 'arrow y 0' --expect-layer 'feed spinner 0' \
+  --wheel-id 'custom notch 0 90' --expect-prop 'custom scrollValue 90' \
+  --wheel-id 'feed drag 0 -360' --wheel-id 'feed release 0 0' --expect-text 'Requests 2' \
+  --expect-layer 'feed spinner 1' --expect-layer 'custom pull 0' --press-id hide --press-id stop
 run_case tests/compat/ScrollLifecycle.tsx --reduce-motion off \
   --wheel-id 'pane drag 0 20' --wheel-id 'pane idle 0 0' --expect-text 'Events D0S20' \
   --wheel-id 'pane release 0 10' --wheel-id 'pane coast 0 20' --wheel-id 'pane finish 0 10' \

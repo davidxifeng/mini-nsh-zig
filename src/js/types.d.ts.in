@@ -901,6 +901,10 @@ declare module "nsh" {
     onMomentumEnd?: (event:{offset:Point}) => void;
     onScrollEnd?: (event:{offset:Point}) => void;
     onRefresh?: () => void;
+    refreshing?: boolean;
+    refreshIndicator?: { height: number };
+    pullValue?: AnimatedValue;
+    scrollValue?: AnimatedValue;
   }
   type ScrollListener = (event: ScrollEvent) => void;
   export interface ScrollProps<Handler = ScrollListener | ScrollHandler> extends CommonProps<ViewStyle, ScrollRef>, ScrollLifecycle {

@@ -76,6 +76,8 @@ double macos_animation_read(NshMacSurface *surface, uint32_t id, uint8_t field) 
             CALayer *layer = surface->views[@(id)].imageLayer;
             return [(layer.mask ?: layer).contentsGravity isEqual:kCAGravityCenter];
         }
+        case 59: return surface->views[@(id)].scrollContainer ? surface->views[@(id)].scrollContainer->pull.visible : NAN;
+        case 60: return surface->views[@(id)].scrollContainer && surface->views[@(id)].scrollContainer->spinner != nil;
         case 58: return [[surface->views[@(id)].imageLayer.filters.firstObject valueForKey:kCIInputRadiusKey] doubleValue];
         case 52: {
             NSImage *image = surface->views[@(id)].imageObj;

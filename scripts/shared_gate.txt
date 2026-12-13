@@ -89,6 +89,7 @@ paint/state-focus-within
 paint/state-indeterminate
 paint/state-pressed
 paint/state-styles
+props/props-list-events
 props/props-list-follow
 props/props-list-prefetch
 props/props-list-start
@@ -97,6 +98,7 @@ props/props-media-image-inline
 props/props-media-image-variants
 props/props-media-svg
 props/props-media-webview
+props/props-refresh-indicator
 props/props-scroll-edge-element
 props/props-text-copy
 props/props-view-accessibility

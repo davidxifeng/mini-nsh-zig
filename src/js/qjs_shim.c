@@ -1295,6 +1295,7 @@ static JSValue js_set_input_placeholder(JSContext* ctx, JSValue this_val, int ar
     return JS_UNDEFINED;
 }
 
+extern bool nsh_scroll_config(void*,uint32_t,uint8_t,float,uint32_t);
 extern bool nsh_scroll_zoom(void*,uint32_t,uint8_t,float,float,float,bool);
 static void bind_animated_style(NshQjsRuntime *, uint32_t, JSValue);
 
@@ -2099,6 +2100,24 @@ static void apply_rt_prop(JSContext* ctx, NshQjsRuntime* rt, uint32_t id, const 
     } else if ((strcmp(name, "onChange") == 0 || strcmp(name, "onInputChange") == 0) && JS_IsFunction(ctx, val)) {
         register_handler(rt, id, 1, val);
         rt->cbs.listen(rt->userdata, id, 1, 1);
+    } else if (!strcmp(name,"refreshing") || !strcmp(name,"refreshIndicator") ||
+               !strcmp(name,"pullValue") || !strcmp(name,"scrollValue")) {
+        uint8_t field = !strcmp(name,"refreshing") ? 0 : !strcmp(name,"refreshIndicator") ? 1 : !strcmp(name,"pullValue") ? 2 : 3;
+        float value = 0;
+        uint32_t binding = 0;
+        if (!field) value = JS_ToBool(ctx,val) > 0;
+        else if (field == 1 && JS_IsObject(val)) shadow_number(ctx,val,"height",&value,false);
+        else if (field >= 2 && JS_IsObject(val)) {
+            JSValue expr = JS_GetPropertyStr(ctx,val,"_expr");
+            if (JS_IsObject(expr)) {
+                JSValue node = JS_GetPropertyStr(ctx,expr,"node");
+                if (JS_IsNumber(node)) JS_ToUint32(ctx,&binding,node);
+                JS_FreeValue(ctx,node);
+            }
+            JS_FreeValue(ctx,expr);
+        }
+        if (JS_HasException(ctx)) return;
+        if (!nsh_scroll_config(rt->userdata,id,field,value,binding)) JS_ThrowOutOfMemory(ctx);
     } else if (!strcmp(name,"minimumZoomScale") || !strcmp(name,"maximumZoomScale") || !strcmp(name,"zoomScale")) {
         double scale = 1;
         if (JS_IsNumber(val)) JS_ToFloat64(ctx,&scale,val);

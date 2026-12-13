@@ -5,6 +5,7 @@ static void apply_zoom_bounds(NshHostView *v,BOOL scrolling) {
     NshZoom z = container->zoom;
     NSSize size = v.bounds.size;
     v.scrollOffsetY = z.y;
+    drive_scroll(v);
     v.scrollBoundsCommitted = YES;
     [CATransaction begin];
     [CATransaction setDisableActions:YES];
