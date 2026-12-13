@@ -431,6 +431,12 @@ const panel = Window.open(() => <Text>{message()}</Text>, {
 panel.on("close", () => previewOpen.set(false));
 ```
 
+Popups default to a borderless floating window. Escape or moving focus outside the popup and its child windows dismisses it. Panels float without activating by default.
+
+Closing the implicit main window quits the app if no other window remains at the end of that commit. Closing a declared `<Window>` or closing the last secondary window in a later commit follows the macOS default and keeps the process alive. Set `"application": {"quitMode": "explicit"}` in `nsh.json` to keep either kind running until a quit request. The other modes are `platform` and `lastWindowClosed`. A permitted `Application.setQuitMode()` overrides the launch mode. The runtime decides whether the last window closed after applying all window changes in the same commit.
+
+When `capabilities` is present, add `"application": true` inside it to control the main window, application menu, tray, global shortcuts or quit policy from script. The host can still set the launch mode. Context menus and secondary windows have separate rules.
+
 With a capabilities section, grant additional windows with `"windows": true` or an object. Use `kinds`, `levels` and `max` to limit them. The count includes the main window. Overlay windows and click-through pointer modes require `"overlay": true` inside the grant. The screen saver level requires explicit permission in `levels`.
 
 Use `--resize 900x600` to change the logical viewport in a headless test and `--expect-window-title "Editor"` to assert the requested title. Offscreen runs also check the actual NSPanel title. An explicit `--viewport` overrides the scene's default size. Test surfaces stay hidden even if the scene requests activation.

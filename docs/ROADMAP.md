@@ -2,7 +2,7 @@
 
 Build a Zig-first implementation of Native Shell for macOS. The first product milestone is the ability to **develop, debug, run and package Sakura, LivLiv Studio and mymd** from their original TSX and declared native extensions. The longer-term goal is compatibility across the macOS framework, including capabilities those three applications never use. Web and iOS backend work is deferred. A WebView hosted by macOS is in scope.
 
-**M0, M1 and the framework work for M2.1 are complete.** See the [M0 baseline](MACOS_PORTING.md#m0-results), [M1 report](MACOS_PORTING.md#m1-results) and [M2.1 acceptance](MACOS_PORTING.md#m21-results). Original mymd remains blocked by two draft-loss paths. The temporary guard passed both runtime checks. M2.2 has not started. Each milestone below can be assigned and reviewed independently. [Porting and verification](MACOS_PORTING.md) defines how to select an issue, compare implementations and count results. [Application evidence](MACOS_PARITY.md) has the workflows, limitations and reproduction commands. The [import audit](UPSTREAM_IMPORTS.md) measures names and linking.
+**M0, M1 and the framework work for M2.1 are complete.** See the [M0 baseline](MACOS_PORTING.md#m0-results), [M1 report](MACOS_PORTING.md#m1-results) and [M2.1 acceptance](MACOS_PORTING.md#m21-results). Original mymd remains blocked by two draft-loss paths. The temporary guard passed both runtime checks. M2.2 is in progress. The [desktop framework changes](MACOS_PORTING.md#m22-desktop-framework) cover secondary windows, tray updates and application lifetime. Voice sessions and overlapping avatar loads remain open. Each milestone below can be assigned and reviewed independently. [Porting and verification](MACOS_PORTING.md) defines how to select an issue, compare implementations and count results. [Application evidence](MACOS_PARITY.md) has the workflows, limitations and reproduction commands. The [import audit](UPSTREAM_IMPORTS.md) measures names and linking.
 
 ## Milestones
 
@@ -19,7 +19,7 @@ Build a Zig-first implementation of Native Shell for macOS. The first product mi
 
 ### Application acceptance
 
-First establish one short smoke test for each app. Then work in the following order, carrying previous checks forward. Retain real native adapters and allow private fixture data, loopback services and synthetic input. Track which external systems each test replaces.
+Use one short app smoke test for each affected integration. Reproduce failures in a framework fixture before expanding an app workflow. The table tracks product acceptance separately from framework progress. Retain real native adapters and allow private fixture data, loopback services and synthetic input. Track which external systems each test replaces.
 
 | Order | Exercise through the original entry | Required independent observation |
 | --- | --- | --- |

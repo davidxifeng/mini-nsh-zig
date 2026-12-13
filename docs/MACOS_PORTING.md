@@ -2,6 +2,52 @@
 
 The [roadmap](ROADMAP.md) sets the order. Use the same application input and user action to compare an observable result with a pinned Native Shell checkout. Keep the reference checkout and the application checkouts read-only. M0 covers isolated replay and per-project checks. M1 accounts for every step of the two Mac scripts. Full domain application runs remain part of M3.
 
+## M2.2 desktop framework
+
+M2.2 is in progress. The earlier [Sakura checks](../scripts/sakura_acceptance.py) cover history, streaming, cancellation and reload. The current changes target the shared desktop runtime. Reference sources are from Native Shell `e6c09eac4`. The comparisons below use its implementation and fixtures. Timing compares two Zig builds.
+
+| Area | NSH reference under `crates/` | Implementation and evidence |
+| --- | --- | --- |
+| Window kinds and blur | `nsh-core/src/desktop/window.rs` (`for_kind`), `nsh-platform-macos/src/window.rs` (`PendingBlur`) | Check explicit grants before applying kind defaults. Defer dismissal until AppKit has settled the next key window. A child panel keeps its popup open. Hidden panels stop their pointer polling timer. |
+| Tray | `nsh-platform-macos/src/tray.rs` (`replace_menu`, `attach_menu`) | Retain the tracked menu. Replace its contents when rows change and use the latest callback tags when they do not. Zig also coalesces consecutive tray snapshots in a commit. Intervening desktop commands preserve order. |
+| Lifetime | `nsh-core/src/desktop.rs` (`ApplicationOptions`), `nsh-core/src/core/mod.rs` (`flush_windows`) | Load the manifest mode once per generation, including detached archives. Respect script overrides and distinguish an implicit main window from a declared scene. A replacement window in the same commit prevents a spurious last close and quit. The implicit quit default applies only in the commit that closes the main window. |
+| Permissions | `nsh-core/src/core/mod.rs` (`allows_application`), `nsh-core/src/access.rs` (`check_window`) | Keep host launch policy separate from script permissions. Denied main window operations cannot dispose an authorized child. Standalone projects keep application access. |
+
+The [desktop probes](MACOS_PARITY.md#macos-menu-bar-tray-and-application-lifecycle) and [window probes](MACOS_PARITY.md#secondary-windows) run offscreen with both loaders. The Sakura integration check used `desktopWindows.ts` at `0bad07a`. All 30 steps passed with source and with detached bytecode. The fixture substitutes callbacks for Quick Ask and the pet. It observes the framework shutdown signal. The previously reported full-app tray quit issue remains open.
+
+`mise exec -- zig build`, `mise exec -- zig build test` (122/122) and `NSH_ROOT=../native-shell mise exec -- scripts/ci.sh` passed. The M1 replay still passes 18 of 26 cases on both loaders. Eight remain blocked on both, giving 200 passed and 192 unreached assertions in total. All five negative controls rejected their altered input.
+
+### Tray update cost
+
+Create a temporary `App.tsx` outside any project with this workload.
+
+```tsx
+import { mount, Text, signal } from "nsh";
+import { Tray } from "nsh/desktop";
+const label = signal("Refresh");
+const set = (n:number) => Tray.set({
+  title:[{text:String(n)}], tooltip:"Status "+n,
+  onClick:()=>label.set("click"+n),
+  menu:Array.from({length:40},(_,i)=>({label:"Action "+i,onSelect:()=>label.set(n+"/"+i)}))
+});
+set(0);
+mount(()=> <Text onPress={()=>{ for (let n=1;n<=100;n++) set(n); }}>{label()}</Text>);
+```
+
+Set `entry` to the file path. Build each revision with `mise exec -- zig build -Doptimize=ReleaseFast`. Save both binaries, then set `bin` to each executable in turn.
+
+```sh
+"$bin" --headless --trace --tsx "$entry" --press Refresh \
+  --expect-desktop '{"tray":true,"title":"100"}' \
+  --desktop-event '{"event":"trayMenu","path":["Action 37"]}' --expect-text '100/37'
+```
+
+Discard one warmup per binary and alternate order for 11 pairs on the same Mac. Compare median `desktop_us` at `mount_work=2` and `dispatch_us` at `trigger=press`. From `4846c2d` to `9bbc97e`, the native desktop median fell from 20,019 to 144 µs. JS dispatch took 7,822 and 7,433 µs respectively. These are 100 synchronous publications of a 40-item menu inside one event. The measurement excludes live menu tracking, display latency and updates across separate commits.
+
+### Remaining M2.2 work
+
+Check cancellation and ownership in the shared audio, network and model-loading paths next. Use a minimal app smoke test only where integration evidence is needed. Live key-window transitions, status item tracking, OS shortcut conflicts and actual process termination still need separate interactive verification. `Application.restart` stays in M3.
+
 ## M2.1 results
 
 **M2.1 passed framework acceptance. Original mymd still loses drafts.** The [application matrix](MACOS_PARITY.md#mymd-data-safety) runs the original entry, real Rust Vault and independent main and settings engines in private homes. The proposed application changes are a separate opt-in experiment. No change was made to mymd or Native Shell. The primary product risk remains unsaved work leaving the editor.
@@ -59,10 +105,6 @@ Compare M1 `fdb63b362802` to M2.1 `5da841f7ea80` on the same Mac with ReleaseFas
 Run [verification](#verification-cadence), the [app matrix](../README.md#macos-application-checks) and the [reference runner](MACOS_PARITY.md#native-shell-comparison). Set `MYMD_PLUGIN` to the trusted adapter path for CI to include the original `--notebook` subset. Run the complete original and `--with-fix` reports separately. The complete original returns nonzero until the product fixes land. The normal CI gate includes a threaded editor input check and rejects `--watch-editor` without `--watch`.
 
 Do not infer protection against an abrupt process kill, power loss, equal-millisecond external writes or replacement of a dirty editor by a successful developer reload. The test saves before accepting a replacement. A foreign write during mymd's four-second self-write filter can go unnoticed in a clean editor. The conflict check covers the next local write. Immediate refresh remains unverified in that interval. Physical IME candidate interaction, system logout and interactive presentation remain unverified.
-
-### Recommended next assignment
-
-M2.2 is still pending. Start Sakura with a disposable SQLite database and deterministic loopback service. Compare a completed response to cancellation after the first chunk, then a rejected reload with a request outstanding. Observe the database from another connection and count active callbacks before adding Quick Ask, tray hide/reopen and actual process termination. Test voice on loopback and overlapping avatar loads after cancellation and window ownership are reliable. Carry the original mymd checks forward and keep any app-only fix separate.
 
 ## M1 results
 
