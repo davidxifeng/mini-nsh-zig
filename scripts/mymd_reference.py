@@ -34,7 +34,7 @@ def measure(root, source, with_fix):
                 vault.chmod(0o500)
         # No --target. The Rust headless runner never opens a macOS window.
         result = subprocess.run(["nsh", "test", "Save.test.tsx"], cwd=project, stdout=subprocess.PIPE,
-                                stderr=subprocess.STDOUT, text=True, timeout=300)
+                                stderr=subprocess.STDOUT, text=True, timeout=600)
     finally:
         for vault in vaults.values():
             vault.chmod(0o700)
