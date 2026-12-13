@@ -1,9 +1,46 @@
 // Compiled into the project graph only when an app imports nsh/desktop.
 // The main window exists implicitly for mount(() => <View .../>).
 import { cleanup, computed, context, effect, signal, untracked } from "nsh";
-import { registerShortcut, menuStroke, publishMenu, displaySnapshot, configureWindow, titleBarInset, withPrimaryWindow, mountWindow, resizeWindow, windowAllowed, hasWindowOwner, renderingWindow, primarySize } from "nsh:rt";
+import { requestSavePath, registerShortcut, menuStroke, publishMenu, displaySnapshot, configureWindow, titleBarInset, withPrimaryWindow, mountWindow, resizeWindow, windowAllowed, hasWindowOwner, renderingWindow, primarySize } from "nsh:rt";
 
 export const isAvailable = true;
+function exactOptions(value, keys) {
+  if (!value || typeof value !== "object" || Array.isArray(value))
+    throw TypeError("Expected an options object");
+  for (const key of Object.keys(value))
+    if (!keys.includes(key)) throw TypeError("Unknown option " + key);
+}
+
+export async function pickSavePath(options = {}) {
+  const keys = ["fileName", "title", "buttonLabel", "directory"];
+  exactOptions(options, [...keys, "filters"]);
+  const dialog = {};
+  for (const key of keys) {
+    const value = options[key];
+    if (value === undefined) continue;
+    if (typeof value !== "string" || value.includes("\0")) throw TypeError("Invalid " + key);
+    dialog[key] = value;
+  }
+  if (dialog.directory !== undefined && !dialog.directory.startsWith("/"))
+    throw TypeError("directory must be absolute");
+  const {filters = []} = options;
+  if (!Array.isArray(filters)) throw TypeError("Expected an array of filters");
+  const types = new Set();
+  for (const filter of filters) {
+    exactOptions(filter, ["name", "extensions"]);
+    const {name, extensions} = filter;
+    if (typeof name !== "string" || !Array.isArray(extensions)) throw TypeError("Invalid file filter");
+    let valid = false;
+    for (const ext of extensions) {
+      if (typeof ext !== "string") throw TypeError("Invalid file extension");
+      const normalized = ext.trim().replace(/^\**\.*/, "").toLowerCase();
+      if (normalized) { types.add(normalized); valid = true; }
+    }
+    if (!valid) throw RangeError("Each filter must name at least one extension");
+  }
+  return requestSavePath(JSON.stringify({...dialog, extensions: [...types]}));
+}
+
 // Share the same display objects until the platform reports a change.
 export const displays = computed(() => JSON.parse(displaySnapshot()));
 let attributes = {};

@@ -1,6 +1,6 @@
 // Operation numbers match core/desktop.zig. All JS references stay on the
 // engine thread, including while waiting for AppKit to answer.
-enum { CLIP_TEXT, CLIP_ITEM, CLIP_READ, CLIP_HAS, CLIP_FILES, OPEN_URL, CLIP_WRITE_IMAGE, CLIP_HAS_IMAGE, CLIP_IMAGE, PICK_FILES, PICK_IMAGES, SHOW_ALERT, REGISTER_SHORTCUT = 16 };
+enum { CLIP_TEXT, CLIP_ITEM, CLIP_READ, CLIP_HAS, CLIP_FILES, OPEN_URL, CLIP_WRITE_IMAGE, CLIP_HAS_IMAGE, CLIP_IMAGE, PICK_FILES, PICK_IMAGES, SHOW_ALERT, REGISTER_SHORTCUT = 16, PICK_SAVE_PATH = 22 };
 static JSValue picker_result(JSContext *ctx, void *pick);
 typedef struct {
     JSContext *ctx;
@@ -48,6 +48,7 @@ void qjs_desktop_finish(DesktopPromise *p, int status, const char *data, size_t 
         JSValue value = JS_UNDEFINED;
         if (status < 0) value = desktop_error(ctx, p->op, status == -2 ? "ERR_NSH_QUOTA_EXCEEDED" : "EIO", JS_UNDEFINED);
         else switch (p->op) {
+            case PICK_SAVE_PATH: value = status ? JS_NewStringLen(ctx, data, len) : JS_NULL; break;
             case PICK_FILES: case PICK_IMAGES: value = picker_result(ctx, pick); break;
             case CLIP_TEXT: case CLIP_ITEM: value = JS_NewString(ctx, status ? "written" : "failed"); break;
             case CLIP_READ: value = JS_NewStringLen(ctx, data, len); break;

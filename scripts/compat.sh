@@ -956,6 +956,9 @@ run_case tests/compat/Environment.tsx --expect-frame 'tile 0 0 16 16' --expect-t
   --screen-reader on --reduce-motion on --expect-text 'still 2 reader 2' \
   --reduce-motion off --expect-frame 'tile 0 0 16 16' --expect-text 'moving 3 reader 2' \
   --screen-reader off --expect-text 'moving 3 quiet 3'
+run_case tests/compat/SavePath/App.tsx --await-native 2500 --expect-text "save cancelled"
+run_case tests/compat/SavePath/App.tsx --pick-file "$tmp/保存.md" --await-native 2500 --expect-text "save passed"
+test ! -e "$tmp/保存.md"
 run_case tests/compat/Picker/App.tsx --await-native 2500 --expect-text cancelled
 run_case tests/compat/Picker/App.tsx --pick-file tests/compat/Picker/samples/資料.txt \
   --pick-file tests/compat/Picker/samples/image.tif --await-native 4000 --expect-text "picker passed"

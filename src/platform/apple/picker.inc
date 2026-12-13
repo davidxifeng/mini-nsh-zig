@@ -8,7 +8,7 @@ extern void nsh_picked(const NshMacRequest *context, void *rows);
 
 @interface NshPickerSession : NSObject
 @property (nonatomic, strong) dispatch_queue_t worker;
-@property (nonatomic, strong) NSMutableSet<NSOpenPanel *> *panels;
+@property (nonatomic, strong) NSMutableSet<NSSavePanel *> *panels;
 @property (nonatomic) BOOL closed;
 @end
 @implementation NshPickerSession
@@ -18,7 +18,7 @@ void macos_picker_release(void *rows) { CFRelease(rows); }
 
 void macos_picker_cancel(void *ptr) {
     NshPickerSession *session = (__bridge NshPickerSession *)ptr;
-    for (NSOpenPanel *panel in session.panels.allObjects) [panel cancel:nil];
+    for (NSSavePanel *panel in session.panels.allObjects) [panel cancel:nil];
 }
 
 void macos_picker_close(void *ptr) {
@@ -130,8 +130,7 @@ static BOOL validPick(NSDictionary *options, BOOL image) {
     return YES;
 }
 
-void macos_pick(void **owner, NshMacSurface *surface, bool privateMode, bool image, const uint8_t *data,
-                size_t len, const char *const *paths, size_t count, const NshMacRequest *context) {
+static NshPickerSession *pickerSession(void **owner) {
     NshPickerSession *session = (__bridge NshPickerSession *)*owner;
     if (!session) {
         session = [NshPickerSession new];
@@ -139,6 +138,50 @@ void macos_pick(void **owner, NshMacSurface *surface, bool privateMode, bool ima
         session.panels = [NSMutableSet set];
         *owner = (__bridge_retained void *)session;
     }
+    return session;
+}
+
+void macos_pick_save(void **owner, NshMacSurface *surface, bool privateMode, const uint8_t *data, size_t len,
+                     const char *sample, const NshMacRequest *context, NshMacAnswer answer) {
+    NSDictionary *opts = [NSJSONSerialization JSONObjectWithData:[NSData dataWithBytes:data length:len] options:0 error:nil];
+    if (![opts isKindOfClass:NSDictionary.class] || ![opts[@"extensions"] isKindOfClass:NSArray.class])
+        return answer(context, -1, NULL, 0);
+    for (NSString *key in @[@"title", @"buttonLabel", @"directory", @"fileName"])
+        if (opts[key] && ![opts[key] isKindOfClass:NSString.class]) return answer(context, -1, NULL, 0);
+    for (id ext in opts[@"extensions"])
+        if (![ext isKindOfClass:NSString.class] || ![ext length]) return answer(context, -1, NULL, 0);
+
+    NshMacRequest request = *context;
+    void (^finish)(NSString *) = ^(NSString *path) {
+        NSData *bytes = [path dataUsingEncoding:NSUTF8StringEncoding];
+        answer(&request, path ? 1 : 0, bytes.bytes, bytes.length);
+    };
+    if (privateMode || !surface || surface->offscreen) {
+        NSString *path = sample ? [NSString stringWithUTF8String:sample] : nil;
+        finish(path.length ? [NSURL fileURLWithPath:path isDirectory:NO].path : nil);
+        return;
+    }
+    NshPickerSession *session = pickerSession(owner);
+    NSSavePanel *panel = NSSavePanel.savePanel;
+    panel.canCreateDirectories = YES;
+    if (opts[@"title"]) panel.message = opts[@"title"];
+    if (opts[@"buttonLabel"]) panel.prompt = opts[@"buttonLabel"];
+    if (opts[@"fileName"]) panel.nameFieldStringValue = opts[@"fileName"];
+    if (opts[@"directory"]) panel.directoryURL = [NSURL fileURLWithPath:opts[@"directory"] isDirectory:YES];
+    if ([opts[@"extensions"] count]) panel.allowedFileTypes = opts[@"extensions"];
+    [session.panels addObject:panel];
+    void (^completion)(NSModalResponse) = ^(NSModalResponse response) {
+        [session.panels removeObject:panel];
+        if (!session.closed) finish(response == NSModalResponseOK ? panel.URL.path : nil);
+    };
+    NSWindow *parent = sheet_parent(surface);
+    if (parent.visible) [panel beginSheetModalForWindow:parent completionHandler:completion];
+    else [panel beginWithCompletionHandler:completion];
+}
+
+void macos_pick(void **owner, NshMacSurface *surface, bool privateMode, bool image, const uint8_t *data,
+                size_t len, const char *const *paths, size_t count, const NshMacRequest *context) {
+    NshPickerSession *session = pickerSession(owner);
     NshMacRequest request = *context;
     NSDictionary *options = [NSJSONSerialization JSONObjectWithData:[NSData dataWithBytes:data length:len] options:0 error:nil];
     if (!validPick(options, image)) {

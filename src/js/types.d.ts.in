@@ -1743,6 +1743,19 @@ declare module "nsh/base" {
 declare module "nsh/desktop" {
   import type { JSX, Size } from "nsh";
   export const isAvailable: boolean;
+  export interface SaveFileFilter {
+    name: string;
+    extensions: string[];
+  }
+  export interface PickSavePathOptions {
+    fileName?: string;
+    filters?: SaveFileFilter[];
+    title?: string;
+    buttonLabel?: string;
+    directory?: string;
+  }
+  /** Returns the chosen absolute path or null on cancellation. Writing still requires fs.write. */
+  export function pickSavePath(options?: PickSavePathOptions): Promise<string | null>;
   export type QuitMode = "platform" | "lastWindowClosed" | "explicit";
   export interface QuitRequestOptions {
     mainWindowClose?: boolean;

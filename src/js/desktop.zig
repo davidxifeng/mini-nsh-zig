@@ -61,7 +61,7 @@ pub const Pending = struct {
         if (rt.core.assets) |assets| if (assets.desktop) |rules| {
             const allowed = switch (op) {
                 .alert, .register_shortcut, .dismiss_keyboard, .announce => true,
-                .pick_files, .pick_images => rules.value.picker,
+                .pick_files, .pick_images, .pick_save_path => rules.value.picker,
                 .open_url => rules.value.allows(scheme.?),
                 else => rules.value.clipboard,
             };

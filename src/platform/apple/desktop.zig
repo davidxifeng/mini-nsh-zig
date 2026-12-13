@@ -31,6 +31,7 @@ extern fn macos_alert_dismiss(session: *anyopaque, id: u64) void;
 extern fn macos_alert_close(session: *anyopaque) void;
 extern fn macos_alert_pending(session: *anyopaque, root: u32, title: [*]const u8, len: usize) bool;
 extern fn macos_alert_test(session: *anyopaque, root: u32, data: [*]const u8, len: usize) u8;
+extern fn macos_pick_save(session: *?*anyopaque, surface: ?*anyopaque, private: bool, options: [*]const u8, len: usize, sample: ?[*:0]const u8, ctx: *const Context, answer: Answer) void;
 extern fn macos_pick(session: *?*anyopaque, surface: ?*anyopaque, private: bool, images: bool, options: [*]const u8, len: usize, paths: [*]const [*:0]const u8, count: usize, ctx: *const Context) void;
 extern fn macos_picker_cancel(session: *anyopaque) void;
 extern fn macos_picker_close(session: *anyopaque) void;
@@ -179,6 +180,11 @@ pub const Service = struct {
                 // A windowless engine has no user to answer. Keep the
                 // promise pending until runtime teardown as in NSH.
                 if (self.surface) |surface| macos_alert(&self.alerts, surface, cmd.value.ptr, cmd.value.len, &ctx, Context.reply);
+                continue;
+            }
+            if (cmd.op == .pick_save_path) {
+                const sample = if (self.samples.len > 0) self.samples[0] else null;
+                macos_pick_save(&self.picker, self.surface, self.private, cmd.value.ptr, cmd.value.len, sample, &ctx, Context.reply);
                 continue;
             }
             if (cmd.op == .pick_files or cmd.op == .pick_images) {
