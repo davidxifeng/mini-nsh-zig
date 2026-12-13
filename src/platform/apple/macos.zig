@@ -275,6 +275,8 @@ const macos_c = struct {
     extern fn macos_test_editor(surface: *NshMacSurface, id: u32, src: [*]const u8, len: usize) bool;
     extern fn macos_view_set_input_value(surface: *NshMacSurface, node_id: u32, text: ?[*]const u8, len: usize) void;
     extern fn macos_view_set_input_placeholder(surface: *NshMacSurface, node_id: u32, text: ?[*]const u8, len: usize) void;
+    extern fn macos_gestures(surface: *NshMacSurface, id: u32, config: *const core.gesture.Config) void;
+    extern fn macos_test_gestures(surface: *NshMacSurface, id: u32, out: *core.gesture.Config) bool;
     extern fn macos_edit_colors(surface: *NshMacSurface, id: u32, colors: *const core.ops.EditColors) void;
     extern fn macos_test_paste_limit(surface: *NshMacSurface, id: u32) i64;
     extern fn macos_input_options(surface: *NshMacSurface, id: u32, flags: u8, start: u32, end: u32) void;
@@ -1066,6 +1068,7 @@ pub const MacosBackend = struct {
                     .ref_command => has_refs = true,
                     .request_focus => |id| macos_c.macos_request_focus(self.surface, id),
                     .editor => |ed| macos_c.macos_editor_update(self.surface, ed.id, ed.value, ed.data.ptr, ed.data.len),
+                    .gesture => |*g| macos_c.macos_gestures(self.surface, g.id, &g.config),
                     .edit_colors => |*v| macos_c.macos_edit_colors(self.surface, v.id, &v.colors),
                     .input_options => |v| macos_c.macos_input_options(self.surface, v.id, v.flags, v.start, v.end),
                     .input_value => |iv| {
@@ -1421,6 +1424,17 @@ pub const MacosBackend = struct {
 
     pub fn testHit(self: *MacosBackend, root: u32, x: f32, y: f32) u32 {
         return macos_c.macos_test_hit(self.surface, root, x, y);
+    }
+
+    pub fn testGestures(self: *MacosBackend, id: u32) core.gesture.Config {
+        var result = core.gesture.Config{};
+        if (!macos_c.macos_test_gestures(self.surface, id, &result)) return .{};
+        return result;
+    }
+
+    pub fn gestureValue(self: *MacosBackend, id: u32) f32 {
+        const timeline = if (self.offscreen and self.engine_ptr != null) &self.engine_ptr.?.test_timeline else &self.timeline;
+        return timeline.valueOf(id);
     }
 
     pub fn testPasteLimit(self: *MacosBackend, id: u32) ?u64 {

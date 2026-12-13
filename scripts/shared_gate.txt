@@ -129,6 +129,7 @@ paint/state-focus-within
 paint/state-indeterminate
 paint/state-pressed
 paint/state-styles
+props/props-gesture-values
 props/props-input-config
 props/props-list-events
 props/props-list-follow
@@ -151,3 +152,4 @@ props/props-text-copy
 props/props-text-lines
 props/props-view-accessibility
 props/props-view-styling
+props/props-view-touch

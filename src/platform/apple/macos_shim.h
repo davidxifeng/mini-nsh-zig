@@ -178,6 +178,8 @@ bool macos_discard_multiline(NshMacSurface *);
 void macos_view_set_input_value(NshMacSurface* surface, uint32_t node_id, const char* text, size_t len);
 void macos_view_set_input_placeholder(NshMacSurface* surface, uint32_t node_id, const char* text, size_t len);
 typedef struct { uint8_t mask; uint32_t colors[3]; } NshEditColors;
+void macos_gestures(NshMacSurface *,uint32_t,const NshGestures *);
+bool macos_test_gestures(NshMacSurface *,uint32_t,NshGestures *);
 void macos_edit_colors(NshMacSurface *,uint32_t,const NshEditColors *);
 int64_t macos_test_paste_limit(NshMacSurface *,uint32_t);
 void macos_input_options(NshMacSurface *,uint32_t,uint8_t,uint32_t,uint32_t);

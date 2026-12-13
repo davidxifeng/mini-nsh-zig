@@ -109,6 +109,7 @@ pub const MountItem = union(enum) {
         links: ops.ChoiceLinks = .{},
     },
     image: struct { id: ops.NodeId, src: []const u8, placeholder: []const u8 = "", blur: f32 = 0, fade: f32 = 0, cached: ?*@import("assets.zig").ImageCache.Entry = null, preview: ?*@import("assets.zig").ImageCache.Entry = null, loading: bool = false, settled: bool = false, denied: bool = false, request: u32 = 0, fit: ops.ImageFit, tint: ?ops.Color = null },
+    gesture: struct { id: ops.NodeId, config: @import("gesture.zig").Config },
     edit_colors: struct { id: ops.NodeId, colors: ops.EditColors },
     input_options: struct { id: ops.NodeId, flags: u8, start: u32, end: u32 },
     input_value: struct { id: ops.NodeId, value: []const u8 },

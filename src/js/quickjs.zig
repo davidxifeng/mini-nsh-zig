@@ -651,6 +651,11 @@ export fn nsh_keys_source(len: *usize) [*:0]const u8 {
     return source.ptr;
 }
 
+export fn nsh_gesture_config(userdata: ?*anyopaque, id: u32, field: u8, config: *const core.gesture.Config) bool {
+    QuickJsRuntime.fromPtr(userdata).core.pushOp(.{ .gesture = .{ .id = id, .field = @fromBackingInt(@intCast(field)), .value = config.* } }) catch return false;
+    return true;
+}
+
 export fn nsh_text_fit(userdata: ?*anyopaque, id: u32, minimum: bool, value: f32) bool {
     QuickJsRuntime.fromPtr(userdata).core.pushOp(.{ .text_fit = .{ .id = id, .minimum = minimum, .value = if (std.math.isFinite(value)) value else 0 } }) catch return false;
     return true;

@@ -638,6 +638,16 @@ declare module "nsh" {
   }
   export interface Size { width: number; height: number }
   export type PointerType = "mouse" | "touch" | "pen";
+  export interface PanActivation {
+    activeOffsetX?: number; activeOffsetY?: number; failOffsetX?: number; failOffsetY?: number;
+    direction?: "left" | "right" | "up" | "down"; edge?: "left" | "right" | "top" | "bottom";
+  }
+  export interface PanEvent {
+    origin: Point; translation: Point; velocity: Point; cancelled:boolean; value?: Partial<Point>;
+  }
+  export interface PinchEvent {
+    position:Point; pagePosition:Point; delta:number; phase:"start"|"move"|"end"; modifiers:Modifiers;
+  }
   export interface KeyEvent {
     key: string; code: string; modifiers: Modifiers; timestamp: number;
     repeat: boolean; defaultPrevented: boolean; cancelled: boolean; isComposing: boolean;
@@ -862,6 +872,17 @@ declare module "nsh" {
     onFileDrop?: (event: FileDropEvent) => void;
     onLayout?: (event: LayoutEvent) => void;
     onPress?: PressHandler;
+    panActivation?: PanActivation;
+    pan?: {x?:AnimatedValue; y?:AnimatedValue};
+    pinch?: {scale?:AnimatedValue};
+    rotation?: {angle?:AnimatedValue};
+    onPanStart?: (event:PanEvent)=>void;
+    onPanEnd?: (event:PanEvent)=>void;
+    onPinchStart?: (event:{scale:number;velocity:number})=>void;
+    onPinchEnd?: (event:{scale:number;velocity:number})=>void;
+    onRotationStart?: (event:{rotation:number;velocity:number})=>void;
+    onRotationEnd?: (event:{rotation:number;velocity:number})=>void;
+    onPinch?: (event:PinchEvent)=>void;
     captureKeys?: "none" | "all" | "text" | readonly string[];
     onKeyDown?: (event: KeyEvent) => void;
     onKeyUp?: (event: KeyEvent) => void;

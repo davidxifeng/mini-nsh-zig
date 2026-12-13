@@ -1177,7 +1177,7 @@ pub const Plan = struct {
                     }
                 }
                 if (step == .expect_no_prop) {
-                    if ((eng.core.getNode(id).?.tag == .input and (std.mem.eql(u8, check, "masked") or std.mem.eql(u8, check, "value") or
+                    if (std.meta.stringToEnum(core.gesture.Field, check) != null or (eng.core.getNode(id).?.tag == .input and (std.mem.eql(u8, check, "masked") or std.mem.eql(u8, check, "value") or
                         std.mem.eql(u8, check, "readonly") or std.mem.eql(u8, check, "maxLength") or std.mem.eql(u8, check, "submitBehavior") or std.mem.eql(u8, check, "selectedRange"))) or
                         std.mem.eql(u8, check, "selectableView") or std.mem.eql(u8, check, "delayLongPress") or std.mem.eql(u8, check, "refreshIndicator") or
                         (eng.core.getNode(id).?.image != null and (std.mem.eql(u8, check, "placeholder") or std.mem.eql(u8, check, "fadeDuration") or std.mem.eql(u8, check, "src"))))
@@ -1726,6 +1726,35 @@ fn viewField(tree: *const core.Core, surface: *macos.MacosBackend, id: ops.NodeI
     const ax = n.accessibility();
     const eq = std.mem.eql;
     if (eq(u8, name, "tag")) return @tagName(n.tag);
+    if (std.meta.stringToEnum(core.gesture.Field, name)) |kind| {
+        const g = surface.testGestures(id);
+        var out = std.Io.Writer.fixed(buf);
+        switch (kind) {
+            .panActivation => {
+                if (!g.gated) return null;
+                const a = g.activation;
+                inline for (.{ "activeOffsetX", "activeOffsetY", "failOffsetX", "failOffsetY" }, .{ a.active_x, a.active_y, a.fail_x, a.fail_y }) |key, value| if (value >= 0) {
+                    try out.print("{s}={d} ", .{ key, value });
+                };
+                if (a.direction != .none) try out.print("direction={s} ", .{@tagName(a.direction)});
+                if (a.edge != .none) try out.print("edge={s} ", .{@tagName(a.edge)});
+                if (out.buffered().len == 0) return "{}";
+            },
+            .pan => {
+                if (g.x != 0) try out.print("x={d} ", .{surface.gestureValue(g.x)});
+                if (g.y != 0) try out.print("y={d} ", .{surface.gestureValue(g.y)});
+            },
+            .pinch => if (g.scale != 0) {
+                try out.print("scale={d}", .{surface.gestureValue(g.scale)});
+            },
+            .rotation => if (g.angle != 0) {
+                try out.print("angle={d}", .{surface.gestureValue(g.angle)});
+            },
+            .listener => return error.InvalidPropCheck,
+        }
+        if (out.buffered().len == 0) return null;
+        return std.mem.trimEnd(u8, out.buffered(), " ");
+    }
     if (n.tag == .input) {
         const cfg = if (n.input_config) |c| c.* else ops.input.Config{};
         const flags = n.event_mask.input;

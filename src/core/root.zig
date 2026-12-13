@@ -14,6 +14,7 @@ pub const css_space = @import("css_space.zig");
 pub const css_color = @import("css_color.zig");
 pub const layout_animation = @import("layout_animation.zig");
 pub const curve = @import("curve.zig");
+pub const gesture = @import("gesture.zig");
 pub const touch = @import("touch.zig");
 pub const popup = @import("popup.zig");
 pub const tree = @import("tree.zig");

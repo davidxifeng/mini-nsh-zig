@@ -119,6 +119,8 @@ const Node = struct {
     gradients_dirty: bool = false,
     text_dirty: bool = false,
     text_listener: bool = false,
+    gestures: ?*@import("gesture.zig").Config = null,
+    gestures_dirty: bool = false,
     fit: ?*text_fit.Fit = null,
     animation_set: bool = false,
     animation_dirty: bool = false,
@@ -322,6 +324,7 @@ const Node = struct {
             alloc.free(image.placeholder);
             alloc.destroy(image);
         }
+        if (self.gestures) |g| alloc.destroy(g);
         if (self.fit) |state| alloc.destroy(state);
         if (self.input_config) |config| alloc.destroy(config);
         if (self.input_value.len > 0) alloc.free(self.input_value);
@@ -2430,6 +2433,14 @@ pub const Core = struct {
                 node.input_placeholder = try self.alloc.dupe(u8, sp.text);
                 node.input_placeholder_dirty = true;
             },
+            .gesture => |change| {
+                const node = self.getNodeMut(change.id) orelse return;
+                if (node.gestures == null) {
+                    node.gestures = try self.alloc.create(@import("gesture.zig").Config);
+                    node.gestures.?.* = .{};
+                }
+                if (node.gestures.?.update(change)) node.gestures_dirty = true;
+            },
             .text_fit => |setting| {
                 const node = self.getNodeMut(setting.id) orelse return;
                 if (node.tag != .text) return;
@@ -3696,6 +3707,11 @@ pub const Core = struct {
                 .bold = text.bold,
                 .color = color,
             } });
+        }
+
+        if (node.gestures_dirty) {
+            node.gestures_dirty = false;
+            try items.append(self.alloc, .{ .gesture = .{ .id = id, .config = node.gestures.?.* } });
         }
 
         if (node.video and node.image_dirty) {

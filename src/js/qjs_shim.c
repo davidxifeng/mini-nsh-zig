@@ -2006,6 +2006,49 @@ static int state_slot(const char *name) {
     return -1;
 }
 
+static uint32_t animated_axis(JSContext *ctx, JSValue obj,const char *axis) {
+    JSValue field=JS_GetPropertyStr(ctx,obj,axis);
+    uint32_t id=animated_input(ctx,field);
+    JS_FreeValue(ctx,field);
+    return id;
+}
+
+static void gesture_prop(JSContext *ctx,NshQjsRuntime *rt,uint32_t id,const char *name,JSValue value) {
+    extern bool nsh_gesture_config(void *,uint32_t,uint8_t,const NshGestures *);
+    NshGestures cfg={.activation={-1,-1,-1,-1}};
+    uint8_t field=0;
+    if (name[0]=='o') {
+        static const char *const names[]={"onPanStart","onPanEnd","onPinchStart","onPinchEnd","onRotationStart","onRotationEnd","onPinch"};
+        unsigned i=0;
+        while (i<7 && strcmp(name,names[i])) ++i;
+        if (i==7) return;
+        field=4;
+        cfg.listeners=1<<i;
+        cfg.gated=bind_indexed(ctx,&rt->input_events[NshPanStart+i-NshFileEnter],id,value);
+    } else {
+        field=!strcmp(name,"pan") ? 1 : !strcmp(name,"pinch") ? 2 : !strcmp(name,"rotation") ? 3 : 0;
+        if (JS_IsObject(value)) switch(field) {
+            case 0: {
+                NshActivation *a=&cfg.activation;
+                static const char *const dir[]={"none","left","right","up","down",NULL};
+                static const char *const edges[]={"none","left","right","top","bottom",NULL};
+                read_f32_prop(ctx,value,"activeOffsetX",&a->active_x);
+                read_f32_prop(ctx,value,"activeOffsetY",&a->active_y);
+                read_f32_prop(ctx,value,"failOffsetX",&a->fail_x);
+                read_f32_prop(ctx,value,"failOffsetY",&a->fail_y);
+                style_enum(ctx,value,"direction",dir,&a->direction);
+                style_enum(ctx,value,"edge",edges,&a->edge);
+                cfg.gated=true;
+                break;
+            }
+            case 1: cfg.x=animated_axis(ctx,value,"x"); cfg.y=animated_axis(ctx,value,"y"); break;
+            case 2: cfg.scale=animated_axis(ctx,value,"scale"); break;
+            case 3: cfg.angle=animated_axis(ctx,value,"angle"); break;
+        }
+    }
+    if (!JS_HasException(ctx) && !nsh_gesture_config(rt->userdata,id,field,&cfg)) JS_ThrowOutOfMemory(ctx);
+}
+
 static void apply_rt_prop(JSContext* ctx, NshQjsRuntime* rt, uint32_t id, const char* name, JSValue val) {
     int slot;
     if (!strcmp(name, "__host")) {
@@ -2088,6 +2131,9 @@ static void apply_rt_prop(JSContext* ctx, NshQjsRuntime* rt, uint32_t id, const 
         nsh_accessibility_label(rt->userdata,id,bytes ? bytes : "",len,!strcmp(name,"accessibilityActions") ? 4 : 5);
         JS_FreeCString(ctx,bytes);
         JS_FreeValue(ctx,json);
+    } else if (!strcmp(name,"pan") || !strcmp(name,"panActivation") || !strcmp(name,"pinch") ||
+               !strcmp(name,"rotation") || !strncmp(name,"onPan",5) || !strncmp(name,"onPinch",7) || !strncmp(name,"onRotation",10)) {
+        gesture_prop(ctx,rt,id,name,val);
     } else if (!strcmp(name,"captureKeys")) {
         extern uint16_t nsh_key_stroke(const char *,size_t);
         extern bool nsh_capture_keys(void *,uint32_t,uint8_t,const uint16_t *,size_t);

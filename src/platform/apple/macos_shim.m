@@ -96,6 +96,7 @@ static NSDictionary<NSString *, Class> *componentClasses;
 @property (nonatomic, assign) BOOL listenDrop;
 @property (nonatomic, weak) NshHostView *dragTarget;
 @property (nonatomic, strong) NSDictionary *dragOffer;
+@property (nonatomic, strong) NSData *gestures;
 @property (nonatomic, assign) uint16_t inputFlags;
 @property (nonatomic, assign) uint8_t keyEvents, keyCapture;
 @property (nonatomic, strong) NSData *capturedStrokes;
@@ -188,6 +189,7 @@ struct NshMacSurface {
     BOOL presented;
     BOOL activate;
     CGFloat barHeight;
+    uint32_t gestureCount;
     uint32_t touchListeners, mouseListeners, popupCount;
     NshMouseTracker *mouse;
     NshHeldPress *held;
@@ -338,6 +340,7 @@ static BOOL test_input(NshHostView *host, NSDictionary *cmd);
 static void commit_input_composition(NshHostView *host);
 static void insert_input_text(NshHostView *host, NSString *text);
 #include "editor.inc"
+#include "gestures.inc"
 #include "touch.inc"
 #include "file_drop.inc"
 
@@ -1550,6 +1553,7 @@ void macos_view_delete(NshMacSurface* surface, uint32_t node_id) {
         v.editor.host = nil;
         v.richView.host = nil;
         if (v.tagKind == 10) surface->popupCount--;
+        if (v.gestures) surface->gestureCount--;
         if (v.listenTouch || v.listenHint) surface->touchListeners--;
         if (v.listenMouse) {
             [surface->mouse.path removeObjectIdenticalTo:v];
