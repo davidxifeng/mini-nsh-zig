@@ -15,6 +15,8 @@ pub const max_bytes = 512 * 1024 * 1024;
 const bundled = "NSHB\x03\x00\x00\x00";
 const magic = "NSHB\x02\x00\x00\x00";
 
+pub const base_source = @embedFile("classes.js") ++ @embedFile("base.js") ++ "\n" ++ @embedFile("dock.js") ++ "\n" ++ @embedFile("data_table.js") ++ "\n" ++ @embedFile("calendar.js") ++ "\n" ++ @embedFile("disclosure.js") ++ "\n" ++ @embedFile("text_view.js") ++ "\n" ++ @embedFile("editor_completion.js") ++ "\n" ++ @embedFile("editor_folds.js") ++ "\n" ++ @embedFile("editor_indent.js") ++ "\n" ++ @embedFile("editor.js") ++ "\n" ++ @embedFile("rich_html.js") ++ "\n" ++ @embedFile("rich_editor.js") ++ "\n" ++ @embedFile("options.js") ++ "\n" ++ @embedFile("tree.js");
+
 const Hooks = extern struct {
     ctx: *Graph,
     resolve: *const fn (*Graph, [*:0]const u8, [*:0]const u8) callconv(.c) ?[*:0]const u8 = Graph.resolve,
@@ -331,7 +333,7 @@ const Graph = struct {
                 if (self.modules.get(request)) |m| return m.name;
                 if (self.source == null) return error.FileNotFound;
                 const code = if (comptime std.mem.eql(u8, name, "nsh/base"))
-                    @embedFile("classes.js") ++ @embedFile("base.js") ++ "\n" ++ @embedFile("dock.js") ++ "\n" ++ @embedFile("data_table.js") ++ "\n" ++ @embedFile("calendar.js") ++ "\n" ++ @embedFile("disclosure.js") ++ "\n" ++ @embedFile("text_view.js") ++ "\n" ++ @embedFile("editor_completion.js") ++ "\n" ++ @embedFile("editor_folds.js") ++ "\n" ++ @embedFile("editor_indent.js") ++ "\n" ++ @embedFile("editor.js") ++ "\n" ++ @embedFile("rich_html.js") ++ "\n" ++ @embedFile("rich_editor.js") ++ "\n" ++ @embedFile("options.js") ++ "\n" ++ @embedFile("tree.js")
+                    base_source
                 else
                     @embedFile(module ++ ".js");
                 try self.modules.put(self.arena, name, .{ .name = name, .source = code, .raw = code });

@@ -320,6 +320,11 @@ export fn nsh_resize_panels(data: [*]core.resizable.Panel, count: usize, index: 
     core.resizable.resize(data[0..count], index, delta);
 }
 
+export fn nsh_base_source(len: *usize) [*:0]const u8 {
+    len.* = project.base_source.len;
+    return project.base_source.ptr;
+}
+
 export fn nsh_pan_source(len: *usize) [*:0]const u8 {
     const source = @embedFile("pan.js");
     len.* = source.len;

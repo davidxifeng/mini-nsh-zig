@@ -57,6 +57,7 @@ core/asset-imports
 core/context
 core/core-animated
 core/core-canvas
+core/core-elements
 core/core-error-boundary
 core/core-gpu-view
 core/core-list

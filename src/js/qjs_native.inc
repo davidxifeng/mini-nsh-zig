@@ -560,11 +560,40 @@ fail:
     return JS_EXCEPTION;
 }
 
+// NSH registers the base UI set even for an app with no static import.
+// Reuse its ES namespace when the graph includes it. Otherwise evaluate
+// the embedded module once on first access, without retaining graph hooks.
+extern const char *nsh_base_source(size_t *);
+static JSValue native_base(JSContext *ctx) {
+    NshQjsRuntime *rt = get_rt(ctx);
+    if (!rt->base_module) {
+        size_t len;
+        const char *src = nsh_base_source(&len);
+        JSValue obj = JS_Eval(ctx,src,len,"nsh/base",JS_EVAL_TYPE_MODULE | JS_EVAL_FLAG_COMPILE_ONLY);
+        if (JS_IsException(obj)) return obj;
+        JSModuleDef *module = JS_VALUE_GET_PTR(obj);
+        JSValue result = JS_EvalFunction(ctx,obj);
+        if (JS_IsException(result)) return result;
+        if (JS_PromiseState(ctx,result) == JS_PROMISE_REJECTED) {
+            JSValue error = JS_PromiseResult(ctx,result);
+            JS_FreeValue(ctx,result);
+            return JS_Throw(ctx,error);
+        }
+        JS_FreeValue(ctx,result);
+        rt->base_module = module;
+    }
+    return JS_GetModuleNamespace(ctx,rt->base_module);
+}
+
 static JSValue js_nsh_native_module(JSContext *ctx, JSValue self, int argc, JSValue *argv) {
     if (!argc || !JS_IsString(argv[0])) return JS_ThrowTypeError(ctx, "expected native module specifier");
     size_t len;
     const char *name = JS_ToCStringLen(ctx, &len, argv[0]);
     if (!name) return JS_EXCEPTION;
+    if (len == sizeof("nsh/base")-1 && !memcmp(name,"nsh/base",len)) {
+        JS_FreeCString(ctx,name);
+        return native_base(ctx);
+    }
     const MiniPlugin *p = strlen(name) == len ? native_lookup(name) : NULL;
     if (!p) JS_ThrowReferenceError(ctx, "unregistered native module '%s'", name);
     JS_FreeCString(ctx, name);

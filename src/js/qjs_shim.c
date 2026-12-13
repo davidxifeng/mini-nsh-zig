@@ -73,6 +73,7 @@ struct NshQjsRuntime {
     uint64_t http_wake;
     JSValue http_api, http_handler, tcp_handler;
     MiniSet *native_sets;
+    JSModuleDef *base_module; // borrowed from the QuickJS loaded module table
     bool trace_native;
     JSClassID native_class_id;
     JSClassID hash_class_id;
@@ -3652,6 +3653,7 @@ static JSModuleDef* nsh_module_loader(JSContext* ctx, const char* module_name, v
         if (JS_IsException(obj)) return NULL;
         // The context retains a reference in its loaded module table.
         JSModuleDef* m = JS_VALUE_GET_PTR(obj);
+        if (get_rt(ctx) && !strcmp(module_name,"nsh/base")) get_rt(ctx)->base_module = m;
         JS_FreeValue(ctx, obj);
         return m;
     }
