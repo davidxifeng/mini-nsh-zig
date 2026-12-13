@@ -1677,6 +1677,14 @@ pub const QuickJsRuntime = struct {
         fromPtr(userdata).core.pushOp(.{ .set_selectable = .{ .id = id, .enabled = value } }) catch {};
     }
 
+    export fn nsh_macos_backdrop(userdata: ?*anyopaque, id: u32, material: u8, blending: u8, state: u8) void {
+        fromPtr(userdata).core.pushOp(.{ .set_macos_backdrop = .{ .id = id, .spec = .{
+            .material = @fromBackingInt(material),
+            .blending = @fromBackingInt(blending),
+            .state = @fromBackingInt(state),
+        } } }) catch {};
+    }
+
     export fn nsh_window_parts(userdata: ?*anyopaque, id: u32, parts: u8) void {
         fromPtr(userdata).core.pushOp(.{ .set_window_parts = .{ .id = id, .parts = @bitCast(parts) } }) catch {};
     }

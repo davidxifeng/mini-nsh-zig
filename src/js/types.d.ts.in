@@ -432,7 +432,17 @@ declare module "nsh" {
     color?: Color;
     inset?: boolean;
   }
+  export interface MacOsBackdrop {
+    material?: "titlebar" | "selection" | "menu" | "popover" | "sidebar" | "headerView" | "sheet" |
+      "windowBackground" | "hudWindow" | "fullScreenUI" | "toolTip" | "contentBackground" |
+      "underWindowBackground" | "underPageBackground";
+    blending?: "withinWindow" | "behindWindow";
+    state?: "active" | "inactive" | "followsWindowActiveState";
+  }
   export interface Style {
+    mixBlendMode?: "normal" | "multiply" | "screen" | "overlay" | "darken" | "lighten" | "color-dodge" |
+      "color-burn" | "hard-light" | "soft-light" | "difference" | "exclusion" | "hue" | "saturation" |
+      "color" | "luminosity" | "plus-darker" | "plus-lighter";
     backgroundImage?: string;
     backdropFilter?: string;
     glassEffect?: "none" | "regular" | "clear" | "regular interactive" | "clear interactive";
@@ -685,6 +695,7 @@ declare module "nsh" {
 
   export interface ViewProps extends CommonProps {
     selectable?: boolean;
+    macos?: { backdrop?: MacOsBackdrop | null };
     desktop?: {
       windowDrag?: boolean;
       windowControl?: "minimize" | "maximize" | "close";

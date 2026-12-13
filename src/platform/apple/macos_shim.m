@@ -91,7 +91,7 @@ static NSDictionary<NSString *, Class> *componentClasses;
 @property (nonatomic, assign) BOOL trackActive;
 @property (nonatomic, assign) BOOL trackFocus;
 @property (nonatomic, assign) BOOL disabled;
-@property (nonatomic, assign) uint8_t choice, windowParts, axRole;
+@property (nonatomic, assign) uint8_t choice, windowParts, axRole, blendMode;
 @property (nonatomic) NshAccessibility access;
 @property (nonatomic,strong) NshOutlineLayer *outlineLayer;
 @property (nonatomic,strong) NshBorderLayer *borderLayer;
@@ -1709,7 +1709,14 @@ void macos_view_set_visual(
         v.overflowMode = overflow;
         outline_clip(v);
     }
-    if (backdrop->glass || backdrop->blur > 0 || v.backdrop) set_backdrop(v,*backdrop);
+    if (v.blendMode != backdrop->blend) {
+        v.blendMode = backdrop->blend;
+        [CATransaction begin];
+        [CATransaction setDisableActions:YES];
+        v.layer.compositingFilter = blend_filters[v.blendMode];
+        [CATransaction commit];
+    }
+    if (backdrop->material || backdrop->glass || backdrop->blur > 0 || v.backdrop) set_backdrop(v,*backdrop);
     if (sides->width_mask || sides->color_mask || v.borderLayer) set_border_sides(v,sides);
     if (outline->width > 0 || v.outlineLayer) set_outline(v,outline);
     NshPaint target = { {bg_r,bg_g,bg_b,bg_a}, {bc_r,bc_g,bc_b,bc_a},

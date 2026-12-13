@@ -25,9 +25,9 @@ FOCUS = ("desktop/home-dir-access", "macos/mod-keymap-pass", "macos/mod-keymap-f
          "macos/base-dialog-focus", "macos/base-sheet-focus")
 INTERACTION = ("macos/base-select-cover", "desktop/tray-click")
 WINDOW_PROPS = ("macos/desktop-props", "desktop/window-props")
-LINKED = PILOT + FOCUS + INTERACTION + WINDOW_PROPS
+LINKED = PILOT + FOCUS + INTERACTION + WINDOW_PROPS + ("macos/material-composition",)
 LOADERS = ("tsx", "bytecode")
-ASSERTIONS = ("expect", "absent", "frame", "prop")
+ASSERTIONS = ("expect", "absent", "frame", "prop", "noprop", "style", "nostyle")
 
 
 class Unsupported(ValueError):
@@ -60,8 +60,10 @@ def translate(step):
         return "--press-id", value[3:]
     if op == "tap" and value.startswith("text:") and value[5:]:
         return "--press", value[5:]
-    if op == "prop" and re.fullmatch(r"id:\S+ \S+ .+", value):
-        return "--expect-prop", value[3:]
+    if op in ("prop", "style") and re.fullmatch(r"id:\S+ \S+ .+", value):
+        return "--expect-" + op, value[3:]
+    if op in ("noprop", "nostyle") and re.fullmatch(r"id:\S+ \S+", value):
+        return "--expect-no-" + op[2:], value[3:]
     if op == "frame" and value:
         return "--expect-frame", value
     if op == "touch" and (value == "end" or re.fullmatch(r"start (?:text|id):\S+ -?\d+ -?\d+", value)):
@@ -108,7 +110,8 @@ def outcome(row, result):
     for step in steps[:completed]:
         step["status"] = "pass"
         if step["assertion"]:
-            step["observed"] = ("absent" if step["text"].startswith("absent ") else step["text"].partition(" ")[2])
+            step["observed"] = ("absent" if step["text"].startswith(("absent ", "noprop ", "nostyle "))
+                                else step["text"].partition(" ")[2])
 
 
 def replay(binary, domain, suite, case, loaders):

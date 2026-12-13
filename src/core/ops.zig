@@ -278,6 +278,13 @@ pub const Paragraph = extern struct {
     }
 };
 
+// A platform prop survives unrelated inline/class style replacements.
+pub const MacBackdrop = extern struct {
+    material: enum(u8) { none, popover, titlebar, selection, menu, sidebar, headerView, sheet, windowBackground, hudWindow, fullScreenUI, toolTip, contentBackground, underWindowBackground, underPageBackground } = .none,
+    blending: enum(u8) { withinWindow, behindWindow } = .withinWindow,
+    state: enum(u8) { active, inactive, followsWindowActiveState } = .active,
+};
+
 pub const Backdrop = extern struct {
     blur: f32 = 0,
     tint: [4]u8 = @splat(0),
@@ -285,6 +292,9 @@ pub const Backdrop = extern struct {
     interactive: u8 = 0,
     has_tint: u8 = 0,
     specified: u8 = 0,
+
+    macos: MacBackdrop = .{},
+    blend: enum(u8) { normal, multiply, screen, overlay, darken, lighten, @"color-dodge", @"color-burn", @"hard-light", @"soft-light", difference, exclusion, hue, saturation, color, luminosity, @"plus-darker", @"plus-lighter" } = .normal,
 
     pub fn parse(self: *Backdrop, field: u8, raw: []const u8) void {
         const ws = " \t\r\n";
@@ -324,6 +334,7 @@ pub const Backdrop = extern struct {
             self.tint = patch.tint;
             self.has_tint = patch.has_tint;
         }
+        if (patch.specified & 8 != 0) self.blend = patch.blend;
         self.specified |= patch.specified;
     }
 };
@@ -850,6 +861,7 @@ pub const Op = union(enum) {
     request_focus: NodeId,
     set_accessibility: struct { id: NodeId, field: Accessibility.Field, value: u8 },
     set_selectable: struct { id: NodeId, enabled: bool },
+    set_macos_backdrop: struct { id: NodeId, spec: MacBackdrop },
     set_window_parts: struct { id: NodeId, parts: WindowParts },
     set_choice: struct { id: NodeId, role: Choice },
     create_template: struct { id: NodeId, template: *Template },

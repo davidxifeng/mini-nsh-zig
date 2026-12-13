@@ -36,9 +36,10 @@ for loader in LOADERS:
         assert [(s["line"], s["text"]) for s in row["steps"]] == [(s["line"], s["text"]) for s in case["steps"]]
         assert all(s["status"] == "pass" for s in row["steps"])
         counts.update(s["text"].partition(" ")[0] for s in row["steps"])
-    assert counts == {"expect": 65, "absent": 9, "tap": 19, "wait": 3, "key": 23,
-                      "frame": 2, "touch": 4, "tray": 2, "prop": 8} and claims == 25
-assert report["assertions"] == {"pass": 168}
+    assert counts == {"expect": 66, "absent": 9, "tap": 26, "wait": 3, "key": 23,
+                      "frame": 2, "touch": 4, "tray": 2, "prop": 11, "noprop": 1,
+                      "style": 10, "nostyle": 1} and claims == 28
+assert report["assertions"] == {"pass": 200}
 
 
 def negative(root, script, lines, index, replacement, status):

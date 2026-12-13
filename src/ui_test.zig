@@ -67,6 +67,8 @@ pub const Step = union(enum) {
     click: []const u8,
     click_id: []const u8,
     expect_prop: []const u8,
+    expect_no_prop: []const u8,
+    expect_no_style: []const u8,
     expect_style: []const u8,
     expect_frame: []const u8,
     expect_absent: []const u8,
@@ -128,6 +130,8 @@ pub const Step = union(enum) {
         if (std.mem.eql(u8, arg, "--file-drag")) return .file_drag;
         if (std.mem.eql(u8, arg, "--expect-drag")) return .expect_drag;
         if (std.mem.eql(u8, arg, "--expect-hit")) return .expect_hit;
+        if (std.mem.eql(u8, arg, "--expect-no-prop")) return .expect_no_prop;
+        if (std.mem.eql(u8, arg, "--expect-no-style")) return .expect_no_style;
         if (std.mem.eql(u8, arg, "--expect-prop")) return .expect_prop;
         if (std.mem.eql(u8, arg, "--expect-style")) return .expect_style;
         if (std.mem.eql(u8, arg, "--expect-frame")) return .expect_frame;
@@ -161,7 +165,7 @@ pub const Plan = struct {
                     const stroke = core.keymap.Stroke.parse(key) catch continue;
                     if (stroke.key == core.keymap.named("tab")) break;
                 }
-                if (step == .zoom_id or step == .file_drag or step == .show_menu_id or step == .expect_accessibility or step == .editor or step == .select_text or step == .expect_desktop or step == .desktop_event or step == .expect_menu or step == .choose_menu or step == .hover or step == .click or step == .click_id or step == .expect_drag or step == .expect_hit or step == .mouse or step == .touch or step == .adjust or step == .answer_alert or step == .await_alert or step == .expect_tab or step == .expect_dialog or step == .expect_layer or step == .expect_prop or step == .sample_gpu) break;
+                if (step == .zoom_id or step == .file_drag or step == .show_menu_id or step == .expect_accessibility or step == .editor or step == .select_text or step == .expect_desktop or step == .desktop_event or step == .expect_menu or step == .choose_menu or step == .hover or step == .click or step == .click_id or step == .expect_drag or step == .expect_hit or step == .mouse or step == .touch or step == .adjust or step == .answer_alert or step == .await_alert or step == .expect_tab or step == .expect_dialog or step == .expect_layer or step == .expect_prop or step == .expect_no_prop or step == .sample_gpu) break;
             } else return null;
         }
         return try macos.MacosBackend.init(alloc, title, width, height, self.enabled());
@@ -848,11 +852,22 @@ pub const Plan = struct {
                 }
                 continue;
             }
-            if (step == .expect_prop) {
+            if (step == .expect_prop or step == .expect_no_prop) {
                 const surface = native orelse return error.OffscreenRequired;
                 const selector, const check = std.mem.cut(u8, label, " ") orelse return error.InvalidPropCheck;
                 const id = try visualTarget(&eng.core, selector);
+                if (step == .expect_no_prop) {
+                    if (!std.mem.eql(u8, check, "macos.backdrop")) return error.InvalidPropCheck;
+                    const visual = eng.core.getNode(id).?.last_visual orelse return error.MissingVisual;
+                    if (visual.backdrop.macos.material != .none) return error.PropMismatch;
+                    continue;
+                }
                 const name, const value = std.mem.cut(u8, check, " ") orelse return error.InvalidPropCheck;
+                if (std.mem.eql(u8, name, "macos.backdrop")) {
+                    const visual = eng.core.getNode(id).?.last_visual orelse return error.MissingVisual;
+                    try checkMaterial(surface, id, visual.backdrop.macos, value);
+                    continue;
+                }
                 const mounted = try surface.testWindowParts(id);
                 const key = std.mem.cutPrefix(u8, name, "desktop.") orelse name;
                 const actual: []const u8 = if (std.mem.eql(u8, key, "windowControl"))
@@ -870,7 +885,7 @@ pub const Plan = struct {
                 }
                 continue;
             }
-            if (step == .expect_frame or step == .expect_style) {
+            if (step == .expect_frame or step == .expect_style or step == .expect_no_style) {
                 var selector = label;
                 var parents: usize = 0;
                 while (std.mem.startsWith(u8, selector, "parent:")) {
@@ -919,10 +934,16 @@ pub const Plan = struct {
                     } else return error.TestTargetMissing;
                 }
                 var args = std.mem.tokenizeScalar(u8, selector[sep + 1 ..], ' ');
-                if (step == .expect_style) {
+                if (step == .expect_style or step == .expect_no_style) {
                     const name = args.next() orelse return error.InvalidStyleCheck;
-                    const value = args.next() orelse return error.InvalidStyleCheck;
-                    if (args.next() != null) return error.InvalidStyleCheck;
+                    if (step == .expect_no_style) {
+                        if (!std.mem.eql(u8, name, "glassTintColor") or args.next() != null) return error.InvalidStyleCheck;
+                        const visual = eng.core.getNode(node).?.last_visual orelse return error.MissingVisual;
+                        if (visual.backdrop.has_tint != 0) return error.StyleMismatch;
+                        continue;
+                    }
+                    const value = std.mem.trim(u8, selector[sep + 1 ..][args.index..], " ");
+                    if (value.len == 0) return error.InvalidStyleCheck;
                     if (std.mem.eql(u8, name, "fontBold")) {
                         const text = eng.core.getNode(node).?;
                         if (text.tag != .text or !(std.mem.eql(u8, value, "true") or std.mem.eql(u8, value, "false"))) return error.InvalidStyleCheck;
@@ -937,7 +958,7 @@ pub const Plan = struct {
                         const hex = try std.fmt.parseInt(u32, value[1..], 16);
                         const expected = ops.Color.fromHex(@intCast(hex >> 8), @as(f32, @floatFromInt(hex & 255)) / 255);
                         if (!(visual.bg orelse ops.Color.transparent).eql(expected)) return error.StyleMismatch;
-                    } else return error.InvalidStyleCheck;
+                    } else try checkEffect(visual.backdrop, name, value);
                     continue;
                 }
                 const f = eng.core.getNode(node).?.last_frame orelse return error.MissingFrame;
@@ -989,6 +1010,52 @@ pub const Plan = struct {
         return initial;
     }
 };
+
+fn checkMaterial(surface: *macos.MacosBackend, id: u32, spec: ops.MacBackdrop, value: []const u8) !void {
+    var expected = ops.MacBackdrop{ .material = .popover };
+    var args = std.mem.tokenizeScalar(u8, value, ' ');
+    while (args.next()) |pair| {
+        const key, const token = std.mem.cut(u8, pair, "=") orelse return error.InvalidPropCheck;
+        inline for (.{ "material", "blending", "state" }) |field| {
+            if (std.mem.eql(u8, key, field)) {
+                @field(expected, field) = std.meta.stringToEnum(@TypeOf(@field(spec, field)), token) orelse return error.InvalidPropCheck;
+                break;
+            }
+        } else return error.InvalidPropCheck;
+    }
+    if (!std.meta.eql(spec, expected)) {
+        std.debug.print("[test] expected {s}, got material={s} blending={s} state={s}\n", .{
+            value, @tagName(spec.material), @tagName(spec.blending), @tagName(spec.state),
+        });
+        return error.PropMismatch;
+    }
+    inline for (.{ "material", "blending", "state" }, .{ "materialRole", "materialBehind", "materialState" }) |field, key| {
+        const actual = try surface.testLayer(id, key);
+        const wanted: f64 = @floatFromInt(@backingInt(@field(spec, field)));
+        if (actual != wanted) {
+            std.debug.print("[test] expected {s} {d}, got {d}\n", .{ key, wanted, actual });
+            return error.NativeMaterialMismatch;
+        }
+    }
+}
+
+fn checkEffect(spec: ops.Backdrop, name: []const u8, value: []const u8) !void {
+    var buf: [64]u8 = undefined;
+    const actual: []const u8 = if (std.mem.eql(u8, name, "glassTintColor"))
+        (if (spec.has_tint == 0) "none" else try std.fmt.bufPrint(&buf, "#{x}", .{&spec.tint}))
+    else if (std.mem.eql(u8, name, "glassEffect"))
+        try std.fmt.bufPrint(&buf, "{s}{s}", .{ ([_][]const u8{ "none", "regular", "clear" })[spec.glass], if (spec.interactive != 0) " interactive" else "" })
+    else if (std.mem.eql(u8, name, "mixBlendMode"))
+        @tagName(spec.blend)
+    else if (std.mem.eql(u8, name, "backdropFilter"))
+        try std.fmt.bufPrint(&buf, "blur({d})", .{spec.blur})
+    else
+        return error.InvalidStyleCheck;
+    if (!std.mem.eql(u8, actual, value)) {
+        std.debug.print("[test] expected {s} {s}, got {s}\n", .{ name, value, actual });
+        return error.StyleMismatch;
+    }
+}
 
 fn componentStep(eng: *core.engine.Engine, step: Step, label: []const u8) !void {
     var arena = std.heap.ArenaAllocator.init(eng.alloc);

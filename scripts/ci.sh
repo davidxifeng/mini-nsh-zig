@@ -142,6 +142,13 @@ grep -q 'trigger=initial .*markdown_bytes=29[0-9][0-9]$' .cache/markdown-trace.l
 grep -q 'trigger=press .*creates=0 deletes=0 .*texts=1 .*markdown_bytes=17$' .cache/markdown-trace.log
 grep -q 'trigger=press .*markdown_bytes=29[0-9][0-9]$' .cache/markdown-trace.log
 
+echo "== material updates =="
+"$app" --headless --trace --tsx tests/compat/Material.tsx --press-id change --press-id change \
+  --expect-layer 'surface backdropChanges 1' 2>.cache/material-trace.log
+for items in 1 0; do
+  grep -q "trigger=press .*items=$items creates=0 deletes=0 frames=0 texts=0 outer_layout=false" .cache/material-trace.log
+done
+
 echo "== performance trace =="
 "$app" --headless --trace --tsx examples/Counter.tsx --press "Increment (+1)" --expect-text "Count: 1" 2>.cache/trace.log
 grep -q 'commit=1 .*trigger=initial .*layout_us=' .cache/trace.log

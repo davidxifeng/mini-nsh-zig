@@ -107,6 +107,13 @@ run_case tests/compat/NestedText.tsx --viewport 320x200 \
 mac_major=$(sw_vers -productVersion | cut -d. -f1)
 glass=$((mac_major >= 26))
 interactive=$((mac_major >= 27))
+run_case tests/compat/Material.tsx --expect-prop 'surface macos.backdrop material=popover' \
+  --expect-layer 'surface glass 0' --expect-layer 'surface blendMode 14' \
+  --press-id restyle --expect-layer 'surface backdropWidth 120' --expect-layer 'surface backdropChanges 1' \
+  --press-id change --expect-prop 'surface macos.backdrop material=sidebar blending=behindWindow state=inactive' \
+  --expect-layer 'surface backdropChanges 1' --press-id clear --expect-no-prop 'surface macos.backdrop' \
+  --expect-layer 'surface blendMode 0' --expect-layer "surface glass $glass" --expect-layer 'surface material 0' \
+  --press-id reset --expect-prop 'surface macos.backdrop material=popover' --expect-layer 'surface glass 0'
 run_case tests/compat/Backdrop.tsx --viewport 300x230 \
   --expect-layer "plain material 1" --expect-layer "plain backdropRadius 8" --expect-layer "plain backdropWidth 148" \
   --expect-layer "panel glass $glass" --expect-layer "panel material $((1-glass))" \

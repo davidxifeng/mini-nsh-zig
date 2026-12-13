@@ -69,6 +69,7 @@ double macos_animation_read(NshMacSurface *surface, uint32_t id, uint8_t field) 
         case 32: return fill.backgroundColor ? CGColorGetComponents(fill.backgroundColor)[0] : NAN;
         case 33: return fill.backgroundColor ? CGColorGetAlpha(fill.backgroundColor) : 0;
         case 34: return layer.cornerRadius;
+        case 53: case 54: case 55: case 56:
         case 42: case 43: case 44: case 45: case 46: case 47: case 48:
             return backdrop_test(surface->views[@(id)],field);
         case 52: {

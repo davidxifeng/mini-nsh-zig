@@ -48,6 +48,7 @@ const Node = struct {
     label: []u8 = &.{},
     label_dirty: bool = false,
     selectable: bool = false,
+    macos_backdrop: ops.MacBackdrop = .{},
     description_dirty: bool = false,
     text_content: []u8 = &.{},
     text_runs: []ops.TextRun = &.{},
@@ -115,6 +116,7 @@ const Node = struct {
             .transition_ms = self.style.transition_ms,
             .transition = self.style.transition,
         };
+        out.backdrop.macos = self.macos_backdrop;
         const c_states: [4]?ops.StateStyle = if (self.class_parsed) |cp| cp.states else .{ null, null, null, null };
         if (self.interaction.hovered) {
             if (c_states[0]) |cs| cs.applyTo(&out);
@@ -1732,6 +1734,12 @@ pub const Core = struct {
                 const node = self.getNodeMut(opt.id) orelse return;
                 if (node.selectable == opt.enabled) return;
                 node.selectable = opt.enabled;
+                node.visual_dirty = true;
+            },
+            .set_macos_backdrop => |opt| {
+                const node = self.getNodeMut(opt.id) orelse return;
+                if (std.meta.eql(node.macos_backdrop, opt.spec)) return;
+                node.macos_backdrop = opt.spec;
                 node.visual_dirty = true;
             },
             .set_window_parts => |opt| {

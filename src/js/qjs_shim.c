@@ -890,6 +890,10 @@ static void parse_style_obj(JSContext* ctx, JSValue obj, NshJsStyle* st) {
         } else if (JS_IsNull(value)) st->backdrop.specified |= i+1;
         JS_FreeValue(ctx,value);
     }
+    static const char *const modes[] = {"normal","multiply","screen","overlay","darken","lighten",
+        "color-dodge","color-burn","hard-light","soft-light","difference","exclusion","hue","saturation",
+        "color","luminosity","plus-darker","plus-lighter",NULL};
+    if (style_enum(ctx,obj,"mixBlendMode",modes,&st->backdrop.blend)) st->backdrop.specified |= 8;
     JSValue tint = JS_GetPropertyStr(ctx,obj,"glassTintColor");
     if (!JS_IsUndefined(tint)) {
         st->backdrop.specified |= 4;
@@ -1542,6 +1546,7 @@ static void apply_accessibility_state(JSContext *ctx,NshQjsRuntime *rt,uint32_t 
 }
 
 extern void nsh_selectable(void *, uint32_t, bool);
+extern void nsh_macos_backdrop(void *,uint32_t,uint8_t,uint8_t,uint8_t);
 extern void nsh_window_parts(void *, uint32_t, uint8_t);
 extern void nsh_list_alignment(void *, uint32_t, bool);
 extern void nsh_list_follow(void *, uint32_t, float, bool);
@@ -1591,6 +1596,23 @@ static void apply_rt_prop(JSContext* ctx, NshQjsRuntime* rt, uint32_t id, const 
         nsh_set_accessibility(rt->userdata,id,2,JS_ToBool(ctx,val) > 0);
     } else if (!strcmp(name, "selectable")) {
         nsh_selectable(rt->userdata,id,JS_ToBool(ctx,val) > 0);
+    } else if (!strcmp(name, "macos")) {
+        static const char *const materials[] = {"popover","titlebar","selection","menu","sidebar",
+            "headerView","sheet","windowBackground","hudWindow","fullScreenUI","toolTip",
+            "contentBackground","underWindowBackground","underPageBackground",NULL};
+        static const char *const blendings[] = {"withinWindow","behindWindow",NULL};
+        static const char *const states[] = {"active","inactive","followsWindowActiveState",NULL};
+        JSValue spec = JS_IsObject(val) ? JS_GetPropertyStr(ctx,val,"backdrop") : JS_UNDEFINED;
+        uint8_t material = 0, blending = 0, state = 0;
+        if (JS_IsException(spec)) report_callback_error(ctx,"macos.backdrop");
+        if (JS_IsObject(spec)) {
+            style_enum(ctx,spec,"material",materials,&material);
+            material++; // zero is absent, an empty object selects popover
+            style_enum(ctx,spec,"blending",blendings,&blending);
+            style_enum(ctx,spec,"state",states,&state);
+        }
+        JS_FreeValue(ctx,spec);
+        nsh_macos_backdrop(rt->userdata,id,material,blending,state);
     } else if (!strcmp(name, "desktop")) {
         static const char *const controls[] = {"none","minimize","maximize","close",NULL};
         static const char *const edges[] = {"none","top","bottom","left","right",

@@ -47,6 +47,26 @@ static void backdrop_geometry(NshHostView *v) {
     [CATransaction commit];
 }
 
+// Keep Core Animation's filter on the outer layer. Neither switching
+// materials nor installing a clipping layer should recreate the filter.
+static NSString *const blend_filters[] = {
+    nil, @"multiplyBlendMode", @"screenBlendMode", @"overlayBlendMode", @"darkenBlendMode",
+    @"lightenBlendMode", @"colorDodgeBlendMode", @"colorBurnBlendMode", @"hardLightBlendMode",
+    @"softLightBlendMode", @"differenceBlendMode", @"exclusionBlendMode", @"hueBlendMode",
+    @"saturationBlendMode", @"colorBlendMode", @"luminosityBlendMode", @"plusD", @"plusL"
+};
+static const NSVisualEffectMaterial materials[] = {
+    NSVisualEffectMaterialPopover, // blur fallback
+    NSVisualEffectMaterialPopover, NSVisualEffectMaterialTitlebar, NSVisualEffectMaterialSelection,
+    NSVisualEffectMaterialMenu, NSVisualEffectMaterialSidebar, NSVisualEffectMaterialHeaderView,
+    NSVisualEffectMaterialSheet, NSVisualEffectMaterialWindowBackground, NSVisualEffectMaterialHUDWindow,
+    NSVisualEffectMaterialFullScreenUI, NSVisualEffectMaterialToolTip, NSVisualEffectMaterialContentBackground,
+    NSVisualEffectMaterialUnderWindowBackground, NSVisualEffectMaterialUnderPageBackground
+};
+static const NSVisualEffectState states[] = {
+    NSVisualEffectStateActive, NSVisualEffectStateInactive, NSVisualEffectStateFollowsWindowActiveState
+};
+
 static void set_backdrop(NshHostView *v,NshBackdrop spec) {
     // A text layer draws its glyphs below every subview.
     if (v.tagKind == 1) return;
@@ -55,12 +75,13 @@ static void set_backdrop(NshHostView *v,NshBackdrop spec) {
         NshBackdrop old = host.spec;
         if (!memcmp(&old,&spec,sizeof(spec))) return;
     }
-    Class cls = spec.glass ? NSClassFromString(@"NSGlassEffectView") : Nil;
+    Class cls = !spec.material && spec.glass ? NSClassFromString(@"NSGlassEffectView") : Nil;
     BOOL glass = cls != Nil;
-    if (!host && !glass && spec.blur <= 0) return;
+    BOOL enabled = spec.material || glass || spec.blur > 0;
+    if (!host && !enabled) return;
     [CATransaction begin];
     [CATransaction setDisableActions:YES];
-    if (!glass && spec.blur <= 0) {
+    if (!enabled) {
         [host.fill removeFromSuperlayer];
         [host removeFromSuperview];
         v.backdrop = nil;
@@ -87,19 +108,20 @@ static void set_backdrop(NshHostView *v,NshBackdrop spec) {
             host.effect = [[cls alloc] initWithFrame:host.bounds];
             ((id<NshGlass>)host.effect).cornerRadius = v.layer.cornerRadius;
         } else {
-            // Like NSH, unmasked blur uses the standard popover material.
-            NSVisualEffectView *material = [[NSVisualEffectView alloc] initWithFrame:host.bounds];
-            material.blendingMode = NSVisualEffectBlendingModeWithinWindow;
-            material.material = NSVisualEffectMaterialPopover;
-            material.state = NSVisualEffectStateActive;
-            host.effect = material;
+            host.effect = [[NSVisualEffectView alloc] initWithFrame:host.bounds];
         }
         host.glass = glass;
         [host addSubview:host.effect];
         host.changes++;
     }
     NshBackdrop old = host.spec;
-    if (glass) {
+    if (!glass) {
+        NSVisualEffectView *effect = (NSVisualEffectView *)host.effect;
+        if (replace || old.material != spec.material) effect.material = materials[spec.material];
+        if (replace || old.blending != spec.blending) effect.blendingMode = spec.blending ?
+            NSVisualEffectBlendingModeBehindWindow : NSVisualEffectBlendingModeWithinWindow;
+        if (replace || old.state != spec.state) effect.state = states[spec.state];
+    } else {
         id<NshGlass> effect = (id<NshGlass>)host.effect;
         if (replace || old.glass != spec.glass) effect.style = spec.glass - 1;
         if (replace || old.has_tint != spec.has_tint || memcmp(old.tint,spec.tint,4)) {
@@ -127,6 +149,26 @@ static double backdrop_test(NshHostView *view,uint8_t field) {
         case 46: return host.effect.frame.size.width;
         case 47: return glass ? glass.cornerRadius : host.layer.cornerRadius;
         case 48: return host.changes;
+        case 53: {
+            if (!host || host.glass) return 0;
+            NSVisualEffectMaterial material = ((NSVisualEffectView *)host.effect).material;
+            for (size_t i=1; i<sizeof(materials)/sizeof(*materials); i++) if (materials[i] == material) return i;
+            return NAN;
+        }
+        case 54: return host && !host.glass && ((NSVisualEffectView *)host.effect).blendingMode == NSVisualEffectBlendingModeBehindWindow;
+        case 55: {
+            if (!host || host.glass) return NAN;
+            NSVisualEffectState state = ((NSVisualEffectView *)host.effect).state;
+            for (size_t i=0; i<sizeof(states)/sizeof(*states); i++) if (states[i] == state) return i;
+            return NAN;
+        }
+        case 56: {
+            id filter = view.layer.compositingFilter;
+            if (!filter) return 0;
+            for (size_t i=1; i<sizeof(blend_filters)/sizeof(*blend_filters); i++)
+                if ([filter isEqual:blend_filters[i]]) return i;
+            return NAN;
+        }
         default: return NAN;
     }
 }
