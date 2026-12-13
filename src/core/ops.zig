@@ -1346,7 +1346,7 @@ pub const Op = union(enum) {
     set_window_parts: struct { id: NodeId, parts: WindowParts },
     set_choice: struct { id: NodeId, role: Choice },
     create_template: struct { id: NodeId, template: *Template, as_span: bool = false },
-    create: struct { id: NodeId, tag: Tag },
+    create: struct { id: NodeId, tag: Tag, slot_holder: bool = false },
     insert: struct { parent: NodeId, child: NodeId, before: ?NodeId = null },
     remove: struct { id: NodeId },
     delete: struct { id: NodeId },

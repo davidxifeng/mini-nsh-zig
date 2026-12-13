@@ -347,3 +347,9 @@ OtpInput follows nsh-base/src/otp_input.rs. One transparent native field owns ed
 ### Pagination
 
 nsh-base/src/pagination.rs::pagination_items and place define the numbered slots. Zig fills one bounded row, including gaps represented by their adjacent pages. The control retains button hosts across page changes, updates a custom slot only when its state changes and follows a keyboard request when the app accepts it. Work scales with visible pages. The place buffer is limited to 4098 entries including two possible gaps. Pagination.tsx covers the maximum u32 total, no-op, focus handoff and shrinking to one page. The shared script's accessibilityState summary has selected but omits current. As with invalid, an independent property check reads accessibilityState.current from the engine. The offscreen AppKit check reads actual selection on both sides of a change.
+
+### Number input
+
+The controller follows nsh-base/src/number_input.rs::Ctl and numeric.rs. Edits preserve partial text, including a trailing decimal point. A controlled step keeps its formatting until the application accepts it. Blur and submit enforce the bounds, and a disable releases focus and the temporary key map. Button state checks compare numbers without formatting. The native field handles AXIncrementor actions and exposes its bounds without replacing its editable value. NumberInput.tsx exercises fractional echoes, rejected changes, corrections, repeatable keyboard steps and blur in both loaders. The driver keeps event text as text even for a valid JSON number.
+
+The prefix and suffix also exercise nsh-core/src/core/layout_tree.rs::set_holder. A single child of an unstyled slot participates in the surrounding Taffy layout. Its native holder takes the resulting box and the child begins at the local origin. This keeps a percentage or flex item relative to the row without inserting another flex box. Conditional ownership regions retain their containing block.

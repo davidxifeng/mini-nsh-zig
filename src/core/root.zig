@@ -1,5 +1,6 @@
 pub const status_bar = @import("status_bar.zig");
 pub const pagination = @import("pagination.zig");
+pub const number_input = @import("number_input.zig");
 pub const otp = @import("otp.zig");
 pub const device = @import("device.zig");
 pub const inline_box = @import("inline_box.zig");

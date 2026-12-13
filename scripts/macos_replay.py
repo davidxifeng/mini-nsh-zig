@@ -101,7 +101,8 @@ def view_action(step, op, value):
         for part in parts:
             dest = dest.setdefault(part, {})
         try:
-            value = json.loads(raw)
+            # Text edits carry literal text even when it parses as JSON.
+            value = raw if key == "text" and not raw.startswith('"') else json.loads(raw)
         except ValueError:
             value = raw
         if drag:

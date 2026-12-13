@@ -10,7 +10,7 @@ pub const logarithmic = 4;
 pub const controlled = 8;
 pub const Role = enum(u8) { none, fill, start, end };
 
-fn precision(x: f64) f64 {
+pub fn precision(x: f64) f64 {
     var p: f64 = 1;
     while (p < 1e10) : (p *= 10) {
         const n = @abs(x) * p;

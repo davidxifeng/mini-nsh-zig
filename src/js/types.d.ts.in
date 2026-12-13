@@ -2050,6 +2050,21 @@ declare module "nsh/base" {
     onChange?:(event:{page:number})=>void;
   }
   export function Pagination(props:PaginationProps): JSX.Element;
+  export interface NumberInputRef extends NodeRef { focus():void }
+  export interface NumberInputProps extends Omit<ControlProps,"ref"|"children"|"onChange"|"onSubmit"> {
+    value?:number|null; defaultValue?:number|null; min?:number; max?:number; step?:number;
+    readonly?:boolean; placeholder?:string; controlsRight?:boolean;
+    prefix?:JSX.Element; suffix?:JSX.Element;
+    incrementButton?:JSX.Element; decrementButton?:JSX.Element;
+    inputClass?:string; inputStyle?:import("nsh").StyleProp;
+    incrementButtonClass?:string; incrementButtonStyle?:import("nsh").StyleProp;
+    decrementButtonClass?:string; decrementButtonStyle?:import("nsh").StyleProp;
+    controlsClass?:string; controlsStyle?:import("nsh").StyleProp;
+    onChange?:(event:{value:number|null})=>void;
+    onSubmit?:(event:{value:number|null})=>void;
+    ref?:import("nsh").Ref<NumberInputRef>;
+  }
+  export function NumberInput(props:NumberInputProps): JSX.Element;
   export type OtpInputValidationType = "numeric" | "alphanumeric";
   export interface OtpInputCompleteEvent { value:string }
   export interface OtpInputRef extends NodeRef { focus():void }

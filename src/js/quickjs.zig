@@ -504,6 +504,19 @@ export fn nsh_page_slots(data: [*]u32, len: usize, page: u32, total: u32, visibl
     return @intCast(core.pagination.fill(data[0..len], page, total, visible) orelse return -1);
 }
 
+export fn nsh_number_delta(step: f64, count: f64) f64 {
+    return core.number_input.delta(step, count);
+}
+
+export fn nsh_number_text(storage: [*]u8, capacity: usize, src: [*]const u8, len: usize, edit: bool, value: f64, step: f64, clamped: bool) usize {
+    const out = storage[0..capacity];
+    const result = if (edit) core.number_input.normalize(out, src[0..len]) else core.number_input.format(out, value, src[0..len], step, clamped);
+    return if (result) |s| blk: {
+        if (s.ptr != storage) std.mem.copyForwards(u8, out[0..s.len], s);
+        break :blk s.len;
+    } else std.math.maxInt(usize);
+}
+
 export fn nsh_otp_edit(before: [*]const u8, n: usize, after: [*]const u8, m: usize, limit: u32, alpha: bool, storage: [*]u8, size: *usize) ?[*]const u8 {
     const result = core.otp.edit(before[0..n], after[0..m], limit, alpha, storage[0 .. n + @min(m, limit)]) orelse return null;
     size.* = result.len;
@@ -2000,7 +2013,7 @@ pub const QuickJsRuntime = struct {
             4 => .image,
             5 => .overlay,
             6 => .list,
-            7 => .region,
+            7, 14 => .region,
             8 => .dialog,
             9 => .alert_dialog,
             10 => .popup,
@@ -2009,7 +2022,7 @@ pub const QuickJsRuntime = struct {
             13 => .viewport,
             else => .view,
         };
-        self.core.pushOp(.{ .create = .{ .id = id, .tag = tag } }) catch {};
+        self.core.pushOp(.{ .create = .{ .id = id, .tag = tag, .slot_holder = tag_raw == 14 } }) catch {};
         const owner = self.graph.current_owner;
         if (owner != 0) {
             const gop = self.ui.owner_nodes.getOrPut(self.alloc, owner) catch return id;

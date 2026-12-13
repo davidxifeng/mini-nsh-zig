@@ -46,6 +46,7 @@ const ImageRead = struct {
 const Node = struct {
     id: ops.NodeId,
     tag: ops.Tag,
+    slot_holder: bool = false,
     taffy_id: taffy_mod.TaffyNodeId,
     scroll_content_taffy_id: ?taffy_mod.TaffyNodeId = null,
     // Keep cell pools, height indexes and scroll state off the dense node array.
@@ -2653,6 +2654,7 @@ pub const Core = struct {
                         .id = c.id,
                         .tag = c.tag,
                         .taffy_id = tid,
+                        .slot_holder = c.slot_holder,
                         .style = default_style,
                         .text_dirty = (c.tag == .text),
                         .input_style_dirty = (c.tag == .input),
@@ -4113,8 +4115,14 @@ pub const Core = struct {
                 self.taffy.computeLayout(node.taffy_id, rect.w, rect.h, &ctx, measureNode);
             }
         }
-        var new_frame = if (node.slider_part != .none) self.sliderFrame(node) else if (node.choice == .indicator) self.indicatorFrame(node) else self.taffy.getLayout(node.taffy_id);
-        if (node.tag == .region) {
+        // Taffy lays an app's slot child out in its parent's flex/grid.
+        // The native holder owns that box and the child starts at (0,0).
+        // Conditional regions still span their entire containing block.
+        const slot_child = if (node.slot_holder and node.children.items.len == 1) self.getNode(node.children.items[0]) else null;
+        const through = if (slot_child) |child| child.tag != .region and !child.tag.isOverlay() and child.tag != .viewport else false;
+        const positioned = if (through) slot_child.? else node;
+        var new_frame = if (node.slider_part != .none) self.sliderFrame(node) else if (node.choice == .indicator) self.indicatorFrame(node) else self.taffy.getLayout(positioned.taffy_id);
+        if (node.tag == .region and !through) {
             // Native child coordinates are already relative to the containing
             // block. Mirror its bounds, including a Scroll's full document.
             const parent = self.getNode(node.parent orelse return) orelse return;
@@ -4122,7 +4130,7 @@ pub const Core = struct {
             const size = parent.last_scroll_content_size orelse mount.Size{ .w = frame.w, .h = frame.h };
             new_frame = .{ .x = 0, .y = 0, .w = size.w, .h = size.h };
         }
-        if (node.style.position == .absolute) {
+        if (positioned.style.position == .absolute) {
             // Taffy reports absolute positions relative to the containing
             // block. AppKit still places the view in its immediate parent.
             var ancestor = node.parent;
@@ -4587,7 +4595,7 @@ pub const Core = struct {
         var i: usize = 0;
         while (i < children_len) : (i += 1) {
             const cid = self.slots.items[id].?.children.items[i];
-            try self.emitSubtreeDiffs(cid, text_engine, items, owned_strings, null, false);
+            try self.emitSubtreeDiffs(cid, text_engine, items, owned_strings, if (through) .{ .x = 0, .y = 0 } else null, false);
             if (visible) if (self.getNode(cid)) |child| child.extendBounds(&extent);
         }
         const outside = extent.x < -0.5 or extent.y < -0.5 or extent.x + extent.w > new_frame.w + 0.5 or extent.y + extent.h > new_frame.h + 0.5;

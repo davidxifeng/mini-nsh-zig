@@ -1,5 +1,5 @@
 import { Animated } from "nsh";
-import { otpEdit, pageSlots } from "nsh:rt";
+import { numberText, numberDelta, otpEdit, pageSlots } from "nsh:rt";
 
 function bindFieldText(text,props,prefix) {
   const cls = prefix+"Class", style = prefix+"Style";
@@ -10,6 +10,156 @@ function bindFieldText(text,props,prefix) {
       if (k in src) out[k] = src[k];
     return out;
   });
+}
+
+// While typing, the text may be incomplete, outside the bounds, or more
+// precise than the app's echo. Only stepping and committing apply bounds.
+export function NumberInput(props) {
+  const node = createView();
+  for (const key of ["testID","disabled","disabledStyle","style","focusWithinStyle"]) forward(node,props,key);
+  forwardClasses(node,props);
+  const finite = n => Number.isFinite(n) ? n : null;
+  const shown = n => n===null ? "" : numberText(n);
+  const parse = s => s ? finite(Number(s)) : null;
+  const external = () => finite(props.value);
+  let held = untracked(external), controlled = held!==null, pending, input;
+  if (!controlled) held = untracked(() => finite(props.defaultValue));
+  const text = signal(shown(held)), focused = signal(false);
+  const current = computed(() => parse(text()));
+  const locked = () => !!(props.disabled || props.readonly);
+  const min = () => finite(props.min) ?? -Infinity;
+  const max = () => Math.max(min(),finite(props.max) ?? Infinity);
+  const clamp = n => Math.min(max(),Math.max(min(),n));
+  const step = computed(() => {
+    const size = finite(props.step);
+    return size>0 ? size : 1;
+  });
+  const unit = computed(() => numberDelta(step(),1));
+  function report(value) {
+    if (value===held) return;
+    held = value;
+    props.onChange?.({value});
+  }
+  effect(() => {
+    const value = external();
+    if (value!==null) controlled = true;
+    if (!controlled || held===value) return;
+    held = value;
+    text.set(pending?.value===value ? pending.text : shown(value));
+    pending = undefined;
+  });
+  function edit({value}) {
+    const before = text.peek();
+    const next = locked() ? null : numberText(value);
+    if (next===null || (next===before && next!==value)) {
+      prop(field,"value",value);
+      prop(field,"value",before);
+    }
+    if (next===null) return;
+    pending = undefined;
+    text.set(next);
+    report(parse(next));
+  }
+  // Disabled states only need the numeric comparison, never a string.
+  function move(count,apply) {
+    if (locked()) return false;
+    const n = current();
+    const amount = Math.abs(count)===1 ? unit() : numberDelta(step(),Math.abs(count));
+    const raw = (n??0)+(count>0 ? amount : -amount);
+    const bounded = clamp(raw);
+    if (!Number.isFinite(bounded) || (n!==null && (count>0 ? bounded<=n : bounded>=n))) return false;
+    if (!apply) return true;
+    const next = numberText(bounded,text(),amount,raw!==bounded);
+    const value = parse(next);
+    if (controlled) {
+      pending = {value,text:next};
+      props.onChange?.({value});
+    } else {
+      text.set(next);
+      report(value);
+    }
+    return true;
+  }
+  function commit() {
+    const typed = current();
+    if (locked()) return typed;
+    const value = typed===null ? null : clamp(typed);
+    if (value!==null) report(value);
+    pending = undefined;
+    const accepted = controlled ? external() : value;
+    held = accepted;
+    if (typed!==accepted) text.set(shown(accepted));
+    return value;
+  }
+  function button(parent,count,key) {
+    const view = part(parent,()=>props[key+"Class"],()=>props[key+"Style"]);
+    prop(view,"focusable",false);
+    prop(view,"accessibilityElementsHidden",true);
+    bindProp(view,"disabled",()=>!move(count,false));
+    prop(view,"onPress",()=>move(count,true));
+    placeSlot(view,props[key]);
+  }
+  const right = untracked(()=>props.controlsRight);
+  if (!right) button(node,-1,"decrementButton");
+  placeSlot(node,props.prefix);
+  const field = Input({
+    ref:r => { input=r; }, role:"spinbutton", autoCorrect:false,
+    get value(){ return text(); },
+    get placeholder(){ return props.placeholder ?? ""; },
+    get class(){ return props.inputClass; },
+    get style(){ return props.inputStyle; },
+    get keyboardType(){ return min()>=0 ? "decimal-pad" : "numbers-and-punctuation"; },
+    get readonly(){ return locked(); },
+    get disabled(){ return !!props.disabled; },
+    get accessibilityLabel(){ return props.accessibilityLabel; },
+    get accessibilityDescribedBy(){ return props.accessibilityDescribedBy; },
+    get accessibilityValue(){
+      return {min:finite(min())??undefined,max:finite(max())??undefined,now:current()??undefined,text:text()||undefined};
+    },
+    accessibilityActions:[{name:"increment"},{name:"decrement"}],
+    onAccessibilityAction({actionName}){
+      if (actionName==="increment") move(1,true);
+      if (actionName==="decrement") move(-1,true);
+    },
+    onChange:edit,
+    onSubmit(){
+      if (props.disabled) return;
+      const value = commit();
+      props.onSubmit?.({value});
+    },
+    onFocus(){
+      if (props.disabled) { input?.blur(); return; }
+      focused.set(true);
+      props.onFocus?.();
+    },
+    onBlur(){
+      if (!focused.peek()) return;
+      focused.set(false);
+      commit();
+      props.onBlur?.();
+    },
+  });
+  insert(node,field);
+  placeSlot(node,props.suffix);
+  if (right) {
+    const controls = part(node,()=>props.controlsClass,()=>props.controlsStyle);
+    bindProp(controls,"__dataFlags",()=>props.disabled ? 1024 : 0);
+    button(controls,1,"incrementButton");
+    button(controls,-1,"decrementButton");
+  } else button(node,1,"incrementButton");
+  cond(node,()=>focused()&&!locked(),()=>{
+    keymap.bind({up:()=>move(1,true),down:()=>move(-1,true),pageup:()=>move(10,true),pagedown:()=>move(-10,true)},
+      {when:"always",overFocused:true,repeat:true});
+  },null,true);
+  effect(() => {
+    if (props.disabled && focused.peek()) untracked(() => {
+      focused.set(false);
+      input?.blur();
+      props.onBlur?.();
+    });
+  });
+  optionRef(node,props.ref,{focus(){if (!props.disabled) input?.focus();}});
+  return node;
 }
 
 // A single field owns selection, autofill and accessibility. Its last

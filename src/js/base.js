@@ -269,7 +269,7 @@ export function Switch(props) {
 // layout box or platform view.
 function placeSlot(node,child) {
   if (child == null || child === false) return;
-  const slot=element("region");
+  const slot=Array.isArray(child) && child.length>1 ? createView() : element("slot");
   content(slot,child);
   insert(node,slot);
 }

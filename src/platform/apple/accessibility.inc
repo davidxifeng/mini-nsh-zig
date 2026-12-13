@@ -1,5 +1,7 @@
 // AppKit does not expose a typed property for the AXInvalid attribute.
 // Native input accessibility belongs to the field rather than its host.
+static BOOL ax_offers(NshHostView *, NSString *);
+static BOOL ax_send(NshHostView *, NSString *);
 @interface NshInputField : NSTextField
 @property(nonatomic) BOOL invalid;
 @end
@@ -17,6 +19,18 @@
         self.enabled && self.window.isKeyWindow && surface->on_press)
         surface->on_press(surface->userdata,&(NshPress){.id=host.nodeId});
 }
+- (NshHostView *)spinHost {
+    if (![self.superview isKindOfClass:NshHostView.class]) return nil;
+    NshHostView *v = (NshHostView *)self.superview;
+    return v.access.role == NshAxSpinbutton ? v : nil;
+}
+- (BOOL)isAccessibilitySelectorAllowed:(SEL)selector {
+    if (selector == @selector(accessibilityPerformIncrement)) return ax_offers(self.spinHost,@"increment");
+    if (selector == @selector(accessibilityPerformDecrement)) return ax_offers(self.spinHost,@"decrement");
+    return [super isAccessibilitySelectorAllowed:selector];
+}
+- (BOOL)accessibilityPerformIncrement { return ax_send(self.spinHost,@"increment"); }
+- (BOOL)accessibilityPerformDecrement { return ax_send(self.spinHost,@"decrement"); }
 - (NSArray *)accessibilityAttributeNames {
     NSArray *names = [super accessibilityAttributeNames];
     return self.invalid ? [names arrayByAddingObject:@"AXInvalid"] : names;
@@ -91,8 +105,13 @@ static void ax_apply_value(NshHostView *v) {
     v.accessibilityMaxValue = value[@"max"];
     v.accessibilityValue = value[@"now"] ?: value[@"text"];
     v.accessibilityValueDescription = value[@"text"];
-    if (v.textField && v.access.role == NshAxCombobox)
+    if (v.textField && (v.access.role == NshAxCombobox || v.access.role == NshAxSpinbutton)) {
         v.textField.accessibilityValueDescription = value[@"text"];
+        if (v.access.role == NshAxSpinbutton) {
+            v.textField.accessibilityMinValue = value[@"min"];
+            v.textField.accessibilityMaxValue = value[@"max"];
+        }
+    }
 }
 
 // Variable-size values travel only when declared. Keep the action handler
@@ -180,10 +199,15 @@ static void apply_access(NshHostView *v,NshAccessibility access) {
     if (element != v) {
         if (v.textField) {
             NshInputField *field = (NshInputField *)v.textField;
-            if (access.role == NshAxCombobox || old.role == NshAxCombobox) {
-                field.accessibilityRole = access.role == NshAxCombobox ? NSAccessibilityComboBoxRole : NSAccessibilityTextFieldRole;
+            BOOL custom = access.role == NshAxCombobox || access.role == NshAxSpinbutton;
+            if (custom || old.role == NshAxCombobox || old.role == NshAxSpinbutton) {
+                field.accessibilityRole = custom ? ax_role(access.role) : NSAccessibilityTextFieldRole;
                 field.accessibilityExpanded = (access.state & NshAxExpanded) != 0;
-                field.accessibilityValueDescription = access.role == NshAxCombobox ? v.axValue[@"text"] : nil;
+                field.accessibilityValueDescription = custom ? v.axValue[@"text"] : nil;
+                if (access.role == NshAxSpinbutton || old.role == NshAxSpinbutton) {
+                    field.accessibilityMinValue = access.role == NshAxSpinbutton ? v.axValue[@"min"] : nil;
+                    field.accessibilityMaxValue = access.role == NshAxSpinbutton ? v.axValue[@"max"] : nil;
+                }
             }
             BOOL invalid = (access.state & NshAxInvalid) != 0;
             if (field.invalid != invalid) {
@@ -228,8 +252,9 @@ bool macos_test_accessibility_action(NshMacSurface *s,uint32_t node,const uint8_
     NSString *name = alert_json(bytes,len)[@"actionName"];
     if (!v || !v.window || v.window.visible || v.window.keyWindow || ![name isKindOfClass:NSString.class]) return false;
     if ([name isEqual:@"activate"]) return [v accessibilityPerformPress];
-    if ([name isEqual:@"increment"]) return [v accessibilityPerformIncrement];
-    if ([name isEqual:@"decrement"]) return [v accessibilityPerformDecrement];
+    NSView *control = v.access.role == NshAxSpinbutton && v.textField ? (NSView *)v.textField : v;
+    if ([name isEqual:@"increment"]) return [control accessibilityPerformIncrement];
+    if ([name isEqual:@"decrement"]) return [control accessibilityPerformDecrement];
     return ax_send(v,name);
 }
 
@@ -283,6 +308,7 @@ bool macos_test_accessibility(NshMacSurface *s,uint32_t id,const uint8_t *bytes,
         @"element":@(element.isAccessibilityElement), @"hidden":@(hidden), @"enabled":@(element.isAccessibilityEnabled),
         @"disclosureLevel":@(element.accessibilityDisclosureLevel),
         @"selected":@(element.isAccessibilitySelected), @"expanded":@(element.isAccessibilityExpanded),
+        @"min":element.accessibilityMinValue ?: NSNull.null, @"max":element.accessibilityMaxValue ?: NSNull.null,
         @"invalid":@(((NshInputField *)v.textField).invalid), @"value":element.accessibilityValue ?: NSNull.null
     };
     for (NSString *key in expected) if (![actual[key] isEqual:expected[key]]) {

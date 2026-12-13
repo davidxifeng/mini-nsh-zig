@@ -730,6 +730,15 @@ run_case tests/compat/Pagination.tsx --expect-text 4294967295 \
   --press 4294967295 --expect-text 'Visits 2 last 4294967295' --expect-text 4294967293 --expect-absent 6 \
   --press-id one --expect-absent 4294967295 --expect-absent 1 \
   --expect-accessibility 'label:Back {"enabled":false}' --expect-accessibility 'label:Forward {"enabled":false}'
+run_case tests/compat/NumberInput.tsx --press-id edit \
+  --expect-accessibility 'label:Price {"role":"AXIncrementor","min":-2,"max":2}' \
+  --fill-id 'label:Price ０，１０' --expect-input 'label:Price 0.10' \
+  --type-id 'label:Price a' --expect-input 'label:Price 0.10' --key up --expect-input 'label:Price 0.30' \
+  --key pageup --expect-input 'label:Price 0.30' --expect-text 'Sent 0.3 2.' \
+  --fill-id 'label:Price −' --expect-input 'label:Price -' --key down --expect-input 'label:Price -0.2' \
+  --view-event $'label:Price\tonAccessibilityAction\t{"actionName":"increment"}' --expect-input 'label:Price 0.0' \
+  --fill-id 'label:Price 9' --blur-id label:Price --expect-input 'label:Price 9' \
+  --press-id edit --press-id disable --key up --expect-text 'Sent 0.3 2 null -0.2 0 9 2 blur blur.'
 run_case tests/compat/Otp.tsx --press-id focus --expect-text 'Focus +.' \
   --type-id 'label:Passcode ａb!' --expect-input 'label:Passcode AB' \
   --press-id echo --expect-input 'label:Passcode AB' --type-id 'label:Passcode １' --expect-input 'label:Passcode AB1' \

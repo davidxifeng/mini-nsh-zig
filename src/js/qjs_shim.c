@@ -1923,6 +1923,7 @@ static JSValue js_rt_element(JSContext* ctx, JSValue this_val, int argc, JSValue
             else if (strcmp(s, "overlay") == 0) tag = 5;
             else if (strcmp(s, "list") == 0) tag = 6;
             else if (strcmp(s, "region") == 0) tag = 7;
+            else if (strcmp(s, "slot") == 0) tag = 14;
             else if (strcmp(s, "dialog") == 0) tag = 8;
             else if (strcmp(s, "alertdialog") == 0) tag = 9;
             else if (strcmp(s, "popup") == 0) tag = 10;
@@ -2257,6 +2258,36 @@ static JSValue js_page_slots(JSContext *ctx, JSValue self, int argc, JSValue *ar
     int32_t n = nsh_page_slots((uint32_t *)data,len/sizeof(uint32_t),page,total,visible);
     if (n < 0) return JS_ThrowRangeError(ctx,"too few pagination slots");
     return JS_NewInt32(ctx,n);
+}
+
+extern double nsh_number_delta(double, double);
+extern size_t nsh_number_text(char *, size_t, const char *, size_t, bool, double, double, bool);
+static JSValue js_number_delta(JSContext *ctx, JSValue self, int argc, JSValue *argv) {
+    double step, count;
+    if (JS_ToFloat64(ctx,&step,argv[0]) || JS_ToFloat64(ctx,&count,argv[1])) return JS_EXCEPTION;
+    return JS_NewFloat64(ctx,nsh_number_delta(step,count));
+}
+
+static JSValue js_number_text(JSContext *ctx, JSValue self, int argc, JSValue *argv) {
+    bool edit = JS_IsString(argv[0]);
+    double value = 0, step = 0;
+    if (!edit && JS_ToFloat64(ctx,&value,argv[0])) return JS_EXCEPTION;
+    if (argc >= 3 && JS_ToFloat64(ctx,&step,argv[2])) return JS_EXCEPTION;
+    size_t len = 0;
+    const char *src = edit || argc >= 3 ? JS_ToCStringLen(ctx,&len,argv[edit ? 0 : 1]) : NULL;
+    if (!src && (edit || argc >= 3)) return JS_EXCEPTION;
+    // Space for a finite f64 and padding from the input fraction.
+    char scratch[768];
+    size_t cap = edit ? len : len + 704;
+    char *out = cap <= sizeof(scratch) ? scratch : js_malloc(ctx,cap);
+    JSValue result = JS_EXCEPTION;
+    if (out) {
+        size_t n = nsh_number_text(out,cap,src ? src : "",len,edit,value,step,argc >= 4 && JS_ToBool(ctx,argv[3]) > 0);
+        result = n == SIZE_MAX ? JS_NULL : JS_NewStringLen(ctx,out,n);
+        if (out != scratch) js_free(ctx,out);
+    }
+    if (src) JS_FreeCString(ctx,src);
+    return result;
 }
 
 extern const char *nsh_otp_edit(const char *, size_t, const char *, size_t, uint32_t, bool, char *, size_t *);
@@ -4287,6 +4318,8 @@ static const JSCFunctionListEntry nsh_rt_module_funcs[] = {
     JS_CFUNC_DEF("tableWidth", 3, js_table_width),
     JS_CFUNC_DEF("navigationShader", 4, js_navigation_shader),
     JS_CFUNC_DEF("pageSlots", 4, js_page_slots),
+    JS_CFUNC_DEF("numberDelta", 2, js_number_delta),
+    JS_CFUNC_DEF("numberText", 4, js_number_text),
     JS_CFUNC_DEF("otpEdit", 4, js_otp_edit),
     JS_CFUNC_DEF("sheetSettle", 5, js_sheet_settle),
     JS_CFUNC_DEF("resizePanels", 3, js_resize_panels),
