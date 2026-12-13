@@ -1232,6 +1232,7 @@ run_case tests/compat/Host/App.tsx --host-handlers '{"settings":{"reply":"receiv
   --expect-host-calls '[{"name":"settings","data":{"source":"日記","ids":[1,null]}},{"name":"ui.unknown","data":null}]'
 run_case tests/compat/Host/App.tsx --host-params '{"title":"launch"}' --expect-text checked \
   --expect-text launch --host-event 'title "changed"' --expect-text changed \
+  --view-event $'listen\tonHost\t{"type":"event","event":"open","payload":{"name":"old"}}' \
   --host-event 'open {"name":"日記"}' --expect-text changed --press-id listen \
   --expect-text 'open 日記' --host-event 'title "ignored"' --expect-text 'open 日記'
 run_case tests/compat/Storage.tsx --expect-text saved

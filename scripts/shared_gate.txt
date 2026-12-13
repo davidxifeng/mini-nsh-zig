@@ -96,6 +96,8 @@ modules/mod-audio
 modules/mod-clipboard
 modules/mod-fps
 modules/mod-fps-mode
+modules/mod-host
+modules/mod-host-channel
 modules/mod-input-modality
 modules/mod-keymap
 modules/mod-perf-stats

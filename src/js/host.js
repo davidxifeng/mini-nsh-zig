@@ -11,6 +11,20 @@
     }
     for (const item of [...group]) if (group.has(item)) item.callback(data);
   }
+  // A platform event is ephemeral. Only the SDK inbox buffers launches
+  // before JS subscribes. Take the listener snapshot before any callback.
+  function platform(message) {
+    if (!message || message.type!=="event" || typeof message.event!=="string") return false;
+    const group=listeners.get(message.event);
+    if (!group) return true;
+    let failed=false, first;
+    for (const item of [...group]) {
+      try { item.callback(message.payload); }
+      catch (e) { if (!failed) { first=e; failed=true; } }
+    }
+    if (failed) throw first;
+    return true;
+  }
   function on(name, listener) {
     if (typeof listener !== "function") throw new TypeError("host.on expects a listener");
     native(2, name);
@@ -40,5 +54,5 @@
     if (!Number.isFinite(timeout) || timeout < 0) throw new RangeError("invalid host timeout");
     return native(3, name, data, timeout);
   }
-  return [native(0), () => native(1), on, call, (name, data) => native(4, name, data), deliver];
+  return [native(0), () => native(1), on, call, (name, data) => native(4, name, data), deliver, platform];
 })

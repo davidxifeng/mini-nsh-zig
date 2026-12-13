@@ -2448,6 +2448,8 @@ pub const QuickJsRuntime = struct {
         if (op == 1) return @intFromBool(channel.handler != null or channel.async_handler != null);
         const name = k[0..kl];
         if (!core.host.validName(name)) return 2;
+        // A standalone post has no recipient. Calls still check grants first.
+        if (op == 4 and channel.handler == null and channel.async_handler == null) return 0;
         const grants = if (self.core.assets) |assets| assets.host_rules orelse "" else "";
         if (!core.host.allows(grants, name)) return 3;
         if (channel.async_handler) |handler| return self.sendHost(handler, op == 4, name, v[0..vl], timeout, out);

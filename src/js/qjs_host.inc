@@ -158,6 +158,21 @@ bool qjs_host_deliver(NshQjsRuntime *rt, const char *name, size_t len, const cha
     return true;
 }
 
+// Incoming platform messages cannot resolve an SDK ticket. Replies belong
+// to the engine host port and never pass through an app's event listeners.
+static int platform_host_event(NshQjsRuntime *rt, const char *payload, size_t length) {
+    JSContext *ctx = rt->ctx;
+    HostResult message = {ctx, JS_UNDEFINED};
+    JSValue result = qjs_host_response(&message,payload,length)
+        ? host_method(ctx,JS_UNDEFINED,1,&message.value,6) : JS_EXCEPTION;
+    JS_FreeValue(ctx,message.value);
+    if (JS_IsException(result)) report_callback_error(ctx,"onHost");
+    int status = !JS_IsException(result) && JS_ToBool(ctx,result)>0 ? 1 : -2;
+    JS_FreeValue(ctx,result);
+    qjs_rt_drain_jobs(rt);
+    return status;
+}
+
 static const JSCFunctionListEntry host_funcs[] = {
     JS_CGETSET_DEF("params", host_params, NULL),
     JS_CFUNC_MAGIC_DEF("available", 0, host_method, 1),

@@ -1610,11 +1610,15 @@ static int dispatch_media(NshQjsRuntime *rt, uint32_t id, const char *name, size
     return status;
 }
 
+static int platform_host_event(NshQjsRuntime *rt, const char *payload, size_t length);
+
 // Rare host controls expose a read/dispatch function. Its scope and lifetime
 // follow the mounted node, just like scroll and input listeners. Do not copy
 // a property dictionary per view or resolve any JS on the platform thread.
 int qjs_rt_host_field(NshQjsRuntime *rt, uint32_t id, const char *key, size_t n,
                       const char *payload, size_t length, char *out, size_t capacity) {
+    if (id==1 && payload && n==6 && !memcmp(key,"onHost",6))
+        return platform_host_event(rt,payload,length);
     int media = dispatch_media(rt,id,key,n,payload,length);
     if (media != -1 || JS_IsUndefined(rt->host_fields)) return media;
     JSContext *ctx = rt->ctx;
