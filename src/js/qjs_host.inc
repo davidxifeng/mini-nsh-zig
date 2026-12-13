@@ -54,6 +54,32 @@ void qjs_host_finish(void *ptr, const char *code, const char *data, size_t len) 
     js_free(ctx,p);
 }
 
+typedef struct {
+    const char *ptr[3];
+    size_t len[3];
+    double build;
+    bool development;
+} AppInfo;
+extern void nsh_app_info(void *,AppInfo *);
+
+static JSValue js_app_info(JSContext *ctx, JSValue self, int argc, JSValue *argv) {
+    static const char *keys[] = {"id","name","version"};
+    AppInfo info;
+    nsh_app_info(get_rt(ctx)->userdata,&info);
+    JSValue result=JS_NewObject(ctx);
+    if (JS_IsException(result)) return result;
+    for (unsigned i=0;i<3;i++) {
+        JSValue v=info.ptr[i] ? JS_NewStringLen(ctx,info.ptr[i],info.len[i]) : JS_NULL;
+        if (JS_IsException(v) || JS_DefinePropertyValueStr(ctx,result,keys[i],v,JS_PROP_C_W_E)<0) goto fail;
+    }
+    if (JS_DefinePropertyValueStr(ctx,result,"build",info.build<0 ? JS_NULL : JS_NewFloat64(ctx,info.build),JS_PROP_C_W_E)<0 ||
+        JS_DefinePropertyValueStr(ctx,result,"development",JS_NewBool(ctx,info.development),JS_PROP_C_W_E)<0) goto fail;
+    return result;
+fail:
+    JS_FreeValue(ctx,result);
+    return JS_EXCEPTION;
+}
+
 static JSValue host_native(JSContext *ctx, JSValue self, int argc, JSValue *argv) {
     NshQjsRuntime *rt = get_rt(ctx);
     HostResult out = {ctx, JS_UNDEFINED};

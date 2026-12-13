@@ -300,7 +300,8 @@ def replay(binary, domain, suite, case, loaders, full=False, shared=False):
             directory.mkdir()
             try:
                 if loader == "bytecode":
-                    build = invoke([binary, "--compile", entry, "-o", archive], work)
+                    flags = ["--release"] if shared else []
+                    build = invoke([binary, *flags, "--compile", entry, "-o", archive], work)
                     if build.returncode:
                         row.update(layer="compiler", reason="compile failed", diagnostic=build.stderr[:1200])
                         continue
@@ -309,6 +310,10 @@ def replay(binary, domain, suite, case, loaders, full=False, shared=False):
                 command = [binary, "--headless", "--" + loader, entry if loader == "tsx" else archive,
                            "--viewport", size, "--data-dir", directory, *options]
                 if shared:
+                    # The shared scripts use a release build of every domain.
+                    if loader == "tsx":
+                        command.insert(2, "--release")
+                    row["development"] = False
                     command[2:2] = ["--test-approx-text","--test-instant-scroll"]
                     row["scroll_commands"] = "instant"
                     row["text_metrics"] = "ApproxTextEngine"

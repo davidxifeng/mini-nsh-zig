@@ -91,6 +91,7 @@ events/events-scroll
 events/events-touch
 layout/layout-sibling-classes
 modules/mod-accessibility
+modules/mod-app-info
 modules/mod-app-settings
 modules/mod-audio
 modules/mod-clipboard

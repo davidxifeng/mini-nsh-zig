@@ -85,6 +85,15 @@ pub const ImageCache = struct {
     }
 };
 
+/// Immutable build metadata. These fields do not grant host permissions.
+pub const AppInfo = struct {
+    id: ?[]const u8 = null,
+    name: ?[]const u8 = null,
+    version: ?[]const u8 = null,
+    build: ?u64 = null,
+    development: bool = true,
+};
+
 pub const Store = struct {
     pub const alias_prefix = "nsh:export/";
     refs: std.atomic.Value(usize) = .init(1),
@@ -100,6 +109,7 @@ pub const Store = struct {
     audio: bool = false,
     home_dir: bool = false,
     host_rules: ?[]const u8 = null,
+    app_info: ?std.json.Parsed(AppInfo) = null,
     theme: ?[]const u8 = null,
     appearance: ?[]const u8 = null,
     quit_mode: ?@import("desktop.zig").QuitMode = null,
@@ -119,6 +129,7 @@ pub const Store = struct {
         errdefer alloc.destroy(store);
         store.* = .{ .alloc = alloc, .backing = backing };
         errdefer if (store.desktop) |rules| rules.deinit();
+        errdefer if (store.app_info) |info| info.deinit();
         errdefer if (store.network_config) |config| config.deinit();
         errdefer if (store.file_rules) |rules| rules.deinit();
         errdefer if (store.process_rules) |rules| rules.deinit();
@@ -140,6 +151,12 @@ pub const Store = struct {
                     std.mem.indexOfScalar(u8, key, 0) != null or std.mem.indexOfScalar(u8, target, 0) != null)
                     return error.InvalidArchive;
                 try store.aliases.put(alloc, key, target);
+                rest = rest[n + len ..];
+                continue;
+            }
+            if (std.mem.eql(u8, name, "nsh:appInfo")) {
+                if (store.app_info != null or len > 2 * 1024 * 1024) return error.InvalidArchive;
+                store.app_info = std.json.parseFromSlice(AppInfo, alloc, rest[n..][0..len], .{}) catch return error.InvalidArchive;
                 rest = rest[n + len ..];
                 continue;
             }
@@ -266,6 +283,7 @@ pub const Store = struct {
     pub fn release(self: *Store) void {
         if (self.refs.fetchSub(1, .acq_rel) != 1) return;
         if (self.desktop) |rules| rules.deinit();
+        if (self.app_info) |info| info.deinit();
         if (self.network_config) |config| config.deinit();
         if (self.file_rules) |rules| rules.deinit();
         if (self.process_rules) |rules| rules.deinit();

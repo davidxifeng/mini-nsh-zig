@@ -17,6 +17,11 @@ def verify_archive(root, data):
         seen = set()
         caps = config.get("capabilities", {})
         permissions = {}
+        info = {k: config[k] if isinstance(config.get(k), str) else None for k in ("name","version","id")}
+        number = config.get("build")
+        info["build"] = number if type(number) is int and 0 <= number < 2**64 else None
+        if any(v is not None for v in info.values()):
+            permissions["nsh:appInfo"] = dict(info, development=True)
         if "capabilities" in config:
             links = caps.get("openUrl") or {}
             schemes = ["*"] if links is True else links.get("schemes", [])
@@ -121,6 +126,37 @@ def check_application_grants(binary):
         print("NSHB application grants and negative control passed")
 
 
+def check_app_info(binary):
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp).resolve()
+        entry = root / "App.tsx"
+        manifest = root / "nsh.json"
+        entry.write_text("""import { Text, mount, appInfo } from "nsh";
+import { first } from "./early";
+const info = appInfo();
+first.name = "changed";
+mount(()=><Text>{[info.name ?? "-", info.id ?? "-", info.version ?? "-", first.build ?? "-", info.development].join("/")}</Text>);""")
+        (root / "early.js").write_text('import {appInfo} from "nsh"; export const first=appInfo();')
+        def verify(mode, source, value, *flags):
+            subprocess.run([binary, "--headless", *flags, mode, source, "--expect-text", value],
+                           check=True, timeout=30)
+        verify("--tsx", entry, "-/-/-/-/true")
+        manifest.write_text(json.dumps(dict(name="日記", id="example.app", build=0, version="1.2", development=False)))
+        for release in (False, True):
+            flags = ["--release"] if release else []
+            verify("--tsx", entry, "日記/example.app/1.2/0/" + str(not release).lower(), *flags)
+            archive = root / f"{release}.nshbc"
+            subprocess.run([binary, *flags, "--compile", entry, "-o", archive], check=True, timeout=30)
+            if not release:
+                verify_archive(root, archive.read_bytes())
+        entry.unlink()
+        manifest.unlink()
+        (root / "early.js").unlink()
+        verify("--bytecode", root / "False.nshbc", "日記/example.app/1.2/0/true")
+        verify("--bytecode", root / "True.nshbc", "日記/example.app/1.2/0/false")
+        print("Development and release appInfo with detached bytecode passed")
+
+
 def check_module_urls(binary):
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp).resolve()
@@ -150,4 +186,5 @@ def check_module_urls(binary):
 if __name__ == "__main__":
     binary = Path(__file__).resolve().parents[1] / "zig-out/bin/mini-nsh-zig"
     check_application_grants(binary)
+    check_app_info(binary)
     check_module_urls(binary)

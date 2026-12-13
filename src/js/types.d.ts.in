@@ -592,6 +592,13 @@ declare module "nsh" {
   }
 
   export type NodeId = number;
+  export interface AppInfo {
+    readonly id: string | null;
+    readonly name: string | null;
+    readonly version: string | null;
+    readonly build: number | null;
+    readonly development: boolean;
+  }
   export type InputModality = "keyboard" | "pointer";
   export type FpsMode = "expanded" | "collapsed" | "hidden";
   export interface PerfStats {

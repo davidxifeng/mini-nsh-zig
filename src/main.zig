@@ -182,6 +182,7 @@ pub fn main(init: std.process.Init) !void {
     var trace: ?*core.trace.Recorder = null;
     var dump_js = false;
     var watch_mode = false;
+    var release_build = false;
     var dependency_roots: std.ArrayList([]const u8) = .empty;
     var dirs = mini_nsh.js.quickjs.Directories{};
     var host_params: [:0]const u8 = "{}";
@@ -310,6 +311,8 @@ pub fn main(init: std.process.Init) !void {
         } else if (std.mem.eql(u8, args[i], "--check-imports") and i + 1 < args.len) {
             i += 1;
             imports_path = args[i];
+        } else if (std.mem.eql(u8, args[i], "--release")) {
+            release_build = true;
         } else if (std.mem.eql(u8, args[i], "--compile") and i + 1 < args.len) {
             i += 1;
             compile_in = args[i];
@@ -363,7 +366,8 @@ pub fn main(init: std.process.Init) !void {
     if (plan.enabled() and ((watch_mode and child_timeout == null and watch_editor == null) or bench_path != null or compile_in != null or dump_js))
         return error.ConflictingTestOptions;
 
-    const project_options = project.Options{ .dependency_roots = dependency_roots.items };
+    if (release_build and (bundle != null or bytecode_path != null)) return error.InvalidBundleArguments;
+    const project_options = project.Options{ .development = !release_build, .dependency_roots = dependency_roots.items };
     if (imports_path) |entry| {
         if (compile_in != null or watch_mode or bench_path != null or js_path != null or bytecode_path != null or plan.enabled()) return error.ConflictingTestOptions;
         return project_options.checkImports(alloc, init.io, entry);

@@ -156,12 +156,16 @@ const Graph = struct {
         };
     }
 
-    fn settings(self: *Graph) !void {
+    fn settings(self: *Graph, development: bool) !void {
         const raw = self.readResource("nsh.json", 1024 * 1024) catch |err| switch (err) {
-            error.FileNotFound => return,
+            error.FileNotFound => if (development) return else "{}",
             else => return err,
         };
         const Manifest = struct {
+            id: std.json.Value = .null,
+            name: std.json.Value = .null,
+            version: std.json.Value = .null,
+            build: std.json.Value = .null,
             theme: ?std.json.Value = null,
             capabilities: ?struct { application: bool = false, webview: ?std.json.Value = null, windows: ?std.json.Value = null, clipboard: bool = false, picker: bool = false, openUrl: ?std.json.Value = null, process: ?@import("../core/process.zig").Rules = null, fs: ?@import("../core/file_access.zig").Rules = null, network: ?std.json.Value = null, homeDir: bool = false, audio: bool = false, host: ?std.json.Value = null } = null,
             application: std.json.Value = .{ .object = .empty },
@@ -170,6 +174,21 @@ const Graph = struct {
         };
         const config = try std.json.parseFromSliceLeaky(Manifest, self.arena, raw, .{ .ignore_unknown_fields = true });
         self.dependencies = config.dependencies;
+        var info = @import("../core/assets.zig").AppInfo{ .development = development };
+        inline for (.{ "id", "name", "version" }) |field| {
+            const item = @field(config, field);
+            if (item == .string) @field(info, field) = item.string;
+        }
+        info.build = switch (config.build) {
+            .integer => |i| std.math.cast(u64, i),
+            .number_string => |n| std.fmt.parseInt(u64, n, 10) catch null,
+            else => null,
+        };
+        if (!development or info.id != null or info.name != null or info.version != null or info.build != null) {
+            const data = try std.json.Stringify.valueAlloc(self.arena, info, .{});
+            try self.files.put(self.arena, "nsh:appInfo", data);
+            self.asset_bytes += 8 + "nsh:appInfo".len + data.len;
+        }
         if (try @import("../core/desktop.zig").QuitMode.fromApplication(config.application)) |mode| {
             try self.files.put(self.arena, "nsh:quitMode", @tagName(mode));
             self.asset_bytes += 8 + "nsh:quitMode".len + @tagName(mode).len;
@@ -454,6 +473,7 @@ pub fn checkImports(alloc: Allocator, io: std.Io, entry: []const u8) !void {
 }
 
 pub const Options = struct {
+    development: bool = true,
     /// Exact canonical package directories granted by the embedding host.
     dependency_roots: []const []const u8 = &.{},
 
@@ -517,7 +537,7 @@ fn buildImpl(opts: Options, alloc: Allocator, io: std.Io, entry: []const u8, low
     }
     const root = try cwd().realPathFileAlloc(io, path.dirname(entry) orelse ".", a);
     var graph = Graph{ .arena = a, .source = .{ .io = io, .root = root, .dependency_roots = opts.dependency_roots, .watch = watch, .alloc = alloc, .report = report, .sources = sources } };
-    graph.settings() catch |err| {
+    graph.settings(opts.development) catch |err| {
         if (report.len == 0) report.append("nsh.json: {s}", .{@errorName(err)});
         return err;
     };

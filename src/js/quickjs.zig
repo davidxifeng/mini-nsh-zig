@@ -278,6 +278,26 @@ export fn nsh_markdown(userdata: ?*anyopaque, builder: *anyopaque, text: [*]cons
     return true;
 }
 
+const AppInfo = extern struct {
+    ptr: [3]?[*]const u8 = @splat(null),
+    len: [3]usize = @splat(0),
+    build: f64 = -1,
+    development: bool = true,
+};
+export fn nsh_app_info(userdata: ?*anyopaque, out: *AppInfo) void {
+    out.* = .{};
+    const store = QuickJsRuntime.fromPtr(userdata).core.assets orelse return;
+    const meta = store.app_info orelse return;
+    inline for (.{ "id", "name", "version" }, 0..) |key, i| {
+        if (@field(meta.value, key)) |s| {
+            out.ptr[i] = s.ptr;
+            out.len[i] = s.len;
+        }
+    }
+    if (meta.value.build) |n| out.build = @floatFromInt(n);
+    out.development = meta.value.development;
+}
+
 export fn nsh_animation_source(len: *usize) [*:0]const u8 {
     const source = @embedFile("animation.js");
     len.* = source.len;
