@@ -65,6 +65,7 @@ pub const Step = union(enum) {
     mouse: []const u8,
     touch: []const u8,
     expect_animated: []const u8,
+    settled_animated: []const u8,
     expect_layer: []const u8,
     sample_gpu: []const u8,
     expect_hit: []const u8,
@@ -139,6 +140,7 @@ pub const Step = union(enum) {
         if (std.mem.eql(u8, arg, "--expect-offset")) return .expect_offset;
         if (std.mem.eql(u8, arg, "--mouse")) return .mouse;
         if (std.mem.eql(u8, arg, "--touch")) return .touch;
+        if (std.mem.eql(u8, arg, "--settled-animated")) return .settled_animated;
         if (std.mem.eql(u8, arg, "--expect-animated")) return .expect_animated;
         if (std.mem.eql(u8, arg, "--sample-gpu")) return .sample_gpu;
         if (std.mem.eql(u8, arg, "--expect-layer")) return .expect_layer;
@@ -977,9 +979,22 @@ pub const Plan = struct {
                 try surface.sampleGpu(id, name, frames, idle);
                 continue;
             }
-            if (step == .expect_animated or step == .expect_layer) {
-                var args = std.mem.tokenizeScalar(u8, label, ' ');
-                const id = try visualTarget(&eng.core, args.next() orelse return error.InvalidAnimationCheck);
+            if (step == .expect_animated or step == .settled_animated or step == .expect_layer) {
+                if (step == .settled_animated) {
+                    // Advance the actual graph at NSH's headless display
+                    // cadence, never polling for a particular numeric match.
+                    var frames: usize = 0;
+                    while (eng.test_timeline.pending()) : (frames += 1) {
+                        if (frames >= 600) return error.AnimationTimeout;
+                        try advance(eng, native, runtime, 16_667 * std.time.ns_per_us);
+                        _ = try eng.commitAndSubmit();
+                        try drainSurfaceEvents(eng, native, runtime);
+                        if (runtime) |rt| try rt.checkCallbacks();
+                    }
+                }
+                const end = try selectorEnd(label);
+                var args = std.mem.tokenizeScalar(u8, label[end + 1 ..], ' ');
+                const id = try visualTarget(&eng.core, label[0..end]);
                 const key = args.next() orelse return error.InvalidAnimationCheck;
                 const expected = try std.fmt.parseFloat(f64, args.next() orelse return error.InvalidAnimationCheck);
                 if (args.next() != null or !std.math.isFinite(expected)) return error.InvalidAnimationCheck;

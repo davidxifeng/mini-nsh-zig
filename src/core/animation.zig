@@ -49,6 +49,13 @@ const Plan = struct {
         return .cancelled;
     }
 
+    fn finiteWork(self: *const Plan) bool {
+        if (self.finished or self.iterations < 0) return false;
+        if (self.children.len == 0) return true;
+        for (self.children) |*child| if (child.finiteWork()) return true;
+        return false;
+    }
+
     fn remaining(self: *const Plan) bool {
         if (self.finished) return false;
         if (self.node != 0) return true;
@@ -388,7 +395,21 @@ pub const Timeline = struct {
         if (self.bindings.fetchRemove(id)) |b| b.value.packet.deinit();
     }
 
+    // Infinite spinners run in the background. Only finite work can
+    // postpone a headless assertion of a settled value.
+    pub fn pending(self: *const Timeline) bool {
+        if (self.layouts.playing) return true;
+        for (self.running.items) |entry| if (entry.value.plan.?.finiteWork()) return true;
+        return false;
+    }
+
     pub fn sample(self: *Timeline, id: u32, field: []const u8) ?f64 {
+        if (std.mem.startsWith(u8, field, "slot.")) {
+            const binding = self.canvases.getPtr(id) orelse return null;
+            const index = std.fmt.parseInt(usize, field[5..], 10) catch return null;
+            const inputs = binding.packet.value.inputs;
+            return if (index < inputs.len) inputs[index].read(self) else null;
+        }
         const b = self.bindings.getPtr(id) orelse return null;
         const transform = std.mem.startsWith(u8, field, "transform.");
         var index = if (transform) std.fmt.parseInt(usize, field[10..], 10) catch return null else 0;

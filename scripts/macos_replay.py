@@ -148,12 +148,14 @@ def translate(step):
     if op == "tap" and value.startswith("text:") and value[5:]:
         return "--press", value[5:]
     target = re.fullmatch(r'((?:(?:parent|below|scroll):)*)(id|text|label):("[^"]*"|\S+) (.+)', value)
-    if target and op in ("frame", "origin", "prop", "style", "noprop", "nostyle", "drawing", "nodrawing"):
+    if target and op in ("animated", "frame", "origin", "prop", "style", "noprop", "nostyle", "drawing", "nodrawing"):
         prefix, kind, key, fields = target.groups()
         if kind == "id":
             selector = key
         else:
             selector = kind + ':"' + key.strip('"') + '"'
+        if op == "animated":
+            return "--settled-animated", prefix + selector + " " + fields
         option = "no-" + op[2:] if op.startswith("no") else op
         return "--expect-" + option, prefix + selector + " " + fields
     if op == "tap" and value.startswith(("below:", "parent:")):
