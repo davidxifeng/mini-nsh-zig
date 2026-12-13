@@ -16,6 +16,7 @@ base/base-resizable
 base/base-rich-editor-paste-hooks
 base/base-scrollbar
 base/base-switch
+base/base-table
 base/base-tabs
 base/base-tabs-orientation
 core/asset-imports

@@ -11,7 +11,7 @@ enum {
     NshAxTextbox, NshAxTabpanel, NshAxStatus, NshAxToolbar, NshAxRadiogroup,
     NshAxTablist, NshAxSlider, NshAxMenu, NshAxMenuitem, NshAxCombobox,
     NshAxSpinbutton, NshAxAlert, NshAxProgressbar, NshAxGrid, NshAxRow,
-    NshAxCell,
+    NshAxCell, NshAxTable, NshAxRowgroup, NshAxColumnheader,
 };
 enum {
     NshAxSelected = 1, NshAxExpanded = 2, NshAxDisabled = 4,

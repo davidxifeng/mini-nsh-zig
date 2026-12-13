@@ -164,6 +164,24 @@ function part(parent, classes, style) {
   return node;
 }
 
+// Static tables are semantic views. Row groups lay out vertically and
+// obtain their accessible name independently of caption content.
+function tablePart(props, role) {
+  const node = root(props, null, role === "row" ? () => ({flexDirection:"row", ...props.style}) : null);
+  if (role) prop(node,"role",role);
+  if ("onPress" in props) forward(node, props, "onPress");
+  content(node, props.children);
+  return node;
+}
+export function Table(props) { return tablePart(props,"table"); }
+export function TableHeader(props) { return tablePart(props,"rowgroup"); }
+export function TableBody(props) { return tablePart(props,"rowgroup"); }
+export function TableFooter(props) { return tablePart(props,"rowgroup"); }
+export function TableRow(props) { return tablePart(props,"row"); }
+export function TableHead(props) { return tablePart(props,"columnheader"); }
+export function TableCell(props) { return tablePart(props,"cell"); }
+export function TableCaption(props) { return tablePart(props); }
+
 export function Switch(props) {
   const checked = () => !props.disabled && !!props.checked;
   const classes = key => () => {

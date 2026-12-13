@@ -1733,7 +1733,7 @@ static void apply_rt_prop(JSContext* ctx, NshQjsRuntime* rt, uint32_t id, const 
         nsh_set_hit_slop(rt->userdata,id,sides);
     } else if (!strcmp(name,"role")) {
         static const char *const roles[] = {NULL,"button","header","tab","image","text","link","checkbox","radio","group","switch",
-            "listbox","option","region","navigation","tree","treeitem","menuitemcheckbox","menuitemradio","dialog","alertdialog","textbox","tabpanel","status","toolbar","radiogroup","tablist","slider","menu","menuitem","combobox","spinbutton","alert","progressbar","grid","row","cell"};
+            "listbox","option","region","navigation","tree","treeitem","menuitemcheckbox","menuitemradio","dialog","alertdialog","textbox","tabpanel","status","toolbar","radiogroup","tablist","slider","menu","menuitem","combobox","spinbutton","alert","progressbar","grid","row","cell","table","rowgroup","columnheader"};
         const char *role = JS_IsString(val) ? JS_ToCString(ctx,val) : NULL;
         uint8_t code = NshAxAuto;
         if (role) for (uint8_t i=1; i<sizeof(roles)/sizeof(roles[0]); ++i) {

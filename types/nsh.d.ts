@@ -689,7 +689,7 @@ declare module "nsh" {
   export type ScrollHandler = (offsetY: number, viewportHeight: number) => void;
 
   export type AccessibilityRole = "button" | "header" | "tab" | "image" | "text" | "link" | "checkbox" | "radio" | "group" | "switch" |
-    "listbox" | "option" | "region" | "navigation" | "tree" | "treeitem" | "menuitemcheckbox" | "menuitemradio" | "dialog" | "alertdialog" | "textbox" | "tabpanel" | "status" | "toolbar" | "radiogroup" | "tablist" | "slider" | "menu" | "menuitem" | "combobox" | "spinbutton" | "alert" | "progressbar" | "grid" | "row" | "cell";
+    "listbox" | "option" | "region" | "navigation" | "tree" | "treeitem" | "menuitemcheckbox" | "menuitemradio" | "dialog" | "alertdialog" | "textbox" | "tabpanel" | "status" | "toolbar" | "radiogroup" | "tablist" | "slider" | "menu" | "menuitem" | "combobox" | "spinbutton" | "alert" | "progressbar" | "grid" | "row" | "cell" | "table" | "rowgroup" | "columnheader";
   export interface AccessibilityState {
     current?: "page" | boolean;
     selected?: boolean;
@@ -1583,6 +1583,16 @@ declare module "nsh/base" {
     selectedStyle?: Style;
     children?: JSX.Element | string | readonly (JSX.Element | string)[];
   }
+  export interface TablePartProps extends ControlProps {}
+  export interface TableProps extends TablePartProps {}
+  export function Table(props: TableProps): JSX.Element;
+  export function TableHeader(props: TablePartProps): JSX.Element;
+  export function TableBody(props: TablePartProps): JSX.Element;
+  export function TableFooter(props: TablePartProps): JSX.Element;
+  export function TableRow(props: TablePartProps): JSX.Element;
+  export function TableHead(props: TablePartProps): JSX.Element;
+  export function TableCell(props: TablePartProps): JSX.Element;
+  export function TableCaption(props: TablePartProps): JSX.Element;
   export type DockSide = "left" | "right" | "top" | "bottom";
   export type DockNode =
     | {type:"tabs"; id?:number; panels:string[]; activeIndex?:number}

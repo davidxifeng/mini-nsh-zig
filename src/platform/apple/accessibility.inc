@@ -39,11 +39,11 @@ static NSString *ax_role(uint8_t role) {
         case NshAxCombobox: return NSAccessibilityComboBoxRole;
         case NshAxSpinbutton: return NSAccessibilityIncrementorRole;
         case NshAxProgressbar: return NSAccessibilityProgressIndicatorRole;
-        case NshAxGrid: return NSAccessibilityTableRole;
+        case NshAxTable: case NshAxGrid: return NSAccessibilityTableRole;
         case NshAxRow: return NSAccessibilityRowRole;
-        case NshAxCell: return NSAccessibilityCellRole;
+        case NshAxColumnheader: case NshAxCell: return NSAccessibilityCellRole;
         case NshAxNavigation: case NshAxRegion: case NshAxDialog: case NshAxAlertdialog:
-        case NshAxTabpanel: case NshAxStatus: case NshAxAlert: case NshAxGroup: return NSAccessibilityGroupRole;
+        case NshAxTabpanel: case NshAxStatus: case NshAxAlert: case NshAxRowgroup: case NshAxGroup: return NSAccessibilityGroupRole;
         default: return nil;
     }
 }
