@@ -928,6 +928,13 @@ run_case tests/compat/ContextMenu.tsx --viewport 400x400 \
   --expect-text "start outer down 17/15" --expect-menu '{"popup":true,"path":["Pick"],"x":47,"y":45}' \
   --choose-menu '{"popup":true,"path":["Pick"]}' --touch end --expect-text "start outer down 17/15 chosen up" \
   --press-id inner --expect-text "start outer down 17/15 chosen up press"
+run_case tests/compat/MenuSheet.tsx --press Options --advance-ms 300 --expect-text Grip \
+  --press Next --expect-text Previous --expect-text Second --expect-absent First \
+  --press Previous --expect-absent Second --expect-text First --press Next \
+  --key escape --expect-text First --expect-absent Previous --press-id change \
+  --expect-text First --expect-absent Grip --press First --expect-text select --expect-absent First \
+  --touch 'context id:context 3 5' --advance-ms 300 --expect-text 'Context grip' \
+  --press Delete --expect-text Delete --await-gone '1000 Delete' --expect-absent 'Context grip'
 run_case tests/compat/MenuButton.tsx --expect-prop "button role button" \
   --press-id button --expect-menu '{"popup":true,"path":[],"count":5}' \
   --expect-menu '{"popup":true,"path":["Name"],"subtitle":"Account"}' \

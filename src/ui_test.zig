@@ -50,6 +50,7 @@ pub const Step = union(enum) {
     expect_no_id: []const u8,
     await_text: []const u8,
     await_shown: []const u8,
+    await_gone: []const u8,
     await_alert: []const u8,
     await_native: []const u8,
     switch_engine: []const u8,
@@ -112,6 +113,7 @@ pub const Step = union(enum) {
         if (std.mem.eql(u8, arg, "--await-alert")) return .await_alert;
         if (std.mem.eql(u8, arg, "--await-text")) return .await_text;
         if (std.mem.eql(u8, arg, "--await-shown")) return .await_shown;
+        if (std.mem.eql(u8, arg, "--await-gone")) return .await_gone;
         if (std.mem.eql(u8, arg, "--await-native")) return .await_native;
         if (std.mem.eql(u8, arg, "--advance-ms")) return .advance_ms;
         if (std.mem.eql(u8, arg, "--hover")) return .hover;
@@ -238,6 +240,16 @@ pub const Plan = struct {
         }
         if (native) |surface| try surface.advanceVisual(end - tasks.virtual_ns.?);
         tasks.virtual_ns = end;
+    }
+
+    // Polling for presence or removal must deliver animation completions,
+    // even when there are no JS timers to force a commit.
+    fn advanceDisplay(eng: *core.engine.Engine, native: ?*macos.MacosBackend, runtime: ?*mini.js.quickjs.QuickJsRuntime, delta: u64) !void {
+        try advance(eng, native, runtime, delta);
+        if (eng.test_timeline.active() or eng.core.scroll_motions.count() != 0) {
+            _ = try eng.commitAndSubmit();
+            if (runtime) |rt| try rt.checkCallbacks();
+        }
     }
 
     fn drainSurfaceEvents(eng: *core.engine.Engine, native: ?*macos.MacosBackend, runtime: ?*mini.js.quickjs.QuickJsRuntime) !void {
@@ -766,7 +778,7 @@ pub const Plan = struct {
                 try rt.checkCallbacks();
                 continue;
             }
-            if (step == .await_text or step == .await_shown or step == .await_alert) {
+            if (step == .await_text or step == .await_shown or step == .await_gone or step == .await_alert) {
                 // Streams and alerts can stay open until the next UI action. Wake on
                 // native events and tick the virtual JS timers in 16 ms steps.
                 const sep = std.mem.indexOfScalar(u8, label, ' ') orelse return error.InvalidTextWait;
@@ -781,6 +793,16 @@ pub const Plan = struct {
                     if (step == .await_alert) {
                         const surface = native orelse return error.OffscreenRequired;
                         if (surface.desktop.hasAlert(root, text)) break;
+                    } else if (step == .await_gone) {
+                        const visible = if (std.mem.cutPrefix(u8, text, "text:")) |label_text|
+                            try findTarget(&eng.core, label_text, false, .visible_text)
+                        else
+                            try findTarget(&eng.core, text, false, .text);
+                        if (visible == null) break;
+                        if (core.trace.now() >= end) {
+                            std.debug.print("[test] still mounted after {d}ms: '{s}'\n", .{ ms, text });
+                            return error.TestTargetPresent;
+                        }
                     } else if (try findTarget(&eng.core, text, false, if (step == .await_shown) .shown else .text) != null) break;
                     if (core.trace.now() >= end) {
                         std.debug.print("[test] timeout waiting for '{s}'\n", .{text});
@@ -792,7 +814,7 @@ pub const Plan = struct {
                     };
                     if (runtime) |rt| try rt.checkCallbacks();
                     if (core.trace.now() >= frame) {
-                        try advance(eng, native, runtime, tick);
+                        try advanceDisplay(eng, native, runtime, tick);
                         frame += tick;
                     }
                 }
@@ -810,11 +832,7 @@ pub const Plan = struct {
             }
             if (step == .advance_ms) {
                 const ms = try std.fmt.parseInt(u32, label, 10);
-                try advance(eng, native, runtime, @as(u64, ms) * std.time.ns_per_ms);
-                if (eng.test_timeline.active() or eng.core.scroll_motions.count() != 0) {
-                    _ = try eng.commitAndSubmit();
-                    if (runtime) |rt| try rt.checkCallbacks();
-                }
+                try advanceDisplay(eng, native, runtime, @as(u64, ms) * std.time.ns_per_ms);
                 continue;
             }
             if (step == .next_frame) {

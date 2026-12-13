@@ -84,17 +84,19 @@ export function Sheet(props) {
   return mountSheet(element("region"),props,popupState(props));
 }
 
-function mountSheet(owner,props,state) {
+function mountSheet(owner,props,state,menu=false) {
   const mounted = signal(false);
-  const own = "detents" in props || "grabber" in props ? signal(props.defaultDetent) : null;
+  const own = !menu && ("detents" in props || "grabber" in props) ? signal(props.defaultDetent) : null;
   cond(owner, () => state.open() || mounted(), () => {
     mounted.set(true);
-    const layer = element("dialog");
+    const layer = element(menu ? "overlay" : "dialog");
     insert(owner, layer);
-    prop(layer, "autoFocus", props.autoFocus !== false);
-    forward(layer, props, "accessibilityLabel");
-    dismissOnEscape(state);
-    hostControl(layer,{statusBarTranslucent:true}, {onCancel:()=>state.cancel("cancel","closeOnEscape")});
+    if (!menu) {
+      prop(layer, "autoFocus", props.autoFocus !== false);
+      forward(layer, props, "accessibilityLabel");
+      dismissOnEscape(state);
+      hostControl(layer,{statusBarTranslucent:true}, {onCancel:()=>state.cancel("cancel","closeOnEscape")});
+    }
 
     const shade = createView(), panel = createView();
     const side = () => props.side ?? "bottom";
@@ -103,8 +105,8 @@ function mountSheet(owner,props,state) {
     const away = progress.mul(-1).add(1).mul(distance);
     const laid = signal(0);
     const stops = own ? sheetStops(props,side,own,laid) : null;
-    const canClose = () => side()==="bottom" && !!props.closeOnSwipe;
-    const drag = "closeOnSwipe" in props || stops ? createAnimatedValue(0) : null;
+    const canClose = () => menu || (side()==="bottom" && !!props.closeOnSwipe);
+    const drag = menu || "closeOnSwipe" in props || stops ? createAnimatedValue(0) : null;
     const motion = drag ? sheetDrag(drag,progress,distance,away,stops,canClose) : {fade:progress,y:away};
     let generation = 0, opened = false;
 
@@ -131,7 +133,7 @@ function mountSheet(owner,props,state) {
     prop(shade, "onPress", () => state.cancel("backdropPress","closeOnBackdropPress"));
     insert(layer, shade);
 
-    forward(panel, props, "testID");
+    if (!menu) forward(panel, props, "testID");
     if ("popupClass" in props) bindProp(panel, "class", () => props.popupClass);
     bindProp(panel, "style", () => {
       const edge = side();
@@ -141,6 +143,7 @@ function mountSheet(owner,props,state) {
       const transform = [{translateX:vertical ? away.mul(0) : offset},
         {translateY:edge==="bottom" ? motion.y : vertical ? offset : away.mul(0)}];
       const largest = stops?.list()[0];
+      if (menu) pin.maxHeight = windowSize().height;
       if (largest) pin.height = largest.height;
       return {position:"absolute",...pin,[edge]:0,...flattenStyle(props.popupStyle),transform};
     });
@@ -174,7 +177,10 @@ function mountSheet(owner,props,state) {
       } : undefined);
     }
     sheetGrabber(panel,props,stops);
-    content(panel, props.children);
+    if (menu) {
+      const level = menuContent(panel,props,state,true);
+      hostControl(panel,{}, {onCancel:level.tree.cancel});
+    } else content(panel, props.children);
     if ("footer" in props) {
       const footer = props.footer;
       if (footer != null && footer !== false) {

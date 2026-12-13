@@ -31,6 +31,7 @@ base/base-host-props
 base/base-link
 base/base-menu-button
 base/base-menu-checked
+base/base-menu-presentation
 base/base-nav-header-items
 base/base-nav-page
 base/base-nav-stack

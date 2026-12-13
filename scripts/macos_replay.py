@@ -138,8 +138,8 @@ def view_action(step, op, value):
 
 
 def translate(step):
-    # Exactly one CLI action for each step. Upstream 'expect' waits for
-    # asynchronous text, 'absent' checks immediately and 'wait' uses VM time.
+    # One CLI action per step. Headless::wait_for_gone also polls frames
+    # during exit animations. Local --expect-absent remains instantaneous.
     op, _, value = step.get("macos", step["text"]).partition(" ")
     if op == "expect" and value:
         # A trailing onScroll delivery can intentionally take several seconds.
@@ -155,7 +155,7 @@ def translate(step):
     if op == "log" and value:
         return ("--expect-log-fragment" if step.get("log_match") == "contains" else "--expect-log"), value
     if op == "absent" and value:
-        return "--expect-absent", value
+        return "--await-gone", "5000 " + value
     if op == "tap" and re.fullmatch(r"id:\S+", value):
         return "--press-id", value[3:]
     if op == "tap" and value.startswith("text:") and value[5:]:

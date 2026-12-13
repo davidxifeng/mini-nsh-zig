@@ -2578,7 +2578,9 @@ declare module "nsh/base" {
     onSelect?: (event:{id:string}) => void;
   }
   export function MenuButton(props:MenuButtonProps): JSX.Element;
-  export interface MenuProps extends PopoverProps {
+  export type MenuPresentation = "auto" | "popover" | "sheet";
+  export interface MenuProps extends PopoverProps, SheetGrabberProps {
+    presentation?: MenuPresentation;
     class?: string;
     style?: Style;
     backdropClass?: string;

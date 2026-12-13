@@ -981,7 +981,7 @@ export function ContextMenu(props) {
   if ("disabled" in props) bindProp(trigger,"onContextMenu",() => props.disabled ? null : contextRequest);
   else prop(trigger,"onContextMenu",contextRequest);
   effect(() => { if (!state.open()) state.point = null; });
-  mountAnchored(portal,trigger,props,state,true);
+  mountMenu(portal,trigger,props,state);
   return owner;
 }
 
@@ -994,7 +994,17 @@ function anchored(props,menu) {
     prop(trigger,"onPress",() => state.request(!state.open(),"triggerPress"));
     insert(owner,trigger);
   }
-  return mountAnchored(owner,trigger,props,state,menu);
+  return menu ? mountMenu(owner,trigger,props,state) : mountAnchored(owner,trigger,props,state,false);
+}
+
+function mountMenu(owner,trigger,props,state) {
+  if (!("presentation" in props)) return mountAnchored(owner,trigger,props,state,true);
+  // Keep the trigger and open state across switches. Only the presentation
+  // branch owns the transient panel, keyboard bindings and submenu path.
+  cond(owner,() => props.presentation==="sheet",
+    () => mountSheet(element("region"),props,state,true),
+    () => mountAnchored(element("region"),trigger,props,state,true));
+  return owner;
 }
 
 function mountAnchored(owner,trigger,props,state,menu,select,renderPanel) {
@@ -1040,8 +1050,8 @@ function mountAnchored(owner,trigger,props,state,menu,select,renderPanel) {
 const menus = context(null);
 // A cascade owns one set of key bindings. Pointer-opened levels leave
 // navigation on the trigger until the pointer or keyboard enters them.
-function menuContent(box,props,state) {
-  const tree = {props, state, current:null, intent:null};
+function menuContent(box,props,state,sheet=false) {
+  const tree = {props, state, sheet, current:null, intent:null};
   const root = menuLevel(tree,box,state.open,null);
   tree.current = root;
   function stop() {
@@ -1062,14 +1072,14 @@ function menuContent(box,props,state) {
   keymap.bind({down:()=>tree.current.move(1),up:()=>tree.current.move(2),
     home:()=>tree.current.move(3),end:()=>tree.current.move(4),
     pageup:()=>tree.current.move(6),pagedown:()=>tree.current.move(7)}, {...options,repeat:true});
+  tree.cancel = () => {
+    let level = root;
+    while (level.child?.open() && level.child.level) level = level.child.level;
+    if (level.parent) level.parent.leave();
+    else state.cancel("cancel","closeOnEscape");
+  };
   keymap.bind({enter:choose,right:()=>tree.current.choose(true),
-    left:()=>tree.current.parent?.leave(),
-    escape:()=>{
-      let level = root;
-      while (level.child?.open() && level.child.level) level = level.child.level;
-      if (level.parent) level.parent.leave();
-      else state.cancel("cancel","closeOnEscape");
-    }},options);
+    left:()=>tree.current.parent?.leave(),escape:tree.cancel},options);
   tree.clear = bindPrefix((prefix,cycle) => tree.current.type(prefix,cycle),choose);
   state.beforeClose = reason => {
     stop();
@@ -1085,8 +1095,20 @@ function menuContent(box,props,state) {
 
 function menuItems(level,props) {
   const port = element("scroll");
-  prop(port,"style",{flexShrink:1,minHeight:0});
+  if (level.tree.sheet) {
+    level.covered = signal(false);
+    bindProp(port,"style",() => ({flexShrink:1,minHeight:0,display:level.covered() ? "none" : "flex"}));
+  } else prop(port,"style",{flexShrink:1,minHeight:0});
   insert(level.box,port);
+  if (level.tree.sheet && level.parent) {
+    const back = props.back;
+    if (back) {
+      prop(back,"__choice",13);
+      prop(back,"onPress",level.parent.leave);
+      level.actions.set(back,level.parent.leave);
+      insert(port,back);
+    }
+  }
   content(port,menus.Provider({value:level,get children() { return props.children; }}));
 }
 
@@ -1125,6 +1147,7 @@ function menuLevel(tree,box,open,parent) {
     else if (!right) actions.get(active)?.();
   }
   function hover(node,entered) {
+    if (tree.sheet) return;
     if (!entered) {
       if (tree.intent?.node === node) tree.stop();
       return;
@@ -1189,17 +1212,26 @@ export function Submenu(props) {
   prop(trigger,"onPress",() => enter(false));
   prop(trigger,"__menuHover",entered => menu.hover(trigger,entered));
   cond(menu.box,() => open() || mounted(),() => {
-    const box = element("popup");
+    const box = tree.sheet ? createView() : element("popup");
     insert(menu.box,box);
-    popupAppearance(box,tree.props,{open},mounted);
-    effect(() => popup(box,trigger,trigger,3,0,props.offset ?? 0,tree.props.margin,false));
+    if (tree.sheet) {
+      menu.covered.set(true);
+      prop(box,"style",{flexShrink:1,minHeight:0});
+    } else {
+      popupAppearance(box,tree.props,{open},mounted);
+      effect(() => popup(box,trigger,trigger,3,0,props.offset ?? 0,tree.props.margin,false));
+    }
     const child = menuLevel(tree,box,open,branch);
     branch.level = child;
     menu.child = branch;
+    if (tree.sheet) tree.current = child;
     prop(box,"onLayout",first);
     cleanup(() => {
       if (tree.current === child) { tree.current = menu; tree.clear(); }
-      if (menu.child === branch) menu.child = null;
+      if (menu.child === branch) {
+        menu.child = null;
+        if (tree.sheet) menu.covered.set(false);
+      }
       branch.level = null;
     });
     menuItems(child,props);
