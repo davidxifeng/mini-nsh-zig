@@ -88,6 +88,7 @@ pub const MountItem = union(enum) {
         layout: TextHandle,
         rich: bool = false,
         shadow: ?@import("shadow.zig").Layer = null,
+        decoration: ops.Decoration = .{},
         content_rect: Rect,
         font_size: f32,
         bold: bool,

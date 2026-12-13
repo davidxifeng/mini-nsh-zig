@@ -227,6 +227,7 @@ const macos_c = struct {
         content_w: f32,
         content_h: f32,
         shadow: ?*const core.shadow.Layer,
+        decoration: *const ops.Decoration,
     ) void;
     extern fn macos_test_file_drag(surface: *NshMacSurface, id: u32, json: [*]const u8, len: usize) bool;
     extern fn macos_test_mouse(surface: *NshMacSurface, root: u32, event: core.touch.Event, pending: bool) bool;
@@ -1012,6 +1013,7 @@ pub const MacosBackend = struct {
                             t.content_rect.w,
                             t.content_rect.h,
                             if (t.shadow) |*layer| layer else null,
+                            &t.decoration,
                         );
                     },
                     .key_capture => |cmd| macos_c.macos_capture_keys(self.surface, cmd.id, @backingInt(cmd.mode), cmd.strokes.ptr, cmd.strokes.len),

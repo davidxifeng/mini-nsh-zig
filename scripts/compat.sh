@@ -318,6 +318,11 @@ run_case tests/compat/Windows/Drag.tsx --viewport 320x260 \
   --press-id launch --expect-id pet --expect-drag "id:pet no 210 20" --expect-drag "id:pet yes 15 90" \
   --expect-drag "id:pet no 80 130" --press-id inherit --expect-drag "yes 30 60" --expect-drag "id:pet yes 110 60" \
   --expect-prop "pet-close desktop.windowControl none" --expect-drag "id:pet yes 80 130" --expect-drag "yes 80 130"
+run_case tests/compat/Decorations.tsx --expect-style 'test textDecorationLine underline line-through' \
+  --expect-style 'test textDecorationThickness 2' --expect-style 'test textDecorationStyle wavy' \
+  --expect-style 'test textUnderlineOffset 4' --expect-style 'span:"dash" textDecorationColor #0000ffff' \
+  --editor 'runs {"span":{"at":0,"underlinePattern":513}}' --editor 'runs {"span":{"at":4,"customLine":[4,5,1.5,2]}}' \
+  --press-id reset --expect-style 'test textDecorationLine none' --editor 'runs {"span":{"at":4,"customLine":[4,5,1.5,1]}}'
 run_case tests/compat/FontFeatures.tsx --expect-style 'numbers fontVariant small-caps, oldstyle-nums, tabular-nums' \
   --expect-style 'span:"money" fontVariant tabular-nums' --expect-style 'span:"figures" fontVariant proportional-nums' \
   --press-id check --await-shown '80 styled' --press-id reset --press-id check --await-shown '80 reset'

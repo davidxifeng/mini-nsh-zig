@@ -1526,6 +1526,7 @@ pub const Plan = struct {
                         if (!std.mem.eql(u8, value, writer.buffered())) return error.StyleMismatch;
                         continue;
                     }
+                    if (try checkDecoration(name, value, eng.core.getNode(node).?.style.decoration)) continue;
                     if (std.mem.eql(u8, name, "fontStyle")) {
                         const s = eng.core.getNode(node).?.style;
                         if (!std.mem.eql(u8, value, if (s.italic orelse false) "italic" else "normal")) return error.StyleMismatch;
@@ -2412,6 +2413,26 @@ fn familyMatches(key: u32, mono: bool, expected: []const u8) bool {
     return std.mem.eql(u8, if (mono) "Menlo" else "", expected);
 }
 
+fn checkDecoration(name: []const u8, value: []const u8, d: ops.Decoration) !bool {
+    if (!std.mem.startsWith(u8, name, "text")) return false;
+    const field = std.meta.stringToEnum(enum { textDecorationLine, textDecorationStyle, textDecorationColor, textDecorationThickness, textUnderlineOffset }, name) orelse return false;
+    var buf: [48]u8 = undefined;
+    const actual: []const u8 = switch (field) {
+        .textDecorationLine => switch (d.lines) {
+            .inherit, .none => "none",
+            .strike => "line-through",
+            .underline => "underline",
+            .both => "underline line-through",
+        },
+        .textDecorationStyle => if (d.pattern == .inherit) "solid" else @tagName(d.pattern),
+        .textDecorationColor => if (d.fields & ops.Decoration.ink != 0) try std.fmt.bufPrint(&buf, "#{x}", .{&d.rgba}) else "",
+        .textDecorationThickness => if (d.thickness == 0) "auto" else try std.fmt.bufPrint(&buf, "{d}", .{d.thickness}),
+        .textUnderlineOffset => if (d.fields & ops.Decoration.distance == 0) "auto" else try std.fmt.bufPrint(&buf, "{d}", .{d.offset}),
+    };
+    if (!std.mem.eql(u8, value, actual)) return error.StyleMismatch;
+    return true;
+}
+
 fn checkFeatures(name: []const u8, value: []const u8, features: u16, variant: u8) !bool {
     const variants = std.mem.eql(u8, name, "fontVariant");
     if (!variants and !std.mem.eql(u8, name, "fontFeatureSettings")) return false;
@@ -2426,6 +2447,9 @@ fn checkRun(text: anytype, run: ops.TextRun, name: []const u8, value: []const u8
     const eq = std.mem.eql;
     const f = run.flags;
     if (try checkFeatures(name, value, run.features, run.variant)) return;
+    var d = run.decoration;
+    d.lines = if (f & 16 != 0) (if (f & 4 != 0) .both else .underline) else if (f & 4 != 0) .strike else .none;
+    if (try checkDecoration(name, value, d)) return;
     if (eq(u8, name, "fontFamily")) {
         const key = if (run.family != 0 or f & 256 != 0) run.family else text.style.paragraph.family;
         if (!familyMatches(key, f & 8 != 0, value)) return error.StyleMismatch;
@@ -2451,7 +2475,7 @@ fn checkRun(text: anytype, run: ops.TextRun, name: []const u8, value: []const u8
     }
     const result: []const u8 = if (eq(u8, name, "fontWeight"))
         (if (f & 512 != 0) "600" else if (f & 1 != 0 or (f & 256 == 0 and text.style.font_bold)) "700" else "400")
-    else if (eq(u8, name, "fontStyle")) (if (f & 2 != 0) "italic" else "normal") else if (eq(u8, name, "textDecorationLine")) (if (f & 16 != 0) "underline" else if (f & 4 != 0) "line-through" else "none") else return error.InvalidStyleCheck;
+    else if (eq(u8, name, "fontStyle")) (if (f & 2 != 0) "italic" else "normal") else return error.InvalidStyleCheck;
     if (!eq(u8, result, value)) return error.StyleMismatch;
 }
 

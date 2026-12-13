@@ -1042,6 +1042,14 @@ static BOOL editor_check_span(NSTextView<NshSyntaxClient> *v, NSDictionary *spec
             NSString *name = alignment == NSTextAlignmentCenter ? @"center" : alignment == NSTextAlignmentRight ?
                 @"right" : alignment == NSTextAlignmentLeft ? @"left" : alignment == NSTextAlignmentJustified ? @"justify" : @"auto";
             if (![expected isEqual:name]) return NO;
+        } else if ([key isEqual:@"underlinePattern"]) {
+            NSNumber *line = attrs[NSUnderlineStyleAttributeName];
+            if (!line || ![expected isEqual:line]) return NO;
+        } else if ([key isEqual:@"customLine"]) {
+            NSData *data = attrs[@"nsh.decoration"];
+            if (!data || data.length!=sizeof(NshDecoration)) return NO;
+            const NshDecoration *d=data.bytes;
+            if (![expected isEqual:@[@(d->lines),@(d->pattern),@(d->thickness),@(d->offset)]]) return NO;
         } else if ([key isEqual:@"letterSpacing"]) {
             if (![expected isKindOfClass:NSNumber.class] ||
                 fabs([attrs[NSKernAttributeName] doubleValue] - [expected doubleValue]) > 0.0001) return NO;

@@ -825,7 +825,11 @@ declare module "nsh" {
     textAlign?: "auto" | "left" | "right" | "center" | "justify" | "start" | "end";
     textAlignVertical?: "auto" | "top" | "center" | "bottom";
     textOverflow?: "ellipsis" | "clip" | "ellipsis-start" | "ellipsis-middle";
-    textDecorationLine?: "none" | "underline" | "line-through";
+    textDecorationLine?: "none" | "underline" | "line-through" | "underline line-through";
+    textDecorationColor?: Style["color"];
+    textDecorationStyle?: "solid" | "double" | "dotted" | "dashed" | "wavy";
+    textDecorationThickness?: number | "auto" | "from-font";
+    textUnderlineOffset?: number | "auto";
   };
   export type InputStyle = Style & {fontFamily?: string};
   export interface Point { x: number; y: number }

@@ -25,6 +25,7 @@ const Format = struct {
     height: f32,
     family: u32,
     features: u16,
+    decoration: ops.Decoration,
     variant: u8,
 
     fn cascade(self: Format, s: *const ops.Style) Format {
@@ -35,10 +36,9 @@ const Format = struct {
         if (s.italic) |v| f.set(italic, v);
         if (s.paragraph_mask & ops.Paragraph.variant_bit != 0) f.variant = s.paragraph.variant;
         if (s.paragraph_mask & ops.Paragraph.features_bit != 0) f.features = s.paragraph.features;
-        if (s.decoration) |v| {
-            f.set(underline, v == .underline);
-            f.set(strike, v == .strike);
-        }
+        f.decoration.merge(s.decoration);
+        f.set(underline, f.decoration.underline());
+        f.set(strike, f.decoration.strike());
         if (s.bg) |v| f.bg = v;
         f.opacity *= if (s.visibility == .hidden) 0 else std.math.clamp(s.opacity, 0, 1);
         if (s.paragraph.mono != 0 or s.paragraph_mask & 64 != 0) f.set(mono, s.paragraph.mono != 0);
@@ -58,7 +58,7 @@ const Format = struct {
     fn run(self: Format, end: u32) Run {
         const c = self.color;
         const b = self.bg orelse ops.Color.transparent;
-        return .{ .end = end, .link = 0, .family = self.family, .features = self.features, .variant = self.variant, .size = self.size, .tracking = self.tracking, .line_height = self.height, .flags = self.flags | resolved | foreground | @as(u32, if (self.bg != null) background else 0), .color = .{ c.r, c.g, c.b, c.a * self.opacity }, .background = .{ b.r, b.g, b.b, b.a * self.opacity } };
+        return .{ .end = end, .link = 0, .family = self.family, .decoration = self.decoration, .features = self.features, .variant = self.variant, .size = self.size, .tracking = self.tracking, .line_height = self.height, .flags = self.flags | resolved | foreground | @as(u32, if (self.bg != null) background else 0), .color = .{ c.r, c.g, c.b, c.a * self.opacity }, .background = .{ b.r, b.g, b.b, b.a * self.opacity } };
     }
 };
 
@@ -131,12 +131,12 @@ pub const Builder = struct {
         self.bytes.clearRetainingCapacity();
         self.runs.clearRetainingCapacity();
         const style = &node.style;
-        var base = Format{ .family = style.paragraph.family, .variant = style.paragraph.variant, .features = style.paragraph.features, .color = style.text_color, .size = style.font_size, .flags = 0, .tracking = style.paragraph.tracking, .height = style.paragraph.line_height };
+        var base = Format{ .family = style.paragraph.family, .decoration = style.decoration, .variant = style.paragraph.variant, .features = style.paragraph.features, .color = style.text_color, .size = style.font_size, .flags = 0, .tracking = style.paragraph.tracking, .height = style.paragraph.line_height };
         base.set(bold, style.font_bold);
         base.set(italic, style.italic orelse false);
         base.set(mono, style.paragraph.mono != 0);
-        base.set(underline, style.decoration == .underline);
-        base.set(strike, style.decoration == .strike);
+        base.set(underline, style.decoration.underline());
+        base.set(strike, style.decoration.strike());
         try self.append(tree, node, base);
         const changed = !std.mem.eql(u8, node.text_content, self.bytes.items);
         const runs = self.runs.items;

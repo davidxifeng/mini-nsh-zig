@@ -1476,9 +1476,34 @@ static void parse_style_obj(JSContext* ctx, JSValue obj, NshJsStyle* st) {
         JS_FreeValue(ctx, v);
     }
     static const char *const font_styles[] = {"normal","italic",NULL};
-    static const char *const decorations[] = {"none","underline","line-through",NULL};
+    static const char *const decorations[] = {"none","underline","line-through","underline line-through","line-through underline",NULL};
+    static const char *const decoration_patterns[] = {"solid","double","dotted","dashed","wavy",NULL};
     if (style_enum(ctx,obj,"fontStyle",font_styles,&option)) st->italic = option + 1;
-    if (style_enum(ctx,obj,"textDecorationLine",decorations,&option)) st->decoration = option + 1;
+    NshDecoration *decoration = &st->decoration;
+    if (style_enum(ctx,obj,"textDecorationLine",decorations,&option)) decoration->lines = option > 3 ? NshLineBoth : option + 1;
+    if (style_enum(ctx,obj,"textDecorationStyle",decoration_patterns,&option)) decoration->pattern = option + 1;
+    JSValue ink = JS_GetPropertyStr(ctx,obj,"textDecorationColor");
+    float lineColor[4];
+    if (parse_color(ctx,ink,lineColor)) {
+        for (int i=0;i<4;i++) decoration->rgba[i]=(uint8_t)lroundf(fminf(1,fmaxf(0,lineColor[i]))*255);
+        decoration->fields |= NshLineColor;
+    }
+    JS_FreeValue(ctx,ink);
+    for (int i=0;i<2;i++) {
+        JSValue v = JS_GetPropertyStr(ctx,obj,i ? "textUnderlineOffset" : "textDecorationThickness");
+        double n;
+        if (JS_IsNumber(v) && !JS_ToFloat64(ctx,&n,v) && isfinite((float)n)) {
+            if (i) decoration->offset = (float)n;
+            else decoration->thickness = fmaxf(0,(float)n);
+            decoration->fields |= i ? NshLineOffset : NshLineWeight;
+        } else if (JS_IsString(v)) {
+            const char *s = JS_ToCString(ctx,v);
+            if (s && (!strcmp(s,"auto") || (!i && !strcmp(s,"from-font"))))
+                decoration->fields |= i ? NshLineAutoOffset : NshLineWeight;
+            if (s) JS_FreeCString(ctx,s);
+        }
+        JS_FreeValue(ctx,v);
+    }
     parse_paragraph(ctx, obj, st);
     if (read_f32_prop(ctx, obj, "fontSize", &st->font_size)) st->has_font_size = 1;
     {

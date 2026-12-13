@@ -7,6 +7,7 @@
 #include "../../core/input.h"
 #include "../../core/outline.h"
 #include "../../core/shadow.h"
+#include "../../core/text_run.h"
 #include "../../core/gradient.h"
 #include "../../core/filter.h"
 #include "../../core/borders.h"
@@ -128,7 +129,8 @@ void macos_view_set_text(
     float content_y,
     float content_w,
     float content_h,
-    const NshShadow *shadow
+    const NshShadow *shadow,
+    const NshDecoration *decoration
 );
 typedef struct {
     uint32_t previous, next, first, last;

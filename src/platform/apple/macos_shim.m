@@ -29,6 +29,7 @@ static NSDictionary<NSString *, Class> *componentClasses;
 @end
 
 @interface NshContentLayerDelegate : NSObject <CALayerDelegate>
+@property(nonatomic) NshDecoration decoration;
 @property (nonatomic, weak) NshHostView* hostView;
 @end
 
@@ -540,6 +541,7 @@ static void stop_app_loop_cleanly(void) {
         CGContextScaleCTM(ctx, 1.0, -1.0);
     }
     apple_text_draw(v.ctFrame, ctx);
+    if (_decoration.lines > NshLineNone) apple_text_decorate(v.ctFrame,ctx,&_decoration);
     CGContextRestoreGState(ctx);
 }
 @end
@@ -2397,7 +2399,8 @@ void macos_view_set_text(
     float content_y,
     float content_w,
     float content_h,
-    const NshShadow *shadow
+    const NshShadow *shadow,
+    const NshDecoration *decoration
 ) {
     if (!surface) {
         if (ct_frame_retained) CFRelease((CFTypeRef)ct_frame_retained);
@@ -2461,6 +2464,7 @@ void macos_view_set_text(
             [CATransaction setDisableActions:YES];
             v.contentLayer.contentsScale = scale;
             v.contentLayer.frame = v.contentRect;
+            v.contentLayerDelegate.decoration = *decoration;
             text_shadow(v.contentLayer, shadow, surface->offscreen);
             if (v.ctFrame == NULL) {
                 v.contentLayer.contents = nil;

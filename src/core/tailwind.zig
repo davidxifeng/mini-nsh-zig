@@ -870,12 +870,37 @@ fn applyBaseToken(resolver: Resolver, out: *ParsedClasses, tok: []const u8) void
         out.style.paragraph_mask |= ops.Paragraph.variant_bit;
     } else if (std.mem.eql(u8, tok, "italic") or std.mem.eql(u8, tok, "not-italic")) {
         out.style.italic = tok[0] == 'i';
+    } else if (std.mem.cutPrefix(u8, tok, "decoration-")) |v| {
+        const d = &out.style.decoration;
+        if (std.meta.stringToEnum(@TypeOf(d.pattern), v)) |pat| d.pattern = pat else if (std.mem.eql(u8, v, "auto") or std.mem.eql(u8, v, "from-font")) {
+            d.thickness = 0;
+            d.fields |= ops.Decoration.weight;
+        } else if (resolver.length(v) orelse (std.fmt.parseFloat(f32, v) catch null)) |t| {
+            if (std.math.isFinite(t) and t >= 0) {
+                d.thickness = t;
+                d.fields |= ops.Decoration.weight;
+            }
+        } else if (resolver.color(v)) |c| {
+            std.mem.writeInt(u32, &d.rgba, c.rgba(), .big);
+            d.fields |= ops.Decoration.ink;
+        }
+    } else if (std.mem.cutPrefix(u8, tok, "underline-offset-")) |v| {
+        const d = &out.style.decoration;
+        if (std.mem.eql(u8, v, "auto")) {
+            d.fields = (d.fields & ~@as(u8, ops.Decoration.distance)) | ops.Decoration.auto_distance;
+            d.offset = 0;
+        } else {
+            const n = resolver.length(v) orelse (std.fmt.parseFloat(f32, v) catch return);
+            if (!std.math.isFinite(n)) return;
+            d.fields = (d.fields & ~@as(u8, ops.Decoration.auto_distance)) | ops.Decoration.distance;
+            d.offset = n;
+        }
     } else if (std.mem.eql(u8, tok, "underline")) {
-        out.style.decoration = .underline;
+        out.style.decoration.lines = .underline;
     } else if (std.mem.eql(u8, tok, "line-through")) {
-        out.style.decoration = .strike;
+        out.style.decoration.lines = .strike;
     } else if (std.mem.eql(u8, tok, "no-underline")) {
-        out.style.decoration = .none;
+        out.style.decoration.lines = .none;
     } else if (std.mem.startsWith(u8, tok, "font-") and resolver.theme.utilities.fontFamily.contains(tok[5..])) {
         const family = resolver.theme.utilities.fontFamily.get(tok[5..]).?;
         const api = struct {

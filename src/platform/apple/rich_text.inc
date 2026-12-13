@@ -11,6 +11,7 @@ static NSAttributedString *rich_string(const char *bytes, size_t len, const NshT
                                        size_t count, float size, bool bold, NSColor *color, const NshParagraph *paragraph) {
     NSString *text = [[NSString alloc] initWithBytes:bytes length:len encoding:NSUTF8StringEncoding] ?: @"";
     NSMutableAttributedString *str = [[NSMutableAttributedString alloc] initWithString:text];
+    BOOL customLines = NO;
     NSUInteger start = 0;
     for (size_t i = 0; i < count && start < text.length; ++i) {
         const NshTextRun *run = runs + i;
@@ -41,8 +42,32 @@ static NSAttributedString *rich_string(const char *bytes, size_t len, const NshT
         if (color) {
             attrs[NSForegroundColorAttributeName] = flags & NSH_COLOR ? run_color(run->color) : color;
             if (flags & NSH_BACKGROUND) attrs[NSBackgroundColorAttributeName] = run_color(run->background);
-            if (flags & NSH_STRIKE) attrs[NSStrikethroughStyleAttributeName] = @(NSUnderlineStyleSingle);
-            if (flags & NSH_UNDERLINE) attrs[NSUnderlineStyleAttributeName] = @(NSUnderlineStyleSingle);
+            if (flags & (NSH_STRIKE|NSH_UNDERLINE)) {
+                NshDecoration d = run->decoration;
+                NSColor *ink = attrs[NSForegroundColorAttributeName];
+                if (ink.alphaComponent && (d.pattern == NshLineWavy || d.thickness > 0 || (d.fields & NshLineOffset))) {
+                    if (!(d.fields & NshLineColor)) {
+                        NSColor *rgb = [ink colorUsingColorSpace:NSColorSpace.sRGBColorSpace];
+                        d.rgba[0] = lround(rgb.redComponent*255); d.rgba[1] = lround(rgb.greenComponent*255);
+                        d.rgba[2] = lround(rgb.blueComponent*255); d.rgba[3] = lround(rgb.alphaComponent*255);
+                    }
+                    attrs[@"nsh.decoration"] = [NSData dataWithBytes:&d length:sizeof(d)];
+                    customLines = YES;
+                } else if (ink.alphaComponent) {
+                    NSInteger pattern = d.pattern == NshLineDouble ? NSUnderlineStyleDouble : NSUnderlineStyleSingle;
+                    if (d.pattern == NshLineDotted) pattern |= NSUnderlinePatternDot;
+                    if (d.pattern == NshLineDashed) pattern |= NSUnderlinePatternDash;
+                    if (d.fields & NshLineColor) ink = [NSColor colorWithSRGBRed:d.rgba[0]/255. green:d.rgba[1]/255. blue:d.rgba[2]/255. alpha:d.rgba[3]/255.];
+                    if (flags & NSH_STRIKE) {
+                        attrs[NSStrikethroughStyleAttributeName] = @(pattern);
+                        attrs[NSStrikethroughColorAttributeName] = ink;
+                    }
+                    if (flags & NSH_UNDERLINE) {
+                        attrs[NSUnderlineStyleAttributeName] = @(pattern);
+                        attrs[NSUnderlineColorAttributeName] = ink;
+                    }
+                }
+            }
             if (run->link) attrs[NSLinkAttributeName] = @(run->link);
             if (flags & NSH_SELECTABLE) attrs[@"nsh.selectable"] = @YES;
         }
@@ -62,6 +87,7 @@ static NSAttributedString *rich_string(const char *bytes, size_t len, const NshT
         [str setAttributes:attrs range:NSMakeRange(start,end-start)];
         start = end;
     }
+    if (customLines) [str addAttribute:@"nsh.customLines" value:@YES range:NSMakeRange(0,1)];
     return [str copy];
 }
 
@@ -152,6 +178,29 @@ bool macos_text_lines(void *handle,bool rich,float width,float height,void *cont
 @end
 
 @implementation NshRichView
+- (void)drawRect:(NSRect)dirty {
+    [super drawRect:dirty];
+    NSTextStorage *storage = self.textStorage;
+    if (!storage.length || ![storage attribute:@"nsh.customLines" atIndex:0 effectiveRange:NULL]) return;
+    NSLayoutManager *manager = self.layoutManager;
+    NSTextContainer *container = self.textContainer;
+    NSPoint origin = self.textContainerOrigin;
+    NSRange range = [manager glyphRangeForBoundingRect:NSOffsetRect(dirty,-origin.x,-origin.y) inTextContainer:container];
+    CGContextRef ctx = NSGraphicsContext.currentContext.CGContext;
+    [manager enumerateLineFragmentsForGlyphRange:range usingBlock:^(NSRect line, NSRect used, NSTextContainer *owner, NSRange glyphs, BOOL *stop) {
+        NSRange chars = [manager characterRangeForGlyphRange:glyphs actualGlyphRange:NULL];
+        [storage enumerateAttributesInRange:chars options:0 usingBlock:^(NSDictionary *attrs,NSRange span,BOOL *done) {
+            NSData *data = attrs[@"nsh.decoration"];
+            if (!data) return;
+            NSRange g = [manager glyphRangeForCharacterRange:span actualCharacterRange:NULL];
+            if (!g.length) return;
+            NSRect bounds = [manager boundingRectForGlyphRange:g inTextContainer:owner];
+            CGFloat baseline = line.origin.y + [manager locationForGlyphAtIndex:g.location].y;
+            apple_text_stroke(ctx,data.bytes,(__bridge const void *)attrs[NSFontAttributeName],
+                              origin.x+bounds.origin.x,origin.y+baseline,bounds.size.width,true);
+        }];
+    }];
+}
 - (BOOL)syntaxSuspended { return NO; }
 - (BOOL)syntaxDark { return [self.host.codeSyntax[@"dark"] boolValue]; }
 - (void)queueSyntax {

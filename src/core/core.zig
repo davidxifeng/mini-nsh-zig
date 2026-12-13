@@ -3867,6 +3867,11 @@ pub const Core = struct {
                 .id = id,
                 .content = text_dup,
                 .shadow = node.textShadow(),
+                .decoration = blk: {
+                    var d = node.style.decoration;
+                    if (d.fields & ops.Decoration.ink == 0) std.mem.writeInt(u32, &d.rgba, color.rgba(), .big);
+                    break :blk d;
+                },
                 .layout = handle,
                 .rich = node.text_runs.len > 0,
                 .content_rect = .{ .x = pad_l, .y = pad_t, .w = cw, .h = ch },
@@ -4304,7 +4309,7 @@ pub const Core = struct {
         // independently. A stacking change needs no listener refresh.
         node.visual_dirty = true;
         if (node.tag == .text) {
-            if (!std.meta.eql(old_style.text_shadow, merged.text_shadow)) node.text_dirty = true;
+            if (!std.meta.eql(old_style.text_shadow, merged.text_shadow) or !std.meta.eql(old_style.decoration, merged.decoration)) node.text_dirty = true;
             if (old_style.percent_padding != merged.percent_padding or !old_style.contentInsets().eql(merged.contentInsets())) node.text_dirty = true;
             if (!old_style.text_color.eql(merged.text_color) or
                 old_style.font_size != merged.font_size or
@@ -4445,7 +4450,7 @@ fn mergeInlineStyle(base: ops.Style, inl: ops.Style) ops.Style {
     if (inl.text_mask.weight or inl.font_bold != def.font_bold) out.font_bold = inl.font_bold;
     out.text_mask = @bitCast(@as(u8, @bitCast(inl.text_mask)) | @as(u8, @bitCast(base.text_mask)));
     if (inl.italic) |v| out.italic = v;
-    if (inl.decoration) |v| out.decoration = v;
+    out.decoration.merge(inl.decoration);
     out.paragraph.overlay(inl.paragraph, inl.paragraph_mask);
     out.paragraph_mask |= inl.paragraph_mask;
     if (inl.paragraph_mask & ops.Paragraph.indent_bit != 0 or inl.paragraph.indent != 0) out.indent_em = inl.indent_em;

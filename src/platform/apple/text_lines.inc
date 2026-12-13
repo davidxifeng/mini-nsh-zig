@@ -128,3 +128,74 @@ void apple_text_draw(const void *layout, void *context) {
         CTLineDraw(CFArrayGetValueAtIndex(lines,i),ctx);
     }
 }
+
+// NSH uses the underline thickness as its pattern unit. Work in points in
+// both coordinate systems. Wave density tracks the glyph span, not the view.
+static void stroke_pattern(CGContextRef ctx, uint8_t pattern, CGFloat x, CGFloat y, CGFloat width, CGFloat weight) {
+    CGContextBeginPath(ctx);
+    if (pattern == NshLineWavy) {
+        CGFloat period = fmax(4,weight*4);
+        size_t steps = (size_t)fmin(65536,fmax(2,ceil(width*8/period)));
+        CGContextMoveToPoint(ctx,x,y);
+        for (size_t i=1; i<=steps; ++i) {
+            CGFloat t = width * i/steps;
+            CGContextAddLineToPoint(ctx,x+t,y+weight*1.5*sin(2*M_PI*t/period));
+        }
+    } else if (pattern == NshLineDouble) {
+        CGContextMoveToPoint(ctx,x,y-weight);
+        CGContextAddLineToPoint(ctx,x+width,y-weight);
+        CGContextMoveToPoint(ctx,x,y+weight);
+        CGContextAddLineToPoint(ctx,x+width,y+weight);
+    } else {
+        if (pattern == NshLineDotted || pattern == NshLineDashed) {
+            CGFloat dash[] = {pattern==NshLineDotted ? 0 : weight*3,weight*2};
+            CGContextSetLineDash(ctx,0,dash,2);
+            if (pattern == NshLineDotted) CGContextSetLineCap(ctx,kCGLineCapRound);
+        }
+        CGContextMoveToPoint(ctx,x,y);
+        CGContextAddLineToPoint(ctx,x+width,y);
+    }
+    CGContextStrokePath(ctx);
+}
+
+void apple_text_stroke(void *context,const NshDecoration *d,const void *face,
+                       double x,double baseline,double width,bool flipped) {
+    if (width <= 0 || !d->rgba[3] || !face || d->lines <= NshLineNone) return;
+    CTFontRef font = face;
+    CGContextRef ctx = context;
+    CGFloat weight = d->thickness > 0 ? d->thickness : fmax(1,CTFontGetUnderlineThickness(font));
+    CGFloat sign = flipped ? -1 : 1;
+    CGContextSaveGState(ctx);
+    CGContextSetRGBStrokeColor(ctx,d->rgba[0]/255.,d->rgba[1]/255.,d->rgba[2]/255.,d->rgba[3]/255.);
+    CGContextSetLineWidth(ctx,weight);
+    if (d->lines == NshLineStrike || d->lines == NshLineBoth)
+        stroke_pattern(ctx,d->pattern,x,baseline+sign*CTFontGetXHeight(font)/2,width,weight);
+    if (d->lines == NshLineUnder || d->lines == NshLineBoth) {
+        CGFloat down = d->fields & NshLineOffset ? d->offset+weight/2 : -CTFontGetUnderlinePosition(font);
+        stroke_pattern(ctx,d->pattern,x,baseline-sign*down,width,weight);
+    }
+    CGContextRestoreGState(ctx);
+}
+
+void apple_text_decorate(const void *layout, void *ctx,const NshDecoration *d) {
+    bool frame = CFGetTypeID(layout)==CTFrameGetTypeID();
+    CFArrayRef lines = frame ? CTFrameGetLines(layout) : layout;
+    CFIndex count = CFArrayGetCount(lines) - !frame;
+    const CGPoint *origins = frame ? NULL : (const CGPoint *)CFDataGetBytePtr(CFArrayGetValueAtIndex(lines,count));
+    for (CFIndex i=0; i<count; ++i) {
+        CGPoint origin;
+        if (frame) CTFrameGetLineOrigins(layout,CFRangeMake(i,1),&origin);
+        else origin = origins[i];
+        CTLineRef line = CFArrayGetValueAtIndex(lines,i);
+        CFArrayRef runs = CTLineGetGlyphRuns(line);
+        for (CFIndex j=0; j<CFArrayGetCount(runs); ++j) {
+            CTRunRef run = CFArrayGetValueAtIndex(runs,j);
+            if (!CTRunGetGlyphCount(run)) continue;
+            CTFontRef font = CFDictionaryGetValue(CTRunGetAttributes(run),kCTFontAttributeName);
+            CGPoint pos;
+            CTRunGetPositions(run,CFRangeMake(0,1),&pos);
+            double width = CTRunGetTypographicBounds(run,CFRangeMake(0,0),NULL,NULL,NULL);
+            apple_text_stroke(ctx,d,font,origin.x+pos.x,origin.y+pos.y,width,false);
+        }
+    }
+}

@@ -4,6 +4,7 @@
 #include <stddef.h>
 #include <stdint.h>
 #include "../../core/paragraph.h"
+#include "../../core/text_run.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -41,6 +42,9 @@ void* apple_text_layout(
 AppleTextSize apple_lines_measure(const char *, size_t, float, uint8_t, float, const NshParagraph *);
 void *apple_lines_layout(const char *, size_t, float, uint8_t, const float *, float, float, const NshParagraph *);
 void apple_text_draw(const void *layout, void *context);
+void apple_text_decorate(const void *layout, void *ctx,const NshDecoration *d);
+void apple_text_stroke(void *context,const NshDecoration *d,const void *font,
+                       double x,double baseline,double width,bool flipped);
 void apple_text_release(void* frame_ref);
 
 #ifdef __cplusplus

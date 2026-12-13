@@ -70,6 +70,24 @@ static void test_paragraph(void) {
         CFRelease(layout);
     }
     assert(memchr(CGBitmapContextGetData(ctx),255,80*320));
+    // Exercise both the ordinary CTFrame and the positioned line buffer.
+    for (int i=NshLineSolid; i<=NshLineWavy; i++) {
+        NshDecoration decoration = {.lines=NshLineBoth,.pattern=i,.rgba={255,0,0,255},.thickness=2,
+                                    .fields=NshLineOffset,.offset=2};
+        CFTypeRef paint = i%2 ? apple_text_layout("Hello",5,14,0,0,0,0,1,80,80)
+            : apple_lines_layout("Hello",5,14,0,rgba,80,80,&p);
+        CGContextClearRect(ctx,CGRectMake(0,0,80,80));
+        apple_text_decorate(paint,ctx,&decoration);
+        const uint8_t *pixels = CGBitmapContextGetData(ctx);
+        unsigned coverage = 0;
+        for (int j=0;j<80*80;j++) {
+            assert(!pixels[4*j+1] && !pixels[4*j+2]);
+            coverage += pixels[4*j];
+        }
+        // Antialiased two-point dots need not contain any fully opaque pixel.
+        assert(coverage > 20*255);
+        CFRelease(paint);
+    }
     CGContextRelease(ctx);
     const char *wide = "中文😀かな很长很长的文字测试一行二行三行";
     p = (NshParagraph){.lines=2,.line_height=21,.tracking=0.5f};

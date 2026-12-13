@@ -4,6 +4,7 @@
 #include <stddef.h>
 #include <stdbool.h>
 #include "../core/paragraph.h"
+#include "../core/text_run.h"
 #include "../core/outline.h"
 #include "../core/input.h"
 #include "../core/shadow.h"
@@ -144,7 +145,8 @@ typedef struct NshJsStyle {
     float font_size;
     uint8_t has_font_bold;
     uint8_t font_bold;
-    uint8_t italic, decoration;
+    uint8_t italic;
+    NshDecoration decoration;
     uint16_t paragraph_mask;
     uint8_t tracking_em,indent_em;
     NshParagraph paragraph;

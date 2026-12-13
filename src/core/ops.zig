@@ -51,6 +51,39 @@ pub const ImageFit = enum(u8) {
     }
 };
 
+// Decoration paint is independent of font shaping and line metrics.
+pub const Decoration = extern struct {
+    thickness: f32 = 0,
+    offset: f32 = 0,
+    rgba: [4]u8 = @splat(0),
+    lines: enum(u8) { inherit, none, underline, strike, both } = .inherit,
+    pattern: enum(u8) { inherit, solid, double, dotted, dashed, wavy } = .inherit,
+    fields: u8 = 0,
+    reserved: u8 = 0,
+
+    pub const ink = 1;
+    pub const weight = 2;
+    pub const distance = 4;
+    pub const auto_distance = 8;
+    pub fn merge(self: *Decoration, other: Decoration) void {
+        if (other.lines != .inherit) self.lines = other.lines;
+        if (other.pattern != .inherit) self.pattern = other.pattern;
+        if (other.fields & ink != 0) self.rgba = other.rgba;
+        if (other.fields & weight != 0) self.thickness = other.thickness;
+        if (other.fields & (distance | auto_distance) != 0) {
+            self.offset = other.offset;
+            self.fields &= ~@as(u8, distance | auto_distance);
+        }
+        self.fields |= other.fields;
+    }
+    pub fn underline(self: Decoration) bool {
+        return self.lines == .underline or self.lines == .both;
+    }
+    pub fn strike(self: Decoration) bool {
+        return self.lines == .strike or self.lines == .both;
+    }
+};
+
 /// Contiguous UTF-16 ranges. See text_run.h. No pointers or padding.
 pub const TextRun = extern struct {
     end: u32,
@@ -65,6 +98,7 @@ pub const TextRun = extern struct {
     features: u16 = 0,
     variant: u8 = 0,
     reserved: u8 = 0,
+    decoration: Decoration = .{},
 };
 
 pub const Color = struct {
@@ -624,7 +658,7 @@ pub const Style = struct {
         rest: u5 = 0,
     } = .{},
     italic: ?bool = null,
-    decoration: ?enum { none, underline, strike } = null,
+    decoration: Decoration = .{},
     paragraph: Paragraph = .{},
     paragraph_mask: u16 = 0,
     indent_em: bool = false,
