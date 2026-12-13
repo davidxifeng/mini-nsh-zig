@@ -2244,6 +2244,31 @@ static JSValue js_table_width(JSContext *ctx, JSValue self, int argc, JSValue *a
 }
 
 // Buffer layout matches resizable.Panel, owned by JS for the gesture.
+extern const char *nsh_otp_edit(const char *, size_t, const char *, size_t, uint32_t, bool, char *, size_t *);
+static JSValue js_otp_edit(JSContext *ctx, JSValue self, int argc, JSValue *argv) {
+    uint32_t limit;
+    if (argc < 4 || JS_ToUint32(ctx,&limit,argv[2]) || limit>4096)
+        return JS_ThrowRangeError(ctx,"invalid number of OTP cells");
+    size_t n, m, size = 0;
+    const char *before = JS_ToCStringLen(ctx,&n,argv[0]);
+    if (!before) return JS_EXCEPTION;
+    const char *after = JS_ToCStringLen(ctx,&m,argv[1]);
+    JSValue result = JS_EXCEPTION;
+    if (after) {
+        char scratch[96];
+        size_t capacity = n + (m < limit ? m : limit);
+        char *storage = capacity <= sizeof(scratch) ? scratch : js_malloc(ctx,capacity);
+        if (storage) {
+            const char *next = nsh_otp_edit(before,n,after,m,limit,JS_ToBool(ctx,argv[3])>0,storage,&size);
+            result = next ? JS_NewStringLen(ctx,next,size) : JS_ThrowTypeError(ctx,"invalid OTP text");
+            if (storage != scratch) js_free(ctx,storage);
+        }
+        JS_FreeCString(ctx,after);
+    }
+    JS_FreeCString(ctx,before);
+    return result;
+}
+
 extern int32_t nsh_sheet_settle(const double *, size_t, double, double, double, bool);
 static JSValue js_sheet_settle(JSContext *ctx, JSValue self, int argc, JSValue *argv) {
     double height,at,velocity;
@@ -4246,6 +4271,7 @@ static const JSCFunctionListEntry nsh_rt_module_funcs[] = {
     JS_CFUNC_DEF("tableAxis", 2, js_table_axis),
     JS_CFUNC_DEF("tableWidth", 3, js_table_width),
     JS_CFUNC_DEF("navigationShader", 4, js_navigation_shader),
+    JS_CFUNC_DEF("otpEdit", 4, js_otp_edit),
     JS_CFUNC_DEF("sheetSettle", 5, js_sheet_settle),
     JS_CFUNC_DEF("resizePanels", 3, js_resize_panels),
     JS_CFUNC_DEF("displaySnapshot", 0, js_display_snapshot),

@@ -721,6 +721,12 @@ run_case tests/compat/DeviceGeometry.tsx --viewport 599x600 --expect-text 'compa
   --resize 550x610 --pixel-ratio 2 --expect-text 'compact regular 2' --resize 600x599 \
   --expect-text 'regular compact 2' --press Read --expect-text '2 horizontal changes'
 run_case tests/compat/PlatformModules.tsx --viewport 200x180 --expect-absent accessory --expect-frame "after 0 30 200 25"
+run_case tests/compat/Otp.tsx --press-id focus --expect-text 'Focus +.' \
+  --type-id 'label:Passcode ａb!' --expect-input 'label:Passcode AB' \
+  --press-id echo --expect-input 'label:Passcode AB' --type-id 'label:Passcode １' --expect-input 'label:Passcode AB1' \
+  --fill-id 'label:Passcode AB1xyz4' --expect-input 'label:Passcode XYZ4' --expect-text 'Reported A,AB,AB1,XYZ4 done XYZ4' \
+  --press-id set --expect-input 'label:Passcode Q' --press-id block --expect-text 'Focus +-.' --press-id focus \
+  --expect-text 'Focus +-.' --press-id remove --advance-ms 1000 --expect-text 'Mounted false'
 run_case tests/compat/Insets.tsx --expect-text "Keyboard 0/0 reads 1" \
   --device-event '{"safe_area":{"top":10,"right":9,"bottom":8,"left":7}}' \
   --expect-text "Surface 7/10/9/8" --expect-text "Root 7/10/9/8" --expect-text "Page 7/0/9/8" --expect-text "Modal 7/10/9/8" \

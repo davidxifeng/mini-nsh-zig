@@ -702,6 +702,7 @@ pub const Core = struct {
         if (node.interaction.disabled or node.access.state & 4 != 0) flags |= bit(.disabled);
         if (node.interaction.hovered) flags |= bit(.hover);
         if (node.interaction.active) flags |= bit(.active);
+        if (node.data_flags & 512 != 0) flags |= bit(.@"data-filled");
         if (node.interaction.focused or node.data_flags & 256 != 0) flags |= bit(.focus);
         if (node.interaction.focused and node.focus_visible) flags |= bit(.@"focus-visible");
         if (node.focus_within) flags |= bit(.@"focus-within");
@@ -3066,7 +3067,9 @@ pub const Core = struct {
             },
             .data_flags => |update| {
                 const node = self.getNodeMut(update.id) orelse return;
+                if (node.data_flags == update.flags) return;
                 node.data_flags = update.flags;
+                node.visual_dirty = true;
             },
             .slider_part => |part| {
                 const node = self.getNodeMut(part.id) orelse return;

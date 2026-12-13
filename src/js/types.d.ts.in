@@ -2038,6 +2038,20 @@ declare module "nsh/base" {
   export type TimePrecision = "minute" | "second";
   export type HourCycle = "h12" | "h23";
   export type TimeSegment = "hour" | "minute" | "second" | "period";
+  export type OtpInputValidationType = "numeric" | "alphanumeric";
+  export interface OtpInputCompleteEvent { value:string }
+  export interface OtpInputRef extends NodeRef { focus():void }
+  export interface OtpInputProps extends Omit<ControlProps,"ref"|"children"|"onChange"> {
+    length:number; validationType?:OtpInputValidationType; groups?:number;
+    value?:string; defaultValue?:string; masked?:boolean;
+    cellClass?:string; cellStyle?:import("nsh").StyleProp;
+    groupClass?:string; groupStyle?:import("nsh").StyleProp;
+    caretClass?:string; caretStyle?:import("nsh").StyleProp;
+    onChange?:(event:{value:string})=>void;
+    onComplete?:(event:OtpInputCompleteEvent)=>void;
+    ref?:OtpInputRef | import("nsh").Signal<OtpInputRef | null> | import("nsh").Signal<OtpInputRef | undefined> | ((ref:OtpInputRef)=>void);
+  }
+  export function OtpInput(props:OtpInputProps): JSX.Element;
   export interface TimeFieldSegmentEntry { segment:TimeSegment; value:number; label:string }
   export interface TimeFieldProps extends Omit<ControlProps, "children" | "onChange"> {
     value?:string; defaultValue?:string; min?:string; max?:string;

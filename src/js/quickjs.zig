@@ -500,6 +500,12 @@ export fn nsh_table_width(userdata: ?*anyopaque, text: [*]const u8, len: usize, 
     return metrics.measure(text[0..len], &.{}, font, false, .{ .mono = @intFromBool(mono), .lines = 1 }, null).w;
 }
 
+export fn nsh_otp_edit(before: [*]const u8, n: usize, after: [*]const u8, m: usize, limit: u32, alpha: bool, storage: [*]u8, size: *usize) ?[*]const u8 {
+    const result = core.otp.edit(before[0..n], after[0..m], limit, alpha, storage[0 .. n + @min(m, limit)]) orelse return null;
+    size.* = result.len;
+    return result.ptr;
+}
+
 export fn nsh_sheet_settle(data: [*]const f64, count: usize, height: f64, at: f64, velocity: f64, close: bool) i32 {
     return @intCast(core.sheet.settle(data[0..count], height, at, velocity, close) orelse return -1);
 }

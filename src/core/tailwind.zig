@@ -41,6 +41,7 @@ pub const Variant = enum(u5) {
     @"data-range-preview-middle",
     @"data-today",
     @"data-outside",
+    @"data-filled",
 
     pub fn bit(self: Variant) u64 {
         return @as(u64, 1) << @backingInt(self);
