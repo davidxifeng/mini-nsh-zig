@@ -39,7 +39,7 @@ static void resize(void *ptr, uint32_t id, float w, float h, float scale, bool h
     p->hidden += hidden;
     p->resizes++;
 }
-static bool tick(void *ptr, void *context, NshPresent present) {
+static bool tick(void *ptr, void *context, NshPresent present, NshGpuEvent emit) {
     Probe *p = ptr;
     assert(p->node);
     p->ticks++;
@@ -51,7 +51,10 @@ static void remove_node(void *ptr, uint32_t id) {
     p->node = 0;
     p->removes++;
 }
-const NshGpuApi *mini_nsh_gpu_v1(void) {
-    static const NshGpuApi api = {start, finish, set, resize, tick, remove_node};
+static void on_ready(void *ptr, void *token, NshGpuReady ready) {
+    assert(false); // Offscreen execution never subscribes to wall-clock wakes.
+}
+const NshGpuApi *mini_nsh_gpu_v4(void) {
+    static const NshGpuApi api = {start, finish, set, resize, tick, remove_node, on_ready};
     return &api;
 }

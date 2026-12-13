@@ -35,6 +35,9 @@ def sakura_steps():
     return steps
 
 
+REPLACEMENTS = 10
+
+
 def framework_steps():
     steps = ["--trace"]
     for number, (old, new) in enumerate([("livliv", "vrm"), ("vrm", "livliv")], 1):
@@ -42,13 +45,18 @@ def framework_steps():
                   "--expect-text", new + " ready", "--press-id", "finish",
                   "--expect-text", f"live 1 cancelled {number}", "--expect-text", new + " ready",
                   "--next-frame", "--sample-gpu", "stage " + new, "--press-id", "verify"]
-    return steps + [
+    steps += [
         "--press-id", "invalid", "--await-native", "30000", "--expect-text", "livliv errored",
         "--expect-text", "live 1 cancelled 2", "--next-frame", "--sample-gpu", "stage retained", "--press-id", "verify",
-        "--press-id", "livliv", "--await-native", "30000", "--expect-text", "livliv ready",
-        # The same animated layer can have a readback in flight from the old handle.
-        "--expect-text", "live 1 cancelled 2", "--next-frame", "--sample-gpu", "stage recover live 3",
-        "--press-id", "verify",
+    ]
+    for i in range(REPLACEMENTS):
+        # The two readback slots may still carry the prior animation.
+        # Drain to idle for a paused model, advance past both for a live one.
+        action, sample = ("livliv", "live 3") if i % 2 else ("paused", "idle")
+        steps += ["--press-id", action, "--await-native", "30000", "--expect-text", "livliv ready",
+                  "--expect-text", "live 2 cancelled 2", "--next-frame", "--sample-gpu", f"stage swap{i} {sample}",
+                  "--press-id", "verify", "--expect-text", "live 1 cancelled 2"]
+    return steps + [
         "--press-id", "hold-vrm", "--press-id", "remove", "--press-id", "finish",
         "--await-native", "30000", "--expect-text", "live 0 cancelled 3",
     ]
@@ -90,13 +98,17 @@ with tempfile.TemporaryDirectory() as tmp:
         if proc.returncode:
             raise RuntimeError(proc.stderr)
         frames = re.findall(r"sample=(\w+) node=(\d+) coverage=(\d+)", proc.stderr)
-        samples = ["vrm", "livliv", "retained", "recover"] if args.framework else ["vrm", "livliv", "recover"]
+        samples = ["vrm", "livliv"]
+        samples += ["retained", *(f"swap{i}" for i in range(REPLACEMENTS))] if args.framework else ["recover"]
         assert [s[0] for s in frames] == samples, proc.stderr
         assert all(int(s[2]) > 100 for s in frames), frames
         assert frames[0][1] != frames[1][1] == frames[2][1], frames
         if args.framework:
-            assert frames[2][1] == frames[3][1], frames
-            assert f"gpu_remove={frames[3][1]} remaining=0" in proc.stderr, proc.stderr
-            for kind, count in [("VrmBody", 3), ("Player", 4)]:
-                assert f"native_class=livliv-nsh-native.{kind} created={count} dropped={count} " in proc.stderr, proc.stderr
+            node = frames[1][1]
+            assert all(s[1] == node for s in frames[2:]), frames
+            assert proc.stderr.count(f"gpu_set={node} kind=0 ") == 1, proc.stderr
+            assert proc.stderr.count(f"gpu_remove={node} remaining=0") == 1, proc.stderr
+            for kind, count in [("VrmBody", 3), ("Player", 3 + REPLACEMENTS)]:
+                expected = f"native_class=livliv-nsh-native.{kind} created={count} dropped={count} peak=2"
+                assert "[trace] " + expected in proc.stderr.splitlines(), proc.stderr
         print(mode, fixture, "selection, recovery and unload passed", frames, flush=True)

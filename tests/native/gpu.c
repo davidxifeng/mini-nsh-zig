@@ -33,10 +33,13 @@ static void present(void *ctx, uint32_t id, const void *io, const uint8_t *pixel
     } else assert(io && !pixels);
     frames |= 1u << id;
 }
+static void unexpected_event(void *ctx, uint32_t id, const uint8_t *data, size_t len) {
+    assert(false);
+}
 static void wait_frame(const NshGpuApi *api, void *s, uint32_t mask) {
     frames = 0;
     for (int i = 0; i < 5000; i++) {
-        bool pending = api->tick(s, NULL, present);
+        bool pending = api->tick(s, NULL, present, unexpected_event);
         if (!pending && frames == mask) return;
         usleep(2000);
     }
@@ -48,16 +51,14 @@ int main(int argc, char **argv) {
     assert(argc == 2);
     void *lib = dlopen(argv[1], RTLD_LOCAL | RTLD_NOW);
     assert(lib);
-    const NshGpuApi *(*load)(void) = dlsym(lib, "mini_nsh_gpu_v1");
+    const NshGpuApi *(*load)(void) = dlsym(lib, "mini_nsh_gpu_v4");
     assert(load);
     const NshGpuApi *api = load();
-    const NshGpuApiV3 *(*v3)(void) = dlsym(lib, "mini_nsh_gpu_v3");
     for (int mode = 0; mode < 2; mode++) {
         readback = mode == 0;
         Token token = {0};
-        if (v3) api = &v3()->base.base;
         void *s = api->open(readback);
-        if (v3) v3()->on_ready(s, &token, ready);
+        api->on_ready(s, &token, ready);
         assert(!SET(2, 0, "unknown"));
         assert(SET(1, 1, "struct Uniforms {r:f32,} fn shade(uv:vec2f)->vec4f{return vec4f(uniforms.r,0.,1.,1.);}"));
         assert(SET(1, 2, "{\"uniforms\":{\"r\":1}}"));
@@ -66,7 +67,7 @@ int main(int argc, char **argv) {
         width = 32;
         red = 255;
         for (int id = 1; id <= 2; ++id) api->resize(s, id, 16, 12, 2, true);
-        assert(!api->tick(s, NULL, present));
+        assert(!api->tick(s, NULL, present, unexpected_event));
         for (int id = 1; id <= 2; ++id) api->resize(s, id, 16, 12, 2, false);
         wait_frame(api, s, 6);
         api->remove(s, 2);
@@ -77,13 +78,11 @@ int main(int argc, char **argv) {
         api->resize(s, 1, 20, 12, 2, false);
         wait_frame(api, s, 2);
         api->remove(s, 1);
-        assert(!api->tick(s, NULL, present));
+        assert(!api->tick(s, NULL, present, unexpected_event));
         api->close(s);
-        if (v3) {
-            for (int i = 0; i < 1000 && !atomic_load(&token.released); ++i) usleep(1000);
-            assert(atomic_load(&token.released));
-            assert(atomic_load(&token.frames) > 0);
-        }
+        for (int i = 0; i < 1000 && !atomic_load(&token.released); ++i) usleep(1000);
+        assert(atomic_load(&token.released));
+        assert(atomic_load(&token.frames) > 0);
     }
-    puts(v3 ? "GPU adapter and worker notifications passed" : "Legacy GPU adapter passed");
+    puts("GPU adapter and worker notifications passed");
 }

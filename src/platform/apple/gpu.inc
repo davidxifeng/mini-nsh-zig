@@ -2,16 +2,10 @@
 // renderer state are private to each surface and allocated on first use.
 static NSMutableArray<NSValue *> *gpuApis;
 
-static NSMutableDictionary<NSValue *, NSNumber *> *gpuVersions;
-
-void macos_gpu_register(const NshGpuApi *api, uint8_t version) {
-    if (!gpuApis) {
-        gpuApis = [NSMutableArray array];
-        gpuVersions = [NSMutableDictionary dictionary];
-    }
+void macos_gpu_register(const NshGpuApi *api) {
+    if (!gpuApis) gpuApis = [NSMutableArray array];
     NSValue *key = [NSValue valueWithPointer:api];
-    if (!gpuVersions[key]) [gpuApis addObject:key];
-    gpuVersions[key] = @(version);
+    if (![gpuApis containsObject:key]) [gpuApis addObject:key];
 }
 
 bool macos_gpu_available(void) {
@@ -52,7 +46,6 @@ static void gpu_notify(void *ptr, bool release) {
 @interface NshGpuDriver : NSObject {
 @public
     const NshGpuApi *api;
-    NshGpuTickEvents tickEvents;
     void *context;
     NSUInteger mounted;
     NshGpuWake *wake;
@@ -151,17 +144,14 @@ void macos_component_set(NshMacSurface *s, uint64_t generation, uint32_t node, u
         if (!driver) {
             driver = [NshGpuDriver new];
             driver->api = value.pointerValue;
-            uint8_t version = gpuVersions[value].unsignedCharValue;
-            if (version >= 2)
-                driver->tickEvents = ((const NshGpuApiV2 *)driver->api)->tick_with_events;
             driver->context = driver->api->open(s->offscreen);
             if (!driver->context) continue;
             // Offscreen frames advance explicitly, never on wall-clock wakes.
-            if (version >= 3 && !s->offscreen) {
+            if (!s->offscreen) {
                 driver->wake = [NshGpuWake new];
                 driver->wake->owner = s->delegate;
                 atomic_init(&driver->wake->state, GpuIdle);
-                ((const NshGpuApiV3 *)driver->api)->on_ready(
+                driver->api->on_ready(
                     driver->context, (__bridge_retained void *)driver->wake, gpu_notify);
             }
         }
@@ -259,9 +249,7 @@ static BOOL gpu_tick(NshMacSurface *s) {
         if (!driver->mounted) continue;
         NshGpuWake *wake = driver->wake;
         if (wake) atomic_store(&wake->state, GpuTicking);
-        BOOL more = driver->tickEvents
-            ? driver->tickEvents(driver->context, s, gpu_present, gpu_event)
-            : driver->api->tick(driver->context, s, gpu_present);
+        BOOL more = driver->api->tick(driver->context, s, gpu_present, gpu_event);
         // A notification arriving during the final tick needs one trailing
         // frame. Later notifications observe idle and restart the clock.
         if (wake && !more) more = atomic_exchange(&wake->state, GpuIdle) == GpuNotified;
@@ -315,15 +303,17 @@ uint8_t macos_gpu_sample(NshMacSurface *s, uint32_t parent, uint8_t frames, bool
     if (!target) return 0;
     const CFTimeInterval deadline = CACurrentMediaTime() + 3;
     if (idle) {
-        // A different view can keep the shared driver busy indefinitely.
-        // Only presentations on this layer reset its quiet interval.
+        // A model upload can take longer than a quiet interval. When this
+        // is the only mount the provider's pending bit is authoritative.
+        // Use a local quiet interval only if other views can keep ticking.
+        const BOOL shared = s->gpuViews.count > 1;
         CFTimeInterval since = CACurrentMediaTime();
         for (;;) {
             id previous = target.imageLayer.contents;
             BOOL pending = gpu_tick(s);
             CFTimeInterval now = CACurrentMediaTime();
             if (target.imageLayer.contents != previous) since = now;
-            if (target.imageLayer.contents && (!pending || now - since >= 0.100)) break;
+            if (target.imageLayer.contents && (!pending || (shared && now - since >= 0.100))) break;
             if (now >= deadline) return 3;
             [NSThread sleepForTimeInterval:0.002];
         }

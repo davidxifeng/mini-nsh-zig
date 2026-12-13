@@ -3,7 +3,7 @@ import { Player, VrmBody } from "livliv-nsh-native";
 import { PuppetGpuView, VrmGpuView } from "livliv-nsh-native/views";
 
 type Kind = "livliv" | "vrm";
-type Job = {kind: Kind, wait?: Promise<void>, invalid?: boolean};
+type Job = {kind: Kind, wait?: Promise<void>, invalid?: boolean, paused?: boolean};
 const paths = host.params as Record<Kind, string>;
 const mounted = signal(true), live = signal(0), cancelled = signal(0);
 let release: () => void;
@@ -14,6 +14,7 @@ function close(handle: Player | VrmBody) {
 }
 
 function Stage() {
+  let retired: Player | VrmBody | undefined;
   const source = signal<Job | null>(null);
   const current = resource(source, async (job, {signal}) => {
     const handle = job.kind === "vrm" ? new VrmBody() : new Player();
@@ -23,6 +24,7 @@ function Stage() {
       await handle.loadFile(paths[job.kind] + (job.invalid ? ".missing.livliv" : ""));
       // Hold only the result. The native loader can finish in either order.
       if (job.wait) await job.wait;
+      if (job.paused) handle.pause();
       loaded = true;
       return {kind: job.kind, handle};
     } finally {
@@ -34,12 +36,24 @@ function Stage() {
   });
   effect(() => {
     const model = current();
-    if (model) cleanup(() => close(model.handle));
+    if (model) cleanup(() => {
+      // Keep the previous handle queryable through the next draw. Disposing
+      // immediately would hide a renderer still bound to the old model.
+      if (model.kind === "livliv" && mounted()) {
+        if (retired) throw Error("previous model not released");
+        retired = model.handle;
+      } else close(model.handle);
+    });
   });
   function hold(kind: Kind) {
     source.set({kind, wait:new Promise<void>(resolve => { release = resolve; })});
   }
   function verify() {
+    if (retired) {
+      if (retired.stats.views !== 0) throw Error("old model still bound");
+      close(retired);
+      retired = undefined;
+    }
     const stats = current()!.handle.stats;
     if (stats.views !== 1 || stats.frames < 1 ||
         stats.width !== 320 * stats.scale || stats.height !== 400 * stats.scale)
@@ -51,6 +65,7 @@ function Stage() {
     <Text testID="hold-vrm" onPress={() => hold("vrm")}>Hold VRM</Text>
     <Text testID="vrm" onPress={() => source.set({kind:"vrm"})}>VRM</Text>
     <Text testID="livliv" onPress={() => source.set({kind:"livliv"})}>LivLiv</Text>
+    <Text testID="paused" onPress={() => source.set({kind:"livliv", paused:true})}>Paused</Text>
     <Text testID="invalid" onPress={() => source.set({kind:"livliv", invalid:true})}>Missing</Text>
     <Text>{current()?.kind} {current.state()}</Text>
     <View testID="stage" style={{width:320, height:400}}>

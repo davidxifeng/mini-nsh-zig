@@ -28,14 +28,13 @@ pub struct Api {
     close: unsafe extern "C" fn(*mut Surface),
     set: unsafe extern "C" fn(&mut Surface, u32, u8, *const u8, usize) -> bool,
     resize: extern "C" fn(&mut Surface, u32, f32, f32, f32, bool),
-    tick: extern "C" fn(&mut Surface, Ptr, Present) -> bool,
+    tick: extern "C" fn(&mut Surface, Ptr, Present, Event) -> bool,
     remove: extern "C" fn(&mut Surface, u32),
-    tick_with_events: extern "C" fn(&mut Surface, Ptr, Present, Option<Event>) -> bool,
     on_ready: extern "C" fn(&mut Surface, Ptr, Ready),
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn mini_nsh_gpu_v1() -> &'static Api {
+pub extern "C" fn mini_nsh_gpu_v4() -> &'static Api {
     &Api {
         open,
         close,
@@ -43,19 +42,8 @@ pub extern "C" fn mini_nsh_gpu_v1() -> &'static Api {
         resize,
         tick,
         remove,
-        tick_with_events,
         on_ready,
     }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn mini_nsh_gpu_v2() -> &'static Api {
-    mini_nsh_gpu_v1()
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn mini_nsh_gpu_v3() -> &'static Api {
-    mini_nsh_gpu_v1()
 }
 
 // The render thread may still hold its cloned callback after close.
@@ -365,16 +353,7 @@ extern "C" fn resize(s: &mut Surface, id: u32, w: f32, h: f32, scale: f32, hidde
     }
 }
 
-extern "C" fn tick(s: &mut Surface, ctx: Ptr, present: Present) -> bool {
-    tick_with_events(s, ctx, present, None)
-}
-
-extern "C" fn tick_with_events(
-    s: &mut Surface,
-    ctx: Ptr,
-    present: Present,
-    emit: Option<Event>,
-) -> bool {
+extern "C" fn tick(s: &mut Surface, ctx: Ptr, present: Present, emit: Event) -> bool {
     let pixels = |id, f: &Frame| {
         present(
             ctx,
@@ -406,8 +385,7 @@ extern "C" fn tick_with_events(
         }
     }
     for (renderer, name, data) in s.views.take_events() {
-        if let Some(emit) = emit
-            && let Some(&id) = s.nodes.get(&renderer)
+        if let Some(&id) = s.nodes.get(&renderer)
             && let Ok(bytes) = serde_json::to_vec(&(name.as_ref(), data))
         {
             emit(ctx, id, bytes.as_ptr(), bytes.len());

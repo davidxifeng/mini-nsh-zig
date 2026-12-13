@@ -354,7 +354,7 @@ On the main thread the control receives changed props, including `nil` for remov
 
 ## GPU rendering on macOS
 
-The optional GPU provider ships inside the native adapter. It exports `mini_nsh_gpu_v2` for renderer events and keeps the `mini_nsh_gpu_v1` entry for older hosts. The build script enables it for crates with a direct `nsh-gpu` dependency. Use `--gpu` to include it in another compatible adapter or `--no-gpu` to omit it. The Zig compiler and engine need no Rust shader dependency. The adapter uses the compatible NSH renderer from `nsh-engine` with its JS features disabled. Its registry, model handles and wgpu objects stay inside the same dylib.
+The optional GPU provider ships inside the native adapter. Its single `mini_nsh_gpu_v4` entry handles presentation, renderer events and worker wakeups. Rebuild the adapter with `scripts/build_native.py` when this private interface changes. The build script enables it for crates with a direct `nsh-gpu` dependency. Use `--gpu` to include it in another compatible adapter or `--no-gpu` to omit it. The Zig compiler and engine need no Rust shader dependency. The adapter uses the compatible NSH renderer from `nsh-engine` with its JS features disabled. Its registry, model handles and wgpu objects stay inside the same dylib.
 
 `gpuView<P, E>(name, {props, events})` produces a component for a registered renderer. Named props go to the renderer as JSON, with unchanged props skipped. The optional `events` list maps renderer messages to typed callbacks. For example, a renderer calling `frame.emit("cycle", json!({ "count": cycles }))` can update a signal like this.
 

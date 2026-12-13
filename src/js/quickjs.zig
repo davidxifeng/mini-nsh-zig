@@ -440,7 +440,7 @@ export fn nsh_keys_remove(userdata: ?*anyopaque, id: u32) void {
 }
 
 const mac_providers = @import("builtin").os.tag == .macos and !@import("builtin").is_test;
-extern fn macos_gpu_register(api: *const anyopaque, version: u8) void;
+extern fn macos_gpu_register(api: *const anyopaque) void;
 extern fn macos_gpu_available() bool;
 
 export fn nsh_shaders_available() bool {
@@ -466,6 +466,13 @@ pub fn registerNative(path: [:0]const u8) !void {
         lib.lookup(PluginLoader, "mini_nsh_plugin_v1");
     const components = if (mac_providers) lib.lookup(PluginLoader, "mini_nsh_components_v1") else null;
     if (load == null and components == null) return error.MissingNativeEntry;
+    const gpu = if (mac_providers) lib.lookup(PluginLoader, "mini_nsh_gpu_v4") else null;
+    // All previous GPU adapters exported v1. Diagnose stale build products
+    // before publishing any part of a combined module.
+    if (mac_providers and gpu == null and lib.lookup(PluginLoader, "mini_nsh_gpu_v1") != null) {
+        std.debug.print("[native] {s}: incompatible GPU adapter, rebuild with scripts/build_native.py\n", .{path});
+        return error.IncompatibleGpuAdapter;
+    }
     // Publish a combined library only once both descriptors are valid.
     const registry = if (components) |provider| macos_components_prepare(provider) orelse return error.InvalidNativeComponent else null;
     errdefer if (registry) |classes| macos_components_finish(classes, false);
@@ -476,12 +483,8 @@ pub fn registerNative(path: [:0]const u8) !void {
         }
     }
     if (registry) |classes| macos_components_finish(classes, true);
-    if (mac_providers) {
-        const ready = lib.lookup(PluginLoader, "mini_nsh_gpu_v3");
-        const events = ready orelse lib.lookup(PluginLoader, "mini_nsh_gpu_v2");
-        if (events orelse lib.lookup(PluginLoader, "mini_nsh_gpu_v1")) |provider| {
-            if (provider()) |api| macos_gpu_register(api, if (ready != null) 3 else if (events != null) 2 else 1);
-        }
+    if (gpu) |provider| {
+        if (provider()) |api| macos_gpu_register(api);
     }
 }
 
