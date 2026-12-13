@@ -1037,6 +1037,8 @@ declare module "nsh" {
     source: string;
     uniforms?: Readonly<Record<string, ShaderUniform | AnimatedNode>>;
     paused?: boolean;
+    /** Fraction of the device scale used for drawing, independent of layout. */
+    renderScale?: number;
     /** The device refused the current fill pipeline. */
     onError?: (event: {message:string}) => void;
     /** Once when the current source first draws. */

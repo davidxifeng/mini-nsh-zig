@@ -20,7 +20,7 @@ canvas => (function (create, spread, insert, effect, update, bindUniforms, signa
   }
 
   function Shader(props) {
-    const node = host(props, ["source", "uniforms", "paused", "onReady", "onError"]);
+    const node = host(props, ["source", "uniforms", "paused", "onReady", "onError", "renderScale"]);
     let source, version = 0, settled = false;
     // Frame delivery and refusal are mutually exclusive for a source.
     const result = "onReady" in props || "onError" in props ? (token, refused, payload) => {
@@ -49,7 +49,7 @@ canvas => (function (create, spread, insert, effect, update, bindUniforms, signa
     bind(node, () => {
       const values = bindUniforms(node, props.uniforms, bound);
       bound = !!values.animated;
-      return {...values, paused: props.paused};
+      return {...values, paused: props.paused, renderScale: props.renderScale};
     });
     insert(node, props.children);
     return node;

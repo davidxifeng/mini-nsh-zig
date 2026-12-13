@@ -186,6 +186,32 @@ fn uniform(value: &Value) -> Option<UniformValue> {
 }
 
 impl Fill {
+    fn render_scale(&self) -> f32 {
+        self.props
+            .get("renderScale")
+            .and_then(Value::as_f64)
+            .map_or(1., |v| (v as f32).clamp(f32::MIN_POSITIVE, 1.))
+    }
+
+    fn sync_size(&mut self) {
+        let Some((size, scale)) = self.size else {
+            return;
+        };
+        // NSH 0.8 takes only the effective device scale. Newer layers
+        // own the fraction and also clamp each dimension to a pixel.
+        #[cfg(not(feature = "shader-events"))]
+        let scale = {
+            let fraction = self.render_scale();
+            let small = size.width.0.min(size.height.0);
+            if fraction < 1. && small > 0. && scale > 0. {
+                (scale * fraction).max(1. / small).min(scale)
+            } else {
+                scale
+            }
+        };
+        self.view.set_size(size, scale);
+    }
+
     fn bind(&mut self, shader: Shader) {
         let animated = self.props.get("animated").and_then(Value::as_object);
         let values: Vec<_> = self
@@ -215,7 +241,7 @@ impl Fill {
         }
         #[cfg(feature = "shader-events")]
         let layer = {
-            let mut layer = layer;
+            let mut layer = layer.with_render_scale(self.render_scale());
             layer.source_revision = self.revision;
             layer
         };
@@ -265,9 +291,7 @@ impl Surface {
             // the first frame of the next source. Retire its queue without
             // tearing down the device, the worker or other mounted views.
             fill.view = ShaderView::default();
-            if let Some((size, scale)) = fill.size {
-                fill.view.set_size(size, scale);
-            }
+            fill.sync_size();
         }
         fill.revision += 1;
         fill.program = Arc::default();
@@ -336,6 +360,8 @@ unsafe extern "C" fn set(s: &mut Surface, id: u32, kind: u8, bytes: *const u8, l
                     .map_or(0, Map::len);
                 fill.samples.resize(count, 0.);
                 fill.props = props;
+                #[cfg(not(feature = "shader-events"))]
+                fill.sync_size();
                 fill.dirty = true;
             } else if let Some(state) = s.props.get_mut(&id) {
                 state.configure(&mut s.views, props, Vec::new());
@@ -365,7 +391,7 @@ extern "C" fn resize(s: &mut Surface, id: u32, w: f32, h: f32, scale: f32, hidde
     if let Some(fill) = s.shaders.get_mut(&id) {
         fill.hidden = hidden;
         fill.size = Some((size, scale));
-        fill.view.set_size(size, scale);
+        fill.sync_size();
     } else if let Some(&RendererProps { renderer, .. }) = s.props.get(&id) {
         s.views.set_size(renderer, size, scale);
         s.views.set_hidden(renderer, hidden);

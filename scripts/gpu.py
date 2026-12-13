@@ -62,6 +62,21 @@ with tempfile.TemporaryDirectory() as temp:
             "--press-id", "source", "--next-frame", "--expect-text", "Ready 2",
             "--press-id", "source", "--next-frame", "--expect-text", "Ready 3",
             "--expect-absent", "Layer")
+    scaled = repo / "tests/native/ShaderScale.tsx"
+    scale_bc = root / "scale.nshbc"
+    run("--compile", scaled, "-o", scale_bc)
+    for mode, entry in [("--tsx", scaled), ("--bytecode", scale_bc)]:
+        probe = subprocess.run([*app, "--headless", "--trace", mode, entry, "--viewport", "100x80",
+                                "--sample-gpu", "gradient full", "--press-id", "gradient",
+                                "--sample-gpu", "gradient half", "--expect-frame", "gradient 0 0 80 40",
+                                "--press-id", "gradient", "--sample-gpu", "gradient capped"],
+                               timeout=35, text=True, stderr=subprocess.PIPE)
+        sizes = [(int(w),int(h)) for w,h in re.findall(r"gpu_first_frame=\d+ width=(\d+) height=(\d+)", probe.stderr)]
+        red = [int(v) for v in re.findall(r"sample=\w+ node=\d+ .*rgb=(\d+),", probe.stderr)]
+        assert probe.returncode == 0 and len(red)==3 and len(sizes)==3, probe.stderr
+        assert red[0] == red[2] and red[1] > 0 and abs(red[0]-2*red[1]) <= 1, red
+        assert sizes[0] == sizes[2] == tuple(2*n for n in sizes[1]), sizes
+        assert len(re.findall(r"gpu_set=\d+ kind=1 ", probe.stderr)) == 1, probe.stderr
     animated = repo / "tests/native/AnimatedShader.tsx"
     animated_bc = root / "animated.nshbc"
     run("--compile", animated, "-o", animated_bc)
