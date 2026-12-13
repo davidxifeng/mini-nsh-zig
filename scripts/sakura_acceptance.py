@@ -1,6 +1,6 @@
 """Drive the original Sakura workspace with private storage and loopback-only HTTP."""
 import argparse
-from contextlib import closing
+from contextlib import closing, contextmanager
 from dataclasses import dataclass
 import json
 import os
@@ -275,12 +275,49 @@ class ReloadGateway(Kikyo):
         self.wfile.write(b"data: [DONE]\n\n")
 
 
-def reload_stream(home, target, project):
+def composer(text="", **kwargs):
+    return dict(inputLabel="Message input", text=text, **kwargs)
+
+
+@contextmanager
+def watch_dependency(home, target, project, server, steps):
     # Only the staged dependency changes. Synchronize on mounted AppKit content
     # and real HTTP events so a fast reload cannot skip a pending operation.
-    def composer(text="", **kwargs):
-        return dict(inputLabel="Message input", text=text, **kwargs)
+    dependency = project / "src/services/kikyo.ts"
+    source = dependency.read_bytes()
+    log = home / "reload.log"
 
+    def replace(value):
+        staged = dependency.with_suffix(".new")
+        staged.write_bytes(source + b"\n" + value.encode() + b"\n")
+        staged.replace(dependency)
+
+    args, opts = target.launch(home, server)
+    flags = [*args, "--trace", "--watch", "--watch-editor", json.dumps(steps)]
+    with log.open("w") as out, subprocess.Popen(flags, stdout=out, stderr=out, **opts) as proc:
+        def wait(marker):
+            deadline = time.monotonic() + 15
+            while marker not in log.read_text():
+                if proc.poll() is not None or time.monotonic() >= deadline:
+                    raise RuntimeError(f"reload did not reach {marker}")
+                time.sleep(0.01)
+
+        try:
+            yield wait, replace, log
+            status = proc.wait(timeout=30)
+            if status:
+                raise RuntimeError(f"watch process exited {status}, paths={server.paths}, disconnected={server.stopped.is_set()}")
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+            proc.wait(timeout=5)
+            dependency.write_bytes(source)
+            for line in log.read_text().splitlines():
+                if not line.startswith("[trace]") or "fetch_started=" in line:
+                    print(line[:240])
+
+
+def reload_stream(home, target, project):
     submit = {"return": True}
     answer = "Before rejection recovered"
     steps = [
@@ -296,67 +333,39 @@ def reload_stream(home, target, project):
         composer("Fresh", edit=submit),
         composer(showing="New answer"),
     ]
-    dependency = project / "src/services/kikyo.ts"
-    source = dependency.read_bytes()
-    log = home / "reload.log"
-
-    def replace(value):
-        staged = dependency.with_suffix(".new")
-        staged.write_bytes(source + b"\n" + value.encode() + b"\n")
-        staged.replace(dependency)
-
     with local_gateway(ReloadGateway) as server:
         configure(home, server)
         server.resume, server.finish = threading.Event(), threading.Event()
         server.hold, server.pending = threading.Event(), threading.Event()
-        args, opts = target.launch(home, server)
-        flags = [*args, "--trace", "--watch", "--watch-editor", json.dumps(steps)]
-        with log.open("w") as out, subprocess.Popen(flags, stdout=out, stderr=out, **opts) as proc:
-            def wait(marker):
-                deadline = time.monotonic() + 15
-                while marker not in log.read_text():
-                    if proc.poll() is not None or time.monotonic() >= deadline:
-                        raise RuntimeError(f"reload did not reach {marker}")
-                    time.sleep(0.01)
-
-            try:
-                wait("watch_editor=3 ")
-                replace("export const broken = ;")
-                wait("Keeping the current UI.")
-                wait("watch_editor=4 ")
-                replace('throw new Error("rejected stream dependency");')
-                wait("[Engine] reload error: JsEvalFailed")
-                server.resume.set()
-                wait("watch_editor=5 ")
-                server.finish.set()
-                wait("watch_editor=6 ")
-                deadline = time.monotonic() + 5
-                while True:
-                    with open_db(home) as db:
-                        if db.execute("SELECT count(*) FROM messages WHERE content=? AND status='done'", (answer,)).fetchone() == (1,):
-                            break
-                    if time.monotonic() >= deadline:
-                        raise RuntimeError("completed response never reached SQLite")
-                    time.sleep(0.01)
-                active, chats = snapshot(home)
-                server.hold.set()
-                replace("export const revision = 2;")
-                wait("watch_editor=7 ")
-                assert server.pending.wait(5), server.paths
-                assert not server.stopped.is_set()
-                replace("export const revision = 3;")
-                assert proc.wait(timeout=20) == 0
-            finally:
-                if proc.poll() is None:
-                    proc.kill()
-                proc.wait(timeout=5)
-                server.resume.set()
-                server.finish.set()
-                dependency.write_bytes(source)
-                output = log.read_text()
-                for line in output.splitlines():
-                    if not line.startswith("[trace]") or "fetch_started=" in line:
-                        print(line[:240])
+        with watch_dependency(home, target, project, server, steps) as (wait, replace, log):
+            wait("watch_editor=3 ")
+            replace("export const broken = ;")
+            wait("Keeping the current UI.")
+            wait("watch_editor=4 ")
+            replace('throw new Error("rejected stream dependency");')
+            wait("[Engine] reload error: JsEvalFailed")
+            server.resume.set()
+            wait("watch_editor=5 ")
+            server.finish.set()
+            wait("watch_editor=6 ")
+            deadline = time.monotonic() + 5
+            while True:
+                with open_db(home) as db:
+                    if db.execute("SELECT count(*) FROM messages WHERE content=? AND status='done'", (answer,)).fetchone() == (1,):
+                        break
+                if time.monotonic() >= deadline:
+                    raise RuntimeError("completed response never reached SQLite")
+                time.sleep(0.01)
+            active, chats = snapshot(home)
+            server.hold.set()
+            replace("export const revision = 2;")
+            wait("watch_editor=7 ")
+            assert server.pending.wait(5), server.paths
+            assert not server.stopped.is_set()
+            replace("export const revision = 3;")
+            wait("watch_editor=8 ")
+            assert server.stopped.wait(5), "previous model discovery still connected after replacement"
+        output = log.read_text()
         # These are pre-destruction counts. In the middle VM a pending
         # listener is expected. Peer EOF is the independent teardown check.
         clean = "[trace] fetch_started=3 finished=3 aborted=0 listeners=0 transport_pending=0"
@@ -379,7 +388,49 @@ def reload_stream(home, target, project):
         return dict(rejected=2, replaced=2, messages=4, pending_cancelled=True, restarts=1)
 
 
-CHECKS = (history, stream, reload_stream)
+def interrupted(home, target, project):
+    """A successful replacement must not discard the submitted user turn."""
+    steps = [
+        composer(showing="local-test", edit={"insert": "Pause"}),
+        composer("Pause", edit={"return": True}),
+        composer(showing="Partial 桜"),
+        composer(showing="Hello 🌸", replaced=True),
+        composer(showing="local-test"),
+    ]
+    with local_gateway(StreamGateway) as server:
+        configure(home, server)
+        target.run(home, server, *send("Start"), *SETTLE, "--expect-text", "Hello 🌸")
+        original, seed = snapshot(home)
+        with watch_dependency(home, target, project, server, steps) as (wait, replace, log):
+            wait("watch_editor=3 ")
+            assert len(server.chats) == 2 and not server.stopped.is_set()
+            # Give a checkpoint time to reach the independent connection.
+            # Always replace the VM, even when no checkpoint was written.
+            deadline = time.monotonic() + 2
+            while time.monotonic() < deadline:
+                with open_db(home) as db:
+                    if db.execute("SELECT 1 FROM conversation_payloads WHERE payload_json LIKE '%Partial 桜%'").fetchone():
+                        break
+                time.sleep(0.025)
+            replace("export const revision = 2;")
+        output = log.read_text()
+        assert "watch_editor=5 generation=1 overlay=false" in output
+        assert "fetch_started=3 finished=2 aborted=0 listeners=1 transport_pending=1" in output
+        assert server.stopped.wait(3)
+        current, saved = snapshot(home)
+        assert current == original and saved[current]["messages"][:2] == seed[original]["messages"]
+        tail = [(m["content"], m["status"]) for m in saved[current]["messages"][2:]]
+        checks = ["--expect-text", "Hello 🌸", "--expect-no-id", "stop-button"]
+        if tail == [("Pause", "done"), ("Partial 桜", "stopped")]:
+            checks.extend(["--expect-text", "Partial 桜", "--expect-text", "Stopped"])
+        target.run(home, server, *checks)
+        assert snapshot(home) == (current, saved) and len(server.chats) == 2
+        assert tail == [("Pause", "done"), ("Partial 桜", "stopped")], f"interrupted turn after restart: {tail!r}"
+        return dict(replaced=1, messages=4, partial_recovered=True, restarts=1)
+
+
+CHECKS = (history, stream, reload_stream, interrupted)
+SOURCE_ONLY = (reload_stream, interrupted)
 
 
 def main():
@@ -391,7 +442,9 @@ def main():
     parser.add_argument("--sakura", type=Path, default=REPO.parent / "sakura")
     parser.add_argument("--livliv", type=Path, default=REPO.parent / "livliv-nsh")
     parser.add_argument("--bin", type=Path, default=REPO / "zig-out/bin/mini-nsh-zig")
-    parser.add_argument("--case", choices=[f.__name__ for f in CHECKS])
+    selection = parser.add_mutually_exclusive_group()
+    selection.add_argument("--case", choices=[f.__name__ for f in CHECKS])
+    selection.add_argument("--framework", action="store_true", help="omit the interrupted-turn product gate")
     parser.add_argument("--json", type=Path)
     args = parser.parse_args()
     args.bin, args.library = args.bin.resolve(strict=True), args.library.resolve(strict=True)
@@ -404,7 +457,9 @@ def main():
         root = Path(folder).resolve()
         for target in targets(root, args):
             for check in CHECKS:
-                if check is reload_stream and target.name != "tsx":
+                if args.framework and check is interrupted:
+                    continue
+                if check in SOURCE_ONLY and target.name != "tsx":
                     continue
                 if args.case and check.__name__ != args.case:
                     continue
@@ -417,7 +472,7 @@ def main():
                     traceback.print_exc()
                     row.update(status="fail", reason=str(err) or type(err).__name__)
                 rows.append(row)
-            if args.case == "reload_stream":
+            if args.case in (check.__name__ for check in SOURCE_ONLY):
                 break
     if args.json:
         args.json.parent.mkdir(parents=True, exist_ok=True)

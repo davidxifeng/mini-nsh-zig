@@ -252,7 +252,7 @@ if [[ -n "${SAKURA_PLUGIN:-}" ]]; then
   echo "== original Sakura history, live reload and streaming =="
   python3 scripts/sakura_acceptance.py "${NSH_ZIG_PLUGIN:?set NSH_ZIG_PLUGIN}" "$SAKURA_PLUGIN" \
     "${LIVLIV_PLUGIN:?set LIVLIV_PLUGIN}" "${SAKURA_LIBRARY:-../sakura/native-zig/zig-out/lib/libsakura_native.dylib}" \
-    --json .cache/sakura-acceptance.json
+    --framework --json .cache/sakura-acceptance.json
 fi
 
 echo "== smoke (Bytecode) =="
