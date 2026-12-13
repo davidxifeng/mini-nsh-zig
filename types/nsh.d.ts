@@ -1042,6 +1042,7 @@ declare module "nsh" {
     onLoad?: (event:{size:{width:number;height:number}}) => void;
     onError?: (event:{message:string;code?:string}) => void;
     onLoadEnd?: () => void;
+    onProgress?: (event:{loaded:number;total:number}) => void;
     fit?: "contain" | "cover" | "fill";
   }
   export interface OverlayProps extends CommonProps<ViewStyle, OverlayRef> {

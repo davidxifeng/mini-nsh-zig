@@ -29,6 +29,32 @@ static JSValue image_complete(JSContext *ctx, JSValue self, int argc, JSValue *a
     return JS_UNDEFINED;
 }
 
+// Reuse the transport's body reader, including its stream backpressure.
+static JSValue image_bytes(JSContext *ctx, JSValue self, int argc, JSValue *argv) {
+    JSAtom name = JS_NewAtom(ctx,"readBytes");
+    JSValue result = JS_Invoke(ctx,get_rt(ctx)->http_api,name,argc,argv);
+    JS_FreeAtom(ctx,name);
+    return result;
+}
+
+static JSValue image_progress(JSContext *ctx, JSValue self, int argc, JSValue *argv) {
+    uint32_t id;
+    if (argc != 3 || JS_ToUint32(ctx,&id,argv[0])) return JS_EXCEPTION;
+    NshQjsRuntime *rt = get_rt(ctx);
+    JSValue fn = JS_GetPropertyUint32(ctx,rt->image_handlers[4],id);
+    if (JS_IsFunction(ctx,fn)) {
+        JSValue arg = JS_NewObject(ctx);
+        JS_SetPropertyStr(ctx,arg,"loaded",JS_DupValue(ctx,argv[1]));
+        JS_SetPropertyStr(ctx,arg,"total",JS_DupValue(ctx,argv[2]));
+        JSValue result = invoke_callback(ctx,fn,1,&arg);
+        if (JS_IsException(result)) report_callback_error(ctx,"image progress");
+        JS_FreeValue(ctx,result);
+        JS_FreeValue(ctx,arg);
+    }
+    JS_FreeValue(ctx,fn);
+    return JS_UNDEFINED;
+}
+
 // Local assets and embedded symbols don't load the network or file bindings.
 static JSValue ensure_image_loader(JSContext *ctx) {
     NshQjsRuntime *rt = get_rt(ctx);
@@ -39,12 +65,14 @@ static JSValue ensure_image_loader(JSContext *ctx) {
         if (JS_IsException(factory)) return factory;
         JSValue args[] = {JS_NewCFunction(ctx, image_info, "info", 1),
                           JS_NewCFunction(ctx, js_file_op, "fileOp", 4),
-                          JS_NewCFunction(ctx, image_complete, "complete", 7)};
-        JSValue loader = JS_IsException(args[0]) || JS_IsException(args[1]) || JS_IsException(args[2]) ? JS_EXCEPTION :
-            JS_Call(ctx, factory, JS_UNDEFINED, 3, args);
-        JS_FreeValue(ctx, args[2]);
-        JS_FreeValue(ctx, args[0]);
-        JS_FreeValue(ctx, args[1]);
+                          JS_NewCFunction(ctx, image_complete, "complete", 7),
+                          JS_NewCFunction(ctx, image_progress, "progress", 3),
+                          JS_NewCFunction(ctx, image_bytes, "readBytes", 2)};
+        const int count = sizeof(args)/sizeof(args[0]);
+        bool ok = true;
+        for (int i = 0; i < count; ++i) ok &= !JS_IsException(args[i]);
+        JSValue loader = ok ? JS_Call(ctx, factory, JS_UNDEFINED, count, args) : JS_EXCEPTION;
+        for (int i = 0; i < count; ++i) JS_FreeValue(ctx,args[i]);
         JS_FreeValue(ctx, factory);
         if (JS_IsException(loader)) return loader;
         rt->images = loader;
@@ -56,10 +84,13 @@ void qjs_rt_image_read(NshQjsRuntime *rt, uint32_t id, bool preview, uint32_t re
     JSContext *ctx = rt->ctx;
     if (!len && JS_IsUndefined(rt->images)) return;
     if (JS_IsException(ensure_image_loader(ctx))) { report_callback_error(ctx,"image loader"); return; }
+    JSValue fnProgress = preview || JS_IsUndefined(rt->image_handlers[4]) ? JS_UNDEFINED :
+        JS_GetPropertyUint32(ctx,rt->image_handlers[4],id);
     JSValue args[] = {JS_NewUint32(ctx,id), JS_NewBool(ctx,preview), JS_NewUint32(ctx,revision),
-                      len ? JS_NewStringLen(ctx,url,len) : JS_UNDEFINED};
+                      len ? JS_NewStringLen(ctx,url,len) : JS_UNDEFINED, JS_NewBool(ctx,JS_IsFunction(ctx,fnProgress))};
+    JS_FreeValue(ctx,fnProgress);
     JSAtom fn = JS_NewAtom(ctx,"read");
-    JSValue result = JS_IsException(args[3]) ? JS_EXCEPTION : JS_Invoke(ctx,rt->images,fn,4,args);
+    JSValue result = JS_IsException(args[3]) ? JS_EXCEPTION : JS_Invoke(ctx,rt->images,fn,5,args);
     JS_FreeAtom(ctx,fn);
     JS_FreeValue(ctx,args[3]);
     if (JS_IsException(result)) report_callback_error(ctx,"image request");

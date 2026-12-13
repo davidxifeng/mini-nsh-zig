@@ -92,7 +92,7 @@ struct NshQjsRuntime {
     JSValue mount_scrollbars;
     JSValue splitter_handlers, scroll_handlers, scroll_observers, legacy_scroll_handlers, layout_handlers, component_event_handlers, ready_handlers, animation_replies, animate_style, animate_uniforms, animate_layout, animated_views;
     JSValue host_fields;
-    JSValue image_handlers[4];
+    JSValue image_handlers[5];
     JSValue input_events[NshInputEventCount];
     JSValue touch_dispatch, touch_handlers[NshTouchHandlerCount];
     uint32_t responder_handlers;
@@ -2112,6 +2112,8 @@ static void apply_rt_prop(JSContext* ctx, NshQjsRuntime* rt, uint32_t id, const 
                !strncmp(name,"onResponder",11) || !strncmp(name,"onStartShould",13) ||
                !strncmp(name,"onMoveShould",12) || !strcmp(name,"onContextMenu")) {
         bind_touch(rt, id, name, val);
+    } else if (!strcmp(name,"onProgress")) {
+        bind_indexed(ctx, &rt->image_handlers[4], id, val);
     } else if (!strcmp(name,"onLoadStart") || !strcmp(name,"onLoad") || !strcmp(name,"onError") || !strcmp(name,"onLoadEnd")) {
         int slot = !strcmp(name,"onLoadStart") ? 0 : !strcmp(name,"onLoad") ? 1 : !strcmp(name,"onError") ? 2 : 3;
         if (bind_indexed(ctx, &rt->image_handlers[slot], id, val))
@@ -3686,7 +3688,7 @@ NshQjsRuntime* qjs_rt_create(const NshJsHostCallbacks* cbs, void* userdata, size
     rt->http_api = rt->http_handler = rt->tcp_handler = JS_UNDEFINED;
     rt->process = rt->codecs = JS_UNDEFINED;
     rt->picker = JS_UNDEFINED;
-    for (int i = 0; i < 4; i++) rt->image_handlers[i] = JS_UNDEFINED;
+    for (int i = 0; i < 5; i++) rt->image_handlers[i] = JS_UNDEFINED;
     for (int i = 0; i < NshTouchHandlerCount; i++) rt->touch_handlers[i] = JS_UNDEFINED;
     for (int i = 0; i < NshInputEventCount; i++) rt->input_events[i] = JS_UNDEFINED;
     rt->host_fields = JS_UNDEFINED;
@@ -3792,7 +3794,7 @@ void qjs_rt_destroy(NshQjsRuntime* rt) {
     JS_FreeValue(rt->ctx, rt->popup_handler);
     JS_FreeValue(rt->ctx, rt->menu_handler);
     JS_FreeValue(rt->ctx, rt->splitter_handlers);
-    for (int i = 0; i < 4; i++) JS_FreeValue(rt->ctx, rt->image_handlers[i]);
+    for (int i = 0; i < 5; i++) JS_FreeValue(rt->ctx, rt->image_handlers[i]);
     JS_FreeValue(rt->ctx, rt->host_fields);
     JS_FreeValue(rt->ctx, rt->component_event_handlers);
     JS_FreeValue(rt->ctx, rt->ready_handlers);
@@ -3996,7 +3998,7 @@ void qjs_rt_remove_handlers(NshQjsRuntime* rt, uint32_t node_id) {
     for (int i = 0; i < NshInputEventCount; i++) remove_indexed(rt->ctx, rt->input_events[i], node_id);
     remove_indexed(rt->ctx, rt->animated_views, node_id);
     remove_indexed(rt->ctx, rt->splitter_handlers, node_id);
-    for (int i = 0; i < 4; i++) remove_indexed(rt->ctx, rt->image_handlers[i], node_id);
+    for (int i = 0; i < 5; i++) remove_indexed(rt->ctx, rt->image_handlers[i], node_id);
     remove_indexed(rt->ctx, rt->host_fields, node_id);
     remove_indexed(rt->ctx, rt->component_event_handlers, node_id);
     remove_indexed(rt->ctx, rt->ready_handlers, node_id);

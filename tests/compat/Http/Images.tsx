@@ -19,6 +19,7 @@ mount(() => <View>
   <Image src={src()} testID="primary" style={{width:32,height:16}} onLoadStart={() => log("[")}
     onLoad={e => log(String(e.size.width))} onLoadEnd={() => log("]")} onError={() => log("failed")}/>
   <Image src={visible()?undefined:next} testID="copy" style={{width:32,height:16}}
+    onProgress={e => { if (e.loaded > 0 && e.loaded === e.total) log("+"); }}
     onLoad={e => shared.set("copy "+e.size.height)}/>
   <Text testID="switch" onPress={replace}>Replace</Text>
 </View>);

@@ -459,25 +459,28 @@
     return stream;
   }
 
+  async function readBytes(owner,progress) {
+    if (owner.bodyUsed) throw TypeError("body already consumed");
+    if (!owner.body) return new Uint8Array();
+    const blob = owner.body.takeBlob();
+    if (blob) return blob.bytes();
+    let size = 0;
+    const parts = [];
+    for await (const bytes of owner.body) {
+      parts.push(bytes);
+      size += bytes.length;
+      if (progress) progress(size);
+    }
+    if (parts.length === 1) return parts[0];
+    const out = new Uint8Array(size);
+    let offset = 0;
+    for (const part of parts) { out.set(part,offset); offset += part.length; }
+    return out;
+  }
+
   class Body {
     get bodyUsed() { return !!this.body?.used; }
-    async bytes() {
-      if (this.bodyUsed) throw TypeError("body already consumed");
-      if (!this.body) return new Uint8Array();
-      const blob = this.body.takeBlob();
-      if (blob) return blob.bytes();
-      let size = 0;
-      const parts = [];
-      for await (const bytes of this.body) {
-        parts.push(bytes);
-        size += bytes.length;
-      }
-      if (parts.length === 1) return parts[0];
-      const out = new Uint8Array(size);
-      let offset = 0;
-      for (const part of parts) { out.set(part,offset); offset += part.length; }
-      return out;
-    }
+    bytes() { return readBytes(this); }
     async arrayBuffer() { return (await this.bytes()).buffer; }
     async text() { return decoder.decode(await this.bytes()); }
     async json() { return JSON.parse(await this.text()); }
@@ -589,7 +592,7 @@
       }, true);
     });
   }
-  return {fetchStats, URL, URLSearchParams, FormData, ReadableStream, fetch,Headers,Request,Response,AbortController,AbortSignal,DOMException,Event,CustomEvent,EventTarget,
+  return {fetchStats, readBytes, URL, URLSearchParams, FormData, ReadableStream, fetch,Headers,Request,Response,AbortController,AbortSignal,DOMException,Event,CustomEvent,EventTarget,
     get WebSocket() { return socketApi().WebSocket; },
     get socketModule() { return socketApi(); }
   };

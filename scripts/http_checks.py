@@ -150,7 +150,7 @@ def image_lifecycle(server, root):
         run("--headless", "--smoke-test", mode, source, "--test-http-port", port, "--host-params",
             json.dumps({"base": "http://127.0.0.1:" + port}), "--await-text", "5000 both reading",
             "--press-id", "switch", "--await-text", "4000 copy 24", "--await-native", "1000",
-            "--expect-text", "[[48]", "--expect-layer", "primary imageWidth 48", "--expect-layer", "copy imageWidth 48")
+            "--expect-text", "[[+48]", "--expect-layer", "primary imageWidth 48", "--expect-layer", "copy imageWidth 48")
         assert all(event.wait(2) for event in server.aborted.values())
         assert sorted(server.requests) == sorted([*server.reading, "/api/started", "/api/image"]), server.requests
 
