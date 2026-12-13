@@ -98,7 +98,7 @@ pub const Dim = union(enum) {
     }
 };
 
-// A vertical List owns its content spacing separately from the viewport.
+// A List owns its content spacing separately from the viewport.
 // The mask distinguishes omitted inline declarations from explicit zero.
 pub const ListContent = struct {
     padding: Edges = .{},

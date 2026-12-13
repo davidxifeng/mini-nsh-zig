@@ -505,7 +505,7 @@ static void stop_app_loop_cleanly(void) {
 
 - (NSView*)hitTest:(NSPoint)point {
     if (self.isHidden || !NSPointInRect(point, self.frame)) return nil;
-    if (horizontal || zoom.max > zoom.min) return [super hitTest:point];
+    if ((horizontal && !pins.count) || zoom.max > zoom.min) return [super hitTest:point];
     CGFloat offsetY = self.scrollOwner ? self.scrollOwner.scrollOffsetY : self.bounds.origin.y;
     NSPoint local = NSMakePoint(
         point.x - self.frame.origin.x + self.bounds.origin.x,

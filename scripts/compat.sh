@@ -1302,6 +1302,12 @@ run_case tests/compat/ListPaced.tsx --expect-text 'Row 2' --expect-label 'cell-2
   --scroll-id 'feed 400' --expect-text 'Row 10' --expect-label 'cell-10 Item 10' --expect-absent 'Row 9' \
   --next-frame --expect-text 'Row 6' --expect-absent 'Row 13' \
   --next-frame --next-frame --expect-text 'Row 4' --expect-text 'Row 18'
+run_case tests/compat/HorizontalList.tsx --viewport 300x400 --expect-origin 'item-1 55 35' \
+  --expect-absent 'Cell 4' --wheel-id 'strip drag 90 0' --expect-text '90/0/450005' \
+  --expect-text 'Cell 4' --expect-absent 'Cell 0' --press-id jump --expect-layer 'strip offsetX 9010' \
+  --expect-text 'Cell 200' --press-id end --expect-layer 'strip offsetX 449885' --expect-text 'Cell 9999' \
+  --press-id direct --expect-origin 'item-1 55 35' --expect-layer 'strip offsetX 55' \
+  --press-id vertical --expect-layer 'strip offsetX 0' --expect-offset 'strip 55' --expect-origin 'item-1 80 40'
 run_case tests/compat/ListSticky.tsx --viewport 300x400 --scroll-id 'feed 250' \
   --expect-text 'Item 0' --expect-absent 'Item 3' --expect-hit 'row-0 210 5' --click '210 5' --expect-text 'Pressed 0' \
   --press-id move --expect-hit 'row-6 210 5' --expect-hit 'row-0 210 30' --press-id reset \

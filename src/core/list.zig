@@ -17,6 +17,7 @@ pub const CellBind = struct {
 pub const Sticky = extern struct {
     owner: ops.NodeId,
     binding: u32,
+    horizontal: u32,
     base: f32,
     start: f32,
     end: f32,
@@ -74,6 +75,11 @@ pub const ListState = struct {
     budget: u32 = 0,
     occupied: std.ArrayList(bool) = .empty,
     item_count: u32 = 0,
+    // The recycled window and sparse prefix index always operate on the
+    // main axis (height / y) and cross axis (width / x). Only layout,
+    // mount and scroll delivery convert back to physical dimensions.
+    horizontal: bool = false,
+    initial_offset: ?@import("scroll.zig").Insets = null,
     columns: u32 = 1,
     sticky_indices: std.ArrayList(u32) = .empty,
     sticky_offset: f32 = 0,
@@ -160,10 +166,33 @@ pub const ListState = struct {
         }
     }
 
+    pub fn orient(self: *const ListState, edges: anytype) @TypeOf(edges) {
+        if (!self.horizontal) return edges;
+        return .{ .top = edges.left, .bottom = edges.right, .left = edges.top, .right = edges.bottom };
+    }
+
+    fn resolveContent(self: *const ListState) ops.ListContent {
+        var next = ops.ListContent.resolve(self.declarations.classes, self.declarations.style);
+        next.padding = self.orient(next.padding);
+        if (self.horizontal) std.mem.swap(f32, &next.gap, &next.cross_gap);
+        return next;
+    }
+
+    pub fn setHorizontal(self: *ListState, horizontal: bool) void {
+        if (horizontal == self.horizontal) return;
+        self.horizontal = horizontal;
+        self.content = self.resolveContent();
+        self.inset = .{ .top = self.inset.left, .bottom = self.inset.right, .left = self.inset.top, .right = self.inset.bottom };
+        if (self.initial_offset) |at| self.initial = .{ .pixel = self.orient(at).top };
+        self.deltas.clearRetainingCapacity();
+        self.separator_height = 0;
+        self.markAllDirty();
+    }
+
     pub fn setContent(self: *ListState, classes: bool, value: ops.ListContent) bool {
         const d = &self.declarations;
         if (classes) d.classes = value else d.style = value;
-        const next = ops.ListContent.resolve(d.classes, d.style);
+        const next = self.resolveContent();
         if (std.meta.eql(self.content, next)) return false;
         self.keepPosition();
         if (self.content.align_items != next.align_items or self.content.cross_gap != next.cross_gap) {
@@ -389,6 +418,7 @@ pub const ListState = struct {
     }
 
     pub fn finishLayout(self: *ListState) void {
+        self.initial_offset = null;
         if (self.viewport_h <= 0) return;
         self.last_end = @floatCast(@max(-self.inset.top, self.totalHeight() - self.viewport_h + self.inset.bottom));
         self.reading = null;
@@ -625,7 +655,7 @@ pub const ListState = struct {
             const travel = self.itemTop(items[low + 1]) - self.itemTop(index) - self.rowHeight(index);
             end = start + @as(f32, @floatCast(@max(0, travel)));
         }
-        return .{ .owner = owner, .binding = self.sticky_binding, .base = base, .start = start, .end = end };
+        return .{ .owner = owner, .binding = self.sticky_binding, .horizontal = @intFromBool(self.horizontal), .base = base, .start = start, .end = end };
     }
 
     pub fn windowChanged(self: *const ListState) bool {

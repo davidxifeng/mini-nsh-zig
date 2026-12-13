@@ -35,7 +35,7 @@ typedef struct {
     uint8_t taps,dismiss;
     bool disabled, rigid, scrollsToTop;
 } NshScrollPolicy;
-typedef struct { uint32_t owner, binding; float base, start, end; } NshSticky;
+typedef struct { uint32_t owner, binding, horizontal; float base, start, end; } NshSticky;
 void macos_sticky(NshMacSurface *,uint32_t,const NshSticky *);
 void macos_update_pins(NshMacSurface *,bool);
 void macos_scroll_policy(NshMacSurface *,uint32_t,const NshScrollPolicy *,const float *,size_t);

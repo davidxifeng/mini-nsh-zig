@@ -6,6 +6,7 @@ static void apply_zoom_bounds(NshHostView *v,BOOL scrolling) {
     NSSize size = v.bounds.size;
     v.scrollOffsetY = z.y;
     drive_scroll(v);
+    pin_sticky(v.surfacePtr,container);
     v.scrollBoundsCommitted = YES;
     [CATransaction begin];
     [CATransaction setDisableActions:YES];
@@ -18,7 +19,7 @@ static void apply_zoom_bounds(NshHostView *v,BOOL scrolling) {
 void macos_view_set_zoom(NshMacSurface *surface,uint32_t node,float w,float h,const NshZoom *state) {
     if (!surface) return;
     NshHostView *v = surface->views[@(node)];
-    if (!v.scrollContainer || v.tagKind != 3) return;
+    if (!v.scrollContainer || (v.tagKind != 3 && v.tagKind != 6)) return;
     v.scrollContentSize = NSMakeSize(w,h);
     v.scrollContainer->recoverFrom = v.scrollContainer->pinchRaw = 0;
     v.scrollContainer->zoom = *state;
@@ -83,9 +84,9 @@ static BOOL zoom_gesture(NshHostView *v,float factor,float x,float y) {
     if (z->scale == before.scale && z->x == before.x && z->y == before.y) return YES;
     apply_zoom_bounds(v,!v.surfacePtr->offscreen);
     // Report at most once per display tick, including horizontal-only pans.
+    v.scrollDirtyReport = YES;
     if (!v.surfacePtr->offscreen) {
         v.lastScrollEventTime = CACurrentMediaTime();
-        v.scrollDirtyReport = YES;
         [v.surfacePtr->activeScrollViews addObject:v];
         ensure_display_link_running(v.surfacePtr);
     }
@@ -100,6 +101,7 @@ bool macos_test_zoom(NshMacSurface *surface,uint32_t node,uint8_t phase,float fa
         if (v.scrollContainer->zoom.pinch && !pinch_zoom(v,factor,NSMakePoint(x,y),phase == 2)) return false;
         v.scrollDirtyReport = NO;
     } else if (!zoom_gesture(v,factor,x,y)) return false;
+    v.scrollDirtyReport = NO;
     *out = v.scrollContainer->zoom;
     return true;
 }

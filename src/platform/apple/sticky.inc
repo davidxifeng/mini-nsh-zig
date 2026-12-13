@@ -15,8 +15,14 @@ static void move_pin(NshMacSurface *s,NshPin *pin) {
     NshHostView *cell = pin.cell, *owner = pin.container.scrollOwner;
     if (!cell || !owner) return;
     NSPoint origin = cell.frame.origin;
-    CGFloat y = pin->range.base + nsh_sticky_shift(s->userdata,&pin->range,owner.scrollOffsetY);
-    if (origin.y != y && isfinite(y)) [cell setFrameOrigin:NSMakePoint(origin.x,y)];
+    BOOL horizontal = pin->range.horizontal;
+    CGFloat offset = horizontal ? owner.scrollContainer->zoom.x : owner.scrollOffsetY;
+    CGFloat at = pin->range.base + nsh_sticky_shift(s->userdata,&pin->range,offset);
+    CGFloat *axis = horizontal ? &origin.x : &origin.y;
+    if (*axis != at && isfinite(at)) {
+        *axis = at;
+        [cell setFrameOrigin:origin];
+    }
 }
 
 static void pin_sticky(NshMacSurface *s,NshScrollContainerView *container) {
@@ -43,7 +49,10 @@ void macos_sticky(NshMacSurface *s,uint32_t id,const NshSticky *range) {
         if (!range) {
             NshHostView *cell = pin.cell;
             cell.layer.zPosition = 0;
-            [cell setFrameOrigin:NSMakePoint(cell.frame.origin.x,pin->range.base)];
+            NSPoint origin = cell.frame.origin;
+            if (pin->range.horizontal) origin.x = pin->range.base;
+            else origin.y = pin->range.base;
+            [cell setFrameOrigin:origin];
             [s->pins removeObjectForKey:@(id)];
             if (!s->pins.count) s->pins = nil;
             return;

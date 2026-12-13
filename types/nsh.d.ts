@@ -1021,6 +1021,7 @@ declare module "nsh" {
     footer?: ListSlot;
     empty?: ListSlot;
     separator?: ListSlot;
+    horizontal?: boolean;
     inverted?: boolean;
     numColumns?: number;
     stickyHeaderIndices?: readonly number[];
