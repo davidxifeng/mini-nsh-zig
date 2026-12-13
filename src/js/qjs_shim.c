@@ -1176,7 +1176,7 @@ static void parse_style_obj(JSContext* ctx, JSValue obj, NshJsStyle* st) {
         }
     }
     JS_FreeValue(ctx, pointer);
-    static const char *const positions[] = {"relative","absolute","sticky",NULL};
+    static const char *const positions[] = {"relative","absolute","sticky","static","fixed",NULL};
     if (style_enum(ctx,obj,"position",positions,&option)) st->position = option + 1;
     static const char *const sides[] = {"top", "right", "bottom", "left"};
     float inset;

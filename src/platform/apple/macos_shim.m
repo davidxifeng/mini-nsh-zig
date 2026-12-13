@@ -69,6 +69,7 @@ static NSDictionary<NSString *, Class> *componentClasses;
 @property (nonatomic, assign) uint8_t tagKind;
 @property (nonatomic, weak) NSView *returnFocus;
 @property (nonatomic, weak) NshHostView *popupOwner;
+@property (nonatomic, assign) NSRect hitOverflow;
 @property (nonatomic, assign) uint8_t pointerEvents, overflowMode, userSelect;
 @property (nonatomic, assign) BOOL selectableArea, listenSelection;
 @property (nonatomic, weak) NshHostView *activeDialog; // only set on a window root
@@ -796,6 +797,19 @@ static NSDictionary *alert_json(const uint8_t *bytes, size_t len);
 - (NSView*)hitTest:(NSPoint)point {
     if (self.tagKind == 10 && self.pointerEvents == 2) return nil;
     NSView *hit = [super hitTest:point];
+    // AppKit skips children outside the parent. Descend only inside the
+    // extent computed by the shadow tree and preserve native sibling order.
+    if (!hit && !NSIsEmptyRect(_hitOverflow) && self.pointerEvents != 4 &&
+        !self.hidden && !self.disabled && self.alphaValue > 0 && !self.layer.masksToBounds) {
+        NSPoint local = [self convertPoint:point fromView:self.superview];
+        if (NSPointInRect(local,_hitOverflow)) {
+            for (NSView *child in self.subviews.reverseObjectEnumerator) {
+                if (![child isKindOfClass:NshHostView.class]) continue;
+                hit = [child hitTest:local];
+                if (hit) break;
+            }
+        }
+    }
     // Insets affect this view only. Parent clipping, child order, disabled
     // controls and pointer-event inheritance still apply.
     if (!hit && !self.hidden && !self.disabled && self.alphaValue > 0 && self.listenPress) {
@@ -2204,6 +2218,10 @@ void macos_view_set_text(
             }
         }
     }
+}
+
+void macos_hit_overflow(NshMacSurface *surface, uint32_t id, float x, float y, float w, float h) {
+    if (surface) surface->views[@(id)].hitOverflow = NSMakeRect(x,y,w,h);
 }
 
 bool macos_view_hit_slop(NshMacSurface *surface, uint32_t node_id, float *sides, bool set) {

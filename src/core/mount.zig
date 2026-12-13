@@ -56,6 +56,7 @@ pub const TextEngine = struct {
 
 pub const MountItem = union(enum) {
     hit_slop: ops.HitSlop,
+    hit_overflow: struct { id: ops.NodeId, rect: Rect },
     editor: ops.EditorUpdate,
     component: ops.ComponentUpdate,
     keyframes: struct { id: ops.NodeId, spec: @import("keyframes.zig").Spec },

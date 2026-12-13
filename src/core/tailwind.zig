@@ -309,7 +309,7 @@ fn applyBaseToken(resolver: Resolver, out: *ParsedClasses, tok: []const u8) void
     if (std.mem.eql(u8, tok, "flex")) {
         out.style.display = .flex;
         out.has_display = true;
-    } else if (std.mem.eql(u8, tok, "block")) {
+    } else if (std.mem.eql(u8, tok, "block") or std.mem.eql(u8, tok, "inline-block") or std.mem.eql(u8, tok, "inline")) {
         out.style.display = .block;
         out.has_display = true;
     } else if (std.mem.eql(u8, tok, "hidden")) {

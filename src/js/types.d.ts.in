@@ -506,7 +506,7 @@ declare module "nsh" {
     alignSelf?: "auto" | "flex-start" | "flex-end" | "center" | "stretch" | "baseline" | "start" | "end" | "self-start" | "self-end" | "normal";
     alignItems?: "auto" | "flex-start" | "flex-end" | "center" | "stretch" | "baseline" | "start" | "end" | "self-start" | "self-end" | "normal";
     pointerEvents?: "auto" | "none" | "box-only" | "box-none";
-    position?: "absolute" | "relative" | "sticky";
+    position?: "absolute" | "relative" | "sticky" | "static" | "fixed";
     direction?: "ltr" | "rtl" | "inherit";
     start?: Dim;
     end?: Dim;

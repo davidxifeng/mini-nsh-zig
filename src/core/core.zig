@@ -61,6 +61,7 @@ const Node = struct {
     state_overrides: []ops.StateStyle = &.{},
     focus_within: bool = false,
     focus_visible: bool = false,
+    hit_area: ?*HitArea = null,
     last_percent_insets: ops.Edges = .{},
     last_text_color: ops.Color = .black,
     slider_state: ?*slider.State = null,
@@ -132,6 +133,44 @@ const Node = struct {
         blur: f32 = 0,
         fade: ?f32 = null,
     };
+
+    const HitArea = struct {
+        slop: [4]f32 = @splat(0),
+        extent: mount.Rect = .{},
+    };
+
+    fn hitArea(self: *Node, alloc: std.mem.Allocator) !*HitArea {
+        if (self.hit_area) |area| return area;
+        const area = try alloc.create(HitArea);
+        area.* = .{};
+        self.hit_area = area;
+        return area;
+    }
+
+    // Include a descendant's visible overflow in the parent's pick area.
+    // This runs in the same bottom-up pass as the final frame diff.
+    fn extendBounds(self: *const Node, bounds: *mount.Rect) void {
+        const f = self.last_frame orelse return;
+        if (self.tag.isOverlay() or self.style.position == .fixed or self.style.display == .none) return;
+        var x = f.x;
+        var y = f.y;
+        var right = x + f.w;
+        var bottom = y + f.h;
+        if (self.hit_area) |area| {
+            const e = area.extent;
+            x += @min(-area.slop[3], e.x);
+            y += @min(-area.slop[0], e.y);
+            right = f.x + @max(f.w + area.slop[1], e.x + e.w);
+            bottom = f.y + @max(f.h + area.slop[2], e.y + e.h);
+        }
+        if (right <= x or bottom <= y) return;
+        const x1 = @max(right, bounds.x + bounds.w);
+        const y1 = @max(bottom, bounds.y + bounds.h);
+        bounds.x = @min(bounds.x, x);
+        bounds.y = @min(bounds.y, y);
+        bounds.w = x1 - bounds.x;
+        bounds.h = y1 - bounds.y;
+    }
 
     fn rank(self: *const Node) i64 {
         if (self.tag.isOverlay() or self.tag == .span) return 0;
@@ -250,6 +289,7 @@ const Node = struct {
 
     fn deinit(self: *Node, alloc: std.mem.Allocator) void {
         alloc.free(self.state_overrides);
+        if (self.hit_area) |area| alloc.destroy(area);
         if (self.zoom_state) |state| alloc.destroy(state);
         if (self.scroll_config) |config| {
             alloc.free(config.points);
@@ -374,6 +414,8 @@ pub const Core = struct {
     text_metrics: ?mount.TextEngine = null,
 
     images: @import("assets.zig").ImageCache = .{},
+    fixed_views: std.array_hash_map.Auto(ops.NodeId, ops.NodeId) = .empty,
+    fixed_changed: bool = false,
     pins_detached: bool = false,
     sticky_ranges: std.array_hash_map.Auto(ops.NodeId, list_mod.Sticky) = .empty,
     popups: std.array_hash_map.Auto(ops.NodeId, popup.State) = .empty,
@@ -626,6 +668,7 @@ pub const Core = struct {
         self.alloc.free(self.displays);
         self.scroll_motions.deinit(self.alloc);
         self.deferred_scrolls.deinit(self.alloc);
+        self.fixed_views.deinit(self.alloc);
         self.sticky_ranges.deinit(self.alloc);
         self.popups.deinit(self.alloc);
         self.splitter_updates.deinit(self.alloc);
@@ -1629,6 +1672,7 @@ pub const Core = struct {
             try self.emitSubtreeDiffs(id, text_engine, &items, &owned_strings, .{ .x = result.x, .y = result.y, .notify = changed }, true);
         }
 
+        if (self.fixed_changed) try self.syncFixed(&items);
         if (self.pins_detached) {
             // Conditional regions can remain alive off-tree. Check only
             // mounted pins once after all moves, including keyed reorders.
@@ -1743,7 +1787,7 @@ pub const Core = struct {
             // Portals are native children of the window. Their logical
             // owners may be scrolled or offset from the window origin.
             if (node.parent == null) return tree.visibleRoot(node.id);
-            if (node.tag.isOverlay()) return true;
+            if (node.tag.isOverlay() or node.style.position == .fixed) return true;
             const child = node.id;
             const fixed = node.tag == .viewport;
             node = tree.getNode(node.parent orelse return false) orelse return false;
@@ -1846,6 +1890,7 @@ pub const Core = struct {
                 .children_dirty = src.children != 0,
             };
             const node = &self.slots.items[id].?;
+            if (!as_span and style.position == .fixed) try self.addFixed(id);
             if (src.text) |text| node.text_content = try self.alloc.dupe(u8, text);
             if (src.test_id) |name| try self.setTestId(id, name);
             if (as_span) continue;
@@ -1947,6 +1992,29 @@ pub const Core = struct {
     // Taffy, focus and accessibility retain logical child order. Only the
     // mount stream sees the stable ordering by (zIndex, logical position).
     // The common case needs no sibling scan, allocation or sort.
+    fn addFixed(self: *Core, id: ops.NodeId) !void {
+        try self.fixed_views.put(self.alloc, id, 0);
+        self.fixed_changed = true;
+    }
+
+    // Like nsh-core overlay::sync_fixed, attach fixed boxes to the window
+    // after structural changes. Keep their logical parents and disposal
+    // scopes. Taffy still owns their static position and viewport sizing.
+    fn syncFixed(self: *Core, items: *std.ArrayList(mount.MountItem)) !void {
+        for (self.fixed_views.keys(), self.fixed_views.values()) |id, *mounted| {
+            var root = self.getNode(id) orelse continue;
+            while (root.parent) |pid| root = self.getNode(pid) orelse break;
+            const target = if (root.id != id and (root.id == ops.ROOT_ID or self.surfaces.contains(root.id))) root.id else 0;
+            if (target == 0) {
+                if (mounted.* != 0) try items.append(self.alloc, .{ .remove = .{ .parent = mounted.*, .id = id } });
+            } else if (mounted.* != target) {
+                try items.append(self.alloc, .{ .insert = .{ .parent = target, .child = id, .before = null } });
+            }
+            mounted.* = target;
+        }
+        self.fixed_changed = false;
+    }
+
     fn stackBefore(self: *const Core, parent: *const Node, child: *const Node, before: ?ops.NodeId) ?ops.NodeId {
         if (child.tag.isOverlay()) return before;
         const z = child.rank();
@@ -2074,6 +2142,15 @@ pub const Core = struct {
                     }
                 }
                 child.parent = ins.parent;
+                if (self.fixed_views.count() != 0) {
+                    self.fixed_changed = true;
+                    if (self.fixed_views.getPtr(child.id)) |root| root.* = 0;
+                    if (ins.parent == ops.ROOT_ID or self.surfaces.contains(ins.parent)) {
+                        for (self.fixed_views.values()) |*root| if (root.* == ins.parent) {
+                            root.* = 0;
+                        };
+                    }
+                }
                 if (child.style.direction == null and child.style.rtl != parent.style.rtl)
                     try self.applyEffectiveStyle(ins.child, items);
                 if (parent.list_state) |ls| {
@@ -2105,6 +2182,7 @@ pub const Core = struct {
                         p.unlink(node);
                     }
                     node.parent = null;
+                    if (self.fixed_views.count() != 0) self.fixed_changed = true;
                     if (self.sticky_ranges.count() != 0) self.pins_detached = true;
                     if (node.style.direction == null and node.style.rtl) try self.applyEffectiveStyle(rem.id, items);
                     if (node.tag == .span) return self.dirtyParagraph(pid);
@@ -2116,6 +2194,7 @@ pub const Core = struct {
                 self.choices_dirty = true;
                 const node = self.getNodeMut(del.id) orelse return;
                 if (node.pinned) _ = self.sticky_ranges.swapRemove(del.id);
+                if (node.style.position == .fixed) _ = self.fixed_views.swapRemove(del.id);
                 if (self.focus_id == del.id) self.focus_id = null;
                 if (self.descriptions.fetchSwapRemove(del.id)) |entry| entry.value.deinit(self.alloc);
                 if (node.parent == null) _ = self.surfaces.swapRemove(del.id);
@@ -2371,7 +2450,9 @@ pub const Core = struct {
                 node.events_dirty = true;
             },
             .set_hit_slop => |slop| {
-                if (self.getNode(slop.id) != null) try items.append(self.alloc, .{ .hit_slop = slop });
+                const node = self.getNodeMut(slop.id) orelse return;
+                (try node.hitArea(self.alloc)).slop = slop.sides;
+                try items.append(self.alloc, .{ .hit_slop = slop });
             },
             .set_accessibility => |opt| {
                 const node = self.getNodeMut(opt.id) orelse return;
@@ -3072,7 +3153,7 @@ pub const Core = struct {
         if (!self.measureFrame(request.id, &measured)) return;
         var rect = mount.Rect{ .x = 0, .y = 0, .w = measured[2], .h = measured[3] };
         var node = self.getNodeMut(request.id) orelse return;
-        while (!node.tag.isOverlay()) {
+        while (!node.tag.isOverlay() and node.style.position != .fixed) {
             const frame = node.last_frame orelse return;
             rect.x += frame.x;
             rect.y += frame.y;
@@ -3335,6 +3416,20 @@ pub const Core = struct {
             const frame = parent.last_frame orelse return;
             const size = parent.last_scroll_content_size orelse mount.Size{ .w = frame.w, .h = frame.h };
             new_frame = .{ .x = 0, .y = 0, .w = size.w, .h = size.h };
+        }
+        if (node.style.position == .absolute) {
+            // Taffy reports absolute positions relative to the containing
+            // block. AppKit still places the view in its immediate parent.
+            var ancestor = node.parent;
+            while (ancestor) |pid| {
+                const parent = self.getNode(pid) orelse break;
+                ancestor = parent.parent;
+                if (parent.tag == .region) continue;
+                if (parent.style.position != .static or ancestor == null) break;
+                const f = self.taffy.getLayout(parent.taffy_id);
+                new_frame.x -= f.x;
+                new_frame.y -= f.y;
+            }
         }
         if (origin_override) |ov| {
             new_frame.x = ov.x;
@@ -3698,10 +3793,22 @@ pub const Core = struct {
 
         if (node.tag == .text) return;
         const children_len = node.children.items.len;
+        const visible = node.parent != null and node.tag != .scroll and node.style.overflow != .hidden;
+        var extent = mount.Rect{ .w = new_frame.w, .h = new_frame.h };
         var i: usize = 0;
         while (i < children_len) : (i += 1) {
             const cid = self.slots.items[id].?.children.items[i];
             try self.emitSubtreeDiffs(cid, text_engine, items, owned_strings, null, false);
+            if (visible) if (self.getNode(cid)) |child| child.extendBounds(&extent);
+        }
+        const outside = extent.x < -0.5 or extent.y < -0.5 or extent.x + extent.w > new_frame.w + 0.5 or extent.y + extent.h > new_frame.h + 0.5;
+        if (outside or node.hit_area != null) {
+            const area = try node.hitArea(self.alloc);
+            if (!outside) extent = .{};
+            if (!area.extent.eql(extent)) {
+                area.extent = extent;
+                try items.append(self.alloc, .{ .hit_overflow = .{ .id = id, .rect = extent } });
+            }
         }
     }
     fn effectiveStyle(classes: ?tailwind.ParsedClasses, inl: ?ops.Style, inherited_rtl: bool) ops.Style {
@@ -3824,11 +3931,20 @@ pub const Core = struct {
             node.animation_dirty = true;
         const previous = node.rank();
         node.style = merged;
-        if (node.rank() != previous) {
+        const unfix = old_style.position == .fixed and merged.position != .fixed;
+        if (node.tag != .span and !node.tag.isOverlay() and id != ops.ROOT_ID) {
+            if (unfix) _ = self.fixed_views.swapRemove(id);
+            if (merged.position == .fixed and old_style.position != .fixed) try self.addFixed(id);
+        }
+        if (node.rank() != previous or unfix) {
             if (node.parent) |pid| {
                 const parent = self.getNodeMut(pid) orelse return;
-                if (previous == 0) parent.ranked_children += 1;
-                if (node.rank() == 0) parent.ranked_children -= 1;
+                if (previous == 0 and node.rank() != 0) parent.ranked_children += 1;
+                if (node.rank() == 0 and previous != 0) parent.ranked_children -= 1;
+                if (merged.position == .fixed) {
+                    self.fixed_changed = true;
+                    if (self.fixed_views.getPtr(id)) |root| root.* = 0;
+                }
                 // When the last ranked child returns to zero, recover its
                 // logical successor even though future inserts are unranked.
                 const next = self.stackBefore(parent, node, null);

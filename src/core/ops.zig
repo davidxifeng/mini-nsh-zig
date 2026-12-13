@@ -140,7 +140,7 @@ pub const Edges = struct {
     }
 };
 
-pub const Position = enum(u8) { relative, absolute, sticky };
+pub const Position = enum(u8) { relative, absolute, sticky, static, fixed };
 
 pub const Display = enum(u8) {
     flex = 0,

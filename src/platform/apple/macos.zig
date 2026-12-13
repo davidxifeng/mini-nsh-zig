@@ -235,6 +235,7 @@ const macos_c = struct {
     extern fn macos_view_set_description(surface: *NshMacSurface, id: u32, text: [*]const u8, len: usize) void;
     extern fn macos_test_select_text(surface: *NshMacSurface, id: u32, offset: u32, text: [*]const u8, len: usize) bool;
     extern fn macos_test_label(surface: *NshMacSurface, id: u32, label: [*]const u8, len: usize) u8;
+    extern fn macos_hit_overflow(surface: *NshMacSurface, id: u32, x: f32, y: f32, w: f32, h: f32) void;
     extern fn macos_view_hit_slop(surface: *NshMacSurface, id: u32, sides: *[4]f32, set: bool) bool;
     extern fn macos_view_set_label(surface: *NshMacSurface, id: u32, label: [*]const u8, len: usize) void;
     extern fn macos_test_choice(surface: *NshMacSurface, id: u32, key: u8) u32;
@@ -983,6 +984,7 @@ pub const MacosBackend = struct {
                             t.content_rect.h,
                         );
                     },
+                    .hit_overflow => |area| macos_c.macos_hit_overflow(self.surface, area.id, area.rect.x, area.rect.y, area.rect.w, area.rect.h),
                     .hit_slop => |slop| {
                         var sides = slop.sides;
                         _ = macos_c.macos_view_hit_slop(self.surface, slop.id, &sides, true);

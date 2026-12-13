@@ -1452,6 +1452,11 @@ run_case tests/compat/HorizontalList.tsx --viewport 300x400 --expect-origin 'ite
   --expect-text 'Cell 200' --press-id end --expect-layer 'strip offsetX 449885' --expect-text 'Cell 9999' \
   --press-id direct --expect-origin 'item-1 55 35' --expect-layer 'strip offsetX 55' \
   --press-id vertical --expect-layer 'strip offsetX 0' --expect-offset 'strip 55' --expect-origin 'item-1 80 40'
+run_case tests/compat/FixedBox.tsx --viewport 260x200 \
+  --expect-frame 'abs -20 -20 10 10' --expect-frame 'badge 210 5 40 30' --expect-hit 'badge 230 15' \
+  --scroll-id 'doc 50' --expect-hit 'badge 230 15' --click '230 15' --scroll-id 'doc 0' \
+  --expect-frame 'badge 90 -15 40 30' --expect-hit 'badge 145 30' --press-id clip \
+  --expect-hit 'panel 145 30' --press-id restore --expect-hit 'badge 230 15'
 run_case tests/compat/Sticky.tsx --viewport 300x320 \
   --expect-frame 'heading 0 0 300 30' --expect-hit 'footer 50 220' --scroll-id 'page 90' \
   --expect-hit 'heading 50 15' --click '50 15' --expect-hit 'body 50 15' --expect-hit 'heading 50 40' \

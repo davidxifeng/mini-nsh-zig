@@ -78,6 +78,7 @@ uint8_t macos_observe_accessibility(NshMacSurface* surface, NshMacAccessibilityC
 void macos_surface_destroy(NshMacSurface* surface);
 
 void macos_view_create(NshMacSurface* surface, uint32_t node_id, uint8_t tag);
+void macos_hit_overflow(NshMacSurface *,uint32_t,float,float,float,float);
 void macos_view_insert(NshMacSurface* surface, uint32_t parent_id, uint32_t child_id, uint32_t before_id, uint8_t has_before, uint32_t portal_root);
 void macos_view_remove(NshMacSurface* surface, uint32_t node_id);
 void macos_view_delete(NshMacSurface* surface, uint32_t node_id);
