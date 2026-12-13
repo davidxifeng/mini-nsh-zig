@@ -30,6 +30,7 @@ LINKED += ("macos/mod-standard-system", "macos/mod-standard-files", "desktop/lin
 LOADERS = ("tsx", "bytecode")
 ASSERTIONS = ("expect", "absent", "frame", "prop", "noprop", "style", "nostyle", "log")
 
+
 def gallery(domain, suite):
     steps = []
     for name, case in suite["cases"].items():

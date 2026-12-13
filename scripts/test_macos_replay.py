@@ -9,7 +9,7 @@ import subprocess
 import sys
 import tempfile
 
-from macos_replay import LINKED, LOADERS, REPO
+from macos_replay import LINKED, LOADERS, REPO, invoke, viewport
 
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--root", type=Path, default=REPO.parent / "native-shell")
@@ -81,6 +81,62 @@ for loader in LOADERS:
         count for op, count in counts.items() if op not in {"tap", "wait", "key", "touch", "tray", "event"}
     ) * len(LOADERS)
     assert claims == sum(len(suites[d]["cases"][n]["covers"]) for d, n in (key.split("/") for key in LINKED))
+
+
+def presentation(binary, root):
+    plans = {
+        "macos": [
+            ("--press-id", "case-base-split-view-widths"),
+            ("--expect-layer", "split-sidebar width 240"),
+            ("--expect-layer", "split-content width 260"),
+            ("--expect-layer", "split-content height 300"),
+            ("--press-id", "case-base-dock"),
+            ("--expect-layer", "parent:parent:parent:tab-b width 60"),
+            ("--expect-layer", "parent:parent:parent:tab-a backgroundRed 0.2"),
+            ("--click", "82 32"),
+            ("--expect-text", "Count b: 0"),
+            ("--expect-layer", "parent:parent:parent:tab-b backgroundRed 0.2"),
+            ("--expect-prop", "parent:parent:parent:tab-b role tab"),
+            ("--press-id", "case-material-composition"),
+            ("--expect-layer", "material-surface material 1"),
+            ("--expect-layer", "material-surface glass 0"),
+        ],
+        "desktop": [
+            ("--press-id", "case-link-hover"),
+            ("--expect-accessibility", 'destination {"role":"AXLink", "element":true}'),
+            ("--press-id", "case-window-props"),
+            ("--expect-prop", "corner desktop.windowResize bottomRight"),
+            ("--press-id", "case-scrollbar-hover"),
+            ("--click", "100 35"),
+            ("--expect-text", "Shrink"),
+            ("--click", "100 35"),
+            ("--expect-text", "Grow"),
+        ]
+    }
+    domains = root / "tests/compat/cases"
+    for name, steps in plans.items():
+        with tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp).resolve()
+            staged = work / name
+            shutil.copytree(domains / name, staged)
+            app = staged / "App.tsx"
+            archive = work / "App.nshbc"
+            for loader in LOADERS:
+                data = work / loader
+                data.mkdir()
+                if loader == "bytecode":
+                    invoke([binary, "--compile", app, "-o", archive], work).check_returncode()
+                    shutil.rmtree(staged)
+                result = invoke([binary, "--headless", "--" + loader, app if loader == "tsx" else archive,
+                                 "--data-dir", data, "--viewport", viewport(suites[name]),
+                                 *(arg for pair in steps for arg in pair)], work)
+                assert result.returncode == 0 and "[offscreen]" in result.stderr and f"steps={len(steps)} passed" in result.stderr, result.stderr
+                print(name, loader, len(steps), "presentation steps passed")
+
+
+# Separate from the upstream step counts. Inspect native layers and AX
+# and drive real AppKit hit testing on the same unmodified staged galleries.
+presentation(args.bin.resolve(), args.root.resolve())
 
 
 def negative(root, script, lines, index, replacement, status, case="desktop/window-open", reason="TextTimeout"):
