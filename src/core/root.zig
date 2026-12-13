@@ -1,3 +1,4 @@
+pub const plot = @import("plot.zig");
 pub const emoji = @import("emoji.zig");
 pub const carousel = @import("carousel.zig");
 pub const toast = @import("toast.zig");

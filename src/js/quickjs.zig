@@ -603,20 +603,32 @@ export fn nsh_canvas_font(text: [*]const u8, len: usize, result: *core.canvas_fo
     return true;
 }
 
-export fn nsh_svg_path(ptr: [*]const u8, len: usize, context: *anyopaque, write: *const fn (*anyopaque, u8, *const [6]f32) callconv(.c) bool) bool {
-    const Sink = struct {
-        ctx: *anyopaque,
-        send: @TypeOf(write),
-        pub fn emit(self: @This(), kind: core.svg_path.Kind, args: []const f64) !void {
-            var values: [6]f32 = @splat(0);
-            for (args, 0..) |n, i| {
-                values[i] = @floatCast(n);
-                if (!std.math.isFinite(values[i])) return error.InvalidPath;
-            }
-            if (!self.send(self.ctx, @backingInt(kind), &values)) return error.OutOfMemory;
+const PathEmit = *const fn (*anyopaque, u8, *const [6]f32) callconv(.c) bool;
+const PathSink = struct {
+    ctx: *anyopaque,
+    send: PathEmit,
+    pub fn emit(self: @This(), kind: core.svg_path.Kind, args: []const f64) !void {
+        var values: [6]f32 = @splat(0);
+        for (args, 0..) |n, i| {
+            values[i] = @floatCast(n);
+            if (!std.math.isFinite(values[i])) return error.InvalidPath;
         }
-    };
-    core.svg_path.parse(ptr[0..len], Sink{ .ctx = context, .send = write }) catch |err| return err != error.OutOfMemory;
+        if (!self.send(self.ctx, @backingInt(kind), &values)) return error.OutOfMemory;
+    }
+};
+
+export fn nsh_plot_trace(ptr: [*]const core.plot.Sample, n: usize, curve: u32, area: bool, scale: f32, context: *anyopaque, write: PathEmit) bool {
+    const sink = PathSink{ .ctx = context, .send = write };
+    core.plot.trace(sink, ptr[0..n], switch (curve) {
+        1 => .linear,
+        2 => .step_after,
+        else => .natural,
+    }, area, scale) catch |err| return err != error.OutOfMemory;
+    return true;
+}
+
+export fn nsh_svg_path(ptr: [*]const u8, len: usize, context: *anyopaque, write: PathEmit) bool {
+    core.svg_path.parse(ptr[0..len], PathSink{ .ctx = context, .send = write }) catch |err| return err != error.OutOfMemory;
     return true;
 }
 

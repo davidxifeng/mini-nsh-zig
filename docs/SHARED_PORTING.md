@@ -411,3 +411,7 @@ The data and notices in src/core/emoji are the emojibase-data 18.0.0 and CLDR fi
 ### Emoji picker
 
 As in nsh-base/src/emoji_picker/{mod,grid}.rs the picker maintains a reading order, a cell-to-row index, section starts and a separate highlighted cell. Each picker owns its search buffers. The native pass uses group bounds while browsing and copies no records into the VM until a visible row, ref or event needs them. Equal rows retain their List owner and cell-local highlight signals without keeping earlier search results alive. Annotation keywords augment the default search index. The two upstream scripts check the default and custom parts. EmojiPicker.tsx covers deduplication, keyboard paging and selection, controlled search, tone overrides, a bounded render count across jumps and ref reads after disposal. Both loaders passed all 198 gated shared cases at this step.
+
+### Plot series recorder
+
+nsh-base/src/plot/line.rs (piece, reduce, trace_back) and area.rs reduce a series in device columns. src/core/plot.zig emits paths through the Canvas recorder's native SVG sink. The VM hands over one interleaved typed array for the duration of the call. The reducer needs only six indices to retain the first, last and both edges' extrema per column. The reverse pass uses the same decisions and reverses the step direction or cubic controls. Nonmonotonic x and sparse series keep every point. Unit tests exercise all three cases. Canvas and CanvasPath still pass under both loaders. This step alone does not provide the public plot module.

@@ -124,7 +124,9 @@ function context(ops, size) {
   }
   return cx;
 }
-function Canvas(props) {
+function Canvas(props) { return mountCanvas(props,false); }
+function plotCanvas(props) { return mountCanvas(props,true); }
+function mountCanvas(props,plot) {
   const node = host(props, ["draw","onLayout"]);
   const size = signal(null);
   let width, height;
@@ -140,7 +142,9 @@ function Canvas(props) {
     const current = size();
     if (!current) return;
     draw((ops,inputs) => {
-      props.draw(context(ops,current), current);
+      const cx = context(ops,current);
+      if (plot) props.draw(cx,current,ops);
+      else props.draw(cx,current);
       return {op:"canvas",node,inputs};
     });
   });
@@ -186,5 +190,5 @@ prototypes.OffscreenCanvas.convertToBlob = function(options) {
     });
   });
 };
-return {Canvas, makePath, makeOffscreen};
+return {Canvas, plotCanvas, makePath, makeOffscreen};
 })

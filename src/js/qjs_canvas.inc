@@ -324,9 +324,32 @@ static JSValue canvas_render(JSContext *ctx,JSValue self,int argc,JSValue *argv)
     return JS_UNDEFINED;
 }
 
+// A series crosses the VM in one interleaved typed array. The native
+// sink writes to this recorder and cannot execute script during the borrow.
+extern bool nsh_plot_trace(const float *,size_t,uint32_t,bool,float,void *,bool (*)(void *,uint8_t,const float *));
+static JSValue canvas_plot_trace(JSContext *ctx,JSValue self,int argc,JSValue *argv) {
+    CanvasRecorder *r=canvas_get(ctx,self);
+    uint32_t curve;
+    double scale;
+    if (!r || JS_ToUint32(ctx,&curve,argv[1]) || JS_ToFloat64(ctx,&scale,argv[3])) return JS_EXCEPTION;
+    bool area=JS_ToBool(ctx,argv[2])>0;
+    size_t bytes;
+    const uint8_t *rows=JS_GetArrayBuffer(ctx,&bytes,argv[0]);
+    if (!rows) return JS_EXCEPTION;
+    if ((uintptr_t)rows%_Alignof(float) || bytes%(sizeof(float)*3))
+        return JS_ThrowRangeError(ctx,"invalid plot samples");
+    const size_t before=r->len;
+    if (!nsh_plot_trace((const float *)rows,bytes/(3*sizeof(float)),curve,area,scale,&(PathSink){ctx,r},path_emit)) {
+        r->len=before;
+        return JS_EXCEPTION;
+    }
+    return JS_UNDEFINED;
+}
+
 #define NSH_METHOD(name, arity) JS_CFUNC_MAGIC_DEF(#name, arity, canvas_record, Canvas_##name),
 static const JSCFunctionListEntry canvas_methods[] = {
     NSH_CANVAS_METHODS(NSH_METHOD)
+    JS_CFUNC_DEF("plotTrace",4,canvas_plot_trace),
     JS_CFUNC_DEF("append",3,canvas_append),
     JS_CFUNC_DEF("hit",5,canvas_hit),
     JS_CFUNC_DEF("measure",2,canvas_measure),
