@@ -524,6 +524,13 @@ run_case tests/compat/TextViewParts.tsx --viewport 240x300 \
   --press-id change --expect-text "• " --expect-absent Pear --expect-text Plum --expect-frame 'article 0 0 200 124' \
   --expect-style 'parent:text:"Fruit" backgroundColor #456789ff' --press-id change --expect-absent Plum \
   --expect-frame 'article 0 0 200 112'
+run_case tests/compat/TextViewActions.tsx --viewport 300x300 \
+  --expect-text "rows 1" --expect-text "action send" --expect-text "txt/item 0" \
+  --expect-prop 'scroll:text:"short" horizontal true' --expect-prop 'scroll:text:"short" scrollbar false' \
+  --expect-prop 'scroll:text:"print(0)" scrollbar false' --expect-style 'parent:parent:text:"short" backgroundColor #aa00aaff' \
+  --press-id label:Send --expect-text "send print(0)" --press-id change --expect-text "rows 2" --expect-absent "rows 1" \
+  --expect-text "txt/item 1" --expect-prop 'scroll:text:"short" scrollbar true' \
+  --press-id label:Send --expect-text "send print(1)"
 run_case tests/compat/TextViewHTML.tsx --viewport 300x260 \
   --editor 'html {"expect":"A green","span":{"at":3,"alignment":"right","fontWeight":600,"color":"#11aa22"}}' \
   --expect-style 'span:"green" color #11aa22ff' --expect-style 'span:"green" fontWeight 600' \

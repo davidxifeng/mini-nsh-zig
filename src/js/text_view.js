@@ -184,7 +184,7 @@ function followTextLink(props,url,mods) {
 }
 
 function textBlockKey(b,i) {
-  return i + ":" + b.type + (b.link ? ":link" : "");
+  return i + ":" + b.type + (b.link ? ":link" : "") + (b.wrap ? ":wrap" : "");
 }
 
 // List markers and their bodies have separate selection and layout boxes.
@@ -214,22 +214,74 @@ function textList(props,current) {
   return list;
 }
 
+function textPort(parent,props,name,child) {
+  const port=textPart(element("scroll"),props,name+"Scroll");
+  prop(port,"horizontal",true);
+  bindProp(port,"scrollbar",()=>props[name+"Scrollbar"]!==false);
+  insert(port,child);
+  insert(parent,port);
+}
+
+function textRenderer(parent,read,render) {
+  each(parent,()=>[read()],value=>value,value=>{
+    const {type,...data}=value;
+    const slot=createView();
+    content(slot,render(data));
+    return slot;
+  });
+}
+
+// One linear pass over a new table. Share column floors across rows,
+// including cells spanning several tracks, without measuring native views.
+function tableFloors(table) {
+  const widths=[];
+  const wide=/[\u1100-\u115f\u2e80-\ua4cf\uac00-\ud7a3\uf900-\ufaff\ufe30-\ufe4f\uff00-\uff60\uffe0-\uffe6\u{1f300}-\u{1faff}\u{20000}-\u{3fffd}]/u;
+  for (const row of [table.head,...(table.rows??[])]) {
+    let col=0;
+    for (const cell of row) {
+      let width=0,longest=0;
+      for (const c of inlineText(cell.content)) {
+        if (c==="\n") width=0;
+        else width+=c===" "?0.3:wide.test(c)?1:0.6;
+        longest=Math.max(width,longest);
+      }
+      const span=Math.min(64,Math.max(1,cell.colspan??1));
+      const floor=Math.min(longest+2,Math.max(10,Math.min(30,longest/2)))*14/span;
+      for (let j=0;j<span;j++,col++) widths[col]=Math.max(widths[col]??0,floor);
+    }
+  }
+  return widths;
+}
+
 function textTable(props,current) {
-  const table = textPart(createView(),props,"table");
+  const table=textPart(createView(),props,"table");
+  if (props.renderTableActions) textRenderer(table,current,props.renderTableActions);
+  const floors=computed(()=>tableFloors(current()));
+  const grid=textPart(createView(),props,"tableGrid",null,()=>({
+    flexGrow:1,flexShrink:0,minWidth:Math.ceil(floors().reduce((sum,n)=>sum+n,0))
+  }));
+  textPort(table,props,"table",grid);
   const row = (cells,head) => {
     const view = textPart(createView(),props,"tableRow",head ? "tableHead" : null,() => ({flexDirection:"row"}));
+    const starts=computed(()=>{
+      let column=0;
+      return cells().map(c=>{const at=column; column+=Math.min(64,Math.max(1,c.colspan??1)); return at});
+    });
     each(view,cells,"index",(cell,index) => {
       const type = head ? "tableHeaderCell" : "tableCell";
       return textBlock(props,() => ({type,content:cell().content}),() => {
-        const align = current().align?.[index()];
-        return {flexGrow:Math.max(1,cell().colspan ?? 1),flexBasis:0,minWidth:0,
+        const col=starts()[index()], align=current().align?.[col];
+        const span=Math.min(64,Math.max(1,cell().colspan??1));
+        let width=0;
+        for (let i=0;i<span;i++) width+=floors()[col+i]??0;
+        return {flexGrow:span,flexBasis:0,minWidth:width,
           textAlign:align && align !== "none" ? align : "left"};
       });
     },true);
     return view;
   };
-  each(table,() => current().head.length ? [current().head] : [],"index",cells => row(cells,true),true);
-  each(table,() => current().rows ?? [],"index",cells => row(cells,false),true);
+  each(grid,() => current().head.length ? [current().head] : [],"index",cells => row(cells,true),true);
+  each(grid,() => current().rows ?? [],"index",cells => row(cells,false),true);
   return table;
 }
 
@@ -241,8 +293,12 @@ function textBlock(props, current, defaults) {
   const type = current().type;
   if (type === "picture") return picture(props,current);
   if (type === "list") return textList(props,current);
-  if (type === "table" && ("styles" in props || "classes" in props || "searchMatches" in props))
-    return textTable(props,current);
+  if (type === "table") return textTable(props,current);
+  if (type === "codeBlock" && props.renderCodeBlock) {
+    const custom=createView();
+    textRenderer(custom,current,props.renderCodeBlock);
+    return custom;
+  }
   if (type === "rule") {
     const rule = createView();
     bindProp(rule,"style",() => ({height:1,backgroundColor:props.styles?.rule?.borderTopColor ?? "#80808060",...props.styles?.rule}));
@@ -264,18 +320,25 @@ function textBlock(props, current, defaults) {
     bindProp(outer,"class",() => {
       const classes=props.classes;
       const inherited=classes?.root?.split(/\s+/).filter(t=>/^(text-|font-|leading-|tracking-)/.test(t)).join(" ");
-      return [inherited,classes?.[part()],type==="heading"?classes?.["heading"+current().level]:""].join(" ");
+      return [type==="codeBlock"?"group":"",inherited,classes?.[part()],type==="heading"?classes?.["heading"+current().level]:""].join(" ");
     });
     bindProp(outer,"style",() => ({
       ...(!wrap && textSelectionStyle(props)),
       ...(current().align && {textAlign:current().align}),
-      ...(type === "codeBlock" ? {padding:10,backgroundColor:"#80808014",borderRadius:6} :
+      ...(type === "codeBlock" ? {backgroundColor:"#80808014",borderRadius:8} :
           type === "blockquote" ? {paddingLeft:12,backgroundColor:"#8080800c"} : {}),
       ...props.styles?.[part()],
       ...(type==="heading" && props.styles?.["heading"+current().level])
     }));
   }
-  if (wrap) {
+  if (type==="codeBlock") {
+    textPart(node,props,"codeBlockCode",null,()=>({
+      ...textSelectionStyle(props),paddingHorizontal:16,paddingVertical:14,
+      ...(current().wrap ? {width:"100%",minWidth:0} : {flexShrink:0})
+    }));
+    if (current().wrap) insert(outer,node);
+    else textPort(outer,props,"codeBlock",node);
+  } else if (wrap) {
     if ("selectable" in props) bindProp(node,"style",()=>textSelectionStyle(props)??{});
     insert(outer,node);
   }
@@ -334,8 +397,13 @@ function textBlock(props, current, defaults) {
     });
   }
   if (type === "codeBlock" && "codeBlockActions" in props) {
-    each(outer, () => props.codeBlockActions ?? [], action => action.id, action => {
-      const button = createView(), label = createText();
+    const header=createView();
+    bindProp(header,"class",()=>"opacity-0 group-hover:opacity-100 transition-opacity duration-150 "+(props.classes?.codeBlockHeader??""));
+    bindProp(header,"style",()=>({position:"absolute",top:6,right:6,flexDirection:"row",alignItems:"center",gap:2,...props.styles?.codeBlockHeader}));
+    insert(outer,header);
+    each(header, () => props.codeBlockActions ?? [], action => action.id, action => {
+      const button = createView();
+      prop(button,"role","button");
       const done = signal(false);
       let timer, disposed = false;
       cleanup(() => { disposed = true; clearTimeout(timer); });
@@ -354,8 +422,12 @@ function textBlock(props, current, defaults) {
         }
         props.onCodeBlockAction?.({id,code});
       });
-      bindText(label, () => done() ? "✓" : action().label ?? action().id);
-      insert(button,label);
+      if (props.renderCodeBlockAction && action().id!=="copy") textRenderer(button,action,props.renderCodeBlockAction);
+      else {
+        const label=createText();
+        bindText(label, () => done() ? "✓" : action().label ?? action().id);
+        insert(button,label);
+      }
       return button;
     }, true);
   }

@@ -1689,7 +1689,7 @@ declare module "nsh/base" {
   export interface TextViewLinkPressEvent { url: string; modifiers: import("nsh").Modifiers }
   export type TextViewStyles = Partial<Record<TextViewBlock["type"] | TextViewInline["type"] |
     "root" | "heading1" | "heading2" | "heading3" | "heading4" | "heading5" | "heading6" |
-    "alert" | "codeBlockCode" | "mathBlock" | "listItem" | "listItemContent" | "listMarker" |
+    "alert" | "codeBlockCode" | "codeBlockHeader" | "codeBlockScroll" | "tableGrid" | "tableScroll" | "mathBlock" | "listItem" | "listItemContent" | "listMarker" |
     "tableRow" | "tableHead" | "tableCell" | "tableHeaderCell" | "searchMatch" | "currentSearchMatch", TextViewStyle>>;
   /** Half-open offsets in the UTF-16 string returned by TextView.plainText. */
   export interface TextViewRange { start: number; end: number }
@@ -1714,6 +1714,11 @@ declare module "nsh/base" {
     links?: "open" | "report";
     onLinkPress?: (event: TextViewLinkPressEvent) => void;
     onImagePress?: (event: TextViewImage) => void;
+    codeBlockScrollbar?: boolean;
+    tableScrollbar?: boolean;
+    renderCodeBlock?: (code: TextViewCodeBlock) => JSX.Element;
+    renderCodeBlockAction?: (action: TextViewCodeAction) => JSX.Element;
+    renderTableActions?: (table: TextViewTable) => JSX.Element;
     codeBlockActions?: readonly TextViewCodeAction[];
     onCodeBlockAction?: (event: TextViewCodeActionEvent) => void;
     streamingCaret?: JSX.Element;
