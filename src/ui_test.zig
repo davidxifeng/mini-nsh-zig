@@ -220,24 +220,24 @@ pub const Plan = struct {
         tasks.virtual_ns = end;
     }
 
-    fn drainSurfaceEvents(eng: *core.engine.Engine, surface: *macos.MacosBackend, runtime: ?*mini.js.quickjs.QuickJsRuntime) !void {
+    fn drainSurfaceEvents(eng: *core.engine.Engine, native: ?*macos.MacosBackend, runtime: ?*mini.js.quickjs.QuickJsRuntime) !void {
         var rounds: usize = 0;
-        surface.pumpComponents();
-        while (surface.test_surface_events or surface.test_focus_request != null) {
+        if (native) |surface| surface.pumpComponents();
+        while ((native != null and native.?.test_surface_events) or eng.core.test_focus_request != null) {
             if (rounds >= 100) return error.SurfaceEventLoop;
             rounds += 1;
             // Complete programmatic focus after mounting. Offscreen surfaces
             // never make an AppKit window key or change first responder.
-            if (surface.test_focus_request) |id| {
-                surface.test_focus_request = null;
+            if (eng.core.test_focus_request) |id| {
+                eng.core.test_focus_request = null;
                 const n = eng.core.getNode(id) orelse continue;
-                if (n.interaction.disabled or n.access.focusable == 2 or n.interaction.focused or surface.focusCovered(id)) continue;
+                if (n.interaction.disabled or n.access.focusable == 2 or n.interaction.focused or (native != null and native.?.focusCovered(id))) continue;
                 if (eng.core.focus_id) |old| _ = try eng.stepEvent(.{ .focus = .{ .id = old, .focused = false } });
                 if (eng.core.getNode(id) != null) _ = try eng.stepEvent(.{ .focus = .{ .id = id, .focused = true } });
                 if (runtime) |rt| try rt.checkCallbacks();
                 continue;
             }
-            surface.test_surface_events = false;
+            native.?.test_surface_events = false;
             _ = try eng.stepReady();
             if (runtime) |rt| try rt.checkCallbacks();
         }
@@ -265,7 +265,7 @@ pub const Plan = struct {
             // Labels and actions can repeat. Report the exact one-based index
             // so external script drivers can map a failure to its source line.
             errdefer std.debug.print("[test] failed step={d} action={s}\n", .{ index, @tagName(step) });
-            if (native) |surface| try drainSurfaceEvents(eng, surface, runtime);
+            try drainSurfaceEvents(eng, native, runtime);
             if (native) |surface| if (surface.test_cancel) |cancel| {
                 surface.test_cancel = null;
                 var event = cancel;
@@ -701,7 +701,7 @@ pub const Plan = struct {
                 const end = start + @as(u64, ms) * std.time.ns_per_ms;
                 var frame = start + tick;
                 while (true) {
-                    if (native) |surface| try drainSurfaceEvents(eng, surface, runtime);
+                    try drainSurfaceEvents(eng, native, runtime);
                     if (step == .await_alert) {
                         const surface = native orelse return error.OffscreenRequired;
                         if (surface.desktop.hasAlert(root, text)) break;
@@ -1256,7 +1256,7 @@ pub const Plan = struct {
             }
         }
         if (eng.core.getNode(ops.ROOT_ID).?.children.items.len == 0) return error.EmptyMount;
-        if (native) |surface| try drainSurfaceEvents(eng, surface, runtime);
+        try drainSurfaceEvents(eng, native, runtime);
         return initial;
     }
 };

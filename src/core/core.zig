@@ -384,6 +384,7 @@ pub const Core = struct {
     list_cells_dirty: bool = false,
     interaction_dirty: bool = false,
     focus_id: ?ops.NodeId = null,
+    test_focus_request: ?ops.NodeId = null,
     focus_path: std.ArrayList(ops.NodeId) = .empty,
 
     pub fn init(alloc: std.mem.Allocator, initial_viewport: mount.Size) !Core {
@@ -2048,7 +2049,10 @@ pub const Core = struct {
                 node.label_dirty = true;
             },
             .request_focus => |id| {
-                if (self.getNode(id) != null) try items.append(self.alloc, .{ .request_focus = id });
+                if (self.getNode(id) == null) return;
+                if (self.test_ids != null) {
+                    self.test_focus_request = id;
+                } else try items.append(self.alloc, .{ .request_focus = id });
             },
             .set_hit_slop => |slop| {
                 if (self.getNode(slop.id) != null) try items.append(self.alloc, .{ .hit_slop = slop });
