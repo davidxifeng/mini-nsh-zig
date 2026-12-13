@@ -1707,6 +1707,9 @@ declare module "nsh/base" {
     src: string; alt?: string; title?: string;
     width?: number | `${number}%`; height?: number | `${number}%`;
   }
+  export interface TextViewImageLink { url:string; title?:string }
+  export interface TextViewImageContext { link?:TextViewImageLink }
+  export interface TextViewMath { tex:string; display:boolean }
   export interface TextViewCustomNode {
     name: string; text?: string; attributes?: Record<string,string>; data?: unknown;
     children?: TextViewBlock[]; content?: TextViewInline[];
@@ -1780,7 +1783,10 @@ declare module "nsh/base" {
     links?: "open" | "report";
     onLinkPress?: (event: TextViewLinkPressEvent) => void;
     onTaskPress?: (event: TextViewTaskPressEvent) => void;
-    onImagePress?: (event: TextViewImage) => void;
+    onImagePress?: (event: {image:TextViewImage}) => void;
+    renderImage?: (image: TextViewImage, context:TextViewImageContext) => JSX.Element;
+    renderMath?: (math: TextViewMath) => JSX.Element;
+    renderCustom?: (node: TextViewCustomNode) => JSX.Element;
     contextMenu?: readonly TextViewMenuItem[];
     onContextMenuSelect?: (event:TextViewContextMenuSelectEvent)=>void;
     codeBlockScrollbar?: boolean;

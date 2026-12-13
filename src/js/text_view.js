@@ -140,7 +140,7 @@ function formatText(block, styles, selectable, register, hold) {
 
 // A standalone paragraph image can use the existing native Image cache. Keep
 // inline images and unresolved sources readable via their alt text.
-function displayBlocks(doc) {
+function displayBlocks(doc,props) {
   const blocks = documentBlocks(doc);
   let result;
   for (let i = 0; i < blocks.length; ++i) {
@@ -150,36 +150,47 @@ function displayBlocks(doc) {
     const link = first.type === "link" && first.content.length === 1 ? first : null;
     const item = link ? link.content[0] : first;
     if (item.type !== "image") continue;
-    const size = documentSize(item.src);
-    if (!size) continue;
+    const size = props.renderImage ? undefined : documentSize(item.src);
+    if (!size && !props.renderImage) continue;
     if (!result) result = blocks.slice();
     result[i] = {type:"picture", item, size, link};
   }
   return result ?? blocks;
 }
 
-function picture(props, current) {
-  const node = element("image");
-  bindProp(node,"src",() => ({url:current().item.src,size:current().size}));
-  bindProp(node,"class",() => props.classes?.image ?? "");
-  bindProp(node,"style",() => {
-    const {width,height} = current().item;
-    return {maxWidth:"100%",width,height,...props.styles?.image};
-  });
+function picture(props, current, inline=false) {
+  const node = props.renderImage ? createView() : element("image");
+  if (props.renderImage) {
+    if (!inline) prop(node,"style",{width:"100%"});
+    each(node,()=>[current()],value=>value,({item,link})=>{
+      const {type,...image}=item;
+      const holder=createView();
+      content(holder,props.renderImage(image,link ? {link:{url:link.url,title:link.title}} : {}));
+      return holder;
+    });
+  } else {
+    bindProp(node,"src",() => ({url:current().item.src,size:current().size}));
+    bindProp(node,"class",() => props.classes?.image ?? "");
+    bindProp(node,"style",() => {
+      const {width,height} = current().item;
+      return {maxWidth:"100%",width,height,...props.styles?.image};
+    });
+  }
+  prop(node,"role",current().link ? "link" : "button");
   bindProp(node,"accessibilityLabel",() => current().item.alt ?? current().item.title ?? "");
-  if (current().link || "onImagePress" in props) prop(node,"onPress",() => {
+  if (current().link || "onImagePress" in props) prop(node,"onPress",event => {
     const {item,link} = current();
-    if (link) followTextLink(props,link.url,0);
+    if (link) followTextLink(props,link.url,event?.modifiers??0);
     else {
       const {type,...image} = item;
-      props.onImagePress?.(image);
+      props.onImagePress?.({image});
     }
   });
   return node;
 }
 
 function followTextLink(props,url,mods) {
-  props.onLinkPress?.({url,modifiers:{control:!!(mods&1),alt:!!(mods&2),shift:!!(mods&4),platform:!!(mods&8),altGraph:false}});
+  props.onLinkPress?.({url,modifiers:typeof mods==="object" ? mods : {control:!!(mods&1),alt:!!(mods&2),shift:!!(mods&4),platform:!!(mods&8),altGraph:false}});
   if (props.links === "open" && /^[a-z][a-z0-9+.-]*:/i.test(url)) openUrl(url);
 }
 
@@ -378,14 +389,58 @@ function textSelectionStyle(props) {
   return props.selectable ? {userSelect:"text"} : null;
 }
 
-function textBlock(props, current, defaults) {
+function renderedInline(props,item) {
+  if (item.type==="math") return !!props.renderMath;
+  if (item.type==="image") return !!props.renderImage;
+  return item.content?.some(child=>renderedInline(props,child));
+}
+
+// Only a paragraph with a renderer for a non-text object needs layout boxes.
+// Group adjacent ordinary runs, preserving their shared native text and links.
+function textFlow(props,current) {
+  const host=createView();
+  each(host,()=>[current()],b=>b,b=>{
+    if (!b.content.some(n=>renderedInline(props,n))) return textBlock(props,()=>b,undefined,true);
+    const row=createView();
+    prop(row,"style",{flexDirection:"row",alignItems:"center",flexWrap:"wrap"});
+    let parts=[];
+    const add=item=>parts.push(item);
+    function flush() {
+      if (!parts.length) return;
+      const chunk={...b,content:parts};
+      insert(row,textBlock(props,()=>chunk,undefined,true));
+      parts=[];
+    }
+    function visit(item,wrap,link) {
+      if (!renderedInline(props,item)) return add(wrap(item));
+      if (item.content) {
+        for(const child of item.content)
+          visit(child,n=>wrap({...item,content:[n]}),item.type==="link"?item:link);
+        return;
+      }
+      flush();
+      if(item.type==="math") content(row,props.renderMath({tex:item.tex,display:false}));
+      else insert(row,picture(props,()=>({item,link}),true));
+    }
+    for(const item of b.content)visit(item,n=>n);
+    flush();
+    return row;
+  });
+  return host;
+}
+
+function textBlock(props, current, defaults, plain=false) {
   const type = current().type;
+  if (!plain && (type==="paragraph" || type==="heading") && (props.renderMath || props.renderImage))
+    return textFlow(props,current);
   if (type === "picture") return picture(props,current);
   if (type === "list") return textList(props,current);
   if (type === "table") return textTable(props,current);
-  if (type === "codeBlock" && props.renderCodeBlock) {
+  const render=type==="codeBlock" ? props.renderCodeBlock : type==="custom" ? props.renderCustom :
+    type==="math" && props.renderMath ? math=>props.renderMath({...math,display:true}) : null;
+  if (render) {
     const custom=createView();
-    textRenderer(custom,current,props.renderCodeBlock);
+    textRenderer(custom,current,render);
     return custom;
   }
   if (type === "rule") {
@@ -567,7 +622,7 @@ function blockReader(props) {
       previous = undefined;
       offset = 0;
       prefix = [];
-      return displayBlocks(doc ?? TextView.parse(markdown ?? "",options,ext));
+      return displayBlocks(doc ?? TextView.parse(markdown ?? "",options,ext),props);
     }
     const source = markdown ?? "", next = markdownFlags(options);
     if (flags !== next || previous === undefined || !source.startsWith(previous)) {
@@ -587,7 +642,7 @@ function blockReader(props) {
     }
     previous = source;
     flags = next;
-    const blocks = prefix.length ? prefix.concat(displayBlocks(tail)) : displayBlocks(tail);
+    const blocks = prefix.length ? prefix.concat(displayBlocks(tail,props)) : displayBlocks(tail,props);
     if (tail._keep) {
       offset += tail._offset;
       prefix = blocks.slice(0,prefix.length+tail._keep);

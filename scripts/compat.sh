@@ -527,6 +527,11 @@ run_case tests/compat/TextViewParts.tsx --viewport 240x300 \
   --press-id change --expect-text "• " --expect-absent Pear --expect-text Plum --expect-frame 'article 0 0 200 124' \
   --expect-style 'parent:text:"Fruit" backgroundColor #456789ff' --press-id change --expect-absent Plum \
   --expect-frame 'article 0 0 200 112'
+run_case tests/compat/TextViewRenderers.tsx --viewport 360x360 \
+  --expect-text 'inline a' --expect-text 'inline b' --expect-text 'block x^2' --expect-text 'aside Hello' \
+  --expect-text 'Logo https://example.invalid/logo' --expect-text 'Cover Open' \
+  --press-id label:Logo --expect-text "image Logo" --press-id label:Cover --expect-text "link #cover" \
+  --press-id swap --expect-text 'inline c' --expect-absent 'inline a' --expect-absent 'block x^2'
 run_case tests/compat/TextViewTasks.tsx --viewport 300x300 \
   --press-id label:Nested --expect-text '1 true' --press-id label:End --expect-text '2 false' \
   --press-id label:One --expect-text '0 false' --expect-style 'label:"One" backgroundColor #ae0000ff' \
