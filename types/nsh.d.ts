@@ -2399,6 +2399,34 @@ declare module "nsh/base" {
     hasPopup?: boolean;
   }
   export function Button(props: ButtonProps): JSX.Element;
+  export type ColorSpace = "rgb" | "hsb" | "hsl" | "oklch";
+  export type ColorChannel = "red" | "green" | "blue" | "hue" | "saturation" | "lightness" | "brightness" | "chroma" | "alpha";
+  export type ColorFormat = "hex" | ColorSpace;
+  export interface ColorPickerEvent { value:string; formatted:string; }
+  export interface ColorPickerProps extends Omit<ControlProps,"onChange"> {
+    value?: import("nsh").Color;
+    defaultValue?: import("nsh").Color;
+    format?: ColorFormat;
+    onChange?: (event:ColorPickerEvent)=>void;
+    onChangeEnd?: (event:ColorPickerEvent)=>void;
+  }
+  export interface ColorFieldProps extends ControlProps {
+    colorSpace?: ColorSpace;
+    channel?: ColorChannel;
+    format?: ColorFormat;
+    placeholder?: string;
+  }
+  interface CheckerboardProps {
+    checkerboardColor?: import("nsh").Color;
+    checkerboardSize?: number;
+  }
+  export interface ColorSwatchProps extends Omit<ControlProps,"onPress">, CheckerboardProps {
+    color?: import("nsh").Color;
+    onPress?: (event:{color:string})=>void;
+  }
+  export function ColorPicker(props:ColorPickerProps): JSX.Element;
+  export function ColorField(props:ColorFieldProps): JSX.Element;
+  export function ColorSwatch(props:ColorSwatchProps): JSX.Element;
   export interface CarouselProps extends Omit<ControlProps,"onChange" | "onDragStart" | "onDragEnd"> {
     index?: number;
     defaultIndex?: number;

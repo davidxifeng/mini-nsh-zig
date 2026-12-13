@@ -1060,6 +1060,13 @@ run_case tests/compat/ToastManager.tsx --advance-ms 99 --press Step --expect-tex
   --advance-ms 1 --press Step --expect-text 'true + -b removed  count 3' --press Replace --expect-text 'Limited abc old 1 order bca' \
   --advance-ms 50 --press Step --expect-text 'true + - removed b=2 count 2' --press Close --expect-text 'All ca ending 2' \
   --advance-ms 50 --press Step --expect-text 'true + - removed c=3,a=4 count 0'
+run_case tests/compat/PickerColor.tsx \
+  --expect-drawing 'below:below:mark fillRect 4 4 4 4' --expect-input 'hex #808080' \
+  --fill-id 'hue 240' --submit-id hue --expect-input 'hue 240' --expect-text Edits1-1. \
+  --focus-id sat --fill-id 'sat 100' --expect-input 'hex #000080' --blur-id sat --expect-text Edits2-2. \
+  --fill-id 'hex invalid' --submit-id hex --expect-input 'hex #000080' --expect-text Edits2-3. \
+  --fill-id 'hex 00ff00' --submit-id hex --expect-input 'hsb hsb(120 100% 100%)' \
+  --press-id chip --expect-input 'lch oklch(54.6% 0.215 262.9)' --expect-text Edits4-5.
 run_case tests/compat/Carousel.tsx \
   --expect-layer 'track offsetX 300' --expect-animated 'a transform.0 0' --expect-animated 'c transform.0 -300' \
   --press-id prev --advance-ms 360 --expect-text Changes2. --expect-layer 'track offsetX 500' \

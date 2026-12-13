@@ -504,6 +504,18 @@ export fn nsh_page_slots(data: [*]u32, len: usize, page: u32, total: u32, visibl
     return @intCast(core.pagination.fill(data[0..len], page, total, visible) orelse return -1);
 }
 
+export fn nsh_picker_color(model: *core.color_picker.Model, input: ?[*]const u8, len: usize, index: u32, a: f64, b: f64, result: *u32) bool {
+    // Reject foreign or non-finite state before it can reach a byte cast.
+    const values: *const [13]f64 = @ptrCast(model);
+    for (values, [_]f64{ 255, 255, 255, 100, 360, 100, 100, 360, 100, 100, 100, 0.4, 360 }) |n, limit| {
+        if (!std.math.isFinite(n) or n < -1e-6 or n > limit + 1e-6) return false;
+    }
+    const ok = if (input) |s| model.parse(s[0..len]) else if (index == 13) model.area(a, b) else model.edit(index, a);
+    if (!ok) return false;
+    result.* = model.pack();
+    return true;
+}
+
 export fn nsh_carousel_layout(userdata: ?*anyopaque, id: u32, looping: bool, items: [*]core.carousel.Slide, len: usize) bool {
     return core.carousel.measure(QuickJsRuntime.fromPtr(userdata).core, id, looping, items[0..len]);
 }

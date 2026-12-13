@@ -23,6 +23,7 @@ pub const wheel = @import("wheel.zig");
 pub const zoom = @import("zoom.zig");
 pub const shadow = @import("shadow.zig");
 pub const css_space = @import("css_space.zig");
+pub const color_picker = @import("color_picker.zig");
 pub const css_color = @import("css_color.zig");
 pub const layout_animation = @import("layout_animation.zig");
 pub const curve = @import("curve.zig");

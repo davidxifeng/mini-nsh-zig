@@ -385,3 +385,7 @@ The shared case checks roles, layout, indicator selection, focus, drag, and cont
 ### Color spaces
 
 core/color_space.zig shares the transfer functions and OKLab matrices from nsh-core/src/{color,css}.rs. CSS parsing supports the named colors, OKLCH/OKLab and nested color-mix with premultiplied channels in sRGB, linear sRGB (including XYZ aliases), HSL, OKLab and OKLCH. Polar mixes preserve hue direction and ignore an achromatic endpoint's hue. Foreground-dependent fills keep their interpolation method through the C bridge. Parsed colors pack once to RRGGBBAA. The common sRGB path still uses straight arithmetic. Recursion is limited to 32 nested mixes. Gradients.tsx and CSS unit cases check these colors and the inherited currentColor path. Gradient stop interpolation in custom color spaces remains separate.
+
+### Picker color state and fields
+
+The Zig model in core/color_picker.zig follows nsh-base/src/color_picker/model.rs. An edit derives all four spaces, retaining the edited triple even after gamut mapping and preserving hue at gray and saturation at black. Out-of-gamut OKLCH edits limit chroma with 20 bisections. One typed array crosses the bridge per edit. The picker keeps at most 32 recent reports to distinguish controlled echoes from new values. Fields commit a full color at submit or blur and update numeric channels while typing. PickerColor.tsx covers neutral colors, invalid drafts, typed hex, swatch selection, checkerboard geometry and both event counts.

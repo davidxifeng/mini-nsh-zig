@@ -2260,6 +2260,25 @@ static JSValue js_page_slots(JSContext *ctx, JSValue self, int argc, JSValue *ar
     return JS_NewInt32(ctx,n);
 }
 
+extern bool nsh_picker_color(double *,const char *,size_t,uint32_t,double,double,uint32_t *);
+static JSValue js_picker_color(JSContext *ctx, JSValue self, int argc, JSValue *argv) {
+    uint32_t index=0, rgba;
+    double a=0, b=0;
+    const char *text=NULL;
+    size_t len=0, bytes;
+    if (JS_IsString(argv[1])) {
+        text=JS_ToCStringLen(ctx,&len,argv[1]);
+        if (!text) return JS_EXCEPTION;
+    } else if (JS_ToUint32(ctx,&index,argv[1]) || JS_ToFloat64(ctx,&a,argv[2]) ||
+            (index==13 && JS_ToFloat64(ctx,&b,argv[3]))) return JS_EXCEPTION;
+    uint8_t *data=JS_GetArrayBuffer(ctx,&bytes,argv[0]);
+    bool ok=data && bytes==13*sizeof(double) && (uintptr_t)data%_Alignof(double)==0 &&
+        nsh_picker_color((double *)data,text,len,index,a,b,&rgba);
+    if (text) JS_FreeCString(ctx,text);
+    if (!data) return JS_EXCEPTION;
+    return ok ? JS_NewUint32(ctx,rgba) : JS_UNDEFINED;
+}
+
 extern bool nsh_carousel_layout(void *, uint32_t, bool, double *, size_t);
 static JSValue js_carousel_layout(JSContext *ctx, JSValue self, int argc, JSValue *argv) {
     uint32_t id;
@@ -4350,6 +4369,7 @@ static const JSCFunctionListEntry nsh_rt_module_funcs[] = {
     JS_CFUNC_DEF("tableWidth", 3, js_table_width),
     JS_CFUNC_DEF("navigationShader", 4, js_navigation_shader),
     JS_CFUNC_DEF("pageSlots", 4, js_page_slots),
+    JS_CFUNC_DEF("pickerColor", 4, js_picker_color),
     JS_CFUNC_DEF("carouselLayout", 3, js_carousel_layout),
     JS_CFUNC_DEF("toastLayout", 7, js_toast_layout),
     JS_CFUNC_DEF("numberDelta", 2, js_number_delta),
