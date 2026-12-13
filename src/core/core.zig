@@ -392,6 +392,9 @@ pub const Core = struct {
     text_measure_cache: std.AutoHashMapUnmanaged(u128, mount.Size) = .empty,
     layout_dirty: bool = true,
     paced_lists: bool = false,
+    // nsh-testing's Screen applies ScrollTo and ScrollToEnd on receipt.
+    // Offscreen presentation checks keep interpolation enabled by default.
+    instant_scroll: bool = false,
     frame_budget: u32 = 0,
     deferred_rows: usize = 0,
     scroll_motions: std.array_hash_map.Auto(ops.NodeId, ScrollMotion) = .empty,
@@ -858,7 +861,7 @@ pub const Core = struct {
                 const y = motion.sample(now, ls.baseline, ls.scroll_offset_y);
                 ls.scroll_offset_y = std.math.clamp(y, 0, @max(0, ls.contentHeight(0, 0) - ls.viewport_h));
             }
-        } else if (ls.settleOffset(ls.initial) and !self.theme.reduce_motion) {
+        } else if (ls.settleOffset(ls.initial) and !self.instant_scroll and !self.theme.reduce_motion) {
             try self.scroll_motions.put(self.alloc, id, ScrollMotion.init(.end, self.scrollTime()));
             ls.scroll_offset_y = ls.baseline;
         }
@@ -2205,7 +2208,7 @@ pub const Core = struct {
                 state.configure(cmd);
                 if (cmd.field == .to or state.pending != null) {
                     _ = self.scroll_motions.swapRemove(cmd.id);
-                    if (cmd.animated and !self.theme.reduce_motion and node.last_frame != null) {
+                    if (cmd.animated and !self.instant_scroll and !self.theme.reduce_motion and node.last_frame != null) {
                         var motion = ScrollMotion.init(.{ .pixel = node.scroll_y }, self.scrollTime());
                         motion.zoom_to = state.pending;
                         state.pending = null;
@@ -2220,7 +2223,7 @@ pub const Core = struct {
                     return;
                 }
                 if (node.tag != .list and (node.tag != .scroll or cmd.target != .pixel)) return;
-                if (cmd.animated and !self.theme.reduce_motion) {
+                if (cmd.animated and !self.instant_scroll and !self.theme.reduce_motion) {
                     var motion = ScrollMotion.init(cmd.target, self.scrollTime());
                     motion.x = cmd.x;
                     try self.scroll_motions.put(self.alloc, cmd.id, motion);

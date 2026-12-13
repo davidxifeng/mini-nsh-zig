@@ -290,7 +290,8 @@ def replay(binary, domain, suite, case, loaders, full=False, shared=False):
                 command = [binary, "--headless", "--" + loader, entry if loader == "tsx" else archive,
                            "--viewport", size, "--data-dir", directory, *options]
                 if shared:
-                    command.insert(2, "--test-approx-text")
+                    command[2:2] = ["--test-approx-text","--test-instant-scroll"]
+                    row["scroll_commands"] = "instant"
                     row["text_metrics"] = "ApproxTextEngine"
                 result = invoke(command, work)
                 outcome(row, result, len(options) // 2)

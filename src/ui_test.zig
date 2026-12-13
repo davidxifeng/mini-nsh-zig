@@ -164,6 +164,7 @@ pub const Plan = struct {
     host: ?*@import("test_host.zig") = null,
     test_http_port: u16 = 0,
     test_audio: bool = false,
+    instant_scroll: bool = false,
     test_process: std.ArrayList([]const u8) = .empty,
     headless: bool = false,
     smoke: bool = false,
@@ -248,6 +249,7 @@ pub const Plan = struct {
     }
 
     pub fn execute(self: Plan, eng: *core.engine.Engine, native: ?*macos.MacosBackend, runtime: ?*mini.js.quickjs.QuickJsRuntime, steps: []const Step) !core.mount.CommitStats {
+        eng.core.instant_scroll = self.instant_scroll;
         if (eng.test_components == null) {
             for (self.steps.items) |step| if (step == .native_event or step == .expect_native_props) {
                 eng.test_components = .empty;
