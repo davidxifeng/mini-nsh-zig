@@ -16,6 +16,7 @@ const underline = 16;
 const foreground = 64;
 const background = 128;
 const resolved = 256;
+const semibold = 512;
 
 const Format = struct {
     color: ops.Color,
@@ -36,7 +37,10 @@ const Format = struct {
         var f = self;
         if (s.text_mask.color) f.color = s.text_color;
         if (s.text_mask.size) f.size = s.font_size;
-        if (s.text_mask.weight) f.set(bold, s.font_bold);
+        if (s.text_mask.weight) {
+            f.set(bold, s.font_bold and !s.paragraph.semibold);
+            f.set(semibold, s.paragraph.semibold);
+        }
         if (s.italic) |v| f.set(italic, v);
         if (s.paragraph_mask & ops.Paragraph.variant_bit != 0) f.variant = s.paragraph.variant;
         if (s.paragraph_mask & ops.Paragraph.features_bit != 0) f.features = s.paragraph.features;
@@ -77,7 +81,7 @@ fn sameMetrics(old: []const Run, next: []const Run) bool {
         const a = old[i];
         const b = next[j];
         if (a.size != b.size or a.baseline_shift != b.baseline_shift or a.family != b.family or a.features != b.features or a.variant != b.variant or a.tracking != b.tracking or a.line_height != b.line_height or
-            (a.flags ^ b.flags) & (bold | italic | mono | 512) != 0) return false;
+            (a.flags ^ b.flags) & (bold | italic | mono | semibold) != 0) return false;
         if (a.end <= b.end) i += 1;
         if (b.end <= a.end) j += 1;
     }
@@ -256,7 +260,8 @@ pub const Builder = struct {
         self.boxes.clearRetainingCapacity();
         const style = &node.style;
         var base = Format{ .family = style.paragraph.family, .decoration = style.decoration, .transform = style.text_transform, .variant = style.paragraph.variant, .features = style.paragraph.features, .color = style.text_color, .size = style.font_size, .flags = 0, .tracking = style.paragraph.tracking, .height = style.paragraph.line_height };
-        base.set(bold, style.font_bold);
+        base.set(bold, style.font_bold and !style.paragraph.semibold);
+        base.set(semibold, style.paragraph.semibold);
         base.set(italic, style.italic orelse false);
         base.set(mono, style.paragraph.mono != 0);
         base.set(underline, style.decoration.underline());

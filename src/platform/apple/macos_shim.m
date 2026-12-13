@@ -2754,13 +2754,13 @@ void macos_view_set_input_max_length(NshMacSurface* surface, uint32_t node_id, u
     v.maxLength = max_length;
 }
 
-void macos_view_set_input_style(NshMacSurface* surface, uint32_t node_id, float r, float g, float b, float a, float font_size, bool bold, bool mono, uint32_t family, float top, float right, float bottom, float left) {
+void macos_view_set_input_style(NshMacSurface* surface, uint32_t node_id, float r, float g, float b, float a, float font_size, bool bold, bool semibold, bool mono, uint32_t family, float top, float right, float bottom, float left) {
     if (!surface) return;
     NshHostView* v = surface->views[@(node_id)];
     if (!v || !v.textField) return;
     v.textField.textColor = [NSColor colorWithSRGBRed:r green:g blue:b alpha:a];
     if (font_size > 0.0f) {
-        CGFloat weight = bold ? NSFontWeightBold : NSFontWeightRegular;
+        CGFloat weight = semibold ? NSFontWeightSemibold : bold ? NSFontWeightBold : NSFontWeightRegular;
         NSFont *named = family ? CFBridgingRelease(nsh_copy_family_font(family,font_size,bold)) : nil;
         v.textField.font = named ?: mono ? [NSFont monospacedSystemFontOfSize:font_size weight:weight] :
             [NSFont systemFontOfSize:font_size weight:weight];

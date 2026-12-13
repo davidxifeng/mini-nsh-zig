@@ -2330,7 +2330,7 @@ pub const Core = struct {
             h0.update(std.mem.asBytes(&paragraph.tracking));
             h0.update(std.mem.asBytes(&paragraph.indent));
             h0.update(std.mem.asBytes(&paragraph.features));
-            h0.update(&.{ paragraph.mono, @backingInt(paragraph.overflow), paragraph.variant, paragraph.italic, @backingInt(paragraph.writing) });
+            h0.update(&.{ paragraph.mono, @backingInt(paragraph.overflow), paragraph.variant, paragraph.italic, @intFromBool(paragraph.semibold), @backingInt(paragraph.writing) });
         }
         h0.update(std.mem.asBytes(&fs_bits));
         h0.update(&.{ bold_byte, has_mw });
@@ -4489,6 +4489,7 @@ pub const Core = struct {
                     .text_color = color,
                     .font_size = node.style.font_size * self.fontMultiplier(node),
                     .bold = node.style.font_bold,
+                    .semibold = node.style.paragraph.semibold,
                     .mono = node.style.paragraph.mono != 0,
                     .family = node.style.paragraph.family,
                     .padding = if (node.style.percent_padding == 0) node.style.contentInsets() else node.last_percent_insets,
@@ -4902,7 +4903,7 @@ pub const Core = struct {
         }
         if (node.tag == .input) {
             if (!old_style.text_color.eql(merged.text_color) or old_style.font_size != merged.font_size or
-                old_style.font_bold != merged.font_bold or old_style.paragraph.mono != merged.paragraph.mono or old_style.paragraph.family != merged.paragraph.family or
+                old_style.font_bold != merged.font_bold or old_style.paragraph.semibold != merged.paragraph.semibold or old_style.paragraph.mono != merged.paragraph.mono or old_style.paragraph.family != merged.paragraph.family or
                 old_style.percent_padding != merged.percent_padding or !old_style.contentInsets().eql(merged.contentInsets()))
             {
                 node.input_style_dirty = true;

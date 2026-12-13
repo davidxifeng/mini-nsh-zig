@@ -1,4 +1,8 @@
 #import "apple_text.h"
+#import <TargetConditionals.h>
+#if TARGET_OS_OSX
+#import <AppKit/NSFont.h>
+#endif
 #import "font_names.h"
 #import <CoreFoundation/CoreFoundation.h>
 #import <CoreGraphics/CoreGraphics.h>
@@ -53,7 +57,7 @@ static CTFontRef copy_cached_font(float font_size, uint8_t bold, uint32_t family
     uint32_t revision = family ? nsh_font_revision() : 0;
     uint32_t size_bits = 0;
     memcpy(&size_bits, &font_size, sizeof(size_bits));
-    uint8_t b = bold; // bit 0 is weight, bit 1 selects the monospace face, bit 2 italic
+    uint8_t b = bold; // bit 0 is weight, bit 1 selects the monospace face, bit 2 italic, bit 3 semibold
 
     pthread_mutex_lock(&g_font_cache_mu);
     for (size_t i = 0; i < FONT_CACHE_CAP; i++) {
@@ -67,6 +71,13 @@ static CTFontRef copy_cached_font(float font_size, uint8_t bold, uint32_t family
         }
     }
     CTFontRef created = family ? nsh_copy_family_font(family,font_size,b & 1) : NULL;
+#if TARGET_OS_OSX
+    if (!created && (b & 8)) {
+        NSFont *f = b & 2 ? [NSFont monospacedSystemFontOfSize:font_size weight:NSFontWeightSemibold] :
+            [NSFont systemFontOfSize:font_size weight:NSFontWeightSemibold];
+        created = (__bridge_retained CTFontRef)f;
+    }
+#endif
     if (!created) created = (b & 2) ? CTFontCreateWithName((b & 1) ? CFSTR("Menlo-Bold") : CFSTR("Menlo"), font_size, NULL)
         : CTFontCreateUIFontForLanguage(
         (b & 1) ? kCTFontUIFontEmphasizedSystem : kCTFontUIFontSystem,

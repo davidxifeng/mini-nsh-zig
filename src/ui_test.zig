@@ -1426,7 +1426,7 @@ pub const Plan = struct {
                         if (text.tag != .text or args.next() != null) return error.InvalidStyleCheck;
                         if (text.text_runs.len > 0) {
                             try checkRun(eng.core.fontMultiplier(text), text, text.text_runs[0], name, expected);
-                        } else if (!std.mem.eql(u8, if (text.style.font_bold) "700" else "400", expected)) return error.StyleMismatch;
+                        } else if (!std.mem.eql(u8, if (text.style.paragraph.semibold) "600" else if (text.style.font_bold) "700" else "400", expected)) return error.StyleMismatch;
                         continue;
                     }
                     if (std.mem.eql(u8, name, "userSelect")) {
@@ -2615,7 +2615,7 @@ fn checkRun(multiplier: f32, text: anytype, run: ops.TextRun, name: []const u8, 
         return;
     }
     const result: []const u8 = if (eq(u8, name, "fontWeight"))
-        (if (f & 512 != 0) "600" else if (f & 1 != 0 or (f & 256 == 0 and text.style.font_bold)) "700" else "400")
+        (if (f & 512 != 0 or (f & 257 == 0 and text.style.paragraph.semibold)) "600" else if (f & 1 != 0 or (f & 256 == 0 and text.style.font_bold)) "700" else "400")
     else if (eq(u8, name, "fontStyle")) (if (f & 2 != 0) "italic" else "normal") else return error.InvalidStyleCheck;
     if (!eq(u8, result, value)) return error.StyleMismatch;
 }

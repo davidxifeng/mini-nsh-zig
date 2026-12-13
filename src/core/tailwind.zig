@@ -912,9 +912,11 @@ fn applyBaseToken(resolver: Resolver, out: *ParsedClasses, tok: []const u8) void
         if (step.leading) |line| out.style.paragraph.line_height = line;
     } else if (std.mem.eql(u8, tok, "font-bold") or std.mem.eql(u8, tok, "font-semibold")) {
         out.style.font_bold = true;
+        out.style.paragraph.semibold = std.mem.eql(u8, tok, "font-semibold");
         out.has_font_bold = true;
     } else if (std.mem.eql(u8, tok, "font-normal") or std.mem.eql(u8, tok, "font-medium")) {
         out.style.font_bold = false;
+        out.style.paragraph.semibold = false;
         out.has_font_bold = true;
     }
     // Colors

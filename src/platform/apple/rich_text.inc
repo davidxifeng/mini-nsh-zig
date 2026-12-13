@@ -74,7 +74,7 @@ static NSAttributedString *rich_string(const char *bytes, size_t len, const NshT
         if (end <= start) continue;
         uint32_t flags = run->flags;
         CGFloat pt = run->size > 0 ? run->size : size;
-        CGFloat weight = flags & NSH_SEMIBOLD ? NSFontWeightSemibold : ((bold && !(flags & NSH_RESOLVED)) || (flags & NSH_BOLD)) ? NSFontWeightBold : NSFontWeightRegular;
+        CGFloat weight = (flags & NSH_SEMIBOLD || (!(flags & (NSH_RESOLVED|NSH_BOLD)) && paragraph->semibold)) ? NSFontWeightSemibold : ((bold && !(flags & NSH_RESOLVED)) || (flags & NSH_BOLD)) ? NSFontWeightBold : NSFontWeightRegular;
         NSFont *font = flags & NSH_MONO ? [NSFont monospacedSystemFontOfSize:pt weight:weight]
                                         : [NSFont systemFontOfSize:pt weight:weight];
         uint32_t family = run->family ? run->family : (flags & NSH_RESOLVED ? 0 : paragraph->family);

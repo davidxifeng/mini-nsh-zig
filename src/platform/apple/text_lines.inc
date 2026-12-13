@@ -23,7 +23,7 @@ static AppleTextSize layout_lines(const char *bytes, size_t len, float pt, uint8
                                   CGFloat width, CGFloat height, const NshParagraph *p,
                                   CGColorRef color, CFMutableArrayRef lines) {
     if (!len) return (AppleTextSize){0, p->line_height > 0 ? p->line_height : ceilf(pt*1.25f)};
-    CFAttributedStringRef text = create_attr_string(bytes, len, pt, bold | (p->mono ? 2 : 0) | (p->italic ? 4 : 0), color, p);
+    CFAttributedStringRef text = create_attr_string(bytes, len, pt, bold | (p->mono ? 2 : 0) | (p->italic ? 4 : 0) | (p->semibold ? 8 : 0), color, p);
     CFIndex length = CFAttributedStringGetLength(text);
     bool kerned = p->tracking || (p->features && nsh_font_no_kern(p->features));
     if (kerned || p->writing) {

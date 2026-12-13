@@ -610,7 +610,7 @@ declare module "nsh" {
     color?: Color;
     textIndent?: number | `${number}em`;
     fontSize?: number;
-    fontWeight?: "normal" | "bold" | `${number}`;
+    fontWeight?: "normal" | "bold" | `${number}` | number;
     hoverBg?: Color;
     activeBg?: Color;
     hoverStyle?: StyleProp<StateStyle>;

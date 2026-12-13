@@ -461,3 +461,7 @@ PlotAppearScope stores completed generations in its owner. Replacing the scope I
 ### Squarified layout
 
 The plot/treemap/layout.rs strip algorithm runs on a borrowed, aligned buffer of sibling weights and bounds, with no per-tile VM crossing or allocation in the Zig pass. The last strip and last tile use their parent's boundary. Unit tests check both orientations, the sample's non-default aspect ratio, shared edges and large finite inputs whose unscaled sum overflows.
+
+### Semibold text
+
+The chart value label exposed a shared font mismatch. nsh-core element/style.rs and tailwind/tests.rs distinguish 600 from 700. Keep that distinction through style overlays, inline runs, metric keys, system font lookup and macOS input styling. TextBaseline.tsx checks class, numeric and dynamically overridden weights, including the native attributed string. The 199-case gate passed through both loaders. Named-family fallback still requests a bold trait. Other weights outside regular, semibold and bold remain a typography gap.

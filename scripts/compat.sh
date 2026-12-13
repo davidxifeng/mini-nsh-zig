@@ -330,7 +330,11 @@ run_case tests/compat/InlineBoxes.tsx --expect-frame 'chip 17~2 20~2 20 16' \
   --click '50 30' --expect-text 'Count 2'
 run_case tests/compat/TextBaseline.tsx --editor 'line {"span":{"at":1,"baselineShift":5}}' \
   --editor 'line {"span":{"at":2,"baselineShift":0}}' --editor 'line {"span":{"at":3,"baselineShift":-2}}' \
-  --editor 'line {"span":{"at":4,"baselineShift":-3}}' --press-id reset --editor 'line {"span":{"at":2,"baselineShift":5}}'
+  --editor 'line {"span":{"at":4,"baselineShift":-3}}' --expect-style 'plain fontWeight 600' \
+  --expect-style 'span:"Soft" fontWeight 600' --expect-style 'span:"Heavy" fontWeight 700' \
+  --editor 'weights {"span":{"at":1,"fontWeight":600}}' --press-id reset --expect-style 'plain fontWeight 700' \
+  --expect-style 'span:"Soft" fontWeight 400' --editor 'weights {"span":{"at":1,"fontWeight":400}}' \
+  --editor 'line {"span":{"at":2,"baselineShift":5}}'
 run_case tests/compat/TextDirection.tsx --expect-style 'logical textAlign left' --expect-text 'left aligned' \
   --expect-style 'fixed writingDirection rtl' --editor 'mixed {"span":{"at":1,"alignment":"right"}}' \
   --press-id flip --expect-style 'logical textAlign right' --expect-text 'right aligned' \

@@ -1609,13 +1609,15 @@ static void parse_style_obj(JSContext* ctx, JSValue obj, NshJsStyle* st) {
     if (read_f32_prop(ctx, obj, "fontSize", &st->font_size)) st->has_font_size = 1;
     {
         JSValue v = JS_GetPropertyStr(ctx, obj, "fontWeight");
-        if (JS_IsString(v)) {
+        if (JS_IsString(v) || JS_IsNumber(v)) {
             const char* s = JS_ToCString(ctx, v);
             if (s) {
                 st->has_font_bold = 1;
                 char *end;
                 long weight = strtol(s, &end, 10);
                 st->font_bold = strcmp(s, "bold") == 0 || (!*end && weight >= 600);
+                st->paragraph.semibold = !*end && weight >= 600 && weight < 700;
+                st->paragraph_mask |= 1u << 14;
                 JS_FreeCString(ctx, s);
             }
         }

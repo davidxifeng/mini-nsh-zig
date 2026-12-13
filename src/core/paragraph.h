@@ -32,7 +32,7 @@ typedef struct {
     float indent;
     uint16_t features;
     uint8_t variant, italic, writing;
-    bool layout_rtl;
+    bool layout_rtl, semibold;
     NshInlinePass *boxes;
 } NshParagraph;
 enum { NSH_NATURAL, NSH_LEFT, NSH_CENTER, NSH_RIGHT, NSH_JUSTIFY, NSH_START, NSH_END };
