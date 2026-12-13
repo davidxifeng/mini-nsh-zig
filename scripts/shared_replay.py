@@ -32,7 +32,13 @@ MENU_POPOVER = ("nsh-base/src/menu.rs::as_sheet uses cascading popovers on macOS
                 "The popup fits its longest item, with no sheet backdrop or back row.")
 COMPACT_SPLIT = ("nsh-base/src/split_view.rs::dock_columns uses compact_column below 600 points on macOS. "
                  "At 390 points all shows just the sidebar and detailOnly shows just the detail.")
+HOVER_CARD = ("nsh-base/src/hover_card.rs::HoverCard on desktop tracks the trigger and card, "
+              "with 600 ms open and 300 ms close delays. Pressing the trigger belongs to the app.")
 PLATFORM_ASSERTIONS = {
+    "base/base-hover-card": {
+        "expect Log: card true triggerPress": ("expect Log: card true hover", HOVER_CARD),
+        "expect Log: card false triggerPress": ("expect Log: card false hover", HOVER_CARD),
+    },
     "base/base-split-view": {
         "expect Detail column": ("absent Detail column", COMPACT_SPLIT),
     },
@@ -201,6 +207,22 @@ def consumers(root, index):
 
 def desktop_actions(case):
     """Keep the source inventory and counts independent of extra macOS interactions."""
+    if case["id"] == "base/base-hover-card":
+        steps = []
+        changes = 0
+        for s in case["steps"]:
+            if s["text"] != "tap id:mention":
+                steps.append(s)
+                continue
+            opening = changes != 1
+            action = "Enter" if opening else "Leave"
+            steps.append(dict(s, macos="event parent:id:mention onMouse" + action, platform_reason=HOVER_CARD))
+            steps.append(dict(line=s["line"], text="wait 600" if opening else "wait 300",
+                              desktop_only=True, platform_reason=HOVER_CARD))
+            changes += 1
+        if changes != 4:
+            raise ValueError("review desktop hover navigation")
+        return dict(case, steps=steps)
     if case["id"] == "base/base-split-view":
         steps = case["steps"].copy()
         if steps[-2]["text"] != "tap id:detail-only" or steps[-1]["text"] != "expect Visibility detailOnly reported none":

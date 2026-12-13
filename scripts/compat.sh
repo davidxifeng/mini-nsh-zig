@@ -1043,6 +1043,16 @@ run_case tests/compat/Overlay.tsx --viewport 200x150 --expect-text 'rejected 4' 
   --press-id edge --expect-frame 'outer 160 134 40 16' --press-id inset \
   --expect-frame 'outer 144 118 40 16' --expect-frame 'own 2 2 40 16' \
   --key escape --expect-no-id outer
+run_case tests/compat/HoverCard.tsx --press-id who --expect-text 'History!.' --expect-absent Preview \
+  --hover 'parent:who enter' --advance-ms 599 --expect-absent Preview --hover 'parent:who leave' \
+  --advance-ms 600 --expect-absent Preview --hover 'parent:who enter' --advance-ms 600 --expect-text Preview \
+  --hover 'parent:who leave' --advance-ms 299 --hover 'parent:inside enter' --advance-ms 400 \
+  --press-id inside --expect-text 'History!hover+?.' --hover 'parent:inside leave' --advance-ms 300 \
+  --expect-absent Preview --expect-text 'History!hover+?hover-*.' \
+  --hover 'parent:who enter' --advance-ms 600 --key escape --expect-text 'History!hover+?hover-*hover+cancel-*.' \
+  --hover 'parent:who leave' --hover 'parent:who enter' --press-id remove --advance-ms 700 --expect-absent Preview \
+  --hover 'parent:pin enter' --advance-ms 2000 --expect-absent Manual --press-id pin --expect-text Manual \
+  --hover 'parent:pin leave' --advance-ms 2000 --expect-text Manual --press-id pin --expect-absent Manual
 run_case tests/compat/Tooltip.tsx --viewport 400x400 \
   --hover "a enter" --advance-ms 499 --expect-absent First --advance-ms 1 --expect-text First \
   --expect-frame "bubble 0 0 80 24" --expect-text "Historyhover+" --hover "a leave" --expect-absent First \

@@ -957,6 +957,56 @@ export function __tooltip(host,read,control) {
 
 // The trigger stays in normal flow. Only the positioned branch is
 // recreated when opened. Geometry follows the anchor in Core.
+// A desktop card has a single outstanding deadline. The trigger keeps
+// its own press, focus, tooltip and mouse listeners on the inner view.
+export function HoverCard(props) {
+  const owner = createView(), trigger = element("slot");
+  const state = popupState(props);
+  let timer, overTrigger = false, overCard = false;
+  function stop() {
+    if (timer!==undefined) clearTimeout(timer);
+    timer = undefined;
+  }
+  function schedule(next) {
+    stop();
+    if (state.open()===next) return;
+    const delay = next ? (props.openDelay??600) : (props.closeDelay??300);
+    if (delay>2147483647) return;
+    function fire() {
+      timer = undefined;
+      if (next || (!overTrigger && !overCard)) state.request(next,"hover");
+    }
+    if (delay>0) timer = setTimeout(fire,delay);
+    else fire();
+  }
+  cleanup(stop);
+  state.beforeClose = stop;
+  prop(trigger,"__hint",action => {
+    if (action==="enter") {
+      overTrigger = true;
+      schedule(true);
+    } else if (action==="leave") {
+      overTrigger = false;
+      if (!overCard) schedule(false);
+    }
+  });
+  content(trigger,props.trigger);
+  insert(owner,trigger);
+  return mountAnchored(owner,trigger,props,state,false,null,box => {
+    cleanup(()=>{overCard=false;});
+    prop(box,"__hint",action => {
+      if (action==="enter") {
+        overCard = true;
+        if (state.open()) stop();
+      } else if (action==="leave") {
+        overCard = false;
+        if (!overTrigger) schedule(false);
+      }
+    });
+    content(box,bars.Provider({value:null,get children(){return props.children;}}));
+  });
+}
+
 export function Popover(props) { return anchored(props,false); }
 export function Menu(props) { return anchored(props,true); }
 export function MenuButton(props) {

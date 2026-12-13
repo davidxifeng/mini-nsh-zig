@@ -28,6 +28,7 @@ base/base-dock-tab-scroll
 base/base-dock-toolbar
 base/base-host-accessibility
 base/base-host-props
+base/base-hover-card
 base/base-link
 base/base-menu-button
 base/base-menu-checked

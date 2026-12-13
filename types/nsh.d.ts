@@ -2464,6 +2464,10 @@ declare module "nsh/base" {
     closeOnPressOutside?: boolean;
     onPosition?: (event: {placement: Placement; bounds: import("nsh").Measurement["bounds"]; available: import("nsh").Size}) => void;
   }
+  export interface HoverCardProps extends Omit<PopoverProps,"anchor"|"testID"|"closeOnEscape"|"closeOnPressOutside"|"onCancel"> {
+    openDelay?:number; closeDelay?:number;
+  }
+  export function HoverCard(props:HoverCardProps): JSX.Element;
   export function Popover(props: PopoverProps): JSX.Element;
   interface OptionParts {
     listClass?: string;

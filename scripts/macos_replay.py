@@ -154,8 +154,8 @@ def translate(step):
     if op == "expect" and value:
         # A trailing onScroll delivery can intentionally take several seconds.
         return "--await-shown", "5000 " + value
-    if op == "event" and (hover := re.fullmatch(r"id:(\S+) onMouse(Enter|Leave)", value)):
-        return "--hover", hover[1] + " " + hover[2].lower()
+    if op == "event" and (hover := re.fullmatch(r"((?:parent:)*)id:(\S+) onMouse(Enter|Leave)", value)):
+        return "--hover", hover[1] + hover[2] + " " + hover[3].lower()
     if op in ("event", "listens", "state"):
         return view_action(step, op, value)
     if op == "tap" and value.startswith("span:") and value[5:]:
