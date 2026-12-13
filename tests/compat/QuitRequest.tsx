@@ -6,6 +6,8 @@ const record = (name:string) => events.update(value => value+" "+name);
 const off = Application.on("quitRequest", () => record("ask"));
 Application.on("quit", () => record("quit"));
 const options: QuitRequestOptions = {mainWindowClose:true,system:true};
+// Exercise the legacy close-to-quit route explicitly on macOS.
+Application.setQuitMode("lastWindowClosed");
 Application.setQuitRequestOptions(options);
 mount(() => <Window id="home" activate={false} onClosePress={() => record("guard")}>
   <View>

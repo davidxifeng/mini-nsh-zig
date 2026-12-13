@@ -9,6 +9,7 @@ typedef NS_ENUM(NSUInteger, NshQuitRequest) { NshQuitNone, NshQuitUser, NshQuitS
 @property(nonatomic,weak) id<NSApplicationDelegate> originalDelegate;
 @property(nonatomic,strong) NSMutableSet<NSString *> *listeners;
 @property(nonatomic,copy) NSString *mode;
+@property(nonatomic) BOOL modeSelected;
 @property(nonatomic) BOOL offscreen, closed, quitting, finished, hidden, mainClosed;
 - (void)lastClosed;
 @property(nonatomic) NSUInteger sent, closeSerial, pendingClose;
@@ -188,7 +189,12 @@ static void shell_press_close(NshShell *shell, NSString *reason) {
         _askSystem = [cmd[@"system"] isEqual:@YES];
     } else if ([op isEqual:@"cancelQuitRequest"]) {
         [self cancelQuitRequest];
+    } else if ([op isEqual:@"declareMain"]) {
+        // A plain implicit root quits on close. An explicit window follows
+        // macOS unless the manifest or Application already selected a mode.
+        if (!_modeSelected) _mode = @"platform";
     } else if ([op isEqual:@"quitMode"] && [cmd[@"mode"] isKindOfClass:NSString.class]) {
+        _modeSelected = YES;
         _mode = [cmd[@"mode"] copy];
     } else if ([op isEqual:@"quit"]) [self quit];
     else if ([op isEqual:@"finishQuit"]) [self finish];

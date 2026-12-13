@@ -24,6 +24,7 @@ pub const Store = struct {
     host_rules: ?[]const u8 = null,
     theme: ?[]const u8 = null,
     appearance: ?[]const u8 = null,
+    quit_mode: ?@import("desktop.zig").QuitMode = null,
     files: std.StringHashMapUnmanaged(Asset) = .empty,
 
     pub fn init(alloc: Allocator, bytes: []const u8) !*Store {
@@ -61,6 +62,12 @@ pub const Store = struct {
                     std.mem.indexOfScalar(u8, key, 0) != null or std.mem.indexOfScalar(u8, target, 0) != null)
                     return error.InvalidArchive;
                 try store.aliases.put(alloc, key, target);
+                rest = rest[n + len ..];
+                continue;
+            }
+            if (std.mem.eql(u8, name, "nsh:quitMode")) {
+                if (store.quit_mode != null) return error.InvalidArchive;
+                store.quit_mode = std.meta.stringToEnum(@import("desktop.zig").QuitMode, rest[n..][0..len]) orelse return error.InvalidArchive;
                 rest = rest[n + len ..];
                 continue;
             }

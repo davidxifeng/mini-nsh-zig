@@ -3,6 +3,23 @@
 const std = @import("std");
 const Bytes = []const u8;
 
+// Launch policy is independent of capabilities.application. In particular
+// an explicitly configured platform mode also retains a plain macOS root.
+pub const QuitMode = enum {
+    platform,
+    lastWindowClosed,
+    explicit,
+
+    pub fn fromApplication(value: std.json.Value) !?QuitMode {
+        if (value != .object) return error.InvalidApplication;
+        if (value.object.count() == 0) return null;
+        if (value.object.count() != 1) return error.InvalidApplication;
+        const mode = value.object.get("quitMode") orelse return error.InvalidApplication;
+        if (mode != .string) return error.InvalidQuitMode;
+        return std.meta.stringToEnum(QuitMode, mode.string) orelse error.InvalidQuitMode;
+    }
+};
+
 pub const Op = enum(u8) { write_text, write_item, read_text, has_text, read_files, open_url, write_image, has_image, read_image, pick_files, pick_images, alert, app_menu, popup_menu, menu_role, shell, register_shortcut, dismiss_keyboard, announce, module_op, close_alert, menu_locale, pick_save_path, open_path, reveal_path, move_to_trash, login_status, login_set, tray };
 pub const Request = struct {
     id: u64,

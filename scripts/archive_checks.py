@@ -9,7 +9,8 @@ import tempfile
 def verify_archive(root, data):
     manifest = root / "nsh.json"
     config = json.loads(manifest.read_text()) if manifest.exists() else {}
-    if "capabilities" in config and data[:5] != b"NSHB\x03":
+    quit_mode = config.get("application", {}).get("quitMode")
+    if ("capabilities" in config or quit_mode is not None) and data[:5] != b"NSHB\x03":
         raise AssertionError("missing capability table")
     if data[:5] == b"NSHB\x03":
         offset = 12 + struct.unpack_from("<I", data, 8)[0]
@@ -51,6 +52,11 @@ def verify_archive(root, data):
                     raise AssertionError(f"{url} expected {expected!r}, found {actual!r}")
                 offset += size
                 continue
+            if url == "nsh:quitMode":
+                assert quit_mode is not None and data[offset:offset+size] == quit_mode.encode()
+                quit_mode = None
+                offset += size
+                continue
             if url == "nsh:desktop":
                 raise AssertionError("unexpected or duplicate nsh:desktop")
             if url == "nsh:host":
@@ -70,6 +76,7 @@ def verify_archive(root, data):
         expected = {"asset:/" + str(p.relative_to(root)) for p in (root / "assets").rglob("*") if p.is_file()}
         if permissions:
             raise AssertionError(f"missing permissions {list(permissions)}")
+        assert quit_mode is None, "missing application quit mode"
         assert seen == expected, seen ^ expected
         print(f"checked {len(seen)} bundled assets", flush=True)
 
@@ -83,7 +90,7 @@ def check_application_grants(binary):
         manifest = root / "nsh.json"
         for caps in (None, {}, {"application": False}, {"application": True}):
             # Appearance forces the resource table even for standalone apps.
-            config = {"appearance": "light"}
+            config = {"appearance": "light", "application": {"quitMode": "explicit"}}
             if caps is not None:
                 config["capabilities"] = caps
             manifest.write_text(json.dumps(config))
@@ -92,9 +99,13 @@ def check_application_grants(binary):
             if not data.startswith(b"NSHB\x03"):
                 raise AssertionError("test requires an NSHB v3 resource table")
             verify_archive(root, data)
+            subprocess.run([binary, "--headless", "--bytecode", archive,
+                            "--desktop-event", '{"event":"closePress"}',
+                            "--expect-desktop", '{"quitMode":"explicit","hidden":true,"quit":false}'],
+                           check=True, timeout=30)
 
         # A valid archive granting more than the manifest permits must fail.
-        manifest.write_text(json.dumps({"appearance": "light", "capabilities": {"application": False}}))
+        manifest.write_text(json.dumps({**config, "capabilities": {"application": False}}))
         try:
             verify_archive(root, data)
         except AssertionError as error:

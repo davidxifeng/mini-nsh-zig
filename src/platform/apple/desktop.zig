@@ -150,6 +150,17 @@ pub const Service = struct {
             self.closePresentation();
             if (self.picker) |picker| macos_picker_cancel(picker);
         }
+        // Install the host's mode once per published generation, even if
+        // this VM never imports nsh/desktop. Later JS commands take priority.
+        if (self.shell == null) {
+            if (self.surface) |surface| if (batch.assets) |assets| if (assets.quit_mode) |mode| {
+                const ctx = Context{ .engine = engine, .generation = batch.generation, .id = 0 };
+                const launch: []const u8 = switch (mode) {
+                    inline else => |m| "{\"op\":\"quitMode\",\"mode\":\"" ++ @tagName(m) ++ "\"}",
+                };
+                macos_shell_command(&self.shell, surface, launch.ptr, launch.len, &ctx, Context.reply, batch);
+            };
+        }
         for (batch.commands) |cmd| {
             var ctx = Context{ .engine = engine, .generation = batch.generation, .id = cmd.id };
             if (cmd.op == .dismiss_keyboard or cmd.op == .announce) {

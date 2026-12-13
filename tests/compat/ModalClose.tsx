@@ -3,6 +3,8 @@ import { Application, Window } from "nsh/desktop";
 
 const events = signal("ready");
 const record = (name:string) => events.update(value => value+" "+name);
+// Exercise the legacy close-to-quit route explicitly on macOS.
+Application.setQuitMode("lastWindowClosed");
 Application.setQuitRequestOptions({mainWindowClose:true});
 Application.on("quitRequest", () => record("ask"));
 mount(() => <Window id="home" activate={false}>

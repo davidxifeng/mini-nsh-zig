@@ -162,11 +162,16 @@ const Graph = struct {
         const Manifest = struct {
             theme: ?std.json.Value = null,
             capabilities: ?struct { application: bool = false, windows: ?std.json.Value = null, clipboard: bool = false, picker: bool = false, openUrl: ?std.json.Value = null, process: ?@import("../core/process.zig").Rules = null, fs: ?@import("../core/file_access.zig").Rules = null, network: ?std.json.Value = null, homeDir: bool = false, audio: bool = false, host: ?std.json.Value = null } = null,
+            application: std.json.Value = .{ .object = .empty },
             appearance: ?theme.Scheme = null,
             dependencies: ?std.json.Value = null,
         };
         const config = try std.json.parseFromSliceLeaky(Manifest, self.arena, raw, .{ .ignore_unknown_fields = true });
         self.dependencies = config.dependencies;
+        if (try @import("../core/desktop.zig").QuitMode.fromApplication(config.application)) |mode| {
+            try self.files.put(self.arena, "nsh:quitMode", @tagName(mode));
+            self.asset_bytes += 8 + "nsh:quitMode".len + @tagName(mode).len;
+        }
         if (config.capabilities) |caps| {
             var rules = try @import("../core/desktop.zig").Rules.fromManifest(caps.clipboard, caps.picker, caps.openUrl, self.arena);
             rules.application = caps.application;

@@ -385,6 +385,7 @@ export function Window(props) {
   if (typeof props.id !== "string" || !props.id) throw new TypeError("Window requires an id");
   id = props.id;
   declared = true;
+  shell("declareMain");
   let first = true;
   effect(() => {
     const patch = {title: props.title, titleBar: props.titleBar, minSize: props.minSize};
