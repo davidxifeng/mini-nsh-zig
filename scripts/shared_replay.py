@@ -27,6 +27,13 @@ EXCLUSIONS = {
 # upstream implementation can justify a macOS-specific assertion.
 DROPDOWN = "nsh-base/src/popup.rs::dropdown presents an anchored desktop list and handles an outside press"
 PLATFORM_ASSERTIONS = {
+    "base/base-combobox-parts": {
+        "style below:parent:scroll:label:Apple backgroundColor #000000ff": (
+            "prop parent:scroll:label:Apple placement bottom", DROPDOWN),
+        "style below:parent:scroll:label:Apple opacity 0.5": (
+            "prop parent:scroll:label:Apple align start", DROPDOWN),
+        "expect Open: false backdropPress": ("expect Open: false pressOutside", DROPDOWN),
+    },
     "base/base-select": {
         "style below:parent:scroll:label:Apple backgroundColor #000000ff": (
             "prop parent:scroll:label:Apple placement bottom", DROPDOWN),
@@ -135,11 +142,12 @@ def consumers(root, index):
 
 def desktop_actions(case):
     """Keep the source inventory and counts independent of extra macOS interactions."""
-    if case["id"] == "base/base-select":
+    if case["id"] in ("base/base-select", "base/base-combobox-parts"):
         steps = [dict(s) for s in case["steps"]]
         outside = [s for s in steps if s["text"].startswith("tap below:parent:scroll:label:")]
-        if [s["text"].split(":")[-1] for s in outside] != ["Cherry", "Apple", "Apple"]:
-            raise ValueError("review select outside presses")
+        expected = ["Cherry", "Apple", "Apple"] if case["id"] == "base/base-select" else ["Apple"]
+        if [s["text"].split(":")[-1] for s in outside] != expected:
+            raise ValueError("review dropdown outside presses")
         for s in outside:
             s.update(macos="event " + s["text"].removeprefix("tap below:") + " onPressOutside", platform_reason=DROPDOWN)
         return dict(case, steps=steps)

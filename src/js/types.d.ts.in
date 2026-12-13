@@ -1903,6 +1903,7 @@ declare module "nsh/base" {
   export interface SelectEntry extends SelectItem { index: number; disabled: boolean }
   export interface SelectGroup { title: string }
   export interface SelectProps extends OptionParts, MenuProps {
+    accessibilityDescribedBy?:ViewProps["accessibilityDescribedBy"];
     items?: readonly SelectItem[];
     value?: string | null;
     defaultValue?: string;
@@ -1920,6 +1921,28 @@ declare module "nsh/base" {
     onChange?: (e: {value: string | null}) => void;
   }
   export function Select(props: SelectProps): JSX.Element;
+  export interface ComboboxRef extends NodeRef { focus():void }
+  export interface ComboboxProps extends Omit<SelectProps,"trigger" | "cover" | "onChange" | "value" |
+    "defaultValue" | "searchClass" | "searchStyle" | "searchable" | "searchAccessibilityLabel" |
+    "searchTestID" | "searchPlaceholder"> {
+    ref?:import("nsh").Ref<ComboboxRef>;
+    value?:readonly string[];
+    defaultValue?:readonly string[];
+    multiple?:boolean;
+    inputClass?:string;
+    inputStyle?:import("nsh").InputStyle;
+    inputTestID?:string;
+    autoFocus?:boolean;
+    footer?:JSX.Element;
+    footerStyle?:Style;
+    footerClass?:string;
+    prefix?:JSX.Element;
+    suffix?:JSX.Element;
+    triggerButton?:JSX.Element;
+    onChange?:(event:{value:string[]})=>void;
+    onConfirm?:(event:{value:string[]})=>void;
+  }
+  export function Combobox(props:ComboboxProps): JSX.Element;
   export interface CommandItem {
     id: string;
     label: string;

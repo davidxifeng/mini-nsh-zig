@@ -1332,6 +1332,14 @@ run_case tests/compat/ListAnchor.tsx --expect-text '0 starts 0 ends' --scroll-id
   --scroll-id 'messages 30' --scroll-id 'messages 10' --expect-text '1 starts 0 ends' \
   --scroll-id 'messages 500' --scroll-id 'messages 500' --expect-text '1 starts 1 ends' \
   --scroll-id 'messages 0' --expect-text '2 starts 1 ends'
+run_case tests/compat/Combobox.tsx --viewport 390x480 --press-id focus --expect-absent 'Item 0' \
+  --expect-accessibility 'box {"role":"AXComboBox","expanded":false,"label":"Catalog"}' \
+  --key down --expect-accessibility 'box {"expanded":true}' --expect-text 'Item 0' \
+  --key down --key enter --expect-text 'Confirmed 2 (1)' --expect-input 'box Item 2' \
+  --press-id check --expect-text 'idle/true/true' --blur-id box --press-id toggle --key end --expect-text 'Item 9999' \
+  --press-id check --expect-text 'mounted/true/true' --key enter --expect-text 'Confirmed 9999 (2)' \
+  --type-id 'box 8710' --expect-text 'Item 8710' --expect-absent 'Item 9999' \
+  --press-id remove --press-id check --expect-text 'idle/true/true' --press-id focus --key enter --expect-text 'Confirmed 9999 (2)'
 run_case tests/compat/Select.tsx --viewport 380x500 --expect-label "picker Choose" --expect-text "b/0" \
   --expect-prop 'picker accessibilityState.invalid true' --expect-prop 'picker accessibilityState busy=true expanded=false hasPopup=true' \
   --expect-accessibility 'picker {"role":"AXPopUpButton","value":"Berry","expanded":false}' \

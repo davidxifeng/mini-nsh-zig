@@ -7,6 +7,16 @@
 #pragma clang diagnostic ignored "-Wdeprecated-declarations"
 @implementation NshInputField
 + (Class)cellClass { return NshInputCell.class; }
+- (void)mouseDown:(NSEvent *)event {
+    [super mouseDown:event];
+    // A click opens the list. Merely focusing the editable field does not.
+    if (![self.superview isKindOfClass:NshHostView.class]) return;
+    NshHostView *host = (NshHostView *)self.superview;
+    NshMacSurface *surface = host.surfacePtr;
+    if (surface && !surface->offscreen && host.access.role == NshAxCombobox && host.listenPress &&
+        self.enabled && self.window.isKeyWindow && surface->on_press)
+        surface->on_press(surface->userdata,host.nodeId);
+}
 - (NSArray *)accessibilityAttributeNames {
     NSArray *names = [super accessibilityAttributeNames];
     return self.invalid ? [names arrayByAddingObject:@"AXInvalid"] : names;
@@ -81,6 +91,8 @@ static void ax_apply_value(NshHostView *v) {
     v.accessibilityMaxValue = value[@"max"];
     v.accessibilityValue = value[@"now"] ?: value[@"text"];
     v.accessibilityValueDescription = value[@"text"];
+    if (v.textField && v.access.role == NshAxCombobox)
+        v.textField.accessibilityValueDescription = value[@"text"];
 }
 
 // Variable-size values travel only when declared. Keep the action handler
@@ -168,6 +180,11 @@ static void apply_access(NshHostView *v,NshAccessibility access) {
     if (element != v) {
         if (v.textField) {
             NshInputField *field = (NshInputField *)v.textField;
+            if (access.role == NshAxCombobox || old.role == NshAxCombobox) {
+                field.accessibilityRole = access.role == NshAxCombobox ? NSAccessibilityComboBoxRole : NSAccessibilityTextFieldRole;
+                field.accessibilityExpanded = (access.state & NshAxExpanded) != 0;
+                field.accessibilityValueDescription = access.role == NshAxCombobox ? v.axValue[@"text"] : nil;
+            }
             BOOL invalid = (access.state & NshAxInvalid) != 0;
             if (field.invalid != invalid) {
                 field.invalid = invalid;

@@ -2558,6 +2558,17 @@ pub const Core = struct {
     }
 
     fn selectedCenter(self: *const Core, parent: *const Node) ?f32 {
+        if (parent.list_state) |list| {
+            // Recycled cells are independent layout roots. Their taffy
+            // origin is zero even when they are far down the document.
+            const top = parent.style.contentInsets().top;
+            for (list.cells.items) |cell| {
+                const i = cell.bound_index orelse continue;
+                const wrapper = self.getNode(cell.node_id) orelse continue;
+                if (self.selectedCenter(wrapper)) |y| return top + @as(f32, @floatCast(list.itemTop(i))) + y;
+            }
+            return null;
+        }
         for (parent.children.items) |id| {
             const child = self.getNode(id) orelse continue;
             if (child.style.display == .none or child.tag.isOverlay()) continue;
