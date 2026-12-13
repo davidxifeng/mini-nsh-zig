@@ -143,3 +143,81 @@ test "plot keeps both edges' extrema, endpoints and original traversal on a dens
         try std.testing.expectEqual(16, out.count);
     }
 }
+
+// Six arcs in clockwise traversal order. The first and last corners at
+// each radius are tangent to the radial edges. A pad removes a constant
+// width all the way from rim to hole, including on a narrow slice.
+pub const Pose = extern struct { start: f64, end: f64, inner: f64, outer: f64 };
+pub const Arc = [5]f32;
+pub const Outline = [6]Arc;
+
+fn arc(x: f64, y: f64, r: f64, a: f64, b: f64) Arc {
+    return .{ @floatCast(x), @floatCast(y), @floatCast(r), @floatCast(a), @floatCast(b) };
+}
+
+pub fn sector(p: Pose, pad: f64, corner: f64, out: *Outline) u8 {
+    const pi: f64 = std.math.pi;
+    const a = @min(p.start, p.end) - pi * 0.5;
+    const b = @max(p.start, p.end) - pi * 0.5;
+    const span = b - a;
+    const rim = p.outer;
+    const hole = @max(p.inner, 0);
+    const gap = rim * @sin(pad / 2);
+    const half = @sin(span / 2);
+    if (!(rim > 1e-6 and span > 1e-6) or (span < pi and rim * half <= gap)) return 0;
+    const rc = if (span >= pi * 2 - 1e-6) 0 else @max(0, @min(corner, (rim - hole) / 2, (rim - gap) / 2));
+    const r1 = if (span < pi) @min(rc, (rim * half - gap) / (1 + half)) else rc;
+    const d1 = rim - r1;
+    const off1 = @min(span / 2, std.math.asin(@min(1, (gap + r1) / d1)));
+    const meet = if (span < pi and gap > 0) gap / half else gap;
+    const r0 = if (hole <= @max(gap, meet)) 0 else if (span < pi) @min(rc, (hole * half - gap) / (1 - half)) else rc;
+    const d0 = @max(hole, meet, gap) + r0;
+    const off0 = if (d0 > 0) @min(span / 2, std.math.asin(@min(1, (gap + r0) / d0))) else 0;
+    const u = a + off1;
+    const v = @max(u, b - off1);
+    const w = b - off0;
+    const z = @min(w, a + off0);
+    out.* = .{
+        arc(@cos(u) * d1, @sin(u) * d1, r1, a - pi / 2, u),
+        arc(0, 0, rim, u, v),
+        arc(@cos(v) * d1, @sin(v) * d1, r1, v, b + pi / 2),
+        arc(@cos(w) * d0, @sin(w) * d0, r0, b + pi / 2, w + pi),
+        arc(0, 0, d0 - r0, w, z),
+        arc(@cos(z) * d0, @sin(z) * d0, r0, z + pi, a + pi * 1.5),
+    };
+    return if (r1 > 0 or r0 > 0) 6 else 2;
+}
+
+// Values shared by adjacent frames are constant arguments. The caller
+// binds only varying channels for the platform animator to interpolate.
+pub fn sampleSector(params: *const [10]f64, out: []Outline) u8 {
+    var count: u8 = 0;
+    for (out, 0..) |*sample, i| {
+        const t = if (out.len == 1) 1 else @as(f64, @floatFromInt(i)) / @as(f64, @floatFromInt(out.len - 1));
+        var values: [4]f64 = undefined;
+        for (&values, 0..) |*v, k| v.* = params[k] + (params[k + 4] - params[k]) * t;
+        const pose = Pose{ .start = values[0], .end = values[1], .inner = values[2], .outer = values[3] };
+        const n = sector(pose, params[8], params[9], sample);
+        if (n == 0) {
+            const angle = (pose.start + pose.end - std.math.pi) / 2;
+            const point = arc(@cos(angle) * pose.outer, @sin(angle) * pose.outer, 0, angle, angle);
+            const edge_arc = arc(0, 0, pose.outer, angle, angle);
+            sample.* = .{ point, edge_arc, point, point, edge_arc, point };
+        }
+        count = @max(count, n);
+    }
+    return count;
+}
+
+test "plot sector corners are tangent, gaps keep width and a sliver collapses" {
+    var out: Outline = undefined;
+    const pi: f64 = std.math.pi;
+    var p = Pose{ .start = 0, .end = pi / 2, .inner = 42, .outer = 48 };
+    try std.testing.expectEqual(6, sector(p, 0, 3, &out));
+    try std.testing.expectApproxEqAbs(@as(f32, 3), out[0][0], 0.0001);
+    try std.testing.expectApproxEqAbs(@as(f32, -44.89989), out[0][1], 0.0001);
+    try std.testing.expectEqual(2, sector(p, 0.2, 0, &out));
+    try std.testing.expectApproxEqAbs(out[1][2] * @cos(out[1][3]), out[4][2] * @cos(out[4][4]), 0.0001);
+    p.end = 0.1;
+    try std.testing.expectEqual(0, sector(p, 0.2, 2, &out));
+}

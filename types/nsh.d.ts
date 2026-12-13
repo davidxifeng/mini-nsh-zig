@@ -1682,6 +1682,19 @@ declare module "nsh/base/plot" {
     cornerRadii?:CornerRadii; stagger?:number; inactiveOpacity?:number;
   }
   export function Bar<D = any>(props:BarProps<D>):JSX.Element;
+  export interface ArcProps extends MarkProps {
+    startAngle?:number; endAngle?:number; innerRadius?:number|`${number}%`;
+    outerRadius?:number|`${number}%`; cornerRadius?:number;
+  }
+  export function Arc(props:ArcProps):JSX.Element;
+  export type RowClass<D = any> = string | ((row:D,index:number)=>string | undefined);
+  export interface PieProps<D = any> extends ArcProps {
+    value?:RowAccessor<D>; color?:RowText<D>; padAngle?:number;
+    sliceClass?:RowClass<D>; sliceStyle?:PaintStyle; hoverLift?:number; hoverDim?:number;
+    label?:RowText<D>; labelClass?:string; labelStyle?:Style; labelGap?:number;
+    labelLineClass?:RowClass<D>; labelLineStyle?:PaintStyle;
+  }
+  export function Pie<D = any>(props:PieProps<D>):JSX.Element;
 }
 
 declare module "nsh/base" {

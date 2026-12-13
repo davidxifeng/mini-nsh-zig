@@ -419,3 +419,7 @@ nsh-base/src/plot/line.rs (piece, reduce, trace_back) and area.rs reduce a serie
 ### Plot scales and Cartesian series
 
 The graph resolves nsh/base/plot only for importing projects. Its context owns mark registration and unregistration, model accessors and extents as in nsh-base/src/plot/{mod,series,bar,scale}.rs. Resizing recomputes projected geometry from cached columns. The x scale defaults to point unless bars run across. Grouped bands honor reversed order, maximum width and padding. Stacks are keyed by value axis and stack ID and accumulate from the first member's base. PlotSeries.tsx checks Canvas paths, native recorder paint, stacked and horizontal geometry and the number of accessor calls across layout and data changes. Hover, motion and other marks are separate checks.
+
+### Annular sectors and paint
+
+Plot Pie and Arc use nsh-base/src/plot/pie.rs (Edges, Outline and Update) as the reference. The Zig geometry computes the rim, hole and four tangent arcs, narrowing the corners and collapsing sectors when padding leaves no room. Each changing sector samples its pose at 64 intervals once per transition. Only changing channels reach the animator as interpolations. A superseding update reads back progress and drops replies tied to a disposed or obsolete pose. Shared base-plot-paint verifies marks' own accessors, ordinal colors, step and area paths, corner radii, arc direction and pad angles with the actual Canvas recording on each loader.

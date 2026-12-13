@@ -2,7 +2,7 @@
 // row accessors independent of the viewport, pointer and drawing schedule.
 import { context, computed, effect, untracked, signal, createView, cleanup, createText,
   createAnimatedValue, pixelRatio, keymap, reduceMotion, batch } from "nsh";
-import { plotCanvas, prop, bindProp, insert, flattenStyle, cond, each, plotColor } from "nsh:rt";
+import { plotCanvas, prop, bindProp, insert, flattenStyle, cond, each, plotColor, plotSector } from "nsh:rt";
 
 const plots=context(null), tau=2*Math.PI;
 const cover={position:"absolute",left:0,top:0,width:"100%",height:"100%"};
@@ -296,3 +296,143 @@ export function Bar(props) {
     }
   });
 }
+
+function radius(value,half) {
+  return typeof value==="string" && value.endsWith("%")?parseFloat(value)*half/100:Number(value);
+}
+function ring(props,s) {
+  const x=s.width/2,y=s.height/2,half=Math.min(x,y);
+  return {x,y,inner:radius(props.innerRadius??0,half),outer:radius(props.outerRadius??half,half)};
+}
+function sectors(p,props,rows,pie) {
+  const start=props.startAngle??0,end=props.endAngle??tau;
+  if (!pie) return {slices:[{start,end,i:0}]};
+  const values=column(rows,props.value??p.props.y),slices=[];
+  if (!values) return {slices};
+  let sum=0,angle=start;
+  for (const v of values) if (v>0) sum+=v;
+  for (let i=0;i<values.length;i++) {
+    if (!(values[i]>0)) continue;
+    const from=angle;
+    angle+=values[i]/sum*(end-start);
+    slices.push({start:from,end:angle,i});
+  }
+  return {slices,colors:colors(p,props,rows)};
+}
+function polarHit(mark,s,x,y) {
+  const {x:cx,y:cy,inner,outer}=ring(mark.props,s);
+  const d=Math.hypot(x-cx,y-cy);
+  if (d<inner || d>outer) return null;
+  const first=Math.min(mark.props.startAngle??0,mark.props.endAngle??tau);
+  const theta=first+((Math.atan2(y-cy,x-cx)+Math.PI/2-first)%tau+tau)%tau;
+  return s.data.get(mark)?.slices.find(v=>theta>=Math.min(v.start,v.end) && theta<Math.max(v.start,v.end))?.i??null;
+}
+const sectorTimes=Array.from({length:65},(_,i)=>i/64);
+function drawSector(ctx,r,from,to,props,lift,t) {
+  const data=new Float64Array([...from,...to,props.padAngle??0,props.cornerRadius??0]);
+  const frames=new Float32Array(t?65*30:30);
+  const count=plotSector(data.buffer,frames.buffer);
+  if (!count) return false;
+  function sample(offset,k=0) {
+    const first=frames[offset]+k;
+    if (t) {
+      for (let i=offset+30;i<frames.length;i+=30) {
+        if (frames[i]!==frames[offset]) {
+          const values=sectorTimes.map((_,j)=>frames[30*j+offset]+k);
+          return t.interpolate({inputRange:sectorTimes,outputRange:values});
+        }
+      }
+    }
+    return first;
+  }
+  // The lift extends the rim along its radius and carries its two
+  // tangent corners. A stationary argument stays a literal in Canvas.
+  ctx.beginPath();
+  for (const i of count===6?[0,1,2,3,4,5]:[1,4]) {
+    const j=5*i;
+    let x=sample(j,r.x),y=sample(j+1,r.y),radius=sample(j+2);
+    if (lift && i===1) radius=lift.add(radius);
+    if (lift && (i===0 || i===2)) {
+      const k=j+frames.length-30,dist=Math.hypot(frames[k],frames[k+1]);
+      if (dist) {
+        x=lift.mul(frames[k]/dist).add(x);
+        y=lift.mul(frames[k+1]/dist).add(y);
+      }
+    }
+    ctx.arc(x,y,radius,sample(j+3),sample(j+4),i===4);
+  }
+  ctx.closePath();
+  return true;
+}
+function partClass(spec,d,i) { return typeof spec==="function"?spec(d,i):spec; }
+
+function radial(props,pie) {
+  const mark=add(pie?"pie":"arc",props,(p,q,rows)=>sectors(p,q,rows,pie));
+  if (pie) mark.hit=(s,x,y)=>polarHit(mark,s,x,y);
+  const p=mark.p;
+  const next=computed(()=>{
+    const s=p.layout(),m=s?.data.get(mark);
+    if (!m) return;
+    const r=ring(props,s);
+    const poses=new Map();
+    for (const v of m.slices) poses.set(v.i,[v.start,v.end,r.inner,r.outer]);
+    return {width:s.width,height:s.height,poses};
+  });
+  const moving=signal(null);
+  const progress=createAnimatedValue(1);
+  let last,serial=0,live=true;
+  cleanup(()=>{live=false;});
+  effect(()=>{
+    const to=next();
+    if (!to) return;
+    const motion=p.props.motion?.update,from=last;
+    last=to;
+    const id=++serial;
+    if (!from || !motion?.duration || reduceMotion() || from.width!==to.width || from.height!==to.height) {
+      moving.set(null);return;
+    }
+    function go(previous) {
+      if (!live || serial!==id) return;
+      moving.set({previous,to});
+      progress.set(0);
+      progress.timing(1,motion).then(({finished})=>{
+        if (live && serial===id && finished) moving.set(null);
+      });
+    }
+    const before=moving.peek();
+    if (!before) go(from.poses);
+    else progress.stop().then(({value})=>{
+      if (!live || serial!==id) return;
+      const mid=new Map();
+      for (const [i,b] of before.to.poses) {
+        const a=before.previous.get(i)??b;
+        mid.set(i,b.map((x,j)=>a[j]+(x-a[j])*value));
+      }
+      go(mid);
+    });
+  });
+  const hovered=createAnimatedValue(-1);
+  if (pie) effect(()=>hovered.set(p.hover()??-1));
+  return canvas(mark,(ctx,m,s)=>{
+    const style=paintOf(mark),r=ring(props,s),anim=moving(),poses=next().poses;
+    for (const [i,to] of poses) {
+      const from=anim?.previous.get(i)??to;
+      let lift,paint=style;
+      if (pie) {
+        const cls=partClass(props.sliceClass,s.rows[i],i);
+        paint={...style,...paintStyle(cls,props.sliceStyle)};
+        if (props.hoverLift) lift=hovered.interpolate({inputRange:[i-1,i,i+1],outputRange:[0,props.hoverLift,0],extrapolate:"clamp"});
+        if (props.hoverDim) ctx.globalAlpha=hoverAlpha(hovered,i,1-props.hoverDim);
+      }
+      if (!drawSector(ctx,r,from,to,props,lift,from===to?null:progress)) continue;
+      fill(ctx,paint,m.colors?.[i]);
+      stroke(ctx,paint,m.colors?.[i],"none");
+    }
+  });
+}
+function hoverAlpha(hovered,i,other) {
+  const inputRange=i>1?[-1,0,i-1,i,i+1]:i===1?[-1,0,1,2]:[-1,0,1];
+  return hovered.interpolate({inputRange,outputRange:inputRange.map(v=>v<0 || v===i?1:other),extrapolate:"clamp"});
+}
+export function Arc(props) {return radial(props,false);}
+export function Pie(props) {return radial(props,true);}

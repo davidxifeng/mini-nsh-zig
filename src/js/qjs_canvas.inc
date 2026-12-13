@@ -327,6 +327,20 @@ static JSValue canvas_render(JSContext *ctx,JSValue self,int argc,JSValue *argv)
 // A series crosses the VM in one interleaved typed array. The native
 // sink writes to this recorder and cannot execute script during the borrow.
 extern bool nsh_plot_trace(const float *,size_t,uint32_t,bool,float,void *,bool (*)(void *,uint8_t,const float *));
+extern uint8_t nsh_plot_sector(const double *,float *,size_t);
+static JSValue js_plot_sector(JSContext *ctx,JSValue self,int argc,JSValue *argv) {
+    size_t src,dst;
+    const uint8_t *p=JS_GetArrayBuffer(ctx,&src,argv[0]);
+    if (!p) return JS_EXCEPTION;
+    uint8_t *q=JS_GetArrayBuffer(ctx,&dst,argv[1]);
+    if (!q) return JS_EXCEPTION;
+    const size_t frame=30*sizeof(float);
+    if ((uintptr_t)p%_Alignof(double) || (uintptr_t)q%_Alignof(float) ||
+        src!=10*sizeof(double) || !(dst==frame || dst==frame*65))
+        return JS_ThrowRangeError(ctx,"invalid plot sector");
+    return JS_NewUint32(ctx,nsh_plot_sector((const double *)p,(float *)q,dst/frame));
+}
+
 static JSValue canvas_plot_trace(JSContext *ctx,JSValue self,int argc,JSValue *argv) {
     CanvasRecorder *r=canvas_get(ctx,self);
     uint32_t curve;

@@ -617,6 +617,10 @@ const PathSink = struct {
     }
 };
 
+export fn nsh_plot_sector(params: *const [10]f64, samples: [*]core.plot.Outline, n: usize) u8 {
+    return core.plot.sampleSector(params, samples[0..n]);
+}
+
 export fn nsh_plot_trace(ptr: [*]const core.plot.Sample, n: usize, curve: u32, area: bool, scale: f32, context: *anyopaque, write: PathEmit) bool {
     const sink = PathSink{ .ctx = context, .send = write };
     core.plot.trace(sink, ptr[0..n], switch (curve) {
