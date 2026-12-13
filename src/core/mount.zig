@@ -298,7 +298,7 @@ pub fn approximateMeasure(_: *anyopaque, text: []const u8, runs: []const ops.Tex
         rows += @max(1, @ceil(width / limit));
     }
     if (paragraph.lines != 0) rows = @min(rows, @as(f32, @floatFromInt(paragraph.lines)));
-    return .{ .w = widest, .h = height * rows };
+    return .{ .w = @ceil(widest), .h = height * rows };
 }
 
 test "approximate text measures scalars, breaks and span struts before pixel rounding" {

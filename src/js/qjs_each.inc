@@ -225,12 +225,7 @@ static JSValue js_rt_each(JSContext* ctx, JSValue this_val, int argc, JSValue* a
     uint32_t parent = 0;
     if (argc < 4 || JS_ToUint32(ctx, &parent, argv[0])) return JS_EXCEPTION;
 
-    uint32_t anchor = rt->cbs.create_node(rt->userdata, 0);
-    NshJsStyle anchor_st;
-    memset(&anchor_st, 0, sizeof(anchor_st));
-    anchor_st.has_display = 1;
-    anchor_st.display = 2; /* display: none */
-    rt->cbs.set_style(rt->userdata, anchor, &anchor_st);
+    uint32_t anchor = create_anchor(rt);
     rt->cbs.insert_node(rt->userdata, parent, anchor, 0, 0);
 
     JSValue state_obj = JS_NewObject(ctx);

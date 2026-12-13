@@ -36,6 +36,7 @@ const Node = struct {
 
     style: ops.Style = .{},
     class_parsed: ?tailwind.ParsedClasses = null,
+    sibling_flags: u8 = 0,
     inline_style: ?ops.Style = null,
     state_overrides: [4]?ops.StateStyle = .{ null, null, null, null },
     slider_state: ?*slider.State = null,
@@ -352,6 +353,51 @@ pub const Core = struct {
             errdefer self.alloc.free(copy);
             if (try self.themed.fetchPut(self.alloc, id, copy)) |old| self.alloc.free(old.value);
         } else if (self.themed.fetchRemove(id)) |old| self.alloc.free(old.value);
+    }
+
+    fn variantState(node: *const Node) u32 {
+        const bit = tailwind.Variant.bit;
+        var flags: u32 = node.sibling_flags;
+        if (node.interaction.disabled or node.access.state & 4 != 0) flags |= bit(.disabled);
+        if (node.interaction.hovered) flags |= bit(.hover);
+        if (node.interaction.active) flags |= bit(.active);
+        if (node.interaction.focused) flags |= bit(.focus);
+        if (node.access.state & 1 != 0 or node.choice == .selected_tab or node.choice == .option_selected or node.choice == .checked_radio) flags |= bit(.selected);
+        if (node.access.state & 16 != 0 or node.choice == .checked_radio or node.choice == .checked_checkbox) flags |= bit(.checked);
+        if (node.access.state & 32 != 0) flags |= bit(.indeterminate);
+        if (node.access.state & 2 != 0) flags |= bit(.expanded);
+        if (node.access.state & 8 != 0) flags |= bit(.invalid);
+        if (node.access.details & 4 != 0 or node.choice == .listbox_busy) flags |= bit(.busy);
+        if (node.access.details & 16 != 0) flags |= bit(.pressed);
+        return flags;
+    }
+
+    // Reuse the sparse source table for classes depending on the tree.
+    // Ordinary nodes never enter it. Resolve only after all moves and state
+    // changes are applied and before measuring the new layout.
+    fn refreshVariants(self: *Core, items: *std.ArrayList(mount.MountItem)) !void {
+        if (self.themed.count() == 0) return;
+        var it = self.themed.iterator();
+        while (it.next()) |binding| {
+            const node = self.getNodeMut(binding.key_ptr.*) orelse continue;
+            const mask = node.class_parsed.?.variant_mask;
+            if (mask == 0) continue;
+            var value = variantState(node);
+            if (mask >> 16 != 0) {
+                var ancestor = node.parent;
+                while (ancestor) |id| {
+                    const parent = self.getNode(id) orelse break;
+                    if (parent.class_parsed != null and parent.class_parsed.?.group) {
+                        value |= variantState(parent) << 16;
+                        break;
+                    }
+                    ancestor = parent.parent;
+                }
+            }
+            if (value & mask == node.class_parsed.?.variant_value) continue;
+            node.class_parsed = tailwind.parseVariants(binding.value_ptr.*, &self.theme, value);
+            try self.applyEffectiveStyle(node.id, items);
+        }
     }
 
     fn refreshTheme(self: *Core, items: *std.ArrayList(mount.MountItem)) !void {
@@ -741,13 +787,16 @@ pub const Core = struct {
     // Keep the logical parent for keyed moves, disposal and mount ordering.
     // A standalone If or Each contributes its children to the nearest real
     // flex container. In particular it adds no gap or containing block.
-    fn layoutChildren(self: *Core, node: *Node, out: *std.ArrayList(taffy_mod.TaffyNodeId)) !void {
+    fn layoutChildren(self: *Core, node: *Node, out: *std.ArrayList(taffy_mod.TaffyNodeId), last: *?ops.NodeId) !void {
         for (node.children.items) |cid| {
             const child = self.getNodeMut(cid) orelse continue;
             if (child.tag == .region) {
                 child.children_dirty = false;
-                try self.layoutChildren(child, out);
+                try self.layoutChildren(child, out, last);
             } else if (!child.tag.isOverlay() and child.choice != .indicator and child.slider_part == .none) {
+                const bit = tailwind.Variant.bit;
+                child.sibling_flags = @intCast(if (out.items.len == 0) bit(.first) | bit(.odd) else if (out.items.len % 2 == 0) bit(.odd) else bit(.even));
+                last.* = child.id;
                 try out.append(self.alloc, child.taffy_id);
             }
         }
@@ -784,7 +833,12 @@ pub const Core = struct {
             if (node.tag == .region or node.tag == .list) continue;
             node.children_dirty = false;
             children.clearRetainingCapacity();
-            try self.layoutChildren(node, &children);
+            var last: ?ops.NodeId = null;
+            try self.layoutChildren(node, &children, &last);
+            if (last) |id| {
+                const bit = tailwind.Variant.bit;
+                self.getNodeMut(id).?.sibling_flags |= @intCast(if (children.items.len == 1) bit(.last) | bit(.only) else bit(.last));
+            }
             self.taffy.setChildren(node.scroll_content_taffy_id orelse node.taffy_id, children.items);
         }
     }
@@ -874,6 +928,7 @@ pub const Core = struct {
         }
         self.clearPendingOps();
         try self.syncChildrenToTaffy();
+        try self.refreshVariants(&items);
 
         if (self.timing) |t| t.apply = t.lap();
         var mctx = MeasureCtx{
@@ -995,6 +1050,7 @@ pub const Core = struct {
                     }
                     self.clearPendingOps();
                     try self.syncChildrenToTaffy();
+                    try self.refreshVariants(&items);
                 }
             }
             self.pending_list_binds.clearRetainingCapacity();

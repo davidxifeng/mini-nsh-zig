@@ -1659,6 +1659,12 @@ static void apply_accessibility_state(JSContext *ctx,NshQjsRuntime *rt,uint32_t 
         if (JS_IsBool(field) && JS_ToBool(ctx,field)) details |= 4 << i;
         JS_FreeValue(ctx,field);
     }
+    if (JS_IsObject(val)) {
+        JSValue pressed = JS_GetPropertyStr(ctx,val,"pressed");
+        if (JS_IsException(pressed)) { report_callback_error(ctx,"accessibilityState"); return; }
+        if (JS_IsBool(pressed) && JS_ToBool(ctx,pressed)) details |= 16;
+        JS_FreeValue(ctx,pressed);
+    }
     nsh_set_accessibility(rt->userdata,id,1,state);
     nsh_set_accessibility(rt->userdata,id,5,details);
 }
@@ -2457,6 +2463,15 @@ static JSValue js_rt_child_cb(JSContext* ctx, JSValue self, int argc, JSValue* a
     return JS_UNDEFINED;
 }
 
+// An empty region marks an insertion point. It is neither a visible
+// element nor a sibling for structural selectors.
+static uint32_t create_anchor(NshQjsRuntime *rt) {
+    uint32_t id = rt->cbs.create_node(rt->userdata, 7);
+    NshJsStyle st = { .has_display = 1, .display = 2 };
+    rt->cbs.set_style(rt->userdata,id,&st);
+    return id;
+}
+
 static JSValue js_rt_region(JSContext* ctx, int argc, JSValue* argv, int dynamic, uint32_t before) {
     NshQjsRuntime* rt = get_rt(ctx);
     uint32_t parent = 0;
@@ -2466,12 +2481,7 @@ static JSValue js_rt_region(JSContext* ctx, int argc, JSValue* argv, int dynamic
     // node or child owner is needed for each dormant tooltip in a list.
     uint32_t anchor = 0;
     if (dynamic ? !JS_ToBool(ctx, argv[2]) : (argc < 5 || !JS_ToBool(ctx, argv[4]))) {
-        anchor = rt->cbs.create_node(rt->userdata, 0);
-        NshJsStyle anchor_st;
-        memset(&anchor_st, 0, sizeof(anchor_st));
-        anchor_st.has_display = 1;
-        anchor_st.display = 2; /* display: none */
-        rt->cbs.set_style(rt->userdata, anchor, &anchor_st);
+        anchor = create_anchor(rt);
         rt->cbs.insert_node(rt->userdata, parent, anchor, before, before != 0);
     }
 

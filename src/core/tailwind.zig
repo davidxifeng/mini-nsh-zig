@@ -8,7 +8,35 @@ const ops = @import("ops.zig");
 
 const Theme = @import("theme.zig").Theme;
 
+// Lower half for a node, upper half for the nearest group. The mask
+// lets a reused cell keep its parsed style when unrelated inputs change.
+pub const Variant = enum(u4) {
+    first,
+    last,
+    odd,
+    even,
+    only,
+    hover,
+    active,
+    focus,
+    disabled,
+    selected,
+    checked,
+    indeterminate,
+    expanded,
+    busy,
+    invalid,
+    pressed,
+
+    pub fn bit(self: Variant) u32 {
+        return @as(u32, 1) << @backingInt(self);
+    }
+};
+
 pub const ParsedClasses = struct {
+    variant_mask: u32 = 0,
+    variant_value: u32 = 0,
+    group: bool = false,
     uses_theme: bool = false,
     translate_x: f32 = 0,
     translate_y: f32 = 0,
@@ -49,6 +77,10 @@ pub fn parse(class_str: []const u8) ParsedClasses {
 }
 
 pub fn parseWithTheme(class_str: []const u8, theme: *const Theme) ParsedClasses {
+    return parseVariants(class_str, theme, 0);
+}
+
+pub fn parseVariants(class_str: []const u8, theme: *const Theme, flags: u32) ParsedClasses {
     var out = ParsedClasses{};
     const resolver = Resolver{ .theme = theme, .used = &out.uses_theme };
     // Dark utilities outrank ordinary utilities regardless of source order.
@@ -59,6 +91,10 @@ pub fn parseWithTheme(class_str: []const u8, theme: *const Theme) ParsedClasses 
         const start = if (dark_pass) dark_start orelse break else 0;
         var it = std.mem.tokenizeAny(u8, class_str[start..], " \t\r\n");
         tokens: while (it.next()) |raw| {
+            if (std.mem.eql(u8, raw, "group")) {
+                out.group = true;
+                continue;
+            }
             var tok = raw;
             var state: ?usize = null;
             var dark = false;
@@ -73,9 +109,21 @@ pub fn parseWithTheme(class_str: []const u8, theme: *const Theme) ParsedClasses 
                     if (theme.reduce_motion != std.mem.eql(u8, prefix, "motion-reduce")) continue :tokens;
                 } else {
                     const State = enum { hover, active, focus, disabled };
-                    const index = @backingInt(std.meta.stringToEnum(State, prefix) orelse break);
-                    if (state != null and state != index) continue :tokens;
-                    state = index;
+                    if (std.meta.stringToEnum(State, prefix)) |key| {
+                        const index = @backingInt(key);
+                        if (state != null and state != index) continue :tokens;
+                        state = index;
+                    } else {
+                        const group = std.mem.cutPrefix(u8, prefix, "group-");
+                        const attr = group orelse prefix;
+                        const name = std.mem.cutPrefix(u8, attr, "aria-") orelse attr;
+                        const variant = std.meta.stringToEnum(Variant, name) orelse break;
+                        const flag = if (group != null) variant.bit() << 16 else variant.bit();
+                        out.uses_theme = true;
+                        out.variant_mask |= flag;
+                        if (flags & flag == 0) continue :tokens;
+                        out.variant_value |= flag;
+                    }
                 }
                 tok = rest;
             }

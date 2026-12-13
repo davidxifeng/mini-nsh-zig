@@ -164,8 +164,11 @@ function part(parent, classes, style) {
 
 export function Switch(props) {
   const checked = () => !props.disabled && !!props.checked;
-  const classes = key => () => project(project(key === "class" ? __nsh_classes(props) : props[key],
-    "checked:", checked()), "disabled:", !!props.disabled);
+  const classes = key => () => {
+    const value = project(project(key === "class" ? __nsh_classes(props) : props[key],
+      "checked:", checked()), "disabled:", !!props.disabled);
+    return key === "class" ? "group " + value : value.replace(/\b(active|hover|focus):/g,"group-$1:");
+  };
   // A disabled switch still reports its value, even when checked styles
   // give way to disabled styles.
   const node = root(props, classes("class"), "checkedStyle" in props ?

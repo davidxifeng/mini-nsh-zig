@@ -695,7 +695,7 @@ declare module "nsh" {
     disabled?: boolean;
     invalid?: boolean;
     checked?: boolean | "mixed";
-    busy?: boolean; hasPopup?: boolean;
+    busy?: boolean; hasPopup?: boolean; pressed?: boolean | "mixed";
   }
   export interface FileDragEvent {
     uris: string[];

@@ -1066,13 +1066,18 @@ pub const Plan = struct {
                         continue;
                     }
                     const visual = eng.core.getNode(node).?.last_visual orelse return error.MissingVisual;
-                    if (std.mem.eql(u8, name, "opacity")) {
+                    if (std.mem.eql(u8, name, "borderWidth") or std.mem.eql(u8, name, "borderRadius")) {
+                        const expected = try std.fmt.parseFloat(f32, value);
+                        const actual = if (name[6] == 'W') visual.border_width else visual.corner_radius;
+                        if (!std.math.isFinite(expected) or @abs(actual - expected) > 0.001) return error.StyleMismatch;
+                    } else if (std.mem.eql(u8, name, "opacity")) {
                         const expected = try std.fmt.parseFloat(f32, value);
                         if (!std.math.isFinite(expected) or @abs(visual.opacity - expected) > 0.001) return error.StyleMismatch;
-                    } else if (std.mem.eql(u8, name, "backgroundColor") and value.len == 9 and value[0] == '#') {
+                    } else if ((std.mem.eql(u8, name, "backgroundColor") or std.mem.eql(u8, name, "borderColor") or std.mem.eql(u8, name, "color")) and value.len == 9 and value[0] == '#') {
                         const hex = try std.fmt.parseInt(u32, value[1..], 16);
                         const expected = ops.Color.fromHex(@intCast(hex >> 8), @as(f32, @floatFromInt(hex & 255)) / 255);
-                        if (!(visual.bg orelse ops.Color.transparent).eql(expected)) return error.StyleMismatch;
+                        const actual = if (name[0] == 'c') eng.core.getNode(node).?.style.text_color else if (name[1] == 'o') visual.border_color orelse ops.Color.transparent else visual.bg orelse ops.Color.transparent;
+                        if (!actual.eql(expected)) return error.StyleMismatch;
                     } else try checkEffect(visual.backdrop, name, value);
                     continue;
                 }
