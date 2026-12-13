@@ -42,6 +42,6 @@ enum {
     NshAxAction, NshPressActivate, NshPressDown, NshPressUp, NshPressLong, NshPrefetch,
     NshDragStart, NshDragEnd, NshMomentumStart, NshMomentumEnd, NshScrollEnd, NshRefresh,
     NshSelectionChange, NshKeyDown, NshKeyUp, NshKeyPress, NshCaretMove, NshTextLayout, NshPanStart, NshPanEnd, NshPinchStart, NshPinchEnd,
-    NshRotationStart, NshRotationEnd, NshPinch, NshInputEventEnd,
+    NshRotationStart, NshRotationEnd, NshPinch, NshFocusIn, NshFocusOut, NshInputEventEnd,
     NshInputEventCount = NshInputEventEnd - NshFileEnter,
 };

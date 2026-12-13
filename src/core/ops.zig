@@ -942,6 +942,8 @@ pub const EventKind = enum(u8) {
     key_press,
     caret_move,
     text_layout,
+    focus_in,
+    focus_out,
 };
 
 // input.h NshKeyTransition. No AppKit or VM references enter the queue.
@@ -966,7 +968,7 @@ pub const ImageLoad = struct {
     height: f64 = 0,
 };
 
-pub const InputAction = enum(u8) { submit = 3, focus = 4, blur = 5, press_outside = 7, menu_hover = 8, hint = 9, file_enter = 10, file_leave = 11, file_drop = 12, composition = 13, paste = 14, content_size = 15, ax_action, selection_change = 28, key_press = 31, caret_move = 32 };
+pub const InputAction = enum(u8) { submit = 3, focus = 4, blur = 5, press_outside = 7, menu_hover = 8, hint = 9, file_enter = 10, file_leave = 11, file_drop = 12, composition = 13, paste = 14, content_size = 15, ax_action, selection_change = 28, key_press = 31, caret_move = 32, focus_in = 41, focus_out = 42 };
 
 pub const Modality = enum(u8) { unknown, keyboard, pointer };
 

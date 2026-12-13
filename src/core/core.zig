@@ -72,6 +72,8 @@ const Node = struct {
     state_mask: u16 = 0,
     state_overrides: []ops.StateStyle = &.{},
     focus_within: bool = false,
+    focus_in: bool = false,
+    focus_out: bool = false,
     focus_visible: bool = false,
     hit_area: ?*HitArea = null,
     last_percent_insets: ops.Edges = .{},
@@ -592,6 +594,10 @@ pub const Core = struct {
     modality_signal: ?@import("reactive.zig").Signal(ops.Modality) = null,
     test_focus_request: ?ops.FocusRequest = null,
     focus_path: std.ArrayList(ops.NodeId) = .empty,
+    focus_scratch: std.ArrayList(ops.NodeId) = .empty,
+    focus_moved: bool = false,
+    blur_held: bool = false,
+    focus_event: ?struct { ptr: *anyopaque, queue: *const fn (*anyopaque, ops.FocusRequest) anyerror!void } = null,
 
     pub fn init(alloc: std.mem.Allocator, initial_viewport: mount.Size) !Core {
         var core = Core{
@@ -676,25 +682,45 @@ pub const Core = struct {
     // The owner of a popup is its logical parent even on a separate
     // surface. Rebuild this short path after moves, before resolving classes.
     fn syncFocus(self: *Core) !void {
-        for (self.focus_path.items) |id| {
-            if (self.getNodeMut(id)) |old| old.focus_within = false;
-        }
-        self.focus_path.clearRetainingCapacity();
+        if (!self.focus_moved or self.blur_held) return;
+        self.focus_moved = false;
+        self.focus_scratch.clearRetainingCapacity();
         var cursor = self.focus_id;
         while (cursor) |id| {
             const node = self.getNode(id) orelse break;
-            try self.focus_path.append(self.alloc, id);
+            try self.focus_scratch.append(self.alloc, id);
             cursor = node.parent;
-            if (cursor == null and (id == ops.ROOT_ID or self.surfaces.contains(id))) {
-                for (self.focus_path.items) |part| self.getNodeMut(part).?.focus_within = true;
-                return;
+            if (cursor == null and id != ops.ROOT_ID and !self.surfaces.contains(id)) {
+                if (self.focus_id) |key| if (self.getNodeMut(key)) |leaf| {
+                    leaf.interaction.focused = false;
+                    leaf.visual_dirty = true;
+                };
+                self.focus_id = null;
+                self.focus_scratch.clearRetainingCapacity();
             }
         }
-        if (self.focus_id) |id| if (self.getNodeMut(id)) |node| {
-            node.interaction.focused = false;
-        };
-        self.focus_id = null;
-        self.focus_path.clearRetainingCapacity();
+        const old = self.focus_path.items;
+        const next = self.focus_scratch.items;
+        if (std.mem.eql(ops.NodeId, old, next)) return;
+        // Leave from the leaf up, then enter from the new leaf up. A
+        // retained branch can move between parents without leaving itself.
+        var shared: usize = 0;
+        while (shared < @min(old.len, next.len) and old[old.len - shared - 1] == next[next.len - shared - 1]) shared += 1;
+        for (old[0 .. old.len - shared]) |id| {
+            const node = self.getNodeMut(id) orelse continue;
+            if (std.mem.indexOfScalar(ops.NodeId, next[0 .. next.len - shared], id) != null) continue;
+            node.focus_within = false;
+            node.visual_dirty = true;
+            if (node.focus_out) if (self.focus_event) |hook| try hook.queue(hook.ptr, .{ .id = id, .focused = false });
+        }
+        for (next[0 .. next.len - shared]) |id| {
+            const node = self.getNodeMut(id).?;
+            if (node.focus_within) continue;
+            node.focus_within = true;
+            node.visual_dirty = true;
+            if (node.focus_in) if (self.focus_event) |hook| try hook.queue(hook.ptr, .{ .id = id, .focused = true });
+        }
+        std.mem.swap(std.ArrayList(ops.NodeId), &self.focus_path, &self.focus_scratch);
     }
 
     fn variantState(node: *const Node) u64 {
@@ -801,7 +827,7 @@ pub const Core = struct {
     // Ordinary nodes never enter it. Resolve only after all moves and state
     // changes are applied and before measuring the new layout.
     fn refreshVariants(self: *Core, items: *std.ArrayList(mount.MountItem)) !void {
-        if (self.focus_id != null or self.focus_path.items.len != 0) try self.syncFocus();
+        try self.syncFocus();
         if (self.themed.count() == 0) return;
         var it = self.themed.iterator();
         while (it.next()) |binding| {
@@ -914,6 +940,7 @@ pub const Core = struct {
             }
         }
         self.focus_path.deinit(self.alloc);
+        self.focus_scratch.deinit(self.alloc);
         self.slots.deinit(self.alloc);
         self.taffy.deinit();
     }
@@ -1132,7 +1159,15 @@ pub const Core = struct {
                     (node.tag == .input and !node.event_mask.input.read_only) or node.tag == .editor);
                 if (f) {
                     self.focus_id = id;
-                } else if (self.focus_id == id) self.focus_id = null;
+                    self.focus_moved = true;
+                    self.blur_held = false;
+                } else if (self.focus_id == id) {
+                    self.focus_id = null;
+                    self.focus_moved = true;
+                    // AppKit reports resign and become in separate messages.
+                    // Keep the common ancestors focused through that transfer.
+                    self.blur_held = self.focus_path.items.len != 0;
+                }
                 changed = true;
             }
         }
@@ -1225,6 +1260,10 @@ pub const Core = struct {
     }
 
     pub fn advanceFrame(self: *Core) void {
+        if (self.blur_held) {
+            self.blur_held = false;
+            self.interaction_dirty = true;
+        }
         if (self.deferred_rows == 0) return;
         self.frame_budget = 4;
         self.list_cells_dirty = true;
@@ -2678,6 +2717,7 @@ pub const Core = struct {
                 const in_text = parent.tag == .text or parent.tag == .span;
                 if (child.tag == .span and !in_text) return;
                 if (in_text and child.tag != .span and child.tag != .view and child.tag != .image) return;
+                if (child.focus_within) self.focus_moved = true;
                 // Detach from old parent if already mounted.
                 if (child.parent) |old_pid| {
                     if (self.getNodeMut(old_pid)) |old_p| {
@@ -2732,6 +2772,7 @@ pub const Core = struct {
                 if (self.status_bars.nodes.count() != 0) self.status_bars.dirty = true;
                 self.choices_dirty = true;
                 const node = self.getNodeMut(rem.id) orelse return;
+                if (node.focus_within) self.focus_moved = true;
                 if (node.parent) |pid| {
                     if (self.getNodeMut(pid)) |p| {
                         p.unlink(node);
@@ -2752,7 +2793,10 @@ pub const Core = struct {
                 const node = self.getNodeMut(del.id) orelse return;
                 if (node.pinned) _ = self.sticky_ranges.swapRemove(del.id);
                 if (node.style.position == .fixed) _ = self.fixed_views.swapRemove(del.id);
-                if (self.focus_id == del.id) self.focus_id = null;
+                if (self.focus_id == del.id) {
+                    self.focus_id = null;
+                    self.focus_moved = true;
+                }
                 if (self.descriptions.fetchSwapRemove(del.id)) |entry| entry.value.deinit(self.alloc);
                 if (node.parent == null) _ = self.surfaces.swapRemove(del.id);
                 if (self.test_ids != null) try self.setTestId(del.id, "");
@@ -3272,6 +3316,7 @@ pub const Core = struct {
                     .mouse_up => node.event_mask.mouse.up = li.enabled,
                     .image_load => node.event_mask.image_load = li.enabled,
                     .file_drop => node.event_mask.file_drop = li.enabled,
+                    inline .focus_in, .focus_out => |kind| @field(node, @tagName(kind)) = li.enabled,
                     inline .key_press, .caret_move => |kind| @field(node.input_observers, @tagName(kind)) = li.enabled,
                     .composition => node.event_mask.input.composition = li.enabled,
                     .read_only => node.event_mask.input.read_only = li.enabled,

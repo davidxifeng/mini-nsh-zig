@@ -1208,6 +1208,7 @@ pub const QuickJsRuntime = struct {
     core: *Core,
     touch_path: std.ArrayList(u32) = .empty,
     responder: core.touch.Responder = .{},
+    focus_events: std.ArrayList(ops.FocusRequest) = .empty,
     layouts: std.ArrayList(LayoutEvent) = .empty,
     text_events: std.ArrayList(TextEvent) = .empty,
     lines: std.ArrayList(core.mount.TextLine) = .empty,
@@ -1360,6 +1361,7 @@ pub const QuickJsRuntime = struct {
         self.core.after_batch = .{ .ptr = self, .run = drainBatch };
         self.core.native_poll = .{ .ptr = self, .run = pollNative };
         self.core.text_event = .{ .ptr = self, .queue = queueTextLayout };
+        self.core.focus_event = .{ .ptr = self, .queue = queueFocus };
         self.core.layout_event = .{ .ptr = self, .queue = queueLayout };
         self.core.scroll_event = .{ .ptr = self, .queue = queueScroll, .send = sendScrollSignal };
         self.core.list_edge = .{ .ptr = self, .queue = queueEdge };
@@ -1429,6 +1431,8 @@ pub const QuickJsRuntime = struct {
         self.clearLines();
         self.text_events.deinit(self.alloc);
         self.lines.deinit(self.alloc);
+        self.core.focus_event = null;
+        self.focus_events.deinit(self.alloc);
         self.core.layout_event = null;
         self.layouts.deinit(self.alloc);
         self.edges.deinit(self.alloc);
@@ -1862,6 +1866,12 @@ pub const QuickJsRuntime = struct {
         cbRequestLayout(ptr);
     }
 
+    fn queueFocus(ptr: *anyopaque, event: ops.FocusRequest) anyerror!void {
+        const self = fromPtr(ptr);
+        try self.focus_events.append(self.alloc, event);
+        cbRequestLayout(ptr);
+    }
+
     fn queueLayout(ptr: *anyopaque, id: u32, frame: core.mount.Rect) anyerror!void {
         const self = fromPtr(ptr);
         try self.layouts.append(self.alloc, .{ .id = id, .frame = .{ frame.x, frame.y, frame.w, frame.h } });
@@ -1892,6 +1902,11 @@ pub const QuickJsRuntime = struct {
 
     fn afterLayout(ptr: *anyopaque) void {
         const self = fromPtr(ptr);
+        for (self.focus_events.items) |event| {
+            if (self.core.getNode(event.id) != null)
+                inputAction(ptr, event.id, if (event.focused) .focus_in else .focus_out, "");
+        }
+        self.focus_events.clearRetainingCapacity();
         for (self.image_reads.items) |item| {
             const node = self.core.getNode(item.id) orelse continue;
             const image = node.image orelse continue;

@@ -1059,6 +1059,12 @@ run_case tests/compat/ToastManager.tsx --advance-ms 99 --press Step --expect-tex
   --advance-ms 1 --press Step --expect-text 'true + -b removed  count 3' --press Replace --expect-text 'Limited abc old 1 order bca' \
   --advance-ms 50 --press Step --expect-text 'true + - removed b=2 count 2' --press Close --expect-text 'All ca ending 2' \
   --advance-ms 50 --press Step --expect-text 'true + - removed c=3,a=4 count 0'
+run_case tests/compat/FocusWithin.tsx \
+  --expect-listener $'box\tonFocusIn' --expect-listener $'box\tonFocusOut' \
+  --focus-id one --expect-text FocusXB. --blur-id one --expect-text FocusXB. \
+  --focus-id two --expect-text FocusXBxY. --next-frame --expect-text FocusXBxY. \
+  --blur-id two --next-frame --expect-text FocusXBxYyb. \
+  --focus-id two --press-id remove --expect-text FocusXBxYybYBb.
 run_case tests/compat/HoverCard.tsx --press-id who --expect-text 'History!.' --expect-absent Preview \
   --hover 'parent:who enter' --advance-ms 599 --expect-absent Preview --hover 'parent:who leave' \
   --advance-ms 600 --expect-absent Preview --hover 'parent:who enter' --advance-ms 600 --expect-text Preview \

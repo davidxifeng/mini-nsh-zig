@@ -2783,6 +2783,10 @@ static void apply_rt_prop(JSContext* ctx, NshQjsRuntime* rt, uint32_t id, const 
         int event = name[7] == 'D' ? NshPressDown : NshPressUp;
         bool enabled = bind_indexed(ctx, &rt->input_events[event - NshFileEnter], id, val);
         rt->cbs.listen(rt->userdata, id, event == NshPressDown ? 27 : 28, enabled);
+    } else if (!strcmp(name,"onFocusIn") || !strcmp(name,"onFocusOut")) {
+        bool enter = name[7]=='I';
+        bool enabled = bind_indexed(ctx,&rt->input_events[(enter ? NshFocusIn : NshFocusOut)-NshFileEnter],id,val);
+        rt->cbs.listen(rt->userdata,id,enter ? 46 : 47,enabled);
     } else if (strcmp(name, "onFocus") == 0 && JS_IsFunction(ctx, val)) {
         register_handler(rt, id, 4, val);
         rt->cbs.listen(rt->userdata, id, 29, 1);

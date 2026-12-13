@@ -902,6 +902,8 @@ declare module "nsh" {
     accessibilityDescribedBy?: ViewRef | null;
     accessible?: boolean;
     focusable?: boolean;
+    onFocusIn?: () => void;
+    onFocusOut?: () => void;
     onFocus?: () => void;
     onBlur?: () => void;
     accessibilityElementsHidden?: boolean;

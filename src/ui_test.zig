@@ -250,7 +250,10 @@ pub const Plan = struct {
     // even when there are no JS timers to force a commit.
     fn advanceDisplay(eng: *core.engine.Engine, native: ?*macos.MacosBackend, runtime: ?*mini.js.quickjs.QuickJsRuntime, delta: u64) !void {
         try advance(eng, native, runtime, delta);
-        if (eng.test_timeline.active() or eng.core.scroll_motions.count() != 0) {
+        if (eng.core.blur_held and delta >= std.time.ns_per_s / 60) {
+            _ = try eng.stepEvent(.frame);
+            if (runtime) |rt| try rt.checkCallbacks();
+        } else if (eng.test_timeline.active() or eng.core.scroll_motions.count() != 0) {
             _ = try eng.commitAndSubmit();
             if (runtime) |rt| try rt.checkCallbacks();
         }
@@ -404,7 +407,11 @@ pub const Plan = struct {
                         target = eng.core.getNode(target).?.parent orelse return error.MissingListener;
                     }
                 }
-                _ = try eng.commitAndSubmit();
+                // A state snapshot includes a display frame. Raw focus/blur
+                // actions can still form a transfer within one frame.
+                if (step == .view_state and eng.core.blur_held) {
+                    _ = try eng.stepEvent(.frame);
+                } else _ = try eng.commitAndSubmit();
                 if (runtime) |rt| try rt.checkCallbacks();
                 continue;
             }
@@ -1764,6 +1771,8 @@ const ViewEvent = enum {
     onLongPress,
     onPressDown,
     onPressUp,
+    onFocusIn,
+    onFocusOut,
     onFocus,
     onBlur,
     onLayout,
@@ -1798,6 +1807,8 @@ const ViewEvent = enum {
             .onLongPress => node.actions.long_press,
             .onPressDown => node.actions.press_down,
             .onPressUp => node.actions.press_up,
+            .onFocusIn => node.focus_in,
+            .onFocusOut => node.focus_out,
             .onFocus => node.actions.focus or node.choice.isMember(),
             .onBlur => node.actions.blur or node.choice.isMember(),
             inline .onScrollDragStart, .onScrollDragEnd, .onMomentumStart, .onMomentumEnd, .onScrollEnd, .onRefresh => |kind| node.scroll_flags.phases & @field(ops.ScrollPhase, @tagName(kind)).mask() != 0,
@@ -1835,7 +1846,7 @@ const ViewEvent = enum {
     };
 
     fn dispatch(self: ViewEvent, eng: *core.engine.Engine, target: ops.NodeId, data: []const u8) !bool {
-        if (self == .onScroll or self == .onLayout) return false;
+        if (self == .onScroll or self == .onLayout or self == .onFocusIn or self == .onFocusOut) return false;
         if (self == .onKeyDown or self == .onKeyUp) {
             const parsed = try std.json.parseFromSlice(struct {
                 key: []const u8 = "Unidentified",
