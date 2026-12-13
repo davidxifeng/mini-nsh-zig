@@ -6,6 +6,7 @@ delete the project before starting the detached NSHB process.
 import argparse
 from collections import Counter
 import json
+import os
 from pathlib import Path
 import platform
 import re
@@ -28,7 +29,8 @@ LINKED = PILOT + FOCUS + INTERACTION + WINDOW_PROPS + ("macos/material-compositi
 LINKED += ("macos/mod-standard-system", "macos/mod-standard-files", "desktop/link-hover",
            "desktop/scrollbar-hover", "macos/base-split-view-widths", "macos/base-dock", "macos/web-send-input")
 LOADERS = ("tsx", "bytecode")
-ASSERTIONS = ("expect", "absent", "frame", "prop", "noprop", "style", "nostyle", "log")
+ASSERTIONS = ("expect", "absent", "frame", "prop", "noprop", "style", "nostyle", "log",
+              "drawing", "nodrawing", "animated", "origin", "statusbar", "listens")
 
 
 def gallery(domain, suite):
@@ -114,11 +116,12 @@ def translate(step):
 
 
 def invoke(command, cwd):
-    return subprocess.run(command, cwd=cwd, capture_output=True, text=True, errors="replace", timeout=45)
+    return subprocess.run(command, cwd=cwd, capture_output=True, text=True, errors="replace", timeout=45,
+                          env=dict(os.environ, HOME=str(cwd), TZ="UTC"))
 
 
-def outcome(row, result):
-    steps = row["steps"]
+def outcome(row, result, limit=None):
+    steps = row["steps"][:limit]
     log = result.stderr
     if result.returncode == 0:
         marker = re.search(r"^\[(headless|offscreen)\] initial_items=\d+ steps=(\d+) passed$", log, re.M)
@@ -147,7 +150,7 @@ def outcome(row, result):
                                 else step["text"].partition(" ")[2])
 
 
-def replay(binary, domain, suite, case, loaders, full=False):
+def replay(binary, domain, suite, case, loaders, full=False, shared=False):
     rows = []
     for loader in loaders:
         rows.append(dict(id=case["id"], loader=loader, mode="gallery" if full else "isolated", status="blocked",
@@ -162,13 +165,22 @@ def replay(binary, domain, suite, case, loaders, full=False):
         source = domain / case["source"]
         check = inspect_imports(binary, source)
         if not check["ok"]:
-            probes = [] if full else isolate_imports(binary, source)
+            probes = [] if full or shared else isolate_imports(binary, source)
             for row in rows:
                 row.update(layer="link", viewport=size,
                            first_line=case["tap_line"], reason=check["reason"], diagnostic=check["detail"],
                            missing=check["missing"], import_probes=probes)
             return rows
-        options = [arg for step in case["steps"] for arg in translate(step)]
+        options = []
+        unsupported = None
+        for step in case["steps"]:
+            try:
+                options.extend(translate(step))
+            except Unsupported as error:
+                if not shared or not options:
+                    raise
+                unsupported = error
+                break
         if not any(s["assertion"] for s in rows[0]["steps"]):
             for row in rows:
                 row["reason"] = "case has no assertions"
@@ -216,7 +228,12 @@ def replay(binary, domain, suite, case, loaders, full=False):
                     row["detached"] = True
                 command = [binary, "--headless", "--" + loader, entry if loader == "tsx" else archive,
                            "--viewport", size, "--data-dir", directory, *options]
-                outcome(row, invoke(command, work))
+                result = invoke(command, work)
+                outcome(row, result, len(options) // 2)
+                if unsupported and row["status"] == "pass":
+                    # Only a prefix ran, so even a positive driver result is blocked.
+                    row.update(status="blocked", layer="driver",
+                               first_line=unsupported.instruction["line"], reason=str(unsupported))
             except (OSError, ValueError, subprocess.TimeoutExpired) as error:
                 row.update(status="blocked", layer="driver", reason=str(error))
     return rows

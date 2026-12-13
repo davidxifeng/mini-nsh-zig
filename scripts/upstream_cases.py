@@ -69,10 +69,10 @@ def read_script(domain):
     return {"preamble": preamble, "cases": cases}
 
 
-def mac_inventory(cases_root):
+def mac_inventory(cases_root, domains=MAC_DOMAINS):
     """Preserve resource paths and hashes as well as the ordered instructions."""
     suites = {}
-    for name in MAC_DOMAINS:
+    for name in domains:
         domain = cases_root / name
         suite = read_script(domain)
         files = {}

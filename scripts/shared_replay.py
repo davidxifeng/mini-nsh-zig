@@ -1,0 +1,199 @@
+"""Index and replay the shared Native Shell suites against the macOS port."""
+import argparse
+from collections import Counter, defaultdict
+from concurrent.futures import ThreadPoolExecutor
+from fnmatch import fnmatchcase
+import json
+from pathlib import Path
+import platform
+import re
+import subprocess
+import sys
+
+from app_types import PROJECTS
+from macos_replay import ASSERTIONS, LOADERS, REPO, Unsupported, compare, gallery, replay, translate
+from upstream_cases import mac_inventory, revision, sha256
+
+DOMAINS = ("base", "core", "events", "layout", "modules", "paint", "props")
+# Only contradicting platform requirements, never absent exports or driver features.
+EXCLUSIONS = {
+    "modules/mod-ios": ("expect iOS: true", "requires iOS input accessory placement"),
+    "modules/mod-mobile": ("expect Mobile: true", "requires native mobile tab bar availability"),
+    "modules/mod-desktop": ("expect Desktop: false", "requires a non-desktop host without windows"),
+    "modules/mod-device": ("expect Platform: ios", "requires iOS phone identity and platform selection"),
+}
+# Static dependency hints complement the original covers. They never mark a script as tested.
+RELATED = {
+    "focus": ("key", "type", "onFocus", "onBlur", "onKeyDown", "onKeyUp"),
+    "scroll": ("scroll", "onScroll", "onRefresh", "onEndReached"),
+    "animation": ("animated", "wait"),
+    "input": ("event", "type", "touch", "key", "tap"),
+    "layout": ("frame", "origin"),
+}
+IMPORT = re.compile(r"""^\s*import\s+([^;'"]+?)\s+from\s+["']([^"']+)["']""", re.M)
+
+
+def imports(source):
+    for bindings, module in IMPORT.findall(source):
+        if module.startswith("."):
+            continue
+        yield module
+        if "{" in bindings:
+            for part in bindings.split("{", 1)[1].split("}", 1)[0].split(","):
+                part = part.strip().removeprefix("type ").strip()
+                if part:
+                    yield module + "." + part.split()[0]
+        if not bindings.startswith(("{", "type {", "*")):
+            yield module + ".default"
+
+
+def inventory(root):
+    suites = mac_inventory(root, DOMAINS)
+    index = defaultdict(set)
+    for domain, suite in suites.items():
+        for case in suite["cases"].values():
+            name = case["id"]
+            deps = set(imports((root / domain / case["source"]).read_text()))
+            for claim in case["covers"]:
+                module, _, binding = claim["text"][7:].partition(" ")
+                deps.add(module.strip("[]") + "." + binding)
+            instructions = set()
+            unsupported = []
+            for step in case["steps"]:
+                instructions.update(step["text"].split())
+                try:
+                    translate(step)
+                except Unsupported:
+                    unsupported.append(step["line"])
+            case.update(unsupported=unsupported, dependencies=sorted(deps), target="shared")
+            if name in EXCLUSIONS:
+                requirement, reason = EXCLUSIONS[name]
+                if requirement not in (s["text"] for s in case["steps"]):
+                    raise ValueError(f"{name} platform requirement changed")
+                case.update(target="excluded", reason=reason)
+            for subsystem, tokens in RELATED.items():
+                if instructions.intersection(tokens):
+                    index["@" + subsystem].add(name)
+            index["@reload"].add(name)
+            for dep in deps:
+                index[dep].add(name)
+    return suites, {k: sorted(v) for k, v in sorted(index.items())}
+
+
+def consumers(root, index):
+    apps = {}
+    for name in PROJECTS:
+        app = root / name
+        if not (app / "App.tsx").is_file():
+            continue
+        deps = set()
+        for path in [app / "App.tsx", *(app / "src").rglob("*.ts*")]:
+            if path.suffix in (".ts", ".tsx") and not path.name.endswith((".d.ts", ".test.tsx", ".test.ts")):
+                deps.update(imports(path.read_text()))
+        apps[name] = dict(revision=revision(app), imports=sorted(deps),
+                          cases=sorted({c for d in deps if "." in d for c in index.get(d, [])}))
+    return apps
+
+
+def run(binary, root, suite, case, loaders, full):
+    if case.get("target") == "excluded":
+        return [dict(id=case["id"], loader=loader, mode="isolated", status="excluded",
+                     reason=case["reason"], layer="platform", source_sha256=suite["files_sha256"][case["source"]],
+                     manifest_sha256=suite["files_sha256"]["nsh.json"],
+                     steps=[dict(s, assertion=s["text"].split()[0] in ASSERTIONS, status="unreached")
+                            for s in case["steps"]]) for loader in loaders]
+    rows = replay(binary, root, suite, case, loaders, full=full, shared=True)
+    for row in rows:
+        if row["status"] == "fail" and row["reason"] in ("InvalidStyleCheck", "InvalidPropCheck"):
+            row.update(status="blocked", layer="driver")
+        if row.get("layer") == "driver" and "first_line" not in row:
+            row["first_line"] = case["tap_line"]
+            if "[QuickJS " in row.get("diagnostic", ""):
+                row.update(layer="runtime", reason="runtime failed before the first check")
+    return rows
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--root", type=Path, default=REPO.parent / "native-shell")
+    parser.add_argument("--bin", type=Path, default=REPO / "zig-out/bin/mini-nsh-zig")
+    parser.add_argument("--case", action="append", help="domain/case, shell wildcards accepted")
+    parser.add_argument("--dependency", action="append", help="e.g. nsh.View or @focus")
+    parser.add_argument("--gallery", action="store_true")
+    parser.add_argument("--gate", action="store_true", help="require the committed regression set")
+    parser.add_argument("--loader", choices=LOADERS)
+    parser.add_argument("--jobs", type=int, default=3)
+    parser.add_argument("--json", type=Path, required=True)
+    parser.add_argument("--compare", type=Path)
+    args = parser.parse_args()
+    root = args.root.resolve() / "tests/compat/cases"
+    binary = args.bin.resolve(strict=True)
+    suites, index = inventory(root)
+    names = [c["id"] for s in suites.values() for c in s["cases"].values()]
+    selected = set()
+    if args.gate:
+        if args.gallery or args.loader or args.case or args.dependency:
+            parser.error("the gate always runs every recorded case through both loaders")
+        selected = set(Path(__file__).with_name("shared_gate.txt").read_text().split())
+        if not selected or selected - set(names) or selected.intersection(EXCLUSIONS):
+            raise ValueError("missing or inapplicable gate cases")
+        all_cases = [c for s in suites.values() for c in s["cases"].values()]
+        totals = (len(names), sum(len(c["covers"]) for c in all_cases),
+                  sum(step["text"].split()[0] in ASSERTIONS for c in all_cases for step in c["steps"]))
+        if totals != (227, 1773, 4466):
+            raise ValueError(f"review changes in shared coverage: {totals}")
+    for pat in args.case or ():
+        matches = {n for n in names if fnmatchcase(n, pat)}
+        if not matches:
+            parser.error(f"no cases matching {pat}")
+        selected.update(matches)
+    for dep in args.dependency or ():
+        if dep not in index:
+            parser.error(f"unknown dependency: {dep}")
+        selected.update(index[dep])
+    cases = []
+    for domain, suite in suites.items():
+        group = [c for c in suite["cases"].values() if not selected or c["id"] in selected]
+        if not group:
+            continue
+        if args.gallery:
+            applicable = {k: c for k, c in suite["cases"].items() if c["target"] == "shared"}
+            cases.append(gallery(domain, dict(cases=applicable)))
+        else:
+            cases.extend(group)
+    loaders = [args.loader] if args.loader else LOADERS
+    report = dict(version=1, revision=revision(REPO), reference=revision(args.root),
+                  platform=platform.platform(), machine=platform.machine(), command=sys.argv,
+                  python=platform.python_version(), adapters=[], timezone="UTC",
+                  zig=subprocess.check_output(["mise", "exec", "--", "zig", "version"], cwd=REPO, text=True).strip(),
+                  binary_sha256=sha256(binary), evidence="upstream script expectations",
+                  mac_suites=suites, index=index, apps=consumers(REPO.parent, index), results=[])
+
+    def execute(case):
+        domain = case["id"].split("/")[0]
+        return run(binary, root / domain, suites[domain], case, loaders, args.gallery)
+
+    with ThreadPoolExecutor(args.jobs) as pool:
+        for rows in pool.map(execute, cases):
+            for row in rows:
+                row["step_counts"] = dict(Counter(s["status"] for s in row["steps"]))
+                row["assertion_counts"] = dict(Counter(s["status"] for s in row["steps"] if s["assertion"]))
+                report["results"].append(row)
+                print(row["id"], row["loader"], row["status"], row.get("first_line", ""), row.get("reason", ""), flush=True)
+    for key, counts in (
+        ("outcomes", Counter(r["status"] for r in report["results"])),
+        ("steps", Counter(s["status"] for r in report["results"] for s in r["steps"])),
+        ("assertions", Counter(s["status"] for r in report["results"] for s in r["steps"] if s["assertion"])),
+    ):
+        report[key] = dict(counts)
+        print(key, dict(counts))
+    if args.compare:
+        report["diff"] = compare(json.loads(args.compare.read_text()), report)
+        print("Transitions", dict(Counter(r["transition"] for r in report["diff"]["rows"])))
+    args.json.parent.mkdir(parents=True, exist_ok=True)
+    args.json.write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n")
+    return int(any(r["status"] not in ("pass", "excluded") for r in report["results"]))
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

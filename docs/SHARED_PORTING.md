@@ -1,0 +1,30 @@
+# Shared macOS compatibility (M4)
+
+Reference `e6c09eac4` uses an iOS phone for the seven shared scripts. Run their portable contracts at 390×844 on macOS. Keep the domain's manifest, assets and original source. Each isolated case gets a fresh main window, VM and data directory. The gallery mode instead keeps the original App.tsx and visits all applicable cases in order. The detached NSHB process runs after deleting the staged project. Both paths use headless or offscreen surfaces with a temporary home and UTC. This compares script expectations, without claiming paired execution on an iPhone.
+
+```sh
+python3 scripts/shared_replay.py --json .cache/shared.json
+python3 scripts/shared_replay.py --gallery --json .cache/shared-apps.json
+python3 scripts/shared_replay.py --dependency nsh.WebView --compare .cache/shared.json --json .cache/web.json
+python3 scripts/shared_replay.py --case 'base/base-nav-*' --json .cache/nav.json
+python3 scripts/shared_replay.py --gate --json .cache/shared-gate.json
+```
+
+A failed assertion, missing module, unsupported action or incomplete acknowledgement fails the run. Prefixes stop at the first unsupported action. A passing prefix cannot pass a case. The JSON includes per-loader outcomes, source lines, hashes, manifest, instruction gaps, import and covers reverse index, and static application dependencies when those checkouts are available. Use @focus, @input, @animation, @scroll, @layout and @reload to widen the dependency selection. Dynamic use and re-exports may require a full run. The CI gate pins reviewed passing IDs in [shared_gate.txt](../scripts/shared_gate.txt) and checks the case, covers and assertion counts. No reference expectation is generated from Zig output.
+
+## Entry measurements
+
+M3 release binary, both loaders independently. The 1,773 covers entries are metadata. The scripts contain 4,466 assertions per loader. Translatable means the original M3 driver could encode every command, before checking field and selector support. The four platform exclusions remain in the link totals.
+
+| Domain | Cases | Linked | Translatable | Passed | Assertion or action failed | Blocked | Excluded |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| base | 103 | 51 | 38 | 4 | 25 | 74 | 0 |
+| core | 31 | 26 | 22 | 9 | 9 | 13 | 0 |
+| events | 13 | 12 | 2 | 0 | 3 | 10 | 0 |
+| layout | 9 | 7 | 8 | 0 | 7 | 2 | 0 |
+| modules | 27 | 9 | 26 | 6 | 1 | 16 | 4 |
+| paint | 20 | 20 | 16 | 1 | 3 | 16 | 0 |
+| props | 24 | 22 | 12 | 2 | 4 | 18 | 0 |
+| Total | 227 | 147 | 124 | 22 | 52 | 149 | 4 |
+
+54 assertions require incompatible host identities. In modules/script.txt, mod-desktop requires desktop availability to be false and window creation to fail, mod-device expects iOS phone identity and mobile selection, mod-ios requires iOS and mod-mobile requires native mobile tabs. Retain the exact assertions and exclusion reasons in isolated reports. Keep off-platform behavior such as BackHandler outside Android and Head outside browsers in scope. Platform-prefixed props can still be tested at the framework boundary. Native iOS presentation is outside this milestone.
