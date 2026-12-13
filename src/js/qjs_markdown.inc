@@ -105,6 +105,17 @@ done:
     return result;
 }
 
+static JSValue image_dimensions(JSContext *ctx, const double dims[2]) {
+    JSValue size = JS_NewObject(ctx);
+    if (JS_IsException(size)) return size;
+    if (JS_DefinePropertyValueStr(ctx, size, "width", JS_NewFloat64(ctx,dims[0]), JS_PROP_C_W_E) < 0 ||
+        JS_DefinePropertyValueStr(ctx, size, "height", JS_NewFloat64(ctx,dims[1]), JS_PROP_C_W_E) < 0) {
+        JS_FreeValue(ctx, size);
+        return JS_EXCEPTION;
+    }
+    return size;
+}
+
 extern bool nsh_document_size(void *, const char *, size_t, double *);
 static JSValue js_document_size(JSContext *ctx, JSValue self, int argc, JSValue *argv) {
     if (argc < 1 || !JS_IsString(argv[0])) return JS_NULL;
@@ -115,12 +126,5 @@ static JSValue js_document_size(JSContext *ctx, JSValue self, int argc, JSValue 
     bool valid = nsh_document_size(get_rt(ctx)->userdata, url, len, dims);
     JS_FreeCString(ctx, url);
     if (!valid) return JS_NULL;
-    JSValue size = JS_NewObject(ctx);
-    if (JS_IsException(size)) return size;
-    if (JS_DefinePropertyValueStr(ctx, size, "width", JS_NewFloat64(ctx,dims[0]), JS_PROP_C_W_E) < 0 ||
-        JS_DefinePropertyValueStr(ctx, size, "height", JS_NewFloat64(ctx,dims[1]), JS_PROP_C_W_E) < 0) {
-        JS_FreeValue(ctx, size);
-        return JS_EXCEPTION;
-    }
-    return size;
+    return image_dimensions(ctx, dims);
 }

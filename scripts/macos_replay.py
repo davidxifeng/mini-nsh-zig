@@ -25,14 +25,13 @@ FOCUS = ("desktop/home-dir-access", "macos/mod-keymap-pass", "macos/mod-keymap-f
          "macos/base-dialog-focus", "macos/base-sheet-focus")
 INTERACTION = ("macos/base-select-cover", "desktop/tray-click")
 WINDOW_PROPS = ("macos/desktop-props", "desktop/window-props")
-LINKED = PILOT + FOCUS + INTERACTION + WINDOW_PROPS + ("macos/material-composition",)
+LINKED = PILOT + FOCUS + INTERACTION + WINDOW_PROPS + ("macos/material-composition", "macos/mod-access-denied")
 LOADERS = ("tsx", "bytecode")
 ASSERTIONS = ("expect", "absent", "frame", "prop", "noprop", "style", "nostyle", "log")
 
 # Pin first diagnostics independently of the checker. Unsupported modules
 # stop the resolver before it can enumerate any exports from that module.
 BLOCKERS = {
-    "macos/mod-access-denied": ("nsh/mobile", ()),
     "macos/mod-standard-files": ("net", ()),
     "macos/mod-standard-system": ("console", ()),
     "desktop/link-hover": ("nsh/base", ("Link",)),

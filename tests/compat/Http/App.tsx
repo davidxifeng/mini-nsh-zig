@@ -1,7 +1,13 @@
-import { host, mount, resource, signal, Text } from "nsh";
+import { host, Image, mount, resource, signal, Text, View } from "nsh";
 const base = String(host.params.base);
 const status = signal("waiting");
-mount(() => <Text>{status()}</Text>);
+const image = signal<string | undefined>(undefined);
+mount(() => <View>
+  <Text>{status()}</Text>
+  <Image src={image()} style={{width:48,height:24}}
+    onLoad={({size}) => status.set("image " + size.width + "x" + size.height)}
+    onError={e => status.set(e.message)}/>
+</View>);
 
 function check(ok: unknown, name: string) {
   if (!ok) throw Error(name);
@@ -130,6 +136,11 @@ async function test() {
 
   await upload(false);
   await upload(true);
-  status.set("network passed");
+  const url = base + "/api/image";
+  const [size, prefetched] = await Promise.all([Image.getSize(url), Image.prefetch(url)]);
+  check(size.width === 48 && size.height === 24 && prefetched === undefined, "image size");
+  size.width = 0;
+  check((await Image.getSize(url)).width === 48, "cached dimensions");
+  image.set(url);
 }
 test().catch(e => { console.log(String(e)); throw e; });

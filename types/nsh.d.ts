@@ -840,6 +840,10 @@ declare module "nsh" {
     size: { width: number; height: number };
     scales?: number[];
   }
+  export namespace Image {
+    function getSize(src: string | ImageAsset): Promise<Size>;
+    function prefetch(src: string | ImageAsset): Promise<void>;
+  }
   export interface ImageProps extends CommonProps<ViewStyle, ImageRef> {
     src: string | ImageAsset | undefined;
     onLoadStart?: () => void;

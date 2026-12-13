@@ -8,6 +8,76 @@ pub const Asset = struct {
     hash: u64,
 };
 
+// The engine owns the index. A mount can outlive the entry or the VM,
+// so only the immutable payload crosses to the presentation thread.
+pub const ImageCache = struct {
+    const limit = 16 * 1024 * 1024;
+    entries: std.StringHashMapUnmanaged(*Entry) = .empty,
+    bytes: usize = 0,
+    stamp: u64 = 0,
+
+    pub const Entry = struct {
+        refs: std.atomic.Value(usize) = .init(1),
+        used: u64,
+        size: [2]f64,
+        asset: Asset,
+
+        pub fn retain(self: *Entry) *Entry {
+            _ = self.refs.fetchAdd(1, .monotonic);
+            return self;
+        }
+
+        pub fn release(self: *Entry, alloc: Allocator) void {
+            if (self.refs.fetchSub(1, .acq_rel) != 1) return;
+            alloc.free(self.asset.bytes);
+            alloc.destroy(self);
+        }
+    };
+
+    pub fn get(self: *ImageCache, url: []const u8) ?*Entry {
+        const entry = self.entries.get(url) orelse return null;
+        self.stamp += 1;
+        entry.used = self.stamp;
+        return entry;
+    }
+
+    pub fn put(self: *ImageCache, alloc: Allocator, url: []const u8, bytes: []const u8, size: [2]f64) !void {
+        const cost = url.len + bytes.len;
+        if (cost > limit or self.get(url) != null) return;
+        const key = try alloc.dupe(u8, url);
+        errdefer alloc.free(key);
+        const entry = try alloc.create(Entry);
+        errdefer alloc.destroy(entry);
+        const data = try alloc.dupe(u8, bytes);
+        errdefer alloc.free(data);
+        while (self.bytes + cost > limit or self.entries.count() >= 128) {
+            var it = self.entries.iterator();
+            var oldest = it.next().?;
+            while (it.next()) |item| {
+                if (item.value_ptr.*.used < oldest.value_ptr.*.used) oldest = item;
+            }
+            const evicted = self.entries.fetchRemove(oldest.key_ptr.*).?;
+            self.bytes -= evicted.key.len + evicted.value.asset.bytes.len;
+            alloc.free(evicted.key);
+            evicted.value.release(alloc);
+        }
+        self.stamp += 1;
+        entry.* = .{ .used = self.stamp, .size = size, .asset = .{ .bytes = data, .hash = std.hash.Wyhash.hash(0, bytes) } };
+        try self.entries.put(alloc, key, entry);
+        self.bytes += cost;
+    }
+
+    pub fn deinit(self: *ImageCache, alloc: Allocator) void {
+        var it = self.entries.iterator();
+        while (it.next()) |item| {
+            alloc.free(item.key_ptr.*);
+            item.value_ptr.*.release(alloc);
+        }
+        self.entries.deinit(alloc);
+        self.* = .{};
+    }
+};
+
 pub const Store = struct {
     pub const alias_prefix = "nsh:export/";
     refs: std.atomic.Value(usize) = .init(1),

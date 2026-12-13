@@ -87,7 +87,7 @@ struct NshQjsRuntime {
     JSValue codecs;
     JSValue picker;
     struct CanvasRecorder *recording;
-    JSValue keymap, gpu, resource;
+    JSValue keymap, gpu, resource, images;
     JSValue splitter_handlers, scroll_handlers, legacy_scroll_handlers, layout_handlers, component_event_handlers, ready_handlers, animation_replies, animate_style, animate_uniforms, animate_layout, animated_views;
     JSValue image_handlers[4];
     JSValue input_events[NshInputEventCount];
@@ -3080,12 +3080,14 @@ static int nsh_rt_module_init(JSContext* ctx, JSModuleDef* m) {
 #include "qjs_storage.inc"
 #include "qjs_audio.inc"
 #include "qjs_http.inc"
+#include "qjs_image.inc"
 
 static const JSCFunctionListEntry nsh_module_funcs[] = {
 #include "nsh_exports.inc"
 };
 
 static int nsh_module_init(JSContext* ctx, JSModuleDef* m) {
+    if (init_image(ctx, m) < 0) return -1;
     if (init_audio(ctx, m) < 0) return -1;
     if (init_animation(ctx, m) < 0) return -1;
     return JS_SetModuleExportList(ctx, m, nsh_module_funcs, sizeof(nsh_module_funcs) / sizeof(nsh_module_funcs[0]));
@@ -3129,6 +3131,7 @@ static JSModuleDef* nsh_module_loader(JSContext* ctx, const char* module_name, v
     if (strcmp(module_name, "nsh") == 0) {
         JSModuleDef* m = JS_NewCModule(ctx, "nsh", nsh_module_init);
         if (!m) return NULL;
+        JS_AddModuleExport(ctx, m, "Image");
         JS_AddModuleExport(ctx, m, "Sound");
         JS_AddModuleExport(ctx, m, "AudioPlayer");
         for (size_t i = 0; i < sizeof(animation_exports)/sizeof(*animation_exports); i++)
@@ -3229,7 +3232,7 @@ NshQjsRuntime* qjs_rt_create(const NshJsHostCallbacks* cbs, void* userdata, size
     rt->channel = JS_UNDEFINED;
     rt->locale = JS_UNDEFINED;
     rt->locale_tag[0] = 0;
-    rt->resource = JS_UNDEFINED;
+    rt->resource = rt->images = JS_UNDEFINED;
     rt->audio_ready = JS_UNDEFINED;
     rt->http_api = rt->http_handler = JS_UNDEFINED;
     rt->process = rt->codecs = JS_UNDEFINED;
@@ -3343,6 +3346,7 @@ void qjs_rt_destroy(NshQjsRuntime* rt) {
     JS_FreeValue(rt->ctx, rt->layout_handlers);
     JS_FreeValue(rt->ctx, rt->gpu);
     JS_FreeValue(rt->ctx, rt->resource);
+    JS_FreeValue(rt->ctx, rt->images);
     JS_FreeValue(rt->ctx, rt->keymap);
     for (MiniSet *set = rt->native_sets; set; set = set->next) {
         native_detach(set);

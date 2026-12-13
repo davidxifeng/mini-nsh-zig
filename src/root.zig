@@ -2660,6 +2660,25 @@ test "NSHB asset records survive source removal, preserve binary bytes and JSON 
     try testing.expectEqualStrings("\x00\xff\x02", store.files.get("asset:/data.bin").?.bytes);
 }
 
+test "prefetched images stay valid across eviction and generation teardown" {
+    const alloc = testing.allocator;
+    var cache: @import("core/assets.zig").ImageCache = .{};
+    defer cache.deinit(alloc);
+    var key: [20]u8 = undefined;
+    for (0..128) |i| {
+        try cache.put(alloc, try std.fmt.bufPrint(&key, "image-{d}", .{i}), "pixels", .{ 10, 20 });
+    }
+    const held = cache.get("image-1").?.retain();
+    defer held.release(alloc);
+    _ = cache.get("image-0");
+    for (2..128) |i| _ = cache.get(try std.fmt.bufPrint(&key, "image-{d}", .{i}));
+    try cache.put(alloc, "replacement", "next", .{ 30, 40 });
+    try testing.expect(cache.get("image-1") == null);
+    try testing.expect(cache.get("image-0") != null);
+    cache.deinit(alloc);
+    try testing.expectEqualStrings("pixels", held.asset.bytes);
+}
+
 test "shared archives keep one asset allocation alive through the last queued mount" {
     const alloc = testing.allocator;
     const io = testing.io;

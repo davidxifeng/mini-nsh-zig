@@ -1,4 +1,5 @@
 """Exercise real URLSession requests against a private, ephemeral loopback server."""
+import base64
 import json
 import os
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -72,6 +73,10 @@ class Gateway(BaseHTTPRequestHandler):
         elif self.path == "/api/release":
             self.server.release.set()
             self.reply(b"yes")
+        elif self.path == "/api/image":
+            self.reply(base64.b64decode(
+                "iVBORw0KGgoAAAANSUhEUgAAADAAAAAYCAIAAAAzn+mLAAAAQ0lEQVR4nM3OQQEAIBCAMKSFxY1oDv9X"
+                "QJZga59LicRIjMRIjMRIjMRIjMRIjMRIjMRIjMRIjMRIjMRIjMRIjL8D0wPSowHF7OGUJQAAAABJRU5ErkJggg=="))
         elif self.path == "/api/big":
             self.reply(b"Q" * (3 << 20))
         elif self.path in ("/api/stream", "/api/abort", "/api/resource"):
@@ -104,22 +109,22 @@ def exercise(server, root):
         server.aborted = {path: threading.Event() for path in ("/api/abort", "/api/resource")}
         server.seen = threading.Event()
         server.upload_stopped = threading.Event()
-        flags = ["--headless", mode, source]
+        flags = ["--headless", "--smoke-test", mode, source]
         params = {"base": "http://127.0.0.1:" + port}
         run(*flags, "--host-params", json.dumps(params), "--expect-text", "offline")
         assert not server.requests
         params["online"] = True
         result = subprocess.run([binary, *flags, "--trace", "--test-http-port", port, "--host-params", json.dumps(params),
-                                 "--await-text", "11000 network passed", "--await-native", "1000", "--expect-text", "network passed"],
+                                 "--await-text", "11000 image 48x24", "--await-native", "1000", "--expect-text", "image 48x24"],
                                 capture_output=True, text=True, timeout=20)
         assert result.returncode == 0, result.stderr
         # Redirects are part of the original fetch. Refused grants and an
         # already-aborted signal never install an in-flight listener.
-        assert "[trace] fetch_started=14 finished=14 aborted=3 listeners=0 transport_pending=0" in result.stderr, result.stderr
+        assert "[trace] fetch_started=15 finished=15 aborted=3 listeners=0 transport_pending=0" in result.stderr, result.stderr
         assert all(event.wait(2) for event in server.aborted.values()) and server.upload_stopped.wait(2)
         assert server.requests == ["/echo", "/api/deny", "/api/deny", "/api/redirect", "/api/ok",
                                    "/api/error", "/api/stream", "/api/release", "/api/big", "/api/abort", "/api/resource",
-                                   "/upload", "/api/seen", "/stop", "/api/seen"], server.requests
+                                   "/upload", "/api/seen", "/stop", "/api/seen", "/api/image"], server.requests
 
 
 if __name__ == "__main__":

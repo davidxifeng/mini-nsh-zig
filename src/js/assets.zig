@@ -44,7 +44,7 @@ fn length(raw: ?[]const u8) ?f64 {
     return if (x > 0 and std.math.isFinite(x)) x else null;
 }
 
-fn size(name: []const u8, bytes: []const u8) !Size {
+pub fn size(name: []const u8, bytes: []const u8) !Size {
     if (std.ascii.eqlIgnoreCase(path.extension(name), ".svg")) {
         const start = std.mem.indexOf(u8, bytes, "<svg") orelse return error.InvalidImage;
         const end = std.mem.indexOfScalarPos(u8, bytes, start, '>') orelse return error.InvalidImage;

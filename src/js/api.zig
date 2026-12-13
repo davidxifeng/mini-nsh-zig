@@ -89,6 +89,8 @@ pub const registration = blk: {
     @setEvalBranchQuota(100_000);
     var out: []const u8 = "";
     for (functions) |f| {
+        // Image is a callable tag with static methods, installed by init_image.
+        if (std.mem.eql(u8, f.name, "Image")) continue;
         out = out ++ std.fmt.comptimePrint("JS_CFUNC_DEF(\"{s}\", {d}, {s}),\n", .{ f.name, f.arity, f.callback });
     }
     out = out ++ "JS_OBJECT_DEF(\"platform\", platform_funcs, sizeof(platform_funcs) / sizeof(platform_funcs[0]), JS_PROP_ENUMERABLE),\n";

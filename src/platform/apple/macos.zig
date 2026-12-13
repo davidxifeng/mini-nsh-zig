@@ -850,7 +850,7 @@ pub const MacosBackend = struct {
                     },
                     .image => |im| {
                         const p: ?[*]const u8 = if (im.src.len > 0) im.src.ptr else null;
-                        const asset = if (batch.assets) |store| store.image(im.src, macos_c.macos_surface_scale(self.surface)) else null;
+                        const asset = if (im.cached) |entry| entry.asset else if (batch.assets) |store| store.image(im.src, macos_c.macos_surface_scale(self.surface)) else null;
                         const tint: ?[4]f32 = if (im.tint) |t| .{ t.r, t.g, t.b, t.a } else null;
                         var pixels = [2]f64{ 0, 0 };
                         const observe = im.request != 0 and self.engine_ptr != null;

@@ -166,6 +166,28 @@ export fn nsh_editor_update(userdata: ?*anyopaque, id: u32, value: bool, bytes: 
     return true;
 }
 
+export fn nsh_image_source(len: *usize) [*:0]const u8 {
+    const source = @embedFile("image.js");
+    len.* = source.len;
+    return source.ptr;
+}
+
+export fn nsh_image_info(userdata: ?*anyopaque, src: [*]const u8, len: usize, bytes: ?[*]const u8, count: usize, result: *[2]f64) bool {
+    const rt = QuickJsRuntime.fromPtr(userdata);
+    const url = src[0..len];
+    if (rt.core.images.get(url)) |entry| {
+        result.* = entry.size;
+        return true;
+    }
+    const data = (bytes orelse return nsh_document_size(userdata, src, len, result))[0..count];
+    const name = std.mem.sliceTo(url, '?');
+    const dims = @import("assets.zig").size(name, data) catch return false;
+    result.* = .{ dims.width, dims.height };
+    if (!std.mem.startsWith(u8, url, "blob:") and !std.mem.startsWith(u8, url, "data:"))
+        rt.core.images.put(rt.core.alloc, url, data, result.*) catch {};
+    return true;
+}
+
 export fn nsh_document_size(userdata: ?*anyopaque, src: [*]const u8, len: usize, result: *[2]f64) bool {
     const rt = QuickJsRuntime.fromPtr(userdata);
     const size = @import("assets.zig").documentSize(rt.alloc, rt.core.assets, src[0..len]) orelse return false;

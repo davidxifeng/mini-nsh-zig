@@ -247,6 +247,7 @@ pub const Core = struct {
     members: std.ArrayList(ops.NodeId) = .empty,
     size_signal: ?@import("reactive.zig").Signal(u64) = null,
     assets: ?*@import("assets.zig").Store = null,
+    images: @import("assets.zig").ImageCache = .{},
     popups: std.array_hash_map.Auto(ops.NodeId, popup.State) = .empty,
     popups_scrolled: bool = false,
     splitter_updates: std.ArrayList(resizable.Handle) = .empty,
@@ -399,6 +400,7 @@ pub const Core = struct {
         self.surfaces.deinit(self.alloc);
         self.window.deinit(self.alloc);
         self.tasks.deinit(self.alloc);
+        self.images.deinit(self.alloc);
         if (self.assets) |store| store.release();
         if (self.test_ids) |*ids| {
             var it = ids.valueIterator();
@@ -850,7 +852,9 @@ pub const Core = struct {
         self.interaction_dirty = false;
         var items: std.ArrayList(mount.MountItem) = .empty;
         errdefer {
-            for (items.items) |item| if (item == .visual_style) {
+            for (items.items) |item| if (item == .image) {
+                if (item.image.cached) |entry| entry.release(self.alloc);
+            } else if (item == .visual_style) {
                 if (item.visual_style.shadows) |layers| self.alloc.free(layers);
                 if (item.visual_style.gradients) |stops| self.alloc.free(stops);
             };
@@ -2411,7 +2415,9 @@ pub const Core = struct {
             node.image_dirty = false;
             const src_dup = try self.alloc.dupe(u8, node.image_src);
             try owned_strings.append(self.alloc, src_dup);
-            try items.append(self.alloc, .{ .image = .{
+            try items.ensureUnusedCapacity(self.alloc, 1);
+            items.appendAssumeCapacity(.{ .image = .{
+                .cached = if (self.images.get(node.image_src)) |entry| entry.retain() else null,
                 .id = id,
                 .src = src_dup,
                 .request = if (node.image_pending and node.event_mask.image_load) node.image_revision else 0,

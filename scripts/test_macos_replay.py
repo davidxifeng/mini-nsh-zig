@@ -29,9 +29,9 @@ fingerprints = {
 for domain, suite in suites.items():
     payload = json.dumps(suite["files_sha256"], sort_keys=True).encode()
     assert hashlib.sha256(payload).hexdigest() == fingerprints[domain], f"{domain} inputs changed"
-assert report["outcomes"] == {"pass": 36, "blocked": 16}
-assert report["steps"] == {"pass": 316, "unreached": 228}
-assert report["assertions"] == {"pass": 200, "unreached": 192}
+assert Counter(report["outcomes"]) == Counter({"pass": 2 * len(LINKED), "blocked": 2 * len(BLOCKERS)})
+assert sum(report["steps"].values()) == 2 * 272
+assert sum(report["assertions"].values()) == 2 * 196
 for loader in LOADERS:
     runs = [r for r in report["results"] if r["loader"] == loader]
     assert len(runs) == 26 and {r["id"] for r in runs} == set(LINKED) | set(BLOCKERS)
@@ -59,11 +59,16 @@ for loader in LOADERS:
         assert loader == "tsx" or row["detached"]
         assert all(s["status"] == "pass" and (not s["assertion"] or "observed" in s) for s in row["steps"])
         counts.update(s["text"].split()[0] for s in row["steps"])
-    assert counts == {"expect": 66, "absent": 9, "tap": 26, "wait": 3, "key": 23,
-                      "frame": 2, "touch": 4, "tray": 2, "prop": 11, "noprop": 1,
-                      "style": 10, "nostyle": 1} and claims == 28
-    assert unreached == {"expect": 75, "tap": 10, "style": 8, "log": 5, "absent": 4,
-                         "touch": 4, "frame": 3, "event": 2, "wait": 2, "prop": 1}
+    # Pin the distribution across both sides of the link boundary. Membership,
+    # exact input lines and each pass/unreached verdict are checked above.
+    assert counts + unreached == {"expect": 141, "absent": 13, "tap": 36, "wait": 5, "key": 23,
+                                  "frame": 5, "touch": 8, "tray": 2, "prop": 12, "noprop": 1,
+                                  "style": 18, "nostyle": 1, "log": 5, "event": 2}
+    assert report["steps"].get("pass") == sum(counts.values()) * len(LOADERS)
+    assert report["assertions"].get("pass") == sum(
+        count for op, count in counts.items() if op not in {"tap", "wait", "key", "touch", "tray", "event"}
+    ) * len(LOADERS)
+    assert claims == sum(len(suites[d]["cases"][n]["covers"]) for d, n in (key.split("/") for key in LINKED))
 
 
 def negative(root, script, lines, index, replacement, status, case="desktop/window-open", reason="TextTimeout"):
