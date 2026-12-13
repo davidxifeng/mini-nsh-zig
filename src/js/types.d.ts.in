@@ -1701,6 +1701,62 @@ declare module "nsh/base/plot" {
 declare module "nsh/base" {
   export type { Edges } from "nsh";
   import type { JSX, Style, ViewProps, NodeRef } from "nsh";
+  export type DiffLayout = "split" | "unified";
+  export type DiffInline = "wordAlt" | "word" | "char" | "none";
+  export type DiffIndicators = "bars" | "classic" | "none";
+  export type DiffSide = "old" | "new";
+  export type DiffExpand = "up" | "down" | "all";
+  export interface DiffStats {added:number;deleted:number;hunks:number}
+  export interface DiffStatsOptions {ignoreWhitespace?:boolean}
+  export interface DiffChange {oldValue:string;newValue:string}
+  export interface DiffHunk {
+    index:number; file:number; oldStart:number; oldLines:number; newStart:number; newLines:number;
+  }
+  export interface DiffHunkBounds {
+    index:number; bounds:{origin:{x:number;y:number}; size:{width:number;height:number}};
+  }
+  export interface DiffSeparator {gap:number;lines:number;first:boolean;last:boolean;header?:string}
+  export interface DiffLine {side:DiffSide;line:number;number:number;file?:number}
+  export interface DiffLineRange {side:DiffSide;start:number;end:number}
+  export interface DiffAnnotation {id:string;side:DiffSide;line:number}
+  export type DiffViewPart = "side"|"gutter"|"lineNumber"|"lineNumberAdded"|"lineNumberDeleted"|
+    "indicatorAdded"|"indicatorDeleted"|"content"|"line"|"lineAdded"|"lineDeleted"|"filler"|
+    "wordAdded"|"wordDeleted"|"separator"|"hunkActions"|"lineSelected"|"annotation"|"addAnnotation"|"fileHeader";
+  export type DiffViewStyles = Partial<Record<DiffViewPart,import("nsh").TextStyle>>;
+  export type DiffViewClasses = Partial<Record<DiffViewPart,string>>;
+  export interface DiffViewRef extends NodeRef {
+    stats():Promise<DiffStats>; hunks():Promise<DiffHunk[]>; hunkBounds():Promise<DiffHunkBounds[]>;
+    nextHunk():Promise<number|null>; previousHunk():Promise<number|null>; currentHunk():Promise<number|null>;
+    goToHunk(index:number):void; revertHunk(index:number):void; acceptHunk(index:number):void;
+    expand(gap:number,direction?:DiffExpand,lines?:number):void; expandAll():void; collapseAll():void;
+    lineInfo(side:DiffSide,line:number):Promise<DiffLine|null>;
+    selectedLines():Promise<DiffLineRange|null>; setSelectedLines(range:DiffLineRange|null):void;
+    selectedText():Promise<string>; scrollOffset():Promise<{x:number;y:number}>;
+    setScrollOffset(offset:{x:number;y:number}):void;
+  }
+  export interface DiffViewProps extends Omit<ViewProps,"ref"|"children">, DiffStatsOptions {
+    ref?: DiffViewRef | import("nsh").Signal<DiffViewRef|null> | import("nsh").Signal<DiffViewRef|undefined> |
+      (((ref:DiffViewRef)=>void) & {readonly set?: never});
+    oldValue?:string; newValue?:string; layout?:DiffLayout; inline?:DiffInline; indicators?:DiffIndicators;
+    contextLines?:number; expandAll?:boolean; lineNumbers?:boolean; background?:boolean;
+    fontSize?:number; fontFamily?:string; lineHeight?:number; contentInset?:Partial<Record<"top"|"right"|"bottom"|"left",number>>;
+    styles?:DiffViewStyles; classes?:DiffViewClasses; annotations?:DiffAnnotation[]; selectLineOnPress?:boolean;
+    renderSeparator?:(separator:DiffSeparator)=>JSX.Element;
+    renderHunkActions?:(hunk:DiffHunk)=>JSX.Element;
+    renderAnnotation?:(annotation:DiffAnnotation)=>JSX.Element;
+    renderAddAnnotation?:(range:DiffLineRange)=>JSX.Element;
+    onChange?:(e:{change:DiffChange})=>void;
+    onStatsChange?:(e:{stats:DiffStats})=>void;
+    onLineNumberPress?:(e:{line:DiffLine})=>void;
+    onLineSelectionChange?:(e:{range:DiffLineRange|null})=>void;
+    onScroll?:(e:Omit<import("nsh").ScrollEvent,"zoomScale">)=>void;
+    onHunkBoundsChange?:(e:{hunkBounds:DiffHunkBounds[]})=>void;
+  }
+  export function DiffView(props: DiffViewProps): JSX.Element;
+  export namespace DiffView {
+    function stats(oldValue:string,newValue:string,options?:DiffStatsOptions):DiffStats;
+  }
+
   export interface EditorPosition { line: number; column: number }
   export interface EditorRange { start: EditorPosition; end: EditorPosition }
   export interface RichNodeJSON {

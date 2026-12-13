@@ -403,6 +403,12 @@ run_case tests/compat/RichImage.tsx --viewport 420x310 --editor 'rich {"expect":
   --press-id resize --press-id measure --expect-text 'at50 4' \
   --editor 'rich {"select":[0,1]}' --editor 'rich {"insert":"x"}' --expect-no-id figure \
   --editor 'rich {"expect":"x\ntail","key":"undo"}' --expect-id figure --expect-text Fig/a.png
+run_case tests/compat/Diff.tsx --viewport 360x240 \
+  --expect-text 'hidden 4996' --press-id inspect --expect-text '0,5001/2/2/0/0' \
+  --press-id all --await-shown '90 row 30' --await-gone '90 row 4000' \
+  --press-id to --await-shown '90 row 4000' --await-gone '90 row 30' --press-id inspect --expect-text '0,5001/2/2/80040/0' \
+  --press-id collapse --await-shown '90 hidden 4996' --press-id revert --press-id keep \
+  --press-id inspect --expect-text '/0/0/0/0'
 run_case tests/compat/EditorBlocks.tsx --editor 'doc {"batchRows":6}' --expect-text '0/280' \
   --expect-text 'top 1' --expect-no-id bottom --expect-frame 'parent:top 0 20 240 20' \
   --press-id prefix --expect-text '0/300' --expect-text 'top 1' --expect-frame 'parent:top 0 40 240 20' \

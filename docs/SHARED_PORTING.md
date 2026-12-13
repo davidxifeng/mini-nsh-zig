@@ -515,3 +515,9 @@ All four shared editor cases passed (143 actions, 84 assertions per loader). Loc
 ### Diff ranges
 
 For diff/model.rs, pin imara-diff 0.2.0 and unicode-segmentation 1.13.3 in the existing macOS archive. Use histogram with line postprocessing for documents and Myers without the indent heuristic for inline tokens. One borrowed result crosses the adapter per comparison. Count-only queries return three integers. Preserve final line breaks and ASCII-only whitespace handling. Inline output is in UTF-16 and drops mostly changed and overlong pairs. Zig tests cover trailing whitespace without a newline, CRLF, non-breaking spaces, joined words, CJK, emoji and combining marks.
+
+### DiffView text review
+
+Follow diff/controller.rs, layout.rs, model.rs and review.rs. Keep the diff independent of the viewport. Collapse gaps that save at least one row, align replacements up to 64 lines per side, restrict inline comparisons to mounted pairs and use the Zig table axis to search row offsets. Navigation stays on the last requested hunk where multiple jumps clamp to one offset. Accept and revert update the model before emitting both texts. No edits touch files. The similarity score uses JS strings and word runs, so ambiguous Unicode alignments may differ.
+
+The 204-case pre-DiffView regression passed in isolation on both loaders (4,187 assertions per loader), with the six shared galleries, both M3 domains and negative controls. The new base-diff-props case passed as well. Diff.tsx checks both ends of a 5,002-line window and selection-independent replacement, including the missing final newline. A reduced 34-step run of base-diff passed the text-only paths.
