@@ -59,6 +59,7 @@ core/core-animated
 core/core-canvas
 core/core-elements
 core/core-error-boundary
+core/core-frame-rate
 core/core-gpu-view
 core/core-list
 core/core-list-anchor

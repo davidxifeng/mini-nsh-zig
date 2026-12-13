@@ -629,6 +629,8 @@ fn applyBaseToken(resolver: Resolver, out: *ParsedClasses, tok: []const u8) void
             out.style.text_color = c;
             out.has_text_color = true;
         }
+    } else if (std.mem.startsWith(u8, tok, "animate-")) {
+        out.style.animation_preset = std.meta.stringToEnum(@import("keyframes.zig").Name, tok[8..]) orelse return;
     } else if (std.mem.eql(u8, tok, "transition")) {
         out.style.transition_ms = 180;
     } else if (std.mem.eql(u8, tok, "duration-150")) {

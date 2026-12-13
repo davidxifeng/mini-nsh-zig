@@ -263,6 +263,10 @@ export fn nsh_backdrop_parse(spec: *ops.Backdrop, field: u8, str: [*]const u8, l
     spec.parse(field, str[0..len]);
 }
 
+export fn nsh_keyframes_parse(spec: *core.keyframes.Spec, field: u8, str: [*]const u8, len: usize) void {
+    spec.parse(field, str[0..len]);
+}
+
 export fn nsh_transition_parse(spec: *core.transition.Spec, field: u8, str: [*]const u8, len: usize) void {
     spec.parse(field, str[0..len]);
 }
@@ -693,6 +697,7 @@ const NshJsStyle = extern struct {
 
     backdrop: ops.Backdrop,
     transition: core.transition.Spec,
+    animation: core.keyframes.Spec,
     has_tint: u8,
     tint_rgba: [4]f32,
     object_fit: u8,
@@ -1827,6 +1832,7 @@ pub const QuickJsRuntime = struct {
         }
         if (js_st.has_transition_ms != 0) style.transition_ms = js_st.transition_ms;
         style.backdrop.merge(js_st.backdrop);
+        if (js_st.animation.fields != 0) style.keyframes = &js_st.animation;
         if (js_st.transition.specified != 0) style.transition = js_st.transition;
         if (js_st.has_tint != 0) style.tint_color = toColor(js_st.tint_rgba);
         if (js_st.object_fit != 0) style.object_fit = @fromBackingInt(@intCast(js_st.object_fit - 1));

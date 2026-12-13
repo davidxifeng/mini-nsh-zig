@@ -157,7 +157,7 @@ const macos_c = struct {
     extern fn macos_capture_exit(surface: *NshMacSurface, id: u32) void;
     extern fn macos_clear_exits(surface: *NshMacSurface) void;
     extern fn macos_appearance(surface: *NshMacSurface, id: u32, leaving: bool, scale: bool, amount: f64, done: bool) void;
-    extern fn macos_animation_apply(surface: *NshMacSurface, id: u32, samples: [*]const core.animation.Sample, len: usize) void;
+    extern fn macos_animation_apply(surface: *NshMacSurface, id: u32, samples: [*]const core.animation.Sample, len: usize, extra: ?*const core.keyframes.Extra) void;
     extern fn macos_animation_read(surface: *NshMacSurface, id: u32, field: u8) f64;
     extern fn macos_test_frame_rate(surface: *NshMacSurface, rate: f32) bool;
     extern fn macos_start_animation(surface: *NshMacSurface, rate: f32) void;
@@ -490,7 +490,24 @@ pub const MacosBackend = struct {
         var bindings = timeline.bindings.iterator();
         while (bindings.next()) |entry| {
             const b = entry.value_ptr;
-            if (b.refresh(timeline)) macos_c.macos_animation_apply(self.surface, entry.key_ptr.*, b.samples.ptr, b.samples.len);
+            if (b.refresh(timeline) and !timeline.keyframes.contains(entry.key_ptr.*))
+                macos_c.macos_animation_apply(self.surface, entry.key_ptr.*, b.samples.ptr, b.samples.len, null);
+        }
+        var k = timeline.keyframes.count();
+        if (k == 0) return;
+        const now = if (self.offscreen) self.engine_ptr.?.core.tasks.now() else core.trace.now();
+        while (k != 0) {
+            k -= 1;
+            const id = timeline.keyframes.keys()[k];
+            const run = timeline.keyframes.values()[k];
+            const extra = run.spec.at(@as(f64, @floatFromInt(now -| run.start)) / std.time.ns_per_ms);
+            const samples: []const core.animation.Sample = if (timeline.bindings.get(id)) |b| b.samples else &.{};
+            // Also write the final unmodified frame once when a run ends.
+            macos_c.macos_animation_apply(self.surface, id, samples.ptr, samples.len, if (extra) |*e| e else null);
+            if (extra == null) {
+                timeline.keyframes.swapRemoveAt(k);
+                timeline.cached_rate = null;
+            }
         }
     }
 
@@ -822,6 +839,11 @@ pub const MacosBackend = struct {
                         ins.portal_root,
                     ),
                     .remove => |rem| macos_c.macos_view_remove(self.surface, rem.id),
+                    .keyframes => |v| {
+                        const now = if (self.offscreen) self.engine_ptr.?.core.tasks.now() else core.trace.now();
+                        timeline.setKeyframes(self.alloc, v.id, v.spec, now) catch |err|
+                            std.debug.print("[keyframes] {s}\n", .{@errorName(err)});
+                    },
                     .video_fit => |v| macos_c.macos_video_fit(self.surface, v.id, @backingInt(v.fit)),
                     .component => |g| {
                         if (self.offscreen and g.ready_token != 0 and g.kind != .native) self.test_wait_shader = true;

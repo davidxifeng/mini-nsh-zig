@@ -79,7 +79,7 @@ fn number(s: []const u8) ?f32 {
     const x = std.fmt.parseFloat(f32, trim(s)) catch return null;
     return if (std.math.isFinite(x)) x else null;
 }
-fn millis(s: []const u8) ?f32 {
+pub fn millis(s: []const u8) ?f32 {
     const units: usize = if (std.mem.endsWith(u8, s, "ms")) 2 else if (std.mem.endsWith(u8, s, "s")) 1 else 0;
     const n = number(s[0 .. s.len - units]) orelse return null;
     const ms = if (units == 1) n * 1000 else n;
@@ -97,7 +97,7 @@ fn args(s: []const u8, prefix: []const u8) ?struct { data: [4]f32, count: usize 
     }
     return .{ .data = data, .count = count };
 }
-fn timing(s: []const u8) ?[4]f32 {
+pub fn timing(s: []const u8) ?[4]f32 {
     if (eq(u8, s, "linear")) return .{ 0, 0, 1, 1 };
     if (eq(u8, s, "ease")) return ease;
     if (eq(u8, s, "ease-in")) return .{ 0.42, 0, 1, 1 };

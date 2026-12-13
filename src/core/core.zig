@@ -107,6 +107,8 @@ const Node = struct {
     shadows_dirty: bool = false,
     gradients_dirty: bool = false,
     text_dirty: bool = false,
+    animation_set: bool = false,
+    animation_dirty: bool = false,
     video: bool = false,
     image_dirty: bool = false,
     image_revision: u32 = 0,
@@ -455,6 +457,9 @@ pub const Core = struct {
         if (self.theme.reduce_motion != reduced) {
             self.theme.reduce_motion = reduced;
             self.invalidateTheme();
+            // Inline animation and transition declarations can be present
+            // on a surface without any theme-dependent utility classes.
+            self.theme_dirty = true;
             if (self.motion_signal) |sig| sig.set(reduced);
         }
         self.screen_reader = flags & 2 != 0;
@@ -694,7 +699,7 @@ pub const Core = struct {
             },
             .set_style => |st| {
                 var copy = st;
-                if (st.style.shadows.len != 0 or st.style.gradients.len != 0) {
+                if (st.style.shadows.len != 0 or st.style.gradients.len != 0 or st.style.keyframes != null) {
                     try copy.style.copyLayers(self.alloc);
                     self.has_owned_ops = true;
                 }
@@ -2064,6 +2069,17 @@ pub const Core = struct {
             .set_style => |ss| {
                 const node = self.getNodeMut(ss.id) orelse return;
                 var next = ss.style;
+                const prior = if (node.inline_style) |decl| decl.keyframes else null;
+                const keep = if (next.keyframes) |spec| prior != null and std.meta.eql(prior.?.*, spec.*) else prior == null;
+                var installed = false;
+                if (keep) next.keyframes = prior else if (next.keyframes) |spec| {
+                    const copy = try self.alloc.create(@import("keyframes.zig").Spec);
+                    copy.* = spec.*;
+                    next.keyframes = copy;
+                }
+                defer if (!keep) {
+                    if (if (installed) prior else next.keyframes) |ptr| self.alloc.destroy(ptr);
+                };
                 const old = if (node.inline_style) |decl| decl.shadows else &.{};
                 const changed = !std.mem.eql(u8, std.mem.sliceAsBytes(old), std.mem.sliceAsBytes(next.shadows));
                 next.shadows = if (changed) try self.alloc.dupe(@import("shadow.zig").Layer, next.shadows) else old;
@@ -2078,6 +2094,7 @@ pub const Core = struct {
                 defer if (changed) self.alloc.free(old);
                 if (changed) node.shadows_dirty = true;
                 node.inline_style = next;
+                installed = true;
                 try self.applyEffectiveStyle(ss.id, items);
             },
             .set_class => |sc| {
@@ -3155,6 +3172,14 @@ pub const Core = struct {
             resolved_visual.transition_ms = 0;
             resolved_visual.transition = .{};
         }
+        if (node.animation_set or node.animation_dirty or node.style.keyframes != null or node.style.animation_preset != .none) {
+            const spec = if (self.theme.reduce_motion) @import("keyframes.zig").Spec{} else node.style.animation();
+            const play = spec.name != .none;
+            if (node.animation_set != play or (play and node.animation_dirty))
+                try items.append(self.alloc, .{ .keyframes = .{ .id = id, .spec = spec } });
+            node.animation_set = play;
+            node.animation_dirty = false;
+        }
         const visual_changed = node.visual_dirty or (if (node.last_visual) |lv| !lv.eql(resolved_visual) else true);
         if (visual_changed) {
             node.visual_dirty = false;
@@ -3521,6 +3546,8 @@ pub const Core = struct {
                 break;
             };
         }
+        if (old_style.animation_preset != merged.animation_preset or old_style.keyframes != merged.keyframes)
+            node.animation_dirty = true;
         const previous = node.rank();
         node.style = merged;
         if (node.rank() != previous) {
@@ -3584,6 +3611,7 @@ fn mergeInlineStyle(base: ops.Style, inl: ops.Style) ops.Style {
     out.backdrop.merge(inl.backdrop);
     out.shadows = inl.shadows;
     out.gradients = inl.gradients;
+    out.keyframes = inl.keyframes;
     if (inl.z_index) |z| out.z_index = z;
     if (inl.user_select != .unspecified) out.user_select = inl.user_select;
     if (inl.overflow != .unspecified) out.overflow = inl.overflow;

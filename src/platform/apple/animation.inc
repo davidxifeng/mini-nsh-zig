@@ -2,7 +2,9 @@
 // so surround the transform with a translation to the view's center.
 typedef struct { double value; uint8_t kind; } NshSample;
 
-void macos_animation_apply(NshMacSurface *surface, uint32_t id, const NshSample *samples, size_t count) {
+typedef struct { float opacity, scale, rotate, shift; } NshKeyframeExtra;
+void macos_animation_apply(NshMacSurface *surface, uint32_t id, const NshSample *samples, size_t count,
+                           const NshKeyframeExtra *extra) {
     NshHostView *view = surface->views[@(id)];
     CALayer *layer = view.layer;
     if (!layer) return;
@@ -25,6 +27,12 @@ void macos_animation_apply(NshMacSurface *surface, uint32_t id, const NshSample 
             case 8: matrix = CATransform3DScale(matrix, 1, n, 1); break;
             case 9: if (n != 0) matrix.m34 = -1 / n; break;
         }
+    }
+    if (extra) {
+        opacity *= extra->opacity;
+        if (extra->rotate) matrix = CATransform3DRotate(matrix,extra->rotate * M_PI / 180,0,0,1);
+        if (extra->scale != 1) matrix = CATransform3DScale(matrix,extra->scale,extra->scale,1);
+        if (extra->shift) matrix = CATransform3DTranslate(matrix,0,extra->shift * NSHeight(layer.bounds),0);
     }
     [CATransaction begin];
     [CATransaction setDisableActions:YES];

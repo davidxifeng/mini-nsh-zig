@@ -968,6 +968,22 @@ static void parse_style_obj(JSContext* ctx, JSValue obj, NshJsStyle* st) {
         }
         JS_FreeValue(ctx,value);
     }
+    static const char *const animationKeys[] = {
+        "animationName", "animationDuration", "animationDelay", "animationTimingFunction",
+        "animationIterationCount", "animationFrameRate"
+    };
+    for (uint8_t i = 0; i < 6; ++i) {
+        JSValue value = JS_GetPropertyStr(ctx,obj,animationKeys[i]);
+        if (JS_IsString(value) || JS_IsNumber(value)) {
+            size_t len;
+            const char *s = JS_ToCStringLen(ctx,&len,value);
+            if (s) {
+                nsh_keyframes_parse(&st->animation,i,s,len);
+                JS_FreeCString(ctx,s);
+            }
+        }
+        JS_FreeValue(ctx,value);
+    }
     JSValue image = JS_GetPropertyStr(ctx,obj,"backgroundImage");
     if (!JS_IsUndefined(image)) st->has_gradients = 1;
     if (JS_IsString(image)) {

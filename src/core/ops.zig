@@ -440,6 +440,8 @@ pub const Style = struct {
     opacity: f32 = 1,
     transition_ms: u16 = 0,
     transition: @import("transition.zig").Spec = .{},
+    animation_preset: @import("keyframes.zig").Name = .none,
+    keyframes: ?*const @import("keyframes.zig").Spec = null,
 
     // Text
     tint_color: ?Color = null,
@@ -504,16 +506,28 @@ pub const Style = struct {
             a.borders().eql(b.borders());
     }
 
+    pub fn animation(self: *const Style) @import("keyframes.zig").Spec {
+        return @import("keyframes.zig").Spec.resolve(self.animation_preset, self.keyframes);
+    }
+
     pub fn copyLayers(self: *Style, alloc: std.mem.Allocator) !void {
         const layers = try alloc.dupe(@import("shadow.zig").Layer, self.shadows);
         errdefer alloc.free(layers);
-        self.gradients = try alloc.dupe(@import("gradient.zig").Stop, self.gradients);
+        const gradients = try alloc.dupe(@import("gradient.zig").Stop, self.gradients);
+        errdefer alloc.free(gradients);
+        if (self.keyframes) |spec| {
+            const decl = try alloc.create(@import("keyframes.zig").Spec);
+            decl.* = spec.*;
+            self.keyframes = decl;
+        }
+        self.gradients = gradients;
         self.shadows = layers;
     }
 
     pub fn freeLayers(self: *const Style, alloc: std.mem.Allocator) void {
         alloc.free(self.shadows);
         alloc.free(self.gradients);
+        if (self.keyframes) |spec| alloc.destroy(spec);
     }
 
     pub fn resolveVisual(self: Style, state: InteractionState) VisualStyle {

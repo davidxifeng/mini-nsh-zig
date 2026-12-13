@@ -924,6 +924,15 @@ run_case tests/compat/LayoutAnimation.tsx \
   --advance-ms 100 --expect-text "Layout 40 ends 2" --expect-layer "new opacity 1" \
   --press-id toggle --expect-absent New --expect-layer "box exits 1" --advance-ms 200 --expect-layer "box exits 0" \
   --reduce-motion on --press-id grow --expect-layer "box width 140" --expect-text "Layout 140 ends 4"
+run_case tests/compat/Keyframes.tsx --reduce-motion off --expect-frame-rate 24 \
+  --expect-layer "bounce y -10" --advance-ms 250 --expect-layer "spin scaleX 0" \
+  --expect-layer "ping opacity 1" --press-id resize --advance-ms 250 --expect-layer "spin scaleX -1" \
+  --expect-layer "pulse opacity 0.4" --expect-layer "bounce y 0" --advance-ms 500 \
+  --expect-layer "ping scaleX 2" --expect-layer "ping opacity 0" --expect-layer "pulse opacity 0.8" \
+  --expect-layer "spin scaleX 1" --expect-frame-rate 24 --advance-ms 250 --expect-frame-rate 0 \
+  --expect-layer "ping scaleX 1" --expect-layer "ping opacity 1" --press-id toggle --expect-frame-rate 30 \
+  --expect-layer "loop y -10" --reduce-motion on --expect-layer "loop y 0" --expect-frame-rate 0 \
+  --reduce-motion off --expect-layer "loop y -10" --expect-frame-rate 30 --press-id toggle --expect-frame-rate 24
 run_case tests/compat/Motion.tsx --expect-frame-rate 30 --expect-layer "card opacity 0" --advance-ms 50 --expect-layer "card y 24" \
   --advance-ms 100 --expect-layer "card opacity 0.5" --expect-layer "card y 12" --advance-ms 100 --expect-layer "card opacity 1" \
   --press-id turn --expect-frame-rate 0 --advance-ms 50 --expect-animated "card rotate 90" --expect-layer "card scaleX 0" \

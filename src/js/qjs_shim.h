@@ -118,6 +118,7 @@ typedef struct NshJsStyle {
 
     NshBackdrop backdrop;
     NshTransition transition;
+    NshKeyframes animation;
     uint8_t has_tint;
     float tint_rgba[4];
     uint8_t object_fit; /* 0=unset, 1=contain, 2=cover, 3=fill, 4=center, 5=scale-down */

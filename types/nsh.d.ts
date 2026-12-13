@@ -537,6 +537,12 @@ declare module "nsh" {
     translate?: [number | AnimatedNode, number | AnimatedNode];
     transform?: Partial<Record<"translateX" | "translateY" | "scale" | "scaleX" | "scaleY" | "perspective" | "rotate" | "rotateX" | "rotateY", number | string | AnimatedNode>>[];
     transitionMs?: number;
+    animationName?: "none" | "spin" | "ping" | "pulse" | "bounce";
+    animationDuration?:number | string;
+    animationDelay?:number | string;
+    animationTimingFunction?:string;
+    animationIterationCount?:number | "infinite";
+    animationFrameRate?:number;
     transitionProperty?: string;
     transitionDuration?: number | `${number}ms` | `${number}s`;
     transitionDelay?: number | `${number}ms` | `${number}s`;

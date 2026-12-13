@@ -20,6 +20,13 @@ typedef struct {
     uint8_t active;
 } NshTransitionTrack;
 
+typedef struct {
+    float duration, delay, easing[4];
+    uint32_t iterations;
+    float rate;
+    uint8_t name, fields;
+} NshKeyframes;
+void nsh_keyframes_parse(NshKeyframes *,uint8_t,const char *,size_t);
 void nsh_transition_parse(NshTransition *,uint8_t,const char *,size_t);
 void nsh_transition_start(NshTransitionTrack *,const NshTransition *,const NshPaint *,const NshPaint *,double);
 void nsh_transition_sample(NshTransitionTrack *,double,NshPaint *);

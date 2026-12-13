@@ -371,6 +371,7 @@ pub const Timeline = struct {
     canvases: std.array_hash_map.Auto(u32, UniformBinding) = .empty,
     uniforms: std.array_hash_map.Auto(u32, UniformBinding) = .empty,
     bindings: std.AutoHashMapUnmanaged(u32, Binding) = .empty,
+    keyframes: std.array_hash_map.Auto(u32, @import("keyframes.zig").Run) = .empty,
     running: std.ArrayList(std.json.Parsed(Command)) = .empty,
     replies: std.ArrayList(Reply) = .empty,
     last: ?u64 = null,
@@ -379,6 +380,7 @@ pub const Timeline = struct {
     pub fn deinit(self: *Timeline, alloc: Allocator) void {
         for (self.running.items) |entry| entry.deinit();
         self.running.deinit(alloc);
+        self.keyframes.deinit(alloc);
         var bindings = self.bindings.valueIterator();
         while (bindings.next()) |b| b.packet.deinit();
         self.bindings.deinit(alloc);
@@ -408,10 +410,18 @@ pub const Timeline = struct {
     }
 
     pub fn hasBindings(self: *const Timeline) bool {
-        return self.bindings.count() != 0 or self.uniforms.count() != 0 or self.canvases.count() != 0;
+        return self.keyframes.count() != 0 or self.bindings.count() != 0 or self.uniforms.count() != 0 or self.canvases.count() != 0;
+    }
+
+    pub fn setKeyframes(self: *Timeline, alloc: Allocator, id: u32, spec: @import("keyframes.zig").Spec, now: u64) !void {
+        const slot = try self.keyframes.getOrPut(alloc, id);
+        if (slot.found_existing and std.meta.eql(slot.value_ptr.spec, spec)) return;
+        slot.value_ptr.* = .{ .spec = spec, .start = now };
+        self.cached_rate = null;
     }
 
     pub fn remove(self: *Timeline, id: u32) void {
+        if (self.keyframes.swapRemove(id)) self.cached_rate = null;
         if (self.canvases.fetchSwapRemove(id)) |b| b.value.packet.deinit();
         if (self.uniforms.fetchSwapRemove(id)) |b| b.value.packet.deinit();
         if (self.bindings.fetchRemove(id)) |b| b.value.packet.deinit();
@@ -456,12 +466,21 @@ pub const Timeline = struct {
             }
             highest = @max(highest, hz);
         }
+        if (highest != 0 or self.running.items.len == 0) {
+            for (self.keyframes.values()) |run| {
+                if (run.spec.rate == 0) {
+                    highest = 0;
+                    break;
+                }
+                highest = @max(highest, run.spec.rate);
+            }
+        }
         self.cached_rate = highest;
         return highest;
     }
 
     pub fn active(self: *const Timeline) bool {
-        return self.running.items.len != 0 or self.layouts.playing;
+        return self.keyframes.count() != 0 or self.running.items.len != 0 or self.layouts.playing;
     }
 
     fn finish(self: *Timeline, i: usize, finished: bool) void {
