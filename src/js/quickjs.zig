@@ -1029,6 +1029,10 @@ pub const QuickJsRuntime = struct {
         qjs_rt_splitter(fromPtr(ptr).qjs, event.id, @backingInt(event.action));
     }
 
+    export fn nsh_menu_typeahead(userdata: ?*anyopaque, group: u32, current: u32, text: [*]const u8, len: usize, cycle: bool) u32 {
+        return fromPtr(userdata).core.menuTypeahead(group, current, text[0..len], cycle);
+    }
+
     export fn nsh_menu_move(userdata: ?*anyopaque, group: u32, current: u32, action: u32, hover: u32) u32 {
         return fromPtr(userdata).core.menuMove(group, current, action, hover);
     }

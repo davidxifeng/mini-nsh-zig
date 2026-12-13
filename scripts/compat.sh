@@ -671,6 +671,15 @@ run_case tests/compat/Tooltip.tsx --viewport 400x400 \
   --focus-id c --hover "model enter" --press-id update --advance-ms 499 --expect-absent "Voice model" \
   --advance-ms 1 --expect-text "Voice model" --expect-style "c opacity 0.8" --press-id update --expect-text "Voice model 2" \
   --hover "model leave" --expect-absent "Voice model 2"
+run_case tests/compat/MenuTypeahead.tsx --press-id menu --key shift+f --key enter --expect-text 'ready File' \
+  --key f --key enter --key f --key enter --expect-text 'ready File Folder Find' \
+  --press-id change --key f --key enter --expect-text 'ready File Folder Find Folder' \
+  --advance-ms 1000 --key n --key e --key w --key space --key f --key enter \
+  --expect-text 'ready File Folder Find Folder split' --advance-ms 1000 --key z --key enter \
+  --expect-absent 'File icon' --key f --press-id menu --key 2 --key enter \
+  --expect-text 'ready File Folder Find Folder split label outer digit' \
+  --press-id menu --key f --key i --key l --key e --advance-ms 1000 --key space \
+  --expect-text 'ready File Folder Find Folder split label outer digit File'
 run_case tests/compat/Menu.tsx --viewport 500x380 --press-id tools --expect-text "Check false" \
   --expect-frame "divider 0 43 180 1" --expect-style 'parent:text:"Mark" backgroundColor #aaaaaaff' \
   --key down --key space --expect-text "Check true" --expect-style "check backgroundColor #ffaaccff" \

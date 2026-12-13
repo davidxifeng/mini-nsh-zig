@@ -522,6 +522,8 @@ mount(() => <View style={{width:320,height:520}}>
              "--expect-text", "choose", "--expect-absent", "/temporary/Example",
              "--press-id", "sidebar-vault-menu", "--press-id", "sidebar-vault-root",
              "--expect-text", "root/", "--expect-absent", "/temporary/Example",
+             "--press-id", "sidebar-vault-menu", "--key", "o", "--key", "p", "--key", "enter",
+             "--expect-text", "choose", "--expect-absent", "/temporary/Example",
              "--press-id", "sidebar-vault-menu", "--click", "700 550", "--expect-absent", "/temporary/Example"]
     packed = directory / "sidebar.nshbc"
     run("--check-imports", entry)

@@ -2,7 +2,7 @@
 // Bind only host properties a control actually uses. Never spread children
 // into the view or read their getters twice.
 import { ROOT_ID, createView, createText, effect, context, signal, cleanup, batch, keymap, createAnimatedValue, reduceMotion } from "nsh";
-import { bindProp, element, prop, insert, slider, each, cond, popup, popupInfo, menuMove, resizePanels, splitter, showAlert } from "nsh:rt";
+import { bindProp, element, prop, insert, slider, each, cond, popup, popupInfo, menuMove, menuTypeahead, resizePanels, splitter, showAlert } from "nsh:rt";
 
 function forward(node, props, key) {
   const d = Object.getOwnPropertyDescriptor(props, key);
@@ -853,7 +853,11 @@ function menuContent(box,props,state) {
   }
   const options = {when:"always",overFocused:true};
   keymap.bind({down:()=>move(1),up:()=>move(2),home:()=>move(3),end:()=>move(4)}, {...options,repeat:true});
-  keymap.bind({enter:choose,space:choose},options);
+  keymap.bind("enter",choose,options);
+  const clear = bindPrefix((prefix,cycle) => {
+    if (state.open()) active = menuTypeahead(box,active,prefix,cycle);
+  },choose);
+  effect(() => { if (!state.open()) clear(); });
   const value = {state,actions,hover:id=>move(5,id)};
   content(box,menus.Provider({value,get children() { return props.children; }}));
 }

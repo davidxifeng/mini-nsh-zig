@@ -1800,6 +1800,19 @@ static void apply_rt_prop(JSContext* ctx, NshQjsRuntime* rt, uint32_t id, const 
 
 #include "qjs_measure.inc"
 
+extern uint32_t nsh_menu_typeahead(void *, uint32_t, uint32_t, const char *, size_t, bool);
+static JSValue js_menu_typeahead(JSContext *ctx, JSValue self, int argc, JSValue *argv) {
+    uint32_t group, current;
+    if (argc < 4) return JS_ThrowTypeError(ctx, "expected a menu prefix");
+    if (JS_ToUint32(ctx,&group,argv[0]) || JS_ToUint32(ctx,&current,argv[1])) return JS_EXCEPTION;
+    size_t len;
+    const char *text = JS_ToCStringLen(ctx,&len,argv[2]);
+    if (!text) return JS_EXCEPTION;
+    uint32_t target = nsh_menu_typeahead(get_rt(ctx)->userdata,group,current,text,len,JS_ToBool(ctx,argv[3]));
+    JS_FreeCString(ctx,text);
+    return JS_NewUint32(ctx,target);
+}
+
 extern uint32_t nsh_menu_move(void *, uint32_t, uint32_t, uint32_t, uint32_t);
 static JSValue js_menu_move(JSContext *ctx, JSValue self, int argc, JSValue *argv) {
     uint32_t args[4] = {0};
@@ -2948,6 +2961,7 @@ static const JSCFunctionListEntry nsh_rt_module_funcs[] = {
     JS_CFUNC_MAGIC_DEF("registerShortcut", 2, desktop_call, REGISTER_SHORTCUT),
     JS_CFUNC_MAGIC_DEF("showAlert", 1, desktop_call, SHOW_ALERT),
     JS_CFUNC_DEF("bindTypeahead", 1, js_bind_typeahead),
+    JS_CFUNC_DEF("menuTypeahead", 4, js_menu_typeahead),
     JS_CFUNC_DEF("menuMove", 4, js_menu_move),
     JS_CFUNC_DEF("popup", 7, js_popup),
     JS_CFUNC_DEF("popupInfo", 1, js_popup_info),

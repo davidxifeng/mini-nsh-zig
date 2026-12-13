@@ -1952,6 +1952,50 @@ pub const Core = struct {
         }
     }
 
+    // Compare only as far as the typed prefix. Read the committed nodes in
+    // place, including split text runs, without building a string per item.
+    const MenuPrefix = struct {
+        bytes: []const u8,
+        at: usize = 0,
+
+        fn consume(self: *MenuPrefix, text: []const u8) bool {
+            const part = if (self.at == 0) std.mem.trimStart(u8, text, &std.ascii.whitespace) else text;
+            const count = @min(part.len, self.bytes.len - self.at);
+            if (!std.ascii.eqlIgnoreCase(part[0..count], self.bytes[self.at..][0..count])) return false;
+            self.at += count;
+            return true;
+        }
+
+        fn visit(self: *MenuPrefix, tree: *const Core, node: *const Node) bool {
+            if (node.style.display == .none or node.tag.isOverlay()) return true;
+            if ((node.tag == .text or node.tag == .span) and node.children.items.len == 0)
+                return self.consume(node.text_content);
+            for (node.children.items) |id| {
+                if (self.at == self.bytes.len) break;
+                if (tree.getNode(id)) |child| if (!self.visit(tree, child)) return false;
+            }
+            return true;
+        }
+    };
+
+    pub fn menuTypeahead(self: *Core, group: ops.NodeId, current: ops.NodeId, prefix: []const u8, cycle: bool) ops.NodeId {
+        const menu = self.getNode(group) orelse return 0;
+        if (menu.choice != .menu or menu.links.first == 0 or prefix.len == 0) return self.menuMove(group, current, 0, 0);
+        var start = menu.links.first;
+        if (self.getNode(current)) |old| {
+            if (old.links.first == start) start = if (cycle) old.links.next else current;
+        }
+        var id = start;
+        while (self.getNode(id)) |item| {
+            var match = MenuPrefix{ .bytes = prefix };
+            const ok = if (item.label.len != 0) match.consume(item.label) else match.visit(self, item);
+            if (ok and match.at == prefix.len) return self.menuMove(group, current, 5, id);
+            id = item.links.next;
+            if (id == start or id == 0) break;
+        }
+        return self.menuMove(group, current, 0, 0);
+    }
+
     // Menu navigation follows the committed order. Moving the highlight
     // dirties only the old and new visuals, with no flex work.
     pub fn menuMove(self: *Core, group: ops.NodeId, current: ops.NodeId, action: u32, hover: ops.NodeId) ops.NodeId {
