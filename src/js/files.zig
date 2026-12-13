@@ -20,10 +20,22 @@ const Operation = enum(u32) {
     lstat,
     readlink,
     readdir,
+    open_path,
+    reveal_path,
+    move_to_trash,
+
+    fn desktop(op: Operation) ?@import("../core/desktop.zig").Op {
+        return switch (op) {
+            .open_path => .open_path,
+            .reveal_path => .reveal_path,
+            .move_to_trash => .move_to_trash,
+            else => null,
+        };
+    }
 
     fn writes(op: Operation) bool {
         return switch (op) {
-            .write, .mkdir, .unlink, .rmdir, .rename => true,
+            .write, .mkdir, .unlink, .rmdir, .rename, .move_to_trash => true,
             else => false,
         };
     }
@@ -63,6 +75,15 @@ const Result = extern struct {
 
 extern fn qjs_file_finish(task: *anyopaque, result: ?*const Result) void;
 
+pub fn finishDesktop(task: *anyopaque, reply: ?@import("../core/desktop.zig").Reply) void {
+    const r = reply orelse return qjs_file_finish(task, null);
+    qjs_file_finish(task, &.{
+        .code = if (r.status == -3) "ERR_FEATURE_UNAVAILABLE_ON_PLATFORM" else if (r.status < 0) "EIO" else null,
+        .data = r.value.ptr,
+        .len = r.value.len,
+    });
+}
+
 pub const Service = struct {
     pending: std.AutoHashMapUnmanaged(u64, *Job) = .empty,
     mu: c.pthread_mutex_t = c.PTHREAD_MUTEX_INITIALIZER,
@@ -82,13 +103,33 @@ pub const Service = struct {
             thread.join();
         }
         var it = self.pending.valueIterator();
-        while (it.next()) |job| job.*.finish(false);
+        while (it.next()) |job| {
+            qjs_file_finish(job.*.task, null);
+            job.*.destroy();
+        }
         self.pending.deinit(alloc);
     }
 
-    pub fn poll(self: *Service, id: u64) bool {
-        const entry = self.pending.fetchRemove(id) orelse return false;
-        entry.value.finish(true);
+    pub fn poll(self: *Service, rt: anytype, id: u64) bool {
+        const job = (self.pending.fetchRemove(id) orelse return false).value;
+        defer job.destroy();
+        // Transfer the original promise only after the resolved path passes
+        // the same grants. No JS callback can substitute a different path.
+        if (job.result.code == null) {
+            if (job.op.desktop()) |op| {
+                rt.desktop.start(rt, id, .{ .file = job.task }, op, job.payload, "") catch |err| {
+                    job.result.code = switch (err) {
+                        error.AccessDenied => "ERR_ACCESS_DENIED",
+                        error.Unavailable => "ERR_FEATURE_UNAVAILABLE_ON_PLATFORM",
+                        error.Quota => "ERR_NSH_QUOTA_EXCEEDED",
+                        else => "EIO",
+                    };
+                    qjs_file_finish(job.task, &job.result);
+                };
+                return true;
+            }
+        }
+        qjs_file_finish(job.task, &job.result);
         return true;
     }
 
@@ -96,6 +137,8 @@ pub const Service = struct {
         if (self.pending.count() >= 1024) return error.Quota;
         const wake = rt.core.native_wake orelse return error.Unavailable;
         const op: Operation = @fromBackingInt(@intCast(req.op));
+        const path = req.path[0..req.path_len];
+        if (op.desktop() != null and !std.fs.path.isAbsolute(path)) return error.InvalidPath;
         const assets = rt.core.assets orelse return error.AccessDenied;
         const rules = (assets.file_rules orelse return error.AccessDenied).value;
         const job = try rt.alloc.create(Job);
@@ -114,7 +157,13 @@ pub const Service = struct {
         };
         errdefer job.arena.deinit();
         const a = job.arena.allocator();
-        job.grant = try rt.dirs.grant(a, rules, req.path[0..req.path_len], op.writes());
+        job.grant = try rt.dirs.grant(a, rules, path, op.writes());
+        errdefer if (job.scope) |scope| scope.assets.release();
+        if (op.desktop() != null) {
+            job.scope = .{ .dirs = rt.dirs, .assets = assets.retain() };
+            if (op == .move_to_trash and job.grant.at_boundary) return error.AccessDenied;
+            job.payload = try a.dupe(u8, path);
+        }
         if (op == .rename) job.target = try rt.dirs.grant(a, rules, req.data[0..req.len], true);
         if (op == .write) {
             if (req.len > max_write) return error.TooLarge;
@@ -178,6 +227,7 @@ const Job = struct {
     op: Operation,
     flags: u32,
     grant: access.Grant,
+    scope: ?struct { dirs: access.Directories, assets: *@import("../core/assets.zig").Store } = null,
     target: ?access.Grant = null,
     payload: Bytes = "",
     next: ?*Job = null,
@@ -185,10 +235,10 @@ const Job = struct {
     system_code: Z = "EIO",
     result: Result = .{},
 
-    fn finish(self: *Job, deliver: bool) void {
+    fn destroy(self: *Job) void {
         const a = self.arena.child_allocator;
         _ = self.service.bytes.fetchSub(self.reserved, .monotonic);
-        qjs_file_finish(self.task, if (deliver) &self.result else null);
+        if (self.scope) |scope| scope.assets.release();
         self.arena.deinit();
         a.destroy(self);
     }
@@ -257,7 +307,31 @@ const Job = struct {
         };
     }
 
+    // Workspace consumes a path, not a file descriptor. Resolve it on the
+    // worker and recheck it before dispatch. Trash takes the link itself.
+    fn resolveDesktop(self: *Job) !void {
+        const a = self.arena.allocator();
+        const trash = self.op == .move_to_trash;
+        const path = std.mem.trimEnd(u8, self.payload, "/");
+        const leaf = std.fs.path.basename(path);
+        if (trash and (leaf.len == 0 or std.mem.eql(u8, leaf, ".") or std.mem.eql(u8, leaf, ".."))) return error.InvalidFile;
+        const input = if (trash) std.fs.path.dirname(path) orelse return error.InvalidFile else self.payload;
+        const name = try a.dupeSentinel(u8, input, 0);
+        var buf: [std.fs.max_path_bytes]u8 = undefined;
+        const resolved = std.mem.span(c.realpath(name.ptr, &buf) orelse return self.fail());
+        const item = if (trash) try std.fs.path.joinZ(a, &.{ resolved, leaf }) else try a.dupeSentinel(u8, resolved, 0);
+        const scope = self.scope.?;
+        const granted = try scope.dirs.grant(a, scope.assets.file_rules.?.value, item, trash);
+        if (trash) {
+            if (granted.at_boundary) return error.AccessDenied;
+            var st: c.Stat = undefined;
+            if (c.fstatat(c.AT.FDCWD, item.ptr, &st, c.AT.SYMLINK_NOFOLLOW) != 0) return self.fail();
+        }
+        self.payload = item;
+    }
+
     fn perform(self: *Job) !void {
+        if (self.op.desktop() != null) return self.resolveDesktop();
         const recursive = self.op == .mkdir and self.flags & 0o1000 != 0;
         if (self.grant.at_boundary and (self.op == .unlink or self.op == .rmdir or self.op == .rename)) return error.AccessDenied;
         const p = try self.parent(self.grant, recursive);
@@ -320,6 +394,7 @@ const Job = struct {
                 self.result.len = @intCast(len);
             },
             .readdir => try self.list(p),
+            .open_path, .reveal_path, .move_to_trash => unreachable,
         }
     }
 

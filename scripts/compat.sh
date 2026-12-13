@@ -988,6 +988,13 @@ printf 'secret' >"$data/outside/secret"
 ln -s ../outside "$data/notes/escape"
 ln "$data/outside/secret" "$data/notes/hardlink"
 touch "$data/notes/source"
+ln -s source "$data/notes/alias"
+ln -s ../outside/secret "$data/notes/external"
+ln -s missing "$data/notes/dangling"
+run_case tests/compat/Files/Desktop.tsx --data-dir "$data" --await-native 5000 --expect-text "desktop paths passed"
+test -L "$data/notes/external"
+test -L "$data/notes/dangling"
+test "$(cat "$data/outside/secret")" = secret
 "$app" --compile tests/compat/Files/Links.tsx -o "$tmp/links.nshbc"
 for args in "--tsx tests/compat/Files/Links.tsx" "--bytecode $tmp/links.nshbc"; do
   ln -s ../outside/secret "$data/notes/file"

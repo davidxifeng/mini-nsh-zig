@@ -20,7 +20,7 @@ typedef struct {
     bool found;
 } FileResult;
 
-static const char *file_ops[] = {"readFile","writeFile","mkdir","exists","unlink","rmdir","rename","stat","lstat","readlink","readdir"};
+static const char *file_ops[] = {"readFile","writeFile","mkdir","exists","unlink","rmdir","rename","stat","lstat","readlink","readdir","openPath","revealPath","moveToTrash"};
 
 static JSValue file_error(FilePromise *task, const char *code) {
     JSContext *ctx = task->ctx;
@@ -66,6 +66,7 @@ static JSValue file_value(FilePromise *task, const FileResult *result) {
             }
             return array;
         }
+        case 13: if (!result->len) return JS_NULL; /* fall through */
         case 9: return JS_NewStringLen(ctx, (const char *)result->data, result->len);
         case 10: {
             JSValue array = JS_NewArray(ctx);

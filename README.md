@@ -220,6 +220,10 @@ try {
 
 Grant the handshake path with a GET rule for the corresponding HTTP or HTTPS endpoint. The two APIs share 32 connections per VM. Each socket accepts messages up to 8 MiB and queues up to 8 MiB for sending. Only one `read()` can be outstanding. It returns a string or Uint8Array, resolves to null after clean closure and rejects on connection failure. Run `python3 scripts/ws_checks.py` for offline and loopback tests.
 
+## Desktop file actions
+
+Import `openPath`, `revealPath` and `moveToTrash` from `nsh/desktop`. Each accepts an absolute path. Opening uses the default application and may run programs. Revealing selects the item in Finder. Both require `fs.read` for the supplied and resolved paths. Trash requires `fs.write`, preserves the final symlink as the item to move and rejects grant roots. It returns the new path when available or `null`. Headless and offscreen runs validate paths and permissions, then reject eligible actions with `ERR_FEATURE_UNAVAILABLE_ON_PLATFORM` without calling Finder or modifying files.
+
 ## Picking files and images
 
 Import `Picker` from `nsh` or `nsh/picker`. An app with a capabilities section must grant `"picker": true`. In interactive macOS sessions the panel returns only the selected files. Cancellation gives an empty array. Reading files and preparing images run on a serial worker. The VM receives the name and contents without a path grant.

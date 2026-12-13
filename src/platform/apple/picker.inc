@@ -141,6 +141,36 @@ static NshPickerSession *pickerSession(void **owner) {
     return session;
 }
 
+// Only the live backend may dispatch to Finder, launch an application
+// or mutate the Trash. The worker is drained before its engine goes away.
+void macos_file_action(void **owner, NshMacSurface *surface, bool privateMode, bool trash, bool reveal,
+                       const uint8_t *data, size_t len, const NshMacRequest *context, NshMacAnswer answer) {
+    if (privateMode || !surface || surface->offscreen) return answer(context, -3, NULL, 0);
+    NSString *path = [[NSString alloc] initWithBytes:data length:len encoding:NSUTF8StringEncoding];
+    if (!path.isAbsolutePath) return answer(context, -1, NULL, 0);
+    if (trash) {
+        NshMacRequest request = *context;
+        dispatch_async(pickerSession(owner).worker, ^{
+            @autoreleasepool {
+                NSURL *destination = nil;
+                NSURL *item = [NSURL fileURLWithPath:path isDirectory:NO];
+                BOOL moved = [NSFileManager.defaultManager trashItemAtURL:item resultingItemURL:&destination error:nil];
+                NSData *bytes = [destination.path dataUsingEncoding:NSUTF8StringEncoding];
+                answer(&request, moved ? 1 : -1, bytes.bytes, bytes.length);
+            }
+        });
+        return;
+    }
+    NSURL *item = [NSURL fileURLWithPath:path];
+    NSWorkspace *workspace = NSWorkspace.sharedWorkspace;
+    if (reveal) {
+        [workspace activateFileViewerSelectingURLs:@[item]];
+        answer(context, 1, NULL, 0);
+    } else {
+        answer(context, [workspace openURL:item] ? 1 : -1, NULL, 0);
+    }
+}
+
 void macos_pick_save(void **owner, NshMacSurface *surface, bool privateMode, const uint8_t *data, size_t len,
                      const char *sample, const NshMacRequest *context, NshMacAnswer answer) {
     NSDictionary *opts = [NSJSONSerialization JSONObjectWithData:[NSData dataWithBytes:data length:len] options:0 error:nil];

@@ -1743,6 +1743,12 @@ declare module "nsh/base" {
 declare module "nsh/desktop" {
   import type { JSX, Size } from "nsh";
   export const isAvailable: boolean;
+  /** Open a granted absolute path in its default application. */
+  export function openPath(path: string): Promise<void>;
+  /** Select a granted absolute path in Finder. */
+  export function revealPath(path: string): Promise<void>;
+  /** Move a writable path to the Trash and return its destination if available. */
+  export function moveToTrash(path: string): Promise<string | null>;
   export interface SaveFileFilter {
     name: string;
     extensions: string[];

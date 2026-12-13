@@ -1,9 +1,14 @@
 // Compiled into the project graph only when an app imports nsh/desktop.
 // The main window exists implicitly for mount(() => <View .../>).
 import { cleanup, computed, context, effect, signal, untracked } from "nsh";
-import { requestSavePath, registerShortcut, menuStroke, publishMenu, displaySnapshot, configureWindow, titleBarInset, withPrimaryWindow, mountWindow, resizeWindow, windowAllowed, hasWindowOwner, renderingWindow, primarySize } from "nsh:rt";
+import { fileOp, requestSavePath, registerShortcut, menuStroke, publishMenu, displaySnapshot, configureWindow, titleBarInset, withPrimaryWindow, mountWindow, resizeWindow, windowAllowed, hasWindowOwner, renderingWindow, primarySize } from "nsh:rt";
 
 export const isAvailable = true;
+// Match the operation numbers of the filesystem worker in files.zig.
+export async function openPath(path) { return fileOp(11, path, undefined, 0); }
+export async function revealPath(path) { return fileOp(12, path, undefined, 0); }
+export async function moveToTrash(path) { return fileOp(13, path, undefined, 0); }
+
 function exactOptions(value, keys) {
   if (!value || typeof value !== "object" || Array.isArray(value))
     throw TypeError("Expected an options object");

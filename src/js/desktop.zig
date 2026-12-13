@@ -1,6 +1,7 @@
 //! The engine stores JS promises by ID. Only owned command data travels to
 //! the main thread. A rejected reload never publishes its queued commands.
 const std = @import("std");
+const files = @import("files.zig");
 const system = @import("../core/desktop.zig");
 const Runtime = @import("quickjs.zig").QuickJsRuntime;
 const Allocator = std.mem.Allocator;
@@ -11,6 +12,7 @@ pub const Answer = *const fn (*anyopaque, u32, i32, [*]const u8, usize) callconv
 pub const Recipient = union(enum) {
     discard,
     js: *anyopaque,
+    file: *anyopaque,
     native: struct { context: *anyopaque, token: u32, answer: Answer },
 };
 const Task = struct { recipient: Recipient, bytes: usize, op: system.Op };
@@ -24,7 +26,11 @@ pub const Pending = struct {
 
     pub fn deinit(self: *Pending, a: Allocator) void {
         var it = self.tasks.valueIterator();
-        while (it.next()) |task| if (task.recipient == .js) qjs_desktop_finish(task.recipient.js, 0, null, 0, 0, 0, null);
+        while (it.next()) |task| switch (task.recipient) {
+            .js => |handle| qjs_desktop_finish(handle, 0, null, 0, 0, 0, null),
+            .file => |handle| files.finishDesktop(handle, null),
+            else => {},
+        };
         self.tasks.deinit(a);
     }
 
@@ -51,6 +57,7 @@ pub const Pending = struct {
         if (task.op == .read_image) self.image_reads -= 1;
         switch (task.recipient) {
             .discard => {},
+            .file => |handle| files.finishDesktop(handle, reply),
             .js => |handle| qjs_desktop_finish(handle, reply.status, reply.value.ptr, reply.value.len, reply.width, reply.height, if (reply.pick) |p| p.data else null),
             .native => |dest| dest.answer(dest.context, dest.token, reply.status, reply.value.ptr, reply.value.len),
         }
@@ -58,7 +65,9 @@ pub const Pending = struct {
 
     pub fn start(self: *Pending, rt: *Runtime, id: u64, recipient: Recipient, op: system.Op, value: []const u8, html: []const u8) !void {
         const scheme = if (op == .open_url) try system.urlScheme(value) else null;
-        if (rt.core.assets) |assets| if (assets.desktop) |rules| {
+        if (op == .open_path or op == .reveal_path or op == .move_to_trash) {
+            if (recipient != .file) return error.AccessDenied;
+        } else if (rt.core.assets) |assets| if (assets.desktop) |rules| {
             const allowed = switch (op) {
                 .alert, .register_shortcut, .dismiss_keyboard, .announce => true,
                 .pick_files, .pick_images, .pick_save_path => rules.value.picker,

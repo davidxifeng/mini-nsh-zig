@@ -1930,7 +1930,7 @@ pub const QuickJsRuntime = struct {
 
     fn pollNative(ptr: *anyopaque, id: u64) void {
         const self = fromPtr(ptr);
-        if (qjs_http_poll(self.qjs, id) or self.children.poll(id) or self.file_service.poll(id)) {
+        if (qjs_http_poll(self.qjs, id) or self.children.poll(id) or self.file_service.poll(self, id)) {
             qjs_rt_drain_jobs(self.qjs);
             return;
         }
