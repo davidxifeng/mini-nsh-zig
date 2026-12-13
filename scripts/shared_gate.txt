@@ -91,6 +91,7 @@ modules/mod-picker
 modules/mod-standard-access
 modules/mod-storage
 paint/paint-image-rendering
+paint/paint-motion
 paint/state-checked
 paint/state-expanded
 paint/state-focus-visible

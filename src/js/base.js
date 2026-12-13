@@ -908,8 +908,10 @@ function popupTransition(props) {
   if (!keys.length || reduceMotion()) return;
   const classes = props.popupClass ?? "";
   const time = /(?:^|\s)duration-(\d+)(?:\s|$)/.exec(classes);
-  const duration = props.popupStyle?.transitionMs ?? (time ? Number(time[1]) : /\btransition\b/.test(classes) ? 180 : 0);
-  if (!(duration > 0)) return;
+  const raw = props.popupStyle?.transitionDuration ?? props.popupStyle?.transitionMs;
+  const duration = raw == null ? (time ? Number(time[1]) : /\btransition\b/.test(classes) ? 150 : 0)
+    : typeof raw === "number" ? raw : parseFloat(raw) * (/[\d.]s$/.test(raw) ? 1000 : 1);
+  if (!Number.isFinite(duration) || duration <= 0) return;
   const entering = Object.keys(start).length > 0;
   const leaving = Object.keys(end).length > 0;
   const value = createAnimatedValue(entering ? -1 : 0);

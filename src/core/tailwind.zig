@@ -199,6 +199,7 @@ pub fn parseVariants(class_str: []const u8, theme: *const Theme, flags: u64) Par
             }
         }
     }
+    out.style.transition.finishUtilities();
     if (out.style.paragraph.line_height == 0) out.style.paragraph.line_height = out.default_line_height;
     out.style.text_mask = .{ .color = out.has_text_color, .size = out.has_font_size, .weight = out.has_font_bold };
     return out;
@@ -631,16 +632,8 @@ fn applyBaseToken(resolver: Resolver, out: *ParsedClasses, tok: []const u8) void
         }
     } else if (std.mem.startsWith(u8, tok, "animate-")) {
         out.style.animation_preset = std.meta.stringToEnum(@import("keyframes.zig").Name, tok[8..]) orelse return;
-    } else if (std.mem.eql(u8, tok, "transition")) {
-        out.style.transition_ms = 180;
-    } else if (std.mem.eql(u8, tok, "duration-150")) {
-        out.style.transition_ms = 150;
-    } else if (std.mem.eql(u8, tok, "duration-200")) {
-        out.style.transition_ms = 200;
-    } else if (std.mem.eql(u8, tok, "duration-300")) {
-        out.style.transition_ms = 300;
-    } else if (std.mem.eql(u8, tok, "duration-500")) {
-        out.style.transition_ms = 500;
+    } else {
+        out.style.transition.utility(tok);
     }
 }
 

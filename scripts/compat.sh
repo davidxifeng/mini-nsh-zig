@@ -137,10 +137,12 @@ run_case tests/compat/Gradients.tsx --viewport 200x260 \
   --press-id next --expect-layer 'line gradientWidth 100' --expect-layer 'line gradientRed 1' \
   --press-id next --expect-layer 'wash gradients 0' --expect-layer 'stack gradients 2'
 run_case tests/compat/Transitions.tsx --reduce-motion off \
+  --expect-style "classSpring transitionTimingFunction spring(200, 15, 2)" --expect-style "classSpring transitionProperty shape" \
   --expect-layer "fade transitioning 0" --press-id change --expect-layer "fade opacity 1" \
   --expect-layer "fade width 120" --expect-layer "fade backgroundRed 1" --expect-layer "instant opacity 0.25" \
   --expect-layer "ring opacity 0.5" --advance-ms 10 --expect-layer "ring radius 0" \
   --advance-ms 40 --expect-layer "fade opacity 0.8" --expect-layer "ring backgroundRed 0.5" \
+  --expect-layer "utility opacity 0.5" --expect-layer "utility radius 10" \
   --expect-layer "ring radius 8" --press-id change --expect-layer "fade opacity 0.8" \
   --advance-ms 50 --expect-layer "fade opacity 0.85" --expect-layer "ring radius 4" \
   --press-id timer --advance-ms 75 --expect-layer "late opacity 0.5" \

@@ -14,6 +14,9 @@ mount(() => <View>
     transitionTimingFunction:"spring(100, 10, 1)"}}/>
   <View testID="instant" style={{opacity:on()?0.25:1,transitionProperty:"none",transitionDuration:100}}/>
   <View testID="late" style={{opacity:later()?0:1,transitionDuration:"100ms",transitionTimingFunction:"linear"}}/>
+  <View testID="utility" class="duration-[0.08s] transition-opacity ease-linear delay-50"
+    style={{width:80,height:40,opacity:on()?0:1, borderRadius:on()?10:0, transitionDelay:10}}/>
+  <View testID="classSpring" class="transition-[border-radius] ease-spring-[200,15,2]"/>
   <View testID="change" onPress={() => on.set(!on())}/>
   <View testID="timer" onPress={() => setTimeout(() => later.set(true),25)}/>
 </View>);

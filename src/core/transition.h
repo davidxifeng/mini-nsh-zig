@@ -4,7 +4,7 @@
 
 // These values are copied by value on the mount path. Only an animating view
 // owns a track. See transition.zig for the matching layouts.
-enum { NSH_TRANSITION_ALL = 7, NSH_SPRING = 1, NSH_LEGACY = 2 };
+enum { NSH_TRANSITION_ALL = 255, NSH_SPRING = 1, NSH_LEGACY = 2 };
 typedef struct {
     float duration, delay, params[4];
     uint8_t mask, mode, specified;

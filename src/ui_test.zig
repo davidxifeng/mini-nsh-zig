@@ -1237,11 +1237,13 @@ pub const Plan = struct {
                 var args = std.mem.tokenizeScalar(u8, selector[sep + 1 ..], ' ');
                 if (step == .expect_style or step == .expect_no_style) {
                     const name = args.next() orelse return error.InvalidStyleCheck;
-                    if (std.mem.startsWith(u8, name, "animation")) {
+                    const animation = std.mem.startsWith(u8, name, "animation");
+                    if (animation or std.mem.startsWith(u8, name, "transition")) {
                         const expected = std.mem.trim(u8, selector[sep + 1 ..][args.index..], " ");
                         if ((expected.len == 0) != (step == .expect_no_style)) return error.InvalidStyleCheck;
                         var buf: [180]u8 = undefined;
-                        const value = try keyframeField(eng.core.getNode(node).?.style.animation(), name[9..], &buf);
+                        const style = &eng.core.getNode(node).?.style;
+                        const value = if (animation) try keyframeField(style.animation(), name[9..], &buf) else try transitionField(style.transition, name[10..], &buf);
                         if (!std.mem.eql(u8, expected, value)) {
                             std.debug.print("[test] expected {s}, got '{s}'\n", .{ label, value });
                             return error.StyleMismatch;
@@ -1883,6 +1885,27 @@ fn scrollTarget(tree: *const core.Core, selector: []const u8, allow_child: bool)
 
 fn bezierText(p: [4]f32, buf: []u8) ![]const u8 {
     return std.fmt.bufPrint(buf, "cubic-bezier({d}, {d}, {d}, {d})", .{ p[0], p[1], p[2], p[3] });
+}
+
+fn transitionField(s: core.transition.Spec, key: []const u8, buf: []u8) ![]const u8 {
+    const field = std.meta.stringToEnum(enum { Property, Duration, Delay, TimingFunction }, key) orelse return error.InvalidStyleCheck;
+    if (s.specified == 0) return "";
+    return switch (field) {
+        .Property => blk: {
+            if (s.mask == 255) break :blk "all";
+            if (s.mask == 0) break :blk "none";
+            var w: std.Io.Writer = .fixed(buf);
+            for (core.transition.names, 0..) |name, i| {
+                if (s.mask & (@as(u8, 1) << @intCast(i)) == 0) continue;
+                if (w.end > 0) try w.writeAll(", ");
+                try w.writeAll(name);
+            }
+            break :blk w.buffered();
+        },
+        .Duration => try std.fmt.bufPrint(buf, "{d}", .{s.duration}),
+        .Delay => try std.fmt.bufPrint(buf, "{d}", .{s.delay}),
+        .TimingFunction => if (s.mode == .spring) try std.fmt.bufPrint(buf, "spring({d}, {d}, {d})", .{ s.params[0], s.params[1], s.params[2] }) else try bezierText(s.params, buf),
+    };
 }
 
 fn keyframeField(s: core.keyframes.Spec, key: []const u8, buf: []u8) ![]const u8 {

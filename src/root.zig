@@ -1629,9 +1629,18 @@ test "core: Image op and Tailwind transition duration emit mount items" {
 
     _ = try eng.commitAndSubmit();
 
-    try testing.expectEqual(@as(u16, 200), eng.core.getNode(2).?.style.transition_ms);
+    const style = eng.core.getNode(2).?.style;
+    try testing.expectEqual(@as(f32, 200), style.transition.duration);
+    try testing.expectEqual(0x8f, style.transition.mask);
+    // Tailwind transitions paint, not layout frames.
+    try testing.expectEqual(0, style.transition_ms);
     var saw_image = false;
+    var saw_transition = false;
     for (rec.lastBatch().items) |item| {
+        if (item == .visual_style and item.visual_style.id == 2) {
+            try testing.expectEqual(style.transition, item.visual_style.style.transition);
+            saw_transition = true;
+        }
         if (item == .image) {
             saw_image = true;
             try testing.expectEqualStrings("sf:sparkles", item.image.src);
@@ -1639,6 +1648,7 @@ test "core: Image op and Tailwind transition duration emit mount items" {
         }
     }
     try testing.expect(saw_image);
+    try testing.expect(saw_transition);
 }
 
 test "engine: unconsumed MountBatches freed cleanly on shutdown without leaking" {

@@ -4,10 +4,50 @@
 const std = @import("std");
 const curve = @import("curve.zig");
 const eq = std.mem.eql;
+// Bit positions and order match nsh-core::effects::TransitionProps.
 const colors = 1;
-const shape = 2;
-const opacity = 4;
-const all = colors | shape | opacity;
+const opacity = 2;
+const transform = 4;
+const shadow = 8;
+const shape = 16;
+const clip = 32;
+const mask_image = 64;
+const filter = 128;
+const all = 255;
+pub const names = [_][]const u8{ "colors", "opacity", "transform", "shadow", "shape", "clip-path", "mask-image", "filter" };
+
+fn properties(raw: []const u8) ?u8 {
+    var bits: u8 = 0;
+    var it = std.mem.splitScalar(u8, raw, ',');
+    while (it.next()) |part| {
+        const name = trim(part);
+        const groups = .{
+            .{ all, "all" },
+            .{ 0, "none", "backdrop-filter", "display", "visibility", "content-visibility", "overlay", "pointer-events" },
+            .{ colors, "color", "colors", "background-color", "backgroundColor", "border-color", "borderColor", "outline-color", "text-decoration-color", "fill", "stroke", "--tw-gradient-from", "--tw-gradient-via", "--tw-gradient-to" },
+            .{ opacity, "opacity" },
+            .{ transform, "transform", "translate", "scale", "rotate" },
+            .{ shadow, "box-shadow", "boxShadow", "shadow" },
+            .{ shape, "border-radius", "borderRadius", "border-width", "borderWidth" },
+            .{ clip, "clip-path", "clipPath" },
+            .{ mask_image, "mask-image", "maskImage", "-webkit-mask-image", "mask" },
+            .{ filter, "filter" },
+        };
+        bits |= found: {
+            @setEvalBranchQuota(5000);
+            inline for (groups) |row| {
+                inline for (1..row.len) |i| {
+                    if (eq(u8, name, row[i])) break :found @as(u8, row[0]);
+                }
+            }
+            return null;
+        };
+    }
+    return bits;
+}
+fn unbracket(s: []const u8) ?[]const u8 {
+    return if (s.len >= 2 and s[0] == '[' and s[s.len - 1] == ']') s[1 .. s.len - 1] else null;
+}
 const ease = [4]f32{ 0.25, 0.1, 0.25, 1 };
 
 pub const Spec = extern struct {
@@ -24,22 +64,7 @@ pub const Spec = extern struct {
         switch (field) {
             0 => s.duration = millis(value) orelse return,
             1 => s.delay = millis(value) orelse return,
-            2 => {
-                var bits: u8 = 0;
-                var it = std.mem.splitScalar(u8, value, ',');
-                while (it.next()) |part| {
-                    const name = trim(part);
-                    if (eq(u8, name, "all")) bits |= all;
-                    if (eq(u8, name, "opacity")) bits |= opacity;
-                    for ([_][]const u8{ "color", "colors", "background-color", "backgroundColor", "border-color", "borderColor", "outline-color", "text-decoration-color", "fill", "stroke", "--tw-gradient-from", "--tw-gradient-via", "--tw-gradient-to" }) |key| {
-                        if (eq(u8, name, key)) bits |= colors;
-                    }
-                    for ([_][]const u8{ "border-radius", "borderRadius", "border-width", "borderWidth" }) |key| {
-                        if (eq(u8, name, key)) bits |= shape;
-                    }
-                }
-                s.mask = bits;
-            },
+            2 => s.mask = properties(value) orelse return,
             3 => {
                 if (args(value, "spring(")) |p| {
                     if (p.count < 2 or p.count > 3) return;
@@ -53,7 +78,63 @@ pub const Spec = extern struct {
             },
             else => return,
         }
-        s.specified = 1;
+        s.specified |= @as(u8, 1) << @intCast(field);
+    }
+
+    pub fn merge(s: *Spec, patch: Spec) void {
+        if (patch.specified & 1 != 0) s.duration = patch.duration;
+        if (patch.specified & 2 != 0) s.delay = patch.delay;
+        if (patch.specified & 4 != 0) s.mask = patch.mask;
+        if (patch.specified & 8 != 0) {
+            s.params = patch.params;
+            s.mode = patch.mode;
+        }
+        s.specified |= patch.specified;
+    }
+
+    pub fn utility(s: *Spec, tok: []const u8) void {
+        if (eq(u8, tok, "transition") or std.mem.startsWith(u8, tok, "transition-")) {
+            s.mask = if (tok.len == 10) colors | opacity | transform | shadow | filter else blk: {
+                const suffix = tok[11..];
+                if (unbracket(suffix)) |raw| break :blk properties(raw) orelse return;
+                break :blk std.StaticStringMap(u8).initComptime(.{
+                    .{ "all", all },       .{ "none", 0 },        .{ "opacity", opacity },
+                    .{ "colors", colors }, .{ "shadow", shadow }, .{ "transform", transform },
+                }).get(suffix) orelse return;
+            };
+            s.specified |= 4;
+        } else if (std.mem.startsWith(u8, tok, "duration-") or std.mem.startsWith(u8, tok, "delay-")) {
+            const delay = std.mem.startsWith(u8, tok, "delay-");
+            const value = if (delay) tok[6..] else tok[9..];
+            s.parse(@intFromBool(delay), unbracket(value) orelse value);
+        } else if (std.mem.startsWith(u8, tok, "ease-")) {
+            const value = tok[5..];
+            if (std.mem.startsWith(u8, value, "spring-")) {
+                var buf: [128]u8 = undefined;
+                const data = unbracket(value[7..]) orelse return;
+                s.parse(3, std.fmt.bufPrint(&buf, "spring({s})", .{data}) catch return);
+            } else if (unbracket(value)) |raw| {
+                s.parse(3, raw);
+            } else {
+                s.params = std.StaticStringMap([4]f32).initComptime(.{
+                    .{ "linear", .{ 0, 0, 1, 1 } },     .{ "initial", ease },
+                    .{ "in", .{ 0.4, 0, 1, 1 } },       .{ "out", .{ 0, 0, 0.2, 1 } },
+                    .{ "in-out", .{ 0.4, 0, 0.2, 1 } },
+                }).get(value) orelse return;
+                s.mode = .bezier;
+                s.specified |= 8;
+            }
+        }
+    }
+
+    pub fn finishUtilities(s: *Spec) void {
+        if (s.specified == 0) return;
+        if (s.mask == 0 or s.specified == 2) {
+            s.* = .{};
+            return;
+        }
+        if (s.specified & 5 == 4) s.duration = 150;
+        if (s.specified & 8 == 0) s.params = .{ 0.4, 0, 0.2, 1 };
     }
 
     fn at(s: Spec, ms: f64) curve.State {
@@ -213,6 +294,20 @@ pub const Track = extern struct {
     }
 };
 
+test "transition masks reject an invalid list and do not start unselected paint groups" {
+    var spec = Spec{};
+    spec.parse(2, "opacity, invalid");
+    try std.testing.expectEqual(0, spec.specified);
+    spec.parse(2, "transform, clipPath, mask, filter");
+    try std.testing.expectEqual(0xe4, spec.mask);
+    var track = Track{};
+    track.start(spec, .{}, .{ .opacity = 0, .radius = 8 }, 100);
+    try std.testing.expectEqual(0, track.active);
+    spec.utility("transition-none");
+    spec.utility("duration-300");
+    spec.finishUtilities();
+    try std.testing.expectEqual(0, spec.specified);
+}
 test "NSH visual transition groups keep independent starts across retargets" {
     var spec = Spec{};
     spec.parse(2, "background-color, opacity");

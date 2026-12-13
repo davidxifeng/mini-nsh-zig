@@ -3669,7 +3669,7 @@ fn mergeInlineStyle(base: ops.Style, inl: ops.Style) ops.Style {
         out.has_opacity = true;
         out.opacity = inl.opacity;
     }
-    if (inl.transition.specified != 0) out.transition = inl.transition;
+    if (inl.transition.specified != 0) out.transition.merge(inl.transition);
     if (inl.transition_ms != def.transition_ms) out.transition_ms = inl.transition_ms;
     out.tint_color = inl.tint_color;
     out.object_fit = inl.object_fit orelse out.object_fit;
