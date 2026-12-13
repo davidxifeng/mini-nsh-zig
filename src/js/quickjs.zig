@@ -1013,6 +1013,7 @@ extern fn qjs_rt_invoke_effect(rt: *NshQjsRuntime, handle: u32) void;
 extern fn qjs_run_cleanup(callback: *anyopaque) void;
 extern fn qjs_rt_release_effect(rt: *NshQjsRuntime, handle: u32) void;
 extern fn qjs_rt_remove_handlers(rt: *NshQjsRuntime, node_id: u32) void;
+extern fn qjs_rt_gesture(rt: *NshQjsRuntime, event: *const core.gesture.Sample) void;
 extern fn qjs_rt_dispatch_key(rt: *NshQjsRuntime, id: u32, event: *const ops.KeyTransition) void;
 extern fn qjs_rt_dispatch_press(rt: *NshQjsRuntime, event: *const ops.Press) void;
 extern fn qjs_rt_animation_reply(rt: *NshQjsRuntime, token: u32, value: f64, finished: bool) void;
@@ -1169,6 +1170,7 @@ pub const QuickJsRuntime = struct {
         self.core.image_load = .{ .ptr = self, .run = imageLoad };
         self.core.component_event = .{ .ptr = self, .run = componentEvent };
         self.core.shader_ready = .{ .ptr = self, .run = shaderReady };
+        self.core.gesture_action = .{ .ptr = self, .run = gestureAction };
         self.core.key_action = .{ .ptr = self, .run = keyAction };
         self.core.touch_action = .{ .ptr = self, .run = touchAction };
         self.core.splitter_action = .{ .ptr = self, .run = splitterAction };
@@ -1223,6 +1225,7 @@ pub const QuickJsRuntime = struct {
         self.core.image_load = null;
         self.core.component_event = null;
         self.core.shader_ready = null;
+        self.core.gesture_action = null;
         self.core.key_action = null;
         self.core.touch_action = null;
         self.touch_path.deinit(self.alloc);
@@ -1364,6 +1367,10 @@ pub const QuickJsRuntime = struct {
         const self = fromPtr(ptr);
         // The C bridge already reported any user exception.
         self.responder.dispatch(event.*, path[0..len], TouchSink{ .delivery = delivery }) catch {};
+    }
+
+    fn gestureAction(ptr: *anyopaque, event: *const core.gesture.Sample) void {
+        qjs_rt_gesture(fromPtr(ptr).qjs, event);
     }
 
     fn keyAction(ptr: *anyopaque, id: ops.NodeId, event: *const ops.KeyTransition) void {

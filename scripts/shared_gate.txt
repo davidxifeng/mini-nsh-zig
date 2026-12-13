@@ -90,6 +90,7 @@ events/events-keyboard
 events/events-layout
 events/events-media
 events/events-multi-touch
+events/events-pinch
 events/events-pointer
 events/events-scroll
 events/events-touch

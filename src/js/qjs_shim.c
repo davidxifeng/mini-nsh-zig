@@ -4442,6 +4442,44 @@ static JSValue event_modifiers(JSContext *ctx, uint8_t bits) {
     return mods;
 }
 
+void qjs_rt_gesture(NshQjsRuntime *rt,const NshGestureSample *e) {
+    JSContext *ctx=rt->ctx;
+    unsigned kind=NshPanStart+e->kind;
+    JSValue table=rt->input_events[kind-NshFileEnter];
+    if (JS_IsUndefined(table)) return;
+    JSValue fn=JS_GetPropertyUint32(ctx,table,e->id);
+    if (JS_IsUndefined(fn)) return;
+    JSValue arg=JS_NewObject(ctx);
+    if (kind==NshPinch) {
+        const char *phases[]={"start","move","end"};
+        JS_SetPropertyStr(ctx,arg,"delta",JS_NewFloat64(ctx,e->value[0]));
+        JS_SetPropertyStr(ctx,arg,"phase",JS_NewString(ctx,phases[e->phase]));
+        JS_SetPropertyStr(ctx,arg,"position",js_pair(ctx,"x","y",e->origin));
+        JS_SetPropertyStr(ctx,arg,"pagePosition",js_pair(ctx,"x","y",e->delta));
+        JS_SetPropertyStr(ctx,arg,"modifiers",event_modifiers(ctx,e->mods));
+    } else if (kind<=NshPanEnd) {
+        JS_SetPropertyStr(ctx,arg,"origin",js_pair(ctx,"x","y",e->origin));
+        JS_SetPropertyStr(ctx,arg,"translation",js_pair(ctx,"x","y",e->delta));
+        JS_SetPropertyStr(ctx,arg,"velocity",js_pair(ctx,"x","y",e->velocity));
+        JS_SetPropertyStr(ctx,arg,"cancelled",JS_NewBool(ctx,e->cancelled));
+        if (e->values) {
+            JSValue value=JS_NewObject(ctx);
+            if (e->values&1) JS_SetPropertyStr(ctx,value,"x",JS_NewFloat64(ctx,e->value[0]));
+            if (e->values&2) JS_SetPropertyStr(ctx,value,"y",JS_NewFloat64(ctx,e->value[1]));
+            JS_SetPropertyStr(ctx,arg,"value",value);
+        }
+    } else {
+        JS_SetPropertyStr(ctx,arg,kind<=NshPinchEnd ? "scale" : "rotation",JS_NewFloat64(ctx,e->value[0]));
+        JS_SetPropertyStr(ctx,arg,"velocity",JS_NewFloat64(ctx,e->velocity[0]));
+    }
+    JSValue result=invoke_callback(ctx,fn,1,&arg);
+    JS_FreeValue(ctx,fn);
+    JS_FreeValue(ctx,arg);
+    if (JS_IsException(result)) report_callback_error(ctx,"gesture");
+    else JS_FreeValue(ctx,result);
+    qjs_rt_drain_jobs(rt);
+}
+
 void qjs_rt_dispatch_key(NshQjsRuntime *rt, uint32_t id, const NshKeyTransition *e) {
     JSContext *ctx = rt->ctx;
     JSValue table = rt->input_events[(e->up ? NshKeyUp : NshKeyDown) - NshFileEnter];

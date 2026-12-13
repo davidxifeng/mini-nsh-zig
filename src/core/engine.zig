@@ -42,6 +42,7 @@ pub const UiEvent = union(enum) {
     splitter: @import("resizable.zig").Event,
     slider: @import("slider.zig").Event,
     key_command: struct { id: u32, key: u8 },
+    gesture: @import("gesture.zig").Sample,
     key_transition: ops.KeyTransition,
     press: ops.Press,
     press_outside: ops.NodeId,
@@ -819,6 +820,11 @@ pub const Engine = struct {
             },
             .shader_ready => |event| if (self.core.shader_ready) |hook| hook.run(hook.ptr, event.id, event.token),
             .hint_press => |id| self.dismissHints(id),
+            .gesture => |*event| {
+                const node = self.core.getNode(event.id) orelse return;
+                const cfg = node.gestures orelse return;
+                if (cfg.listeners & event.kind.mask() != 0) if (self.core.gesture_action) |hook| hook.run(hook.ptr, event);
+            },
             .key_transition => |*event| {
                 // NSH key_path. Skip disabled nodes but continue to enabled
                 // ancestors. A key handler cannot change native defaults.

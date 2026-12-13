@@ -118,3 +118,19 @@ test "pan offsets compete along the segment and edge gates override direction" {
     try std.testing.expectEqual(Activation.Decision.wait, edge.decide(10, 0));
     try std.testing.expectEqual(Activation.Decision.accept, edge.decide(11, 0));
 }
+
+// Copy a single sample by value. Only onPinch subscribes to continuous steps.
+pub const Sample = extern struct {
+    id: u32,
+    kind: Event,
+    mods: u8 = 0,
+    phase: enum(u8) { start, move, end } = .start,
+    cancelled: bool = false,
+    values: u8 = 0,
+    // Pan origin / pinch local coordinates.
+    origin: [2]f32 = .{ 0, 0 },
+    // Translation / pinch page coordinates.
+    delta: [2]f32 = .{ 0, 0 },
+    velocity: [2]f32 = .{ 0, 0 },
+    value: [2]f64 = .{ 0, 0 },
+};

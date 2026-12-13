@@ -27,6 +27,14 @@ typedef struct {
     uint8_t listeners;
     bool gated;
 } NshGestures;
+typedef struct {
+    uint32_t id;
+    uint8_t kind,mods,phase;
+    bool cancelled;
+    uint8_t values;
+    float origin[2],delta[2],velocity[2];
+    double value[2];
+} NshGestureSample;
 enum { NshObserveComposition = 1, NshReadOnly = 2, NshObservePaste = 4, NshReportPaste = 8, NshMultiline = 16, NshObserveSize = 32, NshNoCorrect = 64, NshBlurSubmit = 128, NshObserveKey = 256, NshObserveCaret = 512 };
 // Structured payloads on the input callback, mirrored by ops.InputAction.
 enum {

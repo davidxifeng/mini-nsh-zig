@@ -174,7 +174,15 @@ static NSString *window_close_reason(NSWindow *window);
 static void ensure_display_link_running(NshMacSurface* surface);
 static void fit_image(NshHostView *v);
 void macos_gpu_revisit(NshMacSurface* surface);
+typedef struct {
+    uint32_t root,target,listener,binding;
+    NSPoint last;
+    float start,amount;
+    bool zoom;
+} NshTransformState;
+
 struct NshMacSurface {
+    NshTransformState pinchState,rotationState;
     NshWindowDelegate* delegate;
     uint64_t projectID;
     NshPerfPanel *perf;
@@ -340,6 +348,8 @@ static BOOL test_input(NshHostView *host, NSDictionary *cmd);
 static void commit_input_composition(NshHostView *host);
 static void insert_input_text(NshHostView *host, NSString *text);
 #include "editor.inc"
+static BOOL pinch_zoom(NshHostView *,float,NSPoint,BOOL);
+static NshHostView *test_root(NshMacSurface *,uint32_t);
 #include "gestures.inc"
 #include "touch.inc"
 #include "file_drop.inc"
@@ -2511,6 +2521,7 @@ void macos_view_set_events(
     v.longDelay = long_delay;
     if (surface->held.source == v && (!v.listenLong || disabled)) cancel_hold(surface,v);
     v.trackFocus = (track_focus != 0);
+    if (disabled && !v.disabled) cancel_gestures(surface,v);
     v.disabled = (disabled != 0);
     if (v.editor) v.editor.editable = !v.disabled && !v.editor.readOnly;
     if (v.splitterAxis) v.accessibilityEnabled = !v.disabled;

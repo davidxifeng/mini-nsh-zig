@@ -101,6 +101,7 @@ static BOOL sample_touch(NshMacSurface *s, NshHostView *root, NshTouchEvent *e) 
 }
 
 static void cancel_touch(NshMacSurface *s, NshHostView *subtree) {
+    if (s && subtree) cancel_gestures(s,subtree);
     if (s && s->held) cancel_hold(s,subtree);
     if (!s || !s->touch.target) return;
     NshHostView *target = s->views[@(s->touch.target)];
@@ -397,6 +398,7 @@ static void report_modality(NshMacSurface *s, NSEvent *event) {
 
 static BOOL route_pointer(NshMacSurface *s, NshHostView *root, NSEvent *event) {
     report_modality(s,event);
+    if(s && s->gestureCount && !s->errorOverlay && route_trackpad(s,root,event)) return YES;
     if (s && s->mouseListeners && event.type != NSEventTypeMouseEntered && event.type != NSEventTypeMouseExited)
         route_mouse(s,root,event);
     BOOL down = event.type == NSEventTypeLeftMouseDown || event.type == NSEventTypeRightMouseDown;

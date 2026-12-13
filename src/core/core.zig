@@ -449,6 +449,7 @@ pub const Core = struct {
     image_load: ?struct { ptr: *anyopaque, run: *const fn (*anyopaque, ops.ImageLoad) void } = null,
     component_event: ?struct { ptr: *anyopaque, run: *const fn (*anyopaque, ops.NodeId, [:0]const u8) void } = null,
     shader_ready: ?struct { ptr: *anyopaque, run: *const fn (*anyopaque, ops.NodeId, u32) void } = null,
+    gesture_action: ?struct { ptr: *anyopaque, run: *const fn (*anyopaque, *const @import("gesture.zig").Sample) void } = null,
     key_action: ?struct { ptr: *anyopaque, run: *const fn (*anyopaque, ops.NodeId, *const ops.KeyTransition) void } = null,
     touch_action: ?struct { ptr: *anyopaque, run: *const fn (*anyopaque, Touch, []const Touch) void } = null,
     text_event: ?struct { ptr: *anyopaque, queue: *const fn (*anyopaque, u32, mount.TextEngine, mount.TextHandle, bool, f32, f32) anyerror!void } = null,

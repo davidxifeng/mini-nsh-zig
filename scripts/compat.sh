@@ -72,6 +72,14 @@ run_case tests/compat/Outlines.tsx --viewport 240x200 \
   --focus-id toggle --key space --expect-layer 'toggle outlineWidth 0' --focus-id field --expect-layer 'field outlineX -3' \
   --expect-layer 'field outlineSize 146' --expect-layer 'field clipped 0' --blur-id field \
   --expect-layer 'field outlineWidth 0' --expect-layer 'field clipped 1' --expect-frame 'field 0 0 140 36'
+run_case tests/compat/NativeGestures.tsx --trackpad-id "photo pinch start 0.5 20 20" \
+  --expect-text 'values p1' --expect-prop 'photo pinch scale=3' --trackpad-id "raw pinch move 0.5 0 0" \
+  --trackpad-id "raw pinch end 0 0 0" --expect-text 'values p1P2.25' --expect-prop 'photo pinch scale=4.5' \
+  --trackpad-id "photo rotation start 0 20 20" --trackpad-id "photo rotation move 15 20 20" \
+  --expect-animated 'photo rotate 60' --trackpad-id "photo rotation end 0 20 20" --expect-text 'values p1P2.25r0R15' \
+  --trackpad-id 'child pinch start 0.25 10 8' --expect-text 'raw start 0.25 10,98' \
+  --trackpad-id 'child pinch end 0 20 6' --expect-text 'raw end 0 20,96' \
+  --trackpad-id 'photo rotation start 5 0 0' --press-id stop --expect-text 'values p1P2.25r0R15r0R5'
 run_case tests/compat/HardwareKeys.tsx --key left --expect-text 'keys DU' \
   --focus-id target --key shift+a --expect-text 'keys DUA/KeyA+DApU' \
   --repeat-key enter --expect-text 'keys DUA/KeyA+DApUEnter/EnterR' \

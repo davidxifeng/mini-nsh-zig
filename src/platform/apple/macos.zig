@@ -275,6 +275,7 @@ const macos_c = struct {
     extern fn macos_test_editor(surface: *NshMacSurface, id: u32, src: [*]const u8, len: usize) bool;
     extern fn macos_view_set_input_value(surface: *NshMacSurface, node_id: u32, text: ?[*]const u8, len: usize) void;
     extern fn macos_view_set_input_placeholder(surface: *NshMacSurface, node_id: u32, text: ?[*]const u8, len: usize) void;
+    extern fn macos_test_trackpad(surface: *NshMacSurface, id: u32, rotate: bool, phase: u8, delta: f32, x: f32, y: f32) bool;
     extern fn macos_gestures(surface: *NshMacSurface, id: u32, config: *const core.gesture.Config) void;
     extern fn macos_test_gestures(surface: *NshMacSurface, id: u32, out: *core.gesture.Config) bool;
     extern fn macos_edit_colors(surface: *NshMacSurface, id: u32, colors: *const core.ops.EditColors) void;
@@ -1255,6 +1256,26 @@ pub const MacosBackend = struct {
         if (self.engine_ptr) |eng| eng.postSurfaceEvent(self.generation, .{ .key_transition = event.* });
     }
 
+    export fn nsh_macos_gesture(userdata: ?*anyopaque, sample: *const core.gesture.Sample) void {
+        const self: *MacosBackend = @ptrCast(@alignCast(userdata.?));
+        if (self.offscreen) self.test_surface_events = true;
+        if (self.engine_ptr) |eng| eng.postSurfaceEvent(self.generation, .{ .gesture = sample.* });
+    }
+
+    export fn nsh_gesture_value(userdata: ?*anyopaque, id: u32) f32 {
+        const self: *MacosBackend = @ptrCast(@alignCast(userdata.?));
+        return self.gestureValue(id);
+    }
+
+    export fn nsh_drive_pair(userdata: ?*anyopaque, x: u32, y: u32, a: f32, b: f32) void {
+        const self: *MacosBackend = @ptrCast(@alignCast(userdata.?));
+        const timeline = if (self.offscreen and self.engine_ptr != null) &self.engine_ptr.?.test_timeline else &self.timeline;
+        const changed = x != 0 and std.math.isFinite(a) and timeline.drive(x, a);
+        if (!(y != 0 and std.math.isFinite(b) and timeline.drive(y, b)) and !changed) return;
+        self.drawAnimations(timeline, null);
+        if (!self.offscreen) self.animationReplies();
+    }
+
     export fn nsh_macos_touch(userdata: ?*anyopaque, event: *const core.touch.Event) void {
         const self: *MacosBackend = @ptrCast(@alignCast(userdata.?));
         if (self.offscreen and @backingInt(event.phase) >= @backingInt(core.touch.Phase.context)) {
@@ -1424,6 +1445,10 @@ pub const MacosBackend = struct {
 
     pub fn testHit(self: *MacosBackend, root: u32, x: f32, y: f32) u32 {
         return macos_c.macos_test_hit(self.surface, root, x, y);
+    }
+
+    pub fn testTrackpad(self: *MacosBackend, id: u32, rotate: bool, phase: u8, delta: f32, x: f32, y: f32) !void {
+        if (!macos_c.macos_test_trackpad(self.surface, id, rotate, phase, delta, x, y)) return error.GestureNotCaptured;
     }
 
     pub fn testGestures(self: *MacosBackend, id: u32) core.gesture.Config {

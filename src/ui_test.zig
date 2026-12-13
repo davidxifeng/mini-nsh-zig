@@ -55,6 +55,7 @@ pub const Step = union(enum) {
     advance_ms: []const u8,
     next_frame: []const u8,
     wheel_id: []const u8,
+    trackpad_id: []const u8,
     zoom_id: []const u8,
     pixel_ratio: []const u8,
     scroll_id: []const u8,
@@ -135,6 +136,7 @@ pub const Step = union(enum) {
         if (std.mem.eql(u8, arg, "--repeat-key")) return .repeat_key;
         if (std.mem.eql(u8, arg, "--press")) return .press;
         if (std.mem.eql(u8, arg, "--wheel-id")) return .wheel_id;
+        if (std.mem.eql(u8, arg, "--trackpad-id")) return .trackpad_id;
         if (std.mem.eql(u8, arg, "--zoom-id")) return .zoom_id;
         if (std.mem.eql(u8, arg, "--pixel-ratio")) return .pixel_ratio;
         if (std.mem.eql(u8, arg, "--scroll-id")) return .scroll_id;
@@ -193,7 +195,7 @@ pub const Plan = struct {
             for (self.steps.items) |step| {
                 if (step == .key or step == .repeat_key) break;
                 if (step == .view_event and std.mem.indexOf(u8, step.view_event, "\tonAccessibilityAction\t") != null) break;
-                if (step == .wheel_id or step == .zoom_id or step == .file_drag or step == .show_menu_id or step == .expect_accessibility or step == .editor or step == .select_text or step == .expect_desktop or step == .desktop_event or step == .expect_menu or step == .choose_menu or step == .hover or step == .click or step == .click_id or step == .expect_drag or step == .expect_hit or step == .mouse or step == .touch or step == .adjust or step == .answer_alert or step == .await_alert or step == .expect_tab or step == .expect_dialog or step == .monitor or step == .expect_frame_rate or step == .expect_layer or step == .expect_prop or step == .expect_no_prop or step == .sample_gpu) break;
+                if (step == .wheel_id or step == .trackpad_id or step == .zoom_id or step == .file_drag or step == .show_menu_id or step == .expect_accessibility or step == .editor or step == .select_text or step == .expect_desktop or step == .desktop_event or step == .expect_menu or step == .choose_menu or step == .hover or step == .click or step == .click_id or step == .expect_drag or step == .expect_hit or step == .mouse or step == .touch or step == .adjust or step == .answer_alert or step == .await_alert or step == .expect_tab or step == .expect_dialog or step == .monitor or step == .expect_frame_rate or step == .expect_layer or step == .expect_prop or step == .expect_no_prop or step == .sample_gpu) break;
             } else return null;
         }
         return try macos.MacosBackend.init(alloc, title, width, height, self.enabled());
@@ -817,6 +819,22 @@ pub const Plan = struct {
                 const y = try std.fmt.parseFloat(f32, args.next() orelse return error.InvalidScroll);
                 if (args.next() != null or !std.math.isFinite(x) or !std.math.isFinite(y)) return error.InvalidScroll;
                 try surface.testWheel(id, input, x, y);
+                try drainSurfaceEvents(eng, surface, runtime);
+                continue;
+            }
+            if (step == .trackpad_id) {
+                const surface = native orelse return error.OffscreenRequired;
+                var args = std.mem.tokenizeScalar(u8, label, ' ');
+                const id = try visualTarget(&eng.core, args.next() orelse return error.InvalidGesture);
+                const kind = std.meta.stringToEnum(enum { pinch, rotation }, args.next() orelse return error.InvalidGesture) orelse return error.InvalidGesture;
+                const phase = std.meta.stringToEnum(enum(u8) { start, move, end }, args.next() orelse return error.InvalidGesture) orelse return error.InvalidGesture;
+                var values: [3]f32 = undefined;
+                for (&values) |*v| {
+                    v.* = try std.fmt.parseFloat(f32, args.next() orelse return error.InvalidGesture);
+                    if (!std.math.isFinite(v.*)) return error.InvalidGesture;
+                }
+                if (args.next() != null) return error.InvalidGesture;
+                try surface.testTrackpad(id, kind == .rotation, @backingInt(phase), values[0], values[1], values[2]);
                 try drainSurfaceEvents(eng, surface, runtime);
                 continue;
             }
@@ -1501,6 +1519,13 @@ fn adjust(eng: *core.engine.Engine, surface: *macos.MacosBackend, id: ops.NodeId
 // Use the same engine events as AppKit. The shared script supplies
 // position in the receiving view, including when its child was hit.
 const ViewEvent = enum {
+    onPanStart,
+    onPanEnd,
+    onPinchStart,
+    onPinchEnd,
+    onRotationStart,
+    onRotationEnd,
+    onPinch,
     onKeyDown,
     onKeyUp,
     onPress,
@@ -1534,6 +1559,7 @@ const ViewEvent = enum {
     fn listens(self: ViewEvent, node: anytype) bool {
         const mask = node.event_mask;
         return switch (self) {
+            inline .onPanStart, .onPanEnd, .onPinchStart, .onPinchEnd, .onRotationStart, .onRotationEnd, .onPinch => |kind| if (node.gestures) |g| g.listeners & @field(core.gesture.Event, @tagName(kind)).mask() != 0 else false,
             .onKeyDown => node.actions.key_down,
             .onKeyUp => node.actions.key_up,
             .onPress => mask.press,
@@ -1614,6 +1640,36 @@ const ViewEvent = enum {
         const id = node.id;
         switch (self) {
             .onKeyDown, .onKeyUp => unreachable,
+            .onPanStart, .onPanEnd, .onPinchStart, .onPinchEnd, .onRotationStart, .onRotationEnd, .onPinch => {
+                var sample = core.gesture.Sample{ .id = id, .kind = std.meta.stringToEnum(core.gesture.Event, @tagName(self)).? };
+                if (self == .onPanStart or self == .onPanEnd) {
+                    const parsed = try std.json.parseFromSlice(struct { origin: Point = .{}, translationX: f32 = 0, translationY: f32 = 0, velocityX: f32 = 0, velocityY: f32 = 0, cancelled: bool = false }, eng.alloc, data, .{});
+                    defer parsed.deinit();
+                    const e = parsed.value;
+                    sample.origin = .{ e.origin.x, e.origin.y };
+                    sample.delta = .{ e.translationX, e.translationY };
+                    sample.velocity = .{ e.velocityX, e.velocityY };
+                    sample.cancelled = e.cancelled;
+                } else if (self == .onPinch) {
+                    const parsed = try std.json.parseFromSlice(struct { position: Point = .{}, modifiers: Modifiers = .{}, phase: @FieldType(core.gesture.Sample, "phase"), delta: f64 }, eng.alloc, data, .{});
+                    defer parsed.deinit();
+                    const e = parsed.value;
+                    var frame: [6]f32 = undefined;
+                    if (!eng.core.measureFrame(id, &frame)) return error.MissingFrame;
+                    sample.origin = .{ e.position.x, e.position.y };
+                    sample.delta = .{ e.position.x + frame[4], e.position.y + frame[5] };
+                    sample.mods = e.modifiers.bits();
+                    sample.phase = e.phase;
+                    sample.value[0] = e.delta;
+                } else {
+                    const parsed = try std.json.parseFromSlice(struct { scale: f64 = 1, rotation: f64 = 0, velocity: f32 = 0 }, eng.alloc, data, .{});
+                    defer parsed.deinit();
+                    const e = parsed.value;
+                    sample.velocity[0] = e.velocity;
+                    sample.value[0] = if (self == .onPinchStart or self == .onPinchEnd) e.scale else e.rotation;
+                }
+                _ = try eng.stepEvent(.{ .gesture = sample });
+            },
             .onChange, .onSubmit => {
                 const parsed = try std.json.parseFromSlice(struct { text: []const u8 }, eng.alloc, data, .{});
                 defer parsed.deinit();
