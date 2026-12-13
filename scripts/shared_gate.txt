@@ -127,6 +127,7 @@ modules/mod-storage
 modules/mod-web
 paint/paint-image-rendering
 paint/paint-motion
+paint/paint-shadows
 paint/state-checked
 paint/state-expanded
 paint/state-focus-visible

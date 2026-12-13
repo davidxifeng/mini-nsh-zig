@@ -476,6 +476,7 @@ declare module "nsh" {
     glassEffect?: "none" | "regular" | "clear" | "regular interactive" | "clear interactive";
     glassTintColor?: Color | null;
     boxShadow?: string | BoxShadowLayer[];
+    textShadow?: string | ReadonlyArray<Omit<BoxShadowLayer, "spread" | "inset">>;
     borderTopWidth?: number;
     borderTopColor?: Color;
     borderRightWidth?: number;

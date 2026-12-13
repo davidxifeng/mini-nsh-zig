@@ -1331,6 +1331,19 @@ pub const Plan = struct {
                         } else if (mode == .unspecified or !std.mem.eql(u8, args.next() orelse return error.InvalidStyleCheck, @tagName(mode)) or args.next() != null) return error.StyleMismatch;
                         continue;
                     }
+                    if (std.mem.cutPrefix(u8, name, "textShadow")) |key| {
+                        const expected = std.mem.trim(u8, selector[sep + 1 ..][args.index..], " ");
+                        if ((expected.len == 0) != (step == .expect_no_style)) return error.InvalidStyleCheck;
+                        const field = std.meta.stringToEnum(enum { Color, Offset, Radius }, key) orelse return error.InvalidStyleCheck;
+                        var buf: [128]u8 = undefined;
+                        const actual = if (eng.core.getNode(node).?.textShadow()) |l| switch (field) {
+                            .Color => try std.fmt.bufPrint(&buf, "#{x:0>8}", .{std.mem.readInt(u32, &l.rgba, .big)}),
+                            .Offset => try std.fmt.bufPrint(&buf, "width={d} height={d}", .{ l.x, l.y }),
+                            .Radius => try std.fmt.bufPrint(&buf, "{d}", .{l.blur}),
+                        } else "";
+                        if (!std.mem.eql(u8, expected, actual)) return error.StyleMismatch;
+                        continue;
+                    }
                     if (std.mem.eql(u8, name, "boxShadow")) {
                         const expected = std.mem.trim(u8, selector[sep + 1 ..][args.index..], " ");
                         if ((expected.len == 0) != (step == .expect_no_style)) return error.InvalidStyleCheck;

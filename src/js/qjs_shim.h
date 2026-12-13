@@ -152,7 +152,8 @@ typedef struct NshJsStyle {
     uint8_t has_gradients;
     NshShadow *shadows;
     size_t shadow_count;
-    uint8_t has_shadows;
+    uint8_t has_shadows, text_shadow_state;
+    NshShadow text_shadow;
     NshBorderSides sides;
 } NshJsStyle;
 

@@ -223,7 +223,8 @@ run_case tests/compat/Shadows.tsx --viewport 300x340 \
   --expect-layer 'card clipped 1' --expect-layer 'card insetBlur 4' --expect-layer 'card shadowMask 0' \
   --expect-layer 'static shadows 3' --expect-layer 'static shadowWidth 92' --expect-layer 'static shadowMask 1' \
   --expect-layer 'array shadowRed 0' --expect-layer 'array shadowWidth 98' --expect-layer 'array insetBlur 5' \
-  --press-id next --expect-layer 'card shadowWidth 126' --expect-layer 'card shadowMask 1' \
+  --expect-layer 'plain textShadowRadius 4' --expect-layer 'plain textShadowAlpha 0.267' --expect-layer 'runs textShadowRadius 8' \
+  --press-id next --expect-layer 'plain textShadowAlpha 0' --expect-layer 'runs textShadowAlpha 0' --expect-layer 'card shadowWidth 126' --expect-layer 'card shadowMask 1' \
   --expect-layer 'array shadowRed 1' --press-id next --expect-layer 'array shadows 0' --expect-layer 'array insets 0' \
   --expect-layer 'card shadows 0' --expect-layer 'card insets 0' --press-id next --expect-layer 'card shadowAttached 1'
 run_case tests/compat/Stacking.tsx --viewport 240x240 \

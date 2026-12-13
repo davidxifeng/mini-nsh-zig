@@ -235,6 +235,12 @@ const Node = struct {
         self.class_parsed = parsed;
     }
 
+    pub fn textShadow(self: *const Node) ?Shadow.Layer {
+        var layer = self.style.text_shadow orelse return null;
+        if (layer.current != 0) std.mem.writeInt(u32, &layer.rgba, self.last_text_color.rgba(), .big);
+        return layer;
+    }
+
     pub fn shadowLayers(self: *const Node, buf: *Shadow.Classes.Buffer) []const Shadow.Layer {
         if (self.style.has_shadows or self.style.shadows.len != 0) return self.style.shadows;
         if (self.class_parsed) |*c| return c.shadows.layers(self.last_text_color.rgba(), buf);
@@ -3770,6 +3776,7 @@ pub const Core = struct {
             try items.append(self.alloc, .{ .text = .{
                 .id = id,
                 .content = text_dup,
+                .shadow = node.textShadow(),
                 .layout = handle,
                 .rich = node.text_runs.len > 0,
                 .content_rect = .{ .x = pad_l, .y = pad_t, .w = cw, .h = ch },
@@ -4184,6 +4191,7 @@ pub const Core = struct {
         // independently. A stacking change needs no listener refresh.
         node.visual_dirty = true;
         if (node.tag == .text) {
+            if (!std.meta.eql(old_style.text_shadow, merged.text_shadow)) node.text_dirty = true;
             if (old_style.percent_padding != merged.percent_padding or !old_style.contentInsets().eql(merged.contentInsets())) node.text_dirty = true;
             if (!old_style.text_color.eql(merged.text_color) or
                 old_style.font_size != merged.font_size or
@@ -4216,6 +4224,10 @@ fn mergeInlineStyle(base: ops.Style, inl: ops.Style) ops.Style {
     var out = base;
     const def = ops.Style{};
     out.backdrop.merge(inl.backdrop);
+    if (inl.has_text_shadow) {
+        out.has_text_shadow = true;
+        out.text_shadow = inl.text_shadow;
+    }
     out.has_shadows = inl.has_shadows;
     out.shadows = inl.shadows;
     out.gradients = inl.gradients;

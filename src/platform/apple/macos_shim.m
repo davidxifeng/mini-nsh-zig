@@ -2259,6 +2259,26 @@ void macos_view_set_image(NshMacSurface* surface, uint32_t node_id, const char* 
     }
 }
 
+// Use the glyph layer as the alpha mask, never a view's background or
+// border. Like the CoreText path, positive y points down. Leave ordinary
+// labels on their existing fast path, including unlayered rich text.
+static void text_shadow(CALayer *layer, const NshShadow *shadow, BOOL offscreen) {
+    if (!layer || (!shadow && !layer.shadowOpacity)) return;
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
+    if (shadow) {
+        const uint8_t *c = shadow->rgba;
+        layer.shadowColor = [NSColor colorWithSRGBRed:c[0]/255.0 green:c[1]/255.0 blue:c[2]/255.0 alpha:1].CGColor;
+        layer.shadowOffset = CGSizeMake(shadow->x,offscreen ? -shadow->y : shadow->y);
+        layer.shadowRadius = shadow->blur;
+        layer.shadowOpacity = shadow->rgba[3]/255.f;
+    } else {
+        layer.shadowOpacity = 0;
+        layer.shadowColor = nil;
+    }
+    [CATransaction commit];
+}
+
 void macos_view_set_text(
     NshMacSurface* surface,
     uint32_t node_id,
@@ -2269,7 +2289,8 @@ void macos_view_set_text(
     float content_x,
     float content_y,
     float content_w,
-    float content_h
+    float content_h,
+    const NshShadow *shadow
 ) {
     if (!surface) {
         if (ct_frame_retained) CFRelease((CFTypeRef)ct_frame_retained);
@@ -2307,6 +2328,8 @@ void macos_view_set_text(
     if (rich) {
         v.contentLayer.contents = nil;
         set_rich_text(v, CFBridgingRelease(ct_frame_retained), v.contentRect);
+        if (shadow) v.richView.wantsLayer = YES;
+        text_shadow(v.richView.layer, shadow, surface->offscreen);
         return;
     }
     v.richView.host = nil;
@@ -2331,6 +2354,7 @@ void macos_view_set_text(
             [CATransaction setDisableActions:YES];
             v.contentLayer.contentsScale = scale;
             v.contentLayer.frame = v.contentRect;
+            text_shadow(v.contentLayer, shadow, surface->offscreen);
             if (v.ctFrame == NULL) {
                 v.contentLayer.contents = nil;
             }

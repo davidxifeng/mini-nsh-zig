@@ -124,6 +124,20 @@ pub const Preset = struct {
     size: Size = .none,
     alpha: ?u8 = null,
 
+    pub fn text(p: Preset, current: u32) ?Layer {
+        const y: f32, const blur: f32, const a: u8 = switch (p.size) {
+            .@"2xs" => .{ 1, 0, 38 },
+            .xs => .{ 1, 1, 51 },
+            .sm => .{ 2, 2, 19 },
+            .md => .{ 2, 4, 26 },
+            .lg => .{ 4, 8, 26 },
+            else => return null,
+        };
+        var layer = Layer{ .y = y, .blur = blur, .current = 0 };
+        std.mem.writeInt(u32, &layer.rgba, p.paint(a, current), .big);
+        return layer;
+    }
+
     pub fn paint(p: Preset, original: u32, current: u32) u32 {
         const c = p.tint.resolve(original, current);
         const a = p.alpha orelse return c;

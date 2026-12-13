@@ -923,9 +923,8 @@ static bool shadow_layer(JSContext *ctx, JSValue obj,NshShadow *out) {
     return ok;
 }
 
-static void parse_shadows(JSContext *ctx, JSValue v,NshJsStyle *st) {
-    if (JS_IsUndefined(v)) return;
-    st->has_shadows = 1;
+static void parse_shadows(JSContext *ctx, JSValue v,NshShadow **layers, size_t *count) {
+    *count = 0;
     if (JS_IsString(v)) {
         size_t len;
         const char *s = JS_ToCStringLen(ctx,&len,v);
@@ -933,22 +932,22 @@ static void parse_shadows(JSContext *ctx, JSValue v,NshJsStyle *st) {
         if (len && strcmp(s,"none")) {
             size_t cap = 1;
             for (size_t i=0;i<len;i++) if (s[i] == ',') cap++;
-            st->shadows = js_malloc(ctx,sizeof(NshShadow)*cap);
-            if (st->shadows) st->shadow_count = nsh_parse_shadows(s,len,st->shadows,cap);
+            (*layers) = js_malloc(ctx,sizeof(NshShadow)*cap);
+            if ((*layers)) *count = nsh_parse_shadows(s,len,(*layers),cap);
         }
         JS_FreeCString(ctx,s);
     } else if (JS_IsArray(v)) {
         int64_t len;
         if (JS_GetLength(ctx,v,&len) < 0 || len <= 0 || len > UINT32_MAX) return;
-        st->shadows = js_mallocz(ctx,sizeof(NshShadow)*len);
-        if (!st->shadows) return;
+        (*layers) = js_mallocz(ctx,sizeof(NshShadow)*len);
+        if (!(*layers)) return;
         for (uint32_t i=0;i<(uint32_t)len;i++) {
             JSValue layer = JS_GetPropertyUint32(ctx,v,i);
-            bool ok = shadow_layer(ctx,layer,&st->shadows[i]);
+            bool ok = shadow_layer(ctx,layer,&(*layers)[i]);
             JS_FreeValue(ctx,layer);
             if (!ok) return;
         }
-        st->shadow_count = len;
+        *count = len;
     }
 }
 
@@ -1085,7 +1084,12 @@ static void parse_style_obj(JSContext* ctx, JSValue obj, NshJsStyle* st) {
         JS_FreeValue(ctx,value);
     }
     JSValue image = JS_GetPropertyStr(ctx,obj,"backgroundImage");
-    if (!JS_IsUndefined(image)) st->has_gradients = 1;
+    if (!JS_IsUndefined(image)) {
+        js_free(ctx,st->gradients);
+        st->gradients = NULL;
+        st->gradient_count = 0;
+        st->has_gradients = 1;
+    }
     if (JS_IsString(image)) {
         size_t len;
         const char *s = JS_ToCStringLen(ctx,&len,image);
@@ -1101,8 +1105,33 @@ static void parse_style_obj(JSContext* ctx, JSValue obj, NshJsStyle* st) {
     }
     JS_FreeValue(ctx,image);
     JSValue shadows = JS_GetPropertyStr(ctx,obj,"boxShadow");
-    parse_shadows(ctx,shadows,st);
+    if (!JS_IsUndefined(shadows)) {
+        js_free(ctx,st->shadows);
+        st->shadows = NULL;
+        st->has_shadows = 1;
+        parse_shadows(ctx,shadows,&st->shadows,&st->shadow_count);
+    }
     JS_FreeValue(ctx,shadows);
+    JSValue textShadow = JS_GetPropertyStr(ctx,obj,"textShadow");
+    if (!JS_IsUndefined(textShadow)) {
+        NshShadow *layers = NULL;
+        size_t count;
+        parse_shadows(ctx,textShadow,&layers,&count);
+        // NSH draws one text shadow. The last widest layer wins.
+        st->text_shadow_state = 1;
+        for (size_t i=0;i<count;i++) {
+            if (layers[i].inset || layers[i].spread != 0) {
+                st->text_shadow_state = 1;
+                break;
+            }
+            if (st->text_shadow_state == 1 || layers[i].blur >= st->text_shadow.blur) {
+                st->text_shadow_state = 2;
+                st->text_shadow = layers[i];
+            }
+        }
+        js_free(ctx,layers);
+    }
+    JS_FreeValue(ctx,textShadow);
     float z;
     if (read_f32_prop(ctx,obj,"zIndex",&z) && isfinite(z)) {
         st->has_z_index = 1;

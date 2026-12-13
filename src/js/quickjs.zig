@@ -877,6 +877,8 @@ const NshJsStyle = extern struct {
     shadows: ?[*]const core.shadow.Layer,
     shadow_count: usize,
     has_shadows: u8,
+    text_shadow_state: u8,
+    text_shadow: core.shadow.Layer,
     sides: ops.BorderSides,
 };
 
@@ -2008,6 +2010,8 @@ pub const QuickJsRuntime = struct {
             style.explicit_shrink = true;
         }
         if (js_st.has_gradients != 0) style.gradients = if (js_st.gradients) |ptr| ptr[0..js_st.gradient_count] else &.{};
+        style.has_text_shadow = js_st.text_shadow_state != 0;
+        if (js_st.text_shadow_state == 2) style.text_shadow = js_st.text_shadow;
         style.has_shadows = js_st.has_shadows != 0;
         if (style.has_shadows) style.shadows = if (js_st.shadows) |ptr| ptr[0..js_st.shadow_count] else &.{};
         if (js_st.has_z_index != 0) style.z_index = js_st.z_index;

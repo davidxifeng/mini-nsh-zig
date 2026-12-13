@@ -123,7 +123,8 @@ void macos_view_set_text(
     float content_x,
     float content_y,
     float content_w,
-    float content_h
+    float content_h,
+    const NshShadow *shadow
 );
 typedef struct {
     uint32_t previous, next, first, last;
