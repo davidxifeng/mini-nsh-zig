@@ -1620,6 +1620,36 @@ void qjs_rt_splitter(NshQjsRuntime *rt, uint32_t id, uint8_t action) {
     JS_FreeValue(ctx, fn);
 }
 
+// JS keeps both the small axis record and the cumulative column offsets.
+// No callback or per-column marshalling on a scroll.
+extern void nsh_table_axis(double *,const double *,size_t);
+static JSValue js_table_axis(JSContext *ctx, JSValue self, int argc, JSValue *argv) {
+    size_t len = 0, bytes = 0;
+    if (argc < 1) return JS_ThrowTypeError(ctx,"table axis expected");
+    uint8_t *record = JS_GetArrayBuffer(ctx,&len,argv[0]);
+    if (!record) return JS_EXCEPTION;
+    uint8_t *starts = argc > 1 ? JS_GetArrayBuffer(ctx,&bytes,argv[1]) : NULL;
+    if (argc > 1 && !starts && JS_HasException(ctx)) return JS_EXCEPTION;
+    if (len != 9*sizeof(double) || bytes%sizeof(double) || record == starts ||
+        (uintptr_t)record % _Alignof(double) || (uintptr_t)starts % _Alignof(double))
+        return JS_ThrowTypeError(ctx,"invalid table geometry");
+    nsh_table_axis((double *)record,(double *)starts,bytes/sizeof(double));
+    return JS_UNDEFINED;
+}
+extern float nsh_table_width(void *,const char *,size_t,float,bool);
+static JSValue js_table_width(JSContext *ctx, JSValue self, int argc, JSValue *argv) {
+    double font;
+    if (argc != 3 || !JS_IsString(argv[0]) || !JS_IsNumber(argv[1])) return JS_ThrowTypeError(ctx,"expected text, font and mono");
+    if (JS_ToFloat64(ctx,&font,argv[1])) return JS_EXCEPTION;
+    if (!(font>0 && font<=4096)) return JS_ThrowRangeError(ctx,"invalid font size");
+    size_t len;
+    const char *text = JS_ToCStringLen(ctx,&len,argv[0]);
+    if (!text) return JS_EXCEPTION;
+    float width = nsh_table_width(get_rt(ctx)->userdata,text,len,(float)font,JS_ToBool(ctx,argv[2]));
+    JS_FreeCString(ctx,text);
+    return JS_NewFloat64(ctx,width);
+}
+
 // Buffer layout matches resizable.Panel, owned by JS for the gesture.
 extern void nsh_resize_panels(double *, size_t, uint32_t, double);
 static JSValue js_resize_panels(JSContext *ctx, JSValue self, int argc, JSValue *argv) {
@@ -3223,6 +3253,8 @@ static const JSCFunctionListEntry nsh_rt_module_funcs[] = {
     JS_CFUNC_DEF("popup", 7, js_popup),
     JS_CFUNC_DEF("popupInfo", 1, js_popup_info),
     JS_CFUNC_DEF("splitter", 5, js_splitter),
+    JS_CFUNC_DEF("tableAxis", 2, js_table_axis),
+    JS_CFUNC_DEF("tableWidth", 3, js_table_width),
     JS_CFUNC_DEF("resizePanels", 3, js_resize_panels),
     JS_CFUNC_DEF("displaySnapshot", 0, js_display_snapshot),
     JS_CFUNC_DEF("titleBarInset", 0, js_title_bar_inset),

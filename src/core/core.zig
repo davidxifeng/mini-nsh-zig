@@ -333,6 +333,7 @@ pub const Core = struct {
     size_signal: ?@import("reactive.zig").Signal(u64) = null,
     assets: ?*@import("assets.zig").Store = null,
     pixel_ratio: f32 = 1,
+    text_metrics: ?mount.TextEngine = null,
 
     images: @import("assets.zig").ImageCache = .{},
     popups: std.array_hash_map.Auto(ops.NodeId, popup.State) = .empty,

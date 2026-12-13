@@ -168,6 +168,7 @@ pub const Engine = struct {
             .text_engine = text_engine,
             .sink = sink,
         };
+        eng.core.text_metrics = text_engine;
         eng.core.storage_wake = .{ .ptr = eng, .send = wakeStorage };
         eng.core.native_wake = .{ .ptr = eng, .send = wakeNative };
         eng.ui = UiContext.init(alloc, &eng.graph, &eng.core);

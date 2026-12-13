@@ -267,6 +267,15 @@ export fn nsh_parse_color(src: [*]const u8, len: usize, out: *[4]f32) bool {
     return true;
 }
 
+export fn nsh_table_axis(axis: *core.data_table.Axis, starts: ?[*]const f64, count: usize) void {
+    axis.update(if (starts) |s| s[0..count] else &.{});
+}
+
+export fn nsh_table_width(userdata: ?*anyopaque, text: [*]const u8, len: usize, font: f32, mono: bool) f32 {
+    const metrics = QuickJsRuntime.fromPtr(userdata).core.text_metrics orelse return 0;
+    return metrics.measure(text[0..len], &.{}, font, false, .{ .mono = @intFromBool(mono), .lines = 1 }, null).w;
+}
+
 export fn nsh_resize_panels(data: [*]core.resizable.Panel, count: usize, index: u32, delta: f64) void {
     core.resizable.resize(data[0..count], index, delta);
 }
