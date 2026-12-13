@@ -2,7 +2,7 @@
 
 The acceptance targets are the sibling checkouts of Sakura, LivLiv Studio and mymd. The goal is to develop, run, debug and package the actual applications with mini-nsh-zig on macOS. The Web and iOS backends are deferred.
 
-Use the [roadmap](ROADMAP.md) to choose the next milestone. These notes collect results from multiple revisions. The [current baseline](MACOS_PORTING.md#baseline) records which checks were rerun and the combined app probe failure at `8d6a0c4`.
+Use the [roadmap](ROADMAP.md) to choose the next milestone. These notes collect results from multiple revisions. The [M0 results](MACOS_PORTING.md#m0-results) record the independent checks after fixing the archive expectation that interrupted the combined probe at `8d6a0c4`.
 
 With [the native adapter](../README.md#native-macos-extensions) loaded, mymd’s full entry compiles. The headless probe runs its original Rust Vault against a temporary directory from source and a detached archive. Coverage includes type declarations, class identity, text and binary I/O, stale writes, errors and disposal. The async probe combines the app’s actual librarySearch.ts and Rust background full-text search with 200 ms of virtual debounce time. It checks concurrent reads, conflict-aware writes, rejection and pending-task teardown. The engine drops stale generations before looking up a task by ID. See the callback and [AppKit component](#native-appkit-components) probes below for separate coverage.
 

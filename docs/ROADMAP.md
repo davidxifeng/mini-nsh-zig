@@ -2,13 +2,13 @@
 
 Build a Zig-first implementation of Native Shell for macOS. The first product milestone is the ability to **develop, debug, run and package Sakura, LivLiv Studio and mymd** from their original TSX and declared native extensions. The longer-term goal is compatibility across the macOS framework, including capabilities those three applications never use. Web and iOS backend work is deferred. A WebView hosted by macOS is in scope.
 
-Start with **M0**. Each milestone below can be assigned and reviewed independently. [Porting and verification](MACOS_PORTING.md) defines how to select an issue, compare implementations and count results. [Application evidence](MACOS_PARITY.md) has the workflows, limitations and reproduction commands. The [import audit](UPSTREAM_IMPORTS.md) measures names and linking.
+**M0 is complete.** See the [acceptance report](MACOS_PORTING.md#m0-results). M1 remains unstarted. Each milestone below can be assigned and reviewed independently. [Porting and verification](MACOS_PORTING.md) defines how to select an issue, compare implementations and count results. [Application evidence](MACOS_PARITY.md) has the workflows, limitations and reproduction commands. The [import audit](UPSTREAM_IMPORTS.md) measures names and linking.
 
 ## Milestones
 
 | Order | Deliverable | Exit check |
 | --- | --- | --- |
-| M0 | Restore a trustworthy baseline and pilot upstream replay | Three independent application reports, six upstream cases with 43 assertions accounted for per loader, and a failing negative control. See the [first assignment](MACOS_PORTING.md#first-assignment). |
+| M0 (complete) | Restore a trustworthy baseline and pilot upstream replay | Three independent application reports, six upstream cases with 43 assertions accounted for per loader, and a failing negative control. See the [first assignment](MACOS_PORTING.md#first-assignment). |
 | M1 | Measure macOS behavior and protect shared contracts | Account for every step of the 26 explicit Mac cases. Run all linkable cases through both loaders, identify the first blocker for every other case, and protect passing results in CI. Reproduce every high-risk failure in isolation. |
 | M2 | Make the three apps usable for daily development | Complete the [three app checks](#application-acceptance) below, including reload, fault recovery and relocated bundles. Report framework readiness and unmodified app readiness separately. |
 | M3 | Close the remaining macOS-specific gaps | Pass both complete upstream `macos` and `desktop` scripts in their original domain apps, with TSX and detached NSHB. At the pinned revision this is 26 cases, including the eight initial link failures. Verify native presentation separately. |

@@ -1,10 +1,56 @@
 # Porting and verifying Native Shell on macOS
 
-The [roadmap](ROADMAP.md) sets the order. Use the same application input and user action to compare an observable result with a pinned Native Shell checkout. Keep the reference checkout and the application checkouts read-only. The commands below already exist. The consolidated report and replay extensions in M0 and M1 are planned work.
+The [roadmap](ROADMAP.md) sets the order. Use the same application input and user action to compare an observable result with a pinned Native Shell checkout. Keep the reference checkout and the application checkouts read-only. M0 covers isolated replay and per-project checks. The full Mac behavior matrix belongs to M1.
+
+## M0 results
+
+Verified on 2026-12-13 with Zig project `d11bf4c`, Zig 0.17.1, Python 3.14.3 and macOS 27.0.1 on arm64. Reference and app revisions match the [starting baseline](#baseline). Both reports used the same ReleaseFast binary. The application report includes hashes for the four trusted adapters.
+
+| Project | Parsed TS/TSX | Entry compiled | Modules with zero binding errors | Strict TS errors / warnings | Isolated workflows |
+| --- | ---: | --- | ---: | ---: | --- |
+| Sakura | 153/153 | Yes | 168 | 0 / 0 | Pass |
+| LivLiv Studio | 26/26 | Yes | 53 | 0 / 0 | Pass |
+| mymd | 46/46 | Yes | 86 | 0 / 0 | Pass |
+
+All 15 checks and the shared resource probe passed in a single invocation. The old combined probe stopped at mymd preferences. The archive verifier now compares the complete desktop grant including `application`. It rejects an archive that grants login access against a denying manifest. Separate tests force a missing import and missing declarations to verify that other projects still report. LivLiv only needs its own adapter.
+
+**Import and behavior results.** Link coverage stayed at 143/253 overall and 18/26 for the two Mac suites. The new inventory retains 16 macOS and 10 desktop cases, 66 + 13 `covers` claims, the original script lines, domain preambles, manifests and file hashes. The pilot below uses Native Shell's original script expectations and TSX components. It does not run a second Native Shell process.
+
+| Isolated case | TSX assertions | Detached NSHB assertions |
+| --- | ---: | ---: |
+| `desktop/window-open` | 12/12 | 12/12 |
+| `desktop/window-element` | 12/12 | 12/12 |
+| `desktop/window-ref` | 5/5 | 5/5 |
+| `desktop/window-access` | 9/9 | 9/9 |
+| `desktop/launch-at-login` | 3/3 | 3/3 |
+| `macos/application-refused` | 2/2 | 2/2 |
+| Total | 43/43 | 43/43 |
+
+All 12 executions passed on repeat with unchanged inputs. Each loader ran 17 taps, one virtual wait, 37 positive assertions and six absence assertions. No claim counted as an assertion. Both negative controls returned exit code 1 on both loaders. Changing the second `expect Windows: main` in a temporary copy failed at `desktop/script.txt` line 28 with nine assertions passed, one failed and two unreached per loader. An unknown action at line 17 blocked the case before execution. The original input files stayed intact.
+
+`mise exec -- zig build`, `mise exec -- zig build test` and the upstream-enabled CI passed, including 121 Zig tests, the pilot and controls. Headless runs use a fresh data directory per loader and a temporary wrapper for the original default export. `desktop` uses the existing 390×844 default and `macos` requests 1200×800. The staged domain is removed before NSHB starts. No live login item, interactive window, whole gallery or full application startup is certified by this pilot.
+
+### Reproduce M0
+
+Run from the repository root with a freshly built binary and Native Shell at `../native-shell`. Use the [app check command](../README.md#macos-application-checks) for all three applications. To isolate one check, for example, run `python3 scripts/macos_apps.py --no-workflows --syntax --project mymd`.
+
+```sh
+python3 scripts/upstream_imports.py --root ../native-shell --json .cache/upstream-imports.json
+python3 scripts/macos_replay.py --json .cache/mac-pilot.json
+python3 scripts/macos_replay.py --case desktop/window-open --loader bytecode
+python3 scripts/test_macos_replay.py --report .cache/mac-pilot.json
+python3 scripts/macos_replay.py --compare .cache/mac-pilot.json --json .cache/mac-repeat.json
+```
+
+The scanner and replay share `mac_suites`. Join by `domain/case`. The report's `results` only includes requested cases and loaders. Missing rows are untested. Look at `first_line`, `reason` and individual step statuses on failure. A blocked or failed run exits nonzero. `--compare` tracks selected IDs and loaders, flagging changes to the reference revision and domain files separately from verdict changes. CI writes `.cache/macos-replay.json` when `NSH_ROOT` is set.
+
+### M1 recommendation
+
+Keep the six pilot cases green. Of the other 20 Mac cases, 12 currently link. Start with `home-dir-access`, then the four keymap cases and dialog and sheet focus. These six focus and keymap cases share all 23 key actions. Follow with prop and style checks, touch and layout, and tray simulation. Keep unsupported actions visible. Classify the eight link blockers separately, retaining the first diagnostic even when other dependencies are hidden. This is a plan for M1, with no further cases replayed as part of the pilot.
 
 ## Baseline
 
-Snapshot of 2026-12-13 with Zig project `8d6a0c4`, Native Shell `e6c09eac4`, Sakura `0bad07a`, LivLiv Studio `fe8fed4` and mymd `aca9c9f`. The [audit](UPSTREAM_IMPORTS.md) records the full upstream revision. All counts refer to these versions and the local native adapters.
+Pre-M0 snapshot of 2026-12-13 with Zig project `8d6a0c4`, Native Shell `e6c09eac4`, Sakura `0bad07a`, LivLiv Studio `fe8fed4` and mymd `aca9c9f`. The [audit](UPSTREAM_IMPORTS.md) records the full upstream revision. All counts refer to these versions and the local native adapters.
 
 | Question | Observed | Limit |
 | --- | --- | --- |
