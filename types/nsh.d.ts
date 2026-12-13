@@ -2089,6 +2089,13 @@ declare module "nsh/clipboard" {
   export { Clipboard, ClipboardItem, ClipboardImage, ClipboardWrite } from "nsh";
 }
 declare module "nsh/accessibility" { export { reduceMotion, screenReaderEnabled } from "nsh"; }
+declare module "nsh/mobile" {
+  export interface AppSettingsResult { opened: boolean }
+  export const AppSettings: {
+    available(): Promise<boolean>;
+    open(): Promise<AppSettingsResult>;
+  };
+}
 declare module "nsh/device" { export { openUrl, OpenUrlResult, platform, PlatformInfo, PlatformSelectSpec, OS } from "nsh"; }
 declare module "nsh/keymap" {
   export { keymap, Keymap, KeyBindingOptions } from "nsh";
