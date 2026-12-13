@@ -45,7 +45,7 @@ pub fn contains(bytes: []const u8, expected: []const u8) !bool {
     const prefix = std.mem.cutSuffix(u8, expected, "...");
     const key = std.mem.sliceTo(prefix orelse expected, ' ');
     var supported = false;
-    var gradient: ?Op = null;
+    var gradient: ?usize = null;
     var linear = false;
     var path: ?usize = null;
     for (0..bytes.len / @sizeOf(Op)) |i| {
@@ -62,7 +62,7 @@ pub fn contains(bytes: []const u8, expected: []const u8) !bool {
         }
         if (path != null and !eq(u8, name, "fill") and !eq(u8, name, "clip") and !eq(u8, name, "stroke")) continue;
         if (eq(u8, name, "linear") or eq(u8, name, "radial")) {
-            gradient = op;
+            gradient = i;
             linear = name[0] == 'l';
             continue;
         }
@@ -106,13 +106,24 @@ pub fn contains(bytes: []const u8, expected: []const u8) !bool {
             try w.writeAll(" #");
             for (op.args[0..4]) |v| try w.print("{x:0>2}", .{@as(u8, @intFromFloat(@round(std.math.clamp(v, 0, 1) * 255)))});
         } else if (paint) {
-            const g = gradient orelse return error.InvalidDrawing;
+            const start = gradient orelse return error.InvalidDrawing;
+            const g = instruction(bytes, start);
             try w.writeAll(if (linear) " createLinearGradient(" else " createRadialGradient(");
             for (0..if (linear) @as(usize, 4) else 6) |j| {
                 if (j > 0) try w.writeAll(", ");
                 try g.number(&w, j);
             }
-            try w.writeAll(")");
+            try w.writeByte(')');
+            for (start + 1..i) |j| {
+                const stop = instruction(bytes, j);
+                var count: u8 = 0;
+                if (!eq(u8, std.mem.span(nsh_canvas_op_name(stop.code, &count) orelse return error.InvalidDrawing), "stop")) return error.InvalidDrawing;
+                try w.writeAll(" addColorStop(");
+                try stop.number(&w, 0);
+                try w.writeAll(", #");
+                for (stop.args[1..5]) |v| try w.print("{x:0>2}", .{@as(u8, @intFromFloat(@round(std.math.clamp(v, 0, 1) * 255)))});
+                try w.writeByte(')');
+            }
         } else if (eq(u8, name, "fill") or eq(u8, name, "clip") or eq(u8, name, "stroke")) {
             if (path) |first| {
                 try w.writeAll(" path(");

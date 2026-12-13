@@ -1263,11 +1263,7 @@ pub const Plan = struct {
             if (step == .expect_drawing or step == .expect_no_drawing) {
                 const end = try selectorEnd(label);
                 const id = try visualTarget(&eng.core, label[0..end]);
-                const drawing = if (native) |surface|
-                    surface.testDrawing(id) orelse return error.MissingDrawing
-                else
-                    (eng.test_timeline.canvases.get(id) orelse return error.MissingDrawing).drawing;
-                const found = try @import("canvas_test.zig").contains(drawing, label[end + 1 ..]);
+                const found = try drawingContains(eng, native, id, label[end + 1 ..]);
                 if (found != (step == .expect_drawing)) {
                     std.debug.print("[test] {s} drawing operation {s}\n", .{ if (found) "unexpected" else "missing", label });
                     return error.DrawingMismatch;
@@ -1770,6 +1766,28 @@ pub const Plan = struct {
         return initial;
     }
 };
+
+// A composite mark owns a group of recordings. Keep a direct canvas
+// assertion local, and search only the selected subtree for a group.
+fn drawingContains(eng: *core.engine.Engine, native: ?*macos.MacosBackend, root: ops.NodeId, expected: []const u8) !bool {
+    const a = eng.core.alloc;
+    var pending: std.ArrayList(ops.NodeId) = .empty;
+    defer pending.deinit(a);
+    var id = root;
+    var saw_canvas = false;
+    while (true) {
+        const drawing = if (native) |s| s.testDrawing(id) else if (eng.test_timeline.canvases.get(id)) |c| c.drawing else null;
+        if (drawing) |bytes| {
+            saw_canvas = true;
+            if (try @import("canvas_test.zig").contains(bytes, expected)) return true;
+        } else if (eng.core.getNode(id)) |node| {
+            try pending.appendSlice(a, node.children.items);
+        }
+        id = pending.pop() orelse break;
+    }
+    if (!saw_canvas) return error.MissingDrawing;
+    return false;
+}
 
 fn adjust(eng: *core.engine.Engine, surface: *macos.MacosBackend, id: ops.NodeId, action: core.resizable.Action) !void {
     _ = try surface.testSplitter(id, action);

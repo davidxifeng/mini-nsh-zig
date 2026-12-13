@@ -473,3 +473,7 @@ Following plot/treemap, build a forest once per dataset, sort siblings, reserve 
 ### Flow geometry
 
 The Zig Sankey pass follows plot/sankey/layout.rs. A queue and reverse order rank a directed acyclic graph. Edge lists and columns share flat scratch buffers. Preserve source order for tied positions, support four alignments, alternate relaxation directions, center columns and stagger flat chains. Raw throughput is independent of the selected area scale. Reject circular graphs and non-integral or missing endpoints before publishing any rectangles. Clamp relaxation to 256 iterations per layout. Zig tests cover invalid inputs, the unrelaxed sample and the square-root example with minimum ribbon width.
+
+### Drawing assertions for compound marks
+
+A mark can own several canvases (plot/sankey/mod.rs). For an enclosing view, search recordings inside that subtree. For a canvas ID, inspect only its own recording. Missing recordings still fail even for negative assertions. Include gradient stop positions and RGBA colors in the comparison. PlotTree and Canvas exercise both cases through both loaders, alongside core-canvas and core-offscreen-canvas.
