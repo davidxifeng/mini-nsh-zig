@@ -325,16 +325,31 @@
   };
   function animateLayout(options) { configure({update:options ?? {}},undefined,this.id); }
 
-  const names = new Set(["translateX","translateY","rotate","rotateX","rotateY","scale","scaleX","scaleY","perspective"]);
+  const names = new Set(["translateX","translateY","rotate","rotateX","rotateY","scale","scaleX","scaleY","perspective","skewX","skewY"]);
   function bindStyle(node, style, bound) {
     const channels = [];
     if (style?.opacity instanceof AnimatedNode) channels.push({kind:"opacity",expr:expr(style.opacity)});
-    if (Array.isArray(style?.translate)) {
-      channels.push({kind:"translateX",expr:expr(style.translate[0])}, {kind:"translateY",expr:expr(style.translate[1])});
+    // Static steps live in the mounted transform. Only changing values
+    // enter the animation graph, in exactly the same CSS property order.
+    function animated(kind,value) {
+      if (value instanceof AnimatedNode) channels.push({kind,expr:expr(value)});
     }
+    if (Array.isArray(style?.translate)) {
+      animated("translateX",style.translate[0]);
+      animated("translateY",style.translate[1]);
+    } else animated("translateX",style?.translate);
+    animated("rotate",style?.rotate);
+    if (Array.isArray(style?.scale)) {
+      animated("scaleX",style.scale[0]);
+      animated("scaleY",style.scale[1]);
+    } else animated("scale",style?.scale);
     if (Array.isArray(style?.transform)) {
-      for (const part of style.transform) {
-        for (const kind of Object.keys(part)) if (names.has(kind)) channels.push({kind,expr:expr(part[kind])});
+      for (const part of style.transform.slice(0,16)) {
+        if (!part) continue;
+        for (const kind of Object.keys(part)) {
+          const key=kind==="rotateZ" ? "rotate" : kind;
+          if (names.has(key)) animated(key,part[kind]);
+        }
       }
     }
     if (bound || channels.length) send({op:"bind",node,channels});

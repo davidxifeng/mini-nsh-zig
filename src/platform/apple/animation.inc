@@ -1,3 +1,4 @@
+#include "../../core/transform.h"
 // Values arrive in transform declaration order. AppKit owns layer anchors,
 // so surround the transform with a translation to the view's center.
 typedef struct { double value; uint8_t kind; } NshSample;
@@ -10,13 +11,27 @@ void macos_animation_apply(NshMacSurface *surface, uint32_t id, const NshSample 
     if (!layer) return;
     CATransform3D matrix = CATransform3DIdentity;
     float opacity = view.paint.opacity;
-    const CGFloat dx = (0.5 - layer.anchorPoint.x) * NSWidth(layer.bounds);
-    const CGFloat dy = (0.5 - layer.anchorPoint.y) * NSHeight(layer.bounds);
-    matrix = CATransform3DTranslate(matrix, dx, dy, 0);
-    for (size_t i = 0; i < count; ++i) {
-        const double n = samples[i].value;
-        switch (samples[i].kind) {
-            case 0: opacity = MIN(1, MAX(0, n)); break;
+    const NshTransform *spec=view.transformSpec.bytes;
+    const CGFloat w=NSWidth(layer.bounds), h=NSHeight(layer.bounds);
+    CGFloat dx=w/2,dy=h/2,dz=0;
+    if (spec && (spec->mask&16)) {
+        dx=spec->origin.xyz[0]*((spec->origin.percent&1) ? w/100 : 1);
+        dy=spec->origin.xyz[1]*((spec->origin.percent&2) ? h/100 : 1);
+        dz=spec->origin.xyz[2];
+    }
+    dx-=layer.anchorPoint.x*w;
+    dy-=layer.anchorPoint.y*h;
+    matrix = CATransform3DTranslate(matrix, dx, dy, dz);
+    size_t index=0;
+    if (count && samples[0].kind==0) {
+        opacity=MIN(1,MAX(0,samples[0].value));
+        ++index;
+    }
+    for (unsigned i=0;spec && i<spec->len;++i) {
+        const NshTransformStep *step=&spec->steps[i];
+        double n=step->value;
+        if (step->animated && index<count) n=samples[index++].value;
+        switch (step->kind) {
             case 1: matrix = CATransform3DTranslate(matrix, n, 0, 0); break;
             case 2: matrix = CATransform3DTranslate(matrix, 0, n, 0); break;
             case 3: matrix = CATransform3DRotate(matrix, n * M_PI / 180, 0, 0, 1); break;
@@ -25,7 +40,14 @@ void macos_animation_apply(NshMacSurface *surface, uint32_t id, const NshSample 
             case 6: matrix = CATransform3DScale(matrix, n, n, 1); break;
             case 7: matrix = CATransform3DScale(matrix, n, 1, 1); break;
             case 8: matrix = CATransform3DScale(matrix, 1, n, 1); break;
-            case 9: if (n != 0) matrix.m34 = -1 / n; break;
+            case 9: case 10: case 11: {
+                CATransform3D part=CATransform3DIdentity;
+                if (step->kind==9 && n!=0) part.m34=-1/n;
+                if (step->kind==10) part.m21=tan(n*M_PI/180);
+                if (step->kind==11) part.m12=tan(n*M_PI/180);
+                matrix=CATransform3DConcat(part,matrix);
+                break;
+            }
         }
     }
     if (extra) {
@@ -37,9 +59,18 @@ void macos_animation_apply(NshMacSurface *surface, uint32_t id, const NshSample 
     [CATransaction begin];
     [CATransaction setDisableActions:YES];
     layer.opacity = opacity;
-    layer.transform = CATransform3DTranslate(matrix, -dx, -dy, 0);
+    layer.transform = CATransform3DTranslate(matrix, -dx, -dy, -dz);
     if (view.shadows) place_shadows(view,NO);
     [CATransaction commit];
+}
+
+void macos_transform(NshMacSurface *surface,uint32_t id,const NshTransform *spec) {
+    NshHostView *view=surface->views[@(id)];
+    if (!view) return;
+    view.transformSpec=spec->len || spec->mask || spec->back ?
+        [NSData dataWithBytes:spec length:sizeof(*spec)] : nil;
+    view.layer.doubleSided=spec->back!=2;
+    macos_animation_apply(surface,id,NULL,0,NULL);
 }
 
 double macos_animation_read(NshMacSurface *surface, uint32_t id, uint8_t field) {

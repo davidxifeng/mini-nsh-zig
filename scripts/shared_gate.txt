@@ -80,6 +80,7 @@ core/core-reveal
 core/core-select-all
 core/core-templates
 core/module-url
+core/steps
 core/web-available
 core/web-evaluate
 core/web-load

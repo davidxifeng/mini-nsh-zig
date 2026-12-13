@@ -56,7 +56,7 @@ void qjs_rt_animation_reply(NshQjsRuntime *rt, uint32_t token, double value, boo
     JS_FreeValue(ctx, fn);
 }
 
-static void bind_animated_style(NshQjsRuntime *rt, uint32_t id, JSValue style) {
+static void bind_animated_style(NshQjsRuntime *rt, uint32_t id, JSValue style, const NshTransform *t) {
     JSContext *ctx = rt->ctx;
     bool bound = false;
     if (!JS_IsUndefined(rt->animated_views)) {
@@ -66,14 +66,11 @@ static void bind_animated_style(NshQjsRuntime *rt, uint32_t id, JSValue style) {
     }
     if (!bound) {
         if (!JS_IsObject(style)) return;
-        const char *keys[] = {"opacity", "transform", "translate"};
-        bool found = false;
-        for (int i=0; i<3 && !found; i++) {
-            JSValue v = JS_GetPropertyStr(ctx, style, keys[i]);
-            if (JS_IsException(v)) { report_callback_error(ctx, "animation style"); return; }
-            found = JS_IsObject(v);
-            JS_FreeValue(ctx, v);
-        }
+        JSValue opacity = JS_GetPropertyStr(ctx,style,"opacity");
+        if (JS_IsException(opacity)) { report_callback_error(ctx,"animation style"); return; }
+        bool found = JS_IsObject(opacity);
+        JS_FreeValue(ctx,opacity);
+        for (int i=0; i<t->len && !found; ++i) found = t->steps[i].animated;
         if (!found) return;
     }
     JSValue args[] = {JS_NewUint32(ctx, id), style, JS_NewBool(ctx, bound)};

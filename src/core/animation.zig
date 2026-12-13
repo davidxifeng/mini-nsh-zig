@@ -298,7 +298,7 @@ pub const Expr = struct {
 };
 
 pub const Channel = struct {
-    kind: enum(u8) { opacity, translateX, translateY, rotate, rotateX, rotateY, scale, scaleX, scaleY, perspective },
+    kind: @import("transform.zig").Kind,
     expr: Expr,
 };
 

@@ -1199,7 +1199,7 @@ pub const Plan = struct {
                     }
                 }
                 if (step == .expect_no_prop) {
-                    if (std.meta.stringToEnum(core.gesture.Field, check) != null or (eng.core.getNode(id).?.tag == .input and (std.mem.eql(u8, check, "masked") or std.mem.eql(u8, check, "value") or
+                    if (std.mem.eql(u8, check, "role") or std.meta.stringToEnum(core.gesture.Field, check) != null or (eng.core.getNode(id).?.tag == .input and (std.mem.eql(u8, check, "masked") or std.mem.eql(u8, check, "value") or
                         std.mem.eql(u8, check, "readonly") or std.mem.eql(u8, check, "maxLength") or std.mem.eql(u8, check, "submitBehavior") or std.mem.eql(u8, check, "selectedRange"))) or
                         std.mem.eql(u8, check, "selectableView") or std.mem.eql(u8, check, "delayLongPress") or std.mem.eql(u8, check, "refreshIndicator") or
                         (eng.core.getNode(id).?.image != null and (std.mem.eql(u8, check, "placeholder") or std.mem.eql(u8, check, "fadeDuration") or std.mem.eql(u8, check, "src"))))
@@ -1329,6 +1329,22 @@ pub const Plan = struct {
                         if (step == .expect_no_style) {
                             if (mode != .unspecified or args.next() != null) return error.StyleMismatch;
                         } else if (mode == .unspecified or !std.mem.eql(u8, args.next() orelse return error.InvalidStyleCheck, @tagName(mode)) or args.next() != null) return error.StyleMismatch;
+                        continue;
+                    }
+                    if (std.mem.eql(u8, name, "transform") or std.mem.eql(u8, name, "transformOrigin") or std.mem.eql(u8, name, "backfaceVisibility")) {
+                        const expected = std.mem.trim(u8, selector[sep + 1 ..][args.index..], " ");
+                        if ((expected.len == 0) != (step == .expect_no_style)) return error.InvalidStyleCheck;
+                        var buf: [1024]u8 = undefined;
+                        var out = std.Io.Writer.fixed(&buf);
+                        if (eng.core.getNode(node).?.last_transform) |t| {
+                            if (std.mem.eql(u8, name, "transform")) try t.print(&out) else if (std.mem.eql(u8, name, "transformOrigin")) {
+                                if (t.mask & core.transform.Spec.origin_bit != 0) try t.origin.print(&out);
+                            } else if (t.back != 0) try out.writeAll(if (t.back == 2) "hidden" else "visible");
+                        }
+                        if (!std.mem.eql(u8, expected, out.buffered())) {
+                            std.debug.print("[test] expected {s}, got '{s}'\n", .{ label, out.buffered() });
+                            return error.StyleMismatch;
+                        }
                         continue;
                     }
                     const animation = std.mem.startsWith(u8, name, "animation");
@@ -1944,7 +1960,7 @@ fn viewField(tree: *const core.Core, surface: *macos.MacosBackend, id: ops.NodeI
             .section_heading => "header",
             .combo, .combo_open => "combobox",
             .listbox, .listbox_busy => "listbox",
-            else => "none",
+            else => null,
         };
     }
     if (eq(u8, name, "accessibilityLiveRegion")) return switch (ax.live_region) {

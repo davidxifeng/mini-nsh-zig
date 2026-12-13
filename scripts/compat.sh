@@ -1062,6 +1062,11 @@ run_case tests/compat/Perf.tsx --fps --expect-text Stopped --press-id on --expec
   --expect-text "FPS 60 hz 60 dropped 1 memory true" --press-id off --monitor off --expect-text Stopped --expect-text "No sample" \
   --press-id on --monitor hidden --expect-text Measuring --expect-text "No sample" --press-id expand --monitor expanded \
   --monitor click --monitor collapsed --press-id off --monitor off
+run_case tests/compat/Transforms.tsx --expect-style "fixed transform translateX(5) scale(2)" \
+  --expect-style "fixed transformOrigin 0% 0% 0" --expect-style "fixed backfaceVisibility hidden" \
+  --expect-layer "fixed x 5" --expect-layer "fixed scaleY 2" --expect-style "mixed transformOrigin 0 0% 0" \
+  --expect-layer "mixed x 26" --expect-layer "mixed y 9" --press-id move --expect-layer "mixed x 40" \
+  --press-id resize --expect-layer "mixed x 80" --expect-layer "mixed y 9"
 run_case tests/compat/Keyframes.tsx --reduce-motion off --expect-frame-rate 24 \
   --expect-layer "bounce y -10" --advance-ms 250 --expect-layer "spin scaleX 0" \
   --expect-layer "ping opacity 1" --press-id resize --advance-ms 250 --expect-layer "spin scaleX -1" \

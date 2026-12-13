@@ -160,6 +160,7 @@ const macos_c = struct {
     extern fn macos_capture_exit(surface: *NshMacSurface, id: u32) void;
     extern fn macos_clear_exits(surface: *NshMacSurface) void;
     extern fn macos_appearance(surface: *NshMacSurface, id: u32, leaving: bool, scale: bool, amount: f64, done: bool) void;
+    extern fn macos_transform(surface: *NshMacSurface, id: u32, spec: *const core.transform.Spec) void;
     extern fn macos_animation_apply(surface: *NshMacSurface, id: u32, samples: [*]const core.animation.Sample, len: usize, extra: ?*const core.keyframes.Extra) void;
     extern fn macos_animation_read(surface: *NshMacSurface, id: u32, field: u8) f64;
     extern fn macos_perf_configure(surface: *NshMacSurface, enabled: bool, mode: u8) void;
@@ -546,6 +547,7 @@ pub const MacosBackend = struct {
                     },
                     .frame => |f| f.id,
                     .visual_style => |s| s.id,
+                    .transform => |s| s.id,
                     else => continue,
                 };
                 if (timeline.bindings.getPtr(id)) |binding| binding.dirty = true;
@@ -926,6 +928,7 @@ pub const MacosBackend = struct {
                         ins.portal_root,
                     ),
                     .remove => |rem| macos_c.macos_view_remove(self.surface, rem.id),
+                    .transform => |tr| macos_c.macos_transform(self.surface, tr.id, &tr.spec),
                     .keyframes => |v| {
                         const now = if (self.offscreen) self.engine_ptr.?.core.tasks.now() else core.trace.now();
                         timeline.setKeyframes(self.alloc, v.id, v.spec, now) catch |err|

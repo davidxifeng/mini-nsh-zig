@@ -559,8 +559,12 @@ declare module "nsh" {
     outlineStyle?: "solid" | "dashed" | "dotted" | "none";
     borderRadius?: number;
     opacity?: number | AnimatedNode;
-    translate?: [number | AnimatedNode, number | AnimatedNode];
-    transform?: Partial<Record<"translateX" | "translateY" | "scale" | "scaleX" | "scaleY" | "perspective" | "rotate" | "rotateX" | "rotateY", number | string | AnimatedNode>>[];
+    translate?: number | string | AnimatedNode | readonly [number | string | AnimatedNode, number | string | AnimatedNode];
+    rotate?: number | string | AnimatedNode;
+    scale?: number | string | AnimatedNode | readonly [number | AnimatedNode, number | AnimatedNode];
+    transform?: string | readonly Partial<Record<"translateX" | "translateY" | "scale" | "scaleX" | "scaleY" | "perspective" | "rotate" | "rotateZ" | "rotateX" | "rotateY" | "skewX" | "skewY", number | string | AnimatedNode>>[];
+    transformOrigin?: string | readonly [number | string, number | string, (number | string)?];
+    backfaceVisibility?: "visible" | "hidden";
     transitionMs?: number;
     animationName?: "none" | "spin" | "ping" | "pulse" | "bounce";
     animationDuration?:number | string;
@@ -1041,7 +1045,7 @@ declare module "nsh" {
   }
   export type AutoComplete = "off" | "username" | "password" | "current-password" | "new-password" | "one-time-code" | "sms-otp" | "email" | "tel" | "name" | "given-name" | "family-name" | "additional-name" | "nickname" | "organization" | "street-address" | "address-line1" | "address-line2" | "address-level1" | "address-level2" | "postal-code" | "country" | "cc-number" | "cc-exp" | "cc-csc" | "cc-name" | "url" | "birthdate-full";
   export type TextContentType = "none" | "username" | "password" | "newPassword" | "oneTimeCode" | "emailAddress" | "telephoneNumber" | "name" | "givenName" | "middleName" | "familyName" | "nickname" | "organizationName" | "fullStreetAddress" | "streetAddressLine1" | "streetAddressLine2" | "addressCity" | "addressState" | "postalCode" | "countryName" | "creditCardNumber" | "creditCardExpiration" | "creditCardSecurityCode" | "creditCardName" | "URL" | "birthdate";
-  export interface IOSInputProps { inputAccessoryViewID?: string; textContentType?: TextContentType }
+  export interface IOSInputProps { keyboardAppearance?: "default" | "dark" | "light"; inputAccessoryViewID?: string; textContentType?: TextContentType }
   export interface CaretEvent { bounds: Measurement["bounds"]; pageBounds: Measurement["bounds"] }
   export interface InputProps extends CommonProps<InputStyle, InputRef> {
     onKeyPress?: (event:{key:string})=>void;

@@ -466,6 +466,7 @@ pub const Style = struct {
     explicit_display: bool = false,
     direction: ?bool = null,
     rtl: bool = false,
+    transform: ?*const @import("transform.zig").Spec = null,
     logical: ?*const Logical = null,
     grid: ?*@import("grid.zig").Spec = null,
     justify_items: AlignItems = .auto,
@@ -608,6 +609,12 @@ pub const Style = struct {
             self.logical = decl;
         }
         errdefer if (self.logical) |decl| alloc.destroy(decl);
+        if (self.transform) |src| {
+            const decl = try alloc.create(@import("transform.zig").Spec);
+            decl.* = src.*;
+            self.transform = decl;
+        }
+        errdefer if (self.transform) |decl| alloc.destroy(decl);
         if (self.keyframes) |spec| {
             const decl = try alloc.create(@import("keyframes.zig").Spec);
             decl.* = spec.*;
@@ -623,6 +630,7 @@ pub const Style = struct {
         alloc.free(self.gradients);
         if (self.grid) |spec| spec.release();
         if (self.logical) |decl| alloc.destroy(decl);
+        if (self.transform) |decl| alloc.destroy(decl);
         if (self.keyframes) |spec| alloc.destroy(spec);
     }
 

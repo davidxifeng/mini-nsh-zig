@@ -346,6 +346,10 @@ export fn nsh_parse_shadows(src: [*]const u8, len: usize, out: [*]core.shadow.La
 
 const grid = @import("../core/grid.zig");
 
+export fn nsh_transform_arg(t: *core.transform.Spec, group: u8, key: [*:0]const u8, ptr: [*]const u8, len: usize, animated: bool) void {
+    t.parse(if (group < 4) @fromBackingInt(group) else .transform, std.mem.span(key), ptr[0..len], animated);
+}
+
 export fn nsh_grid_parse(input: *const grid.Input) ?*grid.Spec {
     return grid.Spec.init(std.heap.c_allocator, input) catch null;
 }
@@ -776,6 +780,7 @@ const NshJsStateStyle = extern struct {
 const NshJsStyle = extern struct {
     logical: ops.Logical,
     grid: ?*grid.Spec,
+    transform: core.transform.Spec,
     justify_items: u8,
     justify_self: u8,
     direction: u8,
@@ -1962,6 +1967,7 @@ pub const QuickJsRuntime = struct {
     fn decodeStyle(base: ops.Style, js_st: *const NshJsStyle) ops.Style {
         var style = base;
 
+        if (!js_st.transform.empty()) style.transform = &js_st.transform;
         if (js_st.grid) |spec| style.grid = spec;
         if (js_st.justify_items != 0) style.justify_items = @fromBackingInt(js_st.justify_items);
         if (js_st.justify_self != 0) style.justify_self = @fromBackingInt(js_st.justify_self);

@@ -58,6 +58,7 @@ const Node = struct {
     // active listbox option while the trigger owns keyboard focus).
     data_flags: u16 = 0,
     inline_style: ?ops.Style = null,
+    last_transform: ?*@import("transform.zig").Spec = null,
     // Dense nodes pay only for the slice. Rank the populated slots by
     // counting lower bits, including when a reactive style is cleared.
     state_mask: u16 = 0,
@@ -313,6 +314,7 @@ const Node = struct {
             ls.deinit(alloc);
             alloc.destroy(ls);
         }
+        if (self.last_transform) |spec| alloc.destroy(spec);
         if (self.inline_style) |style| style.freeLayers(alloc);
         alloc.free(self.label);
         alloc.free(self.text_runs);
@@ -816,7 +818,7 @@ pub const Core = struct {
             },
             .set_style => |st| {
                 var copy = st;
-                if (st.style.shadows.len != 0 or st.style.gradients.len != 0 or st.style.keyframes != null or st.style.logical != null or st.style.grid != null) {
+                if (st.style.shadows.len != 0 or st.style.gradients.len != 0 or st.style.keyframes != null or st.style.logical != null or st.style.transform != null or st.style.grid != null) {
                     try copy.style.copyLayers(self.alloc);
                     self.has_owned_ops = true;
                 }
@@ -3658,6 +3660,21 @@ pub const Core = struct {
             resolved_visual.transition_ms = 0;
             resolved_visual.transition = .{};
         }
+        if (node.style.transform != null or node.last_transform != null) {
+            const Spec = @import("transform.zig").Spec;
+            var spec = if (node.style.transform) |t| t.* else Spec{};
+            spec.resolve(new_frame.w, new_frame.h);
+            if (size_changed or node.last_transform == null or !std.meta.eql(node.last_transform.?.*, spec)) {
+                try items.append(self.alloc, .{ .transform = .{ .id = id, .spec = spec } });
+                if (spec.empty()) {
+                    if (node.last_transform) |old| self.alloc.destroy(old);
+                    node.last_transform = null;
+                } else {
+                    if (node.last_transform == null) node.last_transform = try self.alloc.create(Spec);
+                    node.last_transform.?.* = spec;
+                }
+            }
+        }
         if (node.animation_set or node.animation_dirty or node.style.keyframes != null or node.style.animation_preset != .none) {
             const spec = if (self.theme.reduce_motion) @import("keyframes.zig").Spec{} else node.style.animation();
             const play = spec.name != .none;
@@ -4189,6 +4206,7 @@ fn mergeInlineStyle(base: ops.Style, inl: ops.Style) ops.Style {
     out.keyframes = inl.keyframes;
     out.logical = inl.logical;
     out.grid = inl.grid;
+    out.transform = inl.transform;
     out.justify_items = inl.justify_items;
     out.justify_self = inl.justify_self;
     out.direction = inl.direction;

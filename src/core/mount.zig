@@ -72,6 +72,7 @@ pub const MountItem = union(enum) {
     hit_overflow: struct { id: ops.NodeId, rect: Rect },
     editor: ops.EditorUpdate,
     component: ops.ComponentUpdate,
+    transform: struct { id: ops.NodeId, spec: @import("transform.zig").Spec },
     keyframes: struct { id: ops.NodeId, spec: @import("keyframes.zig").Spec },
     video_fit: struct { id: ops.NodeId, fit: ops.ImageFit },
     create: struct { id: ops.NodeId, tag: ops.Tag },

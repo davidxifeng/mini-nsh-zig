@@ -2,6 +2,7 @@ pub const perf = @import("perf.zig");
 pub const assets = @import("assets.zig");
 pub const animation = @import("animation.zig");
 pub const keyframes = @import("keyframes.zig");
+pub const transform = @import("transform.zig");
 pub const transition = @import("transition.zig");
 pub const canvas_font = @import("canvas_font.zig");
 pub const svg_path = @import("svg_path.zig");

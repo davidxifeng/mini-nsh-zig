@@ -96,7 +96,7 @@ static NSDictionary<NSString *, Class> *componentClasses;
 @property (nonatomic, assign) BOOL listenDrop;
 @property (nonatomic, weak) NshHostView *dragTarget;
 @property (nonatomic, strong) NSDictionary *dragOffer;
-@property (nonatomic, strong) NSData *gestures;
+@property (nonatomic, strong) NSData *gestures, *transformSpec;
 @property (nonatomic, assign) uint16_t inputFlags;
 @property (nonatomic, assign) uint8_t keyEvents, keyCapture;
 @property (nonatomic, strong) NSData *capturedStrokes;

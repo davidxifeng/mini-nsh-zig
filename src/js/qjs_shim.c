@@ -977,6 +977,7 @@ static void *grid_style(JSContext *ctx, JSValue obj) {
     return result;
 }
 
+#include "qjs_transform.inc"
 extern bool nsh_parse_ratio(const char *,size_t,float *);
 extern bool nsh_parse_flex(const char *,size_t,float *,float *,uint8_t *,float *);
 static void parse_style_obj(JSContext* ctx, JSValue obj, NshJsStyle* st) {
@@ -1006,6 +1007,7 @@ static void parse_style_obj(JSContext* ctx, JSValue obj, NshJsStyle* st) {
                                              "start","end","self-start","self-end","normal",NULL};
     uint8_t option;
     st->grid = grid_style(ctx,obj);
+    transform_style(ctx,obj,&st->transform);
     style_enum(ctx,obj,"justifyItems",alignments,&st->justify_items);
     style_enum(ctx,obj,"justifySelf",alignments,&st->justify_self);
     if (style_enum(ctx,obj,"flexDirection",directions,&st->flex_direction)) st->has_flex_direction = 1;
@@ -1452,7 +1454,7 @@ extern bool nsh_snap_offsets(void*,uint32_t,const float*,size_t);
 extern bool nsh_scroll_vector(void*,uint32_t,uint8_t,const float*);
 extern bool nsh_scroll_config(void*,uint32_t,uint8_t,float,uint32_t);
 extern bool nsh_scroll_zoom(void*,uint32_t,uint8_t,float,float,float,bool);
-static void bind_animated_style(NshQjsRuntime *, uint32_t, JSValue);
+static void bind_animated_style(NshQjsRuntime *, uint32_t, JSValue, const NshTransform *);
 
 extern void nsh_list_content(void *, uint32_t, const NshJsStyle *, const char *, size_t);
 static void apply_style(JSContext *ctx, NshQjsRuntime *rt, uint32_t id, JSValue value, bool patch, bool content) {
@@ -1464,7 +1466,7 @@ static void apply_style(JSContext *ctx, NshQjsRuntime *rt, uint32_t id, JSValue 
     if (!JS_HasException(ctx)) {
         if (content) nsh_list_content(rt->userdata,id,&st,"",0);
         else {
-            bind_animated_style(rt,id,obj);
+            bind_animated_style(rt,id,obj,&st.transform);
             rt->cbs.set_style(rt->userdata,id,&st);
         }
     }

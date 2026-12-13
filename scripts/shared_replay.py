@@ -29,6 +29,11 @@ DROPDOWN = "nsh-base/src/popup.rs::dropdown presents an anchored desktop list an
 ACCESSORY = ("nsh-js/src/platform_modules.rs::nothing mounts no accessory on macOS, "
              "dom.rs::platform_props ignores ios. Check both ordinary input frames and native element kinds.")
 PLATFORM_ASSERTIONS = {
+    "core/steps": {
+        "prop id:field ios.keyboardAppearance dark": (
+            "prop id:field keyboardType default",
+            "nsh-js/src/dom.rs::platform_props skips iOS software-keyboard overrides on macOS"),
+    },
     "props/props-input-config": {
         "prop id:content-type ios.textContentType email": (
             "prop id:content-type autoComplete default", "iOS-only autofill overrides do not apply to AppKit"),
