@@ -1301,10 +1301,13 @@ run_case tests/compat/PlotHover.tsx --expect-prop 'graph role image' --focus-id 
   --view-event $'pie\tonMouseMove\t{"position":{"x":50,"y":50}}' --expect-text 'Index null' \
   --view-event $'pie\tonMouseMove\t{"position":{"x":55,"y":20}}' --expect-text 'Index 0' \
   --hover 'pie leave' --expect-text 'Index null'
-run_case tests/compat/PlotSeries.tsx --expect-drawing 'price moveTo 0 80' --expect-drawing 'price lineTo 50 80' \
+run_case tests/compat/PlotSeries.tsx --expect-frame 'parent:text:"High" 50 20 0 0' --expect-frame 'text:"High" -15 0 30 10' \
+  --expect-frame 'parent:text:"Stack 8" 60 20 0 0' --expect-absent zero --expect-frame 'parent:text:"two" 10 50 0 0' \
+  --expect-drawing 'below:parent:text:"one" moveTo 80 50' --expect-drawing 'below:parent:text:"one" lineTo 90 50' \
+  --expect-drawing 'price moveTo 0 80' --expect-drawing 'price lineTo 50 80' \
   --expect-drawing 'price strokeStyle #ff0000ff' --expect-drawing 'band lineTo 100 90' \
   --expect-drawing 'band fillStyle #123456ff' --expect-drawing 'stack rect 80 80 40 10' --expect-drawing 'across rect 0 0 25 20' \
-  --press-id resize --expect-drawing 'price lineTo 100 20' --press-id count --expect-text 'Reads 3' \
+  --press-id resize --expect-frame 'parent:text:"High" 100 20 0 0' --expect-drawing 'price lineTo 100 20' --press-id count --expect-text 'Reads 3' \
   --press-id grow --expect-drawing 'price lineTo 200 30' --press-id count --expect-text 'Reads 7'
 run_case tests/compat/CanvasPath.tsx --press-id query --expect-text 'Checks 12' \
   --expect-drawing 'panel fill path(moveTo 0 0, lineTo 100 0, lineTo 100 100, closePath)' \

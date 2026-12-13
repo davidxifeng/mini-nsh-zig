@@ -1604,6 +1604,11 @@ declare module "nsh/base/plot" {
     startAngle?:number; endAngle?:number; innerRadius?:number|`${number}%`;
     outerRadius?:number|`${number}%`; cornerRadius?:number;
   }
+  export interface PlotText {
+    x:number; y:number; text:string; align?:"left"|"center"|"right"; class?:string; style?:Style;
+  }
+  export interface PlotLabelProps extends MarkProps { texts:readonly PlotText[]; scale?:ValueScale; }
+  export function PlotLabel(props:PlotLabelProps):JSX.Element;
   export function Arc(props:ArcProps):JSX.Element;
   export type RowClass<D = any> = string | ((row:D,index:number)=>string | undefined);
   export interface PieProps<D = any> extends ArcProps {

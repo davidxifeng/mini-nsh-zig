@@ -429,3 +429,7 @@ Plot Pie and Arc use nsh-base/src/plot/pie.rs (Edges, Outline and Update) as the
 Plot follows nsh-base/src/plot/{mod,keys,pie}.rs. Sorted finite row positions are prepared lazily with an ordered fast path. Binary search preserves first-row ties and the uncompressed series gives each marker its own nearest sample. Pie hits use the destination ring immediately, skipping empty slices. ARIA steps follow data order, horizontal keys follow screen order and drag events leave the hover in place. The pointer, keyboard and accessibility callbacks share the current row. Only changing that row publishes an event. PlotHover.tsx exercises keyboard focus, reversed coordinates, ties, drag suppression, tooltip placement and hole hits. The first 84 actions of base-plot also ran on a reduced subject during development. Full case acceptance is separate.
 
 The replay driver's coordinate-free hover action dispatches an explicit mouse listener when present. AppKit still has to report tracking changes for styles, hints and controls. Mouse.tsx and both loaders of all 27 Mac scripts passed.
+
+### Plot text
+
+Bar, Pie and PlotLabel place ordinary text through zero-size flex anchors (plot/{bar,pie,label}.rs). Bars use direct row indices in the projected stack. Pie leaders run from rim to elbow to label and skip slices smaller than half a degree. PlotSeries.tsx checks the positions, leader paths and resize behavior in TSX and detached bytecode.

@@ -285,7 +285,7 @@ function barRect(s,mark,i) {
 }
 export function Bar(props) {
   const mark=add("bar",props,barData);
-  return canvas(mark,(ctx,m,s)=>{
+  const drawing=canvas(mark,(ctx,m,s)=>{
     const style=paintOf(mark),bg=paintStyle(props.backgroundClass,props.backgroundStyle);
     for (let i=0;i<m.values.length;i++) {
       const rect=barRect(s,mark,i);
@@ -296,6 +296,7 @@ export function Bar(props) {
       stroke(ctx,style,m.colors?.[i],"none");
     }
   });
+  return labels(mark,drawing,barLabels);
 }
 
 function radius(value,half) {
@@ -422,7 +423,7 @@ function radial(props,pie) {
   });
   const hovered=createAnimatedValue(-1);
   if (pie) effect(()=>hovered.set(p.hover()??-1));
-  return canvas(mark,(ctx,m,s)=>{
+  const drawing=canvas(mark,(ctx,m,s)=>{
     const style=paintOf(mark),r=ring(props,s),anim=moving(),poses=next().poses;
     for (const [i,to] of poses) {
       const from=anim?.previous.get(i)??to;
@@ -438,6 +439,7 @@ function radial(props,pie) {
       stroke(ctx,paint,m.colors?.[i],"none");
     }
   });
+  return pie?labels(mark,drawing,pieLabels):drawing;
 }
 function hoverAlpha(hovered,i,other) {
   const inputRange=i>1?[-1,0,i-1,i,i+1]:i===1?[-1,0,1,2]:[-1,0,1];
@@ -638,4 +640,86 @@ function installHover(p,root) {
     insert(outer,inner);
     insert(root,outer);
   }
+}
+
+function layer() {
+  const box=createView();
+  prop(box,"style",cover);
+  prop(box,"pointerEvents","none");
+  return box;
+}
+function anchoredText(v,cls,style) {
+  const box=createView(),text=createText(v.label);
+  prop(box,"style",{...anchor,left:v.x,top:v.y,width:0,height:0,flexDirection:"row",
+    justifyContent:v.justify??"center",alignItems:v.align??"center",
+    ...(v.opacity==null?{}:{opacity:v.opacity})});
+  if (cls) prop(text,"class",cls);
+  prop(text,"style",{flexShrink:0,...flattenStyle(style)});
+  insert(box,text);
+  return box;
+}
+function labels(mark,drawing,positions) {
+  const q=mark.props;
+  if (!("label" in q)) return drawing;
+  const box=layer();
+  insert(box,drawing);
+  const names=computed(()=>texts(mark.rows(),q.label));
+  each(box,()=>{
+    const s=mark.p.layout(),strings=names();
+    return s?.data.has(mark) && strings?positions(s,mark,strings):[];
+  },v=>v,v=>{
+    const pin=anchoredText(v,q.labelClass,q.labelStyle);
+    if (!v.rim) return pin;
+    const group=layer();
+    if (q.labelLineClass || q.labelLineStyle) {
+      const style=paintStyle(partClass(q.labelLineClass,mark.rows()[v.i],v.i),q.labelLineStyle);
+      insert(group,plotCanvas({style:cover,draw(ctx) {
+        ctx.beginPath();
+        ctx.moveTo(...v.rim);
+        ctx.lineTo(...v.elbow);
+        ctx.lineTo(v.x,v.y);
+        stroke(ctx,style);
+      }}));
+    }
+    insert(group,pin);
+    return group;
+  });
+  return box;
+}
+function barLabels(s,mark,names) {
+  const out=[],data=s.positions.get(mark);
+  const value=s.across?s.x:s[s.data.get(mark).axis];
+  for (let i=0;i<names.length;i++) {
+    const label=names[i];
+    if (!label || !barRect(s,mark,i)) continue;
+    const b=s.bands.center(i)-s.bands.width/2+s.groups.center(data.slot);
+    const v=value.tick(data.v[i]),base=value.tick(data.base[i]);
+    out.push(s.across?{i,label,x:v,y:b,justify:v>=base?"flex-start":"flex-end"}:
+      {i,label,x:b,y:v,align:v<=base?"flex-end":"flex-start"});
+  }
+  return out;
+}
+function pieLabels(s,mark,names) {
+  const out=[],r=ring(mark.props,s),gap=mark.props.labelGap??15;
+  for (const {start,end,i} of s.data.get(mark).slices) {
+    if (!names[i] || Math.abs(end-start)<Math.PI/360) continue;
+    const a=(start+end)/2,dx=Math.sin(a),dy=-Math.cos(a);
+    const d=r.outer+gap,at=t=>[r.x+t*dx,r.y+t*dy];
+    out.push({i,label:names[i],x:r.x+(dx>0?d:-d),y:r.y+d*dy,
+      justify:dx>0?"flex-start":"flex-end",rim:at(r.outer),elbow:at(d)});
+  }
+  return out;
+}
+export function PlotLabel(props) {
+  const p=plots(),box=layer();
+  each(box,()=>{
+    const s=p?.layout();
+    if (!s) return [];
+    const y=s[props.scale??"y"];
+    return props.texts.map(t=>({x:s.x.tick(t.x),y:y.tick(t.y),label:t.text,align:"flex-start",
+      justify:t.align==="right"?"flex-end":t.align==="center"?"center":"flex-start",
+      cls:[props.class,t.class].filter(Boolean).join(" "),style:[props.style,t.style]}))
+      .filter(v=>Number.isFinite(v.x) && Number.isFinite(v.y));
+  },v=>v,v=>anchoredText(v,v.cls,v.style));
+  return box;
 }
