@@ -248,6 +248,9 @@ export class RichEditorSession {
       if (e.node && !e.node.content) this.atomTypes.set(e.name,e.node);
     }
     this.rules = this.plugins.flatMap(p => p.options?.rules ?? []).map(r=>({...r,pattern:new RegExp(r.pattern)}));
+    this.searchOptions = this.plugins.find(p=>p.key === "search")?.options;
+    if (this.searchOptions)
+      this.searchState = richSearchState(this.searchOptions.initialQuery,this.searchOptions.initialRange);
     this.trailing = this.plugins.some(p=>p.key === "starterKit");
     for (const p of this.plugins)
       for (const binding of Object.values(p.options?.bindings ?? {})) this.validateCommand(binding);
@@ -327,6 +330,10 @@ export class RichEditorSession {
     }
     return null;
   }
+  getSearchState() {
+    return this.searchState ? richSearchState(this.searchState.query,this.searchState.range) : null;
+  }
+  getMatchHighlights() { return richMatches(this).map(({from,to}) => ({from,to})); }
   setContent(content,format) {
     this.run({type:"setContent",content,format});
   }
@@ -544,7 +551,13 @@ export class RichEditorSession {
     const {from,to,empty} = cmd.range ?? this.selection;
     let doc = this._doc, selection = this.selection, stored;
     let pop, push, prepared;
-    if (type === "document") {
+    if (type === "searchState") {
+      if (!this.searchOptions) return false;
+      cmd = {...cmd,searchState:richSearchState(cmd.query,cmd.range)};
+      stored = this.storedMarks;
+    } else if (type === "searchFind" || type === "searchReplace") {
+      return richSearchCommand(this,cmd,commit);
+    } else if (type === "document") {
       doc = cmd.doc;
       selection = cmd.selection ?? selection;
     } else if (type === "first") {
@@ -764,9 +777,9 @@ export class RichEditorSession {
     }
     const changed = doc !== this._doc;
     const moved = selection.kind !== this.selection.kind || selection.anchor !== this.selection.anchor || selection.head !== this.selection.head;
-    if (!changed && !moved && !stored && !this.storedMarks) return true;
+    if (!changed && !moved && !stored && !this.storedMarks && !cmd.searchState) return true;
     const tr = {doc,selection,docChanged:changed,steps:cmd.steps,meta:cmd.meta,origin:cmd.origin ?? (cmd.typing ? "user" : type === "undo" || type === "redo" ? type : "api")};
-    const entry = {tr,prepared,moved,stored,pop,push,revision:this.revision};
+    const entry = {tr,prepared,moved,stored,pop,push,searchState:cmd.searchState,revision:this.revision};
     if (this.dispatcher && !cmd.bypass) {
       this.pending ??= new Map();
       this.nextId = (this.nextId ?? 0)+1;
@@ -777,7 +790,7 @@ export class RichEditorSession {
     }
     return this.commit(entry);
   }
-  commit({tr,prepared,moved,stored,pop,push}) {
+  commit({tr,prepared,moved,stored,pop,push,searchState}) {
     const {doc,selection,docChanged:changed} = tr;
     if (this.disposed || this.plugins.some(p => p.filter?.(tr) === false)) return false;
     if (changed) {
@@ -791,10 +804,13 @@ export class RichEditorSession {
       this._doc = doc;
       this.index = prepared ?? richIndex(doc,this);
     }
+    if (searchState) this.searchState = searchState;
+    if (changed || searchState) this.searchCache = null;
     this.selection = selection;
     this.storedMarks = stored;
     tr.revision = ++this.revision;
     this.emit("transaction",tr);
+    if (searchState || (moved && !changed && this.searchState?.query.search)) this.emit("decorations");
     if (changed) this.emit("change",tr);
     if (moved) this.emit("selectionChange",tr);
     if (this.listeners.get("revision")?.size)
@@ -851,6 +867,12 @@ function richViewDecorations(session,buffer,styles,viewSizes) {
         out.push({range:range(at,end),style,fontSize:style.fontSize,fontFamily:style.fontFamily});
       at = end;
     }
+  }
+  for (const hit of richMatches(session)) {
+    const active = hit.from === session.selection.from && hit.to === session.selection.to;
+    const cls = active ? session.searchOptions.activeMatchClass : session.searchOptions.matchClass;
+    const at = hit.row.offset+hit.from-hit.row.from;
+    out.push({range:range(at,at+hit.to-hit.from),class:cls ?? (active ? "bg-amber-400/70" : "bg-amber-400/30")});
   }
   for (const decorations of session.decorations.values()) for (const d of decorations) {
     if (d.kind !== "inline") continue;

@@ -1847,6 +1847,23 @@ declare module "nsh/base" {
   export function textblockRule(pattern:string,name:string,attrs?:Record<string,unknown>): RichInputRule;
   export function typographyRules(): RichInputRule[];
   export function markdownRules(): RichInputRule[];
+  export interface RichRange {from:number;to:number}
+  export interface RichSearchQuery {
+    search:string; caseSensitive?:boolean; regexp?:boolean; wholeWord?:boolean; literal?:boolean; replace?:string;
+  }
+  export interface RichSearchOptions {
+    initialQuery?:RichSearchQuery; initialRange?:RichRange; matchClass?:string; activeMatchClass?:string;
+  }
+  export function search(options?:RichSearchOptions): RichEditorPlugin;
+  export function setSearchState(query:RichSearchQuery,range?:RichRange): RichCommand;
+  export function findNext(): RichCommand;
+  export function findNextNoWrap(): RichCommand;
+  export function findPrev(): RichCommand;
+  export function findPrevNoWrap(): RichCommand;
+  export function replaceNext(): RichCommand;
+  export function replaceNextNoWrap(): RichCommand;
+  export function replaceCurrent(): RichCommand;
+  export function replaceAll(): RichCommand;
   export type RichFormat = "markdown" | "text" | "html" | "json";
   export type RichContent = string | RichNodeJSON | RichNodeJSON[];
   export interface RichSchemaSpec {
@@ -1912,6 +1929,8 @@ declare module "nsh/base" {
     getText(): string;
     getHTML(): string;
     getMarkdown(): string;
+    getSearchState(): {query: Required<RichSearchQuery>;range:RichRange|null} | null;
+    getMatchHighlights(): RichRange[];
     setContent(content:RichContent,format?:RichFormat): void;
     nodeAt(pos:number): RichNodeJSON | null;
     resolve(pos:number): {pos:number;parent:string;index:number;parentOffset:number;start:number;end:number;depth:number;marks:NonNullable<RichNodeJSON["marks"]>};
