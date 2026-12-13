@@ -1311,6 +1311,9 @@ run_case tests/compat/ScrollContent.tsx --viewport 390x480 --expect-frame 'inner
   --expect-frame 'inner2 8 8 374 20' --expect-frame 'center 8 40 374 20' --press-id toggle \
   --expect-frame 'inner2 16 16 358 20' --expect-frame 'center 4 4 382 20' --expect-frame 'tail 4 30 382 150' \
   --press-id end --expect-text '84/184' --press-id toggle --expect-no-id tail --expect-frame 'center 8 40 374 20'
+run_case tests/compat/NavStack.tsx --viewport 900x400 --expect-text 'home:0=0' --press-id count --press-id push --press-id push \
+  --expect-text 'copy:2=0' --press-id count --press-id pop --expect-text 'copy:1=0' \
+  --press-id root --expect-text 'home:0=1' --expect-text 'Changed home'
 run_case tests/compat/Scrollbar.tsx --viewport 320x240 --expect-text initial --expect-frame 'bar 0 90 200 10' \
   --touch 'start 100 95' --expect-text 'x=150' --touch 'move 160 95' --touch end --expect-text 'x=300' \
   --expect-layer 'strip offsetX 300'

@@ -30,13 +30,13 @@ LINKED += ("macos/mod-standard-system",)
 LINKED += ("macos/mod-standard-files",)
 LINKED += ("desktop/link-hover",)
 LINKED += ("desktop/scrollbar-hover",)
+LINKED += ("macos/base-split-view-widths",)
 LOADERS = ("tsx", "bytecode")
 ASSERTIONS = ("expect", "absent", "frame", "prop", "noprop", "style", "nostyle", "log")
 
 # Pin first diagnostics independently of the checker. Unsupported modules
 # stop the resolver before it can enumerate any exports from that module.
 BLOCKERS = {
-    "macos/base-split-view-widths": ("nsh/base", ("NavPage", "NavStack", "SplitView", "createNavStack")),
     "macos/base-dock": ("nsh/base", ("DockArea",)),
     "macos/web-send-input": ("nsh", ("WebView",)),
 }
@@ -110,10 +110,11 @@ def translate(step):
         return "--press", value[5:]
     if op == "style" and re.fullmatch(r'label:"[^"]+" \S+ .+', value):
         return "--expect-style", value
-    if op in ("prop", "style") and re.fullmatch(r"id:\S+ \S+ .+", value):
-        return "--expect-" + op, value[3:]
     if op in ("noprop", "nostyle") and re.fullmatch(r"id:\S+ \S+", value):
         return "--expect-no-" + op[2:], value[3:]
+    target = re.fullmatch(r"((?:parent:)*)id:(\S+ .+)", value)
+    if target and op in ("frame", "prop", "style"):
+        return "--expect-" + op, target[1] + target[2]
     if op == "frame" and value:
         return "--expect-frame", value
     if op == "touch" and (value == "end" or re.fullmatch(r"start (?:text|id):\S+ -?\d+ -?\d+", value)):

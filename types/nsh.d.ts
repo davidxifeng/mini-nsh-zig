@@ -1527,6 +1527,35 @@ declare module "nsh/base" {
   interface ControlProps extends Omit<ViewProps, "children"> {
     children?: JSX.Element | string | readonly (JSX.Element | string)[];
   }
+  export interface NavStackState<R> {
+    routes(): readonly R[];
+    push(route:R):void;
+    pop(count?:number):void;
+    popToRoot():void;
+    replace(route:R):void;
+    setRoutes(routes:R[]):void;
+    remove(route:R):void;
+  }
+  export function createNavStack<R>(routes:R[]):NavStackState<R>;
+  export interface NavStackChangeEvent<R> { routes: readonly R[] }
+  export interface NavStackProps<R> extends Omit<ControlProps,"onChange" | "children"> {
+    state: NavStackState<R>;
+    children: (route:R,index:()=>number) => JSX.Element;
+    onChange?: (event:NavStackChangeEvent<R>) => void;
+  }
+  export function NavStack<R>(props:NavStackProps<R>): JSX.Element;
+  export interface NavPageProps extends ControlProps {
+    title?: string; header?: JSX.Element; children?: JSX.Element;
+  }
+  export function NavPage(props:NavPageProps): JSX.Element;
+  export type SplitColumnWidth = number | { min?: number; ideal?: number; max?: number };
+  export type ColumnVisibility = "automatic" | "all" | "doubleColumn" | "detailOnly";
+  export interface SplitViewProps extends ControlProps {
+    sidebar: JSX.Element; content?: JSX.Element; detail: JSX.Element;
+    sidebarWidth?: SplitColumnWidth; contentWidth?: SplitColumnWidth;
+    columnVisibility?: ColumnVisibility;
+  }
+  export function SplitView(props:SplitViewProps): JSX.Element;
   export interface ScrollbarMotion {
     idle?: number; enter?: number; exit?: number;
     entrance?: "fade" | "slideAndFade";

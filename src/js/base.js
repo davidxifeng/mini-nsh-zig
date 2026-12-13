@@ -1,7 +1,7 @@
 // Behavior lives here. Applications supply labels, colors and dimensions.
 // Bind only host properties a control actually uses. Never spread children
 // into the view or read their getters twice.
-import { ROOT_ID, createView, createText, effect, context, signal, cleanup, batch, keymap, createAnimatedValue, reduceMotion } from "nsh";
+import { computed, untracked, windowSize, ROOT_ID, createView, createText, effect, context, signal, cleanup, batch, keymap, createAnimatedValue, reduceMotion } from "nsh";
 import { bindProp, element, prop, insert, slider, each, cond, popup, popupInfo, menuMove, menuTypeahead, resizePanels, splitter, showAlert } from "nsh:rt";
 
 function forward(node, props, key) {
@@ -1268,4 +1268,97 @@ export function Scrollbar(props) {
   prop(node,"onTouchEnd",finish);
   prop(node,"onTouchCancel",finish);
   return node;
+}
+
+// Navigation keeps a distinct identity for every push, even for equal routes.
+const navEntries = new WeakMap();
+export function createNavStack(routes) {
+  if (!Array.isArray(routes)) throw TypeError("createNavStack expects an array");
+  let next = 0;
+  const fresh = route => ({key:++next,route});
+  const entries = signal(routes.map(fresh));
+  const state = {
+    routes:computed(() => entries().map(item => item.route)),
+    push(route) { entries.update(items => items.concat(fresh(route))); },
+    pop(count=1) {
+      const n = Math.trunc(Math.max(0,Number(count)) || 0);
+      entries.update(items => items.length <= 1 || !n ? items : items.slice(0,Math.max(1,items.length-n)));
+    },
+    popToRoot() { state.pop(Infinity); },
+    replace(route) { entries.update(items => items.slice(0,-1).concat(fresh(route))); },
+    remove(route) {
+      const items = untracked(entries);
+      const index = items.findLastIndex(item => item.route === route);
+      if (index >= 0) entries.set(items.slice(0,index).concat(items.slice(index+1)));
+    },
+    setRoutes(routes) {
+      const pool = new Map();
+      for (const item of untracked(entries)) {
+        let matches = pool.get(item.route);
+        if (!matches) pool.set(item.route,matches = []);
+        matches.push(item);
+      }
+      entries.set(routes.map(route => pool.get(route)?.shift() ?? fresh(route)));
+    }
+  };
+  navEntries.set(state,entries);
+  return state;
+}
+
+export function NavStack(props) {
+  const node = root(props,null,() => ({flex:1,...props.style}));
+  const entries = () => navEntries.get(props.state)();
+  each(node,entries,item => item.key,(item,index) => {
+    const page = createView();
+    bindProp(page,"style",() => ({flex:1,display:index() === entries().length-1 ? "flex" : "none"}));
+    content(page,props.children(item().route,index));
+    return page;
+  },true);
+  if ("onChange" in props) {
+    let mounted = false;
+    effect(() => {
+      const routes = props.state.routes();
+      if (mounted) untracked(() => props.onChange?.({routes}));
+      mounted = true;
+    });
+  }
+  return node;
+}
+
+export function NavPage(props) {
+  const node = root(props,null,() => ({flex:1,...props.style}));
+  if ("header" in props) content(node,props.header);
+  content(node,props.children);
+  return node;
+}
+
+function columnWidth(width,fallback) {
+  const valid = n => Number.isFinite(n) && n > 0;
+  const max = valid(width?.max) ? width.max : Infinity;
+  const min = Math.min(max,valid(width?.min) ? width.min : 0);
+  const ideal = typeof width === "number" ? width : width?.ideal;
+  const size = Math.min(max,Math.max(min,valid(ideal) ? ideal : fallback));
+  return {size,min:min || Math.min(size,100),max};
+}
+
+export function SplitView(props) {
+  const compact = () => windowSize().width < 600;
+  const columns = "content" in props ? ["sidebar","content","detail"] : ["sidebar","detail"];
+  const first = () => props.columnVisibility === "detailOnly" ? "detail" :
+    props.columnVisibility === "doubleColumn" && columns.length === 3 ? "content" : "sidebar";
+  const group = Object.getOwnPropertyDescriptors(props);
+  group.children = {get() {
+    return columns.map(key => {
+      const bounds = computed(() => key === "detail" || compact() ? {} :
+        columnWidth(props[key+"Width"],key === "sidebar" ? 200 : 320));
+      return ResizablePanel({
+        get visible() { return compact() ? first() === key : columns.indexOf(key) >= columns.indexOf(first()); },
+        get size() { return bounds().size; },
+        get minSize() { return bounds().min; },
+        get maxSize() { return bounds().max; },
+        get children() { return props[key]; }
+      });
+    });
+  }};
+  return ResizablePanelGroup(Object.defineProperties({},group));
 }

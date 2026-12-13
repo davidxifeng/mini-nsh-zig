@@ -1,6 +1,5 @@
 // Command and Select share a folded index. The narrowing cache contains
 // data only. Row signals and custom renderers belong to mounted cells.
-import { computed, untracked } from "nsh";
 import { list as optionList, observeList, bindTypeahead } from "nsh:rt";
 
 function optionIndex(items, command) {
