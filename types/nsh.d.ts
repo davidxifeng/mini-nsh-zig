@@ -1190,6 +1190,14 @@ declare module "nsh" {
     fit?: "contain" | "cover" | "fill";
   }
   export interface OverlayProps extends CommonProps<ViewStyle, OverlayRef> {
+    anchor?: NodeRef | Point | Measurement["bounds"];
+    placement?: "top" | "bottom" | "left" | "right";
+    align?: "start" | "center" | "end";
+    offset?: number;
+    margin?: number;
+    onPosition?: (event: {placement: "top" | "bottom" | "left" | "right"; bounds: Measurement["bounds"]; available: Size}) => void;
+    onPressOutside?: () => void;
+    onCancel?: () => void;
     children?: JSX.Element;
   }
   export interface IfProps<T = unknown> {

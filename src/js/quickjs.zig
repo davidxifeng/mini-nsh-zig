@@ -1425,7 +1425,7 @@ pub const QuickJsRuntime = struct {
         return fromPtr(userdata).core.menuMove(group, current, action, hover);
     }
 
-    export fn nsh_popup(userdata: ?*anyopaque, id: u32, trigger: u32, anchor: u32, side: u8, alignment: u8, offset: f32, margin: f32, cover: bool, point: ?*const [2]f32) void {
+    export fn nsh_popup(userdata: ?*anyopaque, id: u32, trigger: u32, anchor: u32, side: u8, alignment: u8, offset: f32, margin: f32, cover: bool, point: ?*const [4]f32) void {
         const cfg: core.popup.Config = .{
             .id = id,
             .trigger = trigger,

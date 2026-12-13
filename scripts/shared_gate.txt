@@ -71,6 +71,7 @@ core/core-list-initial-end
 core/core-list-position
 core/core-motion
 core/core-offscreen-canvas
+core/core-overlay
 core/core-primitives
 core/core-reactive
 core/core-ref

@@ -1411,6 +1411,7 @@ void macos_view_create(NshMacSurface* surface, uint32_t node_id, uint8_t tag) {
     } else if (tag == 4) {
         v.imageFit = 0;
     } else if (tag == 5) {
+        surface->popupCount++;
         v.layer.zPosition = 1000.0;
     }
 
@@ -1472,8 +1473,8 @@ static void insert_host(NshMacSurface* surface, uint32_t parent_id, NshHostView 
         ? (NSView*)root
         : container;
 
-    if (child.tagKind == 10) {
-        child.popupOwner = parent;
+    if (child.tagKind == 10 || child.tagKind == 5) {
+        if (child.tagKind == 10) child.popupOwner = parent;
         if (!surface->offscreen && root.window) child.returnFocus = responder_view(root.window);
         targetParent = root.activeDialog ?: root;
         // A scroll without an app listener may have moved entirely on
@@ -1566,7 +1567,7 @@ void macos_view_delete(NshMacSurface* surface, uint32_t node_id) {
         v.inputArea.delegate = nil;
         v.editor.host = nil;
         v.richView.host = nil;
-        if (v.tagKind == 10) surface->popupCount--;
+        if (v.tagKind == 10 || v.tagKind == 5) surface->popupCount--;
         if (v.gestures) surface->gestureCount--;
         if (v.listenTouch || v.listenHint) surface->touchListeners--;
         if (v.listenMouse) {

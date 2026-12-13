@@ -1476,7 +1476,7 @@ pub const Core = struct {
                         if (onode.choice == .menu and self.popups.contains(onode.id)) continue;
                         const viewport = self.viewportOf(onode);
                         var ost = onode.style;
-                        if (onode.tag != .popup) {
+                        if (!self.popups.contains(onode.id)) {
                             if (ost.width == .auto or ost.width == .percent) ost.width = .{ .px = viewport.w };
                             if (ost.height == .auto or ost.height == .percent) ost.height = .{ .px = viewport.h };
                         } else {
@@ -1698,7 +1698,9 @@ pub const Core = struct {
             const id = entry.config.id;
             const node = self.getNode(id) orelse continue;
             var frame: [6]f32 = undefined;
-            const hidden = node.parent == null or !self.measureFrame(entry.config.anchor, &frame);
+            const fixed = entry.config.point != null and entry.config.anchor == 0;
+            const hidden = node.parent == null or (!fixed and (!self.measureFrame(entry.config.anchor, &frame) or
+                self.windowRoot(self.getNode(entry.config.anchor).?) != self.windowRoot(node)));
             if (hidden != entry.hidden) {
                 entry.hidden = hidden;
                 try items.append(self.alloc, .{ .hidden = .{ .id = id, .hidden = hidden } });
@@ -1708,14 +1710,14 @@ pub const Core = struct {
                 continue;
             }
             const anchor: mount.Rect = if (entry.config.point) |at|
-                .{ .x = at[0], .y = at[1] }
+                .{ .x = at[0], .y = at[1], .w = at[2], .h = at[3] }
             else
                 .{ .x = frame[4], .y = frame[5], .w = frame[2], .h = frame[3] };
             const viewport = self.viewportOf(node);
             const menu_layout = node.choice == .menu and self.layoutMenu(node, entry, anchor, viewport, &mctx, tree_layout);
             if (menu_layout) layout_ran = true;
             const rect = self.taffy.getLayout(node.taffy_id);
-            var result = popup.place(entry.config, anchor, .{ .w = rect.w, .h = rect.h }, viewport, false);
+            var result = popup.place(entry.config, anchor, .{ .w = rect.w, .h = rect.h }, viewport, node.style.rtl);
             if (entry.config.cover) {
                 // Keep the opening alignment stable as the user scrolls or
                 // filters the menu. The selected row is a mounted child.
@@ -2292,7 +2294,7 @@ pub const Core = struct {
                     if (n.tag == .list) self.list_cells_dirty = true;
                     if (n.scroll_config) |config| config.cancel(&self.tasks);
                     _ = self.scroll_motions.swapRemove(del.id);
-                    if (n.tag == .popup) _ = self.popups.orderedRemove(del.id);
+                    if (n.tag == .popup or n.tag == .overlay) _ = self.popups.orderedRemove(del.id);
                     n.deinit(self.alloc);
                     self.slots.items[del.id] = null;
                     if (parent_id_opt) |pid| {
@@ -2477,8 +2479,16 @@ pub const Core = struct {
             },
             .popup => |config| {
                 const node = self.getNode(config.id) orelse return;
-                if (node.tag != .popup) return;
+                if (node.tag != .popup and node.tag != .overlay) return;
+                if (node.tag == .overlay and config.anchor == 0 and config.point == null) {
+                    if (self.popups.fetchOrderedRemove(config.id)) |old| {
+                        if (old.value.hidden) try items.append(self.alloc, .{ .hidden = .{ .id = config.id, .hidden = false } });
+                        self.layout_dirty = true;
+                    }
+                    return;
+                }
                 const slot = try self.popups.getOrPut(self.alloc, config.id);
+                if (!slot.found_existing) self.layout_dirty = true;
                 if (slot.found_existing) slot.value_ptr.config = config else slot.value_ptr.* = .{ .config = config };
             },
             .splitter => |handle| try self.splitter_updates.append(self.alloc, handle),
@@ -3495,7 +3505,7 @@ pub const Core = struct {
         force_no_transition: bool,
     ) !void {
         const node = self.getNodeMut(id) orelse return;
-        if (node.tag == .popup and origin_override == null) return;
+        if (origin_override == null and (node.tag == .popup or (node.tag == .overlay and self.popups.contains(id)))) return;
         if (self.choices_dirty and node.choice != .none) {
             if (node.choice.isGroup()) try self.linkMembers(node, items);
             if (node.choice.isMember() and !node.choice_seen) node.setLinks(.{ .entry = @intFromBool(!node.interaction.disabled) });

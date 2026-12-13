@@ -48,6 +48,7 @@ pub fn compileLocated(alloc: std.mem.Allocator, src: []const u8, offset: *usize,
     var out: std.ArrayList(u8) = .empty;
     errdefer out.deinit(alloc);
     try out.appendSlice(alloc, "import * as __rt from \"nsh:rt\";\n");
+    if (p.has_overlay) try out.appendSlice(alloc, @embedFile("overlay.js"));
     if (p.has_tooltips) try out.appendSlice(alloc, "import { __tooltip as __nsh_tooltip } from \"nsh/base\";\n");
     if (p.themed_scroll) try out.appendSlice(alloc, "import \"nsh/base\";\n");
     if (p.has_class_lists) try out.appendSlice(alloc, @embedFile("../js/classes.js"));
@@ -136,6 +137,7 @@ const Parser = struct {
     templates: std.array_hash_map.String(void) = .empty,
     has_viewability: bool = false,
     has_refs: bool = false,
+    has_overlay: bool = false,
     has_tooltips: bool = false,
     themed_scroll: bool = false,
     has_class_lists: bool = false,
@@ -1446,7 +1448,13 @@ const Parser = struct {
                     }
                 }
             }
-            if (has_spread) {
+            if (std.mem.eql(u8, prim, "overlay")) {
+                self.has_overlay = true;
+                self.has_class_lists = true;
+                try out.print(self.alloc, "  __nsh_overlay(_el{d}, __nsh_classProps(", .{id});
+                try self.emitProps(out, attrs.items, &.{}, has_spread, true);
+                try out.appendSlice(self.alloc, "));\n");
+            } else if (has_spread) {
                 if (styled) try out.print(self.alloc, "  const _el{d} = ", .{target_id.?});
                 self.has_class_lists = true;
                 try out.print(self.alloc, "  __rt.spread(_el{d}, __nsh_classProps(", .{id});

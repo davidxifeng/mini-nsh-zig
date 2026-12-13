@@ -2585,13 +2585,19 @@ static JSValue js_popup(JSContext *ctx, JSValue self, int argc, JSValue *argv) {
         JS_ToUint32(ctx,&anchor,argv[2]) || JS_ToUint32(ctx,&side,argv[3]) ||
         JS_ToUint32(ctx,&align,argv[4]) || JS_ToFloat64(ctx,&gap,argv[5]) ||
         JS_ToFloat64(ctx,&margin,argv[6])) return JS_EXCEPTION;
-    float point[2], *at = NULL;
+    float point[4] = {0}, *at = NULL;
     if (argc >= 10 && JS_IsNumber(argv[8]) && JS_IsNumber(argv[9])) {
         double x, y;
         if (JS_ToFloat64(ctx,&x,argv[8]) || JS_ToFloat64(ctx,&y,argv[9])) return JS_EXCEPTION;
         point[0] = x;
         point[1] = y;
-        if (isfinite(point[0]) && isfinite(point[1])) at = point;
+        if (argc >= 12 && JS_IsNumber(argv[10]) && JS_IsNumber(argv[11])) {
+            double w,h;
+            if (JS_ToFloat64(ctx,&w,argv[10]) || JS_ToFloat64(ctx,&h,argv[11])) return JS_EXCEPTION;
+            point[2] = w;
+            point[3] = h;
+        }
+        if (isfinite(point[0]) && isfinite(point[1]) && isfinite(point[2]) && isfinite(point[3])) at = point;
     }
     nsh_popup(get_rt(ctx)->userdata,id,trigger,anchor,side,align,gap,margin,argc > 7 && JS_ToBool(ctx,argv[7]),at);
     return JS_UNDEFINED;

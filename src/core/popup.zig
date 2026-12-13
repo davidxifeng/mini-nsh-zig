@@ -17,7 +17,7 @@ pub const Config = struct {
     margin: f32 = 0,
     cover: bool = false,
     // Pointer-opened context menus stay at the original viewport point.
-    point: ?[2]f32 = null,
+    point: ?[4]f32 = null,
 };
 pub const Placement = struct { x: f32, y: f32, side: Side, available: Size };
 pub const State = struct {

@@ -157,14 +157,14 @@ static uint32_t outside_popup(NshMacSurface *s, NshHostView *content, NshHostVie
     for (NSView *v in root.subviews.reverseObjectEnumerator) {
         if (![v isKindOfClass:NshHostView.class]) continue;
         NshHostView *popup = (NshHostView *)v;
-        if (popup.tagKind != 10 || popup.hidden || popup.pointerEvents == 2) continue;
+        if ((popup.tagKind != 10 && popup.tagKind != 5) || popup.hidden || popup.pointerEvents == 2) continue;
         // Cascading menus are sibling portals in AppKit. A press anywhere
         // inside the chain belongs to that menu. Dismiss only at its root.
         while (popup.popupOwner.tagKind == 10) {
             if ([hit isDescendantOf:popup]) return 0;
             popup = popup.popupOwner;
         }
-        if ([hit isDescendantOf:popup] || [hit isDescendantOf:popup.popupOwner]) return 0;
+        if ([hit isDescendantOf:popup] || (popup.popupOwner && [hit isDescendantOf:popup.popupOwner])) return 0;
         return popup.nodeId;
     }
     return 0;
