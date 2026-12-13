@@ -73,6 +73,7 @@ static NSDictionary<NSString *, Class> *componentClasses;
 @property (nonatomic, strong) NshContentLayerDelegate* imageLayerDelegate;
 
 @property (nonatomic, assign) BOOL listenPress;
+@property (nonatomic) NSEdgeInsets hitSlop;
 @property (nonatomic, assign) uint8_t listenMouse;
 @property (nonatomic, assign) BOOL listenTouch, listenHint, listenContext;
 @property (nonatomic, assign) uint8_t splitterAxis;
@@ -668,6 +669,20 @@ static NSDictionary *alert_json(const uint8_t *bytes, size_t len);
 - (NSView*)hitTest:(NSPoint)point {
     if (self.tagKind == 10 && self.pointerEvents == 2) return nil;
     NSView *hit = [super hitTest:point];
+    // Insets affect this view only. Parent clipping, child order, disabled
+    // controls and pointer-event inheritance still apply.
+    if (!hit && !self.hidden && !self.disabled && self.alphaValue > 0 && self.listenPress) {
+        NSEdgeInsets edges = self.hitSlop;
+        if (edges.top || edges.right || edges.bottom || edges.left) {
+            NSPoint p = [self convertPoint:point fromView:self.superview];
+            NSRect box = self.bounds;
+            box.origin.x -= edges.left;
+            box.origin.y -= edges.top;
+            box.size.width += edges.left + edges.right;
+            box.size.height += edges.top + edges.bottom;
+            if (NSPointInRect(p,box)) hit = self;
+        }
+    }
     if (!hit) return nil;
     // Only a candidate checks inheritance. A child with explicit auto can
     // opt back in through a none parent. A box-only parent always wins.
@@ -1924,6 +1939,17 @@ void macos_view_set_text(
             }
         }
     }
+}
+
+bool macos_view_hit_slop(NshMacSurface *surface, uint32_t node_id, float *sides, bool set) {
+    NshHostView *v = surface->views[@(node_id)];
+    if (!v) return false;
+    if (set) v.hitSlop = NSEdgeInsetsMake(sides[0],sides[3],sides[2],sides[1]);
+    else {
+        NSEdgeInsets e = v.hitSlop;
+        sides[0] = e.top; sides[1] = e.right; sides[2] = e.bottom; sides[3] = e.left;
+    }
+    return true;
 }
 
 void macos_view_set_label(NshMacSurface *surface, uint32_t node_id, const char *label, size_t len) {

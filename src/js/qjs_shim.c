@@ -1638,10 +1638,12 @@ static void apply_accessibility_state(JSContext *ctx,NshQjsRuntime *rt,uint32_t 
         {"selected",NshAxSelected},{"expanded",NshAxExpanded},{"disabled",NshAxDisabled},
         {"invalid",NshAxInvalid},{"checked",NshAxChecked},{"current",NshAxCurrent}
     };
-    uint8_t state = 0;
+    uint8_t state = 0, details = 0;
     if (JS_IsObject(val)) for (size_t i=0; i<sizeof(fields)/sizeof(fields[0]); i++) {
         JSValue field = JS_GetPropertyStr(ctx,val,fields[i].key);
         if (JS_IsException(field)) { report_callback_error(ctx,"accessibilityState"); return; }
+        if (JS_IsBool(field) && fields[i].bit == NshAxChecked) details |= 1;
+        if (JS_IsBool(field) && fields[i].bit == NshAxExpanded) details |= 2;
         if (JS_IsBool(field) && JS_ToBool(ctx,field)) state |= fields[i].bit;
         else if ((fields[i].bit == NshAxChecked || fields[i].bit == NshAxCurrent) && JS_IsString(field)) {
             const char *text = JS_ToCString(ctx,field);
@@ -1651,9 +1653,17 @@ static void apply_accessibility_state(JSContext *ctx,NshQjsRuntime *rt,uint32_t 
         }
         JS_FreeValue(ctx,field);
     }
+    if (JS_IsObject(val)) for (int i = 0; i < 2; ++i) {
+        JSValue field = JS_GetPropertyStr(ctx,val,i ? "hasPopup" : "busy");
+        if (JS_IsException(field)) { report_callback_error(ctx,"accessibilityState"); return; }
+        if (JS_IsBool(field) && JS_ToBool(ctx,field)) details |= 4 << i;
+        JS_FreeValue(ctx,field);
+    }
     nsh_set_accessibility(rt->userdata,id,1,state);
+    nsh_set_accessibility(rt->userdata,id,5,details);
 }
 
+extern void nsh_set_hit_slop(void *, uint32_t, const float *);
 extern void nsh_selectable(void *, uint32_t, bool);
 extern void nsh_macos_backdrop(void *,uint32_t,uint8_t,uint8_t,uint8_t);
 extern void nsh_window_parts(void *, uint32_t, uint8_t);
@@ -1682,6 +1692,17 @@ static void apply_rt_prop(JSContext* ctx, NshQjsRuntime* rt, uint32_t id, const 
         register_handler(rt, id, 6, val);
     } else if (!strcmp(name, "__focus") && JS_ToBool(ctx, val)) {
         nsh_request_focus(rt->userdata, id);
+    } else if (!strcmp(name,"hitSlop")) {
+        static const char *const keys[] = {"top","right","bottom","left"};
+        float sides[4] = {0};
+        for (int i = 0; i < 4; ++i) {
+            JSValue item = JS_IsObject(val) ? JS_GetPropertyStr(ctx,val,keys[i]) : JS_DupValue(ctx,val);
+            if (JS_IsException(item)) { report_callback_error(ctx,"hitSlop"); return; }
+            double x;
+            if (JS_IsNumber(item) && !JS_ToFloat64(ctx,&x,item) && isfinite((float)x)) sides[i] = (float)x;
+            JS_FreeValue(ctx,item);
+        }
+        nsh_set_hit_slop(rt->userdata,id,sides);
     } else if (!strcmp(name,"role")) {
         static const char *const roles[] = {NULL,"button","header","tab","image","text","link","checkbox","radio","group","switch"};
         const char *role = JS_IsString(val) ? JS_ToCString(ctx,val) : NULL;

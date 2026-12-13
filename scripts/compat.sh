@@ -704,6 +704,8 @@ run_case tests/compat/DesktopMenu.tsx \
   --choose-menu '{"path":["File","Nested","Format"]}' --press-id toggle --expect-menu '{"absent":true}' \
   --key mod+n --expect-text "log v1 v2 7 v2 back format" --press-id toggle --key mod+n \
   --expect-text "log v1 v2 7 v2 back format v2"
+run_case tests/compat/HitSlop.tsx --expect-frame 'target 30 30 50 20' --expect-hit 'target 24 38' \
+  --click '24 38' --expect-text Narrow --expect-hit 'parent 24 38' --expect-hit 'target 29 38'
 run_case tests/compat/Link.tsx --expect-accessibility 'go {"role":"AXLink","value":"page"}' --focus-id go --key space --expect-text '/route!' \
   --press-id go --expect-text '/route!/route!' \
   --hover 'go enter' --advance-ms 600 --expect-text More --press-id disable --expect-absent 'More'

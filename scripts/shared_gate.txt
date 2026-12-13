@@ -1,5 +1,6 @@
 base/base-alert-dialog
 base/base-dialog-backdrop
+base/base-link
 base/base-nav-header-items
 base/base-nav-page
 base/base-nav-stack

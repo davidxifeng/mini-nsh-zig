@@ -725,6 +725,8 @@ pub const Template = struct {
 };
 
 // Layout matches NshAccessibility in accessibility.h.
+pub const HitSlop = struct { id: NodeId, sides: [4]f32 };
+
 pub const Accessibility = extern struct {
     role: u8 = 0,
     state: u8 = 0,
@@ -733,7 +735,9 @@ pub const Accessibility = extern struct {
     accessible: u8 = 0,
     focusable: u8 = 0,
 
-    pub const Field = enum(u8) { role, state, hidden, accessible, focusable };
+    // Explicit false differs from an unspecified checked/expanded state.
+    details: u8 = 0,
+    pub const Field = enum(u8) { role, state, hidden, accessible, focusable, details };
 
     pub fn canFocus(self: Accessibility, pressable: bool) bool {
         return (self.focusable == 1 or (self.focusable == 0 and pressable)) and self.state & 4 == 0;
@@ -869,6 +873,7 @@ pub const Op = union(enum) {
     set_label: struct { id: NodeId, text: []const u8, kind: LabelKind = .label },
     describe_by: struct { id: NodeId, target: NodeId },
     request_focus: NodeId,
+    set_hit_slop: HitSlop,
     set_accessibility: struct { id: NodeId, field: Accessibility.Field, value: u8 },
     set_selectable: struct { id: NodeId, enabled: bool },
     set_macos_backdrop: struct { id: NodeId, spec: MacBackdrop },

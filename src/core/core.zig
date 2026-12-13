@@ -1727,6 +1727,9 @@ pub const Core = struct {
             .request_focus => |id| {
                 if (self.getNode(id) != null) try items.append(self.alloc, .{ .request_focus = id });
             },
+            .set_hit_slop => |slop| {
+                if (self.getNode(slop.id) != null) try items.append(self.alloc, .{ .hit_slop = slop });
+            },
             .set_accessibility => |opt| {
                 const node = self.getNodeMut(opt.id) orelse return;
                 const value = switch (opt.field) {

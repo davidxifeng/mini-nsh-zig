@@ -13,5 +13,5 @@ enum {
 };
 typedef struct {
     // Optional booleans use 0 (unspecified), 1 (true), 2 (false).
-    uint8_t role, state, hidden, accessible, focusable;
+    uint8_t role, state, hidden, accessible, focusable, details;
 } NshAccessibility;

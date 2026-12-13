@@ -695,6 +695,7 @@ declare module "nsh" {
     disabled?: boolean;
     invalid?: boolean;
     checked?: boolean | "mixed";
+    busy?: boolean; hasPopup?: boolean;
   }
   export interface FileDragEvent {
     uris: string[];
@@ -720,6 +721,7 @@ declare module "nsh" {
     accessibilityElementsHidden?: boolean;
     accessibilityState?: AccessibilityState;
     role?: AccessibilityRole;
+    hitSlop?: number | {top?:number;right?:number;bottom?:number;left?:number};
     ref?: Ref<R>;
     class?: string;
     className?: string;
@@ -1652,7 +1654,7 @@ declare module "nsh/base" {
     title?: string;
     openWith?: "system" | "app";
     current?: boolean;
-    onOpen?: (href: string) => void;
+    onOpen?: (event: {href:string}) => void;
   }
   export function Link(props: LinkProps): JSX.Element;
   export interface ButtonProps extends ControlProps {

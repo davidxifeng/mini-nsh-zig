@@ -55,6 +55,7 @@ pub const TextEngine = struct {
 };
 
 pub const MountItem = union(enum) {
+    hit_slop: ops.HitSlop,
     editor: ops.EditorUpdate,
     component: ops.ComponentUpdate,
     create: struct { id: ops.NodeId, tag: ops.Tag },

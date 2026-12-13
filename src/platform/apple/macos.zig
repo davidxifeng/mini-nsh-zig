@@ -205,6 +205,7 @@ const macos_c = struct {
     extern fn macos_view_set_description(surface: *NshMacSurface, id: u32, text: [*]const u8, len: usize) void;
     extern fn macos_test_select_text(surface: *NshMacSurface, id: u32, offset: u32, text: [*]const u8, len: usize) bool;
     extern fn macos_test_label(surface: *NshMacSurface, id: u32, label: [*]const u8, len: usize) u8;
+    extern fn macos_view_hit_slop(surface: *NshMacSurface, id: u32, sides: *[4]f32, set: bool) bool;
     extern fn macos_view_set_label(surface: *NshMacSurface, id: u32, label: [*]const u8, len: usize) void;
     extern fn macos_test_choice(surface: *NshMacSurface, id: u32, key: u8) u32;
     extern fn macos_view_set_events(
@@ -836,6 +837,10 @@ pub const MacosBackend = struct {
                             t.content_rect.h,
                         );
                     },
+                    .hit_slop => |slop| {
+                        var sides = slop.sides;
+                        _ = macos_c.macos_view_hit_slop(self.surface, slop.id, &sides, true);
+                    },
                     .events => |ev| {
                         if (ev.description) |text| macos_c.macos_view_set_description(self.surface, ev.id, text.ptr, text.len);
                         if (ev.label) |label| macos_c.macos_view_set_label(self.surface, ev.id, label.ptr, label.len);
@@ -1166,6 +1171,12 @@ pub const MacosBackend = struct {
             1 => true,
             else => false,
         };
+    }
+
+    pub fn hitSlop(self: *MacosBackend, id: u32) ![4]f32 {
+        var sides: [4]f32 = undefined;
+        if (!macos_c.macos_view_hit_slop(self.surface, id, &sides, false)) return error.TestTargetMissing;
+        return sides;
     }
 
     pub fn testWebView(self: *MacosBackend, id: u32, grant: u8) bool {

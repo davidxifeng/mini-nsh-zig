@@ -40,7 +40,7 @@ export function Input(props) {
 function root(props, classes, style, state) {
   const node = createView();
   if ("tooltip" in props) __tooltip(node,() => props.tooltip,props);
-  for (const key of ["testID", "desktop", "macos", "selectable", "role","accessible","focusable","onFocus","onBlur","accessibilityState","accessibilityElementsHidden","accessibilityDescription","accessibilityHint","accessibilityDescribedBy","accessibilityLabel", "onMouseEnter","onMouseMove","onMouseLeave","onMouseUp","onContextMenu", "onFileDragEnter", "onFileDragLeave", "onFileDrop", "disabled", "hoverStyle", "activeStyle", "focusStyle", "disabledStyle", "ref"])
+  for (const key of ["testID", "hitSlop", "desktop", "macos", "selectable", "role","accessible","focusable","onFocus","onBlur","accessibilityState","accessibilityElementsHidden","accessibilityDescription","accessibilityHint","accessibilityDescribedBy","accessibilityLabel", "onMouseEnter","onMouseMove","onMouseLeave","onMouseUp","onContextMenu", "onFileDragEnter", "onFileDragLeave", "onFileDrop", "disabled", "hoverStyle", "activeStyle", "focusStyle", "disabledStyle", "ref"])
     if (!state || key !== "accessibilityState") forward(node, props, key);
   if (state) bindProp(node, "accessibilityState", state);
   if (classes) bindProp(node, "class", classes);
@@ -117,13 +117,13 @@ function linkDestination(input) {
 }
 
 export function Link(props) {
-  const node = root(props,null,null,() => ({current:props.current ? "page" : undefined}));
+  const node = root(props,null,null,() => ({...props.accessibilityState,disabled:props.disabled,current:props.current ? "page" : undefined}));
   prop(node,"role","link");
   prop(node,"onPress",() => {
     if (props.disabled) return;
     const url = props.href;
     if (url != null) {
-      props.onOpen?.(url);
+      props.onOpen?.({href:url});
       if (props.openWith !== "app" && /^[a-z][a-z0-9+.-]+:/i.test(url) && !/^file:/i.test(url))
         openUrl(url).catch(() => {});
     }

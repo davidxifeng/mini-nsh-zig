@@ -4,7 +4,7 @@ import { Link } from "nsh/base";
 const events = signal(""), disabled = signal(false);
 mount(() => <View>
   <Link testID="go" current title="More" href="/route" openWith="app" disabled={disabled()}
-    onOpen={path => events.update(s => s + path)}
+    onOpen={({href}) => events.update(s => s + href)}
     onPress={() => events.update(s => s + "!")}>
     <Text>Next</Text>
   </Link>

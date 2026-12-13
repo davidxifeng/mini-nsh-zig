@@ -941,6 +941,14 @@ pub const Plan = struct {
                     try checkMaterial(surface, id, visual.backdrop.macos, value);
                     continue;
                 }
+                var field_buf: [512]u8 = undefined;
+                if (try viewField(&eng.core, surface, id, name, &field_buf)) |actual| {
+                    if (!std.mem.eql(u8, actual, value)) {
+                        std.debug.print("[test] expected prop {s}, got {s}\n", .{ label, actual });
+                        return error.PropMismatch;
+                    }
+                    continue;
+                }
                 const mounted = try surface.testWindowParts(id);
                 const key = std.mem.cutPrefix(u8, name, "desktop.") orelse name;
                 const actual: []const u8 = if (std.mem.eql(u8, key, "windowControl"))
@@ -1016,7 +1024,13 @@ pub const Plan = struct {
                 if (step == .expect_style or step == .expect_no_style) {
                     const name = args.next() orelse return error.InvalidStyleCheck;
                     if (step == .expect_no_style) {
-                        if (!std.mem.eql(u8, name, "glassTintColor") or args.next() != null) return error.InvalidStyleCheck;
+                        if (args.next() != null) return error.InvalidStyleCheck;
+                        if (std.mem.eql(u8, name, "backgroundColor")) {
+                            const visual = eng.core.getNode(node).?.last_visual orelse return error.MissingVisual;
+                            if (visual.bg != null) return error.StyleMismatch;
+                            continue;
+                        }
+                        if (!std.mem.eql(u8, name, "glassTintColor")) return error.InvalidStyleCheck;
                         const visual = eng.core.getNode(node).?.last_visual orelse return error.MissingVisual;
                         if (visual.backdrop.has_tint != 0) return error.StyleMismatch;
                         continue;
@@ -1094,6 +1108,45 @@ pub const Plan = struct {
         return initial;
     }
 };
+
+fn viewField(tree: *const core.Core, surface: *macos.MacosBackend, id: ops.NodeId, name: []const u8, buf: []u8) !?[]const u8 {
+    const n = tree.getNode(id) orelse return error.TestTargetMissing;
+    const ax = n.access;
+    const eq = std.mem.eql;
+    if (eq(u8, name, "role")) {
+        const names = [_][]const u8{ "none", "button", "header", "tab", "image", "text", "link", "checkbox", "radio", "group", "switch" };
+        return names[ax.role];
+    }
+    if (eq(u8, name, "accessibilityLabel")) return n.label;
+    if (eq(u8, name, "accessibilityHint")) return if (tree.descriptions.get(id)) |d| d.hint else "";
+    if (eq(u8, name, "accessibilityDescription")) return if (tree.descriptions.get(id)) |d| d.resolved else "";
+    if (eq(u8, name, "accessibilityElementsHidden")) return if (ax.hidden != 0) "true" else "false";
+    if (eq(u8, name, "accessible") or eq(u8, name, "focusable")) {
+        const flag = if (name[0] == 'a') ax.accessible else ax.focusable;
+        return switch (flag) {
+            1 => "true",
+            2 => "false",
+            else => "unset",
+        };
+    }
+    var out = std.Io.Writer.fixed(buf);
+    if (eq(u8, name, "accessibilityState")) {
+        if (ax.state & 4 != 0 or n.interaction.disabled) try out.writeAll("disabled=true ");
+        if (ax.state & 1 != 0) try out.writeAll("selected=true ");
+        if (ax.state & 32 != 0) try out.writeAll("checked=mixed ") else if (ax.details & 1 != 0)
+            try out.print("checked={} ", .{ax.state & 16 != 0});
+        if (ax.details & 4 != 0) try out.writeAll("busy=true ");
+        if (ax.details & 2 != 0) try out.print("expanded={} ", .{ax.state & 2 != 0});
+        if (ax.details & 8 != 0) try out.writeAll("hasPopup=true ");
+        if (ax.state & 8 != 0) try out.writeAll("invalid=true ");
+        if (ax.state & 64 != 0) try out.writeAll("current=page ");
+    } else if (eq(u8, name, "hitSlop")) {
+        for (try surface.hitSlop(id), [_][]const u8{ "top", "right", "bottom", "left" }) |side, key| {
+            if (side != 0) try out.print("{s}={d} ", .{ key, side });
+        }
+    } else return null;
+    return if (out.end == 0) "{}" else out.buffered()[0 .. out.end - 1];
+}
 
 fn checkMaterial(surface: *macos.MacosBackend, id: u32, spec: ops.MacBackdrop, value: []const u8) !void {
     var expected = ops.MacBackdrop{ .material = .popover };
