@@ -18,6 +18,7 @@ function inlineText(content) {
 
 function blockText(block) {
   switch (block.type) {
+    case "picture": return block.item.alt ?? "";
     case "list": return block.items.map(item => item.children.map(blockText).join("\n")).join("\n");
     case "table": return [block.head, ...(block.rows ?? [])].filter(row => row.length)
       .map(row => row.map(cell => inlineText(cell.content)).join("\t")).join("\n");
@@ -39,7 +40,7 @@ function markerText(list,item,index) {
 
 // One native text node per block. Formatting, links and selection use ranges in
 // the same backing string, so wrapping never splits a paragraph into flex items.
-function formatText(block, styles, selectable, register) {
+function formatText(block, styles, selectable, register, hold) {
   let text = "";
   const runs = [];
   const base = styles.root ?? {};
@@ -56,6 +57,13 @@ function formatText(block, styles, selectable, register) {
   function inline(nodes, style, flags = 0, link = 0) {
     for (const node of nodes ?? []) {
       let bits = flags, token = link, local;
+      const hit = node[textMatch];
+      if (hit) {
+        hold(hit);
+        const color = textScheme() === "dark" ? "#d97706" : "#fbbf24";
+        local = {backgroundColor:color+(hit.active?"8c":"40"),
+          ...styles[hit.active?"currentSearchMatch":"searchMatch"]};
+      }
       switch (node.type) {
         case "strong": bits |= 1; break;
         case "emphasis": bits |= 2; break;
@@ -224,7 +232,7 @@ function textTable(props,current) {
 function textBlock(props, current, defaults) {
   const type = current().type;
   if (type === "picture") return picture(props,current);
-  if ("styles" in props || "classes" in props) {
+  if ("styles" in props || "classes" in props || "searchMatches" in props) {
     if (type === "list") return textList(props,current);
     if (type === "table") return textTable(props,current);
   }
@@ -251,6 +259,23 @@ function textBlock(props, current, defaults) {
   }
   if (wrap) insert(outer,node);
 
+  // Moving the current hit invalidates only the native texts containing
+  // its old or new range, without rebuilding the document or the other rows.
+  let holder;
+  if ("searchMatches" in props) {
+    const revision = signal(0);
+    holder = {hits:new Set(),revision};
+    if (props.ref) prop(node,"ref",ref => holder.ref=ref);
+    cleanup(detach);
+  }
+  function detach() {
+    for (const hit of holder.hits) hit.holders.delete(holder);
+    holder.hits.clear();
+  }
+  function hold(hit) {
+    holder.hits.add(hit);
+    hit.holders.add(holder);
+  }
   let links, serial = 0, listening = false;
   function press(value) {
     const url = links?.get(Number(value) & 0xfffffff);
@@ -260,12 +285,13 @@ function textBlock(props, current, defaults) {
   effect(() => {
     const b = current();
     let next;
+    if (holder) { holder.revision(); detach(); }
     const formatted = formatText(b, props.styles ?? {}, props.selectable, url => {
       if (!next) next = new Map();
       serial = serial % 0xfffffff + 1;
       next.set(serial,url);
       return serial;
-    });
+    },hold);
     links = next;
     if (links && !listening) { prop(node,"onInputChange",press); listening = true; }
     const {runs,text} = formatted;
@@ -380,11 +406,176 @@ function blockReader(props) {
   };
 }
 
+const textMatch = Symbol();
+function textRange(range) {
+  const {start,end} = range;
+  if (!Number.isInteger(start) || !Number.isInteger(end) || start<0 || end<0 ||
+      start>0xffffffff || end>0xffffffff) throw new TypeError("expected unsigned UTF-16 offsets");
+  return {start,end};
+}
+
+// Count like plainText, including excluded spans (inline code, images,
+// formulas). Visit the sorted, disjoint ranges once. Keep the caller's
+// indices and the original objects for blocks outside the matches.
+function markText(blocks, matches) {
+  const ranges = matches.filter(r=>r.end>r.start).sort((a,b)=>a.start-b.start || a.end-b.end);
+  let cursor=0, next=0, until=0;
+  for (const r of ranges) {
+    r.from=Math.max(until,r.start);
+    until=Math.max(until,r.end);
+  }
+  function overlaps(end) {
+    while (next<ranges.length && (ranges[next].end<=cursor || ranges[next].from>=ranges[next].end)) next++;
+    return next<ranges.length && ranges[next].from<end;
+  }
+  function inlines(nodes) {
+    const out=[];
+    for (const n of nodes) {
+      if (n.content && n.type!=="custom") {
+        out.push({...n,content:inlines(n.content)});
+        continue;
+      }
+      const value = n.type==="text" ? n.text : inlineText([n]);
+      const end=cursor+value.length;
+      if (n.type!=="text" || !overlaps(end)) out.push(n);
+      else {
+        let at=0;
+        for (let i=next;i<ranges.length && ranges[i].from<end;i++) {
+          const r=ranges[i];
+          if (r.from>=r.end) continue;
+          let a=Math.max(0,r.from-cursor), b=Math.min(value.length,r.end-cursor);
+          if (a && /[\udc00-\udfff]/.test(value[a])) a--;
+          if (b<value.length && /[\udc00-\udfff]/.test(value[b])) b++;
+          a=Math.max(a,at);
+          if (b<=a) continue;
+          if (a>at) out.push({...n,text:value.slice(at,a)});
+          out.push({...n,text:value.slice(a,b),[textMatch]:r});
+          at=b;
+        }
+        if (at<value.length) out.push({...n,text:value.slice(at)});
+      }
+      cursor=end;
+    }
+    return out;
+  }
+  function walk(list,sep) {
+    return list.map((b,i)=>{
+      if (i) cursor+=sep;
+      return block(b);
+    });
+  }
+  function block(b) {
+    switch (b.type) {
+      case "paragraph": case "heading": return {...b,content:inlines(b.content)};
+      case "blockquote": return {...b,children:walk(b.children,2)};
+      case "details": {
+        const summary=inlines(b.summary);
+        if (b.children.length) cursor+=2;
+        return {...b,summary,children:walk(b.children,2)};
+      }
+      case "list": return {...b,items:b.items.map((item,i)=>{
+        if (i) cursor++;
+        return {...item,children:walk(item.children,1)};
+      })};
+      case "table": {
+        let rowIndex=0;
+        const row=cells=>{
+          if (cells.length && rowIndex++) cursor++;
+          return cells.map((cell,i)=>{
+            if (i) cursor++;
+            return {...cell,content:inlines(cell.content)};
+          });
+        };
+        return {...b,head:row(b.head),rows:b.rows?.map(row)};
+      }
+      default: cursor+=blockText(b).length; return b;
+    }
+  }
+  return blocks.map(b=>{
+    if (cursor) cursor+=2;
+    const end=cursor+blockText(b).length;
+    const result=overlaps(end) ? block(b) : b;
+    cursor=end;
+    return result;
+  });
+}
+
+function textSearch(props,read) {
+  const document=computed(read);
+  let ranges=[], of, current;
+  const shown=computed(()=>{
+    const blocks=document(), given=props.searchMatches ?? [];
+    if (given.length!==ranges.length || given.some((r,i)=>r.start!==ranges[i].start || r.end!==ranges[i].end)) {
+      ranges=given.map((range,i)=>({...textRange(range),active:i===current,holders:new Set()}));
+      of=blocks;
+    }
+    if (of!==blocks) of=undefined;
+    return ranges.length && of ? markText(blocks,ranges) : blocks;
+  });
+  effect(()=>{
+    const index=props.currentSearchMatch;
+    if (index===current) return;
+    const old=ranges[current], next=ranges[index];
+    current=index;
+    if (old) old.active=false;
+    if (next) next.active=true;
+    for (const hit of [old,next])
+      if (hit) for (const h of hit.holders) h.revision.set(h.revision.peek()+1);
+  });
+  return {shown,ranges:()=>ranges};
+}
+
+function textRows(search) {
+  const rows=[], pending=new Set();
+  let alive=true;
+  cleanup(()=>{
+    alive=false;
+    for (const frame of pending) cancelAnimationFrame(frame);
+    pending.clear();
+    rows.length=0;
+  });
+  function revealRange(range) {
+    if (!alive) return;
+    const {start,end}=textRange(range);
+    const frame=requestAnimationFrame(()=>{
+      pending.delete(frame);
+      if (!alive) return;
+      const blocks=search.shown();
+      for (const hit of search.ranges()) {
+        if (hit.start>=Math.max(end,start+1) || hit.end<=start) continue;
+        for (const h of hit.holders) if (h.ref) return h.ref.reveal({vertical:"center"});
+      }
+      let offset=0;
+      for (let i=0;i<blocks.length;i++) {
+        if (offset) offset+=2;
+        offset+=blockText(blocks[i]).length;
+        if (start<offset || i===blocks.length-1) return rows[i]?.reveal({vertical:"center"});
+      }
+    });
+    pending.add(frame);
+  }
+  return {rows,methods:{revealRange}};
+}
+
 export function TextView(props) {
+  const read=blockReader(props);
+  const search="searchMatches" in props ? textSearch(props,read)
+    : {shown:props.ref ? computed(read) : read,ranges:()=>[]};
+  const refs=props.ref ? textRows(search) : null;
   const view = root(props, () => [__nsh_classes(props), props.classes?.root].join(" "),
-    () => ({gap:8, ...props.styles?.root, ...props.style}));
-  each(view, blockReader(props),
-    textBlockKey, block => textBlock(props,block), true);
+    () => ({gap:8, ...props.styles?.root, ...props.style}),null,null,null,refs?.methods);
+  each(view, search.shown, textBlockKey, (block,index) => {
+    const node=textBlock(props,block);
+    if (refs) {
+      const i=index();
+      let held;
+      prop(node,"ref",ref=>{
+        if (ref) refs.rows[i]=held=ref;
+        else if (refs.rows[i]===held) delete refs.rows[i];
+      });
+    }
+    return node;
+  }, true);
   if ("streamingCaret" in props)
     cond(view, () => !!props.options?.streaming, () => props.streamingCaret);
   return view;

@@ -38,11 +38,12 @@ export function Input(props) {
   return node;
 }
 
-function root(props, classes, style, state, value, bar) {
+function root(props, classes, style, state, value, bar, methods) {
   const node = createView();
   if ("tooltip" in props) __tooltip(node,() => props.tooltip,props);
   for (const key of ["testID", "hitSlop", "delayLongPress", "onLongPress", "onPressDown", "onPressUp", "desktop", "macos", "selectable", "role","accessible","focusable","onFocus","onBlur","accessibilityState","accessibilityActions","onAccessibilityAction","importantForAccessibility","accessibilityLevel","accessibilityLiveRegion","accessibilityValue","accessibilityElementsHidden","accessibilityDescription","accessibilityHint","accessibilityDescribedBy","accessibilityLabel", "onMouseEnter","onMouseMove","onMouseLeave","onMouseUp","onContextMenu", "onFileDragEnter", "onFileDragLeave", "onFileDrop", "disabled", "hoverStyle", "activeStyle", "focusStyle", "disabledStyle", "selectedStyle", "checkedStyle", "indeterminateStyle", "expandedStyle", "pressedStyle", "focusWithinStyle", "focusVisibleStyle", "ref"])
-    if ((!bar || key !== "disabled") && (!state || key !== "accessibilityState") && (!value || key !== "accessibilityValue")) forward(node, props, key);
+    if (methods && key === "ref") optionRef(node,props.ref,methods);
+    else if ((!bar || key !== "disabled") && (!state || key !== "accessibilityState") && (!value || key !== "accessibilityValue")) forward(node, props, key);
   if (bar) {
     bindProp(node,"disabled",()=>!!(props.disabled||bar.disabled()));
     prop(node,"__choice",35);

@@ -1740,8 +1740,16 @@ declare module "nsh/base" {
   export type TextViewStyles = Partial<Record<TextViewBlock["type"] | TextViewInline["type"] |
     "root" | "heading1" | "heading2" | "heading3" | "heading4" | "heading5" | "heading6" |
     "alert" | "codeBlockCode" | "mathBlock" | "listItem" | "listItemContent" | "listMarker" |
-    "tableRow" | "tableHead" | "tableCell" | "tableHeaderCell", TextViewStyle>>;
-  export interface TextViewProps extends Omit<ViewProps, "children"> {
+    "tableRow" | "tableHead" | "tableCell" | "tableHeaderCell" | "searchMatch" | "currentSearchMatch", TextViewStyle>>;
+  /** Half-open offsets in the UTF-16 string returned by TextView.plainText. */
+  export interface TextViewRange { start: number; end: number }
+  export interface TextViewRef extends NodeRef {
+    revealRange(range: TextViewRange): void;
+  }
+  export interface TextViewProps extends Omit<ViewProps, "children" | "ref"> {
+    ref?: import("nsh").Ref<TextViewRef>;
+    searchMatches?: readonly TextViewRange[];
+    currentSearchMatch?: number;
     document?: TextViewDocument;
     markdown?: string;
     options?: MarkdownOptions;
