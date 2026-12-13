@@ -65,7 +65,7 @@ fn sameMetrics(old: []const Run, next: []const Run) bool {
         const a = old[i];
         const b = next[j];
         if (a.size != b.size or a.tracking != b.tracking or a.line_height != b.line_height or
-            (a.flags ^ b.flags) & (bold | italic | mono) != 0) return false;
+            (a.flags ^ b.flags) & (bold | italic | mono | 512) != 0) return false;
         if (a.end <= b.end) i += 1;
         if (b.end <= a.end) j += 1;
     }
@@ -96,6 +96,19 @@ pub const Builder = struct {
             const offset = if (self.runs.getLastOrNull()) |last| last.end else 0;
             const length = try std.unicode.calcUtf16LeLen(text);
             if (length > std.math.maxInt(u32) - offset) return error.TextTooLong;
+            // A TextView fragment between app spans can have attributed
+            // runs of its own. Relocate links and styles with the same
+            // UTF-16 offset as the adjoining reactive Text children.
+            if (span.text_runs.len != 0) {
+                try self.runs.ensureUnusedCapacity(tree.alloc, span.text_runs.len);
+                for (span.text_runs) |run| {
+                    if (run.end > length) return error.TextTooLong;
+                    var out = run;
+                    out.end += offset;
+                    self.runs.appendAssumeCapacity(out);
+                }
+                continue;
+            }
             const run = f.run(offset + @as(u32, @intCast(length)));
             if (self.runs.items.len != 0) {
                 const last = &self.runs.items[self.runs.items.len - 1];

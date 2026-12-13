@@ -1756,7 +1756,7 @@ pub const Core = struct {
     // IDs are consecutive in preorder. Build each Taffy leaf with its final
     // style, then emit inserts in postorder, just like ordinary JSX. Only the
     // eventual attachment of the root needs to invalidate outer layout.
-    fn createTemplate(self: *Core, base: ops.NodeId, nodes: []const ops.Template.Node, items: *std.ArrayList(mount.MountItem)) !void {
+    fn createTemplate(self: *Core, base: ops.NodeId, nodes: []const ops.Template.Node, as_span: bool, items: *std.ArrayList(mount.MountItem)) !void {
         if (base <= ops.ROOT_ID or nodes.len == 0 or nodes.len > std.math.maxInt(u32) - base)
             return error.InvalidTemplateRange;
         const end = base + nodes.len;
@@ -1767,7 +1767,7 @@ pub const Core = struct {
 
         for (nodes, 0..) |*src, i| {
             const id = base + @as(u32, @intCast(i));
-            const tag: ops.Tag = if (src.text != null) .text else .view;
+            const tag: ops.Tag = if (as_span) .span else if (src.text != null) .text else .view;
             var classes = if (src.classes) |cp| cp.* else null;
             if (src.theme_classes) |source| {
                 try self.bindTheme(id, source);
@@ -1780,7 +1780,7 @@ pub const Core = struct {
                 .id = id,
                 .tag = tag,
                 .parent = if (src.parent) |p| base + p else null,
-                .taffy_id = self.taffy.newLeaf(style, id, tag == .text),
+                .taffy_id = if (as_span) 0 else self.taffy.newLeaf(style, id, tag == .text),
                 .style = style,
                 .inline_style = inl,
                 .shadows_dirty = style.shadows.len != 0,
@@ -1794,6 +1794,7 @@ pub const Core = struct {
             const node = &self.slots.items[id].?;
             if (src.text) |text| node.text_content = try self.alloc.dupe(u8, text);
             if (src.test_id) |name| try self.setTestId(id, name);
+            if (as_span) continue;
             try node.children.ensureTotalCapacityPrecise(self.alloc, src.children);
             items.appendAssumeCapacity(.{ .create = .{ .id = id, .tag = tag } });
 
@@ -1950,7 +1951,7 @@ pub const Core = struct {
                 };
                 try items.append(self.alloc, .{ .component = .{ .id = update.id, .kind = update.kind, .ready_token = update.ready_token, .data = copy } });
             },
-            .create_template => |t| try self.createTemplate(t.id, t.template.nodes, items),
+            .create_template => |t| try self.createTemplate(t.id, t.template.nodes, t.as_span, items),
             .create => |c| {
                 try self.ensureSlot(c.id);
                 if (self.slots.items[c.id] != null) return;

@@ -239,6 +239,35 @@ export fn nsh_rich_text(userdata: ?*anyopaque, id: u32, ptr: [*]const u8, len: u
     return true;
 }
 
+// A custom inline renderer may return either Text or a regular view.
+// Specialize only a fresh text root, before it reaches Taffy or AppKit.
+// Never alter the shared template or a previously attached node.
+export fn nsh_inline_span(userdata: ?*anyopaque, id: u32) bool {
+    const rt = QuickJsRuntime.fromPtr(userdata);
+    const pending = rt.core.pending_ops.items;
+    var i = pending.len;
+    while (i != 0) {
+        i -= 1;
+        switch (pending[i]) {
+            .insert => |ins| if (ins.child == id) return false,
+            .create => |*c| {
+                if (c.id != id) continue;
+                if (c.tag != .text) return false;
+                c.tag = .span;
+                return true;
+            },
+            .create_template => |*t| {
+                if (t.id != id) continue;
+                if (t.template.nodes.len != 1 or t.template.nodes[0].text == null) return false;
+                t.as_span = true;
+                return true;
+            },
+            else => {},
+        }
+    }
+    return false;
+}
+
 export fn nsh_markdown(userdata: ?*anyopaque, builder: *anyopaque, text: [*]const u8, len: usize, flags: u32, ext: ?[*]const u8, n: usize) bool {
     if (@import("builtin").os.tag != .macos) return false;
     const rt = QuickJsRuntime.fromPtr(userdata);

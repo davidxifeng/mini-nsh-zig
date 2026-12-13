@@ -35,6 +35,14 @@ bool nsh_md_bool(MdBuilder *b, const char *key, bool value) {
     return md_put(b, key, JS_NewBool(b->ctx, value));
 }
 
+extern bool nsh_inline_span(void *, uint32_t);
+static JSValue js_inline_span(JSContext *ctx, JSValue self, int argc, JSValue *argv) {
+    uint32_t id;
+    if (!argc || !JS_IsNumber(argv[0])) return JS_FALSE;
+    if (JS_ToUint32(ctx,&id,argv[0])) return JS_EXCEPTION;
+    return JS_NewBool(ctx,nsh_inline_span(get_rt(ctx)->userdata,id));
+}
+
 static JSValue js_parse_markdown(JSContext *ctx, JSValue self, int argc, JSValue *argv) {
     uint32_t flags = 0;
     if (argc < 1 || !JS_IsString(argv[0])) return JS_ThrowTypeError(ctx, "expected Markdown string");

@@ -527,6 +527,11 @@ run_case tests/compat/TextViewParts.tsx --viewport 240x300 \
   --press-id change --expect-text "• " --expect-absent Pear --expect-text Plum --expect-frame 'article 0 0 200 124' \
   --expect-style 'parent:text:"Fruit" backgroundColor #456789ff' --press-id change --expect-absent Plum \
   --expect-frame 'article 0 0 200 112'
+run_case tests/compat/TextViewInline.tsx --viewport 360x200 --expect-text "Hello from maya🍎 and static next" \
+  --expect-text static --expect-style 'span:"from" fontWeight 600' --expect-style 'span:"maya" color #dd0022ff' \
+  --select-text 'article 0 Hello from maya🍎 and static next' \
+  --press-id change --expect-text "Hello from maya! and static next" --press-target 'span:"next"' --expect-text '#go' \
+  --press-id swap --expect-text "No tags" --press-id swap --expect-text "Hello from maya! and static next"
 run_case tests/compat/TextViewRenderers.tsx --viewport 360x360 \
   --expect-text 'inline a' --expect-text 'inline b' --expect-text 'block x^2' --expect-text 'aside Hello' \
   --expect-text 'Logo https://example.invalid/logo' --expect-text 'Cover Open' \

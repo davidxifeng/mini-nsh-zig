@@ -1,7 +1,7 @@
 // Embedded with base.js. A List row can supply its existing document slice,
 // sharing the parse with navigation, search and statistics.
 import { Clipboard, openUrl, colorScheme as textScheme } from "nsh";
-import { publishMenu, parseMarkdown, bindText, richText, setText, documentSize, editorUpdate as textUpdate } from "nsh:rt";
+import { inlineSpan, publishMenu, parseMarkdown, bindText, richText, setText, documentSize, editorUpdate as textUpdate } from "nsh:rt";
 
 function inlineText(content) {
   let result = "";
@@ -308,7 +308,7 @@ function textList(props,current) {
     const body = textPart(createView(),props,"listItemContent",null,() => ({flex:1,minWidth:0}));
     insert(row,marker);
     insert(row,body);
-    each(body,() => item().children,textBlockKey,child => textBlock(props,child),true);
+    each(body,() => item().children,textKeys(props),child => textBlock(props,child),true);
     return row;
   },true);
   return list;
@@ -389,7 +389,18 @@ function textSelectionStyle(props) {
   return props.selectable ? {userSelect:"text"} : null;
 }
 
+function textKeys(props) {
+  if (!props.renderMath && !props.renderImage && !props.renderCustom) return textBlockKey;
+  return (b,i)=>textBlockKey(b,i)+(needsFlow(props,b) ? ":flow":"");
+}
+
+function needsFlow(props,b) {
+  return (b.type==="paragraph" || b.type==="heading") && (props.renderMath || props.renderImage || props.renderCustom)
+    && b.content.some(n=>renderedInline(props,n));
+}
+
 function renderedInline(props,item) {
+  if (item.type==="custom" && props.renderCustom) return true;
   if (item.type==="math") return !!props.renderMath;
   if (item.type==="image") return !!props.renderImage;
   return item.content?.some(child=>renderedInline(props,child));
@@ -400,19 +411,40 @@ function renderedInline(props,item) {
 function textFlow(props,current) {
   const host=createView();
   each(host,()=>[current()],b=>b,b=>{
-    if (!b.content.some(n=>renderedInline(props,n))) return textBlock(props,()=>b,undefined,true);
     const row=createView();
     prop(row,"style",{flexDirection:"row",alignItems:"center",flexWrap:"wrap"});
-    let parts=[];
-    const add=item=>parts.push(item);
-    function flush() {
+    let parts=[], groups=[];
+    function finishPart() {
       if (!parts.length) return;
-      const chunk={...b,content:parts};
-      insert(row,textBlock(props,()=>chunk,undefined,true));
+      groups.push({node:element("span"),block:{...b,content:parts}});
       parts=[];
     }
+    function flush() {
+      if (!groups.length && !parts.length) return;
+      if (!groups.length) {
+        const chunk={...b,content:parts};
+        insert(row,textBlock(props,()=>chunk,undefined,true));
+        parts=[];
+        return;
+      }
+      finishPart();
+      insert(row,textBlock(props,()=>b,undefined,groups));
+      groups=[];
+    }
     function visit(item,wrap,link) {
-      if (!renderedInline(props,item)) return add(wrap(item));
+      if (!renderedInline(props,item)) return parts.push(wrap(item));
+      if (item.type==="custom" && props.renderCustom) {
+        const {type,...data}=item;
+        const child=props.renderCustom(data);
+        if (inlineSpan(child)) {
+          finishPart();
+          groups.push({node:child});
+        } else {
+          flush();
+          content(row,child);
+        }
+        return;
+      }
       if (item.content) {
         for(const child of item.content)
           visit(child,n=>wrap({...item,content:[n]}),item.type==="link"?item:link);
@@ -429,9 +461,15 @@ function textFlow(props,current) {
   return host;
 }
 
+function writeFormatted(node,{runs,text}) {
+  if (!runs.length || (runs.length === 8 && !runs[1] && !runs[2] && !runs[3] &&
+      !runs[4] && runs[5] == null && runs[6] == null && !runs[7])) setText(node,text);
+  else richText(node,text,runs,8);
+}
+
 function textBlock(props, current, defaults, plain=false) {
   const type = current().type;
-  if (!plain && (type==="paragraph" || type==="heading") && (props.renderMath || props.renderImage))
+  if (!plain && needsFlow(props,current()))
     return textFlow(props,current);
   if (type === "picture") return picture(props,current);
   if (type === "list") return textList(props,current);
@@ -504,6 +542,8 @@ function textBlock(props, current, defaults, plain=false) {
     holder.hits.add(hit);
     hit.holders.add(holder);
   }
+  const groups=Array.isArray(plain) ? plain : null;
+  if (groups) for(const entry of groups) insert(node,entry.node);
   let links, serial = 0, listening = false;
   function press(value) {
     const url = links?.get(Number(value) & 0xfffffff);
@@ -514,12 +554,16 @@ function textBlock(props, current, defaults, plain=false) {
     const b = current();
     let next;
     if (holder) { holder.revision(); detach(); }
-    const formatted = formatText(b, props.styles ?? {}, props.selectable, url => {
+    const register=url=>{
       if (!next) next = new Map();
       serial = serial % 0xfffffff + 1;
       next.set(serial,url);
       return serial;
-    },hold);
+    };
+    if (groups) {
+      for(const entry of groups) if(entry.block)
+        writeFormatted(entry.node,formatText(entry.block,props.styles??{},props.selectable,register,hold));
+    } else writeFormatted(node,formatText(b,props.styles??{},props.selectable,register,hold));
     links = next;
     if (links) cleanup(()=>links=undefined);
     if (links && !listening) {
@@ -527,10 +571,6 @@ function textBlock(props, current, defaults, plain=false) {
       if (props.contextMenu?.length!==0) textMenu(props,node,token=>links?.get(token),()=>!!links);
       listening=true;
     }
-    const {runs,text} = formatted;
-    if (!runs.length || (runs.length === 8 && !runs[1] && !runs[2] && !runs[3] &&
-        !runs[4] && runs[5] == null && runs[6] == null && !runs[7])) setText(node,text);
-    else richText(node,text,runs,8);
   });
   if (type === "codeBlock") {
     let lastLanguage = "", lastDark = false;
@@ -824,7 +864,7 @@ export function TextView(props) {
     refs?.record(event);
     props.onSelectionChange?.(event);
   });
-  each(view, search.shown, textBlockKey, (block,index) => {
+  each(view, search.shown, textKeys(props), (block,index) => {
     const node=textBlock(props,block);
     if (refs) {
       const i=index();

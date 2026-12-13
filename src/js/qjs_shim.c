@@ -3541,6 +3541,7 @@ static JSValue js_system_info(JSContext *ctx, JSValue self, int argc, JSValue *a
 static JSValue js_tcp(JSContext *, JSValue, int, JSValue *);
 static JSValue js_socket_api(JSContext *, JSValue, int, JSValue *);
 static const JSCFunctionListEntry nsh_rt_module_funcs[] = {
+    JS_CFUNC_DEF("inlineSpan", 1, js_inline_span),
     JS_CFUNC_DEF("parseMarkdown", 2, js_parse_markdown),
     JS_CFUNC_DEF("documentSize", 1, js_document_size),
     JS_CFUNC_DEF("editorSearch", 3, js_editor_search),
