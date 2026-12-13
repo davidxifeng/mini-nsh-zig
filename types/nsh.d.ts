@@ -1866,7 +1866,7 @@ declare module "nsh/base" {
     marks?: {type:string;attrs?:Record<string,unknown>}[];
   }
   export interface RichSelection {
-    type: "text" | "node"; kind: "text" | "node"; anchor: number; head: number; from: number; to: number; empty: boolean;
+    type: "text" | "node" | "all"; kind: "text" | "node" | "all"; anchor: number; head: number; from: number; to: number; empty: boolean;
   }
   export interface RichExtension { name: string; options?: Record<string,unknown> }
   export class RichNodeViewProps {
@@ -1901,7 +1901,7 @@ declare module "nsh/base" {
   export interface RichSliceJSON { content?: RichNodeJSON[]; openStart?: number; openEnd?: number }
   export interface RichTransactionJSON {
     steps?: {stepType:"replace";from:number;to:number;slice?:RichSliceJSON}[];
-    selection?: {type:"text"|"node";anchor:number;head?:number};
+    selection?: {type:"text"|"node";anchor:number;head?:number} | {type:"all"};
   }
   export class RichEditorPlugin {
     constructor(key: string);
@@ -1941,6 +1941,14 @@ declare module "nsh/base" {
   }
   export interface RichCommand { readonly type: string }
   export function chain(commands:RichCommand[]): RichCommand;
+  export function first(commands:RichCommand[]): RichCommand;
+  export function selectAll(): RichCommand;
+  export function wrapIn(name:string,attrs?:Record<string,unknown>): RichCommand;
+  export function wrapInList(name:string,attrs?:Record<string,unknown>): RichCommand;
+  export function lift(): RichCommand;
+  export function liftListItem(name:string): RichCommand;
+  export function splitListItem(name:string): RichCommand;
+  export function sinkListItem(name:string): RichCommand;
   export function setNodeSelection(pos:number): RichCommand;
   export function setNodeAttribute(pos:number,name:string,value:unknown): RichCommand;
   export function setTextSelection(anchor:number,head?:number): RichCommand;
@@ -1967,6 +1975,7 @@ declare module "nsh/base" {
     getText(): string;
     getHTML(): string;
     getMarkdown(): string;
+    setContent(content:RichContent,format?:RichFormat): void;
     nodeAt(pos:number): RichNodeJSON | null;
     resolve(pos:number): {pos:number;parent:string;index:number;parentOffset:number;start:number;end:number;depth:number;marks:NonNullable<RichNodeJSON["marks"]>};
     insertContent(content:string | RichNodeJSON | RichNodeJSON[],format?:"markdown"|"text"|"json"|"html"): boolean;

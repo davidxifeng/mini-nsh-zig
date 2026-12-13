@@ -314,6 +314,9 @@ export class RichEditorSession {
     }
     return null;
   }
+  setContent(content,format) {
+    this.run({type:"setContent",content,format});
+  }
   insertContent(content,format) { return this.run(insertContent(content,format)); }
   dispatch(tr) {
     const parts = (tr.steps ?? []).map(step => {
@@ -323,7 +326,7 @@ export class RichEditorSession {
     });
     if (tr.selection) {
       const s = tr.selection;
-      parts.push(s.type === "node" ? setNodeSelection(s.anchor) : setTextSelection(s.anchor,s.head));
+      parts.push(s.type === "all" ? selectAll() : s.type === "node" ? setNodeSelection(s.anchor) : setTextSelection(s.anchor,s.head));
     }
     if (parts.length && !this.run(chain(parts))) throw Error("Cannot apply rich transaction");
   }
@@ -410,7 +413,9 @@ export class RichEditorSession {
     for (const row of this.index.rows) {
       if (row.from > to) break;
       if (row.to < from) continue;
-      if (richHas(row.node,name,attrs) || richHas(row.parent,name,attrs)) return true;
+      if (richHas(row.node,name,attrs)) return true;
+      for (let n=row.parent; n; n=this.index.containers.get(n)?.parent)
+        if (richHas(n,name,attrs)) return true;
       if (empty) return (this.storedMarks ?? richMarksAt(row,from)).some(m => richHas(m,name,attrs));
       let at = row.from;
       for (const n of row.node.content ?? []) {
@@ -429,7 +434,22 @@ export class RichEditorSession {
     const {from,to,empty} = cmd.range ?? this.selection;
     let doc = this._doc, selection = this.selection, stored;
     let pop, push, prepared;
-    if (type === "chain") {
+    if (type === "first") {
+      for (const part of cmd.commands) if (this.applyCommand(part,commit)) return true;
+      return false;
+    } else if (type === "setContent" || (type === "insertText" && selection.type === "all")) {
+      const text = type === "insertText" ? cmd.text : cmd.content;
+      doc = this.schema ? this.schema.parse(text,cmd.format) : richDocument(text,cmd.format,true,this.atomTypes);
+      this.prepareNodes(doc);
+      prepared = richIndex(doc,this);
+      selection = richSelection(type === "insertText" ? prepared.rows.at(-1)?.to ?? 0 : prepared.rows[0]?.from ?? 0);
+    } else if (type === "selectAll") {
+      selection = {...richSelection(0,size),type:"all",kind:"all"};
+    } else if (["wrapIn","wrapInList","lift","liftListItem","sinkListItem","splitListItem"].includes(type)) {
+      const result = richStructural(this,cmd);
+      if (!result) return false;
+      ({doc,selection} = result);
+    } else if (type === "chain") {
       // Stage edits on the same persistent tree. Only the resulting
       // transaction reaches filters, listeners and the real undo stack.
       const draft = Object.assign(Object.create(RichEditorSession.prototype),this,{
@@ -500,8 +520,9 @@ export class RichEditorSession {
       }
       doc = richRewrite(doc,changes);
     } else if (type === "nodeSelection") {
-      if (!this.index.byPos.has(cmd.pos)) return false;
-      selection = {...richSelection(cmd.pos,cmd.pos+1),type:"node",kind:"node"};
+      const {child} = this.position(cmd.pos);
+      if (!child || child.type === "text") return false;
+      selection = {...richSelection(cmd.pos,cmd.pos+richNodeSize(child,this.atomTypes)),type:"node",kind:"node"};
     } else if (type === "attributes" || type === "deleteAtom") {
       const item = this.index.byPos.get(cmd.pos);
       if (!item) {

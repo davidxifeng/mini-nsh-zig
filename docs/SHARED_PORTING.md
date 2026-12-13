@@ -541,3 +541,5 @@ Follow term/mod.rs and keys.rs. A VM-owned native object releases its parser and
 ### Rich document model
 
 Follow nsh-base rich_editor/js/mod.rs RichSchema and resolve. Compile child expressions per schema, normalize attributes at the JSON boundary and reuse the session's subtree extents for position queries. RichSchema.tsx checks a reference link, UTF-16 offsets in a nested block, rejects an empty document and an unknown mark and checks end positions in both loaders. The formatters target the starter vocabulary. Custom DOM parsers and arbitrary schema fitting need separate coverage.
+
+Following rich_editor/commands, wrapping, splitting, sinking and lifting rebuild only the changed path and rebase the selection over opening and closing boundaries. A command chain stages edits before recording one undo item. RichBlocks.tsx checks a dry run, nested item depth, lifting through two levels and undoing a whole-document replacement.
