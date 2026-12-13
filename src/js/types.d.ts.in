@@ -1743,7 +1743,7 @@ declare module "nsh/base" {
   export interface DiffViewProps extends Omit<ViewProps,"ref"|"children">, DiffStatsOptions {
     ref?: DiffViewRef | import("nsh").Signal<DiffViewRef|null> | import("nsh").Signal<DiffViewRef|undefined> |
       (((ref:DiffViewRef)=>void) & {readonly set?: never});
-    patch?:string; renderFileHeader?:(file:DiffFile)=>JSX.Element; onFileToggle?:(e:{file:DiffFile})=>void;
+    softWrap?:boolean; patch?:string; renderFileHeader?:(file:DiffFile)=>JSX.Element; onFileToggle?:(e:{file:DiffFile})=>void;
     oldValue?:string; newValue?:string; layout?:DiffLayout; inline?:DiffInline; indicators?:DiffIndicators;
     contextLines?:number; expandAll?:boolean; lineNumbers?:boolean; background?:boolean;
     fontSize?:number; fontFamily?:string; lineHeight?:number; contentInset?:Partial<Record<"top"|"right"|"bottom"|"left",number>>;

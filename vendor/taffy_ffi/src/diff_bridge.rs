@@ -144,3 +144,50 @@ pub unsafe extern "C" fn nsh_diff_ranges(
     report(target, result.as_ptr(), result.len());
     true
 }
+
+// Only non-ASCII lines need segmentation. The caller owns one reusable
+// scratch slot per input byte, an upper bound on the number of clusters.
+#[repr(C)]
+pub struct Cluster {
+    units: u32,
+    columns: u32,
+    flags: u32,
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn nsh_diff_clusters(
+    bytes: *const u8,
+    len: usize,
+    out: *mut Cluster,
+) -> usize {
+    use unicode_width::UnicodeWidthChar;
+    let Ok(s) = str::from_utf8(unsafe { slice::from_raw_parts(bytes, len) }) else {
+        return 0;
+    };
+    let mut breaks = unicode_linebreak::linebreaks(s)
+        .map(|(pos, _)| pos)
+        .peekable();
+    let mut n = 0;
+    for (start, cluster) in s.grapheme_indices(true) {
+        while breaks.peek().is_some_and(|pos| *pos < start) {
+            breaks.next();
+        }
+        let first = cluster.chars().next().unwrap();
+        let flags = (first.is_whitespace() as u32)
+            | (((first == '\t') as u32) << 1)
+            | (((breaks.peek() == Some(&start)) as u32) << 2);
+        let entry = Cluster {
+            units: cluster.encode_utf16().count() as u32,
+            columns: cluster
+                .chars()
+                .filter_map(UnicodeWidthChar::width)
+                .sum::<usize>() as u32,
+            flags,
+        };
+        unsafe {
+            out.add(n).write(entry);
+        }
+        n += 1;
+    }
+    n
+}

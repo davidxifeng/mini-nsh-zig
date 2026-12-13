@@ -1,6 +1,6 @@
 // DiffView has three distinct lifetimes. Recompute the diff for text changes,
 // layout for geometry changes, and just the mounted window on scroll.
-import { diffRanges } from "nsh:rt";
+import { diffRanges, diffMeasure } from "nsh:rt";
 
 function diffStats(before,after,options) {
   const [added,deleted,hunks]=new Uint32Array(diffRanges(before,after,options?.ignoreWhitespace?3:2));
@@ -123,6 +123,21 @@ function diffRows(model,split,context,all,expanded) {
   }
   return rows;
 }
+// Reuse the sparse break map across resizes that leave the column count
+// unchanged. No per-line slicing or JS/C crossing during measurement.
+function diffMeasureSide(side,columns) {
+  if (side.measured?.columns===columns) return side.measured;
+  const data=new Uint32Array(diffMeasure(side.value,columns)),lines=new Map();
+  for (let i=1;i<data.length;i+=3) {
+    const index=data[i],at=data[i+1],spaces=data[i+2];
+    let row=lines.get(index);
+    if (!row) lines.set(index,row={breaks:[0]});
+    if (spaces) (row.tabs??=[]).push(spaces);
+    else row.breaks.push(at);
+  }
+  return side.measured={columns,width:data[0],lines};
+}
+
 function diffGeometry(model,rows,props,size) {
   const split=props.layout!=="unified",inset=props.contentInset;
   const font=Math.max(1,props.fontSize||13),height=Math.max(1,props.lineHeight||20);
@@ -132,6 +147,9 @@ function diffGeometry(model,rows,props,size) {
   const gutter=3+(props.lineNumbers===false?0:split?number+16:2*number+24)+(props.indicators==="classic"?cell*2:0);
   const top=Math.max(0,inset?.top||0), left=Math.max(0,inset?.left||0);
   const width=Math.max(0,size.width-left-Math.max(0,inset?.right||0));
+  const room=width/(split?2:1)-gutter-16;
+  const columns=props.softWrap && room>0 && cell>0?Math.max(1,Math.floor(room/cell)):0;
+  const measure={old:diffMeasureSide(model.old,columns),new:diffMeasureSide(model.new,columns)};
   const bounds=[], offsets=new Float64Array(rows.length+1);
   let y=top;
   const notes=new Map();
@@ -144,6 +162,7 @@ function diffGeometry(model,rows,props,size) {
     const r=rows[i];
     offsets[i]=r.y=y;
     r.height=height;
+    if (columns) r.height*=Math.max(measure.old.lines.get(r.old)?.breaks.length??1,measure.new.lines.get(r.new)?.breaks.length??1);
     const old=notes.size && notes.get("old"+r.old),next=notes.size && notes.get("new"+r.new);
     if (old || next) {
       r.notes=[old??[],next??[]];
@@ -157,7 +176,7 @@ function diffGeometry(model,rows,props,size) {
     }
   }
   offsets[rows.length]=y;
-  return {rows,offsets,left,width,split,height,font,number,gutter,cell,bounds,total:y+Math.max(0,inset?.bottom||0)};
+  return {rows,measure,offsets,left,width,split,height,font,number,gutter,cell,bounds,total:y+Math.max(0,inset?.bottom||0)};
 }
 
 export function DiffView(props) {
@@ -191,7 +210,7 @@ export function DiffView(props) {
   const layout=computed(()=>{
     revision();
     const data=model(),size=viewport();
-    if (!data) return;
+    if (!data || !size.width || !size.height) return;
     const context=Math.max(0,Math.trunc(props.contextLines??3));
     // A different part style or inline mode invalidates the mounted cells.
     props.inline; props.background; props.classes; props.styles; props.fontFamily; props.selectLineOnPress;
@@ -272,12 +291,12 @@ export function DiffView(props) {
     if (by && target) jump(target.index);
     return target?.index??null;
   }
-  const bounds=()=>layout().bounds.map(({index,bounds:b})=>({index,bounds:{origin:{...b.origin},size:{...b.size}}}));
+  const bounds=()=>(layout()?.bounds??[]).map(({index,bounds:b})=>({index,bounds:{origin:{...b.origin},size:{...b.size}}}));
   const methods={
     files:async()=>model().sections?.map(s=>({...s.file}))??[],
     toggleFile:collapse,collapseFile:path=>collapse(path,true),expandFile:path=>collapse(path,false),
     scrollToFile(path) {
-      const row=layout().rows.find(r=>r.file?.path===path);
+      const row=layout()?.rows.find(r=>r.file?.path===path);
       if (row) offset(row.y-Math.max(0,props.contentInset?.top||0));
     },
     stats:async()=>({...model().stats}),hunks:async()=>model().hunks.map(h=>({...h})),hunkBounds:async()=>bounds(),
@@ -382,21 +401,42 @@ export function DiffView(props) {
       ["indicator"+tint],old?"−":"+");
     const contentBox=box(cell,{flex:1,height:row.height,overflow:"hidden"},["content"]);
     const text=g.data[side].line(line);
-    const t=box(contentBox,{...ink,height:g.height},["line",tint && "line"+tint],text);
-    if (props.selectLineOnPress) prop(t,"onPress",onPress);
+    const spec=g.measure[side].lines.get(line);
+    const breaks=spec?.breaks??[0];
+    let ranges,style;
     if (row.link && props.inline!=="none") {
       const pair=row.link;
-      const ranges=pair.ranges??=new Uint32Array(diffRanges(g.data.old.line(pair.old),g.data.new.line(pair.new),
+      ranges=pair.ranges??=new Uint32Array(diffRanges(g.data.old.line(pair.old),g.data.new.line(pair.new),
         props.inline==="char"?6:props.inline==="word"?5:4));
-      const runs=[],part="word"+tint;
-      const style={...editorStyle(props.classes?.[part]),...props.styles?.[part]};
-      let at=0;
-      function span(end,bg,color) {if (end>at) {runs.push(end,0,0,0,0,color,bg,0);at=end;}}
-      for (let i=0;i<ranges.length;i+=3) if (ranges[i]===(old?0:1)) {
-        span(ranges[i+1]);
-        span(ranges[i+2],style.backgroundColor??(old?"#fe626246":"#32c97146"),style.color);
+      const part="word"+tint;
+      style={...editorStyle(props.classes?.[part]),...props.styles?.[part]};
+    }
+    let tab=0,run=0;
+    for (let j=0;j<breaks.length;j++) {
+      const start=breaks[j],stop=breaks[j+1]??text.length;
+      const runs=[];
+      let at=start,value="";
+      const span=(end,bg,color)=>{
+        if (end<=at) return;
+        const s=text.slice(at,end);
+        value+=spec?.tabs?s.replace(/\t/g,()=>" ".repeat(spec.tabs[tab++])):s;
+        runs.push(value.length,0,0,0,0,color,bg,0);
+        at=end;
+      };
+      while (run<ranges?.length && (ranges[run] !== (old?0:1) || ranges[run+1]<stop)) {
+        if (ranges[run]===(old?0:1)) {
+          span(ranges[run+1]);
+          span(Math.min(stop,ranges[run+2]),style.backgroundColor??(old?"#fe626246":"#32c97146"),style.color);
+          if (ranges[run+2]>stop) break;
+        }
+        run+=3;
       }
-      if (runs.length) {span(text.length);richText(t,text,runs,8);}
+      const decorated=runs.length>0;
+      if (decorated || spec?.tabs) span(stop);
+      else value=text.slice(start,stop);
+      const t=box(contentBox,{...ink,marginLeft:8,height:g.height},["line",tint && "line"+tint],value);
+      if (props.selectLineOnPress) prop(t,"onPress",onPress);
+      if (decorated) richText(t,value,runs,8);
     }
     cond(cell,()=>{
       const s=selected();

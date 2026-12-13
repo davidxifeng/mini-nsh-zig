@@ -525,3 +525,7 @@ The 204-case pre-DiffView regression passed in isolation on both loaders (4,187 
 ### Unified patches
 
 Use diff/patch.rs and files.rs as the reference. Parse file metadata, header counts and missing line breaks before publishing a model. Compute each excerpt independently. Public hunks have file-local starts and global indices, lineInfo maps joined indices to original printed numbers. Collapse state follows surviving paths and a jump opens a collapsed file. The parser never opens a path from a patch. DiffPatch.tsx covers renaming, binary metadata, two excerpt ranges, patch replacement and a truncated hunk in both loaders. The 58 non-wrapping steps of base-diff passed in a reduced run.
+
+### Wrapped DiffView rows
+
+Apply diff/geometry.rs and controller.rs::wrap_columns to the text area after gutters and padding. Zig computes the width and sparse break and tab maps once per side and column count. ASCII lines avoid segmentation. For non-ASCII lines use the reference's Unicode width and break libraries and reuse one scratch buffer for clusters. A split pair takes the taller side, inline attributes are split in UTF-16 coordinates and following headers and hunk bounds use the updated offsets. The 195 Zig tests and both full DiffView scripts passed (76 steps, 53 assertions per loader).

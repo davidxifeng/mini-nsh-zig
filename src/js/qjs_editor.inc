@@ -122,3 +122,22 @@ static JSValue js_diff_ranges(JSContext *ctx,JSValue self,int argc,JSValue *argv
     return JS_ThrowInternalError(ctx,"diff requires macOS");
 #endif
 }
+
+static JSValue js_diff_measure(JSContext *ctx,JSValue self,int argc,JSValue *argv) {
+#if TARGET_OS_OSX
+    extern bool nsh_diff_measure(const char *,size_t,uint32_t,DiffRanges *,
+                                 void (*)(DiffRanges *,const uint32_t *,size_t));
+    if (argc<2 || !JS_IsString(argv[0])) return JS_ThrowTypeError(ctx,"expected diff text");
+    uint32_t columns;
+    if (JS_ToUint32(ctx,&columns,argv[1])) return JS_EXCEPTION;
+    size_t n=0;
+    const char *text=JS_ToCStringLen(ctx,&n,argv[0]);
+    if (!text) return JS_EXCEPTION;
+    DiffRanges dest={ctx,JS_UNDEFINED};
+    bool ok=nsh_diff_measure(text,n,columns,&dest,diff_result);
+    JS_FreeCString(ctx,text);
+    return ok ? dest.value : JS_ThrowRangeError(ctx,"cannot measure diff text");
+#else
+    return JS_ThrowInternalError(ctx,"diff requires macOS");
+#endif
+}

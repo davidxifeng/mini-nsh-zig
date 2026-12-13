@@ -24,6 +24,7 @@ base/base-date-picker
 base/base-date-picker-parts
 base/base-dialog
 base/base-dialog-backdrop
+base/base-diff
 base/base-diff-props
 base/base-dock
 base/base-dock-render-handle
