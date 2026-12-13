@@ -868,10 +868,9 @@ export function TextView(props) {
     const node=textBlock(props,block);
     if (refs) {
       const i=index();
-      let held;
       prop(node,"ref",ref=>{
-        if (ref) refs.rows[i]=held=ref;
-        else if (refs.rows[i]===held) delete refs.rows[i];
+        refs.rows[i]=ref;
+        cleanup(()=>{if (refs.rows[i]===ref) delete refs.rows[i];});
       });
     }
     return node;

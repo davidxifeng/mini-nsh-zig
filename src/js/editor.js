@@ -530,12 +530,10 @@ export function Editor(props) {
   };
   if (props.ref) {
     const target = props.ref;
-    let published;
     prop(node,"ref",ref => {
-      if (ref) published = Object.assign(ref,methods);
-      if (target.set) {
-        if (ref || target.peek() === published) target.set(ref ?? null);
-      } else target(ref);
+      publishRef(target,Object.assign(ref,methods));
+      // Editor sessions currently use their own detach notification in mymd.
+      if (!target.set) cleanup(()=>target(null));
     });
   }
   return node;

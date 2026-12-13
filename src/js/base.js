@@ -2,7 +2,7 @@
 // Bind only host properties a control actually uses. Never spread children
 // into the view or read their getters twice.
 import { token as themeToken, computed, untracked, windowSize, ROOT_ID, createView, createText, effect, context, signal, cleanup, batch, keymap, createAnimatedValue, reduceMotion } from "nsh";
-import { flattenStyle, bindProp, element, prop, insert, slider, each, cond, popup, popupInfo, menuMove, menuTypeahead, resizePanels, splitter, showAlert, scrollbars } from "nsh:rt";
+import { publishRef, flattenStyle, bindProp, element, prop, insert, slider, each, cond, popup, popupInfo, menuMove, menuTypeahead, resizePanels, splitter, showAlert, scrollbars } from "nsh:rt";
 
 function forward(node, props, key) {
   const d = Object.getOwnPropertyDescriptor(props, key);
@@ -29,10 +29,7 @@ export function Input(props) {
   forwardClasses(node, props);
   if ("value" in props) forward(node, props, "value");
   else if (props.defaultValue != null) prop(node, "value", props.defaultValue);
-  if ("ref" in props) {
-    const ref = props.ref;
-    prop(node,"ref",typeof ref === "function" && !ref.set ? value => { if (value) ref(value); } : ref,2);
-  }
+  if ("ref" in props) prop(node,"ref",props.ref,2);
   if ("onChange" in props) prop(node, "onChange", value => props.onChange?.({value}));
   if ("onSubmit" in props) prop(node, "onSubmit", text => props.onSubmit?.({text}));
   return node;
@@ -340,8 +337,7 @@ export function Slider(props) {
       if (ref) ref.focus = thumb => {
         if (live && !props.disabled) prop(thumb !== "end" && pair() ? start : end,"__focus",true);
       };
-      if (props.ref?.set) props.ref.set(ref);
-      else props.ref?.(ref);
+      publishRef(props.ref,ref);
     }};
     cleanup(() => {live=false;});
   }

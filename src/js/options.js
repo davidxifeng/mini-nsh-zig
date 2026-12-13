@@ -279,13 +279,7 @@ function optionPanel(parent, props, select) {
 
 function optionRef(node,target,methods) {
   if (!target) return;
-  let published;
-  prop(node,"ref",ref=>{
-    if (ref) published=Object.assign(ref,methods);
-    if (target.set) {
-      if (ref || target.peek()===published) target.set(ref??null);
-    } else target(ref);
-  });
+  prop(node,"ref",ref=>publishRef(target,Object.assign(ref,methods)));
 }
 
 export function Command(props) {

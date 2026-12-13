@@ -201,8 +201,7 @@ export function DataTable(props) {
   delete host.onContextMenu;
   host.ref={value:ref=>{
     if (ref) Object.assign(ref,api);
-    if (props.ref?.set) props.ref.set(ref);
-    else props.ref?.(ref);
+    publishRef(props.ref,ref);
   }};
   const node=root(Object.defineProperties({},host),
     ()=>[__nsh_classes(props),props.classes?.root].join(" "),

@@ -1612,6 +1612,7 @@ fn viewField(tree: *const core.Core, surface: *macos.MacosBackend, id: ops.NodeI
     const n = tree.getNode(id) orelse return error.TestTargetMissing;
     const ax = n.accessibility();
     const eq = std.mem.eql;
+    if (eq(u8, name, "tag")) return @tagName(n.tag);
     if (n.tag == .input and eq(u8, name, "value")) return n.input_value;
     if (eq(u8, name, "selectableView")) return if (n.selectable) "true" else null;
     if (eq(u8, name, "delayLongPress")) return if (n.press_delay < 0) null else try std.fmt.bufPrint(buf, "{d}", .{n.press_delay});

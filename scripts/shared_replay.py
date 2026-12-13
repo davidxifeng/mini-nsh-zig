@@ -26,7 +26,16 @@ EXCLUSIONS = {
 # Keep both expectations in every result. Only the desktop branch of the
 # upstream implementation can justify a macOS-specific assertion.
 DROPDOWN = "nsh-base/src/popup.rs::dropdown presents an anchored desktop list and handles an outside press"
+ACCESSORY = ("nsh-js/src/platform_modules.rs::nothing mounts no accessory on macOS, "
+             "dom.rs::platform_props ignores ios. Check both ordinary input frames and native element kinds.")
 PLATFORM_ASSERTIONS = {
+    "props/props-view-styling": {
+        "expect Accessory bar": ("absent Accessory bar", ACCESSORY),
+        "prop id:field ios.inputAccessoryViewID bar": ("frame id:field 0 213 390 40", ACCESSORY),
+        "prop id:field inputAccessoryView true": ("prop id:field tag input", ACCESSORY),
+        "prop id:other inputAccessoryViewID missing": ("frame id:other 0 253 390 40", ACCESSORY),
+        "noprop id:other inputAccessoryView": ("prop id:other tag input", ACCESSORY),
+    },
     "base/base-combobox-parts": {
         "style below:parent:scroll:label:Apple backgroundColor #000000ff": (
             "prop parent:scroll:label:Apple placement bottom", DROPDOWN),

@@ -100,7 +100,6 @@ const form = (
   <Scroll onScroll={scroll} ref={node => node?.id.toFixed()}>
     <Input {...field} />
     <Input ref={node => {
-      // @ts-expect-error refs clear with null when the owner unmounts
       node.id;
       if (node) {
         // @ts-expect-error node identity is read-only

@@ -55,7 +55,7 @@ pub fn compileLocated(alloc: std.mem.Allocator, src: []const u8, offset: *usize,
     if (p.has_viewability) try out.appendSlice(alloc, @embedFile("viewability.js"));
     if (p.has_refs) {
         try out.appendSlice(alloc,
-            \\function __nsh_ref(get,put){let current;return n=>{if(n!=null||get()===current)put(current=n??undefined)}}
+            \\function __nsh_ref(get,put){return n=>{if(n!=null){put(n);__rt.cleanup(()=>{if(get()===n)put(undefined)})}}}
             \\function __nsh_field(o,k){const v=o[k];return typeof v==='function'?v:__nsh_ref(()=>o[k],n=>o[k]=n)}
             \\
         );

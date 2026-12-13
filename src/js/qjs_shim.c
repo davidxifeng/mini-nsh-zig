@@ -2463,10 +2463,28 @@ static JSValue js_popup_info(JSContext *ctx, JSValue self, int argc, JSValue *ar
 // most recent mount, so an older node must not clear its replacement.
 static JSValue clear_node_ref(JSContext* ctx, JSValue self, int argc, JSValue* argv, int magic, JSValue* data) {
     NshSignalData* sig = JS_GetOpaque(data[0], get_rt(ctx)->signal_class_id);
-    JSValue empty = sig && sig->empty_undefined ? JS_UNDEFINED : JS_NULL;
-    if (!sig) return JS_Call(ctx, data[0], JS_UNDEFINED, 1, &empty);
+    JSValue empty = sig->empty_undefined ? JS_UNDEFINED : JS_NULL;
     if (!JS_IsStrictEqual(ctx, sig->value, data[1])) return JS_UNDEFINED;
     return js_signal_set(ctx, data[0], 1, &empty);
+}
+
+// As in dom::apply_ref the callback receives a node once, untracked.
+// Only a writable signal needs to retain its current node until disposal.
+static JSValue js_publish_ref(JSContext* ctx, JSValue self, int argc, JSValue* argv) {
+    if (argc < 2 || JS_IsNull(argv[0]) || JS_IsUndefined(argv[0])) return JS_UNDEFINED;
+    NshQjsRuntime* rt = get_rt(ctx);
+    bool signal = JS_GetOpaque(argv[0],rt->signal_class_id) != NULL;
+    if (signal) {
+        JSValue clear = JS_NewCFunctionData(ctx,clear_node_ref,0,0,2,argv);
+        if (JS_IsException(clear)) return clear;
+        JSValue registered = js_nsh_cleanup(ctx,JS_UNDEFINED,1,&clear);
+        JS_FreeValue(ctx,clear);
+        if (JS_IsException(registered)) return registered;
+    } else if (!JS_IsFunction(ctx,argv[0])) return JS_ThrowTypeError(ctx,"ref expects a signal or callback");
+    uint8_t previous = rt->cbs.set_tracking(rt->userdata,0);
+    JSValue result = signal ? js_signal_set(ctx,argv[0],1,&argv[1]) : JS_Call(ctx,argv[0],JS_UNDEFINED,1,&argv[1]);
+    rt->cbs.set_tracking(rt->userdata,previous);
+    return result;
 }
 
 static JSValue js_input_ref(JSContext* ctx, JSValue self, int argc, JSValue* argv, int magic, JSValue* data) {
@@ -2588,15 +2606,8 @@ static JSValue set_node_ref(JSContext* ctx, uint32_t id, JSValue target, bool li
         }
     }
     JSValue data[] = { target, node };
-    JSValue clear = JS_NewCFunctionData(ctx, clear_node_ref, 0, 0, 2, data);
-    JSValue result = JS_EXCEPTION;
-    if (!JS_IsException(clear) && !JS_IsException(js_nsh_cleanup(ctx, JS_UNDEFINED, 1, &clear))) {
-        uint8_t previous = rt->cbs.set_tracking(rt->userdata, 0);
-        result = signal ? js_signal_set(ctx, target, 1, &node) : JS_Call(ctx, target, JS_UNDEFINED, 1, &node);
-        rt->cbs.set_tracking(rt->userdata, previous);
-    }
+    JSValue result = js_publish_ref(ctx, JS_UNDEFINED, 2, data);
     JS_FreeValue(ctx, node);
-    JS_FreeValue(ctx, clear);
     return result;
 }
 
@@ -3661,6 +3672,8 @@ static const JSCFunctionListEntry nsh_rt_module_funcs[] = {
     JS_CFUNC_DEF("scrollbars", 2, js_rt_scrollbars),
     JS_CFUNC_DEF("insert", 3, js_rt_insert),
     JS_CFUNC_DEF("prop", 3, js_rt_prop),
+    JS_CFUNC_DEF("publishRef", 2, js_publish_ref),
+    JS_CFUNC_DEF("cleanup", 1, js_nsh_cleanup),
     JS_CFUNC_DEF("flattenStyle", 1, js_flatten_style),
     JS_CFUNC_DEF("bindProp", 3, js_rt_bind_prop),
     JS_CFUNC_DEF("setText", 2, js_set_text),

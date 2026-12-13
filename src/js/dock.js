@@ -232,8 +232,7 @@ export function DockArea(props) {
   host.ref = {value:ref => {
     area = ref;
     if (ref) Object.assign(ref,api);
-    if (typeof props.ref?.set === "function") props.ref.set(ref);
-    else props.ref?.(ref);
+    publishRef(props.ref,ref);
   }};
   const node = root(Object.defineProperties({},host));
   prop(node,"onLayout",e => { size.set(e.bounds.size); props.onLayout?.(e); });

@@ -136,3 +136,4 @@ props/props-scroll-edge-element
 props/props-scroll-zoom
 props/props-text-copy
 props/props-view-accessibility
+props/props-view-styling

@@ -124,7 +124,7 @@ Computed values are read-only accessors. The calculation receives the previous r
 
 Use `const Theme = context(defaultTheme)` and `<Theme.Provider value={theme()}><Heading /></Theme.Provider>` to share a value. Descendants call `Theme()` to read the nearest value. The [Counter heading](examples/counter/Heading.tsx) follows theme changes across module boundaries.
 
-Native elements also accept `ref`. Pass a callback or a signal such as `const field = signal<NodeRef | null>(null)` to `<Input ref={field} />`. Simple variables, fields, keyed fields and `signal<InputRef>()` are also supported. The latter forms clear to `undefined` on unmount. Callbacks and signals initialized with null receive `null`. An old node cannot clear a newer assignment. See [Refs](tests/compat/Refs.tsx).
+Native elements also accept `ref`. Pass a callback or a signal such as `const field = signal<NodeRef | null>(null)` to `<Input ref={field} />`. Simple variables, fields, keyed fields and `signal<InputRef>()` are also supported. The latter forms clear to `undefined` on unmount. Callbacks receive the mounted node once, outside dependency tracking. Signals initialized with null clear to `null`. Editor sessions retain an explicit detach callback for mymd. An old node cannot clear a newer assignment. See [Refs](tests/compat/Refs.tsx).
 
 Use `await node.measure()` to get parent-relative `bounds.origin`, `bounds.size` and root-relative `pagePosition` after layout. A detached node returns `null`. [Measure](tests/compat/Measure.tsx) checks initial layout, a synchronous resize and removal. Page position accounts for vertical scroll offsets reported to the engine. Platform methods such as focus and selection are still pending.
 

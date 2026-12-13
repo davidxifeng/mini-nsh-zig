@@ -1915,7 +1915,7 @@ test "tsx: context providers shadow, restore and retain scopes for events and ef
     try testing.expectEqualStrings("light-inner", eng.core.getNode(7).?.text_content);
 }
 
-test "tsx: signal and callback refs clear on disposal without erasing newer mounts" {
+test "tsx: callback refs receive only mounted nodes and signals clear only their own mount" {
     const alloc = testing.allocator;
     var te = core.mount.MockTextEngine{};
     var rec = RecordingSink.init(alloc);
@@ -1950,7 +1950,7 @@ test "tsx: signal and callback refs clear on disposal without erasing newer moun
     defer alloc.free(code);
     try rt.evalModule("refs.js", code);
     _ = try eng.commitAndSubmit();
-    try testing.expectEqualStrings("mounted,removed,true,true", eng.core.getNode(eng.ui.next_id - 1).?.text_content);
+    try testing.expectEqualStrings("mounted,true,true", eng.core.getNode(eng.ui.next_id - 1).?.text_content);
 }
 
 test "source anchors preserve reactive JSX output and point into the original file" {

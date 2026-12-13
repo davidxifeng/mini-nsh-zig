@@ -1,6 +1,6 @@
 // Lazily installed. Keep WGSL separate from uniform changes so a slider
 // update never resends or recompiles the source.
-canvas => (function (create, spread, insert, effect, update, bindUniforms, signal, draw, color, webAccess, cleanup, record, prototypes) {
+canvas => (function (create, spread, insert, effect, update, bindUniforms, signal, draw, color, webAccess, cleanup, record, prototypes, publishRef) {
   function host(props, keys) {
     const node = create();
     const descriptors = Object.getOwnPropertyDescriptors(props);
@@ -130,8 +130,7 @@ canvas => (function (create, spread, insert, effect, update, bindUniforms, signa
       if (view) view.seek = seconds => {
         if (!disposed && Number.isFinite(seconds)) update(node,6,JSON.stringify(["seek",Math.max(0,seconds)]));
       };
-      if (ref.set) ref.set(view);
-      else ref(view);
+      publishRef(ref,view);
     }});
     return node;
   }
@@ -234,8 +233,7 @@ canvas => (function (create, spread, insert, effect, update, bindUniforms, signa
           }
         });
       }
-      if (ref.set) ref.set(view);
-      else ref(view);
+      publishRef(ref,view);
     }};
     if (!webAccess && props.onError)
       Promise.resolve().then(() => { if (!disposed) props.onError?.({code:"ERR_ACCESS_DENIED",message:"Web view access denied"}); });
