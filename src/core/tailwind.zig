@@ -10,7 +10,7 @@ const Theme = @import("theme.zig").Theme;
 
 // Lower half for a node, upper half for the nearest group. The mask
 // lets a reused cell keep its parsed style when unrelated inputs change.
-pub const Variant = enum(u4) {
+pub const Variant = enum(u5) {
     first,
     last,
     odd,
@@ -28,14 +28,17 @@ pub const Variant = enum(u4) {
     invalid,
     pressed,
 
-    pub fn bit(self: Variant) u32 {
-        return @as(u32, 1) << @backingInt(self);
+    @"focus-visible",
+    @"focus-within",
+
+    pub fn bit(self: Variant) u64 {
+        return @as(u64, 1) << @backingInt(self);
     }
 };
 
 pub const ParsedClasses = struct {
-    variant_mask: u32 = 0,
-    variant_value: u32 = 0,
+    variant_mask: u64 = 0,
+    variant_value: u64 = 0,
     group: bool = false,
     uses_theme: bool = false,
     translate_x: f32 = 0,
@@ -80,7 +83,7 @@ pub fn parseWithTheme(class_str: []const u8, theme: *const Theme) ParsedClasses 
     return parseVariants(class_str, theme, 0);
 }
 
-pub fn parseVariants(class_str: []const u8, theme: *const Theme, flags: u32) ParsedClasses {
+pub fn parseVariants(class_str: []const u8, theme: *const Theme, flags: u64) ParsedClasses {
     var out = ParsedClasses{};
     const resolver = Resolver{ .theme = theme, .used = &out.uses_theme };
     // Dark utilities outrank ordinary utilities regardless of source order.
@@ -118,7 +121,7 @@ pub fn parseVariants(class_str: []const u8, theme: *const Theme, flags: u32) Par
                         const attr = group orelse prefix;
                         const name = std.mem.cutPrefix(u8, attr, "aria-") orelse attr;
                         const variant = std.meta.stringToEnum(Variant, name) orelse break;
-                        const flag = if (group != null) variant.bit() << 16 else variant.bit();
+                        const flag = if (group != null) variant.bit() << 32 else variant.bit();
                         out.uses_theme = true;
                         out.variant_mask |= flag;
                         if (flags & flag == 0) continue :tokens;
@@ -186,9 +189,11 @@ fn applyStateToken(resolver: Resolver, slot: *?ops.StateStyle, tok: []const u8) 
     var matched = true;
     if (std.mem.startsWith(u8, tok, "bg-")) {
         if (resolver.color(tok[3..])) |c| ss.bg = c else matched = false;
+    } else if (std.mem.cutPrefix(u8, tok, "text-")) |token| {
+        if (resolver.color(token)) |c| ss.color = c else matched = false;
     } else if (std.mem.startsWith(u8, tok, "border-")) {
         const rest = tok[7..];
-        if (std.mem.eql(u8, rest, "0")) ss.border_width = 0 else if (std.mem.eql(u8, rest, "2")) ss.border_width = 2 else if (std.mem.eql(u8, rest, "4")) ss.border_width = 4 else if (resolver.color(rest)) |c| ss.border_color = c else matched = false;
+        if (std.mem.eql(u8, rest, "0")) ss.border_width = 0 else if (std.mem.eql(u8, rest, "2")) ss.border_width = 2 else if (std.mem.eql(u8, rest, "4")) ss.border_width = 4 else if (std.mem.eql(u8, rest, "8")) ss.border_width = 8 else if (resolver.color(rest)) |c| ss.border_color = c else matched = false;
     } else if (std.mem.eql(u8, tok, "border")) {
         ss.border_width = 1;
     } else if (resolver.radius(tok)) |r| {
@@ -483,6 +488,10 @@ fn applyBaseToken(resolver: Resolver, out: *ParsedClasses, tok: []const u8) void
         } else if (std.mem.eql(u8, rest, "4")) {
             out.style.sides.width_mask = 0;
             out.style.border_width = 4;
+            out.has_border_width = true;
+        } else if (std.mem.eql(u8, rest, "8")) {
+            out.style.sides.width_mask = 0;
+            out.style.border_width = 8;
             out.has_border_width = true;
         } else if (resolver.color(rest)) |c| {
             out.style.sides.color_mask = 0;

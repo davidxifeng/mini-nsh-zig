@@ -22,7 +22,7 @@ export function Input(props) {
   const node = element("input");
   if ("tooltip" in props) __tooltip(node,() => props.tooltip,props);
   for (const key of ["testID", "role","accessibilityState","accessibilityElementsHidden","accessibilityDescription","accessibilityHint","accessibilityDescribedBy","accessibilityLabel", "onMouseEnter","onMouseMove","onMouseLeave","onMouseUp","onContextMenu", "onFileDragEnter", "onFileDragLeave", "onFileDrop", "disabled", "style", "placeholder", "maxLength",
-                     "hoverStyle", "activeStyle", "focusStyle", "disabledStyle",
+                     "hoverStyle", "activeStyle", "focusStyle", "disabledStyle", "selectedStyle", "checkedStyle", "indeterminateStyle", "expandedStyle", "pressedStyle", "focusWithinStyle", "focusVisibleStyle",
                      "submitBehavior", "readonly", "autoCorrect", "multiline", "onContentSizeChange", "onCompositionChange", "onPaste", "pasteBehavior", "pasteMaxSize", "autoFocus", "onFocus", "onBlur"])
     forward(node, props, key);
   forwardClasses(node, props);
@@ -40,7 +40,7 @@ export function Input(props) {
 function root(props, classes, style, state) {
   const node = createView();
   if ("tooltip" in props) __tooltip(node,() => props.tooltip,props);
-  for (const key of ["testID", "hitSlop", "desktop", "macos", "selectable", "role","accessible","focusable","onFocus","onBlur","accessibilityState","accessibilityElementsHidden","accessibilityDescription","accessibilityHint","accessibilityDescribedBy","accessibilityLabel", "onMouseEnter","onMouseMove","onMouseLeave","onMouseUp","onContextMenu", "onFileDragEnter", "onFileDragLeave", "onFileDrop", "disabled", "hoverStyle", "activeStyle", "focusStyle", "disabledStyle", "ref"])
+  for (const key of ["testID", "hitSlop", "desktop", "macos", "selectable", "role","accessible","focusable","onFocus","onBlur","accessibilityState","accessibilityElementsHidden","accessibilityDescription","accessibilityHint","accessibilityDescribedBy","accessibilityLabel", "onMouseEnter","onMouseMove","onMouseLeave","onMouseUp","onContextMenu", "onFileDragEnter", "onFileDragLeave", "onFileDrop", "disabled", "hoverStyle", "activeStyle", "focusStyle", "disabledStyle", "selectedStyle", "checkedStyle", "indeterminateStyle", "expandedStyle", "pressedStyle", "focusWithinStyle", "focusVisibleStyle", "ref"])
     if (!state || key !== "accessibilityState") forward(node, props, key);
   if (state) bindProp(node, "accessibilityState", state);
   if (classes) bindProp(node, "class", classes);
@@ -902,6 +902,7 @@ function anchored(props,menu) {
   const state = popupState(props);
   const trigger = props.trigger;
   if (trigger) {
+    bindProp(trigger,"accessibilityState",() => ({ expanded: state.open(), hasPopup: true }));
     prop(trigger,"onPress",() => state.request(!state.open(),"triggerPress"));
     insert(owner,trigger);
   }

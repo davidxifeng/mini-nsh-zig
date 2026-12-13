@@ -30,6 +30,13 @@ modules/mod-picker
 modules/mod-standard-access
 modules/mod-storage
 paint/paint-image-rendering
+paint/state-checked
+paint/state-expanded
+paint/state-focus-visible
+paint/state-focus-within
+paint/state-indeterminate
+paint/state-pressed
+paint/state-styles
 props/props-media-webview
 props/props-scroll-edge-element
 props/props-text-copy

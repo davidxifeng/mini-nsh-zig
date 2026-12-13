@@ -167,6 +167,13 @@ pub const StateSlot = enum(u8) {
     active = 1,
     focus = 2,
     disabled = 3,
+    selected,
+    checked,
+    indeterminate,
+    expanded,
+    pressed,
+    focus_within,
+    focus_visible,
 };
 
 // Compact because the same declaration lives in each optional state style.
@@ -220,6 +227,7 @@ pub const BorderSides = extern struct {
 };
 
 pub const StateStyle = struct {
+    color: ?Color = null,
     bg: ?Color = null,
     border_color: ?Color = null,
     border_width: ?f32 = null,
@@ -243,7 +251,7 @@ pub const StateStyle = struct {
     }
 
     pub fn isEmpty(self: StateStyle) bool {
-        return self.outline.mask == 0 and self.bg == null and self.border_color == null and
+        return self.color == null and self.outline.mask == 0 and self.bg == null and self.border_color == null and
             self.border_width == null and self.corner_radius == null and self.opacity == null;
     }
 };

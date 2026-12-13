@@ -45,7 +45,7 @@ pub const UiEvent = union(enum) {
     hint_press: ops.NodeId,
     hover: struct { id: ops.NodeId, entered: bool },
     active: struct { id: ops.NodeId, pressed: bool },
-    focus: struct { id: ops.NodeId, focused: bool },
+    focus: struct { id: ops.NodeId, focused: bool, pointer: bool = false },
     input_paste: struct { id: ops.NodeId, packet: @import("desktop.zig").Pick },
     input_change: struct { id: ops.NodeId, text: []const u8, action: ?ops.InputAction = null },
     scroll: struct { id: ops.NodeId, offset_y: f32, viewport_h: f32, offset_x: f32 = 0, scale: f32 = 1 },
@@ -813,6 +813,7 @@ pub const Engine = struct {
                 const node = self.core.getNode(f.id) orelse return;
                 if (node.interaction.focused == f.focused) return;
                 self.core.setInteractionState(f.id, null, null, f.focused);
+                if (f.pointer) self.core.setFocusVisible(f.id, false);
                 if (self.core.input_action) |hook| hook.run(hook.ptr, f.id, if (f.focused) .focus else .blur, "");
             },
             .input_paste => |paste| {

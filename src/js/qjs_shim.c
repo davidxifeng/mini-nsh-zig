@@ -748,6 +748,11 @@ static void parse_state_style_obj(JSContext* ctx, JSValue obj, NshJsStateStyle* 
     if (!JS_IsObject(obj)) return;
     st->present = 1;
     {
+        JSValue v = JS_GetPropertyStr(ctx, obj, "color");
+        if (parse_color(ctx, v, st->color_rgba)) st->has_color = 1;
+        JS_FreeValue(ctx, v);
+    }
+    {
         JSValue v = JS_GetPropertyStr(ctx, obj, "backgroundColor");
         if (parse_color(ctx, v, st->bg_rgba)) st->has_bg = 1;
         JS_FreeValue(ctx, v);
@@ -1679,7 +1684,20 @@ extern void nsh_list_content(void *, uint32_t, const NshJsStyle *, const char *,
 extern void nsh_choice(void *, uint32_t, int);
 #include "qjs_touch.inc"
 
+// Keep these indices in sync with ops.StateSlot.
+static int state_slot(const char *name) {
+    static const char *const props[] = {
+        "hoverStyle", "activeStyle", "focusStyle", "disabledStyle",
+        "selectedStyle", "checkedStyle", "indeterminateStyle", "expandedStyle", "pressedStyle", "focusWithinStyle", "focusVisibleStyle"
+    };
+    if (!strstr(name, "Style")) return -1;
+    for (size_t i = 0; i < sizeof(props)/sizeof(*props); ++i)
+        if (!strcmp(name,props[i])) return (int)i;
+    return -1;
+}
+
 static void apply_rt_prop(JSContext* ctx, NshQjsRuntime* rt, uint32_t id, const char* name, JSValue val) {
+    int slot;
     if (!strcmp(name, "__host")) {
         bind_indexed(ctx, &rt->host_fields, id, val);
     } else if (!strcmp(name, "__sliderPart") && JS_IsNumber(val)) {
@@ -1825,22 +1843,10 @@ static void apply_rt_prop(JSContext* ctx, NshQjsRuntime* rt, uint32_t id, const 
         } else {
             rt->cbs.set_class(rt->userdata, id, "", 0);
         }
-    } else if (strcmp(name, "hoverStyle") == 0) {
+    } else if ((slot = state_slot(name)) >= 0) {
         NshJsStateStyle ss;
         parse_state_style_obj(ctx, val, &ss);
-        rt->cbs.set_state_style(rt->userdata, id, 0, &ss);
-    } else if (strcmp(name, "activeStyle") == 0) {
-        NshJsStateStyle ss;
-        parse_state_style_obj(ctx, val, &ss);
-        rt->cbs.set_state_style(rt->userdata, id, 1, &ss);
-    } else if (strcmp(name, "focusStyle") == 0) {
-        NshJsStateStyle ss;
-        parse_state_style_obj(ctx, val, &ss);
-        rt->cbs.set_state_style(rt->userdata, id, 2, &ss);
-    } else if (strcmp(name, "disabledStyle") == 0) {
-        NshJsStateStyle ss;
-        parse_state_style_obj(ctx, val, &ss);
-        rt->cbs.set_state_style(rt->userdata, id, 3, &ss);
+        rt->cbs.set_state_style(rt->userdata, id, (uint8_t)slot, &ss);
     } else if (strcmp(name, "disabled") == 0) {
         int b = JS_ToBool(ctx, val);
         rt->cbs.set_disabled(rt->userdata, id, b > 0 ? 1 : 0);

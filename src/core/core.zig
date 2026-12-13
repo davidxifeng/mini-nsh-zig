@@ -38,7 +38,13 @@ const Node = struct {
     class_parsed: ?tailwind.ParsedClasses = null,
     sibling_flags: u8 = 0,
     inline_style: ?ops.Style = null,
-    state_overrides: [4]?ops.StateStyle = .{ null, null, null, null },
+    // Dense nodes pay only for the slice. Rank the populated slots by
+    // counting lower bits, including when a reactive style is cleared.
+    state_mask: u16 = 0,
+    state_overrides: []ops.StateStyle = &.{},
+    focus_within: bool = false,
+    focus_visible: bool = false,
+    last_text_color: ops.Color = .black,
     slider_state: ?*slider.State = null,
     slider_part: slider.Role = .none,
     choice: ops.Choice = .none,
@@ -101,7 +107,36 @@ const Node = struct {
         if (child.rank() != 0) self.ranked_children -= 1;
     }
 
-    fn resolveVisual(self: *const Node) ops.VisualStyle {
+    fn stateBit(slot: ops.StateSlot) u16 {
+        return @as(u16, 1) << @intCast(@backingInt(slot));
+    }
+
+    fn stateStyle(self: *const Node, slot: ops.StateSlot) ?ops.StateStyle {
+        const bit = stateBit(slot);
+        if (self.state_mask & bit == 0) return null;
+        return self.state_overrides[@popCount(self.state_mask & (bit - 1))];
+    }
+
+    fn setStateStyle(self: *Node, alloc: std.mem.Allocator, slot: ops.StateSlot, value: ?ops.StateStyle) !void {
+        const bit = stateBit(slot);
+        const index = @popCount(self.state_mask & (bit - 1));
+        const old = self.state_overrides;
+        if ((self.state_mask & bit != 0) == (value != null)) {
+            if (value) |style| old[index] = style;
+            return;
+        }
+        const next = try alloc.alloc(ops.StateStyle, if (value != null) old.len + 1 else old.len - 1);
+        @memcpy(next[0..index], old[0..index]);
+        if (value) |style| {
+            next[index] = style;
+            @memcpy(next[index + 1 ..], old[index..]);
+        } else @memcpy(next[index..], old[index + 1 ..]);
+        alloc.free(old);
+        self.state_overrides = next;
+        self.state_mask ^= bit;
+    }
+
+    fn resolveVisual(self: *const Node, color: *ops.Color) ops.VisualStyle {
         var out = ops.VisualStyle{
             .backdrop = self.style.backdrop,
             .bg = self.style.bg,
@@ -119,24 +154,38 @@ const Node = struct {
             .transition = self.style.transition,
         };
         out.backdrop.macos = self.macos_backdrop;
-        const c_states: [4]?ops.StateStyle = if (self.class_parsed) |cp| cp.states else .{ null, null, null, null };
-        if (self.interaction.hovered) {
-            if (c_states[0]) |cs| cs.applyTo(&out);
-            if (self.style.hover_bg) |v| out.bg = v;
-            if (self.state_overrides[0] orelse self.style.hover_style) |ss| ss.applyTo(&out);
-        }
-        if (self.interaction.focused) {
-            if (c_states[2]) |cs| cs.applyTo(&out);
-            if (self.state_overrides[2] orelse self.style.focus_style) |ss| ss.applyTo(&out);
-        }
-        if (self.interaction.active) {
-            if (c_states[1]) |cs| cs.applyTo(&out);
-            if (self.style.active_bg) |v| out.bg = v;
-            if (self.state_overrides[1] orelse self.style.active_style) |ss| ss.applyTo(&out);
-        }
-        if (self.interaction.disabled) {
-            if (c_states[3]) |cs| cs.applyTo(&out);
-            if (self.state_overrides[3] orelse self.style.disabled_style) |ss| ss.applyTo(&out);
+        color.* = self.style.text_color;
+        const states = Core.variantState(self);
+        const bit = tailwind.Variant.bit;
+        const parts = [_]ops.StateSlot{ .selected, .checked, .indeterminate, .expanded, .pressed, .hover, .focus_within, .focus, .focus_visible, .active, .disabled };
+        const variants = [_]tailwind.Variant{ .selected, .checked, .indeterminate, .expanded, .pressed, .hover, .@"focus-within", .focus, .@"focus-visible", .active, .disabled };
+        inline for (parts, variants) |slot, variant| {
+            if ((slot == .disabled or !self.interaction.disabled) and states & bit(variant) != 0) {
+                const index = @backingInt(slot);
+                if (index < 4) {
+                    if (self.class_parsed) |*cp| if (cp.states[index]) |style| {
+                        style.applyTo(&out);
+                        if (style.color) |c| color.* = c;
+                    };
+                    const bg = switch (slot) {
+                        .hover => self.style.hover_bg,
+                        .active => self.style.active_bg,
+                        else => null,
+                    };
+                    if (bg) |v| out.bg = v;
+                }
+                const fallback = switch (slot) {
+                    .hover => self.style.hover_style,
+                    .active => self.style.active_style,
+                    .focus => self.style.focus_style,
+                    .disabled => self.style.disabled_style,
+                    else => null,
+                };
+                if (self.stateStyle(slot) orelse fallback) |style| {
+                    style.applyTo(&out);
+                    if (style.color) |c| color.* = c;
+                }
+            }
         }
         return out;
     }
@@ -148,6 +197,7 @@ const Node = struct {
     }
 
     fn deinit(self: *Node, alloc: std.mem.Allocator) void {
+        alloc.free(self.state_overrides);
         if (self.zoom_state) |state| alloc.destroy(state);
         if (self.slider_state) |state| alloc.destroy(state);
         self.children.deinit(alloc);
@@ -295,6 +345,8 @@ pub const Core = struct {
     scroll_time: ?u64 = null,
     list_cells_dirty: bool = false,
     interaction_dirty: bool = false,
+    focus_id: ?ops.NodeId = null,
+    focus_path: std.ArrayList(ops.NodeId) = .empty,
 
     pub fn init(alloc: std.mem.Allocator, initial_viewport: mount.Size) !Core {
         var core = Core{
@@ -355,13 +407,39 @@ pub const Core = struct {
         } else if (self.themed.fetchRemove(id)) |old| self.alloc.free(old.value);
     }
 
-    fn variantState(node: *const Node) u32 {
+    // The owner of a popup is its logical parent even on a separate
+    // surface. Rebuild this short path after moves, before resolving classes.
+    fn syncFocus(self: *Core) !void {
+        for (self.focus_path.items) |id| {
+            if (self.getNodeMut(id)) |old| old.focus_within = false;
+        }
+        self.focus_path.clearRetainingCapacity();
+        var cursor = self.focus_id;
+        while (cursor) |id| {
+            const node = self.getNode(id) orelse break;
+            try self.focus_path.append(self.alloc, id);
+            cursor = node.parent;
+            if (cursor == null and (id == ops.ROOT_ID or self.surfaces.contains(id))) {
+                for (self.focus_path.items) |part| self.getNodeMut(part).?.focus_within = true;
+                return;
+            }
+        }
+        if (self.focus_id) |id| if (self.getNodeMut(id)) |node| {
+            node.interaction.focused = false;
+        };
+        self.focus_id = null;
+        self.focus_path.clearRetainingCapacity();
+    }
+
+    fn variantState(node: *const Node) u64 {
         const bit = tailwind.Variant.bit;
-        var flags: u32 = node.sibling_flags;
+        var flags: u64 = node.sibling_flags;
         if (node.interaction.disabled or node.access.state & 4 != 0) flags |= bit(.disabled);
         if (node.interaction.hovered) flags |= bit(.hover);
         if (node.interaction.active) flags |= bit(.active);
         if (node.interaction.focused) flags |= bit(.focus);
+        if (node.interaction.focused and node.focus_visible) flags |= bit(.@"focus-visible");
+        if (node.focus_within) flags |= bit(.@"focus-within");
         if (node.access.state & 1 != 0 or node.choice == .selected_tab or node.choice == .option_selected or node.choice == .checked_radio) flags |= bit(.selected);
         if (node.access.state & 16 != 0 or node.choice == .checked_radio or node.choice == .checked_checkbox) flags |= bit(.checked);
         if (node.access.state & 32 != 0) flags |= bit(.indeterminate);
@@ -376,6 +454,7 @@ pub const Core = struct {
     // Ordinary nodes never enter it. Resolve only after all moves and state
     // changes are applied and before measuring the new layout.
     fn refreshVariants(self: *Core, items: *std.ArrayList(mount.MountItem)) !void {
+        if (self.focus_id != null or self.focus_path.items.len != 0) try self.syncFocus();
         if (self.themed.count() == 0) return;
         var it = self.themed.iterator();
         while (it.next()) |binding| {
@@ -383,12 +462,12 @@ pub const Core = struct {
             const mask = node.class_parsed.?.variant_mask;
             if (mask == 0) continue;
             var value = variantState(node);
-            if (mask >> 16 != 0) {
+            if (mask >> 32 != 0) {
                 var ancestor = node.parent;
                 while (ancestor) |id| {
                     const parent = self.getNode(id) orelse break;
                     if (parent.class_parsed != null and parent.class_parsed.?.group) {
-                        value |= variantState(parent) << 16;
+                        value |= variantState(parent) << 32;
                         break;
                     }
                     ancestor = parent.parent;
@@ -464,6 +543,7 @@ pub const Core = struct {
                 node.deinit(self.alloc);
             }
         }
+        self.focus_path.deinit(self.alloc);
         self.slots.deinit(self.alloc);
         self.taffy.deinit();
     }
@@ -620,7 +700,9 @@ pub const Core = struct {
         for (children_copy) |cid| {
             try self.pushOp(.{ .delete = .{ .id = cid } });
         }
-        root.state_overrides = .{ null, null, null, null };
+        self.alloc.free(root.state_overrides);
+        root.state_overrides = &.{};
+        root.state_mask = 0;
         const default_root_style = ops.Style{
             .width = .{ .px = self.viewport.w },
             .height = .{ .px = self.viewport.h },
@@ -647,6 +729,10 @@ pub const Core = struct {
         if (focused) |f| {
             if (node.interaction.focused != f) {
                 node.interaction.focused = f;
+                node.focus_visible = f;
+                if (f) {
+                    self.focus_id = id;
+                } else if (self.focus_id == id) self.focus_id = null;
                 changed = true;
             }
         }
@@ -654,6 +740,15 @@ pub const Core = struct {
             self.interaction_dirty = true;
             node.visual_dirty = true;
         }
+    }
+
+    pub fn setFocusVisible(self: *Core, id: ops.NodeId, visible: bool) void {
+        const node = self.getNodeMut(id) orelse return;
+        if (!node.interaction.focused) return;
+        const show = visible or (node.tag == .input and !node.event_mask.input.read_only) or node.tag == .editor;
+        if (show == node.focus_visible) return;
+        node.focus_visible = show;
+        self.interaction_dirty = true;
     }
 
     pub fn getNode(self: *const Core, id: ops.NodeId) ?*const Node {
@@ -1579,6 +1674,7 @@ pub const Core = struct {
             .delete => |del| {
                 self.choices_dirty = true;
                 const node = self.getNodeMut(del.id) orelse return;
+                if (self.focus_id == del.id) self.focus_id = null;
                 if (self.descriptions.fetchSwapRemove(del.id)) |entry| entry.value.deinit(self.alloc);
                 if (node.parent == null) _ = self.surfaces.swapRemove(del.id);
                 if (self.test_ids != null) try self.setTestId(del.id, "");
@@ -1648,7 +1744,7 @@ pub const Core = struct {
             },
             .set_state_style => |st_op| {
                 const node = self.getNodeMut(st_op.id) orelse return;
-                node.state_overrides[@backingInt(st_op.slot)] = st_op.state_style;
+                try node.setStateStyle(self.alloc, st_op.slot, st_op.state_style);
                 node.visual_dirty = true;
                 node.events_dirty = true;
             },
@@ -2427,7 +2523,13 @@ pub const Core = struct {
             }
         }
 
-        var resolved_visual = node.resolveVisual();
+        var color: ops.Color = undefined;
+        var resolved_visual = node.resolveVisual(&color);
+        if (!node.last_text_color.eql(color)) {
+            node.last_text_color = color;
+            if (node.tag == .text) node.text_dirty = true;
+            if (node.tag == .input) node.input_style_dirty = true;
+        }
         if (self.theme.reduce_motion) {
             resolved_visual.transition_ms = 0;
             resolved_visual.transition = .{};
@@ -2443,7 +2545,7 @@ pub const Core = struct {
                 errdefer if (layers) |list| self.alloc.free(list);
                 const stops = if (node.gradients_dirty) try self.alloc.dupe(@import("gradient.zig").Stop, node.style.gradients) else null;
                 if (stops != null or layers != null) {
-                    const c = node.style.text_color;
+                    const c = color;
                     var rgba: [4]u8 = undefined;
                     for (&rgba, [_]f32{ c.r, c.g, c.b, c.a }) |*dst, channel|
                         dst.* = @intFromFloat(@round(std.math.clamp(channel, 0, 1) * 255));
@@ -2475,7 +2577,7 @@ pub const Core = struct {
                 node.style.font_size,
                 node.style.font_bold,
                 node.style.paragraph,
-                node.style.text_color,
+                color,
                 cw,
                 ch,
             );
@@ -2490,7 +2592,7 @@ pub const Core = struct {
                 .content_rect = .{ .x = pad_l, .y = pad_t, .w = cw, .h = ch },
                 .font_size = node.style.font_size,
                 .bold = node.style.font_bold,
-                .color = node.style.text_color,
+                .color = color,
             } });
         }
 
@@ -2531,7 +2633,7 @@ pub const Core = struct {
                 node.input_style_dirty = false;
                 try items.append(self.alloc, .{ .input_style = .{
                     .id = id,
-                    .text_color = node.style.text_color,
+                    .text_color = color,
                     .font_size = node.style.font_size,
                     .bold = node.style.font_bold,
                     .mono = node.style.paragraph.mono != 0,
@@ -2542,9 +2644,9 @@ pub const Core = struct {
         }
 
         const c_states: [4]?ops.StateStyle = if (node.class_parsed) |cp| cp.states else .{ null, null, null, null };
-        const track_hover = node.event_mask.hint or node.choice.isMenuItem() or node.choice.isOption() or (node.style.hover_bg != null or node.style.hover_style != null or node.state_overrides[0] != null or c_states[0] != null);
-        const track_active = (node.style.active_bg != null or node.style.active_style != null or node.state_overrides[1] != null or c_states[1] != null) or node.event_mask.press;
-        const track_focus = (node.style.focus_style != null or node.state_overrides[2] != null or c_states[2] != null) or (node.tag == .input);
+        const track_hover = node.event_mask.hint or node.choice.isMenuItem() or node.choice.isOption() or (node.style.hover_bg != null or node.style.hover_style != null or node.state_mask & Node.stateBit(.hover) != 0 or c_states[0] != null);
+        const track_active = (node.style.active_bg != null or node.style.active_style != null or node.state_mask & Node.stateBit(.active) != 0 or c_states[1] != null) or node.event_mask.press;
+        const track_focus = (node.style.focus_style != null or node.state_mask & (Node.stateBit(.focus) | Node.stateBit(.focus_visible) | Node.stateBit(.focus_within)) != 0 or c_states[2] != null) or (node.tag == .input);
         const disabled = node.interaction.disabled;
         const events_changed = node.events_dirty or
             (if (node.last_events) |le| !le.eql(node.event_mask) else false) or

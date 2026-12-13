@@ -271,8 +271,18 @@ pub const Plan = struct {
                 const selector, const args = std.mem.cut(u8, label, "\t") orelse return error.InvalidHostEvent;
                 var target = try visualTarget(&eng.core, selector);
                 if (step == .view_state) {
-                    const state = std.meta.stringToEnum(enum { none, hovered, pressed, focused }, args) orelse return error.InvalidState;
-                    eng.core.setInteractionState(target, state == .hovered, state == .pressed, state == .focused);
+                    var words = std.mem.tokenizeScalar(u8, args, ' ');
+                    var flags = ops.InteractionState{};
+                    while (words.next()) |word| {
+                        const key = std.meta.stringToEnum(enum { none, hovered, pressed, focused }, word) orelse return error.InvalidState;
+                        switch (key) {
+                            .none => if (!std.mem.eql(u8, args, "none")) return error.InvalidState,
+                            .hovered => flags.hovered = true,
+                            .pressed => flags.active = true,
+                            .focused => flags.focused = true,
+                        }
+                    }
+                    eng.core.setInteractionState(target, flags.hovered, flags.active, flags.focused);
                 } else {
                     const rt = runtime orelse return error.NoRuntime;
                     if (step == .expect_listener) {
@@ -1076,7 +1086,7 @@ pub const Plan = struct {
                     } else if ((std.mem.eql(u8, name, "backgroundColor") or std.mem.eql(u8, name, "borderColor") or std.mem.eql(u8, name, "color")) and value.len == 9 and value[0] == '#') {
                         const hex = try std.fmt.parseInt(u32, value[1..], 16);
                         const expected = ops.Color.fromHex(@intCast(hex >> 8), @as(f32, @floatFromInt(hex & 255)) / 255);
-                        const actual = if (name[0] == 'c') eng.core.getNode(node).?.style.text_color else if (name[1] == 'o') visual.border_color orelse ops.Color.transparent else visual.bg orelse ops.Color.transparent;
+                        const actual = if (name[0] == 'c') eng.core.getNode(node).?.last_text_color else if (name[1] == 'o') visual.border_color orelse ops.Color.transparent else visual.bg orelse ops.Color.transparent;
                         if (!actual.eql(expected)) return error.StyleMismatch;
                     } else try checkEffect(visual.backdrop, name, value);
                     continue;
@@ -1441,8 +1451,9 @@ fn findTarget(tree: *const core.Core, label: []const u8, press: bool, kind: enum
             if (node.id == candidate.id and hidden) {
                 if (node.style.display != .none) continue :outer;
             } else if (node.style.display == .none) continue :outer;
-            if (press and node.interaction.disabled) continue :outer;
-            if (target == null and node.event_mask.press) target = node.id;
+            if (press and node.interaction.disabled) {
+                target = null;
+            } else if (target == null and node.event_mask.press) target = node.id;
             if (node.parent == null and tree.visibleRoot(node.id)) break;
             const parent = tree.getNode(node.parent orelse continue :outer) orelse continue :outer;
             if (parent.list_state) |list| {

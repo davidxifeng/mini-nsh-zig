@@ -483,8 +483,12 @@ static NSDictionary *alert_json(const uint8_t *bytes, size_t len);
 }
 - (BOOL)becomeFirstResponder {
     if (![super becomeFirstResponder]) return NO;
-    if (self.surfacePtr && self.surfacePtr->on_focus)
-        self.surfacePtr->on_focus(self.surfacePtr->userdata, self.nodeId, 1);
+    if (self.surfacePtr && self.surfacePtr->on_focus) {
+        NSEventType event = NSApp.currentEvent.type;
+        BOOL pointer = event == NSEventTypeLeftMouseDown || event == NSEventTypeLeftMouseUp ||
+                       event == NSEventTypeRightMouseDown || event == NSEventTypeRightMouseUp;
+        self.surfacePtr->on_focus(self.surfacePtr->userdata, self.nodeId, pointer ? NshPointerFocused : NshFocused);
+    }
     return YES;
 }
 - (BOOL)resignFirstResponder {

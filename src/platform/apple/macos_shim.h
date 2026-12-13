@@ -22,6 +22,7 @@ typedef struct NshMacSurface NshMacSurface;
 typedef void (*NshMacPressCb)(void* userdata, uint32_t node_id);
 typedef void (*NshMacHoverCb)(void* userdata, uint32_t node_id, uint8_t entered);
 typedef void (*NshMacActiveCb)(void* userdata, uint32_t node_id, uint8_t pressed);
+enum { NshBlurred, NshFocused, NshPointerFocused };
 typedef void (*NshMacFocusCb)(void* userdata, uint32_t node_id, uint8_t focused);
 typedef void (*NshMacInputCb)(void* userdata, uint32_t node_id, const char* text, size_t len, uint8_t kind);
 typedef struct { float min, max, scale, x, y; } NshZoom;

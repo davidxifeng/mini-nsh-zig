@@ -435,6 +435,7 @@ declare module "nsh" {
   export type Color = string | number;
 
   export interface StateStyle {
+    color?: Color;
     backgroundColor?: Color;
     borderColor?: Color;
     borderWidth?: number;
@@ -730,6 +731,13 @@ declare module "nsh" {
     activeStyle?: StateStyle;
     focusStyle?: StateStyle;
     disabledStyle?: StateStyle;
+    selectedStyle?: StateStyle;
+    checkedStyle?: StateStyle;
+    indeterminateStyle?: StateStyle;
+    expandedStyle?: StateStyle;
+    pressedStyle?: StateStyle;
+    focusWithinStyle?: StateStyle;
+    focusVisibleStyle?: StateStyle;
     disabled?: boolean;
     onFileDragEnter?: (event: FileDragEvent) => void;
     onFileDragLeave?: () => void;
@@ -1503,7 +1511,9 @@ declare module "nsh/base" {
     onBlur?: () => void;
   }
   export function Input(props: InputProps): JSX.Element;
-  interface ControlProps extends Omit<ViewProps, "children"> {
+  interface ControlProps extends Omit<ViewProps, "children" | "checkedStyle" | "selectedStyle"> {
+    checkedStyle?: Style;
+    selectedStyle?: Style;
     children?: JSX.Element | string | readonly (JSX.Element | string)[];
   }
   export type DockSide = "left" | "right" | "top" | "bottom";

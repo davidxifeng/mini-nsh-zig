@@ -519,6 +519,8 @@ pub fn registerNative(path: [:0]const u8) !void {
 
 const NshJsStateStyle = extern struct {
     present: u8,
+    has_color: u8,
+    color_rgba: [4]f32,
     has_bg: u8,
     bg_rgba: [4]f32,
     has_border_color: u8,
@@ -1489,6 +1491,7 @@ pub const QuickJsRuntime = struct {
     fn toStateStyle(js_ss: NshJsStateStyle) ?ops.StateStyle {
         if (js_ss.present == 0) return null;
         return .{
+            .color = if (js_ss.has_color != 0) toColor(js_ss.color_rgba) else null,
             .bg = if (js_ss.has_bg != 0) toColor(js_ss.bg_rgba) else null,
             .border_color = if (js_ss.has_border_color != 0) toColor(js_ss.border_rgba) else null,
             .outline = js_ss.outline,
@@ -1731,12 +1734,7 @@ pub const QuickJsRuntime = struct {
 
     fn cbSetStateStyle(userdata: ?*anyopaque, id: u32, slot: u8, js_ss: *const NshJsStateStyle) callconv(.c) void {
         const self = fromPtr(userdata);
-        const st_slot: ops.StateSlot = switch (slot) {
-            0 => .hover,
-            1 => .active,
-            2 => .focus,
-            else => .disabled,
-        };
+        const st_slot = std.enums.fromInt(ops.StateSlot, slot) orelse return;
         self.core.pushOp(.{ .set_state_style = .{
             .id = id,
             .slot = st_slot,

@@ -43,6 +43,8 @@ int qjs_rt_eval_project(NshQjsRuntime* rt, NshModules* modules, const char* entr
 
 typedef struct NshJsStateStyle {
     uint8_t present;
+    uint8_t has_color;
+    float color_rgba[4];
     uint8_t has_bg;
     float bg_rgba[4];
     uint8_t has_border_color;

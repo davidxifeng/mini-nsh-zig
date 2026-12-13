@@ -1229,7 +1229,7 @@ pub const MacosBackend = struct {
 
     fn onFocusCb(userdata: ?*anyopaque, node_id: u32, focused: u8) callconv(.c) void {
         const self: *MacosBackend = @ptrCast(@alignCast(userdata.?));
-        if (self.engine_ptr) |eng| eng.postSurfaceEvent(self.generation, .{ .focus = .{ .id = node_id, .focused = focused != 0 } });
+        if (self.engine_ptr) |eng| eng.postSurfaceEvent(self.generation, .{ .focus = .{ .id = node_id, .focused = focused != 0, .pointer = focused == 2 } });
     }
 
     fn onInputCb(userdata: ?*anyopaque, node_id: u32, text: ?[*]const u8, len: usize, kind: u8) callconv(.c) void {
