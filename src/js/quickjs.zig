@@ -271,6 +271,10 @@ export fn nsh_settle_ms(k: f64, damping: f64, mass: f64) f64 {
     return core.layout_animation.settleMs(k, damping, mass);
 }
 
+export fn nsh_tree_rows(ends: ?[*]const u32, n: usize, prev: ?[*]const u32, m: usize, out: ?[*]u32, len: usize) u32 {
+    return core.tree.project(if (ends) |s| s[0..n] else &.{}, if (prev) |p| p[0..m] else &.{}, if (out) |o| o[0..len] else null);
+}
+
 export fn nsh_month_dates(page: u32, weekday: u32, data: *[42]u32) u32 {
     return core.calendar.grid(page, weekday, data);
 }

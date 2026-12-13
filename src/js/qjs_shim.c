@@ -1629,6 +1629,26 @@ static JSValue js_settle_ms(JSContext *ctx, JSValue self, int argc, JSValue *arg
     return JS_NewFloat64(ctx,nsh_settle_ms(k,d,m));
 }
 
+extern uint32_t nsh_tree_rows(const uint32_t *,size_t,const uint32_t *,size_t,uint32_t *,size_t);
+static JSValue js_tree_rows(JSContext *ctx, JSValue self, int argc, JSValue *argv) {
+    if (argc<1 || argc>3) return JS_ThrowTypeError(ctx,"expected tree index and optional snapshots");
+    uint32_t *data[3] = {0};
+    size_t count[3] = {0};
+    for (int i=0; i<argc; ++i) {
+        size_t len;
+        data[i] = (uint32_t *)JS_GetArrayBuffer(ctx,&len,argv[i]);
+        if (!data[i] && JS_HasException(ctx)) return JS_EXCEPTION;
+        if (len%sizeof(uint32_t) || (uintptr_t)data[i]%_Alignof(uint32_t) ||
+            (i && len<2*sizeof(uint32_t)) || (i && (data[i]==data[0] || (i==2 && data[i]==data[1]))))
+            return JS_ThrowTypeError(ctx,"invalid Tree buffer");
+        count[i] = len/sizeof(uint32_t);
+    }
+    uint32_t n = nsh_tree_rows(data[0],count[0],data[2] ? data[2]+2 : NULL,
+        data[2] ? count[2]-2 : 0,data[1],count[1]);
+    if (n == UINT32_MAX) return JS_ThrowRangeError(ctx,"invalid Tree index");
+    return JS_NewUint32(ctx,n);
+}
+
 extern uint32_t nsh_month_dates(uint32_t, uint32_t, uint32_t *);
 extern void nsh_data_flags(void *, uint32_t, uint16_t);
 static JSValue js_month_dates(JSContext *ctx, JSValue self, int argc, JSValue *argv) {
@@ -3304,6 +3324,7 @@ static const JSCFunctionListEntry nsh_rt_module_funcs[] = {
     JS_CFUNC_DEF("splitter", 5, js_splitter),
     JS_CFUNC_DEF("settleMs", 3, js_settle_ms),
     JS_CFUNC_DEF("monthDates", 3, js_month_dates),
+    JS_CFUNC_DEF("treeRows", 3, js_tree_rows),
     JS_CFUNC_DEF("timeEdit", 2, js_time_edit),
     JS_CFUNC_DEF("tableAxis", 2, js_table_axis),
     JS_CFUNC_DEF("tableWidth", 3, js_table_width),

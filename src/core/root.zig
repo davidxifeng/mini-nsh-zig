@@ -9,6 +9,7 @@ pub const layout_animation = @import("layout_animation.zig");
 pub const curve = @import("curve.zig");
 pub const touch = @import("touch.zig");
 pub const popup = @import("popup.zig");
+pub const tree = @import("tree.zig");
 pub const calendar = @import("calendar.zig");
 pub const time_field = @import("time_field.zig");
 pub const data_table = @import("data_table.zig");
