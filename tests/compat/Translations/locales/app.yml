@@ -1,0 +1,4 @@
+_version: 2
+greet:
+  en: Hello %{name}
+  zh: 你好 %{name}

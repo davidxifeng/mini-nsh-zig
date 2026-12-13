@@ -832,6 +832,9 @@ run_case tests/compat/WindowHandoff.tsx --press Begin --expect-text First \
   --expect-desktop '{"hidden":true,"windows":1,"quit":false}' --expect-text app \
   --desktop-event '{"event":"closePress","window":"second"}' \
   --expect-desktop '{"windows":0,"quit":true}' --expect-text "app closed quit"
+run_case tests/compat/Translations/App.tsx --expect-text '2 en-US Hello Ada en/zh' \
+  --expect-text 'Hello Bob' --press Chinese --expect-text '2 zh-Hant-TW 你好 Ada en/zh' \
+  --press Add --expect-text 'Bonjour Bob' --press Reset --expect-text '2 en-US Hello Ada en/fr/zh'
 run_case tests/compat/Updater.tsx --expect-text 'TypeError ERR_FEATURE_UNAVAILABLE_ON_PLATFORM ABORT_ERR 0 false'
 run_case tests/compat/NotificationsDenied/App.tsx --expect-text 'Denied 7'
 run_case tests/compat/Notifications/App.tsx --expect-text 'checked 5 false unavailable' \

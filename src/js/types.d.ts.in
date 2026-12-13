@@ -3135,3 +3135,17 @@ declare module "nsh/updater" {
   export function checkForExtension(id: string, options?: ExtensionCheckOptions): Promise<ExtensionUpdate | null>;
   export function downloadExtension(available: ExtensionUpdate, onProgress?: (progress: UpdateProgress) => void): Promise<void>;
 }
+
+declare module "nsh/i18n" {
+  export interface Translations {}
+  export interface TranslationLocales {}
+  export type TranslationKey = keyof Translations extends never ? string : keyof Translations;
+  export type LocaleTag = keyof TranslationLocales extends never ? string : keyof TranslationLocales | (string & {});
+  export function t<K extends TranslationKey>(key: K, ...args: K extends keyof Translations
+    ? keyof Translations[K] extends never ? [options?: { locale?: LocaleTag }]
+                                         : [options: Translations[K] & { locale?: LocaleTag }]
+    : [options?: { locale?: string; [name: string]: unknown }]): string;
+  export function setLocale(locale: LocaleTag | null): void;
+  export function availableLocales(): string[];
+  export function addTranslations(translations: Record<string, Record<string, string>>): void;
+}

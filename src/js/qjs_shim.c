@@ -85,7 +85,7 @@ struct NshQjsRuntime {
     JSValue scope, menu_handler, popup_handler, shell_handler, url_scheme, notifications;
     JSValue storage_api;
     JSValue channel;
-    JSValue locale;
+    JSValue locale, i18n;
     JSValue perf_snapshot;
     uint32_t perf_revision;
     char locale_tag[256], locale_override[16];
@@ -380,6 +380,7 @@ static const JSCFunctionListEntry signal_methods[] = {
 
 // Resolve lazily per VM. Foundation locale identifiers use underscores
 // and can carry calendar or currency preferences after the tag.
+extern bool nsh_test_device(void *);
 extern void nsh_locale_dependency(void *, const char *);
 static void normalize_locale(char *tag) {
     tag[strcspn(tag, "@.")] = 0;
@@ -390,6 +391,7 @@ static const char *current_locale(NshQjsRuntime *rt) {
     if (rt->locale_override[0]) return rt->locale_override;
     if (!rt->locale_tag[0]) {
         char *tag = rt->locale_tag;
+        if (nsh_test_device(rt->userdata)) return strcpy(tag, "en-US");
 #ifdef __APPLE__
         CFLocaleRef locale = CFLocaleCopyCurrent();
         if (locale) {
@@ -440,6 +442,63 @@ static JSValue js_nsh_locale(JSContext* ctx, JSValue self, int argc, JSValue* ar
         rt->locale = value;
     }
     return JS_DupValue(ctx, rt->locale);
+}
+
+extern const char *nsh_i18n_bundle(void *, size_t *);
+
+// Cache only on demand. At VM creation the new archive is not yet installed.
+static JSValue js_i18n_data(JSContext *ctx, JSValue self, int argc, JSValue *argv) {
+    NshQjsRuntime *rt = get_rt(ctx);
+    if (JS_IsUndefined(rt->i18n)) {
+        size_t size;
+        const char *data = nsh_i18n_bundle(rt->userdata, &size);
+        JSValue value;
+        if (data) {
+            char *copy = js_strndup(ctx, data, size);
+            if (!copy) return JS_EXCEPTION;
+            value = JS_ParseJSON(ctx, copy, size, "nsh:i18n");
+            js_free(ctx, copy);
+        } else value = JS_NewObject(ctx);
+        if (JS_IsException(value)) return value;
+        rt->i18n = value;
+    }
+    return JS_DupValue(ctx, rt->i18n);
+}
+
+static JSValue js_languages(JSContext *ctx, JSValue self, int argc, JSValue *argv) {
+    NshQjsRuntime *rt = get_rt(ctx);
+    JSValue list = JS_NewArray(ctx);
+    if (JS_IsException(list)) return JS_EXCEPTION;
+    unsigned count = 0;
+    if (rt->locale_override[0])
+        JS_SetPropertyUint32(ctx, list, count++, JS_NewString(ctx, rt->locale_override));
+#ifdef __APPLE__
+    if (!nsh_test_device(rt->userdata)) {
+        CFArrayRef prefs = CFLocaleCopyPreferredLanguages();
+        if (prefs) {
+            for (CFIndex i = 0; i < CFArrayGetCount(prefs); ++i) {
+                char tag[256];
+                if (!CFStringGetCString(CFArrayGetValueAtIndex(prefs, i), tag, sizeof(tag), kCFStringEncodingUTF8)) continue;
+                normalize_locale(tag);
+                if (*tag && strcmp(tag, rt->locale_override))
+                    JS_SetPropertyUint32(ctx, list, count++, JS_NewString(ctx, tag));
+            }
+            CFRelease(prefs);
+        }
+    }
+#endif
+    if (!count) JS_SetPropertyUint32(ctx, list, 0, JS_NewString(ctx, current_locale(rt)));
+    return list;
+}
+
+static JSValue js_show_locale(JSContext *ctx, JSValue self, int argc, JSValue *argv) {
+    NshQjsRuntime *rt = get_rt(ctx);
+    size_t size;
+    const char *tag = JS_ToCStringLen(ctx, &size, argc ? argv[0] : JS_UNDEFINED);
+    if (!tag) return JS_EXCEPTION;
+    update_locale(rt, tag, size, false);
+    JS_FreeCString(ctx, tag);
+    return JS_UNDEFINED;
 }
 
 static JSValue js_nsh_signal(JSContext* ctx, JSValue this_val, int argc, JSValue* argv) {
@@ -4040,6 +4099,9 @@ static JSValue js_extension_records(JSContext *ctx, JSValueConst this_val, int a
 
 static const JSCFunctionListEntry nsh_rt_module_funcs[] = {
     JS_PROP_STRING_DEF("runtimeVersion", MINI_NSH_VERSION, 0),
+    JS_CFUNC_DEF("i18nData", 0, js_i18n_data),
+    JS_CFUNC_DEF("preferredLanguages", 0, js_languages),
+    JS_CFUNC_DEF("showLocale", 1, js_show_locale),
     JS_CFUNC_DEF("extensionRecords", 0, js_extension_records),
     JS_CFUNC_DEF("inlineSpan", 1, js_inline_span),
     JS_CFUNC_DEF("parseMarkdown", 2, js_parse_markdown),
@@ -4343,7 +4405,7 @@ NshQjsRuntime* qjs_rt_create(const NshJsHostCallbacks* cbs, void* userdata, size
     rt->perf_snapshot = JS_UNDEFINED;
     rt->storage_api = JS_UNDEFINED;
     rt->channel = JS_UNDEFINED;
-    rt->locale = JS_UNDEFINED;
+    rt->locale = rt->i18n = JS_UNDEFINED;
     rt->locale_tag[0] = 0;
     rt->resource = rt->images = rt->fonts = rt->log_formatter = JS_UNDEFINED;
     rt->audio_ready = JS_UNDEFINED;
@@ -4437,6 +4499,7 @@ void qjs_rt_destroy(NshQjsRuntime* rt) {
     JS_FreeValue(rt->ctx, rt->storage_api);
     JS_FreeValue(rt->ctx, rt->channel);
     JS_FreeValue(rt->ctx, rt->perf_snapshot);
+    JS_FreeValue(rt->ctx, rt->i18n);
     JS_FreeValue(rt->ctx, rt->locale);
     JS_FreeValue(rt->ctx, rt->audio_ready);
     JS_FreeValue(rt->ctx, rt->http_handler);

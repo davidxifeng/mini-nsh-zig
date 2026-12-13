@@ -301,6 +301,18 @@ export fn nsh_markdown(userdata: ?*anyopaque, builder: *anyopaque, text: [*]cons
     return true;
 }
 
+export fn nsh_i18n_bundle(userdata: ?*anyopaque, len: *usize) ?[*]const u8 {
+    const store = QuickJsRuntime.fromPtr(userdata).core.assets orelse return null;
+    const bytes = store.i18n orelse return null;
+    len.* = bytes.len;
+    return bytes.ptr;
+}
+
+export fn nsh_test_device(userdata: ?*anyopaque) bool {
+    const rt = QuickJsRuntime.fromPtr(userdata);
+    return rt.core.tasks.virtual_ns != null or rt.isolated;
+}
+
 const AppInfo = extern struct {
     ptr: [3]?[*]const u8 = @splat(null),
     len: [3]usize = @splat(0),
