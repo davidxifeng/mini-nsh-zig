@@ -792,9 +792,9 @@ run_case tests/compat/MenuTypeahead.tsx --press-id menu --key shift+f --key ente
   --press-id menu --key f --key i --key l --key e --advance-ms 1000 --key space \
   --expect-text 'ready File Folder Find Folder split label outer digit File'
 run_case tests/compat/Menu.tsx --viewport 500x380 --press-id tools --expect-text "Check false" \
-  --expect-frame "divider 0 43 180 1" --expect-style 'parent:text:"Mark" backgroundColor #aaaaaaff' \
+  --expect-frame "divider 0 43 180 1" --expect-style 'parent:parent:text:"Mark" backgroundColor #aaaaaaff' \
   --key down --key space --expect-text "Check true" --expect-style "check backgroundColor #ffaaccff" \
-  --expect-style 'parent:text:"Mark" backgroundColor #ffffffff' --key down --expect-style "red backgroundColor #ff0000ff" \
+  --expect-style 'parent:parent:text:"Mark" backgroundColor #ffffffff' --key down --expect-style "red backgroundColor #ff0000ff" \
   --key end --key enter --expect-text "start triggerPress blue" --expect-text Locked \
   --key home --key up --expect-style "blue backgroundColor #ff0000ff" \
   --press-id reorder --key down --expect-style "red backgroundColor #ff0000ff" \
