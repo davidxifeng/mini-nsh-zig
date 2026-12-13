@@ -130,6 +130,7 @@ modules/mod-perf-stats
 modules/mod-picker
 modules/mod-standard-access
 modules/mod-storage
+modules/mod-updater
 modules/mod-url-scheme
 modules/mod-web
 paint/paint-borders

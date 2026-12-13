@@ -1,4 +1,5 @@
 #include "qjs_shim.h"
+#include "nsh_version.h"
 #include "../core/touch.h"
 #include "../core/input.h"
 #include "quickjs.h"
@@ -4038,6 +4039,7 @@ static JSValue js_extension_records(JSContext *ctx, JSValueConst this_val, int a
 }
 
 static const JSCFunctionListEntry nsh_rt_module_funcs[] = {
+    JS_PROP_STRING_DEF("runtimeVersion", MINI_NSH_VERSION, 0),
     JS_CFUNC_DEF("extensionRecords", 0, js_extension_records),
     JS_CFUNC_DEF("inlineSpan", 1, js_inline_span),
     JS_CFUNC_DEF("parseMarkdown", 2, js_parse_markdown),

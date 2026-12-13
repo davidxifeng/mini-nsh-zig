@@ -3173,3 +3173,33 @@ declare module "nsh/extensions" {
   }
   export const Extensions: ExtensionsModule;
 }
+
+declare module "nsh/updater" {
+  export interface UpdateProgress { received: number; total?: number }
+  export interface UpdateCheckOptions { url?: string; channel?: string; locale?: string }
+  export interface DownloadUpdateOptions { signal?: AbortSignal }
+  export interface UpdatePromptOptions { channel?: string; locale?: string; quiet?: boolean }
+  export interface PackageCheckOptions { locale?: string; url?: string }
+  export interface ExtensionCheckOptions { locale?: string; url?: string }
+  export interface AppUpdate {
+    version: string; notes?: string; url: string; canInstall: boolean; shell: boolean;
+  }
+  export interface RunningPackage { version: string; build: number }
+  export interface PackageUpdate extends RunningPackage { notes?: string; size?: number }
+  export interface ExtensionUpdate extends PackageUpdate { id: string }
+  export type InstalledExtension = import("nsh/extensions").ExtensionInfo;
+  export interface ShellInfo { version?: string; build?: number; nshVersion: string; packages: boolean }
+  export function shellInfo(): ShellInfo;
+  export function checkForUpdate(options?: UpdateCheckOptions): Promise<AppUpdate | null>;
+  export function promptForUpdate(options?: UpdatePromptOptions): Promise<void>;
+  export function downloadUpdate(onProgress?: (progress: UpdateProgress) => void, options?: DownloadUpdateOptions): Promise<void>;
+  export function installAndRestart(): Promise<void>;
+  export function installOnQuit(): Promise<void>;
+  export function checkForPackage(options?: PackageCheckOptions): Promise<PackageUpdate | null>;
+  export function downloadPackage(onProgress?: (progress: UpdateProgress) => void): Promise<void>;
+  export function restartToPackage(): Promise<void>;
+  export function runningPackage(): RunningPackage | null;
+  export function installedExtensions(): InstalledExtension[];
+  export function checkForExtension(id: string, options?: ExtensionCheckOptions): Promise<ExtensionUpdate | null>;
+  export function downloadExtension(available: ExtensionUpdate, onProgress?: (progress: UpdateProgress) => void): Promise<void>;
+}

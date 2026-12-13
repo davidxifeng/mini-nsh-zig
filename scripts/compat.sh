@@ -832,6 +832,7 @@ run_case tests/compat/WindowHandoff.tsx --press Begin --expect-text First \
   --expect-desktop '{"hidden":true,"windows":1,"quit":false}' --expect-text app \
   --desktop-event '{"event":"closePress","window":"second"}' \
   --expect-desktop '{"windows":0,"quit":true}' --expect-text "app closed quit"
+run_case tests/compat/Updater.tsx --expect-text 'TypeError ERR_FEATURE_UNAVAILABLE_ON_PLATFORM ABORT_ERR 0 false'
 run_case tests/compat/NotificationsDenied/App.tsx --expect-text 'Denied 7'
 run_case tests/compat/Notifications/App.tsx --expect-text 'checked 5 false unavailable' \
   --desktop-event '{"event":"notificationPress","id":"a"}' --press Listen --expect-text "Pressed a" \

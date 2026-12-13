@@ -21,6 +21,8 @@ pub fn build(b: *std.Build) void {
     const api = @import("src/js/api.zig");
     const headers = b.addWriteFiles();
     _ = headers.add("nsh_exports.inc", api.registration);
+    const manifest = @import("build.zig.zon");
+    _ = headers.add("nsh_version.h", "#define MINI_NSH_VERSION \"" ++ manifest.version ++ "\"\n");
     const types = b.addUpdateSourceFiles();
     types.addBytesToSource(api.declarations, "types/nsh.d.ts");
     b.step("types", "Regenerate TypeScript declarations").dependOn(&types.step);
