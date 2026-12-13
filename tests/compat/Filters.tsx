@@ -1,6 +1,6 @@
-import { setStyle, mount, View, signal } from "nsh";
+import { setStyle, mount, View, signal, type ViewRef } from "nsh";
 
-let panel;
+let panel: ViewRef;
 const phase = signal(0);
 const chain = [
   "none", "blur(8px)",
