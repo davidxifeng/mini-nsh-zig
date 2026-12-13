@@ -1081,7 +1081,7 @@ extern fn qjs_rt_image_read(rt: *NshQjsRuntime, id: u32, preview: bool, revision
 extern fn qjs_rt_image_load(rt: *NshQjsRuntime, id: u32, phase: u8, width: f64, height: f64) void;
 extern fn qjs_rt_host_field(rt: *NshQjsRuntime, id: u32, key: [*]const u8, n: usize, payload: ?[*]const u8, len: usize, out: ?[*]u8, capacity: usize) c_int;
 extern fn qjs_rt_component_event(rt: *NshQjsRuntime, id: u32, json: [*:0]const u8, len: usize) void;
-extern fn qjs_rt_shader_ready(rt: *NshQjsRuntime, id: u32, token: u32) void;
+extern fn qjs_rt_shader_result(rt: *NshQjsRuntime, id: u32, token: u32, refused: bool) void;
 extern fn qjs_rt_touch(rt: *NshQjsRuntime, event: *const core.touch.Event, history: [*]const core.touch.Event, count: usize, path: [*]const u32, len: usize) void;
 extern fn qjs_rt_splitter(rt: *NshQjsRuntime, id: u32, action: u8) void;
 extern fn qjs_rt_slider(rt: *NshQjsRuntime, id: u32, value: *const core.slider.Spec, changed: bool, ended: bool) void;
@@ -1228,7 +1228,7 @@ pub const QuickJsRuntime = struct {
         self.core.image_read = .{ .ptr = self, .queue = queueImage };
         self.core.image_load = .{ .ptr = self, .run = imageLoad };
         self.core.component_event = .{ .ptr = self, .run = componentEvent };
-        self.core.shader_ready = .{ .ptr = self, .run = shaderReady };
+        self.core.shader_result = .{ .ptr = self, .run = shaderResult };
         self.core.gesture_action = .{ .ptr = self, .run = gestureAction };
         self.core.key_action = .{ .ptr = self, .run = keyAction };
         self.core.touch_action = .{ .ptr = self, .run = touchAction };
@@ -1283,7 +1283,7 @@ pub const QuickJsRuntime = struct {
         self.image_reads.deinit(self.alloc);
         self.core.image_load = null;
         self.core.component_event = null;
-        self.core.shader_ready = null;
+        self.core.shader_result = null;
         self.core.gesture_action = null;
         self.core.key_action = null;
         self.core.touch_action = null;
@@ -1589,8 +1589,8 @@ pub const QuickJsRuntime = struct {
         qjs_rt_component_event(fromPtr(ptr).qjs, id, json.ptr, json.len);
     }
 
-    fn shaderReady(ptr: *anyopaque, id: u32, token: u32) void {
-        qjs_rt_shader_ready(fromPtr(ptr).qjs, id, token);
+    fn shaderResult(ptr: *anyopaque, id: u32, token: u32, refused: bool) void {
+        qjs_rt_shader_result(fromPtr(ptr).qjs, id, token, refused);
     }
 
     export fn nsh_component_update(userdata: ?*anyopaque, id: u32, kind: u8, ready_token: u32, data: [*]const u8, len: usize) bool {

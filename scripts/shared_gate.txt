@@ -79,8 +79,10 @@ core/core-ref
 core/core-resource
 core/core-reveal
 core/core-select-all
+core/core-shader
 core/core-templates
 core/module-url
+core/shaders-available
 core/steps
 core/web-available
 core/web-evaluate

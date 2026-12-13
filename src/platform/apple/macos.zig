@@ -637,10 +637,10 @@ pub const MacosBackend = struct {
         return self.timeline.active();
     }
 
-    export fn nsh_macos_shader_ready(userdata: ?*anyopaque, id: u32, token: u32) void {
+    export fn nsh_macos_shader_result(userdata: ?*anyopaque, id: u32, token: u32, refused: bool) void {
         const self: *MacosBackend = @ptrCast(@alignCast(userdata.?));
         if (self.engine_ptr) |eng| {
-            eng.postSurfaceEvent(self.generation, .{ .shader_ready = .{ .id = id, .token = token } });
+            eng.postSurfaceEvent(self.generation, .{ .shader_result = .{ .id = id, .token = token, .refused = refused } });
             if (self.offscreen) self.test_ready = true;
         }
     }

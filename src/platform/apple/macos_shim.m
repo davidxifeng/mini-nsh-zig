@@ -84,7 +84,7 @@ static NSDictionary<NSString *, Class> *componentClasses;
 @property (nonatomic, strong) CALayer* contentLayer;
 @property (nonatomic, strong) NshContentLayerDelegate* contentLayerDelegate;
 @property (nonatomic, strong) CALayer* imageLayer;
-@property (nonatomic, assign) uint32_t shaderReadyToken;
+@property (nonatomic, assign) uint32_t shaderResultToken;
 @property (nonatomic, strong) NshMountedComponent *component;
 @property (nonatomic, assign) BOOL gpuListens, gpuRenderer;
 @property (nonatomic, strong) NshContentLayerDelegate* imageLayerDelegate;

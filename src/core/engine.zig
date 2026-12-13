@@ -37,7 +37,7 @@ pub const UiEvent = union(enum) {
     image_load: ops.ImageLoad,
     component_size: struct { id: ops.NodeId, width: f32, height: f32 },
     component_event: struct { id: ops.NodeId, json: [:0]const u8 },
-    shader_ready: struct { id: ops.NodeId, token: u32 },
+    shader_result: struct { id: ops.NodeId, token: u32, refused: bool = false },
     touch: Touch,
     splitter: @import("resizable.zig").Event,
     slider: @import("slider.zig").Event,
@@ -818,7 +818,12 @@ pub const Engine = struct {
                 if (!self.core.visibleRoot(node.id)) return;
                 if (self.core.component_event) |hook| hook.run(hook.ptr, event.id, event.json);
             },
-            .shader_ready => |event| if (self.core.shader_ready) |hook| hook.run(hook.ptr, event.id, event.token),
+            .shader_result => |event| {
+                var node = self.core.getNode(event.id) orelse return;
+                while (node.parent) |id| node = self.core.getNode(id) orelse return;
+                if (!self.core.visibleRoot(node.id)) return;
+                if (self.core.shader_result) |hook| hook.run(hook.ptr, event.id, event.token, event.refused);
+            },
             .hint_press => |id| self.dismissHints(id),
             .gesture => |*event| {
                 const node = self.core.getNode(event.id) orelse return;

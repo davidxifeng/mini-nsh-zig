@@ -5,6 +5,8 @@ import re
 import subprocess
 import tempfile
 
+import shader_probe
+
 root = Path(__file__).resolve().parents[1]
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--bin", type=Path, default=root / "zig-out/bin/mini-nsh-zig")
@@ -30,3 +32,16 @@ with tempfile.TemporaryDirectory() as temp:
         counts = tuple(map(int, match[0]))
         print(mode, counts, flush=True)
         assert counts[:5] == (2, 3, 2, 5, 1) and counts[5] >= 110, counts
+
+    app = [args.bin, "--native", shader_probe.build(temp)]
+    source = fixtures / "ShaderRefusal.tsx"
+    archive = Path(temp) / "shader.nshbc"
+    subprocess.run([*app, "--compile", source, "-o", archive], check=True, timeout=30)
+    for mode, entry in [("--tsx", source), ("--bytecode", archive)]:
+        status = "idle / Shader pipeline refused"
+        subprocess.run([*app, "--headless", "--smoke-test", mode, entry, "--next-frame",
+                        "--expect-text", status, "--press-id", "change", "--next-frame", "--expect-text", status,
+                        "--press-id", "replace", "--next-frame", "--expect-text", status + " / ready",
+                        "--press-id", "change", "--next-frame", "--expect-text", status + " / ready",
+                        "--expect-absent", "ready / ready", "--expect-absent", "refused / Shader"],
+                       check=True, timeout=30)

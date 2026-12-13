@@ -20,17 +20,27 @@ canvas => (function (create, spread, insert, effect, update, bindUniforms, signa
   }
 
   function Shader(props) {
-    const node = host(props, ["source", "uniforms", "paused", "onReady"]);
-    let source, version = 0;
-    // A frame for a previous source may already be queued on the engine.
-    const ready = "onReady" in props ? token => {
-      if (token === version) props.onReady?.();
+    const node = host(props, ["source", "uniforms", "paused", "onReady", "onError"]);
+    let source, version = 0, settled = false;
+    // Frame delivery and refusal are mutually exclusive for a source.
+    const result = "onReady" in props || "onError" in props ? (token, refused, payload) => {
+      if (token !== version || settled) return;
+      settled = true;
+      if (refused) props.onError?.(payload ?? {message:"Shader pipeline refused"});
+      else props.onReady?.();
     } : undefined;
+    if (result) spread(node,{__host(name,payload) {
+      if (name !== "onReady" && name !== "onError") return;
+      const listens = typeof props[name] === "function";
+      if (listens && arguments.length > 1) result(version,name === "onError",payload);
+      return listens;
+    }});
     effect(() => {
       const next = props.source;
       if (typeof next !== "string") throw TypeError("Shader requires WGSL source");
       if (source !== next) {
-        if (ready) update(node, 1, next, ++version, ready);
+        settled = false;
+        if (result) update(node, 1, next, ++version, result);
         else update(node, 1, next);
       }
       source = next;

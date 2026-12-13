@@ -142,6 +142,8 @@ struct Surface {
 #[derive(Default)]
 struct Fill {
     view: ShaderView,
+    size: Option<(Size<Points>, f32)>,
+    revision: u64,
     program: Arc<Program>,
     props: Props,
     hidden: bool,
@@ -211,6 +213,12 @@ impl Fill {
         for msg in warnings {
             eprintln!("[shader] {msg}");
         }
+        #[cfg(feature = "shader-events")]
+        let layer = {
+            let mut layer = layer;
+            layer.source_revision = self.revision;
+            layer
+        };
         self.nodes.clone_from(&layer.nodes);
         self.samples_dirty = true;
         self.view.set_layer(Some(Arc::new(layer)));
@@ -252,6 +260,16 @@ impl Surface {
             self.compiler = Some(tx);
         }
         let fill = self.shaders.entry(id).or_default();
+        if fill.revision != 0 {
+            // A readback submitted before replacement must not count as
+            // the first frame of the next source. Retire its queue without
+            // tearing down the device, the worker or other mounted views.
+            fill.view = ShaderView::default();
+            if let Some((size, scale)) = fill.size {
+                fill.view.set_size(size, scale);
+            }
+        }
+        fill.revision += 1;
         fill.program = Arc::default();
         fill.dirty = true;
         fill.view.show_on_surfaces(!self.readback);
@@ -346,6 +364,7 @@ extern "C" fn resize(s: &mut Surface, id: u32, w: f32, h: f32, scale: f32, hidde
     };
     if let Some(fill) = s.shaders.get_mut(&id) {
         fill.hidden = hidden;
+        fill.size = Some((size, scale));
         fill.view.set_size(size, scale);
     } else if let Some(&RendererProps { renderer, .. }) = s.props.get(&id) {
         s.views.set_size(renderer, size, scale);
@@ -426,6 +445,13 @@ extern "C" fn tick(s: &mut Surface, ctx: Ptr, present: Present, emit: Event) -> 
         if !fill.view.wants_frame() {
             continue;
         }
+        #[cfg(feature = "shader-events")]
+        let produced = fill.view.render_with_refusal(device, now, &mut |revision| {
+            if revision == fill.revision {
+                emit(ctx, id, null(), 0);
+            }
+        });
+        #[cfg(not(feature = "shader-events"))]
         let produced = fill.view.render(device, now);
         let pending = fill.view.wants_frame();
         // render() may collect the previous readback while submitting the

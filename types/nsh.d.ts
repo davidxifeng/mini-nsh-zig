@@ -1038,6 +1038,8 @@ declare module "nsh" {
     source: string;
     uniforms?: Readonly<Record<string, ShaderUniform | AnimatedNode>>;
     paused?: boolean;
+    /** The device refused the current fill pipeline. */
+    onError?: (event: {message:string}) => void;
     /** Once when the current source first draws. */
     onReady?: () => void;
   }

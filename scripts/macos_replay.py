@@ -297,6 +297,14 @@ def replay(binary, domain, suite, case, loaders, full=False, shared=False):
             entry.write_text('import { mount } from "nsh";\nimport { Window } from "nsh/desktop";\n'
                              f'import Subject from "./{Path(case["source"]).stem}";\n'
                              'mount(() => <Window id="main"><Subject /></Window>);\n')
+        # Native Shell's headless environment advertises a shader backend.
+        # Load one through the normal provider ABI for capability reads.
+        # Keep the no-provider path and the actual Metal check intact.
+        subjects = suite["cases"].values() if full else (case,)
+        provider = None
+        if shared and any("nsh.shadersAvailable" in c["dependencies"] for c in subjects):
+            import shader_probe
+            provider = shader_probe.build(work)
         archive = work / "pilot.nshbc"
         for row in rows:
             loader = row["loader"]
@@ -318,6 +326,9 @@ def replay(binary, domain, suite, case, loaders, full=False, shared=False):
                     # The shared scripts use a release build of every domain.
                     if loader == "tsx":
                         command.insert(2, "--release")
+                    if provider:
+                        command[2:2] = ["--native", provider]
+                        row["shader_provider"] = "readback probe"
                     row["development"] = False
                     command[2:2] = ["--test-approx-text","--test-instant-scroll","--test-native-order"]
                     # A scripted image load supplies its own phases. A gallery

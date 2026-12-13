@@ -299,6 +299,7 @@ def main():
                 row["assertion_counts"] = dict(Counter(s["status"] for s in row["steps"] if s["assertion"]))
                 report["results"].append(row)
                 print(row["id"], row["loader"], row["status"], row.get("first_line", ""), row.get("reason", ""), flush=True)
+    report["adapters"] = sorted({r["shader_provider"] for r in report["results"] if "shader_provider" in r})
     for key, counts in (
         ("outcomes", Counter(r["status"] for r in report["results"])),
         ("steps", Counter(s["status"] for r in report["results"] for s in r["steps"])),

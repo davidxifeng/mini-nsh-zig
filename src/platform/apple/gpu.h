@@ -8,6 +8,8 @@
 // expire on return from present. Both null clears an old frame.
 typedef void (*NshPresent)(void*, uint32_t, const void*, const uint8_t*, uint32_t, uint32_t, uint32_t);
 // Events are borrowed JSON [name, data] pairs in renderer emission order.
+// For shader fills only, (NULL, 0) reports refusal of the current pipeline.
+// A provider discards results of superseded or removed sources before emit.
 typedef void (*NshGpuEvent)(void*, uint32_t, const uint8_t*, size_t);
 // on_ready transfers one retained token to the provider. It may notify
 // from a worker. One final call with release set relinquishes the token

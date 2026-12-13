@@ -42,6 +42,9 @@ cache = repo / ".cache/native" / package
 cache.mkdir(parents=True, exist_ok=True)
 features = [name for name in args.features.split(",") if name]
 gpu = "nsh-gpu" in manifest["dependencies"] if args.gpu is None else args.gpu
+# Only NSH 0.9 exposes the pipeline refusal callback. The GPU ABI itself
+# is the same for apps linked to either NSH registry.
+events = gpu and requirement.lstrip("=^~").startswith("0.9")
 gpu_dep = f'nsh-engine = {{version = {json.dumps(requirement)}, default-features = false, features = ["shader"], optional = true}}' if gpu else ""
 source = repo / "tools/nsh-adapter/lib.rs"
 (cache / "Cargo.toml").write_text(f"""
@@ -59,7 +62,8 @@ crate-type = ["cdylib"]
 
 [features]
 module-cx = []
-default = {json.dumps(["gpu"] if gpu else [])}
+shader-events = ["gpu"]
+default = {json.dumps(["shader-events"] if events else ["gpu"] if gpu else [])}
 gpu = {json.dumps(["dep:nsh-engine"] if gpu else [])}
 
 [dependencies]

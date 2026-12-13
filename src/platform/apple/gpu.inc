@@ -126,7 +126,7 @@ void macos_component_set(NshMacSurface *s, uint64_t generation, uint32_t node, u
     }
     if (!macos_gpu_available()) return;
     if (s->traceId) fprintf(stderr, "[trace] gpu_set=%u kind=%u bytes=%zu\n", node, kind, len);
-    if (kind == 1) v.shaderReadyToken = token;
+    if (kind == 1) v.shaderResultToken = token;
     if (kind == 0) {
         v.gpuRenderer = YES;
         v.gpuListens = token != 0;
@@ -174,13 +174,13 @@ void macos_component_set(NshMacSurface *s, uint64_t generation, uint32_t node, u
     }
 }
 
-extern void nsh_macos_shader_ready(void *, uint32_t, uint32_t);
+extern void nsh_macos_shader_result(void *, uint32_t, uint32_t, bool);
 
 static void gpu_ready(NshMacSurface *s, NshHostView *v) {
-    uint32_t token = v.shaderReadyToken;
+    uint32_t token = v.shaderResultToken;
     if (!token || !v.imageLayer.contents) return;
-    v.shaderReadyToken = 0;
-    nsh_macos_shader_ready(s->userdata, v.nodeId, token);
+    v.shaderResultToken = 0;
+    nsh_macos_shader_result(s->userdata, v.nodeId, token, false);
 }
 
 static void gpu_present(void *ptr, uint32_t node, const void *io, const uint8_t *pixels,
@@ -222,7 +222,15 @@ extern void nsh_macos_gpu_event(void *, uint32_t, const uint8_t *, size_t);
 static void gpu_event(void *ptr, uint32_t node, const uint8_t *bytes, size_t size) {
     NshMacSurface *s = ptr;
     NshGpuMount *mount = s->gpuViews[@(node)];
-    if (mount && mount->view.gpuListens) nsh_macos_gpu_event(s->userdata, node, bytes, size);
+    if (mount && !mount->view.gpuRenderer && !bytes && !size) {
+        NshHostView *v = mount->view;
+        uint32_t token = v.shaderResultToken;
+        v.shaderResultToken = 0;
+        v.imageLayer.contents = nil;
+        if (token) nsh_macos_shader_result(s->userdata,node,token,true);
+        return;
+    }
+    if (mount && bytes && mount->view.gpuListens) nsh_macos_gpu_event(s->userdata, node, bytes, size);
 }
 
 static BOOL gpu_tick(NshMacSurface *s) {

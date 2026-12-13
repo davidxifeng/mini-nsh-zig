@@ -39,16 +39,16 @@ void qjs_rt_component_event(NshQjsRuntime *rt, uint32_t id, const char *json, si
     JS_FreeValue(ctx, fn);
 }
 
-void qjs_rt_shader_ready(NshQjsRuntime *rt, uint32_t id, uint32_t token) {
+void qjs_rt_shader_result(NshQjsRuntime *rt, uint32_t id, uint32_t token, bool refused) {
     if (JS_IsUndefined(rt->ready_handlers)) return;
     JSContext *ctx = rt->ctx;
     JSValue fn = JS_GetPropertyUint32(ctx, rt->ready_handlers, id);
     if (JS_IsFunction(ctx, fn)) {
-        JSValue arg = JS_NewUint32(ctx, token);
-        JSValue result = invoke_callback(ctx, fn, 1, &arg);
-        if (JS_IsException(result)) report_callback_error(ctx, "onReady");
+        JSValue args[] = { JS_NewUint32(ctx, token), JS_NewBool(ctx,refused) };
+        JSValue result = invoke_callback(ctx, fn, 2, args);
+        if (JS_IsException(result)) report_callback_error(ctx, refused ? "onError" : "onReady");
         JS_FreeValue(ctx, result);
-        JS_FreeValue(ctx, arg);
+        JS_FreeValue(ctx, args[0]);
         qjs_rt_drain_jobs(rt);
     }
     JS_FreeValue(ctx, fn);
