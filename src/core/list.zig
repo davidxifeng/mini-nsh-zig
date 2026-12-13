@@ -44,6 +44,7 @@ pub const ListState = struct {
         classes: ops.ListContent = .{},
         style: ops.ListContent = .{},
     };
+    scrollbar: ?ops.NodeId = null,
     extras: std.EnumArray(Extra, Accessory) = .initFill(.{}),
     extras_dirty: bool = false,
     declarations: Declarations = .{},

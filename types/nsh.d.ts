@@ -949,6 +949,7 @@ declare module "nsh" {
   export type ListProps<T, Source extends ListSource<T> = ListSource<T>, Handler = ScrollListener | ScrollHandler> = CommonProps<ViewStyle, ListRef> & (
     { of: Source; each?: never } | { each: Source; of?: never }
   ) & {
+    scrollbar?: boolean | import("nsh/base").ScrollbarTheme;
     contentStyle?: ListContentStyle;
     contentClass?: string;
     header?: ListSlot;

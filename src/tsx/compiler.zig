@@ -1572,6 +1572,7 @@ const Parser = struct {
             var overscan_expr: []const u8 = "3";
             try out.print(self.alloc, "(() => {{\n  const _el{d} = __rt.element(\"list\");\n", .{id});
             if (has_class_list) try self.emitClasses(out, id, attrs.items);
+            var bar: ?[]const u8 = null;
             list_attrs: for (attrs.items) |attr| {
                 if (has_class_list and isClassAttr(attr.name)) continue;
                 for (roles, 0..) |name, role| {
@@ -1580,7 +1581,10 @@ const Parser = struct {
                         continue :list_attrs;
                     }
                 }
-                if (std.mem.eql(u8, attr.name, "of") or std.mem.eql(u8, attr.name, "each")) {
+                if (std.mem.eql(u8, attr.name, "scrollbar")) {
+                    bar = attr.value_expr;
+                    if (std.mem.eql(u8, bar.?, "false")) try self.emitHostProp(out, id, attr);
+                } else if (std.mem.eql(u8, attr.name, "of") or std.mem.eql(u8, attr.name, "each")) {
                     of_expr = attr.value_expr;
                 } else if (std.mem.eql(u8, attr.name, "itemHeight")) {
                     item_h_expr = attr.value_expr;
@@ -1618,6 +1622,12 @@ const Parser = struct {
                 try self.emitListFactory(out, expr);
             }
             try out.appendSlice(self.alloc, ");\n");
+            if (bar == null or std.mem.eql(u8, bar.?, "true")) {
+                try out.print(self.alloc, "  __rt.scrollbars(_el{d});\n", .{id});
+            } else if (!std.mem.eql(u8, bar.?, "false")) {
+                self.themed_scroll = true;
+                try out.print(self.alloc, "  __rt.scrollbars(_el{d}, {{get scrollbar(){{return ({s})}}}});\n", .{ id, bar.? });
+            }
             if (on_visible) |handler| {
                 self.has_viewability = true;
                 try out.print(self.alloc, "  __nsh_viewable(_el{d}, {s}, {s});\n", .{ id, handler, visibility });

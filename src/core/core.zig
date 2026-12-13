@@ -104,6 +104,9 @@ const Node = struct {
 
     fn unlink(self: *Node, child: *const Node) void {
         removeFromList(&self.children, child.id);
+        if (self.list_state) |ls| {
+            if (ls.scrollbar == child.id) ls.scrollbar = null;
+        }
         self.children_dirty = true;
         if (child.rank() != 0) self.ranked_children -= 1;
     }
@@ -861,6 +864,12 @@ pub const Core = struct {
                 self.layout_dirty = true;
                 return;
             }
+            if (node.tag == .viewport) {
+                // The bar is an independent Taffy root. Thumb motion must not
+                // measure the document or reconsider the visible list window.
+                self.getNodeMut(nid).?.visual_dirty = true;
+                return;
+            }
             if (node.tag == .list) {
                 self.list_cells_dirty = true;
                 return;
@@ -1051,17 +1060,7 @@ pub const Core = struct {
                 }
                 for (self.slots.items) |*slot| {
                     if (slot.*) |*onode| {
-                        if (onode.tag == .viewport and onode.parent != null) {
-                            // Viewport decorations neither enlarge the document nor
-                            // move with it. Size after the owner's layout is known.
-                            const parent = self.getNode(onode.parent.?) orelse continue;
-                            const rect = self.taffy.getLayout(parent.taffy_id);
-                            var style = onode.style;
-                            style.width = .{ .px = rect.w };
-                            style.height = .{ .px = rect.h };
-                            self.taffy.setStyle(onode.taffy_id, style);
-                            self.taffy.computeLayout(onode.taffy_id, rect.w, rect.h, &mctx, measureNode);
-                        } else if (onode.tag.isOverlay() and onode.parent != null) {
+                        if (onode.tag.isOverlay() and onode.parent != null) {
                             // Menu height depends on the final anchor, which can
                             // itself be inside another popup. Lay it out below.
                             if (onode.choice == .menu and self.popups.contains(onode.id)) continue;
@@ -1665,6 +1664,9 @@ pub const Core = struct {
                     }
                 }
                 child.parent = ins.parent;
+                if (parent.list_state) |ls| {
+                    if (child.tag == .viewport) ls.scrollbar = child.id;
+                }
                 if (ins.before) |bid| {
                     var pos: usize = parent.children.items.len;
                     for (parent.children.items, 0..) |existing, idx| {
@@ -2494,6 +2496,21 @@ pub const Core = struct {
             try self.slider_updates.append(self.alloc, .{ .id = id, .spec = state.shown });
             state.dirty = false;
         };
+        if (node.tag == .viewport) {
+            const parent = self.getNode(node.parent orelse return) orelse return;
+            const rect = parent.last_frame orelse return;
+            const resized = if (node.last_frame) |old| !rect.sizeEql(old) else true;
+            if (node.visual_dirty or resized) {
+                if (resized) {
+                    var style = node.style;
+                    style.width = .{ .px = rect.w };
+                    style.height = .{ .px = rect.h };
+                    self.taffy.setStyle(node.taffy_id, style);
+                }
+                var ctx = MeasureCtx{ .core = self, .text_engine = text_engine };
+                self.taffy.computeLayout(node.taffy_id, rect.w, rect.h, &ctx, measureNode);
+            }
+        }
         var new_frame = if (node.slider_part != .none) self.sliderFrame(node) else if (node.choice == .indicator) self.indicatorFrame(node) else self.taffy.getLayout(node.taffy_id);
         if (node.tag == .region) {
             // Native child coordinates are already relative to the containing
@@ -2757,6 +2774,7 @@ pub const Core = struct {
                         try self.emitSubtreeDiffs(wrapper, text_engine, items, owned_strings, .{ .x = pad_l, .y = pad_t + @as(f32, @floatCast(y)) }, false);
                     }
                 }
+                if (ls.scrollbar) |bar| try self.emitSubtreeDiffs(bar, text_engine, items, owned_strings, null, false);
                 const cells_len = ls.cells.items.len;
                 var ci: usize = 0;
                 while (ci < cells_len) : (ci += 1) {
