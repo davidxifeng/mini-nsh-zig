@@ -1959,6 +1959,8 @@ static void apply_rt_prop(JSContext* ctx, NshQjsRuntime* rt, uint32_t id, const 
         nsh_accessibility_label(rt->userdata,id,bytes ? bytes : "",len,!strcmp(name,"accessibilityActions") ? 4 : 5);
         JS_FreeCString(ctx,bytes);
         JS_FreeValue(ctx,json);
+    } else if (!strcmp(name,"onSelectionChange")) {
+        rt->cbs.listen(rt->userdata,id,40,bind_indexed(ctx,&rt->input_events[NshSelectionChange - NshFileEnter],id,val));
     } else if (!strcmp(name,"onAccessibilityAction")) {
         rt->cbs.listen(rt->userdata,id,31,bind_indexed(ctx,&rt->input_events[NshAxAction - NshFileEnter],id,val));
     } else if (!strcmp(name,"accessibilityState")) {
@@ -4212,6 +4214,67 @@ void qjs_rt_dispatch_press(NshQjsRuntime *rt, const NshPress *e) {
     qjs_rt_drain_jobs(rt);
 }
 
+// Resolve only the two mounted ends. Keep the row data and extractor
+// alive across JS calls, which can dispose a list or grow the slot pool.
+static JSValue selection_item_key(NshQjsRuntime *rt, uint32_t list, uint32_t cell) {
+    JSContext *ctx = rt->ctx;
+    NshListState *ls = find_list_state(rt,list);
+    if (!ls) return JS_UNDEFINED;
+    for (size_t i=0; i<ls->slots_len; i++) {
+        NshListSlot *slot = &ls->slots[i];
+        if (!slot->created || slot->cell_node_id != cell) continue;
+        JSValue index = js_signal_peek(ctx,slot->index_sig_val,0,NULL);
+        uint32_t at;
+        if (JS_ToUint32(ctx,&at,index) || at>=ls->count) { JS_FreeValue(ctx,index); return JS_UNDEFINED; }
+        JSValue extractor = JS_DupValue(ctx,ls->key);
+        JSValue data[] = { JS_NewUint32(ctx,list),JS_NewUint32(ctx,i) };
+        JSValue item = js_rt_list_item_getter(ctx,JS_UNDEFINED,0,NULL,0,data);
+        JSValue key = JS_UNDEFINED;
+        if (JS_IsException(item)) key = JS_EXCEPTION;
+        else if (JS_IsFunction(ctx,extractor)) {
+            JSValue args[] = {item,index};
+            key = JS_Call(ctx,extractor,JS_UNDEFINED,2,args);
+        } else {
+            if (JS_IsObject(item)) {
+                key = JS_GetPropertyStr(ctx,item,"key");
+                if (JS_IsUndefined(key) || JS_IsNull(key)) key = JS_GetPropertyStr(ctx,item,"id");
+            }
+            if (JS_IsUndefined(key) || JS_IsNull(key)) key = JS_DupValue(ctx,index);
+        }
+        JS_FreeValue(ctx,extractor);
+        JS_FreeValue(ctx,index);
+        JS_FreeValue(ctx,item);
+        if (JS_IsException(key)) report_callback_error(ctx,"selection item key");
+        if (JS_IsString(key)) return key;
+        JSValue value = JS_IsNumber(key) ? JS_ToString(ctx,key) : JS_UNDEFINED;
+        JS_FreeValue(ctx,key);
+        return value;
+    }
+    return JS_UNDEFINED;
+}
+
+static void selection_endpoint(NshQjsRuntime *rt, JSValue event, const char *field) {
+    JSContext *ctx = rt->ctx;
+    JSValue tuple = JS_GetPropertyStr(ctx,event,field);
+    if (!JS_IsArray(tuple)) { JS_FreeValue(ctx,tuple); return; }
+    JSAtom atom = JS_NewAtom(ctx,field);
+    JS_DeleteProperty(ctx,event,atom,0);
+    JS_FreeAtom(ctx,atom);
+    uint32_t ids[3] = {0};
+    for (int i=0;i<3;i++) {
+        JSValue part = JS_GetPropertyUint32(ctx,tuple,i);
+        JS_ToUint32(ctx,&ids[i],part);
+        JS_FreeValue(ctx,part);
+    }
+    JS_FreeValue(ctx,tuple);
+    JSValue key = selection_item_key(rt,ids[0],ids[1]);
+    if (JS_IsUndefined(key)) return;
+    JSValue end = JS_NewObject(ctx);
+    JS_SetPropertyStr(ctx,end,"key",key);
+    JS_SetPropertyStr(ctx,end,"offset",JS_NewUint32(ctx,ids[2]));
+    JS_SetPropertyStr(ctx,event,field+1,end);
+}
+
 static void dispatch_input_event(NshQjsRuntime *rt, uint32_t node_id, uint8_t kind,
                                  const char *text, size_t len, CFArrayRef packet) {
     JSContext *ctx = rt->ctx;
@@ -4224,6 +4287,10 @@ static void dispatch_input_event(NshQjsRuntime *rt, uint32_t node_id, uint8_t ki
         char *z = js_strndup(ctx, text, len);
         arg = z ? JS_ParseJSON(ctx, z, len, "<input event>") : JS_EXCEPTION;
         js_free(ctx, z);
+    }
+    if (kind == NshSelectionChange && JS_IsObject(arg)) {
+        selection_endpoint(rt,arg,"_anchor");
+        selection_endpoint(rt,arg,"_focus");
     }
     if (packet && CFArrayGetCount(packet) > 1 && !JS_IsException(arg)) arg = paste_files(ctx,arg,packet);
     JSValue result = JS_IsException(arg) || JS_IsException(fn) ? JS_EXCEPTION :

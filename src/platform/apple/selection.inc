@@ -131,6 +131,27 @@ static void selection_rects(NshHostView *v, NSRange local, void (^add)(NSRect)) 
     });
 }
 
+static NSDictionary *selection_bounds(NSRect r) {
+    return @{@"origin":@{@"x":@(r.origin.x),@"y":@(r.origin.y)},
+             @"size":@{@"width":@(r.size.width),@"height":@(r.size.height)}};
+}
+
+// Keep native view IDs private. The engine thread owns the item source
+// and keyExtractor, so the surface reports only the cell and copy offset.
+static NSArray *selection_cell(NSArray<NshSelectionPart *> *parts, NSUInteger index, NSUInteger position) {
+    NshHostView *cell = nil;
+    for (NSView *v = parts[index].host; v; v = v.superview) {
+        if (![v isKindOfClass:NshHostView.class]) continue;
+        NshHostView *host = (NshHostView *)v;
+        if (host.tagKind == 6 && cell) {
+            while (index && [parts[index-1].host isDescendantOf:cell]) index--;
+            return @[@(host.nodeId),@(cell.nodeId),@(position-parts[index].range.location)];
+        }
+        cell = host;
+    }
+    return nil;
+}
+
 @interface NshSelection : NSResponder
 @property(nonatomic,weak) NshHostView *area;
 @property(nonatomic,copy) NSArray<NshSelectionPart *> *parts;
@@ -138,6 +159,8 @@ static void selection_rects(NshHostView *v, NSRange local, void (^add)(NSRect)) 
 @property(nonatomic,strong) NSMutableArray<CAShapeLayer *> *marks;
 @property(nonatomic) NSUInteger anchor, focus;
 @property(nonatomic) BOOL tracking, dirty;
+@property(nonatomic,copy) NSDictionary *reported;
+- (void)report;
 @property(nonatomic,weak) NshHostView *pressTarget;
 - (void)clear;
 - (void)refresh;
@@ -168,6 +191,8 @@ static void selection_rects(NshHostView *v, NSRange local, void (^add)(NSRect)) 
     self.anchor = self.focus = 0;
     self.document = nil;
     self.parts = nil;
+    [self report];
+    self.reported = nil;
 }
 - (NSRange)range {
     return NSMakeRange(MIN(self.anchor,self.focus),MAX(self.anchor,self.focus)-MIN(self.anchor,self.focus));
@@ -175,11 +200,50 @@ static void selection_rects(NshHostView *v, NSRange local, void (^add)(NSRect)) 
 - (NSString *)selectedText {
     return [self.document substringWithRange:self.range] ?: @"";
 }
+- (void)report {
+    NshHostView *area = self.area;
+    if (!area.listenSelection) { self.reported = nil; return; }
+    NSRange selected = self.range;
+    if (!selected.length && !self.reported) return;
+    NSMutableDictionary *event = [@{@"text":self.selectedText,@"start":@(selected.length ? selected.location : 0),
+        @"dragging":@(selected.length && self.tracking)} mutableCopy];
+    if (selected.length) {
+        __block NSRect bounds = NSZeroRect;
+        NSArray *first = nil, *last = nil;
+        BOOL hasStart = NO;
+        NSUInteger endPart = 0;
+        for (NSUInteger i=0; i<self.parts.count; i++) {
+            NshSelectionPart *part = self.parts[i];
+            NSRange r = NSIntersectionRange(part.range,selected);
+            if (!r.length || !part.host) continue;
+            if (!hasStart) {
+                first = selection_cell(self.parts,i,r.location);
+                hasStart = YES;
+            }
+            endPart = i;
+            r.location -= part.range.location;
+            selection_rects(part.host,r,^(NSRect rect) {
+                bounds = NSUnionRect(bounds,NSOffsetRect(rect,part.box.origin.x,part.box.origin.y));
+            });
+        }
+        if (hasStart) last = selection_cell(self.parts,endPart,MIN(NSMaxRange(self.parts[endPart].range),NSMaxRange(selected)));
+        BOOL reverse = self.anchor > self.focus;
+        if (first) event[reverse ? @"_focus" : @"_anchor"] = first;
+        if (last) event[reverse ? @"_anchor" : @"_focus"] = last;
+        if (!NSIsEmptyRect(bounds)) {
+            event[@"bounds"] = selection_bounds(bounds);
+            event[@"pageBounds"] = selection_bounds([area convertRect:bounds toView:area.window.contentView]);
+        }
+    }
+    if ([event isEqual:self.reported]) return;
+    self.reported = selected.length ? event : nil;
+    send_input_event(area,NshSelectionChange,event);
+}
 - (void)showFrom:(NSUInteger)a to:(NSUInteger)b {
     [self unpaint];
     self.anchor = MIN(a,self.document.length);
     self.focus = MIN(b,self.document.length);
-    if (self.anchor == self.focus) return;
+    if (self.anchor == self.focus) { [self report]; return; }
     // Selection boundaries must never split a surrogate pair or a grapheme.
     NSRange whole = [self.document rangeOfComposedCharacterSequencesForRange:self.range];
     BOOL reverse = self.anchor > self.focus;
@@ -210,6 +274,7 @@ static void selection_rects(NshHostView *v, NSRange local, void (^add)(NSRect)) 
         if (!self.marks) self.marks = [NSMutableArray array];
         [self.marks addObject:mark];
     }
+    [self report];
 }
 - (void)refresh {
     if (!self.dirty || !self.document) return;
@@ -321,6 +386,7 @@ static BOOL route_selection(NshMacSurface *s,NshHostView *root,NSEvent *event) {
     if (!sel.tracking || (event.type != NSEventTypeLeftMouseDragged && event.type != NSEventTypeLeftMouseUp)) return NO;
     if (event.type == NSEventTypeLeftMouseUp) {
         sel.tracking = NO;
+        [sel report];
         NshHostView *press = sel.pressTarget;
         sel.pressTarget = nil;
         if (press && !press.disabled && press.listenPress && s->on_press &&
@@ -370,8 +436,11 @@ static BOOL test_area_action(NshHostView *host,NSDictionary *cmd) {
         NSArray *drag = cmd[@"dragText"];
         if (drag) {
             if (![drag isKindOfClass:NSArray.class] || drag.count != 4) return NO;
+            sel.tracking = YES;
             [sel showFrom:[sel indexAt:NSMakePoint([drag[0] doubleValue],[drag[1] doubleValue])]
                        to:[sel indexAt:NSMakePoint([drag[2] doubleValue],[drag[3] doubleValue])]];
+            sel.tracking = NO;
+            [sel report];
         }
     }
     if (cmd[@"selectionText"]) {

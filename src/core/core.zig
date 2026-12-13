@@ -72,6 +72,7 @@ const Node = struct {
     label: []u8 = &.{},
     label_dirty: bool = false,
     selectable: bool = false,
+    selection_listener: bool = false,
     macos_backdrop: ops.MacBackdrop = .{},
     description_dirty: bool = false,
     text_content: []u8 = &.{},
@@ -186,6 +187,7 @@ const Node = struct {
             .pointer_events = self.style.pointer_events,
             .overflow = self.style.overflow,
             .selectable = self.selectable,
+            .selection_listener = self.selection_listener,
             .user_select = self.style.user_select,
             .transition_ms = self.style.transition_ms,
             .transition = self.style.transition,
@@ -2386,6 +2388,12 @@ pub const Core = struct {
                 const node = self.getNodeMut(li.id) orelse return;
                 switch (li.event) {
                     .press => node.event_mask.press = li.enabled,
+                    .selection_change => {
+                        if (node.selection_listener == li.enabled) return;
+                        node.selection_listener = li.enabled;
+                        node.visual_dirty = true;
+                        return;
+                    },
                     .drag_start, .drag_end, .momentum_start, .momentum_end, .scroll_end, .refresh => {
                         const phase: ops.ScrollPhase = @fromBackingInt(@intCast(@backingInt(li.event) - @backingInt(ops.EventKind.drag_start)));
                         if (li.enabled) node.scroll_flags.phases |= phase.mask() else node.scroll_flags.phases &= ~phase.mask();

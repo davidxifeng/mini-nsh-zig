@@ -829,7 +829,18 @@ declare module "nsh" {
     delayLongPress?: number;
   }
 
+  export interface TextSelectionEndpoint { key: string; offset: number }
+  export interface TextSelectionEvent {
+    text: string;
+    start?: number;
+    bounds?: Measurement["bounds"];
+    pageBounds?: Measurement["bounds"];
+    anchor?: TextSelectionEndpoint;
+    focus?: TextSelectionEndpoint;
+    dragging: boolean;
+  }
   export interface ViewProps extends CommonProps {
+    onSelectionChange?: (event: TextSelectionEvent) => void;
     selectable?: boolean;
     macos?: { backdrop?: MacOsBackdrop | null };
     desktop?: {
@@ -1503,7 +1514,7 @@ declare module "nsh/base" {
     nodes?: Record<string,import("nsh").TextStyle & {borderLeftColor?:Style["color"];borderLeftWidth?:number}>;
     marks?: Record<string,import("nsh").TextStyle>;
   }
-  export interface RichEditorProps extends Omit<ViewProps,"ref"|"children">, RichEditorOptions {
+  export interface RichEditorProps extends Omit<ViewProps,"ref"|"children"|"onSelectionChange">, RichEditorOptions {
     ref?: (ref:RichEditorRef | null) => void;
     editor?: RichEditorSession;
     editable?: boolean;
@@ -1623,7 +1634,7 @@ declare module "nsh/base" {
   export type EditorStyles = Partial<Record<"content" | "unnecessaryText" | "deprecatedText" | "gutter" |
     "definitionLink" | "foldMarker" | "foldPlaceholder" | "lineNumber" | "activeLineNumber" | "activeLine" | "indentGuide", import("nsh").TextStyle>>;
   export type EditorClasses = Partial<Record<keyof EditorStyles,string>>;
-  export interface EditorProps extends Omit<ViewProps, "children" | "ref"> {
+  export interface EditorProps extends Omit<ViewProps, "children" | "ref"|"onSelectionChange"> {
     /** NSH contextually types the mount callback with EditorRef. At teardown this runtime
      * also calls it with null. Guard the argument before dereferencing it. */
     ref?: EditorRef | import("nsh").Signal<EditorRef | null> | import("nsh").Signal<EditorRef | undefined> |
@@ -1908,7 +1919,7 @@ declare module "nsh/base" {
   export type DataTableClasses = Partial<Record<DataTablePart,string>>;
   export type DataTableStyles = Partial<Record<DataTablePart,Style>>;
   export type DataTableRows = readonly (object|readonly unknown[])[];
-  export interface DataTableProps extends Omit<ControlProps,"ref"|"children"|"onContextMenu"> {
+  export interface DataTableProps extends Omit<ControlProps,"ref"|"children"|"onContextMenu"|"onSelectionChange"> {
     ref?:import("nsh").Ref<DataTableRef>; columns?:readonly DataTableColumn[]; data?:DataTableRows;
     rowCount?:number; dataStart?:number; rowHeight?:number; headerHeight?:number;
     groups?:readonly (readonly DataTableColumnGroup[])[]; sort?:DataTableSort|null;

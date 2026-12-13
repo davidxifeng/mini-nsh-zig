@@ -1248,6 +1248,13 @@ pub const Plan = struct {
                 var args = std.mem.tokenizeScalar(u8, selector[sep + 1 ..], ' ');
                 if (step == .expect_style or step == .expect_no_style) {
                     const name = args.next() orelse return error.InvalidStyleCheck;
+                    if (std.mem.eql(u8, name, "userSelect")) {
+                        const mode = eng.core.getNode(node).?.style.user_select;
+                        if (step == .expect_no_style) {
+                            if (mode != .unspecified or args.next() != null) return error.StyleMismatch;
+                        } else if (mode == .unspecified or !std.mem.eql(u8, args.next() orelse return error.InvalidStyleCheck, @tagName(mode)) or args.next() != null) return error.StyleMismatch;
+                        continue;
+                    }
                     const animation = std.mem.startsWith(u8, name, "animation");
                     if (animation or std.mem.startsWith(u8, name, "transition")) {
                         const expected = std.mem.trim(u8, selector[sep + 1 ..][args.index..], " ");
@@ -1420,6 +1427,7 @@ fn adjust(eng: *core.engine.Engine, surface: *macos.MacosBackend, id: ops.NodeId
 const ViewEvent = enum {
     onPress,
     onAccessibilityAction,
+    onSelectionChange,
     onLongPress,
     onPressDown,
     onPressUp,
@@ -1444,6 +1452,7 @@ const ViewEvent = enum {
         return switch (self) {
             .onPress => mask.press,
             .onAccessibilityAction => node.actions.ax_action,
+            .onSelectionChange => node.selection_listener,
             .onLongPress => node.actions.long_press,
             .onPressDown => node.actions.press_down,
             .onPressUp => node.actions.press_up,
@@ -1490,6 +1499,9 @@ const ViewEvent = enum {
         if (node.interaction.disabled) return error.DisabledTarget;
         const id = node.id;
         switch (self) {
+            .onSelectionChange => {
+                _ = try eng.stepEvent(.{ .input_change = .{ .id = id, .action = .selection_change, .text = try eng.alloc.dupe(u8, data) } });
+            },
             .onScrollDragStart, .onScrollDragEnd, .onMomentumStart, .onMomentumEnd, .onScrollEnd, .onRefresh => {
                 const parsed = try std.json.parseFromSlice(Point, eng.alloc, data, .{});
                 defer parsed.deinit();
@@ -1573,6 +1585,7 @@ fn viewField(tree: *const core.Core, surface: *macos.MacosBackend, id: ops.NodeI
     const ax = n.accessibility();
     const eq = std.mem.eql;
     if (n.tag == .input and eq(u8, name, "value")) return n.input_value;
+    if (eq(u8, name, "selectableView")) return if (n.selectable) "true" else null;
     if (eq(u8, name, "delayLongPress")) return if (n.press_delay < 0) null else try std.fmt.bufPrint(buf, "{d}", .{n.press_delay});
     if (eq(u8, name, "autoFocus")) return if (n.event_mask.auto_focus) "true" else "false";
     if (n.tag == .input and eq(u8, name, "placeholder")) return n.input_placeholder;

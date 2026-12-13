@@ -101,7 +101,7 @@ void macos_view_set_visual(
     float opacity,
     uint8_t pointer_events,
     uint8_t overflow,
-    uint8_t user_select, bool selectable,
+    uint8_t user_select, bool selectable, bool selection_listener,
     const NshBorderSides *sides,
     const NshOutline *outline,
     const NshBackdrop *backdrop,

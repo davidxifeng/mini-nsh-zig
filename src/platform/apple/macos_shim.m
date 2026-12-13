@@ -70,7 +70,7 @@ static NSDictionary<NSString *, Class> *componentClasses;
 @property (nonatomic, weak) NSView *returnFocus;
 @property (nonatomic, weak) NshHostView *popupOwner;
 @property (nonatomic, assign) uint8_t pointerEvents, overflowMode, userSelect;
-@property (nonatomic, assign) BOOL selectableArea;
+@property (nonatomic, assign) BOOL selectableArea, listenSelection;
 @property (nonatomic, weak) NshHostView *activeDialog; // only set on a window root
 @property (nonatomic, assign) NshMacSurface* surfacePtr;
 
@@ -315,6 +315,7 @@ static void begin_hold(NshHostView *source, NshHostView *tap) {
     });
 }
 
+static void send_input_event(NshHostView *, uint8_t, NSDictionary *);
 #include "selection.inc"
 static CGFloat cornerRadiusForSize(CGFloat radius, NSSize size);
 #include "shadows.inc"
@@ -1153,6 +1154,8 @@ void macos_surface_destroy(NshMacSurface* surface) {
     surface->preparedInput = nil;
     surface->animatedPins = nil;
     surface->pins = nil;
+    // The VM can already be gone. Resigning selection must not post input.
+    surface->on_input = NULL;
     [surface->selection clear];
     surface->selection = nil;
     if (surface->on_displays) {
@@ -1923,7 +1926,7 @@ void macos_view_set_visual(
     float opacity,
     uint8_t pointer_events,
     uint8_t overflow,
-    uint8_t user_select, bool selectable,
+    uint8_t user_select, bool selectable, bool selection_listener,
     const NshBorderSides *sides,
     const NshOutline *outline,
     const NshBackdrop *backdrop,
@@ -1939,6 +1942,7 @@ void macos_view_set_visual(
         selection_changed(surface,v);
     v.userSelect = user_select;
     v.selectableArea = selectable;
+    v.listenSelection = selection_listener;
     if (v.overflowMode != overflow) {
         v.overflowMode = overflow;
         outline_clip(v);

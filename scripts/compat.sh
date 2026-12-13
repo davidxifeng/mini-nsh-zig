@@ -90,6 +90,13 @@ run_case tests/compat/RevealRef.tsx --viewport 320x400 --reduce-motion off \
   --press-id side --expect-layer "strip offsetX 100" --press-id align --expect-layer "strip offsetX 135" \
   --press-id zoomed --expect-layer "zoom offsetY 100" \
   --reduce-motion on --press-id end --press-id animate --expect-layer "outer offsetY 160" --expect-layer "inner offsetY 160"
+run_case tests/compat/SelectionEvents.tsx --viewport 240x240 \
+  --expect-text idle --select-text $'card 1 🌸\nbe' --expect-text "1 🌸/be 1 row10@1 row11@2 true false" \
+  --select-text $'card 1 🌸\nbe' --expect-text "1 🌸/be 1 row10@1 row11@2 true false" \
+  --editor 'card {"dragText":[230,34,-2,10]}' --expect-text "3 A🌸/beta 0 row11@4 row10@0 true true" \
+  --press-id clear --expect-text "empty 4" --select-text 'card 0 A' \
+  --press-id toggle --expect-no-id card --press-id toggle --select-text 'card 0 A' \
+  --expect-text "6 A 0 row10@0 row10@1 true false"
 run_case tests/compat/SelectionArea.tsx --viewport 320x360 \
   --press-id all --editor 'card {"selectionText":"one🌸\n\n桜two\nalpha\tbeta"}' \
   --press-id otherClear --editor 'card {"selectionText":"one🌸\n\n桜two\nalpha\tbeta"}' \

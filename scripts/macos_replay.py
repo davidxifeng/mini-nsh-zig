@@ -117,6 +117,14 @@ def view_action(step, op, value):
         if "size" in data or any(type(data.get(k)) not in (int, float) for k in ("width", "height")):
             raise Unsupported(step)
         data["size"] = {k: data.pop(k) for k in ("width", "height")}
+    if event == "onSelectionChange" and "text" in data:
+        data.setdefault("dragging", False)
+        for name_ in ("anchor", "focus"):
+            key, offset = name_ + "Key", name_ + "Offset"
+            if key in data or offset in data:
+                if (name_ in data or key not in data or type(data.get(offset)) is not int or data[offset] < 0):
+                    raise Unsupported(step)
+                data[name_] = {"key": str(data.pop(key)), "offset": data.pop(offset)}
     if event == "onDownload":
         data.setdefault("source", "transfer")
     if drag:

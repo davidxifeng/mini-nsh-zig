@@ -581,6 +581,7 @@ pub const VisualStyle = struct {
     transition: @import("transition.zig").Spec = .{},
 
     selectable: bool = false,
+    selection_listener: bool = false,
     has_opacity: bool = false,
 
     pub fn eql(a: VisualStyle, b: VisualStyle) bool {
@@ -590,7 +591,7 @@ pub const VisualStyle = struct {
             bc_eq and std.meta.eql(a.outline, b.outline) and
             a.border_width == b.border_width and a.sides.eql(b.sides) and
             a.corner_radius == b.corner_radius and
-            a.selectable == b.selectable and a.user_select == b.user_select and
+            a.selectable == b.selectable and a.selection_listener == b.selection_listener and a.user_select == b.user_select and
             a.pointer_events == b.pointer_events and a.overflow == b.overflow and
             a.opacity == b.opacity and
             a.transition_ms == b.transition_ms and std.meta.eql(a.transition, b.transition);
@@ -662,6 +663,7 @@ pub const EventKind = enum(u8) {
     momentum_end,
     scroll_end,
     refresh,
+    selection_change,
 };
 
 pub const ImageLoad = struct {
@@ -672,7 +674,7 @@ pub const ImageLoad = struct {
     height: f64 = 0,
 };
 
-pub const InputAction = enum(u8) { submit = 3, focus = 4, blur = 5, press_outside = 7, menu_hover = 8, hint = 9, file_enter = 10, file_leave = 11, file_drop = 12, composition = 13, content_size = 15, ax_action };
+pub const InputAction = enum(u8) { submit = 3, focus = 4, blur = 5, press_outside = 7, menu_hover = 8, hint = 9, file_enter = 10, file_leave = 11, file_drop = 12, composition = 13, content_size = 15, ax_action, selection_change = 28 };
 
 pub const Modality = enum(u8) { unknown, keyboard, pointer };
 
