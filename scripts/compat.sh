@@ -1294,6 +1294,11 @@ run_case tests/compat/SizeLimits.tsx --viewport 800x400 \
   --expect-frame "percent 0 100 624 32" --expect-frame "named 0 132 448 32" \
   --expect-frame "toggle 0 164 640 32" --press-id toggle --expect-frame "toggle 0 164 800 10" \
   --expect-frame "restore 0 174 96 32"
+run_case tests/compat/PlotFlows.tsx --expect-id flow --expect-absent Source --press-id next --expect-text Source=1 --expect-text Middle=2 \
+  --advance-ms 110 --expect-drawing 'flow strokeStyle #ff00ffff' --press-id next --expect-text Middle=4 \
+  --advance-ms 50 \
+  --expect-animated 'below:below:below:parent:parent:text:"Source" slot.0 31.25' \
+  --advance-ms 70 --expect-drawing 'flow rect 0 37.5 8 25' --press-id next --expect-absent Source --press-id next --expect-text Middle=0
 run_case tests/compat/PlotTree.tsx --expect-id tiles --expect-drawing 'tiles rect 0 12 100 68' \
   --expect-no-drawing 'tiles rect 200 12 100 68' --expect-absent Cycle --expect-absent Lost --expect-absent Zero \
   --expect-frame 'parent:parent:text:"One" 0 12 100 68' --expect-style 'text:"One" color #ffffffff' \

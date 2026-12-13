@@ -46,6 +46,7 @@ base/base-nav-transition
 base/base-number-input
 base/base-otp-input
 base/base-pagination
+base/base-plot
 base/base-plot-paint
 base/base-popups
 base/base-progress

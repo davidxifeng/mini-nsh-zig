@@ -477,3 +477,7 @@ The Zig Sankey pass follows plot/sankey/layout.rs. A queue and reverse order ran
 ### Drawing assertions for compound marks
 
 A mark can own several canvases (plot/sankey/mod.rs). For an enclosing view, search recordings inside that subtree. For a canvas ID, inspect only its own recording. Missing recordings still fail even for negative assertions. Include gradient stop positions and RGBA colors in the comparison. PlotTree and Canvas exercise both cases through both loaders, alongside core-canvas and core-offscreen-canvas.
+
+### Sankey and plot gate
+
+Sankey preserves ribbon identity by endpoints and occurrence, recording background, ribbon and node layers separately as in plot/sankey/mod.rs. Gradient axes pass through the ribbon bounds center. Labels follow node poses and report unscaled throughput. PlotFlows.tsx checks invalid, cyclic, empty and reordered links and a sampled transition. The entire upstream base-plot script now runs unchanged through TSX and detached NSHB. That brings the shared isolated gate to 200 scripts per loader (4,103 assertions each). Exit geometry and warning parity remain unmeasured.

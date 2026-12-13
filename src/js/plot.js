@@ -2,7 +2,7 @@
 // row accessors independent of the viewport, pointer and drawing schedule.
 import { context, computed, effect, untracked, signal, createView, cleanup, createText,
   createAnimatedValue, pixelRatio, keymap, reduceMotion, batch } from "nsh";
-import { plotCanvas, child, prop, bindProp, insert, flattenStyle, cond, each, plotColor, plotSector, plotTiles, plotShades } from "nsh:rt";
+import { plotCanvas, child, prop, bindProp, insert, flattenStyle, cond, each, plotColor, plotSector, plotFlows, plotTiles, plotShades } from "nsh:rt";
 
 const plots=context(null), tau=2*Math.PI;
 const cover={position:"absolute",left:0,top:0,width:"100%",height:"100%"};
@@ -195,7 +195,8 @@ function paintOf(mark) {
 function background(ctx,bg,x,y,w,h) {
   if (bg.direction && bg.from && bg.to) {
     const d=bg.direction,l=d.includes("l"),r=d.includes("r"),t=d.includes("t"),b=d.includes("b");
-    const g=ctx.createLinearGradient(x+(l?w:0),y+(t?h:0),x+(r?w:0),y+(b?h:0));
+    const cx=x+w/2,cy=y+h/2,dx=(+r-+l)*w/2,dy=(+b-+t)*h/2;
+    const g=ctx.createLinearGradient(cx-dx,cy-dy,cx+dx,cy+dy);
     g.addColorStop(0,bg.from);
     if (bg.via) g.addColorStop(.5,bg.via);
     g.addColorStop(1,bg.to);
@@ -1614,5 +1615,180 @@ export function Treemap(q) {
   });
   each(root,()=>layout()?.spots.filter(v=>v.label)??[],v=>v,v=>treeLabel(q,v,alpha?.(v.first,v.last),moving,progress));
   hoverBox(root,q,p,i=>layout()?.byRow[i]);
+  return root;
+}
+
+function flowLayout(q,rows,links,size) {
+  if (!size) return;
+  const {width,height}=size,poses=new Map(),nodes=[],edges=new Map();
+  const minimum=Math.max(0,q.minLinkWidth??1),bleed=8+Math.ceil(minimum/2);
+  const params=Float64Array.of(width,height,Math.max(0,q.nodeWidth??24),Math.max(0,q.nodePadding??8),
+    Math.max(0,["justify","left","right","center"].indexOf(q.nodeAlign)),Math.max(0,q.iterations??6),minimum,+(q.valueScale==="sqrt"));
+  const scene={width,height,poses,nodes,edges,bleed};
+  if (rows.length===0) return scene;
+  const boxes=new Float64Array(rows.length*6),ribbons=new Float64Array(links.length*6);
+  for (let i=0;i<links.length;i++) {
+    const link=links[i];
+    ribbons[i*6]=number(link?.source);
+    ribbons[i*6+1]=number(link?.target);
+    ribbons[i*6+2]=number(link?.value);
+  }
+  if (!plotFlows(params.buffer,boxes.buffer,ribbons.buffer)) return scene;
+  for (let i=0;i<rows.length;i++) {
+    const j=i*6,rect=[boxes[j],boxes[j+1],boxes[j+2],boxes[j+3]];
+    nodes.push({i,rect,total:boxes[j+4],side:boxes[j+5]});
+    poses.set(i,rect);
+  }
+  const counts=new Map();
+  for (let i=0;i<links.length;i++) {
+    const link=links[i],pair=link.source+"/"+link.target;
+    const n=counts.get(pair)??0;
+    counts.set(pair,n+1);
+    if (!(number(link.value)>0)) continue;
+    const key=pair+"/"+n,j=i*6;
+    const path=[ribbons[j],ribbons[j+1],ribbons[j+2],ribbons[j+3],ribbons[j+4],ribbons[j+5]];
+    path.push((path[0]+path[3])/2);
+    edges.set(key,{i,link,path});
+    poses.set(key,path);
+  }
+  return scene;
+}
+function ribbonOpacity(p,link,dim,base) {
+  const away=createAnimatedValue(0);
+  let target=0;
+  effect(()=>{
+    const i=p.hover(),l=link();
+    if (!l) return;
+    const next=i==null || i===l.source || i===l.target?0:1;
+    if (target===next) return;
+    target=next;
+    const motion=i==null?p.props.motion?.exit:p.props.motion?.pointer;
+    if (motion && !reduceMotion()) {
+      if (i==null) away.timing(next,motion);
+      else away.spring(next,motion);
+    } else away.set(next);
+  });
+  const alpha=away.mul(-dim).add(1);
+  if (base!=null) alpha.__baseOpacity=base;
+  return alpha;
+}
+function flowCanvas(mark,layout,motion,key,back) {
+  const {p,props:q}=mark,isNode=typeof key==="number";
+  const item=()=>isNode?layout()?.nodes[key]:layout()?.edges.get(key);
+  const part=isNode?"node":back?"linkBackground":"link";
+  const paint=computed(()=>{
+    const v=item();
+    return v?paintStyle(partClass(q[part+"Class"],isNode?mark.rows()[key]:v.link,v.i),q[part+"Style"]):{};
+  });
+  const dim=!isNode && clamp(q.hoverDim??0);
+  const alpha=dim?ribbonOpacity(p,()=>item()?.link,dim,paint().opacity):null;
+  return plotCanvas({
+    get style(){
+      const s=layout(),b=isNode?8:s.bleed;
+      return {...anchor,left:-b,top:-b,width:s.width+2*b,height:s.height+2*b,opacity:alpha??paint().opacity??1};
+    },
+    draw(ctx) {
+      const v=item();
+      if (!v) return;
+      const s=layout(),b=isNode?8:s.bleed,style=paint();
+      ctx.translate(b,b);
+      const t=growth(mark,0,1);
+      if (t) {
+        ctx.beginPath();
+        ctx.rect(-b,-b,t.mul(s.width+2*b),s.height+2*b);
+        ctx.clip();
+      }
+      const anim=motion.moving(),a=anim?.previous.get(key);
+      ctx.beginPath();
+      if (isNode) {
+        const [x,y,w,h]=v.rect;
+        const rect=anim?interpolatePose(a??[x,y+h/2,w,0],v.rect,motion.progress):v.rect;
+        rounded(ctx,...rect,q.nodeCornerRadius);
+        fill(ctx,style);
+        stroke(ctx,style,null,"none");
+        return;
+      }
+      const path=v.path;
+      const [sx,st,sb,tx,tt,tb,mx]=interpolatePose(a,path,motion.progress);
+      ctx.moveTo(sx,st);
+      ctx.bezierCurveTo(mx,st,mx,tt,tx,tt);
+      ctx.lineTo(tx,tb);
+      ctx.bezierCurveTo(mx,tb,mx,sb,sx,sb);
+      ctx.closePath();
+      if (back) {
+        const top=Math.min(path[1],path[4]);
+        const ink=background(ctx,style,path[0],top,path[3]-path[0],Math.max(path[2],path[5])-top);
+        if (ink!=null) {ctx.fillStyle=ink;ctx.fill();}
+      } else {
+        if (style.fill!=null || !(q.linkBackgroundClass || q.linkBackgroundStyle)) fill(ctx,style);
+        stroke(ctx,style,null,"none");
+      }
+    }
+  });
+}
+function flowLabel(mark,layout,motion,i) {
+  const q=mark.props,box=createView(),part=createView(),height=signal(0);
+  const node=()=>layout()?.nodes[i],at=()=>mark.rows()[i];
+  atSize(part,size=>height.set(size.height));
+  bindProp(box,"style",()=>{
+    const v=node();
+    if (!v) return {display:"none"};
+    const before=v.side===0,above=v.side===1;
+    const [x,y,w,h]=v.rect;
+    const pos={...anchor,width:0,height:0,flexDirection:"row",
+      justifyContent:before?"flex-end":above?"center":"flex-start",alignItems:above?"flex-end":"center",
+      left:x+w*v.side/2,top:above?y:clamp(y+h/2,height()/2,layout().height-height()/2)};
+    const old=motion.moving()?.previous.get(i);
+    if (old) {
+      const dx=old[0]-x+(old[2]-w)*v.side/2,dy=old[1]-y+(above?0:(old[3]-h)/2);
+      const t=motion.progress;
+      pos.transform=[{translateX:t.mul(-dx).add(dx)},{translateY:t.mul(-dy).add(dy)}];
+    }
+    pos.opacity=growth(mark,0,1)??1;
+    return pos;
+  });
+  bindProp(part,"class",()=>q.nodeLabelClass);
+  bindProp(part,"style",()=>({flexShrink:0,alignItems:["flex-end","center","flex-start"][node()?.side],...flattenStyle(q.nodeLabelStyle)}));
+  function line(value) {
+    return ()=>{
+      const v=node(),d=at();
+      if (!v) return;
+      const label=value?q.valueLabel?.(d,v.total):read(q.nodeLabel,d,i);
+      const text=createText(String(label??""));
+      if (value && q.valueLabelClass) prop(text,"class",q.valueLabelClass);
+      prop(text,"style",{flexShrink:0,...flattenStyle(q.nodeLabelStyle),...flattenStyle(value?q.valueLabelStyle:null)});
+      return text;
+    };
+  }
+  if ("valueLabel" in q) child(part,line(true),true);
+  if ("nodeLabel" in q) child(part,line(false),true);
+  insert(box,part);
+  return box;
+}
+export function Sankey(q) {
+  const mark=add("sankey",q,(p,q,rows)=>({rows,links:q.links??[]}));
+  const root=layer(),p=mark.p;
+  bindProp(root,"testID",()=>q.testID);
+  const layout=computed(()=>{
+    const m=mark.data();
+    return flowLayout(q,m.rows,m.links,p.size());
+  });
+  const motion=movePoses(p,layout);
+  mark.hit=(_,x,y)=>layout()?.nodes.find(n=>boxDistance(n.rect,x,y)===0)?.i??null;
+  mark.center=(_,i)=>{
+    const v=layout()?.nodes[i];
+    if (v?.total>0) {
+      const [x,y,w,h]=v.rect;
+      return [x+w/2,y+h/2];
+    }
+  };
+  register(mark);
+  const links=computed(()=>layout()?Array.from(layout().edges.keys()):[]);
+  const nodes=computed(()=>layout()?.nodes.map(n=>n.i)??[]);
+  const id=k=>k;
+  each(root,()=>q.linkBackgroundClass || q.linkBackgroundStyle?links():[],id,k=>flowCanvas(mark,layout,motion,k,true));
+  each(root,links,id,k=>flowCanvas(mark,layout,motion,k,false));
+  each(root,nodes,id,i=>flowCanvas(mark,layout,motion,i,false));
+  each(root,()=>q.nodeLabel || q.valueLabel?nodes():[],id,i=>flowLabel(mark,layout,motion,i));
   return root;
 }

@@ -1572,6 +1572,21 @@ declare module "nsh/base/plot" {
     inactiveOpacity?:number; stagger?:number; cornerRadii?:CornerRadii;
   }
   export function Cell<D = any>(props:CellProps<D>):JSX.Element;
+  export interface SankeyLink { source:number; target:number; value:number; }
+  export type SankeyLinks = readonly SankeyLink[];
+  export type SankeyAlign = "left"|"right"|"center"|"justify";
+  export type SankeyValueScale = "linear"|"sqrt";
+  export type SankeyLinkClass = RowClass<SankeyLink>;
+  export type SankeyValueLabel<D = any> = (row:D,value:number)=>string;
+  export interface SankeyProps<D = any> {
+    testID?:string; links:SankeyLinks; nodeWidth?:number; nodePadding?:number; nodeAlign?:SankeyAlign;
+    iterations?:number; valueScale?:SankeyValueScale; minLinkWidth?:number; nodeCornerRadius?:number;
+    nodeClass?:RowClass<D>; nodeStyle?:PaintStyle; linkClass?:SankeyLinkClass; linkStyle?:PaintStyle;
+    linkBackgroundClass?:SankeyLinkClass; linkBackgroundStyle?:Style; hoverDim?:number;
+    nodeLabel?:RowText<D>; valueLabel?:SankeyValueLabel<D>; nodeLabelClass?:string; nodeLabelStyle?:Style;
+    valueLabelClass?:string; valueLabelStyle?:Style;
+  }
+  export function Sankey<D = any>(props:SankeyProps<D>):JSX.Element;
   export type TreemapPadding = number | readonly number[];
   export type TreemapSort = "value" | "data";
   export type TreemapLabelPlacement = "start" | "center";
