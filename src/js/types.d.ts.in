@@ -1724,7 +1724,13 @@ declare module "nsh/base" {
     "wordAdded"|"wordDeleted"|"separator"|"hunkActions"|"lineSelected"|"annotation"|"addAnnotation"|"fileHeader";
   export type DiffViewStyles = Partial<Record<DiffViewPart,import("nsh").TextStyle>>;
   export type DiffViewClasses = Partial<Record<DiffViewPart,string>>;
+  export type DiffFileStatus = "added" | "modified" | "deleted" | "renamed" | "copied";
+  export interface DiffFile extends DiffStats {
+    index:number; path:string; oldPath?:string; status:DiffFileStatus; firstHunk:number; collapsed:boolean; binary:boolean;
+  }
   export interface DiffViewRef extends NodeRef {
+    files():Promise<DiffFile[]>; scrollToFile(path:string):void;
+    toggleFile(path:string):void; collapseFile(path:string):void; expandFile(path:string):void;
     stats():Promise<DiffStats>; hunks():Promise<DiffHunk[]>; hunkBounds():Promise<DiffHunkBounds[]>;
     nextHunk():Promise<number|null>; previousHunk():Promise<number|null>; currentHunk():Promise<number|null>;
     goToHunk(index:number):void; revertHunk(index:number):void; acceptHunk(index:number):void;
@@ -1737,6 +1743,7 @@ declare module "nsh/base" {
   export interface DiffViewProps extends Omit<ViewProps,"ref"|"children">, DiffStatsOptions {
     ref?: DiffViewRef | import("nsh").Signal<DiffViewRef|null> | import("nsh").Signal<DiffViewRef|undefined> |
       (((ref:DiffViewRef)=>void) & {readonly set?: never});
+    patch?:string; renderFileHeader?:(file:DiffFile)=>JSX.Element; onFileToggle?:(e:{file:DiffFile})=>void;
     oldValue?:string; newValue?:string; layout?:DiffLayout; inline?:DiffInline; indicators?:DiffIndicators;
     contextLines?:number; expandAll?:boolean; lineNumbers?:boolean; background?:boolean;
     fontSize?:number; fontFamily?:string; lineHeight?:number; contentInset?:Partial<Record<"top"|"right"|"bottom"|"left",number>>;

@@ -167,17 +167,20 @@ export function DiffView(props) {
   let expandAll=false,nav=null,anchor=null,scroll,live=true,pending,previous,published;
   let first=-1,end=-1;
   const invalidate=()=>revision.set(revision.peek()+1);
-  function replace(before,after,ignore,notify) {
+  function replace(before,after,ignore,notify,patch) {
     const prior=model.peek();
-    if (prior && prior.old.value===before && prior.new.value===after && prior.ignore===ignore) return;
-    const data=diffTexts(before,after,ignore);
+    if (prior && prior.ignore===ignore && prior.patch===patch &&
+        (patch!=null || prior.old.value===before && prior.new.value===after)) return;
+    const collapsed=new Set(prior?.sections?.filter(s=>s.file.collapsed).map(s=>s.file.path));
+    const data=patch==null?diffTexts(before,after,ignore):diffPatch(patch,ignore,collapsed);
     nav=null; anchor=null; expanded.clear(); expandAll=false;
     batch(()=>{selected.set(null);model.set(data);});
     if (notify) props.onChange?.({change:{oldValue:before,newValue:after}});
   }
   effect(()=>{
-    const before=props.oldValue??"",after=props.newValue??"",ignore=!!props.ignoreWhitespace;
-    untracked(()=>replace(before,after,ignore,false));
+    const before=props.oldValue,after=props.newValue,ignore=!!props.ignoreWhitespace;
+    const patch=before==null && after==null ? props.patch??undefined : undefined;
+    untracked(()=>replace(before??"",after??"",ignore,false,patch));
   });
   effect(()=>{
     const stats=model()?.stats;
@@ -192,18 +195,19 @@ export function DiffView(props) {
     const context=Math.max(0,Math.trunc(props.contextLines??3));
     // A different part style or inline mode invalidates the mounted cells.
     props.inline; props.background; props.classes; props.styles; props.fontFamily; props.selectLineOnPress;
-    const rows=diffRows(data,props.layout!=="unified",context,props.expandAll || expandAll,expanded);
+    const rows=data.sections?diffFileRows(data,props.layout!=="unified",!!props.renderFileHeader)
+      :diffRows(data,props.layout!=="unified",context,props.expandAll || expandAll,expanded);
     return {...diffGeometry(data,rows,props,size),data,size};
   });
   function info(side,line) {
     if (side!=="old" && side!=="new") return null;
     const source=model()?.[side];
     if (!source || !Number.isInteger(line) || line<0 || line>=source.length) return null;
-    return {side,line,number:line+1};
+    return diffInfo(model(),side,line);
   }
   function change(index,keep) {
     const data=model(),h=data?.hunks[index];
-    if (!live || !h || data.patch) return;
+    if (!live || !h || data.sections) return;
     const {old,new:next,ignore}=data;
     if (keep) replace(diffReplace(old,next,h.oldStart,h.oldLines,h.newStart,h.newLines),next.value,ignore,true);
     else replace(old.value,diffReplace(next,old,h.newStart,h.newLines,h.oldStart,h.oldLines),ignore,true);
@@ -239,7 +243,16 @@ export function DiffView(props) {
     const to=Math.min(Math.max(Number(y)||0,0),Math.max(0,axis[0]-axis[1]));
     scroll.scrollTo({y:to/axis[5],animated:false});
   }
+  function collapse(path,state) {
+    const file=model()?.sections?.find(s=>s.file.path===path)?.file;
+    if (!live || !file || file.collapsed===state) return;
+    file.collapsed=state??!file.collapsed;
+    invalidate();
+    props.onFileToggle?.({file:{...file}});
+  }
   function jump(index) {
+    const data=model(),file=data?.sections?.[data.hunks[index]?.file]?.file;
+    if (file?.collapsed) collapse(file.path,false);
     const target=layout()?.bounds.find(item=>item.index===index);
     if (target) offset(target.bounds.origin.y-Math.max(0,props.contentInset?.top||0),index);
   }
@@ -261,6 +274,12 @@ export function DiffView(props) {
   }
   const bounds=()=>layout().bounds.map(({index,bounds:b})=>({index,bounds:{origin:{...b.origin},size:{...b.size}}}));
   const methods={
+    files:async()=>model().sections?.map(s=>({...s.file}))??[],
+    toggleFile:collapse,collapseFile:path=>collapse(path,true),expandFile:path=>collapse(path,false),
+    scrollToFile(path) {
+      const row=layout().rows.find(r=>r.file?.path===path);
+      if (row) offset(row.y-Math.max(0,props.contentInset?.top||0));
+    },
     stats:async()=>({...model().stats}),hunks:async()=>model().hunks.map(h=>({...h})),hunkBounds:async()=>bounds(),
     nextHunk:async()=>navigate(1),previousHunk:async()=>navigate(-1),currentHunk:async()=>navigate(0),
     goToHunk:jump,revertHunk:i=>change(i,false),acceptHunk:i=>change(i,true),expand,
@@ -389,6 +408,16 @@ export function DiffView(props) {
     const g=layout();
     const row=createView();
     bindProp(row,"style",()=>({position:"absolute",top:r.y+shift(),left:g.left,width:g.width,height:r.height+(r.extra||0)}));
+    if (r.file) {
+      const header=box(row,{height:g.height},["fileHeader"]);
+      const slot=box(header,{height:g.height});
+      if (props.renderFileHeader) content(slot,props.renderFileHeader({...r.file}));
+      else {
+        content(slot,(r.file.collapsed?"› ":"⌄ ")+r.file.path+"  +"+r.file.added+" −"+r.file.deleted);
+        prop(slot,"onPress",()=>collapse(r.file.path));
+      }
+      return row;
+    }
     if (r.separator) {
       const sep=r.separator,slot=box(row,{height:g.height},["separator"]);
       if (props.renderSeparator) content(slot,props.renderSeparator({...sep}));

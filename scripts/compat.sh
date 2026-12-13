@@ -409,6 +409,11 @@ run_case tests/compat/Diff.tsx --viewport 360x240 \
   --press-id to --await-shown '90 row 4000' --await-gone '90 row 30' --press-id inspect --expect-text '0,5001/2/2/80040/0' \
   --press-id collapse --await-shown '90 hidden 4996' --press-id revert --press-id keep \
   --press-id inspect --expect-text '/0/0/0/0'
+run_case tests/compat/DiffPatch.tsx --viewport 380x240 \
+  --press-id read --expect-text 'new:old:renamed:false:false bin::added:true:false/24' \
+  --press-id close --press-id change --await-gone '90 Y' --press-id read \
+  --expect-text 'new:old:renamed:false:true bin::added:true:false/24' \
+  --press-id jump --await-shown '90 Y' --press-id bad --press-id read --expect-text '/undefined'
 run_case tests/compat/EditorBlocks.tsx --editor 'doc {"batchRows":6}' --expect-text '0/280' \
   --expect-text 'top 1' --expect-no-id bottom --expect-frame 'parent:top 0 20 240 20' \
   --press-id prefix --expect-text '0/300' --expect-text 'top 1' --expect-frame 'parent:top 0 40 240 20' \
