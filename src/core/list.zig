@@ -51,6 +51,8 @@ pub const ListState = struct {
     content: ops.ListContent = .{},
 
     window: Window = .{},
+    prefetch: bool = false,
+    prefetched: Window = .{},
     viewability: ?struct { item: f32, area: f32, last: Window = .{} } = null,
     paced: bool = false,
     forward: bool = true,
@@ -184,6 +186,7 @@ pub const ListState = struct {
 
     pub fn splice(self: *ListState, alloc: std.mem.Allocator, at: u32, removed: u32, count: u32) !void {
         std.debug.assert(at <= self.item_count and removed <= self.item_count - at and count >= self.item_count - removed);
+        self.prefetched = .{};
         if (at == self.item_count) return self.extend(alloc, count);
         const inserted = count - (self.item_count - removed);
         const after = at + removed;
@@ -369,21 +372,71 @@ pub const ListState = struct {
         return !std.meta.eql(config.last, self.viewable());
     }
 
+    // Automatic overscan covers one viewport on either side. At the
+    // ends, keep the pool warm by assigning unused space to the other side.
+    // Work in document points so measured rows and gaps count exactly.
+    fn itemWindow(self: *const ListState) Window {
+        if (self.viewport_h <= 0 or self.item_count == 0) return .{};
+        const h: f64 = self.viewport_h;
+        const body = self.rowsHeight(self.item_count);
+        const y = self.scroll_offset_y - self.itemTop(0);
+        var start = y - h;
+        var end = y + 2 * h;
+        if (end < 0 or start > body) return .{};
+        const before = std.math.clamp(-start, 0, 3 * h);
+        const after = std.math.clamp(end - body, 0, 3 * h);
+        end += before;
+        start -= after;
+        return .{ .start = self.boundary(start, false), .end = @min(self.item_count, self.boundary(end, false) +| 1) };
+    }
+
+    /// Six rows outside the fully populated window, independent of the
+    /// number of cells budgeted for this particular frame.
+    fn lookahead(self: *const ListState) Window {
+        const full = self.fullWindow();
+        if (full.start == full.end) return .{};
+        return if (self.forward)
+            .{ .start = full.end, .end = @min(self.item_count, full.end +| 6) }
+        else
+            .{ .start = full.start -| 6, .end = full.start };
+    }
+
+    pub fn prefetchChanged(self: *const ListState) bool {
+        return self.prefetch and !std.meta.eql(self.prefetched, self.lookahead());
+    }
+
+    pub fn takePrefetch(self: *ListState) [2]Window {
+        const old = self.prefetched;
+        const now = self.lookahead();
+        self.prefetched = now;
+        if (now.start >= old.end or now.end <= old.start) return .{ now, .{} };
+        return .{
+            .{ .start = now.start, .end = @max(now.start, old.start) },
+            .{ .start = @min(now.end, old.end), .end = now.end },
+        };
+    }
+
+    fn fullWindow(self: *const ListState) Window {
+        return if (self.overscan == std.math.maxInt(u32)) self.itemWindow() else self.padded(self.visibleWindow());
+    }
+
     fn padded(self: *const ListState, visible: Window) Window {
+        if (self.overscan == std.math.maxInt(u32)) return self.itemWindow();
         if (self.viewport_h <= 0 or self.item_height <= 0) return .{};
         return .{ .start = visible.start -| self.overscan, .end = @min(self.item_count, visible.end +| self.overscan) };
     }
 
     pub fn deferredRows(self: *const ListState) u32 {
         if (!self.paced) return 0;
-        const target = self.padded(self.visibleWindow());
+        const target = self.fullWindow();
         return (target.end - target.start) -| (self.window.end - self.window.start);
     }
 
     pub fn computeWindow(self: *const ListState) Window {
+        if (!self.paced) return self.fullWindow();
         const visible = self.visibleWindow();
         const full = self.padded(visible);
-        if (!self.paced or self.initial != null or visible.start == visible.end) return full;
+        if (self.initial != null or visible.start == visible.end) return full;
         // Keep warm rows across small scrolls. A jump needs only the viewport.
         var win = visible;
         if (self.window.end >= visible.start and self.window.start <= visible.end) {
@@ -482,4 +535,22 @@ test "sparse list growth extends all and only the new Fenwick ancestors" {
     try std.testing.expect(ls.deltas.count() < 160);
     try ls.splice(alloc, 1, 3, 999_999);
     try std.testing.expectEqual(total + (1_000_000 - 129 + 2) * 50 - 32 - 61 - 13, ls.rowTop(999_999));
+}
+
+test "automatic overscan transfers idle space and prefetch only reports new items" {
+    var list: ListState = .{ .item_count = 100, .item_height = 40, .viewport_h = 200, .overscan = std.math.maxInt(u32), .prefetch = true };
+    const Window = ListState.Window;
+    const expect = std.testing.expectEqual;
+    try expect(Window{ .end = 16 }, list.computeWindow());
+    try expect(Window{ .start = 16, .end = 22 }, list.takePrefetch()[0]);
+    try std.testing.expect(!list.prefetchChanged());
+    list.scroll_offset_y = 300;
+    try expect(Window{ .start = 2, .end = 18 }, list.computeWindow());
+    try expect(Window{ .start = 22, .end = 24 }, list.takePrefetch()[1]);
+    list.forward = false;
+    list.scroll_offset_y = 280;
+    try expect(Window{ .start = 0, .end = 2 }, list.takePrefetch()[0]);
+    list.scroll_offset_y = 3800;
+    try expect(Window{ .start = 85, .end = 100 }, list.computeWindow());
+    try expect(Window{ .start = 79, .end = 85 }, list.takePrefetch()[0]);
 }

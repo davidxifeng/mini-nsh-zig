@@ -963,7 +963,7 @@ pub const Core = struct {
                 }
                 if (ls.windowChanged() or ls.deferredRows() != 0 or ls.start_threshold != null or ls.end_threshold != null) {
                     self.list_cells_dirty = true;
-                } else if (ls.viewabilityChanged()) {
+                } else if (ls.viewabilityChanged() or ls.prefetchChanged()) {
                     // A threshold may be crossed inside an unchanged pool.
                     self.interaction_dirty = true;
                 }
@@ -2146,6 +2146,10 @@ pub const Core = struct {
                 const node = self.getNodeMut(li.id) orelse return;
                 switch (li.event) {
                     .press => node.event_mask.press = li.enabled,
+                    .prefetch => if (node.list_state) |ls| {
+                        ls.prefetch = li.enabled;
+                        ls.prefetched = .{};
+                    },
                     inline .press_down, .press_up, .focus, .blur, .ax_action, .long_press => |kind| @field(node.actions, @tagName(kind)) = li.enabled,
                     .input_change => node.event_mask.input_change = li.enabled,
                     .scroll => node.event_mask.scroll = li.enabled,
@@ -3000,7 +3004,7 @@ pub const Core = struct {
                 ls.finishLayout();
                 try self.commitScroll(node, ls.scroll_offset_y, items, explicit or self.scroll_motions.contains(id));
                 if (self.list_edge) |hook| {
-                    const flags = ls.loadEdges();
+                    const flags = ls.loadEdges() | @as(u8, if (ls.prefetchChanged()) 8 else 0);
                     if (flags != 0) try hook.queue(hook.ptr, id, flags);
                 }
                 inline for ([_]list_mod.ListState.Extra{ .header, .empty, .footer }) |role| {

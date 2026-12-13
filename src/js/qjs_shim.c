@@ -1812,6 +1812,8 @@ static void apply_rt_prop(JSContext* ctx, NshQjsRuntime* rt, uint32_t id, const 
         register_handler(rt, id, 6, val);
     } else if (!strcmp(name, "__focus") && JS_ToBool(ctx, val)) {
         nsh_request_focus(rt->userdata, id);
+    } else if (!strcmp(name,"onPrefetch")) {
+        rt->cbs.listen(rt->userdata,id,33,bind_indexed(ctx,&rt->input_events[NshPrefetch - NshFileEnter],id,val));
     } else if (!strcmp(name,"delayLongPress")) {
         double ms;
         bool valid = JS_IsNumber(val) && !JS_ToFloat64(ctx,&ms,val) && isfinite((float)ms);
@@ -2864,6 +2866,27 @@ static JSValue js_observe_list(JSContext *ctx, JSValue self, int argc, JSValue *
 }
 
 void qjs_rt_list_edge(NshQjsRuntime* rt, uint32_t id, uint8_t flags, uint32_t start, uint32_t end) {
+    if (flags & 8) {
+        JSContext *ctx = rt->ctx;
+        JSValue table = rt->input_events[NshPrefetch-NshFileEnter];
+        if (JS_IsUndefined(table)) return;
+        JSValue fn = JS_GetPropertyUint32(ctx,table,id);
+        if (JS_IsUndefined(fn)) return;
+        JSValue info = JS_NewObject(ctx);
+        if (JS_IsException(info)) {
+            JS_FreeValue(ctx,fn);
+            report_callback_error(ctx,"list prefetch");
+            return;
+        }
+        JS_SetPropertyStr(ctx,info,"first",JS_NewUint32(ctx,start));
+        JS_SetPropertyStr(ctx,info,"last",JS_NewUint32(ctx,end-1));
+        JSValue result = invoke_callback(ctx,fn,1,&info);
+        if (JS_IsException(result)) report_callback_error(ctx,"list prefetch");
+        JS_FreeValue(ctx,result);
+        JS_FreeValue(ctx,info);
+        JS_FreeValue(ctx,fn);
+        return;
+    }
     if (flags & 4) {
         NshListState *ls = find_list_state(rt, id);
         if (ls && JS_IsFunction(rt->ctx, ls->viewable)) {
@@ -3033,7 +3056,7 @@ static JSValue js_rt_list(JSContext* ctx, JSValue this_val, int argc, JSValue* a
     if (argc < 5 || JS_ToUint32(ctx, &list_id, argv[0])) return JS_EXCEPTION;
 
     double item_h = 48.0;
-    int32_t overscan = 4;
+    int32_t overscan = -1; // UINT32_MAX selects a viewport on each side.
     JS_ToFloat64(ctx, &item_h, argv[2]);
     if (!isfinite(item_h) || item_h < 0.01 || item_h > 1e9) item_h = 48.0;
     if (!JS_IsUndefined(argv[3]) && !JS_IsNull(argv[3])) {

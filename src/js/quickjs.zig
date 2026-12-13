@@ -1386,7 +1386,11 @@ pub const QuickJsRuntime = struct {
             const node = self.core.getNode(edge.id) orelse continue;
             const list = node.list_state orelse continue;
             const range: core.list.ListState.Window = if (list.viewability) |v| v.last else .{};
-            qjs_rt_list_edge(self.qjs, edge.id, edge.flags, range.start, range.end);
+            const prefetch = if (edge.flags & 8 != 0 and list.prefetch) list.takePrefetch() else null;
+            if (edge.flags & 7 != 0) qjs_rt_list_edge(self.qjs, edge.id, edge.flags & 7, range.start, range.end);
+            if (prefetch) |pending| for (pending) |r| {
+                if (r.end > r.start) qjs_rt_list_edge(self.qjs, edge.id, 8, r.start, r.end);
+            };
         }
         self.edges.clearRetainingCapacity();
         qjs_rt_after_layout(self.qjs, self.layouts.items.ptr, self.layouts.items.len);

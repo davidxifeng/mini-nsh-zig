@@ -1569,7 +1569,7 @@ const Parser = struct {
             var initial_index: []const u8 = "undefined";
             const roles = [_][]const u8{ "header", "footer", "empty", "separator" };
             var slots: [roles.len]?[]const u8 = @splat(null);
-            var overscan_expr: []const u8 = "3";
+            var overscan_expr: []const u8 = "undefined";
             try out.print(self.alloc, "(() => {{\n  const _el{d} = __rt.element(\"list\");\n", .{id});
             if (has_class_list) try self.emitClasses(out, id, attrs.items);
             var bar: ?[]const u8 = null;

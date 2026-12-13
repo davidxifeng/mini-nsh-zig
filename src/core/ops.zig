@@ -622,6 +622,7 @@ pub const EventKind = enum(u8) {
     blur,
     ax_action,
     long_press,
+    prefetch,
 };
 
 pub const ImageLoad = struct {

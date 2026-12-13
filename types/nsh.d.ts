@@ -997,6 +997,7 @@ declare module "nsh" {
     initialScrollIndex?: number;
     keyExtractor?: (item: T, index: number) => string | number;
     viewabilityConfig?: {itemVisibleThreshold?: number; viewAreaCoverageThreshold?: number; minimumViewTime?: number};
+    onPrefetch?: (event: {first: number; last: number}) => void;
     onViewableItemsChange?: (info: {viewableItems: ViewToken<T>[]; changed: ViewToken<T>[]}) => void;
     onLoadMoreAtStart?: () => void;
     onLoadMore?: () => void;

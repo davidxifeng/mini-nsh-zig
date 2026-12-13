@@ -88,6 +88,8 @@ paint/state-focus-within
 paint/state-indeterminate
 paint/state-pressed
 paint/state-styles
+props/props-list-prefetch
+props/props-list-start
 props/props-media-image
 props/props-media-image-inline
 props/props-media-image-variants
