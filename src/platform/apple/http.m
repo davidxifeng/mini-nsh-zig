@@ -11,8 +11,17 @@ static const NSUInteger highWater = 1024 * 1024;
 @property NSString *redirect;
 @property NSUInteger unread;
 @property BOOL suspended, redirected;
+@property NSOutputStream *output;
+@property dispatch_queue_t writer;
+- (void)closeUpload;
 @end
 @implementation MiniExchange
+- (void)closeUpload {
+    NSOutputStream *output = _output;
+    if (!output) return;
+    _output = nil;
+    dispatch_async(_writer, ^{ [output close]; });
+}
 @end
 
 static const NSUInteger socketLimit = 8 * 1024 * 1024;
@@ -57,6 +66,7 @@ static const NSUInteger socketLimit = 8 * 1024 * 1024;
     if (!exchange || !_user) return;
     if ((kind >= HttpEnd && kind <= HttpDenied) || kind == SocketClose || kind == SocketError) {
         if ([exchange isKindOfClass:MiniSocket.class]) _socketCount--;
+        [exchange closeUpload];
         [_active removeObjectForKey:exchange.token];
     }
     [_events addObject:@[exchange.token, @(kind), data ?: NSData.data]];
@@ -73,7 +83,9 @@ static const NSUInteger socketLimit = 8 * 1024 * 1024;
             // Like the reference client, do not follow handshake redirects.
             [self enqueue:exchange kind:SocketError data:[@"WebSocket redirect refused" dataUsingEncoding:NSUTF8StringEncoding]];
         } else if (exchange && ![exchange.redirect isEqual:@"manual"]) {
-            if ([exchange.redirect isEqual:@"error"]) {
+            if (exchange.writer && (response.statusCode == 307 || response.statusCode == 308)) {
+                [self enqueue:exchange kind:HttpError data:[@"Cannot replay a streamed body" dataUsingEncoding:NSUTF8StringEncoding]];
+            } else if ([exchange.redirect isEqual:@"error"]) {
                 [self enqueue:exchange kind:HttpError data:[@"Redirect refused" dataUsingEncoding:NSUTF8StringEncoding]];
             } else if (![self allows:next socket:NO]) {
                 [self enqueue:exchange kind:HttpDenied data:[next.URL.absoluteString dataUsingEncoding:NSUTF8StringEncoding]];
@@ -159,6 +171,7 @@ void nsh_http_destroy(void *ptr) {
     @synchronized (bank) {
         bank.user = NULL;
         bank.rules = NULL;
+        for (MiniExchange *exchange in bank.active.objectEnumerator) [exchange closeUpload];
         [bank.active removeAllObjects];
         [bank.events removeAllObjects];
     }
@@ -211,16 +224,56 @@ int nsh_http_start(void *ptr, uint32_t token, const char *json, size_t len, cons
                     bank.socketCount++;
                 } else {
                     if (bank.active.count - bank.socketCount >= 128) return HttpError;
+                    if ([info[@"upload"] boolValue]) {
+                        NSInputStream *input;
+                        NSOutputStream *output;
+                        [NSStream getBoundStreamsWithBufferSize:64 << 10 inputStream:&input outputStream:&output];
+                        if (!input || !output) return HttpError;
+                        request.HTTPBodyStream = input;
+                        exchange.output = output;
+                        exchange.writer = dispatch_queue_create("mini-nsh.upload", DISPATCH_QUEUE_SERIAL);
+                        dispatch_async(exchange.writer, ^{ [output open]; });
+                    }
                     exchange.task = [bank.session dataTaskWithRequest:request];
                 }
                 exchange.task.taskDescription = exchange.token.stringValue;
                 bank.active[exchange.token] = exchange;
+                if (exchange.output) [bank enqueue:exchange kind:HttpBodyWanted data:nil];
             }
             [exchange.task resume];
             return 0;
         } @catch (NSException *error) {
             return HttpError;
         }
+    }
+}
+
+// One outstanding JS read per request. The bound stream blocks only its
+// writer queue when NSURLSession slows down, never the VM or delegate.
+void nsh_http_upload(void *ptr, uint32_t token, const void *bytes, size_t size, bool done) {
+    MiniTransport *bank = (__bridge MiniTransport *)ptr;
+    @synchronized (bank) {
+        MiniExchange *exchange = bank.active[@(token)];
+        NSOutputStream *output = exchange.output;
+        if (!output) return;
+        if (done) { [exchange closeUpload]; return; }
+        NSData *chunk = [NSData dataWithBytes:bytes length:size];
+        dispatch_async(exchange.writer, ^{
+            const uint8_t *data = chunk.bytes;
+            NSUInteger offset = 0;
+            while (offset < chunk.length) {
+                NSInteger n = [output write:data+offset maxLength:chunk.length-offset];
+                if (n <= 0) break;
+                offset += n;
+            }
+            @synchronized (bank) {
+                if (bank.active[@(token)] != exchange || !exchange.output) return;
+                if (offset < chunk.length) {
+                    [bank enqueue:exchange kind:HttpError data:[@"Body write failed" dataUsingEncoding:NSUTF8StringEncoding]];
+                    [exchange.task cancel];
+                } else [bank enqueue:exchange kind:HttpBodyWanted data:nil];
+            }
+        });
     }
 }
 
@@ -231,6 +284,7 @@ void nsh_http_cancel(void *ptr, uint32_t token) {
         if ([exchange isKindOfClass:MiniSocket.class]) bank.socketCount--;
         [bank.active removeObjectForKey:@(token)];
         [exchange.task cancel];
+        [exchange closeUpload];
     }
 }
 

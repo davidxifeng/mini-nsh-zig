@@ -238,6 +238,7 @@ interface Body {
 }
 type NshBodyInit = string | ArrayBuffer | ArrayBufferView | Blob | FormData | URLSearchParams | ReadableStream<Uint8Array>;
 interface NshRequestInit {
+  duplex?: "half";
   method?: string;
   body?: NshBodyInit | null;
   headers?: NshHeadersInit;
@@ -245,6 +246,7 @@ interface NshRequestInit {
   signal?: AbortSignal | null;
 }
 interface Request extends Body {
+  readonly duplex: "half";
   readonly method: string;
   readonly url: string;
   readonly signal: AbortSignal;

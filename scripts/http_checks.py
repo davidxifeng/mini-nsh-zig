@@ -25,6 +25,31 @@ class Gateway(BaseHTTPRequestHandler):
 
     def do_POST(self):
         self.server.requests.append(self.path)
+        if self.path in ("/upload", "/stop"):
+            assert self.headers.get("Transfer-Encoding", "").lower() == "chunked"
+            data = bytearray()
+            while True:
+                line = self.rfile.readline()
+                if not line:
+                    assert self.path == "/stop"
+                    self.server.upload_stopped.set()
+                    return
+                count = int(line.split(b";", 1)[0], 16)
+                data.extend(self.rfile.read(count))
+                assert self.rfile.read(2) == b"\r\n"
+                if not count:
+                    break
+                self.server.seen.set()
+            if self.path == "/stop":
+                # URLSession can flush the final zero chunk while cancelling.
+                # Either way the peer must disconnect without a response.
+                self.connection.settimeout(3)
+                assert self.rfile.read(1) == b""
+                self.server.upload_stopped.set()
+                return
+            assert data == b"A"*(192*1024+3)+bytes([0,1,255])
+            self.reply(b"uploaded")
+            return
         raw = self.rfile.read(int(self.headers["Content-Length"]))
         if self.path == "/echo":
             value = {"value": raw.decode(), "header": self.headers.get("X-Test")}
@@ -40,6 +65,10 @@ class Gateway(BaseHTTPRequestHandler):
             self.reply(b"", 302, Location="/api/ok")
         elif self.path == "/api/ok":
             self.reply(b"yes")
+        elif self.path == "/api/seen":
+            ok = self.server.seen.wait(3)
+            self.server.seen.clear()
+            self.reply(b"seen" if ok else b"not yet")
         elif self.path == "/api/release":
             self.server.release.set()
             self.reply(b"yes")
@@ -73,6 +102,8 @@ def exercise(server, root):
         server.requests = []
         server.release = threading.Event()
         server.aborted = threading.Event()
+        server.seen = threading.Event()
+        server.upload_stopped = threading.Event()
         flags = ["--headless", mode, source]
         params = {"base": "http://127.0.0.1:" + port}
         run(*flags, "--host-params", json.dumps(params), "--expect-text", "offline")
@@ -84,10 +115,11 @@ def exercise(server, root):
         assert result.returncode == 0, result.stderr
         # Redirects are part of the original fetch. Refused grants and an
         # already-aborted signal never install an in-flight listener.
-        assert "[trace] fetch_started=9 finished=9 aborted=1 listeners=0 transport_pending=0" in result.stderr, result.stderr
-        assert server.aborted.wait(2)
+        assert "[trace] fetch_started=13 finished=13 aborted=2 listeners=0 transport_pending=0" in result.stderr, result.stderr
+        assert server.aborted.wait(2) and server.upload_stopped.wait(2)
         assert server.requests == ["/echo", "/api/deny", "/api/deny", "/api/redirect", "/api/ok",
-                                   "/api/error", "/api/stream", "/api/release", "/api/big", "/api/abort"], server.requests
+                                   "/api/error", "/api/stream", "/api/release", "/api/big", "/api/abort",
+                                   "/upload", "/api/seen", "/stop", "/api/seen"], server.requests
 
 
 if __name__ == "__main__":

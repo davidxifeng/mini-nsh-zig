@@ -39,7 +39,8 @@ bool qjs_http_poll(NshQjsRuntime *rt, uint64_t wake) {
 }
 
 // Private transport. One argument cancels, two acknowledge consumed
-// bytes, three send or close a socket, four start a request. The same JS dispatcher serves all requests.
+// bytes, three send a request chunk (null tag) or a socket operation,
+// four start a request. The same JS dispatcher serves all requests.
 static JSValue js_http(JSContext *ctx, JSValue self, int argc, JSValue *argv) {
 #if TARGET_OS_OSX
     NshQjsRuntime *rt = get_rt(ctx);
@@ -52,6 +53,14 @@ static JSValue js_http(JSContext *ctx, JSValue self, int argc, JSValue *argv) {
     if (argc == 2) {
         if (JS_ToUint32(ctx, &count, argv[1])) return JS_EXCEPTION;
         if (rt->http) nsh_http_consumed(rt->http, token, count);
+        return JS_UNDEFINED;
+    }
+    if (argc == 3 && JS_IsNull(argv[1])) {
+        bool done = JS_IsNull(argv[2]);
+        size_t size = 0;
+        const uint8_t *data = done ? NULL : JS_GetUint8Array(ctx, &size, argv[2]);
+        if (!data && JS_HasException(ctx)) return JS_EXCEPTION;
+        if (rt->http) nsh_http_upload(rt->http, token, data, size, done);
         return JS_UNDEFINED;
     }
     if (argc == 3) {
