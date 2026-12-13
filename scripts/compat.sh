@@ -673,6 +673,9 @@ run_case tests/compat/BaseContext.tsx --viewport 400x400 --click '12 12' --touch
   --expect-text 'start primary contextMenu open cancel pressOutside close paste' \
   --touch 'context 20 17 ctrl' --expect-text 'bottom 20 20' --key s --key right --expect-text Mail --key enter \
   --expect-absent Copy --expect-text 'start primary contextMenu open cancel pressOutside close paste contextMenu open mail select close'
+run_case tests/compat/Pan.tsx --touch 'start 15 15' --touch 'tick move 28 16' --touch 'tick move 31 21' \
+  --expect-text '3/5/1' --touch end --expect-text 'end 3/5/0' \
+  --touch 'start 10 5' --touch 'tick move 20 6' --touch cancel --expect-text cancel
 run_case tests/compat/ContextMenu.tsx --viewport 400x400 \
   --touch "context 230 200" --expect-text "start outer" \
   --touch "start id:inner 3 5" --touch "context id:inner 17 15 ctrl shift" \

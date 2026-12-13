@@ -94,7 +94,7 @@ struct NshQjsRuntime {
     JSValue host_fields;
     JSValue image_handlers[5];
     JSValue input_events[NshInputEventCount];
-    JSValue touch_dispatch, touch_handlers[NshTouchHandlerCount];
+    JSValue pan_factory, touch_dispatch, touch_handlers[NshTouchHandlerCount];
     uint32_t responder_handlers;
     uint32_t render_depth;
     uint32_t next_context;
@@ -3738,7 +3738,7 @@ NshQjsRuntime* qjs_rt_create(const NshJsHostCallbacks* cbs, void* userdata, size
     for (int i = 0; i < NshInputEventCount; i++) rt->input_events[i] = JS_UNDEFINED;
     rt->host_fields = JS_UNDEFINED;
     rt->mount_scrollbars = JS_UNDEFINED;
-    rt->shell_handler = rt->popup_handler = rt->menu_handler = rt->splitter_handlers = rt->scroll_handlers = rt->scroll_observers = rt->legacy_scroll_handlers = rt->animate_uniforms = rt->animate_layout = rt->animate_style = rt->animated_views = rt->animation_replies = rt->touch_dispatch = rt->component_event_handlers = rt->ready_handlers = rt->layout_handlers = rt->keymap = rt->gpu = rt->canvas_protos = JS_UNDEFINED;
+    rt->shell_handler = rt->popup_handler = rt->menu_handler = rt->splitter_handlers = rt->scroll_handlers = rt->scroll_observers = rt->legacy_scroll_handlers = rt->animate_uniforms = rt->animate_layout = rt->animate_style = rt->animated_views = rt->animation_replies = rt->touch_dispatch = rt->pan_factory = rt->component_event_handlers = rt->ready_handlers = rt->layout_handlers = rt->keymap = rt->gpu = rt->canvas_protos = JS_UNDEFINED;
     rt->cbs = *cbs;
     rt->userdata = userdata;
 
@@ -3829,6 +3829,7 @@ void qjs_rt_destroy(NshQjsRuntime* rt) {
     JS_FreeValue(rt->ctx, rt->picker);
     for (int i = 0; i < NshTouchHandlerCount; i++) JS_FreeValue(rt->ctx, rt->touch_handlers[i]);
     for (int i = 0; i < NshInputEventCount; i++) JS_FreeValue(rt->ctx, rt->input_events[i]);
+    JS_FreeValue(rt->ctx, rt->pan_factory);
     JS_FreeValue(rt->ctx, rt->touch_dispatch);
     JS_FreeValue(rt->ctx, rt->animate_layout);
     JS_FreeValue(rt->ctx, rt->animate_style);

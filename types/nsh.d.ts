@@ -623,6 +623,25 @@ declare module "nsh" {
     moveX:number; moveY:number; x0:number; y0:number;
     dx:number; dy:number; vx:number; vy:number; numberActiveTouches:number;
   }
+  export interface PanResponderGestureState extends ResponderGestureState { stateID:number; }
+  export type PanHandler<R = void> = (event:GestureResponderEvent, state:PanResponderGestureState) => R;
+  export interface PanResponderCallbacks {
+    onStartShouldSetPanResponder?:PanHandler<boolean>;
+    onStartShouldSetPanResponderCapture?:PanHandler<boolean>;
+    onMoveShouldSetPanResponder?:PanHandler<boolean>;
+    onMoveShouldSetPanResponderCapture?:PanHandler<boolean>;
+    onPanResponderGrant?:PanHandler;
+    onPanResponderReject?:PanHandler;
+    onPanResponderStart?:PanHandler;
+    onPanResponderMove?:PanHandler;
+    onPanResponderEnd?:PanHandler;
+    onPanResponderRelease?:PanHandler;
+    onPanResponderTerminate?:PanHandler;
+    onPanResponderTerminationRequest?:PanHandler<boolean>;
+    onShouldBlockNativeResponder?:PanHandler<boolean>;
+  }
+  export interface PanResponderInstance { panHandlers:TouchProps; }
+  export const PanResponder: {create(config:PanResponderCallbacks):PanResponderInstance};
   export interface TouchProps {
     onStartShouldSetResponder?: (event:GestureResponderEvent, gestureState:ResponderGestureState) => boolean;
     onMoveShouldSetResponder?: (event:GestureResponderEvent, gestureState:ResponderGestureState) => boolean;

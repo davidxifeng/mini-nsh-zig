@@ -1,5 +1,19 @@
 #include "../core/touch.h"
 
+extern const char *nsh_pan_source(size_t *);
+static JSValue pan_create(JSContext *ctx, JSValue self, int argc, JSValue *argv) {
+    NshQjsRuntime *rt = get_rt(ctx);
+    if (JS_IsUndefined(rt->pan_factory)) {
+        size_t n;
+        const char *source = nsh_pan_source(&n);
+        JSValue factory = JS_Eval(ctx,source,n,"nsh:pan",JS_EVAL_TYPE_GLOBAL);
+        if (JS_IsException(factory)) return factory;
+        rt->pan_factory = factory;
+    }
+    return JS_Call(ctx,rt->pan_factory,JS_UNDEFINED,argc,argv);
+}
+static const JSCFunctionListEntry pan_funcs[] = {JS_CFUNC_DEF("create",1,pan_create)};
+
 extern const char *nsh_touch_source(size_t *);
 static const char *touch_names[] = {"onTouchStart", "onTouchMove", "onTouchEnd", "onTouchCancel", "onContextMenu",
     "onMouseEnter", "onMouseMove", "onMouseLeave", "onMouseUp",
