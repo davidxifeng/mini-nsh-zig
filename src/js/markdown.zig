@@ -79,6 +79,7 @@ extern fn nsh_md_string(*anyopaque, Key, [*]const u8, usize) bool;
 extern fn nsh_md_number(*anyopaque, Key, u32) bool;
 extern fn nsh_md_bool(*anyopaque, Key, bool) bool;
 
+const html = @import("html.zig");
 const Ext = @import("markdown_extensions.zig");
 
 pub fn parse(alloc: std.mem.Allocator, builder: *anyopaque, src: Str, flags: u32, extensions: Str) Error!void {
@@ -87,6 +88,7 @@ pub fn parse(alloc: std.mem.Allocator, builder: *anyopaque, src: Str, flags: u32
     defer doc.ext.deinit();
     if (flags & 128 != 0) return @import("html.zig").parse(&doc, src);
     const text = if (std.mem.findScalar(u8, src, '\r') == null) src else try normalize(alloc, src);
+    doc.source = text;
     defer for (doc.fragments.items) |raw| nsh_md_free(raw);
     if (doc.ext.has_containers and std.mem.find(u8, text, ":::") != null) {
         try doc.push("blocks", true);
@@ -164,6 +166,7 @@ pub const Document = struct {
     in_heading: bool = false,
     in_link: bool = false,
     ext: Ext = .{},
+    source: Str = "",
     fragments: std.ArrayList(*Raw) = .empty,
 
     pub fn fragment(d: *Document, s: Str) Error!void {
@@ -171,6 +174,8 @@ pub const Document = struct {
         try d.fragments.ensureUnusedCapacity(d.a, 1);
         const raw = nsh_md_parse(s.ptr, s.len, d.flags) orelse return error.InvalidDocument;
         d.fragments.appendAssumeCapacity(raw);
+        d.source = s;
+        defer d.source = "";
         const root = read(raw, 0);
         try d.index(root, 0);
         try d.blockContents(root, null);
@@ -258,6 +263,10 @@ pub const Document = struct {
             const v = parent.child(i);
             const prefix = if (i == 0) marker else null;
             if (prefix) |m| if (m.rest.len == 0 and m.start >= v.count) continue;
+            if (v.kind == .html and html.recognized(d, v.text.slice()) != null) {
+                try html.fragment(d, v.text.slice(), false);
+                continue;
+            }
             if (v.kind == .codeBlock and v.extra.len > 0) {
                 if (d.ext.lookup("language", v.extra.slice())) |name| {
                     try d.object("custom");
@@ -355,7 +364,7 @@ pub const Document = struct {
         if (marker) |m| try d.text(m.rest);
         try d.inlines(v, if (marker) |m| m.start else 0);
     }
-    fn textNode(d: *Document, s: Str) Error!void {
+    pub fn textNode(d: *Document, s: Str) Error!void {
         if (!d.in_link and d.ext.patterns.len != 0 and s.len != 0) return d.ext.split(d, s);
         return d.literal(s);
     }
@@ -378,11 +387,45 @@ pub const Document = struct {
         }
     }
     fn inlines(d: *Document, parent: View, start: usize) Error!void {
-        for (start..parent.count) |i| {
+        var i = start;
+        var budget = parent.count * 2;
+        while (i < parent.count) : (i += 1) {
             const v = parent.child(i);
             const s = v.text.slice();
             switch (v.kind) {
-                .text, .html => try d.text(s),
+                .text => try d.text(s),
+                .html => {
+                    const name = html.recognized(d, s) orelse {
+                        try d.text(s);
+                        continue;
+                    };
+                    const single = std.mem.endsWith(u8, s, "/>") or std.mem.eql(u8, name, "img") or std.mem.eql(u8, name, "br");
+                    if (single) {
+                        try html.fragment(d, s, true);
+                        continue;
+                    }
+                    var nested: usize = 0;
+                    var j = i + 1;
+                    while (j < parent.count and budget > 0) : (j += 1) {
+                        budget -= 1;
+                        const other = parent.child(j);
+                        if (other.kind != .html) continue;
+                        const tag = other.text.slice();
+                        if (std.mem.startsWith(u8, tag, "</") and std.mem.endsWith(u8, tag, ">") and std.ascii.eqlIgnoreCase(std.mem.trim(u8, tag[2 .. tag.len - 1], " \t\n"), name)) {
+                            if (nested > 0) {
+                                nested -= 1;
+                                continue;
+                            }
+                            const end = other.offset + tag.len;
+                            if (v.offset < end and end <= d.source.len) {
+                                try html.fragment(d, d.source[v.offset..end], true);
+                                i = j;
+                            } else try d.text(s);
+                            break;
+                        }
+                        if (!std.mem.endsWith(u8, tag, "/>") and std.ascii.eqlIgnoreCase(name, html.recognized(d, tag) orelse continue)) nested += 1;
+                    } else try d.text(s);
+                },
                 .strong, .emphasis, .strikethrough, .@"break", .code, .inlineMath => {
                     try d.object(if (v.kind == .inlineMath) "math" else @tagName(v.kind));
                     defer d.pop();

@@ -26,4 +26,16 @@ if (containers.blocks.length!==3 || aside.type!=="custom" || aside.name!=="aside
     || aside.children?.[0]?.type!=="paragraph" || aside.children[0].content[0].type!=="strong"
     || aside.children[1].type!=="custom" || aside.children[1].children?.[0]?.type!=="codeBlock"
     || aside.children[1].children[0].code!==":::") throw Error(JSON.stringify(containers));
+const tags=[{name:"note",tag:"callout"},...ext];
+const raw="<Callout kind='info &amp; tip'>\nHi <b>bold</b>\n</Callout>";
+for (const view of [TextView.parse(raw,{},tags),TextView.parseHtml(raw,tags)]) {
+  const el=view.blocks[0];
+  if (el.type!=="custom" || el.name!=="note" || el.attributes?.kind!=="info & tip" ||
+      el.text!=="Hi bold" || el.children?.[0].type!=="paragraph" || el.children[0].content[1]?.type!=="strong")
+    throw Error(JSON.stringify(view));
+}
+const row=TextView.parse("Hi <callout>@李</callout>!",{},tags).blocks[0];
+if(row.type!=="paragraph" || row.content[1].type!=="custom" || row.content[1].content?.[0]?.type!=="custom"
+  || TextView.plainText(TextView.parse("<p>Raw</p>",{html:false}))!=="<p>Raw</p>"
+  || TextView.plainText(TextView.parse("<US tech> up"))!=="<US tech> up") throw Error(JSON.stringify(row));
 mount(()=><Text>{hits.join(" ")}</Text>);

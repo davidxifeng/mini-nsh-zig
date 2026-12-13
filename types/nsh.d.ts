@@ -1735,7 +1735,7 @@ declare module "nsh/base" {
     | ({type: "custom"} & TextViewCustomNode);
   export interface MarkdownExtension { name:string; pattern?:string; language?:string; tag?:string; container?:string }
   export interface MarkdownOptions {
-    math?: boolean; alerts?: boolean; links?: boolean; images?: boolean;
+    math?: boolean; html?: boolean; alerts?: boolean; links?: boolean; images?: boolean;
     frontmatter?: boolean; preserveLineBreaks?: boolean; streaming?: boolean;
   }
   export interface TextViewStyle extends Omit<Style,"fontWeight"> {
@@ -1796,7 +1796,7 @@ declare module "nsh/base" {
   export function TextView(props: TextViewProps): JSX.Element;
   export namespace TextView {
     function parse(source: string, options?: MarkdownOptions, extensions?: readonly MarkdownExtension[]): TextViewDocument;
-    function parseHtml(source: string): TextViewDocument;
+    function parseHtml(source: string, extensions?: readonly MarkdownExtension[]): TextViewDocument;
     function plainText(document: TextViewDocument): string;
   }
 

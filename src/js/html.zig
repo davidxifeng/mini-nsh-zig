@@ -28,6 +28,22 @@ fn trim(s: Str) Str {
     return std.mem.trim(u8, s, ws);
 }
 
+const block_tags = "address article aside blockquote center dd details dialog dir div dl dt fieldset figcaption figure footer form h1 h2 h3 h4 h5 h6 header hgroup hr legend li main menu nav ol p pre section table ul";
+const other_tags = "a abbr area audio b base bdi bdo br button canvas caption cite code col colgroup data datalist del dfn em embed font i iframe img input ins kbd label link map mark math meta meter noscript object option output param picture progress q rp rt ruby s samp script select slot small source span strike strong style sub summary sup svg tbody td template textarea tfoot th thead time title tr track tt u var video wbr";
+
+pub fn recognized(d: *Doc, src: Str) ?Str {
+    if (d.flags & 256 != 0) return null;
+    const text = trim(src);
+    if (text.len < 3 or text[0] != '<') return null;
+    const end = std.mem.findAny(u8, text, ws ++ "/>") orelse return null;
+    const t = text[1..end];
+    if (t.len == 0) return null;
+    if (d.ext.lookup("tag", t) != null) return t;
+    var parts = std.mem.tokenizeScalar(u8, block_tags ++ " " ++ other_tags, ' ');
+    while (parts.next()) |tag| if (std.ascii.eqlIgnoreCase(t, tag)) return tag;
+    return null;
+}
+
 const Node = extern struct {
     raw: *const Raw,
     name: Span,
@@ -78,7 +94,24 @@ const Node = extern struct {
         return null;
     }
     fn isBlock(n: Node) bool {
-        return oneOf(n.name.slice(), "address article aside blockquote center dd details dialog dir div dl dt fieldset figcaption figure footer form h1 h2 h3 h4 h5 h6 header hgroup hr legend li main menu nav ol p pre section table ul");
+        return oneOf(n.name.slice(), block_tags);
+    }
+    fn custom(n: Node, d: *Doc, name: Str, depth: usize) Error!void {
+        try d.string("name", name);
+        var raw: std.ArrayList(u8) = .empty;
+        try n.collect(d, &raw, depth);
+        var collapsed = Run{};
+        try collapsed.text(d, raw.items);
+        if (collapsed.bytes.items.len != 0) try d.string("text", collapsed.bytes.items);
+        if (n.attributes == 0) return;
+        try d.push("attributes", false);
+        defer d.pop();
+        for (0..n.attributes) |i| {
+            var key: Span = undefined;
+            var value: Span = undefined;
+            nsh_html_attr(n.raw, i, &key, &value);
+            try d.string(try d.a.dupeSentinel(u8, key.slice(), 0), value.slice());
+        }
     }
     fn collect(n: Node, d: *Doc, out: *std.ArrayList(u8), depth: usize) Error!void {
         if (depth > 96) return error.InvalidDocument;
@@ -147,6 +180,11 @@ const Run = struct {
         if (n.hidden()) return;
         if (n.text.len > 0) return r.text(d, n.text.slice());
         const t = n.name.slice();
+        if (d.ext.lookup("tag", t)) |name| {
+            var inner = Run{};
+            try inner.children(d, n, depth);
+            return r.add(d, .{ .kind = "custom", .value = name, .node = n, .children = try inner.finish(d) });
+        }
         if (eq(t, "br")) return r.add(d, .{ .kind = "break" });
         if (eq(t, "img")) {
             if (d.flags & 32 == 0 or n.attr("src") == null) return r.text(d, n.attr("alt") orelse "");
@@ -190,11 +228,18 @@ const Run = struct {
 fn writeParts(d: *Doc, key: Key, parts: []const Part) Error!void {
     try d.push(key, true);
     defer d.pop();
+    try emitParts(d, parts);
+}
+fn emitParts(d: *Doc, parts: []const Part) Error!void {
     for (parts) |part| {
+        if (eq(part.kind, "text")) {
+            try d.textNode(part.value);
+            continue;
+        }
         try d.object(part.kind);
         defer d.pop();
-        if (oneOf(part.kind, "text keyboard")) try d.visible("text", part.value) else if (eq(part.kind, "code")) try d.visible("code", part.value) else if (part.node) |n| {
-            if (eq(part.kind, "image")) {
+        if (eq(part.kind, "keyboard")) try d.visible("text", part.value) else if (eq(part.kind, "code")) try d.visible("code", part.value) else if (part.node) |n| {
+            if (eq(part.kind, "custom")) try n.custom(d, part.value, 0) else if (eq(part.kind, "image")) {
                 try d.string("src", n.attr("src").?);
                 try d.visible("alt", n.attr("alt") orelse "");
                 inline for (.{ "width", "height" }) |axis| {
@@ -211,7 +256,12 @@ fn writeParts(d: *Doc, key: Key, parts: []const Part) Error!void {
                 }
             } else if (eq(part.kind, "link")) try d.string("url", n.attr("href").?) else if (part.value.len > 0) try d.string("color", part.value);
             if (oneOf(part.kind, "image link")) if (n.attr("title")) |title| try d.string("title", title);
-            if (part.children.len > 0) try writeParts(d, "content", part.children);
+            if (part.children.len > 0) {
+                const prior = d.in_link;
+                if (eq(part.kind, "link")) d.in_link = true;
+                try writeParts(d, "content", part.children);
+                d.in_link = prior;
+            }
         }
     }
 }
@@ -321,6 +371,23 @@ fn blocks(d: *Doc, parent: Node, depth: usize, inherited: ?Str) Error!void {
         const n = parent.child(i);
         const t = n.name.slice();
         if (n.hidden() or (eq(parent.name.slice(), "details") and eq(t, "summary"))) continue;
+        if (d.ext.lookup("tag", t)) |name| {
+            const standalone = for (0..parent.count) |j| {
+                if (i == j) continue;
+                const sibling = parent.child(j);
+                if (sibling.name.len != 0 or trim(sibling.text.slice()).len != 0) break false;
+            } else true;
+            if (standalone) {
+                try paragraph(d, &r, inherited, null);
+                try d.object("custom");
+                defer d.pop();
+                try n.custom(d, name, depth);
+                try d.push("children", true);
+                defer d.pop();
+                try blocks(d, n, depth + 1, null);
+                continue;
+            }
+        }
         if (!n.isBlock()) {
             try r.read(d, n, depth + 1);
             continue;
@@ -367,12 +434,20 @@ fn blocks(d: *Doc, parent: Node, depth: usize, inherited: ?Str) Error!void {
 }
 
 pub fn parse(d: *Doc, src: Str) Error!void {
+    try d.push("blocks", true);
+    defer d.pop();
+    try fragment(d, src, false);
+}
+pub fn fragment(d: *Doc, src: Str, in_text: bool) Error!void {
     var root: Node = undefined;
     const dom = nsh_html_parse(src.ptr, src.len, &root) orelse return error.InvalidDocument;
     defer nsh_html_free(dom);
-    try d.push("blocks", true);
-    defer d.pop();
     const html = root.first("html") orelse return;
     const body = html.first("body") orelse return;
-    if (!body.hidden()) try blocks(d, body, 0, body.alignment());
+    if (body.hidden()) return;
+    if (in_text) {
+        var run = Run{};
+        try run.children(d, body, 0);
+        try emitParts(d, try run.finish(d));
+    } else try blocks(d, body, 0, body.alignment());
 }

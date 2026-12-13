@@ -531,7 +531,7 @@ function textBlock(props, current, defaults) {
 function markdownFlags(options = {}) {
   return (options.math !== false ? 1 : 0) | (options.frontmatter ? 2 : 0) |
     (options.alerts !== false ? 4 : 0) | (options.preserveLineBreaks ? 8 : 0) |
-    (options.links !== false ? 16 : 0) | (options.images !== false ? 32 : 0);
+    (options.links !== false ? 16 : 0) | (options.images !== false ? 32 : 0) | (options.html === false ? 256 : 0);
 }
 
 // Repair only the unfinished line, leaving literal spans, indented code,
@@ -789,7 +789,7 @@ export function TextView(props) {
 TextView.parse = (source, options, extensions) =>
   parseMarkdown(options?.streaming ? streamingTail(source) : source, markdownFlags(options),extensions?.length ? JSON.stringify(extensions):undefined);
 
-TextView.parseHtml = source => parseMarkdown(source,markdownFlags()|128);
+TextView.parseHtml = (source,extensions) => parseMarkdown(source,markdownFlags()|128,extensions?.length ? JSON.stringify(extensions):undefined);
 
 TextView.plainText = doc => {
   let result = "";
