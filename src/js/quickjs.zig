@@ -815,6 +815,7 @@ pub const QuickJsRuntime = struct {
     graph: *reactive.Graph,
     core: *Core,
     touch_path: std.ArrayList(u32) = .empty,
+    responder: core.touch.Responder = .{},
     layouts: std.ArrayList(LayoutEvent) = .empty,
     image_reads: std.ArrayList(struct { id: u32, preview: bool }) = .empty,
     scrolls: std.ArrayList(struct { id: u32, metrics_only: bool }) = .empty,
@@ -1103,6 +1104,27 @@ pub const QuickJsRuntime = struct {
 
     fn keyCommand(ptr: *anyopaque, id: u32, key: u8) void {
         qjs_rt_key(fromPtr(ptr).qjs, id, key);
+    }
+
+    const TouchSink = struct {
+        delivery: *anyopaque,
+
+        extern fn qjs_touch_invoke(delivery: *anyopaque, id: u32, handler: u8, gesture: ?*const core.touch.Gesture) i8;
+
+        pub fn invoke(sink: TouchSink, id: u32, handler: core.touch.Handler, gesture: ?*const core.touch.Gesture) !?bool {
+            return switch (qjs_touch_invoke(sink.delivery, id, @backingInt(handler), gesture)) {
+                -1 => error.Handler,
+                1 => true,
+                2 => false,
+                else => null,
+            };
+        }
+    };
+
+    export fn nsh_touch_respond(ptr: ?*anyopaque, delivery: *anyopaque, event: *const core.touch.Event, path: [*]const u32, len: usize) void {
+        const self = fromPtr(ptr);
+        // The C bridge already reported any user exception.
+        self.responder.dispatch(event.*, path[0..len], TouchSink{ .delivery = delivery }) catch {};
     }
 
     fn touchAction(ptr: *anyopaque, event: core.touch.Event, history: []const core.touch.Event) void {

@@ -94,6 +94,7 @@ struct NshQjsRuntime {
     JSValue image_handlers[4];
     JSValue input_events[NshInputEventCount];
     JSValue touch_dispatch, touch_handlers[NshTouchHandlerCount];
+    uint32_t responder_handlers;
     uint32_t render_depth;
     uint32_t next_context;
     int callback_failed;
@@ -2053,7 +2054,9 @@ static void apply_rt_prop(JSContext* ctx, NshQjsRuntime* rt, uint32_t id, const 
             JS_FreeCString(ctx, s);
         }
         rt->cbs.set_image(rt->userdata, id, NULL, 0, fit, 0, 0);
-    } else if (!strncmp(name, "onTouch", 7) || !strncmp(name,"onMouse",7) || !strcmp(name,"onContextMenu")) {
+    } else if (!strncmp(name, "onTouch", 7) || !strncmp(name,"onMouse",7) ||
+               !strncmp(name,"onResponder",11) || !strncmp(name,"onStartShould",13) ||
+               !strncmp(name,"onMoveShould",12) || !strcmp(name,"onContextMenu")) {
         bind_touch(rt, id, name, val);
     } else if (!strcmp(name,"onLoadStart") || !strcmp(name,"onLoad") || !strcmp(name,"onError") || !strcmp(name,"onLoadEnd")) {
         int slot = !strcmp(name,"onLoadStart") ? 0 : !strcmp(name,"onLoad") ? 1 : !strcmp(name,"onError") ? 2 : 3;
@@ -3797,7 +3800,10 @@ void qjs_rt_release_effect(NshQjsRuntime* rt, uint32_t handle) {
 void qjs_rt_remove_handlers(NshQjsRuntime* rt, uint32_t node_id) {
     if (!rt) return;
     size_t i = 0;
-    for (int i = 0; i < NshTouchHandlerCount; i++) remove_indexed(rt->ctx, rt->touch_handlers[i], node_id);
+    for (int i = 0; i < NshTouchHandlerCount; i++) {
+        if (i >= NshResponderFirst && has_touch_handler(rt,i,node_id)) rt->responder_handlers--;
+        remove_indexed(rt->ctx, rt->touch_handlers[i], node_id);
+    }
     for (int i = 0; i < NshInputEventCount; i++) remove_indexed(rt->ctx, rt->input_events[i], node_id);
     remove_indexed(rt->ctx, rt->animated_views, node_id);
     remove_indexed(rt->ctx, rt->splitter_handlers, node_id);

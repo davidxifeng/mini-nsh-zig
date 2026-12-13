@@ -125,7 +125,7 @@ def translate(step):
     # asynchronous text, 'absent' checks immediately and 'wait' uses VM time.
     op, _, value = step.get("macos", step["text"]).partition(" ")
     if op == "expect" and value:
-        return "--await-text", "1500 " + value
+        return "--await-shown", "1500 " + value
     if op == "event" and (hover := re.fullmatch(r"id:(\S+) onMouse(Enter|Leave)", value)):
         return "--hover", hover[1] + " " + hover[2].lower()
     if op in ("event", "listens", "state"):
@@ -159,9 +159,9 @@ def translate(step):
         return "--pixel-ratio", value
     if op == "scroll" and (scroll := re.fullmatch(r"id:(\S+) 0 (\d+(?:\.\d+)?)", value)):
         return "--scroll-id", f"{scroll[1]} {scroll[2]}"
-    if op == "touch" and (value == "end" or re.fullmatch(
+    if op == "touch" and (value in ("end","cancel") or re.fullmatch(
             r'(?:start (?:parent:)*(?:text|id|label):(?:"[^"]*"|\S+)|move|end|cancel) -?\d+ -?\d+', value)):
-        return "--touch", value
+        return "--touch", "tick " + value
     if op == "tray" and re.fullmatch(r"click(?: -?\d+ -?\d+ \d+ \d+)?", value):
         event = {"event": "trayClick"}
         if value != "click":

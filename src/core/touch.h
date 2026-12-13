@@ -5,7 +5,7 @@ enum { NshTouchStart, NshTouchMove, NshTouchEnd, NshTouchCancel, NshContextMenu,
        NshMouseEnter, NshMouseMove, NshMouseLeave, NshMouseUp, NshPointerPhaseCount };
 // Handler slots 0..8 are the platform phases, followed by capture
 // handlers for each touch phase and the responder system.
-enum { NshCapture = NshPointerPhaseCount, NshTouchHandlerCount = NshCapture + 4 };
+enum { NshCapture = NshPointerPhaseCount, NshResponderFirst = NshCapture + 4, NshTouchHandlerCount = NshResponderFirst + 12 };
 typedef struct {
     double timestamp;
     uint32_t target, identifier;

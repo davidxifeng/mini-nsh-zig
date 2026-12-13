@@ -619,7 +619,23 @@ declare module "nsh" {
     tiltX: number;
     tiltY: number;
   }
+  export interface ResponderGestureState {
+    moveX:number; moveY:number; x0:number; y0:number;
+    dx:number; dy:number; vx:number; vy:number; numberActiveTouches:number;
+  }
   export interface TouchProps {
+    onStartShouldSetResponder?: (event:GestureResponderEvent, gestureState:ResponderGestureState) => boolean;
+    onMoveShouldSetResponder?: (event:GestureResponderEvent, gestureState:ResponderGestureState) => boolean;
+    onStartShouldSetResponderCapture?: (event:GestureResponderEvent, gestureState:ResponderGestureState) => boolean;
+    onMoveShouldSetResponderCapture?: (event:GestureResponderEvent, gestureState:ResponderGestureState) => boolean;
+    onResponderGrant?: (event:GestureResponderEvent) => void | boolean;
+    onResponderReject?: (event:GestureResponderEvent) => void;
+    onResponderStart?: (event:GestureResponderEvent) => void;
+    onResponderMove?: (event:GestureResponderEvent) => void;
+    onResponderEnd?: (event:GestureResponderEvent) => void;
+    onResponderRelease?: (event:GestureResponderEvent) => void;
+    onResponderTerminate?: (event:GestureResponderEvent) => void;
+    onResponderTerminationRequest?: (event:GestureResponderEvent) => boolean;
     onMouseEnter?: (event: MouseEvent) => void;
     onMouseMove?: (event: MouseEvent) => void;
     onMouseLeave?: (event: MouseEvent) => void;

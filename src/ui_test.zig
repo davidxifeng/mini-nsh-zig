@@ -48,6 +48,7 @@ pub const Step = union(enum) {
     expect_id: []const u8,
     expect_no_id: []const u8,
     await_text: []const u8,
+    await_shown: []const u8,
     await_alert: []const u8,
     await_native: []const u8,
     switch_engine: []const u8,
@@ -100,6 +101,7 @@ pub const Step = union(enum) {
         if (std.mem.eql(u8, arg, "--host-event")) return .host_event;
         if (std.mem.eql(u8, arg, "--await-alert")) return .await_alert;
         if (std.mem.eql(u8, arg, "--await-text")) return .await_text;
+        if (std.mem.eql(u8, arg, "--await-shown")) return .await_shown;
         if (std.mem.eql(u8, arg, "--await-native")) return .await_native;
         if (std.mem.eql(u8, arg, "--advance-ms")) return .advance_ms;
         if (std.mem.eql(u8, arg, "--hover")) return .hover;
@@ -694,7 +696,7 @@ pub const Plan = struct {
                 try rt.checkCallbacks();
                 continue;
             }
-            if (step == .await_text or step == .await_alert) {
+            if (step == .await_text or step == .await_shown or step == .await_alert) {
                 // Streams and alerts can stay open until the next UI action. Wake on
                 // native events and tick the virtual JS timers in 16 ms steps.
                 const sep = std.mem.indexOfScalar(u8, label, ' ') orelse return error.InvalidTextWait;
@@ -709,7 +711,7 @@ pub const Plan = struct {
                     if (step == .await_alert) {
                         const surface = native orelse return error.OffscreenRequired;
                         if (surface.desktop.hasAlert(root, text)) break;
-                    } else if (try find(&eng.core, text, false, false) != null) break;
+                    } else if (try findTarget(&eng.core, text, false, if (step == .await_shown) .shown else .text) != null) break;
                     if (core.trace.now() >= end) {
                         std.debug.print("[test] timeout waiting for '{s}'\n", .{text});
                         return if (step == .await_alert) error.AlertTimeout else error.TextTimeout;
@@ -813,8 +815,13 @@ pub const Plan = struct {
             }
             if (step == .touch or step == .mouse) {
                 var args = std.mem.tokenizeScalar(u8, label, ' ');
-                const kind = args.next() orelse return error.InvalidTouch;
+                var kind = args.next() orelse return error.InvalidTouch;
                 const mouse = step == .mouse;
+                if (!mouse and std.mem.eql(u8, kind, "tick")) {
+                    // A scripted touch advances by one reference test tick.
+                    try advance(eng, native, runtime, 16 * std.time.ns_per_ms);
+                    kind = args.next() orelse return error.InvalidTouch;
+                }
                 const phase = if (mouse) std.StaticStringMap(core.touch.Phase).initComptime(.{
                     .{ "move", core.touch.Phase.mouse_move }, .{ "exit", core.touch.Phase.mouse_leave },
                     .{ "up", core.touch.Phase.mouse_up },     .{ "pick", core.touch.Phase.mouse_enter },
@@ -1767,7 +1774,23 @@ fn find(tree: *const core.Core, label: []const u8, press: bool, by_id: bool) !?o
     return findTarget(tree, label, press, if (by_id) .id else .text);
 }
 
-fn findTarget(tree: *const core.Core, label: []const u8, press: bool, kind: enum { text, visible_text, contains, id, input, first_id }) !?ops.NodeId {
+// Screen::shows trims Unicode White_Space only at the two edges.
+// Local --expect-text and text selectors retain exact comparisons.
+fn trimShown(raw: []const u8) []const u8 {
+    var s = std.mem.trim(u8, raw, &std.ascii.whitespace);
+    while (s.len > 0 and (s[0] >= 128 or s[s.len - 1] >= 128)) {
+        const prev = s.len;
+        for ([_][]const u8{ "\u{85}", "\u{a0}", "\u{1680}", "\u{2000}", "\u{2001}", "\u{2002}", "\u{2003}", "\u{2004}", "\u{2005}", "\u{2006}", "\u{2007}", "\u{2008}", "\u{2009}", "\u{200a}", "\u{2028}", "\u{2029}", "\u{202f}", "\u{205f}", "\u{3000}" }) |space| {
+            if (std.mem.cutPrefix(u8, s, space)) |rest| s = rest;
+            if (std.mem.cutSuffix(u8, s, space)) |rest| s = rest;
+        }
+        if (s.len == prev) break;
+        s = std.mem.trim(u8, s, &std.ascii.whitespace);
+    }
+    return s;
+}
+
+fn findTarget(tree: *const core.Core, label: []const u8, press: bool, kind: enum { text, shown, visible_text, contains, id, input, first_id }) !?ops.NodeId {
     if (kind == .contains and label.len == 0) return error.EmptyTextPattern;
     const input = kind == .input;
     const by_id = kind == .id or input or kind == .first_id;
@@ -1794,6 +1817,8 @@ fn findTarget(tree: *const core.Core, label: []const u8, press: bool, kind: enum
             if (candidate.tag != .text) continue;
             if (kind == .contains) {
                 if (std.mem.indexOf(u8, candidate.text_content, label) == null) continue;
+            } else if (kind == .shown) {
+                if (!std.mem.eql(u8, label, trimShown(candidate.text_content))) continue;
             } else if (!std.mem.eql(u8, label, candidate.text_content)) continue;
         }
         var node = tree.getNode(candidate.id).?;
