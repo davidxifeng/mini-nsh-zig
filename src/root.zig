@@ -1989,6 +1989,20 @@ test "archive compiler reconstructs TSX locations on QuickJS syntax errors" {
     try testing.expect(std.mem.indexOf(u8, report.text(), "App.tsx:2:15") != null);
 }
 
+test "tsx: local components shadow host tags and structural helpers" {
+    const src =
+        \\import { Text as NativeText } from "nsh";
+        \\function List() { return <NativeText>Index</NativeText> }
+        \\const Text = () => <List/>;
+        \\export default function App() { return <View><Text/><List/></View> }
+    ;
+    const code = try tsx.compile(testing.allocator, src);
+    defer testing.allocator.free(code);
+    try testing.expectEqual(2, std.mem.count(u8, code, "__rt.component(List,"));
+    try testing.expectEqual(1, std.mem.count(u8, code, "__rt.component(Text,"));
+    try testing.expect(std.mem.indexOf(u8, code, "__rt.list(") == null);
+}
+
 test "tsx: type erasure respects ternaries, object fields, aliases and nested typed callbacks" {
     const src =
         \\import { type Model } from "./no-runtime";

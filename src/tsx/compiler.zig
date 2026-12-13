@@ -1012,6 +1012,18 @@ const Parser = struct {
                     while (self.modifier()) property = true;
                 }
                 const ident = self.word();
+                // A module can define its own List, Text, If, etc. Keep
+                // those names on the same path as shadowing imports, before
+                // JSX lowering or static template extraction sees the tag.
+                if (stop_char == 0 and scope == null and isUpper(ident[0]) and binding)
+                    try self.tags.put(self.alloc, ident, "");
+                if (stop_char == 0 and scope == null and prev != '.' and
+                    (std.mem.eql(u8, ident, "function") or std.mem.eql(u8, ident, "class")))
+                {
+                    var probe = self.*;
+                    try probe.skipWsAndComments(null);
+                    if (isUpper(probe.peek() orelse 0)) try self.tags.put(self.alloc, probe.word(), "");
+                }
                 if (scope == 'P' and property) try props.append(self.alloc, ident);
                 if (field) {
                     var probe = self.*;
