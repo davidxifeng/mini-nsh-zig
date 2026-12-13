@@ -1547,12 +1547,57 @@ static bool bind_indexed(JSContext *ctx, JSValue *table, uint32_t id, JSValue va
     return true;
 }
 
+// An upstream fixture raises individual native events. Use the mounted
+// callbacks, without synthesizing the rest of a real transfer (e.g. end).
+static int dispatch_media(NshQjsRuntime *rt, uint32_t id, const char *name, size_t n,
+                          const char *payload, size_t length) {
+    if (!payload || n < 3 || n > 32 || name[0] != 'o' || name[1] != 'n') return -1;
+    JSContext *ctx = rt->ctx;
+    static const char *events[] = {"onLoadStart","onLoad","onError","onLoadEnd","onProgress"};
+    JSValue fn = JS_UNDEFINED;
+    int argc = 1;
+    for (int i = 0; i < 5; ++i) {
+        if (strlen(events[i]) == n && !memcmp(events[i],name,n) && !JS_IsUndefined(rt->image_handlers[i])) {
+            fn = JS_GetPropertyUint32(ctx,rt->image_handlers[i],id);
+            if ((i == 0 || i == 3) && JS_IsFunction(ctx,fn)) argc = 0;
+            break;
+        }
+    }
+    const bool component = !JS_IsFunction(ctx,fn);
+    if (component) {
+        JS_FreeValue(ctx,fn);
+        if (JS_IsUndefined(rt->component_event_handlers)) return -1;
+        fn = JS_GetPropertyUint32(ctx,rt->component_event_handlers,id);
+        if (!JS_IsFunction(ctx,fn)) { JS_FreeValue(ctx,fn); return -1; }
+    }
+    JSValue arg = JS_ParseJSON(ctx,payload,length,"<media>");
+    if (component && !JS_IsException(arg)) {
+        char key[32];
+        memcpy(key,name+2,n-2);
+        if (key[0] >= 'A' && key[0] <= 'Z') key[0] += 'a'-'A';
+        JSValue pair = JS_NewArray(ctx);
+        JS_SetPropertyUint32(ctx,pair,0,JS_NewStringLen(ctx,key,n-2));
+        JS_SetPropertyUint32(ctx,pair,1,arg);
+        arg = pair;
+    }
+    JSValue result = JS_IsException(arg) ? JS_EXCEPTION : invoke_callback(ctx,fn,argc,&arg);
+    JS_FreeValue(ctx,arg);
+    JS_FreeValue(ctx,fn);
+    int status = 1;
+    if (JS_IsException(result)) { report_callback_error(ctx,"media event"); status = -2; }
+    else if (component && JS_ToBool(ctx,result) <= 0) status = -1;
+    JS_FreeValue(ctx,result);
+    qjs_rt_drain_jobs(rt);
+    return status;
+}
+
 // Rare host controls expose a read/dispatch function. Its scope and lifetime
 // follow the mounted node, just like scroll and input listeners. Do not copy
 // a property dictionary per view or resolve any JS on the platform thread.
 int qjs_rt_host_field(NshQjsRuntime *rt, uint32_t id, const char *key, size_t n,
                       const char *payload, size_t length, char *out, size_t capacity) {
-    if (JS_IsUndefined(rt->host_fields)) return -1;
+    int media = dispatch_media(rt,id,key,n,payload,length);
+    if (media != -1 || JS_IsUndefined(rt->host_fields)) return media;
     JSContext *ctx = rt->ctx;
     JSValue fn = JS_GetPropertyUint32(ctx, rt->host_fields, id);
     if (!JS_IsFunction(ctx, fn)) { JS_FreeValue(ctx, fn); return -1; }

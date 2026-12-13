@@ -71,7 +71,9 @@ canvas => (function (create, spread, insert, effect, update, bindUniforms, signa
       if (listens) {
         update(node, kind, name, 1, ([event, data]) => {
           const prop = handlers[event];
-          if (prop) props[prop]?.(data);
+          if (!prop || typeof props[prop] !== "function") return false;
+          props[prop](data);
+          return true;
         });
       } else update(node, kind, name);
       let bound = false;
@@ -106,7 +108,10 @@ canvas => (function (create, spread, insert, effect, update, bindUniforms, signa
     if (listens) update(node,5,"nsh/Video",1,([event,data,version]) => {
       if (disposed || (version !== undefined && version !== revision)) return;
       const key = videoEvents[event];
-      if (key) props[key]?.(data ?? undefined);
+      if (!key || typeof props[key] !== "function") return false;
+      if (event === "loadStart" || event === "end") props[key]();
+      else props[key](data);
+      return true;
     });
     else update(node,5,"nsh/Video");
     // Compare one coherent snapshot. A volume/rate edit must not seek or

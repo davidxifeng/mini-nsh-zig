@@ -1014,7 +1014,13 @@ declare module "nsh" {
     onNavigationStateChange?:(event:WebNavigation)=>void;
     onLoad?:(event:WebNavigation)=>void;
     onMessage?:(event:{data:string})=>void;
+    onDownload?:(event:WebViewDownload)=>void;
     onError?:(event:{code?:string;message:string})=>void;
+  }
+  export interface WebViewDownload {
+    state:"started"|"finished"|"failed"|"cancelled"; id:string; url:string; filename:string; path:string;
+    source:"transfer"|"request"|"page"|"none"; bytes?:number; message?:string; code?:string;
+    reason?:"app"|"timeout"|"teardown"|"noListener";
   }
   export interface WebNavigation {
     url:string; title:string; loading:boolean; canGoBack:boolean; canGoForward:boolean;

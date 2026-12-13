@@ -113,6 +113,12 @@ def view_action(step, op, value):
         else:
             dest[key] = value
         args = args[field.end():]
+    if event == "onLoad" and ("width" in data or "height" in data):
+        if "size" in data or any(type(data.get(k)) not in (int, float) for k in ("width", "height")):
+            raise Unsupported(step)
+        data["size"] = {k: data.pop(k) for k in ("width", "height")}
+    if event == "onDownload":
+        data.setdefault("source", "transfer")
     if drag:
         if kind != "id" or prefix or " " in name or bool(items) != (drag != "leave"):
             raise Unsupported(step)

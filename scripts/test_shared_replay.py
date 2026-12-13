@@ -41,6 +41,9 @@ negative("base/base-nav-page", "prop id:first headerVisible true", "prop id:firs
 negative("base/base-nav-transition", "listens id:detail onTransitionStart", "listens id:detail onDismissed", "fail")
 negative("base/base-nav-transition", "expect Heard: start false", "expect Heard: start true", "fail")
 negative("base/base-nav-stack", "expect Depth: 1", "unknown action", "blocked")
+negative("events/events-media", "event id:video onEnd", "event id:video onLoadEnd", "fail")
+negative("events/events-media", "event id:image onLoad width=640 height=480",
+         "event id:image onLoad width=640", "blocked")
 negative("events/events-pointer", "event id:action onAccessibilityAction actionName=activate",
          "event id:action onAccessibilityAction actionName=undeclared", "fail")
 negative("base/base-command", "absent NoCommands", "absent text:FindCommand", "fail")
