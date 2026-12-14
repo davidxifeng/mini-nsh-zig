@@ -50,7 +50,7 @@ function richReplaceStep(session,{stepType,from,to,slice,structure,gapFrom,gapTo
   if (!Array.isArray(content) || !Number.isInteger(openStart) || !Number.isInteger(openEnd) ||
       openStart < 0 || openEnd < 0 || base < 0 || base !== right.depth-openEnd ||
       (!content.length && (openStart || openEnd)))
-    throw Error("Inconsistent open depths");
+    throw new RichFitError("Inconsistent open depths");
   const schema = richViewSchema(session);
   const around = stepType === "replaceAround";
   let middle = [], retained;
@@ -116,7 +116,7 @@ function richReplaceStep(session,{stepType,from,to,slice,structure,gapFrom,gapTo
       throw Error("Invalid open slice");
     if (x.type !== y.type && !schema.nodes.some(type =>
         schema.fits(x.type,[{type}]) && schema.fits(y.type,[{type}])))
-      throw Error("Cannot join "+y.type+" onto "+x.type);
+      throw new RichFitError("Cannot join "+y.type+" onto "+x.type);
     const open = r.length === 1 && pending > 0;
     const children = join(x.content ?? [],y.content ?? [],depth-1,open ? pending-1 : 0);
     return l.slice(0,-1).concat(open ? {...x,content:children} : close(x,children),r.slice(1));
@@ -166,4 +166,94 @@ function richMapSelection(selection,index,map,deleted) {
   const near = next ?? row;
   if (near.atom) return {...richSelection(near.from,near.to),kind:"node",type:"node"};
   return richSelection(next ? next.from : near.to);
+}
+
+// Fit a single inline edit across ordinary textblocks. As in NSH's
+// must_move_inline, keep the unselected last run as the gap. The common
+// same-block typing path does not build paths, slices or JSON steps.
+function richFitRange(session,a,b,from,to,text) {
+  const first = [], last = [];
+  const start = session.position(from,first), end = session.position(to,last);
+  const usable = path => path.every(({parent}) =>
+    !["table","tableRow","tableCell","tableHeader","details","detailsContent","detailsSummary"].includes(parent.type) &&
+    !session.schema?.spec.nodes[parent.type]?.isolating);
+  if (!usable(first) || !usable(last) || text?.includes("\n")) return null;
+  const slice = {content:[]};
+  const step = {stepType:"replace",from,to};
+  function wrap(path,d,base,content) {
+    for (; d>base; --d) {
+      const {type,attrs} = path[d].parent;
+      content = [richContainer(type,content,attrs)];
+    }
+    return content;
+  }
+  let shared = 0;
+  while (shared+1 < start.depth && shared+1 < end.depth &&
+         first[shared+1].parent === last[shared+1].parent) ++shared;
+  function boundary(path) {
+    let d = path.length-1;
+    while (d>shared && path[d].index === 0) --d;
+    return d;
+  }
+  // NSH delete_range moves start-to-start selections outside both blocks.
+  // When only the start is covered, keep the far side's wrapping instead
+  // of leaving an empty first paragraph in the deleted container.
+  const starts = !text && from === a.from;
+  const both = starts && to === b.from;
+  const prefix = starts && to < b.to && boundary(first) === shared;
+  const all = starts && to === b.to && first.every(p => p.index === 0) &&
+    last.every(p => p.parent === b.node || p.index+1 === p.parent.content?.length);
+  if (all) {
+    step.from = 0;
+    step.to = session.index.size;
+    step.slice = {content:[{type:"paragraph"}]};
+  } else if (both || prefix) {
+    const left = boundary(first), right = both ? boundary(last) : end.depth;
+    step.from -= start.depth-left;
+    step.to -= end.depth-right;
+    if (left>shared) {
+      slice.content = wrap(first,left,shared,[]);
+      slice.openStart = left-shared;
+      step.slice = slice;
+    }
+    if (right>shared) {
+      slice.content.push(...wrap(last,right,shared,[]));
+      slice.openEnd = right-shared;
+      step.slice = slice;
+    }
+  } else {
+    if (text) {
+      const marks = session.storedMarks ?? richMarksAt(a,from,session,b,to);
+      slice.content.push(richTextNode(text,marks));
+      step.slice = slice;
+    }
+    let depth = 0;
+    while (depth+1 < start.depth && depth+1 < end.depth &&
+           first[depth+1].parent.type === last[depth+1].parent.type) ++depth;
+    if (start.depth !== depth+1 || end.depth !== depth+1) {
+      slice.content = wrap(first,start.depth,depth,slice.content);
+      slice.openStart = start.depth-depth;
+      // Close exhausted containers. Reopen only the ancestors that still
+      // own following siblings (e.g. the rest of a list).
+      let d = end.depth-1, until = b.to+1;
+      while (d>depth && last[d].index+1 === last[d].parent.content.length) { --d; ++until; }
+      if (d>depth) {
+        slice.content.push(...wrap(last,d,depth,[]));
+        slice.openEnd = d-depth;
+      }
+      Object.assign(step,{stepType:"replaceAround",gapFrom:to,gapTo:b.to,insert:text?.length ?? 0,to:until,slice});
+    }
+  }
+  let result;
+  try { result = richReplaceStep(session,step); }
+  catch (error) {
+    // A schema can forbid joining the two parents. Leave the command
+    // unapplied, just like other commands which cannot fit their content.
+    if (error instanceof RichFitError) return null;
+    throw error;
+  }
+  if (text !== undefined) result.selection = all || both || prefix ?
+    richSelection(result.selection.from) : richSelection(from+text.length);
+  result.steps = [step];
+  return result;
 }

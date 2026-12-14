@@ -24,6 +24,7 @@ function richContent(specs) {
     return rule ? rule.test(content.map(c => symbols.get(c.type)).join("")) : !content.length;
   };
 }
+class RichFitError extends Error {}
 export class RichSchema {
   constructor(spec) {
     this.topNode = spec.topNode ?? "doc";
@@ -71,7 +72,7 @@ export class RichSchema {
   }
   checkContent(type,children) {
     if (!this.fits(type,children) || this.spec.nodes[type].marks === "" && children.some(c => c.marks?.length))
-      throw Error("Invalid content for "+type);
+      throw new RichFitError("Invalid content for "+type);
   }
   parse(content,format) {
     if (format === "json" && typeof content === "string") content = JSON.parse(content);

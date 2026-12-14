@@ -734,6 +734,7 @@ export class RichEditorSession {
       const result = richRangeEdit(this,cmd);
       if (!result) return false;
       ({doc,selection,prepared} = result);
+      if (result.steps) cmd = {...cmd,steps:result.steps};
     } else if (type === "extendMarkRange") {
       const range = this.getMarkRange(from,name,attrs);
       if (range && range.to >= to) selection = richSelection(range.from,range.to);
@@ -918,8 +919,14 @@ export class RichEditorSession {
       const changes = new Map();
       const a = richRow(rows,from), b = richRow(rows,to);
       if (!a || a.atom || b.atom || from < a.from || from > a.to || to > b.to) return false;
-      if (type === "insertText") {
-        if (a.parent !== b.parent) return false;
+      if (type === "insertText" && (a.parent !== b.parent ||
+          (a !== b && !cmd.text && from === a.from && to === b.from))) {
+        const result = richFitRange(this,a,b,from,to,editorText(cmd.text));
+        if (!result) return false;
+        ({selection,prepared} = result);
+        cmd = {...cmd,steps:result.steps};
+        changes.set(doc,result.doc);
+      } else if (type === "insertText") {
         const text = editorText(cmd.text);
         const marks = this.storedMarks ?? richMarksAt(a,from,this,b,to);
         const lines = a.node.type === "codeBlock" ? [text] : text.split("\n");

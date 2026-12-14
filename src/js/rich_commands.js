@@ -102,6 +102,8 @@ function richRangeEdit(session,cmd) {
   const changes = new Map();
   const a = richRow(rows,from), b = richRow(rows,to);
   if (a && b && !a.atom && !b.atom && a.from <= from && from <= a.to && b.from <= to && to <= b.to) {
+    if (!moving && (a.parent !== b.parent || a !== b && from === a.from && to === b.from))
+      return richFitRange(session,a,b,from,to);
     if (a.parent !== b.parent) return null;
     const left = richSlice(a,a.from,from), right = richSlice(b,to,b.to);
     for (let i=a.index+1; i<=b.index; ++i) changes.set(a.parent.content[i],[]);
