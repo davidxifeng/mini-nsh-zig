@@ -118,43 +118,45 @@ if args.json:
     args.json.write_text(json.dumps(dict(revision=revision, inventory=inventory, cases=rows, mac_suites=suites), indent=2) + "\n")
 if args.markdown:
     lines = [
-        "# Native Shell import audit", "",
-        f"Reference checkout `{revision}`. Run from the Zig repository root with a freshly built binary.", "",
+        "# Native Shell 导入检查", "",
+        f"参考源码为 Native Shell `{revision}`。在本仓库根目录重新构建后，可用以下命令更新本页。", "",
         "```sh", "mise exec -- zig build",
-        "python3 scripts/upstream_imports.py --root ../native-shell --markdown docs/UPSTREAM_IMPORTS.md",
+        "mise exec -- python3 scripts/upstream_imports.py --root ../native-shell --markdown docs/UPSTREAM_IMPORTS.md",
         "```", "",
-        "## Public names", "",
-        "The base and plot rows use the component lists pinned in nsh-base. "
-        "The desktop row combines the hand-written exports, Application and flat DesktopFiles functions. "
-        "The Application row checks callable enumerable members on the headless JS object. "
-        "The standard library row checks bare module resolution. These sets overlap the cases below.", "",
-        "| Surface | Present | Expected | Missing |", "| --- | ---: | ---: | --- |",
+        "## 公开名称", "",
+        "`nsh/base` 和绘图组件以 nsh-base 固定的组件列表为准。`nsh/desktop` 包含手写导出、"
+        "`Application` 和 `DesktopFiles` 的平铺函数。单列的 `Application` 只枚举无窗口 JS 对象上"
+        "可调用的自有成员。标准模块只检查能否用模块名直接导入。各行与下方用例有重叠。", "",
+        "| 接口 | 已找到 | 参考数 | 缺失名称 |", "| --- | ---: | ---: | --- |",
     ]
     for item in inventory:
         n = len(item["expected"])
         missing = item["missing"]
-        labels = ", ".join(f"`{x}`" for x in missing) or "None"
-        lines.append(f"| {item['module']} | {n-len(missing)} | {n} | {labels} |")
+        labels = ", ".join(f"`{x}`" for x in missing) or "无"
+        module = "标准模块" if item["module"] == "standard modules" else item["module"]
+        lines.append(f"| {module} | {n-len(missing)} | {n} | {labels} |")
     lines += [
-        "", "## Upstream cases", "",
-        "Each distinct case selected by `tap id:case-…` in the listed scripts is linked independently "
-        "with its original manifest using `--check-imports`. Only macos and desktop target macOS explicitly. "
-        "Shared suites include platform-specific imports. A successful link leaves props, signatures, "
-        "behavior, permissions, native presentation and performance unverified.", "",
-        "| Domain | Linked | Failed | Cases |", "| --- | ---: | ---: | ---: |",
+        "", "## 按用例检查链接", "",
+        "按上游脚本中的 `tap id:case-…` 去重，保留各自的原始清单，逐个运行 `--check-imports`。"
+        "只有 `macos` 和 `desktop` 明确面向 macOS，共享用例也可能导入其他平台的接口。"
+        "链接成功只说明名称能解析。另见[类型对照](PUBLIC_CONTRACTS.md)和[行为回放](MACOS_PORTING.md#m4-results)。"
+        "权限、原生呈现和性能需要单独验证。", "",
+        "| 用例组 | 链接成功 | 失败 | 总数 |", "| --- | ---: | ---: | ---: |",
     ]
-    for domain in (*domains, "Total"):
-        group = [r for r in rows if domain == "Total" or r["domain"] == domain]
+    for domain in (*domains, "合计"):
+        group = [r for r in rows if domain == "合计" or r["domain"] == domain]
         n = sum(r["ok"] for r in group)
         lines.append(f"| {domain} | {n} | {len(group)-n} | {len(group)} |")
     missing = {name for r in rows for name in r["missing"]}
     lines += [
-        "", f"The checker reported {len(missing)} unique missing module/export pairs. "
-        "Unresolved modules, assets or syntax errors can prevent further diagnostics. "
-        "One missing export can affect many cases. A case can also need many exports.", "",
-        "## Failed cases", "",
-        "| Case | First failure category | Missing names or first diagnostic |", "| --- | --- | --- |",
+        "", f"按模块名和导出名去重后，共缺 {len(missing)} 项。多个用例可能依赖同一个导出，"
+        "同一用例也可能缺少多项。模块、资源或语法错误可能阻断后续诊断。",
     ]
+    if any(not r["ok"] for r in rows):
+        lines += [
+            "", "## 失败用例", "",
+            "| 用例 | 首个错误类别 | 缺失名称或首条诊断 |", "| --- | --- | --- |",
+        ]
     for r in rows:
         if r["ok"]:
             continue
