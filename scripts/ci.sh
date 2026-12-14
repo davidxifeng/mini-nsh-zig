@@ -37,6 +37,10 @@ clang -O2 -fobjc-arc -fblocks -framework CoreText -framework CoreGraphics -frame
   tests/text_measure.m -o .cache/text-measure
 .cache/text-measure
 
+echo "== isolated macOS file promise discovery =="
+clang -fobjc-arc -fblocks -framework AppKit -framework Foundation tests/file_promise.m -o .cache/file-promise
+.cache/file-promise
+
 echo "== relocated macOS development bundle =="
 python3 scripts/test_bundles.py
 

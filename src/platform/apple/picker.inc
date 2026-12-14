@@ -86,6 +86,10 @@ static NSData *preparePickedImage(NSData *bytes, NSDictionary *options, NSMutabl
 
 static NSDictionary *pickedMetadata(NSURL *url, NSDictionary *options, BOOL image, NSData **out) {
     int fd = open(url.fileSystemRepresentation, O_RDONLY | O_CLOEXEC | O_NONBLOCK);
+    return pickedFileDescriptor(fd,url,options,image,out);
+}
+
+static NSDictionary *pickedFileDescriptor(int fd, NSURL *url, NSDictionary *options, BOOL image, NSData **out) {
     if (fd < 0) return nil;
     struct stat st;
     if (fstat(fd, &st) || !S_ISREG(st.st_mode) || st.st_size < 0) { close(fd); return nil; }

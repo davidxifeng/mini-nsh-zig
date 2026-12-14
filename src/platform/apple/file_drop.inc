@@ -1,5 +1,6 @@
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 #include "../../core/input.h"
+#include "file_promises.inc"
 
 static void send_input_event(NshHostView *host, uint8_t kind, NSDictionary *event) {
     NshMacSurface *s = host.surfacePtr;
@@ -38,34 +39,60 @@ static NSArray *drop_kinds(void) {
     dispatch_once(&once, ^{
         NSMutableArray *all = [NSMutableArray arrayWithObjects:NSPasteboardTypeFileURL,NSPasteboardTypeURL,nil];
         for (unsigned i = 0; i < BoardHEIC; i++) [all addObject:boardKinds[i]];
+        [all addObjectsFromArray:NSFilePromiseReceiver.readableDraggedTypes];
         kinds = all.copy;
     });
     return kinds;
 }
 
-static NshDropOffer *drag_offer(NSArray<NSPasteboardItem *> *items, BOOL scripted) {
+static NshDropOffer *drag_offer(NSPasteboard *board, NSArray *rows, BOOL scripted) {
+    NSInteger version = board.changeCount;
+    NSArray<NSPasteboardItem *> *items = board ? board.pasteboardItems : test_board_items(rows);
+    NSArray *unpaired = nil;
+    NSDictionary *indexed = board ? indexed_promises(board,items,version,&unpaired) : nil;
+    if (!items || (board && board.changeCount != version)) return nil;
+    NSMutableArray *promises = nil;
     NSMutableArray *uris = [NSMutableArray array], *types = [NSMutableArray array], *links = [NSMutableArray array];
     NSMutableArray *offered = [NSMutableArray array], *paths = [NSMutableArray array];
     BOOL pictures = NO;
-    for (NSPasteboardItem *item in items) {
+    NSUInteger local = 0;
+    for (NSUInteger i = 0; i < items.count; i++) {
+        NSPasteboardItem *item = items[i];
+        NshFilePromise *promise = indexed[@(i)];
+        if (rows[i][@"promise"]) {
+            promise = test_promise(rows[i][@"promise"]);
+            if (!promise) return nil;
+        }
+        if (promise) {
+            if (!promises) promises = [NSMutableArray array];
+            [promises addObject:promise];
+        }
         NSURL *file = board_file(item);
         unsigned mask = board_pictures(item, file, NO);
-        if (mask) {
-            pictures = YES;
+        pictures |= mask != 0;
+        if (file && !mask) {
+            ++local;
+            [offered addObject:scripted ? [item stringForType:NSPasteboardTypeFileURL] : file];
+        } else if (promise) {
+            [offered addObject:promise];
+        } else if (mask) {
             [offered addObject:@{@"item":item, @"mask":@(mask),
                 @"stem":file.lastPathComponent.stringByDeletingPathExtension ?: @""}];
-        } else if (file) {
-            [offered addObject:scripted ? [item stringForType:NSPasteboardTypeFileURL] : file];
-        } else {
+        } else if (!unpaired || ![item availableTypeFromArray:NSFilePromiseReceiver.readableDraggedTypes]) {
             NSString *link = drop_link([item stringForType:NSPasteboardTypeURL]);
             if (link) [links addObject:link];
         }
     }
-    if (!offered.count && !links.count) return nil;
+    // nsh keeps concrete URLs for an all-file drag. Otherwise promises
+    // replace previews, except alongside unrelated links where order matters.
+    NSArray *chosen = offered;
+    if (unpaired.count && (links.count || !local || pictures)) chosen = unpaired;
+    else if (promises.count && !links.count && (!local || pictures)) chosen = promises;
+    if (!chosen.count && !links.count) return nil;
     // Without web links a mixed drag delivers all files as contents in
     // source order. With links, local URLs precede the inline picture types.
     NSMutableArray *contents = [NSMutableArray array], *contentTypes = [NSMutableArray array];
-    for (id object in offered) {
+    for (id object in chosen) {
         if ([object isKindOfClass:NSURL.class] || [object isKindOfClass:NSString.class]) {
             NSURL *file = scripted ? [NSURL URLWithString:object] : object;
             if (pictures && !links.count) {
@@ -78,6 +105,14 @@ static NshDropOffer *drag_offer(NSArray<NSPasteboardItem *> *items, BOOL scripte
             [types addObject:drop_mime(uri)];
             NSData *path = [file.path dataUsingEncoding:NSUTF8StringEncoding];
             if (path) [paths addObject:path];
+        } else if ([object isKindOfClass:NshFilePromise.class]) {
+            if (!links.count && local && !pictures) continue;
+            for (NSString *type in [object types]) {
+                NSString *mime = nil;
+                if (@available(macOS 11, *)) mime = [UTType typeWithIdentifier:type].preferredMIMEType;
+                [contentTypes addObject:mime ?: @""];
+            }
+            [contents addObject:object];
         } else {
             unsigned kind = __builtin_ctz([object[@"mask"] unsignedIntValue]);
             [contentTypes addObject:boardMimes[kind >= BoardBMP ? BoardPNG : kind]];
@@ -134,24 +169,31 @@ static void send_drop(NshHostView *target, NshDropOffer *offer, NSPoint point) {
 @interface NshDropSession : NSObject
 @property(nonatomic, assign) NshMacSurface *surface;
 @property(nonatomic, strong) dispatch_queue_t reader;
+@property(nonatomic, strong) NSOperationQueue *writers;
 @property(nonatomic, strong) NSMutableArray<dispatch_block_t> *offscreen;
 @end
 @implementation NshDropSession
 @end
 
 static NSDictionary *pickedMetadata(NSURL *, NSDictionary *, BOOL, NSData **);
+static NSDictionary *pickedFileDescriptor(int, NSURL *, NSDictionary *, BOOL, NSData **);
 static const NSUInteger maxDropFiles = 100;
 static const uint64_t maxDropBytes = 512ull * 1024 * 1024;
 
 // AppKit owns the representations. Snapshot only the first nonempty one
 // on drop, bounded by the same picture count as FilePickRequest.
-static NSArray *take_drop(NSArray *offers) {
+static NSArray *take_drop(NSArray *offers, NSMutableArray *receivers) {
     NSMutableArray *taken = [NSMutableArray array];
     NSUInteger pictures = 0, index = 0;
     for (id object in offers) {
         ++index;
         if ([object isKindOfClass:NSURL.class]) {
             [taken addObject:object];
+            continue;
+        }
+        if ([object isKindOfClass:NshFilePromise.class]) {
+            [receivers addObject:object];
+            [taken addObject:[NSMutableArray array]];
             continue;
         }
         if (pictures >= maxDropFiles) continue;
@@ -174,11 +216,20 @@ static NSArray *drop_packet(NSArray *taken, NSDictionary *event, NSArray *paths,
         NSData *bytes = nil;
         NSString *name, *mime;
         NSNumber *size, *modified = nil;
-        if ([object isKindOfClass:NSURL.class]) {
-            NSURL *file = object;
-            struct stat st;
-            if (stat(file.fileSystemRepresentation,&st) || !S_ISREG(st.st_mode)) continue;
-            NSDictionary *meta = pickedMetadata(file,@{@"maxSize":@(maxDropBytes)},NO,&bytes);
+        if ([object isKindOfClass:NSURL.class] || object[@"promised"]) {
+            NSDictionary *options = @{@"maxSize":@(maxDropBytes)};
+            NSDictionary *meta;
+            if ([object isKindOfClass:NSURL.class]) {
+                NSURL *file = object;
+                struct stat st;
+                if (stat(file.fileSystemRepresentation,&st) || !S_ISREG(st.st_mode)) continue;
+                meta = pickedMetadata(file,options,NO,&bytes);
+            } else {
+                NshPromiseFolder *dir = object[@"directory"];
+                NSString *child = object[@"promised"];
+                int fd = openat(dir.fd,child.fileSystemRepresentation,O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK | O_NOCTTY);
+                meta = pickedFileDescriptor(fd,[dir.url URLByAppendingPathComponent:child],options,NO,&bytes);
+            }
             if (!meta) continue;
             name = meta[@"name"];
             modified = meta[@"modified"];
@@ -214,7 +265,8 @@ static NSArray *drop_packet(NSArray *taken, NSDictionary *event, NSArray *paths,
 }
 
 static BOOL send_contents(NshHostView *target, NshDropOffer *offer, NSPoint point) {
-    NSArray *taken = take_drop(offer.contents);
+    NSMutableArray *receivers = [NSMutableArray array];
+    NSArray *taken = take_drop(offer.contents,receivers);
     if (!taken.count && ![offer.event[@"links"] count]) return NO;
     NshMacSurface *s = target.surfacePtr;
     if (!s->drops) {
@@ -229,9 +281,11 @@ static BOOL send_contents(NshHostView *target, NshDropOffer *offer, NSPoint poin
     uint32_t node = target.nodeId;
     NSDictionary *event = offer.event;
     NSArray *paths = offer.paths, *uriTypes = offer.uriTypes;
-    dispatch_async(session.reader, ^{
+    NSMutableArray *offscreen = session.offscreen;
+    void (^read)(NSArray *) = ^(NSArray *items) {
         @autoreleasepool {
-            NSArray *packet = drop_packet(taken,event,paths,uriTypes,point);
+            if (!guard) return;
+            NSArray *packet = drop_packet(items,event,paths,uriTypes,point);
             if (!packet) return;
             dispatch_block_t deliver = ^{
                 NshMacSurface *live = guard.surface;
@@ -240,10 +294,19 @@ static BOOL send_contents(NshHostView *target, NshDropOffer *offer, NSPoint poin
                 if (!live || !view || live->views[@(node)] != view || !view.listenDrop || view.disabled) return;
                 nsh_macos_transfer(live->userdata,node,NshFileDrop,(__bridge_retained void *)packet);
             };
-            if (session.offscreen) [session.offscreen addObject:[deliver copy]];
+            if (offscreen) [offscreen addObject:[deliver copy]];
             else dispatch_async(dispatch_get_main_queue(),deliver);
         }
-    });
+    };
+    if (receivers.count) {
+        if (!session.writers) {
+            session.writers = [NSOperationQueue new];
+            session.writers.name = @"mini-nsh.file-promises";
+            session.writers.maxConcurrentOperationCount = 1;
+        }
+        return receive_promises(receivers,taken,session.writers,session.reader,read);
+    }
+    dispatch_async(session.reader, ^{ read(taken); });
     return YES;
 }
 
@@ -251,6 +314,7 @@ static BOOL send_contents(NshHostView *target, NshDropOffer *offer, NSPoint poin
 // surface's own reads, then run the same delivery checks on the main thread.
 static void test_finish_drops(NshDropSession *session) {
     if (!session.offscreen) return;
+    [session.writers waitUntilAllOperationsAreFinished];
     __block NSArray *ready;
     dispatch_sync(session.reader,^{
         ready = session.offscreen.copy;
@@ -294,13 +358,13 @@ static BOOL finish_drop(NSView *view, id<NSDraggingInfo> sender) {
     NshHostView *root = drop_root(view);
     NSDragOperation mask = sender.draggingSourceOperationMask;
     // The offered items and allowed operations may change after entry.
-    if (drop_operation(mask)) root.dragOffer = drag_offer(sender.draggingPasteboard.pasteboardItems, NO);
+    if (drop_operation(mask)) root.dragOffer = drag_offer(sender.draggingPasteboard,nil,NO);
     return perform_drop(root,[root convertPoint:sender.draggingLocation fromView:nil],mask);
 }
 
 static NSDragOperation update_drop(NSView *view, id<NSDraggingInfo> sender, BOOL begin) {
     NshHostView *root = drop_root(view);
-    if (begin) root.dragOffer = drag_offer(sender.draggingPasteboard.pasteboardItems, NO);
+    if (begin) root.dragOffer = drag_offer(sender.draggingPasteboard,nil,NO);
     NSDragOperation mask = sender.draggingSourceOperationMask;
     NSDragOperation op = drop_operation(mask);
     NSPoint point = [root convertPoint:sender.draggingLocation fromView:nil];
@@ -337,9 +401,7 @@ bool macos_test_file_drag(NshMacSurface *s, uint32_t id, const uint8_t *json, si
     else if ([operation isEqual:@"link"]) mask = NSDragOperationLink;
     else return false;
     if (spec[@"items"]) {
-        NSArray *items = test_board_items(spec[@"items"]);
-        if (!items) return false;
-        root.dragOffer = drag_offer(items,[spec[@"single"] boolValue]);
+        root.dragOffer = drag_offer(nil,spec[@"items"],[spec[@"single"] boolValue]);
     }
     NSPoint point = [root convertPoint:NSMakePoint(NSMidX(view.bounds),NSMidY(view.bounds)) fromView:view];
     if ([phase isEqual:@"drop"]) {

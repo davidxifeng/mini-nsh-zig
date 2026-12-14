@@ -1673,6 +1673,25 @@ run_case tests/compat/InputComposition.tsx --editor 'ime {"mark":"t"}' --expect-
   --expect-text 'Trace +t+tengC桜腾-S' --editor 'ime {"mark":"な"}' --press-id commit \
   --expect-text 'Trace +t+tengC桜腾-S+なC桜腾な-' --press-id lock --editor 'ime {"insert":"x"}' \
   --editor 'ime {"expect":"桜腾な"}' --expect-input 'ime 桜腾な'
+# Each promise advertises a count. The isolated writers complete in
+# reverse receiver order, including a failure and a surplus callback.
+run_case tests/compat/FileContents.tsx \
+  --file-drag 'target {"phase":"move","items":[{"promise":{"types":["public.png"],"writes":[["a.png","png"]]}},{"promise":{"types":["public.jpeg"],"writes":[null]}},{"promise":{"types":["public.plain-text"],"writes":[["b.txt","hello"],["extra.txt","skip"]]}}]}' \
+  --expect-text '|image/png,image/jpeg,text/plain|' --file-drag 'target {"phase":"drop","defer":true}' \
+  --expect-text 'Events EL' --file-drag 'target {"phase":"wait"}' --expect-text 'Events ELD' \
+  --expect-text '|image/png,text/plain||100|40|a.png,b.txt' --press-id read --expect-text '3:112,110/5:104,101' \
+  --file-drag 'target {"phase":"drop","items":[{"promise":{"types":["public.png"],"writes":[null]}}]}' \
+  --expect-text 'Events ELD' \
+  --file-drag 'target {"phase":"drop","items":[{"promise":{"types":["public.png"],"writes":[["later.png","late"]]}}],"defer":true}' \
+  --press-id toggle --press-id toggle --file-drag 'toggle {"phase":"wait"}' --expect-text 'Events ELD'
+run_case tests/compat/FileContents.tsx \
+  --file-drag 'target {"phase":"move","items":[{"file":"file:///tmp/a.pdf"},{"type":"public.png","data":"AQID"},{"url":"https://ignored.test/","promise":{"types":["public.plain-text","public.plain-text"],"writes":[["x.txt","X"],["y.txt","Y"]]}},{"url":"https://example.org/page"}]}' \
+  --expect-text 'file:///tmp/a.pdf|application/pdf,image/png,text/plain,text/plain|https://example.org/page' \
+  --file-drag 'target {"phase":"drop"}' --expect-text 'Events ELD' \
+  --expect-text 'file:///tmp/a.pdf|application/pdf,image/png,text/plain,text/plain|https://example.org/page|100|40|image-1.png,x.txt,y.txt' \
+  --press-id read --expect-text '3:1,2/1:88/1:89' \
+  --file-drag 'target {"phase":"move","items":[{"promise":{"types":["public.png"],"writes":[["cancel.png","never"]]}}]}' \
+  --file-drag 'target {"phase":"leave"}' --file-drag 'target {"phase":"wait"}' --expect-text 'Events ELDEL'
 run_case tests/compat/FileDrop.tsx --file-drag 'field {"phase":"move","items":[{"file":"file:///tmp/a%20b.PNG"},{"file":"file:///tmp/note","url":"https://ignored.example"},{"url":"https://example.org/page"},{"url":"javascript:ignored"}]}' \
   --expect-text 'Events B21' --file-drag 'field {"phase":"move"}' --expect-text 'Events B21' \
   --file-drag 'line {"phase":"move"}' --expect-text 'Events B21bA' --file-drag 'toggle {"phase":"move"}' \
