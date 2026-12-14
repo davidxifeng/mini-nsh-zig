@@ -1,7 +1,7 @@
 // Type-only calls checked independently against both generated SDKs.
 import type { List, Overlay } from "nsh";
 import { type DataTable, type RichEditor, Scrollbar, type DataTableRef, type DiffViewRef, type EditorRef,
-  type RichEditorRef, type RichEditorSession } from "nsh/base";
+  type RichEditorRef, type RichEditorSession, type RichStepJSON, type RichSliceJSON } from "nsh/base";
 
 export function calls(table: DataTableRef, diff: DiffViewRef, code: EditorRef,
                       view: RichEditorRef, session: RichEditorSession,
@@ -25,6 +25,16 @@ export function calls(table: DataTableRef, diff: DiffViewRef, code: EditorRef,
   // @ts-expect-error a wrong stream element type is still invalid
   queue.enqueue(1);
   return active;
+}
+
+export function replacement(session: RichEditorSession, slice: RichSliceJSON) {
+  const step: RichStepJSON = {stepType:"replaceAround", from:0, to:5,
+    gapFrom:0, gapTo:5, insert:1, structure:true, slice};
+  session.dispatch({steps:[step]});
+  session.applyTransaction({steps:[{stepType:"replace", from:2, to:2,
+    slice:{content:[{type:"paragraph"}], openStart:1, openEnd:1}}]});
+  // @ts-expect-error both SDKs require a discriminator
+  const missing: RichStepJSON = {from:1, to:1};
 }
 
 type EventArg<T> = T extends (event: infer E) => void ? E : never;
