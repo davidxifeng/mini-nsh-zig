@@ -20,7 +20,10 @@ function App() {
   const format: (n: number) => string = (n: number) => n ? "updated" : "ready";
   const pair = identity({ first: 1, second: 2 });
   const pick = (flag: boolean, a: number, b: number): number => (flag ? a : b);
-  const bump = () => count.set(pick(false, pair.first, pair.second));
+  const flag = true satisfies typeof pair extends { first: number }
+    ? typeof pair extends { second: number } ? boolean : never
+    : never;
+  const bump = () => count.set(pick(flag as boolean ? false : true, pair.first, pair.second));
   const props = { style: row } satisfies ViewProps;
   return (
     <Box style={props.style} onPress={bump}>

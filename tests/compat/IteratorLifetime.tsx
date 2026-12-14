@@ -34,11 +34,11 @@ async function failOnce() {
 async function fromSource() {
   // lib.dom versions without from() own the global constructor. Exercise
   // the NSH overloads directly in the standalone SDK check.
-  type Factory=typeof ReadableStream extends {from:unknown} ? typeof ReadableStream : typeof ReadableStream & {
+  const streams=ReadableStream as typeof ReadableStream extends {from:unknown}
+    ? typeof ReadableStream : typeof ReadableStream & {
     from<T>(items:AsyncIterable<T>):ReadableStream<T>;
     from<T>(items:Iterable<T>):ReadableStream<Awaited<T>>;
   };
-  const streams=ReadableStream as Factory;
   const promise=Promise.resolve(42);
   const iter={
     [Symbol.asyncIterator](){return this;},

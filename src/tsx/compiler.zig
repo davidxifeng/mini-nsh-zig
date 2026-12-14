@@ -527,13 +527,15 @@ const Parser = struct {
     fn skipTypeExpr(self: *Parser, context: TypeContext) void {
         var operand = true;
         var function_params = false;
+        var constraint = false;
+        var conditional_depth: usize = 0;
         while (self.peek()) |c| {
             switch (c) {
                 ' ', '\t', '\r' => self.pos += 1,
                 '\n' => {
                     const save = self.pos;
                     self.skipWs();
-                    if (self.peek() != '|' and self.peek() != '&') {
+                    if (!constraint and conditional_depth == 0 and self.peek() != '|' and self.peek() != '&') {
                         self.pos = save;
                         return;
                     }
@@ -584,11 +586,35 @@ const Parser = struct {
                     operand = true;
                     function_params = false;
                 },
-                '.' => self.pos += 1,
+                // Only a top-level extends owns a question mark. Leave a
+                // following value ternary (x as boolean ? a : b) intact.
+                '?', ':' => {
+                    if (c == '?') {
+                        if (!constraint) return;
+                        constraint = false;
+                        conditional_depth += 1;
+                    } else {
+                        if (conditional_depth == 0) return;
+                        conditional_depth -= 1;
+                    }
+                    self.pos += 1;
+                    self.skipWs();
+                    operand = true;
+                    function_params = false;
+                },
+                '.' => {
+                    self.pos += 1;
+                    operand = true;
+                },
                 else => {
                     if (!isIdentChar(c)) return;
                     const word_type = self.word();
-                    operand = std.mem.eql(u8, word_type, "is");
+                    if (!operand and std.mem.eql(u8, word_type, "extends")) {
+                        constraint = true;
+                        operand = true;
+                    } else {
+                        operand = std.mem.eql(u8, word_type, "is");
+                    }
                     function_params = false;
                 },
             }
