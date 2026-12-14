@@ -15,8 +15,10 @@ mount(()=><View>
       style={{width:300,height:120}} headerHeight={20} rowHeight={20}
       rowCount={10000000} dataStart={9999999} data={[{"999":"end"}]}
       onRowPress={e=>report.set([e.row,e.column,e.clicks,e.shift,e.platform].join("/"))}
-      onDoublePress={()=>report.set(report()+" double")}
-      onRowActivate={()=>report.set(report()+" activate")}
+      onDoublePress={({target})=>report.set(report()+" double "+(target.row??"-")+"/"+(target.column??"-"))}
+      onRowActivate={({row})=>report.set(report()+" activate "+row)}
+      onColumnPress={e=>report.set("column "+e.column+"/"+e.clicks)}
+      renderHeaderCell={c=><Text testID={"h-"+c.key}>{c.title}</Text>}
       renderCell={cell=>{
         high = Math.max(high,++live);
         cleanup(()=>{live--;});

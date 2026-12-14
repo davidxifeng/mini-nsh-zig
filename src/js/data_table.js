@@ -264,11 +264,21 @@ export function DataTable(props) {
     keymap.bind(keys,{when:"notEditing",repeat:true,overFocused:true});
     keymap.bind("cmd+c",copy,{when:"notEditing",overFocused:true});
   },null,true);
-  const pressEvent = (column,e) => ({column,clicks:e.clickCount,shift:e.modifiers.shift,control:e.modifiers.control,
-    alt:e.modifiers.alt,platform:e.modifiers.platform});
+  // AppKit counts clicks across the whole surface. NSH counts only a
+  // consecutive streak on the same logical cell, row header or title.
+  let lastRow, lastColumn, lastClicks=0;
+  function pressEvent(row,column,e) {
+    let clicks=e.clickCount;
+    if (clicks) {
+      clicks=clicks>1 && row===lastRow && column===lastColumn ? Math.min(lastClicks+1,clicks) : 1;
+      lastRow=row; lastColumn=column; lastClicks=clicks;
+    }
+    return {column,clicks,shift:e.modifiers.shift,control:e.modifiers.control,
+      alt:e.modifiers.alt,platform:e.modifiers.platform};
+  }
   function press(r,c,e) {
     setFocus(true);
-    const event=pressEvent(c,e);
+    const event=pressEvent(r,c,e);
     const enabled=props.selectOnModifierPress!==false || !(event.shift||event.platform||event.control);
     if (enabled && c!=null && props.cellSelectable) {
       if (defs()[c].selectable!==false) {
@@ -281,12 +291,14 @@ export function DataTable(props) {
       }
     } else if (enabled && props.rowSelectable!==false) choose({row:r},true);
     props.onRowPress?.({row:r,...event});
-    if (event.clicks===2) {props.onDoublePress?.({row:r,column:c});props.onRowActivate?.({row:r});}
+    if (event.clicks===2) props.onDoublePress?.({target:{row:r,column:c}});
   }
   function heading(c,e) {
     setFocus(true);
     if (props.columnSelectable!==false && defs()[c].selectable!==false) choose({column:c},true);
-    props.onColumnPress?.(pressEvent(c,e));
+    const event=pressEvent(undefined,c,e);
+    props.onColumnPress?.(event);
+    if (event.clicks===2) props.onDoublePress?.({target:{column:c}});
   }
   function contextMenu(view,row,column) {
     if (!props.onContextMenu) return;

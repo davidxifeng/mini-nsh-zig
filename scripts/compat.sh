@@ -2209,7 +2209,11 @@ run_case tests/compat/CalendarKeys.tsx --viewport 390x440 --press-id read --expe
 run_case tests/compat/DataTableWindow.tsx --viewport 390x440 --expect-accessibility 'large {"role":"AXTable"}' \
   --press-id read --expect-text '0/5/0/3/36/true' --expect-text '0:0' \
   --view-event $'v-0-1\tonPress\t{"clickCount":2,"modifiers":{"shift":true,"platform":true}}' \
-  --expect-text '0/1/2/true/true double activate' \
+  --expect-text '0/1/1/true/true' \
+  --view-event $'v-0-1\tonPress\t{"clickCount":3,"modifiers":{"shift":true,"platform":true}}' \
+  --expect-text '0/1/2/true/true double 0/1' --key enter --expect-text '0/1/2/true/true double 0/1 activate 0' \
+  --view-event $'h-2\tonPress\t{"clickCount":2}' --expect-text 'column 2/1' \
+  --view-event $'h-2\tonPress\t{"clickCount":3}' --expect-text 'column 2/2 double -/2' \
   --expect-frame 'parent:parent:parent:text:"0:0" 0 0 100000 20' \
   --press-id end --press-id read --expect-text '9999995/10000000/997/1000/36/true' \
   --expect-frame 'parent:parent:parent:text:"end" 0 2999980 100000 20' --expect-absent '0:0' \

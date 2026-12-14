@@ -2909,7 +2909,7 @@ declare module "nsh/base" {
     onSortChange?:(event:{sort:DataTableSort|null})=>void;
     onColumnPress?:(event:DataTableColumnPress)=>void;
     onRowPress?:(event:DataTablePress)=>void;
-    onDoublePress?:(event:DataTableTarget)=>void;
+    onDoublePress?:(event:{target:DataTableTarget})=>void;
     onRowActivate?:(event:{row:number})=>void;
     onContextMenu?:(event:DataTableContextMenu)=>void;
     onColumnResize?:(event:{key:string;width:number})=>void;
