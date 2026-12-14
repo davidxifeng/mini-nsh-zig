@@ -279,8 +279,36 @@ def check_module_urls(binary):
         verify("--bytecode", archive, root.as_uri(), "--plugin-dir", root)
 
 
+def check_base_module(binary):
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        entry = root / "App.tsx"
+        archive = root / "app.nshbc"
+        entry.write_text(r"""
+import {mount, nativeModule, Text} from "nsh";
+import * as base from "nsh/base";
+import {Button} from "nsh/base";
+if (base !== nativeModule("nsh/base") || base.Button !== Button) throw Error("duplicate base");
+if (!Button.toString().includes("[native code]")) throw Error("framework source retained");
+let trace = "";
+try { new base.RichEditorSession({content:"abc", format:"invalid"}); }
+catch (e) { trace = e.stack; }
+if (!/nsh\/base:\d+:\d+/.test(trace)) throw Error("missing base locations " + trace);
+mount(() => <Text>linked</Text>);
+""")
+        subprocess.run([binary, "--check-imports", entry], check=True, timeout=30)
+        subprocess.run([binary, "--compile", entry, "-o", archive], check=True, timeout=30)
+        for mode, path in [("--tsx", entry), ("--bytecode", archive)]:
+            subprocess.run([binary, "--headless", mode, path, "--expect-text", "linked"], check=True, timeout=30)
+        entry.write_text('import {MissingBaseExport} from "nsh/base";')
+        result = subprocess.run([binary, "--check-imports", entry], capture_output=True, text=True, timeout=30)
+        if result.returncode == 0 or "missing export 'MissingBaseExport' from 'nsh/base'" not in result.stderr:
+            raise AssertionError(result.stderr)
+
+
 if __name__ == "__main__":
     binary = Path(__file__).resolve().parents[1] / "zig-out/bin/mini-nsh-zig"
+    check_base_module(binary)
     check_application_grants(binary)
     check_link_claims(binary)
     check_locales(binary)

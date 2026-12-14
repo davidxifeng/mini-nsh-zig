@@ -5,6 +5,7 @@ import re
 import shutil
 import statistics
 import tempfile
+import time
 import subprocess
 
 root = Path(__file__).resolve().parents[1]
@@ -68,6 +69,13 @@ def timed(binary, command, expected):
     return int(rss[1]) / 1024**2, log
 
 
+def compile_ms(log):
+    match = re.search(r"build=compile duration_us=(\d+)", log)
+    if not match:
+        raise RuntimeError(log)
+    return int(match[1]) / 1000
+
+
 def measure_imports(binary, directory, values):
     # Identical UI with and without the base module. Keep these projects
     # separate from the repository's manifest, resources and adapters.
@@ -78,7 +86,13 @@ def measure_imports(binary, directory, values):
         values[name + " compile MiB"] = timed(binary, ["--compile", source, "-o", archive], "[compile]")[0]
         for loader, flag, file in (("TSX", "--tsx", source), ("NSHB", "--bytecode", archive)):
             command = ["--headless", "--trace", flag, file, "--expect-text", "ok"]
-            values[f"{name} {loader} MiB"] = timed(binary, command, "[headless]")[0]
+            start = time.perf_counter_ns()
+            rss, log = timed(binary, command, "[headless]")
+            # Process launch through shutdown, including /usr/bin/time, with warm OS caches.
+            values[f"{name} {loader} wall ms"] = (time.perf_counter_ns() - start) / 1e6
+            values[f"{name} {loader} MiB"] = rss
+            if loader == "TSX":
+                values[name + " compile ms"] = compile_ms(log)
 
 
 def measure(binary):
@@ -94,6 +108,7 @@ def measure(binary):
     values = {"peak MiB": peak, "initial mount ms": int(mounts["1"]) / 1000}
     # Compare fresh process high-water marks. They overlap and are not additive.
     if args.memory:
+        values["editor compile ms"] = compile_ms(log)
         with tempfile.TemporaryDirectory() as tmp:
             archive = Path(tmp) / "editor.nshbc"
             values["compile MiB"] = timed(binary, ["--compile", entry, "-o", archive], "[compile]")[0]

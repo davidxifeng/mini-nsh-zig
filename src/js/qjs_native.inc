@@ -563,13 +563,23 @@ fail:
 // NSH registers the base UI set even for an app with no static import.
 // Reuse its ES namespace when the graph includes it. Otherwise evaluate
 // the embedded module once on first access, without retaining graph hooks.
-extern const char *nsh_base_source(size_t *);
+// Resolve imports in the current context. Never share live module state between runtimes.
+static JSValue read_framework_module(JSContext *ctx, const uint8_t *data, size_t len) {
+    JSValue obj = JS_ReadObject(ctx, data, len, JS_READ_OBJ_BYTECODE);
+    if (!JS_IsException(obj) && JS_ResolveModule(ctx, obj) < 0) {
+        JS_FreeValue(ctx, obj);
+        return JS_EXCEPTION;
+    }
+    return obj;
+}
+
+extern const uint8_t *nsh_base_bytecode(size_t *);
 static JSValue native_base(JSContext *ctx) {
     NshQjsRuntime *rt = get_rt(ctx);
     if (!rt->base_module) {
         size_t len;
-        const char *src = nsh_base_source(&len);
-        JSValue obj = JS_Eval(ctx,src,len,"nsh/base",JS_EVAL_TYPE_MODULE | JS_EVAL_FLAG_COMPILE_ONLY);
+        const uint8_t *code = nsh_base_bytecode(&len);
+        JSValue obj = read_framework_module(ctx, code, len);
         if (JS_IsException(obj)) return obj;
         JSModuleDef *module = JS_VALUE_GET_PTR(obj);
         JSValue result = JS_EvalFunction(ctx,obj);

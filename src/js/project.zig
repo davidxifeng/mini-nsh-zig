@@ -15,12 +15,14 @@ pub const max_bytes = 512 * 1024 * 1024;
 const bundled = "NSHB\x03\x00\x00\x00";
 const magic = "NSHB\x02\x00\x00\x00";
 
-pub const base_source = @embedFile("menu.js") ++ @embedFile("classes.js") ++ @embedFile("component_host.js") ++ @embedFile("base.js") ++ "\n" ++ @embedFile("avatar.js") ++ "\n" ++ @embedFile("sheet.js") ++ "\n" ++ @embedFile("emoji_picker.js") ++ "\n" ++ @embedFile("color_picker.js") ++ "\n" ++ @embedFile("carousel.js") ++ "\n" ++ @embedFile("toast.js") ++ "\n" ++ @embedFile("fields.js") ++ "\n" ++ @embedFile("dock.js") ++ "\n" ++ @embedFile("data_table.js") ++ "\n" ++ @embedFile("calendar.js") ++ "\n" ++ @embedFile("disclosure.js") ++ "\n" ++ @embedFile("text_view.js") ++ "\n" ++ @embedFile("text_selection.js") ++ "\n" ++ @embedFile("editor_completion.js") ++ "\n" ++ @embedFile("editor_folds.js") ++ "\n" ++ @embedFile("editor_indent.js") ++ "\n" ++ @embedFile("terminal.js") ++ "\n" ++ @embedFile("diff_patch.js") ++ "\n" ++ @embedFile("diff.js") ++ "\n" ++ @embedFile("editor.js") ++ "\n" ++ @embedFile("rich_html.js") ++ "\n" ++ @embedFile("rich_schema.js") ++ "\n" ++ @embedFile("rich_search.js") ++ "\n" ++ @embedFile("rich_commands.js") ++ "\n" ++ @embedFile("rich_extensions.js") ++ "\n" ++ @embedFile("rich_plugins.js") ++ "\n" ++ @embedFile("rich_tables.js") ++ "\n" ++ @embedFile("rich_editor.js") ++ "\n" ++ @embedFile("options.js") ++ "\n" ++ @embedFile("tree.js");
+pub const base_code = @embedFile("base_code");
+
+const ModuleKind = enum(c_int) { source, embedded, bytecode };
 
 const Hooks = extern struct {
     ctx: *Graph,
     resolve: *const fn (*Graph, [*:0]const u8, [*:0]const u8) callconv(.c) ?[*:0]const u8 = Graph.resolve,
-    load: *const fn (*Graph, [*:0]const u8, *usize, *bool) callconv(.c) ?[*]const u8 = Graph.load,
+    load: *const fn (*Graph, [*:0]const u8, *usize, *ModuleKind) callconv(.c) ?[*]const u8 = Graph.load,
     save: ?*const fn (*Graph, [*:0]const u8, [*]const u8, usize) callconv(.c) c_int = null,
     issue: ?*const fn (*Graph, [*:0]const u8, [*:0]const u8, [*:0]const u8, [*:0]const u8) callconv(.c) void = null,
 };
@@ -430,9 +432,12 @@ const Graph = struct {
             if (std.mem.eql(u8, request, name)) {
                 if (self.modules.get(request)) |m| return m.name;
                 if (self.source == null) return error.FileNotFound;
-                const code = if (comptime std.mem.eql(u8, name, "nsh/base"))
-                    base_source
-                else if (comptime std.mem.eql(u8, name, "nsh/base/plot"))
+                if (comptime std.mem.eql(u8, name, "nsh/base")) {
+                    try self.accountModule(name, base_code.len);
+                    try self.modules.put(self.arena, name, .{ .name = name, .bytes = base_code });
+                    return name;
+                }
+                const code = if (comptime std.mem.eql(u8, name, "nsh/base/plot"))
                     @embedFile("classes.js") ++ @embedFile("component_host.js") ++ @embedFile("plot.js")
                 else if (comptime std.mem.eql(u8, name, "nsh/desktop"))
                     @embedFile("menu.js") ++ @embedFile("desktop.js")
@@ -514,11 +519,11 @@ const Graph = struct {
         src.report.exception(msg, &files);
     }
 
-    fn load(self: *Graph, name: [*:0]const u8, len: *usize, embedded: *bool) callconv(.c) ?[*]const u8 {
+    fn load(self: *Graph, name: [*:0]const u8, len: *usize, kind: *ModuleKind) callconv(.c) ?[*]const u8 {
         const m = self.modules.get(std.mem.span(name)) orelse return null;
         const data: []const u8 = m.source orelse m.bytes;
         len.* = data.len;
-        embedded.* = m.embedded;
+        kind.* = if (m.source == null) .bytecode else if (m.embedded) .embedded else .source;
         return data.ptr;
     }
 
@@ -527,13 +532,17 @@ const Graph = struct {
         std.debug.print("[imports] {s}: {s} export '{s}' from '{s}'\n", .{ from, kind, binding, module });
     }
 
+    fn accountModule(self: *Graph, name: []const u8, size: usize) !void {
+        self.byte_count += size + 8 + name.len;
+        if (self.byte_count > max_code) return error.ProjectTooLarge;
+    }
+
     fn save(self: *Graph, name: [*:0]const u8, bytes: [*]const u8, size: usize) callconv(.c) c_int {
         const m = self.modules.getPtr(std.mem.span(name)) orelse return -1;
-        self.byte_count += size + 8 + m.name.len;
-        if (self.byte_count > max_code) {
-            self.failure = error.ProjectTooLarge;
+        self.accountModule(m.name, size) catch |err| {
+            self.failure = err;
             return -1;
-        }
+        };
         m.bytes = self.arena.dupe(u8, bytes[0..size]) catch |err| {
             self.failure = err;
             return -1;

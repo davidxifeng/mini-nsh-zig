@@ -157,6 +157,26 @@ pub fn build(b: *std.Build) void {
         .root_module = quickjs_mod,
     });
 
+    // Use the target's QuickJS sources and serializer on the build host.
+    const compiler_mod = b.createModule(.{
+        .root_source_file = b.path("src/js/compile_base.zig"),
+        .target = b.graph.host,
+        .optimize = .ReleaseFast,
+        .link_libc = true,
+    });
+    compiler_mod.addIncludePath(b.path("vendor/quickjs"));
+    compiler_mod.addCSourceFile(.{ .file = b.path("src/js/compile_base.c") });
+    if (target.query.isNative()) {
+        compiler_mod.linkLibrary(quickjs_lib);
+    } else {
+        for ([_][]const u8{ "quickjs.c", "dtoa.c", "libregexp.c", "libunicode.c" }) |file| {
+            compiler_mod.addCSourceFile(.{ .file = b.path(b.pathJoin(&.{ "vendor/quickjs", file })), .flags = qjs_flags });
+        }
+    }
+    const compiler = b.addExecutable(.{ .name = "compile-base", .root_module = compiler_mod });
+    const generate_base = b.addRunArtifact(compiler);
+    const base_code = generate_base.addOutputFileArg("nsh-base.qbc");
+
     const core_mod = b.createModule(.{
         .root_source_file = b.path("src/root.zig"),
         .target = target,
@@ -164,6 +184,7 @@ pub fn build(b: *std.Build) void {
         .strip = strip_opt,
         .link_libc = true,
     });
+    core_mod.addAnonymousImport("base_code", .{ .root_source_file = base_code });
     core_mod.addIncludePath(b.path("vendor/taffy_ffi/include"));
     core_mod.addObjectFile(b.path("vendor/taffy_ffi/target/release/libtaffy_ffi.a"));
     core_mod.linkLibrary(quickjs_lib);
@@ -176,6 +197,7 @@ pub fn build(b: *std.Build) void {
         .strip = test_strip_opt,
         .link_libc = true,
     });
+    test_mod.addAnonymousImport("base_code", .{ .root_source_file = base_code });
     test_mod.addIncludePath(b.path("vendor/taffy_ffi/include"));
     test_mod.addObjectFile(b.path("vendor/taffy_ffi/target/release/libtaffy_ffi.a"));
     test_mod.linkLibrary(quickjs_lib);
@@ -347,6 +369,7 @@ pub fn build(b: *std.Build) void {
             .strip = strip_opt,
             .link_libc = true,
         });
+        ios_core_mod.addAnonymousImport("base_code", .{ .root_source_file = base_code });
         ios_core_mod.addIncludePath(b.path("vendor/taffy_ffi/include"));
         ios_core_mod.addObjectFile(b.path("vendor/taffy_ffi/target/aarch64-apple-ios-sim/release/libtaffy_ffi.a"));
         ios_core_mod.linkLibrary(ios_qjs_lib);

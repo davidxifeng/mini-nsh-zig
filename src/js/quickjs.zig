@@ -596,9 +596,9 @@ export fn nsh_module_root(userdata: ?*anyopaque, len: *usize) ?[*]const u8 {
     return root.ptr;
 }
 
-export fn nsh_base_source(len: *usize) [*:0]const u8 {
-    len.* = project.base_source.len;
-    return project.base_source.ptr;
+export fn nsh_base_bytecode(len: *usize) [*]const u8 {
+    len.* = project.base_code.len;
+    return project.base_code.ptr;
 }
 
 export fn nsh_pan_source(len: *usize) [*:0]const u8 {

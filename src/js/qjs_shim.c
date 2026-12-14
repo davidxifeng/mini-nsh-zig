@@ -4573,10 +4573,13 @@ static int module_meta(JSContext *ctx, JSModuleDef *m, const char *name) {
 // Serialize every module separately because JS_WriteObject only writes one module.
 static JSValue project_module(JSContext* ctx, NshModules* modules, const char* name) {
     size_t len = 0;
-    bool embedded = false;
-    const uint8_t* data = modules->load(modules->userdata, name, &len, &embedded);
+    NshModuleKind kind;
+    const uint8_t* data = modules->load(modules->userdata, name, &len, &kind);
     if (!data) return JS_ThrowReferenceError(ctx, "Cannot load '%s'", name);
-    if (!modules->save && !modules->issue) return JS_ReadObject(ctx, data, len, JS_READ_OBJ_BYTECODE);
+    if (kind == NSH_BYTECODE) {
+        if (modules->save || modules->issue) return read_framework_module(ctx, data, len);
+        return JS_ReadObject(ctx, data, len, JS_READ_OBJ_BYTECODE);
+    }
 
     JSValue obj = JS_Eval(ctx, (const char*)data, len, name, JS_EVAL_TYPE_MODULE | JS_EVAL_FLAG_COMPILE_ONLY);
     if (JS_IsException(obj) || modules->issue) return obj;
@@ -4584,7 +4587,7 @@ static JSValue project_module(JSContext* ctx, NshModules* modules, const char* n
     // QuickJS stores a source slice per function, including nested functions.
     // Keep positions for traces and preserve toString() on all user/package code.
     int flags = JS_WRITE_OBJ_BYTECODE;
-    if (embedded) flags |= JS_WRITE_OBJ_STRIP_SOURCE;
+    if (kind == NSH_EMBEDDED) flags |= JS_WRITE_OBJ_STRIP_SOURCE;
     uint8_t* bytes = JS_WriteObject(ctx, &size, obj, flags);
     if (!bytes) {
         JS_FreeValue(ctx, obj);

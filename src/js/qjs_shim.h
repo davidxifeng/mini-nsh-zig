@@ -32,13 +32,15 @@ typedef struct {
     uint32_t op, flags;
 } NshFileRequest;
 
+typedef enum { NSH_SOURCE, NSH_EMBEDDED, NSH_BYTECODE } NshModuleKind;
+
 // Host owns module paths, source buffers and serialized bytecode for the call.
 // save selects compilation, issue selects import checking without serialization.
 // Both null means loading an existing archive.
 typedef struct {
     void* userdata;
     const char* (*resolve)(void*, const char* base, const char* request);
-    const uint8_t* (*load)(void*, const char* name, size_t* len, bool* embedded);
+    const uint8_t* (*load)(void*, const char* name, size_t* len, NshModuleKind* kind);
     int (*save)(void*, const char* name, const uint8_t* bytes, size_t len);
     void (*issue)(void*, const char*, const char*, const char*, const char*);
 } NshModules;
