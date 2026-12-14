@@ -41,45 +41,42 @@
     }
     get desiredSize() { return slot(this).desired; }
     enqueue(value) { slot(this).enqueue(value); }
-    close() { slot(this).close(); }
+    close() { slot(this).close(true); }
     error(reason) { slot(this).fail(reason); }
   }
   class ReadableByteStreamController extends ReadableStreamDefaultController {
     get byobRequest() {
-      const state = slot(this), read = state.reads[0];
+      const state = slot(this), read = state.released ?? state.reads[0];
       if (!read?.view) return null;
       return state.request ??= new ReadableStreamBYOBRequest(native, state, read);
     }
   }
   class ReadableStreamBYOBRequest {
-    #state;
-    #view;
     constructor(token, state, read) {
       if (token !== native) throw TypeError("Illegal constructor");
-      this.#state = state;
-      this.#view = read.view.subarray(read.filled);
+      // Offsets on the live view become zero if the producer transfers
+      // its storage and later returns it through respondWithNewView.
+      const {byteOffset,byteLength,buffer} = read.view;
+      slots.set(this,{state,view:read.view.subarray(read.filled),byteOffset,byteLength,
+        capacity:buffer.byteLength,filled:read.filled});
     }
-    get view() { return this.#state.request === this ? this.#view : null; }
+    get view() { return slots.get(this)?.view ?? null; }
     respondWithNewView(view) {
-      const current = this.view;
-      if (!current || !ArrayBuffer.isView(view) || view.byteOffset !== current.byteOffset ||
-          view.buffer.byteLength !== current.buffer.byteLength || view.byteLength > current.byteLength)
-        throw RangeError("invalid response view");
-      const read = this.#state.reads[0];
-      read.view = new Uint8Array(view.buffer, read.view.byteOffset, read.view.byteLength);
-      this.respond(view.byteLength);
+      const request = slot(this);
+      const {state,byteOffset,byteLength,capacity,filled} = request;
+      if (!ArrayBuffer.isView(view) || view.buffer.detached) throw TypeError("invalid response view");
+      if (state.done !== (view.byteLength === 0)) throw TypeError("invalid response length");
+      if (view.byteOffset !== byteOffset+filled || view.buffer.byteLength !== capacity ||
+          view.byteLength > byteLength-filled) throw RangeError("invalid response view");
+      state.respond(request,view.buffer,view.byteLength);
     }
     respond(n) {
-      const s = this.#state;
-      if (s.request !== this) throw TypeError("inactive BYOB request");
-      if (s.done && n === 0) { s.request = null; return; }
-      if (!Number.isInteger(n) || n <= 0 || n > this.#view.byteLength) throw RangeError("invalid response size");
-      s.request = null;
-      const read = s.reads[0];
-      const {byteOffset, byteLength, buffer} = read.view;
-      read.view = new Uint8Array(buffer.transfer(), byteOffset, byteLength);
-      read.filled += n;
-      s.drain();
+      n = Math.trunc(+n || 0);
+      if (!Number.isSafeInteger(n) || n < 0) throw RangeError("invalid response size");
+      const request = slot(this), {state,view} = request;
+      if (view.buffer.detached || state.done !== (n === 0)) throw TypeError("invalid response size");
+      if (n > view.byteLength) throw RangeError("invalid response size");
+      state.respond(request,view.buffer,n);
     }
   }
 
@@ -87,7 +84,8 @@
     if (!ArrayBuffer.isView(view) || !view.byteLength) throw TypeError("expected a nonempty view");
     const {constructor, byteLength} = view;
     const unit = view.BYTES_PER_ELEMENT ?? 1;
-    if (!Number.isInteger(min) || min <= 0 || min > byteLength/unit) throw RangeError("invalid minimum");
+    if (min === 0) throw TypeError("empty minimum");
+    if (!Number.isInteger(min) || min < 0 || min > byteLength/unit) throw RangeError("invalid minimum");
     return {view, unit, min:min*unit,
       filled:0, ctor:constructor};
   }
@@ -122,7 +120,11 @@
       data.s = null;
       s.reader = null;
       if (s.handle) s.handle.waiting = null;
-      s.request = null;
+      // The producer can still be filling the first buffer. Keep only its
+      // descriptor, never the released reader's promise or later requests.
+      const first = s.reads[0];
+      if (!s.released && first?.view)
+        s.released = {view:first.view,filled:first.filled,unit:first.unit};
       for (const read of s.reads) read.reject(err);
       s.reads.length = 0;
     }
@@ -200,9 +202,41 @@
         this.push({bytes:value, cost});
       } catch (e) { this.fail(e); throw e; }
     }
+    invalidate() {
+      if (this.request) slots.delete(this.request);
+      this.request = null;
+    }
+    queueReleased() {
+      const {view,filled} = this.released;
+      this.released = null;
+      if (filled) {
+        this.queue.push({bytes:view.slice(0,filled),cost:filled});
+        this.size += filled;
+      }
+    }
+    respond({byteOffset,byteLength},buffer,n) {
+      const r = this.released ?? this.reads[0];
+      const moved = buffer.transfer();
+      this.invalidate();
+      if (r) {
+        r.view = new Uint8Array(moved,byteOffset,byteLength);
+        r.filled += n;
+      }
+      if (this.done) {
+        this.released = null;
+        this.awaitingResponse = false;
+      } else if (this.released) this.queueReleased();
+      this.drain(this.done);
+    }
     push(part) {
       if (this.done) throw TypeError("stream closed");
-      this.request = null;
+      if (this.request) {
+        const r = this.released ?? this.reads[0];
+        const {byteOffset,byteLength,buffer} = r.view;
+        r.view = new Uint8Array(buffer.transfer(),byteOffset,byteLength);
+        this.invalidate();
+      }
+      if (this.released) this.queueReleased();
       part.cost ??= part.bytes.byteLength;
       this.size += part.cost;
       this.queue.push(part);
@@ -230,8 +264,8 @@
       }
       return part.bytes;
     }
-    drain() {
-      while (this.reads.length) {
+    drain(closedReply = false) {
+      while (this.reads.length && !this.awaitingResponse) {
         const r = this.reads[0];
         let value, done = false;
         if (r.view && !(r.auto && !r.filled && this.queued)) {
@@ -253,7 +287,7 @@
             r.filled = end;
           }
           value = r.auto && !r.filled ? undefined : result(r);
-          done = !r.filled;
+          done = closedReply || !r.filled;
         } else if (this.queued) value = this.take();
         else if (this.done) done = true;
         else break;
@@ -279,8 +313,19 @@
       }
       this.entry = null;
     }
-    close() {
+    close(fromController = false) {
       if (this.done) throw TypeError("stream closed");
+      if (fromController && this.bytes && !this.queued) {
+        const r = this.released ?? this.reads[0];
+        if (r?.view && r.filled % r.unit) {
+          const error = TypeError("incomplete element");
+          this.fail(error);
+          throw error;
+        }
+        // An explicit byte source closes the reader first. Its respond(0)
+        // returns the outstanding buffers, which may still be in use.
+        this.awaitingResponse = !!(this.reads[0]?.view && !this.reads[0].auto);
+      }
       this.end();
       this.drain();
     }
@@ -290,7 +335,8 @@
       this.error = error;
       this.end();
       this.offset = this.size = this.queue.length = 0;
-      this.request = null;
+      this.released = null;
+      this.invalidate();
       this.closed?.reject(error);
       for (const r of this.reads) r.reject(error);
       this.reads.length = 0;
@@ -301,7 +347,8 @@
       if (this.done && !this.queued) return;
       const cancel = this.oncancel;
       this.offset = this.size = this.queue.length = 0;
-      this.blob = this.request = null;
+      this.blob = this.released = null;
+      this.invalidate();
       if (this.entry) detach({id:this.entry.id, handle:this.handle});
       this.end();
       // Cancellation closes pending reads without flushing a partially
@@ -456,7 +503,13 @@
       if (ended) return;
       ended = true;
       reader.releaseLock();
-      for (const ctl of outputs) if (ctl) failed ? ctl.error(error) : ctl.close();
+      for (const ctl of outputs) if (ctl) {
+        if (failed) ctl.error(error);
+        else {
+          ctl.close();
+          if (bytes) ctl.byobRequest?.respond(0);
+        }
+      }
       canceled.resolve();
     }
     function branch(i) {
