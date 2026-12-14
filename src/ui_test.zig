@@ -1968,6 +1968,7 @@ const ViewEvent = enum {
     };
 
     fn dispatch(self: ViewEvent, eng: *core.engine.Engine, target: ops.NodeId, data: []const u8) !bool {
+        if ((self == .onChange or self == .onCompositionChange) and eng.core.getNode(target).?.tag == .editor) return false;
         if (self == .onScroll or self == .onLayout or self == .onFocusIn or self == .onFocusOut) return false;
         if (self == .onKeyDown or self == .onKeyUp) {
             const parsed = try std.json.parseFromSlice(struct {

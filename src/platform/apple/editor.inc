@@ -328,6 +328,13 @@ static void editor_fill_paths(NSArray *paths) {
         [self send:@{@"command":@"goToDefinition"}];
         return;
     }
+    if (self.richGeometry && self.readOnly && !self.host.disabled &&
+        !(event.modifierFlags & (NSEventModifierFlagCommand | NSEventModifierFlagControl)) &&
+        event.characters.length && [event.characters characterAtIndex:0] >= 32 &&
+        [event.characters characterAtIndex:0] < 0xf700) {
+        [self interpretKeyEvents:@[event]];
+        return;
+    }
     if (![self completionEvent:event]) [super keyDown:event];
 }
 
@@ -426,20 +433,25 @@ static void editor_fill_paths(NSArray *paths) {
     [super setMarkedText:value selectedRange:selected replacementRange:range];
     self.transactions--;
     self.composing = self.hasMarkedText;
-    if (self.richGeometry && !self.composing) [self send:@{@"composing":@NO}];
     [self flushEdit];
+    if (self.richGeometry && !self.composing) [self send:@{@"composing":@NO}];
 }
 - (void)unmarkText {
     self.transactions++;
     [super unmarkText];
     self.transactions--;
-    if (self.richGeometry && self.composing) [self send:@{@"composing":@NO}];
+    if (self.transactions) return;
+    BOOL ended = self.composing;
     self.composing = NO;
     [self flushEdit];
+    if (self.richGeometry && ended) [self send:@{@"composing":@NO}];
 }
 - (void)insertText:(id)value replacementRange:(NSRange)range {
-    if (!self.editable) return;
     NSString *str = [value isKindOfClass:NSAttributedString.class] ? [value string] : value;
+    if (!self.editable) {
+        if (str.length && self.richGeometry && !self.host.disabled) [self send:@{@"readonlyInput":@YES}];
+        return;
+    }
     if ([str containsString:@"\r"]) str = [[str stringByReplacingOccurrencesOfString:@"\r\n" withString:@"\n"]
                                              stringByReplacingOccurrencesOfString:@"\r" withString:@"\n"];
     if (!self.composing && !self.hasMarkedText && range.location == NSNotFound) {
@@ -450,9 +462,10 @@ static void editor_fill_paths(NSArray *paths) {
     self.transactions++;
     [super insertText:str replacementRange:range];
     self.transactions--;
-    if (self.richGeometry && self.composing && !self.hasMarkedText) [self send:@{@"composing":@NO}];
+    BOOL ended = self.composing && !self.hasMarkedText;
     self.composing = self.hasMarkedText;
     [self flushEdit];
+    if (self.richGeometry && ended) [self send:@{@"composing":@NO}];
 }
 - (BOOL)becomeFirstResponder {
     if (![super becomeFirstResponder]) return NO;

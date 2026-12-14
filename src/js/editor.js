@@ -415,6 +415,7 @@ export function Editor(props) {
     else if (event.lineNumber != null) props.onLineNumberPress?.({line:event.lineNumber});
     else if (event.toggleFold != null) folds.toggle(event.toggleFold);
     else if (event.key) completion?.key(event);
+    else if (event.readonlyInput) adapter?.readonlyInput();
     else if (event.composing != null) adapter?.composing(event.composing);
     else if (event.edit) edit([event.edit],event.selection,true,true,event.pasting);
     else if (event.selection) select(event.selection,true);

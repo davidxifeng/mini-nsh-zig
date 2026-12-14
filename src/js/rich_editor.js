@@ -1151,6 +1151,25 @@ export function RichEditor(props) {
       } else menu.set(null);
     } finally { applying = false; }
   }
+  // AppKit commits a range. A soft keyboard reports cumulative sink
+  // values. Publish the end transition after applying the held edit on
+  // either path, even when the session's revision did not change.
+  let held, sinkText = "";
+  function sinkChange(text) {
+    if (session.composing) { held = () => sinkChange(text); return; }
+    if (text === sinkText || props.disabled) return;
+    let prefix = 0;
+    while (prefix < text.length && text[prefix] === sinkText[prefix]) ++prefix;
+    if (prefix && /[\ud800-\udbff]/.test(text[prefix-1])) --prefix;
+    const removed = sinkText.length-prefix, inserted = text.slice(prefix);
+    sinkText = text;
+    if (!session.isEditable) {
+      if (inserted) adapter.readonlyInput();
+      return;
+    }
+    const {from,to} = session.selection, row = richRow(session.index.rows,from);
+    if (row) session.run({...insertText(inserted),range:richSelection(Math.max(row.from,from-removed),to),typing:true});
+  }
   const adapter = {
     get autoCorrect() { return typing.autoCorrect; },
     attach(api) { host = api; },
@@ -1166,10 +1185,24 @@ export function RichEditor(props) {
     history(cmd) {
       if (props.editable !== false) session.run(cmd === "undo" ? undo() : redo());
     },
-    composing(value) { session.composing = value; },
+    composing(value) {
+      if (value === session.composing) return;
+      session.composing = value;
+      if (!value && held) {
+        const apply = held;
+        held = null;
+        apply();
+      }
+      if (alive) props.onCompositionChange?.({composing:value});
+    },
+    readonlyInput() { props.onReadonlyInput?.(); },
     paste(text) { return session.pasteText(text); },
     edited(changes,pasting) {
       if (applying) return;
+      if (session.composing) {
+        held = () => adapter.edited(changes,pasting);
+        return;
+      }
       const [a,b,text] = changes[0];
       const range = richSelection(richPos(session.index,a),richPos(session.index,b));
       if (pasting && changes.length === 1) {
@@ -1183,7 +1216,7 @@ export function RichEditor(props) {
         sync({docChanged:true});
     },
     select(a,b) {
-      if (applying) return;
+      if (applying || session.composing) return;
       const s = session.selection, i = session.index;
       const anchor = richPos(i,a), head = richPos(i,b);
       if (anchor !== s.anchor || head !== s.head) session.run(setTextSelection(anchor,head));
@@ -1223,7 +1256,10 @@ export function RichEditor(props) {
       else props.ref?.(node);
     }
   });
-  hostControl(editor,typing,{});
+  hostControl(editor,typing,{
+    onCompositionChange:({composing})=>adapter.composing(composing),
+    onChange:({text})=>sinkChange(text)
+  });
   richShortcuts(editor,session);
   insert(parent,editor);
   if (viewSizes) each(parent,views,item => item.key.id,current => {
@@ -1262,6 +1298,7 @@ export function RichEditor(props) {
   cleanup(session.on("selectionChange",tr => props.onSelectionChange?.({selection:tr.selection})));
   cleanup(() => {
     alive = false;
+    held = null;
     session.placement = session.drag = session.fragments = null;
     if (!props.editor) session.dispose();
   });

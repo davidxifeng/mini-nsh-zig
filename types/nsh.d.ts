@@ -2145,6 +2145,8 @@ declare module "nsh/base" {
     onFocus?: () => void;
     onBlur?: () => void;
     onChange?: (event:{change:RichChange}) => void;
+    onCompositionChange?: (event:{composing:boolean}) => void;
+    onReadonlyInput?: () => void;
     onSelectionChange?: (event:{selection:RichEditorSelection}) => void;
     onScroll?: (event:import("nsh").ScrollEvent) => void;
   }

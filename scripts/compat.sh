@@ -377,6 +377,10 @@ run_case tests/compat/DynamicChild.tsx --press-id split --press-id tick --expect
   --press-id switch --expect-no-id edit --expect-absent active --expect-text 'disposed/splitedit' \
   --press-id switch --expect-text 'split/0/1' --expect-text tail
 run_case tests/compat/RichSession.tsx --expect-text "rich 12"
+run_case tests/compat/RichComposition.tsx --viewport 340x260 \
+  --editor 'doc {"mark":"ri"}' --expect-text "true/0/" --editor 'doc {"insert":"日"}' \
+  --expect-text "false/1/日" --press-id lock --editor 'doc {"insert":"!"}' \
+  --expect-text "locked" --editor 'doc {"expect":"日"}'
 run_case tests/compat/RichLimit.tsx --expect-text "limits passed"
 run_case tests/compat/RichCorrections.tsx --viewport 340x260 \
   --editor 'doc {"autoCorrect":true}' --press-id code --editor 'doc {"autoCorrect":false}' \
