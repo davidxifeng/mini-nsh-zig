@@ -130,6 +130,23 @@ pub fn publish(init: std.process.Init, entry: Entry, options: Options, info: App
         try deployment.include(io, cwd, to, true, &minimum, explicit);
         try tool(init, &.{ sign, "--force", "--sign", options.identity, to });
     }
+    const Document = struct {
+        CFBundleTypeName: Str,
+        CFBundleTypeRole: Str,
+        CFBundleTypeExtensions: ?[]const Str,
+        CFBundleTypeMIMETypes: ?[]const Str,
+        LSItemContentTypes: ?[]const Str,
+        LSHandlerRank: Str = "Alternate",
+    };
+    const kinds = try mini.core.file_types.parse(a, m.fileTypes);
+    const docs = try a.alloc(Document, kinds.len);
+    for (kinds, docs) |kind, *doc| doc.* = .{
+        .CFBundleTypeName = kind.name,
+        .CFBundleTypeRole = if (kind.editor) "Editor" else "Viewer",
+        .CFBundleTypeExtensions = if (kind.extensions.len == 0) null else kind.extensions,
+        .CFBundleTypeMIMETypes = if (kind.mime_types.len == 0) null else kind.mime_types,
+        .LSItemContentTypes = if (kind.content_types.len == 0) null else kind.content_types,
+    };
     const Url = struct { CFBundleURLName: Str, CFBundleURLSchemes: []const Str };
     const urls = [_]Url{.{ .CFBundleURLName = config.identifier, .CFBundleURLSchemes = m.schemes }};
     const plist = try std.json.Stringify.valueAlloc(a, .{
@@ -147,6 +164,7 @@ pub fn publish(init: std.process.Init, entry: Entry, options: Options, info: App
         .NSPrincipalClass = "NSApplication",
         .CFBundleLocalizations = resources.locales,
         .NSMicrophoneUsageDescription = options.microphone,
+        .CFBundleDocumentTypes = if (docs.len == 0) null else @as(?[]const Document, docs),
         .CFBundleURLTypes = if (m.schemes.len != 0) @as(?[]const Url, &urls) else null,
     }, .{ .emit_null_optional_fields = false });
     try app.writeFile(io, .{ .sub_path = "Contents/Info.plist", .data = plist });

@@ -16,6 +16,7 @@ pub const Manifest = struct {
     version: ?Str = null,
     build: ?u64 = null,
     schemes: []const Str = &.{},
+    fileTypes: std.json.Value = .null,
     locales: ?[]const Str = null,
     capabilities: ?struct { notifications: bool = false } = null,
     entry: ?Str = null,

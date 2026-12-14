@@ -40,6 +40,13 @@ with tempfile.TemporaryDirectory() as tmp:
     nested.parent.mkdir()
     src.rename(nested)
     manifest["entry"] = "src/Main.tsx"
+    manifest["fileTypes"] = [
+        {"name": "Notes", "extensions": ["MD", "md", "note"], "role": "editor", "mimeTypes": ["text/plain"]},
+        {"name": "Movie", "contentTypes": ["public.movie"]},
+        {"name": "Invalid", "extensions": [".bad"]},
+        {"name": "Invalid", "extensions": ["txt"], "role": "other"},
+        {"name": "Missing", "mimeTypes": ["text/plain"]},
+    ]
     config.write_text("\ufeff" + json.dumps(manifest))
     report = json.loads(cli("check", nested, "--format", "json").stdout)
     assert report["ok"] and Path(report["root"]) == root
@@ -95,6 +102,12 @@ mount(() => <Text>{label + ":" + appInfo().name + ":" + appInfo().development}</
         config.write_text(json.dumps(dict(manifest, macos={"infoPlist": {"LSMinimumSystemVersion": invalid}})))
         assert "InvalidMacOSMinimum" in cli("package", root, "-o", bundle, fail=True).stderr
         assert not bundle.exists() and not list(bundle.parent.glob(".mini-*.app"))
+    assert info["CFBundleDocumentTypes"] == [
+        {"CFBundleTypeName": "Notes", "CFBundleTypeRole": "Editor", "CFBundleTypeExtensions": ["md", "note"],
+         "CFBundleTypeMIMETypes": ["text/plain"], "LSHandlerRank": "Alternate"},
+        {"CFBundleTypeName": "Movie", "CFBundleTypeRole": "Viewer", "LSItemContentTypes": ["public.movie"],
+         "LSHandlerRank": "Alternate"},
+    ]
     assert (info["CFBundleIdentifier"], info["CFBundleVersion"], info["CFBundleShortVersionString"]) == (
         "com.example.demo", "4", "1.2.3")
     shutil.rmtree(root)

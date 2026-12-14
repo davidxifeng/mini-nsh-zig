@@ -10,6 +10,7 @@ pub const device = @import("device.zig");
 pub const inline_box = @import("inline_box.zig");
 pub const font_features = @import("font_features.zig");
 pub const perf = @import("perf.zig");
+pub const file_types = @import("file_types.zig");
 pub const assets = @import("assets.zig");
 pub const animation = @import("animation.zig");
 pub const keyframes = @import("keyframes.zig");
