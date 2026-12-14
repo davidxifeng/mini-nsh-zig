@@ -2060,6 +2060,11 @@ declare module "nsh/base" {
   export interface RichChange extends RichTransaction { revision: number; origin: string }
   export interface RichSliceJSON { content?: RichNodeJSON[]; openStart?: number; openEnd?: number }
   export interface RichTransactionJSON {
+    id?:number;
+    time?:number;
+    docChanged?:boolean;
+    origin?:string;
+    storedMarks?:RichNodeJSON["marks"]|null;
     meta?:Record<string,unknown>;
     steps: {stepType:"replace";from:number;to:number;slice?:RichSliceJSON}[];
     selection?: {type:"text"|"node";anchor:number;head?:number} | {type:"all"};

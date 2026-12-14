@@ -381,6 +381,7 @@ run_case tests/compat/RefFocus.tsx --press first --expect-text 'events A' --pres
 run_case tests/compat/RichRef.tsx --press go --expect-text 'ref passed' --editor 'doc {"expect":"aBc"}'
 run_case tests/compat/RichMarks.tsx --expect-text "rich marks passed"
 run_case tests/compat/RichDelete.tsx --expect-text "rich deletion passed"
+run_case tests/compat/RichTransactions.tsx --expect-text "transactions passed"
 run_case tests/compat/RichLists.tsx --expect-text "rich lists passed"
 run_case tests/compat/RichSession.tsx --expect-text "rich 12"
 run_case tests/compat/RichComposition.tsx --viewport 340x260 \

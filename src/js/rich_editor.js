@@ -250,6 +250,46 @@ function richMarksAt(row,pos) {
   return [];
 }
 
+// Keep ids distinct across sessions in the same runtime. Only a custom
+// dispatcher pays for converting a persistent edit to detached JSON.
+let richTransactionId = 0;
+function richSteps(editor,cmd,tr) {
+  if (tr.steps) return tr.steps;
+  if (!tr.docChanged) return [];
+  if (cmd.type === "insertText" && !cmd.typing && typeof cmd.text === "string" && !/[\r\n]/.test(cmd.text) &&
+      editor.selection.type === "text" && !cmd.range) {
+    const {from,to} = editor.selection;
+    const row = richRow(editor.index.rows,from);
+    if (row && from >= row.from && to <= row.to) {
+      const marks = editor.storedMarks ?? richMarksAt(row,from);
+      const step = {stepType:"replace",from,to};
+      if (cmd.text) step.slice = {content:[richTextNode(cmd.text,marks)]};
+      return [step];
+    }
+  }
+  // Structural commands can rewrite several nodes at once. Preserve
+  // shared siblings on either side of the changed block range.
+  const old = editor._doc.content, next = tr.doc.content;
+  let start = 0, a = old.length, b = next.length, from = 0, to = editor.index.size;
+  while (start < a && start < b && old[start] === next[start])
+    from += richNodeSize(old[start++],editor.atomTypes);
+  while (a > start && b > start && old[a-1] === next[b-1]) {
+    to -= richNodeSize(old[--a],editor.atomTypes);
+    --b;
+  }
+  return [{stepType:"replace",from,to,slice:{content:next.slice(start,b)}}];
+}
+function richTransactionJSON(editor,cmd,entry) {
+  const {tr,stored} = entry, {type,anchor,head} = tr.selection;
+  const out = {steps:richSteps(editor,cmd,tr),docChanged:tr.docChanged,time:Date.now()};
+  if (tr.selection !== editor.selection)
+    out.selection = type === "all" ? {type} : type === "node" ? {type,anchor} : {type,anchor,head};
+  if (tr.meta) out.meta = tr.meta;
+  if (cmd.origin || cmd.typing) out.origin = tr.origin;
+  if (stored !== undefined) out.storedMarks = stored;
+  return out;
+}
+
 export class RichEditorSession {
   constructor(options={},ownedByView=false) {
     this.schema = options.schema && (options.schema instanceof RichSchema ? retainDefinition(options.schema) : defineSchema(options.schema));
@@ -426,18 +466,21 @@ export class RichEditorSession {
   get dispatchTransaction() { return this.dispatcher ?? null; }
   set dispatchTransaction(fn) {
     this.dispatcher = fn;
-    this.pending?.clear();
   }
-  applyTransaction(tr) {
-    if (tr.id != null) {
-      const entry = this.pending?.get(tr.id);
-      if (!entry || entry.revision !== this.revision) throw Error("Stale transaction");
+  applyTransaction(tr) { this.receiveTransaction(tr,true); }
+  dispatch(tr) { this.receiveTransaction(tr,false); }
+  receiveTransaction(tr,bypass) {
+    const entry = this.pending?.get(tr.id);
+    if (entry) {
       this.pending.delete(tr.id);
+      if (!bypass && this.dispatcher) return this.deferTransaction(entry);
+      // A selection change advances the revision without invalidating
+      // the document a transaction was prepared against.
+      if (entry.before !== this._doc && JSON.stringify(entry.before) !== JSON.stringify(this._doc))
+        throw Error("the transaction was not started from this state");
       return this.commit(entry);
     }
-    return this.dispatch(tr,true);
-  }
-  dispatch(tr,bypass=false) {
+    // Consumed and evicted ids are ordinary transaction JSON again.
     const parts = (tr.steps ?? []).map(step => {
       if (step.stepType !== "replace" || step.slice?.openStart || step.slice?.openEnd)
         throw Error("Unsupported rich transaction step "+step.stepType);
@@ -447,7 +490,8 @@ export class RichEditorSession {
       const s = tr.selection;
       parts.push(s.type === "all" ? selectAll() : s.type === "node" ? setNodeSelection(s.anchor) : setTextSelection(s.anchor,s.head));
     }
-    return this.run({...chain(parts),strict:true,steps:tr.steps,meta:tr.meta,bypass});
+    return this.run({...chain(parts),strict:true,steps:tr.steps,meta:tr.meta,
+      origin:tr.origin ?? "api",storedMarks:tr.storedMarks,bypass});
   }
   pasteHTML(html) {
     if (!this.isEditable || this.disposed || !html) return false;
@@ -502,6 +546,7 @@ export class RichEditorSession {
   dispose() {
     this.disposed = true;
     this.dispatchTransaction = null;
+    this.pending?.clear();
     this.listeners.clear();
     this.decorations.clear();
     this.past.length = this.future.length = 0;
@@ -733,7 +778,7 @@ export class RichEditorSession {
       prepared = draft.index;
       doc = draft._doc;
       selection = draft.selection;
-      stored = draft.storedMarks;
+      stored = cmd.storedMarks === undefined ? draft.storedMarks : cmd.storedMarks;
     } else if (type === "insertContent" || type === "replace") {
       if (typeof cmd.content === "string" && !cmd.format)
         return this.applyCommand({...insertText(cmd.content),range:cmd.range,origin:cmd.origin,updateSelection:cmd.updateSelection},commit);
@@ -941,18 +986,25 @@ export class RichEditorSession {
       if (count > this.characterLimit && count > this.characters()) return false;
     }
     const moved = selection.kind !== this.selection.kind || selection.anchor !== this.selection.anchor || selection.head !== this.selection.head;
-    if (!changed && !moved && !stored && !this.storedMarks && !cmd.searchState && !cmd.suggestion && !cmd.meta && !cmd.scroll && type !== "limit") return true;
+    if (!cmd.strict && !changed && !moved && !stored && !this.storedMarks && !cmd.searchState && !cmd.suggestion && !cmd.meta && !cmd.scroll && type !== "limit") return true;
     const tr = {doc,selection,docChanged:changed,steps:cmd.steps,meta:cmd.meta,origin:cmd.origin ?? (cmd.typing ? "user" : type === "undo" || type === "redo" ? type : "api")};
-    const entry = {tr,prepared,moved,stored,pop,push,scroll:cmd.scroll,limit:cmd.limit,searchState:cmd.searchState,suggestion:cmd.suggestion,revision:this.revision};
+    const entry = {tr,prepared,moved,stored,pop,push,scroll:cmd.scroll,limit:cmd.limit,searchState:cmd.searchState,suggestion:cmd.suggestion};
     if (this.dispatcher && !cmd.bypass) {
-      this.pending ??= new Map();
-      this.nextId = (this.nextId ?? 0)+1;
-      this.pending.set(this.nextId,entry);
-      if (this.pending.size > 32) this.pending.delete(this.pending.keys().next().value);
-      this.dispatcher({...tr,id:this.nextId});
-      return true;
+      entry.before = this._doc;
+      entry.json = JSON.stringify(richTransactionJSON(this,cmd,entry));
+      return this.deferTransaction(entry);
     }
     return this.commit(entry);
+  }
+  deferTransaction(entry) {
+    const json = JSON.parse(entry.json);
+    json.id = ++richTransactionId;
+    this.pending ??= new Map();
+    this.pending.set(json.id,entry);
+    if (this.pending.size > 32) this.pending.delete(this.pending.keys().next().value);
+    try { this.dispatcher(json); }
+    catch (err) { console.warn("RichEditor: dispatchTransaction threw",err); }
+    return true;
   }
   commit({tr,prepared,moved,stored,pop,push,scroll,limit,searchState,suggestion}) {
     const {doc,selection,docChanged:changed} = tr;
@@ -994,7 +1046,7 @@ export class RichEditorSession {
         const applied = [tr];
         for (const p of this.plugins) if (p.append) {
           const next = p.append(applied,this.state);
-          if (next && this.applyTransaction(next)) applied.push(next);
+          if (next && this.receiveTransaction(next,true)) applied.push(next);
         }
       } finally { this.appending = false; }
     }
