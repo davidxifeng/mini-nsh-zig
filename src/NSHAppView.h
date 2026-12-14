@@ -16,6 +16,10 @@ NS_SWIFT_UI_ACTOR
                                 bundle:(NSData *)bundle
                       storageDirectory:(nullable NSURL *)directory NS_DESIGNATED_INITIALIZER;
 
+/// Whether the host window's first responder belongs to this app, including
+/// a shared field editor. Does not imply that the host window is key.
+@property(nonatomic, readonly) BOOL containsFirstResponder;
+
 /// YES means enqueued. A failed evaluation keeps the current app and shows
 /// the error inside this view. The next successful reload clears it.
 - (BOOL)reloadBundle:(NSData *)bundle;

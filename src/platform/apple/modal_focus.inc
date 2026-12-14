@@ -43,6 +43,16 @@ static NSView *responder_view(NSWindow *window) {
     return [value isKindOfClass:NSView.class] ? value : nil;
 }
 
+BOOL nsh_macos_contains_responder(NSView *root) {
+    return [responder_view(root.window) isDescendantOf:root];
+}
+
+// A shared key window alone is insufficient. A queued command or a new
+// mount must never take focus from the host or a sibling embedded app.
+static BOOL owns_focus(NshMacSurface *s) {
+    return s && (!s->embedded || nsh_macos_contains_responder(s->root_view));
+}
+
 static BOOL modal_allows(NSWindow *window, NSResponder *responder) {
     NshHostView *root = (NshHostView *)window.contentView;
     if (![root isKindOfClass:NshHostView.class] || !root.activeDialog) return YES;
@@ -55,6 +65,7 @@ static void modal_focus(NshHostView *root, BOOL reverse, BOOL initial) {
     NSWindow *window = root.window;
     NshHostView *dialog = root.activeDialog;
     if (!dialog || !window.isKeyWindow || window.attachedSheet || !root.surfacePtr || root.surfacePtr->offscreen) return;
+    if (!owns_focus(root.surfacePtr)) return;
     if (initial) {
         if (!dialog.needsModalFocus) return;
         dialog.needsModalFocus = NO;

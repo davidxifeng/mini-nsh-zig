@@ -4,7 +4,8 @@
 #include <stdio.h>
 
 static NSView *find(NSView *parent, NSString *label) {
-    if ([parent.accessibilityLabel isEqual:label]) return parent;
+    if ([parent.accessibilityLabel isEqual:label] ||
+        ([parent isKindOfClass:NSTextField.class] && [[(NSTextField *)parent stringValue] isEqual:label])) return parent;
     for (NSView *v in parent.subviews) {
         NSView *hit = find(v, label);
         if (hit) return hit;
@@ -42,7 +43,109 @@ static void checkFrame(NSHAppView *app) {
     assert(NSEqualRects(frame,app.bounds));
 }
 
-int main(int argc, char **argv) {
+static void typeDraft(NSHAppView *app, NSString *text) {
+    NSTextField *field = (NSTextField *)waitFor(app, @"draft");
+    assert([field isKindOfClass:NSTextField.class]);
+    field.stringValue = text;
+    [field.delegate controlTextDidChange:[NSNotification notificationWithName:NSControlTextDidChangeNotification object:field]];
+    waitFor(app, [@"press " stringByAppendingString:text]);
+}
+
+static void reload(NSHAppView *app, NSData *code, NSString *label) {
+    NSView *button = waitFor(app, label);
+    NSTextField *field = (NSTextField *)waitFor(app, @"draft");
+    assert(![app reloadBundle:NSData.data]);
+    assert([app reloadBundle:code]);
+    NSTimeInterval deadline = NSProcessInfo.processInfo.systemUptime + 6;
+    while (button.window && NSProcessInfo.processInfo.systemUptime < deadline) pump();
+    NSView *next = waitFor(app, label);
+    assert(next != button && !button.window && ![button accessibilityPerformPress]);
+    assert(!field.delegate && !field.window && !find(app, @"Reload failed"));
+    checkFrame(app);
+}
+
+static NSHAppView *mount(NSView *parent, NSData *code, NSURL *dir, NSRect frame) {
+    NSHAppView *app = [[NSHAppView alloc] initWithFrame:frame bundle:code storageDirectory:dir];
+    assert(app);
+    [parent addSubview:app];
+    return app;
+}
+
+static void checkPair(NSPanel *panel, NSData *code, NSData *broken, BOOL reverse) {
+    NSURL *base = [NSURL fileURLWithPath:NSFileManager.defaultManager.currentDirectoryPath isDirectory:YES];
+    NSURL *one = [base URLByAppendingPathComponent:reverse ? @"B1" : @"A1"];
+    NSURL *two = [base URLByAppendingPathComponent:reverse ? @"B2" : @"A2"];
+    NSView *content = panel.contentView;
+    NSHAppView *a = mount(content, code, reverse ? two : one, NSMakeRect(20,80,520,582));
+    NSHAppView *b = mount(content, code, reverse ? one : two, NSMakeRect(0,0,260,300));
+    b.frame = NSMakeRect(20,670,520,80);
+    waitFor(a, @"press empty");
+    waitFor(b, @"press empty");
+    waitFor(b, @"width 520");
+    checkFrame(a);
+    checkFrame(b);
+    NSHAppView *first = reverse ? b : a, *last = reverse ? a : b;
+    assert([find(first, @"press empty") accessibilityPerformPress]);
+    waitFor(first, @"press empty+");
+    assert(find(last, @"press empty"));
+    typeDraft(first, @"first");
+    NSView *old = waitFor(first, @"press first");
+    // Only change the private panel's responder chain. Never make it key.
+    assert([panel makeFirstResponder:old]);
+    assert(first.containsFirstResponder && !last.containsFirstResponder);
+    assert([first reloadBundle:broken]);
+    waitFor(first, @"Reload failed");
+    assert(old.window == panel && !find(last, @"Reload failed"));
+    typeDraft(last, @"second");
+    NSView *other = waitFor(last, @"press second");
+    assert([panel makeFirstResponder:other]);
+    reload(first, code, @"press first");
+    assert(!first.containsFirstResponder && last.containsFirstResponder && panel.firstResponder == other);
+    assert(find(last, @"press second"));
+    reload(last, code, @"press second");
+    typeDraft(first, @"saved");
+    NSView *button = waitFor(first, @"press saved");
+    NSTextField *field = (NSTextField *)waitFor(first, @"draft");
+    NSView *survivor = waitFor(last, @"press second");
+    assert([panel makeFirstResponder:survivor]);
+    [first stop];
+    assert(panel.firstResponder == survivor && last.containsFirstResponder && !first.containsFirstResponder);
+    [first stop];
+    assert(![first reloadBundle:code] && !first.subviews.count);
+    assert(!field.delegate && !button.window && ![button accessibilityPerformPress]);
+    last.frame = NSMakeRect(0,0,410,160);
+    waitFor(last, @"width 410");
+    checkFrame(last);
+    typeDraft(last, @"survivor");
+    assert([last reloadBundle:code]);
+    [last stop]; // Outstanding worker and main-queue callbacks must be harmless.
+    [first removeFromSuperview];
+    [last removeFromSuperview];
+    pump();
+    assert(panel.contentView == content);
+    // Reopen both stores with new VMs and verify the final, debounced writes.
+    __weak NSHAppView *left;
+    __weak NSHAppView *right;
+    @autoreleasepool {
+        NSHAppView *x = mount(content, code, one, a.frame);
+        NSHAppView *y = mount(content, code, two, b.frame);
+        waitFor(x, @"press saved");
+        waitFor(y, @"press survivor");
+        left = x;
+        right = y;
+        [x removeFromSuperview];
+        [y removeFromSuperview]; // Also exercise the implicit stop on deallocation.
+    }
+    pump();
+    assert(!left && !right);
+}
+
+@interface HostDelegate : NSObject <NSWindowDelegate, NSApplicationDelegate>
+@end
+@implementation HostDelegate
+@end
+
+int main(void) {
     @autoreleasepool {
         [NSApplication sharedApplication];
         [NSApp setActivationPolicy:NSApplicationActivationPolicyProhibited];
@@ -51,26 +154,26 @@ int main(int argc, char **argv) {
             styleMask:NSWindowStyleMaskBorderless|NSWindowStyleMaskNonactivatingPanel
             backing:NSBackingStoreBuffered defer:NO];
         panel.ignoresMouseEvents = YES;
-        NSData *app = [NSData dataWithContentsOfFile:@"App.nshbc"];
-        NSHAppView *a = [[NSHAppView alloc] initWithFrame:NSMakeRect(20,80,520,582) bundle:app storageDirectory:nil];
-        NSHAppView *b = [[NSHAppView alloc] initWithFrame:NSMakeRect(0,0,260,300) bundle:app storageDirectory:nil];
-        assert(a && b);
-        b.frame = NSMakeRect(20,670,520,80);
-        [panel.contentView addSubview:a];
-        [panel.contentView addSubview:b];
-        waitFor(a,@"press empty");
-        waitFor(b,@"press empty");
-        waitFor(b,@"width 520");
-        checkFrame(a);
-        checkFrame(b);
-        assert([find(a,@"press empty") accessibilityPerformPress]);
-        waitFor(a,@"press empty+");
-        assert(find(b,@"press empty"));
-        [a stop];
-        [b stop];
-        pump();
-        assert(!NSApp.active && !panel.visible && !panel.keyWindow && !panel.mainWindow);
-        puts("Two embedded AppKit views passed");
+        HostDelegate *host = [HostDelegate new];
+        panel.delegate = host;
+        NSApp.delegate = host;
+        NSMenu *menu = NSApp.mainMenu;
+        for (NSString *name in @[NSApplicationDidBecomeActiveNotification, NSWindowDidBecomeKeyNotification,
+                                 NSWindowDidBecomeMainNotification]) {
+            [NSNotificationCenter.defaultCenter addObserverForName:name object:nil queue:nil
+                usingBlock:^(NSNotification *note) { fprintf(stderr,"unexpected focus change\n"); abort(); }];
+        }
+        NSData *code = [NSData dataWithContentsOfFile:@"App.nshbc"];
+        NSData *broken = [NSData dataWithContentsOfFile:@"Broken.nshbc"];
+        for (int reverse = 0; reverse < 2; reverse++) {
+            @autoreleasepool {
+                checkPair(panel, code, broken, reverse);
+            }
+            assert(panel.delegate == host && NSApp.delegate == host && NSApp.mainMenu == menu);
+            assert(NSApp.activationPolicy == NSApplicationActivationPolicyProhibited);
+            assert(!NSApp.active && !panel.visible && !NSApp.keyWindow && !NSApp.mainWindow);
+        }
+        puts("Two embedded AppKit views passed both reload and teardown orders");
     }
     return 0;
 }

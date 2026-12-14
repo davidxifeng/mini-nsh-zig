@@ -45,6 +45,10 @@ clang -fobjc-arc -fblocks -framework AppKit -framework Foundation tests/file_pro
 echo "== relocated macOS development bundle =="
 python3 scripts/test_bundles.py
 
+echo "== independent AppKit host views =="
+"$ZIG" build embed -Doptimize=ReleaseFast
+python3 scripts/test_embed.py
+
 echo "== offscreen AppKit component registration =="
 python3 scripts/components.py
 python3 scripts/gpu_mount.py

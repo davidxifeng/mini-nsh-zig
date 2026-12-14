@@ -899,7 +899,7 @@ static void editor_fill_paths(NSArray *paths) {
         __weak NshEditor *weak = self;
         dispatch_async(dispatch_get_main_queue(), ^{
             NshEditor *v = weak;
-            if (owner.surface && v.host.surfacePtr == owner.surface && v.window.isKeyWindow && !v.host.disabled && !v.isHiddenOrHasHiddenAncestor)
+            if (owns_focus(owner.surface) && v.host.surfacePtr == owner.surface && v.window.isKeyWindow && !v.host.disabled && !v.isHiddenOrHasHiddenAncestor)
                 [v.window makeFirstResponder:v];
         });
     }

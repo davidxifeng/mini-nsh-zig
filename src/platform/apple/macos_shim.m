@@ -1242,7 +1242,7 @@ void macos_set_key_handler(NshMacSurface *surface, NshMacKeyCb handler) {
         if (!s || !window.isKeyWindow || window.attachedSheet || s->errorOverlay ||
             (NSApp.modalWindow && NSApp.modalWindow != window)) return event;
         NshHostView *root = key_root(s, window);
-        if (!root || (s->embedded && ![responder_view(window) isDescendantOf:root])) return event;
+        if (!root || !owns_focus(s)) return event;
         NSResponder *responder = window.firstResponder;
         BOOL composing = [responder conformsToProtocol:@protocol(NSTextInputClient)] &&
             [(id<NSTextInputClient>)responder hasMarkedText];
@@ -1555,14 +1555,14 @@ static void insert_host(NshMacSurface* surface, uint32_t parent_id, NshHostView 
 
     NshHostView *root = portal_root == 1 ? surface->root_view : surface->views[@(portal_root)];
     if (is_dialog(child)) {
-        if (!surface->offscreen) {
+        if (!surface->offscreen && owns_focus(surface)) {
             NSWindow *window = root.window;
             child.returnFocus = responder_view(window);
             child.needsModalFocus = YES;
             __weak NshWindowDelegate *owner = surface->delegate;
             __weak NshHostView *target = root;
             dispatch_async(dispatch_get_main_queue(), ^{ if (owner.surface) modal_focus(target, NO, YES); });
-            if (window.isKeyWindow) [window makeFirstResponder:nil];
+            if (window.isKeyWindow && !surface->embedded) [window makeFirstResponder:nil];
         }
         root.activeDialog = child;
     }
@@ -1572,7 +1572,7 @@ static void insert_host(NshMacSurface* surface, uint32_t parent_id, NshHostView 
 
     if (child.tagKind == 10 || child.tagKind == 5) {
         if (child.tagKind == 10) child.popupOwner = parent;
-        if (!surface->offscreen && root.window) child.returnFocus = responder_view(root.window);
+        if (!surface->offscreen && root.window && owns_focus(surface)) child.returnFocus = responder_view(root.window);
         targetParent = root.activeDialog ?: root;
         // A scroll without an app listener may have moved entirely on
         // the UI thread before the trigger opened this popup.
@@ -1637,7 +1637,7 @@ static void detach_view(NshMacSurface *surface, NshHostView *v) {
     for (NSView *layer in root.subviews.reverseObjectEnumerator) {
         if (is_dialog(layer)) { root.activeDialog = (NshHostView *)layer; break; }
     }
-    if (!surface->offscreen && window.isKeyWindow && v.returnFocus.window == window)
+    if (!surface->offscreen && window.isKeyWindow && v.returnFocus.window == window && owns_focus(surface))
         [window makeFirstResponder:v.returnFocus];
 }
 
@@ -2739,7 +2739,7 @@ void macos_view_set_events(
             NshHostView *host = target;
             if (!owner.surface || host.surfacePtr != owner.surface || !host.autoFocus) return;
             NSView *input = (NSView *)host.inputArea ?: host.textField;
-            if (host.textField.enabled && input.window.isKeyWindow && !input.isHiddenOrHasHiddenAncestor)
+            if (host.textField.enabled && input.window.isKeyWindow && owns_focus(owner.surface) && !input.isHiddenOrHasHiddenAncestor)
                 [input.window makeFirstResponder:input];
         });
     }
@@ -2902,7 +2902,7 @@ void macos_ref_command(NshMacSurface *surface, uint32_t node_id, uint8_t action)
         if (area) [selection_begin(area) selectAll:nil];
         return;
     }
-    if (surface->offscreen || !v.window.isKeyWindow || !modal_allows(v.window,v)) return;
+    if (surface->offscreen || !v.window.isKeyWindow || !owns_focus(surface) || !modal_allows(v.window,v)) return;
     NSView *element = (NSView *)v.inputArea ?: v.textField ?: (NSView *)v.editor ?: v;
     if (!v.disabled && v.access.focusable != 2 && element.acceptsFirstResponder)
         [v.window makeFirstResponder:element];
@@ -2916,7 +2916,7 @@ void macos_request_focus(NshMacSurface *surface, uint32_t node_id, bool focused)
     __weak NshWindowDelegate *owner = surface->delegate;
     dispatch_async(dispatch_get_main_queue(), ^{
         NshHostView *v = target;
-        if (!owner.surface || v.surfacePtr != owner.surface) return;
+        if (!owns_focus(owner.surface) || v.surfacePtr != owner.surface) return;
         if (!focused) {
             // Run in the same queue as focus. A delayed ref.blur() cannot
             // end a different field's editing, even with a shared field editor.
