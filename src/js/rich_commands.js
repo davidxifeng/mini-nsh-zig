@@ -139,7 +139,13 @@ function richRangeEdit(session,cmd) {
       const index = dest.index > end.index ? dest.index-slice.length : Math.min(start.index,dest.index);
       children.splice(index,0,...slice);
     }
-    if (!children.length) children.push({type:"paragraph"});
+    if (!children.length) {
+      const empty = {type:"paragraph"};
+      if (parent.type === "taskList") children.push(richContainer("taskItem",[empty],{checked:false}));
+      else if (parent.type === "bulletList" || parent.type === "orderedList")
+        children.push(richContainer("listItem",[empty]));
+      else children.push(empty);
+    }
     changes.set(parent,{...parent,content:children});
   }
   const doc = richRewrite(session._doc,changes);
@@ -201,18 +207,28 @@ function richBlockEdit(session,cmd) {
     if (!isList({type:name})) return null;
     if (itemName !== (name === "taskList" ? "taskItem" : "listItem")) return null;
     let parent, start, end, list;
-    if (isList(a.list) && a.list === b.list) {
-      if (a.list.type === name)
-        return richStructural(session,liftListItem(itemName));
-      // A conversion keeps list depth and also updates nested lists.
+    // Find the list containing both endpoints. Conversions start at the
+    // outermost list even when the caret is inside a nested item.
+    let current, root;
+    for (let node = a.list; isList(node);) {
+      const entry = containers.get(node);
+      if (entry.end >= b.to) current ??= node;
+      root = node;
+      node = containers.get(entry.parent)?.parent;
+    }
+    if (current) {
+      if (current.type === name) {
+        const range = session.selection.type === "all" ? richSelection(a.from,b.to) : session.selection;
+        return richStructural(session,liftListItem(itemName),range);
+      }
       function convert(old) {
         return richContainer(name,old.content.map(item => richContainer(itemName,
           item.content.map(n => isList(n) ? convert(n) : n),
           itemName === "taskItem" ? {checked:item.attrs?.checked ?? false} : undefined)),attrs);
       }
-      list = convert(a.list);
-      parent = containers.get(a.list).parent;
-      start = end = parent.content.indexOf(a.list);
+      list = convert(root);
+      parent = containers.get(root).parent;
+      start = end = parent.content.indexOf(root);
     } else {
       if (a.parent !== b.parent || a.atom || b.atom) return null;
       parent = a.parent;
@@ -288,9 +304,9 @@ function richBlockEdit(session,cmd) {
   return {doc,prepared,selection:richSelection(map(anchor),map(head))};
 }
 
-function richStructural(session,{type,name,attrs}) {
+function richStructural(session,{type,name,attrs},selection=session.selection) {
   const {rows,containers} = session.index;
-  const {from,to,anchor,head} = session.selection;
+  const {from,to,anchor,head} = selection;
   const a = richRow(rows,from), b = richRow(rows,to);
   if (!a || a.atom || b.atom || from < a.from || to > b.to) return null;
   const replace = (node,items,selection) => ({

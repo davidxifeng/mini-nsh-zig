@@ -1,7 +1,7 @@
 
 import { Text, mount } from "nsh";
 import { createRichEditor, focus, undo, toggleList, clearNodes, toggleWrap, setNode, joinItemBackward,
-  joinItemForward, history, updateAttributes, resetAttributes, chain } from "nsh/base";
+  joinItemForward, history, deleteNode, setTextSelection, updateAttributes, resetAttributes, chain } from "nsh/base";
 function check(ok:boolean, label:string) { if (!ok) throw Error(label); }
 const bullet = toggleList("bulletList","listItem");
 const ordered = toggleList("orderedList","listItem");
@@ -23,4 +23,18 @@ check(e.run(chain([updateAttributes("heading",{level:2}),resetAttributes("headin
 check(e.run(clearNodes()) && e.isActive("paragraph"), "plain");
 check(e.run(bullet) && e.run(bullet) && !e.isActive("bulletList"), "toggle off");
 e.dispose();
+// Native Shell toggle_list_converts_every_level_of_a_nested_list.
+for (const [anchor,head] of [[8,8],[3,3],[3,15],[8,15]]) {
+  const nested = createRichEditor({content:"1. a\n   1. b\n2. c",format:"markdown"});
+  check(nested.run(setTextSelection(anchor,head)) && nested.run(bullet), "convert nested");
+  const outer = nested.getJSON().content![0];
+  check(outer.type === "bulletList" && outer.content![0].content![1].type === "bulletList" &&
+    nested.selection.anchor === anchor && nested.selection.head === head, "list depth and range");
+  nested.dispose();
+}
+const last = createRichEditor({content:"- x",format:"markdown"});
+check(last.run(deleteNode("listItem")), "delete last item");
+const item = last.getJSON().content![0].content![0];
+check(item.type === "listItem" && item.content![0].type === "paragraph", "empty list schema");
+last.dispose();
 mount(() => <Text>rich lists passed</Text>);
