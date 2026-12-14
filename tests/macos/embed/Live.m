@@ -25,6 +25,30 @@ static double start, last, worst;
 - (NSEventModifierFlags)modifierFlags { return 0; }
 @end
 
+@interface LocalTransform : LocalWheel
+@property NSEventType kind;
+@property NSEventPhase samplePhase;
+@end
+@implementation LocalTransform
+- (NSEventType)type { return _kind; }
+- (NSEventPhase)phase { return _samplePhase; }
+- (CGFloat)magnification { return _samplePhase == NSEventPhaseChanged ? 0.25 : 0; }
+- (float)rotation { return _samplePhase == NSEventPhaseChanged ? -15 : 0; }
+@end
+
+static void transform(NSView *pad, NSEventType type) {
+    for (NSNumber *stage in @[@(NSEventPhaseBegan), @(NSEventPhaseChanged), @(NSEventPhaseEnded)]) {
+        LocalTransform *event = [LocalTransform new];
+        event.samplePhase = stage.unsignedIntegerValue;
+        event.kind = type;
+        // Move outside the pad after begin. Target selection must stay latched.
+        NSPoint point = event.samplePhase == NSEventPhaseBegan ? NSMakePoint(20, 12) : NSMakePoint(20, -5);
+        event.point = [pad convertPoint:point toView:nil];
+        if (type == NSEventTypeMagnify) [pad magnifyWithEvent:event];
+        else [pad rotateWithEvent:event];
+    }
+}
+
 @interface Frames : NSObject
 @end
 @implementation Frames
@@ -79,15 +103,24 @@ static void advance(void) {
         case 5:
             WAIT_FOR(findView(left, @"wheel 1"));
             CHECK(findView(right, @"wheel 0") && right.containsFirstResponder);
+            transform(findView(left, @"wheel 1"), NSEventTypeMagnify);
+            break;
+        case 6:
+            WAIT_FOR(findView(left, @"gestures p1P1.25"));
+            transform(findView(left, @"wheel 1"), NSEventTypeRotate);
+            break;
+        case 7:
+            WAIT_FOR(findView(left, @"gestures p1P1.25r0R15"));
+            CHECK(findView(right, @"gestures idle") && right.containsFirstResponder);
             [left stop];
             CHECK(right.containsFirstResponder);
             key(host, 40, @"k", NSEventModifierFlagCommand);
             break;
-        case 6:
+        case 8:
             WAIT_FOR(findView(right, @"keys 2"));
             key(host, 48, @"\t", 0);
             break;
-        case 7:
+        case 9:
             WAIT_FOR(outside.currentEditor && findView(right, @"focus 1/1"));
             CHECK(!right.containsFirstResponder && !left.containsFirstResponder);
             [right stop];

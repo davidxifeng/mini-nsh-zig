@@ -116,6 +116,10 @@ static void cancel_gestures(NshMacSurface *s,NshHostView *subtree) {
     }
 }
 
+static BOOL accepts_pinch(NshScrollContainerView *c) {
+    return c && c->zoom.pinch && !c->policy.disabled && c->zoom.max > c->zoom.min;
+}
+
 // Nearest observer wins. A nearer (or same-view) native transform runs as
 // well, including scroll zoom. Preserve the targets across pointer movement.
 static BOOL trackpad_step(NshMacSurface *s,NshHostView *root,NshHostView *hit,NSPoint point,
@@ -129,8 +133,7 @@ static BOOL trackpad_step(NshMacSurface *s,NshHostView *root,NshHostView *hit,NS
             NshHostView *v=(NshHostView *)p;
             if (v.disabled || v.hidden) continue;
             const NshGestures *g=v.gestures.bytes;
-            const BOOL zoom=!rotate && v.scrollContainer && v.scrollContainer->zoom.pinch &&
-                !v.scrollContainer->policy.disabled && v.scrollContainer->zoom.max>v.scrollContainer->zoom.min;
+            const BOOL zoom=!rotate && accepts_pinch(v.scrollContainer);
             if (!t->target && (zoom || (g && (rotate ? (g->angle || (g->listeners&48)) : (g->scale || (g->listeners&12)))))) {
                 t->target=v.nodeId;
                 t->zoom=zoom;

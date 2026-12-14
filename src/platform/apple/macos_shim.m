@@ -864,7 +864,21 @@ void macos_input_options(NshMacSurface *s,uint32_t node,uint8_t flags,uint32_t s
     }
 }
 
+// Borrowed windows do not run NshWindow's pointer preflight. Resolve
+// the transform at the inline root, before any native zoom consumes it.
+- (void)rotateWithEvent:(NSEvent *)event {
+    NshMacSurface *s = self.surfacePtr;
+    if (s && s->embedded && s->gestureCount && !s->errorOverlay &&
+        self == s->root_view && self.window == event.window &&
+        route_trackpad(s,self,event)) return;
+    [super rotateWithEvent:event];
+}
+
 - (void)magnifyWithEvent:(NSEvent *)event {
+    NshMacSurface *s = self.surfacePtr;
+    if (s && s->embedded && s->gestureCount && !s->errorOverlay &&
+        (self == s->root_view || accepts_pinch(self.scrollContainer)) &&
+        s->root_view.window == event.window && route_trackpad(s,s->root_view,event)) return;
     NSPoint at = [self convertPoint:event.locationInWindow fromView:nil];
     BOOL ended = (event.phase & (NSEventPhaseEnded | NSEventPhaseCancelled)) != 0;
     if (!pinch_zoom(self,MAX(0.01,1+event.magnification),at,ended)) [super magnifyWithEvent:event];
