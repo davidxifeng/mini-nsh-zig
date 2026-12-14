@@ -10,7 +10,7 @@ import tempfile
 import time
 
 parser = argparse.ArgumentParser()
-parser.add_argument("--bin", type=Path, default=Path("zig-out/bin/mini-nsh-zig"))
+parser.add_argument("--bin", type=Path, default=Path("zig-out/bin/nz"))
 parser.add_argument("--root", type=Path, default=Path(os.environ.get("NSH_ROOT", "../native-shell")))
 parser.add_argument("--reference", help="optional installed nsh binary")
 parser.add_argument("--tsc", type=Path, help="use the same tsc for both CLIs")

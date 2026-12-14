@@ -39,7 +39,7 @@ pub fn run(init: std.process.Init, args: []const Str) !void {
     while (i < args.len) : (i += 1) {
         const arg = args[i];
         if (eq(u8, arg, "--help") or eq(u8, arg, "-h")) {
-            std.debug.print("mini-nsh-zig init [dir] [--name name] [--id com.example.app] [--template ts|zig]\n", .{});
+            std.debug.print("nz init [dir] [--name name] [--id com.example.app] [--template ts|zig]\n", .{});
             return;
         }
         if (!std.mem.startsWith(u8, arg, "-") and output == null) {

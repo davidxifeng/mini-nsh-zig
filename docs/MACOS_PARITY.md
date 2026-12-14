@@ -219,7 +219,7 @@ The editor still needs live input method verification, gutter decoration marks a
 
 ### Editor layout and fold timing
 
-Run `python3 scripts/bench_editor.py --baseline /path/to/previous/mini-nsh-zig` after `mise exec -- zig build -Doptimize=ReleaseFast`. The [fixture](../tests/compat/EditorLarge.tsx) has 10,241 logical lines, 4,096 nested ranges and no syntax highlighter. Each process folds twice, expands and jumps to the end. The probe checks visible rows, the last brace’s vertical position and the final selection. The suite also edits the unfolded document and checks that the next fold finds the new block.
+Run `python3 scripts/bench_editor.py --baseline /path/to/previous/nz` after `mise exec -- zig build -Doptimize=ReleaseFast`. The [fixture](../tests/compat/EditorLarge.tsx) has 10,241 logical lines, 4,096 nested ranges and no syntax highlighter. Each process folds twice, expands and jumps to the end. The probe checks visible rows, the last brace’s vertical position and the final selection. The suite also edits the unfolded document and checks that the next fold finds the new block.
 
 On this Apple Silicon Mac the median of seven alternating runs after warm-up gave the following results. The baseline is `0594e56`. Dispatch measures the press handler through its first asynchronous read. Mount measures the corresponding native update. Peak memory covers the entire process.
 
@@ -248,7 +248,7 @@ The [typesetter](../src/platform/apple/editor_layout.inc) batches complete, prin
 
 ### Markdown decoration refresh
 
-Run `python3 scripts/bench_editor.py --mymd ../mymd --baseline /path/to/previous/mini-nsh-zig`. The [Markdown fixture](../tests/native/EditorMarkdown.tsx) uses mymd’s original decoration and palette modules on 350 generated entries. It separates typing from the deferred refresh. The app probes check the styled characters and the number of reapplied ranges in source and detached bytecode.
+Run `python3 scripts/bench_editor.py --mymd ../mymd --baseline /path/to/previous/nz`. The [Markdown fixture](../tests/native/EditorMarkdown.tsx) uses mymd’s original decoration and palette modules on 350 generated entries. It separates typing from the deferred refresh. The app probes check the styled characters and the number of reapplied ranges in source and detached bytecode.
 
 On this Mac, seven alternating ReleaseFast runs compared `1e5527f` with native span reuse. Changing a heading reapplied one of 3,150 ranges. Median native refresh time went from 89.589 to 5.688 ms. Removing the heading reapplied zero ranges, clearing the old style in 5.486 ms compared with 89.633 ms. Provider dispatch still took about 7 ms. A full palette change still required 80.433 ms of native work. The [incremental fixture](../tests/compat/EditorDecorations.tsx) checks multiple edits before a refresh, Unicode shifts, style changes, overlap and undo. Overlapping runs, inline labels and diagnostics take the full update path.
 
@@ -319,7 +319,7 @@ The [compatibility suite](../scripts/compat.sh) covers local key bindings, clipb
 ```sh
 plugin=$(python3 scripts/build_native.py ../mymd)
 python3 scripts/native_apps.py "$plugin"
-zig-out/bin/mini-nsh-zig --native "$plugin" --check-imports ../mymd/App.tsx
+zig-out/bin/nz --native "$plugin" --check-imports ../mymd/App.tsx
 ```
 
 The search probe fills a real `nsh/base` input to drive debounced search. The import check also runs independently of application startup.
@@ -327,7 +327,7 @@ The search probe fills a real `nsh/base` input to drive debounced search. The im
 Sakura imports LivLiv's stage and views from a sibling checkout. Use the libraries built in the [extension probe](../README.md#native-macos-extensions) and grant the exact package root. The import check walks the graph without launching the application.
 
 ```sh
-zig-out/bin/mini-nsh-zig --native "$bridge" --native "$sakura" --native "$livliv" \
+zig-out/bin/nz --native "$bridge" --native "$sakura" --native "$livliv" \
   --dependency-root ../livliv-nsh/ext/livliv-nsh-native --check-imports ../sakura/App.tsx
 ```
 
@@ -338,13 +338,13 @@ With the four previously built native adapters and the Sakura Zig library, run t
 ```sh
 mise exec -- zig build -Doptimize=ReleaseFast
 apps=zig-out/apps
-mise exec -- zig-out/bin/mini-nsh-zig package ../sakura/App.tsx -o "$apps/Sakura.app" \
+mise exec -- zig-out/bin/nz package ../sakura/App.tsx -o "$apps/Sakura.app" \
   --native "$bridge" --native "$sakura" --native "$livliv" \
   --dependency-root ../livliv-nsh/ext/livliv-nsh-native \
   --zig-lib "${SAKURA_LIBRARY:-../sakura/native-zig/zig-out/lib/libsakura_native.dylib}" \
   --microphone 'Sakura uses the microphone for voice conversations.'
-mise exec -- zig-out/bin/mini-nsh-zig package ../livliv-nsh/App.tsx -o "$apps/LivLiv Studio.app" --native "$livliv"
-mise exec -- zig-out/bin/mini-nsh-zig package ../mymd/App.tsx -o "$apps/StoatMD.app" --native "$plugin" \
+mise exec -- zig-out/bin/nz package ../livliv-nsh/App.tsx -o "$apps/LivLiv Studio.app" --native "$livliv"
+mise exec -- zig-out/bin/nz package ../mymd/App.tsx -o "$apps/StoatMD.app" --native "$plugin" \
   --app-window '{"module":"stoatmd/native","name":"SettingsWindow","channel":"settings","flag":"settingsWindow"}'
 mise exec -- python3 scripts/test_bundles.py "$apps" --avatar-model ../livliv-nsh/assets/p01.livliv \
   --vrm-model ../livliv-nsh/assets/vrm/sendagaya_shino.vrm

@@ -10,7 +10,7 @@ import subprocess
 
 root = Path(__file__).resolve().parents[1]
 parser = argparse.ArgumentParser()
-parser.add_argument("--bin", type=Path, default=root / "zig-out/bin/mini-nsh-zig")
+parser.add_argument("--bin", type=Path, default=root / "zig-out/bin/nz")
 parser.add_argument("--baseline", type=Path)
 parser.add_argument("--rich", action="store_true", help="measure 512 edits in a 256-paragraph rich document")
 parser.add_argument("--mymd", type=Path, help="measure decorated Markdown with the original mymd provider")

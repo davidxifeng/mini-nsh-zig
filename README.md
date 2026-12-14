@@ -8,7 +8,7 @@ Follow the [build prerequisites](#run-on-macos), then try a TSX app backed by a 
 
 ```sh
 mise exec -- zig build -Doptimize=ReleaseFast
-app="$PWD/zig-out/bin/mini-nsh-zig"
+app="$PWD/zig-out/bin/nz"
 work=$(mktemp -d)
 mise exec -- "$app" init "$work/Counter" --template zig
 mise exec -- "$app" check "$work/Counter"
@@ -32,7 +32,7 @@ The examples use `mise exec --` so local Zig cache routing also applies to child
 cargo fetch --manifest-path vendor/taffy_ffi/Cargo.toml
 mise exec -- zig build
 mise exec -- zig build run
-./zig-out/bin/mini-nsh-zig --tsx examples/Counter.tsx --watch
+./zig-out/bin/nz --tsx examples/Counter.tsx --watch
 ```
 
 [Counter](examples/Counter.tsx) imports a [heading component](examples/counter/Heading.tsx) and [theme](examples/counter/theme.ts). Edit the heading while the app runs. The watcher rebuilds the project, then replaces the reactive tree in the same window. Local state resets on successful reload. Failed updates keep the previous UI and its live state.
@@ -40,12 +40,12 @@ mise exec -- zig build run
 Other examples include [Tasks](examples/Tasks.tsx) for keyed rows and input, [Showcase](examples/Showcase.tsx) for a 10,000-row list, images and overlays, and [counter.js](examples/counter.js) for direct JS bindings.
 
 ```sh
-./zig-out/bin/mini-nsh-zig --tsx examples/Tasks.tsx
-./zig-out/bin/mini-nsh-zig --tsx examples/Showcase.tsx
-./zig-out/bin/mini-nsh-zig --js examples/counter.js
-./zig-out/bin/mini-nsh-zig --tsx examples/Counter.tsx --dump-js
-./zig-out/bin/mini-nsh-zig --compile examples/Counter.tsx -o zig-out/counter.nshbc
-./zig-out/bin/mini-nsh-zig --bytecode zig-out/counter.nshbc
+./zig-out/bin/nz --tsx examples/Tasks.tsx
+./zig-out/bin/nz --tsx examples/Showcase.tsx
+./zig-out/bin/nz --js examples/counter.js
+./zig-out/bin/nz --tsx examples/Counter.tsx --dump-js
+./zig-out/bin/nz --compile examples/Counter.tsx -o zig-out/counter.nshbc
+./zig-out/bin/nz --bytecode zig-out/counter.nshbc
 ```
 
 ## Modules and packaging
@@ -83,7 +83,7 @@ The runtime resolves resources from its executable path. The Python packager's d
 
 ## Project types
 
-Run `mini-nsh-zig types <directory>` in a new or existing TypeScript app to prepare editor support offline. `init`, `dev` and `check` also prepare editor files. For projects with `zig` extensions, `init --template zig`, `types`, `dev` and `check` derive `.nsh/types/nsh/native.d.ts` from the registered modules. Only `check` starts the type checker.
+Run `nz types <directory>` in a new or existing TypeScript app to prepare editor support offline. `init`, `dev` and `check` also prepare editor files. For projects with `zig` extensions, `init --template zig`, `types`, `dev` and `check` derive `.nsh/types/nsh/native.d.ts` from the registered modules. Only `check` starts the type checker.
 
 - `.nsh/types/nsh/` contains the public module, JSX runtime types and native globals. Native refs expose a read-only node ID and asynchronous layout measurement.
 - `.nsh/tsconfig.json` maps the modules, selects strict JSX inference and excludes ambient DOM and Node libraries. Add `.nsh/` to the app's ignore file. Generated files are replaced atomically only when their contents change.
@@ -104,8 +104,8 @@ The [Zig API table](src/js/api.zig) feeds the QuickJS module registration on bot
 mise exec -- zig build types
 mise exec -- zig build check-types
 mise exec -- zig build
-./zig-out/bin/mini-nsh-zig check examples
-./zig-out/bin/mini-nsh-zig check tests/compat --format json -- --skipLibCheck false
+./zig-out/bin/nz check examples
+./zig-out/bin/nz check tests/compat --format json -- --skipLibCheck false
 ```
 
 `check [entry|directory]` runs `tsc -p . --noEmit` in the project without opening a window. It caches the incremental graph in `.nsh/tsc.tsbuildinfo` by default. The macOS CLI downloads TypeScript 7.0.2 for arm64 or x64 on first use via system curl, verifies the pinned SHA-512 before extraction and caches it under `~/Library/Caches/mini-nsh-zig` (or `$MINI_NSH_CACHE/.mini-nsh-zig` with a custom cache root). For an offline compiler use `--tsc /path/to/tsc` or `NSH_TSC`. Arguments following `--` go to tsc.
@@ -154,14 +154,14 @@ Use `await node.measure()` to get parent-relative `bounds.origin`, `bounds.size`
 
 ## Check runtime imports
 
-Use `zig-out/bin/mini-nsh-zig --check-imports path/to/App.tsx` with the same `--native` arguments as a normal build. This loads trusted extension descriptors, lowers TSX and walks static imports. It skips app evaluation, bytecode serialization and window creation. After module discovery succeeds, it reports missing, ambiguous and circular named bindings across the graph, including re-exports. An unresolved module stops discovery. Namespace property lookups, dynamic imports and app behavior still require runtime tests. The [QuickJS wrapper](src/js/quickjs_engine.c) uses the vendored version's internal resolver to keep these checks consistent with runtime linking.
+Use `zig-out/bin/nz --check-imports path/to/App.tsx` with the same `--native` arguments as a normal build. This loads trusted extension descriptors, lowers TSX and walks static imports. It skips app evaluation, bytecode serialization and window creation. After module discovery succeeds, it reports missing, ambiguous and circular named bindings across the graph, including re-exports. An unresolved module stops discovery. Namespace property lookups, dynamic imports and app behavior still require runtime tests. The [QuickJS wrapper](src/js/quickjs_engine.c) uses the vendored version's internal resolver to keep these checks consistent with runtime linking.
 
 ## macOS host messages
 
 To run mymd interactively with its original main and settings entry points, use the path printed by `scripts/build_native.py` for the trusted extension.
 
 ```sh
-zig-out/bin/mini-nsh-zig --native "$MYMD_PLUGIN" --tsx ../mymd/App.tsx \
+zig-out/bin/nz --native "$MYMD_PLUGIN" --tsx ../mymd/App.tsx \
   --app-window '{"module":"stoatmd/native","name":"SettingsWindow","channel":"settings","flag":"settingsWindow"}'
 ```
 
@@ -304,7 +304,7 @@ Build a trusted NSH 0.8 or 0.9 application crate exporting `__nsh_native_module`
 ```sh
 plugin=$(python3 scripts/build_native.py ../mymd)
 python3 scripts/native_apps.py "$plugin"
-zig-out/bin/mini-nsh-zig --native "$plugin" --compile ../mymd/App.tsx -o .cache/mymd.nshbc
+zig-out/bin/nz --native "$plugin" --compile ../mymd/App.tsx -o .cache/mymd.nshbc
 ```
 
 Pass the same `--native <path>` when loading the archive or source. Repeat for distinct specifiers. Building or loading extensions executes native code with host privileges. Only use trusted crates. Archives contain no plugin path or executable library. The host keeps loaded images mapped for the life of the process. Each VM owns its own instances and shares module identity between static imports and `nativeModule(name)`.
@@ -579,7 +579,7 @@ Use `bg-panel`, `text-foreground`, `border-primary/50` and `rounded-(--radius)` 
 
 ```sh
 mise exec -- zig build run -- --headless --tsx examples/Counter.tsx --expect-text "Count: 0" --press "Increment (+1)" --expect-text "Count: 1"
-./zig-out/bin/mini-nsh-zig --tsx examples/Showcase.tsx --press "Open Overlay" --screenshot zig-out/overlay.png
+./zig-out/bin/nz --tsx examples/Showcase.tsx --press "Open Overlay" --screenshot zig-out/overlay.png
 ```
 
 - `--headless` mounts and steps the core synchronously with CoreText and no AppKit window. `--press` and `--expect-text` imply test mode and run in order. Text matches the mounted tree exactly. For dynamic values such as errors containing temporary paths, `--expect-text-contains` matches a nonempty substring within a single mounted text node using the same visibility checks. Press dispatches directly to the closest enabled handler. Missing or ambiguous targets and uncaught callback errors (including unhandled promise rejections at the end of the job queue) fail the command. These checks do not simulate pointer hit testing or keyboard focus.
@@ -630,9 +630,9 @@ Add `--fps` or set `NSH_FPS=1` to start the macOS performance monitor. Use `NSH_
 Add `--trace` to a run for per-commit timings and work counts on stderr. Use a test flag for focus-safe runs.
 
 ```sh
-./zig-out/bin/mini-nsh-zig --headless --trace --tsx examples/Counter.tsx --press "Increment (+1)"
-./zig-out/bin/mini-nsh-zig --smoke-test --trace --tsx examples/Showcase.tsx
-./zig-out/bin/mini-nsh-zig --bench examples/Showcase.tsx --trace
+./zig-out/bin/nz --headless --trace --tsx examples/Counter.tsx --press "Increment (+1)"
+./zig-out/bin/nz --smoke-test --trace --tsx examples/Showcase.tsx
+./zig-out/bin/nz --bench examples/Showcase.tsx --trace
 ```
 
 - `build` covers source compilation or bytecode reading. `dispatch_us` covers evaluation on startup and reload, or event handling and reactive work on later turns.
@@ -662,7 +662,7 @@ For direct CLI probes, `--expect-frame "id x y width height"` checks parent-rela
 mise exec -- zig build test --summary all
 mise exec -- zig build smoke
 tsc -p examples
-./zig-out/bin/mini-nsh-zig --bench examples/Showcase.tsx
+./zig-out/bin/nz --bench examples/Showcase.tsx
 mise exec -- scripts/ci.sh
 ```
 

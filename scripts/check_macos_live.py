@@ -11,7 +11,7 @@ import time
 
 root = Path(__file__).resolve().parents[1]
 source = root / "tests/macos/interaction"
-cli = root / "zig-out/bin/mini-nsh-zig"
+cli = root / "zig-out/bin/nz"
 
 
 def foreground_pid():

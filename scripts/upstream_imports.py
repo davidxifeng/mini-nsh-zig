@@ -18,7 +18,7 @@ repo = Path(__file__).resolve().parents[1]
 domains = ("macos", "desktop", "base", "core", "events", "layout", "modules", "paint", "props")
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--root", type=Path, default=repo.parent / "native-shell")
-parser.add_argument("--bin", type=Path, default=repo / "zig-out/bin/mini-nsh-zig")
+parser.add_argument("--bin", type=Path, default=repo / "zig-out/bin/nz")
 parser.add_argument("--json", type=Path)
 parser.add_argument("--markdown", type=Path)
 args = parser.parse_args()

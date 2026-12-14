@@ -27,7 +27,7 @@ with tempfile.TemporaryDirectory() as folder:
     }))
     library = contents / "Frameworks/libmini_nsh.dylib"
     shutil.copy(prefix / "lib" / library.name, library)
-    run(prefix / "bin/mini-nsh-zig", "--compile", repo / "examples/Counter.tsx",
+    run(prefix / "bin/nz", "--compile", repo / "examples/Counter.tsx",
         "-o", contents / "Resources/Counter.nshbc")
     run("xcrun", "clang", "-fobjc-arc", "-fblocks", "-mmacosx-version-min=14.0", "-framework", "AppKit",
         "-I", prefix / "include", repo / "tests/macos/embed/Counter.m", "-L", prefix / "lib", "-lmini_nsh",

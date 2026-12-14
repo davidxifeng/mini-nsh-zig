@@ -13,7 +13,7 @@ import time
 root = Path(__file__).resolve().parents[1]
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--baseline", required=True, type=Path)
-parser.add_argument("--bin", type=Path, default=root / "zig-out/bin/mini-nsh-zig")
+parser.add_argument("--bin", type=Path, default=root / "zig-out/bin/nz")
 parser.add_argument("--runs", type=int, default=9, help="pairs after one warmup per binary")
 args = parser.parse_args()
 if args.runs < 1:

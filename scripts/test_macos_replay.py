@@ -13,7 +13,7 @@ from macos_replay import LINKED, LOADERS, REPO, invoke, viewport
 
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--root", type=Path, default=REPO.parent / "native-shell")
-parser.add_argument("--bin", type=Path, default=REPO / "zig-out/bin/mini-nsh-zig")
+parser.add_argument("--bin", type=Path, default=REPO / "zig-out/bin/nz")
 parser.add_argument("--report", type=Path, required=True, help="fresh full replay JSON")
 parser.add_argument("--gallery", type=Path, required=True)
 args = parser.parse_args()

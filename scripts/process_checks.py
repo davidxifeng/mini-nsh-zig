@@ -6,7 +6,7 @@ import sys
 from tempfile import TemporaryDirectory
 
 root = Path(__file__).resolve().parents[1]
-app = Path(os.environ.get("MINI_NSH_BIN", root / "zig-out/bin/mini-nsh-zig")).resolve()
+app = Path(os.environ.get("MINI_NSH_BIN", root / "zig-out/bin/nz")).resolve()
 fixture = root / "tests/compat/Process/App.tsx"
 commands = ("printf", "nsh-test-echo", "/bin/cat", "/bin/sleep", "/bin/echo", "/usr/bin/false",
             "/usr/bin/env", "/bin/pwd", "/nonexistent/nsh-fixture", "/usr/bin/head")

@@ -10,7 +10,7 @@ from PIL import Image
 repo = Path(__file__).resolve().parents[1]
 parser = argparse.ArgumentParser()
 parser.add_argument("plugin", type=Path)
-parser.add_argument("--bin", type=Path, default=repo / "zig-out/bin/mini-nsh-zig")
+parser.add_argument("--bin", type=Path, default=repo / "zig-out/bin/nz")
 parser.add_argument("--studio", type=Path, help="also check the real LivLiv Studio project")
 parser.add_argument("--output", type=Path, help="retain Studio screenshots here")
 args = parser.parse_args()

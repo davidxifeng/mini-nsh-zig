@@ -53,7 +53,7 @@ def exercise(binary, env, tmp):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--bin", type=Path, default=repo / "zig-out/bin/mini-nsh-zig")
+    parser.add_argument("--bin", type=Path, default=repo / "zig-out/bin/nz")
     parser.add_argument("--tsan", action="store_true", help="check a -Dtsan binary instead of injecting Xcode's checker")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory() as home:

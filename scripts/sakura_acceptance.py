@@ -466,7 +466,7 @@ def main():
     parser.add_argument("library", type=Path)
     parser.add_argument("--sakura", type=Path, default=REPO.parent / "sakura")
     parser.add_argument("--livliv", type=Path, default=REPO.parent / "livliv-nsh")
-    parser.add_argument("--bin", type=Path, default=REPO / "zig-out/bin/mini-nsh-zig")
+    parser.add_argument("--bin", type=Path, default=REPO / "zig-out/bin/nz")
     selection = parser.add_mutually_exclusive_group()
     selection.add_argument("--case", choices=[f.__name__ for f in CHECKS])
     selection.add_argument("--framework", action="store_true", help="omit the interrupted-turn product gate")

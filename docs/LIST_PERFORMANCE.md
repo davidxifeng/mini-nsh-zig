@@ -27,7 +27,7 @@ The upstream `core-list-anchor` case checks that a plain list at offset zero sho
 Interactive Apple backends request one display callback at a time. A jump binds visible rows first. Smaller scrolls may also bind up to two rows ahead. Background filling shares a four-row budget across lists per frame, prioritizing the scroll direction. Explicit initial positions and anchor corrections settle with the full buffer. The trace field `deferred_rows` reports the remaining work. The [paced fixture](../tests/compat/ListPaced.tsx) has three visible rows and six spare rows per side. Its first commit binds three rows and defers six. Jumping to offset 800 binds three and defers twelve. The next simulated frame binds four and leaves eight.
 
 ```sh
-./zig-out/bin/mini-nsh-zig --headless --trace --tsx tests/compat/ListPaced.tsx --next-frame --scroll-id "feed 800" --next-frame
+./zig-out/bin/nz --headless --trace --tsx tests/compat/ListPaced.tsx --next-frame --scroll-id "feed 800" --next-frame
 ```
 
 The paired benchmark below keeps immediate overscan for consistent workloads across revisions. It does not exercise display scheduling.
@@ -42,7 +42,7 @@ Save a ReleaseFast CLI from the baseline checkout, then run these commands in th
 
 ```sh
 zig build -Doptimize=ReleaseFast
-python3 scripts/tsx/lists.py /path/to/previous/mini-nsh-zig
+python3 scripts/tsx/lists.py /path/to/previous/nz
 NSH_ROOT=../native-shell ./scripts/compat.sh
 ```
 

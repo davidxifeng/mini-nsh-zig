@@ -12,7 +12,7 @@ from test_bundles import exercise_desktop
 repo = Path(__file__).resolve().parents[1]
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("plugins", type=Path, nargs="+")
-parser.add_argument("--bin", type=Path, default=repo / "zig-out/bin/mini-nsh-zig")
+parser.add_argument("--bin", type=Path, default=repo / "zig-out/bin/nz")
 parser.add_argument("--sakura", type=Path, default=repo.parent / "sakura")
 parser.add_argument("--studio", type=Path, default=repo.parent / "livliv-nsh")
 args = parser.parse_args()

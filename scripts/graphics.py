@@ -10,7 +10,7 @@ from PIL import Image, ImageCms
 
 repo = Path(__file__).resolve().parents[1]
 parser = argparse.ArgumentParser()
-parser.add_argument("--bin", type=Path, default=repo / "zig-out/bin/mini-nsh-zig")
+parser.add_argument("--bin", type=Path, default=repo / "zig-out/bin/nz")
 parser.add_argument("--sakura", type=Path)
 parser.add_argument("--gpu", type=Path, help="also check Sakura with a trusted GPU provider")
 args = parser.parse_args()

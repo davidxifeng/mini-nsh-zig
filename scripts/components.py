@@ -10,7 +10,7 @@ import tempfile
 from test_bundles import relocate
 
 repo = Path(__file__).resolve().parents[1]
-app = repo / "zig-out/bin/mini-nsh-zig"
+app = repo / "zig-out/bin/nz"
 fixture = repo / "tests/native/components"
 queries = [
     "--expect-native-props", 'badge {"name":"app.badge","props":{"level":2,"title":"桜","meta":{"active":true}}}',

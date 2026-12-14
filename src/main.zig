@@ -163,6 +163,9 @@ fn startHost(init: std.process.Init) !void {
     if (bundle != null and args.len > 1 and !std.mem.eql(u8, args[1], "--headless") and
         !(args.len == 2 and std.mem.startsWith(u8, args[1], "-psn_"))) return error.InvalidBundleArguments;
 
+    if (args.len == 2 and (std.mem.eql(u8, args[1], "--version") or std.mem.eql(u8, args[1], "-V")))
+        return std.Io.File.stdout().writeStreamingAll(init.io, "nz " ++ @import("cli_options").version ++ "\n");
+
     if (args.len > 1 and (std.mem.eql(u8, args[1], "build") or std.mem.eql(u8, args[1], "package")))
         return @import("cli/build.zig").run(init, args[2..], std.mem.eql(u8, args[1], "package"));
     if (args.len > 1 and std.mem.eql(u8, args[1], "init")) return @import("cli/init.zig").run(init, args[2..]);

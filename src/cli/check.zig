@@ -82,7 +82,7 @@ const Report = struct {
     }
 };
 
-const usage = "mini-nsh-zig check [entry|directory] [--dependency-root dir] [--tsc path] [--format human|json] [-- tsc-options...]";
+const usage = "nz check [entry|directory] [--dependency-root dir] [--tsc path] [--format human|json] [-- tsc-options...]";
 
 pub fn run(init: std.process.Init, args: []const Str, comptime mode: enum { check, types }) !u8 {
     var roots: std.ArrayList(Str) = .empty;
@@ -94,7 +94,7 @@ pub fn run(init: std.process.Init, args: []const Str, comptime mode: enum { chec
     while (i < args.len) : (i += 1) {
         const arg = args[i];
         if (mem.eql(u8, arg, "--help") or mem.eql(u8, arg, "-h")) {
-            std.debug.print("{s}\n", .{if (mode == .types) "mini-nsh-zig types [directory] [--dependency-root dir]" else usage});
+            std.debug.print("{s}\n", .{if (mode == .types) "nz types [directory] [--dependency-root dir]" else usage});
             return 0;
         } else if (mode == .check and mem.eql(u8, arg, "--")) {
             extra = args[i + 1 ..];

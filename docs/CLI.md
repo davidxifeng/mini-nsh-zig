@@ -4,7 +4,7 @@ Build once from the repository root with Zig 0.17.1. The executable contains the
 
 ```sh
 mise exec -- zig build -Doptimize=ReleaseFast
-app="$PWD/zig-out/bin/mini-nsh-zig"
+app="$PWD/zig-out/bin/nz"
 work=$(mktemp -d)
 mise exec -- "$app" init "$work/Counter" --name Counter --template zig
 mise exec -- "$app" check "$work/Counter"

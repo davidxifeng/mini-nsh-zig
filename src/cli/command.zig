@@ -9,7 +9,8 @@ pub fn help(arg: Str) bool {
 
 pub fn usage() void {
     std.debug.print(
-        \\mini-nsh-zig <command> [entry or directory] [options]
+        \\nz <command> [entry or directory] [options]
+        \\  -V, --version  Print the installed CLI version
         \\  init    Create a TSX project without replacing existing files
         \\  dev     Run with live source reload and error recovery
         \\  run     Launch a project, source file or .nshbc archive

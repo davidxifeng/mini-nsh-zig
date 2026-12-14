@@ -35,7 +35,7 @@ with tempfile.TemporaryDirectory() as tmp:
                     "-I", prefix / "include", fixture / "Host.m", "-L", home, "-lmini_nsh",
                     "-o", home / "host"], check=True)
     for name in ("App", "Broken"):
-        subprocess.run([repo / "zig-out/bin/mini-nsh-zig", "--compile", fixture / f"{name}.tsx",
+        subprocess.run([repo / "zig-out/bin/nz", "--compile", fixture / f"{name}.tsx",
                         "-o", home / f"{name}.nshbc"], check=True)
     samples = []
     for index in range(args.runs):

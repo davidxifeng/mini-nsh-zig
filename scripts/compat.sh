@@ -3,7 +3,7 @@
 # The CLI is always in headless mode for UI steps, including negative checks.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-app=${MINI_NSH_BIN:-./zig-out/bin/mini-nsh-zig}
+app=${MINI_NSH_BIN:-./zig-out/bin/nz}
 mkdir -p .cache
 tmp=$(mktemp -d .cache/compat.XXXXXX)
 trap 'rm -rf "$tmp"' EXIT

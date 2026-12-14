@@ -10,7 +10,7 @@ repo = Path(__file__).resolve().parents[1]
 parser = argparse.ArgumentParser()
 parser.add_argument("plugins", type=Path, nargs=3)
 parser.add_argument("library", type=Path, help="Sakura's native-zig dylib")
-parser.add_argument("--bin", type=Path, default=repo / "zig-out/bin/mini-nsh-zig")
+parser.add_argument("--bin", type=Path, default=repo / "zig-out/bin/nz")
 args = parser.parse_args()
 app = [args.bin.resolve()]
 

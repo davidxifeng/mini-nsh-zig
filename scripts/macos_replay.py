@@ -417,7 +417,7 @@ def compare(before, after):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=Path, default=REPO.parent / "native-shell")
-    parser.add_argument("--bin", type=Path, default=REPO / "zig-out/bin/mini-nsh-zig")
+    parser.add_argument("--bin", type=Path, default=REPO / "zig-out/bin/nz")
     select = parser.add_mutually_exclusive_group()
     select.add_argument("--case", metavar="DOMAIN/NAME")
     select.add_argument("--suite", choices=("pilot", "linked", "all"), default="all")

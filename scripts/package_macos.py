@@ -135,7 +135,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("entry", type=Path, help="TSX entry next to nsh.json")
     parser.add_argument("-o", "--output", type=Path, required=True)
-    parser.add_argument("--bin", type=Path, default=Path(__file__).resolve().parents[1] / "zig-out/bin/mini-nsh-zig")
+    parser.add_argument("--bin", type=Path, default=Path(__file__).resolve().parents[1] / "zig-out/bin/nz")
     parser.add_argument("--identifier", help="defaults to the project id with .mini-nsh-dev appended")
     parser.add_argument("--native", action="append", default=[], type=Path)
     parser.add_argument("--dependency-root", action="append", default=[], type=Path)

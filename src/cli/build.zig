@@ -23,10 +23,10 @@ pub fn run(init: std.process.Init, args: []const [:0]const u8, package: bool) !v
         const arg = args[i];
         if (@import("command.zig").help(arg)) {
             if (package) {
-                std.debug.print("mini-nsh-zig package [entry|directory] [--target macos] [-o directory|path.app] [--id id] [--name name] [--app-version version] [--build number] [--sign identity] [--native dylib] [--dependency-root dir] [--app-window json] [--microphone text] [--zig-lib dylib]\n", .{});
+                std.debug.print("nz package [entry|directory] [--target macos] [-o directory|path.app] [--id id] [--name name] [--app-version version] [--build number] [--sign identity] [--native dylib] [--dependency-root dir] [--app-window json] [--microphone text] [--zig-lib dylib]\n", .{});
                 return;
             }
-            std.debug.print("mini-nsh-zig build [entry|directory] [-o directory|file.nshbc] [--release] [--target macos] [--native dylib] [--dependency-root directory] [--trace]\n", .{});
+            std.debug.print("nz build [entry|directory] [-o directory|file.nshbc] [--release] [--target macos] [--native dylib] [--dependency-root directory] [--trace]\n", .{});
             return;
         }
         if (eq(u8, arg, "--release")) {

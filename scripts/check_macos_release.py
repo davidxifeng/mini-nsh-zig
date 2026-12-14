@@ -50,7 +50,7 @@ def build(root):
     subprocess.run(["zig", "build", "install", "embed", "-Doptimize=ReleaseFast", "-Dskip-cargo=true",
                     "-j4", "--summary", "all"], cwd=root, env=env, check=True)
     out = root / "zig-out"
-    cli = out / "bin/mini-nsh-zig"
+    cli = out / "bin/nz"
     lib = out / "lib/libmini_nsh.dylib"
     for path in (cli, lib):
         commands = subprocess.check_output(["xcrun", "vtool", "-show-build", path], text=True)

@@ -9,7 +9,7 @@ Use the [macOS prerequisites](../README.md#run-on-macos). Build the CLI and the 
 ```sh
 mise exec -- zig build -Doptimize=ReleaseFast
 mise exec -- zig build embed -Doptimize=ReleaseFast
-mise exec -- zig-out/bin/mini-nsh-zig --compile examples/Counter.tsx -o zig-out/Counter.nshbc
+mise exec -- zig-out/bin/nz --compile examples/Counter.tsx -o zig-out/Counter.nshbc
 ```
 
 Add `zig-out/include` to the host's header search path and `zig-out/lib` to its library search path. Link AppKit and `-lmini_nsh`. Copy `libmini_nsh.dylib` to `Contents/Frameworks`, set the executable's runpath to `@executable_path/../Frameworks` and put `Counter.nshbc` in `Contents/Resources`. Sign the nested library before signing the application. The default library targets macOS 14 on the build machine's architecture.

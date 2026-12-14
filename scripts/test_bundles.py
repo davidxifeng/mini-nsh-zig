@@ -191,7 +191,7 @@ def fixture():
         root = Path(tmp).resolve()
         project = root / "interaction"
         shutil.copytree(repo / "tests/macos/interaction", project, ignore=shutil.ignore_patterns(".nsh"))
-        cli = Path(os.environ.get("MINI_NSH_BIN", repo / "zig-out/bin/mini-nsh-zig")).resolve()
+        cli = Path(os.environ.get("MINI_NSH_BIN", repo / "zig-out/bin/nz")).resolve()
         bundle = root / "Interaction.app"
         subprocess.run([cli, "package", project, "-o", bundle], check=True, timeout=60)
         shutil.rmtree(project)

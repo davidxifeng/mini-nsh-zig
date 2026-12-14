@@ -7,7 +7,7 @@ import subprocess
 import tempfile
 
 repo = Path(__file__).resolve().parents[1]
-binary = repo / "zig-out/bin/mini-nsh-zig"
+binary = repo / "zig-out/bin/nz"
 with socket.socket() as server, tempfile.TemporaryDirectory() as tmp:
     server.bind(("127.0.0.1", 0))
     server.listen()

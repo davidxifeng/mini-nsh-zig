@@ -10,7 +10,7 @@ root = Path(__file__).resolve().parents[2]
 parser = argparse.ArgumentParser()
 parser.add_argument("baseline", type=Path)
 args = parser.parse_args()
-bins = {"baseline": args.baseline.resolve(), "current": root / "zig-out/bin/mini-nsh-zig"}
+bins = {"baseline": args.baseline.resolve(), "current": root / "zig-out/bin/nz"}
 with tempfile.TemporaryDirectory(dir=root / ".cache") as tmp:
     source = Path(tmp) / "Forward.tsx"
     source.write_text("""

@@ -8,7 +8,7 @@ from shared_replay import desktop_actions, inventory, run
 
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--root", type=Path, default=REPO.parent / "native-shell")
-parser.add_argument("--bin", type=Path, default=REPO / "zig-out/bin/mini-nsh-zig")
+parser.add_argument("--bin", type=Path, default=REPO / "zig-out/bin/nz")
 args = parser.parse_args()
 root = args.root.resolve() / "tests/compat/cases"
 suites, index = inventory(root)

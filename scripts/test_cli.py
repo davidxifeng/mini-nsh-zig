@@ -8,7 +8,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 
-bin = Path(os.environ.get("MINI_NSH_BIN", "zig-out/bin/mini-nsh-zig")).resolve()
+bin = Path(os.environ.get("MINI_NSH_BIN", "zig-out/bin/nz")).resolve()
 
 
 def minimum(path):
@@ -24,6 +24,15 @@ def cli(*args, cwd=None, fail=False, env=None):
 
 with tempfile.TemporaryDirectory() as tmp:
     base = Path(tmp).resolve()
+    version = re.search(r'\.version = "([^"]+)"', (Path(__file__).resolve().parents[1] / "build.zig.zon").read_text())[1]
+    for flag in ("--version", "-V"):
+        result = cli(flag, cwd=base)
+        assert result.stdout == f"nz {version}\n" and not result.stderr
+    for cmd in ("", "init", "dev", "run", "check", "types", "build", "package"):
+        help_text = cli(*([cmd] if cmd else []), "--help", cwd=base).stderr
+        assert help_text.startswith("nz ") and "mini-nsh-zig" not in help_text, help_text
+    assert not list(base.iterdir())
+
     root = base / "Project 桜"
     cli("init", root, "--name", "Hello 桜")
     config = root / "nsh.json"

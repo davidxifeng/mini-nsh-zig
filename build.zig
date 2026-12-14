@@ -238,6 +238,9 @@ pub fn build(b: *std.Build) void {
         .link_libc = true,
     });
     exe_mod.addImport("mini_nsh", core_mod);
+    const cli_options = b.addOptions();
+    cli_options.addOption([]const u8, "version", manifest.version);
+    exe_mod.addOptions("cli_options", cli_options);
     linkMacosPlatform(exe_mod, apple_shims_lib);
 
     const embed_mod = b.createModule(.{
@@ -274,7 +277,7 @@ pub fn build(b: *std.Build) void {
     }
 
     const exe = b.addExecutable(.{
-        .name = "mini-nsh-zig",
+        .name = "nz",
         .root_module = exe_mod,
     });
     if (!skip_cargo) {
@@ -285,9 +288,9 @@ pub fn build(b: *std.Build) void {
         // Zig suppresses DWARF but retains Mach-O local symbols. Strip a copy
         // for distribution, leaving the linker output and public exports intact.
         const strip = b.addSystemCommand(&.{ "xcrun", "strip", "-x", "-o" });
-        const stripped = strip.addOutputFileArg("mini-nsh-zig");
+        const stripped = strip.addOutputFileArg("nz");
         strip.addFileArg(exe.getEmittedBin());
-        b.getInstallStep().dependOn(&b.addInstallBinFile(stripped, "mini-nsh-zig").step);
+        b.getInstallStep().dependOn(&b.addInstallBinFile(stripped, "nz").step);
     } else {
         b.installArtifact(exe);
     }

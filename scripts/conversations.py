@@ -15,7 +15,7 @@ parser = argparse.ArgumentParser()
 parser.add_argument("bridge", type=Path)
 parser.add_argument("library", type=Path)
 parser.add_argument("--sakura", type=Path, default=repo.parent / "sakura")
-parser.add_argument("--bin", type=Path, default=repo / "zig-out/bin/mini-nsh-zig")
+parser.add_argument("--bin", type=Path, default=repo / "zig-out/bin/nz")
 parser.add_argument("--desktop", nargs=2, type=Path, metavar=("SAKURA_NATIVE", "LIVLIV_NATIVE"),
                     help="also run Sakura App.tsx and its archived entry against the saved chat")
 parser.add_argument("--livliv", type=Path, default=repo.parent / "livliv-nsh")

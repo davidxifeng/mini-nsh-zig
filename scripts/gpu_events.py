@@ -8,7 +8,7 @@ import tempfile
 repo = Path(__file__).resolve().parents[1]
 parser = argparse.ArgumentParser()
 parser.add_argument("plugin", type=Path)
-parser.add_argument("--bin", type=Path, default=repo / "zig-out/bin/mini-nsh-zig")
+parser.add_argument("--bin", type=Path, default=repo / "zig-out/bin/nz")
 args = parser.parse_args()
 app = [args.bin.resolve(), "--native", args.plugin.resolve(strict=True)]
 

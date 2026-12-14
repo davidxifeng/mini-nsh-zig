@@ -15,7 +15,7 @@ parser = argparse.ArgumentParser()
 parser.add_argument("plugin", type=Path)
 parser.add_argument("--windows-only", action="store_true", help="run paired reload and window teardown probes")
 parser.add_argument("--mymd", type=Path, default=repo.parent / "mymd")
-parser.add_argument("--bin", type=Path, default=repo / "zig-out/bin/mini-nsh-zig")
+parser.add_argument("--bin", type=Path, default=repo / "zig-out/bin/nz")
 args = parser.parse_args()
 app = [args.bin.resolve(), "--native", args.plugin.resolve()]
 

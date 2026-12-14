@@ -313,7 +313,7 @@ mount(() => <Text>linked</Text>);
 
 
 if __name__ == "__main__":
-    binary = Path(__file__).resolve().parents[1] / "zig-out/bin/mini-nsh-zig"
+    binary = Path(__file__).resolve().parents[1] / "zig-out/bin/nz"
     check_base_module(binary)
     check_application_grants(binary)
     check_link_claims(binary)

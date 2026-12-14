@@ -9,7 +9,7 @@ import shader_probe
 
 root = Path(__file__).resolve().parents[1]
 parser = argparse.ArgumentParser(description=__doc__)
-parser.add_argument("--bin", type=Path, default=root / "zig-out/bin/mini-nsh-zig")
+parser.add_argument("--bin", type=Path, default=root / "zig-out/bin/nz")
 args = parser.parse_args()
 fixtures = root / "tests/native"
 with tempfile.TemporaryDirectory() as temp:

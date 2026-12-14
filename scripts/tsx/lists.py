@@ -10,7 +10,7 @@ import tempfile
 root = Path(__file__).resolve().parents[2]
 cache = root / ".cache"
 cache.mkdir(exist_ok=True)
-bins = {"current": root / "zig-out/bin/mini-nsh-zig"}
+bins = {"current": root / "zig-out/bin/nz"}
 if len(sys.argv) > 1:
     bins["baseline"] = Path(sys.argv[1]).resolve()
 

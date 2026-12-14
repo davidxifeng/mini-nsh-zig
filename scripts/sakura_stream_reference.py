@@ -90,7 +90,7 @@ def run(binary, source):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--sakura", type=Path, default=REPO.parent / "sakura")
-    parser.add_argument("--bin", type=Path, default=REPO / "zig-out/bin/mini-nsh-zig")
+    parser.add_argument("--bin", type=Path, default=REPO / "zig-out/bin/nz")
     args = parser.parse_args()
     subprocess.run(["nsh", "--version"], check=True)
     run(args.bin.resolve(strict=True), args.sakura / "src/services/kikyo.ts")

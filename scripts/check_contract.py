@@ -5,7 +5,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 
-app = Path(os.environ.get("MINI_NSH_BIN", "zig-out/bin/mini-nsh-zig")).resolve()
+app = Path(os.environ.get("MINI_NSH_BIN", "zig-out/bin/nz")).resolve()
 
 
 def check(directory, *options, ok=True, env=None):

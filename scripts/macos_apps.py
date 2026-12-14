@@ -33,7 +33,7 @@ parser.add_argument("--entries", action="store_true")
 parser.add_argument("--imports", action="store_true", help="require all named imports to link")
 parser.add_argument("--native", type=Path, action="append", default=[], help="trusted entry plugin, repeatable")
 parser.add_argument("--dependency-root", type=Path, action="append", default=[], help="entry package grant, repeatable")
-parser.add_argument("--bin", type=Path, default=repo / "zig-out/bin/mini-nsh-zig")
+parser.add_argument("--bin", type=Path, default=repo / "zig-out/bin/nz")
 args = parser.parse_args()
 if (args.native or args.dependency_root) and not (args.entries or args.imports):
     parser.error("entry dependencies require --entries or --imports")

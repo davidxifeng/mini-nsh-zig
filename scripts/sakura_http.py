@@ -175,7 +175,7 @@ def main():
     parser.add_argument("library", type=Path)
     parser.add_argument("--sakura", type=Path, default=repo.parent / "sakura")
     parser.add_argument("--livliv", type=Path, default=repo.parent / "livliv-nsh")
-    parser.add_argument("--bin", type=Path, default=repo / "zig-out/bin/mini-nsh-zig")
+    parser.add_argument("--bin", type=Path, default=repo / "zig-out/bin/nz")
     args = parser.parse_args()
     app = [args.bin.resolve()]
     for plugin in args.plugins:

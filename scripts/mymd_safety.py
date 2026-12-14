@@ -60,7 +60,7 @@ def main(quit_only=False):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("plugin", type=Path)
     parser.add_argument("--mymd", type=Path, default=REPO.parent / "mymd")
-    parser.add_argument("--bin", type=Path, default=REPO / "zig-out/bin/mini-nsh-zig")
+    parser.add_argument("--bin", type=Path, default=REPO / "zig-out/bin/nz")
     select = parser.add_mutually_exclusive_group()
     if not quit_only:
         select.add_argument("--notebook", action="store_true", help="run the notebook workflows and source reload")

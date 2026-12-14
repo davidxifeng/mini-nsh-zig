@@ -9,7 +9,7 @@ import sys
 from tempfile import TemporaryDirectory
 
 repo = Path(__file__).resolve().parents[1]
-binary = Path(os.environ.get("MINI_NSH_BIN", repo / "zig-out/bin/mini-nsh-zig")).resolve()
+binary = Path(os.environ.get("MINI_NSH_BIN", repo / "zig-out/bin/nz")).resolve()
 parser = argparse.ArgumentParser()
 parser.add_argument("--sakura", type=Path, default=repo.parent / "sakura")
 project = parser.parse_args().sakura.resolve()

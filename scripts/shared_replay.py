@@ -295,7 +295,7 @@ def run(binary, root, suite, case, loaders, full):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=Path, default=REPO.parent / "native-shell")
-    parser.add_argument("--bin", type=Path, default=REPO / "zig-out/bin/mini-nsh-zig")
+    parser.add_argument("--bin", type=Path, default=REPO / "zig-out/bin/nz")
     parser.add_argument("--case", action="append", help="domain/case, shell wildcards accepted")
     parser.add_argument("--dependency", action="append", help="e.g. nsh.View or @focus")
     parser.add_argument("--gallery", action="store_true")

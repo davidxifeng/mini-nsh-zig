@@ -176,8 +176,8 @@ mise exec -- zig build -Doptimize=ReleaseFast
 mise exec -- python3 scripts/upstream_imports.py --root ../native-shell --json .cache/upstream-imports.json
 mise exec -- python3 scripts/check_macos_text.py
 mise exec -- zig build -Dtsan -Dstrip=true -Dskip-cargo=true -p .cache/m5/tsan
-mise exec -- python3 scripts/check_macos_text.py --tsan --bin .cache/m5/tsan/bin/mini-nsh-zig
-after=zig-out/bin/mini-nsh-zig
+mise exec -- python3 scripts/check_macos_text.py --tsan --bin .cache/m5/tsan/bin/nz
+after=zig-out/bin/nz
 mise exec -- python3 scripts/bench_bundles.py "$apps" --compare "$before" "$after" --runs 11
 mise exec -- python3 scripts/bench_bundles.py "$apps" --compare "$after" "$before" --runs 11
 mise exec -- python3 scripts/bench_bundles.py "$apps" --runs 5
@@ -842,7 +842,7 @@ python3 scripts/tsx/lists.py "$m3"
 python3 scripts/bench_editor.py --baseline "$m3" --runs 9
 python3 scripts/bench_editor.py --baseline "$m3" --mymd ../mymd --runs 9
 python3 scripts/bench_bundles.py "$apps" --runs 9 --report-counts \
-  --compare "$m3" zig-out/bin/mini-nsh-zig
+  --compare "$m3" zig-out/bin/nz
 ```
 
 ## M3 results

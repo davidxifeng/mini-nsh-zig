@@ -7,7 +7,7 @@ from pathlib import Path
 
 root = Path(__file__).resolve().parents[1]
 parser = argparse.ArgumentParser()
-parser.add_argument("--bin", type=Path, default=root / "zig-out/bin/mini-nsh-zig")
+parser.add_argument("--bin", type=Path, default=root / "zig-out/bin/nz")
 parser.add_argument("--baseline", type=Path)
 parser.add_argument("--runs", type=int, default=5)
 args = parser.parse_args()

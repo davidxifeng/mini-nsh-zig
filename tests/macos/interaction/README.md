@@ -14,7 +14,7 @@ python3 test_bundles.py --interaction "NSH Interaction.app"
 
 ```sh
 mise exec -- zig build -Doptimize=ReleaseFast
-mise exec -- zig-out/bin/mini-nsh-zig package tests/macos/interaction -o ".cache/NSH Interaction.app"
+mise exec -- zig-out/bin/nz package tests/macos/interaction -o ".cache/NSH Interaction.app"
 mise exec -- python3 scripts/test_bundles.py --interaction ".cache/NSH Interaction.app"
 ```
 

@@ -54,7 +54,7 @@ python3 scripts/components.py
 python3 scripts/gpu_mount.py
 
 echo "== headless UI =="
-app=./zig-out/bin/mini-nsh-zig
+app=./zig-out/bin/nz
 "$app" --headless --tsx examples/Counter.tsx --expect-text "Count: 0" \
   --press "Increment (+1)" --expect-text "Count: 1" --press Reset --expect-text "Count: 0"
 "$app" --headless --tsx examples/Tasks.tsx --expect-text "3 remaining · 6 total" \
@@ -208,14 +208,14 @@ echo "== offscreen desktop scene =="
   --expect-text 'main 800x600 48' --expect-window-title Studio --press-id rename --expect-window-title Project
 
 echo "== smoke (QuickJS) =="
-./zig-out/bin/mini-nsh-zig --js examples/counter.js --smoke-test
+./zig-out/bin/nz --js examples/counter.js --smoke-test
 
 echo "== smoke (TSX) =="
-./zig-out/bin/mini-nsh-zig --tsx examples/Counter.tsx --dump-js >/dev/null 2>&1
-./zig-out/bin/mini-nsh-zig --tsx examples/Counter.tsx --smoke-test
-./zig-out/bin/mini-nsh-zig --tsx examples/Tasks.tsx --dump-js >/dev/null 2>&1
-./zig-out/bin/mini-nsh-zig --tsx examples/Tasks.tsx --smoke-test
-./zig-out/bin/mini-nsh-zig --tsx examples/Showcase.tsx --dump-js >/dev/null 2>&1
+./zig-out/bin/nz --tsx examples/Counter.tsx --dump-js >/dev/null 2>&1
+./zig-out/bin/nz --tsx examples/Counter.tsx --smoke-test
+./zig-out/bin/nz --tsx examples/Tasks.tsx --dump-js >/dev/null 2>&1
+./zig-out/bin/nz --tsx examples/Tasks.tsx --smoke-test
+./zig-out/bin/nz --tsx examples/Showcase.tsx --dump-js >/dev/null 2>&1
 mkdir -p .cache
 shot=$(mktemp .cache/showcase.XXXXXX)
 trap 'rm -f "$shot"' EXIT
@@ -278,8 +278,8 @@ fi
 
 echo "== smoke (Bytecode) =="
 mkdir -p .cache
-./zig-out/bin/mini-nsh-zig --compile examples/Counter.tsx -o .cache/counter.nshbc
-./zig-out/bin/mini-nsh-zig --bytecode .cache/counter.nshbc --smoke-test
+./zig-out/bin/nz --compile examples/Counter.tsx -o .cache/counter.nshbc
+./zig-out/bin/nz --bytecode .cache/counter.nshbc --smoke-test
 
 if xcrun --sdk iphonesimulator --show-sdk-path >/dev/null 2>&1; then
   echo "== iOS Simulator UIKit build =="

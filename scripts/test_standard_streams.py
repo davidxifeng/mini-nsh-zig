@@ -39,7 +39,7 @@ mount(() => <Text>{status()}</Text>);
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=Path, default=Path("../native-shell"))
-    parser.add_argument("--bin", type=Path, default=Path("zig-out/bin/mini-nsh-zig"))
+    parser.add_argument("--bin", type=Path, default=Path("zig-out/bin/nz"))
     parser.add_argument("--reference", action="store_true")
     parser.add_argument("cases", nargs="*", type=int, help="one-based case numbers")
     args = parser.parse_args()

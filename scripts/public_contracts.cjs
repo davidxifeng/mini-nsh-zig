@@ -9,7 +9,7 @@ const {values: args} = parseArgs({options: {
   root: {type:"string", default:"../native-shell"},
   json: {type:"string", default:".cache/public-contracts.json"},
   markdown: {type:"string"}, nsh: {type:"string", default:"nsh"},
-  bin: {type:"string", default:"zig-out/bin/mini-nsh-zig"},
+  bin: {type:"string", default:"zig-out/bin/nz"},
   typescript: {type:"string", default:".cache/m4/ts/node_modules/typescript"},
 }});
 const ts = require(path.resolve(args.typescript));

@@ -89,7 +89,7 @@ if __name__ == "__main__":
     parser.add_argument("sakura", type=Path, help="sakura-native adapter")
     parser.add_argument("livliv", type=Path, help="livliv-nsh-native adapter")
     parser.add_argument("--apps", type=Path, default=repo.parent)
-    parser.add_argument("--bin", type=Path, default=repo / "zig-out/bin/mini-nsh-zig")
+    parser.add_argument("--bin", type=Path, default=repo / "zig-out/bin/nz")
     parser.add_argument("--project", choices=PROJECTS)
     parser.add_argument("--details", action="store_true", help="print file and source locations")
     args = parser.parse_args()

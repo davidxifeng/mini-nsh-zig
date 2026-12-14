@@ -11,7 +11,7 @@ repo = Path(__file__).resolve().parents[1]
 parser = argparse.ArgumentParser()
 parser.add_argument("plugin", type=Path, help="trusted mymd extension or LivLiv renderer for --studio")
 parser.add_argument("--studio", type=Path, help="use the real LivLiv Studio entry and a hidden Metal surface")
-parser.add_argument("--bin", type=Path, default=repo / "zig-out/bin/mini-nsh-zig")
+parser.add_argument("--bin", type=Path, default=repo / "zig-out/bin/nz")
 parser.add_argument("--baseline", type=Path, help="a build with the same archive ABI and --host-window")
 parser.add_argument("--runs", type=int, default=7)
 args = parser.parse_args()

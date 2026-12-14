@@ -11,7 +11,7 @@ import threading
 import time
 
 repo = Path(__file__).resolve().parents[1]
-binary = Path(os.environ.get("MINI_NSH_BIN", repo / "zig-out/bin/mini-nsh-zig")).resolve()
+binary = Path(os.environ.get("MINI_NSH_BIN", repo / "zig-out/bin/nz")).resolve()
 
 
 class Gateway(BaseHTTPRequestHandler):
