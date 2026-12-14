@@ -243,12 +243,33 @@ export const createRichEditor = options => new RichEditorSession(options);
 function richHas(node,name,attrs) {
   return (name == null || node.type === name) && (!attrs || Object.keys(attrs).every(k => node.attrs?.[k] === attrs[k]));
 }
-function richMarksAt(row,pos) {
-  if (pos <= row.from) return row.node.content?.[0]?.marks ?? [];
+// At a cursor, prefer the preceding inline. For a nonempty replacement
+// inherit from the first selected inline instead (NSH marks_across).
+function richMarksAt(row,pos,session,endRow=row,to=pos) {
+  const nodes = row.node.content ?? [];
   let at = row.from;
-  for (const child of row.node.content ?? []) {
-    at += richLength(child);
-    if (at >= pos) return child.marks ?? [];
+  for (let i=0; i<nodes.length; ++i) {
+    const node = nodes[i];
+    at += richLength(node);
+    if (at < pos || at === pos && to !== pos) continue;
+    const marks = node.marks;
+    if (!marks?.length) return [];
+    if (to === pos && pos !== row.from && pos < at) return marks;
+    let next;
+    for (const m of marks) {
+      if (!(session?.nonInclusive ? session.nonInclusive.has(m.type) : m.type === "link")) continue;
+      if (to === pos) next = pos === row.from ? null : nodes[i+1];
+      else {
+        let end = endRow.from;
+        for (const n of endRow.node.content ?? []) {
+          end += richLength(n);
+          if (end > to) { next = n; break; }
+        }
+      }
+      return marks.filter(mark => !(session?.nonInclusive ? session.nonInclusive.has(mark.type) : mark.type === "link") ||
+        next?.marks?.some(other => richHas(other,mark.type,mark.attrs)));
+    }
+    return marks;
   }
   return [];
 }
@@ -264,7 +285,7 @@ function richSteps(editor,cmd,tr) {
     const {from,to} = editor.selection;
     const row = richRow(editor.index.rows,from);
     if (row && from >= row.from && to <= row.to) {
-      const marks = editor.storedMarks ?? richMarksAt(row,from);
+      const marks = editor.storedMarks ?? richMarksAt(row,from,editor,row,to);
       const step = {stepType:"replace",from,to};
       if (cmd.text) step.slice = {content:[richTextNode(cmd.text,marks)]};
       return [step];
@@ -297,11 +318,14 @@ export class RichEditorSession {
   constructor(options={},ownedByView=false) {
     this.schema = options.schema && (options.schema instanceof RichSchema ? retainDefinition(options.schema) : defineSchema(options.schema));
     richInstall(this,options);
+    if (this.schema) this.nonInclusive = new Set(Object.entries(this.schema.spec.marks ?? {})
+      .filter(([,spec]) => spec.inclusive === false).map(([name]) => name));
     const starter = this.extensions.find(e => e.name === "starterKit")?.options;
     this.keys = new WeakMap();
     this.lastKey = 0;
     this.atomTypes = new Map(this.schema?.atoms ?? [["image",{}]]);
     for (const e of this.extensions) {
+      if (e.mark?.inclusive === false) (this.nonInclusive ??= new Set(["link"])).add(e.name);
       if (e.addNodeView && e.node?.content) throw Error("Node views require atoms without content");
       if (e.node && !e.node.content) this.atomTypes.set(e.name,e.node);
     }
@@ -404,7 +428,7 @@ export class RichEditorSession {
   }
   resolve(pos) {
     const {parent,index,start,end,depth} = this.position(pos);
-    const marks = richTextBlock(parent) ? richMarksAt({node:parent,from:start},pos) : [];
+    const marks = richTextBlock(parent) ? richMarksAt({node:parent,from:start},pos,this) : [];
     return {pos,index,start,end,depth,parent:parent.type,parentOffset:pos-start,marks:JSON.parse(JSON.stringify(marks))};
   }
   findParentNode(name,pos=this.selection.from) {
@@ -425,7 +449,7 @@ export class RichEditorSession {
     const {from,to,empty} = this.selection;
     const row = richRow(this.index.rows,from);
     if (!row) return {};
-    const mark = (empty ? this.storedMarks ?? richMarksAt(row,from) :
+    const mark = (empty ? this.storedMarks ?? richMarksAt(row,from,this) :
       richSlice(row,from,to).flatMap(n=>n.marks ?? [])).find(m=>m.type === name);
     if (mark) return {...mark.attrs};
     return {...this.findParentNode(name,from)?.node.attrs};
@@ -670,7 +694,7 @@ export class RichEditorSession {
       if (richHas(row.node,name,attrs)) return true;
       for (let n=row.parent; n; n=this.index.containers.get(n)?.parent)
         if (richHas(n,name,attrs)) return true;
-      if (empty) return (this.storedMarks ?? richMarksAt(row,from)).some(m => richHas(m,name,attrs));
+      if (empty) return (this.storedMarks ?? richMarksAt(row,from,this)).some(m => richHas(m,name,attrs));
       let at = row.from;
       for (const n of row.node.content ?? []) {
         if (at >= to) break;
@@ -758,7 +782,7 @@ export class RichEditorSession {
       const result = richBlockEdit(this,cmd);
       if (!result) return false;
       ({doc,selection,prepared} = result);
-      if (cmd.keepMarks) stored = this.storedMarks ?? richMarksAt(richRow(rows,from),from);
+      if (cmd.keepMarks) stored = this.storedMarks ?? richMarksAt(richRow(rows,from),from,this);
     } else if (["wrapIn","wrapInList","lift","liftListItem","sinkListItem","splitListItem"].includes(type)) {
       const result = richStructural(this,cmd);
       if (!result) return false;
@@ -897,7 +921,7 @@ export class RichEditorSession {
       if (type === "insertText") {
         if (a.parent !== b.parent) return false;
         const text = editorText(cmd.text);
-        const marks = this.storedMarks ?? richMarksAt(a,from);
+        const marks = this.storedMarks ?? richMarksAt(a,from,this,b,to);
         const lines = a.node.type === "codeBlock" ? [text] : text.split("\n");
         const blocks = [];
         for (let i=0; i<lines.length; i++) {
@@ -967,7 +991,7 @@ export class RichEditorSession {
           if (!remove) next.push(attrs ? {type:name,attrs} : {type:name});
           return next;
         };
-        if (empty) stored = alter(this.storedMarks ?? richMarksAt(a,from));
+        if (empty) stored = alter(this.storedMarks ?? richMarksAt(a,from,this));
         else for (const row of rows) {
           if (row.atom || row.from >= to || row.to <= from || row.node.type === "codeBlock") continue;
           const nodes = richSlice(row,row.from,from);

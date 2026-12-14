@@ -2219,7 +2219,7 @@ declare module "nsh/base" {
   export interface RichSchemaSpec {
     topNode?:string;
     nodes: Record<string,NonNullable<RichExtensionConfig["node"]> & {marks?:string}>;
-    marks?: Record<string,{attrs?:Record<string,{default?:unknown}>}>;
+    marks?: Record<string,{inclusive?:boolean;attrs?:Record<string,{default?:unknown}>}>;
   }
   export class RichSchema {
     dispose(): void;

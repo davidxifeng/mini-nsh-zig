@@ -129,7 +129,7 @@ export function starterSchema() {
       hardBreak:{group:"inline",inline:true},horizontalRule:{group:"block"},
       image:{group:"inline",inline:true,attrs:{src:{},...attrs({title:null,alt:null})}}
     },
-    marks:{bold:{},italic:{},strike:{},code:{},underline:{},link:{attrs:{href:{},title:{default:null}}},
+    marks:{bold:{},italic:{},strike:{},code:{},underline:{},link:{inclusive:false,attrs:{href:{},title:{default:null}}},
       highlight:{attrs:attrs({color:null})},subscript:{},superscript:{},textStyle:{attrs:attrs({color:null,fontSize:null,fontFamily:null})}}
   });
 }

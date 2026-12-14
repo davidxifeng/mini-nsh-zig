@@ -415,6 +415,7 @@ run_case tests/compat/RichPasteFiles.tsx --viewport 400x240 \
   --press-id read --expect-text '2/draft' --press-id toggle \
   --editor 'doc {"paste":{"text":"A"}}' --editor 'doc {"paste":{"text":"ignored","html":"<b>B</b>"}}' \
   --press-id read --expect-text '2/ABdraft'
+run_case tests/compat/RichTyping.tsx --press Type --press Read --expect-text "typing passed" --editor 'doc {"expect":"xXy"}'
 run_case tests/compat/RichSlices.tsx --expect-text "rich slices passed"
 run_case tests/compat/RichTransactions.tsx --expect-text "transactions passed"
 run_case tests/compat/RichLists.tsx --expect-text "rich lists passed"
