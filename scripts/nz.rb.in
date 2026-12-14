@@ -1,0 +1,21 @@
+class Nz < Formula
+  desc "Build and run native macOS apps from TSX with Zig extensions"
+  homepage "https://github.com/davidxifeng/mini-nsh-zig"
+  url "https://github.com/davidxifeng/mini-nsh-zig/releases/download/v@VERSION@/nz-@VERSION@-macos-arm64.tar.gz"
+  version "@VERSION@"
+  sha256 "@SHA256@"
+
+  depends_on arch: :arm64
+  depends_on macos: :sonoma
+
+  def install
+    bin.install "nz"
+    doc.install "THIRD-PARTY-NOTICES.txt", "Rust-library.html"
+  end
+
+  test do
+    assert_equal "nz #{version}", shell_output("#{bin}/nz --version").strip
+    system bin/"nz", "init", "Demo"
+    system bin/"nz", "run", "Demo", "--headless", "--press", "Tap", "--expect-text", "1"
+  end
+end

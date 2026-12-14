@@ -8,3 +8,4 @@ vendor/taffy_ffi/target/
 __pycache__/
 *.pyc
 .nsh/
+dist/

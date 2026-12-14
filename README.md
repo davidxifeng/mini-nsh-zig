@@ -2,7 +2,23 @@
 
 A Zig-first UI framework inspired by [Native Shell](https://github.com/longbridge/nsh). The goal is to build complete applications in TSX or Zig with shared behavior and platform-native rendering. **macOS is the primary development target.** Web is planned and iOS has a UIKit simulator prototype. See the [roadmap](docs/ROADMAP.md) for release criteria.
 
-## Project CLI on macOS
+## Install nz on macOS
+
+The Homebrew formula installs the ReleaseFast CLI on Apple Silicon with a macOS 14.0 deployment target. Keep the original `nsh` command for upstream projects. If you use IBM Netezza, check `type -a nz` for an existing executable before installation.
+
+```sh
+brew install davidxifeng/tap/nz
+nz --version
+nz init Counter
+cd Counter
+nz check
+nz run --headless --press Tap --expect-text 1
+nz dev
+```
+
+Only the last command opens a window. A TSX-only app needs no Zig or Rust compiler. The first `check` downloads a pinned TypeScript compiler unless you supply `--tsc`. Install Zig 0.17.1 and the macOS SDK to build Zig source extensions. See the [CLI guide](docs/CLI.md) for upgrades, native modules and packaging.
+
+## Build the CLI from source
 
 Follow the [build prerequisites](#run-on-macos), then try a TSX app backed by a [Zig extension](docs/CLI.md#zig-extensions). Omit `--template zig` for a TSX-only project. The last command opens a development window.
 

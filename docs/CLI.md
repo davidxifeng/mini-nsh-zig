@@ -1,5 +1,19 @@
 # macOS project CLI
 
+### Homebrew
+
+```sh
+brew install davidxifeng/tap/nz
+nz --version
+brew test davidxifeng/tap/nz
+```
+
+Use `nz dev` in an existing app or `nz init Demo` for a new project. Keep `nsh.json` and imports from `nsh`. The CLI name changed from `mini-nsh-zig` to `nz`. Application data and compiler caches retain their original locations. New source builds install `zig-out/bin/nz`. Update scripts pointing to an older executable.
+
+The first prebuilt release targets Apple Silicon and macOS 14.0 or later. It was tested on macOS 27.0.1. The archive contains a locally signed executable and dependency notices. Developer ID signing and notarization are outside this release. Use `brew update` and `brew upgrade davidxifeng/tap/nz` for new versions. Use `brew uninstall nz` to remove the command. Leave the tap installed if you use its other packages.
+
+### Source build
+
 Build once from the repository root with Zig 0.17.1. The executable contains the TSX compiler, runtime, templates, editor declarations and Zig extension SDK. It can run outside the checkout. Use a fresh folder for the example.
 
 ```sh
@@ -101,3 +115,14 @@ The default macOS build targets the host architecture with a baseline CPU and a 
 Before signing, `package` checks the launcher and embedded dylibs for a matching macOS Mach-O slice. It records the highest required version in `Info.plist` and reports any increase. An explicit minimum below 14.0 or below a packaged binary's requirement fails the build. Rebuild a high-target prebuilt library to support older systems. This check does not exercise weak-linked APIs or certify a release on an older Mac.
 
 Use `--name`, `--id`, `--app-version` and `--build` to override manifest metadata, `--sign` for a local signing identity, `--microphone` for a usage description and `--app-window` for [a paired engine](../README.md#macos-host-messages). `--development` preserves development app metadata. Packaging uses the specified bundle identifier. Choose a distinct ID for a test install. Notarization, provisioning, store submission, a remote development server and non-macOS targets are outside this phase.
+
+## Preparing a Homebrew release
+
+From the repository root, populate Cargo's cache as described in the [build prerequisites](../README.md#run-on-macos). On an Apple Silicon Mac with Zig 0.17.1, Python 3.11+, Rust and the macOS SDK, run the following commands.
+
+```sh
+mise exec -- python3 scripts/homebrew.py
+(cd dist && shasum -a 256 -c nz-*.tar.gz.sha256)
+```
+
+The script rebuilds the CLI in a fresh workspace, checks deployment metadata and local signatures, runs a nonactivating Counter test and collects dependency notices. Several notices come from pinned upstream URLs with SHA-256 validation. The script only writes local output. Use the version in `build.zig.zon` for the GitHub release tag prefixed with `v`. Attach the tarball and checksum to that release. Copy the generated `dist/nz.rb` into `Formula/nz.rb` of [davidxifeng/homebrew-tap](https://github.com/davidxifeng/homebrew-tap) after verifying the published asset. Test the installed command with `brew test davidxifeng/tap/nz`.
