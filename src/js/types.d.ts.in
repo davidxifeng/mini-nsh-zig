@@ -1914,6 +1914,8 @@ declare module "nsh/base" {
     type: "text" | "node" | "all" | "cell"; kind: "text" | "node" | "all" | "cell"; anchorCell?:number; headCell?:number; anchor: number; head: number; from: number; to: number; empty: boolean;
   }
   export class RichExtension {
+    dispose(): void;
+    [Symbol.dispose](): void;
     private constructor();
     readonly name:string;
     readonly type:"extension"|"node"|"mark";
@@ -1923,6 +1925,8 @@ declare module "nsh/base" {
     extend(spec:Partial<RichExtensionConfig>): RichExtension;
   }
   export class RichNodeViewProps {
+    dispose(): void;
+    [Symbol.dispose](): void;
     private constructor();
     readonly editor: RichEditorSession;
     readonly extension: {name:string; options:Record<string,unknown>};
@@ -1948,41 +1952,46 @@ declare module "nsh/base" {
   }
   export function defineExtension(spec:RichExtensionConfig): RichExtension;
   export function richExtension(name:string,options?:Record<string,unknown>): RichExtension;
-  export const Details: RichExtension;
-  export const StarterKit: RichExtension;
-  export const Document: RichExtension;
-  export const Paragraph: RichExtension;
-  export const Heading: RichExtension;
-  export const Blockquote: RichExtension;
-  export const BulletList: RichExtension;
-  export const OrderedList: RichExtension;
-  export const ListItem: RichExtension;
-  export const TaskList: RichExtension;
-  export const TaskItem: RichExtension;
-  export const CodeBlock: RichExtension;
-  export const CodeBlockHighlight: RichExtension;
-  export const HardBreak: RichExtension;
-  export const HorizontalRule: RichExtension;
-  export const Bold: RichExtension;
-  export const Italic: RichExtension;
-  export const Strike: RichExtension;
-  export const Code: RichExtension;
-  export const Underline: RichExtension;
-  export const RichLink: RichExtension;
-  export const Highlight: RichExtension;
-  export const Subscript: RichExtension;
-  export const Superscript: RichExtension;
-  export const RichTextStyle: RichExtension;
-  export const TextAlign: RichExtension;
-  export const History: RichExtension;
-  export const TrailingNode: RichExtension;
-  export const Typography: RichExtension;
-  export const ListKeymap: RichExtension;
-  export const TableKit: RichExtension;
-  export const RichTable: RichExtension;
-  export const RichTableHeader: RichExtension;
-  export const RichTableRow: RichExtension;
-  export const RichTableCell: RichExtension;
+  export interface RichExtensionClass {
+    readonly prototype: Pick<RichExtension,"dispose" | typeof Symbol.dispose>;
+    configure(options?: Record<string,unknown> | null): RichExtension;
+    extend(spec: Partial<RichExtensionConfig>): RichExtension;
+  }
+  export const Details: RichExtensionClass;
+  export const StarterKit: RichExtensionClass;
+  export const Document: RichExtensionClass;
+  export const Paragraph: RichExtensionClass;
+  export const Heading: RichExtensionClass;
+  export const Blockquote: RichExtensionClass;
+  export const BulletList: RichExtensionClass;
+  export const OrderedList: RichExtensionClass;
+  export const ListItem: RichExtensionClass;
+  export const TaskList: RichExtensionClass;
+  export const TaskItem: RichExtensionClass;
+  export const CodeBlock: RichExtensionClass;
+  export const CodeBlockHighlight: RichExtensionClass;
+  export const HardBreak: RichExtensionClass;
+  export const HorizontalRule: RichExtensionClass;
+  export const Bold: RichExtensionClass;
+  export const Italic: RichExtensionClass;
+  export const Strike: RichExtensionClass;
+  export const Code: RichExtensionClass;
+  export const Underline: RichExtensionClass;
+  export const RichLink: RichExtensionClass;
+  export const Highlight: RichExtensionClass;
+  export const Subscript: RichExtensionClass;
+  export const Superscript: RichExtensionClass;
+  export const RichTextStyle: RichExtensionClass;
+  export const TextAlign: RichExtensionClass;
+  export const History: RichExtensionClass;
+  export const TrailingNode: RichExtensionClass;
+  export const Typography: RichExtensionClass;
+  export const ListKeymap: RichExtensionClass;
+  export const TableKit: RichExtensionClass;
+  export const RichTable: RichExtensionClass;
+  export const RichTableHeader: RichExtensionClass;
+  export const RichTableRow: RichExtensionClass;
+  export const RichTableCell: RichExtensionClass;
   export interface RichMoveTableOptions {from:number;to:number;select?:boolean;table?:number}
   export function insertTable(options?:{rows?:number;cols?:number;withHeaderRow?:boolean}):RichCommand;
   export function setCellSelection(options:{anchorCell:number;headCell?:number}):RichCommand;
@@ -2028,6 +2037,8 @@ declare module "nsh/base" {
     selection?: {type:"text"|"node";anchor:number;head?:number} | {type:"all"};
   }
   export class RichEditorPlugin {
+    dispose(): void;
+    [Symbol.dispose](): void;
     constructor(key: string);
     readonly key: string;
     handlePaste(fn:(slice:RichSliceJSON,clipboard:{text:string;html:string}) => boolean): this;
@@ -2089,6 +2100,8 @@ declare module "nsh/base" {
     marks?: Record<string,{attrs?:Record<string,{default?:unknown}>}>;
   }
   export class RichSchema {
+    dispose(): void;
+    [Symbol.dispose](): void;
     private constructor();
     readonly topNode:string;
     readonly nodes:string[];
@@ -2102,7 +2115,7 @@ declare module "nsh/base" {
   export function defineSchema(spec:RichSchemaSpec): RichSchema;
   export interface RichEditorOptions {
     schema?: RichSchema | RichSchemaSpec;
-    plugins?: RichEditorPlugin[]; extensions?: RichExtension[];
+    plugins?: RichEditorPlugin[]; extensions?: (RichExtension | RichExtensionClass)[];
     editable?: boolean;
     doc?: RichNodeJSON;
     content?: string | RichNodeJSON | RichNodeJSON[]; format?: "markdown" | "text" | "json" | "html";
@@ -2150,6 +2163,7 @@ declare module "nsh/base" {
   export function createRichEditor(options?:RichEditorOptions): RichEditorSession;
   export interface RichRect {x:number;y:number;width:number;height:number}
   export class RichEditorSession {
+    [Symbol.dispose](): void;
     constructor(options?:RichEditorOptions);
     readonly doc: RichNodeJSON;
     getJSON(): RichNodeJSON;
@@ -2263,7 +2277,7 @@ declare module "nsh/base" {
     onScroll?: (event:import("nsh").ScrollEvent) => void;
   }
   export function RichEditor(props:RichEditorProps): JSX.Element;
-  export const RichImage: {
+  export const RichImage: RichExtensionClass & {
     configure(options?:Record<string,unknown>): RichExtension;
     extend(spec:{addNodeView:() => (props:{node:RichNodeJSON & {attrs:{src:string;alt?:string;title?:string}}}) => JSX.Element}): RichExtension;
   };
@@ -3105,6 +3119,8 @@ declare module "nsh/base" {
   export interface ToastEntry { id:string; value:unknown; status:ToastTransitionStatus }
   export interface ToastAdvance { changed:boolean; presented:string[]; ending:string[]; removed:ToastEntry[] }
   export class ToastManager {
+    dispose(): void;
+    [Symbol.dispose](): void;
     constructor(motion?:ToastMotion);
     push(id:string,value:unknown,options?:ToastOptions):unknown|null;
     dismiss(id:string):boolean;

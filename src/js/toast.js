@@ -16,6 +16,7 @@ export class ToastManager {
     this.#duration = toastMs(motion?.duration,400);
     this.#exit = toastMs(motion?.exitDuration,200);
   }
+  dispose() { this.#items.clear(); }
   push(id,value,options) {
     if (typeof id!=="string") throw TypeError("expected toast id");
     const json = JSON.stringify(value);

@@ -1,5 +1,32 @@
 // Resolve extension definitions and optional plugins at session construction.
 // No per-key extension traversal or rebuilding the extension graph on edits.
+// Set up the throwing properties only when an app explicitly drops its
+// handle. Live extension resolution and transaction dispatch stay direct.
+const droppedHandles = new WeakSet();
+function disposableHandle(type) {
+  const proto = type.prototype;
+  const release = proto.dispose;
+  const error = () => { throw TypeError(type.name+" is disposed"); };
+  const invalid = {get:error,set:error,configurable:true};
+  const fields = Object.getOwnPropertyNames(proto).filter(k=>k !== "constructor" && k !== "dispose");
+  function dispose() {
+    if (!(this instanceof type)) throw TypeError("Invalid "+type.name+" receiver");
+    if (droppedHandles.has(this)) return;
+    release?.call(this);
+    droppedHandles.add(this);
+    for (const key of Object.keys(this)) Object.defineProperty(this,key,invalid);
+    for (const key of fields) Object.defineProperty(this,key,invalid);
+  }
+  Object.defineProperty(proto,"dispose",{value:dispose});
+  Object.defineProperty(proto,Symbol.dispose,{value:dispose});
+}
+// The session retains the installed definition, including captured signals
+// and compiled schema rules. Disposing its JS handle must not unload it.
+function retainDefinition(value) {
+  if (droppedHandles.has(value)) throw TypeError(value.constructor.name+" is disposed");
+  return Object.assign(Object.create(Object.getPrototypeOf(value)),value);
+}
+
 export class RichExtension {
   constructor(config,options) {
     Object.assign(this,config);
@@ -14,11 +41,20 @@ export function defineExtension(spec) {
   if (!spec?.name) throw Error("Missing extension name");
   return new RichExtension(spec);
 }
+disposableHandle(RichExtension);
 const richRegistry = new Map();
+const richDefault = Symbol("default extension");
 function richBuiltin(name,type="extension",options) {
   const ext = new RichExtension({name,type},options);
   richRegistry.set(name,ext);
-  return ext;
+  // The static API belongs to the class. Only the configured instances
+  // are disposable. Unconfigured kit members share their definitions.
+  return class extends RichExtension {
+    static [richDefault] = ext;
+    constructor() { throw TypeError("Illegal constructor"); }
+    static configure(options) { return ext.configure(options); }
+    static extend(spec) { return ext.extend(spec); }
+  };
 }
 export function richExtension(name,options) {
   const ext = richRegistry.get(name);
@@ -61,7 +97,7 @@ const richStarterNames = [...richRegistry.keys()].filter(n=>n !== "tableKit" && 
 export const Details = richBuiltin("details","node");
 function richInstall(session,options) {
   if (options.extensions && options.schema) throw Error("Choose either a schema or extensions");
-  session.plugins = (options.plugins ?? []).slice();
+  session.plugins = [...(options.plugins ?? [])];
   const seen = new Set(), disabled = new Set();
   const installed = [];
   function add(e) {
@@ -76,7 +112,7 @@ function richInstall(session,options) {
       }
     }
   }
-  for (const ext of options.extensions ?? []) add(ext);
+  for (const ext of options.extensions ?? []) add(ext[richDefault] ?? retainDefinition(ext));
   for (const name of seen) disabled.delete(name);
   if (disabled.size) session.disabledTypes = disabled;
   session.extensions = installed.sort((a,b)=>b.priority-a.priority);
@@ -93,6 +129,7 @@ function richInstall(session,options) {
     if (e.addKeyboardShortcuts) session.plugins.push(richKeymap(e.addKeyboardShortcuts(opts)));
     if (e.addCommands) session.custom = {...e.addCommands(opts),...session.custom};
   }
+  session.plugins = session.plugins.map(retainDefinition);
   if (seen.has("starterKit")) {
     const bindings = starterKeymap().options.bindings;
     for (const [k,c] of Object.entries(bindings)) if (disabled.has(c.name)) delete bindings[k];

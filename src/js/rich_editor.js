@@ -252,9 +252,9 @@ function richMarksAt(row,pos) {
 
 export class RichEditorSession {
   constructor(options={},ownedByView=false) {
-    this.schema = options.schema && (options.schema instanceof RichSchema ? options.schema : defineSchema(options.schema));
+    this.schema = options.schema && (options.schema instanceof RichSchema ? retainDefinition(options.schema) : defineSchema(options.schema));
     richInstall(this,options);
-    const starter = options.extensions?.find(e => e.name === "starterKit")?.options;
+    const starter = this.extensions.find(e => e.name === "starterKit")?.options;
     this.keys = new WeakMap();
     this.lastKey = 0;
     this.atomTypes = new Map(this.schema?.atoms ?? [["image",{}]]);
@@ -1145,6 +1145,9 @@ export class RichNodeViewProps {
   }
 }
 
+for (const handle of [RichNodeViewProps,RichEditorPlugin,RichSchema,ToastManager]) disposableHandle(handle);
+Object.defineProperty(RichEditorSession.prototype,Symbol.dispose,{value:RichEditorSession.prototype.dispose});
+
 const richHost = Symbol("richHost");
 export function RichEditor(props) {
   const session = props.editor ?? new RichEditorSession(props,true);
@@ -1247,7 +1250,7 @@ export function RichEditor(props) {
         // Offsets from the old TextKit layout are invalid after typing.
         if (layoutText === displayed().text || !index.atoms.size) updateViews();
       }
-      for (const props of mounted.values()) props.refresh();
+      for (const props of mounted.values()) if (!droppedHandles.has(props)) props.refresh();
       positionMenu();
     } finally { applying = false; }
   }
@@ -1417,7 +1420,7 @@ export function RichEditor(props) {
     const {extension,render} = factories.get(type);
     const view = new RichNodeViewProps(session,extension,key,editable);
     mounted.set(key,view);
-    cleanup(() => { mounted.delete(key); view.key = null; });
+    cleanup(() => { mounted.delete(key); if (!droppedHandles.has(view)) view.key = null; });
     bindProp(box,"style",() => ({position:"absolute",left:current().x,top:current().y}));
     prop(box,"onLayout",({bounds:{size}}) => {
       const w = Math.ceil(size.width), h = Math.ceil(size.height), old = viewSizes.get(key);
