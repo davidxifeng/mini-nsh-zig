@@ -121,6 +121,34 @@ declare var ReadableStreamDefaultReader: typeof globalThis extends {onmessage:an
 declare var ReadableStreamBYOBReader: typeof globalThis extends {onmessage:any; ReadableStreamBYOBReader:infer T} ? T : {prototype:ReadableStreamBYOBReader; new(stream:ReadableStream<Uint8Array>):ReadableStreamBYOBReader};
 declare var CountQueuingStrategy: typeof globalThis extends {onmessage:any; CountQueuingStrategy:infer T} ? T : {prototype:CountQueuingStrategy; new(init:{highWaterMark:number}):CountQueuingStrategy};
 declare var ByteLengthQueuingStrategy: typeof globalThis extends {onmessage:any; ByteLengthQueuingStrategy:infer T} ? T : {prototype:ByteLengthQueuingStrategy; new(init:{highWaterMark:number}):ByteLengthQueuingStrategy};
+interface WritableStreamDefaultController {
+  readonly signal: AbortSignal;
+  error(reason?:unknown): void;
+}
+interface WritableStreamDefaultWriter<W = any> {
+  readonly desiredSize:number|null;
+  readonly ready:Promise<void>;
+  readonly closed:Promise<void>;
+  abort(reason?:unknown):Promise<void>;
+  close():Promise<void>;
+  write(chunk?:W):Promise<void>;
+  releaseLock():void;
+}
+interface WritableStream<W = any> {
+  readonly locked:boolean;
+  getWriter():WritableStreamDefaultWriter<W>;
+  abort(reason?:unknown):Promise<void>;
+  close():Promise<void>;
+}
+interface NshStreamSink<W> {
+  start?(controller:WritableStreamDefaultController):void|Promise<void>;
+  write?(chunk:W,controller:WritableStreamDefaultController):void|Promise<void>;
+  close?():void|Promise<void>;
+  abort?(reason?:any):void|Promise<void>;
+}
+declare var WritableStreamDefaultController: typeof globalThis extends {onmessage:any; WritableStreamDefaultController:infer T} ? T : {prototype:WritableStreamDefaultController; new(token:never):WritableStreamDefaultController};
+declare var WritableStreamDefaultWriter: typeof globalThis extends {onmessage:any; WritableStreamDefaultWriter:infer T} ? T : {prototype:WritableStreamDefaultWriter; new<W>(stream:WritableStream<W>):WritableStreamDefaultWriter<W>};
+declare var WritableStream: typeof globalThis extends {onmessage:any; WritableStream:infer T} ? T : {prototype:WritableStream; new<W=any>(sink?:NshStreamSink<W>,strategy?:NshStreamStrategy<W>):WritableStream<W>};
 interface EventInit { bubbles?: boolean; cancelable?: boolean; composed?: boolean }
 interface NshEventPhases {
   readonly NONE: 0;

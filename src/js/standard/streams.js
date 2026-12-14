@@ -464,7 +464,183 @@
     owner.body = a;
     return b;
   }
-  return {ByteStream, forkBody, ReadableStream, ReadableStreamDefaultReader, ReadableStreamDefaultController,
+  class WritableStreamDefaultController {
+    constructor(token,s) {
+      if (token !== native) throw TypeError("Illegal constructor");
+      slots.set(this,s);
+    }
+    get signal() { return slot(this).signal.signal; }
+    error(reason) { slot(this).fail(reason); }
+  }
+  class WritableStreamDefaultWriter {
+    constructor(stream) {
+      const s = slot(stream);
+      if (!(stream instanceof WritableStream) || s.writer) throw TypeError("invalid or locked stream");
+      const data = {s, ready:deferred(), closed:deferred()};
+      slots.set(this,data);
+      s.writer = this;
+      if (s.failed) { data.ready.reject(s.error); data.closed.reject(s.error); }
+      else {
+        if (s.done || s.closing || !s.pressure) data.ready.resolve();
+        if (s.done) data.closed.resolve();
+      }
+    }
+    get closed() { return slot(this).closed.promise; }
+    get ready() { return slot(this).ready.promise; }
+    get desiredSize() {
+      const {s} = slot(this);
+      if (!s) throw TypeError("writer released");
+      return s.failed ? null : s.done ? 0 : s.hwm - s.size;
+    }
+    write(chunk) {
+      const {s} = slot(this);
+      if (!s) return Promise.reject(TypeError("writer released"));
+      return s.enqueue(false,chunk);
+    }
+    close() {
+      const {s} = slot(this);
+      if (!s) return Promise.reject(TypeError("writer released"));
+      return s.enqueue(true);
+    }
+    abort(reason) {
+      const {s} = slot(this);
+      return s ? s.abort(reason) : Promise.reject(TypeError("writer released"));
+    }
+    releaseLock() {
+      const data = slot(this), s = data.s;
+      if (!s) return;
+      const error = TypeError("writer released");
+      if (!s.pressure || s.failed || s.closing) data.ready = deferred();
+      if (s.done || s.failed) data.closed = deferred();
+      data.ready.reject(error);
+      data.closed.reject(error);
+      data.s = s.writer = null;
+    }
+  }
+
+  // Include the in-flight chunk in desiredSize. Only advance the queue when
+  // the sink promise settles, even if the writer has since released its lock.
+  class WriteState {
+    queue = [];
+    offset = 0;
+    size = 0;
+    signal = new AbortController();
+    constructor(stream,sink,strategy) {
+      if (sink.type !== undefined) throw RangeError("invalid sink type");
+      slots.set(stream,this);
+      this.hwm = water(strategy,1);
+      this.pressure = !this.hwm;
+      this.measure = strategy.size;
+      this.sink = sink;
+      this.controller = new WritableStreamDefaultController(native,this);
+      Promise.resolve(sink.start?.(this.controller)).then(() => {
+        this.started = true;
+        this.advance();
+      }, e => { this.started = true; this.fail(e); this.advance(); });
+    }
+    get owner() { return this.writer && slot(this.writer); }
+    update() {
+      const pressure = !this.closing && this.size >= this.hwm;
+      if (this.pressure === pressure) return;
+      this.pressure = pressure;
+      const owner = this.owner;
+      if (!owner) return;
+      if (pressure) owner.ready = deferred();
+      else owner.ready.resolve();
+    }
+    enqueue(close,chunk) {
+      if (this.failed) return Promise.reject(this.error);
+      if (this.done || this.closing) return Promise.reject(TypeError("stream closed"));
+      let cost;
+      try { cost = close ? 0 : weight(this.measure,chunk); }
+      catch (error) { this.fail(error); return Promise.reject(error); }
+      if (this.failed || this.closing) return Promise.reject(this.error ?? TypeError("stream closed"));
+      const p = Promise.withResolvers();
+      this.queue.push({chunk, close, cost, p});
+      this.size += cost;
+      this.closing = close;
+      this.update();
+      this.advance();
+      return p.promise;
+    }
+    advance() {
+      if (!this.started || this.busy || this.done) return;
+      if (this.failed) {
+        if (this.aborting) {
+          const p = this.aborting;
+          this.aborting = null;
+          try { p.resolve(Promise.resolve(this.sink.abort?.(this.error)).then(() => {})); }
+          catch (e) { p.reject(e); }
+        }
+        this.sink = null;
+        return;
+      }
+      if (this.offset === this.queue.length) return;
+      this.busy = true;
+      const {chunk,close,cost,p} = this.queue[this.offset];
+      this.queue[this.offset++] = null;
+      if (this.offset === this.queue.length) { this.offset = 0; this.queue.length = 0; }
+      else if (this.offset >= 256 && this.offset*2 >= this.queue.length) {
+        this.queue = this.queue.slice(this.offset);
+        this.offset = 0;
+      }
+      let result;
+      try { result = close ? this.sink.close?.() : this.sink.write?.(chunk,this.controller); }
+      catch (e) { result = Promise.reject(e); }
+      Promise.resolve(result).then(() => {
+        this.busy = false;
+        p.resolve();
+        this.size = Math.max(0,this.size-cost);
+        if (!this.failed) {
+          this.update();
+          if (close) {
+            this.done = true;
+            this.sink = null;
+            this.owner?.closed.resolve();
+          }
+        }
+        this.advance();
+      }, e => { this.busy = false; p.reject(e); this.fail(e); this.advance(); });
+    }
+    fail(error) {
+      if (this.done || this.failed) return;
+      this.failed = true;
+      this.error = error;
+      const owner = this.owner;
+      if (owner) {
+        if (!this.pressure) owner.ready = deferred();
+        owner.ready.reject(error);
+        owner.closed.reject(error);
+      }
+      for (let i=this.offset; i<this.queue.length; ++i) this.queue[i].p.reject(error);
+      this.offset = this.queue.length = 0;
+      this.advance();
+    }
+    abort(reason) {
+      if (this.aborting) return this.aborting.promise;
+      if (this.done || this.failed) return Promise.resolve();
+      const p = this.aborting = Promise.withResolvers();
+      this.signal.abort(reason);
+      this.fail(reason);
+      return p.promise;
+    }
+  }
+  class WritableStream {
+    constructor(sink={}, strategy={}) { new WriteState(this,sink,strategy); }
+    get locked() { return !!slot(this).writer; }
+    getWriter() { return new WritableStreamDefaultWriter(this); }
+    abort(reason) {
+      if (this.locked) return Promise.reject(TypeError("stream locked"));
+      return slot(this).abort(reason);
+    }
+    close() {
+      if (this.locked) return Promise.reject(TypeError("stream locked"));
+      return slot(this).enqueue(true);
+    }
+  }
+
+  return {WritableStream, WritableStreamDefaultController, WritableStreamDefaultWriter,
+    ByteStream, forkBody, ReadableStream, ReadableStreamDefaultReader, ReadableStreamDefaultController,
     ReadableStreamBYOBReader, ReadableStreamBYOBRequest, ReadableByteStreamController,
     CountQueuingStrategy, ByteLengthQueuingStrategy};
 })
