@@ -1418,6 +1418,7 @@ const Parser = struct {
         shape: enum { literal, identifier, zero_arg_arrow, fn_value, other } = .other,
         may_track: bool = false,
         empty: bool = false,
+        async_arrow: bool = false,
 
         fn dynamic(m: ExprMeta, name: []const u8) bool {
             return if (isEventAttr(name)) m.shape == .other or m.shape == .literal else m.may_track;
@@ -1495,7 +1496,8 @@ const Parser = struct {
                     if (f.t == .ident) try f.advance();
                     if (f.t == .paren) {
                         try f.advance();
-                        empty_params = f.t == .close;
+                        // async() is a call unless an arrow follows. Even
+                        // empty async arrows are values, never sync getters.
                         _ = try f.sequence();
                         if (f.t == .close) try f.advance();
                         m.may_track = true;
@@ -1533,7 +1535,7 @@ const Parser = struct {
                     .arrow => {
                         try f.advance();
                         if (f.t == .brace) try f.sealed() else _ = try f.parse(2);
-                        m = .{ .shape = if (empty_params) .zero_arg_arrow else .fn_value };
+                        m = .{ .shape = if (empty_params) .zero_arg_arrow else .fn_value, .async_arrow = first == .asynchronous };
                     },
                     else => {
                         try f.advance();
@@ -2258,6 +2260,13 @@ const Parser = struct {
                 const meta = try self.expression(&ebuf);
                 if (self.peek() != '}') return error.UnexpectedEof;
                 self.pos += 1;
+                // An async arrow has no synchronous text representation.
+                // Do not stringify its source, including in mixed text.
+                if (in_text and meta.async_arrow) {
+                    self.offsets.shrinkRetainingCapacity(at);
+                    ebuf.deinit(self.alloc);
+                    continue;
+                }
                 try children.ensureUnusedCapacity(self.alloc, 1);
                 const value = try self.detach(&ebuf, at, meta);
                 if (in_text and before != self.inline_expressions) {

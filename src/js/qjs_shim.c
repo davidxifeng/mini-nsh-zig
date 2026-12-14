@@ -1966,6 +1966,8 @@ static void rt_insert_one(JSContext* ctx, NshQjsRuntime* rt, uint32_t parent, JS
     // A fragment can contain reactive factories alongside concrete siblings.
     // Give each one its own owner and anchor at the current insertion point.
     if (JS_IsFunction(ctx, child)) {
+        // Only synchronous factories can produce children for this region.
+        if (JS_IsAsyncFunction(child)) return;
         JSValue args[] = {JS_NewUint32(ctx, parent), child, JS_FALSE};
         JSValue result = js_rt_region(ctx, 3, args, 1, has_before ? before : 0);
         if (JS_IsException(result)) report_callback_error(ctx, "fragment child");

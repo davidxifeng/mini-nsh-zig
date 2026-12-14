@@ -3588,6 +3588,38 @@ test "verified extensions activate once in order and isolate a failed trial" {
     try rt.evalModule("done.js", "if (!globalThis.finished) throw Error('activation pending')");
 }
 
+test "tsx: async arrows stay dormant at mount, synchronous getters still run" {
+    const a = testing.allocator;
+    var te = core.mount.MockTextEngine{};
+    var rec = RecordingSink.init(a);
+    defer rec.deinit(te.engine());
+    const eng = try core.engine.Engine.init(a, .{ .w = 320, .h = 120 }, te.engine(), rec.sink());
+    defer eng.deinit();
+    const rt = try js.quickjs.QuickJsRuntime.init(a, &eng.ui);
+    defer rt.deinit();
+    const code = try tsx.compile(a,
+        \\import {mount, Text, View} from "nsh";
+        \\globalThis.calls = 0; let reads = 0;
+        \\function save() { ++calls; return "bad" }
+        \\mount(() => <View custom={async () => await save()} onPress={async () => save()}>
+        \\  <Text>A{(async () => save()) as any}B</Text><Text>{async () => save()}</Text>
+        \\  {async () => save()}
+        \\  <Text>{() => ++reads}</Text>
+        \\</View>);
+        \\if (calls || reads !== 1) throw Error("unexpected eager evaluation");
+    );
+    defer a.free(code);
+    try testing.expect(std.mem.indexOf(u8, code, "__rt.bindProp(") == null);
+    try rt.evalModule("async-arrows.js", code);
+    _ = try eng.commitAndSubmit();
+    const view = eng.core.getNode(core.ops.ROOT_ID).?.children.items[0];
+    const text = eng.core.getNode(view).?.children.items[0];
+    try testing.expectEqualStrings("AB", eng.core.getNode(text).?.text_content);
+    rt.dispatchPress(.{ .id = view });
+    try rt.checkCallbacks();
+    try rt.evalModule("check.js", "if (calls !== 1) throw Error('expected press')");
+}
+
 test "tsx: side offsets survive NUL and reordering, fold only unsealed reads" {
     const src = "const nul = '\x00';\n" ++
         \\const el = <View onPress={ (/*x*/ run) } ref={() => read()} renderItem={() => read()}
