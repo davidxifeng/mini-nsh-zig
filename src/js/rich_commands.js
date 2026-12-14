@@ -157,6 +157,137 @@ function richRangeEdit(session,cmd) {
   return {doc,selection:after,prepared};
 }
 
+
+export const clearNodes = () => ({type:"clearNodes"});
+export const setNode = (name,attrs) => ({type:"setNode",name,attrs});
+export const toggleWrap = (name,attrs) => ({type:"toggleWrap",name,attrs});
+export const toggleList = (listName,itemName,keepMarks=false,attrs) =>
+  ({type:"toggleList",name:listName,itemName,keepMarks,attrs});
+export const joinItemBackward = () => ({type:"joinItemBackward"});
+export const joinItemForward = () => ({type:"joinItemForward"});
+
+function richBlockEdit(session,cmd) {
+  const {type,name,attrs,itemName} = cmd;
+  const {rows,containers} = session.index;
+  const {from,to,anchor,head} = session.selection;
+  if (!rows.length) return null;
+  const a = richRow(rows,from), b = richRow(rows,to);
+  const isList = n => ["taskList","orderedList","bulletList"].includes(n?.type);
+  const replace = (oldNode,newNode) => richRewrite(session._doc,new Map([[oldNode,newNode]]));
+  if (type === "toggleWrap") {
+    if (session.isActive(name,attrs)) return richStructural(session,{type:"lift"});
+    return richStructural(session,wrapIn(name,attrs));
+  }
+  if (type === "joinItemBackward" || type === "joinItemForward") {
+    const list = a.list;
+    if (!isList(list) || list !== b.list) return null;
+    const index = a.ordinal - Number(type === "joinItemBackward");
+    if (index < 0 || index+1 >= list.content.length) return null;
+    const items = list.content.slice();
+    const left = items[index], right = items[index+1];
+    const last = left.content.at(-1), first = right.content[0];
+    if (!richTextBlock(last) || !richTextBlock(first)) return null;
+    const merged = [...(last.content ?? [])];
+    for (const child of first.content ?? []) richAppend(merged,child);
+    const content = [...left.content.slice(0,-1),{...last,content:merged},...right.content.slice(1)];
+    items.splice(index,2,{...left,content});
+    // Joining two levels removes the end and start tokens of both pairs.
+    const at = containers.get(last).end;
+    const map = p => p <= at ? p : Math.max(at,p-4);
+    return {doc:replace(list,{...list,content:items}),selection:richSelection(map(anchor),map(head))};
+  }
+  let doc;
+  if (type === "toggleList") {
+    if (!isList({type:name})) return null;
+    if (itemName !== (name === "taskList" ? "taskItem" : "listItem")) return null;
+    let parent, start, end, list;
+    if (isList(a.list) && a.list === b.list) {
+      if (a.list.type === name)
+        return richStructural(session,liftListItem(itemName));
+      // A conversion keeps list depth and also updates nested lists.
+      function convert(old) {
+        return richContainer(name,old.content.map(item => richContainer(itemName,
+          item.content.map(n => isList(n) ? convert(n) : n),
+          itemName === "taskItem" ? {checked:item.attrs?.checked ?? false} : undefined)),attrs);
+      }
+      list = convert(a.list);
+      parent = containers.get(a.list).parent;
+      start = end = parent.content.indexOf(a.list);
+    } else {
+      if (a.parent !== b.parent || a.atom || b.atom) return null;
+      parent = a.parent;
+      start = a.index;
+      end = b.index;
+      if (parent.content.slice(start,end+1).some(n => !richTextBlock(n))) return null;
+      const items = parent.content.slice(start,end+1).map(node => richContainer(itemName,
+        [node.type === "paragraph" ? node : richContainer("paragraph",node.content ?? [])],
+        itemName === "taskItem" ? {checked:false} : undefined));
+      list = richContainer(name,items,attrs);
+    }
+    const children = parent.content.slice();
+    if (children[start-1]?.type === name) {
+      const prev = children[--start];
+      list = {...prev,content:prev.content.concat(list.content)};
+    }
+    if (children[end+1]?.type === name) list = {...list,content:list.content.concat(children[++end].content)};
+    children.splice(start,end-start+1,list);
+    doc = replace(parent,{...parent,content:children});
+  } else {
+    const clear = type === "clearNodes";
+    const target = clear ? "paragraph" : name;
+    if (!richTextBlock({type:target}) ||
+        (target === "heading" && session.levels && !session.levels.includes(attrs?.level ?? 1))) return null;
+    const selected = new Set();
+    for (const row of rows) {
+      if (row.from > to) break;
+      if (!row.atom && row.to >= from) selected.add(row.node);
+    }
+    if (!selected.size) return null;
+    // Split wrappers around the edited blocks, leaving unselected siblings
+    // and isolating containers (tables, details, custom nodes) in place.
+    if (target === "codeBlock") {
+      for (const node of selected)
+        if (node.content?.some(n => n.type !== "text" && n.type !== "hardBreak")) return null;
+    }
+    function visit(node) {
+      if (selected.has(node)) {
+        const props = {...(node.attrs?.textAlign ? {textAlign:node.attrs.textAlign} : {}),...attrs};
+        if (target === "heading") props.level ??= 1;
+        const text = target === "codeBlock" ? (node.content ?? []).map(n => richTextNode(n.type === "hardBreak" ? "\n" : n.text)) : node.content ?? [];
+        return [{node:richContainer(target,text,Object.keys(props).length ? props : undefined),out:true}];
+      }
+      const entry = containers.get(node);
+      if (!entry || entry.end < from || entry.pos > to || richTextBlock(node)) return [{node}];
+      const wrapper = isList(node) || node.type === "listItem" || node.type === "taskItem" ||
+        (clear && node.type === "blockquote");
+      const parts = node.content.flatMap(visit);
+      if (parts.length === node.content.length && !parts.some((p,i) => p.out || p.node !== node.content[i])) return [{node}];
+      const result = [];
+      let group = [];
+      function flush() {
+        if (group.length) result.push({node:{...node,content:group}});
+        group = [];
+      }
+      for (const part of parts) {
+        if (wrapper && part.out) { flush(); result.push(part); }
+        else group.push(part.node);
+      }
+      flush();
+      return result;
+    }
+    const content = session._doc.content.flatMap(visit).map(p => p.node);
+    doc = {...session._doc,content};
+  }
+  // Reshaping wrappers changes positions but retains textblock order.
+  const prepared = richIndex(doc,session);
+  if (prepared.rows.length !== rows.length) return null;
+  function map(pos) {
+    const row = richRow(rows,pos), next = prepared.rows[rows.indexOf(row)];
+    return Math.min(next.to,next.from+Math.max(0,pos-row.from));
+  }
+  return {doc,prepared,selection:richSelection(map(anchor),map(head))};
+}
+
 function richStructural(session,{type,name,attrs}) {
   const {rows,containers} = session.index;
   const {from,to,anchor,head} = session.selection;

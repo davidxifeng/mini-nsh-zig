@@ -16,7 +16,7 @@ Each fraction counts shared names over the reference set within that row. The li
 | `zlib` | 21/21 | 0 | 21/21 | 5/5 |
 | `console` | 1/1 | 0 | 1/1 | — |
 | `nsh` | 84/84 | 22 | 84/84 | 184/304 |
-| `nsh/base` | 204/221 | 11 | 204/221 | 277/371 |
+| `nsh/base` | 221/221 | 11 | 221/221 | 277/371 |
 | `nsh/base/plot` | 17/17 | 0 | 17/17 | 33/37 |
 | `nsh/desktop` | 12/12 | 4 | 12/12 | 27/44 |
 | `nsh/mobile` | 7/7 | 0 | 7/7 | 11/12 |
@@ -32,7 +32,6 @@ Each fraction counts shared names over the reference set within that row. The li
 
 ### Absent live names
 
-- **nsh/base** — `clearNodes`, `cut`, `deleteCurrentNode`, `deleteNode`, `deleteRange`, `extendMarkRange`, `focus`, `joinItemBackward`, `joinItemForward`, `resetAttributes`, `scrollIntoView`, `setMeta`, `setNode`, `toggleList`, `toggleWrap`, `unsetAllMarks`, `updateAttributes`
 
 ## Declaration members
 

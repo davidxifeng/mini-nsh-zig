@@ -208,6 +208,12 @@ export const toggleNode = (name,fallback,attrs) => ({type:"toggleNode",name,fall
 export const setBlockType = (name,attrs) => ({type:"setBlockType",name,attrs});
 export function command(name,args) {
   switch (name) {
+    case "clearNodes": return clearNodes();
+    case "setNode": return setNode(args.name,args.attrs);
+    case "toggleWrap": return toggleWrap(args.name,args.attrs);
+    case "toggleList": return toggleList(args.listName,args.itemName,args.keepMarks,args.attrs);
+    case "joinItemBackward": return joinItemBackward();
+    case "joinItemForward": return joinItemForward();
     case "deleteNode": return deleteNode(args.name);
     case "deleteCurrentNode": return deleteCurrentNode();
     case "deleteRange": return deleteRange(args);
@@ -690,6 +696,11 @@ export class RichEditorSession {
       selection = richSelection(type === "insertText" ? prepared.rows.at(-1)?.to ?? 0 : prepared.rows[0]?.from ?? 0);
     } else if (type === "selectAll") {
       selection = {...richSelection(0,size),type:"all",kind:"all"};
+    } else if (["clearNodes","setNode","toggleList","toggleWrap","joinItemBackward","joinItemForward"].includes(type)) {
+      const result = richBlockEdit(this,cmd);
+      if (!result) return false;
+      ({doc,selection,prepared} = result);
+      if (cmd.keepMarks) stored = this.storedMarks ?? richMarksAt(richRow(rows,from),from);
     } else if (["wrapIn","wrapInList","lift","liftListItem","sinkListItem","splitListItem"].includes(type)) {
       const result = richStructural(this,cmd);
       if (!result) return false;
