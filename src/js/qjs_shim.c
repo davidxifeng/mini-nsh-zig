@@ -93,7 +93,7 @@ struct NshQjsRuntime {
     JSValue perf_snapshot;
     uint32_t perf_revision;
     char locale_tag[256], locale_override[16];
-    JSValue codecs;
+    JSValue codecs, crypto_api;
     JSValue picker;
     JSClassID canvas_class_id;
     JSValue canvas_protos;
@@ -4367,7 +4367,8 @@ static const JSCFunctionListEntry nsh_rt_module_funcs[] = {
     JS_CFUNC_DEF("richText", 3, js_rich_text),
     JS_CFUNC_DEF("compress", 4, js_compress),
     // NSHB v2/v3 archives built with the M4 crypto module import these directly.
-    JS_CFUNC_DEF("sha256", 0, js_sha256),
+    JS_CFUNC_DEF("sha256", 0, js_digest),
+    JS_CFUNC_DEF("cryptoApi", 0, js_crypto_api),
     JS_CFUNC_DEF("randomUUID", 0, js_random_uuid),
     JS_CFUNC_DEF("urlConvert", 2, js_url_convert),
     JS_CFUNC_DEF("tcp", 3, js_tcp),
@@ -4693,7 +4694,7 @@ NshQjsRuntime* qjs_rt_create(const NshJsHostCallbacks* cbs, void* userdata, size
     rt->resource = rt->images = rt->fonts = rt->log_formatter = JS_UNDEFINED;
     rt->audio_ready = JS_UNDEFINED;
     rt->http_api = rt->http_handler = rt->tcp_handler = JS_UNDEFINED;
-    rt->process = rt->codecs = JS_UNDEFINED;
+    rt->process = rt->codecs = rt->crypto_api = JS_UNDEFINED;
     rt->picker = JS_UNDEFINED;
     for (int i = 0; i < 5; i++) rt->image_handlers[i] = JS_UNDEFINED;
     for (int i = 0; i < NshTouchHandlerCount; i++) rt->touch_handlers[i] = JS_UNDEFINED;
@@ -4796,6 +4797,7 @@ void qjs_rt_destroy(NshQjsRuntime* rt) {
     JS_FreeValue(rt->ctx, rt->tcp_handler);
     JS_FreeValue(rt->ctx, rt->http_api);
     JS_FreeValue(rt->ctx, rt->process);
+    JS_FreeValue(rt->ctx, rt->crypto_api);
     JS_FreeValue(rt->ctx, rt->codecs);
     JS_FreeValue(rt->ctx, rt->picker);
     for (int i = 0; i < NshTouchHandlerCount; i++) JS_FreeValue(rt->ctx, rt->touch_handlers[i]);

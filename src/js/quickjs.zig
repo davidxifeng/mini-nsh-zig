@@ -772,26 +772,8 @@ export fn nsh_repair_utf8(data: [*]const u8, len: usize, dest: [*]u8) usize {
     return out;
 }
 
-// QuickJS owns the allocation. Align the Zig state inside its buffer.
-const Sha256 = std.crypto.hash.sha2.Sha256;
-fn shaState(ptr: [*]u8) *Sha256 {
-    return @ptrFromInt(std.mem.alignForward(usize, @intFromPtr(ptr), @alignOf(Sha256)));
-}
-
-export fn nsh_sha256_size() usize {
-    return @sizeOf(Sha256) + @alignOf(Sha256) - 1;
-}
-
-export fn nsh_sha256_init(ptr: [*]u8) void {
-    shaState(ptr).* = Sha256.init(.{});
-}
-
-export fn nsh_sha256_update(ptr: [*]u8, bytes: [*]const u8, len: usize) void {
-    shaState(ptr).update(bytes[0..len]);
-}
-
-export fn nsh_sha256_final(ptr: [*]u8, result: *[32]u8) void {
-    shaState(ptr).final(result);
+comptime {
+    _ = @import("digest.zig");
 }
 
 extern fn qjs_rt_key(rt: *NshQjsRuntime, id: u32, key: u8) void;

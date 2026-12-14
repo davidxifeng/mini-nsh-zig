@@ -4015,12 +4015,27 @@ declare var TextDecoder: {
 };
 
 declare module "crypto" {
+  export type BinaryLike = string | ArrayBuffer | ArrayBufferView;
+  export type BinaryToTextEncoding = "base64" | "hex";
+  export type CharacterEncoding = "utf8" | "utf-8" | "utf16le" | "utf-16le" | "latin1";
+  export type LegacyCharacterEncoding = "ascii";
+  export type Encoding = BinaryToTextEncoding | CharacterEncoding | LegacyCharacterEncoding;
   export interface Hash {
-    update(data: string | ArrayBufferView, encoding?: string): this;
+    update(data: BinaryLike, encoding?: string): this;
     digest(): Buffer;
     digest(encoding: string): string;
   }
+  export type Hmac = Hash;
   export function createHash(algorithm: string): Hash;
+  export function createHmac(algorithm: string, key: BinaryLike): Hmac;
+  interface DigestConstructor { new(key?: BinaryLike): Hash }
+  interface Checksum {
+    update(data: BinaryLike): this;
+    digest(): number;
+  }
+  export const Sha1: DigestConstructor, Sha256: DigestConstructor, Sha384: DigestConstructor;
+  export const Md5: DigestConstructor, Sha512: DigestConstructor;
+  export const Crc32: new() => Checksum, Crc32c: new() => Checksum;
   export type UUID = `${string}-${string}-${string}-${string}-${string}`;
   export function randomUUID(): UUID;
   export function randomBytes(size: number): Buffer;
@@ -4034,6 +4049,7 @@ declare module "crypto" {
   export function getRandomValues<T extends ArrayBufferView>(target: T): T;
   export const crypto: {
     createHash: typeof createHash;
+    createHmac: typeof createHmac;
     randomUUID: typeof randomUUID;
     randomBytes: typeof randomBytes;
     randomInt: typeof randomInt;
@@ -4041,12 +4057,18 @@ declare module "crypto" {
     randomFill: typeof randomFill;
     getRandomValues: typeof getRandomValues;
   };
-  const api: typeof crypto & { crypto: typeof crypto };
+  const api: typeof crypto & {
+    crypto: typeof crypto;
+    Md5: typeof Md5; Sha1: typeof Sha1; Sha256: typeof Sha256;
+    Sha384: typeof Sha384; Sha512: typeof Sha512;
+    Crc32: typeof Crc32; Crc32c: typeof Crc32c;
+  };
   export default api;
 }
 // Merge with lib.dom when present and also support a standalone ES runtime.
 interface Crypto {
   createHash: typeof import("crypto").createHash;
+  createHmac: typeof import("crypto").createHmac;
   randomBytes: typeof import("crypto").randomBytes;
   randomInt: typeof import("crypto").randomInt;
   randomFillSync: typeof import("crypto").randomFillSync;

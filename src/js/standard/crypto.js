@@ -1,3 +1,5 @@
-export const crypto = globalThis.crypto;
-export const { createHash, randomUUID, randomInt, randomBytes, randomFill, randomFillSync, getRandomValues } = crypto;
-export default { createHash, randomUUID, randomInt, randomBytes, randomFill, randomFillSync, getRandomValues, crypto };
+import { cryptoApi } from "nsh:rt";
+const api = cryptoApi();
+export const { crypto, createHash, createHmac, randomUUID, randomInt, randomBytes, randomFill, randomFillSync,
+  getRandomValues, Md5, Sha1, Sha256, Sha384, Sha512, Crc32, Crc32c } = api;
+export default api;

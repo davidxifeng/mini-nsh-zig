@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from "crypto";
+import { createHmac, createHash, randomUUID } from "crypto";
 import { createText, insert } from "nsh";
 
 function check(value: unknown, label: string) {
@@ -8,6 +8,7 @@ function throws(fn: () => unknown) {
   try { fn(); } catch (e) { return e instanceof TypeError; }
   return false;
 }
+check(createHmac("md5","key").update("abc").digest("base64") === "0v6YBj+HawMZOvtJtJeVkQ==", "HMAC-MD5");
 const state = createHash("sha256").update("a").update("6263", "hex");
 check(state.digest("hex") === "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad", "chunked hash");
 check(throws(() => state.digest()) && throws(() => state.update("late")), "finalized");

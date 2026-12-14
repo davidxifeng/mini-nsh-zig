@@ -1,24 +1,52 @@
 // Installed once per VM, on first use of the global or standard module.
-(function (sha256, randomUUID, randomInt, fill, allocate) {
+(function (digest, randomUUID, randomInt, fill, allocate) {
   "use strict";
   const Buffer = globalThis.Buffer;
-  function createHash(algorithm) {
-    if (!/^sha-?256$/i.test(algorithm)) throw new TypeError("unsupported hash algorithm");
-    const state = sha256();
-    return {
-      update(data, encoding) {
-        if (typeof data === "string") data = Buffer.from(data, encoding);
-        else if (ArrayBuffer.isView(data)) data = new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
-        else throw new TypeError("expected string or view");
-        sha256(state, data);
-        return this;
-      },
-      digest(encoding) {
-        const result = Buffer.from(sha256(state).buffer);
-        return encoding == null ? result : result.toString(encoding);
-      }
-    };
+  function bytes(data, encoding) {
+    if (typeof data === "string") return Buffer.from(data, encoding);
+    if (data instanceof Uint8Array) return data;
+    if (ArrayBuffer.isView(data)) return new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
+    if (data instanceof ArrayBuffer) return new Uint8Array(data);
+    throw new TypeError("expected string or bytes");
   }
+  function algorithm(name) {
+    switch (String(name).toUpperCase()) {
+      case "SHA256": case "SHA-256": return 0;
+      case "MD5": case "MD-5": return 1;
+      case "SHA1": case "SHA-1": return 2;
+      case "SHA384": case "SHA-384": return 3;
+      case "SHA512": case "SHA-512": return 4;
+      default: throw new TypeError("unsupported hash algorithm");
+    }
+  }
+  class Hash {
+    #state;
+    constructor(id, secret) {
+      this.#state = secret === undefined ? digest(id) : digest(id + 5, bytes(secret));
+    }
+    update(data, encoding) {
+      digest(this.#state, bytes(data, encoding));
+      return this;
+    }
+    digest(encoding) {
+      const result = digest(this.#state);
+      if (typeof result === "number") return result;
+      const value = Buffer.from(result.buffer);
+      return encoding == null ? value : value.toString(encoding);
+    }
+  }
+  function createHash(name) { return new Hash(algorithm(name)); }
+  function createHmac(name, key) {
+    if (key === undefined) throw new TypeError("missing HMAC key");
+    return new Hash(algorithm(name), key);
+  }
+  class Sha256 extends Hash { constructor(key) { super(0, key); } }
+  class Md5 extends Hash { constructor(key) { super(1, key); } }
+  class Sha1 extends Hash { constructor(key) { super(2, key); } }
+  class Sha384 extends Hash { constructor(key) { super(3, key); } }
+  class Sha512 extends Hash { constructor(key) { super(4, key); } }
+  class Crc32 extends Hash { constructor() { super(10); } }
+  class Crc32c extends Hash { constructor() { super(11); } }
 
   function randomBytes(size) {
     const result = allocate(size, "crypto.randomBytes");
@@ -69,5 +97,6 @@
     return randomFillSync(target);
   }
 
-  return { createHash, randomUUID, randomInt, randomBytes, randomFill, randomFillSync, getRandomValues };
+  const crypto = { createHash, createHmac, randomUUID, randomInt, randomBytes, randomFill, randomFillSync, getRandomValues };
+  return { ...crypto, crypto, Sha256, Sha1, Sha384, Sha512, Md5, Crc32, Crc32c };
 })

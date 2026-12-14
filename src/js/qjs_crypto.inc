@@ -1,29 +1,45 @@
-// The hash is opaque to JS. Its fixed-size state counts towards the VM limit.
-// update borrows each view for the call and retains no input bytes.
-extern size_t nsh_sha256_size(void);
-extern void nsh_sha256_init(void *);
-extern void nsh_sha256_update(void *, const uint8_t *, size_t);
-extern void nsh_sha256_final(void *, uint8_t *);
+extern size_t nsh_digest_size(uint32_t);
+extern void nsh_digest_init(void *, uint32_t, const uint8_t *, size_t);
+extern void nsh_digest_update(void *, const uint8_t *, size_t);
+extern size_t nsh_digest_final(void *, uint8_t *, uint32_t *);
+extern void nsh_digest_clear(void *);
 
-static void sha256_finalizer(JSRuntime *rt, JSValue obj) {
-    js_free_rt(rt, JS_GetOpaque(obj, JS_GetClassID(obj)));
+static void digest_finalizer(JSRuntime *rt, JSValue obj) {
+    void *hash = JS_GetOpaque(obj, JS_GetClassID(obj));
+    if (hash) {
+        nsh_digest_clear(hash);
+        js_free_rt(rt, hash);
+    }
 }
 
-static JSValue js_sha256(JSContext *ctx, JSValue self, int argc, JSValue *argv) {
+// The original zero-argument entry creates SHA-256 for M4 archives.
+static JSValue js_digest(JSContext *ctx, JSValue self, int argc, JSValue *argv) {
     NshQjsRuntime *rt = get_rt(ctx);
-    if (!argc) {
+    if (!argc || JS_IsNumber(argv[0])) {
+        uint32_t kind = 0;
+        size_t len = 0;
+        const uint8_t *key = (const uint8_t *)"";
+        if (argc && JS_ToUint32(ctx, &kind, argv[0])) return JS_EXCEPTION;
+        size_t size = nsh_digest_size(kind);
+        if (!size) return JS_ThrowTypeError(ctx, "unknown digest");
+        if (kind >= 5 && kind < 10) {
+            if (argc < 2) return JS_ThrowTypeError(ctx, "missing HMAC key");
+            const uint8_t *bytes = JS_GetUint8Array(ctx, &len, argv[1]);
+            if (!bytes && JS_HasException(ctx)) return JS_EXCEPTION;
+            if (bytes) key = bytes;
+        }
         if (!rt->hash_class_id) {
             JSClassID id = 0;
             JS_NewClassID(rt->js_rt, &id);
-            JSClassDef def = {.class_name = "Sha256", .finalizer = sha256_finalizer};
+            JSClassDef def = {.class_name = "Digest", .finalizer = digest_finalizer};
             if (JS_NewClass(rt->js_rt, id, &def) < 0) return JS_ThrowOutOfMemory(ctx);
             rt->hash_class_id = id;
         }
         JSValue obj = JS_NewObjectClass(ctx, rt->hash_class_id);
         if (JS_IsException(obj)) return obj;
-        void *hash = js_malloc(ctx, nsh_sha256_size());
+        void *hash = js_malloc(ctx, size);
         if (!hash) { JS_FreeValue(ctx, obj); return JS_EXCEPTION; }
-        nsh_sha256_init(hash);
+        nsh_digest_init(hash, kind, key, len);
         JS_SetOpaque(obj, hash);
         return obj;
     }
@@ -32,19 +48,20 @@ static JSValue js_sha256(JSContext *ctx, JSValue self, int argc, JSValue *argv) 
     void *hash = JS_GetOpaque(argv[0], rt->hash_class_id);
     if (!hash) return JS_ThrowTypeError(ctx, "hash already finalized");
     if (argc > 1) {
-        if (JS_GetTypedArrayType(argv[1]) != JS_TYPED_ARRAY_UINT8)
-            return JS_ThrowTypeError(ctx, "expected Uint8Array");
         size_t len;
         const uint8_t *bytes = JS_GetUint8Array(ctx, &len, argv[1]);
-        if (!bytes) return JS_EXCEPTION;
-        nsh_sha256_update(hash, bytes, len);
+        if (!bytes && JS_HasException(ctx)) return JS_EXCEPTION;
+        if (bytes && len) nsh_digest_update(hash, bytes, len);
         return JS_UNDEFINED;
     }
-    uint8_t digest[32];
-    nsh_sha256_final(hash, digest);
+    uint8_t digest[64];
+    uint32_t crc;
+    size_t len = nsh_digest_final(hash, digest, &crc);
+    if (!len) return JS_NewUint32(ctx, crc);
     JS_SetOpaque(argv[0], NULL);
+    nsh_digest_clear(hash);
     js_free(ctx, hash);
-    return JS_NewUint8ArrayCopy(ctx, digest, sizeof(digest));
+    return JS_NewUint8ArrayCopy(ctx, digest, len);
 }
 
 static JSValue js_random_uuid(JSContext *ctx, JSValue self, int argc, JSValue *argv) {
@@ -95,14 +112,15 @@ static JSValue js_random_int(JSContext *ctx, JSValue self, int argc, JSValue *ar
 
 extern const char *nsh_crypto_source(size_t *);
 
-// Replace the global getter on first use. The module and the global then
-// share one set of functions and the global owns their lifetime.
-static JSValue js_crypto(JSContext *ctx, JSValue self) {
+// Module imports stay stable even if an application replaces the global.
+static JSValue js_crypto_api(JSContext *ctx, JSValue self, int argc, JSValue *argv) {
+    NshQjsRuntime *rt = get_rt(ctx);
+    if (!JS_IsUndefined(rt->crypto_api)) return JS_DupValue(ctx, rt->crypto_api);
     size_t len;
     const char *source = nsh_crypto_source(&len);
     JSValue init = JS_Eval(ctx, source, len, "nsh:crypto", JS_EVAL_TYPE_GLOBAL);
     if (JS_IsException(init)) return init;
-    JSValue args[] = { JS_NewCFunction(ctx, js_sha256, "sha256", 0),
+    JSValue args[] = { JS_NewCFunction(ctx, js_digest, "digest", 0),
                        JS_NewCFunction(ctx, js_random_uuid, "randomUUID", 0),
                        JS_NewCFunction(ctx, js_random_int, "randomInt", 1),
                        JS_NewCFunction(ctx, js_random_fill, "fill", 1),
@@ -115,10 +133,20 @@ static JSValue js_crypto(JSContext *ctx, JSValue self) {
     JS_FreeValue(ctx, init);
     if (JS_IsException(obj)) return obj;
     JSValue global = JS_GetGlobalObject(ctx);
-    int status = JS_DefinePropertyValueStr(ctx, global, "crypto", JS_DupValue(ctx, obj), JS_PROP_CONFIGURABLE);
+    int status = JS_DefinePropertyValueStr(ctx, global, "crypto", JS_GetPropertyStr(ctx, obj, "crypto"),
+                                           JS_PROP_CONFIGURABLE | JS_PROP_WRITABLE);
     JS_FreeValue(ctx, global);
     if (status < 0) { JS_FreeValue(ctx, obj); return JS_EXCEPTION; }
+    rt->crypto_api = JS_DupValue(ctx, obj);
     return obj;
+}
+
+static JSValue js_crypto(JSContext *ctx, JSValue self) {
+    JSValue api = js_crypto_api(ctx, self, 0, NULL);
+    if (JS_IsException(api)) return api;
+    JSValue value = JS_GetPropertyStr(ctx, api, "crypto");
+    JS_FreeValue(ctx, api);
+    return value;
 }
 
 static const JSCFunctionListEntry crypto_globals[] = { JS_CGETSET_DEF("crypto", js_crypto, NULL) };
