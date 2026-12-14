@@ -590,6 +590,8 @@ pub const Core = struct {
     scroll_motions: std.array_hash_map.Auto(ops.NodeId, ScrollMotion) = .empty,
     scroll_time: ?u64 = null,
     list_cells_dirty: bool = false,
+    // Candidate for a pure window shift. Any other edits invalidate it.
+    shifted_list: ?ops.NodeId = null,
     interaction_dirty: bool = false,
     focus_id: ?ops.NodeId = null,
     modality: ops.Modality = .unknown,
@@ -1359,6 +1361,7 @@ pub const Core = struct {
     }
 
     pub fn onScroll(self: *Core, id: ops.NodeId, offset_y: f32, viewport_h: f32) void {
+        self.shifted_list = null;
         const node = self.getNodeMut(id) orelse return;
         _ = self.scroll_motions.swapRemove(id);
         node.requested_y = null;
@@ -1397,6 +1400,9 @@ pub const Core = struct {
                     ls.viewport_h = viewport_h;
                 }
                 if (ls.windowChanged() or ls.deferredRows() != 0 or ls.start_threshold != null or ls.end_threshold != null) {
+                    if (!self.list_cells_dirty and !ls.resized and !ls.variable and ls.outer == null and
+                        self.parent_lists.items.len == 0 and self.scroll_motions.count() == 0)
+                        self.shifted_list = id;
                     self.list_cells_dirty = true;
                 } else if (ls.viewabilityChanged() or ls.prefetchChanged()) {
                     // A threshold may be crossed inside an unchanged pool.
@@ -1799,23 +1805,6 @@ pub const Core = struct {
         }
     }
 
-    // Binds run before the diff. If measuring a row exposes more cells,
-    // wait for their bind round, including parent-viewport spacers.
-    fn listSizeReady(self: *Core, node: *const Node) bool {
-        if (!self.list_cells_dirty) return true;
-        if (node.list_state.?.windowChanged()) return false;
-        for (self.parent_lists.items) |id| {
-            var child = self.getNode(id) orelse continue;
-            if (!child.list_state.?.windowChanged()) continue;
-            while (child.parent) |parent| {
-                if (parent == node.id) return false;
-                child = self.getNode(parent) orelse break;
-                if (child.tag == .scroll or (child.list_state != null and child.list_state.?.outer == null)) break;
-            }
-        }
-        return true;
-    }
-
     // A single layout-only spacer lets Taffy apply the surrounding document's
     // constraints. Recompute roots only if measuring rows changed its extent.
     fn syncListSpacers(self: *Core) bool {
@@ -2044,6 +2033,10 @@ pub const Core = struct {
         self.scroll_time = null;
         defer self.deferred_scrolls.clearRetainingCapacity();
         self.advanceScrolls();
+        defer self.shifted_list = null;
+        if (self.layout_dirty or self.interaction_dirty or self.theme_dirty or self.env_dirty or
+            self.choices_dirty or self.descriptions_dirty or self.popups.count() != 0)
+            self.shifted_list = null;
         const unchanged = self.pending_ops.items.len == 0 and !self.layout_dirty and !self.list_cells_dirty and !self.interaction_dirty and !self.theme_dirty and !self.env_dirty and !self.status_bars.dirty;
         if (unchanged and !self.popups_scrolled) {
             return .{ .alloc = self.alloc, .items = &.{}, .owned_strings = &.{}, .stats = .{ .deferred_rows = self.deferred_rows } };
@@ -2194,6 +2187,10 @@ pub const Core = struct {
 
         // Resolve after structural edits and list cell bindings, before mount.
         if (self.descriptions_dirty) try self.syncDescriptions();
+
+        // The binder may have updated a descendant even if the cell
+        // retained its position. Only skip stable cells after a clean bind.
+        if (ops_applied != 0 or layout_ran or list_cell_layouts != 0) self.shifted_list = null;
 
         // Emit incremental frame / visual / text / event updates in tree order.
         if (!unchanged) {
@@ -4617,8 +4614,10 @@ pub const Core = struct {
                 if (commanded and ls.outer == null) try self.scrollSettled(node);
                 if (self.list_edge) |hook| {
                     var flags = ls.loadEdges() | @as(u8, if (ls.prefetchChanged()) 8 else 0);
+                    // Unlike a deferred JS binder, commitWithBinder settles
+                    // all visible rows and parent spacers before this diff.
                     if (node.event_mask.input.size and std.math.isFinite(c_sz.w) and std.math.isFinite(c_sz.h) and
-                        (ls.reported_size == null or !std.meta.eql(ls.reported_size.?, c_sz)) and self.listSizeReady(node))
+                        (ls.reported_size == null or !std.meta.eql(ls.reported_size.?, c_sz)))
                         flags |= 16;
                     if (flags != 0) try hook.queue(hook.ptr, id, flags);
                 }
@@ -4635,10 +4634,12 @@ pub const Core = struct {
                 }
                 if (ls.scrollbar) |bar| try self.emitSubtreeDiffs(bar, text_engine, items, owned_strings, null, false);
                 const cells_len = ls.cells.items.len;
+                const shift_only = self.shifted_list == id;
                 var ci: usize = 0;
                 while (ci < cells_len) : (ci += 1) {
                     const cell = &ls.cells.items[ci];
                     if (cell.node_id == 0) continue;
+                    if (shift_only and !cell.just_repositioned and cell.last_hidden_emitted == cell.hidden) continue;
                     if (cell.last_hidden_emitted == null or cell.last_hidden_emitted.? != cell.hidden) {
                         cell.last_hidden_emitted = cell.hidden;
                         try items.append(self.alloc, .{ .hidden = .{ .id = cell.node_id, .hidden = cell.hidden } });
