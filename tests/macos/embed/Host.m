@@ -2,6 +2,8 @@
 #import <NSHAppView.h>
 #include <assert.h>
 #include <stdio.h>
+#include <mach/mach.h>
+#include <sys/resource.h>
 
 static NSView *find(NSView *parent, NSString *label) {
     if ([parent.accessibilityLabel isEqual:label] ||
@@ -15,7 +17,8 @@ static NSView *find(NSView *parent, NSString *label) {
 
 static void pump(void) {
     @autoreleasepool {
-        [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.005]];
+        [NSRunLoop.currentRunLoop runMode:NSDefaultRunLoopMode
+                              beforeDate:[NSDate dateWithTimeIntervalSinceNow:0.005]];
     }
 }
 
@@ -41,6 +44,19 @@ static void checkFrame(NSHAppView *app) {
     NSView *fill = waitFor(app,@"fill");
     NSRect frame = [fill convertRect:fill.bounds toView:app];
     assert(NSEqualRects(frame,app.bounds));
+}
+
+// Invoke the native responder with coordinates in its borrowed window.
+// Never submit a mouse event to the system or move the user's pointer.
+static void click(NSView *button) {
+    NSPoint point = [button convertPoint:NSMakePoint(NSMidX(button.bounds), NSMidY(button.bounds)) toView:nil];
+    for (int up = 0; up < 2; up++) {
+        NSEvent *event = [NSEvent mouseEventWithType:up ? NSEventTypeLeftMouseUp : NSEventTypeLeftMouseDown
+            location:point modifierFlags:0 timestamp:NSProcessInfo.processInfo.systemUptime
+            windowNumber:button.window.windowNumber context:nil eventNumber:0 clickCount:1 pressure:up ? 0 : 1];
+        if (up) [button mouseUp:event];
+        else [button mouseDown:event];
+    }
 }
 
 static void typeDraft(NSHAppView *app, NSString *text) {
@@ -76,6 +92,7 @@ static void checkPair(NSPanel *panel, NSData *code, NSData *broken, BOOL reverse
     NSURL *one = [base URLByAppendingPathComponent:reverse ? @"B1" : @"A1"];
     NSURL *two = [base URLByAppendingPathComponent:reverse ? @"B2" : @"A2"];
     NSView *content = panel.contentView;
+    NSTimeInterval start = NSProcessInfo.processInfo.systemUptime;
     NSHAppView *a = mount(content, code, reverse ? two : one, NSMakeRect(20,80,520,582));
     NSHAppView *b = mount(content, code, reverse ? one : two, NSMakeRect(0,0,260,300));
     b.frame = NSMakeRect(20,670,520,80);
@@ -84,6 +101,13 @@ static void checkPair(NSPanel *panel, NSData *code, NSData *broken, BOOL reverse
     waitFor(b, @"width 520");
     checkFrame(a);
     checkFrame(b);
+    if (!reverse) {
+        NSTimeInterval elapsed = NSProcessInfo.processInfo.systemUptime - start;
+        mach_task_basic_info_data_t info;
+        mach_msg_type_number_t count = MACH_TASK_BASIC_INFO_COUNT;
+        assert(task_info(mach_task_self(), MACH_TASK_BASIC_INFO, (task_info_t)&info, &count) == KERN_SUCCESS);
+        printf("pair_ready_ms=%.3f pair_rss=%llu\n", elapsed * 1000, (unsigned long long)info.resident_size);
+    }
     NSHAppView *first = reverse ? b : a, *last = reverse ? a : b;
     assert([find(first, @"press empty") accessibilityPerformPress]);
     waitFor(first, @"press empty+");
@@ -103,6 +127,9 @@ static void checkPair(NSPanel *panel, NSData *code, NSData *broken, BOOL reverse
     assert(!first.containsFirstResponder && last.containsFirstResponder && panel.firstResponder == other);
     assert(find(last, @"press second"));
     reload(last, code, @"press second");
+    click(waitFor(first, @"press first"));
+    waitFor(first, @"press first+");
+    assert(find(last, @"press second"));
     typeDraft(first, @"saved");
     NSView *button = waitFor(first, @"press saved");
     NSTextField *field = (NSTextField *)waitFor(first, @"draft");
@@ -197,7 +224,9 @@ int main(void) {
             assert(!NSApp.active && !panel.visible && !NSApp.keyWindow && !NSApp.mainWindow);
         }
         stopFromLayout(panel, code);
-        puts("Two embedded AppKit views passed both reload and teardown orders");
+        struct rusage usage;
+        assert(getrusage(RUSAGE_SELF, &usage) == 0);
+        printf("peak_rss=%ld\n", usage.ru_maxrss);
     }
     return 0;
 }

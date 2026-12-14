@@ -39,6 +39,7 @@ fn init(container: *anyopaque, w: f32, h: f32, bytes: ?[*]const u8, len: usize, 
         .dirs = .{ .restrict_user_files = true },
         .host_params = "{}",
         .isolated = true,
+        .release_after_load = true,
         .archive = try mini.js.project.Archive.createOwned(alloc, try archive(bytes, len)),
         .storage = &self.storage,
     };
@@ -79,7 +80,8 @@ fn destroy(ctx: ?*anyopaque) callconv(.c) void {
     self.backend.desktop.drain();
     self.engine.deinit();
     self.backend.deinit();
-    self.launch.archive.?.destroy();
+    // A startup failure can precede the load hook.
+    if (self.launch.archive) |initial| initial.destroy();
     self.releaseStorage();
     alloc.destroy(self);
 }

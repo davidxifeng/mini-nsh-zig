@@ -28,6 +28,9 @@ host_params: [:0]const u8,
 storage: *mini.js.quickjs.Storage,
 alloc: std.mem.Allocator,
 archive: ?*mini.js.project.Archive,
+// A private launch may release its index after evaluation. Paired engines
+// share an archive, so their coordinator owns it through the last join.
+release_after_load: bool = false,
 isolated: bool = false,
 test_http_port: u16 = 0,
 shared_sources: ?*const core.diagnostic.Sources = null,
@@ -37,7 +40,13 @@ window: ?struct { channel: *Channel, options: Options, role: Channel.Role } = nu
 
 fn onStart(ctx_ptr: *anyopaque, e: *core.engine.Engine) anyerror!?*anyopaque {
     const c: *@This() = @ptrCast(@alignCast(ctx_ptr));
-    return load(c, e, .{ .archive = c.archive orelse return null });
+    const archive = c.archive orelse return null;
+    defer if (c.release_after_load) {
+        std.debug.assert(c.window == null);
+        c.archive = null;
+        archive.destroy();
+    };
+    return load(c, e, .{ .archive = archive });
 }
 
 fn onReload(ctx_ptr: *anyopaque, e: *core.engine.Engine, new_code: []const u8) anyerror!?*anyopaque {
