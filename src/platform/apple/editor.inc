@@ -257,7 +257,7 @@ static void editor_fill_paths(NSArray *paths) {
 }
 - (void)positionSuggestions {
     NshCompletionList *list = self.suggestions;
-    NSView *root = self.window.contentView;
+    NSView *root = key_root(self.host.surfacePtr,self.window);
     if (!list || !root || !self.host) return;
     NSRect local = [self caretRect:MIN(self.selectedRange.location,self.string.length)];
     NSRect caret = [self convertRect:local toView:root];

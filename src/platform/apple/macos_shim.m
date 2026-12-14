@@ -222,7 +222,8 @@ struct NshMacSurface {
     NshMouseTracker *mouse;
     NshHeldPress *held;
     NshTouchEvent touch;
-    NSWindow* window;
+    NSWindow* window; // Owned windows only. Embedded roots borrow root_view.window.
+    BOOL embedded;
     NshSelection *selection;
     NshHostView* root_view;
     __weak NshHostView *eventRoot, *pointerRoot;
@@ -282,6 +283,8 @@ static BOOL is_dialog(NSView *view) {
 }
 
 static NshHostView *key_root(NshMacSurface *surface, NSWindow *window) {
+    if (!surface || !window) return nil;
+    if (surface->embedded) return surface->root_view.window == window ? surface->root_view : nil;
     NshHostView *root = (NshHostView *)window.contentView;
     return [root isKindOfClass:NshHostView.class] && root.surfacePtr == surface ? root : nil;
 }
@@ -865,7 +868,7 @@ void macos_input_options(NshMacSurface *s,uint32_t node,uint8_t flags,uint32_t s
 
 - (void)viewDidMoveToWindow {
     [super viewDidMoveToWindow];
-    if (self.listenMouse && self.window && self.surfacePtr && !self.surfacePtr->offscreen)
+    if (self.listenMouse && self.window && self.surfacePtr && !self.surfacePtr->offscreen && !self.surfacePtr->embedded)
         self.window.acceptsMouseMovedEvents = YES;
 }
 
@@ -884,7 +887,7 @@ void macos_input_options(NshMacSurface *s,uint32_t node,uint8_t flags,uint32_t s
 
 - (void)mouseEntered:(NSEvent*)event {
     if (event && self.listenMouse && self.window)
-        route_mouse(self.surfacePtr,(NshHostView *)self.window.contentView,event);
+        route_mouse(self.surfacePtr,key_root(self.surfacePtr,self.window),event);
     if (self.disabled) return;
     if (self.splitterAxis) [self splitterAction:2];
     if (self.trackHover && self.surfacePtr && self.surfacePtr->on_hover) {
@@ -894,7 +897,7 @@ void macos_input_options(NshMacSurface *s,uint32_t node,uint8_t flags,uint32_t s
 
 - (void)mouseExited:(NSEvent*)event {
     if (event && self.listenMouse && self.window)
-        route_mouse(self.surfacePtr,(NshHostView *)self.window.contentView,event);
+        route_mouse(self.surfacePtr,key_root(self.surfacePtr,self.window),event);
     if (self.disabled) return;
     if (self.splitterAxis) [self splitterAction:3];
     if (self.trackHover && self.surfacePtr && self.surfacePtr->on_hover) {
@@ -1073,11 +1076,34 @@ void macos_input_options(NshMacSurface *s,uint32_t node,uint8_t flags,uint32_t s
 
 static void install_standard_menus(void);
 
+// The embedded root follows the container's frame, even when multiple
+// roots share a window. Reparenting preserves the VM and its storage.
+@interface NshInlineRoot : NshHostView
+@end
+@implementation NshInlineRoot
+- (void)setFrameSize:(NSSize)size {
+    NSSize before = self.bounds.size;
+    [super setFrameSize:size];
+    NshMacSurface *s = self.surfacePtr;
+    if (s && s->on_resize && !NSEqualSizes(before, self.bounds.size))
+        s->on_resize(s->userdata, self.bounds.size.width, self.bounds.size.height);
+}
+- (void)viewDidChangeBackingProperties {
+    [super viewDidChangeBackingProperties];
+    NshMacSurface *s = self.surfacePtr;
+    if (s && s->userdata && self.window) {
+        macos_gpu_revisit(s);
+        nsh_macos_backing_scale(s->userdata, macos_surface_scale(s));
+    }
+}
+@end
+
 NshMacSurface* macos_surface_create(
     const char* title,
     float width,
     float height,
     uint8_t offscreen,
+    void *container,
     NshMacMainFn child_close,
     void* userdata,
     NshMacPressCb on_press,
@@ -1087,8 +1113,10 @@ NshMacSurface* macos_surface_create(
     NshMacScrollCb on_scroll,
     NshMacResizeCb on_resize
 ) {
-    [NSApplication sharedApplication];
-    if (offscreen) {
+    if (!container) [NSApplication sharedApplication];
+    if (container) {
+        if (![NSThread isMainThread] || !NSApp) return NULL;
+    } else if (offscreen) {
         if (NSApp.activationPolicy != NSApplicationActivationPolicyProhibited) {
             [NSApp setActivationPolicy:NSApplicationActivationPolicyProhibited];
             if (NSApp.activationPolicy != NSApplicationActivationPolicyProhibited) return NULL;
@@ -1100,6 +1128,7 @@ NshMacSurface* macos_surface_create(
 
     NshMacSurface* s = (NshMacSurface*)calloc(1, sizeof(NshMacSurface));
     if (!s) return NULL;
+    s->embedded = container != NULL;
     s->offscreen = offscreen;
     s->childClose = child_close;
     s->activate = YES;
@@ -1119,8 +1148,12 @@ NshMacSurface* macos_surface_create(
     s->activeScrollViews = [[NSMutableSet alloc] init];
 
     NSRect frame = NSMakeRect(0, 0, (CGFloat)width, (CGFloat)height);
-    NSWindow* window;
-    if (offscreen) {
+    NSWindow* window = nil;
+    if (container) {
+        // Lifetime token for main-queue work, never the host's window delegate.
+        s->delegate = [NshWindowDelegate new];
+        s->delegate.surface = s;
+    } else if (offscreen) {
         // Keep a backing surface for layer scale and AppKit text fields. Never
         // order this panel on screen, register a menu or ask for activation.
         window = [[NSPanel alloc] initWithContentRect:frame
@@ -1139,17 +1172,18 @@ NshMacSurface* macos_surface_create(
         window.delegate = s->delegate;
     }
 
-    NshHostView* root = [[NshHostView alloc] initWithFrame:NSMakeRect(0, 0, width, height)];
+    Class rootClass = container ? NshInlineRoot.class : NshHostView.class;
+    NshHostView* root = [[rootClass alloc] initWithFrame:frame];
     root.wantsLayer = YES;
     root.nodeId = 1;
     root.surfacePtr = s;
     root.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
 
-    window.contentView = root;
-
     s->window = window;
     s->root_view = root;
     s->views[@(1)] = root;
+    if (container) [(__bridge NSView *)container addSubview:root];
+    else window.contentView = root;
 
     return s;
 }
@@ -1208,7 +1242,7 @@ void macos_set_key_handler(NshMacSurface *surface, NshMacKeyCb handler) {
         if (!s || !window.isKeyWindow || window.attachedSheet || s->errorOverlay ||
             (NSApp.modalWindow && NSApp.modalWindow != window)) return event;
         NshHostView *root = key_root(s, window);
-        if (!root) return event;
+        if (!root || (s->embedded && ![responder_view(window) isDescendantOf:root])) return event;
         NSResponder *responder = window.firstResponder;
         BOOL composing = [responder conformsToProtocol:@protocol(NSTextInputClient)] &&
             [(id<NSTextInputClient>)responder hasMarkedText];
@@ -1409,6 +1443,7 @@ void macos_surface_destroy(NshMacSurface* surface) {
     surface->eventRoot = nil;
     surface->pointerRoot = nil;
     surface->wheelRoot = nil;
+    if (surface->embedded) [surface->root_view removeFromSuperview];
     surface->root_view = nil;
     surface->window = nil;
     free(surface);
@@ -2067,7 +2102,9 @@ static void ensure_display_link_running(NshMacSurface* surface) {
     if (!surface || surface->offscreen) return;
     if (@available(macOS 14.0,*)) {
         if (!surface->windowLink && !surface->displayLink) {
-            surface->windowLink = [surface->window displayLinkWithTarget:surface->delegate selector:@selector(displayTick:)];
+            surface->windowLink = surface->embedded
+                ? [surface->root_view displayLinkWithTarget:surface->delegate selector:@selector(displayTick:)]
+                : [surface->window displayLinkWithTarget:surface->delegate selector:@selector(displayTick:)];
             [surface->windowLink addToRunLoop:NSRunLoop.mainRunLoop forMode:NSRunLoopCommonModes];
         }
         if (surface->windowLink) {
@@ -2258,7 +2295,7 @@ void macos_view_set_visual(
 }
 
 float macos_surface_scale(NshMacSurface* surface) {
-    return (float)(surface->window.backingScaleFactor ?: 1.0);
+    return (float)(surface->root_view.window.backingScaleFactor ?: 1.0);
 }
 
 // nsh-platform-macos decor::fit_contents uses a clipping layer and a
@@ -2659,7 +2696,7 @@ void macos_view_set_events(
     if (!surface) return;
     NshHostView* v = surface->views[@(node_id)];
     if (!v) return;
-    v.windowParts = window_parts;
+    v.windowParts = surface->embedded ? 0 : window_parts;
     v.listenPress = (listen_press != 0);
     v.listenContext = listen_context != 0;
     BOOL wheel = (input_flags & (1 << 10)) != 0; // InputObservers.wheel
@@ -2675,7 +2712,7 @@ void macos_view_set_events(
             if (!--surface->mouseListeners) surface->mouse = nil;
         }
         v.listenMouse = listen_mouse;
-        if (listen_mouse && !surface->offscreen) v.window.acceptsMouseMovedEvents = YES;
+        if (listen_mouse && !surface->offscreen && !surface->embedded) v.window.acceptsMouseMovedEvents = YES;
     }
     if (v.listenDrop != !!file_drop) {
         if (!file_drop) invalidate_drop(v);

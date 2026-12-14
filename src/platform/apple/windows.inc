@@ -291,7 +291,8 @@ static NSString *window_close_reason(NSWindow *window) {
 void macos_set_scheme(NshMacSurface *surface, uint8_t mode) {
     NSAppearance *appearance = mode == 2 ? nil : [NSAppearance appearanceNamed:
         mode == 1 ? NSAppearanceNameDarkAqua : NSAppearanceNameAqua];
-    surface->window.appearance = appearance;
+    if (surface->embedded) surface->root_view.appearance = appearance;
+    else surface->window.appearance = appearance;
     for (NshScene *scene in surface->shell.scenes.allValues)
         scene.window.appearance = appearance;
 }

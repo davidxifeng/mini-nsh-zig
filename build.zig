@@ -244,10 +244,27 @@ pub fn build(b: *std.Build) void {
     exe_mod.addImport("mini_nsh", core_mod);
     linkMacosPlatform(exe_mod, apple_shims_lib);
 
+    const embed_mod = b.createModule(.{
+        .root_source_file = b.path("src/embed.zig"),
+        .target = target,
+        .optimize = optimize,
+        .strip = strip_opt,
+        .link_libc = true,
+    });
+    embed_mod.addImport("mini_nsh", core_mod);
+    embed_mod.addCSourceFile(.{ .file = b.path("src/app_view.m"), .flags = &.{ "-O2", "-fobjc-arc", "-fblocks" } });
+    linkMacosPlatform(embed_mod, apple_shims_lib);
+    const embed = b.addLibrary(.{ .name = "mini_nsh", .linkage = .dynamic, .root_module = embed_mod });
+    if (!skip_cargo) embed.step.dependOn(&cargo_taffy.step);
+    embed.install_name = "@rpath/libmini_nsh.dylib";
+    embed.installHeader(b.path("src/NSHAppView.h"), "NSHAppView.h");
+    const install_embed = b.addInstallArtifact(embed, .{});
+    b.step("embed", "Build the macOS NSHAppView library and header").dependOn(&install_embed.step);
+
     if (target.result.os.tag == .macos and !target.query.isNativeOs()) {
         // Zig skips native SDK discovery with an explicit deployment target.
         const sdk = std.mem.trim(u8, b.run(&.{ "xcrun", "--sdk", "macosx", "--show-sdk-path" }), " \t\r\n");
-        for ([_]*std.Build.Module{ apple_shims_mod, quickjs_mod, exe_mod, test_mod }) |mod| {
+        for ([_]*std.Build.Module{ apple_shims_mod, quickjs_mod, exe_mod, embed_mod, test_mod }) |mod| {
             mod.addSystemFrameworkPath(.{ .cwd_relative = b.pathJoin(&.{ sdk, "System/Library/Frameworks" }) });
             mod.addSystemIncludePath(.{ .cwd_relative = b.pathJoin(&.{ sdk, "usr/include" }) });
             mod.addLibraryPath(.{ .cwd_relative = b.pathJoin(&.{ sdk, "usr/lib" }) });
@@ -255,7 +272,7 @@ pub fn build(b: *std.Build) void {
     }
 
     if (tsan) {
-        for ([_]*std.Build.Module{ apple_shims_mod, quickjs_mod, compiler_mod, core_mod, exe_mod, test_mod }) |mod| {
+        for ([_]*std.Build.Module{ apple_shims_mod, quickjs_mod, compiler_mod, core_mod, exe_mod, embed_mod, test_mod }) |mod| {
             mod.sanitize_thread = true;
         }
     }

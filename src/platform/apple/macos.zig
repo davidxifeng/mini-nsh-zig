@@ -130,6 +130,7 @@ const macos_c = struct {
         width: f32,
         height: f32,
         offscreen: u8,
+        container: ?*anyopaque,
         child_close: ?NshMacMainFn,
         userdata: ?*anyopaque,
         on_press: NshMacPressCb,
@@ -335,6 +336,7 @@ pub const MacosBackend = struct {
     surface: *macos_c.NshMacSurface,
     engine_ptr: ?*Engine = null,
     offscreen: bool,
+    embedded: bool = false,
     status_bar: ?core.status_bar.Config = null,
     threaded_test: bool = false,
     dev_restart: std.atomic.Value(bool) = .init(false),
@@ -382,12 +384,21 @@ pub const MacosBackend = struct {
     }
 
     pub fn create(alloc: std.mem.Allocator, title: [*:0]const u8, width: f32, height: f32, offscreen: bool, close: ?Hook) !*MacosBackend {
+        return createSurface(alloc, title, width, height, offscreen, close, null);
+    }
+
+    pub fn embed(alloc: std.mem.Allocator, container: *anyopaque, width: f32, height: f32) !*MacosBackend {
+        return createSurface(alloc, "", width, height, false, null, container);
+    }
+
+    fn createSurface(alloc: std.mem.Allocator, title: [*:0]const u8, width: f32, height: f32, offscreen: bool, close: ?Hook, container: ?*anyopaque) !*MacosBackend {
         const b = try alloc.create(MacosBackend);
         errdefer alloc.destroy(b);
         b.* = .{
             .alloc = alloc,
             .surface = undefined,
             .offscreen = offscreen,
+            .embedded = container != null,
             .child_close = close,
             .desktop = .{ .private = offscreen },
         };
@@ -396,6 +407,7 @@ pub const MacosBackend = struct {
             width,
             height,
             @intFromBool(offscreen),
+            container,
             if (close != null) onChildClose else null,
             b,
             onPressCb,
@@ -445,7 +457,7 @@ pub const MacosBackend = struct {
         eng.core.paced_lists = !self.offscreen;
         eng.core.render_canvas = macos_c.macos_render_canvas;
         if (!self.offscreen) eng.core.setPixelRatio(macos_c.macos_surface_scale(self.surface));
-        eng.core.titlebar_inset = macos_c.macos_titlebar_inset(self.surface);
+        if (!self.embedded) eng.core.titlebar_inset = macos_c.macos_titlebar_inset(self.surface);
         self.engine_ptr = eng;
         macos_c.macos_observe_displays(self.surface, onDisplays);
         if (!self.offscreen) {
@@ -455,10 +467,16 @@ pub const MacosBackend = struct {
     }
 
     pub fn sink(self: *MacosBackend) mount.MountSink {
+        // An AppView borrows the host's event loop. Process-wide desktop
+        // commands must be unavailable before a JS request is queued.
         return .{
             .ptr = self,
-            .vtable = &.{ .desktop = true, .native_editor = true, .prepare_multiline = prepareMultiline, .submit = submitImpl, .report = reportImpl },
+            .vtable = if (self.embedded) sinkTable(false) else sinkTable(true),
         };
+    }
+
+    fn sinkTable(comptime desktop: bool) *const mount.MountSink.VTable {
+        return &.{ .desktop = desktop, .embedded = !desktop, .native_editor = true, .prepare_multiline = prepareMultiline, .submit = submitImpl, .report = reportImpl };
     }
 
     pub fn runLoop(self: *MacosBackend, before_termination: ?macos_c.NshMacMainFn, ctx: ?*anyopaque) void {
@@ -924,7 +942,7 @@ pub const MacosBackend = struct {
             const mount_start = if (batch.trace.id != 0 or self.sampler != null) core.trace.now() else 0;
             const trace_draw = batch.trace.id != 0 and (batch.items.len != 0 or batch.window != null or batch.commands.len != 0 or batch.main_tasks.len != 0);
             if (trace_draw) macos_c.macos_trace_begin(self.surface, batch.trace.id);
-            if (batch.window) |config| {
+            if (if (self.embedded) null else batch.window) |config| {
                 const size = config.size orelse mount.Size{ .w = 0, .h = 0 };
                 macos_c.macos_configure_window(self.surface, if (config.title) |title| title.ptr else null, if (config.title) |title| title.len else 0, size.w, size.h, config.min_size.w, config.min_size.h, config.bar_height, @intFromBool(config.activate), self.project_id, config.restore_id.ptr, config.restore_id.len);
             }
@@ -1215,7 +1233,7 @@ pub const MacosBackend = struct {
                 if (self.timeline.active()) macos_c.macos_start_animation(self.surface, self.timeline.frameRate());
             }
             const desktop_start = if (trace_draw) core.trace.now() else 0;
-            if (self.engine_ptr) |eng| self.desktop.apply(eng, batch);
+            if (!self.embedded) if (self.engine_ptr) |eng| self.desktop.apply(eng, batch);
             batch.runMainTasks();
             const finish = if (trace_draw) core.trace.now() else 0;
             if (self.threaded_test and self.first_mount == null and batch.items.len != 0)
@@ -1250,7 +1268,7 @@ pub const MacosBackend = struct {
         }
         if (self.after_mount) |hook| hook.run(hook.ptr);
         // The first published scene controls activation. Tests never present.
-        if (!self.offscreen) macos_c.macos_show_initial_window(self.surface);
+        if (!self.offscreen and !self.embedded) macos_c.macos_show_initial_window(self.surface);
     }
 
     fn onPressCb(userdata: ?*anyopaque, press: *const ops.Press) callconv(.c) void {

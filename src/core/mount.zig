@@ -301,6 +301,7 @@ pub const MountSink = struct {
 
     pub const VTable = struct {
         desktop: bool = false,
+        embedded: bool = false,
         native_editor: bool = false,
         /// Optional startup hint. The actual input still arrives via the
         /// normal batch, with its final props, frame and owner.

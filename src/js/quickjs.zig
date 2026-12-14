@@ -2708,13 +2708,21 @@ pub const QuickJsRuntime = struct {
         return 1;
     }
 
+    fn embedded(self: *QuickJsRuntime) bool {
+        return if (self.sink) |sink| sink.vtable.embedded else false;
+    }
+
     export fn nsh_application_allowed(userdata: ?*anyopaque) bool {
-        const assets = fromPtr(userdata).core.assets orelse return true;
+        const rt = fromPtr(userdata);
+        if (rt.embedded()) return false;
+        const assets = rt.core.assets orelse return true;
         return assets.allowsApplication();
     }
 
     export fn nsh_window_allowed(userdata: ?*anyopaque, kind: [*:0]const u8, level: [*:0]const u8, pass: bool) bool {
-        const tree = fromPtr(userdata).core;
+        const rt = fromPtr(userdata);
+        if (rt.embedded()) return false;
+        const tree = rt.core;
         var grant = core.desktop.WindowGrant{};
         if (tree.assets) |store| if (store.desktop) |rules| {
             grant = rules.value.windows orelse return false;
@@ -2876,6 +2884,7 @@ pub const QuickJsRuntime = struct {
     // and one immutable description per commit, outside the promise queue.
     export fn nsh_menu_publish(userdata: ?*anyopaque, kind: u8, data: [*]const u8, len: usize) bool {
         const self = fromPtr(userdata);
+        if (self.embedded()) return true;
         const tree = self.core;
         // Local popups and locale updates belong to the view. Mixed shell
         // commands are checked after decoding, before native dispatch.

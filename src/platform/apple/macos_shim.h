@@ -61,6 +61,7 @@ NshMacSurface* macos_surface_create(
     float width,
     float height,
     uint8_t offscreen,
+    void *container,
     NshMacMainFn child_close,
     void* userdata,
     NshMacPressCb on_press,

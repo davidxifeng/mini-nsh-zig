@@ -345,8 +345,9 @@ static BOOL perform_drop(NshHostView *root, NSPoint point, NSDragOperation mask)
 }
 
 static NshHostView *drop_root(NSView *view) {
-    NSView *root = view.window.contentView;
-    return [root isKindOfClass:NshHostView.class] ? (NshHostView *)root : nil;
+    for (NSView *p = view; p; p = p.superview)
+        if ([p isKindOfClass:NshHostView.class]) return key_root(((NshHostView *)p).surfacePtr, view.window);
+    return nil;
 }
 
 static void invalidate_drop(NshHostView *view) {

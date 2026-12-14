@@ -291,7 +291,7 @@ static NSArray *selection_cell(NSArray<NshSelectionPart *> *parts, NSUInteger in
         if (last) event[reverse ? @"_anchor" : @"_focus"] = last;
         if (!NSIsEmptyRect(bounds)) {
             event[@"bounds"] = selection_bounds(bounds);
-            event[@"pageBounds"] = selection_bounds([area convertRect:bounds toView:area.window.contentView]);
+            event[@"pageBounds"] = selection_bounds([area convertRect:bounds toView:key_root(area.surfacePtr,area.window)]);
         }
     }
     if ([event isEqual:self.reported]) return;

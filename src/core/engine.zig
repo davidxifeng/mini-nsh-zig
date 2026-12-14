@@ -538,6 +538,10 @@ pub const Engine = struct {
     /// Dense node IDs are reused by a new VM. Native events carry the generation
     /// actually displayed when the user interacted, including during a reload.
     pub fn postSurfaceEvent(self: *Engine, generation: ?u64, ev: UiEvent) void {
+        _ = self.enqueue(generation, ev);
+    }
+
+    fn enqueue(self: *Engine, generation: ?u64, ev: UiEvent) bool {
         _ = std.c.pthread_mutex_lock(&self.mu);
         defer _ = std.c.pthread_mutex_unlock(&self.mu);
         self.queue.append(self.alloc, .{
@@ -546,9 +550,15 @@ pub const Engine = struct {
             .timestamp = if (ev == .frame) @import("trace.zig").now() else 0,
         }) catch {
             self.freeEvent(ev);
-            return;
+            return false;
         };
         _ = std.c.pthread_cond_signal(&self.cv);
+        return true;
+    }
+
+    /// Consumes the archive even if the queue allocation fails.
+    pub fn postReloadOwned(self: *Engine, code: []u8) bool {
+        return self.enqueue(null, .{ .reload_script = .{ .code = code } });
     }
 
     /// Capture once on the engine thread. The port may be used from other
