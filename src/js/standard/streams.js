@@ -149,10 +149,7 @@
       return Promise.resolve({value,done:false});
     }
     const task = Promise.withResolvers();
-    if (!into && s.auto) into = {view:new Uint8Array(s.auto), unit:1, min:1, filled:0, ctor:Uint8Array, auto:true};
-    s.reads.push(into ? Object.assign(task, into) : task);
-    if (s.handle) s.handle.waiting = s.stream;
-    s.drain();
+    s.waitForRead(task,into);
     return task.promise;
   }
 
@@ -170,6 +167,15 @@
     get desired() { return this.failed ? null : this.done ? 0 : this.hwm - this.size; }
     get closed() { return this.reader && slot(this.reader).closed; }
 
+    waitForRead(task,into) {
+      if (!into && this.auto) {
+        // Pipes reuse the same steps. Allocate a fresh descriptor per buffer.
+        into = {view:new Uint8Array(this.auto), unit:1, min:1, filled:0, ctor:Uint8Array, auto:true};
+      }
+      this.reads.push(into ? Object.assign(into,task) : task);
+      if (this.handle) this.handle.waiting = this.stream;
+      this.drain();
+    }
     requestPull() {
       if (!this.pull || !this.started || this.done || (!this.reads.length && this.desired <= 0)) return;
       if (this.pulling) { this.again = true; return; }
@@ -227,6 +233,7 @@
     drain() {
       while (this.reads.length) {
         const r = this.reads[0];
+        let value, done = false;
         if (r.view && !(r.auto && !r.filled && this.queued)) {
           while (this.queued && r.filled < r.view.length) {
             const available = Math.min(r.view.length - r.filled, this.queue[this.offset].bytes.length);
@@ -245,11 +252,14 @@
             this.size += tail.length;
             r.filled = end;
           }
-          r.resolve({value:r.auto && !r.filled ? undefined : result(r), done:!r.filled});
-        } else if (this.queued) r.resolve({value:this.take(), done:false});
-        else if (this.done) r.resolve({value:undefined, done:true});
+          value = r.auto && !r.filled ? undefined : result(r);
+          done = !r.filled;
+        } else if (this.queued) value = this.take();
+        else if (this.done) done = true;
         else break;
+        // A pipe can synchronously invoke sink code from a read step.
         this.reads.shift();
+        r.resolve({value,done});
       }
       if (this.handle && !this.reads.length) this.handle.waiting = null;
       if (this.done && !this.queued) {
@@ -700,56 +710,80 @@
 
 
   function pipe(source, destination, options) {
-    const {preventClose, preventAbort, preventCancel, signal} = options;
-    if (source.locked || destination.locked || !(destination instanceof WritableStream))
-      throw TypeError("streams must be unlocked");
+    if (options != null && typeof options !== "object" && typeof options !== "function")
+      throw TypeError("invalid pipe options");
+    const {preventAbort, preventCancel, preventClose, signal} = options ?? {};
     if (signal !== undefined && !(signal instanceof AbortSignal)) throw TypeError("invalid signal");
-    const reader = source.getReader(), writer = destination.getWriter();
+    const input = slot(source), output = slot(destination);
+    if (!(source instanceof ReadableStream) || !(destination instanceof WritableStream) || input.reader || output.writer)
+      throw TypeError("streams must be unlocked");
+    const reader = new ReadableStreamDefaultReader(source), writer = new WritableStreamDefaultWriter(destination);
+    input.used = true;
     const completion = Promise.withResolvers();
-    let stopping = false, remove;
-    // A single shutdown path owns both locks. Do not append another handler
-    // to a long-lived abort promise for every chunk.
+    let stopping = false, remove, currentWrite;
+    const ignore = () => {};
+
+    // NSH waits for the last accepted write, not for each chunk. The sink
+    // serializes the queue and writer.ready accounts for its high water mark.
     async function finish(kind, reason) {
       if (stopping) return;
       stopping = true;
-      remove?.();
       let failed = kind !== "close";
+      if (!output.failed && !output.erroring && !output.done && !output.closing) {
+        try { await currentWrite; } catch { /* the shutdown action observes the sink state */ }
+      }
       try {
-        if (!failed) {
-          if (!preventClose) await writer.close();
-        } else {
-          const cleanup = [];
-          if (!preventAbort && kind !== "sink") cleanup.push(writer.abort(reason));
-          if (!preventCancel && kind !== "source") cleanup.push(reader.cancel(reason));
-          await Promise.all(cleanup);
-        }
+        if (kind === "close") {
+          if (!preventClose && !output.done && !output.closing) {
+            if (output.failed) throw output.error;
+            await output.enqueue(true);
+          }
+        } else if (kind === "abort") {
+          const actions = [];
+          if (!preventAbort && !output.failed && !output.erroring && !output.done) actions.push(output.abort(reason));
+          if (!preventCancel && (!input.done || input.queued)) actions.push(input.cancel(reason));
+          await Promise.all(actions);
+        } else if (kind === "sink") {
+          if (!preventCancel) await input.cancel(reason);
+        } else if (!preventAbort) await output.abort(reason);
       } catch (e) { failed = true; reason = e; }
-      reader.releaseLock();
       writer.releaseLock();
+      reader.releaseLock();
+      remove?.();
       if (failed) completion.reject(reason);
       else completion.resolve();
     }
-    reader.closed.catch(e => finish("source",e));
-    writer.closed.then(() => finish("sink",TypeError("destination closed")), e => finish("sink",e));
-    async function pump() {
-      let phase = "sink";
-      try {
-        while (!stopping) {
-          await writer.ready;
-          if (stopping) break;
-          phase = "source";
-          const {done,value} = await reader.read();
-          if (stopping) break;
-          if (done) return finish("close");
-          phase = "sink";
-          await slot(destination).enqueue(false,value,writer);
-        }
-      } catch (e) { finish(phase,e); }
+
+    // A single reusable request avoids a new read promise per chunk. Terminal
+    // state comes from the two closed promises even while ready is blocked.
+    const steps = {
+      resolve({value,done}) { if (!done) write(value); },
+      reject:ignore,
+    };
+    function write(value) {
+      if (stopping) return;
+      currentWrite = output.enqueue(false,value,writer);
+      currentWrite.catch(ignore);
+      if (!stopping) writer.ready.then(pump,ignore);
+    }
+    function pump() {
+      if (stopping || input.failed) return;
+      if (input.queued) {
+        const value = input.take();
+        input.drain();
+        write(value);
+      } else if (!input.done) input.waitForRead(steps);
     }
     if (signal?.aborted) finish("abort",signal.reason);
     else {
       if (signal) remove = onAbort(signal,() => finish("abort",signal.reason));
-      pump();
+      reader.closed.then(() => finish("close"),e => finish("source",e));
+      writer.closed.catch(e => finish("sink",e));
+      if (input.failed) finish("source",input.error);
+      else if (output.failed) finish("sink",output.error);
+      else if (input.done && !input.queued) finish("close");
+      else if (output.done || output.closing) finish("sink",TypeError("destination closed"));
+      else writer.ready.then(pump,ignore);
     }
     return completion.promise;
   }
