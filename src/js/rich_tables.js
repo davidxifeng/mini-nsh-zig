@@ -286,6 +286,7 @@ function richProjection(index) {
 function richTableGrips(owner,scroll,current,session,props,map,selection,editable) {
   const frames = new WeakMap(), hover = signal(null), held = signal(null);
   const width = signal(0), dx = signal(0), moved = signal(0);
+  const preview = signal(null);
   const containing = pos => {
     const offset = pos-current().from;
     if (offset < 0 || pos >= current().to) return null;
@@ -324,6 +325,14 @@ function richTableGrips(owner,scroll,current,session,props,map,selection,editabl
     const left=Math.max(0,center-12), right=Math.min(width(),center+12);
     return left<right ? {left,top:top-6,width:right-left,height:12} : null;
   }
+  // Reuse the same track boundary for hit testing and the preview,
+  // including the subdivisions of a spanning cell.
+  function edge(grid,col,cell,i,after) {
+    const c=col ? grid[cell.r][i] : grid[i][cell.c], b=frames.get(c);
+    if (!b) return;
+    const n=after ? i+1 : i;
+    return col ? b.origin.x+(n-c.c)*b.size.width/c.w : b.origin.y+(n-c.r)*b.size.height/c.h;
+  }
   function grip(col) {
     const area = computed(()=>active() && box(active(),col));
     cond(owner,()=>!!area(),()=>{
@@ -345,24 +354,45 @@ function richTableGrips(owner,scroll,current,session,props,map,selection,editabl
         const last=col ? grid.at(-1)[index] : grid[index][width-1];
         if (!first || !last) return;
         held.set(cell);
-        drag={x:e.pageX,y:e.pageY,cell,index,table,node:current().node,
+        drag={x:e.pageX,y:e.pageY,scrollY:current().scrollY,cell,index,table,node:current().node,
           rootX:e.pageX-e.locationX-b.left,rootY:e.pageY-e.locationY-b.top};
         session.run(setCellSelection({anchorCell:table+first.pos,headCell:table+last.pos}));
       });
       function move(e) {
-        if (!drag) return;
-        const x=e.pageX-drag.x,y=e.pageY-drag.y;
-        if (Math.hypot(x,y)>=4) drag.moved=true;
-        if (Math.abs(col ? x : y)>=4) drag.reorder=true;
+        const d=drag;
+        if (!d || d.node!==current().node || d.table!==current().from) return;
+        // nsh measures the four-point slop in document coordinates. Only
+        // pointer moves update the preview, even if the editor keeps scrolling.
+        const x=e.pageX-d.x,y=e.pageY-d.y+current().scrollY-d.scrollY;
+        if (!d.moved && Math.hypot(x,y)>=4) d.moved=true;
+        if (d.to===undefined && Math.abs(col ? x : y)<4) return;
+        const {grid,width}=map();
+        const p=col ? e.pageX-d.rootX+dx() : e.pageY-d.rootY-current().y;
+        let lo=0, hi=col ? width : grid.length;
+        while (lo<hi) {
+          const i=(lo+hi)>>>1;
+          const start=edge(grid,col,d.cell,i,false);
+          if (start===undefined) return;
+          if (p>=start) lo=i+1;
+          else hi=i;
+        }
+        const to=Math.max(0,lo-1);
+        if (d.to===to) return;
+        d.to=to;
+        preview.set({col,cell:d.cell,to,after:to>=d.index});
       }
-      function cancel() { drag=null; held.set(null); }
+      function cancel() {
+        if (!drag) return;
+        drag=null;
+        preview.set(null);
+        held.set(null);
+      }
       prop(hit,"onTouchMove",move);
       prop(hit,"onMouseLeave",()=>hover.set(null));
       prop(hit,"onTouchCancel",cancel);
       cleanup(cancel);
-      prop(hit,"onTouchEnd",e=>{
+      prop(hit,"onTouchEnd",()=>{
         if (!drag) return;
-        move(e);
         const d=drag,b=area();
         cancel();
         if (!b || !editable() || d.node!==current().node || d.table!==current().from ||
@@ -370,17 +400,8 @@ function richTableGrips(owner,scroll,current,session,props,map,selection,editabl
         if (!d.moved) {
           props.onTableMenu?.({table:d.table,[col ? "column" : "row"]:d.index,
             bounds:{origin:{x:d.rootX+b.left,y:d.rootY+b.top},size:{width:b.width,height:b.height}}});
-        } else if (d.reorder) {
-          const {grid,width}=map();
-          const p=col ? e.pageX-d.rootX+dx() : e.pageY-d.rootY-current().y;
-          let to=0;
-          for (let i=0;i<(col ? width : grid.length);++i) {
-            const c=col ? grid[d.cell.r][i] : grid[i][d.cell.c], frame=frames.get(c);
-            if (!frame) continue;
-            const start=col ? frame.origin.x+(i-c.c)*frame.size.width/c.w : frame.origin.y+(i-c.r)*frame.size.height/c.h;
-            if (p>=start) to=i;
-          }
-          if (to!==d.index) session.run((col ? moveTableColumn : moveTableRow)({from:d.index,to,table:d.table}));
+        } else if (d.to!==undefined && d.to!==d.index) {
+          session.run((col ? moveTableColumn : moveTableRow)({from:d.index,to:d.to,table:d.table}));
         }
       });
       return hit;
@@ -400,7 +421,27 @@ function richTableGrips(owner,scroll,current,session,props,map,selection,editabl
       const r=region();
       return r && cell.r<r.bottom && cell.r+cell.h>r.top && cell.c<r.right && cell.c+cell.w>r.left;
     },
-    mount() { grip(true); grip(false); }
+    mount() {
+      grip(true);
+      grip(false);
+      cond(owner,()=>!!preview(),()=>{
+        const line=createView();
+        prop(line,"testID","rich-editor-table-drop");
+        bindProp(line,"class",()=>props.classes?.tableDropIndicator);
+        bindProp(line,"style",()=>{
+          const drop=preview();
+          if (!drop) return {};
+          const {col,cell,to,after}=drop, {grid}=map();
+          const at=edge(grid,col,cell,to,after), last=frames.get(grid.at(-1).at(-1));
+          if (at===undefined || !last) return {};
+          const x=col ? at-1 : 0, y=col ? 0 : at-1;
+          return {position:"absolute",left:x-dx(),top:current().y+y,
+            width:col ? 2 : last.origin.x+last.size.width,height:col ? last.origin.y+last.size.height : 2,
+            backgroundColor:"#4090ff",...flattenStyle(props.styles?.tableDropIndicator),pointerEvents:"none"};
+        });
+        return line;
+      });
+    }
   };
 }
 

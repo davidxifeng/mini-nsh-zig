@@ -2362,6 +2362,7 @@ declare module "nsh/base" {
     selectionHandleEnd?: import("nsh").StyleProp<import("nsh").TextStyle>;
     selectedCell?:Style;
     tableGrip?:Style;
+    tableDropIndicator?:Style;
     content?: import("nsh").TextStyle;
     selection?: Style;
     caret?: Style;

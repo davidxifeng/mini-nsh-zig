@@ -1435,7 +1435,7 @@ export function RichEditor(props) {
       const visible = [];
       if (display.tables) for (const line of session.fragments ?? []) {
         const table = display.tables.get(line[2]);
-        if (table) visible.push({...table,y:line[0]-scrollY});
+        if (table) visible.push({...table,y:line[0]-scrollY,scrollY});
       }
       if (visible.length || tables.peek().length) tables.set(visible);
     }
