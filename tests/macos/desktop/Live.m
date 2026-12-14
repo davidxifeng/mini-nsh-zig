@@ -36,9 +36,27 @@ static void advance(void) {
             CHECK(NSApp.activationPolicy == NSApplicationActivationPolicyRegular);
             mainWindow = window;
             break;
-        case 1:
+        case 1: {
             WAIT_FOR(findView(root, @"files 1"));
+            // Opening with -a alone can bypass the system's document association.
+            NSURL *app = NSBundle.mainBundle.bundleURL;
+            NSURL *file = [app.URLByDeletingLastPathComponent URLByAppendingPathComponent:@"Next #2.nshm5probe"];
+            static NSTimeInterval nextCheck;
+            NSTimeInterval now = NSProcessInfo.processInfo.systemUptime;
+            WAIT_FOR(now >= nextCheck);
+            nextCheck = now + 0.15;
+            NSArray<NSURL *> *handlers = [NSWorkspace.sharedWorkspace URLsForApplicationsToOpenURL:file];
+            BOOL registered = NO;
+            for (NSURL *handler in handlers) {
+                if ([handler.URLByResolvingSymlinksInPath.path isEqual:app.URLByResolvingSymlinksInPath.path]) {
+                    registered = YES;
+                    break;
+                }
+            }
+            WAIT_FOR(registered);
+            fprintf(stderr, "[desktop] file handler discovered\n");
             break;
+        }
         case 2: {
             WAIT_FOR(window == mainWindow && findView(root, @"files 3"));
             NSMenu *menu = [NSApp.mainMenu itemWithTitle:@"Probe"].submenu;

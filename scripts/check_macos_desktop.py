@@ -70,5 +70,9 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--activate", action="store_true", required=True)
     parser.parse_args()
-    with tempfile.TemporaryDirectory() as tmp:
+    # Launch Services can open a specific bundle under the system temporary
+    # directory while excluding it from the document handler list.
+    cache = root / ".cache"
+    cache.mkdir(exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=cache, prefix="desktop-") as tmp:
         probe(Path(tmp).resolve())
