@@ -1743,10 +1743,42 @@ const Parser = struct {
         try out.appendSlice(self.alloc, "));\n");
     }
 
+    // nsh-bundler/jsx.rs binds an event expression unless it is a
+    // function or an identifier. Never evaluate an arrow as an accessor.
+    fn dynamicHandler(self: *Parser, expr: []const u8) bool {
+        var value = std.mem.trim(u8, expr, " \n\t\r");
+        // Source anchors are stripped after lowering. Ignore the prefix
+        // when classifying a direct identifier or function.
+        if (self.mapping) while (value.len > 1 and value[0] == 0) {
+            const end = std.mem.indexOfScalarPos(u8, value, 1, 0) orelse break;
+            value = std.mem.trimStart(u8, value[end + 1 ..], " \n\t\r");
+        };
+        var p = Parser{ .alloc = self.alloc, .src = value };
+        if (p.startsWith("async") and p.src.len > 5 and !isIdentChar(p.src[5])) {
+            p.pos = 5;
+            p.skipWs();
+        }
+        if (p.peek() == '(') {
+            p.skipBalanced('(', ')');
+        } else {
+            const start = p.pos;
+            while (p.peek()) |c| {
+                if (!isIdentChar(c)) break;
+                p.pos += 1;
+            }
+            if (std.mem.eql(u8, p.src[start..p.pos], "function")) return false;
+            if (p.pos == p.src.len) return false;
+        }
+        p.skipWs();
+        return !p.startsWith("=>");
+    }
+
     fn emitHostProp(self: *Parser, out: *std.ArrayList(u8), id: u32, attr: Attr) CompileError!void {
         if (std.mem.eql(u8, attr.name, "tooltip")) {
             self.has_tooltips = true;
             try out.print(self.alloc, "  __nsh_tooltip(_el{d}, () => ({s}));\n", .{ id, attr.value_expr });
+        } else if (isEventAttr(attr.name) and !attr.is_string and self.dynamicHandler(attr.value_expr)) {
+            try out.print(self.alloc, "  __rt.bindProp(_el{d}, \"{s}\", () => ({s}));\n", .{ id, attr.name, attr.value_expr });
         } else if (isEventAttr(attr.name) or attr.is_string or std.mem.eql(u8, attr.name, "ref")) {
             try out.print(self.alloc, "  __rt.prop(_el{d}, \"{s}\", {s});\n", .{ id, attr.name, attr.value_expr });
         } else if (isZeroArgArrow(attr.value_expr)) {

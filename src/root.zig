@@ -2301,6 +2301,7 @@ test "tsx: static template deduplication, dynamic boundaries and source position
         \\  fontSize: 12, hoverStyle: { opacity: 0.5 }
         \\}}>hello &amp; goodbye</Text></Box>;
         \\const page = <Box onPress={click}><Text>{count()}</Text></Box>;
+        \\const events = <Box onPress={ready() ? click : undefined} onBlur={() => click()} />;
     ;
     const alloc = testing.allocator;
     const plain = try tsx.compile(alloc, src);
@@ -2315,6 +2316,8 @@ test "tsx: static template deduplication, dynamic boundaries and source position
     const mapped = try tsx.compileLocated(alloc, src, &offset, &anchors);
     defer alloc.free(mapped);
     try testing.expectEqualStrings(plain, mapped);
+    try testing.expectEqual(1, std.mem.count(u8, mapped, "__rt.bindProp("));
+    try testing.expect(std.mem.indexOf(u8, mapped, "\"onPress\", () => (ready() ? click : undefined)") != null);
     const at = std.mem.indexOf(u8, mapped, "count()").?;
     const line = std.mem.countScalar(u8, mapped[0..at], '\n') + 1;
     for (anchors.items) |anchor| {
