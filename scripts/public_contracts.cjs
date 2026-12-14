@@ -231,6 +231,21 @@ for (const [key, value] of Object.entries(reference.byModule)) {
   modules[key] = {values:compare(value.values,target?.values),types:compare(value.types,target?.types)};
 }
 for (const [key, value] of Object.entries(reference.surface)) surface[key] = compare(value,zig.surface[key]);
+// Preserve the unfiltered inventory for cross-platform comparisons. A
+// platform field can already be declared on one component but not another.
+const excluded = {
+  methods: id => id.startsWith("nsh/test."),
+  props: id => /\.(android|ios|web|windows)$/.test(id) ||
+    id === "nsh/base.ContextMenu.preview" || id === "nsh/base.NavPage.hidesBottomBarWhenPushed",
+  events: id => id === "nsh/base.ContextMenu.onPreviewPress",
+};
+const macos = {}, outside = {};
+for (const [k,skip] of Object.entries(excluded)) {
+  const select = (sdk,other) => sdk.surface[k].filter(id=>skip(id) === other);
+  macos[k] = compare(select(reference,false),select(zig,false));
+  outside[k] = compare(select(reference,true),select(zig,true));
+}
+const deferredNames = sorted(macos.props.missing.map(id=>id.split(".").at(-1)));
 const shared = reference.surface.methods.filter(id=>!id.startsWith("nsh/test.") && zig.methodShapes[id]);
 const calls = {shared:shared.length, differences:shared.filter(id=>
   reference.methodShapes[id].join() !== zig.methodShapes[id].join())};
@@ -240,7 +255,7 @@ for (const id of Object.keys(files)) {
   const key = r ? (z ? "both" : "referenceOnly") : (z ? "zigOnly" : "clean");
   (status[key] ??= []).push(id);
 }
-const report = {revision, version, typescript:ts.version,modules,surface,calls,status,runtime,reference,zig};
+const report = {revision, version, typescript:ts.version,modules,surface,macos,outside,deferredNames,calls,status,runtime,reference,zig};
 fs.mkdirSync(path.dirname(args.json),{recursive:true});
 fs.writeFileSync(args.json,JSON.stringify(report,null,2)+"\n");
 for (const [key,row] of Object.entries(modules)) console.log(key,row.values.common,row.values.reference,row.values.missing.join(" "));
@@ -281,13 +296,25 @@ if (args.markdown) {
   }
   if (Object.values(runtime).every(row => !row.missing.length))
     sections.push("All probed names are present. Member coverage and behavior still need separate checks.");
-  sections.push("", "## Declaration members", "",
+  sections.push("", "## macOS application scope", "",
+    "The M4.1 application comparison excludes "+outside.props.missing.length+" unmatched non-macOS prop entries and "+
+      outside.methods.missing.length+" `nsh/test` driver methods. The platform filter covers `android`, `ios`, `web`, "+
+      "`windows`, `ContextMenu.preview` and `NavPage.hidesBottomBarWhenPushed`. It also excludes the iOS preview event "+
+      "`ContextMenu.onPreviewPress`. Desktop and macOS fields remain in scope.",
+    "",
+    "| Member group | Shared on macOS | Missing on macOS | Excluded, already shared | Excluded, missing |",
+    "| --- | ---: | ---: | ---: | ---: |");
+  for (const k of Object.keys(macos))
+    sections.push("| "+[k,score(macos[k]),macos[k].missing.length,outside[k].common,outside[k].missing.length].join(" | ")+" |");
+  sections.push("", "The "+macos.props.missing.length+" remaining component/prop pairs represent "+
+      deferredNames.length+" distinct names in the [backlog](BACKLOG.md). "+names(deferredNames)+".",
+    "", "## Declaration members", "",
     "Count by public owner and member name, including inherited fields, aliases and platform-specific declarations. "+
       "Methods include callable members of exported values, instances, explicit prototypes and `*Ref` types. Component props "+
       "come from the first callable signature of uppercase exports taking `props`. Events are `onX` props. Payloads "+
       "are first-level object fields on the first callback argument. Styles cover `ViewStyle`, `TextStyle`, "+
       "`ImageStyle` and `InputStyle`. Assets count wildcard module declarations. An index signature can permit "+
-      "a field without naming it. These overlapping counts are useful for finding differences, not for scoring compatibility.",
+      "a field without naming it. This inventory includes all platforms and the test driver.",
     "", "| Member group | Shared | First missing examples |", "| --- | ---: | --- |");
   function memberRow(k,row) {
     sections.push("| "+[k, score(row), names(row.missing.slice(0,3))].join(" | ")+" |");
@@ -312,7 +339,7 @@ if (args.markdown) {
   for (const id of calls.differences)
     sections.push("| "+[code(id), names(reference.methodShapes[id]), names(zig.methodShapes[id])].join(" | ")+" |");
   sections.push("", "Both SDKs pass the [positive and negative call checks](../tests/compat/SDKCalls.ts) for "+
-    "editor methods, table and diff selections, scrollbar themes, stream enqueue calls and the List, Overlay, RichEditor and DataTable event payloads.");
+    "image and input styles, SVG paint fields, editor methods, selections, scrollbar themes, stream enqueue and component event payloads.");
   const total = obj => Object.values(obj.diagnostics).reduce((n,ds)=>n+ds.length,0);
   sections.push("", "## Case diagnostics", "",
     "TypeScript "+ts.version+" checks "+Object.keys(files).length+" original case files with strict checking, "+

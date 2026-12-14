@@ -1,5 +1,5 @@
-import { If, Input, Scroll, Text, View, mount, signal } from "nsh";
-import { Editor } from "nsh/base";
+import { If, Scroll, Text, View, mount, signal } from "nsh";
+import { Editor, Input } from "nsh/base";
 
 const open = signal(true);
 mount(() => <View>

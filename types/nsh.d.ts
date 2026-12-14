@@ -574,6 +574,10 @@ declare module "nsh" {
     state?: "active" | "inactive" | "followsWindowActiveState";
   }
   export interface Style {
+    fill?: "none" | "currentColor" | Color;
+    stroke?: "none" | "currentColor" | Color;
+    strokeDasharray?: number | string;
+    strokeWidth?: number | string;
     accentColor?: Style["color"];
     verticalAlign?: "baseline" | "text-top" | "text-bottom" | "middle" | "sub" | "super" | number | `${number}px` | `${number}rem` | `${number}%`;
     mixBlendMode?: "normal" | "multiply" | "screen" | "overlay" | "darken" | "lighten" | "color-dodge" |
@@ -976,7 +980,8 @@ declare module "nsh" {
     textDecorationThickness?: number | "auto" | "from-font";
     textUnderlineOffset?: number | "auto";
   };
-  export type InputStyle = Style & {fontFamily?: string};
+  export interface ImageStyle extends ViewStyle {}
+  export interface InputStyle extends TextStyle {}
   export interface Point { x: number; y: number }
   export interface PressEvent {
     position: Point;
@@ -1430,7 +1435,7 @@ declare module "nsh" {
     function getSize(src: string | ImageAsset): Promise<Size>;
     function prefetch(src: string | ImageAsset): Promise<void>;
   }
-  export interface ImageProps extends CommonProps<ViewStyle, ImageRef> {
+  export interface ImageProps extends CommonProps<ImageStyle, ImageRef> {
     src: string | ImageAsset | undefined;
     placeholder?: string | ImageAsset;
     blurRadius?: number;
@@ -1847,7 +1852,6 @@ declare module "nsh/base/plot" {
     pointer?:Omit<SpringConfig,"toValue">;
   }
   export interface PaintStyle extends Style {
-    fill?:Color; stroke?:Color; strokeWidth?:number; strokeDasharray?:string;
     strokeLinecap?:"butt"|"round"|"square"; strokeLinejoin?:"miter"|"round"|"bevel";
   }
   export interface MarkProps extends ComponentHostProps { testID?:string; class?:string; className?:string; style?:PaintStyle; }

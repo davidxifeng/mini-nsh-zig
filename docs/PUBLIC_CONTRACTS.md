@@ -15,7 +15,7 @@ Each fraction counts shared names over the reference set within that row. The li
 | `url` | 9/9 | 0 | 9/9 | 3/4 |
 | `zlib` | 21/21 | 0 | 21/21 | 5/5 |
 | `console` | 1/1 | 0 | 1/1 | — |
-| `nsh` | 84/84 | 22 | 84/84 | 186/304 |
+| `nsh` | 84/84 | 22 | 84/84 | 187/304 |
 | `nsh/base` | 221/221 | 11 | 221/221 | 284/371 |
 | `nsh/base/plot` | 17/17 | 0 | 17/17 | 33/37 |
 | `nsh/desktop` | 12/12 | 4 | 12/12 | 27/44 |
@@ -34,9 +34,21 @@ Each fraction counts shared names over the reference set within that row. The li
 
 All probed names are present. Member coverage and behavior still need separate checks.
 
+## macOS application scope
+
+The M4.1 application comparison excludes 371 unmatched non-macOS prop entries and 111 `nsh/test` driver methods. The platform filter covers `android`, `ios`, `web`, `windows`, `ContextMenu.preview` and `NavPage.hidesBottomBarWhenPushed`. It also excludes the iOS preview event `ContextMenu.onPreviewPress`. Desktop and macOS fields remain in scope.
+
+| Member group | Shared on macOS | Missing on macOS | Excluded, already shared | Excluded, missing |
+| --- | ---: | ---: | ---: | ---: |
+| methods | 1076/1076 | 0 | 0 | 111 |
+| props | 4829/4917 | 88 | 79 | 371 |
+| events | 1844/1844 | 0 | 0 | 1 |
+
+The 88 remaining component/prop pairs represent 24 distinct names in the [backlog](BACKLOG.md). `allowNavigation`, `aspectRatio`, `children`, `codeBlockLanguageLabel`, `contentBackground`, `copyText`, `desktop`, `display`, `focusMode`, `includeChildren`, `language`, `macos`, `nativeID`, `placeholder`, `placeholders`, `renderDock`, `renderEmpty`, `rulers`, `selectionMenu`, `sharedBounds`, `sharedElement`, `sharedTransition`, `showOnlyCurrent`, `showOnlyWhenEditable`.
+
 ## Declaration members
 
-Count by public owner and member name, including inherited fields, aliases and platform-specific declarations. Methods include callable members of exported values, instances, explicit prototypes and `*Ref` types. Component props come from the first callable signature of uppercase exports taking `props`. Events are `onX` props. Payloads are first-level object fields on the first callback argument. Styles cover `ViewStyle`, `TextStyle`, `ImageStyle` and `InputStyle`. Assets count wildcard module declarations. An index signature can permit a field without naming it. These overlapping counts are useful for finding differences, not for scoring compatibility.
+Count by public owner and member name, including inherited fields, aliases and platform-specific declarations. Methods include callable members of exported values, instances, explicit prototypes and `*Ref` types. Component props come from the first callable signature of uppercase exports taking `props`. Events are `onX` props. Payloads are first-level object fields on the first callback argument. Styles cover `ViewStyle`, `TextStyle`, `ImageStyle` and `InputStyle`. Assets count wildcard module declarations. An index signature can permit a field without naming it. This inventory includes all platforms and the test driver.
 
 | Member group | Shared | First missing examples |
 | --- | ---: | --- |
@@ -46,7 +58,7 @@ Count by public owner and member name, including inherited fields, aliases and p
 | props | 4908/5367 | `nsh.Canvas.android`, `nsh.Canvas.nativeID`, `nsh.Canvas.selectionMenu` |
 | events | 1844/1845 | `nsh/base.ContextMenu.onPreviewPress` |
 | payloads | 11592/11592 | — |
-| styles | 411/572 | `nsh.ImageStyle.accentColor`, `nsh.ImageStyle.alignContent`, `nsh.ImageStyle.alignItems` |
+| styles | 572/572 | — |
 | assets | 20/20 | — |
 
 ## Declared method calls
@@ -67,7 +79,7 @@ For 1076 shared application methods, 1065 have the same set of declared argument
 | `nsh/base.RichEditorSession#resolve` | `1 unknown` | `1 other` |
 | `nsh/base.RichEditorSession#selectionRect` | `0 unknown` | `0 other` |
 
-Both SDKs pass the [positive and negative call checks](../tests/compat/SDKCalls.ts) for editor methods, table and diff selections, scrollbar themes, stream enqueue calls and the List, Overlay, RichEditor and DataTable event payloads.
+Both SDKs pass the [positive and negative call checks](../tests/compat/SDKCalls.ts) for image and input styles, SVG paint fields, editor methods, selections, scrollbar themes, stream enqueue and component event payloads.
 
 ## Case diagnostics
 

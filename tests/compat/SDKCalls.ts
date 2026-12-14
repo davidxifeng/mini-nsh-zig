@@ -68,3 +68,18 @@ export function events(
   paste.paste.tooLarge[0].data;
   return [start, end, selection.text, selection.dragging, bytes, size, menu.table, width, column, x, row, noCell];
 }
+
+// The four style families must work with either generated SDK.
+import type { ViewStyle, ImageStyle, InputStyle, TextStyle } from "nsh";
+const paint: ViewStyle = { fill: "currentColor", stroke: "none", strokeDasharray: 3, strokeWidth: "2" };
+const image: ImageStyle = { ...paint, width: 24, strokeDasharray: "4 2" };
+const input: InputStyle = {
+  fontStyle: "italic", lineHeight: 18, textAlign: "center", fontFamily: "Menlo",
+  textDecorationLine: "underline", numberOfLines: 1, letterSpacing: 1, fill: "#345",
+};
+const text: TextStyle = input;
+const view: ViewStyle = image;
+// @ts-expect-error dash lengths are numbers or strings
+const badDash: ImageStyle = { strokeDasharray: [4, 2] };
+// @ts-expect-error an input cannot use an arbitrary alignment
+const badAlign: InputStyle = { textAlign: "sideways" };
