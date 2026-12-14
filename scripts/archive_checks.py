@@ -6,11 +6,13 @@ import subprocess
 import tempfile
 
 
-def verify_archive(root, data):
+def verify_archive(root, data, *, documents=None):
     manifest = root / "nsh.json"
     config = json.loads(manifest.read_text()) if manifest.exists() else {}
     quit_mode = config.get("application", {}).get("quitMode")
-    if ("capabilities" in config or quit_mode is not None) and data[:5] != b"NSHB\x03":
+    if documents is None:
+        documents = bool(config.get("fileTypes"))
+    if ("capabilities" in config or quit_mode is not None or documents or config.get("schemes") or config.get("links")) and data[:5] != b"NSHB\x03":
         raise AssertionError("missing capability table")
     if data[:5] == b"NSHB\x03":
         offset = 12 + struct.unpack_from("<I", data, 8)[0]
@@ -32,8 +34,8 @@ def verify_archive(root, data):
                 status["hidden"] = bar["hidden"]
             if status:
                 permissions["nsh:statusBar"] = status
-        if config.get("schemes") or config.get("links"):
-            permissions["nsh:links"] = dict(schemes=config.get("schemes", []),
+        if documents or config.get("schemes") or config.get("links"):
+            permissions["nsh:links"] = dict(documents=documents, schemes=config.get("schemes", []),
                 links=[dict(host=link["host"], paths=link.get("paths", [])) for link in config.get("links", [])])
         if config.get("tailwind") is not None:
             permissions["nsh:tailwind"] = config["tailwind"]
@@ -158,10 +160,14 @@ def check_link_claims(binary):
         manifest = root / "nsh.json"
         archive = root / "links.nshbc"
         claims = dict(schemes=["Store+app"], links=[{"host":"*.shop.example","paths":["/orders/*"]}])
-        manifest.write_text(json.dumps(claims))
         command = [binary, "--compile", entry, "-o", archive]
-        subprocess.run(command, check=True)
-        verify_archive(root, archive.read_bytes())
+        docs = [dict(name="Note", extensions=["note"])]
+        invalid = [dict(name="Ignored", extensions=[".bad"])]
+        for config, expected in [(claims, False), (dict(fileTypes=docs), True),
+                                 (dict(claims, fileTypes=docs), True), (dict(claims, fileTypes=invalid), False)]:
+            manifest.write_text(json.dumps(config))
+            subprocess.run(command, check=True)
+            verify_archive(root, archive.read_bytes(), documents=expected)
         for config in [dict(schemes=["https"]), dict(links=[dict(host="*.example.com",paths=["*"])])]:
             manifest.write_text(json.dumps(config))
             assert subprocess.run(command, stderr=subprocess.PIPE).returncode != 0
