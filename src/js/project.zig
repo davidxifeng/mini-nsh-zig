@@ -209,7 +209,8 @@ const Graph = struct {
         if (!nsh_pack_i18n(request.ptr, request.len, self, receiveLocales)) return error.InvalidLocales;
     }
 
-    fn settings(self: *Graph, development: bool) !void {
+    fn settings(self: *Graph, options: Options) !void {
+        const development = options.development;
         const raw = self.readResource("nsh.json", 1024 * 1024) catch |err| switch (err) {
             error.FileNotFound => "{}",
             else => return err,
@@ -256,6 +257,7 @@ const Graph = struct {
             .number_string => |n| std.fmt.parseInt(u64, n, 10) catch null,
             else => null,
         };
+        if (options.app_info) |override| info = override;
         if (!development or info.id != null or info.name != null or info.version != null or info.build != null) {
             const data = try std.json.Stringify.valueAlloc(self.arena, info, .{});
             try self.files.put(self.arena, "nsh:appInfo", data);
@@ -574,6 +576,7 @@ pub const Options = struct {
     root: ?[]const u8 = null,
     development: bool = true,
     validate_imports: bool = false,
+    app_info: ?@import("../core/assets.zig").AppInfo = null,
     /// Exact canonical package directories granted by the embedding host.
     dependency_roots: []const []const u8 = &.{},
 
@@ -644,7 +647,7 @@ fn buildImpl(opts: Options, alloc: Allocator, io: std.Io, entry: []const u8, low
     }
     const root = opts.root orelse try cwd().realPathFileAlloc(io, path.dirname(entry) orelse ".", a);
     var graph = Graph{ .arena = a, .source = .{ .io = io, .root = root, .dependency_roots = opts.dependency_roots, .watch = watch, .alloc = alloc, .report = report, .sources = sources } };
-    graph.settings(opts.development) catch |err| {
+    graph.settings(opts) catch |err| {
         if (report.len == 0) report.append("nsh.json: {s}", .{@errorName(err)});
         return err;
     };
@@ -697,6 +700,25 @@ fn buildImpl(opts: Options, alloc: Allocator, io: std.Io, entry: []const u8, low
     }
     std.debug.assert(pos == total);
     return out;
+}
+
+/// Borrow asset slices from a freshly compiled NSHB without loading a VM
+/// or copying potentially large model files into a second asset store.
+pub fn visitResources(bytes: []const u8, visitor: anytype) !void {
+    if (!std.mem.startsWith(u8, bytes, bundled)) return;
+    if (bytes.len < 12) return error.InvalidArchive;
+    const code_len = std.mem.readInt(u32, bytes[8..12], .little);
+    if (code_len > bytes.len - 12) return error.InvalidArchive;
+    var rest = bytes[12 + @as(usize, code_len) ..];
+    while (rest.len != 0) {
+        if (rest.len < 8) return error.InvalidArchive;
+        const n: usize = std.mem.readInt(u32, rest[0..4], .little);
+        const len: usize = std.mem.readInt(u32, rest[4..8], .little);
+        rest = rest[8..];
+        if (n + len > rest.len) return error.InvalidArchive;
+        try visitor.resource(rest[0..n], rest[n..][0..len]);
+        rest = rest[n + len ..];
+    }
 }
 
 pub fn isProject(bytes: []const u8) bool {

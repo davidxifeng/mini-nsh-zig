@@ -147,7 +147,8 @@ pub fn main(init: std.process.Init) !void {
     if (bundle != null and args.len > 1 and !std.mem.eql(u8, args[1], "--headless") and
         !(args.len == 2 and std.mem.startsWith(u8, args[1], "-psn_"))) return error.InvalidBundleArguments;
 
-    if (args.len > 1 and std.mem.eql(u8, args[1], "build")) return @import("cli/build.zig").run(init, args[2..]);
+    if (args.len > 1 and (std.mem.eql(u8, args[1], "build") or std.mem.eql(u8, args[1], "package")))
+        return @import("cli/build.zig").run(init, args[2..], std.mem.eql(u8, args[1], "package"));
     if (args.len > 1 and std.mem.eql(u8, args[1], "init")) return @import("cli/init.zig").run(init, args[2..]);
     if (args.len > 1 and std.mem.eql(u8, args[1], "check")) {
         const status = try @import("cli/check.zig").run(init, args[2..]);

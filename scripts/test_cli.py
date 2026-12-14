@@ -1,6 +1,8 @@
 """Exercise the installed CLI outside the checkout. Never show a window."""
 import json
 import os
+import plistlib
+import shutil
 from pathlib import Path
 import subprocess
 import tempfile
@@ -74,3 +76,34 @@ mount(() => <Text>{label + ":" + appInfo().name + ":" + appInfo().development}</
     value.write_text('export const label = "new";')
     cli("build", "--out", base / "alt.nshbc", cwd=root)
     cli("run", base / "alt.nshbc", "--headless", "--expect-text", "new:Hello 桜:true")
+
+    cli("package", "--target", "macos", "--name", "Demo 桜", "--id", "com.example.demo",
+        "--app-version", "1.2.3", "--build", "4", "-o", base / "out", root)
+    bundle = base / "out/Demo 桜.app"
+    assert "PathAlreadyExists" in cli("package", root, "-o", bundle, fail=True).stderr
+    moved = bundle.rename(base / "moved.app")
+    subprocess.run(["/usr/bin/codesign", "--verify", "--deep", "--strict", moved], check=True)
+    info = plistlib.loads((moved / "Contents/Info.plist").read_bytes())
+    assert (info["CFBundleIdentifier"], info["CFBundleVersion"], info["CFBundleShortVersionString"]) == (
+        "com.example.demo", "4", "1.2.3")
+    shutil.rmtree(root)
+    subprocess.run([moved / "Contents/MacOS/mini-nsh-app", "--headless", "--expect-text", "new:Demo 桜:false"],
+                   check=True, timeout=15, cwd=base)
+
+# Keep the reference checkout read-only, including its generated editor files.
+if "NSH_ROOT" in os.environ:
+    source = Path(os.environ["NSH_ROOT"]).resolve() / "examples/keyboard-capture"
+    with tempfile.TemporaryDirectory() as tmp:
+        base = Path(tmp)
+        project = base / "project"
+        shutil.copytree(source, project, ignore=shutil.ignore_patterns(".nsh", ".git"))
+        cli("check", project)
+        cli("run", project, "--headless", "--press", "Count: 0", "--expect-text", "Count: 1")
+        cli("dev", "--headless", "--expect-text", "Keyboard capture", cwd=project)
+        cli("build", project, "--release")
+        cli("run", project / ".nsh/out/App.nshbc", "--headless", "--expect-text", "Count: 0")
+        cli("package", project, "--target", "macos")
+        moved = (project / ".nsh/out/Keyboard Capture.app").rename(base / "Moved.app")
+        shutil.rmtree(project)
+        subprocess.run([moved / "Contents/MacOS/mini-nsh-app", "--headless", "--expect-text", "Keyboard capture"],
+                       check=True, timeout=15, cwd=base)

@@ -15,6 +15,7 @@ pub fn usage() void {
         \\  run     Launch a project, source file or .nshbc archive
         \\  check   Check TypeScript and emit editor declarations
         \\  build   Validate imports and emit .nsh/out/App.nshbc
+        \\  package Create a relocatable, signed macOS .app
         \\  types   Refresh the project's editor declarations
         \\
         \\Projects default to . and use nsh.json entry or App.tsx.

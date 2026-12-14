@@ -7,23 +7,31 @@ const Str = []const u8;
 const eq = std.mem.eql;
 const path = std.fs.path;
 
-pub fn run(init: std.process.Init, args: []const [:0]const u8) !void {
+pub fn run(init: std.process.Init, args: []const [:0]const u8, package: bool) !void {
     const a = init.arena.allocator();
     const io = init.io;
     var input: ?Str = null;
     var out: ?Str = null;
-    var release = false;
+    var release = package;
+    var options = @import("package.zig").Options{};
+    var libs: std.ArrayList(Str) = .empty;
     var trace = false;
     var roots: std.ArrayList(Str) = .empty;
     var i: usize = 0;
     while (i < args.len) : (i += 1) {
         const arg = args[i];
         if (@import("command.zig").help(arg)) {
+            if (package) {
+                std.debug.print("mini-nsh-zig package [entry|directory] [--target macos] [-o directory|path.app] [--id id] [--name name] [--app-version version] [--build number] [--sign identity] [--native dylib] [--dependency-root dir] [--app-window json] [--microphone text] [--zig-lib dylib]\n", .{});
+                return;
+            }
             std.debug.print("mini-nsh-zig build [entry|directory] [-o directory|file.nshbc] [--release] [--target macos] [--native dylib] [--dependency-root directory] [--trace]\n", .{});
             return;
         }
         if (eq(u8, arg, "--release")) {
             release = true;
+        } else if (package and eq(u8, arg, "--development")) {
+            release = false;
         } else if (eq(u8, arg, "--trace")) {
             trace = true;
         } else if (!std.mem.startsWith(u8, arg, "-")) {
@@ -42,15 +50,20 @@ pub fn run(init: std.process.Init, args: []const [:0]const u8) !void {
                 try roots.append(a, try Dir.cwd().realPathFileAlloc(io, value, a));
             } else if (eq(u8, arg, "--native")) {
                 try mini.js.quickjs.registerNative(value);
+                try libs.append(a, value);
+            } else if (package) {
+                try options.parse(a, arg, value);
             } else return error.InvalidBuildOption;
         }
     }
     const entry = try Entry.resolve(init, input orelse ".", false);
-    const opts = mini.js.project.Options{ .root = entry.root, .development = !release, .dependency_roots = roots.items, .validate_imports = true };
+    const info = if (package) try options.metadata(entry.manifest, !release) else null;
+    const opts = mini.js.project.Options{ .app_info = info, .root = entry.root, .development = !release, .dependency_roots = roots.items, .validate_imports = true };
     const start = if (trace) mini.core.trace.now() else 0;
     const bytes = try opts.compile(a, io, entry.file, !std.ascii.endsWithIgnoreCase(entry.file, ".js"), null);
     if (trace) mini.core.trace.build(start, "compile", bytes.len);
     const dest = out orelse try path.join(a, &.{ entry.root, ".nsh/out" });
+    if (package) return @import("package.zig").publish(init, entry, options, info.?, dest, libs.items, bytes);
     const file = if (std.mem.endsWith(u8, dest, ".nshbc")) dest else try path.join(a, &.{ dest, "App.nshbc" });
     if (path.dirname(file)) |parent| try Dir.cwd().createDirPath(io, parent);
     var output = try Dir.cwd().createFileAtomic(io, file, .{ .replace = true });

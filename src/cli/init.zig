@@ -62,16 +62,20 @@ pub fn run(init: std.process.Init, args: []const Str) !void {
         try slug.append(a, std.ascii.toLower(ch));
     };
     const identifier = id orelse try std.fmt.allocPrint(a, "com.example.{s}", .{if (slug.items.len == 0) "app" else slug.items});
-    if (std.mem.indexOfScalar(u8, identifier, '.') == null) return error.InvalidIdentifier;
-    var parts = std.mem.splitScalar(u8, identifier, '.');
-    while (parts.next()) |part| {
-        if (part.len == 0) return error.InvalidIdentifier;
-        for (part) |ch| if (!std.ascii.isAlphanumeric(ch) and ch != '-') return error.InvalidIdentifier;
-    }
+    try validateId(identifier);
     const data = try std.json.Stringify.valueAlloc(a, .{ .name = name, .id = identifier, .version = "1.0.0", .build = 1 }, .{ .whitespace = .indent_2 });
     try create(io, dir, "nsh.json", try std.mem.concat(a, u8, &.{ data, "\n" }));
     try create(io, dir, "App.tsx", app);
     try create(io, dir, ".gitignore", ".nsh/\n.zig-cache/\nzig-out/\n");
     try @import("project_types.zig").generate(io, root);
     std.debug.print("[init] {s}\n", .{root});
+}
+
+pub fn validateId(identifier: Str) !void {
+    if (std.mem.indexOfScalar(u8, identifier, '.') == null) return error.InvalidIdentifier;
+    var parts = std.mem.splitScalar(u8, identifier, '.');
+    while (parts.next()) |part| {
+        if (part.len == 0) return error.InvalidIdentifier;
+        for (part) |ch| if (!std.ascii.isAlphanumeric(ch) and ch != '-') return error.InvalidIdentifier;
+    }
 }

@@ -14,7 +14,7 @@ pub const Bundle = struct {
     window: ?Options,
 };
 
-const Config = struct {
+pub const Config = struct {
     name: []const u8,
     identifier: []const u8,
     adapters: u8,
